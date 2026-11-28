@@ -77,7 +77,6 @@ import {
   bookmarkFrameSrc,
   canvasShow,
   leftCardOnHover,
-  leftCardPinnable,
   leftEntryPress,
   leftSearchRowShown,
   shiftClickBookmark,
@@ -935,14 +934,14 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   const leftItems: LeftPeekItem[] = [];
   if (leftPeekOn) {
     const goTo = (href: string) => () => navigateUrl(href);
-    // IN A WORKSPACE HOST (SPEC §56 WS-28…WS-31; left-peek-lib): only a
-    // favourite's card pins and opens on a click; Search's click holds its
-    // card where there is no launcher. The entry whose page is on screen
-    // opens no card, host or not. Outside a host the rest reads as today.
+    // IN A WORKSPACE HOST (SPEC §56 WS-28…WS-31; left-peek-lib): a
+    // favourite's card opens on a click; Search's click holds its card where
+    // there is no launcher. The entry whose page is on screen opens no card,
+    // and only a favourite's card has a pin (LeftPeek `canHold`) — host or
+    // not, both. Outside a host the rest reads as today.
     const rules = (kind: LeftEntryKind, active: boolean) => ({
       active: !leftCardOnHover({ active }),
       clickShowsCard: leftEntryPress({ workspace, peekOn: true, kind, hasCard: true, active, launcher: searchAvailable }) === "card",
-      pinless: !leftCardPinnable({ workspace, kind }),
     });
     // THE HOME CARD (owner, 2026-11-27): the home folder's listing, a file
     // search in its head (typing swaps the listing for the results), and its
@@ -954,8 +953,8 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     };
     if (homeRow) leftItems.push({ key: "home", title: "Home", icon: HOME_ICON, ...homeCard, ...rules("other", homeActive) });
     else if (searchRow) leftItems.push({ key: "search", title: "Search", icon: SEARCH_ICON, ...homeCard, ...rules("search", false) });
-    leftItems.push({ key: "ai-models", title: "AI Models", icon: AI_MODELS_ICON, show: { kind: "frame", src: withQueryEmbed(AI_MODELS_HOME) }, onOpen: goTo(AI_MODELS_HOME), ...rules("other", aiModelsActive) });
-    leftItems.push({ key: "marketplace", title: "Community", icon: MARKETPLACE_ICON, show: { kind: "frame", src: withQueryEmbed(marketplaceHref) }, onOpen: goTo(marketplaceHref), ...rules("other", marketplaceActive) });
+    leftItems.push({ key: "ai-models", title: "AI Models", icon: AI_MODELS_ICON, show: { kind: "frame", src: withQueryEmbed(AI_MODELS_HOME), spin: true }, onOpen: goTo(AI_MODELS_HOME), ...rules("other", aiModelsActive) });
+    leftItems.push({ key: "marketplace", title: "Community", icon: MARKETPLACE_ICON, show: { kind: "frame", src: withQueryEmbed(marketplaceHref), spin: true }, onOpen: goTo(marketplaceHref), ...rules("other", marketplaceActive) });
     // The "+" rows: the page each one leads to — their own click is unchanged.
     leftItems.push({
       key: "new-app",
