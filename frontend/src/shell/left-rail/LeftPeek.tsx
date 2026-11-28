@@ -234,7 +234,7 @@ function LeftCard({ itemKey, on }: { itemKey: string; on: boolean }) {
   // picture, then — pressed — its live page): the trail starts over on it.
   const baseWas = useRef(homeSrc);
   useEffect(() => {
-    if (baseWas.current === homeSrc) return;
+    if (!isWorkspaceHost() || baseWas.current === homeSrc) return;
     baseWas.current = homeSrc;
     setTrail(null);
     setHomeFrame(homeSrc);
