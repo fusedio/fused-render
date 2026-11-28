@@ -36,6 +36,7 @@ import type { OwnMoveStore } from "@shell/claude-rail/useOwnCardMove";
 import type { PressFlag } from "@shell/claude-rail/RailPin";
 import { railExtrasNow } from "@shell/claude-rail/rail-extras-flag";
 import type { PressTarget } from "@shell/claude-rail/rail-pin-lib";
+import { isWorkspaceHost } from "@platform/lib/workspace-bridge";
 import { LEFT_DOOR_ATTR, LEFT_OPEN_ATTR, pressOnLink, type LeftPeekShow } from "./left-peek-lib";
 import { leftPace } from "./left-rail-zone";
 
@@ -323,14 +324,24 @@ function rulesSig(i: LeftPeekItem): string {
  *  while the rail stands). A card stands behind every icon from the moment
  *  it is published; an icon that is gone takes its card with it — held or
  *  not (a project off the desk, a favourite unpinned). */
-export function publishLeftItems(list: readonly LeftPeekItem[]): void {
+export function publishLeftItems(list: readonly LeftPeekItem[], host: boolean = isWorkspaceHost()): void {
   // The workspace's rules (active, click, pin) are drawn too: the door's
   // tooltip and the card's pin follow them.
   const sig = list.map((i) => `${i.key}\u0000${i.title}\u0000${showSig(i.show)}\u0000${rulesSig(i)}`).join("\u0001");
   const next = new Map(list.map((i) => [i.key, i] as const));
   // The facts are refreshed every time (the click's closure is the render's);
   // only a change in what is drawn is news.
-  for (const [key, item] of next) items.set(key, item);
+  for (const [key, item] of next) {
+    // IN A WORKSPACE HOST (`host`) an entry that BECAME the active tab's (no
+    // card on hover) drops a hover still waiting on its delay, or the card
+    // opens over the active entry. Outside a host that hover runs its course,
+    // as it does without the workspace.
+    if (host && item.active && !items.get(key)?.active) {
+      const store = stores.get(key);
+      store?.intent().forget(store.key);
+    }
+    items.set(key, item);
+  }
   const gone = [...items.keys()].filter((k) => !next.has(k));
   for (const k of gone) {
     items.delete(k);
