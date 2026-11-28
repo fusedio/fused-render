@@ -13604,8 +13604,9 @@ nothing here exists and nothing changes.
   sidebar entry keeps its hover card, and a press inside one holds it until
   one press outside. Only a favourite's card (a bookmark: a collapsed rail
   icon or a non-folder Favourites row) has a pin; every other card has none,
-  and a head drag pins nothing. A click on any other entry loads its page in
-  the tab (WS-5) and puts its card down; its card's Open does the same.
+  and a head drag pins nothing — the left cards' rule everywhere, host or
+  not. A click on any other entry loads its page in the tab (WS-5) and puts
+  its card down; its card's Open does the same.
 - **WS-29 A favourite's click.** A plain click (or Enter) on a favourite
   shows its card, held till one press outside, and opens nothing; its pin
   holds it across presses and tab switches. The card's Open loads it in the

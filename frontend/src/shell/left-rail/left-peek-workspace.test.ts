@@ -6,7 +6,6 @@ import type { PointerEvent as ReactPointerEvent, KeyboardEvent as ReactKeyboardE
 import { PEEK_OPEN_MS, type Timers } from "@shell/claude-rail/rail-peek-lib";
 import {
   leftCardOnHover,
-  leftCardPinnable,
   leftEntryPress,
   leftSearchRowShown,
   pressOnLink,
@@ -44,12 +43,6 @@ describe("the other rules", () => {
     // Outside a host there is no Search row: the Home card holds the search.
     expect(leftSearchRowShown({ workspace: false, launcher: true, peekOn: true })).toBe(false);
     expect(leftSearchRowShown({ workspace: false, launcher: false, peekOn: true })).toBe(false);
-  });
-  it("a pin on every card outside a host; in one, only a favourite's", () => {
-    expect(leftCardPinnable({ workspace: false, kind: "other" })).toBe(true);
-    expect(leftCardPinnable({ workspace: true, kind: "bookmark" })).toBe(true);
-    expect(leftCardPinnable({ workspace: true, kind: "other" })).toBe(false);
-    expect(leftCardPinnable({ workspace: true, kind: "search" })).toBe(false);
   });
   it("the entry whose page is on screen opens no card, host or not", () => {
     expect(leftCardOnHover({ active: true })).toBe(false);

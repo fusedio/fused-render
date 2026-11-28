@@ -13,7 +13,10 @@ import type { PressTarget, PressWhere } from "@shell/claude-rail/rail-pin-lib";
  *    - `app`: a project — its `preview.png` still while a preview, its live
  *      entry page once pinned, or when it has no still. */
 export type LeftPeekShow =
-  | { kind: "frame"; src: string; searchHome?: string }
+  // `searchHome`: the Home card's search in its head (LeftPeek). `spin`: the
+  // card spins until the framed page has drawn (LeftPeek `leftFrameLook`) —
+  // only the slow pages (AI Models, the Community).
+  | { kind: "frame"; src: string; searchHome?: string; spin?: boolean }
   | { kind: "app"; still: string; picture: string; live: string }
   // The "+ New app" card: the New-app composer itself (the modal's content),
   // drawn in the card — no page, no frame.
@@ -211,6 +214,35 @@ export function leftPressVerdict(
   return "outside";
 }
 
+/** HOW A CARD'S BODY LOOKS WHILE ITS FRAME LOADS (owner, 2026-11-27: "don't
+ *  show indicator for canvas … bring it in, it is fast enough; same for
+ *  projects, load in preview.png; and explorer"):
+ *    - most cards (a canvas, the explorer, a favourite, search): NO SPINNER —
+ *      the frame fades in on its `load`;
+ *    - a `spin` frame (AI Models, the Community): the spinner over the frame
+ *      until the framed page has drawn (`framePainted`), as before;
+ *    - a PROJECT with a still: its `preview.png` stays up under the live page
+ *      (pressed, or held); the page fades in over it once drawn, and the
+ *      still stays under it (the opaque page covers it) — dropping it as the
+ *      fade starts would show the card's ground for the fade (Bugbot,
+ *      CodeRabbit on #2503). Never a blank card, never a spinner.
+ *  `frameKey` names the frame now drawn (null: none); `loaded` / `painted`
+ *  the frame each was last said of. `ready` is the body's `is-loaded`. */
+export function leftFrameLook(o: {
+  show: LeftPeekShow | null;
+  stillOk: boolean;
+  frameKey: string | null;
+  loaded: string | null;
+  painted: string | null;
+}): { ready: boolean; spinner: boolean; still: boolean } {
+  const hasStill = o.show?.kind === "app" && o.stillOk;
+  if (o.frameKey === null) return { ready: hasStill, spinner: false, still: hasStill };
+  const drawn = o.painted === o.frameKey;
+  if (hasStill) return { ready: drawn, spinner: false, still: true };
+  const spin = o.show?.kind === "frame" && o.show.spin === true;
+  return { ready: o.loaded === o.frameKey, spinner: spin && !drawn, still: false };
+}
+
 /** IS THE FRAMED PAGE SHOWING SOMETHING YET (LeftPeek's spinner)? The frame's
  *  `load` only says the shell's document arrived: an explorer embed then
  *  resolves its view and loads the file's own frame, and until that frame is
@@ -231,7 +263,8 @@ export function framePainted(doc: { querySelector(selector: string): unknown } |
 // Owner, 2026-11-28: "We still show the hover preview popup on both sides …
 // but a click changes the left / right content. Only for FAVOURITES … we keep
 // hover preview, click preview and pin." Outside a host every answer below is
-// today's, so the flag off changes nothing.
+// today's, so the flag off changes nothing. (The pin itself — only a
+// favourite's card has one — is the same everywhere: LeftPeek `canHold`.)
 
 /** Which kind of entry, for the rules below: a favourite (a bookmark), the
  *  Search row, or any other entry (AI Models, Community, a project, a canvas,
@@ -264,12 +297,6 @@ export function leftEntryPress(o: {
  *  Outside a host the Home row has that card and there is no Search row. */
 export function leftSearchRowShown(o: { workspace: boolean; launcher: boolean; peekOn: boolean }): boolean {
   return o.workspace && (o.launcher || o.peekOn);
-}
-
-/** A LEFT CARD CARRIES A PIN (its button, a head drag): always outside a
- *  host; in one, only a favourite's. */
-export function leftCardPinnable(o: { workspace: boolean; kind: LeftEntryKind }): boolean {
-  return !o.workspace || o.kind === "bookmark";
 }
 
 /** A HOVER OR ARROWRIGHT OPENS THE ENTRY'S CARD, unless its page is the one
