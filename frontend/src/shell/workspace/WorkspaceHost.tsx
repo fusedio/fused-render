@@ -824,13 +824,19 @@ export default function WorkspaceHost({
     const n = normalizeOpenUrl(raw, location.href);
     if (n && n.kind === "same" && !opts?.newTab && !isWizard(n.url)) {
       const place = classifyNav(n.url);
+      // A click the PANEL takes opens no page, so the arm the sidebar made for
+      // it (a favourite that is a chat door, Tasks, Bots) has nothing to ride
+      // on: it goes here, as `open` takes it — or the next page opened at that
+      // address would read as following the bookmark (WS-38).
       if (place.side === "right") {
+        takeArmedHandoff();
         void openRightView(place.view);
         return;
       }
       if (place.side === "session") {
         const view = viewForSession(place.sessionId);
         if (view) {
+          takeArmedHandoff();
           void openRightView(view);
           return;
         }
