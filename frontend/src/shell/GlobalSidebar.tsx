@@ -939,8 +939,11 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     // there is no launcher. The entry whose page is on screen opens no card,
     // and only a favourite's card has a pin (LeftPeek `canHold`) — host or
     // not, both. Outside a host the rest reads as today.
+    // `active` here is the HOST's mark (the entry the active tab shows, WS-30):
+    // outside a host each entry keeps the mark main gives it — its own below
+    // (projects, canvases, favourites), else its rail item's (`railActive`).
     const rules = (kind: LeftEntryKind, active: boolean) => ({
-      active: !leftCardOnHover({ active }),
+      ...(workspace ? { active: !leftCardOnHover({ active }) } : {}),
       clickShowsCard: leftEntryPress({ workspace, peekOn: true, kind, hasCard: true, active, launcher: searchAvailable }) === "card",
     });
     // THE HOME CARD (owner, 2026-11-27): the home folder's listing, a file
@@ -984,6 +987,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
         title: app.name,
         icon: <RailAppIcon app={app} />,
         show: appShow({ path: app.path, entry: app.entry, rawUrl, embedUrl: embedUrlForFsPath }),
+        active: onAppPath === app.path,
         onOpen: () => railGo("projects", appPageUrl(app.path)),
         ...rules("other", onAppPath === app.path),
       });
@@ -994,6 +998,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
         title: app.name,
         icon: <CanvasGlyph size={16} />,
         show: canvasShow({ path: app.path, embedUrl: embedUrlForFsPath }),
+        active: !!app.canvas && !!onCanvas && onCanvas.env === app.canvas.env && onCanvas.name === app.canvas.name,
         onOpen: () => railGo("canvases", href),
         ...rules("other", !!app.canvas && !!onCanvas && onCanvas.env === app.canvas.env && onCanvas.name === app.canvas.name),
       });
@@ -1006,6 +1011,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
           title: b.name,
           icon: <span className={"sidebar-rail-bm-glyph" + (b.icon ? " custom-icon" : "")}>{b.icon ?? "★"}</span>,
           show: { kind: "frame", src },
+          active: b.url === here,
           // Armed as the row's own click arms it; Shift on Open (a host): a
           // new tab, as Shift+click on the row.
           onOpen: (o) => {
