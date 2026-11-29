@@ -1,6 +1,6 @@
 # fused-render
 
-**[Download for macOS and Linux →](https://render.fused.io)**
+**[Download for macOS and Linux →](https://render.fused.io)** · **[Install on Windows →](https://docs.fused.io/workbench/fused-render/?os=windows)**
 
 A desktop app for running AI agents, local models and your own apps on your
 own machine. Open a folder and it is browsable; open an `.html` file and it
@@ -177,10 +177,13 @@ Download from **[render.fused.io](https://render.fused.io)**:
 - **macOS** — `.dmg`, Apple silicon. Intel Macs: a DMG is attached to each
   [release](https://github.com/fusedio/fused-render/releases), without the
   local model runners.
-- **Linux** — AppImage, x86_64.
+- **Linux** — AppImage, x86_64. Linux support is in beta, so some features
+  may be missing.
+- **Windows** — the Python package below, in PowerShell or in Ubuntu under
+  WSL. The [setup guide](https://docs.fused.io/workbench/fused-render/) has
+  the steps for each.
 
-macOS is the native build; Linux has limited support. Windows is not
-supported. Trouble on first run? See
+macOS is the native build. Trouble on first run? See
 [troubleshooting](https://render.fused.io/#troubleshooting).
 
 **Homebrew** — the same macOS app, from the tap:
@@ -189,8 +192,8 @@ supported. Trouble on first run? See
 brew install --cask fusedio/tap/fused-render
 ```
 
-**Python package** — from PyPI, for a machine where you would rather run the
-server in a Python environment than as a desktop app:
+**Python package** — from PyPI, for Windows, or for a machine where you would
+rather run the server in a Python environment than as a desktop app:
 
 ```
 uv tool install --force --python 3.12 "fused-render[cli]"
