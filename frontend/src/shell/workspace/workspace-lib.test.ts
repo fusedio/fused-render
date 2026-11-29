@@ -605,6 +605,13 @@ describe("the tab strip when tabs overflow", () => {
     expect(stripOverflow(800, 800, false, false)).toBeNull();
     expect(stripOverflow(800.6, 800, false, false)).toBeNull();
   });
+  test("measured with the arrows up: tabs that fit once they go keep no arrows", () => {
+    // 48px comes back (two arrows, less the strip's gutters).
+    expect(stripOverflow(840, 800, false, true, 48)).toBeNull();
+    expect(stripOverflow(848, 800, false, true, 48)).toBeNull();
+    expect(stripOverflow(850, 800, false, true, 48)).toEqual({ left: false, right: true });
+    expect(stripOverflow(840, 800, false, true, -5)).toEqual({ left: false, right: true });
+  });
   test("both arrows while it overflows, each lit only where tabs lie beyond its edge", () => {
     expect(stripOverflow(1400, 800, false, true)).toEqual({ left: false, right: true });
     expect(stripOverflow(1400, 800, true, true)).toEqual({ left: true, right: true });

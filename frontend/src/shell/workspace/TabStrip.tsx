@@ -59,6 +59,10 @@ const KIND_ICON: Record<TabKind, ReactNode> = {
   page: <FileText {...LUCIDE} />,
 };
 
+// The strip's own side padding (workspace.css `.ws-strip`, 8px a side), which
+// it drops beside the arrows and wears again once they go.
+const STRIP_GUTTERS = 16;
+
 export interface StripTab {
   id: string;
   label: string;
@@ -104,7 +108,17 @@ export default function TabStrip({
     const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
     el.toggleAttribute("data-more-left", left);
     el.toggleAttribute("data-more-right", right);
-    const next = stripOverflow(el.scrollWidth, el.clientWidth, left, right);
+    // With the arrows up the strip is narrower than it will be without them.
+    let regained = 0;
+    const arrows = el.parentElement?.querySelectorAll<HTMLElement>(":scope > .ws-strip-arrow");
+    if (arrows && arrows.length > 0) {
+      for (const a of arrows) {
+        const cs = getComputedStyle(a);
+        regained += a.offsetWidth + (parseFloat(cs.marginLeft) || 0) + (parseFloat(cs.marginRight) || 0);
+      }
+      regained -= STRIP_GUTTERS;
+    }
+    const next = stripOverflow(el.scrollWidth, el.clientWidth, left, right, regained);
     setOver((was) => (was?.left === next?.left && was?.right === next?.right && (was === null) === (next === null) ? was : next));
   }, []);
   // An arrow walks most of a stripful, so the tab at the edge stays in view

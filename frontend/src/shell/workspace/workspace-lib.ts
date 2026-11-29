@@ -935,9 +935,18 @@ export function reloadPendingArms(list: readonly PendingArm[]): PendingArm[] {
 // ---- the tab strip's overflow (TabStrip) ---------------------------------------
 
 /** THE STRIP'S ARROWS: none while every tab fits; while it overflows, both —
- *  each lit only while tabs lie beyond its edge. */
-export function stripOverflow(scrollWidth: number, clientWidth: number, moreLeft: boolean, moreRight: boolean): { left: boolean; right: boolean } | null {
-  if (scrollWidth <= clientWidth + 1) return null;
+ *  each lit only while tabs lie beyond its edge. `regained` is the width the
+ *  strip gets back once the arrows go (theirs, less the gutters it then
+ *  wears; 0 while none stand): measured with them up, tabs that would fit
+ *  without them must not keep them. */
+export function stripOverflow(
+  scrollWidth: number,
+  clientWidth: number,
+  moreLeft: boolean,
+  moreRight: boolean,
+  regained = 0,
+): { left: boolean; right: boolean } | null {
+  if (scrollWidth <= clientWidth + Math.max(0, regained) + 1) return null;
   return { left: moreLeft, right: moreRight };
 }
 
