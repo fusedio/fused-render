@@ -13,16 +13,18 @@ Ops:
 * ``manifest`` ``{}`` -> ``{"indexes": [...]}``.
 * ``resolve``  ``{"index_id": ..., "since": <version or null>}`` ->
   ``{"status": <http status>, "url": <signed link or null>, "version": ...}``.
-  The download route answers a redirect to a short-lived signed link; the
+  `since` null asks for the snapshot, a number for the changes after it. The
+  download route answers a redirect to a short-lived signed link; the
   redirect is NOT followed here, the link is handed back.
 
-`manifest` and `resolve` follow the "Bucket index export" plan. Their route
-paths and the version header are the plan's, not yet confirmed against the
-server code: this is the single place to change when they are.
+Routes as in fusedlabs/application#8926: `GET /bucket-index/manifest` and
+`GET /bucket-index/{index_id}/download?part=snapshot|changes&since=`, the
+version in `X-Bucket-Index-Version`.
 """
 import json
 import os
 import sys
+from urllib.parse import quote
 
 import fused
 
@@ -40,7 +42,7 @@ from fused._global_api import get_api
 
 _TIMEOUT = 30
 MANIFEST_PATH = "/bucket-index/manifest"
-DOWNLOAD_PATH = "/bucket-index/download"
+DOWNLOAD_PATH = "/bucket-index/{index_id}/download"
 VERSION_HEADER = "X-Bucket-Index-Version"
 
 
@@ -52,17 +54,20 @@ def _manifest(_args: dict) -> dict:
     api = get_api()
     r = requests.get(f"{api.base_url}{MANIFEST_PATH}", headers=api._generate_headers(),
                      timeout=_TIMEOUT)
-    r.raise_for_status()
+    if r.status_code != 200:
+        print(f"manifest: HTTP {r.status_code} {r.text[:300]}", file=sys.stderr)
+        sys.exit(1)
     data = r.json()
     return {"indexes": data if isinstance(data, list) else data.get("indexes") or []}
 
 
 def _resolve(args: dict) -> dict:
     api = get_api()
-    params = {"index_id": args["index_id"]}
+    params = {"part": "snapshot"}
     if args.get("since") is not None:
-        params["since"] = args["since"]
-    r = requests.get(f"{api.base_url}{DOWNLOAD_PATH}", params=params,
+        params = {"part": "changes", "since": args["since"]}
+    path = DOWNLOAD_PATH.format(index_id=quote(str(args["index_id"]), safe=""))
+    r = requests.get(f"{api.base_url}{path}", params=params,
                      headers=api._generate_headers(), timeout=_TIMEOUT,
                      allow_redirects=False)
     version = r.headers.get(VERSION_HEADER)

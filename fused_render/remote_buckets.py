@@ -78,7 +78,7 @@ def _clean_entry(e) -> dict | None:
     for one it cannot use (the id becomes a folder name, so it is checked)."""
     if not isinstance(e, dict):
         return None
-    ident = str(e.get("id") or "")
+    ident = str(e.get("id") or e.get("index_id") or "")
     bucket = str(e.get("bucket") or e.get("bucket_name") or "")
     if not _ID_RE.fullmatch(ident) or not bucket or "/" in bucket:
         return None
@@ -90,7 +90,8 @@ def _clean_entry(e) -> dict | None:
             "is_public": bool(e.get("is_public")),
             "version": int(version) if isinstance(version, int) else None,
             "region": str(e.get("region") or "") or None,
-            "objects": e.get("objects") if isinstance(e.get("objects"), int) else None}
+            "objects": e.get("objects") if isinstance(e.get("objects"), int) else None,
+            "floor": e.get("changes_floor") if isinstance(e.get("changes_floor"), int) else None}
 
 
 class DevGateway:
@@ -264,8 +265,29 @@ def _fused_sign(env: str, bucket: str, key: str) -> tuple[str, float | None]:
     url = out.get("url")
     if not isinstance(url, str) or not url.startswith("https://"):
         raise GatewayError("the Fused server did not sign the object")
-    # A presigned link carries its own lifetime; a public one never expires.
-    return url, (time.time() + SIGN_TTL_S if "X-Amz-" in url else None)
+    return url, _link_expiry(url)
+
+
+def _link_expiry(url: str) -> float | None:
+    """When a signed link stops working: its own `Expires` (an epoch time) or
+    `X-Amz-Date` + `X-Amz-Expires`; `SIGN_TTL_S` from now for any other link
+    with a query string. None for a plain public URL, which never expires."""
+    from urllib.parse import parse_qs, urlsplit
+
+    query = {k.lower(): v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+    if not query:
+        return None
+    try:
+        if "expires" in query:
+            return float(query["expires"])
+        if "x-amz-expires" in query and "x-amz-date" in query:
+            import calendar
+
+            start = calendar.timegm(time.strptime(query["x-amz-date"], "%Y%m%dT%H%M%SZ"))
+            return start + float(query["x-amz-expires"])
+    except ValueError:
+        pass
+    return time.time() + SIGN_TTL_S
 
 
 def gateway():
@@ -506,7 +528,7 @@ def _report(ix: Index, state: str, detail: str = "", message: str = "") -> None:
         logger.debug("bucket index: could not report the job", exc_info=True)
 
 
-def _sync_one(gw, e: dict, ix: Index) -> None:
+def _sync_one(gw, e: dict, ix: Index, after_snapshot: bool = False) -> None:
     from fused_render import remote_index
 
     st = _state_read(ix)
@@ -547,6 +569,9 @@ def _sync_one(gw, e: dict, ix: Index) -> None:
                      checked_at=time.time(), error=None, last="snapshot")
         _report(ix, "done", detail=f"{rows:,} files")
         logger.info("bucket index: %s -> v%s (%d rows, snapshot)", ix.id, version, rows)
+        if not after_snapshot and e["version"] is not None and version != e["version"]:
+            # The snapshot is older than the index: bring it up to date now.
+            _sync_one(gw, e, ix, after_snapshot=True)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
