@@ -4830,11 +4830,26 @@ export default function NewJobModal({
     const id = draftIdRef.current;
     const key = recordKey || (id ? taskDraftKey(id) : "");
     const sync = key ? peekDraftSyncer(key) : undefined;
-    if (sync) await sync.handoff();
+    const landed = sync ? await sync.handoff() : null;
+    // A WRITE THAT DID NOT LAND STAYS HERE (review, PR #2516): the sidebar
+    // would open on an older draft, or none, and the card's words with it.
+    if (landed && !landed.ok) {
+      notify({ title: "Couldn't save the draft — try again", tone: "error" });
+      return false;
+    }
     // …and the sidebar's box takes it even when that landing is already up
-    // and has picked its draft (`held-draft-handoff`).
-    if (draftIdRef.current && !recordKey && draftBody) {
-      handHeldDraft({ file: landingTarget, key: taskDraftKey(draftIdRef.current), form: draftBody });
+    // and has picked its draft (`held-draft-handoff`) — whenever there is a
+    // draft, edited this time or not: the landing lists it from the server.
+    const handedId = draftIdRef.current;
+    if (handedId && !recordKey) {
+      const handedKey = taskDraftKey(handedId);
+      const version = landed?.version ?? draftVersion(handedKey);
+      handHeldDraft({
+        file: landingTarget,
+        key: handedKey,
+        form: draftBody ?? null,
+        ...(version !== undefined ? { version } : {}),
+      });
     }
     return openFromLanding(href);
   };

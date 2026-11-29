@@ -1883,7 +1883,12 @@ select.c-pill {
 /* The folded box gives up the width of the label beside Send (40px for Send
    itself, plus ~110px for "Sonnet · medium"). */
 .c-composer.is-idle:has(.c-composer-meta:not(.is-hidden)) textarea {
-  padding-right: 150px;
+  padding-right: calc(150px + var(--c-meta-when-w, 0px));
+}
+/* …and the When reading's (`.has-when`, a picked time: "· Tomorrow · 9:00am")
+   on top, in every combination below. */
+.c-composer.is-idle:has(.c-composer-meta.has-when:not(.is-hidden)) {
+  --c-meta-when-w: 110px;
 }
 .c-composer-meta.is-hidden {
   opacity: 0;
@@ -1994,20 +1999,20 @@ select.c-pill {
   padding-right: 70px;
 }
 .c-composer.is-idle:has(.c-attach-idle):has(.c-composer-meta:not(.is-hidden)) textarea {
-  padding-right: 180px;
+  padding-right: calc(180px + var(--c-meta-when-w, 0px));
 }
 /* …and the mic's (30px more), with or without the clip beside it. */
 .c-composer.is-idle:has(.c-mic-idle) textarea {
   padding-right: 70px;
 }
 .c-composer.is-idle:has(.c-mic-idle):has(.c-composer-meta:not(.is-hidden)) textarea {
-  padding-right: 180px;
+  padding-right: calc(180px + var(--c-meta-when-w, 0px));
 }
 .c-composer.is-idle:has(.c-attach-idle):has(.c-mic-idle) textarea {
   padding-right: 100px;
 }
 .c-composer.is-idle:has(.c-attach-idle):has(.c-mic-idle):has(.c-composer-meta:not(.is-hidden)) textarea {
-  padding-right: 210px;
+  padding-right: calc(210px + var(--c-meta-when-w, 0px));
 }
 .c-composer-meta.is-opener {
   margin: 0;

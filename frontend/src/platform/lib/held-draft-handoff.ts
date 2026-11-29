@@ -20,6 +20,9 @@ export interface HeldDraftHandoff {
   /** `draft:<id>` — the record the card wrote. */
   key: string;
   form: TaskDraftForm | null;
+  /** The record's version once the card's write landed (`handoff()`), so the
+   *  landing can tell a listing that has not caught up from a newer row. */
+  version?: number;
 }
 
 let pending: (HeldDraftHandoff & { at: number; takenAt?: number }) | null = null;
@@ -42,7 +45,22 @@ export function takeHeldDraft(file: string | null | undefined): HeldDraftHandoff
   }
   if (!file || trim(pending.file) !== trim(file)) return null;
   pending.takenAt ??= now;
-  return { file: pending.file, key: pending.key, form: pending.form };
+  return {
+    file: pending.file,
+    key: pending.key,
+    form: pending.form,
+    ...(pending.version !== undefined ? { version: pending.version } : {}),
+  };
+}
+
+/**
+ * THE TAKER IS DONE WITH `key` — sent or scheduled it, or moved its box to
+ * another draft — so the request is spent now, not at the end of the remount
+ * window: a second landing on the same folder must not re-take a draft that
+ * has already gone. A request naming another key is left alone.
+ */
+export function spendHeldDraft(key: string | null | undefined): void {
+  if (pending && key && pending.key === key && pending.takenAt) pending = null;
 }
 
 export function subscribeHeldDraft(fn: () => void): () => void {

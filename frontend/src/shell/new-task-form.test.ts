@@ -1961,6 +1961,29 @@ describe("where the when-row lives", () => {
 //
 // Source reads, because what these pin down is which record a call names.
 
+describe("Open in sidebar hands the draft over (review, PR #2516)", () => {
+  const body = () => {
+    const s = readFileSync(join(import.meta.dir, "NewJobModal.tsx"), "utf8");
+    const at = s.indexOf("const openInSidebar = async");
+    return s.slice(at, s.indexOf("\n  };", at));
+  };
+
+  test("a write that did not land says so and does not navigate", () => {
+    const b = body();
+    expect(b).toContain("await sync.handoff()");
+    expect(b).toMatch(/landed && !landed\.ok\)\s*\{\s*notify\(\{ title: "Couldn't save the draft — try again", tone: "error" \}\);\s*return false;/);
+    // …and the refusal comes before the hop.
+    expect(b.indexOf("!landed.ok")).toBeLessThan(b.indexOf("openFromLanding(href)"));
+  });
+
+  test("any draft id is handed, edited this time or not, with its version", () => {
+    const b = body();
+    expect(b).toContain("form: draftBody ?? null");
+    expect(b).not.toMatch(/&&\s*draftBody\)/);
+    expect(b).toContain("landed?.version ?? draftVersion(handedKey)");
+  });
+});
+
 describe("the card edits one record, and says which", () => {
   const src = () => readFileSync(join(import.meta.dir, "NewJobModal.tsx"), "utf8");
 
