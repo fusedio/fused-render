@@ -14,7 +14,7 @@
 // platform/lib/remote-sync.ts. Search is the Home search's bucket group
 // (apps/explorer/RemoteHitsGroup.tsx) on its own.
 import { useState, type KeyboardEvent, type ReactNode } from "react";
-import { Search } from "lucide-react";
+import { ArrowRight, Search } from "lucide-react";
 import { Button, buttonVariants } from "@platform/shadcn/ui/button";
 import { Badge } from "@platform/shadcn/ui/badge";
 import { formatMtimeFull, formatSize, timeAgo } from "@platform/lib/format";
@@ -110,7 +110,7 @@ function BucketRow({ b, busy, onRetry }: { b: RemoteBucket; busy: boolean; onRet
     <tr className="border-t border-border">
       <td className={TD + " pl-5"}>
         {link ? (
-          <a href={link.href} onClick={link.onClick} className="font-medium text-foreground no-underline hover:underline" title={b.url}>
+          <a href={link.href} onClick={link.onClick} className="font-medium !text-foreground !no-underline hover:!underline" title={b.url}>
             {b.bucket}
           </a>
         ) : (
@@ -160,8 +160,16 @@ function BucketRow({ b, busy, onRetry }: { b: RemoteBucket; busy: boolean; onRet
             </Button>
           )}
           {link && (
-            <a href={link.href} onClick={link.onClick} className={buttonVariants({ size: "sm", variant: "ghost" })}>
+            // The app's global link style (underline, link and visited
+            // colours) outranks the button classes on an <a>, so they are
+            // overridden here: this is a button that happens to navigate.
+            <a
+              href={link.href}
+              onClick={link.onClick}
+              className={buttonVariants({ size: "sm", variant: "outline" }) + " gap-1 !text-foreground !no-underline"}
+            >
               Open
+              <ArrowRight className="size-3.5 text-muted-foreground" aria-hidden="true" />
             </a>
           )}
         </div>
