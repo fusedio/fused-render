@@ -13728,3 +13728,10 @@ nothing here exists and nothing changes.
   own canvas tab: its view ask (`focus=`, the node) rides along and the
   chat's `session_id` is dropped (a canvas URL with one is a panel chat
   door), so the canvas tab fits, or selects and zooms to the node.
+- **WS-45 Shift on the canvas doors.** In a host, Shift+click (or
+  Shift+Enter) on the sidebar's "+ Canvas" row, expanded or collapsed, opens
+  the Canvases page in a new tab by WS-5; on a canvas card in the Canvases
+  page, it opens that canvas in a new tab (cloned first when it is not), as
+  does the card's "Open canvas in new tab". A canvas already in a tab is
+  switched to, never doubled. A plain click is unchanged; Cmd/Ctrl and middle
+  click stay the browser's. With no host, nothing changes.

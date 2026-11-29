@@ -278,6 +278,30 @@ export function useWorkspacePlace(info: WsPublishedPlace | null, rank = 0): void
   }, [inTab, token]);
 }
 
+/** The modifier and button state of a click or a key press. */
+export interface OpenGesture {
+  shiftKey: boolean;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  /** A click's button; a key press has none. */
+  button?: number;
+}
+
+/** The gesture that opens a NEW TAB of the workspace host (SPEC §56 WS-5,
+ *  WS-45): Shift alone, with the primary button for a click. Cmd/Ctrl, Alt and
+ *  the middle button stay the browser's (or the native shell's). */
+export function isNewTabShift(e: OpenGesture): boolean {
+  return e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (e.button === undefined || e.button === 0);
+}
+
+/** The host a gesture opens a new tab in: `host` for a Shift-new-tab gesture,
+ *  else null — no host (flag off, a plain browser) or another gesture — and
+ *  the caller takes its own path, unchanged. Call with `workspaceHost()`. */
+export function newTabHost(e: OpenGesture, host: WorkspaceHostApi | null): WorkspaceHostApi | null {
+  return host && isNewTabShift(e) ? host : null;
+}
+
 /** From a page in a tab: open `href` where the host puts it (a chat door or
  *  `_side=git` lands in the right panel). False outside a workspace. */
 export function openInWorkspace(href: string): boolean {
