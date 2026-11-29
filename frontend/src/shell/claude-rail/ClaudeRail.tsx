@@ -4014,8 +4014,9 @@ export function ClaudeRail({
               const favRing = wears.favRing;
               // FREE PINS: the ring of a PINNED task opens nothing on a hover
               // — its chat stands in its pinned window already (one chat, one
-              // composer) — and says its title, the plain caption: its click
-              // replaces no window, so no row and nothing dimmed.
+              // composer) — and says its row like every other ring (title,
+              // count, time; never the reply): its click replaces no window,
+              // so nothing is dimmed.
               const pinnedRing = freePins && pinOf(t.key, { aWords, favKeys: favPinKeys }) !== null;
               // …AND WITH ANY WINDOW OPEN (`railQuiet`) no other ring previews:
               // it says its row, the title alone. Not the ring of the non-pin
@@ -4082,7 +4083,10 @@ export function ClaudeRail({
                   // opt-out (hints.ts `hintOf`): the card is the caption.
                   data-hint={captionless && !noRoom ? "" : line.hint || label}
                   data-hint-title={line.hint || label}
-                  data-hint-reply={titleOnly ? "" : reply}
+                  // A pinned ring says its row like every other ring, never
+                  // the reply (Akshil, 2026-11-29: "all tooltip should only
+                  // show title in rail sidebar even if it is active").
+                  data-hint-reply={titleOnly || pinnedRing ? "" : reply}
                   // Beside the ring, not at the pointer (platform/lib/hints
                   // `placeBeside`): a 48px column at the window's edge.
                   data-hint-side="left"
@@ -4096,8 +4100,7 @@ export function ClaudeRail({
                   // "strip the left part, that is status and task id, keep
                   // the time and count as is. And don't truncate it") —
                   // the title is `data-hint-title` above.
-                  {...(!pinnedRing
-                    ? {
+                  {...({
                         "data-hint-row": "",
                         "data-hint-count": row && !draft && (row.message_count ?? 0) > 0 ? String(row.message_count) : "",
                         "data-hint-when": draft
@@ -4106,10 +4109,11 @@ export function ClaudeRail({
                             ? taskWhen(merged as Task).text
                             : relativeWhen(t.happened_at || t.last_active || 0),
                         // The window this ring opens: the one the scrim dims
-                        // while the row is up (tasks.css), never the other.
-                        "data-hint-window": foot ? "b" : "a",
-                      }
-                    : {})}
+                        // while the row is up (tasks.css), never the other. A
+                        // pinned ring's chat already stands in its pin, so its
+                        // click replaces no window and its row dims nothing.
+                        "data-hint-window": pinnedRing ? "none" : foot ? "b" : "a",
+                      })}
                   {...(popDoor
                     ? {
                         "aria-haspopup": "dialog" as const,

@@ -98,13 +98,22 @@ function hintOf(target: EventTarget | null): Element | null {
  *
  *  A POPOVER THAT IS NOT A MODAL opts in with `data-hint-stop`: the Tasks
  *  tab editor's + menu hangs over the list, and hovering "PR" in it captioned
- *  the task row underneath (Akshil, 2026-10-16). Same rule, smaller surface. */
-function hintAt(x: number, y: number, target: EventTarget | null): Element | null {
+ *  the task row underneath (Akshil, 2026-10-16). Same rule, smaller surface.
+ *  Every rail window (pinned or not) carries it too: a Tasks row under a
+ *  pinned window captioned through it (Akshil, 2026-11-29). Unlike a modal,
+ *  the walk goes on INSIDE the stop — a window's resize grip overlaps its own
+ *  header buttons — and ends the moment it would leave it. */
+export function hintAt(x: number, y: number, target: EventTarget | null): Element | null {
   if (typeof document.elementsFromPoint !== "function") return hintOf(target);
+  // The stop the walk has reached: it may go on INSIDE it (a resize grip laid
+  // over a window's own Close still lets Close caption), never past it.
+  let fence: Element | null = null;
   for (const node of document.elementsFromPoint(x, y)) {
+    if (fence && !fence.contains(node)) return null;
     const el = node.closest("[data-hint]");
     if (el) return (el.getAttribute("data-hint") || "").trim() ? el : null;
-    if (node.closest(".modal-overlay, [data-hint-stop]")) return null;
+    if (node.closest(".modal-overlay")) return null;
+    fence ??= node.closest("[data-hint-stop]");
   }
   return null;
 }

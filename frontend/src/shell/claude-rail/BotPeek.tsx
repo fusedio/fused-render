@@ -671,6 +671,9 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
         id={id}
         className={"claude-rail-peek claude-rail-bot-peek favs-on" + (visible ? " is-on" : "") + (resizing ? " is-resizing" : "") + move.className}
         role="dialog"
+        // A window over the page owns its hints: nothing under it captions
+        // the pointer (platform/lib/hints `data-hint-stop`).
+        data-hint-stop=""
         aria-label={view ? `${name} — chat` : "Bot chat"}
         // A free pin stands in the pins' own stacking (useCardMove `z`).
         style={drawn ? { left: drawn.left, top: drawn.top, width: drawn.width, height: drawn.height, ...(move.z !== null ? { zIndex: move.z } : {}) } : undefined}

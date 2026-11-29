@@ -1240,6 +1240,28 @@ describe("ClaudeRail's ring hover: the task's row, not a title tooltip (owner, 2
     }
   });
 
+  test("a pinned task's ring says the same row as every ring — no reply — and dims no window (2026-11-29)", async () => {
+    setAPinned(null);
+    const { addAPin } = await import("@platform/lib/last-chat");
+    addAPin("task:a");
+    installPortalContainer();
+    const doc = (globalThis as unknown as { document: Record<string, unknown> }).document;
+    (doc.body as { createNodeMock: unknown }).createNodeMock = () => fakeEl();
+    try {
+      const r = await mountRail({ paneOpen: false, extras: true, chats: [row] });
+      const ring = ringsOf(r, "a").find((n) => !inFoot(n));
+      expect(ring).toBeDefined();
+      expect(ring!.props["data-hint"]).toBe("Rename the pane noun");
+      expect(ring!.props["data-hint-row"]).toBe("");
+      expect(ring!.props["data-hint-title"]).toBe("Rename the pane noun");
+      expect(ring!.props["data-hint-reply"]).toBe("");
+      expect(ring!.props["data-hint-window"]).toBe("none");
+    } finally {
+      setAPinned(null);
+      removePortalContainer();
+    }
+  });
+
   test("a chat with no count prints none — the seat is left out, not zeroed", async () => {
     const r = await mountRail({ paneOpen: false, chats: [chat("a", { message_count: 0 })] });
     const [ring] = ringsOf(r, "a");
