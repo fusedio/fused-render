@@ -33,7 +33,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-import { IS_EMBED, confirmLeave, currentUrl, navigateUrl } from "@platform/lib/router";
+import { IS_EMBED, confirmLeave, navigateUrl } from "@platform/lib/router";
 import { registerChatComposer } from "@platform/lib/chat-focus";
 import { CHAT_ACTIVITY_KEY } from "@platform/lib/tasksChanged";
 import {
@@ -42,6 +42,7 @@ import {
   taskDraftKey,
   type TaskDraftForm,
 } from "@platform/lib/drafts";
+import { spendHeldDraft, subscribeHeldDraft, takeHeldDraft } from "@platform/lib/held-draft-handoff";
 import { TaskPrChip } from "@platform/ui/TaskPrChip";
 import { draftUpdatedAt, isDraftTask } from "@shell/tasks-lib";
 import { COMPOSER_DRAFT_EVENT, buildBreakoutContext, exchangeKeys, liveKeys, type BreakoutExpert, type ComposerDraftDetail } from "@platform/lib/breakouts";
@@ -201,7 +202,7 @@ import {
   useBreakoutEnabled,
 } from "./feature-flag";
 import { WaitingCard, WaitingRow } from "./ui/Waiting";
-import { copyToTaskShots } from "./ui/SchedButton";
+import { copyToTaskShots } from "./ui/taskShots";
 import type { DraftAttachment } from "@platform/lib/drafts";
 import { troubleFromError } from "./protocol/trouble";
 import { useSchedule } from "./sched/useSchedule";
@@ -2698,6 +2699,9 @@ function ChatBody(props: ChatBodyProps) {
    * is deleted), and the next landing starts from the list, not from memory.
    */
   const freshHeld = () => ({ key: taskDraftKey(newTaskDraftId()), form: null as TaskDraftForm | null });
+  /** The pills the reader moved in this landing's composer — a handed draft's
+   *  settings never land over them. Reset with each new landing. */
+  const pickedHere = useRef(new Set<"model" | "effort" | "permission" | "backend">());
   // A KEY FROM THE FIRST RENDER (Bugbot 4039383069): words typed while the
   // listing is still loading have a record to be saved under, and are never
   // attached to somebody else's row — the newest draft is taken only onto a
@@ -2718,6 +2722,7 @@ function ChatBody(props: ChatBodyProps) {
   useEffect(() => {
     if (heldFile.current === file) return;
     heldFile.current = file;
+    pickedHere.current = new Set();
     if (inChat) return;
     pickedHeld.current = false;
     const fresh = freshHeld();
@@ -2729,6 +2734,7 @@ function ChatBody(props: ChatBodyProps) {
     if (inChat) {
       setHeld(null);
       pickedHeld.current = false;
+      pickedHere.current = new Set();
       return;
     }
     if (!held) {
@@ -2780,6 +2786,41 @@ function ChatBody(props: ChatBodyProps) {
       setHeld({ key: taskDraftKey(newest.draft_id), form: (newest.form ?? null) as TaskDraftForm | null });
     }
   }, [inChat, held, recent, boxRef, attach.items.length, file]);
+  // THE RAIL CARD'S OPEN (platform/lib/held-draft-handoff): the card's draft
+  // goes into this box the way a press on its row would (`onFillDraft`), even
+  // on a landing that has already picked. Declared after the pick above, so on
+  // a folder switch in the same commit the handed draft is the last word.
+  // The handed take is remembered (`handed`): only a draft that came this way
+  // brings its run settings and its time — never one the landing picked itself.
+  const handedSeq = useRef(0);
+  const [handed, setHanded] = useState<{ key: string; version?: number; seq: number } | null>(null);
+  useEffect(() => {
+    if (inChat) return;
+    const take = () => {
+      const h = takeHeldDraft(file);
+      if (!h) return;
+      switching.current = null;
+      switchSeenFresh.current = false;
+      pickedHeld.current = true;
+      handedSeq.current += 1;
+      setHanded({ key: h.key, ...(h.version !== undefined ? { version: h.version } : {}), seq: handedSeq.current });
+      // The version rides the form, so the composer's first save names it
+      // (`If-Match`) and an older row is not adopted over it.
+      setHeld({
+        key: h.key,
+        form: h.form ? { ...h.form, ...(h.version !== undefined ? { version: h.version } : {}) } : null,
+      });
+    };
+    take();
+    return subscribeHeldDraft(take);
+  }, [inChat, file]);
+  // THE BOX MOVED OFF THE HANDED DRAFT (sent, scheduled, swapped, left): the
+  // request is spent, so another landing on this folder cannot take it again.
+  useEffect(() => {
+    if (!handed || held?.key === handed.key) return;
+    spendHeldDraft(handed.key);
+    setHanded(null);
+  }, [held, handed]);
   /** The held row as the feed keeps it — the composer adopts a newer version. */
   const heldRow = useMemo(
     () => (held && recent ? recent.find((t) => t.key === held.key) ?? null : null),
@@ -2791,10 +2832,48 @@ function ChatBody(props: ChatBodyProps) {
   // box and blurred — falling back to the older snapshot re-seeded the words
   // that had just been deleted. Past that point there is no form to seed from.
   const heldRowSeen = useRef<string | null>(null);
-  if (heldRow && held) heldRowSeen.current = held.key;
-  const heldForm = (heldRow?.form
+  const handedHere = !!handed && !!held && held.key === handed.key;
+  // THE HANDED FORM OUTRANKS A LISTING THAT HAS NOT CAUGHT UP (Bugbot, PR
+  // #2516): the card's write is newer than a row listed before it landed, so
+  // the row wins only once it is at least the version the card wrote. With no
+  // version to compare, the handed form stands for that key.
+  const rowVersion = (heldRow?.form as { version?: number } | undefined)?.version;
+  const rowBehind = handedHere && !!held?.form && !!heldRow?.form
+    && !(typeof handed?.version === "number" && typeof rowVersion === "number" && rowVersion >= handed.version);
+  if (heldRow && held && !rowBehind) heldRowSeen.current = held.key;
+  const heldForm = ((rowBehind ? held?.form : heldRow?.form)
     ?? (held && heldRowSeen.current !== held.key ? held.form : null)
     ?? null) as (TaskDraftForm & { version?: number }) | null;
+  // A HANDED TASK DRAFT BRINGS ITS RUN SETTINGS (Akshil, 2026-11-29): Open from
+  // the rail's New task card lands its draft here, and Sonnet / Plan picked on
+  // the card must be what this composer's pills say — and what its Send (or its
+  // scheduled Send; the When pill seeds itself the same way, in the composer)
+  // runs with. ONLY a draft handed over by that Open, once per handoff: a draft
+  // the landing picked itself (first listing, a row press) brings its words
+  // alone, or opening any folder could flip Mode to the card's "auto". Only
+  // what the form states, and never over a pill the reader has already moved
+  // in this composer (`pickedHere`). On the landing these are this new chat's
+  // own local picks (`useComposerDefaults`), never the global pair.
+  const heldSettingsFor = useRef<object | null>(null);
+  useEffect(() => {
+    if (inChat || !handed || !handedHere || !heldForm || heldSettingsFor.current === handed) return;
+    heldSettingsFor.current = handed;
+    const mine = pickedHere.current;
+    const wantBackend = !!heldForm.backend && heldForm.backend !== defaults.backend;
+    if (wantBackend && !mine.has("backend") && !defaults.backendFixed) {
+      defaults.setBackend(heldForm.backend!);
+    }
+    // The card's model and effort are its agent's: not laid over an agent the
+    // reader picked here instead.
+    const agentKept = wantBackend && (mine.has("backend") || defaults.backendFixed);
+    if (heldForm.model && !mine.has("model") && !agentKept) defaults.setModel(heldForm.model);
+    if (heldForm.effort && !mine.has("effort") && !agentKept) defaults.setEffort(heldForm.effort);
+    // Replace, not push: a seed is not a step the Back button should walk.
+    // The landing has no session, so there is no record to write either.
+    if (heldForm.permission && !mine.has("permission")) {
+      params.set({ permission: heldForm.permission }, { history: "replace" });
+    }
+  }, [inChat, handed, handedHere, heldForm, defaults, params]);
   const onHeldGone = useCallback(() => {
     setHeld({ key: taskDraftKey(newTaskDraftId()), form: null });
   }, []);
@@ -3014,8 +3093,8 @@ function ChatBody(props: ChatBodyProps) {
    * that entry fires minutes later with whatever is written ON IT. A chat
    * attachment lives in the claude template's own shots dir on a 12 h TTL and
    * the backend refuses any `attachments` path outside `schedule.shots_dir()` —
-   * so the path cannot travel and the BYTES have to, exactly as they do for
-   * "Schedule this as a task" (`copyToTaskShots`, the same endpoint the task
+   * so the path cannot travel and the BYTES have to, exactly as they do for a
+   * send the When pill schedules (`copyToTaskShots`, the same endpoint the task
    * form's own drop uses). Without this the message queued and fired without its
    * pictures while the tray went on showing them.
    *
@@ -4448,9 +4527,11 @@ function ChatBody(props: ChatBodyProps) {
           onBack();
           return true;
         case "model":
+          pickedHere.current.add("model");
           setModelPick(plan.value);
           return true;
         case "effort":
+          pickedHere.current.add("effort");
           setEffortPick(plan.value);
           return true;
         case "worktree":
@@ -4574,16 +4655,26 @@ function ChatBody(props: ChatBodyProps) {
       model: defaults.model,
       effort: defaults.effort,
       permission: defaults.permission,
-      setModel: defaults.setModel,
-      setEffort: defaults.setEffort,
+      setModel: (value: string) => {
+        pickedHere.current.add("model");
+        defaults.setModel(value);
+      },
+      setEffort: (value: string) => {
+        pickedHere.current.add("effort");
+        defaults.setEffort(value);
+      },
       // The pill moves the param/record, AND a live run takes it now (no send).
       setPermission: (value: PermissionMode) => {
+        pickedHere.current.add("permission");
         defaults.setPermission(value);
         void controller.applyPermission(value);
       },
       backend: defaults.backend,
       backendFixed: defaults.backendFixed,
-      setBackend: defaults.setBackend,
+      setBackend: (value: string) => {
+        pickedHere.current.add("backend");
+        defaults.setBackend(value);
+      },
       ready: defaults.pillsReady,
     }),
     [defaults, controller],
@@ -4709,11 +4800,6 @@ function ChatBody(props: ChatBodyProps) {
   // MEMOIZED, like the two callbacks below it: a fresh object per render defeats
   // every `React.memo` in the tree it is handed to, and this one is handed to
   // the composer AND the landing card.
-  // `card.back` is a snapshot of the address bar, so the memo has to see the
-  // address bar move: without this the memoized object would hand the composer
-  // a `back` from an earlier URL.
-  const [urlTick, setUrlTick] = useState(0);
-  useEffect(() => params.onChange(() => setUrlTick((n) => n + 1)), [params]);
   // ⌘V. `preventDefault` ONLY when a picture was actually found: this listener
   // sits on a box the user types in all day, and stealing an ordinary paste
   // would be a far worse bug than never having had the feature. A paste carrying
@@ -5379,13 +5465,12 @@ function ChatBody(props: ChatBodyProps) {
       autoFocus: props.autoFocus && inChat,
       ...(props.smallCard ? { smallCard: true, smallCardShown: !!props.smallCardShown } : {}),
       columnRef,
-      back: currentUrl(),
       onNavigate,
       boxRef,
-      // The nav lock reaches BOTH composers' Schedule seats (T:12075/12099
-      // guard every `.schedbtn`), unlike the schedule block, which is
-      // chat-only. `styles/ann.css` already dims them; this is the guard for
-      // the hand — and the keyboard, which `pointer-events: none` never stopped.
+      // The nav lock reaches BOTH composers' When pills — and a Send that would
+      // schedule (T:12075/12099 guarded the old `.schedbtn` the same way) —
+      // unlike the schedule block, which is chat-only. This is the guard for
+      // the hand and the keyboard, which `pointer-events: none` never stopped.
       navLocked: ann.locked,
       navLockedReason: NAV_LOCKED_REASON,
       // Pictures — and NOTES — alone are sendable, with no words at all
@@ -5426,8 +5511,8 @@ function ChatBody(props: ChatBodyProps) {
       // tray over them. It holds its writes until this resolves.
       onRestoreAttachments: (paths: string[]) => attach.addPaths(paths),
       // Emptying the tray is the other half: an adopted record, an answered
-      // unsent-message question, and the Schedule hop once the files are on the
-      // card (`useAttachments.discard`).
+      // unsent-message question, and a scheduled send once the files are on
+      // the task (`useAttachments.discard`).
       onDiscardAttachments: attach.discard,
       hasAttachments:
         attach.items.length > 0 ||
@@ -5492,7 +5577,7 @@ function ChatBody(props: ChatBodyProps) {
       // two-line budget is measured in the same pass (T:12455-12474).
       fitRevision: attach.items.length + ann.chips.length,
       // The composer closes for as long as the schedule holds a pending message
-      // for this session — box AND calendar, off the SAME answer (T:17217-17246).
+      // for this session — box AND When pill, off the SAME answer (T:17217-17246).
       // The SEND button is deliberately left alone: while a run is live it is
       // the STOP button, and a chat that cannot stop its own running turn is a
       // worse state than the one this feature prevents.
@@ -5575,7 +5660,6 @@ function ChatBody(props: ChatBodyProps) {
       onSendHeld,
       onSendQueuedNow,
       hasQueued,
-      urlTick,
       attach.items,
       attach.remove,
       // THE CAMERA'S OWN WINDOW (D7). `attachPending` reads `attach.capturing`,
@@ -6750,6 +6834,7 @@ function ChatBody(props: ChatBodyProps) {
             listsDisabled={ann.locked}
             heldKey={held?.key ?? null}
             heldForm={heldForm}
+            heldHanded={handedHere ? handed!.seq : 0}
             onHeldGone={onHeldGone}
             worktree={worktreeMenu}
           />

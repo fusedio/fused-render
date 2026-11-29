@@ -500,7 +500,6 @@ test("the camera seat and the chip row both bump the row's fit revision", () => 
       sessionId=""
       controls={controls}
       status="idle"
-      back="/explorer/view/p"
       onSend={() => {}}
       onStop={() => {}}
       {...over}
@@ -541,7 +540,6 @@ test("the paperclip: shown only with a picks handler, hands the picks over, off 
       sessionId=""
       controls={controls}
       status="idle"
-      back="/explorer/view/p"
       onSend={() => {}}
       onStop={() => {}}
       {...over}
@@ -586,7 +584,6 @@ test("the mic: shown only where the machine can record, right of the paperclip, 
       sessionId=""
       controls={controls}
       status="idle"
-      back="/explorer/view/p"
       onSend={() => {}}
       onStop={() => {}}
       onAttachFiles={() => {}}
@@ -630,10 +627,10 @@ test("the mic: shown only where the machine can record, right of the paperclip, 
   expect(buttons(/\bc-micbtn\b/)[0]!.props.title).toBe("Waiting on a scheduled message");
 });
 
-test("a live take holds Schedule: a hop never leaves with words still on their way back", async () => {
-  // Bugbot, PR #2372: the hop files what the box held when Continue was pressed
-  // and then leaves for the task card, so a take still recording or being
-  // transcribed would land in neither place.
+test("a live take holds the When pill: a schedule never leaves with words still on their way back", async () => {
+  // Bugbot, PR #2372, first for the calendar's hop and kept by the When pill
+  // that replaced it (2026-11-29): a scheduled send files what the box holds,
+  // so a take still recording or being transcribed would land in neither place.
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     const json = (body: unknown) =>
@@ -657,7 +654,6 @@ test("a live take holds Schedule: a hop never leaves with words still on their w
           sessionId=""
           controls={controls}
           status="idle"
-          back="/explorer/view/p"
           onSend={() => {}}
           onStop={() => {}}
           dictate
@@ -666,14 +662,14 @@ test("a live take holds Schedule: a hop never leaves with words still on their w
     });
     const one = (cls: RegExp) =>
       renderer!.root.findAll((n) => n.type === "button" && cls.test(n.props.className ?? ""))[0]!;
-    expect(one(/\bc-schedbtn\b/).props.disabled).toBe(false);
+    expect(one(/\bc-when-sel\b/).props.disabled).toBe(false);
     await act(async () => {
       one(/\bc-micbtn\b/).props.onClick();
       await new Promise((r) => setTimeout(r, 30));
     });
     expect(one(/\bc-micbtn\b/).props.className).toContain("is-rec");
-    expect(one(/\bc-schedbtn\b/).props.disabled).toBe(true);
-    expect(one(/\bc-schedbtn\b/).props.title).toBe("Finish or discard the dictation first");
+    expect(one(/\bc-when-sel\b/).props.disabled).toBe(true);
+    expect(one(/\bc-when-sel\b/).props.title).toBe("Finish or discard the dictation first");
   } finally {
     // Unmounting cancels the take; the stub answers that call too.
     await act(async () => {

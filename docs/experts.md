@@ -429,7 +429,7 @@ false`; a failed config read counts as bots being there) drive it:
   elsewhere keeps its own.
 - **The chat** (`ExpertChat.tsx`, in `ChatPane.tsx`): `ChatMount` on the home with `extraParams {expert:
   "<id>:main"}`, resuming `state.main`: the task chat with its tool rows, approval cards and model pill, and no
-  Schedule button. The header's Clear button (always shown for an expert) and `/clear` call `chat/clear` and
+  When pill (Send always runs now). The header's Clear button (always shown for an expert) and `/clear` call `chat/clear` and
   remount with no session. Folded chats sit above as "Context cleared · <time>" with "Show earlier conversation",
   which loads them read-only. A learning run never shows here; while one runs, a send answers "The expert is
   learning; send this when it has finished."

@@ -17,13 +17,12 @@ export { PermissionSelect } from "./PermissionSelect";
 export { PillSelect } from "./PillSelect";
 export type { PillOption, PillSelectProps } from "./PillSelect";
 /** The window `blur`/`resize` dismissals Base UI does not cover (T:12602,
- *  T:12605). Exported because three popovers want them and PR4's Schedule seat
- *  and confirm are two of the three. */
+ *  T:12605). Exported because the composer's popovers (the pills, the When
+ *  menu) all want them. */
 export { useDismissOnWindow } from "./useDismissOnWindow";
 export type { DismissOnWindowOptions } from "./useDismissOnWindow";
-export { SchedButton } from "./SchedButton";
-export { SchedConfirm, SchedConfirmBody } from "./SchedConfirm";
-export { schedulerUrl } from "./SchedButton";
+export { WhenSelect } from "./WhenSelect";
+export { schedulerUrl } from "../sched/scheduled";
 export { Topbar } from "./Topbar";
 export type { TopbarProps } from "./Topbar";
 export { Kebab, forgetTaskCaches, knownTaskId, useTaskId } from "./Kebab";

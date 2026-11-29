@@ -422,7 +422,7 @@
 .chat-root.annlock .tasks-row,
 .chat-root.annlock .c-art-row,
 .chat-root.annlock .c-snap-row,
-.chat-root.annlock .c-schedbtn,
+.chat-root.annlock .c-when-sel,
 .chat-root .c-back:disabled {
   opacity: 0.55;
   pointer-events: none;

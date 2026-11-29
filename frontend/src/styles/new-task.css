@@ -1177,6 +1177,18 @@ button.new-task-source:focus-visible {
   padding: 2px;
 }
 
+/* THE REPEATS ROW in a 250px pane: the dropdown keeps a readable width and
+   "Fresh task each run" drops under it, instead of the two sharing one line
+   and the dropdown shrinking to its caret. */
+.nt-when-custom .schedule-form-line--sub {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+
+.nt-when-custom .schedule-repeat {
+  flex: 1 0 120px;
+}
+
 /* WHERE: the path box on top, its recents list flowing under it INSIDE the
    popover rather than floating over the card. */
 .nt-pop--where {
@@ -1529,6 +1541,39 @@ button.new-task-source:focus-visible {
 .nt-composer .nt-pills {
   align-items: center;
   margin: 0 -6px 0 -8px;
+}
+
+/* WHEN IN THE COMPOSER ROW (Akshil, 2026-11-29: moved out of the head, and
+   "similar to other dropdowns"): a bare pill like Model, Effort and Mode. The
+   row stays ONE line: the When word ellipsizes instead of the send buttons
+   dropping to a line of their own. Only a card too narrow for that (the 360px
+   floor) falls back to the row's designed wrap. */
+.new-task-dialog .nt-composer {
+  container-type: inline-size;
+}
+
+.new-task-dialog .nt-composer .nt-pills {
+  flex-wrap: nowrap;
+}
+
+@container (max-width: 318px) {
+  .new-task-dialog .nt-composer .nt-pills {
+    flex-wrap: wrap;
+  }
+}
+
+.new-task-dialog .nt-composer .nt-pills .pp--when {
+  flex: 0 1 auto;
+  min-width: 44px;
+}
+
+.new-task-dialog .nt-composer .nt-pills .pp--when .pp-v {
+  min-width: 0;
+}
+
+.new-task-dialog .nt-composer .nt-pills .pp:not(.pp--when),
+.new-task-dialog .nt-composer .nt-pills .nt-row-actions {
+  flex-shrink: 0;
 }
 
 /* The paperclip: the composer's bare icon seat, beside Send. */

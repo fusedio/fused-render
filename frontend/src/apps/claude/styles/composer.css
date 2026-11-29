@@ -504,8 +504,8 @@
    banner is at the other end of the pane and a reader who clicks into a dead
    textarea is owed an answer there." `cursor: default` alone left a blocked
    composer looking fully live — measured against :1777, which draws `.6` and
-   `not-allowed`. Ships with `.c-schedbtn:disabled` below, or T's documented
-   pairing of the two refusals stays half-drawn. */
+   `not-allowed`. Ships with `.c-attachbtn:disabled` and `.c-when-sel:disabled`
+   below, or T's documented pairing of the refusals stays half-drawn. */
 /* …AND THE SAME DIM FOR THE SAME REASON WHILE A SCHEDULE HOP IS OUT
    (Bugbot 4034977395). The box is `readonly` rather than `disabled` there — the
    words are still the reader's to read and copy, and the caret must not be
@@ -544,7 +544,8 @@
    whose facts live elsewhere too (the ring's number in its popover, the
    camera in the strip above an app) — `lean` also hides the mic (a take in
    progress keeps its seat: it is the take's clock and its stop), and `bare`
-   also hides the calendar and the paperclip. Send never goes. `display: none` and not `visibility`, so `readRow` prices
+   also hides the paperclip. Send never goes, and neither does When: it decides
+   what Send DOES, so it shortens (`.is-compact`) rather than leaves. `display: none` and not `visibility`, so `readRow` prices
    the seat at nothing, gap included. */
 .c-composer-row.is-slim .c-ctxwrap,
 .c-composer-row.is-slim .c-anncta {
@@ -560,7 +561,6 @@
 .c-composer-row.is-tight > .c-micbtn .c-mictime {
   display: none;
 }
-.c-composer-row.is-bare > .c-schedbtn,
 .c-composer-row.is-bare > .c-attachbtn {
   display: none;
 }
@@ -671,36 +671,42 @@ select.c-pill {
   opacity: 0.55;
   cursor: default;
 }
-/* THE CALENDAR'S OWN BOX (T:1819-1825). Without the flex chassis and the
-   1.65em floor this button falls back to `.c-pill` as a `display: block` box and
-   comes out 32×27 against T's 32×22 — which also drags the schedule popover
-   2.7px up with it, and that offset was the WHOLE of the popover crop's 9.18%
-   diff (visual pass 2, FIX-15). `min-height` in ems, as T states it, so the
-   floor follows the row's type rather than a literal that stops tracking it. */
-.c-schedbtn {
+/* THE WHEN PILL (WhenSelect; Akshil, 2026-11-29): a word and a chevron like
+   Model, Effort and Mode — a <button> rather than a <select>, so the chevron is
+   drawn the way `select.c-pill` draws its own, and `.is-tight` trims it the
+   same way. The full reading and the short one are both in the button; the
+   row's `.is-compact` (any rung below `full`) swaps them, so the fit ladder's
+   measuring pass prices the label each rung will really show. */
+.c-when-sel {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  min-height: 1.65em;
+  white-space: nowrap;
+  background-image: var(--c-pill-caret);
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  background-size: 8px 8px;
+  padding-right: 22px;
 }
-.c-schedbtn svg {
-  display: block;
+.c-composer-row.is-tight .c-when-sel {
+  padding-right: 17px;
+  background-position: right 5px center;
 }
-/* THE CALENDAR'S OWN REFUSAL, and T:1826-1837 argues both numbers. `not-allowed`
-   rather than `.c-viewshot`'s `default`, because this and `#box:disabled` "are
-   the SAME refusal and should feel like one" — a task queued from here is input
-   into that pending message's context exactly as a typed reply would be — while
-   the camera's disable is a one-second capture that is nobody's mistake to make.
-   And `.45` rather than the generic pill's `.55`/T's `.6`, because "a 14px
-   monochrome glyph at .6 still reads as a live icon, where a whole greyed
-   textarea does not". Without this rule it inherited `.c-pill:disabled` and read
-   as a generic dimmed pill. */
-.c-schedbtn:disabled {
-  opacity: 0.45;
+.c-when-short,
+.c-composer-row.is-compact .c-when-full {
+  display: none;
+}
+.c-composer-row.is-compact .c-when-short {
+  display: inline;
+}
+/* A refused When is the SAME refusal as the shut box beside it (the calendar
+   button's argument, T:1826-1837), so it takes the box's cursor. */
+.c-when-sel:disabled {
   cursor: not-allowed;
 }
-/* THE PAPERCLIP (AttachButton): the calendar's own box and refusal, so the
-   draft's two icon seats read as one pair beside Send. */
+/* THE PAPERCLIP (AttachButton): an icon seat beside Send. Its refusal is
+   dimmer than the box's (`.45` against `.6`, T:1826-1837: "a 14px monochrome
+   glyph at .6 still reads as a live icon, where a whole greyed textarea does
+   not") and shares the box's `not-allowed` — the same refusal. */
 .c-attachbtn {
   display: inline-flex;
   align-items: center;
@@ -1243,61 +1249,6 @@ select.c-pill {
 .c-selpop-opt:focus-visible {
   background: var(--c-surface-2);
   outline: none;
-}
-
-/* ---- the Schedule confirm (T:2917-2954) -------------------------------- */
-.c-schedpop {
-  width: 260px;
-  padding: 12px;
-  background: var(--c-panel);
-  border: 1px solid var(--c-border-strong);
-  border-radius: 10px;
-  box-shadow: 0 6px 24px var(--c-shadow);
-}
-.c-schedpop-title {
-  font-size: calc(13px * var(--c-zoom, 1));
-  line-height: 1.4;
-  color: var(--c-fg-strong);
-}
-.c-schedpop-sub {
-  margin-top: 3px;
-  font-size: calc(11.5px * var(--c-zoom, 1));
-  line-height: 1.45;
-  color: var(--c-faint);
-}
-.c-schedpop-row {
-  display: flex;
-  justify-content: flex-end;
-  gap: 6px;
-  margin-top: 10px;
-}
-.c-schedpop-btn {
-  background-color: transparent;
-  border: 1px solid var(--c-border-strong);
-  border-radius: 999px;
-  color: var(--c-dim);
-  font: inherit;
-  font-size: calc(12px * var(--c-zoom, 1));
-  line-height: 1;
-  padding: 5px 11px;
-  cursor: pointer;
-  transition:
-    background-color 0.12s,
-    color 0.12s,
-    filter 0.12s;
-}
-.c-schedpop-btn:hover {
-  background-color: var(--c-surface-2);
-  color: var(--c-fg);
-}
-/* Exactly one control here commits, and it is the one that navigates. */
-.c-schedpop-btn.is-go {
-  background: var(--c-accent);
-  border-color: transparent;
-  color: var(--c-on-accent);
-}
-.c-schedpop-btn.is-go:hover {
-  filter: brightness(1.1);
 }
 
 /* ---- send / stop (T:2956-2982) ----------------------------------------- */
@@ -1932,7 +1883,12 @@ select.c-pill {
 /* The folded box gives up the width of the label beside Send (40px for Send
    itself, plus ~110px for "Sonnet · medium"). */
 .c-composer.is-idle:has(.c-composer-meta:not(.is-hidden)) textarea {
-  padding-right: 150px;
+  padding-right: calc(150px + var(--c-meta-when-w, 0px));
+}
+/* …and the When reading's (`.has-when`, a picked time: "· Tomorrow · 9:00am")
+   on top, in every combination below. */
+.c-composer.is-idle:has(.c-composer-meta.has-when:not(.is-hidden)) {
+  --c-meta-when-w: 110px;
 }
 .c-composer-meta.is-hidden {
   opacity: 0;
@@ -2043,20 +1999,20 @@ select.c-pill {
   padding-right: 70px;
 }
 .c-composer.is-idle:has(.c-attach-idle):has(.c-composer-meta:not(.is-hidden)) textarea {
-  padding-right: 180px;
+  padding-right: calc(180px + var(--c-meta-when-w, 0px));
 }
 /* …and the mic's (30px more), with or without the clip beside it. */
 .c-composer.is-idle:has(.c-mic-idle) textarea {
   padding-right: 70px;
 }
 .c-composer.is-idle:has(.c-mic-idle):has(.c-composer-meta:not(.is-hidden)) textarea {
-  padding-right: 180px;
+  padding-right: calc(180px + var(--c-meta-when-w, 0px));
 }
 .c-composer.is-idle:has(.c-attach-idle):has(.c-mic-idle) textarea {
   padding-right: 100px;
 }
 .c-composer.is-idle:has(.c-attach-idle):has(.c-mic-idle):has(.c-composer-meta:not(.is-hidden)) textarea {
-  padding-right: 210px;
+  padding-right: calc(210px + var(--c-meta-when-w, 0px));
 }
 .c-composer-meta.is-opener {
   margin: 0;

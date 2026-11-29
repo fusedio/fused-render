@@ -10,9 +10,10 @@
 /** The row's four states, in the order the width is spent (T:12203-12228). */
 /** The ladder's rungs, top to bottom. `slim`, `lean` and `bare` drop
  *  low-priority seats (the context ring and the screenshot group, then the
- *  mic, then the calendar and the paperclip) so the row stays ONE LINE as long
- *  as the pills and Send fit. `lean` exists so the mic's arrival never costs
- *  the paperclip or the calendar a seat they had before it. `stack` — the send
+ *  mic, then the paperclip) so the row stays ONE LINE as long as the pills and
+ *  Send fit. The When pill never goes — it decides what Send does — it only
+ *  shortens (`compact`). `lean` exists so the mic's arrival never costs the
+ *  paperclip a seat it had before it. `stack` — the send
  *  group wrapping under the pills — is the last resort and nothing else
  *  (Akshil, 2026-09-21: "in min width it should be one line, we can hide low
  *  priority icons"). */

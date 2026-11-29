@@ -33,7 +33,7 @@ import {
   fetchDrafts,
 } from "@platform/lib/drafts";
 import type { DraftAttachment } from "@platform/lib/drafts";
-import { copyToTaskShots } from "@apps/claude/ui/SchedButton";
+import { copyToTaskShots } from "@apps/claude/ui/taskShots";
 import {
   buildSchedulePayload,
   composeTaskMessage,
@@ -343,7 +343,7 @@ export function chatDraftPayload(
  * `schedule.shots_dir()` — so a body built from the draft's own paths would be
  * a 400 and the drop would do nothing at all. The bytes move instead, through
  * the very function the composer's own Schedule hop uses for this
- * (`SchedButton.copyToTaskShots`), which is what makes an attachment that came
+ * (`apps/claude/ui/taskShots.copyToTaskShots`), which is what makes an attachment that came
  * from a chat indistinguishable from one attached to a card.
  *
  * A stored draft attachment IS a tray attachment with the fields a JSON file

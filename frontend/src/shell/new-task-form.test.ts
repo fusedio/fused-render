@@ -1911,6 +1911,10 @@ describe("what the primary button says it will do", () => {
 describe("where the when-row lives", () => {
   const src = () => readFileSync(join(import.meta.dir, "NewJobModal.tsx"), "utf8");
 
+  // THE MENU IS SHARED with the chat composer (WhenMenu.tsx, Akshil
+  // 2026-11-29): the card draws the pill, the menu file draws what it opens.
+  const menuSrc = () => readFileSync(join(import.meta.dir, "WhenMenu.tsx"), "utf8");
+
   test("it is the WHEN property pill; the More options fold is gone", () => {
     const s = src();
     expect(s).toContain('<div className="nt-pills">');
@@ -1920,17 +1924,22 @@ describe("where the when-row lives", () => {
     // No disclosure state either: a planning card or a draft with a saved time
     // simply shows its reading in the pill.
     expect(s).not.toContain("moreOpen");
-    // The Google-style date grid and time list still back the custom pane.
-    expect(s).toContain("<MiniCalendar");
-    expect(s).toContain("<TimeList");
+    // The Google-style date grid and time list still back the custom pane —
+    // the shared menu's, which the card mounts.
+    expect(s).toContain("<WhenMenu");
+    expect(menuSrc()).toContain("<MiniCalendar");
+    expect(menuSrc()).toContain("<TimeList");
   });
 
   test("the three when-controls are what mark the time as picked", () => {
     const s = src();
     // The date grid, the time list, and the Repeat tick — every way a person
-    // can state an opinion about when.
-    expect(s).toContain("setTimePicked(true);");
-    expect(s).toContain("if (on) setTimePicked(true);");
+    // can state an opinion about when. Said by the shared menu as patches; the
+    // card stores them (`applyWhen`).
+    const m = menuSrc();
+    expect(m.match(/timePicked: true,/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(m).toContain("...(on ? { timePicked: true } : { newTaskEachRun: false }),");
+    expect(s).toContain("if (p.timePicked !== undefined) setTimePicked(p.timePicked);");
     // And the opening value: an edit inherits what the entry was stored as, a
     // new card is planned exactly when the caller says it is planning.
     // …and a re-opened draft that stored a time is planned by definition: the
@@ -1951,6 +1960,29 @@ describe("where the when-row lives", () => {
 // there is nothing to move, nothing to reverse, and nothing to race.
 //
 // Source reads, because what these pin down is which record a call names.
+
+describe("Open in sidebar hands the draft over (review, PR #2516)", () => {
+  const body = () => {
+    const s = readFileSync(join(import.meta.dir, "NewJobModal.tsx"), "utf8");
+    const at = s.indexOf("const openInSidebar = async");
+    return s.slice(at, s.indexOf("\n  };", at));
+  };
+
+  test("a write that did not land says so and does not navigate", () => {
+    const b = body();
+    expect(b).toContain("await sync.handoff()");
+    expect(b).toMatch(/landed && !landed\.ok\)\s*\{\s*notify\(\{ title: "Couldn't save the draft — try again", tone: "error" \}\);\s*return false;/);
+    // …and the refusal comes before the hop.
+    expect(b.indexOf("!landed.ok")).toBeLessThan(b.indexOf("openFromLanding(href)"));
+  });
+
+  test("any draft id is handed, edited this time or not, with its version", () => {
+    const b = body();
+    expect(b).toContain("form: draftBody ?? null");
+    expect(b).not.toMatch(/&&\s*draftBody\)/);
+    expect(b).toContain("landed?.version ?? draftVersion(handedKey)");
+  });
+});
 
 describe("the card edits one record, and says which", () => {
   const src = () => readFileSync(join(import.meta.dir, "NewJobModal.tsx"), "utf8");
@@ -2897,7 +2929,12 @@ describe("property pills", () => {
 
   test("the WHEN pill and the Save word read what the submit sends: nothing picked is Now / Create", () => {
     const s = src();
-    expect(s).toMatch(/whenPillLabel\(\s*timePicked && pickedOk \? picked : null,/);
+    // The pill's words come off the same fields (`whenLabel` reads
+    // `timePicked` first: nothing picked is "Now").
+    expect(s).toContain("const whenValue: WhenValue = { when, timePicked, repeatOn, repeat, customRule, newTaskEachRun };");
+    expect(s).toContain("const whenText = whenLabel(whenValue, legacyCron, new Date());");
+    const m = readFileSync(join(import.meta.dir, "WhenMenu.tsx"), "utf8");
+    expect(m).toContain("v.timePicked ? pickedOf(v) : null,");
     expect(s).toMatch(/saveActionLabel\(\s*(\/\/[^\n]*\n\s*)?timePicked \?/);
   });
 
@@ -2908,19 +2945,29 @@ describe("property pills", () => {
     expect(s).toContain("PERMISSION_ORDER.indexOf(m)");
   });
 
-  test("Where and When sit in the head; the pill row is Model, Effort, Access, then the verbs", () => {
+  test("Where sits in the head; When too, except on the rail's landing card (composer row after Mode)", () => {
     const s = src();
     // Head (Modal `headActions`) is rendered as a prop, so it precedes the body.
-    const order = ["Folder", "When", "Model", "Effort", "Permissions"].map((k) => s.indexOf(`ariaLabel="${k}"`));
+    const order = ["Folder", "Model", "Effort", "Permissions"].map((k) => s.indexOf(`ariaLabel="${k}"`));
     expect(order.every((i) => i > -1)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     const head = s.indexOf("headActions={(");
     expect(head).toBeGreaterThan(-1);
     expect(head).toBeLessThan(order[0]);
+    // WHEN is one pill (`whenPill`) drawn in one of two seats: the head off
+    // the landing, the composer row (after Permissions, before the verbs) on it.
+    const whenDecl = s.indexOf("const whenPill = (");
+    expect(whenDecl).toBeGreaterThan(-1);
+    expect(s.indexOf('ariaLabel="When"')).toBeGreaterThan(whenDecl);
+    const inHead = s.indexOf("{!landing && whenPill}");
+    expect(inHead).toBeGreaterThan(head);
+    expect(inHead).toBeLessThan(order[1]);
+    const inRow = s.indexOf("{landing && whenPill}");
+    expect(inRow).toBeGreaterThan(order[3]);
     // No footer row: Discard and Create close the pill row, after Access.
     expect(s).not.toContain("      footer={");
     const verbs = s.indexOf('<div className="nt-row-actions">');
-    expect(verbs).toBeGreaterThan(order[4]);
+    expect(verbs).toBeGreaterThan(inRow);
     expect(s.indexOf("schedule-save", verbs)).toBeGreaterThan(s.indexOf("Discard\n", verbs));
   });
 
@@ -2998,7 +3045,8 @@ describe("property pills", () => {
   });
 
   test("the WHEN presets, in order", () => {
-    const s = src();
+    // The shared menu's markup (WhenMenu.tsx), which the card mounts.
+    const s = readFileSync(join(import.meta.dir, "WhenMenu.tsx"), "utf8");
     // Read off the menu's own markup, from its "Run" header on — the words also
     // turn up in comments above it.
     const menu = s.slice(s.indexOf('<div className="nt-pop-h">Run</div>'));
@@ -3013,9 +3061,11 @@ describe("property pills", () => {
   test("the controls keep the aria-labels the rest of the suite finds them by", () => {
     const s = src();
     for (const l of ['ariaLabel="Permissions"', 'ariaLabel="Model"', 'ariaLabel="Effort"',
-      'aria-label="Effort"', 'ariaLabel="Repeats"']) {
+      'aria-label="Effort"']) {
       expect(s).toContain(l);
     }
+    // Repeats lives in the shared When menu now.
+    expect(readFileSync(join(import.meta.dir, "WhenMenu.tsx"), "utf8")).toContain('ariaLabel="Repeats"');
   });
 
   test("whenPillLabel reads the pick the way the pill says it", () => {
