@@ -347,6 +347,30 @@ def test_a_chat_opened_on_a_file_targets_that_file(
     assert task["messages"][0]["body"] == "make the wave faster"
 
 
+def test_a_paneless_chat_file_marker_targets_the_node_file(
+        client, projects_dir, state_dir, tmp_path):
+    """The workspace panel's chat has no pane: its first message carries only
+    the file marker (frontend appState `fileOnlyBlock`, same text), and a chat
+    opened there on a canvas node's file is filed on that file, not on the
+    canvas folder (Akshil, 2026-11-29)."""
+    _already_using(state_dir)
+    proj = tmp_path / "canvas"
+    proj.mkdir()
+    file = proj / "summarize.py"
+    file.write_text("@fused.udf\ndef udf():\n    pass\n")
+    marker = ("<live-app-state>\nThe user opened this chat on `entry`. No preview "
+              "of it is on screen.\n" + json.dumps({"entry": str(file)})
+              + "\n</live-app-state>\n\n")
+    _write_transcript(projects_dir, "sess-a", str(proj), [
+        _user(marker + "fix this node", T9),
+        _assistant("done", T10),
+    ])
+
+    task = _tasks(client)[0]
+    assert task["target"] == tasks_mod.canonical_fs_path(str(file))
+    assert task["messages"][0]["body"] == "fix this node"
+
+
 def test_a_pane_file_that_is_gone_falls_back_to_the_folder(
         client, projects_dir, state_dir, tmp_path):
     _already_using(state_dir)

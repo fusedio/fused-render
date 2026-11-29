@@ -78,7 +78,7 @@ def shell_explorer(path: str = "", shell_path: str = Depends(get_shell_path)):
 # and Help › Setup wizard is an ordinary link. A refresh mid-wizard stays on it.
 @router.get("/onboarding")
 # A workspace tab's new-tab page (frontend shell/workspace/NewTab, SPEC §56
-# WS-42): the search a tab opened by the strip's + shows. A reload of a host
+# WS-44): the search a tab opened by the strip's + shows. A reload of a host
 # whose active tab is one is a GET here; outside a tab the client sends it Home.
 @router.get("/new-tab")
 # Canvases (legacy-workbench local development): the listing page and the

@@ -107,9 +107,6 @@ def api_config(
         # only in /api/prefs because the shell must know before its first
         # render whether it is a tab host; prefs are read after it.
         "workspace_tabs_enabled": shell_prefs.workspace_tabs_enabled(),
-        # …and whether its rail's clicks keep their popup cards (WS-41): read
-        # by the same host before the same first render.
-        "workspace_rail_cards_enabled": shell_prefs.workspace_rail_cards_enabled(),
     }
     # Self-update state (update/mac.py, update/linux.py) — present only when
     # this platform started an in-app manager (mac, or Linux running from an

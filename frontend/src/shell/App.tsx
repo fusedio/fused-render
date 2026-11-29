@@ -747,7 +747,7 @@ export default function App({ config }: { config: Config }) {
     if (wsHost) history.replaceState(history.state, "", "/home" + location.search);
     else history.replaceState(null, "", "/home");
   }
-  // A NEW TAB'S PAGE is only ever a workspace tab's (SPEC §56 WS-42): anywhere
+  // A NEW TAB'S PAGE is only ever a workspace tab's (SPEC §56 WS-44): anywhere
   // else — a copied address, the flag switched off — it is Home. A host may
   // sit on it (it mirrors its active tab) and keeps its query and state.
   if (location.pathname === "/new-tab" && !wsHost && WS_ROLE !== "tab") {
@@ -846,7 +846,7 @@ export default function App({ config }: { config: Config }) {
   const isApps = pathname === "/apps";
   // File-explorer homepage: the recents/sessions/repos launcher.
   const isExplorerHome = pathname === "/explorer";
-  // A workspace tab's new-tab page (shell/workspace/NewTab, WS-42).
+  // A workspace tab's new-tab page (shell/workspace/NewTab, WS-44).
   const isNewTab = pathname === "/new-tab";
   // The app's front door: search hero + the three recency strips.
   const isHome = pathname === "/home";

@@ -93,6 +93,7 @@ import { getStream, isNativeOff, noteSourcesProbe, shotsDir } from "./shots";
 import {
   AppPane,
   createAppStateWatcher,
+  fileOnlyBlock,
   homePlaceholderFor,
   LeftModePicker,
   pickerHost,
@@ -1464,6 +1465,8 @@ function ChatBody(props: ChatBodyProps) {
   const commandsChanged = useRef<() => void>(() => {});
   const screenNoteRef = useRef(props.screenNote);
   screenNoteRef.current = props.screenNote;
+  const placeInHeadRef = useRef(!!props.placeInHead);
+  placeInHeadRef.current = !!props.placeInHead;
   const controller = useMemo(
     () =>
       createChatController({
@@ -1503,6 +1506,12 @@ function ChatBody(props: ChatBodyProps) {
         // restart the run loop.
         appStateBlock: () =>
           appFrame() ? watcher.blockForSend() : Promise.resolve(""),
+        // A CHAT ON NO PAGE (`placeInHead`, the workspace's panel) has no
+        // pane to describe, so its first message names the file it was
+        // opened on — or the task is filed under that file's folder: a canvas
+        // node's chat becomes the canvas's (Akshil, 2026-11-29). A folder's
+        // marker changes nothing: the server takes only a FILE from it.
+        startFileBlock: () => (placeInHeadRef.current && file ? fileOnlyBlock(file) : ""),
         // Which status-bar terminal the user means: metadata only, "" when the
         // drawer holds no live terminal (platform/lib/terminalFocus.ts).
         // …and, for a chat floating over another page (`screenNote`), what that

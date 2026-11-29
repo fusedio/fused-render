@@ -42,7 +42,7 @@ export const WS_ARM_BOOKMARK_EVENT = "fused:ws-arm-bookmark";
  *  there (detail `{ udfName, sessionId?, tag }`). */
 export const WS_SELECT_NODE_EVENT = "fused:ws-select-node";
 
-/** An open tab, as a new tab's page lists it (SPEC §56 WS-42): plain data.
+/** An open tab, as a new tab's page lists it (SPEC §56 WS-44): plain data.
  *  `kind` is the strip's (shell/workspace `TabKind`); `icon` the page's own. */
 export interface WsOpenTab {
   id: string;
@@ -89,7 +89,7 @@ export interface WorkspaceHostApi {
    *  `terminalDockStore`; plain data only). */
   canRunInTerminal?(): boolean;
   openTerminal?(req: { cwd?: string; command?: string; execute?: boolean }): void;
-  /** A NEW TAB (WS-42): the strip's +, ⌘T. Opened at the end and shown.
+  /** A NEW TAB (WS-44): the strip's +, ⌘T. Opened at the end and shown.
    *  True when one opened (false: no host layout is mounted — the setup
    *  wizard owns the window — so ⌘T falls through). */
   newTab?(): boolean;
@@ -242,7 +242,7 @@ export function installWorkspaceFrameSink(onboardingPath: string): void {
   });
 }
 
-/** ⌘T OPENS A NEW TAB (WS-42) wherever the keyboard is in a workspace — the
+/** ⌘T OPENS A NEW TAB (WS-44) wherever the keyboard is in a workspace — the
  *  host's own chrome or any of its frames, each its own document, so each
  *  listens for itself (main.tsx, once, after the host is booted). Capture,
  *  so a page's own key handling cannot swallow it. Nothing outside a

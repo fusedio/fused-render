@@ -18,7 +18,7 @@ import type { RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import type { WorkbenchEnv } from "@apps/canvases/api";
 
 export const HOME_URL = "/home";
-/** A NEW TAB's page (SPEC §56 WS-42): the search a tab opened by the strip's
+/** A NEW TAB's page (SPEC §56 WS-44): the search a tab opened by the strip's
  *  + (or ⌘T) shows until something is picked in it. */
 export const NEW_TAB_URL = "/new-tab";
 export const TABS_PARAM = "_tabs";
@@ -209,7 +209,7 @@ export function normalizeOpenUrl(raw: string, base: string): NormalizedUrl | nul
   }
 }
 
-/** Is `url` a new tab's page (WS-42)? */
+/** Is `url` a new tab's page (WS-44)? */
 export function isNewTabUrl(url: string): boolean {
   return splitUrl(url).path === NEW_TAB_URL;
 }
@@ -441,6 +441,8 @@ export function tabKindOf(url: string, place: RailPlace | null | undefined): Tab
   return guess;
 }
 
+const CANVAS_TITLE_PREFIX = "Canvas: ";
+
 /**
  * A tab's strip label. The frame's own `document.title` wins (every route sets
  * one), minus the ` – <brand>` suffix the whole app appends — the strip is
@@ -454,7 +456,11 @@ export function tabLabel(url: string, docTitle: string | null | undefined, brand
   const t = (docTitle || "").trim();
   if (t) {
     const suffix = " – " + brand;
-    const bare = t.endsWith(suffix) ? t.slice(0, -suffix.length) : t;
+    let bare = t.endsWith(suffix) ? t.slice(0, -suffix.length) : t;
+    // A canvas's title opens on "Canvas: " (App.tsx) — the strip's canvas
+    // glyph already says it (owner, 2026-11-29: "remove the canvas name in
+    // the tabheader"). The window title keeps it.
+    if (tabKind(url) === "canvas" && bare.startsWith(CANVAS_TITLE_PREFIX)) bare = bare.slice(CANVAS_TITLE_PREFIX.length).trim();
     if (bare && bare !== brand) return bare;
   }
   const route = routeOf(path);
@@ -977,7 +983,7 @@ export function wheelScroll(deltaX: number, deltaY: number, deltaMode: number, o
   return deltaY * unit;
 }
 
-// ---- a new tab's "Switch to tab" rows (NewTab, WS-42) -------------------------
+// ---- a new tab's "Switch to tab" rows (NewTab, WS-44) -------------------------
 
 /** The open tabs a new tab's query names, in strip order: every word of the
  *  query in the tab's label (what the strip shows), case aside. Not another

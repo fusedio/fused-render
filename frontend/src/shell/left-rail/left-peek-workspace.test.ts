@@ -1,5 +1,5 @@
 // Left sidebar preview in a workspace host (SPEC §56 WS-28…WS-31): only a
-// favourite's card pins and opens on a click; the entry the active tab shows
+// favourite's card pins; a click opens the page; the entry the active tab shows
 // opens no card; the Search row's click is the launcher, else its card.
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { PointerEvent as ReactPointerEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
@@ -17,10 +17,8 @@ import { leftCardStore, leftDoorFor, publishLeftItems, resetLeftPeekForTests, ty
 
 describe("what a click on a left entry does", () => {
   const base = { workspace: true, peekOn: true, kind: "bookmark" as const, hasCard: true, active: false, launcher: false, collapsed: true };
-  it("a pinned favourite's icon on the collapsed sidebar, in a host with Left sidebar preview on: its card", () => {
-    expect(leftEntryPress(base)).toBe("card");
-  });
-  it("a favourite's row in the expanded sidebar opens its page, like every other row", () => {
+  it("a favourite opens its page in the tab, its collapsed icon and its expanded row alike (no popup on click)", () => {
+    expect(leftEntryPress(base)).toBe("page");
     expect(leftEntryPress({ ...base, collapsed: false })).toBe("page");
   });
   it("a favourite opens its page outside a host, with the preview off, with no card, or when the active tab shows it", () => {

@@ -1,4 +1,4 @@
-// A NEW TAB'S PAGE (SPEC §56 WS-42; owner, 2026-11-29: "follow what Notion
+// A NEW TAB'S PAGE (SPEC §56 WS-44; owner, 2026-11-29: "follow what Notion
 // does"): what a tab opened by the strip's + or ⌘T shows — a search, the box
 // under the reader's hands. It is an ordinary page in the tab's frame
 // (`/new-tab`), so whatever is picked loads IN THIS TAB, in place of the

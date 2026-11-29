@@ -8,7 +8,7 @@
 // its ends while it overflows, by the mouse wheel (turned up-down, it has only
 // sideways to go), by a trackpad's own swipe, and by the keyboard's arrows.
 //
-// THE + (owner, 2026-11-29: "follow what Notion does"; SPEC §56 WS-42): a new
+// THE + (owner, 2026-11-29: "follow what Notion does"; SPEC §56 WS-44): a new
 // tab, right after the last tab — and while the strip overflows, pinned
 // beside the › at the bar's right end, never scrolled away. The host opens
 // it (`onNew`); ⌘T does the same (workspace-bridge).

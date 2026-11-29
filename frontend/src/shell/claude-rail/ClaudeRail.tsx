@@ -484,13 +484,11 @@ import {
   type RailModeDoor,
 } from "./mode-peek-store";
 import { watchRailWidth } from "./rail-width-watch";
-import { doorLook, panelShowsTask, railDrives, registerPanelRail, type RailPanel } from "./rail-panel";
+import { doorLook, panelShowsTask, railDrives, type RailPanel } from "./rail-panel";
 import type { DoorCardState } from "./door-card-store";
 
 /** No mode doors (a stable empty list). */
 const NO_MODE_DOORS: RailModeDoor[] = [];
-/** Window A's pins on a rail that drives the workspace's panel: none (`aWords`). */
-const NO_A_WORDS: readonly string[] = [];
 
 /** THE RAIL'S WIDTH, SAID TO THE DOCUMENT (owner, 2026-11-05: "move the
  *  notification modal to the right a little bit so it doesn't cover the mini
@@ -950,9 +948,10 @@ export function ClaudeRail({
   favouritesOnly?: boolean;
   /** THE WORKSPACE'S RIGHT PANEL (rail-panel.ts; SPEC §56 WS-21): a click on
    *  a list ring, a door or the + opens it there instead of window A, and
-   *  window A pins nothing. Absent: every rule above, unchanged. With
-   *  `panel.cards` (WS-41) the clicks keep their cards and their pins: only
-   *  the open look of what the panel shows, and the absent seam, remain. */
+   *  window A shows no card, its rings and doors only their title. Absent:
+   *  every rule above, unchanged. While the panel is closed (`panel.open`
+   *  false, WS-41) the clicks keep their cards and their pins: only the open
+   *  look of what the panel shows, and the absent seam, remain. */
   panel?: RailPanel;
   /** A WORKSPACE'S OTHER TABS (SPEC §56 WS-27): every other open tab's place.
    *  Their chats join the list's faded group, under the active place's own
@@ -962,15 +961,14 @@ export function ClaudeRail({
 }) {
   const rows = useTasksPulseRows();
   // THE PANEL THIS RAIL'S CLICKS DRIVE (rail-panel.ts `railDrives`): none on
-  // a page, and none where the clicks keep their cards (WS-41) — there `panel`
-  // is read for what it SHOWS only (the open look, the absent seam), and every
-  // click, hover and pin below is a page rail's.
+  // a page, and none while the panel is closed (WS-41) — there `panel` is
+  // read for what it SHOWS only (the open look, the absent seam), and every
+  // click, hover and pin below is a page rail's, as a favourite's.
   const drive = railDrives(panel);
   // The driven panel's view, read at a click (handlers built before a re-render).
   const driveRef = useRef(drive);
   driveRef.current = drive;
   const driven = !!drive;
-  useLayoutEffect(() => (driven ? registerPanelRail() : undefined), [driven]);
   // What the panel SHOWS (the look) …
   const panelDoor = (kind: "tasks" | "bots" | "git" | "home") => panel?.shows.kind === kind;
   const panelMode = (mode: string) => panel?.shows.kind === "mode" && panel.shows.mode === mode;
@@ -1051,11 +1049,10 @@ export function ClaudeRail({
    *  pinned favourite's key, every pinned bot's id (last-chat `aPins`,
    *  `favPins`, `botPins`). */
   const aWordsStored = useAPins();
-  // DRIVING THE WORKSPACE'S PANEL nothing of window A pins (WS-21): a stored A
-  // pin is left in the document but counts for NOTHING here — not drawn, and
-  // not read by the quiet rule, the pinned-ring set or a ring's raise either,
-  // or a pin no one can see would silence every hover. Window B's are its own.
-  const aWords = driven ? NO_A_WORDS : aWordsStored;
+  // A PIN STAYS PINNED WHATEVER THE WORKSPACE'S PANEL DOES (WS-41; Akshil,
+  // 2026-11-29: "let's not unpin and pin these back"): beside the open panel
+  // a pinned window A card keeps standing, drawn and counted as anywhere.
+  const aWords = aWordsStored;
   const favPinKeys = useFavPins();
   const botPinIds = useBotPins();
   const rowsRef = useRef(rows);
@@ -2530,10 +2527,9 @@ export function ClaudeRail({
     headSelector: POPOVER_HEAD_SELECTOR,
     shown: card?.pop ? String(card.seq) : null,
     // A non-pin's head drag pins it (useCardMove `dragPins`): the pin icon's
-    // own press (`plusPinRef`, where the + card's pin is built). Not where
-    // the rail drives the workspace's panel: the + card is no favourite's, so
-    // it has no pin there — neither the button (RailPin `PinWindowA`) nor the drag.
-    dragPins: card?.pop && !popHeld && !driven ? () => plusPinRef.current() : null,
+    // own press (`plusPinRef`, where the + card's pin is built) — beside the
+    // open panel too, as the door cards' (WS-41: pins are never the panel's).
+    dragPins: card?.pop && !popHeld ? () => plusPinRef.current() : null,
   });
   // A PRESS ON A RING OR DOOR BRINGS ITS WINDOW TO THE FRONT (rail-move-lib
   // `railPressWindow`; owner, 2026-11-17): the pinned window's own ring does
@@ -2581,14 +2577,29 @@ export function ClaudeRail({
   const bootFallback = favouritesOnly && typeof location !== "undefined" && location.pathname === pageRailPath;
   const aRestored = useRef(false);
   const aRestoredWords = useRef(new Set<string>());
+  // THE PANEL OPENS, THE CLICK PREVIEWS GO (WS-41): beside the open panel
+  // window A shows no new card, so a hover's preview or a click preview (a
+  // temp card) that stands as the panel opens closes. A PINNED card stays
+  // (`held`: the list's, a door's, a mode's, the +'s; a free-pins slot is
+  // never this rail's to close) — pins are never undone by the panel.
+  const wasDriven = useRef(driven);
+  useEffect(() => {
+    const was = wasDriven.current;
+    wasDriven.current = driven;
+    if (!driven || was) return;
+    if (!heldRef.current) {
+      setHeld(false);
+      intent.dismiss();
+    }
+    if (!cardRef.current?.held) shutPopRef.current();
+    for (const store of [tasksCardStore, botsCardStore, gitCardStore]) if (!store.state().held) store.close();
+    for (const d of modeDoors) {
+      const store = modeCardStore(d.mode);
+      if (!store.state().held) store.close();
+    }
+  }, [driven, intent, modeDoors]);
   useEffect(() => {
     if (aRestored.current || bootFallback) return;
-    // Driving the workspace's panel nothing of window A pins, and a stored
-    // pin is not brought back (it is left in the document, not deleted).
-    if (driveRef.current) {
-      aRestored.current = true;
-      return;
-    }
     // FREE PINS (many pins, 2026-11-24): EVERY pinned door card and the + card
     // comes back on its own door, each once — a pinned list task's window is
     // its slot's (`ListSlotCard`), and needs nothing from here. A card whose
@@ -3188,7 +3199,10 @@ export function ClaudeRail({
       modePinnedAny ||
       openFavKey !== null ||
       (botPinned && botKey !== null));
+  // BESIDE THE OPEN PANEL (WS-41) window A has no hover cards: a ring or a
+  // door says its title only (Akshil, 2026-11-29), its click drives the panel.
   const aHovers = () =>
+    !driven &&
     !railQuiet &&
     windowAHovers({
       listPinned: pinned && peekKey !== null,
@@ -3452,7 +3466,7 @@ export function ClaudeRail({
    *  the keyboard, in whichever section it was pinned. False when it is not
    *  pinned (or free pins are off). */
   const raisePinOf = (key: string): boolean => {
-    const win = freePinsRef.current ? pinOf(key, { aWords: driveRef.current ? NO_A_WORDS : aPins(), favKeys: favPins() }) : null;
+    const win = freePinsRef.current ? pinOf(key, { aWords: aPins(), favKeys: favPins() }) : null;
     if (!win) return false;
     const pinId = win === "a" ? aPinWord({ kind: "task", key }) : favPinId(key);
     hideHint();
@@ -3932,7 +3946,9 @@ export function ClaudeRail({
   const doorHint = (words: string, cardIsCaption: boolean, win: "a" | "b" | "none" = "a") => ({
     "data-hint": cardIsCaption ? "" : words,
     "data-hint-side": "left",
-    ...(railQuiet && !cardIsCaption ? { "data-hint-row": "", "data-hint-title": words, "data-hint-window": win } : {}),
+    ...(railQuiet && !cardIsCaption
+      ? { "data-hint-row": "", "data-hint-title": words, "data-hint-window": driven && win === "a" ? "none" : win }
+      : {}),
   });
   // A SEAT'S INSIDE (the expandable rail, `asRows`): collapsed, what it always
   // held — the glyph, its dots, its pin mark. Expanded, the same in a 28px
@@ -4021,7 +4037,9 @@ export function ClaudeRail({
               // it says its row, the title alone. Not the ring of the non-pin
               // that is open — its window is its caption, as ever.
               const ownOpen = foot ? favRing : pinned && peekKey === t.key;
-              const quietRing = railQuiet && !ownOpen && !pinnedRing;
+              // …and beside the open panel every list ring says its title
+              // only (`aHovers`): the panel is the window it drives.
+              const quietRing = (railQuiet && !ownOpen && !pinnedRing) || (driven && !foot);
               const titleOnly = wears.titleOnly || quietRing;
               const ringHovers = wears.hovers && !pinnedRing && !quietRing;
               // …BUT NOT THE RING OF THE WINDOW'S OWN OPEN TASK (Akshil,
@@ -4107,7 +4125,9 @@ export function ClaudeRail({
                             : relativeWhen(t.happened_at || t.last_active || 0),
                         // The window this ring opens: the one the scrim dims
                         // while the row is up (tasks.css), never the other.
-                        "data-hint-window": foot ? "b" : "a",
+                        // Beside the open panel a list ring replaces no
+                        // window: its click drives the panel (WS-41).
+                        "data-hint-window": foot ? "b" : driven ? "none" : "a",
                       }
                     : {})}
                   {...(popDoor
@@ -4123,7 +4143,7 @@ export function ClaudeRail({
                         ...(peeked ? { "aria-controls": foot ? FAV_PEEK_ID : PEEK_ID } : {}),
                         onKeyDown: foot ? onFavRingKey(t, href) : onRingKey(t.key),
                       }
-                    : freePins && !foot && wears.hovers
+                    : freePins && !foot && wears.hovers && !driven
                       ? {
                           // FREE PINS: a list ring that previews nothing — a
                           // window is open (`railQuiet`), or its own task is
@@ -4391,7 +4411,7 @@ export function ClaudeRail({
         {...(card.pop
           ? {
               pinNode: (
-                <RailPinButton windowA pinned={!!card.held} onToggle={() => plusPinRef.current()} />
+                <RailPinButton pinned={!!card.held} onToggle={() => plusPinRef.current()} />
               ),
             }
           : {})}
@@ -4642,8 +4662,7 @@ export function ClaudeRail({
             },
           },
   });
-  // Driving the workspace's panel, stored A pins are left unread (WS-21; `aWords`).
-  const listCards = (freePins ? (driven ? aSlots.filter((x) => x.pin === null) : aSlots) : ONE_SLOT).map((slot) => {
+  const listCards = (freePins ? aSlots : ONE_SLOT).map((slot) => {
     const isFree = !freePins || slot.pin === null;
     return {
       id: slot.id,

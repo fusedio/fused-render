@@ -2080,6 +2080,19 @@ a.claude-rail-peek-scope:focus-visible {
   overflow-y: auto;
   padding: 12px 14px 14px;
 }
+/* Only up and down in a card (owner, 2026-11-29: "only vertical scroll not
+   horizontal"): the starter chips wrap instead of scrolling sideways. */
+.claude-left-peek-body.is-compose {
+  overflow-x: hidden;
+}
+.claude-left-peek-body.is-compose .home-composer-samples {
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+.claude-left-peek-body.is-compose .home-composer-sample-strip {
+  flex-wrap: wrap;
+  overflow-x: visible;
+}
 .current-apps-compose-inline {
   display: flex;
   flex-direction: column;

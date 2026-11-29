@@ -13623,14 +13623,12 @@ nothing here exists and nothing changes.
   none, and a head drag pins nothing. A click on any other entry loads its
   page in the tab (WS-5) and puts its card down; its card's Open does the
   same.
-- **WS-29 A favourite's click.** On the COLLAPSED sidebar a plain click (or
-  Enter) on a pinned favourite's icon shows its card, held till one press
-  outside, and opens nothing; its pin holds it across presses and tab
-  switches. The card's Open loads it in the tab by WS-5 and arms it
-  (Update-bookmark); Shift+click on the icon or on Open opens a new tab,
-  armed too. In the EXPANDED sidebar a favourite's row is a row like any
-  other: a click loads it in the tab (armed), Shift+click in a new tab, and
-  its hover card has no pin. A favourite with no card (another site, `/api`)
+- **WS-29 A favourite's click.** A plain click on a favourite — its icon on
+  the COLLAPSED sidebar and its row in the EXPANDED one alike — loads it in
+  the tab by WS-5 and arms it (Update-bookmark); it shows no card. Shift+click
+  opens a new tab, armed too. Its hover card stays; on the collapsed sidebar
+  that card has a pin (a press inside holds it), in the expanded one none.
+  The card's Open loads it in the tab, Shift+Open in a new tab. A favourite with no card (another site, `/api`)
   and every favourite with the preview off open on click as before; folder
   rows are unchanged.
 - **WS-30 The shown entry.** The entry whose page the active tab shows (a
@@ -13692,21 +13690,45 @@ nothing here exists and nothing changes.
   in a narrow Tasks view has one × that returns to the list. Its head is the
   Tasks page's two-line head. The + card has no pin beside the panel, by
   button or by a drag of its head.
-- **WS-41 Rail clicks keep their popups.** A second switch
-  (`workspace_rail_cards_enabled`, "Rail clicks show popups", default off;
-  `/api/config` carries it with the tabs flag; with tabs on the window
-  reloads when it changes, with tabs off it changes nothing and nothing
-  reloads). Settings draws its row
-  under "Tabs and side panel", only while that is on. On, the rail does not
-  drive the panel: every click, hover and pin on it is what it is on a page
-  without tabs. A list ring, the Tasks, Bots, Git and mode doors and the +
-  show their card, held by a press and pinnable by its button or a drag of
-  its head; stored A pins come back; the item the panel shows is no
-  exception. The panel opens from a card's own Open. Of WS-21 this stays:
-  the ring or door whose view the panel shows wears the open look (the +
-  never does: it is the New task card's door, not the home's), the ⋮ has no
-  Full screen, and the pull seam is not drawn.
-- **WS-42 New tab (D1516).** A + stands right after the last tab (icon
+- **WS-42 Shift on a left card.** While a left card is up in a host,
+  holding Shift turns its Open into "Open in new tab" (letting go, or the window
+  losing focus, turns it back), and a Shift+click in a preview (a shielded frame or a
+  project's still) opens the card's view in a new tab instead of acting on
+  the page under it — every card's, a favourite's, a project's, a canvas's,
+  Home's, AI Models', Community's, the canvases catalog's. The "+ New app"
+  card is not a page: Shift leaves its Open as it is. The
+  panel's Tasks list has the Tasks page's "+ New task" button. A canvas
+  tab's label drops the page title's "Canvas: " (its glyph says it). The
+  "+ New app" card's starter chips wrap, and the "+ Canvas" card's
+  reference-canvases note sits on its own line: no left card scrolls
+  sideways. A canvas's right-click menu is the same on its collapsed icon as
+  on its expanded row, and its first entry, Open, opens the canvas on
+  this page; in a host the second, "Open in new tab", opens it in a new tab;
+  it has no "Open in Explorer".
+- **WS-41 The panel's state picks the rail's mode** (no switch; Akshil,
+  2026-11-29). The right sidebar (the panel) OPEN: the rail drives it (WS-21), and window A has no
+  hover cards — a list ring, the Tasks, Bots, Git and mode doors and the +
+  say their title only (the ring its title row); a click drives the panel.
+  The panel opening closes a hover's preview or a click preview; a PINNED
+  window A card is never unpinned or hidden by the panel — it stays standing,
+  pinned, while the panel opens and closes (stored pins come back on load
+  either way). Panel CLOSED: the rail does not drive it — every click, hover
+  and pin on it is what it is on a page without tabs, as a favourite's: a
+  list ring, the doors and the + show their card on hover and click, held by
+  a press and pinnable by its button or a drag of its head. The panel opens from a card's own Open. In both modes the ring
+  or door whose view the panel shows wears the open look (the + never does
+  when closed: it is the New task card's door, not the home's), the ⋮ has
+  no Full screen, and the pull seam is not drawn.
+- **WS-43 The place tag is a tab door** (Akshil, 2026-11-29). In a host, the
+  canvas's or folder's name at the top left of a chat — the panel's chat and
+  window A / B cards — opens that page's bare URL by the open rules with
+  `newTab`: a tab already on it is switched to and kept as it is, else it
+  opens in a new tab (the shown tab is never replaced). The where-tag
+  (Canvas, the node, the file) does the same unless it acts in place on its
+  own canvas tab: its view ask (`focus=`, the node) rides along and the
+  chat's `session_id` is dropped (a canvas URL with one is a panel chat
+  door), so the canvas tab fits, or selects and zooms to the node.
+- **WS-44 New tab (D1516).** A + stands right after the last tab (icon
   only, "New tab (⌘T)"); while the strip overflows it stays at the bar's
   right end beside the ›, never scrolled away. A click, or ⌘T with the
   keyboard anywhere in the window (the host or any of its frames), opens a

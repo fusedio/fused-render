@@ -4,6 +4,7 @@ import { doorLook, panelShowsTask, railDrives, type RailPanel } from "./rail-pan
 
 const panel = (over: Partial<RailPanel> = {}): RailPanel => ({
   shows: { kind: "none" },
+  open: true,
   openChat: () => true,
   openTasks: () => {},
   openBots: () => {},
@@ -18,16 +19,15 @@ describe("railDrives — the panel a rail's clicks drive", () => {
     expect(railDrives(undefined)).toBeUndefined();
   });
 
-  test("a workspace's rail drives the panel it was handed", () => {
+  test("a workspace rail drives the open panel it was handed (WS-41)", () => {
     const p = panel();
     expect(railDrives(p)).toBe(p);
-    expect(railDrives(panel({ cards: false }))).toBeDefined();
   });
 
-  test("where the clicks keep their cards (WS-41) it drives nothing", () => {
-    expect(railDrives(panel({ cards: true }))).toBeUndefined();
+  test("beside a closed panel it drives nothing: its clicks keep their cards (WS-41)", () => {
+    expect(railDrives(panel({ open: false }))).toBeUndefined();
     // …whatever the panel shows: the chat it shows opens its card too.
-    expect(railDrives(panel({ cards: true, shows: { kind: "chat", sessionId: "s1", queued: null } }))).toBeUndefined();
+    expect(railDrives(panel({ open: false, shows: { kind: "chat", sessionId: "s1", queued: null } }))).toBeUndefined();
   });
 });
 

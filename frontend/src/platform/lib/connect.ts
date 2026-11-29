@@ -46,6 +46,8 @@ export interface ConnectStatus {
   error?: string | null;
   /** pending, https on localhost (Slack): the browser will warn about the listener's own certificate. */
   cert_warning?: boolean;
+  /** pending, every redirect port held by another program: the sign-in cannot return on its own. */
+  port_notice?: string | null;
   /** A count from status(); the list row carries the pack's source with the
    *  count inside it (`{remote, native, count}`). */
   tools?: number | { remote?: string | null; native?: boolean; count?: number } | null;

@@ -194,7 +194,9 @@ describe("a tab that has not loaded yet", () => {
     expect(tabLabel("/apps/Users/me/My%20App", "", "Fused")).toBe("My App");
     expect(tabLabel("/canvases/prod/sales", "", "Fused")).toBe("sales");
     // A title, once read, still wins.
-    expect(tabLabel("/marketplace/app/x", "Poster maker – Fused", "Fused")).toBe("Poster maker");
+    expect(tabLabel("/marketplace/app/x", "Poster maker – Fused", "Fused")).toBe("Poster maker");    // A canvas's title loses its "Canvas: " — the glyph says it.
+    expect(tabLabel("/canvases/prod/sales", "Canvas: sales · Fused hosted – Fused", "Fused")).toBe("sales · Fused hosted");
+    expect(tabLabel("/apps/x", "Canvas: notes", "Fused")).toBe("Canvas: notes");
   });
   test("its icon is its kind's", () => {
     expect(tabKind("/")).toBe("home");
@@ -657,7 +659,7 @@ describe("a tab's kind once its page has said where it stands", () => {
   });
 });
 
-describe("a new tab (WS-42)", () => {
+describe("a new tab (WS-44)", () => {
   test("is a page of this SPA the host may sit on, named and drawn as one", () => {
     expect(isSpaUrl(NEW_TAB_URL)).toBe(true);
     expect(isNewTabUrl("/new-tab")).toBe(true);
@@ -679,7 +681,7 @@ describe("a new tab (WS-42)", () => {
   });
 });
 
-describe("a new tab's Switch to tab rows (WS-42)", () => {
+describe("a new tab's Switch to tab rows (WS-44)", () => {
   const tabs = [
     { label: "Home", url: "/home" },
     { label: "Quarterly report.html", url: FILE },
