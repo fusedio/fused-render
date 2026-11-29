@@ -944,7 +944,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     // (projects, canvases, favourites), else its rail item's (`railActive`).
     const rules = (kind: LeftEntryKind, active: boolean) => ({
       ...(workspace ? { active: !leftCardOnHover({ active }) } : {}),
-      clickShowsCard: leftEntryPress({ workspace, peekOn: true, kind, hasCard: true, active, launcher: searchAvailable }) === "card",
+      clickShowsCard: leftEntryPress({ workspace, peekOn: true, kind, hasCard: true, active, launcher: searchAvailable, collapsed: sidebarCollapsed }) === "card",
     });
     // THE HOME CARD (owner, 2026-11-27): the home folder's listing, a file
     // search in its head (typing swaps the listing for the results), and its

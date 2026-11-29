@@ -420,6 +420,16 @@ export function tabKind(url: string): TabKind {
   return "page";
 }
 
+/** A TAB'S KIND ONCE ITS PAGE HAS SAID WHERE IT STANDS: for an explorer page
+ *  the published place (remembered with the tab) settles what the URL can
+ *  only guess — `data.v2` is a folder, `Makefile` a file. Any other page, or
+ *  a tab that has not been shown yet, keeps the URL's answer. */
+export function tabKindOf(url: string, place: RailPlace | null | undefined): TabKind {
+  const guess = tabKind(url);
+  if ((guess === "file" || guess === "folder") && place && (place.kind === "file" || place.kind === "folder")) return place.kind;
+  return guess;
+}
+
 /**
  * A tab's strip label. The frame's own `document.title` wins (every route sets
  * one), minus the ` – <brand>` suffix the whole app appends — the strip is
@@ -919,4 +929,30 @@ export function landPendingArms(list: readonly PendingArm[], loc: string): { lef
  *  one and will never say how it ended — its arm goes. */
 export function reloadPendingArms(list: readonly PendingArm[]): PendingArm[] {
   return list.filter((p) => p.hop === null);
+}
+
+
+// ---- the tab strip's overflow (TabStrip) ---------------------------------------
+
+/** THE STRIP'S ARROWS: none while every tab fits; while it overflows, both —
+ *  each lit only while tabs lie beyond its edge. */
+export function stripOverflow(scrollWidth: number, clientWidth: number, moreLeft: boolean, moreRight: boolean): { left: boolean; right: boolean } | null {
+  if (scrollWidth <= clientWidth + 1) return null;
+  return { left: moreLeft, right: moreRight };
+}
+
+/** How far one press of an arrow walks: most of a stripful, never less than
+ *  a tab's width. */
+export function stripPage(clientWidth: number): number {
+  return Math.max(160, Math.round(clientWidth * 0.75));
+}
+
+/** WHAT A WHEEL TURN SCROLLS THE STRIP BY (px; 0: not ours). Only a turn that
+ *  is mostly up-down, and only while the strip overflows: a sideways swipe is
+ *  the browser's own scroll, and with nothing to scroll the turn is the
+ *  page's. `deltaMode` 1 is lines, 2 pages (a classic mouse wheel). */
+export function wheelScroll(deltaX: number, deltaY: number, deltaMode: number, overflows: boolean): number {
+  if (!overflows || deltaY === 0 || Math.abs(deltaY) <= Math.abs(deltaX)) return 0;
+  const unit = deltaMode === 1 ? 32 : deltaMode === 2 ? 240 : 1;
+  return deltaY * unit;
 }
