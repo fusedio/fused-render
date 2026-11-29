@@ -9,6 +9,15 @@
 //
 // `RailPanel` is what the host hands ClaudeRail; `panelRailOn` tells window
 // A's cards (drawn by the shell, not the rail) to drop their pin.
+//
+// RAIL CLICKS KEEP THEIR POPUPS (SPEC §56 WS-41; the "Rail clicks show popups"
+// switch, `RailPanel.cards`): the rail stands beside the same panel but does
+// not drive it (`railDrives`). Every click, hover and pin is a page rail's —
+// a ring or a door shows its card, held by a press and pinnable, the chat the
+// panel shows included (the open pane's own rule, ClaudeRail header) — and the
+// panel opens from a card's own Open. What stays the workspace's: the item
+// whose view the panel shows wears the open look (`doorLook`, the ring's
+// `peeked`), and the rail has no pane to pull (no seam).
 import { useSyncExternalStore } from "react";
 import type { Task, TaskPulseTask } from "@platform/lib/api";
 
@@ -26,6 +35,9 @@ export type RailPanelShows =
 
 export interface RailPanel {
   shows: RailPanelShows;
+  /** The rail's clicks keep their cards (WS-41, header): the rail is handed
+   *  the panel for what it SHOWS only, and drives nothing (`railDrives`). */
+  cards?: boolean;
   /** A list ring's click: that task's chat. False when the task has no chat
    *  to open there (the rail then does what it always did). */
   openChat(t: TaskPulseTask, row: Task | null): boolean;
@@ -42,6 +54,23 @@ export function panelShowsTask(shows: RailPanelShows, t: Pick<TaskPulseTask, "ke
   if (shows.kind !== "chat") return false;
   if (shows.sessionId) return t.session_id === shows.sessionId;
   return !!shows.queued && t.key === "pending:" + shows.queued;
+}
+
+/** THE PANEL A RAIL'S CLICKS DRIVE: the one it was handed — none on a page,
+ *  and none where its clicks keep their cards (`cards`, WS-41). */
+export function railDrives(panel: RailPanel | undefined): RailPanel | undefined {
+  return panel && !panel.cards ? panel : undefined;
+}
+
+/** A DOOR'S OPEN LOOK beside the panel, as its class suffix. `card` is the
+ *  look its own card gives it ("" while down, ClaudeRail `doorOpen`); `shown`
+ *  whether the panel shows the door's view. DRIVEN, the door of the panel's
+ *  view is open whatever its card does (WS-21). Where clicks keep their cards
+ *  (WS-41) the card's own look comes first — it can be pinned there — and the
+ *  panel's view lights a door whose card is down. */
+export function doorLook(o: { driven: boolean; shown: boolean; card: string }): string {
+  if (o.driven) return o.shown ? " is-open" : o.card;
+  return o.card || (o.shown ? " is-open" : "");
 }
 
 let on = 0;

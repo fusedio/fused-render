@@ -290,6 +290,8 @@ export default function WorkspaceHost({
   }
   const st = S.current;
   const homeId = () => st.order[0];
+  // Read once: the host lives for the window's life, and the switch reloads it.
+  const railCards = config.workspace_rail_cards_enabled === true;
 
   // THE RIGHT PANEL'S OWN (SPEC §56 WS-16…): the chat's remount counter (bumped
   // when its query changes from OUTSIDE the chat, ChatView's header), the
@@ -820,7 +822,10 @@ export default function WorkspaceHost({
   };
 
   // WHERE A URL GOES (WS-15): the host sink, the rail's and the panel's doors.
-  const openHref = (raw: string, opts?: { newTab?: boolean; call?: NavCall }) => {
+  // A hop the PANEL takes answers whether it went (`openRightView`: a chat
+  // there may refuse the leave) — what a rail card's Open waits for before it
+  // lets its pin go (ClaudeRail `onOpenChat`); a page's hop answers nothing.
+  const openHref = (raw: string, opts?: { newTab?: boolean; call?: NavCall }): Promise<boolean> | void => {
     const n = normalizeOpenUrl(raw, location.href);
     if (n && n.kind === "same" && !opts?.newTab && !isWizard(n.url)) {
       const place = classifyNav(n.url);
@@ -830,15 +835,13 @@ export default function WorkspaceHost({
       // address would read as following the bookmark (WS-38).
       if (place.side === "right") {
         takeArmedHandoff();
-        void openRightView(place.view);
-        return;
+        return openRightView(place.view);
       }
       if (place.side === "session") {
         const view = viewForSession(place.sessionId);
         if (view) {
           takeArmedHandoff();
-          void openRightView(view);
-          return;
+          return openRightView(view);
         }
       }
     }
@@ -1248,6 +1251,11 @@ export default function WorkspaceHost({
   };
   const peekSession = view?.kind === "tasks" && view.peek && !pendingEntryId(view.peek) ? view.peek : null;
   const panel: RailPanel = {
+    // RAIL CLICKS KEEP THEIR POPUPS (the "Rail clicks show popups" switch,
+    // WS-41): the rail reads what the panel shows and drives nothing — a
+    // click shows its card, held and pinnable as on any page, and the panel
+    // opens from a card's Open, which reaches this host like any hop.
+    ...(railCards ? { cards: true } : {}),
     // THE + IS LIT ONLY FOR THE HOME IT WOULD OPEN: a chat's Back leaves the
     // panel on ITS folder's home, which is not the active tab's — the + must
     // not read as open there (its click then brings the active tab's).
@@ -1351,9 +1359,7 @@ export default function WorkspaceHost({
         {...(railModes ? { fileModes: railModes } : {})}
         activeSessionId={rightSession(view) ?? peekSession}
         onOpen={noop}
-        onOpenChat={(href) => {
-          openHref(href);
-        }}
+        onOpenChat={(href) => openHref(href)}
         onPullStart={noPull}
         {...(canvasSelect
           ? {
