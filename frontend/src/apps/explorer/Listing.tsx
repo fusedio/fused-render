@@ -37,6 +37,7 @@ import {
 import { askInWorkspace, openInWorkspace, useWorkspacePlace } from "@platform/lib/workspace-bridge";
 import {
   IS_PANEL_PANE,
+  NO_SIDE_PANE,
   IS_WS_FRAME,
   viewUrlForFsPath,
   IS_SNAPSHOT,
@@ -443,7 +444,8 @@ export default function Listing({
   // panel (specified by later clauses), so the folder draws no pane and no
   // rail and the listing takes the whole width. Stage 2's "open this chat on
   // the right" hooks in here.
-  const paneEnabled = !IS_SNAPSHOT && !IS_PANEL_PANE && !IS_WS_FRAME && !remote;
+  // A left sidebar card's page never shows the pane (router `NO_SIDE_PANE`).
+  const paneEnabled = !IS_SNAPSHOT && !IS_PANEL_PANE && !IS_WS_FRAME && !NO_SIDE_PANE && !remote;
   // The folder's APP ROWS (Share, Open as project, App Doctor, MCP) are not the
   // pane's: a workspace tab has no pane and still is the folder's own page, so
   // it keeps them. Off where the pane is off for the page's OWN sake.

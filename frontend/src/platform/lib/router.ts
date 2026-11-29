@@ -420,6 +420,26 @@ export function isPanelPath(pathname: string): boolean {
 // Read ONCE at module init, like the two above, and for a stronger reason than
 // theirs: a document cannot be re-parented into or out of a frame, so the fact
 // physically cannot change without a fresh load of this document.
+// A FRAME THAT NEVER SHOWS A SIDE PANE (owner, 2026-11-29: "in this small
+// popup window when i navigate through folder, the claude sidebar should never
+// pop up"): the page framed in a left sidebar card (shell/left-rail LeftPeek),
+// whose param boundary (claude-rail/peek-frame `PeekFrame` `noSide`) wears
+// `_fusedNoSidePane`. A mark on an ANCESTOR window, not a URL param — the
+// card's `_side=off` is dropped by the first hop inside the frame (navigate()
+// starts a fresh query). Read once: a document cannot be re-parented.
+export const NO_SIDE_PANE = (function inNoSideFrame(): boolean {
+  try {
+    let win: Window = window;
+    while (win !== win.parent) {
+      win = win.parent;
+      if ((win as Window & { _fusedNoSidePane?: boolean })._fusedNoSidePane === true) return true;
+    }
+  } catch {
+    // Cross-origin ancestor: not our card.
+  }
+  return false;
+})();
+
 export const IS_PANEL_PANE = (function inPanelHost(): boolean {
   try {
     let win: Window = window;
