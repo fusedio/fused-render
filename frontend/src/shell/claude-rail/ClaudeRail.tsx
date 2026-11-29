@@ -950,9 +950,10 @@ export function ClaudeRail({
   favouritesOnly?: boolean;
   /** THE WORKSPACE'S RIGHT PANEL (rail-panel.ts; SPEC §56 WS-21): a click on
    *  a list ring, a door or the + opens it there instead of window A, and
-   *  window A pins nothing. Absent: every rule above, unchanged. With
-   *  `panel.cards` (WS-41) the clicks keep their cards and their pins: only
-   *  the open look of what the panel shows, and the absent seam, remain. */
+   *  window A shows no card, its rings and doors only their title. Absent:
+   *  every rule above, unchanged. While the panel is closed (`panel.open`
+   *  false, WS-41) the clicks keep their cards and their pins: only the open
+   *  look of what the panel shows, and the absent seam, remain. */
   panel?: RailPanel;
   /** A WORKSPACE'S OTHER TABS (SPEC §56 WS-27): every other open tab's place.
    *  Their chats join the list's faded group, under the active place's own
@@ -2578,17 +2579,33 @@ export function ClaudeRail({
   useLayoutEffect(() => {
     if (!favouritesOnly && typeof location !== "undefined") pageRailPath = location.pathname;
   });
+  // THE PANEL OPENS, WINDOW A GOES (WS-41): beside the open panel window A
+  // shows no card, so whatever stands as the panel opens — a hover's preview,
+  // a held card, a pinned door or + card — closes (a pinned list task's slot
+  // is only left unread, `listCards`). The cards come back by hand, or by
+  // their stored pins, once the panel closes.
+  const wasDriven = useRef(driven);
+  useEffect(() => {
+    const was = wasDriven.current;
+    wasDriven.current = driven;
+    if (!driven || was) return;
+    setHeld(false);
+    intent.dismiss();
+    shutPopRef.current();
+    tasksCardStore.close();
+    botsCardStore.close();
+    gitCardStore.close();
+    for (const d of modeDoors) modeCardStore(d.mode).close();
+  }, [driven, intent, modeDoors]);
   const bootFallback = favouritesOnly && typeof location !== "undefined" && location.pathname === pageRailPath;
   const aRestored = useRef(false);
   const aRestoredWords = useRef(new Set<string>());
   useEffect(() => {
     if (aRestored.current || bootFallback) return;
     // Driving the workspace's panel nothing of window A pins, and a stored
-    // pin is not brought back (it is left in the document, not deleted).
-    if (driveRef.current) {
-      aRestored.current = true;
-      return;
-    }
+    // pin is not brought back yet (it is left in the document, not deleted):
+    // it comes back once the panel closes (WS-41, `driven` below).
+    if (driveRef.current) return;
     // FREE PINS (many pins, 2026-11-24): EVERY pinned door card and the + card
     // comes back on its own door, each once — a pinned list task's window is
     // its slot's (`ListSlotCard`), and needs nothing from here. A card whose
@@ -2647,7 +2664,7 @@ export function ClaudeRail({
       door.intent().press(door.key);
       door.store.setHeld(true);
     }
-  }, [rows, baseSeats, intent, tasksCard, botsCard, gitCard, modeCardsNow, modeDoors, bootFallback]);
+  }, [rows, baseSeats, intent, tasksCard, botsCard, gitCard, modeCardsNow, modeDoors, bootFallback, driven]);
   /** FREE PINS: one pinned door's card (or the + card) back on its door —
    *  held, at its own pin's box. True once done (or nothing to do), false
    *  while its card is not ready. */
