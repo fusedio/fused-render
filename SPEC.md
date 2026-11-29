@@ -13719,3 +13719,10 @@ nothing here exists and nothing changes.
   or door whose view the panel shows wears the open look (the + never does
   when closed: it is the New task card's door, not the home's), the ⋮ has
   no Full screen, and the pull seam is not drawn.
+- **WS-43 Shift on the canvas doors.** In a host, Shift+click (or
+  Shift+Enter) on the sidebar's "+ Canvas" row, expanded or collapsed, opens
+  the Canvases page in a new tab by WS-5; on a canvas card in the Canvases
+  page, it opens that canvas in a new tab (cloned first when it is not), as
+  does the card's "Open canvas in new tab". A canvas already in a tab is
+  switched to, never doubled. A plain click is unchanged; Cmd/Ctrl and middle
+  click stay the browser's. With no host, nothing changes.
