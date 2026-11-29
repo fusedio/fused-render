@@ -2527,9 +2527,9 @@ export function ClaudeRail({
     headSelector: POPOVER_HEAD_SELECTOR,
     shown: card?.pop ? String(card.seq) : null,
     // A non-pin's head drag pins it (useCardMove `dragPins`): the pin icon's
-    // own press (`plusPinRef`, where the + card's pin is built). Not where
-    // the rail drives the workspace's panel: no + card opens there (WS-41).
-    dragPins: card?.pop && !popHeld && !driven ? () => plusPinRef.current() : null,
+    // own press (`plusPinRef`, where the + card's pin is built) — beside the
+    // open panel too, as the door cards' (WS-41: pins are never the panel's).
+    dragPins: card?.pop && !popHeld ? () => plusPinRef.current() : null,
   });
   // A PRESS ON A RING OR DOOR BRINGS ITS WINDOW TO THE FRONT (rail-move-lib
   // `railPressWindow`; owner, 2026-11-17): the pinned window's own ring does
