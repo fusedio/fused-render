@@ -1574,6 +1574,9 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
         move.className
       }
       role="dialog"
+      // A window over the page owns its hints: nothing under it captions
+      // the pointer (platform/lib/hints `data-hint-stop`).
+      data-hint-stop=""
       // Which window the card is, and — a free pin — which pin (many pins:
       // no two pinned cards share an id stem's meaning any more).
       {...(freePins ? { "data-rail-win": moveWin } : {})}

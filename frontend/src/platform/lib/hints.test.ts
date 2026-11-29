@@ -43,7 +43,8 @@ describe("what a point resolves to", () => {
   it("stops piercing at a modal or a popover that opts in with data-hint-stop", () => {
     // The Tasks tab editor's + menu hangs over the list; without the stop,
     // hovering "PR" in it captioned the task row underneath (Akshil, 2026-10-16).
-    expect(SRC).toContain('if (node.closest(".modal-overlay, [data-hint-stop]")) return null;');
+    expect(SRC).toContain('if (node.closest(".modal-overlay")) return null;');
+    expect(SRC).toContain('fence ??= node.closest("[data-hint-stop]");');
     const scheduled = readFileSync(join(import.meta.dir, "../../shell/Scheduled.tsx"), "utf8");
     expect(scheduled).toMatch(/className="schedule-view-add-menu"[^>]*data-hint-stop/);
   });
@@ -434,5 +435,71 @@ describe("the task's row in one line (a rail ring's hover, 2026-11-16)", () => {
     expect(rule(".hint-row-title")).not.toContain("overflow: hidden;");
     expect(TASKS_CSS).toMatch(/\.hint-row-count,\n\.hint-row-time \{\s*flex: 0 0 auto;/);
     for (const gone of [".hint-row-mark", ".hint-row-id", ".hint-row-reply"]) expect(TASKS_CSS).not.toContain(gone);
+  });
+});
+
+// The fence, run rather than read: a stack of fake nodes stands in for
+// `elementsFromPoint` (topmost first), each knowing its ancestors.
+describe("a data-hint-stop is a fence, not a wall (2026-11-29)", () => {
+  type Fake = { attrs: Record<string, string>; parent: Fake | null; cls?: string };
+  const node = (parent: Fake | null, attrs: Record<string, string> = {}, cls?: string): Fake => ({ attrs, parent, cls });
+  const asEl = (f: Fake): Element =>
+    ({
+      getAttribute: (k: string) => f.attrs[k] ?? null,
+      contains: (other: Element) => {
+        for (let up: Fake | null = (other as unknown as { __f: Fake }).__f; up; up = up.parent) if (up === f) return true;
+        return false;
+      },
+      closest: (sel: string) => {
+        for (let up: Fake | null = f; up; up = up.parent) {
+          for (const part of sel.split(",").map((s) => s.trim())) {
+            const attr = /^\[([\w-]+)\]$/.exec(part)?.[1];
+            if (attr && attr in up.attrs) return asEl(up);
+            if (part.startsWith(".") && up.cls === part.slice(1)) return asEl(up);
+          }
+        }
+        return null;
+      },
+      __f: f,
+    }) as unknown as Element;
+  const withStack = async (stack: Fake[], run: (at: (typeof import("./hints"))["hintAt"]) => void) => {
+    const g = globalThis as { document?: unknown };
+    const hadKey = "document" in g;
+    const had = g.document;
+    const { hintAt } = await import("./hints");
+    g.document = { elementsFromPoint: () => stack.map(asEl) };
+    try {
+      run(hintAt);
+    } finally {
+      // Put the global back exactly as it was: a key left holding `undefined`
+      // reads as "a DOM exists" to every later file in this worker.
+      if (hadKey) g.document = had;
+      else delete g.document;
+    }
+  };
+  const page = node(null);
+  const row = node(page, { "data-hint": "Row under the window" });
+  const win = node(page, { "data-hint-stop": "" });
+  const close = node(win, { "data-hint": "Close" });
+  const grip = node(win);
+  const body = node(win);
+
+  it("a grip over the window's own Close still lets Close caption", async () => {
+    await withStack([grip, close, row], (at) => {
+      expect(at(0, 0, null)?.getAttribute("data-hint")).toBe("Close");
+    });
+  });
+
+  it("an un-hinted spot in the window never captions the row beneath it", async () => {
+    await withStack([body, win, row], (at) => {
+      expect(at(0, 0, null)).toBeNull();
+    });
+  });
+
+  it("without a stop the walk still pierces to the row (the stretched-link case)", async () => {
+    const link = node(page);
+    await withStack([link, row], (at) => {
+      expect(at(0, 0, null)?.getAttribute("data-hint")).toBe("Row under the window");
+    });
   });
 });

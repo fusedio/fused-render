@@ -791,6 +791,9 @@ export function DoorCard({
           move.className
         }
         role="dialog"
+        // A window over the page owns its hints: nothing under it captions
+        // the pointer (platform/lib/hints `data-hint-stop`).
+        data-hint-stop=""
         aria-label={ariaLabel}
         // A free pin stands in the pins' own stacking (useCardMove `z`).
         style={drawn ? { left: drawn.left, top: drawn.top, width: drawn.width, height: drawn.height, ...(move.z !== null ? { zIndex: move.z } : {}) } : undefined}
