@@ -524,7 +524,10 @@ function LeftCard({ itemKey, on }: { itemKey: string; on: boolean }) {
                     {it.icon}
                   </span>
                 )}
-                <span className="claude-left-peek-name">{title}</span>
+                {/* The Home card: its icon alone — the search box beside it says
+                    the rest (owner, 2026-11-29: "only have home icon not home
+                    text"); the card's own label still names it. */}
+                {searchHome === null && <span className="claude-left-peek-name">{title}</span>}
               </span>
               {live && searchHome !== null ? (
                 <CardSearch
