@@ -68,6 +68,17 @@ export function moreLineFits(contentH: number, moreH: number, avail: number): bo
   return contentH + moreH <= avail;
 }
 
+/**
+ * `n` cut to whole lines of `cols` while items stay hidden (never under one
+ * line): a half line above "+N more" reads as the end. The fit must count in
+ * the same unit the list draws, or it grows by a line it then finds too tall
+ * and never settles.
+ */
+export function wholeLines(n: number, total: number, cols: number): number {
+  if (n >= total || cols <= 1) return Math.min(n, total);
+  return Math.min(total, Math.max(cols, n - (n % cols)));
+}
+
 const px = (v: string) => (Number.parseFloat(v) || 0);
 
 /**
@@ -76,9 +87,11 @@ const px = (v: string) => (Number.parseFloat(v) || 0);
  * above it (a tall one). Items are `itemSel` inside the container; `listSel`
  * (optional) names the grid whose columns set how many items share a line.
  * `opts.more: false` means the caller renders no "+N more" line, so no room is reserved for it.
+ * `opts.wholeLines` keeps the count on whole lines of the grid (see `wholeLines`).
  */
-export function useFitCount(total: number, cap: number, itemSel: string, listSel?: string, opts: { more?: boolean } = {}) {
+export function useFitCount(total: number, cap: number, itemSel: string, listSel?: string, opts: { more?: boolean; wholeLines?: boolean } = {}) {
   const reserveMore = opts.more !== false;
+  const whole = opts.wholeLines === true;
   const ref = useRef<HTMLDivElement>(null);
   const [n, setN] = useState(() => Math.min(total, cap));
   const [moreFits, setMoreFits] = useState(true);
@@ -111,7 +124,8 @@ export function useFitCount(total: number, cap: number, itemSel: string, listSel
     const fits = reserveMore ? moreLineFits(bottom - top, moreH + moreGap, avail) : true;
     setMoreFits((prev) => (prev === fits ? prev : fits));
     setN((prev) => {
-      const next = Math.min(total, Math.max(1, fitCount({ n: Math.min(prev, total), total, avail, contentH: bottom - top, rowH, moreH: moreH + moreGap, cols })));
+      const fit = Math.min(total, Math.max(1, fitCount({ n: Math.min(prev, total), total, avail, contentH: bottom - top, rowH, moreH: moreH + moreGap, cols })));
+      const next = whole ? wholeLines(fit, total, cols) : fit;
       return next === prev ? prev : next;
     });
   };
@@ -154,34 +168,11 @@ export function ItemList({ items, cap, moreHref, variant }: { items: WidgetItem[
   );
 }
 
-/** Columns of the `.hw-icons` grid inside `ref`, re-read when it resizes. */
-function useGridCols(ref: React.RefObject<HTMLDivElement | null>): number {
-  const [cols, setCols] = useState(1);
-  useEffect(() => {
-    const wrap = ref.current;
-    if (!wrap) return;
-    const read = () => {
-      const grid = wrap.querySelector<HTMLElement>(".hw-icons");
-      const c = grid ? getComputedStyle(grid).gridTemplateColumns.split(" ").filter(Boolean).length : 1;
-      setCols(Math.max(1, c));
-    };
-    read();
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(read);
-    ro.observe(wrap);
-    return () => ro.disconnect();
-  }, [ref]);
-  return cols;
-}
-
 /** Icon tiles, as many whole rows as the tile's real height holds (measured
     like ItemList; `cap` is only the first-paint guess). */
 export function ItemIcons({ items, cap, moreHref }: { items: WidgetItem[]; cap: number; moreHref?: string }) {
-  const { ref, n, moreFits } = useFitCount(items.length, cap, ".hw-tile", ".hw-icons");
-  const cols = useGridCols(ref);
-  // With tiles hidden, show whole rows only: a half row above "+N more" reads as the end.
-  const whole = n < items.length && cols > 1 ? Math.max(cols, n - (n % cols)) : n;
-  const shown = items.slice(0, Math.min(whole, items.length));
+  const { ref, n, moreFits } = useFitCount(items.length, cap, ".hw-tile", ".hw-icons", { wholeLines: true });
+  const shown = items.slice(0, n);
   const more = items.length - shown.length;
   return (
     <div ref={ref} className="hw-list-wrap">
