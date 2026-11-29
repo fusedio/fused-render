@@ -17,7 +17,7 @@ afterAll(() => {
   host = null;
 });
 
-const { PlaceTags, bareHref } = await import("./PlaceTags");
+const { PlaceTags, bareHref, withoutSession } = await import("./PlaceTags");
 type Props = Parameters<typeof PlaceTags>[0];
 
 const canvas: RailPlace = { kind: "canvas", env: "prod", name: "HLS_Data", dir: "/c/HLS_Data" };
@@ -60,10 +60,31 @@ test("a folder's name too", () => {
   expect(out.navigated).toEqual([]);
 });
 
-test("the where-tag keeps its own door (navigates as before)", () => {
+test("withoutSession drops only the chat's session", () => {
+  expect(withoutSession("/canvases/prod/X?node=hex&node_file=hex.py&session_id=s1&focus=node")).toBe("/canvases/prod/X?node=hex&node_file=hex.py&focus=node");
+  expect(withoutSession("/canvases/prod/X?session_id=s1")).toBe("/canvases/prod/X");
+  expect(withoutSession("/canvases/prod/X?focus=canvas#a")).toBe("/canvases/prod/X?focus=canvas#a");
+  expect(withoutSession("/explorer/a/b.py")).toBe("/explorer/a/b.py");
+});
+
+// A canvas URL naming a session is a chat door the host puts in the PANEL — the
+// chat already there — so the tags went nowhere (Akshil, 2026-11-29).
+test("the node tag opens the canvas tab with its node ask, no session (select + zoom there)", () => {
   const out = press({ scope: node, at: canvas, pageRoot: null, sessionId: "s1" }, "hex");
+  expect(out.opened).toEqual([{ url: "/canvases/prod/HLS_Data?node=hex&node_file=hex.py&focus=node", opts: { newTab: true } }]);
+  expect(out.navigated).toEqual([]);
+});
+
+test("the Canvas tag opens the canvas tab with its fit ask, no session", () => {
+  const out = press({ scope: { kind: "whole", word: "Canvas" }, at: canvas, pageRoot: null, sessionId: "s1" }, "Canvas");
+  expect(out.opened).toEqual([{ url: "/canvases/prod/HLS_Data?focus=canvas", opts: { newTab: true } }]);
+});
+
+test("on its own canvas a tag still acts in place", () => {
+  const picked: (string | null)[] = [];
+  const out = press({ scope: node, at: canvas, pageRoot: "canvas:prod:HLS_Data", sessionId: "s1", onSelectNode: (u) => picked.push(u) }, "hex");
   expect(out.opened).toEqual([]);
-  expect(out.navigated).toHaveLength(1);
+  expect(picked).toEqual(["hex"]);
 });
 
 test("a modified press is left to the browser", () => {

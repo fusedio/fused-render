@@ -13724,4 +13724,7 @@ nothing here exists and nothing changes.
   window A / B cards — opens that page's bare URL by the open rules with
   `newTab`: a tab already on it is switched to and kept as it is, else it
   opens in a new tab (the shown tab is never replaced). The where-tag
-  (Canvas, the node, the file) keeps its own door.
+  (Canvas, the node, the file) does the same unless it acts in place on its
+  own canvas tab: its view ask (`focus=`, the node) rides along and the
+  chat's `session_id` is dropped (a canvas URL with one is a panel chat
+  door), so the canvas tab fits, or selects and zooms to the node.
