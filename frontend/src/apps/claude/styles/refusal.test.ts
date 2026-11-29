@@ -46,12 +46,13 @@ test("the blocked textarea says it is shut (T:1673-1678)", () => {
   expect(rule).toContain("cursor: not-allowed");
 });
 
-test("the blocked calendar has its OWN refusal, dimmer than the box (T:1826-1837)", () => {
-  // Both numbers are argued at T's site: `not-allowed` because this and
-  // `#box:disabled` "are the SAME refusal and should feel like one", and `.45`
-  // rather than `.6` because "a 14px monochrome glyph at .6 still reads as a
-  // live icon, where a whole greyed textarea does not".
-  const rule = block(".c-schedbtn:disabled");
+test("a blocked icon seat has its OWN refusal, dimmer than the box (T:1826-1837)", () => {
+  // Both numbers are argued at T's site, for the calendar button the paperclip
+  // took its refusal from (the calendar went on 2026-11-29): `not-allowed`
+  // because this and `#box:disabled` "are the SAME refusal and should feel like
+  // one", and `.45` rather than `.6` because "a 14px monochrome glyph at .6
+  // still reads as a live icon, where a whole greyed textarea does not".
+  const rule = block(".c-attachbtn:disabled");
   expect(rule).toContain("opacity: 0.45");
   expect(rule).toContain("cursor: not-allowed");
 
@@ -70,7 +71,9 @@ test("the two refusals share one cursor, and the camera's does not (T:1834)", ()
   // "a one-second capture that is nobody's mistake to make" — so it keeps
   // `default` while these two are `not-allowed`.
   expect(block(".c-composer textarea:disabled")).toContain("not-allowed");
-  expect(block(".c-schedbtn:disabled")).toContain("not-allowed");
+  expect(block(".c-attachbtn:disabled")).toContain("not-allowed");
+  // …and the When pill, which replaced the calendar, keeps the box's cursor.
+  expect(block(".c-when-sel:disabled")).toContain("not-allowed");
   expect(block(".c-pill:disabled")).toContain("cursor: default");
 });
 

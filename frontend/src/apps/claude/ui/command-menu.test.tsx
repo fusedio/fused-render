@@ -111,7 +111,6 @@ function mount(answer: (cmd: ClassifiedCommand) => boolean | void = () => true) 
           setPermission() {},
         }}
         status="idle"
-        back="/explorer/view/p"
         onSend={(text) => sent.push(text)}
         onStop={() => {}}
         slashCommands={[{ name: "compact", description: "Compact the conversation", source: "builtin" }]}

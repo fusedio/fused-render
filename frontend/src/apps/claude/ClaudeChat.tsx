@@ -33,7 +33,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-import { IS_EMBED, confirmLeave, currentUrl, navigateUrl } from "@platform/lib/router";
+import { IS_EMBED, confirmLeave, navigateUrl } from "@platform/lib/router";
 import { registerChatComposer } from "@platform/lib/chat-focus";
 import { CHAT_ACTIVITY_KEY } from "@platform/lib/tasksChanged";
 import {
@@ -42,6 +42,7 @@ import {
   taskDraftKey,
   type TaskDraftForm,
 } from "@platform/lib/drafts";
+import { subscribeHeldDraft, takeHeldDraft } from "@platform/lib/held-draft-handoff";
 import { TaskPrChip } from "@platform/ui/TaskPrChip";
 import { draftUpdatedAt, isDraftTask } from "@shell/tasks-lib";
 import { COMPOSER_DRAFT_EVENT, buildBreakoutContext, exchangeKeys, liveKeys, type BreakoutExpert, type ComposerDraftDetail } from "@platform/lib/breakouts";
@@ -201,7 +202,7 @@ import {
   useBreakoutEnabled,
 } from "./feature-flag";
 import { WaitingCard, WaitingRow } from "./ui/Waiting";
-import { copyToTaskShots } from "./ui/SchedButton";
+import { copyToTaskShots } from "./ui/taskShots";
 import type { DraftAttachment } from "@platform/lib/drafts";
 import { troubleFromError } from "./protocol/trouble";
 import { useSchedule } from "./sched/useSchedule";
@@ -2780,6 +2781,23 @@ function ChatBody(props: ChatBodyProps) {
       setHeld({ key: taskDraftKey(newest.draft_id), form: (newest.form ?? null) as TaskDraftForm | null });
     }
   }, [inChat, held, recent, boxRef, attach.items.length, file]);
+  // THE RAIL CARD'S OPEN (platform/lib/held-draft-handoff): the card's draft
+  // goes into this box the way a press on its row would (`onFillDraft`), even
+  // on a landing that has already picked. Declared after the pick above, so on
+  // a folder switch in the same commit the handed draft is the last word.
+  useEffect(() => {
+    if (inChat) return;
+    const take = () => {
+      const h = takeHeldDraft(file);
+      if (!h) return;
+      switching.current = null;
+      switchSeenFresh.current = false;
+      pickedHeld.current = true;
+      setHeld({ key: h.key, form: h.form });
+    };
+    take();
+    return subscribeHeldDraft(take);
+  }, [inChat, file]);
   /** The held row as the feed keeps it — the composer adopts a newer version. */
   const heldRow = useMemo(
     () => (held && recent ? recent.find((t) => t.key === held.key) ?? null : null),
@@ -2795,6 +2813,25 @@ function ChatBody(props: ChatBodyProps) {
   const heldForm = (heldRow?.form
     ?? (held && heldRowSeen.current !== held.key ? held.form : null)
     ?? null) as (TaskDraftForm & { version?: number }) | null;
+  // A HELD TASK DRAFT BRINGS ITS RUN SETTINGS (Akshil, 2026-11-29): Open from
+  // the rail's New task card lands its draft here, and Sonnet / Plan picked on
+  // the card must be what this composer's pills say — and what its Send (or its
+  // scheduled Send; the When pill seeds itself the same way, in the composer)
+  // runs with. Once per held key, and only what the form states: a draft this
+  // box saved itself states no settings ("" — the card's "Default"), so the
+  // pills keep the folder's defaults. On the landing these are this new chat's
+  // own local picks (`useComposerDefaults`), never the global pair.
+  const heldSettingsFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (inChat || !held || !heldForm || heldSettingsFor.current === held.key) return;
+    heldSettingsFor.current = held.key;
+    if (heldForm.backend && !defaults.backendFixed && heldForm.backend !== defaults.backend) {
+      defaults.setBackend(heldForm.backend);
+    }
+    if (heldForm.model) defaults.setModel(heldForm.model);
+    if (heldForm.effort) defaults.setEffort(heldForm.effort);
+    if (heldForm.permission) defaults.setPermission(heldForm.permission as PermissionMode);
+  }, [inChat, held, heldForm, defaults]);
   const onHeldGone = useCallback(() => {
     setHeld({ key: taskDraftKey(newTaskDraftId()), form: null });
   }, []);
@@ -4709,11 +4746,6 @@ function ChatBody(props: ChatBodyProps) {
   // MEMOIZED, like the two callbacks below it: a fresh object per render defeats
   // every `React.memo` in the tree it is handed to, and this one is handed to
   // the composer AND the landing card.
-  // `card.back` is a snapshot of the address bar, so the memo has to see the
-  // address bar move: without this the memoized object would hand the composer
-  // a `back` from an earlier URL.
-  const [urlTick, setUrlTick] = useState(0);
-  useEffect(() => params.onChange(() => setUrlTick((n) => n + 1)), [params]);
   // ⌘V. `preventDefault` ONLY when a picture was actually found: this listener
   // sits on a box the user types in all day, and stealing an ordinary paste
   // would be a far worse bug than never having had the feature. A paste carrying
@@ -5379,7 +5411,6 @@ function ChatBody(props: ChatBodyProps) {
       autoFocus: props.autoFocus && inChat,
       ...(props.smallCard ? { smallCard: true, smallCardShown: !!props.smallCardShown } : {}),
       columnRef,
-      back: currentUrl(),
       onNavigate,
       boxRef,
       // The nav lock reaches BOTH composers' Schedule seats (T:12075/12099
@@ -5575,7 +5606,6 @@ function ChatBody(props: ChatBodyProps) {
       onSendHeld,
       onSendQueuedNow,
       hasQueued,
-      urlTick,
       attach.items,
       attach.remove,
       // THE CAMERA'S OWN WINDOW (D7). `attachPending` reads `attach.capturing`,

@@ -393,45 +393,21 @@ describe("the chat handoff's attachments", () => {
 
   it("the hop's chips come off the RECORD, not off a URL param", () => {
     // design "one record", §1: the Schedule hop carries a key and nothing else.
-    // The composer's tray is copied into the task-shots dir and saved ONTO that
-    // record before the navigation (`SchedButton.go`), so what the card seeds
-    // from is the record's own `attachments` — one place, which is the whole
-    // point.
+    // What the card seeds from is the record's own `attachments` — one place,
+    // which is the whole point.
     expect(SCHEDULED).not.toContain("parseAttachmentsParam");
     expect(SCHEDULED).not.toContain('q.get("attachments")');
     // `chatHopSeed` lives beside the card now (the canvas rail seeds a draft
     // with it too), and the page imports it from there.
     expect(MODAL).toContain("attachments: record.attachments ?? [],");
-    const BUTTON = readFileSync(
-      join(import.meta.dir, "..", "apps", "claude", "ui", "SchedButton.tsx"), "utf8");
-    expect(BUTTON).toContain(".then(hand);");
-    // …AND IT DOES NOT WRITE BESIDE THE BOX (Bugbot, PR #1180, second round):
-    // the composer writes the SAME record on a debounce, and a straggler landing
-    // after the hop's PUT would put the chat tempdir's paths back — the ones
-    // `POST /api/schedule` refuses. The two are ONE writer now, so the hop
-    // states the desired state and waits for the server to hold it.
-    expect(BUTTON).toContain("sync.setText(words, carried);");
-    expect(BUTTON).toContain("void sync.handoff().then((out) => {");
-    // …AND IT SAYS IT TWICE WHEN A KEYSTROKE GOT IN BETWEEN. The copies are a
-    // round trip per file and the box behind the popover is live, so the
-    // composer's own save can be the newer statement — with the CHAT's tempdir
-    // paths on it, which is exactly what the card may not open on.
-    expect(BUTTON).toContain("hand(carried, now?.text ?? words, true);");
-    expect(BUTTON).not.toContain("saveChatDraft(");
-    // …AND THE NAVIGATION IS THE SAVE'S ANSWER, not a thing that happens beside
-    // it (Bugbot, PR #1180): the card seeds from `GET /api/drafts`, so a hop
-    // that left in the same tick as its own PUT raced it and could open empty.
-    expect(BUTTON).toContain("if (out.ok) {");
-    expect(BUTTON).not.toContain(".then(leave);");
-    // …and the URL it builds is the key, the folder and the way back — three
-    // facts, no words. It is built where a draft ROW can press the same one
-    // (`sched/scheduled`), so the hop and the row cannot drift apart.
+    // The composer's calendar hop is gone (2026-11-29: its When pill schedules
+    // in place), but a draft ROW still presses the same URL, and it is the key,
+    // the folder and the way back — three facts, no words.
     const HOP = readFileSync(
       join(import.meta.dir, "..", "apps", "claude", "sched", "scheduled.ts"), "utf8");
     expect(HOP).toContain(
       "`${SCHEDULE_URL}?new=1&draft=${encodeURIComponent(draftKey)}`");
     expect(HOP).toContain('+ (target ? `&target=${encodeURIComponent(target)}` : "")');
-    expect(BUTTON).toContain('onNavigate?.(schedulerUrl(key, back, file ?? ""));');
   });
 
   // ---- and they do not follow the reader to the NEXT card -------------------
