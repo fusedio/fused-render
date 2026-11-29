@@ -130,6 +130,7 @@ function makeController(
   params = createMemoryParamsStore(),
   over: {
     appStateBlock?: () => Promise<string>;
+    startFileBlock?: () => string;
     terminalHint?: () => Promise<string>;
     historyCache?: {
       get(file: string, sessionId: string): HistoryResponse | undefined;
@@ -2305,6 +2306,47 @@ describe("app state rides out with every message (T:16483)", () => {
     expect(posted[0]!.raw).toContain(BLOCK);
     // …and the receipt legacy draws under it.
     expect(posted.map((t) => t.appState)).toEqual([true, true]);
+  });
+
+  // A CHAT WITH NO PANE (the workspace's panel; Akshil, 2026-11-29): the
+  // opening turn names the file it was opened on, so the task is filed on that
+  // file (a canvas node) and not on its folder (the canvas). Never on a
+  // follow-up, and never over a real pane's block.
+  test("no pane: the file marker leads the opening turn only", async () => {
+    const FILE_BLOCK = '<live-app-state>\nopened on\n{"entry":"/proj/app.py"}\n</live-app-state>';
+    let controller!: ChatController;
+    const made = makeController(
+      {
+        start: () => ({ run_id: "r1" }),
+        send: () => ({ sent: true as const }),
+        poll: async (_f, n) => {
+          if (n === 0) {
+            await controller.sendFollowUp("and this");
+            return poll({ segments: [text("ok")] });
+          }
+          return poll({ done: true, segments: [text("ok")] });
+        },
+      },
+      createMemoryParamsStore(),
+      { appStateBlock: () => Promise.resolve(""), startFileBlock: () => FILE_BLOCK },
+    );
+    controller = made.controller;
+    await controller.sendMessage("fix this node");
+    expect(String(made.agent.of("start")[0]!.fields.message).startsWith(FILE_BLOCK)).toBe(true);
+    expect(String(made.agent.of("send")[0]!.fields.message)).not.toContain("live-app-state");
+    expect(users(controller).map((t) => t.text)).toEqual(["fix this node", "and this"]);
+  });
+
+  test("a pane's own block wins over the file marker", async () => {
+    const made = makeController(
+      { start: () => ({ run_id: "r1" }), poll: () => poll({ done: true, segments: [text("ok")] }) },
+      createMemoryParamsStore(),
+      { appStateBlock: () => Promise.resolve(BLOCK), startFileBlock: () => "<live-app-state>x</live-app-state>" },
+    );
+    await made.controller.sendMessage("hi");
+    const msg = String(made.agent.of("start")[0]!.fields.message);
+    expect(msg).toContain(BLOCK);
+    expect(msg).not.toContain("<live-app-state>x");
   });
 
   test("the state leads the tray's pictures on BOTH send roads (§D order)", async () => {
