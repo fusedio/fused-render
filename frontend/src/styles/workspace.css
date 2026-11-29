@@ -496,6 +496,25 @@ html.ws-host .claude-rail-peek :is(.claude-rail-peek-head, .task-head) :is(input
 .ws-newtab-row:hover {
   background: rgba(var(--tint), 0.06);
 }
+/* The keyboard's row (FilesSearch's lead rows): the hover wash plus the
+   results' accent edge (.fh-result.is-active), one selection look. */
+.ws-newtab-row.is-active {
+  background: rgba(var(--tint), 0.06);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+/* The open tabs ride in the results' frame (FilesSearch portals them there):
+   a gap under them, as between the page's own sections. */
+.ws-newtab-tabs {
+  margin-bottom: 16px;
+}
+.ws-newtab-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
 .ws-newtab-row:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;

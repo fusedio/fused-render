@@ -3,7 +3,7 @@
 // one accent moment) over card grids for the two things worth jumping to:
 // bookmarks and recent files. Entering any target navigates into
 // /explorer/view/... (the explorer proper).
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { navigate, navigateUrl, replaceSearch, spaLinkProps } from "@platform/lib/router";
 import { basename, formatMtime, formatMtimeFull, formatSize } from "@platform/lib/format";
@@ -71,6 +71,7 @@ import {
   redirectsToSearch,
   scanStarting,
   stepHighlight,
+  totalRows,
   type HomeAnswer,
   type HomeHit,
   type PendingScan,
@@ -167,7 +168,21 @@ type RowId =
   | { kind: "open" }
   | { kind: "local"; key: string }
   | { kind: "remote"; key: string }
-  | { kind: "ai" };
+  | { kind: "ai" }
+  | { kind: "lead"; key: string };
+
+/** ROWS AHEAD OF THE RESULTS, a caller's own (the New tab page's "Switch to
+ *  tab", shell/workspace/NewTab): drawn above the note and the list while a
+ *  query is typed, and the FIRST rows of the one keyboard list — pre-selected
+ *  like the Open row, ↑/↓ walk them then the results, Enter on one is
+ *  `onPick`. The caller draws them (`render`), marking the active one and
+ *  giving each its `idOf` id (the box's active descendant) and `onHover`
+ *  (the pointer moves the highlight, as on every result row). */
+export interface SearchLeadRows {
+  keys: readonly string[];
+  onPick: (key: string) => void;
+  render: (s: { activeKey: string | null; idOf: (key: string) => string; onHover: (key: string) => void }) => ReactNode;
+}
 
 function sameRow(a: RowId | null, b: RowId | null): boolean {
   if (a === null || b === null) return a === b;
@@ -449,6 +464,7 @@ export function FilesSearch({
   onGo,
   clearKey,
   initialAi = true,
+  lead,
 }: {
   home: string;
   initialQuery: string;
@@ -470,6 +486,8 @@ export function FilesSearch({
    *  it runs one again. False: an instant search handed over (the Home
    *  card's Open, `qmode=instant`) — its query is typed, no model call. */
   initialAi?: boolean;
+  /** Rows ahead of the results, first in the keyboard list (SearchLeadRows). */
+  lead?: SearchLeadRows;
   /** The caret starts in the box (the page's own posture). Off for a box in
    *  a hover card (the shell's sidebar search preview), which must not take
    *  the keyboard until the reader presses into it. */
@@ -1244,6 +1262,7 @@ export function FilesSearch({
     return null;
   };
   const rowOf = (id: RowId): number | null => {
+    if (id.kind === "lead") return null;
     if (id.kind === "open") return rowModel.openRow ? 0 : null;
     if (id.kind === "ai") return rowModel.aiRow ? aiRowIndex : null;
     if (id.kind === "local") {
@@ -1254,18 +1273,43 @@ export function FilesSearch({
     return i < 0 ? null : remoteOffset + i;
   };
   const highlight = picked === null ? null : rowOf(picked);
+  // The caller's lead rows (`lead`): drawn while a query is typed, in the
+  // keyboard list unless AI results stand in for the list. Ahead of every
+  // result row, the first one is the default (no explicit highlight) as the
+  // Open row is; `current` below is then null — no result row is active.
+  const leadShown = active && lead ? lead.keys : [];
+  const leadKeys = showingAi ? [] : leadShown;
+  const leadPicked = picked?.kind === "lead" && leadKeys.includes(picked.key) ? picked.key : null;
+  const leadCurrent = leadPicked ?? (highlight === null && leadKeys.length > 0 ? leadKeys[0] : null);
+  const leadId = (key: string) => "fh-lead-" + leadShown.indexOf(key);
   // `localModel`'s indices for the open row and local rows are the same in the
   // full list; only its AI row moves (past the bucket rows).
   const localDefault = activeRow(null, localModel, settled);
   const current =
-    highlight ??
-    (localDefault !== null && isAiRow(localDefault, localModel) ? aiRowIndex : localDefault);
+    leadCurrent !== null
+      ? null
+      : (highlight ??
+        (localDefault !== null && isAiRow(localDefault, localModel) ? aiRowIndex : localDefault));
   // Rows call this from onMouseMove, on every pixel: hand React back the SAME
   // object when the row is unchanged so it bails out of the re-render, the way
   // `setHighlight(sameNumber)` used to.
   const pick = (row: number | null) => {
     const next = row === null ? null : rowIdAt(row);
     setPicked((prev) => (sameRow(prev, next) ? prev : next));
+  };
+  const pickLead = (key: string) => {
+    const next: RowId = { kind: "lead", key };
+    setPicked((prev) => (sameRow(prev, next) ? prev : next));
+  };
+  // ↑/↓ over lead rows + result rows as one list, wrapping (`stepHighlight`
+  // with the lead rows first). Results count only while the list is shown.
+  const stepWithLead = (delta: 1 | -1) => {
+    const n = leadKeys.length;
+    const total = n + (listShown ? totalRows(rowModel) : 0);
+    const at = leadCurrent !== null ? leadKeys.indexOf(leadCurrent) : current === null ? null : n + current;
+    const next = at === null ? (delta === 1 ? 0 : total - 1) : (at + delta + total) % total;
+    if (next < n) pickLead(leadKeys[next]);
+    else pick(next - n);
   };
 
   const activateRow = (row: number) => {
@@ -1292,6 +1336,12 @@ export function FilesSearch({
   // effect above as the query is typed, so by the time Enter is pressed the
   // row model already reflects it — `activeRow`/`submitRow` do the rest.
   const submit = () => {
+    // A lead row (the caller's, `lead`) highlighted — the default when any
+    // is drawn — is what Enter commits.
+    if (leadCurrent !== null) {
+      lead?.onPick(leadCurrent);
+      return;
+    }
     // An S3 address with no row explicitly picked opens the address itself —
     // bucket rows are never the default target. A picked bucket row (arrowed
     // to) falls through and opens that row.
@@ -1315,6 +1365,8 @@ export function FilesSearch({
   // `resultsHost` for a box in a card's head.
   const below = (
     <>
+      {leadShown.length > 0 &&
+        lead?.render({ activeKey: leadCurrent, idOf: leadId, onHover: (key) => leadKeys.includes(key) && pickLead(key) })}
       {ai.status === "failed" && <ErrorBanner>{ai.message}</ErrorBanner>}
 
       {/* A refetch failed while rows are still in hand. The rows stay — they
@@ -1583,12 +1635,14 @@ export function FilesSearch({
           placeholder={compact || inCard ? "Search files…" : "Search your files — or paste a path like ~/Downloads"}
           aria-label="Search your files"
           role="combobox"
-          aria-expanded={active && !showingAi && listShown}
+          aria-expanded={leadKeys.length > 0 || (active && !showingAi && listShown)}
           aria-controls="fh-result-list"
           aria-activedescendant={
-            active && !showingAi && listShown && current !== null
-              ? "fh-row-" + current
-              : undefined
+            leadCurrent !== null
+              ? leadId(leadCurrent)
+              : active && !showingAi && listShown && current !== null
+                ? "fh-row-" + current
+                : undefined
           }
           autoComplete="off"
           spellCheck={false}
@@ -1596,6 +1650,11 @@ export function FilesSearch({
           onChange={(e) => edit(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              if (leadKeys.length > 0) {
+                e.preventDefault();
+                stepWithLead(e.key === "ArrowDown" ? 1 : -1);
+                return;
+              }
               if (!active || showingAi || !listShown) return;
               e.preventDefault();
               // Step from `current` (the RESOLVED row, `activeRow` above), not

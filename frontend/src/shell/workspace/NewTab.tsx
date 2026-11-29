@@ -9,7 +9,9 @@
 //     laid out below the page's own rows. A result opens here.
 //   - While a query is typed, the open tabs whose label it names are listed
 //     above the results with "Switch to tab": picking one shows that tab and
-//     this empty one closes (the host's `switchToTab`).
+//     this empty one closes (the host's `switchToTab`). They are the box's
+//     lead rows (FilesSearch `lead`): first in its one keyboard list, the
+//     first one pre-selected, Enter on one switches.
 //   - With the box empty: a new Claude chat — what the rail's + opens, the
 //     Claude home in the right panel — and the recent files (Home's own
 //     recents, `apps/explorer/lib/recents`), each opening here.
@@ -23,7 +25,7 @@ import { navigateUrl } from "@platform/lib/router";
 import { TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
 import { workspaceHost, type WsOpenTab } from "@platform/lib/workspace-bridge";
 import { ClaudeMark } from "@platform/ui/ClaudeMark";
-import { FilesSearch } from "@apps/explorer/FilesHome";
+import { FilesSearch, type SearchLeadRows } from "@apps/explorer/FilesHome";
 import { loadRecents, recentFsPath, useRecentsVersion } from "@apps/explorer/lib/recents";
 import { TabIcon } from "./TabStrip";
 import { matchOpenTabs, tabKind, type TabKind } from "./workspace-lib";
@@ -72,6 +74,33 @@ export default function NewTab({ config }: { config: Config }) {
     /* the host went away */
   }
   const matches = searching ? matchOpenTabs(tabs, query) : [];
+  const switchTo = (id: string) => host?.switchToTab?.(window, id);
+  const lead: SearchLeadRows = {
+    keys: matches.map((t) => t.id),
+    onPick: switchTo,
+    render: ({ activeKey, idOf, onHover }) => (
+      <section className="ws-newtab-section ws-newtab-tabs" aria-label="Open tabs">
+        <h2 className="ws-newtab-heading">Open tabs</h2>
+        <ul role="listbox" aria-label="Open tabs" className="ws-newtab-list">
+          {matches.map((t) => (
+            <li key={t.id} role="option" id={idOf(t.id)} aria-selected={activeKey === t.id}>
+              <button
+                type="button"
+                tabIndex={-1}
+                className={"ws-newtab-row" + (activeKey === t.id ? " is-active" : "")}
+                onMouseMove={() => onHover(t.id)}
+                onClick={() => switchTo(t.id)}
+              >
+                <TabIcon tab={{ kind: t.kind as TabKind, icon: t.icon, home: t.home }} />
+                <span className="ws-newtab-name">{t.label}</span>
+                <span className="ws-newtab-hint">Switch to tab</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+    ),
+  };
 
   const recents = loadRecents().entries.slice(0, MAX_RECENTS);
 
@@ -86,25 +115,9 @@ export default function NewTab({ config }: { config: Config }) {
             onActiveChange={onActive}
             onScanRequested={() => setNonce((n) => n + 1)}
             resultsHost={resultsEl}
+            lead={lead}
           />
         </div>
-        {matches.length > 0 && (
-          <section className="ws-newtab-section" aria-label="Open tabs">
-            <h2 className="ws-newtab-heading">Open tabs</h2>
-            {matches.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                className="ws-newtab-row"
-                onClick={() => host?.switchToTab?.(window, t.id)}
-              >
-                <TabIcon tab={{ kind: t.kind as TabKind, icon: t.icon, home: t.home }} />
-                <span className="ws-newtab-name">{t.label}</span>
-                <span className="ws-newtab-hint">Switch to tab</span>
-              </button>
-            ))}
-          </section>
-        )}
         <div ref={setResultsEl} className="ws-newtab-results" hidden={!searching} />
         {!searching && (
           <>
