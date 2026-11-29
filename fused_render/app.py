@@ -2565,7 +2565,7 @@ def main() -> None:
                 elif kind == "canvas":
                     _open_canvas_native(key)
                 elif kind == "s3":
-                    # A fused-asset bucket row: the explorer on its `s3://`
+                    # An S3 row: the explorer on its `s3://`
                     # address. Never `_open_app_native`, which reads its key
                     # as a local path.
                     page = launcher_mod.remote_page_for(key)

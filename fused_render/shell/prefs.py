@@ -2091,7 +2091,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
         controller.apply(None, None)
     if body.get("canvases_enabled") is True:
         # AFTER the write, best-effort: turning the canvas integration on is
-        # what makes the public `fused-asset` bucket searchable, so its index
+        # what makes the account's S3 buckets searchable, so their indexes
         # is fetched now (remote_index.py; a daemon thread, idempotent, one
         # ingest at a time). Never allowed to fail the preference write.
         try:

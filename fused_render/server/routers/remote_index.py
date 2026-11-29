@@ -1,4 +1,4 @@
-"""/api/remote-index/* — search over the public `fused-asset` bucket
+"""/api/remote-index/* — search over the account's S3 bucket indexes
 (backend: fused_render/remote_index.py, which documents the store).
 
 The UI routes (/status, /rank) are gated on the canvases feature flag
