@@ -13708,14 +13708,14 @@ nothing here exists and nothing changes.
 - **WS-41 The panel's state picks the rail's mode** (no switch; Akshil,
   2026-11-29). The right sidebar (the panel) OPEN: the rail drives it (WS-21), and window A has no
   hover cards — a list ring, the Tasks, Bots, Git and mode doors and the +
-  say their title only (the ring its title row). The panel opening closes
-  every window A card that stands (a pinned door or + card's pin goes with
-  it); a pinned list task's window is only hidden, and stored A pins left
-  unread come back once the panel closes. Panel CLOSED: the rail does not drive it — every click, hover
+  say their title only (the ring its title row); a click drives the panel.
+  The panel opening closes a hover's preview or a click preview; a PINNED
+  window A card is never unpinned or hidden by the panel — it stays standing,
+  pinned, while the panel opens and closes (stored pins come back on load
+  either way). Panel CLOSED: the rail does not drive it — every click, hover
   and pin on it is what it is on a page without tabs, as a favourite's: a
   list ring, the doors and the + show their card on hover and click, held by
-  a press and pinnable by its button or a drag of its head; stored A pins
-  come back. The panel opens from a card's own Open. In both modes the ring
+  a press and pinnable by its button or a drag of its head. The panel opens from a card's own Open. In both modes the ring
   or door whose view the panel shows wears the open look (the + never does
   when closed: it is the New task card's door, not the home's), the ⋮ has
   no Full screen, and the pull seam is not drawn.
