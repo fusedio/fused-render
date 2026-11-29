@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { pauseWhileHidden, TAB_VISIBILITY_EVENT } from "./pause-while-hidden";
+import { isTabHidden, pauseWhileHidden, TAB_VISIBILITY_EVENT } from "./pause-while-hidden";
 
 // Fake windows and a fake document, swapped onto globalThis per test and put
 // back after: the gate reads both at call time, never at import.
@@ -131,5 +131,25 @@ describe("pauseWhileHidden", () => {
     tab._fusedTabHidden = false;
     tab.fire(TAB_VISIBILITY_EVENT);
     expect(runs).toBe(0);
+  });
+});
+
+describe("isTabHidden", () => {
+  test("false outside a workspace, even in a hidden window", () => {
+    g.window = fakeWin();
+    doc.visibilityState = "hidden";
+    expect(isTabHidden()).toBe(false);
+  });
+
+  test("follows the host's word on the frame, and on the frame around a nested one", () => {
+    const { tab } = frameOfHost();
+    g.window = tab;
+    expect(isTabHidden()).toBe(false); // not told yet: shown
+    tab._fusedTabHidden = true;
+    expect(isTabHidden()).toBe(true);
+    g.window = fakeWin(tab);
+    expect(isTabHidden()).toBe(true);
+    tab._fusedTabHidden = false;
+    expect(isTabHidden()).toBe(false);
   });
 });

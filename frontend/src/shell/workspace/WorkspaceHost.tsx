@@ -1157,6 +1157,9 @@ export default function WorkspaceHost({
   // After a switch the shown frame takes focus, so the keyboard is in the page
   // the reader chose, not left on the strip or in a hidden frame.
   const focusPending = useRef(false);
+  // The rail's own word on its pinned cards (ClaudeRail `onCardPinned`), for
+  // the canvas tab that would otherwise take the focus on a hover (WS-47).
+  const railCardPinned = useRef(false);
   useEffect(() => {
     if (!focusPending.current) return;
     focusPending.current = false;
@@ -1188,6 +1191,7 @@ export default function WorkspaceHost({
           ...(typeof req?.command === "string" ? { command: req.command } : {}),
           ...(typeof req?.execute === "boolean" ? { execute: req.execute } : {}),
         }),
+      railCardPinned: () => railCardPinned.current,
       pageUrl: () => {
         const t = st.tabs.get(st.active);
         return t ? t.url : pageUrlOf(location.pathname + location.search);
@@ -1456,6 +1460,9 @@ export default function WorkspaceHost({
         onOpen={noop}
         onOpenChat={(href) => openHref(href)}
         onPullStart={noPull}
+        onCardPinned={(on) => {
+          railCardPinned.current = on;
+        }}
         {...(canvasSelect
           ? {
               onSelectNode: (udfName: string | null) => selectInTab(udfName, null, false),
