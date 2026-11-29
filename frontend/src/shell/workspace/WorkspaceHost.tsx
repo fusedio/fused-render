@@ -454,6 +454,8 @@ export default function WorkspaceHost({
     if (loc) {
       // Another page: the place the last one published is not this one's.
       if (pathOfUrl(loc) !== pathOfUrl(t.url)) t.place = null;
+      // …and a closed tab's kept frame on this page gives way to this one.
+      retireFor(loc);
       t.url = loc;
     }
     // A location: the arms that rode a whole-document load here are spent,
@@ -701,6 +703,7 @@ export default function WorkspaceHost({
   };
 
   const addTab = (url: string): Tab => {
+    retireFor(url);
     const t = makeTab(url);
     st.tabs.set(t.id, t);
     st.order = [...st.order, t.id];
@@ -818,11 +821,19 @@ export default function WorkspaceHost({
       return;
     }
     retiring.set(id, t);
-    void settledWithin(owed, TAB_CLOSE_WAIT_MS).then(() => {
-      retiring.delete(id);
-      st.mounted = st.mounted.filter((x) => x !== id);
-      rerender();
-    });
+    void settledWithin(owed, TAB_CLOSE_WAIT_MS).then(() => endRetiring(id));
+  };
+  const endRetiring = (id: string) => {
+    if (!retiring.delete(id)) return;
+    st.mounted = st.mounted.filter((x) => x !== id);
+    rerender();
+  };
+  // A TAB COMES (BACK) ON A PAGE WHOSE CLOSED FRAME IS STILL KEPT: that frame
+  // goes now, so the page never has two (WS-46). Nothing it owed is lost to
+  // that — the workbench keeps its unanswered posts and the new frame's
+  // replays them.
+  const retireFor = (url: string) => {
+    for (const [id, t] of Array.from(retiring)) if (samePage(t.url, url)) endRetiring(id);
   };
 
   const close = (id: string) => {
@@ -1126,6 +1137,7 @@ export default function WorkspaceHost({
         // …under its own id, unless that id's old frame is still kept for
         // what it owes (`dropTab`): the tab that comes back is a new frame.
         const t = makeTab(u, want && !st.tabs.has(want) && !retiring.has(want) ? want : undefined, titles?.[i], places?.[i]);
+        retireFor(u);
         st.tabs.set(t.id, t);
         const prev = parsedIds[parsedIds.length - 1];
         const order = st.order.slice();
