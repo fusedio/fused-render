@@ -107,6 +107,9 @@
 //   parent → { type: "fused-embed-snapshot-applied", gen, seq, push_seq, stale: true }
 // so the embed's bridge settles that seq instead of holding it forever. One
 // whose busy window ran out with nothing newer is -rejected: it is not on disk.
+// So is a snapshot the server finds is not this canvas's (D1517,
+// canvas_snapshot.foreign_snapshot: another canvas's name or node list):
+// nothing is written, the frame re-hydrates and its hello gets disk's state.
 // The two sync loops' state (sync-state.ts: the four legs, the host's own
 // embed_to_disk leg merged in, the worst leg precomputed) goes to the frame
 // on every change, ≤ 10/s, for the embed's save chip:
@@ -217,7 +220,7 @@ import { addCurrentApp } from "@platform/lib/api";
 import { CURRENT_APPS_CHANGED_EVENT } from "@platform/lib/tasksChanged";
 import { ChatMount, ShotViewer, type CanvasShot, type CanvasShotAnswer, type CanvasShotBy, type CanvasShotWhat, type Viewable } from "@apps/claude";
 import { statPath } from "@platform/lib/api";
-import { WS_SELECT_NODE_EVENT, openInWorkspace, useWorkspacePlace } from "@platform/lib/workspace-bridge";
+import { WS_SELECT_NODE_EVENT, holdTabClose, openInWorkspace, useWorkspacePlace } from "@platform/lib/workspace-bridge";
 import { chatUrl } from "@platform/lib/queue";
 import { EMBED_PREFIX, IS_WS_FRAME, NAV_EVENT, VIEW_PREFIX, confirmLeave, embedUrlForFsPath, navigateUrl, spaLinkProps, viewUrlForFsPath } from "@platform/lib/router";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
@@ -1876,6 +1879,21 @@ export default function CanvasWorkspace({
   // whose busy window EXPIRED with nothing newer is rejected (see `abandon`).
   const relayChainRef = useRef<Promise<void>>(Promise.resolve());
   const relayTicketRef = useRef(0);
+  // CLOSING THIS TAB MUST NOT DROP WHAT THE FRAME POSTED (SPEC §56 WS-46).
+  // A workspace tab's close removes this document, and every relay still on
+  // the chain (a snapshot, a rename hint, a body — one waiting out a busy
+  // clone included) would die with it, the edit never reaching the clone.
+  // `chainRelay` counts what is owed; while anything is, the host keeps this
+  // frame, hidden, until the chain has drained or its short wait ran out.
+  // Nothing outside a tab (`holdTabClose`).
+  const relaysOwedRef = useRef(0);
+  const chainRelay = useCallback((run: () => Promise<void>) => {
+    relaysOwedRef.current += 1;
+    relayChainRef.current = relayChainRef.current.then(run).finally(() => {
+      relaysOwedRef.current -= 1;
+    });
+  }, []);
+  useEffect(() => holdTabClose(() => (relaysOwedRef.current > 0 ? relayChainRef.current : null)), []);
   const enqueueRelay = useCallback((gen: number, seq: number): number => {
     relayIdRef.current += 1;
     const id = relayIdRef.current;
@@ -2496,9 +2514,7 @@ export default function CanvasWorkspace({
         if (typeof gen !== "number" || typeof seq !== "number" || !body || typeof body !== "object") return;
         relayTicketRef.current += 1;
         const qid = enqueueRelay(gen, seq);
-        relayChainRef.current = relayChainRef.current.then(() =>
-          relaySnapshot(qid, gen, seq, body as Record<string, unknown>),
-        );
+        chainRelay(() => relaySnapshot(qid, gen, seq, body as Record<string, unknown>));
       }
       if (type === "fused-embed-rename") {
         // The rename hint: posted the moment a UDF is renamed, before any
@@ -2513,7 +2529,7 @@ export default function CanvasWorkspace({
         if (typeof from !== "string" || typeof to !== "string" || !from || !to) return;
         relayTicketRef.current += 1;
         const qid = enqueueRelay(gen, seq);
-        relayChainRef.current = relayChainRef.current.then(() =>
+        chainRelay(() =>
           relaySnapshot(qid, gen, seq, null, {
             from,
             to,
@@ -2531,7 +2547,7 @@ export default function CanvasWorkspace({
         if (typeof seq !== "number" || typeof node !== "string" || !node) return;
         if (typeof file !== "string" || typeof base_hash !== "string" || typeof text !== "string") return;
         const body = { node, file, base_hash, text };
-        relayChainRef.current = relayChainRef.current.then(() => relayBody(seq, body));
+        chainRelay(() => relayBody(seq, body));
       }
       if (type === "fused-embed-ai") {
         // From THE workbench frame only: it spends this Mac's agent logins.
@@ -2867,7 +2883,7 @@ export default function CanvasWorkspace({
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [seedToken, sendSelect, sendHostFocus, sendCodePanelState, sendAiModels, relaySnapshot, relayBody, relayAi, relayAiToolResult, abortAi, relayDelta, enqueueRelay, env, name, settleShot]);
+  }, [seedToken, sendSelect, sendHostFocus, sendCodePanelState, sendAiModels, relaySnapshot, relayBody, relayAi, relayAiToolResult, abortAi, relayDelta, enqueueRelay, chainRelay, env, name, settleShot]);
 
   // The hosted editor's URL, for the sync strip's workbench link.
   const workbenchUrl =

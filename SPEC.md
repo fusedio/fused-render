@@ -13728,3 +13728,34 @@ nothing here exists and nothing changes.
   own canvas tab: its view ask (`focus=`, the node) rides along and the
   chat's `session_id` is dropped (a canvas URL with one is a panel chat
   door), so the canvas tab fits, or selects and zooms to the node.
+- **WS-46 One canvas, one frame, nothing lost** (D1517; Akshil, 2026-11-29:
+  no canvas tab may affect another). Three guards.
+  *A tab moving by itself.* A hop a tab's own page makes to a page ANOTHER
+  tab already shows (WS-4; a click on the Canvases page, a link) is an open
+  of that page (WS-5): that tab is shown, the asking tab stays where it is,
+  one history entry. A change on the tab's own page is never such a hop. A
+  tab found on such a page anyway (Back / Forward inside it, a plain anchor)
+  is put back where it stood — its landing entry rewritten, in place between
+  two pages of the shell, by a load over it otherwise — and the tab on the
+  page is shown as one new entry when the reader was on the moved tab or
+  just traversed into it; a tab that stood on no page of its own closes.
+  *Closing a tab with work owed.* A page in a tab may hold work that dies
+  with its document (`holdTabClose`; the canvas page: every snapshot, rename
+  hint and body the workbench posted that is not yet answered, one waiting
+  out a busy clone included). Closing such a tab — its ×, Delete, or Back
+  over its opening — takes it off the strip at once and keeps its frame,
+  hidden, until that work has settled or 2 s passed. No question, no new
+  UI; a tab that owes nothing is dropped at once, as before.
+  *A snapshot that is not this canvas's* is refused by the server for every
+  canvas page, flag or not: nothing is written, the sync log says "foreign
+  snapshot refused" with the counts, the frame is answered `rejected` (it
+  re-hydrates, and its hello gets the clone's state) and the strip shows
+  the reason. Refused: a body whose `name` is another canvas's (no name: not
+  asked); a generation's first snapshot whose `base_nodes` share no node
+  with a clone that has rows; one that would delete at least half, and at
+  least two, of the clone's nodes that have a server id while bringing
+  nodes whose server id this host has never seen under names that are
+  neither on disk nor in what the frame held. Never refused: deleting most
+  or all nodes, the undo of a paste, a paste from another canvas or a new
+  node (no server id), a UDF or canvas rename, an empty canvas, a workbench
+  that sends no `name` and no `base_nodes`.

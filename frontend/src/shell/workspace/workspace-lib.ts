@@ -233,6 +233,45 @@ export function planOpen(urls: readonly string[], active: number, url: string, n
 }
 
 /**
+ * A TAB MOVING BY ITSELF (SPEC §56 WS-46): the strip index of ANOTHER tab that
+ * already shows the page `url` names, else -1. Asked for a hop tab `self` is
+ * about to make and for a location it was found on; `urls[self]` is where it
+ * stood before. A change on its own page (a param, a hash) is never a move,
+ * so a tab is never taken off the page it is on.
+ */
+export function tabAlreadyOn(urls: readonly string[], self: number, url: string): number {
+  const own = urls[self];
+  if (own === undefined || samePage(own, url)) return -1;
+  return urls.findIndex((u, i) => i !== self && samePage(u, url));
+}
+
+/**
+ * Where a tab that LANDED on a page another tab shows is put back (WS-46):
+ * the page it stood on (`urls[self]`), or nowhere — it closes — when that is
+ * no page of its own either (empty, or one another tab shows).
+ */
+export function landingReturn(urls: readonly string[], self: number): string | null {
+  const prev = urls[self];
+  if (!prev || urls.some((u, i) => i !== self && samePage(u, prev))) return null;
+  return prev;
+}
+
+/**
+ * `work`, or `ms` — whichever ends first, and never a rejection: how long a
+ * closed tab's frame is kept for what its page still owes (WS-46).
+ */
+export function settledWithin(work: PromiseLike<unknown>, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    const done = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    Promise.resolve(work).then(done, done);
+  });
+}
+
+/**
  * The tab to activate after closing index `closed` of `count`, as an index
  * into the strip AFTER the close: the right neighbour (it slides into the
  * slot), else the left. Home (0) is never closed, so the answer is ≥ 0.
