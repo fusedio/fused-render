@@ -1754,7 +1754,7 @@ export default function Scheduled({
                 window A's popover; a second + inside the card opened the
                 modal over it. */}
             {(!inCard || newTask) && (
-              <button type="button" className="btn btn-primary schedule-new"
+              <button type="button" className="btn btn-primary schedule-new" aria-label="New task"
                       onClick={() => openForm("blank", null)}>
                 +<span className="schedule-fit-lbl"> New task</span>
               </button>
