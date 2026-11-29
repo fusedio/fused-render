@@ -7475,6 +7475,19 @@ class _SyncManager:
                    "rebuild": True, "rev": fr.recut_for, "upserted": [], "deleted": [],
                    "created": [], "push_seq": self.push_seq}
             return self._embed_record(fr, gen, seq, ack)
+        # REFUSE a snapshot that is not this canvas's (D1517,
+        # canvas_snapshot.foreign_snapshot), before anything is written or
+        # this generation's view is dropped: applied as the frame's full
+        # state it deletes every node the other canvas lacks. Measured
+        # against the `prev` the write below would get; the view itself is
+        # kept, so the frame's next post is measured the same way until its
+        # hello (it re-hydrates on the rejection) re-seeds it.
+        why = canvas_snapshot.foreign_snapshot(
+            new, None if fr.view_reset_pending else fr.embed_view,
+            canvas_snapshot.disk_row_names(self.dir), canvas=self.name,
+            name=body.get("name"), ids=self._remote_ids(), held=fr.embed_view)
+        if why:
+            raise canvas_snapshot.ForeignSnapshot(why)
         self._embed_commit_gen(fr)
         prev = fr.embed_view
         result = canvas_snapshot.apply_snapshot(self.dir, new, prev, backup=backup,
@@ -9169,6 +9182,14 @@ def api_canvases_snapshot(body: dict = Body(...), x_fused: str | None = Header(d
             manager.log_event("embed_to_disk", "snapshot refused", ok=False,
                               detail=f"{what} {gen}/{seq}: {exc}")
             return _frame_refused(exc)
+        except canvas_snapshot.ForeignSnapshot as exc:
+            # Not this canvas's (D1517): nothing written. `rejected`, so the
+            # frame drops it and re-hydrates; its hello then gets disk's state.
+            manager.log_event("embed_to_disk", "foreign snapshot refused", ok=False,
+                              detail=f"{what} {gen}/{seq}: {exc}; nothing written")
+            return JSONResponse(
+                {"ok": False, "gen": gen, "seq": seq, "code": "foreign",
+                 "error": f"not a snapshot of this canvas: {exc}"}, status_code=400)
         except FileNotFoundError:
             # Busy, not rejected: a canvas.toml that is missing for a moment
             # (Claude replacing it, a pull mid-write) must not cost the user
