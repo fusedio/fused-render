@@ -208,7 +208,7 @@ export interface CanvasCardProps {
   shareUrl: string | null;
   onOpen: () => void;
   onOpenInNewTab: () => void;
-  /** In a workspace host (SPEC §56 WS-44): open in a new TAB of the host —
+  /** In a workspace host (SPEC §56 WS-45): open in a new TAB of the host —
    *  Shift+click, Shift+Enter and the "Open canvas in new tab" button. Left
    *  out (no host), those take `onOpenInNewTab` as before. */
   onOpenInWorkspaceTab?: () => void;
@@ -285,7 +285,7 @@ export function CanvasCard({
             return;
           }
           const modified = e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0;
-          // Shift alone in a workspace host: a new tab of the host (WS-44),
+          // Shift alone in a workspace host: a new tab of the host (WS-45),
           // not a browser window. Cmd/Ctrl/middle stay the browser's.
           if (onOpenInWorkspaceTab && isNewTabShift(e)) {
             e.preventDefault();

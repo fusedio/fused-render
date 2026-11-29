@@ -1,4 +1,4 @@
-// The Shift-new-tab gesture (SPEC §56 WS-5, WS-44): which clicks and key
+// The Shift-new-tab gesture (SPEC §56 WS-5, WS-45): which clicks and key
 // presses open a new tab of the workspace host, and that with no host every
 // gesture takes the caller's own path (flag off is unchanged).
 import { describe, expect, test } from "bun:test";
