@@ -2035,8 +2035,11 @@ a.claude-rail-peek-scope:focus-visible {
 }
 /* A PREVIEW'S FRAME IS SHIELDED (LeftPeek header): it takes no pointer until
    a press inside made the card temp (`.is-live`), so the pointer over it is
-   over the card — and a grip's drag never lands in it. */
+   over the card — and a grip's drag never lands in it. The press that made it
+   temp keeps the shield until it is up (`data-pressing`): its click is the
+   body's, replayed on the page (frame-reach). */
 .claude-left-peek:not(.is-live) .claude-rail-mode-frame,
+.claude-left-peek-body[data-pressing] .claude-rail-mode-frame,
 .claude-left-peek.is-resizing .claude-rail-mode-frame {
   pointer-events: none;
 }
