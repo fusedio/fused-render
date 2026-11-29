@@ -77,6 +77,10 @@ export interface WorkspaceHostApi {
    *  `terminalDockStore`; plain data only). */
   canRunInTerminal?(): boolean;
   openTerminal?(req: { cwd?: string; command?: string; execute?: boolean }): void;
+  /** Is a card of the window's rail up that a press into a frame closes
+   *  (ClaudeRail `onCardPinned`)? A canvas tab asks before it hands its
+   *  workbench frame the focus on a mere hover (§56 WS-47). */
+  railCardPinned?(): boolean;
 }
 
 /** What the mounted host registers: the API, plus what only the host's own
@@ -129,6 +133,7 @@ export function bootWorkspaceHost(fallback: (url: string) => void): void {
     askClaude: (file, prompt, opts) => impl?.askClaude?.(file, prompt, opts),
     canRunInTerminal: () => impl?.canRunInTerminal?.() ?? false,
     openTerminal: (req) => impl?.openTerminal?.(req),
+    railCardPinned: () => impl?.railCardPinned?.() ?? false,
   };
 }
 

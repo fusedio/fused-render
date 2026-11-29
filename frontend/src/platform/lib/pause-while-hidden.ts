@@ -42,6 +42,17 @@ function tabWindow(): Window | null {
   return null;
 }
 
+/** Is this document in a workspace frame that is NOT the shown one — a
+ *  background tab of a window that is itself on screen? Always false outside
+ *  a workspace: a minimized window is `document.visibilityState`'s to say. */
+export function isTabHidden(): boolean {
+  try {
+    return tabWindow()?._fusedTabHidden === true;
+  } catch {
+    return false;
+  }
+}
+
 function isHidden(tab: Window | null): boolean {
   // No document (tests, workers) or a shim without visibilityState: visible.
   if (typeof document === "undefined") return false;
