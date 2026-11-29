@@ -561,3 +561,15 @@ describe("appStateTrim", () => {
     expect(memo.size).toBe(1);
   });
 });
+
+describe("fileOnlyBlock (a chat with no pane)", () => {
+  test("names the path as the leading block's entry, in the shape agent.py reads", async () => {
+    const { fileOnlyBlock, APP_STATE_TAG } = await import("./appState");
+    const b = fileOnlyBlock("/c/canvas/summarize.py");
+    expect(b.startsWith(`<${APP_STATE_TAG}>`)).toBe(true);
+    expect(b.endsWith(`</${APP_STATE_TAG}>`)).toBe(true);
+    // agent.py `_pane_file`: the object from the first `{` to the last `}`.
+    expect(JSON.parse(b.slice(b.indexOf("{"), b.lastIndexOf("}") + 1))).toEqual({ entry: "/c/canvas/summarize.py" });
+    expect(fileOnlyBlock("")).toBe("");
+  });
+});

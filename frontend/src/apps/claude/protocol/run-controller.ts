@@ -2792,6 +2792,13 @@ export function createChatController(deps: ControllerDeps): ChatController {
    * Never throws: a failed offload is not a reason to lose the message, and the
    * pull channel is still there to answer a tool call that asks.
    */
+  const startFileBlock = (): string => {
+    try {
+      return deps.startFileBlock?.() || "";
+    } catch {
+      return "";
+    }
+  };
   const appStateBlock = async (): Promise<string> => {
     if (!deps.appStateBlock) return "";
     try {
@@ -2915,7 +2922,9 @@ export function createChatController(deps: ControllerDeps): ChatController {
     // bubble patched a tick later would briefly disagree with both. `hasPane`
     // is not consulted: the watcher answers "" for a pane it has learned
     // nothing from, which is the same non-answer a missing pane gives.
-    const live = await appStateBlock();
+    // …or, for a chat with no pane, only the file it was opened on
+    // (`startFileBlock`): the server's one durable record of a FILE target.
+    const live = (await appStateBlock()) || startFileBlock();
     const hintParam = await terminalHintParam();
     // THROUGH `composeBlocks`, never appended: the tray's `<pane-shot>` is
     // already in `blocks`, and `[...blocks, live]` put the state AFTER the

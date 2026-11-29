@@ -74,6 +74,7 @@ export {
   appParamsOf,
   clipText,
   createAppStateWatcher,
+  fileOnlyBlock,
   fmtLogArg,
   outlineNode,
   searchParamsOf,
