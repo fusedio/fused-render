@@ -58,6 +58,8 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 import httpx
 
+from fused_render import loopback_port
+
 logger = logging.getLogger(__name__)
 
 REDIRECT_HOST, REDIRECT_PORTS, REDIRECT_PATH = "localhost", [47823, 47824, 47825, 47826, 47827], "/callback"
@@ -279,6 +281,11 @@ class LoopbackFlow:
         else:
             port = None
             for p in ports:
+                # Binding is not the test: a port another program listens on can
+                # still bind here (loopback_port.py), and the browser would reach
+                # that program instead.
+                if loopback_port.port_held(p):
+                    continue
                 try:
                     self._server = _Server((host, p), handler)
                     port = p
