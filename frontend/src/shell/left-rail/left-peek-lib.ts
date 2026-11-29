@@ -290,11 +290,16 @@ export type LeftEntryKind = "bookmark" | "search" | "other";
 
 /** WHAT A PLAIN CLICK ON A LEFT ENTRY DOES:
  *    - `page`: the entry's own click (its page, in the tab);
- *    - `card`: its card comes up, held till one press outside (temp) — a
- *      favourite's in a host, or Search where there is no launcher;
+ *    - `card`: its card comes up, held till one press outside (temp) — in a
+ *      host, a pinned favourite's ICON on the collapsed sidebar, or Search
+ *      where there is no launcher;
  *    - `launcher`: the Search row's Mac launcher.
  *  `hasCard`: the entry has a card that can stand now; `active`: the active
- *  tab shows the entry's page (a favourite then just opens, harmlessly). */
+ *  tab shows the entry's page (a favourite then just opens, harmlessly);
+ *  `collapsed`: the sidebar is its rail of icons. A favourite's ROW in the
+ *  expanded sidebar opens its page like every other row (owner, 2026-11-29:
+ *  "expanded sidebar click on favourites should open it in tab … only
+ *  collapsed pinned should open in popover"). */
 export function leftEntryPress(o: {
   workspace: boolean;
   peekOn: boolean;
@@ -302,11 +307,22 @@ export function leftEntryPress(o: {
   hasCard: boolean;
   active: boolean;
   launcher: boolean;
+  collapsed: boolean;
 }): "page" | "card" | "launcher" {
   const cardOk = o.workspace && o.peekOn && o.hasCard;
   if (o.kind === "search") return o.launcher || !cardOk ? "launcher" : "card";
-  if (o.kind === "bookmark" && cardOk && !o.active) return "card";
+  if (o.kind === "bookmark" && cardOk && o.collapsed && !o.active) return "card";
   return "page";
+}
+
+/** A LEFT CARD CARRIES A PIN (its button, a head drag): a favourite's only
+ *  (`favourite`, main's rule everywhere). In a host, only while the sidebar
+ *  is collapsed — the pinned favourite's icon is the one entry that keeps
+ *  click preview and pin — or while the card is already held, so a card
+ *  pinned before the sidebar was expanded can still be let go. */
+export function leftCardHolds(o: { favourite: boolean; workspace: boolean; collapsed: boolean; held: boolean }): boolean {
+  if (!o.favourite) return false;
+  return !o.workspace || o.collapsed || o.held;
 }
 
 /** THE SEARCH ROW STANDS IN A HOST ONLY, in Home's place, and where it can

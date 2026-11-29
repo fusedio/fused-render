@@ -44,8 +44,10 @@ import {
   cardOpenTarget,
   framePainted,
   frameSrcOf,
-  leftFrameLook,
+  type HomeStep,
+  leftCardHolds,
   leftDoorSelector,
+  leftFrameLook,
   leftPressVerdict,
   trailBack,
   trailFrameAt,
@@ -53,7 +55,6 @@ import {
   trailOpen,
   trailPage,
   trailResults,
-  type HomeStep,
 } from "./left-peek-lib";
 import { FilesSearch } from "@apps/explorer/FilesHome";
 import { useIndexStatus } from "@platform/lib/index-status";
@@ -148,13 +149,13 @@ export function LeftPeek() {
   return (
     <>
       {keys.map((k) => (
-        <LeftCard key={k} itemKey={k} on={on} />
+        <LeftCard key={k} itemKey={k} on={on} collapsed={collapsed} />
       ))}
     </>
   );
 }
 
-function LeftCard({ itemKey, on }: { itemKey: string; on: boolean }) {
+function LeftCard({ itemKey, on, collapsed }: { itemKey: string; on: boolean; collapsed: boolean }) {
   const store = leftCardStore(itemKey);
   const snap = useLeftPeek();
   const { items, rail } = snap;
@@ -428,7 +429,10 @@ function LeftCard({ itemKey, on }: { itemKey: string; on: boolean }) {
   // ONLY A FAVOURITE'S CARD HOLDS (owner, 2026-11-28: "remove the pin for
   // everything on the left sidebar except the favourite bookmarks"): the rest
   // preview, and a press inside keeps them up until a press outside.
-  const canHold = itemKey.startsWith("pin:");
+  // IN A WORKSPACE HOST only while the sidebar is collapsed (the pinned
+  // favourite's icon), or while the card is already held (left-peek-lib
+  // `leftCardHolds`; owner, 2026-11-29).
+  const canHold = leftCardHolds({ favourite: itemKey.startsWith("pin:"), workspace: isWorkspaceHost(), collapsed, held });
 
   const title = it?.title ?? "";
   // A TRAIL CARD'S OPEN (left-peek-lib `cardOpenTarget`): the view it is on

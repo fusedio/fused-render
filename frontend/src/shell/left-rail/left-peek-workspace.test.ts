@@ -6,6 +6,7 @@ import type { PointerEvent as ReactPointerEvent, KeyboardEvent as ReactKeyboardE
 import { PEEK_OPEN_MS, type Timers } from "@shell/claude-rail/rail-peek-lib";
 import {
   cardOpenTarget,
+  leftCardHolds,
   leftCardOnHover,
   leftEntryPress,
   leftSearchRowShown,
@@ -15,9 +16,12 @@ import {
 import { leftCardStore, leftDoorFor, publishLeftItems, resetLeftPeekForTests, type LeftPeekItem } from "./left-peek-store";
 
 describe("what a click on a left entry does", () => {
-  const base = { workspace: true, peekOn: true, kind: "bookmark" as const, hasCard: true, active: false, launcher: false };
-  it("a favourite in a host with Left sidebar preview on: its card", () => {
+  const base = { workspace: true, peekOn: true, kind: "bookmark" as const, hasCard: true, active: false, launcher: false, collapsed: true };
+  it("a pinned favourite's icon on the collapsed sidebar, in a host with Left sidebar preview on: its card", () => {
     expect(leftEntryPress(base)).toBe("card");
+  });
+  it("a favourite's row in the expanded sidebar opens its page, like every other row", () => {
+    expect(leftEntryPress({ ...base, collapsed: false })).toBe("page");
   });
   it("a favourite opens its page outside a host, with the preview off, with no card, or when the active tab shows it", () => {
     expect(leftEntryPress({ ...base, workspace: false })).toBe("page");
@@ -194,5 +198,22 @@ describe("what a trail card's Open loads (WS-39)", () => {
   it("the Home card: always the view it is on; Home with the query while the results show", () => {
     expect(cardOpenTarget({ base: BASE, top: page(BASE), searchHome: true, query: "" })).toBe("/explorer/view/Users/me/sandbox");
     expect(cardOpenTarget({ base: BASE, top: { kind: "results" }, searchHome: true, query: "tax 2026" })).toBe("/home?q=tax%202026&qmode=instant");
+  });
+});
+
+describe("which left card carries a pin", () => {
+  it("a favourite's only, everywhere", () => {
+    expect(leftCardHolds({ favourite: false, workspace: false, collapsed: true, held: false })).toBe(false);
+    expect(leftCardHolds({ favourite: false, workspace: true, collapsed: true, held: false })).toBe(false);
+    // Outside a host: collapsed or expanded, as on main.
+    expect(leftCardHolds({ favourite: true, workspace: false, collapsed: true, held: false })).toBe(true);
+    expect(leftCardHolds({ favourite: true, workspace: false, collapsed: false, held: false })).toBe(true);
+  });
+  it("in a host: the collapsed sidebar's pinned icon; an expanded row's card has none", () => {
+    expect(leftCardHolds({ favourite: true, workspace: true, collapsed: true, held: false })).toBe(true);
+    expect(leftCardHolds({ favourite: true, workspace: true, collapsed: false, held: false })).toBe(false);
+  });
+  it("…but a card already held keeps its pin when the sidebar is expanded, so it can be let go", () => {
+    expect(leftCardHolds({ favourite: true, workspace: true, collapsed: false, held: true })).toBe(true);
   });
 });
