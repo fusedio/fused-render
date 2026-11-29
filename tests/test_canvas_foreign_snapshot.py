@@ -248,3 +248,22 @@ def test_a_refused_first_post_of_a_new_generation_leaves_the_clone_as_it_was(m, 
     ok = _post(harness, 2, 2, _body(["a", "b"], mine, name="alpha"))
     assert ok.status_code == 200 and ok.json()["ok"], ok.text
     assert fr.embed_gen == 2 and _rows(harness) == ["a", "b"]
+
+
+def test_a_base_that_overlaps_only_the_rows_a_new_generation_drops_is_refused_first(m, harness):
+    """The rows entering a new generation drops are not counted as the
+    clone's when the first post is asked: a foreign base that shares only
+    such a name is refused before the drop, not after it."""
+    mine = {"a": "id-a", "b": "id-b"}
+    cut = _hello(m, "A")
+    first = _post(harness, 1, 1, {**_body(["a", "b", "n"], mine, name="alpha"), "rev": cut["rev"]})
+    assert first.status_code == 200 and first.json()["ok"], first.text
+    fr = m._frame("A")
+    assert fr.fileless == {"n"}
+    before, rev = _files(harness), m.disk_rev
+
+    theirs = [*THEIRS, "n"]
+    res = _post(harness, 2, 1, _body(theirs, THEIRS, base=theirs))
+    assert res.status_code == 400 and res.json()["code"] == "foreign", res.text
+    assert _files(harness) == before and m.disk_rev == rev
+    assert fr.embed_gen == 1 and fr.fileless == {"n"}

@@ -7436,12 +7436,15 @@ class _SyncManager:
         # of nodes the frame still owed a file for and rewrites canvas.toml
         # (`_embed_enter`), and a refused snapshot must leave the clone and
         # the frame's bookkeeping exactly as they were. Measured as the check
-        # below would measure it once entered.
+        # below would measure it once entered: against the rows the clone
+        # would then hold, without the ones entering drops (a base that
+        # overlaps only those would pass here and be refused after the drop).
         reset = self._embed_new_gen(fr, gen, seq)
         if reset is not None:
             why = canvas_snapshot.foreign_snapshot(
                 canvas_snapshot.compact_state(body), None if reset else fr.embed_view,
-                canvas_snapshot.disk_row_names(self.dir), canvas=self.name,
+                canvas_snapshot.disk_row_names(self.dir) - self._fileless_only_of(fr),
+                canvas=self.name,
                 name=body.get("name"), ids=self._remote_ids(), held=fr.embed_view)
             if why:
                 raise canvas_snapshot.ForeignSnapshot(why)
