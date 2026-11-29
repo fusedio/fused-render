@@ -333,6 +333,11 @@ def _reset_module_state():
 
 class Harness:
     def __init__(self, tmp_path, monkeypatch):
+        # A sign-in asks whether localhost:3000 is held before it starts
+        # (loopback_port.py); whatever this machine runs there is not the test's.
+        from fused_render import loopback_port
+
+        monkeypatch.setattr(loopback_port, "port_held", lambda port: False)
         stub = tmp_path / "fused_stub.py"
         stub.write_text(STUB, encoding="utf-8")
         # Quoted, because both halves are real paths that can contain spaces:
@@ -3783,3 +3788,16 @@ def test_a_fix_session_is_always_lean(harness, monkeypatch):
     assert res.status_code == 200
     assert seen["isolate_mcp"] is True
     _stop_sync("alpha")
+
+
+def test_login_is_refused_while_its_callback_port_is_held(harness, monkeypatch):
+    """The hosted tenant returns to localhost:3000 only: a program holding it
+    is said so at once, and no child is started to wait on a redirect that
+    cannot land. A custom deployment walks on to the next port."""
+    from fused_render import loopback_port
+
+    monkeypatch.setattr(loopback_port, "port_held", lambda port: port == 3000)
+    res = harness.client.post("/api/canvases/login?env=prod", headers=GUARD)
+    assert res.status_code == 409 and "Port 3000 is in use" in res.json()["error"]
+    assert canvases_mod._active_login is None
+    assert loopback_port.fused_login_port("custom") == (3001, None)

@@ -162,6 +162,7 @@ function ProviderRow({ provider: p, status: st, on, onToggle, onStatus, onLogin,
         onContinue={() => { const body = pending; setPending(null); if (body) void act(() => onLogin(body)); }}
         onCancel={() => setPending(null)} />
       {st.state === "pending" && st.cert_warning ? <p className="m-0 pl-[30px] text-xs text-muted-foreground">{CERT_WARNING}</p> : null}
+      {st.state === "pending" && st.port_notice ? <p className="m-0 pl-[30px] text-xs text-muted-foreground">{st.port_notice}</p> : null}
       {st.state === "pending" && st.url ? (
         <p className="m-0 pl-[30px] text-xs text-muted-foreground">
           Didn&apos;t see a tab open? <a className="underline" href={st.url} target="_blank" rel="noopener noreferrer">Open again</a>

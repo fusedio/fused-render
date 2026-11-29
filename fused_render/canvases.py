@@ -1968,6 +1968,15 @@ def api_canvases_login(env: str = "", x_fused: str | None = Header(default=None)
             return _busy("a Fused sign-in for another environment is already waiting "
                          "in the browser — finish or cancel it first")
         if login is None or login.proc.poll() is not None:
+            # The browser returns to a fixed localhost port. Asked here, before
+            # the child exists and only when one is about to: a port another
+            # program holds would otherwise swallow the redirect, and the page
+            # would wait out the whole deadline for a sign-in that cannot land.
+            from fused_render import loopback_port
+
+            _port, held = loopback_port.fused_login_port(env)
+            if held is not None:
+                return _error(held, 409)
             child = _cli_env(cli, env)
             child["PYTHONUNBUFFERED"] = "1"
             # The CLI's own login gives the browser only 30s before its
