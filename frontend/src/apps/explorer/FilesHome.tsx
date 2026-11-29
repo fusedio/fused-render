@@ -1281,7 +1281,7 @@ export function FilesSearch({
     return i < 0 ? null : remoteOffset + i;
   };
   const highlight = picked === null ? null : rowOf(picked);
-  // The caller's lead rows (`lead`): drawn while a query is typed, in the
+  // The caller's lead rows (`lead`): drawn while a query is typed and in the
   // keyboard list unless AI results stand in for the list. Ahead of every
   // result row, the first one is the default (no explicit highlight) as the
   // Open row is; `current` below is then null — no result row is active.
@@ -1373,7 +1373,7 @@ export function FilesSearch({
   // `resultsHost` for a box in a card's head.
   const below = (
     <>
-      {leadShown.length > 0 &&
+      {leadKeys.length > 0 &&
         lead?.render({
           listId: LEAD_LIST_ID,
           activeKey: leadCurrent,
