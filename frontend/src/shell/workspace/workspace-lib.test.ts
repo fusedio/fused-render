@@ -40,6 +40,7 @@ import {
   tabLabel,
   wheelScroll,
   type RightView,
+  pageIsKept,
 } from "./workspace-lib";
 
 const FILE = "/explorer/view/Users/me/a.html";
@@ -739,5 +740,16 @@ describe("a tab's kind once its page has said where it stands", () => {
   test("only for an explorer page: an app or a shell page keeps its own kind", () => {
     expect(tabKindOf("/apps/Users/me/app", { kind: "folder", dir: "/Users/me/app" })).toBe("app");
     expect(tabKindOf("/ai-models", { kind: "folder", dir: "/x" })).toBe("models");
+  });
+});
+
+describe("a tab opened on a page a closed tab's kept frame still shows (WS-46)", () => {
+  test("waits while a kept frame is on that page, whatever its query", () => {
+    expect(pageIsKept("/canvases/prod/a", ["/canvases/prod/a?node=x"])).toBe(true);
+    expect(pageIsKept("/canvases/prod/a", ["/home", "/canvases/prod/a"])).toBe(true);
+  });
+  test("does not wait for another page's kept frame, or with none kept", () => {
+    expect(pageIsKept("/canvases/prod/a", ["/canvases/prod/b"])).toBe(false);
+    expect(pageIsKept("/canvases/prod/a", [])).toBe(false);
   });
 });

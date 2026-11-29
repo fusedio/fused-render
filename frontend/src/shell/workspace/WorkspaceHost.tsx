@@ -93,6 +93,7 @@ import {
   rightOnlyView,
   rightSession,
   sameRight,
+  pageIsKept,
   samePage,
   settledWithin,
   splitArrival,
@@ -454,8 +455,6 @@ export default function WorkspaceHost({
     if (loc) {
       // Another page: the place the last one published is not this one's.
       if (pathOfUrl(loc) !== pathOfUrl(t.url)) t.place = null;
-      // …and a closed tab's kept frame on this page gives way to this one.
-      retireFor(loc);
       t.url = loc;
     }
     // A location: the arms that rode a whole-document load here are spent,
@@ -703,7 +702,6 @@ export default function WorkspaceHost({
   };
 
   const addTab = (url: string): Tab => {
-    retireFor(url);
     const t = makeTab(url);
     st.tabs.set(t.id, t);
     st.order = [...st.order, t.id];
@@ -828,13 +826,13 @@ export default function WorkspaceHost({
     st.mounted = st.mounted.filter((x) => x !== id);
     rerender();
   };
-  // A TAB COMES (BACK) ON A PAGE WHOSE CLOSED FRAME IS STILL KEPT: that frame
-  // goes now, so the page never has two (WS-46). Nothing it owed is lost to
-  // that — the workbench keeps its unanswered posts and the new frame's
-  // replays them.
-  const retireFor = (url: string) => {
-    for (const [id, t] of Array.from(retiring)) if (samePage(t.url, url)) endRetiring(id);
-  };
+  // A TAB OPENED (OR RESTORED) ON A PAGE WHOSE CLOSED FRAME IS STILL KEPT
+  // waits for it: its own frame mounts once the kept one has gone (the
+  // render below), so the page never has two frames and nothing the kept
+  // one owes is cut off (WS-46). At most TAB_CLOSE_WAIT_MS. A tab whose
+  // frame already stands (it navigated there by itself) is left alone.
+  const waitsForKept = (id: string, t: Tab): boolean =>
+    !frames.has(id) && pageIsKept(t.url, Array.from(retiring.values(), (r) => r.url));
 
   const close = (id: string) => {
     const idx = st.order.indexOf(id);
@@ -1137,7 +1135,6 @@ export default function WorkspaceHost({
         // …under its own id, unless that id's old frame is still kept for
         // what it owes (`dropTab`): the tab that comes back is a new frame.
         const t = makeTab(u, want && !st.tabs.has(want) && !retiring.has(want) ? want : undefined, titles?.[i], places?.[i]);
-        retireFor(u);
         st.tabs.set(t.id, t);
         const prev = parsedIds[parsedIds.length - 1];
         const order = st.order.slice();
@@ -1438,8 +1435,10 @@ export default function WorkspaceHost({
         <div className="ws-frames">
           {/* MOUNT order, append/remove only (TM-5) — never strip order. */}
           {st.mounted.map((id) => {
-            const t = st.tabs.get(id) ?? retiring.get(id);
+            const live = st.tabs.get(id);
+            const t = live ?? retiring.get(id);
             if (!t) return null;
+            if (live && waitsForKept(id, live)) return null;
             return (
               <iframe
                 key={id}

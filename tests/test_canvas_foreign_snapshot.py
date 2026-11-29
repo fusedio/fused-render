@@ -224,3 +224,27 @@ def test_a_refused_snapshot_writes_nothing_and_the_next_edit_still_lands(m, harn
     ok = _post(harness, 1, 5, _body(["c"], mine, name="alpha"))
     assert ok.status_code == 200 and sorted(ok.json()["deleted"]) == ["a", "b"], ok.text
     assert _rows(harness) == ["c"]
+
+
+def test_a_refused_first_post_of_a_new_generation_leaves_the_clone_as_it_was(m, harness):
+    """Entering a new generation drops the rows of nodes the frame still owed
+    a file for. A foreign snapshot that starts one is refused BEFORE that:
+    the row, the frame's generation and what it owes all stay."""
+    mine = {"a": "id-a", "b": "id-b"}
+    cut = _hello(m, "A")
+    first = _post(harness, 1, 1, {**_body(["a", "b", "n"], mine, name="alpha"), "rev": cut["rev"]})
+    assert first.status_code == 200 and first.json()["ok"], first.text
+    fr = m._frame("A")
+    assert fr.fileless == {"n"} and "n" in _rows(harness)
+    before, rev, view = _files(harness), m.disk_rev, fr.embed_view
+
+    # A frame that re-hydrated on another canvas: its base shares nothing here.
+    res = _post(harness, 2, 1, _body(list(THEIRS), THEIRS, base=list(THEIRS)))
+    assert res.status_code == 400 and res.json()["code"] == "foreign", res.text
+    assert _files(harness) == before and m.disk_rev == rev
+    assert fr.embed_gen == 1 and fr.fileless == {"n"} and fr.embed_view is view
+
+    # The frame's own next post of that generation is entered as before.
+    ok = _post(harness, 2, 2, _body(["a", "b"], mine, name="alpha"))
+    assert ok.status_code == 200 and ok.json()["ok"], ok.text
+    assert fr.embed_gen == 2 and _rows(harness) == ["a", "b"]

@@ -271,6 +271,12 @@ export function settledWithin(work: PromiseLike<unknown>, ms: number): Promise<v
   });
 }
 
+/** Is `url` a page one of the closed tabs' kept frames (`kept`, their urls)
+ *  still shows (WS-46)? A tab opened on it mounts once that frame is gone. */
+export function pageIsKept(url: string, kept: readonly string[]): boolean {
+  return kept.some((k) => samePage(k, url));
+}
+
 /**
  * The tab to activate after closing index `closed` of `count`, as an index
  * into the strip AFTER the close: the right neighbour (it slides into the

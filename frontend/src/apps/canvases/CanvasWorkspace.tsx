@@ -1960,7 +1960,24 @@ export default function CanvasWorkspace({
       relaysOwedRef.current -= 1;
     });
   }, []);
-  useEffect(() => holdTabClose(() => (relaysOwedRef.current > 0 ? relayChainRef.current : null)), []);
+  useEffect(
+    () =>
+      holdTabClose(() => {
+        if (relaysOwedRef.current === 0) return null;
+        // Until NOTHING is owed, not only what is on the chain at the close:
+        // a relay queued behind one still out (a body after a snapshot)
+        // lengthens the chain past the promise read here. A chain that
+        // stopped growing with work still counted cannot drain: stop.
+        return (async () => {
+          while (relaysOwedRef.current > 0) {
+            const chain = relayChainRef.current;
+            await chain.catch(() => undefined);
+            if (relayChainRef.current === chain) break;
+          }
+        })();
+      }),
+    [],
+  );
   const enqueueRelay = useCallback((gen: number, seq: number): number => {
     relayIdRef.current += 1;
     const id = relayIdRef.current;

@@ -6753,6 +6753,18 @@ class _SyncManager:
             return ack
         return None
 
+    def _embed_new_gen(self, fr: _FrameState, gen: int, seq: int) -> bool | None:
+        """Would `_embed_enter` switch `fr` to a new generation for this pair?
+        None when it would not (the frame's own generation, or a replay it
+        answers from memory); else whether that generation's first post is
+        measured against nothing known (`view_reset_pending` as it would be
+        set). Reads only: nothing of the frame or the clone changes."""
+        if (gen, seq) in fr.embed_applied or gen == fr.embed_gen:
+            return None
+        if seq <= fr.gen_applied_max.get(gen, -1):
+            return None
+        return not fr.view_from_hello
+
     def _embed_commit_gen(self, fr: _FrameState) -> None:
         """A new generation's first post was accepted: drop the view now (see
         `_embed_enter`), so this post is measured against nothing known."""
@@ -7419,6 +7431,20 @@ class _SyncManager:
         that changed canvas.toml is a local edit like any other, and the next
         scan arming the debounce is exactly how it reaches the server."""
         fr = self._frame(frame)
+        # A NEW GENERATION's first post is asked whether it is this canvas's
+        # (D1517) BEFORE the generation is entered: entering drops the rows
+        # of nodes the frame still owed a file for and rewrites canvas.toml
+        # (`_embed_enter`), and a refused snapshot must leave the clone and
+        # the frame's bookkeeping exactly as they were. Measured as the check
+        # below would measure it once entered.
+        reset = self._embed_new_gen(fr, gen, seq)
+        if reset is not None:
+            why = canvas_snapshot.foreign_snapshot(
+                canvas_snapshot.compact_state(body), None if reset else fr.embed_view,
+                canvas_snapshot.disk_row_names(self.dir), canvas=self.name,
+                name=body.get("name"), ids=self._remote_ids(), held=fr.embed_view)
+            if why:
+                raise canvas_snapshot.ForeignSnapshot(why)
         stale = self._embed_enter(fr, gen, seq)
         if stale is not None:
             return stale
