@@ -13692,8 +13692,11 @@ nothing here exists and nothing changes.
   button or by a drag of its head.
 - **WS-42 Shift on a left card.** While a left card is up in a host,
   holding Shift turns its Open into "Open in new tab" (letting go, or the window
-  losing focus, turns it back), and a Shift+click in a preview opens the
-  card's view in a new tab instead of acting on the page under it. The
+  losing focus, turns it back), and a Shift+click in a preview (a shielded frame or a
+  project's still) opens the card's view in a new tab instead of acting on
+  the page under it — every card's, a favourite's, a project's, a canvas's,
+  Home's, AI Models', Community's, the canvases catalog's. The "+ New app"
+  card is not a page: Shift leaves its Open as it is. The
   panel's Tasks list has the Tasks page's "+ New task" button. A canvas
   tab's label drops the page title's "Canvas: " (its glyph says it). The
   "+ New app" card's starter chips wrap, and the "+ Canvas" card's

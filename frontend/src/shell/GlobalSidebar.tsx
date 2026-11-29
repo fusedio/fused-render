@@ -941,7 +941,19 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // (their tooltip stays).
   const leftItems: LeftPeekItem[] = [];
   if (leftPeekOn) {
-    const goTo = (href: string) => () => navigateUrl(href);
+    // Shift on a card's Open (a host): `href` in a NEW TAB (owner,
+    // 2026-11-29: Shift reads "Open in new tab" on every card), else `go`.
+    const openOr =
+      (href: string, go: () => Promise<boolean> | void) =>
+      (o?: { newTab?: boolean }) => {
+        const host = o?.newTab ? workspaceHost() : null;
+        if (host) {
+          host.openPage(href, { newTab: true });
+          return;
+        }
+        return go();
+      };
+    const goTo = (href: string) => openOr(href, () => navigateUrl(href));
     // IN A WORKSPACE HOST (SPEC §56 WS-28…WS-31; left-peek-lib): a
     // favourite's card opens on a click; Search's click holds its card where
     // there is no launcher. The entry whose page is on screen opens no card,
@@ -984,7 +996,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
         title: "Canvases",
         icon: NEW_GLYPH,
         show: { kind: "frame", src: withQueryEmbed("/canvases") },
-        onOpen: () => railGo("canvases", "/canvases"),
+        onOpen: openOr("/canvases", () => railGo("canvases", "/canvases")),
         ...rules("other", pathname === "/canvases"),
       });
     // Every project and canvas on the desk (the rail draws the first seven;
@@ -996,7 +1008,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
         icon: <RailAppIcon app={app} />,
         show: appShow({ path: app.path, entry: app.entry, rawUrl, embedUrl: embedUrlForFsPath }),
         active: onAppPath === app.path,
-        onOpen: () => railGo("projects", appPageUrl(app.path)),
+        onOpen: openOr(appPageUrl(app.path), () => railGo("projects", appPageUrl(app.path))),
         ...rules("other", onAppPath === app.path),
       });
     for (const app of canvasesInNav ? desk.filter((a) => a.canvas) : []) {
@@ -1007,7 +1019,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
         icon: <CanvasGlyph size={16} />,
         show: canvasShow({ path: app.path, embedUrl: embedUrlForFsPath }),
         active: !!app.canvas && !!onCanvas && onCanvas.env === app.canvas.env && onCanvas.name === app.canvas.name,
-        onOpen: () => railGo("canvases", href),
+        onOpen: openOr(href, () => railGo("canvases", href)),
         ...rules("other", !!app.canvas && !!onCanvas && onCanvas.env === app.canvas.env && onCanvas.name === app.canvas.name),
       });
     }

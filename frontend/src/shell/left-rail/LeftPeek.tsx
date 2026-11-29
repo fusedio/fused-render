@@ -298,14 +298,17 @@ function LeftCard({ itemKey, on, collapsed }: { itemKey: string; on: boolean; co
   const onBodyClick = (e: ReactMouseEvent<HTMLDivElement>) => {
     const p = press.current;
     endPress();
-    if (!p || e.target !== e.currentTarget || p.frame !== frameRef.current || !p.frame.isConnected) return;
-    // A drag is not a click.
-    if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 6) return;
-    // Shift, in a host: the preview opens in a new tab, as its Open would.
-    if (e.shiftKey && isWorkspaceHost()) {
+    // Shift, in a host: the preview opens in a new tab, as its Open would —
+    // over a project's still as over a shielded frame (the composer and the
+    // results are their own).
+    const still = (e.target as Element | null)?.classList?.contains("claude-left-peek-still") ?? false;
+    if (e.shiftKey && isWorkspaceHost() && !compose && (e.target === e.currentTarget || still)) {
       shiftOpen.current();
       return;
     }
+    if (!p || e.target !== e.currentTarget || p.frame !== frameRef.current || !p.frame.isConnected) return;
+    // A drag is not a click.
+    if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 6) return;
     replayClick(p.frame, e.clientX, e.clientY, e);
   };
 
@@ -493,7 +496,8 @@ function LeftCard({ itemKey, on, collapsed }: { itemKey: string; on: boolean; co
   // `leftCardHolds`; owner, 2026-11-29).
   const canHold = leftCardHolds({ favourite: itemKey.startsWith("pin:"), workspace: isWorkspaceHost(), collapsed, held });
   // Shift in a host: Open is "Open in new tab" (`useShiftHeld`).
-  const [shift, onShiftPointer] = useShiftHeld(up && isWorkspaceHost(), frameRef, loaded);
+  // Not the composer's: its Open is the New app modal, never a tab.
+  const [shift, onShiftPointer] = useShiftHeld(up && isWorkspaceHost() && !compose, frameRef, loaded);
 
   const title = it?.title ?? "";
   // A TRAIL CARD'S OPEN (left-peek-lib `cardOpenTarget`): the view it is on
