@@ -16,7 +16,9 @@ function code(text: string, inPre = false) {
   return el;
 }
 
-const rootOf = (els: LinkTarget[]) => ({ querySelectorAll: () => els });
+const rootOf = (els: LinkTarget[], anchors: LinkTarget[] = []) => ({
+  querySelectorAll: (sel: string) => (sel === "code" ? els : sel === "a[href]" ? anchors : []),
+});
 
 test("an existing path gets the link class, role, tabindex and resolved data-path", async () => {
   const el = code("src/a.ts:12");
@@ -117,6 +119,11 @@ class FEl {
 class FText {
   parentNode: FEl | null = null;
   constructor(public data: string) {}
+  get nextSibling() {
+    const kids = this.parentNode?.kids ?? [];
+    const n = kids[kids.indexOf(this) + 1];
+    return n instanceof FEl ? { nodeType: 1, tagName: n.tagName } : n ? { nodeType: 3 } : null;
+  }
   splitText(offset: number): FText {
     const tail = new FText(this.data.slice(offset));
     this.data = this.data.slice(0, offset);
@@ -224,4 +231,108 @@ test("prose: a hit whose text node was shortened is skipped without throwing", a
   });
   expect(n).toBe(0);
   expect(render(p)).toBe("see");
+});
+
+// ---- S3 addresses: linked only when the (injected) index check confirms them ----
+
+const S3_FILE = "s3://demo-bucket/out/raw.parquet";
+const S3_DIR = "s3://demo-bucket/census/";
+function indexed(known: Record<string, boolean>) {
+  const asked: string[] = [];
+  const remote = async (url: string) => {
+    asked.push(url);
+    if (!(url in known)) return null;
+    const isDir = known[url]!;
+    return { url: isDir && !url.endsWith("/") ? url + "/" : url, isDir };
+  };
+  return { asked, remote };
+}
+
+test("s3: inline code the index holds gets the link class and its address; a folder says so", async () => {
+  const file = code(S3_FILE);
+  const dir = code("s3://demo-bucket/census");
+  const gone = code("s3://demo-bucket/nope.csv");
+  const fenced = code(S3_FILE, true);
+  const { remote } = indexed({ [S3_FILE]: false, "s3://demo-bucket/census": true });
+  const n = await linkifyPaths(rootOf([file, dir, gone, fenced]), { remote, stat: async () => true });
+  expect(n).toBe(2);
+  expect(file.classes.has("c-path-link")).toBe(true);
+  expect(file.attrs).toEqual({ role: "button", tabindex: "0", "data-s3": S3_FILE });
+  expect(dir.attrs["data-s3"]).toBe(S3_DIR);
+  expect(dir.attrs["data-s3-dir"]).toBe("1");
+  expect(gone.classes.size).toBe(0);
+  expect(fenced.classes.size).toBe(0);
+});
+
+test("s3 prose: the longest confirmed candidate is linked, trailing punctuation stays outside", async () => {
+  const p = el("p", `Saved to ${S3_FILE}. It has 3 rows.`);
+  const { asked, remote } = indexed({ [S3_FILE]: false });
+  const n = await linkifyPaths(proseRoot(p), { remote });
+  expect(n).toBe(1);
+  expect(asked.length).toBe(4);
+  expect(render(p)).toBe(`Saved to [span.c-path-link:${S3_FILE}]. It has 3 rows.`);
+  expect((p.kids[1] as FEl).attrs["data-s3"]).toBe(S3_FILE);
+});
+
+test("s3 prose: a key with spaces is linked whole when the index holds it", async () => {
+  const key = "s3://demo-bucket/my data (1).csv";
+  const p = el("p", `open ${key}, then close`);
+  const { remote } = indexed({ [key]: false, "s3://demo-bucket/my": false });
+  await linkifyPaths(proseRoot(p), { remote });
+  expect(render(p)).toBe(`open [span.c-path-link:${key}], then close`);
+});
+
+test("s3 prose: an address the index does not hold stays plain text", async () => {
+  const p = el("p", "see s3://demo-bucket/nope.csv now");
+  const { remote } = indexed({});
+  expect(await linkifyPaths(proseRoot(p), { remote })).toBe(0);
+  expect(render(p)).toBe("see s3://demo-bucket/nope.csv now");
+});
+
+test("s3 prose: an address glued to an inline element is left alone; a line break is an end", async () => {
+  const glued = el("p", "at s3://demo-bucket/", el("em", "x"), "y.csv");
+  const { remote } = indexed({ "s3://demo-bucket/": true });
+  expect(await linkifyPaths(proseRoot(glued), { remote })).toBe(0);
+  const br = el("p", "at s3://demo-bucket/", el("br"), "next");
+  expect(await linkifyPaths(proseRoot(br), { remote })).toBe(1);
+});
+
+test("s3: local: false never stats a local path; no s3:// never asks the index", async () => {
+  const p = el("p", `see /w/a.md and ${S3_FILE}`);
+  const stats: string[] = [];
+  const { remote } = indexed({ [S3_FILE]: false });
+  const n = await linkifyPaths(proseRoot(p, [code("/w/b.md")]), {
+    local: false,
+    remote,
+    stat: async (x) => (stats.push(x), true),
+  });
+  expect(n).toBe(1);
+  expect(stats).toEqual([]);
+  const plain = indexed({});
+  await linkifyPaths(proseRoot(el("p", "x /w/a.md")), { remote: plain.remote, stat: async () => true });
+  expect(plain.asked).toEqual([]);
+});
+
+test("s3: a local path inside a longer confirmed S3 key is not wrapped twice", async () => {
+  const key = "s3://demo-bucket/x /w/a.md";
+  const p = el("p", `got ${key} here`);
+  const { remote } = indexed({ [key]: false });
+  await linkifyPaths(proseRoot(p), { remote, stat: async () => true });
+  expect(render(p)).toBe(`got [span.c-path-link:${key}] here`);
+});
+
+test("s3: a markdown link to an address the index holds now points at the explorer", async () => {
+  const attrs: Record<string, string> = { href: "s3://demo-bucket/census" };
+  const a: LinkTarget = {
+    textContent: "census",
+    closest: (sel: string) => (sel === "a" ? a : null),
+    classList: { add: () => {} },
+    setAttribute: (k, v) => void (attrs[k] = v),
+    getAttribute: (k) => attrs[k] ?? null,
+  };
+  const { remote } = indexed({ "s3://demo-bucket/census": true });
+  expect(await linkifyPaths(rootOf([], [a]), { remote })).toBe(1);
+  expect(attrs["data-s3"]).toBe(S3_DIR);
+  expect(attrs["data-s3-dir"]).toBe("1");
+  expect(attrs.href).toBe("/explorer/view/s3%3A/demo-bucket/census");
 });

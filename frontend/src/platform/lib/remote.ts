@@ -317,6 +317,22 @@ export function remoteRank(
   return wrap(getJson<RemoteRankResult>("/api/remote-index/rank?" + params.toString(), { signal: opts.signal }));
 }
 
+/** The server's cap on addresses per `/api/remote/exists` call (`EXISTS_MAX`). */
+export const REMOTE_EXISTS_MAX = 200;
+
+export interface RemoteExistsAnswer {
+  exists: boolean;
+  is_dir: boolean;
+}
+
+/** Which addresses the signed-in account's LOCAL indexes hold — no S3 read,
+ *  no Fused call. Keyed by the address as sent. Switch off, signed out, a
+ *  malformed address or an unindexed bucket all answer `exists: false`. At
+ *  most `REMOTE_EXISTS_MAX` per call. */
+export function remoteExists(urls: string[]): Promise<{ results: Record<string, RemoteExistsAnswer> }> {
+  return wrap(postJson<{ results: Record<string, RemoteExistsAnswer> }>("/api/remote/exists", { urls }));
+}
+
 /** The indexes the signed-in account can read, each with its sync state. */
 export function remoteBuckets(opts: { signal?: AbortSignal } = {}): Promise<RemoteBucketsResult> {
   return wrap(getJson<RemoteBucketsResult>("/api/remote/buckets", { signal: opts.signal }));

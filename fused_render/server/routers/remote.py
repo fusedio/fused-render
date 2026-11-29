@@ -14,8 +14,13 @@
                                        `fused.s3.sign`, any page; X-Fused)
   GET  /api/remote/fetch/status?id=    where that download is up to
   POST /api/remote/fetch/cancel        stop it
+  POST /api/remote/exists              which addresses the local indexes hold
+                                       (`{urls: [...]}` -> `{results: {<url>:
+                                       {exists, is_dir}}}`; the chat's S3
+                                       links; X-Fused)
 
-All of it is gated on the Canvases flag (off -> 403 `disabled`). Every error is
+All of it is gated on the Canvases flag (off -> 403 `disabled`; `exists`
+alone answers "does not exist" for everything instead). Every error is
 `{"error": <plain message>, "code": <code>}`. Scope is every bucket the
 signed-in account has an index for (`remote_buckets`): any other bucket is 400
 `unsupported_bucket`, checked right after parsing, before any network call.
@@ -440,6 +445,88 @@ async def api_remote_sign(request: Request, x_fused: str | None = Header(default
         call["entrypoint"] = url[:2048]
         call["entrypoint_name"] = url.rstrip("/").rsplit("/", 1)[-1][:256] or None
     return _handle(_sign, url)
+
+
+# ---- which addresses exist: the chat's S3 links --------------------------------
+#
+# A chat turns an `s3://` address into a link to the explorer only when the
+# signed-in account's local indexes hold it (apps/claude/ui/linkifyPaths.ts).
+# Answered from the stores on disk alone — no S3 read, no Fused call, no sync
+# nudge — one DuckDB connection per index for the whole batch
+# (`remote_index.exists_many`). A file is that exact key; a folder is a
+# prefix with or without its trailing "/" (a key that is both is the file,
+# as in `_stat`); a bucket root is any bucket the account has an index in.
+# Anything unparseable, unindexed or not loaded yet simply does not exist:
+# the chat shows plain text, never an error. Switch off or signed out:
+# every address does not exist (200), like `/api/remote-index/rank`.
+
+#: Most addresses one `/api/remote/exists` request may ask about.
+EXISTS_MAX = 200
+
+
+def _exists(urls: list[str]) -> dict:
+    from fused_render.shell import prefs
+
+    results = {u: {"exists": False, "is_dir": False} for u in urls}
+    if not prefs.canvases_enabled():
+        return {"results": results}
+    from fused_render import remote_buckets, remote_index
+
+    ixs = remote_buckets.indexes()
+    if not ixs:
+        return {"results": results}
+    # url -> (index, key): one file ask and one folder ask per address, each
+    # against the index `_stat` would read it from.
+    plan: dict[str, tuple] = {}
+    asks: dict[str, tuple] = {}  # index id -> (index, files, dirs)
+    for u in urls:
+        try:
+            bucket, key = remote_access.parse_url(u)
+        except RemoteError:
+            continue
+        ix = remote_buckets.resolve(bucket, key, ixs)
+        if ix is None:
+            continue
+        _ix, files, dirs = asks.setdefault(ix.id, (ix, set(), set()))
+        if key and not key.endswith("/"):
+            files.add(key)
+            dirs.add(key + "/")
+        else:
+            dirs.add(key)
+        plan[u] = (ix.id, key)
+    found: dict[str, tuple[set, set]] = {}
+    for ix_id, (ix, files, dirs) in asks.items():
+        try:
+            answer = remote_index.exists_many(ix, files, dirs)
+        except Exception:  # noqa: BLE001 - one broken store must not unlink the rest
+            logger.exception("remote exists: index %s failed", ix_id)
+            answer = None
+        if answer is not None:
+            found[ix_id] = answer
+    for u, (ix_id, key) in plan.items():
+        if ix_id not in found:
+            continue
+        files, dirs = found[ix_id]
+        if key and not key.endswith("/") and key in files:
+            results[u] = {"exists": True, "is_dir": False}
+        elif (key if not key or key.endswith("/") else key + "/") in dirs:
+            results[u] = {"exists": True, "is_dir": True}
+    return {"results": results}
+
+
+@router.post("/api/remote/exists")
+async def api_remote_exists(request: Request, x_fused: str | None = Header(default=None)):
+    refused = _guard(x_fused)
+    if refused is not None:
+        return refused
+    body = await _body(request)
+    urls = body.get("urls") if body is not None else None
+    if not isinstance(urls, list) or not all(isinstance(u, str) for u in urls):
+        return _fail("bad_url", 'the request body must be {"urls": ["s3://…", …]}')
+    urls = list(dict.fromkeys(urls))
+    if len(urls) > EXISTS_MAX:
+        return _fail("bad_url", f"at most {EXISTS_MAX} addresses per request")
+    return await run_in_threadpool(_handle, _exists, urls)
 
 
 @router.get("/api/remote/fetch/status")

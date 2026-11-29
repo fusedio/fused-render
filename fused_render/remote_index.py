@@ -310,6 +310,47 @@ def has_file(ix: Index, key: str) -> bool | None:
         con.close()
 
 
+def exists_many(ix: Index, files, dirs) -> tuple[set[str], set[str]] | None:
+    """`has_file` and `has_dir` for a whole batch: `(files found, dirs
+    found)` out of `files` (object keys) and `dirs` (folder prefixes, ""
+    = bucket root, else ending in "/"); None when the store is not ready.
+    One connection and at most one query per table, however many keys —
+    the chat's link check (`/api/remote/exists`) asks for dozens at once."""
+    opened = open_store(ix)
+    if opened is None:
+        return None
+    cfg, root, m = opened
+    files = {k for k in files if k and not k.endswith("/")}
+    dirs = set(dirs)
+    found_dirs = {""} if "" in dirs else set()
+    want_dirs = {_dir_path(root, p): p for p in dirs if p}
+    paths = {root + "/" + k: k for k in files}
+    if not want_dirs and not paths:
+        return set(), found_dirs
+    from fused_render.index.query import dirs_src, files_src, prune
+
+    parts: dict[str, dict] = {}
+    for path in paths:
+        for p in prune(m.get("partitions") or [], path):
+            parts.setdefault(p["file"], p)
+    found_files: set[str] = set()
+    con = _connect()
+    try:
+        if want_dirs:
+            listed = ",".join(f"'{_sq(d)}'" for d in want_dirs)
+            for (d,) in con.execute(f"SELECT DISTINCT dir FROM {dirs_src(cfg)} "
+                                    f"WHERE dir IN ({listed})").fetchall():
+                found_dirs.add(want_dirs[d])
+        if paths and parts:
+            listed = ",".join(f"'{_sq(p)}'" for p in paths)
+            for (p,) in con.execute(f"SELECT DISTINCT path FROM {files_src(cfg, list(parts.values()))} "
+                                    f"WHERE path IN ({listed})").fetchall():
+                found_files.add(paths[p])
+    finally:
+        con.close()
+    return found_files, found_dirs
+
+
 _CURSOR_RE = re.compile(r"o(\d{1,12})")
 
 

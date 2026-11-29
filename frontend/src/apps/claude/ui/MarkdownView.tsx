@@ -8,6 +8,7 @@
 import { memo, useEffect, useMemo, useRef } from "react";
 
 import { useHome } from "@platform/lib/home-path";
+import { activateRemoteLink } from "@platform/lib/remote-links";
 
 import { paneSrcFor } from "../pane/paneUrl";
 import { resolveAgainst } from "../protocol/filePaths";
@@ -74,15 +75,22 @@ export const MarkdownView = memo(function MarkdownView({
     // Inline `code` naming a real file becomes a click target for the preview
     // overlay. The inert variant (`links={false}`) never does, and neither
     // does a streaming tail (`enhance` false): a stat per frame is not free.
+    // An `s3://` address the local bucket index holds becomes a link to the
+    // explorer: that needs no preview opener, so it runs without one too.
     const root = ref.current;
-    if (!root || !linkifyEnabled({ links, enhance, hasOpener: !!openPreview })) return;
+    if (!root || !links || !enhance) return;
+    const local = linkifyEnabled({ links, enhance, hasOpener: !!openPreview });
+    if (!local && !/s3:\/\//i.test(html)) return;
     let stale = false;
-    void linkifyPaths(root, { cwd, home, live: () => !stale && ref.current === root });
+    void linkifyPaths(root, { cwd, home, local, live: () => !stale && ref.current === root });
     return () => {
       stale = true;
     };
   }, [html, enhance, links, cwd, home, openPreview]);
   const onPathActivate = (target: EventTarget | null, newTab = false) => {
+    // An S3 link (`data-s3`, linkifyPaths) opens the explorer on its address,
+    // not the preview overlay: the overlay stats and frames LOCAL files only.
+    if (activateRemoteLink(target, newTab)) return true;
     const el = (target as Element | null)?.closest?.(PATH_ACTIVATE_SELECTOR);
     const raw = el?.getAttribute("data-path");
     if (!raw) return false;

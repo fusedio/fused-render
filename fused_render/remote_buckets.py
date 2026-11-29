@@ -361,13 +361,14 @@ def signed_in() -> bool:
     return gateway() is not None
 
 
-def resolve(bucket: str, key: str = "") -> Index | None:
+def resolve(bucket: str, key: str = "", among: list[Index] | None = None) -> Index | None:
     """The index that answers for `s3://bucket/key`: the one with the longest
     prefix the key is under, else one whose prefix lies below the key (the
     folders leading down to an indexed prefix exist too). None when the
-    account has no index there."""
+    account has no index there. `among` is an `indexes()` result already in
+    hand, for a caller resolving many addresses at once."""
     under, above = None, None
-    for ix in indexes():
+    for ix in (indexes() if among is None else among):
         if ix.bucket != bucket:
             continue
         if key.startswith(ix.prefix):
