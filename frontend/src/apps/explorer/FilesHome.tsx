@@ -175,13 +175,21 @@ type RowId =
  *  tab", shell/workspace/NewTab): drawn above the note and the list while a
  *  query is typed, and the FIRST rows of the one keyboard list — pre-selected
  *  like the Open row, ↑/↓ walk them then the results, Enter on one is
- *  `onPick`. The caller draws them (`render`), marking the active one and
- *  giving each its `idOf` id (the box's active descendant) and `onHover`
- *  (the pointer moves the highlight, as on every result row). */
+ *  `onPick`. The caller draws them (`render`): a listbox with id `listId`
+ *  (the box controls it, beside the results list), marking the active one
+ *  and giving each its `idOf` id (the box's active descendant) and
+ *  `onHover` (the pointer moves the highlight, as on every result row). */
+const LEAD_LIST_ID = "fh-lead-list";
+
 export interface SearchLeadRows {
   keys: readonly string[];
   onPick: (key: string) => void;
-  render: (s: { activeKey: string | null; idOf: (key: string) => string; onHover: (key: string) => void }) => ReactNode;
+  render: (s: {
+    listId: string;
+    activeKey: string | null;
+    idOf: (key: string) => string;
+    onHover: (key: string) => void;
+  }) => ReactNode;
 }
 
 function sameRow(a: RowId | null, b: RowId | null): boolean {
@@ -1366,7 +1374,12 @@ export function FilesSearch({
   const below = (
     <>
       {leadShown.length > 0 &&
-        lead?.render({ activeKey: leadCurrent, idOf: leadId, onHover: (key) => leadKeys.includes(key) && pickLead(key) })}
+        lead?.render({
+          listId: LEAD_LIST_ID,
+          activeKey: leadCurrent,
+          idOf: leadId,
+          onHover: (key) => leadKeys.includes(key) && pickLead(key),
+        })}
       {ai.status === "failed" && <ErrorBanner>{ai.message}</ErrorBanner>}
 
       {/* A refetch failed while rows are still in hand. The rows stay — they
@@ -1636,7 +1649,13 @@ export function FilesSearch({
           aria-label="Search your files"
           role="combobox"
           aria-expanded={leadKeys.length > 0 || (active && !showingAi && listShown)}
-          aria-controls="fh-result-list"
+          aria-controls={
+            leadKeys.length === 0
+              ? "fh-result-list"
+              : listShown
+                ? LEAD_LIST_ID + " fh-result-list"
+                : LEAD_LIST_ID
+          }
           aria-activedescendant={
             leadCurrent !== null
               ? leadId(leadCurrent)

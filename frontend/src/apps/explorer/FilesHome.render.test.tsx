@@ -1675,10 +1675,10 @@ describe("lead rows (the New tab page's Switch to tab): first in the one keyboar
           lead: {
             keys,
             onPick: (key: string) => picks.push(key),
-            render: ({ activeKey, idOf }) =>
+            render: ({ listId, activeKey, idOf }) =>
               createElement(
                 "ul",
-                null,
+                { id: listId, role: "listbox" },
                 keys.map((k) =>
                   createElement("li", { key: k, id: idOf(k), className: "lead-row" + (activeKey === k ? " is-active" : "") }, k),
                 ),
@@ -1704,6 +1704,7 @@ describe("lead rows (the New tab page's Switch to tab): first in the one keyboar
     await flush(() => rankCalls[0].resolve(answer({ hits: [hit("readme.md")], total: 1 })));
     expect(activeLead(box)).toEqual(["fh-lead-0"]);
     expect(box.input().props["aria-activedescendant"]).toBe("fh-lead-0");
+    expect(box.input().props["aria-controls"]).toBe("fh-lead-list fh-result-list");
     // No file row is active while a lead row is.
     expect(findByClass(box, "fh-result").filter((n) => String((n as { props: { className: string } }).props.className).includes("is-active"))).toHaveLength(0);
     await pressEnter(box);
@@ -1735,6 +1736,8 @@ describe("lead rows (the New tab page's Switch to tab): first in the one keyboar
     const box = mountWithLead(["t1", "t2"], picks);
     await type(box, "r");
     expect(box.input().props["aria-activedescendant"]).toBe("fh-lead-0");
+    // No result list under the threshold: the box controls the lead list alone.
+    expect(box.input().props["aria-controls"]).toBe("fh-lead-list");
     await pressArrow(box, "down");
     expect(box.input().props["aria-activedescendant"]).toBe("fh-lead-1");
     await pressArrow(box, "down");

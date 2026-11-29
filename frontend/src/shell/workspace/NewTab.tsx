@@ -78,10 +78,10 @@ export default function NewTab({ config }: { config: Config }) {
   const lead: SearchLeadRows = {
     keys: matches.map((t) => t.id),
     onPick: switchTo,
-    render: ({ activeKey, idOf, onHover }) => (
+    render: ({ listId, activeKey, idOf, onHover }) => (
       <section className="ws-newtab-section ws-newtab-tabs" aria-label="Open tabs">
         <h2 className="ws-newtab-heading">Open tabs</h2>
-        <ul role="listbox" aria-label="Open tabs" className="ws-newtab-list">
+        <ul id={listId} role="listbox" aria-label="Open tabs" className="ws-newtab-list">
           {matches.map((t) => (
             <li key={t.id} role="option" id={idOf(t.id)} aria-selected={activeKey === t.id}>
               <button
