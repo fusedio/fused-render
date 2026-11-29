@@ -430,6 +430,8 @@ export function tabKindOf(url: string, place: RailPlace | null | undefined): Tab
   return guess;
 }
 
+const CANVAS_TITLE_PREFIX = "Canvas: ";
+
 /**
  * A tab's strip label. The frame's own `document.title` wins (every route sets
  * one), minus the ` – <brand>` suffix the whole app appends — the strip is
@@ -443,7 +445,11 @@ export function tabLabel(url: string, docTitle: string | null | undefined, brand
   const t = (docTitle || "").trim();
   if (t) {
     const suffix = " – " + brand;
-    const bare = t.endsWith(suffix) ? t.slice(0, -suffix.length) : t;
+    let bare = t.endsWith(suffix) ? t.slice(0, -suffix.length) : t;
+    // A canvas's title opens on "Canvas: " (App.tsx) — the strip's canvas
+    // glyph already says it (owner, 2026-11-29: "remove the canvas name in
+    // the tabheader"). The window title keeps it.
+    if (tabKind(url) === "canvas" && bare.startsWith(CANVAS_TITLE_PREFIX)) bare = bare.slice(CANVAS_TITLE_PREFIX.length).trim();
     if (bare && bare !== brand) return bare;
   }
   const route = routeOf(path);

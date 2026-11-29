@@ -881,4 +881,10 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   .canvases-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+  /* The reference-canvases chip on a line of its own: floated, it squeezed
+     the subtitle into a two-word column beside it. */
+  .canvases-mirror {
+    float: none;
+    margin: 0 0 6px -6px;
+  }
 }

@@ -202,7 +202,7 @@ export function TasksView({ peek, onPeek, onHide, onNavigate }: TasksViewProps) 
           <CardPeekContext.Provider value={peekCtx}>
             <ListBoundary>
               <Suspense fallback={<p className="claude-rail-peek-note">Loading…</p>}>
-                <Scheduled inCard />
+                <Scheduled inCard newTask />
               </Suspense>
             </ListBoundary>
           </CardPeekContext.Provider>

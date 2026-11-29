@@ -692,7 +692,18 @@ const NO_HOP: ChatHop = { key: "", from: "" };
  *  read or written (the view is the remembered one; `?edit=`, `?new=1` and
  *  `?draft=` are the page's to spend). The toolbar's fit ladder is always on:
  *  the card is window A's width. */
-export default function Scheduled({ scope, inCard = false }: { scope?: TasksScope; inCard?: boolean } = {}) {
+export default function Scheduled({
+  scope,
+  inCard = false,
+  newTask = false,
+}: {
+  scope?: TasksScope;
+  inCard?: boolean;
+  /** The "+ New task" button even `inCard`: the workspace panel's Tasks has no
+   *  + one row away (owner, 2026-11-29: "there is no new task button in tasks
+   *  right sidebar"). */
+  newTask?: boolean;
+} = {}) {
   // THIS PAGE IS THE POLLER while it is open. The sidebar's Tasks entry reads the
   // same rows (shell/tasksPulse) and would otherwise run a timer of its own
   // alongside this one — two calls to /api/tasks for one answer, at two
@@ -1742,8 +1753,8 @@ export default function Scheduled({ scope, inCard = false }: { scope?: TasksScop
                 that door, one row away, and opens the New task card as
                 window A's popover; a second + inside the card opened the
                 modal over it. */}
-            {!inCard && (
-              <button type="button" className="btn btn-primary schedule-new"
+            {(!inCard || newTask) && (
+              <button type="button" className="btn btn-primary schedule-new" aria-label="New task"
                       onClick={() => openForm("blank", null)}>
                 +<span className="schedule-fit-lbl"> New task</span>
               </button>
