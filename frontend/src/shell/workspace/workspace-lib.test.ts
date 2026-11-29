@@ -29,8 +29,12 @@ import {
   samePage,
   settlePendingArm,
   splitArrival,
+  stripOverflow,
+  stripPage,
   tabKind,
+  tabKindOf,
   tabLabel,
+  wheelScroll,
   type RightView,
 } from "./workspace-lib";
 
@@ -593,5 +597,59 @@ describe("an arm waiting on its hop (WS-38)", () => {
   });
   test("a new document: numbered arms can no longer settle and go; an arm riding the load stays", () => {
     expect(reloadPendingArms([routed(A, 1), riding(B), loaded(A, 2)])).toEqual([riding(B)]);
+  });
+});
+
+describe("the tab strip when tabs overflow", () => {
+  test("no arrows while every tab fits", () => {
+    expect(stripOverflow(800, 800, false, false)).toBeNull();
+    expect(stripOverflow(800.6, 800, false, false)).toBeNull();
+  });
+  test("measured with the arrows up: tabs that fit once they go keep no arrows", () => {
+    // 48px comes back (two arrows, less the strip's gutters).
+    expect(stripOverflow(840, 800, false, true, 48)).toBeNull();
+    expect(stripOverflow(848, 800, false, true, 48)).toBeNull();
+    expect(stripOverflow(850, 800, false, true, 48)).toEqual({ left: false, right: true });
+    expect(stripOverflow(840, 800, false, true, -5)).toEqual({ left: false, right: true });
+  });
+  test("both arrows while it overflows, each lit only where tabs lie beyond its edge", () => {
+    expect(stripOverflow(1400, 800, false, true)).toEqual({ left: false, right: true });
+    expect(stripOverflow(1400, 800, true, true)).toEqual({ left: true, right: true });
+    expect(stripOverflow(1400, 800, true, false)).toEqual({ left: true, right: false });
+  });
+  test("an arrow walks most of a stripful, never less than a tab", () => {
+    expect(stripPage(800)).toBe(600);
+    expect(stripPage(120)).toBe(160);
+  });
+  test("an up-down wheel turn scrolls the strip sideways, only while it overflows", () => {
+    expect(wheelScroll(0, 53, 0, true)).toBe(53);
+    expect(wheelScroll(0, -53, 0, true)).toBe(-53);
+    expect(wheelScroll(0, 53, 0, false)).toBe(0);
+  });
+  test("a sideways swipe is the browser's own scroll", () => {
+    expect(wheelScroll(40, 3, 0, true)).toBe(0);
+    expect(wheelScroll(40, 40, 0, true)).toBe(0);
+    expect(wheelScroll(12, 0, 0, true)).toBe(0);
+  });
+  test("a classic wheel reports lines or pages", () => {
+    expect(wheelScroll(0, 3, 1, true)).toBe(96);
+    expect(wheelScroll(0, 1, 2, true)).toBe(240);
+  });
+});
+
+describe("a tab's kind once its page has said where it stands", () => {
+  const DOTTED_FOLDER = "/explorer/view/Users/me/data.v2";
+  const BARE_FILE = "/explorer/view/Users/me/Makefile";
+  test("the URL alone can only guess", () => {
+    expect(tabKindOf(DOTTED_FOLDER, null)).toBe("file");
+    expect(tabKindOf(BARE_FILE, undefined)).toBe("folder");
+  });
+  test("the page's own place settles it", () => {
+    expect(tabKindOf(DOTTED_FOLDER, { kind: "folder", dir: "/Users/me/data.v2" })).toBe("folder");
+    expect(tabKindOf(BARE_FILE, { kind: "file", file: "/Users/me/Makefile", dir: "/Users/me" })).toBe("file");
+  });
+  test("only for an explorer page: an app or a shell page keeps its own kind", () => {
+    expect(tabKindOf("/apps/Users/me/app", { kind: "folder", dir: "/Users/me/app" })).toBe("app");
+    expect(tabKindOf("/ai-models", { kind: "folder", dir: "/x" })).toBe("models");
   });
 });

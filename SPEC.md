@@ -13463,7 +13463,10 @@ nothing here exists and nothing changes.
   always there and whose glyph shows on hover and on the active tab, so a tab
   never changes width under the pointer. A tab is 120–220px wide; past that
   the strip scrolls sideways with no bar, its edges fading where tabs lie
-  beyond them, and the shown tab is always scrolled into view. The strip is
+  beyond them, and the shown tab is always scrolled into view. While it
+  overflows, an arrow stands at each end (the one with nothing more to show
+  dimmed) and walks it most of a stripful a press; an up-down turn of the
+  mouse wheel over the strip scrolls it sideways too. The strip is
   one tab stop: the arrows, Home and End walk it, Enter or Space shows the
   focused tab, Delete closes it. A tab's frame mounts the first time it is
   shown and is kept alive hidden after; a hidden frame reads as hidden to its
@@ -13614,18 +13617,22 @@ nothing here exists and nothing changes.
   never switches the tab. A switch starts the list at its top.
 - **WS-28 Left cards in a host.** With "Left sidebar preview" on, every
   sidebar entry keeps its hover card, and a press inside one holds it until
-  one press outside. Only a favourite's card (a bookmark: a collapsed rail
-  icon or a non-folder Favourites row) has a pin; every other card has none,
-  and a head drag pins nothing — the left cards' rule everywhere, host or
-  not. A click on any other entry loads its page in the tab (WS-5) and puts
-  its card down; its card's Open does the same.
-- **WS-29 A favourite's click.** A plain click (or Enter) on a favourite
-  shows its card, held till one press outside, and opens nothing; its pin
-  holds it across presses and tab switches. The card's Open loads it in the
-  tab by WS-5 and arms it (Update-bookmark); Shift+click on the row or on
-  Open opens a new tab, armed too. A favourite with no card (another site,
-  `/api`) and every favourite with the preview off open on click as before;
-  folder rows are unchanged.
+  one press outside. Only a favourite's card has a pin, the left cards' rule
+  everywhere; in a host, only while the sidebar is collapsed (a pinned
+  favourite's icon) or while that card is already held. Every other card has
+  none, and a head drag pins nothing. A click on any other entry loads its
+  page in the tab (WS-5) and puts its card down; its card's Open does the
+  same.
+- **WS-29 A favourite's click.** On the COLLAPSED sidebar a plain click (or
+  Enter) on a pinned favourite's icon shows its card, held till one press
+  outside, and opens nothing; its pin holds it across presses and tab
+  switches. The card's Open loads it in the tab by WS-5 and arms it
+  (Update-bookmark); Shift+click on the icon or on Open opens a new tab,
+  armed too. In the EXPANDED sidebar a favourite's row is a row like any
+  other: a click loads it in the tab (armed), Shift+click in a new tab, and
+  its hover card has no pin. A favourite with no card (another site, `/api`)
+  and every favourite with the preview off open on click as before; folder
+  rows are unchanged.
 - **WS-30 The shown entry.** The entry whose page the active tab shows (a
   favourite: its url equals the tab's) opens no card on hover or
   ArrowRight and keeps its active look and tooltip; a click on it opens

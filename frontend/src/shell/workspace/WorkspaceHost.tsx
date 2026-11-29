@@ -94,7 +94,7 @@ import {
   samePage,
   splitArrival,
   stripHash,
-  tabKind,
+  tabKindOf,
   tabLabel,
   type RightView,
 } from "./workspace-lib";
@@ -1166,7 +1166,7 @@ export default function WorkspaceHost({
 
   const stripTabs = st.order.map((id, i) => {
     const t = st.tabs.get(id)!;
-    return { id, label: labelOf(t), kind: tabKind(t.url), icon: t.icon, active: id === st.active, home: i === 0 };
+    return { id, label: labelOf(t), kind: tabKindOf(t.url, t.place), icon: t.icon, active: id === st.active, home: i === 0 };
   });
   // The window's own icon follows the shown page's, as it did before tabs.
   useFavicon(st.tabs.get(st.active)?.icon ?? null);

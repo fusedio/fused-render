@@ -2,10 +2,15 @@
 // no close, never moved — then one tab per page, each its page's icon, its
 // label and a ×. Presentational: what activating or closing means for history,
 // the URL and the frames is the host's; this only reports gestures.
+//
+// MORE TABS THAN FIT (owner, 2026-11-29, "scroll + arrows"): the tabs keep
+// their width and the strip scrolls sideways — by a ‹ and a › that stand at
+// its ends while it overflows, by the mouse wheel (turned up-down, it has only
+// sideways to go), by a trackpad's own swipe, and by the keyboard's arrows.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { AppWindow, Bot, FileText, Folder, ListTodo, Settings, Store, X } from "lucide-react";
+import { AppWindow, Bot, ChevronLeft, ChevronRight, FileText, Folder, ListTodo, Settings, Store, X } from "lucide-react";
 import { CanvasGlyph } from "@apps/canvases/glyph";
-import type { TabKind } from "./workspace-lib";
+import { stripOverflow, stripPage, wheelScroll, type TabKind } from "./workspace-lib";
 
 const SVG = {
   width: 14,
@@ -54,6 +59,10 @@ const KIND_ICON: Record<TabKind, ReactNode> = {
   page: <FileText {...LUCIDE} />,
 };
 
+// The strip's own side padding (workspace.css `.ws-strip`, 8px a side), which
+// it drops beside the arrows and wears again once they go.
+const STRIP_GUTTERS = 16;
+
 export interface StripTab {
   id: string;
   label: string;
@@ -86,14 +95,53 @@ export default function TabStrip({
   const tabEls = useRef(new Map<string, HTMLDivElement>()).current;
   const activeId = tabs.find((t) => t.active)?.id ?? null;
 
-  // MORE TABS THAN FIT: the strip scrolls sideways with no bar, so its edges
-  // fade where tabs lie beyond them (workspace.css reads the two attributes) —
-  // the only word that there is more.
+  // MORE TABS THAN FIT: the strip scrolls sideways with no bar. Its edges
+  // fade where tabs lie beyond them (workspace.css reads the two attributes),
+  // and while it overflows at all the two arrows stand at its ends — both,
+  // the one with nothing left to show dimmed, so they never jump in and out
+  // under the pointer as the strip is walked.
+  const [over, setOver] = useState<{ left: boolean; right: boolean } | null>(null);
   const markEdges = useCallback(() => {
     const el = strip.current;
     if (!el) return;
-    el.toggleAttribute("data-more-left", el.scrollLeft > 1);
-    el.toggleAttribute("data-more-right", el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+    const left = el.scrollLeft > 1;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    el.toggleAttribute("data-more-left", left);
+    el.toggleAttribute("data-more-right", right);
+    // With the arrows up the strip is narrower than it will be without them.
+    let regained = 0;
+    const arrows = el.parentElement?.querySelectorAll<HTMLElement>(":scope > .ws-strip-arrow");
+    if (arrows && arrows.length > 0) {
+      for (const a of arrows) {
+        const cs = getComputedStyle(a);
+        regained += a.offsetWidth + (parseFloat(cs.marginLeft) || 0) + (parseFloat(cs.marginRight) || 0);
+      }
+      regained -= STRIP_GUTTERS;
+    }
+    const next = stripOverflow(el.scrollWidth, el.clientWidth, left, right, regained);
+    setOver((was) => (was?.left === next?.left && was?.right === next?.right && (was === null) === (next === null) ? was : next));
+  }, []);
+  // An arrow walks most of a stripful, so the tab at the edge stays in view
+  // as the landmark.
+  const page = (dir: -1 | 1) => {
+    const el = strip.current;
+    if (!el) return;
+    el.scrollBy({ left: dir * stripPage(el.clientWidth), behavior: "smooth" });
+  };
+  // THE MOUSE WHEEL: turned up-down over the strip it scrolls it sideways (a
+  // trackpad's sideways swipe already does, natively). A native listener:
+  // React's is passive, and the turn must not also reach the page.
+  useEffect(() => {
+    const el = strip.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      const by = wheelScroll(e.deltaX, e.deltaY, e.deltaMode, el.scrollWidth > el.clientWidth + 1);
+      if (by === 0) return;
+      el.scrollLeft += by;
+      e.preventDefault();
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
   }, []);
 
   // THE SHOWN TAB IS ON SCREEN. A tab opened past the strip's edge, or
@@ -159,8 +207,26 @@ export default function TabStrip({
     markEdges();
   };
 
+  // The arrows are pointer targets only: the keyboard walks the tabs
+  // themselves (above), and each tab it lands on is brought into view.
+  const arrow = (dir: -1 | 1, on: boolean) => (
+    <button
+      type="button"
+      className={"ws-strip-arrow" + (dir === -1 ? " is-left" : " is-right")}
+      tabIndex={-1}
+      disabled={!on}
+      aria-label={dir === -1 ? "Scroll tabs left" : "Scroll tabs right"}
+      title={dir === -1 ? "Earlier tabs" : "More tabs"}
+      onClick={() => page(dir)}
+    >
+      {dir === -1 ? <ChevronLeft size={15} strokeWidth={2} aria-hidden="true" /> : <ChevronRight size={15} strokeWidth={2} aria-hidden="true" />}
+    </button>
+  );
+
   return (
-    <div ref={strip} className="ws-strip" role="tablist" aria-label="Pages" onScroll={markEdges}>
+    <div className={"ws-strip-bar" + (over ? " is-over" : "")}>
+      {over && arrow(-1, over.left)}
+      <div ref={strip} className="ws-strip" role="tablist" aria-label="Pages" onScroll={markEdges}>
       {tabs.map((t) => (
         <div
           key={t.id}
@@ -195,6 +261,8 @@ export default function TabStrip({
           )}
         </div>
       ))}
+      </div>
+      {over && arrow(1, over.right)}
     </div>
   );
 }
