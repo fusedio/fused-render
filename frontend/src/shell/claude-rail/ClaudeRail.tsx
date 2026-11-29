@@ -962,9 +962,9 @@ export function ClaudeRail({
 }) {
   const rows = useTasksPulseRows();
   // THE PANEL THIS RAIL'S CLICKS DRIVE (rail-panel.ts `railDrives`): none on
-  // a page, and none where the clicks keep their cards (WS-41) — there `panel`
-  // is read for what it SHOWS only (the open look, the absent seam), and every
-  // click, hover and pin below is a page rail's.
+  // a page, and none while the panel is closed (WS-41) — there `panel` is
+  // read for what it SHOWS only (the open look, the absent seam), and every
+  // click, hover and pin below is a page rail's, as a favourite's.
   const drive = railDrives(panel);
   // The driven panel's view, read at a click (handlers built before a re-render).
   const driveRef = useRef(drive);
@@ -3188,7 +3188,10 @@ export function ClaudeRail({
       modePinnedAny ||
       openFavKey !== null ||
       (botPinned && botKey !== null));
+  // BESIDE THE OPEN PANEL (WS-41) window A has no hover cards: a ring or a
+  // door says its title only (Akshil, 2026-11-29), its click drives the panel.
   const aHovers = () =>
+    !driven &&
     !railQuiet &&
     windowAHovers({
       listPinned: pinned && peekKey !== null,
@@ -4021,7 +4024,9 @@ export function ClaudeRail({
               // it says its row, the title alone. Not the ring of the non-pin
               // that is open — its window is its caption, as ever.
               const ownOpen = foot ? favRing : pinned && peekKey === t.key;
-              const quietRing = railQuiet && !ownOpen && !pinnedRing;
+              // …and beside the open panel every list ring says its title
+              // only (`aHovers`): the panel is the window it drives.
+              const quietRing = (railQuiet && !ownOpen && !pinnedRing) || (driven && !foot);
               const titleOnly = wears.titleOnly || quietRing;
               const ringHovers = wears.hovers && !pinnedRing && !quietRing;
               // …BUT NOT THE RING OF THE WINDOW'S OWN OPEN TASK (Akshil,

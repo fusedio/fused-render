@@ -11,7 +11,6 @@ import {
   putCanvasesEnabled,
   putRailExtrasEnabled,
   putLeftRailPeekEnabled,
-  putWorkspaceRailCardsEnabled,
   putWorkspaceTabsEnabled,
   putGitAutoSyncEnabled,
   putLivePreviewsEnabled,
@@ -340,29 +339,6 @@ export function WorkspaceTabsControl({ prefs, onChange }: PrefControlProps) {
         } catch {
           // A cross-origin top (an external page framing this one): reload
           // what we can reach.
-          window.location.reload();
-        }
-      }}
-      onChange={onChange}
-    />
-  );
-}
-
-// RAIL CLICKS KEEP THEIR POPUPS (SPEC §56 WS-41): read by the workspace host
-// with the tabs flag, once per window load — so a saved change reloads the
-// TOP window, as that switch does. With tabs off it changes nothing, and
-// nothing reloads.
-export function WorkspaceRailCardsControl({ prefs, onChange }: PrefControlProps) {
-  return (
-    <PrefToggleRow
-      id="workspace-rail-cards"
-      checked={prefs.workspace_rail_cards?.enabled === true}
-      put={putWorkspaceRailCardsEnabled}
-      after={(next) => {
-        if (next.workspace_tabs?.enabled !== true) return;
-        try {
-          (window.top ?? window).location.reload();
-        } catch {
           window.location.reload();
         }
       }}
