@@ -2476,9 +2476,14 @@ export function ClaudeRail({
   // rewritten it already. This rail going clears nothing.
   const listWord = held && peekKey ? aPinWord({ kind: "task", key: peekKey }) : null;
   const listWordSeen = useRef<string | null>(null);
+  // The panel opening closed the pinned list card (WS-41, `wasDriven`): its
+  // mark stays, to come back once the panel closes.
+  const keepListMark = useRef(false);
   useEffect(() => {
     const was = listWordSeen.current;
     listWordSeen.current = listWord;
+    const keep = keepListMark.current;
+    keepListMark.current = false;
     // FREE PINS: the mark is a LIST of pins, and `setAPinned` replaces all of
     // it — a card still held the old way as the switch comes on adds its word
     // and wipes no other pin (Bugbot on #2450).
@@ -2488,7 +2493,7 @@ export function ClaudeRail({
     }
     // FREE PINS: this card never holds the mark — a mark it wrote before the
     // switch came on is the shell's pinned window's now (below), and stays.
-    else if (was && !freePinsRef.current && aPinned() === was) setAPinned(null);
+    else if (was && !keep && !freePinsRef.current && aPinned() === was) setAPinned(null);
   }, [listWord]);
   const popUp = !!card?.pop;
   // THE + CARD'S RESIZE GUIDES GO WITH THE CARD (reviewer, 2026-11-18): the
@@ -2579,16 +2584,21 @@ export function ClaudeRail({
   useLayoutEffect(() => {
     if (!favouritesOnly && typeof location !== "undefined") pageRailPath = location.pathname;
   });
+  const bootFallback = favouritesOnly && typeof location !== "undefined" && location.pathname === pageRailPath;
+  const aRestored = useRef(false);
+  const aRestoredWords = useRef(new Set<string>());
   // THE PANEL OPENS, WINDOW A GOES (WS-41): beside the open panel window A
   // shows no card, so whatever stands as the panel opens — a hover's preview,
-  // a held card, a pinned door or + card — closes (a pinned list task's slot
-  // is only left unread, `listCards`). The cards come back by hand, or by
-  // their stored pins, once the panel closes.
+  // a held card, a pinned door or + card (its pin goes with it) — closes. A
+  // pinned list task keeps its mark (`keepListMark`; a free-pins slot is only
+  // left unread, `listCards`), and the restore below runs again once the
+  // panel closes, so it comes back.
   const wasDriven = useRef(driven);
   useEffect(() => {
     const was = wasDriven.current;
     wasDriven.current = driven;
     if (!driven || was) return;
+    if (listWordSeen.current) keepListMark.current = true;
     setHeld(false);
     intent.dismiss();
     shutPopRef.current();
@@ -2596,10 +2606,9 @@ export function ClaudeRail({
     botsCardStore.close();
     gitCardStore.close();
     for (const d of modeDoors) modeCardStore(d.mode).close();
+    aRestored.current = false;
+    aRestoredWords.current.clear();
   }, [driven, intent, modeDoors]);
-  const bootFallback = favouritesOnly && typeof location !== "undefined" && location.pathname === pageRailPath;
-  const aRestored = useRef(false);
-  const aRestoredWords = useRef(new Set<string>());
   useEffect(() => {
     if (aRestored.current || bootFallback) return;
     // Driving the workspace's panel nothing of window A pins, and a stored
@@ -3952,7 +3961,9 @@ export function ClaudeRail({
   const doorHint = (words: string, cardIsCaption: boolean, win: "a" | "b" | "none" = "a") => ({
     "data-hint": cardIsCaption ? "" : words,
     "data-hint-side": "left",
-    ...(railQuiet && !cardIsCaption ? { "data-hint-row": "", "data-hint-title": words, "data-hint-window": win } : {}),
+    ...(railQuiet && !cardIsCaption
+      ? { "data-hint-row": "", "data-hint-title": words, "data-hint-window": driven && win === "a" ? "none" : win }
+      : {}),
   });
   // A SEAT'S INSIDE (the expandable rail, `asRows`): collapsed, what it always
   // held — the glyph, its dots, its pin mark. Expanded, the same in a 28px
@@ -4129,7 +4140,9 @@ export function ClaudeRail({
                             : relativeWhen(t.happened_at || t.last_active || 0),
                         // The window this ring opens: the one the scrim dims
                         // while the row is up (tasks.css), never the other.
-                        "data-hint-window": foot ? "b" : "a",
+                        // Beside the open panel a list ring replaces no
+                        // window: its click drives the panel (WS-41).
+                        "data-hint-window": foot ? "b" : driven ? "none" : "a",
                       }
                     : {})}
                   {...(popDoor
@@ -4145,7 +4158,7 @@ export function ClaudeRail({
                         ...(peeked ? { "aria-controls": foot ? FAV_PEEK_ID : PEEK_ID } : {}),
                         onKeyDown: foot ? onFavRingKey(t, href) : onRingKey(t.key),
                       }
-                    : freePins && !foot && wears.hovers
+                    : freePins && !foot && wears.hovers && !driven
                       ? {
                           // FREE PINS: a list ring that previews nothing — a
                           // window is open (`railQuiet`), or its own task is
