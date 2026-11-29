@@ -74,6 +74,9 @@ export interface SidebarRailItem {
       ignorant of what the card is; left out, the icon is exactly what it
       always was. */
   door?: SidebarRailDoor;
+  /** A right-click menu of the icon's own (the shell's canvas doors: the
+      expanded row's menu). The door's own right-click runs first. */
+  onContextMenu?: (e: React.MouseEvent<HTMLElement>) => void;
 }
 
 /** The rail's items as runs of equal `scrolls`, in order — a scrolling run
@@ -125,6 +128,11 @@ function renderRailItem(item: SidebarRailItem, tip: RailTip, bare = false) {
     tip.hide();
     door?.onBlur?.(e);
   };
+  const railMenu = (e: React.MouseEvent<HTMLElement>) => {
+    tip.hide();
+    door?.onContextMenu?.(e);
+    item.onContextMenu?.(e);
+  };
   return (
     <React.Fragment key={item.key}>
       {!bare && renderRailLead(item)}
@@ -134,6 +142,7 @@ function renderRailItem(item: SidebarRailItem, tip: RailTip, bare = false) {
           className={"sidebar-rail-btn" + (item.active ? " active" : "")}
           aria-label={item.label}
           {...sidebarDoorProps(door)}
+          {...(item.onContextMenu ? { onContextMenu: railMenu } : {})}
           onMouseEnter={(e) => showTip(e.currentTarget)}
           onMouseLeave={tip.hide}
           onFocus={onFocus}
@@ -157,6 +166,7 @@ function renderRailItem(item: SidebarRailItem, tip: RailTip, bare = false) {
           }
           aria-label={item.label}
           {...sidebarDoorProps(door)}
+          {...(item.onContextMenu ? { onContextMenu: railMenu } : {})}
           onMouseEnter={(e) => showTip(e.currentTarget)}
           onMouseLeave={tip.hide}
           onFocus={onFocus}

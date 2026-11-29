@@ -10,7 +10,7 @@
 // Lives in the shell layer on purpose: it composes both platform chrome
 // (SidebarFrame) and explorer-owned sections (Bookmarks), which only
 // the shell is allowed to import together (scripts/check-boundaries.mjs).
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { Plug, Search, Sparkles, Store } from "lucide-react";
 import { ClaudeMark } from "@platform/ui/ClaudeMark";
 import { CanvasIcon } from "@platform/ui/NodeTypeIcons";
@@ -54,6 +54,7 @@ import { formatSize } from "@platform/lib/format";
 import BookmarksSection from "@apps/explorer/sidebar/BookmarksSection";
 import CurrentAppsSection, {
   NewAppModal,
+  CanvasRowMenu,
   canvasRowHref,
   useDeskAppsOrdered,
 } from "@shell/CurrentAppsSection";
@@ -822,6 +823,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
         },
       ]
     : [];
+  const [railCanvasMenu, setRailCanvasMenu] = useState<{ x: number; y: number; app: CurrentApp } | null>(null);
   const railCanvases: SidebarRailItem[] = extras.canvases.map((app) => ({
     key: "canvas:" + app.path,
     label: app.name,
@@ -832,6 +834,12 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     ),
     href: canvasRowHref(app) ?? appPageUrl(app.path),
     onClick: () => void railGo("canvases", canvasRowHref(app) ?? appPageUrl(app.path)),
+    // The expanded row's right-click menu (CurrentAppsSection `CanvasRowMenu`).
+    onContextMenu: (e: ReactMouseEvent<HTMLElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setRailCanvasMenu({ x: e.clientX, y: e.clientY, app });
+    },
     active:
       !!app.canvas &&
       !!onCanvas &&
@@ -1068,6 +1076,15 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   return (
     <>
       {railComposing && <NewAppModal onClose={() => setRailComposing(false)} />}
+      {railCanvasMenu && (
+        <CanvasRowMenu
+          key={railCanvasMenu.app.path + "@" + railCanvasMenu.x + "," + railCanvasMenu.y}
+          x={railCanvasMenu.x}
+          y={railCanvasMenu.y}
+          app={railCanvasMenu.app}
+          onClose={() => setRailCanvasMenu(null)}
+        />
+      )}
       {/* `tuckOnCollapse` is the task side peek's motion (it collapses this
           panel on the reader's behalf), so it rides that feature's flag —
           shell/task-peek-flag.ts. Off, the collapse is the one this sidebar has

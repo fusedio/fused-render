@@ -43,6 +43,7 @@ import {
   useSectionContentCap,
 } from "@platform/ui/sidebar/useSectionContentCap";
 import { navigate, navigateUrl } from "@platform/lib/router";
+import { isWorkspaceHost, workspaceHost } from "@platform/lib/workspace-bridge";
 import { notify } from "@platform/lib/notifications";
 import { exportAppFileOnly, openShareApp } from "@platform/lib/share-app";
 import { openUninstallApp } from "@platform/lib/uninstall-app";
@@ -53,7 +54,7 @@ import { Modal } from "@platform/ui/modal/Modal";
 import { HeroComposer } from "@apps/builder/HomeHero";
 import { inFlight, isQueued, liveJobRow, opensElsewhere, queuedLabel, statusColumn } from "@shell/tasks-lib";
 import { pokeTasks, useTasksPulseRows } from "@shell/tasksPulse";
-import { CURRENT_APPS_CHANGED_EVENT } from "@platform/lib/tasksChanged";
+import { announceCurrentAppsChanged, CURRENT_APPS_CHANGED_EVENT } from "@platform/lib/tasksChanged";
 import { isRasterIconUrl, useThemedIconSrc } from "@platform/lib/app-icon-src";
 import {
   appPageTabFromSearch,
@@ -171,6 +172,128 @@ export function useDeskAppsOrdered(enabled: boolean): CurrentApp[] {
   // collapse.
   if (!enabled) return [];
   return currentApps(entries, [], new Set(), []);
+}
+
+// A canvas row's verbs: the canvas editor (the two panes with Claude; a new
+// tab in a workspace host), Rename (server + clone together, owner 2026-11-13),
+// the task verbs, and the cross by name. No Share / Export / Uninstall: a
+// canvas is the workbench's to share and delete; the clone is a window
+// onto it.
+export function canvasRowMenuItems(
+  app: CurrentApp,
+  on: { onRename: (env: WorkbenchEnv, name: string) => void; onHidden: () => void },
+): MenuEntry[] {
+  return [
+    // OPEN, the canvas itself — in a workspace host a NEW TAB (owner,
+    // 2026-11-29: "open should open the canvas directly in new tab, remove
+    // the open from explorer thing"); without tabs, this page, as before.
+    {
+      label: isWorkspaceHost() ? "Open in new tab" : "Open canvas editor",
+      icon: MenuIcons.rename,
+      disabled: !app.canvas || !isWorkbenchEnv(app.canvas.env),
+      onClick: () => {
+        if (!app.canvas || !isWorkbenchEnv(app.canvas.env)) return;
+        const to = canvasPagePath(app.canvas.env, app.canvas.name);
+        const host = workspaceHost();
+        if (host) host.openPage(to, { newTab: true });
+        else navigateUrl(to);
+      },
+    },
+    {
+      label: "Rename…",
+      icon: MenuIcons.rename,
+      disabled: !app.canvas || !isWorkbenchEnv(app.canvas.env),
+      onClick: () => {
+        if (app.canvas && isWorkbenchEnv(app.canvas.env)) {
+          on.onRename(app.canvas.env, app.canvas.name);
+        }
+      },
+    },
+    "separator",
+    {
+      label: "Mark all tasks as read",
+      icon: MenuIcons.unread,
+      onClick: () => {
+        readCurrentAppTasks(app.path)
+          .catch(() => {})
+          .finally(() => pokeTasks());
+      },
+    },
+    {
+      label: "Archive all tasks",
+      icon: MenuIcons.compress,
+      onClick: () => {
+        archiveCurrentAppTasks(app.path)
+          .catch(() => {})
+          .finally(() => pokeTasks());
+      },
+    },
+    "separator",
+    {
+      label: "Hide from canvases",
+      icon: MenuIcons.trash,
+      onClick: () => {
+        removeCurrentApp(app.path)
+          .catch(() => {})
+          .finally(() => {
+            pokeTasks();
+            on.onHidden();
+          });
+      },
+    },
+  ];
+}
+
+/** A CANVAS ROW'S RIGHT-CLICK MENU on its own (owner, 2026-11-29: "this right
+ *  click we have works for canvases in expanded sidebar it should be working
+ *  collapsed view as well"): the menu and the rename dialog it opens, for the
+ *  collapsed rail's canvas icons (GlobalSidebar). The section draws its own,
+ *  beside its other dialogs; both build the same entries. */
+export function CanvasRowMenu({ x, y, app, onClose }: { x: number; y: number; app: CurrentApp; onClose: () => void }) {
+  const [renaming, setRenaming] = useState<{ env: WorkbenchEnv; name: string } | null>(null);
+  const [menuUp, setMenuUp] = useState(true);
+  // Set by Rename's pick.
+  const renamingRef = useRef(false);
+  const items = canvasRowMenuItems(app, {
+    onRename: (env, name) => {
+      renamingRef.current = true;
+      setRenaming({ env, name });
+    },
+    onHidden: announceCurrentAppsChanged,
+  });
+  return (
+    <>
+      {menuUp && (
+        <ContextMenu
+          x={x}
+          y={y}
+          items={items}
+          onClose={() => {
+            setMenuUp(false);
+            // The menu closes BEFORE it runs the pick (ContextMenu): look once
+            // the pick has run — Rename keeps this mounted for its dialog.
+            queueMicrotask(() => {
+              if (!renamingRef.current) onClose();
+            });
+          }}
+        />
+      )}
+      {renaming && (
+        <RenameCanvasDialog
+          env={renaming.env}
+          name={renaming.name}
+          onClose={() => {
+            setRenaming(null);
+            onClose();
+          }}
+          onRenamed={() => {
+            pokeTasks();
+            announceCurrentAppsChanged();
+          }}
+        />
+      )}
+    </>
+  );
 }
 
 /** A canvas row's door: the canvas's editor (/canvases/<env>/<name>). Null
@@ -645,71 +768,11 @@ export default function CurrentAppsSection({ section = "projects" }: { section?:
     { env: WorkbenchEnv; name: string } | null
   >(null);
 
-  // A canvas row's verbs: the clone's listing, the canvas editor (the two
-  // panes with Claude), Rename (server + clone together, owner 2026-11-13),
-  // the task verbs, and the cross by name. No Share / Export / Uninstall: a
-  // canvas is the workbench's to share and delete; the clone is a window
-  // onto it.
-  const canvasMenuItems = (app: CurrentApp): MenuEntry[] => [
-    {
-      label: "Open in Explorer",
-      icon: MenuIcons.folder,
-      disabled: !app.exists,
-      onClick: () => navigate(app.path, { isDir: true }),
-    },
-    {
-      label: "Open canvas editor",
-      icon: MenuIcons.rename,
-      disabled: !app.canvas || !isWorkbenchEnv(app.canvas.env),
-      onClick: () => {
-        if (app.canvas && isWorkbenchEnv(app.canvas.env)) {
-          navigateUrl(canvasPagePath(app.canvas.env, app.canvas.name));
-        }
-      },
-    },
-    {
-      label: "Rename…",
-      icon: MenuIcons.rename,
-      disabled: !app.canvas || !isWorkbenchEnv(app.canvas.env),
-      onClick: () => {
-        if (app.canvas && isWorkbenchEnv(app.canvas.env)) {
-          setRenamingCanvas({ env: app.canvas.env, name: app.canvas.name });
-        }
-      },
-    },
-    "separator",
-    {
-      label: "Mark all tasks as read",
-      icon: MenuIcons.unread,
-      onClick: () => {
-        readCurrentAppTasks(app.path)
-          .catch(() => {})
-          .finally(() => pokeTasks());
-      },
-    },
-    {
-      label: "Archive all tasks",
-      icon: MenuIcons.compress,
-      onClick: () => {
-        archiveCurrentAppTasks(app.path)
-          .catch(() => {})
-          .finally(() => pokeTasks());
-      },
-    },
-    "separator",
-    {
-      label: "Hide from canvases",
-      icon: MenuIcons.trash,
-      onClick: () => {
-        removeCurrentApp(app.path)
-          .catch(() => {})
-          .finally(() => {
-            pokeTasks();
-            refetch();
-          });
-      },
-    },
-  ];
+  const canvasMenuItems = (app: CurrentApp): MenuEntry[] =>
+    canvasRowMenuItems(app, {
+      onRename: (env, name) => setRenamingCanvas({ env, name }),
+      onHidden: refetch,
+    });
   const menuItems = (app: CurrentApp): MenuEntry[] => canvases ? canvasMenuItems(app) : [
     {
       // The app's ENTRY PAGE in the explorer — the file view, crumb bar and

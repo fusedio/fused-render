@@ -291,15 +291,16 @@ export type LeftEntryKind = "bookmark" | "search" | "other";
 /** WHAT A PLAIN CLICK ON A LEFT ENTRY DOES:
  *    - `page`: the entry's own click (its page, in the tab);
  *    - `card`: its card comes up, held till one press outside (temp) — in a
- *      host, a pinned favourite's ICON on the collapsed sidebar, or Search
- *      where there is no launcher;
+ *      host, Search where there is no launcher;
  *    - `launcher`: the Search row's Mac launcher.
  *  `hasCard`: the entry has a card that can stand now; `active`: the active
  *  tab shows the entry's page (a favourite then just opens, harmlessly);
  *  `collapsed`: the sidebar is its rail of icons. A favourite's ROW in the
  *  expanded sidebar opens its page like every other row (owner, 2026-11-29:
- *  "expanded sidebar click on favourites should open it in tab … only
- *  collapsed pinned should open in popover"). */
+ *  "expanded sidebar click on favourites should open it in tab"), and so does
+ *  its ICON on the collapsed sidebar (owner, 2026-11-29: "the bookmarks should
+ *  open the left sidebar rather than the popup window itself") — hover still
+ *  shows its card. */
 export function leftEntryPress(o: {
   workspace: boolean;
   peekOn: boolean;
@@ -311,7 +312,6 @@ export function leftEntryPress(o: {
 }): "page" | "card" | "launcher" {
   const cardOk = o.workspace && o.peekOn && o.hasCard;
   if (o.kind === "search") return o.launcher || !cardOk ? "launcher" : "card";
-  if (o.kind === "bookmark" && cardOk && o.collapsed && !o.active) return "card";
   return "page";
 }
 
