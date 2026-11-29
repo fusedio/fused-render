@@ -10,7 +10,14 @@
 //    null — everything deselected and the canvas fit in view);
 //  - any other door navigates (`onNavigate`, else the router), a modified
 //    press opening it in a tab as the link it is;
-//  - a tag that goes nowhere (the page stands on it already) is plain text.
+//  - a tag that goes nowhere (the page stands on it already) is plain text;
+//  - IN A WORKSPACE (tabs on), the PLACE tag — the canvas's or the folder's
+//    name, top left of the panel's chat and of the rail's windows — is a tab
+//    door (Akshil, 2026-11-29: "if it is present it opens the tab, if not
+//    opens it in new tab"): its bare page, by the host's open rules with
+//    `newTab` (workspace-lib `planOpen`: a tab on that page is switched to and
+//    kept as it is, else a new tab). Bare, so an open tab is not re-navigated
+//    by the door's chat/focus query.
 //
 // TWO SEATS IN THE UNIFIED HEAD (Akshil, 2026-11-16; `part`): the tags no
 // longer stand side by side there. The PLACE tag (the canvas's or the
@@ -24,6 +31,7 @@
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { ChevronRight } from "lucide-react";
 import { navigateUrl } from "@platform/lib/router";
+import { workspaceHost } from "@platform/lib/workspace-bridge";
 import { CanvasIcon, nodeTypeIcon } from "@platform/ui/NodeTypeIcons";
 import { placeRoot, placeTags, type PlaceTag, type RailPlace, type RailScope } from "./claude-rail-lib";
 
@@ -69,6 +77,12 @@ function whereIcon(tag: PlaceTag) {
   return null;
 }
 
+/** A door's page alone: its query and hash dropped. */
+export function bareHref(href: string): string {
+  const cut = href.search(/[?#]/);
+  return cut === -1 ? href : href.slice(0, cut);
+}
+
 export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavigate, onSelected, onlyDoor, secondaryOnly, part }: PlaceTagsProps) {
   const here = at.kind === "canvas" && !!onSelectNode && pageRoot === placeRoot(at);
   const all = placeTags(scope, at, { pageRoot, here, sessionId: sessionId ?? null });
@@ -85,6 +99,11 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
     e.preventDefault();
     const door = tag.door;
     if (!door) return;
+    const ws = tag.kind === "place" ? workspaceHost() : null;
+    if (ws) {
+      ws.openPage(bareHref(door.href), { newTab: true });
+      return;
+    }
     if (door.select && onSelectNode) {
       // The chat the tag stands for goes with the select: the node's pane
       // boots on it rather than its own last chat (Bugbot on #2167).
