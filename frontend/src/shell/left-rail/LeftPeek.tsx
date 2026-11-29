@@ -96,7 +96,7 @@ function cssId(id: string): string {
 }
 
 /** SHIFT HELD while a host's card is up (owner, 2026-11-29: "shift should
- *  change the wordings open to new tab"): Open reads "New tab", and a click
+ *  change the wordings open to new tab"): Open reads "Open in new tab", and a click
  *  in the preview opens there. Read from the keyboard — this window's and the
  *  card's own frame's (it has the keys once pressed) — and from the pointer
  *  over the card, which carries the key's state without a key event (Shift
@@ -492,7 +492,7 @@ function LeftCard({ itemKey, on, collapsed }: { itemKey: string; on: boolean; co
   // favourite's icon), or while the card is already held (left-peek-lib
   // `leftCardHolds`; owner, 2026-11-29).
   const canHold = leftCardHolds({ favourite: itemKey.startsWith("pin:"), workspace: isWorkspaceHost(), collapsed, held });
-  // Shift in a host: Open is "New tab" (`useShiftHeld`).
+  // Shift in a host: Open is "Open in new tab" (`useShiftHeld`).
   const [shift, onShiftPointer] = useShiftHeld(up && isWorkspaceHost(), frameRef, loaded);
 
   const title = it?.title ?? "";
@@ -616,7 +616,7 @@ function LeftCard({ itemKey, on, collapsed }: { itemKey: string; on: boolean; co
                 // Shift: a new tab, in a workspace host.
                 onClick={(e) => open(api.close, homeOpenUrl(), e.shiftKey && isWorkspaceHost())}
               >
-                {shift ? "New tab" : "Open"}
+                {shift ? "Open in new tab" : "Open"}
               </button>
             </div>
           </div>

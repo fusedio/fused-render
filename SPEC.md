@@ -13691,7 +13691,7 @@ nothing here exists and nothing changes.
   Tasks page's two-line head. The + card has no pin beside the panel, by
   button or by a drag of its head.
 - **WS-42 Shift on a left card.** While a left card is up in a host,
-  holding Shift turns its Open into "New tab" (letting go, or the window
+  holding Shift turns its Open into "Open in new tab" (letting go, or the window
   losing focus, turns it back), and a Shift+click in a preview opens the
   card's view in a new tab instead of acting on the page under it. The
   panel's Tasks list has the Tasks page's "+ New task" button. A canvas
@@ -13699,9 +13699,9 @@ nothing here exists and nothing changes.
   "+ New app" card's starter chips wrap, and the "+ Canvas" card's
   reference-canvases note sits on its own line: no left card scrolls
   sideways. A canvas's right-click menu is the same on its collapsed icon as
-  on its expanded row, and its first entry opens the canvas — in a host as a
-  new tab ("Open in new tab"), else on this page; it has no "Open in
-  Explorer".
+  on its expanded row, and its first entry, Open, opens the canvas on
+  this page; in a host the second, "Open in new tab", opens it in a new tab;
+  it has no "Open in Explorer".
 - **WS-41 Rail clicks keep their popups.** A second switch
   (`workspace_rail_cards_enabled`, "Rail clicks show popups", default off;
   `/api/config` carries it with the tabs flag; with tabs on the window

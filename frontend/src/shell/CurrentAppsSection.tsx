@@ -174,8 +174,8 @@ export function useDeskAppsOrdered(enabled: boolean): CurrentApp[] {
   return currentApps(entries, [], new Set(), []);
 }
 
-// A canvas row's verbs: the canvas editor (the two panes with Claude; a new
-// tab in a workspace host), Rename (server + clone together, owner 2026-11-13),
+// A canvas row's verbs: Open (the canvas editor, the two panes with Claude),
+// Open in new tab (a workspace host's), Rename (server + clone together, owner 2026-11-13),
 // the task verbs, and the cross by name. No Share / Export / Uninstall: a
 // canvas is the workbench's to share and delete; the clone is a window
 // onto it.
@@ -184,21 +184,31 @@ export function canvasRowMenuItems(
   on: { onRename: (env: WorkbenchEnv, name: string) => void; onHidden: () => void },
 ): MenuEntry[] {
   return [
-    // OPEN, the canvas itself — in a workspace host a NEW TAB (owner,
-    // 2026-11-29: "open should open the canvas directly in new tab, remove
-    // the open from explorer thing"); without tabs, this page, as before.
+    // OPEN, the canvas itself, here; in a workspace host also OPEN IN NEW TAB
+    // (owner, 2026-11-29: "first option should be open, second open in new
+    // tab … remove the open from explorer thing").
     {
-      label: isWorkspaceHost() ? "Open in new tab" : "Open canvas editor",
-      icon: MenuIcons.rename,
+      label: "Open",
+      icon: MenuIcons.open,
       disabled: !app.canvas || !isWorkbenchEnv(app.canvas.env),
       onClick: () => {
-        if (!app.canvas || !isWorkbenchEnv(app.canvas.env)) return;
-        const to = canvasPagePath(app.canvas.env, app.canvas.name);
-        const host = workspaceHost();
-        if (host) host.openPage(to, { newTab: true });
-        else navigateUrl(to);
+        if (app.canvas && isWorkbenchEnv(app.canvas.env)) navigateUrl(canvasPagePath(app.canvas.env, app.canvas.name));
       },
     },
+    ...(isWorkspaceHost()
+      ? [
+          {
+            label: "Open in new tab",
+            icon: MenuIcons.newTab,
+            disabled: !app.canvas || !isWorkbenchEnv(app.canvas.env),
+            onClick: () => {
+              if (app.canvas && isWorkbenchEnv(app.canvas.env)) {
+                workspaceHost()?.openPage(canvasPagePath(app.canvas.env, app.canvas.name), { newTab: true });
+              }
+            },
+          },
+        ]
+      : []),
     {
       label: "Rename…",
       icon: MenuIcons.rename,
