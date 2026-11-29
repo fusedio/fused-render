@@ -10,7 +10,15 @@
 //    null — everything deselected and the canvas fit in view);
 //  - any other door navigates (`onNavigate`, else the router), a modified
 //    press opening it in a tab as the link it is;
-//  - a tag that goes nowhere (the page stands on it already) is plain text.
+//  - a tag that goes nowhere (the page stands on it already) is plain text;
+//  - IN A WORKSPACE (tabs on), every tag that does not act in place is a tab
+//    door (Akshil, 2026-11-29: "if it is present it opens the tab, if not
+//    opens it in new tab"), by the host's open rules with `newTab`
+//    (workspace-lib `planOpen`: a tab on that page is switched to, else a new
+//    tab). The PLACE tag (the canvas's or the folder's name) opens its bare
+//    page, so an open tab is kept as it is; the Canvas / node tag keeps its
+//    view ask (`focus=`, the node) and only drops the chat's `session_id`
+//    (`withoutSession`), so the canvas tab fits or selects and zooms.
 //
 // TWO SEATS IN THE UNIFIED HEAD (Akshil, 2026-11-16; `part`): the tags no
 // longer stand side by side there. The PLACE tag (the canvas's or the
@@ -24,6 +32,7 @@
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { ChevronRight } from "lucide-react";
 import { navigateUrl } from "@platform/lib/router";
+import { workspaceHost } from "@platform/lib/workspace-bridge";
 import { CanvasIcon, nodeTypeIcon } from "@platform/ui/NodeTypeIcons";
 import { placeRoot, placeTags, type PlaceTag, type RailPlace, type RailScope } from "./claude-rail-lib";
 
@@ -69,6 +78,29 @@ function whereIcon(tag: PlaceTag) {
   return null;
 }
 
+/** A door's page alone: its query and hash dropped. */
+export function bareHref(href: string): string {
+  const cut = href.search(/[?#]/);
+  return cut === -1 ? href : href.slice(0, cut);
+}
+
+/** A door with the chat's `session_id` taken off: in a workspace a canvas
+ *  URL naming a session is a chat door the host opens in the PANEL
+ *  (workspace-lib `classifyNav`), so the Canvas / node tag — whose chat the
+ *  panel already shows — would go nowhere. Its view ask (`focus=`, the node)
+ *  stays: the canvas tab selects and zooms, or fits, on it. */
+export function withoutSession(href: string): string {
+  const q = href.indexOf("?");
+  if (q === -1) return href;
+  const hashAt = href.indexOf("#", q);
+  const query = hashAt === -1 ? href.slice(q + 1) : href.slice(q + 1, hashAt);
+  const params = new URLSearchParams(query);
+  if (!params.has("session_id")) return href;
+  params.delete("session_id");
+  const rest = params.toString();
+  return href.slice(0, q) + (rest ? "?" + rest : "") + (hashAt === -1 ? "" : href.slice(hashAt));
+}
+
 export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavigate, onSelected, onlyDoor, secondaryOnly, part }: PlaceTagsProps) {
   const here = at.kind === "canvas" && !!onSelectNode && pageRoot === placeRoot(at);
   const all = placeTags(scope, at, { pageRoot, here, sessionId: sessionId ?? null });
@@ -90,6 +122,11 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
       // boots on it rather than its own last chat (Bugbot on #2167).
       onSelectNode(door.select.udfName, sessionId ?? null);
       onSelected?.(e);
+      return;
+    }
+    const ws = workspaceHost();
+    if (ws) {
+      ws.openPage(tag.kind === "place" ? bareHref(door.href) : withoutSession(door.href), { newTab: true });
       return;
     }
     if (onNavigate) onNavigate(door.href, { keyboard: e.detail === 0, ...(door.isDir === undefined ? {} : { isDir: door.isDir }) });

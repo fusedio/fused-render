@@ -881,7 +881,7 @@ export default function CurrentAppsSection({ section = "projects" }: { section?:
   // The "+" row's hover card (Left sidebar preview): the hub, or the catalog.
   const newDoor = useSidebarDoor(canvases ? "new-canvas" : "new-app");
   // "+ Canvas" goes to the catalog; Shift in a workspace host opens it in a
-  // NEW TAB (SPEC §56 WS-43) — the row is no link, so the host's Shift rule
+  // NEW TAB (SPEC §56 WS-44) — the row is no link, so the host's Shift rule
   // for sidebar links never sees it. No host: the same page, as before.
   const openCanvases = (e: OpenGesture) => {
     const host = newTabHost(e, workspaceHost());

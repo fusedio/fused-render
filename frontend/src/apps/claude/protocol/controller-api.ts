@@ -897,6 +897,16 @@ export interface ControllerDeps {
    */
   appStateBlock?: () => Promise<string>;
   /**
+   * The FIRST message's file marker for a chat with no pane at all (the
+   * workspace's panel): a `<live-app-state>` naming only the file the chat
+   * was opened on (appState `fileOnlyBlock`), or "". Sent at `start` only,
+   * and only when `appStateBlock` answered nothing. The server records a
+   * chat's FILE target off the leading block alone (agent.py `_pane_file`),
+   * so without it a chat opened on a canvas node's file was filed under the
+   * canvas folder (Akshil, 2026-11-29).
+   */
+  startFileBlock?: () => string;
+  /**
    * ADDED: the status-bar terminal hint for THIS send — a JSON string of
    * metadata only (focused id, title, cwd, last command/exit, age) or `""`
    * when the drawer holds no live terminal. Sent as the `terminal_hint` param

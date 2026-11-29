@@ -51,6 +51,26 @@ export const APP_STATE_MAX_NODE_TEXT = 120;
  *  everything user-facing) — a drift is invisible until the chat starts showing
  *  the user a screenful of JSON they never typed (D146, T:4767). */
 export const APP_STATE_TAG = "live-app-state";
+
+/** A CHAT WITH NO PANE (the workspace's panel): the leading block naming only
+ *  the path it was opened on as its `entry` — what agent.py `_pane_file` and
+ *  tasks_store `pane_file` read a chat's FILE target from (a folder there
+ *  changes nothing: only a file is taken). Without it a file's task was
+ *  recorded on its folder (a canvas node's chat became the canvas's). Says
+ *  plainly that nothing of it is on screen. */
+export function fileOnlyBlock(path: string): string {
+  if (!path) return "";
+  return (
+    "<" +
+    APP_STATE_TAG +
+    ">\n" +
+    "The user opened this chat on `entry`. No preview of it is on screen.\n" +
+    JSON.stringify({ entry: path }) +
+    "\n</" +
+    APP_STATE_TAG +
+    ">"
+  );
+}
 /** Elements whose text is code, not content: listed, never quoted from (T:4974). */
 const QUIET_TAGS = new Set(["script", "style", "noscript", "template"]);
 

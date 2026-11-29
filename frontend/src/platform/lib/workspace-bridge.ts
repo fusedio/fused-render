@@ -289,7 +289,7 @@ export interface OpenGesture {
 }
 
 /** The gesture that opens a NEW TAB of the workspace host (SPEC §56 WS-5,
- *  WS-43): Shift alone, with the primary button for a click. Cmd/Ctrl, Alt and
+ *  WS-44): Shift alone, with the primary button for a click. Cmd/Ctrl, Alt and
  *  the middle button stay the browser's (or the native shell's). */
 export function isNewTabShift(e: OpenGesture): boolean {
   return e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (e.button === undefined || e.button === 0);

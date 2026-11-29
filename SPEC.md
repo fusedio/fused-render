@@ -13719,7 +13719,16 @@ nothing here exists and nothing changes.
   or door whose view the panel shows wears the open look (the + never does
   when closed: it is the New task card's door, not the home's), the ⋮ has
   no Full screen, and the pull seam is not drawn.
-- **WS-43 Shift on the canvas doors.** In a host, Shift+click (or
+- **WS-43 The place tag is a tab door** (Akshil, 2026-11-29). In a host, the
+  canvas's or folder's name at the top left of a chat — the panel's chat and
+  window A / B cards — opens that page's bare URL by the open rules with
+  `newTab`: a tab already on it is switched to and kept as it is, else it
+  opens in a new tab (the shown tab is never replaced). The where-tag
+  (Canvas, the node, the file) does the same unless it acts in place on its
+  own canvas tab: its view ask (`focus=`, the node) rides along and the
+  chat's `session_id` is dropped (a canvas URL with one is a panel chat
+  door), so the canvas tab fits, or selects and zooms to the node.
+- **WS-44 Shift on the canvas doors.** In a host, Shift+click (or
   Shift+Enter) on the sidebar's "+ Canvas" row, expanded or collapsed, opens
   the Canvases page in a new tab by WS-5; on a canvas card in the Canvases
   page, it opens that canvas in a new tab (cloned first when it is not), as

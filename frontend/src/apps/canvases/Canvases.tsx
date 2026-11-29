@@ -178,7 +178,7 @@ export default function Canvases() {
   // departed under the old env must not land in the new env's page.
   const envGenRef = useRef(0);
   // Shown in a workspace tab (a host for this window's life): Shift on a card
-  // opens a new tab of the host (SPEC §56 WS-43).
+  // opens a new tab of the host (SPEC §56 WS-44).
   const inWorkspace = workspaceHost() !== null;
   // Sequence of listing requests within an env generation: see `refresh`.
   const listSeqRef = useRef(0);
@@ -618,7 +618,7 @@ export default function Canvases() {
   // page cannot open a canvas with no folder. If the window cannot be opened
   // after the clone's await (a popup policy that wants a fresh gesture), the
   // canvas opens here instead — the clone is done either way. `wsTab` (a
-  // workspace host's Shift, WS-43): a new tab of the host, not a window.
+  // workspace host's Shift, WS-44): a new tab of the host, not a window.
   const onOpenInNewTab = async (canvas: CanvasEntry, wsTab = false) => {
     if (!env) return;
     const path = canvasWorkspacePath(env, canvas.name);
