@@ -565,17 +565,6 @@ def workspace_tabs_enabled() -> bool:
     return read_prefs().get("workspace_tabs_enabled") is True
 
 
-def workspace_rail_cards_enabled() -> bool:
-    """Whether, in a WORKSPACE (`workspace_tabs_enabled`), a click on the
-    right rail keeps showing its popup card as it does without tabs — a task
-    ring, Tasks, Bots, the +, Git — instead of opening the side panel (SPEC
-    §56 WS-41; a card's Open still opens the panel). Read with the tabs flag
-    through /api/config, so flipping it reloads the window. Means nothing
-    with tabs off. Default off; only a stored `true` is on.
-    """
-    return read_prefs().get("workspace_rail_cards_enabled") is True
-
-
 def task_summary_titles_enabled() -> bool:
     """Whether Tasks rows are titled ONLY by the server's stable `title` (a
     name the reader chose, else the app's own haiku AI title refreshed every
@@ -1315,9 +1304,6 @@ def _prefs_response() -> dict:
         # Tabs on the left, one panel on the right
         # (`workspace_tabs_enabled`; off by default).
         "workspace_tabs": {"enabled": workspace_tabs_enabled()},
-        # …and, with tabs on, rail clicks that keep their popup cards
-        # (`workspace_rail_cards_enabled`; off by default).
-        "workspace_rail_cards": {"enabled": workspace_rail_cards_enabled()},
         # Stable AI Tasks titles (`task_summary_titles_enabled`).
         "task_summary_titles": {"enabled": task_summary_titles_enabled()},
         # Lean Claude sessions (`claude_strict_mcp_enabled`, default off).
@@ -1707,13 +1693,6 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                                     status_code=400)
             prefs["workspace_tabs_enabled"] = value
             changed = True
-        if "workspace_rail_cards_enabled" in body:
-            value = body.get("workspace_rail_cards_enabled")
-            if not isinstance(value, bool):
-                return JSONResponse({"error": "'workspace_rail_cards_enabled' must be a boolean"},
-                                    status_code=400)
-            prefs["workspace_rail_cards_enabled"] = value
-            changed = True
         if "task_summary_titles_enabled" in body:
             value = body.get("task_summary_titles_enabled")
             if not isinstance(value, bool):
@@ -2078,7 +2057,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'chat_recap_enabled', 'breakout_enabled', 'experts_enabled', "
                           "'canvas_shot_slow_fallback_enabled', "
                           "'rail_extras_enabled', 'left_rail_peek_enabled', "
-                          "'workspace_tabs_enabled', 'workspace_rail_cards_enabled', "
+                          "'workspace_tabs_enabled', "
                           "'task_summary_titles_enabled', "
                           "'claude_strict_mcp_enabled', 'claude_default_permission', "
                           "'bots_autostage', 'bots_sounds', 'bots_clear_enabled', "
