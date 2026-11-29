@@ -1783,6 +1783,11 @@ def api_canvases_whoami(env: str = "", x_fused: str | None = Header(default=None
         if bad is not None:
             return bad
 
+    # Signed out, the CLI would not answer: it starts its OWN browser sign-in,
+    # which opens a tab nobody asked for and holds localhost:3000 for 30 s —
+    # the port the Sign in button then finds taken (loopback_port.py).
+    if not _logged_in(env):
+        return _error("not signed in to Fused — sign in first", 409)
     result = _whoami_result(env)
     if result[0] == "err":
         return _error(result[1], result[2])

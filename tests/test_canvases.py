@@ -1048,7 +1048,16 @@ def test_only_staff_may_switch_the_internal_environments(harness):
     assert put(["staging"]).status_code == 400
 
 
+def test_whoami_signed_out_runs_no_cli(harness):
+    """Signed out, the CLI would start its own browser sign-in and hold
+    localhost:3000 — the port the Sign in button needs."""
+    res = harness.client.get("/api/canvases/whoami?env=unstable", headers=GUARD)
+    assert res.status_code == 409
+    assert _spawns(harness, "whoami") == []
+
+
 def test_whoami_extracts_handle(harness):
+    harness.log_in()
     harness.set_scenario({"whoami": {"username": "vasu"}})
     res = harness.client.get("/api/canvases/whoami?env=unstable", headers=GUARD)
     assert res.status_code == 200

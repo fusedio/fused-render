@@ -4,9 +4,10 @@ The CLI's own login (fused.workbench._auth.authenticate) opens the browser
 and then waits at most 30 seconds for Auth0's redirect back to its
 localhost callback server — shorter than a real human sign-in, so the child
 dies mid-flow and the redirect lands on a dead port. This driver replays the
-same PKCE flow with the same helpers (port selection, code challenge, token
-exchange, credentials file format all come from the fused package), only the
-callback server's timeout differs.
+same PKCE flow with the same helpers (code challenge, token exchange,
+credentials file format all come from the fused package); the callback server's
+timeout differs, and so does the port pick (loopback_port.py), which refuses a
+port another program holds instead of listening beside it.
 
 Spawned by canvases.py as ``[sys.executable, <this file>]`` when the fused
 package is importable in the server's interpreter (the internal-CLI case);
