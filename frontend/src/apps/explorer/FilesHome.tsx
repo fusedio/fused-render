@@ -82,7 +82,7 @@ import {
   remoteHighlightTerm,
   useRemoteHits,
 } from "@apps/explorer/RemoteHitsGroup";
-import { canonicalRemoteUrl } from "@platform/lib/remote";
+import { REMOTE_HOME, canonicalRemoteUrl } from "@platform/lib/remote";
 import { useCanvasesFlag } from "@platform/lib/canvases-flag";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 
@@ -1637,6 +1637,24 @@ export function FilesSearch({
                 <path d="M5 12h14M13 6l6 6-6 6" />
               </svg>
             </button>
+            {/* Its S3 twin: the same control, opening the S3 home (the
+                explorer's bare `s3://`, every bucket indexed for the account).
+                Only while S3 is reachable at all: the Canvases switch every
+                other S3 surface rides (`canvasesOn`, above). */}
+            {canvasesOn && (
+              <button
+                type="button"
+                className="files-hero-cta files-search-allfiles"
+                aria-label="All S3"
+                title="Open the S3 buckets indexed for your account"
+                onClick={() => navigate(REMOTE_HOME, { isDir: true })}
+              >
+                All S3
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M5 12h14M13 6l6 6-6 6" />
+                </svg>
+              </button>
+            )}
           </>
         )}
       </div>

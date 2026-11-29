@@ -164,6 +164,18 @@ export function canonicalRemoteUrl(input: string): string | null {
   return BUCKET_RE.test(bucket) ? `s3://${bucket}/${key}` : null;
 }
 
+/** The S3 home: the bare `s3://` location (no bucket), the page that lists
+ *  every index the account has. The URL codec already spells it
+ *  `/explorer/view/s3%3A` (path-url.ts rootedFsPath). Not a
+ *  `canonicalRemoteUrl` answer: that one names an object or a prefix. */
+export const REMOTE_HOME = "s3://";
+
+/** Is this the S3 home location, or typed text that means it (`s3://` in
+ *  any case, surrounding space ignored)? */
+export function isRemoteHome(text: string | null | undefined): boolean {
+  return typeof text === "string" && /^s3:\/\/$/i.test(text.trim());
+}
+
 /** Splits a canonical `s3://bucket/key` into its parts. Null if not remote. */
 export function parseRemoteLocation(loc: string): { bucket: string; key: string } | null {
   if (!isRemoteLocation(loc)) return null;
@@ -247,9 +259,13 @@ export interface RemoteRankResult {
 
 /** One index the signed-in account can read: a whole bucket (`prefix` "")
  *  or one prefix of it (ends in "/"). `url` is where it opens. `rows`,
- *  `version` and `synced_at` (epoch seconds) are set only while `state` is
- *  "ready"; `syncing` can be true on a ready index (a newer copy is coming);
- *  `error` is the last sync's failure, if any. */
+ *  `version`, `bytes`, `newest`, `store_bytes` and `synced_at` (times in
+ *  epoch seconds) are set only while `state` is "ready"; `syncing` can be
+ *  true on a ready index (a newer copy is coming); `error` is the last
+ *  sync's failure, if any. `server_version` is what the server is at (a
+ *  copy that is behind holds a smaller `version`); `crawled` is false while
+ *  the server has not finished its first listing of the bucket;
+ *  `store_bytes` is what the copy takes on this disk. */
 export interface RemoteBucket {
   id: string;
   bucket: string;
@@ -260,15 +276,30 @@ export interface RemoteBucket {
   syncing: boolean;
   rows: number;
   version: number | null;
+  server_version?: number | null;
+  crawled?: boolean;
+  bytes?: number | null;
+  newest?: number | null;
+  store_bytes?: number | null;
   synced_at: number | null;
+  checked_at?: number | null;
   error: string | null;
 }
 
 /** Public indexes first (the server's order). Signed out: `signed_in` false
- *  and no buckets. `error` is a sync problem that is not one bucket's. */
+ *  and no buckets. `error` is a sync problem that is not one bucket's. The
+ *  totals (`rows`, `bytes`, `store_bytes`) sum the ready indexes; `env` is
+ *  the Fused environment the indexes come from; `checked_at` is the last
+ *  check for changes (epoch seconds). */
 export interface RemoteBucketsResult {
   signed_in: boolean;
+  state?: "absent" | "fetching" | "ready" | "error";
   error: string | null;
+  env?: string | null;
+  rows?: number | null;
+  bytes?: number | null;
+  store_bytes?: number | null;
+  checked_at?: number | null;
   buckets: RemoteBucket[];
 }
 

@@ -1,0 +1,428 @@
+// The S3 home: the explorer's bare `s3://` location (platform/lib/remote.ts
+// REMOTE_HOME, URL `/explorer/view/s3%3A`). One row per S3 index attached to
+// the signed-in account — which bucket (or prefix of one), who can read it,
+// its counts, and how its local copy stands against the server's — with a
+// search over every bucket and "Refresh all".
+//
+// App.tsx mounts this instead of RemoteView for that one location, in the same
+// column frame and under the same crumb bar, whose S3 crumbs
+// (listing/remote-crumbs.tsx) lead back here from every S3 address.
+//
+// Data: shell/home/data.ts `useS3Buckets` (the Home S3 tile's own hook: a
+// quick poll while anything syncs, a slow one otherwise, re-read on
+// S3_BUCKETS_CHANGED_EVENT) and `refreshS3Buckets`. A row's sync state is
+// platform/lib/remote-sync.ts. Search is the Home search's bucket group
+// (apps/explorer/RemoteHitsGroup.tsx) on its own.
+import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { Search } from "lucide-react";
+import { Button, buttonVariants } from "@platform/shadcn/ui/button";
+import { Badge } from "@platform/shadcn/ui/badge";
+import { formatMtimeFull, formatSize, timeAgo } from "@platform/lib/format";
+import { useDocumentTitle } from "@platform/lib/hooks";
+import { navigate, navigateUrl, spaLinkProps } from "@platform/lib/router";
+import { notify } from "@platform/lib/notifications";
+import { useCanvasesFlag } from "@platform/lib/canvases-flag";
+import { REMOTE_HOME, RemoteApiError, type RemoteBucket, type RemoteBucketsResult } from "@platform/lib/remote";
+import { remoteSync, type RemoteSyncKind } from "@platform/lib/remote-sync";
+import { BreadcrumbBar } from "@apps/explorer/Breadcrumb";
+import { RemoteErrorBody } from "@apps/explorer/RemoteView";
+import { RemoteHitsGroup, remoteHighlightTerm, useRemoteHits } from "@apps/explorer/RemoteHitsGroup";
+import { MIN_QUERY_CHARS } from "@apps/explorer/lib/home-search";
+import { useRankedSearchEnabled } from "@apps/explorer/lib/ranked-search-pref";
+import { ENV_NAMES, isWorkbenchEnv } from "@apps/canvases/api";
+import { refreshS3Buckets, useS3Buckets } from "./home/data";
+
+/** Where signing in to Fused happens (the Canvases page; the Home Canvases
+ *  tile's "Sign in to Fused" link goes there too). */
+const SIGN_IN_URL = "/canvases";
+const DASH = "–";
+const LIST_ID = "s3-home-hits";
+
+function envLabel(env: string | null | undefined): string | null {
+  if (!env) return null;
+  return isWorkbenchEnv(env) ? ENV_NAMES[env].tag : env;
+}
+
+function plural(n: number, one: string, many: string): string {
+  return `${n.toLocaleString()} ${n === 1 ? one : many}`;
+}
+
+// -- pieces ---------------------------------------------------------------------
+
+/** The state's marker. Shape differs per state (filled dot, spinner, ring,
+ *  square, hollow square) so the state never rests on colour alone; the
+ *  label beside it says it in words. */
+const MARK: Record<RemoteSyncKind, string> = {
+  current: "rounded-full bg-[var(--success)]",
+  syncing: "rounded-full border-2 border-[var(--fg-muted)] border-t-transparent animate-spin",
+  indexing: "rounded-full border-2 border-[var(--series-1)]",
+  behind: "rounded-[2px] bg-[var(--warning)]",
+  absent: "rounded-[2px] border-2 border-[var(--fg-muted)]",
+};
+
+function SyncMark({ kind }: { kind: RemoteSyncKind }) {
+  return <span aria-hidden="true" className={"inline-block size-2.5 shrink-0 box-border " + MARK[kind]} />;
+}
+
+function Card({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="metadata-stack">
+      <div className="metadata-card">
+        <p className="m-0 font-medium">{title}</p>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function Totals({ data }: { data: RemoteBucketsResult }) {
+  const size = formatSize(data.bytes ?? null);
+  const store = formatSize(data.store_bytes ?? null);
+  const items: [string, string, string?][] = [
+    ["Files", typeof data.rows === "number" ? data.rows.toLocaleString() : DASH],
+    ["Total size", size || DASH],
+    ["Index on this Mac", store || DASH],
+    ["Last check", timeAgo(data.checked_at) ?? DASH, formatMtimeFull(data.checked_at ?? null) || undefined],
+  ];
+  return (
+    <dl className="m-0 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-4">
+      {items.map(([label, value, title]) => (
+        <div key={label} className="flex min-w-0 flex-col gap-1 bg-background px-5 py-4">
+          <dt className="text-xs text-muted-foreground">{label}</dt>
+          <dd className="m-0 truncate text-xl font-semibold tabular-nums" title={title}>
+            {value}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+const TH = "px-3 py-2.5 text-xs font-medium text-muted-foreground whitespace-nowrap";
+const TD = "px-3 py-3.5 align-top";
+
+function BucketRow({ b, busy, onRetry }: { b: RemoteBucket; busy: boolean; onRetry: () => void }) {
+  const sync = remoteSync(b);
+  const link = sync.open ? spaLinkProps(b.url, { isDir: true }) : null;
+  const size = formatSize(b.bytes ?? null);
+  const changed = timeAgo(b.newest ?? null);
+  return (
+    <tr className="border-t border-border">
+      <td className={TD + " pl-5"}>
+        {link ? (
+          <a href={link.href} onClick={link.onClick} className="font-medium text-foreground no-underline hover:underline" title={b.url}>
+            {b.bucket}
+          </a>
+        ) : (
+          <span className="font-medium text-muted-foreground" title={b.url}>
+            {b.bucket}
+          </span>
+        )}
+        <div className="mt-0.5 text-xs text-muted-foreground">
+          {b.prefix ? <span className="font-mono">{b.prefix}</span> : "Whole bucket"}
+        </div>
+      </td>
+      <td className={TD}>
+        {b.is_public ? (
+          <Badge variant="outline" title="A public bucket: anyone can read it">
+            Public
+          </Badge>
+        ) : (
+          <Badge variant="secondary" title="Readable by your Fused team">
+            Team
+          </Badge>
+        )}
+      </td>
+      <td className={TD + " text-right tabular-nums" + (sync.counts ? "" : " text-muted-foreground")}>
+        {sync.counts ? b.rows.toLocaleString() : DASH}
+      </td>
+      <td className={TD + " text-right tabular-nums whitespace-nowrap" + (sync.counts && size ? "" : " text-muted-foreground")}>
+        {sync.counts && size ? size : DASH}
+      </td>
+      <td className={TD}>
+        <div className="flex items-center gap-2 font-medium">
+          <SyncMark kind={sync.kind} />
+          {sync.label}
+        </div>
+        {sync.detail && <div className="mt-0.5 max-w-[22rem] text-xs text-muted-foreground">{sync.detail}</div>}
+      </td>
+      <td
+        className={TD + " whitespace-nowrap" + (sync.counts && changed ? "" : " text-muted-foreground")}
+        title={sync.counts ? formatMtimeFull(b.newest ?? null) || undefined : undefined}
+      >
+        {sync.counts && changed ? changed : DASH}
+      </td>
+      <td className={TD + " pr-5 text-right whitespace-nowrap"}>
+        <div className="inline-flex items-center gap-1">
+          {sync.retry && (
+            <Button size="sm" variant="ghost" disabled={busy} onClick={onRetry}>
+              Retry
+            </Button>
+          )}
+          {link && (
+            <a href={link.href} onClick={link.onClick} className={buttonVariants({ size: "sm", variant: "ghost" })}>
+              Open
+            </a>
+          )}
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+function BucketTable({ buckets, busy, onRetry }: { buckets: RemoteBucket[]; busy: boolean; onRetry: () => void }) {
+  return (
+    // Sideways scroll inside its own box on a narrow window: the page frame
+    // around it never widens.
+    <div className="overflow-x-auto rounded-lg border border-border">
+      <table className="w-full min-w-[860px] border-collapse text-sm">
+        <thead>
+          <tr className="bg-muted/50 text-left">
+            <th className={TH + " pl-5"}>Bucket</th>
+            <th className={TH}>Access</th>
+            <th className={TH + " text-right"}>Files</th>
+            <th className={TH + " text-right"}>Size</th>
+            <th className={TH}>Sync</th>
+            <th className={TH}>Last change</th>
+            <th className={TH + " pr-5"}>
+              <span className="sr-only">Actions</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {buckets.map((b) => (
+            <BucketRow key={b.id} b={b} busy={busy} onRetry={onRetry} />
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// -- search -------------------------------------------------------------------
+
+/** The search box's answer: the Home search's "S3" group (useRemoteHits +
+ *  RemoteHitsGroup), on its own in its own listbox. */
+function SearchResults({
+  query,
+  remote,
+  current,
+  onHover,
+}: {
+  query: string;
+  remote: ReturnType<typeof useRemoteHits>;
+  current: number | null;
+  onHover: (row: number) => void;
+}) {
+  const trimmed = query.trim();
+  if (trimmed.length < MIN_QUERY_CHARS) {
+    return <p className="m-0 text-sm text-muted-foreground">Type at least {MIN_QUERY_CHARS} characters to search.</p>;
+  }
+  if (remote.hits.length === 0) {
+    return (
+      <p className="m-0 text-sm text-muted-foreground" role="status">
+        {remote.settled ? "No matches in your buckets." : "Searching…"}
+      </p>
+    );
+  }
+  return (
+    <ul className="fh-results" role="listbox" id={LIST_ID} aria-label="Matches in your buckets">
+      <RemoteHitsGroup
+        remote={remote}
+        query={remoteHighlightTerm(trimmed)}
+        rowOffset={0}
+        current={current}
+        onHover={onHover}
+      />
+    </ul>
+  );
+}
+
+// -- the page -----------------------------------------------------------------
+
+function S3HomeBody() {
+  const on = useCanvasesFlag();
+  const { data, error, retry } = useS3Buckets();
+  const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState("");
+  const [highlight, setHighlight] = useState<number | null>(null);
+  const ranked = useRankedSearchEnabled();
+  const trimmed = query.trim();
+  const remote = useRemoteHits(query, trimmed.length >= MIN_QUERY_CHARS, ranked, on);
+  const rows = remote.shown.length;
+  const current = highlight !== null && highlight < rows ? highlight : null;
+
+  const refreshAll = () => {
+    setBusy(true);
+    refreshS3Buckets().then(
+      () => setBusy(false),
+      (err: Error) => {
+        setBusy(false);
+        notify({ title: `Could not refresh S3: ${err.message || "the request failed"}`, tone: "error" });
+      },
+    );
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!rows) return;
+      e.preventDefault();
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      setHighlight(current === null ? (step > 0 ? 0 : rows - 1) : (current + step + rows) % rows);
+    } else if (e.key === "Enter") {
+      // Only bucket rows here, so a bare Enter opens the first one.
+      const hit = remote.shown[current ?? 0];
+      if (!hit || remote.held) return;
+      e.preventDefault();
+      navigate(hit.url, { isDir: hit.is_dir });
+    } else if (e.key === "Escape" && query) {
+      e.preventDefault();
+      setQuery("");
+      setHighlight(null);
+    }
+  };
+
+  // Switch off: the route answers 403 `disabled`. The flag reads off until its
+  // first read lands, so the off card waits for the list to fail too — a page
+  // opened with the switch on never flashes it.
+  if (error && !data) {
+    return on ? (
+      <Card title="Could not read your S3 buckets">
+        <p className="m-0 pt-1 text-sm text-muted-foreground">{error}</p>
+        <div className="flex gap-2 pt-3">
+          <Button size="sm" variant="outline" onClick={retry}>
+            Retry
+          </Button>
+        </div>
+      </Card>
+    ) : (
+      <RemoteErrorBody error={new RemoteApiError("disabled", "")} />
+    );
+  }
+  if (!data) {
+    return (
+      <div className="preview-body">
+        <div className="preview-resolving">
+          <span className="mode-icon-spinner" />
+          Loading…
+        </div>
+      </div>
+    );
+  }
+  if (!data.signed_in) {
+    return (
+      <Card title="Sign in to Fused to browse S3">
+        <p className="m-0 pt-1 text-sm text-muted-foreground">
+          The buckets your Fused account can read are indexed here once you are signed in.
+        </p>
+        <div className="flex gap-2 pt-3">
+          <Button size="sm" variant="outline" onClick={() => void navigateUrl(SIGN_IN_URL)}>
+            Sign in to Fused
+          </Button>
+        </div>
+      </Card>
+    );
+  }
+  if (!data.buckets.length) {
+    return data.error ? (
+      <Card title="Could not read your S3 buckets">
+        <p className="m-0 pt-1 text-sm text-muted-foreground">{data.error}</p>
+        <div className="flex gap-2 pt-3">
+          <Button size="sm" variant="outline" disabled={busy} onClick={refreshAll}>
+            Retry
+          </Button>
+        </div>
+      </Card>
+    ) : (
+      <Card title="No S3 buckets are indexed for you yet">
+        <p className="m-0 pt-1 text-sm text-muted-foreground">
+          Buckets are added by a Fused admin. Checked every 15 minutes.
+        </p>
+        <div className="flex gap-2 pt-3">
+          <Button size="sm" variant="outline" disabled={busy} onClick={refreshAll}>
+            {busy ? "Checking…" : "Check now"}
+          </Button>
+        </div>
+      </Card>
+    );
+  }
+
+  const env = envLabel(data.env);
+  const n = data.buckets.length;
+  return (
+    <div className="flex flex-col gap-6">
+      <header className="flex flex-wrap items-center gap-4">
+        <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-1">
+          <h1 className="m-0 text-2xl font-semibold tracking-tight">S3</h1>
+          <p className="m-0 text-sm text-muted-foreground">
+            {plural(n, "bucket", "buckets")} indexed for your account{env ? ` on ${env}` : ""}
+          </p>
+        </div>
+        <div className="files-search min-w-0 flex-[1_1_280px] sm:max-w-[360px]">
+          <span className="files-search-icon">
+            <Search size={16} />
+          </span>
+          <input
+            type="search"
+            className="files-search-input"
+            placeholder="Search all buckets"
+            aria-label="Search all buckets"
+            role="combobox"
+            aria-expanded={rows > 0}
+            aria-controls={LIST_ID}
+            aria-activedescendant={current !== null ? "fh-row-" + current : undefined}
+            autoComplete="off"
+            spellCheck={false}
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setHighlight(null);
+            }}
+            onKeyDown={onKeyDown}
+          />
+        </div>
+        <Button size="lg" variant="outline" disabled={busy} onClick={refreshAll}>
+          {busy ? "Refreshing…" : "Refresh all"}
+        </Button>
+      </header>
+
+      {/* A check that failed for no one bucket (a bucket's own failure is
+          already on its row). */}
+      {data.error && !data.buckets.some((b) => b.error === data.error) && (
+        <p className="m-0 text-sm text-muted-foreground" role="status">
+          {`The last check did not finish: ${data.error}`}
+        </p>
+      )}
+
+      {trimmed ? (
+        <SearchResults query={query} remote={remote} current={current} onHover={setHighlight} />
+      ) : (
+        <>
+          <Totals data={data} />
+          <BucketTable buckets={data.buckets} busy={busy} onRetry={refreshAll} />
+          <p className="m-0 text-[13px] text-muted-foreground">
+            Buckets are added by a Fused admin. Checked every 15 minutes.
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
+export function S3Home({ home }: { home: string }) {
+  useDocumentTitle("S3");
+  return (
+    <div className="stat-split">
+      <div className="stat-main">
+        <BreadcrumbBar fsPath={REMOTE_HOME} home={home} renderedTitle="S3" />
+        <div id="content">
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <div className="mx-auto w-[min(1050px,calc(100%-48px))] py-8">
+              <S3HomeBody />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

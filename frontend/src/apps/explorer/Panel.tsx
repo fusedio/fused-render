@@ -29,7 +29,7 @@ import {
   type EmbedLoc,
 } from "@platform/lib/layout-codec";
 import type { Config } from "@platform/lib/api";
-import { parseRemoteLocation } from "@platform/lib/remote";
+import { REMOTE_HOME, parseRemoteLocation } from "@platform/lib/remote";
 import { SplitRightIcon, SplitDownIcon } from "@platform/ui/SplitIcons";
 import { MaximizeIcon, RestoreIcon } from "@platform/ui/MaximizeIcons";
 import PaneModeMenu from "@apps/explorer/PaneModeMenu";
@@ -198,11 +198,16 @@ function Pane({ node, ctx, first }: { node: LayoutLeaf; ctx: PaneCtx; first: boo
   };
   const remote = parseRemoteLocation(loc.path);
   if (remote) {
-    // An `s3://` location (platform/lib/remote.ts): `s3://bucket` › seg › …,
-    // each crumb its own prefix — the same crumbs the top bar draws.
+    // An `s3://` location (platform/lib/remote.ts): `S3` › bucket › seg › …,
+    // each crumb its own prefix and `S3` the S3 home (bare `s3://`) — the
+    // same crumbs the top bar draws.
     const segs = remote.key.split("/").filter((s) => s.length > 0);
+    addCrumb("S3", REMOTE_HOME, !remote.bucket, "s3");
     let at = `s3://${remote.bucket}/`;
-    addCrumb("s3://" + remote.bucket, at, segs.length === 0, "root");
+    if (remote.bucket) {
+      crumbs.push(<span key="sep-bucket" className="panel-crumb-sep">/</span>);
+      addCrumb(remote.bucket, at, segs.length === 0, "root");
+    }
     segs.forEach((seg, i) => {
       at += seg + "/";
       crumbs.push(<span key={"sep" + i} className="panel-crumb-sep">/</span>);

@@ -2,15 +2,13 @@
 // S3 files (the S3 buckets indexed for the signed-in account, one row per
 // index). Rows open the entry in the explorer, the same as clicking it in a
 // listing.
-import { useEffect, useRef, useState } from "react";
 import { formatSize, timeAgo } from "@platform/lib/format";
 import { spaLinkProps } from "@platform/lib/router";
 import { iconForEntry } from "@platform/ui/FileIcons";
 import type { FsEntry } from "@platform/lib/api";
-import { remoteSyncNow, type RemoteBucket } from "@platform/lib/remote";
-import { notify } from "@platform/lib/notifications";
+import { REMOTE_HOME, type RemoteBucket } from "@platform/lib/remote";
 import { useCanvasesFeature } from "@apps/canvases/feature-flag";
-import { S3_BUCKETS_CHANGED_EVENT, useHomeDirListing, useS3Buckets } from "../data";
+import { useHomeDirListing, useS3Buckets } from "../data";
 import { useHome } from "@platform/lib/home-path";
 import { itemCapacity, type Widget } from "../layout";
 import { EmptyLine, ErrorLine, ItemIcons, ItemList, ListSkeleton, type WidgetItem } from "./bits";
@@ -21,6 +19,10 @@ const joinPath = (dir: string, name: string) => dir.replace(/\/+$/, "") + "/" + 
 export function filesSeeAll(home: string): string | undefined {
   return home ? spaLinkProps(home, { isDir: true }).href : undefined;
 }
+
+/** The S3 tile's "See all": the S3 home page (every index, its sync state
+    and Refresh all), the explorer's bare `s3://` location. */
+export const S3_SEE_ALL = spaLinkProps(REMOTE_HOME, { isDir: true }).href;
 
 function localItem(dir: string, e: FsEntry): WidgetItem {
   const path = joinPath(dir, e.name);
@@ -98,40 +100,5 @@ function S3Body({ widget }: { widget: Widget }) {
   if (!data.buckets.length) {
     return data.error ? <ErrorLine message={data.error} onRetry={retry} /> : <EmptyLine>No S3 buckets are indexed for you yet.</EmptyLine>;
   }
-  return <Items widget={widget} items={data.buckets.map(bucketItem)} />;
-}
-
-/** How long after "refresh now" to re-read the list: long enough for the
-    server to have marked the buckets it is syncing. */
-const REFRESH_RELOAD_MS = 1500;
-
-/** The S3 tile's header action (where "See all" sits on other tiles): ask the
-    server to re-sync the bucket indexes now, then re-read the list. Nothing
-    with Fused Workbench off, like the body. */
-export function S3RefreshButton() {
-  const on = useCanvasesFeature();
-  const [busy, setBusy] = useState(false);
-  const timer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-  if (!on) return null;
-  const refresh = () => {
-    setBusy(true);
-    remoteSyncNow().then(
-      () => {
-        timer.current = window.setTimeout(() => {
-          setBusy(false);
-          window.dispatchEvent(new Event(S3_BUCKETS_CHANGED_EVENT));
-        }, REFRESH_RELOAD_MS);
-      },
-      (err: Error) => {
-        setBusy(false);
-        notify({ title: `Could not refresh S3: ${err.message || "the request failed"}`, tone: "error" });
-      },
-    );
-  };
-  return (
-    <button type="button" className="hw-btn" disabled={busy} title="Check for new and updated S3 buckets now" onClick={refresh}>
-      {busy ? "Refreshing…" : "Refresh"}
-    </button>
-  );
+  return <Items widget={widget} items={data.buckets.map(bucketItem)} moreHref={S3_SEE_ALL} />;
 }

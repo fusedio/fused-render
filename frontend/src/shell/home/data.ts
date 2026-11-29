@@ -22,7 +22,7 @@ import {
   type WorkbenchEnv,
 } from "@apps/canvases/api";
 import { listDir, type FsEntry } from "@platform/lib/api";
-import { remoteBuckets, type RemoteBucketsResult } from "@platform/lib/remote";
+import { remoteBuckets, remoteSyncNow, type RemoteBucketsResult } from "@platform/lib/remote";
 import type { AppsSort } from "./layout";
 import { MAX_ROW } from "./strip";
 import { isDraftTask, sortForList } from "../tasks-lib";
@@ -281,8 +281,27 @@ export function useHomeDirListing(dir: string): AsyncState<FsEntry[]> {
   });
 }
 
-/** Fired to re-read the S3 bucket list now (the widget's Refresh). */
+/** Fired to re-read the S3 bucket list now (the S3 page's Refresh all). */
 export const S3_BUCKETS_CHANGED_EVENT = "fused:s3-buckets-changed";
+
+/** How long after "sync now" to re-read the list: long enough for the
+    server to have marked the buckets it is syncing. */
+const S3_REFRESH_RELOAD_MS = 1500;
+
+/** "Refresh now": ask the server to re-sync every index, then re-read the
+    list (every `useS3Buckets` hears it). Resolves once the re-read is asked
+    for; rejects with the server's error when the sync could not start. */
+export function refreshS3Buckets(): Promise<void> {
+  return remoteSyncNow().then(
+    () =>
+      new Promise<void>((resolve) =>
+        window.setTimeout(() => {
+          window.dispatchEvent(new Event(S3_BUCKETS_CHANGED_EVENT));
+          resolve();
+        }, S3_REFRESH_RELOAD_MS),
+      ),
+  );
+}
 
 const loadS3Buckets = shared(() => remoteBuckets());
 

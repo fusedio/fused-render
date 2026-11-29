@@ -58,6 +58,9 @@ export interface RemoteHits {
   /** `hits` answer an EARLIER query; the answer for this one is in flight.
    *  Held on screen (dimmed) rather than blanked, the way local rows are. */
   held: boolean;
+  /** The answer on screen is THIS query's (in this order): an empty `hits`
+   *  then means no match, not "still asking". */
+  settled: boolean;
   showMore: () => void;
 }
 
@@ -135,10 +138,12 @@ export function useRemoteHits(
   const hits = live ? answer.hits : NO_HITS;
   const answered = answer?.query ?? null;
   const shown = expandedFor !== null && expandedFor === answered ? hits : hits.slice(0, REMOTE_GROUP_CAP);
+  const held = live && (answer.query !== query || answer.ranked !== ranked);
   return {
     hits,
     shown,
-    held: live && (answer.query !== query || answer.ranked !== ranked),
+    held,
+    settled: live && !held,
     showMore: () => setExpandedFor(answered),
   };
 }

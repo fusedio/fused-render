@@ -4,6 +4,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { useIndexStatus } from "@platform/lib/index-status";
+import { useCanvasesFlag } from "@platform/lib/canvases-flag";
 import { FilesSearch } from "@apps/explorer/FilesHome";
 import type { WidgetSize } from "../layout";
 import { replaceSearch } from "@platform/lib/router";
@@ -57,6 +58,8 @@ export function useSearchHost(home: string): SearchHost {
 export function SearchWidget({ edit, size }: { edit: boolean; size: WidgetSize }) {
   const host = useContext(SearchHostContext);
   const setSearching = host?.setSearching;
+  // FilesSearch's "All S3" rides the same switch; the stand-in mirrors it.
+  const s3 = useCanvasesFlag();
   // A box that goes away mid-query must not leave Home stuck in takeover.
   useEffect(() => () => setSearching?.(false), [setSearching]);
   if (edit || !host) {
@@ -73,6 +76,12 @@ export function SearchWidget({ edit, size }: { edit: boolean; size: WidgetSize }
             {size !== "1x1" && (
               <span className="files-hero-cta files-search-allfiles">
                 All files
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+              </span>
+            )}
+            {size !== "1x1" && s3 && (
+              <span className="files-hero-cta files-search-allfiles">
+                All S3
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
               </span>
             )}

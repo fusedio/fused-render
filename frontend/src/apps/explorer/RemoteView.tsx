@@ -127,7 +127,10 @@ function asPrefix(url: string): string {
 
 // -- error body ---------------------------------------------------------------
 
-function RemoteErrorBody({ error, onRetry }: { error: RemoteApiError; onRetry?: () => void }) {
+/** The explanation card for a refused remote route, by its code. Exported for
+ *  the S3 home page (shell/S3Home.tsx), whose switch-off state is this card's
+ *  `disabled` one. */
+export function RemoteErrorBody({ error, onRetry }: { error: RemoteApiError; onRetry?: () => void }) {
   let title: string;
   let detail: string | null = null;
   let action: ReactNode = null;
