@@ -740,9 +740,10 @@ export default function WorkspaceHost({
   // A NEW TAB (WS-42, the strip's + and ⌘T): its search page at the end,
   // shown — never matched to an open one (several may stand at once), so
   // not through the open rules.
-  const newTab = () => {
+  const newTab = (): boolean => {
     const t = addTab(NEW_TAB_URL);
     activate(t.id, "push");
+    return true;
   };
 
   // What a new tab's page lists to switch to: every other tab, plain data.

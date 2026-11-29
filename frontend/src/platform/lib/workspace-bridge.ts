@@ -89,8 +89,10 @@ export interface WorkspaceHostApi {
    *  `terminalDockStore`; plain data only). */
   canRunInTerminal?(): boolean;
   openTerminal?(req: { cwd?: string; command?: string; execute?: boolean }): void;
-  /** A NEW TAB (WS-42): the strip's +, ⌘T. Opened at the end and shown. */
-  newTab?(): void;
+  /** A NEW TAB (WS-42): the strip's +, ⌘T. Opened at the end and shown.
+   *  True when one opened (false: no host layout is mounted — the setup
+   *  wizard owns the window — so ⌘T falls through). */
+  newTab?(): boolean;
   /** Every open tab but `from`'s own, in strip order. */
   openTabs?(from: Window): WsOpenTab[];
   /** A new tab's "Switch to tab": tab `id` is shown and the new tab `from`
@@ -151,7 +153,7 @@ export function bootWorkspaceHost(fallback: (url: string) => void): void {
     askClaude: (file, prompt, opts) => impl?.askClaude?.(file, prompt, opts),
     canRunInTerminal: () => impl?.canRunInTerminal?.() ?? false,
     openTerminal: (req) => impl?.openTerminal?.(req),
-    newTab: () => impl?.newTab?.(),
+    newTab: () => impl?.newTab?.() ?? false,
     openTabs: (from) => impl?.openTabs?.(from) ?? [],
     switchToTab: (from, id) => impl?.switchToTab?.(from, id),
     openClaudeHome: () => impl?.openClaudeHome?.(),
@@ -251,11 +253,11 @@ export function installWorkspaceNewTabKey(): void {
     "keydown",
     (e) => {
       if (e.isComposing || e.repeat || e.shiftKey || e.altKey || !isMod(e) || e.key.toLowerCase() !== "t") return;
-      const host = workspaceHost();
-      if (!host?.newTab) return;
+      // Taken only when a tab opened: with no host layout mounted (the setup
+      // wizard owns the window) the chord falls through untouched.
+      if (workspaceHost()?.newTab?.() !== true) return;
       e.preventDefault();
       e.stopPropagation();
-      host.newTab();
     },
     true,
   );
