@@ -1774,6 +1774,40 @@ def test_a_session_keeps_its_row_with_every_entry_cancelled(client,
     assert task["messages"][0]["state"] == "cancelled"
 
 
+def test_a_cancelled_message_does_not_date_the_row(client, projects_dir):
+    """The usage-limit comeback, called off: the chat booked "Continue after
+    usage limit" at the reset, the reader carried on before it, and the entry was
+    cancelled with its due time still ahead. That due time is a plan nobody
+    holds — the row's clock is the run that happened, not a future it does not
+    have (the row read "in 2h" and sank to the bottom of the List). Three of
+    them, because three are enough to fill the row's message window."""
+    _write_transcript(projects_dir, "sess-a", "/p", [_user("hi", T9)])
+    _seed_schedule([
+        _entry(f"e{n}", "Your usage limit has reset.", T12,
+               title="Continue after usage limit", state=schedule.CANCELLED,
+               claude_session_id="sess-a")
+        for n in (1, 2, 3)])
+    task = _by_key(client)["sess-a"]
+    assert [m["state"] for m in task["messages"]] == ["cancelled"] * 3
+    assert task["status"] == "done"
+    assert task["last_active"] == tasks_store.epoch(T9)
+    assert task["next_run"] == 0.0
+
+
+def test_a_pending_message_still_dates_the_row_past_a_cancelled_one(
+        client, projects_dir):
+    """…and only the dead ones are passed over: a message still due surfaces
+    the row at its due time, whatever was cancelled after it."""
+    _write_transcript(projects_dir, "sess-a", "/p", [_user("hi", T9)])
+    _seed_schedule([
+        _entry("e1", "still coming", T12, claude_session_id="sess-a"),
+        _entry("e2", "called off", "2026-08-16T15:00:00Z",
+               state=schedule.CANCELLED, claude_session_id="sess-a"),
+    ])
+    task = _by_key(client)["sess-a"]
+    assert task["last_active"] == tasks_store.epoch(T12)
+
+
 def test_a_session_with_one_cancelled_and_one_pending_entry_is_upcoming(
         client, tmp_path):
     """Two messages scheduled into the same conversation, one of them deleted.
