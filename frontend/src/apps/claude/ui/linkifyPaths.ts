@@ -197,11 +197,25 @@ export async function linkifyPaths(
       admitted.add(abs);
     }
   }
+  // A markdown link whose href is an S3 address (`[x](s3://…)`, `<s3://…>`):
+  // the href as written, then percent-decoded (a model may spell a space
+  // `%20`); the first the index confirms wins. Relies on the sanitizer
+  // keeping an `s3:` href, which DOMPurify's default allow-list does.
+  const remoteAnchors: { el: LinkTarget; urls: string[] }[] = [];
   if (remote) {
     for (const el of Array.from(root.querySelectorAll("a[href]"))) {
       const href = el.getAttribute?.("href") ?? "";
-      const url = /^s3:\/\//i.test(href) ? remoteCodeCandidate(href) : null;
-      if (url && admitRemote(url)) remoteCodes.set(url, [...(remoteCodes.get(url) ?? []), el]);
+      if (!/^s3:\/\//i.test(href)) continue;
+      let decoded = href;
+      try {
+        decoded = decodeURIComponent(href);
+      } catch {
+        /* not percent-encoded text: the href as written */
+      }
+      const urls = Array.from(
+        new Set([remoteCodeCandidate(href), remoteCodeCandidate(decoded)].filter((u): u is string => !!u)),
+      );
+      if (urls.length && admitRemote(urls[0]!)) remoteAnchors.push({ el, urls });
     }
   }
   for (const node of proseTexts(root)) {
@@ -232,7 +246,11 @@ export async function linkifyPaths(
   let marked = 0;
   const confirmed: ProseHit[] = [];
   const unique = new Set([...byPath.keys(), ...proseByPath.keys()]);
-  const remoteUrls = new Set([...remoteCodes.keys(), ...remoteProse.flatMap((g) => g.candidates.map((c) => c.url))]);
+  const remoteUrls = new Set([
+    ...remoteCodes.keys(),
+    ...remoteAnchors.flatMap((a) => a.urls),
+    ...remoteProse.flatMap((g) => g.candidates.map((c) => c.url)),
+  ]);
   const remoteHits = new Map<string, RemoteLinkHit>();
   await Promise.all([
     ...Array.from(unique, async (abs) => {
@@ -254,15 +272,17 @@ export async function linkifyPaths(
     const hit = remoteHits.get(url);
     if (!hit) continue;
     for (const el of els) {
-      if (el.getAttribute && el.closest("a") === el) {
-        // A markdown link: keep it a link, now to the explorer.
-        el.setAttribute("href", remoteLinkHref(hit.url));
-        for (const [k, v] of Object.entries(remoteAttrs(hit))) el.setAttribute(k, v);
-      } else {
-        markTarget(el, remoteAttrs(hit));
-      }
+      markTarget(el, remoteAttrs(hit));
       marked += 1;
     }
+  }
+  for (const { el, urls } of remoteAnchors) {
+    const hit = urls.map((u) => remoteHits.get(u)).find(Boolean);
+    if (!hit) continue;
+    // Stays a link (its own look), now to the explorer.
+    el.setAttribute("href", remoteLinkHref(hit.url));
+    for (const [k, v] of Object.entries(remoteAttrs(hit))) el.setAttribute(k, v);
+    marked += 1;
   }
   for (const g of remoteProse) {
     const best = g.candidates.find((c) => remoteHits.has(c.url));

@@ -336,3 +336,26 @@ test("s3: a markdown link to an address the index holds now points at the explor
   expect(attrs["data-s3-dir"]).toBe("1");
   expect(attrs.href).toBe("/explorer/view/s3%3A/demo-bucket/census");
 });
+
+test("s3: a markdown link's percent-encoded href is checked decoded too; unknown links are left alone", async () => {
+  const anchor = (href: string) => {
+    const attrs: Record<string, string> = { href };
+    const a: LinkTarget = {
+      textContent: "x",
+      closest: (sel: string) => (sel === "a" ? a : null),
+      classList: { add: () => {} },
+      setAttribute: (k, v) => void (attrs[k] = v),
+      getAttribute: (k) => attrs[k] ?? null,
+    };
+    return { a, attrs };
+  };
+  const enc = anchor("s3://demo-bucket/my%20file.csv");
+  const gone = anchor("s3://demo-bucket/nope.csv");
+  const web = anchor("https://example.com/x");
+  const { asked, remote } = indexed({ "s3://demo-bucket/my file.csv": false });
+  expect(await linkifyPaths(rootOf([], [enc.a, gone.a, web.a]), { remote })).toBe(1);
+  expect(enc.attrs["data-s3"]).toBe("s3://demo-bucket/my file.csv");
+  expect(gone.attrs).toEqual({ href: "s3://demo-bucket/nope.csv" });
+  expect(web.attrs).toEqual({ href: "https://example.com/x" });
+  expect(asked.sort()).toEqual(["s3://demo-bucket/my file.csv", "s3://demo-bucket/my%20file.csv", "s3://demo-bucket/nope.csv"]);
+});
