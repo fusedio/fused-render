@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Prefs } from "@platform/lib/api";
 import {
+  parentOff,
   GROUPS,
   NAV_SECTIONS,
   SETTINGS,
@@ -103,6 +104,19 @@ describe("visibility", () => {
     // …but search still finds them.
     const pool = searchableSettings(ctx());
     expect(searchSettings(pool, "retention").map((e) => e.id)).toEqual(["call-retention"]);
+  });
+
+  test("Rail clicks show popups is drawn only under Tabs and side panel, while that is on (WS-41)", () => {
+    const ids = (prefs: Partial<Prefs>) => sectionsOf(visibleSettings(ctx({}, prefs)), "features")[0].entries.map((e) => e.id as string);
+    expect(ids({})).not.toContain("workspace-rail-cards");
+    expect(ids({ workspace_tabs: { enabled: false } })).not.toContain("workspace-rail-cards");
+    const on = ids({ workspace_tabs: { enabled: true } });
+    expect(on.indexOf("workspace-rail-cards")).toBe(on.indexOf("workspace-tabs") + 1);
+    // …but search still finds it, and says which switch it waits for.
+    const row = searchSettings(searchableSettings(ctx()), "rail clicks").find((e) => e.id === "workspace-rail-cards")!;
+    expect(row).toBeDefined();
+    expect(parentOff(row, { workspace_tabs: { enabled: false } } as Prefs)).toBe("Tabs and side panel");
+    expect(parentOff(row, { workspace_tabs: { enabled: true } } as Prefs)).toBeNull();
   });
 
   test("the rail's own switches are top-level rows: the rail, favourites and the shared header are always on", () => {
@@ -214,7 +228,7 @@ describe("visibility", () => {
     const on = ctx({}, { chromium_windows: { available: true, enabled: false } } as unknown as Partial<Prefs>);
     const secs = sectionsOf(visibleSettings(on), "features");
     expect(secs.map((s) => s.section)).toEqual(["Other"]);
-    expect(secs[0].entries.map((e) => e.id)).toEqual(["rail-extras", "left-rail-peek", "workspace-tabs", "workspace-rail-cards", "experts", "chromium-windows"]);
+    expect(secs[0].entries.map((e) => e.id)).toEqual(["rail-extras", "left-rail-peek", "workspace-tabs", "experts", "chromium-windows"]);
     // Without the capability the Chromium row is simply missing.
     expect(sectionsOf(visibleSettings(ctx()), "features").map((s) => s.section)).toEqual(["Other"]);
   });

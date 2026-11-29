@@ -13688,7 +13688,8 @@ nothing here exists and nothing changes.
 - **WS-41 Rail clicks keep their popups.** A second switch
   (`workspace_rail_cards_enabled`, "Rail clicks show popups", default off;
   `/api/config` carries it with the tabs flag, the window reloads when it
-  changes, and with tabs off it changes nothing). On, the rail does not
+  changes, and with tabs off it changes nothing). Settings draws its row
+  under "Tabs and side panel", only while that is on. On, the rail does not
   drive the panel: every click, hover and pin on it is what it is on a page
   without tabs. A list ring, the Tasks, Bots, Git and mode doors and the +
   show their card, held by a press and pinnable by its button or a drag of
