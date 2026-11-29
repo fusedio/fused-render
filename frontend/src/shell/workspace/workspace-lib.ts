@@ -18,6 +18,9 @@ import type { RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import type { WorkbenchEnv } from "@apps/canvases/api";
 
 export const HOME_URL = "/home";
+/** A NEW TAB's page (SPEC §56 WS-42): the search a tab opened by the strip's
+ *  + (or ⌘T) shows until something is picked in it. */
+export const NEW_TAB_URL = "/new-tab";
 export const TABS_PARAM = "_tabs";
 export const RIGHT_PARAM = "_right";
 
@@ -99,6 +102,7 @@ const SHELL_ROUTES = new Set([
   "/claude-md",
   "/skills",
   "/install",
+  "/new-tab",
 ]);
 const SHELL_ROUTE_PREFIXES = [
   "/apps/",
@@ -203,6 +207,11 @@ export function normalizeOpenUrl(raw: string, base: string): NormalizedUrl | nul
   } catch {
     return null;
   }
+}
+
+/** Is `url` a new tab's page (WS-42)? */
+export function isNewTabUrl(url: string): boolean {
+  return splitUrl(url).path === NEW_TAB_URL;
 }
 
 /** What an open does (SPEC §56 WS-5). */
@@ -374,6 +383,7 @@ export type TabKind =
   | "tasks"
   | "bots"
   | "settings"
+  | "newtab"
   | "page";
 
 // The shell's own pages, by path: the name the page titles itself with (App's
@@ -396,6 +406,7 @@ const ROUTES: readonly (readonly [string, string, TabKind])[] = [
   ["/tasks", "Tasks", "tasks"],
   ["/bots", "Bots", "bots"],
   ["/bots/", "Bots", "bots"],
+  [NEW_TAB_URL, "New tab", "newtab"],
 ];
 
 function routeOf(path: string): readonly [string, string, TabKind] | undefined {
@@ -964,4 +975,19 @@ export function wheelScroll(deltaX: number, deltaY: number, deltaMode: number, o
   if (!overflows || deltaY === 0 || Math.abs(deltaY) <= Math.abs(deltaX)) return 0;
   const unit = deltaMode === 1 ? 32 : deltaMode === 2 ? 240 : 1;
   return deltaY * unit;
+}
+
+// ---- a new tab's "Switch to tab" rows (NewTab, WS-42) -------------------------
+
+/** The open tabs a new tab's query names, in strip order: every word of the
+ *  query in the tab's label (what the strip shows), case aside. Not another
+ *  new tab (nothing to switch to there); an empty query names none. */
+export function matchOpenTabs<T extends { label: string; url: string }>(tabs: readonly T[], query: string): T[] {
+  const words = query.trim().toLowerCase().split(/\s+/).filter((w) => w.length > 0);
+  if (!words.length) return [];
+  return tabs.filter((t) => {
+    if (isNewTabUrl(t.url)) return false;
+    const label = t.label.toLowerCase();
+    return words.every((w) => label.includes(w));
+  });
 }

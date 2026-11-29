@@ -8,6 +8,7 @@
 // (router.ts WS_ROLE's climbs, the runtime's params climb) always see it.
 import { useEffect, useRef } from "react";
 import { IS_EMBED, WS_ROLE, installNavSink, type WsRole } from "./router";
+import { isMod } from "./platform";
 
 /** WHAT A PAGE IN A TAB TELLS THE HOST'S RAIL (SPEC §56 WS-20): the rail it
  *  used to draw, as PLAIN DATA — no element and no function crosses a frame;
@@ -40,6 +41,17 @@ export const WS_ARM_BOOKMARK_EVENT = "fused:ws-arm-bookmark";
 /** The event the host dispatches on a canvas tab's window to select a node
  *  there (detail `{ udfName, sessionId?, tag }`). */
 export const WS_SELECT_NODE_EVENT = "fused:ws-select-node";
+
+/** An open tab, as a new tab's page lists it (SPEC §56 WS-42): plain data.
+ *  `kind` is the strip's (shell/workspace `TabKind`); `icon` the page's own. */
+export interface WsOpenTab {
+  id: string;
+  label: string;
+  url: string;
+  kind: string;
+  icon: string | null;
+  home: boolean;
+}
 
 export interface WorkspaceHostApi {
   /** Open a same-origin page by the open rules (shell/workspace
@@ -77,6 +89,16 @@ export interface WorkspaceHostApi {
    *  `terminalDockStore`; plain data only). */
   canRunInTerminal?(): boolean;
   openTerminal?(req: { cwd?: string; command?: string; execute?: boolean }): void;
+  /** A NEW TAB (WS-42): the strip's +, ⌘T. Opened at the end and shown. */
+  newTab?(): void;
+  /** Every open tab but `from`'s own, in strip order. */
+  openTabs?(from: Window): WsOpenTab[];
+  /** A new tab's "Switch to tab": tab `id` is shown and the new tab `from`
+   *  closes, one history step. */
+  switchToTab?(from: Window, id: string): void;
+  /** A new tab's new chat: what the rail's + opens — the Claude home, in the
+   *  panel, of the active tab's place (a new tab has none: the Fused folder). */
+  openClaudeHome?(): void;
 }
 
 /** What the mounted host registers: the API, plus what only the host's own
@@ -129,6 +151,10 @@ export function bootWorkspaceHost(fallback: (url: string) => void): void {
     askClaude: (file, prompt, opts) => impl?.askClaude?.(file, prompt, opts),
     canRunInTerminal: () => impl?.canRunInTerminal?.() ?? false,
     openTerminal: (req) => impl?.openTerminal?.(req),
+    newTab: () => impl?.newTab?.(),
+    openTabs: (from) => impl?.openTabs?.(from) ?? [],
+    switchToTab: (from, id) => impl?.switchToTab?.(from, id),
+    openClaudeHome: () => impl?.openClaudeHome?.(),
   };
 }
 
@@ -212,6 +238,27 @@ export function installWorkspaceFrameSink(onboardingPath: string): void {
     }
     return false;
   });
+}
+
+/** ⌘T OPENS A NEW TAB (WS-42) wherever the keyboard is in a workspace — the
+ *  host's own chrome or any of its frames, each its own document, so each
+ *  listens for itself (main.tsx, once, after the host is booted). Capture,
+ *  so a page's own key handling cannot swallow it. Nothing outside a
+ *  workspace: ⌘T stays whatever it was. */
+export function installWorkspaceNewTabKey(): void {
+  if (typeof document === "undefined" || (!hostOn && WS_ROLE === null)) return;
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.isComposing || e.repeat || e.shiftKey || e.altKey || !isMod(e) || e.key.toLowerCase() !== "t") return;
+      const host = workspaceHost();
+      if (!host?.newTab) return;
+      e.preventDefault();
+      e.stopPropagation();
+      host.newTab();
+    },
+    true,
+  );
 }
 
 /** A TAB FRAME BOOTING ON A COMPANION PANE (§56 WS-25): an old link or

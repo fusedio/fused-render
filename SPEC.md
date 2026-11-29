@@ -13706,3 +13706,18 @@ nothing here exists and nothing changes.
   the ring or door whose view the panel shows wears the open look (the +
   never does: it is the New task card's door, not the home's), the ⋮ has no
   Full screen, and the pull seam is not drawn.
+- **WS-42 New tab (D1516).** A + stands right after the last tab (icon
+  only, "New tab (⌘T)"); while the strip overflows it stays at the bar's
+  right end beside the ›, never scrolled away. A click, or ⌘T with the
+  keyboard anywhere in the window (the host or any of its frames), opens a
+  new tab at the end and shows it — a history entry like any open, never
+  matched to an open tab, so several may stand at once. Its page is
+  `/new-tab` ("New tab", the search icon): the Home card's file search, its
+  box focused. With the box empty it offers a new Claude chat (what the
+  rail's + opens: the Claude home in the panel, the Fused folder's, since a
+  new tab has no place) and Home's recent files. While a query is typed, the
+  open tabs whose label holds every word of it are listed above the results
+  with "Switch to tab": picking one shows that tab and closes the new tab,
+  one history step. A result or a recent file loads in the new tab itself,
+  whose own Back returns to the search. It closes like any tab. Outside a
+  workspace tab `/new-tab` is Home. Off, there is no + and ⌘T is untouched.
