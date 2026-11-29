@@ -42,11 +42,15 @@ export function PeekFrame({
   title,
   frameRef,
   onLoad,
+  noSide = false,
 }: {
   src: string;
   title: string;
   frameRef: MutableRefObject<HTMLIFrameElement | null>;
   onLoad: (inner: HTMLIFrameElement) => void;
+  /** The page never shows a side pane, whatever it hops to (router
+   *  `NO_SIDE_PANE`): the boundary wears `_fusedNoSidePane`. */
+  noSide?: boolean;
 }) {
   const onLoadRef = useRef(onLoad);
   onLoadRef.current = onLoad;
@@ -62,6 +66,7 @@ export function PeekFrame({
       // blank document for another on load builds twice otherwise).
       if (inner && inner.ownerDocument === d && inner.isConnected) return;
       w._fusedParamBoundary = true;
+      if (noSide) (w as Window & { _fusedNoSidePane?: boolean })._fusedNoSidePane = true;
       d.documentElement.style.cssText = "height:100%;color-scheme:" + getComputedStyle(outer).colorScheme;
       d.body.style.cssText = "margin:0;height:100%;overflow:hidden;background:transparent";
       const el = d.createElement("iframe");

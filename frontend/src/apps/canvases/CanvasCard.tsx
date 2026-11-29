@@ -178,6 +178,18 @@ function MarqueeTitle({ text, active }: { text: string; active: boolean }) {
   );
 }
 
+/** A card's outline while the first listing loads: same box, nothing in it. */
+export function CanvasCardSkeleton() {
+  return (
+    <div className="canvas-card is-skeleton">
+      <div className="canvas-card-thumb canvas-card-bone" />
+      <div className="canvas-card-body">
+        <span className="canvas-card-bone is-line" />
+      </div>
+    </div>
+  );
+}
+
 export interface CanvasCardProps {
   canvas: CanvasEntry;
   href: string;
@@ -187,6 +199,8 @@ export interface CanvasCardProps {
   loading: boolean;
   /** Another card (or the create form) is busy: clicks ignored. */
   disabled: boolean;
+  /** The last list check added this canvas: ring + "New" tag for a moment. */
+  isNew?: boolean;
   /** Favourite state; undefined hides the star (no id, or favourites unknown). */
   isFavourite: boolean | undefined;
   /** `<workbench origin>/canvas/<token>`, or null when there is no share token. */
@@ -203,6 +217,7 @@ export function CanvasCard({
   thumb,
   loading,
   disabled,
+  isNew = false,
   isFavourite,
   shareUrl,
   onOpen,
@@ -229,10 +244,16 @@ export function CanvasCard({
 
   return (
     <div
-      className={"canvas-card" + (hovered ? " is-hovered" : "") + (inert ? " is-inert" : "")}
+      className={
+        "canvas-card" +
+        (hovered ? " is-hovered" : "") +
+        (inert ? " is-inert" : "") +
+        (isNew ? " is-new" : "")
+      }
       onMouseOver={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
+      {isNew && <span className="canvas-card-new">New</span>}
       <a
         className="canvas-card-link"
         // Only a cloned canvas gets a real href: anything that follows one

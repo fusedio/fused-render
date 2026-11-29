@@ -22,18 +22,23 @@
 // (the hover's grace and the bridge read it) and a press there is a press
 // inside the card — it makes the card temp, and the frame then takes the
 // pointer. A frame that takes the keyboard on its own while a preview hands
-// it back (peek-frame `reclaimFocus`).
+// it back (peek-frame `reclaimFocus`). THE WHEEL AND THE FIRST PRESS STILL
+// REACH THE PAGE (frame-reach; owner, 2026-11-29): the wheel over a preview
+// scrolls the page under the pointer, and the press that makes the card temp
+// is replayed on what it was aimed at — the shield held over the frame until
+// that press is up (`data-pressing`), so its click is the card body's.
 //
 // THE HEAD: the pin (RailPinButton, the Git and mode cards'), the icon and
 // title, the Home card's ← Back and search box, and Open — the entry's Open
 // (the Home card's: what it shows), then the card goes. In a workspace host
 // only a favourite's card has the pin (SPEC §56 WS-28).
-import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent } from "react";
 import { ArrowLeft } from "lucide-react";
 import { NAV_EVENT, navigateUrl, urlForFsPath } from "@platform/lib/router";
 import { DoorCard } from "@shell/claude-rail/DoorCard";
 import { RailPinButton, useTempOutside } from "@shell/claude-rail/RailPin";
 import { FRAME_LINGER_MS, PeekFrame, usePeekFrameRules } from "@shell/claude-rail/peek-frame";
+import { forwardWheel, replayClick } from "./frame-reach";
 import {
   bookmarkFrameSrc,
   cardOpenTarget,
@@ -194,6 +199,55 @@ function LeftCard({ itemKey, on }: { itemKey: string; on: boolean }) {
     classify: leftPressVerdict,
     viewFlag: leftViewPress,
   });
+
+  // THE WHEEL AND THE FIRST PRESS, HANDED ON (header; frame-reach). Both
+  // land on the body itself only while the frame is shielded — a live frame
+  // takes them first, and the body's other content (a still, the composer,
+  // the results) is its own.
+  const bodyEl = useRef<HTMLDivElement | null>(null);
+  const wheelOff = useRef<(() => void) | null>(null);
+  const bodyRef = useCallback((el: HTMLDivElement | null) => {
+    wheelOff.current?.();
+    wheelOff.current = null;
+    bodyEl.current = el;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      const f = frameRef.current;
+      if (e.target === el && f && forwardWheel(f, e)) e.preventDefault();
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    wheelOff.current = () => el.removeEventListener("wheel", onWheel);
+  }, []);
+  // The press on the shield: where, and on which frame. The shield stays up
+  // (`data-pressing`) until the press is up, so the click is the body's.
+  const press = useRef<{ x: number; y: number; frame: HTMLIFrameElement } | null>(null);
+  const endPress = useCallback(() => {
+    press.current = null;
+    bodyEl.current?.removeAttribute("data-pressing");
+  }, []);
+  const onBodyPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const f = frameRef.current;
+    press.current = null;
+    if (e.button !== 0 || e.target !== e.currentTarget || !f) return;
+    press.current = { x: e.clientX, y: e.clientY, frame: f };
+    e.currentTarget.setAttribute("data-pressing", "");
+    const off = () => {
+      window.removeEventListener("pointerup", off, true);
+      window.removeEventListener("pointercancel", off, true);
+      // After the click this press makes (it reads `press`).
+      window.setTimeout(endPress, 0);
+    };
+    window.addEventListener("pointerup", off, true);
+    window.addEventListener("pointercancel", off, true);
+  };
+  const onBodyClick = (e: ReactMouseEvent<HTMLDivElement>) => {
+    const p = press.current;
+    endPress();
+    if (!p || e.target !== e.currentTarget || p.frame !== frameRef.current || !p.frame.isConnected) return;
+    // A drag is not a click.
+    if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 6) return;
+    replayClick(p.frame, e.clientX, e.clientY, e);
+  };
 
   // A PROJECT'S STILL (left-peek-lib `frameSrcOf`): drawn while a preview,
   // and under its live page, which fades in over it once drawn (`leftFrameLook`);
@@ -470,7 +524,10 @@ function LeftCard({ itemKey, on }: { itemKey: string; on: boolean }) {
                     {it.icon}
                   </span>
                 )}
-                <span className="claude-left-peek-name">{title}</span>
+                {/* The Home card: its icon alone — the search box beside it says
+                    the rest (owner, 2026-11-29: "only have home icon not home
+                    text"); the card's own label still names it. */}
+                {searchHome === null && <span className="claude-left-peek-name">{title}</span>}
               </span>
               {live && searchHome !== null ? (
                 <CardSearch
@@ -497,6 +554,9 @@ function LeftCard({ itemKey, on }: { itemKey: string; on: boolean }) {
             </div>
           </div>
           <div
+            ref={bodyRef}
+            onPointerDown={onBodyPointerDown}
+            onClick={onBodyClick}
             className={
               "claude-rail-peek-body claude-rail-mode-body claude-left-peek-body" +
               (look.ready ? " is-loaded" : "") +
@@ -516,7 +576,7 @@ function LeftCard({ itemKey, on }: { itemKey: string; on: boolean }) {
               <img className="claude-left-peek-still" src={still} alt="" draggable={false} onError={() => setStillFailed(still)} />
             )}
             {live && src !== null && (
-              <PeekFrame key={src + "#" + frameGen} src={src} title={title} frameRef={frameRef} onLoad={onFrameLoad} />
+              <PeekFrame key={src + "#" + frameGen} src={src} title={title} frameRef={frameRef} onLoad={onFrameLoad} noSide />
             )}
             {live && searchHome !== null && <div ref={setResultsEl} className="claude-left-peek-results" hidden={topStep?.kind !== "results"} />}
           </div>
