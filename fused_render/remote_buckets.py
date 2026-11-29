@@ -91,7 +91,10 @@ def _clean_entry(e) -> dict | None:
             "version": int(version) if isinstance(version, int) else None,
             "region": str(e.get("region") or "") or None,
             "objects": e.get("objects") if isinstance(e.get("objects"), int) else None,
-            "floor": e.get("changes_floor") if isinstance(e.get("changes_floor"), int) else None}
+            "floor": e.get("changes_floor") if isinstance(e.get("changes_floor"), int) else None,
+            # False while the server has not finished its first listing of the
+            # bucket (a manifest that does not say counts as listed).
+            "crawled": e.get("last_crawled_at") is not None if "last_crawled_at" in e else True}
 
 
 class DevGateway:
@@ -536,7 +539,9 @@ def _sync_one(gw, e: dict, ix: Index, after_snapshot: bool = False) -> None:
     have = remote_index.open_store(ix) is not None and isinstance(st.get("version"), int)
     now = time.time()
     if have and st["version"] == e["version"]:
-        _state_write(ix, checked_at=now, error=None)
+        # A store written before sizes were recorded is measured once here.
+        extra = _measure(ix) if "bytes" not in st else {}
+        _state_write(ix, checked_at=now, error=None, **extra)
         return
     os.makedirs(ix.dir, exist_ok=True)
     tmp = os.path.join(ix.dir, f".sync-{uuid.uuid4().hex}")
@@ -552,9 +557,10 @@ def _sync_one(gw, e: dict, ix: Index, after_snapshot: bool = False) -> None:
                 return
             if status == "changes":
                 _report(ix, "running", detail="applying changes")
-                rows = _write_store(ix, changes=path)
-                _state_write(ix, version=version, rows=rows, synced_at=time.time(),
-                             checked_at=time.time(), error=None, last="changes")
+                totals = _write_store(ix, changes=path)
+                rows = totals["rows"]
+                _state_write(ix, version=version, synced_at=time.time(),
+                             checked_at=time.time(), error=None, last="changes", **totals)
                 _report(ix, "done", detail=f"{rows:,} files")
                 logger.info("bucket index: %s -> v%s (%d rows, changes)", ix.id, version, rows)
                 return
@@ -565,9 +571,10 @@ def _sync_one(gw, e: dict, ix: Index, after_snapshot: bool = False) -> None:
         if version is None:
             return  # no snapshot yet; the next pass asks again
         _report(ix, "running", detail="indexing")
-        rows = _write_store(ix, snapshot=path)
-        _state_write(ix, version=version, rows=rows, synced_at=time.time(),
-                     checked_at=time.time(), error=None, last="snapshot")
+        totals = _write_store(ix, snapshot=path)
+        rows = totals["rows"]
+        _state_write(ix, version=version, synced_at=time.time(),
+                     checked_at=time.time(), error=None, last="snapshot", **totals)
         _report(ix, "done", detail=f"{rows:,} files")
         logger.info("bucket index: %s -> v%s (%d rows, snapshot)", ix.id, version, rows)
         if not after_snapshot and e["version"] is not None and version != e["version"]:
@@ -581,10 +588,49 @@ def _sq(s: str) -> str:
     return s.replace("'", "''")
 
 
-def _write_store(ix: Index, *, snapshot: str | None = None, changes: str | None = None) -> int:
+def _dir_bytes(path: str) -> int:
+    total = 0
+    for base, _dirs, names in os.walk(path):
+        for name in names:
+            try:
+                total += os.path.getsize(os.path.join(base, name))
+            except OSError:
+                pass
+    return total
+
+
+def _measure(ix: Index) -> dict:
+    """`{rows, bytes, newest, store_bytes}` of the store as it stands: object
+    count, their total size, the newest object's time, and what the store
+    takes on this disk. One aggregate over the files table."""
+    from fused_render import remote_index
+    from fused_render.index import query
+
+    opened = remote_index.open_store(ix)
+    if opened is None:
+        return {}
+    cfg, _root, m = opened
+    parts = m.get("partitions") or []
+    rows, size, newest = 0, 0, None
+    if parts:
+        import duckdb
+
+        con = duckdb.connect()
+        try:
+            rows, size, newest = con.execute(
+                f"SELECT count(*), sum(size), max(mtime) FROM {query.files_src(cfg, parts)}").fetchone()
+        finally:
+            con.close()
+    return {"rows": int(rows or 0), "bytes": int(size or 0),
+            "newest": float(newest) if newest else None,
+            "store_bytes": _dir_bytes(cfg.files_dir) + (os.path.getsize(cfg.dirs_parquet)
+                                                        if os.path.exists(cfg.dirs_parquet) else 0)}
+
+
+def _write_store(ix: Index, *, snapshot: str | None = None, changes: str | None = None) -> dict:
     """Write a whole new generation of `ix`'s store and swap it in. From a
     snapshot file, or from the current store with a changes file applied.
-    Returns the row count."""
+    Returns `_measure`'s totals for the new generation."""
     from fused_render import remote_index
     from fused_render.index import query, store
 
@@ -614,7 +660,8 @@ def _write_store(ix: Index, *, snapshot: str | None = None, changes: str | None 
                 "CREATE TEMP TABLE merged AS SELECT key, size::BIGINT AS size, "
                 f"coalesce(mtime, 0)::DOUBLE AS mtime FROM ({src}) "
                 "WHERE key IS NOT NULL AND key <> '' AND NOT ends_with(key, '/') ORDER BY key")
-            total = con.execute("SELECT count(*) FROM merged").fetchone()[0]
+            total, size, newest = con.execute(
+                "SELECT count(*), sum(size), max(mtime) FROM merged").fetchone()
             # `rel` is the folder part of the key ('' at the bucket root).
             row = ("SELECT '{r}/' || key AS path, "
                    "CASE WHEN rel = '' THEN '{r}' ELSE '{r}/' || rel END AS dir, "
@@ -667,16 +714,27 @@ def _write_store(ix: Index, *, snapshot: str | None = None, changes: str | None 
         store._reclaim_partitions(cfg, keep=[p["file"] for p in parts]
                                   + [p["file"] for p in old.get("partitions") or []])
         query.forget_src_cols_for(cfg.dir)
-    return int(total)
+    return {"rows": int(total), "bytes": int(size or 0),
+            "newest": float(newest) if newest else None,
+            "store_bytes": sum(os.path.getsize(os.path.join(cfg.files_dir, p["file"])) for p in parts)
+            + os.path.getsize(cfg.dirs_parquet)}
 
 
 # --- status -------------------------------------------------------------------------
 
 
 def status() -> dict:
-    """`{signed_in, state, rows, fetched_at, error, indexes: [...]}`. The
-    top-level fields sum the indexes, for callers that only ask "is S3 search
-    usable": `state` is absent | fetching | ready | error."""
+    """`{signed_in, env, state, rows, bytes, store_bytes, checked_at,
+    fetched_at, error, indexes: [...]}`. The top-level fields sum the indexes,
+    for callers that only ask "is S3 search usable": `state` is absent |
+    fetching | ready | error.
+
+    One row per index: `rows`/`bytes`/`newest` are its objects, their total
+    size and the newest one's time; `version` is what the local copy holds and
+    `server_version` what the server is at (a copy that is behind has the
+    smaller one, and `error` says why when a sync failed); `crawled` is False
+    while the server has not finished its first listing; `store_bytes` is what
+    the copy takes on this disk."""
     from fused_render import remote_index
 
     if not extras.available("index"):
@@ -685,8 +743,11 @@ def status() -> dict:
     with _guard:
         syncing = set(_syncing)
     rows = []
+    gw = gateway()
+    by_id = {e["id"]: e for e in _entries(gw)}
     for ix in indexes():
         st = _state_read(ix)
+        entry = by_id.get(ix.id) or {}
         ready = remote_index.open_store(ix) is not None
         state = ("fetching" if ix.id in syncing and not ready else "ready" if ready
                  else "error" if st.get("error") else "absent")
@@ -695,13 +756,23 @@ def status() -> dict:
                      "state": state, "syncing": ix.id in syncing,
                      "rows": int(st.get("rows") or 0) if ready else 0,
                      "version": st.get("version") if ready else None,
+                     "server_version": entry.get("version"),
+                     "crawled": bool(entry.get("crawled", True)),
+                     "bytes": st.get("bytes") if ready else None,
+                     "newest": st.get("newest") if ready else None,
+                     "store_bytes": st.get("store_bytes") if ready else None,
                      "synced_at": st.get("synced_at") if ready else None,
+                     "checked_at": st.get("checked_at"),
                      "error": st.get("error") or None})
     ready = [r for r in rows if r["state"] == "ready"]
     state = ("ready" if ready else "fetching" if syncing or (not rows and _thread is not None
                                                              and _pass_error is None and signed_in())
              else "error" if _pass_error or any(r["error"] for r in rows) else "absent")
     return {"signed_in": signed_in(), "state": state,
+            "env": gw.scope[0] if gw is not None else None,
+            "checked_at": _last_pass or None,
+            "bytes": sum(r["bytes"] or 0 for r in ready),
+            "store_bytes": sum(r["store_bytes"] or 0 for r in ready),
             "rows": sum(r["rows"] for r in ready),
             "fetched_at": max((r["synced_at"] or 0 for r in ready), default=None) or None,
             "error": _pass_error or next((r["error"] for r in rows if r["error"]), None),

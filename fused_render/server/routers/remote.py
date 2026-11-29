@@ -247,7 +247,9 @@ def _buckets() -> dict:
     remote_index.retry_if_needed()
     st = remote_index.status()
     return {"signed_in": bool(st.get("signed_in")), "state": st.get("state"),
-            "error": st.get("error"),
+            "error": st.get("error"), "env": st.get("env"),
+            "rows": st.get("rows"), "bytes": st.get("bytes"),
+            "store_bytes": st.get("store_bytes"), "checked_at": st.get("checked_at"),
             "buckets": st.get("indexes") or []}
 
 
