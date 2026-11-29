@@ -519,3 +519,43 @@ html[data-host="lan"] .task-side-peek .task-head .task-head-open {
 .lan-tasks .tasks-list:not([data-selecting]) .tasks-node:has(> .tasks-row > .tasks-row-check) {
   --tasks-row-pad: 14px;
 }
+/* Thumb-sized menu rows: the toolbar's popovers (More, status filter,
+   project filter) and the peek's ⋮ (a portalled shadcn menu, scoped to the
+   Tasks section by `:has`). */
+.lan-tasks .schedule-tv-pop-item,
+html[data-host="lan"] body:has(.lan-tasks) [data-slot="dropdown-menu-item"] {
+  min-height: 40px;
+}
+/* Edit views' + and Sort menus hang from their button's left edge, 240–310px
+   wide — off the right of a phone. Here they span the toolbar instead. */
+.lan-tasks .schedule-toolbar {
+  position: relative;
+}
+.lan-tasks .schedule-toolbar .schedule-view-add {
+  position: static;
+}
+.lan-tasks .schedule-toolbar .schedule-view-add-menu {
+  left: 0;
+  right: 0;
+  min-width: 0;
+}
+.lan-tasks .schedule-view-add-item {
+  min-height: 40px;
+  box-sizing: border-box;
+}
+.lan-tasks .schedule-view-add-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The page fills the section even with three rows: it clips its overflow
+   (schedule.css), so a short page cut the toolbar's menus off mid-list. */
+.lan-tasks .tasks-frame > .schedule-page {
+  flex: 1 1 auto;
+}
+/* The toolbar's buttons (views, More, filters, New task): 32px for a
+   pointer, 36px under a thumb. */
+.lan-tasks .schedule-toolbar :is(.btn, .schedule-tv-filter-btn) {
+  min-height: 36px;
+  min-width: 36px;
+}

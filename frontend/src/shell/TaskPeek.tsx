@@ -38,6 +38,7 @@ import { useCanRunInTerminal } from "@platform/lib/terminalDockStore";
 import { runOrCopyInTerminal } from "@platform/lib/runOrCopyInTerminal";
 import { withNoFocus } from "@platform/lib/frame-focus";
 import { navigateUrl } from "@platform/lib/router";
+import { isLanHost } from "@platform/lib/host";
 import { useArchiveConfirm } from "@shell/archive-confirm";
 import { anyModalOpen } from "@platform/ui/modal/esc-stack";
 import ContextMenu, { type MenuEntry } from "@platform/ui/ContextMenu";
@@ -1194,7 +1195,9 @@ export function TaskPeek({
             onReload?.();
             if (getPeekState().key === t.key) advancePast(t.key, lastOrderWithKey.current);
           }}
-          {...(fsHref && opensInSidePane(fsHref)
+          // Not on the phone page: there is no side pane to fill, and the
+          // hop landed on the Apps grid.
+          {...(fsHref && opensInSidePane(fsHref) && !isLanHost()
             ? {
                 fullScreen: {
                   on: false,
@@ -1213,7 +1216,7 @@ export function TaskPeek({
             ? { breakout: { picking: breakoutCtl.picking, onToggle: breakoutCtl.toggle } }
             : {})}
           extraItems={[
-            ...(SHOW_PAGE_DOOR && gone
+            ...(SHOW_PAGE_DOOR && gone && !isLanHost()
               ? [
                   {
                     label: `${pageDoorLabel(t)} — folder deleted`,
