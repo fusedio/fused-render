@@ -241,7 +241,7 @@ export function embedSrc(path: string, query?: string): string {
 
 export interface UrlChangeHook {
   win: Window;
-  handler: () => void;
+  handler: (e?: Event) => void;
 }
 
 // Attach a fused:urlchange listener to an embed iframe's current document.
@@ -256,7 +256,7 @@ export interface UrlChangeHook {
 // window — each hooks only its direct child iframes.
 export function attachEmbedUrlChange(
   iframe: HTMLIFrameElement,
-  handler: () => void
+  handler: (e?: Event) => void
 ): UrlChangeHook | null {
   let win: Window;
   try {

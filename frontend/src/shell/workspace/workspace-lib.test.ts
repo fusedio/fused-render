@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { chatUrl } from "@platform/lib/queue";
+import { owedNow } from "@platform/lib/workspace-bridge";
 import {
   adoptedRun,
   asRailPlace,
@@ -11,6 +12,7 @@ import {
   isPlainPath,
   isSpaUrl,
   landPendingArms,
+  landingReturn,
   liftRightTabs,
   liveTabArm,
   neighborAfterClose,
@@ -27,15 +29,18 @@ import {
   rightSession,
   sameRight,
   samePage,
+  settledWithin,
   settlePendingArm,
   splitArrival,
   stripOverflow,
   stripPage,
+  tabAlreadyOn,
   tabKind,
   tabKindOf,
   tabLabel,
   wheelScroll,
   type RightView,
+  pageIsKept,
 } from "./workspace-lib";
 
 const FILE = "/explorer/view/Users/me/a.html";
@@ -112,6 +117,88 @@ describe("neighborAfterClose", () => {
     expect(neighborAfterClose(3, 4)).toBe(2);
     // [Home, a] close a → Home.
     expect(neighborAfterClose(1, 2)).toBe(0);
+  });
+});
+
+describe("a tab moving by itself (WS-46)", () => {
+  const CANVAS = "/canvases/unstable/alpha";
+  const LIST = "/canvases";
+  // [Home, the canvas, the Canvases page]
+  const tabs = ["/home", CANVAS, LIST];
+  test("a hop to a page another tab shows names that tab", () => {
+    expect(tabAlreadyOn(tabs, 2, CANVAS)).toBe(1);
+    // …whatever the hop's own params, and under its encoded spelling.
+    expect(tabAlreadyOn(tabs, 2, CANVAS + "?focus=a#x")).toBe(1);
+    expect(tabAlreadyOn(["/home", "/explorer/view/Users/me/a b.html", LIST], 2, "/explorer/view/Users/me/a%20b.html")).toBe(1);
+    // Home is a page like any other: a tab's hop to it shows Home.
+    expect(tabAlreadyOn(tabs, 2, "/")).toBe(0);
+  });
+  test("a page no other tab shows is the tab's own to go to", () => {
+    expect(tabAlreadyOn(tabs, 2, "/canvases/unstable/beta")).toBe(-1);
+    expect(tabAlreadyOn(tabs, 2, FOLDER)).toBe(-1);
+  });
+  test("a change on the tab's own page is never a move", () => {
+    expect(tabAlreadyOn(tabs, 1, CANVAS + "?node=a")).toBe(-1);
+    // Even beside a twin (a strip restored with one): neither is taken off it.
+    expect(tabAlreadyOn(["/home", CANVAS, CANVAS], 2, CANVAS + "?node=a")).toBe(-1);
+  });
+  test("where the query is the page, it counts", () => {
+    const apps = ["/home", "/render?path=%2Fa.html", LIST];
+    expect(tabAlreadyOn(apps, 2, "/render?path=%2Fa.html")).toBe(1);
+    expect(tabAlreadyOn(apps, 2, "/render?path=%2Fb.html")).toBe(-1);
+    // …and a /render tab going to another app is moving, not on its own page.
+    expect(tabAlreadyOn(["/home", "/render?path=%2Fa.html", "/render?path=%2Fb.html"], 2, "/render?path=%2Fa.html")).toBe(1);
+  });
+  test("a frame that is no tab of the strip is not asked", () => {
+    expect(tabAlreadyOn(tabs, -1, CANVAS)).toBe(-1);
+  });
+  test("a landing goes back where the tab stood, or nowhere", () => {
+    expect(landingReturn(tabs, 2)).toBe(LIST);
+    expect(landingReturn(["/home", CANVAS, LIST + "?q=a"], 2)).toBe(LIST + "?q=a");
+    // It stood on a page another tab shows too, or on none: it closes.
+    expect(landingReturn(["/home", LIST, LIST], 2)).toBeNull();
+    expect(landingReturn(["/home", CANVAS, ""], 2)).toBeNull();
+    expect(landingReturn(tabs, 5)).toBeNull();
+  });
+});
+
+describe("what a closed tab still owes (WS-46)", () => {
+  const tick = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  test("nothing owed is null, so the frame is dropped at once", () => {
+    expect(owedNow([])).toBeNull();
+    expect(owedNow([() => null, () => null])).toBeNull();
+    // A hold that throws owes nothing.
+    expect(
+      owedNow([
+        () => {
+          throw new Error("broken");
+        },
+      ]),
+    ).toBeNull();
+  });
+  test("owed work settles once every hold has, a failed one included", async () => {
+    let done = false;
+    let release!: () => void;
+    const slow = new Promise<void>((r) => (release = r));
+    const owed = owedNow([() => null, () => slow, () => Promise.reject(new Error("refused"))]);
+    expect(owed).not.toBeNull();
+    void owed!.then(() => (done = true));
+    await tick(5);
+    expect(done).toBe(false);
+    release();
+    await owed;
+    expect(done).toBe(true);
+  });
+  test("the wait ends with the work, or with the clock", async () => {
+    const t0 = Date.now();
+    await settledWithin(Promise.resolve(), 1000);
+    await settledWithin(Promise.reject(new Error("x")), 1000);
+    expect(Date.now() - t0).toBeLessThan(500);
+    // A relay stuck behind a busy clone does not keep the frame for ever.
+    const t1 = Date.now();
+    await settledWithin(new Promise(() => {}), 40);
+    expect(Date.now() - t1).toBeGreaterThanOrEqual(30);
+    expect(Date.now() - t1).toBeLessThan(900);
   });
 });
 
@@ -653,5 +740,16 @@ describe("a tab's kind once its page has said where it stands", () => {
   test("only for an explorer page: an app or a shell page keeps its own kind", () => {
     expect(tabKindOf("/apps/Users/me/app", { kind: "folder", dir: "/Users/me/app" })).toBe("app");
     expect(tabKindOf("/ai-models", { kind: "folder", dir: "/x" })).toBe("models");
+  });
+});
+
+describe("a tab opened on a page a closed tab's kept frame still shows (WS-46)", () => {
+  test("waits while a kept frame is on that page, whatever its query", () => {
+    expect(pageIsKept("/canvases/prod/a", ["/canvases/prod/a?node=x"])).toBe(true);
+    expect(pageIsKept("/canvases/prod/a", ["/home", "/canvases/prod/a"])).toBe(true);
+  });
+  test("does not wait for another page's kept frame, or with none kept", () => {
+    expect(pageIsKept("/canvases/prod/a", ["/canvases/prod/b"])).toBe(false);
+    expect(pageIsKept("/canvases/prod/a", [])).toBe(false);
   });
 });
