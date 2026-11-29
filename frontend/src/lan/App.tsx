@@ -170,7 +170,9 @@ export function LanApp() {
       <header className="sticky top-0 z-10 -mx-4 bg-[var(--bg)]/92 px-4 pt-[max(12px,env(safe-area-inset-top))] pb-3 backdrop-blur">
         {/* The section switch is the page's title row, in the browser and
             inside the native shell alike (whose top bar reads <title>). */}
-        <HeaderRow active="apps" addLabel="New app" onAdd={() => setCreating(true)} />
+        <div className="mb-2">
+          <HeaderRow active="apps" addLabel="New app" onAdd={() => setCreating(true)} />
+        </div>
         <div className="relative">
           <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[var(--fg-muted)]" />
           <Input
@@ -333,11 +335,11 @@ function AppCard({ app, now }: { app: LanAppRow; now: number }) {
         )}
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-2 p-3">
-        <div className="line-clamp-2 text-[15px] leading-snug font-medium">{label}</div>
+        <div className="line-clamp-2 text-[15px] leading-snug font-medium break-words">{label}</div>
         <div className="mt-auto flex items-center justify-between gap-2">
           {app.tag ? (
-            <Badge variant="secondary" className="max-w-[70%] truncate rounded-full px-2 text-[11px]">
-              {app.linked ? "linked" : app.tag}
+            <Badge variant="secondary" className="min-w-0 max-w-[70%] justify-start rounded-full px-2 text-[11px]">
+              <span className="truncate">{app.linked ? "linked" : app.tag}</span>
             </Badge>
           ) : (
             <span />
