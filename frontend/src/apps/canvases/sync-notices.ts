@@ -60,3 +60,23 @@ export function keptEditNotice(file: string, open: () => void): NotificationInpu
     action: { label: "Open", onClick: open, title: "Open the kept text" },
   };
 }
+
+/** A notice raised by a canvas page that is a BACKGROUND TAB (SPEC §56 WS-47)
+ *  says whose it is: the reader is looking at another page, and "Removed
+ *  udf_3" would read as that page's. And it is KEPT, with the canvas as where
+ *  its row goes (`page`): a tab pops its cards in its own document, so a
+ *  hidden one's popup is drawn where nobody sees it — a kept notice is
+ *  forwarded to the window's Notifications panel, and its row opens the
+ *  canvas's tab. `canvas` null (the page is on screen, or is no tab): the
+ *  notice as it is. */
+export function namedNotice<T extends NotificationInput>(notice: T, canvas: { name: string; page: string } | null): T {
+  if (!canvas) return notice;
+  return { ...notice, title: `${canvas.name}: ${notice.title}`, page: notice.page ?? canvas.page };
+}
+
+/** Where a notice's "Open" goes. A background tab never moves unseen (WS-47):
+ *  the host opens the page in a tab of its own; anywhere else it is this
+ *  page's own hop, as it always was. */
+export function noticeOpensIn(tabHidden: boolean, hasHost: boolean): "host" | "here" {
+  return tabHidden && hasHost ? "host" : "here";
+}
