@@ -498,6 +498,15 @@ const ENTRIES = [
     description: "Pages open as tabs on the left, with Home as the first tab. Claude, Tasks and Bots open in one panel on the right. The window reloads when you switch it.",
     keywords: "tabs tab strip workspace panel side right left pages split window",
   },
+  // …and, with it on, rail clicks that keep today's popups (SPEC §56 WS-41).
+  {
+    id: "workspace-rail-cards",
+    group: "features",
+    section: "Other",
+    label: "Rail clicks show popups",
+    description: "With Tabs and side panel on: a click on the right rail (a task, Tasks, Bots, +, Git) shows its popup, as it does without tabs, instead of opening the side panel. A popup's Open still opens the panel. The window reloads when you switch it.",
+    keywords: "rail click popup popover card preview pin task ring tasks bots panel side tabs workspace classic",
+  },
   // EXPERTS (docs/experts.md): a kind of bot on the Bots page, and
   // the task tools and the breakout's "With". Off by default; off, nothing of
   // it exists.

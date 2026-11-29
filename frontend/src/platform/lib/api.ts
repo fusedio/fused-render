@@ -48,6 +48,10 @@ export interface Config {
   // `workspace_tabs_enabled` pref)? Here, not only in Prefs, because the shell
   // decides before its first render. Absent (older server) reads as off.
   workspace_tabs_enabled?: boolean;
+  // …and do its rail's clicks keep their popup cards (the
+  // `workspace_rail_cards_enabled` pref, SPEC §56 WS-41)? Read by the same
+  // host before the same first render. Absent reads as off.
+  workspace_rail_cards_enabled?: boolean;
   // Self-update state (fused_render/update/mac.py) — present only when the
   // packaged mac app started the update manager; absent on dev servers and
   // the Linux package (it updates through its supervisor).
@@ -1642,6 +1646,10 @@ export interface Prefs {
   // Tabs and side panel (`workspace_tabs_enabled`, shell/prefs.py; off by
   // default, D1514). Optional: absent (older server) reads as off.
   workspace_tabs?: { enabled: boolean };
+  // Rail clicks keep their popups, in a workspace
+  // (`workspace_rail_cards_enabled`, shell/prefs.py; off by default, WS-41).
+  // Optional: absent (older server) reads as off.
+  workspace_rail_cards?: { enabled: boolean };
   // Stable AI titles: Tasks rows titled only by the stable `title` (`task_summary_titles_enabled`,
   // shell/prefs.py; off by default). Optional: absent reads as off.
   task_summary_titles?: { enabled: boolean };
@@ -2239,6 +2247,10 @@ export function putLeftRailPeekEnabled(enabled: boolean): Promise<Prefs> {
 
 export function putWorkspaceTabsEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { workspace_tabs_enabled: enabled });
+}
+
+export function putWorkspaceRailCardsEnabled(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { workspace_rail_cards_enabled: enabled });
 }
 
 /** One PUT per Bots page-wide switch (`Prefs.bots`). */

@@ -290,6 +290,8 @@ export default function WorkspaceHost({
   }
   const st = S.current;
   const homeId = () => st.order[0];
+  // Read once: the host lives for the window's life, and the switch reloads it.
+  const railCards = config.workspace_rail_cards_enabled === true;
 
   // THE RIGHT PANEL'S OWN (SPEC §56 WS-16…): the chat's remount counter (bumped
   // when its query changes from OUTSIDE the chat, ChatView's header), the
@@ -1248,6 +1250,11 @@ export default function WorkspaceHost({
   };
   const peekSession = view?.kind === "tasks" && view.peek && !pendingEntryId(view.peek) ? view.peek : null;
   const panel: RailPanel = {
+    // RAIL CLICKS KEEP THEIR POPUPS (the "Rail clicks show popups" switch,
+    // WS-41): the rail reads what the panel shows and drives nothing — a
+    // click shows its card, held and pinnable as on any page, and the panel
+    // opens from a card's Open, which reaches this host like any hop.
+    ...(railCards ? { cards: true } : {}),
     // THE + IS LIT ONLY FOR THE HOME IT WOULD OPEN: a chat's Back leaves the
     // panel on ITS folder's home, which is not the active tab's — the + must
     // not read as open there (its click then brings the active tab's).

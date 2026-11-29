@@ -13685,3 +13685,15 @@ nothing here exists and nothing changes.
   in a narrow Tasks view has one × that returns to the list. Its head is the
   Tasks page's two-line head. The + card has no pin beside the panel, by
   button or by a drag of its head.
+- **WS-41 Rail clicks keep their popups.** A second switch
+  (`workspace_rail_cards_enabled`, "Rail clicks show popups", default off;
+  `/api/config` carries it with the tabs flag, the window reloads when it
+  changes, and with tabs off it changes nothing). On, the rail does not
+  drive the panel: every click, hover and pin on it is what it is on a page
+  without tabs. A list ring, the Tasks, Bots, Git and mode doors and the +
+  show their card, held by a press and pinnable by its button or a drag of
+  its head; stored A pins come back; the item the panel shows is no
+  exception. The panel opens from a card's own Open. Of WS-21 this stays:
+  the ring or door whose view the panel shows wears the open look (the +
+  never does: it is the New task card's door, not the home's), the ⋮ has no
+  Full screen, and the pull seam is not drawn.

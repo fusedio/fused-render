@@ -484,12 +484,12 @@ import {
   type RailModeDoor,
 } from "./mode-peek-store";
 import { watchRailWidth } from "./rail-width-watch";
-import { panelShowsTask, registerPanelRail, type RailPanel } from "./rail-panel";
+import { doorLook, panelShowsTask, railDrives, registerPanelRail, type RailPanel } from "./rail-panel";
 import type { DoorCardState } from "./door-card-store";
 
 /** No mode doors (a stable empty list). */
 const NO_MODE_DOORS: RailModeDoor[] = [];
-/** Window A's pins beside the workspace's panel: none (`aWords`). */
+/** Window A's pins on a rail that drives the workspace's panel: none (`aWords`). */
 const NO_A_WORDS: readonly string[] = [];
 
 /** THE RAIL'S WIDTH, SAID TO THE DOCUMENT (owner, 2026-11-05: "move the
@@ -950,7 +950,9 @@ export function ClaudeRail({
   favouritesOnly?: boolean;
   /** THE WORKSPACE'S RIGHT PANEL (rail-panel.ts; SPEC §56 WS-21): a click on
    *  a list ring, a door or the + opens it there instead of window A, and
-   *  window A pins nothing. Absent: every rule above, unchanged. */
+   *  window A pins nothing. Absent: every rule above, unchanged. With
+   *  `panel.cards` (WS-41) the clicks keep their cards and their pins: only
+   *  the open look of what the panel shows, and the absent seam, remain. */
   panel?: RailPanel;
   /** A WORKSPACE'S OTHER TABS (SPEC §56 WS-27): every other open tab's place.
    *  Their chats join the list's faded group, under the active place's own
@@ -959,13 +961,23 @@ export function ClaudeRail({
   otherPlaces?: readonly RailPlace[];
 }) {
   const rows = useTasksPulseRows();
-  // The panel's view, read at a click (handlers built before a re-render).
-  const panelRef = useRef(panel);
-  panelRef.current = panel;
-  const hasPanel = !!panel;
-  useLayoutEffect(() => (hasPanel ? registerPanelRail() : undefined), [hasPanel]);
+  // THE PANEL THIS RAIL'S CLICKS DRIVE (rail-panel.ts `railDrives`): none on
+  // a page, and none where the clicks keep their cards (WS-41) — there `panel`
+  // is read for what it SHOWS only (the open look, the absent seam), and every
+  // click, hover and pin below is a page rail's.
+  const drive = railDrives(panel);
+  // The driven panel's view, read at a click (handlers built before a re-render).
+  const driveRef = useRef(drive);
+  driveRef.current = drive;
+  const driven = !!drive;
+  useLayoutEffect(() => (driven ? registerPanelRail() : undefined), [driven]);
+  // What the panel SHOWS (the look) …
   const panelDoor = (kind: "tasks" | "bots" | "git" | "home") => panel?.shows.kind === kind;
   const panelMode = (mode: string) => panel?.shows.kind === "mode" && panel.shows.mode === mode;
+  // … and what a DRIVEN rail leaves alone: no hover card on that item, and
+  // a click on it does nothing.
+  const driveDoor = (kind: "tasks" | "bots" | "git" | "home") => driven && panelDoor(kind);
+  const driveMode = (mode: string) => driven && panelMode(mode);
   // THE GIT SECTION'S FACTS (header; rail-git.ts). Read for no path on a
   // rail with no git — the hook is inert then.
   const railGit = useRailGit(git?.path ?? null);
@@ -1039,11 +1051,11 @@ export function ClaudeRail({
    *  pinned favourite's key, every pinned bot's id (last-chat `aPins`,
    *  `favPins`, `botPins`). */
   const aWordsStored = useAPins();
-  // BESIDE THE WORKSPACE'S PANEL nothing of window A pins (WS-21): a stored A
+  // DRIVING THE WORKSPACE'S PANEL nothing of window A pins (WS-21): a stored A
   // pin is left in the document but counts for NOTHING here — not drawn, and
   // not read by the quiet rule, the pinned-ring set or a ring's raise either,
   // or a pin no one can see would silence every hover. Window B's are its own.
-  const aWords = hasPanel ? NO_A_WORDS : aWordsStored;
+  const aWords = driven ? NO_A_WORDS : aWordsStored;
   const favPinKeys = useFavPins();
   const botPinIds = useBotPins();
   const rowsRef = useRef(rows);
@@ -2328,10 +2340,10 @@ export function ClaudeRail({
     // Window A's ring, with another of window A's cards pinned (the +
     // popover, the Tasks card): no hover (`aHovers` below).
     if (to === intent && !aHovers()) return;
-    // The ring whose chat the workspace panel shows opens no hover card.
-    if (to === intent && panelRef.current) {
+    // The ring whose chat the panel it drives shows opens no hover card.
+    if (to === intent && driveRef.current) {
       const t = seats.find((s) => s.pulse.key === key)?.pulse;
-      if (t && panelShowsTask(panelRef.current.shows, t)) return;
+      if (t && panelShowsTask(driveRef.current.shows, t)) return;
     }
     to.enterRing(key, "pointer");
   };
@@ -2518,10 +2530,10 @@ export function ClaudeRail({
     headSelector: POPOVER_HEAD_SELECTOR,
     shown: card?.pop ? String(card.seq) : null,
     // A non-pin's head drag pins it (useCardMove `dragPins`): the pin icon's
-    // own press (`plusPinRef`, where the + card's pin is built). Not beside
-    // the workspace's panel: the + card is no favourite's, so it has no pin
-    // there — neither the button (RailPin `PinWindowA`) nor the drag.
-    dragPins: card?.pop && !popHeld && !hasPanel ? () => plusPinRef.current() : null,
+    // own press (`plusPinRef`, where the + card's pin is built). Not where
+    // the rail drives the workspace's panel: the + card is no favourite's, so
+    // it has no pin there — neither the button (RailPin `PinWindowA`) nor the drag.
+    dragPins: card?.pop && !popHeld && !driven ? () => plusPinRef.current() : null,
   });
   // A PRESS ON A RING OR DOOR BRINGS ITS WINDOW TO THE FRONT (rail-move-lib
   // `railPressWindow`; owner, 2026-11-17): the pinned window's own ring does
@@ -2571,9 +2583,9 @@ export function ClaudeRail({
   const aRestoredWords = useRef(new Set<string>());
   useEffect(() => {
     if (aRestored.current || bootFallback) return;
-    // Beside the workspace's panel nothing of window A pins, and a stored
+    // Driving the workspace's panel nothing of window A pins, and a stored
     // pin is not brought back (it is left in the document, not deleted).
-    if (panelRef.current) {
+    if (driveRef.current) {
       aRestored.current = true;
       return;
     }
@@ -3191,7 +3203,7 @@ export function ClaudeRail({
     });
   // A hover on the + previews only where its press opens the popover card,
   // and never over a draft's (modal) card or another pinned window A card.
-  const plusHovers = () => !waiting && aHovers() && panel?.shows.kind !== "home";
+  const plusHovers = () => !waiting && aHovers() && !driveDoor("home");
   // WINDOW A'S SIZE, DRAGGED ON THE + POPOVER (owner, 2026-11-08: "that modal
   // is supposed to be window A, but resize is not working for that modal"):
   // the chassis' grips (Modal `popover.resize`) report the size let go at,
@@ -3317,12 +3329,12 @@ export function ClaudeRail({
     plusIntent.press(door);
   };
   const openNewTask = () => {
-    // BESIDE THE WORKSPACE'S PANEL the + is the active tab's Claude home
+    // DRIVING THE WORKSPACE'S PANEL the + is the active tab's Claude home
     // there (WS-21); its hover card stays the New task form, and goes.
-    if (panel) {
+    if (drive) {
       plusIntent.cancelPreview();
       if (card?.pop) setCardCloseSignal((n) => n + 1);
-      panel.openHome();
+      drive.openHome();
       return;
     }
     if (waiting || (card && !card.pop)) return;
@@ -3440,7 +3452,7 @@ export function ClaudeRail({
    *  the keyboard, in whichever section it was pinned. False when it is not
    *  pinned (or free pins are off). */
   const raisePinOf = (key: string): boolean => {
-    const win = freePinsRef.current ? pinOf(key, { aWords: panelRef.current ? NO_A_WORDS : aPins(), favKeys: favPins() }) : null;
+    const win = freePinsRef.current ? pinOf(key, { aWords: driveRef.current ? NO_A_WORDS : aPins(), favKeys: favPins() }) : null;
     if (!win) return false;
     const pinId = win === "a" ? aPinWord({ kind: "task", key }) : favPinId(key);
     hideHint();
@@ -3592,6 +3604,10 @@ export function ClaudeRail({
   // Bots door's window is its card (BotsPeek), as the Tasks door's. (Search
   // moved to the left sidebar under Home — owner, 2026-11-26.)
   const doorOpen = (up: boolean, pinnedUp: boolean) => (up ? " is-open" + (pinnedUp ? " is-pinned" : "") : "");
+  // …AND, BESIDE THE WORKSPACE'S PANEL, THE VIEW IT SHOWS (rail-panel.ts
+  // `doorLook`): the Tasks, Bots, Git and mode doors.
+  const panelLook = (shown: boolean, up: boolean, pinnedUp: boolean) =>
+    doorLook({ driven, shown, card: doorOpen(up, pinnedUp) });
   const here = typeof location === "undefined" ? "" : location.pathname;
   const tasksHere = here === "/tasks";
   const botsHere = isBotsPath(here);
@@ -3671,12 +3687,12 @@ export function ClaudeRail({
     focus();
   };
   const pressTasksDoor = (e: ReactMouseEvent<HTMLAnchorElement>) => {
-    if (panel && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) {
+    if (drive && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) {
       e.preventDefault();
       hideHint();
       // Closed whether up or still on its way (a hover a beat before).
       closeTasksCard();
-      if (!panelDoor("tasks")) panel.openTasks();
+      if (!panelDoor("tasks")) drive.openTasks();
       return;
     }
     const act = tasksDoorAction({
@@ -3723,11 +3739,11 @@ export function ClaudeRail({
   }, [botsDoor]);
   const botsUp = botsCard.up;
   const pressBotsDoor = (e: ReactMouseEvent<HTMLAnchorElement>) => {
-    if (panel && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) {
+    if (drive && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) {
       e.preventDefault();
       hideHint();
       closeBotsCard();
-      if (!panelDoor("bots")) panel.openBots();
+      if (!panelDoor("bots")) drive.openBots();
       return;
     }
     const act = botsDoorAction({
@@ -3769,10 +3785,10 @@ export function ClaudeRail({
   }, [gitDoorShown]);
   const gitUp = gitCard.up;
   const pressGitDoor = (e: ReactMouseEvent<HTMLButtonElement>) => {
-    if (panel) {
+    if (drive) {
       hideHint();
       closeGitCard();
-      panel.openGit();
+      drive.openGit();
       return;
     }
     const act = gitDoorAction({ ready: gitCard.ready, pinned: gitCard.up && gitCard.pinned });
@@ -3814,10 +3830,10 @@ export function ClaudeRail({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modeSig]);
   const pressModeDoor = (e: ReactMouseEvent<HTMLButtonElement>, mode: string) => {
-    if (panel) {
+    if (drive) {
       hideHint();
       modeCardStore(mode).close();
-      panel.openMode(mode);
+      drive.openMode(mode);
       return;
     }
     const store = modeCardStore(mode);
@@ -4056,7 +4072,7 @@ export function ClaudeRail({
                     ...(foot && !t.starred ? ["is-blocked"] : []),
                     // The ring whose chat the workspace panel shows (WS-21) —
                     // a favourite's foot ring too: the look only, its card and
-                    // pin keep their own rules.
+                    // pin keep their own rules. Driven or not (WS-41).
                     ...(panel && panelShowsTask(panel.shows, t) && !wears.classes.includes("peeked") ? ["peeked"] : []),
                   ].join(" ")}
                   aria-label={`${label} — ${words}`}
@@ -4224,14 +4240,14 @@ export function ClaudeRail({
                       if (act === "pin") setFavPinned(t.key);
                       return;
                     }
-                    // BESIDE THE WORKSPACE'S PANEL (WS-21) a list ring's
+                    // DRIVING THE WORKSPACE'S PANEL (WS-21) a list ring's
                     // click is its chat there; a hover card of it goes. A
                     // draft keeps its New task card (pressRing).
-                    if (panel && !draft) {
+                    if (drive && !draft) {
                       hideHint();
                       setHeld(false);
                       intent.dismiss();
-                      if (panelShowsTask(panel.shows, t) || panel.openChat(t, row ?? null)) return;
+                      if (panelShowsTask(drive.shows, t) || drive.openChat(t, row ?? null)) return;
                     }
                     pressRing(t, href, e.detail);
                   }}
@@ -4626,8 +4642,8 @@ export function ClaudeRail({
             },
           },
   });
-  // Beside the workspace's panel, stored A pins are left unread (WS-21; `aWords`).
-  const listCards = (freePins ? (panel ? aSlots.filter((x) => x.pin === null) : aSlots) : ONE_SLOT).map((slot) => {
+  // Driving the workspace's panel, stored A pins are left unread (WS-21; `aWords`).
+  const listCards = (freePins ? (driven ? aSlots.filter((x) => x.pin === null) : aSlots) : ONE_SLOT).map((slot) => {
     const isFree = !freePins || slot.pin === null;
     return {
       id: slot.id,
@@ -4740,7 +4756,7 @@ export function ClaudeRail({
             ref={botsDoorRef}
             data-rail-door="bots"
             href="/bots"
-            className={"sidebar-rail-btn claude-rail-item" + (panelDoor("bots") ? " is-open" : doorOpen(botsUp, botsCard.pinned))}
+            className={"sidebar-rail-btn claude-rail-item" + panelLook(panelDoor("bots"), botsUp, botsCard.pinned)}
             {...doorHint(botsTip ? `Bots — ${botsTip}` : "Bots", botsCard.ready && (botsUp || aHovers()))}
             aria-label="Bots"
             {...(botsHere ? { "aria-current": "page" as const } : {})}
@@ -4749,7 +4765,7 @@ export function ClaudeRail({
               : {})}
             onClick={pressBotsDoor}
             onPointerEnter={(e) => {
-              if (e.pointerType !== "touch" && !dragging(e) && botsCard.ready && aHovers() && !panelDoor("bots")) botsCardIntent().enterRing(BOTS_CARD_KEY, "pointer");
+              if (e.pointerType !== "touch" && !dragging(e) && botsCard.ready && aHovers() && !driveDoor("bots")) botsCardIntent().enterRing(BOTS_CARD_KEY, "pointer");
             }}
             onPointerLeave={() => botsCardIntent().leaveRing("pointer")}
             onKeyDown={(e) => {
@@ -4775,7 +4791,7 @@ export function ClaudeRail({
           ref={tasksDoorRef}
           data-rail-door="tasks"
           href="/tasks"
-          className={"sidebar-rail-btn claude-rail-item" + (panelDoor("tasks") ? " is-open" : doorOpen(tasksUp, tasksCard.pinned))}
+          className={"sidebar-rail-btn claude-rail-item" + panelLook(panelDoor("tasks"), tasksUp, tasksCard.pinned)}
           {...doorHint(tasksTip ? `Tasks — ${tasksTip}` : "Tasks", tasksCard.ready && (tasksUp || aHovers()))}
           aria-label="Tasks"
           {...(tasksHere ? { "aria-current": "page" as const } : {})}
@@ -4784,7 +4800,7 @@ export function ClaudeRail({
             : {})}
           onClick={pressTasksDoor}
           onPointerEnter={(e) => {
-            if (e.pointerType !== "touch" && !dragging(e) && tasksCard.ready && aHovers() && !panelDoor("tasks")) tasksCardIntent().enterRing(TASKS_CARD_KEY, "pointer");
+            if (e.pointerType !== "touch" && !dragging(e) && tasksCard.ready && aHovers() && !driveDoor("tasks")) tasksCardIntent().enterRing(TASKS_CARD_KEY, "pointer");
           }}
           onPointerLeave={() => tasksCardIntent().leaveRing("pointer")}
           onKeyDown={(e) => {
@@ -4811,7 +4827,9 @@ export function ClaudeRail({
           data-rail-door="plus"
           className={
             "sidebar-rail-btn claude-rail-item" +
-            (panelDoor("home") ? " is-open" : doorOpen(!!card?.pop && card.door === PLUS_DOOR, !!card?.pinned))
+            // The panel's home is the DRIVEN +'s alone: where clicks keep
+            // their cards the + is the New task card's door, never the home's.
+            (driveDoor("home") ? " is-open" : doorOpen(!!card?.pop && card.door === PLUS_DOOR, !!card?.pinned))
           }
           {...doorHint(plusLabel, (!!card?.pop && card.door === PLUS_DOOR) || plusHovers())}
           aria-label={plusLabel}
@@ -4890,13 +4908,13 @@ export function ClaudeRail({
                     type="button"
                     data-rail-door={MODE_DOOR}
                     data-rail-mode={d.mode}
-                    className={"sidebar-rail-btn claude-rail-item" + (panelMode(d.mode) ? " is-open" : doorOpen(up, c.pinned))}
+                    className={"sidebar-rail-btn claude-rail-item" + panelLook(panelMode(d.mode), up, c.pinned)}
                     {...doorHint(d.title, c.ready && (up || aHovers()))}
                     aria-label={d.title}
                     {...(c.ready ? { "aria-haspopup": "dialog" as const, "aria-expanded": up, "aria-controls": store.id } : {})}
                     onClick={(e) => pressModeDoor(e, d.mode)}
                     onPointerEnter={(e) => {
-                      if (e.pointerType !== "touch" && !dragging(e) && c.ready && aHovers() && !panelMode(d.mode)) {
+                      if (e.pointerType !== "touch" && !dragging(e) && c.ready && aHovers() && !driveMode(d.mode)) {
                         setModeCardRail(d.mode, railRef.current);
                         store.intent().enterRing(store.key, "pointer");
                       }
@@ -4939,7 +4957,7 @@ export function ClaudeRail({
                 ref={gitDoorRef}
                 type="button"
                 data-rail-door="git"
-                className={"sidebar-rail-btn claude-rail-item" + (panelDoor("git") ? " is-open" : doorOpen(gitUp, gitCard.pinned))}
+                className={"sidebar-rail-btn claude-rail-item" + panelLook(panelDoor("git"), gitUp, gitCard.pinned)}
                 {...doorHint(gitDoorTitle(gitRepo), gitCard.ready && (gitUp || aHovers()))}
                 aria-label={gitLabel}
                 {...(gitCard.ready
@@ -4947,7 +4965,7 @@ export function ClaudeRail({
                   : {})}
                 onClick={pressGitDoor}
                 onPointerEnter={(e) => {
-                  if (e.pointerType !== "touch" && !dragging(e) && gitCard.ready && aHovers() && !panelDoor("git")) {
+                  if (e.pointerType !== "touch" && !dragging(e) && gitCard.ready && aHovers() && !driveDoor("git")) {
                     setGitCardRail(railRef.current);
                     gitCardIntent().enterRing(GIT_CARD_KEY, "pointer");
                   }

@@ -1772,6 +1772,33 @@ def test_workspace_tabs_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypa
     assert client.get("/api/config").json()["workspace_tabs_enabled"] is False
 
 
+def test_workspace_rail_cards_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
+    """Rail clicks keep their popup cards in a workspace (SPEC 56 WS-41): only a
+    stored `true` is on, in /api/prefs and in /api/config (the host reads it
+    there, with the tabs flag, before its first render)."""
+    client, home = _client(tmp_path, monkeypatch)
+    assert client.get("/api/prefs").json()["workspace_rail_cards"] == {"enabled": False}
+    assert client.get("/api/config").json()["workspace_rail_cards_enabled"] is False
+    body = client.put("/api/prefs", json={"workspace_rail_cards_enabled": True},
+                      headers=FUSED).json()
+    assert body["workspace_rail_cards"]["enabled"] is True
+    stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
+    assert stored["workspace_rail_cards_enabled"] is True
+    assert prefs_mod.workspace_rail_cards_enabled() is True
+    assert client.get("/api/config").json()["workspace_rail_cards_enabled"] is True
+    off = client.put("/api/prefs", json={"workspace_rail_cards_enabled": False},
+                     headers=FUSED).json()
+    assert off["workspace_rail_cards"]["enabled"] is False
+    bad = client.put("/api/prefs", json={"workspace_rail_cards_enabled": "yes"},
+                     headers=FUSED)
+    assert bad.status_code == 400
+    assert "workspace_rail_cards_enabled" in bad.json()["error"]
+    (home / "prefs.json").write_text(json.dumps({"workspace_rail_cards_enabled": 1}),
+                                     encoding="utf-8")
+    assert prefs_mod.workspace_rail_cards_enabled() is False
+    assert client.get("/api/config").json()["workspace_rail_cards_enabled"] is False
+
+
 def test_retired_rail_extras_and_task_icons_switches_are_ignored(tmp_path, monkeypatch):
     """Task icons are always on, and the three rail switches folded into
     `rail_extras_enabled` (no migration): their old keys left in prefs.json
