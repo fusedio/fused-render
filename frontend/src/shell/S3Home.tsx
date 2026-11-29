@@ -250,7 +250,9 @@ function S3HomeBody() {
   const trimmed = query.trim();
   const remote = useRemoteHits(query, trimmed.length >= MIN_QUERY_CHARS, ranked, on);
   const rows = remote.shown.length;
-  const current = highlight !== null && highlight < rows ? highlight : null;
+  // Only bucket rows here, so the first is pre-selected: what a bare Enter
+  // opens is the row that looks selected.
+  const current = rows === 0 ? null : highlight !== null && highlight < rows ? highlight : 0;
 
   const refreshAll = () => {
     setBusy(true);
@@ -268,10 +270,9 @@ function S3HomeBody() {
       if (!rows) return;
       e.preventDefault();
       const step = e.key === "ArrowDown" ? 1 : -1;
-      setHighlight(current === null ? (step > 0 ? 0 : rows - 1) : (current + step + rows) % rows);
+      setHighlight(((current ?? 0) + step + rows) % rows);
     } else if (e.key === "Enter") {
-      // Only bucket rows here, so a bare Enter opens the first one.
-      const hit = remote.shown[current ?? 0];
+      const hit = current !== null ? remote.shown[current] : undefined;
       if (!hit || remote.held) return;
       e.preventDefault();
       navigate(hit.url, { isDir: hit.is_dir });
