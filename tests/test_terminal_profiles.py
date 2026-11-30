@@ -34,10 +34,22 @@ def test_darwin_argv_carries_login_flag(monkeypatch):
 def test_linux_argv_has_no_login_flag(monkeypatch):
     monkeypatch.setenv("SHELL", "/bin/zsh")
     monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(terminal_profiles._wsl, "is_wsl", lambda **kw: False)
     monkeypatch.setattr(terminal_profiles, "executable", lambda p: True)
     profile = terminal_profiles.resolve_profile()
     assert profile is not None
     assert profile.argv == ["/bin/zsh"]
+
+
+def test_wsl_argv_carries_login_flag(monkeypatch):
+    # The WSL terminal is a login shell; ours must read the same profile files.
+    monkeypatch.setenv("SHELL", "/bin/bash")
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(terminal_profiles._wsl, "is_wsl", lambda **kw: True)
+    monkeypatch.setattr(terminal_profiles, "executable", lambda p: True)
+    profile = terminal_profiles.resolve_profile()
+    assert profile is not None
+    assert profile.argv == ["/bin/bash", "-l"]
 
 
 def test_pythonhome_and_pythonpath_are_kept(monkeypatch):
