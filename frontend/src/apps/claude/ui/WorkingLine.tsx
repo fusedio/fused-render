@@ -140,7 +140,7 @@ export function activityDetail(stats: VerbStats): string {
 export interface WorkingLineProps {
   working: Working;
   status: RunStatus;
-  onStop: () => void;
+  onStop?: () => void;
   /** Send the running foreground Bash call or subagent to the background (Ctrl+B). Absent = not offered. */
   onBackground?: () => void;
   /** `ChatState.tasks` — the run's background tasks, for the verb. */
