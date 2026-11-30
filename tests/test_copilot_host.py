@@ -26,6 +26,8 @@ import uuid
 
 import pytest
 
+import _proc
+
 from _mcp_stdio import MCPServer
 from fused_render import session_liveness, tasks_store
 
@@ -259,11 +261,7 @@ class Session:
         except (OSError, ValueError):
             pass
         for pid in pids:
-            for fn in (os.killpg, os.kill):
-                try:
-                    fn(pid, signal.SIGKILL)
-                except OSError:
-                    pass
+            _proc.kill_hard(pid)
         try:
             self.proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
@@ -590,7 +588,10 @@ def test_a_second_prompt_waits_for_the_first_result(start, agent):
     replies = [e for e in log if "sent" in e and e["sent"].get("id") is not None
                and "result" in e["sent"] and "stopReason" in e["sent"]["result"]]
     assert len(prompts) == 2 and len(replies) == 2
-    assert prompts[1]["t"] > replies[0]["t"], "second prompt sent before first reply"
+    # Order in the fake's own log, not its clock: `time.time()` ticks every
+    # ~16 ms on Windows, so a reply and the prompt it released can share a stamp.
+    assert log.index(prompts[1]) > log.index(replies[0]), "second prompt sent before first reply"
+    assert prompts[1]["t"] >= replies[0]["t"]
     assert [e["msg"]["params"]["prompt"][0]["text"] for e in prompts] == ["one", "two"]
     assert s.overlaps() == []
     assert all(e["echo_seen"] for e in log if "echo_seen" in e)
@@ -623,7 +624,7 @@ def test_two_inbox_rows_at_once_are_two_sequential_prompts(start, agent):
     replies = [e for e in log if "result" in (e.get("sent") or {})
                and "stopReason" in e["sent"]["result"]]
     assert [e["msg"]["params"]["prompt"][0]["text"] for e in prompts] == ["one", "two"]
-    assert prompts[1]["t"] > replies[0]["t"]
+    assert log.index(prompts[1]) > log.index(replies[0])  # log order: Windows clocks are coarse
     rows = s.out()
     kinds = [r["type"] for r in rows]
     assert kinds.count("result") == 2
@@ -762,7 +763,7 @@ def test_a_permission_allow_for_the_session_answers_allow_always(start, agent):
     assert cfg[0]["msg"]["params"] == {"sessionId": s.sid, "configId": "allow_all",
                                        "value": "on"}
     answered_at = next(e["t"] for e in s.fake() if e.get("msg") == answers[0])
-    assert cfg[0]["t"] > answered_at, "allow_all must follow the RPC reply"
+    assert cfg[0]["t"] >= answered_at, "allow_all must follow the RPC reply"
     assert s.results()[0]["is_error"] is False
 
 

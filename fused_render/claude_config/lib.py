@@ -214,7 +214,7 @@ def _atomic_write(path: str) -> Generator[str, None, None]:
     tmp = _tmp_path(path)
     try:
         yield tmp
-        os.replace(tmp, path)
+        _platform.replace(tmp, path)
     except BaseException:
         with contextlib.suppress(OSError):
             os.remove(tmp)
@@ -416,7 +416,7 @@ def claude_cli_detached(*args: str) -> dict:
     subprocess.Popen(
         [binary, *args],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        start_new_session=True, env=env, **SUBPROCESS_KWARGS,
+        env=env, **_platform.detach_kwargs(), **SUBPROCESS_KWARGS,
     )
     return {"ok": True, "launched": True}
 

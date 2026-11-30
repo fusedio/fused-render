@@ -6,6 +6,7 @@ import io
 import os
 import shutil
 import subprocess
+import threading
 import time
 
 import pytest
@@ -244,6 +245,69 @@ def test_a_broken_oracle_after_a_stall_answers_nothing_ignored_from_then_on(
     os.close(write_fd)
     real_proc.kill()
     real_proc.wait(timeout=5)
+
+
+def _wait_until(cond, timeout=10.0):
+    deadline = time.monotonic() + timeout
+    while not cond():
+        assert time.monotonic() < deadline, "condition never became true"
+        time.sleep(0.01)
+
+
+def test_the_reader_thread_owns_the_pipe_so_giving_up_never_closes_it_mid_read(monkeypatch):
+    """The Windows read path (a reader thread, since `select` takes no pipes
+    there), driven on any OS. Giving up on a stalled child drops the oracle's
+    `Popen`; if that dropped the last reference to its stdout, the pipe would
+    be closed right there, on the thread that gave up. On Windows a close
+    waits for a read in flight on the same fd, and a stalled child's read
+    never returns: `ignored()` hung for good AFTER its deadline had fired (the
+    first full Windows run lost two xdist workers to it). So the reader
+    thread holds the pipe and closes it itself, once its read is over."""
+    monkeypatch.setattr(_gi, "_platform", types.SimpleNamespace(IS_WINDOWS=True))
+    oracle = _gi._IgnoreOracle.__new__(_gi._IgnoreOracle)
+    oracle.broken = False
+    oracle._buf = b""
+    read_fd, write_fd = os.pipe()
+    stdout = os.fdopen(read_fd, "rb")
+    closed_on = []
+    real_close = stdout.close
+
+    class _Stdout:
+        """The pipe, recording which thread closes it."""
+        fileno = stdout.fileno
+
+        def close(self):
+            closed_on.append(threading.current_thread().name)
+            real_close()
+
+    oracle.proc = types.SimpleNamespace(stdin=_NullStdin(), stdout=_Stdout(),
+                                        terminate=lambda: None)
+    monkeypatch.setattr(oracle, "DEADLINE_S", 0.2)
+    try:
+        start = time.monotonic()
+        assert oracle.ignored(["keep.txt"]) == set()
+        assert time.monotonic() - start < 5.0
+        assert oracle.broken is True and oracle.proc is None
+        # The child still holds its end and the reader is still parked in its
+        # read: nobody has closed the pipe under it.
+        assert closed_on == [] and not stdout.closed
+    finally:
+        os.close(write_fd)           # the child finally lets go
+    _wait_until(lambda: stdout.closed)
+    assert closed_on == ["check-ignore-reader"]
+
+
+def test_the_reader_thread_path_answers_like_select_does(tmp_path, monkeypatch):
+    """Same answers through the reader thread as through `select`, with a
+    real git: a batch bigger than one read, then end of stream on close."""
+    monkeypatch.setattr(_gi, "_platform", types.SimpleNamespace(IS_WINDOWS=True))
+    _make_repo(tmp_path)
+    oracle = _gi._IgnoreOracle(str(tmp_path))
+    long_paths = [f"deep/{'x' * 380}/{i}.txt" for i in range(oracle.CHUNK)]
+    assert oracle.ignored(long_paths + ["debug.log", "keep.txt"]) == {"debug.log"}
+    assert oracle.ignored(["src/app.log"]) == {"src/app.log"}
+    assert oracle.broken is False
+    oracle.close()
 
 
 def test_ignored_does_not_time_out_on_a_slow_but_progressing_stream(tmp_path):

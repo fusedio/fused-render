@@ -620,7 +620,7 @@ def _update(mutate):
             tmp = path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2, ensure_ascii=False)
-            os.replace(tmp, path)
+            _platform.replace(tmp, path)
         if callable(result):
             result = result(data)
     return result

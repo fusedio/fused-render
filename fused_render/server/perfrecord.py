@@ -13,6 +13,7 @@ import os
 import threading
 import time
 
+from fused_render import _platform
 from fused_render import netlog
 
 logger = logging.getLogger(__name__)
@@ -141,7 +142,7 @@ class Recorder:
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(bundle, f, default=str)
-        os.replace(tmp, path)
+        _platform.replace(tmp, path)
         names = sorted(n for n in os.listdir(d) if n.endswith(".json") and n != "dashboard-now.json")
         for old in names[:-KEEP]:
             try:

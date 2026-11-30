@@ -27,6 +27,8 @@ import secrets
 import shutil
 import stat
 
+from fused_render import _platform
+
 logger = logging.getLogger(__name__)
 
 NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
@@ -62,7 +64,7 @@ def temp_path(io_dir: str) -> str:
 
 def register_bytes(files_dir: str, name: str, src: str) -> None:
     """Move the file at `src` (in `io/`, same volume) onto `files/<name>`."""
-    os.replace(src, _target(files_dir, name))
+    _platform.replace(src, _target(files_dir, name))
 
 
 def register_link(files_dir: str, io_dir: str, name: str, handle: str) -> None:
@@ -93,11 +95,10 @@ def register_link(files_dir: str, io_dir: str, name: str, handle: str) -> None:
                 shutil.copyfile(body, tmp)
             except FileNotFoundError:
                 raise NotFound("no such result (it may have expired)") from None
-        if os.name != "nt":
-            # Windows cannot remove a read-only file, and the store must
-            # stay able to remove its entry, so this is POSIX only.
-            os.chmod(tmp, 0o444)
-        os.replace(tmp, target)
+        # POSIX only (inside the seam): Windows cannot remove a read-only
+        # file, and the store must stay able to remove its entry.
+        _platform.make_readonly(tmp)
+        _platform.replace(tmp, target)
     finally:
         try:
             os.remove(tmp)

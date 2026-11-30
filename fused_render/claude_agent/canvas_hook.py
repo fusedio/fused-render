@@ -77,7 +77,7 @@ def _live_origin(failed: str) -> str:
                 or not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0):
             return ""
         try:
-            os.kill(pid, 0)
+            _probe_pid(pid)
         except PermissionError:
             pass
         except (OSError, OverflowError):
@@ -85,6 +85,32 @@ def _live_origin(failed: str) -> str:
         return origin
     except Exception:  # noqa: BLE001 — unreadable, half-written, absent
         return ""
+
+
+def _probe_pid(pid: int) -> None:
+    """`os.kill(pid, 0)` where that is a liveness probe (POSIX): returns for a
+    live process, raises PermissionError for one that is not ours and another
+    OSError for none. On Windows signal 0 is CTRL_C_EVENT, which would
+    interrupt the target instead, so the process is opened and its exit code
+    read. A copy of `platutil.probe_pid`: this file runs as a standalone copy
+    with nothing to import it from."""
+    if hasattr(os, "getpgid"):  # POSIX
+        os.kill(pid, 0)
+        return
+    import ctypes
+
+    kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+    handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        if kernel32.GetLastError() == 5:  # ERROR_ACCESS_DENIED: exists, not ours
+            raise PermissionError(pid)
+        raise ProcessLookupError(pid)
+    try:
+        code = ctypes.c_ulong()
+        if kernel32.GetExitCodeProcess(handle, ctypes.byref(code)) and code.value != 259:
+            raise ProcessLookupError(pid)  # 259 is STILL_ACTIVE
+    finally:
+        kernel32.CloseHandle(handle)
 
 
 def main(argv: list[str]) -> int:

@@ -36,6 +36,7 @@ import threading
 import time
 from typing import Optional
 
+from fused_render import _platform
 from fused_render import claude_health
 from fused_render.claude_health import (
     SUBPROCESS_KWARGS,
@@ -65,10 +66,29 @@ POSIX_CANDIDATES = (
 
 # Windows: the installer's own dir. Expanded by the same
 # expanduser(expandvars()) the resolvers already apply.
+# Windows: the installer's own dir (`irm 'https://cursor.com/install?win32=true'
+# | iex`), which holds `cursor-agent.cmd` and the same launcher under the
+# newer name `agent.cmd`. Both are scripts (cmd -> powershell -> node.exe);
+# `_platform.cli_argv` starts the node underneath directly.
 WINDOWS_CANDIDATES = (
     r"%LOCALAPPDATA%\cursor-agent\cursor-agent.cmd",
+    r"%LOCALAPPDATA%\cursor-agent\agent.cmd",
     r"%LOCALAPPDATA%\cursor-agent\cursor-agent.exe",
 )
+
+
+def agent_alias(which=None, is_windows=None) -> Optional[str]:
+    """The CLI under its newer name `agent`, off the PATH: Windows only, and
+    only when it sits in Cursor's own install folder (`…\\cursor-agent\\
+    agent.cmd`). The name is far too generic to trust anywhere else. A copy
+    of `claude_agent.agent._cursor_agent_alias` (which cannot import this)."""
+    if not (_platform.IS_WINDOWS if is_windows is None else is_windows):
+        return None
+    found = (which or shutil.which)("agent") or ""
+    folder = found.replace("\\", "/").rsplit("/", 2)
+    if len(folder) == 3 and folder[1].lower() == "cursor-agent":
+        return found
+    return None
 
 
 def candidates() -> tuple:
@@ -133,6 +153,10 @@ def _child_env(extra: Optional[dict] = None) -> dict:
            if k not in ("PYTHONHOME", "PYTHONPATH")}
     env["PATH"] = augmented_path()
     env["NO_OPEN_BROWSER"] = "1"
+    if _platform.IS_WINDOWS:
+        # What Cursor's launcher script exports before it starts node, which
+        # `_platform.cli_argv` starts without it.
+        env.setdefault("CURSOR_INVOKED_AS", "cursor-agent.cmd")
     if extra:
         env.update(extra)
     return env
@@ -141,7 +165,8 @@ def _child_env(extra: Optional[dict] = None) -> dict:
 def _run_probe(path: str, *args: str, timeout: float):
     """Run a bounded probe, returning the completed process (or raising)."""
     return subprocess.run(
-        [path, *args], capture_output=True, timeout=timeout,
+        _platform.cli_argv([path, *args]), capture_output=True,
+        timeout=timeout,
         env=_child_env(), **SUBPROCESS_KWARGS,
     )
 
@@ -218,7 +243,7 @@ def resolve(allow_shell: bool = True) -> tuple:
         if executable(forced):
             return forced, "shell"
         _forget()
-    found = shutil.which("cursor-agent")
+    found = shutil.which("cursor-agent") or agent_alias()
     if found:
         return found, "path"
     for candidate in candidates():
@@ -388,7 +413,7 @@ def _acp_models(path: str) -> Optional[dict]:
 
     try:
         proc = subprocess.Popen(
-            [path, "acp"],
+            _platform.cli_argv([path, "acp"]),
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             env=_child_env(),
@@ -455,9 +480,14 @@ def cached_models() -> Optional[list]:
 INSTALL_COMMAND_POSIX = "curl https://cursor.com/install -fsS | bash"
 
 
+#: Windows: Cursor's PowerShell installer (unpacks under
+#: `%LOCALAPPDATA%\\cursor-agent` and adds it to the user PATH).
+INSTALL_COMMAND_WINDOWS = "irm 'https://cursor.com/install?win32=true' | iex"
+
+
 def install_command() -> str:
     """The install line, as a user would type it."""
-    return INSTALL_COMMAND_POSIX
+    return INSTALL_COMMAND_WINDOWS if _platform.IS_WINDOWS else INSTALL_COMMAND_POSIX
 
 
 #: Install methods the app updates itself, and the ones it only names.
@@ -468,7 +498,8 @@ MANAGED_UPDATE_COMMANDS = {
 
 #: Path fingerprints, matched against the path AND its realpath (lowercased):
 #: the installer keeps every release under ~/.local/share/cursor-agent/versions.
-_INSTALLER_NEEDLES = ("/cursor-agent/versions/", "/.local/bin/cursor-agent")
+_INSTALLER_NEEDLES = ("/cursor-agent/versions/", "/.local/bin/cursor-agent",
+                      "/appdata/local/cursor-agent/")
 _BREW_NEEDLES = ("/opt/homebrew/", "/usr/local/cellar/", "/usr/local/caskroom/",
                  "/home/linuxbrew/")
 
@@ -483,6 +514,8 @@ def install_method(path: Optional[str]) -> Optional[str]:
         seen.append(os.path.realpath(path).lower())
     except (OSError, ValueError):
         pass
+    if _platform.IS_WINDOWS:
+        seen = [p.replace("\\", "/") for p in seen]
     if any(n in p for p in seen for n in _INSTALLER_NEEDLES):
         return "installer"
     if any(n in p for p in seen for n in _BREW_NEEDLES):

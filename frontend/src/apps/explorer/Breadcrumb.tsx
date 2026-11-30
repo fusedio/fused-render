@@ -49,7 +49,7 @@ import {
   useBookmarksVersion,
   notifyBookmarksChanged,
 } from "@platform/lib/hooks";
-import { urlScheme, fileUrlToPath } from "@platform/lib/path-url";
+import { canonFsPath, isDriveAbs, namedFsRoot, urlScheme, fileUrlToPath } from "@platform/lib/path-url";
 import { canonicalRemoteUrl, isRemoteLocation } from "@platform/lib/remote";
 import { remoteCrumbs } from "@apps/explorer/listing/remote-crumbs";
 import { notify } from "@platform/lib/notifications";
@@ -738,8 +738,11 @@ export function Breadcrumb({
   const allParts = rest.split("/").filter((s) => s.length > 0);
   // A Windows path's first segment is the drive ("C:"): that drive IS the root
   // crumb and targets "C:/" (bare "C:" is cwd-relative, "/" is no root there).
-  const isDrive = !underHome && /^[A-Za-z]:$/.test(allParts[0] || "");
-  const parts = isDrive ? allParts.slice(1) : allParts;
+  // A UNC share ("//server/share") is a named root the same way (path-url.ts
+  // namedFsRoot): without it the crumbs would climb to "/server", no folder.
+  const named = underHome ? null : namedFsRoot(fsPath);
+  const isDrive = named !== null;
+  const parts = named ? named.parts : allParts;
 
   // Edit mode seeds the same "~"-contracted path the crumbs display; Enter
   // expands a leading "~" back to the real home before navigating. Ctrl/Cmd+L
@@ -768,13 +771,16 @@ export function Breadcrumb({
       if (path === "~") path = home;
       else if (path.startsWith("~/")) path = home + path.slice(1);
     }
+    // A typed "c:\users\me" is the folder "C:/users/me": one spelling per path,
+    // or the same folder lands in recents and bookmarks twice. POSIX: untouched.
+    path = canonFsPath(path);
     if (path.length > 1) path = path.replace(/\/+$/, ""); // drop trailing slash, keep lone "/"
     setEditing(false);
     // No isDir hint — a typed path's kind is unknown; the destination view's
     // stat/error handling covers a bad path (see plan: no pre-validation).
     if (path) navigate(path);
   };
-  const rootTarget = underHome ? (home as string) : isDrive ? allParts[0] + "/" : "/";
+  const rootTarget = underHome ? (home as string) : named ? named.root : "/";
   const remote = isRemoteLocation(fsPath) ? remoteCrumbs(fsPath) : null;
   const pieces: React.ReactNode[] = remote ?? [
     <a
@@ -803,9 +809,30 @@ export function Breadcrumb({
         navigate(rootTarget, { isDir: true, sel: cameFromSelParam(rootTarget, fsPath) });
       }}
     >
-      {underHome ? "~" : isDrive ? allParts[0] : "/"}
+      {underHome ? "~" : named ? named.label : "/"}
     </a>,
   ];
+  // Windows has no folder above its drives, so a drive's crumbs would end at
+  // "C:" with no way to another drive. "/" there is the list of drives (the
+  // server answers /api/fs/list for it with one row per drive), and this
+  // crumb leads to it. Never drawn for a POSIX path, whose root crumb IS "/".
+  if (!remote && named && isDriveAbs(named.root)) {
+    pieces.unshift(
+      <a
+        key="drives"
+        href="#"
+        className="path-crumb"
+        title="All drives"
+        onClick={(e) => {
+          e.preventDefault();
+          navigate("/", { isDir: true });
+        }}
+      >
+        This PC
+      </a>,
+      <span key="drives-sep" className="path-crumb-sep">/</span>,
+    );
+  }
   let acc = rootTarget === "/" ? "" : rootTarget;
   if (!remote) parts.forEach((part, i) => {
     acc = acc + (acc.endsWith("/") ? "" : "/") + part;

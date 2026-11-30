@@ -13,6 +13,14 @@ A POSIX path is already in that form, so `norm` is the identity — it stays the
 named seam every path goes through, and nothing downstream has to think about
 separators.
 
+On Windows `norm` is `fused_render.paths.canon` (the app-wide canonical form): forward
+slashes, an **upper-case drive letter** (`c:\x` and `C:/x` are one key), `//server/share/…`
+for a UNC path, and no `\\?\` prefix. Windows accepts that form in every filesystem
+call. A drive root is `C:/`; `rstrip("/")` reduces it to `C:`, and `_root_or_bare`
+(`query.py`) restores it, exactly as it restores `/`. `norm(p, windows=True)` asks for
+the Windows form on any host, which is how it is tested on Linux
+(`tests/test_index_windows_paths.py`).
+
 Normalization happens at the **edges**, never in the middle:
 
 | Edge | Where | Note |
@@ -31,7 +39,9 @@ The one place that deliberately uses the OS separator is `MountGuard`
 (`scan-ignore.md §7`): it compares `os.path.abspath` forms on both sides, so the two
 agree by construction.
 
-**Anchoring** recognizes absolute paths as `/…` and `~…`.
+**Anchoring** recognizes absolute paths as `/…`, `~…` and a drive path (`C:\…`,
+`C:/…`; `_DRIVE_ABS` in `query.py`). A typed drive letter is upper-cased before the
+walk, so `c:\proj` finds rows filed under `C:/proj`.
 
 ## 2. Per-platform behaviour
 
@@ -78,6 +88,12 @@ measured latency, not platform, so it helps equally on NFS/SMB anywhere.
 
 - **Case sensitivity** — ignore-name matching is exact, so `Node_Modules` is not
   pruned on case-insensitive filesystems. Search is unaffected: `lookup` uses `ILIKE`.
+- **Case below the drive letter (Windows)** — only the drive letter is folded. A root
+  typed as `C:/users/me` when the disk says `C:/Users/me` is a different prefix to
+  `LIKE`, so it reads as uncovered. Paths that come from a listing carry the disk's
+  case, so this needs a hand-typed path to hit.
+- **UNC shares (Windows)** — the form (`//server/share/…`) is defined and tested as
+  strings; no scan of a real share has been verified. Network volumes are not indexed.
 - **Network filesystems** — directory-mtime reuse assumes a parent's mtime changes when
   a child is added or removed; NFS/SMB caching can break that on any platform. Network
   volumes are not indexed at all (`scan.md §6`).

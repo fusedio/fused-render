@@ -1,6 +1,9 @@
 from collections import deque
 import os
 import re
+import stat as stat_mod
+
+from fused_render import _platform
 
 from fused_render.index.ignore import (
     LEAF_DIR_NAMES,
@@ -106,6 +109,24 @@ def junk_path(path: str) -> bool:
     return False
 
 
+def _win_protected(entry: "os.DirEntry", *, windows: bool | None = None) -> bool:
+    """True for a Windows hidden+system entry: the "protected operating system
+    files" Explorer hides by default (`$Recycle.Bin`, `System Volume
+    Information`, `pagefile.sys`, and the deny-ACL `Documents\\My Videos` /
+    `My Music` / `My Pictures` compat junctions, which raise WinError 5 when
+    scanned). Checked with follow_symlinks=False so a junction is judged by its
+    own attributes, not its target's. Always False off Windows; `windows` is
+    injectable."""
+    if not (_platform.IS_WINDOWS if windows is None else windows):
+        return False
+    try:
+        attrs = entry.stat(follow_symlinks=False).st_file_attributes
+    except (OSError, AttributeError):
+        return False
+    return bool(attrs & stat_mod.FILE_ATTRIBUTE_HIDDEN
+                and attrs & stat_mod.FILE_ATTRIBUTE_SYSTEM)
+
+
 def _sort_entries(entries):
     """Sort /api/fs/list items in place and return them: dirs first, then
     case-insensitive by name with the exact name as a deterministic tiebreak so
@@ -168,6 +189,8 @@ def _walk_bfs(path, include_hidden, max_entries=None, max_depth=None):
             name = child.name
             if not include_hidden and name.startswith("."):
                 continue
+            if _win_protected(child):
+                continue  # hide protected OS entries, as /api/fs/list does
             try:
                 is_dir = child.is_dir()
             except OSError:

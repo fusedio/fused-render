@@ -39,14 +39,10 @@ import os
 import threading
 import time
 
-try:  # POSIX only; the lock below is advisory and degrades to the thread lock
-    import fcntl
-except ImportError:  # pragma: no cover - Windows
-    fcntl = None  # type: ignore[assignment]
-
 from fastapi import APIRouter, Body, Header
 from fastapi.responses import JSONResponse
 
+from fused_render import _platform
 from fused_render.shell import storage
 
 router = APIRouter()
@@ -71,20 +67,16 @@ def _file_lock():
     server and a lean `open` server share the same home dir), and a merge is a
     read-modify-write: two processes interleaving would each write the record
     it read and the slower one erases the faster one's marks. An advisory
-    `flock` on a sidecar file (same directory as the store, so `os.replace`
-    semantics are untouched) holds from the read to the write. Absent `fcntl`
-    the thread lock is all there is — the posture every other shell store has."""
-    if fcntl is None:
-        yield
-        return
+    `_platform.flock` on a sidecar file (same directory as the store, so
+    `os.replace` semantics are untouched) holds from the read to the write."""
     lock_path = _path() + ".lock"
     os.makedirs(os.path.dirname(lock_path), exist_ok=True)
-    with open(lock_path, "a+") as fh:
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+    with open(lock_path, "a+", encoding="utf-8") as fh:
+        _platform.flock(fh)
         try:
             yield
         finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            _platform.funlock(fh)
 
 
 def _require_fused(x_fused: str | None) -> JSONResponse | None:

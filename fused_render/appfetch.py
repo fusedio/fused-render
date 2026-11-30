@@ -48,6 +48,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from fused_render import _platform
 from fused_render import __version__, app_listing, appfile
 
 MAX_BYTES = 1024 * 1024 * 1024
@@ -191,7 +192,7 @@ def download_app_file(url: str) -> str:
             app_id = appfile.app_id_of(manifest)
             name = f"{app_id}.fused" if app_id else _name_from(url, resp.headers)
             dest = os.path.join(dest_dir, name)
-            os.replace(tmp, dest)
+            _platform.replace(tmp, dest)
         except OSError as exc:
             raise FetchError(f"download failed: {exc}")
         finally:
@@ -241,7 +242,7 @@ def download_github_app(url: str) -> str:
         app_id = appfile.app_id_of(manifest)
         dest = os.path.join(dest_dir, f"{app_id}.fused" if app_id
                             else _name_from(f"{canonical}/{repo}.fused", None))
-        os.replace(built, dest)
+        _platform.replace(built, dest)
     except OSError as exc:
         raise FetchError(f"could not build the app from {where}: {exc}")
     finally:

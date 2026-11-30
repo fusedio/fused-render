@@ -1,6 +1,6 @@
 """`fused_render.server` and `fused_render.cli` import, and the app builds and
 runs its startup hooks, with every POSIX-only stdlib module unavailable (what
-Windows is) and the `os` calls Windows lacks removed and `_platform.IS_WINDOWS` set, so the bots and the terminal are off.
+Windows is) and the `os` calls Windows lacks removed and `_platform.IS_WINDOWS` set, so the terminal is off; the bots run (their owner election, startup steps and list route included).
 
 `sys.platform` stays real here: the stdlib itself branches on it at import and
 breaks when it lies. `fused_render._platform` is imported first so the file
@@ -31,7 +31,8 @@ SCRIPT = textwrap.dedent("""
     app = create_app(sys.argv[1])
     with TestClient(app) as client:
         assert client.get("/api/config").status_code == 200
-        assert client.get("/api/bots").status_code == 503
+        r = client.get("/api/bots", headers={{"X-Fused": "1"}})
+        assert r.status_code == 200 and "bots" in r.json(), r.text
         r = client.post("/api/terminal", json={{}}, headers={{"X-Fused": "1"}})
         assert r.status_code == 501, r.text
     print("ok")

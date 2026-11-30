@@ -28,6 +28,7 @@ import sys
 import threading
 import time
 
+from fused_render import _platform
 from fused_render.logs import log_dir
 
 logger = logging.getLogger(__name__)
@@ -97,7 +98,7 @@ def _truncate_half(path: str) -> None:
         tmp = path + ".tmp"
         with open(tmp, "wb") as f:
             f.write(data[cut + 1:])
-        os.replace(tmp, path)
+        _platform.replace(tmp, path)
     except OSError:
         pass
 
@@ -321,7 +322,7 @@ class ResourceTrail:
             tmp = path + ".tmp"
             with open(tmp, "wb") as f:
                 f.writelines(lines[-MAX_LINES:])
-            os.replace(tmp, path)
+            _platform.replace(tmp, path)
         except OSError:
             pass
 

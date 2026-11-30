@@ -28,6 +28,8 @@ import uuid
 
 import pytest
 
+import _proc
+
 from fused_render import session_liveness, tasks_store
 
 AGENT_DIR = os.path.abspath(os.path.join("fused_render", "claude_agent"))
@@ -253,11 +255,7 @@ class Session:
         except (OSError, ValueError):
             pass
         for pid in pids:
-            for fn in (os.killpg, os.kill):
-                try:
-                    fn(pid, signal.SIGKILL)
-                except OSError:
-                    pass
+            _proc.kill_hard(pid)
         try:
             self.proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
@@ -361,7 +359,7 @@ def test_initialized_precedes_every_other_request(start):
     assert inbound[1]["msg"] == {"jsonrpc": "2.0", "method": "initialized"}
     init_reply = next(e for e in log if (e.get("sent") or {}).get("id") == 1
                       and "userAgent" in (e["sent"].get("result") or {}))
-    assert inbound[1]["t"] > init_reply["t"]
+    assert log.index(inbound[1]) > log.index(init_reply)  # log order: Windows clocks are coarse
     assert [m for m in s.methods_seen()][:3] == ["initialize", "initialized",
                                                  "thread/start"]
     assert not [e for e in log if "early" in e]
@@ -585,7 +583,7 @@ def test_a_second_prompt_waits_for_the_first_result(start, agent):
     completions = [e for e in log
                    if (e.get("sent") or {}).get("method") == "turn/completed"]
     assert len(starts) == 2 and len(completions) == 2
-    assert starts[1]["t"] > completions[0]["t"], "second turn sent before the first ended"
+    assert log.index(starts[1]) > log.index(completions[0]), "second turn sent before the first ended"
     assert [e["msg"]["params"]["input"][0]["text"] for e in starts] == ["one", "two"]
     assert s.overlaps() == []
     rows = s.out()

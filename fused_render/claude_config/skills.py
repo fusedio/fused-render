@@ -96,6 +96,7 @@ import time
 import urllib.parse
 import urllib.request
 
+from fused_render import _platform
 from fused_render import codex_health, copilot_health, gemini_health
 from fused_render.agent_backends import opencode_config
 from fused_render.shell import prefs, storage
@@ -390,7 +391,7 @@ def _place(slug: str, fill, placement: str = "all") -> dict:
     try:
         os.mkdir(staging)
         fill(staging)
-        os.rename(staging, home)
+        _platform.rename(staging, home)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise

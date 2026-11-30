@@ -66,7 +66,7 @@ import urllib.request
 from fastapi import APIRouter, Header
 from fastapi.responses import JSONResponse
 
-from fused_render import _platform
+from fused_render import capabilities
 from fused_render.shell import prefs, storage
 
 log = logging.getLogger(__name__)
@@ -215,9 +215,9 @@ def _observe(stages: dict) -> None:
     # the list `find_chrome` runs when a bot starts, so this and the bot never
     # disagree), a handful of os.path.exists, conclusive. Found = complete,
     # with the path for the step's "Found at …" row. Not found = pending.
-    # Windows never runs bots (server/app.py), so there the Chrome step has
-    # nothing to be for: `n/a`, which the meter does not count.
-    if _platform.IS_WINDOWS:
+    # Where bots do not exist (capabilities.py) the Chrome step has nothing
+    # to be for: `n/a`, which the meter does not count.
+    if not capabilities.supported("bots"):
         put("chrome", "n/a")
     else:
         try:

@@ -354,9 +354,12 @@ def main() -> None:
         # becomes its own session leader, independent of THIS host's own
         # detachment from `_start`'s caller. Nested detachment is fine — each process is its
         # own leader, and `_cancel`'s killpg only ever needs the CLI's.
+        env = agent._spawn_env(own_sid)
+        # `_cli_argv`: an npm `claude.cmd` becomes node.exe + cli.js, so the
+        # prompt's `<live-app-state>` never meets cmd.exe (D684).
         cli = subprocess.Popen(
-            argv, stdin=subprocess.PIPE, stdout=out_fh,
-            stderr=err_fh, cwd=req["cwd"], env=agent._spawn_env(own_sid),
+            agent._cli_argv(argv, env), stdin=subprocess.PIPE, stdout=out_fh,
+            stderr=err_fh, cwd=req["cwd"], env=env,
             **agent._DETACH)
     except Exception as exc:
         # No CLI process ever existed — write the failure where `_poll`'s

@@ -36,6 +36,7 @@ import os
 import plistlib
 import sys
 
+from fused_render import _platform
 from fused_render.shell import storage
 
 # Stamp file name under shell.storage.home_dir() — the same flat ~/.fused-render
@@ -189,6 +190,12 @@ def installed_version() -> str | None:
         if staged is not None:
             return staged
         return bundle_version(bundle)
+    if _platform.IS_WINDOWS:
+        # The payload Setup installed, or the installer staged to replace it
+        # at the next restart (update/_windows_stage.py) — the Windows shape
+        # of the staged mac bundle above.
+        from fused_render.update import _windows_stage
+        return _windows_stage.installed_version()
     if sys.platform.startswith("linux"):
         from fused_render.supervisor._linux import startup
         appimage = startup.appimage_path()

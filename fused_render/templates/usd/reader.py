@@ -27,6 +27,7 @@ if "__file__" not in globals():
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "shared"))
 from procutil import pid_alive as _pid_alive
+from procutil import detach_kwargs as _detach_kwargs
 
 CACHE_ROOT = os.path.expanduser(os.path.join("~", ".fused-render", "cache", "usd"))
 
@@ -137,7 +138,7 @@ def main(action: str = "inspect", file: str = "", budget: int = 1000000,
              str(int(crop))],
             stdout=logf, stderr=logf, stdin=subprocess.DEVNULL,
             cwd=HERE,                # the backend's exec dir is deleted after
-            start_new_session=True)
+            **_detach_kwargs())
         logf.close()
         # stamp progress immediately: the worker needs a second or two to boot,
         # and a status poll in that window must see "running", not "dead"

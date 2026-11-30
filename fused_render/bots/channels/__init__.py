@@ -7,7 +7,7 @@ The engines use three helpers from here, so a task thread never touches a
 channel object: `caps_for(via)`, `prompt_for(bot)` and `login_text(bot, q)`."""
 from __future__ import annotations
 
-import sys
+from fused_render import capabilities
 
 from fused_render.bots.channels import base
 from fused_render.bots.channels.base import WEB_CAPS, Caps
@@ -25,7 +25,7 @@ PHONE_CAPS = Caps(can_login=False)
 def available() -> list:
     """The channel objects this platform can run (iMessage needs macOS)."""
     out = []
-    if sys.platform == "darwin":
+    if capabilities.supported("imessage"):
         from fused_render.bots.channels.imessage import ImessageChannel
         out.append(ImessageChannel())
     return out

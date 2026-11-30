@@ -5,8 +5,8 @@ This module owns everything that is *not* platform-specific — the
 signal), `start()` and its retry-with-backoff loop. The one function that talks
 to a concrete tray, `_run()`, is a thin dispatcher that lazily imports the
 matching backend for `sys.platform` (`._linux.tray` on Linux via
-StatusNotifierItem over D-Bus) and forwards to its
-`run(port, state, handle, paths)`.
+StatusNotifierItem over D-Bus, `._win32.tray` on Windows via pystray) and
+forwards to its `run(port, state, handle, paths)`.
 
 The lazy import is deliberate: the backend must never load off its platform.
 The backend imports the shared types (`TrayAction`, `_State`, `TrayHandle`)
@@ -23,6 +23,7 @@ import threading
 from dataclasses import dataclass, field
 from enum import Enum, auto
 
+from fused_render import _platform
 from fused_render.supervisor.paths import DesktopPaths
 
 _RETRY_START = 0.5
@@ -34,6 +35,8 @@ class TrayAction(Enum):
     OPEN = auto()
     OPEN_FILE = auto()
     OPEN_LOGS = auto()
+    DEFAULT_APPS = auto()   # Windows tray only
+    CHECK_UPDATES = auto()  # only where the backend has an `update` module
     UNINSTALL = auto()
     EXIT = auto()
 
@@ -41,6 +44,9 @@ class TrayAction(Enum):
 @dataclass
 class _State:
     login_enabled: bool
+    # The version of a background-discovered update, or None. Read by the
+    # backend's menu-label callable; set via TrayHandle.set_update_available.
+    available_update: str | None = None
 
 
 @dataclass
@@ -67,6 +73,15 @@ class TrayHandle:
                 icon.stop()
             except Exception:  # noqa: BLE001 - best-effort, process is exiting anyway
                 pass
+
+    def set_update_available(self, version: str) -> None:
+        """Flag a background-discovered update so the tray item reads "Install
+        update X" instead of "Check for updates". Called from the updater's
+        daemon thread, so this only writes state: the Windows backend re-reads
+        it (the label is a callable) when it rebuilds the menu on the icon's
+        own thread at the next open. Calling `update_menu()` from here would
+        destroy the menu handle the icon thread may be displaying."""
+        self._state.available_update = version
 
 
 def start(port: int, login_enabled: bool, paths: DesktopPaths) -> TrayHandle:
@@ -104,6 +119,8 @@ def _run(port: int, state: _State, handle: TrayHandle, paths: DesktopPaths) -> N
     raises to trigger a retry" contract the retry loop in `start()` expects."""
     if sys.platform.startswith("linux"):
         backend_name = "fused_render.supervisor._linux.tray"
+    elif _platform.IS_WINDOWS:
+        backend_name = "fused_render.supervisor._win32.tray"
     else:
         raise RuntimeError(f"no tray backend for {sys.platform!r}")
     backend = importlib.import_module(backend_name)

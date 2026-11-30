@@ -138,7 +138,13 @@ function monogram(name: string) {
   d.textContent = (name.trim()[0] || "?").toUpperCase();
   return d;
 }
-function tilde(p: string) { return (p || "").replace(/^\/Users\/[^/]+/, "~"); }
+// macOS "/Users/x", and Windows "C:\Users\x" / "C:/Users/x" (shown forward-slashed).
+function tilde(p: string) {
+  const s = p || "";
+  const win = /^[A-Za-z]:[\\/]Users[\\/][^\\/]+/;
+  if (win.test(s)) return s.replace(win, "~").replace(/\\/g, "/");
+  return s.replace(/^\/Users\/[^/]+/, "~");
+}
 // @apps/canvases/api ENV_NAMES labels, copied: this entry must not pull the canvases app into its bundle for two strings.
 const ENV_LABELS: Record<string, string> = { unstable: "Unstable", staging: "Staging", prod: "Fused hosted", custom: "On-prem" };
 function subtitle(app: LauncherRow) {

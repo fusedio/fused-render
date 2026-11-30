@@ -2,8 +2,9 @@ import os
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 
-from fused_render import __version__, _flavor, _platform, launcher, pty_session
+from fused_render import __version__, _flavor, _platform, capabilities, launcher, pty_session
 from fused_render import calls as shell_calls
+from fused_render import paths as _paths
 from fused_render.installed import installed_version
 from fused_render.server import dirpicker
 from fused_render.server.common import get_start_dir
@@ -29,12 +30,19 @@ def api_config(
     _engine.ensure_warm()
 
     config = {
-        "start_dir": start_dir,
-        "home": os.path.expanduser("~"),
+        # Every path below goes out in the shell's canonical form
+        # (fused_render/paths.py): forward slashes and an upper-case drive
+        # letter on Windows, unchanged on macOS and Linux. The shell compares
+        # these with the paths in its URLs, which have that form.
+        "start_dir": canonical_fs_path(start_dir),
+        "home": _paths.canon_native(os.path.expanduser("~")),
+        # The roots the explorer can browse from: every drive letter on
+        # Windows (which has no single "/" to start at), `["/"]` elsewhere.
+        "fs_roots": _paths.list_roots(),
         # The Fused workspace dir (~/Fused, D81) — the sidebar's
         # "Fused" entry navigates here. Path only; the dir is created + seeded
         # at the process entry points (cli/app), not on this read.
-        "fused_dir": fused_dir(),
+        "fused_dir": _paths.canon_native(fused_dir()),
         # The fused-render package version, surfaced in the sidebar brand.
         "version": __version__,
         # Version installed on disk (bundle Info.plist), None when unpackaged.
@@ -92,7 +100,12 @@ def api_config(
         # shell drops the pulse poll off this, and the sidebar entry and the page
         # too unless Experts are on: those are task sessions, not bots
         # (docs/experts.md), and the page then lists them alone.
-        "bots_available": not _platform.IS_WINDOWS,
+        "bots_available": capabilities.supported("bots"),
+        # Which OS-bound features exist on this platform at all
+        # (fused_render/capabilities.py): `{feature: bool}`. The shell hides an
+        # entry point whose feature is false here. A feature's own `*_available`
+        # flag still says whether it is usable in this process.
+        "capabilities": capabilities.snapshot(),
         # Whether THIS process has the launcher panel (the ⌥Space search over
         # the apps; fused_render/launcher_panel.py) to show on request: the
         # packaged macOS app installs the hook, a `fused-render serve` has no
@@ -107,6 +120,10 @@ def api_config(
         # only in /api/prefs because the shell must know before its first
         # render whether it is a tab host; prefs are read after it.
         "workspace_tabs_enabled": shell_prefs.workspace_tabs_enabled(),
+        # The command language of the shell that terminal opens ("posix",
+        # "pwsh", "powershell", "cmd"): the shell spells `cd <dir> && <cmd>`
+        # for it when it types a command for the user.
+        "terminal_shell": _platform.default_shell_kind(),
     }
     # Self-update state (update/mac.py, update/linux.py) — present only when
     # this platform started an in-app manager (mac, or Linux running from an

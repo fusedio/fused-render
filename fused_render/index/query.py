@@ -1148,7 +1148,9 @@ def resolve_query(root: str, raw: str, guard: "MountGuard | None" = None,
         base, pattern, _, blocked = _walk_from(home, rest, guard=guard, token=token)
         _note(blocked)
     elif _DRIVE_ABS.match(raw):
-        drive_root = raw[:2] + "/"
+        # Upper-case, as `norm` (paths.canon) spells every stored drive root:
+        # a typed `c:\\x` must find the rows filed under `C:/x`.
+        drive_root = raw[0].upper() + ":/"
         rest = raw[3:].replace("\\", "/")
         base, pattern, _, blocked = _walk_from(drive_root, rest, guard=guard, token=token)
         _note(blocked)

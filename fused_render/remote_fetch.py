@@ -89,6 +89,7 @@ from dataclasses import dataclass, field
 
 import httpx
 
+from fused_render import _platform
 from fused_render import jobs, remote_access
 from fused_render._view_url_codec import canonical_fs_path
 from fused_render.remote_access import (
@@ -261,7 +262,7 @@ def _write_manifest(data: dict) -> None:
     tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, separators=(",", ":"))
-    os.replace(tmp, path)
+    _platform.replace(tmp, path)
 
 
 def _update_entry(bucket: str, key: str, **fields) -> None:
@@ -848,7 +849,7 @@ def _stream(rec: _Fetch, info: ObjectInfo, partial: str, offset: int) -> None:
                         raise RemoteError("network", f"the download of {what} did not match; try again")
                     if os.path.exists(path):
                         os.chmod(path, 0o644)  # replacing a read-only copy (Windows)
-                    os.replace(partial, path)
+                    _platform.replace(partial, path)
                     try:
                         os.chmod(path, 0o444)
                     except OSError:

@@ -183,7 +183,9 @@ def test_status_runs_the_setup_tool_with_a_cap(tmp_path, monkeypatch):
 
 
 # ---- presets that rely on a starter ----
-def test_google_presets_name_their_starter_apps():
+def test_google_presets_name_their_starter_apps(monkeypatch):
+    from fused_render import capabilities
+    monkeypatch.setitem(capabilities.FEATURES, "apple_apps", frozenset(capabilities.PLATFORMS))  # as on a Mac
     cat = {p["key"]: p for p in presets_mod.presets()}
     assert cat["gdocs"]["apps"] == ["google-docs-tabs"]
     assert cat["gsheets"]["apps"] == ["google-sheets-tabs"]

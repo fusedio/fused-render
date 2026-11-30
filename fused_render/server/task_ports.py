@@ -9,8 +9,9 @@ A task's processes are its live run's pid (the CLI, which leads its own process
 group, written to `<run_dir>/pid` by the session hosts) and every descendant
 (`sysmon.backend.descendants`). One `lsof -p a,b,c -iTCP -sTCP:LISTEN` per task
 (`sysmon.detail.lsof_ports`). Answers are cached ~`TTL_S` per task so a Workspace
-polling every few seconds costs one lsof per task per window. Platforms with no
-sysmon backend (Windows) answer nothing: ports are simply not shown there.
+polling every few seconds costs one lsof per task per window (Windows reads the
+TCP table instead, `sysmon.windows.listening_ports`). A platform with no sysmon
+backend answers nothing: ports are simply not shown there.
 Blocking: call from a worker thread."""
 from __future__ import annotations
 

@@ -29,6 +29,7 @@ import logging
 import os
 import shutil
 
+from fused_render import _platform
 from fused_render.experts import home as hm
 from fused_render.experts import paths
 
@@ -71,7 +72,7 @@ def _move_pref() -> None:
 def _rename(folder: str, old: str, new: str) -> None:
     src, dst = os.path.join(folder, old), os.path.join(folder, new)
     if os.path.lexists(src) and not os.path.lexists(dst):
-        os.rename(src, dst)
+        _platform.rename(src, dst)
 
 
 def _repoint(path: str, old: str, new: str) -> None:
@@ -135,7 +136,7 @@ def migrate() -> bool:
     hm.write_text(os.path.join(old, paths.STATE, MARKER), "")
     if os.path.lexists(new):
         shutil.rmtree(new) if os.path.isdir(new) and not os.path.islink(new) else os.remove(new)
-    os.rename(old, new)
+    _platform.rename(old, new)
     paths._reset()
     app_state_move.rewrite_stores(old, new)
     result = claude_session_move.relocate(old, new)

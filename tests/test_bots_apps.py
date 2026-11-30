@@ -239,8 +239,18 @@ def test_mkbuild(tmp_path):
 def test_reveal(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(apps.subprocess, "Popen", lambda argv, **kw: calls.append(argv))  # kw: close_fds=False
-    assert apps.reveal(str(tmp_path)) == {"dir": str(tmp_path)}
+    assert apps.reveal(str(tmp_path), platform="darwin") == {"dir": str(tmp_path)}
     assert calls == [["open", str(tmp_path)]]
+    # Off macOS there is no `open`: the shared reveal (Explorer / xdg-open) gets the folder, off-thread.
+    import threading
+    from fused_render.claude_config import lib as cc_lib
+    shown, done = [], threading.Event()
+    monkeypatch.setattr(cc_lib, "reveal", lambda p: (shown.append(p), done.set()))
+    for plat in ("linux", "win32"):
+        done.clear()
+        assert apps.reveal(str(tmp_path), platform=plat) == {"dir": str(tmp_path)}
+        assert done.wait(10)
+    assert shown == [str(tmp_path)] * 2 and len(calls) == 1
     for bad in ("", "rel", str(tmp_path / "missing")):
         with pytest.raises(ValueError, match="existing folder"):
             apps.reveal(bad)

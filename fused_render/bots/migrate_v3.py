@@ -86,6 +86,7 @@ try:
 except ImportError:  # Windows: no shared-workspace locking there (one home per machine)
     fcntl = None
 
+from fused_render import _platform
 from fused_render.bots import paths
 from fused_render.bots import store
 from fused_render.shell import storage
@@ -544,7 +545,7 @@ def _move_file(src: str, dst: str) -> None:
         raise FileExistsError(errno.EEXIST, "destination exists", dst)
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     try:
-        os.rename(src, dst)
+        _platform.rename(src, dst)
         return
     except OSError as e:
         if e.errno != errno.EXDEV:
@@ -875,7 +876,7 @@ def _write_lines(path: str, lines) -> None:
     try:
         with open(tmp, "w", encoding="utf-8", newline="") as f:
             f.writelines(lines)
-        os.replace(tmp, path)
+        _platform.replace(tmp, path)
     except OSError:
         try:
             os.unlink(tmp)
@@ -1234,12 +1235,12 @@ def _rename_legacy_aside() -> list[str] | None:
             continue
         aside = os.path.join(os.path.dirname(d), f".{os.path.basename(d)}-removed-{ts}")
         try:
-            os.rename(d, aside)
+            _platform.rename(d, aside)
         except OSError:
             log.exception("bots v3 migration: could not set %s aside; no stamp", d)
             for a in out:  # put back what was renamed so the next start sees the same tree
                 try:
-                    os.rename(a, os.path.join(os.path.dirname(a), os.path.basename(a).split("-removed-")[0][1:]))
+                    _platform.rename(a, os.path.join(os.path.dirname(a), os.path.basename(a).split("-removed-")[0][1:]))
                 except OSError:
                     log.exception("bots v3 migration: could not restore %s", a)
             return None

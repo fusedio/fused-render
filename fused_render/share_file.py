@@ -25,10 +25,10 @@ import json
 import logging
 import os
 import re
-import shlex
 import shutil
 import signal
 import subprocess
+import sys
 import threading
 import time
 
@@ -393,6 +393,18 @@ def read_upload_state(upload_id: str) -> dict:
     return {"id": upload_id, "state": "cancelled", "bytes": size, "elapsed": elapsed}
 
 
+_UPLOAD_RUNNER = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                              "_share_upload_runner.py")
+
+
+def _upload_argv(command: list[str], request_path: str, paths: dict) -> list[str]:
+    """The detached upload: `command request_path` with stdout to `result`,
+    stderr to `log` and the exit code to `done`, all done by
+    `_share_upload_runner.py` on the interpreter `command` itself runs on."""
+    return [sys.executable, _UPLOAD_RUNNER, paths["result"], paths["log"], paths["done"],
+            *command, request_path]
+
+
 def _spawn_upload(upload_id: str, path: str, share_id: str) -> None:
     paths = _upload_paths(upload_id)
     if os.path.isdir(paths["dir"]):
@@ -411,20 +423,19 @@ def _spawn_upload(upload_id: str, path: str, share_id: str) -> None:
     env = child_env(cli)
     set_fused_env(env, workbench_env())
 
-    # A shell wrapper, not a plain Popen + a reaper thread: the worker must
+    # A wrapper process, not a plain Popen + a reaper thread: the worker must
     # write its own `done` file so the state machine survives a fused-render
-    # restart mid-transfer, and `start_new_session` gives /upload/cancel a
-    # whole process group to signal.
-    shell = " ".join(shlex.quote(c) for c in [*command, request_path])
-    full = (f"{shell} > {shlex.quote(paths['result'])} 2> {shlex.quote(paths['log'])}; "
-            f"echo $? > {shlex.quote(paths['done'])}")
-    proc = subprocess.Popen(["sh", "-c", full], env=env, stdin=subprocess.DEVNULL,
-                            start_new_session=True, close_fds=True)
+    # restart mid-transfer, and detaching gives /upload/cancel a whole process
+    # group (on Windows, tree) to signal. The wrapper is a Python script, not
+    # `sh -c`: there is no shell on Windows.
+    proc = subprocess.Popen(_upload_argv(command, request_path, paths), env=env,
+                            stdin=subprocess.DEVNULL, close_fds=True,
+                            **_platform.detach_kwargs())
     with open(paths["pid"], "w", encoding="utf-8") as f:
         f.write(str(proc.pid))
     # `proc` is never otherwise waited on — the state machine reads the
     # `done` marker file, not the child's exit as seen by this process — so
-    # without this the shell wrapper becomes a zombie child of the server
+    # without this the wrapper becomes a zombie child of the server
     # the moment it exits (normally, or SIGTERMed by cancel_upload), and
     # `_pid_alive` (`os.kill(pid, 0)`) reports a zombie as alive: a cancelled
     # upload could read `running` forever instead of `cancelled` until

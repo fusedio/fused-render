@@ -512,7 +512,45 @@ def test_put_rejects_bad_git_auto_sync(tmp_path, monkeypatch):
     assert not (home / "prefs.json").exists()
 
 
-def test_turning_indexing_off_cancels_a_live_scan(tmp_path, monkeypatch):
+def _hold_scan_workers(tmp_path, monkeypatch, request):
+    """Make every scan this test starts stay LIVE until it is cancelled.
+
+    The real worker finishes an empty folder in about 0.6 s, and a finished
+    run is, correctly, not cancelled. So a test that starts a real scan and
+    then toggles indexing off is racing the worker: on a loaded CI runner the
+    request lost, and `cancel` was "missing" for a scan that had simply ended
+    (PR #2510, test-python 3.12). The stand-in below is spawned by the real
+    `runner.start` in the worker's place and exits when the `cancel` sentinel
+    appears, so "a scan is running at the moment of toggle-off" is a fact
+    the test sets up rather than a bet on timing. The 120 s bound only keeps
+    a failing test from leaving a process behind."""
+    from fused_render.index import runner
+
+    mods = tmp_path / "held_scan_worker"
+    mods.mkdir()
+    (mods / "held_scan_worker.py").write_text(
+        "import os, sys, time\n"
+        "flag = os.path.join(sys.argv[1], 'cancel')\n"
+        "end = time.monotonic() + 120\n"
+        "while not os.path.exists(flag) and time.monotonic() < end:\n"
+        "    time.sleep(0.02)\n", encoding="utf-8")
+    monkeypatch.setenv("PYTHONPATH",
+                       str(mods) + os.pathsep + os.environ.get("PYTHONPATH", ""))
+    monkeypatch.setattr(runner, "WORKER_MODULE", "held_scan_worker")
+    before = set(runner._PROCS)
+
+    def reap():
+        for run_id, proc in list(runner._PROCS.items()):
+            if run_id in before:
+                continue
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait(timeout=30)
+
+    request.addfinalizer(reap)
+
+
+def test_turning_indexing_off_cancels_a_live_scan(tmp_path, monkeypatch, request):
     """The behavior contract: a scan running at the moment of toggle-off is
     cancelled outright, using the same `cancel` sentinel `runner.cancel`
     writes — not merely refused for the future."""
@@ -520,6 +558,7 @@ def test_turning_indexing_off_cancels_a_live_scan(tmp_path, monkeypatch):
     from fused_render.index import runner
     from fused_render.index.config import load_config
 
+    _hold_scan_workers(tmp_path, monkeypatch, request)
     cfg = load_config()
     root = str(tmp_path / "proj")
     os.makedirs(root, exist_ok=True)
@@ -534,7 +573,7 @@ def test_turning_indexing_off_cancels_a_live_scan(tmp_path, monkeypatch):
 
 
 def test_a_live_scan_is_cancelled_even_with_the_run_listing_already_cached(
-        tmp_path, monkeypatch):
+        tmp_path, monkeypatch, request):
     """The test above only catches this by luck, and on CI it stopped doing so.
 
     `cancel_all_scans` enumerates live runs; the obvious way to do that is
@@ -553,6 +592,7 @@ def test_a_live_scan_is_cancelled_even_with_the_run_listing_already_cached(
     from fused_render.index.config import load_config
     from fused_render.server.routers import index as index_routes
 
+    _hold_scan_workers(tmp_path, monkeypatch, request)
     cfg = load_config()
     index_routes._forget_runs()
     index_routes._live_runs(cfg)  # …as any earlier ranked request would have

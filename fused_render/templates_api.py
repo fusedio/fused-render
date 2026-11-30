@@ -37,6 +37,7 @@ import zipfile
 from fastapi import APIRouter, Body, File, Header, Query, UploadFile
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from fused_render import _platform
 from fused_render._platform import is_within
 from fused_render import zip_import
 from fused_render.index.ignore import SHARED_IGNORE_DIRS
@@ -501,7 +502,7 @@ def api_repair_registry(x_fused: str | None = Header(default=None)):
         return {"repaired": False}
 
     backup = f"{_server_templates.USER_REGISTRY}.corrupted.{int(time.time())}"
-    os.replace(_server_templates.USER_REGISTRY, backup)
+    _platform.replace(_server_templates.USER_REGISTRY, backup)
     storage.write_json(_server_templates.USER_REGISTRY, {})
     return {"repaired": True, "backupPath": backup}
 
@@ -979,20 +980,20 @@ def api_commit_import(
                     # backup until the whole commit succeeds so it can be
                     # restored on a later failure.
                     backup = target + f".bak.{secrets.token_hex(4)}"
-                    os.rename(target, backup)
+                    _platform.rename(target, backup)
                     backups.append((backup, target))
-                    os.rename(staged, target)
+                    _platform.rename(staged, target)
                     applied.append((target, staged))
                     overwritten.append(name)
                 else:
-                    os.rename(staged, target)
+                    _platform.rename(staged, target)
                     applied.append((target, staged))
                 imported.append(name)
                 landed[name] = name
             else:  # keep-both
                 final = _unique_name(name)
                 dest = os.path.join(_server_templates.USER_TEMPLATES_DIR, final)
-                os.rename(staged, dest)
+                _platform.rename(staged, dest)
                 applied.append((dest, staged))
                 if final != name:
                     renamed[name] = final
@@ -1003,13 +1004,13 @@ def api_commit_import(
         # any displaced originals. Staging is dropped either way.
         for dest, src in reversed(applied):
             try:
-                os.rename(dest, src)
+                _platform.rename(dest, src)
             except OSError:
                 pass
         for backup, target in reversed(backups):
             try:
                 if not os.path.exists(target):
-                    os.rename(backup, target)
+                    _platform.rename(backup, target)
                 else:
                     shutil.rmtree(backup, ignore_errors=True)
             except OSError:

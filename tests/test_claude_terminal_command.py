@@ -32,6 +32,11 @@ def agent(tmp_path, monkeypatch):
     runs = tmp_path / "runs"
     runs.mkdir()
     monkeypatch.setattr(mod, "RUNS", str(runs))
+    # These tests are about the line a POSIX shell is handed. With no `shell`
+    # named, `_terminal_command` spells it for the app terminal's default
+    # shell, which is PowerShell or cmd on Windows (those spellings are
+    # test_agent_cli_windows.py's).
+    monkeypatch.setattr(mod._platform, "default_shell_kind", lambda **kw: "posix")
     return mod
 
 

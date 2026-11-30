@@ -23,6 +23,7 @@ import tempfile
 import threading
 from typing import Sequence
 
+from fused_render import _platform
 from fused_render.experts import chat, notes
 from fused_render.experts import home as hm
 
@@ -193,7 +194,7 @@ def _archive(folder: str, files: Sequence[str]) -> None:
     os.makedirs(os.path.join(folder, "inbox-archive"), exist_ok=True)
     for name in files:  # kept, not deleted: nothing reads them
         try:
-            os.replace(os.path.join(folder, "inbox", name), os.path.join(folder, "inbox-archive", name))
+            _platform.replace(os.path.join(folder, "inbox", name), os.path.join(folder, "inbox-archive", name))
         except OSError:
             pass
 

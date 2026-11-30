@@ -25,6 +25,7 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import zipfile
 import zlib
 
@@ -245,9 +246,15 @@ def mkbuild(dir: str = "") -> dict:  # noqa: A002 — the wire name
     return {"dir": dir, "existed": bool(os.listdir(dir))}
 
 
-def reveal(dir: str = "") -> dict:  # noqa: A002
-    """Open an app's folder in Finder (the viewer's "Open in Finder")."""
+def reveal(dir: str = "", platform=None) -> dict:  # noqa: A002
+    """Open an app's folder in the OS file manager (the viewer's "Open in Finder"): `open` on macOS,
+    Explorer / xdg-open elsewhere (`claude_config.lib.reveal`)."""
     if not dir or not os.path.isabs(dir) or not os.path.isdir(dir):
         raise ValueError("revealapp needs an absolute path to an existing folder")
-    subprocess.Popen(["open", dir], close_fds=False)
+    if (sys.platform if platform is None else platform) == "darwin":
+        subprocess.Popen(["open", dir], close_fds=False)
+    else:  # Explorer / xdg-open, off the request thread (xdg-open can take seconds)
+        import threading
+        from fused_render.claude_config import lib as cc_lib
+        threading.Thread(target=cc_lib.reveal, args=(dir,), daemon=True, name="bot-app-reveal").start()
     return {"dir": dir}

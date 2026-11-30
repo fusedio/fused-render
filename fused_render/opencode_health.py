@@ -40,6 +40,7 @@ import threading
 import time
 from typing import Optional
 
+from fused_render import _platform
 from fused_render import claude_health
 from fused_render.claude_health import (
     SUBPROCESS_KWARGS,
@@ -76,10 +77,10 @@ POSIX_CANDIDATES = (
 # pnpm global bins. Expanded by the same expanduser(expandvars()) the
 # resolvers already apply.
 WINDOWS_CANDIDATES = (
-    r"%APPDATA%\npm\opencode.cmd",
     "~/.opencode/bin/opencode.exe",
     r"%LOCALAPPDATA%\opencode\bin\opencode.exe",
     "~/.bun/bin/opencode.exe",
+    r"%APPDATA%\npm\opencode.cmd",
     r"%LOCALAPPDATA%\pnpm\opencode.cmd",
 )
 
@@ -159,7 +160,8 @@ def _child_env(extra: Optional[dict] = None) -> dict:
 def _run_probe(path: str, *args: str, timeout: float):
     """Run a bounded probe, returning the completed process (or raising)."""
     return subprocess.run(
-        [path, *args], capture_output=True, timeout=timeout,
+        _platform.cli_argv([path, *args]), capture_output=True,
+        timeout=timeout,
         env=_child_env(), **SUBPROCESS_KWARGS,
     )
 
@@ -422,7 +424,7 @@ def _acp_probe(path: str) -> Optional[dict]:
         extra[_CONFIG_CONTENT_ENV] = json.dumps(config)
     try:
         proc = subprocess.Popen(
-            [path, "acp"],
+            _platform.cli_argv([path, "acp"]),
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             env=_child_env(extra),

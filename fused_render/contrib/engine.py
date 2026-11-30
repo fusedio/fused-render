@@ -64,6 +64,7 @@ import re
 import threading
 import time
 
+from fused_render import _platform
 from fused_render import git_upstream as gu
 from fused_render.contrib import classify, flags, follow, replay, store
 
@@ -1136,7 +1137,7 @@ def move_aside(root) -> dict:
                     continue
                 try:
                     os.makedirs(os.path.dirname(os.path.join(dest, rel)), exist_ok=True)
-                    os.replace(os.path.join(root, rel), os.path.join(dest, rel))
+                    _platform.replace(os.path.join(root, rel), os.path.join(dest, rel))
                     moved.append(rel)
                 except OSError:
                     logger.warning("contrib: could not move %s aside", rel, exc_info=True)

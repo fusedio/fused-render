@@ -2,7 +2,7 @@
 // reader with no `config` prop — the Claude rail mounts from apps and the
 // shell alike, and only the shell's top (App, GlobalSidebar) holds the config.
 // One `/api/config` read per page, shared; until it answers the answer is NO,
-// so a server without Bots (Windows) never draws the rail's Bots door or polls
+// so a server without Bots never draws the rail's Bots door or polls
 // `/api/bots/pulse` for a frame, and a server with no launcher panel never
 // draws its Search door.
 //
@@ -111,7 +111,7 @@ export function useBotsAvailable(enabled = true): boolean {
   return useConfigFlag(botsAvailable, enabled);
 }
 
-/** THE SERVER SAID IT RUNS NO BOTS (Windows): the Bots page still opens there,
+/** THE SERVER SAID IT RUNS NO BOTS: the Bots page still opens there,
  *  for the experts alone (they are task sessions, not bots — docs/
  *  experts.md), and leaves out everything that reads `/api/bots*`. The
  *  inverse of `useBotsAvailable` but NOT its negation: until the read answers
@@ -135,6 +135,24 @@ export async function readBotsMissing(): Promise<boolean> {
     await reading;
   }
   return known !== null && botsMissing(known);
+}
+
+/** THE SERVER SAID THIS OS-BOUND FEATURE DOES NOT EXIST ON ITS PLATFORM
+ *  (`/api/config` `capabilities`, fused_render/capabilities.py): `imessage`
+ *  off macOS, `bot_profile_encryption` where there is no key store. Like
+ *  `useBotsMissing`, false until the read answers and for a server too old to
+ *  send the table, so a feature that IS there never hides for a frame. */
+const missingPicks = new Map<string, (c: Config) => boolean>();
+function missingPick(name: string): (c: Config) => boolean {
+  let pick = missingPicks.get(name);
+  if (!pick) {
+    pick = (c: Config) => c.capabilities?.[name] === false;
+    missingPicks.set(name, pick);
+  }
+  return pick;
+}
+export function useCapabilityMissing(name: string, enabled = true): boolean {
+  return useConfigFlag(missingPick(name), enabled);
 }
 
 /** Does this process have the launcher panel to show (`/api/config`

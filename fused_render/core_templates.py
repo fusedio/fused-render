@@ -29,6 +29,7 @@ import hashlib
 import os
 import shutil
 
+from fused_render import _platform
 from fused_render import __version__, tasks_store
 from fused_render.shell.storage import home_dir
 
@@ -163,7 +164,7 @@ def _stage(core_dir: str, expected: str) -> None:
         f.write(expected)
     shutil.rmtree(core_dir, ignore_errors=True)
     try:
-        os.replace(staging, core_dir)
+        _platform.replace(staging, core_dir)
     except OSError:
         if os.path.isdir(core_dir):
             # Lost a swap race: another instance already put this exact tree

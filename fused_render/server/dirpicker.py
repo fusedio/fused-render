@@ -21,6 +21,8 @@ tested as one):
   child process is the established way this server already shells out to
   AppleScript.
 * **Linux** → `linux` (zenity / kdialog / tkinter), but only with a display.
+* **Windows** → `win32`, the shell's IFileDialog on a dedicated STA thread
+  (`_win32_dirpicker.py`), when pywin32 is installed.
 * **anything else, or a headless Linux** → no backend at all, which is what
   `/api/config`'s `native_dir_picker: false` tells the templates so they use the
   in-page dialog instead of waiting on a modal nobody can see.
@@ -50,7 +52,8 @@ import sys
 import threading
 from collections.abc import Sequence
 
-from fused_render._view_url_codec import _is_drive_path, canonical_fs_path, normpath_for_shape
+from fused_render import paths as _paths
+from fused_render._view_url_codec import canonical_fs_path, normpath_for_shape
 from fused_render.server.common import logger
 
 # Long enough that a human really can browse to a folder, short enough that a
@@ -75,8 +78,8 @@ class PickerFailed(RuntimeError):
 class DialogAbandoned(RuntimeError):
     """We stopped waiting, but the dialog is STILL ON SCREEN.
 
-    Raised only by the backend that owns a modal it cannot take down: the
-    AppKit main thread. `finished` is set when that
+    Raised only by a backend that owns a modal it cannot take down: the
+    AppKit main thread, and the Windows STA thread. `finished` is set when that
     dialog really does end, which is what lets `pick_directory` keep refusing new
     requests until then without wedging the picker forever.
 
@@ -112,7 +115,7 @@ def _appkit_runloop_live() -> bool:
 
 
 def _choose_backend(platform: str, environ, *, has_osascript: bool = True,
-                    appkit_live: bool = False) -> str:
+                    appkit_live: bool = False, has_pywin32: bool = True) -> str:
     """The backend name for a machine, or "" for none. Pure — see the module
     docstring for why each platform lands where it does."""
     if platform == "darwin":
@@ -124,7 +127,19 @@ def _choose_backend(platform: str, environ, *, has_osascript: bool = True,
         # the capability as false rather than open something nobody can dismiss.
         if environ.get("DISPLAY") or environ.get("WAYLAND_DISPLAY"):
             return "linux"
+    if platform == "win32":
+        # The dialog is driven through pywin32, an optional install. Without
+        # it the templates fall back to the in-page chooser.
+        return "win32" if has_pywin32 else ""
     return ""
+
+
+@functools.cache
+def _has_pywin32() -> bool:
+    from fused_render import _platform
+    from fused_render.server import _win32_dirpicker
+
+    return _platform.IS_WINDOWS and _win32_dirpicker.available()
 
 
 @functools.cache
@@ -142,6 +157,7 @@ def _backend() -> str:
         os.environ,
         has_osascript=_has_osascript(),
         appkit_live=_appkit_runloop_live(),
+        has_pywin32=_has_pywin32(),
     )
 
 
@@ -295,12 +311,72 @@ def _pick_linux(start, title, *, files=False, types=None, multiple=False):
     return pick_directory(title=title, start=start)
 
 
+# ------------------------------------------------------------------- Windows
+
+
+def _win32_dialogs():
+    """`(pick_directory, pick_file)` for Windows. The desktop supervisor's own
+    dialogs (`supervisor/_win32/ui.py`) when that backend is present, so the
+    tray and the server raise one implementation; `_win32_dirpicker.py`, the
+    same two dialogs, when the server runs without it."""
+    try:
+        from fused_render.supervisor._win32.ui import pick_directory, pick_file
+    except ImportError:
+        from fused_render.server._win32_dirpicker import pick_directory, pick_file
+    return pick_directory, pick_file
+
+
+def _pick_win32(start, title, *, files=False, types=None, multiple=False):
+    """The Windows shell dialog, on its own STA thread. `multiple` is not
+    forwarded, for `_pick_linux`'s reason: `GetOpenFileNameW`'s multi-select
+    answers a NUL-packed buffer with its own parsing rules, and `_pick` wraps
+    the single answer in a list instead.
+
+    `IFileDialog` pumps its own message loop and shell extensions need a
+    single-threaded apartment, so it cannot run on a threadpool worker that
+    something else may have CoInitialized differently. The claim in `_pick` is
+    the single-dialog half of that discipline.
+    """
+    pick_directory, pick_file = _win32_dialogs()
+    # The shell parses backslashes only; the app's paths are forward-slashed.
+    if start:
+        start = start.replace("/", "\\")
+
+    cell = {}
+    # Set by the dialog thread itself, whatever the outcome. On the timeout path
+    # this is the ONLY thing that can tell anyone the modal has gone: nothing here
+    # can dismiss an IFileDialog pumping its own message loop.
+    finished = threading.Event()
+
+    def run():
+        try:
+            # `pick_file` is the GetOpenFileNameW dialog and takes neither a
+            # title nor a start; see `_pick_linux` for the same trade. It does
+            # take `types`: that is one `Filter` string.
+            cell["path"] = (pick_file(types=types) if files
+                            else pick_directory(title=title, start=start))
+        except BaseException as exc:  # noqa: BLE001 - carried to the caller below
+            cell["error"] = exc
+        finally:
+            finished.set()
+
+    thread = threading.Thread(target=run, daemon=True, name="fused-dir-dialog")
+    thread.start()
+    thread.join(_DIALOG_TIMEOUT_S)
+    if thread.is_alive():
+        raise DialogAbandoned(finished)
+    if "error" in cell:
+        raise cell["error"]
+    return cell.get("path")
+
+
 # A dict, not an if-chain, so a test can substitute one backend without
 # monkeypatching platform detection as well.
 _BACKENDS = {
     "appkit": _pick_appkit,
     "osascript": _pick_osascript,
     "linux": _pick_linux,
+    "win32": _pick_win32,
 }
 
 
@@ -377,9 +453,7 @@ def _canonical_absolute(chosen: str) -> str:
     `parent`/`join` both assume it, so a backslashed path here would feed mixed
     separators into clone-destination naming and every /api/fs/* call after it.
     Conditional, not a blind replace: on POSIX a backslash is a legal filename
-    character. A UNC path is deliberately left alone too — the codec keeps it as
-    one opaque segment, and inventing a second convention here would make this the
-    only place in the app that disagrees.
+    character. A UNC path comes out as `//server/share/…`, the codec's form.
 
     The absolute test comes LAST, and classifies rather than asking the running
     OS. `posixpath.isabs("C:/Users/ada")` is False, and that is exactly the value
@@ -387,7 +461,7 @@ def _canonical_absolute(chosen: str) -> str:
     answer anywhere but Windows.
     """
     canonical = canonical_fs_path(normpath_for_shape(chosen))
-    if not (os.path.isabs(canonical) or _is_drive_path(canonical)):
+    if not (os.path.isabs(canonical) or _paths.is_abs(canonical)):
         raise PickerFailed(
             f"the folder chooser answered a relative path: {canonical!r}")
     return canonical

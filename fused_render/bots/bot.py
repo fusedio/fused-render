@@ -24,10 +24,12 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import uuid
 
+from fused_render import _platform, capabilities
 from fused_render._platform import is_within
 from fused_render.bots import apptools, imessage, store, tasktools
 from fused_render.bots import browser as browser_mod
@@ -526,6 +528,28 @@ _TERMINAL_LOCK = threading.Lock()
 TERMINAL_ENV = {"PAGER": "cat", "GH_PAGER": "cat", "GIT_PAGER": "cat"}
 
 
+def _open_folder(path: str, select: bool = False) -> None:
+    """Show `path` in the OS file manager. macOS: `open` (`-R` selects a file in Finder). Elsewhere the shared
+    `claude_config.lib.reveal` (Explorer / xdg-open) on the folder; a file shows its parent folder, since
+    handing the file itself to the OS would open it."""
+    if sys.platform == "darwin":
+        subprocess.Popen(["open", "-R", path] if select else ["open", path], close_fds=False)
+        return
+    from fused_render.claude_config import lib as cc_lib
+    target = os.path.dirname(path) if select else path
+    threading.Thread(target=cc_lib.reveal, args=(target,), daemon=True, name="bot-reveal").start()
+
+
+def bot_shells() -> tuple:
+    """The shells a bot's terminal may run in, best first. Only a shell with completion markers
+    (`shell_integration`: zsh, bash, PowerShell) works for terminal_run; the user's own zsh/bash wins."""
+    if _platform.IS_WINDOWS:
+        from fused_render.bots import _windows
+        return tuple(_windows.bot_shells())
+    return tuple(x for x in (os.environ.get("SHELL"),)
+                 if x and os.path.basename(x) in ("zsh", "bash")) + ("/bin/zsh", "/bin/bash")
+
+
 def close_all_terminals() -> None:
     """Close every bot-owned pty. Bots recreate a session lazily on their
     next terminal tool call."""
@@ -841,7 +865,7 @@ class Bot:
             p = os.path.join(d, name)
             with open(p + ".tmp", "wb") as f:
                 f.write(data)
-            os.replace(p + ".tmp", p)
+            _platform.replace(p + ".tmp", p)
             names = sorted((n for n in os.listdir(d) if n.endswith(".jpg") and n[:-4].isdigit()), key=lambda n: int(n[:-4]))  # hb-<seq>.jpg: _write_still
             for n in names[:-self.STEP_THUMBS]:
                 try:
@@ -1135,7 +1159,7 @@ class Bot:
         if text:
             with open(self.memory_path + ".tmp", "w", encoding="utf-8") as f:
                 f.write(text + "\n")
-            os.replace(self.memory_path + ".tmp", self.memory_path)
+            _platform.replace(self.memory_path + ".tmp", self.memory_path)
         else:
             try:
                 os.remove(self.memory_path)
@@ -1300,7 +1324,7 @@ class Bot:
         p = os.path.join(self.skills_dir, name + ".md")
         with open(p + ".tmp", "w", encoding="utf-8") as f:
             f.write(f"# {title}\ntrigger: {trigger}\n\n{body}\n")
-        os.replace(p + ".tmp", p)
+        _platform.replace(p + ".tmp", p)
         return name
 
     def skill_delete(self, name):
@@ -1556,7 +1580,7 @@ class Bot:
         p = os.path.join(folder, name)
         with open(p + ".tmp", "w", encoding="utf-8") as f:
             f.write(text or "")
-        os.replace(p + ".tmp", p)
+        _platform.replace(p + ".tmp", p)
         self._record_artifact(p, "save")
         return p
 
@@ -1674,10 +1698,10 @@ class Bot:
         """Open the Inbox (or one artifact's folder) in Finder."""
         d = path if path and os.path.exists(path) else self.artifacts_dir
         if os.path.isfile(d):
-            subprocess.Popen(["open", "-R", d], close_fds=False)
+            _open_folder(d, select=True)
             return d
         os.makedirs(d, exist_ok=True)
-        subprocess.Popen(["open", d], close_fds=False)
+        _open_folder(d)
         return d
 
     def save_bytes(self, name, data):
@@ -1693,7 +1717,7 @@ class Bot:
         p = os.path.join(self.files_dir, cand)
         with open(p + ".tmp", "wb") as f:
             f.write(data)
-        os.replace(p + ".tmp", p)
+        _platform.replace(p + ".tmp", p)
         return cand
 
     # -- folders the user lets this bot read (module helpers above; docs §6 `ls` / `find` / `readfile`) --
@@ -2753,7 +2777,7 @@ class Bot:
             p = os.path.join(d, name)
             with open(p + ".tmp", "wb") as f:
                 f.write(data)
-            os.replace(p + ".tmp", p)
+            _platform.replace(p + ".tmp", p)
             hb = sorted((n for n in os.listdir(d) if n.startswith("hb-") and n.endswith(".jpg") and n[3:-4].isdigit()),
                         key=lambda n: int(n[3:-4]))
             for n in hb[:-self.HANDBACK_STILLS]:
@@ -2847,6 +2871,8 @@ class Bot:
         """Turn profile encryption at rest on or off. Takes effect at once when
         Chrome is closed; otherwise at the next stop (idle sleep, dock, delete)."""
         on = bool(on)
+        if on and not capabilities.supported("bot_profile_encryption"):
+            raise ValueError("encrypting logins at rest needs the macOS Keychain; it is not available on this system yet")
         browsers.set_encrypt(self.browser_id, on)
         for b in [self] + [_registry().get(o["id"]) for o in self.shared_with()]:
             b.meta["encrypt"] = on
@@ -2904,9 +2930,7 @@ class Bot:
             sid = self._terminal_id
             sess = pty_session.REGISTRY.get(sid) if sid else None
             if sess is None or not sess.alive:
-                # Only a shell with completion markers (zsh/bash) works for terminal_run: the user's own wins.
-                shells = tuple(x for x in (os.environ.get("SHELL"),)
-                               if x and os.path.basename(x) in ("zsh", "bash")) + ("/bin/zsh", "/bin/bash")
+                shells = bot_shells()
                 sess = pty_session.REGISTRY.create(cwd=self.dir, owner=f"{pty_session.BOT_OWNER_PREFIX}{self.id}",
                                                    env=dict(TERMINAL_ENV), shells=shells)
                 self._terminal_id = sess.id
@@ -4808,13 +4832,31 @@ PROFILE_SKIP = {"SingletonLock", "SingletonSocket", "SingletonCookie", "lockfile
 
 
 def chrome_dir() -> str:
+    """The folder holding the person's own browser profiles. macOS: Chrome's. Windows: the profiles of the
+    browser the bots drive (Chrome when installed, else Edge), so a copy lands in the same browser it came from."""
+    if _platform.IS_WINDOWS:
+        from fused_render.bots import _windows
+        dirs = _windows.chrome_user_data_dirs()
+        if not dirs:
+            return ""
+        chrome = (browser_mod.found_chrome() or "").lower()
+        return dirs[1] if chrome.endswith("msedge.exe") else dirs[0]
     return os.path.expanduser("~/Library/Application Support/Google/Chrome")
+
+
+def chrome_profile_note() -> str:
+    """What the person must know before copying a profile here, "" when nothing: on Windows the copy starts
+    signed out (Chrome's app-bound cookie encryption, `_windows.PROFILE_COPY_NOTE`)."""
+    if _platform.IS_WINDOWS:
+        from fused_render.bots import _windows
+        return _windows.PROFILE_COPY_NOTE
+    return ""
 
 
 def chrome_profiles():
     out = []
     root = chrome_dir()
-    for d in sorted(os.listdir(root) if os.path.isdir(root) else []):
+    for d in sorted(os.listdir(root) if root and os.path.isdir(root) else []):
         p = os.path.join(root, d, "Preferences")
         if d in ("Guest Profile", "System Profile") or not os.path.isfile(p):
             continue
@@ -4856,7 +4898,10 @@ def import_profile(b, dir_name):
                 if b.meta.get("encrypt"):
                     b.browser.seal()
                 others = ", ".join(x["name"] for x in b.shared_with())
-                b.emit("system", f"Now browsing as “{label}”: your logins, cookies and extensions from that Chrome profile."
+                note = chrome_profile_note()
+                carried = ("your history, bookmarks and extensions from that profile. " + note if note
+                           else "your logins, cookies and extensions from that Chrome profile.")
+                b.emit("system", f"Now browsing as “{label}”: {carried}"
                        + (f" {others} share them too." if others else ""))
             except Exception as e:  # noqa: BLE001
                 b.emit("system", f"Copying the Chrome profile failed: {e}")
