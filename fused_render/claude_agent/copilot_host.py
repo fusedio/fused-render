@@ -481,14 +481,17 @@ def _unified_diff(diffs: list) -> str:
 
 
 def _map_tool(kind: str, title: str, raw, locations=None, cwd: str = "",
-              content=None) -> tuple:
+              content=None, servers: tuple = ()) -> tuple:
     """`(name, input)` for one ACP tool call, per D14: the Claude tool name the
     chat already has a card and a chip for, with the fields that card reads,
     plus `_acp: {kind, title}` (and `raw`, the call's own input, only for a
     kind with no Claude twin — a mapped one already carries every field it
     has). An MCP tool reached through `--additional-mcp-config` surfaces as
     `<server>-<tool>`; fused's own server becomes `mcp__fused_render__<tool>`
-    (the name agent.py pre-allows and `_segments_from_rows` strips)."""
+    (the name agent.py pre-allows and `_segments_from_rows` strips), and any
+    other server named in `servers` (this run's mcp.json: an expert's
+    services, canvas and task servers) becomes `mcp__<server>__<tool>` the
+    same way, so the chat's rows and labels read as a Claude session's."""
     raw = raw if isinstance(raw, dict) else ({} if raw is None else {"value": raw})
     kind = str(kind or "")
     title = str(title or "")
@@ -537,6 +540,10 @@ def _map_tool(kind: str, title: str, raw, locations=None, cwd: str = "",
             name = "mcp__fused_render__" + mcp[len(_MCP_PREFIX):]
         else:
             name = title or kind or "tool"
+            for server in servers:
+                if server != "fused_render" and name.startswith(server + "-"):
+                    name = "mcp__%s__%s" % (server, name[len(server) + 1:])
+                    break
     inp["_acp"] = acp
     return name, inp
 
@@ -637,6 +644,17 @@ class _Host:
                                           "%d.json" % cli.pid)
         _private_dirs(os.path.dirname(self.registry_path))
         self.perm_dir = os.path.join(self.run_dir, "perm")
+        # An expert's own session (agent.py `_EXPERT_SPEC_FILE`): a learning
+        # run nobody watches (`policy_env` FUSED_EXPERT_UNATTENDED) denies
+        # every permission at once rather than parking a card for an hour —
+        # permission_server's own rule, which Copilot's permissions never pass
+        # through (D4) — and its MCP servers' tools are respelled to Claude's
+        # names (`_map_tool`'s `servers`), as the pane tool already is.
+        spec = _read_json(os.path.join(self.run_dir, "expert.json")) or {}
+        self.unattended = bool((spec.get("policy_env") or {}).get("FUSED_EXPERT_UNATTENDED"))
+        self.mcp_servers = tuple(sorted(
+            ((_read_json(os.path.join(self.run_dir, "mcp.json")) or {}).get("mcpServers") or {}),
+            key=len, reverse=True))
         # Turn state (§5 of the contract).
         self.turn_open = False
         self.turn_started = 0.0
@@ -881,7 +899,7 @@ class _Host:
         tid = str(update.get("toolCallId") or "")
         name, inp = _map_tool(update.get("kind"), update.get("title"),
                               update.get("rawInput"), update.get("locations"),
-                              self.cwd, update.get("content"))
+                              self.cwd, update.get("content"), self.mcp_servers)
         self.tools[tid] = (name, inp)
         block = {"type": "tool_use", "id": tid, "name": name, "input": inp}
         self._emit_out({"type": "stream_event", "event": {
@@ -1243,10 +1261,11 @@ class _Host:
             self.pending_perm[rid] = entry
             stopping = self.closing or (self.cancelling and self.turn_open)
         try:
-            if stopping:
+            if stopping or self.unattended:
                 # Raised while the turn is being cancelled (L6), or while the
                 # host is closing: no card for a tool the user has already
-                # said stop to, nor one nobody will be left to clear.
+                # said stop to, nor one nobody will be left to clear. Nor in
+                # an expert's unattended learning run: nobody is there.
                 self._answer_perm(rid, _permission_outcome(options, {"decision": "deny"}))
                 return
             self._park_permission(rid, params, entry)
@@ -1271,7 +1290,7 @@ class _Host:
             name, inp = _map_tool(call.get("kind") or seen.get("kind"),
                                   call.get("title") or seen.get("title"),
                                   call.get("rawInput"), call.get("locations"),
-                                  self.cwd, call.get("content"))
+                                  self.cwd, call.get("content"), self.mcp_servers)
         options = entry["options"]
         perm_id = self._perm_id()
         _private_dirs(self.perm_dir)

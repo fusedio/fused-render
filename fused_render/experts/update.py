@@ -1,4 +1,4 @@
-"""Learning: a background Claude Code session in the expert's home that folds what waits in `inbox/` into memory
+"""Learning: a background agent session (the expert's own agent, `store.Expert.backend`) in the expert's home that folds what waits in `inbox/` into memory
 and skills. The code calls it the update; the user sees it in the pane's Learning tab, never in the chat.
 
 Everything it learns from is a file in `inbox/`, written when it happens: a task's note (`tools.note`), or, for a
@@ -21,10 +21,8 @@ from fused_render import claude_spawn
 from fused_render.experts import chat, history, notes, store
 
 PROMPT = ("Time to learn. These files in inbox/ wait for you; read each one:\n{files}\n"
-          "A note holds its text; read it yourself. Any other entry is a conversation: its Claude Code transcript and "
-          "the line to start from. Leave the transcripts to cheap readers: for every conversation start one Agent with model "
-          "haiku and run_in_background false, all in a single message so they run together, and give each this brief "
-          "with its transcript and start line filled in, followed by your memory.md lines as they are now:\n\n"
+          "A note holds its text; read it yourself. Any other entry is a conversation: its transcript and "
+          "the line to start from. {readers}\n\n"
           "You read one conversation for the {name} expert, whose subject is: {about}. Transcript: <path>, from line "
           "<n>. Its lines are huge, so do not Read it; search it with grep and skip matches numbered before the start "
           "line: grep -o -n -E '\"type\":\"text\",\"text\":\".{1,300}' <path> gives the user's and the assistant's "
@@ -52,6 +50,15 @@ PROMPT = ("Time to learn. These files in inbox/ wait for you; read each one:\n{f
           "archives inbox/ when you finish. Your final message is all the user sees: in it, say in a few plain sentences what the conversations showed working or failing, "
           "what you added, what you changed, and what you left out and why, without mentioning files, folders, "
           "notes, transcripts, reports or how this works.")
+#: How the transcripts are read, per agent (`{readers}`): Claude Code hands each to a cheap subagent; an agent
+#: without that tool reads them itself with the same grep commands.
+READERS = {
+    "claude": ("Leave the transcripts to cheap readers: for every conversation start one Agent with model haiku and "
+               "run_in_background false, all in a single message so they run together, and give each this brief "
+               "with its transcript and start line filled in, followed by your memory.md lines as they are now:"),
+    "copilot": ("Read each transcript yourself, one at a time, following this brief with its transcript and start "
+                "line filled in, and write yourself the report it asks for before moving to the next:"),
+}
 DAY_S = 24 * 3600
 #: The chat's own default pill (frontend composer-defaults DEFAULT_MODEL), for an expert never chatted with.
 DEFAULT_MODEL = "sonnet"
@@ -120,14 +127,21 @@ def start(spec: store.Expert) -> bool:
         lines = {sid: _lines(rec["path"]) for sid, rec in st["sources"].items()
                  if rec["file"] in files and os.path.exists(rec["path"])}
         chat.change(home, lambda d: d.update(update={"session": "", "files": files, "lines": lines}))
-        # On the model the user last chose for its chat.
+        # On the expert's agent (`spec.backend`), and the model the user last chose for its chat when that chat
+        # ran on the same agent; else the agent's own default (Claude's is the chat's default pill, Copilot's
+        # is what an empty model spawns as).
+        backend = spec.backend or "claude"
         last = st["main"] or (st["folded"][-1]["session_id"] if st["folded"] else "")
         pick = claude_spawn.load_agent()._defaults(home, last)
+        if (pick.get("backend") or "claude") != backend:
+            pick = {"model": "", "effort": ""}
         prompt = (PROMPT.replace("{files}", "\n".join(f"- inbox/{f}" for f in files))
+                  .replace("{readers}", READERS.get(backend, READERS["copilot"]))
                   .replace("{name}", spec.name).replace("{about}", spec.about))
         # Auto mode with the chat's own tools; nobody is there, so anything that would ask is refused (launch.py).
-        res = claude_spawn.spawn_helper(home, prompt, "auto", model=pick["model"] or DEFAULT_MODEL,
-                                        effort=pick["effort"], expert=f"{spec.id}:update")
+        res = claude_spawn.spawn_helper(home, prompt, "auto",
+                                        model=pick["model"] or (DEFAULT_MODEL if backend == "claude" else ""),
+                                        effort=pick["effort"], backend=backend, expert=f"{spec.id}:update")
         if res.get("error"):
             chat.change(home, lambda d: d.update(update=None))
             raise Busy(f"Learning could not start: {res['error']}")

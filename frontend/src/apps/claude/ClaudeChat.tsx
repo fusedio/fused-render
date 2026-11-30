@@ -4706,7 +4706,7 @@ function ChatBody(props: ChatBodyProps) {
             const s = all.find((x) => x.id === key || x.name.toLowerCase() === key.toLowerCase());
             const turns = controller.getState().turns;
             const last = turns[turns.length - 1];
-            if (s && last) openBreakoutFor(exchangeKeys(turns, last.key), reason, { id: s.id, name: s.name, home: s.home });
+            if (s && last) openBreakoutFor(exchangeKeys(turns, last.key), reason, { id: s.id, name: s.name, home: s.home, backend: s.backend });
           }, () => {});
         });
       },

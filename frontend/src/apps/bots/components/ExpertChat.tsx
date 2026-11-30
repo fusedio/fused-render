@@ -63,7 +63,7 @@ export function ExpertChat({ s, clearRef }: { s: Expert; clearRef: MutableRefObj
         </div>
       ) : null}
       {chat ? (
-        <ChatMount key={epoch} file={s.home} backend="claude" {...(chat.session_id ? { sessionId: chat.session_id } : {})}
+        <ChatMount key={epoch} file={s.home} backend={s.backend || "claude"} {...(chat.session_id ? { sessionId: chat.session_id } : {})}
           extraParams={{ expert: `${s.id}:main` }} permission="auto" onClear={clear} chatOnly peek noAnnTools paramsSource="memory" screenNote={screenNote} />
       ) : null}
     </>

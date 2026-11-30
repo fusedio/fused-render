@@ -88,7 +88,8 @@ def test_a_run_is_a_fresh_session_given_exactly_its_entries(world, tmp_path):
     ((target, prompt, mode, kw),) = spawns
     (entry,) = notes.list(s)
     assert (target, mode) == (s.home, "auto") and f"- inbox/{entry['name']}" in prompt
-    assert kw == {"model": "haiku", "effort": "low", "expert": f"{s.id}:update"}
+    assert kw == {"model": "haiku", "effort": "low", "backend": "claude", "expert": f"{s.id}:update"}
+    assert update.READERS["claude"] in prompt  # Claude Code reads the transcripts with subagents
     assert chat.load(s.home)["update"] == {"session": "learn1", "files": [entry["name"]], "lines": {"task1": 2}}
     assert launch.spec(f"{s.id}:main", s.home)["reason"] == "learning"  # the chat waits for it
     with pytest.raises(update.Busy):
@@ -159,3 +160,30 @@ def test_a_run_the_server_lost_is_settled_as_failed(world, monkeypatch):
     update.settle(s)  # gone after a restart: as a failed run
     assert open(os.path.join(s.home, "memory.md")).read() == "" and [n["name"] for n in notes.list(s)] == [note]
     assert chat.load(s.home)["update"] is None
+
+
+def test_a_copilot_expert_learns_on_copilot_and_reads_the_transcripts_itself(world, tmp_path, monkeypatch):
+    """`store.Expert.backend`: the run spawns on the expert's agent; the model is the chat's only when that chat
+    ran on the same agent (a model is one agent's), else the agent's own default (Copilot: an empty model);
+    and the prompt's reader paragraph fits an agent with no subagent tool."""
+    files, spawns = world
+    s = make_expert()
+    store.update(s.id, backend="copilot")
+    s = store.get(s.id)
+    chat.record_start(s.id, "main", "main1")
+    files["task1"] = [_row("user", "Fix it"), _row("assistant", "Fixed.")]
+    update.point(s, "task1", str(tmp_path), "task")
+    assert update.start(s) is True
+    ((_, prompt, mode, kw),) = spawns
+    assert mode == "auto" and kw == {"model": "", "effort": "", "backend": "copilot", "expert": f"{s.id}:update"}
+    assert update.READERS["copilot"] in prompt and "Agent with model haiku" not in prompt
+    history.turn_ended(s.home, "learn1")
+    update._RUNNING.discard(os.path.normpath(s.home))  # `_watch` is stubbed out: what it would clear at the end
+    spawns.clear()
+    # The chat itself on Copilot: its model is kept.
+    agent = SimpleNamespace(_defaults=lambda file, sid: {"model": "gpt-5.4", "effort": "high", "backend": "copilot"})
+    monkeypatch.setattr(claude_spawn, "load_agent", lambda: agent)
+    files["task1"].append(_row("user", "More"))
+    history.turn_ended(str(tmp_path), "task1")
+    assert update.start(s) is True
+    assert spawns[0][3]["model"] == "gpt-5.4" and spawns[0][3]["backend"] == "copilot"

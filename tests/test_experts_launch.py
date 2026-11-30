@@ -81,3 +81,70 @@ def test_a_start_brings_an_older_charter_up_to_date_and_keeps_its_subject():
     launch.spec(f"{s.id}:main", s.home)  # up to date: not rewritten, nothing committed
     assert (log(), os.path.getmtime(path)) == (before, mtime)
 
+
+
+# ---------------------------------------------------------------- ask_card ---
+def _run(agent, spec, name="20260101-000000-abc123", home=None, expert=True):
+    run_dir = os.path.join(agent.RUNS, name)
+    os.makedirs(run_dir, exist_ok=True)
+    json.dump({"file": home or spec.home, "backend": "copilot"}, open(os.path.join(run_dir, "meta.json"), "w"))
+    if expert:
+        json.dump({"kind": "main"}, open(os.path.join(run_dir, "expert.json"), "w"))
+    return run_dir
+
+
+def test_ask_card_parks_the_card_in_the_run_and_reads_the_answer(monkeypatch, tmp_path):
+    """A Copilot session's gated tool: the same `perm/<id>.req.json` the hosts write (the page's card), answered
+    through `.res.json` (`agent._decide`); allow is True, deny False, nobody a recorded deny."""
+    import threading
+    import time
+
+    from fused_render.claude_agent import agent_module
+
+    agent = agent_module()
+    monkeypatch.setattr(agent, "RUNS", str(tmp_path / "runs"))
+    s = make_expert()
+    run_dir = _run(agent, s)
+    perm = os.path.join(run_dir, "perm")
+
+    def answer(decision):
+        while not os.path.isdir(perm) or not [n for n in os.listdir(perm) if n.endswith(".req.json")]:
+            time.sleep(0.02)
+        (req,) = [n for n in os.listdir(perm) if n.endswith(".req.json")]
+        json.dump({"decision": decision, "scope": "once"}, open(os.path.join(perm, req[:-9] + ".res.json"), "w"))
+
+    threading.Thread(target=answer, args=("allow",), daemon=True).start()
+    assert launch.ask_card(s, os.path.basename(run_dir), "mcp__expert_canvas__canvas_create", {"name": "n"}) is True
+    (req,) = [n for n in os.listdir(perm) if n.endswith(".req.json")]
+    card = json.load(open(os.path.join(perm, req)))
+    assert card["tool"] == "mcp__expert_canvas__canvas_create" and card["input"] == {"name": "n"} and card["id"] in req
+    run2 = _run(agent, s, "20260101-000000-abc124")
+    perm = os.path.join(run2, "perm")
+    threading.Thread(target=answer, args=("deny",), daemon=True).start()
+    assert launch.ask_card(s, "20260101-000000-abc124", "mcp__expert_tasks__task_start", {}) is False
+    # Nobody answers: a deny, written so the card stops reading as open.
+    monkeypatch.setattr(agent, "PERMISSION_WAIT", 0.3)
+    run3 = _run(agent, s, "20260101-000000-abc125")
+    assert launch.ask_card(s, "20260101-000000-abc125", "mcp__expert_tasks__task_start", {}) is False
+    perm = os.path.join(run3, "perm")
+    (res,) = [n for n in os.listdir(perm) if n.endswith(".res.json")]
+    assert json.load(open(os.path.join(perm, res))) == {"decision": "deny", "reason": "timeout"}
+
+
+def test_ask_card_refuses_a_run_that_is_not_the_expert_s_own(tmp_path, monkeypatch):
+    """No card in somebody else's chat: the run must hold a launch spec and target this expert's home."""
+    from fused_render.claude_agent import agent_module
+
+    agent = agent_module()
+    monkeypatch.setattr(agent, "RUNS", str(tmp_path / "runs"))
+    s = make_expert()
+    other = make_expert("Other", "x")
+    assert launch.ask_card(s, "", "t", {}) is False
+    assert launch.ask_card(s, "../etc", "t", {}) is False
+    assert launch.ask_card(s, "20260101-000000-000001", "t", {}) is False  # no such run
+    _run(agent, s, "20260101-000000-000002", home=other.home)
+    assert launch.ask_card(s, "20260101-000000-000002", "t", {}) is False  # another expert's session
+    _run(agent, s, "20260101-000000-000003", home=str(tmp_path), expert=False)
+    assert launch.ask_card(s, "20260101-000000-000003", "t", {}) is False  # a plain task
+    for n in ("000002", "000003"):
+        assert not os.path.exists(os.path.join(agent.RUNS, "20260101-000000-" + n, "perm"))
