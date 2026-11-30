@@ -278,6 +278,7 @@ import { RenameCanvasDialog } from "./RenameCanvasDialog";
 import { SyncFramePoster, SyncStrip } from "./SyncStrip";
 import { ClaudeRail, paneHomeHref, railInset } from "@shell/claude-rail/ClaudeRail";
 import { CHAT_PARAMS, placeRoot } from "@shell/claude-rail/claude-rail-lib";
+import { paneLandingHop } from "./canvas-pane-door";
 import { railPullAt } from "./rail-pull";
 import {
   healWanted,
@@ -742,6 +743,10 @@ export default function CanvasWorkspace({
   // shown (a Recent row's hop onto the selected node, below): the frame's src
   // is otherwise frozen per node and tab (`nodeBootSrc`).
   const [nodeBootSeq, setNodeBootSeq] = useState(0);
+  // Bumped to REMOUNT the node frame on its landing (the New task card's
+  // Open, `openChatFromRail`): a frame already home has picked its draft, and
+  // its src is the same string, so only a fresh mount reads the card's.
+  const [nodeHomeSeq, setNodeHomeSeq] = useState(0);
   // Bumped when the node frame's chat moves (`onNodeFrameLoad`'s mirror), so
   // what reads `nodeSessions` at render (the rail's `activeSessionId`) sees it.
   const [, setNodeSessionSeq] = useState(0);
@@ -3387,6 +3392,44 @@ export default function CanvasWorkspace({
       setCanvasChatSeq((n) => n + 1);
     });
   };
+  // THE RAIL'S DOORS (ClaudeRail `onOpenChat`). The New task card's Open is a
+  // landing door onto the clone, or onto one node file in it (`paneLandingHop`):
+  // that is THIS page's right pane on its new-chat composer, never the clone's
+  // listing in the explorer (Akshil, 2026-11-30). The card's draft goes with
+  // it: the canvas chat takes it in place (`held-draft-handoff`); a node's
+  // frame is another document, so it is remounted and picks the node's newest
+  // draft — the card's, written before the hop. Every other href navigates.
+  const openChatFromRail = (href: string): Promise<boolean> => {
+    const hop = dir ? paneLandingHop(href, dir) : null;
+    if (!hop) return navigateUrl(href);
+    setSideOpen(true);
+    if (hop.file === null) {
+      // The card was pressed on the whole canvas and a node's pane is up
+      // since: back to the canvas chat, as the rail's canvas seat goes.
+      if (node) {
+        const url = new URL(window.location.href);
+        for (const k of CHAT_PARAMS) url.searchParams.delete(k);
+        window.history.replaceState(window.history.state, "", url);
+        canvasChatSidRef.current = null;
+        selectFromRail(null);
+      } else paneHomeFromRail();
+      return Promise.resolve(true);
+    }
+    nodeSessions.delete(nodeSessionKey(env, name, hop.file));
+    if (node?.file === hop.file) {
+      const url = new URL(window.location.href);
+      for (const k of CHAT_PARAMS) url.searchParams.delete(k);
+      window.history.replaceState(window.history.state, "", url);
+      nodeBootRef.current = null;
+      setNodeHomeSeq((n) => n + 1);
+    } else {
+      // Another node than the pane's (the card keeps the place it was pressed
+      // on): the workbench selects it and the pane follows, on its landing.
+      const dot = hop.file.lastIndexOf(".");
+      askSelect(dot > 0 ? hop.file.slice(0, dot) : hop.file);
+    }
+    return Promise.resolve(true);
+  };
   // WHERE THE RAIL STANDS (claude-rail-lib `RailPlace`): this canvas, narrowed
   // to the node's file the WORKBENCH holds selected (`wbSelFile`) — not the
   // pane's node (owner, 2026-11-06: "filtering is based only on selection,
@@ -3849,7 +3892,7 @@ export default function CanvasWorkspace({
             // strip (the workbench's own code pane is the code view). Keyed
             // per file so a node switch is a fresh open.
             <div
-              key={nodeFile(dir, node)}
+              key={nodeFile(dir, node) + "\0" + nodeHomeSeq}
               className="canvas-node-file"
               style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}
             >
@@ -3963,7 +4006,7 @@ export default function CanvasWorkspace({
                 ? nodeSessions.get(nodeSessionKey(env, name, node.file)) ?? null
                 : new URLSearchParams(window.location.search).get("session_id")
             }
-            onOpenChat={(href) => navigateUrl(href)}
+            onOpenChat={openChatFromRail}
             // The card's node chip: the workbench selects the node (zooms to
             // it, shows its code); its selection echo sets `node` here.
             onSelectNode={selectFromRail}
