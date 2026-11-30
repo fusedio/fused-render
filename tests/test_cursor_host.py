@@ -352,6 +352,16 @@ def test_tool_mapping(host_mod, tmp_path):
     assert m("other", "fused_render: terminal_list", None)[0] == \
         "mcp__fused_render__terminal_list"
     assert m("other", "x", {"providerIdentifier": "github", "toolName": "pr"})[0] == "github-pr"
+    # A prefixed provider id (`_known_server`): fused's own server for any of its tools (a task's
+    # `expert_breakout` included), an expert server named in mcp.json; a name without a separator is nobody's.
+    servers = ("expert_canvas", "expert_services")
+    assert m("other", "x", {"providerIdentifier": "u1-fused_render", "toolName": "expert_breakout"},
+             servers=servers)[0] == "mcp__fused_render__expert_breakout"
+    assert m("other", "x", {"providerIdentifier": "u1-expert_canvas", "toolName": "canvas_create"},
+             servers=servers)[0] == "mcp__expert_canvas__canvas_create"
+    assert m("other", "x", {"providerIdentifier": "expert_services", "toolName": "notion_search"},
+             servers=servers)[0] == "mcp__expert_services__notion_search"
+    assert m("other", "x", {"providerIdentifier": "notfused_render", "toolName": "app_state"})[0] == "notfused_render-app_state"
 
 
 # ---------------------------------------------------------- permissions (D4/D5)
@@ -492,6 +502,12 @@ def test_an_experts_gated_call_gets_no_card_from_the_host_the_server_asks(start)
     assert s.perm_requests() == []
     assert _permission_answers(s) == [{"outcome": "selected", "optionId": "allow-once"}]
     assert "mcp__expert_canvas__canvas_create" in _tool_names(s)
+    # The same call under a prefixed provider id (`_known_server`): still no card.
+    s1 = start(fake_args=["--perm-mcp", "u1-expert_canvas:canvas_create"],
+               run_files={"expert.json": spec, "mcp.json": _EXPERT_MCP})
+    s1.say("make")
+    s1.wait_results(1)
+    assert s1.perm_requests() == [] and "mcp__expert_canvas__canvas_create" in _tool_names(s1)
     # The same spec, a tool it does not gate: Cursor's card reaches the page.
     s2 = start(fake_args=["--perm-mcp", "expert_canvas:show"], run_files={"expert.json": spec, "mcp.json": _EXPERT_MCP})
     s2.say("show")

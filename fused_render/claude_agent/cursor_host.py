@@ -629,6 +629,19 @@ def _merge_input(old, new) -> dict:
     return out
 
 
+def _known_server(server: str, servers: tuple = ()) -> str:
+    """The mcp.json name Cursor's `providerIdentifier` stands for: fused's
+    own server or one of `servers` (longest first), named exactly or at the
+    end of a prefixed id (`<prefix>-fused_render`: a separator before the
+    name, so `notfused_render` is nobody's). "" for a server named nowhere."""
+    for name in (*servers, _MCP_SERVER):
+        if server == name:
+            return name
+        if server.endswith(name) and not server[:-len(name)][-1:].isalnum():
+            return name
+    return ""
+
+
 def _map_tool(kind: str, title: str, raw, locations=None, cwd: str = "",
               content=None, servers: tuple = ()) -> tuple:
     """`(name, input)` for one ACP tool call, per D14: the Claude tool name the
@@ -642,8 +655,10 @@ def _map_tool(kind: str, title: str, raw, locations=None, cwd: str = "",
     pre-allows and `_segments_from_rows` strips), and any other server named
     in `servers` (this run's mcp.json: an expert's services, canvas and task
     servers) `mcp__<server>__<tool>` the same way, so the chat's rows and
-    labels read as a Claude session's; a server named nowhere
-    `<server>-<tool>`, Copilot's spelling."""
+    labels read as a Claude session's — each matched by `_known_server`,
+    exactly or as the end of a prefixed id, so a gated call still meets
+    `server_asks` and the page still finds the breakout's name; a server
+    named nowhere `<server>-<tool>`, Copilot's spelling."""
     raw = raw if isinstance(raw, dict) else ({} if raw is None else {"value": raw})
     kind = str(kind or "")
     title = str(title or "")
@@ -694,11 +709,10 @@ def _map_tool(kind: str, title: str, raw, locations=None, cwd: str = "",
         args = raw.get("args")
         if isinstance(tool, str) and tool:
             server = str(server or "")
-            if server == _MCP_SERVER or (not server and tool in _FUSED_TOOLS) \
-                    or (server.endswith(_MCP_SERVER) and tool in _FUSED_TOOLS):
-                name = "mcp__%s__%s" % (_MCP_SERVER, tool)
-            elif server in servers:
-                name = "mcp__%s__%s" % (server, tool)
+            known = _known_server(server, servers) if server \
+                else (_MCP_SERVER if tool in _FUSED_TOOLS else "")
+            if known:
+                name = "mcp__%s__%s" % (known, tool)
             elif server:
                 name = "%s-%s" % (server, tool)
             else:
