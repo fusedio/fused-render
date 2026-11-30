@@ -720,6 +720,19 @@ function ChatBody(props: ChatBodyProps) {
   // draws its own head (not compact, not a host's peek).
   const headUnified = !compact && !peek;
   const rootRef = useRef<HTMLDivElement | null>(null);
+  // Pause the chat's CSS animations while the page is hidden (see transcript.css).
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const apply = () => {
+      const el = rootRef.current;
+      if (!el) return;
+      if (document.hidden) el.setAttribute("data-hidden", "");
+      else el.removeAttribute("data-hidden");
+    };
+    document.addEventListener("visibilitychange", apply);
+    apply();
+    return () => document.removeEventListener("visibilitychange", apply);
+  }, []);
   const columnRef = useRef<HTMLDivElement | null>(null);
   const ownBox = useRef<HTMLTextAreaElement | null>(null);
   const boxRef = props.focusRef ?? ownBox;

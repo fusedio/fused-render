@@ -65,9 +65,33 @@
     transform: none;
   }
 }
+/* History must not animate on load: until the log has been live a moment, the
+   rise has no duration (a finished 0s animation stays finished when the
+   duration is restored 400ms later, so nothing replays). */
+.chat-root .chat-log:not(.is-live) .turn {
+  animation-duration: 0s;
+}
 @media (prefers-reduced-motion: reduce) {
   .chat-root .turn {
     animation: none;
+  }
+}
+/* Pause every running animation while the document is hidden (set from
+   ClaudeChat's visibilitychange listener). */
+.chat-root[data-hidden] *,
+.chat-root[data-hidden] *::before {
+  animation-play-state: paused !important;
+}
+/* A tool row that has just finished settles its leading icon once. */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes chat-row-settle {
+    from {
+      opacity: 0.4;
+      transform: scale(0.8);
+    }
+  }
+  .chat-root .toolrow.is-just-done > .row-ico {
+    animation: chat-row-settle 200ms ease-out;
   }
 }
 /* The turn a `?msg=` link asked for: a HALO that fades, not a selection state.
@@ -801,7 +825,7 @@
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
-  animation: claude-running-shimmer 2.2s linear infinite;
+  animation: claude-running-shimmer 2.2s steps(30) infinite;
   white-space: nowrap;
   flex: 0 0 auto;
 }
@@ -1788,7 +1812,7 @@
   background: linear-gradient(90deg, var(--c-faint) 35%, var(--c-fg) 50%, var(--c-faint) 65%) 0 0 / 250% 100%;
   -webkit-background-clip: text;
   background-clip: text;
-  animation: chat-row-shimmer 2.2s linear infinite;
+  animation: chat-row-shimmer 2.2s steps(30) infinite;
 }
 @keyframes chat-row-shimmer {
   from {

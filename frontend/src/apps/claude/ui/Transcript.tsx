@@ -701,6 +701,14 @@ export const Transcript = memo(function Transcript({
   // behaves exactly as before.
   const adopting = (state as { adopting?: boolean }).adopting === true;
   const [settled, setSettled] = useState(() => typeof ResizeObserver === "undefined");
+  // Turns animate in (`chat-rise`) only once the log has been settled a moment,
+  // so a restored history does not play 180 ms of rise on load.
+  const [live, setLive] = useState(false);
+  useEffect(() => {
+    if (!settled || live) return;
+    const id = setTimeout(() => setLive(true), 400);
+    return () => clearTimeout(id);
+  }, [settled, live]);
   const firstBottom = useRef(false);
   useLayoutEffect(() => {
     if (firstBottom.current || state.historyLoading || adopting) return;
@@ -1145,7 +1153,7 @@ export const Transcript = memo(function Transcript({
       {state.historyLoading || !settled ? null : (
         <JumpButton dir="up" shown={jumpState.up} newCount={jumpState.upN} onJump={onJumpUp} />
       )}
-      <div className={cn("chat-log", !settled && "is-settling")} ref={log}>
+      <div className={cn("chat-log", !settled && "is-settling", live && "is-live")} ref={log}>
         {state.historyLoading ? (
           <HistorySkeleton />
         ) : (

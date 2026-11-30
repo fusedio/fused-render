@@ -469,9 +469,21 @@ function ChipHeader({ seg, cwd, stamp }: { seg: ToolSegment; cwd?: string | null
   const acp = acpOf(seg.input);
   const kindHint = acp?.kind && acp.kind !== "other" ? acp.kind : "";
   const bg = seg.name === "Bash" && !!seg.task_id;
+  // One-shot settle on the icon when a row the user watched run finishes; never
+  // on a row first rendered already done.
+  const wasRunning = useRef(running);
+  const [justDone, setJustDone] = useState(false);
+  useEffect(() => {
+    const was = wasRunning.current;
+    wasRunning.current = running;
+    if (!was || running) return;
+    setJustDone(true);
+    const id = setTimeout(() => setJustDone(false), 250);
+    return () => clearTimeout(id);
+  }, [running]);
   return (
     <CollapsibleTrigger
-      className={cn("chip-summary toolrow", running && "is-running", failed && "is-error")}
+      className={cn("chip-summary toolrow", running && "is-running", failed && "is-error", justDone && "is-just-done")}
       {...(kindHint ? { "data-acp-kind": kindHint } : {})}
       title={l.title !== l.text || !kindHint ? l.title : `${l.title} (${kindHint})`}
     >
