@@ -1016,7 +1016,6 @@ def _measure(allow_shell: bool = True) -> dict:
     version = probe_version(path) if path else None
     usable = bool(path) and (source != "override" or executable(path))
     outdated = is_outdated(version, MIN_VERSION)
-    broken = usable and version is None
     method = install_method(path) if usable else None
     plan = update_plan(method)
 
@@ -1031,6 +1030,13 @@ def _measure(allow_shell: bool = True) -> dict:
     # One ACP spawn answers "signed in?", two only when the first says no and
     # `gh` has a token to try (`_sign_in`). The token lives inside that call.
     signed, via_gh, token = _sign_in_detail(path) if usable else (None, False, None)
+    # BROKEN IS A CLI THAT ANSWERS NOTHING, not one that only withheld its
+    # version. `broken` short-circuits every other issue in the UI, and Copilot
+    # has no `doctor` to offer there, so a signed-out machine whose `--version`
+    # failed (seen on Windows/WSL) got no Sign in button at all. A definite
+    # yes/no from the ACP probe is the same binary answering, so the version
+    # stays unknown (never "outdated") and the sign-in row is shown.
+    broken = usable and version is None and signed is None
     # WHO THE CREDENTIAL IS AND WHICH MODELS IT MAY RUN (`discover_account`,
     # one headless session): asked only of a CLI that just proved a
     # credential, with that credential.
