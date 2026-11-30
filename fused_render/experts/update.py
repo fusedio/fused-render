@@ -58,7 +58,7 @@ PROMPT = ("Time to learn. These files in inbox/ wait for you; read each one:\n{f
           "what you added, what you changed, and what you left out and why, without mentioning files, folders, "
           "notes, transcripts, reports or how this works.")
 #: How the transcripts are read, per agent (`{readers}`): Claude Code hands each to a cheap subagent; an agent
-#: without that tool reads them itself with the same grep commands.
+#: without that tool (Copilot, Cursor) reads them itself with the same grep commands.
 READERS = {
     "claude": ("Leave the transcripts to cheap readers: for every conversation start one Agent with model haiku and "
                "run_in_background false, all in a single message so they run together, and give each this brief "
@@ -147,8 +147,8 @@ def start(spec: store.Expert) -> bool:
                  if rec["file"] in files and os.path.exists(rec["path"])}
         chat.change(home, lambda d: d.update(update={"session": "", "files": files, "lines": lines, "dir": tree}))
         # On the expert's agent (`spec.backend`, moved to the next one on when that is off: `store.settle_backend`), and the model the user last chose for its chat when that chat
-        # ran on the same agent; else the agent's own default (Claude's is the chat's default pill, Copilot's
-        # is what an empty model spawns as).
+        # ran on the same agent; else the agent's own default (Claude's is the chat's default pill; Copilot's
+        # and Cursor's are what an empty model spawns as).
         backend = store.settle_backend(spec).backend
         last = st["main"] or (st["folded"][-1]["session_id"] if st["folded"] else "")
         pick = claude_spawn.load_agent()._defaults(home, last)

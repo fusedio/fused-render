@@ -2943,14 +2943,26 @@ _EXPERT_SPEC_FILE = "expert.json"
 _EXPERTS_FILE = "experts.on"
 #: The agents an expert's own sessions may run on (experts/store.py BACKENDS):
 #: those whose argv builder folds the launch spec in (`_claude_argv`,
-#: `_copilot_argv`). Another backend's builder would spawn the session
-#: without the expert's servers and sentence, so it is refused instead.
-_EXPERT_BACKENDS = ("claude", "copilot")
-#: The env var a Copilot expert session's MCP servers carry, naming the run:
-#: `bots/botmcp.py` posts it with every call, and the server raises the
-#: gated tools' card in that run itself (experts/launch.py `ask_card`),
-#: since Copilot has no `permissions.ask` and asks nothing in Auto.
+#: `_copilot_argv`, `_cursor_argv`). Another backend's builder would spawn
+#: the session without the expert's servers and sentence, so it is refused
+#: instead.
+_EXPERT_BACKENDS = ("claude", "copilot", "cursor")
+#: The env var a Copilot or Cursor expert session's MCP servers carry, naming
+#: the run: `bots/botmcp.py` posts it with every call, and the server raises
+#: the gated tools' card in that run itself (experts/launch.py `ask_card`),
+#: since neither has a `permissions.ask` rule.
 _EXPERT_RUN_ENV = "FUSED_RENDER_RUN_ID"
+#: Of those, the agents whose host passes an expert's gated calls through
+#: (cursor_host `server_asks`: it answers Cursor's own card for such a call
+#: itself), so the server's card is the ONE ask whatever the mode, and the
+#: permission server raises the breakout card itself too (`_EXPERT_CARD_ENV`).
+#: Copilot is not one: outside Auto its own card asks, and only `allow_all`
+#: (its run's `allow_all.json`) says when the server's card is needed.
+_SERVER_CARD_BACKENDS = ("cursor",)
+#: Stamped "server" into the permission server's env for those agents'
+#: runs: `_handle_expert` then parks the breakout card itself whatever the
+#: host's mode (permission_server `_server_card`).
+_EXPERT_CARD_ENV = "FUSED_RENDER_EXPERT_CARD"
 
 
 def _experts_pref() -> bool:
@@ -5923,12 +5935,13 @@ def _skill_frontmatter(path: str, fallback: str) -> tuple:
     return found.get("name") or fallback, found.get("description", "")
 
 
-def _skill_index(target: str | None) -> list:
+def _skill_index(target: str | None, workbench: bool = False) -> list:
     """`[(name, description, skill_md_path), ...]` for every
-    `<root>/skills/<dir>/SKILL.md` under `_skill_plugin_roots(target)` (the
-    workbench gate included), sorted by dir name within each root."""
+    `<root>/skills/<dir>/SKILL.md` under `_skill_plugin_roots(target,
+    workbench)` (the workbench gate included), sorted by dir name within
+    each root."""
     out = []
-    for root in _skill_plugin_roots(target):
+    for root in _skill_plugin_roots(target, workbench):
         base = os.path.join(root, "skills")
         try:
             names = sorted(os.listdir(base))
@@ -5942,17 +5955,19 @@ def _skill_index(target: str | None) -> list:
     return out
 
 
-def _skills_note(target: str | None) -> str:
+def _skills_note(target: str | None, workbench: bool = False) -> str:
     """The skills a backend cannot be handed as installed skills, named by
     SKILL.md path so the model reads them. Cursor (ACP ignores
     `--plugin-dir`, CURSOR D8) and Codex (no extra-skills-root option, and
-    CODEX_HOME is left untouched) both use it.
+    CODEX_HOME is left untouched) both use it. `workbench` adds the
+    workbench plugin's skills outside its gate roots (an expert's main chat
+    with the canvas tools: its launch spec's `workbench_skills`).
 
     The closing sentence tells the model the listed files are the whole page
     API reference: in a measured Cursor app-building run, 20 of 38 tool calls
     went to `find / -name runtime.js` and reading fused-render's installed
     source; with the sentence, 0 of 16 left the folder (246 s vs 308 s)."""
-    skills = _skill_index(target)
+    skills = _skill_index(target, workbench)
     if not skills:
         return ""
     rows = "\n".join(f"- `{n}` \u2014 {d} ({p})" for n, d, p in skills)
@@ -6561,16 +6576,30 @@ def _cursor_argv(run_dir: str, pane: bool, cli_mode: str | None,
         requests to the host itself (D4). `mcp.json` is written when the
         pane or terminal tools exist, or the target sits in a canvas clone
         (the `canvas_screenshot` channel), with `--no-approve`, and the
-        HOST hands it to `session/new` as the request's `mcpServers`."""
+        HOST hands it to `session/new` as the request's `mcpServers`;
+      * an expert's launch spec (`_EXPERT_SPEC_FILE`, docs/experts.md §3)
+        → its servers in the same mcp.json (always written then), each
+        told the run by `_EXPERT_RUN_ENV`; its sentence after the prompt
+        in the instructions; its `ask` rule to NOTHING here: the server
+        raises those tools' card itself, and the host answers Cursor's own
+        card for them (cursor_host `server_asks`), so it asks once;
+        `workbench_skills` lists the workbench plugin's skills too. A task
+        with the expert tools (`_EXPERTS_FILE`) gets the permission server
+        with the experts' origin, the experts paragraph, and the root named
+        among the readable directories."""
     cmd = [_cursor_bin(), "acp"]
     s3 = _s3_tools_supported()
     ctx = os.path.join(run_dir, _CURSOR_CTX_DIR)
     os.makedirs(ctx, exist_ok=True)
+    spec = _read_run_json(run_dir, _EXPERT_SPEC_FILE)
+    task = None if spec or not _origin() else _read_run_json(run_dir, _EXPERTS_FILE)
     # Cursor names an MCP tool to the model by its bare name, under the
-    # server it came from: `mcp__fused_render__app_state` → `app_state`.
-    body = _appended_prompt(file, pane, "cursor", s3=s3).replace(
-        f"mcp__{PERMISSION_SERVER}__", "")
-    body += _skills_note(file)
+    # server it came from: `mcp__fused_render__app_state` → `app_state`,
+    # an expert server's `mcp__expert_canvas__show` → `show`.
+    body = _MCP_TOOL_RE.sub("", _appended_prompt(file, pane, "cursor", s3=s3)
+                            + (" " + spec["append"] if spec and spec.get("append") else "")
+                            + (_experts_note(task["all"], task["here"]) if task else ""))
+    body += _skills_note(file, workbench=bool(spec and spec.get("workbench_skills")))
     dirs = []
     try:
         shots = _shots_dir()
@@ -6581,18 +6610,42 @@ def _cursor_argv(run_dir: str, pane: bool, cli_mode: str | None,
     elif os.path.isdir(SHOTS):
         dirs.append(SHOTS)
     dirs += [d for d in (extra_read_dirs or []) if os.path.isdir(d)]
+    # What a pull points to (each home's memory and skills): named, as every
+    # readable directory is on Cursor (D9).
+    dirs += [task["root"]] if task and os.path.isdir(task["root"]) and task["root"] not in dirs else []
     dirs += [d for d in _canvas_reference_dirs_on_disk(file, "cursor") if d not in dirs]
     dirs += [d for d in _s3_read_dirs(s3) if d not in dirs]
-    dirs += [r for r in _skill_plugin_roots(file)
+    dirs += [r for r in _skill_plugin_roots(file, workbench=bool(spec and spec.get("workbench_skills")))
              if os.path.isdir(os.path.join(r, "skills")) and r not in dirs]
     if dirs:
         body += (" Besides the working folder, you may also read these "
                  "directories: " + ", ".join(dirs) + ".")
     with _private_open(os.path.join(run_dir, _CURSOR_INSTRUCTIONS)) as fh:
         fh.write(body + "\n")
+    # An expert's own chat: its launch spec's servers (the services, the
+    # canvas and task tools) beside ours, each told which run it serves
+    # (`_EXPERT_RUN_ENV`) so the server can raise a card in this chat for the
+    # tools that ask every time. The permission server's env gets the spec's
+    # policy env as on Claude, though Cursor's permissions never pass through
+    # it: the host reads the same spec (cursor_host `unattended`).
+    sp_mcp = {}
+    if spec and isinstance(spec.get("mcp_servers"), dict):
+        sp_mcp = {"extra_servers": {
+            name: {**srv, "env": {**(srv.get("env") or {}),
+                                  _EXPERT_RUN_ENV: os.path.basename(run_dir)}}
+            for name, srv in spec["mcp_servers"].items() if isinstance(srv, dict)},
+            "extra_env": {**dict(spec.get("policy_env") or {}), _EXPERT_CARD_ENV: "server"}}
+    elif task:
+        # A task with the expert tools (`_record_experts`): the permission
+        # server lists them off this origin and, told so by
+        # `_EXPERT_CARD_ENV`, parks the `expert_breakout` card itself in
+        # every mode (permission_server `_handle_expert`): the host answers
+        # Cursor's own card for that call (`server_asks`).
+        sp_mcp = {"extra_env": {"FUSED_RENDER_EXPERT_ORIGIN": _origin(),
+                                _EXPERT_CARD_ENV: "server"}}
     canvas = _canvas_of(file)
-    if pane or _terminal_tools_supported() or canvas:
-        _write_mcp_config(run_dir, pane, approve=False, canvas=canvas, s3=s3)
+    if pane or _terminal_tools_supported() or canvas or sp_mcp:
+        _write_mcp_config(run_dir, pane, approve=False, canvas=canvas, s3=s3, **sp_mcp)
     return cmd
 
 
@@ -7475,7 +7528,7 @@ def _start(file: str, message: str, session_id: str, model: str,
         if launch is None or not _experts_pref():
             return {"error": "Experts are off", "reason": "experts_disabled"}
         if backend not in _EXPERT_BACKENDS or fork_at:
-            return {"error": "an expert chat runs on Claude or Copilot and cannot be forked",
+            return {"error": "an expert chat runs on Claude, Copilot or Cursor and cannot be forked",
                     "reason": "unsupported", "backend": backend}
         sp_spec = launch.spec(expert, file)
         if sp_spec.get("error"):
@@ -7543,7 +7596,7 @@ def _start(file: str, message: str, session_id: str, model: str,
             json.dump(sp_spec, fh)
     elif backend in _EXPERT_BACKENDS and not breakout:
         # A task on an agent whose argv builder hands out the expert tools
-        # (`_claude_argv`, `_copilot_argv`).
+        # (`_claude_argv`, `_copilot_argv`, `_cursor_argv`).
         _record_experts(run_dir, file)
 
     # An unknown mode falls back to the strictest of the three rather than

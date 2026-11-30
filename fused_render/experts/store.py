@@ -17,7 +17,7 @@ from fused_render.experts import home as hm
 NAME_MAX = 80
 ABOUT_MAX = 300
 #: The agents an expert may run on (`Expert.backend`); the first is the default.
-BACKENDS = ("claude", "copilot")
+BACKENDS = ("claude", "copilot", "cursor")
 
 
 def run_backend(backend: str) -> str:
@@ -112,12 +112,12 @@ def _clean(fields: dict, own_id: str = "") -> dict:
             raise Invalid("'face' must be an object")
         out["face"] = fields["face"] or None
     if "backend" in fields:
-        # Which agent runs its sessions. Only the two harnesses the expert seams are built for (launch.py): a
+        # Which agent runs its sessions. Only the harnesses the expert seams are built for (launch.py): a
         # session needs the services' MCP servers, an appended sentence and the gated tools' cards, which
-        # agent.py hands to Claude (`_claude_argv`) and Copilot (`_copilot_argv`).
+        # agent.py hands to Claude (`_claude_argv`), Copilot (`_copilot_argv`) and Cursor (`_cursor_argv`).
         b = str(fields["backend"] or "claude")
         if b not in BACKENDS:
-            raise Invalid("An expert runs on Claude or Copilot")
+            raise Invalid("An expert runs on Claude, Copilot or Cursor")
         out["backend"] = b
     return out
 

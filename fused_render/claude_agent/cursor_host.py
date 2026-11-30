@@ -153,6 +153,9 @@ _INPUT_KEYS = {"execute": ("command", "cmd"),
                "read": ("file_path", "path", "filePath", "file"),
                "fetch": ("url",), "search": ("pattern", "query", "searchTerm")}
 _MCP_SERVER = "fused_render"
+#: A task's breakout offer (permission_server `EXPERT_BREAKOUT`), whose card
+#: the permission server raises itself for this host (`server_asks`).
+_EXPERT_BREAKOUT = "mcp__fused_render__expert_breakout"
 #: How Cursor titles an MCP call's permission card: `<server>: <tool>`.
 _MCP_TITLE = re.compile(r"^(?P<server>[A-Za-z0-9_.-]+): (?P<tool>[A-Za-z0-9_.-]+)$")
 #: fused's own pane-server tools (permission_server.py).
@@ -627,7 +630,7 @@ def _merge_input(old, new) -> dict:
 
 
 def _map_tool(kind: str, title: str, raw, locations=None, cwd: str = "",
-              content=None) -> tuple:
+              content=None, servers: tuple = ()) -> tuple:
     """`(name, input)` for one ACP tool call, per D14: the Claude tool name the
     chat already has a card and a chip for, with the fields that card reads,
     plus `_acp: {kind, title}` (and `raw`, the call's own input, only for a
@@ -636,7 +639,10 @@ def _map_tool(kind: str, title: str, raw, locations=None, cwd: str = "",
     grep, `{url}` for a fetch, `{providerIdentifier, toolName, args}` for an
     MCP call), with the title and `locations` as the fallback. fused's own
     MCP server becomes `mcp__fused_render__<tool>` (the name agent.py
-    pre-allows and `_segments_from_rows` strips), another server's
+    pre-allows and `_segments_from_rows` strips), and any other server named
+    in `servers` (this run's mcp.json: an expert's services, canvas and task
+    servers) `mcp__<server>__<tool>` the same way, so the chat's rows and
+    labels read as a Claude session's; a server named nowhere
     `<server>-<tool>`, Copilot's spelling."""
     raw = raw if isinstance(raw, dict) else ({} if raw is None else {"value": raw})
     kind = str(kind or "")
@@ -691,6 +697,8 @@ def _map_tool(kind: str, title: str, raw, locations=None, cwd: str = "",
             if server == _MCP_SERVER or (not server and tool in _FUSED_TOOLS) \
                     or (server.endswith(_MCP_SERVER) and tool in _FUSED_TOOLS):
                 name = "mcp__%s__%s" % (_MCP_SERVER, tool)
+            elif server in servers:
+                name = "mcp__%s__%s" % (server, tool)
             elif server:
                 name = "%s-%s" % (server, tool)
             else:
@@ -849,6 +857,26 @@ class _Host:
                                           "%d.json" % cli.pid)
         _private_dirs(os.path.dirname(self.registry_path))
         self.perm_dir = os.path.join(self.run_dir, "perm")
+        # An expert's own session (agent.py `_EXPERT_SPEC_FILE`): a learning
+        # run nobody watches (`policy_env` FUSED_EXPERT_UNATTENDED) denies a
+        # card the mode would park rather than parking it for an hour —
+        # permission_server's own rule, which Cursor's permissions never pass
+        # through (D4); its MCP servers' tools are respelled to Claude's
+        # names (`_map_tool`'s `servers`), as the pane tool already is; and
+        # the tools its spec says ask every time (`ask`: a new canvas, a new
+        # task), like a task's `expert_breakout` (agent.py `_EXPERTS_FILE`),
+        # get their card from the SERVER whatever the mode (experts/launch.py
+        # `ask_card`, permission_server `_handle_expert`), so Cursor's own
+        # card for such a call is answered allow here without a card: one
+        # ask, not two.
+        spec = _read_json(os.path.join(self.run_dir, "expert.json")) or {}
+        self.unattended = bool((spec.get("policy_env") or {}).get("FUSED_EXPERT_UNATTENDED"))
+        self.server_asks = frozenset(
+            [str(t) for t in (spec.get("ask") or []) if isinstance(t, str)]
+            + ([_EXPERT_BREAKOUT] if os.path.exists(os.path.join(self.run_dir, "experts.on")) else []))
+        self.mcp_servers = tuple(sorted(
+            (_read_json(os.path.join(self.run_dir, "mcp.json")) or {}).get("mcpServers") or {},
+            key=len, reverse=True))
         # Turn state (§5 of the contract).
         self.turn_open = False
         self.turn_started = 0.0
@@ -1149,7 +1177,8 @@ class _Host:
             return
         self._close_message()
         name, inp = _map_tool(call["kind"], call["title"], call["rawInput"],
-                              call["locations"], self.cwd, call["content"])
+                              call["locations"], self.cwd, call["content"],
+                              self.mcp_servers)
         self.tools[tid] = (name, inp)
         block = {"type": "tool_use", "id": tid, "name": name, "input": inp}
         self._emit_out({"type": "stream_event", "event": {
@@ -1179,7 +1208,8 @@ class _Host:
         self.announced.add(tid)
         self._close_message()
         name, inp = _map_tool(call["kind"], call["title"], call["rawInput"],
-                              call["locations"], self.cwd, call["content"])
+                              call["locations"], self.cwd, call["content"],
+                              self.mcp_servers)
         block = {"type": "tool_use", "id": tid, "name": name, "input": inp}
         self._emit_out({"type": "stream_event", "event": {
             "type": "content_block_start", "index": 0, "content_block": block}})
@@ -1586,10 +1616,12 @@ class _Host:
         malformed call, a disk error), the RPC is still answered — once,
         `cancelled` — and Cursor is never left blocked on it (invariant 6).
 
-        Three kinds of card never reach the page: Cursor's question card
+        Four kinds of card never reach the page: Cursor's question card
         (answered `skip`, D12), a call the session already allowed
-        (`session_allows`, D4), and one the mode allows by itself (D5:
-        `auto` every card, `acceptEdits` an edit or delete)."""
+        (`session_allows`, D4), one the mode allows by itself (D5: `auto`
+        every card, `acceptEdits` an edit or delete), and an expert's gated
+        call, whose card the server raises (`server_asks`). A card an
+        unattended learning run would park is denied instead."""
         options = params.get("options")
         entry = {"perm_id": "", "done": threading.Event(), "options": options}
         with self.lock:
@@ -1617,9 +1649,18 @@ class _Host:
                 kind = str(merged.get("kind") or "")
                 auto = (self.mode == "auto"
                         or (self.mode == "acceptEdits" and kind in _EDIT_KINDS)
-                        or (key and key in self.session_allows))
+                        or (key and key in self.session_allows)
+                        or (bool(self.server_asks) and _map_tool(
+                            kind, merged.get("title"), merged.get("rawInput"),
+                            merged.get("locations"), self.cwd, merged.get("content"),
+                            self.mcp_servers)[0] in self.server_asks))
             if auto:
                 self._answer_perm(rid, _permission_outcome(options, {"decision": "allow"}))
+                return
+            if self.unattended:
+                # An expert's unattended learning run: nobody is there to
+                # answer, so the card the mode would park is a deny at once.
+                self._answer_perm(rid, _permission_outcome(options, {"decision": "deny"}))
                 return
             self._park_permission(rid, params, entry)
         except Exception as exc:  # noqa: BLE001
@@ -1649,7 +1690,7 @@ class _Host:
             key = _allow_key(merged)
         name, inp = _map_tool(merged.get("kind"), merged.get("title"),
                               merged.get("rawInput"), merged.get("locations"),
-                              self.cwd, merged.get("content"))
+                              self.cwd, merged.get("content"), self.mcp_servers)
         options = entry["options"]
         perm_id = self._perm_id()
         _private_dirs(self.perm_dir)

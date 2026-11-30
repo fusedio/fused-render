@@ -339,6 +339,23 @@ def test_a_copilot_expert_learns_on_copilot_and_reads_the_transcripts_itself(wor
     assert spawns[0][3]["model"] == "gpt-5.4" and spawns[0][3]["backend"] == "copilot"
 
 
+def test_a_cursor_expert_learns_on_cursor_and_reads_the_transcripts_itself(world, tmp_path, monkeypatch):
+    """Cursor the same way: the expert's own agent, its own default model (empty), and no subagent tool."""
+    from fused_render.agent_backends import registry
+    files, spawns = world
+    monkeypatch.setattr(registry, "is_enabled", lambda b: True)
+    s = make_expert()
+    store.update(s.id, backend="cursor")
+    s = store.get(s.id)
+    chat.record_start(s.id, "main", "main1")
+    files["task1"] = [_row("user", "Fix it"), _row("assistant", "Fixed.")]
+    update.point(s, "task1", str(tmp_path), "task")
+    _run(s, files)
+    ((_, prompt, mode, kw),) = spawns
+    assert mode == "auto" and kw == {"model": "", "effort": "", "backend": "cursor", "expert": f"{s.id}:update"}
+    assert update.READERS["copilot"] in prompt and "Agent with model haiku" not in prompt
+
+
 def test_an_expert_whose_agent_is_off_learns_on_the_next_one_that_is_on(world, monkeypatch):
     """`store.run_backend`: Copilot off, Claude on: the run spawns on Claude with Claude's readers, and the
     manifest says Claude from then on. With neither on it stays the expert's own (the start says it is off)."""

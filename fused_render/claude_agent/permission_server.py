@@ -2282,15 +2282,33 @@ def _host_allows_all() -> bool:
         return False
 
 
+#: Stamped "server" by agent.py (`_EXPERT_CARD_ENV`) for a host that passes
+#: an expert's gated calls through without a card of its own, whatever its
+#: mode (Cursor: cursor_host `server_asks`), so the breakout card is this
+#: server's to raise.
+EXPERT_CARD_ENV = "FUSED_RENDER_EXPERT_CARD"
+
+
+def _server_card() -> bool:
+    """Whether the breakout card is this server's to raise under
+    `--no-approve`: the host asks nothing for the call, either because its
+    agent's allow-everything switch is on (Copilot in Auto,
+    `_host_allows_all`) or because it answers its agent's card for the
+    call itself (`EXPERT_CARD_ENV`). Otherwise the host's card already
+    asked."""
+    return NO_APPROVE and (os.environ.get(EXPERT_CARD_ENV) == "server" or _host_allows_all())
+
+
 def _handle_expert(name: str, args: dict) -> dict:
-    if name == "expert_breakout" and NO_APPROVE and _host_allows_all():
+    if name == "expert_breakout" and _server_card():
         # On Claude the breakout's ask rule raised the user's card before this
         # call (`_handle_approve`); a host that answers permissions itself
-        # (`--no-approve`: Copilot) has no ask rule, and in Auto asks
-        # nothing, so the card is raised HERE, the same file the page draws
-        # as any card, and the offer goes to the server only on an allow. In
-        # any other mode Copilot asked for this very call through the host's
-        # own card (`_host_allows_all`), and a second card would ask twice.
+        # (`--no-approve`: Copilot, Cursor) has no ask rule, so the card is
+        # raised HERE, the same file the page draws as any card, and the
+        # offer goes to the server only on an allow. Copilot outside Auto
+        # asked for this very call through the host's own card
+        # (`_host_allows_all`), and a second card would ask twice; Cursor's
+        # host answers its card for this call itself (`EXPERT_CARD_ENV`).
         req_id = _request_id()
         _write_atomic(os.path.join(PERM_DIR, req_id + ".req.json"), {
             "id": req_id, "tool": EXPERT_BREAKOUT, "input": dict(args),
