@@ -49,9 +49,9 @@ class Refused(Exception):
 
 
 class Turn:
-    def __init__(self, spec_id: str, home: str, addr: str, run_id: str, session: str, mode: str, line: int):
+    def __init__(self, spec_id: str, home: str, addr: str, run_id: str, session: str, line: int):
         self.spec_id, self.home, self.addr, self.run_id = spec_id, home, addr, run_id
-        self.session, self.mode, self.line = session, mode, line
+        self.session, self.line = session, line
         self.events: list[dict] = []
         self.held = ""  # the newest reply text: a note once a later one follows it, the result when the turn ends
         self.cards: dict[str, bool] = {}  # permission request id -> answered
@@ -60,6 +60,7 @@ class Turn:
         self.stopped = False
         self.finished = False
         self.at = time.time()
+        self.sent_at = self.at  # the app's newest message (START_GRACE_S runs from it)
 
     def emit(self, role: str, text: str, **more) -> None:
         self.events.append({"seq": len(self.events) + 1, "role": role, "text": text, "ts": time.time(),
@@ -109,10 +110,10 @@ def roster() -> list[dict]:
 
 
 # -------------------------------------------------------------------- send ---
-def _mode(agent, session: str, run_id: str) -> str:
-    """The approvals mode the main chat runs in: what the app recorded for the session, else what its live host
-    was started with, else Auto (the mode an expert's chat opens in, docs §3). Sent with every message so the
-    message never changes it (`agent._send` reads no mode as the asking one)."""
+def _mode(agent, session: str) -> str:
+    """The approvals mode a START of the main chat names: what the app recorded for the session, else Auto (the
+    mode an expert's chat opens in, docs §3). A message into a live session names none, which leaves the mode
+    the user has it in alone (`agent._send` applies a mode only when given one)."""
     try:
         with open(agent._state_file(*agent.SESSION_SETTINGS), encoding="utf-8") as fh:
             got = (json.load(fh).get(session) or {}).get("permission")
@@ -120,13 +121,6 @@ def _mode(agent, session: str, run_id: str) -> str:
             return got
     except (OSError, ValueError, AttributeError, TypeError):
         pass
-    if run_id:
-        try:
-            with open(os.path.join(agent.RUNS, run_id, "host.json"), encoding="utf-8") as fh:
-                cli = json.load(fh).get("mode") or "default"
-            return next((k for k, v in agent.PERMISSION_MODES.items() if v == cli), "auto")
-        except (OSError, ValueError, AttributeError):
-            pass
     return "auto"
 
 
@@ -145,13 +139,16 @@ def _save(home: str, call: str, decoded: list) -> list[str]:
     folder = os.path.join(home, paths.APP_DIR, FILES_DIR, call)
     os.makedirs(folder, exist_ok=True)
     out = []
-    for i, (name, data, _preview) in enumerate(decoded):
+    for name, data, _preview in decoded:
         safe = re.sub(r"[^\w.\- ]+", "_", os.path.basename(str(name))).strip(" .") or "attachment"
-        path = os.path.join(folder, safe)
-        if os.path.exists(path):
-            path = os.path.join(folder, f"{i}-{safe}")
-        with open(path, "wb") as f:
-            f.write(data)
+        path, n = os.path.join(folder, safe), 1
+        while True:
+            try:
+                with open(path, "xb") as f:  # never an earlier send's file: the expert was given that path
+                    f.write(data)
+                break
+            except FileExistsError:
+                path, n = os.path.join(folder, f"{n}-{safe}"), n + 1
         out.append(path)
     return out
 
@@ -175,10 +172,12 @@ def send(spec: store.Expert, key: str, text: str, decoded: list, addr: str = "")
             if t.finished:
                 raise Refused("ended", "that turn has ended; send a new message to start another task")
             saved = _save(home, addr.split(":", 1)[-1], decoded)
-            res = agent._send(t.run_id, _stamp(key, _with_files(text, saved)), permission_mode=t.mode)
+            res = agent._send(t.run_id, _stamp(key, _with_files(text, saved)))
             if not (isinstance(res, dict) and res.get("sent")):
                 raise Refused("ended", "that turn has ended; send a new message to start another task")
             t.emit("user", text)
+            # Taken, not yet picked up: the turn must not close on the reply before it (the start's own grace).
+            t.began, t.closed_at, t.sent_at = False, 0.0, time.time()
             return {"addr": addr, "started": False, "files": [os.path.basename(p) for p in saved]}
 
         if home in _STARTING or any(t.home == home and not t.finished for t in _TURNS.values()):
@@ -193,11 +192,10 @@ def send(spec: store.Expert, key: str, text: str, decoded: list, addr: str = "")
         saved = _save(home, call, decoded)
         msg = _stamp(key, _with_files(text, saved))
         run_id = str((agent._live_host(home, main) or {}).get("run_id") or "") if main else ""
-        mode = _mode(agent, main, run_id)
         line = _lines(chat.transcript(home, main)) if main else 0
         session = main
         if run_id:
-            res = agent._send(run_id, msg, permission_mode=mode)
+            res = agent._send(run_id, msg)
             if not (isinstance(res, dict) and res.get("sent")):
                 run_id = ""  # the host went, or wants a fresh spawn: start it, which continues the same session
         if not run_id:
@@ -205,7 +203,7 @@ def send(spec: store.Expert, key: str, text: str, decoded: list, addr: str = "")
             pick = agent._defaults(home, main) if main else {}
             if (pick.get("backend") or "claude") != (spec.backend or "claude"):
                 pick = {}
-            res = claude_spawn.spawn_helper(home, msg, mode, session_id=main, model=pick.get("model") or "",
+            res = claude_spawn.spawn_helper(home, msg, _mode(agent, main), session_id=main, model=pick.get("model") or "",
                                             effort=pick.get("effort") or "", backend=spec.backend or "claude",
                                             expert=f"{spec.id}:main")
             if res.get("error") or not res.get("run_id"):
@@ -215,7 +213,7 @@ def send(spec: store.Expert, key: str, text: str, decoded: list, addr: str = "")
             if session != main:
                 chat.record_start(spec.id, "main", session)
                 line = 0
-        t = Turn(spec.id, home, addr, run_id, session, mode, line)
+        t = Turn(spec.id, home, addr, run_id, session, line)
         t.emit("user", text)
         with _LOCK:
             for old in sorted(_TURNS.values(), key=lambda x: x.at)[:max(0, len(_TURNS) - TURNS_KEEP)]:
@@ -264,10 +262,18 @@ def _advance(t: Turn) -> None:
         if t.session:
             chat.record_start(t.spec_id, "main", t.session)
     # Read after the open check: a reply written before the turn closed is in this read.
+    taken = False
     if t.session:
         msgs, t.line = chat.messages(chat.transcript(t.home, t.session), t.line)
         for m in msgs:
             if m["role"] != "assistant":
+                # Something the user typed into the chat while the app's turn was going: what follows answers
+                # them, so the app's turn ends with what it has. The app's own lines and the app's task updates
+                # (tasks._tell) are not that.
+                if not m["text"].startswith(("[Message from the app ", "[Task update from the app",
+                                             "[Request interrupted")):
+                    taken = True
+                    break
                 continue
             t.began = True
             if t.held:
@@ -287,10 +293,19 @@ def _advance(t: Turn) -> None:
         elif t.cards.get(pid) is False and answered:
             t.emit("note", "Answered in its chat.")
         t.cards[pid] = answered
+    if taken:
+        t.finished = True
+        if t.stopped:
+            t.emit("system", "Stopped")
+        elif t.held:
+            t.emit("done", t.held, summary="", artifacts=[])
+        else:
+            t.emit("error", "The user took over the expert's chat before it replied.", trace=True)
+        return
     if is_open:
         t.began, t.closed_at = True, 0.0
         return
-    if not t.began and time.time() - t.at < START_GRACE_S:
+    if not t.began and not t.stopped and time.time() - t.sent_at < START_GRACE_S:
         return  # sent, not picked up yet
     if not t.closed_at:
         t.closed_at = time.time()

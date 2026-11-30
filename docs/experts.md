@@ -736,8 +736,8 @@ this a page saw none and a send by name answered "no such bot".
   (`agent._live_host` + `agent._send`), else a start with key `<id>:main` that continues the recorded main session
   (`claude_spawn.spawn_helper`), recorded with `chat.record_start`. The text is headed `[Message from the app
   "<app key>" through fused.bots, not typed by the user]`. It runs in the mode that chat runs in (the session's
-  recorded pill, else its live host's, else Auto), and the mode is sent with the message so the message never
-  changes it. No new limit: a page can already start a Claude task in a mode it names (`fused.tasks.create`
+  recorded pill, else Auto, named only by a start; a message into a live session names no mode, so it never
+  changes the one the user has it in). No new limit: a page can already start a Claude task in a mode it names (`fused.tasks.create`
   `permissionMode`), and an expert's sessions are not limited (§13).
 - **Refusals** are the bots' 409 with `reason`: `busy` (the main chat is mid-turn, or another app's turn is
   going), `ended` (a follow-up on a turn that settled), `unavailable` (the session could not start; the sentence
@@ -759,6 +759,8 @@ this a page saw none and a send by name answered "no such bot".
 - **Files** are saved to the home's untracked `.expert/files/<call id>/` (8 MB each, the bots' `decode_files`)
   and named by path in the message; the expert opens them with its own file tools, images included. No image
   block is pushed into the turn and events carry no thumbnails.
+- **The user types into the chat meanwhile.** A line in the transcript that is neither the app's nor a task
+  update ends the app's turn there (`done` with the reply so far, else `error`): what follows answers the user.
 - **Stop** (`app_stop`) is the chat's Stop for that run (`agent._cancel`, the interrupt first), only while the
   turn is the app's and still going; the session stays up.
 - Not there: starting a breakout or a learning run from a page, reading the chat, memory or skills, answering a
