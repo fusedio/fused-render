@@ -63,19 +63,22 @@ export function ChatView({ file, sessionId, queued, initialAsk, host, mount, sho
   useHoldOpenTask(shown ? chatHoldKey(sessionId, queued, rows) : null);
   // Hidden: the draft is written (header). Shown again: the composer takes
   // the keyboard — passive, so the seat's `inert` is already off.
+  // Only the flip is the trigger; the ids are read as they stand (a ref, so
+  // a session change alone writes no draft).
   const focusRef = useRef<HTMLTextAreaElement | null>(null);
   const wasShown = useRef(shown);
+  const ids = useRef({ sessionId, file });
+  ids.current = { sessionId, file };
   useEffect(() => {
     const was = wasShown.current;
     wasShown.current = shown;
     if (was === shown) return;
     if (!shown) {
-      if (sessionId) peekDraftSyncer(chatDraftKey(sessionId, file))?.flushNow();
+      const { sessionId: sid, file: f } = ids.current;
+      if (sid) peekDraftSyncer(chatDraftKey(sid, f))?.flushNow();
       return;
     }
     focusRef.current?.focus({ preventScroll: true });
-    // Only the flip is the trigger; the ids are read as they stand.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown]);
   return (
     <div className="ws-panel-chat">
@@ -83,7 +86,10 @@ export function ChatView({ file, sessionId, queued, initialAsk, host, mount, sho
         file={file}
         chatOnly
         prChip
-        recap
+        // The recap is the shown chat's: a hidden one still measures as on
+        // screen (visibility only), and one recap per return goes to the
+        // first mount that fires (useAwayRecap).
+        recap={shown}
         paramsSource="url"
         paramsStore={store}
         onHidePane={onHide}

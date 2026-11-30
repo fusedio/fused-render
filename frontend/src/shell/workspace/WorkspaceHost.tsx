@@ -914,10 +914,17 @@ export default function WorkspaceHost({
 
   // THE PANEL'S CHAT MOUNTS after its view became `view` (panel-chats.ts).
   const seatsFor = (view: RightView | null, how: SeatHow) => {
-    const step = stepSeats(R.chats, view?.kind === "chat" ? view : null, how, () => {
-      R.seatN += 1;
-      return { id: "chat-" + R.seatN, n: R.seatN };
-    });
+    const step = stepSeats(
+      R.chats,
+      view?.kind === "chat" ? view : null,
+      how,
+      () => {
+        R.seatN += 1;
+        return { id: "chat-" + R.seatN, n: R.seatN };
+      },
+      // A run's door finds the chat it became, kept or not (panel-chats.ts).
+      (run) => runSessions.current.get(run),
+    );
     R.chats = { seats: step.seats, shown: step.shown };
     return step;
   };
@@ -1147,7 +1154,14 @@ export default function WorkspaceHost({
       // A kept, hidden mount reads and writes its own query (panel-params).
       heldQuery: (mount) => heldQuery(R.chats, mount),
       holdQuery: (mount, query) => {
-        R.chats = holdQuery(R.chats, mount, query);
+        // A hidden run that became its session is remembered too, so a later
+        // door on that run finds its seat (panel-chats.ts).
+        const pair = adoptedRun(heldQuery(R.chats, mount) ?? "", query);
+        if (pair) runSessions.current.set(pair[0], pair[1]);
+        const was = R.chats;
+        R.chats = holdQuery(was, mount, query);
+        // It named a chat another seat holds: dropped, so its mount goes.
+        if (R.chats.seats.length !== was.seats.length) rerender();
       },
     };
   }

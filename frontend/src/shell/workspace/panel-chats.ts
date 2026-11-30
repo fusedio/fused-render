@@ -18,10 +18,17 @@
 //     or the same queued entry), by a door that names only WHICH chat: that
 //     seat shows, and its held query becomes the view's (`query`) — a ring's
 //     `session_id=S` does not wipe the `split` the reader left it on;
-//   - anything else — a door naming a run or a turn (`run`, `msg`), the chat
-//     on screen asked for again with other params from outside (Back inside
-//     one chat), a staged ask — is a NEW mount, as before this keep: the old
-//     seat of that chat goes.
+//   - a door naming only a run that already became its session (the host's
+//     `adopted`, workspace-lib `adoptedRun`) names that chat: a hidden seat
+//     holding it shows, as `sameRight` treats it as the chat on screen;
+//   - anything else — a door naming a turn (`msg`) or a run not yet a
+//     session, the chat on screen asked for again with other params from
+//     outside (Back inside one chat), a staged ask — is a NEW mount, as
+//     before this keep: the old seat of that chat goes AT ONCE (one mount per
+//     chat: two would both stream its turn).
+// A hidden seat's own write that comes to name a chat another seat holds (a
+// queued chat starting as the session a ring click just mounted) drops the
+// hidden seat (`holdQuery`): the same one-mount-per-chat rule.
 // A seat that names no chat (a Claude home before its first send) cannot be
 // asked for again, so it is not kept once hidden.
 import { PEEK_KEEP } from "@shell/claude-rail/rail-peek-lib";
@@ -66,6 +73,19 @@ export function plainDoor(query: string): boolean {
   return !p.get("run") && !p.get("msg");
 }
 
+/** The session a run became (the host's `runSessions`), if it did. */
+export type RunAdopted = (run: string) => string | undefined;
+
+/** WHICH chat a VIEW names: its `seatIdent`, or for a door naming only a run,
+ *  the session that run became (`adopted`); `byRun` says it came that way. */
+function viewIdent(file: string, query: string, adopted?: RunAdopted): { ident: string | null; byRun: boolean } {
+  const ident = seatIdent(file, query);
+  if (ident || !adopted) return { ident, byRun: false };
+  const run = new URLSearchParams(query.replace(/^\?/, "")).get("run");
+  const sid = run ? adopted(run) : undefined;
+  return sid ? { ident: seatIdent(file, "session_id=" + encodeURIComponent(sid)), byRun: true } : { ident: null, byRun: false };
+}
+
 /** `how`: the shown chat's own write, a change from outside, or a change
  *  that must mount anew (a staged ask). */
 export type SeatHow = "own" | "outside" | "fresh";
@@ -76,12 +96,14 @@ export interface SeatStep extends ChatSeats {
   query: string | null;
 }
 
-/** The seats after the panel's view became `view` (null: not a chat). */
+/** The seats after the panel's view became `view` (null: not a chat).
+ *  `adopted`: the session a run became (header). */
 export function stepSeats(
   cur: ChatSeats,
   view: { file: string; query: string } | null,
   how: SeatHow,
   next: () => { id: string; n: number },
+  adopted?: RunAdopted,
   max = PANEL_CHAT_KEEP,
 ): SeatStep {
   const shownSeat = cur.seats.find((s) => s.id === cur.shown) ?? null;
@@ -89,7 +111,7 @@ export function stepSeats(
   let shown: string | null = null;
   let query: string | null = null;
   if (view) {
-    const ident = seatIdent(view.file, view.query);
+    const { ident, byRun } = viewIdent(view.file, view.query, adopted);
     if (how === "own" && shownSeat && shownSeat.file === view.file) {
       seats = seats.map((s) => (s === shownSeat ? { ...s, query: view.query } : s));
       shown = shownSeat.id;
@@ -97,7 +119,7 @@ export function stepSeats(
       shown = shownSeat.id;
     } else {
       const kept =
-        how === "outside" && ident && plainDoor(view.query)
+        how === "outside" && ident && (plainDoor(view.query) || (byRun && !new URLSearchParams(view.query).get("msg")))
           ? seats.find((s) => s !== shownSeat && seatIdent(s.file, s.query) === ident)
           : undefined;
       if (kept) {
@@ -111,8 +133,8 @@ export function stepSeats(
       }
     }
     // One seat per chat: the shown one wins (a home's first send can name a
-    // chat another seat already holds).
-    const shownIdent = seatIdent(view.file, query ?? view.query);
+    // chat another seat already holds; a run's door, the session it became).
+    const shownIdent = viewIdent(view.file, query ?? view.query, adopted).ident;
     if (shownIdent) seats = seats.filter((s) => s.id === shown || seatIdent(s.file, s.query) !== shownIdent);
   }
   // The shown seat first (newest), then the hidden ones that name a chat.
@@ -132,11 +154,16 @@ export function heldQuery(cur: ChatSeats, id: string): string | null {
 }
 
 /** …and a hidden seat's own write, into its held query. Unchanged (the same
- *  object) when `id` is shown or not kept. */
+ *  object) when `id` is shown or not kept. A write that comes to name a chat
+ *  another seat holds DROPS this seat: one mount per chat (header). */
 export function holdQuery(cur: ChatSeats, id: string, query: string): ChatSeats {
   if (id === cur.shown) return cur;
   const at = cur.seats.findIndex((s) => s.id === id);
   if (at === -1 || cur.seats[at].query === query) return cur;
+  const ident = seatIdent(cur.seats[at].file, query);
+  if (ident && cur.seats.some((s) => s.id !== id && seatIdent(s.file, s.query) === ident)) {
+    return { seats: cur.seats.filter((s) => s.id !== id), shown: cur.shown };
+  }
   const seats = cur.seats.slice();
   seats[at] = { ...seats[at], query };
   return { seats, shown: cur.shown };

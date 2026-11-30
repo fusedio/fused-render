@@ -20,12 +20,12 @@ function maker() {
   };
 }
 
-function walk(steps: [{ file: string; query: string } | null, SeatHow][]) {
+function walk(steps: [{ file: string; query: string } | null, SeatHow][], adopted?: (run: string) => string | undefined) {
   const next = maker();
   let cur: ChatSeats = NO_SEATS;
   const out: ReturnType<typeof stepSeats>[] = [];
   for (const [view, how] of steps) {
-    const s = stepSeats(cur, view, how, next);
+    const s = stepSeats(cur, view, how, next, adopted);
     cur = { seats: s.seats, shown: s.shown };
     out.push(s);
   }
@@ -126,5 +126,59 @@ describe("the panel's kept chat mounts", () => {
     expect(heldQuery(after, "chat-1")).toBe("session_id=a&split=2");
     expect(holdQuery(cur, "chat-2", "x")).toBe(cur);
     expect(holdQuery(cur, "chat-9", "x")).toBe(cur);
+  });
+
+  test("a hidden queued chat that starts as a session another seat holds is dropped", () => {
+    // Queued chat Q shows, then the reader clicks S's ring: a new mount for S.
+    const { cur } = walk([
+      [{ file: "/p", query: "queued=e1" }, "outside"],
+      [{ file: "/p", query: "session_id=s" }, "outside"],
+    ]);
+    expect(cur.seats.map((s) => s.id)).toEqual(["chat-2", "chat-1"]);
+    // Q starts, hidden, and names S: two mounts of S would both stream it.
+    const after = holdQuery(cur, "chat-1", "session_id=s");
+    expect(after.seats.map((s) => s.id)).toEqual(["chat-2"]);
+    expect(after.shown).toBe("chat-2");
+    expect(heldQuery(after, "chat-1")).toBeNull();
+    // A write naming a chat no other seat holds is only held.
+    expect(holdQuery(cur, "chat-1", "session_id=t").seats.map((s) => s.id)).toEqual(["chat-2", "chat-1"]);
+  });
+
+  test("a run's door finds the seat holding the session that run became", () => {
+    const adopted = (run: string) => (run === "r1" ? "a" : undefined);
+    // A (the run r1 became) kept hidden behind B; the run's door shows it.
+    const reuse = walk(
+      [
+        [A, "outside"],
+        [B, "outside"],
+        [{ file: "/p", query: "run=r1" }, "outside"],
+      ],
+      adopted,
+    );
+    expect(reuse.cur.shown).toBe("chat-1");
+    expect(reuse.out[2].query).toBe("session_id=a");
+    expect(reuse.cur.seats.map((s) => s.id)).toEqual(["chat-1", "chat-2"]);
+    // A run's door at a turn mounts anew, and A's old seat goes at once.
+    const turn = walk(
+      [
+        [A, "outside"],
+        [B, "outside"],
+        [{ file: "/p", query: "run=r1&msg=m1" }, "outside"],
+      ],
+      adopted,
+    );
+    expect(turn.cur.shown).toBe("chat-3");
+    expect(turn.cur.seats.map((s) => s.id)).toEqual(["chat-3", "chat-2"]);
+    // A run that became no session yet: a new mount, A kept.
+    const unknown = walk(
+      [
+        [A, "outside"],
+        [B, "outside"],
+        [{ file: "/p", query: "run=r2" }, "outside"],
+      ],
+      adopted,
+    );
+    expect(unknown.cur.shown).toBe("chat-3");
+    expect(unknown.cur.seats.map((s) => s.id)).toEqual(["chat-3", "chat-2", "chat-1"]);
   });
 });
