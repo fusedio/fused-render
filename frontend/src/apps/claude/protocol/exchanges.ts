@@ -50,6 +50,16 @@ export interface TurnPlan {
   showAvatar: boolean;
   /** Nothing of this turn is on screen: it draws a zero-height placeholder. */
   hollow: boolean;
+  /** The reader can fold the WHOLE exchange to one line (avatar or message
+   *  click): a settled exchange that is more than a one-line reply. Never set
+   *  automatically — `collapsed` is only ever the reader's own click. */
+  collapsible: boolean;
+  /** The reader folded it: the avatar turn draws `summary` alone, every other
+   *  turn of the exchange is hollow. */
+  collapsed: boolean;
+  /** The folded line: the final answer's first line (plain text), or the fold
+   *  label (muted) when the exchange has no answer text. Set while collapsed. */
+  summary: { text: string; muted: boolean } | null;
   /** The avatar marks Claude's own first line, never a card. On the avatar turn
    *  when its first visible row is a card: "swap" draws the first prose segment
    *  (`at`) first and the leading cards right after it; "alone" gives the
@@ -60,6 +70,8 @@ export interface TurnPlan {
 export interface PlanOptions {
   /** Exchange keys the reader has opened. */
   open: ReadonlySet<string>;
+  /** Exchange keys the reader has folded to one line (avatar / message click). */
+  collapsed?: ReadonlySet<string>;
   /** `status !== "idle"`: a run is going. */
   running: boolean;
   /** `workedForPlan`, keyed by the last assistant turn of an exchange. */
@@ -119,6 +131,10 @@ function samePlan(a: TurnPlan, b: TurnPlan): boolean {
     a.liveFrom !== b.liveFrom ||
     a.showAvatar !== b.showAvatar ||
     a.hollow !== b.hollow ||
+    a.collapsible !== b.collapsible ||
+    a.collapsed !== b.collapsed ||
+    a.summary?.text !== b.summary?.text ||
+    a.summary?.muted !== b.summary?.muted ||
     a.lead?.kind !== b.lead?.kind ||
     (a.lead?.kind === "swap" && b.lead?.kind === "swap" && a.lead.at !== b.lead.at) ||
     a.hidden.length !== b.hidden.length
@@ -183,6 +199,14 @@ export function planExchanges(turns: readonly Turn[], opts: PlanOptions): Map<st
         }
       }
     }
+    // THE READER'S WHOLE-EXCHANGE FOLD: never automatic. Offered on a settled
+    // exchange that is more than a one-line reply (folding "Done." to "Done."
+    // hides nothing), and only when something is on screen to carry the mark.
+    const collapsible = !live && firstWithContent !== null && !(group.length === 1 && isOneLiner(host));
+    const foldedByReader = collapsible && !!opts.collapsed?.has(exchange);
+    const summary = foldedByReader
+      ? answerLine(host, hostAnswer) ?? { text: worked?.workedFor ?? "Worked", muted: true }
+      : null;
     for (const t of group) {
       const h = hiddenOf.get(t.key)!;
       const segs = t.segments ?? [];
@@ -196,6 +220,9 @@ export function planExchanges(turns: readonly Turn[], opts: PlanOptions): Map<st
             }
           : null;
       const next: TurnPlan = {
+        collapsible,
+        collapsed: foldedByReader,
+        summary: foldedByReader ? summary : null,
         exchange,
         hidden: h.idx,
         hideFlat: h.flat,
@@ -203,7 +230,8 @@ export function planExchanges(turns: readonly Turn[], opts: PlanOptions): Map<st
         fold,
         liveFrom: live && t.streaming ? liveTailFrom(segs) : null,
         showAvatar: firstWithContent === t.key,
-        hollow: firstWithContent !== t.key && !fold && !hasVisible(t, h, open, live),
+        hollow:
+          firstWithContent !== t.key && (foldedByReader || (!fold && !hasVisible(t, h, open, live))),
         lead: !fold && firstWithContent === t.key ? leadOf(segs, h.idx, open) : null,
       };
       const before = opts.prev?.get(t.key);
@@ -211,6 +239,54 @@ export function planExchanges(turns: readonly Turn[], opts: PlanOptions): Map<st
     }
   });
   return out;
+}
+
+/** How long a reply may be and still be "one line": folding it hides nothing. */
+const ONE_LINER_MAX = 80;
+
+/** A turn that is ONE short text and nothing else. */
+export function isOneLiner(turn: Asst): boolean {
+  const segs = turn.segments ?? [];
+  let body: string;
+  if (segs.length) {
+    if (segs.length > 1) return false;
+    const only = segs[0];
+    if (!only || viewKind(only) !== "text") return false;
+    body = String((only as { text?: string }).text ?? "");
+  } else body = String(turn.text ?? "");
+  const line = body.trim();
+  return line !== "" && !line.includes("\n") && line.length <= ONE_LINER_MAX;
+}
+
+/** Markdown marks off one line, leaving the words. */
+export function plainLine(md: string): string {
+  return md
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/, "")
+    .replace(/(\*\*|__|~~|`|\*|_(?=\S))/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** The final answer's first non-blank line as plain text, or null. */
+function answerLine(host: Asst, answerAt: number): { text: string; muted: boolean } | null {
+  const segs = host.segments ?? [];
+  const bodies: string[] = [];
+  if (segs.length) {
+    if (answerAt < 0) return null;
+    for (let i = answerAt; i < segs.length; i++) {
+      const seg = segs[i];
+      if (seg && viewKind(seg) === "text") bodies.push(String((seg as { text?: string }).text ?? ""));
+    }
+  } else bodies.push(String(host.text ?? ""));
+  for (const body of bodies)
+    for (const raw of body.split("\n")) {
+      if (/^\s*(```|~~~|---+\s*$)/.test(raw)) continue;
+      const t = plainLine(raw);
+      if (t) return { text: t, muted: false };
+    }
+  return null;
 }
 
 /** The avatar turn's first visible row is a card: can the avatar's line be the

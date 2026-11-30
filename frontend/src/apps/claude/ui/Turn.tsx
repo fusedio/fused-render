@@ -2,7 +2,7 @@
 // reply behind the spark avatar (T:13446-13504, and the skin note at T:7-12 —
 // "right-aligned user bubbles, full-width assistant prose behind a spark
 // avatar", the shape claude.ai / v0 / ChatGPT all settled on).
-import { memo, useMemo } from "react";
+import { memo, useMemo, type MouseEvent as ReactMouseEvent } from "react";
 
 import { SquareTerminal, Undo2 } from "lucide-react";
 import { PickCheck, pickContextHandler, pickRootProps, type TurnPick } from "./TurnPick";
@@ -91,6 +91,13 @@ export interface TurnProps {
   /** The reader's click on the fold row, with the exchange's key. ONE callback
    *  for the whole log. */
   onToggleFold?: (exchange: string) => void;
+  /** The reader's fold of the WHOLE exchange to one line, by the exchange's key:
+   *  the avatar, the folded line, and a click on the user's message under which
+   *  the exchange sits. ONE callback for the log. Nothing folds on its own. */
+  onToggleCollapse?: (exchange: string) => void;
+  /** On a USER turn: the exchange its message heads (the first assistant turn
+   *  after it), or absent when there is no reply yet. */
+  collapseKey?: string;
   /** A click on a "not sent" bubble (`UserTurn.pending`): the line goes back
    *  into the box to edit. One callback for the log, keyed by the turn. */
   onPullPending?: (key: string) => void;
@@ -125,6 +132,8 @@ export const Turn = memo(function Turn({
   cardsAfter,
   plan,
   onToggleFold,
+  onToggleCollapse,
+  collapseKey,
   onPullPending,
   onFork,
   pick,
@@ -223,7 +232,20 @@ export const Turn = memo(function Turn({
             the chip and the receipt wear (P2-7). Anything the reader actually
             typed is their own words and gets none. */}
           <div
-            className={cn("bubble", termAsk && "is-terminal-ask")}
+            className={cn("bubble", termAsk && "is-terminal-ask", onToggleCollapse && collapseKey && !pick && "is-click")}
+            {...(onToggleCollapse && collapseKey && !pick
+              ? {
+                  onClick: (e: ReactMouseEvent<HTMLDivElement>) => {
+                    // Selecting words to copy is not a click on the message,
+                    // and neither is a press on a link, a chip or a button
+                    // inside it.
+                    if (window.getSelection?.()?.toString()) return;
+                    const t = e?.target as Element | null;
+                    if (t && typeof t.closest === "function" && t.closest("a, button, [role='button'], input, textarea, select")) return;
+                    onToggleCollapse(collapseKey);
+                  },
+                }
+              : {})}
             // The raw words as typed. The bubble's text is RENDERED markdown
             // now (`**hi**` reads "hi"), so anything matching a sent message
             // against what is on screen reads this, not `textContent`.
@@ -332,6 +354,25 @@ export const Turn = memo(function Turn({
   if (plan?.hollow && !children && !notices.length && !turn.stopped) {
     return <div className="turn assistant is-hollow" aria-hidden="true" />;
   }
+  // THE READER FOLDED THIS EXCHANGE: every turn but the one carrying the avatar
+  // is a zero-height placeholder (its parked cards and notices fold with it).
+  const collapsed = !!plan?.collapsed;
+  const stoppedNote = turn.stopped ? (
+    <div className="turn note is-stop-note">
+      <span className="eye" aria-hidden="true">
+        ⏹
+      </span>
+      <span>Stopped.</span>
+    </div>
+  ) : null;
+  if (collapsed && !plan!.showAvatar) {
+    return (
+      <>
+        <div className="turn assistant is-hollow" aria-hidden="true" />
+        {stoppedNote}
+      </>
+    );
+  }
   const showAvatar = !plan || plan.showAvatar;
   const foldRow = plan?.fold ? (
     <FoldRow
@@ -356,14 +397,38 @@ export const Turn = memo(function Turn({
         onClick={pickRootProps(pick).onClick}
         onContextMenu={pickContextHandler(turn.key, onBreakoutContext)}
       >
-        {/* ONE AVATAR PER EXCHANGE: a plain mark on the first turn with content.
-            It is no longer a control; the fold is the "Worked for" row. */}
+        {/* ONE AVATAR PER EXCHANGE: Claude's mark on the first line. On a
+            reply that is more than a line it is the reader's fold of the whole
+            exchange to one line (and back) — a real button; on a one-line reply
+            it stays a plain mark. Nothing folds on its own. */}
         {showAvatar ? (
-          <span className="dot" aria-hidden="true">
-            <AgentMark backend={agent.backend} size={0.95} />
-          </span>
+          plan?.collapsible && onToggleCollapse ? (
+            <button
+              type="button"
+              className="dot"
+              aria-expanded={!collapsed}
+              aria-label={collapsed ? "Expand reply" : "Collapse reply"}
+              data-hint={collapsed ? "Expand reply" : "Collapse reply"}
+              onClick={() => onToggleCollapse(plan.exchange)}
+            >
+              <AgentMark backend={agent.backend} size={0.95} />
+            </button>
+          ) : (
+            <span className="dot" aria-hidden="true">
+              <AgentMark backend={agent.backend} size={0.95} />
+            </span>
+          )
         ) : null}
         <span className="body">
+          {collapsed && plan?.summary ? (
+            <span
+              className={cn("turn-collapsed", plan.summary.muted && "is-muted")}
+              onClick={() => onToggleCollapse?.(plan.exchange)}
+            >
+              {plan.summary.text}
+            </span>
+          ) : (
+          <>
           {/* Never both: the text segments join back to exactly the flat
               `text`, so rendering both would print the reply twice
               (T:13486-13504). */}
@@ -412,18 +477,13 @@ export const Turn = memo(function Turn({
               ))}
             </div>
           ) : null}
+          </>
+          )}
         </span>
       </div>
       {/* The run was stopped by the user: a note beside the conversation, not
           part of the reply (T:13718-13734, runEnding's "Stopped."). */}
-      {turn.stopped ? (
-        <div className="turn note is-stop-note">
-          <span className="eye" aria-hidden="true">
-            ⏹
-          </span>
-          <span>Stopped.</span>
-        </div>
-      ) : null}
+      {stoppedNote}
     </>
   );
 });

@@ -8410,3 +8410,10 @@ Supersedes "the row sits directly above the final answer".
 - The closed label was brighter than the open one only because the pointer still hovered it; there is now one explicit muted colour (`--c-faint`) for both states, hover brightening both.
 - The fold lives on the exchange's FIRST assistant turn (the avatar turn), not the last. A split exchange no longer leaves a hollow first turn.
 - Avatar rule (`TurnPlan.lead`): without a fold the avatar marks Claude's own first line. A card heading the avatar turn is drawn AFTER the first prose segment ("swap"); if no prose follows it directly (only cards so far, or a tool row next), the avatar takes its own line above the card (`.avatar-alone`, column layout, body in the text lane). Reordering only ever moves leading cards below the first prose of the same turn; a card in an earlier turn than the prose can't be moved across turns, so that case is "alone".
+
+## 2026-11-30 — The avatar and the user's message fold the whole exchange (manual only)
+- Restored from main: clicking the Claude avatar folds the exchange to ONE plain-text line (first answer line, else the muted fold label); the line, the avatar or the user's message opens it again. Nothing folds on its own: default expanded, and a history re-read or new conversation (`transcriptGen`) clears the set.
+- The avatar is a real `<button aria-expanded>` only when the exchange is collapsible (not live, not a single one-line reply); otherwise it stays a plain mark.
+- Fold-row open state is kept separately, so collapse then expand returns to what the reader had.
+- The user bubble ignores a click that ends a text selection or lands on a link/button.
+- Bug fixed on the way: the plan memo did not depend on `transcriptGen`, so a conversation switch kept the old folds until the next unrelated re-plan.

@@ -422,6 +422,39 @@
   margin-top: 2px;
   padding: 0;
 }
+.chat-root .turn.assistant button.dot {
+  cursor: pointer;
+  transition: color 0.12s ease-out, border-color 0.12s ease-out;
+}
+.chat-root .turn.assistant button.dot:hover {
+  border-color: var(--c-dim);
+}
+.chat-root .turn.assistant button.dot[aria-expanded="false"] {
+  color: var(--c-faint);
+}
+.chat-root .turn.assistant .dot:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--c-accent) 70%, transparent);
+  outline-offset: 2px;
+}
+/* THE FOLDED EXCHANGE: one muted line, ellipsized; the whole line reopens it. */
+.chat-root .turn.assistant .turn-collapsed {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--c-dim);
+  cursor: pointer;
+  padding-top: 3px;
+}
+.chat-root .turn.assistant .turn-collapsed:hover {
+  color: var(--c-fg);
+}
+.chat-root .turn.assistant .turn-collapsed.is-muted {
+  color: var(--c-faint);
+}
+.chat-root .turn.user .bubble.is-click {
+  cursor: pointer;
+}
 /* A turn with nothing on screen keeps its `.turn` root (the log indexes turns
    by position) but takes no room at all. */
 .chat-root .turn.is-hollow {

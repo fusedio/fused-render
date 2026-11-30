@@ -820,9 +820,14 @@ export const Transcript = memo(function Transcript({
   const openFolds = useRef(new Set<string>());
   const [foldGen, bumpFold] = useState(0);
   const foldsGen = useRef(state.transcriptGen);
+  // THE READER'S WHOLE-EXCHANGE FOLDS (avatar / message click), the same shape
+  // and the same lifetime as `openFolds`. Empty by default and only ever
+  // filled by a click: nothing folds on restore, reopen or a new response.
+  const collapsedEx = useRef(new Set<string>());
   if (foldsGen.current !== state.transcriptGen) {
     foldsGen.current = state.transcriptGen;
     openFolds.current.clear();
+    collapsedEx.current.clear();
   }
   // THE "WORKED FOR" LABEL, per exchange host. Recomputed only when the turns
   // change; the strings it hands the plan are stable, so a settled row's memo holds.
@@ -834,6 +839,7 @@ export const Transcript = memo(function Transcript({
   const plans = useMemo(() => {
     const next = planExchanges(state.turns, {
       open: openFolds.current,
+      collapsed: collapsedEx.current,
       running: state.status !== "idle",
       worked,
       prev: planRef.current,
@@ -842,7 +848,25 @@ export const Transcript = memo(function Transcript({
     return next;
     // `foldGen` is the click: the Set is mutated in place.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.turns, state.status, worked, foldGen]);
+  }, [state.turns, state.status, worked, foldGen, state.transcriptGen]);
+  const onToggleCollapse = useCallback((exchange: string) => {
+    const set = collapsedEx.current;
+    if (!set.delete(exchange)) set.add(exchange);
+    // Same rule as the fold row: the log's height changed on purpose, so drop
+    // the follow BEFORE it changes (the ResizeObserver would snap to the end).
+    followTail.current = false;
+    bumpFold((n) => n + 1);
+  }, []);
+  // user turn key -> the exchange its message heads (its first assistant turn)
+  const exchangeOf = useMemo(() => {
+    const m = new Map<string, string>();
+    let userKey: string | null = null;
+    for (const t of state.turns) {
+      if (t.role === "user") userKey = t.key;
+      else if (t.role === "assistant" && userKey !== null && !m.has(userKey)) m.set(userKey, t.key);
+    }
+    return m;
+  }, [state.turns]);
   const onToggleFold = useCallback((exchange: string) => {
     const set = openFolds.current;
     if (!set.delete(exchange)) set.add(exchange);
@@ -1169,6 +1193,8 @@ export const Transcript = memo(function Transcript({
                   cwd={cwd}
                   {...(plans.get(turn.key) ? { plan: plans.get(turn.key)! } : {})}
                   onToggleFold={onToggleFold}
+                  onToggleCollapse={onToggleCollapse}
+                  {...(turn.role === "user" && exchangeOf.get(turn.key) ? { collapseKey: exchangeOf.get(turn.key)! } : {})}
                 >
                   {/* Parked cards belong to the turn they were answered in —
                       whichever turn that was, streaming or long finished.
