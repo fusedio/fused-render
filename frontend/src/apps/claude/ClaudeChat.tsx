@@ -334,6 +334,8 @@ export interface ClaudeChatProps {
    *  decides whether they outrank the global pair for a chat with no session
    *  (ui/composer-defaults `seedCounts`). */
   hostSeededSettings?: boolean;
+  /** The model and effort pills are shown but not for picking (`ChatMount.settingsFixed`). */
+  settingsFixed?: boolean;
   initialSessionId?: string;
   initialRunId?: string;
   initialAsk?: ClaudeAsk;
@@ -4706,7 +4708,7 @@ function ChatBody(props: ChatBodyProps) {
             const s = all.find((x) => x.id === key || x.name.toLowerCase() === key.toLowerCase());
             const turns = controller.getState().turns;
             const last = turns[turns.length - 1];
-            if (s && last) openBreakoutFor(exchangeKeys(turns, last.key), reason, { id: s.id, name: s.name, home: s.home, backend: s.backend });
+            if (s && last) openBreakoutFor(exchangeKeys(turns, last.key), reason, { id: s.id, name: s.name, home: s.home, backend: s.backend, model: s.model, effort: s.effort });
           }, () => {});
         });
       },
@@ -5630,9 +5632,11 @@ function ChatBody(props: ChatBodyProps) {
       // — the landing has none.
       ...(stranded && entered ? { restore: stranded } : {}),
       ...(props.extraParams ? { noSchedule: true } : {}),
+      ...(props.settingsFixed ? { settingsFixed: true } : {}),
     }),
     [
       props.extraParams,
+      props.settingsFixed,
       picking,
       breakoutSel,
       withExpert,

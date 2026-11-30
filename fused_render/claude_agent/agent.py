@@ -7481,6 +7481,10 @@ def _start(file: str, message: str, session_id: str, model: str,
         if sp_spec.get("error"):
             return {"error": sp_spec["error"], "reason": sp_spec["reason"]}
         breakout = breakout_resume = False
+        # THE EXPERT'S OWN MODEL AND EFFORT (its settings, experts/store.py),
+        # whatever the request's pills said: fixed per expert, never per turn.
+        if "model" in sp_spec:
+            model, effort = str(sp_spec.get("model") or ""), str(sp_spec.get("effort") or "")
     elif _inside_experts_root(file) and _experts_pref():
         return {"error": "This folder is an expert's home; open it from the "
                          "Bots page.", "reason": "expert_home"}
@@ -9034,6 +9038,16 @@ def _send(run_id: str, message: str, read_dirs: str = "", model: str = "",
     if not isinstance(meta, dict):
         meta = {}
     backend = _meta_backend(host if host.get("backend") in BACKENDS else meta)
+    # AN EXPERT'S SESSION runs on the expert's own model and effort (its
+    # settings, read fresh so a change there applies from this message), not
+    # the page's pills: the run's launch spec names the expert
+    # (`_EXPERT_SPEC_FILE`), and the spec's own pair stands in when the
+    # experts module is not loaded.
+    sp_spec = _read_run_json(run_dir, _EXPERT_SPEC_FILE)
+    if sp_spec and "model" in sp_spec:
+        launch = sys.modules.get("fused_render.experts.launch")
+        pin = (launch.pinned(sp_spec.get("key")) if launch is not None and sp_spec.get("key") else None) or sp_spec
+        model, effort = str(pin.get("model") or ""), str(pin.get("effort") or "")
     # THE PREFS GATE, on the live path too (invariant 10, D17). A follow-up
     # into a host that is already up spawns nothing, but it is still a turn
     # run by that agent, and Preferences turned the agent off: refused before

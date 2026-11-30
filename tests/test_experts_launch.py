@@ -18,7 +18,8 @@ def test_main_and_breakout_get_the_services_and_no_rules():
     for kind in ("main", "breakout"):
         sp = launch.spec(f"{s.id}:{kind}", s.home)
         json.dumps(sp)  # the run dir stores it
-        assert sp["kind"] == kind and sp["policy_env"] == {}
+        assert sp["kind"] == kind and sp["policy_env"] == {} and sp["key"] == f"{s.id}:{kind}"
+        assert (sp["model"], sp["effort"]) == ("sonnet", "medium")  # the expert's own pair, pinned by agent._start
         assert "deny" not in sp and sp["ask"] == ["mcp__expert_tasks__task_start"]  # each new task is the user's to approve
         assert set(sp["mcp_servers"]) == {"expert_services", "expert_tasks"}
         assert sp["mcp_servers"]["expert_tasks"]["args"][4:] == [f"api/experts/{s.id}/expert_tasks", "expert_tasks"]
@@ -170,3 +171,13 @@ def test_ask_card_leaves_the_asking_to_copilot_outside_auto(tmp_path, monkeypatc
         _run(agent, s, "20260101-000000-" + n, allow_all=allow)
         assert launch.ask_card(s, "20260101-000000-" + n, "mcp__expert_canvas__canvas_create", {}) is True
         assert not os.path.exists(os.path.join(agent.RUNS, "20260101-000000-" + n, "perm"))
+
+
+def test_pinned_reads_the_expert_s_pair_fresh():
+    """`launch.pinned`: what `agent._send` runs a follow-up on, read from the manifest each time, so a change
+    in the expert's settings applies from the next message; None for an expert that is gone."""
+    s = make_expert()
+    assert launch.pinned(f"{s.id}:main") == {"model": "sonnet", "effort": "medium"}
+    store.update(s.id, model="opus", effort="")
+    assert launch.pinned(f"{s.id}:breakout") == {"model": "opus", "effort": ""}
+    assert launch.pinned("gone:main") is None and launch.pinned("") is None

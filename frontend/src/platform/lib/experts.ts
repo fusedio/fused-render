@@ -16,6 +16,10 @@ export interface Expert {
   /** The agent its sessions run on ("claude" | "copilot"; experts/store.py BACKENDS): the main chat, a
    *  breakout and the learning run alike. */
   backend: string;
+  /** The model and effort every one of its sessions runs on (experts/store.py): fixed in its settings, never
+   *  the chat's pills. `effort` "" is the agent's own default. */
+  model: string;
+  effort: string;
   working: boolean;
   /** When it was made (epoch seconds; 0 unknown): its place in the Bots list until it has a chat. */
   created: number;

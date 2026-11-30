@@ -149,6 +149,14 @@ def session_servers(spec: store.Expert, canvas: bool = False, task_tools: bool =
             + ((tasks.SERVER,) if task_tools else ())}
 
 
+def pinned(key: str) -> dict | None:
+    """The model and effort the expert of start key `key` runs on now (`{"model", "effort"}`), or None when the
+    expert is gone. Read on every follow-up of a live expert session (`agent._send`): the chat's pills never
+    choose them, the expert's settings do, and a change there applies from the next message."""
+    s = store.get(str(key or "").partition(":")[0])
+    return {"model": s.model, "effort": s.effort} if s else None
+
+
 def spec(key: str, file: str) -> dict:
     """The launch spec for start key `key` on target `file`, or `{"error", "reason"}`."""
     if not flag.on():
@@ -175,7 +183,10 @@ def spec(key: str, file: str) -> dict:
     # A main chat and a breakout start and manage Claude tasks (tasks.py); a learning run does not: nobody is
     # there to approve a start.
     ask = (show.ASK if canvas else []) + ([] if run else tasks.ASK)
-    return {"kind": kind, "mcp_servers": session_servers(s, canvas, task_tools=not run),
+    # The expert's fixed model and effort: `agent._start` runs the session on them whatever the request said,
+    # and `_send` reads them again (`pinned`) so a settings change applies from the next message.
+    return {"kind": kind, "key": f"{s.id}:{kind}", "model": s.model, "effort": s.effort,
+            "mcp_servers": session_servers(s, canvas, task_tools=not run),
             "append": APPEND[kind] + (" " + show.note(skills) if canvas else "") + ("" if run else " " + tasks.NOTE),
             "policy_env": {"FUSED_EXPERT_UNATTENDED": "1"} if run else {},
             **({"ask": ask} if ask else {}), **({"workbench_skills": True} if skills else {})}

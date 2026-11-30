@@ -297,6 +297,9 @@ export function Card({
           breakout
           // An expert's breakout floats over the page the user is on: it hears what that page is.
           {...(card.expert ? { extraParams: { expert: `${card.expert.id}:breakout` }, permission: "auto", screenNote: screenContext } : {})}
+          // …and on the expert's own model and effort (its settings, fixed; docs/experts.md §3).
+          {...(card.expert?.model ? { model: card.expert.model, settingsFixed: true } : {})}
+          {...(card.expert?.effort ? { effort: card.expert.effort } : {})}
           // An expert's breakout runs on the expert's agent, or the next one on while that is off
           // (docs/experts.md §3); the plain one is Claude's.
           backend={card.expert ? expertAgent : "claude"}
