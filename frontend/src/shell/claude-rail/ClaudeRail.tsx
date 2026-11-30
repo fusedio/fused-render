@@ -3614,6 +3614,7 @@ export function ClaudeRail({
       hideHint();
       // Closed whether up or still on its way (a hover a beat before).
       closeTasksCard();
+      setTasksCardSeed(null);
       if (!tasksPanelShown) drive.openTasks();
       return;
     }
@@ -3671,14 +3672,16 @@ export function ClaudeRail({
   // section's folders: the active tab's one, or every other tab's ("for
   // active it is only one project … for inactive tabs it is filtered on
   // folders/canvases of all inactive tabs open").
-  const sectionSeeds = useMemo((): Record<RailSection, TasksSeed> => {
-    const of = (section: RailSection) => baseSeats.filter((x) => sectionOf(x) === section);
-    return {
-      active: { section: "active", projects: sectionProjects([seatPlace], of("active")) },
-      others: { section: "others", projects: sectionProjects(seatOthers, of("others")) },
+  // A section with no folder to name (its tasks carry no project): no seed —
+  // its count item opens the Tasks page as the Tasks door does.
+  const sectionSeeds = useMemo((): Record<RailSection, TasksSeed | null> => {
+    const of = (section: RailSection, places: readonly RailPlace[]): TasksSeed | null => {
+      const projects = sectionProjects(places, baseSeats.filter((x) => sectionOf(x) === section));
+      return projects.length ? { section, projects } : null;
     };
+    return { active: of("active", [seatPlace]), others: of("others", seatOthers) };
   }, [baseSeats, seatPlace, seatOthers]);
-  const enterMore = (e: ReactPointerEvent<HTMLButtonElement>, seed: TasksSeed, shown: boolean) => {
+  const enterMore = (e: ReactPointerEvent<HTMLButtonElement>, seed: TasksSeed | null, shown: boolean) => {
     if (e.pointerType === "touch" || dragging(e) || !tasksCard.ready || !aHovers() || (driven && shown)) return;
     // A card a press holds keeps what it shows: only a press swaps it.
     const st = tasksCardStore.state();
@@ -3686,15 +3689,16 @@ export function ClaudeRail({
     setTasksCardSeed(seed);
     tasksCardIntent().enterRing(TASKS_CARD_KEY, "pointer");
   };
-  const pressMore = (e: ReactMouseEvent<HTMLButtonElement>, seed: TasksSeed, shown: boolean) => {
+  const pressMore = (e: ReactMouseEvent<HTMLButtonElement>, seed: TasksSeed | null, shown: boolean) => {
     hideHint();
     if (drive) {
       closeTasksCard();
-      if (!shown) drive.openTasks(seed.projects);
+      setTasksCardSeed(null);
+      if (!shown) drive.openTasks(seed?.projects);
       return;
     }
     if (!tasksCard.ready) {
-      void navigateUrl(tasksSeedUrl(seed.projects));
+      void navigateUrl(seed ? tasksSeedUrl(seed.projects) : "/tasks");
       return;
     }
     const st = tasksCardStore.state();
@@ -3718,8 +3722,10 @@ export function ClaudeRail({
   /** ONE COUNT ITEM, in its section's last slot. */
   const moreOf = (section: RailSection, hidden: number) => {
     const seed = sectionSeeds[section];
-    const shown = !!panel && seed.projects.length > 0 && panelShowsTasks(panel.shows, seed.projects);
-    const up = tasksUp && tasksSeed?.section === section;
+    // Its own view: the seeded one. With no seed it opens the Tasks door's
+    // view, and the open look is that door's.
+    const shown = !!panel && !!seed && panelShowsTasks(panel.shows, seed.projects);
+    const up = tasksUp && !!seed && tasksSeed?.section === section;
     const words = `${hidden} more ${section === "active" ? `in ${place.kind === "canvas" ? name : scope}` : "in other tabs"}`;
     return (
       <div key={`more:${section}`} role="listitem" className={`claude-rail-seat${section === "others" ? " is-off" : ""}`}>
@@ -3732,7 +3738,11 @@ export function ClaudeRail({
           {...(tasksCard.ready ? { "aria-haspopup": "dialog" as const, "aria-expanded": up, "aria-controls": TASKS_PEEK_ID } : {})}
           onClick={(e) => pressMore(e, seed, shown)}
           onPointerEnter={(e) => enterMore(e, seed, shown)}
-          onPointerLeave={() => tasksCardIntent().leaveRing("pointer")}
+          onPointerLeave={() => {
+            tasksCardIntent().leaveRing("pointer");
+            // A hover that left before the card came up leaves no seed behind.
+            if (!tasksCardStore.state().up) setTasksCardSeed(null);
+          }}
           onKeyDown={(e) => {
             // Escape lets a PREVIEW go, as on the Tasks door.
             if (e.key === "Escape" && up && !tasksCard.held) {

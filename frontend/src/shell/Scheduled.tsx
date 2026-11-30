@@ -692,6 +692,9 @@ interface SeedView {
   key: string;
   view: TaskView;
   facets: Partial<Record<TaskView, ViewFacets>>;
+  /** The search and the Draft chip typed under the seed: its own too, so
+   *  the page the reader left is untouched when the seed goes. */
+  shared: TaskFilters;
 }
 
 /** THE TASKS PAGE IN THE RAIL'S CARD (owner, 2026-11-07; shell/claude-rail
@@ -813,8 +816,9 @@ export default function Scheduled({
   // view, no seed drops it. Set during render (React's derived-state form),
   // so the first paint under a seed is already the seeded one.
   const seedKey = seed?.projects.length ? seed.projects.join("\n") : "";
-  const [temp, setTemp] = useState<SeedView | null>(() => (seedKey ? { key: seedKey, view: "project", facets: {} } : null));
-  if ((temp?.key ?? "") !== seedKey) setTemp(seedKey ? { key: seedKey, view: "project", facets: {} } : null);
+  const seedView = (): SeedView | null => (seedKey ? { key: seedKey, view: "project", facets: {}, shared: EMPTY_FILTERS } : null);
+  const [temp, setTemp] = useState<SeedView | null>(seedView);
+  if ((temp?.key ?? "") !== seedKey) setTemp(seedView());
   const view: TaskView = temp ? temp.view : savedView;
   const tempRef = useRef(temp);
   tempRef.current = temp;
@@ -1102,7 +1106,7 @@ export default function Scheduled({
   // default statuses — and none of it reaches the stores above.
   const filters = useMemo<TaskFilters>(
     () => ({
-      ...shared,
+      ...(temp ? temp.shared : shared),
       ...(temp
         ? (temp.facets[view] ?? { ...defaultViewFacets(view), projects: temp.key.split("\n") })
         : (facets[view] ?? defaultViewFacets(view))),
@@ -1117,10 +1121,14 @@ export default function Scheduled({
       // Written back at once, so two updates in one tick compose instead of
       // the second reading the snapshot the first already replaced (review).
       filtersRef.current = next;
-      setShared({ ...next, statuses: [], projects: [] });
+      const all = { ...next, statuses: [], projects: [] };
       const own = { statuses: next.statuses, projects: next.projects };
-      if (tempRef.current) setTemp((cur) => (cur ? { ...cur, facets: { ...cur.facets, [viewRef.current]: own } } : cur));
-      else setFacets((cur) => ({ ...cur, [viewRef.current]: own }));
+      if (tempRef.current) {
+        setTemp((cur) => (cur ? { ...cur, shared: all, facets: { ...cur.facets, [viewRef.current]: own } } : cur));
+        return;
+      }
+      setShared(all);
+      setFacets((cur) => ({ ...cur, [viewRef.current]: own }));
     },
     [],
   );

@@ -675,6 +675,9 @@ describe("capSections: three slots a section on a workspace rail (owner, 2026-11
     expect(placeProject({ kind: "file", file: `${A}/x.py` } as RailPlace)).toBe(A);
     expect(placeProject({ ...PLACE, dir: B })).toBe(B);
     expect(placeProject({ ...PLACE, dir: null })).toBeNull();
+    // A workspace tab with no place (Home) stands on no real folder.
+    expect(placeProject(folder("\u0000"))).toBeNull();
+    expect(sectionProjects([folder("\u0000")], [])).toEqual([]);
   });
   it("sectionProjects: each place's folder once; a place with none takes its seats' projects", () => {
     expect(sectionProjects([folder(A), { kind: "file", file: `${A}/x.py`, dir: A }, folder(B)], [])).toEqual([A, B]);

@@ -337,6 +337,8 @@ describe("parseRight / encodeRight", () => {
       view: { kind: "tasks", peek: null, projects: ["/Users/me/a", "/Users/me/b"] },
     });
     expect(classifyNav("/tasks")).toEqual({ side: "right", view: { kind: "tasks", peek: null } });
+    // Not a folder: dropped, so the `_right` it writes always reads back.
+    expect(classifyNav("/tasks?project=foo")).toEqual({ side: "right", view: { kind: "tasks", peek: null } });
     expect(encodeRight({ kind: "tasks", peek: null, projects: ["/Users/me/a"] })).toBe("tasks::%2FUsers%2Fme%2Fa");
   });
   test("a leading ? on a chat query is dropped", () => {

@@ -71,7 +71,7 @@ import { useAutoReadOpenTasks, useDocumentVisible } from "@shell/task-open-read"
 import { DoorCard } from "./DoorCard";
 import { RailPinButton } from "./RailPin";
 import { isWorkspaceHost } from "@platform/lib/workspace-bridge";
-import { tasksCardStore, tasksSeedUrl, useTasksCard, useTasksCardSeed } from "./tasks-peek-store";
+import { setTasksCardSeed, tasksCardStore, tasksSeedUrl, useTasksCard, useTasksCardSeed } from "./tasks-peek-store";
 
 // The page's own chunk (App.tsx lazy-loads the same module): not the shell's
 // to carry until the door is first hovered.
@@ -100,7 +100,17 @@ export function TasksPeek() {
   // the Project view on that section's folders, for as long as the seed
   // stands — and the card's Open carries it to the page (the workspace's
   // panel), "if I click open it shows that to me in sidebar".
-  const cardSeed = useTasksCardSeed();
+  const liveSeed = useTasksCardSeed();
+  // THE SEED GOES WITH THE CARD: once the card is down the next opening is
+  // the opener's to seed (the Tasks door: none) — never a seed left behind
+  // by a card that closed. The card going down keeps drawing the view it
+  // had while it fades (`latched`), so the fade is not a swap of views.
+  const latched = useRef(liveSeed);
+  if (up) latched.current = liveSeed;
+  const cardSeed = up ? liveSeed : latched.current;
+  useEffect(() => {
+    if (!up) setTasksCardSeed(null);
+  }, [up]);
   const seedKey = cardSeed ? cardSeed.projects.join("\n") : "";
   const seed = useMemo(() => (seedKey ? { projects: seedKey.split("\n") } : null), [seedKey]);
   const [visible, setVisible] = useState(false);

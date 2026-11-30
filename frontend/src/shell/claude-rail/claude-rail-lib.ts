@@ -642,12 +642,25 @@ export function moreLabel(hidden: number): string {
  *  canvas's own folder. Null when the place has none to name (a canvas with
  *  no folder on this machine). */
 export function placeProject(place: RailPlace): string | null {
-  if (place.kind === "folder") return trimSlash(place.dir) || null;
-  if (place.kind === "canvas") return place.dir ? trimSlash(place.dir) : null;
-  if (place.dir) return trimSlash(place.dir) || null;
+  // A real folder only: a workspace tab with no place of its own (Home)
+  // stands on a folder no path names, and that is no project.
+  const real = (dir: string | null | undefined): string | null => {
+    const d = trimSlash(dir || "");
+    return isAbsoluteDir(d) ? d : null;
+  };
+  if (place.kind === "folder") return real(place.dir);
+  if (place.kind === "canvas") return real(place.dir);
+  if (place.dir) return real(place.dir);
   const file = trimSlash(place.file);
   const cut = file.lastIndexOf("/");
-  return cut > 0 ? file.slice(0, cut) : null;
+  return cut > 0 ? real(file.slice(0, cut)) : null;
+}
+
+/** An absolute folder path (a drive letter's, on Windows) — what a project
+ *  is, and what the workspace's URL accepts as one (workspace-lib
+ *  `parseRight`). */
+export function isAbsoluteDir(dir: string): boolean {
+  return /^(\/|[A-Za-z]:[\\/])/.test(dir);
 }
 
 /**
@@ -662,7 +675,7 @@ export function sectionProjects(places: readonly RailPlace[], seats: readonly Ra
   const out: string[] = [];
   const add = (p: string | null | undefined) => {
     const dir = trimSlash(p || "");
-    if (dir && !out.includes(dir)) out.push(dir);
+    if (isAbsoluteDir(dir) && !out.includes(dir)) out.push(dir);
   };
   for (const place of places) {
     const own = placeProject(place);

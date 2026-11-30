@@ -543,6 +543,13 @@ export type RightView =
  *  WHICH conversation (and how to open it), never the page's own. */
 export const CHAT_DOOR_PARAMS = ["session_id", "queued", "backend", "run", "msg"] as const;
 
+/** An absolute folder path (a drive letter's, on Windows): what a seeded
+ *  Tasks view's project is (claude-rail-lib `isAbsoluteDir`, restated here so
+ *  this module keeps no runtime tie to the rail's). */
+function isAbsoluteDir(dir: string): boolean {
+  return /^(\/|[A-Za-z]:[\\/])/.test(dir);
+}
+
 function decodeArg(s: string): string | null {
   try {
     return decodeURIComponent(s);
@@ -573,7 +580,7 @@ export function parseRight(raw: string | null | undefined): RightView | null {
       // `tasks`, `tasks:<peek>`, or — seeded — `tasks:<peek or empty>:<folder>…`.
       // A folder is an absolute path (a drive letter's, on Windows).
       const projects = a.slice(1);
-      if (projects.some((p) => !/^(\/|[A-Za-z]:[\\/])/.test(p))) return null;
+      if (projects.some((p) => !isAbsoluteDir(p))) return null;
       return projects.length
         ? { kind: "tasks", peek: a[0] ? a[0] : null, projects }
         : { kind: "tasks", peek: a[0] ? a[0] : null };
@@ -814,7 +821,9 @@ export function classifyNav(url: string): NavPlace {
   if (path === "/tasks") {
     // `?project=` (one per folder): the seeded page a count item's card
     // opens (tasks-peek-store `tasksSeedUrl`).
-    const projects = params.getAll("project").filter(Boolean);
+    // …absolute folders only, as `parseRight` reads them back: any other
+    // value would write a `_right` the next load calls junk.
+    const projects = params.getAll("project").filter(isAbsoluteDir);
     const peek = params.get("peek") || null;
     return { side: "right", view: projects.length ? { kind: "tasks", peek, projects } : { kind: "tasks", peek } };
   }
