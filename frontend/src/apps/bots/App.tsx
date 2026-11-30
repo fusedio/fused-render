@@ -27,6 +27,7 @@ import { getSideApp, sideAppBrowser, sideAppShow } from "./apps/side";
 import { useBotsRoute } from "./hooks/useBotsRoute";
 import { navigateUrl, viewUrlForFsPath } from "@platform/lib/router";
 import { UPLOAD_MAX_BYTES, upload } from "./file/botfile";
+import { EXPERT_UPLOAD_MAX_BYTES, upload as uploadExpert } from "./file/expertfile";
 import { useLayout } from "./hooks/useLayout";
 import { handBack, openFull } from "./lib/cdp";
 import { noBrowser } from "./lib/derive";
@@ -68,7 +69,7 @@ function installStage(): () => void {
   return () => { stop(); onStageOpen(null); onStageShut(null); onDragEnd(null); if (on) setStage(false); };
 }
 
-/** A `.fusedbot` dropped anywhere on the page: the drop carries bytes, not a path, so they land on disk first
+/** A `.fusedbot` (or an expert's `.fusedexpert`, the same way through file/expertfile.ts) dropped anywhere on the page: the drop carries bytes, not a path, so they land on disk first
  *  (POST /api/botfile/upload) and the page navigates to that file's explorer view — the install page (shell/App.tsx
  *  BotFileView), the one place a package is installed from. The composer and the Apps panel handle their own drops
  *  (both preventDefault without stopping propagation), so a drop they already took is left alone here. */
@@ -82,12 +83,14 @@ function onPageDrop(e: DragEvent<HTMLDivElement>): void {
   if (e.defaultPrevented || !dragHasFiles(e)) return;
   e.preventDefault();  // never let the browser open the dropped file in place of the page
   const files = Array.from(e.dataTransfer.files || []);
-  const file = files.length === 1 && /\.fusedbot$/i.test(files[0].name) ? files[0] : null;
-  if (!file) { showBanner("Drop one .fusedbot bot package here to install it; attach other files in the message box."); return; }
+  const file = files.length === 1 && /\.fused(bot|expert)$/i.test(files[0].name) ? files[0] : null;
+  if (!file) { showBanner("Drop one .fusedbot or .fusedexpert package here to install it; attach other files in the message box."); return; }
+  const expert = /\.fusedexpert$/i.test(file.name);
+  if (expert && file.size > EXPERT_UPLOAD_MAX_BYTES) { showBanner(`${file.name} is ${(file.size / 1048576).toFixed(0)} MB; expert packages are limited to 8 MB.`); return; }
   if (file.size > UPLOAD_MAX_BYTES) { showBanner(`${file.name} is ${(file.size / 1073741824).toFixed(1)} GB; bot packages are limited to 1 GB.`); return; }
   void (async () => {
     try {
-      const r = await upload(file);
+      const r = await (expert ? uploadExpert(file) : upload(file));
       navigateUrl(viewUrlForFsPath(r.path), { isDir: false });
     } catch (err) { showBanner(`Could not open ${file.name}: ${errMsg(err)}`); }
   })();

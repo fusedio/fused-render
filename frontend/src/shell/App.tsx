@@ -158,6 +158,8 @@ const MarketplacePage = lazy(() =>
 // The `.fusedbot` install page (apps/bots/file): its own chunk, so a package
 // opened from a listing does not pull the whole Bots page in.
 const BotFilePage = lazy(() => import("@apps/bots/file/BotFilePage"));
+// The `.fusedexpert` install page, its twin for an expert package.
+const ExpertFilePage = lazy(() => import("@apps/bots/file/ExpertFilePage"));
 
 /** Params that belong to a PAGE rather than to a route — see `useNavEpoch`.
  *  Module-level so the array identity is stable across renders. */
@@ -527,6 +529,15 @@ function isBotFileInstallView(fsPath: string): boolean {
   return !mode || mode === "fusedbot";
 }
 
+// A `.fusedexpert` expert package (docs/experts.md §17): the same interception,
+// for the expert install page (apps/bots/file ExpertFilePage).
+function isExpertFileInstallView(fsPath: string): boolean {
+  if (IS_PREVIEW || IS_SNAPSHOT || !/.\.fusedexpert$/i.test(basename(fsPath))) return false;
+  if (navHintIsDir() === true) return false;
+  const mode = new URLSearchParams(location.search).get("_mode");
+  return !mode || mode === "fusedexpert";
+}
+
 // The bot install page in place of StatView; records the file in recents like
 // FusedFileView. Framed the way MarketplacePage frames FusedFilePage: the
 // `.mp-page` scroller and the centred `.mp-inner` column (styles/marketplace.css)
@@ -539,6 +550,22 @@ function BotFileView({ fsPath }: { fsPath: string }) {
         <main className="mp-inner">
           <Suspense fallback={<RouteFallback />}>
             <BotFilePage path={fsPath} />
+          </Suspense>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+// The expert install page, framed like BotFileView.
+function ExpertFileView({ fsPath }: { fsPath: string }) {
+  useRecentsTracking(fsPath, false, null);
+  return (
+    <div id="content">
+      <div className="mp-page is-bare">
+        <main className="mp-inner">
+          <Suspense fallback={<RouteFallback />}>
+            <ExpertFilePage path={fsPath} />
           </Suspense>
         </main>
       </div>
@@ -919,13 +946,13 @@ export default function App({ config }: { config: Config }) {
   // points only.
   const fusedNamed = localFsPath && isFusedInstallView(localFsPath) ? localFsPath : null;
   const botNamed = localFsPath && isBotFileInstallView(localFsPath) ? localFsPath : null;
-  const installVerdictNow = installVerdict(
-    navHintIsDir(),
-    useStatIsDir(localFsPath, !!(fusedNamed || botNamed)),
-  );
-  const installPending = !!(fusedNamed || botNamed) && installVerdictNow === "pending";
+  const expertNamed = localFsPath && isExpertFileInstallView(localFsPath) ? localFsPath : null;
+  const installNamed = !!(fusedNamed || botNamed || expertNamed);
+  const installVerdictNow = installVerdict(navHintIsDir(), useStatIsDir(localFsPath, installNamed));
+  const installPending = installNamed && installVerdictNow === "pending";
   const fusedFile = installVerdictNow === "install" ? fusedNamed : null;
   const botFile = installVerdictNow === "install" ? botNamed : null;
+  const expertFile = installVerdictNow === "install" ? expertNamed : null;
   // A resolved fsPath mounts StatView below, which owns the title itself.
   // A host's title is the active tab's (WorkspaceHost), so App's is
   // `undefined` — "not mine to set" — or the two would trade it every render.
@@ -1292,6 +1319,8 @@ export default function App({ config }: { config: Config }) {
     main = <FusedFileView key={epoch + ":" + fusedFile} fsPath={fusedFile} />;
   } else if (botFile) {
     main = <BotFileView key={epoch + ":" + botFile} fsPath={botFile} />;
+  } else if (expertFile) {
+    main = <ExpertFileView key={epoch + ":" + expertFile} fsPath={expertFile} />;
   } else {
     main = (
       <StatView

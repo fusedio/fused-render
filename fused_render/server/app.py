@@ -1430,11 +1430,13 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
     # Experts (fused_render/experts/, docs/experts.md): `/api/experts*`, every route the
     # unknown-path 404 while the flag is off. The tools router goes first: its literal `/tools/*` paths must win
     # over the `/{id}` routes.
+    from fused_render.experts import file_routes as sp_file_routes
     from fused_render.experts import flag as sp_flag
     from fused_render.experts import routes as sp_routes
     from fused_render.experts import tools as sp_tools
 
     app.include_router(sp_tools.router)
+    app.include_router(sp_file_routes.router)  # literal `/file/*`, like `/tools/*`: before the `/{id}` routes
     app.include_router(sp_routes.router)
     app.middleware("http")(sp_flag.off_middleware)
 
