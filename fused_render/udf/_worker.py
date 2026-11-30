@@ -59,7 +59,36 @@ sys.stdout = sys.stderr
 import fused  # noqa: E402 — after stdout is taken
 
 from fused_render import canvas_node_exec  # noqa: E402
-from fused_render.udf.shaping import SDK_FORMATS, NeedsPng, body_of, text_of  # noqa: E402
+from fused_render.udf.shaping import RASTER, SDK_FORMATS, NeedsPng, body_of, text_of  # noqa: E402
+
+
+
+def _keep_images_raw() -> None:
+    """Stop the SDK decoding an image answer. It turns a TIFF into an xarray
+    value with rasterio and a PNG into one with xarray, and the bundle ships
+    neither (D276), so every raster UDF failed with "No module named
+    'rasterio'". Nothing here reads the decoded value: the bytes are kept in
+    `original_content`, and a `view` of a raster asks Fused for its PNG."""
+    import importlib
+
+    # The SDK loads these files under two names (`fused.core.…` is what its
+    # run path uses, `fused.workbench.core.…` is where the files are), as two
+    # module objects: every loaded copy is patched.
+    for name in ("fused.core._realtime_ops", "fused.core._serialization",
+                 "fused.workbench.core._realtime_ops", "fused.workbench.core._serialization"):
+        try:
+            importlib.import_module(name)
+        except Exception:  # noqa: BLE001 — an SDK that moved these: leave it be
+            continue
+    for name, module in list(sys.modules.items()):
+        if module is None or not (name == "fused" or name.startswith("fused.")):
+            continue
+        for fn in ("deserialize_tiff", "deserialize_png"):
+            if callable(vars(module).get(fn)):
+                setattr(module, fn, lambda content, *a, **k: RASTER)
+
+
+_keep_images_raw()
 
 _env_name = os.environ.get("FUSED_ENV")
 if _env_name:
