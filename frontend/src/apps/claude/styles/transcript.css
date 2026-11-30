@@ -377,16 +377,31 @@
    the button: T has no such control, and the receipt lines under a turn
    (`.annsum-row`, `.annsum-pane`, the attachment rows) are the one door into
    the panel, each carrying T's own title (T:11059, T:11072). */
+.chat-root .turn.assistant,
+.chat-root .chat-tailpin {
+  /* THE TEXT LANE: where the body starts when the avatar is drawn (dot width +
+     gap). An avatarless turn and the tail's working line indent by the same
+     amount so every row of one reply shares a left edge. */
+  --c-turn-dot: 24px;
+  --c-turn-gap: 10px;
+  --c-turn-lane: calc(var(--c-turn-dot) + var(--c-turn-gap));
+}
 .chat-root .turn.assistant {
   display: flex;
-  gap: 10px;
+  gap: var(--c-turn-gap);
+}
+.chat-root .turn.assistant.no-avatar .body {
+  margin-left: var(--c-turn-lane);
+}
+.chat-root .chat-tailpin > .turn.working {
+  margin-left: var(--c-turn-lane);
 }
 /* THE AVATAR MARK: a plain decoration now. One per exchange, drawn on the first
    assistant turn with something to show; it folds nothing. */
 .chat-root .turn.assistant .dot {
   flex-shrink: 0;
-  width: 24px;
-  height: 24px;
+  width: var(--c-turn-dot);
+  height: var(--c-turn-dot);
   border-radius: 50%;
   background: var(--c-surface);
   border: 1px solid var(--c-border);

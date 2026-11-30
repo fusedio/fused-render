@@ -695,3 +695,15 @@ test("…but with nothing open, the receipt IS brought into view", () => {
   h.update(view([row({ id: "p1", decision: "allow", placement: "parked", parkedIn: "a:1" })]));
   expect(h.calls).toContain("scrollIntoView:p1");
 });
+
+// ── the text lane: avatarless content lines up with avatar content ────────
+test("an avatarless turn and the tail's working line indent by the dot + gap lane", () => {
+  const sheet = readFileSync(join(import.meta.dir, "../styles/transcript.css"), "utf8");
+  expect(sheet).toContain("--c-turn-lane: calc(var(--c-turn-dot) + var(--c-turn-gap));");
+  expect(sheet).toContain("--c-turn-dot: 24px;");
+  expect(sheet).toContain("--c-turn-gap: 10px;");
+  const noAv = sheet.slice(sheet.indexOf(".chat-root .turn.assistant.no-avatar .body {"));
+  expect(noAv.slice(0, noAv.indexOf("}"))).toContain("margin-left: var(--c-turn-lane);");
+  const tail = sheet.slice(sheet.indexOf(".chat-root .chat-tailpin > .turn.working {"));
+  expect(tail.slice(0, tail.indexOf("}"))).toContain("margin-left: var(--c-turn-lane);");
+});

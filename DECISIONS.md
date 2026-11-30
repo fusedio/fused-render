@@ -8393,3 +8393,8 @@ Tests
 - Rewritten: `ui/worked-for.test.tsx`, the agent-chip describe in `ui/tasks-panel.test.tsx`, `groupCollapsibles` in `experts/view-card.test.tsx`, the skill-note test in `protocol/run-controller.test.ts`.
 - Changed for user markdown (bubble text now rendered html / `data-raw`): `ClaudeChat.ann.test.tsx`, `ClaudeChat.queue-exit.test.tsx`, `ui/marker-bubble.test.tsx`, `ui/command-menu.test.tsx`, `ui/placement.test.tsx`.
 - Added: `protocol/exchanges.test.ts`, `protocol/row-time.test.ts`, `protocol/agent-card.test.ts`, `protocol/link-icons.test.ts`, `ui/user-markdown.test.tsx`.
+
+## 2026-11-30 — Chat: avatarless content shares the text lane
+
+- The text lane is `--c-turn-lane` = dot width (24px) + turn gap (10px), declared once on `.turn.assistant` and `.chat-tailpin`. A `no-avatar` turn's `.body` takes `margin-left` of it; so does the tail's working line (`.chat-tailpin > .turn.working`). The brief named a `.live-tail` in the tailpin; the real DOM child there is the working line (the live-tail row sits inside its turn's body), so that is what is offset.
+- Compact mode only shrinks the dot's FONT size, never its box, so it needs no matching override.
