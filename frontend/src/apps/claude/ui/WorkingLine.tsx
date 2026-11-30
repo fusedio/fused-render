@@ -145,6 +145,10 @@ export interface WorkingLineProps {
   onBackground?: () => void;
   /** `ChatState.tasks` — the run's background tasks, for the verb. */
   tasks?: readonly TaskRecord[] | null;
+  /** A fixed verb in place of the phase-derived one (the subagent peek's "Working"). */
+  label?: string;
+  /** Read-only: no background or stop buttons (the subagent peek has no run to control). */
+  readOnly?: boolean;
   /** Test seam. */
   now?: () => number;
 }
@@ -188,10 +192,10 @@ export function __resetBackgroundKeyState() {
   claimants.clear();
 }
 
-export function WorkingLine({ working, status, onStop, onBackground, tasks, now = Date.now }: WorkingLineProps) {
+export function WorkingLine({ working, status, onStop, onBackground, tasks, label, readOnly, now = Date.now }: WorkingLineProps) {
   const agent = useAgent();
   const rootRef = useRef<HTMLDivElement>(null);
-  const canBackground = !!onBackground && agent.backend === "claude" && backgroundable(working, status, tasks);
+  const canBackground = !readOnly && !!onBackground && agent.backend === "claude" && backgroundable(working, status, tasks);
   const bgRef = useRef(onBackground);
   useLayoutEffect(() => {
     bgRef.current = onBackground;
@@ -271,13 +275,15 @@ export function WorkingLine({ working, status, onStop, onBackground, tasks, now 
   // a background task still running, and that task's card is open): external,
   // so no Stop, but the line says what it is actually waiting for.
   const fixedVerb = working.external && !working.cardWait ? "Running outside this app" : "";
-  const stoppable = !working.external;
+  const stoppable = !working.external && !readOnly;
   const secs = Math.round((now() - working.startedAt) / 1000);
   const quiet = Math.round((now() - lastChange.current) / 1000);
   const stats: VerbStats = { phase: working.phase, activity: working.activity, tasks: tasks ?? null };
 
   const verb =
-    (stopping
+    (label
+      ? label
+      : stopping
       ? "Stopping"
       : fixedVerb
         ? fixedVerb

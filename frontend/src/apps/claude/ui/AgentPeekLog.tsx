@@ -14,6 +14,8 @@ import { CardPolicyProvider, createCardPolicy, useCardOpen, useHoldTail } from "
 import { MarkdownView } from "./MarkdownView";
 import { RunTrigger } from "./RunTrigger";
 import { Turn } from "./Turn";
+import { WorkingLine } from "./WorkingLine";
+import type { Working } from "../protocol/controller-api";
 
 /** The two turns a subagent reads as. No prompt (a synthetic orphan parent,
  *  whose call was before the transcript window) means no prompt turn. The
@@ -67,6 +69,24 @@ function PeekLog({ seg }: { seg: ToolSegment }) {
     const el = wrap.current;
     if (el && atTail.current) el.scrollTop = el.scrollHeight;
   }, [turns]);
+  // The live row: a running subagent says so between its tool calls. The clock
+  // is the Agent segment's own `ts` (epoch seconds), else the peek's mount.
+  const running = seg.status === "running";
+  const mountedAt = useRef(Date.now());
+  const working = useMemo<Working>(
+    () => ({
+      phase: "composing",
+      activity: null,
+      retry: null,
+      tokens: 0,
+      startedAt: seg.ts ? seg.ts * 1000 : mountedAt.current,
+    }),
+    [seg.ts],
+  );
+  useLayoutEffect(() => {
+    const el = wrap.current;
+    if (running && el && atTail.current) el.scrollTop = el.scrollHeight;
+  }, [running]);
   const onScroll = () => {
     const el = wrap.current;
     if (el) atTail.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
@@ -81,6 +101,7 @@ function PeekLog({ seg }: { seg: ToolSegment }) {
             t.segments?.length || t.streaming ? <Turn key={t.key} turn={t} bare /> : null
           ),
         )}
+        {running ? <WorkingLine working={working} status="running" label="Working" readOnly /> : null}
       </div>
     </div>
   );
