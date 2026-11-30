@@ -12,6 +12,7 @@ import {
   putRailExtrasEnabled,
   putLeftRailPeekEnabled,
   putWorkspaceTabsEnabled,
+  putRailSectionCapEnabled,
   putGitAutoSyncEnabled,
   putLivePreviewsEnabled,
   putMonitorEnabled,
@@ -339,6 +340,27 @@ export function WorkspaceTabsControl({ prefs, onChange }: PrefControlProps) {
         } catch {
           // A cross-origin top (an external page framing this one): reload
           // what we can reach.
+          window.location.reload();
+        }
+      }}
+      onChange={onChange}
+    />
+  );
+}
+
+// RAIL: THREE TASKS PER SECTION (owner, 2026-11-30): the workspace host
+// reads it from /api/config with the tabs flag, once — so a saved change
+// reloads the top window, as its parent's does.
+export function RailSectionCapControl({ prefs, onChange }: PrefControlProps) {
+  return (
+    <PrefToggleRow
+      id="rail-section-cap"
+      checked={prefs.rail_section_cap?.enabled === true}
+      put={putRailSectionCapEnabled}
+      after={() => {
+        try {
+          (window.top ?? window).location.reload();
+        } catch {
           window.location.reload();
         }
       }}

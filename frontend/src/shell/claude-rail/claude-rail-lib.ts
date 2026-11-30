@@ -593,6 +593,100 @@ export function railRows(
   return [...out, ...sortForList(ranked, now).map((t) => byKey.get(t.key)!)];
 }
 
+/** HOW MANY SLOTS A WORKSPACE RAIL'S SECTION SHOWS (owner, 2026-11-30: "we
+ *  show 3 items at max in active tab tasks and inactive tabs section"). */
+export const SECTION_SLOTS = 3;
+
+/** One slot of a workspace rail's list: a task's ring, or the section's
+ *  count item — the door to the tasks it does not draw. */
+export type RailItem =
+  | { kind: "seat"; seat: RailRow }
+  | { kind: "more"; section: RailSection; hidden: number };
+
+/** The two sections of a workspace rail (`railRows`): the active tab's
+ *  tasks, and every other tab's (the seats that carry `at`). */
+export type RailSection = "active" | "others";
+
+export const sectionOf = (seat: RailRow): RailSection => (seat.at ? "others" : "active");
+
+/**
+ * A WORKSPACE RAIL'S LIST, CAPPED PER SECTION (owner, 2026-11-30: "first two
+ * items are tasks, then third item will be a task, or a x+ count … if there
+ * is 0/1/2 tasks we show them as 0/1/2 task items. if there are 3 tasks we
+ * show 3 tasks as is. if there are 4 or more we show first two then say 2+
+ * more"). `seats` is `railRows`' answer — the active tab's first, then the
+ * other tabs' — and its order is kept: a section of up to `slots` seats is
+ * drawn whole; a longer one keeps its first `slots - 1` and ends in a count
+ * item for the rest.
+ */
+export function capSections(seats: readonly RailRow[], slots: number = SECTION_SLOTS): RailItem[] {
+  const out: RailItem[] = [];
+  for (const section of ["active", "others"] as const) {
+    const own = seats.filter((s) => sectionOf(s) === section);
+    const whole = own.length <= slots;
+    for (const seat of whole ? own : own.slice(0, slots - 1)) out.push({ kind: "seat", seat });
+    if (!whole) out.push({ kind: "more", section, hidden: own.length - (slots - 1) });
+  }
+  return out;
+}
+
+/** The count item's words: how many tasks it stands for, then a plus —
+ *  never more than one digit (owner, 2026-11-30: "two plus, have a cap at
+ *  9+"). */
+export function moreLabel(hidden: number): string {
+  return `${Math.min(Math.max(hidden, 1), 9)}+`;
+}
+
+/** The folder a place's tasks are filed under on the Tasks page (its Project
+ *  view's key, a task's `project`): a folder itself, a file's folder, a
+ *  canvas's own folder. Null when the place has none to name (a canvas with
+ *  no folder on this machine). */
+export function placeProject(place: RailPlace): string | null {
+  // A real folder only: a workspace tab with no place of its own (Home)
+  // stands on a folder no path names, and that is no project.
+  const real = (dir: string | null | undefined): string | null => {
+    const d = trimSlash(dir || "");
+    return isAbsoluteDir(d) ? d : null;
+  };
+  if (place.kind === "folder") return real(place.dir);
+  if (place.kind === "canvas") return real(place.dir);
+  if (place.dir) return real(place.dir);
+  const file = trimSlash(place.file);
+  const cut = file.lastIndexOf("/");
+  return cut > 0 ? real(file.slice(0, cut)) : null;
+}
+
+/** An absolute folder path (a drive letter's, on Windows) — what a project
+ *  is, and what the workspace's URL accepts as one (workspace-lib
+ *  `parseRight`). */
+export function isAbsoluteDir(dir: string): boolean {
+  return /^(\/|[A-Za-z]:[\\/])/.test(dir);
+}
+
+/**
+ * THE PROJECTS A SECTION'S COUNT ITEM FILTERS THE TASKS PAGE TO (owner,
+ * 2026-11-30: "for active it is only one project … for inactive tabs it is
+ * filtered on folders/canvases of all inactive tabs open"): each of the
+ * section's places' own folder (`placeProject`), and — for a place that has
+ * none to name — the projects its seats carry. No folder twice; the places'
+ * order kept.
+ */
+export function sectionProjects(places: readonly RailPlace[], seats: readonly RailRow[]): string[] {
+  const out: string[] = [];
+  const add = (p: string | null | undefined) => {
+    const dir = trimSlash(p || "");
+    if (isAbsoluteDir(dir) && !out.includes(dir)) out.push(dir);
+  };
+  for (const place of places) {
+    const own = placeProject(place);
+    if (own) add(own);
+    // …its own seats': every seat of the active place's section (they carry
+    // no `at`), an other tab's by the place it was seated for.
+    else for (const s of seats) if (!s.at || placeRoot(s.at) === placeRoot(place)) add(s.pulse.project);
+  }
+  return out;
+}
+
 /** THE NAME BEFORE A RING'S TITLE in its hover row (owner, 2026-11-30:
  *  "let's show foldername/canvasname title, msg count and time"): the row's
  *  own canvas, else its project folder's name, else — a row with no

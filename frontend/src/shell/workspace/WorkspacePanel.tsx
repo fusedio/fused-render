@@ -223,6 +223,8 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
             <TasksView
               // Hidden, no peek: the next showing is the list unless its URL names one.
               peek={v?.kind === "tasks" ? v.peek : null}
+              // Seeded by a rail count item (WS-27): its folders, while shown.
+              projects={v?.kind === "tasks" ? (v.projects ?? null) : null}
               onPeek={p.onTasksPeek}
               onHide={p.onHide}
               onNavigate={p.onNavigate}

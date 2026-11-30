@@ -13608,7 +13608,26 @@ nothing here exists and nothing changes.
   2026-11-30; it was tab by tab in strip order, under one hairline that
   stood above the active tab's faded rest). A ring's hover row says the
   chat's own folder or canvas before its title, as the task head's place
-  pill (on every rail). A chat is listed once, in the highest group it belongs to. A tab with no place adds
+  pill (on every rail). THREE SLOTS A SECTION (Akshil,
+  2026-11-30; behind its own flag `rail_section_cap_enabled`, Settings ›
+  Experimental flags › "Rail: three tasks per section", drawn only while
+  tabs are on, default off, read once per load through `/api/config` so
+  the switch reloads the window; off, the list is every task of every tab
+  as above): each of the two sections draws at most three slots — up to
+  three tasks as they are; with four or more, the first two and a COUNT
+  ITEM for the rest ("2+" … capped "9+"), faded in the other tabs'
+  section. The count item is a door to the Tasks page with the Tasks
+  door's own rules (hover previews the Tasks card, a press pins it; beside
+  the open panel a press opens the panel's Tasks) — SEEDED: the Project
+  view, filtered to the section's folders (the active tab's one; every
+  other tab's folder or canvas folder). The seed is temporary: the reader's
+  saved view and filters are never written, the Tasks door opens the page
+  unseeded, and the card's Open carries the seed to the panel
+  (`_right=tasks:<peek>:<folder>…`, `/tasks?view=project&project=…`). A
+  page's own rail (no workspace) is not capped. With the flag on, every
+  door of the rail (Tasks, Bots, +, Git, the mode doors, the count items,
+  the bot faces) says its name in the task rings' hover row panel instead
+  of the app's small tooltip. A chat is listed once, in the highest group it belongs to. A tab with no place adds
   nothing; an active tab with no task of its own still gets the
   hairline, above the other tabs' rows (right under the +). A
   tab that has not published (not loaded since a reload) counts by the

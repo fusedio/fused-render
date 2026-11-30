@@ -71,7 +71,7 @@ import { useAutoReadOpenTasks, useDocumentVisible } from "@shell/task-open-read"
 import { DoorCard } from "./DoorCard";
 import { RailPinButton } from "./RailPin";
 import { isWorkspaceHost } from "@platform/lib/workspace-bridge";
-import { tasksCardStore, useTasksCard } from "./tasks-peek-store";
+import { setTasksCardSeed, tasksCardStore, tasksSeedUrl, useTasksCard, useTasksCardSeed } from "./tasks-peek-store";
 
 // The page's own chunk (App.tsx lazy-loads the same module): not the shell's
 // to carry until the door is first hovered.
@@ -96,6 +96,23 @@ class ListBoundary extends Component<{ children: ReactNode }, { failed: boolean 
 export function TasksPeek() {
   const card = useTasksCard();
   const up = card.up;
+  // OPENED BY A COUNT ITEM (tasks-peek-store `TasksSeed`; owner, 2026-11-30):
+  // the Project view on that section's folders, for as long as the seed
+  // stands — and the card's Open carries it to the page (the workspace's
+  // panel), "if I click open it shows that to me in sidebar".
+  const liveSeed = useTasksCardSeed();
+  // THE SEED GOES WITH THE CARD: once the card is down the next opening is
+  // the opener's to seed (the Tasks door: none) — never a seed left behind
+  // by a card that closed. The card going down keeps drawing the view it
+  // had while it fades (`latched`), so the fade is not a swap of views.
+  const latched = useRef(liveSeed);
+  if (up) latched.current = liveSeed;
+  const cardSeed = up ? liveSeed : latched.current;
+  useEffect(() => {
+    if (!up) setTasksCardSeed(null);
+  }, [up]);
+  const seedKey = cardSeed ? cardSeed.projects.join("\n") : "";
+  const seed = useMemo(() => (seedKey ? { projects: seedKey.split("\n") } : null), [seedKey]);
   const [visible, setVisible] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
   // LAZY, THEN KEPT (header).
@@ -299,7 +316,13 @@ export function TasksPeek() {
               fitEnabled={false}
               // "Open tasks", not the other cards' "Open" (owner,
               // 2026-11-08): this door is the page's, not a chat's.
-              open={{ href: "/tasks", label: "Open the Tasks page", word: "Open tasks", quiet: true, onOpen: () => api.openPage() }}
+              open={{
+                href: seed ? tasksSeedUrl(seed.projects) : "/tasks",
+                label: "Open the Tasks page",
+                word: "Open tasks",
+                quiet: true,
+                onOpen: () => api.openPage(seed ? tasksSeedUrl(seed.projects) : undefined),
+              }}
             />
           )}
           <div className="claude-rail-peek-body">
@@ -308,7 +331,7 @@ export function TasksPeek() {
                 <CardPeekContext.Provider value={peekCtx}>
                   <ListBoundary>
                     <Suspense fallback={<p className="claude-rail-peek-note">Loading…</p>}>
-                      <Scheduled inCard />
+                      <Scheduled inCard seed={seed} />
                     </Suspense>
                   </ListBoundary>
                 </CardPeekContext.Provider>
