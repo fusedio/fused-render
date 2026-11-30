@@ -63,3 +63,18 @@ describe("through the marked link renderer", () => {
     expect(parseMarkdownStage("[m](mailto:a@b.c)")).not.toContain("c-link-ico");
   });
 });
+
+describe("the favicon outranks the generic reply-image rule", () => {
+  test("the icon rule names img.c-link-ico in every markdown surface, inline", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const css = readFileSync(join(import.meta.dir, "../styles/chat.css"), "utf8");
+    const at = css.indexOf(".chat-root .assistant .seg-text img.c-link-ico,");
+    expect(at).toBeGreaterThan(-1);
+    const rule = css.slice(at, css.indexOf("}", at));
+    for (const sel of [".seg-text img.c-link-ico", ".perm .plan-body img.c-link-ico", ".user-md img.c-link-ico"])
+      expect(rule).toContain(sel);
+    for (const decl of ["display: inline-block", "margin: 0 .25em 0 0", "max-width: none", "border: 0"])
+      expect(rule).toContain(decl);
+  });
+});

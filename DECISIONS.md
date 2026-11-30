@@ -8398,3 +8398,7 @@ Tests
 
 - The text lane is `--c-turn-lane` = dot width (24px) + turn gap (10px), declared once on `.turn.assistant` and `.chat-tailpin`. A `no-avatar` turn's `.body` takes `margin-left` of it; so does the tail's working line (`.chat-tailpin > .turn.working`). The brief named a `.live-tail` in the tailpin; the real DOM child there is the working line (the live-tail row sits inside its turn's body), so that is what is offset.
 - Compact mode only shrinks the dot's FONT size, never its box, so it needs no matching override.
+
+## 2026-11-30 — Chat: the link favicon is an inline glyph in every markdown surface
+
+- `.chat-root .assistant .seg-text img` (a block with margin, hairline and 8px radius, specificity 0,3,1) beat `.chat-root .c-link-ico` (0,2,0), so a favicon dropped onto its own line. `img.c-link-ico` now has its own rule at 0,4,1 for assistant prose, `.seg-text`, the plan body and user bubbles, resetting display, margin, border and radius.
