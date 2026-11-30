@@ -314,6 +314,20 @@ describe("stillShown", () => {
 });
 
 describe("tasksHeadline", () => {
+  test("a shell's label drops leading VAR=value assignments and cd prefixes", () => {
+    const title = (d: string) => tasksHeadline([rec({ kind: "shell", description: d })]).title;
+    expect(title('PATH="/Users/x/.bun/bin:$PATH" scripts/dev.sh --port 1946')).toBe("Running · scripts/dev.sh --port 1946");
+    expect(title("A=1 B='x y' make test")).toBe("Running · make test");
+    expect(title("cd /repo; bun run dev")).toBe("Running · bun run dev");
+    expect(title('cd "/my repo" && FOO=1 bun test')).toBe("Running · bun test");
+    expect(title("Start the dev server")).toBe("Running · Start the dev server");
+  });
+  test("several shells: the detail names the newest by its stripped label", () => {
+    const mk = (id: string, d: string, at: number) => rec({ id, kind: "shell", description: d, started_at: at });
+    const h = tasksHeadline([mk("a", 'PATH="/u/bin" scripts/dev.sh', 1), mk("b", "cd /r && bun x", 2), mk("c", "Build it", 3)]);
+    expect(h.title).toBe("Running 3 shells");
+    expect(h.detail).toBe("scripts/dev.sh, bun x, Build it");
+  });
   test("one shell: Running · label, the cd/env prefix stripped, command in monospace", () => {
     const h = tasksHeadline([rec({ kind: "shell", description: "cd /repo && bun run dev --port 3000", summary: "ready on 3000" })]);
     expect(h.title).toBe("Running · bun run dev --port 3000");

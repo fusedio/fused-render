@@ -123,7 +123,12 @@ export interface TasksHeadline {
 }
 
 const ONE_LINE = (s: string): string => String(s ?? "").replace(/\s+/g, " ").trim();
-const CMD_PREFIX = /^(?:cd\s+\S+\s*&&\s*|[A-Za-z_][A-Za-z0-9_]*=\S*\s*;\s*)+/;
+const ASSIGN = `[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\\S*)`;
+/** Leading `cd <path> &&` / `cd <path>;`, `VAR=value ;` and `VAR=value ` (the
+ *  value may be quoted) — environment set-up, not what the shell is doing. */
+const CMD_PREFIX = new RegExp(
+  `^(?:cd\\s+(?:"[^"]*"|'[^']*'|\\S+?)\\s*(?:&&|;)\\s*|${ASSIGN}\\s*;\\s*|${ASSIGN}\\s+)+`,
+);
 const CMD_LOOK = /[|&;$<>`]|\s--?[A-Za-z]|^\.{0,2}\//;
 
 /** A task's short name for the strip. A shell's description is often its raw
