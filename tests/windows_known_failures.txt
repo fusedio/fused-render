@@ -374,7 +374,6 @@ fail tests/test_codex_health.py::test_disabled_health_serves_the_cache_never_a_m
 fail tests/test_codex_health.py::test_install_has_its_own_slot_and_argv
 fail tests/test_codex_health.py::test_install_method_follows_an_npm_symlink
 fail tests/test_codex_health.py::test_install_runs_npm_to_done_and_re_probes
-fail tests/test_codex_health.py::test_install_without_npm_is_refused_up_front
 fail tests/test_codex_health.py::test_login_runs_the_cli_and_re_probes_on_success[print('Successfully logged in')/n-0]
 fail tests/test_codex_health.py::test_login_runs_the_cli_and_re_probes_on_success[print('Successfully logged in', flush=True)/nsys.exit(3)/n-3]
 fail tests/test_codex_health.py::test_path_beats_the_candidate_list
@@ -669,7 +668,6 @@ fail tests/test_opencode_health.py::test_an_update_of_a_curl_or_brew_install_is_
 fail tests/test_opencode_health.py::test_an_upgraded_binary_or_a_moved_config_dir_invalidates_the_cache
 fail tests/test_opencode_health.py::test_config_dir_is_opencode_config_dir_else_dot_config
 fail tests/test_opencode_health.py::test_install_has_its_own_slot_and_argv
-fail tests/test_opencode_health.py::test_install_refuses_without_npm
 fail tests/test_opencode_health.py::test_install_runs_npm_to_done_and_re_probes
 fail tests/test_opencode_health.py::test_login_runs_auth_login_on_a_tty_and_re_probes
 fail tests/test_opencode_health.py::test_opencode_windows_candidate_found_with_stale_path
