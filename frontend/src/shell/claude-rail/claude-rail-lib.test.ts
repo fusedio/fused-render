@@ -29,6 +29,8 @@ import {
   queuedEditHref,
   capSections,
   moreLabel,
+  sectionSlots,
+  slotsThatFit,
   placeLabel,
   placeProject,
   railRows,
@@ -665,6 +667,31 @@ describe("capSections: three slots a section on a workspace rail (owner, 2026-11
     expect(shape(capSections([...mk(5, A), ...mk(3, B, true)]))).toEqual(["a0", "a1", "active+3", "b0", "b1", "b2"]);
     expect(shape(capSections([...mk(1, A), ...mk(7, B, true)]))).toEqual(["a0", "b0", "b1", "others+5"]);
     expect(shape(capSections(mk(4, B, true)))).toEqual(["b0", "b1", "others+2"]);
+  });
+  it("the slots follow the rail's height: five tasks and a count at most, the other tabs' give way first", () => {
+    // Room for both at their fullest: six slots each.
+    expect(sectionSlots(10, 10, 12)).toEqual({ active: 6, others: 6 });
+    expect(sectionSlots(10, 10, 40)).toEqual({ active: 6, others: 6 });
+    // Short of it: the other tabs' section shrinks first, down to three…
+    expect(sectionSlots(10, 10, 10)).toEqual({ active: 6, others: 4 });
+    expect(sectionSlots(10, 10, 9)).toEqual({ active: 6, others: 3 });
+    // …then the active tab's, down to three; below that the list scrolls.
+    expect(sectionSlots(10, 10, 7)).toEqual({ active: 4, others: 3 });
+    expect(sectionSlots(10, 10, 6)).toEqual({ active: 3, others: 3 });
+    expect(sectionSlots(10, 10, 0)).toEqual({ active: 3, others: 3 });
+    // A section asks for no more slots than it has tasks.
+    expect(sectionSlots(2, 10, 8)).toEqual({ active: 2, others: 6 });
+    expect(sectionSlots(10, 1, 5)).toEqual({ active: 4, others: 1 });
+    expect(sectionSlots(0, 0, 12)).toEqual({ active: 0, others: 0 });
+  });
+  it("a section with more tasks than its slots ends in the count item", () => {
+    const seats = [...mk(8, A), ...mk(6, B, true)];
+    expect(shape(capSections(seats, { active: 6, others: 6 }))).toEqual(["a0", "a1", "a2", "a3", "a4", "active+3", "b0", "b1", "b2", "b3", "b4", "b5"]);
+    expect(shape(capSections(seats, { active: 6, others: 4 }))).toEqual(["a0", "a1", "a2", "a3", "a4", "active+3", "b0", "b1", "b2", "others+3"]);
+  });
+  it("slotsThatFit: 32px a slot, the hairline's 9px when the other tabs' section stands", () => {
+    expect([0, 31, 32, 100, 384].map((px) => slotsThatFit(px, false))).toEqual([0, 0, 1, 3, 12]);
+    expect([0, 40, 41, 392, 393].map((px) => slotsThatFit(px, true))).toEqual([0, 0, 1, 11, 12]);
   });
   it("the count's words: the number then a plus, one digit at most", () => {
     expect([2, 3, 9, 10, 250].map(moreLabel)).toEqual(["2+", "3+", "9+", "9+", "9+"]);

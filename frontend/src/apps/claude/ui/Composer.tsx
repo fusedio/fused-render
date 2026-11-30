@@ -2822,6 +2822,13 @@ export function ComposerCard({
             setText(value);
             setHelpOpen(false);
             setMenuIdx(0);
+            // A PRESS OUTSIDE FOLDS WITHOUT MOVING FOCUS (a scrollbar, a
+            // non-focusing surface), so the caret can sit in a folded box and
+            // no focus event comes to reopen it. Typing there is the reader in
+            // the card: reopen it so the auto-grow hook can size the box. Not
+            // on a rail card: its overflow door reads `within` as "the reader is
+            // in it", and a hover's seeded draft must not count as that.
+            if (variant === "chat" && !smallCard) setWithin(true);
             grow();
           }}
           onKeyDown={onKeyDown}

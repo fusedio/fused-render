@@ -14,7 +14,7 @@ import { ChatMount } from "@apps/claude";
 import type { Turn } from "@apps/claude/protocol/controller-api";
 import type { ToolSegment } from "@apps/claude/protocol/types";
 import { PEEK_MAX_HEIGHT, PEEK_WIDTH } from "@shell/claude-rail/rail-peek-lib";
-import { closeAgentPeek, useAgentPeeks, useAgentSegment, type AgentPeek } from "@apps/claude/agent-peeks";
+import { closeAgentPeek, useAgentPeeks, useAgentRunning, useAgentSegment, type AgentPeek } from "@apps/claude/agent-peeks";
 import {
   buildHandoffDraft,
   closeBreakout,
@@ -319,9 +319,9 @@ export function Card({
 // Lazy, like ChatMount: the transcript renderer (markdown stack and all) must
 // stay out of the shell's entry chunk.
 const AgentPeekLog = lazy(() => import("@apps/claude/ui/AgentPeekLog"));
-const peekLog = (seg: ToolSegment): ReactNode => (
+const peekLog = (seg: ToolSegment, running: boolean): ReactNode => (
   <Suspense fallback={null}>
-    <AgentPeekLog seg={seg} />
+    <AgentPeekLog seg={seg} running={running} />
   </Suspense>
 );
 
@@ -335,9 +335,10 @@ export function AgentPeekCard({
   peek: AgentPeek;
   index: number;
   // Seam for tests to see what would be drawn without the real renderer.
-  renderLog?: (seg: ToolSegment) => ReactNode;
+  renderLog?: (seg: ToolSegment, running: boolean) => ReactNode;
 }) {
   const seg = useAgentSegment(peek.sessionId, peek.toolUseId);
+  const running = useAgentRunning(peek.sessionId, peek.toolUseId);
   return (
     <FloatingCard
       index={index}
@@ -348,7 +349,7 @@ export function AgentPeekCard({
       onClose={() => closeAgentPeek(peek.id)}
     >
       <div className="chat-root chat-peek agent-peek-body">
-        {seg ? renderLog(seg) : <div className="agent-peek-empty">No transcript yet.</div>}
+        {seg ? renderLog(seg, running) : <div className="agent-peek-empty">No transcript yet.</div>}
       </div>
     </FloatingCard>
   );

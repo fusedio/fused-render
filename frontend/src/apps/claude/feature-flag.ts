@@ -25,6 +25,7 @@ let generation = 0;
 let breakoutPublishedAt = 0;
 // The same guard for the chat-recap switch.
 let recapPublishedAt = 0;
+let autofoldPublishedAt = 0;
 
 /**
  * NOT a tri-state. It gates ONE extra call in front of a send, it DEFAULTS
@@ -47,6 +48,11 @@ let settledOnce = false;
  *  same single prefs GET. */
 let recapTitles = true;
 const recapListeners = new Set<(v: boolean) => void>();
+
+/** The open-fold switch (`prefs.chat_autofold.enabled`): with it on, opening
+ *  a chat folds every reply but the newest three. DEFAULT ON. */
+let autofold = true;
+const autofoldListeners = new Set<(v: boolean) => void>();
 
 /** The Breakout switch (`prefs.breakout.enabled`): opt-in beta, off until the
  *  prefs read says otherwise. Same shape as `recapTitles`. */
@@ -109,6 +115,12 @@ function setRecapTitles(next: boolean) {
   if (recapTitles === next) return;
   recapTitles = next;
   for (const listener of recapListeners) listener(next);
+}
+
+function setAutofold(next: boolean) {
+  if (autofold === next) return;
+  autofold = next;
+  for (const listener of autofoldListeners) listener(next);
 }
 
 function setQueue(next: boolean) {
@@ -174,6 +186,7 @@ function read(): Promise<void> {
   const departed = generation;
   const breakoutStamp = breakoutPublishedAt;
   const recapStamp = recapPublishedAt;
+  const autofoldStamp = autofoldPublishedAt;
   // ONE BUDGET FOR THE WHOLE READ, retry included (bugbot, 2026-09-15).
   //
   // The deadline used to wrap each ATTEMPT, so a wedged server spent 8 s, was
@@ -198,6 +211,7 @@ function read(): Promise<void> {
       // server whose sends are not admitted through anything.
       setQueue(p.queue?.enabled === true);
       if (recapPublishedAt === recapStamp) setRecapTitles(p.chat_recap?.enabled !== false);
+      if (autofoldPublishedAt === autofoldStamp) setAutofold(p.chat_autofold?.enabled !== false);
       if (breakoutPublishedAt === breakoutStamp) setBreakout(p.breakout?.enabled === true);
       // A server that predates the field keeps "auto", the server's default.
       setDefaultPermission(narrowPermission(p.claude_default_permission) || "auto");
@@ -258,8 +272,22 @@ export const QUEUE_FLAG_BROADCAST_KEY = "fused-render:project-queue";
 /** The same announcement for the chat recap switch. */
 export const RECAP_FLAG_BROADCAST_KEY = "fused-render:chat-recap";
 
+/** The same announcement for the open-fold switch. */
+export const AUTOFOLD_FLAG_BROADCAST_KEY = "fused-render:chat-autofold";
+
 /** The same announcement for the Breakout switch. */
 export const BREAKOUT_FLAG_BROADCAST_KEY = "fused-render:breakout";
+
+/** Hand over a known-fresh open-fold answer (a PUT's prefs payload). */
+export function publishChatAutofoldEnabled(next: boolean) {
+  autofoldPublishedAt += 1;
+  setAutofold(next);
+  try {
+    localStorage.setItem(AUTOFOLD_FLAG_BROADCAST_KEY, JSON.stringify({ on: next, at: Date.now() }));
+  } catch {
+    // Storage may be unavailable; the other tabs still re-read on focus.
+  }
+}
 
 /** Hand over a known-fresh Breakout answer (a PUT's prefs payload). */
 export function publishBreakoutEnabled(next: boolean) {
@@ -325,6 +353,14 @@ if (typeof window !== "undefined") {
       // Malformed: the next focus re-reads.
     }
   });
+  window.addEventListener("storage", (ev) => {
+    if (ev.key !== AUTOFOLD_FLAG_BROADCAST_KEY || !ev.newValue) return;
+    try {
+      setAutofold((JSON.parse(ev.newValue) as { on?: unknown }).on !== false);
+    } catch {
+      // Malformed: the next focus re-reads.
+    }
+  });
   window.addEventListener("storage", (ev) => applyBreakoutFlagBroadcast(ev.key, ev.newValue));
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") void rereadFlags();
@@ -363,6 +399,20 @@ export function useChatRecapEnabled(): boolean {
     void read();
     return () => {
       recapListeners.delete(setCurrent);
+    };
+  }, []);
+  return current;
+}
+
+/** Subscribe to the open-fold switch (see `autofold`). */
+export function useChatAutofoldEnabled(): boolean {
+  const [current, setCurrent] = useState<boolean>(() => autofold);
+  useEffect(() => {
+    autofoldListeners.add(setCurrent);
+    setCurrent(autofold);
+    void read();
+    return () => {
+      autofoldListeners.delete(setCurrent);
     };
   }, []);
   return current;

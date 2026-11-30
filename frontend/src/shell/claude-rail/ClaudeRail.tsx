@@ -316,6 +316,9 @@ import {
   placeRoot,
   capSections,
   moreLabel,
+  sectionSlots,
+  slotsThatFit,
+  SECTION_SLOTS_MAX,
   sectionOf,
   sectionProjects,
   type RailItem,
@@ -482,7 +485,7 @@ import {
   useModeCards,
   type RailModeDoor,
 } from "./mode-peek-store";
-import { doorLook, panelShowsTask, panelShowsTasks, railDrives, type RailPanel } from "./rail-panel";
+import { doorLook, panelPeeksTask, panelShowsTask, panelShowsTasks, railDrives, type RailPanel } from "./rail-panel";
 import type { DoorCardState } from "./door-card-store";
 
 /** No mode doors (a stable empty list). */
@@ -954,10 +957,11 @@ export function ClaudeRail({
    *  (claude-rail-lib `railRows`). The caller hands a stable array while
    *  nothing changed: the seats derive from it. */
   otherPlaces?: readonly RailPlace[];
-  /** THREE SLOTS A SECTION (flag `rail_section_cap_enabled`, "Rail: three
-   *  tasks per section"; owner, 2026-11-30): a workspace's list is capped per
-   *  section, each ending in a count item past three tasks (`capSections`),
-   *  and every door says its name in the rings' row. Off or absent: the
+  /** CAPPED SECTIONS (flag `rail_section_cap_enabled`, "Rail: capped task
+   *  sections"; owner, 2026-11-30): a workspace's list is capped per
+   *  section, three to six slots as the rail's height allows, each ending in
+   *  a count item past that many tasks (`sectionSlots`, `capSections`), and
+   *  every door says its name in the rings' row. Off or absent: the
    *  workspace rail of before — every task of every tab. */
   sectionCap?: boolean;
 }) {
@@ -3622,7 +3626,9 @@ export function ClaudeRail({
       // Closed whether up or still on its way (a hover a beat before).
       closeTasksCard();
       setTasksCardSeed(null);
-      if (!tasksPanelShown) drive.openTasks();
+      // Lit already: nothing, unless a task's chat is open in it — then
+      // back to the list (`panelPeeksTask`).
+      if (!tasksPanelShown || panelPeeksTask(drive.shows)) drive.openTasks();
       return;
     }
     if (plain && tasksCardSeed() !== null) {
@@ -3672,10 +3678,37 @@ export function ClaudeRail({
   // tasks and inactive tabs section … first two items are tasks, then third
   // item will be a task, or a x+ count which when clicked opens a list of
   // task"). Only there: a page's own rail keeps its scrolling list.
-  const railItems = useMemo<RailItem[] | null>(
-    () => (otherPlaces && sectionCap ? capSections(baseSeats) : null),
-    [otherPlaces, sectionCap, baseSeats],
-  );
+  // …AND THE CAP FOLLOWS THE RAIL'S HEIGHT (owner, 2026-11-30: "make it
+  // dynamic with height, let it occupy as much height as possible for tasks
+  // and then show max 5 tasks then a more button … if there is no space then
+  // first the inactive tabs will shrink till 2+2 and then active tabs"). The
+  // room is the list's own box plus the leftover under the Git door
+  // (`.claude-rail-room`): what the list could stand in, whatever it draws
+  // now — so a change of slots never moves the measure it came from.
+  const capped = !!otherPlaces && sectionCap;
+  const roomRef = useRef<HTMLDivElement | null>(null);
+  const [listRoomPx, setListRoomPx] = useState(0);
+  useLayoutEffect(() => {
+    if (!capped) return;
+    const measure = () => {
+      const list = listRef.current;
+      if (!list) return;
+      const px = Math.round(list.getBoundingClientRect().height + (roomRef.current?.getBoundingClientRect().height ?? 0));
+      setListRoomPx((was) => (was === px ? was : px));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    if (listRef.current) ro.observe(listRef.current);
+    if (roomRef.current) ro.observe(roomRef.current);
+    return () => ro.disconnect();
+  }, [capped, anyRing]);
+  const railItems = useMemo<RailItem[] | null>(() => {
+    if (!capped) return null;
+    const others = baseSeats.filter((s) => sectionOf(s) === "others").length;
+    const room = slotsThatFit(listRoomPx, others > 0);
+    return capSections(baseSeats, sectionSlots(baseSeats.length - others, others, room));
+  }, [capped, baseSeats, listRoomPx]);
   // …AND THE COUNT ITEM IS A DOOR TO THE TASKS PAGE, the Tasks door's rules
   // to the letter (hover previews the card, a press pins it, beside the open
   // panel a press opens it there) — on the Project view, filtered to the
@@ -3704,7 +3737,7 @@ export function ClaudeRail({
     if (drive) {
       closeTasksCard();
       setTasksCardSeed(null);
-      if (!shown) drive.openTasks(seed?.projects);
+      if (!shown || panelPeeksTask(drive.shows)) drive.openTasks(seed?.projects);
       return;
     }
     if (!tasksCard.ready) {
@@ -4867,7 +4900,9 @@ export function ClaudeRail({
             // its edges say there is more above / below (`listEdges`).
             style={
               {
-                "--list-rows": LIST_ROWS_MAX,
+                // A capped list is as tall as its two sections at their
+                // fullest (`SECTION_SLOTS_MAX` each, the hairline's row).
+                "--list-rows": railItems ? SECTION_SLOTS_MAX * 2 + 1 : LIST_ROWS_MAX,
                 "--fade-top": listEdges.up ? "12px" : "0px",
                 "--fade-bottom": listEdges.down ? "12px" : "0px",
               } as CSSProperties
@@ -5004,7 +5039,7 @@ export function ClaudeRail({
             stay at the bottom"): the foot keeps to the list's end, Git to
             the foot, and the favourites to the rail's foot — where their
             card anchors. */}
-        <div className="claude-rail-room" aria-hidden="true" />
+        <div ref={roomRef} className="claude-rail-room" aria-hidden="true" />
         {favs.length > 0 && (
           // THE FAVOURITES, LAST (owner, 2026-11-03: "favourite should be
           // below git"): past their own hairline, one ring per starred chat

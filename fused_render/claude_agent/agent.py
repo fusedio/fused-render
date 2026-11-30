@@ -4461,7 +4461,8 @@ def _slash_turn_text(text: str) -> str | None:
 # silently dropped either, because it is the only explanation on screen for a
 # reply that arrives with no message above it (D415).
 _TASK_NOTIFICATION_OPEN = "<task-notification>"
-_TASK_FIELD = re.compile(r"<(summary|status)>(.*?)</\1>", re.DOTALL)
+_TASK_FIELD = re.compile(
+    r"<(summary|status|task-id|tool-use-id)>(.*?)</\1>", re.DOTALL)
 
 
 def _task_notification(text: str) -> dict | None:
@@ -4481,7 +4482,12 @@ def _task_notification(text: str) -> dict | None:
     if not summary:
         summary = ("Background task %s" % status) if status \
             else "A background task woke the agent"
-    return {"summary": summary, "status": status}
+    out = {"summary": summary, "status": status}
+    if found.get("task-id"):
+        out["task_id"] = found["task-id"]
+    if found.get("tool-use-id"):
+        out["tool_use_id"] = found["tool-use-id"]
+    return out
 
 
 # `formatAnnotations`' block as it is written TODAY: an `<annotations>` tag
@@ -10746,7 +10752,11 @@ def _segments_from_rows(rows: list, shape: tuple = (),
             note = str(row.get("summary") or "").strip()
             if note:
                 seg = {"kind": "notice", "text": [note],
-                       "status": str(row.get("status") or "")}
+                       "status": str(row.get("status") or ""),
+                       "source": "task"}
+                for _k in ("task_id", "tool_use_id"):
+                    if row.get(_k):
+                        seg[_k] = str(row[_k])
                 if _row_ts(row) is not None:
                     seg["ts"] = _row_ts(row)
                 segments.append(seg)
@@ -10759,7 +10769,7 @@ def _segments_from_rows(rows: list, shape: tuple = (),
                    "text": [_compact_label(meta.get("pre_tokens"),
                                            meta.get("post_tokens"),
                                            meta.get("trigger"))],
-                   "status": ""}
+                   "status": "", "source": "compact"}
             if _row_ts(row) is not None:
                 seg["ts"] = _row_ts(row)
             segments.append(seg)
@@ -10767,7 +10777,10 @@ def _segments_from_rows(rows: list, shape: tuple = (),
             note = _task_notification(content)
             if note:
                 seg = {"kind": "notice", "text": [note["summary"]],
-                       "status": note["status"]}
+                       "status": note["status"], "source": "task"}
+                for _k in ("task_id", "tool_use_id"):
+                    if note.get(_k):
+                        seg[_k] = note[_k]
                 if _row_ts(row) is not None:
                     seg["ts"] = _row_ts(row)
                 segments.append(seg)

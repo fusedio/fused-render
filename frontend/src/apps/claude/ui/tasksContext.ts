@@ -14,3 +14,12 @@ export const TasksContext = createContext<ReadonlyMap<string, TaskRecord>>(EMPTY
 export function useTaskIndex(): ReadonlyMap<string, TaskRecord> {
   return useContext(TasksContext);
 }
+
+/** Opens a subagent's own transcript in the shell's peek overlay. Absent where
+ *  the overlay is not mounted (an embed, the phone page, a compact card, a
+ *  nested transcript): the card then toggles its rows inline. */
+export const AgentPeekContext = createContext<((t: TaskRecord) => void) | null>(null);
+
+export function useAgentPeek(): ((t: TaskRecord) => void) | null {
+  return useContext(AgentPeekContext);
+}
