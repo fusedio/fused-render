@@ -38,7 +38,7 @@ export function ExpertDialog({ s, onClose, onBack }: ExpertDialogProps) {
   const [face, setFace] = useState<FaceT | null>((s?.face as FaceT | null) ?? null);
   const [backend, setBackend] = useState(s?.backend || "claude");
   // The agent picker shows once a second expert-capable agent is switched on in Preferences; an expert
-  // already on an agent that is off keeps it listed (its chat says so), so Save never silently moves it.
+  // already on an agent that is off keeps it listed (it runs on the next one that is on meanwhile, `useExpertAgent`), so Save never silently moves it.
   const agents = useAgentBackends();
   const offered = EXPERT_AGENTS.filter((id) => id === backend || agents.backends.some((b) => b.id === id));
   const backendOff = !agents.backends.some((b) => b.id === backend);

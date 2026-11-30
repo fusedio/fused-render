@@ -120,7 +120,7 @@ fork, calls `launch.spec(key, file)`, and refuses the start when it answers an e
 session: not research-only, not pinned to Ask mode.
 
 **Which agent.** `store.Expert.backend` (`"claude"`, the default, or `"copilot"`; `store.BACKENDS`; the
-manifest's `backend`, absent in older manifests) is the agent all three kinds run on: `ExpertChat.tsx` and an
+manifest's `backend`, absent in older manifests) is the agent all three kinds run on (while it is on; else "Its agent turned off" below): `ExpertChat.tsx` and an
 expert breakout card (`BreakoutCards.tsx`, the `BreakoutExpert.backend` the pick bar and a task's allowed
 `expert_breakout` carry) mount `ChatMount` with it, and `update.start` passes it to `spawn_helper`. A session
 already going stays on the agent it started on (a resume is the session's own backend, invariant 8 of
@@ -290,7 +290,7 @@ second tree: the run works in the home, as every session does.
 **Start** (`update.start`): commit a waiting hand edit (`commit_edits`) and "Notes waiting" over `inbox/`, make the
 tree, record `update` = `{files: the names present in the tree, lines: each listed conversation's transcript line
 count now, dir: the tree}`, then spawn a fresh session with
-`spawn_helper(tree, PROMPT, "auto", backend=<the expert's>, expert="<id>:update")` on the model and effort the
+`spawn_helper(tree, PROMPT, "auto", backend=<store.run_backend(the expert's)>, expert="<id>:update")` on the model and effort the
 user's chat with it would open on (`agent._defaults` for its main or last folded chat, kept only when that chat
 ran on the same agent; else "sonnet" on Claude, the chat's own default pill, or an empty model on Copilot, its
 own default), and record its session id in `update`. A tree that could not be made or a spawn error clears
