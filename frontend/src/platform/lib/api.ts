@@ -48,6 +48,9 @@ export interface Config {
   // `workspace_tabs_enabled` pref)? Here, not only in Prefs, because the shell
   // decides before its first render. Absent (older server) reads as off.
   workspace_tabs_enabled?: boolean;
+  // In a workspace: does the rail cap each section at three slots, the third
+  // a count item (`rail_section_cap_enabled`)? Absent reads as off.
+  rail_section_cap_enabled?: boolean;
   // Self-update state (fused_render/update/mac.py) — present only when the
   // packaged mac app started the update manager; absent on dev servers and
   // the Linux package (it updates through its supervisor).
@@ -1642,6 +1645,9 @@ export interface Prefs {
   // Tabs and side panel (`workspace_tabs_enabled`, shell/prefs.py; off by
   // default, D1514). Optional: absent (older server) reads as off.
   workspace_tabs?: { enabled: boolean };
+  // Rail: three tasks a section (`rail_section_cap_enabled`, shell/prefs.py;
+  // off by default). Optional: absent (older server) reads as off.
+  rail_section_cap?: { enabled: boolean };
   // Stable AI titles: Tasks rows titled only by the stable `title` (`task_summary_titles_enabled`,
   // shell/prefs.py; off by default). Optional: absent reads as off.
   task_summary_titles?: { enabled: boolean };
@@ -2239,6 +2245,10 @@ export function putLeftRailPeekEnabled(enabled: boolean): Promise<Prefs> {
 
 export function putWorkspaceTabsEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { workspace_tabs_enabled: enabled });
+}
+
+export function putRailSectionCapEnabled(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { rail_section_cap_enabled: enabled });
 }
 
 /** One PUT per Bots page-wide switch (`Prefs.bots`). */

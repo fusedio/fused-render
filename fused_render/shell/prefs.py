@@ -559,6 +559,17 @@ def left_rail_peek_enabled() -> bool:
     return False
 
 
+def rail_section_cap_enabled() -> bool:
+    """Whether a workspace's rail caps each of its two sections (the active
+    tab's tasks, the other tabs') at three slots, the third a count item that
+    opens the Tasks page on that section's projects (owner, 2026-11-30;
+    SPEC §56 WS-27). Only means something with `workspace_tabs_enabled`, and
+    is read with it through /api/config, so flipping it reloads the window.
+    Default off; only a stored `true` is on.
+    """
+    return read_prefs().get("rail_section_cap_enabled") is True
+
+
 def workspace_tabs_enabled() -> bool:
     """Whether the window is a WORKSPACE (D1514, SPEC §56): pages open as
     tabs on the left, each a normal page in its own frame, with Home as the
@@ -1307,6 +1318,9 @@ def _prefs_response() -> dict:
         # Tabs on the left, one panel on the right
         # (`workspace_tabs_enabled`; off by default).
         "workspace_tabs": {"enabled": workspace_tabs_enabled()},
+        # A workspace rail's three slots a section and its count items
+        # (`rail_section_cap_enabled`; off by default).
+        "rail_section_cap": {"enabled": rail_section_cap_enabled()},
         # Stable AI Tasks titles (`task_summary_titles_enabled`).
         "task_summary_titles": {"enabled": task_summary_titles_enabled()},
         # Lean Claude sessions (`claude_strict_mcp_enabled`, default off).
@@ -1696,6 +1710,13 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                                     status_code=400)
             prefs["workspace_tabs_enabled"] = value
             changed = True
+        if "rail_section_cap_enabled" in body:
+            value = body.get("rail_section_cap_enabled")
+            if not isinstance(value, bool):
+                return JSONResponse({"error": "'rail_section_cap_enabled' must be a boolean"},
+                                    status_code=400)
+            prefs["rail_section_cap_enabled"] = value
+            changed = True
         if "task_summary_titles_enabled" in body:
             value = body.get("task_summary_titles_enabled")
             if not isinstance(value, bool):
@@ -2060,7 +2081,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'chat_recap_enabled', 'breakout_enabled', 'experts_enabled', "
                           "'canvas_shot_slow_fallback_enabled', "
                           "'rail_extras_enabled', 'left_rail_peek_enabled', "
-                          "'workspace_tabs_enabled', "
+                          "'workspace_tabs_enabled', 'rail_section_cap_enabled', "
                           "'task_summary_titles_enabled', "
                           "'claude_strict_mcp_enabled', 'claude_default_permission', "
                           "'bots_autostage', 'bots_sounds', 'bots_clear_enabled', "

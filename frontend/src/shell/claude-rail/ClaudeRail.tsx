@@ -865,6 +865,7 @@ export function ClaudeRail({
   favouritesOnly = false,
   panel,
   otherPlaces,
+  sectionCap = false,
 }: {
   /** Where the rail stands (claude-rail-lib `RailPlace`): whose chats ride
    *  it. On a canvas the selected node's file narrows it (header). The
@@ -953,6 +954,12 @@ export function ClaudeRail({
    *  (claude-rail-lib `railRows`). The caller hands a stable array while
    *  nothing changed: the seats derive from it. */
   otherPlaces?: readonly RailPlace[];
+  /** THREE SLOTS A SECTION (flag `rail_section_cap_enabled`, "Rail: three
+   *  tasks per section"; owner, 2026-11-30): a workspace's list is capped per
+   *  section, each ending in a count item past three tasks (`capSections`),
+   *  and every door says its name in the rings' row. Off or absent: the
+   *  workspace rail of before — every task of every tab. */
+  sectionCap?: boolean;
 }) {
   const rows = useTasksPulseRows();
   // THE PANEL THIS RAIL'S CLICKS DRIVE (rail-panel.ts `railDrives`): none on
@@ -3665,7 +3672,10 @@ export function ClaudeRail({
   // tasks and inactive tabs section … first two items are tasks, then third
   // item will be a task, or a x+ count which when clicked opens a list of
   // task"). Only there: a page's own rail keeps its scrolling list.
-  const railItems = useMemo<RailItem[] | null>(() => (otherPlaces ? capSections(baseSeats) : null), [otherPlaces, baseSeats]);
+  const railItems = useMemo<RailItem[] | null>(
+    () => (otherPlaces && sectionCap ? capSections(baseSeats) : null),
+    [otherPlaces, sectionCap, baseSeats],
+  );
   // …AND THE COUNT ITEM IS A DOOR TO THE TASKS PAGE, the Tasks door's rules
   // to the letter (hover previews the card, a press pins it, beside the open
   // panel a press opens it there) — on the Project view, filtered to the
@@ -3971,11 +3981,12 @@ export function ClaudeRail({
   // tooltip style for all non task things, make it similar to task tooltip
   // css, it should be consistent"): beside the open panel, and wherever a
   // door has no card to show, it said its name in the app's small tooltip
-  // while the ring beside it said its row. One panel for every item now.
+  // while the ring beside it said its row. One panel for every item now —
+  // with the count items' flag (`sectionCap`), the change it came with.
   const doorHint = (words: string, cardIsCaption: boolean, win: "a" | "b" | "none" = "a") => ({
     "data-hint": cardIsCaption ? "" : words,
     "data-hint-side": "left",
-    ...(!cardIsCaption
+    ...((railQuiet || sectionCap) && !cardIsCaption
       ? { "data-hint-row": "", "data-hint-title": words, "data-hint-window": driven && win === "a" ? "none" : win }
       : {}),
   });
@@ -5084,7 +5095,7 @@ export function ClaudeRail({
                       data-hint-side="left"
                       // The rings' row whenever the face says its name
                       // (2026-11-30: one tooltip style on the rail).
-                      {...(!hovers
+                      {...((railQuiet || sectionCap) && !hovers
                         ? { "data-hint-row": "", "data-hint-window": freePins && botPinIds.includes(b.id) ? "none" : "b" }
                         : {})}
                       {...(card

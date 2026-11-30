@@ -501,6 +501,19 @@ const ENTRIES = [
     description: "Pages open as tabs on the left, with Home as the first tab. Claude, Tasks and Bots open in one panel on the right. The window reloads when you switch it.",
     keywords: "tabs tab strip workspace panel side right left pages split window",
   },
+  // THREE SLOTS A SECTION (owner, 2026-11-30; SPEC §56 WS-27): the tabs
+  // rail's cap and its count items. Means something only with tabs on, so
+  // the row is drawn only then; read once per window load like its parent.
+  {
+    id: "rail-section-cap",
+    group: "features",
+    section: "Other",
+    label: "Rail: three tasks per section",
+    description: "With tabs on, the right rail shows at most three items for the active tab and three for the other tabs. Past three tasks, the third item is a count that opens Tasks filtered to those projects. The window reloads when you switch it.",
+    keywords: "rail tabs tasks three cap count more section project filter side panel",
+    child: true,
+    parent: { id: "workspace-tabs", on: (prefs) => prefs.workspace_tabs?.enabled === true },
+  },
   // EXPERTS (docs/experts.md): a kind of bot on the Bots page, and
   // the task tools and the breakout's "With". Off by default; off, nothing of
   // it exists.

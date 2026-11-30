@@ -195,6 +195,8 @@ async function mountRail(o: {
   onSelectNode?: (udfName: string | null) => void;
   /** A workspace's other tabs' places (ClaudeRail `otherPlaces`). */
   otherPlaces?: readonly RailPlace[];
+  /** The three-slot flag (ClaudeRail `sectionCap`); OFF unless said. */
+  sectionCap?: boolean;
 }) {
   publishRailExtras({ enabled: o.extras ?? false });
   const rows = o.chats ?? [];
@@ -209,6 +211,7 @@ async function mountRail(o: {
           place={o.place ?? { kind: "folder", dir: DIR }}
           {...(o.onSelectNode ? { onSelectNode: o.onSelectNode } : {})}
           {...(o.otherPlaces ? { otherPlaces: o.otherPlaces } : {})}
+          {...(o.sectionCap ? { sectionCap: true } : {})}
           newTask={{ target: DIR, waiting: null, on: null }}
           activeSessionId={o.activeSessionId ?? null}
           onOpen={() => {}}
@@ -1193,7 +1196,11 @@ describe("ClaudeRail on an open file (owner, 2026-11-16)", () => {
     const page = await mountRail({ paneOpen: false, chats: [...here, ...there], place });
     expect(seatKeys(page).length).toBe(5);
     expect(mores(page)).toEqual([]);
-    const r = await mountRail({ paneOpen: false, chats: [...here, ...there], place, otherPlaces: [{ kind: "folder", dir: OTHER }] });
+    // A workspace with the flag off: every task of every tab, no count item.
+    const plain = await mountRail({ paneOpen: false, chats: [...here, ...there], place, otherPlaces: [{ kind: "folder", dir: OTHER }] });
+    expect(seatKeys(plain).length).toBe(8);
+    expect(mores(plain)).toEqual([]);
+    const r = await mountRail({ paneOpen: false, chats: [...here, ...there], place, otherPlaces: [{ kind: "folder", dir: OTHER }], sectionCap: true });
     // Five here: two rings and "3+"; three there: all three, no count.
     expect(mores(r)).toEqual([["active", "3+"]]);
     const slots = r.root.findAll((n) => typeof n.type === "string" && n.props.role === "listitem" && String(n.props.className).startsWith("claude-rail-seat"));

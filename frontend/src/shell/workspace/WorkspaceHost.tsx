@@ -1485,6 +1485,7 @@ export default function WorkspaceHost({
           : {})}
         panel={panel}
         otherPlaces={otherPlaces}
+        sectionCap={config.rail_section_cap_enabled === true}
       />
     </div>
   );
