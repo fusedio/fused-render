@@ -8417,3 +8417,9 @@ Supersedes "the row sits directly above the final answer".
 - Fold-row open state is kept separately, so collapse then expand returns to what the reader had.
 - The user bubble ignores a click that ends a text selection or lands on a link/button.
 - Bug fixed on the way: the plan memo did not depend on `transcriptGen`, so a conversation switch kept the old folds until the next unrelated re-plan.
+
+## 2026-11-30 — A finished tool streak is ONE summary row (supersedes "one row per call")
+- Inside an opened "Worked for" fold and in a running exchange above the latest prose, each run of 2+ consecutive tool calls (thinking rows are members, not counted) draws as `[icon] Read 3 files, edited 1 file and ran 2 commands  ›`. A click lists the streak's own quiet rows, unchanged. A streak of one call, or only thinking, is drawn as before. The trailing live row of a running reply is untouched.
+- The label is `protocol/streak-summary.ts` (`streakSummary`, `streakParts`); a failed call adds ` · N failed` in the error colour and the red cross.
+- A streak ends at prose, a notice, a view card, an agent card, the live tail, and at a segment with a resolved card filed under it (the card then follows the summary row).
+- DEVIATION: the per-streak open state is local to `StreakRow` (as `LiveTail`'s is), not a Set beside the fold-open state in `Transcript`. It is a peek, not a setting: closing the fold drops it. This keeps `Turn`'s memo props unchanged. Streaks only form when the turn has a plan; a subagent's nested rows and the agent peek draw every row.

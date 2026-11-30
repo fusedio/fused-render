@@ -1740,8 +1740,12 @@
 .chat-root .toolchip.is-open > .toolrow > .row-chev,
 .chat-root .thinking.is-open > .toolrow > .row-chev,
 .chat-root .live-tail.is-open > .live-tail-row > .row-chev,
+.chat-root .streak.is-open > .streak-row > .row-chev,
 .chat-root .agent-card-wrap.is-open .agent-card > .agent-card-side > svg {
   transform: rotate(90deg);
+}
+.chat-root .streak-fail {
+  color: var(--c-error);
 }
 /* A failed row: the icon takes the error colour, and a trailing cross. */
 .chat-root .toolrow.is-error .row-ico,

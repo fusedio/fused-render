@@ -22,6 +22,7 @@ import { cardKey } from "./cardPolicy";
 import { FoldRow } from "./FoldRow";
 import { LiveTail } from "./LiveTail";
 import { MarkdownView } from "./MarkdownView";
+import { StreakRow } from "./StreakRow";
 import { NoticeView } from "./NoticeView";
 import { ThinkingView } from "./ThinkingView";
 import { ToolChip } from "./ToolChip";
@@ -104,6 +105,31 @@ export const SegmentView = memo(function SegmentView({
     inRun = true;
     return first ? rowTime(seg.ts) : "";
   };
+  // FINISHED STREAKS (2+ tool calls in a row, no prose / card / agent card
+  // between) collapse to ONE summary row. Members wait here until the streak
+  // ends; a streak of one call (or only thinking) is drawn as today. Only when
+  // there is a plan: a subagent's nested rows and the agent peek draw every row.
+  const pending: Array<{ seg: Segment; key: string; draw: (stamp: string) => React.ReactNode }> = [];
+  const flush = () => {
+    if (!pending.length) return;
+    const tools = pending.filter((m) => m.seg.kind === "tool").length;
+    if (tools < 2) {
+      for (const m of pending) nodes.push(m.draw(stampFor(m.seg)));
+    } else {
+      const stamp = stampFor(pending[0]!.seg);
+      nodes.push(
+        <StreakRow
+          key={"streak:" + pending[0]!.key}
+          segs={pending.map((m) => m.seg)}
+          keys={pending.map((m) => m.key)}
+          cwd={cwd}
+          nested={nested}
+          {...(stamp ? { stamp } : {})}
+        />,
+      );
+    }
+    pending.length = 0;
+  };
   const foldRow = () =>
     plan?.fold ? (
       <FoldRow
@@ -127,6 +153,7 @@ export const SegmentView = memo(function SegmentView({
   }
   for (const i of order) {
     if (plan?.fold && plan.fold.at === i) {
+      flush();
       nodes.push(foldRow());
       inRun = false;
     }
@@ -137,6 +164,7 @@ export const SegmentView = memo(function SegmentView({
       // The trailing run of a streaming turn is ONE row (`LiveTail`), drawn at
       // the run's first position; its members are not drawn individually.
       if (i === liveFrom) {
+        flush();
         const run: Segment[] = [];
         const filed = new Map<number, React.ReactNode>();
         for (let k = liveFrom; k < segments.length; k++) {
@@ -170,6 +198,22 @@ export const SegmentView = memo(function SegmentView({
       const view = viewCardOf(seg);
       if (!view) watchShow(seg);
       const isRow = !view && !isSubagentSeg(seg);
+      if (plan && isRow) {
+        pending.push({
+          seg,
+          key,
+          draw: (stamp) => (
+            <ToolChip key={key} seg={seg} cardKey={key} cwd={cwd} nested={nested} {...(stamp ? { stamp } : {})} />
+          ),
+        });
+        if (filedNode) {
+          flush();
+          nodes.push(<Fragment key={key + ":f"}>{filedNode}</Fragment>);
+          inRun = false;
+        }
+        continue;
+      }
+      flush();
       const stamp = isRow ? stampFor(seg) : "";
       if (!isRow) inRun = false;
       nodes.push(
@@ -183,11 +227,25 @@ export const SegmentView = memo(function SegmentView({
       );
       continue;
     }
+    if (seg.kind === "thinking" && plan) {
+      pending.push({
+        seg,
+        key,
+        draw: (stamp) => <ThinkingView key={key} cardKey={key} text={seg.text} {...(stamp ? { stamp } : {})} />,
+      });
+      if (filedNode) {
+        flush();
+        nodes.push(<Fragment key={key + ":f"}>{filedNode}</Fragment>);
+        inRun = false;
+      }
+      continue;
+    }
     if (seg.kind === "thinking") {
       const stamp = stampFor(seg);
       nodes.push(withFiled(<ThinkingView key={key} cardKey={key} text={seg.text} {...(stamp ? { stamp } : {})} />));
       continue;
     }
+    flush();
     inRun = false;
     if (seg.kind === "notice") {
       nodes.push(withFiled(<NoticeView key={key} text={seg.text} />));
@@ -213,6 +271,7 @@ export const SegmentView = memo(function SegmentView({
       ),
     );
   }
+  flush();
   if (plan?.fold && plan.fold.at >= segments.length) nodes.push(foldRow());
   return (
     <>

@@ -422,9 +422,11 @@ test("a resolved card parks right after the tool chip it answered (#18)", () => 
   const kids = (body[0].children ?? []) as Json[];
   const at = kids.findIndex((k) => cls(k).includes("perm"));
   expect(at).toBeGreaterThan(0);
-  // The chip before it is the one it answered; a paragraph still follows.
+  // The row before it holds the chip it answered (the finished streak is one
+  // summary row, and the card follows it); a paragraph still follows.
   const before = JSON.stringify(kids[at - 1]);
-  expect(before).toContain("lucide-terminal");
+  expect(before).toContain("streak");
+  expect(before).toContain("ran 1 command");
   expect(before).not.toContain("lucide-eye");
   expect(at).toBeLessThan(kids.length - 1);
 });
