@@ -390,6 +390,15 @@
   display: flex;
   gap: var(--c-turn-gap);
 }
+.chat-root .turn.assistant.avatar-alone {
+  /* THE AVATAR NEVER SITS BESIDE A CARD: when the exchange so far is only cards
+     the mark takes a line of its own and the body drops below it, in the lane. */
+  flex-direction: column;
+  gap: 4px;
+}
+.chat-root .turn.assistant.avatar-alone .body {
+  margin-left: var(--c-turn-lane);
+}
 .chat-root .turn.assistant.no-avatar .body {
   margin-left: var(--c-turn-lane);
 }
@@ -2942,7 +2951,12 @@
   cursor: pointer;
   transition: color 0.12s ease-out;
 }
-.chat-root .exchange-fold:hover {
+.chat-root .exchange-fold.is-open {
+  /* ONE COLOUR in both states; the chevron is the only state cue. */
+  color: var(--c-faint);
+}
+.chat-root .exchange-fold:hover,
+.chat-root .exchange-fold.is-open:hover {
   color: var(--c-fg);
 }
 .chat-root .exchange-fold:focus-visible,

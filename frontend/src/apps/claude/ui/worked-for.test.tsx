@@ -134,7 +134,7 @@ describe("Worked for row", () => {
     expect(worked(log([user("u1", T0), reply("a1", { streaming: true, endedAt: T0 + 65 })]))).toEqual([]);
     expect(worked(log([user("u1", T0), reply("a1", { endedAt: T0 + 65 })], { status: "running" }))).toEqual([]);
   });
-  test("an exchange split over two replies shows ONE row, one avatar, and a hollow placeholder", () => {
+  test("an exchange split over two replies shows ONE row and one avatar, both on the first reply", () => {
     const r = log([
       user("u1", T0),
       reply("a1", { segments: [toolSeg("x")], endedAt: T0 + 10 }),
@@ -144,7 +144,10 @@ describe("Worked for row", () => {
     expect(byClass(r, "dot").length).toBe(1);
     // every turn keeps a `.turn` root (the log's index alignment)
     expect(byClass(r, "turn").length).toBe(3);
-    expect(byClass(r, "is-hollow").length).toBe(1);
+    expect(byClass(r, "is-hollow").length).toBe(0);
+    const turns = byClass(r, "turn");
+    expect(JSON.stringify(turns[1])).toContain("exchange-fold");
+    expect(JSON.stringify(turns[2])).not.toContain("exchange-fold");
   });
   test("one row per user message", () => {
     const r = log([
@@ -157,6 +160,60 @@ describe("Worked for row", () => {
   });
   test("an answer with nothing to hide gets no row", () => {
     expect(worked(log([user("u1", T0), reply("a1", { segments: [text("hi")], endedAt: T0 + 9 })]))).toEqual([]);
+  });
+});
+
+// The row has ONE position: the first child of the exchange, on the avatar
+// line, whether closed or open; a subagent card follows it in both states.
+function firstBodyChild(r: ReturnType<typeof create>, turnIdx: number): Json {
+  const turn = byClass(r, "turn")[turnIdx]!;
+  const b = (turn.children as Json[]).find((c) => typeof c !== "string" && (c.props as { className?: string }).className === "body") as Json;
+  return (b.children as Json[])[0]!;
+}
+const cls = (n: Json) => (n.props as { className?: string }).className ?? "";
+describe("the fold header does not move", () => {
+  const agent = toolSeg("g", { name: "Agent", input: { description: "dig deep" } });
+  const segs = [toolSeg("t1"), agent, toolSeg("t2"), text("the answer")];
+  test("first child of the exchange in both states, with the agent card after it", () => {
+    const r = log([user("u1", T0), reply("a1", { segments: segs, endedAt: T0 + 9 })]);
+    const order = (): string[] => {
+      const body = (byClass(r, "turn")[1]!.children as Json[]).find((c) => typeof c !== "string" && cls(c) === "body") as Json;
+      return (body.children as Json[]).filter((c) => typeof c !== "string").map(cls);
+    };
+    expect(cls(firstBodyChild(r, 1))).toContain("exchange-fold");
+    const closed = order();
+    expect(closed.findIndex((c) => c.includes("agent-card"))).toBeGreaterThan(0);
+    act(() => (byClass(r, "exchange-fold")[0]!.props as { onClick: () => void }).onClick());
+    expect(cls(firstBodyChild(r, 1))).toContain("exchange-fold");
+    const open = order();
+    expect(open.findIndex((c) => c.includes("agent-card"))).toBeGreaterThan(0);
+    // header, then t1, card, t2, answer when open
+    expect(open[0]).toContain("exchange-fold");
+    expect(open.findIndex((c) => c.includes("agent-card"))).toBeGreaterThan(open.findIndex((c) => c.includes("toolchip") || c.includes("toolrow")));
+    expect(byClass(r, "dot").length).toBe(1);
+  });
+  test("the header label has one colour class in both states (no is-open-only tint)", () => {
+    const { readFileSync } = require("node:fs") as typeof import("node:fs");
+    const { join } = require("node:path") as typeof import("node:path");
+    const css = readFileSync(join(import.meta.dir, "../styles/transcript.css"), "utf8");
+    expect(css).toContain(".chat-root .exchange-fold.is-open {");
+  });
+});
+
+describe("the avatar never sits beside a card", () => {
+  test("[agent card, answer] with no fold: the avatar's body leads with the prose, the card follows", () => {
+    const agent = toolSeg("g", { name: "Agent", input: { description: "dig deep" } });
+    const r = log([user("u1", T0), reply("a1", { segments: [agent, text("done")], endedAt: T0 + 9 })]);
+    expect(worked(r)).toEqual([]);
+    const body = (byClass(r, "turn")[1]!.children as Json[]).find((c) => typeof c !== "string" && cls(c) === "body") as Json;
+    const kids = (body.children as Json[]).filter((c) => typeof c !== "string").map(cls);
+    expect(kids[0]).toContain("seg-block");
+    expect(kids.findIndex((c) => c.includes("agent-card"))).toBeGreaterThan(0);
+  });
+  test("only a card so far: the avatar takes a line of its own", () => {
+    const agent = toolSeg("g", { name: "Agent", input: { description: "dig deep" }, status: "running" });
+    const r = log([user("u1", T0), reply("a1", { segments: [agent], streaming: true })]);
+    expect(byClass(r, "avatar-alone").length).toBe(1);
   });
 });
 

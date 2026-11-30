@@ -8402,3 +8402,11 @@ Tests
 ## 2026-11-30 — Chat: the link favicon is an inline glyph in every markdown surface
 
 - `.chat-root .assistant .seg-text img` (a block with margin, hairline and 8px radius, specificity 0,3,1) beat `.chat-root .c-link-ico` (0,2,0), so a favicon dropped onto its own line. `img.c-link-ico` now has its own rule at 0,4,1 for assistant prose, `.seg-text`, the plan body and user bubbles, resetting display, margin, border and radius.
+
+## 2026-11-30 — Chat: the "Worked for" header never moves; the avatar never sits beside a card
+
+Supersedes "the row sits directly above the final answer".
+- The fold header has ONE position: the first line of the exchange, on the avatar line (the first turn's body, `fold.at` always 0). Closed: header, then the always-visible cards in order, then the answer. Open: same header, the hidden rows appear beneath it in original order, interleaved with the cards. Only content below the header grows. The old placement made the clicked row jump ~110px and reorder against the agent card.
+- The closed label was brighter than the open one only because the pointer still hovered it; there is now one explicit muted colour (`--c-faint`) for both states, hover brightening both.
+- The fold lives on the exchange's FIRST assistant turn (the avatar turn), not the last. A split exchange no longer leaves a hollow first turn.
+- Avatar rule (`TurnPlan.lead`): without a fold the avatar marks Claude's own first line. A card heading the avatar turn is drawn AFTER the first prose segment ("swap"); if no prose follows it directly (only cards so far, or a tool row next), the avatar takes its own line above the card (`.avatar-alone`, column layout, body in the text lane). Reordering only ever moves leading cards below the first prose of the same turn; a card in an earlier turn than the prose can't be moved across turns, so that case is "alone".

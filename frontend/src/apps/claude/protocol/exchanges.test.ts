@@ -28,13 +28,13 @@ describe("planExchanges: what hides", () => {
     const segs = [text("let me look"), tool("a"), think(), tool("b"), text("done"), text("really")];
     const p = at(plan([user("u"), reply("a1", segs)]), "a1");
     expect(p.hidden).toEqual([0, 1, 2, 3]);
-    expect(p.fold).toMatchObject({ at: 4, count: 4 });
+    expect(p.fold).toMatchObject({ at: 0, count: 4 });
   });
-  test("no final answer: the row is the last thing", () => {
+  test("no final answer: the row is still the first line", () => {
     const segs = [text("working"), tool("a")];
     const p = at(plan([user("u"), reply("a1", segs)]), "a1");
     expect(p.hidden).toEqual([0, 1]);
-    expect(p.fold?.at).toBe(2);
+    expect(p.fold?.at).toBe(0);
   });
   test("nothing to hide, no row", () => {
     const p = at(plan([user("u"), reply("a1", [text("hi")])]), "a1");
@@ -46,7 +46,7 @@ describe("planExchanges: what hides", () => {
     const segs = [tool("a"), agent("g"), tool("b"), text("ok")];
     const p = at(plan([user("u"), reply("a1", segs)]), "a1");
     expect(p.hidden).toEqual([0, 2]);
-    expect(p.fold?.at).toBe(3);
+    expect(p.fold?.at).toBe(0);
     // a view card, when the registry knows it, is excluded the same way
     void view;
   });
@@ -57,7 +57,7 @@ describe("planExchanges: what hides", () => {
   });
   test("a blank trailing text is not an answer", () => {
     const p = at(plan([user("u"), reply("a1", [tool("a"), text("  ")])]), "a1");
-    expect(p.fold?.at).toBe(2);
+    expect(p.fold?.at).toBe(0);
   });
 });
 
@@ -70,12 +70,12 @@ describe("planExchanges: exchanges", () => {
       user("u2"),
       reply("a3", [tool("c"), text("two")]),
     ]);
-    // the earlier turn is hidden whole; the row is hosted by the last turn
+    // the earlier turn is hidden whole; the row is hosted by the FIRST turn
     expect(at(m, "a1").hidden).toEqual([0, 1]);
-    expect(at(m, "a1").fold).toBeNull();
+    expect(at(m, "a1").fold).toMatchObject({ at: 0, count: 3 });
     expect(at(m, "a2").hidden).toEqual([0]);
-    expect(at(m, "a2").fold).toMatchObject({ at: 1, count: 3 });
-    expect(at(m, "a3").fold).toMatchObject({ at: 1, count: 1 });
+    expect(at(m, "a2").fold).toBeNull();
+    expect(at(m, "a3").fold).toMatchObject({ at: 0, count: 1 });
     expect(at(m, "a1").exchange).toBe("a1");
     expect(at(m, "a2").exchange).toBe("a1");
     expect(at(m, "a3").exchange).toBe("a3");
@@ -86,24 +86,46 @@ describe("planExchanges: exchanges", () => {
       reply("a1", [tool("a")]),
       reply("a2", [tool("b"), text("final")]),
     ]);
-    expect(at(m, "a1").showAvatar).toBe(false);
-    expect(at(m, "a1").hollow).toBe(true);
-    expect(at(m, "a2").showAvatar).toBe(true);
+    // the fold row heads the exchange, so the avatar sits on its turn
+    expect(at(m, "a1").showAvatar).toBe(true);
+    expect(at(m, "a1").hollow).toBe(false);
+    expect(at(m, "a2").showAvatar).toBe(false);
     expect(at(m, "a2").hollow).toBe(false);
   });
-  test("open shows everything and moves the row to the first hidden item", () => {
+  test("open shows everything and the row does not move", () => {
     const segs = [text("lead"), tool("a"), text("done")];
     const m = plan([user("u"), reply("a1", segs)], { open: new Set(["a1"]) });
     const p = at(m, "a1");
     expect(p.open).toBe(true);
     expect(p.fold?.at).toBe(0);
     expect(p.hidden).toEqual([0, 1]);
+    expect(at(plan([user("u"), reply("a1", segs)]), "a1").fold?.at).toBe(0);
   });
-  test("the label rides the host turn", () => {
+  test("the label is the host's, drawn on the first turn", () => {
     const worked = new Map([["a1", { workedFor: "Worked for 2m", workedHint: "9:00" }]]);
     const m = plan([user("u"), reply("a1", [tool("a"), text("x")])], { worked });
     expect(at(m, "a1").fold).toMatchObject({ label: "Worked for 2m", hint: "9:00" });
     expect(at(plan([user("u"), reply("a1", [tool("a"), text("x")])]), "a1").fold?.label).toBe("Worked");
+  });
+});
+
+describe("planExchanges: the avatar line", () => {
+  test("with a fold, no lead arrangement: the avatar rides the header", () => {
+    const m = plan([user("u"), reply("a1", [agent("g"), tool("a"), text("ok")])]);
+    expect(at(m, "a1").fold?.at).toBe(0);
+    expect(at(m, "a1").lead).toBeNull();
+  });
+  test("no fold, a card then the answer: the prose leads, the card follows", () => {
+    const m = plan([user("u"), reply("a1", [agent("g"), text("ok")])]);
+    expect(at(m, "a1").fold).toBeNull();
+    expect(at(m, "a1").lead).toEqual({ kind: "swap", at: 1 });
+  });
+  test("only cards so far: the avatar sits alone above them", () => {
+    const m = plan([user("u"), reply("a1", [agent("g")], { streaming: true })]);
+    expect(at(m, "a1").lead).toEqual({ kind: "alone" });
+  });
+  test("a lone answer has no lead", () => {
+    expect(at(plan([user("u"), reply("a1", [text("hi")])]), "a1").lead).toBeNull();
   });
 });
 

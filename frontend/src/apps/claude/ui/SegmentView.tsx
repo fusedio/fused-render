@@ -114,7 +114,18 @@ export const SegmentView = memo(function SegmentView({
         onToggle={() => onToggleFold?.(plan.exchange)}
       />
     ) : null;
-  for (let i = 0; i < segments.length; i++) {
+  // THE AVATAR LINE COMES FIRST (plan.lead "swap"): the first prose segment is
+  // drawn before the cards that lead the turn, which follow it. Every other
+  // turn draws in index order.
+  const order: number[] = [];
+  const lead = plan?.lead ?? null;
+  if (lead && lead.kind === "swap" && lead.at < segments.length) {
+    order.push(lead.at);
+    for (let k = 0; k < segments.length; k++) if (k !== lead.at) order.push(k);
+  } else {
+    for (let k = 0; k < segments.length; k++) order.push(k);
+  }
+  for (const i of order) {
     if (plan?.fold && plan.fold.at === i) {
       nodes.push(foldRow());
       inRun = false;

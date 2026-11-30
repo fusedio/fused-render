@@ -350,6 +350,7 @@ export const Turn = memo(function Turn({
           "assistant",
           anchored && "is-anchored",
           !showAvatar && "no-avatar",
+          showAvatar && plan?.lead?.kind === "alone" && "avatar-alone",
           ...pickRootProps(pick).cls,
         )}
         onClick={pickRootProps(pick).onClick}

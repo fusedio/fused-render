@@ -2,7 +2,10 @@
 //
 // An EXCHANGE is every assistant turn between one user turn and the next. Once
 // it has settled (nothing streaming, no run going) all of its machinery hides
-// behind ONE `Worked for 2m` row that sits directly above the final answer:
+// behind ONE `Worked for 2m` row. The row has ONE position in both states: the
+// first line of the exchange, on the avatar line. Closed, the always-visible
+// cards and the final answer follow it; open, the hidden rows appear beneath it
+// in their original order, interleaved with the cards where they were:
 //
 //   hidden   earlier prose, tool rows, thinking, notices (in original order);
 //   visible  the FINAL ANSWER (the trailing contiguous text segments of the
@@ -36,9 +39,9 @@ export interface TurnPlan {
    *  earlier prose of a later turn's answer. */
   hideFlat: boolean;
   open: boolean;
-  /** Set on the ONE turn that draws the row (the exchange's last assistant turn
-   *  when something in the exchange is hidden): `at` is the segment index the
-   *  row is drawn BEFORE (`segments.length` = after the last). */
+  /** Set on the ONE turn that draws the row (the exchange's FIRST assistant
+   *  turn when something in the exchange is hidden): `at` is the segment index
+   *  the row is drawn BEFORE, always 0 now so the row never moves on a toggle. */
   fold: { at: number; label: string; hint?: string; count: number } | null;
   /** A streaming turn: the first index of the trailing run the live row
    *  replaces, or null. */
@@ -47,6 +50,11 @@ export interface TurnPlan {
   showAvatar: boolean;
   /** Nothing of this turn is on screen: it draws a zero-height placeholder. */
   hollow: boolean;
+  /** The avatar marks Claude's own first line, never a card. On the avatar turn
+   *  when its first visible row is a card: "swap" draws the first prose segment
+   *  (`at`) first and the leading cards right after it; "alone" gives the
+   *  avatar a line of its own above the card. Null: nothing to arrange. */
+  lead: { kind: "swap"; at: number } | { kind: "alone" } | null;
 }
 
 export interface PlanOptions {
@@ -111,6 +119,8 @@ function samePlan(a: TurnPlan, b: TurnPlan): boolean {
     a.liveFrom !== b.liveFrom ||
     a.showAvatar !== b.showAvatar ||
     a.hollow !== b.hollow ||
+    a.lead?.kind !== b.lead?.kind ||
+    (a.lead?.kind === "swap" && b.lead?.kind === "swap" && a.lead.at !== b.lead.at) ||
     a.hidden.length !== b.hidden.length
   )
     return false;
@@ -156,30 +166,35 @@ export function planExchanges(turns: readonly Turn[], opts: PlanOptions): Map<st
       hiddenOf.set(t.key, { idx, flat });
     }
     const worked = opts.worked.get(host.key);
-    let firstWithContent: string | null = null;
-    for (const t of group) {
-      const h = hiddenOf.get(t.key)!;
-      const segs = t.segments ?? [];
-      const hosts = t === host && count > 0;
-      const visibleSegs = segs.filter((s, i) => !!s && (open || !h.idx.includes(i))).length;
-      const flatOn = !segs.length && t.text.trim() !== "" && (open || !h.flat);
-      const content = hosts || visibleSegs > 0 || flatOn || (live && !!t.streaming);
-      if (content && firstWithContent === null) firstWithContent = t.key;
+    // Where the avatar goes. With a fold it IS the fold row's turn: the first
+    // turn of the exchange, the row at its very top. Without one, the first
+    // turn with something on screen.
+    let firstWithContent: string | null = count > 0 ? group[0]!.key : null;
+    if (firstWithContent === null) {
+      for (const t of group) {
+        const h = hiddenOf.get(t.key)!;
+        const segs = t.segments ?? [];
+        const visibleSegs = segs.filter((s, i) => !!s && (open || !h.idx.includes(i))).length;
+        const flatOn = !segs.length && t.text.trim() !== "" && (open || !h.flat);
+        const content = visibleSegs > 0 || flatOn || (live && !!t.streaming);
+        if (content) {
+          firstWithContent = t.key;
+          break;
+        }
+      }
     }
     for (const t of group) {
       const h = hiddenOf.get(t.key)!;
       const segs = t.segments ?? [];
-      let fold: TurnPlan["fold"] = null;
-      if (t === host && count > 0) {
-        const closedAt = hostAnswer >= 0 ? hostAnswer : segs.length;
-        fold = {
-          at: open ? (h.idx.length ? h.idx[0]! : closedAt) : closedAt,
-          label: worked?.workedFor ?? "Worked",
-          ...(worked?.workedHint ? { hint: worked.workedHint } : {}),
-          count,
-        };
-        if (open && !h.idx.length && segs.length === 0) fold.at = 0;
-      }
+      const fold: TurnPlan["fold"] =
+        count > 0 && t.key === group[0]!.key
+          ? {
+              at: 0,
+              label: worked?.workedFor ?? "Worked",
+              ...(worked?.workedHint ? { hint: worked.workedHint } : {}),
+              count,
+            }
+          : null;
       const next: TurnPlan = {
         exchange,
         hidden: h.idx,
@@ -189,12 +204,35 @@ export function planExchanges(turns: readonly Turn[], opts: PlanOptions): Map<st
         liveFrom: live && t.streaming ? liveTailFrom(segs) : null,
         showAvatar: firstWithContent === t.key,
         hollow: firstWithContent !== t.key && !fold && !hasVisible(t, h, open, live),
+        lead: !fold && firstWithContent === t.key ? leadOf(segs, h.idx, open) : null,
       };
       const before = opts.prev?.get(t.key);
       out.set(t.key, before && samePlan(before, next) ? before : next);
     }
   });
   return out;
+}
+
+/** The avatar turn's first visible row is a card: can the avatar's line be the
+ *  prose after it ("swap": the leading cards are drawn after that first prose
+ *  segment), or must the avatar sit alone above the card ("alone")? */
+function leadOf(
+  segs: readonly (Segment | null | undefined)[],
+  hidden: readonly number[],
+  open: boolean,
+): TurnPlan["lead"] {
+  let sawCard = false;
+  for (let i = 0; i < segs.length; i++) {
+    const seg = segs[i];
+    if (!seg || (!open && hidden.includes(i))) continue;
+    if (staysVisible(seg)) {
+      sawCard = true;
+      continue;
+    }
+    if (!sawCard) return null;
+    return viewKind(seg) === "text" && segHasText(seg) ? { kind: "swap", at: i } : { kind: "alone" };
+  }
+  return sawCard ? { kind: "alone" } : null;
 }
 
 function hasVisible(t: Asst, h: { idx: number[]; flat: boolean }, open: boolean, live: boolean): boolean {
