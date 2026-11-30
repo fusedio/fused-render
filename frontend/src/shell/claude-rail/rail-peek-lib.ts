@@ -229,6 +229,18 @@ export function peekPlacement(anchor: Box, rail: Box, bounds: Box, wish: number 
   return { left: Math.round(left), top: Math.round(top), width: Math.round(width), height: Math.round(height) };
 }
 
+/** ATTACHED RAIL WINDOWS (`rail_attach_enabled`; RailAttachTab): window A's
+ *  docked card flush on the rail — its right border lying on the rail's left
+ *  border (`rail.left + 1`), the gap closed. Its top stays where the
+ *  placement put it (the list's first ring, 2026-11-06); the open ring's tab
+ *  opens its right edge wherever that ring stands. Null when `box` is not
+ *  the plain docked placement beside `rail` (pushed beside another card):
+ *  such a card stays where it was put. */
+export function attachBox(box: Box, rail: Box): Box | null {
+  if (Math.abs(box.left + box.width - (rail.left - PEEK_GAP)) > 1) return null;
+  return { ...box, left: Math.round(rail.left + 1 - box.width) };
+}
+
 /** WHERE THE RAIL'S CARD STANDS WITH THE FAVOURITE'S CARD UP (`avoid`, its
  *  box; FavouritePeek): the two must not cover each other. In order:
  *    1. ABOVE IT — the row ends a gap over the favourite's top — when that

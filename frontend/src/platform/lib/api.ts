@@ -1635,6 +1635,10 @@ export interface Prefs {
   // pinned rail windows (exact place and size, a second window for the rest).
   // Optional: absent (older server) reads as off.
   rail_extras?: { enabled: boolean };
+  // Attached rail windows (`rail_attach_enabled`, shell/prefs.py; off by
+  // default): the open task's ring joins its window. Optional: absent (older
+  // server) reads as off.
+  rail_attach?: { enabled: boolean };
   // Left sidebar preview (`left_rail_peek_enabled`, shell/prefs.py; off by
   // default): the collapsed left sidebar's icons preview their page in a
   // hover card (shell/left-rail). Optional: absent (older server) reads as off.
@@ -2231,6 +2235,10 @@ export function putCanvasShotSlowFallbackEnabled(enabled: boolean): Promise<Pref
 
 export function putRailExtrasEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { rail_extras_enabled: enabled });
+}
+
+export function putRailAttachEnabled(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { rail_attach_enabled: enabled });
 }
 
 export function putLeftRailPeekEnabled(enabled: boolean): Promise<Prefs> {

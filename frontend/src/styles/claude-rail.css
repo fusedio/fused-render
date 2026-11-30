@@ -22,6 +22,14 @@
   border-left: 1px solid var(--border);
   background: var(--bg);
   --rail-sep: color-mix(in srgb, var(--fg) 22%, transparent);
+  /* THE OPEN LOOK (Akshil, 2026-11-30: "there should be an indicator like a
+     border on what task I have open — currently it is very subtle"): the
+     item whose window stands — a press's card, the open favourite's, the
+     chat or view the side panel shows — wears a wash and a clear 1px edge.
+     One pair for rings, bots and doors. A hover's preview keeps the plain
+     hover wash. */
+  --rail-open-wash: rgba(var(--tint), 0.1);
+  --rail-open-edge: rgba(var(--tint), 0.5);
 }
 /* THE RAIL REACHES THE WINDOW'S BOTTOM (owner, 2026-11-05: "like the left
    sidebar, it goes all the way to the bottom"): the rail is laid out above
@@ -176,9 +184,10 @@
    "show highlight only when the window is open"): the hover wash while a
    preview stands, a step firmer with the hairline once a press holds it —
    the list rings' `.peeked` / `.is-pinned` pair. */
-.claude-rail-nav .sidebar-rail-btn.is-open.is-pinned::after {
-  background: rgba(var(--tint), 0.14);
-  box-shadow: inset 0 0 0 1px rgba(var(--tint), 0.22);
+.claude-rail-nav .sidebar-rail-btn.is-open.is-pinned::after,
+.claude-rail-nav .sidebar-rail-btn.is-open.is-panel::after {
+  background: var(--rail-open-wash);
+  box-shadow: inset 0 0 0 1px var(--rail-open-edge);
 }
 /* …AND SO DOES THE EXPAND BUTTON (Akshil, 2026-11-23: "hover should not have
    two styles — stick to the lower ones, follow the task ring hover style"):
@@ -337,8 +346,14 @@
   opacity: 0.5;
   transition: opacity 120ms ease;
 }
+/* …lifted by the pointer or the KEYBOARD only (Akshil, 2026-11-30: "let's
+   not change faded thing on click like double click"): a click leaves the
+   ring focused — a double click opens its card and shuts it, and the shut
+   hands the keyboard back to the ring — and `:focus-within` held it at full
+   strength, reading as the active ring. `:focus-visible` is the keyboard's
+   own focus (the Archive button's rule, `.claude-rail-peek-status`). */
 .claude-rail-seat.is-off:hover,
-.claude-rail-seat.is-off:focus-within {
+.claude-rail-seat.is-off:has(:focus-visible) {
   opacity: 1;
 }
 /* THE FAVOURITES (ClaudeRail `favs`; owner, 2026-11-03): the rail's last
@@ -496,13 +511,10 @@
 .claude-rail-bot.peeked::after {
   background: rgba(var(--tint), 0.08);
 }
-.claude-rail-bot.peeked.is-pinned::after {
-  background: rgba(var(--tint), 0.14);
-  box-shadow: inset 0 0 0 1px rgba(var(--tint), 0.22);
-}
+.claude-rail-bot.peeked.is-pinned::after,
 .claude-rail-chat.is-fav.is-open::after {
-  background: rgba(var(--tint), 0.14);
-  box-shadow: inset 0 0 0 1px rgba(var(--tint), 0.22);
+  background: var(--rail-open-wash);
+  box-shadow: inset 0 0 0 1px var(--rail-open-edge);
 }
 /* THE PIN ON THE RING OF A PINNED WINDOW (ClaudeRail `pinMark`; owner,
    2026-11-18: "when we pin we should show a pin icon topleft of the task
@@ -555,9 +567,10 @@
    firmer than the hover wash, with a hairline, so "this one is open" holds
    while the pointer is elsewhere — and still quieter than the ring's own
    status colour. */
-.claude-rail-chat.peeked.is-pinned::after {
-  background: rgba(var(--tint), 0.14);
-  box-shadow: inset 0 0 0 1px rgba(var(--tint), 0.22);
+.claude-rail-chat.peeked.is-pinned::after,
+.claude-rail-chat.is-panel::after {
+  background: var(--rail-open-wash);
+  box-shadow: inset 0 0 0 1px var(--rail-open-edge);
 }
 
 /* THE CARD OFF THE RAIL (RailPeek.tsx):
@@ -2452,4 +2465,51 @@ html[data-left-peek-open] #sidebar .bookmark-row.active:not([data-left-open]) {
    section stays its heading's height. */
 html[data-left-rail-peek] #sidebar .sidebar-section-body > .sidebar-fold > .sidebar-fold-inner > :first-child {
   margin-top: 2px;
+}
+
+/* ATTACHED RAIL WINDOWS (RailAttachTab.tsx; `rail_attach_enabled`, off by
+   default; Akshil, 2026-11-30): the open ring in a tab of its window. In the
+   rail, under the ring (first in tree order), from the rail's outer edge —
+   over its left border — to the ring's wash's right edge; filled with what
+   stands beside it at that row (the chat's background, set inline; the
+   rail's own until read), edged over, round and under, open on the left.
+   The seam is the same fill over the docked card's right border at that
+   row, above the card (45) and the Tasks / Bots cards (46), under window B
+   (47); edges and seam under no pointer. */
+.claude-rail-attach-tab {
+  position: absolute;
+  left: -1px;
+  box-sizing: border-box;
+  pointer-events: none;
+  background: var(--bg);
+  border: 1px solid var(--rail-attach-edge, var(--border));
+  border-left: 0;
+  border-radius: 0 8px 8px 0;
+}
+.claude-rail-attach-tab.is-card {
+  /* The card's own border tone (`.claude-rail-peek-card`). */
+  --rail-attach-edge: color-mix(in srgb, var(--fg) 24%, var(--bg));
+}
+.claude-rail-attach-seam {
+  position: fixed;
+  z-index: 46;
+  width: 1px;
+  pointer-events: none;
+  background: var(--bg);
+}
+/* The attached ring's own open wash steps aside: the tab is its look. */
+.claude-rail-chat.claude-rail-chat[data-attached][data-attached]::after {
+  background: none;
+  box-shadow: none;
+}
+/* THE DOCKED CARD, ATTACHED (RailPeek `.is-attached`, rail-peek-lib
+   `attachBox`): flush on the rail, its right border on the rail's border
+   and both right corners square, so that edge IS the rail's line, opened
+   by the tab at the ring's row; no slide in from the right, and its shadow
+   cut off on the rail's side so the tab's row is the card's own tone. */
+.claude-rail-peek.is-attached .claude-rail-peek-card {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  transform: none;
+  clip-path: inset(-60px 0 -60px -60px);
 }
