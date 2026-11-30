@@ -94,6 +94,9 @@ def test_a_browser_the_person_chose_stays_in_charge(monkeypatch, registry):
     # Launchers for "the default browser": under WSL each of them ends in explorer.exe.
     ("wslview", False), ("/usr/bin/wslview", False), ("xdg-open", False), ("sensible-browser", False),
     ("explorer.exe:wslview", False),
+    # An older build named its own opener `xdg-open` in BROWSER, and a server started from that one's terminal
+    # inherits the value: a path into another install's wsl-bin, not a browser anyone chose.
+    ("/mnt/c/Users/USER/Documents/fused-render/wsl-bin/xdg-open", False),
     ("/usr/bin/firefox %s", True), ("explorer.exe:firefox", True), ("wslview:google-chrome", True),
 ])
 def test_explorer_as_browser_does_not_count_as_a_choice(value, chosen):
