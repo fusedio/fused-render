@@ -158,6 +158,10 @@ def start(spec: store.Expert) -> bool:
         raise
 
 
+def _wait(seconds: float) -> None:
+    time.sleep(seconds)
+
+
 def ended(home: str, session_id: str) -> bool:
     """`history.turn_ended` for a clean turn: when `session_id` is the home's learning run, mark it finished (its
     watcher lands it) and answer True."""
@@ -191,7 +195,7 @@ def _finish(spec: store.Expert, wait: bool) -> float:
             got = history.land(home, tree, up["files"], "Update\n\n" + answer if answer else "Update")
             if got != "busy" or not left:
                 break
-            time.sleep(LAND_WAIT_S)
+            _wait(LAND_WAIT_S)
     grown = []
 
     def fn(d):

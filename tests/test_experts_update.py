@@ -198,7 +198,7 @@ def test_an_open_turn_s_uncommitted_edit_is_waited_for(world, monkeypatch):
     def turn_ends(_s):  # between two tries the chat's turn ends and is committed
         tries.append(1)
         history.commit(s.home, "Chat: remember", (".", ":(exclude)inbox"))
-    monkeypatch.setattr(update.time, "sleep", turn_ends)
+    monkeypatch.setattr(update, "_wait", turn_ends)
     _end(s, tree)
     assert tries == [1] and notes.list(s) == []
     assert sorted(_read(s.home, "memory.md").splitlines()) == ["The chat's line, its turn still open.",
@@ -209,7 +209,7 @@ def test_an_open_turn_s_uncommitted_edit_is_waited_for(world, monkeypatch):
     _write(tree, "memory.md", "Another.\n", "a")
     _write(s.home, "memory.md", "Still typing.\n", "a")
     monkeypatch.setattr(update, "LAND_TRIES", 2)
-    monkeypatch.setattr(update.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(update, "_wait", lambda _s: None)
     _end(s, tree)
     assert _read(s.home, "memory.md").endswith("Still typing.\n") and "Another." not in _read(s.home, "memory.md")
     assert [n["name"] for n in notes.list(s)] == [note] and not os.path.exists(tree)
@@ -226,7 +226,8 @@ def test_a_run_that_cannot_be_put_together_with_the_home_is_dropped(world):
     _write(tree, ".claude/skills/x/SKILL.md", "the run's text\n")
     _write(s.home, ".claude/skills/x/SKILL.md", "the user's text\n")
     history.commit(s.home, "You edited the skill x", (".claude/skills/x",))
-    notes.delete(s, note) and notes.add(s, "t", 'Note from task "z"', "z")
+    assert notes.delete(s, note)
+    notes.add(s, "t", 'Note from task "z"', "z")
     _end(s, tree)
     assert _read(s.home, ".claude/skills/x/SKILL.md") == "the user's text\n" and not os.path.exists(tree)
     assert [n["title"] for n in notes.list(s)] == ["z"] and chat.load(s.home)["update"] is None

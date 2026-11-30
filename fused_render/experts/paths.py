@@ -1,7 +1,7 @@
 """Where experts live on disk.
 
 `root()` is `<workspace>/experts`; each expert's home is a direct child named by its slug; `.state/` beside
-them is root state (tokens, trash). Nothing here creates a folder: with the flag off no code path may make
+them is root state (tokens, trash, and `learn/<id>/`, the folder a learning run works in). Nothing here creates a folder: with the flag off no code path may make
 `~/Fused/experts` appear, and the predicates are called per transcript by the Tasks page and per start by the
 project queue.
 """

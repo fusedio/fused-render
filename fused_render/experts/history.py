@@ -144,7 +144,9 @@ def commit_edits(home: str) -> None:
         by_chat = False
     if by_chat:
         after_turn(home, main)
-    commit(home, "You edited memory", KNOWLEDGE)
+    # The archive too (when the home has one): left uncommitted it would hold a learning run's landing back.
+    archive = ("memory-archive.md",) if os.path.exists(os.path.join(home, "memory-archive.md")) else ()
+    commit(home, "You edited memory", (*KNOWLEDGE, *archive))
 
 
 def _tree_git(home: str, tree: str, *args: str, check: bool = False) -> subprocess.CompletedProcess:

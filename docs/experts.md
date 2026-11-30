@@ -43,6 +43,7 @@ exists, an expert's sessions never list as tasks (`tasks._expert_session`,
         seeded.json               the shipped keys installed (§9)
         tokens.json               session tokens for the services server (§8), 7 days each
         trash/<id>-<ts>/          deleted homes, recoverable by hand
+        learn/<id>/               the folder a learning run works in, while it runs (§6)
       <slug>/
         expert.json           the manifest: {id, name, about, folder, face}
         CLAUDE.md                 the charter: who it is, its rules, then `@memory.md`
