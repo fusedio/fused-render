@@ -55,13 +55,14 @@
   margin: 0 0 16px;
   animation: chat-rise 0.18s ease-out;
 }
-/* A user message gets 48px of air on both sides (T3's rhythm). .chat-log is a
-   block, so adjoining margins collapse: the 48px meets the neighbour's 16px
-   and the gap is 48px, not 64px. Compact keeps the tight spacing; peek (the
-   Tasks page chat) gets the air too. */
+/* A user message gets asymmetric air so it reads as the head of the exchange
+   it starts: 40px above separates it from the previous answer; 16px below,
+   which equals the base .turn margin it collapses with, keeps it with its
+   reply. .chat-log is a block, so adjoining margins collapse. Compact keeps
+   the tight spacing; peek (the Tasks page chat) gets the air too. */
 .chat-root:not(.chat-compact) .chat-log > .turn.user {
-  margin-top: 48px;
-  margin-bottom: 48px;
+  margin-top: 40px;
+  margin-bottom: 16px;
 }
 .chat-root:not(.chat-compact) .chat-log > .turn.user:first-child,
 .chat-root:not(.chat-compact) .chat-log > .chat-newrule + .turn.user {
@@ -3196,7 +3197,10 @@
 }
 .chat-root .exchange-fold + .seg-block,
 .chat-root .exchange-fold + .toolchip,
-.chat-root .exchange-fold + .thinking {
+.chat-root .exchange-fold + .thinking,
+.chat-root .exchange-fold + .agent-card-wrap,
+.chat-root .exchange-fold + .seg-notice,
+.chat-root .exchange-fold + .live-tail {
   margin-top: 0.65rem;
 }
 .chat-root .seg-block + .exchange-fold,
