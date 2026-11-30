@@ -67,13 +67,32 @@ function same(a: Measured | null, b: Measured | null): boolean {
   );
 }
 
-/** Where the ring of `ringKey` stands beside `rail`, kept fresh on every
- *  render of the owner, any scroll (the rail's list scrolls its rings) and
- *  any resize; and the ring marked `data-attached` meanwhile. */
+/** Where the ring of `ringKey` stands beside `rail`, and the ring marked
+ *  `data-attached` meanwhile. Subscribed once per ring (any scroll — the
+ *  rail's list scrolls its rings — any resize, and two frames after it
+ *  attaches, when the window beside it has painted), and measured again
+ *  after every render of the owner; set only when it moved. */
 function useRingRow(rail: HTMLElement | null, ringKey: string | null, mark: boolean): Measured | null {
   const [m, setM] = useState<Measured | null>(null);
   const was = useRef<Measured | null>(null);
   const ring = ringIn(rail, ringKey);
+  const measure = useRef<() => void>(() => {});
+  measure.current = () => {
+    if (!ring || !rail || !ring.isConnected) return;
+    const r = ring.getBoundingClientRect();
+    const b = rail.getBoundingClientRect();
+    const next: Measured = {
+      top: Math.round(r.top - 2),
+      height: Math.round(r.height + 4),
+      railLeft: Math.round(b.left),
+      railTop: Math.round(b.top),
+      railWidth: Math.round(b.width),
+      fill: fillBeside(b, r.top + r.height / 2),
+    };
+    if (same(was.current, next)) return;
+    was.current = next;
+    setM(next);
+  };
   useLayoutEffect(() => {
     if (!ring || !rail) {
       if (was.current) {
@@ -83,42 +102,25 @@ function useRingRow(rail: HTMLElement | null, ringKey: string | null, mark: bool
       return;
     }
     if (mark) ring.setAttribute("data-attached", "");
-    let raf = 0;
-    const measure = () => {
-      if (!ring.isConnected) return;
-      const r = ring.getBoundingClientRect();
-      const b = rail.getBoundingClientRect();
-      const top = Math.round(r.top - 2);
-      const next: Measured = {
-        top,
-        height: Math.round(r.height + 4),
-        railLeft: Math.round(b.left),
-        railTop: Math.round(b.top),
-        railWidth: Math.round(b.width),
-        fill: fillBeside(b, r.top + r.height / 2),
-      };
-      if (same(was.current, next)) return;
-      was.current = next;
-      setM(next);
-    };
-    measure();
-    // The window beside it paints a frame or two after it opens (a card's
-    // fade, a chat's first paint): read the fill again then.
-    raf = requestAnimationFrame(() => {
-      raf = requestAnimationFrame(measure);
+    const run = () => measure.current();
+    let raf = requestAnimationFrame(() => {
+      raf = requestAnimationFrame(run);
     });
-    window.addEventListener("scroll", measure, { capture: true, passive: true });
-    window.addEventListener("resize", measure);
-    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    window.addEventListener("scroll", run, { capture: true, passive: true });
+    window.addEventListener("resize", run);
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(run);
     ro?.observe(rail);
     return () => {
       cancelAnimationFrame(raf);
       if (mark) ring.removeAttribute("data-attached");
-      window.removeEventListener("scroll", measure, { capture: true });
-      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", run, { capture: true });
+      window.removeEventListener("resize", run);
       ro?.disconnect();
     };
-  });
+  }, [ring, rail, mark]);
+  // The owner re-rendered: the ring may have moved (a re-sort, a card
+  // opening beside it).
+  useLayoutEffect(() => measure.current());
   return ring ? m : null;
 }
 
@@ -170,22 +172,38 @@ export function RailAttachSeam({ rail, ringKey }: { rail: HTMLElement | null; ri
   );
 }
 
-// WHICH RING WINDOW A'S DOCKED CARD HAS ATTACHED (RailPeek publishes it,
-// ClaudeRail draws its tab): one card, so one key.
-let cardTabKey: string | null = null;
+// WHICH RING WINDOW A'S DOCKED CARD HAS ATTACHED, AND IN WHICH RAIL
+// (RailPeek publishes it, that rail's ClaudeRail draws its tab). Every
+// window-A RailPeek mounts — free-pin slots, a split's second rail — so a
+// publish carries its owner: only a non-null key is published, and a
+// release clears the store only while it still holds that owner's key.
+export interface CardTab {
+  key: string;
+  rail: HTMLElement | null;
+  owner: object;
+}
+let cardTab: CardTab | null = null;
 const listeners = new Set<() => void>();
-export function publishCardTab(key: string | null): void {
-  if (cardTabKey === key) return;
-  cardTabKey = key;
+function tell(): void {
   for (const fn of [...listeners]) fn();
 }
-export function useCardTab(): string | null {
+export function publishCardTab(owner: object, key: string, rail: HTMLElement | null): void {
+  if (cardTab && cardTab.owner === owner && cardTab.key === key && cardTab.rail === rail) return;
+  cardTab = { key, rail, owner };
+  tell();
+}
+export function releaseCardTab(owner: object): void {
+  if (cardTab?.owner !== owner) return;
+  cardTab = null;
+  tell();
+}
+export function useCardTab(): CardTab | null {
   return useSyncExternalStore(
     (fn) => {
       listeners.add(fn);
       return () => listeners.delete(fn);
     },
-    () => cardTabKey,
+    () => cardTab,
     () => null,
   );
 }

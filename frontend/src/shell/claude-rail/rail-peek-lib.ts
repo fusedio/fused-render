@@ -231,14 +231,19 @@ export function peekPlacement(anchor: Box, rail: Box, bounds: Box, wish: number 
 
 /** ATTACHED RAIL WINDOWS (`rail_attach_enabled`; RailAttachTab): window A's
  *  docked card flush on the rail — its right border lying on the rail's left
- *  border (`rail.left + 1`), the gap closed. Its top stays where the
- *  placement put it (the list's first ring, 2026-11-06); the open ring's tab
- *  opens its right edge wherever that ring stands. Null when `box` is not
+ *  border (`rail.left + 1`), the gap closed, and its top 2px up, level with
+ *  the first ring's tab (the placement's top is the list's first ring,
+ *  2026-11-06); the open ring's tab opens its right edge wherever that ring
+ *  stands. Null when `box` is not
  *  the plain docked placement beside `rail` (pushed beside another card):
  *  such a card stays where it was put. */
-export function attachBox(box: Box, rail: Box): Box | null {
+export function attachBox(box: Box, rail: Box, row: Box): Box | null {
   if (Math.abs(box.left + box.width - (rail.left - PEEK_GAP)) > 1) return null;
-  return { ...box, left: Math.round(rail.left + 1 - box.width) };
+  // 2px up where the row has room: the top ring's tab starts 2px over the
+  // ring (its wash's box, RailAttachTab `tabBox`), and so does the card —
+  // level tops, the card's top edge running straight on into the tab's.
+  const top = box.top - 2 >= row.top ? box.top - 2 : box.top;
+  return { ...box, left: Math.round(rail.left + 1 - box.width), top };
 }
 
 /** WHERE THE RAIL'S CARD STANDS WITH THE FAVOURITE'S CARD UP (`avoid`, its

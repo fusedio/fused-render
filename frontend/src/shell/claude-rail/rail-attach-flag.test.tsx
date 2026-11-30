@@ -4,13 +4,26 @@
 // mirrored onto <html data-rail-attach>.
 import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
-// The shim's document has no <html>: a stub that keeps the attribute.
+// The shim's <html> is shared by every suite in the process: the attribute
+// methods it lacks are lent to it here and taken back after, never the
+// element itself swapped (it carries `classList` other suites need).
+type Html = { toggleAttribute?: unknown; hasAttribute?: unknown };
+const doc = (globalThis as unknown as { document: { documentElement?: Html } }).document;
+const hadHtml = doc.documentElement !== undefined;
+const html: Html = doc.documentElement ?? (doc.documentElement = {});
+const own = { toggleAttribute: html.toggleAttribute, hasAttribute: html.hasAttribute };
 const attrs = new Set<string>();
-(globalThis as { document: { documentElement?: unknown } }).document.documentElement = {
-  toggleAttribute: (n: string, on: boolean) => void (on ? attrs.add(n) : attrs.delete(n)),
-  hasAttribute: (n: string) => attrs.has(n),
-};
-import { afterEach, beforeEach, expect, test } from "bun:test";
+html.toggleAttribute = (n: string, on: boolean) => void (on ? attrs.add(n) : attrs.delete(n));
+html.hasAttribute = (n: string) => attrs.has(n);
+import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
+afterAll(() => {
+  if (!hadHtml) {
+    delete doc.documentElement;
+    return;
+  }
+  html.toggleAttribute = own.toggleAttribute;
+  html.hasAttribute = own.hasAttribute;
+});
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 const { useRailAttach, useRailAttachAnswer, publishRailAttach, railAttachNow, resetRailAttachFlagForTests } =

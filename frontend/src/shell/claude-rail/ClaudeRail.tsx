@@ -1029,7 +1029,7 @@ export function ClaudeRail({
   // pin where they are — and a ring's click never swaps what a pin shows.
   const freePins = useRailExtras();
   const attachOn = useRailAttach();
-  const cardTabKey = useCardTab();
+  const cardTab = useCardTab();
   const freePinsRef = useRef(freePins);
   freePinsRef.current = freePins;
   /** FREE PINS (many pins, 2026-11-24): every section A pin's word, every
@@ -4561,10 +4561,12 @@ export function ClaudeRail({
   }, [listHosted]);
 
   // ATTACHED RAIL WINDOWS (RailAttachTab; `rail_attach_enabled`): the chat
-  // the OPEN side panel shows has its ring drawn as the panel's tab — while
-  // no window A card stands (that card's ring is RailPeek's tab).
+  // the OPEN side panel shows has its ring drawn as the panel's tab — unless
+  // window A's card stands ATTACHED on this rail (its ring is the tab then);
+  // a card that floats or stands off the rail leaves the panel its tab.
+  const cardTabHere = attachOn && !!cardTab && cardTab.rail === railRef.current;
   const panelTabKey =
-    attachOn && drive && peekKey === null
+    attachOn && drive && !cardTabHere
       ? ([...baseSeats.map((s) => s.pulse), ...favs.map((s) => s.pulse)].find((t) => panelShowsTask(drive.shows, t))?.key ?? null)
       : null;
   return (
@@ -4592,7 +4594,7 @@ export function ClaudeRail({
           children, so the ring paints over its tab. */}
       <RailAttachTab
         rail={railRef.current}
-        ringKey={panelTabKey ?? (attachOn ? cardTabKey : null)}
+        ringKey={panelTabKey ?? (cardTabHere && cardTab ? cardTab.key : null)}
         kind={panelTabKey ? "panel" : "card"}
       />
       {/* THE RAIL'S INNER EDGE IS A SEAM: pulled left it opens the pane at the

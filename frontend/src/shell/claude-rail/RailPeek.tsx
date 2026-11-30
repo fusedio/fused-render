@@ -215,7 +215,7 @@ import { magnetBox, usePusher, useWindowBox, windowPos } from "./rail-move-store
 import { drawnBox, useCardMove, useRailResizing } from "./useCardMove";
 import { useRailExtras } from "./rail-extras-flag";
 import { useRailAttach } from "./rail-attach-flag";
-import { RailAttachSeam, publishCardTab } from "./RailAttachTab";
+import { RailAttachSeam, publishCardTab, releaseCardTab } from "./RailAttachTab";
 import { placeColumn } from "./rail-slots-lib";
 
 /** Where a card's dragged size is kept in the ui-layout document: the
@@ -697,10 +697,11 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
     const at = clampAnchor(anchor.getBoundingClientRect(), scroller ? scroller.getBoundingClientRect() : null);
     // FREE PINS: the two sections' non-pins share the rail's ONE column —
     // above the other, never beside it (rail-slots-lib `placeColumn`).
-    const placed = (freePinsRef.current ? placeColumn : placeClear)(at, rail, row.getBoundingClientRect(), avoid, wishFor(key));
+    const rowBox = row.getBoundingClientRect();
+    const placed = (freePinsRef.current ? placeColumn : placeClear)(at, rail, rowBox, avoid, wishFor(key));
     // ATTACHED RAIL WINDOWS (rail-peek-lib `attachBox`): window A's docked
     // card flush on the rail, its top on the ring's tab.
-    if (placed && attachRef.current && moveWin === "a") return attachBox(placed, rail) ?? placed;
+    if (placed && attachRef.current && moveWin === "a") return attachBox(placed, rail, rowBox) ?? placed;
     return placed;
   };
   // THE CORNER AND EDGE DRAG (header). `resizing` names the held grip while
@@ -1562,14 +1563,18 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
     !!ringBox &&
     !!drawn &&
     Math.abs(drawn.left + drawn.width - (railLeft.current + 1)) <= 1 &&
-    ringBox.top - 2 >= drawn.top &&
-    ringBox.bottom + 2 <= drawn.top + drawn.height;
+    // (a px of rounding either way: the first ring's tab is level with the
+    // card's top, `attachBox`)
+    ringBox.top - 2 >= drawn.top - 1 &&
+    ringBox.bottom + 2 <= drawn.top + drawn.height + 1;
   const tabKey = attached ? viewKey : null;
+  const tabOwner = useRef({});
   useEffect(() => {
-    if (moveWin !== "a") return;
-    publishCardTab(tabKey);
-    return () => publishCardTab(null);
-  }, [tabKey, moveWin]);
+    if (moveWin !== "a" || !tabKey) return;
+    const owner = tabOwner.current;
+    publishCardTab(owner, tabKey, railEl);
+    return () => releaseCardTab(owner);
+  }, [tabKey, moveWin, railEl]);
   return createPortal(
     <>
     <RailAttachSeam rail={railEl} ringKey={attached ? viewKey : null} />
