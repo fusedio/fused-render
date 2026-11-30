@@ -16,6 +16,8 @@ from fused_render.experts import home as hm
 
 NAME_MAX = 80
 ABOUT_MAX = 300
+#: The agents an expert may run on (`Expert.backend`); the first is the default.
+BACKENDS = ("claude", "copilot")
 _LOCK = threading.Lock()
 
 
@@ -27,9 +29,12 @@ class Expert:
     folder: str
     face: dict | None
     home: str
+    #: The agent its sessions run on (`BACKENDS`): the main chat, a breakout and the learning run alike.
+    backend: str = "claude"
 
     def manifest(self) -> dict:
-        return {"id": self.id, "name": self.name, "about": self.about, "folder": self.folder, "face": self.face}
+        return {"id": self.id, "name": self.name, "about": self.about, "folder": self.folder, "face": self.face,
+                "backend": self.backend}
 
 
 class Invalid(ValueError):
@@ -44,8 +49,9 @@ def _load(folder: str) -> Expert | None:
     m = hm.read_json(os.path.join(folder, paths.MANIFEST), None)
     if not isinstance(m, dict) or not m.get("id"):
         return None
+    backend = m.get("backend") if m.get("backend") in BACKENDS else "claude"  # a manifest from before the field
     return Expert(id=m["id"], name=m.get("name") or m["id"], about=m.get("about") or "",
-                      folder=m.get("folder") or "", face=m.get("face") or None, home=folder)
+                      folder=m.get("folder") or "", face=m.get("face") or None, home=folder, backend=backend)
 
 
 def all() -> list[Expert]:  # noqa: A001
@@ -92,15 +98,23 @@ def _clean(fields: dict, own_id: str = "") -> dict:
         if fields["face"] is not None and not isinstance(fields["face"], dict):
             raise Invalid("'face' must be an object")
         out["face"] = fields["face"] or None
+    if "backend" in fields:
+        # Which agent runs its sessions. Only the two harnesses the expert seams are built for (launch.py): a
+        # session needs the services' MCP servers, an appended sentence and the gated tools' cards, which
+        # agent.py hands to Claude (`_claude_argv`) and Copilot (`_copilot_argv`).
+        b = str(fields["backend"] or "claude")
+        if b not in BACKENDS:
+            raise Invalid("An expert runs on Claude or Copilot")
+        out["backend"] = b
     return out
 
 
 def create(name: str, about: str, folder: str = "", face: dict | None = None, *, subject: str = "",
-           skills: dict[str, str] | None = None) -> Expert:
+           skills: dict[str, str] | None = None, backend: str = "claude") -> Expert:
     """A new home with its first commit. `subject` (a charter section) and `skills` (`{name: SKILL.md text}`) are
     the shipped Canvas expert's content."""
     with _LOCK:
-        f = _clean({"name": name, "about": about, "folder": folder, "face": face})
+        f = _clean({"name": name, "about": about, "folder": folder, "face": face, "backend": backend})
         slug = re.sub(r"[^a-z0-9]+", "-", f["name"].lower()).strip("-")[:48] or "expert"
         home, n = os.path.join(paths.root(), slug), 2
         while os.path.exists(home):

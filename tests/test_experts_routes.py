@@ -7,7 +7,7 @@ import urllib.request
 
 import pytest
 
-from fused_render.experts import chat, launch, services, store
+from fused_render.experts import chat, launch, services, show, store, tasks
 
 
 @pytest.fixture(autouse=True)
@@ -31,7 +31,7 @@ def test_create_list_patch_delete(client, tmp_path):
                                                        "folder": str(tmp_path)})
     assert st == 200, row
     sid = row["id"]
-    assert row == {"id": sid, "name": "Canvas", "about": "Fused canvases", "folder": str(tmp_path), "face": None,
+    assert row == {"id": sid, "name": "Canvas", "about": "Fused canvases", "folder": str(tmp_path), "face": None, "backend": "claude",
                    "home": row["home"], "working": False, "created": row["created"], "last": None, "updating": False, "last_update": None,
                    "new": False, "pinned": False}
     assert os.path.isdir(row["home"]) and row["created"] > 0
@@ -45,6 +45,9 @@ def test_create_list_patch_delete(client, tmp_path):
     assert req(client, "POST", f"/api/experts/{sid}/pin", {"pinned": True}) == (200, {"ok": True})
     assert req(client, "GET", "/api/experts")[1][0]["pinned"] is True
     assert req(client, "PATCH", f"/api/experts/{sid}", {"pinned": False})[0] == 400
+    assert req(client, "PATCH", f"/api/experts/{sid}", {"backend": "gemini"})[0] == 400
+    assert req(client, "PATCH", f"/api/experts/{sid}", {"backend": "copilot"})[1]["backend"] == "copilot"
+    assert req(client, "PATCH", f"/api/experts/{sid}", {"backend": "claude"})[1]["backend"] == "claude"
     assert req(client, "POST", f"/api/experts/{sid}/pin", {"pinned": False}) == (200, {"ok": True})
     st, out = req(client, "PATCH", f"/api/experts/{sid}", {"about": "Canvases", "face": {"shape": "circle"}})
     assert st == 200 and out["about"] == "Canvases" and out["face"] == {"shape": "circle"}
@@ -148,3 +151,31 @@ def test_a_send_in_a_home_is_never_queued(client, monkeypatch):
     monkeypatch.setattr(project_queue, "enabled", lambda: True)
     s = make_expert()
     assert req(client, "POST", "/api/tasks/queue/admit", {"project": s.home, "message": "hi"}) == (200, {"run": True})
+
+
+def test_a_copilot_session_s_gated_tools_get_their_card_from_the_server(client, monkeypatch):
+    """A call carrying a run id (a Copilot session's MCP servers, agent._copilot_argv) for a tool the launch spec
+    lists under `ask` goes through `launch.ask_card`: denied, the model reads the refusal and the tool never
+    runs; allowed, it runs. A call without a run id (a Claude session: Claude Code's own ask rule) never asks."""
+    s = make_expert()
+    token = launch.new_token(s.id)
+    asked, calls = [], []
+    monkeypatch.setattr(launch, "ask_card", lambda spec, run_id, tool, args: asked.append((spec.id, run_id, tool, args)) or False)
+    monkeypatch.setattr(tasks, "call", lambda spec, name, args: calls.append(name) or {"content": [], "isError": False})
+    monkeypatch.setattr(show, "call", lambda spec, name, args: calls.append(name) or {"content": [], "isError": False})
+    path = f"/api/experts/{s.id}/expert_tasks/tool"
+    body = {"name": "task_start", "args": {"prompt": "p"}, "token": token, "run_id": "r1"}
+    st, out = req(client, "POST", path, body)
+    assert st == 200 and out["isError"] and out["content"][0]["text"] == launch.DECLINED
+    assert asked == [(s.id, "r1", "mcp__expert_tasks__task_start", {"prompt": "p"})] and calls == []
+    monkeypatch.setattr(launch, "ask_card", lambda spec, run_id, tool, args: True)
+    assert req(client, "POST", path, body)[1]["isError"] is False and calls == ["task_start"]
+    # Not gated: the other task tools; the canvas server's `show`. Gated: `canvas_create`.
+    monkeypatch.setattr(launch, "ask_card", lambda spec, run_id, tool, args: False)
+    assert req(client, "POST", path, dict(body, name="task_list"))[1]["isError"] is False
+    cpath = f"/api/experts/{s.id}/expert_canvas/tool"
+    assert req(client, "POST", cpath, dict(body, name="show"))[1]["isError"] is False
+    assert req(client, "POST", cpath, dict(body, name="canvas_create"))[1]["isError"] is True
+    # No run id: never asked.
+    del body["run_id"]
+    assert req(client, "POST", path, body)[1]["isError"] is False

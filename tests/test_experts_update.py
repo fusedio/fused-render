@@ -117,7 +117,8 @@ def test_a_run_is_a_fresh_session_given_exactly_its_entries(world, tmp_path):
     # In its own working tree of the home, which holds the entries.
     assert (target, mode) == (paths.learn_dir(s.id), "auto") == (tree, "auto") and f"- inbox/{entry['name']}" in prompt
     assert os.path.exists(os.path.join(tree, "inbox", entry["name"])) and paths.spec_of_learn(tree) == s.id
-    assert kw == {"model": "haiku", "effort": "low", "expert": f"{s.id}:update"}
+    assert kw == {"model": "haiku", "effort": "low", "backend": "claude", "expert": f"{s.id}:update"}
+    assert update.READERS["claude"] in prompt  # Claude Code reads the transcripts with subagents
     assert chat.load(s.home)["update"] == {"session": "learn1", "files": [entry["name"]], "lines": {"task1": 2},
                                            "dir": tree}
     with pytest.raises(update.Busy):
@@ -307,3 +308,30 @@ def test_without_git_a_run_works_in_the_home(world, monkeypatch):
     assert tree == s.home == spawns[0][0]
     _end(s, tree)
     assert notes.list(s) == [] and os.listdir(os.path.join(s.home, "inbox-archive")) and os.path.isdir(s.home)
+
+
+def test_a_copilot_expert_learns_on_copilot_and_reads_the_transcripts_itself(world, tmp_path, monkeypatch):
+    """`store.Expert.backend`: the run spawns on the expert's agent; the model is the chat's only when that chat
+    ran on the same agent (a model is one agent's), else the agent's own default (Copilot: an empty model);
+    and the prompt's reader paragraph fits an agent with no subagent tool."""
+    files, spawns = world
+    s = make_expert()
+    store.update(s.id, backend="copilot")
+    s = store.get(s.id)
+    chat.record_start(s.id, "main", "main1")
+    files["task1"] = [_row("user", "Fix it"), _row("assistant", "Fixed.")]
+    update.point(s, "task1", str(tmp_path), "task")
+    tree = _run(s, files)
+    ((target, prompt, mode, kw),) = spawns
+    assert (target, mode) == (tree, "auto")
+    assert kw == {"model": "", "effort": "", "backend": "copilot", "expert": f"{s.id}:update"}
+    assert update.READERS["copilot"] in prompt and "Agent with model haiku" not in prompt
+    _end(s, tree)
+    spawns.clear()
+    # The chat itself on Copilot: its model is kept.
+    agent = SimpleNamespace(_defaults=lambda file, sid: {"model": "gpt-5.4", "effort": "high", "backend": "copilot"})
+    monkeypatch.setattr(claude_spawn, "load_agent", lambda: agent)
+    files["task1"].append(_row("user", "More"))
+    history.turn_ended(str(tmp_path), "task1")
+    _run(s, files)
+    assert spawns[0][3]["model"] == "gpt-5.4" and spawns[0][3]["backend"] == "copilot"

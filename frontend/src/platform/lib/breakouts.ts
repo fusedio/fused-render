@@ -55,6 +55,8 @@ export interface BreakoutExpert {
   id: string;
   name: string;
   home: string;
+  /** The expert's agent (`Expert.backend`); absent reads as Claude. */
+  backend?: string;
 }
 
 export interface BreakoutCard {

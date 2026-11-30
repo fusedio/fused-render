@@ -14,11 +14,12 @@ from fastapi.responses import JSONResponse
 
 from fused_render.server.common import _error, _require_fused
 from fused_render.experts import chat, history, launch, notes, services, show, store, tasks, update
+from fused_render.bots import tasktools
 from fused_render.experts import home as hm
 
 router = APIRouter()
 P = "/api/experts"
-FIELDS = ("name", "about", "folder", "face")
+FIELDS = ("name", "about", "folder", "face", "backend")
 
 
 def _handled(fn):
@@ -83,7 +84,7 @@ def experts_create(body: dict = Body(...), x_fused: str | None = Header(default=
         return guard
     f = _fields(body)
     return _row(store.create(str(f.get("name") or ""), str(f.get("about") or ""), str(f.get("folder") or ""),
-                             f.get("face")))
+                             f.get("face"), backend=str(f.get("backend") or "claude")))
 
 
 @router.patch(P + "/{spec_id}")
@@ -233,6 +234,8 @@ def experts_update(spec_id: str, x_fused: str | None = Header(default=None)):
 
 
 # ------------------------------------------------------- session MCP door ---
+#: The tools that ask the user every time (launch.spec `ask`), by server, as the server-side gate reads them.
+_GATED = {show.SERVER: (show.CREATE,), tasks.SERVER: (tasktools.START,)}
 # `bots/botmcp.py` for one services server of a session (launch.session_servers); after the routes above, so a
 # literal segment such as `changes` wins.
 def _session(spec_id: str, token: str, server: str):
@@ -266,6 +269,12 @@ def experts_session_tool(spec_id: str, server: str, body: dict = Body(...),
     if refused:
         return refused
     name = str(body.get("name") or "")
+    # A Copilot session's MCP servers carry its run id (`agent._copilot_argv`), and its gated tools (the launch
+    # spec's `ask`: a new canvas, a new task) get their card from the server (`launch.ask_card`). A Claude
+    # session sends no run id: Claude Code's own ask rule raised the card before the call reached here.
+    run_id = str(body.get("run_id") or "")
+    if run_id and name in _GATED.get(server, ()) and not launch.ask_card(s, run_id, f"mcp__{server}__{name}", args):
+        return {"content": [{"type": "text", "text": launch.DECLINED}], "isError": True}
     if server == tasks.SERVER:
         return tasks.call(s, name, args)
     return show.call(s, name, args) if server == show.SERVER else services.call(s, server, name, args)

@@ -8,6 +8,7 @@ never run.
 import importlib.util
 import json
 import os
+import pathlib
 import sys
 import types
 
@@ -25,6 +26,7 @@ def agent(tmp_path, monkeypatch):
     spec.loader.exec_module(mod)
     mod.RUNS = str(tmp_path / "runs")
     monkeypatch.setattr(mod, "_claude_bin", lambda: "/bin/claude")
+    monkeypatch.setattr(mod, "_copilot_bin", lambda: "/bin/copilot")
     monkeypatch.setattr(mod, "_origin", lambda: ORIGIN)
     monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "frhome"))
     return mod
@@ -131,6 +133,82 @@ def test_an_update_spec_carries_the_unattended_env(agent, rd):
     assert _after(argv, "--permission-mode") == "auto"
 
 
+# ----------------------------------------------------------------- copilot ---
+# An expert on Copilot (store.Expert.backend): the same spec, folded into `_copilot_argv`'s plugin and mcp.json.
+def _copilot(agent, rd, **kw):
+    args = dict(run_dir=str(rd), pane=False, cli_mode="auto", session_id="", model="", effort="",
+                extra_read_dirs=[], file="/w/experts/canvas")
+    args.update(kw)
+    return agent._copilot_argv(**args)
+
+
+def _agent_md(rd):
+    return (rd / "plugin" / "agents" / "fused.agent.md").read_text()
+
+
+def test_copilot_argv_identical_without_the_spec(agent, rd, monkeypatch):
+    argv = _copilot(agent, rd, file="/work/proj/f.py")
+    body = _agent_md(rd)
+    mcp = (rd / "mcp.json").read_text() if (rd / "mcp.json").exists() else ""
+    monkeypatch.setattr(agent, "_read_run_json", lambda run_dir, name: None)
+    assert _copilot(agent, rd, file="/work/proj/f.py") == argv and _agent_md(rd) == body
+    assert ((rd / "mcp.json").read_text() if (rd / "mcp.json").exists() else "") == mcp
+    assert "expert" not in (json.dumps(argv) + body + mcp).lower()
+
+
+def test_a_copilot_task_gets_the_tools_the_root_and_the_note(agent, rd, tmp_path):
+    root = tmp_path / "experts"
+    root.mkdir()
+    (rd / "experts.on").write_text(json.dumps(dict(TASK, root=str(root), here=["Canvas"])))
+    argv = _copilot(agent, rd, file="/work/proj/f.py")
+    assert _mcp(rd)["fused_render"]["env"]["FUSED_RENDER_EXPERT_ORIGIN"] == ORIGIN
+    assert "expert_services" not in _mcp(rd)  # the task tools, never an expert's own servers
+    assert argv[argv.index(str(root)) - 1] == "--add-dir"  # what a pull points to
+    body = _agent_md(rd)
+    assert "knows one subject: Canvas (Fused canvases); Data. Call fused_render-expert_pull" in body
+    assert body.rstrip().endswith('Before anything else call expert_pull with expert "Canvas".')
+    (rd / "expert.json").write_text(json.dumps(SPEC))  # a spec wins: never both
+    _copilot(agent, rd)
+    assert "FUSED_RENDER_EXPERT_ORIGIN" not in _mcp(rd)["fused_render"]["env"] and "expert_pull" not in _agent_md(rd)
+
+
+def test_copilot_folds_the_spec_into_its_plugin_and_mcp_config(agent, rd):
+    gated = "mcp__expert_canvas__canvas_create"
+    spec = dict(SPEC, ask=[gated], append=f"You are the Canvas expert's main chat; `{gated}` makes a canvas.")
+    (rd / "expert.json").write_text(json.dumps(spec))
+    argv = _copilot(agent, rd)
+    assert _after(argv, "--additional-mcp-config") == "@" + str(rd / "mcp.json")  # even with no pane
+    servers = _mcp(rd)
+    entry = servers["expert_services"]
+    assert entry["args"] == ["botmcp.py"] and entry["deferTools"] == "never" and "alwaysLoad" not in entry
+    assert entry["env"]["FUSED_RENDER_RUN_ID"] == rd.name  # the server raises the gated tools' card in this run
+    assert servers["fused_render"]["command"] != "evil"  # ours wins a collision
+    body = _agent_md(rd)
+    assert body.rstrip().endswith("You are the Canvas expert's main chat; `expert_canvas-canvas_create` makes a canvas.")
+    assert "mcp__" not in body  # every tool spelled as Copilot reaches it (`<server>-<tool>`)
+    assert "--settings" not in argv and "ask" not in json.dumps(argv)  # Copilot has no ask rule: the server's card
+
+
+def test_copilot_update_spec_carries_the_unattended_env(agent, rd):
+    spec = dict(SPEC, kind="update", append="", policy_env={"FUSED_EXPERT_UNATTENDED": "1"})
+    (rd / "expert.json").write_text(json.dumps(spec))
+    _copilot(agent, rd)
+    assert _mcp(rd)["fused_render"]["env"]["FUSED_EXPERT_UNATTENDED"] == "1"
+
+
+def test_copilot_spec_can_hand_over_the_workbench_skills(agent, rd, tmp_path, monkeypatch):
+    wb = tmp_path / "workbench"
+    (wb / "skills" / "canvas-toml").mkdir(parents=True)
+    monkeypatch.setattr(agent, "_workbench_plugin_dir", lambda: str(wb))
+    monkeypatch.setattr(agent, "_skill_plugin_dir", lambda: "")
+    (rd / "expert.json").write_text(json.dumps(SPEC))
+    _copilot(agent, rd)
+    assert not os.path.exists(rd / "plugin" / "skills" / "canvas-toml")
+    (rd / "expert.json").write_text(json.dumps(dict(SPEC, workbench_skills=True)))
+    _copilot(agent, rd)
+    assert os.path.isdir(rd / "plugin" / "skills" / "canvas-toml")
+
+
 # ------------------------------------------------------------------ _start ---
 class _HostProc:
     pid = 4242
@@ -149,7 +227,7 @@ def start(agent, tmp_path, monkeypatch):
     monkeypatch.setattr(agent, "_backend_enabled", lambda b: True)
 
     def go(file, **kw):
-        out = agent._start(file, "hello", kw.pop("session_id", ""), "", "", backend="claude", **kw)
+        out = agent._start(file, "hello", kw.pop("session_id", ""), "", "", backend=kw.pop("backend", "claude"), **kw)
         return out, os.path.join(agent.RUNS, out["run_id"]) if "run_id" in out else ""
     return go
 
@@ -265,3 +343,19 @@ def test_a_turn_end_commits_the_task_unless_the_experts_took_it(agent, monkeypat
     calls = []
     monkeypatch.setattr(agent, "_commit_turn", lambda *a: calls.append(a))
     assert agent._poll("run-1")["done"] and len(calls) == commits
+
+
+def test_an_expert_starts_on_claude_or_copilot_and_nowhere_else(agent, start, modules, tmp_path):
+    _, run_dir = start(str(tmp_path / "proj"), backend="copilot")
+    assert os.path.exists(os.path.join(run_dir, "experts.on"))  # a Copilot task gets the tools too
+    out, run_dir = start(modules.home, expert="canvas:main", backend="copilot")
+    assert "error" not in out, out
+    assert json.load(open(os.path.join(run_dir, "meta.json")))["backend"] == "copilot"
+    assert json.load(open(os.path.join(run_dir, "expert.json")))["kind"] == "main"
+    assert "expert_services" in _mcp(pathlib.Path(run_dir))
+    # Its breakout too: not research-only, not Claude-only (the plain breakout stays Claude's).
+    out, _ = start(modules.home, expert="canvas:breakout", backend="copilot", breakout=True)
+    assert "error" not in out, out
+    assert start(modules.home, breakout=True, backend="copilot")[0]["reason"] == "unsupported"
+    out, _ = start(modules.home, expert="canvas:main", backend="gemini")
+    assert out["reason"] == "unsupported" and "Claude or Copilot" in out["error"]

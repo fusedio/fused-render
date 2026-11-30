@@ -288,7 +288,8 @@ export function Card({
           breakout
           // An expert's breakout floats over the page the user is on: it hears what that page is.
           {...(card.expert ? { extraParams: { expert: `${card.expert.id}:breakout` }, permission: "auto", screenNote: screenContext } : {})}
-          backend="claude"
+          // An expert's breakout runs on the expert's own agent (docs/experts.md §3); the plain one is Claude's.
+          backend={card.expert?.backend || "claude"}
           breakoutContext={card.context}
           {...(card.prompt ? { breakoutPrompt: card.prompt, onBreakoutPromptSent: () => consumeBreakoutPrompt(card.id) } : {})}
           onBreakoutState={onState}

@@ -2264,7 +2264,41 @@ def _plain(text: str) -> dict:
     return {"content": [{"type": "text", "text": text}]}
 
 
+#: What the model reads when the breakout card was denied, or nobody answered.
+EXPERT_BREAKOUT_DECLINED = ("The user did not open a breakout; carry on with the "
+                            "problem yourself.")
+
+
+def _host_allows_all() -> bool:
+    """Whether the host that answers permissions itself (`--no-approve`) has
+    its agent's allow-everything switch on (copilot_host `ALLOW_ALL_FILE`),
+    so a tool call raises no card of the host's own. Off, or unknown, the
+    host's card already asked."""
+    try:
+        with open(os.path.join(os.path.dirname(PERM_DIR), "allow_all.json"),
+                  encoding="utf-8") as fh:
+            return json.load(fh).get("on") is True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def _handle_expert(name: str, args: dict) -> dict:
+    if name == "expert_breakout" and NO_APPROVE and _host_allows_all():
+        # On Claude the breakout's ask rule raised the user's card before this
+        # call (`_handle_approve`); a host that answers permissions itself
+        # (`--no-approve`: Copilot) has no ask rule, and in Auto asks
+        # nothing, so the card is raised HERE, the same file the page draws
+        # as any card, and the offer goes to the server only on an allow. In
+        # any other mode Copilot asked for this very call through the host's
+        # own card (`_host_allows_all`), and a second card would ask twice.
+        req_id = _request_id()
+        _write_atomic(os.path.join(PERM_DIR, req_id + ".req.json"), {
+            "id": req_id, "tool": EXPERT_BREAKOUT, "input": dict(args),
+            "tool_use_id": "", "created_at": time.time()})
+        key = _register_inflight(req_id)
+        _post_card_raised(req_id)
+        if _await_approval(req_id, key).get("decision") != "allow":
+            return _plain(EXPERT_BREAKOUT_DECLINED)
     try:
         status, payload = _server_http(_expert_origin(), "POST",
                                        "/api/experts/tools/" + name.split("_", 1)[1],

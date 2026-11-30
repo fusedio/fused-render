@@ -12,6 +12,9 @@ export interface Expert {
   folder: string;
   face: Record<string, unknown> | null;
   home: string;
+  /** The agent its sessions run on ("claude" | "copilot"; experts/store.py BACKENDS): the main chat, a
+   *  breakout and the learning run alike. */
+  backend: string;
   working: boolean;
   /** When it was made (epoch seconds; 0 unknown): its place in the Bots list until it has a chat. */
   created: number;

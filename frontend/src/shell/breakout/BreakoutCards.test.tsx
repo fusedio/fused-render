@@ -114,6 +114,11 @@ test("an expert breakout names the expert and runs in its home", () => {
   expect(seen["breakout"]).toBe(true);
   expect(seen["extraParams"]).toEqual({ expert: "canvas:breakout" });
   expect(seen["permission"]).toBe("auto"); // the freest mode, as a default the pill can change
+  expect(seen["backend"]).toBe("claude"); // an expert that names no agent is Claude's
+  act(() => {
+    r.update(<Card card={{ ...(card as object), expert: { ...expert, backend: "copilot" } } as never} index={0} mount={Spy as never} />);
+  });
+  expect(seen["backend"]).toBe("copilot"); // on the expert's own agent (docs/experts.md §3)
 });
 
 // A mount that reports a fixed breakout state once.

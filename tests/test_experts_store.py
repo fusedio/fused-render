@@ -21,7 +21,7 @@ def test_create_lays_out_an_ordinary_claude_code_project():
     assert json.load(open(os.path.join(h, ".claude", "settings.json"))) == {"autoMemoryEnabled": False}
     assert os.path.isdir(os.path.join(h, "inbox")) and os.path.isdir(os.path.join(h, ".claude", "skills"))
     assert json.load(open(os.path.join(h, "expert.json"))) == {
-        "id": s.id, "name": "Canvas", "about": "Fused canvases", "folder": "", "face": None}
+        "id": s.id, "name": "Canvas", "about": "Fused canvases", "folder": "", "face": None, "backend": "claude"}
     log = subprocess.run(["git", "-C", h, "log", "--format=%s"], capture_output=True, text=True).stdout
     assert log.split() == ["Created"]
 
@@ -118,3 +118,22 @@ def test_seed_leaves_a_name_the_user_took(monkeypatch, tmp_path):
     assert {s.name for s in store.all()} == {"Canvas", "Data"}
     seed.seed()  # marked done: no retry
     assert len(store.all()) == 2
+
+
+def test_the_agent_is_claude_unless_set_and_only_the_two_the_seams_serve():
+    """`backend` (docs/experts.md §3): the manifest carries it, a manifest from before the field reads as
+    Claude, and only Claude and Copilot are accepted (agent.py folds the launch spec into those two argvs)."""
+    s = make_expert()
+    assert s.backend == "claude" and store.get(s.id).backend == "claude"
+    store.update(s.id, backend="copilot")
+    assert store.get(s.id).backend == "copilot"
+    assert json.load(open(os.path.join(s.home, "expert.json")))["backend"] == "copilot"
+    with pytest.raises(store.Invalid):
+        store.update(s.id, backend="gemini")
+    c = store.create("Other", "x", backend="copilot")
+    assert c.backend == "copilot"
+    m = json.load(open(os.path.join(s.home, "expert.json")))
+    del m["backend"]
+    json.dump(m, open(os.path.join(s.home, "expert.json"), "w"))
+    paths._reset()
+    assert store.get(s.id).backend == "claude"
