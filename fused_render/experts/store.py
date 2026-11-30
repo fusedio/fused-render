@@ -18,6 +18,20 @@ NAME_MAX = 80
 ABOUT_MAX = 300
 #: The agents an expert may run on (`Expert.backend`); the first is the default.
 BACKENDS = ("claude", "copilot")
+
+
+def run_backend(backend: str) -> str:
+    """The agent a NEW session of an expert set to `backend` starts on: `backend` while it is switched on in
+    Preferences, else the next of `BACKENDS` that is, so an expert keeps working when its agent is turned off.
+    Decided at each start and never written to the manifest: the expert is back on its own agent once that is on
+    again. With neither on (only agents no expert can run on are) it stays `backend`, and the start says it is
+    off."""
+    from fused_render.agent_backends import registry
+
+    backend = backend if backend in BACKENDS else BACKENDS[0]
+    if registry.is_enabled(backend):
+        return backend
+    return next((b for b in BACKENDS if registry.is_enabled(b)), backend)
 _LOCK = threading.Lock()
 
 

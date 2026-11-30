@@ -126,7 +126,16 @@ expert breakout card (`BreakoutCards.tsx`, the `BreakoutExpert.backend` the pick
 already going stays on the agent it started on (a resume is the session's own backend, invariant 8 of
 docs/COPILOT_BACKEND.md), so switching an expert moves its next fresh chat, breakouts and learning runs. The
 expert dialog offers the picker once Copilot is on in Preferences (`EXPERT_AGENTS`; an expert on an agent that
-is off keeps it listed and the dialog says so). Only those two: the launch spec needs an argv builder that folds
+is off keeps it listed and the dialog says so).
+
+**Its agent turned off.** A new session then starts on the next expert-capable agent that is on
+(`store.run_backend`, the page's `useExpertAgent`: `BACKENDS` in order), decided at each start and never written
+to the manifest, so the expert is back on its own agent once that is on again. `update.start` resolves it for
+the learning run, `ExpertChat.tsx` for the main chat, and a breakout card when it mounts (kept for that card).
+The main chat going on the agent that is off cannot be resumed, so `GET …/chat` answers no `session_id` for it
+(nothing live in the home, and a fallback on); the next message starts a fresh chat on the fallback and
+`chat.record_start` folds the old one. Nothing is folded before that message: the agent back on first, the chat
+is as it was. With neither agent on, the start is refused as off, as before. Only those two: the launch spec needs an argv builder that folds
 it in, and only `_claude_argv` and `_copilot_argv` do.
 
 On Copilot the spec lands the same way with four differences (docs/COPILOT_BACKEND.md for the harness):
