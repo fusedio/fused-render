@@ -1701,7 +1701,7 @@ def test_canvas_shot_slow_fallback_defaults_off_toggles_and_rejects_junk(tmp_pat
 
 
 def test_rail_extras_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
-    """The rail's extras (mode doors, the expandable rail, free pins): one
+    """The rail's extras (mode doors, free pins): one
     switch, same opt-in idiom — only a stored `true` is on."""
     client, home = _client(tmp_path, monkeypatch)
     assert client.get("/api/prefs").json()["rail_extras"] == {"enabled": False}
@@ -1720,30 +1720,24 @@ def test_rail_extras_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch
     assert prefs_mod.rail_extras_enabled() is False
 
 
-def test_left_rail_peek_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
-    """Left sidebar preview (the collapsed left rail's hover cards): the same
-    opt-in idiom as Rail extras — only a stored `true` is on — and a switch of
-    its own (Rail extras on does not turn it on)."""
+def test_left_rail_peek_is_off_for_everybody(tmp_path, monkeypatch):
+    """Left sidebar preview is turned off and hidden (owner, 2026-11-30): a
+    stored `true` — left from when it was a switch — is ignored, and the
+    payload says off. The PUT key is kept (still type-checked) but cannot
+    turn it on."""
     client, home = _client(tmp_path, monkeypatch)
-    assert client.get("/api/prefs").json()["left_rail_peek"] == {"enabled": False}
-    client.put("/api/prefs", json={"rail_extras_enabled": True}, headers=FUSED)
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "prefs.json").write_text(json.dumps({"left_rail_peek_enabled": True}),
+                                     encoding="utf-8")
+    assert prefs_mod.left_rail_peek_enabled() is False
     assert client.get("/api/prefs").json()["left_rail_peek"] == {"enabled": False}
     body = client.put("/api/prefs", json={"left_rail_peek_enabled": True},
                       headers=FUSED).json()
-    assert body["left_rail_peek"]["enabled"] is True
-    stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
-    assert stored["left_rail_peek_enabled"] is True
-    assert prefs_mod.left_rail_peek_enabled() is True
-    off = client.put("/api/prefs", json={"left_rail_peek_enabled": False},
-                     headers=FUSED).json()
-    assert off["left_rail_peek"]["enabled"] is False
+    assert body["left_rail_peek"]["enabled"] is False
     bad = client.put("/api/prefs", json={"left_rail_peek_enabled": "yes"},
                      headers=FUSED)
     assert bad.status_code == 400
     assert "left_rail_peek_enabled" in bad.json()["error"]
-    (home / "prefs.json").write_text(json.dumps({"left_rail_peek_enabled": 1}),
-                                     encoding="utf-8")
-    assert prefs_mod.left_rail_peek_enabled() is False
 
 
 def test_workspace_tabs_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
@@ -1770,6 +1764,27 @@ def test_workspace_tabs_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypa
                                      encoding="utf-8")
     assert prefs_mod.workspace_tabs_enabled() is False
     assert client.get("/api/config").json()["workspace_tabs_enabled"] is False
+
+
+def test_rail_section_cap_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
+    """A workspace rail's three slots a section: same opt-in idiom — only a
+    stored `true` is on — and /api/config carries it with the tabs flag."""
+    client, home = _client(tmp_path, monkeypatch)
+    assert client.get("/api/prefs").json()["rail_section_cap"] == {"enabled": False}
+    body = client.put("/api/prefs", json={"rail_section_cap_enabled": True},
+                      headers=FUSED).json()
+    assert body["rail_section_cap"]["enabled"] is True
+    stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
+    assert stored["rail_section_cap_enabled"] is True
+    assert prefs_mod.rail_section_cap_enabled() is True
+    assert client.get("/api/config").json()["rail_section_cap_enabled"] is True
+    bad = client.put("/api/prefs", json={"rail_section_cap_enabled": "yes"},
+                     headers=FUSED)
+    assert bad.status_code == 400
+    assert "rail_section_cap_enabled" in bad.json()["error"]
+    (home / "prefs.json").write_text(json.dumps({"rail_section_cap_enabled": 1}),
+                                     encoding="utf-8")
+    assert prefs_mod.rail_section_cap_enabled() is False
 
 
 def test_retired_rail_extras_and_task_icons_switches_are_ignored(tmp_path, monkeypatch):

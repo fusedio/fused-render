@@ -8,6 +8,7 @@ import {
   appPathFromPath,
   currentApps,
   isUnderDir,
+  lastUsed,
 } from "./current-apps-lib";
 
 function entry(path: string, kind: CurrentAppEntry["kind"] = "workspace"): CurrentAppEntry {
@@ -189,5 +190,16 @@ describe("CurrentAppsSection's running projects", () => {
   it("counts needs_attention as live, via the same inFlight helper tasks-lib uses", () => {
     expect(SECTION).toContain("inFlight(statusColumn(r.status))");
     expect(SECTION).not.toContain('r.status === "in_progress"');
+  });
+});
+
+describe("lastUsed", () => {
+  it("the later of the last open and the newest task activity", () => {
+    expect(lastUsed({ opened_at: 50, active_at: 20, added_at: 5 })).toBe(50);
+    expect(lastUsed({ opened_at: 10, active_at: 90, added_at: 5 })).toBe(90);
+  });
+  it("neither known: when it was added, else nothing", () => {
+    expect(lastUsed({ opened_at: 0, active_at: 0, added_at: 5 })).toBe(5);
+    expect(lastUsed({ opened_at: null, added_at: null })).toBe(null);
   });
 });

@@ -306,12 +306,10 @@ export function DoorCard({
   boxRef.current = box;
   const [shownOn, setShownOn] = useState(false);
   const row = useMemo(() => rowOf(rail), [rail]);
-  // THE EXPANDABLE RAIL (rail-width-watch; Rail extras, the free pins' own
-  // switch): its edge moves with no window resize and no row reshaping — the
-  // card follows it too.
-  // …and the LEFT sidebar's edge moves the same way (collapsed ↔ expanded,
-  // its width dragged): a left card always follows it.
-  const followRailWidth = left || freePins;
+  // THE LEFT sidebar's edge moves with no window resize and no row reshaping
+  // (collapsed ↔ expanded, its width dragged; rail-width-watch): a left card
+  // follows it. The Claude rail's width never moves.
+  const followRailWidth = left;
   const railLeft = useRef(0);
   const door = store.doorOf(rail);
   // A LEFT card that FLOATS stands with no rail beside it (the sidebar

@@ -1660,3 +1660,89 @@ describe("an S3 address typed into the home box (canvases flag on)", () => {
     box.unmount();
   });
 });
+
+describe("lead rows (the New tab page's Switch to tab): first in the one keyboard list", () => {
+  function mountWithLead(keys: string[], picks: string[]) {
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(
+        createElement(FilesSearch, {
+          home: HOME,
+          initialQuery: "",
+          indexScan: null,
+          onActiveChange: () => {},
+          onScanRequested: () => {},
+          lead: {
+            keys,
+            onPick: (key: string) => picks.push(key),
+            render: ({ listId, activeKey, idOf }) =>
+              createElement(
+                "ul",
+                { id: listId, role: "listbox" },
+                keys.map((k) =>
+                  createElement("li", { key: k, id: idOf(k), className: "lead-row" + (activeKey === k ? " is-active" : "") }, k),
+                ),
+              ),
+          },
+        }),
+      );
+    });
+    mounted.push(renderer);
+    return {
+      renderer,
+      input: () => renderer.root.findByProps({ className: "files-search-input" }),
+    };
+  }
+  const activeLead = (box: { renderer: ReactTestRenderer }) =>
+    box.renderer.root.findAll((n) => n.type === "li" && String(n.props.className).includes("lead-row is-active")).map((n) => n.props.id);
+
+  test("drawn only while a query is typed, the first one pre-selected; Enter picks it", async () => {
+    const picks: string[] = [];
+    const box = mountWithLead(["t1", "t2"], picks);
+    expect(activeLead(box)).toEqual([]);
+    await type(box, "readme");
+    await flush(() => rankCalls[0].resolve(answer({ hits: [hit("readme.md")], total: 1 })));
+    expect(activeLead(box)).toEqual(["fh-lead-0"]);
+    expect(box.input().props["aria-activedescendant"]).toBe("fh-lead-0");
+    expect(box.input().props["aria-controls"]).toBe("fh-lead-list fh-result-list");
+    // No file row is active while a lead row is.
+    expect(findByClass(box, "fh-result").filter((n) => String((n as { props: { className: string } }).props.className).includes("is-active"))).toHaveLength(0);
+    await pressEnter(box);
+    expect(picks).toEqual(["t1"]);
+    expect(navPushes).toHaveLength(0);
+  });
+
+  test("↓ walks the lead rows, then the results; Enter on a lead row picks it, on a file opens it", async () => {
+    const picks: string[] = [];
+    const box = mountWithLead(["t1", "t2"], picks);
+    await type(box, "readme");
+    await flush(() => rankCalls[0].resolve(answer({ hits: [hit("readme.md")], total: 1 })));
+    await pressArrow(box, "down");
+    expect(box.input().props["aria-activedescendant"]).toBe("fh-lead-1");
+    await pressEnter(box);
+    expect(picks).toEqual(["t2"]);
+    await pressArrow(box, "down");
+    expect(activeLead(box)).toEqual([]);
+    expect(box.input().props["aria-activedescendant"]).toBe("fh-row-0");
+    await pressEnter(box);
+    expect(picks).toEqual(["t2"]);
+    expect(navPushes).toHaveLength(1);
+    await pressArrow(box, "up");
+    expect(box.input().props["aria-activedescendant"]).toBe("fh-lead-1");
+  });
+
+  test("a one-character query (no result list yet) still walks the lead rows", async () => {
+    const picks: string[] = [];
+    const box = mountWithLead(["t1", "t2"], picks);
+    await type(box, "r");
+    expect(box.input().props["aria-activedescendant"]).toBe("fh-lead-0");
+    // No result list under the threshold: the box controls the lead list alone.
+    expect(box.input().props["aria-controls"]).toBe("fh-lead-list");
+    await pressArrow(box, "down");
+    expect(box.input().props["aria-activedescendant"]).toBe("fh-lead-1");
+    await pressArrow(box, "down");
+    expect(box.input().props["aria-activedescendant"]).toBe("fh-lead-0");
+    await pressEnter(box);
+    expect(picks).toEqual(["t1"]);
+  });
+});

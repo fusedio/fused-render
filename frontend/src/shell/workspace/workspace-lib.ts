@@ -18,6 +18,9 @@ import type { RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import type { WorkbenchEnv } from "@apps/canvases/api";
 
 export const HOME_URL = "/home";
+/** A NEW TAB's page (SPEC §56 WS-44): the search a tab opened by the strip's
+ *  + (or ⌘T) shows until something is picked in it. */
+export const NEW_TAB_URL = "/new-tab";
 export const TABS_PARAM = "_tabs";
 export const RIGHT_PARAM = "_right";
 
@@ -99,6 +102,7 @@ const SHELL_ROUTES = new Set([
   "/claude-md",
   "/skills",
   "/install",
+  "/new-tab",
 ]);
 const SHELL_ROUTE_PREFIXES = [
   "/apps/",
@@ -203,6 +207,11 @@ export function normalizeOpenUrl(raw: string, base: string): NormalizedUrl | nul
   } catch {
     return null;
   }
+}
+
+/** Is `url` a new tab's page (WS-44)? */
+export function isNewTabUrl(url: string): boolean {
+  return splitUrl(url).path === NEW_TAB_URL;
 }
 
 /** What an open does (SPEC §56 WS-5). */
@@ -419,6 +428,7 @@ export type TabKind =
   | "tasks"
   | "bots"
   | "settings"
+  | "newtab"
   | "page";
 
 // The shell's own pages, by path: the name the page titles itself with (App's
@@ -441,6 +451,7 @@ const ROUTES: readonly (readonly [string, string, TabKind])[] = [
   ["/tasks", "Tasks", "tasks"],
   ["/bots", "Bots", "bots"],
   ["/bots/", "Bots", "bots"],
+  [NEW_TAB_URL, "New tab", "newtab"],
 ];
 
 function routeOf(path: string): readonly [string, string, TabKind] | undefined {
@@ -529,7 +540,10 @@ export function readFrameLoc(frame: { contentWindow: Window | null } | null | un
 
 /** What the right panel shows — the host URL's `_right`, decoded. */
 export type RightView =
-  | { kind: "tasks"; peek: string | null }
+  /** `projects`: the Tasks page SEEDED — its Project view, filtered to these
+   *  folders (a workspace rail's count item, tasks-peek-store `TasksSeed`;
+   *  owner, 2026-11-30). Absent: the reader's own view and filters. */
+  | { kind: "tasks"; peek: string | null; projects?: string[] }
   | { kind: "bots"; url: string }
   | { kind: "chat"; file: string; query: string }
   | { kind: "git"; path: string }
@@ -539,6 +553,13 @@ export type RightView =
 /** The chat params a chat door may carry into the panel: the ones that name
  *  WHICH conversation (and how to open it), never the page's own. */
 export const CHAT_DOOR_PARAMS = ["session_id", "queued", "backend", "run", "msg"] as const;
+
+/** An absolute folder path (a drive letter's, on Windows): what a seeded
+ *  Tasks view's project is (claude-rail-lib `isAbsoluteDir`, restated here so
+ *  this module keeps no runtime tie to the rail's). */
+function isAbsoluteDir(dir: string): boolean {
+  return /^(\/|[A-Za-z]:[\\/])/.test(dir);
+}
 
 function decodeArg(s: string): string | null {
   try {
@@ -566,9 +587,15 @@ export function parseRight(raw: string | null | undefined): RightView | null {
   if (args.some((a) => a === null)) return null;
   const a = args as string[];
   switch (parts[0]) {
-    case "tasks":
-      if (a.length > 1) return null;
-      return { kind: "tasks", peek: a[0] ? a[0] : null };
+    case "tasks": {
+      // `tasks`, `tasks:<peek>`, or — seeded — `tasks:<peek or empty>:<folder>…`.
+      // A folder is an absolute path (a drive letter's, on Windows).
+      const projects = a.slice(1);
+      if (projects.some((p) => !isAbsoluteDir(p))) return null;
+      return projects.length
+        ? { kind: "tasks", peek: a[0] ? a[0] : null, projects }
+        : { kind: "tasks", peek: a[0] ? a[0] : null };
+    }
     case "bots": {
       if (a.length > 1) return null;
       const url = a[0] || "/bots";
@@ -592,6 +619,7 @@ export function encodeRight(view: RightView): string {
   const e = encodeURIComponent;
   switch (view.kind) {
     case "tasks":
+      if (view.projects?.length) return "tasks:" + e(view.peek ?? "") + ":" + view.projects.map(e).join(":");
       return view.peek ? "tasks:" + e(view.peek) : "tasks";
     case "bots":
       return view.url === "/bots" ? "bots" : "bots:" + e(view.url);
@@ -801,7 +829,15 @@ export function classifyNav(url: string): NavPlace {
     if (side === "git") return { side: "right", view: { kind: "git", path: fsPath } };
     return { side: "left" };
   }
-  if (path === "/tasks") return { side: "right", view: { kind: "tasks", peek: params.get("peek") || null } };
+  if (path === "/tasks") {
+    // `?project=` (one per folder): the seeded page a count item's card
+    // opens (tasks-peek-store `tasksSeedUrl`).
+    // …absolute folders only, as `parseRight` reads them back: any other
+    // value would write a `_right` the next load calls junk.
+    const projects = params.getAll("project").filter(isAbsoluteDir);
+    const peek = params.get("peek") || null;
+    return { side: "right", view: projects.length ? { kind: "tasks", peek, projects } : { kind: "tasks", peek } };
+  }
   if (isBotsUrl(path)) return { side: "right", view: { kind: "bots", url: joinUrl({ path, query, hash: "" }) } };
   if (path.startsWith("/canvases/") && path.split("/").filter(Boolean).length === 3) {
     const sid = params.get("session_id");
@@ -1015,4 +1051,19 @@ export function wheelScroll(deltaX: number, deltaY: number, deltaMode: number, o
   if (!overflows || deltaY === 0 || Math.abs(deltaY) <= Math.abs(deltaX)) return 0;
   const unit = deltaMode === 1 ? 32 : deltaMode === 2 ? 240 : 1;
   return deltaY * unit;
+}
+
+// ---- a new tab's "Switch to tab" rows (NewTab, WS-44) -------------------------
+
+/** The open tabs a new tab's query names, in strip order: every word of the
+ *  query in the tab's label (what the strip shows), case aside. Not another
+ *  new tab (nothing to switch to there); an empty query names none. */
+export function matchOpenTabs<T extends { label: string; url: string }>(tabs: readonly T[], query: string): T[] {
+  const words = query.trim().toLowerCase().split(/\s+/).filter((w) => w.length > 0);
+  if (!words.length) return [];
+  return tabs.filter((t) => {
+    if (isNewTabUrl(t.url)) return false;
+    const label = t.label.toLowerCase();
+    return words.every((w) => label.includes(w));
+  });
 }

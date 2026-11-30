@@ -7,9 +7,15 @@
 // their width and the strip scrolls sideways — by a ‹ and a › that stand at
 // its ends while it overflows, by the mouse wheel (turned up-down, it has only
 // sideways to go), by a trackpad's own swipe, and by the keyboard's arrows.
+//
+// THE + (owner, 2026-11-29: "follow what Notion does"; SPEC §56 WS-44): a new
+// tab, right after the last tab — and while the strip overflows, pinned
+// beside the › at the bar's right end, never scrolled away. The host opens
+// it (`onNew`); ⌘T does the same (workspace-bridge).
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { AppWindow, Bot, ChevronLeft, ChevronRight, FileText, Folder, ListTodo, Settings, Store, X } from "lucide-react";
+import { AppWindow, Bot, ChevronLeft, ChevronRight, FileText, Folder, ListTodo, Plus, Search, Settings, Store, X } from "lucide-react";
 import { CanvasGlyph } from "@apps/canvases/glyph";
+import { chordLabel, MOD_LABEL } from "@platform/lib/platform";
 import { stripOverflow, stripPage, wheelScroll, type TabKind } from "./workspace-lib";
 
 const SVG = {
@@ -56,6 +62,7 @@ const KIND_ICON: Record<TabKind, ReactNode> = {
   tasks: <ListTodo {...LUCIDE} />,
   bots: <Bot {...LUCIDE} />,
   settings: <Settings {...LUCIDE} />,
+  newtab: <Search {...LUCIDE} />,
   page: <FileText {...LUCIDE} />,
 };
 
@@ -74,8 +81,9 @@ export interface StripTab {
 }
 
 // A page icon that fails to load falls back to the kind's glyph rather than a
-// broken image; remembered per href so a re-render does not retry it.
-function TabIcon({ tab }: { tab: StripTab }) {
+// broken image; remembered per href so a re-render does not retry it. A new
+// tab's page draws its "Switch to tab" rows with it too.
+export function TabIcon({ tab }: { tab: Pick<StripTab, "kind" | "icon" | "home"> }) {
   const [broken, setBroken] = useState<string | null>(null);
   if (tab.home || !tab.icon || broken === tab.icon) return <>{KIND_ICON[tab.home ? "home" : tab.kind]}</>;
   const src = tab.icon;
@@ -86,10 +94,12 @@ export default function TabStrip({
   tabs,
   onSelect,
   onClose,
+  onNew,
 }: {
   tabs: StripTab[];
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
+  onNew: () => void;
 }) {
   const strip = useRef<HTMLDivElement | null>(null);
   const tabEls = useRef(new Map<string, HTMLDivElement>()).current;
@@ -262,6 +272,18 @@ export default function TabStrip({
         </div>
       ))}
       </div>
+      {/* Outside the scroller, so it never scrolls away; a pointer target
+          like the arrows (the keyboard has ⌘T). */}
+      <button
+        type="button"
+        className="ws-strip-new"
+        tabIndex={-1}
+        aria-label="New tab"
+        title={`New tab (${chordLabel([MOD_LABEL, "T"])})`}
+        onClick={onNew}
+      >
+        <Plus size={14} strokeWidth={2} aria-hidden="true" />
+      </button>
       {over && arrow(1, over.right)}
     </div>
   );

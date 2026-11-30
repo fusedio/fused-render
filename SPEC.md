@@ -13601,11 +13601,35 @@ nothing here exists and nothing changes.
 - **WS-27 Every tab's chats on the rail.** The rail's list holds the chats of
   every open tab's place. Top: the active tab's own, full strength — its
   narrow place's when it has one (the selected node's, the open file's),
-  else its whole place's. Then the hairline and ONE faded group: the active
-  tab's remaining rows (the rest of its canvas or folder), then every other
-  tab's in strip order, each group in the List's order. A chat is listed
-  once, in the highest group it belongs to. A tab with no place adds
-  nothing; an active tab with none leaves every row faded, no hairline. A
+  else its whole place's — then, with NO hairline, the active tab's
+  remaining rows (the rest of its canvas or folder), faded. Then the
+  hairline and every other tab's rows, faded, as ONE list in the List's
+  order (status, then recency), whatever tab each is from (Akshil,
+  2026-11-30; it was tab by tab in strip order, under one hairline that
+  stood above the active tab's faded rest). A ring's hover row says the
+  chat's own folder or canvas before its title, as the task head's place
+  pill (on every rail). THREE SLOTS A SECTION (Akshil,
+  2026-11-30; behind its own flag `rail_section_cap_enabled`, Settings ›
+  Experimental flags › "Rail: three tasks per section", drawn only while
+  tabs are on, default off, read once per load through `/api/config` so
+  the switch reloads the window; off, the list is every task of every tab
+  as above): each of the two sections draws at most three slots — up to
+  three tasks as they are; with four or more, the first two and a COUNT
+  ITEM for the rest ("2+" … capped "9+"), faded in the other tabs'
+  section. The count item is a door to the Tasks page with the Tasks
+  door's own rules (hover previews the Tasks card, a press pins it; beside
+  the open panel a press opens the panel's Tasks) — SEEDED: the Project
+  view, filtered to the section's folders (the active tab's one; every
+  other tab's folder or canvas folder). The seed is temporary: the reader's
+  saved view and filters are never written, the Tasks door opens the page
+  unseeded, and the card's Open carries the seed to the panel
+  (`_right=tasks:<peek>:<folder>…`, `/tasks?view=project&project=…`). A
+  page's own rail (no workspace) is not capped. With the flag on, every
+  door of the rail (Tasks, Bots, +, Git, the mode doors, the count items,
+  the bot faces) says its name in the task rings' hover row panel instead
+  of the app's small tooltip. A chat is listed once, in the highest group it belongs to. A tab with no place adds
+  nothing; an active tab with no task of its own still gets the
+  hairline, above the other tabs' rows (right under the +). A
   tab that has not published (not loaded since a reload) counts by the
   place its page LAST published — the host remembers it in the history
   entry (`wsPlaces`), since a URL alone cannot tell a folder from a file —
@@ -13687,7 +13711,9 @@ nothing here exists and nothing changes.
   search box when the row's click brings it up.
 - **WS-40 No Back in the panel.** A chat in the panel has no back arrow: its
   × hides the panel, and the rail's + shows the folder's chats. A task picked
-  in a narrow Tasks view has one × that returns to the list. Its head is the
+  in a narrow Tasks view has one × that hides the panel too; the rail's Tasks
+  door (lit while the panel shows Tasks) pressed again over an open task
+  returns to the list, as does a count item over its own view. Its head is the
   Tasks page's two-line head. The + card has no pin beside the panel, by
   button or by a drag of its head.
 - **WS-42 Shift on a left card.** While a left card is up in a host,
@@ -13728,6 +13754,43 @@ nothing here exists and nothing changes.
   own canvas tab: its view ask (`focus=`, the node) rides along and the
   chat's `session_id` is dropped (a canvas URL with one is a panel chat
   door), so the canvas tab fits, or selects and zooms to the node.
+- **WS-44 New tab (D1516).** A + stands right after the last tab (icon
+  only, "New tab (⌘T)"); while the strip overflows it stays at the bar's
+  right end beside the ›, never scrolled away. A click, or ⌘T with the
+  keyboard anywhere in the window (the host or any of its frames), opens a
+  new tab at the end and shows it — a history entry like any open, never
+  matched to an open tab, so several may stand at once. Its page is
+  `/new-tab` ("New tab", the search icon): the Home card's file search, its
+  box focused. With the box empty, one centred column under it: QUICK LINKS
+  in one row, fixed order, wrapping on a narrow tab — Home, the home folder
+  (labelled with its name, the explorer there), Canvases (only where the
+  Canvases section is on) and New chat with Claude (what the rail's + opens:
+  the Claude home in the panel, the Fused folder's, since a new tab has no
+  place); then SECTIONS BY KIND, each drawn only when it has rows, at most
+  five: Projects and Canvases (the sidebar's desk as RECENTS: last used
+  first — the later of its last open and its newest task activity — with
+  that time; a row opened from here is stamped opened, as the sidebar's row
+  does), Favourites (the
+  bookmarks in the sidebar's order, no time; a missing one left out) and
+  Recent files (Home's recents, newest first, with when each was opened).
+  A row is its kind's icon (an app's own icon, a favourite's emoji), the
+  name and, at the right end, its place as a pill (the folder it sits in,
+  spelled with `~`; a canvas's environment — the sidebar's canvas tag) and
+  then the time, on one line, truncated. The keyboard's row wears a grey
+  wash and hairline, not the accent. While a query is typed, Shift+click on
+  a result, or Shift+Enter on the result the keys are on, opens it in a new
+  tab (the typed-address "Open" row and a Switch to tab row are not asked).
+  Canvases and Recent files head their section with "All" (the Canvases
+  page; the explorer's Recents). Last, a line of key hints. A click or
+  Enter opens here; Shift (WS-5) opens a new tab and keeps this one; ↑↓
+  walk the links and rows (and the "All" links) as one list from the box,
+  one tab stop, ↑ from the first and Esc back to the box. While a query is typed, the
+  open tabs whose label holds every word of it are listed above the results
+  with "Switch to tab": picking one shows that tab and closes the new tab,
+  one history step; the links, sections and hints are hidden until the box
+  is cleared. A result or a row loads in the new tab itself, whose own Back
+  returns to the search. It closes like any tab. Outside a
+  workspace tab `/new-tab` is Home. Off, there is no + and ⌘T is untouched.
 - **WS-45 Shift on the canvas doors.** In a host, Shift+click (or
   Shift+Enter) on the sidebar's "+ Canvas" row, expanded or collapsed, opens
   the Canvases page in a new tab by WS-5; on a canvas card in the Canvases

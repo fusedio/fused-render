@@ -39,6 +39,7 @@ TIER_ONE_TEMPLATES = (
     "duckdb",
     "fusedapp",
     "fusedbot",
+    "fusedexpert",
     "git",
     "graph",
     "joblib_model",

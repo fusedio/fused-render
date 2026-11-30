@@ -49,6 +49,7 @@ import { pendingEntryId } from "@platform/lib/queue";
 import type { Task, TaskPulseTask } from "@platform/lib/api";
 import { displayName } from "@platform/lib/flavor";
 import { notifyArmedChanged, useFavicon } from "@platform/lib/hooks";
+import type { WsOpenTab } from "@platform/lib/workspace-bridge";
 import type { Config } from "@platform/lib/api";
 import { ClaudeRail, type NewTaskSeed } from "@shell/claude-rail/ClaudeRail";
 import { placeRoot, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
@@ -70,7 +71,9 @@ import {
   encodeRight,
   HOME_URL,
   isHomeUrl,
+  isNewTabUrl,
   isSpaUrl,
+  NEW_TAB_URL,
   landingReturn,
   neighborAfterClose,
   normalizeOpenUrl,
@@ -139,7 +142,11 @@ function showsOf(view: RightView | null): RailPanelShows {
   if (!view) return { kind: "none" };
   switch (view.kind) {
     case "tasks":
-      return { kind: "tasks" };
+      return {
+        kind: "tasks",
+        ...(view.projects?.length ? { projects: view.projects } : {}),
+        ...(view.peek ? { peek: true } : {}),
+      };
     case "bots":
       return { kind: "bots" };
     case "git":
@@ -799,6 +806,41 @@ export default function WorkspaceHost({
     navigateTab(st.active, url, opts?.call, armFor(st.active, url, false, armed));
   };
 
+  // A NEW TAB (WS-44, the strip's + and ⌘T): its search page at the end,
+  // shown — never matched to an open one (several may stand at once), so
+  // not through the open rules.
+  const newTab = (): boolean => {
+    const t = addTab(NEW_TAB_URL);
+    activate(t.id, "push");
+    return true;
+  };
+
+  // What a new tab's page lists to switch to: every other tab, plain data.
+  const openTabs = (from: Window): WsOpenTab[] =>
+    st.order.flatMap((id, i) => {
+      const t = st.tabs.get(id);
+      if (!t || frames.get(id)?.contentWindow === from) return [];
+      return [{ id, label: labelOf(t), url: t.url, kind: tabKindOf(t.url, t.place), icon: t.icon, home: i === 0 }];
+    });
+
+  // A NEW TAB'S "SWITCH TO TAB" (Notion's): that tab shows and the empty new
+  // tab goes, one history step — Back brings the new tab back, shown.
+  const switchToTab = (from: Window, id: string) => {
+    if (!st.tabs.has(id)) return;
+    const fromId = st.order.find((x) => frames.get(x)?.contentWindow === from);
+    if (fromId === id) return;
+    const t = fromId ? st.tabs.get(fromId) : undefined;
+    if (!fromId || fromId === homeId() || !t || !isNewTabUrl(t.url)) {
+      activate(id, "push");
+      return;
+    }
+    st.order = st.order.filter((x) => x !== fromId);
+    dropTab(fromId);
+    activate(id, "none");
+    pushMirror();
+    rerender();
+  };
+
   // A TAB GOES; ITS FRAME WAITS FOR WHAT ITS PAGE OWES (WS-46). Unmounting
   // the frame kills its document, and a canvas page's queued relays (the
   // workbench's last edits on their way to the clone) with it. A page that
@@ -1160,8 +1202,10 @@ export default function WorkspaceHost({
 
   // Handlers close over `st` and stable maps but are re-created per render, so
   // the effects below read them through a ref.
-  const live = useRef({ onPopState, open, close, openHref, openRightView, takeHop, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude });
-  live.current = { onPopState, open, close, openHref, openRightView, takeHop, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude };
+  const live = useRef({ onPopState, open, close, openHref, openRightView, takeHop, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, openTabs, switchToTab });
+  live.current = { onPopState, open, close, openHref, openRightView, takeHop, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, openTabs, switchToTab };
+  // The rail's + (and a new tab's new chat), set where its target is known.
+  const openHomeRef = useRef<() => void>(noop);
 
   // After a switch the shown frame takes focus, so the keyboard is in the page
   // the reader chose, not left on the strip or in a hidden frame.
@@ -1200,6 +1244,10 @@ export default function WorkspaceHost({
           ...(typeof req?.command === "string" ? { command: req.command } : {}),
           ...(typeof req?.execute === "boolean" ? { execute: req.execute } : {}),
         }),
+      newTab: () => live.current.newTab(),
+      openTabs: (from) => live.current.openTabs(from),
+      switchToTab: (from, id) => live.current.switchToTab(from, String(id)),
+      openClaudeHome: () => openHomeRef.current(),
       railCardPinned: () => railCardPinned.current,
       pageUrl: () => {
         const t = st.tabs.get(st.active);
@@ -1356,6 +1404,12 @@ export default function WorkspaceHost({
       /* frame mid-navigation */
     }
   };
+  // The + is the ACTIVE TAB's Claude home, fixed at the click (WS-21): the
+  // place's target, else the default Fused folder.
+  openHomeRef.current = () => {
+    const file = railNewTask.target || config.fused_dir;
+    if (file) void openRightView({ kind: "chat", file, query: "" });
+  };
   const peekSession = view?.kind === "tasks" && view.peek && !pendingEntryId(view.peek) ? view.peek : null;
   const panel: RailPanel = {
     // THE PANEL'S STATE PICKS THE RAIL'S MODE (WS-41): open, the rail drives
@@ -1389,7 +1443,8 @@ export default function WorkspaceHost({
       }
       return false;
     },
-    openTasks: () => void openRightView({ kind: "tasks", peek: null }),
+    openTasks: (projects) =>
+      void openRightView(projects?.length ? { kind: "tasks", peek: null, projects: [...projects] } : { kind: "tasks", peek: null }),
     openBots: () => void openRightView({ kind: "bots", url: "/bots" }),
     openGit: () => {
       if (railGitPath) void openRightView({ kind: "git", path: railGitPath });
@@ -1397,12 +1452,7 @@ export default function WorkspaceHost({
     openMode: (mode) => {
       if (pubModes) void openRightView({ kind: "mode", mode, file: pubModes.path, ...(pubModes.rev ? { rev: pubModes.rev } : {}) });
     },
-    // The + is the ACTIVE TAB's Claude home, fixed at the click (WS-21):
-    // the place's target, else the default Fused folder.
-    openHome: () => {
-      const file = railNewTask.target || config.fused_dir;
-      if (file) void openRightView({ kind: "chat", file, query: "" });
-    },
+    openHome: () => openHomeRef.current(),
   };
 
   // Mounted while closed too: it keeps its Tasks and Bots (WorkspacePanel).
@@ -1418,7 +1468,9 @@ export default function WorkspaceHost({
       onNavigate={(url) => openHref(url)}
       onTasksPeek={(key, how = "push") => {
         // A kept, hidden Tasks view never takes the panel back.
-        if (parseRight(st.right)?.kind === "tasks") setRight(encodeRight({ kind: "tasks", peek: key }), how);
+        // …and a seeded one keeps its seed under the peek (its `projects`).
+        const shown = parseRight(st.right);
+        if (shown?.kind === "tasks") setRight(encodeRight({ ...shown, peek: key }), how);
       }}
       onBotsSync={(url) => {
         if (parseRight(st.right)?.kind !== "bots") return;
@@ -1431,7 +1483,7 @@ export default function WorkspaceHost({
   return (
     <div className="shell-main-row ws-row">
       <div className="ws-left">
-        <TabStrip tabs={stripTabs} onSelect={(id) => activate(id, "push")} onClose={(id) => close(id)} />
+        <TabStrip tabs={stripTabs} onSelect={(id) => activate(id, "push")} onClose={(id) => close(id)} onNew={newTab} />
         <div className="ws-frames">
           {/* MOUNT order, append/remove only (TM-5) — never strip order. */}
           {st.mounted.map((id) => {
@@ -1482,6 +1534,7 @@ export default function WorkspaceHost({
           : {})}
         panel={panel}
         otherPlaces={otherPlaces}
+        sectionCap={config.rail_section_cap_enabled === true}
       />
     </div>
   );

@@ -15,17 +15,16 @@
 // CLI's statusline and its `/context` — and two meters over one conversation
 // that disagree by ten points are worse than one meter.
 //
-// ONE NUMBER, and it is the one that matters: how far this conversation is
-// from the point where the CLI compacts it. The CLI itself prints two — the
-// statusline's input-over-model-window and the warning's total-over-compact-
-// window — and the first cut of this file mirrored both (§8 of the spec).
-// That put "77" in the ring and "87% context used" in the line above it, two
-// readings of one conversation a hand apart (Akshil, 2026-09-21: "why do I
-// have two different context warnings?"). So every reading here — the ring,
-// its tooltip, the line above the box, the popover's headline — is
-// `usedPct`: input AND output, over `compactAt`, where 100% is the compaction.
-// The thresholds themselves are still the CLI's, read out of the binary; only
-// the denominator the reader sees was unified.
+// ONE PERCENTAGE: `usedPct`, input AND output over the MODEL window. The ring,
+// its tooltip and the popover's headline all read it. This DELIBERATELY departs
+// from CLI `/context` parity (PR #2421 measured it against the auto-compact
+// point, so a user `autoCompactWindow: 200000` on a 1M model read 100% at
+// ~167k): the reader wants to see how much of the model is in use, so 15% of 1M
+// stays 15%. The compaction point is not lost — the ring's COLOUR and the line
+// above the box follow `compactPct` (total over `compactAt`), a tick on the
+// ring marks `compactAt` when an enforced window sits below the model window,
+// and the tooltip spells out both ("... · auto-compacts at 167k").
+// The thresholds themselves are still the CLI's, read out of the binary.
 //
 // Nothing here touches React and nothing here fetches: it is handed the model
 // id and the latest reply's `usage`.
@@ -227,16 +226,24 @@ export function contextTotal(usage: ContextUsage | null | undefined): number {
 }
 
 /**
- * THE percentage — the whole conversation (input and output) over the point
- * where the CLI auto-compacts, rounded and clamped to 0..100. 100% is the
- * compaction, not the model's head: a 200k model compacts at 197k, so 197k
- * reads 100%, and a million-token one at 997k.
- *
- * Not the CLI statusline's `IKt` (input over the full window): that number
- * says "how much of the model is in use", which is the wrong question when
- * the answer to "can I keep going?" is decided 33k tokens earlier.
+ * THE percentage — the whole conversation (input and output) over the MODEL
+ * window, rounded and clamped to 0..100. Colour and the "until auto-compact"
+ * countdown are measured against the compaction point instead: `compactPct`.
  */
 export function usedPct(
+  model: string | null | undefined,
+  usage: ContextUsage | null | undefined,
+): number {
+  const { model: window } = contextThresholds(model, usage);
+  if (window <= 0) return 0;
+  const pct = Math.round((contextTotal(usage) / window) * 100);
+  return Math.min(100, Math.max(0, pct));
+}
+
+/** The conversation over the point where the CLI auto-compacts, rounded and
+ *  clamped to 0..100: 100 is the compaction. Drives the ring's colour and the
+ *  warning line's countdown. */
+export function compactPct(
   model: string | null | undefined,
   usage: ContextUsage | null | undefined,
 ): number {
@@ -285,9 +292,10 @@ export function warnLine(
 ): string {
   const total = contextTotal(usage);
   if (contextLevel(model, total, usage) === "ok") return "";
-  // THE SAME NUMBER THE RING SHOWS, in the CLI's two spellings: an enforced
-  // window counts down to the compaction, an automatic one counts up to it.
-  const pct = usedPct(model, usage);
+  // Measured against the compaction point (not the ring's model-window %), in
+  // the CLI's two spellings: an enforced window counts down to the compaction,
+  // an automatic one counts up to it.
+  const pct = compactPct(model, usage);
   return contextThresholds(model, usage).enforced
     ? `${100 - pct}% until auto-compact`
     : `${pct}% context used`;
@@ -322,13 +330,12 @@ export function contextHint(
   model: string | null | undefined,
   usage: ContextUsage | null | undefined,
 ): string {
-  // Total over the compaction point, the ring's own fraction spelled out —
-  // "of 197k" and not "of 200k", because 197k is where this conversation is
-  // cut, and a denominator the ring is not measured against would be the two
-  // numbers all over again.
-  const { compactAt } = contextThresholds(model, usage);
+  // Total over the MODEL window (the ring's own fraction), then, when a
+  // compact window below it is enforced, where the conversation gets cut.
+  const { model: window, compactAt, enforced } = contextThresholds(model, usage);
   const used = contextTotal(usage);
-  const line = `Context: ${formatTokens(used)} of ${formatTokens(compactAt)} tokens before auto-compact (${usedPct(model, usage)}%)`;
+  const cut = enforced ? ` · auto-compacts at ${formatTokens(compactAt)}` : "";
+  const line = `Context: ${formatTokens(used)} of ${formatTokens(window)} tokens (${usedPct(model, usage)}%)${cut}`;
   // AN ESTIMATE IS LABELLED AS ONE. Straight after a compaction the CLI has no
   // usage to report at all until the next API call, so this reading is the
   // boundary row's own `postTokens` — a number the compactor predicted rather
@@ -366,13 +373,16 @@ export interface ContextLegendRow {
 export interface ContextReport {
   model: string;
   window: number;
-  /** The grid's used tokens — `total`, clipped to `compactAt`. */
+  /** The grid's used tokens — `total`, clipped to the model window. */
   used: number;
-  /** The headline's pair: the whole conversation and the compaction point it is
-   *  measured against — `pct` is `total / compactAt`, the ring's own number,
-   *  and every row of the legend is a share of that same `compactAt`. */
+  /** The headline's pair: the whole conversation and the model window it is
+   *  measured against — `pct` is `total / window`, the ring's own number,
+   *  and every row of the legend is a share of that same window. */
   total: number;
+  /** Where auto-compact fires; shown as its own line when `enforced`. */
   compactAt: number;
+  /** A compact window below the model window is in force. */
+  enforced: boolean;
   pct: number;
   columns: number;
   rows: number;
@@ -412,22 +422,22 @@ export function contextReport(
   usage: ContextUsage | null | undefined,
 ): ContextReport {
   const id = (model || "").trim();
-  const { model: modelWindow, compactAt } = contextThresholds(model, usage);
+  const { model: modelWindow, compactAt, enforced } = contextThresholds(model, usage);
   const columns = modelWindow >= WINDOW_1M ? 20 : 10;
   const rows = 10;
   const cells = columns * rows;
   // ONE NUMERATOR AND ONE DENOMINATOR for the whole popover: the headline is
-  // `total / compactAt`, so the grid, Messages and Free space are drawn on the
+  // `total / modelWindow`, so the grid, Messages and Free space are drawn on the
   // same pair. The first cut drew them on input-only over the model's full
   // window, and the three numbers on screen did not add up (Akshil,
   // 2026-10-16: Messages ≠ the headline, Messages + Free ≠ its denominator).
   const total = contextTotal(usage);
-  const used = Math.max(0, Math.min(total, compactAt));
+  const used = Math.max(0, Math.min(total, modelWindow));
 
-  const messageCells = Math.min(cells, squaresFor(used, compactAt, cells));
+  const messageCells = Math.min(cells, squaresFor(used, modelWindow, cells));
   const freeCells = Math.max(0, cells - messageCells);
 
-  const exact = (used / compactAt) * cells;
+  const exact = (used / modelWindow) * cells;
   const squares: ContextSquare[] = [];
   for (let i = 0; i < messageCells; i++) {
     // How full THIS square is: the one at the frontier is a part-square, and
@@ -442,7 +452,7 @@ export function contextReport(
     squares.push({ kind: "free", glyph: GLYPH_FREE });
   }
 
-  const pctOf = (n: number): string => ((n / compactAt) * 100).toFixed(1);
+  const pctOf = (n: number): string => ((n / modelWindow) * 100).toFixed(1);
   const legend: ContextLegendRow[] = [];
   if (used > 0) {
     legend.push({
@@ -455,7 +465,7 @@ export function contextReport(
       note: "(all context in use)",
     });
   }
-  const free = Math.max(0, compactAt - used);
+  const free = Math.max(0, modelWindow - used);
   legend.push({
     id: "free",
     kind: "free",
@@ -472,6 +482,7 @@ export function contextReport(
     used,
     total: contextTotal(usage),
     compactAt,
+    enforced,
     pct,
     columns,
     rows,
@@ -571,14 +582,12 @@ function liveCompactAt(
     .reduce((sum, c) => sum + c.tokens, 0);
   const compactAt = breakdown.max_tokens - buffer;
   if (buffer <= 0 || compactAt <= 0) return base;
-  const total = contextTotal(usage);
-  const pct = Math.min(100, Math.max(0, Math.round((total / compactAt) * 100)));
+  // pct/used stay over the model window; only the compaction point (and
+  // whether it sits below that window) comes from the live breakdown.
   return {
     ...base,
     compactAt,
-    used: Math.max(0, Math.min(total, compactAt)),
-    pct,
-    suggestion: pct >= 80 ? `Context is ${pct}% full` : "",
+    enforced: base.enforced || breakdown.max_tokens < base.window,
   };
 }
 
@@ -601,6 +610,7 @@ export function contextBreakdownReport(
     .filter((c) => c.tokens > 0);
   const inWindow = cats.filter((c) => c.kind !== "deferred");
   const window = Math.max(
+    base.window,
     breakdown.max_tokens || 0,
     inWindow.reduce((sum, c) => sum + c.tokens, 0),
   );
@@ -611,7 +621,21 @@ export function contextBreakdownReport(
   const cells = columns * rows;
   const used = cats.filter((c) => c.kind === "used");
   const buffer = cats.filter((c) => c.kind === "buffer");
-  const free = cats.filter((c) => c.kind === "free");
+  const free = cats
+    .filter((c) => c.kind === "free")
+    .map((c) =>
+      window > breakdown.max_tokens
+        ? {
+            ...c,
+            tokens: Math.max(
+              0,
+              window -
+                used.reduce((sum, u) => sum + u.tokens, 0) -
+                buffer.reduce((sum, b) => sum + b.tokens, 0),
+            ),
+          }
+        : c,
+    );
   const deferred = cats.filter((c) => c.kind === "deferred");
 
   const squares: ContextSquare[] = [];

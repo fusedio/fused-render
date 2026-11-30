@@ -1,11 +1,8 @@
-// RAIL EXTRAS (owner, 2026-11-23: one switch for three) — the
-// `rail_extras_enabled` preference (shell/prefs.py), default OFF. On, the
-// Claude rail gains:
+// RAIL EXTRAS (owner, 2026-11-23: one switch for three; the expandable rail,
+// the third, removed 2026-11-30) — the `rail_extras_enabled` preference
+// (shell/prefs.py), default OFF. On, the Claude rail gains:
 //   - a file page's other views as doors above Git (ClaudeRail `fileModes`,
 //     mode-peek-store, ModePeek);
-//   - the expandable rail: a button at its top left widens it to icon +
-//     title, its inner edge drags its width (ClaudeRail `expandOn`;
-//     platform/lib/railstate holds the expanded state and width);
 //   - FREE PINS (rail-slots-lib.ts header): a pinned rail window keeps its
 //     exact place and size, and the rail's column goes to a second, non-
 //     pinned window — up to four at once. It changes what the pin of
@@ -16,7 +13,7 @@
 // fetch stub held up every later suite), a generation guard so a publish
 // beats a slower in-flight read, `null` meaning "not asked yet" (rendered as
 // off, the flag's own default), and the last answer remembered across a
-// reload so the doors and the button do not pop in a moment after the rail
+// reload so the doors do not pop in a moment after the rail
 // and a pinned window does not stand docked for its first frames, then jump.
 import { useEffect, useState } from "react";
 import { getPrefs, onPrefsWrittenElsewhere, type Prefs } from "@platform/lib/api";

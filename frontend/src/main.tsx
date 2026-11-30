@@ -9,6 +9,7 @@ import {
   adoptWorkspaceArrival,
   bootWorkspaceHost,
   installWorkspaceFrameSink,
+  installWorkspaceNewTabKey,
   onWorkspaceBookmarks,
   shouldHostWorkspace,
 } from "@platform/lib/workspace-bridge";
@@ -158,6 +159,8 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
     // While no host layout is mounted (the setup wizard owns the window) a
     // page request is an ordinary hop.
     if (shouldHostWorkspace(config)) bootWorkspaceHost((url) => void navigateUrl(url));
+    // ⌘T: a new tab, from the host or any of its frames (none outside one).
+    installWorkspaceNewTabKey();
     // ⌘+ / ⌘− / ⌘0 in a chat, and the saved chat text size — after the layout
     // hydrate (or its bound), so the first paint is already at that size.
     installChatZoom();
