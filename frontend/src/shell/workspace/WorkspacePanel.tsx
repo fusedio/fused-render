@@ -15,16 +15,22 @@
 // hops on main the same way. Hidden by `visibility`, never `display:none`, so
 // the list keeps its scroll; never re-parented, so the Bots frame never
 // reloads. A hidden Tasks view is handed no peek: leaving it drops its chat
-// (the Tasks card's "a window change resets the selection"). The chat view
-// still remounts by its key.
+// (the Tasks card's "a window change resets the selection").
+//
+// AND SO ARE ITS LAST CHATS (Akshil, 2026-11-30: "let's do the same kind of
+// caching for the expanded sidebar so it is fast when switching"): the host's
+// seats (panel-chats.ts, window A's PEEK_KEEP of them), each a ChatView in a
+// kept seat of its own — the one shown, the rest hidden and inert — drawn in
+// the order they were made, so the shown one changing moves nothing.
 //
 // NO OPEN/CLOSE SLIDE: a width animation reflows every tab frame on every
 // frame of it (stage 2's brief: never), and a transform slide would need the
 // tabs to stop at the panel's final edge from the first frame — not cheap.
 import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { getPanelWidth, PANEL_MIN_W, setPanelWidth, usePanelWidth } from "./panel-width";
-import { chatMount, type PanelParamsHost } from "./panel-params";
-import { panelLayout, rightSession, type RightView } from "./workspace-lib";
+import type { PanelParamsHost } from "./panel-params";
+import { drawOrder, type ChatSeats } from "./panel-chats";
+import { panelLayout, type RightView } from "./workspace-lib";
 import { ChatView } from "./panel/ChatView";
 import { TasksView } from "./panel/TasksView";
 import { BotsView, GitView, ModeView } from "./panel/FrameViews";
@@ -34,18 +40,18 @@ const CLOSE_UNDER = 60;
 /** The tabs' floor (apps/explorer side-width CONTENT_MIN_W). */
 const LEFT_MIN_W = 320;
 
-/** A staged ask for the chat mount made at `epoch` on `file` (WS-36). */
+/** A staged ask for the chat mount `mount`, made for it on `file` (WS-36). */
 export interface PanelAsk {
   file: string;
   prompt: string;
-  epoch: number;
+  mount: string;
 }
 
 export interface WorkspacePanelProps {
   /** Null: closed (the kept views stay mounted, hidden). */
   view: RightView | null;
-  /** Bumped by the host when the chat's query changed from outside. */
-  chatEpoch: number;
+  /** The chat mounts the host keeps, and the one it shows (panel-chats.ts). */
+  chats: ChatSeats;
   ask: PanelAsk | null;
   chatHost: PanelParamsHost;
   chatEvents: EventTarget;
@@ -88,7 +94,7 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
   if (v?.kind === "tasks" && !keepTasks) setKeepTasks(true);
   if (v?.kind === "bots" && botsUrl === null) setBotsUrl(v.url);
   const closed = v === null;
-  const drawn = !(closed && !keepTasks && botsUrl === null);
+  const drawn = !(closed && !keepTasks && botsUrl === null && !p.chats.seats.length);
   useLayoutEffect(() => {
     boxRef.current?.toggleAttribute("inert", closed);
   }, [closed, drawn]);
@@ -174,22 +180,6 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
   let body: ReactNode = null;
   if (!v) {
     body = null;
-  } else if (v.kind === "chat") {
-    body = (
-      <ChatView
-        // A new mount for another file, or a query changed from outside.
-        key={chatMount(v.file, p.chatEpoch)}
-        mount={chatMount(v.file, p.chatEpoch)}
-        file={v.file}
-        sessionId={rightSession(v)}
-        queued={new URLSearchParams(v.query).get("queued") || null}
-        initialAsk={p.ask && p.ask.epoch === p.chatEpoch && p.ask.file === v.file ? p.ask.prompt : null}
-        host={p.chatHost}
-        events={p.chatEvents}
-        onHide={p.onHide}
-        onNavigate={p.onNavigate}
-      />
-    );
   } else if (v.kind === "git") {
     body = <GitView key={v.path} path={v.path} onHide={p.onHide} />;
   } else if (v.kind === "mode") {
@@ -234,6 +224,26 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
             <BotsView url={v?.kind === "bots" ? v.url : null} initialUrl={botsUrl} onSync={p.onBotsSync} onHide={p.onHide} />
           </Keep>
         )}
+        {drawOrder(p.chats).map((seat) => {
+          const shown = v?.kind === "chat" && seat.id === p.chats.shown;
+          const q = new URLSearchParams(seat.query);
+          return (
+            <Keep key={seat.id} shown={shown}>
+              <ChatView
+                mount={seat.id}
+                shown={shown}
+                file={seat.file}
+                sessionId={q.get("session_id") || null}
+                queued={q.get("queued") || null}
+                initialAsk={p.ask && p.ask.mount === seat.id && p.ask.file === seat.file ? p.ask.prompt : null}
+                host={p.chatHost}
+                events={p.chatEvents}
+                onHide={p.onHide}
+                onNavigate={p.onNavigate}
+              />
+            </Keep>
+          );
+        })}
         {body}
       </div>
     </div>
