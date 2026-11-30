@@ -8494,3 +8494,7 @@ The agent card's own margin is 0 so it sits on the tool rows' grid, but it was m
 ## D1521: Air under the Worked-for fold covers the agent card, notice and live row (2026-11-30, fold-gap-cards)
 
 The 0.65rem gap after `.exchange-fold` listed only `.seg-block`, `.toolchip`, `.thinking` (and `.streak`), so a subagent card, a `.seg-notice` or the `.live-tail` sat flush on the fold's bottom border. `.exchange-fold + .agent-card-wrap`, `+ .seg-notice` and `+ .live-tail` now join that rule. Pinned in `row-spacing.test.ts`.
+
+## D1522: A user message gets 24px of air, not 48px (2026-11-30, user-air-24)
+
+The 48px above and below a user turn (T3's rhythm) read as excessive next to the compact tool rows. `.chat-root:not(.chat-compact) .chat-log > .turn.user` now uses 24px on both sides; it still collapses with the neighbour's 16px margin, so the visible gap is 24px. First-child and after-new-rule still get 0 top. No test pinned the old value.
