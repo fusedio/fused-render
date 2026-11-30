@@ -82,7 +82,7 @@ test("a conditional first entry is skipped for the next offerable one", async ()
   expect(String(byType(r, "iframe")[0].props.src)).toContain(encodeURIComponent("/tpl/md"));
 });
 
-test("a folder falls back to the bare /render", async () => {
+test("a folder frames the explorer's embed view, not a 404ing bare /render", async () => {
   const p = "/p/dir";
   const r = mount(
     <FilePreviewModal
@@ -92,7 +92,7 @@ test("a folder falls back to the bare /render", async () => {
     />,
   );
   await tick();
-  expect(byType(r, "iframe")[0].props.src).toBe("/render?path=" + encodeURIComponent(p));
+  expect(byType(r, "iframe")[0].props.src).toBe("/explorer/embed/p/dir?_side=off");
 });
 
 test("a missing file says so instead of framing", async () => {
