@@ -13,6 +13,8 @@ and every conversation with it is an ordinary agent session in that folder, run 
 (`claude_agent/agent.py`) on the expert's own agent (`backend`, Claude Code or Copilot; §3). fused writes none of
 its memory: the expert edits its own files with the agent's tools, and the app only commits what changed (§7).
 
+An app page reaches it too, through `fused.bots` (§18): its message is one more turn of the main chat.
+
 Three things reach it: the user, in its main chat (§3); tasks, through three tools (§4); and a learning run (the
 code's "update"), a background session once a day or on Learn now, that folds what waits in its inbox (notes, and
 pointers to the tasks, breakouts and chats that involved it) into memory and skills (§5, §6).
@@ -467,6 +469,11 @@ last reply, or after Clear the last folded chat's, so the row keeps its place; o
     GET    /api/experts/{id}/changes/{sha}    {"diff", "reply"?, "read"?: [{kind, title}]}; 404 "no such change"
     POST   /api/experts/{id}/update           202 {"started": true} | 200 {"started": false}; 409 busy
 
+    POST   /api/experts/{id}/app_send {text, files?, addr?}   {"ok", "addr", "started", "files", "vision", "seq"};
+                                                  409 {"error", "reason"}                      (an app page, §18)
+    GET    /api/experts/{id}/app_events?addr=&since=          {"events", "live", "status", "ts"}
+    POST   /api/experts/{id}/app_stop {addr}                  {"ok": true}; 409 not running
+
     GET    /api/experts/{id}/{server}/tools?token=       {"tools": [MCP tool]}       (botmcp.py)
     POST   /api/experts/{id}/{server}/tool {name, args, token}
                                                   {content, isError}; 403 a bad or expired token
@@ -485,8 +492,8 @@ right after an expert action (`actExpert`), never on the phone; each row becomes
 carrying the row (`asBot`), status `running` while `working`. The rail's Bots card (`BotsPeek`) lists them too and
 opens an expert's chat floating over the page (`BotChat` renders `ExpertChat`; the quiet feed reads `/api/experts`
 once the switch is known on). The sidebar's Bots pulse counts a working expert as running. In the list (`BotList.tsx`) a row shows the face, name, EXPERT badge (tooltip "Expert: <about>"), the
-last reply as one plain line (else `about`), its time, and a dot when `new` (a learning run ended since the Learning
-tab was last opened; opening the chat does not clear it). The row's menu pins it to the top of the list (`POST
+last reply as one plain line (else `about`), its time, and never an unread dot or badge: learning is background work, so a learning run neither marks the row
+nor moves it (`new` is read by the Learning tab alone). The row's menu pins it to the top of the list (`POST
 /api/experts/<id>/pin {pinned}`, kept in the home's `state.json`, not the manifest; the row carries `pinned`). A
 pinned expert stands on the Claude rail like a pinned bot: `platform/lib/botsPulse.ts` reads `/api/experts` beside
 `/api/bots/pulse` while the switch is on (`expertPulseRow`: `expert: true`, `running` while working, never unread), the
@@ -753,3 +760,49 @@ Index: `{fused_expert_file: 1, name, about, exported_at, memory, origin: {expert
 - `file_name` is cut to a bare name ending `.fusedexpert`; the default is the name's slug. A taken name gets
   ` (2)`; nothing is overwritten.
 - Not there: opening or importing a `.fusedexpert` (no install page, no drop on the Bots page).
+
+## 18. The app door: `fused.bots` reaches an expert
+
+An app page sees the experts in `fused.bots.list()` and gives one a message with `fused.bots.send`, as it does a
+bot (docs/bots.md §13 is the bots' side and the page contract; `experts/appdoor.py`, the three routes in
+`experts/routes.py`, `botTurn` in `static/runtime.js`). The bots backend does not know an expert (§1), so before
+this a page saw none and a send by name answered "no such bot".
+
+- **The roster.** `GET /api/bots/roster` appends `appdoor.roster()` while the switch is on: one row per expert
+  in the bots' row shape with `kind: "expert"`, `description` its `about`, `busy` and `status` (`running` |
+  `idle`) from `appdoor.busy`, `updated` the time of its chat's last reply. Memory, skills, the inbox, `folder`
+  and `home` are withheld. `busy` is "the main chat's session has a turn open, or an app's turn is still going":
+  a breakout beside it and a learning run are not.
+- **Where a message lands.** In the main chat, as the Bots page's own chat would send it: into the live session
+  (`agent._live_host` + `agent._send`), else a start with key `<id>:main` that continues the recorded main session
+  (`claude_spawn.spawn_helper`), recorded with `chat.record_start`. The text is headed `[Message from the app
+  "<app key>" through fused.bots, not typed by the user]`. It runs in the mode that chat runs in (the session's
+  recorded pill, else Auto, named only by a start; a message into a live session names no mode, so it never
+  changes the one the user has it in). No new limit: a page can already start a Claude task in a mode it names (`fused.tasks.create`
+  `permissionMode`), and an expert's sessions are not limited (§13).
+- **Refusals** are the bots' 409 with `reason`: `busy` (the main chat is mid-turn, or another app's turn is
+  going), `ended` (a follow-up on a turn that settled), `unavailable` (the session could not start; the sentence
+  is the start's own error). Nothing is queued.
+- **The turn.** `appdoor.Turn`, in memory only, keyed by the addr `<app key>:<call id>` (the app key from
+  `X-Fused-Page`, checked on every read and stop with the bots' `_own_addr`). A watcher thread follows it every
+  second for at most 3 h whether or not the page reads, so a later turn the user starts in the same chat is never
+  read as the app's. Its events use the bots' roles so the runtime's one state table reads them: `user` (the
+  app's text), `note` (each reply text that a later one followed), `approval` (a permission card or a question
+  card of the run, raised after the send: both are answered at the Mac, so both block as `approval`), `note`
+  "Answered in its chat." when one is answered, then one of `done` (the last reply text), `system "Stopped"`
+  (after `app_stop`) or `error` with `trace` (no reply; the run's own error when it has one). The reply text
+  comes from the session's transcript (`chat.messages` from the line count at the send); "the turn is open" is
+  `agent._turn_state` of the run, with 45 s for a sent message to be picked up, and a turn ends only once the run
+  has read closed for a second (a reply row that lands just after the close is still its result). The session
+  start happens outside the module's lock (the home is reserved in `_STARTING`), so a slow start never holds up
+  the roster. After a server restart an open
+  turn reads as ended (`live: false`, which the runtime settles as failed).
+- **Files** are saved to the home's untracked `.expert/files/<call id>/` (8 MB each, the bots' `decode_files`)
+  and named by path in the message; the expert opens them with its own file tools, images included. No image
+  block is pushed into the turn and events carry no thumbnails.
+- **The user types into the chat meanwhile.** A line in the transcript that is neither the app's nor a task
+  update ends the app's turn there (`done` with the reply so far, else `error`): what follows answers the user.
+- **Stop** (`app_stop`) is the chat's Stop for that run (`agent._cancel`, the interrupt first), only while the
+  turn is the app's and still going; the session stays up.
+- Not there: starting a breakout or a learning run from a page, reading the chat, memory or skills, answering a
+  card from a page, a queue for a busy expert, a "from <app>" chip in the chat (the heading line says it).

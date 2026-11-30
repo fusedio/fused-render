@@ -13601,11 +13601,16 @@ nothing here exists and nothing changes.
 - **WS-27 Every tab's chats on the rail.** The rail's list holds the chats of
   every open tab's place. Top: the active tab's own, full strength — its
   narrow place's when it has one (the selected node's, the open file's),
-  else its whole place's. Then the hairline and ONE faded group: the active
-  tab's remaining rows (the rest of its canvas or folder), then every other
-  tab's in strip order, each group in the List's order. A chat is listed
-  once, in the highest group it belongs to. A tab with no place adds
-  nothing; an active tab with none leaves every row faded, no hairline. A
+  else its whole place's — then, with NO hairline, the active tab's
+  remaining rows (the rest of its canvas or folder), faded. Then the
+  hairline and every other tab's rows, faded, as ONE list in the List's
+  order (status, then recency), whatever tab each is from (Akshil,
+  2026-11-30; it was tab by tab in strip order, under one hairline that
+  stood above the active tab's faded rest). A ring's hover row says the
+  chat's own folder or canvas before its title, as the task head's place
+  pill (on every rail). A chat is listed once, in the highest group it belongs to. A tab with no place adds
+  nothing; an active tab with no task of its own still gets the
+  hairline, above the other tabs' rows (right under the +). A
   tab that has not published (not loaded since a reload) counts by the
   place its page LAST published — the host remembers it in the history
   entry (`wsPlaces`), since a URL alone cannot tell a folder from a file —

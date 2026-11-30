@@ -39,6 +39,7 @@ import threading
 import time
 from typing import Any, Optional
 
+from fused_render import _wsl
 from fused_render.shell import storage
 
 # The same two defaults every subprocess in claude_config/ is spawned with, and
@@ -305,7 +306,8 @@ def _shell_probe() -> Optional[str]:
             # `command -v` may answer with a shell function or alias rather
             # than a path; only an executable file is something we can spawn.
             cand = line.strip()
-            if cand and executable(cand):
+            # Under WSL the login shell's PATH carries the Windows one too.
+            if cand and executable(cand) and not _wsl.foreign(cand):
                 return cand
     return None
 
@@ -353,7 +355,7 @@ def resolve(allow_shell: bool = True) -> tuple:
     # were actually launched with is what lets "path" mean *the app can see it
     # unaided* and "candidate" mean *only because we knew where to look*, which
     # is the fact the UI needs to decide whether to mention the override at all.
-    found = shutil.which("claude")
+    found = _wsl.which("claude")
     if found:
         return found, "path"
     for candidate in candidates():
@@ -361,7 +363,7 @@ def resolve(allow_shell: bool = True) -> tuple:
         if executable(path):
             return path, "candidate"
     # One more pass over the candidate dirs through `which`.
-    augmented = shutil.which("claude", path=augmented_path())
+    augmented = _wsl.which("claude", path=augmented_path())
     if augmented:
         return augmented, "candidate"
     if allow_shell:

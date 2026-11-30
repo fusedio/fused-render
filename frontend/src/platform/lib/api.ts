@@ -1631,7 +1631,7 @@ export interface Prefs {
   // Optional: absent (older server) reads as off.
   canvas_shot?: { slow_fallback: boolean };
   // Rail extras (`rail_extras_enabled`, shell/prefs.py; off by default): a
-  // file's other views as doors above Git, the expandable rail, and free
+  // file's other views as doors above Git, and free
   // pinned rail windows (exact place and size, a second window for the rest).
   // Optional: absent (older server) reads as off.
   rail_extras?: { enabled: boolean };
@@ -2270,8 +2270,6 @@ export function putPinnedTasks(keys: string[]): Promise<Prefs> {
 export interface UiLayoutDoc {
   v: 1;
   sidebar?: { width: number; collapsed: boolean };
-  /** The right rail's width and expanded flag (platform/lib/railstate.ts). */
-  rail?: { width: number; expanded: boolean };
   /** The workspace's right panel width (shell/workspace/panel-width.ts). */
   workspace?: { rightWidth: number };
   bookmarksCollapsed?: boolean;

@@ -2215,6 +2215,13 @@ off 3 s on an error, sits out a hidden tab (resumes on `visibilitychange`). A
 page that only called `list()` never starts it. `thumb` on an event is
 expanded to `thumbUrl` (`/api/bots/<id>/steps/<seq>.jpg`).
 
+**Experts.** The roster also carries the experts (`kind: "expert"`, while the
+Experts switch is on; `_expert_rows`), which this backend does not otherwise
+know. The runtime sends to one through `/api/experts/<id>/app_send`,
+`app_events` and `app_stop` (`botTurn`'s `base`), which answer the same shapes
+and event roles: the message is a turn of the expert's main chat. All of it is
+docs/experts.md §18.
+
 **Withheld:** pause, resume, take-over, goto, tabs, settings, delete, clone,
 routines, skills, bot creation, an embedded chat. `stop` stops only the app's
 own task (`Bot.app_stop`, as `handoff_stop` stops only its hand-off).

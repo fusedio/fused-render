@@ -287,8 +287,8 @@ export function CanvasesEmbedProxyControl({ prefs, onChange }: PrefControlProps)
   );
 }
 
-// RAIL EXTRAS (owner, 2026-11-23): one switch for the rail's mode doors, the
-// expandable rail and free pins.
+// RAIL EXTRAS (owner, 2026-11-23): one switch for the rail's mode doors and
+// free pins.
 export function RailExtrasControl({ prefs, onChange }: PrefControlProps) {
   const on = prefs.rail_extras?.enabled === true;
   return (

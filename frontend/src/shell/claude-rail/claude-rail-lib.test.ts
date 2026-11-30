@@ -27,6 +27,7 @@ import {
   placeName,
   placeRoot,
   queuedEditHref,
+  placeLabel,
   railRows,
   railScope,
   readMark,
@@ -563,12 +564,32 @@ describe("railRows with a workspace's other tabs (SPEC §56 WS-27)", () => {
       expect(railRows(all, new Map(), place, 1_000, [])).toEqual(railRows(all, new Map(), place, 1_000));
     }
   });
-  it("the active tab's rows full strength, then every other tab's faded, tab by tab, each in the List's order", () => {
-    const seats = railRows(all, new Map(), folder(A), 1_000, [folder(B), folder(C)]);
-    expect(keysOff(seats)).toEqual([...group([a1, a2], false), ...group([b1, b2], true), ["c1", true]]);
-    // Each other tab's seat names its own place for its card.
-    expect(seats.find((s) => s.pulse.key === "b1")?.at).toEqual(folder(B));
-    expect(seats.find((s) => s.pulse.key === "a1")?.at).toBeUndefined();
+  it("the active tab's rows full strength, then every other tab's faded, ONE list in the List's order", () => {
+    // Whatever order the tabs stand in (owner, 2026-11-30: "for 2nd section
+    // all inactive tabs task, based on status and recency").
+    for (const others of [[folder(B), folder(C)], [folder(C), folder(B)]]) {
+      const seats = railRows(all, new Map(), folder(A), 1_000, others);
+      expect(keysOff(seats)).toEqual([...group([a1, a2], false), ...group([b1, b2, c1], true)]);
+      // Each other tab's seat names its own place for its card.
+      expect(seats.find((s) => s.pulse.key === "b1")?.at).toEqual(folder(B));
+      expect(seats.find((s) => s.pulse.key === "a1")?.at).toBeUndefined();
+    }
+  });
+  it("the other tabs' rows rank by status across tabs, not tab by tab", () => {
+    const busy = pulse(task({ key: "busy", target: C, project: C, status: "in_progress", happened_at: 10, last_active: 10 }));
+    const rows = [a1, b1, b2, busy];
+    const seats = railRows(rows, new Map(), folder(A), 1_000, [folder(B), folder(C)]);
+    expect(keysOff(seats)).toEqual([["a1", false], ...group([b1, b2, busy], true)]);
+    expect(seats.map((s) => s.pulse.key).indexOf("busy")).toBe(1);
+  });
+  it("placeLabel: the row's canvas, else its project folder, else its file's folder", () => {
+    expect(placeLabel({ canvas: { env: "prod", name: "HLS_Data" } as TaskPulseTask["canvas"], project: A, target: A })).toBe("HLS_Data");
+    expect(placeLabel({ canvas: null as unknown as TaskPulseTask["canvas"], project: "/home/me/a/", target: `${A}/x.py` })).toBe("a");
+    expect(placeLabel({ canvas: null as unknown as TaskPulseTask["canvas"], project: "", target: `${B}/x.py` })).toBe("b");
+    // A folder target with no project is its own name, not its parent's.
+    expect(placeLabel({ canvas: null as unknown as TaskPulseTask["canvas"], project: "", target: `${B}/` })).toBe("b");
+    expect(placeLabel({ canvas: null as unknown as TaskPulseTask["canvas"], project: "", target: `${B}/.env` })).toBe("b");
+    expect(placeLabel({ canvas: null as unknown as TaskPulseTask["canvas"], project: "", target: "" })).toBe("");
   });
   it("a selected node: the node's rows, the canvas's rest, then the other tabs — one faded group", () => {
     const NODE: RailPlace = { ...PLACE, file: "n.py" };

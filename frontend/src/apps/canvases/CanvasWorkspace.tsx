@@ -230,7 +230,7 @@ import { statPath } from "@platform/lib/api";
 import { WS_SELECT_NODE_EVENT, holdTabClose, openInWorkspace, useWorkspacePlace, workspaceHost } from "@platform/lib/workspace-bridge";
 import { TAB_VISIBILITY_EVENT, isTabHidden, pauseWhileHidden, type HiddenGated } from "@platform/lib/pause-while-hidden";
 import { chatUrl } from "@platform/lib/queue";
-import { EMBED_PREFIX, IS_WS_FRAME, NAV_EVENT, VIEW_PREFIX, confirmLeave, embedUrlForFsPath, navigateUrl, spaLinkProps, viewUrlForFsPath } from "@platform/lib/router";
+import { IS_WS_FRAME, NAV_EVENT, confirmLeave, embedUrlForFsPath, navigateUrl, spaLinkProps, viewUrlForFsPath } from "@platform/lib/router";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { CanvasGhost } from "./CanvasGhost";
 import { ghostFile, ghostSrc } from "./canvas-ghost";
@@ -278,6 +278,7 @@ import { RenameCanvasDialog } from "./RenameCanvasDialog";
 import { SyncFramePoster, SyncStrip } from "./SyncStrip";
 import { ClaudeRail, paneHomeHref, railInset } from "@shell/claude-rail/ClaudeRail";
 import { CHAT_PARAMS, placeRoot } from "@shell/claude-rail/claude-rail-lib";
+import { cloneEntryOfUrl, paneLandingHop } from "./canvas-pane-door";
 import { railPullAt } from "./rail-pull";
 import {
   healWanted,
@@ -637,32 +638,15 @@ function recordNodeSession(win: Window, key: string, pathname: string): void {
  *  "select the node, open that chat". Null for anything else — a folder chat,
  *  a file outside the clone, a nested path — which navigates as it always did. */
 function nodeHopFromUrl(url: string, dir: string): { node: NodeSel; sessionId: string | null } | null {
-  let parsed: URL;
-  try {
-    parsed = new URL(url, window.location.origin);
-  } catch {
-    return null;
-  }
-  const prefix = [VIEW_PREFIX, EMBED_PREFIX].find((p) => parsed.pathname.startsWith(p));
-  if (!prefix) return null;
-  const fsPath =
-    "/" +
-    parsed.pathname
-      .slice(prefix.length)
-      .split("/")
-      .filter((seg) => seg.length > 0)
-      .map(decodeURIComponent)
-      .join("/");
-  const base = dir.replace(/\/+$/, "") + "/";
-  if (!fsPath.startsWith(base)) return null;
-  const file = fsPath.slice(base.length);
-  if (!file || file.includes("/")) return null;
+  const entry = cloneEntryOfUrl(url, dir);
+  if (!entry || entry.file === null) return null;
+  return { node: nodeSelOf(entry.file), sessionId: entry.params.get("session_id") };
+}
+
+/** The node a clone file stands for: its stem is the UDF name. */
+function nodeSelOf(file: string): NodeSel {
   const dot = file.lastIndexOf(".");
-  const udfName = dot > 0 ? file.slice(0, dot) : file;
-  return {
-    node: { udfName, kind: file.endsWith(".py") ? "udf" : "widget", file },
-    sessionId: parsed.searchParams.get("session_id"),
-  };
+  return { udfName: dot > 0 ? file.slice(0, dot) : file, kind: file.endsWith(".py") ? "udf" : "widget", file };
 }
 
 /** The node restored from this page's own URL (`?node=` + `node_file=`), or
@@ -742,6 +726,10 @@ export default function CanvasWorkspace({
   // shown (a Recent row's hop onto the selected node, below): the frame's src
   // is otherwise frozen per node and tab (`nodeBootSrc`).
   const [nodeBootSeq, setNodeBootSeq] = useState(0);
+  // Bumped to REMOUNT the node frame on its landing (the New task card's
+  // Open, `openChatFromRail`): a frame already home has picked its draft, and
+  // its src is the same string, so only a fresh mount reads the card's.
+  const [nodeHomeSeq, setNodeHomeSeq] = useState(0);
   // Bumped when the node frame's chat moves (`onNodeFrameLoad`'s mirror), so
   // what reads `nodeSessions` at render (the rail's `activeSessionId`) sees it.
   const [, setNodeSessionSeq] = useState(0);
@@ -3387,6 +3375,51 @@ export default function CanvasWorkspace({
       setCanvasChatSeq((n) => n + 1);
     });
   };
+  // THE RAIL'S DOORS (ClaudeRail `onOpenChat`). The New task card's Open is a
+  // landing door onto the clone, or onto one node file in it (`paneLandingHop`):
+  // that is THIS page's right pane on its new-chat composer, never the clone's
+  // listing in the explorer (Akshil, 2026-11-30). The card's draft goes with
+  // it: the canvas chat takes it in place (`held-draft-handoff`); a node's
+  // frame is another document, so it is remounted and picks the node's newest
+  // draft — the card's, written before the hop. Every other href navigates.
+  const openChatFromRail = (href: string): Promise<boolean> => {
+    const hop = dir ? paneLandingHop(href, dir) : null;
+    if (!hop) return navigateUrl(href);
+    setSideOpen(true);
+    if (hop.file === null) {
+      // The card was pressed on the whole canvas and a node's pane is up
+      // since: back to the canvas chat, as the rail's canvas seat goes.
+      if (node) {
+        const url = new URL(window.location.href);
+        for (const k of CHAT_PARAMS) url.searchParams.delete(k);
+        window.history.replaceState(window.history.state, "", url);
+        canvasChatSidRef.current = null;
+        // A fresh mount, so a Fix run's `runId` is not handed to it again.
+        setCanvasChatSeq((n) => n + 1);
+        selectFromRail(null);
+      } else paneHomeFromRail();
+      return Promise.resolve(true);
+    }
+    nodeSessions.delete(nodeSessionKey(env, name, hop.file));
+    const url = new URL(window.location.href);
+    for (const k of CHAT_PARAMS) url.searchParams.delete(k);
+    window.history.replaceState(window.history.state, "", url);
+    nodeBootRef.current = null;
+    if (node?.file === hop.file) {
+      setNodeHomeSeq((n) => n + 1);
+      return Promise.resolve(true);
+    }
+    // Another node than the pane's (the card keeps the place it was pressed
+    // on): the PANE moves to it now, not on the workbench's echo — the
+    // workbench may already hold that node selected (a task's door moved the
+    // pane alone), and then no echo comes (Bugbot on #2545). The workbench is
+    // asked to select it too, so the rail and the selection agree.
+    const sel = nodeSelOf(hop.file);
+    setNodeBootSeq((n) => n + 1);
+    setNode(sel);
+    askSelect(sel.udfName);
+    return Promise.resolve(true);
+  };
   // WHERE THE RAIL STANDS (claude-rail-lib `RailPlace`): this canvas, narrowed
   // to the node's file the WORKBENCH holds selected (`wbSelFile`) — not the
   // pane's node (owner, 2026-11-06: "filtering is based only on selection,
@@ -3849,7 +3882,7 @@ export default function CanvasWorkspace({
             // strip (the workbench's own code pane is the code view). Keyed
             // per file so a node switch is a fresh open.
             <div
-              key={nodeFile(dir, node)}
+              key={nodeFile(dir, node) + "\0" + nodeHomeSeq}
               className="canvas-node-file"
               style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}
             >
@@ -3963,7 +3996,7 @@ export default function CanvasWorkspace({
                 ? nodeSessions.get(nodeSessionKey(env, name, node.file)) ?? null
                 : new URLSearchParams(window.location.search).get("session_id")
             }
-            onOpenChat={(href) => navigateUrl(href)}
+            onOpenChat={openChatFromRail}
             // The card's node chip: the workbench selects the node (zooms to
             // it, shows its code); its selection echo sets `node` here.
             onSelectNode={selectFromRail}

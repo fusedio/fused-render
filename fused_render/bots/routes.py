@@ -1149,7 +1149,17 @@ def bots_roster():
                 out.append(_app_bot(b))
         except Exception:  # noqa: BLE001 — one broken bot must not blank the roster
             continue
-    return {"bots": out, "ts": time.time()}
+    return {"bots": out + _expert_rows(), "ts": time.time()}
+
+
+def _expert_rows():
+    """The experts, as rows of kind `expert` (docs/experts.md §18): the bots backend does not know them, so the
+    roster asks. None while the Experts switch is off; a page then sends to one through `/api/experts/<id>/app_*`."""
+    try:
+        from fused_render.experts import appdoor, flag  # lazy, like the rest of the bot layer (module docstring)
+        return appdoor.roster() if flag.on() else []
+    except Exception:  # noqa: BLE001 — the experts must not blank the bots
+        return []
 
 
 def decode_files(files) -> list:
