@@ -1,12 +1,16 @@
 """The home's history: a git repository only the app commits to.
 
 Commits: after every clean chat turn that changed files (`after_turn`, from `agent._poll` through `turn_ended`),
-"Chat: <first words>" (inbox/ left out),
-or "Update" with the update's answer as the body; a hand edit of memory or skills, "You edited memory", committed
-the next time the app looks (`commit_edits`: before an expert session starts and when Changes is listed).
+"Chat: <first words>" (inbox/ left out); a learning run's "Update" with its answer as the body (`land`); a hand edit
+of memory or skills, "You edited memory", committed the next time the app looks (`commit_edits`: before an expert
+session starts and when Changes is listed).
 "Changes" is the log of memory.md and the skills. Before any commit the app rewrites `.claude/settings.json` and
 drops repository config a session could have planted (`_sanitize_repo`), so no git command of the app runs a command
 a session configured. Without git every function is a no-op.
+
+A learning run never edits the home: it works in a second working tree of the repository (`branch`), and its one
+commit is replayed onto whatever the home holds by then (`land`), so the main chat, breakouts and hand edits go on
+while it runs. A run that fails is its folder deleted (`drop`).
 """
 from __future__ import annotations
 
@@ -15,6 +19,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import threading
 from typing import Sequence
 
@@ -26,6 +31,8 @@ logger = logging.getLogger(__name__)
 #: Identity for app commits when the user has none configured (env only fills it in, never overrides theirs).
 _IDENT = ("Fused experts", "experts@fused.invalid")
 KNOWLEDGE = ("memory.md", ".claude/skills")
+#: One fact per line: when a learning run and the home both changed the same place, both sides' lines are kept.
+UNION = ("memory.md", "memory-archive.md")
 _LOCKS: dict[str, threading.Lock] = {}
 _LOCKS_GUARD = threading.Lock()
 
@@ -140,61 +147,142 @@ def commit_edits(home: str) -> None:
     commit(home, "You edited memory", KNOWLEDGE)
 
 
-def restore(home: str) -> None:
-    """Memory, its archive and skills back to the last commit (a failed update's edits)."""
-    if _ready(home):
-        paths = (*KNOWLEDGE, "memory-archive.md")
-        for path in paths:  # one at a time: a path HEAD lacks fails the whole checkout
-            _git(home, "checkout", "HEAD", "--", path)
-        _git(home, "clean", "-fdq", "--", *paths)
+def _tree_git(home: str, tree: str, *args: str, check: bool = False) -> subprocess.CompletedProcess:
+    """Git in a learning run's working tree, naming its git dir inside the home's repository: the tree's own `.git`
+    pointer is a file the run could have rewritten."""
+    return _git(tree, "--git-dir", os.path.join(home, ".git", "worktrees", os.path.basename(tree)),
+                "--work-tree", tree, *args, check=check)
+
+
+def branch(home: str, tree: str) -> str:
+    """Where a learning run works: a second working tree of the home at `tree`, on the last commit (detached). The
+    home itself when it has no repository. OSError when the tree could not be made."""
+    if not _ready(home):
+        return home
+    with _lock(home):
+        _drop(home, tree)
+        os.makedirs(os.path.dirname(tree), exist_ok=True)
+        res = _git(home, "worktree", "add", "--detach", tree, "HEAD")
+    if res.returncode:
+        raise OSError(res.stderr.strip() or "git worktree add failed")
+    return tree
+
+
+def _drop(home: str, tree: str) -> None:
+    if os.path.realpath(tree) == os.path.realpath(home):
+        return
+    shutil.rmtree(tree, ignore_errors=True)
+    _git(home, "worktree", "prune")
+
+
+def drop(home: str, tree: str) -> None:
+    """Remove a learning run's working tree (never the home). Never raises."""
+    try:
+        if _ready(home):
+            with _lock(home):
+                _drop(home, tree)
+        elif os.path.realpath(tree) != os.path.realpath(home):
+            shutil.rmtree(tree, ignore_errors=True)
+    except (OSError, subprocess.SubprocessError):
+        logger.warning("experts: could not remove %s", tree, exc_info=True)
+
+
+def _archive(folder: str, files: Sequence[str]) -> None:
+    os.makedirs(os.path.join(folder, "inbox-archive"), exist_ok=True)
+    for name in files:  # kept, not deleted: nothing reads them
+        try:
+            os.replace(os.path.join(folder, "inbox", name), os.path.join(folder, "inbox-archive", name))
+        except OSError:
+            pass
+
+
+def _replay(home: str, tree: str, head: str) -> bool:
+    """Move the tree's commit onto `head`. Where both changed the same place of a `UNION` file the lines of both are
+    kept; any other conflict fails and leaves the tree as it was."""
+    if not _tree_git(home, tree, "rebase", head).returncode:
+        return True
+    bad = [p for p in _tree_git(home, tree, "diff", "--name-only", "--diff-filter=U").stdout.splitlines() if p]
+    ok = bool(bad) and all(p in UNION for p in bad)
+    with tempfile.TemporaryDirectory() as tmp:
+        for path in bad if ok else ():
+            sides = []
+            for stage in (2, 1, 3):  # the home's, the common start, the run's
+                res = _tree_git(home, tree, "show", f":{stage}:{path}")
+                ok = ok and not res.returncode
+                sides.append(os.path.join(tmp, str(stage)))
+                with open(sides[-1], "w", encoding="utf-8", newline="") as fh:
+                    fh.write(res.stdout)
+            res = _git(tmp, "merge-file", "--union", "-p", *sides)
+            if not ok or res.returncode:
+                ok = False
+                break
+            with open(os.path.join(tree, path), "w", encoding="utf-8", newline="") as fh:
+                fh.write(res.stdout)
+            _tree_git(home, tree, "add", "--", path)
+    if ok and not _tree_git(home, tree, "-c", "core.editor=true", "rebase", "--continue").returncode:
+        return True
+    _tree_git(home, tree, "rebase", "--abort")
+    return False
+
+
+def land(home: str, tree: str, files: Sequence[str], message: str) -> str:
+    """A clean learning run's result into the home: in its tree the inbox `files` it was given move to
+    `inbox-archive/` and everything is committed as `message`; that commit is replayed onto the home's last commit
+    and the home moves forward to it. "landed"; "busy" when the home holds an uncommitted change to a file the run
+    changed (an open turn: try again after it); "conflict" when the two cannot be put together. Safe to call again."""
+    if os.path.realpath(tree) == os.path.realpath(home):  # no repository: the run worked in the home
+        _archive(home, files)
+        commit(home, message)
+        return "landed"
+    if not _ready(home):
+        return "conflict"
+    try:
+        with _lock(home):
+            gitdir = os.path.join(home, ".git", "worktrees", os.path.basename(tree))
+            if hm.read_text(os.path.join(gitdir, "commondir"), "").strip() != "../..":
+                return "conflict"
+            _archive(tree, files)
+            hm.ensure_settings(tree)
+            _tree_git(home, tree, "add", "-A", "--", ".", check=True)
+            if _tree_git(home, tree, "diff", "--cached", "--quiet").returncode:
+                _tree_git(home, tree, "commit", "-q", "-m", message, check=True)
+            head = _git(home, "rev-parse", "HEAD", check=True).stdout.strip()
+            if not _replay(home, tree, head):
+                return "conflict"
+            sha = _tree_git(home, tree, "rev-parse", "HEAD", check=True).stdout.strip()
+            return "busy" if _git(home, "merge", "--ff-only", sha).returncode else "landed"
+    except (OSError, subprocess.SubprocessError):
+        logger.warning("experts: landing %s failed", tree, exc_info=True)
+        return "conflict"
 
 
 def turn_ended(target: str, session_id: str) -> bool:
     """`agent._poll`'s one call after a clean turn of any session, with the switch on. A turn in a home is committed
-    here (True: the agent commits nothing). A conversation that involves an expert (a task recorded by its tool
-    call, a breakout, the main chat; never a learning run) gets its inbox pointer back if a run removed it."""
+    here (True: the agent commits nothing); a learning run's is only marked, for its watcher to land
+    (`update.ended`). A conversation that involves an expert (a task recorded by its tool call, a breakout, the
+    main chat; never a learning run) gets its inbox pointer back if a run removed it."""
     from fused_render.experts import flag, paths, store, update
 
     if not flag.on():
         return False
-    spec = store.get(paths.spec_of_path(target) or "")
+    tree = paths.spec_of_learn(target)
+    spec = store.get(paths.spec_of_path(target) or tree or "")
     if spec is None:
         for s in store.all():
             if session_id in chat.load(s.home)["sources"]:
                 update.point(s, session_id, target, "task")
         return False
+    if update.ended(spec.home, session_id) or tree:
+        return True
     st = chat.load(spec.home)
-    if not (st["update"] and st["update"]["session"] == session_id):
-        update.point(spec, session_id, spec.home, "chat" if session_id == st["main"] else "breakout")
+    update.point(spec, session_id, spec.home, "chat" if session_id == st["main"] else "breakout")
     after_turn(spec.home, session_id)
     return True
 
 
 def after_turn(home: str, session_id: str) -> None:
-    """A clean turn of a session in the home ended. A learning run's turn moves the inbox files it was given to
-    `inbox-archive/`, moves
-    each listed conversation's start line to where the run began, and commits "Update" with its reply as the body;
-    any other commits "Chat: <first words of the prompt>"."""
+    """A clean turn of a chat or breakout in the home ended: commit "Chat: <first words of the prompt>"."""
     msgs, _ = chat.messages(chat.transcript(home, session_id))
-    up = chat.load(home)["update"]
-    if up and up["session"] == session_id:
-        os.makedirs(os.path.join(home, "inbox-archive"), exist_ok=True)
-        for name in up["files"]:  # kept, not deleted: nothing reads them
-            try:
-                os.replace(os.path.join(home, "inbox", name), os.path.join(home, "inbox-archive", name))
-            except OSError:
-                pass
-
-        def fn(d):
-            for sid, rec in d["sources"].items():
-                if rec["file"] in up["files"]:
-                    rec.update(line=up["lines"].get(sid, rec["line"]), file="")
-            d["update"] = None
-        chat.change(home, fn)
-        # Its final message only: earlier text blocks are its working notes.
-        answer = next((m["text"] for m in reversed(msgs) if m["role"] == "assistant"), "")
-        commit(home, "Update\n\n" + answer if answer else "Update")
-        return
     users = [m for m in msgs if m["role"] == "user"]
     if users:
         # inbox/ is left for the run's "Notes waiting" commit.

@@ -1,6 +1,6 @@
 """The launch spec of an expert session: its main chat, a breakout, or a learning run (kind `update`).
 
-`agent._start` calls `spec(key, file)` for a start carrying `expert="<id>:<kind>"` (target: the home), writes
+`agent._start` calls `spec(key, file)` for a start carrying `expert="<id>:<kind>"` (target: the home, or a learning run's own tree), writes
 the answer to the run dir, and `_claude_argv` folds it into the CLI's argv:
 
     kind        main, breakout or update (`_start` records no pill settings for an update)
@@ -14,8 +14,9 @@ the answer to the run dir, and `_claude_argv` folds it into the CLI's argv:
                 the canvas tools) and `task_start` (tasks.py, a main chat or a breakout)
 
 Apart from `ask`, nothing in it limits the session: the expert runs free under its permission mode (the
-owner's decision). While a
-learning run goes, a main chat or breakout cannot start in the home. Anything wrong answers
+owner's decision). A learning
+run starts in its own working tree of the home (`paths.learn_dir`), every other session in the home; they run
+side by side. Anything wrong answers
 `{"error": sentence, "reason": code}` and the start is refused.
 """
 from __future__ import annotations
@@ -25,7 +26,7 @@ import secrets
 import threading
 import time
 
-from fused_render.experts import flag, history, paths, services, show, store, tasks, update
+from fused_render.experts import flag, history, paths, services, show, store, tasks
 from fused_render.experts import home as hm
 
 KINDS = ("main", "breakout", "update")
@@ -91,12 +92,14 @@ def spec(key: str, file: str) -> dict:
     s = store.get(spec_id)
     if s is None:
         return {"error": "That expert no longer exists", "reason": "no_expert"}
-    if not file or os.path.realpath(file) != os.path.realpath(s.home):
-        return {"error": "An expert session starts in the expert's own folder", "reason": "wrong_folder"}
     run = kind == "update"
-    if not run and update.learning(s.home):
-        return {"error": update.LEARNING, "reason": "learning"}
+    # A learning run works in its own tree of the home (update.start), or in the home when there is no git.
+    homes = [s.home] + ([paths.learn_dir(s.id)] if run else [])
+    if not file or os.path.realpath(file) not in [os.path.realpath(h) for h in homes]:
+        return {"error": "An expert session starts in the expert's own folder", "reason": "wrong_folder"}
     hm.ensure_settings(s.home)
+    if run:
+        hm.ensure_settings(file)
     if hm.rewrite_charter(s.home, s.name, s.about):  # a home made under an older charter
         history.commit(s.home, "Settings", ["CLAUDE.md"])
     history.commit_edits(s.home)

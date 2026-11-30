@@ -88,7 +88,9 @@ every session start and every commit, so a hook or rule a session wrote there ne
 `[{session_id, at}]`), `sources` (`{session_id: {path, line, file}}`: each conversation that reaches the inbox, its
 transcript, the lines already learned from, and its waiting pointer file or ""), `seen` (when the user last opened
 the Learning tab), `last_update` (when the last learning run ended), and `update` (the run in progress:
-`{session, files, lines}`, else null). `store.delete` cancels every run in the home, then moves it to the trash.
+`{session, files, lines, dir, done?}`: `dir` is the folder the run works in, §6, and `done` is set once its turn
+ended cleanly; else null). `store.delete` cancels every run in the home and in its learning run's folder, then
+moves the home to the trash.
 
 ## 3. Sessions
 
@@ -143,10 +145,10 @@ that is neither the main chat nor the learning run is one. `POST …/chat/clear`
 so the next send starts afresh.
 
 Around the homes: `agent._start`, and the task and schedule create routes (`schedule.expert_home_refusal`),
-refuse any other start inside the root ("This folder is an expert's home; open it from the Bots page."). While a
-learning run is going, a main chat or breakout start (`launch.spec`) or send (`agent._send`) is refused with "The
-expert is learning; send this when it has finished."; the run itself never shows in the chat. A home has no
-project queue (`project_queue.queue_key`), so the main chat and breakouts run side by side.
+refuse any other start inside the root ("This folder is an expert's home; open it from the Bots page."). A
+learning run never holds the home: it works in its own folder (§6), so a main chat or breakout starts and sends
+while one is going, and the skills are edited as at any other time; the run itself never shows in the chat. A home
+has no project queue (`project_queue.queue_key`), so the main chat and breakouts run side by side.
 
 ## 4. The task tools
 
@@ -219,17 +221,26 @@ A clean learning run moves the entries it was given to `inbox-archive/` (§6); t
 ## 6. Learning (the update)
 
 **When it is due** (`update.due`, checked by `scheduler.tick` every 600 s while the app runs with the flag on): at
-least 24 h since the last run ended, at least one inbox file, no run of that home going, and no turn open in the
-home. **Learn now** (`POST …/update`) skips the 24 h but not the rest: with nothing waiting it answers
-`{"started": false}` (the button is disabled then); with a session working it is a 409 "The expert is working;
-try again when it has finished."
+least 24 h since the last run ended, at least one inbox file, and no run of that home going. Sessions open in
+the home do not hold it back. **Learn now** (`POST …/update`) skips the 24 h but not the rest: with nothing waiting
+it answers `{"started": false}` (the button is disabled then); with a run going it is a 409 "The expert is already
+learning."
 
-**Start** (`update.start`): commit "Notes waiting" over `inbox/`, record `update` = `{files: the names present,
-lines: each listed conversation's transcript line count now}`, then spawn a fresh session with
-`spawn_helper(home, PROMPT, "auto", expert="<id>:update")` on the model and effort the
+**Where it works.** A run never edits the home. `history.branch` makes a second working tree of the home's
+repository (`git worktree add --detach`) at `<root>/.state/learn/<id>/` (`paths.learn_dir`), on the home's last
+commit, and the session's cwd is that folder: it reads its own copy of `inbox/` and edits its own `memory.md` and
+skills. The folder is outside the home so the session loads one charter and one memory; it is inside the root, so
+the session is never a task. The app runs git there by naming the git dir itself (`history._tree_git`), never
+through the folder's `.git` pointer, which the run could rewrite. A home without a repository (no git) gets no
+second tree: the run works in the home, as every session does.
+
+**Start** (`update.start`): commit a waiting hand edit (`commit_edits`) and "Notes waiting" over `inbox/`, make the
+tree, record `update` = `{files: the names present in the tree, lines: each listed conversation's transcript line
+count now, dir: the tree}`, then spawn a fresh session with
+`spawn_helper(tree, PROMPT, "auto", expert="<id>:update")` on the model and effort the
 user's chat with it would open on (`agent._defaults` for its main or last folded chat, else "sonnet", the chat's own
-default pill), and record its session id in `update`. A spawn error clears `update` and is a 409 "Learning could
-not start: …".
+default pill), and record its session id in `update`. A tree that could not be made or a spawn error clears
+`update`, removes the tree and is a 409 "Learning could not start: …".
 
 **What it is told** (`update.PROMPT`, with the expert's name and `about` filled in): the listed `inbox/` files.
 It reads the notes itself. For the conversations it leaves the transcripts to cheap readers: one `Agent` per
@@ -270,22 +281,35 @@ Measured on Sonnet with Haiku readers (CLI 2.1.328), against Sonnet reading the 
 Readers cost about $0.01–0.02 of it; both found all four facts every time; nothing refused, no card. On a small inbox
 the readers only add time and sometimes cost; at about five conversations they start to pay, in time first.
 
-**On success** (a clean end, seen by `_poll` → `history.after_turn`, which knows the run by `update.session`): the
-listed files are moved from `inbox/` to `inbox-archive/` (files added meanwhile stay; the move is in the run's
-commit, and the Learned row's "what it read" comes from it), each listed conversation's `line` moves to the
-count recorded at start, `update` is cleared, and the home is committed as "Update" with the run's reply as the body:
-its final text message only (earlier ones are working notes; the prompt tells it the final message is all the user
-sees).
+**The end** (`update._watch`, a daemon thread that polls the run to its end through
+`claude_spawn.record_session_when_ready`; a turn still going when that poll gives up, an hour, is stopped first). A
+clean end is only marked by the turn's poll (`_poll` → `history.turn_ended` → `update.ended`, which knows the run by
+`update.session` and sets `update.done`); the watcher then finishes the run (`update._finish`).
+
+**On success** (`done` is set; `history.land`, under the home's git lock): in the tree, the listed files move from
+`inbox/` to `inbox-archive/` and everything is committed as "Update" with the run's reply as the body: its final
+text message only (earlier ones are working notes; the prompt tells it the final message is all the user sees).
+That commit is replayed onto the home's last commit (`git rebase`) and the home moves forward to it
+(`git merge --ff-only`), so history stays one line and the Learned row's "what it read" comes from the commit as
+before. Files added to the home's `inbox/` meanwhile stay. Then each listed conversation's `line` moves to the
+count recorded at start; one whose transcript grew during the run gets a new pointer at once (`update.point`).
 The result shows only in the Learning tab (§11).
 
-**On failure** (`update._watch`, a daemon thread that polls the run to its end through
-`claude_spawn.record_session_when_ready`): a turn still going when that poll gives up (an hour) is stopped first.
-Then, if `update` is still set, the turn did not end cleanly (an error, a Stop, or that hour), so `history.restore`
-puts `memory.md` and `.claude/skills` back to the last commit and `update` is cleared: nothing is committed and the
-entries stay. Either way `last_update` is set when the run ends, so the timer tries again 24 h later and the row's
-dot lights (§11). A run the server lost (it restarted under it) is settled the same way by `update.settle`, called
-on every timer tick and before every start: `update` is still recorded, the server is not watching the home, and no
-run is going there.
+**What the home did meanwhile.** Chat turns, hand edits and skill edits committed during the run are simply the
+commit the run's is replayed onto. Where both changed the same place of `memory.md` or `memory-archive.md`
+(`history.UNION`: one fact per line, and both sides usually add at the end) the lines of both are kept
+(`git merge-file --union`); a line both rewrote is then there twice, which the next run merges. A conflict in any
+other file (a skill both changed) cannot be put together: the run is dropped. An uncommitted change in the home to
+a file the run changed (a chat turn still open) makes the last step refuse; the watcher commits a waiting hand
+edit and tries again every 5 s for 10 minutes (`LAND_WAIT_S`, `LAND_TRIES`), then drops the run.
+
+**On failure** (an error, a Stop, that hour, or a clean run that was dropped): the tree is removed
+(`history.drop`) and `update` is cleared. The home was never touched, nothing is committed and the entries stay.
+`last_update` is set when the run ends, so the timer tries again 24 h later and the row's dot lights (§11); a
+clean run that was dropped is tried afresh after an hour (`RETRY_S`) instead. A run the server lost (it restarted
+under it) is settled by `update.settle`, called on every timer tick and before every start: `update` is still
+recorded, the server is not watching the home, and no run is going in its tree. One marked `done` is landed (one
+try), any other failed.
 
 ## 7. History and the Changes list
 
@@ -295,7 +319,7 @@ The home is a git repository only the app commits to (`history.py`). Commits:
     "Settings"            store.update (manifest and CLAUDE.md only)
     "Chat: <first words>" after every clean turn of a main chat or breakout that changed files, inbox/ left out
     "Notes waiting"       inbox/ only, when a learning run starts
-    "Update"              after a clean learning run, its reply as the body
+    "Update"              a clean learning run, made in its own tree and replayed onto the home (§6)
     "You edited memory"   memory.md and .claude/skills changed since the last commit, outside any session
 
 `history.turn_ended` returns True for a turn in a home, and `agent._poll` then skips its own folder commit
@@ -375,8 +399,8 @@ last reply, or after Clear the last folded chat's, so the row keeps its place; o
     PUT    /api/experts/{id}/skills/{name} {description, body, new?}
                                                   the same object; Settings › Skills. `new`: the name is a free slug.
                                                   An edit changes only the `description` line and the body. Commits
-                                                  "You edited the skill <name>"; 400 a bad name or text, 409 learning
-    DELETE /api/experts/{id}/skills/{name}    the same object; removes the skill's folder; 409 while learning
+                                                  "You edited the skill <name>"; 400 a bad name or text
+    DELETE /api/experts/{id}/skills/{name}    the same object; removes the skill's folder
     GET    /api/experts/{id}/notes            {"notes": [{name, text, at, kind, title}]}, oldest first
     DELETE /api/experts/{id}/notes/{name}     {"ok": true}; 404 "no such note"
     GET    /api/experts/{id}/changes          {"changes": [{sha, at, label, read, changed}]}; commits hand edits first
@@ -431,8 +455,7 @@ false`; a failed config read counts as bots being there) drive it:
   "<id>:main"}`, resuming `state.main`: the task chat with its tool rows, approval cards and model pill, and no
   When pill (Send always runs now). The header's Clear button (always shown for an expert) and `/clear` call `chat/clear` and
   remount with no session. Folded chats sit above as "Context cleared · <time>" with "Show earlier conversation",
-  which loads them read-only. A learning run never shows here; while one runs, a send answers "The expert is
-  learning; send this when it has finished."
+  which loads them read-only. A learning run never shows here, and never holds a send back.
 - **The pane** (`ExpertPane.tsx`, in the preview column): tabs Memory (rendered `memory.md`, its path, and Edit,
   which opens the file in the explorer), Skills (name and description; a row opens to the text; read-only here, edited in Settings › Skills) and
   Learning ("Learning · n" while entries wait). Learning: one sentence on what it learns from; **Waiting · n** with
@@ -631,7 +654,7 @@ docs/bots.md §12, and the tool definitions, the listing and the calls are the s
   permission card, a question, the usage limit) and once when it ends, with the start of its last reply.
   `tasks._tell` puts that as one message into the main chat's live session (`agent._live_host` + `agent._send`,
   the path a page's `fused.tasks.send` takes), marked "[Task update from the app, not typed by the user]". With
-  no live session (the chat is closed and reaped, a learning run holds the home) the note waits in the state
+  no live session (the chat is closed and reaped) the note waits in the state
   (`task_notes`, last 20) and is put at the top of the answer of the expert's next task tool call, `task_start`
   included (`tasks._news`). Watchers do
   not survive a restart: the next tool call catches up (`tasks._catch_up`: an ended task is reported then, one
