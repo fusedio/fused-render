@@ -482,7 +482,7 @@ import {
   useModeCards,
   type RailModeDoor,
 } from "./mode-peek-store";
-import { doorLook, panelShowsTask, panelShowsTasks, railDrives, type RailPanel } from "./rail-panel";
+import { doorLook, panelPeeksTask, panelShowsTask, panelShowsTasks, railDrives, type RailPanel } from "./rail-panel";
 import type { DoorCardState } from "./door-card-store";
 
 /** No mode doors (a stable empty list). */
@@ -3622,7 +3622,9 @@ export function ClaudeRail({
       // Closed whether up or still on its way (a hover a beat before).
       closeTasksCard();
       setTasksCardSeed(null);
-      if (!tasksPanelShown) drive.openTasks();
+      // Lit already: nothing, unless a task's chat is open in it — then
+      // back to the list (`panelPeeksTask`).
+      if (!tasksPanelShown || panelPeeksTask(drive.shows)) drive.openTasks();
       return;
     }
     if (plain && tasksCardSeed() !== null) {
@@ -3704,7 +3706,7 @@ export function ClaudeRail({
     if (drive) {
       closeTasksCard();
       setTasksCardSeed(null);
-      if (!shown) drive.openTasks(seed?.projects);
+      if (!shown || panelPeeksTask(drive.shows)) drive.openTasks(seed?.projects);
       return;
     }
     if (!tasksCard.ready) {

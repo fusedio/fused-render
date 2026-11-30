@@ -142,7 +142,11 @@ function showsOf(view: RightView | null): RailPanelShows {
   if (!view) return { kind: "none" };
   switch (view.kind) {
     case "tasks":
-      return view.projects?.length ? { kind: "tasks", projects: view.projects } : { kind: "tasks" };
+      return {
+        kind: "tasks",
+        ...(view.projects?.length ? { projects: view.projects } : {}),
+        ...(view.peek ? { peek: true } : {}),
+      };
     case "bots":
       return { kind: "bots" };
     case "git":

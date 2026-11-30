@@ -13711,7 +13711,9 @@ nothing here exists and nothing changes.
   search box when the row's click brings it up.
 - **WS-40 No Back in the panel.** A chat in the panel has no back arrow: its
   × hides the panel, and the rail's + shows the folder's chats. A task picked
-  in a narrow Tasks view has one × that returns to the list. Its head is the
+  in a narrow Tasks view has one × that hides the panel too; the rail's Tasks
+  door (lit while the panel shows Tasks) pressed again over an open task
+  returns to the list, as does a count item over its own view. Its head is the
   Tasks page's two-line head. The + card has no pin beside the panel, by
   button or by a drag of its head.
 - **WS-42 Shift on a left card.** While a left card is up in a host,
