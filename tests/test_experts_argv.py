@@ -156,6 +156,22 @@ def test_copilot_argv_identical_without_the_spec(agent, rd, monkeypatch):
     assert "expert" not in (json.dumps(argv) + body + mcp).lower()
 
 
+def test_a_copilot_task_gets_the_tools_the_root_and_the_note(agent, rd, tmp_path):
+    root = tmp_path / "experts"
+    root.mkdir()
+    (rd / "experts.on").write_text(json.dumps(dict(TASK, root=str(root), here=["Canvas"])))
+    argv = _copilot(agent, rd, file="/work/proj/f.py")
+    assert _mcp(rd)["fused_render"]["env"]["FUSED_RENDER_EXPERT_ORIGIN"] == ORIGIN
+    assert "expert_services" not in _mcp(rd)  # the task tools, never an expert's own servers
+    assert argv[argv.index(str(root)) - 1] == "--add-dir"  # what a pull points to
+    body = _agent_md(rd)
+    assert "knows one subject: Canvas (Fused canvases); Data. Call fused_render-expert_pull" in body
+    assert body.rstrip().endswith('Before anything else call expert_pull with expert "Canvas".')
+    (rd / "expert.json").write_text(json.dumps(SPEC))  # a spec wins: never both
+    _copilot(agent, rd)
+    assert "FUSED_RENDER_EXPERT_ORIGIN" not in _mcp(rd)["fused_render"]["env"] and "expert_pull" not in _agent_md(rd)
+
+
 def test_copilot_folds_the_spec_into_its_plugin_and_mcp_config(agent, rd):
     gated = "mcp__expert_canvas__canvas_create"
     spec = dict(SPEC, ask=[gated], append=f"You are the Canvas expert's main chat; `{gated}` makes a canvas.")
@@ -343,7 +359,9 @@ def test_a_turn_end_commits_the_task_unless_the_experts_took_it(agent, monkeypat
     assert agent._poll("run-1")["done"] and len(calls) == commits
 
 
-def test_an_expert_starts_on_claude_or_copilot_and_nowhere_else(agent, start, modules):
+def test_an_expert_starts_on_claude_or_copilot_and_nowhere_else(agent, start, modules, tmp_path):
+    _, run_dir = start(str(tmp_path / "proj"), backend="copilot")
+    assert os.path.exists(os.path.join(run_dir, "experts.on"))  # a Copilot task gets the tools too
     out, run_dir = start(modules.home, expert="canvas:main", backend="copilot")
     assert "error" not in out, out
     assert json.load(open(os.path.join(run_dir, "meta.json")))["backend"] == "copilot"

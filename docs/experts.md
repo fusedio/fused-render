@@ -191,15 +191,20 @@ Three tools on the task sessions' permission server (`permission_server.EXPERT_S
     expert_note       expert, note       a note in its inbox; note at most 2000 characters
     expert_breakout   expert, reason     offer the user a breakout; reason at most 300 characters
 
-**When they are offered** (`agent._record_experts`, at `_start`): a Claude task (not a breakout, not an
-expert's own session) while the server has an origin, the flag is on and at least one expert exists. The
-answer is written into the run dir as `experts.on` (`{root, all, here}`; `all` is every expert's name and
-`about`); `_claude_argv` then stamps
-`FUSED_RENDER_EXPERT_ORIGIN` into the permission server's env, which is what makes it list the three schemas.
+**When they are offered** (`agent._record_experts`, at `_start`): a Claude or Copilot task
+(`_EXPERT_BACKENDS`; not a breakout, not an expert's own session) while the server has an origin, the flag is
+on and at least one expert exists. The answer is written into the run dir as `experts.on` (`{root, all,
+here}`; `all` is every expert's name and `about`); `_claude_argv` or `_copilot_argv` then stamps
+`FUSED_RENDER_EXPERT_ORIGIN` into the permission server's env, which is what makes it list the three schemas
+(Copilot: the permission server rides `--additional-mcp-config` for that run, pane or not).
 
-**Rules** for such a run: pull and note are pre-allowed in `--allowedTools`, with `Read` rules for
+**Rules** for such a run on Claude: pull and note are pre-allowed in `--allowedTools`, with `Read` rules for
 `<root>/*/memory.md` and `<root>/*/.claude/skills/**` (both spellings of the root), so the task can open a skill a
-pull points to. Breakout gets an ask rule, so it raises the approval card in every permission mode.
+pull points to. Breakout gets an ask rule, so it raises the approval card in every permission mode. On Copilot
+the root is an `--add-dir` (its one directory grant), and the breakout's card is raised by the permission
+server itself when the call arrives (`_handle_expert` under `--no-approve`): the same `perm/` file, answered
+through `agent._decide`; a deny or no answer answers the model `EXPERT_BREAKOUT_DECLINED` and posts nothing.
+The page opens the breakout off the allowed card by tool name, which the Copilot host respells to Claude's.
 
 **The prompt** (`agent._experts_note`, appended): the user keeps experts, listed by name with what each
 knows (`Canvas (…); Data (…)`), so a task knows who there is without a call; call `expert_pull` with one's name
@@ -524,7 +529,8 @@ That is the only one; `FUSED_RENDER_EXPERT_ORIGIN` (§4), `FUSED_EXPERT_UNATTEND
   prompt text. A learning run reads transcripts as they are, so a
   long task costs a reader more (it is told to search, not read whole).
 - No export, clone or import of an expert; skills are edited in its Settings (`ExpertSkillsSection.tsx`: add, edit, delete, each saved at once) or by asking the expert, not from the pane.
-- Only Claude runs an expert, and only Claude tasks get its tools; plain breakouts get none.
+- Only Claude and Copilot run an expert or get its tools in a task (§3 "Which agent", §4); plain breakouts
+  get none. A task's breakout runs on the expert's agent, which need not be the task's.
 
 ## 14. Showing work in the chat
 

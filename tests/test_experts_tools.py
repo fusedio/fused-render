@@ -158,3 +158,29 @@ def test_an_update_refuses_at_once_and_parks_nothing(approve, monkeypatch, tmp_p
     out = approve("Bash")
     assert out["behavior"] == "deny" and "Nobody" in out["message"]
     assert os.listdir(tmp_path) == []
+
+
+def test_under_no_approve_the_breakout_raises_its_own_card(monkeypatch, tmp_path):
+    """A Copilot task (`--no-approve`, D4): no ask rule, so `_handle_expert` parks the breakout card itself and
+    offers the breakout only on an allow; a deny or no answer tells the model to carry on."""
+    ps = _ps()
+    monkeypatch.setenv("FUSED_RENDER_EXPERT_ORIGIN", "http://o")
+    monkeypatch.setattr(ps, "PERM_DIR", str(tmp_path))
+    monkeypatch.setattr(ps, "_post_card_raised", lambda req_id: None)
+    seen, answers = [], []
+    monkeypatch.setattr(ps, "_server_http", lambda origin, method, path, body, timeout=0: (
+        seen.append(path) or (200, {"text": "opened"})))
+    monkeypatch.setattr(ps, "_await_approval", lambda req_id, key: answers.pop(0))
+    call = lambda: ps._dispatch("tools/call", {"name": "expert_breakout",
+                                               "arguments": {"expert": "Canvas", "reason": "r"}})
+    # With the approve tool (Claude): the ask rule already asked; the call goes straight through.
+    monkeypatch.setattr(ps, "NO_APPROVE", False)
+    assert call()["content"][0]["text"] == "opened" and os.listdir(tmp_path) == []
+    monkeypatch.setattr(ps, "NO_APPROVE", True)
+    answers.append({"decision": "deny", "reason": "timeout"})
+    assert call()["content"][0]["text"] == ps.EXPERT_BREAKOUT_DECLINED and seen == ["/api/experts/tools/breakout"]
+    (req,) = os.listdir(tmp_path)
+    card = json.load(open(tmp_path / req))
+    assert card["tool"] == "mcp__fused_render__expert_breakout" and card["input"] == {"expert": "Canvas", "reason": "r"}
+    answers.append({"decision": "allow", "scope": "once"})
+    assert call()["content"][0]["text"] == "opened" and len(seen) == 2

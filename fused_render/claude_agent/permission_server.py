@@ -2264,7 +2264,26 @@ def _plain(text: str) -> dict:
     return {"content": [{"type": "text", "text": text}]}
 
 
+#: What the model reads when the breakout card was denied, or nobody answered.
+EXPERT_BREAKOUT_DECLINED = ("The user did not open a breakout; carry on with the "
+                            "problem yourself.")
+
+
 def _handle_expert(name: str, args: dict) -> dict:
+    if name == "expert_breakout" and NO_APPROVE:
+        # On Claude the breakout's ask rule raised the user's card before this
+        # call (`_handle_approve`); a host that answers permissions itself
+        # (`--no-approve`: Copilot) has no ask rule and asks nothing in Auto,
+        # so the card is raised HERE, the same file the page draws as any
+        # card, and the offer goes to the server only on an allow.
+        req_id = _request_id()
+        _write_atomic(os.path.join(PERM_DIR, req_id + ".req.json"), {
+            "id": req_id, "tool": EXPERT_BREAKOUT, "input": dict(args),
+            "tool_use_id": "", "created_at": time.time()})
+        key = _register_inflight(req_id)
+        _post_card_raised(req_id)
+        if _await_approval(req_id, key).get("decision") != "allow":
+            return _plain(EXPERT_BREAKOUT_DECLINED)
     try:
         status, payload = _server_http(_expert_origin(), "POST",
                                        "/api/experts/tools/" + name.split("_", 1)[1],

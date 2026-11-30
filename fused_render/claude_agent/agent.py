@@ -5934,8 +5934,12 @@ def _copilot_plugin_dir(run_dir: str, file: str, pane: bool, s3: bool = False) -
     # spec's sentence after the prompt, as `_claude_argv` appends it, and
     # its servers' tools spelled the same way below (`expert_canvas-show`).
     spec = _read_run_json(run_dir, _EXPERT_SPEC_FILE)
+    # A task may get the expert tools instead (never both), with the
+    # paragraph naming the experts, as `_claude_argv` appends it.
+    task = None if spec or not _origin() else _read_run_json(run_dir, _EXPERTS_FILE)
     body = _copilot_tool_names(_appended_prompt(file, pane, "copilot", s3=s3)
-                               + (" " + spec["append"] if spec and spec.get("append") else ""))
+                               + (" " + spec["append"] if spec and spec.get("append") else "")
+                               + (_experts_note(task["all"], task["here"]) if task else ""))
     with _private_open(os.path.join(agents, "fused.agent.md")) as fh:
         fh.write("---\nname: fused\ndescription: fused-render chat context "
                  "for this target\n---\n\n" + body + "\n")
@@ -6032,6 +6036,7 @@ def _copilot_argv(run_dir: str, pane: bool, cli_mode: str | None,
     # policy env as on Claude, though Copilot's permissions never pass
     # through it: the host reads the same spec (copilot_host `unattended`).
     spec = _read_run_json(run_dir, _EXPERT_SPEC_FILE)
+    task = None if spec or not _origin() else _read_run_json(run_dir, _EXPERTS_FILE)
     sp_mcp = {}
     if spec and isinstance(spec.get("mcp_servers"), dict):
         sp_mcp = {"extra_servers": {
@@ -6039,6 +6044,12 @@ def _copilot_argv(run_dir: str, pane: bool, cli_mode: str | None,
                                   _EXPERT_RUN_ENV: os.path.basename(run_dir)}}
             for name, srv in spec["mcp_servers"].items() if isinstance(srv, dict)},
             "extra_env": dict(spec.get("policy_env") or {})}
+    elif task:
+        # A task with the expert tools (`_record_experts`): the permission
+        # server lists them off this origin; its `expert_breakout` card is
+        # the server's own under `--no-approve` (permission_server
+        # `_handle_expert`), since Copilot has no ask rule.
+        sp_mcp = {"extra_env": {"FUSED_RENDER_EXPERT_ORIGIN": _origin()}}
     if pane or _terminal_tools_supported() or _canvas_of(file) or sp_mcp:
         cmd += ["--additional-mcp-config",
                 "@" + _write_mcp_config(run_dir, pane, approve=False,
@@ -6062,7 +6073,9 @@ def _copilot_argv(run_dir: str, pane: bool, cli_mode: str | None,
         dirs = []
     else:
         dirs = [SHOTS]
-    for d in [*dirs, *(extra_read_dirs or []),
+    # What a pull points to (each home's memory and skills): Claude gets a
+    # Read rule on the experts root, Copilot its one directory grant.
+    for d in [*dirs, *(extra_read_dirs or []), *([task["root"]] if task else []),
               *_canvas_reference_dirs_on_disk(file, "copilot"), *_s3_read_dirs(s3)]:
         if os.path.isdir(d):
             cmd += ["--add-dir", d]
@@ -7431,7 +7444,9 @@ def _start(file: str, message: str, session_id: str, model: str,
     if sp_spec is not None:
         with _private_open(os.path.join(run_dir, _EXPERT_SPEC_FILE)) as fh:
             json.dump(sp_spec, fh)
-    elif backend == "claude" and not breakout:
+    elif backend in _EXPERT_BACKENDS and not breakout:
+        # A task on an agent whose argv builder hands out the expert tools
+        # (`_claude_argv`, `_copilot_argv`).
         _record_experts(run_dir, file)
 
     # An unknown mode falls back to the strictest of the three rather than
