@@ -133,6 +133,30 @@ from appenv import workbench_plugin_dir as _workbench_plugin_dir
 from appenv import workspace_dir as _workspace_dir
 from private_dir import private_dir as _private_dir_under
 from private_dir import require_private as _require_private
+
+
+def _load_wsl():
+    """`fused_render/_wsl.py`, loaded BY PATH: it is stdlib-only and this file may not import the package."""
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "_fused_render_wsl", os.path.join(os.path.dirname(HERE), "_wsl.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    except Exception:  # noqa: BLE001 - a missing helper must not stop a spawn
+        return None
+
+
+_WSL = _load_wsl()
+
+
+def _which(name: str):
+    """`shutil.which` for an agent CLI. Under WSL a copy on the Windows drive is not an answer (`_wsl.which`:
+    the Windows PATH is appended to the Linux one, and that copy cannot run here), so the spawn agrees with
+    the health report, which resolves through the same function."""
+    return _WSL.which(name) if _WSL is not None else shutil.which(name)
+
 from procutil import pid_alive as _pid_alive
 
 def _runs_root() -> str:
@@ -814,7 +838,7 @@ def _claude_bin() -> str:
     override = os.environ.get("FUSED_RENDER_CLAUDE_BIN")
     if override and os.path.isfile(override):
         return override
-    found = shutil.which("claude")
+    found = _which("claude")
     if found:
         return found
     candidates = _POSIX_CANDIDATES
@@ -844,7 +868,7 @@ def _copilot_bin() -> str:
     override = os.environ.get("FUSED_RENDER_COPILOT_BIN")
     if override and os.path.isfile(override):
         return override
-    found = shutil.which("copilot")
+    found = _which("copilot")
     if found:
         return found
     for candidate in _COPILOT_CANDIDATES:
@@ -870,7 +894,7 @@ def _codex_bin() -> str:
     override = os.environ.get("FUSED_RENDER_CODEX_BIN")
     if override and os.path.isfile(override):
         return override
-    found = shutil.which("codex")
+    found = _which("codex")
     if found:
         return found
     for candidate in _CODEX_CANDIDATES:
@@ -896,7 +920,7 @@ def _gemini_bin() -> str:
     override = os.environ.get("FUSED_RENDER_GEMINI_BIN")
     if override and os.path.isfile(override):
         return override
-    found = shutil.which("gemini")
+    found = _which("gemini")
     if found:
         return found
     for candidate in _GEMINI_CANDIDATES:
@@ -922,7 +946,7 @@ def _opencode_bin() -> str:
     override = os.environ.get("FUSED_RENDER_OPENCODE_BIN")
     if override and os.path.isfile(override):
         return override
-    found = shutil.which("opencode")
+    found = _which("opencode")
     if found:
         return found
     for candidate in _OPENCODE_CANDIDATES:
@@ -950,7 +974,7 @@ def _cursor_bin() -> str:
     override = os.environ.get("FUSED_RENDER_CURSOR_BIN")
     if override and os.path.isfile(override):
         return override
-    found = shutil.which("cursor-agent")
+    found = _which("cursor-agent")
     if found:
         return found
     for candidate in _CURSOR_CANDIDATES:
@@ -2289,7 +2313,7 @@ def _terminal_command(file: str, session_id: str = "", backend: str = "") -> dic
         if session_id:
             argv += ["--resume", session_id]
     else:
-        if shutil.which("claude"):
+        if _which("claude"):
             binary = "claude"
         else:
             try:
