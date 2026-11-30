@@ -146,10 +146,10 @@ def start(spec: store.Expert) -> bool:
         lines = {sid: _lines(rec["path"]) for sid, rec in st["sources"].items()
                  if rec["file"] in files and os.path.exists(rec["path"])}
         chat.change(home, lambda d: d.update(update={"session": "", "files": files, "lines": lines, "dir": tree}))
-        # On the expert's agent (`spec.backend`, or the next one on while that is off: `store.run_backend`), and the model the user last chose for its chat when that chat
+        # On the expert's agent (`spec.backend`, moved to the next one on when that is off: `store.settle_backend`), and the model the user last chose for its chat when that chat
         # ran on the same agent; else the agent's own default (Claude's is the chat's default pill, Copilot's
         # is what an empty model spawns as).
-        backend = store.run_backend(spec.backend)
+        backend = store.settle_backend(spec).backend
         last = st["main"] or (st["folded"][-1]["session_id"] if st["folded"] else "")
         pick = claude_spawn.load_agent()._defaults(home, last)
         if (pick.get("backend") or "claude") != backend:

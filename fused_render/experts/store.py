@@ -21,11 +21,10 @@ BACKENDS = ("claude", "copilot")
 
 
 def run_backend(backend: str) -> str:
-    """The agent a NEW session of an expert set to `backend` starts on: `backend` while it is switched on in
-    Preferences, else the next of `BACKENDS` that is, so an expert keeps working when its agent is turned off.
-    Decided at each start and never written to the manifest: the expert is back on its own agent once that is on
-    again. With neither on (only agents no expert can run on are) it stays `backend`, and the start says it is
-    off."""
+    """The agent an expert set to `backend` runs on: `backend` while it is switched on in Preferences, else the
+    next of `BACKENDS` that is, so an expert keeps working when its agent is turned off (`settle_backend` saves
+    the move). With neither on (only agents no expert can run on are) it stays `backend`, and a start says it
+    is off."""
     from fused_render.agent_backends import registry
 
     backend = backend if backend in BACKENDS else BACKENDS[0]
@@ -153,6 +152,21 @@ def update(spec_id: str, **fields) -> Expert:
     hm.rewrite_charter(s.home, s.name, s.about)
     history.commit(s.home, "Settings", [paths.MANIFEST, "CLAUDE.md"])
     return s
+
+
+def settle_backend(s: Expert) -> Expert:
+    """Move an expert whose agent is switched off to the next one that is on (`run_backend`) and save it in the
+    manifest, as picking that agent in its dialog would: it stays there when the old agent comes back on. Called
+    where an expert is read for the page or started (routes.py, update.start); a write that fails leaves the
+    expert running on the new agent for this call all the same."""
+    want = run_backend(s.backend)
+    if want == s.backend:
+        return s
+    try:
+        return update(s.id, backend=want)
+    except (OSError, KeyError):
+        s.backend = want
+        return s
 
 
 def live_runs(home: str) -> list[dict]:

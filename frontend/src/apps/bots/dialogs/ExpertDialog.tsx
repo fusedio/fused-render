@@ -38,7 +38,7 @@ export function ExpertDialog({ s, onClose, onBack }: ExpertDialogProps) {
   const [face, setFace] = useState<FaceT | null>((s?.face as FaceT | null) ?? null);
   const [backend, setBackend] = useState(s?.backend || "claude");
   // The agent picker shows once a second expert-capable agent is switched on in Preferences; an expert
-  // already on an agent that is off keeps it listed (it runs on the next one that is on meanwhile, `useExpertAgent`), so Save never silently moves it.
+  // already on an agent that is off keeps it listed (the server moves it to the next one that is on, `store.settle_backend`), so Save never silently moves it.
   const agents = useAgentBackends();
   const offered = EXPERT_AGENTS.filter((id) => id === backend || agents.backends.some((b) => b.id === id));
   const backendOff = !agents.backends.some((b) => b.id === backend);
@@ -117,7 +117,7 @@ export function ExpertDialog({ s, onClose, onBack }: ExpertDialogProps) {
                 <FieldDescription>
                   {backendOff
                     ? (runsOn !== backend
-                      ? <>{agentLabel(backend)} is off in <a href={AGENT_PREFS_URL}>Preferences</a>; it runs on {agentLabel(runsOn)} until it is back on.</>
+                      ? <>{agentLabel(backend)} is off in <a href={AGENT_PREFS_URL}>Preferences</a>; the expert moves to {agentLabel(runsOn)}.</>
                       : <>{agentLabel(backend)} is off in <a href={AGENT_PREFS_URL}>Preferences</a>; its chat and learning wait until it is on.</>)
                     : "Runs its chat, breakouts and learning. A chat already going stays on the agent it started on."}
                 </FieldDescription>

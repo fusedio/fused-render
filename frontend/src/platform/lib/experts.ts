@@ -32,8 +32,9 @@ export interface Expert {
 /** The agents an expert may run on, in fallback order (experts/store.py BACKENDS). */
 export const EXPERT_AGENTS = ["claude", "copilot"] as const;
 
-/** The agent a NEW session of an expert set to `backend` starts on (experts/store.py `run_backend`): its own
- *  while that is on in Preferences, else the next expert-capable one that is. Its own too until the catalog has
+/** The agent an expert set to `backend` runs on (experts/store.py `run_backend`): its own while that is on in
+ *  Preferences, else the next expert-capable one that is. The server saves that move (`settle_backend`); this
+ *  answers the same for a row read before it. Its own too until the catalog has
  *  loaded (the first-frame rows list Copilot as off) and when neither is on. */
 export function useExpertAgent(backend: string | null | undefined): string {
   const agents = useAgentBackends();

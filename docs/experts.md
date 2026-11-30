@@ -120,7 +120,7 @@ fork, calls `launch.spec(key, file)`, and refuses the start when it answers an e
 session: not research-only, not pinned to Ask mode.
 
 **Which agent.** `store.Expert.backend` (`"claude"`, the default, or `"copilot"`; `store.BACKENDS`; the
-manifest's `backend`, absent in older manifests) is the agent all three kinds run on (while it is on; else "Its agent turned off" below): `ExpertChat.tsx` and an
+manifest's `backend`, absent in older manifests) is the agent all three kinds run on (moved when it is switched off: "Its agent turned off" below): `ExpertChat.tsx` and an
 expert breakout card (`BreakoutCards.tsx`, the `BreakoutExpert.backend` the pick bar and a task's allowed
 `expert_breakout` carry) mount `ChatMount` with it, and `update.start` passes it to `spawn_helper`. A session
 already going stays on the agent it started on (a resume is the session's own backend, invariant 8 of
@@ -128,14 +128,14 @@ docs/COPILOT_BACKEND.md), so switching an expert moves its next fresh chat, brea
 expert dialog offers the picker once Copilot is on in Preferences (`EXPERT_AGENTS`; an expert on an agent that
 is off keeps it listed and the dialog says so).
 
-**Its agent turned off.** A new session then starts on the next expert-capable agent that is on
-(`store.run_backend`, the page's `useExpertAgent`: `BACKENDS` in order), decided at each start and never written
-to the manifest, so the expert is back on its own agent once that is on again. `update.start` resolves it for
-the learning run, `ExpertChat.tsx` for the main chat, and a breakout card when it mounts (kept for that card).
-The main chat going on the agent that is off cannot be resumed, so `GET …/chat` answers no `session_id` for it
-(nothing live in the home, and a fallback on); the next message starts a fresh chat on the fallback and
-`chat.record_start` folds the old one. Nothing is folded before that message: the agent back on first, the chat
-is as it was. With neither agent on, the start is refused as off, as before. Only those two: the launch spec needs an argv builder that folds
+**Its agent turned off.** The expert moves to the next expert-capable agent that is on (`store.run_backend`:
+`BACKENDS` in order) and the move is saved in the manifest (`store.settle_backend`, a "Settings" commit like the
+dialog's), so it stays there when the old agent comes back on. The server settles it wherever an expert is read
+for the page or started (`routes._spec`, the list, `update.start`); the page's `useExpertAgent` answers the same
+for a row read before that (`ExpertChat.tsx`, and a breakout card when it mounts, kept for that card). The main
+chat going on the agent that is off cannot be resumed, so `GET …/chat` answers no `session_id` for it (nothing
+live in the home); the next message starts a fresh chat on the new agent and `chat.record_start` folds the old
+one. With neither agent on, the start is refused as off, as before. Only those two: the launch spec needs an argv builder that folds
 it in, and only `_claude_argv` and `_copilot_argv` do.
 
 On Copilot the spec lands the same way with four differences (docs/COPILOT_BACKEND.md for the harness):
@@ -290,7 +290,7 @@ second tree: the run works in the home, as every session does.
 **Start** (`update.start`): commit a waiting hand edit (`commit_edits`) and "Notes waiting" over `inbox/`, make the
 tree, record `update` = `{files: the names present in the tree, lines: each listed conversation's transcript line
 count now, dir: the tree}`, then spawn a fresh session with
-`spawn_helper(tree, PROMPT, "auto", backend=<store.run_backend(the expert's)>, expert="<id>:update")` on the model and effort the
+`spawn_helper(tree, PROMPT, "auto", backend=<the expert's, settled>, expert="<id>:update")` on the model and effort the
 user's chat with it would open on (`agent._defaults` for its main or last folded chat, kept only when that chat
 ran on the same agent; else "sonnet" on Claude, the chat's own default pill, or an empty model on Copilot, its
 own default), and record its session id in `update`. A tree that could not be made or a spawn error clears

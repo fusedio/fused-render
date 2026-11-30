@@ -341,7 +341,7 @@ def test_a_copilot_expert_learns_on_copilot_and_reads_the_transcripts_itself(wor
 
 def test_an_expert_whose_agent_is_off_learns_on_the_next_one_that_is_on(world, monkeypatch):
     """`store.run_backend`: Copilot off, Claude on: the run spawns on Claude with Claude's readers, and the
-    manifest still says Copilot. With neither on it stays the expert's own (the start says it is off)."""
+    manifest says Claude from then on. With neither on it stays the expert's own (the start says it is off)."""
     from fused_render.agent_backends import registry
     files, spawns = world
     monkeypatch.setattr(registry, "is_enabled", lambda b: b == "claude")
@@ -353,7 +353,7 @@ def test_an_expert_whose_agent_is_off_learns_on_the_next_one_that_is_on(world, m
     ((_, prompt, _, kw),) = spawns
     assert kw["backend"] == "claude" and kw["model"] == update.DEFAULT_MODEL
     assert update.READERS["claude"] in prompt
-    assert store.get(s.id).backend == "copilot"
+    assert store.get(s.id).backend == "claude"
     _end(s, tree)
     assert store.run_backend("claude") == "claude"
     monkeypatch.setattr(registry, "is_enabled", lambda b: b == "copilot")

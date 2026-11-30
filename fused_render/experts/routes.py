@@ -42,7 +42,7 @@ def _spec(spec_id: str) -> store.Expert:
     s = store.get(spec_id)
     if s is None:
         raise KeyError(spec_id)
-    return s
+    return store.settle_backend(s)  # its agent switched off: moved to the next one on, and saved
 
 
 def _fields(body) -> dict:
@@ -76,7 +76,7 @@ def _row(s: store.Expert) -> dict:
 @router.get(P)
 @_handled
 def experts_list():
-    return [_row(s) for s in store.all()]
+    return [_row(store.settle_backend(s)) for s in store.all()]
 
 
 @router.post(P)
@@ -112,13 +112,13 @@ def experts_chat(spec_id: str):
     s = _spec(spec_id)
     out = chat.view(s.home)
     # A main chat whose own agent is switched off cannot be resumed (a session never changes agent). When the
-    # expert can run on another one (`store.run_backend`), the page gets no session, so the next message starts
+    # expert runs on another one (`store.settle_backend` moved it), the page gets no session, so the next message starts
     # a fresh chat there, and `chat.record_start` folds this one then. Nothing is changed here: with the agent
     # back on before that message, the chat is as it was. Not while a session is live in the home.
     sid = out["session_id"]
     if sid and not store.live_runs(s.home):
         own = agent_module()._defaults(s.home, sid).get("backend") or "claude"
-        if not registry.is_enabled(own) and registry.is_enabled(store.run_backend(s.backend)):
+        if not registry.is_enabled(own) and registry.is_enabled(s.backend):
             out["session_id"] = None
     return out
 

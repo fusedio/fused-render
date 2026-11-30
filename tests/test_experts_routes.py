@@ -181,21 +181,27 @@ def test_a_copilot_session_s_gated_tools_get_their_card_from_the_server(client, 
     assert req(client, "POST", path, body)[1]["isError"] is False
 
 
-def test_a_main_chat_on_an_agent_that_is_off_is_not_handed_out_while_another_can_run(client, monkeypatch):
-    """The chat's own agent off and a fallback on (`store.run_backend`): no session id, so the next message
-    starts fresh there; nothing is folded, and the agent back on, the chat is as it was."""
+def test_an_expert_whose_agent_is_off_moves_to_the_next_one_on_and_its_old_chat_is_not_handed_out(client, monkeypatch):
+    """`store.settle_backend`: Copilot off and Claude on, the expert is saved as Claude's and stays so when Copilot
+    is back. Its Copilot main chat gets no session id (the next message starts fresh; nothing is folded here)
+    until that agent is on again. With neither on nothing moves."""
     from fused_render.agent_backends import registry
     from fused_render.experts import routes
+    on = {"claude", "copilot"}
+    monkeypatch.setattr(registry, "is_enabled", lambda b: (b or "claude") in on)
     s = make_expert()
+    store.update(s.id, backend="copilot")
     chat.record_start(s.id, "main", "m1")
     own = {"backend": "copilot"}
     monkeypatch.setattr(routes, "agent_module", lambda: type("A", (), {"_defaults": staticmethod(lambda f, sid: own)}))
-    on = {"claude"}
-    monkeypatch.setattr(registry, "is_enabled", lambda b: (b or "claude") in on)
     path = f"/api/experts/{s.id}/chat"
+    assert req(client, "GET", path)[1]["session_id"] == "m1"
+    on.clear()  # no agent an expert can run on: left as it is
+    assert req(client, "GET", "/api/experts")[1][0]["backend"] == "copilot"
+    on.add("claude")
+    assert req(client, "GET", "/api/experts")[1][0]["backend"] == "claude"
     assert req(client, "GET", path) == (200, {"session_id": None, "folded": []})
     assert chat.view(s.home)["session_id"] == "m1"
     on.add("copilot")
-    assert req(client, "GET", path)[1]["session_id"] == "m1"
-    on.clear()  # no agent an expert can run on: left as it is
+    assert store.get(s.id).backend == "claude"
     assert req(client, "GET", path)[1]["session_id"] == "m1"
