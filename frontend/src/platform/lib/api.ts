@@ -682,6 +682,11 @@ export interface ClaudeLoginStatus {
    *  printed for a browser it could not open (WSL, ssh). That page hands out a
    *  code, which goes back through `submitAgentLoginCode`. */
   url?: string | null;
+  /** Copilot only: "plaintext" when GitHub accepted the sign-in and the CLI had
+   *  no system keychain to save it in (WSL, a headless Linux box). The page
+   *  then offers the person the choice of a plain file:
+   *  `startAgentLogin(backend, { plaintext: true })`. */
+  needs?: "plaintext" | null;
 }
 
 /** Start a browser sign-in. The CLI opens the page and completes on its own
@@ -751,8 +756,12 @@ export function getAgentInstall(backend: string): Promise<ClaudeInstallStatus> {
   return getJson<ClaudeInstallStatus>(agentRoute(backend, "install"));
 }
 
-export function startAgentLogin(backend: string): Promise<ClaudeLoginStatus> {
-  return postJson<ClaudeLoginStatus>(agentRoute(backend, "login"), {});
+export function startAgentLogin(
+  backend: string,
+  opts?: { plaintext?: boolean },
+): Promise<ClaudeLoginStatus> {
+  return postJson<ClaudeLoginStatus>(
+    agentRoute(backend, "login"), opts?.plaintext ? { plaintext: true } : {});
 }
 
 export function getAgentLogin(backend: string): Promise<ClaudeLoginStatus> {

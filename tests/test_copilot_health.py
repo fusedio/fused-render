@@ -642,6 +642,89 @@ def test_login_runs_the_cli_and_re_probes_on_a_clean_exit(tmp_path, monkeypatch)
     copilot_login.reset()
 
 
+def _fake_login_cli(tmp_path, monkeypatch, body):
+    cli = tmp_path / "login-bin" / "copilot"
+    cli.parent.mkdir()
+    cli.write_text(f"#!{sys.executable}\nimport sys\n" + body)
+    cli.chmod(0o755)
+    monkeypatch.setenv("PATH", str(cli.parent))
+    monkeypatch.setenv("COPILOT_HOME", str(tmp_path / "copilot-home"))
+    probes = []
+    monkeypatch.setattr(copilot_health, "summary_refreshed",
+                        lambda: probes.append(1) or {})
+    return probes
+
+
+# What the CLI does on a machine with no keychain (WSL): it asks, with no
+# newline, and takes anything but `y` as no.
+_NO_KEYCHAIN_CLI = (
+    "sys.stdout.write('System keychain unavailable. Store token in plaintext config file? (y/N) ')\n"
+    "sys.stdout.flush()\n"
+    "if sys.stdin.readline().strip().lower() == 'y':\n"
+    "    print('Signed in'); sys.exit(0)\n"
+    "print('Login succeeded, but the token was not saved. Install a system keychain or rerun login and accept plaintext storage.')\n"
+    "sys.exit(1)\n")
+
+
+def test_login_without_a_keychain_asks_the_person_instead_of_failing(tmp_path, monkeypatch):
+    from fused_render import copilot_login
+    probes = _fake_login_cli(tmp_path, monkeypatch, _NO_KEYCHAIN_CLI)
+    copilot_login.reset()
+    copilot_login.start()
+    login = copilot_login._active
+    # The unanswered question is answered `n`: the child ends, it is not left to the timeout.
+    assert login.settled.wait(10)
+    rec = copilot_login.status()
+    assert rec["needs"] == "plaintext"
+    assert rec["error"] == copilot_login.NO_KEYCHAIN_ERROR
+    assert probes == []
+    assert not (tmp_path / "copilot-home" / "settings.json").exists()
+    copilot_login.reset()
+
+
+def test_login_with_the_persons_yes_keeps_the_token_in_a_file(tmp_path, monkeypatch):
+    from fused_render import copilot_login
+    probes = _fake_login_cli(tmp_path, monkeypatch, _NO_KEYCHAIN_CLI)
+    home = tmp_path / "copilot-home"
+    home.mkdir()
+    (home / "settings.json").write_text('{"theme": "dark"}')
+    copilot_login.reset()
+    copilot_login.start(plaintext=True)
+    login = copilot_login._active
+    assert login.settled.wait(10)
+    rec = copilot_login.status()
+    assert rec["error"] is None and rec["needs"] is None
+    assert probes == [1]
+    # The CLI's own setting is on, and the person's other settings are kept.
+    assert json.loads((home / "settings.json").read_text()) == {
+        "theme": "dark", copilot_login.PLAINTEXT_SETTING: True}
+    copilot_login.reset()
+
+
+def test_the_token_not_saved_line_counts_whatever_the_exit_code(tmp_path, monkeypatch):
+    from fused_render import copilot_login
+    _fake_login_cli(tmp_path, monkeypatch,
+                    "print('Login succeeded, but the token was not saved.')\n")
+    copilot_login.reset()
+    copilot_login.start()
+    assert copilot_login._active.settled.wait(10)
+    assert copilot_login.status()["needs"] == "plaintext"
+    copilot_login.reset()
+
+
+def test_a_settings_file_that_is_not_json_is_left_alone(tmp_path, monkeypatch):
+    from fused_render import copilot_login
+    _fake_login_cli(tmp_path, monkeypatch, _NO_KEYCHAIN_CLI)
+    home = tmp_path / "copilot-home"
+    home.mkdir()
+    (home / "settings.json").write_text("// mine\n{")
+    copilot_login.reset()
+    with pytest.raises(copilot_login.LoginError):
+        copilot_login.start(plaintext=True)
+    assert (home / "settings.json").read_text() == "// mine\n{"
+    assert copilot_login._active is None
+
+
 # -- install -------------------------------------------------------------------
 
 
