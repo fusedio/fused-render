@@ -3725,7 +3725,9 @@ export function ClaudeRail({
     // Its own view: the seeded one. With no seed it opens the Tasks door's
     // view, and the open look is that door's.
     const shown = !!panel && !!seed && panelShowsTasks(panel.shows, seed.projects);
-    const up = tasksUp && !!seed && tasksSeed?.section === section;
+    // The WHOLE seed, not its section alone: a card held on one tab's folder
+    // is not the count item's of the tab switched to.
+    const up = tasksUp && !!seed && sameTasksSeed(tasksSeed, seed);
     const words = `${hidden} more ${section === "active" ? `in ${place.kind === "canvas" ? name : scope}` : "in other tabs"}`;
     return (
       <div key={`more:${section}`} role="listitem" className={`claude-rail-seat${section === "others" ? " is-off" : ""}`}>
