@@ -8428,3 +8428,8 @@ Supersedes "the row sits directly above the final answer".
 - Collapsed, `.chat-tasks-head` is one 12px line: chevron, Terminal (all shells) or Bot icon, `tasksHeadline` title ("Running · <task>" or "Running 1 agent and 3 shells", plus the error-coloured " · N failed"), the newest task's latest activity in dimmer text, the live elapsed when exactly one task runs, and a "Stop all" text button (live tasks only, needs a run; a sibling of the head button, so it never toggles the strip). A shell's raw command shows monospace, minus a leading `cd <path> && ` / `VAR=x ;`.
 - The global open preference is gone (`TASKS_OPEN_KEY` localStorage and the `fused-render:tasks-open` sync event). `useTasksOpen(scope)` keeps a per-`tasksPanelScope` bit in memory: every new run, session or history reload starts collapsed; `/tasks` and the head still toggle it.
 - Expanded rows are 28px single lines, four visible, then the list scrolls. Outputs and agent updates still open under their row.
+
+## 2026-11-30 — Opening a chat folds all but the newest 3 responses (supersedes "Nothing folds on its own")
+- On open (once per `transcriptGen`, on the first render the transcript has landed, synchronously in render so the first painted frame is already folded), every collapsible exchange folds to its one-line summary EXCEPT the newest 3 responses. Exchanges at or after the NEW rule, exchanges holding an unanswered card, and live ones (never collapsible) stay open.
+- Exchanges that arrive after the seed are never folded; manual avatar/message toggles work unchanged.
+- Reason: a middle ground, so users are not thrown off by a fully-collapsed or a fully-expanded history.

@@ -837,54 +837,6 @@ export const Transcript = memo(function Transcript({
     openFolds.current.clear();
     collapsedEx.current.clear();
   }
-  // THE "WORKED FOR" LABEL, per exchange host. Recomputed only when the turns
-  // change; the strings it hands the plan are stable, so a settled row's memo holds.
-  const worked = useMemo(
-    () => workedForPlan(state.turns, state.status !== "idle"),
-    [state.turns, state.status],
-  );
-  const planRef = useRef<Map<string, TurnPlan> | null>(null);
-  const plans = useMemo(() => {
-    const next = planExchanges(state.turns, {
-      open: openFolds.current,
-      collapsed: collapsedEx.current,
-      running: state.status !== "idle",
-      worked,
-      prev: planRef.current,
-    });
-    planRef.current = next;
-    return next;
-    // `foldGen` is the click: the Set is mutated in place.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.turns, state.status, worked, foldGen, state.transcriptGen]);
-  const onToggleCollapse = useCallback((exchange: string) => {
-    const set = collapsedEx.current;
-    if (!set.delete(exchange)) set.add(exchange);
-    // Same rule as the fold row: the log's height changed on purpose, so drop
-    // the follow BEFORE it changes (the ResizeObserver would snap to the end).
-    followTail.current = false;
-    bumpFold((n) => n + 1);
-  }, []);
-  // user turn key -> the exchange its message heads (its first assistant turn)
-  const exchangeOf = useMemo(() => {
-    const m = new Map<string, string>();
-    let userKey: string | null = null;
-    for (const t of state.turns) {
-      if (t.role === "user") userKey = t.key;
-      else if (t.role === "assistant" && userKey !== null && !m.has(userKey)) m.set(userKey, t.key);
-    }
-    return m;
-  }, [state.turns]);
-  const onToggleFold = useCallback((exchange: string) => {
-    const set = openFolds.current;
-    if (!set.delete(exchange)) set.add(exchange);
-    // THE READER JUST CHANGED THE LOG'S HEIGHT ON PURPOSE: the ResizeObserver
-    // answers a resize by writing `scrollTop = scrollHeight`, and what was just
-    // opened would go off the bottom. A gesture that asks to READ something drops
-    // the follow first (same line as the `?msg=` anchor).
-    followTail.current = false;
-    bumpFold((n) => n + 1);
-  }, []);
   // ── THE JUMP BUTTON AND THE NEW RULE (the bots thread's, ui/chatSeen.ts) ──
   //
   // SEEN is written while the reader sits at the end with the chat on screen;
@@ -920,6 +872,99 @@ export const Transcript = memo(function Transcript({
   const newAt = ur.mark ? firstNewIndex(state.turns, ur.mark) : -1;
   // The rule itself sits above the message of yours that reply answers.
   const ruleAt = newRuleIndex(state.turns, newAt);
+  // ── THE OPENING FOLD SEED (middle ground) ─────────────────────────────────
+  // Once per conversation, on the first render the transcript has landed (the
+  // NEW rule's own gate), every collapsible exchange folds EXCEPT the newest 3
+  // responses, anything at/after the NEW rule, and any exchange holding an open
+  // card. Done in render, before the plan memo, so the first painted frame is
+  // already folded. Later arrivals and manual toggles are untouched.
+  const seeded = useRef(-1);
+  const seedGen = useRef(0);
+  if (seeded.current !== state.transcriptGen && !state.historyLoading && state.turns.length > 0) {
+    seeded.current = state.transcriptGen;
+    const turns = state.turns;
+    const probe = planExchanges(turns, {
+      open: openFolds.current,
+      collapsed: collapsedEx.current,
+      running: state.status !== "idle",
+      worked: workedForPlan(turns, state.status !== "idle"),
+      prev: null,
+    });
+    const groups: { key: string; first: number; last: number; keys: string[] }[] = [];
+    let cur: (typeof groups)[number] | null = null;
+    turns.forEach((t, i) => {
+      if (t.role === "user") cur = null;
+      else if (t.role === "assistant") {
+        if (!cur) groups.push((cur = { key: t.key, first: i, last: i, keys: [] }));
+        cur.last = i;
+        cur.keys.push(t.key);
+      }
+    });
+    const openIds = new Set(openCards ? openCards.split(",") : []);
+    const blocked = (keys: string[]) =>
+      keys.some((k) => {
+        const plan = parked.get(k);
+        if (!plan) return false;
+        for (const ids of plan.after.values()) if (ids.some((id) => openIds.has(id))) return true;
+        return plan.tail.some((id) => openIds.has(id));
+      });
+    groups.slice(0, Math.max(0, groups.length - 3)).forEach((g) => {
+      if (!probe.get(g.key)?.collapsible) return;
+      if (newAt >= 0 && g.last >= newAt) return;
+      if (blocked(g.keys)) return;
+      collapsedEx.current.add(g.key);
+    });
+    seedGen.current++;
+  }
+
+  // THE "WORKED FOR" LABEL, per exchange host. Recomputed only when the turns
+  // change; the strings it hands the plan are stable, so a settled row's memo holds.
+  const worked = useMemo(
+    () => workedForPlan(state.turns, state.status !== "idle"),
+    [state.turns, state.status],
+  );
+  const planRef = useRef<Map<string, TurnPlan> | null>(null);
+  const plans = useMemo(() => {
+    const next = planExchanges(state.turns, {
+      open: openFolds.current,
+      collapsed: collapsedEx.current,
+      running: state.status !== "idle",
+      worked,
+      prev: planRef.current,
+    });
+    planRef.current = next;
+    return next;
+    // `foldGen` is the click: the Set is mutated in place.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.turns, state.status, worked, foldGen, state.transcriptGen, seedGen.current]);
+  const onToggleCollapse = useCallback((exchange: string) => {
+    const set = collapsedEx.current;
+    if (!set.delete(exchange)) set.add(exchange);
+    // Same rule as the fold row: the log's height changed on purpose, so drop
+    // the follow BEFORE it changes (the ResizeObserver would snap to the end).
+    followTail.current = false;
+    bumpFold((n) => n + 1);
+  }, []);
+  // user turn key -> the exchange its message heads (its first assistant turn)
+  const exchangeOf = useMemo(() => {
+    const m = new Map<string, string>();
+    let userKey: string | null = null;
+    for (const t of state.turns) {
+      if (t.role === "user") userKey = t.key;
+      else if (t.role === "assistant" && userKey !== null && !m.has(userKey)) m.set(userKey, t.key);
+    }
+    return m;
+  }, [state.turns]);
+  const onToggleFold = useCallback((exchange: string) => {
+    const set = openFolds.current;
+    if (!set.delete(exchange)) set.add(exchange);
+    // THE READER JUST CHANGED THE LOG'S HEIGHT ON PURPOSE: the ResizeObserver
+    // answers a resize by writing `scrollTop = scrollHeight`, and what was just
+    // opened would go off the bottom. A gesture that asks to READ something drops
+    // the follow first (same line as the `?msg=` anchor).
+    followTail.current = false;
+    bumpFold((n) => n + 1);
+  }, []);
   // …and the same for every disclosure BELOW a turn — a run's `more`/`less`, a
   // chip, a thinking block — which resize the log the same way from five levels
   // down a memoized tree (ui/cardPolicy `useHoldTail`).
