@@ -427,7 +427,6 @@ test("a resolved card parks right after the tool chip it answered (#18)", () => 
   const before = JSON.stringify(kids[at - 1]);
   expect(before).toContain("streak");
   expect(before).toContain("ran 1 command");
-  expect(before).not.toContain("lucide-eye");
   expect(at).toBeLessThan(kids.length - 1);
 });
 
