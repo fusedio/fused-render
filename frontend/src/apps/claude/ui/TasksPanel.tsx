@@ -1,9 +1,11 @@
 // The run's agents and shells — subagents, shells, monitors (SPEC T-5).
 //
 // A strip between the transcript and the composer (`.chat-tasks`), there
-// whenever the run on screen has tasks, COLLAPSED by default (every run, every
-// conversation) to ONE 12px line: chevron, kind icon, "Running 1 agent and 3
-// shells" (or "Running · <the one task>"), the newest task's latest activity in
+// whenever the host passes it active tasks the transcript is not already showing
+// as a running row (ClaudeChat filters those out; a failure is a transcript
+// notice row, never counted here), COLLAPSED by default (every run, every
+// conversation) to ONE 12px line: chevron, kind icon, "3 running in background"
+// (or "Running · <the one task>"), the newest task's latest activity in
 // dimmer text, a live elapsed when exactly one task runs, and "Stop all". Opened,
 // one 28px row per RUNNING (or paused) task, finished ones are not listed (four
 // rows, then it scrolls): kind icon, description (its tooltip names the subagent
@@ -298,7 +300,6 @@ export function TasksPanel({ tasks, runId, sessionId = null, open, onToggle, par
                 ) : (
                   headline.title
                 )}
-                {headline.failed ? <span className="chat-tasks-failed"> · {headline.failed} failed</span> : null}
               </span>
               {headline.detail ? <span className="chat-tasks-detail">{headline.detail}</span> : null}
               {headElapsed ? <span className="chat-tasks-elapsed">{headElapsed}</span> : null}

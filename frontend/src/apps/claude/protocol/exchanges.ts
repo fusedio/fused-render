@@ -24,8 +24,8 @@
 import { viewCardOf } from "../experts/view-card";
 import type { Turn } from "./controller-api";
 import { viewKind } from "./segments";
-import { isAgentTool } from "./tasks";
-import type { Segment } from "./types";
+import { isActive, isAgentTool } from "./tasks";
+import type { Segment, TaskRecord } from "./types";
 
 /** One assistant turn's share of its exchange's fold. */
 export interface TurnPlan {
@@ -107,6 +107,30 @@ export function liveTailFrom(segments: readonly (Segment | null | undefined)[] |
     from = i;
   }
   return from;
+}
+
+/** The tool_use_id of the call the live row (`LiveTail`) draws as running right
+ *  now, or null: the streaming last turn's trailing run, its newest running tool
+ *  (the row's headline pick). The background-tasks strip leaves that task out —
+ *  the transcript already says it runs. */
+export function liveRowRunningToolId(turns: readonly unknown[] | null | undefined): string | null {
+  const last = turns?.[turns.length - 1] as { streaming?: boolean; segments?: (Segment | null | undefined)[] } | undefined;
+  if (!last?.streaming) return null;
+  const segs = last.segments ?? [];
+  const from = liveTailFrom(segs);
+  if (from === null) return null;
+  for (let i = segs.length - 1; i >= from; i--) {
+    const sg = segs[i];
+    if (sg && sg.kind === "tool" && sg.status !== "ok" && sg.status !== "error") return sg.id ? String(sg.id) : null;
+  }
+  return null;
+}
+
+/** The tasks the background strip lists: active ones the transcript does not
+ *  already draw as a running row. Nothing active left means no strip. */
+export function stripTasksFor(tasks: readonly TaskRecord[], turns: readonly unknown[] | null | undefined): TaskRecord[] {
+  const live = liveRowRunningToolId(turns);
+  return tasks.filter((t) => isActive(t.status) && !(live && t.tool_use_id === live));
 }
 
 /** Where the trailing answer starts, or -1 when the turn has none. */

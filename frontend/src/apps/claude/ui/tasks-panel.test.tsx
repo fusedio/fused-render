@@ -89,10 +89,10 @@ describe("TasksPanel", () => {
     expect(r.toJSON()).toBeNull();
   });
 
-  test("collapsed summary counts live work and appends failures", () => {
+  test("collapsed headline never mentions failures", () => {
     const tasks = [rec({ id: "a", kind: "agent" }), rec({ id: "f", kind: "agent", status: "failed" })];
     const r = mount(<TasksPanel tasks={tasks} runId="r1" open={false} onToggle={() => {}} />);
-    expect(text(byClass(r.root, "chat-tasks-headline")[0]!)).toBe("Running · Subagent · 1 failed");
+    expect(text(byClass(r.root, "chat-tasks-headline")[0]!)).toBe("Running · Subagent");
   });
 
   test("collapsed: one line with the headline, no rows", () => {
@@ -100,7 +100,7 @@ describe("TasksPanel", () => {
     const r = mount(<TasksPanel tasks={TASKS} runId="r1" open={false} onToggle={() => toggles++} />);
     const root = r.root;
     expect(byClass(root, "chat-tasks").length).toBe(1);
-    expect(text(byClass(root, "chat-tasks-headline")[0]!)).toBe("Running 1 agent and 1 monitor");
+    expect(text(byClass(root, "chat-tasks-headline")[0]!)).toBe("2 running in background");
     expect(text(byClass(root, "chat-tasks-detail")[0]!)).toBe("tail logs: line 3");
     expect(byClass(root, "chat-tasks-title").length).toBe(0);
     expect(byClass(root, "chat-task").length).toBe(0);

@@ -63,14 +63,10 @@ describe("summarizeTasks", () => {
       summarizeTasks([rec({ kind: "shell", status: "completed" }), rec({ id: "s2", kind: "shell", status: "completed" })]),
     ).toBe("");
   });
-  test("failures append ' · N failed'", () => {
-    expect(summarizeTasks([rec({ id: "a", kind: "agent" }), rec({ id: "f", kind: "agent", status: "failed" })])).toBe(
-      "1 agent · 1 failed",
-    );
-    expect(summarizeTasks([rec({ kind: "agent", status: "failed" })])).toBe("1 failed");
-    expect(
-      summarizeTasks([rec({ kind: "shell", status: "failed" }), rec({ id: "g", kind: "shell", status: "failed" })]),
-    ).toBe("2 failed");
+  test("failures are not counted or worded", () => {
+    expect(summarizeTasks([rec({ id: "a", kind: "agent" }), rec({ id: "f", kind: "agent", status: "failed" })])).toBe("1 agent");
+    expect(summarizeTasks([rec({ kind: "agent", status: "failed" })])).toBe("");
+    expect(summarizeTasks([rec({ kind: "shell", status: "failed" }), rec({ id: "g", kind: "shell", status: "failed" })])).not.toContain("failed");
   });
   test("nothing", () => {
     expect(summarizeTasks([rec({ status: "completed" })])).toBe("");
@@ -325,7 +321,7 @@ describe("tasksHeadline", () => {
   test("several shells: the detail names the newest by its stripped label", () => {
     const mk = (id: string, d: string, at: number) => rec({ id, kind: "shell", description: d, started_at: at });
     const h = tasksHeadline([mk("a", 'PATH="/u/bin" scripts/dev.sh', 1), mk("b", "cd /r && bun x", 2), mk("c", "Build it", 3)]);
-    expect(h.title).toBe("Running 3 shells");
+    expect(h.title).toBe("3 running in background");
     expect(h.detail).toBe("scripts/dev.sh, bun x, Build it");
   });
   test("one shell: Running · label, the cd/env prefix stripped, command in monospace", () => {
@@ -344,13 +340,13 @@ describe("tasksHeadline", () => {
     expect(h.detail).toBe("reading files");
     expect(h.allShells).toBe(false);
   });
-  test("several: counts in kind order, singular and plural, ', ' and ' and '", () => {
+  test("several: N running in background",() => {
     const mk = (id: string, kind: TaskRecord["kind"], started_at: number) => rec({ id, kind, started_at, description: id });
     expect(tasksHeadline([mk("a", "agent", 1), mk("s1", "shell", 2), mk("s2", "shell", 3), mk("s3", "shell", 4)]).title).toBe(
-      "Running 1 agent and 3 shells",
+      "4 running in background",
     );
     expect(tasksHeadline([mk("m", "monitor", 1), mk("a", "agent", 2), mk("s", "shell", 3)]).title).toBe(
-      "Running 1 agent, 1 shell and 1 monitor",
+      "3 running in background",
     );
     expect(tasksHeadline([mk("s1", "shell", 1), mk("s2", "shell", 2)]).allShells).toBe(true);
     expect(tasksHeadline([mk("s1", "shell", 1), mk("a", "agent", 2)]).one).toBe(null);
@@ -361,11 +357,11 @@ describe("tasksHeadline", () => {
     expect(tasksHeadline([a, b]).detail).toBe("new: step 2");
     expect(tasksHeadline([a, { ...b, summary: "" }]).detail).toBe("old, new");
   });
-  test("finished tasks are not counted; a failure is reported separately", () => {
+  test("finished tasks are not counted; a failure is not reported", () => {
     const h = tasksHeadline([rec({ id: "x", kind: "shell", description: "a" }), rec({ id: "y", status: "failed" }), rec({ id: "z", status: "completed" })]);
     expect(h.title).toBe("Running · a");
-    expect(h.failed).toBe(1);
-    expect(tasksHeadline([rec({ status: "failed" })])).toMatchObject({ title: "Nothing running", failed: 1 });
+    expect(h).not.toHaveProperty("failed");
+    expect(tasksHeadline([rec({ status: "failed" })]).title).toBe("");
     expect(tasksHeadline([rec({ status: "completed" })]).title).toBe("");
   });
 });

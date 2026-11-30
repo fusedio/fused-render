@@ -73,9 +73,6 @@
   background: none;
   padding: 0;
 }
-.chat-root .chat-tasks-failed {
-  color: var(--c-error);
-}
 .chat-root .chat-tasks-elapsed {
   flex-shrink: 0;
   color: var(--c-faint);

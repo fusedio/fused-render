@@ -193,7 +193,8 @@ import { AgentPeekContext, AllowDeniedContext, TasksContext, TasksPanel, tasksPa
 import { FilePreviewProvider } from "./ui/filePreview";
 import { DockRow } from "./ui/DockRow";
 import { QueuedStrip } from "./ui/QueuedStrip";
-import { agentModelLabel, statusLabel, summarizeTasks, taskIndex } from "./protocol/tasks";
+import { stripTasksFor } from "./protocol/exchanges";
+import { agentModelLabel, statusLabel, taskIndex } from "./protocol/tasks";
 import { recapAnchor } from "./protocol/recap";
 import {
   queueEnabled,
@@ -4513,6 +4514,9 @@ function ChatBody(props: ChatBodyProps) {
   const onWorktreeReady = useCallback((isRepo: boolean) => {
     worktreeReady.current = isRepo;
   }, []);
+  // THE STRIP LISTS ONLY WHAT THE TRANSCRIPT DOESN'T: a task whose call the live
+  // row already draws as running is left out (one running indicator).
+  const stripTasks = useMemo(() => stripTasksFor(state.tasks, state.turns), [state.tasks, state.turns]);
   // THE TASKS PANEL'S OPEN BIT (SPEC T-5): collapsed by default, toggled by its
   // own head and by `/tasks`, per run/conversation and in memory only
   // (`useTasksOpen`, `tasksPanelScope`): a new scope starts collapsed.
@@ -6747,9 +6751,9 @@ function ChatBody(props: ChatBodyProps) {
             {!compact ? (
               <DockRow
                 tasks={
-                  agentCaps.bg_tasks && (summarizeTasks(state.tasks) || tasksOpen) ? (
+                  agentCaps.bg_tasks && stripTasks.length ? (
                     <TasksPanel
-                      tasks={state.tasks}
+                      tasks={stripTasks}
                       runId={state.tasksRunId}
                       sessionId={state.sessionId ?? null}
                       open={tasksOpen}

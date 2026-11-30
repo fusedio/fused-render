@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { Turn } from "./controller-api";
-import { liveTailFrom, planExchanges, type TurnPlan } from "./exchanges";
+import { liveTailFrom, planExchanges, stripTasksFor, type TurnPlan } from "./exchanges";
 import type { Segment } from "./types";
 
 const text = (t: string): Segment => ({ kind: "text", text: t }) as Segment;
@@ -170,5 +170,22 @@ describe("planExchanges: stability", () => {
       prev: first,
     });
     expect(again.get("a1")).toBe(first.get("a1"));
+  });
+});
+
+describe("stripTasksFor: the strip lists only what the transcript does not", () => {
+  const task = (id: string, tool_use_id: string, status = "running") =>
+    ({ id, tool_use_id, status, kind: "shell", description: id, started_at: 1 }) as never;
+  const runTool = (id: string) => ({ kind: "tool", id, name: "Bash", input: {}, status: "running", output: null, images: [] }) as never;
+  const turns = (streaming: boolean) => [{ streaming, segments: [runTool("tu1")] }];
+  test("a task whose call is the live running row is dropped", () => {
+    const out = stripTasksFor([task("a", "tu1"), task("b", "tu2")], turns(true));
+    expect(out.map((t) => t.id)).toEqual(["b"]);
+  });
+  test("not streaming: nothing is drawn running, the task stays", () => {
+    expect(stripTasksFor([task("a", "tu1")], turns(false)).length).toBe(1);
+  });
+  test("only failed tasks: empty, so no strip", () => {
+    expect(stripTasksFor([task("f", "x", "failed")], turns(false)).length).toBe(0);
   });
 });
