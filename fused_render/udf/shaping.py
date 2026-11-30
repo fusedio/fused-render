@@ -205,6 +205,24 @@ class NeedsPng(Exception):
     """A `view` of a raster: the worker asks Fused for its PNG rendering."""
 
 
+class _Raster:
+    """What the worker makes the SDK hand back for an image answer (TIFF, PNG)
+    in place of decoding it: the bytes stay in `original_content`."""
+
+    def __repr__(self) -> str:
+        return "<raster>"
+
+
+RASTER = _Raster()
+_IMAGE_TYPES = ("image/tiff", "image/png")
+
+
+def _is_raster(result) -> bool:
+    if getattr(result, "data", None) is RASTER:
+        return True
+    return _header_type(result).split(";")[0].strip().lower() in _IMAGE_TYPES
+
+
 def table_body(frame) -> bytes:
     """A table as `{columns, rows, total}` (rows as lists, at most
     VIEW_MAX_ROWS of them; geometry as WKT, as `json_body` writes cells)."""
@@ -231,6 +249,12 @@ def view_body(result) -> tuple[bytes, str]:
     NeedsPng for a raster (an array, an image)."""
     content = getattr(result, "original_content", None) or b""
     data = getattr(result, "data", None)
+    if _is_raster(result):
+        # By the answer's type, not the value's: a UDF returning (array,
+        # bounds) decodes to a tuple, which has no `shape`.
+        if content[:8] == b"\x89PNG\r\n\x1a\n":
+            return content, "image/png"
+        raise NeedsPng()
     if data is None:
         return content, _header_type(result) or ("application/json" if content else "")
     if hasattr(data, "columns") and callable(getattr(data, "to_dict", None)):
@@ -253,6 +277,8 @@ def body_of(result, fmt: str) -> tuple[bytes, str]:
     content = getattr(result, "original_content", None) or b""
     data = getattr(result, "data", None)
     if fmt == "json":
+        if _is_raster(result):
+            raise ValueError("a raster has no JSON form; ask for \"png\" or \"view\"")
         if data is None and content:
             return content, "application/json"
         return json_body(data), "application/json"
