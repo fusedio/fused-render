@@ -903,6 +903,12 @@
 
 /* LINK ICONS (protocol/link-icons.ts): a file-type glyph before a link to a
    local file, the site's favicon (or a globe) before an http(s) link. */
+.chat-root .c-link-lead {
+  white-space: nowrap;
+}
+.chat-root a:has(> .c-link-lead) {
+  overflow-wrap: anywhere;
+}
 .chat-root .c-link-ico {
   display: inline-block;
   width: 14px;

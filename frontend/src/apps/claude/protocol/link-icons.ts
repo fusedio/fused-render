@@ -179,3 +179,38 @@ export function faviconHtml(href: string): string {
     ` width="14" height="14" loading="lazy" referrerpolicy="no-referrer" data-host="${host}">`
   );
 }
+
+const VOID_TAGS = new Set(["img", "br", "hr", "input", "wbr"]);
+
+/** Length of the first chunk of rendered link HTML: a leading `http(s)://`, a
+ *  whole first element (so inline code stays intact), an entity, or the first
+ *  code point. */
+function leadLength(html: string): number {
+  const scheme = /^https?:\/\//i.exec(html);
+  if (scheme) return scheme[0].length;
+  if (html[0] === "<") {
+    const open = /^<([a-zA-Z][\w-]*)\b[^>]*>/.exec(html);
+    if (!open) return 1;
+    const name = open[1].toLowerCase();
+    if (VOID_TAGS.has(name) || open[0].endsWith("/>")) return open[0].length;
+    const re = new RegExp(`<(/?)${name}\\b[^>]*>`, "gi");
+    re.lastIndex = open[0].length;
+    let depth = 1;
+    for (let m = re.exec(html); m; m = re.exec(html)) {
+      depth += m[1] ? -1 : 1;
+      if (depth === 0) return m.index + m[0].length;
+    }
+    return html.length;
+  }
+  const ent = /^&(#\d+|#x[0-9a-f]+|\w+);/i.exec(html);
+  if (ent) return ent[0].length;
+  return html.length ? String.fromCodePoint(html.codePointAt(0)!).length : 0;
+}
+
+/** Icon plus the first chunk of the link text in one nowrap span, so the icon
+ *  can never be stranded at the end of a line away from its text. */
+export function withLeadHtml(iconHtml: string, textHtml: string): string {
+  if (!iconHtml) return textHtml;
+  const n = leadLength(textHtml);
+  return `<span class="c-link-lead">${iconHtml}${textHtml.slice(0, n)}</span>${textHtml.slice(n)}`;
+}

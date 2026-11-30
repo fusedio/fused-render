@@ -8,7 +8,7 @@ import { Marked, type Tokenizer, type Tokens } from "marked";
 import { canRunInTerminal, openTerminal } from "@platform/lib/terminalDockStore";
 
 import { localPathFromHref } from "./filePaths";
-import { faviconHtml, localLinkIconHtml } from "./link-icons";
+import { faviconHtml, localLinkIconHtml, withLeadHtml } from "./link-icons";
 
 let md: ((t: string) => string) | null = null;
 let stage: Marked | null = null;
@@ -91,10 +91,10 @@ function mdSetup(): (t: string) => string {
         if (local) {
           return (
             `<a href="/render?path=${attr(encodeURIComponent(local))}" data-path="${attr(local)}"` +
-            ` target="_blank" rel="noopener noreferrer">${localLinkIconHtml(local)}${text}</a>`
+            ` target="_blank" rel="noopener noreferrer">${withLeadHtml(localLinkIconHtml(local), text)}</a>`
           );
         }
-        return `<a href="${attr(href || "")}" target="_blank" rel="noopener noreferrer">${faviconHtml(href || "")}${text}</a>`;
+        return `<a href="${attr(href || "")}" target="_blank" rel="noopener noreferrer">${withLeadHtml(faviconHtml(href || ""), text)}</a>`;
       },
     },
   });
