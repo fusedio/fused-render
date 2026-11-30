@@ -2226,12 +2226,17 @@
 .chat-root .seg-notice.is-agent > button.seg-notice-row:hover {
   background: color-mix(in srgb, var(--c-accent) 20%, transparent);
 }
+.chat-root .seg-notice-word {
+  flex: none;
+  white-space: nowrap;
+}
 .chat-root .seg-notice-word.is-error {
   color: var(--c-error, currentColor);
 }
 .chat-root .seg-notice-time {
   margin-left: auto;
   flex: none;
+  white-space: nowrap;
   font-size: 0.85em;
   color: var(--c-faint);
 }
