@@ -8366,3 +8366,30 @@ managed `managed-settings.d` drop-ins, the legacy `~/.claude.json`
 - **Decision.** The zsh and bash shims move that dir to the front of PATH (deduped) once, after the user's files ran. bash does it right after its login/rc sourcing; zsh from a one-shot precmd hook, because `.zlogin` is read after `.zshrc` and a pin at the end of `.zshrc` would still lose to it. The hook hands `$?` back so the exit-status hook after it is unaffected.
 - **Once, not every prompt.** A PATH the user changes later on purpose (a venv activate, an export) must keep winning; an every-prompt pin would silently undo it.
 - **zsh and bash only.** The wrapper is a `/bin/sh` script, unusable under PowerShell on Windows; fish and sh are not integrated today.
+
+## 2026-11-30 — Chat transcript: "Worked for" fold, subagent cards, link icons, user markdown
+
+Frontend-only redesign of the Claude chat transcript (`frontend/src/apps/claude`), spec in the untracked `CHAT_REDESIGN_SPEC.md`.
+
+Decisions
+- The exchange fold row is hosted by the exchange's LAST assistant turn (`protocol/exchanges.ts`); earlier turns' hidden content stays in their own turns. A turn with nothing visible keeps a zero-height `.turn.assistant.is-hollow` root because `turnEls` is index-aligned with `state.turns`.
+- A live exchange has no fold; its trailing tool/thinking/notice run is one `LiveTail` row.
+- `peekAgent` reaches cards through `AgentPeekContext` rather than a prop chain.
+- `AgentCard` replaces the chip for Agent/Task/orphan tools; `ChipBody` is its inline body. One status indicator only (the avatar dot); `general-purpose` type hidden; token/tool counts in the hover title only.
+- `prettyToolName` is untouched; the row shows a Title-Case MCP name instead.
+- Part 2b's 0.65rem paragraph margin overrides Part 5's 10px.
+- The skill note turn is gone (`noteSkills` only sets `state.skills`).
+- `RunTrigger` and a minimal `.run-trigger` rule stay: the agent peek and `claude-rail.css` use them.
+- Link icons (`protocol/link-icons.ts`): lucide nodes inlined as strings; local links get a file-type span, http(s) links get the site's own `/favicon.ico` (no third-party service). A delegated capture-phase `error` listener on `MarkdownView` swaps in a Globe and records the host in a module-level Set. `renderMdInert` strips the icon spans too. "Known directory" is only a trailing `/`.
+- User messages render as markdown via `UserWords` -> `MarkdownView` with `enhance={false}` (no hljs/copy/path-linking in a bubble). The bubble carries `data-raw={turn.text}`.
+
+Spec points found wrong or missing
+- The spec's re-attach probe does not exist in the repo (the Turn.tsx comments mention one). `data-raw` is added for it; the test only asserts the attribute equals the raw text.
+- Resolved cards parked under a hidden tool row are hidden by the closed fold, so tests open the fold first.
+- Dropped: the Monitor "watching - N events" meta, `ChipTaskInfo`, `chip-stamp`, the minute tick, `.chip-status`, `.chip-task-status`.
+
+Tests
+- Deleted: `ui/turn-collapse.test.tsx`, `ui/turn-click-open.test.tsx`, `ui/run-trigger.test.tsx`, the Monitor chip test in `ui/tasks-panel.test.tsx`, the whole-reply fold tests in `ui/placement.test.tsx`.
+- Rewritten: `ui/worked-for.test.tsx`, the agent-chip describe in `ui/tasks-panel.test.tsx`, `groupCollapsibles` in `experts/view-card.test.tsx`, the skill-note test in `protocol/run-controller.test.ts`.
+- Changed for user markdown (bubble text now rendered html / `data-raw`): `ClaudeChat.ann.test.tsx`, `ClaudeChat.queue-exit.test.tsx`, `ui/marker-bubble.test.tsx`, `ui/command-menu.test.tsx`, `ui/placement.test.tsx`.
+- Added: `protocol/exchanges.test.ts`, `protocol/row-time.test.ts`, `protocol/agent-card.test.ts`, `protocol/link-icons.test.ts`, `ui/user-markdown.test.tsx`.

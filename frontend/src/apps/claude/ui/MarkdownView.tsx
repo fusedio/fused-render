@@ -88,7 +88,7 @@ export const MarkdownView = memo(function MarkdownView({
   // failing host is remembered so later renders skip the request.
   useEffect(() => {
     const root = ref.current;
-    if (!root) return;
+    if (!root || typeof root.addEventListener !== "function") return;
     const onError = (ev: Event) => {
       const img = ev.target as HTMLElement | null;
       if (!img || img.tagName !== "IMG" || !img.classList.contains("c-link-fav")) return;

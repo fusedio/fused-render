@@ -474,7 +474,7 @@ test("`[Request interrupted by user]` renders as a note, not a user bubble (R2-2
   const bubbles: string[] = [];
   const notes: string[] = [];
   walk(r.toJSON() as Json, (n) => {
-    if (cls(n).includes("bubble")) bubbles.push(textOf(n));
+    if (cls(n).includes("bubble")) bubbles.push(String((n.props as Record<string, unknown>)["data-raw"]));
     if (cls(n).includes("note")) notes.push(textOf(n));
   });
   expect(bubbles).toEqual(["do the thing"]);

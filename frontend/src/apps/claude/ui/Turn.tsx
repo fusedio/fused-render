@@ -46,7 +46,11 @@ function UserBubbleBody({ turn, notes }: { turn: UserTurn; notes: AnnotationWire
   const lettered = notes.length > 1;
   return (
     <>
-      {typed ? <div className="bubble-typed">{splitCommand(typed) ? <UserWords text={typed} /> : typed}</div> : null}
+      {typed ? (
+        <div className="bubble-typed">
+          <UserWords text={typed} />
+        </div>
+      ) : null}
       {notes.map((note, i) => (
         <div className="bubble-ann" key={(note.id || note.label || "n") + ":" + i}>
           {lettered ? <span className="bubble-ann-lbl">{note.label || "•"}</span> : null}
@@ -220,6 +224,10 @@ export const Turn = memo(function Turn({
             typed is their own words and gets none. */}
           <div
             className={cn("bubble", termAsk && "is-terminal-ask")}
+            // The raw words as typed. The bubble's text is RENDERED markdown
+            // now (`**hi**` reads "hi"), so anything matching a sent message
+            // against what is on screen reads this, not `textContent`.
+            data-raw={turn.text}
           >
             {termAsk ? (
               <>
@@ -232,16 +240,16 @@ export const Turn = memo(function Turn({
                   {termAsk.cwd ? <span className="term-ask-cwd">{termDir}</span> : null}
                 </div>
                 {termAsk.selection !== undefined ? <pre className="term-ask-sel">{termAsk.selection}</pre> : null}
-                <div className="term-ask-body">{termAsk.body}</div>
+                <div className="term-ask-body">
+                  <UserWords text={termAsk.body} />
+                </div>
               </>
             ) : notes.length ? (
               <UserBubbleBody turn={turn} notes={notes} />
             ) : isMarkerOnly(turn.text) ? (
               <MarkerText text={turn.text} />
-            ) : splitCommand(turn.text) ? (
-              <UserWords text={turn.text} />
             ) : (
-              turn.text
+              <UserWords text={turn.text} />
             )}
           </div>
         </div>
@@ -421,17 +429,19 @@ export const Turn = memo(function Turn({
 
 export default Turn;
 
-/** A user turn's own words — and a SLASH COMMAND's first token as a chip
- *  (SPEC C-3), the rest plain. The pieces join back into exactly the text, so
- *  the bubble reads the same to everything that reads its `textContent`. */
+/** A user turn's own words, as MARKDOWN (the assistant's sanitised pipeline,
+ *  `breaks: true`, so a typed newline stays a line break) — and a SLASH
+ *  COMMAND's first token as a chip (SPEC C-3), its arguments rendered the same
+ *  way. `enhance` is off: no highlighting, copy buttons or path-linking in a
+ *  bubble — it is the reader's own message, not code to run. */
 export function UserWords({ text }: { text: string }) {
   const cmd = splitCommand(text);
-  if (!cmd) return <>{text}</>;
+  if (!cmd) return <MarkdownView className="user-md" text={text} enhance={false} />;
   return (
     <>
       {cmd.lead}
       <span className="chat-cmd-chip">{cmd.token}</span>
-      {cmd.rest}
+      {cmd.rest ? <MarkdownView className="user-md user-md-rest" text={cmd.rest} enhance={false} /> : null}
     </>
   );
 }

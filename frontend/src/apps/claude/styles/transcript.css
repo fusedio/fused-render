@@ -250,8 +250,41 @@
   padding: 12px;
   line-height: 1.5;
   max-width: 80%;
-  white-space: pre-wrap;
   word-break: break-word;
+}
+/* THE BUBBLE'S WORDS ARE MARKDOWN (Turn.tsx, UserWords): paragraphs breathe,
+   code scrolls sideways instead of widening the bubble, and links wear the
+   bubble's own text colour with an underline. */
+.chat-root .turn.user .bubble .user-md > :first-child {
+  margin-top: 0;
+}
+.chat-root .turn.user .bubble .user-md > :last-child {
+  margin-bottom: 0;
+}
+.chat-root .turn.user .bubble .user-md p {
+  margin: 6px 0;
+}
+.chat-root .turn.user .bubble .user-md-rest > p:first-child {
+  display: inline;
+}
+.chat-root .turn.user .bubble .user-md pre {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.chat-root .turn.user .bubble .user-md code {
+  background: var(--c-code-bg);
+  color: var(--c-code-fg);
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+.chat-root .turn.user .bubble .user-md pre code {
+  background: none;
+  color: inherit;
+  padding: 0;
+}
+.chat-root .turn.user .bubble .user-md a {
+  color: inherit;
+  text-decoration: underline;
 }
 /* AN ANNOTATED SEND (Turn.tsx, UserBubbleBody): the typed words, then one block
    per comment. The letter prefix shows only when there are two or more, and is
