@@ -316,20 +316,6 @@ def test_main_passes_main_and_breakout_keys_but_never_an_update(agent, monkeypat
     assert seen == ["canvas:main", "canvas:breakout", ""]
 
 
-def test_a_message_waits_while_its_expert_learns(agent, monkeypatch):
-    import sys
-    import types
-
-    run_dir = os.path.join(agent.RUNS, "main1")
-    os.makedirs(run_dir)
-    for name, data in (("expert.json", {"kind": "main"}), ("meta.json", {"file": "/w/experts/canvas"})):
-        with open(os.path.join(run_dir, name), "w") as fh:
-            json.dump(data, fh)
-    learn = types.SimpleNamespace(LEARNING="learning", learning=lambda home: home == "/w/experts/canvas")
-    monkeypatch.setitem(sys.modules, "fused_render.experts.update", learn)
-    assert agent._send("main1", "hello") == {"error": "learning"}
-
-
 def test_status_line_names_the_expert(agent):
     assert agent._tool_detail("mcp__fused_render__expert_note", {"expert": "Canvas"}) == "Canvas"
     assert agent._tool_detail("mcp__fused_render__expert_pull", {}) == ""

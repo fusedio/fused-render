@@ -5,7 +5,7 @@ import os
 
 import pytest
 
-from fused_render.experts import launch, store
+from fused_render.experts import launch, paths, store
 
 
 @pytest.fixture(autouse=True)
@@ -36,6 +36,12 @@ def test_a_learning_run_has_the_chat_s_tools_and_nobody_to_ask():
     # … but not the task tools: nobody is there to approve a start
     assert set(sp["mcp_servers"]) == set(main["mcp_servers"]) - {"expert_tasks"} and "ask" not in sp
     assert sp["policy_env"] == {"FUSED_EXPERT_UNATTENDED": "1"}  # a card would wait for nobody: refused at once
+    # It starts in its own working tree of the home, which no other kind may.
+    tree = paths.learn_dir(s.id)
+    os.makedirs(tree)
+    assert launch.spec(f"{s.id}:update", tree)["kind"] == "update"
+    assert os.path.exists(os.path.join(tree, ".claude", "settings.json"))
+    assert launch.spec(f"{s.id}:main", tree)["reason"] == "wrong_folder"
 
 
 def test_refusals(monkeypatch, tmp_path):

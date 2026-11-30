@@ -755,6 +755,56 @@ BAD_ANSWER = ("The answer could not be matched to the question that was asked, "
               "so nothing was recorded. Ask again if you still need it.")
 
 
+def _health_bin(backend: str) -> str:
+    """The binary `<backend>_health` last measured, "" when none — the last
+    rung of every `_<backend>_bin` ladder.
+
+    The health probe looks in places this module's ladder does not: the
+    Windows install dirs (`WINDOWS_CANDIDATES`: npm's `.cmd` shim, WinGet's
+    link) and the live PATH in the registry, for a server whose own PATH
+    predates the install. It publishes only a login-shell find into the
+    override, so without this rung Preferences said "ready" while every chat
+    died on "CLI not found". Read raw from `<home>/<backend>-health.json`,
+    like `_copilot_signs_in_with_gh`: the file is checked to still exist, and
+    that is all the freshness the question needs."""
+    try:
+        with open(os.path.join(_home_dir(), backend + "-health.json"),
+                  encoding="utf-8") as fh:
+            snap = json.load(fh)
+    except (OSError, ValueError):
+        return ""
+    path = snap.get("path") if isinstance(snap, dict) else None
+    return path if isinstance(path, str) and os.path.isfile(path) else ""
+
+
+def _windows_registry_path() -> list:
+    """The live user + machine PATH dirs from the registry, [] off Windows —
+    a COPY of `claude_health._windows_registry_path`. A server started before
+    Node was installed has a PATH without it, and an npm-installed CLI is a
+    `.cmd` shim that needs `node`. Anything unreadable yields nothing."""
+    if sys.platform != "win32":
+        return []
+    try:
+        import winreg
+        keys = (
+            (winreg.HKEY_CURRENT_USER, "Environment"),
+            (winreg.HKEY_LOCAL_MACHINE,
+             r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+        )
+        out = []
+        for root, sub in keys:
+            try:
+                with winreg.OpenKey(root, sub) as key:
+                    value, _kind = winreg.QueryValueEx(key, "Path")
+            except OSError:
+                continue
+            out.extend(p for p in os.path.expandvars(value).split(os.pathsep)
+                       if p)
+        return out
+    except (OSError, ImportError):
+        return []
+
+
 def _claude_bin() -> str:
     """Path to the claude executable to run.
 
@@ -772,6 +822,9 @@ def _claude_bin() -> str:
         resolved = os.path.expanduser(os.path.expandvars(candidate))
         if os.path.isfile(resolved):
             return resolved
+    measured = _health_bin("claude")
+    if measured:
+        return measured
     # claude_spawn.py recognizes this failure by the "claude CLI not found"
     # substring — keep the two in step if the wording changes.
     raise FileNotFoundError(
@@ -798,6 +851,9 @@ def _copilot_bin() -> str:
         resolved = os.path.expanduser(os.path.expandvars(candidate))
         if os.path.isfile(resolved):
             return resolved
+    measured = _health_bin("copilot")
+    if measured:
+        return measured
     raise FileNotFoundError(
         "copilot CLI not found — install GitHub Copilot CLI, put `copilot` on "
         "the PATH of the environment that launched fused-render, or set "
@@ -821,6 +877,9 @@ def _codex_bin() -> str:
         resolved = os.path.expanduser(os.path.expandvars(candidate))
         if os.path.isfile(resolved):
             return resolved
+    measured = _health_bin("codex")
+    if measured:
+        return measured
     raise FileNotFoundError(
         "codex CLI not found — install with `npm install -g @openai/codex`, "
         "put `codex` on the PATH of the environment that launched "
@@ -844,6 +903,9 @@ def _gemini_bin() -> str:
         resolved = os.path.expanduser(os.path.expandvars(candidate))
         if os.path.isfile(resolved):
             return resolved
+    measured = _health_bin("gemini")
+    if measured:
+        return measured
     raise FileNotFoundError(
         "gemini CLI not found — install with `npm install -g @google/gemini-cli`, "
         "put `gemini` on the PATH of the environment that launched "
@@ -867,6 +929,9 @@ def _opencode_bin() -> str:
         resolved = os.path.expanduser(os.path.expandvars(candidate))
         if os.path.isfile(resolved):
             return resolved
+    measured = _health_bin("opencode")
+    if measured:
+        return measured
     raise FileNotFoundError(
         "opencode CLI not found — install with `npm install -g opencode-ai`, "
         "put `opencode` on the PATH of the environment that launched "
@@ -892,6 +957,9 @@ def _cursor_bin() -> str:
         resolved = os.path.expanduser(os.path.expandvars(candidate))
         if os.path.isfile(resolved):
             return resolved
+    measured = _health_bin("cursor")
+    if measured:
+        return measured
     raise FileNotFoundError(
         "cursor-agent CLI not found — install with "
         "`curl https://cursor.com/install -fsS | bash`, put `cursor-agent` on "
@@ -6849,6 +6917,11 @@ def _spawn_env(chat_id: str = "", backend: str = "", run_dir: str = "") -> dict:
     parts = [p for p in env.get("PATH", "").split(os.pathsep) if p]
     extra = ["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin",
              os.path.expanduser("~/.local/bin")]
+    if _platform.IS_WINDOWS:
+        # No Homebrew here; the gap is a PATH older than the install.
+        seen = {os.path.normcase(p) for p in parts}
+        extra = [p for p in _windows_registry_path()
+                 if os.path.normcase(p) not in seen]
     env["PATH"] = os.pathsep.join(parts + [p for p in extra if p not in parts])
     # The claude CLI is node, and its hooks, MCP servers and the shell-prefix
     # wrapper run the *system* python3, which dies on the packaged app's
@@ -8918,11 +8991,6 @@ def _send(run_id: str, message: str, read_dirs: str = "", model: str = "",
     # Bounded: the stop's own wait can run ~40 s, past the request budget.
     if not _join_pending_stop(run_dir, timeout=_SEND_JOIN_WAIT_SEC):
         return {"error": "stop in progress — try again in a moment"}
-    # An expert's chat waits while its learning run edits the same memory.
-    learn = sys.modules.get("fused_render.experts.update")
-    if learn is not None and _read_run_json(run_dir, _EXPERT_SPEC_FILE) \
-            and learn.learning((_read_run_json(run_dir, "meta.json") or {}).get("file", "")):
-        return {"error": learn.LEARNING}
     try:
         with open(os.path.join(run_dir, "host.json"), encoding="utf-8") as fh:
             host = json.load(fh)

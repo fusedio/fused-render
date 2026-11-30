@@ -169,10 +169,8 @@ def experts_skills(spec_id: str):
 
 def _skill_write(spec_id: str, name: str, fn) -> dict:
     """One Settings edit of a skill, committed by itself (only that skill's folder, so an open session's own edits
-    stay for its turn's commit). Refused during a learning run: a failed run puts skills back to the last commit."""
+    stay for its turn's commit)."""
     home = _spec(spec_id).home
-    if update.learning(home):
-        raise update.Busy("The expert is learning; try again when it has finished.")
     name = fn(home)
     history.commit(home, f"You edited the skill {name}", (os.path.join(".claude", "skills", name),))
     return {"skills": hm.skills(home)}
