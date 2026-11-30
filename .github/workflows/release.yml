@@ -18,6 +18,7 @@ on:
           - all
           - macos
           - linux
+          - windows
 
 jobs:
   # Creates the GitHub Release every OS build job uploads into, so the
@@ -550,6 +551,113 @@ jobs:
             --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" \
             --paths "/fused-render-dmgs/*" "/fused-render-macos-x86_64/*"
 
+  build-windows-release:
+    # docs/WINDOWS_NATIVE_DESIGN.md section 5. Parallel with the mac and Linux
+    # jobs. The installer is UNSIGNED (no Authenticode, no new secret): the
+    # in-app updater trusts the ed25519-signed manifest published below, with
+    # the same key the macOS and Linux manifests use.
+    needs: prepare-release
+    if: github.event_name == 'push' || github.event.inputs.platforms == 'all' || github.event.inputs.platforms == 'windows'
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.artifacts.outputs.version }}
+      installer_url: ${{ steps.artifacts.outputs.installer_url }}
+    permissions:
+      contents: write # attach the installer to the GitHub Release
+      id-token: write # assume the AWS role via OIDC
+    env:
+      RELEASE_TAG: ${{ needs.prepare-release.outputs.tag }}
+      AWS_DEFAULT_REGION: us-west-2
+      S3_BUCKET: fused-render
+      CDN_DOMAIN: d2ic19jpchjovp.cloudfront.net
+      CLOUDFRONT_DISTRIBUTION_ID: E393B7TS7Y3EDS
+      WINDOWS_PREFIX: fused-render-windows
+    steps:
+      - uses: actions/checkout@v5
+
+      # Dropped from the windows-2025 runner image
+      # (actions/runner-images#11644); the build script finds ISCC.exe where
+      # choco installs it.
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
+
+      # node (the wheel build's hatch hook runs npm) is preinstalled on
+      # windows-latest; uv provides the relocatable CPython the script bundles.
+      - uses: astral-sh/setup-uv@v9.0.0
+
+      - name: Build installer
+        shell: pwsh
+        run: .\scripts\build_windows_installer.ps1
+
+      # The exact artifact about to be published: install it, start the app,
+      # /api/health, one /api/run, shut down, uninstall, assert nothing is
+      # left. A release whose installer does not install publishes nothing.
+      - name: Smoke-test the installer
+        shell: pwsh
+        run: .\scripts\windows\smoke_installer.ps1
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::926411091187:role/github_fused_render_role
+          role-session-name: GithubFusedRenderReleaseWindows
+          aws-region: us-west-2
+
+      - name: Publish installer + attach to release
+        id: artifacts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          INSTALLER="$(ls dist/FusedRenderPy-*-setup.exe)"
+          # Version from the built artifact, not the tag — same rule as the DMG.
+          VERSION="$(basename "$INSTALLER" | sed -E 's/^FusedRenderPy-(.*)-setup\.exe$/\1/')"
+          echo "Publishing Fused Render $VERSION Windows installer"
+          aws s3 cp "$INSTALLER" "s3://${S3_BUCKET}/${WINDOWS_PREFIX}/$(basename "$INSTALLER")"
+          # Exposed as job outputs for the publish-download-page job, right
+          # after the one command that makes installer_url actually true —
+          # not after the manifest/CloudFront/release steps below, which are
+          # unrelated to whether this URL is live (an unrelated failure
+          # there must not withhold an otherwise-good link).
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "installer_url=https://${CDN_DOMAIN}/${WINDOWS_PREFIX}/$(basename "$INSTALLER")" >> "$GITHUB_OUTPUT"
+          # Consumed by the "Publish signed Windows update manifest" step below.
+          echo "INSTALLER=$INSTALLER" >> "$GITHUB_ENV"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          gh release upload "$RELEASE_TAG" "$INSTALLER" --clobber
+
+      - name: Publish signed Windows update manifest
+        # The in-app updater (fused_render/update/windows.py) polls this fixed
+        # name — same signing scheme and script as the macOS and Linux
+        # manifests. The manifest URL points at the already-uploaded
+        # installer, so this runs strictly after the S3 upload above.
+        shell: bash
+        env:
+          FUSED_RENDER_UPDATE_SIGNING_KEY: ${{ secrets.FUSED_RENDER_UPDATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          # --no-project --with cryptography: the script's only third-party
+          # import; resolving the whole project here buys nothing.
+          uv run --no-project --with cryptography \
+            scripts/generate_update_manifest.py \
+            "$VERSION" "$INSTALLER" "https://${CDN_DOMAIN}/${WINDOWS_PREFIX}" \
+            dist/windows-latest.json
+          # no-cache: the updater polls this fixed name; a stale CDN copy
+          # would mask a release.
+          aws s3 cp dist/windows-latest.json "s3://${S3_BUCKET}/${WINDOWS_PREFIX}/latest.json" \
+            --cache-control no-cache
+
+      - name: Invalidate CloudFront
+        # After BOTH uploads above, same ordering as the Linux job.
+        shell: bash
+        run: |
+          set -euo pipefail
+          aws cloudfront create-invalidation \
+            --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" \
+            --paths "/${WINDOWS_PREFIX}/*"
+
   build-linux-release:
     needs: prepare-release
     if: github.event_name == 'push' || github.event.inputs.platforms == 'all' || github.event.inputs.platforms == 'linux'
@@ -662,7 +770,7 @@ jobs:
             --paths "/${LINUX_PREFIX}/*"
 
   publish-download-page:
-    # Runs once, after both OS builds, so the manifest can carry every
+    # Runs once, after every OS build, so the manifest can carry every
     # platform's link at the same time — a single writer avoids the platform
     # jobs racing to read-modify-write the same S3 object.
     # `!cancelled()` (rather than a hard `needs` success check) so a
@@ -672,7 +780,7 @@ jobs:
     # link is already live instead of losing it. Deliberately NOT always():
     # that also runs on a manually cancelled run, which could rewrite the
     # live page from only whichever platform jobs happened to finish first.
-    needs: [prepare-release, build-sign-notarize-release, build-linux-release]
+    needs: [prepare-release, build-sign-notarize-release, build-windows-release, build-linux-release]
     if: ${{ !cancelled() && needs.prepare-release.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
@@ -701,11 +809,13 @@ jobs:
         env:
           VERSION: >-
             ${{ needs.build-sign-notarize-release.outputs.version ||
+            needs.build-windows-release.outputs.version ||
             needs.build-linux-release.outputs.version }}
           DMG_URL: ${{ needs.build-sign-notarize-release.outputs.dmg_url }}
           DMG_SHA256: ${{ needs.build-sign-notarize-release.outputs.dmg_sha256 }}
           PKG_URL: ${{ needs.build-sign-notarize-release.outputs.pkg_url }}
           WHL_URL: ${{ needs.build-sign-notarize-release.outputs.wheel_url }}
+          WINDOWS_URL: ${{ needs.build-windows-release.outputs.installer_url }}
           LINUX_URL: ${{ needs.build-linux-release.outputs.appimage_url }}
         run: |
           set -euo pipefail
