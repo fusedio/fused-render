@@ -316,7 +316,7 @@ function pushSeen(id: string, seq: number): void {
   });
 }
 export function markSeen(id: string | null | undefined, seq: number): void {
-  // An expert's read mark is its own (its Learning tab); the bots backend does not know it.
+  // An expert has no read mark: the bots backend does not know it.
   if (!id || S.seen[id] >= seq || botById(id)?.expert) return;
   pushSeen(id, seq);
   commit({ seen: { ...S.seen, [id]: seq } });
@@ -431,7 +431,7 @@ const OPEN_RETRY_MS = 3_000;
  *  OPEN_RETRY_MS so linking Claude later, or a measure landing, still starts it. The server rate-limits the measure
  *  itself (one a minute) and finishes a recent open on its own once it lands, so asking often is cheap and a fallback. */
 function sendOpen(id: string): void {
-  // An expert's dot is its learning, cleared by its Learning tab (ExpertPane), not by opening the chat.
+  // An expert is not a bot of the bots backend: there is nothing to open there.
   if (botById(id)?.expert) return;
   if (openedOnce.has(id) || (openRetryAt[id] || 0) > Date.now()) return;
   openedOnce.add(id);
