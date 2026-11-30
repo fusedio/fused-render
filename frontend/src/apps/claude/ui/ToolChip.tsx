@@ -38,7 +38,8 @@ import {
 import { COPY_RESET_MS } from "../protocol/markdown";
 import { stripUnansweredMarker } from "../protocol/unanswered";
 import { useCanRunInTerminal, openTerminal } from "@platform/lib/terminalDockStore";
-import { isAgentTool } from "../protocol/tasks";
+import { isAgentTool, isLive, taskFor } from "../protocol/tasks";
+import { useTaskIndex } from "./tasksContext";
 import type { Segment, ToolSegment } from "../protocol/types";
 import { useCardOpen } from "./cardPolicy";
 import { MarkdownView } from "./MarkdownView";
@@ -453,9 +454,16 @@ export interface ToolChipProps {
  *  meta, a trailing chevron that is always there. No spinner (a running row's
  *  words shimmer), no status glyph. */
 function ChipHeader({ seg, cwd, stamp }: { seg: ToolSegment; cwd?: string | null | undefined; stamp?: string }) {
-  const l = toolRowLabel(seg, { cwd });
+  const index = useTaskIndex();
   const failed = seg.status === "error";
-  const running = seg.status !== "ok" && !failed;
+  // A BACKGROUND shell outlives its tool call: the call stays "running" in the
+  // transcript until it is told otherwise. Once its task is finished or gone
+  // from the registry the row reads "Ran ..." with no shimmer.
+  const bgSeg = seg.name === "Bash" && !!seg.task_id;
+  const bgRec = bgSeg ? taskFor(seg, index) : null;
+  const bgDone = bgSeg && !failed && seg.status !== "ok" && !(bgRec && isLive(bgRec.status));
+  const l = toolRowLabel(bgDone ? { ...seg, status: "ok" } : seg, { cwd });
+  const running = seg.status !== "ok" && !failed && !bgDone;
   // A COPILOT TOOL WE HAVE NO NAME FOR arrives under its free-text ACP title
   // (D14); its ACP `kind` is the one classifier it has.
   const acp = acpOf(seg.input);
