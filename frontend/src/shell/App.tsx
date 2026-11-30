@@ -1517,7 +1517,11 @@ export default function App({ config }: { config: Config }) {
           flickered out and back (owner, 2026-11-08). */}
       {/* In an embed too: its rail draws pinned bots, whose rings would pin a
           card nothing drew (CodeRabbit on #2201). */}
-      <BotCardHostSlots />
+      {/* NOT in a workspace frame (tabs): it has no rail — the host's is the
+          one rail — yet it shares the window's pin marks (sessionStorage), so
+          a bot pinned on the host's rail stood twice, once per document
+          (owner, 2026-11-30: "pin bots in bottom give two window"). */}
+      {WS_ROLE === null && <BotCardHostSlots />}
       {/* One dialog for every "Share" entry (card chip, card menu, app page,
           explorer kebab): the menu entries cannot own a dialog, so they post
           a request to platform/lib/share-app and this host renders it. */}
