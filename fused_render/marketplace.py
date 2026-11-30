@@ -157,17 +157,12 @@ import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-
-try:  # POSIX only; the acks lock below is advisory and degrades to the thread lock
-    import fcntl
-except ImportError:  # pragma: no cover - Windows
-    fcntl = None  # type: ignore[assignment]
 from datetime import datetime, timezone
 from urllib.parse import quote, unquote, urlencode
 
 import httpx
 
-from fused_render import backend_canvas
+from fused_render import _platform, backend_canvas
 
 logger = logging.getLogger(__name__)
 
@@ -523,7 +518,7 @@ def _write_cache(snap: dict) -> None:
     try:
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(snap, f)
-        os.replace(tmp, catalog_path())
+        _platform.replace(tmp, catalog_path())
     finally:
         with contextlib.suppress(OSError):
             os.remove(tmp)
@@ -1416,11 +1411,9 @@ def ack_python(slug: str) -> list[str]:
     # state dir (it is not nested by branch), and two of them acknowledging
     # different slugs at once would each write the list it read, the slower
     # one dropping the other's slug (shell/notifications.py's `_file_lock`
-    # posture). Released when the file closes; absent `fcntl` the thread lock
-    # is all there is.
-    with _ACKS_LOCK, open(acks_path() + ".lock", "a+") as lock_fh:
-        if fcntl is not None:
-            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+    # posture). Released when the file closes.
+    with _ACKS_LOCK, open(acks_path() + ".lock", "a+", encoding="utf-8") as lock_fh:
+        _platform.flock(lock_fh)
         slugs = python_acks()
         if slug in slugs:
             return slugs
@@ -1430,7 +1423,7 @@ def ack_python(slug: str) -> list[str]:
         try:
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump({"python": slugs}, f)
-            os.replace(tmp, acks_path())
+            _platform.replace(tmp, acks_path())
         finally:
             with contextlib.suppress(OSError):
                 os.remove(tmp)
@@ -1570,7 +1563,7 @@ def get_asset_versioned(slug: str, rel: str) -> tuple[bytes, str, str | None] | 
         tmp = f"{cached}.{os.getpid()}.{threading.get_ident()}.tmp"
         with open(tmp, "wb") as f:
             f.write(data)
-        os.replace(tmp, cached)
+        _platform.replace(tmp, cached)
     except OSError:
         pass  # served uncached
     return data, _content_type(rel), version
@@ -2302,7 +2295,7 @@ def _write_blocklist(data: dict) -> None:
     try:
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f)
-        os.replace(tmp, blocklist_path())
+        _platform.replace(tmp, blocklist_path())
     finally:
         with contextlib.suppress(OSError):
             os.remove(tmp)

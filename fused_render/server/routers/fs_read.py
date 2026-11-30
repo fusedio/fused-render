@@ -18,6 +18,7 @@ from fastapi.responses import (
 )
 from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
 
+from fused_render import _platform
 from fused_render import netlog
 from fused_render.server import dirpicker
 from fused_render.server.common import _error, _require_fused, logger
@@ -71,6 +72,53 @@ router = APIRouter()
 def api_fs_stat(path: str):
     return _fs_stat(path)
 
+@router.get("/api/fs/roots")
+def api_fs_roots():
+    """The filesystem roots to browse from: one entry per drive letter on
+    Windows, the single `/` elsewhere. Windows has no folder that lists its
+    drives, so the explorer asks here (and `/api/config`'s `fs_roots` carries
+    the same paths for the first paint). `kind` is `fixed` / `removable` /
+    `network` / `cdrom` / `ramdisk`, or `""` when the OS does not say. No drive
+    is opened: a disconnected network drive or an empty card reader is listed,
+    and says so when it is browsed."""
+    from fused_render import _platform, paths as _paths
+
+    entries = []
+    for root in _paths.list_roots():
+        kind = ""
+        if _platform.IS_WINDOWS:
+            try:
+                from fused_render import _win32_paths
+                kind = _win32_paths.drive_kind(root)
+            except Exception:  # noqa: BLE001 - the listing matters more than the label
+                kind = ""
+        entries.append({"path": root, "name": root.rstrip("/") or "/", "kind": kind})
+    return {"roots": entries}
+
+
+def _drives_listing(path: str, *, windows: bool | None = None, roots=None):
+    """On Windows, the listing of `/`: one folder row per drive, or None for
+    any other path and on any other OS.
+
+    Windows has no folder that holds its drives, and `/` there would otherwise
+    list whichever drive the server happens to run from, under paths (`/Users`)
+    that are a second spelling of `C:/Users`. So `/` is the explorer's "This
+    PC". A row is named `C:`; the shell joins that to `/C:`, which its URL
+    codec decodes to `C:/` and which `path_guard` rewrites on the way in.
+    `windows` and `roots` are injectable."""
+    from fused_render import _platform, paths as _paths
+
+    if not (_platform.IS_WINDOWS if windows is None else windows):
+        return None
+    if path not in ("/", "\\"):
+        return None
+    if roots is None:
+        roots = _paths.list_roots(windows=True)
+    entries = [{"name": r.rstrip("/"), "is_dir": True, "size": None, "mtime": 0,
+                "ignored": False} for r in roots]
+    return _list_response("/", entries, False, None)
+
+
 @router.get("/api/fs/conditions")
 def api_fs_conditions(path: str):
     # Deferred condition.py evaluation (SPEC CT-12): stat marks gated
@@ -110,6 +158,9 @@ def api_fs_conditions(path: str):
 def api_fs_list(path: str, cursor: str | None = None):
     # Every response carries `truncated` (the listing is a partial page) and
     # `cursor` (always None: a local scandir can't resume).
+    drives = _drives_listing(path)
+    if drives is not None:
+        return drives
     if not os.path.isdir(path):
         return _error(f"not a directory: {path}", status=400)
     # Opening a folder is the signal that its slice of the index has to be
@@ -150,6 +201,11 @@ def api_fs_list(path: str, cursor: str | None = None):
         dents = dents[:_server_walk.LIST_MAX_ENTRIES]
     for de in dents:
         try:
+            if _server_walk._win_protected(de):
+                # Windows hidden+system entries (the deny-ACL Documents\\My
+                # Videos compat junction, $Recycle.Bin): Explorer hides these,
+                # and scanning into one raises WinError 5.
+                continue
             st = de.stat()
             is_dir = de.is_dir()
         except OSError:
@@ -694,7 +750,7 @@ def _make_thumb(src: str, dst: str, size: int) -> None:
                     flat.paste(rgba, mask=rgba.getchannel("A"))
                     image = flat
                 image.convert("RGB").save(tmp, "JPEG", quality=80)
-        os.replace(tmp, dst)
+        _platform.replace(tmp, dst)
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)

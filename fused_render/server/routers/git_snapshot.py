@@ -108,6 +108,7 @@ from typing import IO, TypedDict
 from fastapi import APIRouter
 from starlette.concurrency import run_in_threadpool
 
+from fused_render import _platform
 from fused_render.app_listing import app_entry, enclosing_app_dir
 from fused_render.server.common import _error
 from fused_render.shell import storage as shell_storage
@@ -464,7 +465,7 @@ def extract_snapshot(path: str, sha: str) -> dict:
         # request racing this one either sees no `dest` yet or the COMPLETE
         # tree — never a partial one.
         try:
-            os.replace(dest_tmp, dest)
+            _platform.replace(dest_tmp, dest)
         except OSError:
             # Lost a race with a concurrent identical request: the other
             # extraction already occupies `dest`. That tree is just as valid

@@ -18,8 +18,10 @@ from fastapi.responses import (
     JSONResponse,
 )
 
+from fused_render import _platform as _seam
 from fused_render._platform import is_within
 from fused_render import calls as shell_calls
+from fused_render.paths import refusal as _path_refusal
 from fused_render import tasks_watch
 from fused_render.server.common import _error, _require_fused
 from fused_render.server.gitignore import _is_repo_root
@@ -61,9 +63,19 @@ def _snapshot_refusal(*paths: str | None):
     Callers pass every path they would MODIFY. A copy's source is deliberately not
     among them: read-only means read-only, not sealed, and taking a copy of an old
     revision somewhere the user owns is what a history view is for.
+
+    On Windows it is also where a write to something that is not a file is
+    stopped (`fused_render.paths.refusal`: a DOS device name, an alternate data
+    stream, a device path), as a 400 with the reason. Every mutation already
+    hands its write-side paths here, so none can forget to ask.
     """
     for p in paths:
-        if isinstance(p, str) and p and os.path.isabs(p) and _is_under_snapshot_root(p):
+        if not (isinstance(p, str) and p):
+            continue
+        problem = _path_refusal(p)
+        if problem:
+            return _error(f"cannot write {p}: {problem}")
+        if os.path.isabs(p) and _is_under_snapshot_root(p):
             return JSONResponse({"error": "readonly"}, status_code=403)
     return None
 
@@ -147,13 +159,15 @@ def _fs_write(body: dict, x_fused: str | None):
     # half-written file (and a crash leaves the original intact).
     fd, tmp = tempfile.mkstemp(dir=parent)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        # newline="": the content's own line endings go to disk. Text mode's
+        # default would turn every "\n" into "\r\n" on Windows.
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
             f.write(content)
             f.flush()
             os.fsync(f.fileno())
         if mode is not None:
             os.chmod(tmp, mode)
-        os.replace(tmp, path)
+        _seam.replace(tmp, path)
     except OSError as e:
         try:
             os.unlink(tmp)
@@ -217,7 +231,7 @@ def _write_bytes_atomically(path: str, parent: str, data: bytes, mode: int | Non
             os.fsync(f.fileno())
         if mode is not None:
             os.chmod(tmp, mode)
-        os.replace(tmp, path)
+        _seam.replace(tmp, path)
     except OSError as e:
         try:
             os.unlink(tmp)
@@ -476,7 +490,7 @@ def _fs_compress(body: dict, x_fused: str | None):
                 return _error(f"cannot compress {src}: "
                               + (detail[-1] if detail else f"git exited {proc.returncode}"))
         try:
-            os.replace(tmp, dest)
+            _seam.replace(tmp, dest)
         except OSError as e:
             return _error(f"cannot compress {src}: {e}")
         tmp = None
@@ -567,7 +581,7 @@ def _move_to_macos_trash(path: str) -> str | None:
         while os.path.lexists(dest):
             counter += 1
             dest = trash / _trash_dest_name(name, counter)
-        os.rename(path, dest)
+        _seam.rename(path, dest)
         return str(dest)
     except OSError:
         subprocess.run(
@@ -699,7 +713,7 @@ def _move_to_xdg_trash(path: str) -> str | None:
             # Closed here rather than by an fdopen wrapper so a failed WRITE
             # cannot leak the descriptor along with the failed delete.
             os.close(fd)
-        os.rename(path, dest)
+        _seam.rename(path, dest)
     except OSError as e:
         # The claim goes back either way: an info file describing an entry that is
         # not in files/ is exactly the orphan every trash client has to guess
@@ -1472,7 +1486,9 @@ def _remint_copied_app(dst: str) -> None:
         if old is None:
             return
         fresh = app_identity.mint(os.path.basename(dst))
-        with open(entry, encoding="utf-8") as fh:
+        # newline="" both ways: the page keeps its own line endings (the
+        # default would rewrite every one as "\r\n" on Windows).
+        with open(entry, encoding="utf-8", newline="") as fh:
             text = fh.read()
         # The tag's own `content`, nothing else in the page: the old id may
         # also appear in a title or a script, and those are the app's to keep.
@@ -1480,7 +1496,7 @@ def _remint_copied_app(dst: str) -> None:
         replaced, n = _APP_ID_TAG_RE.subn(lambda m: m.group(1) + fresh + m.group(3), head, count=1)
         if n == 0:
             return
-        with open(entry, "w", encoding="utf-8") as fh:
+        with open(entry, "w", encoding="utf-8", newline="") as fh:
             fh.write(replaced + text[app_identity._META_SCAN_BYTES:])
         # The copied meta.json still names the SOURCE folder; drop it so the
         # next render records this folder as the copy's own home.

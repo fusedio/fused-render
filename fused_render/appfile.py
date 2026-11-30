@@ -57,6 +57,7 @@ import time
 import zipfile
 from datetime import datetime, timezone
 
+from fused_render import _platform
 from fused_render._platform import is_within
 from fused_render import app_id as app_identity
 from fused_render import app_listing
@@ -403,7 +404,7 @@ def export_app_file(app_dir: str, out_path: str,
             manifest = container.write(tmp, index, payload)
         except container.ContainerError as exc:
             raise AppFileError(str(exc))
-        os.replace(tmp, out_path)
+        _platform.replace(tmp, out_path)
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
@@ -718,7 +719,7 @@ def write_stamp(app_dir: str, manifest: dict, source: str, git: dict | None = No
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(stamp, f, indent=2)
         f.write("\n")
-    os.replace(tmp, stamp_path(app_dir))
+    _platform.replace(tmp, stamp_path(app_dir))
     return stamp
 
 
@@ -846,7 +847,7 @@ def write_husk(app_dir: str, app_id: str | None, name: str | None) -> dict:
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(stamp, f, indent=2)
         f.write("\n")
-    os.replace(tmp, stamp_path(app_dir))
+    _platform.replace(tmp, stamp_path(app_dir))
     return stamp
 
 
@@ -1331,7 +1332,7 @@ def install_app_file(fused_path: str, *, force: bool = False) -> dict:
                     # keep-data uninstall): the files land beside `.fused/`.
                     _merge_tree(payload, dest, skip=_INSTALL_KEEP)
                 else:
-                    os.rename(payload, dest)
+                    _platform.rename(payload, dest)
             except OSError:
                 if not os.path.isdir(dest):
                     raise AppFileError(f"could not place the installed app at {dest}")
@@ -1472,7 +1473,7 @@ def _repoint_meta(app_dir: str, final_dir: str) -> None:
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2)
         f.write("\n")
-    os.replace(tmp, app_fused_dir.meta_path(app_dir))
+    _platform.replace(tmp, app_fused_dir.meta_path(app_dir))
 
 
 def _retire_legacy_extracts(app_id: str | None, fused_path: str, manifest: dict) -> None:

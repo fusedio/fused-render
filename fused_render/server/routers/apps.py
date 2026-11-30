@@ -557,7 +557,7 @@ def api_app_set_icon(
     try:
         with open(tmp, "w", encoding="utf-8") as fh:
             fh.write(body)
-        os.replace(tmp, target)
+        _platform.replace(tmp, target)
     except OSError as exc:
         try:
             os.unlink(tmp)
@@ -1039,7 +1039,7 @@ async def api_app_set_preview(
         try:
             with open(tmp, "wb") as fh:
                 fh.write(raw)
-            os.replace(tmp, target)
+            _platform.replace(tmp, target)
         except OSError as exc:
             try:
                 os.unlink(tmp)

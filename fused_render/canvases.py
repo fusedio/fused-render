@@ -168,6 +168,7 @@ from collections.abc import Callable, Iterable
 from fastapi import APIRouter, Body, Header, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, Response
 
+from fused_render import _platform
 from fused_render import _canvas_saved, canvas_marker, canvas_snapshot, canvas_sync_state
 from fused_render._platform import is_within
 from fused_render.fusedcli import (
@@ -461,7 +462,7 @@ def _write_fused_settings_text(text: str) -> None:
         ) as fh:
             tmp = fh.name
             fh.write(text)
-        os.replace(tmp, path)
+        _platform.replace(tmp, path)
     finally:
         if tmp is not None:
             try:
@@ -2739,7 +2740,7 @@ def _listing_cache_write(env: str, entries: list) -> None:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(record, f)
-        os.replace(tmp, path)
+        _platform.replace(tmp, path)
     except OSError:
         try:
             os.remove(tmp)
@@ -3408,7 +3409,7 @@ def _return_reference_copy(env: str, name: str, adoption: _Adoption) -> bool:
     try:
         with open(tmp, "wb") as f:
             f.write(adoption.marker)
-        os.replace(tmp, path)
+        _platform.replace(tmp, path)
     except OSError:
         _unlink_quiet(tmp)
         return False
@@ -3491,7 +3492,7 @@ def _adopt_reference_copy(env: str, name: str) -> _Adoption:
         with open(flag, "w", encoding="utf-8") as f:
             f.write(str(time.time()))
         if not is_mirror:
-            os.rename(source, target)
+            _platform.rename(source, target)
         with open(canvas_marker.marker_path(target), "rb") as f:
             original = f.read()
     except OSError as exc:
@@ -4382,7 +4383,7 @@ class _SyncManager:
             os.makedirs(os.path.dirname(self._base_path), exist_ok=True)
             with open(tmp, "w", encoding="utf-8") as f:
                 f.write(payload)
-            os.replace(tmp, self._base_path)
+            _platform.replace(tmp, self._base_path)
         except OSError:
             pass  # state stays in memory; rebuilt at the next sync point
 
@@ -8635,7 +8636,7 @@ def _rename_held(env: str, name: str, new: str):
                 # (The clone's OWN flag, if its adoption is still pending,
                 # follows it with the other `.sync` leftovers below.)
                 _unlink_quiet(_adopting_path(env, new))
-                os.rename(clone, target)
+                _platform.rename(clone, target)
             except OSError as exc:
                 _rb, rb_err = _run_cli(["workbench", "canvas", "rename", new, name],
                                        LIST_TIMEOUT, env)
@@ -8662,7 +8663,7 @@ def _rename_held(env: str, name: str, new: str):
                 if src == lock_path or not os.path.lexists(src):
                     continue  # the lock is released below; the new key's is sync/start's
                 try:
-                    os.rename(src, dst)
+                    _platform.rename(src, dst)
                 except OSError:
                     # A merge base that did not move means a fresh first sync
                     # under the new name: slower, never wrong.

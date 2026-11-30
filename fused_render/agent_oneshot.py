@@ -68,6 +68,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
+from fused_render import _platform
 from fused_render import claude_health
 
 logger = logging.getLogger(__name__)
@@ -192,7 +193,7 @@ def gemini_policy_path(home_dir: Optional[str] = None) -> str:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(GEMINI_POLICY)
-        os.replace(tmp, path)
+        _platform.replace(tmp, path)
     except BaseException:
         try:
             os.unlink(tmp)
@@ -700,6 +701,13 @@ def _decode(data) -> str:
     return str(data)
 
 
+def _spawn_argv(spec) -> list:
+    """`spec.argv` with a Windows launcher script (npm's `codex.cmd`) replaced
+    by the executable it runs: these argvs carry `-c key=<TOML>` and prompt
+    text, which cmd.exe would re-read as its own syntax. Unchanged elsewhere."""
+    return _platform.cli_argv(spec.argv, path=(spec.env or {}).get("PATH"))
+
+
 def _reap_sync(proc) -> None:
     proc.kill()
     try:
@@ -714,7 +722,7 @@ def run_sync(spec: OneShot, timeout: float) -> str:
     try:
         try:
             proc = subprocess.Popen(
-                spec.argv, env=spec.env, stdin=subprocess.PIPE,
+                _spawn_argv(spec), env=spec.env, stdin=subprocess.PIPE,
                 stdout=spec.stdout, stderr=spec.stderr,
                 **claude_health.SUBPROCESS_KWARGS)
         except OSError as exc:
@@ -743,7 +751,7 @@ async def run_async(spec: OneShot, timeout: float,
     try:
         try:
             proc = await asyncio.create_subprocess_exec(
-                *spec.argv, env=spec.env, stdin=asyncio.subprocess.PIPE,
+                *_spawn_argv(spec), env=spec.env, stdin=asyncio.subprocess.PIPE,
                 stdout=spec.stdout, stderr=spec.stderr,
                 **ASYNC_SUBPROCESS_KWARGS)
         except OSError as exc:

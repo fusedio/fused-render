@@ -92,11 +92,60 @@ def _guarded_setsid():
 
 
 def _guarded_kill(pid, sig):
+    # Windows has no signal 0. `os.kill(pid, 0)` there is CTRL_C_EVENT (and 1 is
+    # CTRL_BREAK_EVENT): GenerateConsoleCtrlEvent, aimed at a console process
+    # GROUP, and a pid that names no group can reach every process on the
+    # console. The first full Windows run of this suite ended that way, as a
+    # KeyboardInterrupt a third of the way in. So the test process never sends
+    # one: the call is refused, and the test that made it fails by name.
+    if sys.platform == "win32" and sig in (0, 1) and _in_test_process():
+        _refuse_self_signal(f"os.kill({pid}, {sig!r}) [a console control event on Windows]")
     if sig != 0 and _in_test_process():
         own_group = os.getpgid(0) if hasattr(os, "getpgid") else None
         if pid in (0, _TEST_PROCESS_PID) or (own_group is not None and pid == -own_group):
             _refuse_self_signal(f"os.kill({pid}, {sig!r})")
+        whose = _test_run_process(pid)
+        if whose:
+            _refuse_self_signal(f"os.kill({pid}, {sig!r}) [pid {pid} is {whose}]")
     return _real_kill(pid, sig)
+
+
+def _test_run_process(pid, me=None, parent=None, worker=None, read=None) -> str:
+    """What `pid` is when it belongs to THIS test run and is not the test
+    process's own pid: a thread of this process, the xdist controller, or
+    another xdist worker. "" for anything else.
+
+    A test's fake process carries a made-up pid (`pid = 4242` is in a hundred
+    test files), and when product code signals that number for real, whoever
+    owns it on this machine dies. On CI it was an xdist worker, twice in one
+    run of the matrix (PR #2510): `[gw1] node down: Not properly terminated`
+    under a test that had nothing to do with it. Linux also takes a THREAD id
+    there and delivers to the whole process, so the target only has to be a
+    thread of a worker. Read from /proc, so this is Linux only (where CI
+    runs); elsewhere it answers "" and the signal goes ahead as before."""
+    me = _TEST_PROCESS_PID if me is None else me
+    try:
+        if read is None:
+            with open(f"/proc/{int(pid)}/status", encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
+        else:
+            text = read(pid)
+        fields = dict(line.split(":", 1) for line in text.splitlines() if ":" in line)
+        tgid, ppid = int(fields["Tgid"]), int(fields["PPid"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+    if tgid == me:
+        return "a thread of the pytest process" if pid != me else ""
+    if worker is None:
+        worker = bool(os.environ.get("PYTEST_XDIST_WORKER"))
+    if not worker:
+        return ""
+    parent = os.getppid() if parent is None else parent
+    if tgid == parent:
+        return "the xdist controller of this run"
+    if ppid == parent:
+        return "another xdist worker of this run"
+    return ""
 
 
 def _guarded_killpg(pgid, sig):
@@ -114,6 +163,13 @@ def _loud_os_exit(code):
         sys.__stderr__.flush()
     _real_os_exit(code)
 
+
+if sys.platform == "win32":
+    # Belt to the guard above: a CHILD of a test can still send a console
+    # Ctrl-C (product code probing a pid with signal 0). Ignore Ctrl-C in this
+    # process; children inherit the setting. Ctrl-Break still stops the run.
+    import ctypes
+    ctypes.windll.kernel32.SetConsoleCtrlHandler(None, True)
 
 if _real_setsid is not None:
     os.setsid = _guarded_setsid
@@ -235,7 +291,38 @@ def pytest_report_header(config):
     return [f"xdist budget: {workers} workers ({held} of {total} machine slots free; cap {cap})"]
 
 
+def _shard_of(relpath: str, count: int) -> int:
+    """Which of `count` shards a test FILE belongs to. By file, not by test, so
+    module- and session-scoped fixtures are built once per shard at most, and
+    stable across runs and machines (crc32, not the salted `hash`)."""
+    import zlib
+    return zlib.crc32(relpath.replace("\\", "/").encode("utf-8")) % count
+
+
+def pytest_collection_modifyitems(config, items):
+    # FUSED_RENDER_TEST_SHARD="i/n" runs the i-th of n slices of the suite. The
+    # Windows CI job uses it: the suite takes over an hour on one Windows
+    # runner (process creation is several times slower there) and a quarter of
+    # that on four. Every xdist worker computes the same slice.
+    spec = os.environ.get("FUSED_RENDER_TEST_SHARD")
+    if not spec:
+        return
+    index, count = (int(part) for part in spec.split("/"))
+    keep, drop = [], []
+    for item in items:
+        relpath = item.nodeid.split("::", 1)[0]
+        (keep if _shard_of(relpath, count) == index else drop).append(item)
+    if drop:
+        config.hook.pytest_deselected(items=drop)
+        items[:] = keep
+
+
 def pytest_configure(config):
+    # The Windows known-failures list (tests/_known_failures.py): on Windows,
+    # listed tests are expected to fail and everything else must pass. Every
+    # process applies it, workers included: it marks items at collection.
+    import _known_failures
+    _known_failures.install(config)
     # Controller only: nice is additive and workers inherit it.
     if (not hasattr(config, "workerinput") and not os.environ.get("CI")
             and os.environ.get("FUSED_RENDER_PYTEST_NICE") != "0"

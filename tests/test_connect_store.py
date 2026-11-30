@@ -27,7 +27,12 @@ def test_backend_choice(monkeypatch):
     assert store.backend() == "file"
     monkeypatch.setenv("FUSED_RENDER_CONNECT_STORE", "keychain")
     assert store.backend() == "keychain"
+    monkeypatch.setenv("FUSED_RENDER_CONNECT_STORE", "dpapi")
+    assert store.backend() == "dpapi"
     monkeypatch.delenv("FUSED_RENDER_CONNECT_STORE")
+    monkeypatch.setattr(store._platform, "IS_WINDOWS", True)
+    assert store.backend() == "dpapi"  # Windows seals records with DPAPI by default
+    monkeypatch.setattr(store._platform, "IS_WINDOWS", False)
     monkeypatch.setattr(store.sys, "platform", "linux")
     assert store.backend() == "file"
     monkeypatch.setattr(store.sys, "platform", "darwin")
@@ -148,3 +153,109 @@ def test_keychain_write_failure_raises_without_the_record(monkeypatch):
         store.put("notion", RECORD)
     assert "SECRET" not in str(e.value)
     assert store.get("notion") is None  # a failed read is absent, not an exception
+
+
+# ------------------------------------------------------------------ dpapi ---
+class FakeDpapi:
+    """Stands in for CryptProtectData off Windows: reversible, bound to the entropy, and never
+    leaves the plaintext in the blob."""
+
+    @staticmethod
+    def protect(data, entropy=b""):
+        return b"DPAPI1" + bytes([len(entropy)]) + entropy + bytes(b ^ 0x5A for b in data)
+
+    @staticmethod
+    def unprotect(blob, entropy=b""):
+        head = b"DPAPI1" + bytes([len(entropy)]) + entropy
+        if not blob.startswith(head):
+            raise OSError(13, "The data is invalid")
+        return bytes(b ^ 0x5A for b in blob[len(head):])
+
+
+@pytest.fixture
+def dpapistore(tmp_path, monkeypatch):
+    monkeypatch.setenv("FUSED_RENDER_CONNECT_STORE", "dpapi")
+    monkeypatch.setattr(storage, "home_dir", lambda: str(tmp_path))
+    monkeypatch.setattr(store, "_dpapi", lambda: FakeDpapi)
+    return tmp_path / "connect"
+
+
+def test_dpapi_roundtrip_keeps_no_plaintext_on_disk(dpapistore):
+    assert store.get("notion") is None
+    store.put("notion", RECORD)
+    assert sorted(os.listdir(dpapistore)) == ["notion.dpapi"]  # one sealed file, no temp, no .json
+    raw = (dpapistore / "notion.dpapi").read_bytes()
+    assert b"SECRET-ACCESS-123" not in raw and b"SECRET-REFRESH-456" not in raw
+    assert store.get("notion") == RECORD
+    store.put("notion", {**RECORD, "access": "NEW"})
+    assert store.get("notion")["access"] == "NEW"
+    store.delete("notion")
+    assert store.get("notion") is None and os.listdir(dpapistore) == []
+    store.delete("notion")  # idempotent
+
+
+def test_dpapi_record_larger_than_a_credential_manager_blob(dpapistore):
+    big = {**RECORD, "client_registration": {"blob": "x" * 20_000}}  # a DCR record runs to kilobytes
+    store.put("notion", big)
+    assert store.get("notion") == big
+
+
+def test_dpapi_blob_this_user_cannot_open_reads_as_absent(dpapistore, caplog):
+    store.put("notion", RECORD)
+    (dpapistore / "notion.dpapi").write_bytes(b"someone else's blob")
+    with caplog.at_level(logging.WARNING):
+        assert store.get("notion") is None
+    assert "SECRET" not in caplog.text
+
+
+def test_dpapi_adopts_a_plain_record_from_an_older_build(dpapistore):
+    os.makedirs(dpapistore)
+    (dpapistore / "slack.json").write_text('{"kind":"mcp-oauth","access":"SECRET-OLD"}', encoding="utf-8")
+    assert store.get("slack") == {"kind": "mcp-oauth", "access": "SECRET-OLD"}
+    assert sorted(os.listdir(dpapistore)) == ["slack.dpapi"]  # sealed, and the plaintext is gone
+    assert b"SECRET-OLD" not in (dpapistore / "slack.dpapi").read_bytes()
+    assert store.get("slack")["access"] == "SECRET-OLD"
+
+
+def test_dpapi_failed_write_keeps_the_old_record(dpapistore, monkeypatch):
+    store.put("slack", RECORD)
+
+    def boom(*a, **k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(store.os, "replace", boom)
+    with pytest.raises(OSError):
+        store.put("slack", {**RECORD, "access": "NEW"})
+    monkeypatch.undo()
+
+
+def test_dpapi_module_refuses_off_windows():
+    import sys
+
+    from fused_render import _win32_dpapi
+    if sys.platform != "win32":
+        with pytest.raises(OSError):
+            _win32_dpapi.protect(b"x")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="calls the real CryptProtectData")
+def test_real_dpapi_round_trip(tmp_path, monkeypatch):
+    from fused_render import _win32_dpapi
+    secret = b"SECRET-ACCESS-123 \xe2\x9c\x93" * 400  # > 2.5 KB, the Credential Manager cap
+    blob = _win32_dpapi.protect(secret, b"entropy")
+    assert secret[:17] not in blob and blob != secret
+    assert _win32_dpapi.unprotect(blob, b"entropy") == secret
+    assert _win32_dpapi.unprotect(_win32_dpapi.protect(b"", b""), b"") == b""
+    with pytest.raises(OSError):
+        _win32_dpapi.unprotect(blob, b"other entropy")
+    with pytest.raises(OSError):
+        _win32_dpapi.unprotect(b"not a blob at all", b"entropy")
+    # And through the store, as the default backend on Windows.
+    monkeypatch.delenv("FUSED_RENDER_CONNECT_STORE", raising=False)
+    monkeypatch.setattr(storage, "home_dir", lambda: str(tmp_path))
+    assert store.backend() == "dpapi"
+    store.put("notion", RECORD)
+    assert b"SECRET-ACCESS-123" not in (tmp_path / "connect" / "notion.dpapi").read_bytes()
+    assert store.get("notion") == RECORD
+    store.delete("notion")
+    assert store.get("notion") is None

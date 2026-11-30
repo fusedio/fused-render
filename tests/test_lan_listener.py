@@ -6,10 +6,19 @@ No mDNS, no watcher, no http listener, no CA — the tests pin that down too."""
 import asyncio
 import hashlib
 import json
+import types
 
 import pytest
 
 from fused_render import lan, lan_doctor, lan_tls
+
+
+@pytest.fixture
+def posix_host(monkeypatch):
+    """lan_doctor as it reads a macOS/Linux host, on any OS: these tests name
+    adapters the POSIX way (`en0`, `utun3`, `docker0`) and feed it the POSIX
+    firewall tools' output. Only lan_doctor's own view of the seam is pinned."""
+    monkeypatch.setattr(lan_doctor, "_platform", types.SimpleNamespace(IS_WINDOWS=False))
 
 
 @pytest.fixture
@@ -180,7 +189,7 @@ def test_doctor_is_quiet_while_not_running():
     assert lan_doctor.warnings(running=False, port=None, ip=None, fingerprint=None, hostname=None) == []
 
 
-def test_doctor_names_each_cause(monkeypatch):
+def test_doctor_names_each_cause(posix_host, monkeypatch):
     monkeypatch.setattr(lan_doctor, "interfaces", lambda: [("utun3", "10.8.0.2")])
     monkeypatch.setattr(lan_doctor, "default_route_interface", lambda: "utun3")
     monkeypatch.setattr(lan_doctor, "firewall", lambda port=None: {"kind": "macos", "on": True, "block_all": False, "stealth": True, "blocked": False})
@@ -202,7 +211,7 @@ def test_doctor_is_silent_when_everything_checks_out(monkeypatch):
                                hostname="studio.local", devices=[{"hostname": "studio.local"}]) == []
 
 
-def test_best_ip_skips_tunnels(monkeypatch):
+def test_best_ip_skips_tunnels(posix_host, monkeypatch):
     monkeypatch.setattr(lan_doctor, "interfaces", lambda: [("utun3", "10.8.0.2"), ("en0", "192.168.1.20")])
     monkeypatch.setattr(lan_doctor, "lan_ip", lambda: "10.8.0.2")  # the VPN owns the default route
     assert lan_doctor.best_ip() == "192.168.1.20"
@@ -226,8 +235,11 @@ def test_self_connect_pins_the_fingerprint(home):
         for _ in range(2):
             conn, _ = lsock.accept()
             try:
-                with ctx.wrap_socket(conn, server_side=True):
-                    pass
+                with ctx.wrap_socket(conn, server_side=True) as tls:
+                    # Stay until the client hangs up. Closing straight after the
+                    # handshake resets the connection on Windows while the
+                    # client is still reading it, and the probe reads "down".
+                    tls.recv(1)
             except Exception:  # noqa: BLE001
                 pass
 
@@ -261,8 +273,11 @@ def test_self_connect_survives_truststore_injection(home, monkeypatch):
         for _ in range(2):
             conn, _ = lsock.accept()
             try:
-                with ctx.wrap_socket(conn, server_side=True):
-                    pass
+                with ctx.wrap_socket(conn, server_side=True) as tls:
+                    # Stay until the client hangs up. Closing straight after the
+                    # handshake resets the connection on Windows while the
+                    # client is still reading it, and the probe reads "down".
+                    tls.recv(1)
             except Exception:  # noqa: BLE001
                 pass
 
@@ -272,7 +287,7 @@ def test_self_connect_survives_truststore_injection(home, monkeypatch):
     lsock.close()
 
 
-def test_macos_firewall_listapps_numbered_entries(monkeypatch):
+def test_macos_firewall_listapps_numbered_entries(posix_host, monkeypatch):
     """`socketfilterfw --listapps` numbers its entries; the running executable
     inside a blocked .app must still be matched."""
     exe = "/Applications/Fused Render.app/Contents/MacOS/python"
@@ -293,7 +308,7 @@ def test_macos_firewall_listapps_numbered_entries(monkeypatch):
     assert fw == {"kind": "macos", "on": True, "block_all": False, "stealth": False, "blocked": True}
 
 
-def test_linux_firewall_warns_only_when_active_without_a_rule(monkeypatch):
+def test_linux_firewall_warns_only_when_active_without_a_rule(posix_host, monkeypatch):
     monkeypatch.setattr(lan_doctor.sys, "platform", "linux")
     monkeypatch.setattr(lan_doctor, "_run", lambda args, timeout=2.0:
                         "Status: active\n\nTo  Action  From\n22/tcp  ALLOW  Anywhere\n" if args[0] == "ufw" else None)
@@ -329,7 +344,7 @@ def test_status_admits_a_new_address_on_a_running_listener(home, monkeypatch):
     assert call(lan.LanApp(_inner), "/", host=b"192.168.1.99:1889")[0] == 403
 
 
-def test_best_ip_skips_virtual_adapters(monkeypatch):
+def test_best_ip_skips_virtual_adapters(posix_host, monkeypatch):
     monkeypatch.setattr(lan_doctor, "interfaces", lambda: [("docker0", "172.17.0.1"), ("vboxnet0", "192.168.56.1"),
                                                            ("bridge100", "192.168.2.1"), ("en0", "192.168.1.20")])
     monkeypatch.setattr(lan_doctor, "lan_ip", lambda: "172.17.0.1")

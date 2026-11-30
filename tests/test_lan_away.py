@@ -101,6 +101,10 @@ def test_the_computers_own_tailnet_address_does_not_make_peers_lan(away, monkeyp
     """The tailnet interface is listed too: a peer in its /24 is still the
     tailnet (security review, finding 3: it was `lan`, so it could pair and
     got in with away access off)."""
+    # The adapters below carry their macOS/Linux names (`utun4`): read them
+    # the POSIX way on any OS. Only lan_doctor's view of the seam is pinned.
+    import types
+    monkeypatch.setattr(lan_doctor, "_platform", types.SimpleNamespace(IS_WINDOWS=False))
     monkeypatch.setattr(lan_doctor, "interfaces",
                         lambda: [("en0", "192.168.1.20"), ("utun4", "100.101.102.103"), ("tailscale0", "100.101.102.103")])
     assert lan._via({"client": ("100.101.102.7", 1)})[0] == "tailscale"

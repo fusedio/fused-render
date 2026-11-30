@@ -301,7 +301,7 @@ def _set_aside_corrupt(filename: str) -> str | None:
         n += 1
         aside = f"{base}-{n}"
     try:
-        os.replace(path, aside)
+        _platform.replace(path, aside)
     except OSError as e:
         logger.warning("tasks_store: %s does not parse and could not be moved "
                        "aside (%s); refusing the write", path, e)
@@ -386,7 +386,7 @@ def _update(filename: str, mutate):
             tmp = path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2, ensure_ascii=False)
-            os.replace(tmp, path)
+            _platform.replace(tmp, path)
     return result
 
 

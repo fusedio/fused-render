@@ -42,7 +42,9 @@ def test_an_unquoted_path_with_spaces_still_splits():
 def test_posix_backslash_escapes_still_work():
     """posix=False would leave this split in two, so the posix lexer has to
     stay."""
-    assert fusedcli._split_override("/opt/my\\ apps/py -m fused") == [
+    # windows=False: on Windows a backslash is a path separator, never an
+    # escape, and the lexer runs in its non-POSIX mode there.
+    assert fusedcli._split_override("/opt/my\\ apps/py -m fused", windows=False) == [
         "/opt/my apps/py", "-m", "fused"]
 
 

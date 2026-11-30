@@ -22,9 +22,8 @@ import type {
 // is a dynamic import rather than a static one.
 installDomShim();
 
-const { TerminalSession, terminalStreamUrl, buildTerminalCommand, createTerminalBody } = await import(
-  "@platform/lib/terminalSession"
-);
+const { TerminalSession, terminalStreamUrl, buildTerminalCommand, createTerminalBody, setTerminalShellKind } =
+  await import("@platform/lib/terminalSession");
 
 const OPEN = 1;
 const CLOSED = 3;
@@ -346,6 +345,40 @@ describe("buildTerminalCommand", () => {
 
   test("execute: false types the command without a trailing Enter", () => {
     expect(buildTerminalCommand({ command: "ls -la", execute: false })).toBe("ls -la");
+  });
+
+  test("PowerShell: no && (5.1 has none), cwd as a literal path", () => {
+    for (const shell of ["pwsh", "powershell"] as const) {
+      expect(buildTerminalCommand({ cwd: "C:\\Users\\J S\\it's", command: "claude --resume x", shell })).toBe(
+        "Set-Location -LiteralPath 'C:\\Users\\J S\\it''s'; if ($?) { claude --resume x }\r",
+      );
+      expect(buildTerminalCommand({ cwd: "C:\\proj", shell })).toBe("Set-Location -LiteralPath 'C:\\proj'\r");
+      expect(buildTerminalCommand({ command: "dir", shell })).toBe("dir\r");
+    }
+  });
+
+  test("cmd: cd /d with a double-quoted path", () => {
+    expect(buildTerminalCommand({ cwd: "D:\\my proj", command: "codex", shell: "cmd" })).toBe(
+      'cd /d "D:\\my proj" && codex\r',
+    );
+    expect(buildTerminalCommand({ cwd: "D:\\my proj", shell: "cmd" })).toBe('cd /d "D:\\my proj"\r');
+  });
+
+  test("the server's terminal shell is the default, and unknown means POSIX", () => {
+    try {
+      setTerminalShellKind("powershell");
+      expect(buildTerminalCommand({ cwd: "C:\\p", command: "x" })).toBe(
+        "Set-Location -LiteralPath 'C:\\p'; if ($?) { x }\r",
+      );
+      // An explicit shell still wins over the default.
+      expect(buildTerminalCommand({ cwd: "/p", command: "x", shell: "posix" })).toBe("cd '/p' && x\r");
+      for (const unknown of [undefined, null, "", "fish", "bash"]) {
+        setTerminalShellKind(unknown);
+        expect(buildTerminalCommand({ cwd: "/p", command: "x" })).toBe("cd '/p' && x\r");
+      }
+    } finally {
+      setTerminalShellKind(undefined);
+    }
   });
 
   test("execute: false still combines cwd and command, just without Enter", () => {

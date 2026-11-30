@@ -1,7 +1,7 @@
-"""Recording fed by the page's own encoder — the Linux path.
+"""Recording fed by the page's own encoder — the Linux and Windows path.
 
-**Not a platform backend on its own.** `_linux.py` takes the STILL natively and
-re-exports everything here for the RECORDING modes.
+**Not a platform backend on its own.** `_linux.py` and `_windows.py` take the
+STILL natively and re-export everything here for the RECORDING modes.
 
 **Why the page encodes.** Chromium already does what a native recorder would —
 the PipeWire portal, hardware-encoded (see `_linux.py` for the native

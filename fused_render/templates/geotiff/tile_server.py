@@ -68,7 +68,7 @@ def _me():
 
 # platutil is stdlib-only, so the daemon's venv can import it without fused_render.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(_me())), "shared"))
-from platutil import venv_python  # noqa: E402
+from platutil import detach_kwargs, venv_python  # noqa: E402
 
 
 def _version():
@@ -171,7 +171,7 @@ def main(action: str = "ensure"):
     with open(log, "ab") as lf:
         subprocess.Popen([dp, _me(), "--serve"],
                          stdout=lf, stderr=lf, env=denv,
-                         start_new_session=True, cwd=os.path.dirname(_me()))
+                         cwd=os.path.dirname(_me()), **detach_kwargs())
     # wait for the state file to appear with a live port
     for _ in range(100):
         time.sleep(0.05)

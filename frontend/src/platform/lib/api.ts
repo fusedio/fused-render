@@ -1,5 +1,5 @@
 // Server API wrappers. Non-ok responses throw with the server's error message.
-import { canonFsPath } from "./path-url";
+import { canonFsPath, isDriveAbs, noteWindowsHost } from "./path-url";
 import { noteFsMutation, noteIndexLifecycle } from "@platform/lib/index-freshness";
 import { outcomeFrom } from "@platform/lib/index-query";
 import type { IndexQueryOutcome } from "@platform/lib/index-query";
@@ -18,6 +18,9 @@ export interface FdaState {
 export interface Config {
   start_dir: string;
   home: string;
+  // The filesystem roots to browse from: every drive ("C:/", "D:/") on
+  // Windows, ["/"] elsewhere. Absent from an older server.
+  fs_roots?: string[];
   // The Fused workspace dir (~/Fused) — the sidebar's "Fused" entry.
   fused_dir: string;
   version: string;
@@ -34,10 +37,14 @@ export interface Config {
   // session, where `pickFile`/pick-folder answer 501 and a caller needs its own
   // fallback. One backend set raises both dialogs, hence the one flag.
   native_dir_picker: boolean;
-  // Whether this server runs bots at all (server/routers/config.py) — false on
-  // Windows, where the bot process manager is POSIX-only and every /api/bots
-  // call answers 503. Absent from an older server: treated as available.
+  // Whether this server runs bots at all (server/routers/config.py; the
+  // `bots` row of fused_render/capabilities.py). False: every /api/bots call
+  // answers 503. Absent from an older server: treated as available.
   bots_available?: boolean;
+  // Which OS-bound features exist on this server's platform at all
+  // (fused_render/capabilities.py), e.g. `{ bots: true, imessage: false }`.
+  // Absent from an older server.
+  capabilities?: Record<string, boolean>;
   // Whether this process can show the launcher panel (POST /api/launcher/show).
   launcher_available?: boolean;
   // Whether the status-bar terminal can start here (server/routers/config.py):
@@ -48,6 +55,10 @@ export interface Config {
   // `workspace_tabs_enabled` pref)? Here, not only in Prefs, because the shell
   // decides before its first render. Absent (older server) reads as off.
   workspace_tabs_enabled?: boolean;
+  // The command language of the shell that terminal opens: "posix", "pwsh",
+  // "powershell" or "cmd" (platutil.default_shell_kind). Absent from an older
+  // server: treated as "posix".
+  terminal_shell?: string;
   // Self-update state (fused_render/update/mac.py) — present only when the
   // packaged mac app started the update manager; absent on dev servers and
   // the Linux package (it updates through its supervisor).
@@ -322,12 +333,23 @@ export const postJson = <T>(
 // `home` / `fused_dir` are raw expanduser values and arrive with backslashes on
 // Windows. Folded to the shell's canonical forward-slash form HERE, once, so no
 // consumer has to remember to (drive-letter paths only: see canonFsPath).
+//
+// It is also where the shell learns it is talking to a Windows server (home is
+// a drive or UNC path), which is what makes "//server/share" a UNC path
+// (path-url.ts `noteWindowsHost`).
 export function getConfig(opts?: { signal?: AbortSignal }): Promise<Config> {
-  return getJson<Config>("/api/config", opts).then((c) => ({
-    ...c,
-    home: typeof c.home === "string" ? canonFsPath(c.home) : c.home,
-    fused_dir: typeof c.fused_dir === "string" ? canonFsPath(c.fused_dir) : c.fused_dir,
-  }));
+  return getJson<Config>("/api/config", opts).then((c) => {
+    const canon = <T,>(v: T): T => (typeof v === "string" ? (canonFsPath(v) as unknown as T) : v);
+    const home = canon(c.home);
+    if (typeof home === "string" && (isDriveAbs(home) || home.startsWith("//"))) noteWindowsHost(true);
+    return {
+      ...c,
+      home,
+      start_dir: canon(c.start_dir),
+      fused_dir: canon(c.fused_dir),
+      cache_dir: canon(c.cache_dir),
+    };
+  });
 }
 
 // -- Diagnostics bundle (SPEC §50; Preferences → Diagnostics) ----------------

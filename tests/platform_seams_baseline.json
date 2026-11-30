@@ -1,0 +1,280 @@
+{
+ "fused_render/_canvas_saved.py": {
+  "bare-replace": 1
+ },
+ "fused_render/_env_install_worker.py": {
+  "os-check": 1,
+  "posix-import": 3,
+  "posix-process": 1
+ },
+ "fused_render/_share_upload_runner.py": {
+  "bare-replace": 1
+ },
+ "fused_render/ai/hub_catalog.py": {
+  "bare-replace": 2
+ },
+ "fused_render/ai/hub_metadata.py": {
+  "bare-replace": 3
+ },
+ "fused_render/ai/runners/preview.py": {
+  "bare-replace": 1
+ },
+ "fused_render/ai/runners/speech_common.py": {
+  "bare-replace": 1
+ },
+ "fused_render/ai/runners/worker_base.py": {
+  "bare-replace": 4
+ },
+ "fused_render/app.py": {
+  "posix-process": 1,
+  "shell": 1
+ },
+ "fused_render/bots/_imaging.py": {
+  "bare-replace": 1
+ },
+ "fused_render/bots/browser.py": {
+  "os-kill": 1
+ },
+ "fused_render/bots/channels/imessage.py": {
+  "posix-import": 2
+ },
+ "fused_render/bots/migrate_v3.py": {
+  "posix-import": 1
+ },
+ "fused_render/bots/package.py": {
+  "os-check": 1
+ },
+ "fused_render/bots/registry.py": {
+  "bare-replace": 1
+ },
+ "fused_render/bots/starters/apple-notes/notes.py": {
+  "bare-replace": 1
+ },
+ "fused_render/bots/starters/google-docs-tabs/docs.py": {
+  "bare-replace": 1
+ },
+ "fused_render/bots/starters/google-sheets-tabs/sheets.py": {
+  "bare-replace": 1
+ },
+ "fused_render/canvas_marker.py": {
+  "bare-replace": 2
+ },
+ "fused_render/canvases.py": {
+  "os-kill": 1
+ },
+ "fused_render/claude_agent/agent.py": {
+  "os-check": 1,
+  "os-kill": 1,
+  "posix-process": 1,
+  "shell": 1
+ },
+ "fused_render/claude_agent/canvas_hook.py": {
+  "os-kill": 1
+ },
+ "fused_render/claude_agent/codex_host.py": {
+  "bare-replace": 3,
+  "posix-process": 1
+ },
+ "fused_render/claude_agent/copilot_host.py": {
+  "bare-replace": 3,
+  "posix-process": 1
+ },
+ "fused_render/claude_agent/cursor_host.py": {
+  "bare-replace": 3,
+  "posix-process": 1
+ },
+ "fused_render/claude_agent/event_origin.py": {
+  "os-kill": 1
+ },
+ "fused_render/claude_agent/gemini_host.py": {
+  "bare-replace": 3,
+  "posix-process": 1
+ },
+ "fused_render/claude_agent/headsup.py": {
+  "bare-replace": 2,
+  "os-check": 2,
+  "posix-process": 2,
+  "shell": 1
+ },
+ "fused_render/claude_agent/opencode_host.py": {
+  "bare-replace": 3,
+  "posix-process": 1
+ },
+ "fused_render/claude_agent/permission_server.py": {
+  "bare-replace": 3,
+  "posix-import": 1
+ },
+ "fused_render/claude_agent/session_host.py": {
+  "bare-replace": 1,
+  "posix-process": 1
+ },
+ "fused_render/claude_cmd_log.py": {
+  "os-kill": 1
+ },
+ "fused_render/claude_config/lib.py": {
+  "os-check": 1
+ },
+ "fused_render/claude_health.py": {
+  "os-check": 5
+ },
+ "fused_render/claude_install.py": {
+  "os-check": 1,
+  "shell": 1
+ },
+ "fused_render/claude_remote.py": {
+  "os-check": 1
+ },
+ "fused_render/codex_health.py": {
+  "os-check": 2
+ },
+ "fused_render/copilot_health.py": {
+  "os-check": 3
+ },
+ "fused_render/copilot_install.py": {
+  "os-check": 1,
+  "shell": 1
+ },
+ "fused_render/cursor_health.py": {
+  "os-check": 2
+ },
+ "fused_render/cursor_install.py": {
+  "shell": 1
+ },
+ "fused_render/engine_worker.py": {
+  "bare-replace": 1
+ },
+ "fused_render/gemini_health.py": {
+  "os-check": 2
+ },
+ "fused_render/health.py": {
+  "posix-import": 1
+ },
+ "fused_render/legacy_mounts_cleanup.py": {
+  "posix-process": 1
+ },
+ "fused_render/login_path.py": {
+  "os-check": 1,
+  "posix-import": 1
+ },
+ "fused_render/opencode_health.py": {
+  "os-check": 2
+ },
+ "fused_render/opencode_login.py": {
+  "posix-import": 1
+ },
+ "fused_render/remote_fetch.py": {
+  "os-check": 2
+ },
+ "fused_render/server/fs_mutate.py": {
+  "os-check": 1
+ },
+ "fused_render/server/git_status.py": {
+  "os-check": 1
+ },
+ "fused_render/server/routers/fs_read.py": {
+  "os-check": 1
+ },
+ "fused_render/server/task_teardown.py": {
+  "os-kill": 2
+ },
+ "fused_render/single_instance.py": {
+  "posix-process": 1
+ },
+ "fused_render/sql/_worker.py": {
+  "bare-replace": 1
+ },
+ "fused_render/supervisor/core.py": {
+  "posix-process": 1
+ },
+ "fused_render/sysmon/common.py": {
+  "posix-import": 1
+ },
+ "fused_render/templates/docs/docs.py": {
+  "bare-replace": 4
+ },
+ "fused_render/templates/docs/install_worker.py": {
+  "bare-replace": 1
+ },
+ "fused_render/templates/duckdb/writer.py": {
+  "bare-replace": 1
+ },
+ "fused_render/templates/excel/reader.py": {
+  "bare-replace": 6
+ },
+ "fused_render/templates/excel/workbook.py": {
+  "bare-replace": 1
+ },
+ "fused_render/templates/git/ops.py": {
+  "bare-replace": 1
+ },
+ "fused_render/templates/las/las_reader.py": {
+  "bare-replace": 1
+ },
+ "fused_render/templates/latex/daemon.py": {
+  "bare-replace": 1
+ },
+ "fused_render/templates/latex/engine.py": {
+  "bare-replace": 2
+ },
+ "fused_render/templates/latex/install_worker.py": {
+  "bare-replace": 2
+ },
+ "fused_render/templates/latex/warm_worker.py": {
+  "bare-replace": 1
+ },
+ "fused_render/templates/map/discover.py": {
+  "os-check": 1
+ },
+ "fused_render/templates/map/download.py": {
+  "bare-replace": 5
+ },
+ "fused_render/templates/map/map_doc.py": {
+  "bare-replace": 1
+ },
+ "fused_render/templates/map/prepare.py": {
+  "bare-replace": 1
+ },
+ "fused_render/templates/mcp/manifest.py": {
+  "bare-replace": 1
+ },
+ "fused_render/templates/notebook/kernel.py": {
+  "bare-replace": 1
+ },
+ "fused_render/templates/pdf_studio/pdf.py": {
+  "bare-replace": 15
+ },
+ "fused_render/templates/photos/reader.py": {
+  "bare-replace": 2,
+  "os-check": 2
+ },
+ "fused_render/templates/pyramid/overview_pyramid.py": {
+  "os-check": 1
+ },
+ "fused_render/templates/shared/file_history.py": {
+  "bare-replace": 1
+ },
+ "fused_render/templates/shared/pandoc_bin.py": {
+  "bare-replace": 2
+ },
+ "fused_render/templates/slides/slides.py": {
+  "bare-replace": 2
+ },
+ "fused_render/templates/tableau/tableau.py": {
+  "bare-replace": 1
+ },
+ "fused_render/templates/tar/reader.py": {
+  "bare-replace": 1
+ },
+ "fused_render/templates/usd/convert_worker.py": {
+  "bare-replace": 8
+ },
+ "fused_render/templates/usd/reader.py": {
+  "bare-replace": 1
+ },
+ "fused_render/templates/zip/reader.py": {
+  "bare-replace": 1
+ },
+ "fused_render/window_host_ipc.py": {
+  "unix-socket": 2
+ }
+}

@@ -706,7 +706,9 @@ def test_summary_withholds_the_fingerprint(tmp_path, monkeypatch):
     assert "fingerprint" not in summary
     assert "found" in summary and "min_version" in summary
     # and it must survive a JSON round trip, being an HTTP payload
-    assert json.loads(json.dumps(summary))["min_version"] == claude_health.MIN_VERSION
+    # The floor for this OS: Windows needs a newer release (exec-form hooks).
+    assert json.loads(json.dumps(summary))["min_version"] == claude_health.min_version()
+    assert claude_health.min_version(is_windows=False) == claude_health.MIN_VERSION
 
 
 def test_warm_in_background_never_raises(monkeypatch):

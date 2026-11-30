@@ -13,6 +13,7 @@ import re
 import shutil
 import tempfile
 
+from fused_render import _platform
 from fused_render.experts import paths
 
 GITIGNORE = paths.APP_DIR + "/\n"
@@ -55,7 +56,7 @@ def write_text(path: str, text: str) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
-        os.replace(tmp, path)
+        _platform.replace(tmp, path)
     except BaseException:
         os.remove(tmp)
         raise

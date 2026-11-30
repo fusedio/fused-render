@@ -27,10 +27,12 @@ class FakePty:
     """The slice of `winpty.PtyProcess` the session uses."""
 
     instances: list = []
+    tree_kills: list = []
 
     def __init__(self, argv, cwd, env, dimensions):
         self.argv, self.cwd, self.env, self.dimensions = argv, cwd, env, dimensions
-        self.pid = 4242
+        # Made up, and one per console. NOT a process: see `_fake_tree_kill`.
+        self.pid = 4242 + len(FakePty.instances)
         self.written: list = []
         self.sizes: list = []
         self.exitstatus = None
@@ -82,13 +84,36 @@ class FakePty:
         return True
 
 
+def _fake_tree_kill(pid, sig=None):
+    """`_platform.kill_tree` for a fake console: ends the `FakePty` that `pid`
+    names and sends NO signal.
+
+    A `FakePty`'s pid is a made-up number, and on the machine running the suite
+    a made-up number is somebody's pid. With only `_platform.IS_WINDOWS`
+    patched, the real `kill_tree` runs its POSIX branch here, so every session
+    still alive at teardown sent a real `SIGKILL` to pid 4242: ten per run of
+    this file. On CI that number was an xdist worker (a thread of one is
+    enough), which died as `[gw1] node down: Not properly terminated` under
+    whatever test it was running (PR #2510). So no test in this file may reach
+    the real one; `test_a_fake_console_is_never_signalled_for_real` holds
+    that."""
+    FakePty.tree_kills.append(pid)
+    named = [pty for pty in FakePty.instances if pty.pid == pid]
+    for pty in named:
+        if pty.isalive():
+            pty.finish(1)
+    return bool(named)
+
+
 @pytest.fixture
 def fake_winpty(monkeypatch):
     FakePty.instances = []
+    FakePty.tree_kills = []
     mod = types.ModuleType("winpty")
     mod.PtyProcess = FakePty
     monkeypatch.setitem(sys.modules, "winpty", mod)
     monkeypatch.setattr(_platform, "IS_WINDOWS", True)
+    monkeypatch.setattr(_platform, "kill_tree", _fake_tree_kill)
     return mod
 
 
@@ -207,6 +232,26 @@ def test_kill_runs_the_platform_tree_kill(registry, tmp_path, monkeypatch):
     assert killed == [4242]
     assert _wait_until(lambda: not session.alive)
     assert not pty.terminated
+
+
+def test_a_fake_console_is_never_signalled_for_real(registry, tmp_path, monkeypatch):
+    """Killing a session, and tearing the registry down with one still alive,
+    must not send a signal to the fake console's pid, even when that number is
+    a live process on this machine (made so here: `getpgid` answers for it)."""
+    sent = []
+    real_getpgid = getattr(os, "getpgid", None)  # POSIX only, like killpg
+    monkeypatch.setattr(os, "getpgid", raising=False,
+                        value=lambda pid: 1 if 4242 <= pid < 4250 else real_getpgid(pid))
+    monkeypatch.setattr(os, "kill", lambda pid, sig: sent.append(("kill", pid, sig)))
+    monkeypatch.setattr(os, "killpg", raising=False,
+                        value=lambda pid, sig: sent.append(("killpg", pid, sig)))
+    first = registry.spawn(_profile(tmp_path))
+    registry.spawn(_profile(tmp_path))
+    first.kill()
+    assert _wait_until(lambda: not first.alive)
+    registry.shutdown_all()          # the second one is still alive here
+    assert FakePty.tree_kills == [4242, 4243]
+    assert sent == []
 
 
 def test_kill_falls_back_to_terminate(registry, tmp_path, monkeypatch):
@@ -373,3 +418,51 @@ def test_real_conpty_powershell_round_trip():
             session.text()
     finally:
         reg.shutdown_all()
+
+
+# -- pywinpty's idle marker, and one PATH ------------------------------------------
+
+
+def test_the_idle_marker_never_reaches_the_terminal(registry, tmp_path, monkeypatch):
+    """pywinpty's reader thread sends `0011Ignore` for an empty read, and TCP
+    can glue it to real output: it is dropped, alone or attached."""
+    monkeypatch.setattr(pty_session, "_WINPTY_IDLE_S", 0)
+    session = registry.spawn(_profile(tmp_path))
+    pty = FakePty.instances[0]
+    pty.feed(pty_session._WINPTY_IDLE_MARK)
+    pty.feed(pty_session._WINPTY_IDLE_MARK + "real" + pty_session._WINPTY_IDLE_MARK)
+    pty.feed(" output")
+    assert _wait_until(lambda: b"real output" in session.scrollback())
+    assert pty_session._WINPTY_IDLE_MARK.encode() not in session.scrollback()
+    assert session.alive
+
+
+def test_the_console_gets_one_spelling_of_each_variable(registry, tmp_path):
+    profile = TerminalProfile(shell="C:\\pw\\pwsh.exe", argv=["C:\\pw\\pwsh.exe"],
+                              env={"Path": "C:\\a", "PATH": "C:\\b", "Term": "x"},
+                              cwd=str(tmp_path))
+    registry.spawn(profile)
+    assert FakePty.instances[0].env == {"PATH": "C:\\b", "TERM": "x"}
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="ConPTY exists only on Windows")
+def test_real_conpty_child_round_trip():
+    """The Popen-shaped ConPTY child `opencode auth login` runs under: the
+    program sees a terminal, its output is read as bytes, its exit code kept."""
+    from fused_render import _win32_pty_child
+
+    code = ("import sys; print('tty=%s' % sys.stdout.isatty()); "
+            "print('caf\\u00e9 <&|>'); sys.exit(3)")
+    child = _win32_pty_child.spawn(
+        [sys.executable, "-X", "utf8", "-c", code], _platform.merge_env(os.environ))
+    seen = b""
+    deadline = time.time() + 60
+    while time.time() < deadline:
+        chunk = child.read()
+        if not chunk:
+            break
+        seen += chunk
+    assert b"tty=True" in seen, seen
+    assert "caf\u00e9 <&|>".encode() in seen, seen
+    assert child.wait(30) == 3
+    child.close()

@@ -83,7 +83,7 @@ def install():
     with open(os.path.join(STAGE_DIR, "worker.log"), "ab") as log:
         child = subprocess.Popen([sys.executable, os.path.abspath(__file__)],
                                  stdout=log, stderr=log, stdin=subprocess.DEVNULL,
-                                 start_new_session=True)
+                                 **procutil.detach_kwargs())
     _report("spawn", 0, "starting pandoc download", pid=child.pid)
     return status()
 

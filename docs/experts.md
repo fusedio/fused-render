@@ -499,7 +499,8 @@ pinned expert stands on the Claude rail like a pinned bot: `platform/lib/botsPul
 `/api/bots/pulse` while the switch is on (`expertPulseRow`: `expert: true`, `running` while working, never unread), the
 Bots page publishes the same rows while it feeds, and the ring opens the expert's chat in the bot card. Hide, mark as read and thread search do not apply.
 
-**Without bots (Windows).** The server runs no bots there (`/api/config` `bots_available` false; `/api/bots*` answers
+**Without bots.** Where the `bots` capability is off (`fused_render/capabilities.py`; no shipped platform since D1516,
+which turned bots on for Windows), the server runs no bots (`/api/config` `bots_available` false; `/api/bots*` answers
 503), but experts are task sessions, not bots, so the Bots page still opens while the flag is on and lists them
 alone. `platform/lib/bots-available.ts` `useBotsMissing` / `readBotsMissing` (only an explicit `bots_available:
 false`; a failed config read counts as bots being there) drive it:

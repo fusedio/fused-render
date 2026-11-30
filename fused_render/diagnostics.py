@@ -667,6 +667,9 @@ def _memory_text() -> str | None:
         except OSError as e:
             text += f"/proc/meminfo: {e}\n"
         return text
+    if _platform.IS_WINDOWS:
+        from fused_render import _win32_diagnostics
+        return _win32_diagnostics.memory_text()
     return None
 
 
@@ -697,8 +700,9 @@ def _bundle_exec_text() -> str | None:
 
 
 def _ps_text() -> str | None:
-    if sys.platform.startswith("win"):
-        return None
+    if _platform.IS_WINDOWS:  # no `ps`: the System Monitor's process snapshot, same filter
+        from fused_render import _win32_diagnostics
+        return _win32_diagnostics.ps_text(_PS_NEEDLES)
     try:
         r = subprocess.run(["ps", "-axo", "pid,ppid,user,%cpu,%mem,rss,lstart,command"],
                            capture_output=True, text=True, encoding="utf-8", errors="replace",
@@ -849,6 +853,9 @@ def _machine() -> dict:
                         break
         except (OSError, ValueError):
             pass
+    elif _platform.IS_WINDOWS:
+        from fused_render import _win32_diagnostics
+        ram = _win32_diagnostics.ram_bytes()
     return {"ram_bytes": ram, "cpu_count": os.cpu_count()}
 
 
@@ -972,7 +979,7 @@ def build_bundle(since_s: float | None = None, out_dir: str | None = None, *,
             }
             # The manifest is always written, outside the cap.
             zf.writestr(w._zinfo("manifest.json"), json.dumps(manifest, indent=2, default=str))
-        os.replace(part, path)
+        _platform.replace(part, path)
     except BaseException:
         try:
             os.unlink(part)
@@ -984,6 +991,12 @@ def build_bundle(since_s: float | None = None, out_dir: str | None = None, *,
     if reveal and sys.platform == "darwin":
         try:
             subprocess.run(["open", "-R", path], timeout=CMD_TIMEOUT_S, check=False)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    elif reveal and _platform.IS_WINDOWS:
+        from fused_render import _win32_diagnostics
+        try:  # explorer.exe exits 1 even on success, so its status says nothing
+            subprocess.run(_win32_diagnostics.reveal_argv(path), timeout=CMD_TIMEOUT_S, check=False)
         except (OSError, subprocess.SubprocessError):
             pass
     return path

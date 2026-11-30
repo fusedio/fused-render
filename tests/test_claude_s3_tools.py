@@ -292,6 +292,54 @@ def test_a_cut_short_read_is_an_error_and_leaves_no_file(tmp_path, stub):
         s.close()
 
 
+def _refusal(winerror):
+    exc = PermissionError(13, "Access is denied")
+    exc.winerror = winerror
+    return exc
+
+
+def test_a_saved_range_rides_out_a_windows_sharing_violation(tmp_path, monkeypatch):
+    """Two identical `s3_read` calls in parallel rename onto one name. Windows
+    refuses a replace while another of the same target is in flight (WinError
+    5, or 32 for an open handle): retried, not reported as a failed save."""
+    mod = _load("permission_server")
+    monkeypatch.setenv("FUSED_RENDER_S3_SCRATCH", str(tmp_path / ".ranges" / "run1"))
+    monkeypatch.setattr(mod.time, "sleep", lambda s: None)
+    real, attempts = os.replace, []
+
+    def busy_twice(src, dst):
+        attempts.append(dst)
+        if len(attempts) <= 2:
+            raise _refusal(5 if len(attempts) == 1 else 32)
+        real(src, dst)
+
+    monkeypatch.setattr(mod.os, "replace", busy_twice)
+    path = mod._s3_save("s3://fused-asset/data/big.txt", 0, 4, b"ab", iter([b"cd"]))
+    assert len(attempts) == 3
+    with open(path, "rb") as fh:
+        assert fh.read() == b"abcd"
+    assert os.listdir(os.path.dirname(path)) == [os.path.basename(path)]   # no .part left
+
+
+def test_a_refused_replace_is_not_retried_off_windows(tmp_path, monkeypatch):
+    """A PermissionError with no `winerror` is POSIX's: a real refusal, raised
+    at once, and the temp file does not stay behind."""
+    mod = _load("permission_server")
+    scratch = tmp_path / ".ranges" / "run1"
+    monkeypatch.setenv("FUSED_RENDER_S3_SCRATCH", str(scratch))
+    monkeypatch.setattr(mod.time, "sleep", lambda s: pytest.fail("slept"))
+    attempts = []
+
+    def refuse(src, dst):
+        attempts.append(dst)
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(mod.os, "replace", refuse)
+    with pytest.raises(PermissionError):
+        mod._s3_save("s3://fused-asset/data/big.txt", 0, 2, b"ab", iter(()))
+    assert len(attempts) == 1 and os.listdir(scratch) == []
+
+
 def test_parallel_identical_ranges_both_succeed(tmp_path, stub):
     s = _server(tmp_path, _env(tmp_path, stub))
     try:

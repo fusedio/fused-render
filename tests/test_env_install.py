@@ -4230,6 +4230,8 @@ def test_the_worker_spawns_with_the_interpreter_that_will_run_the_code(
 
 
 @requires_fused
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="fork vs posix_spawn is a POSIX concern: Windows spawns with CreateProcess")
 def test_the_installer_is_spawned_off_the_fork_path(tmp_path, monkeypatch):
     """`start_new_session=True` here is a crash, not a detail.
 

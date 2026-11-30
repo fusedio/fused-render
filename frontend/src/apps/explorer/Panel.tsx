@@ -30,6 +30,7 @@ import {
 } from "@platform/lib/layout-codec";
 import type { Config } from "@platform/lib/api";
 import { parseRemoteLocation } from "@platform/lib/remote";
+import { namedFsRoot } from "@platform/lib/path-url";
 import { SplitRightIcon, SplitDownIcon } from "@platform/ui/SplitIcons";
 import { MaximizeIcon, RestoreIcon } from "@platform/ui/MaximizeIcons";
 import PaneModeMenu from "@apps/explorer/PaneModeMenu";
@@ -174,9 +175,12 @@ function Pane({ node, ctx, first }: { node: LayoutLeaf; ctx: PaneCtx; first: boo
     .split("/")
     .filter((s) => s.length > 0);
   // A drive path's first segment ("C:") is the root crumb and targets "C:/".
-  const isDrive = !underHome && /^[A-Za-z]:$/.test(allParts[0] || "");
-  const parts = isDrive ? allParts.slice(1) : allParts;
-  const rootTarget = underHome ? ctx.home : isDrive ? allParts[0] + "/" : "/";
+  // A UNC share ("//server/share") is a named root the same way (path-url.ts
+  // namedFsRoot): without it the crumbs would climb to "/server", no folder.
+  const named = underHome ? null : namedFsRoot(loc.path);
+  const isDrive = named !== null;
+  const parts = named ? named.parts : allParts;
+  const rootTarget = underHome ? ctx.home : named ? named.root : "/";
   const crumbs: ReactNode[] = [];
   const addCrumb = (label: string, targetPath: string, isLast: boolean, key: string) => {
     crumbs.push(
@@ -209,7 +213,7 @@ function Pane({ node, ctx, first }: { node: LayoutLeaf; ctx: PaneCtx; first: boo
       addCrumb(seg, at, i === segs.length - 1, at);
     });
   } else {
-    addCrumb(underHome ? "~" : isDrive ? allParts[0] : "/", rootTarget, parts.length === 0, "root");
+    addCrumb(underHome ? "~" : named ? named.label : "/", rootTarget, parts.length === 0, "root");
     let acc = rootTarget === "/" ? "" : rootTarget.replace(/\/$/, "");
     parts.forEach((p, i) => {
       acc += "/" + p;

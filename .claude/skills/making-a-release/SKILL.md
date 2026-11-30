@@ -1,13 +1,13 @@
 ---
 name: making-a-release
-description: Use when cutting a new fused-render release, bumping the version, or creating a release tag — bumps __version__, lands it on protected main via a bump PR, then tags vX.Y.Z and pushes the tag to trigger the release workflow (DMG/AppImage builds, GitHub Release, PyPI upload).
+description: Use when cutting a new fused-render release, bumping the version, or creating a release tag — bumps __version__, lands it on protected main via a bump PR, then tags vX.Y.Z and pushes the tag to trigger the release workflow (DMG/AppImage/Windows installer builds, GitHub Release, PyPI upload).
 ---
 
 # Making a Release
 
 ## Overview
 
-A release is: bump `__version__`, land that bump on `main` **through a PR**, then tag the merged commit `vX.Y.Z` and push the tag. Pushing the tag is what triggers `.github/workflows/release.yml`: build → sign → notarize → publish DMG + GitHub Release, and in parallel `build-pypi` → `publish-pypi`, which uploads the wheel to https://pypi.org/p/fused-render through trusted publishing.
+A release is: bump `__version__`, land that bump on `main` **through a PR**, then tag the merged commit `vX.Y.Z` and push the tag. Pushing the tag is what triggers `.github/workflows/release.yml`: build → sign → notarize → publish DMG + GitHub Release, in parallel `build-linux-release` (AppImage) and `build-windows-release` (the unsigned Inno Setup installer, which is installed, launched and uninstalled on the runner before it is published), and `build-pypi` → `publish-pypi`, which uploads the wheel to https://pypi.org/p/fused-render through trusted publishing.
 
 **`main` is a protected branch.** Direct pushes are rejected (`GH006: Changes must be made through a pull request`), so the bump PR is not optional — it is the only path. Do not try `git push origin main` first.
 

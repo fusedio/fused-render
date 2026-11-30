@@ -26,6 +26,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from fused_render import _platform
+from fused_render import capabilities
 from fused_render import calls as shell_calls
 from fused_render import health
 from fused_render.canvases import router as canvases_router
@@ -263,7 +264,7 @@ def write_server_json(port: int, host: str = "127.0.0.1") -> None:
         tmp_path = path + f".{os.getpid()}.tmp"
         with open(tmp_path, "w", encoding="utf-8") as f:
             json.dump(payload, f)
-        os.replace(tmp_path, path)
+        _platform.replace(tmp_path, path)
     except OSError:
         logger.warning("could not write server.json (non-fatal)", exc_info=True)
 
@@ -997,6 +998,11 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
     )
 
     app.add_middleware(NoCacheAndLog)
+    # Windows only: refuse device names, alternate data streams and device
+    # paths on any path-valued query parameter before a route sees them.
+    from fused_render.server import path_guard
+
+    path_guard.install(app)
 
     # React shell (D52/D54): built by Vite from frontend/ into static/
     # shell-dist/. The output is NOT committed — dev machines build it
@@ -1390,7 +1396,7 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
     # owner exists and answers 503 otherwise, instead of building Bots and running engines beside the app's.
     # Windows never elects: the engines and per-bot Chrome lean on POSIX process groups and
     # signals, so there it forwards (to no one) and answers 503 like a lean server.
-    _bots_registry.set_lean(lean or _platform.IS_WINDOWS)
+    _bots_registry.set_lean(lean or not capabilities.supported("bots"))
     app.middleware("http")(_bots_forward)
 
     # The bots' scheduler thread. `@on_startup`, so a lean `fused-render open`
@@ -1400,8 +1406,8 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
     # (registry._become_owner) — all of which used to run here in every process.
     @on_startup
     async def _startup_bots():
-        if _platform.IS_WINDOWS:
-            logger.info("bots are not supported on Windows; the scheduler is not started")
+        if not capabilities.supported("bots"):
+            logger.info("bots are not supported on this platform; the scheduler is not started")
             return
         from fused_render.bots import registry as bots_registry
 

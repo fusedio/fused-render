@@ -39,6 +39,7 @@ import threading
 from typing import Optional
 
 # claude_health imports nothing from here, so no cycle.
+from fused_render import _platform
 from fused_render.claude_health import SUBPROCESS_KWARGS, detached_argv, executable
 
 logger = logging.getLogger(__name__)
@@ -175,7 +176,7 @@ def _write_cache(shell: str, entries: list) -> None:
         tmp = f"{path}.{os.getpid()}.tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump({"shell": shell, "path": entries}, f)
-        os.replace(tmp, path)
+        _platform.replace(tmp, path)
     except OSError:
         logger.debug("could not write login-shell PATH cache", exc_info=True)
 
@@ -212,7 +213,13 @@ def start() -> None:
         if _started:
             return
         _started = True
-        if os.name == "nt" or os.environ.get(OPT_OUT_ENV):
+        if _platform.IS_WINDOWS or os.environ.get(OPT_OUT_ENV):
+            # Windows has no login shell to ask. What a new terminal would get
+            # is the registry's PATH, read here (and again after an install,
+            # `refresh`): a server started before Node or a CLI was installed
+            # otherwise never sees it.
+            if not os.environ.get(OPT_OUT_ENV):
+                refresh()
             _done.set()
             _ready.set()
             return
@@ -228,6 +235,21 @@ def start() -> None:
             logger.exception("could not start login-shell PATH probe")
             _done.set()
             _ready.set()
+
+
+def refresh(winreg=None) -> list:
+    """Re-read the PATH an installer may just have changed and merge what is
+    new into `os.environ`; the directories added. Windows only (the registry's
+    user and machine `Path`); a no-op elsewhere, where the login-shell probe
+    is the source. Never raises."""
+    try:
+        added = _platform.refresh_path_from_registry(winreg=winreg)
+    except Exception:  # never let a PATH nicety take the caller down
+        logger.exception("registry PATH refresh failed")
+        return []
+    if added:
+        logger.info("registry PATH merged: %d dir(s) added", len(added))
+    return added
 
 
 def wait(timeout: float) -> bool:

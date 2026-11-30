@@ -7,6 +7,7 @@ import base64
 import io
 import json
 import os
+import sys
 import urllib.parse
 import urllib.request
 import zipfile
@@ -284,7 +285,14 @@ def test_builds_json(client, ws):
 
 def test_profiles_and_usage(client, ws):
     st, out = j(client.get("/api/bots/profiles"))
-    assert st == 200 and out == {"ok": True, "profiles": []}  # HOME is an empty tmp tree under tests
+    assert st == 200 and set(out) == {"ok", "profiles", "note"}
+    assert out["ok"] is True and out["profiles"] == []  # HOME is an empty tmp tree under tests
+    # On Windows the route says up front that a copied profile starts signed
+    # out (test_bots_windows.py); elsewhere there is nothing to say.
+    if sys.platform == "win32":
+        assert "signed out" in out["note"]
+    else:
+        assert out["note"] == ""
     st, out = j(client.get("/api/bots/usage"))
     assert st == 200 and "today" in out
 

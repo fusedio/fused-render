@@ -548,7 +548,7 @@ class QueueManager:
                 json.dump(snapshot, f, indent=2, ensure_ascii=False)
                 f.flush()
                 os.fsync(f.fileno())
-            os.replace(tmp_path, path)
+            _platform.replace(tmp_path, path)
             self._loaded_stat = _stat_tuple(path)
         except OSError:
             logger.debug("could not write %s", INDEX_FILE, exc_info=True)
@@ -670,7 +670,7 @@ class QueueManager:
                 heads[folder] = slot + 1
                 known.add(session_id)
         try:
-            os.replace(path, path + MIGRATED_SUFFIX)
+            _platform.replace(path, path + MIGRATED_SUFFIX)
         except OSError:
             logger.debug("queue: could not rename %s aside", path, exc_info=True)
 

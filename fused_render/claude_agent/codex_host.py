@@ -1926,7 +1926,7 @@ class _Host:
                          "killing codex\n" % _CANCEL_GRACE_SECONDS)
         self._end_turn("interrupted")
         try:
-            self.cli.kill()
+            self.agent._end_cli(self.cli)
         except OSError:
             pass
 
@@ -1965,7 +1965,7 @@ class _Host:
             self.cli.wait(timeout=_EXIT_WAIT_SECONDS)
         except subprocess.TimeoutExpired:
             try:
-                self.cli.kill()
+                self.agent._end_cli(self.cli)
                 self.cli.wait(timeout=_EXIT_WAIT_SECONDS)
             except (OSError, subprocess.TimeoutExpired):
                 pass
@@ -2021,7 +2021,8 @@ def main() -> None:
     err_fh = _append_private(os.path.join(run_dir, "err.log"))
     try:
         cli = subprocess.Popen(
-            argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            agent._cli_argv(argv, env), stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
             stderr=err_fh, cwd=req["cwd"], env=env, **agent._DETACH)
     except Exception as exc:  # noqa: BLE001
         err_fh.write(str(exc).encode("utf-8", "replace"))

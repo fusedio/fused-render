@@ -56,6 +56,7 @@ import threading
 import time
 from typing import Optional
 
+from fused_render import _platform
 from fused_render import github_setup
 from fused_render import claude_health
 from fused_render.claude_health import (
@@ -90,9 +91,10 @@ POSIX_CANDIDATES = (
 # Windows installs: npm, WinGet and the install script. Expanded by the same
 # expanduser(expandvars()) the resolvers already apply.
 WINDOWS_CANDIDATES = (
-    r"%APPDATA%\npm\copilot.cmd",
     r"%LOCALAPPDATA%\Microsoft\WinGet\Links\copilot.exe",
+    r"%LOCALAPPDATA%\GitHubCopilotCLI\copilot.exe",
     "~/.local/bin/copilot.exe",
+    r"%APPDATA%\npm\copilot.cmd",
 )
 
 
@@ -165,7 +167,8 @@ def _child_env(extra: Optional[dict] = None) -> dict:
 def _run_probe(path: str, *args: str, timeout: float):
     """Run a bounded probe, returning the completed process (or raising)."""
     return subprocess.run(
-        [path, *args], capture_output=True, timeout=timeout,
+        _platform.cli_argv([path, *args]), capture_output=True,
+        timeout=timeout,
         env=_child_env(), **SUBPROCESS_KWARGS,
     )
 
@@ -406,7 +409,8 @@ def _acp_probe(path: str, token: Optional[str]) -> Optional[bool]:
 
     try:
         proc = subprocess.Popen(
-            [path, "--acp", "--no-auto-update", "--disable-builtin-mcps"],
+            _platform.cli_argv(
+                [path, "--acp", "--no-auto-update", "--disable-builtin-mcps"]),
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, env=_child_env(extra),
             **SUBPROCESS_KWARGS,
@@ -646,7 +650,8 @@ def _headless_session(path: str, token: Optional[str]) -> dict:
     answers: list = []
     try:
         proc = subprocess.Popen(
-            [path, "--headless", "--stdio", "--no-auto-update"],
+            _platform.cli_argv(
+                [path, "--headless", "--stdio", "--no-auto-update"]),
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, env=_child_env(extra), **kwargs,
         )

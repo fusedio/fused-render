@@ -27,6 +27,8 @@ import uuid
 
 import pytest
 
+import _proc
+
 from _mcp_stdio import MCPServer
 from fused_render import session_liveness, tasks_store
 
@@ -264,11 +266,7 @@ class Session:
         except (OSError, ValueError):
             pass
         for pid in pids:
-            for fn in (os.killpg, os.kill):
-                try:
-                    fn(pid, signal.SIGKILL)
-                except OSError:
-                    pass
+            _proc.kill_hard(pid)
         try:
             self.proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
@@ -325,7 +323,11 @@ def test_first_row_is_init_with_the_session_id(start, agent):
     # Written "" at spawn, re-written once Gemini named the session.
     assert host["session_id"] == s.sid
     assert agent._host_alive(s.run_dir)
-    reg = json.load(open(os.path.join(s.registry_dir, "%d.json" % cli_pid)))
+    # The host files the registry row after the result row this test already
+    # waited for: wait for the file itself (it was missing once on Windows).
+    reg_path = os.path.join(s.registry_dir, "%d.json" % cli_pid)
+    assert _wait_for(lambda: os.path.exists(reg_path) and os.path.getsize(reg_path) > 0)
+    reg = json.load(open(reg_path))
     assert reg == {"sessionId": s.sid, "cwd": s.cwd, "status": "idle",
                    "updatedAt": reg["updatedAt"], "pid": cli_pid}
 
@@ -627,13 +629,18 @@ def test_a_second_prompt_waits_for_the_first_result(start, agent):
     assert [r["message"]["content"][0]["text"] for r in echoes] == ["one"]
     s.open_gate()
     s.wait_results(2)
-    assert s.inbox_pending() == []
+    # The host writes the result row, then clears the inbox entry it answered:
+    # wait for the entry to go (seen still there once on Windows).
+    assert _wait_for(lambda: s.inbox_pending() == [])
     log = s.fake()
     prompts = [e for e in log if e.get("msg", {}).get("method") == "session/prompt"]
     replies = [e for e in log if "sent" in e and e["sent"].get("id") is not None
                and "result" in e["sent"] and "stopReason" in e["sent"]["result"]]
     assert len(prompts) == 2 and len(replies) == 2
-    assert prompts[1]["t"] > replies[0]["t"], "second prompt sent before first reply"
+    # Order in the fake's own log, not its clock: `time.time()` ticks every
+    # ~16 ms on Windows, so a reply and the prompt it released can share a stamp.
+    assert log.index(prompts[1]) > log.index(replies[0]), "second prompt sent before first reply"
+    assert prompts[1]["t"] >= replies[0]["t"]
     assert [e["msg"]["params"]["prompt"][0]["text"] for e in prompts] == ["one", "two"]
     assert s.overlaps() == []
     assert all(e["echo_seen"] for e in log if "echo_seen" in e)
@@ -666,7 +673,7 @@ def test_two_inbox_rows_at_once_are_two_sequential_prompts(start, agent):
     replies = [e for e in log if "result" in (e.get("sent") or {})
                and "stopReason" in e["sent"]["result"]]
     assert [e["msg"]["params"]["prompt"][0]["text"] for e in prompts] == ["one", "two"]
-    assert prompts[1]["t"] > replies[0]["t"]
+    assert log.index(prompts[1]) > log.index(replies[0])  # log order: Windows clocks are coarse
     rows = s.out()
     kinds = [r["type"] for r in rows]
     assert kinds.count("result") == 2
@@ -805,7 +812,7 @@ def test_a_permission_allow_for_the_session_answers_allow_always(start, agent):
            and e["msg"]["params"]["modeId"] == "yolo"]
     assert cfg[0]["msg"]["params"] == {"sessionId": s.sid, "modeId": "yolo"}
     answered_at = next(e["t"] for e in s.fake() if e.get("msg") == answers[0])
-    assert cfg[0]["t"] > answered_at, "the mode switch must follow the RPC reply"
+    assert cfg[0]["t"] >= answered_at, "the mode switch must follow the RPC reply"
     assert s.results()[0]["is_error"] is False
     # Never Copilot's switch: the fake refuses it, and the host never sent it.
     assert "session/set_config_option" not in s.methods_seen()
@@ -1373,7 +1380,7 @@ def test_accept_edits_on_an_edit_card_is_allow_once_then_an_explicit_mode(start)
     cfg = [e for e in s.fake() if e.get("msg", {}).get("method") == "session/set_mode"
            and e["msg"]["params"]["modeId"] == "autoEdit"]
     answered_at = next(e["t"] for e in s.fake() if e.get("msg") == answers[0])
-    assert cfg[0]["t"] > answered_at, "the mode switch must follow the RPC reply"
+    assert cfg[0]["t"] >= answered_at, "the mode switch must follow the RPC reply"
     assert "[MODE_UPDATE]" not in json.dumps(s.out()) + json.dumps(s.tx())
 
 

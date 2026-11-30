@@ -138,6 +138,15 @@ def home(tmp_path, monkeypatch):
 # ------------------------------------------------------- the honest refusals
 
 
+def _on_platform(monkeypatch, name):
+    """`capture._backend()` as it dispatches on a `sys.platform` of `name`.
+    Windows is asked through the seam (`_platform.IS_WINDOWS`) before
+    `sys.platform` is read, so on a Windows host that answer has to be pinned
+    too; only capture's own view of the seam is replaced."""
+    monkeypatch.setattr(capture, "_platform", types.SimpleNamespace(IS_WINDOWS=False))
+    monkeypatch.setattr(capture.sys, "platform", name)
+
+
 def test_a_machine_that_cannot_capture_says_so_rather_than_raising(monkeypatch):
     """`sources()` answers on EVERY platform — a page must be able to ask.
 
@@ -146,7 +155,7 @@ def test_a_machine_that_cannot_capture_says_so_rather_than_raising(monkeypatch):
     unchanged and is the promise CP-8 makes: an answer, shaped like every other
     answer, with a reason in it.
     """
-    monkeypatch.setattr(capture.sys, "platform", "sunos5")
+    _on_platform(monkeypatch, "sunos5")
     payload = capture.sources()
     assert payload["video"]["available"] is False
     assert payload["audio"]["available"] is False
@@ -162,7 +171,7 @@ def test_a_machine_that_cannot_capture_says_so_rather_than_raising(monkeypatch):
 
 def test_starting_on_an_unsupported_platform_is_a_409_not_a_500(monkeypatch,
                                                                client):
-    monkeypatch.setattr(capture.sys, "platform", "aix7")
+    _on_platform(monkeypatch, "aix7")
     res = client.post("/api/capture/start", json={"mode": "screen"}, headers=H)
     assert res.status_code == 409
     assert "aix7" in res.json()["error"]
@@ -175,7 +184,7 @@ def test_a_backend_that_will_not_import_is_a_reason_not_a_500(monkeypatch,
     `LSMinimumSystemVersion` of 11.0. So this is a machine inside the supported
     range, and CP-8 promises it an answer: `available: false` with a reason on
     the read, a 409 on a start. An ImportError reaching either is a 500."""
-    monkeypatch.setattr(capture.sys, "platform", "darwin")
+    _on_platform(monkeypatch, "darwin")
     real_import = builtins.__import__
 
     def no_framework(name, globs=None, locs=None, fromlist=(), level=0):

@@ -874,7 +874,16 @@ def test_the_catalog_endpoint_serves_the_registry(client, monkeypatch):
                                                    "opencode"]
 
 
-def test_opencodes_terminal_resume_line():
+@pytest.fixture
+def posix_terminal(monkeypatch):
+    """The resume line as a POSIX shell takes it, on any OS: unnamed, the
+    shell is the app terminal's default, PowerShell or cmd on Windows (whose
+    spellings are test_agent_cli_windows.py's and test_cli_spawn.py's)."""
+    from fused_render import _platform
+    monkeypatch.setattr(_platform, "default_shell_kind", lambda **kw: "posix")
+
+
+def test_opencodes_terminal_resume_line(posix_terminal):
     opencode = registry.get("opencode")
     assert opencode.terminal_resume("/a b", "ses_0123abcd") == (
         "cd '/a b' && opencode --session ses_0123abcd")
@@ -916,7 +925,7 @@ def test_the_catalog_serves_opencodes_discovered_models(monkeypatch):
     assert registry.foreign_model_error("claude", "openai/gpt-5.5")["reason"] == "unsupported"
 
 
-def test_geminis_terminal_resume_line():
+def test_geminis_terminal_resume_line(posix_terminal):
     gemini = registry.get("gemini")
     assert gemini.terminal_resume("/a b", "3f2c6c1e-1111-4222-8333-444444444444") == (
         "cd '/a b' && gemini --resume 3f2c6c1e-1111-4222-8333-444444444444")
@@ -949,7 +958,7 @@ def test_the_catalog_serves_geminis_discovered_models(monkeypatch):
     assert registry.foreign_model_error("claude", "gemini-2.5-pro")["reason"] == "unsupported"
 
 
-def test_codexs_terminal_resume_line():
+def test_codexs_terminal_resume_line(posix_terminal):
     codex = registry.get("codex")
     assert codex.terminal_resume("/a b", "01a15f4b-da04") == (
         "cd '/a b' && codex resume 01a15f4b-da04")

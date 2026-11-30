@@ -25,6 +25,14 @@ def lsof_ports(pids: list[int]) -> list[int]:
     ids = sorted({int(p) for p in pids if int(p) > 0})
     if not ids:
         return []
+    from fused_render import sysmon
+    native = getattr(sysmon.backend, "listening_ports", None)
+    if native is not None:  # Windows has no lsof: the backend reads the TCP table itself
+        try:
+            return native(ids)
+        except Exception:  # noqa: BLE001
+            logger.debug("sysmon detail: listening_ports failed", exc_info=True)
+            return []
     # Absolute exe + close_fds=False + no cwd: posix_spawn, never a fork() (a
     # fork with libproj resident dies with SIGSEGV; see app_git.py).
     exe = next((p for p in ("/usr/sbin/lsof", "/usr/bin/lsof") if os.path.exists(p)),
@@ -53,7 +61,7 @@ def _venv_of(args: list[str] | None) -> str | None:
         return None
     exe = os.path.normpath(args[0])
     parts = exe.split(os.sep)
-    if len(parts) >= 3 and parts[-2] == "bin" and (
+    if len(parts) >= 3 and parts[-2] in ("bin", "Scripts") and (
             parts[-3] in (".venv", "venv") or labels._in_shared_venvs(exe)):
         return os.path.dirname(os.path.dirname(exe))
     return None

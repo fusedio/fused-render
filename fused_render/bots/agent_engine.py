@@ -597,9 +597,12 @@ def write_mcp_config(path: str, origin: str, bot_id: str, token: str) -> str:
     and a per-server timeout above the longest wait (claude_agent/agent.py
     `_write_mcp_config`). 0600: the token is in it."""
     server = os.path.join(os.path.dirname(os.path.abspath(__file__)), "botmcp.py")
+    # The packaged Windows interpreter runs isolated (-I) and ignores PYTHONUTF8, so UTF-8 mode is asked for
+    # on the command line there.
+    utf8 = ["-X", "utf8"] if _platform.IS_WINDOWS else []
     cfg = {"mcpServers": {MCP_SERVER: {
         "command": sys.executable,
-        "args": [server, origin, bot_id, token],
+        "args": [*utf8, server, origin, bot_id, token],
         "env": {"PYTHONUTF8": "1"},
         "timeout": (APPROVAL_WAIT_S + 60) * 1000,
     }}}
@@ -624,14 +627,22 @@ def child_env() -> dict:
     return env
 
 
+def _launch_argv(cmd: list) -> list:
+    """`cmd` as something `Popen` can start without a shell. On Windows an npm-installed `claude` is a
+    `.cmd` shim; the seam's `cli_argv` turns it into the real executable's argv so no `cmd.exe` sits
+    between us and the CLI (cmd.exe re-reads `< > & |` in arguments). Everywhere else `cmd` is returned
+    as is. A shim that cannot be resolved raises `ShimError` there rather than run mangled."""
+    return _platform.cli_argv(list(cmd))
+
+
 def _spawn(cmd: list, cwd: str):
     return subprocess.Popen(
-        cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        _launch_argv(cmd), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         env=child_env(), cwd=cwd,
         # posix_spawn, not fork(): see fused_render/executor.py `_run_python` (PROJ's atfork handler).
         close_fds=False,
         # Its own process group, so Stop takes botmcp.py down with the CLI.
-        start_new_session=True)
+        **_platform.detach_kwargs())
 
 
 def _drain_stderr(sess: Turn, proc) -> None:
@@ -643,13 +654,14 @@ def _drain_stderr(sess: Turn, proc) -> None:
 
 
 def _signal(proc, sig) -> None:
+    """Signal the CLI's whole process group (`_platform.kill_tree`: `killpg` on POSIX; on Windows, which has
+    no signals, `taskkill /T /F` ends the CLI and its botmcp.py child whatever `sig` is)."""
+    if _platform.kill_tree(proc.pid, sig):
+        return
     try:
-        os.killpg(proc.pid, sig)
-    except (AttributeError, OSError):
-        try:
-            proc.send_signal(sig)
-        except (ProcessLookupError, OSError):
-            pass
+        proc.send_signal(sig)
+    except (ProcessLookupError, OSError, ValueError):
+        pass
 
 
 def _terminate(proc, grace: float = 1.5) -> None:

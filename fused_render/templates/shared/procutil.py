@@ -21,6 +21,11 @@ def _load_platutil():
 
 _platutil = _load_platutil()
 
+#: `Popen` kwargs for a daemon or worker that must outlive this backend
+#: process: a session of its own on POSIX, a hidden console and a process
+#: group of its own on Windows (where `start_new_session` is silently ignored).
+detach_kwargs = _platutil.detach_kwargs
+
 
 def clean_env():
     """os.environ minus PYTHONHOME/PYTHONPATH, for spawning a venv interpreter:

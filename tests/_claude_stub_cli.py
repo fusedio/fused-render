@@ -11,6 +11,7 @@ the body is written as-is and given the execute bit.
 """
 import os
 import stat
+import sys
 
 
 def write_stub_cli(bin_dir, script_body):
@@ -75,6 +76,16 @@ def reap_host(run_dir, timeout=5.0):
             break
         time.sleep(0.05)
     pids = {p for p in _read_pids() if _alive(p)}
+    if sys.platform == "win32":
+        # No process groups and no SIGKILL: end each tree through the seam.
+        import _proc
+        for pid in pids:
+            _proc.kill_hard(pid)
+        deadline = time.monotonic() + 4.0
+        while pids and time.monotonic() < deadline:
+            pids = {p for p in pids if _alive(p)}
+            time.sleep(0.05)
+        return
     for sig in (signal.SIGTERM, signal.SIGKILL):
         for pid in list(pids):
             try:
@@ -96,6 +107,10 @@ def _alive(pid) -> bool:
     direct child of the test process (agent._start Popens it in-process), so
     once killed it sits as a zombie until someone waits on it, and a bare
     `os.kill(pid, 0)` keeps answering "alive". Reap it if it is ours first."""
+    if sys.platform == "win32":
+        # No zombies, no WNOHANG, and `os.kill(pid, 0)` is a console Ctrl-C.
+        import _proc
+        return _proc.alive(pid)
     try:
         waited, _ = os.waitpid(pid, os.WNOHANG)
         if waited == pid:

@@ -158,7 +158,8 @@ def record_path(support_dir: str) -> str:
 def claim(support_dir: str) -> bool:
     """Take the instance lock without waiting. True once this process holds
     it (idempotent). The holder's pid goes into a sidecar — the lock file's
-    own bytes are off limits on Windows, where `msvcrt` locks byte 0."""
+    own bytes stay out of it (the seam locks a byte past the end on Windows,
+    so they would be readable now; the sidecar predates that)."""
     global _HANDLE
     if _HANDLE is not None:
         return True
@@ -172,7 +173,7 @@ def claim(support_dir: str) -> bool:
     try:
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump({"pid": os.getpid(), "since": time.time()}, fh)
-        os.replace(tmp, record_path(support_dir))
+        _platform.replace(tmp, record_path(support_dir))
     except OSError:
         # A lock without a record would be a holder nobody can name: another
         # branch's sweep would read it as a leftover and kill it, and a

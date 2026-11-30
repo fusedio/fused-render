@@ -28,6 +28,8 @@ import sys
 import threading
 import time
 
+from fused_render import _platform
+
 logger = logging.getLogger("fused_render.lan_doctor")
 
 _CACHE_TTL_S = 8.0
@@ -64,13 +66,28 @@ def reset_cache() -> None:
 
 
 def _run(args: list[str], timeout: float = 2.0) -> str | None:
-    """stdout of a tool, or None when it is missing, fails or hangs."""
+    """stdout of a tool, or None when it is missing, fails or hangs.
+
+    No stdin: none of these tools reads it, and Windows PowerShell 5.1 does
+    not exit while an inherited stdin pipe stays open (a server started with
+    one would see every probe run into its timeout and answer None)."""
     try:
         out = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                             timeout=timeout, check=False)
+                             timeout=timeout, check=False, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         return None
     return out.stdout if out.returncode == 0 else None
+
+
+def _win_net() -> dict:
+    """Windows: every IPv4 address with its adapter and prefix, and the default route's adapter
+    (`_win32_lan`), from one PowerShell call shared by `interfaces`, `networks` and the route."""
+    from fused_render import _win32_lan
+
+    def read() -> dict:
+        return _win32_lan.parse_net(_run(_win32_lan.net_argv(), timeout=_win32_lan.TIMEOUT_S))
+
+    return _cached("win_net", read)
 
 
 def _is_mac() -> bool:
@@ -191,6 +208,8 @@ def _interfaces() -> list[tuple[str, str]]:
             m = re.match(r"^\s+inet\s+(\d+\.\d+\.\d+\.\d+)", line)
             if m and name:
                 found.append((name, m.group(1)))
+    elif _platform.IS_WINDOWS:
+        found = [(alias, ip) for alias, ip, _prefix in _win_net()["addrs"]]
     elif sys.platform.startswith("linux"):
         out = _run(["ip", "-4", "-o", "addr", "show"]) or ""
         for line in out.splitlines():
@@ -230,6 +249,9 @@ def _networks() -> list[tuple[str, "ipaddress.IPv4Network"]]:
             m = re.match(r"^\s+inet\s+(\d+\.\d+\.\d+\.\d+)\s+netmask\s+0x([0-9a-fA-F]{8})", line)
             if m and name:
                 add(name, m.group(1), str(ipaddress.ip_address(int(m.group(2), 16))))
+    elif _platform.IS_WINDOWS:
+        for alias, ip, prefix in _win_net()["addrs"]:
+            add(alias, ip, str(prefix))
     elif sys.platform.startswith("linux"):
         out = _run(["ip", "-4", "-o", "addr", "show"]) or ""
         for line in out.splitlines():
@@ -267,11 +289,17 @@ def best_ip() -> str | None:
 
 def _is_tunnel(name: str) -> bool:
     """A VPN or other tunnel interface, by name."""
+    if _platform.IS_WINDOWS:
+        from fused_render import _win32_lan
+        return name.lower().startswith(_win32_lan.TUNNEL_PREFIXES)
     return name.lower().startswith(_TUNNEL_PREFIXES)
 
 
 def _is_virtual(name: str) -> bool:
     """A container or VM adapter, by name."""
+    if _platform.IS_WINDOWS:
+        from fused_render import _win32_lan
+        return name.lower().startswith(_win32_lan.VIRTUAL_PREFIXES)
     return name.lower().startswith(_VIRTUAL_PREFIXES)
 
 
@@ -294,6 +322,8 @@ def default_route_interface() -> str | None:
 
 def _default_route_interface() -> str | None:
     """Uncached ``default_route_interface``."""
+    if _platform.IS_WINDOWS:
+        return _win_net()["route"]
     if _is_mac():
         out = _run(["route", "-n", "get", "default"]) or ""
         m = re.search(r"interface:\s*(\S+)", out)
@@ -317,12 +347,19 @@ def firewall(port: int | None = None) -> dict | None:
     .app bundle, or the python binary under ``fused serve``) is listed with
     incoming connections blocked. Linux (``"ufw"`` / ``"firewalld"``):
     ``blocked`` is True when the firewall is active and no rule names
-    ``port``; ``block_all``/``stealth`` are always False there."""
+    ``port``; ``block_all``/``stealth`` are always False there. Windows
+    (``"windows"``, Defender Firewall): ``block_all`` is "block all incoming"
+    on the profile in use, ``blocked`` an inbound Block rule naming this
+    program."""
     return _cached(f"firewall:{port}", lambda: _firewall(port))
 
 
 def _firewall(port: int | None) -> dict | None:
     """Uncached ``firewall``."""
+    if _platform.IS_WINDOWS:
+        from fused_render import _win32_lan
+        return _win32_lan.parse_firewall(_run(_win32_lan.firewall_argv(), timeout=_win32_lan.TIMEOUT_S),
+                                         sys.executable)
     if sys.platform.startswith("linux"):
         return _firewall_linux(port)
     if not _is_mac() or not os.path.exists(_FW):
@@ -451,6 +488,9 @@ def warnings(*, running: bool, port: int | None, ip: str | None, fingerprint: st
         if fw.get("kind") == "macos":
             message = ("The macOS firewall may block phones from reaching this computer. Allow incoming "
                        "connections for Fused Render in System Settings → Network → Firewall.")
+        elif fw.get("kind") == "windows":
+            message = ("Windows Defender Firewall is blocking incoming connections to Fused Render. Allow it in "
+                       "Windows Security → Firewall & network protection → Allow an app through firewall.")
         else:
             message = (f"The firewall ({fw.get('kind')}) is active and has no rule for port {port}. "
                        f"Allow incoming TCP on {port} so phones can reach this computer.")

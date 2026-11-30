@@ -64,9 +64,14 @@ def test_roster_has_terminal_tools_only_when_every_condition_holds(tbot, monkeyp
     assert not TERMINAL_NAMES & names(tbot)
 
 
-def test_never_enabled_on_windows(tbot, monkeypatch):
-    monkeypatch.setattr(os, "name", "nt")
+def test_on_windows_enabled_only_with_a_pty_backend(tbot, monkeypatch):
+    """Windows has a terminal only when pywinpty (ConPTY) is installed."""
+    from fused_render import _platform, pty_session
+    monkeypatch.setattr(_platform, "IS_WINDOWS", True)
+    monkeypatch.setattr(pty_session, "terminal_available", lambda: False)
     assert tools.terminal_enabled(tbot) is False
+    monkeypatch.setattr(pty_session, "terminal_available", lambda: True)
+    assert tools.terminal_enabled(tbot) is True
 
 
 def test_terminal_off_by_default(tmp_path):

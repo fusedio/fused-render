@@ -231,7 +231,7 @@ def _rewrite_cwd(src: str, dst: str, old_root: str, new_root: str) -> None:
             for pattern, replacement in rewrites:
                 raw = pattern.sub(replacement, raw)
             fout.write(raw)
-    os.replace(tmp, dst)
+    _platform.replace(tmp, dst)
 
 
 def _move_aside(src: str, dst: str) -> bool:
@@ -243,7 +243,7 @@ def _move_aside(src: str, dst: str) -> bool:
     if os.path.exists(dst):
         return False
     try:
-        os.rename(src, dst)
+        _platform.rename(src, dst)
     except OSError:
         shutil.move(src, dst)
     return True

@@ -14,9 +14,10 @@ The public surface is deliberately tiny and carries no platform vocabulary:
     fingerprint(paths)  -> str
 
 `token` is a content fingerprint of the ordered path list, *not* a native
-change counter: macOS has `changeCount`, but Linux has no analog, so hashing
-the paths is the only thing both platforms can agree on — and it is testable
-with no OS involved. The frontend tracks it as "last seen" so an untouched clipboard
+change counter: macOS has `changeCount` and Windows has
+`GetClipboardSequenceNumber`, but Linux has no analog, so hashing the paths is
+the only thing all three platforms can agree on — and it is testable with no
+OS involved. The frontend tracks it as "last seen" so an untouched clipboard
 never clobbers a pending in-app cut.
 
 Cut is deliberately not modelled. No platform exposes a reliable cut-vs-copy
@@ -38,6 +39,8 @@ import os
 import sys
 import threading
 from types import ModuleType
+
+from fused_render import _platform
 
 # Sentinel distinct from None, which is the legitimate "no backend on this
 # platform" answer we want to cache rather than re-probe on every focus event.
@@ -81,6 +84,8 @@ def _load_backend() -> ModuleType | None:
             from fused_render.shell.pasteboard import _darwin as mod  # noqa: F401
         elif sys.platform.startswith("linux"):
             from fused_render.shell.pasteboard import _linux as mod  # noqa: F401
+        elif _platform.IS_WINDOWS:
+            from fused_render.shell.pasteboard import _win32 as mod  # noqa: F401
     except Exception:
         mod = None
 
@@ -130,7 +135,8 @@ def read_files() -> tuple[list[str], str, bool]:
             raw = backend.read_files()
     except Exception:
         # A clipboard read is never important enough to fail a request: a
-        # dead wl-paste just means "we don't know", i.e. unsupported.
+        # transient "another app owns the clipboard" error on Windows or a
+        # dead wl-paste both just mean "we don't know", i.e. unsupported.
         return [], "", False
     paths = [p for p in (raw or []) if isinstance(p, str) and p and os.path.isabs(p)]
     return paths, fingerprint(paths), True
