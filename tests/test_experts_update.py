@@ -377,3 +377,16 @@ def test_an_expert_whose_agent_is_off_learns_on_the_next_one_that_is_on(world, m
     assert store.run_backend("claude") == "copilot"
     monkeypatch.setattr(registry, "is_enabled", lambda b: False)
     assert store.run_backend("copilot") == "copilot"
+
+
+def test_the_prompt_s_grep_patterns_match_compact_and_spaced_transcripts():
+    """Claude Code writes compact JSON; the Copilot and Cursor hosts write `json.dumps` rows with spaces after
+    the separators. The three patterns the prompt hands out (and carries) match both."""
+    import re
+    rows = [{"type": "text", "text": "Fix it please"},
+            {"name": "Bash", "input": {"command": "ls"}},
+            {"type": "tool_result", "content": "a.txt"}]
+    for pat, row in zip((update.GREP_TEXT, update.GREP_TOOL, update.GREP_RESULT), rows):
+        assert pat in update.PROMPT
+        for text in (json.dumps(row), json.dumps(row, separators=(",", ":"))):
+            assert re.search(pat, text), (pat, text)
