@@ -7190,7 +7190,7 @@
   // its messages never answer an approval card (that is the user's, at the
   // Mac). A busy bot, a popped-out browser or a take-over is a 409 with a
   // `reason`, not a queue: the app shows why and `watch` says when it is free.
-  // The experts (docs/experts.md §17) are rows of the same roster, kind
+  // The experts (docs/experts.md §18) are rows of the same roster, kind
   // "expert", reached the same way: the message lands in the expert's main
   // chat, and its turn is read from /api/experts/<id>/app_* (botTurn `base`).
   const BOTS_POLL_MS = 1500;
@@ -7398,7 +7398,7 @@
   // closed by the server's `live` flag so a task that ends without a result
   // settles as failed rather than hanging. `done` never rejects.
   function botTurn(botId, addr, vision, expert) {
-    // An expert is not a bot to the server (docs/experts.md §17): its turn's three routes live under /api/experts.
+    // An expert is not a bot to the server (docs/experts.md §18): its turn's three routes live under /api/experts.
     const base = (expert ? "/api/experts/" : "/api/bots/") + encodeURIComponent(botId);
     const who = expert ? "expert" : "bot";
     const t = {

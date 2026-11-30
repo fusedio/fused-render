@@ -1153,7 +1153,7 @@ def bots_roster():
 
 
 def _expert_rows():
-    """The experts, as rows of kind `expert` (docs/experts.md §17): the bots backend does not know them, so the
+    """The experts, as rows of kind `expert` (docs/experts.md §18): the bots backend does not know them, so the
     roster asks. None while the Experts switch is off; a page then sends to one through `/api/experts/<id>/app_*`."""
     try:
         from fused_render.experts import appdoor, flag  # lazy, like the rest of the bot layer (module docstring)

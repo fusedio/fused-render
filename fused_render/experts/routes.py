@@ -41,7 +41,7 @@ def _spec(spec_id: str) -> store.Expert:
     s = store.get(spec_id)
     if s is None:
         raise KeyError(spec_id)
-    return s
+    return store.settle_backend(s)  # its agent switched off: moved to the next one on, and saved
 
 
 def _fields(body) -> dict:
@@ -75,7 +75,7 @@ def _row(s: store.Expert) -> dict:
 @router.get(P)
 @_handled
 def experts_list():
-    return [_row(s) for s in store.all()]
+    return [_row(store.settle_backend(s)) for s in store.all()]
 
 
 @router.post(P)
@@ -135,6 +135,30 @@ def experts_chat_export(spec_id: str):
     task = {"title": s.name, "target": s.home, "session_id": sid}
     return {"name": tasks._export_name(task, "md"),
             "text": tasks._export_markdown(task, hist.get("turns") or [], hist.get("backend") or "")}
+
+
+@router.get(P + "/{spec_id}/package")
+@_handled
+def experts_package_plan(spec_id: str):
+    """What exporting this expert as a `.fusedexpert` would carry (`package.plan`): the export dialog's model."""
+    from fused_render.experts import package
+
+    return package.plan(spec_id)
+
+
+@router.post(P + "/{spec_id}/package")
+@_handled
+def experts_package_write(spec_id: str, body: dict = Body(default=None), x_fused: str | None = Header(default=None)):
+    """`{memory?, file_name?}`: write the `.fusedexpert` into Downloads and answer `{ok, path}`."""
+    if guard := _require_fused(x_fused):
+        return guard
+    from fused_render.experts import package
+    from fused_render.server.routers.appfile import _export_destination_dir
+
+    body = body if isinstance(body, dict) else {}
+    name = body.get("file_name") if isinstance(body.get("file_name"), str) else None
+    return {"ok": True, "path": package.write(spec_id, memory=body.get("memory") is True, file_name=name,
+                                              dest_dir=_export_destination_dir())}
 
 
 @router.post(P + "/{spec_id}/seen")
@@ -239,7 +263,7 @@ def experts_update(spec_id: str, x_fused: str | None = Header(default=None)):
 _GATED = {show.SERVER: (show.CREATE,), tasks.SERVER: (tasktools.START,)}
 # `bots/botmcp.py` for one services server of a session (launch.session_servers); after the routes above, so a
 # literal segment such as `changes` wins.
-# ---------------------------------------------------------- the app door (§17) ---
+# ---------------------------------------------------------- the app door (§18) ---
 # `fused.bots` on an app page reaches an expert through these three and the bots' roster (`appdoor.py`). The app
 # is named by the X-Fused-Page header, never by the body, and reads only the turns it started (the bots' rule,
 # docs/bots.md §13).

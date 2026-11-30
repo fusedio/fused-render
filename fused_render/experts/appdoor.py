@@ -1,4 +1,4 @@
-"""The app door for experts (docs/experts.md §17): `fused.bots` on an app page lists the experts beside the
+"""The app door for experts (docs/experts.md §18): `fused.bots` on an app page lists the experts beside the
 bots and gives one a message.
 
 A message lands in the expert's MAIN chat, marked as from the app, in the mode that chat runs in (Auto at first):

@@ -355,3 +355,207 @@ html[data-host="lan"] body [data-slot="alert-dialog-content"] {
   translate: 0 0 !important;
   scale: 1 !important;
 }
+
+/* ---- Tasks section (Scheduled, the new-task card, the peek) on a phone ---- */
+/* THE NEW-TASK CARD'S HEAD: one row on the desktop (agent › name … Worktree,
+   branch, Folder, When). At 390px that row overlapped the name and ran the
+   branch and Folder off the card. Here the pills drop to a line of their own
+   under the name, and the branch field, when on, takes a full line under
+   them — nothing clips, the name keeps the first line. */
+html[data-host="lan"] .nt-form-head .task-head-row {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  padding: 6px 0 8px;
+}
+html[data-host="lan"] .nt-form-head .task-head-title-static {
+  flex: 1 1 0;
+}
+html[data-host="lan"] .nt-form-head .task-head-marks {
+  flex: 1 1 100%;
+  min-width: 0;
+  margin-left: 0;
+}
+html[data-host="lan"] .nt-form-head .task-head-chips,
+html[data-host="lan"] .new-task-dialog .nt-form-head .modal-head-actions {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: none;
+}
+html[data-host="lan"] .new-task-dialog .nt-pills--head,
+html[data-host="lan"] .new-task-dialog .nt-pills--head .nt-pills-right {
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  row-gap: 6px;
+  min-width: 0;
+}
+html[data-host="lan"] .new-task-dialog .nt-pills--head .nt-wt-field {
+  order: 1;
+  flex: 1 1 100%;
+  width: auto;
+  height: 36px;
+}
+/* Thumb-sized: the head's ✕, agent, Worktree, Folder and When. */
+html[data-host="lan"] .nt-form-head :is(.task-head-lead, .pp) {
+  min-height: 36px;
+}
+html[data-host="lan"] .nt-form-head .task-head-lead {
+  min-width: 36px;
+}
+
+/* ---- the Apps grid, header and sheets (src/lan/App.tsx, ui/Sheet) ------- */
+/* The search field draws its own clear button (App.tsx); WebKit's native one
+   beside it doubled the ×. */
+html[data-host="lan"] input[type="search"]::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+/* The card's popover menus (Agent, When, Model, Effort, Mode, Folder): rows a
+   thumb can hit, not the pointer's 28px. */
+html[data-host="lan"] .nt-pop :is(.nt-menu > button, .schedule-picker-row) {
+  height: auto;
+  min-height: 40px;
+}
+
+/* ---- bots: phone fixes (list, chat, dialogs, pickers) ------------------- */
+/* A held row raises the menu (main.tsx useRowLongPress); no iOS callout/select
+   sheet on top of it. */
+.lan-bots .bots-page .bots .bot {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+/* A bubble's react / reply buttons hang beside it (`left: 100%`) — in the 8%
+   the 92% bubble leaves, so they ran off the right edge. Under the bubble
+   instead, on the side it is aligned to, as thumb-sized pills. */
+html[data-host="lan"] .bots-page .msg .acts {
+  top: 100%;
+  transform: none;
+  margin: 2px 0 0;
+  left: 8px;
+  right: auto;
+  z-index: 2;
+  flex-direction: row;
+  background: var(--raised, var(--bg));
+  border-radius: 999px;
+  box-shadow: 0 0 0 1px var(--line), 0 2px 8px rgb(0 0 0 / 0.25);
+}
+html[data-host="lan"] .bots-page .msg.user .acts {
+  left: auto;
+  right: 8px;
+  margin-right: 0;
+}
+html[data-host="lan"] .bots-page .msg .acts button {
+  width: 36px;
+  min-height: 36px;
+  height: 36px;
+}
+/* Dialogs: the footer's buttons share one row (a column of three ate a third
+   of the sheet), the title stops at two lines, and the picker grid takes
+   three columns instead of six cramped ones. */
+html[data-host="lan"] .bots-dialog [data-slot="dialog-footer"] {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 16px;
+}
+html[data-host="lan"] .bots-dialog [data-slot="dialog-footer"] > * {
+  flex: 1 1 0;
+  min-width: max-content;
+  min-height: 44px;
+}
+html[data-host="lan"] .bots-dialog [data-slot="dialog-title"] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+/* Settings keeps one height across its tabs; a sheet that resized per tab
+   jumped under the thumb. */
+html[data-host="lan"] [data-slot="dialog-content"]:has(nav[aria-label="Settings sections"]) {
+  height: calc(var(--vvh, 100dvh) * 0.86) !important;
+}
+html[data-host="lan"] #pgrid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+/* A popover (the avatar picker) taller than the room beside its anchor was
+   flipped up and clipped at the top; it takes the room and scrolls. */
+html[data-host="lan"] [data-slot="popover-content"] {
+  max-height: var(--available-height, 70dvh);
+  max-width: calc(100vw - 16px);
+  overflow-y: auto;
+}
+/* THE PEEK'S HEAD: row 1's controls are 20×24 / 14×24 boxes sized to the
+   glyph's ink for a pointer; under a thumb they are 36px squares, and the
+   row grows to hold them. "Open" opens the Mac's Explorer — not drawn. */
+html[data-host="lan"] .task-side-peek .task-head.task-head.is-two-line .task-head-row {
+  min-height: 44px;
+  padding-top: 4px;
+}
+html[data-host="lan"] .task-side-peek .task-head.task-head.is-two-line .task-head-row .task-head-acts .task-head-btn,
+html[data-host="lan"] .task-side-peek .task-head.task-head.is-two-line .task-head-row .task-head-nav > *,
+html[data-host="lan"] .task-side-peek .task-head.task-head.is-two-line .task-head-facts.is-split .task-star,
+html[data-host="lan"] .task-side-peek .task-head.task-head.is-two-line .task-head-facts.is-split .task-head-kebab :is(.c-kebabbtn, button) {
+  width: 36px;
+  height: 36px;
+}
+html[data-host="lan"] .task-side-peek .task-head .task-head-open {
+  display: none;
+}
+/* A row's own actions (the missing folder's trash, the reveal seat) are
+   hover chrome hidden above but still holding width; out of flow here so
+   the title gets it. They live in the peek's ⋮. */
+.lan-tasks .tasks-row > :is(.tasks-act--delete, .tasks-acts) {
+  display: none;
+}
+.lan-tasks .tasks-row > .tasks-row-missing {
+  margin-left: 0;
+}
+/* The bulk checkbox is not drawn on this host (no hover to reveal it), so
+   its 10px of extra row padding is given back while nothing is selected. */
+.lan-tasks .tasks-list:not([data-selecting]) .tasks-node:has(> .tasks-row > .tasks-row-check) {
+  --tasks-row-pad: 14px;
+}
+/* Thumb-sized menu rows: the toolbar's popovers (More, status filter,
+   project filter) and the peek's ⋮ (a portalled shadcn menu, scoped to the
+   Tasks section by `:has`). */
+.lan-tasks .schedule-tv-pop-item,
+html[data-host="lan"] body:has(.lan-tasks) [data-slot="dropdown-menu-item"] {
+  min-height: 40px;
+}
+/* Edit views' + and Sort menus hang from their button's left edge, 240–310px
+   wide — off the right of a phone. Here they span the toolbar instead. */
+.lan-tasks .schedule-toolbar {
+  position: relative;
+}
+.lan-tasks .schedule-toolbar .schedule-view-add {
+  position: static;
+}
+.lan-tasks .schedule-toolbar .schedule-view-add-menu {
+  left: 0;
+  right: 0;
+  min-width: 0;
+}
+.lan-tasks .schedule-view-add-item {
+  min-height: 40px;
+  box-sizing: border-box;
+}
+.lan-tasks .schedule-view-add-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The page fills the section even with three rows: it clips its overflow
+   (schedule.css), so a short page cut the toolbar's menus off mid-list. */
+.lan-tasks .tasks-frame > .schedule-page {
+  flex: 1 1 auto;
+}
+/* The toolbar's buttons (views, More, filters, New task): 32px for a
+   pointer, 36px under a thumb. */
+.lan-tasks .schedule-toolbar :is(.btn, .schedule-tv-filter-btn) {
+  min-height: 36px;
+  min-width: 36px;
+}
