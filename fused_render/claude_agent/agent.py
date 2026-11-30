@@ -9044,10 +9044,15 @@ def _send(run_id: str, message: str, read_dirs: str = "", model: str = "",
     # (`_EXPERT_SPEC_FILE`), and the spec's own pair stands in when the
     # experts module is not loaded.
     sp_spec = _read_run_json(run_dir, _EXPERT_SPEC_FILE)
+    pinned_effort = False
     if sp_spec and "model" in sp_spec:
         launch = sys.modules.get("fused_render.experts.launch")
         pin = (launch.pinned(sp_spec.get("key")) if launch is not None and sp_spec.get("key") else None) or sp_spec
         model, effort = str(pin.get("model") or ""), str(pin.get("effort") or "")
+        # A pin of "" is the agent's own default, which IS a level, so a host
+        # spawned on a named one must respawn for it (below `effort_respawn`
+        # reads "" as "not saying", which a pin never is).
+        pinned_effort = True
     # THE PREFS GATE, on the live path too (invariant 10, D17). A follow-up
     # into a host that is already up spawns nothing, but it is still a turn
     # run by that agent, and Preferences turned the agent off: refused before
@@ -9081,7 +9086,7 @@ def _send(run_id: str, message: str, read_dirs: str = "", model: str = "",
     # Cursor never respawns from here either (CURSOR §7): a read outside
     # the workspace raises a card rather than failing (D9), its model is
     # live (D7), its mode is the host's own policy (D5), no effort.
-    effort_respawn = bool(effort) and effort != host.get("effort", "") \
+    effort_respawn = (bool(effort) or pinned_effort) and effort != host.get("effort", "") \
         and backend not in ("gemini", "opencode", "cursor")
     dir_respawn = not wanted <= granted and backend not in ("opencode", "cursor")
     if backend != "codex" and (dir_respawn or effort_respawn or model_respawn):

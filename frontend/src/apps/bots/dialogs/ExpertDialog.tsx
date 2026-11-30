@@ -48,6 +48,10 @@ export function ExpertDialog({ s, onClose, onBack }: ExpertDialogProps) {
   // not carry at all (a newer id) is kept as its own row, so Save never silently moves it.
   const listedModel = listedModelIn(model, modelsOf(backend)) || model;
   const efforts = effortsForModel(backend, listedModel);
+  // WHAT THE PICKER SHOWS IS WHAT SAVE SENDS: a stored "" (the agent's own default, which a package or an older
+  // manifest may carry) or a level this model does not take is shown as the model's default level, and Save
+  // writes that level, so the pair is explicit from then on.
+  const shownEffort = efforts.includes(effort) ? effort : defaultEffortFor(backend, listedModel);
   const pickBackend = (id: string) => {
     setBackend(id);
     if (id === backend) return;
@@ -72,7 +76,7 @@ export function ExpertDialog({ s, onClose, onBack }: ExpertDialogProps) {
   const save = async () => {
     if (!ok) return;
     const body = { name: name.trim(), about: about.trim(), folder: folder.trim(), face: faceOf(subject), backend,
-      model: listedModel, effort: efforts.length ? effort : "" };
+      model: listedModel, effort: efforts.length ? shownEffort : "" };
     const r = await actExpert(() => (s ? expertApi.patch(s.id, body) : expertApi.create(body)));
     if (!r) return;
     onClose();
@@ -162,7 +166,7 @@ export function ExpertDialog({ s, onClose, onBack }: ExpertDialogProps) {
             {efforts.length ? (
               <Field>
                 <FieldLabel htmlFor="speffort">Thinking</FieldLabel>
-                <NativeSelect className="w-full" id="speffort" value={efforts.includes(effort) ? effort : defaultEffortFor(backend, listedModel)} onChange={(e) => setEffort(e.target.value)}>
+                <NativeSelect className="w-full" id="speffort" value={shownEffort} onChange={(e) => setEffort(e.target.value)}>
                   {efforts.map((v) => <NativeSelectOption key={v} value={v}>{effortLabel(v)}</NativeSelectOption>)}
                 </NativeSelect>
                 <FieldDescription>How much it thinks per step.</FieldDescription>

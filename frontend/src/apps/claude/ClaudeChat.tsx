@@ -4517,6 +4517,7 @@ function ChatBody(props: ChatBodyProps) {
         model: defaults.model,
         worktreeReady: worktreeTarget && worktreeReady.current,
         hasSession: !!state.sessionId,
+        ...(props.settingsFixed ? { settingsFixed: true } : {}),
       });
       if ("refuse" in plan) {
         // The words stay in the box (`false`), and the reader is told why.
@@ -4558,7 +4559,7 @@ function ChatBody(props: ChatBodyProps) {
       }
     },
     [onBack, setModelPick, setEffortPick, worktreeTarget, onToggleTasks, state.sessionId, rcAsk,
-     defaults.model, props.breakout, props.onClear],
+     defaults.model, props.breakout, props.onClear, props.settingsFixed],
   );
   /** SWITCHING WORKTREE IS OPENING THAT FOLDER'S CHAT, FRESH — the URL the Home
    *  lists open a folder chat on (`paneChatUrl`), with no session, through the

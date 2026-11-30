@@ -228,7 +228,9 @@ def settle_backend(s: Expert) -> Expert:
     try:
         return update(s.id, backend=want)
     except (OSError, KeyError):
-        s.backend = want
+        # The same expert `update` would have returned: on the new agent, on its default pair (the old model
+        # is the old agent's).
+        s.backend, s.model, s.effort = want, default_model(want), DEFAULT_EFFORT
         return s
 
 

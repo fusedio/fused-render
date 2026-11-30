@@ -175,3 +175,16 @@ def test_the_model_and_effort_are_fixed_per_expert():
     json.dump({**m, "backend": "copilot"}, open(os.path.join(s.home, "expert.json"), "w"))
     paths._reset()
     assert (store.get(s.id).backend, store.get(s.id).model) == ("copilot", "auto")
+
+
+def test_settle_backend_resets_the_pair_even_when_the_write_fails(monkeypatch):
+    """`store.settle_backend`'s fallback answers what `update` would have: the new agent AND its default pair,
+    never the old agent's model on the new agent."""
+    from fused_render.agent_backends import registry
+    s = make_expert()
+    store.update(s.id, backend="copilot", model="gpt-5.4", effort="high")
+    s = store.get(s.id)
+    monkeypatch.setattr(registry, "is_enabled", lambda b: b == "claude")
+    monkeypatch.setattr(store, "update", lambda *a, **kw: (_ for _ in ()).throw(OSError("disk")))
+    moved = store.settle_backend(s)
+    assert (moved.backend, moved.model, moved.effort) == ("claude", "sonnet", "medium")

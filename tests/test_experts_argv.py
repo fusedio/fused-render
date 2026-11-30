@@ -318,6 +318,10 @@ def test_an_expert_session_runs_on_the_expert_s_model_and_effort(agent, start, m
     launch.pinned = lambda key: {"model": "opus", "effort": "high"}
     assert agent._send(os.path.basename(run_dir), "more", model="sonnet", effort="medium") == {"respawn": True}
     assert cancelled == [os.path.basename(run_dir)]
+    # A pin cleared to "" (the agent's own default) is a level too: a host on medium respawns for it.
+    launch.pinned = lambda key: {"model": "sonnet", "effort": ""}
+    assert agent._send(os.path.basename(run_dir), "more", model="sonnet", effort="medium") == {"respawn": True}
+    assert len(cancelled) == 2
 
 
 def test_a_expert_breakout_is_not_research_only(agent, start, modules):
