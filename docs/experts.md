@@ -123,8 +123,10 @@ session: not research-only, not pinned to Ask mode.
 manifest's `backend`, absent in older manifests) is the agent all three kinds run on (moved when it is switched off: "Its agent turned off" below): `ExpertChat.tsx` and an
 expert breakout card (`BreakoutCards.tsx`, the `BreakoutExpert.backend` the pick bar and a task's allowed
 `expert_breakout` carry) mount `ChatMount` with it, and `update.start` passes it to `spawn_helper`. A session
-already going stays on the agent it started on (a resume is the session's own backend, invariant 8 of
-docs/COPILOT_BACKEND.md), so switching an expert moves its next fresh chat, breakouts and learning runs. The
+never changes agent (a resume is the session's own backend, invariant 8 of docs/COPILOT_BACKEND.md), so a
+change of agent (`store.update`, from the dialog or `settle_backend`) folds the main chat as Clear does
+(`chat.clear`): the page shows it as the earlier conversation and the next message starts a fresh chat on the new
+agent (`ExpertChat.tsx` reads the chat again when the agent changes). Breakouts going stay on theirs. The
 expert dialog offers the picker once Copilot is on in Preferences (`EXPERT_AGENTS`; an expert on an agent that
 is off keeps it listed and the dialog says so).
 
@@ -132,10 +134,8 @@ is off keeps it listed and the dialog says so).
 `BACKENDS` in order) and the move is saved in the manifest (`store.settle_backend`, a "Settings" commit like the
 dialog's), so it stays there when the old agent comes back on. The server settles it wherever an expert is read
 for the page or started (`routes._spec`, the list, `update.start`); the page's `useExpertAgent` answers the same
-for a row read before that (`ExpertChat.tsx`, and a breakout card when it mounts, kept for that card). The main
-chat going on the agent that is off cannot be resumed, so `GET …/chat` answers no `session_id` for it (nothing
-live in the home); the next message starts a fresh chat on the new agent and `chat.record_start` folds the old
-one. With neither agent on, the start is refused as off, as before. Only those two: the launch spec needs an argv builder that folds
+for a row read before that (`ExpertChat.tsx`, and a breakout card when it mounts, kept for that card). The agent change folds the main
+chat, as below. With neither agent on, the start is refused as off, as before. Only those two: the launch spec needs an argv builder that folds
 it in, and only `_claude_argv` and `_copilot_argv` do.
 
 On Copilot the spec lands the same way with four differences (docs/COPILOT_BACKEND.md for the harness):

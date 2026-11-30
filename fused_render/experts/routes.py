@@ -12,8 +12,6 @@ import os
 from fastapi import APIRouter, Body, Header, Query
 from fastapi.responses import JSONResponse
 
-from fused_render.agent_backends import registry
-from fused_render.claude_agent import agent_module
 from fused_render.server.common import _error, _require_fused
 from fused_render.experts import chat, history, launch, notes, services, show, store, tasks, update
 from fused_render.bots import tasktools
@@ -109,18 +107,7 @@ def experts_delete(spec_id: str, x_fused: str | None = Header(default=None)):
 @router.get(P + "/{spec_id}/chat")
 @_handled
 def experts_chat(spec_id: str):
-    s = _spec(spec_id)
-    out = chat.view(s.home)
-    # A main chat whose own agent is switched off cannot be resumed (a session never changes agent). When the
-    # expert runs on another one (`store.settle_backend` moved it), the page gets no session, so the next message starts
-    # a fresh chat there, and `chat.record_start` folds this one then. Nothing is changed here: with the agent
-    # back on before that message, the chat is as it was. Not while a session is live in the home.
-    sid = out["session_id"]
-    if sid and not store.live_runs(s.home):
-        own = agent_module()._defaults(s.home, sid).get("backend") or "claude"
-        if not registry.is_enabled(own) and registry.is_enabled(s.backend):
-            out["session_id"] = None
-    return out
+    return chat.view(_spec(spec_id).home)
 
 
 @router.post(P + "/{spec_id}/chat/clear")

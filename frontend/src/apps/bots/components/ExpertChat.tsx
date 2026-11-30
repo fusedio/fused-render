@@ -23,10 +23,11 @@ export function ExpertChat({ s, clearRef }: { s: Expert; clearRef: MutableRefObj
   const [epoch, setEpoch] = useState(0);  // a Clear remounts the chat with no session
   const [open, setOpen] = useState(false);
   const [earlier, setEarlier] = useState<Record<string, Line[]> | null>(null);
-  // The agent a fresh chat starts on: the expert's own, or the next one on while that is off. Read again when
-  // it changes, since the server then answers whether the main chat can still be resumed (routes.py experts_chat).
+  // The agent the chat runs on: the expert's own, or the next one on when that is off. Read again when it
+  // changes: a change of agent folds the main chat on the server (store.update), so the old one moves up to
+  // the earlier conversations and the mount below starts fresh on the new agent.
   const agent = useExpertAgent(s.backend);
-  useEffect(() => { void expertApi.chat(s.id).then(setChat, (e) => showBanner(errMsg(e))); }, [s.id, agent]);
+  useEffect(() => { void expertApi.chat(s.id).then((c) => { setChat(c); setEarlier(null); setOpen(false); }, (e) => showBanner(errMsg(e))); }, [s.id, agent]);
 
   const clear = useCallback(() => {
     void actExpert(() => expertApi.clear(s.id)).then((c) => {

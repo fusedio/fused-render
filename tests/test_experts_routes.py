@@ -181,27 +181,28 @@ def test_a_copilot_session_s_gated_tools_get_their_card_from_the_server(client, 
     assert req(client, "POST", path, body)[1]["isError"] is False
 
 
-def test_an_expert_whose_agent_is_off_moves_to_the_next_one_on_and_its_old_chat_is_not_handed_out(client, monkeypatch):
+def test_an_expert_whose_agent_is_off_moves_to_the_next_one_on_and_starts_a_new_chat(client, monkeypatch):
     """`store.settle_backend`: Copilot off and Claude on, the expert is saved as Claude's and stays so when Copilot
-    is back. Its Copilot main chat gets no session id (the next message starts fresh; nothing is folded here)
-    until that agent is on again. With neither on nothing moves."""
+    is back. A change of agent folds the main chat (still shown as the earlier conversation). With neither on
+    nothing moves."""
     from fused_render.agent_backends import registry
-    from fused_render.experts import routes
     on = {"claude", "copilot"}
     monkeypatch.setattr(registry, "is_enabled", lambda b: (b or "claude") in on)
     s = make_expert()
-    store.update(s.id, backend="copilot")
-    chat.record_start(s.id, "main", "m1")
-    own = {"backend": "copilot"}
-    monkeypatch.setattr(routes, "agent_module", lambda: type("A", (), {"_defaults": staticmethod(lambda f, sid: own)}))
+    chat.record_start(s.id, "main", "m0")
+    store.update(s.id, backend="copilot")  # picked in the dialog: a new chat too
     path = f"/api/experts/{s.id}/chat"
+    st, out = req(client, "GET", path)
+    assert out["session_id"] is None and [f["session_id"] for f in out["folded"]] == ["m0"]
+    chat.record_start(s.id, "main", "m1")
+    store.update(s.id, name="Renamed")  # no change of agent: the chat stays
     assert req(client, "GET", path)[1]["session_id"] == "m1"
     on.clear()  # no agent an expert can run on: left as it is
     assert req(client, "GET", "/api/experts")[1][0]["backend"] == "copilot"
+    assert req(client, "GET", path)[1]["session_id"] == "m1"
     on.add("claude")
+    st, out = req(client, "GET", path)  # the chat's own read settles it, whichever request comes first
+    assert out["session_id"] is None and [f["session_id"] for f in out["folded"]] == ["m0", "m1"]
     assert req(client, "GET", "/api/experts")[1][0]["backend"] == "claude"
-    assert req(client, "GET", path) == (200, {"session_id": None, "folded": []})
-    assert chat.view(s.home)["session_id"] == "m1"
     on.add("copilot")
     assert store.get(s.id).backend == "claude"
-    assert req(client, "GET", path)[1]["session_id"] == "m1"

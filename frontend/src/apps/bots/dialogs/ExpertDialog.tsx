@@ -119,7 +119,7 @@ export function ExpertDialog({ s, onClose, onBack }: ExpertDialogProps) {
                     ? (runsOn !== backend
                       ? <>{agentLabel(backend)} is off in <a href={AGENT_PREFS_URL}>Preferences</a>; the expert moves to {agentLabel(runsOn)}.</>
                       : <>{agentLabel(backend)} is off in <a href={AGENT_PREFS_URL}>Preferences</a>; its chat and learning wait until it is on.</>)
-                    : "Runs its chat, breakouts and learning. A chat already going stays on the agent it started on."}
+                    : "Runs its chat, breakouts and learning. Changing it starts a new chat; the old one stays above as the earlier conversation."}
                 </FieldDescription>
               </Field>
             ) : null}
