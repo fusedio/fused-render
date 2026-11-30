@@ -27,12 +27,16 @@ DESC_MAX = 240
 #: start spawns the CLI) before the turn counts as one that never began.
 START_GRACE_S = 45
 WATCH_S = 1.0
+#: A turn counts as over once its run has read closed for this long: the reply's last transcript row may land
+#: just after the run's own closing row, and it is read again before the result is made.
+CLOSE_SETTLE_S = 1.0
 WATCH_MAX_S = 3 * 3600
 TURNS_KEEP = 200
 FILES_DIR = "files"
 
 _LOCK = threading.RLock()
-_TURNS: dict[str, "Turn"] = {}
+_TURNS: dict[str, Turn] = {}
+_STARTING: set[str] = set()  # homes whose app turn is being started
 
 
 class Refused(Exception):
@@ -52,6 +56,7 @@ class Turn:
         self.held = ""  # the newest reply text: a note once a later one follows it, the result when the turn ends
         self.cards: dict[str, bool] = {}  # permission request id -> answered
         self.began = False
+        self.closed_at = 0.0  # when the run first read closed (CLOSE_SETTLE_S)
         self.stopped = False
         self.finished = False
         self.at = time.time()
@@ -78,7 +83,7 @@ def busy(home: str) -> bool:
     """The expert cannot take an app's message now: its main chat is mid-turn, or an app's turn is still going."""
     home = os.path.normpath(home)
     with _LOCK:
-        if any(t.home == home and not t.finished for t in _TURNS.values()):
+        if home in _STARTING or any(t.home == home and not t.finished for t in _TURNS.values()):
             return True
     return _main_open(home, str(chat.load(home).get("main") or ""))
 
@@ -98,7 +103,7 @@ def roster() -> list[dict]:
                         "step": 0, "waitingOn": None, "model": None, "effort": None, "face": s.face,
                         "hidden": False, "pinned": bool(st.get("pinned")),
                         "updated": (last or {}).get("at") or 0})
-        except Exception:  # noqa: BLE001 - one broken home must not blank the roster
+        except Exception:
             logger.debug("expert roster row failed", exc_info=True)
     return out
 
@@ -176,11 +181,13 @@ def send(spec: store.Expert, key: str, text: str, decoded: list, addr: str = "")
             t.emit("user", text)
             return {"addr": addr, "started": False, "files": [os.path.basename(p) for p in saved]}
 
-        if any(t.home == home and not t.finished for t in _TURNS.values()):
+        if home in _STARTING or any(t.home == home and not t.finished for t in _TURNS.values()):
             raise Refused("busy", "busy with another app's message")
         main = str(chat.load(home).get("main") or "")
         if _main_open(home, main):
             raise Refused("busy", "busy in its chat")
+        _STARTING.add(home)  # held while the session starts, which happens outside the lock (a start can be slow)
+    try:
         call = time.strftime("%Y%m%d-%H%M%S") + "-" + os.urandom(3).hex()
         addr = f"{key}:{call}"
         saved = _save(home, call, decoded)
@@ -210,10 +217,14 @@ def send(spec: store.Expert, key: str, text: str, decoded: list, addr: str = "")
                 line = 0
         t = Turn(spec.id, home, addr, run_id, session, mode, line)
         t.emit("user", text)
-        for old in sorted(_TURNS.values(), key=lambda x: x.at)[:max(0, len(_TURNS) - TURNS_KEEP)]:
-            if old.finished:
-                _TURNS.pop(old.addr, None)
-        _TURNS[addr] = t
+        with _LOCK:
+            for old in sorted(_TURNS.values(), key=lambda x: x.at)[:max(0, len(_TURNS) - TURNS_KEEP)]:
+                if old.finished:
+                    _TURNS.pop(old.addr, None)
+            _TURNS[addr] = t
+    finally:
+        with _LOCK:
+            _STARTING.discard(home)
     threading.Thread(target=_watch, args=(t,), daemon=True, name="expert-app-turn").start()
     return {"addr": addr, "started": True, "files": [os.path.basename(p) for p in saved]}
 
@@ -277,10 +288,14 @@ def _advance(t: Turn) -> None:
             t.emit("note", "Answered in its chat.")
         t.cards[pid] = answered
     if is_open:
-        t.began = True
+        t.began, t.closed_at = True, 0.0
         return
     if not t.began and time.time() - t.at < START_GRACE_S:
         return  # sent, not picked up yet
+    if not t.closed_at:
+        t.closed_at = time.time()
+    if time.time() - t.closed_at < CLOSE_SETTLE_S:
+        return  # the next read takes a reply row that landed after the close
     t.finished = True
     if t.stopped:
         t.emit("system", "Stopped")
@@ -290,8 +305,8 @@ def _advance(t: Turn) -> None:
         err = ""
         try:
             err = str(agent._poll(t.run_id, inbox=False).get("error") or "")
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception:
+            logger.debug("expert app turn: no error to read", exc_info=True)
         t.emit("error", err or "The expert ended without a reply; its chat has the details.", trace=True)
 
 
@@ -306,7 +321,7 @@ def _watch(t: Turn) -> None:
                 _advance(t)
                 if t.finished:
                     return
-        except Exception:  # noqa: BLE001 - a read that failed is tried again
+        except Exception:
             logger.debug("expert app turn: read failed", exc_info=True)
     with _LOCK:
         if not t.finished:

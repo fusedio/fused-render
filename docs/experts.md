@@ -751,7 +751,10 @@ this a page saw none and a send by name answered "no such bot".
   "Answered in its chat." when one is answered, then one of `done` (the last reply text), `system "Stopped"`
   (after `app_stop`) or `error` with `trace` (no reply; the run's own error when it has one). The reply text
   comes from the session's transcript (`chat.messages` from the line count at the send); "the turn is open" is
-  `agent._turn_state` of the run, with 45 s for a sent message to be picked up. After a server restart an open
+  `agent._turn_state` of the run, with 45 s for a sent message to be picked up, and a turn ends only once the run
+  has read closed for a second (a reply row that lands just after the close is still its result). The session
+  start happens outside the module's lock (the home is reserved in `_STARTING`), so a slow start never holds up
+  the roster. After a server restart an open
   turn reads as ended (`live: false`, which the runtime settles as failed).
 - **Files** are saved to the home's untracked `.expert/files/<call id>/` (8 MB each, the bots' `decode_files`)
   and named by path in the message; the expert opens them with its own file tools, images included. No image
