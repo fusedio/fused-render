@@ -1,0 +1,115 @@
+{
+ "fused_render/ai/hub_cache.py": {
+  "open": 1
+ },
+ "fused_render/ai/hub_catalog.py": {
+  "open": 3
+ },
+ "fused_render/ai/runners/worker_base.py": {
+  "open": 3
+ },
+ "fused_render/ai/supervisor.py": {
+  "open": 4
+ },
+ "fused_render/app.py": {
+  "open": 3
+ },
+ "fused_render/claude_agent/agent.py": {
+  "open": 4
+ },
+ "fused_render/claude_agent/permission_server.py": {
+  "open": 1
+ },
+ "fused_render/claude_agent/session_host.py": {
+  "open": 1
+ },
+ "fused_render/claude_cmd_log.py": {
+  "open": 1
+ },
+ "fused_render/claude_config/lib.py": {
+  "open": 1
+ },
+ "fused_render/drafts.py": {
+  "open": 1
+ },
+ "fused_render/index/fsevents.py": {
+  "open": 2
+ },
+ "fused_render/index/runner.py": {
+  "open": 7
+ },
+ "fused_render/index/scan.py": {
+  "open": 6
+ },
+ "fused_render/index/store.py": {
+  "open": 6
+ },
+ "fused_render/index/worker.py": {
+  "open": 1
+ },
+ "fused_render/pin_store.py": {
+  "open": 2
+ },
+ "fused_render/server/engine_host.py": {
+  "open": 1
+ },
+ "fused_render/server/routers/claude_sessions.py": {
+  "open": 3
+ },
+ "fused_render/sql/runner.py": {
+  "open": 1
+ },
+ "fused_render/supervisor/_linux/tree.py": {
+  "open": 1
+ },
+ "fused_render/tasks_store.py": {
+  "open": 1
+ },
+ "fused_render/templates/excel/reader.py": {
+  "open": 3
+ },
+ "fused_render/templates/geotiff/tile_server.py": {
+  "open": 3
+ },
+ "fused_render/templates/map/download.py": {
+  "read_text": 1,
+  "write_text": 2
+ },
+ "fused_render/templates/map/tests/test_download.py": {
+  "read_text": 1
+ },
+ "fused_render/templates/map/tests/test_map_e2e.py": {
+  "read_text": 2
+ },
+ "fused_render/templates/map/tests/test_prepare.py": {
+  "read_text": 5,
+  "write_text": 6
+ },
+ "fused_render/templates/netcdf/_zarr_core.py": {
+  "open": 4
+ },
+ "fused_render/templates/netcdf/grid_tile_server.py": {
+  "open": 3
+ },
+ "fused_render/templates/pyramid/overview_pyramid.py": {
+  "open": 6
+ },
+ "fused_render/templates/shared/procutil.py": {
+  "open": 1
+ },
+ "fused_render/templates/tableau/tableau.py": {
+  "open": 1
+ },
+ "fused_render/templates/usd/convert_worker.py": {
+  "open": 5
+ },
+ "fused_render/templates/usd/reader.py": {
+  "open": 2
+ },
+ "fused_render/templates/zarr_aoi/tile_server.py": {
+  "open": 3
+ },
+ "fused_render/warm_run.py": {
+  "write_text": 2
+ }
+}
