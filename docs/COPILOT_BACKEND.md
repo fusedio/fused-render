@@ -1,6 +1,7 @@
 # Copilot backend — build contract
 
-GitHub Copilot CLI as a second agent for **Tasks and Sessions** (not Bots).
+GitHub Copilot CLI as a second agent for **Tasks and Sessions** (not Bots; an
+expert's own sessions may run on it, docs/experts.md §3 "Which agent").
 Design settled 2026-10-16 with the owner (decisions D1–D18 below). This file is
 the contract every workstream codes against; the design page it condenses is
 the owner's artifact and is not in the repo.

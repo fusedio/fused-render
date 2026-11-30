@@ -1,6 +1,6 @@
 """The launch spec of an expert session: its main chat, a breakout, or a learning run (kind `update`).
 
-`agent._start` calls `spec(key, file)` for a start carrying `expert="<id>:<kind>"` (target: the home), writes
+`agent._start` calls `spec(key, file)` for a start carrying `expert="<id>:<kind>"` (target: the home, or a learning run's own tree), writes
 the answer to the run dir, and `_claude_argv` folds it into the CLI's argv:
 
     kind        main, breakout or update (`_start` records no pill settings for an update)
@@ -14,18 +14,25 @@ the answer to the run dir, and `_claude_argv` folds it into the CLI's argv:
                 the canvas tools) and `task_start` (tasks.py, a main chat or a breakout)
 
 Apart from `ask`, nothing in it limits the session: the expert runs free under its permission mode (the
-owner's decision). While a
-learning run goes, a main chat or breakout cannot start in the home. Anything wrong answers
+owner's decision). A learning
+run starts in its own working tree of the home (`paths.learn_dir`), every other session in the home; they run
+side by side. Anything wrong answers
 `{"error": sentence, "reason": code}` and the start is refused.
+
+The spec is the same whichever agent runs the session (`store.Expert.backend`, Claude or Copilot): `_claude_argv`
+folds it into Claude Code's argv and settings, `_copilot_argv` into Copilot's plugin and MCP config. The one
+thing Copilot has no equivalent of is the `ask` rule, so for a Copilot session the gated tools' card is raised
+here on the server instead (`ask_card`, called by routes.py with the run id the session's MCP servers carry).
 """
 from __future__ import annotations
 
+import json
 import os
 import secrets
 import threading
 import time
 
-from fused_render.experts import flag, history, paths, services, show, store, tasks, update
+from fused_render.experts import flag, history, paths, services, show, store, tasks
 from fused_render.experts import home as hm
 
 KINDS = ("main", "breakout", "update")
@@ -57,6 +64,67 @@ def new_token(spec_id: str) -> str:
 def check_token(spec_id: str, token: str) -> bool:
     rec = hm.read_json(_tokens_path(), {}).get(token or "")
     return bool(rec) and rec["spec"] == spec_id and rec["exp"] > time.time()
+
+
+# --------------------------------------------------------------------- ask ---
+#: The answer a gated call gets when the card was denied or nobody answered it (what the model reads).
+DECLINED = "The user did not approve this; it is refused."
+_ASK_POLL_S = 0.25
+
+
+def _write_private(path: str, data: dict) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump(data, fh)
+
+
+def ask_card(spec: store.Expert, run_id: str, tool: str, args: dict) -> bool:
+    """Raise the approval card for `tool` (Claude's spelling, `mcp__<server>__<name>`) in run `run_id`'s chat and
+    wait for the answer; True when the user allowed it. Only for a run that is one of this expert's own sessions
+    (its run dir holds a launch spec and targets the home); anything else is refused without a card.
+
+    The Copilot twin of Claude Code's `permissions.ask` rule (`spec["ask"]`): Copilot has no per-tool ask and in
+    Auto mode asks for nothing, so the server parks the same `perm/<id>.req.json` the permission server and the
+    Copilot host write, which the page draws as a card and answers through `agent._decide` (`.res.json`). Nobody
+    answering within the permission wait is a deny, recorded so the card stops reading as open. In any other mode
+    Copilot asked for the call itself (the host's card), and this answers True without a second card."""
+    from fused_render.claude_agent import agent_module
+
+    agent = agent_module()
+    if not run_id or agent._bad_id(run_id):
+        return False
+    run_dir = os.path.join(agent.RUNS, run_id)
+    meta = agent._read_run_json(run_dir, "meta.json") or {}
+    if not agent._read_run_json(run_dir, "expert.json") \
+            or os.path.realpath(str(meta.get("file") or "")) != os.path.realpath(spec.home):
+        return False
+    allow_all = hm.read_json(os.path.join(run_dir, "allow_all.json"), None)
+    if not (isinstance(allow_all, dict) and allow_all.get("on") is True):
+        # Copilot asks for every tool call while its allow-everything switch
+        # is off (copilot_host `ALLOW_ALL_FILE`): the host's own card asked
+        # for this call already, and a second card would ask twice. Only
+        # Auto, where Copilot asks nothing, needs the server's card.
+        return True
+    perm_dir = agent._perm_dir(run_dir)
+    os.makedirs(perm_dir, mode=0o700, exist_ok=True)
+    req_id = time.strftime("%H%M%S") + "-000-" + secrets.token_hex(3)
+    _write_private(os.path.join(perm_dir, req_id + ".req.json"),
+                   {"id": req_id, "tool": tool, "input": args, "tool_use_id": "", "created_at": time.time()})
+    res_path = os.path.join(perm_dir, req_id + ".res.json")
+    deadline = time.monotonic() + float(agent.PERMISSION_WAIT)
+    while time.monotonic() < deadline:
+        decision = hm.read_json(res_path, None)
+        if isinstance(decision, dict) and decision.get("decision"):
+            return decision["decision"] == "allow"
+        time.sleep(_ASK_POLL_S)
+    try:
+        _write_private(res_path, {"decision": "deny", "reason": "timeout"})
+    except FileExistsError:
+        decision = hm.read_json(res_path, None)  # an answer landing this instant
+        return isinstance(decision, dict) and decision.get("decision") == "allow"
+    except OSError:
+        pass
+    return False
 
 
 # ------------------------------------------------------------------ servers ---
@@ -91,12 +159,14 @@ def spec(key: str, file: str) -> dict:
     s = store.get(spec_id)
     if s is None:
         return {"error": "That expert no longer exists", "reason": "no_expert"}
-    if not file or os.path.realpath(file) != os.path.realpath(s.home):
-        return {"error": "An expert session starts in the expert's own folder", "reason": "wrong_folder"}
     run = kind == "update"
-    if not run and update.learning(s.home):
-        return {"error": update.LEARNING, "reason": "learning"}
+    # A learning run works in its own tree of the home (update.start), or in the home when there is no git.
+    homes = [s.home] + ([paths.learn_dir(s.id)] if run else [])
+    if not file or os.path.realpath(file) not in [os.path.realpath(h) for h in homes]:
+        return {"error": "An expert session starts in the expert's own folder", "reason": "wrong_folder"}
     hm.ensure_settings(s.home)
+    if run:
+        hm.ensure_settings(file)
     if hm.rewrite_charter(s.home, s.name, s.about):  # a home made under an older charter
         history.commit(s.home, "Settings", ["CLAUDE.md"])
     history.commit_edits(s.home)

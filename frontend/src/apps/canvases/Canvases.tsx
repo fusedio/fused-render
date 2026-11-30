@@ -19,6 +19,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepQueryEmbed, navigateUrl, replaceSearch } from "@platform/lib/router";
 import { putWorkbenchEnv } from "@platform/lib/api";
+import { workspaceHost } from "@platform/lib/workspace-bridge";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { Modal } from "@platform/ui/modal/Modal";
 import { Check, Loader2, RefreshCw } from "lucide-react";
@@ -176,6 +177,9 @@ export default function Canvases() {
   // Bumped on every environment change: a listing or preview batch that
   // departed under the old env must not land in the new env's page.
   const envGenRef = useRef(0);
+  // Shown in a workspace tab (a host for this window's life): Shift on a card
+  // opens a new tab of the host (SPEC §56 WS-45).
+  const inWorkspace = workspaceHost() !== null;
   // Sequence of listing requests within an env generation: see `refresh`.
   const listSeqRef = useRef(0);
   // The ~/.fused/settings.toml editor. It opens by itself the first time a
@@ -613,14 +617,20 @@ export default function Canvases() {
   // as-is; an uncloned one is cloned (and its sync armed) first, since that
   // page cannot open a canvas with no folder. If the window cannot be opened
   // after the clone's await (a popup policy that wants a fresh gesture), the
-  // canvas opens here instead — the clone is done either way.
-  const onOpenInNewTab = async (canvas: CanvasEntry) => {
+  // canvas opens here instead — the clone is done either way. `wsTab` (a
+  // workspace host's Shift, WS-45): a new tab of the host, not a window.
+  const onOpenInNewTab = async (canvas: CanvasEntry, wsTab = false) => {
     if (!env) return;
     const path = canvasWorkspacePath(env, canvas.name);
+    const host = wsTab ? workspaceHost() : null;
     // A blocked window (null) opens the canvas here instead. No "noopener"
     // feature: with it window.open always returns null and a block could not
     // be told apart; the opener link is cut on the handle instead.
     const openWindow = () => {
+      if (host) {
+        host.openPage(path, { newTab: true });
+        return true;
+      }
       const w = window.open(path, "_blank");
       if (w) w.opener = null;
       else navigateUrl(path);
@@ -1058,6 +1068,7 @@ export default function Canvases() {
                 }
                 onOpen={() => void onOpen(canvas)}
                 onOpenInNewTab={() => void onOpenInNewTab(canvas)}
+                onOpenInWorkspaceTab={inWorkspace ? () => void onOpenInNewTab(canvas, true) : undefined}
                 onDelete={() => {
                   setDeleteCanvasErr("");
                   setDeleteTarget(canvas);

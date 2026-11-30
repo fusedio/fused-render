@@ -10,12 +10,17 @@ import type { CanvasShot } from "@apps/claude";
 import type { CanvasShotInboxRow } from "@apps/claude/protocol/types";
 
 const {
+  BACKGROUND_TAB_SENTENCE,
   CLAIM_DELAY_MS,
   HIDDEN_SENTENCE,
+  PAGE_POLL_HIDDEN_MS,
+  PAGE_POLL_MS,
   SHOT_WAIT_MS,
   claimDelayMs,
   claimDue,
   createPageShotResponder,
+  pagePollMs,
+  pageStanding,
   requestExpired,
   takeCanvasShot,
   workbenchErrorSentence,
@@ -57,7 +62,12 @@ type Deps = Parameters<typeof createPageShotResponder>[0];
 function harness(over: Partial<Deps> & { rows: CanvasShotInboxRow[] }) {
   const log: string[] = [];
   const answers: Array<[string, unknown]> = [];
-  const page = { visible: true, focused: true, frameUp: true, error: "" };
+  const page: { visible: boolean; focused: boolean; frameUp: boolean; error: string; tabHidden?: boolean } = {
+    visible: true,
+    focused: true,
+    frameUp: true,
+    error: "",
+  };
   const r = createPageShotResponder({
     page: () => page,
     now: () => NOW,
@@ -168,6 +178,40 @@ test("a page that cannot load the workbench says so at once, and a hidden one na
   await cold.r.tick();
   await cold.r.idle();
   expect(cold.answers[0]).toEqual(["c", { error: "drawn c" }]);
+});
+
+test("a background tab is a hidden page: it polls slowly, claims last and names the tab without a capture (WS-47)", async () => {
+  // Its document says visible and may even hold the focus it was left with.
+  const doc = { visible: true, focused: true };
+  expect(pageStanding(doc, false)).toEqual({ visible: true, focused: true, tabHidden: false });
+  const tab = pageStanding(doc, true);
+  expect(tab).toEqual({ visible: false, focused: false, tabHidden: true });
+  expect(claimDelayMs(tab)).toBe(CLAIM_DELAY_MS.hidden);
+  // A visible page of the same canvas is due first.
+  expect(claimDue(row("r", 600), pageStanding({ visible: true, focused: false }, false), NOW)).toBe(true);
+  expect(claimDue(row("r", 600), tab, NOW)).toBe(false);
+  expect(pagePollMs(tab)).toBe(PAGE_POLL_HIDDEN_MS);
+  expect(pagePollMs(pageStanding(doc, false))).toBe(PAGE_POLL_MS);
+
+  // The only page of its canvas: its own sentence, and no capture is tried.
+  const h = harness({ rows: [row("a")] });
+  Object.assign(h.page, tab);
+  await h.r.tick();
+  await h.r.idle();
+  expect(h.log).toEqual(["claim a"]);
+  expect(h.answers).toEqual([["a", { error: BACKGROUND_TAB_SENTENCE }]]);
+
+  // Switched away while the capture ran: the tab's sentence, not the window's.
+  const taking = harness({
+    rows: [row("b")],
+    take: async () => {
+      Object.assign(taking.page, tab);
+      return { error: "the workbench did not answer" };
+    },
+  });
+  await taking.r.tick();
+  await taking.r.idle();
+  expect(taking.answers).toEqual([["b", { error: BACKGROUND_TAB_SENTENCE }]]);
 });
 
 test("takeCanvasShot: a refused capture is the answer's error, tried once more when the workbench drew nothing", async () => {

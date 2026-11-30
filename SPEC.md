@@ -13743,3 +13743,76 @@ nothing here exists and nothing changes.
   one history step. A result or a recent file loads in the new tab itself,
   whose own Back returns to the search. It closes like any tab. Outside a
   workspace tab `/new-tab` is Home. Off, there is no + and ⌘T is untouched.
+- **WS-45 Shift on the canvas doors.** In a host, Shift+click (or
+  Shift+Enter) on the sidebar's "+ Canvas" row, expanded or collapsed, opens
+  the Canvases page in a new tab by WS-5; on a canvas card in the Canvases
+  page, it opens that canvas in a new tab (cloned first when it is not), as
+  does the card's "Open canvas in new tab". A canvas already in a tab is
+  switched to, never doubled. A plain click is unchanged; Cmd/Ctrl and middle
+  click stay the browser's. With no host, nothing changes.
+- **WS-46 One canvas, one frame, nothing lost** (D1517; Akshil, 2026-11-29:
+  no canvas tab may affect another). Three guards.
+  *A tab moving by itself.* A hop a tab's own page makes to a page ANOTHER
+  tab already shows (WS-4; a click on the Canvases page, a link) is an open
+  of that page (WS-5): that tab is shown, the asking tab stays where it is,
+  one history entry. A change on the tab's own page is never such a hop. A
+  tab found on such a page anyway (Back / Forward inside it, a plain anchor)
+  is put back where it stood — its landing entry rewritten, in place between
+  two pages of the shell, by a load over it otherwise — and the tab on the
+  page is shown as one new entry when the reader was on the moved tab or
+  just traversed into it; a tab that stood on no page of its own closes.
+  *Closing a tab with work owed.* A page in a tab may hold work that dies
+  with its document (`holdTabClose`; the canvas page: every snapshot, rename
+  hint and body the workbench posted that is not yet answered, one waiting
+  out a busy clone included). Closing such a tab — its ×, Delete, or Back
+  over its opening — takes it off the strip at once and keeps its frame,
+  hidden, until that work has settled or 2 s passed (what is still out then
+  is cut off with it). A tab opened or restored on that page meanwhile
+  mounts its frame once the kept one has gone. No question, no new
+  UI; a tab that owes nothing is dropped at once, as before.
+  *A snapshot that is not this canvas's* is refused by the server for every
+  canvas page, flag or not: nothing is written, the sync log says "foreign
+  snapshot refused" with the counts, the frame is answered `rejected` (it
+  re-hydrates, and its hello gets the clone's state) and the strip shows
+  the reason. Refused: a body whose `name` is another canvas's (no name: not
+  asked); a generation's first snapshot whose `base_nodes`, when it sends any, share
+  no node with a clone that has rows; one that would delete at least half, and at
+  least two, of the clone's nodes that have a server id while bringing
+  nodes whose server id this host has never seen under names that are
+  neither on disk nor in what the frame held. Never refused: deleting most
+  or all nodes, the undo of a paste, a paste from another canvas or a new
+  node (no server id), a UDF or canvas rename, an empty canvas, a workbench
+  that sends no `name` and no `base_nodes`.
+- **WS-47 A canvas tab is the canvas page, and a hidden one keeps to
+  itself** (Akshil, 2026-11-29). Off the flag nothing here changes.
+  *Focus.* The chat, the rail and the strip are the host window's, so a
+  canvas tab asks there. The pointer entering the canvas hands the workbench
+  the keyboard unless the host document's active element (followed down
+  through same-origin frames) is a text field, or a rail card that a press
+  into a frame closes is up (the host's `railCardPinned`): a caret in the
+  panel's composer stays there and its keys never reach canvas hotkeys. What
+  the tab tells the workbench (`fused-embed-host-focus`) is "the host window
+  is focused AND this tab is the shown one", re-sent on the host window's
+  focus and blur, on visibility changes and on `fused:tab-visibility`: with
+  the caret in the panel the canvas under the pointer still pans and zooms,
+  another app taking the focus says `false`, and a tab says `false` the
+  moment it is hidden, whatever focus its frame held.
+  *A hidden tab.* It is a hidden page to `canvas_screenshot`: it polls the
+  inbox at the hidden pace (3 s — the poll is the page's heartbeat, so it
+  never stops), claims last so a visible page of the same canvas wins, and
+  answers "the canvas is open in a background tab of Fused Render — ask the
+  user to switch to that tab, then try again" without trying a capture (a
+  still of the window would be another tab's). "Fix with Claude" opens the
+  panel on the fix only while its tab is the shown one, else when it is next
+  shown. A notice it raises leads with the canvas's name ("<canvas>: Removed
+  udf_3") and is kept in the window's Notifications panel, its row opening
+  the canvas's tab (a tab pops its cards in its own document, where a hidden
+  one's are unseen); a notice's Open pressed while the tab is hidden opens in
+  a tab of its own rather than moving the hidden one. The 2 s fallback state
+  poll (the sync socket down) skips its ticks while hidden; the socket and
+  its reconnect, the relays, the watcher, the lease and the idle stop are
+  untouched.
+  *Hygiene.* The workbench's `fused-embed-auth-ready` / `-refresh` and
+  `fused-embed-selection` are taken from the workbench frame's own window
+  only, like every other message. A canvas tab draws no pane, so it writes
+  neither `side=off` on its URL nor the shared `explorerSide.hidden` flag.

@@ -1183,6 +1183,94 @@ def apply_snapshot(
             "ignored": ignored, "at": time.time()}
 
 
+# -- the guard: is this snapshot this canvas's? ------------------------------
+#
+# A snapshot is applied as the frame's full state, so one that describes
+# ANOTHER canvas deletes every node of this one (2026-11-29: a workbench frame
+# framed on canvas A posted canvas B's node list; two canvases lost all their
+# nodes). `foreign_snapshot` is the host's own net under that, whatever the
+# frame's reason: asked before anything is written, and a yes writes nothing.
+
+class ForeignSnapshot(ValueError):
+    """The snapshot is not this canvas's (`foreign_snapshot` says why).
+    Nothing was written; the route answers `rejected`, so the frame drops it
+    and re-hydrates."""
+
+
+def disk_row_names(clone_dir: str) -> set[str]:
+    """The names of the rows `canvas.toml` holds now (`row_name`). Raises
+    as `apply_snapshot`'s own read does: FileNotFoundError, DiskUnreadable."""
+    doc, _raw = _load_toml_raw(os.path.join(clone_dir, "canvas.toml"))
+    return set(rows_by_name([r for r in _rows_list(doc) if isinstance(r, dict)]))
+
+
+def _some(names: Iterable[str], limit: int = 5) -> str:
+    names = sorted(names)
+    return ", ".join(names[:limit]) + (f" (+{len(names) - limit})" if len(names) > limit else "")
+
+
+def foreign_snapshot(new: dict, prev: dict | None, disk_rows: Iterable[str], *,
+                     canvas: str, name: Any = None, ids: dict | None = None,
+                     held: dict | None = None) -> str | None:
+    """Why `new` (a `compact_state`) is NOT a snapshot of the canvas `canvas`,
+    or None when it may be applied. Pure.
+
+    `prev` is what `apply_snapshot` would be handed (None: a generation's
+    first snapshot, measured against its own `base_nodes`), `disk_rows` the
+    row names on disk, `ids` the server ids the host knows by name (the
+    remote manifest), `held` the view the frame was last known to hold
+    (`prev` when not given), `name` the body's own `name`.
+
+    Three signs, any one refuses:
+
+      the name    the body names another canvas. A body with no name (an
+                  older workbench) is not asked. Case is ignored: the clone
+                  folder is found that way on a case-insensitive disk.
+      the base    a generation's first snapshot whose `base_nodes` — what
+                  the frame held when it hydrated — shares no node with a
+                  disk that has rows: it hydrated another canvas.
+      the swap    it would delete at least half (and at least two) of the
+                  nodes on disk that have a server id, AND it brings nodes
+                  with a server id this host has never seen under a name
+                  that is neither on disk nor in what the frame held.
+
+    The swap needs BOTH halves, so none of these is one: deleting most or
+    all nodes (nothing foreign arrives), the undo of a large paste, a paste
+    from another canvas or a new node (no server id yet: not foreign), a
+    UDF rename with or without its hint (the id is known, and a vanished
+    name whose id is still in the snapshot is no delete), a node the
+    snapshot omits while still listing its UDF (not deleted,
+    `apply_snapshot`'s `deferred_deletes`)."""
+    if isinstance(name, str) and name and name.casefold() != canvas.casefold():
+        return f"it is for the canvas {name!r}"
+    on_disk = set(disk_rows)
+    base = set(new.get("base_nodes") or ())
+    if prev is None and base and on_disk and not base & on_disk:
+        return (f"the workbench hydrated another canvas: its {len(base)} nodes "
+                f"({_some(base)}) share none with the {len(on_disk)} on disk")
+    if held is None:
+        held = prev
+    held_nodes = set((held or {}).get("nodes") or ())
+    name_ids = {**(ids or {}), **((held or {}).get("ids") or {})}
+    seen_ids = set(name_ids.values())
+    foreign = [n for n, sid in new["ids"].items()
+               if n in new["nodes"] and n not in on_disk and n not in held_nodes
+               and sid not in seen_ids]
+    if not foreign:
+        return None
+    known_before = set(prev["nodes"]) if prev is not None else base
+    still_held = set(new["ids"].values())
+    published = [n for n in on_disk if n in name_ids]
+    lost = [n for n in published
+            if n in known_before and n not in new["nodes"] and n not in new["files"]
+            and name_ids[n] not in still_held]
+    if len(lost) >= 2 and 2 * len(lost) >= len(published):
+        return (f"it would delete {len(lost)} of this canvas's {len(published)} published "
+                f"nodes ({_some(lost)}) and bring {len(foreign)} of another canvas's "
+                f"({_some(foreign)})")
+    return None
+
+
 def held_view(disk: dict, names: Iterable[str], *, edges: list, ids: dict,
               bodies: dict, embed_rows: dict | None,
               extra_names: Iterable[str] = ()) -> dict:

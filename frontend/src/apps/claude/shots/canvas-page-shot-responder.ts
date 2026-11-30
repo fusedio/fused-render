@@ -12,9 +12,17 @@
 // on, so the front page wins. Claimed requests run one at a time, in order:
 // the page's capture is one slot (`requestCanvasShot`), and a queue never
 // answers "already being taken".
+//
+// A BACKGROUND TAB of a workspace (SPEC §56 WS-47) is a hidden page too,
+// though its document says "visible": it polls at the hidden pace (the
+// heartbeat must go on, or the tool would ask to open a canvas that is open),
+// claims last, and answers with the tab's own sentence without trying a
+// capture — its frame is `display: none`, and the window's pixels are another
+// tab's.
 import { useEffect, useRef } from "react";
 
 import { uploadFile } from "@platform/lib/api";
+import { isTabHidden } from "@platform/lib/pause-while-hidden";
 import { runAgent } from "../protocol/agent";
 import type { CanvasShotInboxRow, CanvasShotRow } from "../protocol/types";
 import { shotJoin, shotStamp, shotsDir } from "./dir";
@@ -50,6 +58,9 @@ export const CLAIM_DELAY_MS = { focused: 0, visible: 500, hidden: 2000 } as cons
 export const HIDDEN_SENTENCE =
   "Fused Render's window is minimized or hidden — ask the user to bring it back, then try again";
 
+export const BACKGROUND_TAB_SENTENCE =
+  "the canvas is open in a background tab of Fused Render — ask the user to switch to that tab, then try again";
+
 export function workbenchErrorSentence(error: string): string {
   return `the canvas page cannot load the workbench (${error}) — ask the user to sign in, then try again`;
 }
@@ -57,6 +68,17 @@ export function workbenchErrorSentence(error: string): string {
 export interface PageStanding {
   visible: boolean;
   focused: boolean;
+}
+
+/** A page's standing: what its document says, unless it is a background tab
+ *  — that is hidden whatever its document says, and never the focused page. */
+export function pageStanding(doc: PageStanding, tabHidden: boolean): PageStanding & { tabHidden: boolean } {
+  return { visible: doc.visible && !tabHidden, focused: doc.focused && !tabHidden, tabHidden };
+}
+
+/** How long until the page's next poll. */
+export function pagePollMs(p: Pick<PageStanding, "visible">): number {
+  return p.visible ? PAGE_POLL_MS : PAGE_POLL_HIDDEN_MS;
 }
 
 export function claimDelayMs(p: PageStanding): number {
@@ -118,6 +140,8 @@ export interface PageState extends PageStanding {
   frameUp: boolean;
   /** The page's own load error (signed out, whoami), or "". */
   error: string;
+  /** A background tab of a workspace (`pageStanding`). */
+  tabHidden?: boolean;
 }
 
 export interface PageResponderDeps {
@@ -146,11 +170,15 @@ export function createPageShotResponder(deps: PageResponderDeps) {
   const answerFor = async (row: CanvasShotInboxRow): Promise<ShotAnswer> => {
     const p = deps.page();
     if (p.error && !p.frameUp) return { error: workbenchErrorSentence(p.error) };
+    // A background tab has nothing on screen to photograph: say so, at once.
+    if (p.tabHidden) return { error: BACKGROUND_TAB_SENTENCE };
     const a = await deps.take(row);
     // A hidden page with its workbench up could not take it because of the
     // window; a frame that never came up keeps its own sentence.
     const after = deps.page();
     if ("error" in a) {
+      // (…or the reader switched tabs while the capture ran.)
+      if (!a.refusal && after.tabHidden && after.frameUp) return { error: BACKGROUND_TAB_SENTENCE };
       if (!a.refusal && !after.visible && after.frameUp) return { error: HIDDEN_SENTENCE };
       return { error: a.error };
     }
@@ -265,8 +293,7 @@ export function useCanvasPageShotResponder(opts: {
         /* not a real document */
       }
       return {
-        visible: document.visibilityState === "visible",
-        focused,
+        ...pageStanding({ visible: document.visibilityState === "visible", focused }, isTabHidden()),
         frameUp: live.current.frameUp(),
         error: live.current.error || "",
       };
@@ -304,7 +331,7 @@ export function useCanvasPageShotResponder(opts: {
         /* a missed poll is the next poll's */
       }
       if (stopped) return;
-      timer = setTimeout(() => void loop(), document.visibilityState === "visible" ? PAGE_POLL_MS : PAGE_POLL_HIDDEN_MS);
+      timer = setTimeout(() => void loop(), pagePollMs(standing()));
     };
     void loop();
     return () => {

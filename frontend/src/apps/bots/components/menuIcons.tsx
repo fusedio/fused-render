@@ -33,7 +33,9 @@ export type MenuItem = { a: MenuAction; label: string; icon: ReactNode; danger?:
  *  alone leads with "Open live view"). Skills… and Routines… open Settings on that section. */
 export function menuItems(b: Bot, opts: { live?: boolean } = {}): MenuItem[] {
   // An expert is not a bot of the bots backend: only what its own routes do.
-  if (b.expert) return [{ a: "settings", label: "Settings…", icon: MI.settings }, { a: "export", label: "Export transcript", icon: MI.export },
+  if (b.expert) return [{ a: "settings", label: "Settings…", icon: MI.settings },
+    // Export expert… writes the `.fusedexpert` package (dialogs/ExportExpert.tsx).
+    { a: "exportFile", label: "Export expert…", icon: MI.package }, { a: "export", label: "Export transcript", icon: MI.export },
     "hr", { a: "pin", label: b.pinned ? "Unpin" : "Pin to top", icon: b.pinned ? MI.unpin : MI.pin },
     "hr", { a: "delete", label: "Delete…", icon: MI.delete, danger: true }];
   const { live } = opts, out: MenuItem[] = [], ea = b.kind === "super";

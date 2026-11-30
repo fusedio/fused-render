@@ -6,6 +6,8 @@
 // the parent messages it was seeded with (they ride on its first send),
 // research-only on the server (permission bridge), no queue, no nesting.
 import { screenContext } from "@platform/lib/screen-context";
+import { useAgentBackends } from "@platform/lib/agent-backends";
+import { useExpertAgent } from "@platform/lib/experts";
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ComponentProps, type ComponentType, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChatMount } from "@apps/claude";
@@ -189,6 +191,13 @@ export function Card({
   mount?: ComponentType<ComponentProps<typeof ChatMount>>;
 }) {
   const state = useRef<BreakoutState>({ sessionId: "", turns: [] });
+  // The agent an expert's breakout starts on, decided when the card mounts (once the agent catalog has loaded)
+  // and kept: a switch flipped in Preferences later must not move a breakout that is going.
+  const liveAgent = useExpertAgent(card.expert?.backend);
+  const agentsLoaded = useAgentBackends().loaded;
+  const pinnedAgent = useRef("");
+  if (!pinnedAgent.current && agentsLoaded) pinnedAgent.current = liveAgent;
+  const expertAgent = pinnedAgent.current || liveAgent;
   const [canSend, setCanSend] = useState(false);
   const [running, setRunning] = useState(false);
   const [writing, setWriting] = useState(false);
@@ -288,7 +297,9 @@ export function Card({
           breakout
           // An expert's breakout floats over the page the user is on: it hears what that page is.
           {...(card.expert ? { extraParams: { expert: `${card.expert.id}:breakout` }, permission: "auto", screenNote: screenContext } : {})}
-          backend="claude"
+          // An expert's breakout runs on the expert's agent, or the next one on while that is off
+          // (docs/experts.md §3); the plain one is Claude's.
+          backend={card.expert ? expertAgent : "claude"}
           breakoutContext={card.context}
           {...(card.prompt ? { breakoutPrompt: card.prompt, onBreakoutPromptSent: () => consumeBreakoutPrompt(card.id) } : {})}
           onBreakoutState={onState}

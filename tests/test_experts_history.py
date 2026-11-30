@@ -48,23 +48,36 @@ def test_a_chat_turn_commits_with_its_first_words(transcript):
     assert _git(s.home, "rev-list", "--count", "HEAD").strip() == "2"
 
 
-def test_a_learning_run_removes_only_its_files_and_is_listed_even_when_it_changed_nothing(transcript):
+def test_a_learning_run_removes_only_its_files_and_is_listed_even_when_it_changed_nothing(transcript, tmp_path):
     s = make_expert()
     _edit(s.home, "inbox/a.md", '# Breakout from "Fix the canvas"\n\nTranscript: /t/b.jsonl\nFrom line: 1\n')
     _edit(s.home, "inbox/b.md", '# Note from task "Sync"\n\nUse parquet.\n')
     history.commit(s.home, "Notes waiting", ["inbox"])
+    tree = history.branch(s.home, str(tmp_path / "learn" / s.id))
     _edit(s.home, "inbox/late.md", "arrived during the run")
-    chat.change(s.home, lambda d: d.update(update={"session": "sid", "files": ["a.md", "b.md"], "lines": {}}))
-    transcript([_row("user", update.PROMPT), _row("assistant", [{"type": "text", "text": "Start a reader."}]),
-                _row("assistant", [{"type": "text", "text": "Nothing new."}])])  # the final message only
-    history.after_turn(s.home, "sid")
-    assert sorted(os.listdir(os.path.join(s.home, "inbox"))) == ["late.md"] and chat.load(s.home)["update"] is None
+    assert history.land(s.home, tree, ["a.md", "b.md"], "Update\n\nNothing new.") == "landed"
+    assert history.land(s.home, tree, ["a.md", "b.md"], "Update\n\nNothing new.") == "landed"  # safe to repeat
+    assert sorted(os.listdir(os.path.join(s.home, "inbox"))) == ["late.md"]
     assert sorted(os.listdir(os.path.join(s.home, "inbox-archive"))) == ["a.md", "b.md"]  # kept, not deleted
     (row,) = history.changes(s.home)  # it changed neither memory nor skills, and is listed
     assert (row["label"], row["read"], row["changed"]) == ("Update", 2, False)
     assert history.learned(s.home, row["sha"]) == {"reply": "Nothing new.", "read": [
         {"kind": "breakout", "title": "Fix the canvas"}, {"kind": "note", "title": "Sync"}]}
     assert history.diff(s.home, row["sha"]) == ""
+    history.drop(s.home, tree)
+    assert not os.path.exists(tree) and _git(s.home, "worktree", "list").count("\n") == 1
+
+
+def test_a_run_s_tree_whose_git_pointer_was_rewritten_is_not_followed(transcript, tmp_path):
+    s = make_expert()
+    tree = history.branch(s.home, str(tmp_path / "learn" / s.id))
+    _edit(tree, "memory.md", "Learned.\n")
+    with open(os.path.join(tree, ".git"), "w") as f:
+        f.write("gitdir: /nowhere\n")  # the app names the git dir itself
+    assert history.land(s.home, tree, [], "Update") == "landed"
+    assert open(os.path.join(s.home, "memory.md")).read() == "Learned.\n"
+    history.drop(s.home, s.home)  # never the home
+    assert os.path.isdir(s.home)
 
 
 def test_changes_lists_memory_and_skills_only_and_hand_edits(transcript):
@@ -120,23 +133,13 @@ def test_a_chat_turn_no_page_polled_keeps_its_label_and_a_later_hand_edit_is_you
     assert _git(s.home, "log", "-1", "--format=%s").strip() == "You edited memory"
 
 
-def test_restore_drops_a_failed_update_s_edits(transcript):
-    s = make_expert()
-    _edit(s.home, "memory.md", "Half done.\n")
-    _edit(s.home, ".claude/skills/new/SKILL.md", "x")
-    _edit(s.home, "memory-archive.md", "A line it retired.\n")
-    history.restore(s.home)
-    assert open(os.path.join(s.home, "memory.md")).read() == ""
-    assert not os.path.exists(os.path.join(s.home, ".claude", "skills", "new"))
-    assert open(os.path.join(s.home, "memory-archive.md")).read() == ""
-
-
 def test_git_stays_out_of_a_home_that_is_not_a_repository(tmp_path):
-    """A home whose own `.git` is missing may sit inside another repository: nothing there is checked out or cleaned."""
+    """A home whose own `.git` is missing may sit inside another repository: nothing there is branched or removed."""
     outer = tmp_path / "outer"
     home = outer / "home"
     home.mkdir(parents=True)
     _git(str(outer), "init", "-q")
     (home / "memory.md").write_text("Untracked in the outer repository.\n")
-    history.restore(str(home))
+    assert history.branch(str(home), str(tmp_path / "tree")) == str(home)  # a run works in the home itself
+    history.drop(str(home), str(home))
     assert (home / "memory.md").exists() and history.diff(str(home), "abcdef1") is None

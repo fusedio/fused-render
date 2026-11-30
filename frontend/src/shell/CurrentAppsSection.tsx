@@ -43,7 +43,7 @@ import {
   useSectionContentCap,
 } from "@platform/ui/sidebar/useSectionContentCap";
 import { navigate, navigateUrl } from "@platform/lib/router";
-import { isWorkspaceHost, workspaceHost } from "@platform/lib/workspace-bridge";
+import { isWorkspaceHost, newTabHost, workspaceHost, type OpenGesture } from "@platform/lib/workspace-bridge";
 import { notify } from "@platform/lib/notifications";
 import { exportAppFileOnly, openShareApp } from "@platform/lib/share-app";
 import { openUninstallApp } from "@platform/lib/uninstall-app";
@@ -880,6 +880,14 @@ export default function CurrentAppsSection({ section = "projects" }: { section?:
   const [composing, setComposing] = useState(false);
   // The "+" row's hover card (Left sidebar preview): the hub, or the catalog.
   const newDoor = useSidebarDoor(canvases ? "new-canvas" : "new-app");
+  // "+ Canvas" goes to the catalog; Shift in a workspace host opens it in a
+  // NEW TAB (SPEC §56 WS-45) — the row is no link, so the host's Shift rule
+  // for sidebar links never sees it. No host: the same page, as before.
+  const openCanvases = (e: OpenGesture) => {
+    const host = newTabHost(e, workspaceHost());
+    if (host) host.openPage("/canvases", { newTab: true });
+    else navigateUrl("/canvases");
+  };
   // Whole-section fold: the sidebar's sections are an accordion (one open at a
   // time, platform/ui/sidebar/sidebar-accordion.ts), the flags in the ui-layout
   // doc (`ui_layout.json`, D1386). The count chip carries the collapsed signal.
@@ -960,12 +968,12 @@ export default function CurrentAppsSection({ section = "projects" }: { section?:
             tabIndex={0}
             title={newDoor?.quietTip ? undefined : "Open or create a canvas"}
             {...sidebarDoorProps(newDoor)}
-            onClick={() => navigateUrl("/canvases")}
+            onClick={(e) => openCanvases(e)}
             onKeyDown={(e) => {
               newDoor?.onKeyDown?.(e);
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
-                navigateUrl("/canvases");
+                openCanvases(e);
               }
             }}
           >

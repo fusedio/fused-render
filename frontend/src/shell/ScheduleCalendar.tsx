@@ -113,6 +113,7 @@ import {
 import type { ScheduledMessage, Task, TaskMessage } from "@platform/lib/api";
 import { getUiLayout, patchUiLayout } from "@platform/lib/ui-layout";
 import { navigateUrl } from "@platform/lib/router";
+import { isLanHost } from "@platform/lib/host";
 import {
   assignLanes,
   calendarThreads,
@@ -900,7 +901,8 @@ function ChipPopover({
           only the two things a footer is for — going somewhere (Open in
           Explorer) and starting work (Run now / Re-run). */}
       <div className="schedule-card-actions">
-        {SHOW_PAGE_DOOR && threadHref && (
+        {/* Not on the phone page: Explorer is the Mac's. */}
+        {SHOW_PAGE_DOOR && threadHref && !isLanHost() && (
           <button type="button" className="btn btn-secondary"
                   onClick={() => navigateUrl(threadHref)}>
             {ICON_INBOX} {pageDoorLabel(task)}

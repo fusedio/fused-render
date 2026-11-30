@@ -14,11 +14,12 @@ from fastapi.responses import JSONResponse
 
 from fused_render.server.common import _error, _require_fused
 from fused_render.experts import chat, history, launch, notes, services, show, store, tasks, update
+from fused_render.bots import tasktools
 from fused_render.experts import home as hm
 
 router = APIRouter()
 P = "/api/experts"
-FIELDS = ("name", "about", "folder", "face")
+FIELDS = ("name", "about", "folder", "face", "backend")
 
 
 def _handled(fn):
@@ -39,7 +40,7 @@ def _spec(spec_id: str) -> store.Expert:
     s = store.get(spec_id)
     if s is None:
         raise KeyError(spec_id)
-    return s
+    return store.settle_backend(s)  # its agent switched off: moved to the next one on, and saved
 
 
 def _fields(body) -> dict:
@@ -73,7 +74,7 @@ def _row(s: store.Expert) -> dict:
 @router.get(P)
 @_handled
 def experts_list():
-    return [_row(s) for s in store.all()]
+    return [_row(store.settle_backend(s)) for s in store.all()]
 
 
 @router.post(P)
@@ -83,7 +84,7 @@ def experts_create(body: dict = Body(...), x_fused: str | None = Header(default=
         return guard
     f = _fields(body)
     return _row(store.create(str(f.get("name") or ""), str(f.get("about") or ""), str(f.get("folder") or ""),
-                             f.get("face")))
+                             f.get("face"), backend=str(f.get("backend") or "claude")))
 
 
 @router.patch(P + "/{spec_id}")
@@ -135,6 +136,30 @@ def experts_chat_export(spec_id: str):
             "text": tasks._export_markdown(task, hist.get("turns") or [], hist.get("backend") or "")}
 
 
+@router.get(P + "/{spec_id}/package")
+@_handled
+def experts_package_plan(spec_id: str):
+    """What exporting this expert as a `.fusedexpert` would carry (`package.plan`): the export dialog's model."""
+    from fused_render.experts import package
+
+    return package.plan(spec_id)
+
+
+@router.post(P + "/{spec_id}/package")
+@_handled
+def experts_package_write(spec_id: str, body: dict = Body(default=None), x_fused: str | None = Header(default=None)):
+    """`{memory?, file_name?}`: write the `.fusedexpert` into Downloads and answer `{ok, path}`."""
+    if guard := _require_fused(x_fused):
+        return guard
+    from fused_render.experts import package
+    from fused_render.server.routers.appfile import _export_destination_dir
+
+    body = body if isinstance(body, dict) else {}
+    name = body.get("file_name") if isinstance(body.get("file_name"), str) else None
+    return {"ok": True, "path": package.write(spec_id, memory=body.get("memory") is True, file_name=name,
+                                              dest_dir=_export_destination_dir())}
+
+
 @router.post(P + "/{spec_id}/seen")
 @_handled
 def experts_seen(spec_id: str, x_fused: str | None = Header(default=None)):
@@ -168,10 +193,8 @@ def experts_skills(spec_id: str):
 
 def _skill_write(spec_id: str, name: str, fn) -> dict:
     """One Settings edit of a skill, committed by itself (only that skill's folder, so an open session's own edits
-    stay for its turn's commit). Refused during a learning run: a failed run puts skills back to the last commit."""
+    stay for its turn's commit)."""
     home = _spec(spec_id).home
-    if update.learning(home):
-        raise update.Busy("The expert is learning; try again when it has finished.")
     name = fn(home)
     history.commit(home, f"You edited the skill {name}", (os.path.join(".claude", "skills", name),))
     return {"skills": hm.skills(home)}
@@ -235,6 +258,8 @@ def experts_update(spec_id: str, x_fused: str | None = Header(default=None)):
 
 
 # ------------------------------------------------------- session MCP door ---
+#: The tools that ask the user every time (launch.spec `ask`), by server, as the server-side gate reads them.
+_GATED = {show.SERVER: (show.CREATE,), tasks.SERVER: (tasktools.START,)}
 # `bots/botmcp.py` for one services server of a session (launch.session_servers); after the routes above, so a
 # literal segment such as `changes` wins.
 def _session(spec_id: str, token: str, server: str):
@@ -268,6 +293,12 @@ def experts_session_tool(spec_id: str, server: str, body: dict = Body(...),
     if refused:
         return refused
     name = str(body.get("name") or "")
+    # A Copilot session's MCP servers carry its run id (`agent._copilot_argv`), and its gated tools (the launch
+    # spec's `ask`: a new canvas, a new task) get their card from the server (`launch.ask_card`). A Claude
+    # session sends no run id: Claude Code's own ask rule raised the card before the call reached here.
+    run_id = str(body.get("run_id") or "")
+    if run_id and name in _GATED.get(server, ()) and not launch.ask_card(s, run_id, f"mcp__{server}__{name}", args):
+        return {"content": [{"type": "text", "text": launch.DECLINED}], "isError": True}
     if server == tasks.SERVER:
         return tasks.call(s, name, args)
     return show.call(s, name, args) if server == show.SERVER else services.call(s, server, name, args)

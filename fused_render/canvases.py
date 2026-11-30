@@ -6753,6 +6753,18 @@ class _SyncManager:
             return ack
         return None
 
+    def _embed_new_gen(self, fr: _FrameState, gen: int, seq: int) -> bool | None:
+        """Would `_embed_enter` switch `fr` to a new generation for this pair?
+        None when it would not (the frame's own generation, or a replay it
+        answers from memory); else whether that generation's first post is
+        measured against nothing known (`view_reset_pending` as it would be
+        set). Reads only: nothing of the frame or the clone changes."""
+        if (gen, seq) in fr.embed_applied or gen == fr.embed_gen:
+            return None
+        if seq <= fr.gen_applied_max.get(gen, -1):
+            return None
+        return not fr.view_from_hello
+
     def _embed_commit_gen(self, fr: _FrameState) -> None:
         """A new generation's first post was accepted: drop the view now (see
         `_embed_enter`), so this post is measured against nothing known."""
@@ -7419,6 +7431,23 @@ class _SyncManager:
         that changed canvas.toml is a local edit like any other, and the next
         scan arming the debounce is exactly how it reaches the server."""
         fr = self._frame(frame)
+        # A NEW GENERATION's first post is asked whether it is this canvas's
+        # (D1517) BEFORE the generation is entered: entering drops the rows
+        # of nodes the frame still owed a file for and rewrites canvas.toml
+        # (`_embed_enter`), and a refused snapshot must leave the clone and
+        # the frame's bookkeeping exactly as they were. Measured as the check
+        # below would measure it once entered: against the rows the clone
+        # would then hold, without the ones entering drops (a base that
+        # overlaps only those would pass here and be refused after the drop).
+        reset = self._embed_new_gen(fr, gen, seq)
+        if reset is not None:
+            why = canvas_snapshot.foreign_snapshot(
+                canvas_snapshot.compact_state(body), None if reset else fr.embed_view,
+                canvas_snapshot.disk_row_names(self.dir) - self._fileless_only_of(fr),
+                canvas=self.name,
+                name=body.get("name"), ids=self._remote_ids(), held=fr.embed_view)
+            if why:
+                raise canvas_snapshot.ForeignSnapshot(why)
         stale = self._embed_enter(fr, gen, seq)
         if stale is not None:
             return stale
@@ -7475,6 +7504,19 @@ class _SyncManager:
                    "rebuild": True, "rev": fr.recut_for, "upserted": [], "deleted": [],
                    "created": [], "push_seq": self.push_seq}
             return self._embed_record(fr, gen, seq, ack)
+        # REFUSE a snapshot that is not this canvas's (D1517,
+        # canvas_snapshot.foreign_snapshot), before anything is written or
+        # this generation's view is dropped: applied as the frame's full
+        # state it deletes every node the other canvas lacks. Measured
+        # against the `prev` the write below would get; the view itself is
+        # kept, so the frame's next post is measured the same way until its
+        # hello (it re-hydrates on the rejection) re-seeds it.
+        why = canvas_snapshot.foreign_snapshot(
+            new, None if fr.view_reset_pending else fr.embed_view,
+            canvas_snapshot.disk_row_names(self.dir), canvas=self.name,
+            name=body.get("name"), ids=self._remote_ids(), held=fr.embed_view)
+        if why:
+            raise canvas_snapshot.ForeignSnapshot(why)
         self._embed_commit_gen(fr)
         prev = fr.embed_view
         result = canvas_snapshot.apply_snapshot(self.dir, new, prev, backup=backup,
@@ -9169,6 +9211,14 @@ def api_canvases_snapshot(body: dict = Body(...), x_fused: str | None = Header(d
             manager.log_event("embed_to_disk", "snapshot refused", ok=False,
                               detail=f"{what} {gen}/{seq}: {exc}")
             return _frame_refused(exc)
+        except canvas_snapshot.ForeignSnapshot as exc:
+            # Not this canvas's (D1517): nothing written. `rejected`, so the
+            # frame drops it and re-hydrates; its hello then gets disk's state.
+            manager.log_event("embed_to_disk", "foreign snapshot refused", ok=False,
+                              detail=f"{what} {gen}/{seq}: {exc}; nothing written")
+            return JSONResponse(
+                {"ok": False, "gen": gen, "seq": seq, "code": "foreign",
+                 "error": f"not a snapshot of this canvas: {exc}"}, status_code=400)
         except FileNotFoundError:
             # Busy, not rejected: a canvas.toml that is missing for a moment
             # (Claude replacing it, a pull mid-write) must not cost the user
