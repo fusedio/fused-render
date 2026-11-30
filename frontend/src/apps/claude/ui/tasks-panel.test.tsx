@@ -92,15 +92,16 @@ describe("TasksPanel", () => {
   test("collapsed summary counts live work and appends failures", () => {
     const tasks = [rec({ id: "a", kind: "agent" }), rec({ id: "f", kind: "agent", status: "failed" })];
     const r = mount(<TasksPanel tasks={tasks} runId="r1" open={false} onToggle={() => {}} />);
-    expect(text(byClass(r.root, "chat-tasks-summary")[0]!)).toBe("1 agent · 1 failed");
+    expect(text(byClass(r.root, "chat-tasks-headline")[0]!)).toBe("Running · Subagent · 1 failed");
   });
 
-  test("collapsed: one line with the summary, no rows", () => {
+  test("collapsed: one line with the headline, no rows", () => {
     let toggles = 0;
     const r = mount(<TasksPanel tasks={TASKS} runId="r1" open={false} onToggle={() => toggles++} />);
     const root = r.root;
     expect(byClass(root, "chat-tasks").length).toBe(1);
-    expect(text(byClass(root, "chat-tasks-summary")[0]!)).toBe("1 agent · 1 monitor");
+    expect(text(byClass(root, "chat-tasks-headline")[0]!)).toBe("Running 1 agent and 1 monitor");
+    expect(text(byClass(root, "chat-tasks-detail")[0]!)).toBe("tail logs: line 3");
     expect(byClass(root, "chat-tasks-title").length).toBe(0);
     expect(byClass(root, "chat-task").length).toBe(0);
     const head = byClass(root, "chat-tasks-head")[0]!;
@@ -619,69 +620,97 @@ describe("working line verbs", () => {
   });
 });
 
-describe("the open bit is a remembered global preference", () => {
+describe("the open bit is per scope, in memory, collapsed by default", () => {
   const base = { lastRunId: "r1", tasksRunId: "r1", sessionId: "s1", transcriptGen: 1 };
   const next = { ...base, lastRunId: "r2", tasksRunId: "r2" };
   let api!: [boolean, () => void];
-  function Probe({ scope, has }: { scope: string; has: boolean }) {
-    api = useTasksOpen(scope, has);
+  function Probe({ scope }: { scope: string }) {
+    api = useTasksOpen(scope);
     return null;
   }
   beforeEach(() => localStorage.clear());
 
   test("default is collapsed", () => {
-    mount(<Probe scope={tasksPanelScope(base)} has={true} />);
+    mount(<Probe scope={tasksPanelScope(base)} />);
     expect(api[0]).toBe(false);
   });
-  test("open survives a new run and a new session while tasks exist", () => {
-    const r = mount(<Probe scope={tasksPanelScope(base)} has={true} />);
+  test("a new scope starts collapsed even after the previous scope was opened", () => {
+    const r = mount(<Probe scope={tasksPanelScope(base)} />);
     act(() => api[1]());
     expect(api[0]).toBe(true);
-    act(() => r.update(<Probe scope={tasksPanelScope(next)} has={true} />));
-    expect(api[0]).toBe(true);
-    act(() => r.update(<Probe scope={tasksPanelScope({ ...base, sessionId: "s2", transcriptGen: 2 })} has={true} />));
-    expect(api[0]).toBe(true);
-  });
-  test("remembered open + empty new scope is closed; toggling there opens it", () => {
-    const r = mount(<Probe scope={tasksPanelScope(base)} has={true} />);
-    act(() => api[1]());
-    act(() => r.update(<Probe scope={tasksPanelScope(next)} has={false} />));
+    act(() => r.update(<Probe scope={tasksPanelScope(next)} />));
     expect(api[0]).toBe(false);
-    act(() => api[1]());
-    expect(api[0]).toBe(true);
-  });
-  test("closing persists into a new scope with tasks", () => {
-    const r = mount(<Probe scope={tasksPanelScope(base)} has={true} />);
-    act(() => api[1]());
-    act(() => api[1]());
-    expect(api[0]).toBe(false);
-    act(() => r.update(<Probe scope={tasksPanelScope(next)} has={true} />));
+    act(() => r.update(<Probe scope={tasksPanelScope({ ...base, sessionId: "s2", transcriptGen: 2 })} />));
     expect(api[0]).toBe(false);
   });
-  test("toggle writes localStorage and a fresh mount reads it", () => {
-    const r = mount(<Probe scope={tasksPanelScope(base)} has={true} />);
+  test("each scope keeps its own bit", () => {
+    const r = mount(<Probe scope={tasksPanelScope(base)} />);
     act(() => api[1]());
-    expect(localStorage.getItem("fused-render.claude.tasks-open")).toBe("1");
+    act(() => r.update(<Probe scope={tasksPanelScope(next)} />));
+    act(() => api[1]());
+    expect(api[0]).toBe(true);
+    act(() => api[1]());
+    expect(api[0]).toBe(false);
+    act(() => r.update(<Probe scope={tasksPanelScope(base)} />));
+    expect(api[0]).toBe(true);
+  });
+  test("nothing is written to localStorage, and a fresh mount is collapsed", () => {
+    const r = mount(<Probe scope={tasksPanelScope(base)} />);
+    act(() => api[1]());
+    expect(localStorage.getItem("fused-render.claude.tasks-open")).toBeNull();
     act(() => r.unmount());
-    mount(<Probe scope={tasksPanelScope(base)} has={true} />);
-    expect(api[0]).toBe(true);
+    mount(<Probe scope={tasksPanelScope(base)} />);
+    expect(api[0]).toBe(false);
   });
-  test("two mounted hooks stay in sync", () => {
+  test("two mounted hooks do not share state", () => {
     let a!: [boolean, () => void];
     let b!: [boolean, () => void];
     function A() {
-      a = useTasksOpen("x", true);
+      a = useTasksOpen("x");
       return null;
     }
     function B() {
-      b = useTasksOpen("y", true);
+      b = useTasksOpen("y");
       return null;
     }
     mount(<><A /><B /></>);
     act(() => a[1]());
-    expect(b[0]).toBe(true);
-    act(() => b[1]());
-    expect(a[0]).toBe(false);
+    expect(a[0]).toBe(true);
+    expect(b[0]).toBe(false);
+  });
+});
+
+describe("Stop all", () => {
+  const two = [
+    rec({ id: "s1", kind: "shell", description: "a", started_at: 1 }),
+    rec({ id: "s2", kind: "shell", description: "b", started_at: 2 }),
+    rec({ id: "p", kind: "shell", description: "held", status: "paused", started_at: 3 }),
+    rec({ id: "d", kind: "shell", description: "done", status: "completed" }),
+  ];
+  const btn = (r: ReturnType<typeof mount>) => byClass(r.root, "chat-tasks-stopall");
+  test("stops every live task without toggling the strip", async () => {
+    const stopped: string[] = [];
+    let toggles = 0;
+    const r = mount(
+      <TasksPanel tasks={two} runId="r1" open={false} onToggle={() => toggles++} stopTask={async (_r, id) => (stopped.push(id), {} as never)} />,
+    );
+    expect(btn(r).length).toBe(1);
+    await act(async () => {
+      btn(r)[0]!.props.onClick({ stopPropagation() {} });
+    });
+    expect(stopped.sort()).toEqual(["s1", "s2"]);
+    expect(toggles).toBe(0);
+  });
+  test("absent with nothing live to stop, and with no run to ask", () => {
+    const paused = [rec({ id: "p", status: "paused" })];
+    expect(btn(mount(<TasksPanel tasks={paused} runId="r1" open={false} onToggle={() => {}} />)).length).toBe(0);
+    expect(btn(mount(<TasksPanel tasks={two} runId={null} open={false} onToggle={() => {}} />)).length).toBe(0);
+  });
+  test("one task: the line carries its live elapsed", () => {
+    const one = [rec({ id: "s1", kind: "shell", description: "cd /x && make", started_at: 10 })];
+    const r = mount(<TasksPanel tasks={one} runId="r1" open={false} onToggle={() => {}} now={() => 75_000} />);
+    expect(text(byClass(r.root, "chat-tasks-elapsed")[0]!)).toBe("1m 5s");
+    expect(text(byClass(r.root, "chat-tasks-headline")[0]!)).toBe("Running · make");
   });
 });
 

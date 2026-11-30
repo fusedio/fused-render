@@ -14,13 +14,20 @@
   font-size: calc(12px * var(--c-zoom, 1));
   line-height: 1.45;
 }
+.chat-root .chat-tasks-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
 .chat-root .chat-tasks-head {
   display: flex;
   align-items: center;
   gap: 6px;
-  width: 100%;
+  flex: 1 1 auto;
   min-width: 0;
-  padding: 5px 10px;
+  min-height: 24px;
+  padding: 0 10px;
   border: 0;
   border-radius: 0;
   background: none;
@@ -36,35 +43,78 @@
   outline: 2px solid var(--c-accent);
   outline-offset: 1px;
 }
-.chat-root .chat-tasks-chev {
+.chat-root .chat-tasks-chev,
+.chat-root .chat-tasks-ico {
   flex-shrink: 0;
+}
+.chat-root .chat-tasks-chev {
   transition: transform 0.12s ease;
 }
 .chat-root .chat-tasks.is-open .chat-tasks-chev {
   transform: rotate(90deg);
 }
-.chat-root .chat-tasks-summary {
+.chat-root .chat-tasks-headline,
+.chat-root .chat-tasks-detail {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.chat-root .chat-tasks-headline {
+  flex: 0 1 auto;
+}
+.chat-root .chat-tasks-detail {
+  flex: 1 1 0;
+  color: var(--c-faint);
+}
+.chat-root .chat-tasks-cmd {
+  font-family: var(--c-mono, ui-monospace, monospace);
+  font-size: inherit;
+  background: none;
+  padding: 0;
+}
+.chat-root .chat-tasks-failed {
+  color: var(--c-error);
+}
+.chat-root .chat-tasks-elapsed {
+  flex-shrink: 0;
+  color: var(--c-faint);
+  font-variant-numeric: tabular-nums;
+}
+.chat-root .chat-tasks-stopall {
+  flex-shrink: 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--c-dim);
+  font: inherit;
+  cursor: pointer;
+}
+.chat-root .chat-tasks-stopall:hover:not(:disabled) {
+  color: var(--c-fg);
+  background: var(--c-surface);
+}
+.chat-root .chat-tasks-stopall:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 .chat-root .chat-tasks-list,
 .chat-root .chat-tasks-empty {
   margin: 0;
-  padding: 2px 10px 8px;
+  padding: 2px 10px 4px;
   list-style: none;
   border: 0;
   background: none;
-  max-height: 33vh;
+  /* FOUR 28px ROWS, then it scrolls. */
+  max-height: calc(28px * 4 + 6px);
   overflow-y: auto;
 }
 .chat-root .chat-tasks-empty {
   color: var(--c-dim);
 }
 .chat-root .chat-task {
-  padding: 5px 0;
-  border-top: 1px solid var(--c-border);
+  padding: 0;
 }
 .chat-root .chat-task.is-paused .chat-task-desc {
   color: var(--c-faint);
@@ -83,10 +133,11 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
+  min-height: 28px;
 }
 .chat-root .chat-task-line[role="button"] {
-  margin: -2px -6px;
-  padding: 2px 6px;
+  margin: 0 -6px;
+  padding: 0 6px;
   border-radius: 6px;
   cursor: pointer;
 }

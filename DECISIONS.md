@@ -8423,3 +8423,8 @@ Supersedes "the row sits directly above the final answer".
 - The label is `protocol/streak-summary.ts` (`streakSummary`, `streakParts`); a failed call adds ` · N failed` in the error colour and the red cross.
 - A streak ends at prose, a notice, a view card, an agent card, the live tail, and at a segment with a resolved card filed under it (the card then follows the summary row).
 - DEVIATION: the per-streak open state is local to `StreakRow` (as `LiveTail`'s is), not a Set beside the fold-open state in `Transcript`. It is a peek, not a setting: closing the fold drops it. This keeps `Turn`'s memo props unchanged. Streaks only form when the turn has a plan; a subagent's nested rows and the agent peek draw every row.
+
+## 2026-11-30 — Background tasks strip: one T3-style line, collapsed every run (supersedes the remembered-open preference)
+- Collapsed, `.chat-tasks-head` is one 12px line: chevron, Terminal (all shells) or Bot icon, `tasksHeadline` title ("Running · <task>" or "Running 1 agent and 3 shells", plus the error-coloured " · N failed"), the newest task's latest activity in dimmer text, the live elapsed when exactly one task runs, and a "Stop all" text button (live tasks only, needs a run; a sibling of the head button, so it never toggles the strip). A shell's raw command shows monospace, minus a leading `cd <path> && ` / `VAR=x ;`.
+- The global open preference is gone (`TASKS_OPEN_KEY` localStorage and the `fused-render:tasks-open` sync event). `useTasksOpen(scope)` keeps a per-`tasksPanelScope` bit in memory: every new run, session or history reload starts collapsed; `/tasks` and the head still toggle it.
+- Expanded rows are 28px single lines, four visible, then the list scrolls. Outputs and agent updates still open under their row.

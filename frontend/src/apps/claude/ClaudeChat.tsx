@@ -4501,8 +4501,8 @@ function ChatBody(props: ChatBodyProps) {
     worktreeReady.current = isRepo;
   }, []);
   // THE TASKS PANEL'S OPEN BIT (SPEC T-5): collapsed by default, toggled by its
-  // own head and by `/tasks`, and remembered globally (`useTasksOpen`). An empty
-  // strip only shows in the run/conversation it was opened in (`tasksPanelScope`).
+  // own head and by `/tasks`, per run/conversation and in memory only
+  // (`useTasksOpen`, `tasksPanelScope`): a new scope starts collapsed.
   // The host's `onToggleTasks` still hears `/tasks`.
   const [tasksOpen, toggleTasksPanel] = useTasksOpen(
     tasksPanelScope({
@@ -4511,7 +4511,6 @@ function ChatBody(props: ChatBodyProps) {
       sessionId: state.sessionId,
       transcriptGen: state.transcriptGen,
     }),
-    !!summarizeTasks(state.tasks),
   );
   const hostToggleTasks = props.onToggleTasks;
   const onToggleTasks = useCallback(() => {

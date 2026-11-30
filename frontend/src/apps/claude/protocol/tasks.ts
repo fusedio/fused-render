@@ -102,6 +102,64 @@ export function summarizeTasks(tasks: readonly TaskRecord[]): string {
   return parts.join(" · ");
 }
 
+/** The collapsed strip's lead for one task; a monospace label follows it. */
+export const RUNNING_LEAD = "Running · ";
+
+export interface TasksHeadline {
+  /** "Running · <label>" for one active task, "Running 1 agent and 3 shells" for
+   *  several, "Nothing running" when only a failure is left to report. */
+  title: string;
+  /** The part of `title` after `RUNNING_LEAD` is a raw shell command (draw it monospace). */
+  mono: boolean;
+  /** Tasks that failed (the strip appends " · N failed" in the error colour). */
+  failed: number;
+  /** The dimmer second half: one task, its latest progress; several, "<newest
+   *  label>: <its latest activity>" or else the labels joined with ", ". */
+  detail: string;
+  /** Every active task is a shell (Terminal icon), else Bot. */
+  allShells: boolean;
+  /** The one active task, whose live elapsed the line shows. */
+  one: TaskRecord | null;
+}
+
+const ONE_LINE = (s: string): string => String(s ?? "").replace(/\s+/g, " ").trim();
+const CMD_PREFIX = /^(?:cd\s+\S+\s*&&\s*|[A-Za-z_][A-Za-z0-9_]*=\S*\s*;\s*)+/;
+const CMD_LOOK = /[|&;$<>`]|\s--?[A-Za-z]|^\.{0,2}\//;
+
+/** A task's short name for the strip. A shell's description is often its raw
+ *  command: a leading `cd <path> && ` / `S=… ;` is dropped for the label only. */
+function labelOf(t: TaskRecord): { text: string; mono: boolean } {
+  const raw = ONE_LINE(t.description) || kindLabel(t.kind);
+  if (asKind(t.kind) !== "shell") return { text: raw, mono: false };
+  const stripped = raw.replace(CMD_PREFIX, "");
+  const text = stripped || raw;
+  return { text, mono: stripped !== raw || CMD_LOOK.test(text) };
+}
+
+/** The collapsed strip's words (see `TasksHeadline`). Active tasks only. */
+export function tasksHeadline(tasks: readonly TaskRecord[]): TasksHeadline {
+  const active = tasks.filter((t) => isActive(t.status));
+  const failed = tasks.filter((t) => t.status === "failed").length;
+  const allShells = active.length > 0 && active.every((t) => asKind(t.kind) === "shell");
+  if (!active.length) return { title: failed ? "Nothing running" : "", mono: false, failed, detail: "", allShells, one: null };
+  const newest = active.reduce((a, b) => ((Number(b.started_at) || 0) >= (Number(a.started_at) || 0) ? b : a));
+  if (active.length === 1) {
+    const t = active[0]!;
+    const l = labelOf(t);
+    return { title: RUNNING_LEAD + l.text, mono: l.mono, failed, detail: ONE_LINE(t.summary), allShells, one: t };
+  }
+  const parts = SUMMARY_KINDS.map((k) => {
+    const n = active.filter((t) => asKind(t.kind) === k).length;
+    return n ? plural(n, KIND_NOUN[k]) : "";
+  }).filter(Boolean);
+  const list = parts.length > 1 ? parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1] : (parts[0] ?? "");
+  const act = ONE_LINE(newest.summary);
+  const detail = act
+    ? `${labelOf(newest).text}: ${act}`
+    : [...active].sort((a, b) => (Number(a.started_at) || 0) - (Number(b.started_at) || 0)).map((t) => labelOf(t).text).join(", ");
+  return { title: "Running " + list, mono: false, failed, detail, allShells, one: null };
+}
+
 const KIND_RANK: Record<TaskKind, number> = { agent: 0, shell: 1, monitor: 2, other: 3 };
 
 /** Active (live or paused) first, then ended; within each, agents, then shells, then monitors and
