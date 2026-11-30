@@ -47,11 +47,15 @@ import { TroubleView } from "./TroubleView";
 import { LIMIT_RETRY_LABEL } from "@platform/lib/usage-limit";
 import type { Viewable } from "./attachApi";
 import { Turn } from "./Turn";
-import { planExchanges, type TurnPlan } from "../protocol/exchanges";
+import { liveTailFrom, planExchanges, type TurnPlan } from "../protocol/exchanges";
 import { pickPlan, type TurnPick } from "./TurnPick";
 import { turnWorkedWords } from "./run-when";
 import { stampTitle } from "./stamp";
-import { WorkingLine } from "./WorkingLine";
+import { isAgentTool } from "../protocol/tasks";
+import { useAgent } from "./agent-context";
+import { useBackgroundShortcut } from "./background-shortcut";
+import { RunControlsContext, type RunControls } from "./run-controls";
+import { WorkingLine, backgroundable, workingLineHidden } from "./WorkingLine";
 import {
   END_GAP_PX,
   firstNewIndex,
@@ -118,6 +122,9 @@ export interface TranscriptTail {
 
 export interface TranscriptProps {
   state: ChatState;
+  /** Draw a stop button on the working line. The composer is the stop, so only
+   *  a chat without one (the cards wall's compact tile) sets this. */
+  showLineStop?: boolean;
   actions: CardActions & Pick<ChatController, "stopRun" | "addNote">;
   /** The live permission mode from poll — gates a perm card's escalation. */
   liveMode?: PermissionMode;
@@ -199,6 +206,7 @@ export interface TranscriptProps {
 
 export const Transcript = memo(function Transcript({
   state,
+  showLineStop = false,
   actions,
   liveMode,
   tail,
@@ -797,6 +805,38 @@ export const Transcript = memo(function Transcript({
         bgInFlight.current = false;
       });
   }, [actions, state.runId, state.working?.activity?.tool?.id]);
+  // Ctrl+B and the running row's "background" button share one gate. The key is
+  // claimed here, not by a row, so it works with the working line hidden too.
+  const agentInfo = useAgent();
+  const canBackground =
+    !!state.working && agentInfo.backend === "claude" && backgroundable(state.working, state.status, state.tasks);
+  useBackgroundShortcut(log, canBackground, onBackground);
+  const runControls = useMemo<RunControls | null>(() => {
+    const tool = state.working?.activity?.tool;
+    if (!canBackground || !tool?.id) return null;
+    return {
+      toolUseId: tool.id,
+      title: isAgentTool(tool.name)
+        ? "Send this subagent to the background (Ctrl+B)"
+        : "Send this command to the background (Ctrl+B)",
+      onBackground,
+    };
+  }, [canBackground, state.working?.activity?.tool?.id, state.working?.activity?.tool?.name, onBackground]);
+  // The live row is the streaming turn's trailing run; it is the last thing
+  // drawn, and when its newest member is a running tool it already says what is
+  // happening, so the bottom line would only repeat it.
+  const lastRowRunningTool = (() => {
+    const last = state.turns[state.turns.length - 1] as { streaming?: boolean; segments?: Segment[] } | undefined;
+    if (!last?.streaming) return false;
+    const segs = last.segments ?? [];
+    if (liveTailFrom(segs) === null) return false;
+    for (let i = segs.length - 1; i >= 0; i--) {
+      const sg = segs[i];
+      if (!sg) continue;
+      return sg.kind === "tool" && sg.status !== "ok" && sg.status !== "error";
+    }
+    return false;
+  })();
 
   // WHERE each parked card sits INSIDE its turn (#18). Passing a `<CardStack/>`
   // to every turn regardless would defeat `Turn`'s own memo — a fresh child
@@ -1199,6 +1239,7 @@ export const Transcript = memo(function Transcript({
   const pickFor = useMemo(() => (pick ? pickPlan(state.turns, pick.keys, pick.onToggle) : new Map<string, TurnPick>()), [pick, state.turns]);
 
   return (
+    <RunControlsContext.Provider value={runControls}>
     <div className={"chat-logwrap"} ref={port}>
       {state.historyLoading || !settled ? null : (
         <JumpButton dir="up" shown={jumpState.up} newCount={jumpState.upN} onJump={onJumpUp} />
@@ -1307,8 +1348,8 @@ export const Transcript = memo(function Transcript({
                 pickerMode={pickerMode}
                 actions={actions}
               />
-              {state.working ? (
-                <WorkingLine working={state.working} status={state.status} onStop={onStop} onBackground={onBackground} tasks={state.tasks} />
+              {state.working && !workingLineHidden(state.working, state.status, lastRowRunningTool) ? (
+                <WorkingLine working={state.working} status={state.status} onStop={onStop} showStop={showLineStop} tasks={state.tasks} />
               ) : null}
             </div>
           </>
@@ -1318,6 +1359,7 @@ export const Transcript = memo(function Transcript({
         <JumpButton dir="down" shown={jumpState.down} toMsg={jumpState.downMsg} newCount={jumpState.downN} onJump={onJumpDown} />
       )}
     </div>
+    </RunControlsContext.Provider>
   );
 });
 

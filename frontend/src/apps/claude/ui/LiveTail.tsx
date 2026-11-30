@@ -11,6 +11,7 @@ import type { NoticeSegment, Segment, ToolSegment } from "../protocol/types";
 import { cardKey } from "./cardPolicy";
 import { NoticeView } from "./NoticeView";
 import { RowIcon } from "./rowIcons";
+import { useRunControls } from "./run-controls";
 import { ThinkingView } from "./ThinkingView";
 import { ToolChip, type NestedRenderer } from "./ToolChip";
 
@@ -27,7 +28,10 @@ export interface LiveTailProps {
 
 const NEAR_BOTTOM = 24;
 
-function headline(segs: Segment[], cwd?: string | null): { text: string; icon: RowIconKey; running: boolean } {
+function headline(
+  segs: Segment[],
+  cwd?: string | null,
+): { text: string; icon: RowIconKey; running: boolean; toolId: string } {
   let pick = segs.length - 1;
   for (let i = segs.length - 1; i >= 0; i--) {
     const s = segs[i]!;
@@ -39,10 +43,10 @@ function headline(segs: Segment[], cwd?: string | null): { text: string; icon: R
   const s = segs[pick]!;
   if (s.kind === "tool") {
     const l = toolRowLabel(s as ToolSegment, { cwd });
-    return { text: l.text, icon: l.icon, running: s.status !== "ok" && s.status !== "error" };
+    return { text: l.text, icon: l.icon, running: s.status !== "ok" && s.status !== "error", toolId: s.id };
   }
-  if (s.kind === "thinking") return { text: thinkingRowLabel(s.text, false), icon: "thinking", running: true };
-  return { text: String((s as { text?: string }).text ?? ""), icon: "tool", running: false };
+  if (s.kind === "thinking") return { text: thinkingRowLabel(s.text, false), icon: "thinking", running: true, toolId: "" };
+  return { text: String((s as { text?: string }).text ?? ""), icon: "tool", running: false, toolId: "" };
 }
 
 export const LiveTail = memo(function LiveTail({ segs, start, seq, cwd, nested, filed }: LiveTailProps) {
@@ -51,6 +55,10 @@ export const LiveTail = memo(function LiveTail({ segs, start, seq, cwd, nested, 
   const pinned = useRef(true);
   const head = headline(segs, cwd);
   const more = segs.length - 1;
+  // "background" lives on the row that names the running call, as a sibling of
+  // the row button (a button may not nest in a button).
+  const controls = useRunControls();
+  const bg = controls && head.running && head.toolId && head.toolId === controls.toolUseId ? controls : null;
   useLayoutEffect(() => {
     const el = box.current;
     if (open && el && pinned.current) el.scrollTop = el.scrollHeight;
@@ -71,6 +79,11 @@ export const LiveTail = memo(function LiveTail({ segs, start, seq, cwd, nested, 
         {more > 0 ? <span className="row-meta live-tail-count">+{more}</span> : null}
         <ChevronRight className="row-chev size-3" aria-hidden="true" />
       </button>
+      {bg ? (
+        <button type="button" className="stop background live-tail-bg" title={bg.title} onClick={bg.onBackground}>
+          background
+        </button>
+      ) : null}
       {open ? (
         <div
           ref={box}

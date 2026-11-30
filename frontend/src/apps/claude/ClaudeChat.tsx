@@ -6659,6 +6659,7 @@ function ChatBody(props: ChatBodyProps) {
             <AgentPeekContext.Provider value={peekAgent}>
             <AllowDeniedContext.Provider value={allowDenied}>
             <Transcript
+              showLineStop={compact}
               followRef={transcriptFollow}
               onOpenCardVisible={setOpenCardVisible}
               jumpRef={jumpToCard}
