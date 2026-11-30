@@ -799,10 +799,12 @@
   /* 10px above, so the live line never touches the row / prose over it. */
   margin-top: 10px;
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
   color: var(--c-dim);
-  font-size: calc(13px * var(--c-zoom, 1));
+  font-size: calc(14px * var(--c-zoom, 1));
+  line-height: 1.5;
 }
 .chat-root .turn.working .star {
   /* The mark is an inline SVG now, whose baseline is its bottom edge — in a
@@ -811,6 +813,7 @@
   display: inline-flex;
   align-items: center;
   flex: none;
+  justify-content: center;
   align-self: center;
   color: var(--c-accent);
   animation: chat-pulse 1.4s ease-in-out infinite;
@@ -847,7 +850,10 @@
   -webkit-text-fill-color: transparent;
   animation: claude-running-shimmer 2.2s steps(30) infinite;
   white-space: nowrap;
-  flex: 0 0 auto;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 /* ONE property animates, and it is the position of the highlight — never
    opacity, never the fill, never anything that could take a letter away
@@ -875,17 +881,15 @@
     -webkit-text-fill-color: var(--c-status-progress);
   }
 }
-/* The brackets carry the one part of the line whose length the page does not
-   control, so they give way first: the verb and the stop button keep their
-   width at any pane size. */
+/* The elapsed clock is the muted stamp at the row's right edge; the verb is
+   the elastic part and ellipsizes first. */
 .chat-root .turn.working .meta {
   color: var(--c-faint);
   font-size: calc(12px * var(--c-zoom, 1));
-  flex: 1 1 auto;
-  min-width: 0;
+  flex: none;
+  margin-inline-start: 4px;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
 }
 .chat-root .turn.working .stop {
   flex: 0 0 auto;

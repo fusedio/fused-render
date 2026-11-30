@@ -258,23 +258,20 @@ export function WorkingLine({ working, status, onStop, showStop = false, tasks, 
             ? "Waiting for your approval"
             : activityVerb(stats, thinkVerb.current, quiet, agent.label)) + "…";
 
-  const parts = [secs + "s"];
-  const detail = stopping || fixedVerb ? "" : activityDetail(stats);
-  if (detail) parts.push(detail);
-
   return (
     <div
       className={cn("turn", "working", !stopping && working.phase === "awaiting" && "awaiting")}
       role="status"
       ref={rootRef}
     >
-      {/* The pulsing spark is the Claude mark now, not a `✻` (#5/#15) — the
-          same shape the assistant avatar and the header draw. */}
-      <span className="star" aria-hidden="true">
+      {/* A timeline row, like the tool rows above it: the Claude mark in the
+          icon cell, the verb as the (shimmering) label, the clock as the stamp.
+          The bracketed detail is gone: the live row already names the call. */}
+      <span className="row-ico star" aria-hidden="true">
         <AgentMark backend={agent.backend} size={0.9} />
       </span>
-      <span className="verb">{verb}</span>
-      <span className="meta">{" (" + parts.join(" · ") + ")"}</span>
+      <span className="row-label verb">{verb}</span>
+      <span className="row-stamp meta">{secs + "s"}</span>
       {stoppable ? (
         <button
           type="button"

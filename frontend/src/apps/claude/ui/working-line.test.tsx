@@ -172,6 +172,18 @@ describe("workingLineHidden", () => {
   });
 });
 
+describe("working line reads as a timeline row", () => {
+  test("icon cell, label verb, right stamp; no brackets or detail", () => {
+    const r = mount(<WorkingLine working={working()} status="running" label="Working" />);
+    const cls = (c: string) => r.root.findAll((n) => typeof n.type === "string" && String(n.props.className ?? "").split(" ").includes(c));
+    expect(cls("row-ico")).toHaveLength(1);
+    expect(cls("row-label")).toHaveLength(1);
+    const stamp = cls("row-stamp")[0]!;
+    expect(stamp.children.join("")).toMatch(/^\d+s$/);
+    expect(JSON.stringify(r.toJSON())).not.toContain("sleep 60");
+  });
+});
+
 describe("working line has no stop or background button", () => {
   test("none by default; stop only with showStop; never when readOnly", () => {
     const base = { working: working(), status: "running" as const };
