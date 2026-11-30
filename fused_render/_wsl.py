@@ -30,13 +30,24 @@ OPENER_NAME = "fused-render-open"
 _registered = False
 
 
-def is_wsl(env=None, release=None, platform=None) -> bool:
-    """Linux under WSL (1 or 2). Pure when every argument is passed."""
+# The binfmt entry WSL registers to start a Windows .exe from Linux. It is there whatever the kernel is called.
+_INTEROP_MARKERS = ("/proc/sys/fs/binfmt_misc/WSLInterop", "/proc/sys/fs/binfmt_misc/WSLInterop-late")
+
+
+def is_wsl(env=None, release=None, platform=None, exists=None) -> bool:
+    """Linux under WSL (1 or 2). Pure when every argument is passed.
+
+    Neither of the first two signs is always there: a server started by systemd or through `sudo` has no
+    `WSL_DISTRO_NAME`, and a custom kernel (`kernel=` in .wslconfig) need not say "microsoft". So the interop
+    variable and the binfmt entry count too."""
     if not (sys.platform if platform is None else platform).startswith("linux"):
         return False
     env = os.environ if env is None else env
     release = os.uname().release if release is None else release
-    return bool(env.get("WSL_DISTRO_NAME")) or "microsoft" in release.lower()
+    if env.get("WSL_DISTRO_NAME") or env.get("WSL_INTEROP") or "microsoft" in release.lower():
+        return True
+    exists = os.path.exists if exists is None else exists
+    return any(exists(marker) for marker in _INTEROP_MARKERS)
 
 
 _DRIVE_RE = re.compile(r"/mnt/[a-z](?:/|$)", re.I)
@@ -99,13 +110,22 @@ def foreign(path) -> bool:
     return is_wsl() and on_windows_drive(path)
 
 
-def windows_exe(name, which=shutil.which, exists=os.path.exists):
-    """Path of a Windows system tool (`rundll32.exe`, `wsl.exe`) as seen from Linux, or None."""
+def windows_exe(name, which=shutil.which, exists=os.path.exists, mounts=None):
+    """Path of a Windows system tool (`rundll32.exe`, `wsl.exe`) as seen from Linux, or None.
+
+    Off PATH it is looked for under `/mnt/c`, then under every mounted Windows drive: `automount.root` in
+    wsl.conf moves the drives (`/c`), and Windows need not be on C:."""
     found = which(name)
     if found:
         return found
     fallback = f"{WINDOWS_SYSTEM32}/{name}"
-    return fallback if exists(fallback) else None
+    if exists(fallback):
+        return fallback
+    for mount in (_windows_mounts() if mounts is None else mounts):
+        candidate = f"{mount}/Windows/System32/{name}"
+        if exists(candidate):
+            return candidate
+    return None
 
 
 def url_argv(url, which=shutil.which, exists=os.path.exists):
@@ -131,14 +151,25 @@ def open_url(url) -> bool:
     return True
 
 
+# A BROWSER that names one of these names no browser: each is a launcher for "the default one", and under WSL
+# each ends in `explorer.exe <url>`. `wslview` (wslu, which its own docs say to put in BROWSER) runs
+# explorer.exe by default; `xdg-open` does since xdg-utils 1.2; the Debian alternatives point at wslview
+# where wslu is installed.
+_NOT_A_CHOICE = frozenset({
+    "explorer.exe", "explorer", "wslview", "xdg-open", "sensible-browser", "x-www-browser", "www-browser",
+    "gnome-www-browser",
+})
+
+
 def browser_chosen(env=None) -> bool:
-    """A `BROWSER` the person set that should stay in charge. One that names only `explorer.exe` does not
-    count: it is the very route that shows the Documents folder for a sign-in address."""
+    """A `BROWSER` the person set that should stay in charge: one that names an actual browser. `explorer.exe`
+    and the launchers that end in it (_NOT_A_CHOICE) do not count: that is the very route that shows the
+    Documents folder for a sign-in address."""
     value = (os.environ if env is None else env).get("BROWSER") or ""
     names = [entry.split()[0].replace("\\", "/").rsplit("/", 1)[-1].lower()
              for entry in value.split(os.pathsep) if entry.strip()]
     # Our own opener (route_children) is not the person's choice either: it is this module's route.
-    return any(name not in ("explorer.exe", "explorer", OPENER_NAME) for name in names)
+    return any(name not in _NOT_A_CHOICE and name != OPENER_NAME for name in names)
 
 
 class _WindowsBrowser(webbrowser.BaseBrowser):
