@@ -334,6 +334,10 @@ def test_xdg_open_treats_timeout_as_success(monkeypatch):
 
 
 def test_open_url_passes_the_activation_token_to_xdg_open(monkeypatch):
+    from fused_render import _wsl
+
+    # Plain Linux: under WSL a web address skips xdg-open for the Windows browser (test_wsl.py covers that).
+    monkeypatch.setattr(_wsl, "is_wsl", lambda *a, **k: False)
     seen = []
     monkeypatch.setattr(ui.subprocess, "Popen",
                         lambda *a, **k: seen.append(k.get("env")) or _FakePopen(returncode=0))

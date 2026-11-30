@@ -131,14 +131,22 @@ def open_url(url) -> bool:
     return True
 
 
+#: `BROWSER` entries that name a route, not a browser (matched on the program's base name, any directory).
+#: `explorer.exe` is the very route that shows the Documents folder for a sign-in address. `xdg-open` is the
+#: generic hand-off that ends there under WSL: wslu's, or a launcher's own `wsl-bin/xdg-open` wrapper that calls
+#: `explorer.exe <url>` (Copilot's `copilot login` ran its authorize URL through one and got a folder window).
+#: OPENER_NAME is this module's own route (route_children).
+_NOT_A_CHOICE = ("explorer.exe", "explorer", "xdg-open", OPENER_NAME)
+
+
 def browser_chosen(env=None) -> bool:
-    """A `BROWSER` the person set that should stay in charge. One that names only `explorer.exe` does not
-    count: it is the very route that shows the Documents folder for a sign-in address."""
+    """A `BROWSER` the person set that should stay in charge. One that names only routes (_NOT_A_CHOICE:
+    `explorer.exe`, an `xdg-open`, our own opener) does not count: under WSL each ends in `explorer.exe <url>`,
+    which shows the Documents folder for a sign-in address instead of the page."""
     value = (os.environ if env is None else env).get("BROWSER") or ""
     names = [entry.split()[0].replace("\\", "/").rsplit("/", 1)[-1].lower()
              for entry in value.split(os.pathsep) if entry.strip()]
-    # Our own opener (route_children) is not the person's choice either: it is this module's route.
-    return any(name not in ("explorer.exe", "explorer", OPENER_NAME) for name in names)
+    return any(name not in _NOT_A_CHOICE for name in names)
 
 
 class _WindowsBrowser(webbrowser.BaseBrowser):
@@ -149,7 +157,8 @@ class _WindowsBrowser(webbrowser.BaseBrowser):
 def use_windows_browser() -> bool:
     """Under WSL, make every `webbrowser.open` in this process try the Windows default browser first (what it
     cannot take falls through to the usual xdg-open). A `BROWSER` the person set stays in charge, unless it
-    is `explorer.exe` (browser_chosen). Safe to call more than once. True when it is in place."""
+    names only `explorer.exe` or an `xdg-open` (browser_chosen). Safe to call more than once. True when it
+    is in place."""
     global _registered
     if not is_wsl() or browser_chosen():
         return False
@@ -183,7 +192,9 @@ def route_children(bin_dir, env=None, which=shutil.which, exists=os.path.exists)
     `$BROWSER`, and so still ended in `explorer.exe <url>`: a folder window instead of the sign-in page.
     This writes one opener into `bin_dir` under two names, `xdg-open` and OPENER_NAME, puts `bin_dir` first
     on PATH and names the opener in BROWSER, so both routes reach it. A BROWSER the person set is left
-    alone (browser_chosen). Never raises; False when not WSL, no rundll32, or the files cannot be written."""
+    alone (browser_chosen); one naming only `explorer.exe` or an `xdg-open` is replaced, since a CLI tries
+    `$BROWSER` before PATH's xdg-open and stops at the first launcher that starts. Never raises; False when
+    not WSL, no rundll32, or the files cannot be written."""
     env = os.environ if env is None else env
     if not is_wsl(env):
         return False
