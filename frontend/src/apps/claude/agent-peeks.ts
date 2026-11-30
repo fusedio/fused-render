@@ -7,8 +7,10 @@
 // here while a peek of its session is open, and the card looks its segment up.
 // Same module-store shape as `breakouts.ts`.
 import { useSyncExternalStore } from "react";
-import type { Segment, ToolSegment } from "./protocol/types";
+import type { Segment, TaskRecord, ToolSegment } from "./protocol/types";
 import type { Turn } from "./protocol/controller-api";
+import { taskFor } from "./protocol/tasks";
+import { agentCardModel } from "./protocol/agent-card";
 
 export interface AgentPeekRequest {
   sessionId: string;
@@ -25,6 +27,7 @@ export interface AgentPeek extends AgentPeekRequest {
 
 let peeks: readonly AgentPeek[] = [];
 let turnsBySession: ReadonlyMap<string, readonly Turn[]> = new Map();
+let tasksBySession: ReadonlyMap<string, ReadonlyMap<string, TaskRecord>> = new Map();
 let seq = 0;
 const listeners = new Set<() => void>();
 const emit = (): void => {
@@ -60,6 +63,11 @@ export function closeAgentPeek(id: string): void {
     next.delete(gone.sessionId);
     turnsBySession = next;
   }
+  if (!peeks.some((p) => p.sessionId === gone.sessionId) && tasksBySession.has(gone.sessionId)) {
+    const next = new Map(tasksBySession);
+    next.delete(gone.sessionId);
+    tasksBySession = next;
+  }
   emit();
 }
 
@@ -68,6 +76,7 @@ export function resetAgentPeeks(): void {
   seq = 0;
   peeks = [];
   turnsBySession = new Map();
+  tasksBySession = new Map();
   emit();
 }
 
@@ -75,13 +84,26 @@ export const hasAgentPeeks = (sessionId: string): boolean => peeks.some((p) => p
 
 /** The chat hands its transcript over; kept only for a session with an open
  *  peek (a stray publish after the last close would otherwise leak). */
-export function publishPeekTurns(sessionId: string, turns: readonly Turn[]): void {
+export function publishPeekTurns(
+  sessionId: string,
+  turns: readonly Turn[],
+  tasks?: ReadonlyMap<string, TaskRecord>,
+): void {
   if (!hasAgentPeeks(sessionId)) return;
-  if (turnsBySession.get(sessionId) === turns) return;
-  const next = new Map(turnsBySession);
-  next.set(sessionId, turns);
-  turnsBySession = next;
-  emit();
+  let changed = false;
+  if (turnsBySession.get(sessionId) !== turns) {
+    const next = new Map(turnsBySession);
+    next.set(sessionId, turns);
+    turnsBySession = next;
+    changed = true;
+  }
+  if (tasks && tasksBySession.get(sessionId) !== tasks) {
+    const next = new Map(tasksBySession);
+    next.set(sessionId, tasks);
+    tasksBySession = next;
+    changed = true;
+  }
+  if (changed) emit();
 }
 
 export const getPeekTurns = (sessionId: string): readonly Turn[] | undefined => turnsBySession.get(sessionId);
@@ -106,4 +128,24 @@ export function useAgentSegment(sessionId: string, toolUseId: string): ToolSegme
     () => turnsBySession.get(sessionId),
   );
   return findAgentSegment(turns, toolUseId);
+}
+
+/** Whether the subagent is still working, by the same rule as the inline agent
+ *  card: the task registry's status when a record exists (a background Agent
+ *  call's own tool segment finishes at once with a launch ack), else the
+ *  segment's status. The peek is outside the chat's TasksContext, so the chat
+ *  publishes its task index alongside the turns. */
+export function useAgentRunning(sessionId: string, toolUseId: string): boolean {
+  const turns = useSyncExternalStore(
+    subscribeAgentPeeks,
+    () => turnsBySession.get(sessionId),
+    () => turnsBySession.get(sessionId),
+  );
+  const tasks = useSyncExternalStore(
+    subscribeAgentPeeks,
+    () => tasksBySession.get(sessionId),
+    () => tasksBySession.get(sessionId),
+  );
+  const seg = findAgentSegment(turns, toolUseId);
+  return seg ? agentCardModel(seg, taskFor(seg, tasks ?? null)).running : false;
 }

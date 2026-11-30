@@ -1,14 +1,19 @@
 // The run's agents and shells — subagents, shells, monitors (SPEC T-5).
 //
 // A strip between the transcript and the composer (`.chat-tasks`), there
-// whenever the run on screen has tasks, COLLAPSED by default to one line
-// ("1 agent · 2 shells running · 1 failed"). Opened, one row per RUNNING (or
-// paused) task, finished ones are not listed: kind icon, description (its
-// tooltip names the subagent type and worktree), model (agents), elapsed (live),
-// stop. The row itself is the toggle: a shell or a monitor opens its output
-// (asked of the live CLI with `task_output`), an agent opens its latest update —
-// or, when the host passes `onPeekAgent` (every chat outside an embed), the row opens the
-// subagent's live transcript in a floating card instead and is no toggle.
+// whenever the host passes it active tasks the transcript is not already showing
+// as a running row (ClaudeChat filters those out; a failure is a transcript
+// notice row, never counted here), COLLAPSED by default (every run, every
+// conversation) to ONE 12px line: chevron, kind icon, "3 running in background"
+// (or "Running · <the one task>"), the newest task's latest activity in
+// dimmer text, a live elapsed when exactly one task runs, and "Stop all". Opened,
+// one 28px row per RUNNING (or paused) task, finished ones are not listed (four
+// rows, then it scrolls): kind icon, description (its tooltip names the subagent
+// type and worktree), model (agents), elapsed (live), stop. The row itself is the
+// toggle: a shell or a monitor opens its output (asked of the live CLI with
+// `task_output`), an agent opens its latest update — or, when the host passes
+// `onPeekAgent` (every chat outside an embed), the row opens the subagent's live
+// transcript in a floating card instead and is no toggle.
 //
 // The words are `protocol/tasks.ts`'s; this file only lays them out. The
 // open/closed bit is the host's (`ClaudeChat`), because `/tasks` toggles it.
@@ -25,8 +30,9 @@ import {
   isActive,
   isLive,
   kindLabel,
+  RUNNING_LEAD,
   sortTasks,
-  summarizeTasks,
+  tasksHeadline,
 } from "../protocol/tasks";
 import type { ErrorOnly, TaskKind, TaskOutputResponse, TaskRecord, TaskStopResponse } from "../protocol/types";
 import { CollapsiblePre } from "./CollapsiblePre";
@@ -34,10 +40,9 @@ import { CollapsiblePre } from "./CollapsiblePre";
 import "../styles/tasks.css";
 
 /**
- * THE SCOPE an explicit open belongs to: the run and the conversation on
- * screen. The open/closed preference itself is global and remembered
- * (`useTasksOpen`), but an EMPTY strip only shows in the scope the user opened
- * it in — see below.
+ * THE SCOPE an open belongs to: the run and the conversation on screen. A new
+ * run or a different conversation is a new scope, and a new scope starts
+ * collapsed (`useTasksOpen`).
  */
 export function tasksPanelScope(s: {
   lastRunId: string | null;
@@ -48,53 +53,16 @@ export function tasksPanelScope(s: {
   return [s.lastRunId ?? "", s.tasksRunId ?? "", s.sessionId ?? "", s.transcriptGen].join("\u0001");
 }
 
-const TASKS_OPEN_KEY = "fused-render.claude.tasks-open";
-const TASKS_OPEN_EVENT = "fused-render:tasks-open";
-
-function readTasksOpen(): boolean {
-  try {
-    return typeof localStorage !== "undefined" && localStorage.getItem(TASKS_OPEN_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function writeTasksOpen(open: boolean): void {
-  try {
-    localStorage.setItem(TASKS_OPEN_KEY, open ? "1" : "0");
-  } catch {
-    /* private mode / quota: the preference just does not persist */
-  }
-}
-
-/** The panel's open bit: a GLOBAL preference, remembered across runs, sessions,
- *  new chats, panes and reloads (localStorage, synced live to other panes and
- *  tabs). Remembered "open" never carries an EMPTY "Nothing running." strip into a later run or chat: with no tasks it shows only when the
- *  user opened it (head click or `/tasks`) in this very `scope`
- *  (`tasksPanelScope`). Derived, so no effect races. */
-export function useTasksOpen(scope: string, hasTasks: boolean): [boolean, () => void] {
-  const [pref, setPref] = useState<boolean>(readTasksOpen);
-  const [toggledIn, setToggledIn] = useState<string | null>(null);
-  useEffect(() => {
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === TASKS_OPEN_KEY) setPref(e.newValue === "1");
-    };
-    const onLocal = (e: Event) => setPref(Boolean((e as CustomEvent<boolean>).detail));
-    window.addEventListener("storage", onStorage);
-    window.addEventListener(TASKS_OPEN_EVENT, onLocal);
-    return () => {
-      window.removeEventListener("storage", onStorage);
-      window.removeEventListener(TASKS_OPEN_EVENT, onLocal);
-    };
-  }, []);
-  const open = pref && (hasTasks || toggledIn === scope);
+/** The panel's open bit, PER `scope` and in memory only: collapsed by default in
+ *  every run and conversation, toggled by the head and `/tasks`. There is no
+ *  remembered preference — a strip someone opened once must not come back open
+ *  (and tall) in the next run. */
+export function useTasksOpen(scope: string): [boolean, () => void] {
+  const [openIn, setOpenIn] = useState<Readonly<Record<string, boolean>>>({});
+  const open = !!openIn[scope];
   const toggle = useCallback(() => {
-    const next = !open;
-    setPref(next);
-    setToggledIn(scope);
-    writeTasksOpen(next);
-    window.dispatchEvent(new CustomEvent(TASKS_OPEN_EVENT, { detail: next }));
-  }, [open, scope]);
+    setOpenIn((m) => ({ ...m, [scope]: !m[scope] }));
+  }, [scope]);
   return [open, toggle];
 }
 
@@ -170,15 +138,17 @@ export function TasksPanel({ tasks, runId, sessionId = null, open, onToggle, par
     pollSeq.current.clear();
   }, [runId, sessionId]);
 
-  // THE ELAPSED CLOCK TICKS ONLY WHILE SOMETHING IS LIVE AND THE ROWS SHOW: a
-  // collapsed strip says no times, and an ended task's time is fixed.
+  // THE ELAPSED CLOCK TICKS ONLY WHILE A TIME IS ON SHOW: the rows' when open,
+  // and the one task's on the collapsed line. An ended task's time is fixed.
   const anyLive = tasks.some((t) => isLive(t.status));
+  const headline = tasksHeadline(tasks);
+  const oneLive = !!headline.one && isLive(headline.one.status);
   const [, tick] = useState(0);
   useEffect(() => {
-    if (!open || !anyLive) return;
+    if (!anyLive || !(open || oneLive)) return;
     const timer = window.setInterval(() => tick((n) => n + 1), 1000);
     return () => window.clearInterval(timer);
-  }, [open, anyLive]);
+  }, [open, anyLive, oneLive]);
 
   const nowMs = now();
 
@@ -307,16 +277,46 @@ export function TasksPanel({ tasks, runId, sessionId = null, open, onToggle, par
       return next;
     });
 
-  const summary = summarizeTasks(tasks);
-  if (!open && !summary) return null;
+  if (!open && !headline.title) return null;
   const rows = sortTasks(tasks).filter((t) => isActive(t.status));
+  const stoppable = runId ? rows.filter((t) => isLive(t.status)) : [];
+  const headElapsed = headline.one ? elapsedLabel(headline.one, nowMs) : "";
+  const lead = headline.mono ? RUNNING_LEAD : "";
 
   return (
     <section className={cn("chat-tasks", open && "is-open")} aria-label="Agents & shells">
-      <button type="button" className="chat-tasks-head" aria-expanded={open} onClick={onToggle}>
-        <ChevronRight className="chat-tasks-chev" size={14} aria-hidden="true" />
-        {summary ? <span className="chat-tasks-summary">{summary}</span> : null}
-      </button>
+      <div className="chat-tasks-bar">
+        <button type="button" className="chat-tasks-head" aria-expanded={open} onClick={onToggle}>
+          <ChevronRight className="chat-tasks-chev" size={14} aria-hidden="true" />
+          {headline.title ? (
+            <>
+              {headline.allShells ? <Terminal className="chat-tasks-ico" size={14} aria-hidden="true" /> : <Bot className="chat-tasks-ico" size={14} aria-hidden="true" />}
+              <span className="chat-tasks-headline">
+                {lead ? (
+                  <>
+                    {lead}
+                    <code className="chat-tasks-cmd">{headline.title.slice(RUNNING_LEAD.length)}</code>
+                  </>
+                ) : (
+                  headline.title
+                )}
+              </span>
+              {headline.detail ? <span className="chat-tasks-detail">{headline.detail}</span> : null}
+              {headElapsed ? <span className="chat-tasks-elapsed">{headElapsed}</span> : null}
+            </>
+          ) : null}
+        </button>
+        {stoppable.length ? (
+          <button
+            type="button"
+            className="chat-tasks-stopall"
+            disabled={stoppable.every((t) => stopping[t.id]?.phase === "pending")}
+            onClick={() => stoppable.forEach((t) => stop(t.id))}
+          >
+            Stop all
+          </button>
+        ) : null}
+      </div>
       {open ? (
         <>
         {rows.length ? (

@@ -387,6 +387,10 @@ export interface NoticeSegment extends SegmentClock {
   text: string;
   /** From the row, may be "". */
   status: string;
+  /** The background task this notice reports (absent on old transcripts). */
+  task_id?: string;
+  tool_use_id?: string;
+  source?: "task" | "compact";
 }
 /** Unknown kinds render as text (T:15630-15635). */
 export type Segment = TextSegment | ThinkingSegment | ToolSegment | NoticeSegment;

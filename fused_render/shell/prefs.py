@@ -492,6 +492,13 @@ def project_queue_enabled() -> bool:
     return read_prefs().get("project_queue_enabled") is True
 
 
+def chat_autofold_enabled() -> bool:
+    """Whether opening a chat folds every reply except the newest three
+    (default ON — only a stored `false` is off). Off: nothing folds on its own;
+    manual fold toggles still work."""
+    return read_prefs().get("chat_autofold_enabled") is not False
+
+
 def chat_recap_enabled() -> bool:
     """Whether the in-chat recap fold ("while you were away" and on open, in the
     chat and the Tasks peek) is shown (default ON — only a stored `false` is
@@ -1302,6 +1309,9 @@ def _prefs_response() -> dict:
         # Whether the in-chat recap fold is shown (default on,
         # `chat_recap_enabled`). Does not touch Tasks titles.
         "chat_recap": {"enabled": chat_recap_enabled()},
+        # Fold all but the newest 3 replies when a chat opens (default on,
+        # `chat_autofold_enabled`).
+        "chat_autofold": {"enabled": chat_autofold_enabled()},
         # Breakout side chats (opt-in beta, `breakout_enabled`).
         "breakout": {"enabled": breakout_enabled()},
         # Experts (experimental, `experts_enabled`; env can force it).
@@ -1667,6 +1677,13 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                 return JSONResponse({"error": "'chat_recap_enabled' must be a boolean"},
                                     status_code=400)
             prefs["chat_recap_enabled"] = value
+            changed = True
+        if "chat_autofold_enabled" in body:
+            value = body.get("chat_autofold_enabled")
+            if not isinstance(value, bool):
+                return JSONResponse({"error": "'chat_autofold_enabled' must be a boolean"},
+                                    status_code=400)
+            prefs["chat_autofold_enabled"] = value
             changed = True
         if "breakout_enabled" in body:
             value = body.get("breakout_enabled")

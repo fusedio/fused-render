@@ -267,7 +267,7 @@ test("delete in a chat with history stays", async () => {
   // The transcript really is on screen — without this the case below would pass
   // for the wrong reason (an empty chat that simply failed to navigate).
   expect(
-    byClass(r, "bubble").map((n) => String((n.props as { children?: unknown }).children)),
+    byClass(r, "bubble").map((n) => String((n.props as Record<string, unknown>)["data-raw"])),
   ).toContain("what is a ring buffer");
   await sendQueued(r, "now write it up");
   expect(inChat(r)).toBe(true);

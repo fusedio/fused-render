@@ -895,6 +895,7 @@ def test_history_renders_a_task_notification_as_a_notice_not_a_bubble(
         _t_user("run the tests in the background"),
         _t_assistant([{"type": "text", "text": "Started."}]),
         _t_user("<task-notification>\n<task-id>b1</task-id>\n"
+                "<tool-use-id>toolu_9</tool-use-id>\n"
                 "<status>completed</status>\n"
                 "<summary>Background command \"pytest -q\" completed"
                 "</summary>\n</task-notification>"),
@@ -905,6 +906,27 @@ def test_history_renders_a_task_notification_as_a_notice_not_a_bubble(
     assert [s["kind"] for s in turns[1]["segments"]] == ["text", "notice", "text"]
     assert turns[1]["segments"][1]["text"] == \
         'Background command "pytest -q" completed'
+    notice = turns[1]["segments"][1]
+    assert (notice["task_id"], notice["tool_use_id"], notice["source"]) == \
+        ("b1", "toolu_9", "task")
+
+
+def test_live_task_notification_carries_ids_and_source(agent, tmp_path):
+    row = _wake_row()
+    row.update(task_id="a1", tool_use_id="toolu_7")
+    data = _poll_rows(agent, tmp_path, [row])
+    seg = data["segments"][0]
+    assert (seg["task_id"], seg["tool_use_id"], seg["source"]) == \
+        ("a1", "toolu_7", "task")
+
+
+def test_live_compact_boundary_notice_is_sourced_compact(agent, tmp_path):
+    data = _poll_rows(agent, tmp_path, [
+        {"type": "system", "subtype": "compact_boundary",
+         "compact_metadata": {"pre_tokens": 100, "post_tokens": 10,
+                              "trigger": "auto"}}])
+    assert data["segments"][0]["kind"] == "notice"
+    assert data["segments"][0]["source"] == "compact"
 
 
 _SUMMARY = ("This session is being continued from a previous conversation "

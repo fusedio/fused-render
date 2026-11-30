@@ -189,11 +189,12 @@ import { shortTaskId } from "@shell/tasks-lib";
 import { AgentMark } from "@platform/ui/AgentMark";
 import { queueCaption } from "@platform/lib/queue";
 import { hasWhereTag, ownPlace, railScope } from "@shell/claude-rail/claude-rail-lib";
-import { AllowDeniedContext, TasksContext, TasksPanel, tasksPanelScope, useTasksOpen } from "./ui";
+import { AgentPeekContext, AllowDeniedContext, TasksContext, TasksPanel, tasksPanelScope, useTasksOpen } from "./ui";
 import { FilePreviewProvider } from "./ui/filePreview";
 import { DockRow } from "./ui/DockRow";
 import { QueuedStrip } from "./ui/QueuedStrip";
-import { agentModelLabel, statusLabel, summarizeTasks, taskIndex } from "./protocol/tasks";
+import { stripTasksFor } from "./protocol/exchanges";
+import { agentModelLabel, statusLabel, taskIndex } from "./protocol/tasks";
 import { recapAnchor } from "./protocol/recap";
 import {
   queueEnabled,
@@ -720,6 +721,19 @@ function ChatBody(props: ChatBodyProps) {
   // draws its own head (not compact, not a host's peek).
   const headUnified = !compact && !peek;
   const rootRef = useRef<HTMLDivElement | null>(null);
+  // Pause the chat's CSS animations while the page is hidden (see transcript.css).
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const apply = () => {
+      const el = rootRef.current;
+      if (!el) return;
+      if (document.hidden) el.setAttribute("data-hidden", "");
+      else el.removeAttribute("data-hidden");
+    };
+    document.addEventListener("visibilitychange", apply);
+    apply();
+    return () => document.removeEventListener("visibilitychange", apply);
+  }, []);
   const columnRef = useRef<HTMLDivElement | null>(null);
   const ownBox = useRef<HTMLTextAreaElement | null>(null);
   const boxRef = props.focusRef ?? ownBox;
@@ -2114,13 +2128,29 @@ function ChatBody(props: ChatBodyProps) {
 
   // ── the three pills ────────────────────────────────────────────────────────
   const defaults = useComposerDefaults(file, params, !!props.hostSeededSettings, state.backend);
+  // The peek is drawn by the shell's overlay (App's `BreakoutCards`), which an
+  // embed and the phone page do not mount: there the row opens its output
+  // inline, and a subagent card toggles its nested rows.
+  const peekAgent =
+    !props.breakout && !IS_EMBED && !isLanHost() && !props.compact
+      ? (t: TaskRecord) =>
+          void openAgentPeek({
+            sessionId: state.sessionId ?? "",
+            file: file ?? "",
+            toolUseId: t.tool_use_id,
+            title: t.description || "Agent",
+            subtitle: [t.subagent_type, agentModelLabel(t, defaults.model), statusLabel(t.status)]
+              .filter(Boolean)
+              .join(" · "),
+          })
+      : null;
   // AGENT PEEK feed: a floating peek of one of this chat's subagents reads the
   // Agent call's `children` out of these turns, so hand them over whenever they
   // (or the set of open peeks) change. Free when no peek is open.
   const peekCount = useAgentPeeks().length;
   useEffect(() => {
-    if (state.sessionId && hasAgentPeeks(state.sessionId)) publishPeekTurns(state.sessionId, state.turns);
-  }, [state.turns, state.sessionId, peekCount]);
+    if (state.sessionId && hasAgentPeeks(state.sessionId)) publishPeekTurns(state.sessionId, state.turns, tasksById);
+  }, [state.turns, state.sessionId, peekCount, tasksById]);
   // WHICH AGENT THIS CHAT IS ABOUT (docs/COPILOT_BACKEND.md D2/D18): the
   // conversation's own once the wire has said, else the pill's pick, else the
   // catalog's default — `useComposerDefaults` resolves exactly that. Every
@@ -4484,9 +4514,12 @@ function ChatBody(props: ChatBodyProps) {
   const onWorktreeReady = useCallback((isRepo: boolean) => {
     worktreeReady.current = isRepo;
   }, []);
+  // THE STRIP LISTS ONLY WHAT THE TRANSCRIPT DOESN'T: a task whose call the live
+  // row already draws as running is left out (one running indicator).
+  const stripTasks = useMemo(() => stripTasksFor(state.tasks, state.turns, state.status), [state.tasks, state.turns, state.status]);
   // THE TASKS PANEL'S OPEN BIT (SPEC T-5): collapsed by default, toggled by its
-  // own head and by `/tasks`, and remembered globally (`useTasksOpen`). An empty
-  // strip only shows in the run/conversation it was opened in (`tasksPanelScope`).
+  // own head and by `/tasks`, per run/conversation and in memory only
+  // (`useTasksOpen`, `tasksPanelScope`): a new scope starts collapsed.
   // The host's `onToggleTasks` still hears `/tasks`.
   const [tasksOpen, toggleTasksPanel] = useTasksOpen(
     tasksPanelScope({
@@ -4495,7 +4528,6 @@ function ChatBody(props: ChatBodyProps) {
       sessionId: state.sessionId,
       transcriptGen: state.transcriptGen,
     }),
-    !!summarizeTasks(state.tasks),
   );
   const hostToggleTasks = props.onToggleTasks;
   const onToggleTasks = useCallback(() => {
@@ -6628,8 +6660,10 @@ function ChatBody(props: ChatBodyProps) {
               </>
             ) : null}
             <TasksContext.Provider value={tasksById}>
+            <AgentPeekContext.Provider value={peekAgent}>
             <AllowDeniedContext.Provider value={allowDenied}>
             <Transcript
+              showLineStop={compact}
               followRef={transcriptFollow}
               onOpenCardVisible={setOpenCardVisible}
               jumpRef={jumpToCard}
@@ -6709,6 +6743,7 @@ function ChatBody(props: ChatBodyProps) {
               }
             />
             </AllowDeniedContext.Provider>
+            </AgentPeekContext.Provider>
             </TasksContext.Provider>
             {/* THE RUN'S BACKGROUND TASKS (SPEC T-5), between the transcript and
                 the box: one line until opened. Not in the compact cut — a tile
@@ -6716,9 +6751,9 @@ function ChatBody(props: ChatBodyProps) {
             {!compact ? (
               <DockRow
                 tasks={
-                  agentCaps.bg_tasks && (summarizeTasks(state.tasks) || tasksOpen) ? (
+                  agentCaps.bg_tasks && stripTasks.length ? (
                     <TasksPanel
-                      tasks={state.tasks}
+                      tasks={stripTasks}
                       runId={state.tasksRunId}
                       sessionId={state.sessionId ?? null}
                       open={tasksOpen}
@@ -6727,20 +6762,7 @@ function ChatBody(props: ChatBodyProps) {
                       // The peek is drawn by the shell's overlay (App's
                       // `BreakoutCards`), which an embed and the phone page
                       // do not mount: there the row opens its output inline.
-                      {...(!props.breakout && !IS_EMBED && !isLanHost()
-                        ? {
-                            onPeekAgent: (t: TaskRecord) =>
-                              void openAgentPeek({
-                                sessionId: state.sessionId ?? "",
-                                file: file ?? "",
-                                toolUseId: t.tool_use_id,
-                                title: t.description || "Agent",
-                                subtitle: [t.subagent_type, agentModelLabel(t, defaults.model), statusLabel(t.status)]
-                                  .filter(Boolean)
-                                  .join(" · "),
-                              }),
-                          }
-                        : {})}
+                      {...(peekAgent ? { onPeekAgent: peekAgent } : {})}
                     />
                   ) : null
                 }
