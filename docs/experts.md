@@ -455,6 +455,11 @@ last reply, or after Clear the last folded chat's, so the row keeps its place; o
     GET    /api/experts/{id}/package          the export plan (§17)
     POST   /api/experts/{id}/package {memory?, file_name?}
                                                   {"ok": true, "path"}: the `.fusedexpert` written into Downloads
+    GET    /api/experts/file/install?path=    what installing that `.fusedexpert` would make (§17); read-only
+    POST   /api/experts/file/install {path, memory?, mode?, target?, force?}
+                                                  {"ok": true, "id", "name", "updated"}: a new expert from the
+                                                  file, or (mode `update`) `target` updated in place
+    POST   /api/experts/file/upload?name=     body = the file's bytes; {"ok": true, "path"} in the downloads dir
     POST   /api/experts/{id}/seen             {"ok": true}; sets `seen` to now (the Learning tab opened)
     GET    /api/experts/{id}/memory           {"text"}
     GET    /api/experts/{id}/skills           {"skills": [{name, description, text, body}]}
@@ -576,7 +581,7 @@ That is the only one; `FUSED_RENDER_EXPERT_ORIGIN` (§4), `FUSED_EXPERT_UNATTEND
 - No enforced limit on the inbox or on `memory.md`, and no compaction by the app: the rule of about 200 lines is
   prompt text. A learning run reads transcripts as they are, so a
   long task costs a reader more (it is told to search, not read whole).
-- No clone or import of an expert (export: §17); skills are edited in its Settings (`ExpertSkillsSection.tsx`: add, edit, delete, each saved at once) or by asking the expert, not from the pane.
+- No clone of an expert (export and install from a file: §17); skills are edited in its Settings (`ExpertSkillsSection.tsx`: add, edit, delete, each saved at once) or by asking the expert, not from the pane.
 - Only Claude and Copilot run an expert or get its tools in a task (§3 "Which agent", §4); plain breakouts
   get none. A task's breakout runs on the expert's agent, which need not be the task's.
 
@@ -732,7 +737,7 @@ docs/bots.md §12, and the tool definitions, the listing and the calls are the s
 - Not there: a tag on the task row saying which expert started it (the Tasks page shows it as any task), seeing
   or touching tasks it did not start, delete and erase, a wake-up of a closed main chat when a task ends.
 
-## 17. Export
+## 17. Export and install
 
 **Export expert…** in the `≡` menu writes the expert as one `.fusedexpert` file into Downloads
 (`experts/package.py`, `dialogs/ExportExpert.tsx`), the way **Export bot…** writes a `.fusedbot`. The file is
@@ -759,7 +764,47 @@ Index: `{fused_expert_file: 1, name, about, exported_at, memory, origin: {expert
   `text_problem` blocks Export, `memory_text_problem` only while memory is ticked; `write` checks again (400).
 - `file_name` is cut to a bare name ending `.fusedexpert`; the default is the name's slug. A taken name gets
   ` (2)`; nothing is overwritten.
-- Not there: opening or importing a `.fusedexpert` (no install page, no drop on the Bots page).
+
+**Installing one** (`experts/expertfile.py`, `experts/file_routes.py`, `apps/bots/file/ExpertFilePage.tsx`) is
+the `.fusedbot` flow, slimmer. A `.fusedexpert` opened anywhere (a double-click, a click in a listing; the
+`fusedexpert` template and `shell/App.tsx isExpertFileInstallView`) shows its install page; one dropped on the
+Bots page is uploaded first (`POST …/file/upload`, 8 MiB cap, refused unless the probe reads it) and then opened
+the same way. The page lists the name, what it knows, the subject, every skill and whether memory is in the
+file; **Install expert** makes a new expert and opens it. Nothing is installed by a drop alone.
+
+- Mode `new` makes an expert through `store.create`: a fresh id and home, no folder, the file's
+  name, about, face and subject, and its agent moved to one that is switched on (`store.run_backend`). A taken
+  name gets a number ("Canvas 2", the probe's `install_name`).
+- **Already here** (the `.fusedbot` contract, docs/bots.md §17). The package's lineage is its index's
+  `origin.expert_id`; an install records it with a digest in the home's private `.expert/origin.json`
+  (`{expert_id, public_sha, exported_at}`). The probe's `expert` block is `{state, existing: {id, name, face},
+  edited_here}`: the match is the expert with that id, else the first by name installed from that lineage
+  (`_find_match`). `_digest` covers what an update replaces (about, face, subject, each skill file's hash; not
+  the name, agent or folder): `same` when the expert's equals the package's, else `diverged` when the expert no
+  longer equals its recorded digest (edited here, or it has learned), else `update`. The page then shows
+  "Already here as …" with **Update it** / **Install as a new expert** (default: update for `same` and
+  `update`, new for `diverged`).
+- Mode `update` (`target` must be the matched expert) replaces about, face, the charter's subject and the whole
+  skills folder (built beside the old one and swapped in), commits "Updated from <file>" and restamps the
+  origin. The name follows the file's unless another expert holds it. Id, folder, agent, chats, inbox and
+  learning stay; memory is replaced only when ticked (off by default for an update). What was replaced stays in
+  the home's history.
+- An update of an expert that has a turn open or is learning answers 409 `{error, busy: true}`, and the page
+  offers **Stop it and update**: the same POST with `force`, which ends every session in the home (idle ones
+  too) and the learning run, as deleting the expert does (`expertfile._stop`), waits up to 20 s for them to be
+  gone, then updates. A reply being written is cut off; a stopped learning run is not landed, so its notes
+  wait in the inbox for the next run.
+- The file is untrusted. Only the members the export writes are accepted (`expert.json`, `subject.md`,
+  `memory.md`, `skills/<name>/<file>`); any other path, a dot-name in a skill path, a skill without a SKILL.md
+  or two paths that differ only by case refuse the whole file. Every member is read and checked against its
+  declared size and hash before the home is created, under the export's 1 MiB cap. `.claude/settings.json`
+  is the home's own, never the file's.
+- Memory comes only when the page's "Include what it remembers" is ticked (on by default when the file has
+  it). Skills and memory are committed as "Installed from <file>".
+- With the switch off the routes answer the unknown-path 404 like every `/api/experts` route, and the page
+  says experts are switched off.
+- Not there: a merge of skills on update (the folder is replaced), a dedup of a repeated new install (the
+  page pins its first submit).
 
 ## 18. The app door: `fused.bots` reaches an expert
 

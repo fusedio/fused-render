@@ -138,6 +138,7 @@ export function AppsPanel({ folder }: { folder: string | null }) {
     if (!file) return;
     // A bot package is not an app: it installs a bot (and its apps) from its own page, reached by a drop on the Bots page.
     if (/\.fusedbot$/i.test(file.name)) { showBanner("That is a bot package. Drop it on the Bots page, not the apps panel."); return; }
+    if (/\.fusedexpert$/i.test(file.name)) { showBanner("That is an expert package. Drop it on the Bots page, not the apps panel."); return; }
     if (!/\.(zip|fused)$/i.test(file.name)) { showBanner(`${file.name}: upload a .zip of the app folder or a .fused export.`); return; }
     if (file.size > UPLOAD_MAX) { showBanner(`${file.name} is ${(file.size / 1048576).toFixed(0)} MB; app uploads are limited to 64 MB.`); return; }
     setBusy(true);
@@ -157,7 +158,7 @@ export function AppsPanel({ folder }: { folder: string | null }) {
   const onDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault(); setDrag(false);
     const f = e.dataTransfer?.files?.[0];
-    if (dropOk() || (f && /\.fusedbot$/i.test(f.name))) void uploadApp(f);
+    if (dropOk() || (f && /\.fused(bot|expert)$/i.test(f.name))) void uploadApp(f);
   };
 
   const under = root ? ` under ${root}` : "";
