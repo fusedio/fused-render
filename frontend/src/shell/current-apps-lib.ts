@@ -51,6 +51,12 @@ export interface CurrentApp {
    *  URL (api.appIconUrl), or null — the glyph slot falls back to the generic
    *  mark. app-icon-src.isRasterIconUrl tells the two apart for the clip. */
   iconUrl: string | null;
+  /** When it was last USED (epoch seconds): the later of the last open
+   *  (`opened_at`, current_apps `mark_opened`) and the newest task activity
+   *  under it (`active_at`), else when it was added. Null when none is known.
+   *  Optional: only the new tab's page reads it (its lists are recents; the
+   *  sidebar keeps the server's order). */
+  at?: number | null;
 }
 
 /** Is `project` this app's folder or somewhere inside it — the scope test the
@@ -77,6 +83,13 @@ export function isUnderDir(project: string, dir: string): boolean {
 // for sorting, so it is not a clock an open can be compared against (Bugbot
 // ×2, 2026-09-07). The only client-side input is `clearedHere`: the rows the
 // user opened in THIS window ahead of the refetch, so the dot dies on the click.
+
+/** When a desk row was last used: its last open or its newest task activity,
+ *  whichever is later; a row with neither falls back to when it was added. */
+export function lastUsed(e: Pick<CurrentAppEntry, "opened_at" | "active_at" | "added_at">): number | null {
+  const used = Math.max(e.opened_at ?? 0, e.active_at ?? 0);
+  return used > 0 ? used : (e.added_at ?? null);
+}
 
 /** The store's rows as sidebar rows, in the order the server answers (by
  *  recency — see below), with the running dot read off the projects of the tasks currently
@@ -106,6 +119,7 @@ export function currentApps(
     queued: waiting.filter((p) => isUnderDir(p, e.path)).length,
     unread: Boolean(e.unread) && !clearedHere.has(e.path),
     iconUrl: e.icon ? iconUrlFor(e.icon, e.icon_mtime) : null,
+    at: lastUsed(e),
   }));
 }
 

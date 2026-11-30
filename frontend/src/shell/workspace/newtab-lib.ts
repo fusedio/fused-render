@@ -1,0 +1,206 @@
+// A NEW TAB'S PAGE, the pure half (SPEC §56 WS-44, D1516; NewTab.tsx is the
+// React half): what the page draws while its box is EMPTY — the sections by
+// kind (Projects, Canvases, Favourites, Recent files), each row's shape, and
+// the one keyboard order the quick links and rows are walked in.
+//
+// DOM-FREE AT IMPORT, so bun can test it: the caller resolves what needs the
+// router or the stores (a bookmark's fs path, a canvas's environment label,
+// a row's href) and hands in plain values.
+
+import { tabKind, type TabKind } from "./workspace-lib";
+
+/** At most this many rows per section (owner, 2026-11-30). */
+export const NEW_TAB_SECTION_MAX = 5;
+
+/** A row's glyph: the strip's kind icon (an app's own icon file when it has
+ *  one), or a favourite's own emoji. */
+export type NewTabIcon = { kind: TabKind; src: string | null } | { emoji: string };
+
+export interface NewTabRow {
+  /** Unique on the page: the section's id, then the item's own key. */
+  key: string;
+  name: string;
+  /** Where it lives, dim after the name ("" when there is nothing to say):
+   *  a folder spelled with `~`, or a canvas's environment. */
+  location: string;
+  href: string;
+  /** Epoch SECONDS of the clock the section is ordered by, or null when the
+   *  kind records none (the row then shows no time). */
+  at: number | null;
+  icon: NewTabIcon;
+  /** A favourite: armed before it opens, as the sidebar's row arms it. */
+  bookmark?: { id: string; url: string };
+  /** A project or canvas: its folder, told to the desk as opened when the
+   *  row opens (as the sidebar's row does), which is what keeps this list a
+   *  list of recents. */
+  deskPath?: string;
+}
+
+export type NewTabSectionId = "projects" | "canvases" | "favourites" | "recent";
+
+export interface NewTabSection {
+  id: NewTabSectionId;
+  title: string;
+  /** The kind's own page, for the header's "All" — only where one exists. */
+  all: string | null;
+  rows: NewTabRow[];
+}
+
+/** One row of the sidebar's desk (Projects + Canvases), as the page needs it. */
+export interface NewTabDeskItem {
+  path: string;
+  name: string;
+  href: string;
+  iconUrl: string | null;
+  /** When it was last used (epoch seconds; current-apps-lib `lastUsed`), or
+   *  null. Projects and Canvases are listed newest first on it. */
+  at: number | null;
+  exists: boolean;
+  /** A canvas clone: its environment's label ("Unstable", "Fused hosted"). */
+  canvas: { envLabel: string } | null;
+}
+
+export interface NewTabFavourite {
+  id: string;
+  name: string;
+  url: string;
+  icon?: string;
+  /** The file or folder an explorer bookmark names, else null. */
+  fsPath: string | null;
+  /** A canvas bookmark's environment label, else null. */
+  envLabel: string | null;
+  missing: boolean;
+}
+
+export interface NewTabRecent {
+  url: string;
+  fsPath: string;
+  title?: string;
+  /** ISO time of the last open (the recents store's own). */
+  openedAt: string;
+}
+
+export interface NewTabInput {
+  home: string;
+  canvasesOn: boolean;
+  /** The desk in the sidebar's order (the server's, by recency). */
+  desk: readonly NewTabDeskItem[];
+  /** The bookmarks in the sidebar's order. */
+  favourites: readonly NewTabFavourite[];
+  /** The recent files, newest first. */
+  recents: readonly NewTabRecent[];
+}
+
+/** `~` for the home folder, as the sidebar spells a path. */
+export function homeRelative(fsPath: string, home: string): string {
+  if (home && (fsPath === home || fsPath.startsWith(home + "/"))) return "~" + fsPath.slice(home.length);
+  return fsPath;
+}
+
+function lastSegment(fsPath: string): string {
+  const parts = fsPath.split("/").filter((s) => s.length > 0);
+  return parts.length ? parts[parts.length - 1] : fsPath;
+}
+
+/** The folder `fsPath` sits in, `~`-spelled — the row's location (its own
+ *  name is already the row's name). "" for a root. */
+export function parentLocation(fsPath: string, home: string): string {
+  const trimmed = fsPath.replace(/\/+$/, "");
+  const cut = trimmed.lastIndexOf("/");
+  if (cut <= 0) return cut === 0 && trimmed.length > 1 ? "/" : "";
+  return homeRelative(trimmed.slice(0, cut), home);
+}
+
+function isoSeconds(iso: string): number | null {
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms / 1000 : null;
+}
+
+/** The page's sections, in their fixed order; a section with nothing to show
+ *  is left out, and each holds at most NEW_TAB_SECTION_MAX rows. */
+export function newTabSections(input: NewTabInput): NewTabSection[] {
+  const { home } = input;
+  // RECENTS: newest use first (a row no clock is known for goes last); the
+  // sort is stable, so equal clocks keep the sidebar's order.
+  const byUse = [...input.desk].sort((a, b) => (b.at ?? -1) - (a.at ?? -1));
+  const projects: NewTabRow[] = byUse
+    .filter((d) => d.canvas === null && d.exists)
+    .map((d) => ({
+      key: "projects:" + d.path,
+      name: d.name,
+      location: parentLocation(d.path, home),
+      href: d.href,
+      at: d.at,
+      icon: { kind: "app", src: d.iconUrl },
+      deskPath: d.path,
+    }));
+  const canvases: NewTabRow[] = input.canvasesOn
+    ? byUse
+        .filter((d) => d.canvas !== null)
+        .map((d) => ({
+          key: "canvases:" + d.path,
+          name: d.name,
+          location: d.canvas?.envLabel ?? "",
+          href: d.href,
+          at: d.at,
+          icon: { kind: "canvas", src: null },
+          deskPath: d.path,
+        }))
+    : [];
+  const favourites: NewTabRow[] = input.favourites
+    .filter((b) => !b.missing)
+    .map((b) => ({
+      key: "favourites:" + b.id,
+      name: b.name,
+      location: b.fsPath ? parentLocation(b.fsPath, home) : (b.envLabel ?? ""),
+      href: b.url,
+      at: null,
+      icon: b.icon ? { emoji: b.icon } : { kind: tabKind(b.url), src: null },
+      bookmark: { id: b.id, url: b.url },
+    }));
+  const recent: NewTabRow[] = input.recents.map((r) => ({
+    key: "recent:" + r.fsPath,
+    name: r.title || lastSegment(r.fsPath),
+    location: parentLocation(r.fsPath, home),
+    href: r.url,
+    at: isoSeconds(r.openedAt),
+    icon: { kind: tabKind(r.url), src: null },
+  }));
+  const all: NewTabSection[] = [
+    { id: "projects", title: "Projects", all: null, rows: projects },
+    { id: "canvases", title: "Canvases", all: "/canvases", rows: canvases },
+    { id: "favourites", title: "Favourites", all: null, rows: favourites },
+    { id: "recent", title: "Recent files", all: "/explorer?tab=recents", rows: recent },
+  ];
+  return all
+    .map((s) => ({ ...s, rows: s.rows.slice(0, NEW_TAB_SECTION_MAX) }))
+    .filter((s) => s.rows.length > 0);
+}
+
+/** The key of a section header's "All" link in the keyboard order. */
+export function allLinkKey(id: NewTabSectionId): string {
+  return "all:" + id;
+}
+
+/** THE ONE LIST the arrows walk, in reading order: the quick links, then each
+ *  section's "All" (where it has one) and its rows. */
+export function newTabOrder(links: readonly string[], sections: readonly NewTabSection[]): string[] {
+  const out = [...links];
+  for (const s of sections) {
+    if (s.all) out.push(allLinkKey(s.id));
+    for (const r of s.rows) out.push(r.key);
+  }
+  return out;
+}
+
+/** One arrow step from `cur` (null: the box) through `order`. Down from the
+ *  box is the first item; up from the first is the box (null); down from the
+ *  last stays on it. An unknown `cur` (its row went) restarts at the top. */
+export function stepNewTab(order: readonly string[], cur: string | null, dir: 1 | -1): string | null {
+  if (!order.length) return null;
+  const i = cur === null ? -1 : order.indexOf(cur);
+  if (i === -1) return dir === 1 ? order[0] : null;
+  const next = i + dir;
+  if (next < 0) return null;
+  return order[Math.min(next, order.length - 1)];
+}
