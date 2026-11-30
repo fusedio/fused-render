@@ -65,6 +65,9 @@ export interface TurnProps {
   turn: TurnRow;
   /** The turn a `?msg=` link addressed — a halo that fades (T:1699-1713). */
   anchored?: boolean;
+  /** The agent peek: no avatar and no avatar lane; rows sit flush with the
+   *  column. */
+  bare?: boolean;
   /** "What was sent": the raw outgoing text, wire blocks and all (T:10970).
    *  Offered only when the turn actually carries one, and reached through the
    *  RECEIPT LINE itself wherever the turn has one (R4-1) — see below. */
@@ -124,6 +127,7 @@ export interface TurnProps {
 export const Turn = memo(function Turn({
   turn,
   anchored,
+  bare,
   onShowSent,
   onOpenShot,
   paneNoun,
@@ -373,7 +377,7 @@ export const Turn = memo(function Turn({
       </>
     );
   }
-  const showAvatar = !plan || plan.showAvatar;
+  const showAvatar = !bare && (!plan || plan.showAvatar);
   const foldRow = plan?.fold ? (
     <FoldRow
       label={plan.fold.label}
@@ -391,6 +395,7 @@ export const Turn = memo(function Turn({
           "assistant",
           anchored && "is-anchored",
           !showAvatar && "no-avatar",
+          bare && "is-bare",
           showAvatar && plan?.lead?.kind === "alone" && "avatar-alone",
           ...pickRootProps(pick).cls,
         )}

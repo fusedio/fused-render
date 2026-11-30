@@ -426,6 +426,14 @@
 .chat-root .turn.assistant.no-avatar .body {
   margin-left: var(--c-turn-lane);
 }
+/* THE AGENT PEEK (`bare`): no avatar, so no lane either; rows sit flush with
+   the column, under the prompt's left edge. */
+.chat-root .turn.assistant.is-bare .body {
+  margin-left: 0;
+}
+.chat-root .turn.assistant.is-bare > .body > .agent-card-wrap {
+  margin-left: 0;
+}
 .chat-root .chat-tailpin > .turn.working {
   margin-left: var(--c-turn-lane);
 }

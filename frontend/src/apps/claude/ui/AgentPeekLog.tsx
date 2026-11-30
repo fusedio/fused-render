@@ -78,7 +78,7 @@ function PeekLog({ seg }: { seg: ToolSegment }) {
           t.role === "user" ? (
             <PeekPrompt key={t.key} id={seg.id} text={t.text} />
           ) : (
-            t.segments?.length || t.streaming ? <Turn key={t.key} turn={t} /> : null
+            t.segments?.length || t.streaming ? <Turn key={t.key} turn={t} bare /> : null
           ),
         )}
       </div>
