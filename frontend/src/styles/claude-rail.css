@@ -350,29 +350,34 @@
   appearance: none;
   border: 0;
   background: none;
-  color: var(--fg-muted);
+  color: var(--fg);
   font: inherit;
   cursor: pointer;
 }
+/* PLAIN WORDS, NO CHIP (Akshil, 2026-11-30: "remove the bg circle, choose
+   some other style, it should be subtle but readable", "add a bit of
+   spacing"): the number in the rail's own ink a step back, the plus a step
+   further and a hair apart from it. The other tabs' item is faded with its
+   section (`.is-off`), so the ink starts from `--fg`, not the muted one —
+   half of muted was past reading. */
 .claude-rail-more-count {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 3px;
-  box-sizing: border-box;
-  border-radius: 10px;
-  background: rgba(var(--tint), 0.08);
-  font-size: 10.5px;
+  gap: 2px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
+  opacity: 0.78;
 }
-.claude-rail-more:hover,
-.claude-rail-more.is-open {
-  color: var(--fg);
+.claude-rail-more-plus {
+  font-weight: 500;
+  opacity: 0.7;
+}
+.claude-rail-more:hover .claude-rail-more-count,
+.claude-rail-more.is-open .claude-rail-more-count {
+  opacity: 1;
 }
 /* THE FAVOURITES (ClaudeRail `favs`; owner, 2026-11-03): the rail's last
    section, under the git seats and a tight hairline of its own. The ring

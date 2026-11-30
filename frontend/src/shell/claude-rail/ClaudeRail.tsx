@@ -3755,7 +3755,8 @@ export function ClaudeRail({
         >
           <>
             <span className="claude-rail-more-count" aria-hidden="true">
-              {moreLabel(hidden)}
+              {moreLabel(hidden).slice(0, -1)}
+              <span className="claude-rail-more-plus">+</span>
             </span>
             {pinMark(up && tasksCard.held)}
           </>
@@ -3966,10 +3967,15 @@ export function ClaudeRail({
   // `renderRowHint`), a door says its name in that same panel — and dims the
   // window its press would replace (`win`), or none for a door that replaces
   // no window (the expand button).
+  // …AND ALWAYS THAT ROW, WINDOW OPEN OR NOT (Akshil, 2026-11-30: "fix
+  // tooltip style for all non task things, make it similar to task tooltip
+  // css, it should be consistent"): beside the open panel, and wherever a
+  // door has no card to show, it said its name in the app's small tooltip
+  // while the ring beside it said its row. One panel for every item now.
   const doorHint = (words: string, cardIsCaption: boolean, win: "a" | "b" | "none" = "a") => ({
     "data-hint": cardIsCaption ? "" : words,
     "data-hint-side": "left",
-    ...(railQuiet && !cardIsCaption
+    ...(!cardIsCaption
       ? { "data-hint-row": "", "data-hint-title": words, "data-hint-window": driven && win === "a" ? "none" : win }
       : {}),
   });
@@ -5076,7 +5082,9 @@ export function ClaudeRail({
                       data-hint={hovers ? "" : name}
                       data-hint-title={name}
                       data-hint-side="left"
-                      {...(railQuiet && !hovers
+                      // The rings' row whenever the face says its name
+                      // (2026-11-30: one tooltip style on the rail).
+                      {...(!hovers
                         ? { "data-hint-row": "", "data-hint-window": freePins && botPinIds.includes(b.id) ? "none" : "b" }
                         : {})}
                       {...(card

@@ -1186,7 +1186,9 @@ describe("ClaudeRail on an open file (owner, 2026-11-16)", () => {
     const there = [1, 2, 3].map((i) => chat(`t${i}`, { target: OTHER, project: OTHER, happened_at: 500 - i, last_active: 500 - i }));
     const place = { kind: "folder", dir: DIR } as const;
     const mores = (r: ReactTestRenderer) =>
-      r.root.findAll((n) => typeof n.type === "string" && typeof n.props["data-rail-more"] === "string").map((n) => [n.props["data-rail-more"], n.findByProps({ className: "claude-rail-more-count" }).children.join("")]);
+      r.root.findAll((n) => typeof n.type === "string" && typeof n.props["data-rail-more"] === "string").map((n) => [n.props["data-rail-more"], textOf(n.findByProps({ className: "claude-rail-more-count" }))]);
+    const textOf = (n: { children: unknown[] }): string =>
+      n.children.map((c) => (typeof c === "string" ? c : textOf(c as { children: unknown[] }))).join("");
     // Off a workspace: the whole list, no count item.
     const page = await mountRail({ paneOpen: false, chats: [...here, ...there], place });
     expect(seatKeys(page).length).toBe(5);
