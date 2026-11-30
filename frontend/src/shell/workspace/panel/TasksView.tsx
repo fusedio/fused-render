@@ -2,8 +2,9 @@
 // draws it (`Scheduled inCard` in a `CardPeekContext`, TasksPeek.tsx) without
 // the card chassis. A task's press opens its chat as a PEEK: beside the list
 // when the panel is wide enough (the list stays live), else in the list's
-// place with a Back (the list kept mounted, hidden and inert, as the card
-// does). The peeked key is the host URL's (`_right=tasks:<key>`), so Back
+// place (the list kept mounted, hidden and inert, as the card does) with a ×
+// that hides the panel; the rail's Tasks door brings the list back. The
+// peeked key is the host URL's (`_right=tasks:<key>`), so browser Back
 // closes it and a reload keeps it.
 //
 // DUPLICATED FROM TasksPeek, the minimum: the chat block and the `pending:`
@@ -160,14 +161,16 @@ export function TasksView({ peek, projects = null, onPeek, onHide, onNavigate }:
     <TaskHead
       key="chat"
       className="ws-panel-head"
-      // ONE CORNER CONTROL, and it closes the TASK (owner, 2026-11-28: no ←
-      // in the panel): narrow, the × gives the panel back to the list, whose
-      // own × hides the panel; wide, the list beside it has that ×, so this
-      // one wears the collapse glyph — a × twice would read as one.
+      // ONE CORNER CONTROL (owner, 2026-11-28: no ← in the panel). Narrow,
+      // the chat fills the panel and its × hides the PANEL, as every panel
+      // chat's does (owner, 2026-11-30; the rail's lit Tasks door is the way
+      // back to the list). Wide, the list beside it has that ×, so this one
+      // closes the TASK and wears the collapse glyph — a × twice would read
+      // as one.
       lead={
         split
           ? { kind: "collapse" as const, label: "Close the task panel", hint: "Close", onPress: () => onPeek(null, "push") }
-          : { kind: "close" as const, label: "Back to tasks", hint: "Back to tasks", onPress: () => onPeek(null, "push") }
+          : hideLead
       }
       task={task}
       // THE TASKS PAGE'S OWN HEAD (TaskPeek): two lines, the star in its

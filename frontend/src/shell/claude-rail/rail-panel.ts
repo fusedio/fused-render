@@ -24,7 +24,7 @@ export type RailPanelShows =
   | { kind: "none" }
   /** `projects`: the seeded Tasks a count item opened (tasks-peek-store
    *  `TasksSeed`) — that item's view, not the Tasks door's. */
-  | { kind: "tasks"; projects?: readonly string[] }
+  | { kind: "tasks"; projects?: readonly string[]; peek?: boolean }
   | { kind: "bots" }
   | { kind: "git" }
   | { kind: "mode"; mode: string }
@@ -80,4 +80,11 @@ export function panelShowsTasks(shows: RailPanelShows, projects?: readonly strin
   const a = shows.projects ?? [];
   const b = projects ?? [];
   return a.length === b.length && a.every((p, i) => p === b[i]);
+}
+
+/** Does the panel's Tasks view have a task's chat open (`peek`)? Then a
+ *  press on the door already lit for it is not "the same view again": it
+ *  takes the panel back to the list (owner, 2026-11-30). */
+export function panelPeeksTask(shows: RailPanelShows): boolean {
+  return shows.kind === "tasks" && !!shows.peek;
 }
