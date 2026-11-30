@@ -27,3 +27,13 @@ describe("tool / streak row label", () => {
     expect(transcript).toContain(".chat-root .toolrow > .row-chev,");
   });
 });
+
+describe("working line shares the tool-row grid", () => {
+  test("no top margin, 16px mark, right padding for the chevron cell", () => {
+    expect(block(transcript, ".chat-root .turn.working {")).toContain("margin-top: 0;");
+    const ico = block(transcript, ".chat-root .turn.working .row-ico svg");
+    expect(ico).toContain("width: 16px;");
+    expect(ico).toContain("height: 16px;");
+    expect(block(transcript, ".chat-root .turn.working .meta {")).toContain("padding-inline-end: 18px;");
+  });
+});

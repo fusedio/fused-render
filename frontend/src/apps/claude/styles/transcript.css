@@ -796,8 +796,8 @@
 
 /* ── working line (T:1949-2025) ─────────────────────────────────────────── */
 .chat-root .turn.working {
-  /* 10px above, so the live line never touches the row / prose over it. */
-  margin-top: 10px;
+  /* Rows touch: no gap above, like every `.toolrow` after another row. */
+  margin-top: 0;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -805,6 +805,11 @@
   color: var(--c-dim);
   font-size: calc(14px * var(--c-zoom, 1));
   line-height: 1.5;
+}
+/* The mark fills the same 16px box a tool row's icon does. */
+.chat-root .turn.working .row-ico svg {
+  width: 16px;
+  height: 16px;
 }
 .chat-root .turn.working .star {
   /* The mark is an inline SVG now, whose baseline is its bottom edge — in a
@@ -888,6 +893,9 @@
   font-size: calc(12px * var(--c-zoom, 1));
   flex: none;
   margin-inline-start: 4px;
+  /* Tool rows reserve a chevron cell (12px icon + 6px gap) after the time; the
+     stamps share one right edge. */
+  padding-inline-end: 18px;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
