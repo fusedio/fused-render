@@ -67,6 +67,7 @@ from fused_render.claude_health import (
     parse_version,
     path_fix,
 )
+from fused_render import _wsl
 from fused_render.shell import storage
 
 # An explicit override beats every probe below. Same role as
@@ -198,7 +199,8 @@ def _shell_probe() -> Optional[str]:
             continue
         for line in (out or "").splitlines():
             cand = line.strip()
-            if cand and executable(cand):
+            # Under WSL the login shell's PATH carries the Windows one too.
+            if cand and executable(cand) and not _wsl.foreign(cand):
                 return cand
     return None
 
@@ -246,14 +248,14 @@ def resolve(allow_shell: bool = True) -> tuple:
         if executable(forced):
             return forced, "shell"
         _forget()
-    found = shutil.which("copilot")
+    found = _wsl.which("copilot")
     if found:
         return found, "path"
     for candidate in candidates():
         path = os.path.expanduser(os.path.expandvars(candidate))
         if executable(path):
             return path, "candidate"
-    augmented = shutil.which("copilot", path=augmented_path())
+    augmented = _wsl.which("copilot", path=augmented_path())
     if augmented:
         return augmented, "candidate"
     if allow_shell:
@@ -1019,7 +1021,6 @@ def _measure(allow_shell: bool = True) -> dict:
     version = probe_version(path) if path else None
     usable = bool(path) and (source != "override" or executable(path))
     outdated = is_outdated(version, MIN_VERSION)
-    broken = usable and version is None
     method = install_method(path) if usable else None
     plan = update_plan(method)
 
@@ -1034,6 +1035,13 @@ def _measure(allow_shell: bool = True) -> dict:
     # One ACP spawn answers "signed in?", two only when the first says no and
     # `gh` has a token to try (`_sign_in`). The token lives inside that call.
     signed, via_gh, token = _sign_in_detail(path) if usable else (None, False, None)
+    # BROKEN IS A CLI THAT ANSWERS NOTHING, not one that only withheld its
+    # version. `broken` short-circuits every other issue in the UI, and Copilot
+    # has no `doctor` to offer there, so a signed-out machine whose `--version`
+    # failed (seen on Windows/WSL) got no Sign in button at all. A definite
+    # yes/no from the ACP probe is the same binary answering, so the version
+    # stays unknown (never "outdated") and the sign-in row is shown.
+    broken = usable and version is None and signed is None
     # WHO THE CREDENTIAL IS AND WHICH MODELS IT MAY RUN (`discover_account`,
     # one headless session): asked only of a CLI that just proved a
     # credential, with that credential.

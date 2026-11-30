@@ -54,6 +54,7 @@ from fused_render.claude_health import (
     parse_version,
     path_fix,
 )
+from fused_render import _wsl
 from fused_render.shell import storage
 
 # An explicit override beats every probe below. Same role as
@@ -211,7 +212,8 @@ def _shell_probe() -> Optional[str]:
             continue
         for line in (out or "").splitlines():
             cand = line.strip()
-            if cand and executable(cand):
+            # Under WSL the login shell's PATH carries the Windows one too.
+            if cand and executable(cand) and not _wsl.foreign(cand):
                 return cand
     return None
 
@@ -259,14 +261,14 @@ def resolve(allow_shell: bool = True) -> tuple:
         if executable(forced):
             return forced, "shell"
         _forget()
-    found = shutil.which("gemini")
+    found = _wsl.which("gemini")
     if found:
         return found, "path"
     for candidate in candidates():
         path = os.path.expanduser(os.path.expandvars(candidate))
         if executable(path):
             return path, "candidate"
-    augmented = shutil.which("gemini", path=augmented_path())
+    augmented = _wsl.which("gemini", path=augmented_path())
     if augmented:
         return augmented, "candidate"
     if allow_shell:

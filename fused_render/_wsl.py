@@ -16,6 +16,7 @@ Stdlib only: the supervisor and the `_fused_login.py` child import it.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -36,6 +37,66 @@ def is_wsl(env=None, release=None, platform=None) -> bool:
     env = os.environ if env is None else env
     release = os.uname().release if release is None else release
     return bool(env.get("WSL_DISTRO_NAME")) or "microsoft" in release.lower()
+
+
+_DRIVE_RE = re.compile(r"/mnt/[a-z](?:/|$)", re.I)
+_drive_mounts = None
+
+
+def _windows_mounts(mounts_file="/proc/self/mounts") -> tuple:
+    """Where the Windows drives are mounted (`/mnt/c`, or under whatever `automount.root` wsl.conf names):
+    the drvfs mounts (WSL 1) and the 9p ones that name drvfs (WSL 2). Empty when the file cannot be read."""
+    out = []
+    try:
+        with open(mounts_file, "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) < 4:
+                    continue
+                if parts[2] == "drvfs" or (parts[2] == "9p" and "aname=drvfs" in parts[3]):
+                    # The kernel writes a space in a mount point as \040.
+                    out.append(parts[1].replace("\\040", " ").rstrip("/"))
+    except OSError:
+        pass
+    return tuple(m for m in out if m)
+
+
+def on_windows_drive(path, mounts=None) -> bool:
+    """Whether `path` is on a mounted Windows drive. Pure when `mounts` is passed."""
+    global _drive_mounts
+    if not path:
+        return False
+    if mounts is None:
+        if _drive_mounts is None:
+            _drive_mounts = _windows_mounts()
+        mounts = _drive_mounts
+    if any(path == m or path.startswith(m + "/") for m in mounts):
+        return True
+    return bool(_DRIVE_RE.match(path))
+
+
+def linux_path(path=None, env=None, mounts=None) -> str:
+    """`path` (default: this process's PATH) without the Windows-drive directories. Only call under WSL."""
+    if path is None:
+        path = (os.environ if env is None else env).get("PATH") or ""
+    return os.pathsep.join(p for p in path.split(os.pathsep) if p and not on_windows_drive(p, mounts))
+
+
+def which(name, path=None):
+    """`shutil.which`, except that under WSL a program on a Windows drive is not an answer.
+
+    WSL appends the Windows PATH to the Linux one, and drvfs marks every file executable. So an agent CLI
+    installed on Windows only (npm's extensionless `copilot` shim next to `copilot.cmd`, the one VS Code's
+    Copilot extension drops) was "found" from Linux, where it cannot run: its `node` is `node.exe`. The app
+    then showed the agent as installed in a distro that has none. Off WSL this is `shutil.which` unchanged."""
+    if not is_wsl():
+        return shutil.which(name) if path is None else shutil.which(name, path=path)
+    return shutil.which(name, path=linux_path(path))
+
+
+def foreign(path) -> bool:
+    """A path that names a Windows-side program, seen from WSL: not one this Linux server may adopt."""
+    return is_wsl() and on_windows_drive(path)
 
 
 def windows_exe(name, which=shutil.which, exists=os.path.exists):
