@@ -329,3 +329,26 @@ test("the reset timer is replaced, not stacked, and dies with the chip", () => {
     (globalThis as { clearTimeout: unknown }).clearTimeout = realClear;
   }
 });
+
+test("an opened Bash row's 40-line command is a CollapsiblePre clamped at six lines", () => {
+  const command = Array.from({ length: 40 }, (_, i) => `echo line ${i}`).join("\n");
+  const json = chip({ name: "Bash", input: { command } });
+  const pre = byType(json, "pre").find((p) => String((p.props as { className?: string }).className).includes("perm-pre"));
+  expect(pre).toBeDefined();
+  expect(String((pre!.props as { className?: string }).className)).toContain("is-collapsed");
+  // The copy button still leads the pre.
+  expect(((pre!.children?.[0] as Json).props as { className?: string }).className).toBe("copywrap");
+  const toggle = byClass(json, "perm-pre-toggle");
+  expect(toggle.length).toBe(1);
+  expect(JSON.stringify(toggle[0]!.children)).toContain("34 more lines");
+});
+
+test("the raw-input pre is monospace, no wrap, in the stylesheet", () => {
+  const { readFileSync } = require("node:fs") as typeof import("node:fs");
+  const { join } = require("node:path") as typeof import("node:path");
+  const css = readFileSync(join(import.meta.dir, "../styles/transcript.css"), "utf8");
+  const m = css.match(/\.chat-root \.toolchip \.chip-body pre\.perm-pre,[^{]*\{([^}]*)\}/);
+  expect(m).not.toBeNull();
+  expect(m![1]).toContain("white-space: pre;");
+  expect(m![1]).toContain("monospace");
+});

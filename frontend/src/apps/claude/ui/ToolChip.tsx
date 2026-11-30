@@ -17,6 +17,7 @@ import { cn } from "@platform/lib/utils";
 import { ChevronRight } from "lucide-react";
 
 import { AgentCard } from "./AgentCard";
+import { CollapsiblePre } from "./CollapsiblePre";
 import { RowIcon } from "./rowIcons";
 
 import {
@@ -94,8 +95,12 @@ function CopyPre({
   children,
   runnable,
   cwd,
+  clamp,
 }: {
   className?: string;
+  /** A raw tool INPUT (a command, a file's content, a JSON dump): monospace,
+   *  no wrap, six lines and a "show more" (CollapsiblePre). */
+  clamp?: boolean;
   copy: string;
   children?: React.ReactNode;
   /** The Bash chip only: this `copy` IS the command the tool ran, so where the
@@ -135,22 +140,26 @@ function CopyPre({
     }, COPY_RESET_MS);
   }, [copy]);
   const canRun = useCanRunInTerminal();
+  const wrap = (
+    <span className="copywrap">
+      {runnable && canRun && copy ? (
+        <button
+          className="runbtn"
+          type="button"
+          onClick={() => openTerminal({ cwd: cwd ?? undefined, command: copy, execute: false })}
+        >
+          run
+        </button>
+      ) : null}
+      <button className="copybtn" type="button" onClick={onCopy}>
+        {copied ? "copied" : "copy"}
+      </button>
+    </span>
+  );
+  if (clamp) return <CollapsiblePre text={copy} lead={wrap} />;
   return (
     <pre {...(className ? { className } : {})}>
-      <span className="copywrap">
-        {runnable && canRun && copy ? (
-          <button
-            className="runbtn"
-            type="button"
-            onClick={() => openTerminal({ cwd: cwd ?? undefined, command: copy, execute: false })}
-          >
-            run
-          </button>
-        ) : null}
-        <button className="copybtn" type="button" onClick={onCopy}>
-          {copied ? "copied" : "copy"}
-        </button>
-      </span>
+      {wrap}
       {children}
     </pre>
   );
@@ -234,7 +243,7 @@ function ChipBody({
   return (
     <>
       {renderInput(seg, inp, cwd)}
-      {extra ? <CopyPre copy={JSON.stringify(extra, null, 2)}>{JSON.stringify(extra, null, 2)}</CopyPre> : null}
+      {extra ? <CopyPre copy={JSON.stringify(extra, null, 2)} clamp /> : null}
       {/* THE SUBAGENT'S OWN TRANSCRIPT (SPEC T-5), between what it was asked
           and what it handed back — drawn by the SAME segment renderer the
           turn uses, indented. */}
@@ -276,9 +285,7 @@ function renderInput(seg: ToolSegment, inp: Record<string, unknown>, cwd?: strin
       return (
         <>
           <PathLabel value={inp.file_path} />
-          <CopyPre copy={typeof inp.content === "string" ? inp.content : ""}>
-            {typeof inp.content === "string" ? inp.content : ""}
-          </CopyPre>
+          <CopyPre copy={typeof inp.content === "string" ? inp.content : ""} clamp />
         </>
       );
     case "Read":
@@ -298,9 +305,7 @@ function renderInput(seg: ToolSegment, inp: Record<string, unknown>, cwd?: strin
       return (
         <>
           {inp.description ? <div className="chip-label">{String(inp.description)}</div> : null}
-          <CopyPre copy={typeof inp.command === "string" ? inp.command : ""} runnable cwd={cwd}>
-            {typeof inp.command === "string" ? inp.command : ""}
-          </CopyPre>
+          <CopyPre copy={typeof inp.command === "string" ? inp.command : ""} runnable cwd={cwd} clamp />
         </>
       );
     case "TodoWrite":
@@ -361,7 +366,7 @@ function renderInput(seg: ToolSegment, inp: Record<string, unknown>, cwd?: strin
       {
         const bare = withoutAcp(inp);
         return Object.keys(bare).length ? (
-          <CopyPre copy={JSON.stringify(bare, null, 2)}>{JSON.stringify(bare, null, 2)}</CopyPre>
+          <CopyPre copy={JSON.stringify(bare, null, 2)} clamp />
         ) : null;
       }
   }
