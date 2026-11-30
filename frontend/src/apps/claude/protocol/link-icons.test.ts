@@ -66,7 +66,7 @@ describe("through the marked link renderer", () => {
     const { parseMarkdownStage } = await import("./markdown");
     const local = parseMarkdownStage("[a](/Users/x/a.json)");
     expect(local).toContain('<span class="c-link-ico c-ft-data"');
-    expect(local.indexOf("c-link-ico")).toBeLessThan(local.indexOf(">a</a>"));
+    expect(local.indexOf("c-link-ico")).toBeLessThan(local.indexOf("a</span></a>"));
     expect(parseMarkdownStage("[s](https://example.com/p)")).toContain('class="c-link-ico c-link-fav"');
     expect(parseMarkdownStage("[m](mailto:a@b.c)")).not.toContain("c-link-ico");
   });
