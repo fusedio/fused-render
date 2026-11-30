@@ -530,12 +530,6 @@
 .chat-root.chat-compact .perm .qhead {
   font-size: calc(var(--c-fs-small) * var(--c-zoom, 1));
 }
-/* NOT `.chip-marker` any more (R2-7): its box is the chip's own em, so that it
-   and `.chip-body`'s indent are one length resolved once — a font-size here put
-   them 2.4px apart again. The glyph is scaled instead (styles/transcript.css). */
-.chat-root.chat-compact .seg-notice-glyph {
-  font-size: calc(var(--c-fs-small) * var(--c-zoom, 1));
-}
 /* THE RECEIPT TAKES THE CUTS TOO. Every neighbour in this block shrank at 0.75
    while the receipt under a sent turn kept its 11.5px rows and its 140px
    thumbnail — the one thing on a 380px tile still drawn at full size, and by far

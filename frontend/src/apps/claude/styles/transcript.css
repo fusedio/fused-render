@@ -57,13 +57,14 @@
 }
 /* A user message gets 48px of air on both sides (T3's rhythm). .chat-log is a
    block, so adjoining margins collapse: the 48px meets the neighbour's 16px
-   and the gap is 48px, not 64px. Compact and peek keep the tight spacing. */
-.chat-root:not(.chat-compact):not(.chat-peek) .chat-log > .turn.user {
+   and the gap is 48px, not 64px. Compact keeps the tight spacing; peek (the
+   Tasks page chat) gets the air too. */
+.chat-root:not(.chat-compact) .chat-log > .turn.user {
   margin-top: 48px;
   margin-bottom: 48px;
 }
-.chat-root:not(.chat-compact):not(.chat-peek) .chat-log > .turn.user:first-child,
-.chat-root:not(.chat-compact):not(.chat-peek) .chat-log > .chat-newrule + .turn.user {
+.chat-root:not(.chat-compact) .chat-log > .turn.user:first-child,
+.chat-root:not(.chat-compact) .chat-log > .chat-newrule + .turn.user {
   margin-top: 0;
 }
 @keyframes chat-rise {
@@ -2180,22 +2181,53 @@
   overflow: auto;
 }
 
-/* A notice is a note about why the next paragraph exists, not a thing to open,
-   so it carries no border, no hover and no pointer. */
+/* A notice is ONE quiet row in the tool row's grid: icon cell, one muted
+   ellipsized line, and (only when there is more to read) a chevron that opens
+   the full text under the label column. */
 .chat-root .seg-notice {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  min-height: 24px;
-  color: var(--c-faint);
-  font-size: calc(13px * var(--c-zoom, 1));
   margin: 0;
-  white-space: normal;
-  word-break: break-word;
 }
-.chat-root .seg-notice-glyph {
-  flex: none;
-  font-size: calc(10px * var(--c-zoom, 1));
+.chat-root .seg-notice-row {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font: inherit;
+  font-size: calc(14px * var(--c-zoom, 1));
+  line-height: 1.5;
+  text-align: left;
+  color: var(--c-faint);
+}
+.chat-root button.seg-notice-row {
+  cursor: pointer;
+  transition: color 0.12s ease-out;
+}
+.chat-root button.seg-notice-row:hover {
+  color: var(--c-dim);
+}
+.chat-root .seg-notice.is-open > .seg-notice-row > .row-chev {
+  transform: rotate(90deg);
+}
+.chat-root .seg-notice-pre {
+  margin: 6px 0 2px 20px;
+  max-height: 260px;
+  overflow: auto;
+  border-radius: 8px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--c-pre-bg);
+  color: var(--c-pre-fg);
+  border: 1px solid var(--c-border);
+  padding: 8px 10px;
+  font-family: var(--c-mono, ui-monospace, monospace);
+  font-size: calc(12px * var(--c-zoom, 1));
 }
 
 /* Opacity + 2px of travel only: <details>-style content has no animatable open
