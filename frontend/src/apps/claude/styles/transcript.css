@@ -3358,25 +3358,41 @@
 .chat-root .agent-card-body {
   margin: 2px 0 6px 0;
 }
-/* A SUBAGENT'S CARD IS NOT PART OF CLAUDE'S REPLY: it uses the turn's own two
-   columns. The card steps back out into the avatar column (its robot icon is the
-   same box as the avatar mark, at the same left edge) and its title starts at the
-   body lane, the same x as the "Worked for" label and the prose. No left inset
-   of its own; the meta on the right ends at the body's right edge. */
-.chat-root .turn.assistant > .body > .agent-card-wrap {
-  margin-left: calc(-1 * var(--c-turn-lane));
+/* A SUBAGENT'S CARD SITS ON THE TOOL ROWS' GRID: the Bot mark (with its status
+   dot) is the 24px icon cell at the same left as a tool row's icon, a 16px glyph
+   with no disc; the title and detail start at the label edge (cell + 6px gap);
+   the model / clock / chevron end at the same right edge as a row's stamp and
+   chevron. Rows touch, so no vertical margin. */
+.chat-root .agent-card-wrap {
+  margin: 0;
 }
-.chat-root .turn.assistant > .body > .agent-card-wrap .agent-card {
-  padding: 6px 0;
-  gap: var(--c-turn-gap);
+.chat-root .agent-card {
+  padding: 0;
+  gap: 6px;
+  min-height: 24px;
   border-radius: 0;
 }
-.chat-root .turn.assistant > .body > .agent-card-wrap .agent-card-avatar {
-  width: var(--c-turn-dot);
-  height: var(--c-turn-dot);
+.chat-root .agent-card-avatar {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--c-faint);
 }
-.chat-root .turn.assistant > .body > .agent-card-wrap .agent-card-body {
-  margin-left: var(--c-turn-lane);
+.chat-root .agent-card-avatar > svg {
+  width: 16px;
+  height: 16px;
+}
+.chat-root .agent-card-dot {
+  top: 2px;
+  right: 2px;
+}
+.chat-root .agent-card-side {
+  gap: 6px;
+}
+.chat-root .agent-card-body {
+  margin-left: 20px;
 }
 
 /* `RunTrigger` survives in the agent peek's prompt (`show more`); the reply
