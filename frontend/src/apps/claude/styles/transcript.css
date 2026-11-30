@@ -55,6 +55,17 @@
   margin: 0 0 16px;
   animation: chat-rise 0.18s ease-out;
 }
+/* A user message gets 48px of air on both sides (T3's rhythm). .chat-log is a
+   block, so adjoining margins collapse: the 48px meets the neighbour's 16px
+   and the gap is 48px, not 64px. Compact and peek keep the tight spacing. */
+.chat-root:not(.chat-compact):not(.chat-peek) .chat-log > .turn.user {
+  margin-top: 48px;
+  margin-bottom: 48px;
+}
+.chat-root:not(.chat-compact):not(.chat-peek) .chat-log > .turn.user:first-child,
+.chat-root:not(.chat-compact):not(.chat-peek) .chat-log > .chat-newrule + .turn.user {
+  margin-top: 0;
+}
 @keyframes chat-rise {
   from {
     opacity: 0;
