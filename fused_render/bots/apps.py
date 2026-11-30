@@ -122,6 +122,8 @@ def _container_index(raw):
         # Same codec, other kind (appfile_container.KINDS): a .fusedbot dropped on the apps panel installs a bot,
         # which this gallery cannot do; say where it opens instead of the generic refusal below.
         raise ValueError("this is a bot package; open it from the Bots page")
+    if isinstance(index, dict) and "fused_expert_file" in index:
+        raise ValueError("this is an expert package, not an app file")
     if not isinstance(index, dict) or index.get("fused_app_file") != 2 or not isinstance(index.get("files"), list):
         raise ValueError("not a fused app file (no fused_app_file: 2 index)")
     return index, HEADER.size + icsize

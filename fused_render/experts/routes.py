@@ -136,6 +136,30 @@ def experts_chat_export(spec_id: str):
             "text": tasks._export_markdown(task, hist.get("turns") or [], hist.get("backend") or "")}
 
 
+@router.get(P + "/{spec_id}/package")
+@_handled
+def experts_package_plan(spec_id: str):
+    """What exporting this expert as a `.fusedexpert` would carry (`package.plan`): the export dialog's model."""
+    from fused_render.experts import package
+
+    return package.plan(spec_id)
+
+
+@router.post(P + "/{spec_id}/package")
+@_handled
+def experts_package_write(spec_id: str, body: dict = Body(default=None), x_fused: str | None = Header(default=None)):
+    """`{memory?, file_name?}`: write the `.fusedexpert` into Downloads and answer `{ok, path}`."""
+    if guard := _require_fused(x_fused):
+        return guard
+    from fused_render.experts import package
+    from fused_render.server.routers.appfile import _export_destination_dir
+
+    body = body if isinstance(body, dict) else {}
+    name = body.get("file_name") if isinstance(body.get("file_name"), str) else None
+    return {"ok": True, "path": package.write(spec_id, memory=body.get("memory") is True, file_name=name,
+                                              dest_dir=_export_destination_dir())}
+
+
 @router.post(P + "/{spec_id}/seen")
 @_handled
 def experts_seen(spec_id: str, x_fused: str | None = Header(default=None)):
