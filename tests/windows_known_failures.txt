@@ -884,3 +884,4 @@ flaky tests/test_claude_canvas_shot.py::test_another_canvas_open_still_asks_so_o
 flaky tests/test_claude_canvas_shot.py::test_no_page_open_asks_and_not_now_returns_at_once  # a 2 s bound missed by 30 ms on the slowest shard; passed on every earlier run
 flaky tests/test_experts_flag.py::test_flag_off_every_route_is_404_and_nothing_is_created  # WinError 10053 once: the 404 is sent before the POST body is read, and Windows resets a socket closed with unread data
 flaky tests/test_skills_draft.py::test_save_does_not_count_dot_claude_against_the_size_cap  # undiagnosed: fails on most runs, passed on one
+flaky tests/test_s3_sign.py::test_python_client_raises_with_the_route_code  # WinError 10053 once reading a 400 from a real uvicorn; same symptom as test_experts_flag. Open question: see D1516 addendum

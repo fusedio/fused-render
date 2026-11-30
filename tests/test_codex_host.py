@@ -577,7 +577,9 @@ def test_a_second_prompt_waits_for_the_first_result(start, agent):
     assert len(s.turn_starts()) == 1
     open(gate, "w").close()
     s.wait_results(2)
-    assert s.inbox_pending() == []
+    # The host writes the result row, then clears the inbox entry it answered:
+    # wait for the entry to go (seen still there once on Windows).
+    assert _wait_for(lambda: s.inbox_pending() == [])
     log = s.fake()
     starts = [e for e in log if e.get("msg", {}).get("method") == "turn/start"]
     completions = [e for e in log

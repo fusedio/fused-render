@@ -582,7 +582,9 @@ def test_a_second_prompt_waits_for_the_first_result(start, agent):
     assert [r["message"]["content"][0]["text"] for r in echoes] == ["one"]
     s.open_gate()
     s.wait_results(2)
-    assert s.inbox_pending() == []
+    # The host writes the result row, then clears the inbox entry it answered:
+    # wait for the entry to go (seen still there once on Windows).
+    assert _wait_for(lambda: s.inbox_pending() == [])
     log = s.fake()
     prompts = [e for e in log if e.get("msg", {}).get("method") == "session/prompt"]
     replies = [e for e in log if "sent" in e and e["sent"].get("id") is not None
