@@ -627,6 +627,13 @@ button.tasks-caret,
   font-weight: 500;
   color: var(--fg);
 }
+/* THE TASK'S FOLDER OR CANVAS, BEFORE ITS TITLE (hints.ts `renderRowHint`;
+   Akshil, 2026-11-30): the task head's place pill (claude-rail.css
+   `.place-tag`) in its tab-door dress — the look it wears in a head. */
+.hint-row-place {
+  background: rgba(var(--tint), 0.08);
+  color: var(--fg);
+}
 .hint-row-count,
 .hint-row-time {
   flex: 0 0 auto;

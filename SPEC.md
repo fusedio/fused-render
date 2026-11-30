@@ -13607,8 +13607,8 @@ nothing here exists and nothing changes.
   order (status, then recency), whatever tab each is from (Akshil,
   2026-11-30; it was tab by tab in strip order, under one hairline that
   stood above the active tab's faded rest). A ring's hover row says the
-  chat's own folder or canvas before its title (`name / title`, on every
-  rail). A chat is listed once, in the highest group it belongs to. A tab with no place adds
+  chat's own folder or canvas before its title, as the task head's place
+  pill (on every rail). A chat is listed once, in the highest group it belongs to. A tab with no place adds
   nothing; an active tab with none leaves every row faded, no hairline. A
   tab that has not published (not loaded since a reload) counts by the
   place its page LAST published — the host remembers it in the history
