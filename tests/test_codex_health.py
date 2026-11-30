@@ -1008,6 +1008,9 @@ def test_windows_stale_path_still_finds_the_npm_cmd_shim(tmp_path, monkeypatch):
 
 
 def test_windows_augmented_path_adds_registry_dirs_deduped(tmp_path, monkeypatch):
+    # This test is about the registry read, against a fake registry: lift the
+    # suite-wide opt-out that keeps every other test off the real one.
+    monkeypatch.delenv("FUSED_RENDER_NO_LOGIN_PATH", raising=False)
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(os.path, "normcase", str.lower)
     monkeypatch.setattr(os.path, "expandvars", ntpath.expandvars)

@@ -505,8 +505,29 @@ def test_the_launcher_is_found_on_path_and_resolved(tmp_path):
     assert json.loads(done.stdout) == ["<in>", "&", "a|b"]
 
 
+def test_registry_path_is_not_read_when_the_login_path_opt_out_is_set(monkeypatch):
+    """The suite runs with FUSED_RENDER_NO_LOGIN_PATH set so no test sees this
+    machine's real PATH. On Windows that has to cover the registry too: a test
+    that pointed PATH at a fake `npm` once got the runner's real one back and
+    installed a real CLI globally."""
+    import sys
+    import types
+
+    def boom(*a, **k):
+        raise AssertionError("the registry was read")
+
+    monkeypatch.setitem(sys.modules, "winreg", types.SimpleNamespace(
+        OpenKey=boom, QueryValueEx=boom, HKEY_CURRENT_USER=1, HKEY_LOCAL_MACHINE=2))
+    monkeypatch.setenv("FUSED_RENDER_NO_LOGIN_PATH", "1")
+    assert _platform.registry_path(platform="win32") == []
+    env = {"PATH": "C:\\fake"}
+    assert _platform.refresh_path_from_registry(env, platform="win32") == []
+    assert env["PATH"] == "C:\\fake"
+
+
 @only_windows
-def test_registry_path_reads_the_real_registry():
+def test_registry_path_reads_the_real_registry(monkeypatch):
+    monkeypatch.delenv("FUSED_RENDER_NO_LOGIN_PATH", raising=False)
     dirs = _platform.registry_path()
     assert dirs and any(os.path.isdir(d) for d in dirs)
     env = {"PATH": ""}

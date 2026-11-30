@@ -939,6 +939,13 @@ def registry_path(winreg: Any = None, *, platform: str | None = None,
     if winreg is None:
         if not _is_win(platform):
             return []
+        # The same opt-out as the POSIX login-shell PATH probe (login_path.py),
+        # which the test suite sets: a test that narrows PATH to its own fake
+        # CLI must not have this machine's real PATH handed back to it. Without
+        # this a Windows test of the installer found the runner's real npm and
+        # ran `npm install -g` for real.
+        if os.environ.get("FUSED_RENDER_NO_LOGIN_PATH"):
+            return []
         try:
             import winreg  # type: ignore[no-redef]
         except ImportError:
