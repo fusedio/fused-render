@@ -47,7 +47,7 @@ import { TroubleView } from "./TroubleView";
 import { LIMIT_RETRY_LABEL } from "@platform/lib/usage-limit";
 import type { Viewable } from "./attachApi";
 import { Turn } from "./Turn";
-import { liveTailFrom, planExchanges, type TurnPlan } from "../protocol/exchanges";
+import { lastRowRunningTool, planExchanges, type TurnPlan } from "../protocol/exchanges";
 import { pickPlan, type TurnPick } from "./TurnPick";
 import { turnWorkedWords } from "./run-when";
 import { stampTitle } from "./stamp";
@@ -825,18 +825,7 @@ export const Transcript = memo(function Transcript({
   // The live row is the streaming turn's trailing run; it is the last thing
   // drawn, and when its newest member is a running tool it already says what is
   // happening, so the bottom line would only repeat it.
-  const lastRowRunningTool = (() => {
-    const last = state.turns[state.turns.length - 1] as { streaming?: boolean; segments?: Segment[] } | undefined;
-    if (!last?.streaming) return false;
-    const segs = last.segments ?? [];
-    if (liveTailFrom(segs) === null) return false;
-    for (let i = segs.length - 1; i >= 0; i--) {
-      const sg = segs[i];
-      if (!sg) continue;
-      return sg.kind === "tool" && sg.status !== "ok" && sg.status !== "error";
-    }
-    return false;
-  })();
+  const lastRowRunning = lastRowRunningTool(state.turns, state.status);
 
   // WHERE each parked card sits INSIDE its turn (#18). Passing a `<CardStack/>`
   // to every turn regardless would defeat `Turn`'s own memo — a fresh child
@@ -1348,7 +1337,7 @@ export const Transcript = memo(function Transcript({
                 pickerMode={pickerMode}
                 actions={actions}
               />
-              {state.working && !workingLineHidden(state.working, state.status, lastRowRunningTool) ? (
+              {state.working && !workingLineHidden(state.working, state.status, lastRowRunning) ? (
                 <WorkingLine working={state.working} status={state.status} onStop={onStop} showStop={showLineStop} tasks={state.tasks} />
               ) : null}
             </div>

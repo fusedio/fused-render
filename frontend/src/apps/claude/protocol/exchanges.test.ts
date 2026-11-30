@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { Turn } from "./controller-api";
-import { liveTailFrom, planExchanges, stripTasksFor, type TurnPlan } from "./exchanges";
+import { lastRowRunningTool, liveTailFrom, planExchanges, runningLastToolId, stripTasksFor, type TurnPlan } from "./exchanges";
 import type { Segment } from "./types";
 
 const text = (t: string): Segment => ({ kind: "text", text: t }) as Segment;
@@ -179,13 +179,35 @@ describe("stripTasksFor: the strip lists only what the transcript does not", () 
   const runTool = (id: string) => ({ kind: "tool", id, name: "Bash", input: {}, status: "running", output: null, images: [] }) as never;
   const turns = (streaming: boolean) => [{ streaming, segments: [runTool("tu1")] }];
   test("a task whose call is the live running row is dropped", () => {
-    const out = stripTasksFor([task("a", "tu1"), task("b", "tu2")], turns(true));
+    const out = stripTasksFor([task("a", "tu1"), task("b", "tu2")], turns(true), "running");
     expect(out.map((t) => t.id)).toEqual(["b"]);
   });
   test("not streaming: nothing is drawn running, the task stays", () => {
-    expect(stripTasksFor([task("a", "tu1")], turns(false)).length).toBe(1);
+    expect(stripTasksFor([task("a", "tu1")], turns(false), "idle").length).toBe(1);
   });
   test("only failed tasks: empty, so no strip", () => {
-    expect(stripTasksFor([task("f", "x", "failed")], turns(false)).length).toBe(0);
+    expect(stripTasksFor([task("f", "x", "failed")], turns(false), "idle").length).toBe(0);
+  });
+});
+
+describe("an observed CLI run: last assistant turn has no `streaming` key", () => {
+  const runTool = { kind: "tool", id: "toolu_1", name: "Bash", input: {}, status: "running", output: null, images: [] };
+  const text = { kind: "text", text: "after" };
+  const turn = (segments: unknown[]) => [{ role: "assistant", key: "k", uuid: "u", text: "", segments }];
+  test("status running + last segment a running tool: its id", () => {
+    expect(runningLastToolId(turn([runTool]), "running")).toBe("toolu_1");
+    expect(lastRowRunningTool(turn([runTool]), "running")).toBe(true);
+  });
+  test("status idle: null", () => {
+    expect(runningLastToolId(turn([runTool]), "idle")).toBeNull();
+    expect(lastRowRunningTool(turn([runTool]), "idle")).toBe(false);
+  });
+  test("text after the tool: null", () => {
+    expect(runningLastToolId(turn([runTool, text]), "running")).toBeNull();
+    expect(lastRowRunningTool(turn([runTool, text]), "running")).toBe(false);
+  });
+  test("the strip drops that task", () => {
+    const t = { id: "a", tool_use_id: "toolu_1", status: "running", kind: "shell", description: "a", started_at: 1 } as never;
+    expect(stripTasksFor([t], turn([runTool]), "running").length).toBe(0);
   });
 });

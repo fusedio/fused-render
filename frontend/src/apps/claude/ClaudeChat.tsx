@@ -4516,7 +4516,7 @@ function ChatBody(props: ChatBodyProps) {
   }, []);
   // THE STRIP LISTS ONLY WHAT THE TRANSCRIPT DOESN'T: a task whose call the live
   // row already draws as running is left out (one running indicator).
-  const stripTasks = useMemo(() => stripTasksFor(state.tasks, state.turns), [state.tasks, state.turns]);
+  const stripTasks = useMemo(() => stripTasksFor(state.tasks, state.turns, state.status), [state.tasks, state.turns, state.status]);
   // THE TASKS PANEL'S OPEN BIT (SPEC T-5): collapsed by default, toggled by its
   // own head and by `/tasks`, per run/conversation and in memory only
   // (`useTasksOpen`, `tasksPanelScope`): a new scope starts collapsed.

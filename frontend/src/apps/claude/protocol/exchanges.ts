@@ -109,27 +109,67 @@ export function liveTailFrom(segments: readonly (Segment | null | undefined)[] |
   return from;
 }
 
-/** The tool_use_id of the call the live row (`LiveTail`) draws as running right
- *  now, or null: the streaming last turn's trailing run, its newest running tool
- *  (the row's headline pick). The background-tasks strip leaves that task out —
- *  the transcript already says it runs. */
-export function liveRowRunningToolId(turns: readonly unknown[] | null | undefined): string | null {
-  const last = turns?.[turns.length - 1] as { streaming?: boolean; segments?: (Segment | null | undefined)[] } | undefined;
-  if (!last?.streaming) return null;
+type LastTurn = { role?: string; streaming?: boolean; segments?: (Segment | null | undefined)[] };
+
+const isRunningTool = (sg: Segment | null | undefined): sg is Segment & { kind: "tool" } =>
+  !!sg && sg.kind === "tool" && sg.status !== "ok" && sg.status !== "error";
+
+/** The last turn when the run is live on it: streaming, or (a CLI session
+ *  observed from outside carries no `streaming` flag) an assistant turn while
+ *  the run status is "running". */
+function liveLastTurn(turns: readonly unknown[] | null | undefined, status: string | null | undefined): LastTurn | null {
+  const last = turns?.[turns.length - 1] as LastTurn | undefined;
+  if (!last) return null;
+  if (last.streaming || (status === "running" && last.role === "assistant")) return last;
+  return null;
+}
+
+/** The last non-null segment of a turn. */
+function lastSegment(segs: readonly (Segment | null | undefined)[]): Segment | null {
+  for (let i = segs.length - 1; i >= 0; i--) if (segs[i]) return segs[i] as Segment;
+  return null;
+}
+
+/** The tool_use_id of the call the transcript already draws as running right
+ *  now, or null. Streaming turn: the live row's (`LiveTail`) newest running
+ *  tool in its trailing run. Otherwise (no LiveTail drawn): the last segment,
+ *  when it is a running tool. The background-tasks strip leaves that task out. */
+export function runningLastToolId(turns: readonly unknown[] | null | undefined, status: string | null | undefined): string | null {
+  const last = liveLastTurn(turns, status);
+  if (!last) return null;
   const segs = last.segments ?? [];
+  if (!last.streaming) {
+    const sg = lastSegment(segs);
+    return isRunningTool(sg) && sg.id ? String(sg.id) : null;
+  }
   const from = liveTailFrom(segs);
   if (from === null) return null;
   for (let i = segs.length - 1; i >= from; i--) {
     const sg = segs[i];
-    if (sg && sg.kind === "tool" && sg.status !== "ok" && sg.status !== "error") return sg.id ? String(sg.id) : null;
+    if (isRunningTool(sg)) return sg.id ? String(sg.id) : null;
   }
   return null;
 }
 
+/** Whether the last drawn row is a running tool (so the bottom working line
+ *  would only repeat it). Streaming: the LiveTail's last segment; otherwise the
+ *  last segment of a live assistant turn. */
+export function lastRowRunningTool(turns: readonly unknown[] | null | undefined, status: string | null | undefined): boolean {
+  const last = liveLastTurn(turns, status);
+  if (!last) return false;
+  const segs = last.segments ?? [];
+  if (last.streaming && liveTailFrom(segs) === null) return false;
+  return isRunningTool(lastSegment(segs));
+}
+
 /** The tasks the background strip lists: active ones the transcript does not
  *  already draw as a running row. Nothing active left means no strip. */
-export function stripTasksFor(tasks: readonly TaskRecord[], turns: readonly unknown[] | null | undefined): TaskRecord[] {
-  const live = liveRowRunningToolId(turns);
+export function stripTasksFor(
+  tasks: readonly TaskRecord[],
+  turns: readonly unknown[] | null | undefined,
+  status: string | null | undefined,
+): TaskRecord[] {
+  const live = runningLastToolId(turns, status);
   return tasks.filter((t) => isActive(t.status) && !(live && t.tool_use_id === live));
 }
 

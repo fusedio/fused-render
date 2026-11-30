@@ -8478,3 +8478,7 @@ While a tool ran, the chat drew two indicators for the same thing: the live row 
 ## 2026-11-30 — Background-tasks strip lists only what the transcript doesn't
 
 The strip above the composer repeated the live tool row while a foreground tool ran, and its "4 shells · 2 failed" line was confusing. There is now one running indicator: the live row in the transcript. The strip drops any active task whose tool_use_id is the call the live row draws as running, drops the failure count entirely (failures are already transcript notice rows, Finished/Failed), and does not render when no active task remains. Several tasks read "N running in background". The strip stays because backgrounded shells and agents that outlive their turn have no other live indicator or stop control.
+
+## 2026-11-30 — The running-row rules also fire for observed sessions
+
+The working-line hide rule and the strip filter both required `last.streaming`, but an observed CLI session's last turn has no `streaming` key even while its run is "running" and a Bash call is in flight, so neither rule ever fired there. A last assistant turn now counts as live when the run status is "running" (`runningLastToolId` / `lastRowRunningTool` in `protocol/exchanges.ts`, replacing `liveRowRunningToolId`). With no LiveTail drawn the rule looks at the last non-null segment only: a running tool there hides the working line and is left out of the strip. Streaming turns behave exactly as before.
