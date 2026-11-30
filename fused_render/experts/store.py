@@ -128,7 +128,7 @@ def update(spec_id: str, **fields) -> Expert:
 
 
 def live_runs(home: str) -> list[dict]:
-    """Agent runs with a turn open in the home (main chat, breakouts, an update)."""
+    """Agent runs with a turn open in the folder: a home (main chat, breakouts) or a learning run's tree."""
     from fused_render.claude_agent import agent_module
 
     return list(agent_module()._live_runs_in(home))
@@ -142,8 +142,11 @@ def delete(spec_id: str) -> None:
     from fused_render.claude_agent import agent_module
 
     agent = agent_module()
-    for run in agent._live_runs_in(s.home, idle=True):
-        agent._cancel_run(run["run_id"], interrupt_first=False)
+    tree = paths.learn_dir(s.id)  # a learning run's own working tree
+    for folder in (s.home, tree):
+        for run in agent._live_runs_in(folder, idle=True):
+            agent._cancel_run(run["run_id"], interrupt_first=False)
+    shutil.rmtree(tree, ignore_errors=True)
     trash = os.path.join(paths.state_root(), "trash")
     os.makedirs(trash, exist_ok=True)
     shutil.move(s.home, os.path.join(trash, f"{s.id}-{int(time.time())}"))

@@ -8918,11 +8918,6 @@ def _send(run_id: str, message: str, read_dirs: str = "", model: str = "",
     # Bounded: the stop's own wait can run ~40 s, past the request budget.
     if not _join_pending_stop(run_dir, timeout=_SEND_JOIN_WAIT_SEC):
         return {"error": "stop in progress — try again in a moment"}
-    # An expert's chat waits while its learning run edits the same memory.
-    learn = sys.modules.get("fused_render.experts.update")
-    if learn is not None and _read_run_json(run_dir, _EXPERT_SPEC_FILE) \
-            and learn.learning((_read_run_json(run_dir, "meta.json") or {}).get("file", "")):
-        return {"error": learn.LEARNING}
     try:
         with open(os.path.join(run_dir, "host.json"), encoding="utf-8") as fh:
             host = json.load(fh)
