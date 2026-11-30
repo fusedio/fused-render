@@ -8433,3 +8433,8 @@ Supersedes "the row sits directly above the final answer".
 - On open (once per `transcriptGen`, on the first render the transcript has landed, synchronously in render so the first painted frame is already folded), every collapsible exchange folds to its one-line summary EXCEPT the newest 3 responses. Exchanges at or after the NEW rule, exchanges holding an unanswered card, and live ones (never collapsible) stay open.
 - Exchanges that arrive after the seed are never folded; manual avatar/message toggles work unchanged.
 - Reason: a middle ground, so users are not thrown off by a fully-collapsed or a fully-expanded history.
+
+## Open-fold is a Preferences switch (chat_autofold)
+
+- The open-time auto-fold (all but the newest 3 replies) is now `prefs.chat_autofold.enabled` (stored as `chat_autofold_enabled`), DEFAULT ON, applying to every chat. Preferences row: "Fold older replies" (Tasks > Summaries & notifications, next to Chat recap).
+- Off restores the old behaviour: nothing folds on its own; manual fold toggles still work. A change applies on the next open, not to an already-open chat.

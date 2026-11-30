@@ -21,6 +21,7 @@
 //     output arrives, a code block growing as the highlighter runs, a picture
 //     that only takes up room once it loads — so a ResizeObserver answers all
 //     of them with the one flag.
+import { useChatAutofoldEnabled } from "../feature-flag";
 import {
   Fragment,
   memo,
@@ -880,6 +881,10 @@ export const Transcript = memo(function Transcript({
   // already folded. Later arrivals and manual toggles are untouched.
   const seeded = useRef(-1);
   const seedGen = useRef(0);
+  // Preferences "Fold older replies" (`chat_autofold`, default on). Off: the
+  // conversation is marked seeded without folding anything.
+  const autofoldOn = useChatAutofoldEnabled();
+  if (!autofoldOn && seeded.current !== state.transcriptGen) seeded.current = state.transcriptGen;
   if (seeded.current !== state.transcriptGen && !state.historyLoading && state.turns.length > 0) {
     seeded.current = state.transcriptGen;
     const turns = state.turns;
