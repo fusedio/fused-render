@@ -3,7 +3,8 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { groupCollapsibles } from "../protocol/segments";
+import type { Turn } from "../protocol/controller-api";
+import { planExchanges } from "../protocol/exchanges";
 import type { Segment, ToolSegment } from "../protocol/types";
 import { ViewCard } from "../ui/ViewCard";
 import { canvasToolLabel, viewCardOf } from "./view-card";
@@ -41,13 +42,18 @@ describe("viewCardOf", () => {
   });
 });
 
-test("a card splits the fold instead of hiding behind it", () => {
-  const segs: Segment[] = [tool({ id: "a" }), tool({ id: "b" }), show({ id: "c" }), tool({ id: "d" }), tool({ id: "e" })];
-  const rows = groupCollapsibles(segs);
-  expect(rows.map((r) => r.kind)).toEqual(["run", "seg", "run"]);
-  expect(rows[1]).toMatchObject({ kind: "seg", index: 2 });
-  // A failed show folds like any other tool row.
-  expect(groupCollapsibles([tool({ id: "a" }), show({ id: "c", status: "error" }), tool({ id: "d" })]).map((r) => r.kind)).toEqual(["run"]);
+test("a card is never hidden behind the exchange's fold", () => {
+  const segs: Segment[] = [tool({ id: "a" }), tool({ id: "b" }), show({ id: "c" }), tool({ id: "d" }), { kind: "text", text: "done" } as Segment];
+  const turns = [
+    { role: "user", key: "u", text: "q" },
+    { role: "assistant", key: "a1", text: "", segments: segs },
+  ] as Turn[];
+  const plan = planExchanges(turns, { open: new Set(), running: false, worked: new Map() }).get("a1")!;
+  expect(plan.hidden).toEqual([0, 1, 3]);
+  // A failed show is an ordinary tool row: it hides like the rest.
+  const failed = [tool({ id: "a" }), show({ id: "c", status: "error" }), { kind: "text", text: "x" } as Segment];
+  const p2 = planExchanges([turns[0]!, { ...turns[1]!, segments: failed } as Turn], { open: new Set(), running: false, worked: new Map() }).get("a1")!;
+  expect(p2.hidden).toEqual([0, 1]);
 });
 
 test("the two tools read as plain words", () => {

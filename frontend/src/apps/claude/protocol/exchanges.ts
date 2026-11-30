@@ -1,0 +1,205 @@
+// THE EXCHANGE FOLD, as pure data.
+//
+// An EXCHANGE is every assistant turn between one user turn and the next. Once
+// it has settled (nothing streaming, no run going) all of its machinery hides
+// behind ONE `Worked for 2m` row that sits directly above the final answer:
+//
+//   hidden   earlier prose, tool rows, thinking, notices (in original order);
+//   visible  the FINAL ANSWER (the trailing contiguous text segments of the
+//            exchange's last assistant turn), subagent cards, expert view
+//            cards, and anything that is not a segment at all (an open
+//            permission / question / plan card, an unanswered-call notice).
+//
+// A LIVE exchange has no fold. While its turn streams, the trailing contiguous
+// run of tool / thinking / notice segments is drawn as ONE live row
+// (`liveTailFrom`); everything before it renders normally.
+//
+// The paint side gets one `TurnPlan` per assistant turn, computed here so the
+// rules are testable without a renderer. Plans are reference-stable across
+// polls (`prev`), because `Turn` is memoized and a fresh object per 400 ms poll
+// would re-render every settled turn.
+import { viewCardOf } from "../experts/view-card";
+import type { Turn } from "./controller-api";
+import { viewKind } from "./segments";
+import { isAgentTool } from "./tasks";
+import type { Segment } from "./types";
+
+/** One assistant turn's share of its exchange's fold. */
+export interface TurnPlan {
+  /** The exchange's key: its first assistant turn's key. The open state is
+   *  remembered by it. */
+  exchange: string;
+  /** Segment indices folded away, ascending. All of them stay listed while the
+   *  fold is OPEN (the row marks where they start); the painter reads `open`. */
+  hidden: readonly number[];
+  /** The turn's flat body (a turn with no segments) is folded away: it is
+   *  earlier prose of a later turn's answer. */
+  hideFlat: boolean;
+  open: boolean;
+  /** Set on the ONE turn that draws the row (the exchange's last assistant turn
+   *  when something in the exchange is hidden): `at` is the segment index the
+   *  row is drawn BEFORE (`segments.length` = after the last). */
+  fold: { at: number; label: string; hint?: string; count: number } | null;
+  /** A streaming turn: the first index of the trailing run the live row
+   *  replaces, or null. */
+  liveFrom: number | null;
+  /** The avatar goes on the first assistant turn of the exchange with content. */
+  showAvatar: boolean;
+  /** Nothing of this turn is on screen: it draws a zero-height placeholder. */
+  hollow: boolean;
+}
+
+export interface PlanOptions {
+  /** Exchange keys the reader has opened. */
+  open: ReadonlySet<string>;
+  /** `status !== "idle"`: a run is going. */
+  running: boolean;
+  /** `workedForPlan`, keyed by the last assistant turn of an exchange. */
+  worked: ReadonlyMap<string, { workedFor: string; workedHint?: string }>;
+  /** The previous result, for reference stability. */
+  prev?: ReadonlyMap<string, TurnPlan> | null;
+}
+
+/** A tool segment that is a subagent: always drawn as a card. */
+export function isSubagentSeg(seg: Segment | null | undefined): boolean {
+  return !!seg && seg.kind === "tool" && (isAgentTool(String(seg.name)) || !!seg.orphan);
+}
+
+/** Rows the fold never hides: cards the reader opens or follows. */
+export function staysVisible(seg: Segment | null | undefined): boolean {
+  return !!seg && seg.kind === "tool" && (isSubagentSeg(seg) || !!viewCardOf(seg));
+}
+
+function segHasText(seg: Segment | null | undefined): boolean {
+  return !!seg && typeof (seg as { text?: unknown }).text === "string" && (seg as { text: string }).text.trim() !== "";
+}
+
+/** The first index of a streaming turn's trailing run of tool / thinking /
+ *  notice rows (subagent and view cards break it), or null when the turn does
+ *  not end in one. Holes are skipped over. */
+export function liveTailFrom(segments: readonly (Segment | null | undefined)[] | null | undefined): number | null {
+  const list = segments ?? [];
+  let from: number | null = null;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const seg = list[i];
+    if (!seg) continue;
+    if (viewKind(seg) === "text" || staysVisible(seg)) break;
+    from = i;
+  }
+  return from;
+}
+
+/** Where the trailing answer starts, or -1 when the turn has none. */
+function answerStart(segs: readonly (Segment | null | undefined)[]): number {
+  let start = -1;
+  let blank = true;
+  for (let i = segs.length - 1; i >= 0; i--) {
+    const seg = segs[i];
+    if (!seg) continue;
+    if (viewKind(seg) !== "text") break;
+    start = i;
+    if (segHasText(seg)) blank = false;
+  }
+  return blank ? -1 : start;
+}
+
+function samePlan(a: TurnPlan, b: TurnPlan): boolean {
+  if (
+    a.exchange !== b.exchange ||
+    a.hideFlat !== b.hideFlat ||
+    a.open !== b.open ||
+    a.liveFrom !== b.liveFrom ||
+    a.showAvatar !== b.showAvatar ||
+    a.hollow !== b.hollow ||
+    a.hidden.length !== b.hidden.length
+  )
+    return false;
+  for (let i = 0; i < a.hidden.length; i++) if (a.hidden[i] !== b.hidden[i]) return false;
+  const f = a.fold;
+  const g = b.fold;
+  if (!f || !g) return f === g;
+  return f.at === g.at && f.label === g.label && f.hint === g.hint && f.count === g.count;
+}
+
+type Asst = Extract<Turn, { role: "assistant" }>;
+
+export function planExchanges(turns: readonly Turn[], opts: PlanOptions): Map<string, TurnPlan> {
+  const out = new Map<string, TurnPlan>();
+  // Group by user turn; the final group is the one a running run belongs to.
+  const groups: Asst[][] = [[]];
+  for (const t of turns) {
+    if (t.role === "user") groups.push([]);
+    else if (t.role === "assistant") groups[groups.length - 1]!.push(t);
+  }
+  const lastGroup = groups.length - 1;
+  groups.forEach((group, gi) => {
+    if (!group.length) return;
+    const exchange = group[0]!.key;
+    const live = group.some((t) => !!t.streaming) || (gi === lastGroup && opts.running);
+    const open = opts.open.has(exchange);
+    const host = group[group.length - 1]!;
+    const hostSegs = host.segments ?? [];
+    const hostAnswer = live ? -1 : hostSegs.length ? answerStart(hostSegs) : host.text.trim() ? 0 : -1;
+    const hiddenOf = new Map<string, { idx: number[]; flat: boolean }>();
+    let count = 0;
+    for (const t of group) {
+      const idx: number[] = [];
+      let flat = false;
+      if (!live) {
+        const segs = t.segments ?? [];
+        if (segs.length) {
+          const limit = t === host && hostAnswer >= 0 ? hostAnswer : segs.length;
+          for (let i = 0; i < limit; i++) if (segs[i] && !staysVisible(segs[i])) idx.push(i);
+        } else if (t !== host && t.text.trim()) flat = true;
+      }
+      count += idx.length + (flat ? 1 : 0);
+      hiddenOf.set(t.key, { idx, flat });
+    }
+    const worked = opts.worked.get(host.key);
+    let firstWithContent: string | null = null;
+    for (const t of group) {
+      const h = hiddenOf.get(t.key)!;
+      const segs = t.segments ?? [];
+      const hosts = t === host && count > 0;
+      const visibleSegs = segs.filter((s, i) => !!s && (open || !h.idx.includes(i))).length;
+      const flatOn = !segs.length && t.text.trim() !== "" && (open || !h.flat);
+      const content = hosts || visibleSegs > 0 || flatOn || (live && !!t.streaming);
+      if (content && firstWithContent === null) firstWithContent = t.key;
+    }
+    for (const t of group) {
+      const h = hiddenOf.get(t.key)!;
+      const segs = t.segments ?? [];
+      let fold: TurnPlan["fold"] = null;
+      if (t === host && count > 0) {
+        const closedAt = hostAnswer >= 0 ? hostAnswer : segs.length;
+        fold = {
+          at: open ? (h.idx.length ? h.idx[0]! : closedAt) : closedAt,
+          label: worked?.workedFor ?? "Worked",
+          ...(worked?.workedHint ? { hint: worked.workedHint } : {}),
+          count,
+        };
+        if (open && !h.idx.length && segs.length === 0) fold.at = 0;
+      }
+      const next: TurnPlan = {
+        exchange,
+        hidden: h.idx,
+        hideFlat: h.flat,
+        open,
+        fold,
+        liveFrom: live && t.streaming ? liveTailFrom(segs) : null,
+        showAvatar: firstWithContent === t.key,
+        hollow: firstWithContent !== t.key && !fold && !hasVisible(t, h, open, live),
+      };
+      const before = opts.prev?.get(t.key);
+      out.set(t.key, before && samePlan(before, next) ? before : next);
+    }
+  });
+  return out;
+}
+
+function hasVisible(t: Asst, h: { idx: number[]; flat: boolean }, open: boolean, live: boolean): boolean {
+  const segs = t.segments ?? [];
+  if (segs.length) return segs.some((s, i) => !!s && (open || !h.idx.includes(i)));
+  if (live && t.streaming) return true;
+  return t.text.trim() !== "" && (open || !h.flat);
+}

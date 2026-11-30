@@ -113,27 +113,6 @@
   white-space: nowrap;
   color: var(--c-fg);
 }
-.chat-root .chip-task-status {
-  flex-shrink: 0;
-  padding: 0 7px;
-  border-radius: 999px;
-  border: 1px solid var(--c-border);
-  color: var(--c-dim);
-  font-size: calc(11px * var(--c-zoom, 1));
-  line-height: calc(17px * var(--c-zoom, 1));
-}
-.chat-root .chip-task-status.is-running,
-.chat-root .chip-task-status.is-pending {
-  color: var(--c-accent-text);
-  border-color: color-mix(in srgb, var(--c-accent) 40%, var(--c-border));
-}
-.chat-root .chip-task-status.is-completed {
-  color: var(--c-ok);
-}
-.chat-root .chip-task-status.is-failed {
-  color: var(--c-error);
-  border-color: color-mix(in srgb, var(--c-error) 40%, var(--c-border));
-}
 .chat-root .chat-task-wt {
   flex-shrink: 0;
   color: var(--c-dim);
@@ -241,19 +220,9 @@
 
 /* A subagent's own transcript, inside its chip's body: the same renderer one
    level in, ruled on the left so where the subagent's rows end is visible. */
-.chat-root .toolchip .chat-subagent {
+.chat-root .chat-subagent {
   margin: 6px 0 4px;
   padding: 2px 0 2px 12px;
   border-left: 2px solid color-mix(in srgb, var(--c-accent) 30%, var(--c-border));
 }
 
-/* `unknown`: the owning run died while the task was active — no outcome was
-   reported, so it reads as neither done nor failed, just over. */
-.chat-root .chip-task-status.is-unknown {
-  color: var(--c-faint);
-  border-style: dashed;
-}
-.chat-root .chip-task-status.is-paused {
-  color: var(--c-dim);
-  border-style: dashed;
-}

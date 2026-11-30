@@ -1,6 +1,6 @@
-// THE `Worked for 2m 10s` LINE under a finished reply: drawn on a settled
-// assistant turn only, once per user message (the last reply before the next
-// user turn), measured from that user turn.
+// THE EXCHANGE FOLD: one `Worked for 2m 10s ›` row per user message, above the
+// final answer, hiding the exchange's tool rows / thinking / earlier prose.
+// Closed by default; the reader's click opens it. A live exchange has none.
 import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
 import { afterEach, describe, expect, test } from "bun:test";
@@ -102,20 +102,24 @@ const actions = {
 const T0 = 1_791_108_000;
 const user = (key: string, ts?: number, over: Record<string, unknown> = {}): TurnRow =>
   ({ role: "user", key, text: "q " + key, ...(ts !== undefined ? { ts } : {}), ...over }) as TurnRow;
+const toolSeg = (id: string, over: Record<string, unknown> = {}) =>
+  ({ kind: "tool", id, name: "Read", input: { file_path: "/a.ts" }, status: "ok", output: "", images: [], ...over }) as unknown as Segment;
+const text = (t: string, over: Record<string, unknown> = {}) => ({ kind: "text", text: t, ...over }) as Segment;
 const reply = (key: string, over: Record<string, unknown> = {}): TurnRow =>
-  ({ role: "assistant", key, text: "reply " + key + "\nmore", ...over }) as TurnRow;
+  ({ role: "assistant", key, text: "", segments: [toolSeg("t" + key), text("answer " + key)], ...over }) as TurnRow;
 const log = (turns: TurnRow[], over: Partial<ChatState> = {}) =>
   mount(<Transcript state={state({ turns, ...over })} actions={actions} />);
-const worked = (r: ReturnType<typeof create>) => byClass(r, "turn-worked").map((n) => words(n));
+const worked = (r: ReturnType<typeof create>) => byClass(r, "exchange-fold-label").map((n) => words(n));
+const toolRows = (r: ReturnType<typeof create>) => byClass(r, "toolrow").length;
 
-describe("Worked for line", () => {
-  test("a settled reply wears it, measured from the user turn off the segment clocks", () => {
-    const segs: Segment[] = [{ kind: "text", text: "a\nb", ts: T0 + 3, ended: T0 + 130 }];
+describe("Worked for row", () => {
+  test("a settled exchange wears it, measured from the user turn off the segment clocks", () => {
+    const segs: Segment[] = [toolSeg("t", { ts: T0 + 3, ended: T0 + 130 }), text("done")];
     const r = log([user("u1", T0), reply("a1", { segments: segs })]);
     expect(worked(r)).toEqual(["Worked for 2m 10s"]);
   });
   test("a wait on the user is shown apart from the work", () => {
-    const segs = [{ kind: "tool", id: "t", name: "Bash", input: {}, status: "ok", output: "", images: [], ts: T0 + 3, ended: T0 + 2530, waited: [T0 + 10, T0 + 2410] }] as unknown as Segment[];
+    const segs = [toolSeg("t", { name: "Bash", ts: T0 + 3, ended: T0 + 2530, waited: [T0 + 10, T0 + 2410] }), text("ok")];
     const r = log([user("u1", T0), reply("a1", { segments: segs })]);
     expect(worked(r)).toEqual(["Worked for 2m 10s · waited 40m on you"]);
   });
@@ -123,25 +127,61 @@ describe("Worked for line", () => {
     const r = log([user("u1", T0), reply("a1", { endedAt: T0 + 65 })]);
     expect(worked(r)).toEqual(["Worked for 1m 5s"]);
   });
-  test("not on the streaming turn, nor while the run is going", () => {
+  test("no span to measure: the bare word", () => {
+    expect(worked(log([user("u1"), reply("a1")]))).toEqual(["Worked"]);
+  });
+  test("not on a streaming exchange, nor while the run is going", () => {
     expect(worked(log([user("u1", T0), reply("a1", { streaming: true, endedAt: T0 + 65 })]))).toEqual([]);
     expect(worked(log([user("u1", T0), reply("a1", { endedAt: T0 + 65 })], { status: "running" }))).toEqual([]);
   });
-  test("a reply split in two shows it once, on the last, from the user turn", () => {
-    const r = log([user("u1", T0), reply("a1", { endedAt: T0 + 10 }), reply("a2", { endedAt: T0 + 100 })]);
-    expect(worked(r)).toEqual(["Worked for 1m 40s"]);
-  });
-  test("one line per user message", () => {
-    // a one-liner is never folded; a folded older reply draws no line
+  test("an exchange split over two replies shows ONE row, one avatar, and a hollow placeholder", () => {
     const r = log([
       user("u1", T0),
-      reply("a1", { text: "ok", endedAt: T0 + 10 }),
+      reply("a1", { segments: [toolSeg("x")], endedAt: T0 + 10 }),
+      reply("a2", { endedAt: T0 + 100 }),
+    ]);
+    expect(worked(r)).toEqual(["Worked for 1m 40s"]);
+    expect(byClass(r, "dot").length).toBe(1);
+    // every turn keeps a `.turn` root (the log's index alignment)
+    expect(byClass(r, "turn").length).toBe(3);
+    expect(byClass(r, "is-hollow").length).toBe(1);
+  });
+  test("one row per user message", () => {
+    const r = log([
+      user("u1", T0),
+      reply("a1", { endedAt: T0 + 10 }),
       user("u2", T0 + 100),
       reply("a2", { endedAt: T0 + 160 }),
     ]);
     expect(worked(r)).toEqual(["Worked for 10s", "Worked for 1m"]);
   });
-  test("nothing when no span can be computed", () => {
-    expect(worked(log([user("u1"), reply("a1")]))).toEqual([]);
+  test("an answer with nothing to hide gets no row", () => {
+    expect(worked(log([user("u1", T0), reply("a1", { segments: [text("hi")], endedAt: T0 + 9 })]))).toEqual([]);
+  });
+});
+
+describe("the fold", () => {
+  test("closed by default: tool rows hidden, the answer shown; a click opens it", () => {
+    const r = log([user("u1", T0), reply("a1", { endedAt: T0 + 9 })]);
+    expect(toolRows(r)).toBe(0);
+    expect(JSON.stringify(r.toJSON())).toContain("answer a1");
+    const btn = byClass(r, "exchange-fold")[0]!;
+    expect((btn.props as { "aria-expanded": boolean })["aria-expanded"]).toBe(false);
+    act(() => (btn.props as { onClick: () => void }).onClick());
+    expect(toolRows(r)).toBe(1);
+    expect((byClass(r, "exchange-fold")[0]!.props as { "aria-expanded": boolean })["aria-expanded"]).toBe(true);
+  });
+  test("a subagent card is never hidden by it", () => {
+    const agent = toolSeg("g", { name: "Agent", input: { description: "dig deep" } });
+    const r = log([user("u1", T0), reply("a1", { segments: [toolSeg("t"), agent, text("done")], endedAt: T0 + 9 })]);
+    expect(byClass(r, "agent-card").length).toBe(1);
+    expect(toolRows(r)).toBe(0);
+  });
+  test("a live exchange shows ONE live row, not the trailing tools", () => {
+    const segs = [text("on it"), toolSeg("a"), toolSeg("b", { status: "running" })];
+    const r = log([user("u1", T0), reply("a1", { segments: segs, streaming: true })]);
+    expect(byClass(r, "live-tail-row").length).toBe(1);
+    expect(toolRows(r)).toBe(0);
+    expect(worked(r)).toEqual([]);
   });
 });

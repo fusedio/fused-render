@@ -528,14 +528,17 @@ describe("agent chip", () => {
   }
 
   test("children render through the segment renderer in a .chat-subagent block", () => {
-    const r = chip({ children: [child], task_id: "T1" }, [rec({ id: "T1", kind: "agent", subagent_type: "Explore", usage: { total_tokens: 900, tool_uses: 2, duration_ms: 0 } })]);
+    const r = chip({ children: [child], task_id: "T1" }, [rec({ id: "T1", kind: "agent", subagent_type: "Explore", usage: { total_tokens: 900, tool_uses: 2, duration_ms: 5 } as never })]);
     const block = byClass(r.root, "chat-subagent");
     expect(block.length).toBe(1);
-    // The nested Read chip is a real ToolChip.
+    // The nested Read row is a real ToolChip.
     expect(byClass(block[0]!, "toolchip").length).toBe(1);
-    expect(text(byClass(r.root, "chip-task-type")[0]!)).toBe("Explore");
-    expect(text(byClass(r.root, "chip-task-status")[0]!)).toBe("running");
-    expect(byClass(r.root, "chip-task-meta").map(text)).toEqual(["900 tokens · 2 tool uses"]);
+    expect(text(byClass(r.root, "agent-card-type")[0]!)).toBe("Explore");
+    // ONE status indicator: the dot. No pill, no "running" word.
+    expect(byClass(r.root, "agent-card-status").length).toBe(0);
+    expect(byClass(r.root, "chip-task-status").length).toBe(0);
+    // Counts ride the hover, never the row.
+    expect(byClass(r.root, "agent-card")[0]!.props.title).toContain("900 tokens");
   });
 
   test("closed: no subagent block mounted", () => {
@@ -545,17 +548,17 @@ describe("agent chip", () => {
 
   test("an orphan parent is named as started earlier", () => {
     const r = chip({ children: [child], orphan: true }, []);
-    expect(text(byClass(r.root, "chip-name")[0]!)).toBe("Subagent (started earlier)");
+    expect(text(byClass(r.root, "agent-card-title")[0]!)).toBe("Subagent (started earlier)");
   });
 
-  test("an orphan parent with a record is titled by its description, with type, model and a tooltip", () => {
+  test("an orphan parent with a record is titled by its description; general-purpose is hidden", () => {
     const r = chip({ children: [child], orphan: true, task_id: "T1" }, [
-      rec({ id: "T1", kind: "agent", description: "Fix the build", subagent_type: "Explore", model: "sonnet", effort: "medium" }),
+      rec({ id: "T1", kind: "agent", description: "Fix the build", subagent_type: "general-purpose", model: "sonnet", effort: "medium" }),
     ]);
-    expect(text(byClass(r.root, "chip-name")[0]!)).toBe("Fix the build");
-    expect(text(byClass(r.root, "chip-task-type")[0]!)).toBe("Explore");
-    expect(byClass(r.root, "chip-task-meta").map(text)).toContain("Sonnet · medium");
-    expect(byClass(r.root, "chip-summary")[0]!.props.title).toBe("Started in an earlier turn");
+    expect(text(byClass(r.root, "agent-card-title")[0]!)).toBe("Fix the build");
+    expect(byClass(r.root, "agent-card-type").length).toBe(0);
+    expect(text(byClass(r.root, "agent-card-model")[0]!)).toBe("Sonnet");
+    expect(byClass(r.root, "agent-card")[0]!.props.title).toContain("Started in an earlier turn");
   });
 
   test("the memoized ToolChip body does not subscribe to the task index", async () => {
@@ -563,16 +566,7 @@ describe("agent chip", () => {
     const start = src.indexOf("export const ToolChip = memo(");
     expect(start).toBeGreaterThan(0);
     expect(src.slice(start)).not.toContain("useTaskIndex");
-    // Only the linked header reads it; the unlinked path never calls the hook.
-    const linkedStart = src.indexOf("function LinkedChipHeader(");
-    expect(src.match(/useTaskIndex\(\)/g)?.length).toBe(1);
-    expect(src.indexOf("useTaskIndex()")).toBeGreaterThan(linkedStart);
-    expect(src).toContain("if (props.linked) return <LinkedChipHeader");
-  });
-
-  test("a Monitor chip says watching and the events count while its task runs", () => {
-    const r = chip({ name: "Monitor", id: "tuM", input: { command: "tail -f x" } }, [rec({ id: "M", kind: "monitor", tool_use_id: "tuM", events: 4 })]);
-    expect(byClass(r.root, "chip-task-meta").map(text)).toEqual(["watching · 4 events"]);
+    expect(src).not.toContain("ChipTaskInfo");
   });
 });
 

@@ -2,17 +2,16 @@
 // reply behind the spark avatar (T:13446-13504, and the skin note at T:7-12 —
 // "right-aligned user bubbles, full-width assistant prose behind a spark
 // avatar", the shape claude.ai / v0 / ChatGPT all settled on).
-import { memo, useId, useMemo, type MouseEvent as ReactMouseEvent } from "react";
+import { memo, useMemo } from "react";
 
 import { SquareTerminal, Undo2 } from "lucide-react";
 import { PickCheck, pickContextHandler, pickRootProps, type TurnPick } from "./TurnPick";
 import { cn } from "@platform/lib/utils";
 import { parseTerminalAsk } from "@platform/lib/terminalFocus";
 
-import type { AssistantTurn, Turn as TurnRow, UserTurn } from "../protocol/controller-api";
+import type { Turn as TurnRow, UserTurn } from "../protocol/controller-api";
 import { splitCommand } from "../protocol/commands";
-import { viewKind, type SegmentKind } from "../protocol/segments";
-import { toolChipSummary } from "../protocol/summaries";
+import type { TurnPlan } from "../protocol/exchanges";
 import { unansweredNotices } from "../protocol/unanswered";
 import { INTERRUPT_MARK, isInterruptMark, isMarkerOnly, parseInbound, type AnnotationWire } from "../protocol/wire";
 import type { Viewable } from "./attachApi";
@@ -21,6 +20,7 @@ import { Caret } from "./Caret";
 import { CompactDivider } from "./CompactDivider";
 import { AgentMark } from "@platform/ui/AgentMark";
 import { useAgent } from "./agent-context";
+import { FoldRow } from "./FoldRow";
 import { MarkdownView } from "./MarkdownView";
 import { Receipts } from "./Receipts";
 import { SegmentView } from "./SegmentView";
@@ -59,10 +59,6 @@ function UserBubbleBody({ turn, notes }: { turn: UserTurn; notes: AnnotationWire
 
 export interface TurnProps {
   turn: TurnRow;
-  /** Draw the reply's rows flat, with no run grouping or `show more` triggers,
-   *  for a caller that wants every row on screen (the agent peek). Passed
-   *  straight to `SegmentView`. */
-  unfolded?: boolean;
   /** The turn a `?msg=` link addressed — a halo that fades (T:1699-1713). */
   anchored?: boolean;
   /** "What was sent": the raw outgoing text, wire blocks and all (T:10970).
@@ -84,27 +80,16 @@ export interface TurnProps {
   /** segment index → what is drawn right after that segment: a resolved card
    *  sitting under the tool chip it answered (#18, Transcript's `parkPlan`). */
   cardsAfter?: Map<number, React.ReactNode> | null;
-  /** IS THIS ASSISTANT TURN FOLDED to its first line (design.md §B)? The rule
-   *  that decides it lives in `Transcript` — every settled reply but the last
-   *  one — because it is a statement about the log, not about a row. A turn
-   *  that cannot be folded (below) ignores it. */
-  collapsed?: boolean;
-  /** The reader's click on the ✻ mark, with this turn's key. ONE callback for
-   *  the whole log rather than one closure per turn: a fresh function per row
-   *  per render is a changed prop, and `Turn`'s memo is what keeps a settled
-   *  turn's markdown from being re-parsed on every 400 ms poll. */
-  onToggleCollapse?: (key: string) => void;
-  /** This turn is holding a card the reader has not answered yet. Such a turn
-   *  is never foldable — the run is blocked on something inside it, and folding
-   *  the block away is folding away the thing to do (design.md §B). */
-  pendingCard?: boolean;
+  /** This turn's share of its exchange's one "Worked for" fold
+   *  (protocol/exchanges.ts `planExchanges`). Absent: every row is drawn, in
+   *  order (the agent peek). Reference-stable across polls, so the memo holds. */
+  plan?: TurnPlan | null;
+  /** The reader's click on the fold row, with the exchange's key. ONE callback
+   *  for the whole log. */
+  onToggleFold?: (exchange: string) => void;
   /** A click on a "not sent" bubble (`UserTurn.pending`): the line goes back
    *  into the box to edit. One callback for the log, keyed by the turn. */
   onPullPending?: (key: string) => void;
-  /** A click on a user bubble opens the reply under it — or folds it again
-   *  (always on since 2026-11-06): one callback for the log, keyed by the
-   *  turn. */
-  onOpenReply?: (key: string) => void;
   /** "Fork from here" on a sent user turn: park it and everything after it and
    *  re-ask it in the composer. Passed only for a Claude chat that is idle;
    *  absent, no button is drawn. One callback for the log, keyed by the turn. */
@@ -118,13 +103,6 @@ export interface TurnProps {
    *  `MarkdownView` so a shell fence's or a Bash chip's "run" button `cd`'s
    *  there first. */
   cwd?: string | null;
-  /** `Worked for 2m 10s`, drawn muted at the foot of an OPEN settled reply.
-   *  Computed by `Transcript` (`workedForPlan`) because only the log knows which
-   *  reply is the last one for its user message. Not drawn on a folded row: the
-   *  fold is one line and nothing else. */
-  workedFor?: string;
-  /** The exact start time, for the line's hover. */
-  workedHint?: string;
 }
 
 /** MEMOIZED. Every 400 ms poll replaces `state.turns`, but a SETTLED turn's own
@@ -134,7 +112,6 @@ export interface TurnProps {
  *  passed only to the turns that actually hold one (Transcript's `parkedIn`). */
 export const Turn = memo(function Turn({
   turn,
-  unfolded,
   anchored,
   onShowSent,
   onOpenShot,
@@ -142,22 +119,15 @@ export const Turn = memo(function Turn({
   tail,
   children,
   cardsAfter,
-  collapsed = false,
-  onToggleCollapse,
-  pendingCard,
+  plan,
+  onToggleFold,
   onPullPending,
-  onOpenReply,
   onFork,
   pick,
   onBreakoutContext,
   cwd,
-  workedFor,
-  workedHint,
 }: TurnProps) {
   const agent = useAgent();
-  // BEFORE the early returns below: a hook may not sit behind one, and the id
-  // is only used on the assistant branch (see `bodyId`).
-  const uid = useId();
   // The comments an annotated send carried, only those with words: a wordless
   // pin draws no line, and a send of nothing but those falls back to the
   // marker words / typed text below.
@@ -250,20 +220,6 @@ export const Turn = memo(function Turn({
             typed is their own words and gets none. */}
           <div
             className={cn("bubble", termAsk && "is-terminal-ask")}
-            {...(onOpenReply && !pick
-              ? {
-                  onClick: (e: ReactMouseEvent<HTMLDivElement>) => {
-                    // Selecting words to copy is not a click on the message,
-                    // and neither is a press on a link, a chip or a button
-                    // inside it (reviewer: a toggle would fold the reply
-                    // under a link the reader followed).
-                    if (window.getSelection?.()?.toString()) return;
-                    const t = e?.target as Element | null;
-                    if (t && typeof t.closest === "function" && t.closest("a, button, [role='button'], input, textarea, select")) return;
-                    onOpenReply(turn.key);
-                  },
-                }
-              : {})}
           >
             {termAsk ? (
               <>
@@ -358,158 +314,81 @@ export const Turn = memo(function Turn({
     );
   }
   const segments = turn.segments ?? [];
-  // CAN THIS REPLY BE FOLDED? Not while it is streaming — the fold would be a
-  // lid over something still arriving, and the toggle would be a control whose
-  // meaning changes under the pointer — and not while it holds a card the
-  // reader has not answered: the run is blocked on that card and it is the one
-  // thing on screen to do (design.md §B).
-  // …and NOT a one-line reply (`isOneLiner` below): folding "Done." to "Done."
-  // is a control that does nothing, on the row where it is least wanted.
-  const foldable = !!onToggleCollapse && !turn.streaming && !pendingCard && !isOneLiner(turn);
-  // The body the mark opens and shuts, for `aria-controls`. `useId` and not the
-  // turn's key: six compact chat mounts share one document on the cards wall and
-  // the same conversation is replayed in several of them, so a key-derived id
-  // would name three elements at once.
-  const bodyId = uid + "body";
-  const folded = foldable && collapsed;
-  const line = folded ? collapsedLine(turn) : null;
-  // Folded, every unanswered call is drawn; open, only the ones no settled card
-  // sits under (`cardsAfter`) — a restored transcript has no card row, so its
-  // error chip would otherwise be the only trace of the ask.
-  const notices = (turn.segments ?? []).flatMap((seg, i) =>
-    !folded && cardsAfter?.has(i) ? [] : unansweredNotices([seg]),
-  );
+  // Unanswered calls stay on screen (the reader has to see them), apart from
+  // the ones a settled card sits under (`cardsAfter`) — a restored transcript
+  // has no card row, so its error chip would otherwise be the only trace.
+  const notices = segments.flatMap((seg, i) => (cardsAfter?.has(i) ? [] : unansweredNotices([seg])));
+  // NOTHING OF THIS TURN IS ON SCREEN (a settled exchange's earlier turn, all
+  // behind the fold): a zero-height root, because `Transcript.turnEls` reads
+  // `.turn` children by index against `state.turns`.
+  if (plan?.hollow && !children && !notices.length && !turn.stopped) {
+    return <div className="turn assistant is-hollow" aria-hidden="true" />;
+  }
+  const showAvatar = !plan || plan.showAvatar;
+  const foldRow = plan?.fold ? (
+    <FoldRow
+      label={plan.fold.label}
+      hint={plan.fold.hint}
+      open={plan.open}
+      onToggle={() => onToggleFold?.(plan.exchange)}
+    />
+  ) : null;
+  const flatHidden = !!plan?.hideFlat && !plan.open;
   return (
     <>
       <div
-        className={cn("turn", "assistant", anchored && "is-anchored", folded && "is-folded", ...pickRootProps(pick).cls)}
+        className={cn(
+          "turn",
+          "assistant",
+          anchored && "is-anchored",
+          !showAvatar && "no-avatar",
+          ...pickRootProps(pick).cls,
+        )}
         onClick={pickRootProps(pick).onClick}
         onContextMenu={pickContextHandler(turn.key, onBreakoutContext)}
       >
-        {/* THE MARK IS THE TOGGLE (design.md §B). The one glyph every assistant
-            turn already wears, in the lane the eye runs down when it is looking
-            for where a reply begins — so the control for "show me less of this
-            one" is exactly where the reader is already pointing, and the
-            transcript gains no chrome for it. Disabled (and cursor-default)
-            rather than absent while the turn cannot be folded: a control that
-            vanishes mid-run is a control nobody learns.
-
-            Not the `✻` the port shipped: a six-pointed asterisk at 12px reads
-            as a snowflake, and it was a different shape on every platform font
-            (#5/#15). `ui/ClaudeMark`.
-
-            EXPANDED OF WHAT? Only a mark that actually folds something says so
-            (review #7): a streaming turn's mark is `disabled`, and
-            `aria-expanded` on a dead control announces a disclosure the reader
-            cannot work — so the state and the body it names both arrive with
-            the ability to press it, and `aria-controls` points at the body that
-            opens and shuts. */}
-        <button
-          type="button"
-          className="dot"
-          aria-label={folded ? "Expand response" : "Collapse response"}
-          {...(foldable
-            ? {
-                "aria-expanded": !folded,
-                "aria-controls": bodyId,
-                // THE SAME WORDS THE SCREEN READER GETS (platform/lib/hints.ts,
-                // the app's one instant tooltip). Only while the mark can
-                // actually be pressed: a hint over a `disabled` control names
-                // an action that will not happen.
-                "data-hint": folded ? "Expand response" : "Collapse response",
-              }
-            : {})}
-          disabled={!foldable}
-          onClick={foldable ? () => onToggleCollapse!(turn.key) : undefined}
-        >
-          <AgentMark backend={agent.backend} size={0.95} />
-        </button>
-        <span className="body" id={bodyId}>
+        {/* ONE AVATAR PER EXCHANGE: a plain mark on the first turn with content.
+            It is no longer a control; the fold is the "Worked for" row. */}
+        {showAvatar ? (
+          <span className="dot" aria-hidden="true">
+            <AgentMark backend={agent.backend} size={0.95} />
+          </span>
+        ) : null}
+        <span className="body">
           {/* Never both: the text segments join back to exactly the flat
               `text`, so rendering both would print the reply twice
-              (T:13486-13504).
-
-              `live` is the turn's own `streaming`: it holds the trailing run
-              OPEN — members individual, no trigger — while more segments can
-              still land on the end of this turn (protocol/segments.ts
-              `groupCollapsibles`), so the fold does not go on and come off once
-              per call mid-run. It folds when the turn ends. */}
-          {/* FOLDED: one ellipsized line and nothing else — no chips, no
-              triggers, no parked cards. The line is the reply's own first
-              sentence wherever it has one, because that is what the reader is
-              scanning for; a turn that was all tool calls says what the first
-              call was instead, muted, so the row is never blank. */}
-          {folded ? (
-            /* AND THE LINE ITSELF OPENS IT (Akshil, 2026-09-15). The mark is a
-               12px glyph in the gutter; the row a reader is pointing at is the
-               words. Same handler, so there is one action and one state — this
-               is not a second control, it is a bigger target for the one that
-               is already there. ONE WAY ONLY: the open body is not a control,
-               or every click inside a reply — a selection, a code block's copy
-               button — would be a click that shuts it.
-
-               A POINTER TARGET, AND NOTHING MORE (PR5 review #7). It carried
-               `role="button"`, a tab stop and `aria-expanded` — a SECOND
-               announced control for the one action, so a keyboard reader met
-               "collapsed, button" twice per reply and a screen reader read the
-               reply's own first sentence as a control's label. The keyboard
-               already has this: the mark beside it, which is a real `<button>`
-               with the state on it. This span only widens where the MOUSE may
-               land. */
-            <span
-              className={cn("turn-collapsed", line && line.muted && "is-muted")}
-              onClick={() => onToggleCollapse!(turn.key)}
-            >
-              {/* THE FIRST LINE IN ITS OWN TYPE (Akshil, 2026-09-15): a reply
-                  that opens on "**Done.** Two files…" folds to bold "Done.",
-                  not to a row of asterisks. Same renderer as the open body, no
-                  enhance pass (no code blocks on one line, and hljs per fold
-                  would be the per-frame cost MarkdownView exists to avoid); the
-                  stylesheet flattens whatever block it parses to one inline
-                  run. A MUTED line is a summary we wrote, never markdown. */}
-              {line ? (
-                line.muted ? (
-                  line.text
-                ) : (
-                  <MarkdownView
-                    className="turn-collapsed-md"
-                    text={line.text}
-                    enhance={false}
-                    links={false}
-                  />
-                )
-              ) : (
-                ""
-              )}
-            </span>
-          ) : segments.length ? (
+              (T:13486-13504). */}
+          {segments.length ? (
             <SegmentView
               segments={segments}
               tail={tail}
               cardsAfter={cardsAfter ?? null}
               live={!!turn.streaming}
               cwd={cwd}
-              unfolded={unfolded}
+              plan={plan ?? null}
+              {...(onToggleFold ? { onToggleFold } : {})}
             >
               {children}
             </SegmentView>
           ) : (
             <>
+              {plan?.fold && plan.fold.at === 0 ? foldRow : null}
               {/* The legacy flat bubble (`index: -1`): the typer streams the
                   body itself, with the caret after it (T:15063-15066). */}
-              <MarkdownView
-                className="seg-text"
-                text={tail ? tail.text : turn.text}
-                enhance={!tail}
-                cwd={cwd}
-              />
+              {flatHidden ? null : (
+                <MarkdownView
+                  className="seg-text"
+                  text={tail ? tail.text : turn.text}
+                  enhance={!tail}
+                  cwd={cwd}
+                />
+              )}
               {tail && tail.cursor ? <Caret /> : null}
               {children}
             </>
           )}
-          {/* AN UNANSWERED QUESTION OR APPROVAL: the one thing in a fold the
-              reader needs to see (nobody was there when it was asked), and on
-              an open turn the line a missing settled card would have said. */}
+          {/* AN UNANSWERED QUESTION OR APPROVAL: the one thing in an exchange
+              the reader needs to see (nobody was there when it was asked). */}
           {notices.length ? (
             <div className="turn-unanswered-list">
               {notices.map((n, i) => (
@@ -522,11 +401,6 @@ export const Turn = memo(function Turn({
                   ))}
                 </div>
               ))}
-            </div>
-          ) : null}
-          {workedFor && !folded && !turn.streaming ? (
-            <div className="turn-worked" {...(workedHint ? { "data-hint": workedHint } : {})}>
-              {workedFor}
             </div>
           ) : null}
         </span>
@@ -544,139 +418,6 @@ export const Turn = memo(function Turn({
     </>
   );
 });
-
-/** How long a reply may be and still be "one line" (`isOneLiner`). 80 chars is
- *  the fragment that fits the folded row at the narrowest width the transcript
- *  is drawn at, so anything under it is a reply the fold could not shorten. */
-const ONE_LINER_MAX = 80;
-
-/**
- * IS THIS REPLY ALREADY AS SHORT AS ITS OWN FOLD (Akshil 2026-09-15)?
- *
- * "Done." / "Yes — the test passes." / "Fixed in `agent.py`." are most of a
- * working conversation, and folding one hides NOTHING: the collapsed row is the
- * reply's first line, which for these turns is the reply. So the log gained a
- * toggle per row that swapped a sentence for the same sentence, and the
- * auto-fold greyed out answers the reader could already read in full.
- *
- * Such a turn is therefore never foldable: always drawn open, its ✻ mark a
- * plain seat rather than a disclosure (no `aria-expanded`, no hint, no pointer)
- * and `Transcript`'s rule skips it entirely, so a new response streaming in
- * cannot fold it either.
- *
- * ONE `text` SEGMENT, OR NONE AT ALL. A turn with a tool call, a thought or a
- * notice in it has something under the fold by definition, whatever its prose
- * says; a turn with no `segments` key is the plain text-only reply history
- * restores (`protocol/history.ts`: "an assistant turn carries `segments` only
- * when it had any"), which is exactly the shape a one-line answer arrives in.
- * The body is trimmed before it is measured — a trailing newline off markdown
- * is not a second line.
- */
-export function isOneLiner(turn: TurnRow): boolean {
-  if (turn.role !== "assistant") return false;
-  const segs = (turn as AssistantTurn).segments ?? [];
-  let body: string;
-  if (segs.length) {
-    if (segs.length > 1) return false;
-    const only = segs[0];
-    if (!only || viewKind(only) !== "text") return false;
-    body = String((only as { text?: string }).text ?? "");
-  } else {
-    body = String(turn.text ?? "");
-  }
-  const line = body.trim();
-  // A turn with NO prose at all is not a one-line reply — it is a reply whose
-  // fold shows machinery (`collapsedLine`'s muted fallbacks), and that is still
-  // worth folding away.
-  if (!line) return false;
-  return !line.includes("\n") && line.length <= ONE_LINER_MAX;
-}
-
-/** THE ONE LINE A FOLDED REPLY SHOWS (design.md §B). */
-export interface CollapsedLine {
-  text: string;
-  /** The reply had no prose at all and this is a tool summary standing in for
-   *  it — drawn dimmer, because it is machinery rather than the answer. */
-  muted: boolean;
-}
-
-/** The noun a reply is named by when it has nothing else to show for itself —
- *  the kind of the first thing in it. Machinery, so always muted. */
-const KIND_NOUN: Record<SegmentKind, string> = {
-  text: "Response",
-  thinking: "Thinking",
-  tool: "Tool call",
-  notice: "Notice",
-};
-
-/**
- * The first line of the turn's first `text` segment, or — for a turn that was
- * nothing but tool calls — the first call's own chip summary, muted.
- *
- * FIRST LINE, not first sentence: markdown's own line breaks are where the
- * reply's structure is, and a heading or a list item is exactly the fragment a
- * reader scanning a folded log wants. The ellipsis is CSS (`text-overflow`), so
- * the cut lands at the column's real width rather than at a character count.
- *
- * NEVER NULL (Akshil 2026-09-15). A folded turn draws this line and nothing
- * else, so a null answer is a row with a mark, a fold, and no words at all —
- * a control the reader can only work by pressing it to find out. Every road
- * out ends in a noun: the prose, then the first tool call's summary, then the
- * KIND of the first segment ("Thinking" for a reply that only thought,
- * "Interrupted" for one that was cut off), and finally "Response" for a turn
- * with nothing in it whatsoever. The fallbacks are muted because none of them
- * is the answer — they say what the row IS, not what it said.
- */
-export function collapsedLine(turn: TurnRow): CollapsedLine {
-  const segs = (turn as AssistantTurn).segments ?? [];
-  for (const seg of segs.filter((s) => s?.kind === "text").concat(segs)) {
-    if (!seg || viewKind(seg) !== "text") continue;
-    const line = firstLine((seg as { text?: string }).text ?? "");
-    if (line) return { text: line, muted: false };
-  }
-  // No segments at all is the legacy flat bubble, whose whole body is `text`.
-  const flat = firstLine(turn.text ?? "");
-  if (flat) return { text: flat, muted: false };
-  for (const seg of segs) {
-    if (seg && seg.kind === "tool") return { text: toolChipSummary(seg), muted: true };
-  }
-  const first = segs.find((seg) => !!seg);
-  if (first) {
-    const kind = viewKind(first);
-    // The one kind with a better word than its own name: a turn the reader
-    // ended reads as what happened to it, not as the notice that recorded it.
-    const interrupted =
-      kind === "notice" && isInterruptMark((first as { text?: string }).text ?? "");
-    return { text: interrupted ? "Interrupted" : KIND_NOUN[kind], muted: true };
-  }
-  return { text: KIND_NOUN.text, muted: true };
-}
-
-/** The first line with anything on it, trimmed. */
-/** Markdown that is SCAFFOLDING, not words: a fence opener/closer, a thematic
- *  break, a bare heading/list marker, a table rule. A folded row built from one
- *  of these renders as an empty <pre>/<hr> — a blank line (Bugbot on 69cdcb9). */
-const SCAFFOLD = /^(`{3,}|~{3,})[^`]*$|^([-*_]\s*){3,}$|^#{1,6}$|^[-*+]$|^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$/;
-
-/** A markdown link's text with its target dropped, an image's alt text, a bare
- *  autolink's address. The folded row is one pointer target that OPENS the
- *  reply; a live <a> inside it would navigate AND bubble to the expand, and be
- *  a second tab stop (Bugbot on 69cdcb9; PR5 review #7). */
-function delink(line: string): string {
-  return line
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]+)\]\[[^\]]*\]/g, "$1");
-}
-
-export function firstLine(text: string): string {
-  for (const raw of String(text ?? "").split("\n")) {
-    const line = raw.trim();
-    if (!line || SCAFFOLD.test(line)) continue;
-    return delink(line);
-  }
-  return "";
-}
 
 export default Turn;
 

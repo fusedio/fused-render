@@ -189,7 +189,7 @@ import { shortTaskId } from "@shell/tasks-lib";
 import { AgentMark } from "@platform/ui/AgentMark";
 import { queueCaption } from "@platform/lib/queue";
 import { hasWhereTag, ownPlace, railScope } from "@shell/claude-rail/claude-rail-lib";
-import { AllowDeniedContext, TasksContext, TasksPanel, tasksPanelScope, useTasksOpen } from "./ui";
+import { AgentPeekContext, AllowDeniedContext, TasksContext, TasksPanel, tasksPanelScope, useTasksOpen } from "./ui";
 import { FilePreviewProvider } from "./ui/filePreview";
 import { DockRow } from "./ui/DockRow";
 import { QueuedStrip } from "./ui/QueuedStrip";
@@ -2114,6 +2114,22 @@ function ChatBody(props: ChatBodyProps) {
 
   // ── the three pills ────────────────────────────────────────────────────────
   const defaults = useComposerDefaults(file, params, !!props.hostSeededSettings, state.backend);
+  // The peek is drawn by the shell's overlay (App's `BreakoutCards`), which an
+  // embed and the phone page do not mount: there the row opens its output
+  // inline, and a subagent card toggles its nested rows.
+  const peekAgent =
+    !props.breakout && !IS_EMBED && !isLanHost() && !props.compact
+      ? (t: TaskRecord) =>
+          void openAgentPeek({
+            sessionId: state.sessionId ?? "",
+            file: file ?? "",
+            toolUseId: t.tool_use_id,
+            title: t.description || "Agent",
+            subtitle: [t.subagent_type, agentModelLabel(t, defaults.model), statusLabel(t.status)]
+              .filter(Boolean)
+              .join(" · "),
+          })
+      : null;
   // AGENT PEEK feed: a floating peek of one of this chat's subagents reads the
   // Agent call's `children` out of these turns, so hand them over whenever they
   // (or the set of open peeks) change. Free when no peek is open.
@@ -6628,6 +6644,7 @@ function ChatBody(props: ChatBodyProps) {
               </>
             ) : null}
             <TasksContext.Provider value={tasksById}>
+            <AgentPeekContext.Provider value={peekAgent}>
             <AllowDeniedContext.Provider value={allowDenied}>
             <Transcript
               followRef={transcriptFollow}
@@ -6709,6 +6726,7 @@ function ChatBody(props: ChatBodyProps) {
               }
             />
             </AllowDeniedContext.Provider>
+            </AgentPeekContext.Provider>
             </TasksContext.Provider>
             {/* THE RUN'S BACKGROUND TASKS (SPEC T-5), between the transcript and
                 the box: one line until opened. Not in the compact cut — a tile
@@ -6727,20 +6745,7 @@ function ChatBody(props: ChatBodyProps) {
                       // The peek is drawn by the shell's overlay (App's
                       // `BreakoutCards`), which an embed and the phone page
                       // do not mount: there the row opens its output inline.
-                      {...(!props.breakout && !IS_EMBED && !isLanHost()
-                        ? {
-                            onPeekAgent: (t: TaskRecord) =>
-                              void openAgentPeek({
-                                sessionId: state.sessionId ?? "",
-                                file: file ?? "",
-                                toolUseId: t.tool_use_id,
-                                title: t.description || "Agent",
-                                subtitle: [t.subagent_type, agentModelLabel(t, defaults.model), statusLabel(t.status)]
-                                  .filter(Boolean)
-                                  .join(" · "),
-                              }),
-                          }
-                        : {})}
+                      {...(peekAgent ? { onPeekAgent: peekAgent } : {})}
                     />
                   ) : null
                 }

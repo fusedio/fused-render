@@ -135,16 +135,14 @@ const actions = {
   addNote: () => {},
 };
 
-/** Click the Nth assistant turn's ✻ mark — the collapse toggle (design.md §B).
- *  Every settled reply but the last one lands folded, and a folded reply draws
- *  nothing but its first line; a test about what is INSIDE such a turn has to
- *  open it the way a reader does. */
+/** Click the Nth "Worked for" row, the reader's one control for a settled
+ *  exchange's machinery. A no-op when there is no such row. */
 function unfold(r: ReturnType<typeof create>, nth: number): void {
-  const dots: Json[] = [];
+  const rows: Json[] = [];
   walk(r.toJSON() as Json, (n) => {
-    if (cls(n).includes("dot")) dots.push(n);
+    if (cls(n).includes("exchange-fold")) rows.push(n);
   });
-  const onClick = (dots[nth]?.props as { onClick?: () => void } | undefined)?.onClick;
+  const onClick = (rows[nth]?.props as { onClick?: () => void } | undefined)?.onClick;
   if (onClick) act(() => onClick());
 }
 
@@ -241,37 +239,9 @@ test("a landed reply keeps its own bubble when a follow-up's answer arrives (R4-
   // The answer to the follow-up is ONLY the answer to the follow-up: reply A
   // is not typed a second time under it.
   expect(rows[2]).not.toContain("Reply A");
-  // …and the landed reply is the SAME reply — not rebuilt beneath the newer
-  // one. A new response no longer folds anything (design.md §B, Akshil
-  // 2026-09-17: the fold rule speaks once, at open), so the fold this half of
-  // the test needs is the reader's own click, which is the only thing that
-  // folds a reply mid-conversation now. Folded, the row loses its body and
-  // keeps its identity: same first line, same mark, nothing typed twice.
-  unfold(r, 0);
-  let after: Json | null = null;
-  walk(r.toJSON() as Json, (n) => {
-    if (cls(n).includes("assistant") && !after) after = n;
-  });
-  const shown = JSON.stringify(after);
-  expect(before).toContain("Reply A, all of it.");
-  expect(shown).toContain("is-folded");
-  expect(shown).toContain("Reply A, all of it.");
-  expect(shown).toContain('"aria-label":"Expand response"');
-  // The body it opens and shuts is the one it always named.
-  const bodyId = /"aria-controls":"([^"]*)"/.exec(before)![1]!;
-  expect(shown).toContain('"aria-controls":"' + bodyId + '"');
-  // …AND IT IS THE SAME NODE, not a rebuild that happens to read alike — the
-  // half a final-state assertion cannot see, and the whole point of R4-3. The
-  // fold is the only thing standing between the two serializations, so press
-  // the mark open and the subtree must come back BYTE FOR BYTE: same `useId`
-  // body id, same rendered markdown, same everything. A bubble rebuilt under
-  // the newer one would differ here even when it read the same on screen.
-  unfold(r, 0);
-  let reopened: Json | null = null;
-  walk(r.toJSON() as Json, (n) => {
-    if (cls(n).includes("assistant") && !reopened) reopened = n;
-  });
-  expect(JSON.stringify(reopened)).toBe(before);
+  // The landed reply keeps its own row, byte for byte: the answer to the
+  // follow-up did not rebuild it.
+  expect(rows[0]).toBe(before);
 });
 
 test("a parked card survives the run ending: no streaming turn anywhere", () => {
@@ -421,6 +391,7 @@ test("answering it clears the open marker and moves the card into the transcript
     />,
   );
   expect(pin(done)).not.toContain("has-open");
+  unfold(done, 0);
   expect(cards(done)[0].inTurn).not.toBe(null);
 });
 
@@ -441,6 +412,7 @@ test("a resolved card parks right after the tool chip it answered (#18)", () => 
       actions={actions}
     />,
   );
+  unfold(r, 0);
   // The card is a SIBLING of the chips, immediately after the Bash one — not at
   // the end of the turn behind the trailing paragraph.
   const body: Json[] = [];
@@ -452,8 +424,8 @@ test("a resolved card parks right after the tool chip it answered (#18)", () => 
   expect(at).toBeGreaterThan(0);
   // The chip before it is the one it answered; a paragraph still follows.
   const before = JSON.stringify(kids[at - 1]);
-  expect(before).toContain("Bash");
-  expect(before).not.toContain("Read");
+  expect(before).toContain("lucide-terminal");
+  expect(before).not.toContain("lucide-eye");
   expect(at).toBeLessThan(kids.length - 1);
 });
 

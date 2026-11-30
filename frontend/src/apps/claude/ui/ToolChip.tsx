@@ -14,10 +14,10 @@ import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@platform/shadcn/ui/collapsible";
 import { cn } from "@platform/lib/utils";
 
-import { chipHint, chipWhen } from "./run-when";
-import { useMinuteTick } from "./useMinuteTick";
-import { expertToolLabel } from "../experts/tool-labels";
-import { canvasToolLabel } from "../experts/view-card";
+import { ChevronRight } from "lucide-react";
+
+import { AgentCard } from "./AgentCard";
+import { RowIcon } from "./rowIcons";
 
 import {
   SIDECAR_KEYS,
@@ -32,15 +32,12 @@ import {
   planFilePath,
   PLAN_HIDDEN_INPUT_KEYS,
   PLAN_TOOL,
-  prettyToolName,
-  toolChipSummary,
-  toolChipSummaryParts,
-  toolStatusGlyph,
+  toolRowLabel,
 } from "../protocol/summaries";
 import { COPY_RESET_MS } from "../protocol/markdown";
 import { stripUnansweredMarker } from "../protocol/unanswered";
 import { useCanRunInTerminal, openTerminal } from "@platform/lib/terminalDockStore";
-import { isAgentTool, subagentChipModel, taskFor, type SubagentChipModel } from "../protocol/tasks";
+import { isAgentTool } from "../protocol/tasks";
 import type { Segment, ToolSegment } from "../protocol/types";
 import { useCardOpen } from "./cardPolicy";
 import { MarkdownView } from "./MarkdownView";
@@ -48,7 +45,6 @@ import { activateOnKey } from "./planAffordance";
 import { PlanModal } from "./PlanModal";
 import { useFilePreview } from "./filePreview";
 import { DeniedLine } from "./DeniedLine";
-import { useTaskIndex } from "./tasksContext";
 
 import "../styles/tasks.css";
 
@@ -435,161 +431,83 @@ export function PathLabel({ value }: { value: unknown }) {
  *  the two modules do not import each other). */
 export type NestedRenderer = (segments: Segment[], live: boolean) => React.ReactNode;
 
-/**
- * A LINKED CHIP'S HEADER EXTRAS (SPEC T-5): the subagent type, the task's live
- * status and usage, or a Monitor's "watching · 3 events". The one consumer of
- * the task index, so a task's progress re-renders this span and nothing else.
- */
-function ChipTaskInfo({ seg, m }: { seg: ToolSegment; m: SubagentChipModel }) {
-  const title = seg.orphan ? m.agentType : m.title.replace(/^Subagent: /, "");
-  if (!title && !m.status && !m.usage && !m.monitor && !m.model) return null;
-  return (
-    <span className="chip-task">
-      {title && title !== "Subagent" ? <span className="chip-task-type">{title}</span> : null}
-      {m.status ? <span className={"chip-task-status is-" + m.statusKey}>{m.status}</span> : null}
-      {m.model ? <span className="chip-task-meta">{m.model}</span> : null}
-      {m.monitor ? <span className="chip-task-meta">{m.monitor}</span> : null}
-      {m.usage ? <span className="chip-task-meta">{m.usage}</span> : null}
-    </span>
-  );
-}
-
-/**
- * THE CHIP'S HEADER. Only a task-linked chip reads the task index (through
- * `LinkedChipHeader`): the orphan title, the subagent type, the model label and
- * the "Started in an earlier turn" tooltip depend on the task's record, so a
- * registry update re-renders those headers and not every chip (Bugbot, PR #1653).
- * An unlinked chip has no record to look up and never subscribes.
- */
-interface ChipHeaderProps {
-  seg: ToolSegment;
-  raw: string;
-  linked: boolean;
-  parts: ReturnType<typeof toolChipSummaryParts>;
-  full: string;
-  status: string;
-}
-
-function LinkedChipHeader(props: ChipHeaderProps) {
-  const taskIndex = useTaskIndex();
-  return <ChipHeaderView {...props} model={subagentChipModel(props.seg, taskFor(props.seg, taskIndex))} />;
-}
-
-function ChipHeader(props: ChipHeaderProps) {
-  if (props.linked) return <LinkedChipHeader {...props} />;
-  return <ChipHeaderView {...props} model={subagentChipModel(props.seg, null)} />;
-}
-
-function ChipHeaderView({
-  seg,
-  raw,
-  linked,
-  parts,
-  full,
-  status,
-  model,
-}: ChipHeaderProps & { model: SubagentChipModel }) {
-  const pretty = seg.orphan
-    ? model.title
-    : (expertToolLabel(raw, seg.input?.expert, seg.status !== "running") ??
-      canvasToolLabel(raw, seg.input, seg.status !== "running") ??
-      prettyToolName(raw));
-  // A COPILOT TOOL WE HAVE NO NAME FOR arrives under its free-text ACP title
-  // (D14) and draws as a plain chip; its ACP `kind` ("execute", "edit",
-  // "fetch", …) is the one classifier it has, so it rides as the chip's hint
-  // and as `data-acp-kind` for the stylesheet.
-  const acp = acpOf(seg.input);
-  const kindHint = acp?.kind && acp.kind !== "other" ? acp.kind : "";
-  return (
-      <CollapsibleTrigger
-        className="chip-summary"
-        {...(kindHint ? { "data-acp-kind": kindHint } : {})}
-        {...(model.hint
-          ? { title: model.hint }
-          : pretty !== raw
-            ? { title: raw }
-            : kindHint
-              ? { title: `${raw} (${kindHint})` }
-              : {})}
-      >
-        <span className="chip-marker" aria-hidden="true">
-          ▶
-        </span>
-        <span className="chip-row">
-          {/* `is-` prefixed, and not the bare status word: `error` alone
-              collided with `.turn.error`'s red pill, which repainted a
-              one-character glyph as a badge. */}
-          <span className={"chip-status is-" + status}>{toolStatusGlyph(status)}</span>
-          <span className="chip-name">{pretty}</span>
-          {/* Two spans, not one string: `lead` keeps the row's fixed width and
-              `path` is the one item allowed to shrink, so it ellipsizes from
-              the LEFT and the filename survives. The <bdi> keeps the path's own
-              characters in logical order inside that rtl box. */}
-          <span
-            className={cn("chip-sub", parts.path && "has-path")}
-            {...(full ? { title: full } : {})}
-          >
-            <span className="chip-lead">{parts.lead}</span>
-            <span className="chip-path">
-              <bdi>{parts.path}</bdi>
-            </span>
-          </span>
-          {linked ? <ChipTaskInfo seg={seg} m={model} /> : null}
-        </span>
-      </CollapsibleTrigger>
-  );
-}
-
 export interface ToolChipProps {
   seg: ToolSegment;
   /** Collapse-policy key (cardPolicy.cardKey). */
   cardKey: string;
-  /** The chat's working directory — the Bash chip's "run" button `cd`'s here
-   *  first, so re-running a past command lands where the chat is actually
-   *  working rather than wherever the drawer happens to be. */
-  cwd?: string | null;
+  /** The chat's working directory: paths in the row show relative to it, and
+   *  the Bash chip's "run" button `cd`'s here first. */
+  cwd?: string | null | undefined;
   /** How a subagent's `children` are drawn — `SegmentView` hands itself down. */
   nested?: NestedRenderer;
+  /** The muted clock on the first row of a run of rows ("9:57 am"). */
+  stamp?: string;
+}
+
+/** THE QUIET ROW (Part 2 / 2b): a 24px icon cell, a 14px muted sentence, muted
+ *  meta, a trailing chevron that is always there. No spinner (a running row's
+ *  words shimmer), no status glyph. */
+function ChipHeader({ seg, cwd, stamp }: { seg: ToolSegment; cwd?: string | null | undefined; stamp?: string }) {
+  const l = toolRowLabel(seg, { cwd });
+  const failed = seg.status === "error";
+  const running = seg.status !== "ok" && !failed;
+  // A COPILOT TOOL WE HAVE NO NAME FOR arrives under its free-text ACP title
+  // (D14); its ACP `kind` is the one classifier it has.
+  const acp = acpOf(seg.input);
+  const kindHint = acp?.kind && acp.kind !== "other" ? acp.kind : "";
+  const bg = seg.name === "Bash" && !!seg.task_id;
+  return (
+    <CollapsibleTrigger
+      className={cn("chip-summary toolrow", running && "is-running", failed && "is-error")}
+      {...(kindHint ? { "data-acp-kind": kindHint } : {})}
+      title={l.title !== l.text || !kindHint ? l.title : `${l.title} (${kindHint})`}
+    >
+      <RowIcon kind={l.icon} />
+      <span className="row-label">
+        {l.target ? (
+          <>
+            <span className="row-verb">{l.verb} </span>
+            {l.isPath ? (
+              <span className="row-path">
+                <bdi>{l.target}</bdi>
+              </span>
+            ) : (
+              <span className="row-target">{l.target}</span>
+            )}
+          </>
+        ) : (
+          l.verb
+        )}
+      </span>
+      {l.meta ? <span className="row-meta">{l.meta}</span> : null}
+      {bg ? <span className="row-meta">background</span> : null}
+      {failed ? (
+        <span className="row-fail" aria-label="failed">
+          {"\u2715"}
+        </span>
+      ) : null}
+      {stamp ? <span className="row-stamp">{stamp}</span> : null}
+      <ChevronRight className="row-chev size-3" aria-hidden="true" />
+    </CollapsibleTrigger>
+  );
 }
 
 /** MEMOIZED: a replayed tool call is the same segment object poll after poll,
  *  and a chip's body is the most expensive thing in a long turn. */
-export const ToolChip = memo(function ToolChip({ seg, cardKey, cwd, nested }: ToolChipProps) {
+export const ToolChip = memo(function ToolChip({ seg, cardKey, cwd, nested, stamp }: ToolChipProps) {
   const [open, toggle] = useCardOpen(cardKey);
   const raw = String(seg.name || "tool");
-  // A synthetic parent (its tool_use was before this window) has no input to
-  // describe, only the subagent's rows: it says so instead of "Agent".
-  // Whether the header asks the task registry anything at all.
-  const linked =
-    !!seg.task_id || !!seg.orphan || (Array.isArray(seg.children) && seg.children.length > 0) ||
-    isAgentTool(raw) || raw === "Monitor";
-  const parts = toolChipSummaryParts(seg);
-  const full = toolChipSummary(seg);
-  const status = String(seg.status || "running");
-  // The lane stamp says how long AGO: re-rendered on the page's minute tick
-  // so a chip left on screen does not keep saying `just now` (Bugbot, PR #1430).
-  useMinuteTick();
+  const body = <ChipBody seg={seg} cwd={cwd} {...(nested ? { nested } : {})} />;
+  if (isAgentTool(raw) || seg.orphan) return <AgentCard seg={seg} cardKey={cardKey} cwd={cwd} body={body} />;
   return (
     <Collapsible
       open={open}
       onOpenChange={toggle}
       className={cn("toolchip", open && "is-open", !!seg.children?.length && "has-subagent")}
     >
-      {/* WHEN THIS CALL WAS MADE, in the lane beside the chip — the message
-          stamp's words (`chipWhen`), shown on hover like the message stamp is,
-          and its hover says the exact instant and how long the call ran
-          (`chipHint`, the app's one instant tooltip). Nothing on a chip whose
-          row carried no clock. */}
-      {chipWhen(seg.ts) ? (
-        <span className="chip-stamp" aria-hidden="true" {...(chipHint(seg) ? { "data-hint": chipHint(seg)! } : {})}>
-          {chipWhen(seg.ts)}
-        </span>
-      ) : null}
-      <ChipHeader seg={seg} raw={raw} linked={linked} parts={parts} full={full} status={status} />
+      <ChipHeader seg={seg} cwd={cwd} {...(stamp ? { stamp } : {})} />
       {seg.denied ? <DeniedLine seg={seg} /> : null}
-      <CollapsibleContent className="chip-body">
-        <ChipBody seg={seg} cwd={cwd} {...(nested ? { nested } : {})} />
-      </CollapsibleContent>
+      <CollapsibleContent className="chip-body">{body}</CollapsibleContent>
     </Collapsible>
   );
 });
