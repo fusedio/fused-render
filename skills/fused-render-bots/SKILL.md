@@ -18,13 +18,13 @@ A bot = one browser the local server drives (Chrome over CDP) with its own login
 ## Signatures
 
 ```js
-fused.bots.list()                      // -> Bot[]      every bot, Super Bot included (kind "super")
+fused.bots.list()                      // -> Bot[]      every bot, Super Bot (kind "super") and the experts (kind "expert") included
 fused.bots.get(idOrName)               // -> Bot | null  id, else exact name (case-insensitive)
 fused.bots.send(idOrName, text, opts?) // -> BotTurn     opts {files?: [File|Blob|{name, blob}]}
 fused.bots.watch(fn)                   // -> unsubscribe fn(bots) every 1.5 s, one shared poll
 
 // Bot
-{ id, name, kind: "bot"|"super", preset, description,        // description: first 240 chars of its instructions
+{ id, name, kind: "bot"|"super"|"expert", preset, description, // description: first 240 chars of its instructions (an expert: what it knows)
   status: "idle"|"running"|"waiting"|"paused"|"error", busy,  // busy: a task is running or waiting, any origin
   task, note, step, waitingOn: "question"|"approval"|"login"|null,
   model, effort, face: {shape, color, icon}, hidden, pinned, updated }
@@ -49,6 +49,15 @@ Every verb returns a Promise; a failure rejects with an Error carrying the serve
 ## Super Bot
 
 Listed and reachable. An app's task runs under the posture a phone text gets: every write, edit, shell command and build asks on a card in Super Bot's chat, whatever its access setting, and the turn reads `blocked {kind: "approval"}` until the user answers at the Mac. A page is not the user typing.
+
+## Experts
+
+An expert (the user's keeper of one subject, with its own memory and skills; listed only while Experts is on in Preferences) is a row of kind `"expert"`, and `get`, `send`, `watch` and the `BotTurn` work on it as on a bot: `fused.bots.send("Data", "Which dataset has building footprints?")`. Differences worth knowing:
+
+- The message goes into the expert's own chat, headed as from your app, and runs with that chat's settings. `busy` (and a 409 `busy`) means that chat is mid-turn.
+- `t.events` are `user`, `note` (its progress text), `approval`, then `done` / `error` / `system`. Anything it asks the user, a question included, reads `blocked {kind: "approval"}` and is answered at the Mac: `t.send` adds an instruction, it never answers.
+- Files are saved where the expert can open them (images too); no image is pushed into the turn and events carry no `thumbUrl`.
+- `preset`, `model`, `effort`, `task`, `note`, `waitingOn` are empty on its row; `status` is `idle` or `running`.
 
 ## What a message can and cannot answer
 
