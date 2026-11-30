@@ -1,6 +1,6 @@
 // THE RIGHT PANEL'S WIDTH (SPEC §56 WS-17), per viewer: the layout document's
 // `workspace.rightWidth` (platform/lib/ui-layout, shell/ui_layout.py), the
-// railstate.ts pattern — a live value in memory that a drag moves on every
+// sidebarstate.ts pattern — a live value in memory that a drag moves on every
 // pointermove, written to the document once, when the drag completes.
 import { useSyncExternalStore } from "react";
 import { getUiLayout, patchUiLayout, subscribeUiLayout, WS_PANEL_WIDTH_MAX, WS_PANEL_WIDTH_MIN } from "@platform/lib/ui-layout";

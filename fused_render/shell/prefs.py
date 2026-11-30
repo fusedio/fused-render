@@ -531,11 +531,10 @@ def canvas_shot_slow_fallback_enabled() -> bool:
 
 
 def rail_extras_enabled() -> bool:
-    """Whether the Claude rail's extras are on (owner, 2026-11-23: one switch
-    for three): a file page's other views (the mode menu's entries, the
-    active one left out) as doors above Git, each previewing the file that
-    way in a rail card; the expandable rail (a button at its top left widens
-    it to icon + title, its inner edge drags its width); and FREE PINS — a
+    """Whether the Claude rail's extras are on (owner, 2026-11-23; the
+    expandable rail it also held was removed 2026-11-30): a file page's other
+    views (the mode menu's entries, the active one left out) as doors above
+    Git, each previewing the file that way in a rail card; and FREE PINS — a
     pinned rail window keeps its exact place and size and the rail's column
     goes to a second, non-pinned window (up to four windows). Default off.
     Same idiom as `canvas_shot_slow_fallback_enabled`: only a stored `true`
@@ -552,8 +551,12 @@ def left_rail_peek_enabled() -> bool:
     rail's window A card — hover to preview, a press inside keeps it, its pin
     holds it — while a click on the icon still navigates. Default off. Same
     idiom as `rail_extras_enabled`: only a stored `true` is on.
+
+    TURNED OFF AND HIDDEN (owner, 2026-11-30): off for everybody — a stored
+    `true` is ignored and Settings no longer draws its row. The code and the
+    PUT key stay so it can come back by restoring the read below.
     """
-    return read_prefs().get("left_rail_peek_enabled") is True
+    return False
 
 
 def workspace_tabs_enabled() -> bool:
@@ -1295,7 +1298,7 @@ def _prefs_response() -> dict:
         # The slow in-canvas screenshot fallback on a Mac
         # (`canvas_shot_slow_fallback_enabled`; off by default).
         "canvas_shot": {"slow_fallback": canvas_shot_slow_fallback_enabled()},
-        # The rail's extras — mode doors, the expandable rail, free pins
+        # The rail's extras — mode doors, free pins
         # (`rail_extras_enabled`; off by default).
         "rail_extras": {"enabled": rail_extras_enabled()},
         # The collapsed left sidebar's hover previews
