@@ -124,7 +124,7 @@ __fr_preexec() {
 __fr_pin_fused() {
   local __fr_ec=$?
   if [[ -n $FUSED_RENDER_FUSED_CLI_DIR ]]; then
-    path=("$FUSED_RENDER_FUSED_CLI_DIR" ${path:#$FUSED_RENDER_FUSED_CLI_DIR})
+    path=("$FUSED_RENDER_FUSED_CLI_DIR" "${(@)path:#$FUSED_RENDER_FUSED_CLI_DIR}")
   fi
   precmd_functions=(${precmd_functions:#__fr_pin_fused})
   return $__fr_ec

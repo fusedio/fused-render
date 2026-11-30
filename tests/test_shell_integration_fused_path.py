@@ -140,6 +140,19 @@ def test_zsh_without_the_env_var_leaves_path_alone(tmp_path):
     assert marks["FR_FUSED"] == os.path.join(decoy, "fused")
 
 
+_EMPTY_ENTRY_RC = 'export PATH="@DECOY@:$PATH::/bin"\n'
+
+
+def test_zsh_pin_keeps_an_empty_path_entry(tmp_path):
+    home, decoy, wrapper = _layout(tmp_path, ".zshrc", _EMPTY_ENTRY_RC)
+    prof = _profile("zsh", home, wrapper, ["-l"])
+    marks = _run(prof, _ZSH_SCRIPT)
+    entries = marks["FR_PATH"].split(":")
+    assert entries[0] == wrapper
+    assert entries.count(wrapper) == 1
+    assert "" in entries  # the user's empty (cwd) entry is not dropped
+
+
 # -- bash ---------------------------------------------------------------------
 
 _BASH_RC = 'export PATH="@DECOY@:$PATH"\n'
@@ -167,3 +180,13 @@ def test_bash_pins_the_wrapper_first_after_login_files(tmp_path):
 def test_bash_without_the_env_var_leaves_path_alone(tmp_path):
     marks, decoy, _wrapper = _bash(tmp_path, with_dir=False)
     assert marks["FR_FUSED"] == os.path.join(decoy, "fused")
+
+
+def test_bash_pin_keeps_an_empty_path_entry(tmp_path):
+    home, decoy, wrapper = _layout(tmp_path, ".bash_profile", _EMPTY_ENTRY_RC)
+    prof = _profile("bash", home, wrapper, ["-l"])
+    marks = _run(prof, _BASH_SCRIPT)
+    entries = marks["FR_PATH"].split(":")
+    assert entries[0] == wrapper
+    assert entries.count(wrapper) == 1
+    assert "" in entries
