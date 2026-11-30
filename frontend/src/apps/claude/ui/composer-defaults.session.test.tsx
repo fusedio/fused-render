@@ -189,6 +189,16 @@ test("a FIXED seed outranks the record (an expert's chat)", async () => {
   expect([box.pills!.model, box.pills!.effort]).toEqual(["opus", "max"]);
 });
 
+test("a FIXED seed with no effort is the model's default level, never the record's stale one", async () => {
+  // An expert whose effort is "" runs on the agent's own default; the record
+  // still says the "high" its last turn ran on, and must not show.
+  record({ recorded: { model: "opus", effort: "high" } });
+  const box = await mount(
+    createMemoryParamsStore({ session_id: "sess-a", model: "sonnet" }), true, true,
+  );
+  expect([box.pills!.model, box.pills!.effort]).toEqual(["sonnet", "medium"]);
+});
+
 test("the param still speaks for a chat with no record of its own", async () => {
   // The seeded window, and the reason the peek states the pair at all: a task
   // set up in the New task card and not yet run.

@@ -582,11 +582,15 @@ export function useComposerDefaults(
   // does not hold leaves the rank below it speaking (what `listedModel` did
   // per read before the list depended on the agent). Only the PARAM folds to
   // the default instead — see `resolveModel`'s header.
+  // A FIXED SEED IS THE WHOLE ANSWER (`seedLeads`): the record and detection
+  // are the pair the LAST turn ran on, so neither may speak — an empty fixed
+  // effort (the agent's own default) resolves to the model's default level,
+  // never to a stale level the record still holds.
   const lm = (v: string) => listedModelIn(v, models);
   const model = resolveModel(
     paramModel,
-    lm(globModel) || lm(detected.model),
-    (seedLeads && lm(paramModel)) || lm(recorded.model) || lm(local.model),
+    seedLeads ? "" : lm(globModel) || lm(detected.model),
+    seedLeads ? lm(paramModel) : lm(recorded.model) || lm(local.model),
     models,
     fallbackModel,
   );
@@ -598,8 +602,8 @@ export function useComposerDefaults(
   const le = (v: string) => (efforts.includes(v) ? v : "");
   const effort = resolveEffort(
     paramEffort,
-    le(globEffort) || le(detected.effort),
-    (seedLeads && le(paramEffort)) || le(recorded.effort) || le(local.effort),
+    seedLeads ? "" : le(globEffort) || le(detected.effort),
+    seedLeads ? le(paramEffort) : le(recorded.effort) || le(local.effort),
     efforts,
     defaultEffortFor(backend, model),
   );
