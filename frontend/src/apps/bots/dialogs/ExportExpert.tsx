@@ -72,7 +72,7 @@ export function ExportExpertDialog({ bot, onClose }: { bot: Bot; onClose: () => 
   // fused-render's own listing of the folder the file landed in, with the file selected (as ExportBot does).
   const openInExplorer = () => {
     if (!result) return;
-    const cut = result.lastIndexOf("/");
+    const cut = Math.max(result.lastIndexOf("/"), result.lastIndexOf("\\"));  // experts run on Windows too
     onClose();
     navigate(cut > 0 ? result.slice(0, cut) : result, { isDir: true, sel: cut > 0 ? result.slice(cut + 1) : null });
   };
@@ -135,7 +135,7 @@ export function ExportExpertDialog({ bot, onClose }: { bot: Bot; onClose: () => 
                     <dd className="m-0">{AGENT[plan.backend] || plan.backend}</dd>
                   </dl>
                   <p className="m-0 text-xs text-muted-foreground">
-                    Its folder, chats, inbox notes and the history of its changes stay on this Mac.
+                    Its folder, chats, inbox notes and the history of its changes stay on this computer.
                   </p>
                 </section>
 

@@ -52,7 +52,8 @@ def _subject(home: str) -> str:
 def _skill_files(home: str, skipped: list | None = None) -> list[tuple[str, list[tuple[str, str]]]]:
     """`[(skill, [(member path, abs path)])]`, sorted. A skill that cannot travel (a symlinked folder, no regular
     SKILL.md) and a file that cannot (a symlink, a path the container refuses) are left out and, when `skipped`
-    is given, reported as `{"name", "problem"}`: one odd file must not fail the export, nor vanish silently."""
+    is given, reported as `{"name", "problem"}`: one odd file must not fail the export, nor vanish silently.
+    Dot-files and dot-folders (`.DS_Store`) are left out without a report."""
     def skip(name: str, problem: str) -> None:
         log.warning("expert export: %s skipped (%s)", name, problem)
         if skipped is not None:
@@ -77,6 +78,9 @@ def _skill_files(home: str, skipped: list | None = None) -> list[tuple[str, list
             continue
         files = []
         for dirpath, dirnames, filenames in os.walk(folder, followlinks=False):
+            for d in list(dirnames):  # os.walk lists a symlinked folder here and never enters it
+                if os.path.islink(os.path.join(dirpath, d)):
+                    skip(f"{n}/" + os.path.relpath(os.path.join(dirpath, d), folder).replace(os.sep, "/"), "a symlink")
             dirnames[:] = sorted(d for d in dirnames if not d.startswith(".")
                                  and not os.path.islink(os.path.join(dirpath, d)))
             for f in sorted(filenames):

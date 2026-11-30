@@ -735,8 +735,8 @@ Index: `{fused_expert_file: 1, name, about, exported_at, memory, origin: {expert
   `inbox/`, `inbox-archive/`, `memory-archive.md`, `.expert/` and chats stay.
 - `GET …/package` is the dialog's model: `{name, about, backend, file_name, subject, skills: [{name,
   description, files}], skills_bytes, skills_skipped: [{name, problem}], text_bytes, memory_bytes, secrets:
-  [{where, snippet}], secrets_scope, text_problem, memory_text_problem}`. A symlink, a dot-file and a skill
-  folder without a SKILL.md are left out and listed in `skills_skipped`. Secrets are the bot export's scan
+  [{where, snippet}], secrets_scope, text_problem, memory_text_problem}`. A symlink and a skill
+  folder without a SKILL.md are left out and listed in `skills_skipped`; dot-files are left out unlisted. Secrets are the bot export's scan
   (`bots/package._scan`, masked excerpts) over about, subject, skills and memory; a hit is a caution, never a
   refusal.
 - Subject, skills and (when ticked) memory together are capped at 1 MiB (`bots/package.TEXT_MAX_BYTES`):
