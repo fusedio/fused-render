@@ -456,7 +456,7 @@ last reply, or after Clear the last folded chat's, so the row keeps its place; o
     POST   /api/experts/{id}/package {memory?, file_name?}
                                                   {"ok": true, "path"}: the `.fusedexpert` written into Downloads
     GET    /api/experts/file/install?path=    what installing that `.fusedexpert` would make (§17); read-only
-    POST   /api/experts/file/install {path, memory?, mode?, target?}
+    POST   /api/experts/file/install {path, memory?, mode?, target?, force?}
                                                   {"ok": true, "id", "name", "updated"}: a new expert from the
                                                   file, or (mode `update`) `target` updated in place
     POST   /api/experts/file/upload?name=     body = the file's bytes; {"ok": true, "path"} in the downloads dir
@@ -787,8 +787,13 @@ file; **Install expert** makes a new expert and opens it. Nothing is installed b
 - Mode `update` (`target` must be the matched expert) replaces about, face, the charter's subject and the whole
   skills folder (built beside the old one and swapped in), commits "Updated from <file>" and restamps the
   origin. The name follows the file's unless another expert holds it. Id, folder, agent, chats, inbox and
-  learning stay; memory is replaced only when ticked (off by default for an update). Refused while the expert
-  has a turn open or is learning. What was replaced stays in the home's history.
+  learning stay; memory is replaced only when ticked (off by default for an update). What was replaced stays in
+  the home's history.
+- An update of an expert that has a turn open or is learning answers 409 `{error, busy: true}`, and the page
+  offers **Stop it and update**: the same POST with `force`, which ends every session in the home (idle ones
+  too) and the learning run, as deleting the expert does (`expertfile._stop`), waits up to 20 s for them to be
+  gone, then updates. A reply being written is cut off; a stopped learning run is not landed, so its notes
+  wait in the inbox for the next run.
 - The file is untrusted. Only the members the export writes are accepted (`expert.json`, `subject.md`,
   `memory.md`, `skills/<name>/<file>`); any other path, a dot-name in a skill path, a skill without a SKILL.md
   or two paths that differ only by case refuse the whole file. Every member is read and checked against its

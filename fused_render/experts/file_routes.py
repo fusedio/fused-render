@@ -40,8 +40,9 @@ def expertfile_probe(path: str = Query("")):
 
 @router.post(P + "/install")
 def expertfile_install(body: dict = Body(...), x_fused: str | None = Header(default=None)):
-    """`{path, memory?, mode?, target?}`: make a new expert from the package, or (mode `update`, `target` the
-    probe's `expert.existing.id`) update that one in place -> `{ok, id, name, updated}`."""
+    """`{path, memory?, mode?, target?, force?}`: make a new expert from the package, or (mode `update`, `target`
+    the probe's `expert.existing.id`) update that one in place -> `{ok, id, name, updated}`. An update of an
+    expert that is working answers 409 `{error, busy: true}`; `force` stops it first."""
     if guard := _require_fused(x_fused):
         return guard
     path = _abs(body.get("path"))
@@ -49,7 +50,9 @@ def expertfile_install(body: dict = Body(...), x_fused: str | None = Header(defa
         return _error(f"path must be an absolute {EXT} file path")
     try:
         return expertfile.install(path, memory=bool(body.get("memory")), mode=str(body.get("mode") or "new"),
-                                  target=body.get("target"))
+                                  target=body.get("target"), force=bool(body.get("force")))
+    except expertfile.Busy as e:
+        return JSONResponse({"error": str(e), "busy": True}, status_code=409)
     except (expertfile.ExpertFileError, ValueError) as e:  # ValueError: store.Invalid
         return _error(str(e))
     except OSError as e:

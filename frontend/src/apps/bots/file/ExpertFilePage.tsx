@@ -39,7 +39,7 @@ import { notify } from "@platform/lib/notifications";
 import { IS_EMBED, IS_TOP_EMBED, navigateUrl, viewUrlForFsPath } from "@platform/lib/router";
 import { botHref } from "../routes";
 import { Face } from "../components/Face";
-import { defaultMode, expertMatch, install, probe as getProbe, type ExpertFileMode, type ExpertFileProbe } from "./expertfile";
+import { defaultMode, expertMatch, install, isBusy, probe as getProbe, type ExpertFileMode, type ExpertFileProbe } from "./expertfile";
 
 function shortDate(iso: string | null | undefined): string | null {
   if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return null;
@@ -65,7 +65,7 @@ function openExpert(id: string) {
   } else navigateUrl(href);
 }
 
-type Phase = { kind: "idle" } | { kind: "installing" } | { kind: "done"; id: string; name: string } | { kind: "error"; message: string };
+type Phase = { kind: "idle" } | { kind: "installing" } | { kind: "done"; id: string; name: string } | { kind: "error"; message: string; busy?: boolean };
 /** What the first submit sent; a Retry re-sends it. */
 type Sent = { memory: boolean; target?: string };
 
@@ -147,17 +147,18 @@ export function ExpertFilePage({ path }: { path: string }) {
     setMemory(p.memory && v === "new");
   };
 
-  const run = async () => {
+  // `force`: the update was refused because the expert is working, and the reader chose to stop it.
+  const run = async (force = false) => {
     const body: Sent = sent ?? { memory: p.memory && memory, ...(updating && ex ? { target: ex.id } : {}) };
     if (!sent) setSent(body);
     setPhase({ kind: "installing" });
     try {
-      const r = await install(path, body.memory, body.target);
+      const r = await install(path, body.memory, body.target, force);
       setPhase({ kind: "done", id: r.id, name: r.name });
       notify({ title: `${r.name} ${body.target ? "updated" : "installed"}`, tone: "info" });
       openTimer.current = setTimeout(() => openExpert(r.id), 700);
     } catch (e) {
-      setPhase({ kind: "error", message: (e as Error).message || "Install failed" });
+      setPhase({ kind: "error", message: (e as Error).message || "Install failed", busy: isBusy(e) });
     }
   };
 
@@ -172,7 +173,21 @@ export function ExpertFilePage({ path }: { path: string }) {
     note = <b>{verb} · opening…</b>;
   } else if (phase.kind === "error") {
     pill = { state: "retry", title: phase.message, onClick: () => void run() };
-    note = <span className="is-error">{phase.message}</span>;
+    note = phase.busy ? (
+      <span className="flex flex-col items-start gap-1">
+        <span className="is-error">{phase.message}</span>
+        <button
+          type="button"
+          className="as-link-btn"
+          title="Ends its open chats and its learning run, then updates it. A reply it was writing is cut off; the notes it was learning from wait for its next run."
+          onClick={() => void run(true)}
+        >
+          Stop it and update
+        </button>
+      </span>
+    ) : (
+      <span className="is-error">{phase.message}</span>
+    );
   } else {
     pill = { state: "get", emphasis: "filled", wide: true, label: updating ? "Update expert" : "Install expert", onClick: () => void run() };
     note = updating

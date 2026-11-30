@@ -71,14 +71,18 @@ const q = (path: string) => "?path=" + encodeURIComponent(path);
 export const probe = (path: string) => request<ExpertFileProbe>("GET", `${BASE}/install${q(path)}`, undefined, "expertfile-probe");
 
 /** Make a new expert from the package, or (with `target`, the probe's `expert.existing.id`) update that one in
- *  place; `memory` brings what it remembers too. */
-export const install = (path: string, memory: boolean, target?: string) =>
+ *  place; `memory` brings what it remembers too. An update of an expert that is working throws a 409 whose body
+ *  carries `busy: true` (`isBusy`); `force` stops the expert's sessions and learning run first. */
+export const install = (path: string, memory: boolean, target?: string, force?: boolean) =>
   request<ExpertFileInstallResult>(
     "POST",
     `${BASE}/install`,
-    { path, memory, ...(target ? { mode: "update", target } : { mode: "new" }) },
+    { path, memory, ...(target ? { mode: "update", target, ...(force ? { force: true } : {}) } : { mode: "new" }) },
     "expertfile-install",
   );
+
+/** The update was refused because the expert is working: the page offers to stop it and update. */
+export const isBusy = (e: unknown): boolean => e instanceof ApiError && e.status === 409 && e.body?.busy === true;
 
 /** Land a dropped package's bytes on disk (the File itself is the body); answers the path the install page opens. */
 export async function upload(file: File): Promise<{ ok: true; path: string }> {

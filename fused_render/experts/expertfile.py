@@ -27,6 +27,7 @@ import os
 import re
 import shutil
 import tempfile
+import time
 
 from fused_render import appfile_container as container
 from fused_render.experts import history, paths, store
@@ -41,11 +42,17 @@ FACE_MAX_BYTES = 4 * 1024
 MANIFEST, SUBJECT, MEMORY, SKILLS = "expert.json", "subject.md", "memory.md", "skills/"
 ORIGIN_FILE = "origin.json"  # under the home's private `.expert/` (gitignored): what this expert was installed from
 INSTALL_MODES = ("new", "update")
+STOP_WAIT_S = 20.0  # how long a forced update waits for the stopped sessions and learning run to be gone
 _ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
 class ExpertFileError(ValueError):
     """Why the file cannot be opened or installed; the message is the sentence the route answers."""
+
+
+class Busy(ExpertFileError):
+    """The expert to update has a turn open or is learning; the route answers 409 `{busy: true}` and the page
+    offers to stop it (`force`)."""
 
 
 def _text_cap() -> int:
@@ -268,9 +275,10 @@ def _write_skills(root: str, files: list[tuple[str, bytes]]) -> None:
             f.write(raw)
 
 
-def install(path: str, *, memory: bool, mode: str = "new", target: str | None = None) -> dict:
+def install(path: str, *, memory: bool, mode: str = "new", target: str | None = None, force: bool = False) -> dict:
     """Install the file at `path`: mode `new` makes a new expert, `update` replaces `target` (the expert the
-    probe matched) in place. `memory` also brings what it remembers. `{ok, id, name, updated}`."""
+    probe matched) in place; `force` first stops that expert when it is working. `memory` also brings what it
+    remembers. `{ok, id, name, updated}`."""
     if mode not in INSTALL_MODES:
         raise ExpertFileError("mode must be new or update")
     idx = _index(path)
@@ -283,7 +291,7 @@ def install(path: str, *, memory: bool, mode: str = "new", target: str | None = 
     remembered = _text(_member(path, idx, MEMORY, cap)) if memory else ""
     digest = _package_digest(idx, m, subject, skills)
     if mode == "update":
-        return _install_update(path, idx, m, subject, files, remembered, digest, target)
+        return _install_update(path, idx, m, subject, files, remembered, digest, target, force)
     s = None
     for _ in range(20):  # a name taken between the look and the create takes the next number
         try:
@@ -308,21 +316,47 @@ def install(path: str, *, memory: bool, mode: str = "new", target: str | None = 
     return {"ok": True, "id": s.id, "name": s.name, "updated": False}
 
 
-def _refuse_busy(s: store.Expert) -> None:
+def _busy(s: store.Expert) -> bool:
     from fused_render.experts import update
 
-    if store.live_runs(s.home) or update.learning(s.home):
-        raise ExpertFileError(f"{s.name} is working; wait for it to finish, or stop it, before updating it")
+    return bool(store.live_runs(s.home)) or update.learning(s.home)
+
+
+def _refuse_busy(s: store.Expert) -> None:
+    if _busy(s):
+        raise Busy(f"{s.name} is working; wait for it to finish, or stop it, before updating it")
+
+
+def _stop(s: store.Expert) -> None:
+    """End every session of the expert, as deleting it does (`store.delete`): the ones in its home (the main
+    chat, breakouts; idle ones too, so none goes on with the skills it loaded) and its learning run, whose
+    watcher then drops the run's tree without landing it (the notes it was reading wait for the next run). Then
+    wait for both to be gone; `Busy` when they are not in `STOP_WAIT_S`."""
+    from fused_render.claude_agent import agent_module
+
+    agent = agent_module()
+    for folder in (s.home, paths.learn_dir(s.id)):
+        for run in agent._live_runs_in(folder, idle=True):
+            agent._cancel_run(run["run_id"], interrupt_first=False)
+    until = time.monotonic() + STOP_WAIT_S
+    while _busy(s):
+        if time.monotonic() > until:
+            raise Busy(f"{s.name} did not stop in time; try again in a moment")
+        time.sleep(0.25)
+    log.info("expert %s stopped for a forced update", s.id)
 
 
 def _install_update(path: str, idx: dict, m: dict, subject: str, files: list[tuple[str, bytes]], remembered: str,
-                    digest: str, target) -> dict:
+                    digest: str, target, force: bool = False) -> dict:
     """Update the matched expert in place: about, face, subject and the whole skills folder are REPLACED by the
     package's (its history keeps what was there); memory only when asked. Its id, name unless the package's is
-    free, folder, agent, chats, inbox and learning stay. Refused while it has a turn open or is learning."""
+    free, folder, agent, chats, inbox and learning stay. Refused (`Busy`) while it has a turn open or is learning,
+    unless `force`, which stops it first (`_stop`)."""
     s = _find_match(_package_id(idx))
     if not isinstance(target, str) or s is None or s.id != target:
         raise ExpertFileError("that expert did not come from this package; install it as a new expert")
+    if force and _busy(s):
+        _stop(s)
     _refuse_busy(s)
     other = store.find(m["name"])
     name = m["name"] if other is None or other.id == s.id else s.name  # a name another expert holds stays theirs
