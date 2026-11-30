@@ -450,6 +450,9 @@ last reply, or after Clear the last folded chat's, so the row keeps its place; o
     GET    /api/experts/{id}/chat             {"session_id", "folded": [{session_id, at}]}
     GET    /api/experts/{id}/chat/export      {"name", "text"}: the main chat as Markdown; 409 with no chat yet
     POST   /api/experts/{id}/chat/clear       the same object, after folding the main chat
+    GET    /api/experts/{id}/package          the export plan (§17)
+    POST   /api/experts/{id}/package {memory?, file_name?}
+                                                  {"ok": true, "path"}: the `.fusedexpert` written into Downloads
     POST   /api/experts/{id}/seen             {"ok": true}; sets `seen` to now (the Learning tab opened)
     GET    /api/experts/{id}/memory           {"text"}
     GET    /api/experts/{id}/skills           {"skills": [{name, description, text, body}]}
@@ -524,7 +527,7 @@ false`; a failed config read counts as bots being there) drive it:
   or "Read n entries, changed nothing", opening to what it read, its reply and its diff (or "It changed nothing."),
   any other change to its diff (`PaneParts.tsx` `DiffView`). Opening the tab posts `seen`. Memory, skills and
   entries reload on mount, when the row moves, and every 10 s; the Learned list only while the tab is open.
-- **The `≡` menu** (`menuIcons.tsx`, `BotMenu.tsx`): Settings…, Export transcript (`GET …/chat/export`, `{name,
+- **The `≡` menu** (`menuIcons.tsx`, `BotMenu.tsx`): Settings…, Export expert… (§17), Export transcript (`GET …/chat/export`, `{name,
   text}`: the current main chat through the task chat's own `routers/tasks._export_markdown`, titled with the
   expert's name; earlier, cleared chats are not in it; with no chat yet it answers 409 "There is no chat to export
   yet.") and Delete… (confirm: "It leaves the Bots list, and its folder moves to the
@@ -567,7 +570,7 @@ That is the only one; `FUSED_RENDER_EXPERT_ORIGIN` (§4), `FUSED_EXPERT_UNATTEND
 - No enforced limit on the inbox or on `memory.md`, and no compaction by the app: the rule of about 200 lines is
   prompt text. A learning run reads transcripts as they are, so a
   long task costs a reader more (it is told to search, not read whole).
-- No export, clone or import of an expert; skills are edited in its Settings (`ExpertSkillsSection.tsx`: add, edit, delete, each saved at once) or by asking the expert, not from the pane.
+- No clone or import of an expert (export: §17); skills are edited in its Settings (`ExpertSkillsSection.tsx`: add, edit, delete, each saved at once) or by asking the expert, not from the pane.
 - Only Claude and Copilot run an expert or get its tools in a task (§3 "Which agent", §4); plain breakouts
   get none. A task's breakout runs on the expert's agent, which need not be the task's.
 
@@ -722,3 +725,32 @@ docs/bots.md §12, and the tool definitions, the listing and the calls are the s
   still going is watched again).
 - Not there: a tag on the task row saying which expert started it (the Tasks page shows it as any task), seeing
   or touching tasks it did not start, delete and erase, a wake-up of a closed main chat when a task ends.
+
+## 17. Export
+
+**Export expert…** in the `≡` menu writes the expert as one `.fusedexpert` file into Downloads
+(`experts/package.py`, `dialogs/ExportExpert.tsx`), the way **Export bot…** writes a `.fusedbot`. The file is
+the `.fused` container (`appfile_container`) with its own kind key, `fused_expert_file: 1`, so a reader of
+another kind refuses it by name ("this is a fused expert package, not a bot package").
+
+    expert.json             {name, about, face, backend}: the manifest without `id` and `folder`
+    subject.md              the charter's `## Subject` section, when it has one
+    skills/<name>/<file>    every regular file of every skill folder that has a SKILL.md
+    memory.md               only when the exporter ticked "Include what it remembers" (default off)
+
+Index: `{fused_expert_file: 1, name, about, exported_at, memory, origin: {expert_id, exported_at}, files}`.
+
+- The prompt travels as `expert.json` + `subject.md`: `CLAUDE.md` is `home.charter(name, about, subject)`, so
+  the template is not in the file. The members are named one by one, never a walk of the home: git history,
+  `inbox/`, `inbox-archive/`, `memory-archive.md`, `.expert/` and chats stay.
+- `GET …/package` is the dialog's model: `{name, about, backend, file_name, subject, skills: [{name,
+  description, files}], skills_bytes, skills_skipped: [{name, problem}], text_bytes, memory_bytes, secrets:
+  [{where, snippet}], secrets_scope, text_problem, memory_text_problem}`. A symlink and a skill
+  folder without a SKILL.md are left out and listed in `skills_skipped`; dot-files are left out unlisted. Secrets are the bot export's scan
+  (`bots/package._scan`, masked excerpts) over about, subject, skills and memory; a hit is a caution, never a
+  refusal.
+- Subject, skills and (when ticked) memory together are capped at 1 MiB (`bots/package.TEXT_MAX_BYTES`):
+  `text_problem` blocks Export, `memory_text_problem` only while memory is ticked; `write` checks again (400).
+- `file_name` is cut to a bare name ending `.fusedexpert`; the default is the name's slug. A taken name gets
+  ` (2)`; nothing is overwritten.
+- Not there: opening or importing a `.fusedexpert` (no install page, no drop on the Bots page).

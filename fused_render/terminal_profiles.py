@@ -32,6 +32,11 @@ macOS, and `claude_health._shell_rc` (claude_health.py:547) already documents
 the same asymmetry for bash/zsh. Linux desktop sessions already export a
 profile-shaped environment to GUI apps, so no `-l` there — matching VS Code's
 own default.
+
+WSL is the exception on Linux: no desktop session starts the server there, so
+nothing has read /etc/profile, /etc/profile.d or ~/.profile for it, while the
+WSL terminal the person compares this one with (`wsl.exe`, Windows Terminal)
+always starts a login shell. `-l` there gives the same PATH and exports.
 """
 from __future__ import annotations
 
@@ -41,7 +46,7 @@ import shutil
 import sys
 from typing import Optional
 
-from fused_render import _platform
+from fused_render import _platform, _wsl
 from fused_render.claude_health import executable
 
 
@@ -189,7 +194,7 @@ def resolve_profile(cwd: Optional[str] = None, shells: Optional[tuple] = None) -
             argv += ["--login", "-i"]
             env.setdefault("MSYSTEM", "MINGW64")
             env["CHERE_INVOKING"] = "1"
-    elif sys.platform == "darwin":
+    elif sys.platform == "darwin" or _wsl.is_wsl(platform=sys.platform):
         argv.append("-l")
 
     resolved_cwd = cwd if cwd and os.path.isdir(cwd) else os.path.expanduser("~")

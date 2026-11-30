@@ -18,13 +18,14 @@ Layout (all integers little-endian)::
     20  ...      index          zlib(JSON), ``index_csize`` bytes
     20+index_csize  ...         data section: one zlib stream per file
 
-The same codec carries two KINDS of file, told apart by one index key
+The same codec carries three KINDS of file, told apart by one index key
 (``KINDS``): an app file's index carries ``fused_app_file: 2`` (what v1's
 ``manifest.json`` did, plus ``name`` and ``entry``), a bot package's
-(``.fusedbot``, bots/package.py) carries ``fused_bot_file: 1``. An index
-never carries both, and each reader asks for its kind, so a bot package
-dropped where an app file belongs is refused with a sentence that says so
-rather than half-opened. Either index carries the UTC ``exported_at`` stamp the writer adds so a
+(``.fusedbot``, bots/package.py) carries ``fused_bot_file: 1``, an expert
+package's (``.fusedexpert``, experts/package.py) ``fused_expert_file: 1``.
+An index never carries two, and each reader asks for its kind, so a bot
+package dropped where an app file belongs is refused with a sentence that
+says so rather than half-opened. Either index carries the UTC ``exported_at`` stamp the writer adds so a
 consumer can see when the app was exported, plus ``files``: a list of ``{path, offset, size, csize,
 sha256}`` where ``offset`` is relative to the START OF THE DATA SECTION, so
 the writer can stream every file into a temp before it knows the index's own
@@ -69,14 +70,20 @@ VERSION = 2
 # kind -> (the index key that names it, that key's version). The header's
 # VERSION is the CODEC's version and is shared; the kind key versions what
 # the index means, so a bot package can evolve without touching app files.
-KINDS = {"app": ("fused_app_file", 2), "bot": ("fused_bot_file", 1)}
+KINDS = {"app": ("fused_app_file", 2), "bot": ("fused_bot_file", 1), "expert": ("fused_expert_file", 1)}
 # What a refusal calls a file of each kind (the app wording predates kinds
 # and stays byte-identical for every existing caller).
-_NOUN = {"app": "fused app file", "bot": "fused bot package"}
-# The refusal when a reader of `kind` is handed the OTHER kind: it says what
-# the file is, which is what tells the user where to open it.
-_WRONG_KIND = {"app": "this is a fused bot package, not an app file",
-               "bot": "this is a fused app file, not a bot package"}
+_NOUN = {"app": "fused app file", "bot": "fused bot package", "expert": "fused expert package"}
+# The kind a reader opens, as the end of the wrong-kind sentence.
+_NOT = {"app": "an app file", "bot": "a bot package", "expert": "an expert package"}
+
+
+def _wrong_kind(kind: str, found: str) -> str:
+    """The refusal when a reader of `kind` is handed a file of kind `found`:
+    it says what the file is, which is what tells the user where to open it."""
+    return f"this is a {_NOUN[found]}, not {_NOT[kind]}"
+
+
 _HEADER = struct.Struct("<8sHHII")
 HEADER_SIZE = _HEADER.size  # 20
 
@@ -283,7 +290,7 @@ def _kind_in(index: dict) -> str | None:
 
 
 def kind_of(path: str) -> str | None:
-    """``"app"`` | ``"bot"`` | None for the file at ``path``: a bounded read
+    """``"app"`` | ``"bot"`` | ``"expert"`` | None for the file at ``path``: a bounded read
     of the header and index ONLY, so a dropped file can be routed to the page
     that opens it without validating (or trusting) a single member."""
     try:
@@ -308,7 +315,7 @@ def read_index(path: str, *, max_entries: int, max_entry_bytes: int,
     if len(claims) > 1:
         raise ContainerError(f"not a {noun} (its index claims more than one kind)")
     if claims and claims[0] != kind:
-        raise ContainerError(_WRONG_KIND[kind])
+        raise ContainerError(_wrong_kind(kind, claims[0]))
     if not _at_version(index.get(key), key_version):
         raise ContainerError(f"not a {noun} (index carries no {key}: {key_version})")
     files = index.get("files")

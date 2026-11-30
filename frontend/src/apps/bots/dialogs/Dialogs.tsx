@@ -19,6 +19,7 @@ import { ExportBotDialog } from "./ExportBot";
 import { FailuresDialog } from "./Failures";
 import { PresetPicker } from "./PresetPicker";
 import { ExpertDialog } from "./ExpertDialog";
+import { ExportExpertDialog } from "./ExportExpert";
 import { UsageDialog } from "./Usage";
 
 export { cloneBot, createBot, deleteBot, exportBot, exportBotFile, saveSettings } from "./actions";
@@ -68,7 +69,9 @@ export function Dialogs() {
   if (req?.kind === "usage") dialog = <UsageDialog key={key} onClose={closeDialog} />;
   if (req?.kind === "browsers") dialog = <BrowsersDialog key={key} onClose={closeDialog} />;
   // Export bot… (the `.fusedbot` package): reads its own plan, so no detail gate like Settings'.
-  if (req?.kind === "exportBot" && b) dialog = <ExportBotDialog key={key} bot={b} onClose={closeDialog} />;
+  // An expert's is its own dialog and routes (the `.fusedexpert` package).
+  if (req?.kind === "exportBot" && b) dialog = b.expert ? <ExportExpertDialog key={key} bot={b} onClose={closeDialog} />
+    : <ExportBotDialog key={key} bot={b} onClose={closeDialog} />;
   // "N failed" in the usage strip or the Usage table: the bot's failed calls with their errors. `back` = reopen Usage on
   // close (one dialog slot, so the table's cell hands over and takes back).
   if (req?.kind === "failures" && id) dialog = <FailuresDialog key={key} id={id} name={b?.name} onClose={() => (req.back ? openDialog({ kind: "usage" }) : closeDialog())} />;

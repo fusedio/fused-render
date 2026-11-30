@@ -2413,7 +2413,8 @@ by a kind key in the index. `KINDS = {"app": ("fused_app_file", 2), "bot":
 index carrying the other, `read_index(..., kind=)` refuses the other kind with
 a sentence ("this is a fused bot package, not an app file" and vice versa), and
 `kind_of(path)` (a bounded read of header + index only) answers `"app" |
-"bot" | None` for routing a dropped file. Defaults keep every app caller
+"bot" | None` for routing a dropped file (a third kind, `"expert"`, is the
+expert export's: docs/experts.md §17). Defaults keep every app caller
 byte-identical; `bots/apps.py::_container_index` answers a bot package with
 `ValueError("this is a bot package; open it from the Bots page")`.
 
