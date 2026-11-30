@@ -37,3 +37,11 @@ describe("working line shares the tool-row grid", () => {
     expect(block(transcript, ".chat-root .turn.working .meta {")).toContain("padding-inline-end: 18px;");
   });
 });
+
+describe("working line follows the last row", () => {
+  test("it cancels the previous turn's 16px margin so rows touch", () => {
+    expect(block(transcript, ".chat-root .turn {")).toContain("margin: 0 0 16px;");
+    const rule = block(transcript, ".chat-root .chat-tailpin:not(.has-open) > .turn.working:first-child");
+    expect(rule).toContain("margin-top: -16px;");
+  });
+});

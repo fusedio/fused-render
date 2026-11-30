@@ -449,6 +449,13 @@
 .chat-root .chat-tailpin > .turn.working {
   margin-left: var(--c-turn-lane);
 }
+/* Rows touch: the turn above carries a 16px margin-bottom that `margin-top: 0`
+   cannot cancel, so the working line pulls itself up by that much (collapsing
+   with it) when it directly follows the last turn. An open card above it
+   (`.has-open`, the line is no longer first) keeps its normal air. */
+.chat-root .chat-tailpin:not(.has-open) > .turn.working:first-child {
+  margin-top: -16px;
+}
 /* THE AVATAR MARK: a plain decoration now. One per exchange, drawn on the first
    assistant turn with something to show; it folds nothing. */
 .chat-root .turn.assistant .dot {
