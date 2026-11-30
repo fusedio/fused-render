@@ -8466,3 +8466,7 @@ Supersedes "the row sits directly above the final answer".
 - A background Agent call's `tool_result` arrives immediately ("Async agent launched"), so the Agent tool segment is `ok` while the subagent is still working; `seg.status === "running"` under-reports it.
 - The inline agent card already reads the task registry (`agentCardModel(seg, rec)`); the floating peek sits in a portal outside the chat's `TasksContext`, so the chat now publishes its task index next to the turns (`publishPeekTurns(..., tasksById)`) and the peek derives `running` via `useAgentRunning`.
 - `AgentPeekLog` takes an optional `running` prop, falling back to the segment status when none is passed.
+
+## 2026-11-30 — Task notifications follow T3: subagent link row, per-kind icons
+
+The chat drew every background-task notification as a notice row with an Inbox icon, which users read as mail and found confusing. T3 Code instead updates the subagent's own row, so we do the same: a notice that belongs to an Agent task renders as a thin link row (Bot avatar with status dot, title, Finished/Failed/Stopped, timestamp) that opens the agent peek. The server now sends `task_id`, `tool_use_id` and a `source` (`task` or `compact`) on notice segments so the frontend can match the task record. Shell and monitor notices keep the expandable one-line row with a per-kind icon (terminal, activity); compaction notices use a shrink icon; old transcripts without ids fall back to a check or cross by status.

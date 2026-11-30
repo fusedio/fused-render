@@ -252,7 +252,7 @@ export const SegmentView = memo(function SegmentView({
     flush();
     inRun = false;
     if (seg.kind === "notice") {
-      nodes.push(withFiled(<NoticeView key={key} text={seg.text} />));
+      nodes.push(withFiled(<NoticeView key={key} seg={seg} />));
       continue;
     }
     // "text", and anything a newer agent.py invents (T:15630-15635).

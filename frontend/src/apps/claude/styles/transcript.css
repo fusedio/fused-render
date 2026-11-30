@@ -2212,6 +2212,25 @@
 .chat-root button.seg-notice-row:hover {
   color: var(--c-dim);
 }
+/* A subagent's notice: the same thin row, as a link to the agent's peek. */
+.chat-root .seg-notice.is-agent > .seg-notice-row {
+  padding: 0 6px;
+  margin: 0 -6px;
+  width: calc(100% + 12px);
+  border-radius: 6px;
+}
+.chat-root .seg-notice.is-agent > button.seg-notice-row:hover {
+  background: color-mix(in srgb, var(--c-accent) 20%, transparent);
+}
+.chat-root .seg-notice-word.is-error {
+  color: var(--c-error, currentColor);
+}
+.chat-root .seg-notice-time {
+  margin-left: auto;
+  flex: none;
+  font-size: 0.85em;
+  color: var(--c-faint);
+}
 .chat-root .seg-notice.is-open > .seg-notice-row > .row-chev {
   transform: rotate(90deg);
 }

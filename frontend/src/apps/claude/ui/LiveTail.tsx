@@ -7,7 +7,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 
 import { thinkingRowLabel, toolRowLabel, type RowIconKey } from "../protocol/summaries";
-import type { Segment, ToolSegment } from "../protocol/types";
+import type { NoticeSegment, Segment, ToolSegment } from "../protocol/types";
 import { cardKey } from "./cardPolicy";
 import { NoticeView } from "./NoticeView";
 import { RowIcon } from "./rowIcons";
@@ -88,7 +88,7 @@ export const LiveTail = memo(function LiveTail({ segs, start, seq, cwd, nested, 
               ) : seg.kind === "thinking" ? (
                 <ThinkingView key={key} cardKey={key} text={seg.text} />
               ) : (
-                <NoticeView key={key} text={String((seg as { text?: string }).text ?? "")} />
+                <NoticeView key={key} seg={seg as NoticeSegment} />
               );
             const f = filed?.get(n);
             return f ? (

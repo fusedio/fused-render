@@ -74,14 +74,14 @@ function statusOf(seg: ToolSegment, rec: TaskRecord | null): string {
   return "unknown";
 }
 
-const TONE: Record<string, AgentTone> = {
+export const TONE: Record<string, AgentTone> = {
   running: "running",
   pending: "running",
   paused: "running",
   completed: "done",
   failed: "failed",
 };
-const WORD: Record<string, string> = {
+export const WORD: Record<string, string> = {
   running: "Running",
   pending: "Starting",
   paused: "Paused",
