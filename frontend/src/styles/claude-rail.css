@@ -2110,28 +2110,29 @@ a.claude-rail-peek-scope:focus-visible {
 /* THE HOME CARD'S SEARCH (LeftPeek `CardSearch`, owner 2026-11-27): Home's
    file search box in the head, between the title and Open, at the head's
    12px scale; its results (`.is-card-results`) lie over the listing while a
-   query is live and scroll in the body. */
+   query is live and scroll in the body. Scoped to the head: a new tab's page
+   (shell/workspace NewTab) lays the same box out at the page's scale. */
 .claude-left-peek-search {
   flex: 1 1 auto;
   min-width: 0;
 }
-.files-search-wrap.is-in-card .files-search {
+.claude-left-peek-search .files-search-wrap.is-in-card .files-search {
   gap: 6px;
   padding: 0 8px;
   border-radius: 7px;
   box-shadow: none;
 }
-.files-search-wrap.is-in-card .files-search-icon svg {
+.claude-left-peek-search .files-search-wrap.is-in-card .files-search-icon svg {
   width: 12px;
   height: 12px;
 }
-.files-search-wrap.is-in-card .files-search-input,
-.files-search-wrap.is-in-card .files-search-input:focus {
+.claude-left-peek-search .files-search-wrap.is-in-card .files-search-input,
+.claude-left-peek-search .files-search-wrap.is-in-card .files-search-input:focus {
   padding: 3px 0;
   font-size: 12px;
   line-height: 16px;
 }
-.files-search-wrap.is-in-card .files-search-clear {
+.claude-left-peek-search .files-search-wrap.is-in-card .files-search-clear {
   padding: 1px 7px;
   font-size: 10.5px;
 }

@@ -39,7 +39,9 @@
 }
 
 .ws-strip {
-  flex: 1 1 auto;
+  /* As wide as its tabs, no wider — the + stands right after the last one —
+     and shrinks to the bar's room (then scrolls) when they do not fit. */
+  flex: 0 1 auto;
   min-width: 0;
   display: flex;
   align-items: stretch;
@@ -78,7 +80,8 @@
 
 /* THE ARROWS (owner, 2026-11-29: "scroll + arrows"): one at each end of the
    strip while it overflows; the one with nothing more to show is dimmed. */
-.ws-strip-arrow {
+.ws-strip-arrow,
+.ws-strip-new {
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
@@ -94,7 +97,8 @@
   cursor: pointer;
   transition: background-color var(--dur-fast) var(--ease-out);
 }
-.ws-strip-arrow:hover:not(:disabled) {
+.ws-strip-arrow:hover:not(:disabled),
+.ws-strip-new:hover {
   color: var(--fg);
   background: rgba(var(--tint), 0.1);
 }
@@ -102,6 +106,16 @@
   opacity: 0.35;
   cursor: default;
 }
+/* THE + (WS-44): after the strip's own gutter; while the strip overflows
+   (no gutter then) a little off its faded edge, the › beside it. */
+.ws-strip-new {
+  margin-left: 0;
+}
+.ws-strip-bar.is-over > .ws-strip-new {
+  margin-left: 4px;
+  margin-right: 0;
+}
+
 /* Beside an arrow the strip needs no gutter of its own on that side. */
 .ws-strip-bar.is-over > .ws-strip {
   padding-left: 0;
@@ -419,4 +433,265 @@ html.ws-host .claude-rail-peek :is(.claude-rail-peek-head, .task-head) {
 html.ws-host .claude-rail-peek :is(.claude-rail-peek-head, .task-head) :is(input, textarea, [contenteditable]) {
   user-select: text;
   -webkit-user-select: text;
+}
+
+/* A NEW TAB'S PAGE (shell/workspace/NewTab, WS-44): one column, the search
+   box near the top; under it, with the box empty, the quick links, the
+   sections by kind and a line of key hints — while a query is typed, the
+   open tabs and the search's results. The page scrolls, not the results. */
+.ws-newtab {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  justify-content: center;
+  background: var(--bg);
+}
+.ws-newtab-col {
+  /* Its own height, not the scroller's: stretched, a tall page overflowed
+     the column and lost the bottom padding. */
+  align-self: flex-start;
+  width: 100%;
+  max-width: 640px;
+  box-sizing: border-box;
+  padding: 12vh 16px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.ws-newtab-results .fh-panel {
+  margin-top: 0;
+}
+.ws-newtab-results .fh-results {
+  max-height: none;
+  overflow: visible;
+}
+.ws-newtab-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.ws-newtab-heading {
+  margin: 0 0 4px;
+  padding: 0 8px;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.ws-newtab-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 7px 8px;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+.ws-newtab-row:hover {
+  background: rgba(var(--tint), 0.06);
+}
+/* The keyboard's row (FilesSearch's lead rows): the hover wash plus the
+   results' accent edge (.fh-result.is-active), one selection look. */
+.ws-newtab-row.is-active {
+  background: rgba(var(--tint), 0.06);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+/* The open tabs ride in the results' frame (FilesSearch portals them there):
+   a gap under them, as between the page's own sections. */
+.ws-newtab-tabs {
+  margin-bottom: 16px;
+}
+.ws-newtab-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+/* The keyboard's place: a grey wash and hairline, not the accent (owner,
+   2026-11-30) — the accent on this page is the search's own. */
+.ws-newtab-row:focus-visible {
+  outline: 1px solid rgba(var(--tint), 0.24);
+  outline-offset: -1px;
+  background: rgba(var(--tint), 0.09);
+}
+/* The name keeps its room; a long path beside it gives way first. */
+.ws-newtab-name {
+  flex: 0 0 auto;
+  max-width: 60%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A section's row (Notion's shape): the name in weight, its place dim. */
+.ws-newtab-item .ws-newtab-name {
+  flex: 0 1 auto;
+  font-weight: 500;
+}
+.ws-newtab-sub,
+.ws-newtab-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.ws-newtab-sub {
+  flex: 0 1 auto;
+}
+.ws-newtab-hint {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+.ws-newtab-claude {
+  flex: 0 0 auto;
+  display: inline-flex;
+  width: 14px;
+  height: 14px;
+  align-items: center;
+  justify-content: center;
+  /* The New task card's Claude mark (new-task.css). */
+  color: var(--nt-mark);
+  font-size: 14px;
+}
+
+/* THE EMPTY BOX'S PAGE (WS-44): the quick links in one row under the box
+   (wrapping on a narrow tab, never scrolling sideways), the sections by kind,
+   the key hints. One row height and one type scale with the rows above. */
+.ws-newtab-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  min-width: 0;
+}
+.ws-newtab-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 6px 10px 6px 8px;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+.ws-newtab-link:hover {
+  background: rgba(var(--tint), 0.06);
+}
+.ws-newtab-link-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ws-newtab-item:focus-visible {
+  outline: 1px solid rgba(var(--tint), 0.24);
+  outline-offset: -1px;
+  background: rgba(var(--tint), 0.09);
+}
+/* Every glyph in one 14px slot, muted as the strip's are beside a label. */
+.ws-newtab-ico {
+  flex: 0 0 auto;
+  display: inline-flex;
+  width: 14px;
+  height: 14px;
+  align-items: center;
+  justify-content: center;
+  color: var(--fg-muted);
+}
+.ws-newtab-ico .ws-newtab-claude {
+  color: var(--nt-mark);
+}
+.ws-newtab-emoji {
+  font-size: 13px;
+  line-height: 1;
+}
+.ws-newtab-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 4px;
+}
+.ws-newtab-head .ws-newtab-heading {
+  margin: 0;
+}
+/* The kind's own page: as quiet as the header it sits in. */
+.ws-newtab-all {
+  padding: 0 8px;
+  border-radius: 5px;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  text-decoration: none;
+}
+.ws-newtab-all:hover {
+  color: var(--fg);
+}
+/* WHERE IT LIVES: a pill at the row's right end (the sidebar's canvas tag,
+   .canvas-row-env), not run on after the name — a path beside a name read
+   as part of it (owner, 2026-11-30). A long path gives way with an ellipsis. */
+.ws-newtab-place {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 48%;
+  margin-left: auto;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-muted);
+  font-size: 11px;
+  line-height: 18px;
+}
+/* The time keeps one column, so the pills before it end on one line. */
+.ws-newtab-time {
+  flex: 0 0 auto;
+  min-width: 52px;
+  margin-left: auto;
+  text-align: right;
+  color: var(--fg-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.ws-newtab-place + .ws-newtab-time {
+  margin-left: 0;
+}
+.ws-newtab-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 4px 0 0;
+  padding: 0 8px;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+}
+.ws-newtab-keys kbd {
+  font: inherit;
+  margin-right: 2px;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-alt);
 }

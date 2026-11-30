@@ -709,7 +709,8 @@ export interface RowModel {
   aiRow: boolean;
 }
 
-function totalRows(m: RowModel): number {
+/** Every row of the model: the open row, the files, the AI row. */
+export function totalRows(m: RowModel): number {
   return (m.openRow ? 1 : 0) + m.fileCount + (m.aiRow ? 1 : 0);
 }
 

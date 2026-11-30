@@ -13733,6 +13733,43 @@ nothing here exists and nothing changes.
   own canvas tab: its view ask (`focus=`, the node) rides along and the
   chat's `session_id` is dropped (a canvas URL with one is a panel chat
   door), so the canvas tab fits, or selects and zooms to the node.
+- **WS-44 New tab (D1516).** A + stands right after the last tab (icon
+  only, "New tab (⌘T)"); while the strip overflows it stays at the bar's
+  right end beside the ›, never scrolled away. A click, or ⌘T with the
+  keyboard anywhere in the window (the host or any of its frames), opens a
+  new tab at the end and shows it — a history entry like any open, never
+  matched to an open tab, so several may stand at once. Its page is
+  `/new-tab` ("New tab", the search icon): the Home card's file search, its
+  box focused. With the box empty, one centred column under it: QUICK LINKS
+  in one row, fixed order, wrapping on a narrow tab — Home, the home folder
+  (labelled with its name, the explorer there), Canvases (only where the
+  Canvases section is on) and New chat with Claude (what the rail's + opens:
+  the Claude home in the panel, the Fused folder's, since a new tab has no
+  place); then SECTIONS BY KIND, each drawn only when it has rows, at most
+  five: Projects and Canvases (the sidebar's desk as RECENTS: last used
+  first — the later of its last open and its newest task activity — with
+  that time; a row opened from here is stamped opened, as the sidebar's row
+  does), Favourites (the
+  bookmarks in the sidebar's order, no time; a missing one left out) and
+  Recent files (Home's recents, newest first, with when each was opened).
+  A row is its kind's icon (an app's own icon, a favourite's emoji), the
+  name and, at the right end, its place as a pill (the folder it sits in,
+  spelled with `~`; a canvas's environment — the sidebar's canvas tag) and
+  then the time, on one line, truncated. The keyboard's row wears a grey
+  wash and hairline, not the accent. While a query is typed, Shift+click on
+  a result, or Shift+Enter on the result the keys are on, opens it in a new
+  tab (the typed-address "Open" row and a Switch to tab row are not asked).
+  Canvases and Recent files head their section with "All" (the Canvases
+  page; the explorer's Recents). Last, a line of key hints. A click or
+  Enter opens here; Shift (WS-5) opens a new tab and keeps this one; ↑↓
+  walk the links and rows (and the "All" links) as one list from the box,
+  one tab stop, ↑ from the first and Esc back to the box. While a query is typed, the
+  open tabs whose label holds every word of it are listed above the results
+  with "Switch to tab": picking one shows that tab and closes the new tab,
+  one history step; the links, sections and hints are hidden until the box
+  is cleared. A result or a row loads in the new tab itself, whose own Back
+  returns to the search. It closes like any tab. Outside a
+  workspace tab `/new-tab` is Home. Off, there is no + and ⌘T is untouched.
 - **WS-45 Shift on the canvas doors.** In a host, Shift+click (or
   Shift+Enter) on the sidebar's "+ Canvas" row, expanded or collapsed, opens
   the Canvases page in a new tab by WS-5; on a canvas card in the Canvases

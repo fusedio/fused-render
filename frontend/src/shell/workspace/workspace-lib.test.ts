@@ -9,8 +9,11 @@ import {
   classifyNav,
   encodeRight,
   encodeTabsParam,
+  isNewTabUrl,
   isPlainPath,
   isSpaUrl,
+  matchOpenTabs,
+  NEW_TAB_URL,
   landPendingArms,
   landingReturn,
   liftRightTabs,
@@ -740,6 +743,47 @@ describe("a tab's kind once its page has said where it stands", () => {
   test("only for an explorer page: an app or a shell page keeps its own kind", () => {
     expect(tabKindOf("/apps/Users/me/app", { kind: "folder", dir: "/Users/me/app" })).toBe("app");
     expect(tabKindOf("/ai-models", { kind: "folder", dir: "/x" })).toBe("models");
+  });
+});
+
+describe("a new tab (WS-44)", () => {
+  test("is a page of this SPA the host may sit on, named and drawn as one", () => {
+    expect(isSpaUrl(NEW_TAB_URL)).toBe(true);
+    expect(isNewTabUrl("/new-tab")).toBe(true);
+    expect(isNewTabUrl("/new-tab?x=1")).toBe(true);
+    expect(isNewTabUrl("/home")).toBe(false);
+    expect(tabLabel(NEW_TAB_URL, "", "Fused")).toBe("New tab");
+    expect(tabLabel(NEW_TAB_URL, "New tab – Fused", "Fused")).toBe("New tab");
+    expect(tabKind(NEW_TAB_URL)).toBe("newtab");
+    expect(placeOfUrl(NEW_TAB_URL)).toBe(null);
+  });
+  test("several stand at once and the URL keeps each one", () => {
+    const urls = ["/home", FILE, NEW_TAB_URL, NEW_TAB_URL];
+    const url = buildHostUrl(urls, 3);
+    expect(url.startsWith("/new-tab?_tabs=")).toBe(true);
+    expect(parseHostUrl(url)).toEqual({ tabs: urls, active: 3, right: null });
+  });
+  test("an open of the page itself would switch to one, so the + does not go through the open rules", () => {
+    expect(planOpen(["/home", NEW_TAB_URL], 1, NEW_TAB_URL, true)).toEqual({ kind: "activate", index: 1, navigate: false });
+  });
+});
+
+describe("a new tab's Switch to tab rows (WS-44)", () => {
+  const tabs = [
+    { label: "Home", url: "/home" },
+    { label: "Quarterly report.html", url: FILE },
+    { label: "dir", url: FOLDER },
+    { label: "New tab", url: NEW_TAB_URL },
+  ];
+  test("every word of the query in the label, case aside, in strip order", () => {
+    expect(matchOpenTabs(tabs, "report").map((t) => t.url)).toEqual([FILE]);
+    expect(matchOpenTabs(tabs, "QUARTERLY html").map((t) => t.url)).toEqual([FILE]);
+    expect(matchOpenTabs(tabs, "report dir")).toEqual([]);
+    expect(matchOpenTabs(tabs, "o").map((t) => t.label)).toEqual(["Home", "Quarterly report.html"]);
+  });
+  test("an empty query names none; another new tab is never one", () => {
+    expect(matchOpenTabs(tabs, "  ")).toEqual([]);
+    expect(matchOpenTabs(tabs, "new")).toEqual([]);
   });
 });
 

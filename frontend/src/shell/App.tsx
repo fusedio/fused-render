@@ -27,6 +27,7 @@ import {
   IS_PREVIEW,
   IS_SNAPSHOT,
   NO_SHELL_CHROME,
+  WS_ROLE,
   fsPathFromLocation,
   isPanelPath,
   navHintIsDir,
@@ -121,6 +122,7 @@ import Tabs from "@apps/explorer/Tabs";
 import FilesHome from "@apps/explorer/FilesHome";
 import Home from "@shell/Home";
 import WorkspaceHost from "@shell/workspace/WorkspaceHost";
+import NewTab from "@shell/workspace/NewTab";
 import { isWorkspaceHost } from "@platform/lib/workspace-bridge";
 import {
   AI_MODELS_PREFIX,
@@ -745,6 +747,12 @@ export default function App({ config }: { config: Config }) {
     if (wsHost) history.replaceState(history.state, "", "/home" + location.search);
     else history.replaceState(null, "", "/home");
   }
+  // A NEW TAB'S PAGE is only ever a workspace tab's (SPEC §56 WS-44): anywhere
+  // else — a copied address, the flag switched off — it is Home. A host may
+  // sit on it (it mirrors its active tab) and keeps its query and state.
+  if (location.pathname === "/new-tab" && !wsHost && WS_ROLE !== "tab") {
+    history.replaceState(null, "", "/home");
+  }
   // The server runs no bots on Windows, but the Bots page still opens there for
   // the experts (task sessions, not bots: docs/experts.md; the page
   // leaves its `/api/bots*` parts out, apps/bots `useBotsMissing`). So a
@@ -838,6 +846,8 @@ export default function App({ config }: { config: Config }) {
   const isApps = pathname === "/apps";
   // File-explorer homepage: the recents/sessions/repos launcher.
   const isExplorerHome = pathname === "/explorer";
+  // A workspace tab's new-tab page (shell/workspace/NewTab, WS-44).
+  const isNewTab = pathname === "/new-tab";
   // The app's front door: search hero + the three recency strips.
   const isHome = pathname === "/home";
   // A fresh page from either home starts on the default companion: drop the
@@ -892,6 +902,7 @@ export default function App({ config }: { config: Config }) {
     isApps ||
     appPagePath !== null ||
     isExplorerHome ||
+    isNewTab ||
     isHome ||
     isCanvases ||
     isBots ||
@@ -955,6 +966,8 @@ export default function App({ config }: { config: Config }) {
                         ? "Home"
                         : isExplorerHome
                           ? "File Explorer"
+                          : isNewTab
+                          ? "New tab"
                           : isCanvases
                               ? "Workbench Canvases"
                               : isBots
@@ -1240,6 +1253,13 @@ export default function App({ config }: { config: Config }) {
     main = (
       <div id="content" key={epoch}>
         <FilesHome key={epoch} config={config} />
+      </div>
+    );
+  } else if (isNewTab) {
+    // A workspace tab's new-tab page: its search, recents and open tabs.
+    main = (
+      <div id="content" key={epoch}>
+        <NewTab key={epoch} config={config} />
       </div>
     );
   } else if (isInstallLink) {
