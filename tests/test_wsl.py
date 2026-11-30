@@ -13,8 +13,24 @@ SIGN_IN = "https://auth.example.invalid/authorize?audience=a&scope=openid+email&
 def test_is_wsl_reads_the_distro_name_or_the_kernel_release():
     assert _wsl.is_wsl(env={"WSL_DISTRO_NAME": "Ubuntu"}, release="6.6.0", platform="linux")
     assert _wsl.is_wsl(env={}, release="5.15.167.4-microsoft-standard-WSL2", platform="linux")
-    assert not _wsl.is_wsl(env={}, release="6.8.0-generic", platform="linux")
+    assert not _wsl.is_wsl(env={}, release="6.8.0-generic", platform="linux", exists=lambda p: False)
     assert not _wsl.is_wsl(env={"WSL_DISTRO_NAME": "Ubuntu"}, release="x", platform="darwin")
+
+
+def test_is_wsl_without_the_distro_name_and_with_a_custom_kernel():
+    # A server started by systemd has no WSL_DISTRO_NAME, and a custom kernel does not say "microsoft".
+    assert _wsl.is_wsl(env={"WSL_INTEROP": "/run/WSL/8_interop"}, release="6.8.0-custom", platform="linux",
+                       exists=lambda p: False)
+    assert _wsl.is_wsl(env={}, release="6.8.0-custom", platform="linux",
+                       exists=lambda p: p == "/proc/sys/fs/binfmt_misc/WSLInterop")
+
+
+def test_rundll32_is_found_where_the_drives_are_mounted_elsewhere():
+    # `automount.root = /` in wsl.conf, Windows on D:, and no Windows PATH.
+    here = "/d/Windows/System32/rundll32.exe"
+    assert _wsl.windows_exe("rundll32.exe", which=lambda n: None, exists=lambda p: p == here,
+                            mounts=("/c", "/d")) == here
+    assert _wsl.windows_exe("rundll32.exe", which=lambda n: None, exists=lambda p: False, mounts=("/c",)) is None
 
 
 def test_a_sign_in_address_goes_to_rundll32_whole():
@@ -22,9 +38,10 @@ def test_a_sign_in_address_goes_to_rundll32_whole():
     assert argv == ["/mnt/c/WINDOWS/system32/rundll32.exe", "url.dll,FileProtocolHandler", SIGN_IN]
 
 
-def test_rundll32_is_found_without_the_windows_path():
+def test_rundll32_is_found_without_the_windows_path(monkeypatch):
     argv = _wsl.url_argv(SIGN_IN, which=lambda n: None, exists=lambda p: p == "/mnt/c/Windows/System32/rundll32.exe")
     assert argv and argv[0] == "/mnt/c/Windows/System32/rundll32.exe"
+    monkeypatch.setattr(_wsl, "_windows_mounts", lambda: ())
     assert _wsl.url_argv(SIGN_IN, which=lambda n: None, exists=lambda p: False) is None
 
 
@@ -67,14 +84,17 @@ def test_webbrowser_open_takes_the_windows_route_under_wsl(monkeypatch, registry
 
 def test_a_browser_the_person_chose_stays_in_charge(monkeypatch, registry):
     monkeypatch.setattr(_wsl, "is_wsl", lambda: True)
-    monkeypatch.setenv("BROWSER", "wslview")
+    monkeypatch.setenv("BROWSER", "/usr/bin/firefox %s")
     assert _wsl.use_windows_browser() is False
     assert _wsl.BROWSER_NAME not in webbrowser._browsers
 
 
 @pytest.mark.parametrize("value,chosen", [
     ("", False), ("explorer.exe", False), ("/mnt/c/Windows/explorer.exe %s", False), ("Explorer.EXE", False),
-    ("wslview", True), ("/usr/bin/firefox %s", True), ("explorer.exe:wslview", True),
+    # Launchers for "the default browser": under WSL each of them ends in explorer.exe.
+    ("wslview", False), ("/usr/bin/wslview", False), ("xdg-open", False), ("sensible-browser", False),
+    ("explorer.exe:wslview", False),
+    ("/usr/bin/firefox %s", True), ("explorer.exe:firefox", True), ("wslview:google-chrome", True),
 ])
 def test_explorer_as_browser_does_not_count_as_a_choice(value, chosen):
     assert _wsl.browser_chosen({"BROWSER": value}) is chosen
