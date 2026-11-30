@@ -1716,6 +1716,29 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* THE LABEL IS THE ELASTIC PART OF THE ROW: it takes every pixel the icon, the
+   meta, the clock and the chevron leave over, and only IT ellipsizes. Stated on
+   the direct-child selector too so no ancestor rule can size it to its content
+   (a label that stops at ~200px leaves a dead gap before the clock). */
+.chat-root .toolrow > .row-label,
+.chat-root .live-tail-row > .row-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
+  max-width: none;
+}
+.chat-root .toolrow > .row-ico,
+.chat-root .toolrow > .row-meta,
+.chat-root .toolrow > .row-stamp,
+.chat-root .toolrow > .row-fail,
+.chat-root .toolrow > .row-chev,
+.chat-root .live-tail-row > .row-ico,
+.chat-root .live-tail-row > .row-meta,
+.chat-root .live-tail-row > .row-stamp,
+.chat-root .live-tail-row > .row-fail,
+.chat-root .live-tail-row > .row-chev {
+  flex: none;
+}
 .chat-root .row-verb {
   color: inherit;
 }

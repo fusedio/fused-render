@@ -1,0 +1,29 @@
+// Stylesheet-text tests for the tool-row label and the transcript's spacing.
+// jsdom has no layout, so what is pinned here is the rule text itself.
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const read = (f: string) => readFileSync(join(import.meta.dir, f), "utf8");
+const transcript = read("transcript.css");
+
+/** The declaration block of the first rule whose selector list contains `sel`. */
+function block(css: string, sel: string): string {
+  const i = css.indexOf(sel);
+  if (i < 0) return "";
+  const open = css.indexOf("{", i);
+  return css.slice(open + 1, css.indexOf("}", open));
+}
+
+describe("tool / streak row label", () => {
+  test("the label fills the row; clock, chip, chevron stay flex:none", () => {
+    const label = block(transcript, ".chat-root .toolrow > .row-label,");
+    expect(label).toContain("flex: 1 1 auto;");
+    expect(label).toContain("min-width: 0;");
+    expect(block(transcript, ".chat-root .row-label {")).toContain("text-overflow: ellipsis;");
+    const fixed = block(transcript, ".chat-root .toolrow > .row-ico,");
+    expect(fixed).toContain("flex: none;");
+    expect(transcript).toContain(".chat-root .toolrow > .row-stamp,");
+    expect(transcript).toContain(".chat-root .toolrow > .row-chev,");
+  });
+});
