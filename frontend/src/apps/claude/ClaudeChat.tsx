@@ -2115,7 +2115,7 @@ function ChatBody(props: ChatBodyProps) {
   );
 
   // ── the three pills ────────────────────────────────────────────────────────
-  const defaults = useComposerDefaults(file, params, !!props.hostSeededSettings, state.backend);
+  const defaults = useComposerDefaults(file, params, !!props.hostSeededSettings, state.backend, !!props.settingsFixed);
   // AGENT PEEK feed: a floating peek of one of this chat's subagents reads the
   // Agent call's `children` out of these turns, so hand them over whenever they
   // (or the set of open peeks) change. Free when no peek is open.

@@ -272,6 +272,12 @@ export function useComposerDefaults(
   /** `ChatState.backend` — the conversation's own agent, when the wire has
    *  said; "" otherwise. Outranks the param and never moves (D2). */
   sessionBackend = "",
+  /** THE HOST'S SEED IS THE ANSWER (`ChatMount.settingsFixed`): an expert's
+   *  chat runs on the pair its settings fix, which the server pins on every
+   *  turn, so the seed outranks even this chat's own record — the record is
+   *  the pair the LAST turn ran on, and a settings change since must show in
+   *  the pills before the next send writes it (Bugbot, PR #2573). */
+  seedLeads = false,
 ): ComposerDefaults {
   const snapshot = useChatParams(params);
   // ── WHICH AGENT, and therefore WHICH LISTS ────────────────────────────────
@@ -580,7 +586,7 @@ export function useComposerDefaults(
   const model = resolveModel(
     paramModel,
     lm(globModel) || lm(detected.model),
-    lm(recorded.model) || lm(local.model),
+    (seedLeads && lm(paramModel)) || lm(recorded.model) || lm(local.model),
     models,
     fallbackModel,
   );
@@ -593,7 +599,7 @@ export function useComposerDefaults(
   const effort = resolveEffort(
     paramEffort,
     le(globEffort) || le(detected.effort),
-    le(recorded.effort) || le(local.effort),
+    (seedLeads && le(paramEffort)) || le(recorded.effort) || le(local.effort),
     efforts,
     defaultEffortFor(backend, model),
   );

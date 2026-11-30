@@ -82,7 +82,10 @@ def _load(folder: str) -> Expert | None:
     if not isinstance(m, dict) or not m.get("id"):
         return None
     backend = m.get("backend") if m.get("backend") in BACKENDS else "claude"  # a manifest from before the field
-    model = m.get("model") if isinstance(m.get("model"), str) and _MODEL_RE.fullmatch(m["model"]) else DEFAULT_MODEL
+    # A manifest from before the fields: the agent's own default model (Copilot's "auto", not Sonnet, which it
+    # would refuse at spawn and the dialog could not save beside).
+    model = m.get("model") if isinstance(m.get("model"), str) and _MODEL_RE.fullmatch(m["model"]) \
+        else default_model(backend)
     effort = m.get("effort") if isinstance(m.get("effort"), str) and len(m["effort"]) <= 16 else DEFAULT_EFFORT
     return Expert(id=m["id"], name=m.get("name") or m["id"], about=m.get("about") or "",
                       folder=m.get("folder") or "", face=m.get("face") or None, home=folder, backend=backend,

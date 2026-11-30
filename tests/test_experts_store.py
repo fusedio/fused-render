@@ -171,3 +171,7 @@ def test_the_model_and_effort_are_fixed_per_expert():
     json.dump(m, open(os.path.join(s.home, "expert.json"), "w"))
     paths._reset()
     assert (store.get(s.id).model, store.get(s.id).effort) == ("sonnet", "medium")
+    # …and a Copilot expert from before the fields reads as Copilot's default model, not Claude's.
+    json.dump({**m, "backend": "copilot"}, open(os.path.join(s.home, "expert.json"), "w"))
+    paths._reset()
+    assert (store.get(s.id).backend, store.get(s.id).model) == ("copilot", "auto")
