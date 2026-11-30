@@ -195,6 +195,8 @@ async function mountRail(o: {
   /** The rail's place; the demo folder unless said. */
   place?: RailPlace;
   onSelectNode?: (udfName: string | null) => void;
+  /** A workspace's other tabs' places (ClaudeRail `otherPlaces`). */
+  otherPlaces?: readonly RailPlace[];
 }) {
   publishRailExtras({ enabled: o.extras ?? false });
   const rows = o.chats ?? [];
@@ -208,6 +210,7 @@ async function mountRail(o: {
           paneOpen={o.paneOpen}
           place={o.place ?? { kind: "folder", dir: DIR }}
           {...(o.onSelectNode ? { onSelectNode: o.onSelectNode } : {})}
+          {...(o.otherPlaces ? { otherPlaces: o.otherPlaces } : {})}
           newTask={{ target: DIR, waiting: null, on: null }}
           activeSessionId={o.activeSessionId ?? null}
           onOpen={() => {}}
@@ -1153,6 +1156,27 @@ describe("ClaudeRail on an open file (owner, 2026-11-16)", () => {
     expect(seps(r)).toBe(1);
   });
 
+  test("in a workspace the hairline is the tabs': none under the file's chats, one above the other tabs'", async () => {
+    const OTHER = "/home/me/elsewhere";
+    const theirs = chat("theirs", { target: OTHER, project: OTHER, happened_at: 500, last_active: 500 });
+    const place = { kind: "file", file: FILE, dir: DIR } as const;
+    const alone = await mountRail({ paneOpen: false, chats, place, otherPlaces: [] });
+    expect(seatKeys(alone).map(([k]) => k)).toEqual(["mine", "folder", "other"]);
+    expect(seps(alone)).toBe(0);
+    const r = await mountRail({ paneOpen: false, chats: [...chats, theirs], place, otherPlaces: [{ kind: "folder", dir: OTHER }] });
+    expect(seatKeys(r)).toEqual([
+      ["mine", "claude-rail-seat"],
+      ["folder", "claude-rail-seat is-off"],
+      ["other", "claude-rail-seat is-off"],
+      ["theirs", "claude-rail-seat is-off"],
+    ]);
+    expect(seps(r)).toBe(1);
+    // …standing right above the first other tab's seat.
+    const sep = r.root.findAll((n) => n.props?.className === "claude-rail-node-sep")[0]!;
+    const kids = sep.parent!.findAll((n) => typeof n.type === "string" && (n.props.role === "listitem" || n.props.className === "claude-rail-node-sep"));
+    expect(kids.map((n) => n.props.className).indexOf("claude-rail-node-sep")).toBe(3);
+  });
+
   test("the folder page itself: the List's order, nothing faded, no hairline", async () => {
     const r = await mountRail({ paneOpen: false, chats, place: { kind: "folder", dir: DIR } });
     expect(seatKeys(r)).toEqual([
@@ -1194,6 +1218,8 @@ describe("ClaudeRail's ring hover: the task's row, not a title tooltip (owner, 2
     // part, that is status and task id, keep the time and count as is"):
     // no number is handed over any more.
     expect(ring!.props["data-hint-title"]).toBe("Rename the pane noun");
+    // …and the row's own folder, said before the title (2026-11-30).
+    expect(ring!.props["data-hint-place"]).toBe(DIR.slice(DIR.lastIndexOf("/") + 1));
     expect(ring!.props["data-hint-count"]).toBe("7");
     expect(String(ring!.props["data-hint-when"]).length).toBeGreaterThan(0);
     for (const a of GONE_ATTRS) expect(a in ring!.props).toBe(false);

@@ -530,8 +530,8 @@ function placeSeats(
  * every row is placed against one instant.
  *
  * `others` — A WORKSPACE'S OTHER TABS (SPEC §56 WS-27): the places of every
- * other open tab. Their rows join the faded group, after the active place's
- * own faded rest, each tab's in the List's order; a row already seated
+ * other open tab. Their rows follow the active place's own, faded, as ONE
+ * list in the List's order (status, then recency); a row already seated
  * higher is not seated again. Each such seat carries its tab's place (`at`),
  * so its card names where it lives. None: the rail of one page, unchanged.
  */
@@ -563,19 +563,47 @@ export function railRows(
     out = [...ours, ...rest];
   }
   if (others.length === 0) return out;
-  // ALL TABS' TASKS, ONE FADED GROUP (owner, 2026-11-28: "only the active
-  // tab's tasks on top, the rest below a separator and faded … inside the
-  // faded group the tasks related to the active tab on top").
+  // ALL TABS' TASKS, TWO SECTIONS (owner, 2026-11-30: "after plus icon we
+  // have active tabs tasks, then a separator and then inactive tabs tasks …
+  // for 2nd section all inactive tabs task, based on status and recency"):
+  // the active tab's seats above (its node's or file's first, the rest
+  // faded, no line between them in a workspace — ClaudeRail), then EVERY
+  // other tab's rows as ONE list in the List's order, faded. It was tab by
+  // tab, each in its own order, until then (2026-11-28).
   const seen = new Set(out.map((s) => s.pulse.key));
+  const theirs: RailRow[] = [];
   for (const other of others) {
     for (const s of placeSeats(rows, listing, other, now).seats) {
       if (seen.has(s.pulse.key)) continue;
       seen.add(s.pulse.key);
       // A file tab's folder rows live in the folder, not on the file.
-      out.push({ ...s, off: true, at: inPlace(s.pulse, other) ? other : widePlace(other) });
+      theirs.push({ ...s, off: true, at: inPlace(s.pulse, other) ? other : widePlace(other) });
     }
   }
-  return out;
+  // …in the order ONE place's rows are ranked from (`placeSeats`): the
+  // pulse's own, a listing draft after them — not tab after tab, which a
+  // lane that keeps its arrival order would hand straight back.
+  const arrival = new Map(rows.map((t, i) => [t.key, i]));
+  const rank = (s: RailRow) => arrival.get(s.pulse.key) ?? rows.length;
+  theirs.sort((a, b) => rank(a) - rank(b));
+  const byKey = new Map(theirs.map((s) => [s.pulse.key, s]));
+  // Ranked as `placeSeats` ranks: the listing's row under the pulse's status.
+  const ranked = theirs.map((s) => (s.row ? { ...s.row, status: s.pulse.status } : (s.pulse as Task)));
+  return [...out, ...sortForList(ranked, now).map((t) => byKey.get(t.key)!)];
+}
+
+/** THE NAME BEFORE A RING'S TITLE in its hover row (owner, 2026-11-30:
+ *  "let's show foldername/canvasname title, msg count and time"): the row's
+ *  own canvas, else its project folder's name, else the folder its target
+ *  file sits in. Empty when it has none. */
+export function placeLabel(t: Pick<TaskPulseTask, "canvas" | "target" | "project">): string {
+  if (t.canvas?.name) return t.canvas.name;
+  const last = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+  const project = trimSlash(t.project || "");
+  if (project) return last(project) || project;
+  const target = trimSlash(t.target || "");
+  const cut = target.lastIndexOf("/");
+  return cut > 0 ? last(target.slice(0, cut)) : "";
 }
 
 /** A QUEUED FORM ROW'S DOOR (owner, 2026-11-09: "with project queue flag on,

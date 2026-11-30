@@ -343,7 +343,10 @@ function renderRowHint(p: HTMLDivElement, el: Element): boolean {
   };
   const row = document.createElement("div");
   row.className = "hint-row";
-  row.append(span("hint-row-title", title));
+  // THE ROW'S FOLDER OR CANVAS FIRST (Akshil, 2026-11-30: "let's show
+  // foldername/canvasname title, msg count and time"): `data-hint-place`.
+  const place = (el.getAttribute("data-hint-place") || "").trim();
+  row.append(span("hint-row-title", place ? `${place} / ${title}` : title));
   const count = (el.getAttribute("data-hint-count") || "").trim();
   if (count) {
     const c = span("hint-row-count", count);
