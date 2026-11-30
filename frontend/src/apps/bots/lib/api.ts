@@ -573,6 +573,18 @@ export interface ExpertChange { sha: string; at: number; label: string; read: nu
 /** One Claude Code skill of its home: `text` is the whole SKILL.md, `body` the part after the frontmatter. */
 export interface ExpertSkill { name: string; description: string; text: string; body: string }
 export interface ExpertChat { session_id: string | null; folded: { session_id: string; at: number }[] }
+/** GET /api/experts/<id>/package (experts/package.py plan()): what "Export expert…" would put in the `.fusedexpert`. */
+export interface ExpertPackagePlan {
+  name: string; about: string; backend: string; file_name: string;
+  /** The charter's `## Subject` section ("" when it has none). */
+  subject: string;
+  skills: { name: string; description: string; files: number }[];
+  skills_skipped: { name: string; problem: string }[];
+  /** What always travels (manifest, subject, skill files) and memory.md, in bytes. */
+  text_bytes: number; memory_bytes: number;
+  secrets: { where: string; snippet: string }[]; secrets_scope: string[];
+  text_problem: string | null; memory_text_problem: string | null;
+}
 /** /api/experts/<id>/… (fused_render/experts/routes.py). */
 export const expertApi = {
   create: (body: ExpertBody) => post<Expert>("/api/experts", body, "new expert"),
@@ -586,6 +598,8 @@ export const expertApi = {
   /** Pin to the top of the Bots list, or unpin. */
   pin: (id: string, pinned: boolean) => post<Ok>(`${sid(id)}/pin`, { pinned }, "pin"),
   memory: (id: string) => get<{ text: string }>(`${sid(id)}/memory`, "expert memory"),
+  packagePlan: (id: string) => get<ExpertPackagePlan>(`${sid(id)}/package`, "expert package plan"),
+  packageWrite: (id: string, body: { memory: boolean; file_name?: string }) => post<{ ok: true; path: string }>(`${sid(id)}/package`, body, "export expert"),
   skills: (id: string) => get<{ skills: ExpertSkill[] }>(`${sid(id)}/skills`, "expert skills"),
   /** Settings › Skills. `new`: a skill of that name must not exist yet. An edit keeps the skill's other frontmatter. */
   saveSkill: (id: string, name: string, body: { description: string; body: string; new?: boolean }) =>
