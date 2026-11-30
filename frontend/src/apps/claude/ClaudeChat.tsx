@@ -2148,8 +2148,8 @@ function ChatBody(props: ChatBodyProps) {
   // (or the set of open peeks) change. Free when no peek is open.
   const peekCount = useAgentPeeks().length;
   useEffect(() => {
-    if (state.sessionId && hasAgentPeeks(state.sessionId)) publishPeekTurns(state.sessionId, state.turns);
-  }, [state.turns, state.sessionId, peekCount]);
+    if (state.sessionId && hasAgentPeeks(state.sessionId)) publishPeekTurns(state.sessionId, state.turns, tasksById);
+  }, [state.turns, state.sessionId, peekCount, tasksById]);
   // WHICH AGENT THIS CHAT IS ABOUT (docs/COPILOT_BACKEND.md D2/D18): the
   // conversation's own once the wire has said, else the pill's pick, else the
   // catalog's default — `useComposerDefaults` resolves exactly that. Every

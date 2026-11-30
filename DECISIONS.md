@@ -8460,3 +8460,9 @@ Supersedes "the row sits directly above the final answer".
 ## Open-fold keeps only the newest reply open (supersedes "all but the newest 3")
 
 - The open-time auto-fold (`chat_autofold`) is back to main's original rule: every collapsible exchange folds except the NEWEST one. Still open: live ones, exchanges holding an unanswered card, exchanges at/after the NEW rule. The "Fold older replies" pref gate is unchanged. Reason: the newest-3 middle ground did not read as folded.
+
+## 2026-11-30 — Peek "Working" row follows the task registry
+
+- A background Agent call's `tool_result` arrives immediately ("Async agent launched"), so the Agent tool segment is `ok` while the subagent is still working; `seg.status === "running"` under-reports it.
+- The inline agent card already reads the task registry (`agentCardModel(seg, rec)`); the floating peek sits in a portal outside the chat's `TasksContext`, so the chat now publishes its task index next to the turns (`publishPeekTurns(..., tasksById)`) and the peek derives `running` via `useAgentRunning`.
+- `AgentPeekLog` takes an optional `running` prop, falling back to the segment status when none is passed.
