@@ -72,7 +72,10 @@ def test_a_run_s_tree_whose_git_pointer_was_rewritten_is_not_followed(transcript
     s = make_expert()
     tree = history.branch(s.home, str(tmp_path / "learn" / s.id))
     _edit(tree, "memory.md", "Learned.\n")
-    with open(os.path.join(tree, ".git"), "w") as f:
+    # Removed first: git marks a worktree's `.git` file hidden on Windows, and
+    # a hidden file cannot be opened for writing in place.
+    os.remove(os.path.join(tree, ".git"))
+    with open(os.path.join(tree, ".git"), "w", encoding="utf-8") as f:
         f.write("gitdir: /nowhere\n")  # the app names the git dir itself
     assert history.land(s.home, tree, [], "Update") == "landed"
     assert open(os.path.join(s.home, "memory.md")).read() == "Learned.\n"
