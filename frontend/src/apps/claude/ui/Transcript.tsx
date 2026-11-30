@@ -873,10 +873,10 @@ export const Transcript = memo(function Transcript({
   const newAt = ur.mark ? firstNewIndex(state.turns, ur.mark) : -1;
   // The rule itself sits above the message of yours that reply answers.
   const ruleAt = newRuleIndex(state.turns, newAt);
-  // ── THE OPENING FOLD SEED (middle ground) ─────────────────────────────────
+  // ── THE OPENING FOLD SEED ─────────────────────────────────
   // Once per conversation, on the first render the transcript has landed (the
-  // NEW rule's own gate), every collapsible exchange folds EXCEPT the newest 3
-  // responses, anything at/after the NEW rule, and any exchange holding an open
+  // NEW rule's own gate), every collapsible exchange folds EXCEPT the newest
+  // response, anything at/after the NEW rule, and any exchange holding an open
   // card. Done in render, before the plan memo, so the first painted frame is
   // already folded. Later arrivals and manual toggles are untouched.
   const seeded = useRef(-1);
@@ -913,7 +913,7 @@ export const Transcript = memo(function Transcript({
         for (const ids of plan.after.values()) if (ids.some((id) => openIds.has(id))) return true;
         return plan.tail.some((id) => openIds.has(id));
       });
-    groups.slice(0, Math.max(0, groups.length - 3)).forEach((g) => {
+    groups.slice(0, Math.max(0, groups.length - 1)).forEach((g) => {
       if (!probe.get(g.key)?.collapsible) return;
       if (newAt >= 0 && g.last >= newAt) return;
       if (blocked(g.keys)) return;

@@ -8438,3 +8438,7 @@ Supersedes "the row sits directly above the final answer".
 
 - The open-time auto-fold (all but the newest 3 replies) is now `prefs.chat_autofold.enabled` (stored as `chat_autofold_enabled`), DEFAULT ON, applying to every chat. Preferences row: "Fold older replies" (Tasks > Summaries & notifications, next to Chat recap).
 - Off restores the old behaviour: nothing folds on its own; manual fold toggles still work. A change applies on the next open, not to an already-open chat.
+
+## Open-fold keeps only the newest reply open (supersedes "all but the newest 3")
+
+- The open-time auto-fold (`chat_autofold`) is back to main's original rule: every collapsible exchange folds except the NEWEST one. Still open: live ones, exchanges holding an unanswered card, exchanges at/after the NEW rule. The "Fold older replies" pref gate is unchanged. Reason: the newest-3 middle ground did not read as folded.

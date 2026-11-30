@@ -309,7 +309,7 @@ const ENTRIES = [
     group: "tasks",
     section: "Summaries & notifications",
     label: "Fold older replies",
-    description: "When a chat opens, fold every reply except the newest three. Turn off to show the whole history.",
+    description: "When a chat opens, fold every reply except the newest one. Turn off to show the whole history.",
     keywords: "fold collapse older replies history open chat worked",
   },
   {
