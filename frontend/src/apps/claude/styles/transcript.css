@@ -752,6 +752,8 @@
 
 /* ── working line (T:1949-2025) ─────────────────────────────────────────── */
 .chat-root .turn.working {
+  /* 10px above, so the live line never touches the row / prose over it. */
+  margin-top: 10px;
   display: flex;
   align-items: baseline;
   gap: 8px;
@@ -1814,16 +1816,21 @@
   overflow: auto;
 }
 
-/* BETWEEN A RUN OF ROWS AND ADJACENT PROSE: 8px. */
+/* BETWEEN A RUN OF ROWS AND ADJACENT PROSE: 0.65rem, the gap between two
+   paragraphs, above AND below — a row group (tool row, streak summary, thinking
+   row, notice, live row), open or closed, is never flush against prose. */
 .chat-root .seg-block + .toolchip,
 .chat-root .seg-block + .thinking,
+.chat-root .seg-block + .streak,
 .chat-root .seg-block + .seg-notice,
 .chat-root .seg-block + .live-tail,
 .chat-root .toolchip + .seg-block,
 .chat-root .thinking + .seg-block,
+.chat-root .streak + .seg-block,
 .chat-root .seg-notice + .seg-block,
-.chat-root .live-tail + .seg-block {
-  margin-top: 8px;
+.chat-root .live-tail + .seg-block,
+.chat-root .exchange-fold + .streak {
+  margin-top: 0.65rem;
 }
 
 /* A call auto mode's classifier refused: why, and the one button that lets it
@@ -3070,7 +3077,7 @@
 .chat-root .exchange-fold + .seg-block,
 .chat-root .exchange-fold + .toolchip,
 .chat-root .exchange-fold + .thinking {
-  margin-top: 8px;
+  margin-top: 0.65rem;
 }
 .chat-root .seg-block + .exchange-fold,
 .chat-root .toolchip + .exchange-fold,
@@ -3094,7 +3101,7 @@
 
 /* ── a subagent's card ────────────────────────────────────────────────────── */
 .chat-root .agent-card-wrap {
-  margin: 4px 0;
+  margin: 8px 0;
 }
 .chat-root .agent-card {
   appearance: none;
