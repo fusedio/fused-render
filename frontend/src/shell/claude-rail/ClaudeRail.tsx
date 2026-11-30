@@ -312,6 +312,7 @@ import {
   botStatusWords,
   ringPress,
   placeName,
+  placeLabel,
   placeRoot,
   queuedEditHref,
   railRows,
@@ -3969,6 +3970,9 @@ export function ClaudeRail({
                   // opt-out (hints.ts `hintOf`): the card is the caption.
                   data-hint={captionless && !noRoom ? "" : line.hint || label}
                   data-hint-title={line.hint || label}
+                  // The row's own folder or canvas, said before its title
+                  // (owner, 2026-11-30; hints.ts `renderRowHint`).
+                  data-hint-place={placeLabel(t)}
                   data-hint-reply={titleOnly ? "" : reply}
                   // Beside the ring, not at the pointer (platform/lib/hints
                   // `placeBeside`): a 48px column at the window's edge.
@@ -4716,7 +4720,17 @@ export function ClaudeRail({
               <Fragment key={seat.pulse.key}>
                 {/* THE NODE'S CHATS, THEN A HAIRLINE, THEN THE REST faded
                     (claude-rail-lib `railRows`; owner, 2026-11-10). */}
-                {seat.off && i > 0 && !baseSeats[i - 1].off && (
+                {/* IN A WORKSPACE THE HAIRLINE IS THE TABS' (owner,
+                    2026-11-30: "active tabs tasks, then a separator and then
+                    inactive tabs tasks"): above the first other tab's seat
+                    (`at`), and none between the node's chats and the active
+                    tab's faded rest. It stands even when the active tab has
+                    no task of its own, right under the + ("if the active tab
+                    doesn't have any tasks, then there will be a separator
+                    above all tasks"). */}
+                {(otherPlaces
+                  ? !!seat.at && (i === 0 || !baseSeats[i - 1].at)
+                  : i > 0 && seat.off && !baseSeats[i - 1].off) && (
                   <span className="claude-rail-node-sep" aria-hidden="true" />
                 )}
                 {ringOf(seat)}
