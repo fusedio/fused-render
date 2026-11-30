@@ -53,7 +53,7 @@ test("a bare ring, ONE sentence for both readers, and a second line that says pr
       model="claude-haiku-4-5"
     />,
   ).root.findByType("button");
-  const sentence = "Context: 84k of 197k tokens before auto-compact (43%)";
+  const sentence = "Context: 84k of 200k tokens (42%)";
   // `data-hint` is this app's tooltip (platform/lib/hints), never `title`. It
   // carries the sentence AND a "Click for details" line: nothing about a plain
   // ring says it opens anything. The spoken name is the sentence alone — a
@@ -91,9 +91,9 @@ test("the arc is the percentage, drawn from twelve o'clock", () => {
       <ContextMeter usage={usage({ cache_read_input_tokens: tokens, model })} model={model} />,
     ).root.findByProps({ className: "c-ctxmeter-arc" }).props;
   const circumference = 2 * Math.PI * 7;
-  // 100k of Haiku's 197k compaction point: round(50.8) = 51%.
+  // 100k of Haiku's 200k window: 50%.
   expect(arc("claude-haiku-4-5", 100_000).strokeDasharray).toBe(
-    `${(circumference * 0.51).toFixed(2)} ${circumference.toFixed(2)}`,
+    `${(circumference * 0.5).toFixed(2)} ${circumference.toFixed(2)}`,
   );
   // Rotated a quarter turn back, so the arc starts at the top like every other
   // dial a reader has seen.
@@ -107,10 +107,41 @@ test("the arc is the percentage, drawn from twelve o'clock", () => {
   const filled = ring.findByProps({ className: "c-ctxmeter-arc" }).props;
   expect([filled.cx, filled.cy]).toEqual([track.cx, track.cy]);
   expect(filled.transform).toBe(`rotate(-90 ${track.cx} ${track.cy})`);
-  // A million-token model reports its own scale (997k): the same count, 10%.
+  // A million-token model reports its own scale: the same count, 10%.
   expect(arc("claude-sonnet-5", 100_000).strokeDasharray).toBe(
     `${(circumference * 0.1).toFixed(2)} ${circumference.toFixed(2)}`,
   );
+});
+
+test("an enforced compact window: arc over the model window, colour and tick by the compaction", () => {
+  const meter = (over: Partial<ContextUsage>) =>
+    render(
+      <ContextMeter
+        usage={usage({ cache_read_input_tokens: 150_000, model: "claude-opus-5-5", ...over })}
+        model="claude-opus-5-5"
+      />,
+    ).root;
+  const root = meter({ compact_window: 200_000 });
+  const button = root.findByType("button");
+  // 150k of 1M is 15%, but 150k of the 167k compaction point is 90%: red.
+  expect(button.props["aria-label"]).toBe(
+    "Context: 150k of 1M tokens (15%) · auto-compacts at 167k",
+  );
+  expect(button.props.className).toBe("c-ctxmeter is-high");
+  const circumference = 2 * Math.PI * 7;
+  expect(root.findByProps({ className: "c-ctxmeter-arc" }).props.strokeDasharray).toBe(
+    `${(circumference * 0.15).toFixed(2)} ${circumference.toFixed(2)}`,
+  );
+  // The tick sits at 167/1000 of a turn from twelve o'clock, clockwise.
+  const mark = root.findByProps({ className: "c-ctxmeter-mark" }).props;
+  const angle = 2 * Math.PI * 0.167;
+  const mid = [(Number(mark.x1) + Number(mark.x2)) / 2, (Number(mark.y1) + Number(mark.y2)) / 2];
+  expect(mid[0]).toBeCloseTo(12 + 7 * Math.sin(angle), 1);
+  expect(mid[1]).toBeCloseTo(12 - 7 * Math.cos(angle), 1);
+  // No enforced window: no tick and no "auto-compacts" suffix.
+  const plain = meter({});
+  expect(plain.findAllByProps({ className: "c-ctxmeter-mark" })).toHaveLength(0);
+  expect(plain.findByType("button").props["aria-label"]).toBe("Context: 150k of 1M tokens (15%)");
 });
 
 test("a compacted reading says it is an estimate", () => {
@@ -121,7 +152,7 @@ test("a compacted reading says it is an estimate", () => {
     />,
   ).root.findByType("button");
   expect(meter.props["aria-label"]).toBe(
-    "Context: 9.8k of 997k tokens before auto-compact (1%) · compacted, estimate",
+    "Context: 9.8k of 1M tokens (1%) · compacted, estimate",
   );
 });
 
@@ -213,11 +244,14 @@ test("with the CLI's breakdown: a row per category, deferred dim apart, tones on
 
 test("the header reads the window the CLI's own grid is drawn on, setting or not", () => {
   // `autoCompactWindow: 200000` on a 1M model: /context says maxTokens 200,000
-  // with a 33,000 buffer, so the header is 75,013/167,000, not /997,000.
+  // with a 33,000 buffer: the header is 75,013 of the 1M MODEL window, with
+  // the compaction point on its own line.
   const capped: ContextBreakdown = {
     ...BREAKDOWN,
     categories: BREAKDOWN.categories.map((c) =>
-      c.id === "compact_buffer" ? { ...c, tokens: 33_000 } : c,
+      c.id === "compact_buffer" ? { ...c, tokens: 33_000 }
+      : c.id === "free_space" ? { ...c, tokens: c.tokens - 30_000 }
+      : c,
     ),
     max_tokens: 200_000,
   };
@@ -225,13 +259,12 @@ test("the header reads the window the CLI's own grid is drawn on, setting or not
     render(<ContextReportView usage={u} model="claude-opus-5-5" breakdown={capped} />)
       .root.findAllByProps({ className: "c-ctxpop-dim" })
       .map((n) => [n.props.children].flat().join(""))
-      .find((t) => t.includes("before"));
+      .filter((t) => t.includes("tokens"));
   const base = { cache_read_input_tokens: 75_013, model: "claude-opus-5-5", window: 1_000_000 };
-  expect(header(usage({ ...base, compact_window: 200_000 }))).toBe(
-    "75,013/167,000 tokens before auto-compact (45%)",
-  );
+  const want = ["75,013/1,000,000 tokens (8%)", "Auto-compacts at 167,000 tokens"];
+  expect(header(usage({ ...base, compact_window: 200_000 }))).toEqual(want);
   // The page not knowing the setting (older agent.py) still follows the CLI.
-  expect(header(usage(base))).toBe("75,013/167,000 tokens before auto-compact (45%)");
+  expect(header(usage(base))).toEqual(want);
 });
 
 test("a row with a detail list is a collapsed button that opens an indented list", () => {

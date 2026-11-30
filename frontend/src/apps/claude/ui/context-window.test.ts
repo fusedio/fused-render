@@ -14,6 +14,7 @@ import {
   contextHint,
   contextInput,
   contextLevel,
+  compactPct,
   contextBreakdownReport,
   contextReport,
   contextThresholds,
@@ -107,9 +108,9 @@ describe("the CLI's own window", () => {
     expect(contextThresholds("claude-haiku-4-5", big).compactAt).toBe(997_000);
     const small = usage({ cache_read_input_tokens: 10, model: "claude-fable-5-1", window: 200_000 });
     expect(modelWindow("claude-fable-5-1", small)).toBe(WINDOW_DEFAULT);
-    expect(usedPct("claude-fable-5-1", usage({ cache_read_input_tokens: 98_500, model: "claude-fable-5-1", window: 200_000 }))).toBe(50);
+    expect(usedPct("claude-fable-5-1", usage({ cache_read_input_tokens: 98_500, model: "claude-fable-5-1", window: 200_000 }))).toBe(49);
     expect(contextHint("claude-fable-5-1", usage({ cache_read_input_tokens: 98_500, model: "claude-fable-5-1", window: 200_000 }))).toBe(
-      "Context: 98k of 197k tokens before auto-compact (50%)",
+      "Context: 98k of 200k tokens (49%)",
     );
   });
 
@@ -193,10 +194,14 @@ describe("the user's autoCompactWindow", () => {
 
   it("drives the ring, the level and the countdown line off it", () => {
     const u = opus({ compact_window: 200_000, cache_read_input_tokens: 150_000 });
-    expect(usedPct("claude-opus-5-5", u)).toBe(90);
+    // The ring's percentage is over the MODEL window; colour and countdown
+    // follow the compaction point.
+    expect(usedPct("claude-opus-5-5", u)).toBe(15);
+    expect(compactPct("claude-opus-5-5", u)).toBe(90);
     expect(contextLevel("claude-opus-5-5", contextTotal(u), u)).toBe("warn");
+    expect(warnLine("claude-opus-5-5", u)).toBe("10% until auto-compact");
     expect(contextHint("claude-opus-5-5", u)).toBe(
-      "Context: 150k of 167k tokens before auto-compact (90%)",
+      "Context: 150k of 1M tokens (15%) · auto-compacts at 167k",
     );
   });
 
@@ -258,13 +263,21 @@ describe("the two sums", () => {
 });
 
 describe("usedPct", () => {
-  it("is the whole conversation over the auto-compact point, rounded and clamped", () => {
-    // Sonnet 5 compacts at 997k; Haiku 4.5 at 197k. 100% is the compaction.
+  it("is the whole conversation over the MODEL window, rounded and clamped", () => {
+    // Sonnet 5 runs 1M; Haiku 4.5 200k.
     expect(usedPct("claude-sonnet-5", input(285_229))).toBe(29);
-    expect(usedPct("claude-haiku-4-5", input(84_000))).toBe(43);
-    expect(usedPct("claude-haiku-4-5", input(197_000))).toBe(100);
+    expect(usedPct("claude-haiku-4-5", input(84_000))).toBe(42);
+    expect(usedPct("claude-haiku-4-5", input(197_000))).toBe(99);
     expect(usedPct("claude-haiku-4-5", input(400_000))).toBe(100);
     expect(usedPct("claude-sonnet-5", null)).toBe(0);
+  });
+
+  it("compactPct is the same conversation over the compaction point", () => {
+    expect(compactPct("claude-sonnet-5", input(285_229))).toBe(29);
+    expect(compactPct("claude-haiku-4-5", input(84_000))).toBe(43);
+    expect(compactPct("claude-haiku-4-5", input(197_000))).toBe(100);
+    expect(compactPct("claude-haiku-4-5", input(400_000))).toBe(100);
+    expect(compactPct("claude-sonnet-5", null)).toBe(0);
   });
 
   it("counts the output in, and reads 100% exactly where contextLevel says compact", () => {
@@ -273,9 +286,9 @@ describe("usedPct", () => {
     expect(usedPct("claude-opus-5", input(180_000))).toBe(18);
     expect(contextLevel("claude-opus-5", 180_000)).toBe("ok");
     const m = "claude-haiku-4-5";
-    expect(usedPct(m, usage({ cache_read_input_tokens: 190_000, model: m }))).toBe(96);
+    expect(compactPct(m, usage({ cache_read_input_tokens: 190_000, model: m }))).toBe(96);
     expect(
-      usedPct(m, usage({ cache_read_input_tokens: 190_000, output_tokens: 7_000, model: m })),
+      compactPct(m, usage({ cache_read_input_tokens: 190_000, output_tokens: 7_000, model: m })),
     ).toBe(100);
     expect(contextLevel(m, 197_000)).toBe("compact");
   });
@@ -312,7 +325,7 @@ describe("warnLine", () => {
   it("counts UP to the compaction on every model, Opus 5 included", () => {
     // Sonnet 5: compacts at 997k, warning from 977k. round(980/997).
     expect(warnLine("claude-sonnet-5", input(980_000))).toBe("98% context used");
-    expect(usedPct("claude-sonnet-5", input(980_000))).toBe(98);
+    expect(compactPct("claude-sonnet-5", input(980_000))).toBe(98);
     // Past the threshold it clamps at 100.
     expect(warnLine("claude-sonnet-5", input(1_100_000))).toBe("100% context used");
     // Nothing is enforced, so there is no "until auto-compact" spelling.
@@ -358,9 +371,9 @@ describe("contextHint", () => {
   it("is the whole sentence the pill says, in both of its voices", () => {
     expect(
       contextHint("claude-fable-5-1", input(285_229, "claude-fable-5-1")),
-    ).toBe("Context: 285k of 997k tokens before auto-compact (29%)");
+    ).toBe("Context: 285k of 1M tokens (29%)");
     expect(contextHint("claude-haiku-4-5", input(84_000))).toBe(
-      "Context: 84k of 197k tokens before auto-compact (43%)",
+      "Context: 84k of 200k tokens (42%)",
     );
   });
 
@@ -370,7 +383,7 @@ describe("contextHint", () => {
         "claude-sonnet-5",
         usage({ input_tokens: 9_876, model: "claude-sonnet-5", compacted: true }),
       ),
-    ).toBe("Context: 9.8k of 997k tokens before auto-compact (1%) · compacted, estimate");
+    ).toBe("Context: 9.8k of 1M tokens (1%) · compacted, estimate");
   });
 });
 
@@ -380,19 +393,19 @@ describe("contextReport", () => {
     expect(small.columns).toBe(10);
     expect(small.rows).toBe(10);
     expect(small.squares).toHaveLength(100);
-    // 84k of the 197k compaction point is 42.6% — 43 squares, the rest free.
-    expect(small.squares.filter((s) => s.kind === "messages")).toHaveLength(43);
-    expect(small.squares.filter((s) => s.kind === "free")).toHaveLength(57);
+    // 84k of the 200k window is 42% — 42 squares, the rest free.
+    expect(small.squares.filter((s) => s.kind === "messages")).toHaveLength(42);
+    expect(small.squares.filter((s) => s.kind === "free")).toHaveLength(58);
 
     const big = contextReport("claude-sonnet-5", input(285_229));
     expect(big.columns).toBe(20);
     expect(big.squares).toHaveLength(200);
-    // 285,229 / 997,000 = 28.6% of 200 squares.
+    // 285,229 / 1,000,000 = 28.5% of 200 squares.
     expect(big.squares.filter((s) => s.kind === "messages")).toHaveLength(57);
   });
 
   it("adds up: Messages is the headline's numerator and the rows sum to its denominator", () => {
-    // Input AND output, over the compaction point — the same pair the headline
+    // Input AND output, over the model window — the same pair the headline
     // prints, so the three numbers on screen agree with each other.
     const u = usage({
       cache_read_input_tokens: 90_000,
@@ -400,10 +413,11 @@ describe("contextReport", () => {
       model: "claude-opus-5",
     });
     const r = contextReport("claude-opus-5", u);
-    expect([r.total, r.compactAt, r.pct]).toEqual([100_000, 997_000, 10]);
+    expect([r.total, r.window, r.compactAt, r.pct]).toEqual([100_000, 1_000_000, 997_000, 10]);
+    expect(r.enforced).toBe(false);
     expect(r.legend.map((row) => row.label)).toEqual(["Messages", "Free space"]);
     expect(r.legend[0]!.tokens).toBe(r.total);
-    expect(r.legend[0]!.tokens + r.legend[1]!.tokens).toBe(r.compactAt);
+    expect(r.legend[0]!.tokens + r.legend[1]!.tokens).toBe(r.window);
     expect(r.legend[0]!.pct).toBe("10.0");
     expect(r.legend[1]!.pct).toBe("90.0");
     expect(r.squares).toHaveLength(200);
@@ -415,22 +429,22 @@ describe("contextReport", () => {
     expect(r.legend.map((row) => row.label)).toEqual(["Messages", "Free space"]);
     const messages = r.legend[0]!;
     expect(messages.tokens).toBe(84_000);
-    expect(messages.pct).toBe("42.6");
+    expect(messages.pct).toBe("42.0");
     // We have no per-category split, so the row says the whole sum is in play
     // rather than implying the other ten categories measured zero.
     expect(messages.note).toBe("(all context in use)");
-    expect(r.legend[1]!.tokens).toBe(113_000);
+    expect(r.legend[1]!.tokens).toBe(116_000);
   });
 
   it("suggests nothing until 80%, then quotes the CLI's own line", () => {
-    // 80% of the 197k compaction point, which is the ring's own scale.
+    // 80% of the 200k model window, which is the ring's own scale.
     expect(contextReport("claude-haiku-4-5", input(150_000)).suggestion).toBe("");
     expect(contextReport("claude-haiku-4-5", input(160_000)).suggestion).toBe(
-      "Context is 81% full",
+      "Context is 80% full",
     );
-    // …and the headline pair the popover prints is total / compactAt.
+    // …and the headline pair the popover prints is total / window.
     const r = contextReport("claude-haiku-4-5", input(160_000));
-    expect([r.total, r.compactAt, r.pct]).toEqual([160_000, 197_000, 81]);
+    expect([r.total, r.window, r.pct]).toEqual([160_000, 200_000, 80]);
   });
 
   it("gives a used segment at least one square, and never more than the grid", () => {
@@ -539,9 +553,13 @@ describe("contextBreakdownReport", () => {
     it("takes compactAt from the live window minus its buffer", () => {
       const out = contextBreakdownReport("claude-opus-5-5", u, CAPPED);
       expect(out.compactAt).toBe(167_000);
-      expect(out.pct).toBe(Math.round((41_206 / 167_000) * 100));
-      expect(out.window).toBe(200_000);
+      // pct stays over the MODEL window; the grid is drawn on it too.
+      expect(out.pct).toBe(4);
+      expect(out.enforced).toBe(true);
+      expect(out.window).toBe(1_000_000);
       expect(out.used).toBe(41_206);
+      // Legend rows sum to the window: free space is topped up past max_tokens.
+      expect(out.legend.reduce((sum, row) => sum + row.tokens, 0)).toBe(1_000_000);
     });
 
     it("agrees with the ring when the page also knows the setting", () => {

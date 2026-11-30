@@ -8366,3 +8366,8 @@ managed `managed-settings.d` drop-ins, the legacy `~/.claude.json`
 - **Decision.** The zsh and bash shims move that dir to the front of PATH (deduped) once, after the user's files ran. bash does it right after its login/rc sourcing; zsh from a one-shot precmd hook, because `.zlogin` is read after `.zshrc` and a pin at the end of `.zshrc` would still lose to it. The hook hands `$?` back so the exit-status hook after it is unaffected.
 - **Once, not every prompt.** A PATH the user changes later on purpose (a venv activate, an export) must keep winning; an every-prompt pin would silently undo it.
 - **zsh and bash only.** The wrapper is a `/bin/sh` script, unusable under PowerShell on Windows; fish and sh are not integrated today.
+
+## D1519: The context ring's percentage is over the model window; colour and a tick follow the compaction point (2026-11-30, context-ring-model-window)
+
+- **Reverses #2421's denominator.** #2421 measured the ring, tooltip and popover headline against the auto-compact point, so a user's `autoCompactWindow: 200000` on a 1M model read 100% at about 167k. The reader wants how much of the MODEL is in use: 150k of 1M is 15%. This deliberately departs from CLI `/context` parity.
+- **What stays on the compaction point.** The ring's colour (`compactPct`, yellow from 75%, red from 90%) and the "until auto-compact" countdown. When an enforced compact window sits below the model window, a small tick on the ring marks it, and the text spells out both: `Context: 150k of 1M tokens (15%) · auto-compacts at 167k`; the popover adds an `Auto-compacts at 167,000 tokens` line.
