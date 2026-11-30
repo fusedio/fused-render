@@ -40,14 +40,16 @@ def expertfile_probe(path: str = Query("")):
 
 @router.post(P + "/install")
 def expertfile_install(body: dict = Body(...), x_fused: str | None = Header(default=None)):
-    """`{path, memory?}`: make a new expert from the package -> `{ok, id, name}`."""
+    """`{path, memory?, mode?, target?}`: make a new expert from the package, or (mode `update`, `target` the
+    probe's `expert.existing.id`) update that one in place -> `{ok, id, name, updated}`."""
     if guard := _require_fused(x_fused):
         return guard
     path = _abs(body.get("path"))
     if not path:
         return _error(f"path must be an absolute {EXT} file path")
     try:
-        return expertfile.install(path, memory=bool(body.get("memory")))
+        return expertfile.install(path, memory=bool(body.get("memory")), mode=str(body.get("mode") or "new"),
+                                  target=body.get("target"))
     except (expertfile.ExpertFileError, ValueError) as e:  # ValueError: store.Invalid
         return _error(str(e))
     except OSError as e:

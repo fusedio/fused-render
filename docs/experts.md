@@ -456,8 +456,9 @@ last reply, or after Clear the last folded chat's, so the row keeps its place; o
     POST   /api/experts/{id}/package {memory?, file_name?}
                                                   {"ok": true, "path"}: the `.fusedexpert` written into Downloads
     GET    /api/experts/file/install?path=    what installing that `.fusedexpert` would make (§17); read-only
-    POST   /api/experts/file/install {path, memory?}
-                                                  {"ok": true, "id", "name"}: a new expert from the file
+    POST   /api/experts/file/install {path, memory?, mode?, target?}
+                                                  {"ok": true, "id", "name", "updated"}: a new expert from the
+                                                  file, or (mode `update`) `target` updated in place
     POST   /api/experts/file/upload?name=     body = the file's bytes; {"ok": true, "path"} in the downloads dir
     POST   /api/experts/{id}/seen             {"ok": true}; sets `seen` to now (the Learning tab opened)
     GET    /api/experts/{id}/memory           {"text"}
@@ -771,9 +772,23 @@ Bots page is uploaded first (`POST …/file/upload`, 8 MiB cap, refused unless t
 the same way. The page lists the name, what it knows, the subject, every skill and whether memory is in the
 file; **Install expert** makes a new expert and opens it. Nothing is installed by a drop alone.
 
-- An install always makes a NEW expert through `store.create`: a fresh id and home, no folder, the file's
+- Mode `new` makes an expert through `store.create`: a fresh id and home, no folder, the file's
   name, about, face and subject, and its agent moved to one that is switched on (`store.run_backend`). A taken
-  name gets a number ("Canvas 2", the probe's `install_name`); there is no update of an expert already here.
+  name gets a number ("Canvas 2", the probe's `install_name`).
+- **Already here** (the `.fusedbot` contract, docs/bots.md §17). The package's lineage is its index's
+  `origin.expert_id`; an install records it with a digest in the home's private `.expert/origin.json`
+  (`{expert_id, public_sha, exported_at}`). The probe's `expert` block is `{state, existing: {id, name, face},
+  edited_here}`: the match is the expert with that id, else the first by name installed from that lineage
+  (`_find_match`). `_digest` covers what an update replaces (about, face, subject, each skill file's hash; not
+  the name, agent or folder): `same` when the expert's equals the package's, else `diverged` when the expert no
+  longer equals its recorded digest (edited here, or it has learned), else `update`. The page then shows
+  "Already here as …" with **Update it** / **Install as a new expert** (default: update for `same` and
+  `update`, new for `diverged`).
+- Mode `update` (`target` must be the matched expert) replaces about, face, the charter's subject and the whole
+  skills folder (built beside the old one and swapped in), commits "Updated from <file>" and restamps the
+  origin. The name follows the file's unless another expert holds it. Id, folder, agent, chats, inbox and
+  learning stay; memory is replaced only when ticked (off by default for an update). Refused while the expert
+  has a turn open or is learning. What was replaced stays in the home's history.
 - The file is untrusted. Only the members the export writes are accepted (`expert.json`, `subject.md`,
   `memory.md`, `skills/<name>/<file>`); any other path, a dot-name in a skill path, a skill without a SKILL.md
   or two paths that differ only by case refuse the whole file. Every member is read and checked against its
@@ -783,8 +798,8 @@ file; **Install expert** makes a new expert and opens it. Nothing is installed b
   it). Skills and memory are committed as "Installed from <file>".
 - With the switch off the routes answer the unknown-path 404 like every `/api/experts` route, and the page
   says experts are switched off.
-- Not there: updating an existing expert from a file, a dedup of a repeated install (the page's button fires
-  once per open).
+- Not there: a merge of skills on update (the folder is replaced), a dedup of a repeated new install (the
+  page pins its first submit).
 
 ## 18. The app door: `fused.bots` reaches an expert
 

@@ -4,10 +4,11 @@
 // (which uploads the bytes first, then navigates here) all land on one page.
 //
 // Nothing in the file runs here. The page reads the read-only probe (GET /api/experts/file/install) and its one
-// action POSTs the install, which always makes a NEW expert (a taken name gets a number) and then opens it. The
+// action POSTs the install, which makes a NEW expert (a taken name gets a number) or, when the probe found this
+// package's expert already here and the reader kept "Update it", updates that one in place; then opens it. The
 // file's skills and memory become what an agent reads, so they are listed before the button and memory has its
-// own tick. After the first submit the action never fires again from this mount: a second POST would make a
-// second expert.
+// own tick. The first submit pins the choice (mode, memory): the radio and the tick lock, and a Retry after an
+// error re-sends exactly that.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Brain, FolderOpen, ShieldCheck } from "lucide-react";
 import {
@@ -30,6 +31,7 @@ import {
   type TrustItem,
 } from "@platform/ui/appstore";
 import { Checkbox } from "@platform/shadcn/ui/checkbox";
+import { RadioGroup, RadioGroupItem } from "@platform/shadcn/ui/radio-group";
 import { basename, dirname } from "@platform/lib/format";
 import { useDocumentTitle } from "@platform/lib/hooks";
 import { navReach } from "@platform/lib/nav-history";
@@ -37,7 +39,7 @@ import { notify } from "@platform/lib/notifications";
 import { IS_EMBED, IS_TOP_EMBED, navigateUrl, viewUrlForFsPath } from "@platform/lib/router";
 import { botHref } from "../routes";
 import { Face } from "../components/Face";
-import { install, probe as getProbe, type ExpertFileProbe } from "./expertfile";
+import { defaultMode, expertMatch, install, probe as getProbe, type ExpertFileMode, type ExpertFileProbe } from "./expertfile";
 
 function shortDate(iso: string | null | undefined): string | null {
   if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return null;
@@ -64,11 +66,16 @@ function openExpert(id: string) {
 }
 
 type Phase = { kind: "idle" } | { kind: "installing" } | { kind: "done"; id: string; name: string } | { kind: "error"; message: string };
+/** What the first submit sent; a Retry re-sends it. */
+type Sent = { memory: boolean; target?: string };
 
 export function ExpertFilePage({ path }: { path: string }) {
   const [probe, setProbe] = useState<ExpertFileProbe | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [memory, setMemory] = useState(false);
+  /** Update the expert already here, or install as a new one (only offered when the probe found a match). */
+  const [chosenMode, setChosenMode] = useState<ExpertFileMode>("new");
+  const [sent, setSent] = useState<Sent | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -78,7 +85,7 @@ export function ExpertFilePage({ path }: { path: string }) {
     [],
   );
   const fileName = basename(path);
-  const name = probe?.install_name || fileName.replace(/\.fusedexpert$/i, "");
+  const name = probe?.name || fileName.replace(/\.fusedexpert$/i, "");
   useDocumentTitle(name);
 
   useEffect(() => {
@@ -88,8 +95,11 @@ export function ExpertFilePage({ path }: { path: string }) {
         if (!live) return;
         setProbe(p);
         setError(null);
-        // On when the file carries it: the person installing chose to open a file that has it.
-        setMemory(p.memory);
+        // Memory is on when the file carries it (the person installing chose to open a file that has it) for a
+        // new expert; an update keeps the expert's own memory unless asked.
+        const m = defaultMode(expertMatch(p));
+        setChosenMode(m);
+        setMemory(p.memory && m === "new");
       })
       .catch((e: Error & { status?: number }) => {
         if (!live) return;
@@ -123,15 +133,28 @@ export function ExpertFilePage({ path }: { path: string }) {
   }
 
   const p = probe;
-  const busy = phase.kind === "installing" || phase.kind === "done";
-  const renamed = p.install_name !== p.name;
+  const match = expertMatch(p);
+  const ex = match.existing;
+  // From the first submit on the choice is the pinned one, in the error phase too (a Retry resends it).
+  const busy = sent !== null || phase.kind === "installing" || phase.kind === "done";
+  const updating = sent ? !!sent.target : chosenMode === "update" && !!ex;
+  const verb = updating ? "Updated" : "Installed";
+  const renamed = !updating && p.install_name !== p.name;
+
+  // Switching the radio resets memory to that mode's default (on for a new expert, off for an update).
+  const chooseMode = (v: ExpertFileMode) => {
+    setChosenMode(v);
+    setMemory(p.memory && v === "new");
+  };
 
   const run = async () => {
+    const body: Sent = sent ?? { memory: p.memory && memory, ...(updating && ex ? { target: ex.id } : {}) };
+    if (!sent) setSent(body);
     setPhase({ kind: "installing" });
     try {
-      const r = await install(path, p.memory && memory);
+      const r = await install(path, body.memory, body.target);
       setPhase({ kind: "done", id: r.id, name: r.name });
-      notify({ title: `${r.name} installed`, tone: "info" });
+      notify({ title: `${r.name} ${body.target ? "updated" : "installed"}`, tone: "info" });
       openTimer.current = setTimeout(() => openExpert(r.id), 700);
     } catch (e) {
       setPhase({ kind: "error", message: (e as Error).message || "Install failed" });
@@ -141,18 +164,22 @@ export function ExpertFilePage({ path }: { path: string }) {
   let pill: ActionPillProps;
   let note: ReactNode;
   if (phase.kind === "installing") {
-    pill = { state: "progress", progress: null, label: "Installing" };
-    note = "Creating the expert…";
+    pill = { state: "progress", progress: null, label: updating ? "Updating" : "Installing" };
+    note = updating ? "Updating the expert…" : "Creating the expert…";
   } else if (phase.kind === "done") {
     const id = phase.id;
     pill = { state: "open", label: "Open expert", onClick: () => openExpert(id) };
-    note = <b>Installed · opening…</b>;
+    note = <b>{verb} · opening…</b>;
   } else if (phase.kind === "error") {
     pill = { state: "retry", title: phase.message, onClick: () => void run() };
     note = <span className="is-error">{phase.message}</span>;
   } else {
-    pill = { state: "get", emphasis: "filled", wide: true, label: "Install expert", onClick: () => void run() };
-    note = renamed ? `An expert named ${p.name} is already here; this one installs as ${p.install_name}` : "Installs as a new expert";
+    pill = { state: "get", emphasis: "filled", wide: true, label: updating ? "Update expert" : "Install expert", onClick: () => void run() };
+    note = updating
+      ? `Updates ${ex?.name || "the expert"} in place`
+      : renamed
+        ? `An expert named ${p.name} is already here; this one installs as ${p.install_name}`
+        : "Installs as a new expert";
   }
 
   const exported = shortDate(p.exported_at);
@@ -164,9 +191,10 @@ export function ExpertFilePage({ path }: { path: string }) {
   ];
 
   const rows: InfoListRow[] = [
-    { label: "Name", value: p.install_name },
-    { label: "Agent", value: AGENT[p.run_backend] ?? p.run_backend },
-    { label: "Folder", value: "None" },
+    { label: "Name", value: updating ? ex?.name || p.name : p.install_name },
+    // An update leaves the expert's agent and folder as they are.
+    { label: "Agent", value: updating ? "Unchanged" : (AGENT[p.run_backend] ?? p.run_backend) },
+    { label: "Folder", value: updating ? "Unchanged" : "None" },
   ];
 
   const trust: TrustItem[] = [
@@ -179,14 +207,22 @@ export function ExpertFilePage({ path }: { path: string }) {
     {
       key: "folder",
       icon: <FolderOpen size={16} strokeWidth={2} />,
-      title: "Starts with no folder",
-      detail: "The exporter's folder is not in the file; set one in its Settings.",
+      title: updating ? "Keeps its folder, chats and learning" : "Starts with no folder",
+      detail: updating ? "What it knows, its subject and its skills are replaced by the file's." : "The exporter's folder is not in the file; set one in its Settings.",
       tone: "ok",
     },
     {
       key: "memory",
       icon: <Brain size={16} strokeWidth={2} />,
-      title: p.memory ? (memory ? "Memory: included" : "Memory: left out") : "Memory: not in this file",
+      title: updating
+        ? p.memory && memory
+          ? "Memory: replaced with the file's"
+          : "Memory: keeps its own"
+        : p.memory
+          ? memory
+            ? "Memory: included"
+            : "Memory: left out"
+          : "Memory: not in this file",
       detail: p.memory ? "What its author's expert remembered." : undefined,
     },
   ];
@@ -194,9 +230,50 @@ export function ExpertFilePage({ path }: { path: string }) {
   const memoryToggle = p.memory ? (
     <label className="flex cursor-pointer items-center gap-2 text-[13px]">
       <Checkbox checked={memory} disabled={busy} onCheckedChange={(c) => setMemory(!!c)} />
-      Include what it remembers
+      {updating ? "Replace its memory with the file's" : "Include what it remembers"}
     </label>
   ) : undefined;
+
+  // The expert is already here: say so, and let the reader update it or install a second one (BotFilePage's card).
+  const alreadyHere = ex ? (
+    <TrustCard
+      title={null}
+      items={[
+        {
+          key: "existing",
+          icon: (
+            <span className="block size-7 [&>svg]:block [&>svg]:size-full">
+              <Face b={{ id: ex.id, name: ex.name, face: ex.face }} />
+            </span>
+          ),
+          title: (
+            <>
+              <span className="font-normal">Already here as </span>
+              {ex.name}
+            </>
+          ),
+          detail:
+            match.state === "same"
+              ? "Already up to date."
+              : match.state === "diverged"
+                ? "Edited here since it was installed; updating replaces those edits."
+                : undefined,
+        },
+      ]}
+      footer={
+        <RadioGroup value={updating ? "update" : "new"} disabled={busy} onValueChange={(v) => chooseMode(v as ExpertFileMode)} className="gap-2">
+          <label className="flex cursor-pointer items-center gap-2 text-[13px] text-foreground">
+            <RadioGroupItem value="update" />
+            Update it
+          </label>
+          <label className="flex cursor-pointer items-center gap-2 text-[13px] text-foreground">
+            <RadioGroupItem value="new" />
+            Install as a new expert
+          </label>
+        </RadioGroup>
+      }
+    />
+  ) : null;
 
   const main = (
     <>
@@ -233,7 +310,7 @@ export function ExpertFilePage({ path }: { path: string }) {
             <Face b={{ id: path, name: p.name, face: p.face }} />
           </span>
         }
-        name={name}
+        name={updating ? name : p.install_name}
         subtitle="A Fused expert, packed into one file."
         author={<span title={path}>{fileName}</span>}
         actions={<ActionPill size="lg" {...pill} />}
@@ -245,6 +322,7 @@ export function ExpertFilePage({ path }: { path: string }) {
         aside={
           <>
             <InfoList rows={rows} />
+            {alreadyHere}
             <TrustCard items={trust} footer={memoryToggle} />
           </>
         }
