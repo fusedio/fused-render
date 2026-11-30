@@ -8490,3 +8490,7 @@ Hiding the working line for an observed session (last assistant turn with no `st
 ## D1520: A subagent's card is a row group for prose spacing (2026-11-30, chat-worked-for-fold)
 
 The agent card's own margin is 0 so it sits on the tool rows' grid, but it was missing from the 0.65rem row-group/prose gap list, so assistant prose touched it above and below. `.seg-block + .agent-card-wrap` and `.agent-card-wrap + .seg-block` now join that rule; the card's margin is unchanged, so it still touches adjacent rows. Pinned in `row-spacing.test.ts`.
+
+## D1521: Air under the Worked-for fold covers the agent card, notice and live row (2026-11-30, fold-gap-cards)
+
+The 0.65rem gap after `.exchange-fold` listed only `.seg-block`, `.toolchip`, `.thinking` (and `.streak`), so a subagent card, a `.seg-notice` or the `.live-tail` sat flush on the fold's bottom border. `.exchange-fold + .agent-card-wrap`, `+ .seg-notice` and `+ .live-tail` now join that rule. Pinned in `row-spacing.test.ts`.

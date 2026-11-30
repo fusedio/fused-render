@@ -3196,7 +3196,10 @@
 }
 .chat-root .exchange-fold + .seg-block,
 .chat-root .exchange-fold + .toolchip,
-.chat-root .exchange-fold + .thinking {
+.chat-root .exchange-fold + .thinking,
+.chat-root .exchange-fold + .agent-card-wrap,
+.chat-root .exchange-fold + .seg-notice,
+.chat-root .exchange-fold + .live-tail {
   margin-top: 0.65rem;
 }
 .chat-root .seg-block + .exchange-fold,
