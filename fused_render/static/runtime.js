@@ -486,9 +486,15 @@
  *   fused.bots.* -> the Bots sub-app (docs/bots.md §13): see the bots on this
  *     Mac and give one a message. Same contract as fused.tasks (Promises,
  *     the server's sentence as the Error with `.status`/`.error`).
- *     list() -> Bot[] — {id, name, kind: "bot"|"super", preset, description,
- *       status, busy, task, note, step, waitingOn, model, effort, face,
- *       hidden, pinned, updated}; Super Bot is listed and reachable.
+ *     list() -> Bot[] — {id, name, kind: "bot"|"super"|"expert", preset,
+ *       description, status, busy, task, note, step, waitingOn, model, effort,
+ *       face, hidden, pinned, updated}; Super Bot is listed and reachable.
+ *       The experts (while Experts is on) are listed too, kind "expert":
+ *       `description` is what the expert knows, and get/send/watch and a
+ *       BotTurn work on one as on a bot. A message goes into the expert's own
+ *       chat, marked as from this app; a busy expert rejects 409 `busy`; a
+ *       card or a question it raises reads `blocked {kind: "approval"}` and is
+ *       answered at the Mac; files are saved for it to open (no thumbnails).
  *     get(idOrName) -> Bot|null — by id, else exact name (case-insensitive).
  *     send(idOrName, text, {files}) -> BotTurn — starts a task on an idle
  *       bot, stamped as from THIS app (the server names the app from
@@ -7184,6 +7190,9 @@
   // its messages never answer an approval card (that is the user's, at the
   // Mac). A busy bot, a popped-out browser or a take-over is a 409 with a
   // `reason`, not a queue: the app shows why and `watch` says when it is free.
+  // The experts (docs/experts.md §17) are rows of the same roster, kind
+  // "expert", reached the same way: the message lands in the expert's main
+  // chat, and its turn is read from /api/experts/<id>/app_* (botTurn `base`).
   const BOTS_POLL_MS = 1500;
   const BOTS_BACKOFF_MS = 3000;
   const BOTS_FILE_MAX = 8 * 1024 * 1024;
@@ -7388,7 +7397,10 @@
   // from the bot's own events with the hand-off table (docs/bots.md §11), and
   // closed by the server's `live` flag so a task that ends without a result
   // settles as failed rather than hanging. `done` never rejects.
-  function botTurn(botId, addr, vision) {
+  function botTurn(botId, addr, vision, expert) {
+    // An expert is not a bot to the server (docs/experts.md §17): its turn's three routes live under /api/experts.
+    const base = (expert ? "/api/experts/" : "/api/bots/") + encodeURIComponent(botId);
+    const who = expert ? "expert" : "bot";
     const t = {
       bot: botId,
       addr: addr,
@@ -7437,7 +7449,7 @@
 
     function fold(ev) {
       if (!ev || typeof ev !== "object") return;
-      if (ev.thumb) ev.thumbUrl = "/api/bots/" + encodeURIComponent(botId) + "/steps/" + encodeURIComponent(String(ev.thumb));
+      if (ev.thumb) ev.thumbUrl = base + "/steps/" + encodeURIComponent(String(ev.thumb));
       t.events.push(ev);
       const role = ev.role;
       const text = String(ev.text || "");
@@ -7466,10 +7478,10 @@
       if (finished) return;
       let d;
       try {
-        d = await taskFetch("GET", "/api/bots/" + encodeURIComponent(botId) + "/app_events?" + new URLSearchParams({ addr: addr, since: String(since) }).toString());
+        d = await taskFetch("GET", base + "/app_events?" + new URLSearchParams({ addr: addr, since: String(since) }).toString());
       } catch (e) {
         if (e && e.status === 404) {
-          finish("failed", null, "The bot is gone.");
+          finish("failed", null, "The " + who + " is gone.");
           return;
         }
         throw e;
@@ -7485,7 +7497,7 @@
           grace -= 1;
           return;
         }
-        finish("failed", null, "The bot ended without a result; its chat has the details.");
+        finish("failed", null, "The " + who + " ended without a result; its chat has the details.");
       }
     };
 
@@ -7507,7 +7519,7 @@
           }
           return botsReadFiles(opts);
         })
-        .then((files) => botsPost("/api/bots/" + encodeURIComponent(botId) + "/app_send", { text: String(text || ""), addr: addr, files: files }))
+        .then((files) => botsPost(base + "/app_send", { text: String(text || ""), addr: addr, files: files }))
         .then((d) => {
           if (t.state === "blocked" && t.blocked && t.blocked.kind === "question") {
             t.blocked = null;
@@ -7518,7 +7530,7 @@
     };
 
     t.stop = function () {
-      return Promise.resolve().then(() => botsPost("/api/bots/" + encodeURIComponent(botId) + "/app_stop", { addr: addr })).then(() => undefined);
+      return Promise.resolve().then(() => botsPost(base + "/app_stop", { addr: addr })).then(() => undefined);
     };
 
     botsTurns.add(t);
@@ -7535,9 +7547,10 @@
       .then((rows) => botsResolve(who, rows))
       .then((bot) => botsReadFiles(opts).then((files) => ({ bot: bot, files: files })))
       .then(({ bot, files }) =>
-        botsPost("/api/bots/" + encodeURIComponent(bot.id) + "/app_send", { text: String(text || ""), files: files }).then((d) =>
-          botTurn(bot.id, d.addr, d.vision),
-        ),
+        botsPost((bot.kind === "expert" ? "/api/experts/" : "/api/bots/") + encodeURIComponent(bot.id) + "/app_send", {
+          text: String(text || ""),
+          files: files,
+        }).then((d) => botTurn(bot.id, d.addr, d.vision, bot.kind === "expert")),
       );
   }
 

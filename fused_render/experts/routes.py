@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import functools
 import os
+import time
 
 from fastapi import APIRouter, Body, Header, Query
 from fastapi.responses import JSONResponse
 
 from fused_render.server.common import _error, _require_fused
-from fused_render.experts import chat, history, launch, notes, services, show, store, tasks, update
+from fused_render.experts import appdoor, chat, history, launch, notes, services, show, store, tasks, update
 from fused_render.bots import tasktools
 from fused_render.experts import home as hm
 
@@ -238,6 +239,73 @@ def experts_update(spec_id: str, x_fused: str | None = Header(default=None)):
 _GATED = {show.SERVER: (show.CREATE,), tasks.SERVER: (tasktools.START,)}
 # `bots/botmcp.py` for one services server of a session (launch.session_servers); after the routes above, so a
 # literal segment such as `changes` wins.
+# ---------------------------------------------------------- the app door (§17) ---
+# `fused.bots` on an app page reaches an expert through these three and the bots' roster (`appdoor.py`). The app
+# is named by the X-Fused-Page header, never by the body, and reads only the turns it started (the bots' rule,
+# docs/bots.md §13).
+def _app(x_fused_page):
+    from fused_render.bots import routes as bot_routes  # lazy: the bots layer imports half the server
+
+    return bot_routes, bot_routes._app_key(x_fused_page)
+
+
+def _app_refused(e: appdoor.Refused, s: store.Expert):
+    return JSONResponse({"error": str(e), "reason": e.reason, "task": "",
+                         "status": "running" if appdoor.busy(s.home) else "idle"}, status_code=409)
+
+
+@router.post(P + "/{spec_id}/app_send")
+@_handled
+def experts_app_send(spec_id: str, body: dict = Body(...), x_fused: str | None = Header(default=None),
+                     x_fused_page: str | None = Header(default=None)):
+    if guard := _require_fused(x_fused):
+        return guard
+    s = _spec(spec_id)
+    br, key = _app(x_fused_page)
+    body = body if isinstance(body, dict) else {}
+    text = str(body.get("text") or "").strip()
+    files = body.get("files") if isinstance(body.get("files"), list) else []
+    if not text and not files:
+        raise ValueError("empty message")
+    addr = br._own_addr(key, body["addr"]) if body.get("addr") else ""
+    decoded = br.decode_files(files)  # a bad file is a 400 before anything is stored or sent
+    try:
+        out = appdoor.send(s, key, text, decoded, addr)
+    except appdoor.Refused as e:
+        return _app_refused(e, s)
+    # `vision`: the expert opens an attached image with its own file tools.
+    return {"ok": True, "seq": 1, "vision": True, **out}
+
+
+@router.get(P + "/{spec_id}/app_events")
+@_handled
+def experts_app_events(spec_id: str, addr: str = Query(default=""), since: str = Query(default="0"),
+                       x_fused_page: str | None = Header(default=None)):
+    s = _spec(spec_id)
+    br, key = _app(x_fused_page)
+    try:
+        cur = int(since or 0)
+    except (TypeError, ValueError):
+        cur = 0
+    evs, live = appdoor.events(s, br._own_addr(key, addr), cur)
+    return {"events": evs, "live": live, "status": "running" if live else "idle", "ts": time.time()}
+
+
+@router.post(P + "/{spec_id}/app_stop")
+@_handled
+def experts_app_stop(spec_id: str, body: dict = Body(...), x_fused: str | None = Header(default=None),
+                     x_fused_page: str | None = Header(default=None)):
+    if guard := _require_fused(x_fused):
+        return guard
+    s = _spec(spec_id)
+    br, key = _app(x_fused_page)
+    try:
+        appdoor.stop(s, br._own_addr(key, (body if isinstance(body, dict) else {}).get("addr")))
+    except appdoor.Refused as e:
+        return _app_refused(e, s)
+    return {"ok": True}
+
+
 def _session(spec_id: str, token: str, server: str):
     s = _spec(spec_id)
     if not launch.check_token(spec_id, token):
