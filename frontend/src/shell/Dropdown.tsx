@@ -100,9 +100,9 @@ export function popStyle(
    * the same box as `left` would be.
    */
   alignEnd = false,
-  /** The panel's own width, for the alignEnd clamp: a panel hanging from a
-   *  trigger near the window's LEFT edge would otherwise run off it, so it
-   *  switches to a `left` of POP_EDGE instead. Unused without alignEnd. */
+  /** The panel's own width, for the edge clamps: a panel hanging from a
+   *  trigger near the window's LEFT edge (alignEnd) switches to a `left` of
+   *  POP_EDGE; one hanging rightward past the window's RIGHT edge slides left. */
   width?: number,
 ): React.CSSProperties {
   const r = el?.getBoundingClientRect();
@@ -127,9 +127,16 @@ export function popStyle(
   // window's left margin instead (a Folder pill beside an open Browse panel
   // on a narrow window).
   const offLeft = alignEnd && width !== undefined && r.right - width < POP_EDGE;
+  // …and the mirror case: a panel hanging from a trigger's LEFT edge near the
+  // window's right (the Mode pill on a 360px phone) slides left to fit.
+  const offRight = !alignEnd && width !== undefined
+    && r.left + width > window.innerWidth - POP_EDGE;
+  const left = offLeft ? POP_EDGE
+    : offRight ? Math.max(POP_EDGE, window.innerWidth - POP_EDGE - width!)
+    : r.left;
   const s: React.CSSProperties = alignEnd && !offLeft
     ? { position: "fixed", left: "auto", right: o.x + o.w - r.right, top: "auto", bottom: "auto" }
-    : { position: "fixed", left: offLeft ? POP_EDGE - o.x : r.left - o.x, right: "auto", top: "auto", bottom: "auto" };
+    : { position: "fixed", left: left - o.x, right: "auto", top: "auto", bottom: "auto" };
   if (scrolls) {
     const below = window.innerHeight - r.bottom - 4 - POP_EDGE;
     const above = r.top - 4 - POP_EDGE;

@@ -36,11 +36,54 @@ history.pushState = function (...args: Parameters<History["pushState"]>) {
   window.dispatchEvent(new Event("fused:urlchange"));
 };
 
+/** iOS never fires `contextmenu` on a long press, and a bot row's menu (pin,
+ *  clone, export, delete …) is only wired to it: a held row raises the event
+ *  itself, and the click that follows the release is swallowed. */
+function useRowLongPress() {
+  useEffect(() => {
+    let timer = 0, x = 0, y = 0, row: Element | null = null, fired = false;
+    const stop = () => { clearTimeout(timer); row = null; };
+    const down = (e: TouchEvent) => {
+      fired = false;
+      row = (e.target as Element).closest?.(".bots-page .bots .bot") ?? null;
+      if (!row || e.touches.length !== 1) return stop();
+      x = e.touches[0].clientX; y = e.touches[0].clientY;
+      const target = row;
+      timer = window.setTimeout(() => {
+        fired = true;
+        target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y }));
+      }, 500);
+    };
+    const move = (e: TouchEvent) => {
+      if (row && Math.hypot(e.touches[0].clientX - x, e.touches[0].clientY - y) > 10) stop();
+    };
+    const click = (e: Event) => {
+      if (!fired) return;
+      fired = false;
+      e.preventDefault(); e.stopPropagation();
+    };
+    document.addEventListener("touchstart", down, { passive: true });
+    document.addEventListener("touchmove", move, { passive: true });
+    document.addEventListener("touchend", stop, { passive: true });
+    document.addEventListener("touchcancel", stop, { passive: true });
+    document.addEventListener("click", click, true);
+    return () => {
+      stop();
+      document.removeEventListener("touchstart", down);
+      document.removeEventListener("touchmove", move);
+      document.removeEventListener("touchend", stop);
+      document.removeEventListener("touchcancel", stop);
+      document.removeEventListener("click", click, true);
+    };
+  }, []);
+}
+
 /** `/bots/<id>` is a chat one level in: the header's switch gives way to Back. */
 function BotsSection({ id }: { id: string | null }) {
   useEffect(() => {
     document.title = "Bots";
   }, []);
+  useRowLongPress();
   return (
     <div className={`lan-section lan-bots ${id ? "lan-bots--chat" : "lan-bots--list"}`}>
       {/* A chat carries its own header (ChatPane: Back, face, name); the switch is the list's. */}
