@@ -189,6 +189,16 @@ test("a FIXED seed outranks the record (an expert's chat)", async () => {
   expect([box.pills!.model, box.pills!.effort]).toEqual(["opus", "max"]);
 });
 
+test("a FIXED seed the catalog does not list is still the answer, as written", async () => {
+  // The dialog keeps a newer id as its own row; the pill says it rather than
+  // folding it to the default or letting the record win.
+  record({ recorded: { model: "haiku", effort: "low" } });
+  const box = await mount(
+    createMemoryParamsStore({ session_id: "sess-a", model: "claude-opus-9", effort: "high" }), true, true,
+  );
+  expect([box.pills!.model, box.pills!.effort]).toEqual(["claude-opus-9", "high"]);
+});
+
 test("a FIXED seed with no effort is the model's default level, never the record's stale one", async () => {
   // An expert whose effort is "" runs on the agent's own default; the record
   // still says the "high" its last turn ran on, and must not show.

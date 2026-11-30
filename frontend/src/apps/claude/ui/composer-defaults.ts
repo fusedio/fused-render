@@ -587,13 +587,18 @@ export function useComposerDefaults(
   // effort (the agent's own default) resolves to the model's default level,
   // never to a stale level the record still holds.
   const lm = (v: string) => listedModelIn(v, models);
-  const model = resolveModel(
-    paramModel,
-    seedLeads ? "" : lm(globModel) || lm(detected.model),
-    seedLeads ? lm(paramModel) : lm(recorded.model) || lm(local.model),
-    models,
-    fallbackModel,
-  );
+  // A fixed model the catalog does not list (a newer id the dialog kept as
+  // its own row) is still the answer, said as it is: the pill draws it as an
+  // extra row (`ModelSelect`), rather than folding it to the default.
+  const model = seedLeads && paramModel
+    ? lm(paramModel) || normalizeModel(paramModel)
+    : resolveModel(
+      paramModel,
+      lm(globModel) || lm(detected.model),
+      lm(recorded.model) || lm(local.model),
+      models,
+      fallbackModel,
+    );
   // THE EFFORTS ARE THE MODEL'S, so they are read once the model is known:
   // per model where the catalog knows them per model (Copilot's `auto` and
   // Claude ids take none; its GPT ids each name their levels), the agent's
