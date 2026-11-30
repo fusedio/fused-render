@@ -46,6 +46,14 @@ describe("faviconHtml", () => {
     markHostFailed("example.com");
     expect(faviconHtml("https://example.com/")).toStartWith('<span class="c-link-ico c-link-globe"');
   });
+  test("code hosts draw their own brand mark, not a favicon", () => {
+    for (const u of ["https://github.com/a/b", "https://gist.github.com/x", "https://raw.githubusercontent.com/a/b/c", "https://gitlab.com/a"]) {
+      const h = faviconHtml(u);
+      expect(h).toStartWith('<span class="c-link-ico c-link-brand"');
+      expect(h).not.toContain("favicon.ico");
+    }
+    expect(faviconHtml("https://github.com/a")).toContain('fill="currentColor"');
+  });
   test("non-http and unparsable hrefs get nothing", () => {
     expect(faviconHtml("mailto:a@b.c")).toBe("");
     expect(faviconHtml("#frag")).toBe("");

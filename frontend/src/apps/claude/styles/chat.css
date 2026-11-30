@@ -936,6 +936,7 @@
   border-radius: 2px;
   object-fit: contain;
 }
+.chat-root .c-link-brand { color: inherit; }
 .chat-root .c-ft-data { color: var(--c-ft-data); }
 .chat-root .c-ft-js { color: var(--c-ft-js); }
 .chat-root .c-ft-py { color: var(--c-ft-py); }
