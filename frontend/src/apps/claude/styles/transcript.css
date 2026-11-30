@@ -3218,7 +3218,27 @@
   transition: transform 0.12s ease-out;
 }
 .chat-root .agent-card-body {
-  margin: 2px 0 6px 34px;
+  margin: 2px 0 6px 0;
+}
+/* A SUBAGENT'S CARD IS NOT PART OF CLAUDE'S REPLY: it uses the turn's own two
+   columns. The card steps back out into the avatar column (its robot icon is the
+   same box as the avatar mark, at the same left edge) and its title starts at the
+   body lane, the same x as the "Worked for" label and the prose. No left inset
+   of its own; the meta on the right ends at the body's right edge. */
+.chat-root .turn.assistant > .body > .agent-card-wrap {
+  margin-left: calc(-1 * var(--c-turn-lane));
+}
+.chat-root .turn.assistant > .body > .agent-card-wrap .agent-card {
+  padding: 6px 0;
+  gap: var(--c-turn-gap);
+  border-radius: 0;
+}
+.chat-root .turn.assistant > .body > .agent-card-wrap .agent-card-avatar {
+  width: var(--c-turn-dot);
+  height: var(--c-turn-dot);
+}
+.chat-root .turn.assistant > .body > .agent-card-wrap .agent-card-body {
+  margin-left: var(--c-turn-lane);
 }
 
 /* `RunTrigger` survives in the agent peek's prompt (`show more`); the reply
