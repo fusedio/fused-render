@@ -878,6 +878,12 @@ select.c-pill {
     stroke-dasharray 0.25s ease,
     stroke 0.12s;
 }
+.c-ctxmeter-mark {
+  /* Where auto-compact fires, when an enforced window sits below the model's. */
+  stroke: var(--c-fg);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
 @media (prefers-reduced-motion: reduce) {
   .c-ctxmeter-arc {
     transition: none;
