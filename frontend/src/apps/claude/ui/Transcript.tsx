@@ -47,7 +47,7 @@ import { TroubleView } from "./TroubleView";
 import { LIMIT_RETRY_LABEL } from "@platform/lib/usage-limit";
 import type { Viewable } from "./attachApi";
 import { Turn } from "./Turn";
-import { lastRowRunningTool, planExchanges, type TurnPlan } from "../protocol/exchanges";
+import { isLiveLastTurn, lastRowRunningTool, planExchanges, type TurnPlan } from "../protocol/exchanges";
 import { pickPlan, type TurnPick } from "./TurnPick";
 import { turnWorkedWords } from "./run-when";
 import { stampTitle } from "./stamp";
@@ -1269,6 +1269,7 @@ export const Transcript = memo(function Transcript({
                 <Turn
                   turn={turn}
                   anchored={turn.role === "user" && !!flare && turn.uuid === flare}
+                  {...(ti === state.turns.length - 1 && isLiveLastTurn(state.turns, state.status) ? { liveTail: true } : {})}
                   {...(tail && tail.turnKey === turn.key ? { tail } : {})}
                   {...(onShowSent ? { onShowSent } : {})}
                   {...(onPullPending ? { onPullPending } : {})}

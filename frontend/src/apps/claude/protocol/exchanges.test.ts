@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { Turn } from "./controller-api";
-import { lastRowRunningTool, liveTailFrom, planExchanges, runningLastToolId, stripTasksFor, type TurnPlan } from "./exchanges";
+import { isLiveLastTurn, lastRowRunningTool, liveTailFrom, planExchanges, runningLastToolId, stripTasksFor, type TurnPlan } from "./exchanges";
 import type { Segment } from "./types";
 
 const text = (t: string): Segment => ({ kind: "text", text: t }) as Segment;
@@ -198,6 +198,11 @@ describe("an observed CLI run: last assistant turn has no `streaming` key", () =
     expect(runningLastToolId(turn([runTool]), "running")).toBe("toolu_1");
     expect(lastRowRunningTool(turn([runTool]), "running")).toBe(true);
   });
+  test("trailing run [tool ok, tool running]: the running id", () => {
+    const done = { ...runTool, id: "toolu_0", status: "ok" };
+    expect(runningLastToolId(turn([done, runTool]), "running")).toBe("toolu_1");
+    expect(lastRowRunningTool(turn([done, runTool]), "running")).toBe(true);
+  });
   test("status idle: null", () => {
     expect(runningLastToolId(turn([runTool]), "idle")).toBeNull();
     expect(lastRowRunningTool(turn([runTool]), "idle")).toBe(false);
@@ -209,5 +214,15 @@ describe("an observed CLI run: last assistant turn has no `streaming` key", () =
   test("the strip drops that task", () => {
     const t = { id: "a", tool_use_id: "toolu_1", status: "running", kind: "shell", description: "a", started_at: 1 } as never;
     expect(stripTasksFor([t], turn([runTool]), "running").length).toBe(0);
+  });
+});
+
+describe("isLiveLastTurn", () => {
+  test("streaming, or a running assistant turn", () => {
+    expect(isLiveLastTurn([{ role: "assistant", streaming: true }], "idle")).toBe(true);
+    expect(isLiveLastTurn([{ role: "assistant" }], "running")).toBe(true);
+    expect(isLiveLastTurn([{ role: "assistant" }], "idle")).toBe(false);
+    expect(isLiveLastTurn([{ role: "user" }], "running")).toBe(false);
+    expect(isLiveLastTurn([], "running")).toBe(false);
   });
 });

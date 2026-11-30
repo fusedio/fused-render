@@ -11,7 +11,7 @@ import { parseTerminalAsk } from "@platform/lib/terminalFocus";
 
 import type { Turn as TurnRow, UserTurn } from "../protocol/controller-api";
 import { splitCommand } from "../protocol/commands";
-import type { TurnPlan } from "../protocol/exchanges";
+import { liveTailFrom, type TurnPlan } from "../protocol/exchanges";
 import { unansweredNotices } from "../protocol/unanswered";
 import { INTERRUPT_MARK, isInterruptMark, isMarkerOnly, parseInbound, type AnnotationWire } from "../protocol/wire";
 import type { Viewable } from "./attachApi";
@@ -117,6 +117,9 @@ export interface TurnProps {
    *  `MarkdownView` so a shell fence's or a Bash chip's "run" button `cd`'s
    *  there first. */
   cwd?: string | null;
+  /** The transcript draws this turn as the live one although it carries no
+   *  `streaming` flag (an observed CLI run): SegmentView draws its LiveTail. */
+  liveTail?: boolean;
 }
 
 /** MEMOIZED. Every 400 ms poll replaces `state.turns`, but a SETTLED turn's own
@@ -143,8 +146,17 @@ export const Turn = memo(function Turn({
   pick,
   onBreakoutContext,
   cwd,
+  liveTail,
 }: TurnProps) {
   const agent = useAgent();
+  // An observed turn has no `streaming` flag, so the plan carries no `liveFrom`
+  // for it; `liveTail` (Transcript's `isLiveLastTurn`) supplies it here.
+  const observedSegs = turn.role === "assistant" ? turn.segments : undefined;
+  const livePlan = useMemo(() => {
+    if (!liveTail || !plan || plan.liveFrom != null) return plan ?? null;
+    const from = liveTailFrom(observedSegs);
+    return from === null ? plan : { ...plan, liveFrom: from };
+  }, [liveTail, plan, observedSegs]);
   // The comments an annotated send carried, only those with words: a wordless
   // pin draws no line, and a send of nothing but those falls back to the
   // marker words / typed text below.
@@ -442,9 +454,9 @@ export const Turn = memo(function Turn({
               segments={segments}
               tail={tail}
               cardsAfter={cardsAfter ?? null}
-              live={!!turn.streaming}
+              live={!!turn.streaming || !!liveTail}
               cwd={cwd}
-              plan={plan ?? null}
+              plan={livePlan}
               {...(onToggleFold ? { onToggleFold } : {})}
             >
               {children}
