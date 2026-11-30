@@ -1881,17 +1881,19 @@
 
 /* BETWEEN A RUN OF ROWS AND ADJACENT PROSE: 0.65rem, the gap between two
    paragraphs, above AND below — a row group (tool row, streak summary, thinking
-   row, notice, live row), open or closed, is never flush against prose. */
+   row, notice, live row, agent card), open or closed, is never flush against prose. */
 .chat-root .seg-block + .toolchip,
 .chat-root .seg-block + .thinking,
 .chat-root .seg-block + .streak,
 .chat-root .seg-block + .seg-notice,
 .chat-root .seg-block + .live-tail,
+.chat-root .seg-block + .agent-card-wrap,
 .chat-root .toolchip + .seg-block,
 .chat-root .thinking + .seg-block,
 .chat-root .streak + .seg-block,
 .chat-root .seg-notice + .seg-block,
 .chat-root .live-tail + .seg-block,
+.chat-root .agent-card-wrap + .seg-block,
 .chat-root .exchange-fold + .streak {
   margin-top: 0.65rem;
 }

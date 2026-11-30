@@ -45,3 +45,14 @@ describe("working line follows the last row", () => {
     expect(rule).toContain("margin-top: -16px;");
   });
 });
+
+describe("prose gap around a subagent card", () => {
+  test("the agent card is a row group in the 0.65rem prose-gap rule", () => {
+    const rule = block(transcript, ".chat-root .seg-block + .toolchip,");
+    expect(rule).toContain("margin-top: 0.65rem;");
+    const i = transcript.indexOf(".chat-root .seg-block + .toolchip,");
+    const sels = transcript.slice(i, transcript.indexOf("{", i));
+    expect(sels).toContain(".chat-root .seg-block + .agent-card-wrap,");
+    expect(sels).toContain(".chat-root .agent-card-wrap + .seg-block,");
+  });
+});

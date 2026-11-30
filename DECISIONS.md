@@ -8486,3 +8486,7 @@ The working-line hide rule and the strip filter both required `last.streaming`, 
 ## 2026-11-30 — Observed running turns draw the live row
 
 Hiding the working line for an observed session (last assistant turn with no `streaming` key, status "running") left nothing on screen saying a command ran: Turn still passed `live={!!turn.streaming}`, so no LiveTail was drawn and the running Bash call folded into a past-tense "Ran 3 commands" streak. "The live turn" is now single-sourced: `isLiveLastTurn(turns, status)` in `protocol/exchanges.ts` (streaming, or an assistant turn while the run is "running"). Transcript passes `liveTail` to the last Turn from it and Turn uses it for the SegmentView `live` prop only (typer, avatar and fold plans still read `turn.streaming`); because the plan's `liveFrom` is streaming-only, Turn fills it from `liveTailFrom` when `liveTail` is set. `runningLastToolId` / `lastRowRunningTool` now use one rule for both cases: the LiveTail's running tool, via `liveTailFrom`.
+
+## D1520: A subagent's card is a row group for prose spacing (2026-11-30, chat-worked-for-fold)
+
+The agent card's own margin is 0 so it sits on the tool rows' grid, but it was missing from the 0.65rem row-group/prose gap list, so assistant prose touched it above and below. `.seg-block + .agent-card-wrap` and `.agent-card-wrap + .seg-block` now join that rule; the card's margin is unchanged, so it still touches adjacent rows. Pinned in `row-spacing.test.ts`.
