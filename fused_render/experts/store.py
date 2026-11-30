@@ -18,6 +18,19 @@ NAME_MAX = 80
 ABOUT_MAX = 300
 #: The agents an expert may run on (`Expert.backend`); the first is the default.
 BACKENDS = ("claude", "copilot")
+
+
+def run_backend(backend: str) -> str:
+    """The agent an expert set to `backend` runs on: `backend` while it is switched on in Preferences, else the
+    next of `BACKENDS` that is, so an expert keeps working when its agent is turned off (`settle_backend` saves
+    the move). With neither on (only agents no expert can run on are) it stays `backend`, and a start says it
+    is off."""
+    from fused_render.agent_backends import registry
+
+    backend = backend if backend in BACKENDS else BACKENDS[0]
+    if registry.is_enabled(backend):
+        return backend
+    return next((b for b in BACKENDS if registry.is_enabled(b)), backend)
 _LOCK = threading.Lock()
 
 
@@ -133,12 +146,35 @@ def update(spec_id: str, **fields) -> Expert:
     s = get(spec_id)
     if s is None:
         raise KeyError(spec_id)
+    was = s.backend
     for k, v in _clean(fields, s.id).items():
         setattr(s, k, v)
     hm.write_json(os.path.join(s.home, paths.MANIFEST), s.manifest())
     hm.rewrite_charter(s.home, s.name, s.about)
     history.commit(s.home, "Settings", [paths.MANIFEST, "CLAUDE.md"])
+    if s.backend != was:
+        # A new agent is a new chat (a session never changes agent): the main chat is folded as Clear folds it,
+        # so the page still shows it as the earlier conversation and the next message starts on the new agent.
+        from fused_render.experts import chat
+
+        chat.clear(s.home)
     return s
+
+
+def settle_backend(s: Expert) -> Expert:
+    """Move an expert whose agent is switched off to the next one that is on (`run_backend`) and save it in the
+    manifest, as picking that agent in its dialog would (`update`, which also folds its main chat): it stays there
+    when the old agent comes back on. Called
+    where an expert is read for the page or started (routes.py, update.start); a write that fails leaves the
+    expert running on the new agent for this call all the same."""
+    want = run_backend(s.backend)
+    if want == s.backend:
+        return s
+    try:
+        return update(s.id, backend=want)
+    except (OSError, KeyError):
+        s.backend = want
+        return s
 
 
 def live_runs(home: str) -> list[dict]:

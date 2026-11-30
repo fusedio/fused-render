@@ -3,7 +3,7 @@
 // current session away and remounts with none. Earlier chats sit above it as a cleared bot thread shows them
 // (Thread.tsx ClearMark): a "Context cleared" rule with "Show earlier conversation", which opens them read-only.
 import { Fragment, useCallback, useEffect, useState, type MutableRefObject } from "react";
-import type { Expert } from "@platform/lib/experts";
+import { useExpertAgent, type Expert } from "@platform/lib/experts";
 import { ChatMount } from "@apps/claude";
 import { fetchHistory } from "@apps/claude/protocol/history";
 import { screenContext } from "@platform/lib/screen-context";
@@ -23,7 +23,11 @@ export function ExpertChat({ s, clearRef }: { s: Expert; clearRef: MutableRefObj
   const [epoch, setEpoch] = useState(0);  // a Clear remounts the chat with no session
   const [open, setOpen] = useState(false);
   const [earlier, setEarlier] = useState<Record<string, Line[]> | null>(null);
-  useEffect(() => { void expertApi.chat(s.id).then(setChat, (e) => showBanner(errMsg(e))); }, [s.id]);
+  // The agent the chat runs on: the expert's own, or the next one on when that is off. Read again when it
+  // changes: a change of agent folds the main chat on the server (store.update), so the old one moves up to
+  // the earlier conversations and the mount below starts fresh on the new agent.
+  const agent = useExpertAgent(s.backend);
+  useEffect(() => { void expertApi.chat(s.id).then((c) => { setChat(c); setEarlier(null); setOpen(false); }, (e) => showBanner(errMsg(e))); }, [s.id, agent]);
 
   const clear = useCallback(() => {
     void actExpert(() => expertApi.clear(s.id)).then((c) => {
@@ -63,7 +67,7 @@ export function ExpertChat({ s, clearRef }: { s: Expert; clearRef: MutableRefObj
         </div>
       ) : null}
       {chat ? (
-        <ChatMount key={epoch} file={s.home} backend={s.backend || "claude"} {...(chat.session_id ? { sessionId: chat.session_id } : {})}
+        <ChatMount key={`${epoch}:${agent}:${chat.session_id || ""}`} file={s.home} backend={agent} {...(chat.session_id ? { sessionId: chat.session_id } : {})}
           extraParams={{ expert: `${s.id}:main` }} permission="auto" onClear={clear} chatOnly peek noAnnTools paramsSource="memory" screenNote={screenNote} />
       ) : null}
     </>

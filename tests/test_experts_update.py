@@ -314,7 +314,9 @@ def test_a_copilot_expert_learns_on_copilot_and_reads_the_transcripts_itself(wor
     """`store.Expert.backend`: the run spawns on the expert's agent; the model is the chat's only when that chat
     ran on the same agent (a model is one agent's), else the agent's own default (Copilot: an empty model);
     and the prompt's reader paragraph fits an agent with no subagent tool."""
+    from fused_render.agent_backends import registry
     files, spawns = world
+    monkeypatch.setattr(registry, "is_enabled", lambda b: True)
     s = make_expert()
     store.update(s.id, backend="copilot")
     s = store.get(s.id)
@@ -335,3 +337,26 @@ def test_a_copilot_expert_learns_on_copilot_and_reads_the_transcripts_itself(wor
     history.turn_ended(str(tmp_path), "task1")
     _run(s, files)
     assert spawns[0][3]["model"] == "gpt-5.4" and spawns[0][3]["backend"] == "copilot"
+
+
+def test_an_expert_whose_agent_is_off_learns_on_the_next_one_that_is_on(world, monkeypatch):
+    """`store.run_backend`: Copilot off, Claude on: the run spawns on Claude with Claude's readers, and the
+    manifest says Claude from then on. With neither on it stays the expert's own (the start says it is off)."""
+    from fused_render.agent_backends import registry
+    files, spawns = world
+    monkeypatch.setattr(registry, "is_enabled", lambda b: b == "claude")
+    s = make_expert()
+    store.update(s.id, backend="copilot")
+    s = store.get(s.id)
+    notes.add(s, "t", 'Note from task "x"', "x")
+    tree = _run(s, files)
+    ((_, prompt, _, kw),) = spawns
+    assert kw["backend"] == "claude" and kw["model"] == update.DEFAULT_MODEL
+    assert update.READERS["claude"] in prompt
+    assert store.get(s.id).backend == "claude"
+    _end(s, tree)
+    assert store.run_backend("claude") == "claude"
+    monkeypatch.setattr(registry, "is_enabled", lambda b: b == "copilot")
+    assert store.run_backend("claude") == "copilot"
+    monkeypatch.setattr(registry, "is_enabled", lambda b: False)
+    assert store.run_backend("copilot") == "copilot"

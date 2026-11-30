@@ -6,7 +6,7 @@
 import { useMemo, useRef, useState } from "react";
 import { AGENT_PREFS_URL, agentLabel, useAgentBackends } from "@platform/lib/agent-backends";
 import { cn } from "@platform/lib/utils";
-import type { Expert } from "@platform/lib/experts";
+import { EXPERT_AGENTS, useExpertAgent, type Expert } from "@platform/lib/experts";
 import { Button } from "@platform/shadcn/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@platform/shadcn/ui/dialog";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@platform/shadcn/ui/field";
@@ -22,8 +22,6 @@ import { ExpertSkillsSection } from "./ExpertSkillsSection";
 import { FacePopover } from "./FacePopover";
 import { DIALOG_CLASS, DIALOG_SIZE, FOOTER_CLASS, HEADER_CLASS } from "./shell";
 
-/** The agents an expert may run on (experts/store.py BACKENDS): those agent.py hands the launch spec to. */
-const EXPERT_AGENTS = ["claude", "copilot"] as const;
 
 export interface ExpertDialogProps {
   /** Absent: a new one. */
@@ -40,10 +38,11 @@ export function ExpertDialog({ s, onClose, onBack }: ExpertDialogProps) {
   const [face, setFace] = useState<FaceT | null>((s?.face as FaceT | null) ?? null);
   const [backend, setBackend] = useState(s?.backend || "claude");
   // The agent picker shows once a second expert-capable agent is switched on in Preferences; an expert
-  // already on an agent that is off keeps it listed (its chat says so), so Save never silently moves it.
+  // already on an agent that is off keeps it listed (the server moves it to the next one that is on, `store.settle_backend`), so Save never silently moves it.
   const agents = useAgentBackends();
   const offered = EXPERT_AGENTS.filter((id) => id === backend || agents.backends.some((b) => b.id === id));
   const backendOff = !agents.backends.some((b) => b.id === backend);
+  const runsOn = useExpertAgent(backend);
   const subject = useMemo(() => ({ id: s?.id, name: name || "Expert", face }), [s?.id, name, face]);
   const ok = !!name.trim() && !!about.trim();
   const save = async () => {
@@ -117,8 +116,10 @@ export function ExpertDialog({ s, onClose, onBack }: ExpertDialogProps) {
                 </NativeSelect>
                 <FieldDescription>
                   {backendOff
-                    ? <>{agentLabel(backend)} is off in <a href={AGENT_PREFS_URL}>Preferences</a>; its chat and learning wait until it is on.</>
-                    : "Runs its chat, breakouts and learning. A chat already going stays on the agent it started on."}
+                    ? (runsOn !== backend
+                      ? <>{agentLabel(backend)} is off in <a href={AGENT_PREFS_URL}>Preferences</a>; the expert moves to {agentLabel(runsOn)}.</>
+                      : <>{agentLabel(backend)} is off in <a href={AGENT_PREFS_URL}>Preferences</a>; its chat and learning wait until it is on.</>)
+                    : "Runs its chat, breakouts and learning. Changing it starts a new chat; the old one stays above as the earlier conversation."}
                 </FieldDescription>
               </Field>
             ) : null}

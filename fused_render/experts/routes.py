@@ -40,7 +40,7 @@ def _spec(spec_id: str) -> store.Expert:
     s = store.get(spec_id)
     if s is None:
         raise KeyError(spec_id)
-    return s
+    return store.settle_backend(s)  # its agent switched off: moved to the next one on, and saved
 
 
 def _fields(body) -> dict:
@@ -74,7 +74,7 @@ def _row(s: store.Expert) -> dict:
 @router.get(P)
 @_handled
 def experts_list():
-    return [_row(s) for s in store.all()]
+    return [_row(store.settle_backend(s)) for s in store.all()]
 
 
 @router.post(P)
