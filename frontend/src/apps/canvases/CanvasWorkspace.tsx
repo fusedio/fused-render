@@ -230,7 +230,7 @@ import { statPath } from "@platform/lib/api";
 import { WS_SELECT_NODE_EVENT, holdTabClose, openInWorkspace, useWorkspacePlace, workspaceHost } from "@platform/lib/workspace-bridge";
 import { TAB_VISIBILITY_EVENT, isTabHidden, pauseWhileHidden, type HiddenGated } from "@platform/lib/pause-while-hidden";
 import { chatUrl } from "@platform/lib/queue";
-import { EMBED_PREFIX, IS_WS_FRAME, NAV_EVENT, VIEW_PREFIX, confirmLeave, embedUrlForFsPath, navigateUrl, spaLinkProps, viewUrlForFsPath } from "@platform/lib/router";
+import { IS_WS_FRAME, NAV_EVENT, confirmLeave, embedUrlForFsPath, navigateUrl, spaLinkProps, viewUrlForFsPath } from "@platform/lib/router";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { CanvasGhost } from "./CanvasGhost";
 import { ghostFile, ghostSrc } from "./canvas-ghost";
@@ -278,7 +278,7 @@ import { RenameCanvasDialog } from "./RenameCanvasDialog";
 import { SyncFramePoster, SyncStrip } from "./SyncStrip";
 import { ClaudeRail, paneHomeHref, railInset } from "@shell/claude-rail/ClaudeRail";
 import { CHAT_PARAMS, placeRoot } from "@shell/claude-rail/claude-rail-lib";
-import { paneLandingHop } from "./canvas-pane-door";
+import { cloneEntryOfUrl, paneLandingHop } from "./canvas-pane-door";
 import { railPullAt } from "./rail-pull";
 import {
   healWanted,
@@ -638,32 +638,15 @@ function recordNodeSession(win: Window, key: string, pathname: string): void {
  *  "select the node, open that chat". Null for anything else — a folder chat,
  *  a file outside the clone, a nested path — which navigates as it always did. */
 function nodeHopFromUrl(url: string, dir: string): { node: NodeSel; sessionId: string | null } | null {
-  let parsed: URL;
-  try {
-    parsed = new URL(url, window.location.origin);
-  } catch {
-    return null;
-  }
-  const prefix = [VIEW_PREFIX, EMBED_PREFIX].find((p) => parsed.pathname.startsWith(p));
-  if (!prefix) return null;
-  const fsPath =
-    "/" +
-    parsed.pathname
-      .slice(prefix.length)
-      .split("/")
-      .filter((seg) => seg.length > 0)
-      .map(decodeURIComponent)
-      .join("/");
-  const base = dir.replace(/\/+$/, "") + "/";
-  if (!fsPath.startsWith(base)) return null;
-  const file = fsPath.slice(base.length);
-  if (!file || file.includes("/")) return null;
+  const entry = cloneEntryOfUrl(url, dir);
+  if (!entry || entry.file === null) return null;
+  return { node: nodeSelOf(entry.file), sessionId: entry.params.get("session_id") };
+}
+
+/** The node a clone file stands for: its stem is the UDF name. */
+function nodeSelOf(file: string): NodeSel {
   const dot = file.lastIndexOf(".");
-  const udfName = dot > 0 ? file.slice(0, dot) : file;
-  return {
-    node: { udfName, kind: file.endsWith(".py") ? "udf" : "widget", file },
-    sessionId: parsed.searchParams.get("session_id"),
-  };
+  return { udfName: dot > 0 ? file.slice(0, dot) : file, kind: file.endsWith(".py") ? "udf" : "widget", file };
 }
 
 /** The node restored from this page's own URL (`?node=` + `node_file=`), or
@@ -3411,23 +3394,30 @@ export default function CanvasWorkspace({
         for (const k of CHAT_PARAMS) url.searchParams.delete(k);
         window.history.replaceState(window.history.state, "", url);
         canvasChatSidRef.current = null;
+        // A fresh mount, so a Fix run's `runId` is not handed to it again.
+        setCanvasChatSeq((n) => n + 1);
         selectFromRail(null);
       } else paneHomeFromRail();
       return Promise.resolve(true);
     }
     nodeSessions.delete(nodeSessionKey(env, name, hop.file));
+    const url = new URL(window.location.href);
+    for (const k of CHAT_PARAMS) url.searchParams.delete(k);
+    window.history.replaceState(window.history.state, "", url);
+    nodeBootRef.current = null;
     if (node?.file === hop.file) {
-      const url = new URL(window.location.href);
-      for (const k of CHAT_PARAMS) url.searchParams.delete(k);
-      window.history.replaceState(window.history.state, "", url);
-      nodeBootRef.current = null;
       setNodeHomeSeq((n) => n + 1);
-    } else {
-      // Another node than the pane's (the card keeps the place it was pressed
-      // on): the workbench selects it and the pane follows, on its landing.
-      const dot = hop.file.lastIndexOf(".");
-      askSelect(dot > 0 ? hop.file.slice(0, dot) : hop.file);
+      return Promise.resolve(true);
     }
+    // Another node than the pane's (the card keeps the place it was pressed
+    // on): the PANE moves to it now, not on the workbench's echo — the
+    // workbench may already hold that node selected (a task's door moved the
+    // pane alone), and then no echo comes (Bugbot on #2545). The workbench is
+    // asked to select it too, so the rail and the selection agree.
+    const sel = nodeSelOf(hop.file);
+    setNodeBootSeq((n) => n + 1);
+    setNode(sel);
+    askSelect(sel.udfName);
     return Promise.resolve(true);
   };
   // WHERE THE RAIL STANDS (claude-rail-lib `RailPlace`): this canvas, narrowed
