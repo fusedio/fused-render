@@ -8498,3 +8498,7 @@ The 0.65rem gap after `.exchange-fold` listed only `.seg-block`, `.toolchip`, `.
 ## D1522: A user message gets 24px of air, not 48px (2026-11-30, user-air-24)
 
 The 48px above and below a user turn (T3's rhythm) read as excessive next to the compact tool rows. `.chat-root:not(.chat-compact) .chat-log > .turn.user` now uses 24px on both sides; it still collapses with the neighbour's 16px margin, so the visible gap is 24px. First-child and after-new-rule still get 0 top. No test pinned the old value.
+
+## D1523: A user message gets 40px above and 16px below (2026-11-30, user-air-24)
+
+The space around a user message is now 40px above and 16px below, replacing D1522's symmetric 24/24. The gap above separates the message from the previous exchange; the tight gap below groups it with the reply that follows. First-child and after-new-rule still get 0 top.
