@@ -139,7 +139,7 @@ function showsOf(view: RightView | null): RailPanelShows {
   if (!view) return { kind: "none" };
   switch (view.kind) {
     case "tasks":
-      return { kind: "tasks" };
+      return view.projects?.length ? { kind: "tasks", projects: view.projects } : { kind: "tasks" };
     case "bots":
       return { kind: "bots" };
     case "git":
@@ -1389,7 +1389,8 @@ export default function WorkspaceHost({
       }
       return false;
     },
-    openTasks: () => void openRightView({ kind: "tasks", peek: null }),
+    openTasks: (projects) =>
+      void openRightView(projects?.length ? { kind: "tasks", peek: null, projects: [...projects] } : { kind: "tasks", peek: null }),
     openBots: () => void openRightView({ kind: "bots", url: "/bots" }),
     openGit: () => {
       if (railGitPath) void openRightView({ kind: "git", path: railGitPath });
@@ -1418,7 +1419,9 @@ export default function WorkspaceHost({
       onNavigate={(url) => openHref(url)}
       onTasksPeek={(key, how = "push") => {
         // A kept, hidden Tasks view never takes the panel back.
-        if (parseRight(st.right)?.kind === "tasks") setRight(encodeRight({ kind: "tasks", peek: key }), how);
+        // …and a seeded one keeps its seed under the peek (its `projects`).
+        const shown = parseRight(st.right);
+        if (shown?.kind === "tasks") setRight(encodeRight({ ...shown, peek: key }), how);
       }}
       onBotsSync={(url) => {
         if (parseRight(st.right)?.kind !== "bots") return;

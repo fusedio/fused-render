@@ -303,6 +303,9 @@ describe("parseRight / encodeRight", () => {
   const views: RightView[] = [
     { kind: "tasks", peek: null },
     { kind: "tasks", peek: "pending:abc" },
+    // Seeded by a rail count item: the Project view on these folders.
+    { kind: "tasks", peek: null, projects: ["/Users/me/a b", "/Users/me/c:d"] },
+    { kind: "tasks", peek: "s1", projects: ["/Users/me/a"] },
     { kind: "bots", url: "/bots" },
     { kind: "bots", url: "/bots/b1?tab=log&x=a:b" },
     { kind: "chat", file: "/Users/me/a b:c.html", query: "" },
@@ -324,9 +327,17 @@ describe("parseRight / encodeRight", () => {
     expect(encodeRight({ kind: "chat", file: "/a", query: "" })).toBe("chat:%2Fa:");
   });
   test("junk is closed", () => {
-    for (const raw of [null, "", "nope", "chat", "chat:%2Fa", "chat::x", "git:", "mode:code", "bots:%2Fhome", "tasks:%E0", "tasks:a:b"]) {
+    for (const raw of [null, "", "nope", "chat", "chat:%2Fa", "chat::x", "git:", "mode:code", "bots:%2Fhome", "tasks:%E0", "tasks:a:b", "tasks::", "tasks::%2Fa:"]) {
       expect(parseRight(raw)).toBeNull();
     }
+  });
+  test("a seeded Tasks address is the panel's seeded Tasks", () => {
+    expect(classifyNav("/tasks?view=project&project=%2FUsers%2Fme%2Fa&project=%2FUsers%2Fme%2Fb")).toEqual({
+      side: "right",
+      view: { kind: "tasks", peek: null, projects: ["/Users/me/a", "/Users/me/b"] },
+    });
+    expect(classifyNav("/tasks")).toEqual({ side: "right", view: { kind: "tasks", peek: null } });
+    expect(encodeRight({ kind: "tasks", peek: null, projects: ["/Users/me/a"] })).toBe("tasks::%2FUsers%2Fme%2Fa");
   });
   test("a leading ? on a chat query is dropped", () => {
     expect(parseRight("chat:%2Fa:%3Fsession_id%3Ds")).toEqual({ kind: "chat", file: "/a", query: "session_id=s" });

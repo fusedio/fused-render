@@ -314,6 +314,12 @@ import {
   placeName,
   placeLabel,
   placeRoot,
+  capSections,
+  moreLabel,
+  sectionOf,
+  sectionProjects,
+  type RailItem,
+  type RailSection,
   queuedEditHref,
   railRows,
   railScope,
@@ -424,6 +430,12 @@ import {
   closeTasksCard,
   focusTasksCard,
   registerTasksDoor,
+  sameTasksSeed,
+  setTasksCardSeed,
+  tasksCardSeed,
+  tasksSeedUrl,
+  useTasksCardSeed,
+  type TasksSeed,
   tasksCardIntent,
   tasksCardStore,
   tasksDoorAction,
@@ -470,7 +482,7 @@ import {
   useModeCards,
   type RailModeDoor,
 } from "./mode-peek-store";
-import { doorLook, panelShowsTask, railDrives, type RailPanel } from "./rail-panel";
+import { doorLook, panelShowsTask, panelShowsTasks, railDrives, type RailPanel } from "./rail-panel";
 import type { DoorCardState } from "./door-card-store";
 
 /** No mode doors (a stable empty list). */
@@ -3588,14 +3600,33 @@ export function ClaudeRail({
     noteFrontWindow("a", word);
     focus();
   };
+  // THE TASKS DOOR'S OWN VIEW IS THE UNSEEDED ONE (tasks-peek-store
+  // `TasksSeed`; owner, 2026-11-30): a count item opens the same card and
+  // the same panel view SEEDED, and that is the count item's — its look, and
+  // a press on this door swaps the seed away instead of closing the card.
+  const tasksSeed = useTasksCardSeed();
+  const tasksPanelShown = !!panel && panelShowsTasks(panel.shows);
+  const tasksDoorUp = tasksUp && tasksSeed === null;
   const pressTasksDoor = (e: ReactMouseEvent<HTMLAnchorElement>) => {
-    if (drive && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) {
+    const plain = !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0);
+    if (drive && plain) {
       e.preventDefault();
       hideHint();
       // Closed whether up or still on its way (a hover a beat before).
       closeTasksCard();
-      if (!panelDoor("tasks")) drive.openTasks();
+      if (!tasksPanelShown) drive.openTasks();
       return;
+    }
+    if (plain && tasksCardSeed() !== null) {
+      // The card shows a count item's view: this door's press makes it the
+      // Tasks page's own, standing as it stood (a preview is pinned by it).
+      const st = tasksCardStore.state();
+      setTasksCardSeed(null);
+      if (st.up && st.pinned) {
+        e.preventDefault();
+        hideHint();
+        return;
+      }
     }
     const act = tasksDoorAction({
       modified: e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0,
@@ -3627,6 +3658,98 @@ export function ClaudeRail({
       // 2026-11-08: left on the door, the next Tab reached the + instead).
       if (e.detail === 0) cardFocusSoon(TASKS_PEEK_ID, focusTasksCard);
     }
+  };
+  // A WORKSPACE RAIL'S LIST IS CAPPED PER SECTION (claude-rail-lib
+  // `capSections`; owner, 2026-11-30: "we show 3 items at max in active tab
+  // tasks and inactive tabs section … first two items are tasks, then third
+  // item will be a task, or a x+ count which when clicked opens a list of
+  // task"). Only there: a page's own rail keeps its scrolling list.
+  const railItems = useMemo<RailItem[] | null>(() => (otherPlaces ? capSections(baseSeats) : null), [otherPlaces, baseSeats]);
+  // …AND THE COUNT ITEM IS A DOOR TO THE TASKS PAGE, the Tasks door's rules
+  // to the letter (hover previews the card, a press pins it, beside the open
+  // panel a press opens it there) — on the Project view, filtered to the
+  // section's folders: the active tab's one, or every other tab's ("for
+  // active it is only one project … for inactive tabs it is filtered on
+  // folders/canvases of all inactive tabs open").
+  const sectionSeeds = useMemo((): Record<RailSection, TasksSeed> => {
+    const of = (section: RailSection) => baseSeats.filter((x) => sectionOf(x) === section);
+    return {
+      active: { section: "active", projects: sectionProjects([seatPlace], of("active")) },
+      others: { section: "others", projects: sectionProjects(seatOthers, of("others")) },
+    };
+  }, [baseSeats, seatPlace, seatOthers]);
+  const enterMore = (e: ReactPointerEvent<HTMLButtonElement>, seed: TasksSeed, shown: boolean) => {
+    if (e.pointerType === "touch" || dragging(e) || !tasksCard.ready || !aHovers() || (driven && shown)) return;
+    // A card a press holds keeps what it shows: only a press swaps it.
+    const st = tasksCardStore.state();
+    if (st.up && st.pinned) return;
+    setTasksCardSeed(seed);
+    tasksCardIntent().enterRing(TASKS_CARD_KEY, "pointer");
+  };
+  const pressMore = (e: ReactMouseEvent<HTMLButtonElement>, seed: TasksSeed, shown: boolean) => {
+    hideHint();
+    if (drive) {
+      closeTasksCard();
+      if (!shown) drive.openTasks(seed.projects);
+      return;
+    }
+    if (!tasksCard.ready) {
+      void navigateUrl(tasksSeedUrl(seed.projects));
+      return;
+    }
+    const st = tasksCardStore.state();
+    const mine = st.up && sameTasksSeed(tasksCardSeed(), seed);
+    setTasksCardSeed(seed);
+    if (st.up && st.pinned) {
+      // Pinned on another view (the Tasks door's, the other section's): the
+      // card swaps to this one where it stands. Pinned on this one: the
+      // Tasks door's own toggle — a temp card closes, a held one is raised.
+      if (!mine || st.held) {
+        if (st.held && freePins) raiseDoorPin("tasks", focusTasksCard);
+        return;
+      }
+      closeTasksCard();
+      return;
+    }
+    tasksCardIntent().press(TASKS_CARD_KEY);
+    if (windowAPinned()) tasksCardStore.setHeld(true);
+    else if (e.detail === 0) cardFocusSoon(TASKS_PEEK_ID, focusTasksCard);
+  };
+  /** ONE COUNT ITEM, in its section's last slot. */
+  const moreOf = (section: RailSection, hidden: number) => {
+    const seed = sectionSeeds[section];
+    const shown = !!panel && seed.projects.length > 0 && panelShowsTasks(panel.shows, seed.projects);
+    const up = tasksUp && tasksSeed?.section === section;
+    const words = `${hidden} more ${section === "active" ? `in ${place.kind === "canvas" ? name : scope}` : "in other tabs"}`;
+    return (
+      <div key={`more:${section}`} role="listitem" className={`claude-rail-seat${section === "others" ? " is-off" : ""}`}>
+        <button
+          type="button"
+          data-rail-more={section}
+          className={"sidebar-rail-btn claude-rail-item claude-rail-chat claude-rail-more" + panelLook(shown, up, tasksCard.pinned)}
+          {...doorHint(words, tasksCard.ready && (up || aHovers()))}
+          aria-label={`${words} — open them in Tasks`}
+          {...(tasksCard.ready ? { "aria-haspopup": "dialog" as const, "aria-expanded": up, "aria-controls": TASKS_PEEK_ID } : {})}
+          onClick={(e) => pressMore(e, seed, shown)}
+          onPointerEnter={(e) => enterMore(e, seed, shown)}
+          onPointerLeave={() => tasksCardIntent().leaveRing("pointer")}
+          onKeyDown={(e) => {
+            // Escape lets a PREVIEW go, as on the Tasks door.
+            if (e.key === "Escape" && up && !tasksCard.held) {
+              e.preventDefault();
+              closeTasksCard(true);
+            }
+          }}
+        >
+          <>
+            <span className="claude-rail-more-count" aria-hidden="true">
+              {moreLabel(hidden)}
+            </span>
+            {pinMark(up && tasksCard.held)}
+          </>
+        </button>
+      </div>
+    );
   };
   // THE BOTS DOOR OPENS THE BOTS CARD (BotsPeek; owner, 2026-11-09), the
   // Tasks door's rules to the letter: a hover previews, a press pins, a
@@ -4639,16 +4762,22 @@ export function ClaudeRail({
           ref={tasksDoorRef}
           data-rail-door="tasks"
           href="/tasks"
-          className={"sidebar-rail-btn claude-rail-item" + panelLook(panelDoor("tasks"), tasksUp, tasksCard.pinned)}
-          {...doorHint(tasksTip ? `Tasks — ${tasksTip}` : "Tasks", tasksCard.ready && (tasksUp || aHovers()))}
+          className={"sidebar-rail-btn claude-rail-item" + panelLook(tasksPanelShown, tasksDoorUp, tasksCard.pinned)}
+          {...doorHint(tasksTip ? `Tasks — ${tasksTip}` : "Tasks", tasksCard.ready && (tasksDoorUp || aHovers()))}
           aria-label="Tasks"
           {...(tasksHere ? { "aria-current": "page" as const } : {})}
           {...(tasksCard.ready
-            ? { "aria-haspopup": "dialog" as const, "aria-expanded": tasksUp, "aria-controls": TASKS_PEEK_ID }
+            ? { "aria-haspopup": "dialog" as const, "aria-expanded": tasksDoorUp, "aria-controls": TASKS_PEEK_ID }
             : {})}
           onClick={pressTasksDoor}
           onPointerEnter={(e) => {
-            if (e.pointerType !== "touch" && !dragging(e) && tasksCard.ready && aHovers() && !driveDoor("tasks")) tasksCardIntent().enterRing(TASKS_CARD_KEY, "pointer");
+            if (e.pointerType !== "touch" && !dragging(e) && tasksCard.ready && aHovers() && !(driven && tasksPanelShown)) {
+              // The door's own view: a count item's seed goes, unless a press
+              // holds the card on it (only a press swaps a held card).
+              const st = tasksCardStore.state();
+              if (!(st.up && st.pinned)) setTasksCardSeed(null);
+              tasksCardIntent().enterRing(TASKS_CARD_KEY, "pointer");
+            }
           }}
           onPointerLeave={() => tasksCardIntent().leaveRing("pointer")}
           onKeyDown={(e) => {
@@ -4663,7 +4792,7 @@ export function ClaudeRail({
           <>
             {TASKS_ICON}
             {tasksDot && <span className={`sidebar-rail-dot ${tasksDot}`} aria-hidden="true" />}
-            {pinMark(tasksUp && tasksCard.held)}
+            {pinMark(tasksDoorUp && tasksCard.held)}
           </>
         </a>
         <button
@@ -4716,26 +4845,29 @@ export function ClaudeRail({
             }
             onScroll={measureEdges}
           >
-            {baseSeats.map((seat, i) => (
-              <Fragment key={seat.pulse.key}>
-                {/* THE NODE'S CHATS, THEN A HAIRLINE, THEN THE REST faded
-                    (claude-rail-lib `railRows`; owner, 2026-11-10). */}
-                {/* IN A WORKSPACE THE HAIRLINE IS THE TABS' (owner,
-                    2026-11-30: "active tabs tasks, then a separator and then
-                    inactive tabs tasks"): above the first other tab's seat
-                    (`at`), and none between the node's chats and the active
-                    tab's faded rest. It stands even when the active tab has
-                    no task of its own, right under the + ("if the active tab
-                    doesn't have any tasks, then there will be a separator
-                    above all tasks"). */}
-                {(otherPlaces
-                  ? !!seat.at && (i === 0 || !baseSeats[i - 1].at)
-                  : i > 0 && seat.off && !baseSeats[i - 1].off) && (
-                  <span className="claude-rail-node-sep" aria-hidden="true" />
-                )}
-                {ringOf(seat)}
-              </Fragment>
-            ))}
+            {(railItems ?? baseSeats.map((seat): RailItem => ({ kind: "seat", seat }))).map((item, i, all) => {
+              const at = (x: RailItem) => (x.kind === "seat" ? sectionOf(x.seat) : x.section);
+              const prev = i > 0 ? all[i - 1] : null;
+              const off = (x: RailItem) => x.kind === "seat" && !!x.seat.off;
+              return (
+                <Fragment key={item.kind === "seat" ? item.seat.pulse.key : `more:${item.section}`}>
+                  {/* THE NODE'S CHATS, THEN A HAIRLINE, THEN THE REST faded
+                      (claude-rail-lib `railRows`; owner, 2026-11-10). */}
+                  {/* IN A WORKSPACE THE HAIRLINE IS THE TABS' (owner,
+                      2026-11-30: "active tabs tasks, then a separator and then
+                      inactive tabs tasks"): above the other tabs' first slot,
+                      and none between the node's chats and the active tab's
+                      faded rest. It stands even when the active tab has no
+                      task of its own, right under the + ("if the active tab
+                      doesn't have any tasks, then there will be a separator
+                      above all tasks"). */}
+                  {(otherPlaces
+                    ? at(item) === "others" && (!prev || at(prev) !== "others")
+                    : !!prev && off(item) && !off(prev)) && <span className="claude-rail-node-sep" aria-hidden="true" />}
+                  {item.kind === "seat" ? ringOf(item.seat) : moreOf(item.section, item.hidden)}
+                </Fragment>
+              );
+            })}
           </div>
         )}
         {modeDoors.length > 0 && (

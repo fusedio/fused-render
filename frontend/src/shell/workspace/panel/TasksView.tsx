@@ -46,13 +46,20 @@ class ListBoundary extends Component<{ children: ReactNode }, { failed: boolean 
 
 export interface TasksViewProps {
   peek: string | null;
+  /** SEEDED (a workspace rail's count item; owner, 2026-11-30): the Project
+   *  view, filtered to these folders — temporary, never the reader's saved
+   *  view (Scheduled `seed`). Null: the page as they left it. */
+  projects?: readonly string[] | null;
   /** A press in the list (a push), Back / close (null), a rekey (replace). */
   onPeek: (key: string | null, how?: "push" | "replace") => void;
   onHide: () => void;
   onNavigate: (url: string) => void;
 }
 
-export function TasksView({ peek, onPeek, onHide, onNavigate }: TasksViewProps) {
+export function TasksView({ peek, projects = null, onPeek, onHide, onNavigate }: TasksViewProps) {
+  // One seed object per set of folders: Scheduled keys its temporary view on it.
+  const seedKey = projects?.length ? projects.join("\n") : "";
+  const seed = useMemo(() => (seedKey ? { projects: seedKey.split("\n") } : null), [seedKey]);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const [wide, setWide] = useState(false);
@@ -202,7 +209,7 @@ export function TasksView({ peek, onPeek, onHide, onNavigate }: TasksViewProps) 
           <CardPeekContext.Provider value={peekCtx}>
             <ListBoundary>
               <Suspense fallback={<p className="claude-rail-peek-note">Loading…</p>}>
-                <Scheduled inCard newTask />
+                <Scheduled inCard newTask seed={seed} />
               </Suspense>
             </ListBoundary>
           </CardPeekContext.Provider>

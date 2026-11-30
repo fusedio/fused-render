@@ -1180,6 +1180,25 @@ describe("ClaudeRail on an open file (owner, 2026-11-16)", () => {
     expect(seps(none)).toBe(1);
   });
 
+  test("a workspace rail draws three slots a section: two tasks and a count item past three", async () => {
+    const OTHER = "/home/me/elsewhere";
+    const here = [1, 2, 3, 4, 5].map((i) => chat(`h${i}`, { happened_at: 9_000 - i, last_active: 9_000 - i }));
+    const there = [1, 2, 3].map((i) => chat(`t${i}`, { target: OTHER, project: OTHER, happened_at: 500 - i, last_active: 500 - i }));
+    const place = { kind: "folder", dir: DIR } as const;
+    const mores = (r: ReactTestRenderer) =>
+      r.root.findAll((n) => typeof n.type === "string" && typeof n.props["data-rail-more"] === "string").map((n) => [n.props["data-rail-more"], n.findByProps({ className: "claude-rail-more-count" }).children.join("")]);
+    // Off a workspace: the whole list, no count item.
+    const page = await mountRail({ paneOpen: false, chats: [...here, ...there], place });
+    expect(seatKeys(page).length).toBe(5);
+    expect(mores(page)).toEqual([]);
+    const r = await mountRail({ paneOpen: false, chats: [...here, ...there], place, otherPlaces: [{ kind: "folder", dir: OTHER }] });
+    // Five here: two rings and "3+"; three there: all three, no count.
+    expect(mores(r)).toEqual([["active", "3+"]]);
+    const slots = r.root.findAll((n) => typeof n.type === "string" && n.props.role === "listitem" && String(n.props.className).startsWith("claude-rail-seat"));
+    expect(slots.length).toBe(6);
+    expect(seps(r)).toBe(1);
+  });
+
   test("the folder page itself: the List's order, nothing faded, no hairline", async () => {
     const r = await mountRail({ paneOpen: false, chats, place: { kind: "folder", dir: DIR } });
     expect(seatKeys(r)).toEqual([
