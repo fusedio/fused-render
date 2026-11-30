@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { agentCardModel } from "./agent-card";
+import { agentCardModel, duplicateAgentIndexes, isAgentBoilerplate } from "./agent-card";
 import type { TaskRecord, ToolSegment } from "./types";
 
 const seg = (over: Record<string, unknown> = {}): ToolSegment =>
@@ -40,5 +40,33 @@ describe("agentCardModel", () => {
     expect(agentCardModel(seg(), rec({ status: "killed" })).badge).toBe("Stopped");
     expect(agentCardModel(seg({ input: { description: "x", subagent_type: "general-purpose" } }), null).type).toBe("");
     expect(agentCardModel(seg({ input: { description: "x", subagent_type: "Explore" } }), null).type).toBe("Explore");
+  });
+});
+
+describe("agent card boilerplate and duplicates", () => {
+  const ack = "Async agent launched successfully. (This tool result is internal metadata - never quote it)";
+  const delivered = 'This agent\'s report was delivered to you as a message from "a9c71c07-1234".';
+  test("the launch ack is never shown; the hand-back summary replaces it", () => {
+    expect(isAgentBoilerplate(ack)).toBe(true);
+    expect(isAgentBoilerplate(delivered)).toBe(true);
+    expect(agentCardModel(seg({ output: ack }), null).detail).toBe("");
+    expect(agentCardModel(seg({ output: ack }), rec({ summary: "Fixed the cache bug" })).detail).toBe("Fixed the cache bug");
+  });
+  test("the delivered-to-you boilerplate (and its agent id) is never shown", () => {
+    const m = agentCardModel(seg({ output: delivered }), rec({ summary: delivered }));
+    expect(m.detail).toBe("");
+    expect(JSON.stringify(m)).not.toContain("a9c71c07");
+  });
+  test("no hand-back yet: the last progress line stands in", () => {
+    const kids = [{ kind: "tool", id: "c", name: "Grep", input: { pattern: "foo" }, status: "ok" }];
+    expect(agentCardModel(seg({ output: ack, children: kids }), null).detail).toBe("Searched for foo");
+  });
+  test("one agent = one card: the copy with more rows wins", () => {
+    const a = seg({ id: "x", orphan: true, children: [{ kind: "text", text: "hi" }] });
+    const b = seg({ id: "x" });
+    const c = seg({ id: "y" });
+    expect([...duplicateAgentIndexes([b, c, a])]).toEqual([0]);
+    expect([...duplicateAgentIndexes([a, b])]).toEqual([1]);
+    expect(duplicateAgentIndexes([b, c]).size).toBe(0);
   });
 });

@@ -1,5 +1,6 @@
 // What a subagent card says, as pure data (Part 3). ONE status source of truth:
 // the task registry's record when there is one, else the call's own status.
+import { isSubagentSeg } from "./exchanges";
 import { rowTime } from "./row-time";
 import { agentResultLine, toolRowLabel, thinkingRowLabel } from "./summaries";
 import { agentModelLabel } from "./tasks";
@@ -28,6 +29,41 @@ export interface AgentCardModel {
   /** "5:29 pm" once settled, else "". */
   finishedAt: string;
   running: boolean;
+}
+
+/** Text that is plumbing, not a result: the launch ack a background Agent call's
+ *  tool_result carries, and the task-notification boilerplate that leaks the
+ *  agent id. Never shown on a card. */
+export function isAgentBoilerplate(text: unknown): boolean {
+  const t = typeof text === "string" ? text.trim() : "";
+  return /^(async agent launched|this agent's report was delivered)/i.test(t);
+}
+
+/** `agentResultLine` that refuses the boilerplate above. */
+function resultLine(text: unknown): string {
+  return isAgentBoilerplate(text) ? "" : agentResultLine(text);
+}
+
+/** Indexes of subagent segments that repeat an agent already drawn in the same
+ *  list (same tool_use id): one agent = one card. The copy with more of its own
+ *  rows wins, a non-orphan on a tie. */
+export function duplicateAgentIndexes(segments: readonly (Segment | null | undefined)[]): Set<number> {
+  const best = new Map<string, number>();
+  const rank = (s: ToolSegment) => (Array.isArray(s.children) ? s.children.length : 0) * 2 + (s.orphan ? 0 : 1);
+  segments.forEach((seg, i) => {
+    if (!isSubagentSeg(seg)) return;
+    const t = seg as ToolSegment;
+    if (!t.id) return;
+    const j = best.get(t.id);
+    if (j === undefined || rank(t) > rank(segments[j] as ToolSegment)) best.set(t.id, i);
+  });
+  const out = new Set<number>();
+  segments.forEach((seg, i) => {
+    if (!isSubagentSeg(seg)) return;
+    const t = seg as ToolSegment;
+    if (t.id && best.get(t.id) !== i) out.add(i);
+  });
+  return out;
 }
 
 function statusOf(seg: ToolSegment, rec: TaskRecord | null): string {
@@ -61,7 +97,7 @@ function latestProgress(children: readonly (Segment | null | undefined)[] | unde
     if (!c) continue;
     if (c.kind === "tool") return toolRowLabel(c as ToolSegment, { cwd }).text;
     if (c.kind === "thinking") return thinkingRowLabel(c.text, false);
-    const t = agentResultLine((c as { text?: unknown }).text);
+    const t = resultLine((c as { text?: unknown }).text);
     if (t) return t;
   }
   return "";
@@ -80,7 +116,16 @@ export function agentCardModel(seg: ToolSegment, rec: TaskRecord | null, cwd?: s
     (seg.orphan ? "Subagent (started earlier)" : "Subagent");
   let detail = "";
   if (running) detail = latestProgress(seg.children, cwd);
-  else detail = agentResultLine(seg.output) || (rec?.error ? agentResultLine(rec.error) : "") || (rec?.summary ? agentResultLine(rec.summary) : "");
+  else {
+    // A background Agent call's own tool_result is the LAUNCH ack, not the
+    // agent's result: the hand-back (the task record's last notification
+    // summary) when it has arrived, else the last progress line, else nothing.
+    detail =
+      resultLine(seg.output) ||
+      (rec?.error ? resultLine(rec.error) : "") ||
+      (rec?.summary ? resultLine(rec.summary) : "") ||
+      latestProgress(seg.children, cwd);
+  }
   const badge = tone === "failed" || key === "killed" ? word : "";
   if (!detail) detail = badge.toLowerCase();
   const rawType = String(rec?.subagent_type || inp.subagent_type || "").trim();

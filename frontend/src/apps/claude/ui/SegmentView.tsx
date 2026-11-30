@@ -13,6 +13,7 @@
 import { Fragment, memo, useCallback, useMemo, useRef } from "react";
 
 import { isSubagentSeg, type TurnPlan } from "../protocol/exchanges";
+import { duplicateAgentIndexes } from "../protocol/agent-card";
 import { rowTime } from "../protocol/row-time";
 import { segText } from "../protocol/summaries";
 import type { Segment } from "../protocol/types";
@@ -96,6 +97,8 @@ export const SegmentView = memo(function SegmentView({
   );
   const hidden = useMemo(() => new Set<number>(plan?.hidden ?? []), [plan]);
   const open = !!plan?.open;
+  // One agent = one card: a second segment for the same tool_use id is dropped.
+  const dupes = useMemo(() => duplicateAgentIndexes(segments), [segments]);
   const liveFrom = plan?.liveFrom ?? null;
   const nodes: React.ReactNode[] = [];
   // The clock goes on the FIRST row of each consecutive run of rows.
@@ -160,6 +163,7 @@ export const SegmentView = memo(function SegmentView({
     const seg = segments[i];
     if (!seg) continue;
     if (!open && hidden.has(i)) continue;
+    if (dupes.has(i)) continue;
     if (liveFrom !== null && i >= liveFrom) {
       // The trailing run of a streaming turn is ONE row (`LiveTail`), drawn at
       // the run's first position; its members are not drawn individually.
@@ -169,7 +173,7 @@ export const SegmentView = memo(function SegmentView({
         const filed = new Map<number, React.ReactNode>();
         for (let k = liveFrom; k < segments.length; k++) {
           const m = segments[k];
-          if (!m) continue;
+          if (!m || dupes.has(k)) continue;
           run.push(m);
           const f = cardsAfter?.get(k);
           if (f) filed.set(run.length - 1, f);
