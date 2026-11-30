@@ -11,6 +11,7 @@ import { useHome } from "@platform/lib/home-path";
 
 import { paneSrcFor } from "../pane/paneUrl";
 import { resolveAgainst } from "../protocol/filePaths";
+import { globeHtml, markHostFailed } from "../protocol/link-icons";
 import { enhanceCodeBlocks, renderMd, renderMdInert } from "../protocol/markdown";
 import { useFilePreview } from "./filePreview";
 import { linkifyEnabled, linkifyPaths, PATH_LINK_CLASS } from "./linkifyPaths";
@@ -82,6 +83,25 @@ export const MarkdownView = memo(function MarkdownView({
       stale = true;
     };
   }, [html, enhance, links, cwd, home, openPreview]);
+  // A favicon that 404s becomes the globe. `error` does not bubble, so it is
+  // caught on the way DOWN (capture) by one listener on the container; the
+  // failing host is remembered so later renders skip the request.
+  useEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    const onError = (ev: Event) => {
+      const img = ev.target as HTMLElement | null;
+      if (!img || img.tagName !== "IMG" || !img.classList.contains("c-link-fav")) return;
+      const host = img.getAttribute("data-host");
+      if (host) markHostFailed(host);
+      const holder = document.createElement("span");
+      holder.innerHTML = globeHtml();
+      const globe = holder.firstElementChild;
+      if (globe) img.replaceWith(globe);
+    };
+    root.addEventListener("error", onError, true);
+    return () => root.removeEventListener("error", onError, true);
+  }, []);
   const onPathActivate = (target: EventTarget | null, newTab = false) => {
     const el = (target as Element | null)?.closest?.(PATH_ACTIVATE_SELECTOR);
     const raw = el?.getAttribute("data-path");

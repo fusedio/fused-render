@@ -8,6 +8,7 @@ import { Marked, type Tokenizer, type Tokens } from "marked";
 import { canRunInTerminal, openTerminal } from "@platform/lib/terminalDockStore";
 
 import { localPathFromHref } from "./filePaths";
+import { faviconHtml, localLinkIconHtml } from "./link-icons";
 
 let md: ((t: string) => string) | null = null;
 let stage: Marked | null = null;
@@ -90,17 +91,17 @@ function mdSetup(): (t: string) => string {
         if (local) {
           return (
             `<a href="/render?path=${attr(encodeURIComponent(local))}" data-path="${attr(local)}"` +
-            ` target="_blank" rel="noopener noreferrer">${text}</a>`
+            ` target="_blank" rel="noopener noreferrer">${localLinkIconHtml(local)}${text}</a>`
           );
         }
-        return `<a href="${attr(href || "")}" target="_blank" rel="noopener noreferrer">${text}</a>`;
+        return `<a href="${attr(href || "")}" target="_blank" rel="noopener noreferrer">${faviconHtml(href || "")}${text}</a>`;
       },
     },
   });
   md = (t) =>
     DOMPurify.sanitize(stage!.parse(t, { async: false }) as string, {
       FORBID_TAGS: ["style", "form", "input", "iframe"],
-      ADD_ATTR: ["target", "rel"],
+      ADD_ATTR: ["target", "rel", "loading", "referrerpolicy"],
     });
   return md;
 }
@@ -141,6 +142,7 @@ export function renderMd(text: string): string {
 export function renderMdInert(text: string): string {
   return renderMd(text)
     .replace(/<a\b[^>]*>([\s\S]*?)<\/a>/gi, "$1")
+    .replace(/<span class="c-link-ico[^"]*"[^>]*>[\s\S]*?<\/span>/gi, "")
     .replace(/<img\b[^>]*>/gi, "");
 }
 
