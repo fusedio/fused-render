@@ -597,7 +597,7 @@ export function railRows(
  *  "let's show foldername/canvasname title, msg count and time"): the row's
  *  own canvas, else its project folder's name, else — a row with no
  *  project — the folder its target file sits in, or the target itself when
- *  it names a folder (no extension on its last segment: a path alone cannot
+ *  it names a folder (no dot in its last segment: a path alone cannot
  *  say more). Empty when it has none. */
 export function placeLabel(t: Pick<TaskPulseTask, "canvas" | "target" | "project">): string {
   if (t.canvas?.name) return t.canvas.name;
@@ -606,7 +606,7 @@ export function placeLabel(t: Pick<TaskPulseTask, "canvas" | "target" | "project
   if (project) return last(project) || project;
   const target = trimSlash(t.target || "");
   const name = last(target);
-  if (name && !name.slice(1).includes(".")) return name;
+  if (name && !name.includes(".")) return name;
   const cut = target.lastIndexOf("/");
   return cut > 0 ? last(target.slice(0, cut)) : "";
 }
