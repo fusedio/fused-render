@@ -4905,13 +4905,15 @@ export function ClaudeRail({
                     2026-11-30: "active tabs tasks, then a separator and then
                     inactive tabs tasks"): above the first other tab's seat
                     (`at`), and none between the node's chats and the active
-                    tab's faded rest. */}
-                {i > 0 &&
-                  (otherPlaces
-                    ? !!seat.at && !baseSeats[i - 1].at
-                    : seat.off && !baseSeats[i - 1].off) && (
-                    <span className="claude-rail-node-sep" aria-hidden="true" />
-                  )}
+                    tab's faded rest. It stands even when the active tab has
+                    no task of its own, right under the + ("if the active tab
+                    doesn't have any tasks, then there will be a separator
+                    above all tasks"). */}
+                {(otherPlaces
+                  ? !!seat.at && (i === 0 || !baseSeats[i - 1].at)
+                  : i > 0 && seat.off && !baseSeats[i - 1].off) && (
+                  <span className="claude-rail-node-sep" aria-hidden="true" />
+                )}
                 {ringOf(seat)}
               </Fragment>
             ))}

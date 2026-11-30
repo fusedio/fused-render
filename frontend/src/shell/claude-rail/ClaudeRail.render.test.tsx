@@ -1175,6 +1175,11 @@ describe("ClaudeRail on an open file (owner, 2026-11-16)", () => {
     const sep = r.root.findAll((n) => n.props?.className === "claude-rail-node-sep")[0]!;
     const kids = sep.parent!.findAll((n) => typeof n.type === "string" && (n.props.role === "listitem" || n.props.className === "claude-rail-node-sep"));
     expect(kids.map((n) => n.props.className).indexOf("claude-rail-node-sep")).toBe(3);
+    // An active tab with no task of its own: the hairline still stands,
+    // above every other tab's seat (2026-11-30).
+    const none = await mountRail({ paneOpen: false, chats: [theirs], place, otherPlaces: [{ kind: "folder", dir: OTHER }] });
+    expect(seatKeys(none)).toEqual([["theirs", "claude-rail-seat is-off"]]);
+    expect(seps(none)).toBe(1);
   });
 
   test("the folder page itself: the List's order, nothing faded, no hairline", async () => {

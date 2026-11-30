@@ -13609,7 +13609,8 @@ nothing here exists and nothing changes.
   stood above the active tab's faded rest). A ring's hover row says the
   chat's own folder or canvas before its title, as the task head's place
   pill (on every rail). A chat is listed once, in the highest group it belongs to. A tab with no place adds
-  nothing; an active tab with none leaves every row faded, no hairline. A
+  nothing; an active tab with no task of its own still gets the
+  hairline, above the other tabs' rows (right under the +). A
   tab that has not published (not loaded since a reload) counts by the
   place its page LAST published — the host remembers it in the history
   entry (`wsPlaces`), since a URL alone cannot tell a folder from a file —
