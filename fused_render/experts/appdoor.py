@@ -172,7 +172,17 @@ def send(spec: store.Expert, key: str, text: str, decoded: list, addr: str = "")
             if t.finished:
                 raise Refused("ended", "that turn has ended; send a new message to start another task")
             saved = _save(home, addr.split(":", 1)[-1], decoded)
-            res = agent._send(t.run_id, _stamp(key, _with_files(text, saved)))
+            msg = _stamp(key, _with_files(text, saved))
+            res = agent._send(t.run_id, msg)
+            if isinstance(res, dict) and res.get("respawn") and t.session:
+                # The expert's settings changed since the host spawned (its effort, which the CLI takes at spawn
+                # only): `_send` ended that host, and the follow-up continues the same session on a new one,
+                # which the turn follows from here (`_advance` reads `run_id` each time).
+                res = claude_spawn.spawn_helper(home, msg, _mode(agent, t.session), session_id=t.session,
+                                                model=spec.model, effort=spec.effort,
+                                                backend=spec.backend or "claude", expert=f"{spec.id}:main")
+                if isinstance(res, dict) and res.get("run_id") and not res.get("error"):
+                    t.run_id, res = str(res["run_id"]), {"sent": True}
             if not (isinstance(res, dict) and res.get("sent")):
                 raise Refused("ended", "that turn has ended; send a new message to start another task")
             t.emit("user", text)
