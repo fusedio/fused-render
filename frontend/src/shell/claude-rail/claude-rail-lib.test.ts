@@ -586,6 +586,9 @@ describe("railRows with a workspace's other tabs (SPEC §56 WS-27)", () => {
     expect(placeLabel({ canvas: { env: "prod", name: "HLS_Data" } as TaskPulseTask["canvas"], project: A, target: A })).toBe("HLS_Data");
     expect(placeLabel({ canvas: null as unknown as TaskPulseTask["canvas"], project: "/home/me/a/", target: `${A}/x.py` })).toBe("a");
     expect(placeLabel({ canvas: null as unknown as TaskPulseTask["canvas"], project: "", target: `${B}/x.py` })).toBe("b");
+    // A folder target with no project is its own name, not its parent's.
+    expect(placeLabel({ canvas: null as unknown as TaskPulseTask["canvas"], project: "", target: `${B}/` })).toBe("b");
+    expect(placeLabel({ canvas: null as unknown as TaskPulseTask["canvas"], project: "", target: `${B}/.env` })).toBe("b");
     expect(placeLabel({ canvas: null as unknown as TaskPulseTask["canvas"], project: "", target: "" })).toBe("");
   });
   it("a selected node: the node's rows, the canvas's rest, then the other tabs — one faded group", () => {

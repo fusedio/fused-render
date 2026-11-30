@@ -580,9 +580,10 @@ export function railRows(
       theirs.push({ ...s, off: true, at: inPlace(s.pulse, other) ? other : widePlace(other) });
     }
   }
-  // …in the order ONE place's rows are ranked from (`placeSeats`): the
-  // pulse's own, a listing draft after them — not tab after tab, which a
-  // lane that keeps its arrival order would hand straight back.
+  // …handed over in the order ONE place's rows are (`placeSeats`): the
+  // pulse's own, a listing draft after them. `sortForList` does the
+  // ordering; this only settles its ties the way one place's list does,
+  // not tab after tab.
   const arrival = new Map(rows.map((t, i) => [t.key, i]));
   const rank = (s: RailRow) => arrival.get(s.pulse.key) ?? rows.length;
   theirs.sort((a, b) => rank(a) - rank(b));
@@ -594,14 +595,18 @@ export function railRows(
 
 /** THE NAME BEFORE A RING'S TITLE in its hover row (owner, 2026-11-30:
  *  "let's show foldername/canvasname title, msg count and time"): the row's
- *  own canvas, else its project folder's name, else the folder its target
- *  file sits in. Empty when it has none. */
+ *  own canvas, else its project folder's name, else — a row with no
+ *  project — the folder its target file sits in, or the target itself when
+ *  it names a folder (no extension on its last segment: a path alone cannot
+ *  say more). Empty when it has none. */
 export function placeLabel(t: Pick<TaskPulseTask, "canvas" | "target" | "project">): string {
   if (t.canvas?.name) return t.canvas.name;
   const last = (path: string) => path.slice(path.lastIndexOf("/") + 1);
   const project = trimSlash(t.project || "");
   if (project) return last(project) || project;
   const target = trimSlash(t.target || "");
+  const name = last(target);
+  if (name && !name.slice(1).includes(".")) return name;
   const cut = target.lastIndexOf("/");
   return cut > 0 ? last(target.slice(0, cut)) : "";
 }
