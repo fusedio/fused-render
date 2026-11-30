@@ -13608,15 +13608,19 @@ nothing here exists and nothing changes.
   2026-11-30; it was tab by tab in strip order, under one hairline that
   stood above the active tab's faded rest). A ring's hover row says the
   chat's own folder or canvas before its title, as the task head's place
-  pill (on every rail). THREE SLOTS A SECTION (Akshil,
+  pill (on every rail). CAPPED SECTIONS (Akshil,
   2026-11-30; behind its own flag `rail_section_cap_enabled`, Settings ›
-  Experimental flags › "Rail: three tasks per section", drawn only while
+  Experimental flags › "Rail: capped task sections", drawn only while
   tabs are on, default off, read once per load through `/api/config` so
   the switch reloads the window; off, the list is every task of every tab
-  as above): each of the two sections draws at most three slots — up to
-  three tasks as they are; with four or more, the first two and a COUNT
-  ITEM for the rest ("2+" … capped "9+"), faded in the other tabs'
-  section. The count item is a door to the Tasks page with the Tasks
+  as above): each of the two sections draws at most SIX slots — up to six
+  tasks as they are; with more, the first five and a COUNT ITEM for the
+  rest ("2+" … capped "9+"), faded in the other tabs' section. The slots
+  FOLLOW THE RAIL'S HEIGHT (the list's box plus the leftover under the Git
+  door): on a rail too short for both sections at their fullest the other
+  tabs' section gives up slots first, down to three (two tasks and the
+  count item), then the active tab's, down to the same; below that the
+  list scrolls. The count item is a door to the Tasks page with the Tasks
   door's own rules (hover previews the Tasks card, a press pins it; beside
   the open panel a press opens the panel's Tasks) — SEEDED: the Project
   view, filtered to the section's folders (the active tab's one; every
