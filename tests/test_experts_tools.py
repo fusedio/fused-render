@@ -177,10 +177,15 @@ def test_under_no_approve_the_breakout_raises_its_own_card(monkeypatch, tmp_path
     monkeypatch.setattr(ps, "NO_APPROVE", False)
     assert call()["content"][0]["text"] == "opened" and os.listdir(tmp_path) == []
     monkeypatch.setattr(ps, "NO_APPROVE", True)
+    # Outside Auto, Copilot asked for this call through the host's own card: no second card.
+    assert call()["content"][0]["text"] == "opened" and os.listdir(tmp_path) == [] and len(seen) == 2
+    json.dump({"on": True}, open(tmp_path / "allow_all.json", "w"))
+    monkeypatch.setattr(ps, "PERM_DIR", str(tmp_path / "perm"))
+    (tmp_path / "perm").mkdir()
     answers.append({"decision": "deny", "reason": "timeout"})
-    assert call()["content"][0]["text"] == ps.EXPERT_BREAKOUT_DECLINED and seen == ["/api/experts/tools/breakout"]
-    (req,) = os.listdir(tmp_path)
-    card = json.load(open(tmp_path / req))
+    assert call()["content"][0]["text"] == ps.EXPERT_BREAKOUT_DECLINED and len(seen) == 2
+    (req,) = os.listdir(tmp_path / "perm")
+    card = json.load(open(tmp_path / "perm" / req))
     assert card["tool"] == "mcp__fused_render__expert_breakout" and card["input"] == {"expert": "Canvas", "reason": "r"}
     answers.append({"decision": "allow", "scope": "once"})
-    assert call()["content"][0]["text"] == "opened" and len(seen) == 2
+    assert call()["content"][0]["text"] == "opened" and len(seen) == 3

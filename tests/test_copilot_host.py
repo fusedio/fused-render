@@ -776,6 +776,7 @@ def test_an_allow_once_answers_allow_once(start):
     answers = _perm_answers(s, _perm_rpc_id(s))
     assert [a["result"]["outcome"]["optionId"] for a in answers] == ["o-once"]
     assert s.config_values() == ["off"]   # the spawn's own; no card switch
+    assert json.load(open(os.path.join(s.run_dir, "allow_all.json"))) == {"on": False}
 
 
 def test_an_unanswered_card_denies_itself_after_the_timeout(start):
@@ -1021,6 +1022,8 @@ def test_auto_mode_turns_allow_all_on_before_the_first_prompt(start):
     s.wait_results(1)
     methods = s.methods_seen()
     assert s.config_values() == ["on"]
+    # Recorded for the server (ALLOW_ALL_FILE): a card of its own only while Copilot asks nothing.
+    assert json.load(open(os.path.join(s.run_dir, "allow_all.json"))) == {"on": True}
     mode = [e["msg"]["params"] for e in s.fake()
             if e.get("msg", {}).get("method") == "session/set_mode"]
     assert mode == [{"sessionId": s.sid, "modeId":

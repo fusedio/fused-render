@@ -90,12 +90,14 @@ def test_a_start_brings_an_older_charter_up_to_date_and_keeps_its_subject():
 
 
 # ---------------------------------------------------------------- ask_card ---
-def _run(agent, spec, name="20260101-000000-abc123", home=None, expert=True):
+def _run(agent, spec, name="20260101-000000-abc123", home=None, expert=True, allow_all=True):
     run_dir = os.path.join(agent.RUNS, name)
     os.makedirs(run_dir, exist_ok=True)
     json.dump({"file": home or spec.home, "backend": "copilot"}, open(os.path.join(run_dir, "meta.json"), "w"))
     if expert:
         json.dump({"kind": "main"}, open(os.path.join(run_dir, "expert.json"), "w"))
+    if allow_all is not None:
+        json.dump({"on": allow_all}, open(os.path.join(run_dir, "allow_all.json"), "w"))
     return run_dir
 
 
@@ -153,4 +155,18 @@ def test_ask_card_refuses_a_run_that_is_not_the_expert_s_own(tmp_path, monkeypat
     _run(agent, s, "20260101-000000-000003", home=str(tmp_path), expert=False)
     assert launch.ask_card(s, "20260101-000000-000003", "t", {}) is False  # a plain task
     for n in ("000002", "000003"):
+        assert not os.path.exists(os.path.join(agent.RUNS, "20260101-000000-" + n, "perm"))
+
+
+def test_ask_card_leaves_the_asking_to_copilot_outside_auto(tmp_path, monkeypatch):
+    """With `allow_all` off (or unrecorded) Copilot asked for the call through the host's own card already: no
+    second card, the call goes ahead."""
+    from fused_render.claude_agent import agent_module
+
+    agent = agent_module()
+    monkeypatch.setattr(agent, "RUNS", str(tmp_path / "runs"))
+    s = make_expert()
+    for n, allow in (("000004", False), ("000005", None)):
+        _run(agent, s, "20260101-000000-" + n, allow_all=allow)
+        assert launch.ask_card(s, "20260101-000000-" + n, "mcp__expert_canvas__canvas_create", {}) is True
         assert not os.path.exists(os.path.join(agent.RUNS, "20260101-000000-" + n, "perm"))

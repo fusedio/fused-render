@@ -122,6 +122,10 @@ _KIND_TO_TOOL = {"execute": "Bash", "read": "Read", "fetch": "WebFetch",
                  "search": "Grep"}
 _MCP_PREFIX = "fused_render-"
 _EDIT_TOOLS = frozenset({"Edit", "Write"})
+#: `<run_dir>/allow_all.json` `{"on": bool}`: whether Copilot's `allow_all` is
+#: on for this session (`_Host._set_allow_all`). permission_server and
+#: experts/launch.py read it before raising a card of their own.
+ALLOW_ALL_FILE = "allow_all.json"
 _FD_CLOSE_CAP = 65536
 
 _EVENT_PATH = "/api/tasks/queue/event"
@@ -1339,9 +1343,29 @@ class _Host:
             if mode == "auto":
                 # "…and stop asking" (D5): after the RPC reply, so the tool
                 # that asked runs first and everything after it is allowed.
-                self.peer.request("session/set_config_option", {
-                    "sessionId": self.sid, "configId": "allow_all",
-                    "value": "on"})
+                self._set_allow_all(True)
+
+    def _set_allow_all(self, on: bool, on_done=None):
+        """Copilot's `allow_all` switch, and — once Copilot took it — the
+        run's record of it (`ALLOW_ALL_FILE`): the server reads it to know
+        whether Copilot still asks for a tool call. With it off Copilot
+        raises `session/request_permission` for every call, this host's card
+        included, so a tool that must ask every time (an expert's gated
+        tools: docs/experts.md §3, §4) gets its card from Copilot; with it on
+        Copilot asks nothing and the server raises that card itself.
+        Written only on success, so a refused switch never reads as on."""
+        def done(rpc):
+            if rpc.error is None:
+                try:
+                    _write_atomic(os.path.join(self.run_dir, ALLOW_ALL_FILE), {"on": on})
+                except OSError as exc:
+                    sys.stderr.write("copilot_host: cannot record allow_all: %r\n" % (exc,))
+            if on_done is not None:
+                on_done(rpc)
+
+        return self.peer.request("session/set_config_option", {
+            "sessionId": self.sid, "configId": "allow_all",
+            "value": "on" if on else "off"}, on_done=done)
 
     def _await_decision(self, entry: dict):
         """permission_server's `_await_answer`, with one extra exit: the
@@ -1510,9 +1534,7 @@ class _Host:
                         self._control_response(request_id, error=str(
                             rpc.error.get("message") or "set_config_option failed"))
 
-            self.peer.request("session/set_config_option", {
-                "sessionId": self.sid, "configId": "allow_all",
-                "value": "on" if mode == "auto" else "off"}, on_done=answered)
+            self._set_allow_all(mode == "auto", on_done=answered)
         else:
             with self.lock:
                 self._control_response(request_id, error=_UNSUPPORTED)
@@ -1588,9 +1610,7 @@ class _Host:
         picked; a refusal is logged and the session carries on."""
         mode = self.peer.request("session/set_mode", {
             "sessionId": self.sid, "modeId": _AGENT_MODE})
-        allow = self.peer.request("session/set_config_option", {
-            "sessionId": self.sid, "configId": "allow_all",
-            "value": "on" if self.req.get("cli_mode") == "auto" else "off"})
+        allow = self._set_allow_all(self.req.get("cli_mode") == "auto")
         for rpc in (mode, allow):
             if not rpc.done.wait(_CONFIG_WAIT_SECONDS) or rpc.error is not None:
                 sys.stderr.write("copilot_host: %s: %r\n" % (rpc.method, rpc.error))

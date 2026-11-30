@@ -146,8 +146,10 @@ On Copilot the spec lands the same way with four differences (docs/COPILOT_BACKE
   parks `perm/<id>.req.json` in that run (the page draws it as any card and answers through `agent._decide`),
   waits the permission wait, and on a deny or no answer (a recorded timeout deny) answers the model
   `launch.DECLINED` without running the tool. Only for a run that holds a launch spec and targets this
-  expert's home. A Claude session sends no run id: Claude Code's own ask rule raised the card before the call
-  reached the server.
+  expert's home, and only while Copilot's `allow_all` is on (the host records it in the run's
+  `allow_all.json`, `copilot_host.ALLOW_ALL_FILE`): in any other mode Copilot asks for every call through the
+  host's own card, so the server raises none. A Claude session sends no run id: Claude Code's own ask rule
+  raised the card before the call reached the server.
 
 The Copilot host also respells the expert servers' tool calls to Claude's names (`_map_tool(servers=)`, the
 servers this run's `mcp.json` names), so the chat's rows and labels read as a Claude session's.
@@ -204,9 +206,11 @@ here}`; `all` is every expert's name and `about`); `_claude_argv` or `_copilot_a
 **Rules** for such a run on Claude: pull and note are pre-allowed in `--allowedTools`, with `Read` rules for
 `<root>/*/memory.md` and `<root>/*/.claude/skills/**` (both spellings of the root), so the task can open a skill a
 pull points to. Breakout gets an ask rule, so it raises the approval card in every permission mode. On Copilot
-the root is an `--add-dir` (its one directory grant), and the breakout's card is raised by the permission
-server itself when the call arrives (`_handle_expert` under `--no-approve`): the same `perm/` file, answered
-through `agent._decide`; a deny or no answer answers the model `EXPERT_BREAKOUT_DECLINED` and posts nothing.
+the root is an `--add-dir` (its one directory grant), and in Auto, where Copilot asks nothing, the breakout's
+card is raised by the permission server itself when the call arrives (`_handle_expert` under `--no-approve`
+with the run's `allow_all.json` on, §3): the same `perm/` file, answered through `agent._decide`; a deny or no
+answer answers the model `EXPERT_BREAKOUT_DECLINED` and posts nothing. In any other mode Copilot's own card
+asked already.
 The page opens the breakout off the allowed card by tool name, which the Copilot host respells to Claude's.
 
 **The prompt** (`agent._experts_note`, appended): the user keeps experts, listed by name with what each

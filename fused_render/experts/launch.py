@@ -86,7 +86,8 @@ def ask_card(spec: store.Expert, run_id: str, tool: str, args: dict) -> bool:
     The Copilot twin of Claude Code's `permissions.ask` rule (`spec["ask"]`): Copilot has no per-tool ask and in
     Auto mode asks for nothing, so the server parks the same `perm/<id>.req.json` the permission server and the
     Copilot host write, which the page draws as a card and answers through `agent._decide` (`.res.json`). Nobody
-    answering within the permission wait is a deny, recorded so the card stops reading as open."""
+    answering within the permission wait is a deny, recorded so the card stops reading as open. In any other mode
+    Copilot asked for the call itself (the host's card), and this answers True without a second card."""
     from fused_render.claude_agent import agent_module
 
     agent = agent_module()
@@ -97,6 +98,13 @@ def ask_card(spec: store.Expert, run_id: str, tool: str, args: dict) -> bool:
     if not agent._read_run_json(run_dir, "expert.json") \
             or os.path.realpath(str(meta.get("file") or "")) != os.path.realpath(spec.home):
         return False
+    allow_all = hm.read_json(os.path.join(run_dir, "allow_all.json"), None)
+    if not (isinstance(allow_all, dict) and allow_all.get("on") is True):
+        # Copilot asks for every tool call while its allow-everything switch
+        # is off (copilot_host `ALLOW_ALL_FILE`): the host's own card asked
+        # for this call already, and a second card would ask twice. Only
+        # Auto, where Copilot asks nothing, needs the server's card.
+        return True
     perm_dir = agent._perm_dir(run_dir)
     os.makedirs(perm_dir, mode=0o700, exist_ok=True)
     req_id = time.strftime("%H%M%S") + "-000-" + secrets.token_hex(3)
