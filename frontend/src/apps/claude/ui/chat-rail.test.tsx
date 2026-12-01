@@ -89,22 +89,58 @@ const user = (key: string): TurnRow => ({ role: "user", key, text: "q " + key })
 const reply = (key: string): TurnRow => ({ role: "assistant", key, text: "answer " + key }) as TurnRow;
 const log = (turns: TurnRow[], over: Partial<ChatState> = {}) =>
   mount(<Transcript state={state({ turns, ...over })} actions={actions} />);
-const ticks = (r: ReturnType<typeof create>) => byClass(r, "chat-rail-tick");
+const strip = (r: ReturnType<typeof create>) => byClass(r, "chat-rail-strip");
+type Props = Record<string, (e: unknown) => void> & { "aria-label"?: string };
+const keyDown = (r: ReturnType<typeof create>, key: string) =>
+  act(() => (strip(r)[0]!.props as Props).onKeyDown!({ key, preventDefault() {} }));
+const cardTitle = (r: ReturnType<typeof create>) => {
+  const t = byClass(r, "chat-rail-card-title")[0];
+  return t ? (t.children as string[]).join("") : null;
+};
 
 describe("Conversation rail", () => {
-  test("one button per user turn", () => {
+  test("one strip button with a tick per user turn", () => {
     const r = log([user("u1"), reply("a1"), user("u2"), reply("a2"), user("u3")]);
-    expect(ticks(r).length).toBe(3);
-    const labels = ticks(r).map((n) => (n.props as { "aria-label"?: string })["aria-label"]);
-    expect(labels[0]).toBe("Jump to: q u1");
+    expect(strip(r).length).toBe(1);
+    expect(byClass(r, "chat-rail-tick").length).toBe(3);
+    expect(byClass(r, "chat-rail-tick")[0]!.props).toHaveProperty("aria-hidden", "true");
+    expect((strip(r)[0]!.props as Props)["aria-label"]).toBe("Jump to message: q u1");
+  });
+  test("no card until hovered or focused; the keyboard moves it", () => {
+    const r = log([user("u1"), reply("a1"), user("u2"), reply("a2"), user("u3")]);
+    expect(cardTitle(r)).toBeNull();
+    act(() => (strip(r)[0]!.props as Props).onFocus!({}));
+    expect(cardTitle(r)).toBe("q u1");
+    keyDown(r, "ArrowDown");
+    expect(cardTitle(r)).toBe("q u2");
+    keyDown(r, "End");
+    expect(cardTitle(r)).toBe("q u3");
+    keyDown(r, "ArrowDown");
+    expect(cardTitle(r)).toBe("q u3");
+    keyDown(r, "Home");
+    keyDown(r, "ArrowUp");
+    expect(cardTitle(r)).toBe("q u1");
+    act(() => (strip(r)[0]!.props as Props).onBlur!({}));
+    expect(cardTitle(r)).toBeNull();
+  });
+  test("the card snippet is the last reply of that turn", () => {
+    const r = log([user("u1"), reply("a1"), reply("a1b"), user("u2")]);
+    act(() => (strip(r)[0]!.props as Props).onFocus!({}));
+    const sn = byClass(r, "chat-rail-card-snippet")[0]!;
+    expect((sn.children as string[]).join("")).toBe("answer a1b");
+  });
+  test("previous / next chevrons are labelled buttons", () => {
+    const r = log([user("u1"), reply("a1"), user("u2")]);
+    const labels = byClass(r, "chat-rail-navbtn").map((n) => (n.props as { "aria-label"?: string })["aria-label"]);
+    expect(labels).toEqual(["Previous turn", "Next turn"]);
   });
   test("none for a single user turn", () => {
-    expect(ticks(log([user("u1"), reply("a1")])).length).toBe(0);
+    expect(strip(log([user("u1"), reply("a1")])).length).toBe(0);
   });
   test("none while history loads", () => {
-    expect(ticks(log([user("u1"), user("u2")], { historyLoading: true })).length).toBe(0);
+    expect(strip(log([user("u1"), user("u2")], { historyLoading: true })).length).toBe(0);
   });
-  test("the log wrap carries has-rail only while ticks render", () => {
+  test("the log wrap carries has-rail only while the rail renders", () => {
     expect(byClass(log([user("u1"), reply("a1"), user("u2")]), "chat-logwrap")[0]!.props).toHaveProperty("className", "chat-logwrap has-rail");
     expect(byClass(log([user("u1"), reply("a1")]), "has-rail").length).toBe(0);
     expect(byClass(log([user("u1"), user("u2")], { historyLoading: true }), "has-rail").length).toBe(0);
