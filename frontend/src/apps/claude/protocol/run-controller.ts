@@ -1373,9 +1373,20 @@ export function createChatController(deps: ControllerDeps): ChatController {
       t.role === "error" &&
       (i < lastUser ? !opts.limitOnly || isPlanLimit(t) : i < lastReply && isPlanLimit(t));
     const gone = state.turns.filter((t, i): t is ErrorTurn => goes(t, i));
-    if (!gone.length) return;
-    const turns = state.turns.filter((t, i) => !goes(t, i));
     const card = state.trouble;
+    // THE LIMIT CARD CAN OUTLIVE ITS ROW. A re-attach strips the rows under
+    // the last user line before it re-streams the turn (`stripAfterLastUser`)
+    // and the limit row goes with them — the card does not. With no error
+    // row left there is nothing above for the rule to find, so a reply that
+    // is on screen retires the plan-limit card (and its comeback) directly.
+    const orphanLimitCard =
+      !gone.length &&
+      lastReply >= 0 &&
+      !!card &&
+      isPlanLimit({ text: card.message, quota: card.quota }) &&
+      !state.turns.some((t) => t.role === "error");
+    if (!gone.length && !orphanLimitCard) return;
+    const turns = state.turns.filter((t, i) => !goes(t, i));
     // The card is the NEWEST error row's (`ui/Transcript.lastErrorKey`). A
     // retired plan-limit card goes with its row even when an older failure of
     // another kind is still on the log above it; any other card stays with
@@ -1392,6 +1403,10 @@ export function createChatController(deps: ControllerDeps): ChatController {
       gone.some((t) => isPlanLimit(t)) ||
       (!cardStays && !!card && isPlanLimit({ text: card.message, quota: card.quota }));
     if (!hadLimit) return;
+    // THAT LIMIT EPISODE IS OVER, so the once-per-run guard lets go: the same
+    // host can hit the limit again on its next request, and that hit needs
+    // its own card and its own comeback (`scheduleComeback`).
+    scheduledRuns.clear();
     // AND EVERY COMEBACK BOOKED ON THIS SESSION. The scheduled "Your usage
     // limit has reset. Continue…" is for a chat that is still stuck; fired
     // into one that has already gone on it is a stray prompt that redoes

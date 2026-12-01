@@ -133,6 +133,8 @@ def test_a_limit_hit_reports_rejected_beside_the_error(agent, run_dir):
     # CLI 2.1.322, verbatim: the window is named, and "session" became "5-hour".
     "You've hit your 5-hour limit · resets 8:30pm (America/New_York)",
     "You've hit your weekly limit · resets Tue 3:11pm",
+    # A per-model window: the name carries a period.
+    "You've hit your Sonnet 4.5 limit · resets 3pm",
 ])
 def test_the_limit_is_the_limit_whatever_window_the_cli_names(agent, run_dir, text):
     """The two old names alone left the new sentence unrewritten, and every
@@ -166,6 +168,26 @@ def test_a_reply_after_the_failed_result_ends_the_failure(agent, run_dir):
     said = " ".join(seg.get("text", "") for seg in data["segments"])
     assert "The data is complete." in said
     assert "session limit" not in said
+
+
+def test_a_main_thread_reply_with_an_empty_parent_ends_the_failure_too(agent, run_dir):
+    """`""` is the main thread as much as `None` is (the stream writes both)."""
+    rows = _limit_hit() + [
+        _reply_row("The data is complete.", parent_tool_use_id=""),
+        {"type": "result", "subtype": "success", "is_error": False,
+         "result": "The data is complete.", "session_id": "s"}]
+    assert _poll(agent, run_dir, rows)["error"] == ""
+
+
+def test_a_woken_reply_that_dies_is_not_a_clean_turn(agent, run_dir):
+    """The reply after the failed result has no `result` of its own yet: a
+    process gone before writing one is an abnormal exit, and the FAILED result
+    above it must not close the turn as if it had finished."""
+    data = _poll(agent, run_dir, _limit_hit() + [_reply_row("The data is")],
+                 alive=False)
+    assert data["done"] is True
+    assert "exited" in data["error"]
+    assert "usage limit" not in data["error"]
 
 
 @pytest.mark.parametrize("after", [

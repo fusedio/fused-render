@@ -10253,8 +10253,9 @@ def _account_error(error: str, backend: str = "") -> str:
 # session limit" became "You've hit your 5-hour limit" (CLI 2.1.3xx), and the
 # same sentence is built for the weekly and per-model windows ("You've hit
 # your ${name}"). Matching the two old names alone filed every new one under
-# "Something went wrong". So the SENTENCE is matched, whatever it names.
-_HIT_LIMIT_RE = re.compile(r"hit your\b[^.\n]{0,40}\blimit")
+# "Something went wrong". So the SENTENCE is matched, whatever it names — a
+# name with a period in it ("Sonnet 4.5 limit") included.
+_HIT_LIMIT_RE = re.compile(r"hit your\b[^\n]{0,40}?\blimit")
 
 
 def _is_limit_error(text: str) -> bool:
@@ -13308,10 +13309,14 @@ def _poll(run_id: str, file: str = "", app_reads: bool = False,
             # dropped the woken reply and printed the limit a second time.
             # Only this conversation's own real reply clears it — not the
             # CLI's failure sentence, not a subagent's row.
-            if (error and saw_result and row.get("parent_tool_use_id") is None
+            if (error and saw_result and not row.get("parent_tool_use_id")
                     and not _is_api_error_stream_row(row)):
                 error = ""
                 gave_up = None
+                # …and the reply now in flight has no `result` of its own
+                # yet: a process that dies before writing one is an abnormal
+                # exit, not a clean turn closed by the FAILED result above.
+                saw_result = False
             skills += _skill_calls(row)
             # THE WINDOW AS OF THIS MESSAGE. Same filter and same shape as the
             # transcript walk uses (`_context_usage`), because it is the same

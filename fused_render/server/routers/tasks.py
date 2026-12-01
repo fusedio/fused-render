@@ -448,7 +448,7 @@ _LIMIT_HINTS = ("usage limit", "session limit")
 # …and the sentence the CLI builds around whichever window it hit ("You've hit
 # your 5-hour limit", "…weekly limit"): the name changes, the sentence does
 # not. The same test as agent.py `_HIT_LIMIT_RE`.
-_HIT_LIMIT_RE = re.compile(r"hit your\b[^.\n]{0,40}\blimit")
+_HIT_LIMIT_RE = re.compile(r"hit your\b[^\n]{0,40}?\blimit")
 _ASSISTANT_HINTS = ('"type":"assistant"', '"type": "assistant"')
 _TEXT_HINTS = ('"type":"text"', '"type": "text"')
 _USER_HINTS = ('"type":"user"', '"type": "user"')

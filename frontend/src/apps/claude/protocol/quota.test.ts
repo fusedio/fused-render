@@ -104,6 +104,7 @@ describe("isPlanLimitText", () => {
     expect(isPlanLimitText("You've hit your session limit · resets 12:30am")).toBe(true);
     expect(isPlanLimitText("You've hit your 5-hour limit · resets 8:30pm (America/New_York)")).toBe(true);
     expect(isPlanLimitText("You've hit your weekly limit · resets Tue 3:11pm")).toBe(true);
+    expect(isPlanLimitText("You've hit your Sonnet 4.5 limit · resets 3pm")).toBe(true);
     expect(isPlanLimitText("Claude usage limit reached")).toBe(true);
   });
 

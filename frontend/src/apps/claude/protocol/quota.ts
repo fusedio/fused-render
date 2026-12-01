@@ -37,7 +37,7 @@ export function limitHit(quota: Quota | null | undefined): quota is Quota {
  * weekly and per-model ones). The sentence is matched, whatever it names; the
  * same pattern as agent.py `_HIT_LIMIT_RE`.
  */
-const HIT_LIMIT = /hit your\b[^.\n]{0,40}\blimit/;
+const HIT_LIMIT = /hit your\b[^\n]{0,40}?\blimit/;
 
 /**
  * Is this failure text the PLAN'S usage limit — the clock, not a break? The
