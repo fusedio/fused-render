@@ -59,6 +59,7 @@ test("a usage limit is its own case, because nothing is broken", () => {
   expect(troubleKind("You've hit your Sonnet 4.5 limit · resets 3pm")).toBe("limit");
   // Only the CLI's own sentence: another product's limit is not Claude's plan.
   expect(troubleKind("Upload failed: you've hit your file size limit")).toBe("raw");
+  expect(troubleKind("You've hit your file size limit")).toBe("raw");
 });
 
 test("a failure SHAPE about something else is not about Claude", () => {

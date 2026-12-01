@@ -82,9 +82,11 @@ const NAMED: [TroubleKind, RegExp][] = [
   ["login", /please run \/login|invalid api key|oauth session expired|login reached its time limit/i],
   // "You've hit your … limit": the CLI names the window it hit ("5-hour
   // limit", "weekly limit", "Sonnet 4.5 limit"), and the name changes between
-  // releases. Only as the message's OPENING words — the CLI's whole sentence —
-  // so "Upload failed: you've hit your file size limit" stays what it was.
-  ["limit", /usage limit|session limit|^\s*you['’]ve hit your\b[^\n]{0,40}?\blimit/i],
+  // releases. Only the CLI's whole sentence — the opening words AND its
+  // "· resets" clause — so another product's "you've hit your file size
+  // limit" stays what it was. (The server rewrites the sentence into "usage
+  // limit" words before it gets here; this is for a row that arrives raw.)
+  ["limit", /usage limit|session limit|^\s*you['’]ve hit your\b[^\n]{0,40}?\blimit\s*·\s*resets/i],
   ["notfound", /claude code isn'?t installed|claude cli not found|claude not found/i],
 ];
 
