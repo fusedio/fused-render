@@ -1,10 +1,18 @@
-// Turns inline `code` that names a real file into a click target for the
-// preview overlay. Runs once per FINAL markdown render, beside
+// Turns local paths in a Claude reply (inline `code` and bare prose) into click
+// targets for the preview overlay. Runs once per FINAL markdown render, beside
 // `enhanceCodeBlocks`; never on the streaming path.
 //
-// A guess (`pathCandidate`) is only a candidate: it is marked once a stat says
-// the resolved path exists AS A FILE, so `foo.bar` or `a/b` in prose stays
-// plain text. Fenced code (inside `pre`) is never touched.
+// An ABSOLUTE path (`/x/y`, or `~/x/y` once the home is known, at least two
+// segments) is linked at once, synchronously, whether or not the file exists
+// yet: a path to a file written moments later in the same turn would otherwise
+// stay plain text forever. A background stat then UNLINKS it again if it turns
+// out to be a directory (a folder is never a preview target); a missing path
+// stays linked (the preview shows its not-found state).
+//
+// A relative inline-code guess (`pathCandidate`: `ui/Foo.tsx`, `foo.bar`) is
+// only a candidate: it is marked once a stat says the path resolved against the
+// cwd exists AS A FILE, so such words in prose stay plain text. Fenced code
+// (inside `pre`) is never touched.
 //
 // The same pass marks `s3://` addresses (inline code, bare in prose, and a
 // markdown link whose href is one) that the local bucket indexes hold — same
@@ -39,8 +47,9 @@ export function linkifyEnabled(o: { links: boolean; enhance: boolean; hasOpener:
 export interface LinkTarget {
   textContent: string | null;
   closest(selector: string): unknown;
-  classList: { add(cls: string): void };
+  classList: { add(cls: string): void; remove(cls: string): void };
   setAttribute(name: string, value: string): void;
+  removeAttribute(name: string): void;
   /** Read only for `a[href]` (a markdown link to an S3 address). */
   getAttribute?(name: string): string | null;
 }
@@ -54,6 +63,7 @@ export interface ProseParent {
 }
 export interface ProseSpan {
   className: string;
+  parentNode: ProseParent | null;
   setAttribute(name: string, value: string): void;
   appendChild(child: unknown): unknown;
 }
@@ -104,35 +114,82 @@ interface ProseHit {
   start: number;
   end: number;
   attrs: Record<string, string>;
+  /** The absolute local path (not set for an S3 hit). */
+  abs?: string;
 }
 
-const NEG_TTL_MS = 10_000;
-const seen = new Map<string, { at: number; ok: Promise<boolean> }>();
+/** What a stat says: a file, a directory, or nothing (missing / unreadable). */
+export type PathKind = "file" | "dir" | "missing";
 
-/** Stat → "exists and is a file", shared across messages so a re-render (or a
- *  path repeated down the transcript) costs one request. A miss is retried
- *  after a few seconds: the file may be written later in the same turn. */
-export function statIsFile(path: string): Promise<boolean> {
+const NEG_TTL_MS = 10_000;
+const seen = new Map<string, { at: number; kind: Promise<PathKind> }>();
+
+/** Stat → what the path is, shared across messages so a re-render (or a path
+ *  repeated down the transcript) costs one request. A miss is retried after a
+ *  few seconds: the file may be written later in the same turn. */
+export function statKind(path: string): Promise<PathKind> {
   const hit = seen.get(path);
   const now = Date.now();
   if (hit) {
     // Positives are kept; negatives expire.
-    return hit.ok.then((ok) => {
-      if (ok || now - hit.at < NEG_TTL_MS) return ok;
+    return hit.kind.then((kind) => {
+      if (kind !== "missing" || now - hit.at < NEG_TTL_MS) return kind;
       seen.delete(path);
-      return statIsFile(path);
+      return statKind(path);
     });
   }
-  const ok = statPath(path).then(
-    (r) => !r.is_dir,
-    () => false,
+  const kind = statPath(path).then(
+    (r): PathKind => (r.is_dir ? "dir" : "file"),
+    (): PathKind => "missing",
   );
-  seen.set(path, { at: now, ok });
-  return ok;
+  seen.set(path, { at: now, kind });
+  return kind;
 }
 
 function remoteAttrs(hit: RemoteLinkHit): Record<string, string> {
   return hit.isDir ? { [REMOTE_LINK_ATTR]: hit.url, [REMOTE_LINK_DIR_ATTR]: "1" } : { [REMOTE_LINK_ATTR]: hit.url };
+}
+
+function unmarkTarget(el: LinkTarget): void {
+  el.classList.remove(PATH_LINK_CLASS);
+  for (const a of ["role", "tabindex", "data-path"]) el.removeAttribute(a);
+}
+
+/** An absolute path (`/x/y`, `~/x/y`) with at least two segments: linked at once. */
+function isEagerPath(p: string): boolean {
+  const body = p.startsWith("/") ? p.slice(1) : p.startsWith("~/") ? p.slice(2) : null;
+  return body !== null && body.includes("/");
+}
+
+/** Wrap each hit in a link span, per text node, last match first so earlier
+ *  offsets stay valid. A local path inside a longer S3 match (or the reverse)
+ *  is dropped: the earlier, longer one wins. Returns the spans made. */
+function wrapProse(hits: ProseHit[]): { hit: ProseHit; span: ProseSpan; mid: ProseText }[] {
+  const out: { hit: ProseHit; span: ProseSpan; mid: ProseText }[] = [];
+  const byNode = new Map<ProseText, ProseHit[]>();
+  for (const h of hits) byNode.set(h.node, [...(byNode.get(h.node) ?? []), h]);
+  for (const [node, all] of byNode) {
+    const kept: ProseHit[] = [];
+    for (const h of all.sort((a, b) => a.start - b.start || b.end - a.end)) {
+      if (!kept.length || h.start >= kept[kept.length - 1]!.end) kept.push(h);
+    }
+    for (const h of kept.reverse()) {
+      const parent = node.parentNode;
+      const doc = parent?.ownerDocument;
+      if (!parent || !doc || h.end > node.data.length) continue;
+      const mid = node.splitText(h.start);
+      mid.splitText(h.end - h.start);
+      const span = doc.createElement("span");
+      span.className = PATH_LINK_CLASS;
+      span.setAttribute("role", "button");
+      span.setAttribute("tabindex", "0");
+      for (const [k, v] of Object.entries(h.attrs)) span.setAttribute(k, v);
+      parent.replaceChild(span, mid);
+      span.appendChild(mid);
+      out.push({ hit: h, span, mid });
+    }
+  }
+  return out;
 }
 
 function markTarget(el: LinkTarget, attrs: Record<string, string>): void {
@@ -148,7 +205,7 @@ export async function linkifyPaths(
     cwd?: string | null;
     /** The user's home folder, for `~/x`. Unknown: such a path is not linked. */
     home?: string | null;
-    stat?: (path: string) => Promise<boolean>;
+    stat?: (path: string) => Promise<PathKind>;
     /** False: local paths are left alone (no opener for them here). */
     local?: boolean;
     /** The S3 existence check; false skips S3 addresses. */
@@ -157,11 +214,14 @@ export async function linkifyPaths(
     live?: () => boolean;
   } = {},
 ): Promise<number> {
-  const stat = opts.stat ?? statIsFile;
+  const stat = opts.stat ?? statKind;
   const local = opts.local !== false;
   const remote = opts.remote === false ? null : (opts.remote ?? remoteLinkHit);
+  // Relative inline-code guesses, marked only once a stat says "file".
   const byPath = new Map<string, LinkTarget[]>();
-  const proseByPath = new Map<string, Omit<ProseHit, "attrs">[]>();
+  // Absolute paths, linked at once: inline code, and prose matches.
+  const eagerCodes = new Map<string, LinkTarget[]>();
+  const proseByPath = new Map<string, ProseHit[]>();
   // Distinct admitted paths (code + prose), so one in both counts once toward the cap.
   const admitted = new Set<string>();
   // S3: inline code and markdown links by address; prose matches with their
@@ -190,10 +250,11 @@ export async function linkifyPaths(
     if (!cand) continue;
     if (cand.path.startsWith("~/") && !opts.home) continue;
     const abs = resolveAgainst(cand.path, opts.cwd, opts.home);
-    const list = byPath.get(abs);
+    const target = isEagerPath(cand.path) ? eagerCodes : byPath;
+    const list = target.get(abs);
     if (list) list.push(el);
-    else if (byPath.size < PATH_LINK_MAX) {
-      byPath.set(abs, [el]);
+    else if (admitted.has(abs) || admitted.size < PATH_LINK_MAX) {
+      target.set(abs, [el]);
       admitted.add(abs);
     }
   }
@@ -224,7 +285,7 @@ export async function linkifyPaths(
       for (const m of prosePathMatches(node.data)) {
         if (m.path.startsWith("~/") && !opts.home) continue;
         const abs = resolveAgainst(m.path, opts.cwd, opts.home);
-        const hit = { node, start: m.start, end: m.end, abs };
+        const hit: ProseHit = { node, start: m.start, end: m.end, attrs: { "data-path": abs }, abs };
         const list = proseByPath.get(abs);
         if (list) list.push(hit);
         else if (admitted.has(abs) || admitted.size < PATH_LINK_MAX) {
@@ -244,8 +305,37 @@ export async function linkifyPaths(
     }
   }
   let marked = 0;
+  // A relative guess that resolves to an absolute path also written absolutely
+  // is linked at once like it: one mark, one stat.
+  for (const [abs, els] of byPath) {
+    const eager = eagerCodes.get(abs);
+    if (!eager) continue;
+    eager.push(...els);
+    byPath.delete(abs);
+  }
+  // Marks made before any await, each with the way back out if a stat says the
+  // path is a directory.
+  const undo = new Map<string, (() => void)[]>();
+  const onUndo = (abs: string, fn: () => void) => undo.set(abs, [...(undo.get(abs) ?? []), fn]);
+  for (const [abs, els] of eagerCodes) {
+    for (const el of els) {
+      markTarget(el, { "data-path": abs });
+      marked += 1;
+      onUndo(abs, () => unmarkTarget(el));
+    }
+  }
+  // Prose: a node that also holds an S3 match is wrapped after the S3 checks
+  // (both address it by offset); every other node is wrapped now.
+  const remoteNodes = new Set(remoteProse.map((g) => g.node));
+  const proseHits = Array.from(proseByPath.values()).flat();
+  for (const w of wrapProse(proseHits.filter((h) => !remoteNodes.has(h.node)))) {
+    marked += 1;
+    onUndo(w.hit.abs!, () => w.span.parentNode?.replaceChild(w.mid, w.span));
+  }
+  const deferredProse = proseHits.filter((h) => remoteNodes.has(h.node));
   const confirmed: ProseHit[] = [];
-  const unique = new Set([...byPath.keys(), ...proseByPath.keys()]);
+  const dirs = new Set<string>();
+  const unique = new Set([...byPath.keys(), ...undo.keys(), ...deferredProse.map((h) => h.abs!)]);
   const remoteUrls = new Set([
     ...remoteCodes.keys(),
     ...remoteAnchors.flatMap((a) => a.urls),
@@ -254,9 +344,18 @@ export async function linkifyPaths(
   const remoteHits = new Map<string, RemoteLinkHit>();
   await Promise.all([
     ...Array.from(unique, async (abs) => {
-      if (!(await stat(abs))) return;
+      const kind = await stat(abs);
       if (opts.live && !opts.live()) return;
-      for (const h of proseByPath.get(abs) ?? []) confirmed.push({ ...h, attrs: { "data-path": abs } });
+      if (kind === "dir") {
+        dirs.add(abs);
+        for (const fn of undo.get(abs) ?? []) {
+          fn();
+          marked -= 1;
+        }
+        return;
+      }
+      // Eager paths are already linked, found or not; only a guess needs the file.
+      if (kind !== "file" || undo.has(abs)) return;
       for (const el of byPath.get(abs) ?? []) {
         markTarget(el, { "data-path": abs });
         marked += 1;
@@ -268,6 +367,7 @@ export async function linkifyPaths(
     }),
   ]);
   if (opts.live && !opts.live()) return marked;
+  for (const h of deferredProse) if (!dirs.has(h.abs!)) confirmed.push(h);
   for (const [url, els] of remoteCodes) {
     const hit = remoteHits.get(url);
     if (!hit) continue;
@@ -288,31 +388,6 @@ export async function linkifyPaths(
     const best = g.candidates.find((c) => remoteHits.has(c.url));
     if (best) confirmed.push({ node: g.node, start: g.start, end: best.end, attrs: remoteAttrs(remoteHits.get(best.url)!) });
   }
-  // Wrap per text node, last match first, so earlier offsets stay valid. A
-  // local path inside a longer S3 match (or the reverse) is dropped: the
-  // earlier, longer one wins.
-  const byNode = new Map<ProseText, ProseHit[]>();
-  for (const h of confirmed) byNode.set(h.node, [...(byNode.get(h.node) ?? []), h]);
-  for (const [node, all] of byNode) {
-    const kept: ProseHit[] = [];
-    for (const h of all.sort((a, b) => a.start - b.start || b.end - a.end)) {
-      if (!kept.length || h.start >= kept[kept.length - 1]!.end) kept.push(h);
-    }
-    for (const h of kept.reverse()) {
-      const parent = node.parentNode;
-      const doc = parent?.ownerDocument;
-      if (!parent || !doc || h.end > node.data.length) continue;
-      const mid = node.splitText(h.start);
-      mid.splitText(h.end - h.start);
-      const span = doc.createElement("span");
-      span.className = PATH_LINK_CLASS;
-      span.setAttribute("role", "button");
-      span.setAttribute("tabindex", "0");
-      for (const [k, v] of Object.entries(h.attrs)) span.setAttribute(k, v);
-      parent.replaceChild(span, mid);
-      span.appendChild(mid);
-      marked += 1;
-    }
-  }
+  marked += wrapProse(confirmed).length;
   return marked;
 }
