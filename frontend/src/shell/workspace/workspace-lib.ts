@@ -1053,7 +1053,7 @@ export function oneOwnTabEach(parsed: ParsedHost): ParsedHost & { kept: number[]
  * must go to — the entry's own (`adopted`), by the open rules, when it names a
  * bot or sub-page the tab is not on — else null: a bare `bots` keeps the bot
  * the tab is on, and a Tasks entry keeps the live Tasks tab as it stands
- * (D1552).
+ * (D1553).
  */
 export function legacyBotsDestination(live: string, adopted: string): string | null {
   if (!isBotsUrl(adopted) || !isBotsUrl(live)) return null;

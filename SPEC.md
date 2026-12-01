@@ -13529,8 +13529,8 @@ nothing here exists and nothing changes.
   `mode:<mode>:<file>[:<rev>]` (`rev` the git snapshot the tab shows, drawn
   with `_snapshot`; absent = live). Absent or junk = the panel is closed —
   an old `git:<path>` (the panel's Git, gone, D1549) is junk. An old
-  `tasks…` (the panel's Tasks, gone, D1552) comes up as a Tasks tab (WS-49),
-  and an old `bots` / `bots:<url>` (the panel's Bots, gone, D1553) as the
+  `tasks…` (the panel's Tasks, gone, D1553) comes up as a Tasks tab (WS-49),
+  and an old `bots` / `bots:<url>` (the panel's Bots, gone, D1554) as the
   Bots tab on that address (WS-50).
 - **WS-15 Where a URL opens.** Every in-app hop in a host (the sidebar, a
   notification, a card's Open) and every hop a frame would make is classified
@@ -13720,7 +13720,7 @@ nothing here exists and nothing changes.
   result, or a folder in the listing, opens in the card, and Back walks it.
   Its Open loads the view the card is on in the tab by WS-5 (Home with the
   query while results show); Shift+Open, in a new tab.
-- **WS-32 Retired** (D1553): Bots was a kept panel view; it is a tab now
+- **WS-32 Retired** (D1554): Bots was a kept panel view; it is a tab now
   (WS-50), kept as every tab's frame is (WS-3).
 - **WS-33 The panel's chat is open.** While it shows, its task counts as
   open (marked read as replies land, no "finished" notice), as a held card's
@@ -14034,7 +14034,7 @@ nothing here exists and nothing changes.
   gets the width it reserved; ⌘L still opens the path. Outside a frame
   nothing changes.
 - **WS-49 Tasks is a tab; its chats are the panel's; its dialogs are the
-  window's** (D1552; owner, 2026-12-01: "the list will be there, but the
+  window's** (D1553; owner, 2026-12-01: "the list will be there, but the
   chat that it opens will be on the right side"). Tabs mode only; off,
   nothing here applies. *A tab of its own.* `/tasks…` is a page on the left
   (WS-15). Every open of it — the sidebar, a frame's hop, the rail card's
@@ -14074,7 +14074,7 @@ nothing here exists and nothing changes.
   with it; the form stays. The host's form goes on its own only when the
   schedule never loaded. The tab never also draws its own; one that cannot
   reach a host draws its own, as before.
-- **WS-50 Bots is a tab; the rail and the panel have none of it** (D1553;
+- **WS-50 Bots is a tab; the rail and the panel have none of it** (D1554;
   owner, 2026-12-01: "Bots page entirely will be on the left side … on the
   right rail remove the bots icon … the right panel will only open Claude
   chats"). Tabs mode only; off, nothing here applies. *One tab.* `/bots…`
