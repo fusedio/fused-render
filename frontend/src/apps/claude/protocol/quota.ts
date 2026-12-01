@@ -32,6 +32,14 @@ export function limitHit(quota: Quota | null | undefined): quota is Quota {
 }
 
 /**
+ * "You've hit your 5-hour limit" — the CLI builds one sentence around whichever
+ * window was hit, and the window's name changes (session → 5-hour, and the
+ * weekly and per-model ones). The sentence is matched, whatever it names; the
+ * same pattern as agent.py `_HIT_LIMIT_RE`.
+ */
+const HIT_LIMIT = /hit your\b[^.\n]{0,40}\blimit/;
+
+/**
  * Is this failure text the PLAN'S usage limit — the clock, not a break? The
  * same two substrings agent.py `_account_error` / `_is_limit_error` match on,
  * so the live chat and a restored transcript retire the same rows. Narrower
@@ -40,7 +48,7 @@ export function limitHit(quota: Quota | null | undefined): quota is Quota {
  */
 export function isPlanLimitText(text: string | null | undefined): boolean {
   const low = (text || "").toLowerCase();
-  return low.includes("usage limit") || low.includes("session limit");
+  return low.includes("usage limit") || low.includes("session limit") || HIT_LIMIT.test(low);
 }
 
 /** The ISO instant the comeback is due. */

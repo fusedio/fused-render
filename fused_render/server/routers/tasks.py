@@ -445,6 +445,10 @@ _API_ERROR_HINTS = ('"isApiErrorMessage":true', '"isApiErrorMessage": true')
 # the run is waiting on a clock. Matched by substring on the same screened line,
 # lowercased, for the same reason every other hint here is — see `_reply_fate`.
 _LIMIT_HINTS = ("usage limit", "session limit")
+# …and the sentence the CLI builds around whichever window it hit ("You've hit
+# your 5-hour limit", "…weekly limit"): the name changes, the sentence does
+# not. The same test as agent.py `_HIT_LIMIT_RE`.
+_HIT_LIMIT_RE = re.compile(r"hit your\b[^.\n]{0,40}\blimit")
 _ASSISTANT_HINTS = ('"type":"assistant"', '"type": "assistant"')
 _TEXT_HINTS = ('"type":"text"', '"type": "text"')
 _USER_HINTS = ('"type":"user"', '"type": "user"')
@@ -495,7 +499,8 @@ def _limit_hit(line: str) -> bool:
     Asked only of a line `_reply_fate` has already called an error, so the test
     is just which KIND. See `_LIMIT_HINTS` for why it is a substring."""
     text = line.lower()
-    return any(hint in text for hint in _LIMIT_HINTS)
+    return (any(hint in text for hint in _LIMIT_HINTS)
+            or bool(_HIT_LIMIT_RE.search(text)))
 
 
 def _mark_fate(prompts: list[dict], fate: bool, line: str = "") -> None:

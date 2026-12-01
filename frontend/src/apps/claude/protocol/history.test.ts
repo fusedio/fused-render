@@ -109,6 +109,21 @@ describe("historyToTurns", () => {
     expect(typeof (turns[1] as { kind: string }).kind).toBe("string");
   });
 
+  test("a rejected plan window restores as the limit, whatever the sentence says", () => {
+    const turns = historyToTurns({
+      turns: [
+        { role: "user", text: "go", uuid: "u1" },
+        {
+          role: "error",
+          text: "API Error: 429",
+          quota: { status: "rejected", type: "five_hour", resets_at: 1789066800, utilization: null, windows: {} },
+        },
+      ],
+      transcript: stat,
+    });
+    expect((turns[1] as { kind: string }).kind).toBe("limit");
+  });
+
   test("an error turn does not swallow the reply before it", () => {
     const turns = historyToTurns({
       turns: [

@@ -1357,11 +1357,21 @@ export function createChatController(deps: ControllerDeps): ChatController {
    *  still sat above it the whole turn. Mirrors agent.py `_drop_resolved_errors`. */
   const retireErrors = (opts: { limitOnly?: boolean } = {}) => {
     let lastUser = -1;
+    let lastReply = -1;
     state.turns.forEach((t, i) => {
       if (t.role === "user") lastUser = i;
+      else if (t.role === "assistant") lastReply = i;
     });
+    // A PLAN-LIMIT ROW ALSO GOES WHEN A REPLY SITS BELOW IT WITH NO USER
+    // BUBBLE BETWEEN. A chat that continues by itself — a background job
+    // waking the model once the window reopens — opens a reply with nothing
+    // typed, so "above the last user bubble" never became true and the limit
+    // row, its card and the booked comeback all outlived the answer that
+    // proved the limit over. A reply BELOW the row is that proof either way;
+    // a limit row at the tail (the turn that just died on it) has none.
     const goes = (t: Turn, i: number): boolean =>
-      t.role === "error" && i < lastUser && (!opts.limitOnly || isPlanLimit(t));
+      t.role === "error" &&
+      (i < lastUser ? !opts.limitOnly || isPlanLimit(t) : i < lastReply && isPlanLimit(t));
     const gone = state.turns.filter((t, i): t is ErrorTurn => goes(t, i));
     if (!gone.length) return;
     const turns = state.turns.filter((t, i) => !goes(t, i));
@@ -1396,6 +1406,11 @@ export function createChatController(deps: ControllerDeps): ChatController {
       retiredAt.set(sid, generation);
       void cancelComebacks(sid, generation);
     }
+    // THE PAUSE IS OVER, and every surface that said "paused" re-reads on this
+    // (`useLimitWord`, the task rows). Rung here as well as after a cancel:
+    // the server may already have called the comeback off itself, and then
+    // the cancel finds nothing and announces nothing.
+    announceTasksChanged();
   };
 
   /** Cancel every pending comeback the server held for `sid` AT THE RETIRE,
@@ -1462,7 +1477,16 @@ export function createChatController(deps: ControllerDeps): ChatController {
     const sessionId = state.sessionId;
     if (!FILE || !sessionId) return false;
     scheduledRuns.add(runId);
-    const trouble: Trouble = { ...troubleFromMessage(error, false, undefined, curBackend()), quota };
+    // THE KIND IS THE WINDOW'S, NOT THE SENTENCE'S: the caller only gets here
+    // on a rejected plan window (`limitHit`), and the CLI rewords the sentence
+    // between releases ("session limit" → "5-hour limit") — classified by its
+    // words alone the card read "Something went wrong" over a chat that was
+    // only waiting for a clock.
+    const trouble: Trouble = {
+      ...troubleFromMessage(error, false, undefined, curBackend()),
+      kind: "limit",
+      quota,
+    };
     reportTrouble(trouble);
     const post = deps.schedule ?? scheduleMessage;
     const retiredMark = retiredAt.get(sessionId) ?? 0;

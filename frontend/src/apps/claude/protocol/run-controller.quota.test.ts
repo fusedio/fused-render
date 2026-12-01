@@ -587,3 +587,62 @@ describe("a tool-only reply", () => {
     expect(listed).toBe(0);
   });
 });
+
+describe("the CLI's newer wording, and a chat that continues by itself", () => {
+  const FIVE_HOUR = "You've hit your 5-hour limit · resets 8:30pm (America/New_York)";
+
+  test("the card is the limit card on a rejected window, whatever the sentence names", async () => {
+    // "5-hour limit" matched neither old name, so the card read "Something
+    // went wrong" over a chat that was only waiting for a clock.
+    const c = make(
+      {
+        start: () => ({ run_id: "r1" }),
+        poll: () => poll({ done: true, error: FIVE_HOUR, quota: rejected() }),
+      },
+      () => Promise.resolve({ entry: { id: "e1" } }),
+    );
+    await c.sendMessage("build the map");
+    await flush();
+    const state = c.getState();
+    expect(state.trouble?.kind).toBe("limit");
+    expect(state.turns.find((t) => t.role === "error")).toMatchObject({ kind: "limit" });
+  });
+
+  test("a reply with no new message above it retires the limit row, its card and the comeback", async () => {
+    // A background job wakes the model once the window reopens: the same run
+    // streams a reply and nobody typed anything. "Above the last user bubble"
+    // never became true, so the row, the card and the booked comeback all
+    // outlived the answer that proved the limit over.
+    let woke = false;
+    let polls = 0;
+    const cancelled: string[] = [];
+    const c = make(
+      {
+        start: () => ({ run_id: "r1" }),
+        poll: () =>
+          woke
+            ? poll({ done: polls++ > 0, text: "The data is complete." })
+            : poll({ done: true, error: FIVE_HOUR, quota: rejected() }),
+      },
+      () => Promise.resolve({ entry: { id: "e1" } }),
+      (id) => {
+        cancelled.push(id);
+        return Promise.resolve({});
+      },
+      () =>
+        Promise.resolve({
+          entries: [{ id: "e1", session_id: "s1", message: CONTINUE_PROMPT, state: "pending" }],
+        }),
+    );
+    await c.sendMessage("build the map");
+    await flush();
+    expect(c.getState().turns.map((t) => t.role)).toEqual(["user", "error", "note"]);
+    woke = true;
+    await c.resumeRun("r1");
+    await flush();
+    const state = c.getState();
+    expect(state.turns.map((t) => t.role)).toEqual(["user", "note", "assistant"]);
+    expect(state.trouble).toBeNull();
+    expect(cancelled).toEqual(["e1"]);
+  });
+});

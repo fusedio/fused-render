@@ -41,6 +41,7 @@
 //     (T:18030). Optional: a payload without it simply cannot be anchored to.
 import { getJson } from "@platform/lib/api";
 import type { Turn } from "./controller-api";
+import { limitHit } from "./quota";
 import { troubleFromMessage } from "./trouble";
 import type { HistoryResponse, HistoryTurn, SessionRow } from "./types";
 import {
@@ -87,7 +88,9 @@ export function historyToTurns(resp: HistoryResponse): Turn[] {
         role: "error" as const,
         key: "h:" + i,
         text: t.text || "",
-        kind: troubleFromMessage(t.text || "", true, undefined, resp.backend).kind,
+        // A rejected plan window IS the limit, whatever the sentence says
+        // (a bare "API Error: 429" carries one too).
+        kind: limitHit(t.quota) ? "limit" : troubleFromMessage(t.text || "", true, undefined, resp.backend).kind,
         ...(t.quota ? { quota: t.quota } : {}),
       };
     }
