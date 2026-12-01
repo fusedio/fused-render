@@ -61,7 +61,7 @@ describe("air under the Worked-for fold", () => {
   test("a subagent card, notice row and live row get the same gap as prose", () => {
     const i = transcript.indexOf(".chat-root .exchange-fold + .seg-block");
     const sels = transcript.slice(i, transcript.indexOf("{", i));
-    expect(block(transcript, ".chat-root .exchange-fold + .seg-block")).toContain("margin-top: 0.65rem;");
+    expect(block(transcript, ".chat-root .exchange-fold + .seg-block")).toContain("margin-top: 16px;");
     expect(sels).toContain(".chat-root .exchange-fold + .agent-card-wrap");
     expect(sels).toContain(".chat-root .exchange-fold + .seg-notice");
     expect(sels).toContain(".chat-root .exchange-fold + .live-tail");
