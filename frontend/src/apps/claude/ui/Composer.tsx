@@ -216,7 +216,7 @@ export function useRowFit(
       }
     };
     run();
-    if (typeof ResizeObserver === "undefined") return;
+    if (typeof ResizeObserver === "undefined" && typeof MutationObserver === "undefined") return;
     // MEASURED OUT OF THE OBSERVER'S OWN CALLBACK. The observed box is the chat
     // COLUMN and the writes land on the row inside it, so a content-sized
     // column would make this re-enter itself — which the browser reports as
@@ -225,23 +225,35 @@ export function useRowFit(
     // nothing here (`run` is idempotent and only writes on a changed verdict)
     // and takes the write out of the callback entirely.
     let frame: number | null = null;
-    const observer = new ResizeObserver(() => {
+    const schedule = () => {
       if (frame !== null) return;
       frame =
         typeof requestAnimationFrame === "function"
           ? requestAnimationFrame(() => {
               frame = null;
               run();
+              mutationObserver?.takeRecords();
             })
           : (setTimeout(() => {
               frame = null;
               run();
+              mutationObserver?.takeRecords();
             }, 0) as unknown as number);
-    });
-    observer.observe(columnRef?.current ?? row.parentElement ?? row);
+    };
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
+    observer?.observe(columnRef?.current ?? row.parentElement ?? row);
+    // SEATS WHOSE WIDTH CHANGES INSIDE THE ROW (the background chip arriving or
+    // counting, the meter's "N% left" label) never resize the column nor touch
+    // `revision`, so the row's own content is watched too. `applyFit` rewrites
+    // option text in the row, so each run drops its own records (`takeRecords`)
+    // and cannot loop; class toggles are attributes, which are not observed.
+    const mutationObserver =
+      typeof MutationObserver === "undefined" ? null : new MutationObserver(schedule);
+    mutationObserver?.observe(row, { childList: true, subtree: true, characterData: true });
     return () => {
       if (frame !== null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame);
-      observer.disconnect();
+      observer?.disconnect();
+      mutationObserver?.disconnect();
     };
   }, [rowRef, columnRef, revision]);
 
@@ -2021,9 +2033,10 @@ export function ComposerCard({
     // appearing or leaving changes `composerRowNeed` by a whole control plus a
     // gap, which is exactly the kind of change T's MutationObserver existed to
     // catch (T:12455-12474).
-    // THE METER IS IN THE KEY BY ITS PRESENCE, and only by that: it is a fixed
-    // 24px box with nothing inside it, so the seat appearing or leaving moves
-    // `composerRowNeed` and "9%" → "100%" does not.
+    // THE METER IS IN THE KEY BY ITS PRESENCE: the seat appearing or leaving
+    // moves `composerRowNeed`. Seats whose width changes INSIDE the row — the
+    // background chip's count, the meter's "N% left" label — are caught by
+    // `useRowFit`'s MutationObserver on the row, so they need no key.
     `${controls.model}|${controls.effort}|${controls.permission}|${
       controls.ready === false ? 0 : 1
     }|${blocked ? 1 : 0}|${camera ? 1 : 0}|${ctxUsage ? 1 : 0}|${
