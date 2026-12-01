@@ -18,6 +18,7 @@ import type { RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import type { WorkbenchEnv } from "@apps/canvases/api";
 import { isAbsoluteDir, isTasksUrl, tasksPageUrl, tasksSeedKey } from "@shell/tasks-tab-lib";
 import { BOTS_PREFIX, BOTS_TITLE_MARK, botHref, isBotId } from "@apps/bots/routes";
+import { VIEW_PARAM, VIEW_PARAM_MODES } from "@apps/explorer/lib/frame-mode-url";
 
 export const HOME_URL = "/home";
 /** A NEW TAB's page (SPEC §56 WS-44): a search, until something is picked in
@@ -313,17 +314,88 @@ export function planOpen(urls: readonly string[], active: number, url: string, n
  * A TAB MOVING BY ITSELF (SPEC §56 WS-46): the strip index of ANOTHER tab that
  * already shows the page `url` names, else -1. Asked for a hop tab `self` is
  * about to make and for a location it was found on; `urls[self]` is where it
- * stood before. A change on its own page (a param, a hash) is never a move,
- * so a tab is never taken off the page it is on — nor is a switch of its own
- * mode (a listing tab's menu going to Git while another tab shows that Git
- * view: the tab switches in place, nothing else is shown).
+ * stood before. A change on its own page (a param, a hash, a mode that is not
+ * Git) is never a move, so a tab is never taken off the page it is on. A
+ * change ACROSS its Git view is (WS-25: `<p>` and `<p>?_mode=git` are two
+ * pages) — the mode menu asks first (`planModeSwitch`); this is the net under
+ * Back / Forward inside the tab.
  */
 export function tabAlreadyOn(urls: readonly string[], self: number, url: string): number {
   const own = urls[self];
   // The Bots tab going to another of its own pages is not moving either; any
   // other tab on a Bots page is the ONE Bots tab's place (`sameTab`, WS-50).
-  if (own === undefined || samePath(own, url) || (isBotsUrl(own) && isBotsUrl(url))) return -1;
+  if (own === undefined || sameTab(own, url)) return -1;
   return urls.findIndex((u, i) => i !== self && sameTab(u, url));
+}
+
+/** `url` with its `_mode` made `mode`'s ("" drops it) — `shown`, the mode
+ *  that puts it on — and its `view` dropped unless that mode reads one
+ *  (VIEW_PARAM_MODES, lib/frame-mode-url's rule). Every other segment is
+ *  kept byte for byte. */
+function withModeOf(url: string, mode: string, shown: string): string {
+  const parts = splitUrl(url);
+  const keepView = VIEW_PARAM_MODES.includes(shown);
+  const segs = querySegments(parts.query).filter((s) => {
+    const { name } = readSegment(s);
+    return name !== "_mode" && (keepView || name !== VIEW_PARAM);
+  });
+  if (mode) segs.push("_mode=" + encodeURIComponent(mode));
+  return joinUrl({ ...parts, query: segs.join("&") });
+}
+
+/**
+ * A TAB SWITCHING ITS OWN MODE ONTO A PAGE ANOTHER TAB SHOWS (SPEC §56 WS-46;
+ * D1551): asked BEFORE the switch, so the asking tab never flashes the other
+ * mode. `url` is where the switch would put tab `self` (its URL after the
+ * switch); `defaultMode` the mode an absent `_mode` means there. Null: the
+ * switch happens in place — no other tab is on that page (only a switch
+ * across the Git view can find one, `samePage`). Else the tab to show
+ * (`index`) and, when it shows another non-Git mode than the one picked, that
+ * mode (`mode`, else null: the reader asked for it) — its page switches by its
+ * own path — and the URL it would then stand on (`navigate`), for a tab whose
+ * page has not loaded (nothing there to flush).
+ */
+export function planModeSwitch(
+  urls: readonly string[],
+  self: number,
+  url: string,
+  defaultMode: string,
+): { index: number; mode: string | null; navigate: string | null } | null {
+  const own = urls[self];
+  if (own === undefined || !samePath(own, url) || samePage(own, url)) return null;
+  const index = urls.findIndex((u, i) => i !== self && samePage(u, url));
+  if (index === -1) return null;
+  const want = modeOf(url);
+  const same = (want || defaultMode) === (modeOf(urls[index]) || defaultMode);
+  if (same) return { index, mode: null, navigate: null };
+  return { index, mode: want || defaultMode, navigate: withModeOf(urls[index], want, want || defaultMode) };
+}
+
+/**
+ * A HOP ONTO ANOTHER TAB'S PAGE THAT ONLY ASKS FOR ANOTHER MODE (WS-46; a
+ * link or a crumb naming `<p>?_mode=code` while a tab shows `<p>` in
+ * Markdown): the mode it asks for ("" — the page's default), so the host
+ * switches that tab by its page's own switch (its edits flushed first)
+ * rather than by a navigation. Null when the two differ in anything else
+ * (`view` aside: it follows the mode) or ask for the same mode — an
+ * ordinary open then.
+ */
+export function modeOnlyHop(other: string, url: string): string | null {
+  if (!samePage(other, url)) return null;
+  const a = splitUrl(stripHash(other));
+  const b = splitUrl(stripHash(url));
+  if (decodePath(a.path) !== decodePath(b.path)) return null;
+  const rest = (q: string) =>
+    querySegments(q)
+      .filter((s) => {
+        const { name } = readSegment(s);
+        return name !== "_mode" && name !== VIEW_PARAM;
+      })
+      .sort()
+      .join("&");
+  if (rest(a.query) !== rest(b.query)) return null;
+  const want = modeOf(url);
+  return want === modeOf(other) ? null : want;
 }
 
 /**
@@ -501,6 +573,7 @@ export type TabKind =
   | "bots"
   | "settings"
   | "newtab"
+  | "git"
   | "page";
 
 // The shell's own pages, by path: the name the page titles itself with (App's
@@ -551,11 +624,21 @@ export function tabKind(url: string): TabKind {
 /** A TAB'S KIND ONCE ITS PAGE HAS SAID WHERE IT STANDS: for an explorer page
  *  the published place (remembered with the tab) settles what the URL can
  *  only guess — `data.v2` is a folder, `Makefile` a file. Any other page, or
- *  a tab that has not been shown yet, keeps the URL's answer. */
+ *  a tab that has not been shown yet, keeps the URL's answer. A GIT VIEW
+ *  (`_mode=git`, a page of its own, WS-25) is "git" whatever it is the Git
+ *  of: read off the tab's live URL, so a switch in place swaps the icon. */
 export function tabKindOf(url: string, place: RailPlace | null | undefined): TabKind {
+  if (isGitView(url)) return "git";
   const guess = tabKind(url);
   if ((guess === "file" || guess === "folder") && place && (place.kind === "file" || place.kind === "folder")) return place.kind;
   return guess;
+}
+
+/** The page's own icon a tab of `kind` wears, or null for its kind's glyph:
+ *  a Git view wears the Git glyph even where its folder is an app with an
+ *  icon of its own (D1551). */
+export function tabIconOf(kind: TabKind, icon: string | null): string | null {
+  return kind === "git" ? null : icon;
 }
 
 const CANVAS_TITLE_PREFIX = "Canvas: ";

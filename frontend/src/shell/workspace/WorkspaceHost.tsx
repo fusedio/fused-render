@@ -53,6 +53,7 @@ import { notifyArmedChanged, useFavicon } from "@platform/lib/hooks";
 import type { WsOpenTab } from "@platform/lib/workspace-bridge";
 import type { Config } from "@platform/lib/api";
 import { ClaudeRail, type NewTaskSeed } from "@shell/claude-rail/ClaudeRail";
+import { showOnMode, takeModeSwitch as takeModeSwitchOf, type ModeSwitchHost } from "./mode-switch-host";
 import { NewAppModal } from "@shell/CurrentAppsSection";
 import NewTabMenu from "./NewTabMenu";
 import { TasksDialogHost } from "./TasksDialogHost";
@@ -109,6 +110,8 @@ import {
   splitArrival,
   stripHash,
   tabAlreadyOn,
+  modeOnlyHop,
+  tabIconOf,
   tabKindOf,
   tabLabel,
   type RightView,
@@ -829,7 +832,8 @@ export default function WorkspaceHost({
     st.order.flatMap((id, i) => {
       const t = st.tabs.get(id);
       if (!t || frames.get(id)?.contentWindow === from) return [];
-      return [{ id, label: labelOf(t), url: t.url, kind: tabKindOf(t.url, t.place), icon: t.icon, home: i === 0 }];
+      const kind = tabKindOf(t.url, t.place);
+      return [{ id, label: labelOf(t), url: t.url, kind, icon: tabIconOf(kind, t.icon), home: i === 0 }];
     });
 
   // A NEW TAB'S "SWITCH TO TAB" (Notion's): that tab shows and the empty new
@@ -1053,12 +1057,40 @@ export default function WorkspaceHost({
     if (win) {
       const urls = st.order.map((x) => st.tabs.get(x)?.url ?? HOME_URL);
       const self = st.order.findIndex((x) => frames.get(x)?.contentWindow === win);
-      if (tabAlreadyOn(urls, self, n.url) !== -1) {
-        open(n.url);
+      const hit = tabAlreadyOn(urls, self, n.url);
+      if (hit !== -1) {
+        // …and a hop that only asks that tab for another mode switches it by
+        // its page's own switch (its edits flushed first), not by a load.
+        const mode = modeOnlyHop(urls[hit], n.url);
+        if (mode !== null) showOnMode(modeHost, st.order[hit], mode, stripHash(n.url));
+        else open(n.url);
         return true;
       }
     }
     return false;
+  };
+
+  // A TAB SWITCHING ITS OWN MODE ONTO A PAGE ANOTHER TAB SHOWS (WS-46,
+  // workspace-bridge `takeModeSwitch`): asked before the switch; the rules
+  // are mode-switch-host's — that tab shown, its page asked to switch by its
+  // own path when the pick is another mode, the asking tab left as it is.
+  const modeHost: ModeSwitchHost = {
+    ids: () => st.order.slice(),
+    urls: () => st.order.map((x) => st.tabs.get(x)?.url ?? HOME_URL),
+    selfOf: (win) => st.order.findIndex((x) => frames.get(x)?.contentWindow === win),
+    activeId: () => st.active,
+    frame: (id) => {
+      const f = frames.get(id);
+      return f ? { win: f.contentWindow, loaded: wireOf(id).loaded } : null;
+    },
+    navigateTab: (id, url, replace) => navigateTab(id, url, replace ? { fn: "navigateUrl", url, opts: { replace: true } } : undefined),
+    activate: (id, how) => activate(id, how),
+    close: (id) => close(id),
+  };
+  const takeModeSwitch = (win: Window, raw: string, defaultMode: string, how?: "dry" | "settle"): boolean => {
+    const n = normalizeOpenUrl(raw, location.href);
+    if (!n || n.kind !== "same") return false;
+    return takeModeSwitchOf(modeHost, win, n.url, defaultMode, how);
   };
 
   // A TAB BOOTING ON A COMPANION PANE (WS-25, workspace-lib `splitArrival`).
@@ -1329,8 +1361,8 @@ export default function WorkspaceHost({
 
   // Handlers close over `st` and stable maps but are re-created per render, so
   // the effects below read them through a ref.
-  const live = useRef({ onPopState, open, close, openHref, openRightView, takeHop, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, openTabs, switchToTab, askTasksDialog, closeTasksDialog });
-  live.current = { onPopState, open, close, openHref, openRightView, takeHop, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, openTabs, switchToTab, askTasksDialog, closeTasksDialog };
+  const live = useRef({ onPopState, open, close, openHref, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, openTabs, switchToTab, askTasksDialog, closeTasksDialog });
+  live.current = { onPopState, open, close, openHref, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, openTabs, switchToTab, askTasksDialog, closeTasksDialog };
   // The rail's + (and a new tab's new chat), set where its target is known.
   const openHomeRef = useRef<() => void>(noop);
   // A new tab's "+ New app" (WS-44): the sidebar's composer modal, drawn by
@@ -1380,6 +1412,8 @@ export default function WorkspaceHost({
       openHref: (url, opts) => live.current.openHref(String(url), { newTab: opts?.newTab }),
       openRight: (view, opts) => void live.current.openRightView(parseRight(view), opts?.replace ? "replace" : "push"),
       takeHop: (url, role, win) => live.current.takeHop(String(url), role, win),
+      takeModeSwitch: (win, url, defaultMode, how) =>
+        live.current.takeModeSwitch(win, String(url), String(defaultMode), how === "dry" || how === "settle" ? how : undefined),
       adoptArrival: (win, url) => live.current.adoptArrival(win, String(url)),
       publishPlace: (win, info) => live.current.publishPlace(win, info),
       tabArmed: (win, arm) => live.current.tabArmed(win, arm),
@@ -1479,10 +1513,13 @@ export default function WorkspaceHost({
 
   const stripTabs = st.order.map((id, i) => {
     const t = st.tabs.get(id)!;
-    return { id, label: labelOf(t), kind: tabKindOf(t.url, t.place), icon: t.icon, active: id === st.active, home: i === 0 };
+    const kind = tabKindOf(t.url, t.place);
+    return { id, label: labelOf(t), kind, icon: tabIconOf(kind, t.icon), active: id === st.active, home: i === 0 };
   });
   // The window's own icon follows the shown page's, as it did before tabs.
-  useFavicon(st.tabs.get(st.active)?.icon ?? null);
+  // …but not a Git view's (it wears the Git glyph, `tabIconOf`).
+  const shownTab = st.tabs.get(st.active);
+  useFavicon(shownTab ? tabIconOf(tabKindOf(shownTab.url, shownTab.place), shownTab.icon) : null);
 
   // ---- the right panel and the window's one rail (WS-16, WS-20, WS-21) ------
   const view = parseRight(st.right);
