@@ -13763,10 +13763,11 @@ nothing here exists and nothing changes.
   right end beside the ›, never scrolled away. A click, or ⌘T with the
   keyboard anywhere in the window (the host or any of its frames), opens a
   MENU under the + (owner, 2026-12-01; D1549), not a tab. Top to bottom:
-  Search, the sidebar's Search row: where the process has the launcher
-  panel it shows it, and the row's right end wears the panel's shortcut as
-  Preferences has it bound (⌥Space); with no launcher (a browser) it opens
-  the search page (`/new-tab`) in a tab and wears no shortcut. Then
+  Search, the sidebar's Search row, only where the process has the
+  launcher panel: it shows that panel, and the row's right end wears the
+  panel's shortcut as Preferences has it bound (⌥Space). With no launcher
+  (a browser) there is no Search row; the `/new-tab` page is never its
+  stand-in (owner: "the new tab thing is gone"). Then
   Home, AI Models and Community (plain rows, the sidebar's own doors and
   icons); a hairline; Canvases (only where the Canvases section is on),
   Projects, Favourites, Recent files, each an icon, its name and a ›, with
@@ -13799,8 +13800,7 @@ nothing here exists and nothing changes.
   keyboard itself (New app, a tour), nowhere; with nothing picked, to the
   frame ⌘T was pressed in, else the +. A submenu closed by itself (←) hands
   the keys back to its row. The `/new-tab` page below is no
-  longer opened by the + or ⌘T themselves; the menu's Search opens it where
-  there is no launcher, and it still answers its address (an old strip,
+  longer opened by the + or ⌘T; it still answers its address (an old strip,
   Back into one). Its page is
   `/new-tab` ("New tab", the search icon): the Home card's file search, its
   box focused, Home's top padding above it. With the box empty, one centred

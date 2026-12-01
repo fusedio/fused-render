@@ -144,7 +144,9 @@
      it used to go the moment the pointer left its row, up to 160 ms before
      the next list came, and that gap was the blink;
    - the moment another list is up, or the whole menu goes, the one left is
-     gone (`.is-replaced`, NewTabMenu `subClass`): never two at once. */
+     gone (`.is-replaced`, NewTabMenu `subClass`): never two at once;
+   - a flyout of a list (Settings' Help) has no neighbour to hand over to:
+     it never lingers (`.no-linger`) and goes with its parent. */
 .ws-newmenu.ws-newmenu-sub {
   min-width: 260px;
   max-width: 380px;
@@ -156,7 +158,8 @@
   animation: ws-newmenu-linger 180ms linear both !important;
   pointer-events: none;
 }
-.ws-newmenu.ws-newmenu-sub.is-replaced {
+.ws-newmenu.ws-newmenu-sub.is-replaced,
+.ws-newmenu.ws-newmenu-sub.no-linger[data-closed] {
   animation: none !important;
   visibility: hidden;
 }

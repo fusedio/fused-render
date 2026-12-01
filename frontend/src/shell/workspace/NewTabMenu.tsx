@@ -13,23 +13,12 @@
 // in a tab — Home always — is switched to).
 //
 // SEARCH HEADS IT (owner, 2026-12-01: "add the search icon top of the menu,
-// and on the same row, on the right side, the shortcut for it"): the
-// sidebar's Search row — the launcher panel, its shortcut (⌥Space, as
-// Preferences has it bound) at the row's right end. Where this process has
-// no launcher (a browser) the row is the search page in a tab, and wears no
-// shortcut: there is none to press.
-//
-// The host's document draws it, over the tabs' frames, and it OUTLIVES ITS
-// LISTS: the frames record the files they open and the sidebar's rows stamp
-// the desk without a word to this component, so each opening reads the
-// recents and the desk again. The window losing focus closes it (as it
-// closes the shell's other menus). ⌘T opens it too, from any frame (the
-// host's `newTab`), the keyboard on it. WHERE THE KEYBOARD GOES WHEN IT
-// CLOSES: after a pick of a page, to the tab that pick shows (a new one, or
-// the one it switched to — so a pick of the page already on screen does not
-// leave the keys nowhere); after one that opens something of its own (the
-// New app modal, a tour), nowhere; with nothing picked, back to the frame ⌘T
-// was pressed in, else the +.
+// and on the same row, on the right side, the shortcut for it … on click we
+// show the native search spotlight thing we have"): the sidebar's Search row
+// — the launcher panel, its shortcut (⌥Space, as Preferences has it bound)
+// at the row's right end. It is that panel or nothing: where this process
+// has no launcher (a browser) there is no row, as the sidebar has none. The
+// `/new-tab` page is not a stand-in for it ("the new tab thing is gone").
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Clock, Plus, Search, Settings, Star } from "lucide-react";
 import { getPrefsShared, showLauncher } from "@platform/lib/api";
@@ -50,7 +39,6 @@ import { tabHref } from "@apps/ai_models/routes";
 import { hydrateRecents } from "@apps/explorer/lib/recents";
 import { settingsMenuEntries, type PrefsMenuEntry } from "@shell/settings-menu";
 import { TabIcon } from "./TabStrip";
-import { NEW_TAB_URL } from "./workspace-lib";
 import {
   newTabMenu,
   newTabMenuPages,
@@ -127,7 +115,7 @@ export default function NewTabMenu({
     setOpens((n) => n + 1);
     void hydrateRecents().then(() => setRecentsRead((n) => n + 1));
   }, [open]);
-  // SEARCH (header): the launcher where this process has one, and the
+  // SEARCH (header): only where this process has the launcher, with the
   // shortcut Preferences has it on — read on each opening, since it can be
   // rebound there.
   const launcherOn = useLauncherAvailable(true);
@@ -145,16 +133,11 @@ export default function NewTabMenu({
       live = false;
     };
   }, [open, launcherOn]);
+  // The panel takes the keyboard itself. A miss (the panel went with the
+  // preference) is nothing to show, as from the sidebar's row.
   const search = () => {
-    if (!launcherOn) {
-      picked.current = "page";
-      onOpenPage(NEW_TAB_URL);
-      return;
-    }
-    // The panel takes the keyboard itself; a miss (it went with the
-    // preference) falls back to the search page.
     picked.current = "own";
-    showLauncher().catch(() => onOpenPage(NEW_TAB_URL));
+    showLauncher().catch(() => undefined);
   };
 
   const input = useNewTabInput(home, opens);
@@ -249,7 +232,15 @@ export default function NewTabMenu({
         return (
           <DropdownMenuSub key={key}>
             <DropdownMenuSubTrigger className={ITEM}>{label}</DropdownMenuSubTrigger>
-            <DropdownMenuSubContent finalFocus={subFinalFocus} sideOffset={6} aria-label={e.label} className={POPUP + " ws-newmenu-sub"}>
+            <DropdownMenuSubContent
+              finalFocus={subFinalFocus}
+              sideOffset={6}
+              aria-label={e.label}
+              // A flyout of the Settings list (Help): it has no neighbour to
+              // hand over to, so it never lingers — and it goes with its
+              // parent, which a portal would otherwise outlive on screen.
+              className={subClass("settings") + " no-linger"}
+            >
               {settingsRows(e.submenu, key)}
             </DropdownMenuSubContent>
           </DropdownMenuSub>
@@ -296,13 +287,15 @@ export default function NewTabMenu({
         className={POPUP}
         finalFocus={finalFocus}
       >
-        <DropdownMenuItem className={ITEM} onClick={search}>
-          <span className="ws-newtab-ico" aria-hidden="true">
-            <Search {...LUCIDE} />
-          </span>
-          <span className="ws-newmenu-name">Search</span>
-          {launcherOn && searchKeys && <kbd className="ws-newmenu-kbd">{searchKeys}</kbd>}
-        </DropdownMenuItem>
+        {launcherOn && (
+          <DropdownMenuItem className={ITEM} onClick={search}>
+            <span className="ws-newtab-ico" aria-hidden="true">
+              <Search {...LUCIDE} />
+            </span>
+            <span className="ws-newmenu-name">Search</span>
+            {searchKeys && <kbd className="ws-newmenu-kbd">{searchKeys}</kbd>}
+          </DropdownMenuItem>
+        )}
         {PAGES.map(pageRow)}
         <DropdownMenuSeparator className="ws-newmenu-sep" />
         {kinds.map((k) =>
