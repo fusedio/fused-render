@@ -540,9 +540,13 @@ a.c-waitcard .wc-ahead:hover,
 }
 
 /* ── the queued strip above the composer ─────────────────────────────────────
-   Lines typed while a turn runs, listed the way Claude Code lists them: one quiet
-   line each, the words first, the send-now / edit affordances at the end. The
-   log's 720px measure and 20px gutter, like the dock row beside it. */
+   Lines typed while a turn runs, in the lane where the reader's own messages go:
+   a DASHED, right-aligned bubble (your words, not yet sent; it turns solid when
+   the CLI echoes it), its meta — "Queued · [⌃X] send now · edit" — BEFORE it.
+   The log's 720px measure and 20px gutter, like the dock row beside it, so the
+   bubble's right edge is the transcript's and the composer's. A card's tile
+   (`c-queue-compact`) keeps the plain read-only line. The strip is its own size
+   container: in a side pane the meta wraps under its bubble. */
 .c-queue-strip {
   list-style: none;
   flex-shrink: 0;
@@ -565,67 +569,79 @@ a.c-waitcard .wc-ahead:hover,
   line-height: 1.5;
   color: var(--c-dim);
 }
-/* A LINE THAT JOINS THE QUEUE IS PROMINENT FOR A FEW SECONDS, AND QUIET AFTER.
-
-   The lines used to be grey text that simply appeared, and a reader who had
-   just pressed Enter could not tell their words had gone anywhere ("it did not
-   give me any indication… it was showing in the bottom but it is too subtle").
-   A permanent card around them answered that and was too much the rest of the
-   time (Akshil, 2026-11-18: "subtle but also prominent only for a few seconds
-   so user knows his message is accepted but in a queue").
-
-   So the weight is in the ARRIVAL, and only there. For about three seconds the
-   new line sits in the ordinary ink on a soft wash, having risen into place,
-   with the word "Queued" beside it — accepted, and waiting, said outright.
-   Then the wash and the word fade and it is the quiet line again, in the
-   muted ink — nothing of the arrival stays, the Queued ring included: it
-   rides the word and leaves with it.
+.c-queue-strip:not(.c-queue-compact) {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  container-type: inline-size;
+  container-name: chat-queue;
+}
+.c-queue-strip:not(.c-queue-compact) .c-queue-row {
+  justify-content: flex-end;
+  align-items: center;
+}
+.c-queue-meta {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: calc(11.5px * var(--c-zoom, 1));
+  color: var(--c-faint);
+  white-space: nowrap;
+}
+/* A DOT BETWEEN THE META'S WORDS, drawn by the words after the first. */
+.c-queue-meta > * + *::before {
+  content: "\00b7";
+  margin-right: 8px;
+  color: var(--c-faint);
+}
+.c-queue-key {
+  font: inherit;
+  font-size: calc(11px * var(--c-zoom, 1));
+  line-height: 1;
+  padding: calc(2px * var(--c-zoom, 1)) calc(4px * var(--c-zoom, 1));
+  border: 1px solid var(--c-border-strong);
+  border-bottom-width: 2px;
+  border-radius: calc(4px * var(--c-zoom, 1));
+  background: var(--c-bg);
+  color: var(--c-fg);
+}
+/* THE BUBBLE: dashed, 2 lines at most (the full words are one Edit away). */
+.c-queue-strip:not(.c-queue-compact) .c-queue-text {
+  flex: 0 1 auto;
+  max-width: min(76%, 520px);
+  padding: 5px 12px;
+  border: 1px dashed var(--c-border-strong);
+  border-radius: 14px;
+  font-size: calc(13.5px * var(--c-zoom, 1));
+  line-height: 1.45;
+  color: var(--c-fg);
+  white-space: normal;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.c-queue-tag {
+  color: var(--status-queued);
+}
+/* A LINE THAT JOINS THE QUEUE IS PROMINENT FOR A FEW SECONDS, AND QUIET AFTER
+   (Akshil, 2026-11-18: "subtle but also prominent only for a few seconds so
+   user knows his message is accepted but in a queue"). The weight is in the
+   ARRIVAL: the bubble rises into place and glows on a soft wash, and the word
+   "Queued" is in its colour; then the wash goes and it is the quiet bubble.
 
    ON A CLASS (`is-arriving`, ui/QueuedStrip `useArrivals`), never the row's
    mere presence: the strip mounts every time its chat does (a rail card opened
    on hover, a pane switched back to), and a row that animated on every mount
-   said "just arrived" about a line that had waited for minutes. A card's tile
-   lists the queue read-only (`c-queue-compact`) and keeps the plain lines. */
-/* Edge to edge with the composer under it (the strip's gutter is the box's):
-   the arrival's wash is exactly as wide as the box, never wider. */
-.c-queue-strip:not(.c-queue-compact) .c-queue-row {
-  padding: 1px calc(10px * var(--c-zoom, 1));
-  border-radius: calc(9px * var(--c-zoom, 1));
-}
-/* The words hug the left and the gap takes the rest, so the arrival's word can
-   stand right after them and leave without anything moving. */
-.c-queue-strip:not(.c-queue-compact) .c-queue-text {
-  flex: 0 1 auto;
-}
-.c-queue-gap {
-  flex: 1 1 0;
-  min-width: 0;
-}
-.c-queue-tag {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: calc(5px * var(--c-zoom, 1));
-  font-size: calc(11px * var(--c-zoom, 1));
-  font-weight: 500;
-  color: var(--status-queued);
-  animation: c-queue-tag 3000ms ease-out both;
-}
-/* The Queued ring, with the word and for as long as the word: a ring left in
-   front of every waiting line kept drawing the eye after the moment had
-   passed (Akshil, 2026-11-18). */
-.c-queue-tag::before {
-  content: "";
-  box-sizing: border-box;
-  width: calc(8px * var(--c-zoom, 1));
-  height: calc(8px * var(--c-zoom, 1));
-  border: 1.5px solid currentColor;
-  border-radius: 50%;
-}
+   said "just arrived" about a line that had waited for minutes. */
 .c-queue-strip:not(.c-queue-compact) .c-queue-row.is-arriving {
-  animation:
-    c-queue-rise 240ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    c-queue-glow 3000ms ease-out;
+  animation: c-queue-rise 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.c-queue-strip:not(.c-queue-compact) .c-queue-row.is-arriving .c-queue-text {
+  animation: c-queue-glow 3000ms ease-out;
 }
 @keyframes c-queue-rise {
   from {
@@ -637,27 +653,12 @@ a.c-waitcard .wc-ahead:hover,
   0%,
   65% {
     background: color-mix(in srgb, var(--c-fg) 8%, transparent);
-    color: var(--c-fg);
-  }
-}
-@keyframes c-queue-tag {
-  0% {
-    opacity: 0;
-  }
-  8%,
-  70% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
+    border-color: var(--c-faint);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .c-queue-strip:not(.c-queue-compact) .c-queue-row.is-arriving {
-    animation: none;
-  }
-  /* The word still says it, without the fade: it leaves with the class. */
-  .c-queue-tag {
+  .c-queue-strip:not(.c-queue-compact) .c-queue-row.is-arriving,
+  .c-queue-strip:not(.c-queue-compact) .c-queue-row.is-arriving .c-queue-text {
     animation: none;
   }
 }
@@ -671,22 +672,37 @@ a.c-waitcard .wc-ahead:hover,
 .c-queue-note,
 .c-queue-act {
   flex: none;
-  font-size: calc(11px * var(--c-zoom, 1));
+  font-size: calc(11.5px * var(--c-zoom, 1));
   color: var(--c-faint);
 }
 .c-queue-act {
-  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
   border: 0;
   background: transparent;
   font: inherit;
-  font-size: calc(11px * var(--c-zoom, 1));
+  font-size: calc(11.5px * var(--c-zoom, 1));
+  color: var(--c-dim);
   cursor: pointer;
 }
 .c-queue-act:hover {
-  color: var(--c-dim);
-  text-decoration: underline;
+  color: var(--c-fg);
 }
 .c-queue-act:focus-visible {
   outline: 2px solid var(--c-accent);
   outline-offset: 2px;
+}
+/* A SIDE PANE (the strip is the container; its content box is the pane less the
+   20px gutters): the meta wraps UNDER its bubble, right-aligned with it. */
+@container chat-queue (max-width: 400px) {
+  .c-queue-strip:not(.c-queue-compact) .c-queue-row {
+    flex-direction: column-reverse;
+    align-items: flex-end;
+    gap: 2px;
+  }
+  .c-queue-strip:not(.c-queue-compact) .c-queue-text {
+    max-width: 92%;
+  }
 }

@@ -747,7 +747,7 @@ describe("a follow-up into this chat's own running turn", () => {
     expect(CHAT).not.toContain('kind="inbox"');
     expect(WAITING).not.toContain("follow-up");
     // The composer's footnote is gone in both builds: the newest follow-up's
-    // bubble carries "(Ctrl+X to send now)" instead.
+    // bubble meta carries "send now" instead.
     expect(COMPOSER).not.toContain("follow-ups are queued for this turn");
   });
 });

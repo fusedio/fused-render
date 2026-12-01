@@ -11,6 +11,7 @@ import { expect, test } from "bun:test";
 import { create, type ReactTestRenderer } from "react-test-renderer";
 import { act } from "react";
 
+import { contextThresholds } from "./context-window";
 import { ContextMeter, ContextReportView, useContextBreakdown, type FetchBreakdown } from "./ContextMeter";
 import type { ContextBreakdown, ContextUsage } from "../protocol/types";
 
@@ -80,9 +81,40 @@ test("the ring turns yellow at 75% and red at 90%", () => {
     ).root.findByType("button").props.className as string;
   // Haiku 4.5 compacts at 197k: 71% dim, 76% yellow, 89% yellow, 94% red.
   expect(cls(140_000)).toBe("c-ctxmeter");
-  expect(cls(150_000)).toBe("c-ctxmeter is-warn");
-  expect(cls(175_000)).toBe("c-ctxmeter is-warn");
-  expect(cls(185_000)).toBe("c-ctxmeter is-high");
+  expect(cls(150_000)).toBe("c-ctxmeter has-label is-warn");
+  expect(cls(175_000)).toBe("c-ctxmeter has-label is-warn");
+  expect(cls(185_000)).toBe("c-ctxmeter has-label is-high");
+});
+
+test("the ring says \"N% left\" only once it is warn or high", () => {
+  const label = (tokens: number) =>
+    render(
+      <ContextMeter
+        usage={usage({ cache_read_input_tokens: tokens, model: "claude-haiku-4-5" })}
+        model="claude-haiku-4-5"
+      />,
+    ).root.findAllByProps({ className: "c-ctxmeter-label" });
+  expect(label(140_000)).toHaveLength(0);
+  const warn = label(150_000);
+  expect(warn).toHaveLength(1);
+  expect(warn[0]!.children.join("")).toBe("24% left");
+  expect(label(185_000)[0]!.children.join("")).toBe("6% left");
+});
+
+test("\"N% left\" counts down to auto-compact, not to the whole window", () => {
+  // A 1M window that compacts at ~200k: 92% of the way to compaction is only
+  // ~18% of the window, and the label must follow the colour's measure.
+  const base = { window: 1_000_000, compact_window: 200_000, model: "claude-opus-4-7" };
+  const { compactAt } = contextThresholds(base.model, usage(base));
+  const tokens = Math.round(compactAt * 0.92);
+  const root = render(
+    <ContextMeter usage={usage({ ...base, cache_read_input_tokens: tokens })} model={base.model} />,
+  ).root;
+  expect(root.findByType("button").props.className).toContain("is-high");
+  const text = root.findByProps({ className: "c-ctxmeter-label" }).children.join("");
+  expect(text).toBe(`${100 - Math.round((tokens / compactAt) * 100)}% left`);
+  expect(text).toBe("8% left");
+  expect(text).not.toBe("80% left");
 });
 
 test("the arc is the percentage, drawn from twelve o'clock", () => {
@@ -125,9 +157,9 @@ test("an enforced compact window: arc over the model window, colour and tick by 
   const button = root.findByType("button");
   // 150k of 1M is 15%, but 150k of the 167k compaction point is 90%: red.
   expect(button.props["aria-label"]).toBe(
-    "Context: 150k of 1M tokens (15%) · auto-compacts at 167k",
+    "Context: 150k of 1M tokens (15%) · auto-compacts at 167k\n10% until auto-compact",
   );
-  expect(button.props.className).toBe("c-ctxmeter is-high");
+  expect(button.props.className).toBe("c-ctxmeter has-label is-high");
   const circumference = 2 * Math.PI * 7;
   expect(root.findByProps({ className: "c-ctxmeter-arc" }).props.strokeDasharray).toBe(
     `${(circumference * 0.15).toFixed(2)} ${circumference.toFixed(2)}`,

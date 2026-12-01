@@ -8503,3 +8503,103 @@ The 48px above and below a user turn (T3's rhythm) read as excessive next to the
 ## D1523: A user message gets 40px above and 16px below (2026-11-30, user-air-24)
 
 The space around a user message is now 40px above and 16px below, replacing D1522's symmetric 24/24. The gap above separates the message from the previous exchange; the tight gap below groups it with the reply that follows. First-child and after-new-rule still get 0 top.
+
+## D1524: A user message gets 24px below, the fold gap is 16px (2026-12-01, chat-fold-row-polish)
+
+The gap below a user message goes from 16px to 24px (40px above is unchanged), and the gap from the `Worked for` fold row to the content under it goes from 0.65rem to 16px. Both give the chat more air.
+
+## D1525: The fold chevron sits beside its label (2026-12-01, chat-fold-row-polish)
+
+On the `Worked for 22s ›` row the chevron now follows the label (flex-start, 4px gap) instead of being pushed to the far edge. The row stays full width so its bottom border still spans the column.
+
+## D1526: Bare-URL links break anywhere, with the icon kept glued (2026-12-01, chat-fold-row-polish)
+
+A link whose visible text is itself a URL or path gets `c-link-url` (`word-break: break-all`), so a long URL after "(" fills the line instead of jumping whole to the next. Prose-labelled links are unchanged. The nowrap `c-link-lead` span still keeps the icon with the first characters.
+
+## D1527: Claude's mark sits inline at the head of the fold row, no gutter (2026-12-01, chat-fold-row-polish)
+
+The mark no longer hangs in its own 34px left lane. With a fold row it is the row's first item (20px, 8px before the label), so `✳ Worked for 22s ›`, its full-width divider and the reply prose all start at the column's left edge. With no fold row (one-line reply, still streaming) the mark takes its own line above the body; a collapsed exchange keeps mark and summary on one line. `--c-turn-lane` is now `0px`, so avatarless bodies, the tail's working line and agent cards are flush too.
+
+The fold row is now a `<div class="exchange-fold">` wrapper holding an optional `lead` node and a `<button class="exchange-fold-btn">` (label + chevron; aria-expanded, data-hint and onClick live there). The mark can itself be a button (collapse the whole exchange), and buttons cannot nest. The wrapper keeps the `exchange-fold` / `is-open` classes so the sibling-spacing selectors still apply.
+
+## D1528: A left-edge conversation rail, and 40px below a user message (2026-12-01, chat-fold-row-polish)
+
+The chat gets a breadcrumb rail (`ui/ChatRail.tsx`, logic in `protocol/chat-rail.ts`): one 14x2px tick per user message in a column on the left edge, vertically centred in the visible port. The exchange in view (last user turn whose top is at or above the port's upper third, rAF-throttled off the scroll event) is 18px and `--c-fg`. Hovering a tick shows a card with the message and a plain-text snippet of the first assistant text of that exchange (regex markdown strip, 3-line clamp); clicking scrolls that user turn to the top, smooth unless `prefers-reduced-motion`. It appears only with 2+ user messages, not while history loads, and not in compact chats. The scroller is `.chat-logwrap`, so the rail is a zero-height sticky box inside it (like the jump buttons); with many ticks the gap shrinks (6px down to 0) to keep the column under 60% of the port height.
+
+Separately, the gap below a user message goes from 24px to 40px (matching the 40px above it).
+
+## D1529: The log clears the conversation rail's band (2026-12-01, chat-fold-row-polish)
+
+In a narrow chat the 20px log padding put prose under the rail's ticks (8px + 18px active tick). `.chat-logwrap` gets `has-rail` when the rail draws (shared `railShown` in `protocol/chat-rail.ts`), and `.chat-log` then uses `padding-left: max(20px, calc(40px - max(0px, (100% - 720px) / 2)))`: the text starts 40px from the scrollport edge when narrow (500px: padding 40), and in a wide window the auto margin already supplies the room so the column is unchanged (1200px: padding 20, 720px box centred). box-sizing is border-box globally, so no max-width change.
+
+## D1530: Rail ticks rest small and swell on hover (2026-12-01, chat-fold-row-polish)
+
+Ticks are 8x1.5px (active 10px) at rest and grow to 14x2px (active 18px) while the pointer or focus is inside `.chat-rail`, like T3 Code; transitions are off under reduced motion.
+
+## D1531: The mark draws only in the fold row and a collapsed summary (2026-12-01, chat-fold-row-polish)
+
+Claude's mark (`.dot`) sat alone on its own line above a streaming or fold-less reply, right over the working spinner, and did nothing. It now renders in exactly two places: the head of the fold row (`FoldRow` `lead`) and a reader-collapsed exchange's one-line summary row (where it is the expand button). A streaming turn, a settled turn with no fold row, and a card-only turn draw no mark and the body sits flush at the column edge. The `avatar-alone` class and its CSS rule are removed. A fold-less reply therefore has no collapse button; the fold row's mark is the only way to collapse.
+
+## D1532: The mark shows if and only if the exchange has a fold row, collapsed or not (2026-12-01, chat-fold-row-polish)
+
+D1531 still drew the mark in the collapsed summary of a fold-less exchange (a multi-line reply with no tool calls, collapsed by clicking the user's message); expanding it again made the mark vanish. The collapsed summary row now draws the mark only when the avatar turn carries `plan.fold`. That turn is the exchange's first turn whenever the exchange has a fold, so no new plan field is needed. A fold-less collapsed exchange is just the muted summary text, flush at the column edge, still clickable to expand. No CSS change: `.is-collapsed` is a flex row whose `.body` takes `flex: 1`.
+
+## D1533: A fold-less settled reply keeps the mark inline as its collapse control (2026-12-01, chat-fold-row-polish)
+
+Supersedes D1531/D1532 for fold-less replies. Without a mark a fold-less reply had no way to collapse. A settled exchange with no fold row now renders the mark (`.dot.is-inline`) as the first child of `.body`, floated left (20px disc, 8px right margin, top margin `calc((14px * zoom * 1.625 - 20px) / 2)` so it centres on the first 14px/1.625 prose line) so the first paragraph starts right after it and later lines wrap to the column edge; `.body` becomes `flow-root` when it holds the inline mark so the float cannot leak into the next turn, and a first-block `pre` gets `overflow: hidden` so it sits beside the disc. It is the same collapse button when collapsible (a plain span for a one-line reply). Collapsed, the mark sits before the summary as in the fold case, so it is present in both states. A streaming or unsettled turn draws no mark; the fold-row cases are unchanged.
+
+## D1534: A collapsed row centres the mark on the summary line (2026-12-01, chat-fold-row-polish)
+
+In `.turn.assistant.is-collapsed` the row is `align-items: center`, the mark is 20px with no top margin, and the body and summary drop their top padding with a 20px summary line-height, so disc and text share one centre.
+
+## D1535: The conversation rail behaves like T3 Code's TimelineMinimap (2026-12-01, chat-fold-row-polish)
+
+The rail is a port of T3 Code's minimap behaviour; the resting tick stays 8px x 1.5px. It is one pointer-indexed `<button>` over a 24px strip (the pointer's y picks the item; arrow keys, Home/End and Enter/Space work on focus), with `aria-hidden` ticks inside. Ticks sit on an 8px pitch, the rail height is capped to leave 236px of the viewport free, and neighbouring items merge into one mark when the rail is too short for 5px between marks. Hovering draws a dock-style fisheye by distance from the hovered mark (24px, 16px, 10px, then 8px), replacing the old "active tick". An in-view overlay lights every tick whose turn (user message to the next user message) overlaps the viewport, so a long reply keeps its tick lit. The hover card shows the title and the turn's LAST assistant reply. Hover-revealed chevrons step to the previous / next turn; jumps land the user message 24px under the viewport top. Wheel over the rail forwards to the log (150ms glide for coarse wheels, instant for trackpads). A drag that began outside the strip passes through it until release. Logic is in `protocol/chat-rail.ts`, the wheel in `ui/chatRailWheel.ts`.
+
+## D1536: The fold-less inline mark needs assistant text, and rides the first text block (2026-12-01, chat-fold-row-polish)
+
+A settled, fold-less, expanded reply draws Claude's mark only when it has assistant text (a non-empty text segment, or flat text). A reply that is only tool rows so far (e.g. waiting on a background task, not flagged streaming) draws no mark; a lone floated disc above a tool row read as noise. When text exists but a tool row, card or thinking precedes it, `Turn` passes the mark to `SegmentView` as `inlineLead`, which renders it as the first child of the first non-empty text `.seg-block`, so it floats beside that paragraph; text-first replies keep the mark as the first child of `.body`. The `flow-root` / `overflow: hidden` rules in transcript.css now also match `.seg-block:has(> .dot.is-inline)`. Fold-row and collapsed turns are unchanged.
+
+## D1537: Anything that can be backgrounded shows a visible "background ⌃B" pill (2026-12-01, chat-fold-row-polish)
+
+The running row's "background" button was revealed only on `.live-tail:hover`, which read as if the call could not be backgrounded. It is now `BackgroundPill`: a muted pill ("background" plus a `<kbd>` hint, `⌃B` on macOS, `Ctrl+B` elsewhere) that is always drawn while `canBackground` holds, restyled (not revealed) on hover / focus. Surfaces: the `LiveTail` row naming the running call (right, left of the chevron, with a gap the row keeps for it); a running subagent card (`AgentCard`) with the matching tool id (a right-aligned line under the card); and the transcript's own `.bg-pill-line` above the working line when no row claimed it. Rows claim the pill through `RunControls.claim` (a layout effect), and the fallback draws only at zero claims, so exactly one pill is on screen. Ctrl+B is unchanged.
+
+## D1538: Chat rows get air: 6px between row groups, 12px around cards and above the working line (2026-12-01, chat-fold-row-polish)
+
+A tool summary, subagent card and working line sat nearly touching ("too congested"). Two row groups (`.toolchip`, `.thinking`, `.streak`, `.seg-notice`, `.live-tail`, `.agent-card-wrap`) that follow each other are now 6px apart (`:is() + :is()` rule after the 0.65rem prose-gap rule). `.agent-card-wrap` margin is 12px 0; the two-line card has a 2px title/detail gap, and its vertical padding is 4px (the grid-aligned override zeroed the base 6px 8px, now 8px 8px, so the visible padding is on the override). The working line keeps a 12px gap above it (base `margin-top: 12px`; first-child case `-4px` into the previous turn's 16px bottom margin) instead of touching. The background pill: `.bg-pill-line` 6px below, the card's pill 6px above, and the LiveTail pill centred on the 24px row (top 12px, translateY(-50%)) rather than top-aligned.
+
+## D1539: "⌃B to background" is an inline text hint on the row that names the call; supersedes D1537's pill (2026-12-01, chat-fold-row-polish)
+
+The bordered "background ⌃B" pill (own line under a card, own line above the working line) did not say which command it acted on and looked heavy. It is now `BackgroundHint` (`.bg-hint`): borderless, background-less muted text in the row-meta tone and size ("⌃B to background"; "Ctrl+B to background" off macOS), fg + underline on hover / focus, always visible, same title and click. It sits ON the row that names the call, never on a line of its own: the `LiveTail` running row (a sibling of the row button, vertically centred at the right, left of the chevron; the chevron's margin reserves its width so the label ellipsizes first); a running `AgentCard` with the matching tool id (a `span role=button` in `.agent-card-side`, since a button cannot nest in the card button; its click and keys stop before the card); and, when no row claimed it, the `.turn.working` line itself right before the clock, whose verb then reads "Running <detail>…" (single line, ellipsized) unless it already contains the detail. A working line the live row would normally replace stays drawn when it carries the hint. The `claim()` count is unchanged, so exactly one hint shows. `.bg-pill`, `.bg-pill-line`, `.agent-card-bg` are deleted.
+
+## D1540: The working line never pulls itself up over the block above (2026-12-01, chat-fold-row-polish)
+
+`.chat-tailpin:not(.has-open) > .turn.working:first-child { margin-top: -4px }` assumed the block above ends in a 16px margin-bottom; the Heads-up card (last in the transcript, no such margin) was overlapped by about 10px, hiding its Got it / Ask in chat / Dismiss buttons. The rule is deleted: `.turn.working`'s own 12px top margin collapses with a 16px turn margin above (a 16px gap) and just separates it from a block with none. No other negative margin-top applies to `.turn.working` or `.chat-tailpin`; `row-spacing.test.ts` now asserts that no rule on either has a negative top margin.
+
+## D1541: The background hint is a keycap plus the word, "[⌃B] background"; supersedes D1539's copy (2026-12-01, chat-fold-row-polish)
+
+`BackgroundHint` renders `<kbd class="bg-hint-key">⌃B</kbd>` (`Ctrl+B` off macOS) then "background", replacing "⌃B to background". Placement, claim logic, the button / inline `span role=button` split and click behaviour are unchanged; the accessible name is "Run in background (⌃B)". The hint is an inline-flex with a 5px gap; hover / focus lifts the ink to `--c-fg` and darkens the keycap border, with no underline. `backgroundHintText` is replaced by `backgroundHintLabel`.
+
+## D1542: A finished subagent card never shows a tool name; it shows type · model · duration with a check (2026-12-01, chat-fold-row-polish)
+
+Line two of a settled card was `toolRowLabel` of its last child, which for a foreground agent is its `SubagentHandback` call. `agentCardModel` now reads the first line of that call's report (`input.message`, else the first string input), `latestProgress` skips `SubagentHandback` children, and a completed agent with no text says "Done" (failed / stopped keep their badge word). The side reads type, model, then time, with a faint middle dot between those present; a finished card shows the run DURATION (`spanWords(ended - started)`, the clock time on hover), falling back to the clock when a stamp is missing, and running keeps the live timer. Tone `done` drops the avatar's status dot and leads the side with a `--c-ok` check; running, failed and stopped keep the dot.
+
+## D1543: An agent hand-back notice is dropped when its card is drawn earlier in the same exchange (2026-12-01, chat-fold-row-polish)
+
+The "Finished" notice row repeated the card right above it. `droppedNoticeIndexes` (protocol/exchanges.ts) walks an exchange's turns in order and marks notices whose `tool_use_id` matches a subagent card seen earlier; `planExchanges` puts them in `TurnPlan.dropped` (not counted as hidden, and a turn holding only them is hollow) and `SegmentView` skips them with the duplicate-agent indexes. A notice whose card is in an earlier exchange (a background agent finishing later) still renders.
+
+## D1544: Absolute paths in replies link at first render without an existence check; directories unlink after a background stat (2026-12-01, chat-fold-row-polish)
+
+A path in a reply (prose or inline code) only became a link once `statIsFile` proved the file existed, and that ran once per final render, so a path to a file written moments later in the same turn stayed plain text forever. `linkifyPaths` now marks an ABSOLUTE path (`/x/y`, or `~/x/y` when the home is known, at least two segments) synchronously, before any await, whether or not the file exists; the preview overlay already shows its not-found state for a missing file. A relative inline-code guess (`ui/Foo.tsx`, `foo.bar`) is a guess against the cwd and stays stat-gated, with the negative-cache TTL. A folder is never a preview target, so each eager mark is also stat'd in the background and UNMARKED (code: class, role, tabindex and data-path removed; prose: the span replaced by its text) when it turns out to be a directory. The stat option now returns `"file" | "dir" | "missing"` (`statKind` replaces `statIsFile`). A prose node that also holds an S3 match is wrapped after the S3 checks, since both address the node by offset.
+
+## D1545 — Live block: the working verb is the one 500-weight line; hover outline on the background control
+A running agent card's title drops to regular weight and sits 2px above the working line. A first cut joined them with a rail; the user asked for it removed (it also drew a stub under a card with no working line), so there is no rail, only the reduced gap. The working verb keeps its original `--c-status-progress` olive and the star keeps its colour (a mockup change to `--c-fg` was reverted on the user's instruction); only the 500 weight stays. While the pointer is over a RUNNING card, the `background` control gets a dashed outline (transparent at rest, so nothing shifts), solid and stronger under the pointer.
+
+## D1546 — Queued messages are a dashed right-aligned bubble, meta first
+This reverses QueuedStrip's earlier "not transcript bubbles" stance. The queued line is the reader's own message, so it belongs in the reader's lane; the dashed outline says it is unsent. Meta reads "Queued · [⌃X] send now · edit" before the text, with "send now" on the first row only; narrow containers wrap the meta under the bubble.
+
+## D1547 — Background tasks are a chip in the composer row
+The tray's closed line becomes a chip beside the context ring (count, names in the tooltip). Pressing it opens the existing list (with "Stop all") above the composer. One mount in ClaudeChat serves the Tasks page, the file-explorer side pane and the app-view side pane. Narrow rows show the count only.
+
+## D1548 — The context ring wears its own label
+The "N% until auto-compact" line over the box is gone. The ring shows "N% left" beside it; the full sentence moved into the ring's tooltip and aria-label.

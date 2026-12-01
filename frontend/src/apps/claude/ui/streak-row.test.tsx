@@ -130,7 +130,7 @@ describe("a finished streak is one summary row", () => {
     const r = settled();
     expect(streaks(r)).toEqual([]);
     expect(chips(r)).toBe(0);
-    press(byClass(r, "exchange-fold")[0]!);
+    press(byClass(r, "exchange-fold-btn")[0]!);
     expect(streaks(r).map((s) => s.replace(/\s+/g, " ").trim())).toEqual([
       expect.stringContaining("Read 1 file and ran 1 command"),
       expect.stringContaining("Read 2 files and edited 1 file"),
@@ -139,7 +139,7 @@ describe("a finished streak is one summary row", () => {
   });
   test("a click on a summary row reveals its rows; another click hides them", () => {
     const r = settled();
-    press(byClass(r, "exchange-fold")[0]!);
+    press(byClass(r, "exchange-fold-btn")[0]!);
     press(byClass(r, "streak-row")[1]!);
     expect(chips(r)).toBe(3);
     expect(byClass(r, "streak-row")[1]!.props["aria-expanded"]).toBe(true);
@@ -148,13 +148,13 @@ describe("a finished streak is one summary row", () => {
   });
   test("a streak of one call has no wrapper", () => {
     const r = log([user("u1"), reply("a1", [tool("1"), text("mid"), tool("2"), tool("3"), text("done")])]);
-    press(byClass(r, "exchange-fold")[0]!);
+    press(byClass(r, "exchange-fold-btn")[0]!);
     expect(byClass(r, "streak").length).toBe(1);
     expect(chips(r)).toBe(1);
   });
   test("a failed call shows the failure on the summary row", () => {
     const r = log([user("u1"), reply("a1", [tool("1"), tool("2", "Bash", { status: "error" }), text("done")])]);
-    press(byClass(r, "exchange-fold")[0]!);
+    press(byClass(r, "exchange-fold-btn")[0]!);
     expect(streaks(r)[0]).toContain("1 failed");
     expect(byClass(r, "streak-row")[0]!.props.className).toContain("is-error");
   });

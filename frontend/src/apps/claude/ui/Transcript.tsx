@@ -67,6 +67,8 @@ import {
   seenMarkOf,
   setChatSeen,
 } from "./chatSeen";
+import { ChatRail } from "./ChatRail";
+import { railShown } from "../protocol/chat-rail";
 import { JumpButton } from "./JumpButton";
 import { MSG_LAND_PX, atEnd, downShown, downToMsg, landingSide, sideOf, upShown } from "./jumpTarget";
 import { animateScroll } from "./scrollAnim";
@@ -811,21 +813,30 @@ export const Transcript = memo(function Transcript({
   const canBackground =
     !!state.working && agentInfo.backend === "claude" && backgroundable(state.working, state.status, state.tasks);
   useBackgroundShortcut(log, canBackground, onBackground);
+  // Rows that draw the hint claim it; the working line draws it when none did.
+  const [pillClaims, setPillClaims] = useState(0);
+  const claimPill = useCallback(() => {
+    setPillClaims((n) => n + 1);
+    return () => setPillClaims((n) => n - 1);
+  }, []);
   const runControls = useMemo<RunControls | null>(() => {
     const tool = state.working?.activity?.tool;
     if (!canBackground || !tool?.id) return null;
     return {
+      claim: claimPill,
       toolUseId: tool.id,
       title: isAgentTool(tool.name)
         ? "Send this subagent to the background (Ctrl+B)"
         : "Send this command to the background (Ctrl+B)",
       onBackground,
     };
-  }, [canBackground, state.working?.activity?.tool?.id, state.working?.activity?.tool?.name, onBackground]);
+  }, [canBackground, state.working?.activity?.tool?.id, state.working?.activity?.tool?.name, onBackground, claimPill]);
   // The live row is the streaming turn's trailing run; it is the last thing
   // drawn, and when its newest member is a running tool it already says what is
   // happening, so the bottom line would only repeat it.
   const lastRowRunning = lastRowRunningTool(state.turns, state.status);
+  // No row named the call: the working line carries the hint (and the call).
+  const hintOnLine = !!runControls && pillClaims === 0;
 
   // WHERE each parked card sits INSIDE its turn (#18). Passing a `<CardStack/>`
   // to every turn regardless would defeat `Turn`'s own memo — a fresh child
@@ -1005,6 +1016,12 @@ export const Transcript = memo(function Transcript({
   useHoldTail(useCallback(() => {
     followTail.current = false;
   }, []));
+
+  // A rail jump asks to be somewhere that is not the tail: same rule as the
+  // fold row, or the next resize snaps the smooth scroll back to the end.
+  const dropFollow = useCallback(() => {
+    followTail.current = false;
+  }, []);
 
   const [jumpState, setJumpState] = useState<JumpState>(NO_JUMP);
   // Where each pill goes, read at the click (a turn index, or the NEW rule).
@@ -1229,7 +1246,8 @@ export const Transcript = memo(function Transcript({
 
   return (
     <RunControlsContext.Provider value={runControls}>
-    <div className={"chat-logwrap"} ref={port}>
+    <div className={railShown(state.turns, state.historyLoading) ? "chat-logwrap has-rail" : "chat-logwrap"} ref={port}>
+      {state.historyLoading ? null : <ChatRail turns={state.turns} port={port} onJump={dropFollow} />}
       {state.historyLoading || !settled ? null : (
         <JumpButton dir="up" shown={jumpState.up} newCount={jumpState.upN} onJump={onJumpUp} />
       )}
@@ -1338,8 +1356,8 @@ export const Transcript = memo(function Transcript({
                 pickerMode={pickerMode}
                 actions={actions}
               />
-              {state.working && !workingLineHidden(state.working, state.status, lastRowRunning) ? (
-                <WorkingLine working={state.working} status={state.status} onStop={onStop} showStop={showLineStop} tasks={state.tasks} />
+              {state.working && !workingLineHidden(state.working, state.status, lastRowRunning && !hintOnLine) ? (
+                <WorkingLine working={state.working} status={state.status} onStop={onStop} showStop={showLineStop} tasks={state.tasks} bg={hintOnLine ? runControls : null} />
               ) : null}
             </div>
           </>
