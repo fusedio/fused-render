@@ -1533,11 +1533,12 @@ export default function WorkspaceHost({
                 menuReturn.current = null;
                 setNewApp(true);
               }}
-              returnFocus={(pickedPage) => {
-                // A page was picked: the tab it shows takes the keyboard —
-                // a new one, or the one it switched to (the tab already on
-                // screen included, where nothing else would move the keys).
-                const frame = pickedPage ? (frames.get(st.active) ?? null) : menuReturn.current;
+              returnFocus={(toShownTab) => {
+                // A page was picked, or the page was pressed: the tab on
+                // screen takes the keyboard — a new one, the one switched
+                // to, or the one already there (where nothing else would
+                // move the keys).
+                const frame = toShownTab ? (frames.get(st.active) ?? null) : menuReturn.current;
                 menuReturn.current = null;
                 return frame && frame.isConnected && frame.style.display !== "none" ? frame : null;
               }}

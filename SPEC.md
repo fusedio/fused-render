@@ -13797,8 +13797,12 @@ nothing here exists and nothing changes.
   ⌘T opens it with the keyboard on it. When it closes the keyboard goes:
   after a page was picked, to the tab that pick shows (a new tab, the one
   switched to, or the one already on screen); after a pick that takes the
-  keyboard itself (New app, a tour), nowhere; with nothing picked, to the
-  frame ⌘T was pressed in, else the +. A submenu closed by itself (←) hands
+  keyboard itself (New app, a tour, the launcher), nowhere; closed by the
+  window losing focus, nowhere (the reader put the keys where they are);
+  closed by a press outside it, to the tab on screen (the menu's backdrop
+  takes a press on the page, so the page never hears it); with nothing
+  picked otherwise (Esc, the +'s second click), to the frame ⌘T was pressed
+  in, else the +. A submenu closed by itself (←) hands
   the keys back to its row. The `/new-tab` page below is no
   longer opened by the + or ⌘T; it still answers its address (an old strip,
   Back into one). Its page is

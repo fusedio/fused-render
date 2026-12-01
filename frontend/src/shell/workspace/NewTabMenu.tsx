@@ -19,6 +19,22 @@
 // at the row's right end. It is that panel or nothing: where this process
 // has no launcher (a browser) there is no row, as the sidebar has none. The
 // `/new-tab` page is not a stand-in for it ("the new tab thing is gone").
+//
+// The host's document draws it, over the tabs' frames, and it OUTLIVES ITS
+// LISTS: the frames record the files they open and the sidebar's rows stamp
+// the desk without a word to this component, so each opening reads the
+// recents and the desk again. The window losing focus closes it (as it
+// closes the shell's other menus). ⌘T opens it too, from any frame (the
+// host's `newTab`), the keyboard on it. WHERE THE KEYBOARD GOES WHEN IT
+// CLOSES: after a pick of a page, to the tab that pick shows (a new one, or
+// the one it switched to — so a pick of the page already on screen does not
+// leave the keys nowhere); after one that opens something of its own (the
+// New app modal, a tour, the launcher), nowhere; closed by the window losing
+// focus, nowhere — the reader put the keys where they are; by a press
+// outside it (the menu's own backdrop takes a press on the page, so the
+// page never hears it), to the tab on screen, which is what was pressed;
+// with nothing picked otherwise (Esc, the +'s second click), back to the
+// frame ⌘T was pressed in, else the +.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Clock, Plus, Search, Settings, Star } from "lucide-react";
 import { getPrefsShared, showLauncher } from "@platform/lib/api";
@@ -90,9 +106,9 @@ export default function NewTabMenu({
   /** The sidebar's New app composer, in the window's modal. */
   onNewApp: () => void;
   /** Where the keyboard goes when the menu closes (header): the shown tab's
-   *  frame after a page was picked; else the frame ⌘T was pressed in. Null:
-   *  the menu's own default (the +). */
-  returnFocus?: (pickedPage: boolean) => HTMLElement | null;
+   *  frame (`toShownTab`: a page was picked, or the page was pressed); else
+   *  the frame ⌘T was pressed in. Null: the menu's own default (the +). */
+  returnFocus?: (toShownTab: boolean) => HTMLElement | null;
 }) {
   // Each opening reads the lists again (header). The recents store says it
   // changed only when the sidebar's three slots did, so the read's own
@@ -144,9 +160,21 @@ export default function NewTabMenu({
   const kinds = newTabMenu(input);
   const settings = settingsMenuEntries(input.canvasesOn);
 
+  // The window lost focus: the menu closes — and hands the keyboard to
+  // nobody (`finalFocus`). The focus has gone where the reader put it, a
+  // tab's frame they pressed or another app; sending it back to the frame ⌘T
+  // came from, or to the +, would type into the wrong place.
+  const blurred = useRef(false);
+  // …or by a press outside it (header).
+  const pressedOut = useRef(false);
   useEffect(() => {
     if (!open) return;
-    const close = () => onOpenChange(false);
+    blurred.current = false;
+    pressedOut.current = false;
+    const close = () => {
+      blurred.current = true;
+      onOpenChange(false);
+    };
     window.addEventListener("blur", close);
     return () => window.removeEventListener("blur", close);
   }, [open, onOpenChange]);
@@ -184,8 +212,10 @@ export default function NewTabMenu({
     POPUP + " ws-newmenu-sub" + (!open || (liveSub !== null && liveSub !== id) ? " is-replaced" : "");
 
   const finalFocus = () => {
-    if (picked.current === "own") return false;
-    if (closeTarget.current === undefined) closeTarget.current = returnFocus?.(picked.current === "page") ?? null;
+    if (picked.current === "own" || blurred.current) return false;
+    if (closeTarget.current === undefined) {
+      closeTarget.current = returnFocus?.(picked.current === "page" || pressedOut.current) ?? null;
+    }
     return closeTarget.current ?? true;
   };
   // A submenu closing by itself (←, the pointer moving on) hands the keys
@@ -264,7 +294,13 @@ export default function NewTabMenu({
   };
 
   return (
-    <DropdownMenu open={open} onOpenChange={(next) => onOpenChange(next)}>
+    <DropdownMenu
+      open={open}
+      onOpenChange={(next, details) => {
+        if (!next && details?.reason === "outside-press") pressedOut.current = true;
+        onOpenChange(next);
+      }}
+    >
       <DropdownMenuTrigger
         render={
           // A pointer target like the arrows; the keyboard has ⌘T.
