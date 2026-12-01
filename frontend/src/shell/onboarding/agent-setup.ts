@@ -250,7 +250,7 @@ export function detailOf(state: AgentState, h: ClaudeHealth | null | undefined, 
 
 /** The picked agent's one line under the list: what the button will do, and
  *  what to do when it cannot — only what the rows do not already say, so a
- *  ready agent that is on gets none (`null`). `code` is drawn in mono
+ *  ready agent gets none (`null`). `code` is drawn in mono
  *  between `text` and `tail`. */
 export interface AgentLine {
   text: string;
@@ -262,7 +262,6 @@ export function lineOf(
   state: AgentState,
   h: ClaudeHealth | null | undefined,
   id: AgentId,
-  enabled: boolean,
 ): AgentLine | null {
   const name = agentName(id);
   switch (state) {
@@ -271,8 +270,9 @@ export function lineOf(
     case "unknown":
       return { text: `The app couldn't ask ${name} how it is set up. Check again.` };
     case "ready":
-      // On: the row and its Default tag already say everything.
-      return enabled ? null : { text: `Continue turns ${name} on and makes it the default.` };
+      // The row, its switch and its Default tag already say everything (a
+      // ready pick is switched on as it is picked).
+      return null;
     case "signed-out":
       return { text: SIGN_IN_LINE[id] };
     case "unconfirmed":

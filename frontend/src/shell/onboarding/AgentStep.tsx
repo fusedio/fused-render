@@ -9,8 +9,14 @@
 // Sign in, Fix). One line each. Only the TITLE says how many are ready
 // ("<Agent> is ready" / "Pick your default agent" / "Add a coding agent").
 // Under the list ONE line, only when it says what the rows do not: what the
-// picked agent's button will run or do, an error, or that Continue turns it
-// on. Then the button and "Check again".
+// picked agent's button will run or do, an error, or why a locked switch
+// will not move. Then the button and "Check again".
+//
+// PICKING A READY AGENT THAT IS SWITCHED OFF SWITCHES IT ON, there and then
+// (owner, 2026-12-01: a default that is off makes no sense) — on a click or
+// Space, never as ↑/↓ pass over it (`moveRadio`'s synthetic click: arrows
+// move, they do not write; Continue switches the pick on anyway). It stays
+// on when the pick moves on. Picking a not-set-up row writes nothing.
 //
 // DETECTION READS EVERY AGENT, SWITCH ON OR OFF (`detectAgent`): the health
 // GET answers a switched-off agent with its cache or null, so without the
@@ -66,7 +72,6 @@ import { putAgentEnabled, putDefaultBackend, type ClaudeHealth } from "@platform
 import { useAgentSetup, type ClaudeSetup } from "@platform/lib/claude-setup";
 import { copyToClipboard } from "@platform/lib/clipboard";
 import { Switch } from "@platform/shadcn/ui/switch";
-import { Lock } from "lucide-react";
 
 import {
   AGENT_ORDER,
@@ -129,7 +134,7 @@ const OPENING_PATIENCE_MS = 4000;
 
 // The switch column, shared by the Ready group's "On" label and its rows so
 // they line up.
-const SWITCH_COL = "flex w-12 shrink-0 items-center justify-end gap-1";
+const SWITCH_COL = "flex w-8 shrink-0 items-center justify-center";
 /** Both group labels' room: 24px each and the 8px between the groups. */
 const LABELS_PX = 56;
 /** A group's label: the mono key-hint style, muted. */
@@ -171,7 +176,8 @@ function AgentLine({
 }: {
   id: AgentId;
   selected: boolean;
-  onPick: () => void;
+  /** `write`: the reader's own click or Space, not an arrow's move. */
+  onPick: (write: boolean) => void;
   name: string;
   tag?: ReactNode;
   detail: string;
@@ -185,11 +191,13 @@ function AgentLine({
       role="radio"
       aria-checked={selected}
       tabIndex={selected ? 0 : -1}
-      onClick={onPick}
+      // ↑/↓ arrive as `moveRadio`'s synthetic click, which is not trusted:
+      // a move, not a write.
+      onClick={(e) => onPick(e.nativeEvent.isTrusted)}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget || e.key !== " ") return;
         e.preventDefault();
-        onPick();
+        onPick(true);
       }}
       title={detailTitle}
       className={
@@ -249,7 +257,7 @@ function MoveButton({
  *  LOCKED (the default-to-be, or the last one on) it still answers a click
  *  or a key — it does not flip, it says why (`onLocked`) — so it is
  *  `aria-disabled`, focusable and announced, never `disabled`; and it reads
- *  as "on and locked": the accent, dimmed, with a small lock beside it. */
+ *  as "on and locked": the accent, dimmed. */
 function OnSwitch({
   name,
   checked,
@@ -277,7 +285,6 @@ function OnSwitch({
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => e.stopPropagation()}
     >
-      {locked && <Lock aria-hidden className="size-2.5 text-[var(--ob-muted)]" strokeWidth={2.5} />}
       <Switch
         size="sm"
         aria-label={`${name} on in this app`}
@@ -597,8 +604,33 @@ export function AgentStep() {
     }
   });
 
-  const pick = (id: AgentId) => {
+  // A READY pick that is switched off goes on as it is picked: optimistic,
+  // put back with the error if the write is refused. Behind the same guards
+  // as a switch, so a pick and a flip never race.
+  const switchOnPicked = (id: AgentId) => {
+    if (states[id] !== "ready" || isOn(id) || switchBusy || !catalog.loaded) return;
+    setSwitchBusy(true);
+    setOnOverride((o) => ({ ...o, [id]: true }));
+    putAgentEnabled(id, true).then(
+      () => {
+        publishAgentBackendsChanged();
+        setSwitchBusy(false);
+      },
+      (e) => {
+        setOnOverride((o) => {
+          const n = { ...o };
+          delete n[id];
+          return n;
+        });
+        setWriteError(String((e as Error)?.message || e));
+        setSwitchBusy(false);
+      },
+    );
+  };
+
+  const pick = (id: AgentId, write = false) => {
     touched.current = true;
+    if (write) switchOnPicked(id);
     if (id === picked) return;
     // Another agent picked: the old pick's errors go with it (the hook's are
     // shown only for `flowFor`), and so does a lock's reason.
@@ -878,7 +910,7 @@ export function AgentStep() {
   const error = writeError ?? (mine ? (s.actionError ?? installError ?? login?.error ?? null) : null);
   // A locked switch's reason, asked for by a click on it.
   const note = error ? null : lockNote;
-  const line = waiting ? null : lineOf(pickedState, health, picked, isOn(picked));
+  const line = waiting ? null : lineOf(pickedState, health, picked);
   // A command the person runs themselves: one the app will not run, or the
   // install line after the app's own install failed.
   const copyCmd = manualCommand(pickedState, health, picked) ?? (installError && line?.code ? line.code : null);
@@ -955,7 +987,7 @@ export function AgentStep() {
         key={id}
         id={id}
         selected={showPick && id === picked}
-        onPick={() => pick(id)}
+        onPick={(write) => pick(id, write)}
         name={agentName(id)}
         tag={id === defaultRow && showPick ? <Tag>Default</Tag> : undefined}
         detail={checking && st !== "checking" ? "Checking…" : d.text}
