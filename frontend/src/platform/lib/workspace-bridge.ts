@@ -7,7 +7,7 @@
 // marked there — before any frame exists — so a frame's module-init reads
 // (router.ts WS_ROLE's climbs, the runtime's params climb) always see it.
 import { useEffect, useRef } from "react";
-import { IS_EMBED, WS_ROLE, installNavSink, type WsRole } from "./router";
+import { IS_EMBED, WS_ROLE, installNavSink, viewUrlForFsPath, type WsRole } from "./router";
 import { isMod } from "./platform";
 
 /** WHAT A PAGE IN A TAB TELLS THE HOST'S RAIL (SPEC §56 WS-20): the rail it
@@ -102,6 +102,13 @@ export interface WorkspaceHostApi {
   /** A new tab's new chat: what the rail's + opens — the Claude home, in the
    *  panel, of the active tab's place (a new tab has none: the Fused folder). */
   openClaudeHome?(): void;
+  /** A new tab's "+ New app": the New app composer, in a modal over the
+   *  WHOLE WINDOW — the host's document, where the sidebar opens the same
+   *  one — not inside the tab's frame. True when the host took it.
+   *  `onClosed` is called once the modal is gone without an app made: the
+   *  page takes its keyboard back (the modal held the focus in the host's
+   *  document, and a frame handed the focus back has no focused element). */
+  openNewApp?(onClosed?: () => void): boolean;
   /** Is a card of the window's rail up that a press into a frame closes
    *  (ClaudeRail `onCardPinned`)? A canvas tab asks before it hands its
    *  workbench frame the focus on a mere hover (§56 WS-47). */
@@ -162,6 +169,7 @@ export function bootWorkspaceHost(fallback: (url: string) => void): void {
     openTabs: (from) => impl?.openTabs?.(from) ?? [],
     switchToTab: (from, id) => impl?.switchToTab?.(from, id),
     openClaudeHome: () => impl?.openClaudeHome?.(),
+    openNewApp: (onClosed) => impl?.openNewApp?.(onClosed) ?? false,
     railCardPinned: () => impl?.railCardPinned?.() ?? false,
   };
 }
@@ -415,6 +423,29 @@ export function openInWorkspace(href: string): boolean {
   if (!host?.openHref) return false;
   host.openHref(href);
   return true;
+}
+
+/** From a page in a workspace (the host or one of its frames): open the local
+ *  file `fsPath` as a NEW tab (`newTab`: a plain open would navigate the active
+ *  tab away from the page the user is on; the host still activates a tab that
+ *  already shows the file). False outside a workspace, or when the host cannot
+ *  take it: the caller keeps its own way of showing the file. */
+export function openFileInWorkspaceTab(fsPath: string): boolean {
+  const host = workspaceHost();
+  if (!host?.openHref) return false;
+  try {
+    host.openHref(viewUrlForFsPath(fsPath), { newTab: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Test seam: forget the host mark `bootWorkspaceHost` set. */
+export function resetWorkspaceHostForTests(): void {
+  hostOn = false;
+  impl = null;
+  if (typeof window !== "undefined") delete window._fusedWorkspace;
 }
 
 /** A staged ask, in a workspace (the host or one of its frames): the panel's

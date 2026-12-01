@@ -46,3 +46,45 @@ describe("newTabHost", () => {
     expect(newTabHost({ ...NONE, shiftKey: true, button: 0 }, workspaceHost())).toBeNull();
   });
 });
+
+/** The shim's `document` has no `documentElement`, which the boot touches. */
+function bootStubbedHost(b: typeof import("./workspace-bridge"), impl: unknown) {
+  const d = document as unknown as { documentElement?: unknown };
+  if (!d.documentElement) d.documentElement = { classList: { add() {} } };
+  b.bootWorkspaceHost(() => {});
+  b.registerWorkspaceImpl(impl as never);
+}
+
+describe("openFileInWorkspaceTab", () => {
+  test("no host: false, nothing opened", async () => {
+    const { openFileInWorkspaceTab } = await import("./workspace-bridge");
+    expect(openFileInWorkspaceTab("/p/a.md")).toBe(false);
+  });
+
+  test("a host: the file's view URL opens as a NEW tab", async () => {
+    const b = await import("./workspace-bridge");
+    const { viewUrlForFsPath } = await import("./router");
+    const calls: Array<[string, unknown]> = [];
+    bootStubbedHost(b, { openHref: (u: string, o?: unknown) => void calls.push([u, o]) });
+    try {
+      expect(b.openFileInWorkspaceTab("/p/my file.md")).toBe(true);
+      expect(calls).toEqual([[viewUrlForFsPath("/p/my file.md"), { newTab: true }]]);
+    } finally {
+      b.resetWorkspaceHostForTests();
+    }
+  });
+
+  test("a host that throws: false, so the caller falls back", async () => {
+    const b = await import("./workspace-bridge");
+    bootStubbedHost(b, {
+      openHref: () => {
+        throw new Error("gone");
+      },
+    });
+    try {
+      expect(b.openFileInWorkspaceTab("/p/a.md")).toBe(false);
+    } finally {
+      b.resetWorkspaceHostForTests();
+    }
+  });
+});
