@@ -69,6 +69,7 @@ import TabStrip from "./TabStrip";
 import {
   buildHostUrl,
   classifyNav,
+  gitSideAsMode,
   encodeRight,
   HOME_URL,
   isHomeUrl,
@@ -150,8 +151,6 @@ function showsOf(view: RightView | null): RailPanelShows {
       };
     case "bots":
       return { kind: "bots" };
-    case "git":
-      return { kind: "git" };
     case "mode":
       return { kind: "mode", mode: view.mode };
     case "chat": {
@@ -304,7 +303,9 @@ export default function WorkspaceHost({
       return t.id;
     });
     const active = order[parsed.active] ?? order[0];
-    S.current = { tabs, order, mounted: [active], active, right: parsed.right };
+    // A `_right` that names no view (an old `git:<path>`, the panel's Git
+    // that is gone, WS-14) is dropped: the window boots as with none.
+    S.current = { tabs, order, mounted: [active], active, right: parseRight(parsed.right) ? parsed.right : null };
   }
   const st = S.current;
   const homeId = () => st.order[0];
@@ -765,14 +766,18 @@ export default function WorkspaceHost({
     // `takeArmedHandoff`): taken whatever this open turns out to be, so a
     // later open of the same address — the file tree, a search — follows no
     // bookmark.
-    const armed = takeArmedHandoff();
+    const taken = takeArmedHandoff();
     const n = normalizeOpenUrl(raw, location.href);
     if (!n) return;
     if (n.kind === "foreign") {
       window.open(n.href, "_blank", "noopener");
       return;
     }
-    const url = n.url;
+    // `_side=git` is the page's Git mode in a tab (WS-25), read here once for
+    // every open (a bookmark, a new tab's pick, a hop): one push, on the page
+    // it ends on — and the arm that open took follows that address.
+    const url = gitSideAsMode(n.url);
+    const armed = taken && url !== n.url && taken.url === n.url ? { ...taken, url } : taken;
     // The setup wizard is the whole window (App), never a tab: an ordinary
     // push here (the sink lets it through), and App shows it.
     if (isWizard(url)) {
@@ -978,6 +983,7 @@ export default function WorkspaceHost({
         }
       }
     }
+    // `_side=git` opens the page in its Git mode (`open`, WS-25).
     open(raw, opts);
   };
 
@@ -985,6 +991,12 @@ export default function WorkspaceHost({
   const takeHop = (raw: string, role: WsRole, win?: Window): boolean => {
     const n = normalizeOpenUrl(raw, location.href);
     if (!n || n.kind !== "same" || isWizard(n.url)) return false;
+    // `_side=git` is the page's Git mode here (WS-25): the host opens it as
+    // that (`open`), or the frame would push the `_side` it never draws.
+    if (gitSideAsMode(n.url) !== n.url) {
+      open(n.url);
+      return true;
+    }
     const place = classifyNav(n.url);
     if (place.side === "right") {
       // The Bots page's own navigation stays in its frame (the host mirrors it).
@@ -1030,7 +1042,8 @@ export default function WorkspaceHost({
       return null;
     }
     const { keep, right } = splitArrival(url);
-    if (!right) return null;
+    // No pane — but a `_side=git` is kept as the page's Git mode.
+    if (!right) return keep === url ? null : keep;
     // An explicit `_right` (a reload) wins over a tab's old pane.
     if (shown && st.right === null) void openRightView(right, "replace");
     return keep;
@@ -1150,7 +1163,8 @@ export default function WorkspaceHost({
     // The panel follows the entry (WS-22): a chat whose query a traversal
     // moved is remounted on it, and its params store drops a pending write.
     const prevRight = parseRight(st.right);
-    st.right = parsed.right;
+    // A `_right` naming no view (an old `git:<path>`, WS-14) is none, as at boot.
+    st.right = parseRight(parsed.right) ? parsed.right : null;
     R.rightGen += 1;
     R.ask = null;
     const nextRight = parseRight(st.right);
@@ -1301,13 +1315,13 @@ export default function WorkspaceHost({
       live.current.openHref(href, { call });
       return true;
     });
-    // THE PANEL'S GIT (or mode) FRAME's "Fix with AI" climbs to the nearest
+    // THE PANEL'S MODE FRAME's "Fix with AI" climbs to the nearest
     // `_fusedClaudeAsk` (runtime.js `noteAskClaude`), which is this window:
-    // its folder's Claude home in the panel takes the ask (WS-36).
+    // its file's Claude home in the panel takes the ask (WS-36).
     window._fusedClaudeAsk = (text: unknown) => {
       if (typeof text !== "string" || !text) return false;
       const v = parseRight(S.current?.right ?? null);
-      const file = v?.kind === "git" ? v.path : v?.kind === "mode" ? v.file : null;
+      const file = v?.kind === "mode" ? v.file : null;
       if (!file) return false;
       live.current.askClaude(file, text);
       return true;
@@ -1397,11 +1411,6 @@ export default function WorkspaceHost({
     return target ? { target, waiting: null, on: null } : NO_TASK;
   }, [urlPlace]);
   const railNewTask = (activePub?.newTask as NewTaskSeed | undefined) ?? urlTask;
-  const railGitPath = activePub?.git?.path ?? null;
-  const railGit = useMemo(
-    () => (railGitPath ? { path: railGitPath, onOpenGit: () => void live.current.openRightView({ kind: "git", path: railGitPath }) } : undefined),
-    [railGitPath],
-  );
   const pubModes = activePub?.fileModes ?? null;
   const railModes = useMemo(() => {
     if (!pubModes) return undefined;
@@ -1470,9 +1479,6 @@ export default function WorkspaceHost({
     openTasks: (projects) =>
       void openRightView(projects?.length ? { kind: "tasks", peek: null, projects: [...projects] } : { kind: "tasks", peek: null }),
     openBots: () => void openRightView({ kind: "bots", url: "/bots" }),
-    openGit: () => {
-      if (railGitPath) void openRightView({ kind: "git", path: railGitPath });
-    },
     openMode: (mode) => {
       if (pubModes) void openRightView({ kind: "mode", mode, file: pubModes.path, ...(pubModes.rev ? { rev: pubModes.rev } : {}) });
     },
@@ -1537,11 +1543,11 @@ export default function WorkspaceHost({
       </div>
       {rightPanel}
       {/* THE WINDOW'S ONE RAIL (WS-20): fed by what the active tab's page
-          published, its clicks the panel's (`panel`). */}
+          published, its clicks the panel's (`panel`). No Git door (WS-21):
+          Git is a page mode in the tab. */}
       <ClaudeRail
         place={railPlace}
         newTask={railNewTask}
-        {...(railGit ? { git: railGit } : {})}
         {...(railModes ? { fileModes: railModes } : {})}
         activeSessionId={rightSession(view) ?? peekSession}
         onOpen={noop}

@@ -177,7 +177,7 @@ import { CanvasShotSeat } from "./ui/CanvasShotSeat";
 import { WorktreeMenu, paneChatUrl, type WorktreeRequest } from "./ui";
 import { isLanHost } from "@platform/lib/host";
 import { WorktreeHintChip, breakoutCwdFor, shownWorktreeHint } from "./ui/WorktreeHintChip";
-import { PlaceTags } from "@shell/claude-rail/PlaceTags";
+import { PlaceGitDoor, PlaceTags } from "@shell/claude-rail/PlaceTags";
 // THE ONE TASK HEAD (shell/TaskHead; design.md "One task head, everywhere"):
 // the strip and the identity line below are one head — the same one every
 // other task view draws.
@@ -5957,16 +5957,20 @@ function ChatBody(props: ChatBodyProps) {
       />
     ) : null;
   // A CHAT ON NO PAGE (`placeInHead`, the workspace's panel) names its place
-  // in the head's place seat, as a rail card does.
+  // in the head's place seat, as a rail card does — and, right after it, the
+  // place's Git (PlaceGitDoor: its folder's Git view in a tab, §56 WS-25).
   const headPlace =
     props.placeInHead && placeTag && inChat && head.task ? (
-      <PlaceTags
-        scope={railScope(head.task, ownPlace(head.task))}
-        at={ownPlace(head.task)}
-        pageRoot={props.pageRoot ?? null}
-        sessionId={head.task.session_id ?? null}
-        part="place"
-      />
+      <>
+        <PlaceTags
+          scope={railScope(head.task, ownPlace(head.task))}
+          at={ownPlace(head.task)}
+          pageRoot={props.pageRoot ?? null}
+          sessionId={head.task.session_id ?? null}
+          part="place"
+        />
+        <PlaceGitDoor at={ownPlace(head.task)} />
+      </>
     ) : undefined;
   const headerExtra =
     props.prChip && head.task ? (

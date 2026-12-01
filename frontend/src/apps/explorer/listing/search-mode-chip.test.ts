@@ -206,10 +206,15 @@ test("the words render at wide width: Search plus the platform-conditional short
 // The accessible name (aria-label) carries the shortcut in BOTH the wide
 // and the collapsed form — in the collapsed form it is the only place the
 // shortcut still appears at all, so it can't be conditional on `boxWide`.
+// Only tabs mode (a workspace frame) drops it, with the key-cap.
 test("the accessible name includes Search and the shortcut regardless of width", () => {
   const at = LISTING.indexOf('className={"listing-search-shortcut-hint');
   const block = LISTING.slice(at, at + 700);
-  expect(block).toMatch(/aria-label=\{`Search this folder \(\$\{isMac \? "⌘L" : "Ctrl L"\}\)`\}/);
+  expect(block).toMatch(/aria-label=\{searchButtonLabel\}/);
+  expect(LISTING).toMatch(
+    /const searchButtonLabel = tabsMode\s*\?\s*"Search this folder"\s*:\s*`Search this folder \(\$\{isMac \? "⌘L" : "Ctrl L"\}\)`;/,
+  );
+  expect(block).not.toMatch(/boxWide[^\n]*searchButtonLabel/);
 });
 
 // Pressing it must do what ⌘L already does — reusing `requestSearchFocus`

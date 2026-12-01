@@ -560,7 +560,7 @@ export default function Listing({
   // this folder says what its rail would show, as data.
   useWorkspacePlace(
     IS_WS_FRAME && !remote
-      ? { place: railPlace, newTask: { target: fsPath, waiting: null, on: null }, git: { path: fsPath }, fileModes: null }
+      ? { place: railPlace, newTask: { target: fsPath, waiting: null, on: null }, fileModes: null }
       : null,
   );
   // One writer for both halves of the state, and it writes the URL only where the
