@@ -10,7 +10,7 @@ An expert knows one subject, keeps what it learns in a memory and skills of its 
 with it. It shows on the Bots page as a row of its own kind (badge EXPERT), but the bots backend does not know
 it: the page reads `/api/experts` and makes the rows itself (§11). Its home is an ordinary Claude Code project,
 and every conversation with it is an ordinary agent session in that folder, run by the task chat engine
-(`claude_agent/agent.py`) on the expert's own agent (`backend`, Claude Code or Copilot; §3). fused writes none of
+(`claude_agent/agent.py`) on the expert's own agent (`backend`: Claude Code, Copilot or Cursor; §3). fused writes none of
 its memory: the expert edits its own files with the agent's tools, and the app only commits what changed (§7).
 
 An app page reaches it too, through `fused.bots` (§18): its message is one more turn of the main chat.
@@ -115,13 +115,13 @@ before the other started the session would otherwise start a second one and fold
 All three are `agent._start` with `expert="<id>:<kind>"`. The page sends `<id>:main` or `<id>:breakout` as an
 extra start field (`ChatMount extraParams`, carried on every start and send by the run controller); `agent.main`
 drops a `:update` key from a page, so only the server starts an update (`claude_spawn.spawn_helper(...,
-expert=)`). `_start` then requires one of the expert backends (`_EXPERT_BACKENDS`: Claude or Copilot) and no
+expert=)`). `_start` then requires one of the expert backends (`_EXPERT_BACKENDS`: Claude, Copilot or Cursor) and no
 fork, calls `launch.spec(key, file)`, and refuses the start when it answers an error (`bad_key`, `no_expert`,
 `wrong_folder`: the target must be the home itself). A breakout start passes the plain breakout's checks first
-(an expert's may be on either expert backend; the plain breakout stays Claude's), then runs as an ordinary
+(an expert's may be on any expert backend; the plain breakout stays Claude's), then runs as an ordinary
 session: not research-only, not pinned to Ask mode.
 
-**Which agent.** `store.Expert.backend` (`"claude"`, the default, or `"copilot"`; `store.BACKENDS`; the
+**Which agent.** `store.Expert.backend` (`"claude"`, the default, `"copilot"` or `"cursor"`; `store.BACKENDS`; the
 manifest's `backend`, absent in older manifests) is the agent all three kinds run on (moved when it is switched off: "Its agent turned off" below): `ExpertChat.tsx` and an
 expert breakout card (`BreakoutCards.tsx`, the `BreakoutExpert.backend` the pick bar and a task's allowed
 `expert_breakout` carry) mount `ChatMount` with it, and `update.start` passes it to `spawn_helper`. A session
@@ -129,16 +129,33 @@ never changes agent (a resume is the session's own backend, invariant 8 of docs/
 change of agent (`store.update`, from the dialog or `settle_backend`) folds the main chat as Clear does
 (`chat.clear`): the page shows it as the earlier conversation and the next message starts a fresh chat on the new
 agent (`ExpertChat.tsx` reads the chat again when the agent changes). Breakouts going stay on theirs. The
-expert dialog offers the picker once Copilot is on in Preferences (`EXPERT_AGENTS`; an expert on an agent that
+expert dialog offers the picker once a second expert-capable agent is on in Preferences (`EXPERT_AGENTS`; an expert on an agent that
 is off keeps it listed and the dialog says so).
+
+**Which model and effort.** `store.Expert.model` / `store.Expert.effort` (the manifest's `model` and `effort`;
+a manifest from before the fields reads as `store.DEFAULT_MODEL` "sonnet" and `store.DEFAULT_EFFORT` "medium")
+are the pair every one of its sessions runs on: the main chat, a breakout, the learning run and an app's message
+alike. Fixed per expert, set in its dialog (Model and Thinking, listed from the agent catalog as the task page
+lists them: `modelsOf` / `effortsForModel`), never the chat's pills: `ExpertChat.tsx` and an expert breakout card
+seed `ChatMount` with the pair and mount it `settingsFixed` (the model and effort pills say the pair and take no
+pick), and the server pins it whatever a request said. `launch.spec` carries `key`, `model` and `effort`;
+`agent._start` runs an expert key on the spec's pair in place of the request's, and `agent._send` reads the pair
+again on every follow-up of a run whose dir holds the spec (`launch.pinned(key)`, fresh from the manifest; the
+spec's own pair when the module is not loaded), so a change in the dialog applies from the next message (Claude
+takes a model change live, an effort change respawns the host, as any send does). A new expert is Sonnet on
+medium (Copilot: the agent's default model, `store.default_model`); a change of agent restarts the pair on the
+new agent's defaults unless the same PATCH names a model, since a model is one agent's (`store._clean` refuses
+another agent's model, `registry.foreign_model_error`, and an effort the agent does not list; "" is the agent's
+own default effort). `appdoor` and `update.start` pass the expert's pair to `spawn_helper` (no `agent._defaults`
+any more).
 
 **Its agent turned off.** The expert moves to the next expert-capable agent that is on (`store.run_backend`:
 `BACKENDS` in order) and the move is saved in the manifest (`store.settle_backend`, a "Settings" commit like the
 dialog's), so it stays there when the old agent comes back on. The server settles it wherever an expert is read
 for the page or started (`routes._spec`, the list, `update.start`); the page's `useExpertAgent` answers the same
 for a row read before that (`ExpertChat.tsx`, and a breakout card when it mounts, kept for that card). The agent change folds the main
-chat, as below. With neither agent on, the start is refused as off, as before. Only those two: the launch spec needs an argv builder that folds
-it in, and only `_claude_argv` and `_copilot_argv` do.
+chat, as below. With none of them on, the start is refused as off, as before. Only those three: the launch spec needs an argv builder that folds
+it in, and only `_claude_argv`, `_copilot_argv` and `_cursor_argv` do.
 
 On Copilot the spec lands the same way with four differences (docs/COPILOT_BACKEND.md for the harness):
 
@@ -164,6 +181,27 @@ On Copilot the spec lands the same way with four differences (docs/COPILOT_BACKE
 
 The Copilot host also respells the expert servers' tool calls to Claude's names (`_map_tool(servers=)`, the
 servers this run's `mcp.json` names), so the chat's rows and labels read as a Claude session's.
+
+On Cursor (docs/CURSOR_BACKEND.md for the harness) the spec lands as on Copilot, with Cursor's shapes:
+
+- `mcp_servers` go into the same `mcp.json` (always written for a spec), which the host hands to `session/new`
+  as the request's `mcpServers` (D8); no never-defer key (Cursor has none), `FUSED_RENDER_RUN_ID` in every
+  server's env as on Copilot;
+- `append` is the last sentence of the instructions the host sends ahead of the first prompt
+  (`<run_dir>/cursor_agent/instructions.md`, D8), every `mcp__<server>__<tool>` cut to the bare `<tool>`, as
+  Cursor names an MCP tool to the model; `workbench_skills` lists the workbench plugin's skills by SKILL.md path
+  there (`_skills_note(workbench=True)`: ACP ignores `--plugin-dir`) and names its root among the readable
+  directories;
+- `policy_env` reaches the permission server's env as on Claude; the host reads the spec itself (`cursor_host`
+  `unattended`) and answers a learning run's card `reject_once` where the mode would have parked one (Auto,
+  which a learning run always is, still allows every card itself, D5);
+- `ask`: the card comes from the server (`launch.ask_card`, as on Copilot) in EVERY mode, not only Auto
+  (`agent._SERVER_CARD_BACKENDS`): Cursor's host answers Cursor's own card for a gated call allow itself
+  without a card (`cursor_host` `server_asks`: the spec's `ask` list, and a task's `expert_breakout`), so the
+  server's card is the one ask and nothing asks twice. Which calls Cursor raises a card for at all is its own
+  policy (D5), so the server's card is also the only one a gated call is sure to get.
+
+The Cursor host respells the expert servers' tool calls to Claude's names the same way (`_map_tool(servers=)`).
 
 Expert agents run free (the owner's decision): nothing in the spec limits what a session may do, except that
 a new canvas asks (§14). A main chat or
@@ -207,12 +245,13 @@ Three tools on the task sessions' permission server (`permission_server.EXPERT_S
     expert_note       expert, note       a note in its inbox; note at most 2000 characters
     expert_breakout   expert, reason     offer the user a breakout; reason at most 300 characters
 
-**When they are offered** (`agent._record_experts`, at `_start`): a Claude or Copilot task
+**When they are offered** (`agent._record_experts`, at `_start`): a Claude, Copilot or Cursor task
 (`_EXPERT_BACKENDS`; not a breakout, not an expert's own session) while the server has an origin, the flag is
 on and at least one expert exists. The answer is written into the run dir as `experts.on` (`{root, all,
-here}`; `all` is every expert's name and `about`); `_claude_argv` or `_copilot_argv` then stamps
+here}`; `all` is every expert's name and `about`); `_claude_argv`, `_copilot_argv` or `_cursor_argv` then stamps
 `FUSED_RENDER_EXPERT_ORIGIN` into the permission server's env, which is what makes it list the three schemas
-(Copilot: the permission server rides `--additional-mcp-config` for that run, pane or not).
+(Copilot: the permission server rides `--additional-mcp-config` for that run, pane or not; Cursor: the host
+hands `mcp.json` to `session/new`, written for that run pane or not).
 
 **Rules** for such a run on Claude: pull and note are pre-allowed in `--allowedTools`, with `Read` rules for
 `<root>/*/memory.md` and `<root>/*/.claude/skills/**` (both spellings of the root), so the task can open a skill a
@@ -221,8 +260,12 @@ the root is an `--add-dir` (its one directory grant), and in Auto, where Copilot
 card is raised by the permission server itself when the call arrives (`_handle_expert` under `--no-approve`
 with the run's `allow_all.json` on, §3): the same `perm/` file, answered through `agent._decide`; a deny or no
 answer answers the model `EXPERT_BREAKOUT_DECLINED` and posts nothing. In any other mode Copilot's own card
-asked already.
-The page opens the breakout off the allowed card by tool name, which the Copilot host respells to Claude's.
+asked already. On Cursor the root is named among the readable directories in the instructions (D9), the
+experts paragraph names the tools bare (`expert_pull`), and the breakout's card is the permission server's in
+every mode: `_cursor_argv` stamps `FUSED_RENDER_EXPERT_CARD=server` into its env (`_server_card`), and the
+Cursor host answers Cursor's own card for the call itself (`server_asks`), so it asks once.
+The page opens the breakout off the allowed card by tool name, which the Copilot and Cursor hosts respell to
+Claude's.
 
 **The prompt** (`agent._experts_note`, appended): the user keeps experts, listed by name with what each
 knows (`Canvas (…); Data (…)`), so a task knows who there is without a call; call `expert_pull` with one's name
@@ -292,13 +335,12 @@ second tree: the run works in the home, as every session does.
 **Start** (`update.start`): commit a waiting hand edit (`commit_edits`) and "Notes waiting" over `inbox/`, make the
 tree, record `update` = `{files: the names present in the tree, lines: each listed conversation's transcript line
 count now, dir: the tree}`, then spawn a fresh session with
-`spawn_helper(tree, PROMPT, "auto", backend=<the expert's, settled>, expert="<id>:update")` on the model and effort the
-user's chat with it would open on (`agent._defaults` for its main or last folded chat, kept only when that chat
-ran on the same agent; else "sonnet" on Claude, the chat's own default pill, or an empty model on Copilot, its
-own default), and record its session id in `update`. A tree that could not be made or a spawn error clears
+`spawn_helper(tree, PROMPT, "auto", model=<the expert's>, effort=<the expert's>, backend=<the expert's, settled>,
+expert="<id>:update")` on the expert's own model and effort (§3 "Which model and effort"), and record its session
+id in `update`. A tree that could not be made or a spawn error clears
 `update`, removes the tree and is a 409 "Learning could not start: …". The prompt's reader paragraph
-(`update.READERS`) is the agent's: Claude Code hands each transcript to a haiku subagent; Copilot, with no such
-tool, reads them itself with the same grep commands.
+(`update.READERS`) is the agent's: Claude Code hands each transcript to a haiku subagent; Copilot and Cursor, with
+no such tool, read them themselves with the same grep commands.
 
 **What it is told** (`update.PROMPT`, with the expert's name and `about` filled in): the listed `inbox/` files.
 It reads the notes itself. For the conversations it leaves the transcripts to cheap readers: one `Agent` per
@@ -443,10 +485,12 @@ last reply, or after Clear the last folded chat's, so the row keeps its place; o
 `new` (one ended since `seen`).
 
     GET    /api/experts                       [row], by name
-    POST   /api/experts {name, about, folder?, face?, backend?}
-                                                  the new row; 400 a missing field, a bad folder or an agent that is
-                                                  not claude or copilot, 409 a taken name
-    PATCH  /api/experts/{id} {any of name, about, folder, face, backend}
+    POST   /api/experts {name, about, folder?, face?, backend?, model?, effort?}
+                                                  the new row; 400 a missing field, a bad folder, an agent that is
+                                                  not claude, copilot or cursor, another agent's model or an effort the
+                                                  agent does not list, 409 a taken name. The row carries `model`
+                                                  and `effort` (the agent's default model and "medium" unless given)
+    PATCH  /api/experts/{id} {any of name, about, folder, face, backend, model, effort}
                                                   the row; commits "Settings"
     DELETE /api/experts/{id}                  {"ok": true}; ends its sessions, moves the home to trash
     GET    /api/experts/{id}/chat             {"session_id", "folded": [{session_id, at}]}
@@ -455,6 +499,11 @@ last reply, or after Clear the last folded chat's, so the row keeps its place; o
     GET    /api/experts/{id}/package          the export plan (§17)
     POST   /api/experts/{id}/package {memory?, file_name?}
                                                   {"ok": true, "path"}: the `.fusedexpert` written into Downloads
+    GET    /api/experts/file/install?path=    what installing that `.fusedexpert` would make (§17); read-only
+    POST   /api/experts/file/install {path, memory?, mode?, target?, force?}
+                                                  {"ok": true, "id", "name", "updated"}: a new expert from the
+                                                  file, or (mode `update`) `target` updated in place
+    POST   /api/experts/file/upload?name=     body = the file's bytes; {"ok": true, "path"} in the downloads dir
     POST   /api/experts/{id}/seen             {"ok": true}; sets `seen` to now (the Learning tab opened)
     GET    /api/experts/{id}/memory           {"text"}
     GET    /api/experts/{id}/skills           {"skills": [{name, description, text, body}]}
@@ -514,13 +563,17 @@ false`; a failed config read counts as bots being there) drive it:
 
 - **+ New bot** (`PresetPicker.tsx`) shows an Expert card while the flag is on; it opens `ExpertDialog.tsx`:
   face, Name, "What it knows", "Folder (optional)" ("A task working in this folder gets its guidance by
-  itself") and, once a second expert-capable agent is on in Preferences, "Agent" (Claude or Copilot, §3). The
+  itself"), once a second expert-capable agent is on in Preferences, "Agent" (Claude, Copilot or Cursor, §3), then
+  "Model" (the agent catalog's list with each Claude model's word, Sonnet by default) and "Thinking" (the
+  efforts that model takes; absent for a model that takes none), fixed for every session of the expert (§3
+  "Which model and effort"; picking another agent restarts both on that agent's defaults). The
   same form is Settings… for an existing one (PATCH). A refusal shows in the banner.
 - **Its colours** are the Bots thread's: `bots.css` maps the task chat's `--c-*` roles onto the page's tokens for
   `.chat-root` inside `.bots-page` only (user bubble, accent, surfaces, borders, links, code), so the task chat
   elsewhere keeps its own.
 - **The chat** (`ExpertChat.tsx`, in `ChatPane.tsx`): `ChatMount` on the home with `extraParams {expert:
-  "<id>:main"}`, resuming `state.main`: the task chat with its tool rows, approval cards and model pill, and no
+  "<id>:main"}`, resuming `state.main`: the task chat with its tool rows and approval cards, its model and effort
+  pills seeded with the expert's pair and fixed (`settingsFixed`; the mount is re-keyed when the pair changes), and no
   When pill (Send always runs now). The header's Clear button (always shown for an expert) and `/clear` call `chat/clear` and
   remount with no session. Folded chats sit above as "Context cleared · <time>" with "Show earlier conversation",
   which loads them read-only. A learning run never shows here, and never holds a send back.
@@ -558,8 +611,9 @@ with the task's last exchange, the `reason` as its question.
 
     FUSED_RENDER_EXPERTS          "1" forces the switch on, "0" off; anything else defers to the stored pref
 
-That is the only one; `FUSED_RENDER_EXPERT_ORIGIN` (§4), `FUSED_EXPERT_UNATTENDED` (§3) and
-`FUSED_RENDER_RUN_ID` (§3, a Copilot session's servers) are the app's.
+That is the only one; `FUSED_RENDER_EXPERT_ORIGIN` (§4), `FUSED_EXPERT_UNATTENDED` (§3),
+`FUSED_RENDER_RUN_ID` (§3, a Copilot or Cursor session's servers) and `FUSED_RENDER_EXPERT_CARD` (§4, a Cursor
+task's permission server) are the app's.
 
 ## 13. Deliberately not there
 
@@ -576,8 +630,8 @@ That is the only one; `FUSED_RENDER_EXPERT_ORIGIN` (§4), `FUSED_EXPERT_UNATTEND
 - No enforced limit on the inbox or on `memory.md`, and no compaction by the app: the rule of about 200 lines is
   prompt text. A learning run reads transcripts as they are, so a
   long task costs a reader more (it is told to search, not read whole).
-- No clone or import of an expert (export: §17); skills are edited in its Settings (`ExpertSkillsSection.tsx`: add, edit, delete, each saved at once) or by asking the expert, not from the pane.
-- Only Claude and Copilot run an expert or get its tools in a task (§3 "Which agent", §4); plain breakouts
+- No clone of an expert (export and install from a file: §17); skills are edited in its Settings (`ExpertSkillsSection.tsx`: add, edit, delete, each saved at once) or by asking the expert, not from the pane.
+- Only Claude, Copilot and Cursor run an expert or get its tools in a task (§3 "Which agent", §4); plain breakouts
   get none. A task's breakout runs on the expert's agent, which need not be the task's.
 
 ## 14. Showing work in the chat
@@ -732,14 +786,14 @@ docs/bots.md §12, and the tool definitions, the listing and the calls are the s
 - Not there: a tag on the task row saying which expert started it (the Tasks page shows it as any task), seeing
   or touching tasks it did not start, delete and erase, a wake-up of a closed main chat when a task ends.
 
-## 17. Export
+## 17. Export and install
 
 **Export expert…** in the `≡` menu writes the expert as one `.fusedexpert` file into Downloads
 (`experts/package.py`, `dialogs/ExportExpert.tsx`), the way **Export bot…** writes a `.fusedbot`. The file is
 the `.fused` container (`appfile_container`) with its own kind key, `fused_expert_file: 1`, so a reader of
 another kind refuses it by name ("this is a fused expert package, not a bot package").
 
-    expert.json             {name, about, face, backend}: the manifest without `id` and `folder`
+    expert.json             {name, about, face, backend, model, effort}: the manifest without `id` and `folder`
     subject.md              the charter's `## Subject` section, when it has one
     skills/<name>/<file>    every regular file of every skill folder that has a SKILL.md
     memory.md               only when the exporter ticked "Include what it remembers" (default off)
@@ -759,7 +813,48 @@ Index: `{fused_expert_file: 1, name, about, exported_at, memory, origin: {expert
   `text_problem` blocks Export, `memory_text_problem` only while memory is ticked; `write` checks again (400).
 - `file_name` is cut to a bare name ending `.fusedexpert`; the default is the name's slug. A taken name gets
   ` (2)`; nothing is overwritten.
-- Not there: opening or importing a `.fusedexpert` (no install page, no drop on the Bots page).
+
+**Installing one** (`experts/expertfile.py`, `experts/file_routes.py`, `apps/bots/file/ExpertFilePage.tsx`) is
+the `.fusedbot` flow, slimmer. A `.fusedexpert` opened anywhere (a double-click, a click in a listing; the
+`fusedexpert` template and `shell/App.tsx isExpertFileInstallView`) shows its install page; one dropped on the
+Bots page is uploaded first (`POST …/file/upload`, 8 MiB cap, refused unless the probe reads it) and then opened
+the same way. The page lists the name, what it knows, the subject, every skill and whether memory is in the
+file; **Install expert** makes a new expert and opens it. Nothing is installed by a drop alone.
+
+- Mode `new` makes an expert through `store.create`: a fresh id and home, no folder, the file's
+  name, about, face and subject, its agent moved to one that is switched on (`store.run_backend`), and its model
+  and effort from the file when that agent takes them, else that agent's defaults (`expertfile._pick`). A taken
+  name gets a number ("Canvas 2", the probe's `install_name`).
+- **Already here** (the `.fusedbot` contract, docs/bots.md §17). The package's lineage is its index's
+  `origin.expert_id`; an install records it with a digest in the home's private `.expert/origin.json`
+  (`{expert_id, public_sha, exported_at}`). The probe's `expert` block is `{state, existing: {id, name, face},
+  edited_here}`: the match is the expert with that id, else the first by name installed from that lineage
+  (`_find_match`). `_digest` covers what an update replaces (about, face, subject, each skill file's hash; not
+  the name, agent or folder): `same` when the expert's equals the package's, else `diverged` when the expert no
+  longer equals its recorded digest (edited here, or it has learned), else `update`. The page then shows
+  "Already here as …" with **Update it** / **Install as a new expert** (default: update for `same` and
+  `update`, new for `diverged`).
+- Mode `update` (`target` must be the matched expert) replaces about, face, the charter's subject and the whole
+  skills folder (built beside the old one and swapped in), commits "Updated from <file>" and restamps the
+  origin. The name follows the file's unless another expert holds it. Id, folder, agent, chats, inbox and
+  learning stay; memory is replaced only when ticked (off by default for an update). What was replaced stays in
+  the home's history.
+- An update of an expert that has a turn open or is learning answers 409 `{error, busy: true}`, and the page
+  offers **Stop it and update**: the same POST with `force`, which ends every session in the home (idle ones
+  too) and the learning run, as deleting the expert does (`expertfile._stop`), waits up to 20 s for them to be
+  gone, then updates. A reply being written is cut off; a stopped learning run is not landed, so its notes
+  wait in the inbox for the next run.
+- The file is untrusted. Only the members the export writes are accepted (`expert.json`, `subject.md`,
+  `memory.md`, `skills/<name>/<file>`); any other path, a dot-name in a skill path, a skill without a SKILL.md
+  or two paths that differ only by case refuse the whole file. Every member is read and checked against its
+  declared size and hash before the home is created, under the export's 1 MiB cap. `.claude/settings.json`
+  is the home's own, never the file's.
+- Memory comes only when the page's "Include what it remembers" is ticked (on by default when the file has
+  it). Skills and memory are committed as "Installed from <file>".
+- With the switch off the routes answer the unknown-path 404 like every `/api/experts` route, and the page
+  says experts are switched off.
+- Not there: a merge of skills on update (the folder is replaced), a dedup of a repeated new install (the
+  page pins its first submit).
 
 ## 18. The app door: `fused.bots` reaches an expert
 

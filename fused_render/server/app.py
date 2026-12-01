@@ -1335,7 +1335,7 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
     # the local cache (remote_access.py is the one seam that knows how a
     # bucket is reached; remote_fetch.py owns the cache), and
     # `routers/remote_index.py` ranks over the one-off index of the public
-    # `fused-asset` bucket (remote_index.py, a sibling store beside the main
+    # account's bucket indexes (remote_index.py, sibling stores beside the main
     # index). Every route gates on the canvases flag itself.
     from fused_render.server.routers.remote import router as remote_router
     from fused_render.server.routers.remote_index import router as remote_index_router
@@ -1430,11 +1430,13 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
     # Experts (fused_render/experts/, docs/experts.md): `/api/experts*`, every route the
     # unknown-path 404 while the flag is off. The tools router goes first: its literal `/tools/*` paths must win
     # over the `/{id}` routes.
+    from fused_render.experts import file_routes as sp_file_routes
     from fused_render.experts import flag as sp_flag
     from fused_render.experts import routes as sp_routes
     from fused_render.experts import tools as sp_tools
 
     app.include_router(sp_tools.router)
+    app.include_router(sp_file_routes.router)  # literal `/file/*`, like `/tools/*`: before the `/{id}` routes
     app.include_router(sp_routes.router)
     app.middleware("http")(sp_flag.off_middleware)
 

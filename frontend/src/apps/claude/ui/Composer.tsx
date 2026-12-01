@@ -397,6 +397,8 @@ export interface ComposerCardProps {
   placeholder?: string;
   /** No When pill — the box only ever sends now (an expert's chat). */
   noSchedule?: boolean;
+  /** The model and effort pills say the pair but take no pick: the host fixes it (an expert's settings). */
+  settingsFixed?: boolean;
   /**
    * Follow-ups the CLI never delivered, handed BACK to the box they were typed
    * in (`still_queued`, T:15911). `seq` is what re-delivers the same text (two
@@ -651,6 +653,7 @@ export function ComposerCard({
   autoFocus,
   placeholder,
   noSchedule = false,
+  settingsFixed = false,
   restore,
   boxRef: hostBoxRef,
   submitRef,
@@ -2819,6 +2822,13 @@ export function ComposerCard({
             setText(value);
             setHelpOpen(false);
             setMenuIdx(0);
+            // A PRESS OUTSIDE FOLDS WITHOUT MOVING FOCUS (a scrollbar, a
+            // non-focusing surface), so the caret can sit in a folded box and
+            // no focus event comes to reopen it. Typing there is the reader in
+            // the card: reopen it so the auto-grow hook can size the box. Not
+            // on a rail card: its overflow door reads `within` as "the reader is
+            // in it", and a hover's seeded draft must not count as that.
+            if (variant === "chat" && !smallCard) setWithin(true);
             grow();
           }}
           onKeyDown={onKeyDown}
@@ -2898,6 +2908,7 @@ export function ComposerCard({
             backend={controls.backend}
             value={controls.model}
             onChange={controls.setModel}
+            disabled={settingsFixed}
             loading={controls.ready === false}
           />
           <EffortSelect
@@ -2905,6 +2916,7 @@ export function ComposerCard({
             model={controls.model}
             value={controls.effort}
             onChange={controls.setEffort}
+            disabled={settingsFixed}
             loading={controls.ready === false}
           />
           <PermissionSelect

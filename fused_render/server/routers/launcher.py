@@ -4,7 +4,7 @@
 The panel's page (`/launcher`, a Vite page: frontend/launcher.html →
 shell-dist/launcher.html, hosted by launcher_panel.py) asks the search per
 keystroke (apps, files from the local index, and objects from the
-`fused-asset` bucket's index). ``running`` comes from the window manager through
+S3 bucket indexes). ``running`` comes from the window manager through
 `launcher.native_hooks["open_keys"]` — a plain attribute read, safe from
 this thread — and is empty wherever there are no windows. The settings are
 part of `/api/prefs` (shell/prefs.py: `launcher_hotkey`,
@@ -119,7 +119,7 @@ _remote_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="launcher-re
 @router.get("/api/launcher")
 def api_launcher(q: str = Query(default="")):
     """``apps`` as before; ``files`` (and the index's coverage ``reason``
-    when it had none to give) and ``remote`` (`fused-asset` bucket rows,
+    when it had none to give) and ``remote`` (S3 bucket rows,
     `launcher.remote_results`) for a non-empty query. Sync on purpose: the
     index queries block, and FastAPI runs a plain ``def`` in its threadpool."""
     remote = _remote_pool.submit(launcher.remote_results, q) if q.strip() else None

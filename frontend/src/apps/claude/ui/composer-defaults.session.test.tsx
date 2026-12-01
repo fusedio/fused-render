@@ -106,14 +106,14 @@ function askedWith(seen: Record<string, unknown>[]) {
 type Pills = ReturnType<typeof useComposerDefaults>;
 
 async function mount(params: ReturnType<typeof createMemoryParamsStore>,
-                     hostSeeded = false) {
+                     hostSeeded = false, seedLeads = false) {
   const box: { pills: Pills | null } = { pills: null };
   // The module-level global pair outlives the suite that set it — `bun test`
   // shares one `globalThis` — so each mount starts from "nothing read yet".
   (await import("@platform/lib/claude-defaults")).resetClaudeDefaultsForTests();
   await act(async () => {
     const r = create(createElement(function Probe() {
-      box.pills = useComposerDefaults("/w/p", params, hostSeeded);
+      box.pills = useComposerDefaults("/w/p", params, hostSeeded, "", seedLeads);
       return null;
     }));
     mounted.push(r);
@@ -176,6 +176,37 @@ test("the record outranks the param a deep link seeded", async () => {
     createMemoryParamsStore({ session_id: "sess-a", model: "opus", effort: "max" }),
   );
   expect([box.pills!.model, box.pills!.effort]).toEqual(["haiku", "low"]);
+});
+
+test("a FIXED seed outranks the record (an expert's chat)", async () => {
+  // `ChatMount.settingsFixed`: the pair is the expert's settings, pinned by the
+  // server on every turn; the record is only the pair the last turn ran on, so a
+  // settings change since must show at once (Bugbot, PR #2573).
+  record({ recorded: { model: "haiku", effort: "low" } });
+  const box = await mount(
+    createMemoryParamsStore({ session_id: "sess-a", model: "opus", effort: "max" }), true, true,
+  );
+  expect([box.pills!.model, box.pills!.effort]).toEqual(["opus", "max"]);
+});
+
+test("a FIXED seed the catalog does not list is still the answer, as written", async () => {
+  // The dialog keeps a newer id as its own row; the pill says it rather than
+  // folding it to the default or letting the record win.
+  record({ recorded: { model: "haiku", effort: "low" } });
+  const box = await mount(
+    createMemoryParamsStore({ session_id: "sess-a", model: "claude-opus-9", effort: "high" }), true, true,
+  );
+  expect([box.pills!.model, box.pills!.effort]).toEqual(["claude-opus-9", "high"]);
+});
+
+test("a FIXED seed with no effort is the model's default level, never the record's stale one", async () => {
+  // An expert whose effort is "" runs on the agent's own default; the record
+  // still says the "high" its last turn ran on, and must not show.
+  record({ recorded: { model: "opus", effort: "high" } });
+  const box = await mount(
+    createMemoryParamsStore({ session_id: "sess-a", model: "sonnet" }), true, true,
+  );
+  expect([box.pills!.model, box.pills!.effort]).toEqual(["sonnet", "medium"]);
 });
 
 test("the param still speaks for a chat with no record of its own", async () => {

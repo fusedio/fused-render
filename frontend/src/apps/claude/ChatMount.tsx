@@ -251,6 +251,9 @@ export interface ChatMountProps {
    */
   model?: string;
   effort?: string;
+  /** The model and effort pills are read-only: the host fixes the pair (an expert's chat runs on the model and
+   *  effort of its settings, which the server pins; docs/experts.md). Seed them with `model`/`effort`. */
+  settingsFixed?: boolean;
   /** `backend` — WHICH AGENT this conversation runs on, stated by a host that
    *  knows it (a task row's `backend`, docs/COPILOT_BACKEND.md D2). A seed like
    *  the two above: it names the agent for the frames before the chat's own
@@ -403,6 +406,7 @@ export function ChatMount(props: ChatMountProps) {
         // outranking the global pair for a chat that has no session yet
         // (ui/composer-defaults `seedCounts`).
         {...(props.model || props.effort ? { hostSeededSettings: true } : {})}
+        {...(props.settingsFixed ? { settingsFixed: true } : {})}
         {...(props.sessionId ? { initialSessionId: props.sessionId } : {})}
         {...(props.runId ? { initialRunId: props.runId } : {})}
         {...(props.initialAsk ? { initialAsk: props.initialAsk } : {})}

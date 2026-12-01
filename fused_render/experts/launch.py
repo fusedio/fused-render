@@ -19,10 +19,12 @@ run starts in its own working tree of the home (`paths.learn_dir`), every other 
 side by side. Anything wrong answers
 `{"error": sentence, "reason": code}` and the start is refused.
 
-The spec is the same whichever agent runs the session (`store.Expert.backend`, Claude or Copilot): `_claude_argv`
-folds it into Claude Code's argv and settings, `_copilot_argv` into Copilot's plugin and MCP config. The one
-thing Copilot has no equivalent of is the `ask` rule, so for a Copilot session the gated tools' card is raised
-here on the server instead (`ask_card`, called by routes.py with the run id the session's MCP servers carry).
+The spec is the same whichever agent runs the session (`store.Expert.backend`: Claude, Copilot or Cursor):
+`_claude_argv` folds it into Claude Code's argv and settings, `_copilot_argv` into Copilot's plugin and MCP
+config, `_cursor_argv` into the instructions Cursor's host sends with its first prompt and the MCP servers it
+hands to `session/new`. The one thing neither Copilot nor Cursor has an equivalent of is the `ask` rule, so for
+their sessions the gated tools' card is raised here on the server instead (`ask_card`, called by routes.py with
+the run id the session's MCP servers carry).
 """
 from __future__ import annotations
 
@@ -83,11 +85,14 @@ def ask_card(spec: store.Expert, run_id: str, tool: str, args: dict) -> bool:
     wait for the answer; True when the user allowed it. Only for a run that is one of this expert's own sessions
     (its run dir holds a launch spec and targets the home); anything else is refused without a card.
 
-    The Copilot twin of Claude Code's `permissions.ask` rule (`spec["ask"]`): Copilot has no per-tool ask and in
-    Auto mode asks for nothing, so the server parks the same `perm/<id>.req.json` the permission server and the
-    Copilot host write, which the page draws as a card and answers through `agent._decide` (`.res.json`). Nobody
-    answering within the permission wait is a deny, recorded so the card stops reading as open. In any other mode
-    Copilot asked for the call itself (the host's card), and this answers True without a second card."""
+    The Copilot and Cursor twin of Claude Code's `permissions.ask` rule (`spec["ask"]`): neither has a per-tool
+    ask, so the server parks the same `perm/<id>.req.json` the permission server and the hosts write, which the
+    page draws as a card and answers through `agent._decide` (`.res.json`). Nobody answering within the
+    permission wait is a deny, recorded so the card stops reading as open. On Copilot the card is raised only in
+    Auto, where Copilot asks for nothing: in any other mode Copilot asked for the call itself (the host's card),
+    and this answers True without a second card. On Cursor (`agent._SERVER_CARD_BACKENDS`) the card is raised
+    whatever the mode: its host answers Cursor's own card for a gated tool itself (cursor_host `server_asks`), so
+    this is the one ask."""
     from fused_render.claude_agent import agent_module
 
     agent = agent_module()
@@ -99,7 +104,8 @@ def ask_card(spec: store.Expert, run_id: str, tool: str, args: dict) -> bool:
             or os.path.realpath(str(meta.get("file") or "")) != os.path.realpath(spec.home):
         return False
     allow_all = hm.read_json(os.path.join(run_dir, "allow_all.json"), None)
-    if not (isinstance(allow_all, dict) and allow_all.get("on") is True):
+    if meta.get("backend") not in agent._SERVER_CARD_BACKENDS \
+            and not (isinstance(allow_all, dict) and allow_all.get("on") is True):
         # Copilot asks for every tool call while its allow-everything switch
         # is off (copilot_host `ALLOW_ALL_FILE`): the host's own card asked
         # for this call already, and a second card would ask twice. Only
@@ -149,6 +155,14 @@ def session_servers(spec: store.Expert, canvas: bool = False, task_tools: bool =
             + ((tasks.SERVER,) if task_tools else ())}
 
 
+def pinned(key: str) -> dict | None:
+    """The model and effort the expert of start key `key` runs on now (`{"model", "effort"}`), or None when the
+    expert is gone. Read on every follow-up of a live expert session (`agent._send`): the chat's pills never
+    choose them, the expert's settings do, and a change there applies from the next message."""
+    s = store.get(str(key or "").partition(":")[0])
+    return {"model": s.model, "effort": s.effort} if s else None
+
+
 def spec(key: str, file: str) -> dict:
     """The launch spec for start key `key` on target `file`, or `{"error", "reason"}`."""
     if not flag.on():
@@ -175,7 +189,10 @@ def spec(key: str, file: str) -> dict:
     # A main chat and a breakout start and manage Claude tasks (tasks.py); a learning run does not: nobody is
     # there to approve a start.
     ask = (show.ASK if canvas else []) + ([] if run else tasks.ASK)
-    return {"kind": kind, "mcp_servers": session_servers(s, canvas, task_tools=not run),
+    # The expert's fixed model and effort: `agent._start` runs the session on them whatever the request said,
+    # and `_send` reads them again (`pinned`) so a settings change applies from the next message.
+    return {"kind": kind, "key": f"{s.id}:{kind}", "model": s.model, "effort": s.effort,
+            "mcp_servers": session_servers(s, canvas, task_tools=not run),
             "append": APPEND[kind] + (" " + show.note(skills) if canvas else "") + ("" if run else " " + tasks.NOTE),
             "policy_env": {"FUSED_EXPERT_UNATTENDED": "1"} if run else {},
             **({"ask": ask} if ask else {}), **({"workbench_skills": True} if skills else {})}

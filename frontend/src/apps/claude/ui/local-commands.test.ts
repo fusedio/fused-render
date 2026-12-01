@@ -32,6 +32,12 @@ describe("planLocalCommand", () => {
     expect("refuse" in e && e.refuse).toContain("<low|medium|high|max>");
     expect(plan("/effort HIGH")).toEqual({ do: "effort", value: "high" });
   });
+
+  test("/model and /effort are refused where the host fixes the pair (an expert's chat)", () => {
+    const fixed = (text: string) => planLocalCommand(classifyCommand(text)!, { worktreeReady: true, settingsFixed: true });
+    expect(fixed("/model opus")).toEqual({ refuse: "The model is set in the expert's settings" });
+    expect(fixed("/effort high")).toEqual({ refuse: "The effort is set in the expert's settings" });
+  });
 });
 
 test("/remote-control needs Claude and a session", () => {

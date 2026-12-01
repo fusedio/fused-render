@@ -149,6 +149,14 @@ export interface SettingsContext {
 
 const claudeMissing = ({ claudeConfig }: SettingsContext) => !claudeConfig;
 
+/** Two or more Fused environments turned on: only then is there a default to
+ *  choose, so only then is the Default environment row drawn (and the S3
+ *  page's environment name a link to it). */
+export const hasEnvChoice = (prefs: Prefs): boolean => (prefs.workbench?.enabled ?? []).length >= 2;
+
+/** The Default environment row, for a page that names the default. */
+export const DEFAULT_ENV_PREFS_URL = "/preferences?tab=integrations&s=workbench-default";
+
 const ENTRIES = [
   // ── General ──────────────────────────────────────────────────────────────
   {
@@ -303,6 +311,14 @@ const ENTRIES = [
     label: "Chat recap",
     description: "When you come back to a chat, a one-line recap of what happened while you were away. One Haiku call per recap.",
     keywords: "recap summary away return fold haiku chat",
+  },
+  {
+    id: "chat-autofold",
+    group: "tasks",
+    section: "Summaries & notifications",
+    label: "Fold older replies",
+    description: "When a chat opens, fold every reply except the newest one. Turn off to show the whole history.",
+    keywords: "fold collapse older replies history open chat worked",
   },
   {
     id: "task-summary-titles",
@@ -501,6 +517,19 @@ const ENTRIES = [
     description: "Pages open as tabs on the left, with Home as the first tab. Claude, Tasks and Bots open in one panel on the right. The window reloads when you switch it.",
     keywords: "tabs tab strip workspace panel side right left pages split window",
   },
+  // THREE SLOTS A SECTION (owner, 2026-11-30; SPEC §56 WS-27): the tabs
+  // rail's cap and its count items. Means something only with tabs on, so
+  // the row is drawn only then; read once per window load like its parent.
+  {
+    id: "rail-section-cap",
+    group: "features",
+    section: "Other",
+    label: "Rail: capped task sections",
+    description: "With tabs on, the right rail shows up to five tasks for the active tab and five for the other tabs, as its height allows, then a count that opens Tasks filtered to those projects. On a short rail the other tabs shrink first, then the active tab, down to two tasks and the count each. The window reloads when you switch it.",
+    keywords: "rail tabs tasks three five cap count more section project filter side panel height",
+    child: true,
+    parent: { id: "workspace-tabs", on: (prefs) => prefs.workspace_tabs?.enabled === true },
+  },
   // EXPERTS (docs/experts.md): a kind of bot on the Bots page, and
   // the task tools and the breakout's "With". Off by default; off, nothing of
   // it exists.
@@ -636,6 +665,21 @@ const ENTRIES = [
     description: "Internal, Fused employees only. Fused at staging.fused.io, on your Fused hosted sign-in.",
     keywords: "fused workbench environment staging stg internal staff env canvases",
     available: (ctx) => ctx.prefs?.workbench?.staff === true,
+    parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },
+  },
+  // THE DEFAULT IS A SETTING (owner, 2026-12-01): picking an environment in
+  // the canvas catalog used to move it, and with it S3's buckets and a full
+  // re-sync. Now this row is its one writer. Drawn only with two or more
+  // environments on: with one there is nothing to choose.
+  {
+    id: "workbench-default",
+    needs: "fused",
+    group: "integrations",
+    section: "Fused Workbench",
+    label: "Default environment",
+    description: "The environment the canvas list starts in, the fused command line uses outside a canvas, sharing uploads to, and S3 lists buckets from. Each canvas keeps its own environment.",
+    keywords: "default environment env fused workbench canvases catalog share s3 buckets cli command line",
+    available: ({ prefs }) => hasEnvChoice(prefs),
     parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },
   },
 

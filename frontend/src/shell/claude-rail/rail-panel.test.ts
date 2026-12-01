@@ -1,6 +1,6 @@
 // The rail beside a workspace's panel (rail-panel.ts; SPEC §56 WS-21, WS-41).
 import { describe, expect, test } from "bun:test";
-import { doorLook, panelShowsTask, railDrives, type RailPanel } from "./rail-panel";
+import { doorLook, panelPeeksTask, panelShowsTask, panelShowsTasks, railDrives, type RailPanel } from "./rail-panel";
 
 const panel = (over: Partial<RailPanel> = {}): RailPanel => ({
   shows: { kind: "none" },
@@ -61,5 +61,19 @@ describe("panelShowsTask", () => {
     expect(panelShowsTask({ kind: "chat", sessionId: "s1", queued: null }, { key: "k", session_id: "s2" })).toBe(false);
     expect(panelShowsTask({ kind: "chat", sessionId: null, queued: "q9" }, { key: "pending:q9", session_id: "" })).toBe(true);
     expect(panelShowsTask({ kind: "tasks" }, { key: "k", session_id: "s1" })).toBe(false);
+  });
+});
+
+describe("panelPeeksTask — the lit Tasks door over an open task", () => {
+  test("only a Tasks view with a task's chat open", () => {
+    expect(panelPeeksTask({ kind: "tasks", peek: true })).toBe(true);
+    expect(panelPeeksTask({ kind: "tasks", projects: ["/a"], peek: true })).toBe(true);
+    expect(panelPeeksTask({ kind: "tasks" })).toBe(false);
+    expect(panelPeeksTask({ kind: "chat", sessionId: "s1", queued: null })).toBe(false);
+    expect(panelPeeksTask({ kind: "none" })).toBe(false);
+  });
+  test("the peek does not change which Tasks view the door is lit for", () => {
+    expect(panelShowsTasks({ kind: "tasks", peek: true })).toBe(true);
+    expect(panelShowsTasks({ kind: "tasks", projects: ["/a"], peek: true }, ["/a"])).toBe(true);
   });
 });

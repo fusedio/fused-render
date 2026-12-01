@@ -116,7 +116,8 @@ import Listing from "@apps/explorer/Listing";
 import Preview from "@apps/explorer/Preview";
 import { PreviewSideSlot } from "@apps/explorer/PreviewSidebar";
 import { RemoteView } from "@apps/explorer/RemoteView";
-import { isRemoteLocation } from "@platform/lib/remote";
+import { isRemoteHome, isRemoteLocation } from "@platform/lib/remote";
+import { S3Home } from "@shell/S3Home";
 import Panel from "@apps/explorer/Panel";
 import Tabs from "@apps/explorer/Tabs";
 import FilesHome from "@apps/explorer/FilesHome";
@@ -158,6 +159,8 @@ const MarketplacePage = lazy(() =>
 // The `.fusedbot` install page (apps/bots/file): its own chunk, so a package
 // opened from a listing does not pull the whole Bots page in.
 const BotFilePage = lazy(() => import("@apps/bots/file/BotFilePage"));
+// The `.fusedexpert` install page, its twin for an expert package.
+const ExpertFilePage = lazy(() => import("@apps/bots/file/ExpertFilePage"));
 
 /** Params that belong to a PAGE rather than to a route — see `useNavEpoch`.
  *  Module-level so the array identity is stable across renders. */
@@ -527,6 +530,15 @@ function isBotFileInstallView(fsPath: string): boolean {
   return !mode || mode === "fusedbot";
 }
 
+// A `.fusedexpert` expert package (docs/experts.md §17): the same interception,
+// for the expert install page (apps/bots/file ExpertFilePage).
+function isExpertFileInstallView(fsPath: string): boolean {
+  if (IS_PREVIEW || IS_SNAPSHOT || !/.\.fusedexpert$/i.test(basename(fsPath))) return false;
+  if (navHintIsDir() === true) return false;
+  const mode = new URLSearchParams(location.search).get("_mode");
+  return !mode || mode === "fusedexpert";
+}
+
 // The bot install page in place of StatView; records the file in recents like
 // FusedFileView. Framed the way MarketplacePage frames FusedFilePage: the
 // `.mp-page` scroller and the centred `.mp-inner` column (styles/marketplace.css)
@@ -539,6 +551,22 @@ function BotFileView({ fsPath }: { fsPath: string }) {
         <main className="mp-inner">
           <Suspense fallback={<RouteFallback />}>
             <BotFilePage path={fsPath} />
+          </Suspense>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+// The expert install page, framed like BotFileView.
+function ExpertFileView({ fsPath }: { fsPath: string }) {
+  useRecentsTracking(fsPath, false, null);
+  return (
+    <div id="content">
+      <div className="mp-page is-bare">
+        <main className="mp-inner">
+          <Suspense fallback={<RouteFallback />}>
+            <ExpertFilePage path={fsPath} />
           </Suspense>
         </main>
       </div>
@@ -919,13 +947,13 @@ export default function App({ config }: { config: Config }) {
   // points only.
   const fusedNamed = localFsPath && isFusedInstallView(localFsPath) ? localFsPath : null;
   const botNamed = localFsPath && isBotFileInstallView(localFsPath) ? localFsPath : null;
-  const installVerdictNow = installVerdict(
-    navHintIsDir(),
-    useStatIsDir(localFsPath, !!(fusedNamed || botNamed)),
-  );
-  const installPending = !!(fusedNamed || botNamed) && installVerdictNow === "pending";
+  const expertNamed = localFsPath && isExpertFileInstallView(localFsPath) ? localFsPath : null;
+  const installNamed = !!(fusedNamed || botNamed || expertNamed);
+  const installVerdictNow = installVerdict(navHintIsDir(), useStatIsDir(localFsPath, installNamed));
+  const installPending = installNamed && installVerdictNow === "pending";
   const fusedFile = installVerdictNow === "install" ? fusedNamed : null;
   const botFile = installVerdictNow === "install" ? botNamed : null;
+  const expertFile = installVerdictNow === "install" ? expertNamed : null;
   // A resolved fsPath mounts StatView below, which owns the title itself.
   // A host's title is the active tab's (WorkspaceHost), so App's is
   // `undefined` — "not mine to set" — or the two would trade it every render.
@@ -1278,6 +1306,10 @@ export default function App({ config }: { config: Config }) {
         </div>
       </>
     );
+  } else if (remoteLocation && isRemoteHome(remoteLocation)) {
+    // The bare `s3://`: no bucket to stat, the S3 home (every index the
+    // account has) in its place.
+    main = <S3Home key={epoch} home={config.home} />;
   } else if (remoteLocation) {
     main = (
       <RemoteView
@@ -1292,6 +1324,8 @@ export default function App({ config }: { config: Config }) {
     main = <FusedFileView key={epoch + ":" + fusedFile} fsPath={fusedFile} />;
   } else if (botFile) {
     main = <BotFileView key={epoch + ":" + botFile} fsPath={botFile} />;
+  } else if (expertFile) {
+    main = <ExpertFileView key={epoch + ":" + expertFile} fsPath={expertFile} />;
   } else {
     main = (
       <StatView
@@ -1488,7 +1522,11 @@ export default function App({ config }: { config: Config }) {
           flickered out and back (owner, 2026-11-08). */}
       {/* In an embed too: its rail draws pinned bots, whose rings would pin a
           card nothing drew (CodeRabbit on #2201). */}
-      <BotCardHostSlots />
+      {/* NOT in a workspace frame (tabs): it has no rail — the host's is the
+          one rail — yet it shares the window's pin marks (sessionStorage), so
+          a bot pinned on the host's rail stood twice, once per document
+          (owner, 2026-11-30: "pin bots in bottom give two window"). */}
+      {WS_ROLE === null && <BotCardHostSlots />}
       {/* One dialog for every "Share" entry (card chip, card menu, app page,
           explorer kebab): the menu entries cannot own a dialog, so they post
           a request to platform/lib/share-app and this host renders it. */}

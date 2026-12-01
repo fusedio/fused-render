@@ -31,6 +31,9 @@ def _load(name):
 @pytest.fixture
 def agent(tmp_path, monkeypatch):
     monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
+    # No fused CLI unless a test says so: a run from inside a fused-render
+    # session inherits the variable, and with it the fused CLI hook.
+    monkeypatch.delenv("FUSED_RENDER_FUSED_CLI_DIR", raising=False)
     mod = _load("agent")
     mod.MODEL_WINDOWS = str(tmp_path / "model-windows.json")
     monkeypatch.setattr(mod, "_claude_bin", lambda: "/bin/claude")
@@ -380,6 +383,48 @@ def test_every_chat_gets_the_allow_once_hook(agent, tmp_path):
     assert hook["type"] == "command"
     assert ("--allow-once-hook=" + agent._chat_allow_once_path("chat1")
             in hook["command"])
+
+
+def test_a_chat_with_the_fused_cli_gets_its_bash_hook(agent, tmp_path, monkeypatch):
+    monkeypatch.setattr(agent, "_fused_cli_dir", lambda: "/x/fused-bin")
+    fused, allow_once = _hooks(_argv(agent, tmp_path))
+    assert fused["matcher"] == "Bash"
+    assert "--fused-cli-hook" in fused["hooks"][0]["command"]
+    assert "--allow-once-hook=" in allow_once["hooks"][0]["command"]
+    # A breakout refuses every Bash call, so it gets no fused hook either.
+    assert not any("--fused-cli-hook" in h["command"]
+                   for e in _hooks(_argv(agent, tmp_path, breakout=True))
+                   for h in e["hooks"])
+
+
+@pytest.mark.parametrize("command", [
+    "fused workbench canvas push /a/b --canvas x",
+    "fused workbench --env unstable canvas push ~/F/x --canvas x 2>&1 | tail -20",
+    "S=/private/tmp/x; fused workbench canvas push $S/iso --canvas iso",
+    "cd /a/b && fused workbench canvas validate .",
+    "FUSED_ENV=unstable fused workbench canvas list | grep -i hex | head -n 5",
+    'fused a; echo "exit=$?"',
+    "fused a 2>/dev/null || echo failed",
+    'D="/a b/c"; cd "$D" && fused x 2>&1 | tail -n 30;',
+])
+def test_the_fused_hook_allows_the_shapes_an_agent_writes(srv, command):
+    assert srv._fused_command_ok(command)
+
+
+@pytest.mark.parametrize("command", [
+    "fused a; rm -rf b", "fused a\nrm b", "fused $(rm b)", "fused `rm b`",
+    "fused a > out.txt", "PATH=/evil fused a", "PATH=/evil; fused a",
+    "path=/evil; fused a", "HTTPS_PROXY=evil; fused a", "X=1 fused a",
+    "fused a#b; rm x", "fused $'a\\''; rm -rf x #'", "fused a & rm b",
+    "fused a | sh", "fused a | tee f", "fused a | grep -r KEY",
+    "fused a | grep x /etc/passwd", "fused a | head -n 5 file",
+    "fused a | cat /etc/passwd", "fused a |& tail", "(fused a)", "echo hi",
+    "cd /x", "python -m fused a", "~/.fused-render/fused-bin/fused a",
+    "fused ${X:-$(rm)}", "fused $X[1]", "timeout 5 fused a",
+    "for c in a b; do fused $c; done", 'fused "a\\" ; rm x', "",
+])
+def test_the_fused_hook_has_no_opinion_on_anything_else(srv, command):
+    assert not srv._fused_command_ok(command)
 
 
 def test_a_chat_without_a_session_id_gets_no_hook(agent, tmp_path):

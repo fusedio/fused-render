@@ -1381,7 +1381,7 @@ test("the typed words are in the transcript WHILE the picture is taken, and once
   const open = heldShutter();
   const { r } = await armedWithANote();
   await typeInBox(r, "look at the header");
-  const bubbles = () => byClass(r, "bubble").map((n) => String(n.props.children));
+  const bubbles = () => byClass(r, "bubble").map((n) => String(n.props["data-raw"]));
 
   await act(async () => {
     r.root.findByType("form").props.onSubmit({ preventDefault: () => {} });
@@ -1399,8 +1399,11 @@ test("the typed words are in the transcript WHILE the picture is taken, and once
   const words = (n: unknown): string =>
     typeof n === "string"
       ? n
-      : n && typeof n === "object" && "children" in n
-        ? (n as { children: unknown[] }).children.map(words).join("")
+      : n && typeof n === "object"
+        ? // The typed words are RENDERED markdown now: read the html back as text.
+          ((n as { props?: { dangerouslySetInnerHTML?: { __html: string } } }).props?.dangerouslySetInnerHTML?.__html ?? "")
+            .replace(/<[^>]+>/g, "")
+            .trim() + ((n as { children?: unknown[] }).children ?? []).map(words).join("")
         : "";
   expect(byClass(r, "bubble").map(words)).toEqual(["look at the header" + "this button is too small"]);
   expect(started()).toHaveLength(1);
@@ -1467,7 +1470,7 @@ test("a line typed while the run is only STARTING is parked as a queued bubble, 
   // refuse.
   expect(boxValue(r)).toBe("");
   expect(started()).toHaveLength(1);
-  expect(byClass(r, "bubble").map((n) => String(n.props.children))).toEqual(["first message"]);
+  expect(byClass(r, "bubble").map((n) => String(n.props["data-raw"]))).toEqual(["first message"]);
   expect(byClass(r, "c-queue-text").map((n) => String(n.props.children))).toEqual(["second message"]);
   expect(byClass(r, "c-queue-row")).toHaveLength(1);
   expect(JSON.stringify(r.toJSON())).toContain("1 message waiting to send");
@@ -1485,7 +1488,7 @@ test("a line typed while the run is only STARTING is parked as a queued bubble, 
   expect(started()).toHaveLength(2);
   expect(started()[1]!.params.message).toContain("second message");
   expect(byClass(r, "turn-pending")).toHaveLength(0);
-  expect(byClass(r, "bubble").map((n) => String(n.props.children))).toEqual([
+  expect(byClass(r, "bubble").map((n) => String(n.props["data-raw"]))).toEqual([
     "first message",
     "second message",
   ]);
@@ -1583,7 +1586,7 @@ test("a parked line stopped before the inbox confirmed it comes back as ONE not-
   // EXACTLY ONE "not sent" row for the one line, its words once in the log.
   const tags = byClass(r, "turn-pending").map((n) => String(n.props.children));
   expect(tags).toEqual(["not sent · click to edit"]);
-  const bubbles = byClass(r, "bubble").map((n) => String(n.props.children));
+  const bubbles = byClass(r, "bubble").map((n) => String(n.props["data-raw"]));
   expect(bubbles.filter((b) => b === "second message")).toHaveLength(1);
   expect(boxValue(r)).toBe("");
 });
@@ -1618,7 +1621,7 @@ test("a parked line whose `send` FAILS on its own comes back as ONE not-sent bub
   expect(byClass(r, "turn-pending").map((n) => String(n.props.children))).toEqual([
     "not sent · click to edit",
   ]);
-  expect(byClass(r, "bubble").map((n) => String(n.props.children)).filter((b) => b === "second message"))
+  expect(byClass(r, "bubble").map((n) => String(n.props["data-raw"])).filter((b) => b === "second message"))
     .toHaveLength(1);
 });
 
@@ -1654,7 +1657,7 @@ test("a stop hands lines back in the order they were typed, whichever road each 
   releaseB();
   await settle(60);
   const rows = byClass(r, "is-pending");
-  expect(rows.map((n) => String(n.findAllByProps({ className: "bubble" })[0]!.props.children)))
+  expect(rows.map((n) => String(n.findAllByProps({ className: "bubble" })[0]!.props["data-raw"])))
     .toEqual(["A", "B", "C"]);
   expect(byClass(r, "turn-pending")).toHaveLength(3);
   expect(byClass(r, "c-queue-row")).toHaveLength(0);
@@ -1705,7 +1708,7 @@ test("two identical parked lines, one out and one waiting, each keep their own r
     "not sent · click to edit",
     "not sent · click to edit",
   ]);
-  expect(byClass(r, "bubble").map((n) => String(n.props.children)).filter((b) => b === "again"))
+  expect(byClass(r, "bubble").map((n) => String(n.props["data-raw"])).filter((b) => b === "again"))
     .toHaveLength(2);
 });
 
@@ -2084,7 +2087,7 @@ for (const flagOn of [false, true]) {
     // it wears the hint, no "queued" word and no composer line.
     expect(hints(r)).toEqual(["(Ctrl+X to send now)"]);
     expect(byClass(r, "c-queue-row")).toHaveLength(1);
-    expect(byClass(r, "bubble").map((n) => String(n.props.children))).not.toContain("keep going");
+    expect(byClass(r, "bubble").map((n) => String(n.props["data-raw"]))).not.toContain("keep going");
     expect(JSON.stringify(r.toJSON())).not.toContain("queued for this turn");
     await ctrlX(r);
     await settle(100);
@@ -2209,7 +2212,7 @@ for (const flagOn of [false, true]) {
     expect(hints(r)).toEqual([]);
     // Echoed: the strip row is gone and the line is a transcript bubble.
     expect(byClass(r, "c-queue-row")).toHaveLength(0);
-    expect(byClass(r, "bubble").map((n) => String(n.props.children))).toContain("keep going");
+    expect(byClass(r, "bubble").map((n) => String(n.props["data-raw"]))).toContain("keep going");
   });
 
   test(`${tag}: a plain Stop with a live follow-up still yields "not sent"`, async () => {
@@ -2464,7 +2467,7 @@ for (const flagOn of [false, true]) {
     await act(async () => publishProjectQueueEnabled(flagOn));
     await settle(300);
     expect(byClass(r, "c-queue-text").map((n) => String(n.props.children))).toEqual(["again", "again"]);
-    expect(byClass(r, "bubble").map((n) => String(n.props.children))).toEqual(["earlier"]);
+    expect(byClass(r, "bubble").map((n) => String(n.props["data-raw"]))).toEqual(["earlier"]);
   });
 
   test(`${tag}: a reload into a live run re-sends the lost line as a follow-up`, async () => {

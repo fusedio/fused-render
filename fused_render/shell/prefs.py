@@ -492,6 +492,13 @@ def project_queue_enabled() -> bool:
     return read_prefs().get("project_queue_enabled") is True
 
 
+def chat_autofold_enabled() -> bool:
+    """Whether opening a chat folds every reply except the newest three
+    (default ON — only a stored `false` is off). Off: nothing folds on its own;
+    manual fold toggles still work."""
+    return read_prefs().get("chat_autofold_enabled") is not False
+
+
 def chat_recap_enabled() -> bool:
     """Whether the in-chat recap fold ("while you were away" and on open, in the
     chat and the Tasks peek) is shown (default ON — only a stored `false` is
@@ -557,6 +564,17 @@ def left_rail_peek_enabled() -> bool:
     PUT key stay so it can come back by restoring the read below.
     """
     return False
+
+
+def rail_section_cap_enabled() -> bool:
+    """Whether a workspace's rail caps each of its two sections (the active
+    tab's tasks, the other tabs') at three slots, the third a count item that
+    opens the Tasks page on that section's projects (owner, 2026-11-30;
+    SPEC §56 WS-27). Only means something with `workspace_tabs_enabled`, and
+    is read with it through /api/config, so flipping it reloads the window.
+    Default off; only a stored `true` is on.
+    """
+    return read_prefs().get("rail_section_cap_enabled") is True
 
 
 def workspace_tabs_enabled() -> bool:
@@ -1291,6 +1309,9 @@ def _prefs_response() -> dict:
         # Whether the in-chat recap fold is shown (default on,
         # `chat_recap_enabled`). Does not touch Tasks titles.
         "chat_recap": {"enabled": chat_recap_enabled()},
+        # Fold all but the newest 3 replies when a chat opens (default on,
+        # `chat_autofold_enabled`).
+        "chat_autofold": {"enabled": chat_autofold_enabled()},
         # Breakout side chats (opt-in beta, `breakout_enabled`).
         "breakout": {"enabled": breakout_enabled()},
         # Experts (experimental, `experts_enabled`; env can force it).
@@ -1307,6 +1328,9 @@ def _prefs_response() -> dict:
         # Tabs on the left, one panel on the right
         # (`workspace_tabs_enabled`; off by default).
         "workspace_tabs": {"enabled": workspace_tabs_enabled()},
+        # A workspace rail's three slots a section and its count items
+        # (`rail_section_cap_enabled`; off by default).
+        "rail_section_cap": {"enabled": rail_section_cap_enabled()},
         # Stable AI Tasks titles (`task_summary_titles_enabled`).
         "task_summary_titles": {"enabled": task_summary_titles_enabled()},
         # Lean Claude sessions (`claude_strict_mcp_enabled`, default off).
@@ -1654,6 +1678,13 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                                     status_code=400)
             prefs["chat_recap_enabled"] = value
             changed = True
+        if "chat_autofold_enabled" in body:
+            value = body.get("chat_autofold_enabled")
+            if not isinstance(value, bool):
+                return JSONResponse({"error": "'chat_autofold_enabled' must be a boolean"},
+                                    status_code=400)
+            prefs["chat_autofold_enabled"] = value
+            changed = True
         if "breakout_enabled" in body:
             value = body.get("breakout_enabled")
             if not isinstance(value, bool):
@@ -1695,6 +1726,13 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                 return JSONResponse({"error": "'workspace_tabs_enabled' must be a boolean"},
                                     status_code=400)
             prefs["workspace_tabs_enabled"] = value
+            changed = True
+        if "rail_section_cap_enabled" in body:
+            value = body.get("rail_section_cap_enabled")
+            if not isinstance(value, bool):
+                return JSONResponse({"error": "'rail_section_cap_enabled' must be a boolean"},
+                                    status_code=400)
+            prefs["rail_section_cap_enabled"] = value
             changed = True
         if "task_summary_titles_enabled" in body:
             value = body.get("task_summary_titles_enabled")
@@ -2060,7 +2098,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'chat_recap_enabled', 'breakout_enabled', 'experts_enabled', "
                           "'canvas_shot_slow_fallback_enabled', "
                           "'rail_extras_enabled', 'left_rail_peek_enabled', "
-                          "'workspace_tabs_enabled', "
+                          "'workspace_tabs_enabled', 'rail_section_cap_enabled', "
                           "'task_summary_titles_enabled', "
                           "'claude_strict_mcp_enabled', 'claude_default_permission', "
                           "'bots_autostage', 'bots_sounds', 'bots_clear_enabled', "
@@ -2094,7 +2132,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
         controller.apply(None, None)
     if body.get("canvases_enabled") is True:
         # AFTER the write, best-effort: turning the canvas integration on is
-        # what makes the public `fused-asset` bucket searchable, so its index
+        # what makes the account's S3 buckets searchable, so their indexes
         # is fetched now (remote_index.py; a daemon thread, idempotent, one
         # ingest at a time). Never allowed to fail the preference write.
         try:
@@ -2103,6 +2141,16 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
             remote_index.start_background("canvases-enabled")
         except Exception:
             logger.exception("remote index start failed")
+    if "workbench_env" in body or "workbench_envs_enabled" in body:
+        # AFTER the write, best-effort: S3 lists buckets from the default
+        # environment (remote_buckets.gateway), which may just have moved.
+        # One sync pass settles it either way.
+        try:
+            from fused_render import remote_buckets
+
+            remote_buckets.kick()
+        except Exception:
+            logger.exception("bucket index kick failed")
     if "workbench_env" in body or "workbench_envs_enabled" in body:
         # AFTER the write: the wrapper bakes workbench_env() in as the
         # FUSED_ENV a session's `fused` defaults to outside a clone, and it

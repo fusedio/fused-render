@@ -2232,6 +2232,26 @@ test("focus alone opens the idle line — no click or key needed — and focus o
   expect(cls()).toContain("is-idle");
 });
 
+test("typing in a folded chat card reopens it, so the box grows with the words", () => {
+  const m = mount();
+  const form = () => m.root.findByType("form");
+  const cls = () => String(form().props.className);
+  act(() => form().props.onFocus({ target: { closest: () => null } }));
+  expect(cls()).not.toContain("is-idle");
+  // A press outside folds the card WITHOUT moving focus (the blur stands in
+  // for that fold here), so the caret can stay in a folded, 1-line box.
+  act(() =>
+    form().props.onBlur({
+      relatedTarget: null,
+      currentTarget: { contains: () => false, ownerDocument: { querySelector: () => null } },
+    }),
+  );
+  expect(cls()).toContain("is-idle");
+  // The next keystroke is the reader in the card: no focus event needed.
+  m.type("one\ntwo\nthree");
+  expect(cls()).not.toContain("is-idle");
+});
+
 test("a folded chat card says its model · effort top-right; an open one hides the line (Akshil, 2026-10-01)", () => {
   const m = mount({ controls: { ...controls, model: "opus", effort: "max" } });
   const form = () => m.root.findByType("form");

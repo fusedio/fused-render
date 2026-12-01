@@ -69,4 +69,9 @@ describe("rootedFsPath / encodeFsPathSegments", () => {
     expect(encodeFsPathSegments("C:\\Users\\x y")).toBe("C%3A/Users/x%20y");
     expect(encodeFsPathSegments("/tmp/a\\b")).toBe("tmp/a%5Cb");
   });
+  test("the bare s3:// (the S3 home) round-trips through the URL", () => {
+    expect(encodeFsPathSegments("s3://")).toBe("s3%3A");
+    expect(rootedFsPath("s3:")).toBe("s3://");
+    expect(rootedFsPath("s3:/demo-bucket")).toBe("s3://demo-bucket/");
+  });
 });

@@ -1,13 +1,14 @@
 // Two file-location widgets: Local files (the home folder's top level) and
-// S3 files (the top level of the S3 data available today). Rows open the
-// entry in the explorer, the same as clicking it in a listing.
+// S3 files (the S3 buckets indexed for the signed-in account, one row per
+// index). Rows open the entry in the explorer, the same as clicking it in a
+// listing.
 import { formatSize, timeAgo } from "@platform/lib/format";
 import { spaLinkProps } from "@platform/lib/router";
 import { iconForEntry } from "@platform/ui/FileIcons";
 import type { FsEntry } from "@platform/lib/api";
-import type { RemoteEntry } from "@platform/lib/remote";
+import { REMOTE_HOME, type RemoteBucket } from "@platform/lib/remote";
 import { useCanvasesFeature } from "@apps/canvases/feature-flag";
-import { S3_ROOT, useHomeDirListing, useS3Listing } from "../data";
+import { useHomeDirListing, useS3Buckets } from "../data";
 import { useHome } from "@platform/lib/home-path";
 import { itemCapacity, type Widget } from "../layout";
 import { EmptyLine, ErrorLine, ItemIcons, ItemList, ListSkeleton, type WidgetItem } from "./bits";
@@ -18,7 +19,10 @@ const joinPath = (dir: string, name: string) => dir.replace(/\/+$/, "") + "/" + 
 export function filesSeeAll(home: string): string | undefined {
   return home ? spaLinkProps(home, { isDir: true }).href : undefined;
 }
-export const S3_SEE_ALL = spaLinkProps(S3_ROOT, { isDir: true }).href;
+
+/** The S3 tile's "See all": the S3 home page (every index, its sync state
+    and Refresh all), the explorer's bare `s3://` location. */
+export const S3_SEE_ALL = spaLinkProps(REMOTE_HOME, { isDir: true }).href;
 
 function localItem(dir: string, e: FsEntry): WidgetItem {
   const path = joinPath(dir, e.name);
@@ -32,14 +36,25 @@ function localItem(dir: string, e: FsEntry): WidgetItem {
   };
 }
 
-function s3Item(e: RemoteEntry): WidgetItem {
-  const size = e.size != null ? formatSize(e.size) : "";
+/** A bucket's row: named by bucket (and prefix, for an index of one part of
+    it), its secondary line the sync state. */
+function bucketItem(b: RemoteBucket): WidgetItem {
+  const name = b.prefix ? `${b.bucket}/${b.prefix.replace(/\/+$/, "")}` : b.bucket;
+  const files = `${b.rows.toLocaleString()} ${b.rows === 1 ? "file" : "files"}`;
+  const sub =
+    b.state === "ready"
+      ? b.syncing ? `${files} · syncing…` : files
+      : b.state === "fetching"
+        ? "Syncing…"
+        : b.state === "error"
+          ? b.error || "Couldn't sync"
+          : "Not synced yet";
   return {
-    key: e.url,
-    name: e.name.replace(/\/$/, ""),
-    sub: size || (e.is_dir ? "Folder" : undefined),
-    icon: iconForEntry(e.name, e.is_dir),
-    ...spaLinkProps(e.url, { isDir: e.is_dir }),
+    key: b.id,
+    name,
+    sub,
+    icon: iconForEntry(name, true),
+    ...spaLinkProps(b.url, { isDir: true }),
   };
 }
 
@@ -78,9 +93,12 @@ export function S3FilesWidget({ widget }: { widget: Widget }) {
 }
 
 function S3Body({ widget }: { widget: Widget }) {
-  const { data, error, retry } = useS3Listing();
+  const { data, error, retry } = useS3Buckets();
   if (error && !data) return <ErrorLine message={error} onRetry={retry} />;
-  if (!data) return <ListSkeleton rows={3} label="Loading S3 files" />;
-  if (!data.length) return <EmptyLine>Nothing here yet.</EmptyLine>;
-  return <Items widget={widget} items={data.map(s3Item)} moreHref={S3_SEE_ALL} />;
+  if (!data) return <ListSkeleton rows={3} label="Loading S3 buckets" />;
+  if (!data.signed_in) return <EmptyLine>Sign in to Fused to browse S3.</EmptyLine>;
+  if (!data.buckets.length) {
+    return data.error ? <ErrorLine message={data.error} onRetry={retry} /> : <EmptyLine>No S3 buckets are indexed for you yet.</EmptyLine>;
+  }
+  return <Items widget={widget} items={data.buckets.map(bucketItem)} moreHref={S3_SEE_ALL} />;
 }

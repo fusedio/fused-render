@@ -13608,7 +13608,30 @@ nothing here exists and nothing changes.
   2026-11-30; it was tab by tab in strip order, under one hairline that
   stood above the active tab's faded rest). A ring's hover row says the
   chat's own folder or canvas before its title, as the task head's place
-  pill (on every rail). A chat is listed once, in the highest group it belongs to. A tab with no place adds
+  pill (on every rail). CAPPED SECTIONS (Akshil,
+  2026-11-30; behind its own flag `rail_section_cap_enabled`, Settings ›
+  Experimental flags › "Rail: capped task sections", drawn only while
+  tabs are on, default off, read once per load through `/api/config` so
+  the switch reloads the window; off, the list is every task of every tab
+  as above): each of the two sections draws at most SIX slots — up to six
+  tasks as they are; with more, the first five and a COUNT ITEM for the
+  rest ("2+" … capped "9+"), faded in the other tabs' section. The slots
+  FOLLOW THE RAIL'S HEIGHT (the list's box plus the leftover under the Git
+  door): on a rail too short for both sections at their fullest the other
+  tabs' section gives up slots first, down to three (two tasks and the
+  count item), then the active tab's, down to the same; below that the
+  list scrolls. The count item is a door to the Tasks page with the Tasks
+  door's own rules (hover previews the Tasks card, a press pins it; beside
+  the open panel a press opens the panel's Tasks) — SEEDED: the Project
+  view, filtered to the section's folders (the active tab's one; every
+  other tab's folder or canvas folder). The seed is temporary: the reader's
+  saved view and filters are never written, the Tasks door opens the page
+  unseeded, and the card's Open carries the seed to the panel
+  (`_right=tasks:<peek>:<folder>…`, `/tasks?view=project&project=…`). A
+  page's own rail (no workspace) is not capped. With the flag on, every
+  door of the rail (Tasks, Bots, +, Git, the mode doors, the count items,
+  the bot faces) says its name in the task rings' hover row panel instead
+  of the app's small tooltip. A chat is listed once, in the highest group it belongs to. A tab with no place adds
   nothing; an active tab with no task of its own still gets the
   hairline, above the other tabs' rows (right under the +). A
   tab that has not published (not loaded since a reload) counts by the
@@ -13692,7 +13715,9 @@ nothing here exists and nothing changes.
   search box when the row's click brings it up.
 - **WS-40 No Back in the panel.** A chat in the panel has no back arrow: its
   × hides the panel, and the rail's + shows the folder's chats. A task picked
-  in a narrow Tasks view has one × that returns to the list. Its head is the
+  in a narrow Tasks view has one × that hides the panel too; the rail's Tasks
+  door (lit while the panel shows Tasks) pressed again over an open task
+  returns to the list, as does a count item over its own view. Its head is the
   Tasks page's two-line head. The + card has no pin beside the panel, by
   button or by a drag of its head.
 - **WS-42 Shift on a left card.** While a left card is up in a host,
@@ -13740,33 +13765,40 @@ nothing here exists and nothing changes.
   new tab at the end and shows it — a history entry like any open, never
   matched to an open tab, so several may stand at once. Its page is
   `/new-tab` ("New tab", the search icon): the Home card's file search, its
-  box focused. With the box empty, one centred column under it: QUICK LINKS
-  in one row, fixed order, wrapping on a narrow tab — Home, the home folder
-  (labelled with its name, the explorer there), Canvases (only where the
-  Canvases section is on) and New chat with Claude (what the rail's + opens:
-  the Claude home in the panel, the Fused folder's, since a new tab has no
-  place); then SECTIONS BY KIND, each drawn only when it has rows, at most
-  five: Projects and Canvases (the sidebar's desk as RECENTS: last used
-  first — the later of its last open and its newest task activity — with
-  that time; a row opened from here is stamped opened, as the sidebar's row
-  does), Favourites (the
-  bookmarks in the sidebar's order, no time; a missing one left out) and
-  Recent files (Home's recents, newest first, with when each was opened).
-  A row is its kind's icon (an app's own icon, a favourite's emoji), the
+  box focused, Home's top padding above it. With the box empty, one centred
+  column under it: SECTIONS BY KIND, each laid out as the sidebar lists a
+  kind — heading, its "+" row where it has one, at most three rows, then
+  "See more →" while the kind holds more than are drawn. "See more" opens
+  no page: it lists the whole kind in place, under the three, in the same
+  order (as the sidebar's open section lists it), for as long as the page
+  stands; the row itself goes, and the keyboard lands on the first row it
+  revealed. Projects (always drawn): "+ New app" opens the sidebar's New app
+  composer in its modal, drawn by the host over the whole window exactly as
+  the sidebar's own is, not inside the tab's frame (Shift is the same
+  click). Canvases
+  (drawn wherever the Canvases section is on): "+ New canvas" opens the
+  Canvases page, as the sidebar's "+ Canvas" does. Both list the sidebar's
+  desk as RECENTS: last used first — the later of its last open and its
+  newest task activity — with that time; a row opened from here is stamped
+  opened, as the sidebar's row does. Favourites (drawn only with rows): the
+  bookmarks in the sidebar's order, no time; a missing one left out. Recent
+  files (drawn only with rows: Home's recents, newest first, with when each
+  was opened) has no "See more". No quick links row (owner, 2026-11-30).
+  A row is its kind's icon (an app's own icon, else the sidebar row's
+  generic star; a favourite's emoji), the
   name and, at the right end, its place as a pill (the folder it sits in,
   spelled with `~`; a canvas's environment — the sidebar's canvas tag) and
   then the time, on one line, truncated. The keyboard's row wears a grey
   wash and hairline, not the accent. While a query is typed, Shift+click on
   a result, or Shift+Enter on the result the keys are on, opens it in a new
   tab (the typed-address "Open" row and a Switch to tab row are not asked).
-  Canvases and Recent files head their section with "All" (the Canvases
-  page; the explorer's Recents). Last, a line of key hints. A click or
+  No line of key hints (owner, 2026-11-30). A click or
   Enter opens here; Shift (WS-5) opens a new tab and keeps this one; ↑↓
-  walk the links and rows (and the "All" links) as one list from the box,
-  one tab stop, ↑ from the first and Esc back to the box. While a query is typed, the
+  walk the "+" rows, the rows and the "See more" rows as one list from the
+  box, one tab stop, ↑ from the first and Esc back to the box. While a query is typed, the
   open tabs whose label holds every word of it are listed above the results
   with "Switch to tab": picking one shows that tab and closes the new tab,
-  one history step; the links, sections and hints are hidden until the box
+  one history step; the sections are hidden until the box
   is cleared. A result or a row loads in the new tab itself, whose own Back
   returns to the search. It closes like any tab. Outside a
   workspace tab `/new-tab` is Home. Off, there is no + and ⌘T is untouched.

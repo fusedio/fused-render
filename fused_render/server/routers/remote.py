@@ -14,13 +14,19 @@
                                        `fused.s3.sign`, any page; X-Fused)
   GET  /api/remote/fetch/status?id=    where that download is up to
   POST /api/remote/fetch/cancel        stop it
+  POST /api/remote/exists              which addresses the local indexes hold
+                                       (`{urls: [...]}` -> `{results: {<url>:
+                                       {exists, is_dir}}}`; the chat's S3
+                                       links; X-Fused)
 
-All of it is gated on the Canvases flag (off -> 403 `disabled`). Every error is
-`{"error": <plain message>, "code": <code>}`. Scope is the one public bucket
-`remote_access.BUCKET`: any other bucket is 400 `unsupported_bucket`, checked
-right after parsing, before any network call. Folders come from its index only
-(`remote_index`; 503 `index_not_ready` while it loads); files are a live HEAD
-(size/etag must be current) plus a download, and need no index. Blocking work
+All of it is gated on the Canvases flag (off -> 403 `disabled`; `exists`
+alone answers "does not exist" for everything instead). Every error is
+`{"error": <plain message>, "code": <code>}`. Scope is every bucket the
+signed-in account has an index for (`remote_buckets`): any other bucket is 400
+`unsupported_bucket`, checked right after parsing, before any network call.
+Folders come from the index only (`remote_index`; 503 `index_not_ready` while
+it loads); files are a live read of the object (size/etag must be current)
+plus a download. `GET /api/remote/buckets` lists the indexes. Blocking work
 runs in the threadpool, never on the event loop. The POSTs carry the same
 `X-Fused` write guard as every other mutating route.
 """
@@ -98,42 +104,55 @@ def _handle(fn, *args) -> dict | JSONResponse:
 # error and surfaces as `internal`, never disguised as "still loading".
 
 
-def _not_ready() -> RemoteError:
+def _ix(bucket: str, key: str):
+    """The index that answers for the address (`_parse` already checked the
+    account has one in this bucket)."""
+    from fused_render import remote_buckets
+
+    ix = remote_buckets.resolve(bucket, key)
+    if ix is None:
+        raise RemoteError("not_found", f"{canonical_url(bucket, key)} is not in an indexed "
+                                       "part of this bucket")
+    return ix
+
+
+def _not_ready(bucket: str = "S3") -> RemoteError:
     """503 `index_not_ready`, after nudging a retry, saying why when known."""
-    message = f"The {remote_access.BUCKET} index is still loading. Try again in a moment."
+    message = f"The {bucket} index is still loading. Try again in a moment."
     try:
         from fused_render import remote_index
 
         remote_index.retry_if_needed()
-        st = remote_index.status()
+        st = next((i for i in remote_index.status().get("indexes") or []
+                   if i.get("bucket") == bucket), {})
         if st.get("state") == "error" and st.get("error"):
-            message = (f"The {remote_access.BUCKET} index could not be loaded: "
+            message = (f"The {bucket} index could not be loaded: "
                        f"{st['error']}. It will be retried.")
     except Exception:  # noqa: BLE001 - the explanation is best-effort
         logger.debug("remote index status unavailable", exc_info=True)
     return RemoteError("index_not_ready", message)
 
 
-def _index_answer(name: str, arg: str) -> bool | None:
-    """`remote_index.<name>(arg)`: True/False, or None (not ready). Only a
+def _index_answer(name: str, ix, arg: str) -> bool | None:
+    """`remote_index.<name>(ix, arg)`: True/False, or None (not ready). Only a
     missing extra (ImportError) reads as None; a broken store is a real error."""
     from fused_render import remote_index
 
     try:
-        answer = getattr(remote_index, name)(arg)
+        answer = getattr(remote_index, name)(ix, arg)
     except ImportError:
         return None
     return None if answer is None else bool(answer)
 
 
-def _index_list(prefix: str, cursor: str | None) -> dict | None:
+def _index_list(ix, prefix: str, cursor: str | None) -> dict | None:
     """The index's page for `prefix`, or None (not ready). A cursor the index
     rejects (ValueError) is `bad_url`."""
     from fused_render import remote_index
 
     remote_index.retry_if_needed()  # throttled; retries a failed ingest, refreshes a stale one
     try:
-        page = remote_index.list_dir(prefix, cursor)
+        page = remote_index.list_dir(ix, prefix, cursor)
     except ImportError:
         return None
     except ValueError:
@@ -169,23 +188,24 @@ def _missing(bucket: str, key: str) -> RemoteError:
 
 def _stat(url) -> dict:
     bucket, key = _parse(url)
+    ix = _ix(bucket, key)
     if not key or key.endswith("/"):
-        known = _index_answer("has_dir", key)
+        known = _index_answer("has_dir", ix, key)
         if known is None:
-            raise _not_ready()
+            raise _not_ready(bucket)
         if not known:
             raise _missing(bucket, key)
         return _dir_payload(bucket, key)
     # Index first, so folder navigation needs no network and works offline.
-    d = _index_answer("has_dir", key + "/")
-    f = _index_answer("has_file", key)
+    d = _index_answer("has_dir", ix, key + "/")
+    f = _index_answer("has_file", ix, key)
     if d is True and f is False:
         return _dir_payload(bucket, key + "/")
     try:
         info = remote_access.head(bucket, key)
     except RemoteError as e:
         if d is None and e.code == "not_found":
-            raise _not_ready() from None  # may be a folder the index cannot show yet
+            raise _not_ready(bucket) from None  # may be a folder the index cannot show yet
         if d is True and e.code in ("not_found", "network"):
             return _dir_payload(bucket, key + "/")
         raise
@@ -204,12 +224,13 @@ def _list(url, cursor) -> dict:
     prefix = key if (not key or key.endswith("/")) else key + "/"
     if cursor is not None and len(cursor) > 4096:
         raise RemoteError("bad_url", "the listing cursor is not valid")
-    page = _index_list(prefix, cursor or None)
+    ix = _ix(bucket, prefix)
+    page = _index_list(ix, prefix, cursor or None)
     if page is None:
-        raise _not_ready()
+        raise _not_ready(bucket)
     raw = page.get("entries") or []
     next_cursor = page.get("cursor") or None
-    if not raw and not next_cursor and prefix and _index_answer("has_dir", prefix) is False:
+    if not raw and not next_cursor and prefix and _index_answer("has_dir", ix, prefix) is False:
         raise _missing(bucket, prefix)
     # The index already orders dirs first, then files, by name. A folder's
     # size and mtime are its whole subtree's (bytes, newest file), from
@@ -218,6 +239,24 @@ def _list(url, cursor) -> dict:
                 "is_dir": bool(e["is_dir"]),
                 "size": e.get("size"), "mtime": e.get("mtime")} for e in raw]
     return {"url": canonical_url(bucket, prefix), "entries": entries, "cursor": next_cursor}
+
+
+def _buckets() -> dict:
+    from fused_render import remote_index
+
+    remote_index.retry_if_needed()
+    st = remote_index.status()
+    return {"signed_in": bool(st.get("signed_in")), "state": st.get("state"),
+            "error": st.get("error"), "env": st.get("env"),
+            "rows": st.get("rows"), "bytes": st.get("bytes"),
+            "store_bytes": st.get("store_bytes"), "checked_at": st.get("checked_at"),
+            "buckets": st.get("indexes") or []}
+
+
+@router.get("/api/remote/buckets")
+def api_remote_buckets():
+    """The indexes the signed-in account can read, each with its sync state."""
+    return _gate() or _handle(_buckets)
 
 
 @router.get("/api/remote/stat")
@@ -408,6 +447,88 @@ async def api_remote_sign(request: Request, x_fused: str | None = Header(default
         call["entrypoint"] = url[:2048]
         call["entrypoint_name"] = url.rstrip("/").rsplit("/", 1)[-1][:256] or None
     return _handle(_sign, url)
+
+
+# ---- which addresses exist: the chat's S3 links --------------------------------
+#
+# A chat turns an `s3://` address into a link to the explorer only when the
+# signed-in account's local indexes hold it (apps/claude/ui/linkifyPaths.ts).
+# Answered from the stores on disk alone — no S3 read, no Fused call, no sync
+# nudge — one DuckDB connection per index for the whole batch
+# (`remote_index.exists_many`). A file is that exact key; a folder is a
+# prefix with or without its trailing "/" (a key that is both is the file,
+# as in `_stat`); a bucket root is any bucket the account has an index in.
+# Anything unparseable, unindexed or not loaded yet simply does not exist:
+# the chat shows plain text, never an error. Switch off or signed out:
+# every address does not exist (200), like `/api/remote-index/rank`.
+
+#: Most addresses one `/api/remote/exists` request may ask about.
+EXISTS_MAX = 200
+
+
+def _exists(urls: list[str]) -> dict:
+    from fused_render.shell import prefs
+
+    results = {u: {"exists": False, "is_dir": False} for u in urls}
+    if not prefs.canvases_enabled():
+        return {"results": results}
+    from fused_render import remote_buckets, remote_index
+
+    ixs = remote_buckets.indexes()
+    if not ixs:
+        return {"results": results}
+    # url -> (index, key): one file ask and one folder ask per address, each
+    # against the index `_stat` would read it from.
+    plan: dict[str, tuple] = {}
+    asks: dict[str, tuple] = {}  # index id -> (index, files, dirs)
+    for u in urls:
+        try:
+            bucket, key = remote_access.parse_url(u)
+        except RemoteError:
+            continue
+        ix = remote_buckets.resolve(bucket, key, ixs)
+        if ix is None:
+            continue
+        _ix, files, dirs = asks.setdefault(ix.id, (ix, set(), set()))
+        if key and not key.endswith("/"):
+            files.add(key)
+            dirs.add(key + "/")
+        else:
+            dirs.add(key)
+        plan[u] = (ix.id, key)
+    found: dict[str, tuple[set, set]] = {}
+    for ix_id, (ix, files, dirs) in asks.items():
+        try:
+            answer = remote_index.exists_many(ix, files, dirs)
+        except Exception:  # noqa: BLE001 - one broken store must not unlink the rest
+            logger.exception("remote exists: index %s failed", ix_id)
+            answer = None
+        if answer is not None:
+            found[ix_id] = answer
+    for u, (ix_id, key) in plan.items():
+        if ix_id not in found:
+            continue
+        files, dirs = found[ix_id]
+        if key and not key.endswith("/") and key in files:
+            results[u] = {"exists": True, "is_dir": False}
+        elif (key if not key or key.endswith("/") else key + "/") in dirs:
+            results[u] = {"exists": True, "is_dir": True}
+    return {"results": results}
+
+
+@router.post("/api/remote/exists")
+async def api_remote_exists(request: Request, x_fused: str | None = Header(default=None)):
+    refused = _guard(x_fused)
+    if refused is not None:
+        return refused
+    body = await _body(request)
+    urls = body.get("urls") if body is not None else None
+    if not isinstance(urls, list) or not all(isinstance(u, str) for u in urls):
+        return _fail("bad_url", 'the request body must be {"urls": ["s3://…", …]}')
+    urls = list(dict.fromkeys(urls))
+    if len(urls) > EXISTS_MAX:
+        return _fail("bad_url", f"at most {EXISTS_MAX} addresses per request")
+    return await run_in_threadpool(_handle, _exists, urls)
 
 
 @router.get("/api/remote/fetch/status")

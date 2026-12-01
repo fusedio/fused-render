@@ -159,7 +159,7 @@ export function IssueRow({
   install: ClaudeInstallStatus | null;
   login: ClaudeLoginStatus | null;
   doctor: ClaudeDoctor | null;
-  onAct: (issue: ClaudeIssue) => void;
+  onAct: (issue: ClaudeIssue, opts?: { plaintext?: boolean }) => void;
   onCancelLogin: () => void;
   /** The paste fallback of a browser sign-in; without it only the link shows. */
   onSubmitLoginCode?: (code: string) => void;
@@ -188,6 +188,10 @@ export function IssueRow({
   // wait for something only they can finish.
   const signingIn = Boolean(issue.action?.kind === "login" && login?.in_flight);
   const loginError = issue.action?.kind === "login" ? login?.error ?? null : null;
+  // GitHub said yes and the CLI had no keychain to keep the token in (WSL, a
+  // headless Linux box). Only the person can allow a token in a plain file, so
+  // it is a second button, never something a retry does on its own.
+  const needsPlaintext = issue.action?.kind === "login" && login?.needs === "plaintext";
 
   return (
     <li className="claude-health-issue">
@@ -272,6 +276,25 @@ export function IssueRow({
           the rest of the output in memory. */}
       {loginError && !signingIn && (
         <p className="claude-health-error">{loginError}</p>
+      )}
+      {needsPlaintext && !signingIn && (
+        <>
+          <p className="claude-health-issue-detail">
+            Copilot can keep the sign-in in a file in its own settings folder
+            instead (<code>~/.copilot/config.json</code>, readable by anyone
+            who can read your files). You will sign in once more.
+          </p>
+          <div className="claude-health-actions">
+            <button
+              type="button"
+              className="claude-health-action claude-health-action-quiet"
+              onClick={() => onAct(issue, { plaintext: true })}
+              disabled={busy}
+            >
+              Keep it in a file and sign in again
+            </button>
+          </div>
+        </>
       )}
       {failed && (
         <OutputBlock

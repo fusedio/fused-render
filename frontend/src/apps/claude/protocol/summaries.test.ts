@@ -15,7 +15,10 @@ import {
   segLineCount,
   summarizePermission,
   toolChipSummary,
+  thinkingRowLabel,
+  agentResultLine,
   toolChipSummaryParts,
+  toolRowLabel,
   toolStatusGlyph,
   chipImageUrl,
   chipOutput,
@@ -315,4 +318,72 @@ test("a resolved question row's answers are what the poll landed", () => {
     answers: { "Which?": "a, b" },
   };
   expect(Object.values(row.answers)).toEqual(["a, b"]);
+});
+
+describe("toolRowLabel", () => {
+  const run = (name: string, input: Record<string, unknown>, status: "ok" | "running" | "error" = "ok") =>
+    ({ ...seg(name, input), status }) as ToolSegment;
+  const label = (s: ToolSegment, cwd?: string) => toolRowLabel(s, { cwd });
+
+  test("Read: past tense settled, participle running, path relative to cwd", () => {
+    const input = { file_path: "/proj/src/a.ts" };
+    expect(label(run("Read", input), "/proj").text).toBe("Read src/a.ts");
+    expect(label(run("Read", input, "running"), "/proj").text).toBe("Reading src/a.ts");
+    expect(label(run("Read", { file_path: "/elsewhere/b.ts" }), "/proj").text).toBe("Read /elsewhere/b.ts");
+    expect(label(run("Read", input), "/proj").icon).toBe("read");
+  });
+  test("Edit and Write carry a muted count", () => {
+    const e = label(run("Edit", { file_path: "/p/a.ts", old_string: "x", new_string: "y\nz" }), "/p");
+    expect(e).toMatchObject({ text: "Edited a.ts", meta: "+2 \u22121", icon: "edit" });
+    const w = label(run("Write", { file_path: "/p/n.ts", content: "a\nb\nc" }), "/p");
+    expect(w).toMatchObject({ text: "Wrote n.ts", meta: "+3" });
+    expect(label(run("Edit", { file_path: "/p/a.ts" }, "running"), "/p").text).toBe("Editing a.ts");
+  });
+  test("Bash prefers its description, else the first command line", () => {
+    expect(label(run("Bash", { command: "ls -la", description: "List files" })).text).toBe("Ran List files");
+    expect(label(run("Bash", { command: "ls -la\nwc" })).text).toBe("Ran $ ls -la");
+    expect(label(run("Bash", { command: "ls" }, "running")).text).toBe("Running $ ls");
+    expect(label(run("Bash", { command: "ls" })).icon).toBe("terminal");
+  });
+  test("search, fetch, skill and todos", () => {
+    expect(label(run("Grep", { pattern: "foo" })).text).toBe("Searched for foo");
+    expect(label(run("Glob", { pattern: "*.ts" })).text).toBe("Found files *.ts");
+    expect(label(run("WebFetch", { url: "https://example.com/a/b" })).text).toBe("Fetched example.com");
+    expect(label(run("WebSearch", { query: "bun" })).text).toBe("Searched the web: bun");
+    expect(label(run("Skill", { skill: "pdf" })).text).toBe("Loaded skill pdf");
+    expect(label(run("TodoWrite", { todos: [] })).text).toBe("Updated todos");
+    expect(label(run("TodoWrite", { todos: [] })).icon).toBe("todo");
+    expect(label(run("WebSearch", { query: "bun" })).icon).toBe("web");
+  });
+  test("an MCP tool shows only its Title Case tool name, raw name in the title", () => {
+    const l = label(run("mcp__plugin_context-mode_context-mode__ctx_execute", {}));
+    expect(l.text).toBe("Ctx Execute");
+    expect(l.title).toBe("mcp__plugin_context-mode_context-mode__ctx_execute");
+    expect(l.icon).toBe("tool");
+  });
+  test("expert tools keep their own wording", () => {
+    expect(label(run("mcp__fused_render__expert_pull", { expert: "Canvas" })).text).toBe("Used the Canvas expert");
+  });
+  test("an unknown plain tool name is shown as is", () => {
+    expect(label(run("Frobnicate", {})).text).toBe("Frobnicate");
+  });
+});
+
+describe("thinkingRowLabel", () => {
+  test("previews the first line of the thought", () => {
+    expect(thinkingRowLabel("\n  Let me check the file\nthen more", true)).toBe("Let me check the file");
+  });
+  test("falls back to a verb", () => {
+    expect(thinkingRowLabel("", true)).toBe("Thought");
+    expect(thinkingRowLabel("  ", false)).toBe("Thinking");
+  });
+});
+
+describe("agentResultLine", () => {
+  test("first meaningful line, markdown reduced to words", () => {
+    expect(agentResultLine("\n\n- Found [the bug](http://x/y) in `a.ts`\nmore")).toBe("Found the bug in a.ts");
+    expect(agentResultLine("## **Done**")).toBe("Done");
+    expect(agentResultLine("")).toBe("");
+    expect(agentResultLine(undefined)).toBe("");
+  });
 });

@@ -32,7 +32,7 @@ import {
   type RefObject,
 } from "react";
 import { navigate } from "@platform/lib/router";
-import { canonicalRemoteUrl } from "@platform/lib/remote";
+import { REMOTE_HOME, canonicalRemoteUrl, isRemoteHome } from "@platform/lib/remote";
 import { useCanvasesFlag } from "@platform/lib/canvases-flag";
 import { basename, formatSize } from "@platform/lib/format";
 import { isMac } from "@platform/lib/platform";
@@ -739,7 +739,8 @@ export function SearchField({
             // while the Canvases flag is on, like the home box and the
             // search gate (useListingSearch): off, it is an ordinary query.
             if (e.key === "Enter") {
-              const remote = canvasesOn ? canonicalRemoteUrl(query) : null;
+              // The bare `s3://` is the S3 home (every indexed bucket).
+              const remote = canvasesOn ? (isRemoteHome(query) ? REMOTE_HOME : canonicalRemoteUrl(query)) : null;
               if (remote) {
                 e.preventDefault();
                 e.stopPropagation();

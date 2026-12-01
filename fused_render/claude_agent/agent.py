@@ -2943,14 +2943,26 @@ _EXPERT_SPEC_FILE = "expert.json"
 _EXPERTS_FILE = "experts.on"
 #: The agents an expert's own sessions may run on (experts/store.py BACKENDS):
 #: those whose argv builder folds the launch spec in (`_claude_argv`,
-#: `_copilot_argv`). Another backend's builder would spawn the session
-#: without the expert's servers and sentence, so it is refused instead.
-_EXPERT_BACKENDS = ("claude", "copilot")
-#: The env var a Copilot expert session's MCP servers carry, naming the run:
-#: `bots/botmcp.py` posts it with every call, and the server raises the
-#: gated tools' card in that run itself (experts/launch.py `ask_card`),
-#: since Copilot has no `permissions.ask` and asks nothing in Auto.
+#: `_copilot_argv`, `_cursor_argv`). Another backend's builder would spawn
+#: the session without the expert's servers and sentence, so it is refused
+#: instead.
+_EXPERT_BACKENDS = ("claude", "copilot", "cursor")
+#: The env var a Copilot or Cursor expert session's MCP servers carry, naming
+#: the run: `bots/botmcp.py` posts it with every call, and the server raises
+#: the gated tools' card in that run itself (experts/launch.py `ask_card`),
+#: since neither has a `permissions.ask` rule.
 _EXPERT_RUN_ENV = "FUSED_RENDER_RUN_ID"
+#: Of those, the agents whose host passes an expert's gated calls through
+#: (cursor_host `server_asks`: it answers Cursor's own card for such a call
+#: itself), so the server's card is the ONE ask whatever the mode, and the
+#: permission server raises the breakout card itself too (`_EXPERT_CARD_ENV`).
+#: Copilot is not one: outside Auto its own card asks, and only `allow_all`
+#: (its run's `allow_all.json`) says when the server's card is needed.
+_SERVER_CARD_BACKENDS = ("cursor",)
+#: Stamped "server" into the permission server's env for those agents'
+#: runs: `_handle_expert` then parks the breakout card itself whatever the
+#: host's mode (permission_server `_server_card`).
+_EXPERT_CARD_ENV = "FUSED_RENDER_EXPERT_CARD"
 
 
 def _experts_pref() -> bool:
@@ -4012,6 +4024,21 @@ def _allow_once_hook_cmd(grants_path: str) -> str:
     return "[ -s %s ] || exit 0; %s" % (shlex.quote(grants_path), shlex.join(argv))
 
 
+def _fused_cli_hook_cmd() -> str:
+    """The PreToolUse hook command (Bash only) that allows a call made only of
+    `fused ...` commands in the shapes the `Bash(fused:*)` prefix rule misses
+    — `cd x && fused ...`, `S=dir; fused ... $S`, `fused ... 2>&1 | tail` —
+    and tells the model the pre-approved shape for any other call that runs
+    fused (permission_server `_fused_cli_hook`). On POSIX a shell guard
+    answers "no opinion" without starting python for a call whose input never
+    mentions fused."""
+    argv = [_stable_python(), "-I", _permission_server_path(), "--fused-cli-hook"]
+    if os.name == "nt":
+        return subprocess.list2cmdline(argv)
+    return ('i=$(cat); case "$i" in *fused*) printf \'%%s\' "$i" | %s;; esac'
+            % shlex.join(argv))
+
+
 def _allowed_denied(chat_id: str) -> set:
     path = _chat_allowed_denied_path(chat_id)
     try:
@@ -4461,7 +4488,8 @@ def _slash_turn_text(text: str) -> str | None:
 # silently dropped either, because it is the only explanation on screen for a
 # reply that arrives with no message above it (D415).
 _TASK_NOTIFICATION_OPEN = "<task-notification>"
-_TASK_FIELD = re.compile(r"<(summary|status)>(.*?)</\1>", re.DOTALL)
+_TASK_FIELD = re.compile(
+    r"<(summary|status|task-id|tool-use-id)>(.*?)</\1>", re.DOTALL)
 
 
 def _task_notification(text: str) -> dict | None:
@@ -4481,7 +4509,12 @@ def _task_notification(text: str) -> dict | None:
     if not summary:
         summary = ("Background task %s" % status) if status \
             else "A background task woke the agent"
-    return {"summary": summary, "status": status}
+    out = {"summary": summary, "status": status}
+    if found.get("task-id"):
+        out["task_id"] = found["task-id"]
+    if found.get("tool-use-id"):
+        out["tool_use_id"] = found["tool-use-id"]
+    return out
 
 
 # `formatAnnotations`' block as it is written TODAY: an `<annotations>` tag
@@ -5600,6 +5633,13 @@ def _claude_argv(run_dir: str, pane: bool, cli_mode: str | None,
         # The breakout tool always shows the user's card, in every mode.
         settings.setdefault("permissions", {}).setdefault("ask", []).append(
             f"mcp__{PERMISSION_SERVER}__expert_breakout")
+    # The fused CLI in the shapes the `Bash(fused:*)` prefix rule misses, on
+    # exactly the terms of that rule (see `_fused_cli_hook_cmd`).
+    if _fused_cli_dir() and not breakout:
+        settings.setdefault("hooks", {}).setdefault("PreToolUse", []).append(
+            {"matcher": "Bash", "hooks": [{"type": "command",
+                                           "command": _fused_cli_hook_cmd(),
+                                           "timeout": 5}]})
     # The one-shot allow for a call the auto-mode classifier refused (see
     # `_allow_denied`), in every chat with a session id. It joins the PreToolUse list the branch
     # above built, AFTER that branch's own hook, so a breakout's refusal (exit
@@ -5820,7 +5860,7 @@ def _s3_note(file: str, backend: str = "") -> str:
     tool = "mcp__%s__%%s" % PERMISSION_SERVER
     note = (
         " You can find and read S3 files available through fused-render "
-        "(today the public `fused-asset` bucket of ready-made datasets): `"
+        "(the buckets indexed for the signed-in Fused account, public and the team's own): `"
         + tool % "s3_search" + "` searches their index (`query`) or lists one "
         "folder (`path`), and `" + tool % "s3_read" + "` reads a file, whole "
         "into a local file or a byte range. Use only these to look at S3 files "
@@ -5923,12 +5963,13 @@ def _skill_frontmatter(path: str, fallback: str) -> tuple:
     return found.get("name") or fallback, found.get("description", "")
 
 
-def _skill_index(target: str | None) -> list:
+def _skill_index(target: str | None, workbench: bool = False) -> list:
     """`[(name, description, skill_md_path), ...]` for every
-    `<root>/skills/<dir>/SKILL.md` under `_skill_plugin_roots(target)` (the
-    workbench gate included), sorted by dir name within each root."""
+    `<root>/skills/<dir>/SKILL.md` under `_skill_plugin_roots(target,
+    workbench)` (the workbench gate included), sorted by dir name within
+    each root."""
     out = []
-    for root in _skill_plugin_roots(target):
+    for root in _skill_plugin_roots(target, workbench):
         base = os.path.join(root, "skills")
         try:
             names = sorted(os.listdir(base))
@@ -5942,17 +5983,19 @@ def _skill_index(target: str | None) -> list:
     return out
 
 
-def _skills_note(target: str | None) -> str:
+def _skills_note(target: str | None, workbench: bool = False) -> str:
     """The skills a backend cannot be handed as installed skills, named by
     SKILL.md path so the model reads them. Cursor (ACP ignores
     `--plugin-dir`, CURSOR D8) and Codex (no extra-skills-root option, and
-    CODEX_HOME is left untouched) both use it.
+    CODEX_HOME is left untouched) both use it. `workbench` adds the
+    workbench plugin's skills outside its gate roots (an expert's main chat
+    with the canvas tools: its launch spec's `workbench_skills`).
 
     The closing sentence tells the model the listed files are the whole page
     API reference: in a measured Cursor app-building run, 20 of 38 tool calls
     went to `find / -name runtime.js` and reading fused-render's installed
     source; with the sentence, 0 of 16 left the folder (246 s vs 308 s)."""
-    skills = _skill_index(target)
+    skills = _skill_index(target, workbench)
     if not skills:
         return ""
     rows = "\n".join(f"- `{n}` \u2014 {d} ({p})" for n, d, p in skills)
@@ -6561,16 +6604,30 @@ def _cursor_argv(run_dir: str, pane: bool, cli_mode: str | None,
         requests to the host itself (D4). `mcp.json` is written when the
         pane or terminal tools exist, or the target sits in a canvas clone
         (the `canvas_screenshot` channel), with `--no-approve`, and the
-        HOST hands it to `session/new` as the request's `mcpServers`."""
+        HOST hands it to `session/new` as the request's `mcpServers`;
+      * an expert's launch spec (`_EXPERT_SPEC_FILE`, docs/experts.md §3)
+        → its servers in the same mcp.json (always written then), each
+        told the run by `_EXPERT_RUN_ENV`; its sentence after the prompt
+        in the instructions; its `ask` rule to NOTHING here: the server
+        raises those tools' card itself, and the host answers Cursor's own
+        card for them (cursor_host `server_asks`), so it asks once;
+        `workbench_skills` lists the workbench plugin's skills too. A task
+        with the expert tools (`_EXPERTS_FILE`) gets the permission server
+        with the experts' origin, the experts paragraph, and the root named
+        among the readable directories."""
     cmd = [_cursor_bin(), "acp"]
     s3 = _s3_tools_supported()
     ctx = os.path.join(run_dir, _CURSOR_CTX_DIR)
     os.makedirs(ctx, exist_ok=True)
+    spec = _read_run_json(run_dir, _EXPERT_SPEC_FILE)
+    task = None if spec or not _origin() else _read_run_json(run_dir, _EXPERTS_FILE)
     # Cursor names an MCP tool to the model by its bare name, under the
-    # server it came from: `mcp__fused_render__app_state` → `app_state`.
-    body = _appended_prompt(file, pane, "cursor", s3=s3).replace(
-        f"mcp__{PERMISSION_SERVER}__", "")
-    body += _skills_note(file)
+    # server it came from: `mcp__fused_render__app_state` → `app_state`,
+    # an expert server's `mcp__expert_canvas__show` → `show`.
+    body = _MCP_TOOL_RE.sub("", _appended_prompt(file, pane, "cursor", s3=s3)
+                            + (" " + spec["append"] if spec and spec.get("append") else "")
+                            + (_experts_note(task["all"], task["here"]) if task else ""))
+    body += _skills_note(file, workbench=bool(spec and spec.get("workbench_skills")))
     dirs = []
     try:
         shots = _shots_dir()
@@ -6581,18 +6638,42 @@ def _cursor_argv(run_dir: str, pane: bool, cli_mode: str | None,
     elif os.path.isdir(SHOTS):
         dirs.append(SHOTS)
     dirs += [d for d in (extra_read_dirs or []) if os.path.isdir(d)]
+    # What a pull points to (each home's memory and skills): named, as every
+    # readable directory is on Cursor (D9).
+    dirs += [task["root"]] if task and os.path.isdir(task["root"]) and task["root"] not in dirs else []
     dirs += [d for d in _canvas_reference_dirs_on_disk(file, "cursor") if d not in dirs]
     dirs += [d for d in _s3_read_dirs(s3) if d not in dirs]
-    dirs += [r for r in _skill_plugin_roots(file)
+    dirs += [r for r in _skill_plugin_roots(file, workbench=bool(spec and spec.get("workbench_skills")))
              if os.path.isdir(os.path.join(r, "skills")) and r not in dirs]
     if dirs:
         body += (" Besides the working folder, you may also read these "
                  "directories: " + ", ".join(dirs) + ".")
     with _private_open(os.path.join(run_dir, _CURSOR_INSTRUCTIONS)) as fh:
         fh.write(body + "\n")
+    # An expert's own chat: its launch spec's servers (the services, the
+    # canvas and task tools) beside ours, each told which run it serves
+    # (`_EXPERT_RUN_ENV`) so the server can raise a card in this chat for the
+    # tools that ask every time. The permission server's env gets the spec's
+    # policy env as on Claude, though Cursor's permissions never pass through
+    # it: the host reads the same spec (cursor_host `unattended`).
+    sp_mcp = {}
+    if spec and isinstance(spec.get("mcp_servers"), dict):
+        sp_mcp = {"extra_servers": {
+            name: {**srv, "env": {**(srv.get("env") or {}),
+                                  _EXPERT_RUN_ENV: os.path.basename(run_dir)}}
+            for name, srv in spec["mcp_servers"].items() if isinstance(srv, dict)},
+            "extra_env": {**dict(spec.get("policy_env") or {}), _EXPERT_CARD_ENV: "server"}}
+    elif task:
+        # A task with the expert tools (`_record_experts`): the permission
+        # server lists them off this origin and, told so by
+        # `_EXPERT_CARD_ENV`, parks the `expert_breakout` card itself in
+        # every mode (permission_server `_handle_expert`): the host answers
+        # Cursor's own card for that call (`server_asks`).
+        sp_mcp = {"extra_env": {"FUSED_RENDER_EXPERT_ORIGIN": _origin(),
+                                _EXPERT_CARD_ENV: "server"}}
     canvas = _canvas_of(file)
-    if pane or _terminal_tools_supported() or canvas:
-        _write_mcp_config(run_dir, pane, approve=False, canvas=canvas, s3=s3)
+    if pane or _terminal_tools_supported() or canvas or sp_mcp:
+        _write_mcp_config(run_dir, pane, approve=False, canvas=canvas, s3=s3, **sp_mcp)
     return cmd
 
 
@@ -7475,12 +7556,16 @@ def _start(file: str, message: str, session_id: str, model: str,
         if launch is None or not _experts_pref():
             return {"error": "Experts are off", "reason": "experts_disabled"}
         if backend not in _EXPERT_BACKENDS or fork_at:
-            return {"error": "an expert chat runs on Claude or Copilot and cannot be forked",
+            return {"error": "an expert chat runs on Claude, Copilot or Cursor and cannot be forked",
                     "reason": "unsupported", "backend": backend}
         sp_spec = launch.spec(expert, file)
         if sp_spec.get("error"):
             return {"error": sp_spec["error"], "reason": sp_spec["reason"]}
         breakout = breakout_resume = False
+        # THE EXPERT'S OWN MODEL AND EFFORT (its settings, experts/store.py),
+        # whatever the request's pills said: fixed per expert, never per turn.
+        if "model" in sp_spec:
+            model, effort = str(sp_spec.get("model") or ""), str(sp_spec.get("effort") or "")
     elif _inside_experts_root(file) and _experts_pref():
         return {"error": "This folder is an expert's home; open it from the "
                          "Bots page.", "reason": "expert_home"}
@@ -7543,7 +7628,7 @@ def _start(file: str, message: str, session_id: str, model: str,
             json.dump(sp_spec, fh)
     elif backend in _EXPERT_BACKENDS and not breakout:
         # A task on an agent whose argv builder hands out the expert tools
-        # (`_claude_argv`, `_copilot_argv`).
+        # (`_claude_argv`, `_copilot_argv`, `_cursor_argv`).
         _record_experts(run_dir, file)
 
     # An unknown mode falls back to the strictest of the three rather than
@@ -9034,6 +9119,21 @@ def _send(run_id: str, message: str, read_dirs: str = "", model: str = "",
     if not isinstance(meta, dict):
         meta = {}
     backend = _meta_backend(host if host.get("backend") in BACKENDS else meta)
+    # AN EXPERT'S SESSION runs on the expert's own model and effort (its
+    # settings, read fresh so a change there applies from this message), not
+    # the page's pills: the run's launch spec names the expert
+    # (`_EXPERT_SPEC_FILE`), and the spec's own pair stands in when the
+    # experts module is not loaded.
+    sp_spec = _read_run_json(run_dir, _EXPERT_SPEC_FILE)
+    pinned_effort = False
+    if sp_spec and "model" in sp_spec:
+        launch = sys.modules.get("fused_render.experts.launch")
+        pin = (launch.pinned(sp_spec.get("key")) if launch is not None and sp_spec.get("key") else None) or sp_spec
+        model, effort = str(pin.get("model") or ""), str(pin.get("effort") or "")
+        # A pin of "" is the agent's own default, which IS a level, so a host
+        # spawned on a named one must respawn for it (below `effort_respawn`
+        # reads "" as "not saying", which a pin never is).
+        pinned_effort = True
     # THE PREFS GATE, on the live path too (invariant 10, D17). A follow-up
     # into a host that is already up spawns nothing, but it is still a turn
     # run by that agent, and Preferences turned the agent off: refused before
@@ -9067,7 +9167,7 @@ def _send(run_id: str, message: str, read_dirs: str = "", model: str = "",
     # Cursor never respawns from here either (CURSOR §7): a read outside
     # the workspace raises a card rather than failing (D9), its model is
     # live (D7), its mode is the host's own policy (D5), no effort.
-    effort_respawn = bool(effort) and effort != host.get("effort", "") \
+    effort_respawn = (bool(effort) or pinned_effort) and effort != host.get("effort", "") \
         and backend not in ("gemini", "opencode", "cursor")
     dir_respawn = not wanted <= granted and backend not in ("opencode", "cursor")
     if backend != "codex" and (dir_respawn or effort_respawn or model_respawn):
@@ -10727,7 +10827,11 @@ def _segments_from_rows(rows: list, shape: tuple = (),
             note = str(row.get("summary") or "").strip()
             if note:
                 seg = {"kind": "notice", "text": [note],
-                       "status": str(row.get("status") or "")}
+                       "status": str(row.get("status") or ""),
+                       "source": "task"}
+                for _k in ("task_id", "tool_use_id"):
+                    if row.get(_k):
+                        seg[_k] = str(row[_k])
                 if _row_ts(row) is not None:
                     seg["ts"] = _row_ts(row)
                 segments.append(seg)
@@ -10740,7 +10844,7 @@ def _segments_from_rows(rows: list, shape: tuple = (),
                    "text": [_compact_label(meta.get("pre_tokens"),
                                            meta.get("post_tokens"),
                                            meta.get("trigger"))],
-                   "status": ""}
+                   "status": "", "source": "compact"}
             if _row_ts(row) is not None:
                 seg["ts"] = _row_ts(row)
             segments.append(seg)
@@ -10748,7 +10852,10 @@ def _segments_from_rows(rows: list, shape: tuple = (),
             note = _task_notification(content)
             if note:
                 seg = {"kind": "notice", "text": [note["summary"]],
-                       "status": note["status"]}
+                       "status": note["status"], "source": "task"}
+                for _k in ("task_id", "tool_use_id"):
+                    if note.get(_k):
+                        seg[_k] = note[_k]
                 if _row_ts(row) is not None:
                     seg["ts"] = _row_ts(row)
                 segments.append(seg)

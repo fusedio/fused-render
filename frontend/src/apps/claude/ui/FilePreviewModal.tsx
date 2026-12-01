@@ -4,14 +4,16 @@
 // The body frames the file's DEFAULT template: the first offerable stat entry
 // (`paneOfferable`, the shell's own defaultTemplate rule, same as
 // `previewSrcFor`), interactive and stamped `_noopen=1` so it is not recorded as
-// an app open. A bare `/render` (the `_render` sentinel) is only the fallback
-// for a folder, a file with no offerable template, or a stat without templates.
+// an app open. A FOLDER frames the explorer's own embed view of it (its listing,
+// or the app/canvas it opens as): a bare `/render` 404s for a folder without
+// index.html. A bare `/render` (the `_render` sentinel) is only the fallback for
+// a file with no offerable template, or a stat without templates.
 // Portals to the TOP document like PlanModal.
 // "Open in explorer" is the one door that navigates, and the reader chose it.
 import { useEffect, useState } from "react";
 
 import { statPath, type StatResult } from "@platform/lib/api";
-import { navigateUrl, urlForFsPath } from "@platform/lib/router";
+import { embedUrlForFsPath, navigateUrl, urlForFsPath } from "@platform/lib/router";
 import { Modal } from "@platform/ui/modal/Modal";
 
 import { paneOfferable, paneSrcFor } from "../pane/paneUrl";
@@ -24,10 +26,16 @@ export interface FilePreviewModalProps {
   stat?: (path: string) => Promise<Partial<StatResult> | unknown>;
 }
 
-type View = { kind: "checking" } | { kind: "missing" } | { kind: "ready"; src: string; tabSrc: string };
+type View =
+  | { kind: "checking" }
+  | { kind: "missing" }
+  | { kind: "ready"; src: string; tabSrc: string; isDir?: boolean };
 
 function viewFor(path: string, st: Partial<StatResult> | null | undefined): View {
-  const entry = st && !st.is_dir ? paneOfferable(st.templates)[0] : undefined;
+  if (st?.is_dir) {
+    return { kind: "ready", src: embedUrlForFsPath(path, "?_side=off"), tabSrc: urlForFsPath(path), isDir: true };
+  }
+  const entry = st ? paneOfferable(st.templates)[0] : undefined;
   if (entry) {
     return {
       kind: "ready",
@@ -73,7 +81,7 @@ export function FilePreviewModal({ path, onClose, stat = statPath }: FilePreview
             type="button"
             className="c-fp-btn"
             onClick={() => {
-              navigateUrl(urlForFsPath(path));
+              navigateUrl(urlForFsPath(path), { isDir: view.kind === "ready" && view.isDir });
               onClose();
             }}
           >

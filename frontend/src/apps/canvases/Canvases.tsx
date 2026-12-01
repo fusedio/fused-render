@@ -13,16 +13,23 @@
 // stops nothing. It offers the environments turned on in Preferences
 // (Fused Workbench) and is not drawn when there is one. Its state
 // is the `?env=` query (browser storage holds no facts, D1386), defaulting to
-// the `workbench_env` preference; a pick is also written back as that
+// the `workbench_env` preference. A pick is THIS PAGE'S VIEW, never the
+// default (owner, 2026-12-01: the default is set only in Preferences >
+// Integrations > Default environment, since it also moves the `fused`
+// command line, sharing and S3's buckets): it is remembered in the server-held
+// view state (platform/lib/viewstate, beside each folder's sort), together
+// with the default it was made under, and a later visit with no `?env=` opens
+// on it while that default and that environment's switch still stand.
+// Precedence: the pin, then `?env=`, then the remembered pick, then the
 // default. FUSED_RENDER_WORKBENCH_ENV pins it (`status.locked`): the dropdown
 // is disabled and the query ignored, since the server 423s any other env.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepQueryEmbed, navigateUrl, replaceSearch } from "@platform/lib/router";
-import { putWorkbenchEnv } from "@platform/lib/api";
+import { getViewState, setViewState } from "@platform/lib/viewstate";
 import { workspaceHost } from "@platform/lib/workspace-bridge";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { Modal } from "@platform/ui/modal/Modal";
-import { Check, Loader2, RefreshCw } from "lucide-react";
+import { Check, ChevronDown, Loader2, Plus, RefreshCw, Search } from "lucide-react";
 import { timeAgo } from "@platform/lib/format";
 import { contractHome, useHome } from "@platform/lib/home-path";
 import { NewCanvasDialog } from "./NewCanvasDialog";
@@ -41,7 +48,6 @@ import {
   getCanvasFavourites,
   getCanvasPreviews,
   listCanvases,
-  logout,
   loginOutcome,
   startLogin,
   startSync,
@@ -67,8 +73,31 @@ async function startSyncForOpen(env: WorkbenchEnv, name: string): Promise<void> 
   }
 }
 
-/** The default-environment writes a pick makes, one after another. */
-let defaultEnvWrites: Promise<void> = Promise.resolve();
+/** The view-state key the picker's last pick is kept under: a route, not a
+ *  folder, so it can never be a folder's sort entry. */
+const PICK_KEY = "route:/canvases";
+
+/** The last pick, and the default environment it was made under. */
+interface RememberedPick {
+  env: WorkbenchEnv;
+  under: string;
+}
+
+function rememberedPick(): RememberedPick | null {
+  const q = new URLSearchParams(getViewState(PICK_KEY));
+  const env = q.get("env");
+  const under = q.get("default");
+  return isWorkbenchEnv(env) && under ? { env, under } : null;
+}
+
+/** Keep a pick that differs from the default; a pick of the default itself
+ *  (or null) forgets it, since opening there needs no memory. */
+function rememberPick(env: WorkbenchEnv | null, under: string): void {
+  setViewState(
+    PICK_KEY,
+    env && env !== under ? "?" + new URLSearchParams({ env, default: under }).toString() : "",
+  );
+}
 
 /** The `?env=` the URL carries, if it names an environment; anything else
  *  falls back to the default rather than erroring. */
@@ -78,7 +107,8 @@ function envFromQuery(): WorkbenchEnv | null {
 }
 
 /** The environment the page lists: the pin when one is set (the server
- *  refuses every other env), else the URL's pick, else the default. Null when
+ *  refuses every other env), else the pick (the URL's, a dropdown pick, or
+ *  the remembered one), else the default. Null when
  *  that is not one of the choices — FUSED_RENDER_WORKBENCH_ENV can pin a
  *  stg/dev/PR env the canvases have no folder or endpoint set for, and the
  *  page says so instead of listing under a name it cannot serve. */
@@ -118,6 +148,9 @@ function useHeldBusy(busy: boolean, holdMs: number = BUSY_HOLD_MS): boolean {
   return shown;
 }
 
+/** The grid's order: the caption's Sort menu. */
+type CanvasSort = "edited" | "name" | "udfs";
+
 /** What a fresh listing changed against the one that was on screen. */
 interface Landed {
   added: Set<string>;
@@ -147,6 +180,9 @@ export default function Canvases() {
   const [busy, setBusy] = useState<string | null>(null); // canvas being opened
   const [loggingIn, setLoggingIn] = useState(false);
   const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<CanvasSort>("edited");
+  // `/` focuses it, as in the workbench and most list pages.
+  const searchRef = useRef<HTMLInputElement>(null);
   // The New canvas dialog is open (NewCanvasDialog owns its draft and errors).
   const [creating, setCreating] = useState(false);
   // The account's favourite collection ids (the hosted home's star, same
@@ -172,8 +208,15 @@ export default function Canvases() {
   const loginStartedRef = useRef<number | null>(null);
   // The dropdown's pick (null = none, use the default). Mirrored in a ref so
   // `refresh` reads the current pick without re-creating itself on a change.
-  const [picked, setPicked] = useState<WorkbenchEnv | null>(envFromQuery);
+  // With no `?env=`, the remembered pick stands in on trust until the first
+  // status says whether it still holds (`fromMemoryRef`, see `refresh`).
+  const [initialPick] = useState(() => {
+    const fromQuery = envFromQuery();
+    return fromQuery ? { env: fromQuery, memory: null } : { env: null, memory: rememberedPick() };
+  });
+  const [picked, setPicked] = useState<WorkbenchEnv | null>(initialPick.env ?? initialPick.memory?.env ?? null);
   const pickedRef = useRef(picked);
+  const fromMemoryRef = useRef<RememberedPick | null>(initialPick.memory);
   // Bumped on every environment change: a listing or preview batch that
   // departed under the old env must not land in the new env's page.
   const envGenRef = useRef(0);
@@ -304,10 +347,26 @@ export default function Canvases() {
     try {
       // The PICKED env's login (custom has its own `[auth]`, D1412); with no
       // pick yet, the default env's — the same env `effectiveEnv` lands on.
-      const s = await getCanvasesStatus(pickedRef.current);
+      let s = await getCanvasesStatus(pickedRef.current);
       // Another env picked while this read was out: its answer describes
       // the old env's login, and the new pick's own refresh is on its way.
       if (gen !== envGenRef.current) return;
+      const memory = fromMemoryRef.current;
+      fromMemoryRef.current = null;
+      if (
+        memory &&
+        pickedRef.current === memory.env &&
+        (s.locked || s.workbench_env !== memory.under || (s.enabled_envs && !s.enabled_envs.includes(memory.env)))
+      ) {
+        // The remembered pick no longer holds: the default was changed in
+        // Preferences since, or its environment was switched off. Start at
+        // the default, and forget it.
+        pickedRef.current = null;
+        setPicked(null);
+        rememberPick(null, s.workbench_env);
+        s = await getCanvasesStatus(null);
+        if (gen !== envGenRef.current) return;
+      }
       setStatus(s);
       if (!s.logged_in && s.login_in_flight) {
         // This env's browser sign-in is still open — one `onPickEnv`
@@ -423,18 +482,12 @@ export default function Canvases() {
     envGenRef.current += 1;
     pickedRef.current = next;
     setPicked(next);
+    fromMemoryRef.current = null;
     // A framed catalog (`?embed=1`, the sidebar's + Canvas card) keeps saying so.
     replaceSearch(keepQueryEmbed(catalogPath(next)));
-    // The pick is also the default from here on (where the catalog opens,
-    // what `fused` outside a clone targets): Preferences no longer has a
-    // picker for it. Best effort — the listing does not wait on it.
-    // Chained, so two quick picks are stored in the order they were made.
-    if (!status?.locked) {
-      defaultEnvWrites = defaultEnvWrites.then(() => putWorkbenchEnv(next)).then(
-        () => undefined,
-        () => undefined,
-      );
-    }
+    // Remembered as this page's view, NOT written as the default: that is
+    // Preferences' Default environment row's alone.
+    if (status && !status.locked) rememberPick(next, status.workbench_env);
     setCanvases(null);
     setRefreshing(false);
     setUpdatedAt(null);
@@ -559,39 +612,6 @@ export default function Canvases() {
     try {
       await cancelLogin();
     } catch (e) {
-      setError((e as Error).message);
-    }
-  };
-
-  const onLogout = async () => {
-    setError(null);
-    // A deliberate sign-out during a stale-creds re-login must not let the
-    // login poll's now-defunct login_in_flight read surface a spurious
-    // "sign-in was not completed" error over this.
-    setLoggingIn(false);
-    const gen = envGenRef.current;
-    try {
-      await logout(env);
-      // Signed out of the env picked then; a newer pick's listing stays, but
-      // it is still re-read: prod and unstable share one store, so the new
-      // pick's own refresh may have run before this cleared it.
-      if (gen !== envGenRef.current) {
-        await refresh();
-        return;
-      }
-      setCanvases(null);
-      // A fresh listing still in flight for the old account must not leave
-      // its hint on the signed-out page.
-      setRefreshing(false);
-      // Signed URLs (and stars) belong to the account that just signed out.
-      setPreviews({});
-      previewsAskedRef.current = new Set();
-      setFavourites(null);
-      setQuery("");
-      setCreating(false);
-      await refresh();
-    } catch (e) {
-      if (gen !== envGenRef.current) return;
       setError((e as Error).message);
     }
   };
@@ -760,19 +780,48 @@ export default function Canvases() {
     const shown = q
       ? canvases.filter((c) => canvasDisplayName(c.name.toLowerCase()).includes(q))
       : canvases.slice();
-    // Last-modified first (local clone mtime, else the server's last_updated);
-    // canvases we know nothing about last, alphabetically.
+    // Last edited: newest first (local clone mtime, else the server's
+    // last_updated); canvases we know nothing about last, alphabetically.
+    // Name: as the cards print it. UDFs: most first (the card's own count),
+    // ties newest first.
     const modified = (c: CanvasEntry) => c.mtime ?? c.updated_at;
-    shown.sort((a, b) => {
+    const byModified = (a: CanvasEntry, b: CanvasEntry) => {
       const am = modified(a);
       const bm = modified(b);
       if (am !== null && bm !== null) return bm - am;
       if (am !== null) return -1;
       if (bm !== null) return 1;
       return a.name.localeCompare(b.name);
-    });
+    };
+    const udfs = (c: CanvasEntry) => c.n_udfs ?? c.n_code_udfs ?? -1;
+    shown.sort(
+      sort === "name"
+        ? (a, b) =>
+            canvasDisplayName(a.name).localeCompare(canvasDisplayName(b.name), undefined, {
+              sensitivity: "base",
+            })
+        : sort === "udfs"
+          ? (a, b) => udfs(b) - udfs(a) || byModified(a, b)
+          : byModified,
+    );
     return shown;
-  }, [canvases, query]);
+  }, [canvases, query, sort]);
+
+  // `/` anywhere on the page (not while typing elsewhere) jumps to search.
+  // Only while the field is on screen: a workspace keeps hidden tabs mounted.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      const input = searchRef.current;
+      if (!input || input.offsetParent === null) return;
+      e.preventDefault();
+      input.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
 
   // The listing's own states. `cold`: nothing to show yet (no disk baseline),
   // so skeleton cards stand in. `checking`: cards are up and the fresh list
@@ -804,108 +853,76 @@ export default function Canvases() {
       <div className="canvases-inner">
         <div className="canvases-head">
           <h1 className="canvases-title">Workbench Canvases</h1>
-          {/* The disk baseline is on screen while the fresh listing is in
-              flight (stale-while-revalidate): a small non-blocking spinner,
-              never a scrim — the stale cards stay usable. */}
-          {refreshing ? (
+          {/* The environment reads as part of the title ("Workbench Canvases
+              Unstable ▾"): the list is OF one environment, so it is a quiet
+              text menu, not a labelled box. It shows signed out too: each env
+              can be its own login (custom's `[auth]`, D1412), so a signed-out
+              pick must still be able to switch back. Only the environments
+              turned on in Preferences (Fused Workbench), plus the one on show
+              when a link named another; with one to offer there is nothing to
+              pick. Pinned: no chevron, and the tooltip says why. */}
+          {status?.cli_found && env && envChoices.length > 1 && (
             <span
-              className="canvases-refreshing"
-              role="status"
-              aria-label="Refreshing the list"
-              title="Refreshing the list…"
+              className={"canvases-env" + (status.locked ? " is-locked" : "")}
+              title={status.locked ? "Pinned by FUSED_RENDER_WORKBENCH_ENV" : undefined}
             >
-              <Loader2 className="canvases-refreshing-icon" aria-hidden />
+              <select
+                id="canvases-env"
+                className="canvases-env-select"
+                aria-label="Environment"
+                value={env}
+                disabled={status.locked || busy !== null}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (isWorkbenchEnv(v)) onPickEnv(v);
+                }}
+              >
+                {/* Custom is never disabled here: an unconfigured one opens
+                    the settings editor instead (customUnconfigured). */}
+                {envChoices.map((e) => (
+                  <option key={e} value={e}>
+                    {ENV_NAMES[e].label}
+                  </option>
+                ))}
+              </select>
+              {/* What shows: the current name, sized to itself. The select
+                  above lies over it, transparent, so a native select's
+                  width (its LONGEST option) never shows. */}
+              <span className="canvases-env-value" aria-hidden>
+                {ENV_NAMES[env].label}
+                {!status.locked && <ChevronDown className="canvases-env-chevron" />}
+              </span>
             </span>
-          ) : (
-            // Idle: the same spot is the on-demand refetch.
-            status?.logged_in &&
-            !customUnconfigured &&
-            canvases !== null && (
-              <button
-                type="button"
-                className="canvases-refresh"
-                aria-label="Refresh the list"
-                title="Refresh the list"
-                onClick={() => void onRevalidate()}
-              >
-                <RefreshCw className="canvases-refresh-icon" aria-hidden />
-              </button>
-            )
           )}
-          {/* The picker shows signed out too: each env can be its own login
-              (custom's `[auth]`, D1412), so a signed-out pick must still be
-              able to switch back. The rest needs that env's login. */}
-          {status?.cli_found && env && (
+          {/* The rest needs that env's login. Sign out is Settings' (the
+              Fused account row), not a page action. */}
+          {status?.cli_found && env && status.logged_in && !customUnconfigured && (
             <div className="canvases-head-actions">
-              {/* Only the environments turned on in Preferences (Fused Workbench),
-                  plus the one on show when a link named
-                  another; with one to offer there is nothing to pick. */}
-              {envChoices.length > 1 && (
-              <label
-                className="canvases-env"
-                htmlFor="canvases-env"
-                title={status.locked ? "Pinned by FUSED_RENDER_WORKBENCH_ENV" : undefined}
-              >
-                Environment
-                <select
-                  id="canvases-env"
-                  className="field-control"
-                  value={env}
-                  disabled={status.locked || busy !== null}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    if (isWorkbenchEnv(v)) onPickEnv(v);
-                  }}
-                >
-                  {/* Custom is never disabled here: an unconfigured one opens
-                      the settings editor instead (customUnconfigured). */}
-                  {envChoices.map((e) => (
-                    <option key={e} value={e}>
-                      {ENV_NAMES[e].label}
-                    </option>
-                  ))}
-                </select>
+              <label className="canvases-search">
+                <Search className="canvases-search-icon" aria-hidden />
+                <input
+                  ref={searchRef}
+                  type="search"
+                  aria-label="Search canvases"
+                  placeholder="Search canvases"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                <kbd aria-hidden>/</kbd>
               </label>
-              )}
-              {status.logged_in && !customUnconfigured && (
-                <>
-                  <input
-                    className="field-control canvases-search"
-                    type="search"
-                    placeholder="Search canvases"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                  />
-                  {/* Disabled until the listing loads: the dialog's
-                      suggestion and duplicate rule need the names. */}
-                  <button
-                    className="btn btn-primary"
-                    onClick={() => setCreating(true)}
-                    disabled={existingNames === null}
-                  >
-                    + New canvas
-                  </button>
-                  <span className="canvases-account">
-                    <button className="btn" onClick={() => void onLogout()}>
-                      Sign out
-                    </button>
-                  </span>
-                </>
-              )}
+              {/* Disabled until the listing loads: the dialog's suggestion
+                  and duplicate rule need the names. */}
+              <button
+                className="btn btn-primary canvases-new"
+                onClick={() => setCreating(true)}
+                disabled={existingNames === null}
+              >
+                <Plus className="canvases-new-icon" aria-hidden />
+                New canvas
+              </button>
             </div>
           )}
         </div>
-        {/* Ahead of the subtitle it floats beside: the head's own row is full
-            at ordinary window widths (the title already wraps there). */}
-        <MirrorChip
-          mirror={referenceMirror.mirror}
-          starting={referenceMirror.starting}
-          onRun={() => void referenceMirror.run()}
-        />
-        <p className="canvases-sub">
-          Develop workbench canvases locally: pick a canvas, edit its files with
-          Claude Code, and every save is pushed back to the hosted workbench.
-        </p>
         {error && <ErrorBanner>{error}</ErrorBanner>}
         <LayoutNotice layout={referenceMirror.layout} />
         {status && !status.cli_found && (
@@ -993,41 +1010,74 @@ export default function Canvases() {
               : `The default environment ${status.workbench_env} is not one of ${WORKBENCH_ENVS.join("/")}.`}
           </p>
         )}
-        {/* Where the list stands, in words, right above the cards: loading,
-            checking, what the check changed, then how fresh the list is. */}
+        {/* The grid's caption, on the grid's own edges: where the list
+            stands (loading, checking, what the check changed, else the count
+            with the refetch beside it and its age in the tooltip), the
+            reference canvases' chip, and the sort on the right. */}
         {listing && (cold ? coldShown : canvases !== null) && (
-          <p
-            className={
-              "canvases-status" +
-              (cold || checking ? " is-checking" : landed ? " is-landed" : "")
-            }
-            // A live region only while it has news: the ageing stamp at rest
-            // is not something to read out every minute.
-            role={cold || checking || landed ? "status" : undefined}
-          >
-            {cold ? (
-              <>
-                <Loader2 className="canvases-status-icon is-spinning" aria-hidden />
-                Loading your canvases from Fused…
-              </>
-            ) : checking ? (
-              <>
-                <Loader2 className="canvases-status-icon is-spinning" aria-hidden />
-                Checking Fused for changes…
-              </>
-            ) : (
-              <>
-                {landed && <Check className="canvases-status-icon" aria-hidden />}
-                {[
-                  `${canvases?.length ?? 0} ${canvases?.length === 1 ? "canvas" : "canvases"}`,
-                  updated ? `Updated ${updated}` : "",
-                  changes.join(", "),
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </>
-            )}
-          </p>
+          <div className="canvases-caption">
+            <p
+              className={
+                "canvases-status" +
+                (cold || checking ? " is-checking" : landed ? " is-landed" : "")
+              }
+              // A live region only while it has news: the count at rest is
+              // not something to read out.
+              role={cold || checking || landed ? "status" : undefined}
+            >
+              {cold ? (
+                <>
+                  <Loader2 className="canvases-status-icon is-spinning" aria-hidden />
+                  Loading your canvases from Fused…
+                </>
+              ) : checking ? (
+                <>
+                  <Loader2 className="canvases-status-icon is-spinning" aria-hidden />
+                  Checking Fused for changes…
+                </>
+              ) : (
+                <>
+                  {landed && <Check className="canvases-status-icon" aria-hidden />}
+                  {[
+                    query.trim() && filtered
+                      ? `${filtered.length} of ${canvases?.length ?? 0} canvases`
+                      : `${canvases?.length ?? 0} ${canvases?.length === 1 ? "canvas" : "canvases"}`,
+                    changes.join(", "),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  {/* Idle: the on-demand refetch, straight to the control
+                      plane; the cards on screen stay live under it. */}
+                  <button
+                    type="button"
+                    className="canvases-refresh"
+                    aria-label={updated ? `Refresh the list, updated ${updated}` : "Refresh the list"}
+                    title={updated ? `Updated ${updated}` : "Refresh the list"}
+                    onClick={() => void onRevalidate()}
+                  >
+                    <RefreshCw className="canvases-refresh-icon" aria-hidden />
+                  </button>
+                </>
+              )}
+            </p>
+            <MirrorChip
+              mirror={referenceMirror.mirror}
+              starting={referenceMirror.starting}
+              onRun={() => void referenceMirror.run()}
+            />
+            <label className="canvases-sort">
+              Sort:
+              <select
+                value={sort}
+                onChange={(e) => setSort(e.target.value as CanvasSort)}
+              >
+                <option value="edited">Last edited</option>
+                <option value="name">Name</option>
+                <option value="udfs">UDFs</option>
+              </select>
+              <ChevronDown className="canvases-sort-chevron" aria-hidden />
+            </label>
+          </div>
         )}
         {coldShown && (
           <div className="canvases-grid" aria-hidden>
@@ -1040,7 +1090,9 @@ export default function Canvases() {
           <p className="canvases-empty">
             {query
               ? "No canvases match your search."
-              : "No canvases in this account yet — create one to get started."}
+              : `No canvases in ${ENV_NAMES[env].label} yet. A canvas you create here is a folder${
+                  canvasesDir ? ` in ${contractHome(canvasesDir, home)}` : ""
+                }: edit its files with Claude Code and every save syncs to your Fused workbench.`}
           </p>
         )}
         {status?.logged_in && env && !customUnconfigured && filtered !== null && filtered.length > 0 && (

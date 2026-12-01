@@ -21,7 +21,7 @@
 //
 // State lives in a ref, because the bridge's `openPage` is synchronous and
 // reads it; a version counter is the re-render.
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
   confirmLeave,
   installNavSink,
@@ -52,6 +52,7 @@ import { notifyArmedChanged, useFavicon } from "@platform/lib/hooks";
 import type { WsOpenTab } from "@platform/lib/workspace-bridge";
 import type { Config } from "@platform/lib/api";
 import { ClaudeRail, type NewTaskSeed } from "@shell/claude-rail/ClaudeRail";
+import { NewAppModal } from "@shell/CurrentAppsSection";
 import { placeRoot, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import type { RailPanel, RailPanelShows } from "@shell/claude-rail/rail-panel";
 import { readListing, readTasksRows, subscribeListing } from "@shell/tasksPulse";
@@ -143,7 +144,11 @@ function showsOf(view: RightView | null): RailPanelShows {
   if (!view) return { kind: "none" };
   switch (view.kind) {
     case "tasks":
-      return { kind: "tasks" };
+      return {
+        kind: "tasks",
+        ...(view.projects?.length ? { projects: view.projects } : {}),
+        ...(view.peek ? { peek: true } : {}),
+      };
     case "bots":
       return { kind: "bots" };
     case "git":
@@ -1237,6 +1242,24 @@ export default function WorkspaceHost({
   live.current = { onPopState, open, close, openHref, openRightView, takeHop, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, openTabs, switchToTab };
   // The rail's + (and a new tab's new chat), set where its target is known.
   const openHomeRef = useRef<() => void>(noop);
+  // A new tab's "+ New app" (WS-44): the sidebar's composer modal, drawn by
+  // THIS document so it covers the window as the sidebar's does — a tab's
+  // frame could only cover itself.
+  const [newApp, setNewApp] = useState(false);
+  const newAppClosed = useRef<(() => void) | null>(null);
+  // After the modal is gone (its own focus restore has run by then, to the
+  // frame's element), the page that asked is told, so it can take the
+  // keyboard back onto its row.
+  useEffect(() => {
+    if (newApp) return;
+    const told = newAppClosed.current;
+    newAppClosed.current = null;
+    try {
+      told?.();
+    } catch {
+      /* its frame went away meanwhile */
+    }
+  }, [newApp]);
 
   // After a switch the shown frame takes focus, so the keyboard is in the page
   // the reader chose, not left on the strip or in a hidden frame.
@@ -1279,6 +1302,11 @@ export default function WorkspaceHost({
       openTabs: (from) => live.current.openTabs(from),
       switchToTab: (from, id) => live.current.switchToTab(from, String(id)),
       openClaudeHome: () => openHomeRef.current(),
+      openNewApp: (onClosed) => {
+        newAppClosed.current = onClosed ?? null;
+        setNewApp(true);
+        return true;
+      },
       railCardPinned: () => railCardPinned.current,
       pageUrl: () => {
         const t = st.tabs.get(st.active);
@@ -1476,7 +1504,8 @@ export default function WorkspaceHost({
       }
       return false;
     },
-    openTasks: () => void openRightView({ kind: "tasks", peek: null }),
+    openTasks: (projects) =>
+      void openRightView(projects?.length ? { kind: "tasks", peek: null, projects: [...projects] } : { kind: "tasks", peek: null }),
     openBots: () => void openRightView({ kind: "bots", url: "/bots" }),
     openGit: () => {
       if (railGitPath) void openRightView({ kind: "git", path: railGitPath });
@@ -1500,7 +1529,9 @@ export default function WorkspaceHost({
       onNavigate={(url) => openHref(url)}
       onTasksPeek={(key, how = "push") => {
         // A kept, hidden Tasks view never takes the panel back.
-        if (parseRight(st.right)?.kind === "tasks") setRight(encodeRight({ kind: "tasks", peek: key }), how);
+        // …and a seeded one keeps its seed under the peek (its `projects`).
+        const shown = parseRight(st.right);
+        if (shown?.kind === "tasks") setRight(encodeRight({ ...shown, peek: key }), how);
       }}
       onBotsSync={(url) => {
         if (parseRight(st.right)?.kind !== "bots") return;
@@ -1564,7 +1595,9 @@ export default function WorkspaceHost({
           : {})}
         panel={panel}
         otherPlaces={otherPlaces}
+        sectionCap={config.rail_section_cap_enabled === true}
       />
+      {newApp && <NewAppModal onClose={() => setNewApp(false)} />}
     </div>
   );
 }

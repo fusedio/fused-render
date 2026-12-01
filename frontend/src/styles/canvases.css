@@ -18,11 +18,14 @@
   padding: 32px 28px 64px;
 }
 
+/* One row: the title with its environment menu, then search and New canvas
+   at the right edge — the grid's right edge. Wraps under the title in a
+   narrow window rather than squeezing the search. */
 .canvases-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 8px;
+  gap: 12px 8px;
 }
 
 .canvases-title {
@@ -38,38 +41,29 @@
   font-size: 13px;
 }
 
-/* The disk baseline is on screen; the fresh listing is still in flight.
-   A small spinner beside the title — non-blocking, the stale cards stay live. */
-.canvases-refreshing {
-  display: inline-flex;
-  align-items: center;
-  color: var(--fg-muted);
-}
-.canvases-refreshing-icon {
-  width: 16px;
-  height: 16px;
-  animation: canvases-refreshing-spin 0.9s linear infinite;
-}
-/* Idle, the spinner's spot is the on-demand refetch: same 16px glyph, so the
-   swap to the spinner never shifts the head. */
+/* The caption's on-demand refetch, beside the count; its tooltip carries
+   the list's age. */
 .canvases-refresh {
   display: inline-flex;
   align-items: center;
-  padding: 2px;
-  margin: -2px;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-left: 2px;
+  padding: 0;
   background: none;
   border: none;
-  border-radius: 4px;
-  color: var(--fg-muted);
+  border-radius: 6px;
+  color: var(--fg-faint);
   cursor: pointer;
 }
 .canvases-refresh:hover {
   color: var(--fg);
-  background: var(--bg);
+  background: var(--bg-alt);
 }
 .canvases-refresh-icon {
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
 }
 @keyframes canvases-refreshing-spin {
   to {
@@ -115,20 +109,30 @@
 /* Where the list stands, in words, right above the cards. Muted at rest (the
    freshness stamp), full ink while a request is out, green for the moment
    after one lands. A fixed line height, so its states never shift the grid. */
+/* The grid's caption: status (and the mirror chip) left, sort right. A
+   fixed height, so its states never shift the grid. */
+.canvases-caption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  margin: 28px 0 12px;
+}
 .canvases-status {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 20px;
-  margin: 0 0 10px;
+  min-width: 0;
+  margin: 0;
   font-size: 12px;
   line-height: 20px;
   color: var(--fg-muted);
-  /* The mirror chip floats on the subtitle's line above. */
-  clear: both;
 }
+/* A request is out: yellow, so a list that is still being fetched is
+   noticed (owner, 2026-12-01). --warning is the palette's yellow, darkened
+   in the light theme to stay readable on white. */
 .canvases-status.is-checking {
-  color: var(--fg);
+  color: var(--warning);
 }
 .canvases-status.is-landed {
   color: var(--success);
@@ -145,18 +149,13 @@
 /* The reference canvases (apps/canvases/MirrorStatus.tsx): how many read-only
    copies Claude has to search and when they were last updated. Quiet by
    design — muted 12px text, no border — and absent altogether for a reader
-   who is not using them. Floated to the right end of the subtitle's line, under
-   the head's actions: the head's own row has no room left at ordinary window
-   widths, and a float leaves the subtitle exactly where it was when there is
-   no chip. In a narrow window the subtitle wraps around it. */
+   who is not using them. Sits in the grid's caption after the count. */
 .canvases-mirror {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  float: right;
-  max-width: 100%;
+  min-width: 0;
   padding: 2px 6px;
-  margin: -1px -6px 0 12px;
   background: none;
   border: none;
   border-radius: 4px;
@@ -169,7 +168,7 @@ button.canvases-mirror {
   position: relative;
   cursor: pointer;
 }
-/* The chip is 20px tall to sit on the subtitle's line; its press target is
+/* The chip is 20px tall to sit on the caption's line; its press target is
    28px. Out of flow, so neither the flex gap nor the layout sees it. */
 button.canvases-mirror::after {
   content: "";
@@ -265,18 +264,150 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   gap: 8px;
 }
 
+/* Filled, not outlined: it reads as an input without adding a box to the
+   row. A fixed width, so typing never reflows the title. */
 .canvases-search {
-  width: 220px;
-}
-
-/* Which environment's canvases are listed (?env=). Label inline so the
-   dropdown reads as a filter on the list, not an account switch. */
-.canvases-env {
   display: flex;
   align-items: center;
+  gap: 8px;
+  width: 260px;
+  max-width: 100%;
+  height: 32px;
+  padding: 0 8px 0 10px;
+  border-radius: 8px;
+  background: var(--bg-alt);
+  color: var(--fg-faint);
+  cursor: text;
+}
+.canvases-search:focus-within {
+  background: var(--bg);
+  box-shadow: 0 0 0 1px var(--fg-faint);
+}
+.canvases-search-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.canvases-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--fg);
+}
+.canvases-search input::-webkit-search-cancel-button {
+  display: none;
+}
+.canvases-search kbd {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px var(--border);
+  font: 11px/16px var(--font-mono, ui-monospace, monospace);
+  color: var(--fg-faint);
+}
+.canvases-search:focus-within kbd {
+  visibility: hidden;
+}
+
+.canvases-new {
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
+  height: 32px;
+}
+.canvases-new-icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* Which environment's canvases are listed (?env=): part of the title, a
+   quiet text menu. The visible part is a span sized to the current name;
+   the native select lies over it, transparent, so its own width (that of
+   its longest option) never shows. Pinned, it is plain text. */
+.canvases-env {
+  position: relative;
+  display: inline-flex;
+  margin-left: 2px;
+  border-radius: 6px;
   color: var(--fg-muted);
+}
+.canvases-env:not(.is-locked):hover {
+  background: var(--bg-alt);
+  color: var(--fg);
+}
+.canvases-env-select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  font-size: 15px;
+  cursor: pointer;
+}
+.canvases-env.is-locked .canvases-env-select {
+  cursor: default;
+}
+.canvases-env:has(.canvases-env-select:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.canvases-env-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 0 6px;
+  font-size: 15px;
+  white-space: nowrap;
+}
+.canvases-env-chevron {
+  width: 14px;
+  height: 14px;
+}
+
+/* The caption's sort: a text menu at the grid's right edge, the same native
+   select treatment as the environment. */
+.canvases-sort {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  padding-left: 6px;
+  border-radius: 6px;
   font-size: 12px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
+.canvases-sort:hover {
+  background: var(--bg-alt);
+  color: var(--fg);
+}
+.canvases-sort select {
+  appearance: none;
+  height: 28px;
+  padding: 0 22px 0 4px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 500;
+  color: var(--fg);
+  cursor: pointer;
+}
+.canvases-sort select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 6px;
+}
+.canvases-sort-chevron {
+  position: absolute;
+  right: 6px;
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
 }
 
 /* The workspace strip's environment chip: with a prod and an unstable canvas
@@ -292,15 +423,6 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   white-space: nowrap;
 }
 
-/* Signed-in identity + sign out, right of the actions. */
-.canvases-account {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--fg-muted);
-  font-size: 12px;
-}
-
 /* Card grid ---------------------------------------------------------------- */
 /* The hosted workbench home's recents card (CanvasCard.tsx says which client
    component, and which of its props), value for value: 280px cards, 16px
@@ -308,13 +430,12 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
    turns the "selected" border colour on hover, lifting 2px with a shadow. */
 .canvases-grid {
   display: grid;
-  /* The hosted home's card at 270px rather than its 280, so 4 across fit the
-     page column (.canvases-inner is sized for exactly that). Fixed, not
-     minmax — auto-fill counts columns at a minmax's MAX, so a 240–280 range
-     still laid out 3. What a row leaves over is split both sides, so the
-     grid sits centred. */
-  grid-template-columns: repeat(auto-fill, 270px);
-  justify-content: center;
+  /* Columns flex from 260px (4 across in the 1200px page column), so the
+     grid always fills the column and its first card starts under the title
+     — fixed 270px columns centred the grid, which drifted right of the head
+     in any width that was not a multiple. An open max (1fr) lets auto-fill
+     count columns at the 260px minimum. */
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   gap: 16px;
 }
 

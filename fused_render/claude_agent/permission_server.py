@@ -80,6 +80,8 @@ import base64
 import errno
 import json
 import os
+import re
+import shlex
 import stat
 import sys
 import threading
@@ -200,8 +202,14 @@ _ALLOW_ONCE_FLAG = "--allow-once-hook="
 ALLOW_ONCE_HOOK_DIR = next((a[len(_ALLOW_ONCE_FLAG):]
                             for a in sys.argv[1:] if a.startswith(_ALLOW_ONCE_FLAG)),
                            None)
+# `--fused-cli-hook`: likewise the PreToolUse hook that allows a Bash call made
+# only of `fused ...` commands in the shapes an agent really writes
+# (`_fused_cli_hook`), run by the CLI for a Bash call that mentions fused.
+_FUSED_CLI_FLAG = "--fused-cli-hook"
+FUSED_CLI_HOOK = _FUSED_CLI_FLAG in sys.argv[1:]
 _POSITIONAL = [a for a in sys.argv[1:]
-               if a != "--no-approve" and not a.startswith(_CANVAS_FLAG)
+               if a not in ("--no-approve", _FUSED_CLI_FLAG)
+               and not a.startswith(_CANVAS_FLAG)
                and not a.startswith(_HOOK_FLAG)
                and not a.startswith(_ALLOW_ONCE_FLAG)]
 PERM_DIR = os.path.abspath(_POSITIONAL[0]) if len(_POSITIONAL) > 0 else ""
@@ -1551,7 +1559,7 @@ _TERMINAL_HANDLERS = {
 # ------------------------------------------------------------- S3 files
 #
 # Two tools over fused-render's own /api/remote* routes, for the S3 files
-# fused-render can serve (today the public `fused-asset` bucket): find paths in
+# fused-render can serve (every bucket indexed for the signed-in account): find paths in
 # the index, read an object whole or a byte range. Every byte goes through the
 # server (`fused_render/remote_access.py` is the one module that knows how a
 # bucket is reached, and which buckets are served — another one is the
@@ -2147,9 +2155,11 @@ S3_SCHEMAS = [
     {
         "name": S3_SEARCH_TOOL,
         "description": (
-            "Find S3 files and folders available through fused-render (today: "
-            "the public `fused-asset` bucket of ready-to-use datasets), from "
-            "fused-render's index. Pass exactly one of: `query` — search object "
+            "Find S3 files and folders available through fused-render: every "
+            "bucket indexed for the signed-in Fused account (public datasets "
+            "and the team's own buckets), from fused-render's index. The query "
+            "`s3://` lists those buckets; `<bucket>/<text>` searches one of "
+            "them. Pass exactly one of: `query` — search object "
             "keys and folder names by substring and get the best-ranked folders "
             "and files (at most three hits per file name, and folders whose name "
             "starts with a dot are hidden, so a search never enumerates a "
@@ -2173,7 +2183,7 @@ S3_SCHEMAS = [
                 "query": {"type": "string",
                           "description": "Substring to search object keys and folder names for."},
                 "path": {"type": "string",
-                         "description": "s3://<bucket>/<prefix>/ (e.g. s3://fused-asset/census/) — list this folder, one level."},
+                         "description": "s3://<bucket>/<prefix>/ — list this folder, one level."},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 200,
                           "description": "Most hits to return (default 20, max 200)."},
                 "cursor": {"type": "string",
@@ -2282,15 +2292,33 @@ def _host_allows_all() -> bool:
         return False
 
 
+#: Stamped "server" by agent.py (`_EXPERT_CARD_ENV`) for a host that passes
+#: an expert's gated calls through without a card of its own, whatever its
+#: mode (Cursor: cursor_host `server_asks`), so the breakout card is this
+#: server's to raise.
+EXPERT_CARD_ENV = "FUSED_RENDER_EXPERT_CARD"
+
+
+def _server_card() -> bool:
+    """Whether the breakout card is this server's to raise under
+    `--no-approve`: the host asks nothing for the call, either because its
+    agent's allow-everything switch is on (Copilot in Auto,
+    `_host_allows_all`) or because it answers its agent's card for the
+    call itself (`EXPERT_CARD_ENV`). Otherwise the host's card already
+    asked."""
+    return NO_APPROVE and (os.environ.get(EXPERT_CARD_ENV) == "server" or _host_allows_all())
+
+
 def _handle_expert(name: str, args: dict) -> dict:
-    if name == "expert_breakout" and NO_APPROVE and _host_allows_all():
+    if name == "expert_breakout" and _server_card():
         # On Claude the breakout's ask rule raised the user's card before this
         # call (`_handle_approve`); a host that answers permissions itself
-        # (`--no-approve`: Copilot) has no ask rule, and in Auto asks
-        # nothing, so the card is raised HERE, the same file the page draws
-        # as any card, and the offer goes to the server only on an allow. In
-        # any other mode Copilot asked for this very call through the host's
-        # own card (`_host_allows_all`), and a second card would ask twice.
+        # (`--no-approve`: Copilot, Cursor) has no ask rule, so the card is
+        # raised HERE, the same file the page draws as any card, and the
+        # offer goes to the server only on an allow. Copilot outside Auto
+        # asked for this very call through the host's own card
+        # (`_host_allows_all`), and a second card would ask twice; Cursor's
+        # host answers its card for this call itself (`EXPERT_CARD_ENV`).
         req_id = _request_id()
         _write_atomic(os.path.join(PERM_DIR, req_id + ".req.json"), {
             "id": req_id, "tool": EXPERT_BREAKOUT, "input": dict(args),
@@ -2657,7 +2685,225 @@ def _allow_once_hook(path: str) -> int:
         return 0
 
 
+# ------------------------------------------------- the fused CLI hook
+#
+# `Bash(fused:*)` in --allowed-tools is a PREFIX rule: it allows a command that
+# IS `fused ...` and nothing else. An agent rarely writes that. It writes
+# `S=/long/scratch/dir; fused ... $S/x`, `cd x && fused ...`,
+# `fused ... 2>&1 | tail -20` — and each of those misses the rule, so the call
+# goes to a card nobody may be there to answer, or, in Auto mode, to a
+# classifier that refuses a push the user did ask for (owner, 2026-12-01: a
+# night of canvas pushes handed back to the user). This hook reads the command
+# and answers "allow" when EVERY part of it is one of:
+#
+#   fused ...                    the CLI itself, optionally `FUSED_ENV=x fused`
+#   NAME=value                   a plain shell variable, set on its own
+#   cd <dir>
+#   echo ... / true / pwd
+#   ... | head|tail|wc|grep|cat  reading the output, never a file
+#
+# joined by `&&`, `||`, `;` or `|`, with `2>&1` / `2>/dev/null` allowed and at
+# least one `fused` among them. That is the same reach the prefix rule already
+# gives (any `fused` command), in more spellings — it adds no command.
+#
+# It ALLOWS or says nothing; it never blocks. Anything it cannot read as
+# exactly the above gets exit 0 with no decision and the ordinary permission
+# flow goes on, so every doubt below is settled by refusing to have an opinion.
+# The reading is deliberately narrower than a shell's: the dangerous mistake is
+# to see ONE command where the shell sees two, so every character that could
+# start a second command or run code inside a word is refused outright before
+# shlex splits anything.
+
+#: Filters that only read their stdin, and only as a later stage of a pipe.
+_FUSED_PIPE_FILTERS = ("head", "tail", "wc", "grep", "cat")
+#: Per filter: the flags it may carry, and the ones a number may follow.
+_FUSED_FILTER_FLAGS = {
+    "head": (re.compile(r"-(?:[0-9]+|[ncqv]+[0-9]*)\Z"), ("-n", "-c")),
+    "tail": (re.compile(r"-(?:[0-9]+|[ncqv]+[0-9]*)\Z"), ("-n", "-c")),
+    "wc": (re.compile(r"-[lwcm]+\Z"), ()),
+    "grep": (re.compile(r"-[ivEFwxcoqnhHsABCme]+\Z"), ("-A", "-B", "-C", "-m")),
+}
+_FUSED_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}\Z")
+#: The only `$` forms let through: `$NAME`, `${NAME}`, `$?`. No `$(`, `$'`,
+#: `$"`, `${x:-...}`, `$[`, `$((`.
+_FUSED_DOLLAR_RE = re.compile(r"\$(?:[A-Za-z_][A-Za-z0-9_]*(?![\[(])|\{[A-Za-z_][A-Za-z0-9_]*\}|\?)")
+_FUSED_STDERR_RE = re.compile(r"(?<![^\s])2>(?:&1|/dev/null)(?=[\s;|&]|\Z)")
+#: Variables a plain assignment may not touch, compared lower-cased: the ones
+#: that pick WHICH `fused` runs or what it loads (zsh ties lower-case `path` to
+#: PATH), and the shell's own.
+_FUSED_BAD_NAMES = frozenset((
+    "path", "cdpath", "fpath", "manpath", "mailpath", "module_path", "ifs",
+    "env", "home", "shell", "pwd", "oldpwd", "term", "user", "argv", "status",
+    "options", "prompt", "histfile", "nullcmd", "readnullcmd", "zdotdir",
+    "tmpprefix", "tmpdir", "ps1", "ps2", "ps3", "ps4", "globignore",
+    "shellopts", "bashopts", "posixly_correct", "editor", "pager", "browser",
+    "aliases", "functions", "commands", "precmd", "preexec"))
+_FUSED_BAD_PREFIXES = (
+    "ld_", "dyld_", "python", "bash", "zsh", "fused", "git_", "node", "npm_",
+    "uv_", "pip_", "virtual_env", "conda", "ssl_", "requests_", "curl_",
+    "aws_", "http", "no_proxy", "all_proxy", "ftp_proxy", "xdg_", "lc_", "lang")
+
+
+def _fused_assignment(token: str):
+    """`(name, value)` when `token` is `NAME=value`, else None."""
+    name, eq, value = token.partition("=")
+    return (name, value) if eq and _FUSED_NAME_RE.match(name) else None
+
+
+def _fused_plain_var(name: str) -> bool:
+    """Whether a bare `NAME=value` may set this variable: not one already in
+    the environment (an assignment to an exported variable reaches `fused`)
+    and not one the shell or the CLI's loader reads."""
+    low = name.lower()
+    return (name not in os.environ and low not in _FUSED_BAD_NAMES
+            and not low.startswith(_FUSED_BAD_PREFIXES))
+
+
+def _fused_filter_ok(argv: list) -> bool:
+    """Whether a later pipe stage only reads its stdin: one of the filters
+    with its plain short flags — no file operand, and no flag that makes one
+    read files (`grep -r`, `-f`). `grep` gets one pattern; a count may follow
+    `-n`/`-c` (head, tail) or `-A`/`-B`/`-C`/`-m` (grep)."""
+    name, args = argv[0], argv[1:]
+    if name not in _FUSED_PIPE_FILTERS:
+        return False
+    if name == "cat":
+        return not args
+    flags, counted = _FUSED_FILTER_FLAGS[name]
+    patterns, prev = 0, ""
+    for arg in args:
+        if prev == "-e":
+            patterns += 1
+        elif flags.match(arg):
+            prev = arg
+            continue
+        elif not (arg.isdigit() and prev in counted):
+            if name != "grep" or arg.startswith("-"):
+                return False
+            patterns += 1
+        prev = ""
+    return patterns <= 1
+
+
+def _fused_command_ok(command) -> bool:
+    """Whether `command` is made only of the parts listed above."""
+    if not isinstance(command, str) or not 0 < len(command) <= 4000:
+        return False
+    command = command.strip()
+    # One line of printable text: a newline is a command separator shlex
+    # would read as a space.
+    if any(ord(ch) < 32 and ch != "\t" or ord(ch) == 127 for ch in command):
+        return False
+    # Nothing that runs code inside a word or escapes a quote: backticks,
+    # backslashes, and every `$` that is not a plain variable.
+    if "`" in command or "\\" in command:
+        return False
+    if "$" in _FUSED_DOLLAR_RE.sub("", command):
+        return False
+    # No redirection but stderr onto stdout or into the void. Dropped from the
+    # text read here only; the command that runs is untouched.
+    command = _FUSED_STDERR_RE.sub(" ", command)
+    if "<" in command or ">" in command:
+        return False
+    try:
+        lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        # A shell starts a comment only at a word's start; shlex would drop
+        # the rest of the line from the middle of one.
+        lexer.commenters = ""
+        tokens = list(lexer)
+    except ValueError:
+        return False
+    # Split into pipelines (`&&`, `||`, `;`) of stages (`|`). shlex returns an
+    # operator as its own token; a quoted one cannot be told from it, which
+    # only ever costs an allow.
+    pipelines, stages, words = [], [], []
+    for token in tokens:
+        if token in ("&&", "||", ";", "|"):
+            if not words:
+                return False
+            stages.append(words)
+            words = []
+            if token != "|":
+                pipelines.append(stages)
+                stages = []
+        elif token and all(ch in "();<>|&" for ch in token):
+            return False        # `&`, `|&`, `;;`, a subshell, ...
+        else:
+            words.append(token)
+    if words:
+        stages.append(words)
+    elif stages or not pipelines or tokens[-1] != ";":
+        return False            # ends on an operator other than `;`
+    if stages:
+        pipelines.append(stages)
+    seen_fused = False
+    for stages in pipelines:
+        head = stages[0]
+        if head[0] == "fused" or (
+                len(head) > 1 and head[1] == "fused"
+                and (_fused_assignment(head[0]) or ("",))[0] == "FUSED_ENV"):
+            seen_fused = True
+            if not all(_fused_filter_ok(stage) for stage in stages[1:]):
+                return False
+            continue
+        if len(stages) != 1:
+            return False        # only `fused` output is piped
+        assigned = _fused_assignment(head[0])
+        if assigned:
+            if len(head) != 1 or not _fused_plain_var(assigned[0]):
+                return False
+        elif head[0] == "cd":
+            if len(head) != 2 or head[1].startswith("-"):
+                return False
+        elif head[0] not in ("echo", "true", "pwd") or (
+                head[0] != "echo" and len(head) != 1):
+            return False
+    return seen_fused
+
+
+#: What the model is told when its command runs `fused` in a shape this hook
+#: does not allow: the call goes on to the ordinary permission check, and if
+#: that refuses it or nobody answers, this is the way through.
+_FUSED_SHAPE_HINT = (
+    "This Bash call runs `fused` in a form fused-render does not pre-approve, "
+    "so it goes through the ordinary permission check. If it is refused or "
+    "nobody answers, do not hand the step back to the user: run it again as "
+    "a plain `fused ...` command with literal arguments (a leading `cd <dir> "
+    "&&`, a `NAME=value;` variable and a trailing `2>&1 | tail -n 20` are "
+    "fine; no `$(...)`, file redirection, loops or other commands in the "
+    "same call).")
+_FUSED_WORD_RE = re.compile(r"(?:^|[\s;&|(])fused(?:\s|$)")
+
+
+def _fused_cli_hook() -> int:
+    """PreToolUse hook mode, Bash only: answer "allow" for a command made only
+    of `fused ...` (see above), and for any other command that runs `fused`
+    tell the model the shape that is pre-approved. Exit 0 always — no opinion
+    is what every unreadable input and every error gets."""
+    try:
+        data = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
+        if data.get("tool_name") != "Bash":
+            return 0
+        command = (data.get("tool_input") or {}).get("command")
+        if _fused_command_ok(command):
+            out = {"permissionDecision": "allow",
+                   "permissionDecisionReason":
+                       "The fused CLI is pre-approved in fused-render"}
+        elif isinstance(command, str) and _FUSED_WORD_RE.search(command):
+            out = {"additionalContext": _FUSED_SHAPE_HINT}
+        else:
+            return 0
+        sys.stdout.write(json.dumps({"hookSpecificOutput": dict(
+            out, hookEventName="PreToolUse")}) + "\n")
+    except Exception:
+        pass
+    return 0
+
+
 def main() -> int:
+    if FUSED_CLI_HOOK:
+        return _fused_cli_hook()
     if ALLOW_ONCE_HOOK_DIR is not None:
         return _allow_once_hook(ALLOW_ONCE_HOOK_DIR)
     if BREAKOUT_HOOK_DIR is not None:

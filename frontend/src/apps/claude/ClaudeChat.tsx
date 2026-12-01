@@ -189,11 +189,12 @@ import { shortTaskId } from "@shell/tasks-lib";
 import { AgentMark } from "@platform/ui/AgentMark";
 import { queueCaption } from "@platform/lib/queue";
 import { hasWhereTag, ownPlace, railScope } from "@shell/claude-rail/claude-rail-lib";
-import { AllowDeniedContext, TasksContext, TasksPanel, tasksPanelScope, useTasksOpen } from "./ui";
+import { AgentPeekContext, AllowDeniedContext, TasksContext, TasksPanel, tasksPanelScope, useTasksOpen } from "./ui";
 import { FilePreviewProvider } from "./ui/filePreview";
 import { DockRow } from "./ui/DockRow";
 import { QueuedStrip } from "./ui/QueuedStrip";
-import { agentModelLabel, statusLabel, summarizeTasks, taskIndex } from "./protocol/tasks";
+import { stripTasksFor } from "./protocol/exchanges";
+import { agentModelLabel, statusLabel, taskIndex } from "./protocol/tasks";
 import { recapAnchor } from "./protocol/recap";
 import {
   queueEnabled,
@@ -334,6 +335,8 @@ export interface ClaudeChatProps {
    *  decides whether they outrank the global pair for a chat with no session
    *  (ui/composer-defaults `seedCounts`). */
   hostSeededSettings?: boolean;
+  /** The model and effort pills are shown but not for picking (`ChatMount.settingsFixed`). */
+  settingsFixed?: boolean;
   initialSessionId?: string;
   initialRunId?: string;
   initialAsk?: ClaudeAsk;
@@ -720,6 +723,19 @@ function ChatBody(props: ChatBodyProps) {
   // draws its own head (not compact, not a host's peek).
   const headUnified = !compact && !peek;
   const rootRef = useRef<HTMLDivElement | null>(null);
+  // Pause the chat's CSS animations while the page is hidden (see transcript.css).
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const apply = () => {
+      const el = rootRef.current;
+      if (!el) return;
+      if (document.hidden) el.setAttribute("data-hidden", "");
+      else el.removeAttribute("data-hidden");
+    };
+    document.addEventListener("visibilitychange", apply);
+    apply();
+    return () => document.removeEventListener("visibilitychange", apply);
+  }, []);
   const columnRef = useRef<HTMLDivElement | null>(null);
   const ownBox = useRef<HTMLTextAreaElement | null>(null);
   const boxRef = props.focusRef ?? ownBox;
@@ -2113,14 +2129,30 @@ function ChatBody(props: ChatBodyProps) {
   );
 
   // ── the three pills ────────────────────────────────────────────────────────
-  const defaults = useComposerDefaults(file, params, !!props.hostSeededSettings, state.backend);
+  const defaults = useComposerDefaults(file, params, !!props.hostSeededSettings, state.backend, !!props.settingsFixed);
+  // The peek is drawn by the shell's overlay (App's `BreakoutCards`), which an
+  // embed and the phone page do not mount: there the row opens its output
+  // inline, and a subagent card toggles its nested rows.
+  const peekAgent =
+    !props.breakout && !IS_EMBED && !isLanHost() && !props.compact
+      ? (t: TaskRecord) =>
+          void openAgentPeek({
+            sessionId: state.sessionId ?? "",
+            file: file ?? "",
+            toolUseId: t.tool_use_id,
+            title: t.description || "Agent",
+            subtitle: [t.subagent_type, agentModelLabel(t, defaults.model), statusLabel(t.status)]
+              .filter(Boolean)
+              .join(" · "),
+          })
+      : null;
   // AGENT PEEK feed: a floating peek of one of this chat's subagents reads the
   // Agent call's `children` out of these turns, so hand them over whenever they
   // (or the set of open peeks) change. Free when no peek is open.
   const peekCount = useAgentPeeks().length;
   useEffect(() => {
-    if (state.sessionId && hasAgentPeeks(state.sessionId)) publishPeekTurns(state.sessionId, state.turns);
-  }, [state.turns, state.sessionId, peekCount]);
+    if (state.sessionId && hasAgentPeeks(state.sessionId)) publishPeekTurns(state.sessionId, state.turns, tasksById);
+  }, [state.turns, state.sessionId, peekCount, tasksById]);
   // WHICH AGENT THIS CHAT IS ABOUT (docs/COPILOT_BACKEND.md D2/D18): the
   // conversation's own once the wire has said, else the pill's pick, else the
   // catalog's default — `useComposerDefaults` resolves exactly that. Every
@@ -4484,9 +4516,12 @@ function ChatBody(props: ChatBodyProps) {
   const onWorktreeReady = useCallback((isRepo: boolean) => {
     worktreeReady.current = isRepo;
   }, []);
+  // THE STRIP LISTS ONLY WHAT THE TRANSCRIPT DOESN'T: a task whose call the live
+  // row already draws as running is left out (one running indicator).
+  const stripTasks = useMemo(() => stripTasksFor(state.tasks, state.turns, state.status), [state.tasks, state.turns, state.status]);
   // THE TASKS PANEL'S OPEN BIT (SPEC T-5): collapsed by default, toggled by its
-  // own head and by `/tasks`, and remembered globally (`useTasksOpen`). An empty
-  // strip only shows in the run/conversation it was opened in (`tasksPanelScope`).
+  // own head and by `/tasks`, per run/conversation and in memory only
+  // (`useTasksOpen`, `tasksPanelScope`): a new scope starts collapsed.
   // The host's `onToggleTasks` still hears `/tasks`.
   const [tasksOpen, toggleTasksPanel] = useTasksOpen(
     tasksPanelScope({
@@ -4495,7 +4530,6 @@ function ChatBody(props: ChatBodyProps) {
       sessionId: state.sessionId,
       transcriptGen: state.transcriptGen,
     }),
-    !!summarizeTasks(state.tasks),
   );
   const hostToggleTasks = props.onToggleTasks;
   const onToggleTasks = useCallback(() => {
@@ -4515,6 +4549,7 @@ function ChatBody(props: ChatBodyProps) {
         model: defaults.model,
         worktreeReady: worktreeTarget && worktreeReady.current,
         hasSession: !!state.sessionId,
+        ...(props.settingsFixed ? { settingsFixed: true } : {}),
       });
       if ("refuse" in plan) {
         // The words stay in the box (`false`), and the reader is told why.
@@ -4556,7 +4591,7 @@ function ChatBody(props: ChatBodyProps) {
       }
     },
     [onBack, setModelPick, setEffortPick, worktreeTarget, onToggleTasks, state.sessionId, rcAsk,
-     defaults.model, props.breakout, props.onClear],
+     defaults.model, props.breakout, props.onClear, props.settingsFixed],
   );
   /** SWITCHING WORKTREE IS OPENING THAT FOLDER'S CHAT, FRESH — the URL the Home
    *  lists open a folder chat on (`paneChatUrl`), with no session, through the
@@ -4706,7 +4741,7 @@ function ChatBody(props: ChatBodyProps) {
             const s = all.find((x) => x.id === key || x.name.toLowerCase() === key.toLowerCase());
             const turns = controller.getState().turns;
             const last = turns[turns.length - 1];
-            if (s && last) openBreakoutFor(exchangeKeys(turns, last.key), reason, { id: s.id, name: s.name, home: s.home, backend: s.backend });
+            if (s && last) openBreakoutFor(exchangeKeys(turns, last.key), reason, { id: s.id, name: s.name, home: s.home, backend: s.backend, model: s.model, effort: s.effort });
           }, () => {});
         });
       },
@@ -5630,9 +5665,11 @@ function ChatBody(props: ChatBodyProps) {
       // — the landing has none.
       ...(stranded && entered ? { restore: stranded } : {}),
       ...(props.extraParams ? { noSchedule: true } : {}),
+      ...(props.settingsFixed ? { settingsFixed: true } : {}),
     }),
     [
       props.extraParams,
+      props.settingsFixed,
       picking,
       breakoutSel,
       withExpert,
@@ -6628,8 +6665,10 @@ function ChatBody(props: ChatBodyProps) {
               </>
             ) : null}
             <TasksContext.Provider value={tasksById}>
+            <AgentPeekContext.Provider value={peekAgent}>
             <AllowDeniedContext.Provider value={allowDenied}>
             <Transcript
+              showLineStop={compact}
               followRef={transcriptFollow}
               onOpenCardVisible={setOpenCardVisible}
               jumpRef={jumpToCard}
@@ -6709,6 +6748,7 @@ function ChatBody(props: ChatBodyProps) {
               }
             />
             </AllowDeniedContext.Provider>
+            </AgentPeekContext.Provider>
             </TasksContext.Provider>
             {/* THE RUN'S BACKGROUND TASKS (SPEC T-5), between the transcript and
                 the box: one line until opened. Not in the compact cut — a tile
@@ -6716,9 +6756,9 @@ function ChatBody(props: ChatBodyProps) {
             {!compact ? (
               <DockRow
                 tasks={
-                  agentCaps.bg_tasks && (summarizeTasks(state.tasks) || tasksOpen) ? (
+                  agentCaps.bg_tasks && stripTasks.length ? (
                     <TasksPanel
-                      tasks={state.tasks}
+                      tasks={stripTasks}
                       runId={state.tasksRunId}
                       sessionId={state.sessionId ?? null}
                       open={tasksOpen}
@@ -6727,20 +6767,7 @@ function ChatBody(props: ChatBodyProps) {
                       // The peek is drawn by the shell's overlay (App's
                       // `BreakoutCards`), which an embed and the phone page
                       // do not mount: there the row opens its output inline.
-                      {...(!props.breakout && !IS_EMBED && !isLanHost()
-                        ? {
-                            onPeekAgent: (t: TaskRecord) =>
-                              void openAgentPeek({
-                                sessionId: state.sessionId ?? "",
-                                file: file ?? "",
-                                toolUseId: t.tool_use_id,
-                                title: t.description || "Agent",
-                                subtitle: [t.subagent_type, agentModelLabel(t, defaults.model), statusLabel(t.status)]
-                                  .filter(Boolean)
-                                  .join(" · "),
-                              }),
-                          }
-                        : {})}
+                      {...(peekAgent ? { onPeekAgent: peekAgent } : {})}
                     />
                   ) : null
                 }

@@ -1,13 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import {
   NEW_TAB_SECTION_MAX,
-  allLinkKey,
+  addRowKey,
   homeRelative,
+  moreRowKey,
   newTabOrder,
   newTabSections,
   parentLocation,
   stepNewTab,
   type NewTabDeskItem,
+  type NewTabFavourite,
   type NewTabInput,
 } from "./newtab-lib";
 
@@ -24,6 +26,10 @@ function desk(name: string, o: Partial<NewTabDeskItem> = {}): NewTabDeskItem {
     canvas: null,
     ...o,
   };
+}
+
+function fav(id: string, o: Partial<NewTabFavourite> = {}): NewTabFavourite {
+  return { id, name: "f" + id, url: "/explorer/view/Users/me/f" + id, fsPath: HOME + "/f" + id, envLabel: null, missing: false, ...o };
 }
 
 function input(o: Partial<NewTabInput> = {}): NewTabInput {
@@ -46,8 +52,8 @@ describe("locations", () => {
 });
 
 describe("newTabSections", () => {
-  test("fixed order; a section with nothing to show is not drawn", () => {
-    expect(newTabSections(input())).toEqual([]);
+  test("fixed order; Projects and Canvases always stand, Favourites and Recent files only with rows", () => {
+    expect(newTabSections(input()).map((x) => x.id)).toEqual(["projects", "canvases"]);
     const s = newTabSections(
       input({
         desk: [desk("a"), desk("c1", { canvas: { envLabel: "Unstable" } })],
@@ -58,21 +64,68 @@ describe("newTabSections", () => {
     expect(s.map((x) => x.title)).toEqual(["Projects", "Canvases", "Recent files"]);
   });
 
-  test("the desk splits on canvas, keeps the sidebar's order, and caps at five", () => {
+  test("the + rows: New app is the composer (no page), New canvas the catalog; the other kinds have none", () => {
+    const s = newTabSections(input({ favourites: [fav("1")], recents: [{ url: "/explorer/view/Users/me/n.md", fsPath: HOME + "/n.md", openedAt: "x" }] }));
+    expect(s.map((x) => x.add)).toEqual([
+      { key: addRowKey("projects"), label: "New app", href: null },
+      { key: addRowKey("canvases"), label: "New canvas", href: "/canvases" },
+      null,
+      null,
+    ]);
+  });
+
+  test("the desk splits on canvas, keeps the sidebar's order, and caps at three", () => {
     const names = ["a", "b", "c", "d", "e", "f", "g"];
     const [projects] = newTabSections(input({ desk: names.map((n) => desk(n)) }));
-    expect(projects.rows).toHaveLength(NEW_TAB_SECTION_MAX);
-    expect(projects.rows.map((r) => r.name)).toEqual(["a", "b", "c", "d", "e"]);
+    expect(NEW_TAB_SECTION_MAX).toBe(3);
+    expect(projects.rows.map((r) => r.name)).toEqual(["a", "b", "c"]);
     expect(projects.rows[0]).toMatchObject({ location: "~/Fused/app", at: 100, icon: { kind: "app", src: null } });
+  });
+
+  test("See more: only past the cap, on Projects, Canvases and Favourites; Recent files never", () => {
+    const four = ["a", "b", "c", "d"];
+    const recents = four.map((n) => ({ url: "/explorer/view/Users/me/" + n, fsPath: HOME + "/" + n, openedAt: "2026-11-30T00:00:00Z" }));
+    const full = newTabSections(
+      input({ desk: [...four.map((n) => desk(n)), ...four.map((n) => desk("c" + n, { canvas: { envLabel: "Unstable" } }))], recents }),
+    );
+    expect(full.map((x) => x.more)).toEqual([{ key: moreRowKey("projects") }, { key: moreRowKey("canvases") }, null]);
+    expect(full[2].rows).toHaveLength(3);
+    const three = newTabSections(input({ desk: ["a", "b", "c"].map((n) => desk(n)) }));
+    expect(three.map((x) => x.more)).toEqual([null, null]);
+  });
+
+  test("See more pressed: the whole kind in place, in the same order, and See more is gone", () => {
+    const favourites = ["1", "2", "3", "4", "5"].map((id) => fav(id));
+    const closed = newTabSections(input({ favourites })).find((x) => x.id === "favourites")!;
+    expect(closed.rows.map((r) => r.name)).toEqual(["f1", "f2", "f3"]);
+    expect(closed.more).toEqual({ key: moreRowKey("favourites") });
+    const open = newTabSections(input({ favourites }), new Set(["favourites"])).find((x) => x.id === "favourites")!;
+    expect(open.rows.map((r) => r.name)).toEqual(["f1", "f2", "f3", "f4", "f5"]);
+    expect(open.more).toBeNull();
+    // Projects and Canvases: every one, still last used first; each kind opens on its own.
+    const mixed = [
+      ...[1, 5, 3, 4, 2].map((at) => desk("p" + at, { at })),
+      ...[2, 4, 1, 3].map((at) => desk("c" + at, { at, canvas: { envLabel: "Unstable" } })),
+    ];
+    const both = newTabSections(input({ desk: mixed }), new Set(["projects"]));
+    expect(both[0].rows.map((r) => r.name)).toEqual(["p5", "p4", "p3", "p2", "p1"]);
+    expect(both[0].more).toBeNull();
+    expect(both[1].rows.map((r) => r.name)).toEqual(["c4", "c3", "c2"]);
+    expect(both[1].more).toEqual({ key: moreRowKey("canvases") });
+    // Recent files has no See more to press: it keeps its cap whatever is asked.
+    const recents = ["a", "b", "c", "d"].map((n) => ({ url: "/explorer/view/Users/me/" + n, fsPath: HOME + "/" + n, openedAt: "x" }));
+    expect(newTabSections(input({ recents }), new Set(["recent"])).find((x) => x.id === "recent")!.rows).toHaveLength(3);
   });
 
   test("a project whose folder is gone is not offered; a canvas row is", () => {
     const s = newTabSections(
       input({ desk: [desk("gone", { exists: false }), desk("c", { exists: false, canvas: { envLabel: "Fused hosted" } })] }),
     );
-    expect(s.map((x) => x.id)).toEqual(["canvases"]);
-    expect(s[0].rows[0]).toMatchObject({ name: "c", location: "Fused hosted", icon: { kind: "canvas" } });
-    expect(s[0].all).toBe("/canvases");
+    expect(s.map((x) => [x.id, x.rows.length])).toEqual([
+      ["projects", 0],
+      ["canvases", 1],
+    ]);
+    expect(s[1].rows[0]).toMatchObject({ name: "c", location: "Fused hosted", icon: { kind: "canvas" } });
   });
 
   test("canvases off: no Canvases section, and its rows do not fall into Projects", () => {
@@ -82,7 +135,7 @@ describe("newTabSections", () => {
   });
 
   test("favourites: sidebar order, no time, own emoji else the kind icon, missing ones left out", () => {
-    const [fav] = newTabSections(
+    const [, , fav] = newTabSections(
       input({
         favourites: [
           { id: "1", name: "Desktop", url: "/explorer/view/Users/me/Desktop", icon: "🖥️", fsPath: HOME + "/Desktop", envLabel: null, missing: false },
@@ -93,7 +146,6 @@ describe("newTabSections", () => {
       }),
     );
     expect(fav.id).toBe("favourites");
-    expect(fav.all).toBeNull();
     expect(fav.rows.map((r) => [r.name, r.location, r.at])).toEqual([
       ["Desktop", "~", null],
       ["Map", "Fused hosted", null],
@@ -104,7 +156,7 @@ describe("newTabSections", () => {
   });
 
   test("recent files: newest first as given, title over file name, time from the open", () => {
-    const [rec] = newTabSections(
+    const [, , rec] = newTabSections(
       input({
         recents: [
           { url: "/explorer/view/Users/me/p/a.html", fsPath: HOME + "/p/a.html", title: "Params a", openedAt: "2026-11-30T00:00:00Z" },
@@ -112,7 +164,7 @@ describe("newTabSections", () => {
         ],
       }),
     );
-    expect(rec.all).toBe("/explorer?tab=recents");
+    expect(rec.id).toBe("recent");
     expect(rec.rows.map((r) => [r.name, r.location, r.at])).toEqual([
       ["Params a", "~/p", Date.parse("2026-11-30T00:00:00Z") / 1000],
       ["b.txt", "~", null],
@@ -136,31 +188,33 @@ describe("newTabSections", () => {
 describe("the keyboard order", () => {
   const sections = newTabSections(
     input({
-      desk: [desk("a"), desk("c", { canvas: { envLabel: "Unstable" } })],
+      desk: [desk("a"), ...["c1", "c2", "c3", "c4"].map((n) => desk(n, { canvas: { envLabel: "Unstable" } }))],
       recents: [{ url: "/explorer/view/Users/me/n.md", fsPath: HOME + "/n.md", openedAt: "2026-11-30T00:00:00Z" }],
     }),
   );
-  const order = newTabOrder(["link:home", "link:claude"], sections);
+  const order = newTabOrder(sections);
+  const first = addRowKey("projects");
 
-  test("links, then each section's All (where it has one) and rows, in reading order", () => {
+  test("each section's + row, its rows, then its See more, in reading order", () => {
     expect(order).toEqual([
-      "link:home",
-      "link:claude",
+      first,
       "projects:" + HOME + "/Fused/app/a",
-      allLinkKey("canvases"),
-      "canvases:" + HOME + "/Fused/app/c",
-      allLinkKey("recent"),
+      addRowKey("canvases"),
+      "canvases:" + HOME + "/Fused/app/c1",
+      "canvases:" + HOME + "/Fused/app/c2",
+      "canvases:" + HOME + "/Fused/app/c3",
+      moreRowKey("canvases"),
       "recent:" + HOME + "/n.md",
     ]);
   });
 
   test("down from the box is the first item; up from the first is the box; the last holds", () => {
-    expect(stepNewTab(order, null, 1)).toBe("link:home");
+    expect(stepNewTab(order, null, 1)).toBe(first);
     expect(stepNewTab(order, null, -1)).toBeNull();
-    expect(stepNewTab(order, "link:home", -1)).toBeNull();
-    expect(stepNewTab(order, "link:home", 1)).toBe("link:claude");
+    expect(stepNewTab(order, first, -1)).toBeNull();
+    expect(stepNewTab(order, first, 1)).toBe(order[1]);
     expect(stepNewTab(order, order[order.length - 1], 1)).toBe(order[order.length - 1]);
-    expect(stepNewTab(order, "gone", 1)).toBe("link:home");
+    expect(stepNewTab(order, "gone", 1)).toBe(first);
     expect(stepNewTab([], null, 1)).toBeNull();
   });
 });

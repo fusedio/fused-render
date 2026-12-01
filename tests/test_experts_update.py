@@ -4,7 +4,6 @@ on what the home holds by then and moves the start lines on; a failed one change
 from _experts_conftest import *  # noqa: F401,F403
 import json
 import os
-from types import SimpleNamespace
 
 import pytest
 
@@ -41,9 +40,6 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(update, "_watch", lambda spec, run_id: None)  # tested on its own below
     monkeypatch.setattr(update, "LAND_WAIT_S", 0)
     monkeypatch.setattr(update, "_RUNNING", set())
-    # What the chat's pills open on for a session: the run uses it.
-    agent = SimpleNamespace(_defaults=lambda file, sid: {"model": "haiku" if sid else "", "effort": "low" if sid else ""})
-    monkeypatch.setattr(claude_spawn, "load_agent", lambda: agent)
     return files, spawns
 
 
@@ -117,7 +113,8 @@ def test_a_run_is_a_fresh_session_given_exactly_its_entries(world, tmp_path):
     # In its own working tree of the home, which holds the entries.
     assert (target, mode) == (paths.learn_dir(s.id), "auto") == (tree, "auto") and f"- inbox/{entry['name']}" in prompt
     assert os.path.exists(os.path.join(tree, "inbox", entry["name"])) and paths.spec_of_learn(tree) == s.id
-    assert kw == {"model": "haiku", "effort": "low", "backend": "claude", "expert": f"{s.id}:update"}
+    # On the expert's own model and effort (its settings), never the chat's pills.
+    assert kw == {"model": "sonnet", "effort": "medium", "backend": "claude", "expert": f"{s.id}:update"}
     assert update.READERS["claude"] in prompt  # Claude Code reads the transcripts with subagents
     assert chat.load(s.home)["update"] == {"session": "learn1", "files": [entry["name"]], "lines": {"task1": 2},
                                            "dir": tree}
@@ -311,9 +308,9 @@ def test_without_git_a_run_works_in_the_home(world, monkeypatch):
 
 
 def test_a_copilot_expert_learns_on_copilot_and_reads_the_transcripts_itself(world, tmp_path, monkeypatch):
-    """`store.Expert.backend`: the run spawns on the expert's agent; the model is the chat's only when that chat
-    ran on the same agent (a model is one agent's), else the agent's own default (Copilot: an empty model);
-    and the prompt's reader paragraph fits an agent with no subagent tool."""
+    """`store.Expert.backend`: the run spawns on the expert's agent, on the expert's own model and effort (the
+    agent's default pair once the agent changed, or what its settings say); and the prompt's reader paragraph
+    fits an agent with no subagent tool."""
     from fused_render.agent_backends import registry
     files, spawns = world
     monkeypatch.setattr(registry, "is_enabled", lambda b: True)
@@ -326,17 +323,35 @@ def test_a_copilot_expert_learns_on_copilot_and_reads_the_transcripts_itself(wor
     tree = _run(s, files)
     ((target, prompt, mode, kw),) = spawns
     assert (target, mode) == (tree, "auto")
-    assert kw == {"model": "", "effort": "", "backend": "copilot", "expert": f"{s.id}:update"}
+    assert kw == {"model": "auto", "effort": "medium", "backend": "copilot", "expert": f"{s.id}:update"}
     assert update.READERS["copilot"] in prompt and "Agent with model haiku" not in prompt
     _end(s, tree)
     spawns.clear()
-    # The chat itself on Copilot: its model is kept.
-    agent = SimpleNamespace(_defaults=lambda file, sid: {"model": "gpt-5.4", "effort": "high", "backend": "copilot"})
-    monkeypatch.setattr(claude_spawn, "load_agent", lambda: agent)
+    # Its settings name a model: the run takes it.
+    store.update(s.id, model="gpt-5.4", effort="high")
+    s = store.get(s.id)
     files["task1"].append(_row("user", "More"))
     history.turn_ended(str(tmp_path), "task1")
     _run(s, files)
-    assert spawns[0][3]["model"] == "gpt-5.4" and spawns[0][3]["backend"] == "copilot"
+    assert spawns[0][3]["model"] == "gpt-5.4" and spawns[0][3]["effort"] == "high" and spawns[0][3]["backend"] == "copilot"
+
+
+def test_a_cursor_expert_learns_on_cursor_and_reads_the_transcripts_itself(world, tmp_path, monkeypatch):
+    """Cursor the same way: the expert's own agent, on its own pair (Cursor's default model, no effort level), and
+    no subagent tool."""
+    from fused_render.agent_backends import registry
+    files, spawns = world
+    monkeypatch.setattr(registry, "is_enabled", lambda b: True)
+    s = make_expert()
+    store.update(s.id, backend="cursor")
+    s = store.get(s.id)
+    chat.record_start(s.id, "main", "main1")
+    files["task1"] = [_row("user", "Fix it"), _row("assistant", "Fixed.")]
+    update.point(s, "task1", str(tmp_path), "task")
+    _run(s, files)
+    ((_, prompt, mode, kw),) = spawns
+    assert mode == "auto" and kw == {"model": "auto", "effort": "", "backend": "cursor", "expert": f"{s.id}:update"}
+    assert update.READERS["copilot"] in prompt and "Agent with model haiku" not in prompt
 
 
 def test_an_expert_whose_agent_is_off_learns_on_the_next_one_that_is_on(world, monkeypatch):
@@ -360,3 +375,16 @@ def test_an_expert_whose_agent_is_off_learns_on_the_next_one_that_is_on(world, m
     assert store.run_backend("claude") == "copilot"
     monkeypatch.setattr(registry, "is_enabled", lambda b: False)
     assert store.run_backend("copilot") == "copilot"
+
+
+def test_the_prompt_s_grep_patterns_match_compact_and_spaced_transcripts():
+    """Claude Code writes compact JSON; the Copilot and Cursor hosts write `json.dumps` rows with spaces after
+    the separators. The three patterns the prompt hands out (and carries) match both."""
+    import re
+    rows = [{"type": "text", "text": "Fix it please"},
+            {"name": "Bash", "input": {"command": "ls"}},
+            {"type": "tool_result", "content": "a.txt"}]
+    for pat, row in zip((update.GREP_TEXT, update.GREP_TOOL, update.GREP_RESULT), rows):
+        assert pat in update.PROMPT
+        for text in (json.dumps(row), json.dumps(row, separators=(",", ":"))):
+            assert re.search(pat, text), (pat, text)
