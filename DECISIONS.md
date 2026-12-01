@@ -8538,3 +8538,7 @@ Ticks are 8x1.5px (active 10px) at rest and grow to 14x2px (active 18px) while t
 ## D1531: The mark draws only in the fold row and a collapsed summary (2026-12-01, chat-fold-row-polish)
 
 Claude's mark (`.dot`) sat alone on its own line above a streaming or fold-less reply, right over the working spinner, and did nothing. It now renders in exactly two places: the head of the fold row (`FoldRow` `lead`) and a reader-collapsed exchange's one-line summary row (where it is the expand button). A streaming turn, a settled turn with no fold row, and a card-only turn draw no mark and the body sits flush at the column edge. The `avatar-alone` class and its CSS rule are removed. A fold-less reply therefore has no collapse button; the fold row's mark is the only way to collapse.
+
+## D1532: The mark shows if and only if the exchange has a fold row, collapsed or not (2026-12-01, chat-fold-row-polish)
+
+D1531 still drew the mark in the collapsed summary of a fold-less exchange (a multi-line reply with no tool calls, collapsed by clicking the user's message); expanding it again made the mark vanish. The collapsed summary row now draws the mark only when the avatar turn carries `plan.fold`. That turn is the exchange's first turn whenever the exchange has a fold, so no new plan field is needed. A fold-less collapsed exchange is just the muted summary text, flush at the column edge, still clickable to expand. No CSS change: `.is-collapsed` is a flex row whose `.body` takes `flex: 1`.

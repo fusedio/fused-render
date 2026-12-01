@@ -392,12 +392,15 @@ export const Turn = memo(function Turn({
   const showAvatar = !bare && (!plan || plan.showAvatar);
   // THE MARK RIDES THE FOLD ROW: when the exchange has a fold row (and it is
   // drawn: segments always draw it, the flat bubble only at 0) the mark is its
-  // first item; the only other place it draws is a reader-collapsed exchange's
-  // one-line summary row. Everywhere else (streaming, fold-less, card-only)
-  // there is no mark and the body sits flush at the column edge.
+  // first item; the only other place it draws is the one-line summary row of a
+  // reader-collapsed exchange THAT HAS a fold row (the avatar turn of a
+  // collapsed exchange is its first turn, so it carries `plan.fold` exactly
+  // when the exchange has one). Everywhere else (streaming, fold-less in
+  // either state, card-only) there is no mark and the body sits flush at the
+  // column edge, so the mark never appears or vanishes on a collapse toggle.
   const foldHosted = !!plan?.fold && !collapsed && (segments.length > 0 || plan.fold.at === 0);
   const markInFold = showAvatar && foldHosted;
-  const markShown = showAvatar && (markInFold || (collapsed && !!plan?.summary));
+  const markShown = showAvatar && (markInFold || (collapsed && !!plan?.summary && !!plan.fold));
   const mark = markShown ? (
     plan?.collapsible && onToggleCollapse ? (
       <button

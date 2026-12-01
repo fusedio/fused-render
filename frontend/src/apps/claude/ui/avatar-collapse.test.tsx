@@ -179,6 +179,23 @@ describe("the avatar folds the whole exchange", () => {
     const r = log([user("u1"), reply("a1", [text("Done.")])]);
     expect(byClass(r, "dot").length).toBe(0);
   });
+  test("a fold-less exchange collapsed by the reader draws no mark; the summary reopens it", () => {
+    const r = log([user("u1"), reply("a1", [text("First line.\n\nSecond line.")])]);
+    expect(byClass(r, "dot").length).toBe(0);
+    press(byClass(r, "bubble")[0]!);
+    expect(collapsedLines(r)).toEqual(["First line."]);
+    expect(byClass(r, "dot").length).toBe(0);
+    press(byClass(r, "turn-collapsed")[0]!);
+    expect(collapsedLines(r)).toEqual([]);
+    expect(byClass(r, "dot").length).toBe(0);
+  });
+  test("a fold exchange collapsed draws exactly one mark", () => {
+    const r = log([user("u1"), longReply("a1")]);
+    expect(byClass(r, "dot").length).toBe(1);
+    press(avatar(r));
+    expect(collapsedLines(r).length).toBe(1);
+    expect(byClass(r, "dot").length).toBe(1);
+  });
   test("a live exchange draws no mark and cannot be folded", () => {
     const r = log([user("u1"), reply("a1", [text("on it"), toolSeg("a")], { streaming: true })], { status: "running" });
     expect(byClass(r, "dot").length).toBe(0);
