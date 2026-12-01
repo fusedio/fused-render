@@ -557,7 +557,7 @@
 }
 .chat-root .turn.assistant.is-collapsed .turn-collapsed {
   padding-top: 0;
-  line-height: 20px;
+  line-height: calc(20px * var(--c-zoom, 1));
 }
 .chat-root .turn.user .bubble.is-click {
   cursor: pointer;
@@ -3648,9 +3648,9 @@
   pointer-events: none;
 }
 .chat-root .chat-rail-card-title {
-  font-size: 14px;
+  font-size: calc(14px * var(--c-zoom, 1));
   font-weight: 500;
-  line-height: 20px;
+  line-height: calc(20px * var(--c-zoom, 1));
   color: var(--c-fg);
   white-space: nowrap;
   overflow: hidden;
@@ -3658,8 +3658,8 @@
 }
 .chat-root .chat-rail-card-snippet {
   margin-top: 4px;
-  font-size: 14px;
-  line-height: 20px;
+  font-size: calc(14px * var(--c-zoom, 1));
+  line-height: calc(20px * var(--c-zoom, 1));
   color: var(--c-faint);
   display: -webkit-box;
   -webkit-box-orient: vertical;

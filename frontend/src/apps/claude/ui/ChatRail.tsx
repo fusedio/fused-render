@@ -26,6 +26,7 @@ import type { Turn } from "../protocol/controller-api";
 import { forwardWheelToLog } from "./chatRailWheel";
 
 function userNodes(port: HTMLElement): HTMLElement[] {
+  if (typeof port.querySelectorAll !== "function") return [];
   return Array.from(port.querySelectorAll<HTMLElement>(".chat-log > .turn.user"));
 }
 
@@ -62,7 +63,7 @@ export const ChatRail = memo(function ChatRail({ turns, port }: ChatRailProps) {
 
   const refresh = useCallback(() => {
     const el = port.current;
-    if (!el) return;
+    if (!el || typeof el.getBoundingClientRect !== "function") return;
     const base = el.getBoundingClientRect().top - el.scrollTop;
     const tops = userNodes(el).map((x) => x.getBoundingClientRect().top - base);
     const visStart = el.scrollTop;
@@ -95,16 +96,17 @@ export const ChatRail = memo(function ChatRail({ turns, port }: ChatRailProps) {
       });
     };
     refresh();
-    el.addEventListener("scroll", schedule, { passive: true });
+    const canListen = typeof el.addEventListener === "function";
+    if (canListen) el.addEventListener("scroll", schedule, { passive: true });
     let ro: ResizeObserver | undefined;
     if (typeof ResizeObserver !== "undefined") {
       ro = new ResizeObserver(schedule);
-      ro.observe(el);
-      const log = el.querySelector(".chat-log");
+      if (el instanceof Element) ro.observe(el);
+      const log = typeof el.querySelector === "function" ? el.querySelector(".chat-log") : null;
       if (log) ro.observe(log);
     }
     return () => {
-      el.removeEventListener("scroll", schedule);
+      if (canListen) el.removeEventListener("scroll", schedule);
       ro?.disconnect();
       if (raf) cancelAnimationFrame(raf);
     };
@@ -114,7 +116,7 @@ export const ChatRail = memo(function ChatRail({ turns, port }: ChatRailProps) {
   useEffect(() => {
     const rail = railRef.current;
     const el = port.current;
-    if (!rail || !el) return;
+    if (!rail || !el || typeof rail.addEventListener !== "function") return;
     const onWheel = (e: WheelEvent) => forwardWheelToLog(e, el);
     rail.addEventListener("wheel", onWheel, { passive: false });
     return () => rail.removeEventListener("wheel", onWheel);
@@ -135,7 +137,7 @@ export const ChatRail = memo(function ChatRail({ turns, port }: ChatRailProps) {
     (i: number | null) => {
       const el = port.current;
       const node = i == null || !el ? null : userNodes(el)[i];
-      if (!el || !node) return;
+      if (!el || !node || typeof el.scrollTo !== "function" || typeof el.getBoundingClientRect !== "function") return;
       const top = node.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - TARGET_OFFSET;
       el.scrollTo({ top: Math.max(0, top), behavior: reducedMotion() ? "auto" : "smooth" });
     },
