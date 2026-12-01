@@ -1,14 +1,13 @@
-// THE PANEL'S FRAMED VIEWS (SPEC §56 WS-19): Bots (the real Bots page), the
-// Git companion of a folder, and a file drawn in one of its modes — each a
-// slim head (the hide, a title) over one frame. A frame here sits directly
-// under the host, which is already a param boundary, so no PeekFrame.
+// THE PANEL'S FRAMED VIEWS (SPEC §56 WS-19): Bots (the real Bots page) and a
+// file drawn in one of its modes — each a slim head (the hide, a title) over
+// one frame. A frame here sits directly under the host, which is already a
+// param boundary, so no PeekFrame.
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { NAVIGATE_URL_EVENT, type NavDetail } from "@platform/lib/router";
 import { TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
 import { attachEmbedUrlChange, detachEmbedUrlChange, embedSrc, type UrlChangeHook } from "@platform/lib/layout-codec";
-import { basename, dirname } from "@platform/lib/format";
-import { useDirMode } from "@apps/explorer/lib/dir-mode";
+import { basename } from "@platform/lib/format";
 import { modeTitle } from "@apps/explorer/ModeSwitcher";
 import { readFrameLoc } from "../workspace-lib";
 
@@ -133,36 +132,6 @@ function signalHidden(iframe: HTMLIFrameElement | null, hidden: boolean): void {
   } catch {
     /* frame mid-navigation */
   }
-}
-
-/** THE GIT COMPANION of a folder — the page the app page's Git tab frames
- *  (useAppPagePaneTab `gitSrc`). A file's path asks its folder. */
-export function GitView({ path, onHide }: { path: string; onHide: () => void }) {
-  const own = useDirMode(path, "git");
-  // A file (or a folder outside a repository whose parent is in one) asks
-  // the parent once its own answer is no.
-  const parentDir = dirname(path);
-  const askParent = !own.pending && !own.entry && parentDir !== path;
-  const parent = useDirMode(askParent ? parentDir : null, "git");
-  const hit = own.entry ? { mode: own, dir: path } : askParent && parent.entry ? { mode: parent, dir: parentDir } : null;
-  const pending = own.pending || (askParent && parent.pending);
-  const src =
-    hit && hit.mode.entry && hit.mode.entry.path !== null
-      ? `/render?path=${encodeURIComponent(hit.mode.entry.path)}&_file=${encodeURIComponent(hit.dir)}`
-      : null;
-  const name = basename((hit?.dir ?? path).replace(/[/\\]+$/, "")) || hit?.dir || path;
-  return (
-    <>
-      <PanelHead title={`Git · ${name}`} onHide={onHide} />
-      <div className="ws-panel-body">
-        {src ? (
-          <iframe key={src} data-ws-role="panel" className="ws-panel-frame is-loaded" title={`Git · ${name}`} src={src} />
-        ) : (
-          <p className="ws-panel-note">{pending ? "Loading…" : "This folder is not in a Git repository."}</p>
-        )}
-      </div>
-    </>
-  );
 }
 
 /** A FILE IN ONE OF ITS MODES — the frame the rail's mode card draws

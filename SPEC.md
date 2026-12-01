@@ -13483,7 +13483,9 @@ nothing here exists and nothing changes.
   on a sidebar or Settings-menu link opens a new tab at the end; from Home, a
   new tab at the end; otherwise the active tab goes there, by re-running the
   navigation call inside its frame (its leave guard asks there). A foreign
-  origin opens outside the app. Cmd/Ctrl-click stays the browser's.
+  origin opens outside the app. Cmd/Ctrl-click stays the browser's. "That
+  page": the same path, its query and hash aside — but an explorer view's
+  Git mode is a page of its own (WS-25).
 - **WS-6 Closing.** Any tab but Home closes; closing the active tab shows its
   right neighbour, else its left.
 - **WS-7 Home stays Home.** The Home frame never leaves `/home`: a hop from it
@@ -13522,18 +13524,20 @@ nothing here exists and nothing changes.
   view, every argument `encodeURIComponent`-ed so `:` only separates:
   `tasks`, `tasks:<key>` (a peeked task), `bots`, `bots:<url under /bots>`,
   `chat:<file>:<query>` (an empty query is that file's Claude home; a
-  `session_id` or `queued` is a task chat), `git:<path>`,
+  `session_id` or `queued` is a task chat),
   `mode:<mode>:<file>[:<rev>]` (`rev` the git snapshot the tab shows, drawn
-  with `_snapshot`; absent = live). Absent or junk = the panel is closed.
+  with `_snapshot`; absent = live). Absent or junk = the panel is closed —
+  an old `git:<path>` (the panel's Git, gone, D1549) is junk.
 - **WS-15 Where a URL opens.** Every in-app hop in a host (the sidebar, a
   notification, a card's Open) and every hop a frame would make is classified
   by its URL: a chat door (`/explorer/view/<p>?…_side=claude…`, also
   `_mode=claude`) opens the panel's chat on `<p>` with only its door params
-  (`session_id`, `queued`, `backend`, `run`, `msg`); `_side=git` or
-  `_mode=git` its Git; `/tasks` (`peek=`) Tasks; `/bots…` Bots; a canvas page
-  naming a `session_id` the chat of the task with that session (from the
-  tasks listing, else the pulse; none found = a page). Everything else is a
-  page on the left (WS-5). From the panel's own frame every page opens on the
+  (`session_id`, `queued`, `backend`, `run`, `msg`); `/tasks` (`peek=`)
+  Tasks; `/bots…` Bots; a canvas page naming a `session_id` the chat of the
+  task with that session (from the tasks listing, else the pulse; none found
+  = a page). Everything else is a page on the left (WS-5) — Git too:
+  `_mode=git` is the page's Git mode (WS-25), and `_side=git` is opened as
+  it (`_mode=git` in the `_side`'s place, a `_mode` it named dropped). From the panel's own frame every page opens on the
   left; the Bots frame navigates inside `/bots` itself.
 - **WS-16 Delinked.** Nothing on the right changes because of a left action
   (a tab switch, a navigation, a canvas node select); the + fixes its folder
@@ -13562,21 +13566,23 @@ nothing here exists and nothing changes.
   press peeks its chat beside the list when the panel is at least 720px
   wide (its close the panel-close glyph, the list's head keeping the ×),
   else in the list's place with Back. Bots: the Bots page in a frame,
-  its URL mirrored into `_right` by replace. Git: the folder's Git companion
-  page (a file asks its folder). Mode: the file drawn in that mode. Every
+  its URL mirrored into `_right` by replace. Mode: the file drawn in that
+  mode. Every
   non-chat head has the hide and a title at the task head's height.
 - **WS-20 One rail.** The host draws the window's only rail, at its right
   edge past the panel, never hidden. A page in a tab draws none and tells
   the host, as plain data, what its rail would show (place, the +'s target,
-  the Git path, the file's other modes with icon urls and frame addresses,
+  the file's other modes but Git with icon urls and frame addresses,
   whether its node chips select in it); the host keeps it per tab, drops it
   when that frame loads another document, and feeds the active tab's to the
   rail (none: no place). A canvas tab's chip and tag selects are sent to its
   frame as an event.
 - **WS-21 The rail's clicks.** Hover cards are as before. A click on a list
   ring opens its chat in the panel (a draft keeps its New task card); the
-  Tasks, Bots, Git and mode doors their view; the + the active tab's Claude
-  home (its hover card stays the New task form). Window A's cards carry no
+  Tasks, Bots and mode doors their view; the + the active tab's Claude
+  home (its hover card stays the New task form). The rail has no Git door
+  and no Git card (D1549): Git is a page mode in the tab (WS-25); a Git card
+  pinned before goes at once, and the mode doors keep their own hairline. Window A's cards carry no
   pin, a head drag does not pin, stored A pins are not restored; a press
   inside one still holds it till one press outside. The item the panel shows
   wears the open look and opens no hover card. Favourites and pinned bots
@@ -13587,13 +13593,34 @@ nothing here exists and nothing changes.
   Back/Forward restore the view; reload restores it.
 - **WS-23 The `/` key.** In a tab with nothing of its own to focus, `/` puts
   the keyboard in the panel's chat composer when a chat shows there.
-- **WS-24 Pages' own doors.** App Doctor's "Open in git" opens the panel's
-  Git. A page's staged asks go to the panel (WS-36).
-- **WS-25 No companions in a tab.** A file or folder page in a tab offers no
-  Claude or Git mode. A tab whose URL arrives on one (`_side=claude|git`,
-  `_mode=claude|git`, with its session params) shows its default content,
-  drops those params from its URL, and — when it is the shown tab and the
-  host URL names no `_right` — opens that chat or Git in the panel.
+- **WS-24 Pages' own doors.** App Doctor's "Open in git" opens the page's
+  Git mode on the left (WS-25). A page's staged asks go to the panel (WS-36).
+- **WS-25 No Claude in a tab; Git is a page mode** (D1549). A file or folder
+  page in a tab offers no Claude mode. A tab whose URL arrives on it
+  (`_side=claude`, `_mode=claude`, with its session params) shows its default
+  content, drops those params from its URL, and — when it is the shown tab
+  and the host URL names no `_right` — opens that chat in the panel. Git is
+  an ordinary content mode there, LAST in the page's mode menu: a folder's
+  own, or for a file its parent folder's (drawn as the folder's Git page),
+  only while that folder is in a repository — listed pending while that is
+  asked (not listed at all when it would be the file's only other mode, so a
+  one-mode file outside a repository never shows a control that goes again),
+  gone once it says no. A folder page in a tab has the bar's mode menu
+  with exactly Listing and Git, once Git is there (or while it shows), so
+  the folder enters and leaves its Git view there; none outside a
+  repository. `_mode=git` stays in the tab's URL; a `_side=git` arrives as
+  `_mode=git`, whoever opens it (one history step). The app page has no mode
+  menu: its "Open in git" opens the folder's Git view. Git never opens on the
+  right. A view's Git mode and its default are TWO PAGES wherever tabs are
+  matched (WS-5, WS-46, Back/Forward): `<p>` and `<p>?_mode=git` never stand
+  for each other, so a crumb, a sidebar row or Back to the folder never shows
+  its Git tab, nor the Git button its listing tab; every other `_mode` is the
+  same page as the default, as before. A tab switching its own mode (its
+  menu, Back inside it) is not moving (WS-46), even onto a Git view another
+  tab shows. App Doctor's "Open in git" switches the view to Git only once
+  its Git entry is there and settled; until then it navigates to the repo's
+  Git view. A Git denied on a URL that named it leaves the view on its
+  default, the `_mode` kept, as any unknown `_mode`.
 - **WS-26 Bookmarks across the window's documents.** The sidebar and every
   tab keep their own copy of the bookmarks. A save in one (a tab's ★, a
   sidebar rename) is announced through the host, and every other document of
@@ -13693,7 +13720,7 @@ nothing here exists and nothing changes.
   the run's chat opens in the panel (the clone's chat with `run=`), and
   "Claude is on it — see chat →" opens it again.
 - **WS-36 Staged asks.** "Fix with AI", "Explain with AI", a repo update's
-  "Fix with Claude" and the panel Git's "Fix with AI" open the target's
+  "Fix with Claude" and the Git mode's "Fix with AI" open the target's
   Claude home in the panel, a new mount, the ask handed to that one mount
   only; the page does not move.
 - **WS-37 The terminal is the window's.** In a tab or the panel's frame,
@@ -13737,7 +13764,7 @@ nothing here exists and nothing changes.
   it has no "Open in Explorer".
 - **WS-41 The panel's state picks the rail's mode** (no switch; Akshil,
   2026-11-29). The right sidebar (the panel) OPEN: the rail drives it (WS-21), and window A has no
-  hover cards — a list ring, the Tasks, Bots, Git and mode doors and the +
+  hover cards — a list ring, the Tasks, Bots and mode doors and the +
   say their title only (the ring its title row); a click drives the panel.
   The panel opening closes a hover's preview or a click preview; a PINNED
   window A card is never unpinned or hidden by the panel — it stays standing,
@@ -13758,6 +13785,14 @@ nothing here exists and nothing changes.
   own canvas tab: its view ask (`focus=`, the node) rides along and the
   chat's `session_id` is dropped (a canvas URL with one is a panel chat
   door), so the canvas tab fits, or selects and zooms to the node.
+  In the panel's chat head, right after the place tag, an icon-only Git
+  button ("Open Git", the head's icon button at the pill's height) stands
+  while the place's folder (a folder's own, a file's parent; none for a
+  canvas) is in a repository — none while that is asked. It opens that
+  folder's Git view (`?_mode=git`) by the open rules with `newTab`: a tab
+  already on the folder's Git view is switched to, else a new tab opens on
+  it — a tab on the folder's listing is another page (WS-25) and is left as
+  it is (D1549).
 - **WS-44 New tab (D1516).** A + stands right after the last tab (icon
   only, "New tab (⌘T)"); while the strip overflows it stays at the bar's
   right end beside the ›, never scrolled away. A click, or ⌘T with the
@@ -13814,7 +13849,8 @@ nothing here exists and nothing changes.
   *A tab moving by itself.* A hop a tab's own page makes to a page ANOTHER
   tab already shows (WS-4; a click on the Canvases page, a link) is an open
   of that page (WS-5): that tab is shown, the asking tab stays where it is,
-  one history entry. A change on the tab's own page is never such a hop. A
+  one history entry. A change on the tab's own page is never such a hop, nor
+  is a switch of its own mode (Listing ⇄ Git, WS-25). A
   tab found on such a page anyway (Back / Forward inside it, a plain anchor)
   is put back where it stood — its landing entry rewritten, in place between
   two pages of the shell, by a load over it otherwise — and the tab on the
@@ -13875,3 +13911,45 @@ nothing here exists and nothing changes.
   `fused-embed-selection` are taken from the workbench frame's own window
   only, like every other message. A canvas tab draws no pane, so it writes
   neither `side=off` on its URL nor the shared `explorerSide.hidden` flag.
+- **WS-48 The bar's mode control and path box in a tab** (D1549). In a
+  workspace tab frame every page's bar is one bar: the bordered path box
+  (search icon first, the path, the star inside), then the mode control,
+  then `⋮` last — a file's, a folder's listing and a folder's Git (any
+  non-listing) view alike. The folder's Git view wears the box a file does,
+  aimed at the folder: its search searches that folder (landing on the
+  folder's listing with the query), a click on the path edits it, ⌘L opens
+  it. The bar never moves into the listing's column in a tab, so Listing ↔
+  Git swaps only what is inside the box: the box, the control and `⋮` keep
+  their left edges and widths, with no in-between bar. Its `⋮` holds the
+  folder menu on the listing, and the view's own rows (Open in embed, MCP
+  config where offered) on the Git view. The mode control has three views,
+  the widest that fits: (1) up to three segments — modes 1–3, or with four
+  or more, modes 1–2 and "<N> more ⌄" (N = how many its menu holds) — each
+  icon + word; (2) the same, only the active segment worded (the others
+  named by tooltip), More its caret alone (named "<N> more views"); (3) the
+  dropdown. A mode picked from More, or arriving active behind it, takes
+  segment 2 and the mode there goes back into More; segment 1 never moves;
+  segment 2 keeps the promoted mode when another standing mode is picked,
+  until another is picked from More; More's menu lists its modes in registry
+  order; the arrangement starts over on another file or folder (held in
+  memory only). So the active mode always stands as a segment and More is
+  never lit. Each word slot is as wide as the widest name it may hold (the
+  active segment's in view 2 any standing mode's, segment 2's in view 1 any
+  of modes 2 on), so neither switching modes nor a promotion changes the
+  control's width or view. The width comes only from the path box's unused
+  space: the control takes the widest view whose worst-case width leaves
+  the whole resting path showing and the box at or above its min-width,
+  with 8px to spare to move to a wider view (none to stay or step down).
+  While the box is open, holds a query, or the path is edited, the view
+  holds; a hidden tab keeps the view it had; a control rebuilt on the same
+  page comes back in the view it wore. More's caret and a busy spinner
+  share one fixed slot. The segments are a radio group, one tab stop (the
+  checked one, else the first that can be pressed): Left/Right (Up/Down)
+  move focus round the ring, Home/End jump, Space/Enter pick; Tab goes on
+  to More. A pending or unavailable mode is a disabled segment. In the
+  frame the path box's leading icon is a "Search this folder" button and
+  the box's only search control: from rest it opens search empty; with the
+  box open or a query in it, it only puts the caret back (nothing typed is
+  lost). The Search word button is not drawn, in either form, and the path
+  gets the width it reserved; ⌘L still opens the path. Outside a frame
+  nothing changes.

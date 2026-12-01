@@ -1126,6 +1126,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* THE PLACE'S GIT (PlaceGitDoor; workspace panel only): an icon button right
+   after the place tag, at the pill's own height so row 1 keeps its height,
+   the crumb's 4px apart. It never gives width: the tag ellipsises first. */
+.task-head-place > .place-git-door {
+  width: 20px;
+  height: 20px;
+  margin-left: 4px;
+}
+.task-head-place > .place-git-door svg {
+  width: 14px;
+  height: 14px;
+}
 /* Row 2: the ring, the agent's mark, the number and the title, in the one
    line's own spacing. */
 .task-head.is-two-line .task-head-titlerow {

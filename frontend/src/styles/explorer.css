@@ -415,6 +415,16 @@
   gap: 8px;
 }
 
+/* TABS MODE (Listing.tsx): a folder listing's `⋮`, portaled into the actions
+   slot beside Preview's mode control. Two portals share the slot and their
+   DOM order is whichever mounted first, so the order is set here — last, as
+   on a file page. Rendered only inside a workspace tab frame. */
+.crumb-actions-last {
+  order: 1;
+  display: inline-flex;
+  align-items: center;
+}
+
 /* The portal target collapses entirely when no view has filled it (loading,
    fallback card, static pages) — no stray gap at the bar's right edge. */
 #topbar-mode-slot:empty {
@@ -707,6 +717,84 @@
 
 .mode-menu-label-ghost {
   visibility: hidden;
+}
+
+/* TABS MODE's segmented form of the same control (BarMenu.tsx, ModeTabs):
+   the trigger's own bordered plate and 28px height, holding the segments as
+   plain .bar-ctl buttons scaled to fit inside it. The active segment wears the
+   dropdown's active-row wash (.bar-menu-item.active below) — the accent's one
+   meaning in this chrome — so the strip and the menu mark the mode alike. */
+.mode-tabs {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--ctl-plate-bg);
+}
+
+.mode-tabs-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.mode-tabs .bar-ctl {
+  height: 22px;
+  border-radius: 4px;
+}
+
+.mode-tabs .bar-ctl-icon {
+  width: 22px;
+}
+
+.mode-tab-label {
+  font-weight: 500;
+}
+
+.mode-tab.active {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--fg);
+}
+
+.mode-tab.active:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+/* More's caret and its busy spinner share one fixed slot, in the button and
+   in its ghost alike, so a switch to a mode behind More keeps the measured
+   width. */
+.mode-tab-caret {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+}
+
+.mode-tab-caret .mode-icon-spinner {
+  width: 12px;
+  height: 12px;
+  border-width: 1.5px;
+}
+
+/* The two strips' natural widths, measured while either may be hidden: out of
+   flow, invisible, hanging leftwards from the control so they can never widen
+   the page. `align-items: flex-start` keeps each at its own width. */
+.mode-tabs-ghosts {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: max-content;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .bar-caret {
@@ -1753,6 +1841,22 @@ table.listing-table tr.skel-row:hover {
    it is the resting state, not a claim about anything. */
 .listing-search-mode.search {
   color: var(--accent);
+}
+
+/* TABS MODE (SearchField.tsx): the same glyph in the same place, but a button
+   that opens search — so it takes the press instead of passing it to the
+   input, and lights on hover like the box's other glyph controls. */
+.listing-search-mode-btn {
+  pointer-events: auto;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.listing-search-mode-btn:hover {
+  color: var(--fg);
 }
 
 .listing-search .listing-search-input {

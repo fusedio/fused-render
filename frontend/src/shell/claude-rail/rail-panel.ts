@@ -1,7 +1,8 @@
 // THE RAIL BESIDE A WORKSPACE'S RIGHT PANEL (SPEC §56 WS-21; shell/workspace).
 // In a workspace host the window has ONE rail. `RailPanel` is what the host
 // hands ClaudeRail. The foot — favourites and pinned bots, window B — keeps
-// every rule it has.
+// every rule it has. It has no Git door: Git is a mode of the tab's page
+// (WS-25), so the host hands the rail no `git`.
 //
 // THE PANEL'S STATE PICKS THE RAIL'S MODE (SPEC §56 WS-41; Akshil,
 // 2026-11-29). OPEN, the rail drives the panel (above) and window A has no
@@ -26,7 +27,6 @@ export type RailPanelShows =
    *  `TasksSeed`) — that item's view, not the Tasks door's. */
   | { kind: "tasks"; projects?: readonly string[]; peek?: boolean }
   | { kind: "bots" }
-  | { kind: "git" }
   | { kind: "mode"; mode: string }
   | { kind: "home" }
   | { kind: "chat"; sessionId: string | null; queued: string | null };
@@ -42,7 +42,6 @@ export interface RailPanel {
    *  its Project view, filtered to those folders. */
   openTasks(projects?: readonly string[]): void;
   openBots(): void;
-  openGit(): void;
   openMode(mode: string): void;
   /** The +: the active tab's Claude home. */
   openHome(): void;

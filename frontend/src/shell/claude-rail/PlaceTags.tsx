@@ -31,9 +31,12 @@
 // two are apart. The presses are the same.
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { ChevronRight } from "lucide-react";
-import { navigateUrl } from "@platform/lib/router";
+import { navigateUrl, viewUrlForFsPath } from "@platform/lib/router";
 import { workspaceHost } from "@platform/lib/workspace-bridge";
+import { dirname } from "@platform/lib/format";
 import { CanvasIcon, nodeTypeIcon } from "@platform/ui/NodeTypeIcons";
+import { useDirMode } from "@apps/explorer/lib/dir-mode";
+import { GIT_ICON } from "@shell/nav-icons";
 import { placeRoot, placeTags, type PlaceTag, type RailPlace, type RailScope } from "./claude-rail-lib";
 
 export interface PlaceTagsProps {
@@ -188,5 +191,40 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
         );
       })}
     </span>
+  );
+}
+
+/** The folder a place's Git is about: a folder place's own, a file's parent;
+ *  a canvas has none here. */
+export function placeGitDir(at: RailPlace): string | null {
+  if (at.kind === "folder") return at.dir.replace(/[/\\]+$/, "") || at.dir;
+  if (at.kind === "file") return dirname(at.file) || null;
+  return null;
+}
+
+/** THE PLACE'S GIT (owner, 2026-12-01: "in the Claude chat's double header,
+ *  next to the folder name, add a git icon which opens the Git view on the
+ *  left side in a new tab"): an icon right after the place tag in a
+ *  workspace panel's chat head. A press opens the folder in its Git mode by
+ *  the host's open rules (§56 WS-25) — the tab already on that folder's Git
+ *  view is shown, else a NEW tab opens on it (the folder's Git view is a page
+ *  of its own, workspace-lib `samePage`: a tab on its listing is left as it
+ *  is). Drawn only where the folder is in a
+ *  repository (the Git gate's verdict, `useDirMode`): nothing while that is
+ *  asked, nothing outside a workspace. */
+export function PlaceGitDoor({ at }: { at: RailPlace }) {
+  const dir = placeGitDir(at);
+  const git = useDirMode(dir, "git");
+  if (!dir || git.pending || !git.entry) return null;
+  return (
+    <button
+      type="button"
+      className="task-head-btn place-git-door"
+      aria-label="Open Git"
+      data-hint="Open Git"
+      onClick={() => workspaceHost()?.openPage(viewUrlForFsPath(dir, "?_mode=git"), { newTab: true })}
+    >
+      {GIT_ICON}
+    </button>
   );
 }

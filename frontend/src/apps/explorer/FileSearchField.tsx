@@ -27,6 +27,13 @@
 // navigation lands. Letting THIS instance also fire the covered-but-empty
 // scan trigger would ask the server to scan the same root a second time for
 // no UI anyone would see.
+//
+// `folder` (TABS MODE only — search-frame.ts `folderViewWearsBox`): the same
+// box over a FOLDER's view other than its listing (its Git view), so that
+// view's bar is the one the listing and a file page wear. Aimed at the folder
+// itself rather than a parent: its crumbs are the folder's path, a search
+// searches the folder, and the hand-off lands on the folder's own listing
+// (the URL loses `_mode`, as any navigation does) with the query attached.
 import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { navigate } from "@platform/lib/router";
 import { dirname } from "@apps/explorer/lib/fs-actions";
@@ -47,10 +54,14 @@ export interface FileSearchFieldProps {
   // "the" explorer one.
   active: boolean;
   fsPath: string;
+  // `fsPath` is a folder showing a non-listing view (see the header).
+  folder?: boolean;
 }
 
-export function FileSearchField({ active, fsPath }: FileSearchFieldProps) {
-  const parentPath = dirname(fsPath);
+export function FileSearchField({ active, fsPath, folder = false }: FileSearchFieldProps) {
+  // The folder the box searches and hands off to: the file's parent, or the
+  // folder itself.
+  const parentPath = folder ? fsPath : dirname(fsPath);
 
   // The same `home` Listing.tsx's folder box resolves — `useHome`
   // (home-path.ts) caches the one `/api/config` lookup across both, so a

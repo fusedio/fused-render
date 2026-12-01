@@ -8,7 +8,6 @@ const panel = (over: Partial<RailPanel> = {}): RailPanel => ({
   openChat: () => true,
   openTasks: () => {},
   openBots: () => {},
-  openGit: () => {},
   openMode: () => {},
   openHome: () => {},
   ...over,
