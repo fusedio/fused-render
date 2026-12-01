@@ -175,6 +175,10 @@ export interface DoorCardProps {
   /** LEFT: whether the card can be HELD at all (owner, 2026-11-28: only a
    *  favourite's) — false, a head drag pins nothing. */
   canHold?: boolean;
+  /** A HELD card whose door the rail stops drawing keeps standing where it
+   *  stood (the Tasks card in a workspace: the open panel takes the Tasks
+   *  door away, WS-49). Off: the card waits, hidden, for its door. */
+  standsWithoutDoor?: boolean;
   children: (api: DoorCardApi) => ReactNode;
 }
 
@@ -196,6 +200,7 @@ export function DoorCard({
   scrollerOf,
   wishHeight,
   canHold = true,
+  standsWithoutDoor = false,
   children,
 }: DoorCardProps) {
   const on = enabled;
@@ -311,19 +316,29 @@ export function DoorCard({
   // follows it. The Claude rail's width never moves.
   const followRailWidth = left;
   const railLeft = useRef(0);
-  const door = store.doorOf(rail);
+  // The door this card stands by — one still in the document (a door taken
+  // off the rail leaves nothing to stand by).
+  const doorNow = (): HTMLElement | null => {
+    const d = store.doorOf(rail);
+    return d && d.isConnected ? d : null;
+  };
+  const door = doorNow();
+  // A HELD card whose door is not drawn keeps the box it last stood in: on
+  // the left, a card whose icon or row the sidebar's other layout does not
+  // draw; `standsWithoutDoor`, the workspace's Tasks card pinned while the
+  // open panel takes the rail's Tasks door away (WS-41, WS-49) — it stands,
+  // and is level with its door again once the panel closes.
+  const keepsBox = (left || standsWithoutDoor) && card.held && box !== null;
   // A LEFT card that FLOATS stands with no rail beside it (the sidebar
   // expanded under a pinned card): it needs no door to stand by.
-  // …and a HELD left card whose icon or row the sidebar's other layout does
-  // not draw keeps the box it last stood in.
-  const want = up && !noRoom && ((left && move.floating) || (!!rail && (!!door || (left && card.held && box !== null))));
+  const want = up && !noRoom && ((left && move.floating) || (!!rail && (!!door || keepsBox)));
   const place = (): Box | null => {
     // FLOATING: at the window's position, window A's size, inside the
     // viewport; never "no room" (rail-move-lib).
     const at = floatingRef.current ? move.at() : null;
     if (at) return floatPlacement(at, (freePinsRef.current || left ? move.size() : null) ?? cardSizeNow(), viewportOf(window));
-    const d = store.doorOf(rail);
-    if (left && rail && !d && store.state().held && boxRef.current) return boxRef.current;
+    const d = doorNow();
+    if ((left || standsWithoutDoor) && rail && !d && store.state().held && boxRef.current) return boxRef.current;
     if (!rail || !d || !row) return null;
     const r = rail.getBoundingClientRect();
     if (left) {

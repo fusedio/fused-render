@@ -16,6 +16,12 @@
 // rail has no pane to pull (no seam). A PINNED window A card stays pinned
 // and standing whatever the panel does; the panel opening closes only a
 // hover's preview or a click preview (ClaudeRail `wasDriven`).
+//
+// THE PANEL ONLY OPENS CLAUDE'S CHATS (owner, 2026-12-01; WS-49): the Tasks
+// page is a tab on the left, so there is no Tasks view to drive. The Tasks
+// door stands only while the panel is closed (`railTasksDoor`), its card the
+// door's as on a page; a count item never drives the panel either — its
+// press shows its card, whose Open opens the Tasks tab.
 import type { Task, TaskPulseTask } from "@platform/lib/api";
 
 /** What the panel shows, as the rail needs to know it: the item that shows
@@ -23,9 +29,6 @@ import type { Task, TaskPulseTask } from "@platform/lib/api";
  *  nothing. */
 export type RailPanelShows =
   | { kind: "none" }
-  /** `projects`: the seeded Tasks a count item opened (tasks-peek-store
-   *  `TasksSeed`) — that item's view, not the Tasks door's. */
-  | { kind: "tasks"; projects?: readonly string[]; peek?: boolean }
   | { kind: "bots" }
   | { kind: "mode"; mode: string }
   | { kind: "home" }
@@ -38,9 +41,6 @@ export interface RailPanel {
   /** A list ring's click: that task's chat. False when the task has no chat
    *  to open there (the rail then does what it always did). */
   openChat(t: TaskPulseTask, row: Task | null): boolean;
-  /** The Tasks door — or, with `projects`, a count item: the Tasks page on
-   *  its Project view, filtered to those folders. */
-  openTasks(projects?: readonly string[]): void;
   openBots(): void;
   openMode(mode: string): void;
   /** The +: the active tab's Claude home. */
@@ -71,19 +71,11 @@ export function doorLook(o: { driven: boolean; shown: boolean; card: string }): 
   return o.card || (o.shown ? " is-open" : "");
 }
 
-/** Does the panel show the Tasks page seeded with exactly these folders (a
- *  count item's view)? With none asked for: the unseeded page, the Tasks
- *  door's own. */
-export function panelShowsTasks(shows: RailPanelShows, projects?: readonly string[]): boolean {
-  if (shows.kind !== "tasks") return false;
-  const a = shows.projects ?? [];
-  const b = projects ?? [];
-  return a.length === b.length && a.every((p, i) => p === b[i]);
-}
-
-/** Does the panel's Tasks view have a task's chat open (`peek`)? Then a
- *  press on the door already lit for it is not "the same view again": it
- *  takes the panel back to the list (owner, 2026-11-30). */
-export function panelPeeksTask(shows: RailPanelShows): boolean {
-  return shows.kind === "tasks" && !!shows.peek;
+/** IS THE TASKS DOOR DRAWN? On a page, always; beside a workspace's panel
+ *  only while the panel is closed (owner, 2026-12-01: "keep the Tasks icon
+ *  only while the right panel is closed, so its window A can show"). Open,
+ *  the panel shows Claude's chats only, and the rail has nothing of Tasks to
+ *  drive. */
+export function railTasksDoor(panel: RailPanel | undefined): boolean {
+  return !panel?.open;
 }
