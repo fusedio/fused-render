@@ -1403,6 +1403,12 @@ export default function WorkspaceHost({
       }
       tellTab(t.win, t.id, t.answer);
     }
+    // The answer already placed the keyboard (the shown asker took it back,
+    // or the shown tab takes it just below): a switch's focus still waiting
+    // on the dialog has nothing left to do, and would only pull the keyboard
+    // off the control the tab gave it back to (Bugbot on #2606). A form that
+    // "left" with a hop keeps that hop's own switch focus.
+    if (!R.desk.current && told.some((t) => t.answer !== "changed" && t.answer !== "left")) focusPending.current = false;
     if (R.dialogFocusShown) {
       R.dialogFocusShown = false;
       const f = frames.get(st.active);
