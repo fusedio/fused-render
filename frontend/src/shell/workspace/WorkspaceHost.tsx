@@ -988,7 +988,7 @@ export default function WorkspaceHost({
     if (n && n.kind === "same" && !opts?.newTab && !isWizard(n.url)) {
       const place = classifyNav(n.url);
       // A click the PANEL takes opens no page, so the arm the sidebar made for
-      // it (a favourite that is a chat door, Tasks, Bots) has nothing to ride
+      // it (a favourite that is a chat door, Bots) has nothing to ride
       // on: it goes here, as `open` takes it — or the next page opened at that
       // address would read as following the bookmark (WS-38).
       if (place.side === "right") {

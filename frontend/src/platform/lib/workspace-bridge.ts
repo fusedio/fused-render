@@ -67,7 +67,8 @@ export interface WorkspaceHostApi {
    *  workspace-lib `planOpen`); a foreign origin opens outside the app. */
   openPage(url: string, opts?: { newTab?: boolean }): void;
   /** Open `url` where it belongs (workspace-lib `classifyNav`): the right
-   *  panel for a chat door, Tasks or Bots, else a page by the open rules. */
+   *  panel for a chat door or Bots, else a page by the open rules (the Tasks
+   *  page a tab of its own, WS-49). */
   openHref?(url: string, opts?: { newTab?: boolean }): void;
   /** Show `view` (an encoded `_right`, null = closed) in the right panel. */
   openRight?(view: string | null, opts?: { replace?: boolean }): void;
