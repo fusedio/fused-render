@@ -33,6 +33,7 @@ import {
   parseHostUrl,
   parseRight,
   placeOfUrl,
+  openMovesTab,
   planOpen,
   reloadPendingArms,
   rightSession,
@@ -84,6 +85,33 @@ describe("samePage", () => {
     expect(samePage("/render?path=/a.html", "/render?path=/b.html")).toBe(false);
     expect(samePage("/render?path=/a.html", "/render?path=/a.html")).toBe(true);
     expect(samePage("/explorer/view/_panel?_layout=(a)", "/explorer/view/_panel?_layout=(b)")).toBe(false);
+  });
+});
+
+describe("openMovesTab (the host's Tasks form and a page hop, WS-49)", () => {
+  const COMMUNITY = "/community";
+  const tabs = ["/home", "/tasks", COMMUNITY];
+  test("a hop that only shows another open tab leaves the asking Tasks tab on its page", () => {
+    expect(openMovesTab(tabs, 1, COMMUNITY, 1)).toBe(false);
+    expect(openMovesTab(tabs, 1, "/home", 1)).toBe(false);
+  });
+  test("…nor does one that appends a new tab", () => {
+    expect(openMovesTab(tabs, 1, FILE, 1, true)).toBe(false);
+    expect(openMovesTab(["/home", FOLDER], 1, "/tasks", 1)).toBe(false);
+  });
+  test("a hop that navigates the asking tab moves it", () => {
+    // The Tasks tab shown, a page no tab holds: it goes there.
+    expect(openMovesTab(tabs, 1, FILE, 1)).toBe(true);
+    // Open in Tasks: the Tasks tab navigated to its `?peek=`.
+    expect(openMovesTab(tabs, 2, "/tasks?peek=k1", 1)).toBe(true);
+    // An app page's scoped Tasks asked: Open in Tasks shows the Tasks tab, the app page stays.
+    expect(openMovesTab(["/home", FOLDER, "/tasks"], 1, "/tasks?peek=k1", 1)).toBe(false);
+  });
+  test("the active tab navigated is not the asking one when another asked", () => {
+    expect(openMovesTab(tabs, 2, FILE, 1)).toBe(false);
+  });
+  test("an asking tab no longer in the strip: the form goes, as before", () => {
+    expect(openMovesTab(tabs, 2, COMMUNITY, -1)).toBe(true);
   });
 });
 

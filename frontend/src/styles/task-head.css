@@ -672,9 +672,12 @@
 .nt-form-head .task-head-chips {
   flex: 0 1 auto;
   overflow: visible;
-  /* The cap every head's chips had until 2026-11-19 (the branch tag is whole
-     or not shown now); the form's Folder and When pills keep it. */
-  max-width: 220px;
+  /* NO CAP: the Folder and When group never shrinks (new-task.css
+     `.nt-pills--head`), so the 220px every head's chips had until 2026-11-19
+     only let the pills run past the box — a When with a year ("Dec 15, 2027 ·
+     12:11am") 8px past the dialog's right edge, clipped. Held at the pills'
+     width, the title takes the squeeze; each value still ellipsizes at its
+     own cap (`.nt-pills--head .pp-v`). */
 }
 
 /* THE ARMED ✕ (a dirty form's first close): `.deploy-close.is-armed`'s warm

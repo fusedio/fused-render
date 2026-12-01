@@ -1,6 +1,6 @@
 // Desktop notifications, the document.title prefix and tab-visibility bookkeeping (OpenBot chat.js).
 import type { Bot, BotEvent } from "./api";
-import { cur, eventsOf, getState, markSeen, markShown, needsYou, select, soundsOn, touch, unreadCount } from "../state/store";
+import { cur, eventsOf, getState, markSeenAtEnd, markShown, needsYou, select, soundsOn, touch, unreadCount } from "../state/store";
 import { handoverAsk } from "./derive";
 import { botsMounted } from "./root";
 import { BOTS_TITLE_MARK, botHref, parseBotsPath } from "../routes";
@@ -103,7 +103,9 @@ export function installNotify(): () => void {
   const onVis = () => {
     const b = cur();
     // Coming back to the tab only updates the unread bookkeeping; the "new" rule stays where it was when you opened this bot.
-    if (!isPageHidden() && b) markSeen(b.id, b.seq);
+    // A mark held for the tab's showing (SPEC §56 WS-50; the window came back with the tab already shown) is spent
+    // only on the bot's chat, by `markShown`, which places its "New" rule first.
+    if (!isPageHidden() && b) { if (shownBotIs(b.id)) markShown(b); else markSeenAtEnd(b.id, b.seq); }
     touch();
   };
   document.addEventListener("click", askNotify, { once: true });

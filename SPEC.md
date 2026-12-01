@@ -14071,7 +14071,11 @@ nothing here exists and nothing changes.
   form) or the shared dialog, and answers "changed" (the tab re-reads its
   feeds), "confirmed" / "done", or "closed" — then the keyboard goes back
   to the tab, onto what had it. A hop the form makes (its task's chat,
-  "Back to chat", Open in Tasks) closes it and the keyboard follows the hop.
+  "Back to chat", Open in Tasks) closes it and the keyboard follows the hop;
+  a page hop closes it only when it moves the tab that asked off where it
+  stands (the open rules) — one that only shows or opens another tab (a
+  sidebar link to an open tab) leaves the form up, and its close gives the
+  keyboard to nobody hidden.
   A question whose tab closed, or whose frame loaded another page, goes
   with it; the form stays. The host's form goes on its own only when the
   schedule never loaded. The tab never also draws its own; one that cannot

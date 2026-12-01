@@ -311,6 +311,23 @@ export function planOpen(urls: readonly string[], active: number, url: string, n
 }
 
 /**
+ * DOES AN OPEN MOVE TAB `self` (SPEC §56 WS-49)? True when the open rules
+ * (`planOpen`) navigate that tab — it is the tab shown and the page goes
+ * there, or the page is its own and the request navigates it (Open in Tasks'
+ * `?peek=` at the Tasks tab) — and when `self` is no tab of the strip (-1).
+ * False when the open only shows or appends ANOTHER tab: the tab stays on its
+ * page. The host's Tasks form closes for a page hop only when this is true
+ * of the tab that asked for it.
+ */
+export function openMovesTab(urls: readonly string[], active: number, url: string, self: number, newTab = false): boolean {
+  if (self < 0 || self >= urls.length) return true;
+  const plan = planOpen(urls, active, url, newTab);
+  if (plan.kind === "activate") return plan.index === self && plan.navigate;
+  if (plan.kind === "navigateActive") return active === self;
+  return false;
+}
+
+/**
  * A TAB MOVING BY ITSELF (SPEC §56 WS-46): the strip index of ANOTHER tab that
  * already shows the page `url` names, else -1. Asked for a hop tab `self` is
  * about to make and for a location it was found on; `urls[self]` is where it
