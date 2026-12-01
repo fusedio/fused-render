@@ -406,7 +406,7 @@ import { useRailGit } from "./rail-git";
 import { publishRailGit } from "./rail-git-store";
 import { PLUS_DOOR, PlusPopIntent } from "./plus-pop-lib";
 import { installRailZone, railPace } from "./rail-zone";
-import { publishPlusRender, usePlusCard, usePlusHosted, withdrawPlusRender } from "./plus-card-store";
+import { publishPlusRender, registerPlusDoor, usePlusCard, usePlusHosted, withdrawPlusRender } from "./plus-card-store";
 import { RailPeek, type RailPeekHandle, type RailPeekProps } from "./RailPeek";
 import { botHasUnread, botsPulseTitle, useBotsPulse, useBotsRows } from "@platform/lib/botsPulse";
 import { navigateUrl } from "@platform/lib/router";
@@ -3265,6 +3265,22 @@ export function ClaudeRail({
     if (waiting || (card && !card.pop)) return;
     pressPopDoor(PLUS_DOOR);
   };
+  // THE NEW TASK CARD FROM OFF THE RAIL (plus-card-store `openPlusDoor`: the
+  // Tasks card's "+ New task"; owner, 2026-12-01): the + door's own press —
+  // the popover, never the panel's home, whatever this rail drives, since the
+  // button that asked says "New task".
+  // Answers whether it took the press: while the page waits on the new
+  // task's place (`waiting`, the + itself disabled) it did not, and the
+  // asker opens its own form; over a draft's modal card it did — that card
+  // is the New task card already.
+  const plusDoorRef = useRef<() => boolean>(() => false);
+  plusDoorRef.current = () => {
+    if (waiting) return false;
+    if (card && !card.pop) return true;
+    pressPopDoor(PLUS_DOOR);
+    return true;
+  };
+  useEffect(() => registerPlusDoor(plusDoorRef, () => plusDoorRef.current()), []);
   // A DRAFT'S DOOR, IN PLACE (header of `Card.draft`): the same New task card
   // the + opens, on the draft's own record — what the Tasks page's row press
   // does (Scheduled `openDraft`), without leaving the canvas. Read FRESH, both

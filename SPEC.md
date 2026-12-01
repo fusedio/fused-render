@@ -13527,7 +13527,7 @@ nothing here exists and nothing changes.
   `session_id` or `queued` is a task chat),
   `mode:<mode>:<file>[:<rev>]` (`rev` the git snapshot the tab shows, drawn
   with `_snapshot`; absent = live). Absent or junk = the panel is closed —
-  an old `git:<path>` (the panel's Git, gone, D1549) is junk.
+  an old `git:<path>` (the panel's Git, gone, D1550) is junk.
 - **WS-15 Where a URL opens.** Every in-app hop in a host (the sidebar, a
   notification, a card's Open) and every hop a frame would make is classified
   by its URL: a chat door (`/explorer/view/<p>?…_side=claude…`, also
@@ -13581,7 +13581,7 @@ nothing here exists and nothing changes.
   ring opens its chat in the panel (a draft keeps its New task card); the
   Tasks, Bots and mode doors their view; the + the active tab's Claude
   home (its hover card stays the New task form). The rail has no Git door
-  and no Git card (D1549): Git is a page mode in the tab (WS-25); a Git card
+  and no Git card (D1550): Git is a page mode in the tab (WS-25); a Git card
   pinned before goes at once, and the mode doors keep their own hairline. Window A's cards carry no
   pin, a head drag does not pin, stored A pins are not restored; a press
   inside one still holds it till one press outside. The item the panel shows
@@ -13595,7 +13595,7 @@ nothing here exists and nothing changes.
   the keyboard in the panel's chat composer when a chat shows there.
 - **WS-24 Pages' own doors.** App Doctor's "Open in git" opens the page's
   Git mode on the left (WS-25). A page's staged asks go to the panel (WS-36).
-- **WS-25 No Claude in a tab; Git is a page mode** (D1549). A file or folder
+- **WS-25 No Claude in a tab; Git is a page mode** (D1550). A file or folder
   page in a tab offers no Claude mode. A tab whose URL arrives on it
   (`_side=claude`, `_mode=claude`, with its session params) shows its default
   content, drops those params from its URL, and — when it is the shown tab
@@ -13792,13 +13792,55 @@ nothing here exists and nothing changes.
   folder's Git view (`?_mode=git`) by the open rules with `newTab`: a tab
   already on the folder's Git view is switched to, else a new tab opens on
   it — a tab on the folder's listing is another page (WS-25) and is left as
-  it is (D1549).
+  it is (D1550).
 - **WS-44 New tab (D1516).** A + stands right after the last tab (icon
   only, "New tab (⌘T)"); while the strip overflows it stays at the bar's
   right end beside the ›, never scrolled away. A click, or ⌘T with the
   keyboard anywhere in the window (the host or any of its frames), opens a
-  new tab at the end and shows it — a history entry like any open, never
-  matched to an open tab, so several may stand at once. Its page is
+  MENU under the + (owner, 2026-12-01; D1550), not a tab. Top to bottom:
+  Search, the sidebar's Search row, only where the process has the
+  launcher panel: it shows that panel, and the row's right end wears the
+  panel's shortcut as Preferences has it bound (⌥Space). With no launcher
+  (a browser) there is no Search row; the `/new-tab` page is never its
+  stand-in (owner: "the new tab thing is gone"). Then
+  Home, AI Models and Community (plain rows, the sidebar's own doors and
+  icons); a hairline; Canvases (only where the Canvases section is on),
+  Projects, Favourites, Recent files, each an icon, its name and a ›, with
+  a submenu behind it; a hairline; Settings, whose submenu is the sidebar's
+  own Settings menu, entry for entry and from the same list
+  (`shell/settings-menu`): Templates, Canvases (where the section is on),
+  Skills, Claude Code, Integrations, Preferences, a hairline, and Help with
+  its flyout (Setup wizard, the tours). A settings page opens in a tab like
+  any pick; a tour runs in place and the wizard takes the window, as from
+  the sidebar. A
+  submenu is the kind's "+" row where it has one (Canvases: "New canvas",
+  the Canvases page; Projects: "New app", the sidebar's composer in the
+  window's modal), a hairline, then every row of the kind in the page's
+  order below — icon, name, its place as a pill — uncapped, scrolling past
+  420px. A kind with nothing behind it keeps its place, dimmed. A pick opens
+  in a NEW TAB by the open rules (a page already in a tab is switched to,
+  so Home is always the Home tab);
+  a project or canvas is stamped opened and a favourite is armed, as the
+  sidebar's rows do. Every opening reads the recents and the desk again.
+  Moving down the kinds reads as ONE list that shifts and changes its rows
+  (owner, 2026-12-01): no list fades or zooms, and the one being left stays
+  on screen until the next stands (it goes at once then, and with the menu),
+  so there is never a moment with no list or with two. The
+  menu is the app's menu surface with the menu keys (arrows, → into a
+  submenu, Enter, Esc, type-ahead); a second click on the +, Esc, a press
+  outside or on a tab's frame closes it; the + stays lit while it is up.
+  ⌘T opens it with the keyboard on it. When it closes the keyboard goes:
+  after a page was picked, to the tab that pick shows (a new tab, the one
+  switched to, or the one already on screen); after a pick that takes the
+  keyboard itself (New app, a tour, the launcher), nowhere; closed by the
+  window losing focus, nowhere (the reader put the keys where they are);
+  closed by a press outside it, to the tab on screen (the menu's backdrop
+  takes a press on the page, so the page never hears it); with nothing
+  picked otherwise (Esc, the +'s second click), to the frame ⌘T was pressed
+  in, else the +. A submenu closed by itself (←) hands
+  the keys back to its row. The `/new-tab` page below is no
+  longer opened by the + or ⌘T; it still answers its address (an old strip,
+  Back into one). Its page is
   `/new-tab` ("New tab", the search icon): the Home card's file search, its
   box focused, Home's top padding above it. With the box empty, one centred
   column under it: SECTIONS BY KIND, each laid out as the sidebar lists a
@@ -13911,7 +13953,7 @@ nothing here exists and nothing changes.
   `fused-embed-selection` are taken from the workbench frame's own window
   only, like every other message. A canvas tab draws no pane, so it writes
   neither `side=off` on its URL nor the shared `explorerSide.hidden` flag.
-- **WS-48 The bar's mode control and path box in a tab** (D1549). In a
+- **WS-48 The bar's mode control and path box in a tab** (D1550). In a
   workspace tab frame every page's bar is one bar: the bordered path box
   (search icon first, the path, the star inside), then the mode control,
   then `⋮` last — a file's, a folder's listing and a folder's Git (any
