@@ -21,15 +21,21 @@ export function ModelSelect({ backend, value, onChange, disabled, loading }: Mod
   // Subscribed, so the first catalog read and a Preferences switch re-list.
   useAgentBackends();
   const options = useMemo(
-    () =>
-      backendOf(backend).models.map((m) => {
+    () => {
+      const rows = backendOf(backend).models.map((m) => {
         // OpenCode's `fused/…` rows say "local" where a Claude row says
         // what it is for (docs/OPENCODE_BACKEND.md D20).
         const desc = modelDescription(m.id) || modelTagOf(backend, m.id);
         return desc ? { value: m.id, label: m.label, desc } : { value: m.id, label: m.label };
-      }),
+      });
+      // A value the catalog does not list — a host-fixed id the dialog kept as
+      // its own row (an expert's settings) — is drawn as it is rather than
+      // leaving the pill blank; the composer only ever resolves one here when
+      // the pair is fixed (`seedLeads`).
+      return value && !rows.some((r) => r.value === value) ? [...rows, { value, label: value }] : rows;
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [backend, backendOf(backend)],
+    [backend, backendOf(backend), value],
   );
   return (
     <PillSelect

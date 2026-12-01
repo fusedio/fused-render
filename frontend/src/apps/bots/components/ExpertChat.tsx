@@ -67,8 +67,11 @@ export function ExpertChat({ s, clearRef }: { s: Expert; clearRef: MutableRefObj
         </div>
       ) : null}
       {chat ? (
-        <ChatMount key={`${epoch}:${agent}:${chat.session_id || ""}`} file={s.home} backend={agent} {...(chat.session_id ? { sessionId: chat.session_id } : {})}
-          extraParams={{ expert: `${s.id}:main` }} permission="auto" onClear={clear} chatOnly peek noAnnTools paramsSource="memory" screenNote={screenNote} />
+        // The model and effort are the expert's own (its settings, which the server pins for every turn): seeded
+        // here, shown fixed, and the mount re-keyed when they change so the pills say the new pair.
+        <ChatMount key={`${epoch}:${agent}:${s.model}:${s.effort}:${chat.session_id || ""}`} file={s.home} backend={agent} {...(chat.session_id ? { sessionId: chat.session_id } : {})}
+          extraParams={{ expert: `${s.id}:main` }} permission="auto" model={s.model} {...(s.effort ? { effort: s.effort } : {})} settingsFixed
+          onClear={clear} chatOnly peek noAnnTools paramsSource="memory" screenNote={screenNote} />
       ) : null}
     </>
   );

@@ -4,7 +4,8 @@
 // An existing expert's Settings also has the bots' section rail (BotSettings.tsx): General (the form) and Skills
 // (ExpertSkillsSection.tsx, whose edits save at once, outside Save).
 import { useMemo, useRef, useState } from "react";
-import { AGENT_PREFS_URL, agentLabel, useAgentBackends } from "@platform/lib/agent-backends";
+import { AGENT_PREFS_URL, agentLabel, backendOf, defaultEffortFor, defaultModelOf, effortsForModel, modelsOf, useAgentBackends } from "@platform/lib/agent-backends";
+import { effortLabel, listedModelIn, modelDescription } from "@platform/lib/model-vocab";
 import { cn } from "@platform/lib/utils";
 import { EXPERT_AGENTS, useExpertAgent, type Expert } from "@platform/lib/experts";
 import { Button } from "@platform/shadcn/ui/button";
@@ -37,6 +38,33 @@ export function ExpertDialog({ s, onClose, onBack }: ExpertDialogProps) {
   const [folder, setFolder] = useState(s?.folder || "");
   const [face, setFace] = useState<FaceT | null>((s?.face as FaceT | null) ?? null);
   const [backend, setBackend] = useState(s?.backend || "claude");
+  // THE MODEL AND EFFORT ARE THE EXPERT'S OWN, fixed here for every one of its sessions (the chat's pills
+  // say them and take no pick; experts/store.py DEFAULT_MODEL / DEFAULT_EFFORT): a new expert is Sonnet on
+  // medium. The lists are the agent catalog's, the same the task page offers (`modelsOf`, `effortsForModel`).
+  const [model, setModel] = useState(s?.model || defaultModelOf(s?.backend || "claude"));
+  const [effort, setEffort] = useState(s ? s.effort : "medium");
+  const models = backendOf(backend).models;
+  // A stored id the list spells otherwise (a legacy Fable id) is offered as its listed row; one the list does
+  // not carry at all (a newer id) is kept as its own row, so Save never silently moves it.
+  const listedModel = listedModelIn(model, modelsOf(backend)) || model;
+  const efforts = effortsForModel(backend, listedModel);
+  // WHAT THE PICKER SHOWS IS WHAT SAVE SENDS: a stored "" (the agent's own default, which a package or an older
+  // manifest may carry) or a level this model does not take is shown as the model's default level, and Save
+  // writes that level, so the pair is explicit from then on.
+  const shownEffort = efforts.includes(effort) ? effort : defaultEffortFor(backend, listedModel);
+  const pickBackend = (id: string) => {
+    setBackend(id);
+    if (id === backend) return;
+    // A new agent has its own catalog: the pair starts on that agent's defaults, as the server does on Save.
+    const m = defaultModelOf(id);
+    setModel(m);
+    setEffort(defaultEffortFor(id, m));
+  };
+  const pickModel = (id: string) => {
+    setModel(id);
+    const list = effortsForModel(backend, id);
+    if (!list.includes(effort)) setEffort(defaultEffortFor(backend, id));
+  };
   // The agent picker shows once a second expert-capable agent is switched on in Preferences; an expert
   // already on an agent that is off keeps it listed (the server moves it to the next one that is on, `store.settle_backend`), so Save never silently moves it.
   const agents = useAgentBackends();
@@ -47,7 +75,8 @@ export function ExpertDialog({ s, onClose, onBack }: ExpertDialogProps) {
   const ok = !!name.trim() && !!about.trim();
   const save = async () => {
     if (!ok) return;
-    const body = { name: name.trim(), about: about.trim(), folder: folder.trim(), face: faceOf(subject), backend };
+    const body = { name: name.trim(), about: about.trim(), folder: folder.trim(), face: faceOf(subject), backend,
+      model: listedModel, effort: efforts.length ? shownEffort : "" };
     const r = await actExpert(() => (s ? expertApi.patch(s.id, body) : expertApi.create(body)));
     if (!r) return;
     onClose();
@@ -111,7 +140,7 @@ export function ExpertDialog({ s, onClose, onBack }: ExpertDialogProps) {
             {offered.length > 1 ? (
               <Field>
                 <FieldLabel htmlFor="spagent">Agent</FieldLabel>
-                <NativeSelect className="w-full" id="spagent" value={backend} onChange={(e) => setBackend(e.target.value)}>
+                <NativeSelect className="w-full" id="spagent" value={backend} onChange={(e) => pickBackend(e.target.value)}>
                   {offered.map((id) => <NativeSelectOption key={id} value={id}>{agentLabel(id)}</NativeSelectOption>)}
                 </NativeSelect>
                 <FieldDescription>
@@ -121,6 +150,26 @@ export function ExpertDialog({ s, onClose, onBack }: ExpertDialogProps) {
                       : <>{agentLabel(backend)} is off in <a href={AGENT_PREFS_URL}>Preferences</a>; its chat and learning wait until it is on.</>)
                     : "Runs its chat, breakouts and learning. Changing it starts a new chat; the old one stays above as the earlier conversation."}
                 </FieldDescription>
+              </Field>
+            ) : null}
+            <Field>
+              <FieldLabel htmlFor="spmodel">Model</FieldLabel>
+              <NativeSelect className="w-full" id="spmodel" value={listedModel} onChange={(e) => pickModel(e.target.value)}>
+                {models.map((m) => {
+                  const note = modelDescription(m.id);
+                  return <NativeSelectOption key={m.id} value={m.id}>{note ? `${m.label} · ${note}` : m.label}</NativeSelectOption>;
+                })}
+                {models.some((m) => m.id === listedModel) ? null : <NativeSelectOption value={listedModel}>{listedModel}</NativeSelectOption>}
+              </NativeSelect>
+              <FieldDescription>Its chat, breakouts and learning all run on this model. Applies from the next message.</FieldDescription>
+            </Field>
+            {efforts.length ? (
+              <Field>
+                <FieldLabel htmlFor="speffort">Thinking</FieldLabel>
+                <NativeSelect className="w-full" id="speffort" value={shownEffort} onChange={(e) => setEffort(e.target.value)}>
+                  {efforts.map((v) => <NativeSelectOption key={v} value={v}>{effortLabel(v)}</NativeSelectOption>)}
+                </NativeSelect>
+                <FieldDescription>How much it thinks per step.</FieldDescription>
               </Field>
             ) : null}
           </FieldGroup>

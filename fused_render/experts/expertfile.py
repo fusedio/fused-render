@@ -134,8 +134,26 @@ def _manifest(path: str, idx: dict) -> dict:
         raise ExpertFileError("this expert package does not name its expert")
     face = _face(m.get("face"))
     backend = m.get("backend") if m.get("backend") in store.BACKENDS else store.BACKENDS[0]
+    # The pair is advisory: a package from before the fields, or one naming a model this agent does not run,
+    # installs on the agent's default pair (`_pick`).
+    model = m.get("model") if isinstance(m.get("model"), str) else ""
+    effort = m.get("effort") if isinstance(m.get("effort"), str) else store.DEFAULT_EFFORT
     return {"name": name, "about": about or f"What the {name} expert was exported with", "face": face,
-            "backend": backend}
+            "backend": backend, "model": model, "effort": effort}
+
+
+def _pick(m: dict, backend: str) -> dict:
+    """The model and effort an install runs the expert on: the package's when `backend` (the agent it installs
+    on, `store.run_backend`) accepts them, else that agent's defaults."""
+    from fused_render.agent_backends import registry
+
+    model = str(m.get("model") or "")
+    if not model or not store._MODEL_RE.fullmatch(model) or registry.foreign_model_error(backend, model):
+        model = store.default_model(backend)
+    effort = str(m.get("effort") or "")
+    if effort and effort not in registry.get(backend).efforts:
+        effort = store.default_effort(backend)
+    return {"model": model, "effort": effort}
 
 
 def _face(face) -> dict | None:
@@ -295,8 +313,9 @@ def install(path: str, *, memory: bool, mode: str = "new", target: str | None = 
     s = None
     for _ in range(20):  # a name taken between the look and the create takes the next number
         try:
+            backend = store.run_backend(m["backend"])
             s = store.create(_free_name(m["name"]), m["about"], "", m["face"], subject=subject,
-                             backend=store.run_backend(m["backend"]))
+                             backend=backend, **_pick(m, backend))
             break
         except store.Taken:
             continue

@@ -32,12 +32,12 @@ def test_create_list_patch_delete(client, tmp_path):
     assert st == 200, row
     sid = row["id"]
     assert row == {"id": sid, "name": "Canvas", "about": "Fused canvases", "folder": str(tmp_path), "face": None, "backend": "claude",
-                   "home": row["home"], "working": False, "created": row["created"], "last": None, "updating": False, "last_update": None,
+                   "model": "sonnet", "effort": "medium", "home": row["home"], "working": False, "created": row["created"], "last": None, "updating": False, "last_update": None,
                    "new": False, "pinned": False}
     assert os.path.isdir(row["home"]) and row["created"] > 0
     assert req(client, "POST", "/api/experts", {"name": "canvas", "about": "dup"})[0] == 409
     assert req(client, "POST", "/api/experts", {"about": "no name"})[0] == 400
-    assert req(client, "POST", "/api/experts", {"name": "x", "about": "y", "model": "opus"})[0] == 400
+    assert req(client, "POST", "/api/experts", {"name": "x", "about": "y", "steps": 3})[0] == 400
     assert req(client, "POST", "/api/experts", {"name": "x", "about": "y"}, {"X-Fused": ""})[0] == 403
     assert req(client, "GET", "/api/experts") == (200, [row])
     # Pinned to the top of the Bots list: the row carries it, and it is not a manifest field.
@@ -49,6 +49,14 @@ def test_create_list_patch_delete(client, tmp_path):
     assert req(client, "PATCH", f"/api/experts/{sid}", {"backend": "copilot"})[1]["backend"] == "copilot"
     assert req(client, "PATCH", f"/api/experts/{sid}", {"backend": "cursor"})[1]["backend"] == "cursor"
     assert req(client, "PATCH", f"/api/experts/{sid}", {"backend": "claude"})[1]["backend"] == "claude"
+    # The model and effort are the expert's own, fixed in its settings (store.py): the agent's catalog only.
+    assert req(client, "PATCH", f"/api/experts/{sid}", {"model": "gpt-5.4"})[0] == 400
+    assert req(client, "PATCH", f"/api/experts/{sid}", {"effort": "wild"})[0] == 400
+    st, out = req(client, "PATCH", f"/api/experts/{sid}", {"model": "opus", "effort": "high"})
+    assert st == 200 and (out["model"], out["effort"]) == ("opus", "high")
+    st, out = req(client, "POST", "/api/experts", {"name": "Cop", "about": "y", "backend": "copilot", "effort": "low"})
+    assert st == 200 and (out["model"], out["effort"]) == ("auto", "low")  # a new Copilot expert: its default model
+    assert req(client, "DELETE", f"/api/experts/{out['id']}")[0] == 200
     assert req(client, "POST", f"/api/experts/{sid}/pin", {"pinned": False}) == (200, {"ok": True})
     st, out = req(client, "PATCH", f"/api/experts/{sid}", {"about": "Canvases", "face": {"shape": "circle"}})
     assert st == 200 and out["about"] == "Canvases" and out["face"] == {"shape": "circle"}

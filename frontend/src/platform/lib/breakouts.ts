@@ -57,6 +57,10 @@ export interface BreakoutExpert {
   home: string;
   /** The expert's agent (`Expert.backend`); absent reads as Claude. */
   backend?: string;
+  /** The expert's fixed model and effort (`Expert.model` / `effort`): the card's pills say them and take no
+   *  pick; the server pins them for the key whatever a card sends. */
+  model?: string;
+  effort?: string;
 }
 
 export interface BreakoutCard {

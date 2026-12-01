@@ -132,6 +132,23 @@ agent (`ExpertChat.tsx` reads the chat again when the agent changes). Breakouts 
 expert dialog offers the picker once a second expert-capable agent is on in Preferences (`EXPERT_AGENTS`; an expert on an agent that
 is off keeps it listed and the dialog says so).
 
+**Which model and effort.** `store.Expert.model` / `store.Expert.effort` (the manifest's `model` and `effort`;
+a manifest from before the fields reads as `store.DEFAULT_MODEL` "sonnet" and `store.DEFAULT_EFFORT` "medium")
+are the pair every one of its sessions runs on: the main chat, a breakout, the learning run and an app's message
+alike. Fixed per expert, set in its dialog (Model and Thinking, listed from the agent catalog as the task page
+lists them: `modelsOf` / `effortsForModel`), never the chat's pills: `ExpertChat.tsx` and an expert breakout card
+seed `ChatMount` with the pair and mount it `settingsFixed` (the model and effort pills say the pair and take no
+pick), and the server pins it whatever a request said. `launch.spec` carries `key`, `model` and `effort`;
+`agent._start` runs an expert key on the spec's pair in place of the request's, and `agent._send` reads the pair
+again on every follow-up of a run whose dir holds the spec (`launch.pinned(key)`, fresh from the manifest; the
+spec's own pair when the module is not loaded), so a change in the dialog applies from the next message (Claude
+takes a model change live, an effort change respawns the host, as any send does). A new expert is Sonnet on
+medium (Copilot: the agent's default model, `store.default_model`); a change of agent restarts the pair on the
+new agent's defaults unless the same PATCH names a model, since a model is one agent's (`store._clean` refuses
+another agent's model, `registry.foreign_model_error`, and an effort the agent does not list; "" is the agent's
+own default effort). `appdoor` and `update.start` pass the expert's pair to `spawn_helper` (no `agent._defaults`
+any more).
+
 **Its agent turned off.** The expert moves to the next expert-capable agent that is on (`store.run_backend`:
 `BACKENDS` in order) and the move is saved in the manifest (`store.settle_backend`, a "Settings" commit like the
 dialog's), so it stays there when the old agent comes back on. The server settles it wherever an expert is read
@@ -318,10 +335,9 @@ second tree: the run works in the home, as every session does.
 **Start** (`update.start`): commit a waiting hand edit (`commit_edits`) and "Notes waiting" over `inbox/`, make the
 tree, record `update` = `{files: the names present in the tree, lines: each listed conversation's transcript line
 count now, dir: the tree}`, then spawn a fresh session with
-`spawn_helper(tree, PROMPT, "auto", backend=<the expert's, settled>, expert="<id>:update")` on the model and effort the
-user's chat with it would open on (`agent._defaults` for its main or last folded chat, kept only when that chat
-ran on the same agent; else "sonnet" on Claude, the chat's own default pill, or an empty model on Copilot or
-Cursor, its own default), and record its session id in `update`. A tree that could not be made or a spawn error clears
+`spawn_helper(tree, PROMPT, "auto", model=<the expert's>, effort=<the expert's>, backend=<the expert's, settled>,
+expert="<id>:update")` on the expert's own model and effort (§3 "Which model and effort"), and record its session
+id in `update`. A tree that could not be made or a spawn error clears
 `update`, removes the tree and is a 409 "Learning could not start: …". The prompt's reader paragraph
 (`update.READERS`) is the agent's: Claude Code hands each transcript to a haiku subagent; Copilot and Cursor, with
 no such tool, read them themselves with the same grep commands.
@@ -469,10 +485,12 @@ last reply, or after Clear the last folded chat's, so the row keeps its place; o
 `new` (one ended since `seen`).
 
     GET    /api/experts                       [row], by name
-    POST   /api/experts {name, about, folder?, face?, backend?}
-                                                  the new row; 400 a missing field, a bad folder or an agent that is
-                                                  not claude, copilot or cursor, 409 a taken name
-    PATCH  /api/experts/{id} {any of name, about, folder, face, backend}
+    POST   /api/experts {name, about, folder?, face?, backend?, model?, effort?}
+                                                  the new row; 400 a missing field, a bad folder, an agent that is
+                                                  not claude, copilot or cursor, another agent's model or an effort the
+                                                  agent does not list, 409 a taken name. The row carries `model`
+                                                  and `effort` (the agent's default model and "medium" unless given)
+    PATCH  /api/experts/{id} {any of name, about, folder, face, backend, model, effort}
                                                   the row; commits "Settings"
     DELETE /api/experts/{id}                  {"ok": true}; ends its sessions, moves the home to trash
     GET    /api/experts/{id}/chat             {"session_id", "folded": [{session_id, at}]}
@@ -545,13 +563,17 @@ false`; a failed config read counts as bots being there) drive it:
 
 - **+ New bot** (`PresetPicker.tsx`) shows an Expert card while the flag is on; it opens `ExpertDialog.tsx`:
   face, Name, "What it knows", "Folder (optional)" ("A task working in this folder gets its guidance by
-  itself") and, once a second expert-capable agent is on in Preferences, "Agent" (Claude, Copilot or Cursor, §3). The
+  itself"), once a second expert-capable agent is on in Preferences, "Agent" (Claude, Copilot or Cursor, §3), then
+  "Model" (the agent catalog's list with each Claude model's word, Sonnet by default) and "Thinking" (the
+  efforts that model takes; absent for a model that takes none), fixed for every session of the expert (§3
+  "Which model and effort"; picking another agent restarts both on that agent's defaults). The
   same form is Settings… for an existing one (PATCH). A refusal shows in the banner.
 - **Its colours** are the Bots thread's: `bots.css` maps the task chat's `--c-*` roles onto the page's tokens for
   `.chat-root` inside `.bots-page` only (user bubble, accent, surfaces, borders, links, code), so the task chat
   elsewhere keeps its own.
 - **The chat** (`ExpertChat.tsx`, in `ChatPane.tsx`): `ChatMount` on the home with `extraParams {expert:
-  "<id>:main"}`, resuming `state.main`: the task chat with its tool rows, approval cards and model pill, and no
+  "<id>:main"}`, resuming `state.main`: the task chat with its tool rows and approval cards, its model and effort
+  pills seeded with the expert's pair and fixed (`settingsFixed`; the mount is re-keyed when the pair changes), and no
   When pill (Send always runs now). The header's Clear button (always shown for an expert) and `/clear` call `chat/clear` and
   remount with no session. Folded chats sit above as "Context cleared · <time>" with "Show earlier conversation",
   which loads them read-only. A learning run never shows here, and never holds a send back.
@@ -771,7 +793,7 @@ docs/bots.md §12, and the tool definitions, the listing and the calls are the s
 the `.fused` container (`appfile_container`) with its own kind key, `fused_expert_file: 1`, so a reader of
 another kind refuses it by name ("this is a fused expert package, not a bot package").
 
-    expert.json             {name, about, face, backend}: the manifest without `id` and `folder`
+    expert.json             {name, about, face, backend, model, effort}: the manifest without `id` and `folder`
     subject.md              the charter's `## Subject` section, when it has one
     skills/<name>/<file>    every regular file of every skill folder that has a SKILL.md
     memory.md               only when the exporter ticked "Include what it remembers" (default off)
@@ -800,7 +822,8 @@ the same way. The page lists the name, what it knows, the subject, every skill a
 file; **Install expert** makes a new expert and opens it. Nothing is installed by a drop alone.
 
 - Mode `new` makes an expert through `store.create`: a fresh id and home, no folder, the file's
-  name, about, face and subject, and its agent moved to one that is switched on (`store.run_backend`). A taken
+  name, about, face and subject, its agent moved to one that is switched on (`store.run_backend`), and its model
+  and effort from the file when that agent takes them, else that agent's defaults (`expertfile._pick`). A taken
   name gets a number ("Canvas 2", the probe's `install_name`).
 - **Already here** (the `.fusedbot` contract, docs/bots.md §17). The package's lineage is its index's
   `origin.expert_id`; an install records it with a digest in the home's private `.expert/origin.json`

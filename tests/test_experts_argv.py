@@ -367,6 +367,46 @@ def test_main_chat_writes_its_spec(agent, start, modules):
     assert not os.path.exists(os.path.join(run_dir, "experts.on"))
 
 
+def test_an_expert_session_runs_on_the_expert_s_model_and_effort(agent, start, modules, monkeypatch):
+    """The launch spec's `model`/`effort` (the expert's settings) replace the request's for every expert key
+    (docs/experts.md §3): the page's pills never choose them. A spec without the pair (an older server) leaves
+    the request's. A follow-up (`_send`) reads the pair again, through `launch.pinned`, so a settings change
+    applies from the next message; without the module the spec's own pair stands."""
+    launch = modules.launch
+    seen = {}  # the spawn request the host reads off its stdin: its `model`/`effort` build the CLI's argv
+    monkeypatch.setattr(agent.subprocess, "Popen", lambda cmd, **kw: _HostProc(seen))
+
+    def pair():
+        req = json.loads(seen["raw"])
+        return req["model"], req["effort"]
+    launch.spec = lambda key, file: dict(SPEC, kind=key.split(":")[1], key=key, model="sonnet", effort="medium")
+    out = agent._start(modules.home, "hello", "", "opus", "max", backend="claude", expert="canvas:main")
+    run_dir = os.path.join(agent.RUNS, out["run_id"])
+    assert pair() == ("sonnet", "medium")
+    launch.spec = lambda key, file: dict(SPEC, kind=key.split(":")[1])
+    out = agent._start(modules.home, "hello", "", "opus", "max", backend="claude", expert="canvas:main")
+    assert pair() == ("opus", "max")
+    # A live follow-up: the pills say opus/max, the expert says sonnet/medium (unchanged: no set_model, no
+    # respawn); then its settings move to opus/high, and the send respawns for the new effort.
+    with open(os.path.join(run_dir, "host.json"), "w") as fh:
+        json.dump({"pid": os.getpid(), "session_id": "s1", "file": modules.home, "mode": "auto", "model": "sonnet",
+                   "effort": "medium", "read_dirs": [], "backend": "claude"}, fh)
+    cancelled = []
+    monkeypatch.setattr(agent, "_cancel", lambda run_id, **kw: cancelled.append(run_id))
+    monkeypatch.setattr(agent, "_join_pending_stop", lambda run_dir, timeout=None: True)
+    launch.pinned = lambda key: {"model": "sonnet", "effort": "medium"} if key == "canvas:main" else None
+    assert agent._send(os.path.basename(run_dir), "more", model="opus", effort="max") == {"sent": True}
+    rows = [json.load(open(os.path.join(run_dir, "inbox", n))) for n in sorted(os.listdir(os.path.join(run_dir, "inbox")))]
+    assert [r["type"] for r in rows] == ["user", "user"] and cancelled == []  # the opening message, then this one
+    launch.pinned = lambda key: {"model": "opus", "effort": "high"}
+    assert agent._send(os.path.basename(run_dir), "more", model="sonnet", effort="medium") == {"respawn": True}
+    assert cancelled == [os.path.basename(run_dir)]
+    # A pin cleared to "" (the agent's own default) is a level too: a host on medium respawns for it.
+    launch.pinned = lambda key: {"model": "sonnet", "effort": ""}
+    assert agent._send(os.path.basename(run_dir), "more", model="sonnet", effort="medium") == {"respawn": True}
+    assert len(cancelled) == 2
+
+
 def test_a_expert_breakout_is_not_research_only(agent, start, modules):
     out, run_dir = start(modules.home, expert="canvas:breakout", breakout=True)
     assert "error" not in out, out

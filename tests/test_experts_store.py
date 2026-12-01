@@ -21,7 +21,8 @@ def test_create_lays_out_an_ordinary_claude_code_project():
     assert json.load(open(os.path.join(h, ".claude", "settings.json"))) == {"autoMemoryEnabled": False}
     assert os.path.isdir(os.path.join(h, "inbox")) and os.path.isdir(os.path.join(h, ".claude", "skills"))
     assert json.load(open(os.path.join(h, "expert.json"))) == {
-        "id": s.id, "name": "Canvas", "about": "Fused canvases", "folder": "", "face": None, "backend": "claude"}
+        "id": s.id, "name": "Canvas", "about": "Fused canvases", "folder": "", "face": None, "backend": "claude",
+        "model": "sonnet", "effort": "medium"}
     log = subprocess.run(["git", "-C", h, "log", "--format=%s"], capture_output=True, text=True).stdout
     assert log.split() == ["Created"]
 
@@ -128,6 +129,9 @@ def test_the_agent_is_claude_unless_set_and_only_the_ones_the_seams_serve():
     store.update(s.id, backend="copilot")
     assert store.get(s.id).backend == "copilot"
     assert json.load(open(os.path.join(s.home, "expert.json")))["backend"] == "copilot"
+    # A new agent has its own catalog: the pair restarts on its defaults (Copilot's "auto") unless the same
+    # update names a model.
+    assert (store.get(s.id).model, store.get(s.id).effort) == ("auto", "medium")
     with pytest.raises(store.Invalid):
         store.update(s.id, backend="gemini")
     c = store.create("Other", "x", backend="copilot")
@@ -138,3 +142,55 @@ def test_the_agent_is_claude_unless_set_and_only_the_ones_the_seams_serve():
     json.dump(m, open(os.path.join(s.home, "expert.json"), "w"))
     paths._reset()
     assert store.get(s.id).backend == "claude"
+
+
+def test_the_model_and_effort_are_fixed_per_expert():
+    """`model` / `effort` (docs/experts.md §3): a new expert is Sonnet on medium; the manifest carries the pair;
+    a manifest from before the fields reads as the defaults; only the agent's own catalog is accepted."""
+    s = make_expert()
+    assert (s.model, s.effort) == ("sonnet", "medium") == (store.DEFAULT_MODEL, store.DEFAULT_EFFORT)
+    store.update(s.id, model="opus", effort="high")
+    m = json.load(open(os.path.join(s.home, "expert.json")))
+    assert (m["model"], m["effort"]) == ("opus", "high") == (store.get(s.id).model, store.get(s.id).effort)
+    with pytest.raises(store.Invalid):
+        store.update(s.id, model="gpt-5.4")  # Copilot's, not Claude's
+    with pytest.raises(store.Invalid):
+        store.update(s.id, model="")
+    with pytest.raises(store.Invalid):
+        store.update(s.id, effort="wild")
+    store.update(s.id, effort="")  # the agent's own default
+    assert store.get(s.id).effort == ""
+    store.update(s.id, model="claude-opus-9[1m]")  # an id the catalog has not caught up with passes
+    assert store.get(s.id).model == "claude-opus-9[1m]"
+    # Agent and model together: the model is checked against the new agent.
+    store.update(s.id, backend="copilot", model="gpt-5.4", effort="low")
+    assert (store.get(s.id).backend, store.get(s.id).model, store.get(s.id).effort) == ("copilot", "gpt-5.4", "low")
+    c = store.create("Other", "x", backend="copilot")
+    assert (c.model, c.effort) == ("auto", "medium")  # a new expert: its agent's default model
+    assert store.default_model("copilot") == "auto" and store.default_model("claude") == "sonnet"
+    # Cursor takes no effort level: a Cursor expert's effort is "" (the agent's own), and medium is refused there.
+    cu = store.create("Cur", "x", backend="cursor")
+    assert (cu.model, cu.effort) == ("auto", "") and store.default_effort("cursor") == ""
+    with pytest.raises(store.Invalid):
+        store.update(cu.id, effort="medium")
+    del m["model"], m["effort"]
+    json.dump(m, open(os.path.join(s.home, "expert.json"), "w"))
+    paths._reset()
+    assert (store.get(s.id).model, store.get(s.id).effort) == ("sonnet", "medium")
+    # …and a Copilot expert from before the fields reads as Copilot's default model, not Claude's.
+    json.dump({**m, "backend": "copilot"}, open(os.path.join(s.home, "expert.json"), "w"))
+    paths._reset()
+    assert (store.get(s.id).backend, store.get(s.id).model) == ("copilot", "auto")
+
+
+def test_settle_backend_resets_the_pair_even_when_the_write_fails(monkeypatch):
+    """`store.settle_backend`'s fallback answers what `update` would have: the new agent AND its default pair,
+    never the old agent's model on the new agent."""
+    from fused_render.agent_backends import registry
+    s = make_expert()
+    store.update(s.id, backend="copilot", model="gpt-5.4", effort="high")
+    s = store.get(s.id)
+    monkeypatch.setattr(registry, "is_enabled", lambda b: b == "claude")
+    monkeypatch.setattr(store, "update", lambda *a, **kw: (_ for _ in ()).throw(OSError("disk")))
+    moved = store.settle_backend(s)
+    assert (moved.backend, moved.model, moved.effort) == ("claude", "sonnet", "medium")

@@ -3,7 +3,7 @@
 The `.fused` container codec (appfile_container) with the `expert` kind key, the way a bot's `.fusedbot` is
 (bots/package.py, whose text helpers this reuses). Members:
 
-    expert.json               `{name, about, face, backend}`: the manifest minus `id` and `folder` (a local path)
+    expert.json               `{name, about, face, backend, model, effort}`: the manifest minus `id` and `folder`
     subject.md                the charter's `## Subject` section, when it has one
     skills/<name>/<file>      every regular file of every skill folder that has a SKILL.md
     memory.md                 only when the exporter ticked it (memory is private; default off)
@@ -155,7 +155,8 @@ def plan(spec_id: str) -> dict:
 
 
 def _manifest(s: store.Expert) -> bytes:
-    public = {"name": s.name, "about": s.about, "face": s.face, "backend": s.backend}
+    public = {"name": s.name, "about": s.about, "face": s.face, "backend": s.backend, "model": s.model,
+              "effort": s.effort}
     return (json.dumps(public, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
 

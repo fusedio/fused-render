@@ -78,8 +78,8 @@ DAY_S = 24 * 3600
 LAND_WAIT_S = 5.0
 LAND_TRIES = 120
 RETRY_S = 3600
-#: The chat's own default pill (frontend composer-defaults DEFAULT_MODEL), for an expert never chatted with.
-DEFAULT_MODEL = "sonnet"
+#: The model a new expert runs on (store.DEFAULT_MODEL); the run uses the expert's own, as every session does.
+DEFAULT_MODEL = store.DEFAULT_MODEL
 #: Where a breakout's seed (platform/lib/breakout-context.ts) names the task it came from.
 _FROM = re.compile(r'(?:titled|began with) ("(?:[^"\\]|\\.)*")')
 
@@ -152,21 +152,16 @@ def start(spec: store.Expert) -> bool:
         lines = {sid: _lines(rec["path"]) for sid, rec in st["sources"].items()
                  if rec["file"] in files and os.path.exists(rec["path"])}
         chat.change(home, lambda d: d.update(update={"session": "", "files": files, "lines": lines, "dir": tree}))
-        # On the expert's agent (`spec.backend`, moved to the next one on when that is off: `store.settle_backend`), and the model the user last chose for its chat when that chat
-        # ran on the same agent; else the agent's own default (Claude's is the chat's default pill; Copilot's
-        # and Cursor's are what an empty model spawns as).
-        backend = store.settle_backend(spec).backend
-        last = st["main"] or (st["folded"][-1]["session_id"] if st["folded"] else "")
-        pick = claude_spawn.load_agent()._defaults(home, last)
-        if (pick.get("backend") or "claude") != backend:
-            pick = {"model": "", "effort": ""}
+        # On the expert's agent (`spec.backend`, moved to the next one on when that is off: `store.settle_backend`)
+        # and the expert's own model and effort (its settings, fixed per expert; `_start` pins them for the key).
+        spec = store.settle_backend(spec)
+        backend = spec.backend
         prompt = (PROMPT.replace("{files}", "\n".join(f"- inbox/{f}" for f in files))
                   .replace("{readers}", READERS.get(backend, READERS["copilot"]))
                   .replace("{name}", spec.name).replace("{about}", spec.about))
         # Auto mode with the chat's own tools; nobody is there, so anything that would ask is refused (launch.py).
-        res = claude_spawn.spawn_helper(tree, prompt, "auto",
-                                        model=pick["model"] or (DEFAULT_MODEL if backend == "claude" else ""),
-                                        effort=pick["effort"], backend=backend, expert=f"{spec.id}:update")
+        res = claude_spawn.spawn_helper(tree, prompt, "auto", model=spec.model, effort=spec.effort,
+                                        backend=backend, expert=f"{spec.id}:update")
         if res.get("error"):
             raise Busy(f"Learning could not start: {res['error']}")
         chat.change(home, lambda d: d["update"].update(session=res["session_id"]))

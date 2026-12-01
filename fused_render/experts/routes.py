@@ -20,7 +20,7 @@ from fused_render.experts import home as hm
 
 router = APIRouter()
 P = "/api/experts"
-FIELDS = ("name", "about", "folder", "face", "backend")
+FIELDS = ("name", "about", "folder", "face", "backend", "model", "effort")
 
 
 def _handled(fn):
@@ -84,8 +84,11 @@ def experts_create(body: dict = Body(...), x_fused: str | None = Header(default=
     if guard := _require_fused(x_fused):
         return guard
     f = _fields(body)
+    backend = str(f.get("backend") or "claude")
+    # Model and effort are fixed per expert (store.DEFAULT_MODEL / DEFAULT_EFFORT when the form says nothing).
+    pick = {k: str(f[k]) for k in ("model", "effort") if k in f}
     return _row(store.create(str(f.get("name") or ""), str(f.get("about") or ""), str(f.get("folder") or ""),
-                             f.get("face"), backend=str(f.get("backend") or "claude")))
+                             f.get("face"), backend=backend, **pick))
 
 
 @router.patch(P + "/{spec_id}")
