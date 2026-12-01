@@ -13766,7 +13766,13 @@ nothing here exists and nothing changes.
   Home, AI Models and Community (plain rows, the sidebar's own doors and
   icons); a hairline; Canvases (only where the Canvases section is on),
   Projects, Favourites, Recent files, each an icon, its name and a ›, with
-  a submenu behind it; a hairline; Settings (the Preferences page). A
+  a submenu behind it; a hairline; Settings, whose submenu is the sidebar's
+  own Settings menu, entry for entry and from the same list
+  (`shell/settings-menu`): Templates, Canvases (where the section is on),
+  Skills, Claude Code, Integrations, Preferences, a hairline, and Help with
+  its flyout (Setup wizard, the tours). A settings page opens in a tab like
+  any pick; a tour runs in place and the wizard takes the window, as from
+  the sidebar. A
   submenu is the kind's "+" row where it has one (Canvases: "New canvas",
   the Canvases page; Projects: "New app", the sidebar's composer in the
   window's modal), a hairline, then every row of the kind in the page's
@@ -13779,8 +13785,12 @@ nothing here exists and nothing changes.
   menu is the app's menu surface with the menu keys (arrows, → into a
   submenu, Enter, Esc, type-ahead); a second click on the +, Esc, a press
   outside or on a tab's frame closes it; the + stays lit while it is up.
-  ⌘T opens it with the keyboard on it, and closed with nothing picked the
-  keyboard returns to the frame it was pressed in. The `/new-tab` page below is no
+  ⌘T opens it with the keyboard on it. When it closes the keyboard goes:
+  after a page was picked, to the tab that pick shows (a new tab, the one
+  switched to, or the one already on screen); after a pick that takes the
+  keyboard itself (New app, a tour), nowhere; with nothing picked, to the
+  frame ⌘T was pressed in, else the +. A submenu closed by itself (←) hands
+  the keys back to its row. The `/new-tab` page below is no
   longer opened by the + or ⌘T; it still answers its address (an old strip,
   Back into one). Its page is
   `/new-tab` ("New tab", the search icon): the Home card's file search, its

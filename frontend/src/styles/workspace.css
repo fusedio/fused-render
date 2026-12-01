@@ -140,6 +140,11 @@
   max-width: 380px;
   max-height: min(var(--available-height), 420px);
 }
+/* The Settings list is names only: no place pills to make room for. */
+.ws-newmenu.ws-newmenu-sub.ws-newmenu-settings,
+.ws-newmenu.ws-newmenu-settings .ws-newmenu-sub {
+  min-width: 200px;
+}
 /* A NARROW WINDOW: at 380px the list fitted on neither side of the menu and
    dropped under it, over the kinds it was opened from. Narrower, it stands
    beside the menu again. */

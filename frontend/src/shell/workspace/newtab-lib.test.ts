@@ -293,13 +293,11 @@ describe("the + menu", () => {
     expect(newTabMenu(input({ canvasesOn: false })).map((k) => k.id)).toEqual(["projects", "favourites", "recent"]);
   });
 
-  test("the pages stand where the sidebar has them: three above the kinds, Settings at the foot", () => {
-    const pages = newTabMenuPages("/ai-models/playground");
-    expect(pages.head.map((p) => [p.title, p.href, p.kind])).toEqual([
+  test("the pages above the kinds are the sidebar's three, at its addresses", () => {
+    expect(newTabMenuPages("/ai-models/playground").map((p) => [p.title, p.href, p.kind])).toEqual([
       ["Home", "/home", "home"],
       ["AI Models", "/ai-models/playground", "models"],
       ["Community", "/marketplace", "community"],
     ]);
-    expect(pages.foot.map((p) => [p.title, p.href, p.kind])).toEqual([["Settings", "/preferences", "settings"]]);
   });
 });
