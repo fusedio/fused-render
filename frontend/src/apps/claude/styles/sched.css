@@ -697,12 +697,12 @@ a.c-waitcard .wc-ahead:hover,
 /* A SIDE PANE (the strip is the container; its content box is the pane less the
    20px gutters): the meta wraps UNDER its bubble, right-aligned with it. */
 @container chat-queue (max-width: 400px) {
-  .c-queue-row {
+  .c-queue-strip:not(.c-queue-compact) .c-queue-row {
     flex-direction: column-reverse;
     align-items: flex-end;
     gap: 2px;
   }
-  .c-queue-strip .c-queue-text {
+  .c-queue-strip:not(.c-queue-compact) .c-queue-text {
     max-width: 92%;
   }
 }
