@@ -46,7 +46,6 @@ import { CommandMenu, acceptText, menuKey, menuQuery } from "./CommandMenu";
 import type { RunStatus, SendOptions } from "../protocol/controller-api";
 import type { Attachment } from "../shots/types";
 import {
-  applyLead2,
   fitFlags,
   fitSelect,
   measureRowNeed,
@@ -155,7 +154,8 @@ function applyFit(row: HTMLElement, fit: RowFit): void {
   row.classList.toggle("is-slim", flags.slim);
   row.classList.toggle("is-lean", flags.lean);
   row.classList.toggle("is-bare", flags.bare);
-  row.classList.toggle("is-stack", flags.stack);
+  row.classList.toggle("is-noagent", flags.noagent);
+  row.classList.toggle("is-noeffort", flags.noeffort);
   // A genuinely narrow pane (the ~420px side pane): the background chip drops
   // its word and reads "● 4". Width-keyed, NOT a ladder rung — at normal
   // widths the word stays however full the pills make the row.
@@ -209,7 +209,6 @@ export function useRowFit(
         return measureRowNeed(row);
       });
       applyFit(row, verdict);
-      applyLead2(row, verdict === "stack");
       if (current.current !== verdict) {
         current.current = verdict;
         setFit(verdict);

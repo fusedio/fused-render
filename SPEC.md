@@ -13529,8 +13529,8 @@ nothing here exists and nothing changes.
   `mode:<mode>:<file>[:<rev>]` (`rev` the git snapshot the tab shows, drawn
   with `_snapshot`; absent = live). Absent or junk = the panel is closed —
   an old `git:<path>` (the panel's Git, gone, D1549) is junk. An old
-  `tasks…` (the panel's Tasks, gone, D1553) comes up as a Tasks tab (WS-49),
-  and an old `bots` / `bots:<url>` (the panel's Bots, gone, D1554) as the
+  `tasks…` (the panel's Tasks, gone, D1554) comes up as a Tasks tab (WS-49),
+  and an old `bots` / `bots:<url>` (the panel's Bots, gone, D1555) as the
   Bots tab on that address (WS-50).
 - **WS-15 Where a URL opens.** Every in-app hop in a host (the sidebar, a
   notification, a card's Open) and every hop a frame would make is classified
@@ -13720,7 +13720,7 @@ nothing here exists and nothing changes.
   result, or a folder in the listing, opens in the card, and Back walks it.
   Its Open loads the view the card is on in the tab by WS-5 (Home with the
   query while results show); Shift+Open, in a new tab.
-- **WS-32 Retired** (D1554): Bots was a kept panel view; it is a tab now
+- **WS-32 Retired** (D1555): Bots was a kept panel view; it is a tab now
   (WS-50), kept as every tab's frame is (WS-3).
 - **WS-33 The panel's chat is open.** While it shows, its task counts as
   open (marked read as replies land, no "finished" notice), as a held card's
@@ -13827,8 +13827,9 @@ nothing here exists and nothing changes.
   WS-49), Bots (the strip's Bots icon; the Bots tab, else a new one, WS-50;
   only where the app offers Bots — the server's bots, or the experts), AI
   Models and Community (plain rows, the sidebar's own doors and
-  icons); a hairline; Canvases (only where the Canvases section is on),
-  Projects, Favourites, Recent files, each an icon, its name and a ›, with
+  icons); a hairline; Projects, Canvases (only where the Canvases section
+  is on), Favourites, Recent files — the left sidebar's order — each an
+  icon, its name and a ›, with
   a submenu behind it; a hairline; Settings, whose submenu is the sidebar's
   own Settings menu, entry for entry and from the same list
   (`shell/settings-menu`): Templates, Canvases (where the section is on),
@@ -13836,9 +13837,9 @@ nothing here exists and nothing changes.
   its flyout (Setup wizard, the tours). A settings page opens in a tab like
   any pick; a tour runs in place and the wizard takes the window, as from
   the sidebar. A
-  submenu is the kind's "+" row where it has one (Canvases: "New canvas",
-  the Canvases page; Projects: "New app", the sidebar's composer in the
-  window's modal), a hairline, then every row of the kind in the page's
+  submenu is the kind's "+" row where it has one (Projects: "New app", the
+  sidebar's composer in the window's modal; Canvases: "New canvas", the
+  Canvases page), a hairline, then every row of the kind in the page's
   order below — icon, name, its place as a pill — uncapped, scrolling past
   420px. A kind with nothing behind it keeps its place, dimmed. A pick opens
   in a NEW TAB by the open rules (a page already in a tab is switched to,
@@ -14013,10 +14014,11 @@ nothing here exists and nothing changes.
   until another is picked from More; More's menu lists its modes in registry
   order; the arrangement starts over on another file or folder (held in
   memory only). So the active mode always stands as a segment and More is
-  never lit. Each word slot is as wide as the widest name it may hold (the
-  active segment's in view 2 any standing mode's, segment 2's in view 1 any
-  of modes 2 on), so neither switching modes nor a promotion changes the
-  control's width or view. The width comes only from the path box's unused
+  never lit. Each segment hugs its own icon and word, so a switch or a
+  promotion may change the strip's width by a word (the path box takes up
+  the difference); the view is picked against the worst case (the active
+  segment's word in view 2 any standing mode's, segment 2's in view 1 any
+  of modes 2 on), so neither changes the view. The width comes only from the path box's unused
   space: the control takes the widest view whose worst-case width leaves
   the whole resting path showing and the box at or above its min-width,
   with 8px to spare to move to a wider view (none to stay or step down).
@@ -14034,7 +14036,7 @@ nothing here exists and nothing changes.
   gets the width it reserved; ⌘L still opens the path. Outside a frame
   nothing changes.
 - **WS-49 Tasks is a tab; its chats are the panel's; its dialogs are the
-  window's** (D1553; owner, 2026-12-01: "the list will be there, but the
+  window's** (D1554; owner, 2026-12-01: "the list will be there, but the
   chat that it opens will be on the right side"). Tabs mode only; off,
   nothing here applies. *A tab of its own.* `/tasks…` is a page on the left
   (WS-15). Every open of it — the sidebar, a frame's hop, the rail card's
@@ -14074,7 +14076,7 @@ nothing here exists and nothing changes.
   with it; the form stays. The host's form goes on its own only when the
   schedule never loaded. The tab never also draws its own; one that cannot
   reach a host draws its own, as before.
-- **WS-50 Bots is a tab; the rail and the panel have none of it** (D1554;
+- **WS-50 Bots is a tab; the rail and the panel have none of it** (D1555;
   owner, 2026-12-01: "Bots page entirely will be on the left side … on the
   right rail remove the bots icon … the right panel will only open Claude
   chats"). Tabs mode only; off, nothing here applies. *One tab.* `/bots…`

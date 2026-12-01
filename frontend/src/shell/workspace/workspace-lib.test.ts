@@ -1092,7 +1092,7 @@ describe("Back into an old entry naming the panel's Bots, on a live Bots tab (WS
     expect(legacyBotsDestination("/bots/a", "/bots/a")).toBeNull();
     expect(legacyBotsDestination("/bots/a/", "/bots/a")).toBeNull();
   });
-  test("Tasks keeps the live Tasks tab as it stands (D1553)", () => {
+  test("Tasks keeps the live Tasks tab as it stands (D1554)", () => {
     expect(legacyBotsDestination("/tasks", "/tasks?peek=k1")).toBeNull();
   });
 });

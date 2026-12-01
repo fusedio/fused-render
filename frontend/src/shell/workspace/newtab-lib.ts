@@ -215,14 +215,15 @@ export interface NewTabMenuKind {
 }
 
 /** THE + MENU (owner, 2026-12-01: "on click have a dropdown menu open, which
- *  has canvases, projects, favourites, and recent files"), in the order he
- *  named them. Canvases is left out where the feature is off; the others
+ *  has canvases, projects, favourites, and recent files"), in the left
+ *  sidebar's order (owner, 2026-12-01: "projects should be above canvas"):
+ *  Projects, Canvases, Favourites, Recent files. Canvases is left out where the feature is off; the others
  *  always stand — a kind with nothing behind it (no "+" row, no rows) is
  *  drawn dimmed by the menu, so the four keep their places. Nothing is
  *  capped: a submenu scrolls. */
 export function newTabMenu(input: NewTabInput): NewTabMenuKind[] {
   const rows = newTabRows(input);
-  const order: NewTabSectionId[] = ["canvases", "projects", "favourites", "recent"];
+  const order: NewTabSectionId[] = ["projects", "canvases", "favourites", "recent"];
   return order
     .filter((id) => id !== "canvases" || input.canvasesOn)
     .map((id) => ({ id, title: KIND_TITLE[id], add: KIND_ADD[id], rows: rows[id] }));
