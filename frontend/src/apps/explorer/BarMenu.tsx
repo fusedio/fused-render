@@ -524,9 +524,9 @@ function heldModeView(page: string | undefined): ModeView {
 // later changes (a resize, a new path, the box opening and closing) are picked
 // in the observers and flushed synchronously, before the next paint.
 //
-// The active segment wears the accent wash the dropdown's active row wears —
-// the one meaning the accent has in this chrome — inside the dropdown's own
-// bordered plate. The active mode always stands as a segment (`promoteMode`),
+// The active segment wears a neutral grey fill, the segments cut the
+// dropdown's own bordered plate edge to edge with hairline dividers — the
+// Tasks page's view switcher's look. The active mode always stands as a segment (`promoteMode`),
 // so "More" is never lit. The arrangement is this control's state, keyed by
 // `page`: another file or folder starts from the list order again.
 function ModeTabs({ entries, active, busy, onSelect, page }: ModeMenuProps) {
