@@ -747,9 +747,13 @@
   border-radius: 0;
 }
 
+/* The hairline is painted, not laid out: a real border would widen a worded
+   segment by 1px but eat into an icon-only one (fixed width), so the strip's
+   width would change with WHICH seat holds the word — and the bar would shift
+   by a pixel on a mode switch (WS-48). */
 .mode-tabs-group > .bar-ctl + .bar-ctl,
 .mode-tabs-group + .mode-tab-more {
-  border-left: 1px solid var(--border);
+  box-shadow: inset 1px 0 0 var(--border);
 }
 
 /* A segment that fills a clipped plate cannot take the shared 1px press nudge

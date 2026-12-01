@@ -7,7 +7,7 @@
 // router or the stores (a bookmark's fs path, a canvas's environment label,
 // a row's href) and hands in plain values.
 
-import { tabKind, type TabKind } from "./workspace-lib";
+import { tabKindOf, type TabKind } from "./workspace-lib";
 
 /** At most this many rows per section; the rest are behind its "See more"
  *  (owner, 2026-11-30: three, as the sidebar lists a kind — was five). */
@@ -176,7 +176,7 @@ function newTabRows(input: NewTabInput): Record<NewTabSectionId, NewTabRow[]> {
       location: b.fsPath ? parentLocation(b.fsPath, home) : (b.envLabel ?? ""),
       href: b.url,
       at: null,
-      icon: b.icon ? { emoji: b.icon } : { kind: tabKind(b.url), src: null },
+      icon: b.icon ? { emoji: b.icon } : { kind: tabKindOf(b.url, null), src: null },
       bookmark: { id: b.id, url: b.url },
     }));
   const recent: NewTabRow[] = input.recents.map((r) => ({
@@ -185,7 +185,7 @@ function newTabRows(input: NewTabInput): Record<NewTabSectionId, NewTabRow[]> {
     location: parentLocation(r.fsPath, home),
     href: r.url,
     at: isoSeconds(r.openedAt),
-    icon: { kind: tabKind(r.url), src: null },
+    icon: { kind: tabKindOf(r.url, null), src: null },
   }));
   return { projects, canvases, favourites, recent };
 }

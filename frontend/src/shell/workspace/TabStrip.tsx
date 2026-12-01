@@ -12,9 +12,10 @@
 // overflows, pinned beside the › at the bar's right end, never scrolled
 // away. What it opens is the host's (`plus`: NewTabMenu, the menu of kinds;
 // owner, 2026-12-01); the strip only seats it.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { cloneElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { AppWindow, Bot, ChevronLeft, ChevronRight, FileText, Folder, ListTodo, Search, Settings, Store, X } from "lucide-react";
 import { CanvasGlyph } from "@apps/canvases/glyph";
+import { GIT_ICON } from "@shell/nav-icons";
 import { stripOverflow, stripPage, wheelScroll, type TabKind } from "./workspace-lib";
 
 const SVG = {
@@ -62,6 +63,9 @@ const KIND_ICON: Record<TabKind, ReactNode> = {
   bots: <Bot {...LUCIDE} />,
   settings: <Settings {...LUCIDE} />,
   newtab: <Search {...LUCIDE} />,
+  // A Git view (`_mode=git`, WS-25): the rail and the head's Git glyph, at
+  // the strip's size.
+  git: cloneElement(GIT_ICON, { width: 14, height: 14, className: "ws-tab-icon" }),
   page: <FileText {...LUCIDE} />,
 };
 
