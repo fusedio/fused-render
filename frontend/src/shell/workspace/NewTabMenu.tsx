@@ -6,7 +6,8 @@
 // app), then every row it has (newtab-lib `newTabMenu`). Around them, the
 // pages the sidebar names (same day: "add home page, AI models page,
 // community page, settings page"): Home, AI Models and Community above as
-// plain rows, and Settings at the foot — the sidebar's own Settings menu
+// plain rows — Tasks right after Home, a tab of its own since Tasks left the
+// panel (WS-49) — and Settings at the foot — the sidebar's own Settings menu
 // (shell/settings-menu: its pages, and Help with the tours), not one page
 // ("settings only opens preferences? check settings in the left side
 // menu"). A pick opens in a NEW TAB by the host's open rules (a page already

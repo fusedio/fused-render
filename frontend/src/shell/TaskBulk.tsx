@@ -9,7 +9,9 @@ import type { TeardownReport } from "@platform/lib/api";
 import type { Task } from "@platform/lib/api";
 import { Checkbox } from "@platform/shadcn/ui/checkbox";
 import { notify } from "@platform/lib/notifications";
-import { ConfirmDialog } from "@apps/explorer/FsDialogs";
+// The shared ConfirmDialog — drawn by the workspace host while this page is
+// a tab, over the whole window (SPEC §56 WS-49).
+import { TasksConfirmDialog } from "@shell/tasks-tab";
 import { beginArchiveBatch, closedToastText } from "@shell/teardown-notice";
 import { useTaskSelection, type TaskSelection } from "@shell/useTaskSelection";
 import {
@@ -135,7 +137,7 @@ export function useBulkArchive({
   const node: ReactNode = (
     <>
       {confirm && (
-        <ConfirmDialog
+        <TasksConfirmDialog
           title="Archive tasks"
           message={confirmText(confirm.keys.length, confirm.running)}
           confirmLabel="Archive"

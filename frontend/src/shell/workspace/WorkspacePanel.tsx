@@ -1,7 +1,8 @@
 // THE WORKSPACE'S RIGHT PANEL (SPEC §56 WS-16…WS-19): between the tabs and
-// the rail, ONE view at a time — a chat (or a folder's Claude home), Tasks,
-// Bots, a file in a mode — chosen by the rail and named by the host URL's
-// `_right` (WorkspaceHost owns that; this draws it).
+// the rail, ONE view at a time — a chat (or a folder's Claude home), Bots, a
+// file in a mode — chosen by the rail and named by the host URL's `_right`
+// (WorkspaceHost owns that; this draws it). The Tasks page is a tab on the
+// left; the chats it opens are this panel's (WS-49).
 //
 // ITS LEFT EDGE IS A SEAM, the explorer pane's own (`.preview-side-divider`):
 // a drag resizes it; let go more than CLOSE_UNDER past the floor, it closes
@@ -9,14 +10,11 @@
 // The width is the viewer's (panel-width.ts), clamped by CSS against the row:
 // the tabs keep 320px and the rail its own.
 //
-// TASKS AND BOTS ARE KEPT (SPEC §56 WS-32): each mounts the first time it shows
-// and stays, hidden and inert, while another view shows or the panel is
-// closed — the rail's Tasks card and the Bots page keep their state across
-// hops on main the same way. Hidden by `visibility`, never `display:none`, so
-// the list keeps its scroll; never re-parented, so the Bots frame never
-// reloads. A hidden Tasks view is handed no peek: leaving it drops its chat
-// (the Tasks card's "a window change resets the selection"). The chat view
-// still remounts by its key.
+// BOTS IS KEPT (SPEC §56 WS-32): it mounts the first time it shows and stays,
+// hidden and inert, while another view shows or the panel is closed — the
+// Bots page keeps its state across hops on main the same way. Hidden by
+// `visibility`, never `display:none`; never re-parented, so the Bots frame
+// never reloads. The chat view still remounts by its key.
 //
 // NO OPEN/CLOSE SLIDE: a width animation reflows every tab frame on every
 // frame of it (stage 2's brief: never), and a transform slide would need the
@@ -26,7 +24,6 @@ import { getPanelWidth, PANEL_MIN_W, setPanelWidth, usePanelWidth } from "./pane
 import { chatMount, type PanelParamsHost } from "./panel-params";
 import { panelLayout, rightSession, type RightView } from "./workspace-lib";
 import { ChatView } from "./panel/ChatView";
-import { TasksView } from "./panel/TasksView";
 import { BotsView, ModeView } from "./panel/FrameViews";
 
 /** How far under the floor a drag shuts the panel (the canvas page's number). */
@@ -56,8 +53,6 @@ export interface WorkspacePanelProps {
   onDragClose: () => Promise<boolean>;
   /** A link or door pressed in a view (classify, then left or right). */
   onNavigate: (url: string) => void;
-  /** The Tasks view's peek (`_right=tasks:<key>`). */
-  onTasksPeek: (key: string | null, how?: "push" | "replace") => void;
   /** The Bots frame's own URL, mirrored (a guarded replace). */
   onBotsSync: (url: string) => void;
 }
@@ -83,12 +78,10 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
   const v = p.view;
   // Lazy, then kept (header): set during render, so the first showing mounts
   // in the same pass.
-  const [keepTasks, setKeepTasks] = useState(false);
   const [botsUrl, setBotsUrl] = useState<string | null>(null);
-  if (v?.kind === "tasks" && !keepTasks) setKeepTasks(true);
   if (v?.kind === "bots" && botsUrl === null) setBotsUrl(v.url);
   const closed = v === null;
-  const drawn = !(closed && !keepTasks && botsUrl === null);
+  const drawn = !(closed && botsUrl === null);
   useLayoutEffect(() => {
     boxRef.current?.toggleAttribute("inert", closed);
   }, [closed, drawn]);
@@ -193,7 +186,6 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
   } else if (v.kind === "mode") {
     body = <ModeView mode={v.mode} file={v.file} rev={v.rev ?? null} onHide={p.onHide} />;
   }
-  const tasksShown = v?.kind === "tasks";
   const botsShown = v?.kind === "bots";
 
   return (
@@ -216,19 +208,6 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
         onPointerDown={onSeamDown}
       />}
       <div className="ws-panel-col">
-        {keepTasks && (
-          <Keep shown={tasksShown}>
-            <TasksView
-              // Hidden, no peek: the next showing is the list unless its URL names one.
-              peek={v?.kind === "tasks" ? v.peek : null}
-              // Seeded by a rail count item (WS-27): its folders, while shown.
-              projects={v?.kind === "tasks" ? (v.projects ?? null) : null}
-              onPeek={p.onTasksPeek}
-              onHide={p.onHide}
-              onNavigate={p.onNavigate}
-            />
-          </Keep>
-        )}
         {botsUrl !== null && (
           <Keep shown={botsShown}>
             <BotsView url={v?.kind === "bots" ? v.url : null} initialUrl={botsUrl} onSync={p.onBotsSync} onHide={p.onHide} />

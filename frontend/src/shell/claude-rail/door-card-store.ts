@@ -88,6 +88,9 @@ export interface DoorCardStore {
   registerDoor(rail: HTMLElement, door: HTMLElement): () => void;
   /** The door of `rail`, or null (no rail, or one with no nav doors). */
   doorOf(rail: HTMLElement | null): HTMLElement | null;
+  /** Hear every door drawing or going (DoorCard places its card again: a
+   *  card that stood with no door finds it). */
+  subscribeDoors?(fn: () => void): () => void;
   /** The card registers how the keyboard lands in it (on its ×, or its
    *  chat's Back). */
   registerFocus(fn: () => boolean): () => void;
@@ -124,6 +127,10 @@ export function createDoorCardStore(key: string, id: string, pinWord?: string, o
   let testTimers: Timers | undefined;
   let focuser: (() => boolean) | null = null;
   const doors = new WeakMap<HTMLElement, HTMLElement>();
+  const doorSubs = new Set<() => void>();
+  const doorsChanged = () => {
+    for (const fn of [...doorSubs]) fn();
+  };
 
   function write(next: DoorCardState): void {
     if (
@@ -206,8 +213,17 @@ export function createDoorCardStore(key: string, id: string, pinWord?: string, o
     },
     registerDoor(rail, door) {
       doors.set(rail, door);
+      doorsChanged();
       return () => {
-        if (doors.get(rail) === door) doors.delete(rail);
+        if (doors.get(rail) !== door) return;
+        doors.delete(rail);
+        doorsChanged();
+      };
+    },
+    subscribeDoors(fn) {
+      doorSubs.add(fn);
+      return () => {
+        doorSubs.delete(fn);
       };
     },
     doorOf(rail) {

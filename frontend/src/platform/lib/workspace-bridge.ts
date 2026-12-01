@@ -6,7 +6,7 @@
 // /api/config, which main.tsx awaits before the first render, and the host is
 // marked there — before any frame exists — so a frame's module-init reads
 // (router.ts WS_ROLE's climbs, the runtime's params climb) always see it.
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IS_EMBED, WS_ROLE, installNavSink, viewUrlForFsPath, type WsRole } from "./router";
 import { isMod } from "./platform";
 
@@ -40,6 +40,17 @@ export const WS_ARM_BOOKMARK_EVENT = "fused:ws-arm-bookmark";
  *  there (detail `{ udfName, sessionId?, tag }`). */
 export const WS_SELECT_NODE_EVENT = "fused:ws-select-node";
 
+/** The event the host dispatches on every tab's window when what the panel's
+ *  chat shows changed (no detail: the tab asks `panelChat`). */
+export const WS_PANEL_CHAT_EVENT = "fused:ws-panel-chat";
+
+/** The task chat the right panel shows, as plain data (SPEC §56 WS-49): its
+ *  session, else the queued entry it waits as. */
+export interface WsPanelChat {
+  sessionId: string | null;
+  queued: string | null;
+}
+
 /** The event the host dispatches on a tab's window to switch its page's mode
  *  (detail `{ mode, taken }`, §56 WS-46; `mode` "" is the page's default):
  *  another tab picked that mode onto this tab's page. A page that takes it
@@ -62,7 +73,8 @@ export interface WorkspaceHostApi {
    *  workspace-lib `planOpen`); a foreign origin opens outside the app. */
   openPage(url: string, opts?: { newTab?: boolean }): void;
   /** Open `url` where it belongs (workspace-lib `classifyNav`): the right
-   *  panel for a chat door, Tasks or Bots, else a page by the open rules. */
+   *  panel for a chat door or Bots, else a page by the open rules (the Tasks
+   *  page a tab of its own, WS-49). */
   openHref?(url: string, opts?: { newTab?: boolean }): void;
   /** Show `view` (an encoded `_right`, null = closed) in the right panel. */
   openRight?(view: string | null, opts?: { replace?: boolean }): void;
@@ -128,6 +140,19 @@ export interface WorkspaceHostApi {
    *  (ClaudeRail `onCardPinned`)? A canvas tab asks before it hands its
    *  workbench frame the focus on a mere hover (§56 WS-47). */
   railCardPinned?(): boolean;
+  /** The task chat the panel shows now (null: none — closed, another view,
+   *  a Claude home). A tab hears it changed by `WS_PANEL_CHAT_EVENT`. */
+  panelChat?(): WsPanelChat | null;
+  /** THE TASKS PAGE IN A TAB ASKS FOR A DIALOG OVER THE WHOLE WINDOW (§56
+   *  WS-49): `req` is plain data (shell/tasks-tab-lib `TasksDialogRequest`),
+   *  drawn by the host's document — a modal inside the tab's frame covers
+   *  only the tab. The answer is the request's id (null: not taken, the page
+   *  draws its own); the host says how it went on `win` with the tasks-tab-lib
+   *  event. A new request replaces one still up. */
+  tasksDialog?(win: Window, req: unknown): string | null;
+  /** The tab let its request go (the question is moot): the host's dialog
+   *  goes, unanswered. */
+  closeTasksDialog?(win: Window, id: string): void;
 }
 
 /** What the mounted host registers: the API, plus what only the host's own
@@ -187,6 +212,9 @@ export function bootWorkspaceHost(fallback: (url: string) => void): void {
     openClaudeHome: () => impl?.openClaudeHome?.(),
     openNewApp: (onClosed) => impl?.openNewApp?.(onClosed) ?? false,
     railCardPinned: () => impl?.railCardPinned?.() ?? false,
+    panelChat: () => impl?.panelChat?.() ?? null,
+    tasksDialog: (win, req) => impl?.tasksDialog?.(win, req) ?? null,
+    closeTasksDialog: (win, id) => impl?.closeTasksDialog?.(win, id),
   };
 }
 
@@ -324,6 +352,33 @@ export function adoptWorkspaceArrival(): void {
   } catch {
     /* the host went away under us: the page shows what its URL says */
   }
+}
+
+/** IN A TAB: the task chat the host's panel shows, followed (null outside a
+ *  tab, or with `on` false). Copied out of the host's realm. */
+export function usePanelChat(on: boolean): WsPanelChat | null {
+  const read = (): WsPanelChat | null => {
+    if (!on || WS_ROLE !== "tab") return null;
+    try {
+      const c = workspaceHost()?.panelChat?.() ?? null;
+      return c ? { sessionId: typeof c.sessionId === "string" ? c.sessionId : null, queued: typeof c.queued === "string" ? c.queued : null } : null;
+    } catch {
+      return null;
+    }
+  };
+  const [chat, setChat] = useState<WsPanelChat | null>(read);
+  useEffect(() => {
+    if (!on || WS_ROLE !== "tab" || typeof window === "undefined") return;
+    const sync = () => {
+      const next = read();
+      setChat((was) => (was?.sessionId === next?.sessionId && was?.queued === next?.queued ? was : next));
+    };
+    sync();
+    window.addEventListener(WS_PANEL_CHAT_EVENT, sync);
+    return () => window.removeEventListener(WS_PANEL_CHAT_EVENT, sync);
+    // `read` closes over `on` alone.
+  }, [on]);
+  return chat;
 }
 
 /** A page in a tab frame: say what its rail would show (null on unmount).

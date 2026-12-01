@@ -308,9 +308,10 @@ describe("the + menu", () => {
     expect(newTabMenu(input({ canvasesOn: false })).map((k) => k.id)).toEqual(["projects", "favourites", "recent"]);
   });
 
-  test("the pages above the kinds are the sidebar's three, at its addresses", () => {
+  test("the pages above the kinds: the sidebar's three, at its addresses, and Tasks right after Home", () => {
     expect(newTabMenuPages("/ai-models/playground").map((p) => [p.title, p.href, p.kind])).toEqual([
       ["Home", "/home", "home"],
+      ["Tasks", "/tasks", "tasks"],
       ["AI Models", "/ai-models/playground", "models"],
       ["Community", "/marketplace", "community"],
     ]);
