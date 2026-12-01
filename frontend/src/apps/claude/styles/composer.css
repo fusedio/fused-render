@@ -893,14 +893,89 @@ select.c-pill {
 /* THE ONE DIM LINE ABOVE THE BOX (spec §4), and it is one line: no icon, no
    colour, no box. It appears 20k tokens before auto-compact fires and says the
    same words the CLI says. */
-.c-ctxwarn {
-  margin: 0 2px 6px;
+.c-ctxmeter.has-label {
+  width: auto;
+  padding: 0 28px 0 8px;
+  gap: 0;
+}
+.c-ctxmeter.has-label .c-ctxmeter-ring {
+  inset: 0 0 0 auto;
+  width: 24px;
+}
+.c-ctxmeter-label {
   font-size: calc(11.5px * var(--c-zoom, 1));
-  line-height: 1.45;
-  color: var(--c-faint);
+  line-height: 1;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+/* The background-tasks chip, "● 4 in background": pulsing dot, count, word.
+   The word goes only in a genuinely narrow pane (`.is-side`), never on the
+   fit ladder. */
+.c-taskschip {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(5px * var(--c-zoom, 1));
+  padding: calc(2px * var(--c-zoom, 1)) calc(8px * var(--c-zoom, 1));
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--c-dim);
+  font: inherit;
+  font-size: calc(12px * var(--c-zoom, 1));
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.c-taskschip:hover,
+.c-taskschip[aria-expanded="true"] {
+  background-color: var(--c-surface-2);
+  color: var(--c-fg);
+}
+.c-taskschip-dot {
+  width: calc(6px * var(--c-zoom, 1));
+  height: calc(6px * var(--c-zoom, 1));
+  border-radius: 50%;
+  background: var(--c-accent);
+  animation: c-taskschip-pulse 2s ease-in-out infinite;
+}
+@keyframes c-taskschip-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .c-taskschip-dot {
+    animation: none;
+  }
+}
+.c-taskschip-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+.c-composer-row.is-side .c-taskschip-word,
+.c-composer:has(.c-composer-row.is-side) .c-idle-tasks .c-taskschip-word {
+  display: none;
+}
+/* The folded card's own seat for the chip (Composer `c-idle-tasks`), before
+   the model label; the row takes no press, the chip does. */
+.c-idle-tasks {
+  display: inline-flex;
+  pointer-events: auto;
+  margin-right: calc(6px * var(--c-zoom, 1));
+}
+.c-composer.is-idle:has(.c-idle-tasks) textarea {
+  padding-right: calc(150px + var(--c-meta-when-w, 0px) + 120px);
+}
+.c-composer.is-idle:has(.c-idle-tasks):has(.c-composer-row.is-side) textarea {
+  padding-right: calc(150px + var(--c-meta-when-w, 0px) + 48px);
+}
+.c-composer-row.is-tight .c-ctxmeter-label,
+.c-composer-row.is-slim .c-ctxmeter-label {
+  display: none;
+}
+.c-composer-row.is-tight .c-ctxmeter.has-label,
+.c-composer-row.is-slim .c-ctxmeter.has-label {
+  width: 24px;
+  padding: 0;
 }
 
 /* ---- `/context`, in a popover -------------------------------------------

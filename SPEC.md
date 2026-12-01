@@ -13527,7 +13527,7 @@ nothing here exists and nothing changes.
   `session_id` or `queued` is a task chat),
   `mode:<mode>:<file>[:<rev>]` (`rev` the git snapshot the tab shows, drawn
   with `_snapshot`; absent = live). Absent or junk = the panel is closed —
-  an old `git:<path>` (the panel's Git, gone, D1524) is junk.
+  an old `git:<path>` (the panel's Git, gone, D1549) is junk.
 - **WS-15 Where a URL opens.** Every in-app hop in a host (the sidebar, a
   notification, a card's Open) and every hop a frame would make is classified
   by its URL: a chat door (`/explorer/view/<p>?…_side=claude…`, also
@@ -13581,7 +13581,7 @@ nothing here exists and nothing changes.
   ring opens its chat in the panel (a draft keeps its New task card); the
   Tasks, Bots and mode doors their view; the + the active tab's Claude
   home (its hover card stays the New task form). The rail has no Git door
-  and no Git card (D1524): Git is a page mode in the tab (WS-25); a Git card
+  and no Git card (D1549): Git is a page mode in the tab (WS-25); a Git card
   pinned before goes at once, and the mode doors keep their own hairline. Window A's cards carry no
   pin, a head drag does not pin, stored A pins are not restored; a press
   inside one still holds it till one press outside. The item the panel shows
@@ -13595,7 +13595,7 @@ nothing here exists and nothing changes.
   the keyboard in the panel's chat composer when a chat shows there.
 - **WS-24 Pages' own doors.** App Doctor's "Open in git" opens the page's
   Git mode on the left (WS-25). A page's staged asks go to the panel (WS-36).
-- **WS-25 No Claude in a tab; Git is a page mode** (D1524). A file or folder
+- **WS-25 No Claude in a tab; Git is a page mode** (D1549). A file or folder
   page in a tab offers no Claude mode. A tab whose URL arrives on it
   (`_side=claude`, `_mode=claude`, with its session params) shows its default
   content, drops those params from its URL, and — when it is the shown tab
@@ -13792,7 +13792,7 @@ nothing here exists and nothing changes.
   folder's Git view (`?_mode=git`) by the open rules with `newTab`: a tab
   already on the folder's Git view is switched to, else a new tab opens on
   it — a tab on the folder's listing is another page (WS-25) and is left as
-  it is (D1524).
+  it is (D1549).
 - **WS-44 New tab (D1516).** A + stands right after the last tab (icon
   only, "New tab (⌘T)"); while the strip overflows it stays at the bar's
   right end beside the ›, never scrolled away. A click, or ⌘T with the
@@ -13911,7 +13911,7 @@ nothing here exists and nothing changes.
   `fused-embed-selection` are taken from the workbench frame's own window
   only, like every other message. A canvas tab draws no pane, so it writes
   neither `side=off` on its URL nor the shared `explorerSide.hidden` flag.
-- **WS-48 The bar's mode control and path box in a tab** (D1524). In a
+- **WS-48 The bar's mode control and path box in a tab** (D1549). In a
   workspace tab frame every page's bar is one bar: the bordered path box
   (search icon first, the path, the star inside), then the mode control,
   then `⋮` last — a file's, a folder's listing and a folder's Git (any

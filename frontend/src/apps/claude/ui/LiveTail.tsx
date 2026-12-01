@@ -11,6 +11,7 @@ import type { NoticeSegment, Segment, ToolSegment } from "../protocol/types";
 import { cardKey } from "./cardPolicy";
 import { NoticeView } from "./NoticeView";
 import { RowIcon } from "./rowIcons";
+import { BackgroundHint } from "./BackgroundHint";
 import { useRunControls } from "./run-controls";
 import { ThinkingView } from "./ThinkingView";
 import { ToolChip, type NestedRenderer } from "./ToolChip";
@@ -80,9 +81,7 @@ export const LiveTail = memo(function LiveTail({ segs, start, seq, cwd, nested, 
         <ChevronRight className="row-chev size-3" aria-hidden="true" />
       </button>
       {bg ? (
-        <button type="button" className="stop background live-tail-bg" title={bg.title} onClick={bg.onBackground}>
-          background
-        </button>
+        <BackgroundHint controls={bg} className="live-tail-bg" />
       ) : null}
       {open ? (
         <div

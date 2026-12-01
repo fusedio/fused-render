@@ -1012,8 +1012,8 @@ export default function Canvases() {
         )}
         {/* The grid's caption, on the grid's own edges: where the list
             stands (loading, checking, what the check changed, else the count
-            with the refetch beside it and its age in the tooltip), the
-            reference canvases' chip, and the sort on the right. */}
+            with the refetch beside it and its age in the tooltip), and the
+            sort on the right. */}
         {listing && (cold ? coldShown : canvases !== null) && (
           <div className="canvases-caption">
             <p
@@ -1060,11 +1060,6 @@ export default function Canvases() {
                 </>
               )}
             </p>
-            <MirrorChip
-              mirror={referenceMirror.mirror}
-              starting={referenceMirror.starting}
-              onRun={() => void referenceMirror.run()}
-            />
             <label className="canvases-sort">
               Sort:
               <select
@@ -1128,6 +1123,17 @@ export default function Canvases() {
                 onToggleFavourite={() => void onToggleFavourite(canvas)}
               />
             ))}
+          </div>
+        )}
+        {/* The reference canvases' chip, under everything: a footnote to the
+            page, not part of the grid's caption. */}
+        {listing && (cold ? coldShown : canvases !== null) && (
+          <div className="canvases-foot">
+            <MirrorChip
+              mirror={referenceMirror.mirror}
+              starting={referenceMirror.starting}
+              onRun={() => void referenceMirror.run()}
+            />
           </div>
         )}
       </div>

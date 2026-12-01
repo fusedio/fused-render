@@ -16,32 +16,44 @@ describe("QueuedStrip", () => {
   test("renders nothing with no lines", () => {
     expect(render({})).toBe("");
   });
-  test("every line is its own row with the send-now affordance while running", () => {
+  test("every line is its own row; send now is on the first row only, while running", () => {
+    // `onSendNow` takes no id: it sends the head of the queue.
     const out = render({ lines: [{ id: "a", text: "again", local: true }, { id: "b", text: "again", local: true }] });
     expect(out.match(/c-queue-row/g)).toHaveLength(2);
-    expect(out.match(/Ctrl\+X to send now/g)).toHaveLength(2);
+    expect(out.match(/<\/kbd> send now</g)).toHaveLength(1);
+    expect(out.indexOf("</kbd> send now")).toBeLessThan(out.indexOf("c-queue-row", out.indexOf("c-queue-row") + 1));
     expect(out).not.toContain(">edit<");
   });
+  test("the meta comes BEFORE the dashed bubble: Queued, send now, edit, then the words", () => {
+    const out = render({ lines: [{ id: "a", text: "the words", pending: "queued" }] });
+    const at = (needle: string) => out.indexOf(needle);
+    const sendNow = "</kbd> send now";
+    expect(at("Queued<")).toBeGreaterThan(-1);
+    expect(at("Queued<")).toBeLessThan(at(sendNow));
+    expect(at(sendNow)).toBeLessThan(at(">edit<"));
+    expect(at(">edit<")).toBeLessThan(at("c-queue-text"));
+    expect(out).toContain("c-queue-meta");
+  });
   test("no send-now when nothing is running", () => {
-    expect(render({ running: false, lines: [{ id: "a", text: "x", local: true }] })).not.toContain("Ctrl+X");
+    expect(render({ running: false, lines: [{ id: "a", text: "x", local: true }] })).not.toContain("</kbd> send now");
   });
   test("an outbox line can be pulled back; a held one says what it waits for", () => {
     const out = render({ lines: [{ id: "a", text: "x", pending: "queued" }, { id: "b", text: "y", pending: "held" }] });
     expect(out.match(/>edit</g)).toHaveLength(2);
-    expect(out).toContain("(queued until this turn is done)");
+    expect(out).toContain("queued until this turn is done");
   });
   test("a line still on its way to the run is listed with nothing to press", () => {
     // Not the page's to pull back, not yet the run's to be sent ahead of.
     const out = render({ lines: [{ id: "a", text: "on its way", pending: "sending" }] });
     expect(out).toContain("on its way");
-    expect(out).not.toContain("Ctrl+X");
+    expect(out).not.toContain("</kbd> send now");
     expect(out).not.toContain(">edit<");
   });
   test("a compact tile lists the lines with no actions", () => {
     const out = render({ compact: true, lines: [{ id: "a", text: "x", pending: "queued" }] });
     expect(out).toContain("c-queue-compact");
     expect(out).toContain("c-queue-row");
-    expect(out).not.toContain("Ctrl+X");
+    expect(out).not.toContain("</kbd> send now");
     expect(out).not.toContain(">edit<");
   });
 
