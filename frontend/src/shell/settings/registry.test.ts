@@ -8,6 +8,7 @@ import {
   searchableSettings,
   legacyTabTarget,
   resolveGroup,
+  parentOff,
   sectionsOf,
   unavailableReason,
   visibleGroups,
@@ -234,6 +235,26 @@ describe("visibility", () => {
     expect(sectionsOf(visibleSettings(tabsOn), "features")[0].entries.map((e) => e.id)).toEqual(["rail-extras", "workspace-tabs", "rail-section-cap", "experts"]);
     // Without the capability the Chromium row is simply missing.
     expect(sectionsOf(visibleSettings(ctx()), "features").map((s) => s.section)).toEqual(["Other"]);
+    // The S3 index flag is drawn after Expert bots, only while Fused Workbench is on.
+    const workbench = ctx({}, { canvases: { enabled: true } } as unknown as Partial<Prefs>);
+    expect(sectionsOf(visibleSettings(workbench), "features")[0].entries.map((e) => e.id)).toEqual(["rail-extras", "workspace-tabs", "experts", "s3-index"]);
+  });
+
+  test("the S3 index flag waits for Fused Workbench, and search finds it either way", () => {
+    const row = SETTINGS.find((s) => s.id === "s3-index")!;
+    expect(row.label).toBe("Fused Workbench S3 index");
+    expect(row.description).toBe("Browse and search the S3 buckets indexed for your Fused account, and let Claude and bots read them.");
+    expect(row.group).toBe("features");
+    expect(row.needs).toBe("fused");
+    expect(parentOff(row, ctx().prefs)).toBe("Enable Fused Workbench");
+    expect(visibleSettings(ctx()).map((s) => s.id)).not.toContain("s3-index");
+    const on = ctx({}, { canvases: { enabled: true } } as unknown as Partial<Prefs>);
+    expect(parentOff(row, on.prefs)).toBeNull();
+    expect(searchSettings(searchableSettings(ctx()), "s3 bucket").map((e) => e.id)).toContain("s3-index");
+    // The Default environment row names S3 only through its control, while the index is on.
+    const def = SETTINGS.find((s) => s.id === "workbench-default")!;
+    expect(def.description).not.toMatch(/s3/i);
+    expect(def.keywords).not.toMatch(/s3/i);
   });
 });
 
@@ -356,7 +377,7 @@ describe("device capability gates", () => {
     const tags: Record<DeviceFeature, string[]> = {
       index: ["indexing", "ranked-search", "low-impact", "skipped-folders", "rebuild-index", "index-query"],
       hf: ["huggingface"],
-      fused: ["workbench-prod", "workbench-custom", "workbench-unstable", "workbench-staging", "workbench-default", "canvases", "canvases-embed-proxy", "share-sheet"],
+      fused: ["workbench-prod", "workbench-custom", "workbench-unstable", "workbench-staging", "workbench-default", "canvases", "canvases-embed-proxy", "share-sheet", "s3-index"],
       update: ["auto-update"],
       native_windows: ["native-windows"],
       terminal: ["notify-terminal"],

@@ -23,6 +23,7 @@ import {
   putChatAutofoldEnabled,
   putBreakoutEnabled,
   putExpertsEnabled,
+  putS3IndexEnabled,
   putTaskSummaryTitlesEnabled,
   putClaudeDefaultPermission,
   putClaudeStrictMcpEnabled,
@@ -36,6 +37,7 @@ import { publishAppSharingEnabled } from "@platform/lib/share-app-flag";
 import { publishLivePreviewsEnabled } from "@platform/lib/live-previews-flag";
 import { publishMonitorEnabled } from "@platform/lib/monitor-flag";
 import { publishExpertsEnabled } from "@platform/lib/experts-flag";
+import { publishS3IndexFlag } from "@platform/lib/s3-flag";
 import {
   publishDefaultPermission,
   publishProjectQueueEnabled,
@@ -93,6 +95,22 @@ export function ExpertsControl({ prefs, onChange }: PrefControlProps) {
       checked={prefs.experts?.enabled === true}
       put={putExpertsEnabled}
       after={(next) => publishExpertsEnabled(next.experts?.enabled === true)}
+      onChange={onChange}
+    />
+  );
+}
+
+// The S3 index (platform/lib/s3-flag.ts): the S3 page, tile and search,
+// "All S3", typed `s3://` addresses, chat links and the agents' S3 tools.
+// Published so an open page shows or drops them at once; turning it on also
+// starts the bucket sync (shell/prefs.py put_prefs).
+export function S3IndexControl({ prefs, onChange }: PrefControlProps) {
+  return (
+    <PrefToggleRow
+      id="s3-index"
+      checked={prefs.s3_index?.enabled === true}
+      put={putS3IndexEnabled}
+      after={(next) => publishS3IndexFlag(next.s3_index?.enabled === true)}
       onChange={onChange}
     />
   );

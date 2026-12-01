@@ -21,7 +21,7 @@ import { formatMtimeFull, formatSize, timeAgo } from "@platform/lib/format";
 import { useDocumentTitle } from "@platform/lib/hooks";
 import { navigate, navigateUrl, spaLinkProps } from "@platform/lib/router";
 import { notify } from "@platform/lib/notifications";
-import { useCanvasesFlag } from "@platform/lib/canvases-flag";
+import { useS3IndexFlag } from "@platform/lib/s3-flag";
 import { getPrefsShared, onPrefsWrittenElsewhere } from "@platform/lib/api";
 import { REMOTE_HOME, RemoteApiError, type RemoteBucket, type RemoteBucketsResult } from "@platform/lib/remote";
 import { remoteSync, type RemoteSyncKind } from "@platform/lib/remote-sync";
@@ -271,7 +271,7 @@ function SearchResults({
 // -- the page -----------------------------------------------------------------
 
 function S3HomeBody() {
-  const on = useCanvasesFlag();
+  const on = useS3IndexFlag();
   const envChoice = useEnvChoice();
   const { data, error, retry } = useS3Buckets();
   const [busy, setBusy] = useState(false);

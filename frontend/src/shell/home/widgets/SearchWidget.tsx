@@ -4,7 +4,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { useIndexStatus } from "@platform/lib/index-status";
-import { useCanvasesFlag } from "@platform/lib/canvases-flag";
+import { useS3IndexFlag } from "@platform/lib/s3-flag";
 import { FilesSearch } from "@apps/explorer/FilesHome";
 import type { WidgetSize } from "../layout";
 import { replaceSearch } from "@platform/lib/router";
@@ -58,8 +58,8 @@ export function useSearchHost(home: string): SearchHost {
 export function SearchWidget({ edit, size }: { edit: boolean; size: WidgetSize }) {
   const host = useContext(SearchHostContext);
   const setSearching = host?.setSearching;
-  // FilesSearch's "All S3" rides the same switch; the stand-in mirrors it.
-  const s3 = useCanvasesFlag();
+  // FilesSearch's "All S3" rides the S3 index flag; the stand-in mirrors it.
+  const s3 = useS3IndexFlag();
   // A box that goes away mid-query must not leave Home stuck in takeover.
   useEffect(() => () => setSearching?.(false), [setSearching]);
   if (edit || !host) {

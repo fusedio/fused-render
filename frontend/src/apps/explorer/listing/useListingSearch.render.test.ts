@@ -88,6 +88,7 @@ const freshness = await import("@platform/lib/index-freshness");
 const { publishRankedSearchEnabled } = await import("@apps/explorer/lib/ranked-search-pref");
 // Same process-global cache shape, pinned per test for the same reason.
 const { publishCanvasesFlag } = await import("@platform/lib/canvases-flag");
+const { publishS3IndexFlag } = await import("@platform/lib/s3-flag");
 
 function answer(over: Partial<IndexRankResult> = {}): IndexRankResult {
   return {
@@ -115,6 +116,7 @@ beforeEach(() => {
   prefsRanked = true;
   publishRankedSearchEnabled(true);
   publishCanvasesFlag(false);
+  publishS3IndexFlag(false);
   freshness.resetFsMutations();
   clock.install();
 });
@@ -163,14 +165,28 @@ describe("the MIN_QUERY_CHARS gate", () => {
 describe("an S3 address in the box (platform/lib/remote.ts)", () => {
   const ADDR = "s3://fused-asset/data/";
 
-  test("Canvases on: a location, not a search — no request, and the folder rows answer nothing", async () => {
+  test("S3 index on: a location, not a search — no request, and the folder rows answer nothing", async () => {
     publishCanvasesFlag(true);
+    publishS3IndexFlag(true);
     try {
       const box = await search(ADDR);
       expect(rankCalls).toHaveLength(0);
       expect(box.current().searching).toBe(false);
       // Enter from the page body must not open row 0 of the current folder.
       expect(box.current().rowsAnswerQuery).toBe(false);
+      box.unmount();
+    } finally {
+      publishCanvasesFlag(false);
+      publishS3IndexFlag(false);
+    }
+  });
+
+  test("Workbench on, S3 index flag off: an ordinary query", async () => {
+    publishCanvasesFlag(true);
+    try {
+      const box = await search(ADDR);
+      expect(rankCalls).toHaveLength(1);
+      expect(box.current().searching).toBe(true);
       box.unmount();
     } finally {
       publishCanvasesFlag(false);

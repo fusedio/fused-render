@@ -8,7 +8,7 @@ invoked.
 
 Rules pinned here: the tools appear only when the run was given
 `FUSED_RENDER_S3_ORIGIN`, which agent.py stamps only with a server origin AND
-the Canvases flag on; both are pre-allowed for Claude together with a Read rule
+the S3 index on (Fused Workbench and its S3 index flag); both are pre-allowed for Claude together with a Read rule
 on the remote cache root; a range is inline only as small UTF-8, otherwise a
 file under the stamped scratch folder; a whole object over the limit is refused
 without `allow_large`; with the flag off the spawn is unchanged.
@@ -390,10 +390,12 @@ def agent(tmp_path, monkeypatch):
     return mod
 
 
-def _canvases(on: bool):
+def _canvases(on: bool, s3_index: bool | None = None):
+    """Fused Workbench `on`, and its S3 index flag `s3_index` (default: the
+    same): the S3 tools need both."""
     path = os.path.join(os.environ["FUSED_RENDER_HOME_DIR"], "prefs.json")
     with open(path, "w", encoding="utf-8") as fh:
-        json.dump({"canvases_enabled": on}, fh)
+        json.dump({"canvases_enabled": on, "s3_index_enabled": on if s3_index is None else s3_index}, fh)
 
 
 def _folder(tmp_path, name):
@@ -437,6 +439,20 @@ def test_claude_spawn_with_the_flag_on_differs_only_by_the_s3_pieces(
     note = agent._s3_note("", "")
     assert note and note in prompt_on and prompt_on.replace(note, "") == prompt_off
     assert "fused_asset" not in note and "never curl" in note
+
+
+def test_claude_spawn_with_workbench_on_but_the_s3_index_off_has_no_s3_tools(
+        agent, tmp_path, monkeypatch):
+    """The S3 index is its own experimental flag: Fused Workbench alone stamps
+    nothing, pre-allows nothing and says nothing about S3."""
+    _canvases(True, s3_index=False)
+    _cmd, _rd, env, allowed, prompt = _claude(agent, monkeypatch, tmp_path, "f")
+    assert "FUSED_RENDER_S3_ORIGIN" not in env
+    assert not [a for a in allowed if "s3_" in a or "cache/remote" in a]
+    assert "s3_search" not in prompt and "s3_read" not in prompt
+    _canvases(False, s3_index=True)
+    _cmd, _rd, env, _allowed, _prompt = _claude(agent, monkeypatch, tmp_path, "f")
+    assert "FUSED_RENDER_S3_ORIGIN" not in env
 
 
 def test_claude_spawn_without_an_origin_has_no_s3_tools(agent, tmp_path, monkeypatch):
@@ -680,7 +696,7 @@ def test_a_range_through_the_real_route(tmp_path, monkeypatch):
     data = UNICODE + PARQUET
     cached = tmp_path / "cached.bin"
     cached.write_bytes(data)
-    monkeypatch.setattr(prefs, "canvases_enabled", lambda: True)
+    monkeypatch.setattr(prefs, "s3_index_enabled", lambda: True)
     monkeypatch.setattr(remote_fetch, "cached_copy", lambda bucket, key: (
         str(cached), remote_access.ObjectInfo(size=len(data), mtime=None, etag="e9")))
     app = FastAPI()

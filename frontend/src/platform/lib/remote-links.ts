@@ -13,6 +13,7 @@
 // the LONGEST one the index confirms. Nothing is ever cut anywhere else.
 import { remoteExists, REMOTE_EXISTS_MAX, canonicalRemoteUrl, type RemoteExistsAnswer } from "./remote";
 import { navigate, viewUrlForFsPath } from "./router";
+import { s3IndexEnabledNow } from "./s3-flag";
 
 /** The attribute a confirmed link carries: the address it opens. */
 export const REMOTE_LINK_ATTR = "data-s3";
@@ -170,8 +171,12 @@ export function remoteChecker(
   return check;
 }
 
-/** The app-wide check, shared by every chat surface. */
-export const remoteLinkHit: RemoteCheck = remoteChecker((urls) => remoteExists(urls).then((r) => r.results ?? {}));
+const remoteLinkCheck: RemoteCheck = remoteChecker((urls) => remoteExists(urls).then((r) => r.results ?? {}));
+
+/** The app-wide check, shared by every chat surface. Nothing is asked, and
+ *  nothing links, while the S3 index is off (platform/lib/s3-flag.ts) —
+ *  checked before the cache, so a positive kept from before does not link. */
+export const remoteLinkHit: RemoteCheck = (url) => (s3IndexEnabledNow() ? remoteLinkCheck(url) : Promise.resolve(null));
 
 /** The explorer page an address opens at, as an href (always the full view). */
 export function remoteLinkHref(url: string): string {

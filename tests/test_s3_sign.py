@@ -71,7 +71,7 @@ def _app(monkeypatch, *, enabled=True, record=None):
     from fused_render.server.routers import remote as remote_router
     from fused_render.shell import prefs
 
-    monkeypatch.setattr(prefs, "canvases_enabled", lambda: enabled)
+    monkeypatch.setattr(prefs, "s3_index_enabled", lambda: enabled)
     app = FastAPI()
 
     if record is not None:
@@ -157,7 +157,7 @@ def served(monkeypatch):
     state = {"enabled": True}
     from fused_render.shell import prefs
 
-    monkeypatch.setattr(prefs, "canvases_enabled", lambda: state["enabled"])
+    monkeypatch.setattr(prefs, "s3_index_enabled", lambda: state["enabled"])
     from fused_render.server.routers import remote as remote_router
 
     app = FastAPI()
@@ -353,7 +353,7 @@ def test_remote_stat_reports_templates(monkeypatch):
     from fused_render.server.routers import remote as remote_router
     from fused_render.shell import prefs
 
-    monkeypatch.setattr(prefs, "canvases_enabled", lambda: True)
+    monkeypatch.setattr(prefs, "s3_index_enabled", lambda: True)
     monkeypatch.setattr(remote_router, "_index_answer", lambda name, arg: None)
     monkeypatch.setattr(remote_access, "head", lambda b, k: remote_access.ObjectInfo(
         size=123, mtime=None, etag="e"))
@@ -373,7 +373,7 @@ def test_a_streaming_gate_runs_on_the_signed_url(tmp_path, monkeypatch):
     from fused_render.server.routers import fs_read
     from fused_render.shell import prefs
 
-    monkeypatch.setattr(prefs, "canvases_enabled", lambda: True)
+    monkeypatch.setattr(prefs, "s3_index_enabled", lambda: True)
     monkeypatch.setattr(server_templates, "USER_TEMPLATES_DIR", str(tmp_path))
     monkeypatch.setattr(server_templates, "USER_REGISTRY", str(tmp_path / "registry.json"))
     monkeypatch.setattr(server_templates, "_CONDITIONS_CACHE", {})
@@ -391,5 +391,5 @@ def test_a_streaming_gate_runs_on_the_signed_url(tmp_path, monkeypatch):
     c = TestClient(app)
     assert c.get("/api/fs/conditions", params={"path": OBJ}).json() == {"path": OBJ, "conditions": {"streams": True}}
     assert c.get("/api/fs/conditions", params={"path": "s3://other-bucket/x.parquet"}).status_code == 400
-    monkeypatch.setattr(prefs, "canvases_enabled", lambda: False)
+    monkeypatch.setattr(prefs, "s3_index_enabled", lambda: False)
     assert c.get("/api/fs/conditions", params={"path": "s3://fused-asset/y.parquet"}).status_code == 403

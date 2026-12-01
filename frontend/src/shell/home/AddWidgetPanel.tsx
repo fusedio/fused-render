@@ -33,9 +33,10 @@ import {
 import { createPortal } from "react-dom";
 import { useBookmarksVersion } from "@platform/lib/hooks";
 import { useCanvasesFeature } from "@apps/canvases/feature-flag";
+import { useS3IndexFlag } from "@platform/lib/s3-flag";
 import { isTopmost, popModal, pushModal } from "@platform/ui/modal/esc-stack";
 import { isFolder, loadBookmarks, type BookmarkFolder, type BookmarkItem } from "@platform/lib/bookmarks";
-import { CANVASES_SOURCES, CELL, GRID_COLS, MAX_WIDGETS, SOURCES, type TileTarget, type Widget, type WidgetSource } from "./layout";
+import { CELL, GRID_COLS, MAX_WIDGETS, SOURCES, sourceOffered, type TileTarget, type Widget, type WidgetSource } from "./layout";
 import { freeSpaceNote, galleryEntries, previewPx, previewScale, type GalleryEntry } from "./gallery";
 import { WidgetBody } from "./Widget";
 import type { HomeLayoutApi } from "./useHomeLayout";
@@ -109,12 +110,13 @@ export function AddWidgetPanel({
     return only.length === 1 && !only[0].disabled ? only[0] : null;
   });
   const canvasesOn = useCanvasesFeature();
+  const s3On = useS3IndexFlag();
   const entries = useMemo(
     () =>
       galleryEntries(api.layout, target, target ? (initialSource ?? "folder") : undefined, at).filter(
-        (e) => canvasesOn || !CANVASES_SOURCES.has(e.source),
+        (e) => sourceOffered(e.source, { canvases: canvasesOn, s3: s3On }),
       ),
-    [api.layout, target, initialSource, at, canvasesOn],
+    [api.layout, target, initialSource, at, canvasesOn, s3On],
   );
   const sections = useMemo(() => {
     const out: { source: WidgetSource; entries: GalleryEntry[] }[] = [];

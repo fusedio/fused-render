@@ -38,6 +38,7 @@ import {
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { Button } from "@platform/shadcn/ui/button";
 import { RowSwitch, SettingRow, SettingSelect, usePrefWrite, type PrefControlProps } from "./SettingRow";
+import { s3IndexOn, settingById } from "./registry";
 
 const FUSED_LOGIN_POLL_MS = 1500;
 
@@ -512,16 +513,23 @@ export const WorkbenchStagingControl = (props: PrefControlProps) => <WorkbenchEn
 // with two or more environments on (`hasEnvChoice`), from the page's prefs,
 // which the switches above update with each write's answer — so it comes and
 // goes as they are toggled. Open S3 pages follow the write through the prefs
-// broadcast (shell/home/data.ts `useS3Buckets`).
+// broadcast (shell/home/data.ts `useS3Buckets`). Its wording names S3 only
+// while the S3 index is on (`s3IndexOn`).
 export function WorkbenchDefaultControl({ prefs, onChange }: PrefControlProps) {
   const { busy, error, run } = usePrefWrite(onChange);
   const wb = prefs.workbench;
   const pinned = wb?.locked === true;
   const options = (wb?.enabled ?? []).filter(isWorkbenchEnv).map((e) => ({ key: e, label: ENV_NAMES[e].tag }));
+  // S3 is named only while the S3 index is on: off, the feature does not exist.
+  const s3 = s3IndexOn(prefs);
+  const base = settingById("workbench-default")!;
   return (
     <SettingRow
       id="workbench-default"
-      status="Where the canvas list starts, and what the fused command line, sharing and S3 buckets use."
+      entry={s3 ? { ...base, description: base.description.replace(", and sharing uploads to.", ", sharing uploads to, and S3 lists buckets from.") } : undefined}
+      status={s3
+        ? "Where the canvas list starts, and what the fused command line, sharing and S3 buckets use."
+        : "Where the canvas list starts, and what the fused command line and sharing use."}
       control={
         <span title={pinned ? "Pinned by FUSED_RENDER_WORKBENCH_ENV" : undefined} className="inline-flex">
           <SettingSelect

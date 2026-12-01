@@ -2605,6 +2605,26 @@ states happen.
 """
 
 
+#: The S3 lines of `_CLONE_CLAUDE_MD` (its skills-table row and the paragraph
+#: under the table), dropped from a seeded CLAUDE.md while the S3 index is off
+#: (`prefs.s3_index_enabled`): the session has no S3 tools then.
+_CLONE_S3_ROW = ("| `workbench:s3-files` | finding or reading S3 files available through "
+                 "fused-render — before the first `s3_search` or `s3_read` call |\n")
+_CLONE_S3_PARA = _CLONE_CLAUDE_MD[_CLONE_CLAUDE_MD.index("The `s3_search` and `s3_read` tools"):
+                                  _CLONE_CLAUDE_MD.index("`workbench:` is the correct prefix.")]
+
+
+def _clone_claude_md(name: str) -> str:
+    """`_CLONE_CLAUDE_MD` for the clone `name`, without its S3 lines while
+    the S3 index is off."""
+    from fused_render.shell import prefs
+
+    text = _CLONE_CLAUDE_MD.format(name=name)
+    if not prefs.s3_index_enabled():
+        text = text.replace(_CLONE_S3_ROW, "").replace(_CLONE_S3_PARA, "")
+    return text
+
+
 def _no_backup_error(root: str) -> str:
     return (f"could not create the backup folder under {root}; nothing was changed. "
             "Free disk space or fix its permissions, then pull again")
@@ -2625,7 +2645,7 @@ def _seed_clone_claude_files(target: str, name: str) -> None:
         return
     try:
         with open(os.path.join(target, "CLAUDE.md"), "w", encoding="utf-8") as f:
-            f.write(_CLONE_CLAUDE_MD.format(name=name))
+            f.write(_clone_claude_md(name))
         with open(os.path.join(target, ".fusedignore"), "a+", encoding="utf-8",
                   errors="replace") as f:
             f.seek(0)

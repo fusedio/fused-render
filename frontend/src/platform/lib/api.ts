@@ -1640,6 +1640,11 @@ export interface Prefs {
   // Experts (`experts_enabled`, shell/prefs.py; docs/experts.md).
   // Experimental, off by default. Optional like `breakout`: absent reads as off.
   experts?: { enabled: boolean };
+  // The "Fused Workbench S3 index" experimental flag AS STORED
+  // (`s3_index_enabled`, shell/prefs.py; off by default). The S3 feature
+  // also needs `canvases.enabled` (platform/lib/s3-flag.ts). Optional: absent
+  // (older server) reads as off.
+  s3_index?: { enabled: boolean };
   // The slow in-canvas screenshot fallback on a Mac
   // (`canvas_shot_slow_fallback_enabled`, shell/prefs.py; off by default).
   // Optional: absent (older server) reads as off.
@@ -2248,6 +2253,10 @@ export function putBreakoutEnabled(enabled: boolean): Promise<Prefs> {
 
 export function putExpertsEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { experts_enabled: enabled });
+}
+
+export function putS3IndexEnabled(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { s3_index_enabled: enabled });
 }
 
 export function putCanvasShotSlowFallbackEnabled(enabled: boolean): Promise<Prefs> {

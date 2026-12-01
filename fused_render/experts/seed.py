@@ -1,7 +1,8 @@
 """The shipped experts (`shipped/<key>/`: `expert.json`, `subject.md` and `skills/*.md`).
 
 Each is installed once, while Experts and Canvases are both on: their subjects are canvases and the bucket the
-S3 tools read, which the Canvases switch gates. `<root>/.state/seeded.json` lists the keys installed, so one the
+S3 tools read, which the Canvases switch gates; one whose manifest says `"needs": "s3_index"` (Data) waits for
+the S3 index flag too (`prefs.s3_index_enabled`). `<root>/.state/seeded.json` lists the keys installed, so one the
 user deletes stays deleted and one shipped later is still installed; one whose name the user already gave an
 expert of their own is marked done and not installed. Its skills are the files in `skills/` (`# Title`, then a
 `trigger:` line) turned into Claude Code skills whose description is the title and the trigger words. `"folder":
@@ -35,6 +36,8 @@ def seed() -> None:
     done = hm.read_json(marker, [])
     for key in sorted(set(os.listdir(SHIPPED)) - set(done)):
         man = hm.read_json(os.path.join(SHIPPED, key, "expert.json"), {})
+        if man.get("needs") == "s3_index" and not prefs.s3_index_enabled():
+            continue  # its subject is the S3 tools: not marked, so installed once the S3 index is on
         done.append(key)
         if store.find(man["name"]):  # the user has one by that name: theirs stands
             hm.write_json(marker, done)

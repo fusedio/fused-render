@@ -154,6 +154,13 @@ const claudeMissing = ({ claudeConfig }: SettingsContext) => !claudeConfig;
  *  page's environment name a link to it). */
 export const hasEnvChoice = (prefs: Prefs): boolean => (prefs.workbench?.enabled ?? []).length >= 2;
 
+/** The S3 index is on: Fused Workbench and its "S3 index" experimental flag
+ *  (shell/prefs.py `s3_index_enabled`). */
+export const s3IndexOn = (prefs: Prefs): boolean => prefs.canvases?.enabled === true && prefs.s3_index?.enabled === true;
+
+/** The "Fused Workbench S3 index" row, for a page that says it is off. */
+export const S3_INDEX_PREFS_URL = "/preferences?tab=features&s=s3-index";
+
 /** The Default environment row, for a page that names the default. */
 export const DEFAULT_ENV_PREFS_URL = "/preferences?tab=integrations&s=workbench-default";
 
@@ -541,6 +548,21 @@ const ENTRIES = [
     description: "A kind of bot on the Bots page that knows one subject and keeps its own memory and skills. Tasks get its guidance, send it notes, and can open a breakout with it. Once a day it updates its memory from what they did.",
     keywords: "expert bot memory skills breakout notes update learn",
   },
+  // THE S3 INDEX (owner, 2026-12-01: "just a flag to enable and hide this
+  // feature"): the S3 page, tile and search, "All S3", typed `s3://`
+  // addresses, chat links to S3, and the agents' S3 tools
+  // (platform/lib/s3-flag.ts, shell/prefs.py `s3_index_enabled`). It means
+  // something only with Fused Workbench on, so it waits for that switch.
+  {
+    id: "s3-index",
+    needs: "fused",
+    group: "features",
+    section: "Other",
+    label: "Fused Workbench S3 index",
+    description: "Browse and search the S3 buckets indexed for your Fused account, and let Claude and bots read them.",
+    keywords: "s3 bucket buckets index aws files browse search fused workbench remote cloud storage claude bots tools",
+    parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },
+  },
   {
     id: "monitor",
     group: "general",
@@ -677,8 +699,10 @@ const ENTRIES = [
     group: "integrations",
     section: "Fused Workbench",
     label: "Default environment",
-    description: "The environment the canvas list starts in, the fused command line uses outside a canvas, sharing uploads to, and S3 lists buckets from. Each canvas keeps its own environment.",
-    keywords: "default environment env fused workbench canvases catalog share s3 buckets cli command line",
+    // The S3 clause is added by its row (settings/accounts.tsx) only while
+    // the S3 index is on.
+    description: "The environment the canvas list starts in, the fused command line uses outside a canvas, and sharing uploads to. Each canvas keeps its own environment.",
+    keywords: "default environment env fused workbench canvases catalog share cli command line",
     available: ({ prefs }) => hasEnvChoice(prefs),
     parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },
   },

@@ -19,6 +19,7 @@ import { act, clearScrollSeq, errMsg, eventsOf, getState, jumpTo, markSeen, open
 import { END_GAP, clearSearchHighlight, gapOf, evBox, highlightSearch, pinToEnd, restoreAnchor, copyCsv, tableToCsv, topVisible, updateToBottom, type Anchor } from "./threadDom";
 import { approvalParts } from "@platform/lib/approvalParts";
 import { activateRemoteLink } from "@platform/lib/remote-links";
+import { useS3IndexFlag } from "@platform/lib/s3-flag";
 import { GateCard } from "@platform/ui/GateCard";
 import { linkifyPaths } from "@apps/claude/ui/linkifyPaths";
 
@@ -46,13 +47,15 @@ const ACTABLE = new Set(["user", "thought", "done"]);
 function HtmlMsg({ className, title, seq, html }: { className: string; title: string; seq?: number; html: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const links = className.split(" ").includes("md");
+  // Only while the S3 index is on: off, no `/api/remote/exists` at all.
+  const s3 = useS3IndexFlag();
   useEffect(() => {
     const root = ref.current;
-    if (!links || !root || !/s3:\/\//i.test(html)) return;
+    if (!links || !s3 || !root || !/s3:\/\//i.test(html)) return;
     let stale = false;
     void linkifyPaths(root, { local: false, live: () => !stale && ref.current === root });
     return () => { stale = true; };
-  }, [html, links]);
+  }, [html, links, s3]);
   return <div ref={ref} className={className} title={title} data-seq={seq} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 

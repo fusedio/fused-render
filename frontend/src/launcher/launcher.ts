@@ -194,7 +194,7 @@ function emptyCopy(text: string): { line: string; tip: string } {
   const line = text ? `No app, bot or file matches “${text}”` : "Nothing opened yet";
   let tip = "";
   if (!text) tip = "Type to search every app in your workspace, your bots, and the files and folders in your home"
-    + " (and your indexed S3 buckets, with Canvases on).";
+    + " (and your indexed S3 buckets, with the Fused Workbench S3 index on).";
   else if (state.filesReason === "scanning") tip = "The file index is still scanning — files appear once it has covered your home folder.";
   else if (state.filesReason) tip = "Files are searched from the index; your home folder is not indexed yet (Preferences → Index).";
   return { line, tip };

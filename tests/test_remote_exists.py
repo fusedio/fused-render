@@ -56,7 +56,7 @@ def stores(tmp_path, monkeypatch):
     (dev / "manifest.json").write_text(json.dumps({"indexes": rows}))
     monkeypatch.setenv(remote_buckets.ENV_DEV, str(dev))
     monkeypatch.setattr(remote_buckets, "_cache", None)
-    monkeypatch.setattr(prefs, "canvases_enabled", lambda: True)
+    monkeypatch.setattr(prefs, "s3_index_enabled", lambda: True)
     remote_buckets.sync_pass()
     assert all(remote_index.open_store(ix) for ix in remote_buckets.indexes())
 
@@ -143,10 +143,10 @@ def test_route_off_or_signed_out_is_does_not_exist(stores, monkeypatch):
     from fused_render.shell import prefs
 
     url = "s3://demo-bucket/data/a.parquet"
-    monkeypatch.setattr(prefs, "canvases_enabled", lambda: False)
+    monkeypatch.setattr(prefs, "s3_index_enabled", lambda: False)
     r = _ask([url])
     assert r.status_code == 200 and r.json() == {"results": {url: {"exists": False, "is_dir": False}}}
-    monkeypatch.setattr(prefs, "canvases_enabled", lambda: True)
+    monkeypatch.setattr(prefs, "s3_index_enabled", lambda: True)
     monkeypatch.setattr(remote_buckets, "gateway", lambda: None)
     assert _ask([url]).json()["results"][url]["exists"] is False
 

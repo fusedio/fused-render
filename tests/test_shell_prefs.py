@@ -1720,6 +1720,51 @@ def test_rail_extras_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch
     assert prefs_mod.rail_extras_enabled() is False
 
 
+def test_s3_index_flag_defaults_off_toggles_and_needs_workbench(tmp_path, monkeypatch):
+    """The "Fused Workbench S3 index" experimental flag: same opt-in idiom
+    (only a stored `true` is on), GET reports it as stored, and the gate
+    (`s3_index_enabled`) is it AND Fused Workbench. Turning on the second of
+    the two starts the bucket sync; turning one on while the other is off
+    starts nothing. The prefs router alone, on a bare app (no built shell)."""
+    from fastapi import FastAPI
+    from fused_render import remote_index
+
+    home = tmp_path / "home"
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(home))
+    app = FastAPI()
+    app.include_router(prefs_mod.router)
+    client = TestClient(app)
+    started = []
+    monkeypatch.setattr(remote_index, "start_background",
+                        lambda reason: started.append(reason) or True)
+
+    assert client.get("/api/prefs").json()["s3_index"] == {"enabled": False}
+    assert prefs_mod.s3_index_enabled() is False
+    body = client.put("/api/prefs", json={"s3_index_enabled": True}, headers=FUSED).json()
+    assert body["s3_index"]["enabled"] is True
+    stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
+    assert stored["s3_index_enabled"] is True
+    assert prefs_mod.s3_index_flag() is True
+    # Workbench is still off: the feature is too, and nothing started.
+    assert prefs_mod.s3_index_enabled() is False and started == []
+    assert "Fused Workbench" in prefs_mod.s3_index_disabled_message()
+    client.put("/api/prefs", json={"canvases_enabled": True}, headers=FUSED)
+    assert prefs_mod.s3_index_enabled() is True and started == ["s3-index-enabled"]
+    client.put("/api/prefs", json={"s3_index_enabled": False}, headers=FUSED)
+    assert prefs_mod.s3_index_enabled() is False and len(started) == 1
+    assert "S3 index" in prefs_mod.s3_index_disabled_message()
+    client.put("/api/prefs", json={"s3_index_enabled": True}, headers=FUSED)
+    assert prefs_mod.s3_index_enabled() is True and len(started) == 2
+    bad = client.put("/api/prefs", json={"s3_index_enabled": "yes"}, headers=FUSED)
+    assert bad.status_code == 400
+    assert "s3_index_enabled" in bad.json()["error"]
+    unknown = client.put("/api/prefs", json={"nope": 1}, headers=FUSED)
+    assert unknown.status_code == 400 and "'s3_index_enabled'" in unknown.json()["error"]
+    (home / "prefs.json").write_text(json.dumps({"canvases_enabled": True, "s3_index_enabled": 1}),
+                                     encoding="utf-8")
+    assert prefs_mod.s3_index_enabled() is False
+
+
 def test_left_rail_peek_is_off_for_everybody(tmp_path, monkeypatch):
     """Left sidebar preview is turned off and hidden (owner, 2026-11-30): a
     stored `true` — left from when it was a switch — is ignored, and the

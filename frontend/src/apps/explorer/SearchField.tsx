@@ -33,7 +33,7 @@ import {
 } from "react";
 import { navigate } from "@platform/lib/router";
 import { REMOTE_HOME, canonicalRemoteUrl, isRemoteHome } from "@platform/lib/remote";
-import { useCanvasesFlag } from "@platform/lib/canvases-flag";
+import { useS3IndexFlag } from "@platform/lib/s3-flag";
 import { basename, formatSize } from "@platform/lib/format";
 import { isMac } from "@platform/lib/platform";
 import { PathCrumbs } from "@apps/explorer/listing/path-crumbs";
@@ -237,7 +237,7 @@ export function SearchField({
   children,
 }: SearchFieldProps) {
   const crumbsPath = crumbsFsPath ?? fsPath;
-  const canvasesOn = useCanvasesFlag();
+  const s3On = useS3IndexFlag();
 
   // The field's own mode chip: whether the box holds a path-shaped, glob-free
   // query (real folder path, a bare tilde, a partial prefix of one — shape
@@ -736,11 +736,11 @@ export function SearchField({
             // An S3 address (s3://…, or an HTTPS link to an object) is a
             // location, not a search or a path to complete: Enter opens it
             // (platform/lib/remote.ts), ahead of every dropdown row. Only
-            // while the Canvases flag is on, like the home box and the
+            // while the S3 index flag is on, like the home box and the
             // search gate (useListingSearch): off, it is an ordinary query.
             if (e.key === "Enter") {
               // The bare `s3://` is the S3 home (every indexed bucket).
-              const remote = canvasesOn ? (isRemoteHome(query) ? REMOTE_HOME : canonicalRemoteUrl(query)) : null;
+              const remote = s3On ? (isRemoteHome(query) ? REMOTE_HOME : canonicalRemoteUrl(query)) : null;
               if (remote) {
                 e.preventDefault();
                 e.stopPropagation();

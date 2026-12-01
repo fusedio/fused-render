@@ -2859,22 +2859,23 @@ S3_TOOLS = ("s3_search", "s3_read")
 S3_CALL_CEILING = 180.0
 
 
-def _canvases_pref() -> bool:
-    """Whether the Canvases feature (the Fused integration) is on:
-    `canvases_enabled` stored True in `<home>/prefs.json`, the rule
-    `shell/prefs.py::canvases_enabled` keeps; a stdlib read for the same
-    reason as `_backend_enabled`."""
+def _s3_index_pref() -> bool:
+    """Whether the S3 bucket index is on: `canvases_enabled` (Fused
+    Workbench) AND `s3_index_enabled` (its experimental flag) both stored
+    True in `<home>/prefs.json`, the rule `shell/prefs.py::s3_index_enabled`
+    keeps; a stdlib read for the same reason as `_backend_enabled`."""
     try:
         with open(os.path.join(_home_dir(), "prefs.json"), encoding="utf-8") as fh:
             prefs = json.load(fh)
     except (OSError, ValueError):
         return False
-    return isinstance(prefs, dict) and prefs.get("canvases_enabled") is True
+    return (isinstance(prefs, dict) and prefs.get("canvases_enabled") is True
+            and prefs.get("s3_index_enabled") is True)
 
 
 def _s3_tools_supported() -> bool:
     """Whether this run gets the S3 tools (`s3_search`, `s3_read`): a
-    server origin to call AND the Canvases flag on, read at spawn — the
+    server origin to call AND the S3 index on, read at spawn — the
     server's `/api/remote*` routes answer 403 `disabled` without it. One
     predicate for the places that must agree: the origin stamped into
     mcp.json (the server's roster), the pre-allowance, the read grant on the
@@ -2884,7 +2885,7 @@ def _s3_tools_supported() -> bool:
     before these tools existed. Implies `_terminal_tools_supported` (both
     need the origin), so the backends' "hand over the MCP config" conditions
     need no S3 clause."""
-    return bool(_origin()) and _canvases_pref()
+    return bool(_origin()) and _s3_index_pref()
 
 
 def _s3_cache_root() -> str:

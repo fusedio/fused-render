@@ -1,6 +1,7 @@
 // The `canvases_enabled` preference (D427, shell/prefs.py) for code that may
-// not import apps/canvases (scripts/check-boundaries.mjs) — today the explorer
-// home search's "S3" group (apps/explorer/RemoteHitsGroup.tsx).
+// not import apps/canvases (scripts/check-boundaries.mjs) — today the Fused
+// Workbench half of the S3 index gate (platform/lib/s3-flag.ts, which every
+// S3 surface reads) and the S3 off card (apps/explorer/RemoteView.tsx).
 //
 // The same module-level cache + subscribe shape as apps/canvases/feature-flag.ts
 // and apps/explorer/lib/ranked-search-pref.ts: one read per page load (through
@@ -45,6 +46,11 @@ export function publishCanvasesFlag(next: boolean) {
   generation += 1;
   reading = Promise.resolve();
   set(next);
+}
+
+/** The flag right now — a plain read for code outside React. Off until read. */
+export function canvasesFlagNow(): boolean {
+  return enabled === true;
 }
 
 /** Subscribe. Off until the first read lands. */

@@ -1336,14 +1336,14 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
     # bucket is reached; remote_fetch.py owns the cache), and
     # `routers/remote_index.py` ranks over the one-off index of the public
     # account's bucket indexes (remote_index.py, sibling stores beside the main
-    # index). Every route gates on the canvases flag itself.
+    # index). Every route gates on the S3 index itself (prefs.s3_index_enabled).
     from fused_render.server.routers.remote import router as remote_router
     from fused_render.server.routers.remote_index import router as remote_index_router
 
     app.include_router(remote_router)
     app.include_router(remote_index_router)
 
-    # Fetch the bucket index when the canvases flag is already on at boot
+    # Fetch the bucket index when the S3 index is already on at boot
     # (turning it on later is prefs.put_prefs' side effect). A startup hook,
     # so lean apps and a TestClient that never enters the lifespan skip it;
     # it only starts a daemon thread, and never raises.
@@ -1353,7 +1353,7 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
             from fused_render import remote_index
             from fused_render.shell import prefs as _prefs
 
-            if _prefs.canvases_enabled():
+            if _prefs.s3_index_enabled():
                 remote_index.startup_check()
         except Exception:
             logger.exception("remote index startup check failed")
