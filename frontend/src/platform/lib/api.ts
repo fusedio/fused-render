@@ -423,6 +423,10 @@ export interface OnboardingState {
   // Third leg of the auto-show rule (shell/onboarding/state): a wizard that
   // has been opened is never auto-shown again. Optional: older server.
   opened_at?: number | null;
+  // Which first run this is — the Start screen's answer (server TRACKS).
+  // Null until it is answered; a state from before the question reads
+  // `local`. Optional: an older server does not send it (treated as local).
+  track?: OnboardingTrack | null;
   // Per-step progress (the meter): what each step last reported about itself,
   // overruled server-side where the truth is cheap to see. Optional: an older
   // server does not send it. Rules live in shell/onboarding/progress.ts.
@@ -432,6 +436,10 @@ export interface OnboardingState {
   newsletter?: OnboardingNewsletter;
   version: number;
 }
+
+/** `local`: apps and AI on this machine, ends on a first app. `workbench`:
+ *  the desktop editor for Fused Workbench, ends on a first canvas. */
+export type OnboardingTrack = "local" | "workbench";
 
 export interface OnboardingNewsletter {
   email: string | null;
@@ -492,6 +500,11 @@ export function getNewsletter(): Promise<OnboardingNewsletter & { suggested: str
     (400) or an unreachable provider (502); replies with the full snapshot. */
 export function subscribeNewsletter(email: string): Promise<OnboardingState> {
   return postJson<OnboardingState>("/api/onboarding/newsletter", { email });
+}
+
+/** The Start screen's answer. Replies with the whole snapshot. */
+export function setOnboardingTrack(track: OnboardingTrack): Promise<OnboardingState> {
+  return postJson<OnboardingState>("/api/onboarding/track", { track });
 }
 
 export function setOnboardingStage(

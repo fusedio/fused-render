@@ -44,11 +44,22 @@ candidate paths, git from git_tools' TTL-cached candidate walk (never the
 from claude_health's disk cache (never a spawn). So a grant made from the Home strip, or an app built without the
 wizard, moves the meter without the wizard being reopened.
 
+`track` is the fifth (2026-12-01): WHICH first run this is. The wizard's first
+screen asks one question — use the app on this machine, or as the desktop
+editor for Fused Workbench — and the answer picks the steps that follow, the
+stages the meter counts and what "done" means (`TRACK_STAGES`). `local` is the
+wizard as it always was and ends on a first app; `workbench` is Sign in →
+Claude Code → First canvas and ends on a canvas open in the editor. Nothing
+is detected: the track is only ever what the user picked (`POST
+/api/onboarding/track`). A state written before the question existed reads as
+`local`, which is the wizard those users saw (`_track`).
+
 `seed_for_existing_users` is the upgrade edge: "first time they open the app"
 means a NEW user, and an existing install upgrading into this build has no
-flag either. A workspace that already holds apps under <fused_dir>/local is
-the evidence someone has been here; stamp it completed once, before the shell
-ever asks.
+flag either. A workspace that already holds apps under <fused_dir>/local —
+or canvas clones under <fused_dir>/canvas, for someone who only ever used
+Workbench — is the evidence someone has been here; stamp it completed once,
+before the shell ever asks.
 """
 
 from __future__ import annotations
@@ -76,7 +87,11 @@ router = APIRouter()
 #: Bumping this does NOT re-show the wizard today (a dismissed/completed user
 #: stays quiet); it is recorded so a later build CAN key a one-time re-show on
 #: it without guessing which wizard the stored flag was about.
-VERSION = 1
+#:
+#: 2 = the two-track wizard. The number is also how a state from before the
+#: tracks is told from a fresh one (`_track`): a stored 1 (or a state with no
+#: version at all) was written by the single wizard, which was the local one.
+VERSION = 2
 
 _KEY = "onboarding"
 
@@ -86,7 +101,22 @@ _KEY = "onboarding"
 #: rather than stored. `chrome` is a Google Chrome for bots to drive; `git`
 #: is a usable git (Community installs and Claude Code's own worktrees need
 #: one).
-STEPS = ("about", "claude", "git", "chrome", "fda", "models", "app")
+#:
+#: `signin` and `canvas` are the Workbench track's two own stages: a Fused
+#: sign-in on this machine, and a first canvas cloned here.
+STEPS = ("about", "claude", "git", "chrome", "fda", "models", "app", "signin", "canvas")
+
+#: THE TRACKS, and the stages each one's meter counts (frontend progress.ts
+#: TRACK_STAGES is the same table). `about` is the Start screen on both.
+#: Workbench leaves out git (canvas sync never calls it), Chrome (bots only),
+#: Disk Access (clones live under ~/Fused/canvas, which needs no grant) and
+#: Models (UDFs do not run on them): none stands between that user and a
+#: canvas, and all stay one click away under Help › Setup wizard.
+TRACKS = ("local", "workbench")
+TRACK_STAGES = {
+    "local": ("about", "claude", "git", "chrome", "fda", "models", "app"),
+    "workbench": ("about", "signin", "claude", "canvas"),
+}
 
 #: Stage statuses. `n/a` = the machine has no such step; it is not counted.
 STATUSES = ("pending", "partial", "complete", "n/a")
@@ -135,6 +165,20 @@ def _read() -> dict:
 _LOCK = threading.RLock()
 
 
+def _track(state: dict) -> str | None:
+    """The track this state is on: the stored pick; `local` for a state the
+    single wizard wrote (anything stored under a version before 2 — those
+    users saw the local wizard, and their meter must keep counting its
+    stages); None for a first run that has not answered yet."""
+    track = state.get("track")
+    if track in TRACKS:
+        return track
+    version = state.get("version")
+    if state and (not isinstance(version, int) or version < 2):
+        return "local"
+    return None
+
+
 def _write(patch: dict, *, opened: bool = True) -> dict:
     """Merge `patch` into the stored state. Every write the WIZARD makes (a
     step, a stage, ✕, the end) is proof it was on screen, so `opened_at` is
@@ -145,8 +189,16 @@ def _write(patch: dict, *, opened: bool = True) -> dict:
         all_prefs = prefs.read_prefs()
         current = all_prefs.get(_KEY)
         state = dict(current) if isinstance(current, dict) else {}
+        # Read off the state AS STORED, before anything below touches it: a
+        # state from the single wizard is pinned to the track `_track` reads
+        # it as, because the version stamp at the end erases that evidence.
+        # (A fresh install's first write must not pin anything — its empty
+        # state reads as no track, and stays so until the Start screen.)
+        legacy = _track(state)
         if opened and state.get("opened_at") is None:
             state["opened_at"] = time.time()
+        if state.get("track") not in TRACKS and legacy is not None:
+            state["track"] = legacy
         state.update(patch)
         state["version"] = VERSION
         all_prefs[_KEY] = state
@@ -171,14 +223,16 @@ def _stages(state: dict) -> dict:
                 "meta": meta if isinstance(meta, dict) else {},
                 "updated_at": rec.get("updated_at"),
             }
-    _observe(out)
+    _observe(out, _track(state))
     return out
 
 
-def _observe(stages: dict) -> None:
+def _observe(stages: dict, track: str | None = None) -> None:
     """Overrule the stored status with the truth where it is cheap to know.
     Mutates `stages` in place; a stage the server cannot see is left as the
-    wizard wrote it. Never raises — a meter must not take /api/config down."""
+    wizard wrote it. Never raises — a meter must not take /api/config down.
+    `track` gates the Workbench stages: only that track reads them, so every
+    other install pays nothing for them on /api/config."""
 
     def put(sid: str, status: str, **meta: object) -> None:
         if sid not in STEPS:
@@ -293,6 +347,9 @@ def _observe(stages: dict) -> None:
     except Exception:  # noqa: BLE001
         log.debug("onboarding: claude observe failed", exc_info=True)
 
+    if track == "workbench":
+        _observe_workbench(put)
+
     # Local models: the wizard's Models step reports only the picks it OFFERED,
     # and only while it is on screen. A model fetched later from the AI Models
     # page — or one deleted since — would leave the meter where the wizard left
@@ -338,11 +395,66 @@ def _observe(stages: dict) -> None:
         log.debug("onboarding: models observe failed", exc_info=True)
 
 
+def _user_envs() -> list[str]:
+    """The environments a person can sign in to that are usable here: Fused
+    hosted always, On-prem once the settings file names a deployment (before
+    that its credentials path is hosted's own — canvases.py
+    `fused_settings_configured`)."""
+    from fused_render import canvases, fusedcli
+
+    return [
+        e for e in fusedcli.USER_WORKBENCH_ENVS
+        if e != fusedcli.CUSTOM_WORKBENCH_ENV or canvases.fused_settings_configured()
+    ]
+
+
+def _has_canvas_clone() -> int:
+    """How many canvas clones are on this machine, hosted and on-prem. A
+    plain listing — NOT canvases._cloned_names, which first moves clones left
+    at an older layout, and a meter read must change nothing on disk."""
+    from fused_render import canvases, fusedcli
+
+    count = 0
+    for env in fusedcli.USER_WORKBENCH_ENVS:
+        try:
+            with os.scandir(canvases.clones_root(env)) as it:
+                names = [e.name for e in it if e.is_dir() and not e.name.startswith(".")]
+        except OSError:
+            continue
+        count += sum(1 for n in names if canvases._is_live_clone(env, n))
+    return count
+
+
+def _observe_workbench(put) -> None:
+    """The Workbench track's two stages, from disk alone (no CLI, no network).
+    Sign in: a `fused login` store exists for an environment a person can use
+    — presence only, the same reading the Canvases page starts from. First
+    canvas: a clone folder exists, however it got there (the wizard's last
+    step, or the Canvases page)."""
+    try:
+        from fused_render import canvases
+
+        signed = [e for e in _user_envs() if canvases._logged_in(e)]
+        if signed:
+            put("signin", "complete", envs=signed)
+        else:
+            put("signin", "pending", envs=[])
+    except Exception:  # noqa: BLE001
+        log.debug("onboarding: signin observe failed", exc_info=True)
+    try:
+        count = _has_canvas_clone()
+        if count:
+            put("canvas", "complete", canvas_count=count)
+    except Exception:  # noqa: BLE001
+        log.debug("onboarding: canvas observe failed", exc_info=True)
+
+
 def snapshot() -> dict:
     """The `onboarding` field of /api/config: `{completed_at, dismissed_at,
-    opened_at, stages, version}` — each timestamp epoch seconds or None,
-    `stages` the per-step progress records (module docstring). The shell
-    auto-shows while all three timestamps are None."""
+    opened_at, track, stages, version}` — each timestamp epoch seconds or
+    None, `track` the first-run track picked (None until the Start screen is
+    answered), `stages` the per-step progress records (module docstring). The
+    shell auto-shows while all three timestamps are None."""
     force = os.environ.get(FORCE_ENV)
     state = _read()
     stages = _stages(state)
@@ -353,6 +465,7 @@ def snapshot() -> dict:
             "completed_at": None,
             "dismissed_at": None,
             "opened_at": None,
+            "track": _track(state),
             "stages": stages,
             "newsletter": _newsletter(state),
             "version": VERSION,
@@ -372,6 +485,7 @@ def snapshot() -> dict:
         # A `step` left by a build that stored the last open step IS evidence
         # of an open; 0 = "opened, when unknown", so an upgrade does not bounce.
         "opened_at": state.get("opened_at") if state.get("opened_at") is not None else (0 if state.get("step") else None),
+        "track": _track(state),
         "stages": stages,
         "newsletter": _newsletter(state),
         "version": VERSION,
@@ -446,20 +560,25 @@ def _suggested_email() -> str | None:
 def seed_for_existing_users(fused_ws: str) -> None:
     """One-shot at startup: an install that already has apps under
     <fused_dir>/local predates this wizard — mark it completed so an upgrade
-    never greets a returning user with a first-run screen. No-op once any
-    flag is set; never raises (a startup chore, not a gate)."""
+    never greets a returning user with a first-run screen. So does one with
+    canvas clones and no apps: someone who only ever used Workbench is not a
+    new user either, and theirs is the Workbench track. No-op once any flag
+    is set; never raises (a startup chore, not a gate)."""
     try:
         state = _read()
         if state.get("completed_at") is not None or state.get("dismissed_at") is not None:
             return
         local = os.path.join(fused_ws, "local")
-        if not os.path.isdir(local):
-            return
-        with os.scandir(local) as it:
-            has_app = any(e.is_dir() and not e.name.startswith(".") for e in it)
+        has_app = False
+        if os.path.isdir(local):
+            with os.scandir(local) as it:
+                has_app = any(e.is_dir() and not e.name.startswith(".") for e in it)
         if has_app:
-            _write({"completed_at": time.time(), "seeded": True}, opened=False)
+            _write({"completed_at": time.time(), "seeded": True, "track": "local"}, opened=False)
             log.info("onboarding: existing workspace found, wizard marked completed")
+        elif _has_canvas_clone():
+            _write({"completed_at": time.time(), "seeded": True, "track": "workbench"}, opened=False)
+            log.info("onboarding: existing canvas clones found, wizard marked completed")
     except Exception:  # noqa: BLE001 — startup chore, never fatal
         log.exception("onboarding: seed check failed (continuing)")
 
@@ -504,6 +623,23 @@ def api_onboarding_opened(x_fused: str | None = Header(default=None)):
     if guard is not None:
         return guard
     _write({})
+    return snapshot()
+
+
+@router.post("/api/onboarding/track")
+def api_onboarding_track(body: dict, x_fused: str | None = Header(default=None)):
+    """The Start screen's answer — `{track}`, one of TRACKS. Stores the pick
+    and nothing else: turning Fused Workbench on for the Workbench track is
+    the wizard's own second write (PUT /api/prefs, the switch Preferences
+    has), so there stays one writer of that preference. Picking again later
+    just replaces the track; stages already reported are kept."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    track = body.get("track") if isinstance(body, dict) else None
+    if track not in TRACKS:
+        return JSONResponse({"error": f"unknown track {track!r}"}, status_code=400)
+    _write({"track": track})
     return snapshot()
 
 

@@ -19,6 +19,18 @@
 //   app      nothing built          —                            composer made an
 //                                                                app
 //
+//   signin   no Fused sign-in here  —                            a `fused login` store
+//                                                                for hosted or on-prem
+//   canvas   no canvas cloned       —                            a canvas clone on disk
+//
+// TRACKS. The wizard's first screen asks how the app will be used, and the
+// answer (`track`, stored server-side) picks which of these stages exist for
+// this user: TRACK_STAGES. Everything that reads "how far has setup got" —
+// the meter, the first step still to do, the wizard's pills — counts the
+// track's stages only, so a Workbench user is never held at 60% over model
+// downloads they were not asked for. No track yet = nothing answered: the
+// meter is not shown and every link opens the wizard at its Start screen.
+//
 // plus `n/a` for a stage this machine does not have (Disk Access and Git off
 // macOS, Models when no engine can serve anything, Chrome where no bot will
 // run — Render with bots off) — it leaves the denominator, so a Linux user is
@@ -53,10 +65,12 @@ import { useSyncExternalStore } from "react";
 import {
   getOnboarding,
   setOnboardingStage,
+  setOnboardingTrack,
   type Config,
   type OnboardingStage,
   type OnboardingStageStatus,
   type OnboardingState,
+  type OnboardingTrack,
 } from "@platform/lib/api";
 
 import { ONBOARDING_PATH } from "./state";
@@ -64,9 +78,32 @@ import { ONBOARDING_PATH } from "./state";
 export type StageStatus = OnboardingStageStatus;
 export type Stages = Record<string, OnboardingStage>;
 
-/** The stage ids, in wizard order — the server's closed set (STEPS). */
-export const STAGE_IDS = ["about", "claude", "git", "chrome", "fda", "models", "app"] as const;
+/** The stage ids — the server's closed set (STEPS). */
+export const STAGE_IDS = ["about", "claude", "git", "chrome", "fda", "models", "app", "signin", "canvas"] as const;
 export type StageId = (typeof STAGE_IDS)[number];
+
+export type Track = OnboardingTrack;
+
+/** Each track's stages, in wizard order (server TRACK_STAGES — the reasons
+ *  for what Workbench leaves out are there). `about` is the Start screen. */
+export const TRACK_STAGES: Record<Track, readonly StageId[]> = {
+  local: ["about", "claude", "git", "chrome", "fda", "models", "app"],
+  workbench: ["about", "signin", "claude", "canvas"],
+};
+
+/** The track a state is on, or null while the Start screen is unanswered. A
+ *  server from before the tracks sends no field at all: that wizard was the
+ *  local one. */
+export function trackOf(state: OnboardingState | null | undefined): Track | null {
+  if (!state) return null;
+  if (state.track === undefined) return "local";
+  return state.track;
+}
+
+/** The stages `track` counts; none while there is no track. */
+export function stageIdsFor(track: Track | null): readonly StageId[] {
+  return track ? TRACK_STAGES[track] : [];
+}
 
 /** Stages that are wizard steps but NOT setup work (header: OPTIONAL
  *  STAGES). They keep their status for the wizard's pills, and leave the
@@ -117,10 +154,35 @@ function merge(reply: OnboardingState): void {
     completed_at: reply.completed_at ?? cur.completed_at,
     dismissed_at: reply.dismissed_at ?? cur.dismissed_at,
     opened_at: reply.opened_at ?? cur.opened_at,
+    // The track is not a stamp (it can be picked again), so the newer WRITE
+    // wins, not the later reply: while a pick made here is still on the wire
+    // (`trackStale`), any other reply carries the old track and is ignored.
+    track: reply.track !== undefined && trackStale === 0 ? reply.track : (cur.track ?? reply.track),
     // Like the flags: a subscription only ever gains a value.
     newsletter: reply.newsletter?.subscribed_at != null ? reply.newsletter : (cur.newsletter ?? reply.newsletter),
     stages,
   });
+}
+
+/** Track picks still on the wire. While one is, every other reply (a stage
+ *  write that left earlier, the mount-time GET) carries the OLD track. */
+let trackStale = 0;
+
+/** The Start screen's answer: stored at once (the pills and the meter follow
+ *  the pick, not a round trip), then confirmed by the server's reply. */
+export function chooseTrack(track: Track): Promise<void> {
+  if (snapshot) set({ ...snapshot, track });
+  trackStale += 1;
+  return setOnboardingTrack(track).then(
+    (s) => {
+      trackStale -= 1;
+      merge(s);
+    },
+    (e) => {
+      trackStale -= 1;
+      throw e;
+    },
+  );
 }
 
 /** Adopt a snapshot some other call brought back (the wizard's `opened`
@@ -228,11 +290,10 @@ const WEIGHT: Record<StageStatus, number> = { pending: 0, partial: 0.5, complete
 /** The meter. `counted` is the denominator (stages that are not `n/a` and
  *  not optional);
  *  `percent` is rounded 0..100, and 100 only when every counted stage is
- *  complete. `ids` limits the count to the stages a caller has (the wizard's
- *  visible steps); default is every stage. */
+ *  complete. `ids` is the stages counted — a track's (`stageIdsFor`). */
 export function progressPercent(
   stages: Stages | undefined,
-  ids: readonly string[] = STAGE_IDS,
+  ids: readonly string[],
 ): { percent: number; counted: number; complete: number; partial: number } {
   let counted = 0;
   let sum = 0;
@@ -255,10 +316,11 @@ export function progressPercent(
 }
 
 /** The first stage that still needs doing (not complete, not `n/a`, not
- *  optional), in wizard order — where a click on the meter should land. Null
- *  when nothing is left. */
-export function firstOpenStage(stages: Stages | undefined): StageId | null {
-  for (const id of STAGE_IDS) {
+ *  optional), in the track's wizard order — where a click on the meter
+ *  should land. Null when nothing is left, and with no track (the Start
+ *  screen is then the first thing to do; `onboardingUrl` opens there). */
+export function firstOpenStage(stages: Stages | undefined, track: Track | null): StageId | null {
+  for (const id of stageIdsFor(track)) {
     if (isOptionalStage(id)) continue;
     const s = stageStatus(stages, id);
     if (s !== "complete" && s !== "n/a") return id;
@@ -271,9 +333,14 @@ export function firstOpenStage(stages: Stages | undefined): StageId | null {
  *  REPLACED the stored "last open step" resume point: where the user last
  *  happened to be is a worse answer than what is left to do, and the stages
  *  already know that. Nothing left (or nothing known) opens at the top. */
-export function onboardingUrl(stages: Stages | undefined): string {
-  const open = firstOpenStage(stages);
-  return open && open !== STAGE_IDS[0] ? `${ONBOARDING_PATH}?step=${encodeURIComponent(open)}` : ONBOARDING_PATH;
+export function onboardingUrl(state: OnboardingState | null | undefined): string {
+  const open = firstOpenStage(state?.stages, trackOf(state));
+  return open && open !== "about" ? `${ONBOARDING_PATH}?step=${encodeURIComponent(open)}` : ONBOARDING_PATH;
+}
+
+/** The meter over the stages this state's track counts. */
+export function trackPercent(state: OnboardingState | null | undefined) {
+  return progressPercent(state?.stages, stageIdsFor(trackOf(state)));
 }
 
 /** Whether the sidebar shows the meter at all. Not before anything has been
@@ -286,5 +353,8 @@ export function meterVisible(state: OnboardingState | null): boolean {
   // observations leave it null (shell/onboarding.py `_observe`).
   const written = Object.values(state.stages).some((s) => s.updated_at != null);
   if (!written) return false;
-  return progressPercent(state.stages).percent < 100;
+  // No track = the Start screen was never answered: there is no list of
+  // steps to be part-way through yet.
+  if (!trackOf(state)) return false;
+  return trackPercent(state).percent < 100;
 }

@@ -808,7 +808,7 @@ export default function App({ config }: { config: Config }) {
     location.pathname === "/home" &&
     shouldAutoShow(config)
   ) {
-    history.replaceState(null, "", onboardingUrl(config.onboarding?.stages));
+    history.replaceState(null, "", onboardingUrl(config.onboarding));
   }
   autoShowDecided = true;
   // The AI Models page names each of its five tabs in the path now, and the

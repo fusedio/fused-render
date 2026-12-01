@@ -163,7 +163,7 @@ function StateIcon({ state, optional }: { state: RowState; optional?: boolean })
 
 // One row of the checklist: icon, label (struck when done), hint, and the
 // row's own controls underneath when it is open.
-function Row({
+export function Row({
   state,
   label,
   hint,
@@ -223,19 +223,27 @@ function Group({ label, optional }: { label: string; optional?: boolean }) {
 // server-observed git and chrome records. `showGit` is the wizard's call
 // (macOS, Render) — off a Mac the row is simply not there, and the server
 // counts the stage `n/a`.
+//
+// `claudeOnly` is the Workbench track's version of this step (progress.ts
+// TRACK_STAGES): the Claude Code group alone, under its own title. Git and
+// Chrome are not on that track — canvas sync never calls git and only bots
+// drive Chrome — so their rows, their work and their words are all left out.
 export function ToolsStep({
   setup,
   stages,
-  showGit,
+  showGit: showGitRow,
+  claudeOnly = false,
   eyebrow,
   onWork,
 }: {
   setup: ClaudeSetup;
   stages: Stages | undefined;
   showGit: boolean;
+  claudeOnly?: boolean;
   eyebrow: ReactNode;
   onWork: (busy: boolean) => void;
 }) {
+  const showGit = showGitRow && !claudeOnly;
   // ---- Claude Code ------------------------------------------------------
   const { health, loaded, busy, load } = setup;
   const issues = claudeIssues(health);
@@ -308,7 +316,7 @@ export function ToolsStep({
   // cheap.)
   // Windows runs no bots, so the server answers `n/a` and the group has nothing
   // to say; any other answer (or none yet) keeps it.
-  const chromeApplies = chrome?.status !== "n/a";
+  const chromeApplies = !claudeOnly && chrome?.status !== "n/a";
   const chromeNeeded = chrome?.status === "pending";
 
   // ---- The step -----------------------------------------------------------
@@ -347,13 +355,15 @@ export function ToolsStep({
         : claudeDone && !othersPending
           ? "Everything is in place."
           : "Nothing here will block you — carry on.";
-  const lead = toolsLead({ showGit, chromeApplies, appName: displayName() });
+  const lead = claudeOnly
+    ? `${displayName()} hands your canvas to Claude Code: it reads every UDF, edits them as files and runs them. Nothing here blocks you, and you can finish any of it later.`
+    : toolsLead({ showGit, chromeApplies, appName: displayName() });
 
   return (
     <div className="flex flex-col gap-6">
       <StepHeader
         eyebrow={eyebrow}
-        title="Install the tools"
+        title={claudeOnly ? "Connect Claude Code" : "Install the tools"}
         lead={lead}
       />
 

@@ -1,9 +1,23 @@
-// The first-run wizard: the `/onboarding` page, six steps, every one of them
-// skippable. App.tsx renders it ALONE on that route — no sidebar, no status
-// bar — and redirects a fresh install there at boot (shell/onboarding/state
-// has the rule). Leaving is a navigation like any other.
+// The first-run wizard: the `/onboarding` page, every step of it skippable.
+// App.tsx renders it ALONE on that route — no sidebar, no status bar — and
+// redirects a fresh install there at boot (shell/onboarding/state has the
+// rule). Leaving is a navigation like any other.
 //
-//   1 About        — what Fused Render is (download-page copy + video)
+// TWO TRACKS (owner, 2026-12-01). The first screen asks how the app will be
+// used and the answer picks the steps: someone running apps and AI on their
+// own machine, and someone here to edit Fused Workbench canvases, share
+// almost nothing a first run should say. The pick is stored server-side
+// (`track`, progress.ts) and is only ever the user's click — nothing about
+// the machine is read to guess it, and the local card starts selected.
+//
+//   WORKBENCH: 1 Start · 2 Sign in (Fused hosted / On-prem) · 3 Claude Code
+//   (the Tools step's first group alone) · 4 First canvas (clone + open).
+//   Its "complete" is a canvas opened; no git, Chrome, Disk Access, Models
+//   or Updates (progress.ts TRACK_STAGES says why each is left out).
+//
+//   LOCAL, the wizard as it was:
+//
+//   1 Start        — the two cards (StartStep; was About: copy + video)
 //   2 Tools        — ONE checklist: Claude Code (installed / new enough /
 //                    signed in / on PATH), a usable git, a Google Chrome for
 //                    bots — three STAGES (claude, git, chrome), one step; was
@@ -32,8 +46,10 @@ import {
   completeOnboarding,
   dismissOnboarding,
   openedOnboarding,
+  putCanvasesEnabled,
   type Config,
 } from "@platform/lib/api";
+import { publishCanvasesEnabled } from "@apps/canvases/feature-flag";
 import { useClaudeSetup } from "@platform/lib/claude-setup";
 import { navigateUrl, replaceSearch } from "@platform/lib/router";
 import { Button } from "@platform/shadcn/ui/button";
@@ -42,38 +58,56 @@ import { FusedMark } from "@platform/ui/FusedMark";
 import { displayName } from "@platform/lib/flavor";
 
 import {
+  chooseTrack,
   firstOpenStage,
   getProgress,
   reportStage,
   seedProgress,
   setProgress,
   stageStatus,
+  trackOf,
   useOnboardingState,
   type Stages,
   type StageStatus,
+  type Track,
 } from "./progress";
-import { AboutStep } from "./AboutStep";
+import { CanvasStep } from "./CanvasStep";
 import { FdaStep } from "./FdaStep";
 import { FirstAppStep } from "./FirstAppStep";
 import { forgetModelsStep, ModelsStep, useModelPicks } from "./ModelsStep";
 import { NewsletterStep } from "./NewsletterStep";
+import { SignInStep } from "./SignInStep";
+import { StartStep } from "./StartStep";
 import { ToolsStep } from "./ToolsStep";
 
-type StepId = "about" | "tools" | "fda" | "models" | "newsletter" | "app";
+type StepId = "about" | "tools" | "fda" | "models" | "newsletter" | "app" | "signin" | "canvas";
 
 // `tools` is one step over THREE stages (claude, git, chrome — the server's
 // closed set stays; ToolsStep says why). `newsletter` (Updates) is the one
 // step that is NOT a stage: optional, never in the meter (progress.ts
 // STAGE_IDS leaves it out). Before First app because that step leaves the
 // wizard.
-const STEPS: { id: StepId; label: string }[] = [
-  { id: "about", label: "About" },
-  { id: "tools", label: "Tools" },
-  { id: "fda", label: "Disk Access" },
-  { id: "models", label: "Models" },
-  { id: "newsletter", label: "Updates" },
-  { id: "app", label: "First app" },
-];
+//
+// `about` is the Start screen on both tracks (the stage keeps the id it had
+// as the About step, so a stored record still reads). On the Workbench track
+// `tools` is the Claude Code group alone, and is labelled as that.
+const TRACK_STEPS: Record<Track, { id: StepId; label: string }[]> = {
+  local: [
+    { id: "about", label: "Start" },
+    { id: "tools", label: "Tools" },
+    { id: "fda", label: "Disk Access" },
+    { id: "models", label: "Models" },
+    { id: "newsletter", label: "Updates" },
+    { id: "app", label: "First app" },
+  ],
+  workbench: [
+    { id: "about", label: "Start" },
+    { id: "signin", label: "Sign in" },
+    { id: "tools", label: "Claude Code" },
+    { id: "canvas", label: "First canvas" },
+  ],
+};
+const STEP_IDS = new Set<string>(Object.values(TRACK_STEPS).flatMap((steps) => steps.map((s) => s.id)));
 
 /** The stages the Tools step hosts — a `?step=` naming any of them (the
  *  meter's link and the boot auto-show build one from progress.ts
@@ -85,7 +119,7 @@ const TOOLS_STAGES = ["claude", "git", "chrome"] as const;
 const STEP_PARAM = "step";
 function asStepId(v: string | null | undefined): StepId | null {
   if ((TOOLS_STAGES as readonly string[]).includes(v ?? "")) return "tools";
-  return STEPS.some((s) => s.id === v) ? (v as StepId) : null;
+  return v && STEP_IDS.has(v) ? (v as StepId) : null;
 }
 
 /** The Tools pill's mark, from all three stages it hosts — Claude Code
@@ -93,8 +127,10 @@ function asStepId(v: string | null | undefined): StepId | null {
  *  out of the sidebar METER, which is a different question). Complete when
  *  every one the machine has is complete, partial when any has moved,
  *  pending otherwise. */
-function toolsStatus(stages: Stages | undefined): StageStatus {
-  const have = TOOLS_STAGES.map((id) => stageStatus(stages, id))
+function toolsStatus(stages: Stages | undefined, track: Track): StageStatus {
+  // The Workbench track's Tools step is Claude Code alone.
+  const have = (track === "workbench" ? (["claude"] as const) : TOOLS_STAGES)
+    .map((id) => stageStatus(stages, id))
     .filter((s) => s !== "n/a");
   if (have.length === 0) return "pending";
   if (have.every((s) => s === "complete")) return "complete";
@@ -130,8 +166,19 @@ export function OnboardingWizard({ config }: { config: Config }) {
   // left to do is a better place to land than wherever the user last was.
   const [stepId, setStepId] = useState<StepId>(() => {
     seedProgress(config); // before the first read, and before any subscriber
-    return stepFromUrl() ?? asStepId(firstOpenStage(getProgress()?.stages)) ?? "about";
+    const state = getProgress();
+    const track = trackOf(state);
+    // No track = the Start screen is unanswered, and it is the only step
+    // there is until it is: a `?step=` cannot skip the question.
+    if (!track) return "about";
+    return stepFromUrl() ?? asStepId(firstOpenStage(state?.stages, track)) ?? "about";
   });
+  // THE PICK on the Start screen. It is the stored track once there is one,
+  // and `local` on a first run — always, whatever is on the machine (owner:
+  // no detection). The steps below follow the pick, so the cards' own step
+  // counts and the pills are those of the card selected; it is WRITTEN when
+  // the Start step is left (`leaveStart`).
+  const [pick, setPick] = useState<Track>(() => trackOf(getProgress()) ?? "local");
   const settled = useRef(false);
   // Being on screen is the one fact the server needs from a visit: it is the
   // auto-show's "never opened" leg (shell/onboarding/state). Once per mount.
@@ -174,7 +221,7 @@ export function OnboardingWizard({ config }: { config: Config }) {
   // elsewhere the server counts the stage `n/a`). Chrome is always shown: it
   // is the one place that says what bots need.
   const showGit = isMac(health?.platform);
-  const steps = STEPS.filter((s) => {
+  const stepsFor = (track: Track) => TRACK_STEPS[track].filter((s) => {
     // macOS only, both: Full Disk Access is a macOS grant.
     if (s.id === "fda") return isMac(health?.platform);
     // Kept while the answer is UNKNOWN (`null`), unlike the FDA step's
@@ -186,19 +233,45 @@ export function OnboardingWizard({ config }: { config: Config }) {
     if (s.id === "models") return picks === null || picks.length > 0;
     return true;
   });
+  const steps = stepsFor(pick);
+  // The stored answer. Until there is one the bar shows no pills: the wizard
+  // does not know its steps before the question is answered.
+  const storedTrack = trackOf(progress);
   // A URL naming a step this machine does not have (`fda` off macOS) lands on
   // the first one rather than nowhere.
   const found = steps.findIndex((s) => s.id === stepId);
   const index = found < 0 ? 0 : found;
   const step = steps[index];
   const last = index >= steps.length - 1;
-  const setIndex = (i: number) => setStepId(steps[Math.max(0, Math.min(i, steps.length - 1))].id);
-  // About has nothing to check: opening it is completing it.
-  useEffect(() => {
-    if (step.id === "about") reportStage("about", "complete", { viewed_at: Date.now() / 1000 });
-  }, [step.id]);
+  // LEAVING THE START STEP IS ANSWERING IT, by whichever door (Continue, a
+  // pill, ⌘Enter): the pick becomes the track, and the Start stage is done.
+  // In that order, one after the other — the stage write's reply carries the
+  // track the server held when it was handled, and one that overtook the
+  // track write would put the old answer back in the store.
+  //
+  // Picking Workbench also turns Fused Workbench ON (the one switch under
+  // Preferences › Integrations), every time: the sidebar's Canvases entry is
+  // there when the wizard ends, even for someone who closes it right here.
+  const leaveStart = () => {
+    const track = pick;
+    const report = () => reportStage("about", "complete", { track, chosen_at: Date.now() / 1000 }, true);
+    if (trackOf(getProgress()) === track) report();
+    else chooseTrack(track).then(report, report);
+    if (track === "workbench") {
+      putCanvasesEnabled(true).then(
+        (saved) => publishCanvasesEnabled(saved.canvases.enabled),
+        () => undefined,
+      );
+    }
+  };
+  const goTo = (id: StepId) => {
+    if (step.id === "about" && id !== "about") leaveStart();
+    setStepId(id);
+  };
+  const setIndex = (i: number) => goTo(steps[Math.max(0, Math.min(i, steps.length - 1))].id);
   // Counted over the steps this machine actually has (no FDA off macOS).
-  const eyebrowText = `Step ${index + 1} of ${steps.length}`;
+  // Before the question is answered there is no count to show.
+  const eyebrowText = storedTrack || step.id !== "about" ? `Step ${index + 1} of ${steps.length}` : "Start";
   // One yellow button per screen. A step with its own work to do (install,
   // grant, download) owns the colour while that work is open and Next goes
   // quiet; the moment it is done — or on a step with nothing to do — Next
@@ -284,6 +357,9 @@ export function OnboardingWizard({ config }: { config: Config }) {
   useEffect(() => {
     if (composerStep) return;
     const onKey = (e: KeyboardEvent) => {
+      // A dialog over the wizard (the settings.toml editor, New canvas) owns
+      // both keys while it is up: its Escape closes IT, not the wizard.
+      if (document.querySelector('[role="dialog"]')) return;
       if (e.key === "Escape") {
         e.preventDefault();
         finish("dismiss");
@@ -320,7 +396,7 @@ export function OnboardingWizard({ config }: { config: Config }) {
             onClick={next}
             title="⌘/Ctrl + Enter"
           >
-            {last ? "Finish" : "Next"}
+            {last ? "Finish" : step.id === "about" ? "Continue" : "Next"}
             {!last && <ArrowRight data-icon="inline-end" />}
           </Button>
         )}
@@ -374,7 +450,11 @@ export function OnboardingWizard({ config }: { config: Config }) {
             step gates anything after it, so a user who knows what they want can go
             straight there. */}
         <ol
-          className="my-0 hidden list-none items-center gap-0.5 rounded-lg bg-muted/60 p-0.5 sm:flex"
+          className={cn(
+            "my-0 hidden list-none items-center gap-0.5 rounded-lg bg-muted/60 p-0.5",
+            // No pills until the Start screen is answered (see `storedTrack`).
+            storedTrack && "sm:flex",
+          )}
           aria-label="Setup steps"
         >
           {/* The mark is the stage's STATUS (progress.ts), not its position:
@@ -389,7 +469,7 @@ export function OnboardingWizard({ config }: { config: Config }) {
                   ? "complete"
                   : "pending"
                 : s.id === "tools"
-                  ? toolsStatus(stages)
+                  ? toolsStatus(stages, pick)
                   : stageStatus(stages, s.id);
             const done = status === "complete";
             const partial = status === "partial";
@@ -399,7 +479,7 @@ export function OnboardingWizard({ config }: { config: Config }) {
               <li key={s.id} className="flex items-center">
                 <button
                   type="button"
-                  onClick={() => setStepId(s.id)}
+                  onClick={() => goTo(s.id)}
                   aria-current={current ? "step" : undefined}
                   title={`${s.label} — ${statusWord}`}
                   className={cn(
@@ -448,9 +528,27 @@ export function OnboardingWizard({ config }: { config: Config }) {
       {/* Body */}
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-4xl px-6 py-10">
-          {step.id === "about" && <AboutStep eyebrow={eyebrow} />}
+          {step.id === "about" && (
+            <StartStep
+              eyebrow={eyebrow}
+              pick={pick}
+              onPick={setPick}
+              stepCounts={{ local: stepsFor("local").length, workbench: stepsFor("workbench").length }}
+            />
+          )}
+          {step.id === "signin" && <SignInStep eyebrow={eyebrow} onWork={onWork} />}
           {step.id === "tools" && (
-            <ToolsStep setup={setup} stages={stages} showGit={showGit} eyebrow={eyebrow} onWork={onWork} />
+            <ToolsStep
+              setup={setup}
+              stages={stages}
+              showGit={showGit}
+              claudeOnly={pick === "workbench"}
+              eyebrow={eyebrow}
+              onWork={onWork}
+            />
+          )}
+          {step.id === "canvas" && (
+            <CanvasStep eyebrow={eyebrow} onWork={onWork} onGoSignIn={() => goTo("signin")} />
           )}
           {step.id === "fda" && <FdaStep config={config} eyebrow={eyebrow} onWork={onWork} />}
           {step.id === "models" && <ModelsStep picks={picks} eyebrow={eyebrow} onWork={onWork} />}
