@@ -11,6 +11,7 @@ import { expect, test } from "bun:test";
 import { create, type ReactTestRenderer } from "react-test-renderer";
 import { act } from "react";
 
+import { contextThresholds } from "./context-window";
 import { ContextMeter, ContextReportView, useContextBreakdown, type FetchBreakdown } from "./ContextMeter";
 import type { ContextBreakdown, ContextUsage } from "../protocol/types";
 
@@ -96,8 +97,24 @@ test("the ring says \"N% left\" only once it is warn or high", () => {
   expect(label(140_000)).toHaveLength(0);
   const warn = label(150_000);
   expect(warn).toHaveLength(1);
-  expect(warn[0]!.children.join("")).toBe("25% left");
-  expect(label(185_000)[0]!.children.join("")).toBe("7% left");
+  expect(warn[0]!.children.join("")).toBe("24% left");
+  expect(label(185_000)[0]!.children.join("")).toBe("6% left");
+});
+
+test("\"N% left\" counts down to auto-compact, not to the whole window", () => {
+  // A 1M window that compacts at ~200k: 92% of the way to compaction is only
+  // ~18% of the window, and the label must follow the colour's measure.
+  const base = { window: 1_000_000, compact_window: 200_000, model: "claude-opus-4-7" };
+  const { compactAt } = contextThresholds(base.model, usage(base));
+  const tokens = Math.round(compactAt * 0.92);
+  const root = render(
+    <ContextMeter usage={usage({ ...base, cache_read_input_tokens: tokens })} model={base.model} />,
+  ).root;
+  expect(root.findByType("button").props.className).toContain("is-high");
+  const text = root.findByProps({ className: "c-ctxmeter-label" }).children.join("");
+  expect(text).toBe(`${100 - Math.round((tokens / compactAt) * 100)}% left`);
+  expect(text).toBe("8% left");
+  expect(text).not.toBe("80% left");
 });
 
 test("the arc is the percentage, drawn from twelve o'clock", () => {
