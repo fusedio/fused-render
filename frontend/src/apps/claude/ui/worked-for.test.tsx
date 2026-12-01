@@ -244,7 +244,8 @@ describe("the avatar never sits beside a card", () => {
     expect(worked(r)).toEqual([]);
     const body = (byClass(r, "turn")[1]!.children as Json[]).find((c) => typeof c !== "string" && cls(c) === "body") as Json;
     const kids = (body.children as Json[]).filter((c) => typeof c !== "string").map(cls);
-    expect(kids[0]).toContain("seg-block");
+    expect(kids[0]).toContain("dot is-inline");
+    expect(kids[1]).toContain("seg-block");
     expect(kids.findIndex((c) => c.includes("agent-card"))).toBeGreaterThan(0);
   });
   test("only a card so far: no mark, no own-line avatar", () => {

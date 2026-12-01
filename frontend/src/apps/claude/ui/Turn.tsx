@@ -390,22 +390,22 @@ export const Turn = memo(function Turn({
     );
   }
   const showAvatar = !bare && (!plan || plan.showAvatar);
-  // THE MARK RIDES THE FOLD ROW: when the exchange has a fold row (and it is
-  // drawn: segments always draw it, the flat bubble only at 0) the mark is its
-  // first item; the only other place it draws is the one-line summary row of a
-  // reader-collapsed exchange THAT HAS a fold row (the avatar turn of a
-  // collapsed exchange is its first turn, so it carries `plan.fold` exactly
-  // when the exchange has one). Everywhere else (streaming, fold-less in
-  // either state, card-only) there is no mark and the body sits flush at the
-  // column edge, so the mark never appears or vanishes on a collapse toggle.
+  // WHERE THE MARK DRAWS (D1533, supersedes D1531/D1532 for fold-less replies):
+  // never on a streaming / unsettled turn; with a fold row it is the row's first
+  // item (expanded) or sits before the summary (collapsed); WITHOUT a fold row it
+  // is floated inline at the start of the body's first paragraph (expanded) or
+  // before the summary (collapsed). It is the same collapse button in both
+  // states, so it never disappears on a toggle.
+  const settled = !turn.streaming && !liveTail && livePlan?.liveFrom == null && !(tail && tail.cursor);
   const foldHosted = !!plan?.fold && !collapsed && (segments.length > 0 || plan.fold.at === 0);
-  const markInFold = showAvatar && foldHosted;
-  const markShown = showAvatar && (markInFold || (collapsed && !!plan?.summary && !!plan.fold));
+  const markInFold = showAvatar && settled && foldHosted;
+  const markShown = showAvatar && settled;
+  const markInline = markShown && !markInFold && !collapsed;
   const mark = markShown ? (
     plan?.collapsible && onToggleCollapse ? (
       <button
         type="button"
-        className="dot"
+        className={cn("dot", markInline && "is-inline")}
         aria-expanded={!collapsed}
         aria-label={collapsed ? "Expand reply" : "Collapse reply"}
         data-hint={collapsed ? "Expand reply" : "Collapse reply"}
@@ -414,7 +414,7 @@ export const Turn = memo(function Turn({
         <AgentMark backend={agent.backend} size={0.95} />
       </button>
     ) : (
-      <span className="dot" aria-hidden="true">
+      <span className={cn("dot", markInline && "is-inline")} aria-hidden="true">
         <AgentMark backend={agent.backend} size={0.95} />
       </span>
     )
@@ -448,8 +448,9 @@ export const Turn = memo(function Turn({
             reply that is more than a line it is the reader's fold of the whole
             exchange to one line (and back) — a real button; on a one-line reply
             it stays a plain mark. Nothing folds on its own. */}
-        {markShown && !markInFold ? mark : null}
+        {markShown && !markInFold && !markInline ? mark : null}
         <span className="body">
+          {markInline ? mark : null}
           {collapsed && plan?.summary ? (
             <span
               className={cn("turn-collapsed", plan.summary.muted && "is-muted")}

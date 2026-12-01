@@ -175,19 +175,34 @@ describe("the avatar folds the whole exchange", () => {
     act(() => r.update(<Transcript state={state({ turns, transcriptGen: 1, rev: 2 })} actions={actions} />));
     expect(collapsedLines(r)).toEqual([]);
   });
-  test("a one-line reply has no fold row, so no mark and no button", () => {
+  test("a one-line reply shows the mark inline as a plain span, first child of the body", () => {
     const r = log([user("u1"), reply("a1", [text("Done.")])]);
-    expect(byClass(r, "dot").length).toBe(0);
+    const dots = byClass(r, "dot");
+    expect(dots.length).toBe(1);
+    expect(dots[0]!.type).toBe("span");
+    expect(dots[0]!.props.className).toContain("is-inline");
+    expect((byClass(r, "body")[0]!.children![0] as Json).props.className).toBe("dot is-inline");
   });
-  test("a fold-less exchange collapsed by the reader draws no mark; the summary reopens it", () => {
+  test("a fold-less reply: one inline button mark that collapses; collapsed it is one mark + summary; expanded it is inline again", () => {
     const r = log([user("u1"), reply("a1", [text("First line.\n\nSecond line.")])]);
-    expect(byClass(r, "dot").length).toBe(0);
-    press(byClass(r, "bubble")[0]!);
+    const inline = () => byClass(r, "dot").filter((n) => String(n.props.className).includes("is-inline"));
+    expect(byClass(r, "dot").length).toBe(1);
+    expect(inline().length).toBe(1);
+    expect(avatar(r).type).toBe("button");
+    expect((byClass(r, "body")[0]!.children![0] as Json).props.className).toBe("dot is-inline");
+    press(avatar(r));
     expect(collapsedLines(r)).toEqual(["First line."]);
-    expect(byClass(r, "dot").length).toBe(0);
+    expect(byClass(r, "dot").length).toBe(1);
+    expect(inline().length).toBe(0);
+    expect(props(avatar(r))["aria-label"]).toBe("Expand reply");
     press(byClass(r, "turn-collapsed")[0]!);
     expect(collapsedLines(r)).toEqual([]);
-    expect(byClass(r, "dot").length).toBe(0);
+    expect(byClass(r, "dot").length).toBe(1);
+    expect(inline().length).toBe(1);
+    press(byClass(r, "bubble")[0]!);
+    expect(byClass(r, "dot").length).toBe(1);
+    press(avatar(r));
+    expect(inline().length).toBe(1);
   });
   test("a fold exchange collapsed draws exactly one mark", () => {
     const r = log([user("u1"), longReply("a1")]);

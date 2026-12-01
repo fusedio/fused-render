@@ -506,6 +506,25 @@
   outline: 2px solid color-mix(in srgb, var(--c-accent) 70%, transparent);
   outline-offset: 2px;
 }
+/* THE INLINE MARK (D1533): a settled reply with no fold row floats the mark at
+   the start of its first paragraph. The disc is centred on the first prose line
+   (14px * 1.625 line-height, both zoomed, against the 20px disc), so the first
+   line starts right after it and later lines wrap back to the column edge.
+   `flow-root` on the body keeps the float from leaking into the next turn; a
+   `pre` or card that is the first block gets `overflow: hidden` (a block box
+   beside a float) so it sits beside the disc instead of under it. */
+.chat-root .turn.assistant .dot.is-inline {
+  float: left;
+  width: 20px;
+  height: 20px;
+  margin: calc((14px * var(--c-zoom, 1) * 1.625 - 20px) / 2) 8px 0 0;
+}
+.chat-root .turn.assistant .body:has(> .dot.is-inline) {
+  display: flow-root;
+}
+.chat-root .turn.assistant .body:has(> .dot.is-inline) > .seg-block > :is(pre, .codeblock, .card) {
+  overflow: hidden;
+}
 /* THE FOLDED EXCHANGE: one muted line, ellipsized; the whole line reopens it. */
 .chat-root .turn.assistant .turn-collapsed {
   display: block;
