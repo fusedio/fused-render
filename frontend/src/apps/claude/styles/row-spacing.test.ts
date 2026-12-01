@@ -29,8 +29,8 @@ describe("tool / streak row label", () => {
 });
 
 describe("working line shares the tool-row grid", () => {
-  test("no top margin, 16px mark, right padding for the chevron cell", () => {
-    expect(block(transcript, ".chat-root .turn.working {")).toContain("margin-top: 0;");
+  test("12px of air above, 16px mark, right padding for the chevron cell", () => {
+    expect(block(transcript, ".chat-root .turn.working {")).toContain("margin-top: 12px;");
     const ico = block(transcript, ".chat-root .turn.working .row-ico svg");
     expect(ico).toContain("width: 16px;");
     expect(ico).toContain("height: 16px;");
@@ -38,11 +38,15 @@ describe("working line shares the tool-row grid", () => {
   });
 });
 
-describe("working line follows the last row", () => {
-  test("it cancels the previous turn's 16px margin so rows touch", () => {
+describe("working line never overlaps the block above", () => {
+  test("no negative margin-top on any working-line / tailpin rule; its own 12px collapses with a 16px turn margin", () => {
     expect(block(transcript, ".chat-root .turn {")).toContain("margin: 0 0 16px;");
-    const rule = block(transcript, ".chat-root .chat-tailpin:not(.has-open) > .turn.working:first-child");
-    expect(rule).toContain("margin-top: -16px;");
+    expect(block(transcript, ".chat-root .turn.working {")).toContain("margin-top: 12px;");
+    const rules = [...transcript.matchAll(/([^{}]*(?:\.turn\.working|\.chat-tailpin)[^{}]*)\{([^}]*)\}/g)];
+    expect(rules.length).toBeGreaterThan(0);
+    for (const [, sel, body] of rules) {
+      expect(`${sel.trim()} { ${body} }`).not.toMatch(/margin(-block)?-(top|start)\s*:\s*-|margin\s*:\s*-/);
+    }
   });
 });
 
@@ -61,9 +65,16 @@ describe("air under the Worked-for fold", () => {
   test("a subagent card, notice row and live row get the same gap as prose", () => {
     const i = transcript.indexOf(".chat-root .exchange-fold + .seg-block");
     const sels = transcript.slice(i, transcript.indexOf("{", i));
-    expect(block(transcript, ".chat-root .exchange-fold + .seg-block")).toContain("margin-top: 0.65rem;");
+    expect(block(transcript, ".chat-root .exchange-fold + .seg-block")).toContain("margin-top: 16px;");
     expect(sels).toContain(".chat-root .exchange-fold + .agent-card-wrap");
     expect(sels).toContain(".chat-root .exchange-fold + .seg-notice");
     expect(sels).toContain(".chat-root .exchange-fold + .live-tail");
+  });
+});
+
+describe("rail clearance", () => {
+  test("a rail-bearing log keeps its text 40px off the left edge", () => {
+    const b = block(transcript, ".chat-root:not(.chat-compact) .chat-logwrap.has-rail .chat-log {");
+    expect(b).toContain("padding-left: max(20px, calc(40px - max(0px, (100% - 720px) / 2)));");
   });
 });

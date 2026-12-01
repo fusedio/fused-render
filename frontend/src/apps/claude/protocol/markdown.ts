@@ -69,6 +69,12 @@ function doubleTildeOnly(this: Tokenizer, src: string): Tokens.Del | undefined {
 /** T:14944-14972 — configured once, lazily (its OWN Marked instance, not the shared `marked`
  * singleton: bots/lib/md.ts configures a different link renderer, and two
  * `marked.use()` callers in one process silently overwrite each other). */
+/** True when a link's visible text is itself a URL or path (not a prose label). */
+function textIsUrl(text: string, href: string): boolean {
+  const t = text.replace(/<[^>]*>/g, "").trim();
+  return /^(https?:\/\/|www\.|s3:\/\/|file:\/\/|\/|~\/)/i.test(t) || (!!href && t === href);
+}
+
 function mdSetup(): (t: string) => string {
   if (md) return md;
   stage = new Marked({
@@ -88,13 +94,14 @@ function mdSetup(): (t: string) => string {
         // (the href is dropped and the click does nothing) and a bare `/x`
         // opens a 404 under the shell's origin.
         const local = localPathFromHref(href);
+        const cls = textIsUrl(text, href || "") ? ` class="c-link-url"` : "";
         if (local) {
           return (
-            `<a href="/render?path=${attr(encodeURIComponent(local))}" data-path="${attr(local)}"` +
+            `<a${cls} href="/render?path=${attr(encodeURIComponent(local))}" data-path="${attr(local)}"` +
             ` target="_blank" rel="noopener noreferrer">${withLeadHtml(localLinkIconHtml(local), text)}</a>`
           );
         }
-        return `<a href="${attr(href || "")}" target="_blank" rel="noopener noreferrer">${withLeadHtml(faviconHtml(href || ""), text)}</a>`;
+        return `<a${cls} href="${attr(href || "")}" target="_blank" rel="noopener noreferrer">${withLeadHtml(faviconHtml(href || ""), text)}</a>`;
       },
     },
   });

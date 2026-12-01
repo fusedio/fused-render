@@ -6,20 +6,26 @@ export interface FoldRowProps {
   hint?: string | undefined;
   open: boolean;
   onToggle: () => void;
+  /** Claude's mark, drawn first on the row (a sibling of the button: the mark can
+   *  itself be a button, and buttons do not nest). */
+  lead?: React.ReactNode;
 }
 
-export function FoldRow({ label, hint, open, onToggle }: FoldRowProps) {
+export function FoldRow({ label, hint, open, onToggle, lead }: FoldRowProps) {
   return (
-    <button
-      type="button"
-      className={"exchange-fold" + (open ? " is-open" : "")}
-      aria-expanded={open}
-      onClick={onToggle}
-      {...(hint ? { "data-hint": hint } : {})}
-    >
-      <span className="exchange-fold-label">{label}</span>
-      {open ? <ChevronDown className="size-3" aria-hidden="true" /> : <ChevronRight className="size-3" aria-hidden="true" />}
-    </button>
+    <div className={"exchange-fold" + (open ? " is-open" : "")}>
+      {lead ?? null}
+      <button
+        type="button"
+        className="exchange-fold-btn"
+        aria-expanded={open}
+        onClick={onToggle}
+        {...(hint ? { "data-hint": hint } : {})}
+      >
+        <span className="exchange-fold-label">{label}</span>
+        {open ? <ChevronDown className="size-3" aria-hidden="true" /> : <ChevronRight className="size-3" aria-hidden="true" />}
+      </button>
+    </div>
   );
 }
 

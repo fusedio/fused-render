@@ -8,6 +8,9 @@ import { act, create, type ReactTestInstance } from "react-test-renderer";
 
 import type { NoticeSegment, TaskRecord } from "../protocol/types";
 import { NoticeView } from "./NoticeView";
+import { SegmentView } from "./SegmentView";
+import { planExchanges } from "../protocol/exchanges";
+import type { Turn } from "../protocol/controller-api";
 import { AgentPeekContext, TasksContext } from "./tasksContext";
 
 const mounted: Array<ReturnType<typeof create>> = [];
@@ -81,4 +84,32 @@ test("an old notice with no ids still renders, failed in the error tone", () => 
 
 test("NoticeView does not import Inbox", () => {
   expect(readFileSync(new URL("./NoticeView.tsx", import.meta.url), "utf8")).not.toContain("Inbox");
+});
+
+test("a hand-back notice is not drawn under its agent's card in the same exchange, but is for an earlier exchange's card", () => {
+  const card = { kind: "tool", id: "toolu_1", name: "Agent", input: { description: "Audit the cache" }, status: "ok", output: "done", images: [] };
+  const note = { kind: "notice", text: "Agent done", status: "completed", tool_use_id: "toolu_1" };
+  const turns = [
+    { role: "user", key: "u1", text: "q" },
+    { role: "assistant", key: "a1", text: "", segments: [card] },
+    { role: "assistant", key: "a2", text: "", segments: [note] },
+    { role: "user", key: "u2", text: "q2" },
+    { role: "assistant", key: "a3", text: "", segments: [note, { kind: "text", text: "ok" }] },
+  ] as unknown as Turn[];
+  // open: the fold would otherwise hide a lone notice and prove nothing.
+  const plans = planExchanges(turns, { open: new Set(["a1", "a3"]), running: false, worked: new Map() });
+  const draw = (key: string, segments: unknown[]) => {
+    let r!: ReturnType<typeof create>;
+    act(() => {
+      r = create(
+        <TasksContext.Provider value={new Map()}>
+          <SegmentView segments={segments as never} plan={plans.get(key)!} />
+        </TasksContext.Provider>,
+      );
+    });
+    mounted.push(r);
+    return text(r);
+  };
+  expect(draw("a2", [note])).not.toContain("seg-notice");
+  expect(draw("a3", [note, { kind: "text", text: "ok" }])).toContain("seg-notice");
 });

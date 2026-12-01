@@ -13762,7 +13762,7 @@ nothing here exists and nothing changes.
   only, "New tab (⌘T)"); while the strip overflows it stays at the bar's
   right end beside the ›, never scrolled away. A click, or ⌘T with the
   keyboard anywhere in the window (the host or any of its frames), opens a
-  MENU under the + (owner, 2026-12-01; D1524), not a tab. Top to bottom:
+  MENU under the + (owner, 2026-12-01; D1549), not a tab. Top to bottom:
   Home, AI Models and Community (plain rows, the sidebar's own doors and
   icons); a hairline; Canvases (only where the Canvases section is on),
   Projects, Favourites, Recent files, each an icon, its name and a ›, with
