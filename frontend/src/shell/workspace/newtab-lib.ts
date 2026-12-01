@@ -1,7 +1,7 @@
 // A NEW TAB'S PAGE, the pure half (SPEC §56 WS-44, D1516; NewTab.tsx is the
 // React half): what the page draws while its box is EMPTY — the sections by
-// kind (Projects, Canvases, Favourites, Recent files), each row's shape, and
-// the one keyboard order the quick links and rows are walked in.
+// kind (Projects, Canvases, Favourites, Recent files), each one's "+" row,
+// rows and "See more", and the one keyboard order they are walked in.
 //
 // DOM-FREE AT IMPORT, so bun can test it: the caller resolves what needs the
 // router or the stores (a bookmark's fs path, a canvas's environment label,
@@ -9,8 +9,9 @@
 
 import { tabKind, type TabKind } from "./workspace-lib";
 
-/** At most this many rows per section (owner, 2026-11-30). */
-export const NEW_TAB_SECTION_MAX = 5;
+/** At most this many rows per section; the rest are behind its "See more"
+ *  (owner, 2026-11-30: three, as the sidebar lists a kind — was five). */
+export const NEW_TAB_SECTION_MAX = 3;
 
 /** A row's glyph: the strip's kind icon (an app's own icon file when it has
  *  one), or a favourite's own emoji. */
@@ -38,12 +39,21 @@ export interface NewTabRow {
 
 export type NewTabSectionId = "projects" | "canvases" | "favourites" | "recent";
 
+/** The canvas catalog: where a canvas is made or cloned (the sidebar's
+ *  "+ Canvas" door). */
+export const NEW_TAB_CANVASES_PAGE = "/canvases";
+
 export interface NewTabSection {
   id: NewTabSectionId;
   title: string;
-  /** The kind's own page, for the header's "All" — only where one exists. */
-  all: string | null;
+  /** The "+" row heading the rows, as the sidebar's section has one: a page
+   *  to open (`href`), or — `href` null — the New app composer, in a modal. */
+  add: { key: string; label: string; href: string | null } | null;
   rows: NewTabRow[];
+  /** "See more" at the section's foot, only while the kind holds more rows
+   *  than are drawn: pressed, the rest of the list is shown in place, as the
+   *  sidebar's open section lists a whole kind (owner, 2026-11-30). */
+  more: { key: string } | null;
 }
 
 /** One row of the sidebar's desk (Projects + Canvases), as the page needs it. */
@@ -116,9 +126,24 @@ function isoSeconds(iso: string): number | null {
   return Number.isFinite(ms) ? ms / 1000 : null;
 }
 
-/** The page's sections, in their fixed order; a section with nothing to show
- *  is left out, and each holds at most NEW_TAB_SECTION_MAX rows. */
-export function newTabSections(input: NewTabInput): NewTabSection[] {
+/** The key of a section's "+" row in the keyboard order. */
+export function addRowKey(id: NewTabSectionId): string {
+  return "add:" + id;
+}
+
+/** The key of a section's "See more" in the keyboard order. */
+export function moreRowKey(id: NewTabSectionId): string {
+  return "more:" + id;
+}
+
+/** The page's sections, in their fixed order, each holding at most
+ *  NEW_TAB_SECTION_MAX rows. Projects is always drawn, and Canvases wherever
+ *  the feature is on — each is headed by its "+" row, the door an empty kind
+ *  wants; Favourites and Recent files are left out when they have no rows.
+ *  A section named in `expanded` (its "See more" was pressed) holds every
+ *  row it has, in the same order: Projects and Canvases last used first,
+ *  Favourites in the sidebar's. Recent files has no "See more". */
+export function newTabSections(input: NewTabInput, expanded: ReadonlySet<NewTabSectionId> = new Set()): NewTabSection[] {
   const { home } = input;
   // RECENTS: newest use first (a row no clock is known for goes last); the
   // sort is stable, so equal clocks keep the sidebar's order.
@@ -166,29 +191,50 @@ export function newTabSections(input: NewTabInput): NewTabSection[] {
     at: isoSeconds(r.openedAt),
     icon: { kind: tabKind(r.url), src: null },
   }));
-  const all: NewTabSection[] = [
-    { id: "projects", title: "Projects", all: null, rows: projects },
-    { id: "canvases", title: "Canvases", all: "/canvases", rows: canvases },
-    { id: "favourites", title: "Favourites", all: null, rows: favourites },
-    { id: "recent", title: "Recent files", all: "/explorer?tab=recents", rows: recent },
+  // What each kind is: its "+" row, and whether the rows past the cap can be
+  // asked for (`more`).
+  const kinds: {
+    id: NewTabSectionId;
+    title: string;
+    rows: NewTabRow[];
+    add: { label: string; href: string | null } | null;
+    more: boolean;
+    shown: boolean;
+  }[] = [
+    { id: "projects", title: "Projects", rows: projects, add: { label: "New app", href: null }, more: true, shown: true },
+    {
+      id: "canvases",
+      title: "Canvases",
+      rows: canvases,
+      add: { label: "New canvas", href: NEW_TAB_CANVASES_PAGE },
+      more: true,
+      shown: input.canvasesOn,
+    },
+    { id: "favourites", title: "Favourites", rows: favourites, add: null, more: true, shown: favourites.length > 0 },
+    { id: "recent", title: "Recent files", rows: recent, add: null, more: false, shown: recent.length > 0 },
   ];
-  return all
-    .map((s) => ({ ...s, rows: s.rows.slice(0, NEW_TAB_SECTION_MAX) }))
-    .filter((s) => s.rows.length > 0);
+  return kinds
+    .filter((k) => k.shown)
+    .map((k) => {
+      const rows = k.more && expanded.has(k.id) ? k.rows : k.rows.slice(0, NEW_TAB_SECTION_MAX);
+      return {
+        id: k.id,
+        title: k.title,
+        add: k.add ? { key: addRowKey(k.id), ...k.add } : null,
+        rows,
+        more: k.more && rows.length < k.rows.length ? { key: moreRowKey(k.id) } : null,
+      };
+    });
 }
 
-/** The key of a section header's "All" link in the keyboard order. */
-export function allLinkKey(id: NewTabSectionId): string {
-  return "all:" + id;
-}
-
-/** THE ONE LIST the arrows walk, in reading order: the quick links, then each
- *  section's "All" (where it has one) and its rows. */
-export function newTabOrder(links: readonly string[], sections: readonly NewTabSection[]): string[] {
-  const out = [...links];
+/** THE ONE LIST the arrows walk, in reading order: each section's "+" row
+ *  (where it has one), its rows, then its "See more" (where it has one). */
+export function newTabOrder(sections: readonly NewTabSection[]): string[] {
+  const out: string[] = [];
   for (const s of sections) {
-    if (s.all) out.push(allLinkKey(s.id));
+    if (s.add) out.push(s.add.key);
     for (const r of s.rows) out.push(r.key);
+    if (s.more) out.push(s.more.key);
   }
   return out;
 }

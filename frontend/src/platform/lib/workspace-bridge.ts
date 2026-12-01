@@ -102,6 +102,13 @@ export interface WorkspaceHostApi {
   /** A new tab's new chat: what the rail's + opens — the Claude home, in the
    *  panel, of the active tab's place (a new tab has none: the Fused folder). */
   openClaudeHome?(): void;
+  /** A new tab's "+ New app": the New app composer, in a modal over the
+   *  WHOLE WINDOW — the host's document, where the sidebar opens the same
+   *  one — not inside the tab's frame. True when the host took it.
+   *  `onClosed` is called once the modal is gone without an app made: the
+   *  page takes its keyboard back (the modal held the focus in the host's
+   *  document, and a frame handed the focus back has no focused element). */
+  openNewApp?(onClosed?: () => void): boolean;
   /** Is a card of the window's rail up that a press into a frame closes
    *  (ClaudeRail `onCardPinned`)? A canvas tab asks before it hands its
    *  workbench frame the focus on a mere hover (§56 WS-47). */
@@ -162,6 +169,7 @@ export function bootWorkspaceHost(fallback: (url: string) => void): void {
     openTabs: (from) => impl?.openTabs?.(from) ?? [],
     switchToTab: (from, id) => impl?.switchToTab?.(from, id),
     openClaudeHome: () => impl?.openClaudeHome?.(),
+    openNewApp: (onClosed) => impl?.openNewApp?.(onClosed) ?? false,
     railCardPinned: () => impl?.railCardPinned?.() ?? false,
   };
 }
