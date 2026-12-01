@@ -8534,3 +8534,7 @@ In a narrow chat the 20px log padding put prose under the rail's ticks (8px + 18
 ## D1530: Rail ticks rest small and swell on hover (2026-12-01, chat-fold-row-polish)
 
 Ticks are 8x1.5px (active 10px) at rest and grow to 14x2px (active 18px) while the pointer or focus is inside `.chat-rail`, like T3 Code; transitions are off under reduced motion.
+
+## D1531: The mark draws only in the fold row and a collapsed summary (2026-12-01, chat-fold-row-polish)
+
+Claude's mark (`.dot`) sat alone on its own line above a streaming or fold-less reply, right over the working spinner, and did nothing. It now renders in exactly two places: the head of the fold row (`FoldRow` `lead`) and a reader-collapsed exchange's one-line summary row (where it is the expand button). A streaming turn, a settled turn with no fold row, and a card-only turn draw no mark and the body sits flush at the column edge. The `avatar-alone` class and its CSS rule are removed. A fold-less reply therefore has no collapse button; the fold row's mark is the only way to collapse.

@@ -447,7 +447,6 @@
   align-items: flex-start;
   gap: var(--c-turn-gap);
 }
-.chat-root .turn.assistant.avatar-alone .body,
 .chat-root .turn.assistant.no-avatar .body {
   margin-left: var(--c-turn-lane);
 }

@@ -175,14 +175,13 @@ describe("the avatar folds the whole exchange", () => {
     act(() => r.update(<Transcript state={state({ turns, transcriptGen: 1, rev: 2 })} actions={actions} />));
     expect(collapsedLines(r)).toEqual([]);
   });
-  test("a one-line reply has no button: the avatar is a plain mark", () => {
+  test("a one-line reply has no fold row, so no mark and no button", () => {
     const r = log([user("u1"), reply("a1", [text("Done.")])]);
-    expect(avatar(r).type).toBe("span");
-    expect(props(avatar(r))["aria-expanded"]).toBeUndefined();
+    expect(byClass(r, "dot").length).toBe(0);
   });
-  test("a live exchange cannot be folded", () => {
+  test("a live exchange draws no mark and cannot be folded", () => {
     const r = log([user("u1"), reply("a1", [text("on it"), toolSeg("a")], { streaming: true })], { status: "running" });
-    expect(avatar(r).type).toBe("span");
+    expect(byClass(r, "dot").length).toBe(0);
   });
   test("the Worked-for fold keeps its own open state across a collapse and expand", () => {
     const r = log([user("u1"), longReply("a1")]);

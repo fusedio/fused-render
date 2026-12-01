@@ -392,10 +392,13 @@ export const Turn = memo(function Turn({
   const showAvatar = !bare && (!plan || plan.showAvatar);
   // THE MARK RIDES THE FOLD ROW: when the exchange has a fold row (and it is
   // drawn: segments always draw it, the flat bubble only at 0) the mark is its
-  // first item; otherwise it takes its own line above the body.
+  // first item; the only other place it draws is a reader-collapsed exchange's
+  // one-line summary row. Everywhere else (streaming, fold-less, card-only)
+  // there is no mark and the body sits flush at the column edge.
   const foldHosted = !!plan?.fold && !collapsed && (segments.length > 0 || plan.fold.at === 0);
   const markInFold = showAvatar && foldHosted;
-  const mark = showAvatar ? (
+  const markShown = showAvatar && (markInFold || (collapsed && !!plan?.summary));
+  const mark = markShown ? (
     plan?.collapsible && onToggleCollapse ? (
       <button
         type="button"
@@ -432,7 +435,6 @@ export const Turn = memo(function Turn({
           anchored && "is-anchored",
           !showAvatar && "no-avatar",
           bare && "is-bare",
-          showAvatar && plan?.lead?.kind === "alone" && "avatar-alone",
           collapsed && "is-collapsed",
           ...pickRootProps(pick).cls,
         )}
@@ -443,7 +445,7 @@ export const Turn = memo(function Turn({
             reply that is more than a line it is the reader's fold of the whole
             exchange to one line (and back) — a real button; on a one-line reply
             it stays a plain mark. Nothing folds on its own. */}
-        {showAvatar && !markInFold ? mark : null}
+        {markShown && !markInFold ? mark : null}
         <span className="body">
           {collapsed && plan?.summary ? (
             <span

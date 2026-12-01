@@ -225,11 +225,15 @@ describe("the mark rides the fold row", () => {
     expect(nested).toBe(false);
     expect(rows[0]!.type).toBe("div");
   });
-  test("without a fold row the dot is not inside a fold", () => {
+  test("without a fold row there is no dot at all", () => {
     const agent = toolSeg("g", { name: "Agent", input: { description: "dig deep" }, status: "running" });
     const r = log([user("u1", T0), reply("a1", { segments: [agent], streaming: true })]);
     expect(byClass(r, "exchange-fold").length).toBe(0);
-    expect(byClass(r, "dot").length).toBe(1);
+    expect(byClass(r, "dot").length).toBe(0);
+  });
+  test("a streaming (unsettled) turn renders no dot", () => {
+    const r = log([user("u1", T0), reply("a1", { segments: [toolSeg("t"), text("typing")], streaming: true })]);
+    expect(byClass(r, "dot").length).toBe(0);
   });
 });
 
@@ -243,10 +247,11 @@ describe("the avatar never sits beside a card", () => {
     expect(kids[0]).toContain("seg-block");
     expect(kids.findIndex((c) => c.includes("agent-card"))).toBeGreaterThan(0);
   });
-  test("only a card so far: the avatar takes a line of its own", () => {
+  test("only a card so far: no mark, no own-line avatar", () => {
     const agent = toolSeg("g", { name: "Agent", input: { description: "dig deep" }, status: "running" });
     const r = log([user("u1", T0), reply("a1", { segments: [agent], streaming: true })]);
-    expect(byClass(r, "avatar-alone").length).toBe(1);
+    expect(byClass(r, "avatar-alone").length).toBe(0);
+    expect(byClass(r, "dot").length).toBe(0);
   });
 });
 
