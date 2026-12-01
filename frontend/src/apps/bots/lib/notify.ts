@@ -92,6 +92,12 @@ export function updateTitle(): void {
   if (next !== document.title) document.title = next;
 }
 
+/** Is bot `id`'s chat what this page shows right now: the page on screen, and its address that bot's? */
+export function shownBotIs(id: string, pathname: string = location.pathname, hidden: boolean = isPageHidden()): boolean {
+  const at = parseBotsPath(pathname);
+  return !hidden && at.kind === "bot" && at.id === id;
+}
+
 /** Install the first-click permission ask and the visibility handler. Returns the teardown. */
 export function installNotify(): () => void {
   const onVis = () => {
@@ -105,16 +111,27 @@ export function installNotify(): () => void {
   // …and the page's workspace tab shown again (SPEC §56 WS-50; the host also says so on every load of the frame): the
   // window never stopped being visible. Only where a bot's chat is what the page shows — on its Tasks or Apps the
   // chat is off screen, the rule pollOnce keeps for its own first mark.
+  //
+  // NOT AT ONCE: the host shows the tab and THEN moves it (a notification's click, a pinned bot's Open: `activate`,
+  // then the hop), so at the event the page still names the bot it was left on — and marking that one read cleared
+  // unread nobody had seen (Bugbot on #2600). A tick later the address is the bot the reader was brought to; the mark
+  // goes only to the bot that is BOTH selected and in the address, and the selection moving marks the new one itself.
+  let shownTimer: number | null = null;
   const onTabVis = () => {
-    const b = cur();
-    if (!isPageHidden() && b && parseBotsPath(location.pathname).kind === "bot") markSeen(b.id, b.seq);
     touch();
+    if (shownTimer !== null) window.clearTimeout(shownTimer);
+    shownTimer = window.setTimeout(() => {
+      shownTimer = null;
+      const b = cur();
+      if (b && shownBotIs(b.id)) markSeen(b.id, b.seq);
+    }, 0);
   };
   window.addEventListener(TAB_VISIBILITY_EVENT, onTabVis);
   return () => {
     document.removeEventListener("click", askNotify);
     document.removeEventListener("visibilitychange", onVis);
     window.removeEventListener(TAB_VISIBILITY_EVENT, onTabVis);
+    if (shownTimer !== null) window.clearTimeout(shownTimer);
     document.title = baseTitle();
   };
 }
