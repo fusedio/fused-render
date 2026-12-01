@@ -21,7 +21,7 @@ import {
   type CanvasEntry,
   type WorkbenchEnv,
 } from "@apps/canvases/api";
-import { listDir, type FsEntry } from "@platform/lib/api";
+import { listDir, onPrefsWrittenElsewhere, type FsEntry } from "@platform/lib/api";
 import { remoteBuckets, remoteSyncNow, type RemoteBucketsResult } from "@platform/lib/remote";
 import type { AppsSort } from "./layout";
 import { MAX_ROW } from "./strip";
@@ -307,8 +307,8 @@ const loadS3Buckets = shared(() => remoteBuckets());
 
 /** The indexed S3 buckets, public first (the server's order). Re-read on a
     slow beat so a new index shows up, on a quick one while any bucket is
-    syncing (so "syncing…" turns into a count), and at once on
-    S3_BUCKETS_CHANGED_EVENT. */
+    syncing (so "syncing…" turns into a count), at once on
+    S3_BUCKETS_CHANGED_EVENT, and when the default environment moves. */
 export function useS3Buckets(): AsyncState<RemoteBucketsResult> {
   const [busy, setBusy] = useState(false);
   const res = useAsyncResource(loadS3Buckets, {
@@ -316,8 +316,39 @@ export function useS3Buckets(): AsyncState<RemoteBucketsResult> {
     event: S3_BUCKETS_CHANGED_EVENT,
     errorText: "Couldn't reach S3.",
   });
-  const nowBusy = !!res.data?.buckets.some((b) => b.syncing || b.state === "fetching");
+  // The whole list fetching counts too: a newly chosen default environment's
+  // first pass answers `state: "fetching"` with no buckets yet.
+  const nowBusy =
+    res.data?.state === "fetching" || !!res.data?.buckets.some((b) => b.syncing || b.state === "fetching");
   useEffect(() => setBusy(nowBusy), [nowBusy]);
+  // S3 lists the DEFAULT environment's buckets: when a prefs write (the
+  // Preferences row, in this window or any other — the broadcast reaches the
+  // writing page too) names another one than the list on screen came from,
+  // re-read now and again once the sync the server started by itself has
+  // marked its buckets (an empty, not-yet-syncing list would otherwise wait
+  // out the slow poll). Not refreshS3Buckets: that would ask for a second sync.
+  // The env last listed or announced. A ref, so a re-read landing does not
+  // re-subscribe and cancel the delayed re-read below.
+  const seenEnvRef = useRef<string | null>(null);
+  const listedEnv = res.data?.env ?? null;
+  useEffect(() => {
+    if (listedEnv) seenEnvRef.current = listedEnv;
+  }, [listedEnv]);
+  useEffect(() => {
+    const timers: number[] = [];
+    const reload = () => window.dispatchEvent(new Event(S3_BUCKETS_CHANGED_EVENT));
+    const off = onPrefsWrittenElsewhere((p) => {
+      const next = p.workbench?.env;
+      if (!next || next === seenEnvRef.current) return;
+      seenEnvRef.current = next;
+      reload();
+      timers.push(window.setTimeout(reload, S3_REFRESH_RELOAD_MS));
+    });
+    return () => {
+      off();
+      timers.forEach((t) => window.clearTimeout(t));
+    };
+  }, []);
   return res;
 }
 

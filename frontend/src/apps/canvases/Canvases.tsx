@@ -13,12 +13,19 @@
 // stops nothing. It offers the environments turned on in Preferences
 // (Fused Workbench) and is not drawn when there is one. Its state
 // is the `?env=` query (browser storage holds no facts, D1386), defaulting to
-// the `workbench_env` preference; a pick is also written back as that
+// the `workbench_env` preference. A pick is THIS PAGE'S VIEW, never the
+// default (owner, 2026-12-01: the default is set only in Preferences >
+// Integrations > Default environment, since it also moves the `fused`
+// command line, sharing and S3's buckets): it is remembered in the server-held
+// view state (platform/lib/viewstate, beside each folder's sort), together
+// with the default it was made under, and a later visit with no `?env=` opens
+// on it while that default and that environment's switch still stand.
+// Precedence: the pin, then `?env=`, then the remembered pick, then the
 // default. FUSED_RENDER_WORKBENCH_ENV pins it (`status.locked`): the dropdown
 // is disabled and the query ignored, since the server 423s any other env.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepQueryEmbed, navigateUrl, replaceSearch } from "@platform/lib/router";
-import { putWorkbenchEnv } from "@platform/lib/api";
+import { getViewState, setViewState } from "@platform/lib/viewstate";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { Modal } from "@platform/ui/modal/Modal";
 import { Loader2, RefreshCw } from "lucide-react";
@@ -65,8 +72,31 @@ async function startSyncForOpen(env: WorkbenchEnv, name: string): Promise<void> 
   }
 }
 
-/** The default-environment writes a pick makes, one after another. */
-let defaultEnvWrites: Promise<void> = Promise.resolve();
+/** The view-state key the picker's last pick is kept under: a route, not a
+ *  folder, so it can never be a folder's sort entry. */
+const PICK_KEY = "route:/canvases";
+
+/** The last pick, and the default environment it was made under. */
+interface RememberedPick {
+  env: WorkbenchEnv;
+  under: string;
+}
+
+function rememberedPick(): RememberedPick | null {
+  const q = new URLSearchParams(getViewState(PICK_KEY));
+  const env = q.get("env");
+  const under = q.get("default");
+  return isWorkbenchEnv(env) && under ? { env, under } : null;
+}
+
+/** Keep a pick that differs from the default; a pick of the default itself
+ *  (or null) forgets it, since opening there needs no memory. */
+function rememberPick(env: WorkbenchEnv | null, under: string): void {
+  setViewState(
+    PICK_KEY,
+    env && env !== under ? "?" + new URLSearchParams({ env, default: under }).toString() : "",
+  );
+}
 
 /** The `?env=` the URL carries, if it names an environment; anything else
  *  falls back to the default rather than erroring. */
@@ -76,7 +106,8 @@ function envFromQuery(): WorkbenchEnv | null {
 }
 
 /** The environment the page lists: the pin when one is set (the server
- *  refuses every other env), else the URL's pick, else the default. Null when
+ *  refuses every other env), else the pick (the URL's, a dropdown pick, or
+ *  the remembered one), else the default. Null when
  *  that is not one of the choices — FUSED_RENDER_WORKBENCH_ENV can pin a
  *  stg/dev/PR env the canvases have no folder or endpoint set for, and the
  *  page says so instead of listing under a name it cannot serve. */
@@ -124,8 +155,15 @@ export default function Canvases() {
   const loginStartedRef = useRef<number | null>(null);
   // The dropdown's pick (null = none, use the default). Mirrored in a ref so
   // `refresh` reads the current pick without re-creating itself on a change.
-  const [picked, setPicked] = useState<WorkbenchEnv | null>(envFromQuery);
+  // With no `?env=`, the remembered pick stands in on trust until the first
+  // status says whether it still holds (`fromMemoryRef`, see `refresh`).
+  const [initialPick] = useState(() => {
+    const fromQuery = envFromQuery();
+    return fromQuery ? { env: fromQuery, memory: null } : { env: null, memory: rememberedPick() };
+  });
+  const [picked, setPicked] = useState<WorkbenchEnv | null>(initialPick.env ?? initialPick.memory?.env ?? null);
   const pickedRef = useRef(picked);
+  const fromMemoryRef = useRef<RememberedPick | null>(initialPick.memory);
   // Bumped on every environment change: a listing or preview batch that
   // departed under the old env must not land in the new env's page.
   const envGenRef = useRef(0);
@@ -223,10 +261,26 @@ export default function Canvases() {
     try {
       // The PICKED env's login (custom has its own `[auth]`, D1412); with no
       // pick yet, the default env's — the same env `effectiveEnv` lands on.
-      const s = await getCanvasesStatus(pickedRef.current);
+      let s = await getCanvasesStatus(pickedRef.current);
       // Another env picked while this read was out: its answer describes
       // the old env's login, and the new pick's own refresh is on its way.
       if (gen !== envGenRef.current) return;
+      const memory = fromMemoryRef.current;
+      fromMemoryRef.current = null;
+      if (
+        memory &&
+        pickedRef.current === memory.env &&
+        (s.locked || s.workbench_env !== memory.under || (s.enabled_envs && !s.enabled_envs.includes(memory.env)))
+      ) {
+        // The remembered pick no longer holds: the default was changed in
+        // Preferences since, or its environment was switched off. Start at
+        // the default, and forget it.
+        pickedRef.current = null;
+        setPicked(null);
+        rememberPick(null, s.workbench_env);
+        s = await getCanvasesStatus(null);
+        if (gen !== envGenRef.current) return;
+      }
       setStatus(s);
       if (!s.logged_in && s.login_in_flight) {
         // This env's browser sign-in is still open — one `onPickEnv`
@@ -339,18 +393,12 @@ export default function Canvases() {
     envGenRef.current += 1;
     pickedRef.current = next;
     setPicked(next);
+    fromMemoryRef.current = null;
     // A framed catalog (`?embed=1`, the sidebar's + Canvas card) keeps saying so.
     replaceSearch(keepQueryEmbed(catalogPath(next)));
-    // The pick is also the default from here on (where the catalog opens,
-    // what `fused` outside a clone targets): Preferences no longer has a
-    // picker for it. Best effort — the listing does not wait on it.
-    // Chained, so two quick picks are stored in the order they were made.
-    if (!status?.locked) {
-      defaultEnvWrites = defaultEnvWrites.then(() => putWorkbenchEnv(next)).then(
-        () => undefined,
-        () => undefined,
-      );
-    }
+    // Remembered as this page's view, NOT written as the default: that is
+    // Preferences' Default environment row's alone.
+    if (status && !status.locked) rememberPick(next, status.workbench_env);
     setCanvases(null);
     setRefreshing(false);
     // Collection ids and signed URLs belong to the environment they came from.

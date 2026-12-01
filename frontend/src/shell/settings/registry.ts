@@ -149,6 +149,14 @@ export interface SettingsContext {
 
 const claudeMissing = ({ claudeConfig }: SettingsContext) => !claudeConfig;
 
+/** Two or more Fused environments turned on: only then is there a default to
+ *  choose, so only then is the Default environment row drawn (and the S3
+ *  page's environment name a link to it). */
+export const hasEnvChoice = (prefs: Prefs): boolean => (prefs.workbench?.enabled ?? []).length >= 2;
+
+/** The Default environment row, for a page that names the default. */
+export const DEFAULT_ENV_PREFS_URL = "/preferences?tab=integrations&s=workbench-default";
+
 const ENTRIES = [
   // ── General ──────────────────────────────────────────────────────────────
   {
@@ -633,6 +641,21 @@ const ENTRIES = [
     description: "Internal, Fused employees only. Fused at staging.fused.io, on your Fused hosted sign-in.",
     keywords: "fused workbench environment staging stg internal staff env canvases",
     available: (ctx) => ctx.prefs?.workbench?.staff === true,
+    parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },
+  },
+  // THE DEFAULT IS A SETTING (owner, 2026-12-01): picking an environment in
+  // the canvas catalog used to move it, and with it S3's buckets and a full
+  // re-sync. Now this row is its one writer. Drawn only with two or more
+  // environments on: with one there is nothing to choose.
+  {
+    id: "workbench-default",
+    needs: "fused",
+    group: "integrations",
+    section: "Fused Workbench",
+    label: "Default environment",
+    description: "The environment the canvas list starts in, the fused command line uses outside a canvas, sharing uploads to, and S3 lists buckets from. Each canvas keeps its own environment.",
+    keywords: "default environment env fused workbench canvases catalog share s3 buckets cli command line",
+    available: ({ prefs }) => hasEnvChoice(prefs),
     parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },
   },
 

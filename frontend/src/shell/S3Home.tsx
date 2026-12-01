@@ -13,7 +13,7 @@
 // S3_BUCKETS_CHANGED_EVENT) and `refreshS3Buckets`. A row's sync state is
 // platform/lib/remote-sync.ts. Search is the Home search's bucket group
 // (apps/explorer/RemoteHitsGroup.tsx) on its own.
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowRight, Search } from "lucide-react";
 import { Button, buttonVariants } from "@platform/shadcn/ui/button";
 import { Badge } from "@platform/shadcn/ui/badge";
@@ -22,6 +22,7 @@ import { useDocumentTitle } from "@platform/lib/hooks";
 import { navigate, navigateUrl, spaLinkProps } from "@platform/lib/router";
 import { notify } from "@platform/lib/notifications";
 import { useCanvasesFlag } from "@platform/lib/canvases-flag";
+import { getPrefsShared, onPrefsWrittenElsewhere } from "@platform/lib/api";
 import { REMOTE_HOME, RemoteApiError, type RemoteBucket, type RemoteBucketsResult } from "@platform/lib/remote";
 import { remoteSync, type RemoteSyncKind } from "@platform/lib/remote-sync";
 import { BreadcrumbBar } from "@apps/explorer/Breadcrumb";
@@ -31,6 +32,7 @@ import { MIN_QUERY_CHARS } from "@apps/explorer/lib/home-search";
 import { useRankedSearchEnabled } from "@apps/explorer/lib/ranked-search-pref";
 import { ENV_NAMES, isWorkbenchEnv } from "@apps/canvases/api";
 import { refreshS3Buckets, useS3Buckets } from "./home/data";
+import { DEFAULT_ENV_PREFS_URL, hasEnvChoice } from "./settings/registry";
 
 /** Where signing in to Fused happens (the Canvases page; the Home Canvases
  *  tile's "Sign in to Fused" link goes there too). */
@@ -41,6 +43,26 @@ const LIST_ID = "s3-home-hits";
 function envLabel(env: string | null | undefined): string | null {
   if (!env) return null;
   return isWorkbenchEnv(env) ? ENV_NAMES[env].tag : env;
+}
+
+/** Whether a default environment can be chosen (two or more turned on): the
+ *  subtitle's environment name then links to that setting. Read once, then
+ *  kept up with prefs writes from any window. */
+function useEnvChoice(): boolean {
+  const [choice, setChoice] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    getPrefsShared().then(
+      (p) => alive && setChoice(hasEnvChoice(p)),
+      () => undefined,
+    );
+    const off = onPrefsWrittenElsewhere((p) => setChoice(hasEnvChoice(p)));
+    return () => {
+      alive = false;
+      off();
+    };
+  }, []);
+  return choice;
 }
 
 function plural(n: number, one: string, many: string): string {
@@ -250,6 +272,7 @@ function SearchResults({
 
 function S3HomeBody() {
   const on = useCanvasesFlag();
+  const envChoice = useEnvChoice();
   const { data, error, retry } = useS3Buckets();
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
@@ -364,7 +387,30 @@ function S3HomeBody() {
         <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-1">
           <h1 className="m-0 text-2xl font-semibold tracking-tight">S3</h1>
           <p className="m-0 text-sm text-muted-foreground">
-            {plural(n, "bucket", "buckets")} indexed for your account{env ? ` on ${env}` : ""}
+            {plural(n, "bucket", "buckets")} indexed for your account
+            {env && (
+              <>
+                {" on "}
+                {envChoice ? (
+                  // The default environment, chosen in Preferences: the name
+                  // leads to that row, in the subtitle's own text style.
+                  <a
+                    href={DEFAULT_ENV_PREFS_URL}
+                    className="text-inherit no-underline hover:underline"
+                    title="Change the default environment in Preferences"
+                    onClick={(e) => {
+                      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                      e.preventDefault();
+                      navigateUrl(DEFAULT_ENV_PREFS_URL);
+                    }}
+                  >
+                    {env}
+                  </a>
+                ) : (
+                  env
+                )}
+              </>
+            )}
           </p>
         </div>
         <div className="files-search min-w-0 flex-[1_1_280px] sm:max-w-[360px]">
