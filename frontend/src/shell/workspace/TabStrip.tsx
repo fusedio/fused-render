@@ -12,10 +12,11 @@
 // tab, right after the last tab — and while the strip overflows, pinned
 // beside the › at the bar's right end, never scrolled away. The host opens
 // it (`onNew`); ⌘T does the same (workspace-bridge).
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { cloneElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { AppWindow, Bot, ChevronLeft, ChevronRight, FileText, Folder, ListTodo, Plus, Search, Settings, Store, X } from "lucide-react";
 import { CanvasGlyph } from "@apps/canvases/glyph";
 import { chordLabel, MOD_LABEL } from "@platform/lib/platform";
+import { GIT_ICON } from "@shell/nav-icons";
 import { stripOverflow, stripPage, wheelScroll, type TabKind } from "./workspace-lib";
 
 const SVG = {
@@ -63,6 +64,9 @@ const KIND_ICON: Record<TabKind, ReactNode> = {
   bots: <Bot {...LUCIDE} />,
   settings: <Settings {...LUCIDE} />,
   newtab: <Search {...LUCIDE} />,
+  // A Git view (`_mode=git`, WS-25): the rail and the head's Git glyph, at
+  // the strip's size.
+  git: cloneElement(GIT_ICON, { width: 14, height: 14, className: "ws-tab-icon" }),
   page: <FileText {...LUCIDE} />,
 };
 

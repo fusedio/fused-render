@@ -1,0 +1,92 @@
+// A tab's URL says what it shows (SPEC §56 WS-25; D1550): a mode switch in a
+// tab frame drops the `view` the mode left, and a settled view drops a
+// `_mode` it does not offer and a `view` its mode reads none of.
+import { describe, expect, test } from "bun:test";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { flushedBeforeSwitch, modeSwitchQuery, settledModeQuery, VIEW_PARAM_MODES } from "./frame-mode-url";
+
+// THE LIST CANNOT DRIFT: every template that reads or writes `view` — by
+// `fused.params` or log_studio's `setParams({ view })` — is in it, and
+// nothing else is.
+describe("VIEW_PARAM_MODES", () => {
+  const root = join(import.meta.dir, "../../../../../fused_render/templates");
+  const reads = /params\.(get|set|has|delete|getAll)\(\s*["']view["']|setParams\(\{[^}]*\bview\s*:/;
+  const readers = readdirSync(root)
+    .filter((d) => statSync(join(root, d)).isDirectory())
+    .filter((d) =>
+      readdirSync(join(root, d))
+        .filter((f) => /\.(html|js)$/.test(f))
+        .some((f) => reads.test(readFileSync(join(root, d, f), "utf8"))),
+    )
+    .sort();
+  test("is exactly the templates that read `view`", () => {
+    expect(readers.length).toBeGreaterThan(0);
+    expect([...VIEW_PARAM_MODES].sort()).toEqual(readers);
+  });
+});
+
+describe("modeSwitchQuery", () => {
+  test("off a tab frame it is main's switch, param for param", () => {
+    expect(modeSwitchQuery("?_mode=reader&view=markdown&sort=a", "code", "markdown", false)).toBe("_mode=code&view=markdown&sort=a");
+    expect(modeSwitchQuery("?_mode=code", "markdown", "markdown", false)).toBe("");
+  });
+  test("in a tab frame `view` goes on a switch to a mode that reads none", () => {
+    expect(modeSwitchQuery("?_mode=reader&view=markdown&sort=a", "code", "markdown", true)).toBe("_mode=code&sort=a");
+    expect(modeSwitchQuery("?_mode=reader&view=duckdb", "git", "table", true)).toBe("_mode=git");
+    // To the default: a bare URL, no `view` left behind.
+    expect(modeSwitchQuery("?_mode=reader&view=markdown", "markdown", "markdown", true)).toBe("");
+    // Kept into a mode that reads one (Reader writes its own over a stray).
+    expect(modeSwitchQuery("?_mode=structure&view=layout", "log_studio", "code", true)).toBe("_mode=log_studio&view=layout");
+  });
+});
+
+describe("settledModeQuery", () => {
+  const file = { inTab: true, settled: true, known: ["markdown", "code", "reader", "git"], active: "markdown" };
+  test("an unknown `_mode` goes once settled", () => {
+    expect(settledModeQuery("?_mode=bogus&sort=a", file)).toBe("sort=a");
+    expect(settledModeQuery("?_mode=bogus", { inTab: true, settled: true, known: ["_listing"], active: "_listing" })).toBe("");
+  });
+  test("Git once its gate said no (not in `known`)", () => {
+    expect(settledModeQuery("?_mode=git", { inTab: true, settled: true, known: ["markdown", "code"], active: "markdown" })).toBe("");
+    expect(settledModeQuery("?_mode=git", { inTab: true, settled: true, known: ["_listing"], active: "_listing" })).toBe("");
+  });
+  test("never outside a tab frame: main keeps an unknown `_mode`", () => {
+    expect(settledModeQuery("?_mode=bogus&view=markdown", { ...file, inTab: false })).toBeNull();
+  });
+  test("never while anything is still asked", () => {
+    expect(settledModeQuery("?_mode=git&view=markdown", { ...file, known: ["markdown"], settled: false })).toBeNull();
+  });
+  test("an offered `_mode` stays, read decoded; other params byte for byte", () => {
+    expect(settledModeQuery("?_mode=%63ode&q=a%20b", { ...file, active: "code" })).toBeNull();
+    expect(settledModeQuery("?_mode=git", { ...file, active: "git" })).toBeNull();
+  });
+  test("a `view` stays only under a mode that reads it", () => {
+    expect(settledModeQuery("?view=markdown", file)).toBe("");
+    expect(settledModeQuery("?_mode=git&view=markdown", { ...file, active: "git" })).toBe("_mode=git");
+    expect(settledModeQuery("?_mode=reader&view=markdown", { ...file, active: "reader" })).toBeNull();
+    expect(settledModeQuery("?_mode=annotate&view=code", { ...file, known: ["annotate"], active: "annotate" })).toBeNull();
+    expect(settledModeQuery("?view=metadata", { ...file, known: ["structure"], active: "structure" })).toBeNull();
+    expect(settledModeQuery("?_mode=log_studio&view=patterns", { ...file, known: ["log_studio"], active: "log_studio" })).toBeNull();
+    // A stale `_mode` and a stray `view` in one step.
+    expect(settledModeQuery("?_mode=git&view=markdown&x=1", { ...file, known: ["markdown"] })).toBe("x=1");
+  });
+});
+
+// A switch the host asks of a tab (another tab picked a mode onto its page)
+// goes through the tab's own switch: its editor is flushed first, and a flush
+// that cannot make the buffer safe ABORTS it — the tab keeps its mode and
+// nothing is lost.
+describe("flushedBeforeSwitch", () => {
+  test("no editor up: the switch goes", async () => {
+    expect(await flushedBeforeSwitch(undefined)).toBe(true);
+  });
+  test("a flush that saved: the switch goes", async () => {
+    expect(await flushedBeforeSwitch(async () => ({ ok: true }))).toBe(true);
+  });
+  test("a flush that failed, threw, or hung: the switch is aborted", async () => {
+    expect(await flushedBeforeSwitch(async () => ({ ok: false }))).toBe(false);
+    expect(await flushedBeforeSwitch(async () => Promise.reject(new Error("conflict")))).toBe(false);
+    expect(await flushedBeforeSwitch(() => new Promise(() => {}), 5)).toBe(false);
+  });
+});

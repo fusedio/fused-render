@@ -1138,6 +1138,19 @@
   width: 14px;
   height: 14px;
 }
+/* …wearing the rail Git door's one status dot (git-dock-lib `gitDoorDot`,
+   the `.sidebar-rail-dot is-*` hues; D1550), sized to the head: 5px with the
+   same 1px ring, on the 14px glyph's top-right corner and inside the 20px
+   button, so nothing clips it and the row keeps its height. */
+.task-head-place > .place-git-door {
+  position: relative;
+}
+.place-git-door > .sidebar-rail-dot {
+  top: 1px;
+  right: 1px;
+  width: 5px;
+  height: 5px;
+}
 /* Row 2: the ring, the agent's mark, the number and the title, in the one
    line's own spacing. */
 .task-head.is-two-line .task-head-titlerow {

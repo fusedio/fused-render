@@ -37,6 +37,9 @@ import { dirname } from "@platform/lib/format";
 import { CanvasIcon, nodeTypeIcon } from "@platform/ui/NodeTypeIcons";
 import { useDirMode } from "@apps/explorer/lib/dir-mode";
 import { GIT_ICON } from "@shell/nav-icons";
+import { gitDoorTitle, gitPullCount, gitPushCount } from "@shell/git-dock-lib";
+import type { RailGitRepo } from "@platform/lib/api";
+import { useRailGit } from "./rail-git";
 import { placeRoot, placeTags, type PlaceTag, type RailPlace, type RailScope } from "./claude-rail-lib";
 
 export interface PlaceTagsProps {
@@ -216,15 +219,42 @@ export function PlaceGitDoor({ at }: { at: RailPlace }) {
   const dir = placeGitDir(at);
   const git = useDirMode(dir, "git");
   if (!dir || git.pending || !git.entry) return null;
+  // The facts are read only once the gate said yes: no git read for a chat
+  // outside a repository, nor while that is asked. Keyed by the folder, so a
+  // chat in another repository never wears the last one's dot.
+  return <PlaceGitButton key={dir} dir={dir} />;
+}
+
+/** One commit is the least the rail read takes: the button draws counts, not
+ *  a list (the rail door keeps its `RAIL_GIT_COMMITS`). */
+const HEAD_GIT_COMMITS = 1;
+
+/** The button's dot and words (D1550), from the rail Git door's own read
+ *  (`useRailGit`) and words (git-dock-lib): READ ONLY — it never runs a
+ *  remote check, so it never says "checking" or "the check failed". A push
+ *  dot while the branch has commits to push, else a pull dot while the
+ *  remote has updates, else none; named by the door's sentence ("Git — on
+ *  main · …"), "Open Git" until that read has named a repository. */
+export function placeGitFace(repo: RailGitRepo | null | undefined): { dot: "push" | "unread" | null; title: string } {
+  if (!repo) return { dot: null, title: "Open Git" };
+  const dot = gitPushCount(repo) > 0 ? "push" : gitPullCount(repo) > 0 ? "unread" : null;
+  return { dot, title: gitDoorTitle(repo) };
+}
+
+// The rail door's read side only: the same reads it makes (on mount, a beat
+// after the tasks pulse moves, on the tab coming back), never a check.
+function PlaceGitButton({ dir }: { dir: string }) {
+  const { dot, title } = placeGitFace(useRailGit(dir, HEAD_GIT_COMMITS).repo);
   return (
     <button
       type="button"
       className="task-head-btn place-git-door"
-      aria-label="Open Git"
-      data-hint="Open Git"
+      aria-label={title}
+      data-hint={title}
       onClick={() => workspaceHost()?.openPage(viewUrlForFsPath(dir, "?_mode=git"), { newTab: true })}
     >
       {GIT_ICON}
+      {dot && <span className={`sidebar-rail-dot is-${dot}`} aria-hidden="true" />}
     </button>
   );
 }

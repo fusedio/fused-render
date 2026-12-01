@@ -40,6 +40,12 @@ export const WS_ARM_BOOKMARK_EVENT = "fused:ws-arm-bookmark";
  *  there (detail `{ udfName, sessionId?, tag }`). */
 export const WS_SELECT_NODE_EVENT = "fused:ws-select-node";
 
+/** The event the host dispatches on a tab's window to switch its page's mode
+ *  (detail `{ mode, taken }`, §56 WS-46; `mode` "" is the page's default):
+ *  another tab picked that mode onto this tab's page. A page that takes it
+ *  sets `taken` and switches by its own path (its flush first), or not. */
+export const WS_SWITCH_MODE_EVENT = "fused:ws-switch-mode";
+
 /** An open tab, as a new tab's page lists it (SPEC §56 WS-44): plain data.
  *  `kind` is the strip's (shell/workspace `TabKind`); `icon` the page's own. */
 export interface WsOpenTab {
@@ -65,6 +71,16 @@ export interface WorkspaceHostApi {
    *  window, says which tab asks — or, from the panel, a page for the left);
    *  false to let the frame push it itself. */
   takeHop?(url: string, role: WsRole, win?: Window): boolean;
+  /** A MODE SWITCH tab `win` is about to make in place, asked BEFORE it is
+   *  made (§56 WS-46): `url` is the tab's URL after it, `defaultMode` what an
+   *  absent `_mode` means there. True when another tab already shows that
+   *  page: the host showed it — switched to the picked mode when it shows
+   *  another, by that tab's own switch — and the asking tab stays exactly as
+   *  it is. False: switch in place. `dry`: only ask. `settle`: the asking
+   *  tab's `_mode` names a mode its page does not offer, and the URL without
+   *  it is another tab's page — the asking tab closes, the other is shown
+   *  (shell/workspace mode-switch-host). */
+  takeModeSwitch?(win: Window, url: string, defaultMode: string, how?: "dry" | "settle"): boolean;
   /** A tab frame's arrival URL carrying a companion pane (`_side=claude`,
    *  `_mode=claude`, …): the host opens it on the right when `win` is the
    *  shown tab, and answers the URL the tab should keep (or null: keep it as
@@ -156,6 +172,7 @@ export function bootWorkspaceHost(fallback: (url: string) => void): void {
     openHref: (url, opts) => (impl?.openHref ? impl.openHref(url, opts) : fallback(url)),
     openRight: (view, opts) => impl?.openRight?.(view, opts),
     takeHop: (url, role, win) => impl?.takeHop?.(url, role, win) ?? false,
+    takeModeSwitch: (win, url, defaultMode, how) => impl?.takeModeSwitch?.(win, url, defaultMode, how) ?? false,
     adoptArrival: (win, url) => impl?.adoptArrival?.(win, url) ?? null,
     publishPlace: (win, info) => impl?.publishPlace?.(win, info),
     focusPanelChat: () => impl?.focusPanelChat?.() ?? false,
@@ -275,6 +292,19 @@ export function installWorkspaceNewTabKey(): void {
     },
     true,
   );
+}
+
+/** From a page in a TAB: its mode switch onto `url` (the URL after it), asked
+ *  of the host before it is made (`takeModeSwitch`). True: another tab shows
+ *  that page and the host showed it — leave this tab exactly as it is.
+ *  False anywhere else (no tab frame, no host), so the switch goes on. */
+export function takeWorkspaceModeSwitch(url: string, defaultMode: string, how?: "dry" | "settle"): boolean {
+  if (WS_ROLE !== "tab") return false;
+  try {
+    return workspaceHost()?.takeModeSwitch?.(window, url, defaultMode, how) === true;
+  } catch {
+    return false;
+  }
 }
 
 /** A TAB FRAME BOOTING ON A COMPANION PANE (§56 WS-25): an old link or

@@ -64,6 +64,21 @@ describe("newTabSections", () => {
     expect(s.map((x) => x.title)).toEqual(["Projects", "Canvases", "Recent files"]);
   });
 
+  test("a Git view's row wears Git, a folder's the folder (D1550)", () => {
+    const s = newTabSections(
+      input({
+        favourites: [fav("1", { url: "/explorer/view/Users/me/repo?_mode=git" }), fav("2", { url: "/explorer/view/Users/me/repo" })],
+        recents: [{ url: "/explorer/view/Users/me/repo/n.md?_mode=git", fsPath: HOME + "/repo/n.md", openedAt: "x" }],
+      }),
+    );
+    const icons = s.flatMap((x) => x.rows.map((r) => r.icon));
+    expect(icons).toEqual([
+      { kind: "git", src: null },
+      { kind: "folder", src: null },
+      { kind: "git", src: null },
+    ]);
+  });
+
   test("the + rows: New app is the composer (no page), New canvas the catalog; the other kinds have none", () => {
     const s = newTabSections(input({ favourites: [fav("1")], recents: [{ url: "/explorer/view/Users/me/n.md", fsPath: HOME + "/n.md", openedAt: "x" }] }));
     expect(s.map((x) => x.add)).toEqual([
