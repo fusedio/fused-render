@@ -4,6 +4,7 @@ import {
   addRowKey,
   homeRelative,
   moreRowKey,
+  newTabMenu,
   newTabOrder,
   newTabSections,
   parentLocation,
@@ -240,5 +241,54 @@ describe("projects and canvases are recents", () => {
     const s = newTabSections(input({ desk: [desk("a", { at: 7 }), desk("b", { at: 7 })] }));
     expect(s[0].rows.map((r) => r.name)).toEqual(["a", "b"]);
     expect(s[0].rows[0].deskPath).toBe(`${HOME}/Fused/app/a`);
+  });
+});
+
+describe("the + menu", () => {
+  const rec = (n: number) => ({
+    url: `/explorer/view/Users/me/r${n}.md`,
+    fsPath: `${HOME}/r${n}.md`,
+    openedAt: new Date(1_700_000_000_000 - n * 1000).toISOString(),
+  });
+
+  test("the four kinds in the owner's order, each with every row it has", () => {
+    const menu = newTabMenu(
+      input({
+        desk: [
+          desk("old", { at: 1 }),
+          desk("new", { at: 9 }),
+          desk("cv", { canvas: { envLabel: "Unstable" } }),
+        ],
+        favourites: [fav("1"), fav("2", { missing: true })],
+        recents: [1, 2, 3, 4, 5].map(rec),
+      }),
+    );
+    expect(menu.map((k) => k.title)).toEqual(["Canvases", "Projects", "Favourites", "Recent files"]);
+    // Projects last used first; a missing favourite left out; recents uncapped.
+    expect(menu[1].rows.map((r) => r.name)).toEqual(["new", "old"]);
+    expect(menu[0].rows.map((r) => r.location)).toEqual(["Unstable"]);
+    expect(menu[2].rows.map((r) => r.name)).toEqual(["f1"]);
+    expect(menu[3].rows.length).toBe(5);
+    expect(menu[3].rows.length).toBeGreaterThan(NEW_TAB_SECTION_MAX);
+  });
+
+  test("Canvases and Projects are headed by their + row; the other two have none", () => {
+    const menu = newTabMenu(input());
+    expect(menu.map((k) => k.add)).toEqual([
+      { label: "New canvas", href: "/canvases" },
+      { label: "New app", href: null },
+      null,
+      null,
+    ]);
+  });
+
+  test("an empty kind keeps its place; Canvases goes only with the feature", () => {
+    expect(newTabMenu(input()).map((k) => [k.id, k.rows.length])).toEqual([
+      ["canvases", 0],
+      ["projects", 0],
+      ["favourites", 0],
+      ["recent", 0],
+    ]);
+    expect(newTabMenu(input({ canvasesOn: false })).map((k) => k.id)).toEqual(["projects", "favourites", "recent"]);
   });
 });

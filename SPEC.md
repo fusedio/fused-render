@@ -13762,8 +13762,22 @@ nothing here exists and nothing changes.
   only, "New tab (⌘T)"); while the strip overflows it stays at the bar's
   right end beside the ›, never scrolled away. A click, or ⌘T with the
   keyboard anywhere in the window (the host or any of its frames), opens a
-  new tab at the end and shows it — a history entry like any open, never
-  matched to an open tab, so several may stand at once. Its page is
+  MENU under the + (owner, 2026-12-01; D1524), not a tab: Canvases (only
+  where the Canvases section is on), Projects, Favourites, Recent files, in
+  that order, each an icon, its name and a ›, with a submenu behind it. A
+  submenu is the kind's "+" row where it has one (Canvases: "New canvas",
+  the Canvases page; Projects: "New app", the sidebar's composer in the
+  window's modal), a hairline, then every row of the kind in the page's
+  order below — icon, name, its place as a pill — uncapped, scrolling past
+  420px. A kind with nothing behind it keeps its place, dimmed. A pick opens
+  in a NEW TAB by the open rules (a page already in a tab is switched to),
+  and a project or canvas is stamped opened as the sidebar's row does. The
+  menu is the app's menu surface with the menu keys (arrows, → into a
+  submenu, Enter, Esc, type-ahead); a second click on the +, Esc, a press
+  outside or on a tab's frame closes it; the + stays lit while it is up.
+  ⌘T opens it with the keyboard on it. The `/new-tab` page below is no
+  longer opened by the + or ⌘T; it still answers its address (an old strip,
+  Back into one). Its page is
   `/new-tab` ("New tab", the search icon): the Home card's file search, its
   box focused, Home's top padding above it. With the box empty, one centred
   column under it: SECTIONS BY KIND, each laid out as the sidebar lists a

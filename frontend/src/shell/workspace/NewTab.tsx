@@ -1,7 +1,10 @@
 // A NEW TAB'S PAGE (SPEC §56 WS-44; owner, 2026-11-29: "follow what Notion
 // does"; 2026-11-30: "Notion and we have a different vision, we steal the UI
-// though"): what a tab opened by the strip's + or ⌘T shows — a search, the box
-// under the reader's hands. It is an ordinary page in the tab's frame
+// though"): what a tab on `/new-tab` shows — a search, the box under the
+// reader's hands. NOTHING OPENS IT ANY MORE (owner, 2026-12-01; D1524): the
+// strip's + and ⌘T open a menu of the same kinds (NewTabMenu); the page
+// still answers its address, for a strip or a history entry that names it.
+// It is an ordinary page in the tab's frame
 // (`/new-tab`), so whatever is picked loads IN THIS TAB, in place of the
 // search, and the tab's own Back comes back to it.
 //
@@ -23,22 +26,15 @@
 //
 // Outside a workspace's tab there is no such page (App sends it Home).
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
-import { openCurrentApp, type Config } from "@platform/lib/api";
-import { useThemedIconSrc } from "@platform/lib/app-icon-src";
-import { allBookmarks, armBookmark, isBookmarkMissing } from "@platform/lib/bookmarks";
+import type { Config } from "@platform/lib/api";
+import { armBookmark } from "@platform/lib/bookmarks";
 import { timeAgo } from "@platform/lib/format";
-import { useBookmarksVersion } from "@platform/lib/hooks";
 import { useIndexStatus } from "@platform/lib/index-status";
-import { navigateUrl, VIEW_PREFIX } from "@platform/lib/router";
+import { navigateUrl } from "@platform/lib/router";
 import { TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
 import { newTabHost, workspaceHost, type OpenGesture, type WsOpenTab } from "@platform/lib/workspace-bridge";
-import { AppStar } from "@platform/ui/AppStar";
 import { FilesSearch, type SearchLeadRows } from "@apps/explorer/FilesHome";
-import { loadRecents, recentFsPath, useRecentsVersion } from "@apps/explorer/lib/recents";
-import { ENV_NAMES, canvasNameFromPath, isWorkbenchEnv } from "@apps/canvases/api";
-import { useCanvasesFeature } from "@apps/canvases/feature-flag";
-import { DESK_CHANGED_KEY, NewAppModal, canvasRowHref, useDeskAppsOrdered } from "@shell/CurrentAppsSection";
-import { appPageUrl } from "@shell/current-apps-lib";
+import { NewAppModal } from "@shell/CurrentAppsSection";
 import { TabIcon } from "./TabStrip";
 import { matchOpenTabs, type TabKind } from "./workspace-lib";
 import {
@@ -47,46 +43,18 @@ import {
   newTabOrder,
   newTabSections,
   stepNewTab,
-  type NewTabFavourite,
-  type NewTabIcon,
   type NewTabRow,
   type NewTabSection,
   type NewTabSectionId,
 } from "./newtab-lib";
+import { RowIcon, stampDeskOpen, useNewTabInput } from "./newtab-rows";
 
 /** A plain click stays here (an in-tab hop); a modified one is the browser's. */
 function plainClick(e: MouseEvent): boolean {
   return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
 }
 
-/** The environment label of a canvas address, else null. */
-function canvasEnvLabel(url: string): string | null {
-  const q = url.search(/[?#]/);
-  const c = canvasNameFromPath(q === -1 ? url : url.slice(0, q));
-  return c ? ENV_NAMES[c.env].tag : null;
-}
-
-function RowIcon({ icon }: { icon: NewTabIcon }) {
-  // An app's own icon.svg follows the theme as the sidebar's does.
-  const src = useThemedIconSrc("kind" in icon ? icon.src : null);
-  return (
-    <span className="ws-newtab-ico" aria-hidden="true">
-      {"emoji" in icon ? (
-        <span className="ws-newtab-emoji">{icon.emoji}</span>
-      ) : icon.kind === "app" && !src ? (
-        // A project with no icon of its own: the sidebar row's generic mark
-        // (CurrentAppRow's AppStar), not the strip's window glyph.
-        <AppStar className="ws-newtab-star" />
-      ) : (
-        <TabIcon tab={{ kind: icon.kind, icon: src, home: false }} />
-      )}
-    </span>
-  );
-}
-
 export default function NewTab({ config }: { config: Config }) {
-  useRecentsVersion();
-  useBookmarksVersion();
   const home = config.home;
   // THE BOX: FilesSearch keeps its query to itself, so the page reads what is
   // typed off the input (as the Home card does) and hears it cleared.
@@ -156,35 +124,7 @@ export default function NewTab({ config }: { config: Config }) {
     // Closed with no app made, the keyboard comes back to the row it left.
     if (!host?.openNewApp?.(() => els.get(addRowKey("projects"))?.focus())) setComposing(true);
   };
-  const canvasesOn = useCanvasesFeature();
-  const desk = useDeskAppsOrdered(true);
-  const favourites: NewTabFavourite[] = allBookmarks().map((b) => ({
-    id: b.id,
-    name: b.name,
-    url: b.url,
-    icon: b.icon,
-    fsPath: b.url.startsWith(VIEW_PREFIX) ? recentFsPath(b.url) : null,
-    envLabel: canvasEnvLabel(b.url),
-    missing: isBookmarkMissing(b.id),
-  }));
-  const sections = newTabSections(
-    {
-      home,
-      canvasesOn,
-      desk: desk.map((a) => ({
-        path: a.path,
-        name: a.name,
-        href: canvasRowHref(a) ?? appPageUrl(a.path),
-        iconUrl: a.iconUrl,
-        at: a.at ?? null,
-        exists: a.exists,
-        canvas: a.canvas ? { envLabel: isWorkbenchEnv(a.canvas.env) ? ENV_NAMES[a.canvas.env].tag : a.canvas.env } : null,
-      })),
-      favourites,
-      recents: loadRecents().entries.map((r) => ({ url: r.url, fsPath: recentFsPath(r.url), title: r.title, openedAt: r.openedAt })),
-    },
-    expanded,
-  );
+  const sections = newTabSections(useNewTabInput(home), expanded);
 
   const order = newTabOrder(sections);
 
@@ -223,21 +163,7 @@ export default function NewTab({ config }: { config: Config }) {
 
   /** Open `href` here, or (Shift: WS-5) in a new tab of the host. */
   const go = (href: string, newTab: boolean, bookmark?: { id: string; url: string }, deskPath?: string) => {
-    // A project or canvas opened from here is opened on the desk too, as the
-    // sidebar's row does it: the stamp is what orders these lists (and it
-    // clears the row's unread dot). The other documents' sidebars hear it.
-    if (deskPath) {
-      void openCurrentApp(deskPath).then(
-        (r) => {
-          try {
-            localStorage.setItem(DESK_CHANGED_KEY, String(r.opened_at));
-          } catch {
-            /* no store: the sidebars catch up on their own */
-          }
-        },
-        () => undefined,
-      );
-    }
+    if (deskPath) stampDeskOpen(deskPath);
     if (newTab && host) {
       // The arm stays with the tab that follows it (WS-38); this document is
       // not that tab, so a Shift-opened favourite is opened unarmed.

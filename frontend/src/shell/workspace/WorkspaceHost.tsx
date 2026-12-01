@@ -53,6 +53,7 @@ import type { WsOpenTab } from "@platform/lib/workspace-bridge";
 import type { Config } from "@platform/lib/api";
 import { ClaudeRail, type NewTaskSeed } from "@shell/claude-rail/ClaudeRail";
 import { NewAppModal } from "@shell/CurrentAppsSection";
+import NewTabMenu from "./NewTabMenu";
 import { placeRoot, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import type { RailPanel, RailPanelShows } from "@shell/claude-rail/rail-panel";
 import { readListing, readTasksRows, subscribeListing } from "@shell/tasksPulse";
@@ -74,7 +75,6 @@ import {
   isHomeUrl,
   isNewTabUrl,
   isSpaUrl,
-  NEW_TAB_URL,
   landingReturn,
   neighborAfterClose,
   normalizeOpenUrl,
@@ -807,12 +807,12 @@ export default function WorkspaceHost({
     navigateTab(st.active, url, opts?.call, armFor(st.active, url, false, armed));
   };
 
-  // A NEW TAB (WS-44, the strip's + and ⌘T): its search page at the end,
-  // shown — never matched to an open one (several may stand at once), so
-  // not through the open rules.
+  // A NEW TAB (WS-44, the strip's + and ⌘T): the + menu of kinds (owner,
+  // 2026-12-01 — it was the `/new-tab` page in a tab of its own), the
+  // keyboard taken out of whichever frame held it so the arrows walk the menu.
   const newTab = (): boolean => {
-    const t = addTab(NEW_TAB_URL);
-    activate(t.id, "push");
+    window.focus();
+    setNewMenu(true);
     return true;
   };
 
@@ -1211,6 +1211,8 @@ export default function WorkspaceHost({
   // THIS document so it covers the window as the sidebar's does — a tab's
   // frame could only cover itself.
   const [newApp, setNewApp] = useState(false);
+  // The strip's + menu is up (NewTabMenu).
+  const [newMenu, setNewMenu] = useState(false);
   const newAppClosed = useRef<(() => void) | null>(null);
   // After the modal is gone (its own focus restore has run by then, to the
   // frame's element), the page that asked is told, so it can take the
@@ -1507,7 +1509,20 @@ export default function WorkspaceHost({
   return (
     <div className="shell-main-row ws-row">
       <div className="ws-left">
-        <TabStrip tabs={stripTabs} onSelect={(id) => activate(id, "push")} onClose={(id) => close(id)} onNew={newTab} />
+        <TabStrip
+          tabs={stripTabs}
+          onSelect={(id) => activate(id, "push")}
+          onClose={(id) => close(id)}
+          plus={
+            <NewTabMenu
+              home={config.home}
+              open={newMenu}
+              onOpenChange={setNewMenu}
+              onOpenPage={(href) => open(href, { newTab: true })}
+              onNewApp={() => setNewApp(true)}
+            />
+          }
+        />
         <div className="ws-frames">
           {/* MOUNT order, append/remove only (TM-5) — never strip order. */}
           {st.mounted.map((id) => {

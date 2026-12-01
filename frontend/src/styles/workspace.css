@@ -115,6 +115,87 @@
   margin-left: 4px;
   margin-right: 0;
 }
+/* Lit while its menu is up, as a rail door is beside its window. */
+.ws-strip-new.is-open {
+  color: var(--fg);
+  background: rgba(var(--tint), 0.1);
+}
+
+/* THE + MENU (NewTabMenu, WS-44): the app's own menu surface
+   (.context-menu) on the shadcn menu's keyboard and submenus — four kinds,
+   each a row with its list behind it. */
+.ws-newmenu {
+  min-width: 200px;
+  padding: 5px;
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 28px var(--shadow-lg);
+  color: var(--fg);
+  user-select: none;
+}
+/* A kind's list: wide enough for a name and its place, and it scrolls. */
+.ws-newmenu.ws-newmenu-sub {
+  min-width: 260px;
+  max-width: 380px;
+  max-height: min(var(--available-height), 420px);
+}
+/* A NARROW WINDOW: at 380px the list fitted on neither side of the menu and
+   dropped under it, over the kinds it was opened from. Narrower, it stands
+   beside the menu again. */
+@media (max-width: 1000px) {
+  .ws-newmenu.ws-newmenu-sub {
+    min-width: 200px;
+    max-width: 280px;
+  }
+}
+.ws-newmenu .ws-newmenu-item {
+  gap: 10px;
+  min-height: 28px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--fg);
+  cursor: pointer;
+  white-space: nowrap;
+}
+/* The pointer's row and the keyboard's are one look: the menu's grey wash,
+   never the accent (the shadcn item's own focus colour). */
+.ws-newmenu .ws-newmenu-item[data-highlighted],
+.ws-newmenu .ws-newmenu-item:focus,
+.ws-newmenu .ws-newmenu-item[data-popup-open] {
+  background: rgba(var(--tint), 0.08);
+  color: var(--fg);
+}
+.ws-newmenu .ws-newmenu-item[data-disabled] {
+  color: var(--fg-muted);
+  opacity: 0.5;
+  cursor: default;
+}
+.ws-newmenu .ws-newmenu-item svg {
+  color: var(--fg-muted);
+}
+.ws-newmenu-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* A kind's "+" row reads as quietly as the page's (.ws-newtab-add). */
+.ws-newmenu .ws-newmenu-add {
+  color: var(--fg-muted);
+}
+.ws-newmenu .ws-newmenu-add[data-highlighted] {
+  color: var(--fg);
+}
+.ws-newmenu-add .ws-newtab-ico {
+  color: inherit;
+}
+.ws-newmenu .ws-newmenu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border);
+}
 
 /* Beside an arrow the strip needs no gutter of its own on that side. */
 .ws-strip-bar.is-over > .ws-strip {

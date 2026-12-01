@@ -98,7 +98,7 @@ let knownApps: CurrentAppEntry[] = [];
 /** Tell the OTHER windows the desk changed — `storage` fires only in other
  *  documents, and their sections refetch on it. The value is a stamp so two
  *  changes in one second still differ. */
-function announceDeskChanged(stamp: number): void {
+export function announceDeskChanged(stamp: number): void {
   try {
     localStorage.setItem(DESK_CHANGED_KEY, String(stamp));
   } catch {
