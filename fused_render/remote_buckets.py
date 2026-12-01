@@ -312,9 +312,9 @@ def gateway():
 
 
 def _workbench_env() -> str:
-    from fused_render.fusedcli import workbench_env
+    from fused_render.fusedcli import s3_env
 
-    return workbench_env()
+    return s3_env()
 
 
 # --- registry -------------------------------------------------------------------

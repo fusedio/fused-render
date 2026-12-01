@@ -249,6 +249,33 @@ def workbench_env() -> str:
     return enabled[0]
 
 
+# prefs.json key: the environment whose bucket indexes the S3 surfaces show.
+S3_ENV_PREF_KEY = "s3_env"
+
+
+def s3_env() -> str:
+    """The ONE environment whose S3 bucket indexes are shown (the S3 home,
+    search, the launcher, agent tools, chat links). A preference of its own
+    (Preferences > Integrations, PUT /api/prefs `{s3_env}`), not the default
+    environment: that one moves whenever a person picks another environment
+    in the canvas catalog, and each move would point S3 at another server and
+    start a full sync of its buckets (owner, 2026-12-01).
+
+    The stored choice while that environment is turned on; otherwise the
+    default environment, so someone with one environment never sets this.
+    FUSED_RENDER_WORKBENCH_ENV pins it like everything else."""
+    pinned = os.environ.get(WORKBENCH_ENV_VAR)
+    if pinned:
+        return pinned
+    from fused_render.shell import prefs
+
+    stored_prefs = prefs.read_prefs()
+    stored = stored_prefs.get(S3_ENV_PREF_KEY)
+    if stored in _enabled_envs_from(stored_prefs):
+        return stored
+    return workbench_env()
+
+
 # The environments ANYONE turns on (Preferences > Integrations > Fused Workbench: "Fused
 # hosted" is prod, "On-prem" is custom). The internal ones are not among them
 # (owner, 2026-11-26): they exist only for a Fused employee signed in to
