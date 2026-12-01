@@ -23,6 +23,7 @@ import { useAgent } from "./agent-context";
 import { FoldRow } from "./FoldRow";
 import { MarkdownView } from "./MarkdownView";
 import { Receipts } from "./Receipts";
+import { segText } from "../protocol/summaries";
 import { SegmentView } from "./SegmentView";
 import { formatStamp, stampTitle } from "./stamp";
 import { TroubleMessage } from "./TroubleView";
@@ -390,12 +391,52 @@ export const Turn = memo(function Turn({
     );
   }
   const showAvatar = !bare && (!plan || plan.showAvatar);
+  // WHERE THE MARK DRAWS (D1533, supersedes D1531/D1532 for fold-less replies):
+  // never on a streaming / unsettled turn; with a fold row it is the row's first
+  // item (expanded) or sits before the summary (collapsed); WITHOUT a fold row it
+  // is floated inline at the start of the body's first paragraph (expanded) or
+  // before the summary (collapsed). It is the same collapse button in both
+  // states, so it never disappears on a toggle.
+  const settled = !turn.streaming && !liveTail && livePlan?.liveFrom == null && !(tail && tail.cursor);
+  const foldHosted = !!plan?.fold && !collapsed && (segments.length > 0 || plan.fold.at === 0);
+  const markInFold = showAvatar && settled && foldHosted;
+  // A fold-less expanded reply draws the mark only beside assistant TEXT: a
+  // reply that is only tool rows so far (waiting on a background task) has no
+  // first paragraph to sit beside, and a lone disc above the row reads as noise.
+  const firstTextIdx = segments.findIndex((s) => s.kind === "text" && segText(s).trim() !== "");
+  const hasText = segments.length ? firstTextIdx >= 0 : !!(tail ? tail.text : turn.text).trim();
+  const markWanted = showAvatar && settled;
+  const markShown = markWanted && (markInFold || (collapsed ? !!plan?.summary?.text?.trim() : hasText));
+  const markInline = markShown && !markInFold && !collapsed;
+  // The mark leads the body only when the first segment IS the text; otherwise
+  // SegmentView floats it inside that text block, wherever the block falls.
+  const textDrawnFirst = firstTextIdx === 0;
+  const markInBody = markInline && (!segments.length || textDrawnFirst);
+  const mark = markShown ? (
+    plan?.collapsible && onToggleCollapse ? (
+      <button
+        type="button"
+        className={cn("dot", markInline && "is-inline")}
+        aria-expanded={!collapsed}
+        aria-label={collapsed ? "Expand reply" : "Collapse reply"}
+        data-hint={collapsed ? "Expand reply" : "Collapse reply"}
+        onClick={() => onToggleCollapse(plan.exchange)}
+      >
+        <AgentMark backend={agent.backend} size={0.95} />
+      </button>
+    ) : (
+      <span className={cn("dot", markInline && "is-inline")} aria-hidden="true">
+        <AgentMark backend={agent.backend} size={0.95} />
+      </span>
+    )
+  ) : null;
   const foldRow = plan?.fold ? (
     <FoldRow
       label={plan.fold.label}
       hint={plan.fold.hint}
       open={plan.open}
       onToggle={() => onToggleFold?.(plan.exchange)}
+      {...(markInFold ? { lead: mark } : {})}
     />
   ) : null;
   const flatHidden = !!plan?.hideFlat && !plan.open;
@@ -408,7 +449,7 @@ export const Turn = memo(function Turn({
           anchored && "is-anchored",
           !showAvatar && "no-avatar",
           bare && "is-bare",
-          showAvatar && plan?.lead?.kind === "alone" && "avatar-alone",
+          collapsed && "is-collapsed",
           ...pickRootProps(pick).cls,
         )}
         onClick={pickRootProps(pick).onClick}
@@ -418,25 +459,9 @@ export const Turn = memo(function Turn({
             reply that is more than a line it is the reader's fold of the whole
             exchange to one line (and back) — a real button; on a one-line reply
             it stays a plain mark. Nothing folds on its own. */}
-        {showAvatar ? (
-          plan?.collapsible && onToggleCollapse ? (
-            <button
-              type="button"
-              className="dot"
-              aria-expanded={!collapsed}
-              aria-label={collapsed ? "Expand reply" : "Collapse reply"}
-              data-hint={collapsed ? "Expand reply" : "Collapse reply"}
-              onClick={() => onToggleCollapse(plan.exchange)}
-            >
-              <AgentMark backend={agent.backend} size={0.95} />
-            </button>
-          ) : (
-            <span className="dot" aria-hidden="true">
-              <AgentMark backend={agent.backend} size={0.95} />
-            </span>
-          )
-        ) : null}
+        {markShown && !markInFold && !markInline ? mark : null}
         <span className="body">
+          {markInBody ? mark : null}
           {collapsed && plan?.summary ? (
             <span
               className={cn("turn-collapsed", plan.summary.muted && "is-muted")}
@@ -457,6 +482,8 @@ export const Turn = memo(function Turn({
               live={!!turn.streaming || !!liveTail}
               cwd={cwd}
               plan={livePlan}
+              {...(markInFold ? { foldLead: mark } : {})}
+              {...(markInline && !markInBody ? { inlineLead: mark } : {})}
               {...(onToggleFold ? { onToggleFold } : {})}
             >
               {children}

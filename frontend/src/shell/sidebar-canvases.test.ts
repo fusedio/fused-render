@@ -13,6 +13,9 @@ import { join } from "node:path";
 
 const SHELL = new URL(".", import.meta.url).pathname;
 const SIDEBAR = readFileSync(join(SHELL, "GlobalSidebar.tsx"), "utf8");
+// The Settings menu's entries live in one file since 2026-12-01: the sidebar's
+// pop-up and the tab strip's + menu draw the same list.
+const SETTINGS_MENU = readFileSync(join(SHELL, "settings-menu.tsx"), "utf8");
 const PAGE = readFileSync(join(SHELL, "../apps/canvases/Canvases.tsx"), "utf8");
 const FLAG = readFileSync(join(SHELL, "../apps/canvases/feature-flag.ts"), "utf8");
 const PREFS_PAGE = readFileSync(join(SHELL, "settings/toggles.tsx"), "utf8");
@@ -25,8 +28,9 @@ describe("the sidebar's Canvases entry", () => {
     // canvases and its "+ Canvas" row opens the catalog). Anchored on the
     // `label:` form because the bare word also appears as a route, a CSS
     // class and a component name.
-    const named = SIDEBAR.match(/label(?::|=)\s*"Canvases"/g) ?? [];
+    const named = (SIDEBAR + SETTINGS_MENU).match(/label(?::|=)\s*"Canvases"/g) ?? [];
     expect(named.length).toBe(1);
+    expect(SIDEBAR).toMatch(/const menuEntries = settingsMenuEntries\(canvasesEnabled\);/);
     // Nav says the short name — it sits under Home/Tasks, where "Workbench" was
     // the longest label in the rail for the least product meaning. The PAGE
     // carries the qualified name instead, so the destination still says which
@@ -61,7 +65,7 @@ describe("the sidebar's Canvases entry", () => {
     // The menu entry is gated on the feature too — it has always been ungated
     // on sign-in (the page explains a signed-out state itself), and since
     // 2026-10-22 the section is gated the same way.
-    expect(SIDEBAR).toMatch(
+    expect(SETTINGS_MENU).toMatch(
       /\.\.\.\(canvasesEnabled\s*\n?\s*\?\s*\n?\s*\[\{ href: "\/canvases", label: "Canvases"/
     );
   });
@@ -90,7 +94,7 @@ describe("the sidebar's Canvases entry", () => {
   it("keeps the menu entry, which lights the Preferences trigger on the catalog", () => {
     // The menu still lists the destination by name; with no primary row to
     // clash with, the trigger lights on /canvases like any other menu page.
-    expect(SIDEBAR).toMatch(/\{ href: "\/canvases", label: "Canvases"/);
+    expect(SETTINGS_MENU).toMatch(/\{ href: "\/canvases", label: "Canvases"/);
     expect(SIDEBAR).not.toMatch(/canvasesActive/);
   });
 

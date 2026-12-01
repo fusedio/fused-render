@@ -16,10 +16,12 @@ import { PENDING_KEY_PREFIX } from "@platform/lib/queue";
 import { appPathFromPath } from "@shell/current-apps-lib";
 import type { RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import type { WorkbenchEnv } from "@apps/canvases/api";
+import { VIEW_PARAM, VIEW_PARAM_MODES } from "@apps/explorer/lib/frame-mode-url";
 
 export const HOME_URL = "/home";
-/** A NEW TAB's page (SPEC §56 WS-44): the search a tab opened by the strip's
- *  + (or ⌘T) shows until something is picked in it. */
+/** A NEW TAB's page (SPEC §56 WS-44): a search, until something is picked in
+ *  it. The strip's + and ⌘T open a menu now (NewTabMenu); the page answers
+ *  only its own address. */
 export const NEW_TAB_URL = "/new-tab";
 export const TABS_PARAM = "_tabs";
 export const RIGHT_PARAM = "_right";
@@ -175,20 +177,36 @@ function isLayoutSentinel(path: string): boolean {
   return /^\/explorer\/(view|embed)\/_(panel|tab)$/.test(path);
 }
 
-/**
- * Two urls name the same PAGE — what the open rules ask before opening a tab.
- * The decoded pathname, query and hash ignored (a tab that has since changed
- * its sort is still that page), `/` the same as `/home`. Where the QUERY is the
- * page it counts too: a non-SPA page (`/render` is one path for every app) and
- * the explorer's `_panel`/`_tab` sentinels, whose whole layout is the query.
- */
-export function samePage(a: string, b: string): boolean {
+/** `samePage` without the Git half: the same path (and, where the query is
+ *  the page, the same query), whatever mode an explorer view is in. */
+function samePath(a: string, b: string): boolean {
   const pa = splitUrl(a);
   const pb = splitUrl(b);
   const norm = (p: string) => (p === "/" || p === "" ? HOME_URL : decodePath(p));
   if (norm(pa.path) !== norm(pb.path)) return false;
   if (!isSpaUrl(a) || isLayoutSentinel(pa.path)) return pa.query === pb.query;
   return true;
+}
+
+/** Is `url` an explorer view in its Git mode (`_mode=git`, read decoded)? */
+function isGitView(url: string): boolean {
+  const { path } = splitUrl(url);
+  if (path !== EXPLORER_VIEW && !path.startsWith(EXPLORER_VIEW + "/")) return false;
+  return modeOf(url) === "git";
+}
+
+/**
+ * Two urls name the same PAGE — what the open rules ask before opening a tab.
+ * The decoded pathname, query and hash ignored (a tab that has since changed
+ * its sort is still that page), `/` the same as `/home`. Where the QUERY is the
+ * page it counts too: a non-SPA page (`/render` is one path for every app) and
+ * the explorer's `_panel`/`_tab` sentinels, whose whole layout is the query.
+ * An explorer view's GIT mode is a page of its own (WS-25): `<p>` and
+ * `<p>?_mode=git` are two pages, so neither is ever matched to the other;
+ * every other `_mode` is the same page as the view's default.
+ */
+export function samePage(a: string, b: string): boolean {
+  return samePath(a, b) && isGitView(a) === isGitView(b);
 }
 
 /** A requested url, reduced to what a tab can hold: a same-origin
@@ -207,6 +225,11 @@ export function normalizeOpenUrl(raw: string, base: string): NormalizedUrl | nul
   } catch {
     return null;
   }
+}
+
+/** A url's `_mode`, "" when it names none. */
+function modeOf(url: string): string {
+  return new URLSearchParams(splitUrl(url).query).get("_mode") ?? "";
 }
 
 /** Is `url` a new tab's page (WS-44)? */
@@ -229,6 +252,8 @@ export type OpenPlan =
  *   - else Shift (`newTab`) → a new tab at the end;
  *   - else from Home → a new tab at the end (Home never leaves Home);
  *   - else → the active tab goes there.
+ * A folder's Git view and its listing are two pages (`samePage`): opening
+ * one never shows, nor takes over, a tab on the other.
  */
 export function planOpen(urls: readonly string[], active: number, url: string, newTab = false): OpenPlan {
   const hit = urls.findIndex((u) => samePage(u, url));
@@ -245,13 +270,86 @@ export function planOpen(urls: readonly string[], active: number, url: string, n
  * A TAB MOVING BY ITSELF (SPEC §56 WS-46): the strip index of ANOTHER tab that
  * already shows the page `url` names, else -1. Asked for a hop tab `self` is
  * about to make and for a location it was found on; `urls[self]` is where it
- * stood before. A change on its own page (a param, a hash) is never a move,
- * so a tab is never taken off the page it is on.
+ * stood before. A change on its own page (a param, a hash, a mode that is not
+ * Git) is never a move, so a tab is never taken off the page it is on. A
+ * change ACROSS its Git view is (WS-25: `<p>` and `<p>?_mode=git` are two
+ * pages) — the mode menu asks first (`planModeSwitch`); this is the net under
+ * Back / Forward inside the tab.
  */
 export function tabAlreadyOn(urls: readonly string[], self: number, url: string): number {
   const own = urls[self];
   if (own === undefined || samePage(own, url)) return -1;
   return urls.findIndex((u, i) => i !== self && samePage(u, url));
+}
+
+/** `url` with its `_mode` made `mode`'s ("" drops it) — `shown`, the mode
+ *  that puts it on — and its `view` dropped unless that mode reads one
+ *  (VIEW_PARAM_MODES, lib/frame-mode-url's rule). Every other segment is
+ *  kept byte for byte. */
+function withModeOf(url: string, mode: string, shown: string): string {
+  const parts = splitUrl(url);
+  const keepView = VIEW_PARAM_MODES.includes(shown);
+  const segs = querySegments(parts.query).filter((s) => {
+    const { name } = readSegment(s);
+    return name !== "_mode" && (keepView || name !== VIEW_PARAM);
+  });
+  if (mode) segs.push("_mode=" + encodeURIComponent(mode));
+  return joinUrl({ ...parts, query: segs.join("&") });
+}
+
+/**
+ * A TAB SWITCHING ITS OWN MODE ONTO A PAGE ANOTHER TAB SHOWS (SPEC §56 WS-46;
+ * D1551): asked BEFORE the switch, so the asking tab never flashes the other
+ * mode. `url` is where the switch would put tab `self` (its URL after the
+ * switch); `defaultMode` the mode an absent `_mode` means there. Null: the
+ * switch happens in place — no other tab is on that page (only a switch
+ * across the Git view can find one, `samePage`). Else the tab to show
+ * (`index`) and, when it shows another non-Git mode than the one picked, that
+ * mode (`mode`, else null: the reader asked for it) — its page switches by its
+ * own path — and the URL it would then stand on (`navigate`), for a tab whose
+ * page has not loaded (nothing there to flush).
+ */
+export function planModeSwitch(
+  urls: readonly string[],
+  self: number,
+  url: string,
+  defaultMode: string,
+): { index: number; mode: string | null; navigate: string | null } | null {
+  const own = urls[self];
+  if (own === undefined || !samePath(own, url) || samePage(own, url)) return null;
+  const index = urls.findIndex((u, i) => i !== self && samePage(u, url));
+  if (index === -1) return null;
+  const want = modeOf(url);
+  const same = (want || defaultMode) === (modeOf(urls[index]) || defaultMode);
+  if (same) return { index, mode: null, navigate: null };
+  return { index, mode: want || defaultMode, navigate: withModeOf(urls[index], want, want || defaultMode) };
+}
+
+/**
+ * A HOP ONTO ANOTHER TAB'S PAGE THAT ONLY ASKS FOR ANOTHER MODE (WS-46; a
+ * link or a crumb naming `<p>?_mode=code` while a tab shows `<p>` in
+ * Markdown): the mode it asks for ("" — the page's default), so the host
+ * switches that tab by its page's own switch (its edits flushed first)
+ * rather than by a navigation. Null when the two differ in anything else
+ * (`view` aside: it follows the mode) or ask for the same mode — an
+ * ordinary open then.
+ */
+export function modeOnlyHop(other: string, url: string): string | null {
+  if (!samePage(other, url)) return null;
+  const a = splitUrl(stripHash(other));
+  const b = splitUrl(stripHash(url));
+  if (decodePath(a.path) !== decodePath(b.path)) return null;
+  const rest = (q: string) =>
+    querySegments(q)
+      .filter((s) => {
+        const { name } = readSegment(s);
+        return name !== "_mode" && name !== VIEW_PARAM;
+      })
+      .sort()
+      .join("&");
+  if (rest(a.query) !== rest(b.query)) return null;
+  const want = modeOf(url);
+  return want === modeOf(other) ? null : want;
 }
 
 /**
@@ -429,6 +527,7 @@ export type TabKind =
   | "bots"
   | "settings"
   | "newtab"
+  | "git"
   | "page";
 
 // The shell's own pages, by path: the name the page titles itself with (App's
@@ -479,11 +578,21 @@ export function tabKind(url: string): TabKind {
 /** A TAB'S KIND ONCE ITS PAGE HAS SAID WHERE IT STANDS: for an explorer page
  *  the published place (remembered with the tab) settles what the URL can
  *  only guess — `data.v2` is a folder, `Makefile` a file. Any other page, or
- *  a tab that has not been shown yet, keeps the URL's answer. */
+ *  a tab that has not been shown yet, keeps the URL's answer. A GIT VIEW
+ *  (`_mode=git`, a page of its own, WS-25) is "git" whatever it is the Git
+ *  of: read off the tab's live URL, so a switch in place swaps the icon. */
 export function tabKindOf(url: string, place: RailPlace | null | undefined): TabKind {
+  if (isGitView(url)) return "git";
   const guess = tabKind(url);
   if ((guess === "file" || guess === "folder") && place && (place.kind === "file" || place.kind === "folder")) return place.kind;
   return guess;
+}
+
+/** The page's own icon a tab of `kind` wears, or null for its kind's glyph:
+ *  a Git view wears the Git glyph even where its folder is an app with an
+ *  icon of its own (D1551). */
+export function tabIconOf(kind: TabKind, icon: string | null): string | null {
+  return kind === "git" ? null : icon;
 }
 
 const CANVAS_TITLE_PREFIX = "Canvas: ";
@@ -546,7 +655,6 @@ export type RightView =
   | { kind: "tasks"; peek: string | null; projects?: string[] }
   | { kind: "bots"; url: string }
   | { kind: "chat"; file: string; query: string }
-  | { kind: "git"; path: string }
   /** `rev`: the git snapshot the tab shows (`_snapshot`); absent = live. */
   | { kind: "mode"; mode: string; file: string; rev?: string };
 
@@ -604,8 +712,9 @@ export function parseRight(raw: string | null | undefined): RightView | null {
     case "chat":
       if (a.length !== 2 || !a[0]) return null;
       return { kind: "chat", file: a[0], query: a[1].replace(/^\?/, "") };
-    case "git":
-      return a.length === 1 && a[0] ? { kind: "git", path: a[0] } : null;
+    // `git:<path>` (the panel's Git, gone since Git became a page mode in
+    // the tab, WS-25) is junk now, as any unknown kind: an old host URL
+    // carrying it opens with the panel closed.
     case "mode":
       if ((a.length !== 2 && a.length !== 3) || !a[0] || !a[1]) return null;
       return a[2] ? { kind: "mode", mode: a[0], file: a[1], rev: a[2] } : { kind: "mode", mode: a[0], file: a[1] };
@@ -625,8 +734,6 @@ export function encodeRight(view: RightView): string {
       return view.url === "/bots" ? "bots" : "bots:" + e(view.url);
     case "chat":
       return "chat:" + e(view.file) + ":" + e(view.query.replace(/^\?/, ""));
-    case "git":
-      return "git:" + e(view.path);
     case "mode":
       return "mode:" + e(view.mode) + ":" + e(view.file) + (view.rev ? ":" + e(view.rev) : "");
   }
@@ -811,22 +918,23 @@ export function placeOfUrl(url: string): RailPlace | null {
  * Where `url` (same-origin path+query) opens in a workspace:
  *   - a chat door (`/explorer/view/<p>?…_side=claude…`, what every taskHref /
  *     chatUrl / chatPaneUrl builds) → the panel's chat on `<p>` with the door
- *     params; `_side=git` → the panel's Git on `<p>`;
+ *     params;
  *   - `/tasks` (with `peek=`) → Tasks; `/bots…` → Bots;
  *   - a canvas page naming a `session_id` (a canvas task's door) → the panel,
  *     once the host finds the task by that session;
- *   - anything else → the left.
+ *   - anything else → the left — Git too: `_mode=git` is the page's own mode
+ *     in a tab (WS-25), and `_side=git` is read as it (`gitSideAsMode`).
  */
 export function classifyNav(url: string): NavPlace {
   const { path, query } = splitUrl(url);
   const params = new URLSearchParams(query);
   const fsPath = fsPathOfViewPath(path);
   if (fsPath !== null) {
-    // `_mode=claude|git` is the same companion spelled as a content mode (an
-    // old link, a bookmark): in a workspace those live in the panel.
-    const side = [params.get("_side"), params.get("_mode")].find((v) => v === "claude" || v === "git");
-    if (side === "claude") return { side: "right", view: { kind: "chat", file: fsPath, query: chatDoorQuery(query) } };
-    if (side === "git") return { side: "right", view: { kind: "git", path: fsPath } };
+    // `_mode=claude` is the same companion spelled as a content mode (an old
+    // link, a bookmark): in a workspace the chat lives in the panel.
+    if (params.get("_side") === "claude" || params.get("_mode") === "claude") {
+      return { side: "right", view: { kind: "chat", file: fsPath, query: chatDoorQuery(query) } };
+    }
     return { side: "left" };
   }
   if (path === "/tasks") {
@@ -889,21 +997,9 @@ export function liftRightTabs(parsed: ParsedHost): ParsedHost & { kept: number[]
   };
 }
 
-/**
- * A TAB BOOTING ON A COMPANION PANE (WS-25): `/explorer/view/<p>?_side=claude
- * &session_id=…` (or `_mode=claude|git`, `_side=git`) names a pane the page
- * draws no more in a workspace. `right` is what the panel should show, and
- * `keep` the tab's URL without the pane and its door params; a URL naming no
- * pane is kept as it is (`right` null).
- */
-export function splitArrival(url: string): { keep: string; right: RightView | null } {
-  const place = classifyNav(url);
-  const parts = splitUrl(url);
-  if (place.side !== "right" || (place.view.kind !== "chat" && place.view.kind !== "git") || !fsPathOfViewPath(parts.path)) {
-    return { keep: url, right: null };
-  }
-  // Read DECODED, as `classifyNav` read them (`_side=%63laude` is a chat
-  // door too); every other segment is kept byte for byte.
+/** A query segment's name and value, read DECODED, as URLSearchParams reads
+ *  them (`_side=%63laude` is a chat door too). */
+function readSegment(seg: string): { name: string; value: string } {
   const decode = (raw: string): string => {
     try {
       return decodeURIComponent(raw.replace(/\+/g, " "));
@@ -911,15 +1007,59 @@ export function splitArrival(url: string): { keep: string; right: RightView | nu
       return raw;
     }
   };
+  const eq = seg.indexOf("=");
+  return { name: decode(eq === -1 ? seg : seg.slice(0, eq)), value: decode(eq === -1 ? "" : seg.slice(eq + 1)) };
+}
+
+/**
+ * `_side=git` ON AN EXPLORER VIEW (an old link, App Doctor's "Open in git", a
+ * repo row) as a workspace reads it: the page in its Git mode, `_mode=git` in
+ * the `_side`'s place (a `_mode` it named goes). Git is a page mode in a tab,
+ * never a pane (WS-25). Every other url comes back as it is; every other
+ * segment is kept byte for byte.
+ */
+export function gitSideAsMode(url: string): string {
+  const parts = splitUrl(url);
+  if (fsPathOfViewPath(parts.path) === null) return url;
+  const segs = querySegments(parts.query);
+  const at = segs.findIndex((s) => {
+    const { name, value } = readSegment(s);
+    return name === "_side" && value === "git";
+  });
+  if (at === -1) return url;
+  const query = segs
+    .flatMap((s, i) => {
+      if (i === at) return ["_mode=git"];
+      const { name } = readSegment(s);
+      return name === "_side" || name === "_mode" ? [] : [s];
+    })
+    .join("&");
+  return joinUrl({ ...parts, query });
+}
+
+/**
+ * A TAB BOOTING ON A COMPANION PANE (WS-25): `/explorer/view/<p>?_side=claude
+ * &session_id=…` (or `_mode=claude`) names a pane the page draws no more in a
+ * workspace. `right` is what the panel should show, and `keep` the tab's URL
+ * without the pane and its door params; a URL naming no pane is kept as it is
+ * (`right` null) — but for a `_side=git`, kept as the page's Git mode
+ * (`gitSideAsMode`).
+ */
+export function splitArrival(url: string): { keep: string; right: RightView | null } {
+  const place = classifyNav(url);
+  const parts = splitUrl(url);
+  if (place.side !== "right" || place.view.kind !== "chat" || !fsPathOfViewPath(parts.path)) {
+    return { keep: gitSideAsMode(url), right: null };
+  }
+  // Read DECODED, as `classifyNav` read them; every other segment is kept
+  // byte for byte.
   const drop = (seg: string): boolean => {
-    const eq = seg.indexOf("=");
-    const name = decode(eq === -1 ? seg : seg.slice(0, eq));
-    const value = decode(eq === -1 ? "" : seg.slice(eq + 1));
-    if (name === "_side" || name === "_mode") return value === "claude" || value === "git";
+    const { name, value } = readSegment(seg);
+    if (name === "_side" || name === "_mode") return value === "claude";
     return (CHAT_DOOR_PARAMS as readonly string[]).includes(name);
   };
   const query = querySegments(parts.query).filter((s) => !drop(s)).join("&");
-  return { keep: joinUrl({ ...parts, query }), right: place.view };
+  return { keep: gitSideAsMode(joinUrl({ ...parts, query })), right: place.view };
 }
 
 // ---- a tab's own armed bookmark (WS-38) ---------------------------------------

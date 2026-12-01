@@ -25,7 +25,7 @@ import {
 } from "@platform/lib/api";
 import type { StatResult, TemplateEntry, RegistryEntryForPath } from "@platform/lib/api";
 import { captureAppPreview, cropRect } from "@platform/lib/appShot";
-import { confirmLeave, navigate, navigateUrl, urlForFsPath, viewUrlForFsPath, embedUrlForFsPath, replaceSearch, IS_EMBED, IS_FOREIGN_EMBED, IS_PREVIEW, IS_WS_FRAME, NO_SIDE_PANE } from "@platform/lib/router";
+import { confirmLeave, navigate, navigateUrl, urlForFsPath, viewUrlForFsPath, embedUrlForFsPath, replaceSearch, IS_EMBED, IS_FOREIGN_EMBED, IS_PREVIEW, IS_WS_FRAME, NO_SIDE_PANE, WS_ROLE } from "@platform/lib/router";
 import { explainErrorPrompt, explainWithAi } from "@platform/lib/explain-with-ai";
 import { useUrlVersion } from "@platform/lib/hooks";
 import { formatSize, formatMtimeFull, basename } from "@platform/lib/format";
@@ -57,7 +57,9 @@ import { dismissNotification, dismissPopup, notify } from "@platform/lib/notific
 import { syncRegistryToast, troubleReport } from "@platform/lib/trouble";
 import { templateModeIcon, modeTitle, KNOWN_SENTINEL_MODES } from "@apps/explorer/ModeSwitcher";
 import { embedSrc } from "@platform/lib/layout-codec";
-import { askInWorkspace, openInWorkspace, useWorkspacePlace } from "@platform/lib/workspace-bridge";
+import { askInWorkspace, openInWorkspace, takeWorkspaceModeSwitch, useWorkspacePlace } from "@platform/lib/workspace-bridge";
+import { flushedBeforeSwitch, modeSwitchQuery } from "@apps/explorer/lib/frame-mode-url";
+import { TabModeUrl, type ModeAskAnswer } from "@apps/explorer/TabModeUrl";
 import { nodeOfFile, nodePageShot, type NodeOfFile } from "@apps/explorer/lib/node-shot";
 import { useCanvasPageShotResponder } from "@apps/claude/shots/canvas-page-shot-responder";
 import {
@@ -156,6 +158,7 @@ import { Button } from "@platform/shadcn/ui/button";
 import { PromptDialog, ConfirmDialog, nameError } from "@apps/explorer/FsDialogs";
 import Listing from "@apps/explorer/Listing";
 import { FileSearchField } from "@apps/explorer/FileSearchField";
+import { folderViewWearsBox } from "@apps/explorer/listing/search-frame";
 import { breakoutOpener } from "@platform/lib/breakouts";
 
 // The window global the injected runtime calls to hand this shell the commit the
@@ -819,6 +822,10 @@ function usePreviewFileMenu(
 // Both rules live in lib/mode-visibility so every mode surface resolves the
 // same way; `templates` here is already the visible list, so a gate-denied
 // `_mode` lands on the default exactly like an unknown one.
+// A page in a workspace TAB (not the panel's frames): its `_mode` and `view`
+// are the tab's (§56 WS-25, WS-46; lib/frame-mode-url).
+const IN_TAB = WS_ROLE === "tab";
+
 function defaultTemplate(templates: TemplateEntry[]): TemplateEntry {
   return defaultMode(templates) as TemplateEntry;
 }
@@ -963,8 +970,10 @@ function TemplatePreview({
   // verdict is still in flight (CT-12) are present but PENDING — shown in the
   // switcher as a disabled spinner, not selectable, never the default. A
   // preferred canvas node template (PT-8) is never pending: the path check
-  // opens it at once.
-  const isPending = (t: TemplateEntry) => isModePending(t, conditions);
+  // opens it at once. A Git borrowed from the parent in a workspace tab
+  // (`frameGit`, below) is pending on the parent's probe instead.
+  const isPending = (t: TemplateEntry) =>
+    t === frameGit && isBorrowedMode(t.mode) ? parentGit.pending : isModePending(t, conditions);
 
   // The shell's git snapshot (`_snapshot`): see "the shell's git snapshot"
   // below for the whole story.
@@ -1026,7 +1035,9 @@ function TemplatePreview({
   // is nothing to borrow — offering both would draw the same mode twice.
   const parentDir = dirname(fsPath);
   const ownGit = parts.sidebar.some((e) => e.mode === "git");
-  const parentGit = useDirMode(splitCapable && !ownGit ? parentDir : null, "git");
+  // …asked in a workspace tab too, where Git is a content mode (`frameGit`).
+  const wsFileGit = IS_WS_FRAME && !stat.is_dir && !remoteUrl;
+  const parentGit = useDirMode((splitCapable || wsFileGit) && !ownGit ? parentDir : null, "git");
   // The parent's MCP manifest, probed the same way — but never a sidebar entry
   // (mode-visibility's SIDEBAR_MODES is Claude and Git): it feeds the kebab's
   // "MCP config" row and the dialog behind it (`mcpSrc`, below).
@@ -1046,6 +1057,19 @@ function TemplatePreview({
   // binds the mode itself must answer no at every one of them or the sidebar aims
   // a file-scoped view at the parent directory.
   const isBorrowedMode = (m: string): boolean => m === "git" && !ownGit;
+  // GIT, A CONTENT MODE IN A WORKSPACE TAB (SPEC §56 WS-25): no sidebar and
+  // no right-panel Git there, so the tab's mode menu offers it, LAST — this
+  // target's own entry (a folder's, or a file's own binding), else the parent
+  // folder's, borrowed and framed on the folder as the sidebar frames it
+  // (`srcFor`). While the parent's probe is out its placeholder is listed
+  // PENDING (CT-12's posture: a `?_mode=git` is not dropped before the
+  // verdict); a denial takes it out. Never the default (gated, as the
+  // template is — the placeholder says nothing), never for a remote cache copy.
+  const frameGitEntry =
+    IS_WS_FRAME && !remoteUrl
+      ? (parts.sidebar.find((e) => e.mode === "git") ?? (wsFileGit ? parentGit.entry : null))
+      : null;
+  const frameGit: TemplateEntry | null = frameGitEntry ? { ...frameGitEntry, conditional: true } : null;
   // Registry order for the file's own companions, then SIDEBAR_MODES order over
   // the assembled list — Claude / Git, whatever the registry ranked
   // (see orderSidebarModes). `on` vs `offered` is the pending placeholder's whole
@@ -1088,11 +1112,18 @@ function TemplatePreview({
   // the pending entry for the deep link's sake.
   // A remote cache copy never gets here with a companion in `templates`
   // (Preview drops them upstream), so this needs no remote case.
-  // IN A WORKSPACE FRAME (SPEC §56 WS-25) the companions (Claude, Git) are no
-  // content modes either: they live in the window's right panel. A URL that
-  // arrives on `_mode=claude|git` was handed to the host at boot
-  // (workspace-bridge `adoptWorkspaceArrival`) and opens the default mode.
-  const contentModes = split.offered || (IS_WS_FRAME && parts.content.length > 0) ? parts.content : offered;
+  // IN A WORKSPACE FRAME (SPEC §56 WS-25) Claude is no content mode either:
+  // it lives in the window's right panel. A URL that arrives on
+  // `_mode=claude` was handed to the host at boot (workspace-bridge
+  // `adoptWorkspaceArrival`) and opens the default mode. Git is one there,
+  // the last (`frameGit`).
+  const contentModes = split.offered
+    ? parts.content
+    : IS_WS_FRAME && parts.content.length > 0
+      ? frameGit
+        ? [...parts.content, frameGit]
+        : parts.content
+      : offered;
   const sidebarModes = split.offered ? split.all : [];
   // What the sidebar's switcher DRAWS, which is a longer list than the one above:
   // all three companions, the ones this file cannot show disabled and explaining
@@ -1127,6 +1158,19 @@ function TemplatePreview({
   useEffect(() => {
     if (mode !== activeMode) setModeState(activeMode);
   }, [mode, activeMode]);
+
+  // What a tab's URL is kept to (`TabModeUrl`, below): in a tab frame only.
+  // A failed parent probe is no answer (lib/dir-mode `failed`): a `_mode=git`
+  // is never dropped on one.
+  const tabModeUrl = IN_TAB ? (
+    <TabModeUrl
+      settled={conditions !== null && !(wsFileGit && !ownGit && (parentGit.pending || parentGit.failed)) && !isPending(entry)}
+      known={Array.from(new Set([...contentModes, ...partitionModes(templates).content].map((t) => t.mode))).join(",")}
+      active={entry.mode}
+      defaultMode={defaultEntry.mode}
+      onSwitch={(m) => askedSwitch(m)}
+    />
+  ) : null;
 
   // --- `_side`: which companion the sidebar shows, ABSENT = OPEN (D326) ------
   // Read from the URL at mount as a REQUEST — open/shut plus the companion named,
@@ -1346,12 +1390,12 @@ function TemplatePreview({
       ? {
           place: railPlace,
           newTask: { target: fsPath, waiting: null, on: null },
-          git: { path: fsPath },
           fileModes: {
             path: fsPath,
             rev: snapshotSha ?? "",
+            // Git is a mode of the tab's menu only — no rail door (WS-21).
             doors: contentModes
-              .filter((t) => t.mode !== entry.mode && !isPending(t))
+              .filter((t) => t.mode !== entry.mode && !isPending(t) && t.mode !== "git")
               .map((t) => ({ mode: t.mode, title: modeTitle(t.mode), icon: t.icon })),
             srcs: Object.fromEntries(
               contentModes.map((t) => [
@@ -1795,6 +1839,14 @@ function TemplatePreview({
     // Unresolved gate: not selectable (the switcher disables it too).
     const target = contentModes.find((t) => t.mode === next);
     if (target && isPending(target)) return;
+    // IN A TAB, A SWITCH ONTO A PAGE ANOTHER TAB SHOWS (Listing or a file's
+    // mode ⇄ Git beside a tab on the other, §56 WS-46) is the host's: it shows
+    // that tab, and this one stays exactly as it is — asked before anything
+    // here moves (no spinner, no flash of the other mode).
+    if (IN_TAB) {
+      const search = modeSwitchQuery(location.search, next, defaultEntry.mode, true);
+      if (takeWorkspaceModeSwitch(location.pathname + (search ? "?" + search : ""), defaultEntry.mode)) return;
+    }
     switching.current = true;
     setSwitchingTo(next);
     try {
@@ -1803,6 +1855,17 @@ function TemplatePreview({
       switching.current = false;
       setSwitchingTo(null);
     }
+  };
+
+  // THE HOST'S ASK (TabModeUrl, in a tab): another tab picked `m` onto this
+  // page. Run by the ordinary switch — flush first — once nothing else is.
+  const askedSwitch = (m: string): ModeAskAnswer => {
+    const t = contentModes.find((x) => x.mode === m);
+    if (!t) return "drop";
+    if (switching.current || isPending(t)) return "wait";
+    if (m === activeMode) return "drop";
+    void setMode(m);
+    return "now";
   };
 
   const doSetMode = async (next: string) => {
@@ -1824,23 +1887,20 @@ function TemplatePreview({
     // detached) editor buffer would be a no-op that silently loses edits.
     const frame = document.querySelector<HTMLIFrameElement>(".preview-body iframe.is-shown");
     const flush = frame?.contentWindow && (frame.contentWindow as any).__fusedFlushEdits;
-    if (typeof flush === "function") {
-      try {
-        const res = await Promise.race([
-          flush(),
-          new Promise((r) => setTimeout(() => r({ ok: false }), 10000)),
-        ]);
-        if (res && (res as { ok: boolean }).ok === false) return;
-      } catch {
-        return;
-      }
-    }
+    // Awaited only when there is something to flush, as before: a page with no
+    // editor switches in the same tick.
+    if (typeof flush === "function" && !(await flushedBeforeSwitch(flush))) return;
     if (location.pathname !== startedAt) return; // navigated away mid-flush
-    const params = new URLSearchParams(location.search);
-    // Selecting the default mode DELETES _mode (clean URLs); any other mode sets it.
-    if (next === defaultEntry.mode) params.delete("_mode");
-    else params.set("_mode", next);
-    const search = params.toString();
+    // …and, in a tab, asked again: another tab may have come onto that page
+    // while the flush ran (WS-46).
+    if (IN_TAB) {
+      const after = modeSwitchQuery(location.search, next, defaultEntry.mode, true);
+      if (takeWorkspaceModeSwitch(location.pathname + (after ? "?" + after : ""), defaultEntry.mode)) return;
+    }
+    // Selecting the default mode DELETES _mode (clean URLs); any other mode
+    // sets it. In a tab frame the mode left's `view` goes too (Reader's,
+    // lib/frame-mode-url).
+    const search = modeSwitchQuery(location.search, next, defaultEntry.mode, IN_TAB);
     replaceSearch(location.pathname + (search ? "?" + search : ""));
     setModeState(next);
   };
@@ -1940,6 +2000,13 @@ function TemplatePreview({
         path: fsPath,
         extra: thumbFlags,
       });
+    }
+    // The parent's Git in a workspace tab (`frameGit`): its template aimed at
+    // the folder, the sidebar's own framing (`sideSrcFor`).
+    if (frameGit && m === "git" && isBorrowedMode(m)) {
+      return frameGit.path === null
+        ? null
+        : `/render?path=${encodeURIComponent(frameGit.path)}&_file=${encodeURIComponent(parentDir)}${thumbFlags}`;
     }
     const t = templates.find((x) => x.mode === m);
     return t
@@ -2143,7 +2210,8 @@ function TemplatePreview({
   // caller can take is a branch nothing can test. If another template ever frames
   // an embed of its counterpart's own target, the opt-out comes back with that
   // caller.
-  const otherEntry = contentModes.find((t) => t.mode !== "_listing");
+  // (A workspace tab's Git is no counterpart: the bar's menu leaves it.)
+  const otherEntry = contentModes.find((t) => t.mode !== "_listing" && t !== frameGit);
   const counterpart = defaultEntry.mode !== "_listing" ? defaultEntry.mode : otherEntry?.mode;
   const toggleListing =
     otherEntry && contentModes.some((t) => t.mode === "_listing")
@@ -2166,10 +2234,11 @@ function TemplatePreview({
   // it. Only when there is a manifest to show; otherwise the request falls
   // through to the content pane as any unsplit surface would take it.
   //
-  // IN A WORKSPACE FRAME (§56 WS-25) Claude and Git live in the window's
-  // right panel: their rows open it there (a `_mode` here would do nothing).
+  // IN A WORKSPACE FRAME (§56 WS-25) Claude lives in the window's right
+  // panel: its row opens it there (a `_mode` here would do nothing). Git is
+  // a content mode there (`frameGit`).
   const openMode = (m: string) => {
-    if (IS_WS_FRAME && (m === "claude" || m === "git")) void openInWorkspace(viewUrlForFsPath(fsPath, "?_side=" + m));
+    if (IS_WS_FRAME && m === "claude") void openInWorkspace(viewUrlForFsPath(fsPath, "?_side=" + m));
     else if (m === "mcp" && mcpSrc) setMcpOpen(true);
     else if (sideOn && isSidebarMode(m)) setSide(m, m);
     else void setMode(m);
@@ -2230,11 +2299,14 @@ function TemplatePreview({
     // has no sidebar of its own (see `applySide`'s definition above), so
     // there `onOpenGit` is left `undefined` and the row falls back to
     // navigating instead.
-    // …and in a workspace tab, the window's right panel on Git (§56).
+    // …and in a workspace tab, this view's own Git mode (§56 WS-25) — only
+    // once the tab's Git entry is there and settled (a click while the probe
+    // is out would do nothing, and one after a denial would leave a dead
+    // `_mode=git`); until then the row navigates, as anywhere without one.
     onOpenGit: splitCapable
       ? () => applySide("git", "git")
-      : IS_WS_FRAME
-        ? () => void openInWorkspace(viewUrlForFsPath(fsPath, "?_side=git"))
+      : IS_WS_FRAME && frameGit && !isPending(frameGit)
+        ? () => void setMode("git")
         : undefined,
   });
 
@@ -2267,6 +2339,24 @@ function TemplatePreview({
     });
   };
   fileMenuRef.current = buildFileMenu;
+
+  // A FOLDER IN A WORKSPACE TAB enters and leaves its Git view from the bar
+  // (§56 WS-25): Listing and Git, the bar's one mode control there (no pane
+  // with a menu of its own). Only once Git is there — a folder outside a
+  // repository gets no menu, not one that comes and goes — or while it shows.
+  const folderGitModes =
+    IS_WS_FRAME && stat.is_dir && frameGit && (!isPending(frameGit) || activeMode === "git")
+      ? contentModes.filter((t) => t.mode === "_listing" || t === frameGit)
+      : [];
+  // A FILE'S menu in a workspace tab holds a still-pending Git out the same
+  // way when it is the only other entry: a file with one mode outside a
+  // repository gets no control, not one that comes and goes with the probe.
+  // With two or more modes the menu stands anyway and Git waits in it,
+  // pending (CT-12); a deep link on `_mode=git` keeps its pending entry.
+  const fileMenuModes =
+    frameGit && isPending(frameGit) && activeMode !== "git" && contentModes.length === 2
+      ? contentModes.filter((t) => t !== frameGit)
+      : contentModes;
 
   const headerActions = (
     <>
@@ -2316,14 +2406,20 @@ function TemplatePreview({
           and that is the same call rather than a reversal: the pane's Claude and
           Git sit beside the listing instead of replacing it, so they are
           companions to browsing the folder — which is exactly the argument the
-          file sidebar makes one level down. */}
+          file sidebar makes one level down.
+          THE ONE EXCEPTION, IN A WORKSPACE TAB (§56 WS-25): there the listing
+          has no pane at all (Listing.tsx `paneEnabled`) and Git is the tab's
+          own mode, so a folder in a repository gets a bar control after all —
+          `Listing | Git` (`folderGitModes`, below) — and it does switch the
+          folder's `_mode` between those two. Still one mode control in view.
+          Outside a workspace tab all of the above holds unchanged. */}
       {!stat.is_dir && (
         <ModeMenu
           /* Content modes only where the split is on: the companions
              (`claude`, `git`) are the SIDEBAR's list, and offering them
              here as well would be one control writing two different halves of
              the screen. See the partition above. */
-          entries={contentModes.map((t) => ({
+          entries={fileMenuModes.map((t) => ({
             mode: t.mode,
             icon: templateModeIcon(t),
             pending: isPending(t),
@@ -2334,6 +2430,24 @@ function TemplatePreview({
              user is waiting on that button. */
           busy={switchingTo ?? (shown !== activeMode ? activeMode : null)}
           onSelect={setMode}
+          /* Tabs mode: segments while the path leaves room (BarMenu.tsx),
+             arranged per page. */
+          tabs={IS_WS_FRAME}
+          page={fsPath}
+        />
+      )}
+      {/* Before the `⋮` in both of the folder's views — its listing's own
+          `⋮` is portaled in after this one (Listing.tsx), the Git view's is
+          the one below — so the bar reads box, control, `⋮` as a file's
+          does, and a switch between the two moves nothing. */}
+      {folderGitModes.length > 0 && (
+        <ModeMenu
+          entries={folderGitModes.map((t) => ({ mode: t.mode, icon: templateModeIcon(t), pending: isPending(t) }))}
+          active={entry.mode}
+          busy={switchingTo ?? (shown !== activeMode ? activeMode : null)}
+          onSelect={setMode}
+          tabs={IS_WS_FRAME}
+          page={fsPath}
         />
       )}
       {/* THE KEBAB: the file menu (`buildFileMenu`, above) in a `⋮` — the
@@ -2367,8 +2481,22 @@ function TemplatePreview({
     </>
   );
 
+  // A FOLDER'S GIT VIEW IN A TAB wears the path box its listing wears
+  // (search-frame.ts `folderViewWearsBox`): the box claims the bar as a
+  // file's does, aimed at the folder, so Listing and Git share one bar. The
+  // listing brings its own box (Listing.tsx), so this stands down there.
+  const folderBox = folderViewWearsBox({
+    inFrame: IS_WS_FRAME,
+    isDir: stat.is_dir,
+    mode: entry.mode,
+    ownsBar: !!actionsInTopbar,
+    remote: !!remoteUrl,
+  });
+
   return (
     <>
+      {tabModeUrl}
+      {folderBox && <FileSearchField active folder fsPath={fsPath} />}
       {actionsInTopbar ? (
         <TopbarActions>{headerActions}</TopbarActions>
       ) : (

@@ -1,0 +1,92 @@
+// WHAT A NEW TAB LISTS, the React half shared by its two faces — the strip's
+// + menu (NewTabMenu, the host's document) and the `/new-tab` page (NewTab, a
+// tab's document): the stores read into newtab-lib's plain input, a row's
+// glyph, and the desk stamp an opened project or canvas leaves.
+import { openCurrentApp } from "@platform/lib/api";
+import { useThemedIconSrc } from "@platform/lib/app-icon-src";
+import { allBookmarks, isBookmarkMissing } from "@platform/lib/bookmarks";
+import { useBookmarksVersion } from "@platform/lib/hooks";
+import { VIEW_PREFIX } from "@platform/lib/router";
+import { announceCurrentAppsChanged } from "@platform/lib/tasksChanged";
+import { AppStar } from "@platform/ui/AppStar";
+import { loadRecents, recentFsPath, useRecentsVersion } from "@apps/explorer/lib/recents";
+import { ENV_NAMES, canvasNameFromPath, isWorkbenchEnv } from "@apps/canvases/api";
+import { useCanvasesFeature } from "@apps/canvases/feature-flag";
+import { announceDeskChanged, canvasRowHref, useDeskAppsOrdered } from "@shell/CurrentAppsSection";
+import { appPageUrl } from "@shell/current-apps-lib";
+import { TabIcon } from "./TabStrip";
+import type { NewTabIcon, NewTabInput } from "./newtab-lib";
+
+/** The environment label of a canvas address, else null. */
+function canvasEnvLabel(url: string): string | null {
+  const q = url.search(/[?#]/);
+  const c = canvasNameFromPath(q === -1 ? url : url.slice(0, q));
+  return c ? ENV_NAMES[c.env].tag : null;
+}
+
+/** The desk, the favourites and the recent files, as newtab-lib takes them;
+ *  re-read whenever one of the stores says it changed — and the desk again
+ *  on each new `deskNonce` (a caller that outlives the lists it shows). */
+export function useNewTabInput(home: string, deskNonce = 0): NewTabInput {
+  useRecentsVersion();
+  useBookmarksVersion();
+  const canvasesOn = useCanvasesFeature();
+  const desk = useDeskAppsOrdered(true, deskNonce);
+  return {
+    home,
+    canvasesOn,
+    desk: desk.map((a) => ({
+      path: a.path,
+      name: a.name,
+      href: canvasRowHref(a) ?? appPageUrl(a.path),
+      iconUrl: a.iconUrl,
+      at: a.at ?? null,
+      exists: a.exists,
+      canvas: a.canvas ? { envLabel: isWorkbenchEnv(a.canvas.env) ? ENV_NAMES[a.canvas.env].tag : a.canvas.env } : null,
+    })),
+    favourites: allBookmarks().map((b) => ({
+      id: b.id,
+      name: b.name,
+      url: b.url,
+      icon: b.icon,
+      fsPath: b.url.startsWith(VIEW_PREFIX) ? recentFsPath(b.url) : null,
+      envLabel: canvasEnvLabel(b.url),
+      missing: isBookmarkMissing(b.id),
+    })),
+    recents: loadRecents().entries.map((r) => ({ url: r.url, fsPath: recentFsPath(r.url), title: r.title, openedAt: r.openedAt })),
+  };
+}
+
+/** A project or canvas opened from a new tab's list is opened on the desk
+ *  too, as the sidebar's row does it: the stamp is what orders these lists
+ *  (and it clears the row's unread dot). Every sidebar hears it: the other
+ *  documents' by the storage nudge, THIS document's by the event — the +
+ *  menu is drawn in the host, beside the sidebar, where a storage write is
+ *  never heard. */
+export function stampDeskOpen(deskPath: string): void {
+  void openCurrentApp(deskPath).then(
+    (r) => {
+      announceDeskChanged(r.opened_at);
+      announceCurrentAppsChanged();
+    },
+    () => undefined,
+  );
+}
+
+export function RowIcon({ icon }: { icon: NewTabIcon }) {
+  // An app's own icon.svg follows the theme as the sidebar's does.
+  const src = useThemedIconSrc("kind" in icon ? icon.src : null);
+  return (
+    <span className="ws-newtab-ico" aria-hidden="true">
+      {"emoji" in icon ? (
+        <span className="ws-newtab-emoji">{icon.emoji}</span>
+      ) : icon.kind === "app" && !src ? (
+        // A project with no icon of its own: the sidebar row's generic mark
+        // (CurrentAppRow's AppStar), not the strip's window glyph.
+        <AppStar className="ws-newtab-star" />
+      ) : (
+        <TabIcon tab={{ kind: icon.kind, icon: src, home: false }} />
+      )}
+    </span>
+  );
+}

@@ -50,6 +50,7 @@ import { resolveFolderToOpen } from "@apps/explorer/listing/enter-prompt";
 import { isPristineQuery } from "@apps/explorer/listing/query-pristine";
 import { contractHome } from "@apps/explorer/listing/home-path";
 import { useControlReservationRef, useWidthThresholdRef } from "@apps/explorer/listing/search-hint-width";
+import { searchInWsFrame } from "@apps/explorer/listing/search-frame";
 import { searchSlot, subscribeSearchSlot } from "@apps/explorer/search-slot";
 import { iconForEntry } from "@platform/ui/FileIcons";
 import { BookmarkStar } from "@apps/explorer/Breadcrumb";
@@ -261,6 +262,11 @@ export function SearchField({
   const HINT_SHORT = "Search, or type a path or pattern";
   const HINT_WIDE_PX = 340; // roughly what HINT_LONG needs at 13px not to clip
   const searchBoxRef = useWidthThresholdRef(HINT_WIDE_PX, setBoxWide);
+  // TABS MODE (a workspace tab frame): the leading glyph is the box's one
+  // search control, and the trailing Search button is not drawn at all (below)
+  // — which also takes its reservation off the crumbs, so the path gets that
+  // width. ⌘L itself still works (Breadcrumb.tsx).
+  const tabsMode = searchInWsFrame();
 
   // THE OMNIBOX-OVERLAP-DEFECT FOLLOW-UP (running-screen review, 2026-09-13):
   // the crumbs strip's reservation against the trailing "Search ⌘L" button
@@ -619,6 +625,33 @@ export function SearchField({
           e.preventDefault();
         }}
       >
+        {/* TABS MODE: the leading glyph is the way INTO search — a magnifier
+            button in the folder glyph's place, opening the box empty (the
+            call the Search button makes outside a frame, below; in a frame
+            it is the only search control). The rest of the box keeps its
+            click-to-edit-path: this is a button, so the bar's click-to-edit
+            (Breadcrumb.tsx, BAR_EDIT_EXCLUDE) never reads it as dead space.
+            Mouse-down is swallowed so an open box keeps its focus instead of
+            blurring shut under the click that reseeds it. Once the box is
+            open or holds a query, the press only puts the caret back in the
+            field: what is typed there stays. */}
+        {tabsMode ? (
+          <button
+            type="button"
+            className={"listing-search-mode listing-search-mode-btn" + (chipIsSearch ? " search" : "")}
+            aria-label="Search this folder"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              if (pinnedOpen || query !== "") searchInputRef.current?.focus();
+              else requestSearchFocus("");
+            }}
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <line x1="16.5" y1="16.5" x2="21" y2="21" />
+            </svg>
+          </button>
+        ) : (
         <span
           className={"listing-search-mode" + (chipIsSearch ? " search" : "")}
           aria-hidden="true"
@@ -639,6 +672,7 @@ export function SearchField({
               longer a visible word for it to read. */}
           <span className="sr-only">{chipIsSearch ? "Search" : "Path"}</span>
         </span>
+        )}
         {/* Decision 1: one field, carrying either a path or a pattern. The
             resting crumbs are the HOST's own path — a folder's own, or a
             file's own ending in its own name — never the search scope
@@ -1021,7 +1055,10 @@ export function SearchField({
             double up with it (both firing over the same point). The
             accessible name stays on `aria-label` below; the hint is a
             sighted-hover affordance only, read by nothing else. */}
-        {!pinnedOpen && !hasClear && (
+        {/* Not in TABS MODE: the leading glyph is the search button there.
+            With no button to measure, the reservation reads `null` and
+            `--pin-right-hint` stays unset — the crumbs keep the width. */}
+        {!tabsMode && !pinnedOpen && !hasClear && (
           <button
             ref={shortcutHintButtonRef}
             type="button"

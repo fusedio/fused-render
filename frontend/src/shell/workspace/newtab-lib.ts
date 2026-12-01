@@ -7,7 +7,7 @@
 // router or the stores (a bookmark's fs path, a canvas's environment label,
 // a row's href) and hands in plain values.
 
-import { tabKind, type TabKind } from "./workspace-lib";
+import { tabKindOf, type TabKind } from "./workspace-lib";
 
 /** At most this many rows per section; the rest are behind its "See more"
  *  (owner, 2026-11-30: three, as the sidebar lists a kind — was five). */
@@ -136,14 +136,10 @@ export function moreRowKey(id: NewTabSectionId): string {
   return "more:" + id;
 }
 
-/** The page's sections, in their fixed order, each holding at most
- *  NEW_TAB_SECTION_MAX rows. Projects is always drawn, and Canvases wherever
- *  the feature is on — each is headed by its "+" row, the door an empty kind
- *  wants; Favourites and Recent files are left out when they have no rows.
- *  A section named in `expanded` (its "See more" was pressed) holds every
- *  row it has, in the same order: Projects and Canvases last used first,
- *  Favourites in the sidebar's. Recent files has no "See more". */
-export function newTabSections(input: NewTabInput, expanded: ReadonlySet<NewTabSectionId> = new Set()): NewTabSection[] {
+/** Every row of every kind, uncapped, each list in its own order: Projects
+ *  and Canvases last used first, Favourites in the sidebar's (a missing one
+ *  left out), Recent files newest first. */
+function newTabRows(input: NewTabInput): Record<NewTabSectionId, NewTabRow[]> {
   const { home } = input;
   // RECENTS: newest use first (a row no clock is known for goes last); the
   // sort is stable, so equal clocks keep the sidebar's order.
@@ -180,7 +176,7 @@ export function newTabSections(input: NewTabInput, expanded: ReadonlySet<NewTabS
       location: b.fsPath ? parentLocation(b.fsPath, home) : (b.envLabel ?? ""),
       href: b.url,
       at: null,
-      icon: b.icon ? { emoji: b.icon } : { kind: tabKind(b.url), src: null },
+      icon: b.icon ? { emoji: b.icon } : { kind: tabKindOf(b.url, null), src: null },
       bookmark: { id: b.id, url: b.url },
     }));
   const recent: NewTabRow[] = input.recents.map((r) => ({
@@ -189,8 +185,80 @@ export function newTabSections(input: NewTabInput, expanded: ReadonlySet<NewTabS
     location: parentLocation(r.fsPath, home),
     href: r.url,
     at: isoSeconds(r.openedAt),
-    icon: { kind: tabKind(r.url), src: null },
+    icon: { kind: tabKindOf(r.url, null), src: null },
   }));
+  return { projects, canvases, favourites, recent };
+}
+
+/** The "+" row a kind is headed by, where it has one. */
+const KIND_ADD: Record<NewTabSectionId, { label: string; href: string | null } | null> = {
+  projects: { label: "New app", href: null },
+  canvases: { label: "New canvas", href: NEW_TAB_CANVASES_PAGE },
+  favourites: null,
+  recent: null,
+};
+
+const KIND_TITLE: Record<NewTabSectionId, string> = {
+  projects: "Projects",
+  canvases: "Canvases",
+  favourites: "Favourites",
+  recent: "Recent files",
+};
+
+/** One entry of the strip's + menu (NewTabMenu): a kind, and behind it —
+ *  its submenu — the kind's "+" row and every row it has. */
+export interface NewTabMenuKind {
+  id: NewTabSectionId;
+  title: string;
+  add: { label: string; href: string | null } | null;
+  rows: NewTabRow[];
+}
+
+/** THE + MENU (owner, 2026-12-01: "on click have a dropdown menu open, which
+ *  has canvases, projects, favourites, and recent files"), in the order he
+ *  named them. Canvases is left out where the feature is off; the others
+ *  always stand — a kind with nothing behind it (no "+" row, no rows) is
+ *  drawn dimmed by the menu, so the four keep their places. Nothing is
+ *  capped: a submenu scrolls. */
+export function newTabMenu(input: NewTabInput): NewTabMenuKind[] {
+  const rows = newTabRows(input);
+  const order: NewTabSectionId[] = ["canvases", "projects", "favourites", "recent"];
+  return order
+    .filter((id) => id !== "canvases" || input.canvasesOn)
+    .map((id) => ({ id, title: KIND_TITLE[id], add: KIND_ADD[id], rows: rows[id] }));
+}
+
+/** A page the + menu names outright: one row, no submenu. */
+export interface NewTabMenuPage {
+  key: string;
+  title: string;
+  href: string;
+  kind: TabKind;
+}
+
+/** THE MENU'S PAGES (owner, 2026-12-01: "let's add home page, AI models
+ *  page, community page, settings page in the dropdown"), where the sidebar
+ *  has them: Home, AI Models and Community above the kinds. Settings, at the
+ *  foot, is the sidebar's own Settings menu (shell/settings-menu), drawn by
+ *  the React half. `aiModelsHref` is the sidebar's own AI Models door (its
+ *  route module is not this file's to import). */
+export function newTabMenuPages(aiModelsHref: string): NewTabMenuPage[] {
+  return [
+    { key: "page:home", title: "Home", href: "/home", kind: "home" },
+    { key: "page:models", title: "AI Models", href: aiModelsHref, kind: "models" },
+    { key: "page:community", title: "Community", href: "/marketplace", kind: "community" },
+  ];
+}
+
+/** The page's sections, in their fixed order, each holding at most
+ *  NEW_TAB_SECTION_MAX rows. Projects is always drawn, and Canvases wherever
+ *  the feature is on — each is headed by its "+" row, the door an empty kind
+ *  wants; Favourites and Recent files are left out when they have no rows.
+ *  A section named in `expanded` (its "See more" was pressed) holds every
+ *  row it has, in the same order: Projects and Canvases last used first,
+ *  Favourites in the sidebar's. Recent files has no "See more". */
+export function newTabSections(input: NewTabInput, expanded: ReadonlySet<NewTabSectionId> = new Set()): NewTabSection[] {
+  const { projects, canvases, favourites, recent } = newTabRows(input);
   // What each kind is: its "+" row, and whether the rows past the cap can be
   // asked for (`more`).
   const kinds: {
@@ -201,17 +269,10 @@ export function newTabSections(input: NewTabInput, expanded: ReadonlySet<NewTabS
     more: boolean;
     shown: boolean;
   }[] = [
-    { id: "projects", title: "Projects", rows: projects, add: { label: "New app", href: null }, more: true, shown: true },
-    {
-      id: "canvases",
-      title: "Canvases",
-      rows: canvases,
-      add: { label: "New canvas", href: NEW_TAB_CANVASES_PAGE },
-      more: true,
-      shown: input.canvasesOn,
-    },
-    { id: "favourites", title: "Favourites", rows: favourites, add: null, more: true, shown: favourites.length > 0 },
-    { id: "recent", title: "Recent files", rows: recent, add: null, more: false, shown: recent.length > 0 },
+    { id: "projects", title: KIND_TITLE.projects, rows: projects, add: KIND_ADD.projects, more: true, shown: true },
+    { id: "canvases", title: KIND_TITLE.canvases, rows: canvases, add: KIND_ADD.canvases, more: true, shown: input.canvasesOn },
+    { id: "favourites", title: KIND_TITLE.favourites, rows: favourites, add: null, more: true, shown: favourites.length > 0 },
+    { id: "recent", title: KIND_TITLE.recent, rows: recent, add: null, more: false, shown: recent.length > 0 },
   ];
   return kinds
     .filter((k) => k.shown)

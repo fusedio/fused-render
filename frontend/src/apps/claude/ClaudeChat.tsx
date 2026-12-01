@@ -177,7 +177,7 @@ import { CanvasShotSeat } from "./ui/CanvasShotSeat";
 import { WorktreeMenu, paneChatUrl, type WorktreeRequest } from "./ui";
 import { isLanHost } from "@platform/lib/host";
 import { WorktreeHintChip, breakoutCwdFor, shownWorktreeHint } from "./ui/WorktreeHintChip";
-import { PlaceTags } from "@shell/claude-rail/PlaceTags";
+import { PlaceGitDoor, PlaceTags } from "@shell/claude-rail/PlaceTags";
 // THE ONE TASK HEAD (shell/TaskHead; design.md "One task head, everywhere"):
 // the strip and the identity line below are one head — the same one every
 // other task view draws.
@@ -189,9 +189,8 @@ import { shortTaskId } from "@shell/tasks-lib";
 import { AgentMark } from "@platform/ui/AgentMark";
 import { queueCaption } from "@platform/lib/queue";
 import { hasWhereTag, ownPlace, railScope } from "@shell/claude-rail/claude-rail-lib";
-import { AgentPeekContext, AllowDeniedContext, TasksContext, TasksPanel, tasksPanelScope, useTasksOpen } from "./ui";
+import { AgentPeekContext, AllowDeniedContext, TasksChip, TasksContext, tasksPanelScope, useTasksOpen } from "./ui";
 import { FilePreviewProvider } from "./ui/filePreview";
-import { DockRow } from "./ui/DockRow";
 import { QueuedStrip } from "./ui/QueuedStrip";
 import { stripTasksFor } from "./protocol/exchanges";
 import { agentModelLabel, statusLabel, taskIndex } from "./protocol/tasks";
@@ -5957,16 +5956,20 @@ function ChatBody(props: ChatBodyProps) {
       />
     ) : null;
   // A CHAT ON NO PAGE (`placeInHead`, the workspace's panel) names its place
-  // in the head's place seat, as a rail card does.
+  // in the head's place seat, as a rail card does — and, right after it, the
+  // place's Git (PlaceGitDoor: its folder's Git view in a tab, §56 WS-25).
   const headPlace =
     props.placeInHead && placeTag && inChat && head.task ? (
-      <PlaceTags
-        scope={railScope(head.task, ownPlace(head.task))}
-        at={ownPlace(head.task)}
-        pageRoot={props.pageRoot ?? null}
-        sessionId={head.task.session_id ?? null}
-        part="place"
-      />
+      <>
+        <PlaceTags
+          scope={railScope(head.task, ownPlace(head.task))}
+          at={ownPlace(head.task)}
+          pageRoot={props.pageRoot ?? null}
+          sessionId={head.task.session_id ?? null}
+          part="place"
+        />
+        <PlaceGitDoor at={ownPlace(head.task)} />
+      </>
     ) : undefined;
   const headerExtra =
     props.prChip && head.task ? (
@@ -6750,29 +6753,6 @@ function ChatBody(props: ChatBodyProps) {
             </AllowDeniedContext.Provider>
             </AgentPeekContext.Provider>
             </TasksContext.Provider>
-            {/* THE RUN'S BACKGROUND TASKS (SPEC T-5), between the transcript and
-                the box: one line until opened. Not in the compact cut — a tile
-                is read, and its chips already say what is running. */}
-            {!compact ? (
-              <DockRow
-                tasks={
-                  agentCaps.bg_tasks && stripTasks.length ? (
-                    <TasksPanel
-                      tasks={stripTasks}
-                      runId={state.tasksRunId}
-                      sessionId={state.sessionId ?? null}
-                      open={tasksOpen}
-                      onToggle={toggleTasksPanel}
-                      parentModel={defaults.model}
-                      // The peek is drawn by the shell's overlay (App's
-                      // `BreakoutCards`), which an embed and the phone page
-                      // do not mount: there the row opens its output inline.
-                      {...(peekAgent ? { onPeekAgent: peekAgent } : {})}
-                    />
-                  ) : null
-                }
-              />
-            ) : null}
             {/* …AND ONE SUMMARY OVER THE BOX. The rows are in a transcript that
                 scrolls; this is pinned where the composer is, so a reader twenty
                 turns down still knows something of theirs is held, what by, and
@@ -6850,6 +6830,26 @@ function ChatBody(props: ChatBodyProps) {
               >
                 <Composer
                   {...card}
+                  {...(agentCaps.bg_tasks && stripTasks.length
+                    ? {
+                        tasksChip: (
+                          <TasksChip
+                            tasks={stripTasks}
+                            open={tasksOpen}
+                            onToggle={toggleTasksPanel}
+                            panel={{
+                              runId: state.tasksRunId,
+                              sessionId: state.sessionId ?? null,
+                              parentModel: defaults.model,
+                              // The peek is drawn by the shell's overlay (App's
+                              // `BreakoutCards`), which an embed and the phone page
+                              // do not mount: there the row opens its output inline.
+                              ...(peekAgent ? { onPeekAgent: peekAgent } : {}),
+                            }}
+                          />
+                        ),
+                      }
+                    : {})}
                   artStrip={agentCaps.artifacts ? <ArtStrip items={art.items} /> : null}
                 />
               </ComposerGate>
