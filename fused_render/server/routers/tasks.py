@@ -7558,6 +7558,35 @@ def _quoted(body: str, italic: bool = False) -> list[str]:
             for line in body.split("\n")]
 
 
+def _export_tool_extra(seg: dict, inp: dict) -> list[str]:
+    """The lines under one tool bullet that say what a summary cannot: the
+    Bash COMMAND that ran (a description such as "Push the canvas" does not
+    show whether it was a plain `fused ...` or a compound the pre-approval
+    misses), and, for a call that failed or was refused, why — a permission
+    refusal is the first thing a reader of an export is looking for."""
+    out: list[str] = []
+    command = inp.get("command") if seg.get("name") == "Bash" else None
+    if isinstance(command, str) and command.strip():
+        body = command.strip()
+        if len(body) > 2000:
+            body = body[:2000] + " …"
+        # A fence longer than any run of backticks inside the command.
+        fence = "`" * max(3, 1 + max(
+            (len(run) for run in re.findall(r"`+", body)), default=0))
+        out += ["  " + fence] + ["  " + line for line in body.split("\n")] + ["  " + fence]
+    denied = seg.get("denied") if isinstance(seg.get("denied"), dict) else None
+    if denied is not None:
+        reason = " ".join(str(denied.get("reason") or "").split())
+        out.append("  - refused by the auto mode classifier"
+                   + (f": {reason[:400]}" if reason else ""))
+    elif seg.get("status") == "error":
+        first = next((line.strip() for line in
+                      str(seg.get("output") or "").split("\n") if line.strip()), "")
+        if first:
+            out.append(f"  - failed: {first[:400]}")
+    return out
+
+
 def _export_markdown(task: dict, turns: list[dict], backend: str) -> str:
     """The turns as Markdown, in the Bots export's vocabulary. Lossy by
     design (tool results are not inlined); `format=json` is the full record."""
@@ -7597,6 +7626,7 @@ def _export_markdown(task: dict, turns: list[dict], backend: str) -> str:
                              or inp.get("file_path") or inp.get("command")
                              or inp.get("pattern") or "").strip().split("\n")[0][:160]
                 out.append(f"- `{seg.get('name') or 'tool'}` {detail}".rstrip())
+                out += _export_tool_extra(seg, inp)
                 in_tools = True
                 continue
             if not body:

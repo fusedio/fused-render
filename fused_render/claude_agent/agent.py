@@ -4024,6 +4024,21 @@ def _allow_once_hook_cmd(grants_path: str) -> str:
     return "[ -s %s ] || exit 0; %s" % (shlex.quote(grants_path), shlex.join(argv))
 
 
+def _fused_cli_hook_cmd() -> str:
+    """The PreToolUse hook command (Bash only) that allows a call made only of
+    `fused ...` commands in the shapes the `Bash(fused:*)` prefix rule misses
+    — `cd x && fused ...`, `S=dir; fused ... $S`, `fused ... 2>&1 | tail` —
+    and tells the model the pre-approved shape for any other call that runs
+    fused (permission_server `_fused_cli_hook`). On POSIX a shell guard
+    answers "no opinion" without starting python for a call whose input never
+    mentions fused."""
+    argv = [_stable_python(), "-I", _permission_server_path(), "--fused-cli-hook"]
+    if os.name == "nt":
+        return subprocess.list2cmdline(argv)
+    return ('i=$(cat); case "$i" in *fused*) printf \'%%s\' "$i" | %s;; esac'
+            % shlex.join(argv))
+
+
 def _allowed_denied(chat_id: str) -> set:
     path = _chat_allowed_denied_path(chat_id)
     try:
@@ -5618,6 +5633,13 @@ def _claude_argv(run_dir: str, pane: bool, cli_mode: str | None,
         # The breakout tool always shows the user's card, in every mode.
         settings.setdefault("permissions", {}).setdefault("ask", []).append(
             f"mcp__{PERMISSION_SERVER}__expert_breakout")
+    # The fused CLI in the shapes the `Bash(fused:*)` prefix rule misses, on
+    # exactly the terms of that rule (see `_fused_cli_hook_cmd`).
+    if _fused_cli_dir() and not breakout:
+        settings.setdefault("hooks", {}).setdefault("PreToolUse", []).append(
+            {"matcher": "Bash", "hooks": [{"type": "command",
+                                           "command": _fused_cli_hook_cmd(),
+                                           "timeout": 5}]})
     # The one-shot allow for a call the auto-mode classifier refused (see
     # `_allow_denied`), in every chat with a session id. It joins the PreToolUse list the branch
     # above built, AFTER that branch's own hook, so a breakout's refusal (exit
