@@ -89,17 +89,11 @@ describe("TasksPanel", () => {
     expect(r.toJSON()).toBeNull();
   });
 
-  test("TasksChip: count + word, task names in the title, a press opens the list", () => {
-    let open = false;
-    let toggles = 0;
+  test("TasksChip: dot + count + word, task names in the title; its popover body is the list", () => {
+    // The open surface is portaled (react-test-renderer has no document), so
+    // the closed chip and the list body it hosts are asserted separately.
     const tasks = [...TASKS, rec({ id: "f", kind: "agent", description: "broke", status: "failed" })];
-    const view = (o: boolean) => (
-      <>
-        <TasksChip tasks={tasks} open={o} onToggle={() => { toggles++; open = !o; }} />
-        <TasksPanel tasks={tasks} runId="r1" open={o} onToggle={() => {}} now={() => 70_000} />
-      </>
-    );
-    const r = mount(view(false));
+    const r = mount(<TasksChip tasks={tasks} open={false} onToggle={() => {}} />);
     const chip = byClass(r.root, "c-taskschip")[0]!;
     expect(text(byClass(r.root, "c-taskschip-count")[0]!)).toBe("2");
     expect(text(byClass(r.root, "c-taskschip-word")[0]!)).toBe("in background");
@@ -107,12 +101,9 @@ describe("TasksPanel", () => {
     expect(chip.props.title).toBe("Explore the repo\ntail logs");
     expect(chip.props["aria-expanded"]).toBe(false);
     expect(byClass(r.root, "chat-tasks").length).toBe(0);
-    act(() => chip.props.onClick());
-    expect(toggles).toBe(1);
-    act(() => r.update(view(open)));
-    expect(byClass(r.root, "c-taskschip")[0]!.props["aria-expanded"]).toBe(true);
-    expect(text(byClass(r.root, "chat-tasks-head")[0]!)).toBe("Running in background");
-    expect(byClass(r.root, "chat-task").length).toBe(2);
+    const body = mount(<TasksPanel tasks={tasks} runId="r1" open onToggle={() => {}} now={() => 70_000} />);
+    expect(text(byClass(body.root, "chat-tasks-head")[0]!)).toBe("Running in background");
+    expect(byClass(body.root, "chat-task").length).toBe(2);
   });
 
   test("TasksChip: nothing with no active tasks", () => {

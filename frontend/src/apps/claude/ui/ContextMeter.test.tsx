@@ -140,7 +140,7 @@ test("an enforced compact window: arc over the model window, colour and tick by 
   const button = root.findByType("button");
   // 150k of 1M is 15%, but 150k of the 167k compaction point is 90%: red.
   expect(button.props["aria-label"]).toBe(
-    "Context: 150k of 1M tokens (15%) · auto-compacts at 167k",
+    "Context: 150k of 1M tokens (15%) · auto-compacts at 167k\n10% until auto-compact",
   );
   expect(button.props.className).toBe("c-ctxmeter has-label is-high");
   const circumference = 2 * Math.PI * 7;
