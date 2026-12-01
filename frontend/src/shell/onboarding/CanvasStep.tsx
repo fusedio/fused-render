@@ -14,8 +14,8 @@
 //     switch above it;
 //   * none in the account: "Start your first canvas" and New canvas;
 //   * opening: a bar and two glyph rows that follow the real sequence
-//     ("Copied to this Mac" = create/clone, "Starting sync" = sync/start),
-//     then the editor. A failure goes back to the list with one plain line;
+//     ("Copied to this Mac", or "machine" off macOS, = create/clone;
+//     "Starting sync" = sync/start), then the editor. A failure goes back to the list with one plain line;
 //   * nobody signed in (or dead credentials): one line and a way back to
 //     Sign in.
 //
@@ -45,6 +45,7 @@ import {
 } from "@apps/canvases/api";
 import { NewCanvasDialog } from "@apps/canvases/NewCanvasDialog";
 import { contractHome, useHome } from "@platform/lib/home-path";
+import { isMac } from "@platform/lib/platform";
 import { navigateUrl } from "@platform/lib/router";
 import { cn } from "@platform/lib/utils";
 import { useWorkbenchShared } from "@shell/settings/accounts";
@@ -343,7 +344,7 @@ export function CanvasStep() {
       <>
         <ProgressBar value={PHASE_PERCENT[opening.phase]} label={`Opening ${displayName(opening.name)}`} />
         <Rows>
-          <Row lead={copied ? <Tick /> : <Spinner size="sm" />} name="Copied to this Mac" selected={!copied} />
+          <Row lead={copied ? <Tick /> : <Spinner size="sm" />} name={`Copied to this ${isMac ? "Mac" : "machine"}`} selected={!copied} />
           <Row
             lead={synced ? <Tick /> : copied ? <Spinner size="sm" /> : <Todo />}
             name="Starting sync"

@@ -11,9 +11,16 @@
 //                                            the plan each uses · "Gemini,
 //                                            Cursor, OpenCode" · Install <pick>
 //
-// The opening is decided ONCE, when all six snapshots have answered, and
-// held: an install finished on this screen must not re-sort the list under
-// the person who started it. The links reveal the remaining agents in the
+// A stored default that is installed but not ready (signed out, outdated)
+// overrides the first two: the screen opens on IT and its next move, with
+// the ready agents in the list beside it — Continue must never quietly move
+// the default off an agent someone chose.
+//
+// The opening is decided ONCE — when all six snapshots have answered, or
+// after OPENING_PATIENCE_MS from the ones that have (a cold probe can take
+// ~15 s; the rest count as not ready) — and held: a late answer or an
+// install finished on this screen updates rows but never re-sorts the list
+// or moves the pick under the person reading it. The links reveal the remaining agents in the
 // same list. Then the picked agent's own setup is drawn inline — installing,
 // a browser sign-in, a one-time code (Codex, Copilot) — through the same
 // install / sign-in / cancel / submit-code actions Preferences uses, and
@@ -29,12 +36,12 @@
 //     (agent-setup TERMINAL_SIGN_IN). The step never starts it: it shows the
 //     command to run in a terminal, and "Check again" re-reads the health.
 //
-// WRITES, ON CONTINUE ONLY, IN THIS ORDER: the pick (and, when several were
-// ready, every ready agent) switched ON, the pick made the DEFAULT, then the
-// `agent` stage. The server reads the stage off the default agent's health,
-// so a stage reported before the default is saved would be checked against
-// the old one. Nothing here ever switches an agent OFF: that is Preferences'
-// job, and a first-run screen turning off an agent someone set up is a loss
+// WRITES, ON CONTINUE ONLY, IN THIS ORDER: the pick switched ON, the pick
+// made the DEFAULT (skipped when it already is), then the `agent` stage. The
+// server reads the stage off the default agent's health, so a stage reported
+// before the default is saved would be checked against the old one. No OTHER
+// agent's switch is touched, either way: on/off is Preferences' job, and a
+// first-run screen flipping an agent someone set (on or off) is a change
 // they would not see happen.
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
@@ -90,6 +97,10 @@ import { reportStage } from "./progress";
  *  out, and its return must open on that install, not on the list. Read once
  *  by the next opening. */
 let continuedInstall: AgentId | null = null;
+
+/** How long the opening waits for every agent's first health answer before
+ *  it opens on the ones that have answered. Enter is dead until it opens. */
+const OPENING_PATIENCE_MS = 4000;
 
 /** The opening, latched: which state, and who was ready then. */
 interface Arrival {
@@ -158,6 +169,11 @@ export function AgentStep() {
     opencode: useAgentSetup("opencode", picked === "opencode"),
   };
   const allLoaded = AGENT_ORDER.every((id) => setups[id].loaded);
+  const [patienceOver, setPatienceOver] = useState(false);
+  useEffect(() => {
+    const t = window.setTimeout(() => setPatienceOver(true), OPENING_PATIENCE_MS);
+    return () => window.clearTimeout(t);
+  }, []);
 
   const [arrival, setArrival] = useState<Arrival | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -177,13 +193,16 @@ export function AgentStep() {
   // view rather than flash the list between the install and the sign-in.
   const [chain, setChain] = useState<AgentId | null>(null);
 
-  // THE OPENING, decided once every snapshot has answered (a failed probe
-  // answers too — `loaded` — and reads as not ready).
+  // THE OPENING, decided once every snapshot (and the catalog, for the
+  // stored default) has answered — a failed probe answers too, `loaded`, and
+  // reads as not ready — or once patience runs out, from what has answered.
   useEffect(() => {
-    if (arrival || !allLoaded) return;
+    if (arrival || !((allLoaded && catalog.loaded) || patienceOver)) return;
     const ready = AGENT_ORDER.filter((id) => isReady(setups[id].health));
     const opening = openingOf(ready);
-    const dflt = isAgentId(catalog.default) ? catalog.default : null;
+    const dflt = catalog.loaded && isAgentId(catalog.default) ? catalog.default : null;
+    // The stored default, installed but not ready: where the screen opens.
+    const dfltPending = dflt && isInstalled(setups[dflt].health) && !isReady(setups[dflt].health) ? dflt : null;
     // AN INSTALL STILL RUNNING is where the screen picks up: the one this
     // step was left on, else — only when nobody is ready, so a ready agent's
     // screen is never taken over by an install started in Preferences — any
@@ -199,6 +218,10 @@ export function AgentStep() {
       pick = resume;
       setFlowFor(resume);
       if (!(opening === "none" ? FIRST_AGENTS : ready).includes(resume)) setExpanded(true);
+    } else if (dfltPending && opening !== "none") {
+      // Its row is not among the ready ones: the full list shows it.
+      pick = dfltPending;
+      setExpanded(true);
     } else if (opening === "one") pick = ready[0];
     else if (opening === "several") pick = dflt && ready.includes(dflt) ? dflt : ready[0];
     else {
@@ -210,9 +233,9 @@ export function AgentStep() {
     }
     setPicked(pick);
     setArrival({ opening, ready });
-    // `setups` is a fresh object every render; `allLoaded` is the trigger.
+    // `setups` is a fresh object every render; the flags are the trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allLoaded, arrival]);
+  }, [allLoaded, catalog.loaded, patienceOver, arrival]);
 
   // A running install whose record arrived AFTER the opening (the hooks
   // fetch it apart from the health probe): adopt it on a none-ready screen
@@ -258,6 +281,22 @@ export function AgentStep() {
     else s.act(issue);
   }, [chain, picked, s, health]);
 
+  // AN INSTALL THAT ANSWERS "DONE" AT ONCE (already installed) never runs, so
+  // the hook's poll — which re-probes when a RUNNING install finishes — never
+  // fires, and the list would still offer Install. A record first seen
+  // already done gets one forced re-read; one seen running is the poll's.
+  const installSeen = useRef(new Map<string, string>());
+  useEffect(() => {
+    for (const id of AGENT_ORDER) {
+      const rec = setups[id].install;
+      if (!rec) continue;
+      const key = `${id}:${rec.started_at ?? ""}`;
+      const before = installSeen.current.get(key);
+      installSeen.current.set(key, rec.state);
+      if (rec.state === "done" && before === undefined) setups[id].load(true);
+    }
+  });
+
   const start = (m: NextMove) => {
     // Enter reaches here past the disabled button: one POST at a time.
     if (s.acting) return;
@@ -277,11 +316,9 @@ export function AgentStep() {
     setSaving(true);
     setWriteError(null);
     try {
-      // Several ready: all of them on, so the ones not picked are one pill
-      // away in the composer. One at a time — each is a prefs write.
-      const on = arrival.opening === "several" ? Array.from(new Set([...arrival.ready, picked])) : [picked];
-      for (const id of on) await putAgentEnabled(id, true);
-      await putDefaultBackend(picked);
+      // The pick only: every other agent's switch is the person's, as set.
+      await putAgentEnabled(picked, true);
+      if (!(catalog.loaded && catalog.default === picked)) await putDefaultBackend(picked);
       // Published, not just saved: the composer's agent pill and every
       // picker read the catalog, which is cached per page (as Preferences).
       publishAgentBackendsChanged();

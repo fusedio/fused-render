@@ -16,7 +16,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { getNewsletter, subscribeNewsletter } from "@platform/lib/api";
 import { cn } from "@platform/lib/utils";
 
-import { ContinueButton, PrimaryButton, StepFrame, TextLink, Tick, useWizard } from "./frame";
+import { ContinueButton, KEYS, PrimaryButton, StepFrame, TextLink, Tick, useWizard } from "./frame";
 import { setProgress, useOnboardingState } from "./progress";
 
 // Same loose shape the server checks (onboarding.py _EMAIL_RE).
@@ -84,7 +84,7 @@ export function NewsletterStep() {
       onEnter={valid && !sending ? send : null}
       keys={[
         ...(valid && !sending ? [{ key: "⏎", label: "subscribe" }] : []),
-        { key: "esc", label: "skip" },
+        KEYS.go[1],
       ]}
     >
       <form onSubmit={submit} className="flex flex-col gap-5" noValidate>

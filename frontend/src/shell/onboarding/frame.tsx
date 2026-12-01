@@ -9,7 +9,7 @@
 //   │ Title                            │      │ the step's product clip  │
 //   │ one muted line                   │      │ (StepVideo)              │
 //   │ [rows / glyphs / one primary]    │      └──────────────────────────┼─
-//   │ ⏎ continue · esc skip            │                                 │
+//   │ ⏎ continue · esc exit setup      │                                 │
 //   └──────────────────────────────────┴─────────────────────────────────┘
 //
 // No `video` = SOLO: one centred column, no right half (Updates, First app).
@@ -177,6 +177,8 @@ export function WizardShell({
         <div
           className="onboarding flex min-h-0 flex-1 flex-col bg-[var(--ob-bg)] text-[15px] leading-[1.4] text-[var(--ob-fg)]"
           style={WIZARD_PALETTE}
+          // A landmark, so the label is read (a plain div's is ignored).
+          role="region"
           aria-label={label}
         >
           {children}
@@ -197,16 +199,19 @@ export interface KeyHint {
 }
 
 /** The mockup's footers. A step whose Enter/Escape mean something else
- *  writes its own list (and passes the matching onEnter/onEscape). */
+ *  writes its own list (and passes the matching onEnter/onEscape).
+ *  `esc exit setup`, not "skip": Escape's default leaves the WIZARD, while an
+ *  on-screen Skip or Not now only moves to the next step. `KEYS.go[1]` is that
+ *  hint on its own. */
 export const KEYS = {
   go: [
     { key: "⏎", label: "continue" },
-    { key: "esc", label: "skip" },
+    { key: "esc", label: "exit setup" },
   ],
   pick: [
     { key: "↑↓", label: "choose" },
     { key: "⏎", label: "continue" },
-    { key: "esc", label: "skip" },
+    { key: "esc", label: "exit setup" },
   ],
   /** Waiting on something outside the window: Escape cancels it (pass
    *  `onEscape`), Enter does nothing (pass `onEnter={null}`). */
@@ -218,16 +223,21 @@ const COLUMN_X = "px-14 max-[860px]:px-8";
 
 /** The lime diamond, the progress segments (one per step of the track,
  *  filled up to the current one) and a quiet Back. The diamond is the old
- *  brand link: leaving by it is a dismiss, like Escape. */
+ *  brand link: leaving by it is a dismiss, like Escape — a complete on the
+ *  last step. */
 function TopBar() {
   const { steps, stepIndex, answered, goTo, back, finish } = useWizard();
+  // On the last step every way out is "complete" (OnboardingWizard's unmount
+  // rule, the steps' own Escape), and the mark agrees.
+  const last = stepIndex >= steps.length - 1;
+  const markLabel = last ? "Finish setup" : "Exit setup";
   return (
     <div className={cn("flex shrink-0 items-center gap-4 pt-9", COLUMN_X)}>
       <button
         type="button"
-        onClick={() => finish("dismiss")}
-        title="Skip setup"
-        aria-label="Skip setup"
+        onClick={() => finish(last ? "complete" : "dismiss")}
+        title={markLabel}
+        aria-label={markLabel}
         className="grid size-5 shrink-0 cursor-pointer appearance-none place-items-center rounded border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-[var(--ob-faint)]"
       >
         <span className="block size-3 rotate-45 rounded-[3px] bg-[var(--accent)]" />

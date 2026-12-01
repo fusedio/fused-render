@@ -28,7 +28,7 @@ import { openFdaSettings, type Config } from "@platform/lib/api";
 import { fdaCopy, relaunchHref, pokeFda, seedFda, useFda } from "@platform/lib/fda";
 import { bundleName } from "@platform/lib/flavor";
 
-import { ContinueButton, PrimaryButton, pressPrimary, StepFrame, TextLink, Tick, useWizard, Waiting } from "./frame";
+import { ContinueButton, KEYS, PrimaryButton, pressPrimary, StepFrame, TextLink, Tick, useWizard, Waiting } from "./frame";
 import { reportStage } from "./progress";
 
 export function FdaStep({ config }: { config: Config }) {
@@ -74,7 +74,7 @@ export function FdaStep({ config }: { config: Config }) {
         video="home"
         // Pending: Enter is the relaunch link, clicked as a pointer would.
         onEnter={pending ? () => void pressPrimary() : undefined}
-        keys={pending ? [{ key: "⏎", label: "relaunch" }, { key: "esc", label: "skip" }] : undefined}
+        keys={pending ? [{ key: "⏎", label: "relaunch" }, KEYS.go[1]] : undefined}
       >
         <div className="flex items-center gap-3">
           <Tick />
@@ -102,7 +102,7 @@ export function FdaStep({ config }: { config: Config }) {
       // Enter opens the pane, as the button does; nothing while it is off (a
       // dev server), where "Not now" is the way on.
       onEnter={offered ? open : null}
-      keys={[...(offered ? [{ key: "⏎", label: "open settings" }] : []), { key: "esc", label: "skip" }]}
+      keys={[...(offered ? [{ key: "⏎", label: "open settings" }] : []), KEYS.go[1]]}
     >
       {/* Once the pane is open the wait is the user's, in another window: say
           so with the ring, and the store's poll flips this screen to "Access

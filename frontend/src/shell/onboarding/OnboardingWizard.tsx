@@ -40,10 +40,11 @@
 // start, since a model is fetched on first use anyway. The last step's
 // action (the composer's create, a canvas opened) doubles as "complete".
 //
-// KEYS: Enter presses the screen's primary button and Escape skips setup,
+// KEYS: Enter presses the screen's primary button and Escape exits setup,
 // unless the step's StepFrame says otherwise (a wait has no Enter; a sign-in
-// in flight is cancelled by Escape); the footer names both. Escape's skip
-// (and the diamond mark) record a DISMISS — a different flag from complete,
+// in flight is cancelled by Escape; the last step's Escape finishes); the
+// footer names both. Escape's exit (and the diamond mark, but on the last
+// step) record a DISMISS — a different flag from complete,
 // so a later build can tell the two apart. Both stop the auto-show; neither
 // is undone by reopening from Help › Setup wizard, which opens on the first
 // step still to do.
@@ -133,6 +134,27 @@ function stepFromUrl(): StepId | null {
   return asStepId(new URLSearchParams(location.search).get(STEP_PARAM));
 }
 
+// Every step id in one order both tracks agree with (each track's list is
+// this order, filtered). It places a step a track or machine does not have.
+const STEP_ORDER: readonly StepId[] = ["about", "signin", "agent", "tools", "fda", "models", "newsletter", "app", "canvas"];
+
+/** Where a wanted step id lands among the steps shown. Itself when it is
+ *  there; `tools` on Workbench is Agent (a link from when Tools held the
+ *  Claude Code checklist); otherwise the nearest LATER step that exists, or
+ *  the last one. The same rule covers a step leaving mid-visit (Models once
+ *  the catalog comes back empty): the reader moves on, not back to Start. */
+function resolveStep(steps: readonly WizardStep[], id: StepId, track: Track): number {
+  const at = steps.findIndex((s) => s.id === id);
+  if (at >= 0) return at;
+  if (track === "workbench" && id === "tools") {
+    const agent = steps.findIndex((s) => s.id === "agent");
+    if (agent >= 0) return agent;
+  }
+  const from = STEP_ORDER.indexOf(id);
+  const later = steps.findIndex((s) => STEP_ORDER.indexOf(s.id) > from);
+  return later >= 0 ? later : steps.length - 1;
+}
+
 // Where the wizard lets go: the front door.
 const EXIT_PATH = "/home";
 
@@ -195,12 +217,6 @@ export function OnboardingWizard({ config }: { config: Config }) {
       () => undefined,
     );
   }, []);
-  useEffect(() => {
-    const url = new URL(location.href);
-    if (url.searchParams.get(STEP_PARAM) === stepId) return;
-    url.searchParams.set(STEP_PARAM, stepId);
-    replaceSearch(url.pathname + url.search);
-  }, [stepId]);
   // The catalog, once, for the whole wizard: the Models step's own contents AND
   // whether it exists at all come from it (a machine no local engine serves has
   // nothing to offer, so it gets no step).
@@ -244,10 +260,17 @@ export function OnboardingWizard({ config }: { config: Config }) {
   // wizard does not know its steps before the question is answered.
   const storedTrack = trackOf(progress);
   // A URL naming a step this machine or track does not have (`fda` off
-  // macOS, `tools` on Workbench) lands on the first one rather than nowhere.
-  const found = steps.findIndex((s) => s.id === stepId);
-  const index = found < 0 ? 0 : found;
+  // macOS, `tools` on Workbench) lands where `resolveStep` says. The wanted
+  // id stays held (a step that appears once its fact arrives is still
+  // honoured); the URL names the step actually shown.
+  const index = resolveStep(steps, stepId, pick);
   const step = steps[index];
+  useEffect(() => {
+    const url = new URL(location.href);
+    if (url.searchParams.get(STEP_PARAM) === step.id) return;
+    url.searchParams.set(STEP_PARAM, step.id);
+    replaceSearch(url.pathname + url.search);
+  }, [step.id]);
   const last = index >= steps.length - 1;
   // LEAVING THE START STEP IS ANSWERING IT, by whichever door (Continue, a
   // segment, Enter): the pick becomes the track, and the Start stage is done.

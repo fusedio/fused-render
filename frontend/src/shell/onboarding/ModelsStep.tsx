@@ -36,6 +36,7 @@ import { comfortableIds, modelPicks, type ModelPick } from "./modelPicks";
 import {
   Checkbox,
   ContinueButton,
+  KEYS,
   PrimaryButton,
   ProgressBar,
   Row,
@@ -396,9 +397,9 @@ export function ModelsStep({ picks }: { picks: ModelPicks }) {
           : pending.length > 0
             ? [
                 { key: "⏎", label: "download" },
-                { key: "esc", label: "skip" },
+                KEYS.go[1],
               ]
-            : [{ key: "esc", label: "skip" }]
+            : [KEYS.go[1]]
       }
     >
       {picks === null ? (
