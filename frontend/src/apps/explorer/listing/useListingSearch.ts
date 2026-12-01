@@ -50,7 +50,7 @@ import { escapesFsPath } from "@apps/explorer/listing/query-base";
 import { isPathShapedQuery } from "@apps/explorer/listing/path-shaped-query";
 import { navHintQCommitted, replaceSearch } from "@platform/lib/router";
 import { canonicalRemoteUrl } from "@platform/lib/remote";
-import { useCanvasesFlag } from "@platform/lib/canvases-flag";
+import { useS3IndexFlag } from "@platform/lib/s3-flag";
 import { INSTANT_DEBOUNCE_MS, PENDING_INDICATOR_MS, QueryMemo } from "@platform/lib/instant-search";
 import { MIN_QUERY_CHARS, willResolveToGlobMode } from "@apps/explorer/lib/home-search";
 import { useRankedSearchEnabled } from "@apps/explorer/lib/ranked-search-pref";
@@ -195,11 +195,11 @@ export function useListingSearch(
   // location, which the field's Enter opens. Treating it as one would rank the
   // folder for "s3://…" on every keystroke and, over a file, hop to the parent
   // folder (FileSearchField) before Enter ever reached the field. Only while
-  // the Canvases flag is on, as on the home box (FilesHome.tsx): off, the
+  // the S3 index flag is on, as on the home box (FilesHome.tsx): off, the
   // text is an ordinary query, exactly as before S3 locations existed.
-  const canvasesOn = useCanvasesFlag();
+  const s3On = useS3IndexFlag();
   const longEnough = trimmedQ.length >= MIN_QUERY_CHARS;
-  const searching = longEnough && !(canvasesOn && canonicalRemoteUrl(trimmedQ) !== null);
+  const searching = longEnough && !(s3On && canonicalRemoteUrl(trimmedQ) !== null);
   // `isStale` is completed below, once the request's own pending state is
   // known: the input can have settled while the answer for it is in flight.
   // Compares RAW against RAW (`query` vs. `q`, both untrimmed) — the two are

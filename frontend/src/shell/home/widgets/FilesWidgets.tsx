@@ -7,7 +7,7 @@ import { spaLinkProps } from "@platform/lib/router";
 import { iconForEntry } from "@platform/ui/FileIcons";
 import type { FsEntry } from "@platform/lib/api";
 import { REMOTE_HOME, type RemoteBucket } from "@platform/lib/remote";
-import { useCanvasesFeature } from "@apps/canvases/feature-flag";
+import { useS3IndexFlag } from "@platform/lib/s3-flag";
 import { useHomeDirListing, useS3Buckets } from "../data";
 import { useHome } from "@platform/lib/home-path";
 import { itemCapacity, type Widget } from "../layout";
@@ -85,11 +85,12 @@ function LocalFilesBody({ widget, home }: { widget: Widget; home: string }) {
   return <Items widget={widget} items={data.map((e) => localItem(home, e))} moreHref={filesSeeAll(home)} />;
 }
 
-/** S3 browsing rides the Canvases switch (the explorer's S3 locations do), so
-    with it off the tile says so instead of fetching. */
+/** S3 browsing rides the S3 index flag (platform/lib/s3-flag.ts), so with it
+    off the tile says so instead of fetching. Off, Home draws the tile only in
+    edit mode (WidgetGrid), so it can be removed. */
 export function S3FilesWidget({ widget }: { widget: Widget }) {
-  const on = useCanvasesFeature();
-  return <div className="hw-body">{on ? <S3Body widget={widget} /> : <EmptyLine>Turn on Fused Workbench in Preferences to browse S3 files.</EmptyLine>}</div>;
+  const on = useS3IndexFlag();
+  return <div className="hw-body">{on ? <S3Body widget={widget} /> : <EmptyLine>Turn on the Fused Workbench S3 index in Preferences to browse S3 files.</EmptyLine>}</div>;
 }
 
 function S3Body({ widget }: { widget: Widget }) {

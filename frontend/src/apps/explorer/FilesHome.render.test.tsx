@@ -36,6 +36,7 @@ import {
 } from "@platform/lib/instant-search";
 import { noteIndexLifecycle, resetFsMutations } from "@platform/lib/index-freshness";
 import { publishCanvasesFlag } from "@platform/lib/canvases-flag";
+import { publishS3IndexFlag } from "@platform/lib/s3-flag";
 
 // --- the module boundary: a fetch stub, not a module mock -------------------
 interface RankCall {
@@ -1600,10 +1601,18 @@ describe("reload with a ?q= that carries a committed AI search (code review find
   });
 });
 
-describe("an S3 address typed into the home box (canvases flag on)", () => {
-  // The flag is module state (platform/lib/canvases-flag) that outlives a
-  // test: published ON per test and back OFF after, whatever the outcome.
-  afterEach(() => publishCanvasesFlag(false));
+describe("an S3 address typed into the home box (S3 index on)", () => {
+  // The S3 index is Fused Workbench (platform/lib/canvases-flag) AND its
+  // flag (platform/lib/s3-flag): module state that outlives a test, published
+  // ON per test and back OFF after, whatever the outcome.
+  const s3On = () => {
+    publishCanvasesFlag(true);
+    publishS3IndexFlag(true);
+  };
+  afterEach(() => {
+    publishCanvasesFlag(false);
+    publishS3IndexFlag(false);
+  });
 
   const BUCKET_ROW = {
     url: "s3://fused-asset/fused-js/",
@@ -1618,7 +1627,7 @@ describe("an S3 address typed into the home box (canvases flag on)", () => {
   }
 
   test("runs the bucket search (not the local one) and lists its rows under the open hint", async () => {
-    publishCanvasesFlag(true);
+    s3On();
     remoteRankReply = { ready: true, hits: [BUCKET_ROW], total: 1, truncated: false };
     const box = mount();
     await type(box, "s3://fused");
@@ -1633,7 +1642,7 @@ describe("an S3 address typed into the home box (canvases flag on)", () => {
   });
 
   test("a bare Enter opens the typed address; an arrowed-to bucket row opens that row", async () => {
-    publishCanvasesFlag(true);
+    s3On();
     remoteRankReply = { ready: true, hits: [BUCKET_ROW], total: 1, truncated: false };
     const box = mount();
     await type(box, "s3://fused");
@@ -1657,6 +1666,17 @@ describe("an S3 address typed into the home box (canvases flag on)", () => {
     await settle();
     expect(remoteRankCalls).toHaveLength(0);
     expect(rankCalls.map((c) => c.q)).toEqual(["s3://fused"]);
+    box.unmount();
+  });
+
+  test("Workbench on but the S3 index flag off: still an ordinary query, no bucket asked, no All S3", async () => {
+    publishCanvasesFlag(true);
+    const box = mount();
+    await type(box, "s3://fused");
+    await settle();
+    expect(remoteRankCalls).toHaveLength(0);
+    expect(rankCalls.map((c) => c.q)).toEqual(["s3://fused"]);
+    expect(box.renderer.root.findAll((n) => n.props?.["aria-label"] === "All S3")).toHaveLength(0);
     box.unmount();
   });
 });

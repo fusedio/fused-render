@@ -19,7 +19,8 @@
                                        {exists, is_dir}}}`; the chat's S3
                                        links; X-Fused)
 
-All of it is gated on the Canvases flag (off -> 403 `disabled`; `exists`
+All of it is gated on the S3 index (`prefs.s3_index_enabled`: Fused
+Workbench and its "S3 index" experimental flag; off -> 403 `disabled`; `exists`
 alone answers "does not exist" for everything instead). Every error is
 `{"error": <plain message>, "code": <code>}`. Scope is every bucket the
 signed-in account has an index for (`remote_buckets`): any other bucket is 400
@@ -62,8 +63,8 @@ def _fail(code: str, message: str) -> JSONResponse:
 def _gate() -> JSONResponse | None:
     from fused_render.shell import prefs
 
-    if not prefs.canvases_enabled():
-        return _fail("disabled", "the Fused integration is off — turn on Fused Workbench in Preferences")
+    if not prefs.s3_index_enabled():
+        return _fail("disabled", prefs.s3_index_disabled_message())
     return None
 
 
@@ -470,7 +471,7 @@ def _exists(urls: list[str]) -> dict:
     from fused_render.shell import prefs
 
     results = {u: {"exists": False, "is_dir": False} for u in urls}
-    if not prefs.canvases_enabled():
+    if not prefs.s3_index_enabled():
         return {"results": results}
     from fused_render import remote_buckets, remote_index
 

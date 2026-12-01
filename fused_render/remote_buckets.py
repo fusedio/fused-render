@@ -423,9 +423,15 @@ def _poll_s() -> float:
 
 
 def start(reason: str = "startup") -> None:
-    """Start the sync thread once, and run a pass now. Never raises."""
+    """Start the sync thread once, and run a pass now. Never raises. Nothing
+    while the S3 index is off (`prefs.s3_index_enabled`): no thread, no pass
+    (`kick`, `nudge` and `remote_index.start_background` all come here)."""
     global _thread
     try:
+        from fused_render.shell import prefs
+
+        if not prefs.s3_index_enabled():
+            return
         with _guard:
             if _thread is None or not _thread.is_alive():
                 _thread = threading.Thread(target=_loop, name="bucket-index-sync", daemon=True)
@@ -442,7 +448,12 @@ def kick() -> None:
 
 def nudge() -> None:
     """Cheap, for request paths: make sure the thread is running, and wake it
-    when nothing has ever been fetched for this account."""
+    when nothing has ever been fetched for this account. Nothing while the
+    S3 index is off."""
+    from fused_render.shell import prefs
+
+    if not prefs.s3_index_enabled():
+        return
     if _thread is None or not _thread.is_alive():
         start("request")
     elif not _entries() and time.time() - _last_pass > 30:
@@ -466,7 +477,7 @@ def sync_pass() -> None:
     _last_pass = time.time()
     from fused_render.shell import prefs
 
-    if not prefs.canvases_enabled() or not extras.available("index"):
+    if not prefs.s3_index_enabled() or not extras.available("index"):
         return
     gw = gateway()
     if gw is None:

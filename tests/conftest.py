@@ -982,9 +982,10 @@ def _no_startup_marketplace_blocks(monkeypatch):
 def _no_remote_index_ingest_thread(monkeypatch):
     """No test may start the `fused-asset` bucket index ingest (remote_index.py).
 
-    Two paths reach it: PUT /api/prefs with `canvases_enabled: True`
-    (prefs.put_prefs' side effect, which test_shell_prefs drives) and the
-    `_startup_remote_index` hook of any lifespan entered with the flag on. Both
+    Two paths reach it: PUT /api/prefs turning `canvases_enabled` or
+    `s3_index_enabled` on while the other is on (prefs.put_prefs' side
+    effect, which test_shell_prefs drives) and the `_startup_remote_index`
+    hook of any lifespan entered with the S3 index on. Both
     end in `start_background`, a daemon thread that downloads the real index
     over `urllib` and writes it under whatever FUSED_RENDER_HOME is current
     when it gets there — the same leaked-thread hazard as the fixtures above.

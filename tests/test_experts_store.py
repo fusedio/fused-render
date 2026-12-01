@@ -89,6 +89,10 @@ def test_seed_installs_each_shipped_expert_once_when_canvases_is_on_too(monkeypa
     seed.seed()
     assert store.all() == []  # Experts on, Canvases off
     monkeypatch.setattr(prefs, "canvases_enabled", lambda: True)
+    monkeypatch.setattr(prefs, "s3_index_enabled", lambda: False)
+    seed.seed()
+    assert [s.name for s in store.all()] == ["Canvas"]  # Data waits for the S3 index flag
+    monkeypatch.setattr(prefs, "s3_index_enabled", lambda: True)
     seed.seed()
     canvas, data = store.all()
     assert (canvas.name, canvas.face["shape"], canvas.folder) == ("Canvas", "hexagon", str(tmp_path / "canvas"))
@@ -112,6 +116,7 @@ def test_seed_leaves_a_name_the_user_took(monkeypatch, tmp_path):
 
     monkeypatch.setenv("FUSED_RENDER_CANVASES_DIR", str(tmp_path / "canvas"))
     monkeypatch.setattr(prefs, "canvases_enabled", lambda: True)
+    monkeypatch.setattr(prefs, "s3_index_enabled", lambda: True)
     mine = make_expert("Canvas", "my own canvases")
     seed.seed()
     assert sorted(s.about for s in store.all() if s.name == "Canvas") == [mine.about]

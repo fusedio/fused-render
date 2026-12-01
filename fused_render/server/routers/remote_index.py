@@ -1,8 +1,8 @@
 """/api/remote-index/* — search over the account's S3 bucket indexes
 (backend: fused_render/remote_index.py, which documents the store).
 
-The UI routes (/status, /rank) are gated on the canvases feature flag
-(`canvases_enabled`) and never error for "off" or "not built yet": a search
+The UI routes (/status, /rank) are gated on the S3 index
+(`prefs.s3_index_enabled`) and never error for "off" or "not built yet": a search
 box treats those as one condition, so they answer 200 with `enabled: false` /
 `ready: false`. /search (the agent tool, at the bottom) errors instead.
 
@@ -30,7 +30,7 @@ from fused_render import remote_access, remote_index
 from fused_render.index.cancel import Cancelled, cancellable
 from fused_render.remote_access import RemoteError, canonical_url
 from fused_render.server.common import _require_fused
-from fused_render.shell.prefs import canvases_enabled
+from fused_render.shell import prefs
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +68,7 @@ def _resolve(url: str):
 
 @router.get("/api/remote-index/status")
 def api_remote_index_status():
-    if not canvases_enabled():
+    if not prefs.s3_index_enabled():
         return {"enabled": False, "state": "absent", "rows": 0,
                 "fetched_at": None, "error": None, "signed_in": False, "indexes": []}
     try:
@@ -85,7 +85,7 @@ async def api_remote_index_rank(request: Request, q: str = Query(default=""),
                                 limit: str = Query(default=""),
                                 ranked: str = Query(default="true"),
                                 under: str = Query(default="")):
-    if not canvases_enabled():
+    if not prefs.s3_index_enabled():
         return dict(_NOT_READY)
     # Parsed here rather than typed on the signature, so a malformed value
     # answers the contract's `{error, code}` body instead of FastAPI's 422.
@@ -209,9 +209,8 @@ async def api_remote_index_search(request: Request, q: str = Query(default=""),
     # Only fused-render's own tool server calls this (it sends X-Fused).
     if _require_fused(x_fused) is not None:
         return _error("missing or invalid X-Fused header", "forbidden", 403)
-    if not canvases_enabled():
-        return _error("the Fused integration is off — turn on Fused Workbench in Preferences",
-                      "disabled", 403)
+    if not prefs.s3_index_enabled():
+        return _error(prefs.s3_index_disabled_message(), "disabled", 403)
     has_q, has_path = bool(q.strip()), bool(path.strip())
     if has_q == has_path:
         return _error("give exactly one of 'q' (search) or 'path' (list a folder)",
@@ -273,9 +272,8 @@ def api_remote_index_sync(x_fused: str | None = Header(default=None)):
     """Read the manifest and sync every index that moved, now ("refresh now")."""
     if _require_fused(x_fused) is not None:
         return _error("missing or invalid X-Fused header", "forbidden", 403)
-    if not canvases_enabled():
-        return _error("the Fused integration is off — turn on Fused Workbench in Preferences",
-                      "disabled", 403)
+    if not prefs.s3_index_enabled():
+        return _error(prefs.s3_index_disabled_message(), "disabled", 403)
     from fused_render import remote_buckets
 
     remote_buckets.kick()

@@ -406,8 +406,8 @@ def _conditions_payload(path: str):
         if path.startswith("s3://"):
             from fused_render.shell import prefs
 
-            if not prefs.canvases_enabled():
-                return _error("the Fused integration is off — turn on Fused Workbench in Preferences", status=403)
+            if not prefs.s3_index_enabled():
+                return _error(prefs.s3_index_disabled_message(), status=403)
             bucket, key = remote_access.parse_url(path)
             target = remote_access.sign_read_url(bucket, key).url
             entries = remote_templates(key.rsplit("/", 1)[-1])

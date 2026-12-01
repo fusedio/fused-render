@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { WidgetFrame } from "./Widget";
 import { ChangeTile } from "./ChangeTile";
+import { useS3IndexFlag } from "@platform/lib/s3-flag";
 import type { HomeLayoutApi } from "./useHomeLayout";
 import {
   CELL,
@@ -16,6 +17,7 @@ import {
   emptySlots,
   reflowToColumns,
   rectOf,
+  S3_SOURCE,
   type Rect,
   type TileTarget,
   type WidgetSource,
@@ -49,6 +51,7 @@ export function WidgetGrid({
   onRequestPanel: (target: TileTarget, source: WidgetSource) => void;
 }) {
   const { layout } = api;
+  const s3On = useS3IndexFlag();
   const [cols, setCols] = useState<number>(GRID_COLS);
   const [slotOpen, setSlotOpen] = useState<string | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
@@ -103,6 +106,10 @@ export function WidgetGrid({
       {layout.widgets.map((w) => {
         // Keyed siblings: skipping the others keeps the search box mounted.
         if (searching && w.source !== "search") return null;
+        // A placed S3 tile while the S3 index is off: not drawn (its cells
+        // stay its own; the stored layout is never rewritten), except in edit
+        // mode, where it says it is off and can be removed.
+        if (w.source === S3_SOURCE && !s3On && !edit) return null;
         let anchorId: string | undefined;
         if (ANCHOR_SOURCES.has(w.source) && !seen.has(w.source)) anchorId = `home-sec-${w.source}`;
         seen.add(w.source);

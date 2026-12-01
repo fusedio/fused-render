@@ -278,6 +278,33 @@ def canvases_enabled() -> bool:
     return read_prefs().get("canvases_enabled") is True
 
 
+def s3_index_flag() -> bool:
+    """The stored "Fused Workbench S3 index" experimental flag alone
+    (`s3_index_enabled`; default off): what its Preferences switch shows.
+    Only a stored `true` is on. Gate nothing on this — `s3_index_enabled`
+    is the gate."""
+    return read_prefs().get("s3_index_enabled") is True
+
+
+def s3_index_enabled() -> bool:
+    """Whether the S3 bucket index exists for this user: Fused Workbench
+    (`canvases_enabled`) AND the experimental flag (`s3_index_flag`) are both
+    on. THE gate for every S3 surface: the sync thread, the /api/remote* and
+    /api/remote-index/* routes, the launcher's S3 rows, `fused.s3.sign` and
+    the agent tools (`claude_agent/agent.py` spells the same rule in stdlib).
+    Off, nothing of it runs; the stores already on disk are left alone, so
+    turning it back on serves them at once."""
+    return canvases_enabled() and s3_index_flag()
+
+
+def s3_index_disabled_message() -> str:
+    """The 403 `disabled` message, naming whichever switch is off."""
+    if not canvases_enabled():
+        return "the Fused integration is off — turn on Fused Workbench in Preferences"
+    return ("the S3 index is off — turn on the \"Fused Workbench S3 index\" "
+            "experimental flag in Preferences")
+
+
 def canvases_embed_proxy_enabled() -> bool:
     """Whether the custom canvas environment's embedded workbench loads
     through the loopback proxy that attaches the user's own bearer
@@ -1316,6 +1343,10 @@ def _prefs_response() -> dict:
         "breakout": {"enabled": breakout_enabled()},
         # Experts (experimental, `experts_enabled`; env can force it).
         "experts": {"enabled": experts_enabled()},
+        # The S3 bucket index's experimental flag AS STORED
+        # (`s3_index_flag`; off by default). The feature also needs
+        # `canvases.enabled` (`s3_index_enabled`).
+        "s3_index": {"enabled": s3_index_flag()},
         # The slow in-canvas screenshot fallback on a Mac
         # (`canvas_shot_slow_fallback_enabled`; off by default).
         "canvas_shot": {"slow_fallback": canvas_shot_slow_fallback_enabled()},
@@ -1698,6 +1729,13 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                 return JSONResponse({"error": "'experts_enabled' must be a boolean"},
                                     status_code=400)
             prefs["experts_enabled"] = value
+            changed = True
+        if "s3_index_enabled" in body:
+            value = body.get("s3_index_enabled")
+            if not isinstance(value, bool):
+                return JSONResponse({"error": "'s3_index_enabled' must be a boolean"},
+                                    status_code=400)
+            prefs["s3_index_enabled"] = value
             changed = True
         if "canvas_shot_slow_fallback_enabled" in body:
             value = body.get("canvas_shot_slow_fallback_enabled")
@@ -2096,6 +2134,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'task_notify_terminal_sessions', "
                           "'project_queue_enabled', "
                           "'chat_recap_enabled', 'breakout_enabled', 'experts_enabled', "
+                          "'s3_index_enabled', "
                           "'canvas_shot_slow_fallback_enabled', "
                           "'rail_extras_enabled', 'left_rail_peek_enabled', "
                           "'workspace_tabs_enabled', 'rail_section_cap_enabled', "
@@ -2121,8 +2160,8 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
     if isinstance(body.get("experts_enabled"), bool):
         # AFTER the write, like `lan_enabled`.
         _experts_switched()
-    elif body.get("canvases_enabled") is True:
-        _experts_switched()  # the shipped experts wait for Canvases too (experts/seed.py)
+    elif body.get("canvases_enabled") is True or body.get("s3_index_enabled") is True:
+        _experts_switched()  # the shipped experts wait for Canvases (and Data for the S3 index) too (experts/seed.py)
     if body.get("canvases_embed_proxy") is False:
         # AFTER the write, like `lan_enabled`: stop the listener now rather
         # than at the next status read. Turning it ON is left to status,
@@ -2130,18 +2169,21 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
         from fused_render.canvas_embed_proxy import controller
 
         controller.apply(None, None)
-    if body.get("canvases_enabled") is True:
-        # AFTER the write, best-effort: turning the canvas integration on is
-        # what makes the account's S3 buckets searchable, so their indexes
-        # is fetched now (remote_index.py; a daemon thread, idempotent, one
-        # ingest at a time). Never allowed to fail the preference write.
+    if (body.get("canvases_enabled") is True or body.get("s3_index_enabled") is True) \
+            and s3_index_enabled():
+        # AFTER the write, best-effort: turning on the canvas integration or
+        # the S3 index flag (the feature needs both) is what makes the
+        # account's S3 buckets searchable, so their indexes are fetched now
+        # (remote_index.py; a daemon thread, idempotent, one ingest at a
+        # time). Never allowed to fail the preference write. Turning either
+        # off needs nothing here: every pass and route reads the gate.
         try:
             from fused_render import remote_index
 
-            remote_index.start_background("canvases-enabled")
+            remote_index.start_background("s3-index-enabled")
         except Exception:
             logger.exception("remote index start failed")
-    if "workbench_env" in body or "workbench_envs_enabled" in body:
+    if ("workbench_env" in body or "workbench_envs_enabled" in body) and s3_index_enabled():
         # AFTER the write, best-effort: S3 lists buckets from the default
         # environment (remote_buckets.gateway), which may just have moved.
         # One sync pass settles it either way.

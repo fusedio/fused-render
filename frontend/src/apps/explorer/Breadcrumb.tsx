@@ -430,7 +430,7 @@ function TopbarActionsSlot() {
 function openUrl(url: string, scheme: string): void {
   // An S3 address — `s3://bucket/key`, or one of the HTTPS spellings of an
   // object (platform/lib/remote.ts canonicalRemoteUrl) — is an explorer
-  // location in its own right. Accepted whatever the Canvases flag says: the
+  // location in its own right. Accepted whatever the S3 index flag says: the
   // page it opens explains when the integration is off.
   const remote = canonicalRemoteUrl(url);
   if (remote) {

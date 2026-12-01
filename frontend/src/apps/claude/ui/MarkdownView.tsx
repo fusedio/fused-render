@@ -9,6 +9,7 @@ import { memo, useEffect, useMemo, useRef } from "react";
 
 import { useHome } from "@platform/lib/home-path";
 import { activateRemoteLink } from "@platform/lib/remote-links";
+import { useS3IndexFlag } from "@platform/lib/s3-flag";
 
 import { paneSrcFor } from "../pane/paneUrl";
 import { resolveAgainst } from "../protocol/filePaths";
@@ -65,6 +66,8 @@ export const MarkdownView = memo(function MarkdownView({
   cwd,
 }: MarkdownViewProps) {
   const ref = useRef<HTMLDivElement>(null);
+  // S3 links only while the S3 index is on: off, no `/api/remote/exists` at all.
+  const s3 = useS3IndexFlag();
   const openPreview = useFilePreview();
   const home = useHome();
   const html = useMemo(() => (links ? renderMd(text) : renderMdInert(text)), [text, links]);
@@ -81,13 +84,13 @@ export const MarkdownView = memo(function MarkdownView({
     const root = ref.current;
     if (!root || !links || !enhance) return;
     const local = linkifyEnabled({ links, enhance, hasOpener: !!openPreview });
-    if (!local && !/s3:\/\//i.test(html)) return;
+    if (!local && !(s3 && /s3:\/\//i.test(html))) return;
     let stale = false;
-    void linkifyPaths(root, { cwd, home, local, live: () => !stale && ref.current === root });
+    void linkifyPaths(root, { cwd, home, local, remote: s3 ? undefined : false, live: () => !stale && ref.current === root });
     return () => {
       stale = true;
     };
-  }, [html, enhance, links, cwd, home, openPreview]);
+  }, [html, enhance, links, cwd, home, openPreview, s3]);
   // A favicon that 404s becomes the globe. `error` does not bubble, so it is
   // caught on the way DOWN (capture) by one listener on the container; the
   // failing host is remembered so later renders skip the request.

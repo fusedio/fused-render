@@ -203,7 +203,19 @@ const SOURCE_KEYS = Object.keys(SOURCES) as WidgetSource[];
 /** Sources that exist only with the Canvases switch on (the sidebar's rule: a
     machine that has not turned Canvases on is not shown it anywhere). The add
     sheet and the Change menu leave them out; a placed tile says it is off. */
-export const CANVASES_SOURCES: ReadonlySet<WidgetSource> = new Set<WidgetSource>(["s3", "canvases"]);
+export const CANVASES_SOURCES: ReadonlySet<WidgetSource> = new Set<WidgetSource>(["canvases"]);
+
+/** The S3 tile exists only with the S3 index on (platform/lib/s3-flag.ts:
+    Fused Workbench AND its "S3 index" experimental flag). Off, the add sheet
+    and the Change menu leave it out and a placed one is not drawn
+    (WidgetGrid; still shown in edit mode, so it can be removed). */
+export const S3_SOURCE: WidgetSource = "s3";
+
+/** Whether `source` may be offered now, given the two switches. */
+export function sourceOffered(source: WidgetSource, on: { canvases: boolean; s3: boolean }): boolean {
+  if (source === S3_SOURCE) return on.s3;
+  return on.canvases || !CANVASES_SOURCES.has(source);
+}
 
 export function newWidgetId(): string {
   const c = globalThis.crypto as Crypto | undefined;

@@ -35,6 +35,7 @@ import { basename, formatSize } from "@platform/lib/format";
 import { useDocumentTitle, useNavReach } from "@platform/lib/hooks";
 import { goBack } from "@platform/lib/nav-history";
 import { statPath, type StatResult } from "@platform/lib/api";
+import { useCanvasesFlag } from "@platform/lib/canvases-flag";
 import {
   RemoteApiError,
   parseRemoteLocation,
@@ -55,6 +56,9 @@ import { PreviewSideSlot } from "@apps/explorer/PreviewSidebar";
 
 const POLL_MS = 500;
 const SETTINGS_URL = "/preferences?s=canvases";
+/** The "Fused Workbench S3 index" row (shell/settings/registry.ts `s3-index`,
+ *  spelled again here: explorer code may not import the shell). */
+const S3_INDEX_SETTINGS_URL = "/preferences?tab=features&s=s3-index";
 
 function asRemoteError(err: unknown): RemoteApiError {
   if (err instanceof RemoteApiError) return err;
@@ -131,6 +135,10 @@ function asPrefix(url: string): string {
  *  the S3 home page (shell/S3Home.tsx), whose switch-off state is this card's
  *  `disabled` one. */
 export function RemoteErrorBody({ error, onRetry }: { error: RemoteApiError; onRetry?: () => void }) {
+  // `disabled`: the S3 index needs Fused Workbench AND its experimental flag.
+  // The flag's row is drawn only with Workbench on, so with Workbench off the
+  // card sends the reader to that switch first.
+  const workbench = useCanvasesFlag();
   let title: string;
   let detail: string | null = null;
   let action: ReactNode = null;
@@ -138,10 +146,12 @@ export function RemoteErrorBody({ error, onRetry }: { error: RemoteApiError; onR
   let buckets = false;
   switch (error.code) {
     case "disabled":
-      title = "The canvas integration is off";
-      detail = "Turn on Fused Workbench in Preferences to open S3 addresses.";
+      title = "The S3 index is off";
+      detail = workbench
+        ? "Turn on the Fused Workbench S3 index under Experimental flags in Preferences to open S3 addresses."
+        : "Turn on Fused Workbench, then the Fused Workbench S3 index under Experimental flags, in Preferences to open S3 addresses.";
       action = (
-        <Button size="sm" variant="outline" onClick={() => void navigateUrl(SETTINGS_URL)}>
+        <Button size="sm" variant="outline" onClick={() => void navigateUrl(workbench ? S3_INDEX_SETTINGS_URL : SETTINGS_URL)}>
           Open Settings
         </Button>
       );

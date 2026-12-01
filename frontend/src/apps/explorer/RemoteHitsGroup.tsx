@@ -12,7 +12,7 @@
 // the result note, which stay about the local index alone. A failed or
 // `ready:false` answer renders nothing: the group is a bonus, not a verdict.
 //
-// Gated on the canvases flag (platform/lib/canvases-flag, read by FilesSearch
+// Gated on the S3 index flag (platform/lib/s3-flag, read by FilesSearch
 // and passed in): off → no request, no rows.
 import { useEffect, useRef, useState } from "react";
 import { Cloud } from "lucide-react";
@@ -75,7 +75,7 @@ export function useRemoteHits(
   query: string,
   searchable: boolean,
   ranked: boolean,
-  /** The canvases flag (platform/lib/canvases-flag), read by the caller. */
+  /** The S3 index flag (platform/lib/s3-flag), read by the caller. */
   enabled: boolean,
 ): RemoteHits {
   // `ranked` too: an answer in the other order is held (dimmed, never a

@@ -84,7 +84,7 @@ import {
   useRemoteHits,
 } from "@apps/explorer/RemoteHitsGroup";
 import { REMOTE_HOME, canonicalRemoteUrl } from "@platform/lib/remote";
-import { useCanvasesFlag } from "@platform/lib/canvases-flag";
+import { useS3IndexFlag } from "@platform/lib/s3-flag";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 
 // How many cards a tab shows before "Show more" — flat count, not a row
@@ -558,8 +558,8 @@ export function FilesSearch({
   // address itself (`submit`) and the note says so; an arrowed-to bucket row
   // opens that row. Flag OFF: an `s3://…` string is an ordinary local query, exactly as before
   // the remote integration existed.
-  const canvasesOn = useCanvasesFlag();
-  const remoteAddr = canvasesOn ? canonicalRemoteUrl(q) : null;
+  const s3On = useS3IndexFlag();
+  const remoteAddr = s3On ? canonicalRemoteUrl(q) : null;
   const searchable = trimmedQ.length >= MIN_QUERY_CHARS && remoteAddr === null;
   useEffect(() => onActiveChange(active), [active, onActiveChange]);
   // The "S3" bucket hits (RemoteHitsGroup): their own request, in
@@ -571,7 +571,7 @@ export function FilesSearch({
     q,
     trimmedQ.length >= MIN_QUERY_CHARS,
     ranked,
-    canvasesOn,
+    s3On,
   );
 
   // -- a query that is really an address --------------------------------------
@@ -1717,9 +1717,9 @@ export function FilesSearch({
             </button>
             {/* Its S3 twin: the same control, opening the S3 home (the
                 explorer's bare `s3://`, every bucket indexed for the account).
-                Only while S3 is reachable at all: the Canvases switch every
-                other S3 surface rides (`canvasesOn`, above). */}
-            {canvasesOn && (
+                Only while S3 is reachable at all: the S3 index flag every
+                other S3 surface rides (`s3On`, above). */}
+            {s3On && (
               <button
                 type="button"
                 className="files-hero-cta files-search-allfiles"

@@ -648,7 +648,8 @@ def remote_results(query: str, limit: int = REMOTE_RESULTS) -> list[dict]:
     """Objects and folders in the account's indexed S3 buckets matching
     ``query``, from its index (`remote_index.rank`, the Home search's
     "Fused assets" engine — `s3://…` spellings included). Gated on the
-    canvases preference, as that group and every remote route are. Like
+    S3 index (`prefs.s3_index_enabled`), as that group and every remote
+    route are. Like
     `file_results`, never raises: an index still loading, a missing extra
     or a failed query all read as no rows."""
     q = str(query or "").strip()
@@ -656,9 +657,9 @@ def remote_results(query: str, limit: int = REMOTE_RESULTS) -> list[dict]:
         return []
     try:
         from fused_render import remote_index
-        from fused_render.shell.prefs import canvases_enabled
+        from fused_render.shell import prefs
 
-        if not canvases_enabled():
+        if not prefs.s3_index_enabled():
             return []
         remote_index.retry_if_needed()
         out = remote_index.rank(q, limit, True)
