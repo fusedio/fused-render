@@ -46,6 +46,7 @@ import {
 } from "@shell/settings/accounts";
 
 import {
+  Actions,
   ContinueButton,
   KEYS,
   PrimaryButton,
@@ -86,11 +87,6 @@ function Who({ handle, where }: { handle: string | null; where: string }) {
       </span>
     </div>
   );
-}
-
-/** A row of text links under the controls. */
-function Links({ children }: { children: ReactNode }) {
-  return <div className="flex flex-wrap items-center gap-x-5 gap-y-2">{children}</div>;
 }
 
 type View = "hosted" | "company";
@@ -214,15 +210,21 @@ export function SignInStep() {
         Signing in needs the Fused command line: <code>pip install &quot;fused-render[fused]&quot;</code>
       </>
     );
-    body = <ContinueButton quiet />;
+    body = (
+      <Actions>
+        <ContinueButton quiet />
+      </Actions>
+    );
   } else if (needsSettings) {
     lead = "Add the settings your admin gave you";
     keys = [{ key: "⏎", label: "add settings" }, KEYS.go[1]];
     onEnter = () => setEditing(true);
     body = (
       <>
-        <PrimaryButton onClick={() => setEditing(true)}>Add settings</PrimaryButton>
-        <Links>{switchLink}</Links>
+        <Actions>
+          <PrimaryButton onClick={() => setEditing(true)}>Add settings</PrimaryButton>
+          {switchLink}
+        </Actions>
       </>
     );
   } else if (signIn.signedIn) {
@@ -233,10 +235,10 @@ export function SignInStep() {
           handle={signIn.handle}
           where={pinned ? `${where}, pinned by FUSED_RENDER_WORKBENCH_ENV` : where}
         />
-        <ContinueButton />
-        <Links>
+        <Actions>
+          <ContinueButton />
           <TextLink onClick={() => void signIn.onLogout()}>Use another account</TextLink>
-        </Links>
+        </Actions>
       </>
     );
   } else if (signIn.loggingIn) {
@@ -246,10 +248,15 @@ export function SignInStep() {
     body = (
       <>
         <Waiting>Waiting for your browser</Waiting>
-        {signIn.loginUrl && <TextLink href={signIn.loginUrl}>Open sign-in page</TextLink>}
-        <QuietButton disabled={signIn.busy} onClick={() => void signIn.onCancel()}>
-          Cancel
-        </QuietButton>
+        {/* The button first, its link beside it (the Actions rule). The ring
+            stays ABOVE the row, as drawn: below it, Cancel would land exactly
+            where Sign in was, and a double click would sign in and cancel. */}
+        <Actions>
+          <QuietButton disabled={signIn.busy} onClick={() => void signIn.onCancel()}>
+            Cancel
+          </QuietButton>
+          {signIn.loginUrl && <TextLink href={signIn.loginUrl}>Open sign-in page</TextLink>}
+        </Actions>
       </>
     );
   } else {
@@ -261,7 +268,7 @@ export function SignInStep() {
     keys = canSignIn ? [{ key: "⏎", label: "sign in" }, KEYS.go[1]] : [KEYS.go[1]];
     onEnter = canSignIn ? () => void signIn.onLogin() : null;
     body = (
-      <>
+      <Actions>
         <PrimaryButton
           // Disabled only until the first read says who is signed in.
           disabled={!canSignIn}
@@ -270,13 +277,11 @@ export function SignInStep() {
           Sign in
           <ExternalLink data-icon="inline-end" />
         </PrimaryButton>
-        {(switchLink || settingsLink) && (
-          <Links>
-            {settingsLink}
-            {switchLink}
-          </Links>
-        )}
-      </>
+        {/* After the button: the switch arrives with the first status read,
+            and last in the row it moves nothing when it does. */}
+        {settingsLink}
+        {switchLink}
+      </Actions>
     );
   }
 

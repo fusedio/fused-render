@@ -5,9 +5,11 @@ that spawns or writes carries the guard.
 
 **A disabled OpenCode is never spawned (D17).** With the Preferences switch off,
 the health read answers the cached snapshot or null and never measures, and
-every POST but `login/cancel` answers 400 with `registry.disabled_error`'s
-body. The Preferences row only mounts with the switch on, so no UI meets the
-400.
+every POST but `login/cancel` (and a refresh sent `even_if_off`, the
+first-run Agent step's detection) answers 400 with
+`registry.disabled_error`'s body. The Preferences row only mounts with
+the switch on, and the Agent step switches an agent on before it
+installs or signs it in, so no UI meets the 400.
 """
 import logging
 
@@ -46,9 +48,18 @@ async def api_opencode_health():
 
 
 @router.post("/api/opencode/health/refresh")
-async def api_opencode_health_refresh(x_fused: str | None = Header(default=None)):
-    """Re-probe now, ignoring the cache — "Check again". Guarded: it spawns."""
-    gate = _gate(x_fused)
+async def api_opencode_health_refresh(body: dict = Body(default=None),
+                                 x_fused: str | None = Header(default=None)):
+    """Re-probe now, ignoring the cache — "Check again". Guarded: it spawns.
+
+    `{"even_if_off": true}` measures with the switch off too: the first-run
+    Agent step must say whether an agent is installed before anyone turns it
+    on (COPILOT D17: onboarding is not gated). Explicit, POST-only and
+    guarded, so the GET above and every config read still never spawn."""
+    if (body or {}).get("even_if_off") is True:
+        gate = _require_fused(x_fused)
+    else:
+        gate = _gate(x_fused)
     if gate is not None:
         return gate
     return await run_in_threadpool(opencode_health.summary_refreshed)

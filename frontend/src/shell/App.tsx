@@ -801,7 +801,7 @@ export default function App({ config }: { config: Config }) {
   // leaving the wizard must not bounce back in. Same render-time rewrite as
   // "/" above; the flag the rule reads is the server's, so a completed or
   // dismissed wizard stays gone across ports and browsers. The URL names the
-  // server's stored step, so a restart mid-wizard resumes where it was.
+  // first step still to do (progress.ts onboardingUrl).
   if (
     !NO_SHELL_CHROME &&
     !autoShowDecided &&
@@ -1345,8 +1345,8 @@ export default function App({ config }: { config: Config }) {
 
   // The setup wizard (shell/onboarding) is the whole window: no sidebar, no
   // status bar, no docks — a pre-app surface, which is why it is not one more
-  // `main` branch above. Keyed on the epoch like every route, so reopening it
-  // from Help starts at step 1.
+  // `main` branch above. Keyed on the epoch like every route, so every
+  // reopen mounts it fresh and works out its step again (nav.ts openingStep).
   if (pathname === ONBOARDING_PATH && !IS_EMBED) {
     return (
       <div id="app">

@@ -4,7 +4,7 @@
 // and it never imports OnboardingWizard — `useWizard()` is how it moves.
 //
 //   ┌──────────── left 41% ────────────┬─────────── right 59% ───────────┐
-//   │ ◆ ▬▬▬▬▬ ←                        │  faint lime radial              │
+//   │ ◆  ▬▬▬▬▬ ←            [× Close] │  faint lime radial              │
 //   │                                  │      ┌──────────────────────────┼─
 //   │ Title                            │      │ the step's product clip  │
 //   │ one muted line                   │      │ (StepVideo)              │
@@ -35,10 +35,12 @@ import {
   type MutableRefObject,
   type ReactNode,
 } from "react";
-import { ArrowLeft, Check } from "lucide-react";
+import { ArrowLeft, Check, X } from "lucide-react";
 
 import { cn } from "@platform/lib/utils";
 import { Button } from "@platform/shadcn/ui/button";
+import { AgentMark } from "@platform/ui/AgentMark";
+import { FusedMark } from "@platform/ui/FusedMark";
 
 import type { Track } from "./progress";
 import type { VideoName } from "./media";
@@ -221,35 +223,50 @@ export const KEYS = {
 
 const COLUMN_X = "px-14 max-[860px]:px-8";
 
-/** The lime diamond, the progress segments (one per step of the track,
- *  filled up to the current one) and a quiet Back. The diamond is the old
- *  brand link: leaving by it is a dismiss, like Escape — a complete on the
- *  last step. */
+/** The top bar: the app's mark (FusedMark, in lime), the progress segments
+ *  (one per step of the track, filled up to the current one), a quiet Back
+ *  right after them, and Close at the far right. The mark is the old brand
+ *  link: leaving by it is a dismiss, like Escape — a complete on the last
+ *  step. Close does the same and says so in words (owner: "make sure it is
+ *  noticeable"), in every state of every step: it never cancels-and-stays
+ *  the way a step's own Escape may (a wait's `esc cancel`); the step's
+ *  unmount cleanup runs as on any navigation away.
+ *
+ *  A FIXED 60px tall (28px above a 32px row), Back or no Back: the column's
+ *  title is placed from the section's top past this bar (StepFrame), so a
+ *  bar whose height followed its contents moved every title. Back appearing
+ *  from step 2 on takes room from the spacer, never from the bar. */
 function TopBar() {
   const { steps, stepIndex, answered, goTo, back, finish } = useWizard();
   // On the last step every way out is "complete" (OnboardingWizard's unmount
-  // rule, the steps' own Escape), and the mark agrees.
+  // rule, the steps' own Escape), and the mark and Close agree.
   const last = stepIndex >= steps.length - 1;
+  const leave = () => finish(last ? "complete" : "dismiss");
   const markLabel = last ? "Finish setup" : "Exit setup";
   return (
-    <div className={cn("flex shrink-0 items-center gap-4 pt-9", COLUMN_X)}>
+    <div className={cn("flex h-[60px] shrink-0 items-center pt-7", COLUMN_X)}>
       <button
         type="button"
-        onClick={() => finish(last ? "complete" : "dismiss")}
+        onClick={leave}
         title={markLabel}
         aria-label={markLabel}
-        className="grid size-5 shrink-0 cursor-pointer appearance-none place-items-center rounded border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-[var(--ob-faint)]"
+        className="mr-6 grid size-8 shrink-0 cursor-pointer appearance-none place-items-center rounded-md border-0 bg-transparent p-0 text-[var(--accent)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ob-faint)]"
       >
-        <span className="block size-3 rotate-45 rounded-[3px] bg-[var(--accent)]" />
+        {/* The app's own mark, in the accent (it draws with currentColor).
+            Its artwork fills only ~61% of its viewBox, so a 50px svg shows a
+            ~30px mark; the negative margin gives the svg back the button's
+            32px box, so the bar's height and centring are untouched. */}
+        <FusedMark size={50} className="-m-[9px]" />
       </button>
       {/* The list's label is where the reader is ("Step 2 of 7"); each
-          segment says which step it opens. */}
+          segment says which step it opens. Segments 32px wide, giving way
+          (down to 8px) only in a narrow column. */}
       <ol
-        className="m-0 flex flex-1 list-none items-center gap-1.5 p-0"
+        className="m-0 flex min-w-0 list-none items-center gap-1.5 p-0"
         aria-label={`Step ${stepIndex + 1} of ${steps.length}`}
       >
         {steps.map((s, i) => (
-          <li key={s.id} className="flex max-w-8 flex-1">
+          <li key={s.id} className="flex w-8 min-w-2 shrink">
             <button
               type="button"
               // Every segment is a link, both ways, once the track is known:
@@ -277,11 +294,23 @@ function TopBar() {
           onClick={back}
           title="Back"
           aria-label="Back"
-          className="grid size-6 shrink-0 cursor-pointer appearance-none place-items-center rounded-md border-0 bg-transparent p-0 text-[var(--ob-faint)] outline-none transition-colors hover:text-[var(--ob-fg)] focus-visible:ring-2 focus-visible:ring-[var(--ob-faint)]"
+          className="ml-3 grid size-6 shrink-0 cursor-pointer appearance-none place-items-center rounded-md border-0 bg-transparent p-0 text-[var(--ob-faint)] outline-none transition-colors hover:text-[var(--ob-fg)] focus-visible:ring-2 focus-visible:ring-[var(--ob-faint)]"
         >
           <ArrowLeft className="size-3.5" />
         </button>
       )}
+      <span className="min-w-4 flex-1" />
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={leave}
+        title="Close setup (Esc)"
+        aria-label="Close setup"
+        className="h-8 shrink-0 gap-1.5 rounded-lg border-[var(--ob-faint)] bg-[var(--ob-surface)] px-3 text-[13px] font-medium text-[var(--ob-fg)] hover:border-[var(--ob-muted)] hover:bg-[var(--ob-tile)] hover:text-[var(--ob-fg)] dark:border-[var(--ob-faint)] dark:bg-[var(--ob-surface)] dark:hover:bg-[var(--ob-tile)]"
+      >
+        <X />
+        Close
+      </Button>
     </div>
   );
 }
@@ -310,8 +339,11 @@ export function StepFrame({
   onEnter?: (() => void) | null;
   /** Default: `finish("dismiss")`. `null`: Escape does nothing here. */
   onEscape?: (() => void) | null;
-  /** The controls: rows, glyph lines, ONE primary button. Stacked with a
-   *  20px gap; a button keeps its own width. */
+  /** The controls: rows, glyph lines, then ONE `Actions` row (the primary
+   *  and its text links). Stacked with a 20px gap; a button keeps its own
+   *  width. A line that comes and goes within one state (an error, a note,
+   *  "Waiting for …" after a click) goes AFTER the Actions row, so it moves
+   *  nothing the reader is about to press. */
   children?: ReactNode;
 }) {
   const keysRef = useContext(KeysContext);
@@ -356,15 +388,34 @@ export function StepFrame({
     <div className="flex min-h-0 flex-1">
       <section
         ref={sectionRef}
-        className={cn("flex min-h-0 min-w-0 flex-col", solo ? "w-full" : "w-[41%] max-[860px]:w-full")}
+        // `ob-column` makes the section a size container (onboarding.css), so
+        // `cqh` below is a percentage of the wizard's height.
+        className={cn("ob-column flex min-h-0 min-w-0 flex-col", solo ? "w-full" : "w-[41%] max-[860px]:w-full")}
       >
         <TopBar />
-        {/* Tall content scrolls inside the column; short content sits in its
-            vertical middle (`min-h-full` + `justify-center`). */}
-        <div className={cn("min-h-0 flex-1 overflow-y-auto", COLUMN_X)}>
+        {/* THE TITLE NEVER MOVES (owner, 2026-12-01: "lot of layout shifts").
+            It sits at 28% of the wizard's height on every step and in every
+            state, solo or split: the padding is that 28% less TopBar's fixed
+            60px, with a floor for a short window. 28%, not lower in the
+            window, so the tallest step (Agent, six agents in two groups)
+            still fits above the hints at 900px. Content grows DOWN from it.
+            It used to be the middle of a vertically centred block, so a row
+            arriving, a line of text or another step's taller body moved the
+            title.
+
+            THE MIDDLE GIVES WAY, NOT THE ENDS. The body is exactly as tall
+            as the room between the title's anchor and the hints, less a 32px
+            clear; its children keep their height (`ob-body`), except a list
+            marked `scroll` (Rows), which shrinks and scrolls on its own. So
+            in a short window the title stays put and the Actions row stays
+            in view above the hints. A step with nothing marked `scroll`
+            overflows into this outer scroller instead, as a last resort.
+            `scrollbar-gutter`: a classic scrollbar appearing must not narrow
+            (or, solo, re-centre) the column. */}
+        <div className={cn("flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable]", COLUMN_X)}>
           <div
             className={cn(
-              "flex min-h-full flex-col justify-center gap-5 py-10 [&>button]:self-start [&>a]:self-start",
+              "ob-body flex min-h-0 flex-1 flex-col gap-5 pt-[max(40px,calc(28cqh-60px))] pb-8 [&>button]:self-start [&>a]:self-start",
               solo && "mx-auto w-full max-w-[640px]",
             )}
           >
@@ -375,21 +426,22 @@ export function StepFrame({
             {children}
           </div>
         </div>
-        {keys.length > 0 && (
-          <div
-            className={cn(
-              "flex shrink-0 gap-5 pb-8 font-mono text-[11.5px] whitespace-nowrap text-[var(--ob-faint)]",
-              COLUMN_X,
-            )}
-            aria-hidden
-          >
-            {keys.map((k) => (
-              <span key={k.key + k.label}>
-                <b className="font-medium text-[var(--ob-muted)]">{k.key}</b> {k.label}
-              </span>
-            ))}
-          </div>
-        )}
+        {/* Always drawn, one line tall, never wrapping: hints of any length
+            (or none, `KEYS.none`) leave the column above at the same height. */}
+        <div
+          data-ob-keys=""
+          className={cn(
+            "flex h-[49px] shrink-0 gap-5 overflow-hidden pb-8 font-mono text-[11.5px] leading-[17px] whitespace-nowrap text-[var(--ob-faint)]",
+            COLUMN_X,
+          )}
+          aria-hidden
+        >
+          {keys.map((k) => (
+            <span key={k.key + k.label}>
+              <b className="font-medium text-[var(--ob-muted)]">{k.key}</b> {k.label}
+            </span>
+          ))}
+        </div>
       </section>
       {!solo && (
         <div className="ob-right flex min-w-0 flex-1 items-center overflow-hidden py-12 pl-10 max-[860px]:hidden">
@@ -426,11 +478,16 @@ export function moveRadio(group: Element, dir: 1 | -1): boolean {
 export function Rows({
   role,
   label,
+  scroll = false,
   className,
   children,
 }: {
   role?: "radiogroup" | "group" | "list";
   label?: string;
+  /** A list that may outgrow a short window: it, and only it, shrinks and
+   *  scrolls, so the title above and the Actions row below stay in view
+   *  (StepFrame's `ob-body`, styles/onboarding.css `.ob-scroll`). */
+  scroll?: boolean;
   className?: string;
   children: ReactNode;
 }) {
@@ -439,7 +496,7 @@ export function Rows({
     if (moveRadio(e.currentTarget, e.key === "ArrowDown" ? 1 : -1)) e.preventDefault();
   };
   return (
-    <div role={role} aria-label={label} onKeyDown={onKeyDown} className={cn("-mx-3.5 flex flex-col gap-1", className)}>
+    <div role={role} aria-label={label} onKeyDown={onKeyDown} className={cn("-mx-3.5 flex flex-col gap-1", scroll && "ob-scroll", className)}>
       {children}
     </div>
   );
@@ -462,7 +519,7 @@ export function Row({
   disabled = false,
   className,
 }: {
-  /** Left slot: a glyph, a Radio/Checkbox mark, an AgentMark, a thumbnail. */
+  /** Left slot: a glyph, a Radio/Checkbox mark, an AgentTile, a thumbnail. */
   lead?: ReactNode;
   name: ReactNode;
   /** A small second line (an account, a plan, what it is for). */
@@ -511,6 +568,25 @@ export function Row({
         )}
       </span>
       {end}
+    </div>
+  );
+}
+
+/** A `Row` that is still loading: the same box, a pulse instead of words, so
+ *  the real rows land in its place and nothing under them moves. `sub` for a
+ *  list whose rows have a second line; `lead` sized like the real lead (a
+ *  thumbnail is taller than a checkbox and sets the row's height). */
+export function RowSkeleton({ sub = false, lead }: { sub?: boolean; lead?: ReactNode }) {
+  return (
+    <div aria-hidden className="animate-pulse">
+      <Row
+        className="bg-[var(--ob-surface)]"
+        lead={lead}
+        // A non-breaking space is a real line box: the row's height is the
+        // real row's to the pixel.
+        name={" "}
+        sub={sub ? " " : undefined}
+      />
     </div>
   );
 }
@@ -619,31 +695,29 @@ export function ProgressBar({ value, label }: { value: number; label?: string })
 // Agent marks
 // ---------------------------------------------------------------------------
 
-// THE ONE PLACE AGENT LOGOS GO. Today a two-letter mark stands in for each
-// agent (the mockup's placeholder); swap the tile's contents below for real
-// logos and every step follows.
-const AGENT_MARKS: Record<string, string> = {
-  claude: "Cl",
-  codex: "Cx",
-  copilot: "Co",
-  gemini: "Ge",
-  opencode: "Oc",
-  cursor: "Cu",
-};
+// THE ONE PLACE THE WIZARD DRAWS AN AGENT'S MARK: the app's own logo for it
+// (platform/ui AgentMark, the composer's and the task cards' mark) centred in
+// a square tile. The logos draw in `currentColor`; a row that is not the
+// picked/ready one is dimmed with opacity, never recoloured, so a brand
+// mark keeps its own ink. An id the platform has no logo for (it knows the
+// six: claude, codex, copilot, gemini, opencode, cursor) gets its first two
+// letters rather than Claude's mark, which is AgentMark's own fallback.
+const KNOWN_AGENTS = new Set(["claude", "codex", "copilot", "gemini", "opencode", "cursor"]);
 
-/** A square tile with the agent's mark, for a Row's lead slot. `on` lifts the
- *  mark to full ink (the selected/ready row). */
-export function AgentMark({ id, on = false }: { id: string; on?: boolean }) {
-  const mark = AGENT_MARKS[id] ?? (id.slice(0, 1).toUpperCase() + id.slice(1, 2));
+/** A square tile with the agent's logo, for a Row's lead slot. `on` lifts the
+ *  logo to full ink (the selected/ready row). The logo is ~62% of the tile,
+ *  whatever size a caller gives the tile (AgentStep shrinks it to 28px). */
+export function AgentTile({ id, on = false }: { id: string; on?: boolean }) {
   return (
     <span
       aria-hidden
-      className={cn(
-        "grid size-10 shrink-0 place-items-center rounded-[10px] bg-[var(--ob-tile)] text-[12.5px] font-semibold shadow-[inset_0_0_0_1px_var(--ob-line)]",
-        on ? "text-[var(--ob-fg)]" : "text-[var(--ob-muted)]",
-      )}
+      className="grid size-10 shrink-0 place-items-center rounded-[10px] bg-[var(--ob-tile)] text-[12.5px] font-semibold text-[var(--ob-fg)] shadow-[inset_0_0_0_1px_var(--ob-line)]"
     >
-      {mark}
+      {KNOWN_AGENTS.has(id) ? (
+        <AgentMark backend={id} className={cn("size-[62%] transition-opacity", !on && "opacity-55")} />
+      ) : (
+        <span className={cn(!on && "opacity-55")}>{id.slice(0, 1).toUpperCase() + id.slice(1, 2)}</span>
+      )}
     </span>
   );
 }
@@ -723,8 +797,45 @@ export function ContinueButton({
   );
 }
 
+/** THE ACTIONS ROW, one per step and the same on every step: the primary
+ *  button first, then its secondary actions as `TextLink`s, in ONE row,
+ *  centred on the button's text line, a fixed 20px apart, wrapping only when
+ *  the column is too narrow. Its space above is the column's own 20px gap.
+ *  It replaces the per-step arrangements (a link on its own line under the
+ *  button with its own spacing, a Skip riding above the button's centre),
+ *  so a secondary action reads the same everywhere and its left edge, like
+ *  the button's, is the title's. */
+export function Actions({ children }: { children: ReactNode }) {
+  return (
+    <div data-ob-actions="" className="flex flex-wrap items-center gap-x-5 gap-y-3">
+      {children}
+    </div>
+  );
+}
+
+/** A label that keeps the width of the widest of `all`: a button whose word
+ *  changes in place (Subscribe → Subscribing…) would otherwise change width
+ *  and shove the links beside it in the Actions row. The other words sit in
+ *  the same grid cell, invisible and unread. */
+export function SteadyLabel({ current, all }: { current: string; all: readonly string[] }) {
+  return (
+    <span className="inline-grid">
+      <span className="[grid-area:1/1] text-center">{current}</span>
+      {all
+        .filter((l) => l !== current)
+        .map((l) => (
+          <span key={l} aria-hidden className="invisible [grid-area:1/1]">
+            {l}
+          </span>
+        ))}
+    </span>
+  );
+}
+
 /** An underlined muted line that acts: "Use a different agent", "Not now".
- *  With `href` it is a link (external ones open in the browser). */
+ *  With `href` it is a link (external ones open in the browser). As a direct
+ *  child of the column it keeps its own width (StepFrame's `self-start`); in
+ *  `Actions` it sits centred beside the button. */
 export function TextLink({
   onClick,
   href,
@@ -737,7 +848,7 @@ export function TextLink({
   className?: string;
 }) {
   const cls = cn(
-    "cursor-pointer appearance-none self-start border-0 bg-transparent p-0 text-left text-[14px] text-[var(--ob-muted)] underline decoration-[var(--ob-faint)] underline-offset-4 [font-family:inherit] outline-none transition-colors hover:text-[var(--ob-fg)] focus-visible:ring-2 focus-visible:ring-[var(--ob-faint)]",
+    "cursor-pointer appearance-none border-0 bg-transparent p-0 text-left text-[14px] text-[var(--ob-muted)] underline decoration-[var(--ob-faint)] underline-offset-4 [font-family:inherit] outline-none transition-colors hover:text-[var(--ob-fg)] focus-visible:ring-2 focus-visible:ring-[var(--ob-faint)]",
     className,
   );
   if (href) {

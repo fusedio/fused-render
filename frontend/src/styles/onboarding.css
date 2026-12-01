@@ -6,13 +6,45 @@
    near-black in both themes, and a literal in this file would fail the
    no-literals rule (tests/test_theme.py). */
 
+/* The control column is a SIZE container: StepFrame places the title at a
+   `cqh` share of the wizard's height, the same on every step and in every
+   state. The section's height comes from the frame (a stretched flex item),
+   never from its content, so size containment changes nothing else. */
+.onboarding .ob-column {
+  container-type: size;
+}
+
+/* The step body (StepFrame) is exactly as tall as its room. Its children keep
+   their own height, so nothing is squeezed (a line with `overflow: hidden`
+   would otherwise shrink to nothing, its flex minimum being 0) ... */
+.onboarding .ob-body > * {
+  flex-shrink: 0;
+}
+
+/* ... except a list marked `scroll` (Rows): it gives way and scrolls, so the
+   title and the Actions row stay in view in a short window. Matched without
+   `>`: a list may sit in a `display: contents` wrapper (CanvasStep). */
+.onboarding .ob-scroll {
+  flex-shrink: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* A scroller clips its children's focus rings (2px, outside the row):
+     2px of room inside, given back by the margin, so the rows sit exactly
+     where an unscrolled list puts them (Rows' 14px bleed, plus these 2). */
+  padding: 2px;
+  margin: -2px calc(-0.875rem - 2px);
+}
+
 /* The right half: a faint lime-tinted glow from the top right corner. */
 .onboarding .ob-right {
   background: radial-gradient(70% 80% at 85% 10%, var(--ob-glow) 0%, var(--ob-panel) 60%);
 }
 
 /* The product clip's window: wider than its half, so it bleeds off the
-   window's right edge; rounded and hairlined on the left only. */
+   window's right edge; rounded and hairlined on the left only. Its box is
+   set here, from the right half's size alone: the clip and its poster are
+   cropped INTO it (`object-fit: cover`), so a poster, a clip whose metadata
+   just landed, a failed load or another step's clip all paint the same box. */
 .onboarding .ob-window {
   flex: none;
   width: 112%;

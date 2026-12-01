@@ -14,8 +14,9 @@
 // used and the answer picks the steps: someone running apps and AI on their
 // own machine, and someone here to edit Fused Workbench canvases, share
 // almost nothing a first run should say. The pick is stored server-side
-// (`track`, progress.ts) and is only ever the user's click — nothing about
-// the machine is read to guess it, and the local card starts selected.
+// when a card is clicked or Start is left (`track`, progress.ts) and is only
+// ever the user's click — nothing about the machine is read to guess it, and
+// the local card starts selected.
 //
 //   LOCAL:      Start · Agent · Tools (Git + Chrome, when this machine has
 //               either) · Disk Access (macOS) · Models (when any is
@@ -64,17 +65,18 @@ import { displayName } from "@platform/lib/flavor";
 
 import {
   chooseTrack,
-  firstOpenStage,
   getProgress,
   reportStage,
   seedProgress,
   setProgress,
   trackOf,
+  trackToken,
   useOnboardingState,
   type Stages,
   type Track,
 } from "./progress";
-import { moveRadio, WizardShell, type StepId, type StepKeys, type Wizard, type WizardStep } from "./frame";
+import { moveRadio, WizardShell, type StepId, type StepKeys, type Wizard } from "./frame";
+import { asStepId, openingStep, resolveStep, TRACK_STEPS } from "./nav";
 import { AgentStep } from "./AgentStep";
 import { FdaStep } from "./FdaStep";
 import { FirstAppStep } from "./FirstAppStep";
@@ -89,70 +91,13 @@ import { ToolsStep } from "./ToolsStep";
 const SignInStep = lazy(() => import("./SignInStep").then((m) => ({ default: m.SignInStep })));
 const CanvasStep = lazy(() => import("./CanvasStep").then((m) => ({ default: m.CanvasStep })));
 
-// `newsletter` (Updates) is the one step that is NOT a stage: optional, never
-// in the meter (progress.ts STAGE_IDS leaves it out). Before First app
-// because that step leaves the wizard.
-//
-// `about` is the Start screen on both tracks (the stage keeps the id it had
-// as the About step, so a stored record still reads). `tools` is Git and
-// Chrome, local track only: the Workbench track never calls git and runs no
-// bots. The labels are the segments' tooltips.
-const TRACK_STEPS: Record<Track, WizardStep[]> = {
-  local: [
-    { id: "about", label: "Start" },
-    { id: "agent", label: "Agent" },
-    { id: "tools", label: "Tools" },
-    { id: "fda", label: "Disk Access" },
-    { id: "models", label: "Models" },
-    { id: "newsletter", label: "Updates" },
-    { id: "app", label: "First app" },
-  ],
-  workbench: [
-    { id: "about", label: "Start" },
-    { id: "signin", label: "Sign in" },
-    { id: "agent", label: "Agent" },
-    { id: "canvas", label: "First canvas" },
-  ],
-};
-const STEP_IDS = new Set<string>(Object.values(TRACK_STEPS).flatMap((steps) => steps.map((s) => s.id)));
-
 // The step id rides in the query so a refresh and a link both land on it.
 const STEP_PARAM = "step";
 
-/** A `?step=` value → the step that hosts it. The meter's link and the boot
- *  auto-show build one from progress.ts firstOpenStage, which answers in
- *  STAGE ids, and links saved from older builds name stages too: `claude` (it
- *  was the Tools step's first group, now an agent like any other) opens
- *  Agent; `git` and `chrome` open Tools. */
-function asStepId(v: string | null | undefined): StepId | null {
-  if (v === "claude") return "agent";
-  if (v === "git" || v === "chrome") return "tools";
-  return v && STEP_IDS.has(v) ? (v as StepId) : null;
-}
-
+/** The step `?step=` names (a stage id from a meter link maps to its step:
+ *  nav.ts `asStepId`), or null. */
 function stepFromUrl(): StepId | null {
   return asStepId(new URLSearchParams(location.search).get(STEP_PARAM));
-}
-
-// Every step id in one order both tracks agree with (each track's list is
-// this order, filtered). It places a step a track or machine does not have.
-const STEP_ORDER: readonly StepId[] = ["about", "signin", "agent", "tools", "fda", "models", "newsletter", "app", "canvas"];
-
-/** Where a wanted step id lands among the steps shown. Itself when it is
- *  there; `tools` on Workbench is Agent (a link from when Tools held the
- *  Claude Code checklist); otherwise the nearest LATER step that exists, or
- *  the last one. The same rule covers a step leaving mid-visit (Models once
- *  the catalog comes back empty): the reader moves on, not back to Start. */
-function resolveStep(steps: readonly WizardStep[], id: StepId, track: Track): number {
-  const at = steps.findIndex((s) => s.id === id);
-  if (at >= 0) return at;
-  if (track === "workbench" && id === "tools") {
-    const agent = steps.findIndex((s) => s.id === "agent");
-    if (agent >= 0) return agent;
-  }
-  const from = STEP_ORDER.indexOf(id);
-  const later = steps.findIndex((s) => STEP_ORDER.indexOf(s.id) > from);
-  return later >= 0 ? later : steps.length - 1;
 }
 
 // Where the wizard lets go: the front door.
@@ -189,31 +134,58 @@ export function OnboardingWizard({ config }: { config: Config }) {
   // history entries, Back leaves the wizard.
   //
   // Without a step in the URL (Help › Setup wizard is a plain link) the wizard
-  // opens on the FIRST STEP STILL TO DO, read off the stage statuses
-  // (progress.ts firstOpenStage) — the same answer the sidebar meter and the
-  // boot auto-show link to. This replaced a stored "last open step": what is
-  // left to do is a better place to land than wherever the user last was.
+  // opens on the FIRST STEP STILL TO DO, read off the stage statuses — the
+  // same answer the sidebar meter and the boot auto-show link to — and on
+  // the track's last step once nothing is left (nav.ts `openingStep`). This
+  // replaced a stored "last open step": what is left to do is a better place
+  // to land than wherever the user last was.
   const [stepId, setStepId] = useState<StepId>(() => {
     seedProgress(config); // before the first read, and before any subscriber
-    const state = getProgress();
-    const track = trackOf(state);
-    // No track = the Start screen is unanswered, and it is the only step
-    // there is until it is: a `?step=` cannot skip the question.
-    if (!track) return "about";
-    return stepFromUrl() ?? asStepId(firstOpenStage(state?.stages, track)) ?? "about";
+    return openingStep(getProgress(), stepFromUrl());
   });
-  // THE PICK on the Start screen. It is the stored track once there is one,
-  // and `local` on a first run — always, whatever is on the machine (owner:
-  // no detection). The steps below follow the pick, so the progress segments
-  // are those of the track selected; it is WRITTEN when the Start step is
-  // left (`leaveStart`).
-  const [pick, setPick] = useState<Track>(() => trackOf(getProgress()) ?? "local");
+  // PROGRESS (progress.ts): seeded from the config we hold, then live.
+  const progress = useOnboardingState();
+  const stages = progress?.stages;
+  // The stored answer. Until there is one the segments are not links: the
+  // wizard does not know its steps before the question is answered.
+  const storedTrack = trackOf(progress);
+  // THE PICK on the Start screen. Until the cards are touched it is the
+  // stored track, and `local` before there is one — always, whatever is on
+  // the machine (owner: no detection). A CLICK on a card (or Space on it) is
+  // the user's word and is stored at once (`chooseTrack`), so Escape, the
+  // mark or a reload right after it keep it and a reopen by any door shows
+  // it. ↑/↓ only MOVE the selection, held or not: someone looking at the
+  // other card and leaving must not be moved to its track. Continue stores
+  // whatever is selected (`leaveStart`). The steps below follow the pick, so
+  // the progress segments are those of the track selected.
+  const [movedPick, setMovedPick] = useState<Track | null>(null);
+  const pick = movedPick ?? storedTrack ?? "local";
+  // True for the length of an ↑/↓ keydown's dispatch: the radio group moves
+  // by clicking the next row (frame.tsx `moveRadio`), and that click is not
+  // a pick. Captured on the window so it is set before the group's handler.
+  const arrowing = useRef(false);
+  useEffect(() => {
+    const onArrow = (e: KeyboardEvent) => {
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      arrowing.current = true;
+      setTimeout(() => {
+        arrowing.current = false;
+      }, 0);
+    };
+    window.addEventListener("keydown", onArrow, true);
+    return () => window.removeEventListener("keydown", onArrow, true);
+  }, []);
+  const onPick = (track: Track) => {
+    setMovedPick(track);
+    if (!arrowing.current && track !== storedTrack) chooseTrack(track).catch(() => undefined);
+  };
   const settled = useRef(false);
   // Being on screen is the one fact the server needs from a visit: it is the
   // auto-show's "never opened" leg (shell/onboarding/state). Once per mount.
   useEffect(() => {
+    const token = trackToken();
     openedOnboarding().then(
-      (s) => setProgress(s),
+      (s) => setProgress(s, token),
       () => undefined,
     );
   }, []);
@@ -221,9 +193,6 @@ export function OnboardingWizard({ config }: { config: Config }) {
   // whether it exists at all come from it (a machine no local engine serves has
   // nothing to offer, so it gets no step).
   const picks = useModelPicks();
-  // PROGRESS (progress.ts): seeded from the config we hold, then live.
-  const progress = useOnboardingState();
-  const stages = progress?.stages;
   // The Models stage leaves the meter once the catalog has said "nothing to
   // offer". (Disk Access, Git and Chrome need no word from here: the server
   // observes their `n/a` itself on every read.)
@@ -256,9 +225,6 @@ export function OnboardingWizard({ config }: { config: Config }) {
       return true;
     });
   const steps = stepsFor(pick);
-  // The stored answer. Until there is one the segments are not links: the
-  // wizard does not know its steps before the question is answered.
-  const storedTrack = trackOf(progress);
   // A URL naming a step this machine or track does not have (`fda` off
   // macOS, `tools` on Workbench) lands where `resolveStep` says. The wanted
   // id stays held (a step that appears once its fact arrives is still
@@ -273,19 +239,21 @@ export function OnboardingWizard({ config }: { config: Config }) {
   }, [step.id]);
   const last = index >= steps.length - 1;
   // LEAVING THE START STEP IS ANSWERING IT, by whichever door (Continue, a
-  // segment, Enter): the pick becomes the track, and the Start stage is done.
-  // In that order, one after the other — the stage write's reply carries the
-  // track the server held when it was handled, and one that overtook the
-  // track write would put the old answer back in the store.
+  // segment, Enter): the pick is the track, and the Start stage is done with
+  // that track in its note (progress.ts `startConfirmed` reads it). The track
+  // is sent again even when the store already holds it — the store can be
+  // behind the server (another window picked since), and Continue is the
+  // user's word on it — queued behind any pick still on the wire, then the
+  // stage.
   //
-  // Picking Workbench also turns Fused Workbench ON (the one switch under
-  // Preferences › Integrations), every time: the sidebar's Canvases entry is
-  // there when the wizard ends, even for someone who closes it right here.
+  // Leaving Start with Workbench also turns Fused Workbench ON (the one
+  // switch under Preferences › Integrations), every time — on Continue only,
+  // never on a mere pick: the sidebar's Canvases entry is there when the
+  // wizard ends, even for someone who closes it right after.
   const leaveStart = () => {
     const track = pick;
     const report = () => reportStage("about", "complete", { track, chosen_at: Date.now() / 1000 }, true);
-    if (trackOf(getProgress()) === track) report();
-    else chooseTrack(track).then(report, report);
+    chooseTrack(track).then(report, report);
     if (track === "workbench") {
       putCanvasesEnabled(true).then(
         (saved) => publishCanvasesEnabled(saved.canvases.enabled),
@@ -425,7 +393,7 @@ export function OnboardingWizard({ config }: { config: Config }) {
 
   return (
     <WizardShell wizard={wizard} keys={stepKeys} label={`Set up ${displayName()}`}>
-      {step.id === "about" && <StartStep pick={pick} onPick={setPick} />}
+      {step.id === "about" && <StartStep pick={pick} onPick={onPick} />}
       {step.id === "agent" && <AgentStep />}
       <Suspense fallback={null}>
         {step.id === "signin" && <SignInStep />}

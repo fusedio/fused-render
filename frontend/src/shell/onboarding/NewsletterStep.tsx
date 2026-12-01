@@ -16,11 +16,14 @@ import { useEffect, useState, type FormEvent } from "react";
 import { getNewsletter, subscribeNewsletter } from "@platform/lib/api";
 import { cn } from "@platform/lib/utils";
 
-import { ContinueButton, KEYS, PrimaryButton, StepFrame, TextLink, Tick, useWizard } from "./frame";
+import { Actions, ContinueButton, KEYS, PrimaryButton, SteadyLabel, StepFrame, TextLink, Tick, useWizard } from "./frame";
 import { setProgress, useOnboardingState } from "./progress";
 
 // Same loose shape the server checks (onboarding.py _EMAIL_RE).
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+const SUBSCRIBE = "Subscribe";
+const SENDING = "Subscribing…";
 
 export function NewsletterStep() {
   const { next } = useWizard();
@@ -72,7 +75,9 @@ export function NewsletterStep() {
           <Tick />
           <span className="truncate">Subscribed as {subscribed?.email}</span>
         </div>
-        <ContinueButton />
+        <Actions>
+          <ContinueButton />
+        </Actions>
       </StepFrame>
     );
   }
@@ -111,17 +116,20 @@ export function NewsletterStep() {
             (invalid || error) && "shadow-[inset_0_0_0_1px_var(--destructive)]",
           )}
         />
+        <Actions>
+          {/* As wide as its longest word, so Skip stays put while it sends. */}
+          <PrimaryButton type="submit" disabled={!valid || sending}>
+            <SteadyLabel current={sending ? SENDING : SUBSCRIBE} all={[SUBSCRIBE, SENDING]} />
+          </PrimaryButton>
+          <TextLink onClick={next}>Skip</TextLink>
+        </Actions>
+        {/* Under the Actions row: it comes and goes as the address is typed
+            (and on a failed send), and must not move Subscribe while it does. */}
         {(error || invalid) && (
-          <p className="m-0 -mt-2 text-[var(--destructive)]" role="alert">
+          <p className="m-0 text-[var(--destructive)]" role="alert">
             {error ?? "That doesn't look like an email address."}
           </p>
         )}
-        <div className="flex items-center gap-4">
-          <PrimaryButton type="submit" disabled={!valid || sending}>
-            {sending ? "Subscribing…" : "Subscribe"}
-          </PrimaryButton>
-          <TextLink onClick={next}>Skip</TextLink>
-        </div>
       </form>
     </StepFrame>
   );

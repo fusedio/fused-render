@@ -28,7 +28,19 @@ import { openFdaSettings, type Config } from "@platform/lib/api";
 import { fdaCopy, relaunchHref, pokeFda, seedFda, useFda } from "@platform/lib/fda";
 import { bundleName } from "@platform/lib/flavor";
 
-import { ContinueButton, KEYS, PrimaryButton, pressPrimary, StepFrame, TextLink, Tick, useWizard, Waiting } from "./frame";
+import {
+  Actions,
+  ContinueButton,
+  KEYS,
+  PrimaryButton,
+  pressPrimary,
+  SteadyLabel,
+  StepFrame,
+  TextLink,
+  Tick,
+  useWizard,
+  Waiting,
+} from "./frame";
 import { reportStage } from "./progress";
 
 export function FdaStep({ config }: { config: Config }) {
@@ -85,16 +97,22 @@ export function FdaStep({ config }: { config: Config }) {
           // (that one goes through platform/lib/restart-store): the OS hands
           // the deep link to the running app, which quits and respawns. This
           // tab keeps polling and flips to the plain Continue on its own.
-          <PrimaryButton nativeButton={false} render={<a href={relaunchHref()} />}>
-            Relaunch and continue
-          </PrimaryButton>
+          <Actions>
+            <PrimaryButton nativeButton={false} render={<a href={relaunchHref()} />}>
+              Relaunch and continue
+            </PrimaryButton>
+          </Actions>
         ) : (
-          <ContinueButton />
+          <Actions>
+            <ContinueButton />
+          </Actions>
         )}
       </StepFrame>
     );
   }
 
+  const openLabel = `${fdaCopy().open} ↗`;
+  const reopenLabel = `${fdaCopy().reopen} ↗`;
   return (
     <StepFrame
       title={`Let ${bundleName()} read your files`}
@@ -104,17 +122,22 @@ export function FdaStep({ config }: { config: Config }) {
       onEnter={offered ? open : null}
       keys={[...(offered ? [{ key: "⏎", label: "open settings" }] : []), KEYS.go[1]]}
     >
-      {/* Once the pane is open the wait is the user's, in another window: say
-          so with the ring, and the store's poll flips this screen to "Access
-          granted" when the switch lands. */}
-      {opened && offered && <Waiting>Waiting for System Settings</Waiting>}
       {/* A dev server's grant would land on the terminal that launched it. */}
       {!offered && <p className="m-0 text-[var(--ob-muted)]">Available in the installed {bundleName()} app</p>}
-      <PrimaryButton onClick={open} disabled={!offered}>
-        {opened ? fdaCopy().reopen : fdaCopy().open} ↗
-      </PrimaryButton>
+      <Actions>
+        {/* The word changes after the first press ("… again"); the width does
+            not, so Not now stays where it was. */}
+        <PrimaryButton onClick={open} disabled={!offered}>
+          <SteadyLabel current={opened ? reopenLabel : openLabel} all={[openLabel, reopenLabel]} />
+        </PrimaryButton>
+        <TextLink onClick={next}>Not now</TextLink>
+      </Actions>
+      {/* Once the pane is open the wait is the user's, in another window: say
+          so with the ring, and the store's poll flips this screen to "Access
+          granted" when the switch lands. Under the Actions row, like the
+          error, so neither moves the button just pressed. */}
+      {opened && offered && <Waiting>Waiting for System Settings</Waiting>}
       {error && <p className="m-0 text-[var(--destructive)]">{error}</p>}
-      <TextLink onClick={next}>Not now</TextLink>
     </StepFrame>
   );
 }

@@ -34,6 +34,7 @@ import { isMac } from "@platform/lib/platform";
 
 import { comfortableIds, modelPicks, type ModelPick } from "./modelPicks";
 import {
+  Actions,
   Checkbox,
   ContinueButton,
   KEYS,
@@ -41,6 +42,7 @@ import {
   ProgressBar,
   Row,
   Rows,
+  RowSkeleton,
   Spinner,
   StepFrame,
   TextLink,
@@ -99,6 +101,12 @@ export function forgetModelsStep(): void {
  *  bound, not a timeout: nothing is cancelled when it lapses, the row simply
  *  becomes one the user can Download again. */
 const STARTING_GRACE_MS = 30_000;
+
+/** Placeholder rows while the catalog answers. The real count is per machine
+ *  (one per capability it can run); four is an Apple Silicon Mac's (chat,
+ *  images, speech to text, search), and the wizard has usually fetched the
+ *  answer long before this step mounts. */
+const SKELETON_ROWS = 4;
 
 /** The job that is telling the truth about `id` right now, or none.
  *
@@ -373,7 +381,9 @@ export function ModelsStep({ picks }: { picks: ModelPicks }) {
       <StepFrame title={`Downloading ${plural(tracked.length)}`} video="play">
         <ProgressBar value={overall} label="Model downloads" />
         <p className="m-0 text-[var(--ob-muted)]">Keeps going while you continue</p>
-        <ContinueButton />
+        <Actions>
+          <ContinueButton />
+        </Actions>
       </StepFrame>
     );
   }
@@ -403,13 +413,16 @@ export function ModelsStep({ picks }: { picks: ModelPicks }) {
       }
     >
       {picks === null ? (
-        <div className="flex flex-col gap-1" aria-hidden>
-          {[0, 1, 2].map((i) => (
-            <span key={i} className="block h-11 animate-pulse rounded-xl bg-[var(--ob-surface)]" />
+        // The catalog still answering: rows of the real rows' height (a
+        // checkbox lead, one line), so the list and the Actions row under it
+        // do not move when it lands.
+        <Rows>
+          {Array.from({ length: SKELETON_ROWS }, (_, i) => (
+            <RowSkeleton key={i} lead={<Checkbox on={false} />} />
           ))}
-        </div>
+        </Rows>
       ) : (
-        <Rows role="group" label="Models">
+        <Rows role="group" label="Models" scroll>
           {rows.map((r) => (
             <ModelRow
               key={r.pick.model.id}
@@ -424,16 +437,20 @@ export function ModelsStep({ picks }: { picks: ModelPicks }) {
           ))}
         </Rows>
       )}
-      {finished ? (
-        <ContinueButton />
-      ) : (
-        <>
-          <PrimaryButton onClick={start} disabled={pending.length === 0}>
-            Download {pending.length}
-          </PrimaryButton>
-          <TextLink onClick={wizard.next}>Skip, fetch on first use</TextLink>
-        </>
-      )}
+      <Actions>
+        {finished ? (
+          <ContinueButton />
+        ) : (
+          <>
+            {/* Tabular figures: the count changing with a box must not nudge
+                the link beside it. */}
+            <PrimaryButton onClick={start} disabled={pending.length === 0} className="tabular-nums">
+              Download {pending.length}
+            </PrimaryButton>
+            <TextLink onClick={wizard.next}>Skip, fetch on first use</TextLink>
+          </>
+        )}
+      </Actions>
     </StepFrame>
   );
 }

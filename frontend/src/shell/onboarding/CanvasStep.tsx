@@ -51,10 +51,12 @@ import { cn } from "@platform/lib/utils";
 import { useWorkbenchShared } from "@shell/settings/accounts";
 
 import {
+  Actions,
   PrimaryButton,
   ProgressBar,
   Row,
   Rows,
+  RowSkeleton,
   Spinner,
   StepFrame,
   TextLink,
@@ -86,6 +88,10 @@ const displayName = (name: string) => name.replace(/_/g, " ");
 /** Past this many canvases the list gets a filter field; under it, a field
  *  over five rows is one more thing to read. */
 const FILTER_FROM = 8;
+
+/** Placeholder rows while the list loads: the mockup's three, and what most
+ *  accounts fill at least. */
+const SKELETON_ROWS = 3;
 
 /** Where an open is. "copy" = create (a new canvas) and clone; "sync" =
  *  sync/start; "done" = the route is changing. */
@@ -359,14 +365,33 @@ export function CanvasStep() {
     body = (
       <>
         <Line>Nobody is signed in to Fused on this machine.</Line>
-        <PrimaryButton onClick={onGoSignIn}>Go to Sign in</PrimaryButton>
+        <Actions>
+          <PrimaryButton onClick={onGoSignIn}>Go to Sign in</PrimaryButton>
+        </Actions>
       </>
     );
   } else if (!env || sorted === null || shown === null) {
+    // Still asking who is signed in, or for the list: placeholder rows the
+    // height of the real ones (a thumbnail sets it) and the Actions row as it
+    // will be, Open not yet pressable, so the list lands in place and nothing
+    // under it moves. A failed listing (the `problem` line) has neither.
     body = (
       <>
         {envSwitch}
-        {!problem && <Spinner label="Loading your canvases" />}
+        {!problem && (
+          <>
+            <div role="status" aria-label="Loading your canvases">
+              <Rows>
+                {Array.from({ length: SKELETON_ROWS }, (_, i) => (
+                  <RowSkeleton key={i} lead={<Thumb name="" url={null} />} />
+                ))}
+              </Rows>
+            </div>
+            <Actions>
+              <PrimaryButton disabled>Open</PrimaryButton>
+            </Actions>
+          </>
+        )}
       </>
     );
   } else if (sorted.length === 0) {
@@ -376,7 +401,9 @@ export function CanvasStep() {
     body = (
       <>
         {envSwitch}
-        <PrimaryButton onClick={() => setCreating(true)}>New canvas</PrimaryButton>
+        <Actions>
+          <PrimaryButton onClick={() => setCreating(true)}>New canvas</PrimaryButton>
+        </Actions>
       </>
     );
   } else {
@@ -405,7 +432,7 @@ export function CanvasStep() {
           <Line>No canvas matches &ldquo;{filter.trim()}&rdquo;.</Line>
         ) : (
           <div ref={listRef} className="contents">
-            <Rows role="radiogroup" label="Your canvases" className="max-h-[19.5rem] overflow-y-auto">
+            <Rows role="radiogroup" label="Your canvases" scroll className="max-h-[19.5rem]">
               {shown.map((c) => (
                 <Row
                   key={c.name}
@@ -419,12 +446,12 @@ export function CanvasStep() {
             </Rows>
           </div>
         )}
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <Actions>
           <PrimaryButton disabled={!pick} onClick={() => pick && onOpen(pick)}>
             Open
           </PrimaryButton>
           <TextLink onClick={() => setCreating(true)}>New canvas</TextLink>
-        </div>
+        </Actions>
       </>
     );
   }

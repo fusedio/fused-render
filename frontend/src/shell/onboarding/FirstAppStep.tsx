@@ -45,14 +45,17 @@ export function FirstAppStep({
         finish("complete");
       }}
     >
-      {/* Only once the catalog has answered: before that `default` is the
-          static Claude row, and a Codex user would see a Claude warning flash.
-          Keyed on the agent so its health machine starts fresh when the
-          default changes (the hook seeds from the agent it was mounted for). */}
-      {catalog.loaded && <AgentWarning key={catalog.default} backend={catalog.default} />}
       <div className="onboarding-composer w-full">
         <HeroComposer onCreated={onComplete} autoFocus />
       </div>
+      {/* Only once the catalog has answered: before that `default` is the
+          static Claude row, and a Codex user would see a Claude warning flash.
+          Keyed on the agent so its health machine starts fresh when the
+          default changes (the hook seeds from the agent it was mounted for).
+          UNDER the composer: it arrives with a health probe, after the
+          composer has focus and the reader may be typing, and above it would
+          push the field down mid-word. */}
+      {catalog.loaded && <AgentWarning key={catalog.default} backend={catalog.default} />}
     </StepFrame>
   );
 }

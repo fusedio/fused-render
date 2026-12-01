@@ -40,7 +40,7 @@ import { useEffect, useState } from "react";
 
 import { installGit, type ClaudeHealth, type GitInstallResult } from "@platform/lib/api";
 
-import { ContinueButton, PrimaryButton, Row, Rows, StepFrame, TextLink, Tick, Todo } from "./frame";
+import { Actions, ContinueButton, PrimaryButton, Row, Rows, StepFrame, TextLink, Tick, Todo } from "./frame";
 import { refreshProgress, type Stages } from "./progress";
 
 // Preferences' agent rows (settings/ai.tsx) read this; it was the Claude
@@ -131,8 +131,8 @@ export function ToolsStep({ stages, showGit }: { stages: Stages | undefined; sho
   }, []);
 
   // `installGit`'s own sentence ("Apple's installer is open", or why it could
-  // not be): the one line this screen has to say, under the rows, wrapping
-  // (a row's caption truncates).
+  // not be): the one line this screen has to say, under the Actions row,
+  // wrapping (a row's caption truncates).
   const gitNote = gitOpen && gitResult ? gitResult.message : null;
 
   return (
@@ -175,16 +175,21 @@ export function ToolsStep({ stages, showGit }: { stages: Stages | undefined; sho
           )}
         </Rows>
       )}
+      <Actions>
+        <ContinueButton quiet={work} />
+        {/* The Homebrew route for someone who would rather not take Apple's
+            Command Line Tools: one line to copy, never run here. Last in the
+            row, so "Copied" changing its width moves nothing. */}
+        {gitOpen && (
+          <TextLink onClick={copyBrew}>{copied ? "Copied" : `Or copy “${BREW_COMMAND}”`}</TextLink>
+        )}
+      </Actions>
+      {/* After the Actions row: it arrives with Install's reply and must not
+          push Continue down under the pointer. */}
       {gitNote && (
         <p className="m-0 text-[var(--ob-muted)]" role="status">
           {gitNote}
         </p>
-      )}
-      <ContinueButton quiet={work} />
-      {/* The Homebrew route for someone who would rather not take Apple's
-          Command Line Tools: one line to copy, never run here. */}
-      {gitOpen && (
-        <TextLink onClick={copyBrew}>{copied ? "Copied" : `Or copy “${BREW_COMMAND}”`}</TextLink>
       )}
     </StepFrame>
   );

@@ -10,8 +10,9 @@
 //
 // NOTHING IS DETECTED (owner, 2026-12-01): "On this machine" is always the
 // pick on a first run, whatever is on the machine, and the user's click is
-// the only input. The wizard owns the pick and writes it when this step is
-// left. ↑/↓ move it (the frame's radio group, `moveRadio`).
+// the only input. The wizard owns the pick: a click on a card stores it (a
+// click then Escape is kept), ↑/↓ only move it (the frame's radio group,
+// `moveRadio`), and Continue confirms whatever is selected.
 import { displayName } from "@platform/lib/flavor";
 
 import { ContinueButton, KEYS, Radio, Row, Rows, StepFrame } from "./frame";

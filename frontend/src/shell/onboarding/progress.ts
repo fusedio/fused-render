@@ -8,7 +8,9 @@
 // itself (one step may host several — Tools has git and chrome), from the facts it already checks to draw its own rows:
 //
 //   stage    pending                partial                      complete
-//   about    not yet opened         —                            opened once
+//   about    Start not yet left     —                            Start left forward
+//            forward                                             (Continue); the note
+//                                                                names the track
 //   agent    default agent not      runs, but outdated/signed    the default agent is
 //            installed / unknown    out/unknown                  installed, new enough,
 //                                                                signed in
@@ -69,8 +71,8 @@ import { useSyncExternalStore } from "react";
 
 import {
   getOnboarding,
+  postJson,
   setOnboardingStage,
-  setOnboardingTrack,
   type Config,
   type OnboardingStage,
   type OnboardingStageStatus,
@@ -120,6 +122,24 @@ export function isOptionalStage(id: string): boolean {
   return (OPTIONAL_STAGES as readonly string[]).includes(id);
 }
 
+// THE WIRE, behind one seam so the store's ordering rules (`merge`, the track
+// queue) are tested without a network (progress.test.ts).
+interface Transport {
+  read: () => Promise<OnboardingState>;
+  writeTrack: (track: Track, signal: AbortSignal) => Promise<OnboardingState>;
+  writeStage: (stage: StageId, status: StageStatus, meta?: Record<string, unknown>) => Promise<OnboardingState>;
+}
+const WIRE: Transport = {
+  read: getOnboarding,
+  writeTrack: (track, signal) => postJson<OnboardingState>("/api/onboarding/track", { track }, { signal }),
+  writeStage: setOnboardingStage,
+};
+let transport: Transport = WIRE;
+
+/** How long one track write may hold the queue (`chooseTrack`). */
+const TRACK_TIMEOUT_MS = 5000;
+let trackTimeoutMs = TRACK_TIMEOUT_MS;
+
 let snapshot: OnboardingState | null = null;
 const listeners = new Set<() => void>();
 let inflight: Promise<void> | null = null;
@@ -146,8 +166,14 @@ function set(next: OnboardingState | null) {
 //     still, so the reply replaces it, while a reply from BEFORE the write
 //     (older stamp, or no stage at all) leaves the local record standing.
 //     A server observation carries the stored record's stamp (or null), which
-//     is exactly "not newer than anything the wizard has written since".
-function merge(reply: OnboardingState): void {
+//     is exactly "not newer than anything the wizard has written since";
+//   * the track is not a stamp (it can be picked again), so the newer WRITE
+//     wins, not the later reply. A reply is only believed about the track when
+//     no pick was made after its request left (`token`, from `trackToken()` at
+//     send): a GET or stage write sent before a pick may be answered after
+//     that pick's own reply, and would put the old answer back. A reply whose
+//     sender kept no token (`NO_TOKEN`) only fills a track the store lacks.
+function merge(reply: OnboardingState, token: number): void {
   const cur = snapshot;
   if (!cur) return set(reply);
   const stages: Stages = { ...(reply.stages ?? {}) };
@@ -160,12 +186,9 @@ function merge(reply: OnboardingState): void {
     completed_at: reply.completed_at ?? cur.completed_at,
     dismissed_at: reply.dismissed_at ?? cur.dismissed_at,
     opened_at: reply.opened_at ?? cur.opened_at,
-    // The track is not a stamp (it can be picked again), so the newer WRITE
-    // wins, not the later reply: while a pick made here is still on the wire
-    // (`trackStale`), any other reply carries the old track and is ignored.
-    // And a track, once set, is never blanked: no reply the server can send
-    // un-answers the Start screen.
-    track: reply.track != null && trackStale === 0 ? reply.track : (cur.track ?? reply.track),
+    // See above. And a track, once set, is never blanked: no reply the
+    // server can send un-answers the Start screen.
+    track: reply.track != null && token !== NO_TOKEN && token === trackEpoch && trackStale === 0 ? reply.track : (cur.track ?? reply.track),
     // Like the flags: a subscription only ever gains a value.
     newsletter: reply.newsletter?.subscribed_at != null ? reply.newsletter : (cur.newsletter ?? reply.newsletter),
     stages,
@@ -173,18 +196,59 @@ function merge(reply: OnboardingState): void {
 }
 
 /** Track picks still on the wire. While one is, every other reply (a stage
- *  write that left earlier, the mount-time GET) carries the OLD track. */
+ *  write that left earlier, the mount-time GET) may carry the OLD track. */
 let trackStale = 0;
+/** Bumped by every pick: the generation a reply's `token` is checked against. */
+let trackEpoch = 0;
+/** A token no reply can match: "this request left while a pick was on the
+ *  wire, or nobody noted when it left". */
+const NO_TOKEN = -1;
+/** Picks go out ONE AT A TIME, in the order made: two quick clicks (or a
+ *  click then Continue) are two POSTs, which the server's threadpool could
+ *  store in either order — the last one stored must be the last made. Each
+ *  write holds the queue for `trackTimeoutMs` at most: a request that never
+ *  answers is given up (aborted, its late reply ignored) so the next pick
+ *  still goes out, and the newer pick stays in the store meanwhile. */
+let trackChain: Promise<unknown> = Promise.resolve();
 
-/** The Start screen's answer: stored at once (the meter follows the pick,
- *  not a round trip), then confirmed by the server's reply. */
+/** `p`, or a rejection once `signal` aborts — whichever is first. The
+ *  deadline does not trust the sender to honour the signal. */
+function withDeadline<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason ?? new Error("timed out"));
+    if (signal.aborted) return onAbort();
+    signal.addEventListener("abort", onAbort, { once: true });
+    p.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
+/** What a request about to leave notes, to hand back to `merge` with its
+ *  reply: whether it may speak for the track (`merge`). */
+export function trackToken(): number {
+  return trackStale === 0 ? trackEpoch : NO_TOKEN;
+}
+
+/** The Start screen's answer: stored at once (the meter and the wizard's
+ *  steps follow the pick, not a round trip), then confirmed by the server's
+ *  reply. Written on a CLICK of a card and on leaving Start forward, not on
+ *  an arrow-key move (OnboardingWizard `onPick`): a click then Escape is
+ *  still the user's answer, browsing the cards is not. */
 export function chooseTrack(track: Track): Promise<void> {
   if (snapshot) set({ ...snapshot, track });
   trackStale += 1;
-  return setOnboardingTrack(track).then(
+  trackEpoch += 1;
+  const token = trackEpoch;
+  const sent = trackChain.then(() => {
+    // The deadline starts when this write leaves, not while it queues.
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(new Error("track write timed out")), trackTimeoutMs);
+    return withDeadline(transport.writeTrack(track, ctl.signal), ctl.signal).finally(() => clearTimeout(timer));
+  });
+  trackChain = sent.catch(() => undefined);
+  return sent.then(
     (s) => {
       trackStale -= 1;
-      merge(s);
+      merge(s, token);
     },
     (e) => {
       trackStale -= 1;
@@ -194,12 +258,17 @@ export function chooseTrack(track: Track): Promise<void> {
 }
 
 /** Adopt a snapshot some other call brought back (the wizard's `opened`
- *  write, complete, dismiss). Merged, like every reply (see `merge`). */
-export function setProgress(next: OnboardingState): void {
-  merge(next);
+ *  write, complete, dismiss, the newsletter). Merged, like every reply (see
+ *  `merge`); pass the `trackToken()` noted when the request left, or the
+ *  reply will not replace a track the store already holds. */
+export function setProgress(next: OnboardingState, token: number = NO_TOKEN): void {
+  merge(next, token);
 }
 
-/** Seed from the boot config, once — a first paint that does not wait. */
+/** Seed from the boot config, once — a first paint that does not wait. The
+ *  config is fetched once per page load (main.tsx) while the store lives on
+ *  through every wizard mount, so a later call must not hand the store back
+ *  to that older answer: it is a no-op once there is a snapshot. */
 export function seedProgress(config: Config): void {
   if (snapshot === null && config.onboarding) set(config.onboarding);
 }
@@ -207,8 +276,10 @@ export function seedProgress(config: Config): void {
 /** Re-read the server. A failed fetch keeps what we have. */
 export function refreshProgress(): Promise<void> {
   if (inflight) return inflight;
-  inflight = getOnboarding()
-    .then((s) => merge(s))
+  const token = trackToken();
+  inflight = transport
+    .read()
+    .then((s) => merge(s, token))
     .catch(() => undefined)
     .finally(() => {
       inflight = null;
@@ -283,8 +354,9 @@ export function reportStage(
       },
     });
   }
-  setOnboardingStage(stage, status, meta).then(
-    (s) => merge(s),
+  const token = trackToken();
+  transport.writeStage(stage, status, meta).then(
+    (s) => merge(s, token),
     () => undefined,
   );
 }
@@ -336,13 +408,36 @@ export function firstOpenStage(stages: Stages | undefined, track: Track | null):
   return null;
 }
 
+/** Whether the Start screen was LEFT FORWARD on the track now stored. A pick
+ *  is stored when a card is clicked, but only Continue says "this one" (and
+ *  turns Fused Workbench on for that track, OnboardingWizard `leaveStart`),
+ *  which reports the `about` stage complete with the track in its note. A
+ *  pick changed and then closed is not an answer yet: the Start screen is
+ *  still the first thing to do. A note from before the tracks names none. */
+export function startConfirmed(state: OnboardingState | null | undefined): boolean {
+  const track = trackOf(state);
+  const about = state?.stages?.about;
+  if (!track || about?.status !== "complete") return false;
+  const chose = about.meta?.track;
+  return typeof chose !== "string" || chose === track;
+}
+
+/** The first stage still to do counting the Start screen's confirmation
+ *  (`startConfirmed`): `about` until it is answered for this track, then
+ *  `firstOpenStage`. Null = nothing left. */
+export function openStage(state: OnboardingState | null | undefined): StageId | null {
+  if (!startConfirmed(state)) return "about";
+  return firstOpenStage(state?.stages, trackOf(state));
+}
+
 /** The wizard's URL, open on the first step still to do — what the sidebar
- *  meter, Help › Setup wizard and the boot auto-show all land on. This
- *  REPLACED the stored "last open step" resume point: where the user last
- *  happened to be is a worse answer than what is left to do, and the stages
- *  already know that. Nothing left (or nothing known) opens at the top. */
+ *  meter and the boot auto-show land on. This REPLACED the stored "last open
+ *  step" resume point: where the user last happened to be is a worse answer
+ *  than what is left to do, and the stages already know that. Start, and
+ *  nothing left, are the bare path: the wizard works those out itself (nav.ts
+ *  `openingStep`), the same way it does for Help › Setup wizard's plain link. */
 export function onboardingUrl(state: OnboardingState | null | undefined): string {
-  const open = firstOpenStage(state?.stages, trackOf(state));
+  const open = openStage(state);
   return open && open !== "about" ? `${ONBOARDING_PATH}?step=${encodeURIComponent(open)}` : ONBOARDING_PATH;
 }
 
@@ -365,4 +460,17 @@ export function meterVisible(state: OnboardingState | null): boolean {
   // steps to be part-way through yet.
   if (!trackOf(state)) return false;
   return trackPercent(state).percent < 100;
+}
+
+/** TESTS ONLY (progress.test.ts): swap the wire and the track deadline, and
+ *  start from an empty store. Called with nothing, puts the real wire back. */
+export function resetProgressForTest(wire?: Partial<Transport>, timeoutMs = TRACK_TIMEOUT_MS): void {
+  transport = { ...WIRE, ...(wire ?? {}) };
+  trackTimeoutMs = timeoutMs;
+  snapshot = null;
+  inflight = null;
+  trackStale = 0;
+  trackEpoch = 0;
+  trackChain = Promise.resolve();
+  lastWritten.clear();
 }
