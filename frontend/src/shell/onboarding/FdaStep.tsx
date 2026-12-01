@@ -28,7 +28,7 @@ import { openFdaSettings, type Config } from "@platform/lib/api";
 import { fdaCopy, relaunchHref, pokeFda, seedFda, useFda } from "@platform/lib/fda";
 import { bundleName } from "@platform/lib/flavor";
 
-import { ContinueButton, PrimaryButton, StepFrame, TextLink, Tick, useWizard, Waiting } from "./frame";
+import { ContinueButton, PrimaryButton, pressPrimary, StepFrame, TextLink, Tick, useWizard, Waiting } from "./frame";
 import { reportStage } from "./progress";
 
 export function FdaStep({ config }: { config: Config }) {
@@ -69,7 +69,13 @@ export function FdaStep({ config }: { config: Config }) {
 
   if (granted || pending) {
     return (
-      <StepFrame title="Access granted" video="home">
+      <StepFrame
+        title="Access granted"
+        video="home"
+        // Pending: Enter is the relaunch link, clicked as a pointer would.
+        onEnter={pending ? () => void pressPrimary() : undefined}
+        keys={pending ? [{ key: "⏎", label: "relaunch" }, { key: "esc", label: "skip" }] : undefined}
+      >
         <div className="flex items-center gap-3">
           <Tick />
           <span>Every folder, one grant</span>
@@ -90,7 +96,14 @@ export function FdaStep({ config }: { config: Config }) {
   }
 
   return (
-    <StepFrame title={`Let ${bundleName()} read your files`} video="home">
+    <StepFrame
+      title={`Let ${bundleName()} read your files`}
+      video="home"
+      // Enter opens the pane, as the button does; nothing while it is off (a
+      // dev server), where "Not now" is the way on.
+      onEnter={offered ? open : null}
+      keys={[...(offered ? [{ key: "⏎", label: "open settings" }] : []), { key: "esc", label: "skip" }]}
+    >
       {/* Once the pane is open the wait is the user's, in another window: say
           so with the ring, and the store's poll flips this screen to "Access
           granted" when the switch lands. */}

@@ -379,7 +379,8 @@ export function CanvasStep() {
       </>
     );
   } else {
-    keys = [{ key: "↑↓", label: "choose" }, { key: "⏎", label: "open" }, ESC_FINISH];
+    // A filter that hides every row leaves nothing to choose or open.
+    keys = pick ? [{ key: "↑↓", label: "choose" }, { key: "⏎", label: "open" }, ESC_FINISH] : [ESC_FINISH];
     onEnter = pick ? () => onOpen(pick) : null;
     body = (
       <>
@@ -387,6 +388,8 @@ export function CanvasStep() {
         {sorted.length >= FILTER_FROM && (
           <input
             id="onboarding-canvas-filter"
+            // Focus starts here: it already drives ↑↓ and Enter (onFilterKey).
+            data-ob-autofocus
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             onKeyDown={onFilterKey}

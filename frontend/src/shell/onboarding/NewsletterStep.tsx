@@ -1,4 +1,3 @@
-import { useEffect, useState, type FormEvent } from "react";
 // The Updates step — an email for the Fused newsletter (new apps, what we
 // ship next). OPTIONAL and NOT A STAGE: it never enters the progress meter
 // (progress.ts counts STAGE_IDS only) and Skip walks past it like any step.
@@ -9,8 +8,11 @@ import { useEffect, useState, type FormEvent } from "react";
 // so a reopened wizard says "subscribed" instead of asking twice. The field is
 // prefilled with the global git `user.email` when there is one.
 //
-// Enter in the field submits the FORM (the wizard's own Enter stands aside
-// while focus is in a field); Enter anywhere else is the wizard's continue.
+// Enter is Subscribe, wherever focus is: in the field it submits the FORM
+// (the wizard's own Enter stands aside while focus is in a field), anywhere
+// else the frame's `onEnter` sends the same. Focus starts in the field.
+import { useEffect, useState, type FormEvent } from "react";
+
 import { getNewsletter, subscribeNewsletter } from "@platform/lib/api";
 import { cn } from "@platform/lib/utils";
 
@@ -48,8 +50,7 @@ export function NewsletterStep() {
   const valid = EMAIL_RE.test(email.trim());
   const invalid = touched && email !== "" && !valid;
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
+  const send = () => {
     setTouched(true);
     if (!valid || sending) return;
     setSending(true);
@@ -58,6 +59,10 @@ export function NewsletterStep() {
       .then((s) => setProgress(s))
       .catch((err: Error) => setError(err.message || "Couldn't subscribe. Try again."))
       .finally(() => setSending(false));
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    send();
   };
 
   if (done) {
@@ -73,7 +78,15 @@ export function NewsletterStep() {
   }
 
   return (
-    <StepFrame title="Hear when new apps ship">
+    <StepFrame
+      title="Hear when new apps ship"
+      // Subscribe's own rule: nothing while it is disabled.
+      onEnter={valid && !sending ? send : null}
+      keys={[
+        ...(valid && !sending ? [{ key: "⏎", label: "subscribe" }] : []),
+        { key: "esc", label: "skip" },
+      ]}
+    >
       <form onSubmit={submit} className="flex flex-col gap-5" noValidate>
         {/* The mockup's `.field`: a hairline well on a slightly lifted black.
             A plain <input> rather than the shadcn Input, whose light-theme
@@ -84,6 +97,7 @@ export function NewsletterStep() {
           autoComplete="email"
           placeholder="you@example.com"
           aria-label="Email address"
+          data-ob-autofocus
           value={email}
           onChange={(e) => {
             setEmail(e.target.value);

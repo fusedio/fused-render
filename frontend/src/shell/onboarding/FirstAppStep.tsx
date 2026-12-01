@@ -1,7 +1,7 @@
 // First app, the local track's last step. The Home composer as-is (it names,
 // scaffolds, starts the default agent's run and navigates). That path is the
-// wizard's "complete": this is the only step whose action writes anything, so
-// an abandoned wizard leaves no junk. (Until 2026-10-29 the step also offered
+// wizard's "complete": this is the only step on the local track that makes
+// anything on disk, so an abandoned wizard leaves no junk. (Until 2026-10-29 the step also offered
 // the showcase's local-AI apps, cloned at startup; the Community page is where
 // a new user gets apps now.)
 //
@@ -17,17 +17,12 @@
 import { HeroComposer } from "@apps/builder/HomeHero";
 import { agentLabel, useAgentBackends } from "@platform/lib/agent-backends";
 import { useAgentSetup } from "@platform/lib/claude-setup";
-import type { ClaudeHealth } from "@platform/lib/api";
 
 import { StepFrame, TextLink, useWizard } from "./frame";
 
 export function FirstAppStep({
   onComplete,
 }: {
-  /** The wizard's Claude Code snapshot. UNUSED since the composer builds with
-   *  the DEFAULT agent, whichever it is: this step reads that agent's own
-   *  health below. Kept so the wizard's call site still type-checks. */
-  health?: ClaudeHealth | null;
   /** The composer created a folder — real progress, flag it. */
   onComplete: () => void;
 }) {

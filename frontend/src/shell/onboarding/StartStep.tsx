@@ -22,16 +22,7 @@ const CHOICES: { track: Track; name: string }[] = [
   { track: "workbench", name: "Fused Workbench" },
 ];
 
-export function StartStep({
-  pick,
-  onPick,
-}: {
-  pick: Track;
-  onPick: (track: Track) => void;
-  /** How many steps each track has on this machine. The wizard still passes
-   *  it; the screen no longer shows step counts (the segments say it). */
-  stepCounts?: Record<Track, number>;
-}) {
+export function StartStep({ pick, onPick }: { pick: Track; onPick: (track: Track) => void }) {
   return (
     <StepFrame
       title={`How will you use ${displayName()}?`}

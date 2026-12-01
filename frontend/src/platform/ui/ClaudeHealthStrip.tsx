@@ -17,12 +17,10 @@
 // The TroubleCard stays exactly as it is. Preflight is an addition, not a
 // replacement — a CLI can break between this check and the call.
 //
-// NOT MOUNTED ANY MORE (Home, Apps). Claude Code became an OPTIONAL setup
-// step (shell/onboarding/progress OPTIONAL_STAGES): the app is usable without
-// it, so a card on the front door nagging about it is wrong, and the same
-// facts live in the wizard's Claude step as a checklist. `IssueRow` is the
-// part that step still uses; the strip component stays for the day a surface
-// that truly needs the CLI wants a preflight again.
+// NOT MOUNTED ANY MORE (Home, Apps). Claude Code is one coding agent of
+// several, set up in the setup wizard's Agent step and in Preferences, so a
+// card on the front door nagging about it is wrong. `IssueRow` is the part
+// Preferences' agent rows (shell/settings/ai.tsx) still use.
 import { useState } from "react";
 
 import type {
@@ -323,7 +321,7 @@ export function IssueRow({
 }
 
 // The strip component itself (`ClaudeHealthStrip`) is gone: nothing mounted it
-// since the onboarding Tools step took over the preflight (progress.ts), and
-// its dismissal lived in localStorage — a fact the port walk reset on every
-// launch (D1386). `IssueRow` is what the two surfaces that still render these
-// problems (Preferences, the onboarding Tools step) use.
+// once the setup wizard took over the preflight (progress.ts), and its
+// dismissal lived in localStorage — a fact the port walk reset on every
+// launch (D1386). `IssueRow` is what Preferences, the one surface that still
+// renders these problems, uses.

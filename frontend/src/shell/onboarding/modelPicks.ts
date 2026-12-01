@@ -101,24 +101,3 @@ export function comfortableIds(picks: ModelPick[]): string[] {
     .filter((p) => !p.model.downloaded && p.model.fit?.verdict === "easy")
     .map((p) => p.model.id);
 }
-
-/** The download total for `ids`, in bytes, and how many of them said. A model
- *  with no `size_gb` contributes nothing and is counted in `unknown`, so the
- *  button can say "~9 GB" honestly rather than folding a guess into the
- *  figure (AI-11a's no-invented-size rule). */
-export function selectedTotal(
-  picks: ModelPick[],
-  ids: Iterable<string>,
-): { bytes: number; count: number; unknown: number } {
-  const wanted = new Set(ids);
-  let bytes = 0;
-  let count = 0;
-  let unknown = 0;
-  for (const p of picks) {
-    if (!wanted.has(p.model.id)) continue;
-    count += 1;
-    if (p.model.size_gb == null) unknown += 1;
-    else bytes += p.model.size_gb * 1e9;
-  }
-  return { bytes, count, unknown };
-}

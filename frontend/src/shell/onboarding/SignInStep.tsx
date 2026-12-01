@@ -216,7 +216,9 @@ export function SignInStep() {
     );
     body = <ContinueButton quiet />;
   } else if (needsSettings) {
-    lead = "Add the settings your admin gave you.";
+    lead = "Add the settings your admin gave you";
+    keys = [{ key: "⏎", label: "add settings" }, KEYS.go[1]];
+    onEnter = () => setEditing(true);
     body = (
       <>
         <PrimaryButton onClick={() => setEditing(true)}>Add settings</PrimaryButton>
@@ -253,11 +255,16 @@ export function SignInStep() {
   } else {
     if (view === "company") lead = companyHost;
     else if (pinned && where) lead = `${where}, pinned by FUSED_RENDER_WORKBENCH_ENV`;
+    // Enter is Sign in, under the button's own rule: nothing until the first
+    // read says who is signed in, or while a call is out.
+    const canSignIn = !!signIn.status && !signIn.busy;
+    keys = canSignIn ? [{ key: "⏎", label: "sign in" }, KEYS.go[1]] : [KEYS.go[1]];
+    onEnter = canSignIn ? () => void signIn.onLogin() : null;
     body = (
       <>
         <PrimaryButton
           // Disabled only until the first read says who is signed in.
-          disabled={!signIn.status || signIn.busy}
+          disabled={!canSignIn}
           onClick={() => void signIn.onLogin()}
         >
           Sign in

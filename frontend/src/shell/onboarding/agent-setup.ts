@@ -47,6 +47,15 @@ const PRODUCT_NAME: Record<AgentId, string> = {
   opencode: "OpenCode",
 };
 
+/** Agents whose sign-in is an interactive command (a provider picker, a
+ *  pasted key) that only a terminal can host: the command to run. The
+ *  server's own sign-in for these runs it under a pty nobody in the wizard
+ *  can see or type into (fused_render/opencode_login.py), so the step never
+ *  starts it — it shows the command and re-checks. */
+export const TERMINAL_SIGN_IN: Partial<Record<AgentId, string>> = {
+  opencode: "opencode auth login",
+};
+
 export function agentName(id: string): string {
   return isAgentId(id) ? PRODUCT_NAME[id] : agentLabel(id);
 }

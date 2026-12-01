@@ -15,9 +15,19 @@
 // held: an install finished on this screen must not re-sort the list under
 // the person who started it. The links reveal the remaining agents in the
 // same list. Then the picked agent's own setup is drawn inline — installing,
-// a browser sign-in, a one-time code (Codex, Copilot), a terminal (OpenCode)
-// — through the same install / sign-in / cancel / submit-code actions
-// Preferences uses, and "<Agent> is ready" when it lands.
+// a browser sign-in, a one-time code (Codex, Copilot) — through the same
+// install / sign-in / cancel / submit-code actions Preferences uses, and
+// "<Agent> is ready" when it lands.
+//
+// TWO THINGS THE STEP CANNOT DO, said as they are:
+//   * cancel an install — there is no endpoint. The install screen's way out
+//     is "Keep installing, continue" (and Escape): the step moves on, the
+//     install keeps running server-side, and coming back to the step picks
+//     it up (`continuedInstall`, and any running install the hooks recover);
+//   * host OpenCode's sign-in — `opencode auth login` is an interactive
+//     picker the server can only run under a pty nobody here can see
+//     (agent-setup TERMINAL_SIGN_IN). The step never starts it: it shows the
+//     command to run in a terminal, and "Check again" re-reads the health.
 //
 // WRITES, ON CONTINUE ONLY, IN THIS ORDER: the pick (and, when several were
 // ready, every ready agent) switched ON, the pick made the DEFAULT, then the
@@ -26,11 +36,12 @@
 // the old one. Nothing here ever switches an agent OFF: that is Preferences'
 // job, and a first-run screen turning off an agent someone set up is a loss
 // they would not see happen.
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { agentLabel, publishAgentBackendsChanged, useAgentBackends } from "@platform/lib/agent-backends";
 import { putAgentEnabled, putDefaultBackend } from "@platform/lib/api";
 import { useAgentSetup, type ClaudeSetup } from "@platform/lib/claude-setup";
+import { copyToClipboard } from "@platform/lib/clipboard";
 
 import {
   accountOf,
@@ -47,6 +58,7 @@ import {
   openingOf,
   signInIssue,
   stageOf,
+  TERMINAL_SIGN_IN,
   type AgentId,
   type NextMove,
   type Opening,
@@ -55,6 +67,7 @@ import {
   AgentMark,
   KEYS,
   PrimaryButton,
+  pressPrimary,
   ProgressBar,
   QuietButton,
   ReadyDot,
@@ -71,6 +84,12 @@ import {
   type KeyHint,
 } from "./frame";
 import { reportStage } from "./progress";
+
+/** The agent whose install was left running by "Keep installing, continue".
+ *  Module level, like the Models step's memory: the step unmounts on the way
+ *  out, and its return must open on that install, not on the list. Read once
+ *  by the next opening. */
+let continuedInstall: AgentId | null = null;
 
 /** The opening, latched: which state, and who was ready then. */
 interface Arrival {
@@ -142,13 +161,15 @@ export function AgentStep() {
 
   const [arrival, setArrival] = useState<Arrival | null>(null);
   const [expanded, setExpanded] = useState(false);
-  // The agent whose setup was STARTED on this screen: its "<Agent> is
-  // ready" is a result to show; an agent that was ready on arrival is not.
+  // The agent whose setup was STARTED on this screen (or picked up from a
+  // running install): its "<Agent> is ready" is a result to show; an agent
+  // that was ready on arrival is not.
   const [flowFor, setFlowFor] = useState<AgentId | null>(null);
-  // THERE IS NO INSTALL CANCEL ENDPOINT. Cancel (and Escape) take the
-  // screen back to the list and leave the install running on the server;
-  // the record it hid is named by its start time, so the next install shows.
-  const [hiddenInstall, setHiddenInstall] = useState<number | null>(null);
+  // The agent whose terminal sign-in screen is up (TERMINAL_SIGN_IN).
+  const [terminalFor, setTerminalFor] = useState<AgentId | null>(null);
+  const [copied, setCopied] = useState(false);
+  // A row was clicked: a running install found late no longer moves the pick.
+  const touched = useRef(false);
   const [saving, setSaving] = useState(false);
   const [writeError, setWriteError] = useState<string | null>(null);
   // An install started here flows into its sign-in, once: the checklist's
@@ -163,8 +184,22 @@ export function AgentStep() {
     const ready = AGENT_ORDER.filter((id) => isReady(setups[id].health));
     const opening = openingOf(ready);
     const dflt = isAgentId(catalog.default) ? catalog.default : null;
+    // AN INSTALL STILL RUNNING is where the screen picks up: the one this
+    // step was left on, else — only when nobody is ready, so a ready agent's
+    // screen is never taken over by an install started in Preferences — any
+    // the hooks have already recovered.
+    const left = continuedInstall;
+    continuedInstall = null;
+    const resume =
+      (left && !isReady(setups[left].health) ? left : null) ??
+      (opening === "none" ? AGENT_ORDER.find((id) => setups[id].install?.state === "running") : null) ??
+      null;
     let pick: AgentId;
-    if (opening === "one") pick = ready[0];
+    if (resume) {
+      pick = resume;
+      setFlowFor(resume);
+      if (!(opening === "none" ? FIRST_AGENTS : ready).includes(resume)) setExpanded(true);
+    } else if (opening === "one") pick = ready[0];
     else if (opening === "several") pick = dflt && ready.includes(dflt) ? dflt : ready[0];
     else {
       // Nobody is ready: an agent already INSTALLED (signed out) is the
@@ -178,6 +213,19 @@ export function AgentStep() {
     // `setups` is a fresh object every render; `allLoaded` is the trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allLoaded, arrival]);
+
+  // A running install whose record arrived AFTER the opening (the hooks
+  // fetch it apart from the health probe): adopt it on a none-ready screen
+  // (the opening's rule), unless the reader has already started something or
+  // clicked a row.
+  const runningId = AGENT_ORDER.find((id) => setups[id].install?.state === "running") ?? null;
+  useEffect(() => {
+    if (!arrival || arrival.opening !== "none" || !runningId || flowFor || touched.current) return;
+    setPicked(runningId);
+    setFlowFor(runningId);
+    const shown = arrival.opening === "none" ? FIRST_AGENTS : arrival.ready;
+    if (!shown.includes(runningId)) setExpanded(true);
+  }, [arrival, runningId, flowFor]);
 
   // THE STAGE, on mount and on every change: the DEFAULT agent's state (the
   // catalog's, which a Continue below rewrites). Never before the catalog
@@ -205,7 +253,9 @@ export function AgentStep() {
     setChain(null);
     if (st !== "done" || !isInstalled(health) || s.login?.in_flight) return;
     const issue = signInIssue(health, picked);
-    if (issue) s.act(issue);
+    if (!issue) return;
+    if (TERMINAL_SIGN_IN[picked]) setTerminalFor(picked);
+    else s.act(issue);
   }, [chain, picked, s, health]);
 
   const start = (m: NextMove) => {
@@ -213,10 +263,9 @@ export function AgentStep() {
     if (s.acting) return;
     setWriteError(null);
     setFlowFor(picked);
-    // A running install for this agent that Cancel hid: show it again
-    // rather than start a second one (the server would refuse it).
-    if (s.install?.state === "running") {
-      setHiddenInstall(null);
+    // A sign-in only a terminal can host is never started from here.
+    if (m.kind === "login" && TERMINAL_SIGN_IN[picked]) {
+      setTerminalFor(picked);
       return;
     }
     setChain(m.kind === "install" ? picked : null);
@@ -262,14 +311,22 @@ export function AgentStep() {
   // The picked agent's setup, while it runs
   // ---------------------------------------------------------------------
   const install = s.install;
-  if (install?.state === "running" && hiddenInstall !== (install.started_at ?? -1)) {
+  if (install?.state === "running") {
     const phase = installPhase(install);
-    const hide = () => {
-      setHiddenInstall(install.started_at ?? -1);
-      setChain(null);
+    // NO CANCEL: there is no endpoint for one. Moving on is the honest way
+    // out; the install keeps going, and the next visit opens on it.
+    const goOn = () => {
+      continuedInstall = picked;
+      next();
     };
     return (
-      <StepFrame title={`Installing ${name}`} video="tasks" keys={KEYS.wait} onEnter={null} onEscape={hide}>
+      <StepFrame
+        title={`Installing ${name}`}
+        video="tasks"
+        keys={[{ key: "esc", label: "continue" }]}
+        onEnter={null}
+        onEscape={goOn}
+      >
         {/* No percentage exists (installPhase): the bar marks the phase. */}
         <ProgressBar value={phase === "download" ? 28 : 64} label={`Installing ${name}`} />
         <Rows role="list" label="Setup">
@@ -277,20 +334,70 @@ export function AgentStep() {
           <Row lead={phase === "install" ? <Spinner size="sm" /> : <Todo />} name="Install" selected={phase === "install"} />
           <Row lead={<Todo />} name="Sign in" />
         </Rows>
-        <QuietButton onClick={hide}>Cancel</QuietButton>
+        <TextLink onClick={goOn}>Keep installing, continue</TextLink>
       </StepFrame>
     );
   }
 
+  // The terminal sign-in (TERMINAL_SIGN_IN): the command to run, a re-read of
+  // the health ("Check again"; a return to the window re-reads it too), and
+  // the local-model way past. No primary, so Enter does nothing.
+  const terminalView = (command: string, onEscape: () => void) => (
+    <StepFrame title="Finish in a terminal" video="tasks" keys={KEYS.wait} onEnter={null} onEscape={onEscape}>
+      <Rows>
+        <Row
+          selected
+          name={<span className="font-mono text-[14px] select-all">{command}</span>}
+          end={
+            <QuietButton
+              size="sm"
+              onClick={() =>
+                void copyToClipboard(command).then((ok) => {
+                  if (!ok) return;
+                  setCopied(true);
+                  window.setTimeout(() => setCopied(false), 1500);
+                })
+              }
+            >
+              {copied ? "Copied" : "Copy"}
+            </QuietButton>
+          }
+        />
+      </Rows>
+      <QuietButton onClick={() => s.load(true)} disabled={s.busy}>
+        Check again
+      </QuietButton>
+      {/* A local model needs no provider: go on with this agent. The
+          composer offers the `fused/…` models with no sign-in. */}
+      <TextLink
+        onClick={() => {
+          if (s.login?.in_flight) s.cancelLogin();
+          void commit();
+        }}
+      >
+        Using a local model? No sign-in needed
+      </TextLink>
+      <ErrorLine>{s.actionError ?? writeError}</ErrorLine>
+    </StepFrame>
+  );
+
   const login = s.login;
   if (login?.in_flight) {
     // `detail` is a device code's {code, url} (Codex, Copilot) or OpenCode's
-    // {kind: "terminal", …}; the record's TS type names only the first.
-    const detail = login.detail as { code?: string; url?: string; kind?: string } | null | undefined;
+    // {kind: "terminal", command, …}; the record's TS type names only the first.
+    const detail = login.detail as { code?: string; url?: string; kind?: string; command?: string } | null | undefined;
     const cancel = () => s.cancelLogin();
     if (detail?.code && detail.url) {
       return (
-        <StepFrame title="Enter this code" video="tasks" keys={KEYS.wait} onEnter={null} onEscape={cancel}>
+        <StepFrame
+          title="Enter this code"
+          video="tasks"
+          keys={[{ key: "⏎", label: "open sign-in page" }, ...KEYS.wait]}
+          // The lime link, clicked as a pointer would (the native window
+          // hands an external link to the browser).
+          onEnter={() => void pressPrimary()}
+          onEscape={cancel}
+        >
           <span className="self-start rounded-2xl bg-[var(--ob-surface)] px-5 py-3 font-mono text-[clamp(26px,3vw,42px)] font-medium tracking-[0.14em] text-[var(--ob-fg)] shadow-[inset_0_0_0_1px_var(--ob-line)] select-all">
             {detail.code}
           </span>
@@ -298,28 +405,18 @@ export function AgentStep() {
             Open sign-in page ↗
           </PrimaryButton>
           <Waiting>Waiting for the code</Waiting>
+          <QuietButton onClick={cancel}>Cancel</QuietButton>
           <ErrorLine>{s.actionError}</ErrorLine>
         </StepFrame>
       );
     }
-    if (detail?.kind === "terminal" || picked === "opencode") {
-      return (
-        <StepFrame title="Finish in the terminal" video="tasks" keys={KEYS.wait} onEnter={null} onEscape={cancel}>
-          <Waiting>Waiting for a provider</Waiting>
-          {/* A local model needs no provider: stop waiting and go on. The
-              composer offers the `fused/…` models with no sign-in. */}
-          <TextLink
-            onClick={() => {
-              cancel();
-              void commit();
-            }}
-          >
-            Using a local model? No sign-in needed
-          </TextLink>
-          <QuietButton onClick={cancel}>Cancel</QuietButton>
-          <ErrorLine>{s.actionError ?? writeError}</ErrorLine>
-        </StepFrame>
-      );
+    // A terminal sign-in already running server-side (started from
+    // Preferences): the same honest screen. Escape calls that one off.
+    if (detail?.kind === "terminal" || TERMINAL_SIGN_IN[picked]) {
+      return terminalView(detail?.command ?? TERMINAL_SIGN_IN[picked] ?? "", () => {
+        cancel();
+        setTerminalFor(null);
+      });
     }
     return (
       <StepFrame title={`Sign in to ${name}`} video="tasks" keys={KEYS.wait} onEnter={null} onEscape={cancel}>
@@ -356,6 +453,14 @@ export function AgentStep() {
   }
 
   // ---------------------------------------------------------------------
+  // A terminal sign-in, waiting on the reader (never started here)
+  // ---------------------------------------------------------------------
+  const terminalCommand = TERMINAL_SIGN_IN[picked];
+  if (terminalFor === picked && terminalCommand) {
+    return terminalView(terminalCommand, () => setTerminalFor(null));
+  }
+
+  // ---------------------------------------------------------------------
   // Between the steps of a setup started here: an install finished and its
   // re-probe (or the sign-in it leads to) is in flight, or a sign-in ended
   // and is being re-measured. Without this the list, with its live button,
@@ -363,7 +468,7 @@ export function AgentStep() {
   // ---------------------------------------------------------------------
   if (flowFor === picked && (chain === picked || s.busy || s.acting)) {
     return (
-      <StepFrame title={`Setting up ${name}`} video="tasks" keys={KEYS.none} onEnter={null}>
+      <StepFrame title={`Setting up ${name}`} video="tasks" keys={[KEYS.go[1]]} onEnter={null}>
         <Spinner label="Checking" />
       </StepFrame>
     );
@@ -393,12 +498,9 @@ export function AgentStep() {
   const installError = mine && install?.state === "error" ? install.error || "The install did not finish." : null;
   const error =
     writeError ?? s.actionError ?? installError ?? (mine ? login?.error : null) ?? blockedLine(health, picked);
-  const installing = install?.state === "running";
-  const primary = installing
-    ? { label: `Installing ${name}…`, run: () => setHiddenInstall(null), key: "show" }
-    : move
-      ? { label: move.label, run: () => start(move), key: move.key }
-      : { label: "Continue", run: () => void commit(), key: "continue" };
+  const primary = move
+    ? { label: move.label, run: () => start(move), key: move.key }
+    : { label: "Continue", run: () => void commit(), key: "continue" };
   const keys: KeyHint[] = single
     ? [{ key: "⏎", label: primary.key }, KEYS.go[1]]
     : [KEYS.pick[0], { key: "⏎", label: primary.key }, KEYS.pick[2]];
@@ -415,6 +517,7 @@ export function AgentStep() {
               role="radio"
               selected={on}
               onClick={() => {
+                touched.current = true;
                 setPicked(id);
                 setWriteError(null);
               }}

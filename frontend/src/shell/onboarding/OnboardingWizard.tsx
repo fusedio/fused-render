@@ -17,8 +17,9 @@
 // (`track`, progress.ts) and is only ever the user's click — nothing about
 // the machine is read to guess it, and the local card starts selected.
 //
-//   LOCAL:      Start · Agent · Tools (Git + Chrome) · Disk Access (macOS) ·
-//               Models (when any is offered) · Updates · First app
+//   LOCAL:      Start · Agent · Tools (Git + Chrome, when this machine has
+//               either) · Disk Access (macOS) · Models (when any is
+//               offered) · Updates · First app
 //   WORKBENCH:  Start · Sign in (Fused hosted / On-prem) · Agent · First
 //               canvas (clone + open)
 //
@@ -26,18 +27,26 @@
 // one agent, so which one this app drives is asked, not assumed. The
 // Workbench track has no Tools, Disk Access, Models or Updates (progress.ts
 // TRACK_STAGES says why each is left out); its "complete" is a canvas opened.
+// Which local steps this MACHINE has comes from facts the server observes
+// on every read (the `git` and `chrome` stages) and the model catalog — no
+// agent probe of the wizard's own.
 //
 // Most steps write nothing but their STAGE STATUSES for the progress meter
 // (progress.ts — the sidebar's "Setup N%" row; a reopen lands on the first
 // step still to do; Git's and Chrome's statuses are the server's alone,
-// observed on every read). Models starts downloads, which are server-owned
-// jobs that outlive the wizard and block nothing in it — a head start, since
-// a model is fetched on first use anyway. The last step's action (the
-// composer's create, a canvas opened) is the only other durable action and
-// doubles as "complete". Escape (and the diamond mark) record a DISMISS — a
-// different flag, so a later build can tell the two apart. Both stop the
-// auto-show; neither is undone by reopening from Help › Setup wizard, which
-// resumes where the user left off.
+// observed on every read). Agent saves the default agent and Sign in turns
+// on the environment it signed in to. Models starts downloads, which are
+// server-owned jobs that outlive the wizard and block nothing in it — a head
+// start, since a model is fetched on first use anyway. The last step's
+// action (the composer's create, a canvas opened) doubles as "complete".
+//
+// KEYS: Enter presses the screen's primary button and Escape skips setup,
+// unless the step's StepFrame says otherwise (a wait has no Enter; a sign-in
+// in flight is cancelled by Escape); the footer names both. Escape's skip
+// (and the diamond mark) record a DISMISS — a different flag from complete,
+// so a later build can tell the two apart. Both stop the auto-show; neither
+// is undone by reopening from Help › Setup wizard, which opens on the first
+// step still to do.
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -48,7 +57,7 @@ import {
   type Config,
 } from "@platform/lib/api";
 import { publishCanvasesEnabled } from "@apps/canvases/feature-flag";
-import { useClaudeSetup } from "@platform/lib/claude-setup";
+import { isMac as browserIsMac } from "@platform/lib/platform";
 import { navigateUrl, replaceSearch } from "@platform/lib/router";
 import { displayName } from "@platform/lib/flavor";
 
@@ -61,6 +70,7 @@ import {
   setProgress,
   trackOf,
   useOnboardingState,
+  type Stages,
   type Track,
 } from "./progress";
 import { moveRadio, WizardShell, type StepId, type StepKeys, type Wizard, type WizardStep } from "./frame";
@@ -126,12 +136,16 @@ function stepFromUrl(): StepId | null {
 // Where the wizard lets go: the front door.
 const EXIT_PATH = "/home";
 
-// Full Disk Access is a macOS concept. The server says which platform it is
-// on (claude health carries `platform`); until that lands, the browser's own
-// hint decides so the step list does not jump when the probe answers.
-function isMac(platform: string | null | undefined): boolean {
-  if (platform) return platform === "darwin";
-  return /Mac/i.test(navigator.platform || navigator.userAgent);
+// Whether the SERVER is on macOS, for the macOS-only step (Disk Access) and
+// row (Git). Read off the `git` stage, which the server observes on every
+// read and marks `n/a` exactly off darwin (shell/git_tools `offered`), so the
+// boot config already carries the answer. Until a snapshot has that record,
+// the browser's own hint (platform.ts) decides, so the step list does not
+// jump when the store answers.
+function serverIsMac(stages: Stages | undefined): boolean {
+  const git = stages?.git?.status;
+  if (git) return git !== "n/a";
+  return browserIsMac;
 }
 
 /** Focus where plain Enter (or an arrow) already means something: typing, or
@@ -148,8 +162,8 @@ function keyBelongsToFocus(t: EventTarget | null): boolean {
 export function OnboardingWizard({ config }: { config: Config }) {
   // The step is named in the URL (`/onboarding?step=fda`): a refresh stays
   // put, a link can point at one step, and the id — not a position — is what
-  // is held, so the FDA step appearing once health answers "darwin" does not
-  // shift the page under the user. Mirrored with replaceState: steps are not
+  // is held, so a step appearing or leaving once the server's facts arrive
+  // (Disk Access, Tools, Models) does not shift the page under the user. Mirrored with replaceState: steps are not
   // history entries, Back leaves the wizard.
   //
   // Without a step in the URL (Help › Setup wizard is a plain link) the wizard
@@ -187,12 +201,6 @@ export function OnboardingWizard({ config }: { config: Config }) {
     url.searchParams.set(STEP_PARAM, stepId);
     replaceSearch(url.pathname + url.search);
   }, [stepId]);
-  // ONE Claude Code health machine for the whole wizard, not one per step:
-  // its `platform` decides the macOS-only steps and rows below, and the First
-  // app step reads whether Claude can run. Focus re-checks only while the
-  // Agent step is up (an install or sign-in finished in another window).
-  const setup = useClaudeSetup(stepId === "agent");
-  const { health } = setup;
   // The catalog, once, for the whole wizard: the Models step's own contents AND
   // whether it exists at all come from it (a machine no local engine serves has
   // nothing to offer, so it gets no step).
@@ -200,23 +208,28 @@ export function OnboardingWizard({ config }: { config: Config }) {
   // PROGRESS (progress.ts): seeded from the config we hold, then live.
   const progress = useOnboardingState();
   const stages = progress?.stages;
-  // Stages this machine does not have leave the meter: `n/a` once the answer
-  // is KNOWN (health said the platform; the catalog said "nothing to offer").
-  useEffect(() => {
-    if (health?.platform && health.platform !== "darwin") reportStage("fda", "n/a", { platform: health.platform });
-  }, [health?.platform]);
+  // The Models stage leaves the meter once the catalog has said "nothing to
+  // offer". (Disk Access, Git and Chrome need no word from here: the server
+  // observes their `n/a` itself on every read.)
   useEffect(() => {
     if (picks !== null && picks.length === 0) reportStage("models", "n/a", { offered: 0 });
   }, [picks]);
+  const mac = serverIsMac(stages);
   // The Git ROW of the Tools step: macOS only (its probe + Install button
   // are built for the Mac's Command Line Tools alone, server git_tools —
-  // elsewhere the server counts the stage `n/a`). Chrome is always shown: it
-  // is the one place that says what bots need.
-  const showGit = isMac(health?.platform);
+  // elsewhere the server counts the stage `n/a`).
+  const showGit = mac;
+  // The Chrome row, everywhere but where the server has said `n/a` (Windows
+  // runs no bots). Unknown keeps it.
+  const showChrome = stages?.chrome?.status !== "n/a";
   const stepsFor = (track: Track) =>
     TRACK_STEPS[track].filter((s) => {
       // macOS only: Full Disk Access is a macOS grant.
-      if (s.id === "fda") return isMac(health?.platform);
+      if (s.id === "fda") return mac;
+      // A Tools step with no row (Windows: no Git, Chrome `n/a`) has nothing
+      // to ask. Both facts are the server's; until it has said, the step
+      // stays.
+      if (s.id === "tools") return showGit || showChrome;
       // Kept while the answer is UNKNOWN (`null`), unlike the FDA step's
       // hidden-until-known: this is the only step a `?step=` resume is likely
       // to name while its own fetch is still in flight, and dropping it for
@@ -307,10 +320,10 @@ export function OnboardingWizard({ config }: { config: Config }) {
   // composer's own `onComplete`.
   //
   // Any OTHER way out is a close, and a close is dismissed — Escape and the
-  // diamond mark say so already, but browser Back, the sidebar meter, a
-  // Models row opening the Playground all leave the same way (this unmount)
-  // without a word to the server, and the auto-show then had only
-  // `opened_at` to go on. `settled` keeps a dismiss from stamping twice.
+  // diamond mark say so already, but browser Back or a link typed into the
+  // address bar leave the same way (this unmount) without a word to the
+  // server, and the auto-show then had only `opened_at` to go on. `settled`
+  // keeps a dismiss from stamping twice.
   useEffect(
     () => () => {
       if (lastRef.current) markComplete();
@@ -348,7 +361,16 @@ export function OnboardingWizard({ config }: { config: Config }) {
         e.preventDefault();
         (onEscape ?? (() => finish("dismiss")))();
       } else if (e.key === "Enter") {
-        if (e.repeat || e.shiftKey || e.altKey || onEnter === null) return;
+        // A HELD Enter must not walk the wizard. Focus lands on each step's
+        // primary (frame.tsx), so a repeat left alone would press the next
+        // step's button natively, and the next. Only a multi-line field (the
+        // composer) keeps its repeats.
+        if (e.repeat) {
+          const t = e.target;
+          if (!(t instanceof HTMLElement && (t.isContentEditable || t.closest("textarea")))) e.preventDefault();
+          return;
+        }
+        if (e.shiftKey || e.altKey || onEnter === null) return;
         if (!(e.metaKey || e.ctrlKey) && keyBelongsToFocus(e.target)) return;
         e.preventDefault();
         (onEnter ?? nextRef.current)();
@@ -380,13 +402,7 @@ export function OnboardingWizard({ config }: { config: Config }) {
 
   return (
     <WizardShell wizard={wizard} keys={stepKeys} label={`Set up ${displayName()}`}>
-      {step.id === "about" && (
-        <StartStep
-          pick={pick}
-          onPick={setPick}
-          stepCounts={{ local: stepsFor("local").length, workbench: stepsFor("workbench").length }}
-        />
-      )}
+      {step.id === "about" && <StartStep pick={pick} onPick={setPick} />}
       {step.id === "agent" && <AgentStep />}
       <Suspense fallback={null}>
         {step.id === "signin" && <SignInStep />}
@@ -396,7 +412,7 @@ export function OnboardingWizard({ config }: { config: Config }) {
       {step.id === "fda" && <FdaStep config={config} />}
       {step.id === "models" && <ModelsStep picks={picks} />}
       {step.id === "newsletter" && <NewsletterStep />}
-      {step.id === "app" && <FirstAppStep health={health} onComplete={() => markComplete("composer")} />}
+      {step.id === "app" && <FirstAppStep onComplete={() => markComplete("composer")} />}
     </WizardShell>
   );
 }

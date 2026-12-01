@@ -19,10 +19,16 @@
 // most; one primary button; state is a glyph (Tick / Todo / Spinner /
 // ReadyDot), never a sentence; rows have no border, the selected one gets a
 // surface and a hairline; no nested bordered boxes.
+//
+// Keys and focus: Enter presses the state's primary (StepFrame `onEnter`;
+// `pressPrimary` for a primary that is a link) and the footer names what
+// Enter and Escape do. Focus lands once per step on its field, its picked
+// radio or its primary (`data-ob-primary`).
 import {
   createContext,
   useContext,
   useEffect,
+  useRef,
   type ComponentProps,
   type CSSProperties,
   type KeyboardEvent,
@@ -226,7 +232,12 @@ function TopBar() {
       >
         <span className="block size-3 rotate-45 rounded-[3px] bg-[var(--accent)]" />
       </button>
-      <ol className="m-0 flex flex-1 list-none items-center gap-1.5 p-0" aria-label="Setup steps">
+      {/* The list's label is where the reader is ("Step 2 of 7"); each
+          segment says which step it opens. */}
+      <ol
+        className="m-0 flex flex-1 list-none items-center gap-1.5 p-0"
+        aria-label={`Step ${stepIndex + 1} of ${steps.length}`}
+      >
         {steps.map((s, i) => (
           <li key={s.id} className="flex max-w-8 flex-1">
             <button
@@ -236,7 +247,7 @@ function TopBar() {
               disabled={!answered}
               onClick={() => goTo(s.id)}
               title={s.label}
-              aria-label={s.label}
+              aria-label={`${s.label}, step ${i + 1} of ${steps.length}`}
               aria-current={i === stepIndex ? "step" : undefined}
               className="block h-3 w-full cursor-pointer appearance-none border-0 bg-transparent p-0 outline-none disabled:cursor-default focus-visible:ring-2 focus-visible:ring-[var(--ob-faint)]"
             >
@@ -282,7 +293,10 @@ export function StepFrame({
   /** The footer's hints. Default `KEYS.go`. */
   keys?: readonly KeyHint[];
   /** Plain Enter (focus not in a field or on a button) and ⌘/Ctrl+Enter.
-   *  Default: `next()`. `null`: Enter does nothing here. */
+   *  THE RULE: Enter presses the state's primary button, under that button's
+   *  own disabled rule, and the footer says what it does. Default: `next()`,
+   *  for a state whose primary is Continue. `null`: no primary (a wait) or
+   *  it is disabled — Enter does nothing here. */
   onEnter?: (() => void) | null;
   /** Default: `finish("dismiss")`. `null`: Escape does nothing here. */
   onEscape?: (() => void) | null;
@@ -291,6 +305,7 @@ export function StepFrame({
   children?: ReactNode;
 }) {
   const keysRef = useContext(KeysContext);
+  const { stepId } = useWizard();
   // Every render, so the wizard's listener always holds this render's
   // closures; cleared on unmount so the next step starts from the defaults.
   useEffect(() => {
@@ -300,10 +315,39 @@ export function StepFrame({
       keysRef.current = {};
     };
   });
+  // FOCUS LANDS ON THE STEP'S CONTROL, once per step: a field marked
+  // `data-ob-autofocus`, else the picked radio, else the enabled primary
+  // (`data-ob-primary`). Not the primary on a radio screen: a focused button
+  // owns Enter and the arrows (OnboardingWizard keyBelongsToFocus), and
+  // `↑↓ choose` must keep working. Retried on every render until something
+  // takes it — a step's control may arrive late (the Agent list after its
+  // probes) or start disabled (Sign in before its first read). Never taken
+  // from somewhere the reader put it (a field, a dialog, the composer).
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const focusedFor = useRef<StepId | null>(null);
+  useEffect(() => {
+    const root = sectionRef.current;
+    if (!root || focusedFor.current === stepId) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) {
+      if (root.contains(active)) focusedFor.current = stepId;
+      return;
+    }
+    const target =
+      root.querySelector<HTMLElement>("[data-ob-autofocus]") ??
+      root.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ??
+      root.querySelector<HTMLElement>('[data-ob-primary]:not(:disabled):not([aria-disabled="true"])');
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    focusedFor.current = stepId;
+  });
   const solo = !video;
   return (
     <div className="flex min-h-0 flex-1">
-      <section className={cn("flex min-h-0 min-w-0 flex-col", solo ? "w-full" : "w-[41%] max-[860px]:w-full")}>
+      <section
+        ref={sectionRef}
+        className={cn("flex min-h-0 min-w-0 flex-col", solo ? "w-full" : "w-[41%] max-[860px]:w-full")}
+      >
         <TopBar />
         {/* Tall content scrolls inside the column; short content sits in its
             vertical middle (`min-h-full` + `justify-center`). */}
@@ -606,9 +650,30 @@ type ButtonProps = Omit<ComponentProps<typeof Button>, "variant" | "size"> & {
 const BIG = "h-10 rounded-xl px-6 text-[15px] font-semibold";
 const SMALL = "h-7 rounded-lg px-3 text-[12.5px] font-semibold";
 
-/** THE one lime button on a screen. */
+/** THE one lime button on a screen. The full-size one is the screen's primary
+ *  (`data-ob-primary`: where focus lands, what `pressPrimary` clicks); the
+ *  small one in a row's end slot is that row's own action, not the screen's. */
 export function PrimaryButton({ size = "default", className, ...props }: ButtonProps) {
-  return <Button variant="accent" className={cn(size === "sm" ? SMALL : BIG, className)} {...props} />;
+  return (
+    <Button
+      variant="accent"
+      data-ob-primary={size === "sm" ? undefined : ""}
+      className={cn(size === "sm" ? SMALL : BIG, className)}
+      {...props}
+    />
+  );
+}
+
+/** Click the screen's enabled primary, as a pointer would — for a primary
+ *  that is a LINK (an external sign-in page, the relaunch deep link), so Enter
+ *  takes exactly the path a click does (the native window's link handling)
+ *  rather than a second copy of it. False when there is none. */
+export function pressPrimary(): boolean {
+  const el = document.querySelector<HTMLElement>(
+    '.onboarding [data-ob-primary]:not(:disabled):not([aria-disabled="true"])',
+  );
+  el?.click();
+  return !!el;
 }
 
 /** A hairline ghost: Cancel, or Continue while the step's own action is the
@@ -639,8 +704,10 @@ export function ContinueButton({
 }) {
   const { next } = useWizard();
   const B = quiet ? QuietButton : PrimaryButton;
+  // The screen's primary even when quiet (Tools: the rows' Install buttons
+  // hold the lime, Continue is still what Enter does).
   return (
-    <B onClick={next} disabled={disabled}>
+    <B onClick={next} disabled={disabled} data-ob-primary="">
       {children}
     </B>
   );

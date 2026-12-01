@@ -1,6 +1,8 @@
 // Onboarding PROGRESS — one store for every surface that says how far setup
-// has got: the sidebar's "Setup 60%" row, the wizard's top-bar pills, and the
-// steps themselves, which are the writers.
+// has got: the sidebar's "Setup 60%" row and the wizard (where a reopen lands,
+// which steps this machine has), with the steps themselves as the writers.
+// The wizard's progress segments show WHERE the reader is, not these
+// statuses.
 //
 // THE MODEL. Every setup STAGE has a status the step that hosts it decides for
 // itself (one step may host several — Tools has git and chrome), from the facts it already checks to draw its own rows:
@@ -29,14 +31,14 @@
 // TRACKS. The wizard's first screen asks how the app will be used, and the
 // answer (`track`, stored server-side) picks which of these stages exist for
 // this user: TRACK_STAGES. Everything that reads "how far has setup got" —
-// the meter, the first step still to do, the wizard's pills — counts the
+// the meter and the first step still to do — counts the
 // track's stages only, so a Workbench user is never held at 60% over model
 // downloads they were not asked for. No track yet = nothing answered: the
 // meter is not shown and every link opens the wizard at its Start screen.
 //
 // plus `n/a` for a stage this machine does not have (Disk Access and Git off
-// macOS, Models when no engine can serve anything, Chrome where no bot will
-// run — Render with bots off) — it leaves the denominator, so a Linux user is
+// macOS, Models when no engine can serve anything, Chrome on Windows, where
+// no bot runs) — it leaves the denominator, so a Linux user is
 // not stuck at 80% over a pane they cannot open.
 //
 // The status is written to the server (shell/onboarding.py `stages`) with a
@@ -174,8 +176,8 @@ function merge(reply: OnboardingState): void {
  *  write that left earlier, the mount-time GET) carries the OLD track. */
 let trackStale = 0;
 
-/** The Start screen's answer: stored at once (the pills and the meter follow
- *  the pick, not a round trip), then confirmed by the server's reply. */
+/** The Start screen's answer: stored at once (the meter follows the pick,
+ *  not a round trip), then confirmed by the server's reply. */
 export function chooseTrack(track: Track): Promise<void> {
   if (snapshot) set({ ...snapshot, track });
   trackStale += 1;
@@ -270,7 +272,7 @@ export function reportStage(
 ): void {
   if (!force && lastWritten.get(stage) === status && snapshot?.stages?.[stage]?.status === status) return;
   lastWritten.set(stage, status);
-  // Optimistic: the pills should move as the step does, not a round trip later.
+  // Optimistic: the meter should move as the step does, not a round trip later.
   if (snapshot) {
     const prev = snapshot.stages?.[stage];
     set({

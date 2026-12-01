@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 // Tools, local track only. ONE CHECKLIST for the two things the app needs
 // installed besides an agent — git and Google Chrome — where there used to be
 // a step each. Claude Code was this checklist's first group until the Agent
@@ -32,6 +31,13 @@ import { useEffect, useState } from "react";
 // them, fresh on arrival and whenever the window comes back from an installer
 // (focus — visibilitychange alone does not fire when a native window merely
 // regains focus).
+//
+// Enter is Continue (the footer's `⏎ continue`), even while a row's own
+// Install holds the lime: those are the rows' actions, and Apple's installer
+// is not something a stray Enter should open. A machine with neither row
+// (Windows) never gets this step: the wizard leaves it out.
+import { useEffect, useState } from "react";
+
 import { installGit, type ClaudeHealth, type GitInstallResult } from "@platform/lib/api";
 
 import { ContinueButton, PrimaryButton, Row, Rows, StepFrame, TextLink, Tick, Todo } from "./frame";
@@ -60,8 +66,8 @@ const BREW_COMMAND = "brew install git";
 const CHROME_URL = "https://www.google.com/chrome/";
 
 // `stages` carries the server-observed git and chrome records. `showGit` is
-// the wizard's call (macOS, Render) — off a Mac the row is simply not there,
-// and the server counts the stage `n/a`.
+// the wizard's call (the server is a Mac) — off a Mac the row is simply not
+// there, and the server counts the stage `n/a`.
 export function ToolsStep({ stages, showGit }: { stages: Stages | undefined; showGit: boolean }) {
   // ---- Git ----------------------------------------------------------------
   const git = stages?.git;
@@ -110,8 +116,9 @@ export function ToolsStep({ stages, showGit }: { stages: Stages | undefined; sho
   // lime one.
   const work = gitOpen || chromeOpen;
   const rowCount = (showGit ? 1 : 0) + (chromeApplies ? 1 : 0);
-  // Zero rows is Windows (no Git row, Chrome `n/a`): the step has nothing to
-  // ask there and only Continue is left.
+  // Zero rows is Windows (no Git row, Chrome `n/a`), which the wizard leaves
+  // this step out for; the words are for a store that changed under an open
+  // step.
   const title = rowCount === 2 ? "Two more tools" : rowCount === 1 ? "One more tool" : "Nothing to install";
 
   // Fresh on arrival, and again whenever the window comes back from an

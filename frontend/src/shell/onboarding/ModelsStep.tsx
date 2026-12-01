@@ -30,6 +30,7 @@ import { fitNote } from "@apps/ai_models/shared/fitNote";
 import { modelSizeLabel } from "@apps/ai_models/shared/modelSize";
 import { downloadAiModel, getAiCatalog } from "@platform/lib/api";
 import { fetchJobs, isRunning, isTerminal, jobFraction, pollInterval, type Job } from "@platform/lib/jobs";
+import { isMac } from "@platform/lib/platform";
 
 import { comfortableIds, modelPicks, type ModelPick } from "./modelPicks";
 import {
@@ -131,8 +132,8 @@ function jobFor(
   return job.finished_at * 1000 >= askedAt ? job : undefined;
 }
 
-/** The catalog, once, as picks. Lives at the WIZARD level (like
- *  `useClaudeSetup`) because the step list itself depends on the answer: a
+/** The catalog, once, as picks. Lives at the WIZARD level because the step
+ *  list itself depends on the answer: a
  *  machine no engine serves has no Models step at all, and a hook per step
  *  would fetch twice to tell the same thing to two places. */
 export function useModelPicks(): ModelPicks {
@@ -382,18 +383,22 @@ export function ModelsStep({ picks }: { picks: ModelPicks }) {
 
   return (
     <StepFrame
-      title={`AI models on this ${onMac() ? "Mac" : "machine"}`}
+      // The browser's word is enough here: only the title rides on it.
+      title={`AI models on this ${isMac ? "Mac" : "machine"}`}
       video="play"
-      // Enter downloads while there is something to download (the screen's one
-      // primary); otherwise it is the wizard's continue.
-      onEnter={pending.length > 0 ? start : undefined}
+      // Enter presses the screen's primary: Download while there is something
+      // to download, Continue once the work is done, and nothing while
+      // Download is disabled (the catalog still answering, every box cleared).
+      onEnter={finished ? undefined : pending.length > 0 ? start : null}
       keys={
-        pending.length > 0
-          ? [
-              { key: "⏎", label: "download" },
-              { key: "esc", label: "skip" },
-            ]
-          : undefined
+        finished
+          ? undefined
+          : pending.length > 0
+            ? [
+                { key: "⏎", label: "download" },
+                { key: "esc", label: "skip" },
+              ]
+            : [{ key: "esc", label: "skip" }]
       }
     >
       {picks === null ? (
@@ -430,12 +435,6 @@ export function ModelsStep({ picks }: { picks: ModelPicks }) {
       )}
     </StepFrame>
   );
-}
-
-// The wizard's own Mac test (OnboardingWizard `isMac`), browser half only:
-// this step reads no health snapshot, and the word is all that rides on it.
-function onMac(): boolean {
-  return /Mac/i.test(navigator.platform || navigator.userAgent);
 }
 
 function ModelRow({
