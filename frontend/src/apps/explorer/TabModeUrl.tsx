@@ -1,4 +1,4 @@
-// A TAB'S URL SAYS WHAT IT SHOWS (SPEC §56 WS-25, WS-46; D1550): mounted by
+// A TAB'S URL SAYS WHAT IT SHOWS (SPEC §56 WS-25, WS-46; D1551): mounted by
 // Preview's TemplatePreview IN A WORKSPACE TAB ONLY — off the flag, and in the
 // panel's frames, it is never rendered, so nothing here runs.
 //

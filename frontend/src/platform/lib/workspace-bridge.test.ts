@@ -89,7 +89,7 @@ describe("openFileInWorkspaceTab", () => {
   });
 });
 
-// A tab's mode switch asks the host first (§56 WS-46, D1550) — and only a
+// A tab's mode switch asks the host first (§56 WS-46, D1551) — and only a
 // tab's: anywhere else (flag off, the panel) the switch goes on untouched.
 describe("takeWorkspaceModeSwitch", () => {
   test("outside a tab frame it never takes the switch", () => {

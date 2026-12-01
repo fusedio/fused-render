@@ -1,5 +1,5 @@
 // A tab's URL says what it shows, and the host's ask to switch a tab's mode
-// (SPEC §56 WS-25, WS-46; D1550). TabModeUrl is mounted by Preview in a
+// (SPEC §56 WS-25, WS-46; D1551). TabModeUrl is mounted by Preview in a
 // workspace TAB only (`IN_TAB`); the host's question and the URL write are
 // its props here, the tab's stand-ins.
 import { installDomShim } from "@platform/lib/testDomShim";

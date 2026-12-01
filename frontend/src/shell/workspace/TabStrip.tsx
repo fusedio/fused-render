@@ -8,14 +8,13 @@
 // its ends while it overflows, by the mouse wheel (turned up-down, it has only
 // sideways to go), by a trackpad's own swipe, and by the keyboard's arrows.
 //
-// THE + (owner, 2026-11-29: "follow what Notion does"; SPEC §56 WS-44): a new
-// tab, right after the last tab — and while the strip overflows, pinned
-// beside the › at the bar's right end, never scrolled away. The host opens
-// it (`onNew`); ⌘T does the same (workspace-bridge).
+// THE + (SPEC §56 WS-44): right after the last tab — and while the strip
+// overflows, pinned beside the › at the bar's right end, never scrolled
+// away. What it opens is the host's (`plus`: NewTabMenu, the menu of kinds;
+// owner, 2026-12-01); the strip only seats it.
 import { cloneElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { AppWindow, Bot, ChevronLeft, ChevronRight, FileText, Folder, ListTodo, Plus, Search, Settings, Store, X } from "lucide-react";
+import { AppWindow, Bot, ChevronLeft, ChevronRight, FileText, Folder, ListTodo, Search, Settings, Store, X } from "lucide-react";
 import { CanvasGlyph } from "@apps/canvases/glyph";
-import { chordLabel, MOD_LABEL } from "@platform/lib/platform";
 import { GIT_ICON } from "@shell/nav-icons";
 import { stripOverflow, stripPage, wheelScroll, type TabKind } from "./workspace-lib";
 
@@ -98,12 +97,13 @@ export default function TabStrip({
   tabs,
   onSelect,
   onClose,
-  onNew,
+  plus,
 }: {
   tabs: StripTab[];
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
-  onNew: () => void;
+  /** The + and what it opens (`.ws-strip-new`), seated after the tabs. */
+  plus: ReactNode;
 }) {
   const strip = useRef<HTMLDivElement | null>(null);
   const tabEls = useRef(new Map<string, HTMLDivElement>()).current;
@@ -276,18 +276,8 @@ export default function TabStrip({
         </div>
       ))}
       </div>
-      {/* Outside the scroller, so it never scrolls away; a pointer target
-          like the arrows (the keyboard has ⌘T). */}
-      <button
-        type="button"
-        className="ws-strip-new"
-        tabIndex={-1}
-        aria-label="New tab"
-        title={`New tab (${chordLabel([MOD_LABEL, "T"])})`}
-        onClick={onNew}
-      >
-        <Plus size={14} strokeWidth={2} aria-hidden="true" />
-      </button>
+      {/* Outside the scroller, so it never scrolls away. */}
+      {plus}
       {over && arrow(1, over.right)}
     </div>
   );

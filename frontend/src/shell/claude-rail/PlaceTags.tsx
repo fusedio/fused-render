@@ -229,7 +229,7 @@ export function PlaceGitDoor({ at }: { at: RailPlace }) {
  *  a list (the rail door keeps its `RAIL_GIT_COMMITS`). */
 const HEAD_GIT_COMMITS = 1;
 
-/** The button's dot and words (D1550), from the rail Git door's own read
+/** The button's dot and words (D1551), from the rail Git door's own read
  *  (`useRailGit`) and words (git-dock-lib): READ ONLY — it never runs a
  *  remote check, so it never says "checking" or "the check failed". A push
  *  dot while the branch has commits to push, else a pull dot while the

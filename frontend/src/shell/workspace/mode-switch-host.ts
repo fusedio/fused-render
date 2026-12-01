@@ -1,5 +1,5 @@
 // A TAB'S MODE SWITCH ONTO ANOTHER TAB'S PAGE, the host's half (SPEC §56
-// WS-46; D1550). WorkspaceHost hands in its strip and its tab ops; this
+// WS-46; D1551). WorkspaceHost hands in its strip and its tab ops; this
 // decides, so it can be tested with stub frames.
 //
 // The other tab is SHOWN (the one history step); when it must also change

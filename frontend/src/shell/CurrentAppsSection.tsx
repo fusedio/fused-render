@@ -98,7 +98,7 @@ let knownApps: CurrentAppEntry[] = [];
 /** Tell the OTHER windows the desk changed — `storage` fires only in other
  *  documents, and their sections refetch on it. The value is a stamp so two
  *  changes in one second still differ. */
-function announceDeskChanged(stamp: number): void {
+export function announceDeskChanged(stamp: number): void {
   try {
     localStorage.setItem(DESK_CHANGED_KEY, String(stamp));
   } catch {
@@ -152,9 +152,11 @@ function useCurrentApps(
  *  The order is the server's array as fetched (by recency) — the same one the
  *  sections draw; the rail splits it on `canvas` as they do (sidebar-rail-lib
  *  railExtras). */
-export function useDeskAppsOrdered(enabled: boolean): CurrentApp[] {
+export function useDeskAppsOrdered(enabled: boolean, nonce = 0): CurrentApp[] {
   const [refreshEpoch, setRefreshEpoch] = useState(0);
-  const { entries } = useCurrentApps("", refreshEpoch, enabled);
+  // `nonce`: a caller's own "look again" (the strip's + menu, each time it
+  // opens) — a sidebar row's open in this same document sends no event here.
+  const { entries } = useCurrentApps("", refreshEpoch + nonce, enabled);
   useEffect(() => {
     if (!enabled) return;
     const refetch = () => setRefreshEpoch((n) => n + 1);

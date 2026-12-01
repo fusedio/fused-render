@@ -185,7 +185,7 @@ describe("PlaceGitDoor", () => {
     act(() => r.unmount());
   });
 
-  test("it says the rail door's sentence and wears its dot (D1550)", async () => {
+  test("it says the rail door's sentence and wears its dot (D1551)", async () => {
     gate["/g/repo"] = true;
     rail["/g/repo"] = repo({ upstream: { ahead: 2, behind: 0 } });
     const r = await mount({ kind: "folder", dir: "/g/repo" });

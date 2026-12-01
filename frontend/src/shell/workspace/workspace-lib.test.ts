@@ -217,7 +217,7 @@ describe("a tab moving by itself (WS-46)", () => {
     // A listing tab beside the Git tab is on the folder; Git is not.
     expect(tabAlreadyOn(["/home", git, FOLDER, FILE], 3, FOLDER)).toBe(2);
   });
-  test("Git: a tab landing across its own Git view on another tab's page is a move (D1550)", () => {
+  test("Git: a tab landing across its own Git view on another tab's page is a move (D1551)", () => {
     const git = FOLDER + "?_mode=git";
     // Back inside the listing tab onto Git while another tab shows Git.
     expect(tabAlreadyOn(["/home", git, FOLDER], 2, git)).toBe(1);
@@ -891,7 +891,7 @@ describe("a tab's kind once its page has said where it stands", () => {
     expect(tabKindOf("/apps/Users/me/app", { kind: "folder", dir: "/Users/me/app" })).toBe("app");
     expect(tabKindOf("/ai-models", { kind: "folder", dir: "/x" })).toBe("models");
   });
-  test("a Git view wears Git, read off its live URL (D1550)", () => {
+  test("a Git view wears Git, read off its live URL (D1551)", () => {
     const place = { kind: "folder" as const, dir: "/Users/me/repo" };
     expect(tabKindOf("/explorer/view/Users/me/repo?_mode=git", place)).toBe("git");
     expect(tabKindOf("/explorer/view/Users/me/repo?sort=a&_mode=%67it", place)).toBe("git");

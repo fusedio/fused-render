@@ -1,4 +1,4 @@
-// A tab's URL says what it shows (SPEC §56 WS-25; D1550): a mode switch in a
+// A tab's URL says what it shows (SPEC §56 WS-25; D1551): a mode switch in a
 // tab frame drops the `view` the mode left, and a settled view drops a
 // `_mode` it does not offer and a `view` its mode reads none of.
 import { describe, expect, test } from "bun:test";

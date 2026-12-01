@@ -13460,7 +13460,7 @@ nothing here exists and nothing changes.
   page's own (an app's) when it sets one, else its kind's (folder, file, app,
   canvas, AI Models, Community, settings; the left sidebar's drawing where it
   has one; a Git view, `_mode=git`, the Git glyph — even over an app's own
-  icon — read off the tab's live URL, so a switch in place swaps it, D1550) —
+  icon — read off the tab's live URL, so a switch in place swaps it, D1551) —
   its title without the brand suffix, and a close whose seat is
   always there and whose glyph shows on hover and on the active tab, so a tab
   never changes width under the pointer. A tab is 120–220px wide; past that
@@ -13619,9 +13619,9 @@ nothing here exists and nothing changes.
   its Git tab, nor the Git button its listing tab; every other `_mode` is the
   same page as the default, as before. A tab switching its own mode across
   its Git view onto a page another tab shows does not switch: that tab is
-  shown (WS-46, D1550). App Doctor's "Open in git" switches the view to Git
+  shown (WS-46, D1551). App Doctor's "Open in git" switches the view to Git
   only once its Git entry is there and settled; until then it navigates to
-  the repo's Git view. THE TAB'S URL SAYS WHAT IT SHOWS (D1550): once every
+  the repo's Git view. THE TAB'S URL SAYS WHAT IT SHOWS (D1551): once every
   gate it waits on has answered, a `_mode` the page does not offer (an
   unknown one; Git once its gate said no) leaves the tab's URL by a replace,
   in the same paint as the fallback to the default mode — while a gate is
@@ -13802,7 +13802,7 @@ nothing here exists and nothing changes.
   In the panel's chat head, right after the place tag, an icon-only Git
   button (the head's icon button at the pill's height) stands
   while the place's folder (a folder's own, a file's parent; none for a
-  canvas) is in a repository — none while that is asked. Read only (D1550):
+  canvas) is in a repository — none while that is asked. Read only (D1551):
   from the rail Git door's own read (made once the gate said yes, for the
   counts alone, re-read as the door re-reads) and never a remote check, it
   wears one dot at its glyph's top-right in the door's hues — the push dot
@@ -13817,8 +13817,50 @@ nothing here exists and nothing changes.
   only, "New tab (⌘T)"); while the strip overflows it stays at the bar's
   right end beside the ›, never scrolled away. A click, or ⌘T with the
   keyboard anywhere in the window (the host or any of its frames), opens a
-  new tab at the end and shows it — a history entry like any open, never
-  matched to an open tab, so several may stand at once. Its page is
+  MENU under the + (owner, 2026-12-01; D1550), not a tab. Top to bottom:
+  Search, the sidebar's Search row, only where the process has the
+  launcher panel: it shows that panel, and the row's right end wears the
+  panel's shortcut as Preferences has it bound (⌥Space). With no launcher
+  (a browser) there is no Search row; the `/new-tab` page is never its
+  stand-in (owner: "the new tab thing is gone"). Then
+  Home, AI Models and Community (plain rows, the sidebar's own doors and
+  icons); a hairline; Canvases (only where the Canvases section is on),
+  Projects, Favourites, Recent files, each an icon, its name and a ›, with
+  a submenu behind it; a hairline; Settings, whose submenu is the sidebar's
+  own Settings menu, entry for entry and from the same list
+  (`shell/settings-menu`): Templates, Canvases (where the section is on),
+  Skills, Claude Code, Integrations, Preferences, a hairline, and Help with
+  its flyout (Setup wizard, the tours). A settings page opens in a tab like
+  any pick; a tour runs in place and the wizard takes the window, as from
+  the sidebar. A
+  submenu is the kind's "+" row where it has one (Canvases: "New canvas",
+  the Canvases page; Projects: "New app", the sidebar's composer in the
+  window's modal), a hairline, then every row of the kind in the page's
+  order below — icon, name, its place as a pill — uncapped, scrolling past
+  420px. A kind with nothing behind it keeps its place, dimmed. A pick opens
+  in a NEW TAB by the open rules (a page already in a tab is switched to,
+  so Home is always the Home tab);
+  a project or canvas is stamped opened and a favourite is armed, as the
+  sidebar's rows do. Every opening reads the recents and the desk again.
+  Moving down the kinds reads as ONE list that shifts and changes its rows
+  (owner, 2026-12-01): no list fades or zooms, and the one being left stays
+  on screen until the next stands (it goes at once then, and with the menu),
+  so there is never a moment with no list or with two. The
+  menu is the app's menu surface with the menu keys (arrows, → into a
+  submenu, Enter, Esc, type-ahead); a second click on the +, Esc, a press
+  outside or on a tab's frame closes it; the + stays lit while it is up.
+  ⌘T opens it with the keyboard on it. When it closes the keyboard goes:
+  after a page was picked, to the tab that pick shows (a new tab, the one
+  switched to, or the one already on screen); after a pick that takes the
+  keyboard itself (New app, a tour, the launcher), nowhere; closed by the
+  window losing focus, nowhere (the reader put the keys where they are);
+  closed by a press outside it, to the tab on screen (the menu's backdrop
+  takes a press on the page, so the page never hears it); with nothing
+  picked otherwise (Esc, the +'s second click), to the frame ⌘T was pressed
+  in, else the +. A submenu closed by itself (←) hands
+  the keys back to its row. The `/new-tab` page below is no
+  longer opened by the + or ⌘T; it still answers its address (an old strip,
+  Back into one). Its page is
   `/new-tab` ("New tab", the search icon): the Home card's file search, its
   box focused, Home's top padding above it. With the box empty, one centred
   column under it: SECTIONS BY KIND, each laid out as the sidebar lists a

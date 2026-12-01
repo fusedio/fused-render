@@ -1,4 +1,4 @@
-// A TAB'S URL SAYS WHAT IT SHOWS (SPEC §56 WS-25; D1550): the explorer view's
+// A TAB'S URL SAYS WHAT IT SHOWS (SPEC §56 WS-25; D1551): the explorer view's
 // `_mode` and `view` in a workspace tab frame, kept to what the page shows.
 // Pure and DOM-free: Preview applies it, and the host's workspace-lib reads
 // the same `view` rule when it switches another tab's mode.

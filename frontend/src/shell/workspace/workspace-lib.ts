@@ -19,8 +19,9 @@ import type { WorkbenchEnv } from "@apps/canvases/api";
 import { VIEW_PARAM, VIEW_PARAM_MODES } from "@apps/explorer/lib/frame-mode-url";
 
 export const HOME_URL = "/home";
-/** A NEW TAB's page (SPEC §56 WS-44): the search a tab opened by the strip's
- *  + (or ⌘T) shows until something is picked in it. */
+/** A NEW TAB's page (SPEC §56 WS-44): a search, until something is picked in
+ *  it. The strip's + and ⌘T open a menu now (NewTabMenu); the page answers
+ *  only its own address. */
 export const NEW_TAB_URL = "/new-tab";
 export const TABS_PARAM = "_tabs";
 export const RIGHT_PARAM = "_right";
@@ -298,7 +299,7 @@ function withModeOf(url: string, mode: string, shown: string): string {
 
 /**
  * A TAB SWITCHING ITS OWN MODE ONTO A PAGE ANOTHER TAB SHOWS (SPEC §56 WS-46;
- * D1550): asked BEFORE the switch, so the asking tab never flashes the other
+ * D1551): asked BEFORE the switch, so the asking tab never flashes the other
  * mode. `url` is where the switch would put tab `self` (its URL after the
  * switch); `defaultMode` the mode an absent `_mode` means there. Null: the
  * switch happens in place — no other tab is on that page (only a switch
@@ -589,7 +590,7 @@ export function tabKindOf(url: string, place: RailPlace | null | undefined): Tab
 
 /** The page's own icon a tab of `kind` wears, or null for its kind's glyph:
  *  a Git view wears the Git glyph even where its folder is an app with an
- *  icon of its own (D1550). */
+ *  icon of its own (D1551). */
 export function tabIconOf(kind: TabKind, icon: string | null): string | null {
   return kind === "git" ? null : icon;
 }

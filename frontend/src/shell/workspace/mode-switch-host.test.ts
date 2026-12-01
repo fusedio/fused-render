@@ -1,5 +1,5 @@
 // A tab's mode switch onto another tab's page, the host's half (SPEC §56
-// WS-46; D1550), against stub frames: the other tab is shown; when it must
+// WS-46; D1551), against stub frames: the other tab is shown; when it must
 // change mode its PAGE is asked (and switches by its own path, its edits
 // flushed first); only a frame with no page to ask is loaded on the mode.
 import { installDomShim } from "@platform/lib/testDomShim";

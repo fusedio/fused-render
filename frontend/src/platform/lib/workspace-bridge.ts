@@ -105,8 +105,8 @@ export interface WorkspaceHostApi {
    *  `terminalDockStore`; plain data only). */
   canRunInTerminal?(): boolean;
   openTerminal?(req: { cwd?: string; command?: string; execute?: boolean }): void;
-  /** A NEW TAB (WS-44): the strip's +, ⌘T. Opened at the end and shown.
-   *  True when one opened (false: no host layout is mounted — the setup
+  /** A NEW TAB (WS-44): the strip's +, ⌘T — the + menu of kinds opens.
+   *  True when it did (false: no host layout is mounted — the setup
    *  wizard owns the window — so ⌘T falls through). */
   newTab?(): boolean;
   /** Every open tab but `from`'s own, in strip order. */
@@ -273,7 +273,7 @@ export function installWorkspaceFrameSink(onboardingPath: string): void {
   });
 }
 
-/** ⌘T OPENS A NEW TAB (WS-44) wherever the keyboard is in a workspace — the
+/** ⌘T OPENS THE NEW TAB MENU (WS-44) wherever the keyboard is in a workspace — the
  *  host's own chrome or any of its frames, each its own document, so each
  *  listens for itself (main.tsx, once, after the host is booted). Capture,
  *  so a page's own key handling cannot swallow it. Nothing outside a
@@ -284,7 +284,7 @@ export function installWorkspaceNewTabKey(): void {
     "keydown",
     (e) => {
       if (e.isComposing || e.repeat || e.shiftKey || e.altKey || !isMod(e) || e.key.toLowerCase() !== "t") return;
-      // Taken only when a tab opened: with no host layout mounted (the setup
+      // Taken only when the menu opened: with no host layout mounted (the setup
       // wizard owns the window) the chord falls through untouched.
       if (workspaceHost()?.newTab?.() !== true) return;
       e.preventDefault();

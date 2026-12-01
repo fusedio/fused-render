@@ -1139,7 +1139,7 @@
   height: 14px;
 }
 /* …wearing the rail Git door's one status dot (git-dock-lib `gitDoorDot`,
-   the `.sidebar-rail-dot is-*` hues; D1550), sized to the head: 5px with the
+   the `.sidebar-rail-dot is-*` hues; D1551), sized to the head: 5px with the
    same 1px ring, on the 14px glyph's top-right corner and inside the 20px
    button, so nothing clips it and the row keeps its height. */
 .task-head-place > .place-git-door {
