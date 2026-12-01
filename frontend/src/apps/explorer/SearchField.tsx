@@ -262,13 +262,11 @@ export function SearchField({
   const HINT_SHORT = "Search, or type a path or pattern";
   const HINT_WIDE_PX = 340; // roughly what HINT_LONG needs at 13px not to clip
   const searchBoxRef = useWidthThresholdRef(HINT_WIDE_PX, setBoxWide);
-  // TABS MODE (a workspace tab frame) drops the `⌘L` hint from the Search
-  // button — from its key-cap and from its accessible name alike. The word
-  // stays, and ⌘L itself still works (Breadcrumb.tsx).
+  // TABS MODE (a workspace tab frame): the leading glyph is the box's one
+  // search control, and the trailing Search button is not drawn at all (below)
+  // — which also takes its reservation off the crumbs, so the path gets that
+  // width. ⌘L itself still works (Breadcrumb.tsx).
   const tabsMode = searchInWsFrame();
-  const searchButtonLabel = tabsMode
-    ? "Search this folder"
-    : `Search this folder (${isMac ? "⌘L" : "Ctrl L"})`;
 
   // THE OMNIBOX-OVERLAP-DEFECT FOLLOW-UP (running-screen review, 2026-09-13):
   // the crumbs strip's reservation against the trailing "Search ⌘L" button
@@ -629,7 +627,8 @@ export function SearchField({
       >
         {/* TABS MODE: the leading glyph is the way INTO search — a magnifier
             button in the folder glyph's place, opening the box empty (the
-            Search button's own call, below). The rest of the box keeps its
+            call the Search button makes outside a frame, below; in a frame
+            it is the only search control). The rest of the box keeps its
             click-to-edit-path: this is a button, so the bar's click-to-edit
             (Breadcrumb.tsx, BAR_EDIT_EXCLUDE) never reads it as dead space.
             Mouse-down is swallowed so an open box keeps its focus instead of
@@ -1056,7 +1055,10 @@ export function SearchField({
             double up with it (both firing over the same point). The
             accessible name stays on `aria-label` below; the hint is a
             sighted-hover affordance only, read by nothing else. */}
-        {!pinnedOpen && !hasClear && (
+        {/* Not in TABS MODE: the leading glyph is the search button there.
+            With no button to measure, the reservation reads `null` and
+            `--pin-right-hint` stays unset — the crumbs keep the width. */}
+        {!tabsMode && !pinnedOpen && !hasClear && (
           <button
             ref={shortcutHintButtonRef}
             type="button"
@@ -1066,13 +1068,13 @@ export function SearchField({
             // the collapsed (icon-only) form this is the ONLY place it
             // still appears at all, so it is load-bearing there, not just
             // a duplicate of visible text.
-            aria-label={searchButtonLabel}
+            aria-label={`Search this folder (${isMac ? "⌘L" : "Ctrl L"})`}
             onClick={() => requestSearchFocus("")}
           >
             {boxWide ? (
               <>
                 {"Search"}
-                {!tabsMode && <kbd>{isMac ? "⌘L" : "Ctrl L"}</kbd>}
+                <kbd>{isMac ? "⌘L" : "Ctrl L"}</kbd>
               </>
             ) : (
               <SearchGlyph />

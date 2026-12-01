@@ -1,8 +1,10 @@
 // The path box in TABS MODE (a workspace tab frame — search-frame.ts): its
-// leading glyph is a magnifier BUTTON that opens search empty, and the Search
-// button keeps its word but drops the `⌘L` hint. Outside a frame both are
-// exactly what they were: an aria-hidden folder/magnifier readout, and
-// "Search" + <kbd>.
+// leading glyph is a magnifier BUTTON that opens search empty, and the
+// trailing Search button is not drawn at all (nor its crumbs reservation).
+// Outside a frame both are exactly what they were: an aria-hidden
+// folder/magnifier readout, and "Search" + <kbd>. Also the `folder` form of
+// FileSearchField (a folder's Git view in a frame) and the predicate that
+// mounts it.
 //
 // Same harness as search-button-empty-open.render.test.tsx (FileSearchField
 // as the concrete host, a pending config fetch, inert input methods). The box
@@ -12,10 +14,10 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { createElement } from "react";
 import { Clock, Deferred } from "@apps/explorer/listing/hook-harness";
-import { resetFolderChrome } from "@apps/explorer/listing/folder-chrome";
+import { folderChromeClaimed, resetFolderChrome } from "@apps/explorer/listing/folder-chrome";
 import { resetSearchSlot } from "@apps/explorer/search-slot";
 import { resetHome } from "@apps/explorer/listing/home-path";
-import { setSearchInWsFrameForTest } from "@apps/explorer/listing/search-frame";
+import { folderViewWearsBox, setSearchInWsFrameForTest } from "@apps/explorer/listing/search-frame";
 
 const realFetch = globalThis.fetch;
 const realRO = (globalThis as Record<string, unknown>).ResizeObserver;
@@ -67,11 +69,11 @@ afterEach(() => {
   resetHome();
 });
 
-function mount(inFrame: boolean): ReactTestRenderer {
+function mount(inFrame: boolean, folder = false): ReactTestRenderer {
   setSearchInWsFrameForTest(inFrame);
   let renderer!: ReactTestRenderer;
   act(() => {
-    renderer = create(createElement(FileSearchField, { active: true, fsPath: "/home/user/Documents" }), {
+    renderer = create(createElement(FileSearchField, { active: true, fsPath: "/home/user/Documents", folder }), {
       createNodeMock: (element) => {
         if (element.type === "input") return { focus: () => {}, select: () => {}, blur: () => {} };
         const cls = String((element.props as Record<string, unknown>).className ?? "");
@@ -142,11 +144,36 @@ describe("in a workspace frame (tabs mode)", () => {
     expect(input(r).props.value).toBe("abc");
   });
 
-  test("the Search button keeps its word and drops the ⌘L hint", () => {
+  test("there is no Search button, in either form, and no reservation for one", () => {
     const r = mount(true);
-    const b = searchButton(r);
-    expect(kbds(b).length).toBe(0);
-    expect(b.children).toContain("Search");
-    expect(b.props["aria-label"]).toBe("Search this folder");
+    expect(searchButton(r)).toBeUndefined();
+    expect(r.root.findAll((n) => String(n.props.className ?? "").includes("listing-search-shortcut-hint"))).toEqual([]);
+    const box = r.root.findAll((n) => typeof n.type === "string" && String(n.props.className ?? "").startsWith("listing-search-box"))[0];
+    expect(box.props.style).toBeUndefined();
+    // The leading glyph is the one search control.
+    expect(r.root.findAll((n) => n.type === "button" && n.props["aria-label"] === "Search this folder").length).toBe(1);
+  });
+});
+
+describe("a folder's Git view in a frame wears the box", () => {
+  test("only in a frame, only off the listing, only for the bar's owner, never remote", () => {
+    const base = { inFrame: true, isDir: true, mode: "git", ownsBar: true, remote: false };
+    expect(folderViewWearsBox(base)).toBe(true);
+    expect(folderViewWearsBox({ ...base, inFrame: false })).toBe(false);
+    expect(folderViewWearsBox({ ...base, mode: "_listing" })).toBe(false);
+    expect(folderViewWearsBox({ ...base, isDir: false })).toBe(false);
+    expect(folderViewWearsBox({ ...base, ownsBar: false })).toBe(false);
+    expect(folderViewWearsBox({ ...base, remote: true })).toBe(false);
+  });
+
+  test("the folder form claims the bar while mounted, with the frame box", () => {
+    expect(folderChromeClaimed()).toBe(false);
+    const r = mount(true, true);
+    expect(folderChromeClaimed()).toBe(true);
+    expect(lead(r).type).toBe("button");
+    expect(searchButton(r)).toBeUndefined();
+    act(() => r.unmount());
+    mounted.pop();
+    expect(folderChromeClaimed()).toBe(false);
   });
 });

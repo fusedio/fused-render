@@ -14,7 +14,17 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
-import { ModeMenu, splitModeEntries, type ModeMenuEntry } from "./BarMenu";
+import {
+  beginPromotion,
+  ModeMenu,
+  modeSeatWords,
+  NO_PROMOTION,
+  promoteMode,
+  settlePromotion,
+  splitModeEntries,
+  type ModeMenuEntry,
+  type ModePromotion,
+} from "./BarMenu";
 
 const icon = (n: string) => createElement("svg", { "data-i": n });
 const FOUR: ModeMenuEntry[] = [
@@ -91,6 +101,106 @@ describe("splitModeEntries", () => {
     expect(modes(s.segments)).toEqual(["code", "raw"]);
     expect(modes(s.more)).toEqual(["reader", "graph", "map"]);
   });
+  test("a promoted mode takes seat 2; More keeps list order", () => {
+    const five = [...FOUR, { mode: "map", icon: icon("map") }];
+    const s = splitModeEntries(five, "graph");
+    expect(modes(s.segments)).toEqual(["code", "graph"]);
+    expect(modes(s.more)).toEqual(["raw", "reader", "map"]);
+  });
+  test("promotion never moves seat 1, and an unknown name is ignored", () => {
+    expect(modes(splitModeEntries(FOUR, "code").segments)).toEqual(["code", "raw"]);
+    expect(modes(splitModeEntries(FOUR, "gone").segments)).toEqual(["code", "raw"]);
+    expect(modes(splitModeEntries(FOUR.slice(0, 3), "reader").segments)).toEqual(["code", "raw", "reader"]);
+  });
+});
+
+describe("promoteMode", () => {
+  const FIVE: ModeMenuEntry[] = [...FOUR, { mode: "map", icon: icon("map") }];
+  const seats = (promoted: string | null) => splitModeEntries(FIVE, promoted).segments.map((e) => e.mode);
+  test("canonical until something behind More is chosen", () => {
+    expect(promoteMode(FIVE, null, "code")).toBeNull();
+    expect(promoteMode(FIVE, null, "raw")).toBeNull();
+    expect(seats(null)).toEqual(["code", "raw"]);
+  });
+  test("a pick from More takes seat 2; the mode there goes back into More", () => {
+    const p = promoteMode(FIVE, null, "graph");
+    expect(p).toBe("graph");
+    expect(seats(p)).toEqual(["code", "graph"]);
+    expect(splitModeEntries(FIVE, p).more.map((e) => e.mode)).toEqual(["raw", "reader", "map"]);
+  });
+  test("another pick from More replaces it", () => {
+    expect(seats(promoteMode(FIVE, "graph", "map"))).toEqual(["code", "map"]);
+    expect(seats(promoteMode(FIVE, "graph", "raw"))).toEqual(["code", "raw"]);
+  });
+  test("switching to seat 1 keeps the promotion, and back is one click", () => {
+    expect(promoteMode(FIVE, "graph", "code")).toBe("graph");
+    expect(promoteMode(FIVE, "graph", "graph")).toBe("graph");
+  });
+  test("three modes: nothing to promote", () => {
+    expect(promoteMode(FIVE.slice(0, 3), null, "reader")).toBeNull();
+  });
+});
+
+describe("a pick from More, in flight", () => {
+  const FIVE: ModeMenuEntry[] = [
+    { mode: "code", icon: icon("code") },
+    { mode: "raw", icon: icon("raw") },
+    { mode: "reader", icon: icon("reader"), pending: true },
+    { mode: "graph", icon: icon("graph") },
+    { mode: "map", icon: icon("map") },
+  ];
+  // Graph promoted and active; the reader picks Map from More.
+  const start: ModePromotion = settlePromotion(FIVE, NO_PROMOTION, "graph", null);
+  const picked = beginPromotion(FIVE, start, "map");
+
+  test("takes seat 2 at once and holds it while switching, the old active mode behind More", () => {
+    expect(start.mode).toBe("graph");
+    expect(picked.mode).toBe("map");
+    const during = settlePromotion(FIVE, picked, "graph", "map");
+    expect(during.mode).toBe("map");
+    expect(splitModeEntries(FIVE, during.mode).segments.map((e) => e.mode)).toEqual(["code", "map"]);
+  });
+
+  test("the switch lands: it stays", () => {
+    const landed = settlePromotion(FIVE, settlePromotion(FIVE, picked, "graph", "map"), "map", null);
+    expect(landed).toEqual({ mode: "map", pick: null, before: null });
+  });
+
+  test("the switch never lands: seat 2 goes back to the active mode", () => {
+    const refused = settlePromotion(FIVE, picked, "graph", null);
+    expect(refused.mode).toBe("graph");
+    // From seat 1, a refused pick gives back what it displaced.
+    const fromSeat1 = beginPromotion(FIVE, { mode: "graph", pick: null, before: null }, "map");
+    expect(settlePromotion(FIVE, fromSeat1, "code", null).mode).toBe("graph");
+  });
+
+  test("a promoted mode that leaves the list is forgotten, and does not come back with it", () => {
+    const gone = settlePromotion(FIVE.filter((e) => e.mode !== "graph"), start, "code", null);
+    expect(gone.mode).toBeNull();
+    expect(settlePromotion(FIVE, gone, "code", null).mode).toBeNull();
+  });
+
+  test("a pick of a standing mode changes nothing", () => {
+    expect(beginPromotion(FIVE, start, "code")).toBe(start);
+  });
+
+  test("a pending or unavailable row behind More promotes nothing", () => {
+    expect(beginPromotion(FIVE, start, "reader")).toBe(start);
+    const off = FIVE.map((e) => (e.mode === "map" ? { ...e, disabledReason: "No" } : e));
+    expect(beginPromotion(off, start, "map")).toBe(start);
+  });
+});
+
+describe("modeSeatWords", () => {
+  test("up to three modes: each seat its own word; compact any of them", () => {
+    expect(modeSeatWords(FOUR.slice(0, 2))).toEqual({ seats: [["Code"], ["Raw"]], compact: ["Code", "Raw"] });
+  });
+  test("four or more: seat 2 may wear any but the first", () => {
+    expect(modeSeatWords(FOUR)).toEqual({
+      seats: [["Code"], ["Raw", "Reader", "Graph"]],
+      compact: ["Code", "Raw", "Reader", "Graph"],
+    });
+  });
 });
 
 // ---- the three views, over a fake bar ---------------------------------------
@@ -150,11 +260,17 @@ function fakeBar() {
   };
 }
 
-function mountTabs(entries: ModeMenuEntry[], active: string, onSelect: (m: string) => void = () => {}, busy?: string) {
+function mountTabs(
+  entries: ModeMenuEntry[],
+  active: string,
+  onSelect: (m: string) => void = () => {},
+  busy?: string,
+  page?: string,
+) {
   barW = 1000;
   let r!: ReactTestRenderer;
   act(() => {
-    r = create(createElement(ModeMenu, { entries, active, busy, onSelect, tabs: true }), {
+    r = create(createElement(ModeMenu, { entries, active, busy, onSelect, tabs: true, page }), {
       createNodeMock: (el) => {
         const props = el.props as Record<string, unknown>;
         if (props.className === "mode-menu") {
@@ -173,8 +289,11 @@ function mountTabs(entries: ModeMenuEntry[], active: string, onSelect: (m: strin
 const buttons = (r: ReactTestRenderer) => r.root.findAll((n) => n.type === "button");
 const radios = (r: ReactTestRenderer) => buttons(r).filter((b) => b.props.role === "radio");
 const more = (r: ReactTestRenderer) => buttons(r).find((b) => b.props["aria-haspopup"] === "menu");
+// What shows: the hidden candidate names that size a word slot are skipped.
 const text = (n: ReactTestInstance): string =>
-  n.children.map((c) => (typeof c === "string" ? c : text(c))).join("");
+  n.children
+    .map((c) => (typeof c === "string" ? c : c.props["aria-hidden"] === "true" ? "" : text(c)))
+    .join("");
 
 describe("tabs mode picks the widest view the path leaves room for", () => {
   test("roomy: every segment worded, then More", () => {
@@ -182,7 +301,8 @@ describe("tabs mode picks the widest view the path leaves room for", () => {
     const r = mountTabs(FOUR, "code");
     expect(radios(r).map(text)).toEqual(["Code", "Raw"]);
     expect(radios(r).map((b) => b.props["aria-checked"])).toEqual([true, false]);
-    expect(text(more(r)!)).toBe("More");
+    expect(text(more(r)!)).toBe("2 more");
+    expect(more(r)!.props["aria-label"]).toBe("2 more views");
     expect(more(r)!.props.className).not.toContain("active");
     r.unmount();
   });
@@ -193,7 +313,8 @@ describe("tabs mode picks the widest view the path leaves room for", () => {
     expect(radios(r).map(text)).toEqual(["Code", ""]);
     expect(radios(r)[1].props["aria-label"]).toBe("Raw");
     expect(text(more(r)!)).toBe("");
-    expect(more(r)!.props["aria-label"]).toBe("More views");
+    expect(more(r)!.props["aria-label"]).toBe("2 more views");
+    expect(more(r)!.props.title).toBe("2 more views");
     r.unmount();
   });
 
@@ -212,12 +333,13 @@ describe("tabs mode picks the widest view the path leaves room for", () => {
     r.unmount();
   });
 
-  test("the active mode behind More lights no segment and not More either", () => {
+  test("the active mode behind More on load is promoted to seat 2; More is never lit", () => {
     room = ROOMY_W - ROOT_W + 20;
     const r = mountTabs(FOUR, "graph");
-    expect(radios(r).map((b) => b.props["aria-checked"])).toEqual([false, false]);
-    expect(radios(r).some((b) => String(b.props.className).includes("active"))).toBe(false);
+    expect(radios(r).map(text)).toEqual(["Code", "Graph"]);
+    expect(radios(r).map((b) => b.props["aria-checked"])).toEqual([false, true]);
     expect(more(r)!.props.className).not.toContain("active");
+    expect(text(more(r)!)).toBe("2 more");
     r.unmount();
   });
 
@@ -261,12 +383,16 @@ describe("tabs mode: radio keys, a hidden tab, More's slot", () => {
     const r = mountTabs(FOUR.slice(0, 3).map((e) => ({ ...e, pending: false, disabledReason: undefined })), "raw");
     expect(radios(r).map((b) => b.props.tabIndex)).toEqual([-1, 0, -1]);
     r.unmount();
-    // The active mode behind More: the first pressable segment (Raw is pending).
+    // The active mode arriving behind More stands promoted, and is the stop.
     const behind = mountTabs(FOUR, "graph");
-    expect(radios(behind).map((b) => b.props.tabIndex)).toEqual([0, -1]);
-    // More stays a plain tab stop after the group.
-    expect(more(behind)!.props.tabIndex).toBeUndefined();
+    expect(radios(behind).map((b) => b.props.tabIndex)).toEqual([-1, 0]);
+    // Nothing active: the first pressable segment.
     behind.unmount();
+    const none = mountTabs(FOUR, "zzz");
+    expect(radios(none).map((b) => b.props.tabIndex)).toEqual([0, -1]);
+    // More stays a plain tab stop after the group.
+    expect(more(none)!.props.tabIndex).toBeUndefined();
+    none.unmount();
   });
 
   test("the arrows walk the pressable segments round the ring; Home/End jump; focus only", () => {
@@ -311,7 +437,7 @@ describe("tabs mode: radio keys, a hidden tab, More's slot", () => {
     room = -500;
     act(() => r.update(createElement(ModeMenu, { entries: FOUR, active: "raw", onSelect: () => {}, tabs: true })));
     expect(radios(r).length).toBe(2);
-    expect(text(more(r)!)).toBe("More");
+    expect(text(more(r)!)).toBe("2 more");
     r.unmount();
   });
 
@@ -325,5 +451,122 @@ describe("tabs mode: radio keys, a hidden tab, More's slot", () => {
     // The button's, plus one in each ghost strip.
     expect(ghostSlots.length).toBe(3);
     r.unmount();
+  });
+});
+
+describe("tabs mode: the arrangement follows the page's picks", () => {
+  const FIVE: ModeMenuEntry[] = [
+    { mode: "code", icon: icon("code") },
+    { mode: "raw", icon: icon("raw") },
+    { mode: "reader", icon: icon("reader") },
+    { mode: "graph", icon: icon("graph") },
+    { mode: "map", icon: icon("map") },
+  ];
+  const props = (active: string, page: string) => ({ entries: FIVE, active, onSelect: () => {}, tabs: true, page });
+  const seated = (r: ReactTestRenderer) => radios(r).map(text);
+
+  test("promoted on arrival, kept through seat 1, replaced by the next, reset by a new page", () => {
+    room = ROOMY_W - ROOT_W + 20;
+    const r = mountTabs(FIVE, "graph", () => {}, undefined, "/a");
+    expect(seated(r)).toEqual(["Code", "Graph"]);
+    // Back to seat 1: Graph keeps seat 2.
+    act(() => r.update(createElement(ModeMenu, props("code", "/a"))));
+    expect(seated(r)).toEqual(["Code", "Graph"]);
+    // Another mode from More takes it.
+    act(() => r.update(createElement(ModeMenu, props("map", "/a"))));
+    expect(seated(r)).toEqual(["Code", "Map"]);
+    // Another page starts from list order.
+    act(() => r.update(createElement(ModeMenu, props("code", "/b"))));
+    expect(seated(r)).toEqual(["Code", "Raw"]);
+    r.unmount();
+  });
+
+  test("a segment click on the promoted mode just selects it", () => {
+    room = ROOMY_W - ROOT_W + 20;
+    const picked: string[] = [];
+    const r = mountTabs(FIVE, "graph", (m) => picked.push(m), undefined, "/c");
+    act(() => r.update(createElement(ModeMenu, { ...props("code", "/c"), onSelect: (m: string) => picked.push(m) })));
+    act(() => radios(r)[1].props.onClick());
+    expect(picked).toEqual(["graph"]);
+    expect(seated(r)).toEqual(["Code", "Graph"]);
+    r.unmount();
+  });
+});
+
+describe("tabs mode: the active mode never changes the control's shape", () => {
+  const TWO: ModeMenuEntry[] = [
+    { mode: "_listing", icon: icon("l") },
+    { mode: "git", icon: icon("g") },
+  ];
+  // The hidden candidate names inside a segment's word slot.
+  const candidates = (b: ReactTestInstance) =>
+    b.findAll((n) => n.props.className === "mode-menu-label-ghost").map((n) => n.children.join(""));
+
+  test("compact: the worded segment is sized by every seated name, whichever is active", () => {
+    room = COMPACT_W - ROOT_W + 20;
+    const r = mountTabs(TWO, "_listing");
+    expect(candidates(radios(r)[0])).toEqual(["Listing", "Git"]);
+    act(() => r.update(createElement(ModeMenu, { entries: TWO, active: "git", onSelect: () => {}, tabs: true })));
+    expect(candidates(radios(r)[1])).toEqual(["Listing", "Git"]);
+    r.unmount();
+  });
+
+  test("roomy with four or more: seat 2 is sized by all it may hold", () => {
+    room = ROOMY_W - ROOT_W + 20;
+    const r = mountTabs(FOUR, "code");
+    expect(candidates(radios(r)[0])).toEqual(["Code"]);
+    expect(candidates(radios(r)[1])).toEqual(["Raw", "Reader", "Graph"]);
+    r.unmount();
+  });
+
+  test("the ghosts measure the worst case: no segment is tied to the active mode", () => {
+    room = ROOMY_W - ROOT_W + 20;
+    const r = mountTabs(FOUR, "code");
+    const ghost = (view: string) => r.root.find((n) => n.props["data-view"] === view);
+    expect(candidates(ghost("roomy"))).toEqual(["Code", "Raw", "Reader", "Graph"]);
+    expect(candidates(ghost("compact"))).toEqual(["Code", "Raw", "Reader", "Graph"]);
+    expect(text(ghost("roomy"))).toBe("2 more");
+    r.unmount();
+  });
+
+  test("a switch inside the hysteresis band keeps the view (Listing ↔ Git)", () => {
+    // Compact fits, with less than the step-up margin to spare: reached from
+    // the roomy side, it must hold through every switch.
+    room = ROOMY_W - ROOT_W + 20;
+    const r = mountTabs(TWO, "_listing", () => {}, undefined, "/band");
+    // Narrower now: roomy no longer fits, compact fits by 4 (the fake control
+    // reports ROOT_W whatever it shows).
+    room = COMPACT_W - ROOT_W + 4;
+    act(() => r.update(createElement(ModeMenu, { entries: TWO, active: "git", onSelect: () => {}, tabs: true, page: "/band" })));
+    expect(radios(r).map(text)).toEqual(["", "Git"]);
+    act(() => r.update(createElement(ModeMenu, { entries: TWO, active: "_listing", onSelect: () => {}, tabs: true, page: "/band" })));
+    expect(radios(r).map(text)).toEqual(["Listing", ""]);
+    r.unmount();
+  });
+
+  test("a tight path is the dropdown in both views", () => {
+    room = COMPACT_W - ROOT_W - 1;
+    const r = mountTabs(TWO, "_listing");
+    expect(radios(r)).toEqual([]);
+    act(() => r.update(createElement(ModeMenu, { entries: TWO, active: "git", onSelect: () => {}, tabs: true })));
+    expect(radios(r)).toEqual([]);
+    expect(buttons(r).map((b) => b.props.className)).toEqual(["bar-ctl bar-ctl-bordered mode-menu-btn"]);
+    r.unmount();
+  });
+
+  test("remounted on the same page it comes back in the view it wore; another page starts at the dropdown", () => {
+    room = COMPACT_W - ROOT_W + 20;
+    const first = mountTabs(TWO, "_listing", () => {}, undefined, "/held");
+    expect(radios(first).length).toBe(2);
+    first.unmount();
+    // Compact fits now, but by less than the margin a step up from the
+    // dropdown would need.
+    room = COMPACT_W - ROOT_W + 4;
+    const again = mountTabs(TWO, "git", () => {}, undefined, "/held");
+    expect(radios(again).map(text)).toEqual(["", "Git"]);
+    again.unmount();
+    const other = mountTabs(TWO, "git", () => {}, undefined, "/elsewhere");
+    expect(radios(other)).toEqual([]);
+    other.unmount();
   });
 });

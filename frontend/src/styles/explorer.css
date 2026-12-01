@@ -415,6 +415,16 @@
   gap: 8px;
 }
 
+/* TABS MODE (Listing.tsx): a folder listing's `⋮`, portaled into the actions
+   slot beside Preview's mode control. Two portals share the slot and their
+   DOM order is whichever mounted first, so the order is set here — last, as
+   on a file page. Rendered only inside a workspace tab frame. */
+.crumb-actions-last {
+  order: 1;
+  display: inline-flex;
+  align-items: center;
+}
+
 /* The portal target collapses entirely when no view has filled it (loading,
    fallback card, static pages) — no stray gap at the bar's right edge. */
 #topbar-mode-slot:empty {

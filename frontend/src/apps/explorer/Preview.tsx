@@ -156,6 +156,7 @@ import { Button } from "@platform/shadcn/ui/button";
 import { PromptDialog, ConfirmDialog, nameError } from "@apps/explorer/FsDialogs";
 import Listing from "@apps/explorer/Listing";
 import { FileSearchField } from "@apps/explorer/FileSearchField";
+import { folderViewWearsBox } from "@apps/explorer/listing/search-frame";
 import { breakoutOpener } from "@platform/lib/breakouts";
 
 // The window global the injected runtime calls to hand this shell the commit the
@@ -2394,10 +2395,16 @@ function TemplatePreview({
              user is waiting on that button. */
           busy={switchingTo ?? (shown !== activeMode ? activeMode : null)}
           onSelect={setMode}
-          /* Tabs mode: segments while the path leaves room (BarMenu.tsx). */
+          /* Tabs mode: segments while the path leaves room (BarMenu.tsx),
+             arranged per page. */
           tabs={IS_WS_FRAME}
+          page={fsPath}
         />
       )}
+      {/* Before the `⋮` in both of the folder's views — its listing's own
+          `⋮` is portaled in after this one (Listing.tsx), the Git view's is
+          the one below — so the bar reads box, control, `⋮` as a file's
+          does, and a switch between the two moves nothing. */}
       {folderGitModes.length > 0 && (
         <ModeMenu
           entries={folderGitModes.map((t) => ({ mode: t.mode, icon: templateModeIcon(t), pending: isPending(t) }))}
@@ -2405,6 +2412,7 @@ function TemplatePreview({
           busy={switchingTo ?? (shown !== activeMode ? activeMode : null)}
           onSelect={setMode}
           tabs={IS_WS_FRAME}
+          page={fsPath}
         />
       )}
       {/* THE KEBAB: the file menu (`buildFileMenu`, above) in a `⋮` — the
@@ -2438,8 +2446,21 @@ function TemplatePreview({
     </>
   );
 
+  // A FOLDER'S GIT VIEW IN A TAB wears the path box its listing wears
+  // (search-frame.ts `folderViewWearsBox`): the box claims the bar as a
+  // file's does, aimed at the folder, so Listing and Git share one bar. The
+  // listing brings its own box (Listing.tsx), so this stands down there.
+  const folderBox = folderViewWearsBox({
+    inFrame: IS_WS_FRAME,
+    isDir: stat.is_dir,
+    mode: entry.mode,
+    ownsBar: !!actionsInTopbar,
+    remote: !!remoteUrl,
+  });
+
   return (
     <>
+      {folderBox && <FileSearchField active folder fsPath={fsPath} />}
       {actionsInTopbar ? (
         <TopbarActions>{headerActions}</TopbarActions>
       ) : (

@@ -33,7 +33,9 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import { askInWorkspace, openInWorkspace, useWorkspacePlace } from "@platform/lib/workspace-bridge";
 import {
   IS_PANEL_PANE,
@@ -77,6 +79,7 @@ import { contractHome, useHome } from "@apps/explorer/listing/home-path";
 import { formatElapsed } from "@apps/explorer/lib/home-search";
 import { SearchField } from "@apps/explorer/SearchField";
 import { searchSlot, subscribeSearchSlot, inSearchSlot } from "@apps/explorer/search-slot";
+import { subscribeTopbarSlot, topbarSlot } from "@apps/explorer/topbar-slot";
 import {
   FLIP_MAX_ROWS,
   SORT_KEYS,
@@ -671,12 +674,20 @@ export default function Listing({
   // A layout effect: the claim moves the bar, and a passive effect would paint
   // one frame with it still spanning the window before it dropped into place.
   // Refs are attached before layout effects run, so the slot is there.
+  //
+  // NOT IN A WORKSPACE TAB: there the listing has no pane (`paneEnabled`), so
+  // there is no column to end the bar at, and the bar stays where a file's
+  // stays — at the top of the page, never moved. That is what lets the
+  // folder's Git view (Preview.tsx, `folderViewWearsBox`) take over the same
+  // bar node with no rebuild: Listing ↔ Git swaps the box's contents and
+  // nothing else, so neither the box nor the mode control nor the `⋮` moves.
   const ownsBarChrome = barChrome;
+  const barInColumn = ownsBarChrome && !IS_WS_FRAME;
   const crumbSlotRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!ownsBarChrome) return;
-    return claimFolderChrome(crumbSlotRef.current);
-  }, [ownsBarChrome]);
+    return claimFolderChrome(barInColumn ? crumbSlotRef.current : null);
+  }, [ownsBarChrome, barInColumn]);
 
   // …and the search row goes UP into that same bar, into the middle column
   // the path bar holds — one header strip in this column, matching the
@@ -2088,7 +2099,7 @@ export default function Listing({
               keeps the whole right-hand column from the top of the window
               down. `display: contents`, so the bar is a flex item of
               .listing-main exactly as it was of #main. */}
-          {ownsBarChrome && <div className="listing-crumb-slot" ref={crumbSlotRef} />}
+          {barInColumn && <div className="listing-crumb-slot" ref={crumbSlotRef} />}
           {/* The one piece of chrome `_snapshot` adds: everywhere else the
               state is invisible by design (the plan's decisions log), but a
               listing has no per-row "as of" heading the way a content pane's
@@ -2177,9 +2188,19 @@ export default function Listing({
                   are off too — those still get the background right-click, with
                   what they may offer. The App Doctor's dot rides the trigger so
                   it is seen without a click. */}
-              {(paneEnabled || ownsBarChrome) && (
-                <OverflowMenu items={buildFolderMenu()} title="Folder actions" badge={appRows.badge} />
-              )}
+              {/* IN A WORKSPACE TAB the `⋮` is the bar's LAST control, after
+                  the mode control (`Listing | Git`, Preview.tsx), as on a file
+                  page and on the folder's Git view: portaled into the bar's
+                  actions slot, and ordered last there whichever of the two
+                  portals mounted first (`.crumb-actions-last`). */}
+              {(paneEnabled || ownsBarChrome) &&
+                (ownsBarChrome && IS_WS_FRAME ? (
+                  <InBarActionsLast>
+                    <OverflowMenu items={buildFolderMenu()} title="Folder actions" badge={appRows.badge} />
+                  </InBarActionsLast>
+                ) : (
+                  <OverflowMenu items={buildFolderMenu()} title="Folder actions" badge={appRows.badge} />
+                ))}
               {/* The pane's Show button, while the pane is shut and no Claude
                   rail stands (below): where Claude is a ready companion the
                   rail at the split's right edge carries the opener instead
@@ -2472,4 +2493,14 @@ export default function Listing({
       )}
     </div>
   );
+}
+
+// TABS MODE: a folder listing's `⋮` in the bar's actions slot, after the mode
+// control Preview portals there (`.crumb-actions-last` orders it last,
+// whichever portal mounted first). Its own component so the slot's
+// subscription exists only in a workspace tab frame — outside one the listing
+// renders its `⋮` in the search row and never reads the slot.
+function InBarActionsLast({ children }: { children: ReactNode }) {
+  const slot = useSyncExternalStore(subscribeTopbarSlot, topbarSlot, () => null);
+  return slot ? createPortal(<div className="crumb-actions-last">{children}</div>, slot) : null;
 }

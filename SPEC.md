@@ -13912,24 +13912,44 @@ nothing here exists and nothing changes.
   only, like every other message. A canvas tab draws no pane, so it writes
   neither `side=off` on its URL nor the shared `explorerSide.hidden` flag.
 - **WS-48 The bar's mode control and path box in a tab** (D1524). In a
-  workspace tab frame the bar's mode control has three views, the widest
-  that fits: (1) up to three segments — modes 1–3, or modes 1–2 and "More ⌄"
-  holding the rest when there are four or more — each icon + word; (2) the
-  same, only the active segment worded (the others named by tooltip), More
-  its caret alone; (3) the dropdown. The width comes only from the path
-  box's unused space: the control takes the widest view that leaves the
-  whole resting path showing and the box at or above its min-width, with 8px
-  to spare to move to a wider view (none to stay or step down). While the
-  box is open, holds a query, or the path is edited, the view holds; a
-  hidden tab keeps the view it had. More is never lit, even with the active
-  mode behind it (its menu marks that row); its caret and a busy spinner
+  workspace tab frame every page's bar is one bar: the bordered path box
+  (search icon first, the path, the star inside), then the mode control,
+  then `⋮` last — a file's, a folder's listing and a folder's Git (any
+  non-listing) view alike. The folder's Git view wears the box a file does,
+  aimed at the folder: its search searches that folder (landing on the
+  folder's listing with the query), a click on the path edits it, ⌘L opens
+  it. The bar never moves into the listing's column in a tab, so Listing ↔
+  Git swaps only what is inside the box: the box, the control and `⋮` keep
+  their left edges and widths, with no in-between bar. Its `⋮` holds the
+  folder menu on the listing, and the view's own rows (Open in embed, MCP
+  config where offered) on the Git view. The mode control has three views,
+  the widest that fits: (1) up to three segments — modes 1–3, or with four
+  or more, modes 1–2 and "<N> more ⌄" (N = how many its menu holds) — each
+  icon + word; (2) the same, only the active segment worded (the others
+  named by tooltip), More its caret alone (named "<N> more views"); (3) the
+  dropdown. A mode picked from More, or arriving active behind it, takes
+  segment 2 and the mode there goes back into More; segment 1 never moves;
+  segment 2 keeps the promoted mode when another standing mode is picked,
+  until another is picked from More; More's menu lists its modes in registry
+  order; the arrangement starts over on another file or folder (held in
+  memory only). So the active mode always stands as a segment and More is
+  never lit. Each word slot is as wide as the widest name it may hold (the
+  active segment's in view 2 any standing mode's, segment 2's in view 1 any
+  of modes 2 on), so neither switching modes nor a promotion changes the
+  control's width or view. The width comes only from the path box's unused
+  space: the control takes the widest view whose worst-case width leaves
+  the whole resting path showing and the box at or above its min-width,
+  with 8px to spare to move to a wider view (none to stay or step down).
+  While the box is open, holds a query, or the path is edited, the view
+  holds; a hidden tab keeps the view it had; a control rebuilt on the same
+  page comes back in the view it wore. More's caret and a busy spinner
   share one fixed slot. The segments are a radio group, one tab stop (the
   checked one, else the first that can be pressed): Left/Right (Up/Down)
-  move focus round the ring, Home/End jump, Space/Enter pick; Tab goes on to
-  More. A pending or unavailable mode is a disabled segment. In the frame
-  the path box's leading icon is a "Search this folder" button: from rest it
-  opens search empty; with the box open or a query in it, it only puts the
-  caret back (nothing typed is lost). A click on the path still edits it.
-  The Search button keeps its word (its glyph under a narrow box, as
-  before) and loses its ⌘L hint, in its accessible name too; ⌘L still
-  works. Outside a frame nothing changes.
+  move focus round the ring, Home/End jump, Space/Enter pick; Tab goes on
+  to More. A pending or unavailable mode is a disabled segment. In the
+  frame the path box's leading icon is a "Search this folder" button and
+  the box's only search control: from rest it opens search empty; with the
+  box open or a query in it, it only puts the caret back (nothing typed is
+  lost). The Search word button is not drawn, in either form, and the path
+  gets the width it reserved; ⌘L still opens the path. Outside a frame
+  nothing changes.
