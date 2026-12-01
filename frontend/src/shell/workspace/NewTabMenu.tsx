@@ -6,12 +6,16 @@
 // app), then every row it has (newtab-lib `newTabMenu`). A pick opens in a
 // NEW TAB by the host's open rules (a page already in a tab is switched to).
 //
-// The host's document draws it, over the tabs' frames: a press on a frame
-// never reaches this document, so the window's blur closes it (as it closes
-// the shell's other menus). ⌘T opens it too, from any frame (the host's
-// `newTab`), the keyboard on its first row.
-import { useEffect, type ReactNode } from "react";
+// The host's document draws it, over the tabs' frames, and it OUTLIVES ITS
+// LISTS: the frames record the files they open and the sidebar's rows stamp
+// the desk without a word to this component, so each opening reads the
+// recents and the desk again. The window losing focus closes it (as it
+// closes the shell's other menus). ⌘T opens it too, from any frame (the
+// host's `newTab`), the keyboard on it; closed with nothing picked, the
+// keyboard goes back to the frame it came from (`returnFocus`).
+import { useEffect, useState, type ReactNode } from "react";
 import { Clock, Plus, Star } from "lucide-react";
+import { armBookmark } from "@platform/lib/bookmarks";
 import { chordLabel, MOD_LABEL } from "@platform/lib/platform";
 import {
   DropdownMenu,
@@ -23,6 +27,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@platform/shadcn/ui/dropdown-menu";
+import { hydrateRecents } from "@apps/explorer/lib/recents";
 import { TabIcon } from "./TabStrip";
 import { newTabMenu, type NewTabMenuKind, type NewTabRow, type NewTabSectionId } from "./newtab-lib";
 import { RowIcon, stampDeskOpen, useNewTabInput } from "./newtab-rows";
@@ -46,6 +51,7 @@ export default function NewTabMenu({
   onOpenChange,
   onOpenPage,
   onNewApp,
+  returnFocus,
 }: {
   home: string;
   open: boolean;
@@ -54,11 +60,19 @@ export default function NewTabMenu({
   onOpenPage: (href: string) => void;
   /** The sidebar's New app composer, in the window's modal. */
   onNewApp: () => void;
+  /** Closed with nothing picked: where the keyboard goes back to, when it
+   *  is not the + (⌘T pressed inside a tab's frame). Null: the default. */
+  returnFocus?: () => HTMLElement | null;
 }) {
-  const kinds = newTabMenu(useNewTabInput(home));
+  // Each opening reads the lists again (header).
+  const [opens, setOpens] = useState(0);
+  useEffect(() => {
+    if (!open) return;
+    setOpens((n) => n + 1);
+    void hydrateRecents();
+  }, [open]);
+  const kinds = newTabMenu(useNewTabInput(home, opens));
 
-  // A press on a tab's frame is another document's: this one hears only its
-  // window's blur.
   useEffect(() => {
     if (!open) return;
     const close = () => onOpenChange(false);
@@ -68,6 +82,9 @@ export default function NewTabMenu({
 
   const pick = (r: NewTabRow) => {
     if (r.deskPath) stampDeskOpen(r.deskPath);
+    // A favourite is armed before it opens, as the sidebar's row arms it:
+    // in the host the arm is the open's that follows (WS-38).
+    if (r.bookmark) armBookmark(r.bookmark.id, r.bookmark.url);
     onOpenPage(r.href);
   };
 
@@ -96,7 +113,14 @@ export default function NewTabMenu({
           </button>
         }
       />
-      <DropdownMenuContent side="bottom" align="start" sideOffset={4} aria-label="New tab" className={POPUP}>
+      <DropdownMenuContent
+        side="bottom"
+        align="start"
+        sideOffset={4}
+        aria-label="New tab"
+        className={POPUP}
+        finalFocus={() => returnFocus?.() ?? true}
+      >
         {kinds.map((k) =>
           // Nothing behind it: the row keeps its place, dimmed.
           !k.add && k.rows.length === 0 ? (

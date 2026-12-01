@@ -24,12 +24,13 @@ function canvasEnvLabel(url: string): string | null {
 }
 
 /** The desk, the favourites and the recent files, as newtab-lib takes them;
- *  re-read whenever one of the stores says it changed. */
-export function useNewTabInput(home: string): NewTabInput {
+ *  re-read whenever one of the stores says it changed — and the desk again
+ *  on each new `deskNonce` (a caller that outlives the lists it shows). */
+export function useNewTabInput(home: string, deskNonce = 0): NewTabInput {
   useRecentsVersion();
   useBookmarksVersion();
   const canvasesOn = useCanvasesFeature();
-  const desk = useDeskAppsOrdered(true);
+  const desk = useDeskAppsOrdered(true, deskNonce);
   return {
     home,
     canvasesOn,

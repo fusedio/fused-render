@@ -175,7 +175,10 @@
 .ws-newmenu .ws-newmenu-item svg {
   color: var(--fg-muted);
 }
-.ws-newmenu-name {
+.ws-newmenu .ws-newmenu-item .ws-newmenu-name {
+  /* The row's own colour, not the shadcn item's focus colour for its
+     descendants. */
+  color: inherit;
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;

@@ -18,8 +18,9 @@ import type { RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import type { WorkbenchEnv } from "@apps/canvases/api";
 
 export const HOME_URL = "/home";
-/** A NEW TAB's page (SPEC §56 WS-44): the search a tab opened by the strip's
- *  + (or ⌘T) shows until something is picked in it. */
+/** A NEW TAB's page (SPEC §56 WS-44): a search, until something is picked in
+ *  it. The strip's + and ⌘T open a menu now (NewTabMenu); the page answers
+ *  only its own address. */
 export const NEW_TAB_URL = "/new-tab";
 export const TABS_PARAM = "_tabs";
 export const RIGHT_PARAM = "_right";

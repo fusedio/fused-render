@@ -13770,12 +13770,14 @@ nothing here exists and nothing changes.
   window's modal), a hairline, then every row of the kind in the page's
   order below — icon, name, its place as a pill — uncapped, scrolling past
   420px. A kind with nothing behind it keeps its place, dimmed. A pick opens
-  in a NEW TAB by the open rules (a page already in a tab is switched to),
-  and a project or canvas is stamped opened as the sidebar's row does. The
+  in a NEW TAB by the open rules (a page already in a tab is switched to);
+  a project or canvas is stamped opened and a favourite is armed, as the
+  sidebar's rows do. Every opening reads the recents and the desk again. The
   menu is the app's menu surface with the menu keys (arrows, → into a
   submenu, Enter, Esc, type-ahead); a second click on the +, Esc, a press
   outside or on a tab's frame closes it; the + stays lit while it is up.
-  ⌘T opens it with the keyboard on it. The `/new-tab` page below is no
+  ⌘T opens it with the keyboard on it, and closed with nothing picked the
+  keyboard returns to the frame it was pressed in. The `/new-tab` page below is no
   longer opened by the + or ⌘T; it still answers its address (an old strip,
   Back into one). Its page is
   `/new-tab` ("New tab", the search icon): the Home card's file search, its

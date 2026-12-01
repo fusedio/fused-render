@@ -811,6 +811,10 @@ export default function WorkspaceHost({
   // 2026-12-01 — it was the `/new-tab` page in a tab of its own), the
   // keyboard taken out of whichever frame held it so the arrows walk the menu.
   const newTab = (): boolean => {
+    // Pressed inside a tab's frame: that frame gets the keyboard back if the
+    // menu closes with nothing picked (`menuReturn`).
+    const from = document.activeElement;
+    menuReturn.current = from instanceof HTMLIFrameElement ? from : null;
     window.focus();
     setNewMenu(true);
     return true;
@@ -1213,6 +1217,9 @@ export default function WorkspaceHost({
   const [newApp, setNewApp] = useState(false);
   // The strip's + menu is up (NewTabMenu).
   const [newMenu, setNewMenu] = useState(false);
+  // The frame ⌘T was pressed in, until a pick (or the +'s own click) says
+  // the keyboard has somewhere else to be.
+  const menuReturn = useRef<HTMLIFrameElement | null>(null);
   const newAppClosed = useRef<(() => void) | null>(null);
   // After the modal is gone (its own focus restore has run by then, to the
   // frame's element), the page that asked is told, so it can take the
@@ -1518,8 +1525,19 @@ export default function WorkspaceHost({
               home={config.home}
               open={newMenu}
               onOpenChange={setNewMenu}
-              onOpenPage={(href) => open(href, { newTab: true })}
-              onNewApp={() => setNewApp(true)}
+              onOpenPage={(href) => {
+                menuReturn.current = null;
+                open(href, { newTab: true });
+              }}
+              onNewApp={() => {
+                menuReturn.current = null;
+                setNewApp(true);
+              }}
+              returnFocus={() => {
+                const frame = menuReturn.current;
+                menuReturn.current = null;
+                return frame && frame.isConnected && frame.style.display !== "none" ? frame : null;
+              }}
             />
           }
         />
