@@ -9,6 +9,7 @@
 // (a git log, which first commits a hand edit) only while the Learning tab is open.
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { spaLinkProps } from "@platform/lib/router";
+import { isPageHidden } from "@platform/lib/pause-while-hidden";
 import type { Expert } from "@platform/lib/experts";
 import { expertApi, type ExpertChange, type ExpertEntry, type ExpertSkill } from "../lib/api";
 import { fmtWhen, fmtWhenShort } from "../lib/format";
@@ -33,7 +34,7 @@ function useExpertData(s: Expert) {
   const [err, setErr] = useState("");
   const [tick, setTick] = useState(0);
   useEffect(() => {
-    const t = window.setInterval(() => { if (!document.hidden) setTick((n) => n + 1); }, REFRESH_MS);
+    const t = window.setInterval(() => { if (!isPageHidden()) setTick((n) => n + 1); }, REFRESH_MS);
     return () => window.clearInterval(t);
   }, []);
   useEffect(() => {

@@ -485,7 +485,7 @@ import {
   useModeCards,
   type RailModeDoor,
 } from "./mode-peek-store";
-import { doorLook, drawsTasksDoor, panelShowsTask, railDrives, type RailPanel } from "./rail-panel";
+import { doorLook, drawsBotsDoor, drawsTasksDoor, panelShowsTask, railDrives, type RailPanel } from "./rail-panel";
 import type { DoorCardState } from "./door-card-store";
 
 /** No mode doors (a stable empty list). */
@@ -976,11 +976,11 @@ export function ClaudeRail({
   driveRef.current = drive;
   const driven = !!drive;
   // What the panel SHOWS (the look) …
-  const panelDoor = (kind: "bots" | "home") => panel?.shows.kind === kind;
+  const panelDoor = (kind: "home") => panel?.shows.kind === kind;
   const panelMode = (mode: string) => panel?.shows.kind === "mode" && panel.shows.mode === mode;
   // … and what a DRIVEN rail leaves alone: no hover card on that item, and
   // a click on it does nothing.
-  const driveDoor = (kind: "bots" | "home") => driven && panelDoor(kind);
+  const driveDoor = (kind: "home") => driven && panelDoor(kind);
   const driveMode = (mode: string) => driven && panelMode(mode);
   // THE GIT SECTION'S FACTS (header; rail-git.ts). Read for no path on a
   // rail with no git — the hook is inert then.
@@ -2527,6 +2527,16 @@ export function ClaudeRail({
       return;
     }
     const pin = readAPin(aPinned());
+    // A BOTS CARD PINNED BEFORE THE DOOR LEFT A WORKSPACE'S RAIL
+    // (`drawsBotsDoor`, WS-50): no door, no card — the mark goes, whatever
+    // else is up, as the free pins' orphan rule lets it go (`pinDoorGone`).
+    // Left standing it would read as a pinned window A (the + card's
+    // `aPinned() !== null`).
+    if (pin?.kind === "bots" && !drawsBotsDoor(panel)) {
+      aRestored.current = true;
+      setAPinned(null);
+      return;
+    }
     if (!pin || intent.current !== null || cardRef.current || tasksCard.up || botsCard.up || gitCard.up || modeUpAny) {
       aRestored.current = true;
       return;
@@ -2592,6 +2602,9 @@ export function ClaudeRail({
       store.setHeld(true);
       return true;
     }
+    // No Bots door beside a workspace's panel (WS-50): nothing to bring back;
+    // the orphan rule below lets the mark go (`pinDoorGone`).
+    if (pin.kind === "bots" && !drawsBotsDoor(panel)) return true;
     const door =
       pin.kind === "tasks"
         ? { card: tasksCard, intent: tasksCardIntent, store: tasksCardStore, key: TASKS_CARD_KEY }
@@ -2643,7 +2656,10 @@ export function ClaudeRail({
           // for that; CodeRabbit on #2396).
           modeDoorsAnswer !== null && !modeDoors.some((d) => d.mode === mode)
         : door === "bots"
-          ? !botsOffered
+          ? // …and beside a workspace's panel there is no Bots door at all
+            // (WS-50): a Bots card pinned before goes at once, as the Git
+            // card did when its door left (D1550).
+            !botsOffered || !drawsBotsDoor(panel)
           : false;
   };
   const pinOrphansA =
@@ -3536,6 +3552,11 @@ export function ClaudeRail({
   // reads `/api/bots*`, so it follows the bots themselves.
   const expertsOn = useExpertsEnabled();
   const botsDoor = botsOffered || expertsOn;
+  // …NEVER BESIDE A WORKSPACE'S PANEL (rail-panel `drawsBotsDoor`; owner,
+  // 2026-12-01: "on the right rail remove the bots icon"): the Bots page is a
+  // tab on the left there, and the door's card goes with the door (App mounts
+  // no BotsPeek in a host). The pinned bots at the foot stay.
+  const botsDoorDrawn = botsDoor && drawsBotsDoor(panel);
   const botsPulse = useBotsPulse(botsOffered);
   // THE DOORS WEAR THEIR WINDOW'S OPEN STATE (owner, 2026-11-09: "show
   // highlight only when the window is open, so we know this one made it
@@ -3546,7 +3567,7 @@ export function ClaudeRail({
   // moved to the left sidebar under Home — owner, 2026-11-26.)
   const doorOpen = (up: boolean, pinnedUp: boolean) => (up ? " is-open" + (pinnedUp ? " is-pinned" : "") : "");
   // …AND, BESIDE THE WORKSPACE'S PANEL, THE VIEW IT SHOWS (rail-panel.ts
-  // `doorLook`): the Tasks, Bots, Git and mode doors.
+  // `doorLook`): the Tasks and mode doors (no Bots or Git door stands there).
   const panelLook = (shown: boolean, up: boolean, pinnedUp: boolean) =>
     doorLook({ driven, shown, card: doorOpen(up, pinnedUp) });
   const here = typeof location === "undefined" ? "" : location.pathname;
@@ -3844,16 +3865,10 @@ export function ClaudeRail({
     const el = railRef.current;
     const door = botsDoorRef.current;
     return el && door ? registerBotsDoor(el, door) : undefined;
-  }, [botsDoor]);
+  }, [botsDoorDrawn]);
   const botsUp = botsCard.up;
+  // Never beside a workspace's panel (`botsDoorDrawn`): a page rail's door.
   const pressBotsDoor = (e: ReactMouseEvent<HTMLAnchorElement>) => {
-    if (drive && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) {
-      e.preventDefault();
-      hideHint();
-      closeBotsCard();
-      if (!panelDoor("bots")) drive.openBots();
-      return;
-    }
     const act = botsDoorAction({
       modified: e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0,
       ready: botsCard.ready,
@@ -4808,13 +4823,14 @@ export function ClaudeRail({
       <div className="claude-rail-nav">
         {/* THE BOTS DOOR (owner, 2026-11-08: "search, bots, tasks, +"): the
             Bots page, the left sidebar's row moved here; its pinned bots
-            stay at the rail's foot (window B's). */}
-        {botsDoor && (
+            stay at the rail's foot (window B's). None beside a workspace's
+            panel (`botsDoorDrawn`). */}
+        {botsDoorDrawn && (
           <a
             ref={botsDoorRef}
             data-rail-door="bots"
             href="/bots"
-            className={"sidebar-rail-btn claude-rail-item" + panelLook(panelDoor("bots"), botsUp, botsCard.pinned)}
+            className={"sidebar-rail-btn claude-rail-item" + panelLook(false, botsUp, botsCard.pinned)}
             {...doorHint(botsTip ? `Bots — ${botsTip}` : "Bots", botsCard.ready && (botsUp || aHovers()))}
             aria-label="Bots"
             {...(botsHere ? { "aria-current": "page" as const } : {})}
@@ -4823,7 +4839,7 @@ export function ClaudeRail({
               : {})}
             onClick={pressBotsDoor}
             onPointerEnter={(e) => {
-              if (e.pointerType !== "touch" && !dragging(e) && botsCard.ready && aHovers() && !driveDoor("bots")) botsCardIntent().enterRing(BOTS_CARD_KEY, "pointer");
+              if (e.pointerType !== "touch" && !dragging(e) && botsCard.ready && aHovers()) botsCardIntent().enterRing(BOTS_CARD_KEY, "pointer");
             }}
             onPointerLeave={() => botsCardIntent().leaveRing("pointer")}
             onKeyDown={(e) => {

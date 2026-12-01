@@ -1,12 +1,11 @@
 // The rail beside a workspace's panel (rail-panel.ts; SPEC §56 WS-21, WS-41).
 import { describe, expect, test } from "bun:test";
-import { doorLook, panelShowsTask, railDrives, drawsTasksDoor, type RailPanel } from "./rail-panel";
+import { doorLook, panelShowsTask, railDrives, drawsBotsDoor, drawsTasksDoor, type RailPanel } from "./rail-panel";
 
 const panel = (over: Partial<RailPanel> = {}): RailPanel => ({
   shows: { kind: "none" },
   open: true,
   openChat: () => true,
-  openBots: () => {},
   openMode: () => {},
   openHome: () => {},
   ...over,
@@ -58,7 +57,7 @@ describe("panelShowsTask", () => {
     expect(panelShowsTask({ kind: "chat", sessionId: "s1", queued: null }, { key: "k", session_id: "s1" })).toBe(true);
     expect(panelShowsTask({ kind: "chat", sessionId: "s1", queued: null }, { key: "k", session_id: "s2" })).toBe(false);
     expect(panelShowsTask({ kind: "chat", sessionId: null, queued: "q9" }, { key: "pending:q9", session_id: "" })).toBe(true);
-    expect(panelShowsTask({ kind: "bots" }, { key: "k", session_id: "s1" })).toBe(false);
+    expect(panelShowsTask({ kind: "mode", mode: "code" }, { key: "k", session_id: "s1" })).toBe(false);
   });
 });
 
@@ -72,5 +71,15 @@ describe("drawsTasksDoor — the Tasks door stands only while the panel is close
   test("beside the open panel there is none: the panel shows Claude's chats only", () => {
     expect(drawsTasksDoor(panel())).toBe(false);
     expect(drawsTasksDoor(panel({ shows: { kind: "chat", sessionId: "s1", queued: null } }))).toBe(false);
+  });
+});
+
+describe("drawsBotsDoor — no Bots door beside a workspace's panel at all (WS-50)", () => {
+  test("a page's rail has it (where Bots are offered: the rail's own gate)", () => {
+    expect(drawsBotsDoor(undefined)).toBe(true);
+  });
+  test("beside the panel, open or closed, there is none: Bots is a tab on the left", () => {
+    expect(drawsBotsDoor(panel())).toBe(false);
+    expect(drawsBotsDoor(panel({ open: false }))).toBe(false);
   });
 });

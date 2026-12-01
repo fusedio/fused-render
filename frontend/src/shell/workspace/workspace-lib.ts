@@ -17,6 +17,7 @@ import { appPathFromPath } from "@shell/current-apps-lib";
 import type { RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import type { WorkbenchEnv } from "@apps/canvases/api";
 import { isAbsoluteDir, isTasksUrl, tasksPageUrl, tasksSeedKey } from "@shell/tasks-tab-lib";
+import { BOTS_PREFIX, BOTS_TITLE_MARK, botHref, isBotId } from "@apps/bots/routes";
 import { VIEW_PARAM, VIEW_PARAM_MODES } from "@apps/explorer/lib/frame-mode-url";
 
 export const HOME_URL = "/home";
@@ -238,6 +239,38 @@ export function isNewTabUrl(url: string): boolean {
   return splitUrl(url).path === NEW_TAB_URL;
 }
 
+/** Is `url` the Bots page or one of its pages (`/bots`, `/bots/<id>`,
+ *  `/bots/apps`…)? */
+export function isBotsUrl(url: string): boolean {
+  const { path } = splitUrl(url);
+  return path === BOTS_PREFIX || path.startsWith(BOTS_PREFIX + "/");
+}
+
+/** THE PAGES THAT ARE A TAB OF THEIR OWN (owner, 2026-12-01): the Tasks page
+ *  (WS-49) and the Bots page (WS-50). One tab each: an open of either shows
+ *  that tab or appends it, never taking over the tab on screen, and a hop to
+ *  either from another tab is the host's. Null for every other page. */
+export type OwnTabKind = "tasks" | "bots";
+export function ownTabKind(url: string): OwnTabKind | null {
+  if (isTasksUrl(url)) return "tasks";
+  if (isBotsUrl(url)) return "bots";
+  return null;
+}
+
+/** Do `a` and `b` belong in ONE tab? The same page (`samePage`) — and every
+ *  page of the Bots page is its one tab, whatever bot or sub-page it shows
+ *  (WS-50): `/bots/x` and `/bots/apps` are the Bots tab's two addresses, not
+ *  two tabs. */
+export function sameTab(a: string, b: string): boolean {
+  return samePage(a, b) || (isBotsUrl(a) && isBotsUrl(b));
+}
+
+/** Which of the Bots page's pages `url` names: its decoded path without a
+ *  trailing slash (`/bots/b1/` is `/bots/b1`, `/bots/` the bare door). */
+function botsPage(url: string): string {
+  return decodePath(splitUrl(url).path).replace(/\/+$/, "") || BOTS_PREFIX;
+}
+
 /** What an open does (SPEC §56 WS-5). */
 export type OpenPlan =
   | { kind: "activate"; index: number; navigate: boolean }
@@ -252,24 +285,28 @@ export type OpenPlan =
  *     a bare url only switches, so the tab keeps its state — but for the
  *     Tasks page, whose SEED is the address's (`?seed=`, a count item's),
  *     a request naming another seed or none navigates it: the Tasks door
- *     opens the page unseeded (WS-27);
+ *     opens the page unseeded (WS-27); and for the Bots page, ONE tab for
+ *     all of its pages (`sameTab`), another of its pages — another bot, its
+ *     Apps — navigates it, while a bare `/bots` only switches (WS-50);
  *   - else Shift (`newTab`) → a new tab at the end;
  *   - else from Home → a new tab at the end (Home never leaves Home);
- *   - else the Tasks page → a new tab at the end: it is a tab of its own,
- *     never the page the reader is on taken over (WS-49; owner, 2026-12-01);
+ *   - else the Tasks or the Bots page → a new tab at the end: each is a tab
+ *     of its own, never the page the reader is on taken over (WS-49, WS-50;
+ *     owner, 2026-12-01);
  *   - else → the active tab goes there.
  * A folder's Git view and its listing are two pages (`samePage`): opening
  * one never shows, nor takes over, a tab on the other.
  */
 export function planOpen(urls: readonly string[], active: number, url: string, newTab = false): OpenPlan {
-  const hit = urls.findIndex((u) => samePage(u, url));
+  const hit = urls.findIndex((u) => sameTab(u, url));
   if (hit !== -1) {
     const { query, hash } = splitUrl(url);
     const reseed = isTasksUrl(url) && tasksSeedKey(url) !== tasksSeedKey(urls[hit]);
-    const navigate = ((query !== "" || hash !== "") && url !== urls[hit]) || reseed;
+    const rebot = isBotsUrl(url) && botsPage(url) !== BOTS_PREFIX && botsPage(url) !== botsPage(urls[hit]);
+    const navigate = ((query !== "" || hash !== "") && url !== urls[hit]) || reseed || rebot;
     return { kind: "activate", index: hit, navigate };
   }
-  if (newTab || active === 0 || isTasksUrl(url)) return { kind: "append" };
+  if (newTab || active === 0 || ownTabKind(url)) return { kind: "append" };
   return { kind: "navigateActive" };
 }
 
@@ -285,8 +322,10 @@ export function planOpen(urls: readonly string[], active: number, url: string, n
  */
 export function tabAlreadyOn(urls: readonly string[], self: number, url: string): number {
   const own = urls[self];
-  if (own === undefined || samePage(own, url)) return -1;
-  return urls.findIndex((u, i) => i !== self && samePage(u, url));
+  // The Bots tab going to another of its own pages is not moving either; any
+  // other tab on a Bots page is the ONE Bots tab's place (`sameTab`, WS-50).
+  if (own === undefined || sameTab(own, url)) return -1;
+  return urls.findIndex((u, i) => i !== self && sameTab(u, url));
 }
 
 /** `url` with its `_mode` made `mode`'s ("" drops it) — `shown`, the mode
@@ -366,7 +405,7 @@ export function modeOnlyHop(other: string, url: string): string | null {
  */
 export function landingReturn(urls: readonly string[], self: number): string | null {
   const prev = urls[self];
-  if (!prev || urls.some((u, i) => i !== self && samePage(u, prev))) return null;
+  if (!prev || urls.some((u, i) => i !== self && sameTab(u, prev))) return null;
   return prev;
 }
 
@@ -388,7 +427,7 @@ export function settledWithin(work: PromiseLike<unknown>, ms: number): Promise<v
 /** Is `url` a page one of the closed tabs' kept frames (`kept`, their urls)
  *  still shows (WS-46)? A tab opened on it mounts once that frame is gone. */
 export function pageIsKept(url: string, kept: readonly string[]): boolean {
-  return kept.some((k) => samePage(k, url));
+  return kept.some((k) => sameTab(k, url));
 }
 
 /**
@@ -622,6 +661,11 @@ export function tabLabel(url: string, docTitle: string | null | undefined, brand
     // glyph already says it (owner, 2026-11-29: "remove the canvas name in
     // the tabheader"). The window title keeps it.
     if (tabKind(url) === "canvas" && bare.startsWith(CANVAS_TITLE_PREFIX)) bare = bare.slice(CANVAS_TITLE_PREFIX.length).trim();
+    // The Bots page marks its title with what waits on the reader ("(2) ",
+    // "? ", "● ", apps/bots lib/notify `updateTitle`): the window's title
+    // keeps the mark, the Bots tab's label stays "Bots" (WS-50) — the strip
+    // is no place for a count that changes under the pointer.
+    if (tabKind(url) === "bots") bare = bare.replace(BOTS_TITLE_MARK, "");
     if (bare && bare !== brand) return bare;
   }
   const route = routeOf(path);
@@ -655,9 +699,10 @@ export function readFrameLoc(frame: { contentWindow: Window | null } | null | un
 // ---- the right panel (SPEC §56 WS-14…) -------------------------------------
 
 /** What the right panel shows — the host URL's `_right`, decoded. Claude's
- *  chats, a file's other mode and Bots: the Tasks page is a tab (WS-49). */
+ *  chats and a file's other mode: the Tasks page and the Bots page are tabs
+ *  (WS-49, WS-50; owner, 2026-12-01: the panel "will only open Claude
+ *  chats"). */
 export type RightView =
-  | { kind: "bots"; url: string }
   | { kind: "chat"; file: string; query: string }
   /** `rev`: the git snapshot the tab shows (`_snapshot`); absent = live. */
   | { kind: "mode"; mode: string; file: string; rev?: string };
@@ -674,12 +719,6 @@ function decodeArg(s: string): string | null {
   }
 }
 
-/** Is `url` the Bots page or one of its pages? */
-function isBotsUrl(url: string): boolean {
-  const { path } = splitUrl(url);
-  return path === "/bots" || path.startsWith("/bots/");
-}
-
 /**
  * The `_right` value, decoded. Every argument is `encodeURIComponent`-ed (which
  * always escapes `:`), so `:` only ever separates. Junk (an unknown kind, a
@@ -692,14 +731,9 @@ export function parseRight(raw: string | null | undefined): RightView | null {
   if (args.some((a) => a === null)) return null;
   const a = args as string[];
   switch (parts[0]) {
-    // `tasks…` (the panel's Tasks view, gone since Tasks became a tab, WS-49)
-    // is junk here, as any unknown kind; the host turns an old URL's into a
-    // Tasks tab first (`adoptLegacyTasks`).
-    case "bots": {
-      if (a.length > 1) return null;
-      const url = a[0] || "/bots";
-      return isBotsUrl(url) ? { kind: "bots", url } : null;
-    }
+    // `tasks…` and `bots…` (the panel's Tasks and Bots views, gone since each
+    // became a tab, WS-49, WS-50) are junk here, as any unknown kind; the
+    // host turns an old URL's into that tab first (`adoptLegacyRight`).
     case "chat":
       if (a.length !== 2 || !a[0]) return null;
       return { kind: "chat", file: a[0], query: a[1].replace(/^\?/, "") };
@@ -718,8 +752,6 @@ export function parseRight(raw: string | null | undefined): RightView | null {
 export function encodeRight(view: RightView): string {
   const e = encodeURIComponent;
   switch (view.kind) {
-    case "bots":
-      return view.url === "/bots" ? "bots" : "bots:" + e(view.url);
     case "chat":
       return "chat:" + e(view.file) + ":" + e(view.query.replace(/^\?/, ""));
     case "mode":
@@ -919,12 +951,11 @@ export function placeOfUrl(url: string): RailPlace | null {
  *   - a chat door (`/explorer/view/<p>?…_side=claude…`, what every taskHref /
  *     chatUrl / chatPaneUrl builds) → the panel's chat on `<p>` with the door
  *     params;
- *   - `/bots…` → Bots;
  *   - a canvas page naming a `session_id` (a canvas task's door) → the panel,
  *     once the host finds the task by that session;
- *   - anything else → the left — the Tasks page too, a tab of its own (WS-49),
- *     and Git: `_mode=git` is the page's own mode in a tab (WS-25), and
- *     `_side=git` is read as it (`gitSideAsMode`).
+ *   - anything else → the left — the Tasks and the Bots page too, each a tab
+ *     of its own (WS-49, WS-50), and Git: `_mode=git` is the page's own mode
+ *     in a tab (WS-25), and `_side=git` is read as it (`gitSideAsMode`).
  */
 export function classifyNav(url: string): NavPlace {
   const { path, query } = splitUrl(url);
@@ -938,7 +969,6 @@ export function classifyNav(url: string): NavPlace {
     }
     return { side: "left" };
   }
-  if (isBotsUrl(path)) return { side: "right", view: { kind: "bots", url: joinUrl({ path, query, hash: "" }) } };
   if (path.startsWith("/canvases/") && path.split("/").filter(Boolean).length === 3) {
     const sid = params.get("session_id");
     if (sid) return { side: "session", sessionId: sid };
@@ -947,85 +977,88 @@ export function classifyNav(url: string): NavPlace {
 }
 
 /**
- * A URL THAT IS NEVER A TAB (WS-34): Bots lives in the panel only. Its view,
- * or null for every other URL (a chat door is a real explorer page that keeps
- * its tab, `splitArrival`; a canvas with a session too; the Tasks page is a
- * tab, WS-49).
+ * AN OLD HOST URL'S `_right` NAMING A PANEL VIEW THAT IS A TAB NOW, as that
+ * tab's address: the panel's Tasks (WS-49) — `tasks` the page, `tasks:<key>`
+ * that task's chat (`?peek=`), `tasks:<key or empty>:<folder>…` seeded
+ * (`?seed=`) — and the panel's Bots (WS-50) — `bots` the page,
+ * `bots:<url under /bots>` that page of it. Null for any other value, a
+ * malformed one included (it was junk then too).
  */
-export function rightOnlyView(url: string): RightView | null {
-  const { path } = splitUrl(url);
-  if (!isBotsUrl(path)) return null;
-  const place = classifyNav(url);
-  return place.side === "right" ? place.view : null;
-}
-
-/**
- * AN OLD HOST URL'S `_right=tasks…` (the panel's Tasks view, gone since the
- * Tasks page became a tab, WS-49): the Tasks page it showed, as a tab's
- * address — `tasks` the page, `tasks:<key>` that task's chat (`?peek=`),
- * `tasks:<key or empty>:<folder>…` seeded (`?seed=`). Null for any other
- * value, a malformed `tasks…` included (it was junk then too).
- */
-export function legacyTasksUrl(raw: string | null | undefined): string | null {
+export function legacyRightUrl(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const parts = raw.split(":");
-  if (parts[0] !== "tasks") return null;
+  if (parts[0] !== "tasks" && parts[0] !== "bots") return null;
   const args = parts.slice(1).map(decodeArg);
   if (args.some((a) => a === null)) return null;
+  if (parts[0] === "bots") {
+    if (args.length > 1) return null;
+    const url = args[0] || BOTS_PREFIX;
+    return isPlainPath(url) && isBotsUrl(url) ? url : null;
+  }
   const [peek, ...seed] = args as string[];
   if (seed.some((p) => !isAbsoluteDir(p))) return null;
   return tasksPageUrl({ seed, peek: peek || null });
 }
 
 /**
- * A HOST URL NAMING THE PANEL'S OLD TASKS (`legacyTasksUrl`): a boot, a Back
- * into an entry written before Tasks became a tab, a stored link. It comes up
- * as a Tasks tab instead — the one already in the strip, on that address, or
- * a new one at the end — shown (the reader was looking at Tasks), with the
- * panel closed. Tabs before it keep their indices. Any other URL as it is.
+ * A HOST URL NAMING A PANEL VIEW THAT IS A TAB NOW (`legacyRightUrl`): a
+ * boot, a Back into an entry written before Tasks or Bots became a tab, a
+ * stored link. It comes up as that tab instead — the one already in the
+ * strip (`sameTab`), on that address, or a new one at the end — shown (the
+ * reader was looking at it), with the panel closed. Tabs before it keep
+ * their indices. Any other URL as it is.
  */
-export function adoptLegacyTasks(parsed: ParsedHost): ParsedHost {
-  const url = legacyTasksUrl(parsed.right);
+export function adoptLegacyRight(parsed: ParsedHost): ParsedHost {
+  const url = legacyRightUrl(parsed.right);
   if (url === null) return parsed;
   const tabs = parsed.tabs.slice();
-  const at = tabs.findIndex((u, i) => i > 0 && samePage(u, url));
+  const at = tabs.findIndex((u, i) => i > 0 && sameTab(u, url));
   if (at === -1) {
     tabs.push(url);
     return { tabs, active: tabs.length - 1, right: null };
   }
-  tabs[at] = url;
+  // A bare `/bots` only shows the Bots tab, as an open of it does
+  // (`planOpen`): the tab keeps the bot it is on.
+  if (!(isBotsUrl(url) && botsPage(url) === BOTS_PREFIX && splitUrl(url).query === "")) tabs[at] = url;
   return { tabs, active: at, right: null };
 }
 
 /**
- * A HOST BOOTING WITH BOTS IN ITS STRIP (WS-34): a deep link `/bots/x`, or a
- * `_tabs` item naming it. Those tabs go (Home, never one, stays at 0); when
- * the active one went, Home is active. The panel shows the active one's view
- * — else the first lifted — unless the URL already names a `_right`. `kept`
- * is each surviving tab's index in `parsed`.
+ * A RESTORED STRIP HOLDS ONE TAB OF EACH OWN-TAB PAGE (WS-49, WS-50): a host
+ * URL naming two Tasks tabs or two Bots tabs (hand-made, an old strip) keeps
+ * one of each — the active one when it is one of them, else the first — and
+ * drops the rest. `kept` is each surviving tab's index in `parsed`, for the
+ * history entry's per-tab arrays (ids, titles, places). A strip with at most
+ * one of each comes back as it was (the same tabs, every index kept).
  */
-export function liftRightTabs(parsed: ParsedHost): ParsedHost & { kept: number[] } {
-  const kept: number[] = [];
-  let lifted: RightView | null = null;
-  let activeLifted: RightView | null = null;
+export function oneOwnTabEach(parsed: ParsedHost): ParsedHost & { kept: number[] } {
+  const keepOf = new Map<OwnTabKind, number>();
   parsed.tabs.forEach((u, i) => {
-    const view = i === 0 ? null : rightOnlyView(u);
-    if (!view) {
-      kept.push(i);
-      return;
-    }
-    lifted ??= view;
-    if (i === parsed.active) activeLifted = view;
+    const kind = i === 0 ? null : ownTabKind(u);
+    if (!kind) return;
+    if (!keepOf.has(kind) || i === parsed.active) keepOf.set(kind, i);
+  });
+  const kept: number[] = [];
+  parsed.tabs.forEach((u, i) => {
+    const kind = i === 0 ? null : ownTabKind(u);
+    if (!kind || keepOf.get(kind) === i) kept.push(i);
   });
   if (kept.length === parsed.tabs.length) return { ...parsed, kept };
-  const active = Math.max(0, kept.indexOf(parsed.active));
-  const pick = activeLifted ?? lifted;
-  return {
-    tabs: kept.map((i) => parsed.tabs[i]),
-    active,
-    right: parsed.right ?? (pick ? encodeRight(pick) : null),
-    kept,
-  };
+  return { tabs: kept.map((i) => parsed.tabs[i]), active: Math.max(0, kept.indexOf(parsed.active)), right: parsed.right, kept };
+}
+
+/**
+ * A BACK/FORWARD INTO AN OLD ENTRY NAMING THE PANEL'S BOTS (`adoptLegacyRight`)
+ * whose Bots tab is a live one, standing on `live`: the page of Bots that tab
+ * must go to — the entry's own (`adopted`), by the open rules, when it names a
+ * bot or sub-page the tab is not on — else null: a bare `bots` keeps the bot
+ * the tab is on, and a Tasks entry keeps the live Tasks tab as it stands
+ * (D1554).
+ */
+export function legacyBotsDestination(live: string, adopted: string): string | null {
+  if (!isBotsUrl(adopted) || !isBotsUrl(live)) return null;
+  const plan = planOpen([HOME_URL, live], 0, adopted);
+  return plan.kind === "activate" && plan.navigate ? adopted : null;
 }
 
 /** A query segment's name and value, read DECODED, as URLSearchParams reads
@@ -1091,6 +1124,27 @@ export function splitArrival(url: string): { keep: string; right: RightView | nu
   };
   const query = querySegments(parts.query).filter((s) => !drop(s)).join("&");
   return { keep: gitSideAsMode(joinUrl({ ...parts, query })), right: place.view };
+}
+
+// ---- the native app's bot tile (WS-50) ----------------------------------------
+
+/**
+ * THE BOT TILE IN A HOST (WS-50). The native app's Dock and launcher show a
+ * bot by firing `fused:bots-open` (`BOTS_OPEN_EVENT`) in the top document of
+ * a window whose address is on the Bots page (mac_window.py `show_bot`) — in
+ * a workspace that is the HOST, which mirrors the Bots tab's address but has
+ * no Bots page to hear it. Unheard, the native side would rewrite the
+ * window's own address to the bot's, and the host's `_tabs` and `_right`
+ * with it. So the host takes every such event (`preventDefault`: handled)
+ * and opens the Bots tab on that bot by the open rules (`open`); an id that
+ * names no bot opens the Bots page itself. Returns the listener.
+ */
+export function botsOpenListener(open: (url: string) => void): (e: Event) => void {
+  return (e) => {
+    const id = (e as CustomEvent<{ id?: unknown } | null | undefined>).detail?.id;
+    e.preventDefault();
+    open(typeof id === "string" && isBotId(id) ? botHref(id) : BOTS_PREFIX);
+  };
 }
 
 // ---- a tab's own armed bookmark (WS-38) ---------------------------------------

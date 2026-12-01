@@ -308,12 +308,17 @@ describe("the + menu", () => {
     expect(newTabMenu(input({ canvasesOn: false })).map((k) => k.id)).toEqual(["projects", "favourites", "recent"]);
   });
 
-  test("the pages above the kinds: the sidebar's three, at its addresses, and Tasks right after Home", () => {
-    expect(newTabMenuPages("/ai-models/playground").map((p) => [p.title, p.href, p.kind])).toEqual([
+  test("the pages above the kinds: the sidebar's three, at its addresses, Tasks right after Home and Bots after it", () => {
+    expect(newTabMenuPages("/ai-models/playground", { bots: true }).map((p) => [p.title, p.href, p.kind])).toEqual([
       ["Home", "/home", "home"],
       ["Tasks", "/tasks", "tasks"],
+      ["Bots", "/bots", "bots"],
       ["AI Models", "/ai-models/playground", "models"],
       ["Community", "/marketplace", "community"],
     ]);
+  });
+
+  test("no Bots row where the app offers no Bots (the rail's old Bots door's gate)", () => {
+    expect(newTabMenuPages("/ai-models/playground", { bots: false }).map((p) => p.title)).toEqual(["Home", "Tasks", "AI Models", "Community"]);
   });
 });

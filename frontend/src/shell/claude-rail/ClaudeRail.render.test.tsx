@@ -220,7 +220,6 @@ async function mountRail(o: {
                   open: o.panel.open,
                   shows: { kind: "none" as const },
                   openChat: () => false,
-                  openBots: () => {},
                   openMode: () => {},
                   openHome: () => {},
                 },
@@ -307,13 +306,14 @@ describe("ClaudeRail beside the pane", () => {
     setLauncherAvailableForTests(null);
   });
 
-  test("beside a workspace's panel the Tasks door stands only while the panel is closed (WS-49)", async () => {
+  test("beside a workspace's panel the Tasks door stands only while the panel is closed (WS-49), and no Bots door ever (WS-50)", async () => {
     setBotsAvailableForTests(true);
     const closed = await mountRail({ paneOpen: false, panel: { open: false } });
-    expect(navOrder(closed)).toEqual(["Bots", "Tasks", "New task"]);
+    expect(navOrder(closed)).toEqual(["Tasks", "New task"]);
     const open = await mountRail({ paneOpen: false, panel: { open: true } });
-    expect(navOrder(open)).toEqual(["Bots", "New task"]);
+    expect(navOrder(open)).toEqual(["New task"]);
     expect(byLabel(open, "Tasks").length).toBe(0);
+    expect(byLabel(closed, "Bots").length + byLabel(open, "Bots").length).toBe(0);
   });
 
   test("pane open, favourites off: no glyph, no seam, the nav doors keep it standing, registered", async () => {
@@ -587,6 +587,18 @@ describe("ClaudeRail's bot card (BotPeek; owner, 2026-11-05)", () => {
     expect(ring(r).props["aria-haspopup"]).toBe("dialog");
     expect(ring(r).props["data-hint"]).toBe("");
     expect(ring(r).props.href).toBe("/bots/b1");
+  });
+
+  test("beside a workspace's panel, open or closed, the pinned bot's ring is as on a page: its card's, Open the door (WS-50)", async () => {
+    for (const open of [false, true]) {
+      const r = await mountRail({ paneOpen: false, panel: { open } });
+      await act(async () => {
+        publishBots([BOT]);
+      });
+      expect(ring(r).props["aria-haspopup"]).toBe("dialog");
+      expect(ring(r).props.href).toBe("/bots/b1");
+      expect(byLabel(r, "Bots").length).toBe(0);
+    }
   });
 });
 
