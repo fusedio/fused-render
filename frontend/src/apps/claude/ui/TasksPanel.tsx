@@ -107,6 +107,34 @@ type OutputState =
   | { phase: "shown"; text: string; truncated: boolean }
   | { phase: "error"; message: string };
 
+/** A shell task's command with the noise stripped: leading `cd x &&`, `NAME=v`
+ *  env assignments and trailing redirections / `&`. Falls back to the input. */
+export function shellLabel(cmd: string): string {
+  let s = cmd.trim();
+  const lead = [/^cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*(?:&&|;)\s*/, /^[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+/];
+  for (let again = true; again; ) {
+    again = false;
+    for (const re of lead) {
+      const n = s.replace(re, "");
+      if (n !== s) {
+        s = n;
+        again = true;
+      }
+    }
+  }
+  for (let again = true; again; ) {
+    const n = s.replace(/\s+(?:2>&1|>>?\s*\S+|2>\s*\S+|&)\s*$/, "");
+    again = n !== s;
+    s = n;
+  }
+  s = s.trim();
+  return s || cmd;
+}
+
+function isCmdRow(t: TaskRecord): boolean {
+  return t.kind === "shell" && !!t.description && (t.description.startsWith("cd ") || t.description.includes("&&"));
+}
+
 /** The row's tooltip, only when it adds what the row does not show (agent type,
  *  model, worktree) — never a repeat of the visible name. */
 function rowTitle(t: TaskRecord, modelLabel = ""): string | undefined {
@@ -334,8 +362,8 @@ export function TasksPanel({ tasks, runId, sessionId = null, open, onToggle, par
                     <span className="chat-task-kind" title={kindLabel(t.kind)}>
                       <KindIcon kind={t.kind} />
                     </span>
-                    <span className="chat-task-desc" title={rowTitle(t, modelLabel)}>
-                      {t.description || kindLabel(t.kind)}
+                    <span className={cn("chat-task-desc", isCmdRow(t) && "is-cmd")} title={rowTitle(t, modelLabel)}>
+                      {isCmdRow(t) ? shellLabel(t.description) : t.description || kindLabel(t.kind)}
                     </span>
                     {t.isolation === "worktree" ? (
                       <GitBranch className="chat-task-wt" size={12} aria-label="in a worktree" />
@@ -347,14 +375,13 @@ export function TasksPanel({ tasks, runId, sessionId = null, open, onToggle, par
                         type="button"
                         className="chat-task-icon-btn"
                         aria-label="Stop task"
-                        title="Stop"
                         disabled={stopping[t.id]?.phase === "pending"}
                         onClick={(ev) => {
                           ev.stopPropagation();
                           stop(t.id);
                         }}
                       >
-                        <Square size={12} aria-hidden="true" />
+                        <Square size={10} fill="currentColor" aria-hidden="true" />
                       </button>
                     ) : null}
                   </div>

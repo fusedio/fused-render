@@ -23,7 +23,7 @@ installDomShim();
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 
-const { TasksChip, TasksPanel, useTasksOpen, tasksPanelScope } = await import("./TasksPanel");
+const { shellLabel, TasksChip, TasksPanel, useTasksOpen, tasksPanelScope } = await import("./TasksPanel");
 const { ToolChip } = await import("./ToolChip");
 const { SegmentView } = await import("./SegmentView");
 const { TasksContext } = await import("./tasksContext");
@@ -175,7 +175,7 @@ describe("TasksPanel", () => {
     test("Stop shows only for live rows with a runId", () => {
       const r = mount(<TasksPanel tasks={TASKS} runId="r1" open onToggle={() => {}} now={() => 70_000} />);
       expect(byClass(r.root, "chat-task").map((n) => stopBtn(n).length)).toEqual([1, 1]);
-      expect(stopBtn(byClass(r.root, "chat-task")[0]!)[0]!.props.title).toBe("Stop");
+      expect(stopBtn(byClass(r.root, "chat-task")[0]!)[0]!.props["aria-label"]).toBe("Stop task");
       const none = mount(<TasksPanel tasks={TASKS} runId={null} open onToggle={() => {}} now={() => 70_000} />);
       expect(stopBtn(none.root).length).toBe(0);
     });
@@ -776,5 +776,20 @@ describe("review #1/#4: an unknown task in the panel", () => {
     expect(byClass(r.root, "chat-task").length).toBe(0);
     expect(byClass(r.root, "chat-tasks-more").length).toBe(0);
     expect(text(byClass(r.root, "chat-tasks-empty")[0]!)).toBe("Nothing running.");
+  });
+});
+
+describe("shellLabel", () => {
+  test("strips cd and env prefixes", () => {
+    expect(shellLabel("cd /a/b && PATH=/x:$PATH FOO='a b' scripts/dev.sh --x")).toBe("scripts/dev.sh --x");
+    expect(shellLabel('cd "/a b"; bun test')).toBe("bun test");
+  });
+  test("strips trailing redirections and &", () => {
+    expect(shellLabel("sleep 5 > /tmp/o.log 2>&1 &")).toBe("sleep 5");
+    expect(shellLabel("run >> out.txt")).toBe("run");
+  });
+  test("plain commands and empty results pass through", () => {
+    expect(shellLabel("ls -la")).toBe("ls -la");
+    expect(shellLabel("cd /x &&")).toBe("cd /x &&");
   });
 });
