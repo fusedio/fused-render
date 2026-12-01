@@ -6,6 +6,8 @@
 // page outside any chat, and falls back to its old behaviour there.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { openFileInWorkspaceTab } from "@platform/lib/workspace-bridge";
+
 import "../styles/filepreview.css";
 import { resolveAgainst } from "../protocol/filePaths";
 import { FilePreviewModal } from "./FilePreviewModal";
@@ -50,7 +52,10 @@ export function FilePreviewProvider({
   }, [enabled, sessionKey]);
   const open = useCallback<OpenPreview>(
     (p) => {
-      if (p) setPath(resolveAgainst(p, cwd));
+      if (!p) return;
+      const resolved = resolveAgainst(p, cwd);
+      // In a workspace the file is a tab, not an overlay.
+      if (!openFileInWorkspaceTab(resolved)) setPath(resolved);
     },
     [cwd],
   );

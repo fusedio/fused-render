@@ -7,7 +7,7 @@
 // marked there — before any frame exists — so a frame's module-init reads
 // (router.ts WS_ROLE's climbs, the runtime's params climb) always see it.
 import { useEffect, useRef } from "react";
-import { IS_EMBED, WS_ROLE, installNavSink, type WsRole } from "./router";
+import { IS_EMBED, WS_ROLE, installNavSink, viewUrlForFsPath, type WsRole } from "./router";
 import { isMod } from "./platform";
 
 /** WHAT A PAGE IN A TAB TELLS THE HOST'S RAIL (SPEC §56 WS-20): the rail it
@@ -423,6 +423,29 @@ export function openInWorkspace(href: string): boolean {
   if (!host?.openHref) return false;
   host.openHref(href);
   return true;
+}
+
+/** From a page in a workspace (the host or one of its frames): open the local
+ *  file `fsPath` as a NEW tab (`newTab`: a plain open would navigate the active
+ *  tab away from the page the user is on; the host still activates a tab that
+ *  already shows the file). False outside a workspace, or when the host cannot
+ *  take it: the caller keeps its own way of showing the file. */
+export function openFileInWorkspaceTab(fsPath: string): boolean {
+  const host = workspaceHost();
+  if (!host?.openHref) return false;
+  try {
+    host.openHref(viewUrlForFsPath(fsPath), { newTab: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Test seam: forget the host mark `bootWorkspaceHost` set. */
+export function resetWorkspaceHostForTests(): void {
+  hostOn = false;
+  impl = null;
+  if (typeof window !== "undefined") delete window._fusedWorkspace;
 }
 
 /** A staged ask, in a workspace (the host or one of its frames): the panel's

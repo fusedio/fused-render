@@ -9,6 +9,7 @@ import { memo, useEffect, useMemo, useRef } from "react";
 
 import { useHome } from "@platform/lib/home-path";
 import { activateRemoteLink } from "@platform/lib/remote-links";
+import { openFileInWorkspaceTab } from "@platform/lib/workspace-bridge";
 
 import { paneSrcFor } from "../pane/paneUrl";
 import { resolveAgainst } from "../protocol/filePaths";
@@ -121,7 +122,9 @@ export const MarkdownView = memo(function MarkdownView({
     // not by the href, so `~` is resolved first.
     const path = resolveAgainst(raw, cwd, home);
     if (openPreview && !newTab) openPreview(path);
-    else if (typeof window !== "undefined") {
+    else if (openFileInWorkspaceTab(path)) {
+      // In a workspace the new tab is the host's.
+    } else if (typeof window !== "undefined") {
       window.open(paneSrcFor({ mode: "_render", path: "" }, path), "_blank", "noopener");
     }
     return true;
