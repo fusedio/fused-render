@@ -7,17 +7,23 @@
 // Everything that can be arithmetic is arithmetic and lives above the DOM
 // helpers, so `fit.test.ts` can prove the ladder without a browser.
 
-/** The row's four states, in the order the width is spent (T:12203-12228). */
-/** The ladder's rungs, top to bottom. `slim`, `lean` and `bare` drop
- *  low-priority seats (the context ring and the screenshot group, then the
- *  mic, then the paperclip) so the row stays ONE LINE as long as the pills and
- *  Send fit. The When pill never goes — it decides what Send does — it only
- *  shortens (`compact`). `lean` exists so the mic's arrival never costs the
- *  paperclip a seat it had before it. `stack` — the send
- *  group wrapping under the pills — is the last resort and nothing else
- *  (Akshil, 2026-09-21: "in min width it should be one line, we can hide low
- *  priority icons"). */
-export type RowFit = "full" | "compact" | "tight" | "slim" | "lean" | "bare" | "stack";
+/** The ladder's rungs, top to bottom. The row NEVER wraps: every rung below
+ *  `tight` drops seats instead. `slim`, `lean` and `bare` drop the low-priority
+ *  ones (the context ring and the screenshot group, then the mic, then the
+ *  paperclip); `noagent` drops the agent pill (the placeholder already names
+ *  the agent) and `noeffort` the Effort pill. The When pill never goes — it
+ *  decides what Send does — it only shortens (`compact`). `lean` exists so the
+ *  mic's arrival never costs the paperclip a seat it had before it. Past the
+ *  last rung the pills themselves clip (stylesheet), so Send keeps its seat. */
+export type RowFit =
+  | "full"
+  | "compact"
+  | "tight"
+  | "slim"
+  | "lean"
+  | "bare"
+  | "noagent"
+  | "noeffort";
 
 /** One laid-out child of the control row, as the sum needs it (T:12262). */
 export interface Seat {
@@ -66,28 +72,34 @@ export function pickRowFit(box: number, need: (fit: RowFit) => number): RowFit {
   if (need("slim") <= box) return "slim";
   if (need("lean") <= box) return "lean";
   if (need("bare") <= box) return "bare";
-  return "stack";
+  if (need("noagent") <= box) return "noagent";
+  return "noeffort";
 }
 
-/** Which classes a verdict carries. The ladder is cumulative: `.stack` is a
- *  tight compact row that has also folded (T:12345-12351). */
+/** Which classes a verdict carries. The ladder is cumulative: `.noeffort` is a
+ *  tight compact row that has dropped every seat it can (T:12345-12351). */
 export function fitFlags(fit: RowFit): {
   compact: boolean;
   tight: boolean;
   slim: boolean;
   lean: boolean;
   bare: boolean;
-  stack: boolean;
+  noagent: boolean;
+  noeffort: boolean;
 } {
-  const lean = fit === "lean" || fit === "bare" || fit === "stack";
+  const noeffort = fit === "noeffort";
+  const noagent = fit === "noagent" || noeffort;
+  const bare = fit === "bare" || noagent;
+  const lean = fit === "lean" || bare;
   const slim = fit === "slim" || lean;
   return {
     compact: fit !== "full",
     tight: fit !== "full" && fit !== "compact",
     slim,
     lean,
-    bare: fit === "bare" || fit === "stack",
-    stack: fit === "stack",
+    bare,
+    noagent,
+    noeffort,
   };
 }
 
@@ -205,26 +217,4 @@ export function fitSelect(el: HTMLSelectElement): void {
     (parseFloat(s.borderLeftWidth) || 0) +
     (parseFloat(s.borderRightWidth) || 0);
   el.style.width = `${Math.ceil(measureTextIn(el, opt.textContent || "") + chrome)}px`;
-}
-
-/** Line two's right-hand anchor, decided here because the stylesheet cannot
- *  name it: the first control after the spacer (T:12354-12362). Cleared on
- *  every pass — an anchor left on a control since hidden pins the wrong thing. */
-export function applyLead2(row: HTMLElement, stacked: boolean): void {
-  let lead: Element | null = null;
-  if (stacked) {
-    let past = false;
-    for (const child of Array.from(row.children)) {
-      if (child.classList.contains("c-spacer")) {
-        past = true;
-        continue;
-      }
-      if (past && (child as HTMLElement).offsetWidth) {
-        lead = child;
-        break;
-      }
-    }
-  }
-  for (const child of Array.from(row.children))
-    child.classList.toggle("c-lead2", child === lead);
 }
