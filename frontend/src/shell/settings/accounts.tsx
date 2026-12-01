@@ -298,21 +298,10 @@ function WorkbenchEnvRow({ env, prefs, onChange }: { env: WorkbenchEnv } & PrefC
 // would be a hosted-prod sign-in under another name, so the button waits.
 // `env` null is the env-less login: the server answers in its auth env.
 //
-// Also the first-run wizard's Sign in step (shell/onboarding/SignInStep), so
-// there is one sign-in machine: `onSignedIn` tells it each vouched verdict,
-// and `noLogout` leaves the Log out button off — a first run is not where
-// someone signs out, and a destructive button beside "Signed in" invites it.
-export function WorkbenchEnvSignIn({
-  env,
-  locked,
-  onSignedIn,
-  noLogout,
-}: {
-  env: WorkbenchEnv | null;
-  locked: boolean;
-  onSignedIn?: (signedIn: boolean) => void;
-  noLogout?: boolean;
-}) {
+// THE MACHINE IS A HOOK, the row below is one drawing of it: the first-run
+// wizard's Sign in step (shell/onboarding/SignInStep) draws the same machine
+// as a first-run screen, so there is one sign-in flow and two looks.
+export function useWorkbenchSignIn(env: WorkbenchEnv | null, locked: boolean) {
   const { authGen } = useSyncExternalStore(subscribeWorkbench, () => workbenchShared);
   const [status, setStatus] = useState<CanvasesStatus | null>(null);
   const [handle, setHandle] = useState<string | null>(null);
@@ -464,10 +453,12 @@ export function WorkbenchEnvSignIn({
     });
 
   const signedIn = !!status?.logged_in && !locked;
-  const known = status !== null;
-  useEffect(() => {
-    if (known) onSignedIn?.(signedIn);
-  }, [known, signedIn, onSignedIn]);
+  return { status, handle, signedIn, loggingIn, loginUrl, busy, error, onLogin, onCancel, onLogout };
+}
+
+function WorkbenchEnvSignIn({ env, locked }: { env: WorkbenchEnv | null; locked: boolean }) {
+  const { status, handle, signedIn, loggingIn, loginUrl, busy, error, onLogin, onCancel, onLogout } =
+    useWorkbenchSignIn(env, locked);
   return (
     <>
       <div className="settings-subrow">
@@ -498,7 +489,7 @@ export function WorkbenchEnvSignIn({
             Cancel
           </Button>
         ) : signedIn ? (
-          noLogout ? null : <Button
+          <Button
             variant="destructive"
             size="sm"
             disabled={busy}

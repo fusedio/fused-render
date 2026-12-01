@@ -48,6 +48,33 @@ const CARDS: { track: Track; title: string; pitch: string; points: string[]; end
   },
 ];
 
+/** The Workbench card's picture, the same shape as the local card's video so
+ *  the two cards weigh the same: a canvas as this app shows it — UDFs as
+ *  files, wired together, with Claude beside them. A drawing, not a
+ *  screenshot: it has to read in both themes and never go stale. */
+function CanvasSketch() {
+  const node = "fill-card stroke-border";
+  const label = "fill-muted-foreground font-mono text-[9px]";
+  return (
+    <svg viewBox="0 0 320 180" className="block aspect-video w-full" aria-hidden>
+      <path d="M106 52 H124 V90 H138 M106 128 H124 V90" className="fill-none stroke-muted-foreground/50" strokeWidth="1.5" />
+      <rect x="12" y="38" width="94" height="28" rx="6" className={node} />
+      <text x="21" y="56" className={label}>load_fields.py</text>
+      <rect x="12" y="114" width="94" height="28" rx="6" className={node} />
+      <text x="21" y="132" className={label}>weather.py</text>
+      <rect x="138" y="76" width="78" height="28" rx="6" className="fill-card stroke-[var(--accent)]" strokeWidth="1.5" />
+      <text x="146" y="94" className={label}>yield_map.py</text>
+      <rect x="228" y="16" width="80" height="148" rx="8" className="fill-card stroke-border" />
+      <text x="237" y="34" className="fill-muted-foreground text-[8px] font-medium tracking-wide uppercase">Claude Code</text>
+      <rect x="254" y="46" width="44" height="14" rx="5" className="fill-[var(--accent)] opacity-25" />
+      <rect x="237" y="68" width="54" height="8" rx="4" className="fill-muted-foreground/30" />
+      <rect x="237" y="82" width="61" height="8" rx="4" className="fill-muted-foreground/30" />
+      <rect x="237" y="96" width="38" height="8" rx="4" className="fill-muted-foreground/30" />
+      <rect x="237" y="140" width="61" height="14" rx="5" className="fill-none stroke-border" />
+    </svg>
+  );
+}
+
 export function StartStep({
   eyebrow,
   pick,
@@ -112,6 +139,11 @@ export function StartStep({
                     className="block aspect-video w-full object-cover"
                     onError={() => setVideoOk(false)}
                   />
+                </span>
+              )}
+              {c.track === "workbench" && (
+                <span className="block overflow-hidden rounded-lg border border-border bg-muted">
+                  <CanvasSketch />
                 </span>
               )}
               <span className="text-sm leading-relaxed text-muted-foreground">{c.pitch}</span>
