@@ -13781,7 +13781,11 @@ nothing here exists and nothing changes.
   in a NEW TAB by the open rules (a page already in a tab is switched to,
   so Home is always the Home tab);
   a project or canvas is stamped opened and a favourite is armed, as the
-  sidebar's rows do. Every opening reads the recents and the desk again. The
+  sidebar's rows do. Every opening reads the recents and the desk again.
+  Moving down the kinds reads as ONE list that shifts and changes its rows
+  (owner, 2026-12-01): no list fades or zooms, and the one being left stays
+  on screen until the next stands (it goes at once then, and with the menu),
+  so there is never a moment with no list or with two. The
   menu is the app's menu surface with the menu keys (arrows, → into a
   submenu, Enter, Esc, type-ahead); a second click on the +, Esc, a press
   outside or on a tab's frame closes it; the + stays lit while it is up.

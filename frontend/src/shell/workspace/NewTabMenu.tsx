@@ -65,6 +65,15 @@ const KIND_GLYPH: Record<NewTabSectionId, ReactNode> = {
 const PAGES = newTabMenuPages(tabHref("playground", ""));
 
 const POPUP = "ws-newmenu w-auto";
+// ONE LIST BESIDE THE MENU, NOT A SUBMENU PER ROW (owner, 2026-12-01: moving
+// down the rows "the nested dropdowns close and open, which is jumpy and
+// flickery — like the rail popover: when we hover it shifts and changes
+// content, that's it"). Each kind still owns its submenu (the menu keys, the
+// hover timing and the pointer's safe path into a list are the menu's), but
+// to the eye it is one list: none fades or zooms, and the one being left
+// STAYS until the next stands (workspace.css `.ws-newmenu-sub[data-closed]`)
+// — it used to go the moment the pointer left its row, up to 160 ms before
+// the next came, which is the blink. `subClass` says which one that is.
 const ITEM = "ws-newmenu-item";
 
 export default function NewTabMenu({
@@ -141,6 +150,16 @@ export default function NewTabMenu({
   // the menu's own "focus has moved on" check, so after a pick that takes
   // the keyboard itself this must answer false: the default would pull it
   // back to the + over the modal.
+  // Which kind's list is up (the Settings list is one of them). A list that
+  // is closing while ANOTHER is up has been replaced and goes at once; one
+  // closing with the whole menu does not linger either.
+  const [liveSub, setLiveSub] = useState<string | null>(null);
+  const subProps = (id: string) => ({
+    onOpenChange: (next: boolean) => setLiveSub((cur) => (next ? id : cur === id ? null : cur)),
+  });
+  const subClass = (id: string) =>
+    POPUP + " ws-newmenu-sub" + (!open || (liveSub !== null && liveSub !== id) ? " is-replaced" : "");
+
   const finalFocus = () => {
     if (picked.current === "own") return false;
     if (closeTarget.current === undefined) closeTarget.current = returnFocus?.(picked.current === "page") ?? null;
@@ -246,9 +265,9 @@ export default function NewTabMenu({
               {kindLabel(k)}
             </DropdownMenuItem>
           ) : (
-            <DropdownMenuSub key={k.id}>
+            <DropdownMenuSub key={k.id} {...subProps(k.id)}>
               <DropdownMenuSubTrigger className={ITEM}>{kindLabel(k)}</DropdownMenuSubTrigger>
-              <DropdownMenuSubContent finalFocus={subFinalFocus} sideOffset={6} aria-label={k.title} className={POPUP + " ws-newmenu-sub"}>
+              <DropdownMenuSubContent finalFocus={subFinalFocus} sideOffset={6} aria-label={k.title} className={subClass(k.id)}>
                 {k.add && (
                   <DropdownMenuItem
                     className={ITEM + " ws-newmenu-add"}
@@ -282,14 +301,14 @@ export default function NewTabMenu({
           ),
         )}
         <DropdownMenuSeparator className="ws-newmenu-sep" />
-        <DropdownMenuSub>
+        <DropdownMenuSub {...subProps("settings")}>
           <DropdownMenuSubTrigger className={ITEM}>
             <span className="ws-newtab-ico" aria-hidden="true">
               <Settings {...LUCIDE} />
             </span>
             <span className="ws-newmenu-name">Settings</span>
           </DropdownMenuSubTrigger>
-          <DropdownMenuSubContent finalFocus={subFinalFocus} sideOffset={6} aria-label="Settings" className={POPUP + " ws-newmenu-sub ws-newmenu-settings"}>
+          <DropdownMenuSubContent finalFocus={subFinalFocus} sideOffset={6} aria-label="Settings" className={subClass("settings") + " ws-newmenu-settings"}>
             {settingsRows(settings, "settings")}
           </DropdownMenuSubContent>
         </DropdownMenuSub>

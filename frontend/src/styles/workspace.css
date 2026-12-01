@@ -134,11 +134,39 @@
   color: var(--fg);
   user-select: none;
 }
-/* A kind's list: wide enough for a name and its place, and it scrolls. */
+/* A kind's list: wide enough for a name and its place, and it scrolls.
+   ONE LIST TO THE EYE (owner, 2026-12-01: the lists "close and open, which
+   is jumpy and flickery — like the rail popover, it shifts and changes
+   content, that's it"):
+   - no fade or zoom, in or out;
+   - the list being left STAYS, as it is, until the next one stands
+     (`data-closed`: an animation that changes nothing keeps it mounted) —
+     it used to go the moment the pointer left its row, up to 160 ms before
+     the next list came, and that gap was the blink;
+   - the moment another list is up, or the whole menu goes, the one left is
+     gone (`.is-replaced`, NewTabMenu `subClass`): never two at once. */
 .ws-newmenu.ws-newmenu-sub {
   min-width: 260px;
   max-width: 380px;
   max-height: min(var(--available-height), 420px);
+  animation: none !important;
+  transition: none !important;
+}
+.ws-newmenu.ws-newmenu-sub[data-closed] {
+  animation: ws-newmenu-linger 180ms linear both !important;
+  pointer-events: none;
+}
+.ws-newmenu.ws-newmenu-sub.is-replaced {
+  animation: none !important;
+  visibility: hidden;
+}
+@keyframes ws-newmenu-linger {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+  }
 }
 /* The Settings list is names only: no place pills to make room for. */
 .ws-newmenu.ws-newmenu-sub.ws-newmenu-settings,
