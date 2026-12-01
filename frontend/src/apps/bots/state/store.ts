@@ -407,6 +407,15 @@ export function markShown(b: Bot): void {
   markSeen(b.id, b.seq);
 }
 
+/** Sitting at the thread's end with the page on screen marks the bot read (Thread.tsx, after every commit) — except
+ *  the selected bot while its mark is held: the tab's showing commits (`touch`) and Thread's layout effect runs inside
+ *  it, before `markShown`'s tick, so marking read here spent the read mark the held "New" rule is placed from and the
+ *  rule never showed. `markShown` places the rule and marks the bot read itself. */
+export function markSeenAtEnd(id: string, seq: number): void {
+  if (markHeld && id === S.sel) return;
+  markSeen(id, seq);
+}
+
 /** Put the selection on the URL (routes.ts: `/bots/<id>` IS the selection). The store outlives the route (module
  *  state), so a poll that lands after the reader navigated away must not write onto whatever page they are on now.
  *  `push` is a user gesture (a row click, the Dock): a history entry, so Back steps between bots, and it always lands
@@ -529,6 +538,9 @@ function syncFromUrl() {
   const id = urlSel();
   if (id) {
     if (id !== S.sel && (!S.bots.length || S.bots.some((b) => b.id === id))) batch(() => applySel(id));
+    // The tab was shown on the bot's Tasks or Apps (nothing placed: its chat was off screen) and the reader now goes
+    // to the chat: that is the tab first showing the bot (SPEC §56 WS-50).
+    else if (id === S.sel && markHeld && !isPageHidden()) { const b = cur(); if (b) markShown(b); }
     return;
   }
   if (isBotsPath(location.pathname) && parseBotsPath(location.pathname).kind === "list" && (S.bots.length || S.sel)) landOnBare();
