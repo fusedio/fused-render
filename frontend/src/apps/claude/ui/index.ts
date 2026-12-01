@@ -100,9 +100,6 @@ export {
   measureRowNeed,
   measureTextIn,
   readRow,
-  applyLead2,
-  applyJoin,
-  stackJoins,
 } from "./fit";
 export type { RowFit, Seat, RowBox } from "./fit";
 

@@ -447,6 +447,7 @@ export function TasksChip({
             type="button"
             className="c-taskschip"
             aria-label={`${active.length} ${active.length === 1 ? "task" : "tasks"} running in background`}
+            title={`${active.length} ${active.length === 1 ? "task" : "tasks"} running in background`}
             aria-expanded={open}
           >
             <span className="c-taskschip-dot" aria-hidden="true" />
