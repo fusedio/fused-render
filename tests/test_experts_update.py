@@ -337,7 +337,8 @@ def test_a_copilot_expert_learns_on_copilot_and_reads_the_transcripts_itself(wor
 
 
 def test_a_cursor_expert_learns_on_cursor_and_reads_the_transcripts_itself(world, tmp_path, monkeypatch):
-    """Cursor the same way: the expert's own agent, its own default model (empty), and no subagent tool."""
+    """Cursor the same way: the expert's own agent, on its own pair (Cursor's default model, no effort level), and
+    no subagent tool."""
     from fused_render.agent_backends import registry
     files, spawns = world
     monkeypatch.setattr(registry, "is_enabled", lambda b: True)
@@ -349,7 +350,7 @@ def test_a_cursor_expert_learns_on_cursor_and_reads_the_transcripts_itself(world
     update.point(s, "task1", str(tmp_path), "task")
     _run(s, files)
     ((_, prompt, mode, kw),) = spawns
-    assert mode == "auto" and kw == {"model": "", "effort": "", "backend": "cursor", "expert": f"{s.id}:update"}
+    assert mode == "auto" and kw == {"model": "auto", "effort": "", "backend": "cursor", "expert": f"{s.id}:update"}
     assert update.READERS["copilot"] in prompt and "Agent with model haiku" not in prompt
 
 
