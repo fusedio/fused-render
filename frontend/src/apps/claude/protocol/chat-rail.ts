@@ -63,3 +63,12 @@ export function activeTick(tops: readonly number[], scrollTop: number, viewportH
   for (let i = 0; i < tops.length; i++) if (tops[i]! <= line) hit = i;
   return hit;
 }
+
+/** The one condition for the rail drawing ticks (ChatRail and the log's
+ *  `has-rail` class share it): 2+ user turns, and not while history loads. */
+export function railShown(turns: readonly Turn[], historyLoading: boolean): boolean {
+  if (historyLoading) return false;
+  let users = 0;
+  for (const t of turns) if (t.role === "user" && ++users >= 2) return true;
+  return false;
+}

@@ -67,3 +67,10 @@ describe("air under the Worked-for fold", () => {
     expect(sels).toContain(".chat-root .exchange-fold + .live-tail");
   });
 });
+
+describe("rail clearance", () => {
+  test("a rail-bearing log keeps its text 40px off the left edge", () => {
+    const b = block(transcript, ".chat-root:not(.chat-compact) .chat-logwrap.has-rail .chat-log {");
+    expect(b).toContain("padding-left: max(20px, calc(40px - max(0px, (100% - 720px) / 2)));");
+  });
+});

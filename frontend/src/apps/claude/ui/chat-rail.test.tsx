@@ -104,4 +104,9 @@ describe("Conversation rail", () => {
   test("none while history loads", () => {
     expect(ticks(log([user("u1"), user("u2")], { historyLoading: true })).length).toBe(0);
   });
+  test("the log wrap carries has-rail only while ticks render", () => {
+    expect(byClass(log([user("u1"), reply("a1"), user("u2")]), "chat-logwrap")[0]!.props).toHaveProperty("className", "chat-logwrap has-rail");
+    expect(byClass(log([user("u1"), reply("a1")]), "has-rail").length).toBe(0);
+    expect(byClass(log([user("u1"), user("u2")], { historyLoading: true }), "has-rail").length).toBe(0);
+  });
 });

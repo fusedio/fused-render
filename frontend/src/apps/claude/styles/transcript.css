@@ -33,6 +33,17 @@
   margin: 0 auto;
   padding: 24px 20px 12px;
 }
+/* THE RAIL'S BAND. The rail (8px + up to 18px tick) sits over the scrollport's
+   left 26px; the text must start >= 40px from that edge. box-sizing is
+   border-box globally (base.css), so max-width 720 includes padding and the
+   text's left edge = margin-left + padding-left, margin-left = max(0, (W-720)/2)
+   with W the scrollport width (% = W here).
+   W=500: margin 0, padding = max(20, 40 - 0) = 40 -> text at 40px.
+   W=1200: margin 240, padding = max(20, 40 - 240) = 20 -> identical to before
+   (720px box, 20px padding, centred). Between 720 and 760 it eases 20 -> 40. */
+.chat-root:not(.chat-compact) .chat-logwrap.has-rail .chat-log {
+  padding-left: max(20px, calc(40px - max(0px, (100% - 720px) / 2)));
+}
 /* compact (cards wall) and peek both halve the top padding (T:1412-1438). */
 .chat-root.chat-compact .chat-log,
 .chat-root.chat-peek .chat-log {
