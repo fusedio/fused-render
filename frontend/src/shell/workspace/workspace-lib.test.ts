@@ -42,6 +42,9 @@ import {
   stripOverflow,
   stripPage,
   tabAlreadyOn,
+  planModeSwitch,
+  modeOnlyHop,
+  tabIconOf,
   tabKind,
   tabKindOf,
   tabLabel,
@@ -232,12 +235,66 @@ describe("a tab moving by itself (WS-46)", () => {
     // A listing tab beside the Git tab is on the folder; Git is not.
     expect(tabAlreadyOn(["/home", git, FOLDER, FILE], 3, FOLDER)).toBe(2);
   });
-  test("Git: a tab switching its own mode is never a move, even with a twin", () => {
+  test("Git: a tab landing across its own Git view on another tab's page is a move (D1551)", () => {
     const git = FOLDER + "?_mode=git";
-    // The listing tab's menu goes to Git while another tab shows Git: in place.
-    expect(tabAlreadyOn(["/home", git, FOLDER], 2, git)).toBe(-1);
-    // …and back (Back inside the tab included).
-    expect(tabAlreadyOn(["/home", FOLDER, git], 2, FOLDER)).toBe(-1);
+    // Back inside the listing tab onto Git while another tab shows Git.
+    expect(tabAlreadyOn(["/home", git, FOLDER], 2, git)).toBe(1);
+    // …and back onto the listing another tab shows.
+    expect(tabAlreadyOn(["/home", FOLDER, git], 2, FOLDER)).toBe(1);
+    // A mode that is not Git is the same page: never a move.
+    expect(tabAlreadyOn(["/home", FOLDER + "?_mode=graph", FOLDER], 2, FOLDER + "?_mode=graph")).toBe(-1);
+    // Nobody else on it: the tab's own.
+    expect(tabAlreadyOn(["/home", FILE, FOLDER], 2, git)).toBe(-1);
+  });
+  describe("a mode switch asked before it is made (planModeSwitch)", () => {
+    const git = FOLDER + "?_mode=git";
+    const F = "/explorer/view/Users/me/notes.md";
+    const FGIT = F + "?_mode=git";
+    test("Listing → Git beside a Git tab: that tab is shown, nothing navigated", () => {
+      expect(planModeSwitch(["/home", git, FOLDER], 2, git, "_listing")).toEqual({ index: 1, mode: null, navigate: null });
+    });
+    test("Git → Listing beside a listing tab", () => {
+      expect(planModeSwitch(["/home", FOLDER + "?sort=name", git], 2, FOLDER, "_listing")).toEqual({ index: 1, mode: null, navigate: null });
+    });
+    test("Git → a mode the other tab does not show: shown AND asked to switch to it (an unloaded one: its URL, `view` dropped)", () => {
+      const other = F + "?_mode=reader&view=markdown&x=%20y";
+      expect(planModeSwitch(["/home", other, FGIT], 2, F + "?_mode=code", "markdown")).toEqual({ index: 1, mode: "code", navigate: F + "?x=%20y&_mode=code" });
+      // Picked the default while the other shows another: named, its `_mode` goes.
+      expect(planModeSwitch(["/home", F + "?_mode=code", FGIT], 2, F, "markdown")).toEqual({ index: 1, mode: "markdown", navigate: F });
+    });
+    test("a `view` stays when the mode switched to reads one", () => {
+      expect(planModeSwitch(["/home", F + "?_mode=reader&view=layout", FGIT], 2, F + "?_mode=structure", "markdown")).toEqual({
+        index: 1,
+        mode: "structure",
+        navigate: F + "?view=layout&_mode=structure",
+      });
+    });
+    test("the default spelled or not is one mode", () => {
+      expect(planModeSwitch(["/home", F + "?_mode=markdown", FGIT], 2, F, "markdown")).toEqual({ index: 1, mode: null, navigate: null });
+      expect(planModeSwitch(["/home", F, FGIT], 2, F + "?_mode=markdown", "markdown")).toEqual({ index: 1, mode: null, navigate: null });
+    });
+    test("no other tab on the target page, or no Git crossed: in place", () => {
+      expect(planModeSwitch(["/home", FILE, FOLDER], 2, git, "_listing")).toBeNull();
+      expect(planModeSwitch(["/home", F + "?_mode=code", F], 2, F + "?_mode=reader", "markdown")).toBeNull();
+      // Another path is a hop, not a mode switch (takeHop's).
+      expect(planModeSwitch(["/home", git, FILE], 2, git, "_listing")).toBeNull();
+      expect(planModeSwitch(["/home", git, FOLDER], 9, git, "_listing")).toBeNull();
+    });
+  });
+  describe("a hop that only asks another tab for another mode (modeOnlyHop)", () => {
+    const F = "/explorer/view/Users/me/notes.md";
+    test("names the mode asked ('' — the default)", () => {
+      expect(modeOnlyHop(F, F + "?_mode=code")).toBe("code");
+      expect(modeOnlyHop(F + "?_mode=code&sort=a", F + "?sort=a")).toBe("");
+      // `view` follows the mode; the order of params is no difference.
+      expect(modeOnlyHop(F + "?a=1&_mode=reader&view=x&b=2", F + "?b=2&a=1&_mode=code")).toBe("code");
+    });
+    test("anything else differing, the same mode, or another page: an ordinary open", () => {
+      expect(modeOnlyHop(F, F + "?_mode=code&sort=a")).toBeNull();
+      expect(modeOnlyHop(F + "?_mode=code", F + "?_mode=code#x")).toBeNull();
+      expect(modeOnlyHop(F, F + "?_mode=git")).toBeNull();
+      expect(modeOnlyHop(F, "/explorer/view/Users/me/other.md?_mode=code")).toBeNull();
+    });
   });
   test("Git: a landing goes back to the listing it left beside a Git tab", () => {
     const git = FOLDER + "?_mode=git";
@@ -869,6 +926,23 @@ describe("a tab's kind once its page has said where it stands", () => {
   test("only for an explorer page: an app or a shell page keeps its own kind", () => {
     expect(tabKindOf("/apps/Users/me/app", { kind: "folder", dir: "/Users/me/app" })).toBe("app");
     expect(tabKindOf("/ai-models", { kind: "folder", dir: "/x" })).toBe("models");
+  });
+  test("a Git view wears Git, read off its live URL (D1551)", () => {
+    const place = { kind: "folder" as const, dir: "/Users/me/repo" };
+    expect(tabKindOf("/explorer/view/Users/me/repo?_mode=git", place)).toBe("git");
+    expect(tabKindOf("/explorer/view/Users/me/repo?sort=a&_mode=%67it", place)).toBe("git");
+    expect(tabKindOf("/explorer/view/Users/me/repo/a.py?_mode=git", null)).toBe("git");
+    // Switched back in place: its folder again; another mode is not Git.
+    expect(tabKindOf("/explorer/view/Users/me/repo", place)).toBe("folder");
+    expect(tabKindOf("/explorer/view/Users/me/a.md?_mode=graph", null)).toBe("file");
+    // Only an explorer view's `_mode` says so.
+    expect(tabKindOf("/apps/Users/me/app?_mode=git", null)).toBe("app");
+    // The title is the page's, unchanged.
+    expect(tabLabel("/explorer/view/Users/me/repo?_mode=git", "repo – Fused", "Fused")).toBe("repo");
+  });
+  test("a Git view's glyph wins over its folder's app icon", () => {
+    expect(tabIconOf("git", "/icon.svg")).toBeNull();
+    expect(tabIconOf("folder", "/icon.svg")).toBe("/icon.svg");
   });
 });
 

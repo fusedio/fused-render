@@ -103,7 +103,12 @@ function countsKey(r: RailGitRepo | null | undefined): string {
   return `${r.branch ?? ""}|${r.upstream?.ahead ?? ""}|${r.upstream?.behind ?? ""}`;
 }
 
-export function useRailGit(path: string | null): RailGit {
+/** `limit`: how many commits a read asks for — the rail door's full card's
+ *  worth unless a caller draws fewer (the panel chat head's Git button, its
+ *  counts only). Only full reads are remembered for the next rail's first
+ *  frame: a short one must not stand in for the door's list. */
+export function useRailGit(path: string | null, limit: number = RAIL_GIT_COMMITS): RailGit {
+  const full = limit === RAIL_GIT_COMMITS;
   const [repo, setRepo] = useState<RailGitRepo | null | undefined>(() => cachedRailGit(path));
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState<boolean | null>(null);
@@ -138,9 +143,9 @@ export function useRailGit(path: string | null): RailGit {
   const reload = useCallback(() => {
     if (!path || checkingRef.current) return;
     const mine = ++seq.current;
-    getRailGit(path, RAIL_GIT_COMMITS).then(
+    getRailGit(path, limit).then(
       (r) => {
-        remember(path, r.repo);
+        if (full) remember(path, r.repo);
         if (alive.current && mine === seq.current && !checkingRef.current) {
           setRepo(r.repo);
           if (noteKey.current !== null && noteKey.current !== countsKey(r.repo)) {
@@ -154,7 +159,7 @@ export function useRailGit(path: string | null): RailGit {
         /* a failed read keeps what is on screen */
       },
     );
-  }, [path]);
+  }, [path, limit, full]);
   useEffect(() => {
     // A check still out is the OLD path's: let it go, so the new path's
     // read is not held back by it.
@@ -219,9 +224,9 @@ export function useRailGit(path: string | null): RailGit {
     const asked = path;
     const token = ++checkToken.current;
     const mine = () => alive.current && token === checkToken.current && pathRef.current === asked;
-    postRailGitCheck(path, RAIL_GIT_COMMITS).then(
+    postRailGitCheck(path, limit).then(
       (r) => {
-        remember(asked, r.repo);
+        if (full) remember(asked, r.repo);
         // Abandoned (the page moved on): not ours to show, nor to end.
         if (!mine()) return;
         checkingRef.current = false;
@@ -236,7 +241,7 @@ export function useRailGit(path: string | null): RailGit {
         setChecked(false);
       },
     );
-  }, [path]);
+  }, [path, limit, full]);
   // THE CARD'S SEND / GET LATEST: the Git view's own op (ops.py), then the
   // fresh counts. A write, so it holds the same seat a check does — no reload
   // overwrites its answer, and a check and a sync never run together.
@@ -252,9 +257,9 @@ export function useRailGit(path: string | null): RailGit {
       const asked = path;
       const token = ++checkToken.current;
       const mine = () => alive.current && token === checkToken.current && pathRef.current === asked;
-      postRailGitSync(path, op, RAIL_GIT_COMMITS).then(
+      postRailGitSync(path, op, limit).then(
         (r) => {
-          remember(asked, r.repo);
+          if (full) remember(asked, r.repo);
           if (!mine()) return;
           checkingRef.current = false;
           setSyncing(null);
@@ -278,7 +283,7 @@ export function useRailGit(path: string | null): RailGit {
         },
       );
     },
-    [path, reload],
+    [path, reload, limit, full],
   );
   return { repo, checking, checked, check, syncing, syncNote, syncDone, sync, reload };
 }

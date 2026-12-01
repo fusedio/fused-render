@@ -25,7 +25,7 @@ import {
 } from "@platform/lib/api";
 import type { StatResult, TemplateEntry, RegistryEntryForPath } from "@platform/lib/api";
 import { captureAppPreview, cropRect } from "@platform/lib/appShot";
-import { confirmLeave, navigate, navigateUrl, urlForFsPath, viewUrlForFsPath, embedUrlForFsPath, replaceSearch, IS_EMBED, IS_FOREIGN_EMBED, IS_PREVIEW, IS_WS_FRAME, NO_SIDE_PANE } from "@platform/lib/router";
+import { confirmLeave, navigate, navigateUrl, urlForFsPath, viewUrlForFsPath, embedUrlForFsPath, replaceSearch, IS_EMBED, IS_FOREIGN_EMBED, IS_PREVIEW, IS_WS_FRAME, NO_SIDE_PANE, WS_ROLE } from "@platform/lib/router";
 import { explainErrorPrompt, explainWithAi } from "@platform/lib/explain-with-ai";
 import { useUrlVersion } from "@platform/lib/hooks";
 import { formatSize, formatMtimeFull, basename } from "@platform/lib/format";
@@ -57,7 +57,9 @@ import { dismissNotification, dismissPopup, notify } from "@platform/lib/notific
 import { syncRegistryToast, troubleReport } from "@platform/lib/trouble";
 import { templateModeIcon, modeTitle, KNOWN_SENTINEL_MODES } from "@apps/explorer/ModeSwitcher";
 import { embedSrc } from "@platform/lib/layout-codec";
-import { askInWorkspace, openInWorkspace, useWorkspacePlace } from "@platform/lib/workspace-bridge";
+import { askInWorkspace, openInWorkspace, takeWorkspaceModeSwitch, useWorkspacePlace } from "@platform/lib/workspace-bridge";
+import { flushedBeforeSwitch, modeSwitchQuery } from "@apps/explorer/lib/frame-mode-url";
+import { TabModeUrl, type ModeAskAnswer } from "@apps/explorer/TabModeUrl";
 import { nodeOfFile, nodePageShot, type NodeOfFile } from "@apps/explorer/lib/node-shot";
 import { useCanvasPageShotResponder } from "@apps/claude/shots/canvas-page-shot-responder";
 import {
@@ -820,6 +822,10 @@ function usePreviewFileMenu(
 // Both rules live in lib/mode-visibility so every mode surface resolves the
 // same way; `templates` here is already the visible list, so a gate-denied
 // `_mode` lands on the default exactly like an unknown one.
+// A page in a workspace TAB (not the panel's frames): its `_mode` and `view`
+// are the tab's (§56 WS-25, WS-46; lib/frame-mode-url).
+const IN_TAB = WS_ROLE === "tab";
+
 function defaultTemplate(templates: TemplateEntry[]): TemplateEntry {
   return defaultMode(templates) as TemplateEntry;
 }
@@ -1152,6 +1158,19 @@ function TemplatePreview({
   useEffect(() => {
     if (mode !== activeMode) setModeState(activeMode);
   }, [mode, activeMode]);
+
+  // What a tab's URL is kept to (`TabModeUrl`, below): in a tab frame only.
+  // A failed parent probe is no answer (lib/dir-mode `failed`): a `_mode=git`
+  // is never dropped on one.
+  const tabModeUrl = IN_TAB ? (
+    <TabModeUrl
+      settled={conditions !== null && !(wsFileGit && !ownGit && (parentGit.pending || parentGit.failed)) && !isPending(entry)}
+      known={Array.from(new Set([...contentModes, ...partitionModes(templates).content].map((t) => t.mode))).join(",")}
+      active={entry.mode}
+      defaultMode={defaultEntry.mode}
+      onSwitch={(m) => askedSwitch(m)}
+    />
+  ) : null;
 
   // --- `_side`: which companion the sidebar shows, ABSENT = OPEN (D326) ------
   // Read from the URL at mount as a REQUEST — open/shut plus the companion named,
@@ -1820,6 +1839,14 @@ function TemplatePreview({
     // Unresolved gate: not selectable (the switcher disables it too).
     const target = contentModes.find((t) => t.mode === next);
     if (target && isPending(target)) return;
+    // IN A TAB, A SWITCH ONTO A PAGE ANOTHER TAB SHOWS (Listing or a file's
+    // mode ⇄ Git beside a tab on the other, §56 WS-46) is the host's: it shows
+    // that tab, and this one stays exactly as it is — asked before anything
+    // here moves (no spinner, no flash of the other mode).
+    if (IN_TAB) {
+      const search = modeSwitchQuery(location.search, next, defaultEntry.mode, true);
+      if (takeWorkspaceModeSwitch(location.pathname + (search ? "?" + search : ""), defaultEntry.mode)) return;
+    }
     switching.current = true;
     setSwitchingTo(next);
     try {
@@ -1828,6 +1855,17 @@ function TemplatePreview({
       switching.current = false;
       setSwitchingTo(null);
     }
+  };
+
+  // THE HOST'S ASK (TabModeUrl, in a tab): another tab picked `m` onto this
+  // page. Run by the ordinary switch — flush first — once nothing else is.
+  const askedSwitch = (m: string): ModeAskAnswer => {
+    const t = contentModes.find((x) => x.mode === m);
+    if (!t) return "drop";
+    if (switching.current || isPending(t)) return "wait";
+    if (m === activeMode) return "drop";
+    void setMode(m);
+    return "now";
   };
 
   const doSetMode = async (next: string) => {
@@ -1849,23 +1887,20 @@ function TemplatePreview({
     // detached) editor buffer would be a no-op that silently loses edits.
     const frame = document.querySelector<HTMLIFrameElement>(".preview-body iframe.is-shown");
     const flush = frame?.contentWindow && (frame.contentWindow as any).__fusedFlushEdits;
-    if (typeof flush === "function") {
-      try {
-        const res = await Promise.race([
-          flush(),
-          new Promise((r) => setTimeout(() => r({ ok: false }), 10000)),
-        ]);
-        if (res && (res as { ok: boolean }).ok === false) return;
-      } catch {
-        return;
-      }
-    }
+    // Awaited only when there is something to flush, as before: a page with no
+    // editor switches in the same tick.
+    if (typeof flush === "function" && !(await flushedBeforeSwitch(flush))) return;
     if (location.pathname !== startedAt) return; // navigated away mid-flush
-    const params = new URLSearchParams(location.search);
-    // Selecting the default mode DELETES _mode (clean URLs); any other mode sets it.
-    if (next === defaultEntry.mode) params.delete("_mode");
-    else params.set("_mode", next);
-    const search = params.toString();
+    // …and, in a tab, asked again: another tab may have come onto that page
+    // while the flush ran (WS-46).
+    if (IN_TAB) {
+      const after = modeSwitchQuery(location.search, next, defaultEntry.mode, true);
+      if (takeWorkspaceModeSwitch(location.pathname + (after ? "?" + after : ""), defaultEntry.mode)) return;
+    }
+    // Selecting the default mode DELETES _mode (clean URLs); any other mode
+    // sets it. In a tab frame the mode left's `view` goes too (Reader's,
+    // lib/frame-mode-url).
+    const search = modeSwitchQuery(location.search, next, defaultEntry.mode, IN_TAB);
     replaceSearch(location.pathname + (search ? "?" + search : ""));
     setModeState(next);
   };
@@ -2460,6 +2495,7 @@ function TemplatePreview({
 
   return (
     <>
+      {tabModeUrl}
       {folderBox && <FileSearchField active folder fsPath={fsPath} />}
       {actionsInTopbar ? (
         <TopbarActions>{headerActions}</TopbarActions>

@@ -13459,7 +13459,9 @@ nothing here exists and nothing changes.
   close, never moved, never replaced. Every other tab shows an icon — the
   page's own (an app's) when it sets one, else its kind's (folder, file, app,
   canvas, AI Models, Community, settings; the left sidebar's drawing where it
-  has one) — its title without the brand suffix, and a close whose seat is
+  has one; a Git view, `_mode=git`, the Git glyph — even over an app's own
+  icon — read off the tab's live URL, so a switch in place swaps it, D1551) —
+  its title without the brand suffix, and a close whose seat is
   always there and whose glyph shows on hover and on the active tab, so a tab
   never changes width under the pointer. A tab is 120–220px wide; past that
   the strip scrolls sideways with no bar, its edges fading where tabs lie
@@ -13527,8 +13529,8 @@ nothing here exists and nothing changes.
   `session_id` or `queued` is a task chat),
   `mode:<mode>:<file>[:<rev>]` (`rev` the git snapshot the tab shows, drawn
   with `_snapshot`; absent = live). Absent or junk = the panel is closed —
-  an old `git:<path>` (the panel's Git, gone, D1550) is junk. An old
-  `tasks…` (the panel's Tasks, gone, D1551) comes up as a Tasks tab (WS-49).
+  an old `git:<path>` (the panel's Git, gone, D1549) is junk. An old
+  `tasks…` (the panel's Tasks, gone, D1552) comes up as a Tasks tab (WS-49).
 - **WS-15 Where a URL opens.** Every in-app hop in a host (the sidebar, a
   notification, a card's Open) and every hop a frame would make is classified
   by its URL: a chat door (`/explorer/view/<p>?…_side=claude…`, also
@@ -13582,7 +13584,7 @@ nothing here exists and nothing changes.
   hover card stays the New task form). There is no Tasks view: the Tasks
   door stands only while the panel is closed, and is a page rail's door
   there (WS-49). The rail has no Git door
-  and no Git card (D1550): Git is a page mode in the tab (WS-25); a Git card
+  and no Git card (D1549): Git is a page mode in the tab (WS-25); a Git card
   pinned before goes at once, and the mode doors keep their own hairline. Window A's cards carry no
   pin, a head drag does not pin, stored A pins are not restored; a press
   inside one still holds it till one press outside. The item the panel shows
@@ -13596,7 +13598,7 @@ nothing here exists and nothing changes.
   the keyboard in the panel's chat composer when a chat shows there.
 - **WS-24 Pages' own doors.** App Doctor's "Open in git" opens the page's
   Git mode on the left (WS-25). A page's staged asks go to the panel (WS-36).
-- **WS-25 No Claude in a tab; Git is a page mode** (D1550). A file or folder
+- **WS-25 No Claude in a tab; Git is a page mode** (D1549). A file or folder
   page in a tab offers no Claude mode. A tab whose URL arrives on it
   (`_side=claude`, `_mode=claude`, with its session params) shows its default
   content, drops those params from its URL, and — when it is the shown tab
@@ -13616,12 +13618,24 @@ nothing here exists and nothing changes.
   matched (WS-5, WS-46, Back/Forward): `<p>` and `<p>?_mode=git` never stand
   for each other, so a crumb, a sidebar row or Back to the folder never shows
   its Git tab, nor the Git button its listing tab; every other `_mode` is the
-  same page as the default, as before. A tab switching its own mode (its
-  menu, Back inside it) is not moving (WS-46), even onto a Git view another
-  tab shows. App Doctor's "Open in git" switches the view to Git only once
-  its Git entry is there and settled; until then it navigates to the repo's
-  Git view. A Git denied on a URL that named it leaves the view on its
-  default, the `_mode` kept, as any unknown `_mode`.
+  same page as the default, as before. A tab switching its own mode across
+  its Git view onto a page another tab shows does not switch: that tab is
+  shown (WS-46, D1551). App Doctor's "Open in git" switches the view to Git
+  only once its Git entry is there and settled; until then it navigates to
+  the repo's Git view. THE TAB'S URL SAYS WHAT IT SHOWS (D1551): once every
+  gate it waits on has answered, a `_mode` the page does not offer (an
+  unknown one; Git once its gate said no) leaves the tab's URL by a replace,
+  in the same paint as the fallback to the default mode — while a gate is
+  out the "Checking if this view applies…" placeholder stands and the URL is
+  kept, and a probe that failed is no answer (kept too); outside a tab main
+  keeps the `_mode`. `view` is the state of the templates that read it —
+  Reader, Annotate, Structure and Log Studio, every one that does (a test
+  scans the templates) — and stays in the tab's URL while the mode is one of
+  them; it leaves on a switch to a mode outside them and, once settled,
+  whenever the mode shown is outside them (a pasted link). A `_mode` whose
+  drop would land the tab on a page another tab shows named no page of its
+  own: that tab is shown (when this one was) and this one closes, as WS-46
+  puts back a tab that stood on none.
 - **WS-26 Bookmarks across the window's documents.** The sidebar and every
   tab keep their own copy of the bookmarks. A save in one (a tab's ★, a
   sidebar rename) is announced through the host, and every other document of
@@ -13789,13 +13803,19 @@ nothing here exists and nothing changes.
   chat's `session_id` is dropped (a canvas URL with one is a panel chat
   door), so the canvas tab fits, or selects and zooms to the node.
   In the panel's chat head, right after the place tag, an icon-only Git
-  button ("Open Git", the head's icon button at the pill's height) stands
+  button (the head's icon button at the pill's height) stands
   while the place's folder (a folder's own, a file's parent; none for a
-  canvas) is in a repository — none while that is asked. It opens that
+  canvas) is in a repository — none while that is asked. Read only (D1551):
+  from the rail Git door's own read (made once the gate said yes, for the
+  counts alone, re-read as the door re-reads) and never a remote check, it
+  wears one dot at its glyph's top-right in the door's hues — the push dot
+  while the branch has commits to push, else the pull dot while the remote
+  has updates, none otherwise — and is named by the door's sentence ("Git —
+  on main · … · 2 to push"; "Open Git" until that read answers). It opens that
   folder's Git view (`?_mode=git`) by the open rules with `newTab`: a tab
   already on the folder's Git view is switched to, else a new tab opens on
   it — a tab on the folder's listing is another page (WS-25) and is left as
-  it is (D1550).
+  it is (D1549).
 - **WS-44 New tab (D1516).** A + stands right after the last tab (icon
   only, "New tab (⌘T)"); while the strip overflows it stays at the bar's
   right end beside the ›, never scrolled away. A click, or ⌘T with the
@@ -13895,8 +13915,23 @@ nothing here exists and nothing changes.
   *A tab moving by itself.* A hop a tab's own page makes to a page ANOTHER
   tab already shows (WS-4; a click on the Canvases page, a link) is an open
   of that page (WS-5): that tab is shown, the asking tab stays where it is,
-  one history entry. A change on the tab's own page is never such a hop, nor
-  is a switch of its own mode (Listing ⇄ Git, WS-25). A
+  one history entry. A change on the tab's own page is never such a hop.
+  *A tab switching its own mode* (its mode control, Open With, App Doctor's
+  "Open in git") onto a page another tab shows — only a switch across the
+  Git view can be one (WS-25: Listing or a file's mode ⇄ Git) — asks the
+  host BEFORE switching: that tab is shown, one history entry (Back returns
+  to the asking tab), and the asking tab stays exactly as it was (its mode,
+  URL, content, lit segment and promoted seat; no spinner, no flash of the
+  other mode). When that tab shows another non-Git mode than the one picked
+  (picked Code, it shows Markdown), it is also switched to the picked mode
+  — the reader asked for that mode — by that tab's own mode switch (its
+  editor flushed first; a flush that fails or times out leaves it on its
+  mode, nothing lost; asked while a switch of its own is in flight, after
+  that one ends). Only a tab with no page to ask (not loaded, or no view
+  there to answer) is loaded on that mode instead. A hop that only asks a
+  tab for another mode (a link to `<p>?_mode=code` while a tab shows `<p>`)
+  switches that tab the same way. No other tab on that page: the switch
+  happens in place, asked again after its flush. A
   tab found on such a page anyway (Back / Forward inside it, a plain anchor)
   is put back where it stood — its landing entry rewritten, in place between
   two pages of the shell, by a load over it otherwise — and the tab on the
@@ -13957,7 +13992,7 @@ nothing here exists and nothing changes.
   `fused-embed-selection` are taken from the workbench frame's own window
   only, like every other message. A canvas tab draws no pane, so it writes
   neither `side=off` on its URL nor the shared `explorerSide.hidden` flag.
-- **WS-48 The bar's mode control and path box in a tab** (D1550). In a
+- **WS-48 The bar's mode control and path box in a tab** (D1549). In a
   workspace tab frame every page's bar is one bar: the bordered path box
   (search icon first, the path, the star inside), then the mode control,
   then `⋮` last — a file's, a folder's listing and a folder's Git (any
@@ -14000,7 +14035,7 @@ nothing here exists and nothing changes.
   gets the width it reserved; ⌘L still opens the path. Outside a frame
   nothing changes.
 - **WS-49 Tasks is a tab; its chats are the panel's; its dialogs are the
-  window's** (D1551; owner, 2026-12-01: "the list will be there, but the
+  window's** (D1552; owner, 2026-12-01: "the list will be there, but the
   chat that it opens will be on the right side"). Tabs mode only; off,
   nothing here applies. *A tab of its own.* `/tasks…` is a page on the left
   (WS-15). Every open of it — the sidebar, a frame's hop, the rail card's
