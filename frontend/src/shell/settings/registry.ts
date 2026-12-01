@@ -313,14 +313,6 @@ const ENTRIES = [
     keywords: "recap summary away return fold haiku chat",
   },
   {
-    id: "chat-autofold",
-    group: "tasks",
-    section: "Summaries & notifications",
-    label: "Fold older replies",
-    description: "When a chat opens, fold every reply except the newest one. Turn off to show the whole history.",
-    keywords: "fold collapse older replies history open chat worked",
-  },
-  {
     id: "task-summary-titles",
     group: "tasks",
     section: "Summaries & notifications",

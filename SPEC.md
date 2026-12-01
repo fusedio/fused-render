@@ -13530,7 +13530,7 @@ nothing here exists and nothing changes.
   `mode:<mode>:<file>[:<rev>]` (`rev` the git snapshot the tab shows, drawn
   with `_snapshot`; absent = live). Absent or junk = the panel is closed —
   an old `git:<path>` (the panel's Git, gone, D1549) is junk. An old
-  `tasks…` (the panel's Tasks, gone, D1552) comes up as a Tasks tab (WS-49).
+  `tasks…` (the panel's Tasks, gone, D1553) comes up as a Tasks tab (WS-49).
 - **WS-15 Where a URL opens.** Every in-app hop in a host (the sidebar, a
   notification, a card's Open) and every hop a frame would make is classified
   by its URL: a chat door (`/explorer/view/<p>?…_side=claude…`, also
@@ -14035,7 +14035,7 @@ nothing here exists and nothing changes.
   gets the width it reserved; ⌘L still opens the path. Outside a frame
   nothing changes.
 - **WS-49 Tasks is a tab; its chats are the panel's; its dialogs are the
-  window's** (D1552; owner, 2026-12-01: "the list will be there, but the
+  window's** (D1553; owner, 2026-12-01: "the list will be there, but the
   chat that it opens will be on the right side"). Tabs mode only; off,
   nothing here applies. *A tab of its own.* `/tasks…` is a page on the left
   (WS-15). Every open of it — the sidebar, a frame's hop, the rail card's

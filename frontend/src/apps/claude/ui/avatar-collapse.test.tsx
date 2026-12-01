@@ -3,7 +3,7 @@
 // avatar or the message open it again. NOTHING folds on its own.
 import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { act, create, type ReactTestRendererJSON } from "react-test-renderer";
 
 import type { ChatState, Turn as TurnRow } from "../protocol/controller-api";
@@ -13,10 +13,6 @@ import type { Segment } from "../protocol/types";
 // `location` at module init — static imports are hoisted above the
 // `installDomShim()` call above.
 const { Transcript } = await import("./Transcript");
-const { publishChatAutofoldEnabled } = await import("../feature-flag");
-// These tests exercise MANUAL folding, so the open-time auto-fold (default ON)
-// is switched off for them and restored after.
-beforeEach(() => publishChatAutofoldEnabled(false));
 
 const mounted: Array<ReturnType<typeof create>> = [];
 function mount(el: React.ReactElement) {
@@ -29,7 +25,6 @@ function mount(el: React.ReactElement) {
 }
 afterEach(() => {
   for (const r of mounted.splice(0)) act(() => r.unmount());
-  publishChatAutofoldEnabled(true);
 });
 
 type Json = ReactTestRendererJSON;
@@ -160,7 +155,7 @@ describe("the avatar folds the whole exchange", () => {
     expect(collapsedLines(r)).toEqual(["final answer"]);
     expect(byClass(r, "turn").length).toBe(3);
   });
-  test("NOTHING FOLDS BY ITSELF with auto-fold off: default expanded, and a history re-read does not fold", () => {
+  test("NOTHING FOLDS BY ITSELF: default expanded, and a history re-read does not fold", () => {
     const turns = [user("u1"), longReply("a1"), user("u2"), longReply("a2")];
     const r = log(turns);
     expect(collapsedLines(r)).toEqual([]);
@@ -241,15 +236,6 @@ describe("the avatar folds the whole exchange", () => {
     press(avatar(r));
     expect(toolRows(r)).toBe(1);
     expect(props(byClass(r, "exchange-fold-btn")[0]!)["aria-expanded"]).toBe(true);
-  });
-});
-
-describe("open-time auto-fold (default ON)", () => {
-  test("an opened history of 3 exchanges folds the first two and leaves the newest open", () => {
-    publishChatAutofoldEnabled(true);
-    const r = log([user("u1"), longReply("a1"), user("u2"), longReply("a2"), user("u3"), longReply("a3")]);
-    expect(collapsedLines(r).length).toBe(2);
-    expect(byClass(r, "turn-collapsed").length).toBe(2);
   });
 });
 

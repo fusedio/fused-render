@@ -1,4 +1,4 @@
-// THE TASKS PAGE AS A WORKSPACE TAB, the pure half (SPEC §56 WS-49; D1552).
+// THE TASKS PAGE AS A WORKSPACE TAB, the pure half (SPEC §56 WS-49; D1553).
 // In a workspace host the Tasks page is an ordinary tab on the left, the chat
 // a task opens is the right panel's, and the page's dialogs cover the whole
 // window — drawn by the host document, which mounts the page's own form for
