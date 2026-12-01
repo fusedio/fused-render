@@ -68,6 +68,9 @@ export interface SegmentViewProps {
   plan?: TurnPlan | null;
   /** Claude's mark, drawn at the head of the fold row when there is one. */
   foldLead?: React.ReactNode;
+  /** Claude's mark, floated at the head of the FIRST non-empty text block when a
+   *  tool row or thinking precedes it (a fold-less reply). */
+  inlineLead?: React.ReactNode;
   /** The reader's click on the fold row, with the exchange's key. ONE callback
    *  for the log, so `Turn`'s memo holds. */
   onToggleFold?: (exchange: string) => void;
@@ -86,6 +89,7 @@ export const SegmentView = memo(function SegmentView({
   cwd,
   plan,
   foldLead,
+  inlineLead,
   onToggleFold,
 }: SegmentViewProps) {
   const seqRef = useRef<number | null>(null);
@@ -104,6 +108,7 @@ export const SegmentView = memo(function SegmentView({
   const dupes = useMemo(() => duplicateAgentIndexes(segments), [segments]);
   const liveFrom = plan?.liveFrom ?? null;
   const nodes: React.ReactNode[] = [];
+  const leadAt = inlineLead ? segments.findIndex((s) => s.kind === "text" && segText(s).trim() !== "") : -1;
   // The clock goes on the FIRST row of each consecutive run of rows.
   let inRun = false;
   const stampFor = (seg: Segment): string => {
@@ -268,6 +273,7 @@ export const SegmentView = memo(function SegmentView({
     nodes.push(
       withFiled(
         <div key={key} className="seg-block">
+          {i === leadAt ? inlineLead : null}
           <MarkdownView
             className="seg-text"
             text={isTail ? tail.text : segText(seg)}

@@ -23,6 +23,7 @@ import { useAgent } from "./agent-context";
 import { FoldRow } from "./FoldRow";
 import { MarkdownView } from "./MarkdownView";
 import { Receipts } from "./Receipts";
+import { segText } from "../protocol/summaries";
 import { SegmentView } from "./SegmentView";
 import { formatStamp, stampTitle } from "./stamp";
 import { TroubleMessage } from "./TroubleView";
@@ -399,8 +400,18 @@ export const Turn = memo(function Turn({
   const settled = !turn.streaming && !liveTail && livePlan?.liveFrom == null && !(tail && tail.cursor);
   const foldHosted = !!plan?.fold && !collapsed && (segments.length > 0 || plan.fold.at === 0);
   const markInFold = showAvatar && settled && foldHosted;
-  const markShown = showAvatar && settled;
+  // A fold-less expanded reply draws the mark only beside assistant TEXT: a
+  // reply that is only tool rows so far (waiting on a background task) has no
+  // first paragraph to sit beside, and a lone disc above the row reads as noise.
+  const firstTextIdx = segments.findIndex((s) => s.kind === "text" && segText(s).trim() !== "");
+  const hasText = segments.length ? firstTextIdx >= 0 : !!(tail ? tail.text : turn.text).trim();
+  const markWanted = showAvatar && settled;
+  const markShown = markWanted && (markInFold || (collapsed ? !!plan?.summary?.text?.trim() : hasText));
   const markInline = markShown && !markInFold && !collapsed;
+  // The mark leads the body only when the first segment IS the text; otherwise
+  // SegmentView floats it inside that text block, wherever the block falls.
+  const textDrawnFirst = firstTextIdx === 0;
+  const markInBody = markInline && (!segments.length || textDrawnFirst);
   const mark = markShown ? (
     plan?.collapsible && onToggleCollapse ? (
       <button
@@ -450,7 +461,7 @@ export const Turn = memo(function Turn({
             it stays a plain mark. Nothing folds on its own. */}
         {markShown && !markInFold && !markInline ? mark : null}
         <span className="body">
-          {markInline ? mark : null}
+          {markInBody ? mark : null}
           {collapsed && plan?.summary ? (
             <span
               className={cn("turn-collapsed", plan.summary.muted && "is-muted")}
@@ -472,6 +483,7 @@ export const Turn = memo(function Turn({
               cwd={cwd}
               plan={livePlan}
               {...(markInFold ? { foldLead: mark } : {})}
+              {...(markInline && !markInBody ? { inlineLead: mark } : {})}
               {...(onToggleFold ? { onToggleFold } : {})}
             >
               {children}

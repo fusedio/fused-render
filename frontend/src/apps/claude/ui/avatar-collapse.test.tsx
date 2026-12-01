@@ -108,6 +108,8 @@ const T0 = 1_791_108_000;
 const user = (key: string, text = "q " + key): TurnRow => ({ role: "user", key, text }) as TurnRow;
 const toolSeg = (id: string) =>
   ({ kind: "tool", id, name: "Read", input: { file_path: "/a.ts" }, status: "ok", output: "", images: [] }) as unknown as Segment;
+const agentSeg = (id: string) =>
+  ({ kind: "tool", id, name: "Task", input: { description: "d", prompt: "p" }, status: "ok", output: "done", images: [] }) as unknown as Segment;
 const text = (t: string) => ({ kind: "text", text: t }) as Segment;
 const reply = (key: string, segments: Segment[], over: Record<string, unknown> = {}): TurnRow =>
   ({ role: "assistant", key, text: "", segments, endedAt: T0 + 9, ...over }) as TurnRow;
@@ -182,6 +184,21 @@ describe("the avatar folds the whole exchange", () => {
     expect(dots[0]!.type).toBe("span");
     expect(dots[0]!.props.className).toContain("is-inline");
     expect((byClass(r, "body")[0]!.children![0] as Json).props.className).toBe("dot is-inline");
+  });
+  test("a settled fold-less reply of only a tool row and no text draws no mark", () => {
+    const r = log([user("u1"), reply("a1", [agentSeg("t1")])]);
+    expect(byClass(r, "exchange-fold").length).toBe(0);
+    expect(byClass(r, "dot").length).toBe(0);
+  });
+  test("a tool row then text: the one inline mark sits inside the text block, not the body", () => {
+    const r = log([user("u1"), reply("a1", [agentSeg("t1"), text("All done.")])]);
+    const dots = byClass(r, "dot");
+    expect(dots.length).toBe(1);
+    expect(String(dots[0]!.props.className)).toContain("is-inline");
+    const body = byClass(r, "body")[0]!;
+    expect((body.children as Json[]).some((c) => c && String(c.props?.className) === "dot is-inline")).toBe(false);
+    const block = byClass(r, "seg-block")[0]!;
+    expect((block.children![0] as Json).props.className).toBe("dot is-inline");
   });
   test("a fold-less reply: one inline button mark that collapses; collapsed it is one mark + summary; expanded it is inline again", () => {
     const r = log([user("u1"), reply("a1", [text("First line.\n\nSecond line.")])]);

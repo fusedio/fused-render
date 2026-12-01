@@ -519,10 +519,12 @@
   height: 20px;
   margin: calc((14px * var(--c-zoom, 1) * 1.625 - 20px) / 2) 8px 0 0;
 }
-.chat-root .turn.assistant .body:has(> .dot.is-inline) {
+.chat-root .turn.assistant .body:has(> .dot.is-inline),
+.chat-root .turn.assistant .seg-block:has(> .dot.is-inline) {
   display: flow-root;
 }
-.chat-root .turn.assistant .body:has(> .dot.is-inline) > .seg-block > :is(pre, .codeblock, .card) {
+.chat-root .turn.assistant .body:has(> .dot.is-inline) > .seg-block > :is(pre, .codeblock, .card),
+.chat-root .turn.assistant .seg-block:has(> .dot.is-inline) > :is(pre, .codeblock, .card) {
   overflow: hidden;
 }
 /* THE FOLDED EXCHANGE: one muted line, ellipsized; the whole line reopens it. */

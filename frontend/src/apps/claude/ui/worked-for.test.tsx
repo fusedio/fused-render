@@ -238,14 +238,15 @@ describe("the mark rides the fold row", () => {
 });
 
 describe("the avatar never sits beside a card", () => {
-  test("[agent card, answer] with no fold: the avatar's body leads with the prose, the card follows", () => {
+  test("[agent card, answer] with no fold: the prose leads (mark inside its block), the card follows", () => {
     const agent = toolSeg("g", { name: "Agent", input: { description: "dig deep" } });
     const r = log([user("u1", T0), reply("a1", { segments: [agent, text("done")], endedAt: T0 + 9 })]);
     expect(worked(r)).toEqual([]);
     const body = (byClass(r, "turn")[1]!.children as Json[]).find((c) => typeof c !== "string" && cls(c) === "body") as Json;
     const kids = (body.children as Json[]).filter((c) => typeof c !== "string").map(cls);
-    expect(kids[0]).toContain("dot is-inline");
-    expect(kids[1]).toContain("seg-block");
+    expect(kids.some((c) => c.includes("dot"))).toBe(false);
+    expect(kids[0]).toContain("seg-block");
+    expect((byClass(r, "seg-block")[0]!.children![0] as Json).props.className).toBe("dot is-inline");
     expect(kids.findIndex((c) => c.includes("agent-card"))).toBeGreaterThan(0);
   });
   test("only a card so far: no mark, no own-line avatar", () => {
