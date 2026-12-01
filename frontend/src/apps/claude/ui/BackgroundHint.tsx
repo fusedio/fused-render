@@ -1,13 +1,21 @@
-// "⌃B to background": the always-visible control for a call that can go to the
-// background. Plain muted meta text on the row that names the call (never
-// hover-only, no chrome); the normal ink and an underline on hover / focus.
+// "[⌃B] background": the always-visible control for a call that can go to the
+// background. Muted meta on the row that names the call (never hover-only): a
+// keycap plus the word; the normal ink on hover / focus.
 import { useLayoutEffect, type KeyboardEvent, type MouseEvent } from "react";
 
 import type { RunControls } from "./run-controls";
 
 const isMac = () => typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform || "");
 
-export const backgroundHintText = () => (isMac() ? "⌃B" : "Ctrl+B") + " to background";
+const keyLabel = () => (isMac() ? "⌃B" : "Ctrl+B");
+
+/** The hint's label: a keycap, then the word. */
+export const backgroundHintLabel = () => (
+  <>
+    <kbd className="bg-hint-key">{keyLabel()}</kbd>
+    background
+  </>
+);
 
 export function BackgroundHint({
   controls,
@@ -37,18 +45,25 @@ export function BackgroundHint({
         tabIndex={0}
         className={cls}
         title={controls.title}
+        aria-label={`Run in background (${keyLabel()})`}
         onClick={fire}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") fire(e);
         }}
       >
-        {backgroundHintText()}
+        {backgroundHintLabel()}
       </span>
     );
   }
   return (
-    <button type="button" className={cls} title={controls.title} onClick={controls.onBackground}>
-      {backgroundHintText()}
+    <button
+      type="button"
+      className={cls}
+      title={controls.title}
+      aria-label={`Run in background (${keyLabel()})`}
+      onClick={controls.onBackground}
+    >
+      {backgroundHintLabel()}
     </button>
   );
 }

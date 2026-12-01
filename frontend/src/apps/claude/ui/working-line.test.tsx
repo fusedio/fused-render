@@ -218,7 +218,7 @@ describe("running row background button", () => {
     const bg = bgBtns(r);
     expect(bg).toHaveLength(1);
     expect(bg[0].props.className).toContain("bg-hint live-tail-bg");
-    expect(JSON.stringify(r.toJSON())).toMatch(/(\u2303B|Ctrl\+B) to background/);
+    expect(JSON.stringify(r.toJSON())).toMatch(/bg-hint-key[\s\S]*(\u2303B|Ctrl\+B)[\s\S]*background/);
     expect(bg[0].props.title).toBe("Send this command to the background (Ctrl+B)");
     act(() => bg[0].props.onClick());
     expect(n).toBe(1);
@@ -286,11 +286,11 @@ describe("fallback hint on the working line", () => {
   const ctl = { toolUseId: "t1", title: "Send this command to the background (Ctrl+B)", onBackground: () => {} };
   const w = (detail: string) => working({}, { id: "t1", detail });
   const hintsIn = (r: ReactTestRenderer) => buttons(r).filter((b) => String(b.props.className).includes("bg-hint"));
-  test("one hint inside the .turn.working line, text says to background, no separate line", () => {
+  test("one hint inside the .turn.working line, keycap + background, no separate line", () => {
     const r = mount(<WorkingLine working={w("sleep 60")} status="running" tasks={T} bg={ctl as never} />);
     const h = hintsIn(r);
     expect(h).toHaveLength(1);
-    expect(JSON.stringify(r.toJSON())).toMatch(/(\u2303B|Ctrl\+B) to background/);
+    expect(JSON.stringify(r.toJSON())).toMatch(/bg-hint-key[\s\S]*(\u2303B|Ctrl\+B)[\s\S]*background/);
     expect(hostParent(h[0])).toBe("turn working");
     expect(JSON.stringify(r.toJSON())).not.toContain("bg-pill-line");
   });
