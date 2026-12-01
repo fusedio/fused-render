@@ -1,7 +1,7 @@
 // THE STRIP'S + (SPEC §56 WS-44; owner, 2026-12-01: "in new tab we open a
 // page — instead of that, on click have a dropdown menu open, which has
 // canvases, projects, favourites, and recent files"): a menu under the +, not
-// a page in a tab. Four kinds, in the order he named them, each a row with a
+// a page in a tab. Four kinds, in the left sidebar's order, each a row with a
 // submenu behind it — the kind's "+" row where it has one (New canvas, New
 // app), then every row it has (newtab-lib `newTabMenu`). Around them, the
 // pages the sidebar names (same day: "add home page, AI models page,

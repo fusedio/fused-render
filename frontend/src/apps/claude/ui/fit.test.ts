@@ -46,7 +46,7 @@ test("rowNeed charges no gap for a single seat", () => {
   expect(rowNeed(box, [pill(40)])).toBe(40);
 });
 
-test("the ladder is full -> compact -> tight -> slim -> lean -> bare -> stack and stops at the first fit", () => {
+test("the ladder is full -> compact -> tight -> slim -> lean -> bare -> noagent -> noeffort and stops at the first fit", () => {
   const needs: Record<RowFit, number> = {
     full: 420,
     compact: 400,
@@ -54,7 +54,8 @@ test("the ladder is full -> compact -> tight -> slim -> lean -> bare -> stack an
     slim: 330,
     lean: 315,
     bare: 300,
-    stack: 200,
+    noagent: 280,
+    noeffort: 260,
   };
   const asked: RowFit[] = [];
   const probe = (fit: RowFit) => {
@@ -88,9 +89,15 @@ test("the ladder is full -> compact -> tight -> slim -> lean -> bare -> stack an
   expect(asked).toEqual(["full", "compact", "tight", "slim", "lean", "bare"]);
 
   asked.length = 0;
-  // Below even the bare line: stack is the last resort and is NOT re-measured.
-  expect(pickRowFit(290, probe)).toBe("stack");
-  expect(asked).toEqual(["full", "compact", "tight", "slim", "lean", "bare"]);
+  // The agent pill goes before the Effort pill does.
+  expect(pickRowFit(285, probe)).toBe("noagent");
+  expect(asked).toEqual(["full", "compact", "tight", "slim", "lean", "bare", "noagent"]);
+
+  asked.length = 0;
+  // Below even that the row keeps ONE line: the last rung is the verdict, is
+  // not re-measured, and the pills clip (stylesheet).
+  expect(pickRowFit(200, probe)).toBe("noeffort");
+  expect(asked).toEqual(["full", "compact", "tight", "slim", "lean", "bare", "noagent"]);
 });
 
 test("a need exactly equal to the box fits — the browser wraps only past it", () => {
@@ -98,8 +105,8 @@ test("a need exactly equal to the box fits — the browser wraps only past it", 
   expect(pickRowFit(399, () => 400)).not.toBe("full");
 });
 
-test("fitFlags is cumulative: stack is a bare lean slim tight compact row that folded", () => {
-  const off = { compact: false, tight: false, slim: false, lean: false, bare: false, stack: false };
+test("fitFlags is cumulative: noeffort is a noagent bare lean slim tight compact row", () => {
+  const off = { compact: false, tight: false, slim: false, lean: false, bare: false, noagent: false, noeffort: false };
   expect(fitFlags("full")).toEqual(off);
   expect(fitFlags("compact")).toEqual({ ...off, compact: true });
   expect(fitFlags("tight")).toEqual({ ...off, compact: true, tight: true });
@@ -113,13 +120,23 @@ test("fitFlags is cumulative: stack is a bare lean slim tight compact row that f
     lean: true,
     bare: true,
   });
-  expect(fitFlags("stack")).toEqual({
+  expect(fitFlags("noagent")).toEqual({
+    ...off,
     compact: true,
     tight: true,
     slim: true,
     lean: true,
     bare: true,
-    stack: true,
+    noagent: true,
+  });
+  expect(fitFlags("noeffort")).toEqual({
+    compact: true,
+    tight: true,
+    slim: true,
+    lean: true,
+    bare: true,
+    noagent: true,
+    noeffort: true,
   });
 });
 
@@ -233,3 +250,4 @@ test("the spacer is still recognised by its class", () => {
   // neither. The row it is in has other seats to space.
   expect(seats[0]!.hidden).toBe(true);
 });
+
