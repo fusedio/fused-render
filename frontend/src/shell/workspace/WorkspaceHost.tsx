@@ -102,6 +102,7 @@ import {
   asRailPlace,
   placeOfUrl,
   parseRight,
+  openMovesTab,
   planOpen,
   readFrameLoc,
   rightSession,
@@ -987,6 +988,15 @@ export default function WorkspaceHost({
     // holds unsent words and the reader keeps them): the form stays then,
     // or it was closed for a hop that never happened (Bugbot on #2596).
     const leaveForm = () => tellLater(R.desk.leave(), false);
+    // Asked BEFORE the open (which moves the strip): would it navigate the
+    // tab whose page asked for the form up?
+    const formAskerMovedBy = (url: string, newTab: boolean): boolean => {
+      const d = R.desk.current;
+      if (!d || d.req.kind !== "form") return false;
+      const urls = st.order.map((id) => st.tabs.get(id)?.url ?? HOME_URL);
+      const self = st.order.findIndex((x) => frames.get(x)?.contentWindow === d.win);
+      return openMovesTab(urls, Math.max(0, st.order.indexOf(st.active)), url, self, newTab);
+    };
     const thenLeave = (went: Promise<boolean>) =>
       went.then((ok) => {
         if (ok) leaveForm();
@@ -1011,8 +1021,13 @@ export default function WorkspaceHost({
         }
       }
     }
-    // A page's hop answers nothing: the form goes with it.
-    leaveForm();
+    // A page's hop answers nothing: the form goes with it — when the hop
+    // moves the tab that asked for the form off where it stands (the open
+    // rules, `openMovesTab`; the wizard takes the whole window). A hop that
+    // only shows or appends ANOTHER tab (a sidebar link to an open tab), or a
+    // foreign address (a browser window), leaves that tab on its page: the
+    // form stays.
+    if (n && n.kind === "same" && (isWizard(n.url) || formAskerMovedBy(gitSideAsMode(n.url), opts?.newTab === true))) leaveForm();
     // `_side=git` opens the page in its Git mode (`open`, WS-25).
     open(raw, opts);
   };
@@ -1329,9 +1344,20 @@ export default function WorkspaceHost({
     }
   };
   const answerTasksDialog = (id: string, answer: TasksDialogAnswer) => {
+    const form = R.desk.current?.id === id && R.desk.current.req.kind === "form";
     const told = R.desk.answer(id, answer);
     // "changed" keeps the dialog up: told now, nothing to wait for.
     if (answer === "changed") for (const t of told) tellTab(t.win, t.id, t.answer);
+    // A FORM CLOSED WHILE ITS TAB IS NOT THE ONE SHOWN — a hop showed another
+    // tab and left the form up (`openMovesTab`): the shown tab keeps the
+    // keyboard, and the asking one hears "left" (it takes none back).
+    else if (form && answer === "closed")
+      tellLater(
+        told.map((t) =>
+          frames.get(st.active)?.contentWindow === t.win ? t : { ...t, answer: "left" as const, focus: false },
+        ),
+        false,
+      );
     else tellLater(told, false);
   };
   const closeTasksDialog = (win: Window, id: string) => {
