@@ -157,7 +157,9 @@ function merge(reply: OnboardingState): void {
     // The track is not a stamp (it can be picked again), so the newer WRITE
     // wins, not the later reply: while a pick made here is still on the wire
     // (`trackStale`), any other reply carries the old track and is ignored.
-    track: reply.track !== undefined && trackStale === 0 ? reply.track : (cur.track ?? reply.track),
+    // And a track, once set, is never blanked: no reply the server can send
+    // un-answers the Start screen.
+    track: reply.track != null && trackStale === 0 ? reply.track : (cur.track ?? reply.track),
     // Like the flags: a subscription only ever gains a value.
     newsletter: reply.newsletter?.subscribed_at != null ? reply.newsletter : (cur.newsletter ?? reply.newsletter),
     stages,

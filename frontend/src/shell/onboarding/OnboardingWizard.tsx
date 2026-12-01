@@ -39,7 +39,7 @@
 // record a DISMISS — a different flag, so a later build can tell the two
 // apart. Both stop the auto-show; neither is undone by reopening from Help ›
 // Setup wizard, which resumes where the user left off.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, X } from "lucide-react";
 
 import {
@@ -71,14 +71,18 @@ import {
   type StageStatus,
   type Track,
 } from "./progress";
-import { CanvasStep } from "./CanvasStep";
 import { FdaStep } from "./FdaStep";
 import { FirstAppStep } from "./FirstAppStep";
 import { forgetModelsStep, ModelsStep, useModelPicks } from "./ModelsStep";
 import { NewsletterStep } from "./NewsletterStep";
-import { SignInStep } from "./SignInStep";
 import { StartStep } from "./StartStep";
 import { ToolsStep } from "./ToolsStep";
+
+// The Workbench track's two own steps, off the main bundle: App.tsx imports
+// this file eagerly, and they bring the Fused sign-in rows, the settings.toml
+// editor and the New canvas dialog with them — code most installs never run.
+const SignInStep = lazy(() => import("./SignInStep").then((m) => ({ default: m.SignInStep })));
+const CanvasStep = lazy(() => import("./CanvasStep").then((m) => ({ default: m.CanvasStep })));
 
 type StepId = "about" | "tools" | "fda" | "models" | "newsletter" | "app" | "signin" | "canvas";
 
@@ -536,7 +540,12 @@ export function OnboardingWizard({ config }: { config: Config }) {
               stepCounts={{ local: stepsFor("local").length, workbench: stepsFor("workbench").length }}
             />
           )}
-          {step.id === "signin" && <SignInStep eyebrow={eyebrow} onWork={onWork} />}
+          <Suspense fallback={null}>
+            {step.id === "signin" && <SignInStep eyebrow={eyebrow} onWork={onWork} />}
+            {step.id === "canvas" && (
+              <CanvasStep eyebrow={eyebrow} onWork={onWork} onGoSignIn={() => goTo("signin")} />
+            )}
+          </Suspense>
           {step.id === "tools" && (
             <ToolsStep
               setup={setup}
@@ -546,9 +555,6 @@ export function OnboardingWizard({ config }: { config: Config }) {
               eyebrow={eyebrow}
               onWork={onWork}
             />
-          )}
-          {step.id === "canvas" && (
-            <CanvasStep eyebrow={eyebrow} onWork={onWork} onGoSignIn={() => goTo("signin")} />
           )}
           {step.id === "fda" && <FdaStep config={config} eyebrow={eyebrow} onWork={onWork} />}
           {step.id === "models" && <ModelsStep picks={picks} eyebrow={eyebrow} onWork={onWork} />}

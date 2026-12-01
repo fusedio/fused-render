@@ -111,7 +111,9 @@ STEPS = ("about", "claude", "git", "chrome", "fda", "models", "app", "signin", "
 #: Workbench leaves out git (canvas sync never calls it), Chrome (bots only),
 #: Disk Access (clones live under ~/Fused/canvas, which needs no grant) and
 #: Models (UDFs do not run on them): none stands between that user and a
-#: canvas, and all stay one click away under Help › Setup wizard.
+#: canvas. They are not lost to that user: each has its own page (AI Models,
+#: Preferences, the Home strip that asks for Disk Access on a refused
+#: folder), and picking the other card on the Start screen walks them.
 TRACKS = ("local", "workbench")
 TRACK_STAGES = {
     "local": ("about", "claude", "git", "chrome", "fda", "models", "app"),
@@ -425,6 +427,28 @@ def _has_canvas_clone() -> int:
     return count
 
 
+def _workspace_has_canvas(fused_ws: str) -> bool:
+    """Whether `fused_ws` holds any canvas folder (`canvas/<env>/user/<name>/
+    canvas.toml`, any environment). The startup seed's question, answered
+    with paths alone: it runs in the launcher before the server, where
+    importing canvases.py is not worth it, and it must read the workspace it
+    was GIVEN, not wherever the canvases module would look. A reference copy
+    counts too — it is as good a sign that someone has been here."""
+    base = os.path.join(fused_ws, "canvas")
+    try:
+        envs = [e.path for e in os.scandir(base) if e.is_dir() and not e.name.startswith(".")]
+    except OSError:
+        return False
+    for env_dir in envs:
+        try:
+            with os.scandir(os.path.join(env_dir, "user")) as it:
+                if any(e.is_dir() and os.path.isfile(os.path.join(e.path, "canvas.toml")) for e in it):
+                    return True
+        except OSError:
+            continue
+    return False
+
+
 def _observe_workbench(put) -> None:
     """The Workbench track's two stages, from disk alone (no CLI, no network).
     Sign in: a `fused login` store exists for an environment a person can use
@@ -576,7 +600,7 @@ def seed_for_existing_users(fused_ws: str) -> None:
         if has_app:
             _write({"completed_at": time.time(), "seeded": True, "track": "local"}, opened=False)
             log.info("onboarding: existing workspace found, wizard marked completed")
-        elif _has_canvas_clone():
+        elif _workspace_has_canvas(fused_ws):
             _write({"completed_at": time.time(), "seeded": True, "track": "workbench"}, opened=False)
             log.info("onboarding: existing canvas clones found, wizard marked completed")
     except Exception:  # noqa: BLE001 — startup chore, never fatal

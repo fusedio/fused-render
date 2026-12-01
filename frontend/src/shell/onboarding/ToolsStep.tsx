@@ -344,7 +344,7 @@ export function ToolsStep({
   // The status line names only the rows this machine HAS and the server has
   // ANSWERED for (bugbot: "Git and Chrome are in place" before the chrome
   // record arrived was a false all-clear).
-  const otherRows = [showGit && gitFound ? "Git" : null, chromeFound ? "Chrome" : null].filter(Boolean);
+  const otherRows = [showGit && gitFound ? "Git" : null, chromeApplies && chromeFound ? "Chrome" : null].filter(Boolean);
   const othersPending = (showGit && !git) || (chromeApplies && !chrome);
   const status = !loaded
     ? "Checking this machine…"

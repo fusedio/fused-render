@@ -7,13 +7,13 @@ import type { ReactNode } from "react";
 // same settings.toml editor, the same rule that On-prem's sign-in waits for a
 // config that names a deployment. Two differences, both about a first run:
 // no Log out button, and no switches (an environment is turned ON by using
-// it here: adding an On-prem config enables that environment, where
-// Preferences asks for the switch first).
+// it here: signing in to one enables it, where Preferences asks for the
+// switch first).
 //
 // THE STAGE (progress.ts `signin`): complete once either environment vouches
 // for a sign-in. The server observes the same from the credentials files, so
 // a sign-in done in a terminal moves the pill too.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   ENV_NAMES,
@@ -84,22 +84,42 @@ export function SignInStep({ eyebrow, onWork }: { eyebrow: ReactNode; onWork: (b
   // The Sign in button owns the yellow until someone is signed in.
   useEffect(() => onWork(known && !anySigned), [onWork, known, anySigned]);
 
-  // A config that now names a deployment turns the On-prem environment ON:
-  // the canvas list on the last step offers only environments that are on,
-  // and nobody adds a deployment here to then go and flip a switch for it.
+  // SIGNING IN TO AN ENVIRONMENT TURNS IT ON. Only Fused hosted is on by
+  // default (fusedcli `_enabled_envs_from`), and the last step lists canvases
+  // from the environments that are on — so someone who signs in to On-prem
+  // here (their settings.toml may predate this app) would otherwise reach
+  // "nobody is signed in" one step later. Same for hosted on an install where
+  // only On-prem was on. One write at a time, each from a fresh read: the
+  // write sends the whole list.
+  const enablingRef = useRef(false);
+  const signedProd = signed.prod === true;
+  const signedCustom = signed.custom === true;
+  useEffect(() => {
+    if (pinned || enablingRef.current || (!signedProd && !signedCustom)) return;
+    enablingRef.current = true;
+    void (async () => {
+      try {
+        const enabled = enabledEnvsOf(await getCanvasesStatus());
+        const add: WorkbenchEnv[] = USER_WORKBENCH_ENVS.filter(
+          (e) => (e === "prod" ? signedProd : signedCustom) && !enabled.includes(e),
+        );
+        if (add.length > 0) {
+          await putWorkbenchEnvsEnabled(SWITCH_ENVS.filter((e) => enabled.includes(e) || add.includes(e)));
+          await reloadWorkbenchShared(true);
+        }
+      } catch (e) {
+        setError((e as Error).message);
+      } finally {
+        enablingRef.current = false;
+      }
+    })();
+  }, [pinned, signedProd, signedCustom]);
+
   const onConfigSaved = async () => {
     setEditing(false);
     setError(null);
     try {
       await reloadWorkbenchShared(true);
-      const fresh = await getCanvasesStatus();
-      if (fresh.envs?.custom?.available !== false) {
-        const enabled = enabledEnvsOf(fresh);
-        if (!enabled.includes("custom")) {
-          await putWorkbenchEnvsEnabled(SWITCH_ENVS.filter((e) => e === "custom" || enabled.includes(e)));
-          await reloadWorkbenchShared(true);
-        }
-      }
       // custom's `[auth]` may name another credentials file.
       noteWorkbenchAuthChanged();
     } catch (e) {

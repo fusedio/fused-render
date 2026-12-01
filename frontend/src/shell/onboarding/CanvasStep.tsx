@@ -119,7 +119,21 @@ export function CanvasStep({
         const fresh = await listCanvases(env, true);
         if (current()) setCanvases(fresh.canvases);
       })
-      .catch((e: Error) => current() && setError(e.message));
+      .catch((e: Error & { status?: number }) => {
+        if (!current()) return;
+        if (e.status === 401) {
+          // `logged_in` is the credentials FILE existing; the listing is the
+          // first call that needs them to work. Dead credentials are "not
+          // signed in", and the row below says where to fix that.
+          setSignedEnvs((prev) => {
+            const rest = (prev ?? []).filter((x) => x !== env);
+            setEnv(rest[0] ?? null);
+            return rest;
+          });
+          return;
+        }
+        setError(e.message);
+      });
     return () => {
       alive = false;
     };
