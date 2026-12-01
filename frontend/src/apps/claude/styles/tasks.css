@@ -101,13 +101,16 @@
   background: none;
   /* FOUR 28px ROWS, then it scrolls. */
   max-height: calc(28px * 4 + 6px);
+  overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-width: thin;
 }
 :is(.chat-root, .c-tasks-pop) .chat-tasks-empty {
   color: var(--c-dim);
 }
 :is(.chat-root, .c-tasks-pop) .chat-task {
   padding: 0;
+  min-width: 0;
 }
 :is(.chat-root, .c-tasks-pop) .chat-task.is-paused .chat-task-desc {
   color: var(--c-faint);
@@ -126,6 +129,7 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
+  max-width: 100%;
   min-height: 28px;
 }
 :is(.chat-root, .c-tasks-pop) .chat-task-line[role="button"] {
