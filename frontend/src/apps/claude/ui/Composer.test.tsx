@@ -2214,7 +2214,7 @@ test("focus alone opens the idle line — no click or key needed — and focus o
   const form = () => m.root.findByType("form");
   const cls = () => String(form().props.className);
   const textarea = { closest: () => null };
-  const send = { closest: (sel: string) => (sel === ".c-send" ? {} : null) };
+  const send = { closest: (sel: string) => (sel.includes(".c-send") ? {} : null) };
   expect(cls()).toContain("is-idle");
   // The focus a pressed Send button gets is not the reader reaching for the card.
   act(() => form().props.onFocus({ target: send }));
