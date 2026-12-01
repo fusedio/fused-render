@@ -8514,3 +8514,9 @@ On the `Worked for 22s ›` row the chevron now follows the label (flex-start, 4
 ## D1526: Bare-URL links break anywhere, with the icon kept glued (2026-12-01, chat-fold-row-polish)
 
 A link whose visible text is itself a URL or path gets `c-link-url` (`word-break: break-all`), so a long URL after "(" fills the line instead of jumping whole to the next. Prose-labelled links are unchanged. The nowrap `c-link-lead` span still keeps the icon with the first characters.
+
+## D1527: Claude's mark sits inline at the head of the fold row, no gutter (2026-12-01, chat-fold-row-polish)
+
+The mark no longer hangs in its own 34px left lane. With a fold row it is the row's first item (20px, 8px before the label), so `✳ Worked for 22s ›`, its full-width divider and the reply prose all start at the column's left edge. With no fold row (one-line reply, still streaming) the mark takes its own line above the body; a collapsed exchange keeps mark and summary on one line. `--c-turn-lane` is now `0px`, so avatarless bodies, the tail's working line and agent cards are flush too.
+
+The fold row is now a `<div class="exchange-fold">` wrapper holding an optional `lead` node and a `<button class="exchange-fold-btn">` (label + chevron; aria-expanded, data-hint and onClick live there). The mark can itself be a button (collapse the whole exchange), and buttons cannot nest. The wrapper keeps the `exchange-fold` / `is-open` classes so the sibling-spacing selectors still apply.

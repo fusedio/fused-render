@@ -390,12 +390,36 @@ export const Turn = memo(function Turn({
     );
   }
   const showAvatar = !bare && (!plan || plan.showAvatar);
+  // THE MARK RIDES THE FOLD ROW: when the exchange has a fold row (and it is
+  // drawn: segments always draw it, the flat bubble only at 0) the mark is its
+  // first item; otherwise it takes its own line above the body.
+  const foldHosted = !!plan?.fold && !collapsed && (segments.length > 0 || plan.fold.at === 0);
+  const markInFold = showAvatar && foldHosted;
+  const mark = showAvatar ? (
+    plan?.collapsible && onToggleCollapse ? (
+      <button
+        type="button"
+        className="dot"
+        aria-expanded={!collapsed}
+        aria-label={collapsed ? "Expand reply" : "Collapse reply"}
+        data-hint={collapsed ? "Expand reply" : "Collapse reply"}
+        onClick={() => onToggleCollapse(plan.exchange)}
+      >
+        <AgentMark backend={agent.backend} size={0.95} />
+      </button>
+    ) : (
+      <span className="dot" aria-hidden="true">
+        <AgentMark backend={agent.backend} size={0.95} />
+      </span>
+    )
+  ) : null;
   const foldRow = plan?.fold ? (
     <FoldRow
       label={plan.fold.label}
       hint={plan.fold.hint}
       open={plan.open}
       onToggle={() => onToggleFold?.(plan.exchange)}
+      {...(markInFold ? { lead: mark } : {})}
     />
   ) : null;
   const flatHidden = !!plan?.hideFlat && !plan.open;
@@ -409,6 +433,7 @@ export const Turn = memo(function Turn({
           !showAvatar && "no-avatar",
           bare && "is-bare",
           showAvatar && plan?.lead?.kind === "alone" && "avatar-alone",
+          collapsed && "is-collapsed",
           ...pickRootProps(pick).cls,
         )}
         onClick={pickRootProps(pick).onClick}
@@ -418,24 +443,7 @@ export const Turn = memo(function Turn({
             reply that is more than a line it is the reader's fold of the whole
             exchange to one line (and back) — a real button; on a one-line reply
             it stays a plain mark. Nothing folds on its own. */}
-        {showAvatar ? (
-          plan?.collapsible && onToggleCollapse ? (
-            <button
-              type="button"
-              className="dot"
-              aria-expanded={!collapsed}
-              aria-label={collapsed ? "Expand reply" : "Collapse reply"}
-              data-hint={collapsed ? "Expand reply" : "Collapse reply"}
-              onClick={() => onToggleCollapse(plan.exchange)}
-            >
-              <AgentMark backend={agent.backend} size={0.95} />
-            </button>
-          ) : (
-            <span className="dot" aria-hidden="true">
-              <AgentMark backend={agent.backend} size={0.95} />
-            </span>
-          )
-        ) : null}
+        {showAvatar && !markInFold ? mark : null}
         <span className="body">
           {collapsed && plan?.summary ? (
             <span
@@ -457,6 +465,7 @@ export const Turn = memo(function Turn({
               live={!!turn.streaming || !!liveTail}
               cwd={cwd}
               plan={livePlan}
+              {...(markInFold ? { foldLead: mark } : {})}
               {...(onToggleFold ? { onToggleFold } : {})}
             >
               {children}

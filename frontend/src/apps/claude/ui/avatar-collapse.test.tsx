@@ -186,13 +186,13 @@ describe("the avatar folds the whole exchange", () => {
   });
   test("the Worked-for fold keeps its own open state across a collapse and expand", () => {
     const r = log([user("u1"), longReply("a1")]);
-    press(byClass(r, "exchange-fold")[0]!);
+    press(byClass(r, "exchange-fold-btn")[0]!);
     expect(toolRows(r)).toBe(1);
     press(avatar(r));
     expect(toolRows(r)).toBe(0);
     press(avatar(r));
     expect(toolRows(r)).toBe(1);
-    expect(props(byClass(r, "exchange-fold")[0]!)["aria-expanded"]).toBe(true);
+    expect(props(byClass(r, "exchange-fold-btn")[0]!)["aria-expanded"]).toBe(true);
   });
 });
 

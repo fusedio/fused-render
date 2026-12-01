@@ -188,7 +188,7 @@ describe("the fold header does not move", () => {
     expect(cls(firstBodyChild(r, 1))).toContain("exchange-fold");
     const closed = order();
     expect(closed.findIndex((c) => c.includes("agent-card"))).toBeGreaterThan(0);
-    act(() => (byClass(r, "exchange-fold")[0]!.props as { onClick: () => void }).onClick());
+    act(() => (byClass(r, "exchange-fold-btn")[0]!.props as { onClick: () => void }).onClick());
     expect(cls(firstBodyChild(r, 1))).toContain("exchange-fold");
     const open = order();
     expect(open.findIndex((c) => c.includes("agent-card"))).toBeGreaterThan(0);
@@ -201,7 +201,35 @@ describe("the fold header does not move", () => {
     const { readFileSync } = require("node:fs") as typeof import("node:fs");
     const { join } = require("node:path") as typeof import("node:path");
     const css = readFileSync(join(import.meta.dir, "../styles/transcript.css"), "utf8");
-    expect(css).toContain(".chat-root .exchange-fold.is-open {");
+    expect(css).toContain(".chat-root .exchange-fold.is-open .exchange-fold-btn {");
+  });
+});
+
+describe("the mark rides the fold row", () => {
+  const within = (n: Json, hit: (c: Json) => boolean): boolean => {
+    let found = false;
+    walk(n, (c) => {
+      if (c !== n && hit(c)) found = true;
+    });
+    return found;
+  };
+  test("with a fold row the dot is inside .exchange-fold and no button nests a button", () => {
+    const r = log([user("u1", T0), reply("a1", { endedAt: T0 + 9 })]);
+    const rows = byClass(r, "exchange-fold");
+    expect(rows.length).toBe(1);
+    expect(within(rows[0]!, (c) => cls(c).split(/\s+/).includes("dot"))).toBe(true);
+    let nested = false;
+    walk(r.toJSON() as Json, (n) => {
+      if (n.type === "button" && within(n, (c) => c.type === "button")) nested = true;
+    });
+    expect(nested).toBe(false);
+    expect(rows[0]!.type).toBe("div");
+  });
+  test("without a fold row the dot is not inside a fold", () => {
+    const agent = toolSeg("g", { name: "Agent", input: { description: "dig deep" }, status: "running" });
+    const r = log([user("u1", T0), reply("a1", { segments: [agent], streaming: true })]);
+    expect(byClass(r, "exchange-fold").length).toBe(0);
+    expect(byClass(r, "dot").length).toBe(1);
   });
 });
 
@@ -227,11 +255,11 @@ describe("the fold", () => {
     const r = log([user("u1", T0), reply("a1", { endedAt: T0 + 9 })]);
     expect(toolRows(r)).toBe(0);
     expect(JSON.stringify(r.toJSON())).toContain("answer a1");
-    const btn = byClass(r, "exchange-fold")[0]!;
+    const btn = byClass(r, "exchange-fold-btn")[0]!;
     expect((btn.props as { "aria-expanded": boolean })["aria-expanded"]).toBe(false);
     act(() => (btn.props as { onClick: () => void }).onClick());
     expect(toolRows(r)).toBe(1);
-    expect((byClass(r, "exchange-fold")[0]!.props as { "aria-expanded": boolean })["aria-expanded"]).toBe(true);
+    expect((byClass(r, "exchange-fold-btn")[0]!.props as { "aria-expanded": boolean })["aria-expanded"]).toBe(true);
   });
   test("a subagent card is never hidden by it", () => {
     const agent = toolSeg("g", { name: "Agent", input: { description: "dig deep" } });

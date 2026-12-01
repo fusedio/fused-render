@@ -66,6 +66,8 @@ export interface SegmentViewProps {
    *  everywhere there is no exchange to fold: a subagent's nested rows, the
    *  agent peek — every row is drawn, in order. */
   plan?: TurnPlan | null;
+  /** Claude's mark, drawn at the head of the fold row when there is one. */
+  foldLead?: React.ReactNode;
   /** The reader's click on the fold row, with the exchange's key. ONE callback
    *  for the log, so `Turn`'s memo holds. */
   onToggleFold?: (exchange: string) => void;
@@ -83,6 +85,7 @@ export const SegmentView = memo(function SegmentView({
   live = false,
   cwd,
   plan,
+  foldLead,
   onToggleFold,
 }: SegmentViewProps) {
   const seqRef = useRef<number | null>(null);
@@ -141,6 +144,7 @@ export const SegmentView = memo(function SegmentView({
         hint={plan.fold.hint}
         open={open}
         onToggle={() => onToggleFold?.(plan.exchange)}
+        {...(foldLead ? { lead: foldLead } : {})}
       />
     ) : null;
   // THE AVATAR LINE COMES FIRST (plan.lead "swap"): the first prose segment is
