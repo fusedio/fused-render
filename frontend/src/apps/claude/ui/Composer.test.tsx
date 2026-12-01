@@ -2670,3 +2670,15 @@ test("pick mode shows the Start icon, not the Stop square, while a turn runs", (
   expect(send(picking).props["aria-label"]).toBe("Start breakout");
   expect(hasStopSquare(picking)).toBe(false);
 });
+
+test("the background chip is mounted once, folded or unfolded, so one click opens its popover", () => {
+  const m = mount({ tasksChip: <span className="probe-chip" /> } as never);
+  const form = () => m.root.findByType("form");
+  const probes = () =>
+    m.root.findAll((n) => typeof n.type === "string" && n.props.className === "probe-chip");
+  expect(String(form().props.className)).toContain("is-idle");
+  expect(probes()).toHaveLength(1);
+  act(() => form().props.onFocus({ target: { closest: () => null } }));
+  expect(String(form().props.className)).not.toContain("is-idle");
+  expect(probes()).toHaveLength(1);
+});

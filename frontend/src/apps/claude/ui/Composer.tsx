@@ -2974,8 +2974,11 @@ export function ComposerCard({
               running in the background, then how much room is left to make the
               next turn in (the ring). The ring draws nothing until the
               conversation has a reading, and its "N% left" label only once it
-              is warn/high; it is the first seat the ladder drops (`.is-slim`). */}
-          {tasksChip}
+              is warn/high; it is the first seat the ladder drops (`.is-slim`).
+              While folded the chip lives in the folded row instead: this
+              toolbar stays mounted (CSS-hidden), and a second chip would be a
+              second Popover on the same open state that dismisses the first. */}
+          {collapsed ? null : tasksChip}
           <ContextMeter
             usage={ctxUsage}
             model={ctxModel}
