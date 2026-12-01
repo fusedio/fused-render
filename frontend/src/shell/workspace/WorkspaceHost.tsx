@@ -347,6 +347,9 @@ export default function WorkspaceHost({
     // A leftover form closed over another tab: the shown tab takes the
     // keyboard once the dialog is gone from the screen.
     dialogFocusShown: false,
+    // A press inside the host-drawn dialog is under way: a hop it makes
+    // ("Back to chat") is the form's own, and the form goes with it.
+    dialogPress: false,
   }).current;
   const frames = useRef(new Map<string, HTMLIFrameElement>()).current;
   // Tabs already closed whose frame is kept, hidden, until its page has
@@ -1029,8 +1032,14 @@ export default function WorkspaceHost({
     // rules, `openMovesTab`; the wizard takes the whole window). A hop that
     // only shows or appends ANOTHER tab (a sidebar link to an open tab), or a
     // foreign address (a browser window), leaves that tab on its page: the
-    // form stays.
-    if (n && n.kind === "same" && (isWizard(n.url) || formAskerMovedBy(gitSideAsMode(n.url), opts?.newTab === true))) leaveForm();
+    // form stays. A hop the form makes itself (a press inside it) always
+    // takes the form with it.
+    if (
+      n &&
+      n.kind === "same" &&
+      (R.dialogPress || isWizard(n.url) || formAskerMovedBy(gitSideAsMode(n.url), opts?.newTab === true))
+    )
+      leaveForm();
     // `_side=git` opens the page in its Git mode (`open`, WS-25).
     open(raw, opts);
   };
@@ -1351,17 +1360,22 @@ export default function WorkspaceHost({
     const told = R.desk.answer(id, answer);
     // "changed" keeps the dialog up: told now, nothing to wait for.
     if (answer === "changed") for (const t of told) tellTab(t.win, t.id, t.answer);
-    // A FORM CLOSED WHILE ITS TAB IS NOT THE ONE SHOWN — a hop showed another
-    // tab and left the form up (`openMovesTab`): the shown tab keeps the
-    // keyboard, and the asking one hears "left" (it takes none back).
-    else if (form && answer === "closed") {
+    // A DIALOG ENDED WHILE ITS TAB IS NOT THE ONE SHOWN — a hop showed another
+    // tab and left it up (`openMovesTab`): the shown tab takes the keyboard,
+    // and the asking one takes none back. A form closed so hears "left"; a
+    // question keeps its answer.
+    else {
       const shown = frames.get(st.active)?.contentWindow;
       if (told.some((t) => t.win !== shown)) R.dialogFocusShown = true;
       tellLater(
-        told.map((t) => (shown === t.win ? t : { ...t, answer: "left" as const, focus: false })),
+        told.map((t) =>
+          shown === t.win
+            ? t
+            : { ...t, ...(form && answer === "closed" ? { answer: "left" as const } : {}), focus: false },
+        ),
         false,
       );
-    } else tellLater(told, false);
+    }
   };
   const closeTasksDialog = (win: Window, id: string) => {
     if (R.desk.close(win, id)) rerender();
@@ -1389,6 +1403,12 @@ export default function WorkspaceHost({
       }
       tellTab(t.win, t.id, t.answer);
     }
+    // The answer already placed the keyboard (the shown asker took it back,
+    // or the shown tab takes it just below): a switch's focus still waiting
+    // on the dialog has nothing left to do, and would only pull the keyboard
+    // off the control the tab gave it back to (Bugbot on #2606). A form that
+    // "left" with a hop keeps that hop's own switch focus.
+    if (!R.desk.current && told.some((t) => t.answer !== "changed" && t.answer !== "left")) focusPending.current = false;
     if (R.dialogFocusShown) {
       R.dialogFocusShown = false;
       const f = frames.get(st.active);
@@ -1454,11 +1474,11 @@ export default function WorkspaceHost({
   // the canvas tab that would otherwise take the focus on a hover (WS-47).
   const railCardPinned = useRef(false);
   useEffect(() => {
-    if (!focusPending.current) return;
+    // A Tasks dialog still up over a switch keeps the keyboard; the switch's
+    // focus waits, and the shown frame takes it on the first render after the
+    // dialog is gone, however it went (answered, closed by its tab, dropped).
+    if (!focusPending.current || R.desk.current) return;
     focusPending.current = false;
-    // A Tasks dialog still up over the switch keeps the keyboard; the shown
-    // frame takes it when the dialog goes (`dialogFocusShown`).
-    if (R.desk.current) return;
     try {
       frames.get(st.active)?.contentWindow?.focus();
     } catch {
@@ -1798,7 +1818,17 @@ export default function WorkspaceHost({
         sectionCap={config.rail_section_cap_enabled === true}
       />
       {newApp && <NewAppModal onClose={() => setNewApp(false)} />}
-      <TasksDialogHost dialog={R.desk.current} onAnswer={answerTasksDialog} />
+      <div
+        style={{ display: "contents" }}
+        onClickCapture={() => {
+          R.dialogPress = true;
+          window.setTimeout(() => {
+            R.dialogPress = false;
+          }, 0);
+        }}
+      >
+        <TasksDialogHost dialog={R.desk.current} onAnswer={answerTasksDialog} />
+      </div>
     </div>
   );
 }
