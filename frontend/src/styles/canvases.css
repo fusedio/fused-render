@@ -109,7 +109,7 @@
 /* Where the list stands, in words, right above the cards. Muted at rest (the
    freshness stamp), full ink while a request is out, green for the moment
    after one lands. A fixed line height, so its states never shift the grid. */
-/* The grid's caption: status (and the mirror chip) left, sort right. A
+/* The grid's caption: status left, sort right. A
    fixed height, so its states never shift the grid. */
 .canvases-caption {
   display: flex;
@@ -149,7 +149,15 @@
 /* The reference canvases (apps/canvases/MirrorStatus.tsx): how many read-only
    copies Claude has to search and when they were last updated. Quiet by
    design — muted 12px text, no border — and absent altogether for a reader
-   who is not using them. Sits in the grid's caption after the count. */
+   who is not using them. Sits at the foot of the page, under the grid. */
+.canvases-foot {
+  display: flex;
+  margin: 20px 0 0;
+}
+/* The chip's own padding, taken back so its text starts on the grid's edge. */
+.canvases-foot .canvases-mirror {
+  margin-left: -6px;
+}
 .canvases-mirror {
   display: inline-flex;
   align-items: center;
