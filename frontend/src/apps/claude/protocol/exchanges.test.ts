@@ -246,6 +246,12 @@ describe("duplicate agent hand-back notices", () => {
     expect(at(m, "a2").dropped).toEqual([0]);
     expect(at(m, "a3").dropped ?? []).toEqual([]);
   });
+  test("the live tail starts after a dropped notice, at the running tool", () => {
+    const segs = [agent("g1"), anotice("g1"), tool("b", "Bash", { status: "running" })];
+    const m = plan([user("u"), reply("a1", segs, { streaming: true })]);
+    expect(at(m, "a1").dropped).toEqual([1]);
+    expect(at(m, "a1").liveFrom).toBe(2);
+  });
   test("a turn holding only a dropped notice is hollow", () => {
     const turns = [user("u1"), reply("a1", [agent("g1"), text("ok")]), reply("a2", [anotice("g1")])];
     expect(at(plan(turns), "a2").hollow).toBe(true);

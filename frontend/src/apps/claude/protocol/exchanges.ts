@@ -112,6 +112,15 @@ export function liveTailFrom(segments: readonly (Segment | null | undefined)[] |
   return from;
 }
 
+/** `liveTailFrom`, moved past leading segments the turn does not draw (holes,
+ *  deduped hand-back notices): the tail starts at the first one that renders,
+ *  or is null when none of the run does. */
+function liveFromPast(segs: readonly (Segment | null | undefined)[], drop: readonly number[]): number | null {
+  let from = liveTailFrom(segs);
+  while (from !== null && from < segs.length && (!segs[from] || drop.includes(from))) from++;
+  return from !== null && from < segs.length ? from : null;
+}
+
 type LastTurn = { role?: string; streaming?: boolean; segments?: (Segment | null | undefined)[] };
 
 const isRunningTool = (sg: Segment | null | undefined): sg is Segment & { kind: "tool" } =>
@@ -316,7 +325,7 @@ export function planExchanges(turns: readonly Turn[], opts: PlanOptions): Map<st
         hideFlat: h.flat,
         open,
         fold,
-        liveFrom: live && t.streaming ? liveTailFrom(segs) : null,
+        liveFrom: live && t.streaming ? liveFromPast(segs, droppedOf.get(t.key)!) : null,
         showAvatar: firstWithContent === t.key,
         hollow:
           firstWithContent !== t.key && (foldedByReader || (!fold && !hasVisible(t, h, open, live, droppedOf.get(t.key)!))),
