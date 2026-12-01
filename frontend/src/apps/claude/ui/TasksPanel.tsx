@@ -107,11 +107,11 @@ type OutputState =
   | { phase: "shown"; text: string; truncated: boolean }
   | { phase: "error"; message: string };
 
-/** The title's tooltip: "Build fix — general-purpose · worktree". */
-function rowTitle(t: TaskRecord, modelLabel = ""): string {
-  const base = t.description || kindLabel(t.kind);
+/** The row's tooltip, only when it adds what the row does not show (agent type,
+ *  model, worktree) — never a repeat of the visible name. */
+function rowTitle(t: TaskRecord, modelLabel = ""): string | undefined {
   const extra = [t.subagent_type, modelLabel, t.isolation === "worktree" ? "worktree" : ""].filter(Boolean).join(" · ");
-  return extra ? `${base} — ${extra}` : base;
+  return extra ? `${t.description || kindLabel(t.kind)} — ${extra}` : undefined;
 }
 
 function KindIcon({ kind }: { kind: TaskKind }) {
@@ -412,8 +412,6 @@ export function TasksChip({
 }) {
   const active = tasks.filter((t) => isActive(t.status));
   if (!active.length) return null;
-  const names = active.map((t) => t.description || kindLabel(t.kind)).join("\n");
-  const label = `${active.length} in background`;
   return (
     <Popover open={open} onOpenChange={(next) => { if (next !== open) onToggle(); }}>
       <PopoverTrigger
@@ -421,9 +419,7 @@ export function TasksChip({
           <button
             type="button"
             className="c-taskschip"
-            data-hint={names}
-            title={names}
-            aria-label={`${label}: ${names.replace(/\n/g, ", ")}`}
+            aria-label={`${active.length} ${active.length === 1 ? "task" : "tasks"} running in background`}
             aria-expanded={open}
           >
             <span className="c-taskschip-dot" aria-hidden="true" />

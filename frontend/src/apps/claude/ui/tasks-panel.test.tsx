@@ -89,7 +89,7 @@ describe("TasksPanel", () => {
     expect(r.toJSON()).toBeNull();
   });
 
-  test("TasksChip: dot + count + word, task names in the title; its popover body is the list", () => {
+  test("TasksChip: dot + count + word, no name tooltip; its popover body is the list", () => {
     // The open surface is portaled (react-test-renderer has no document), so
     // the closed chip and the list body it hosts are asserted separately.
     const tasks = [...TASKS, rec({ id: "f", kind: "agent", description: "broke", status: "failed" })];
@@ -98,7 +98,9 @@ describe("TasksPanel", () => {
     expect(text(byClass(r.root, "c-taskschip-count")[0]!)).toBe("2");
     expect(text(byClass(r.root, "c-taskschip-word")[0]!)).toBe("in background");
     expect(byClass(r.root, "c-taskschip-dot").length).toBe(1);
-    expect(chip.props.title).toBe("Explore the repo\ntail logs");
+    expect(chip.props.title).toBeUndefined();
+    expect(chip.props["data-hint"]).toBeUndefined();
+    expect(chip.props["aria-label"]).toBe("2 tasks running in background");
     expect(chip.props["aria-expanded"]).toBe(false);
     expect(byClass(r.root, "chat-tasks").length).toBe(0);
     const body = mount(<TasksPanel tasks={tasks} runId="r1" open onToggle={() => {}} now={() => 70_000} />);
@@ -158,7 +160,7 @@ describe("TasksPanel", () => {
     expect(marked.length).toBeGreaterThan(0);
     expect(byClass(rows[0]!, "chat-task-desc")[0]!.props.title).toBe("Build fix — general-purpose · worktree");
     expect(rows[1]!.findAll((n) => n.props["aria-label"] === "in a worktree").length).toBe(0);
-    expect(byClass(rows[1]!, "chat-task-desc")[0]!.props.title).toBe("Plain");
+    expect(byClass(rows[1]!, "chat-task-desc")[0]!.props.title).toBeUndefined();
   });
 
   const stopBtn = (row: ReactTestInstance) => row.findAll((n) => n.props["aria-label"] === "Stop task" && typeof n.type === "string");
