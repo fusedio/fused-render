@@ -344,6 +344,9 @@ export default function WorkspaceHost({
     // and the answers that end one, waiting for it to be gone from the screen.
     desk: new TasksDialogDesk<Window>(`d${DOC_TOKEN}`),
     dialogTold: [] as DeskTell<Window>[],
+    // A leftover form closed over another tab: the shown tab takes the
+    // keyboard once the dialog is gone from the screen.
+    dialogFocusShown: false,
   }).current;
   const frames = useRef(new Map<string, HTMLIFrameElement>()).current;
   // Tabs already closed whose frame is kept, hidden, until its page has
@@ -1351,14 +1354,14 @@ export default function WorkspaceHost({
     // A FORM CLOSED WHILE ITS TAB IS NOT THE ONE SHOWN — a hop showed another
     // tab and left the form up (`openMovesTab`): the shown tab keeps the
     // keyboard, and the asking one hears "left" (it takes none back).
-    else if (form && answer === "closed")
+    else if (form && answer === "closed") {
+      const shown = frames.get(st.active)?.contentWindow;
+      if (told.some((t) => t.win !== shown)) R.dialogFocusShown = true;
       tellLater(
-        told.map((t) =>
-          frames.get(st.active)?.contentWindow === t.win ? t : { ...t, answer: "left" as const, focus: false },
-        ),
+        told.map((t) => (shown === t.win ? t : { ...t, answer: "left" as const, focus: false })),
         false,
       );
-    else tellLater(told, false);
+    } else tellLater(told, false);
   };
   const closeTasksDialog = (win: Window, id: string) => {
     if (R.desk.close(win, id)) rerender();
@@ -1385,6 +1388,16 @@ export default function WorkspaceHost({
         }
       }
       tellTab(t.win, t.id, t.answer);
+    }
+    if (R.dialogFocusShown) {
+      R.dialogFocusShown = false;
+      const f = frames.get(st.active);
+      try {
+        f?.focus();
+        f?.contentWindow?.focus();
+      } catch {
+        /* frame gone */
+      }
     }
   });
 
@@ -1443,6 +1456,9 @@ export default function WorkspaceHost({
   useEffect(() => {
     if (!focusPending.current) return;
     focusPending.current = false;
+    // A Tasks dialog still up over the switch keeps the keyboard; the shown
+    // frame takes it when the dialog goes (`dialogFocusShown`).
+    if (R.desk.current) return;
     try {
       frames.get(st.active)?.contentWindow?.focus();
     } catch {
