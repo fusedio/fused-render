@@ -18,7 +18,9 @@ import { chosenOption, clearIndex, firstNewIndex, foldHint, foldStretches, isHan
 import { act, clearScrollSeq, errMsg, eventsOf, getState, jumpTo, markSeen, openDialog, poll, select, setNewCount, setScrollToEnd, showBanner, unviewed, useBots, viewedSet } from "../state/store";
 import { END_GAP, clearSearchHighlight, gapOf, evBox, highlightSearch, pinToEnd, restoreAnchor, copyCsv, tableToCsv, topVisible, updateToBottom, type Anchor } from "./threadDom";
 import { approvalParts } from "@platform/lib/approvalParts";
+import { activateRemoteLink } from "@platform/lib/remote-links";
 import { GateCard } from "@platform/ui/GateCard";
+import { linkifyPaths } from "@apps/claude/ui/linkifyPaths";
 
 import { ApprovalCard } from "./ApprovalCard";
 import { HandBackRow, HandoverNote } from "./HandoverCard";
@@ -37,9 +39,21 @@ const actsHtml = (seq: number) =>
   `<span class="acts"><button data-react="${seq}" aria-label="React">${REACT_SVG}</button><button data-reply="${seq}" aria-label="Reply to this message">${REPLY_SVG}</button></span>`;
 const ACTABLE = new Set(["user", "thought", "done"]);
 
-/** The one dangerouslySetInnerHTML site: a message element whose inside is markup built from escaped text and md(). */
+/** The one dangerouslySetInnerHTML site: a message element whose inside is markup built from escaped text and md().
+ *  A markdown bubble (`.md`; what the user typed stays verbatim) then gets the Claude chat's link pass for `s3://`
+ *  addresses the local bucket index holds (apps/claude/ui/linkifyPaths, `local: false`: no file preview here); the
+ *  thread's delegated handlers open them. Keyed on `html`: React rewrites the inside whenever the string changes. */
 function HtmlMsg({ className, title, seq, html }: { className: string; title: string; seq?: number; html: string }) {
-  return <div className={className} title={title} data-seq={seq} dangerouslySetInnerHTML={{ __html: html }} />;
+  const ref = useRef<HTMLDivElement>(null);
+  const links = className.split(" ").includes("md");
+  useEffect(() => {
+    const root = ref.current;
+    if (!links || !root || !/s3:\/\//i.test(html)) return;
+    let stale = false;
+    void linkifyPaths(root, { local: false, live: () => !stale && ref.current === root });
+    return () => { stale = true; };
+  }, [html, links]);
+  return <div ref={ref} className={className} title={title} data-seq={seq} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
 const QUOTE_SVG = (
@@ -711,6 +725,8 @@ export function Thread({ b, threadRef, searchQ, onSearchCount, onReact, onReply,
   // ---- clicks: react → picker, reply → quote, option → answer, approve / deny ----
   const onClick = (ev: ReactMouseEvent<HTMLDivElement>) => {
     const t = ev.target as Element, sel = botId || null;
+    // An S3 link in a bubble (HtmlMsg): the explorer on that address; Cmd/Ctrl/Shift-click opens a browser tab.
+    if (activateRemoteLink(t, ev.metaKey || ev.ctrlKey || ev.shiftKey)) { ev.preventDefault(); return; }
     const jump = t.closest<HTMLElement>("[data-jump-bot]");
     if (jump) {
       const id = jump.dataset.jumpBot || "", seq = Number(jump.dataset.jumpSeq);
@@ -815,7 +831,9 @@ export function Thread({ b, threadRef, searchQ, onSearchCount, onReact, onReply,
 
   return (
     <div className="thread" id="thread" ref={threadRef} data-bot={botId || undefined}
-      onScroll={onThreadScroll} onClick={onClick}>
+      onScroll={onThreadScroll} onClick={onClick}
+      onAuxClick={(ev) => { if (ev.button === 1 && activateRemoteLink(ev.target, true)) ev.preventDefault(); }}
+      onKeyDown={(ev) => { if ((ev.key === "Enter" || ev.key === " ") && activateRemoteLink(ev.target)) ev.preventDefault(); }}>
       {content}
     </div>
   );

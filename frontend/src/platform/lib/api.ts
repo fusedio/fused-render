@@ -1782,8 +1782,11 @@ export interface Prefs {
   chromium_windows?: ChromiumWindowsState;
   // The DEFAULT Fused environment (fusedcli.workbench_env): the canvas
   // catalog's initial pick, the `fused` wrapper's env outside a canvas clone,
-  // share uploads' target. Canvases carry their own env, so this is a plain
-  // pref: written by PUT /api/prefs `{workbench_env}` (putWorkbenchEnv).
+  // share uploads' target, the environment S3 lists buckets from. Canvases
+  // carry their own env, so this is a plain pref: written by PUT /api/prefs
+  // `{workbench_env}` (putWorkbenchEnv) from ONE place, Preferences >
+  // Integrations > Default environment; the catalog's picker no longer
+  // writes it.
   // `locked` = FUSED_RENDER_WORKBENCH_ENV pins it (the PUT answers 423).
   // OPTIONAL: an older server answers without it.
   workbench?: { env: string; locked: boolean; choices: string[]; enabled?: string[]; staff?: boolean };
@@ -2124,9 +2127,10 @@ export function putCanvasesEmbedProxy(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { canvases_embed_proxy: enabled });
 }
 
-/** The default Fused environment (`prefs.workbench.env`). 400 outside
- *  `unstable` / `prod` / `custom`, 423 while FUSED_RENDER_WORKBENCH_ENV pins
- *  it. The server re-exports the `fused` wrapper so its default follows. */
+/** The default Fused environment (`prefs.workbench.env`), set by its one
+ *  writer: the Default environment row (shell/settings/accounts.tsx). 400
+ *  outside `workbench.choices`, 423 while FUSED_RENDER_WORKBENCH_ENV pins it. The server re-exports the `fused` wrapper so its default follows,
+ *  and starts the new environment's S3 bucket sync. */
 export function putWorkbenchEnv(env: "unstable" | "staging" | "prod" | "custom"): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { workbench_env: env });
 }

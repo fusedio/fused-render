@@ -378,6 +378,10 @@ div.bots-page.stage .chat header #rcol { display: none; }  /* same: the preview 
 .bots-page .msg.md th:first-child, .bots-page .msg.md td:first-child { padding-left: 0; }
 .bots-page .msg.md th:last-child, .bots-page .msg.md td:last-child { padding-right: 0; }
 .bots-page .msg.md a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+/* An S3 address the local index holds (HtmlMsg → linkifyPaths): the Claude chat's path-link look (filepreview.css). */
+.bots-page .msg.md .c-path-link { cursor: pointer; }
+.bots-page .msg.md span.c-path-link { text-decoration: underline dotted; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.bots-page .msg.md code.c-path-link:hover, .bots-page .msg.md span.c-path-link:hover { text-decoration: underline solid; }
 .bots-page .msg.thought { align-self: flex-start; background: var(--card); }
 /* Action step with its screenshot thumbnail: small strip by default, full width when open. */
 .bots-page .step { flex: none; align-self: flex-start; display: flex; flex-direction: column; gap: 4px; max-width: min(42rem, 78%); }

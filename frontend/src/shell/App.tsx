@@ -116,7 +116,8 @@ import Listing from "@apps/explorer/Listing";
 import Preview from "@apps/explorer/Preview";
 import { PreviewSideSlot } from "@apps/explorer/PreviewSidebar";
 import { RemoteView } from "@apps/explorer/RemoteView";
-import { isRemoteLocation } from "@platform/lib/remote";
+import { isRemoteHome, isRemoteLocation } from "@platform/lib/remote";
+import { S3Home } from "@shell/S3Home";
 import Panel from "@apps/explorer/Panel";
 import Tabs from "@apps/explorer/Tabs";
 import FilesHome from "@apps/explorer/FilesHome";
@@ -1305,6 +1306,10 @@ export default function App({ config }: { config: Config }) {
         </div>
       </>
     );
+  } else if (remoteLocation && isRemoteHome(remoteLocation)) {
+    // The bare `s3://`: no bucket to stat, the S3 home (every index the
+    // account has) in its place.
+    main = <S3Home key={epoch} home={config.home} />;
   } else if (remoteLocation) {
     main = (
       <RemoteView

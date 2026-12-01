@@ -2132,7 +2132,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
         controller.apply(None, None)
     if body.get("canvases_enabled") is True:
         # AFTER the write, best-effort: turning the canvas integration on is
-        # what makes the public `fused-asset` bucket searchable, so its index
+        # what makes the account's S3 buckets searchable, so their indexes
         # is fetched now (remote_index.py; a daemon thread, idempotent, one
         # ingest at a time). Never allowed to fail the preference write.
         try:
@@ -2141,6 +2141,16 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
             remote_index.start_background("canvases-enabled")
         except Exception:
             logger.exception("remote index start failed")
+    if "workbench_env" in body or "workbench_envs_enabled" in body:
+        # AFTER the write, best-effort: S3 lists buckets from the default
+        # environment (remote_buckets.gateway), which may just have moved.
+        # One sync pass settles it either way.
+        try:
+            from fused_render import remote_buckets
+
+            remote_buckets.kick()
+        except Exception:
+            logger.exception("bucket index kick failed")
     if "workbench_env" in body or "workbench_envs_enabled" in body:
         # AFTER the write: the wrapper bakes workbench_env() in as the
         # FUSED_ENV a session's `fused` defaults to outside a clone, and it

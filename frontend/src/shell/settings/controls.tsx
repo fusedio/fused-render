@@ -57,6 +57,7 @@ import { ClaudeCliMissing } from "./claude";
 import {
   HuggingFaceControl,
   WorkbenchCustomControl,
+  WorkbenchDefaultControl,
   WorkbenchProdControl,
   WorkbenchStagingControl,
   WorkbenchUnstableControl,
@@ -124,6 +125,7 @@ export const CONTROLS: Record<SettingId, ComponentType<PrefControlProps>> = {
   "workbench-custom": WorkbenchCustomControl,
   "workbench-unstable": WorkbenchUnstableControl,
   "workbench-staging": WorkbenchStagingControl,
+  "workbench-default": WorkbenchDefaultControl,
   huggingface: HuggingFaceControl,
   "call-log": CallLogControl,
   "call-params": CallParamsControl,

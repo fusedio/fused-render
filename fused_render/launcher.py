@@ -14,7 +14,7 @@ every bot (`_bot_registry`, ``kind: "bot"``, opened on the Bots page as the
 Dock opens one). Under the app rows, a non-empty query also lists files
 and folders from the file index (``file_results``): the home search box's
 engine, a handful of rows, opened in the explorer — and, with Canvases on,
-a few objects from the public ``fused-asset`` bucket (``remote_results``,
+a few objects from the indexed S3 buckets (``remote_results``,
 ``kind: "s3"``: the Home search's "Fused assets" group), opened in the
 explorer at their ``s3://`` address. The bottom rows
 (`home_rows`: the shell home and the Bots page) sit under the list when the
@@ -602,7 +602,7 @@ def file_results(query: str, limit: int = FILE_RESULTS, exclude=()) -> dict:
     return {"files": rows, "reason": str(out.get("reason") or "")}
 
 
-# ---- the fused-asset bucket ---------------------------------------------------------
+# ---- indexed S3 buckets ------------------------------------------------------------
 
 #: Bucket objects shown under the file rows for a non-empty query — the Home
 #: search's "Fused assets" group, smaller: a bonus answer, as it is there.
@@ -645,7 +645,7 @@ def _remote_row(hit: dict) -> dict:
 
 
 def remote_results(query: str, limit: int = REMOTE_RESULTS) -> list[dict]:
-    """Objects and folders in the public `fused-asset` bucket matching
+    """Objects and folders in the account's indexed S3 buckets matching
     ``query``, from its index (`remote_index.rank`, the Home search's
     "Fused assets" engine — `s3://…` spellings included). Gated on the
     canvases preference, as that group and every remote route are. Like
