@@ -19,8 +19,8 @@ import type { WorkbenchEnv } from "@apps/canvases/api";
 
 export const HOME_URL = "/home";
 /** A NEW TAB's page (SPEC §56 WS-44): a search, until something is picked in
- *  it. The strip's + and ⌘T open a menu now (NewTabMenu); the page answers
- *  only its own address. */
+ *  it. The strip's + and ⌘T open a menu now (NewTabMenu); its Search row
+ *  opens this page where there is no launcher panel. */
 export const NEW_TAB_URL = "/new-tab";
 export const TABS_PARAM = "_tabs";
 export const RIGHT_PARAM = "_right";

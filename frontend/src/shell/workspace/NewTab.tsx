@@ -1,9 +1,10 @@
 // A NEW TAB'S PAGE (SPEC §56 WS-44; owner, 2026-11-29: "follow what Notion
 // does"; 2026-11-30: "Notion and we have a different vision, we steal the UI
 // though"): what a tab on `/new-tab` shows — a search, the box under the
-// reader's hands. NOTHING OPENS IT ANY MORE (owner, 2026-12-01; D1549): the
-// strip's + and ⌘T open a menu of the same kinds (NewTabMenu); the page
-// still answers its address, for a strip or a history entry that names it.
+// reader's hands. THE + NO LONGER OPENS IT (owner, 2026-12-01; D1549): the
+// strip's + and ⌘T open a menu of the same kinds (NewTabMenu). The menu's
+// Search row opens it where the process has no launcher panel, and it
+// answers its address, for a strip or a history entry that names it.
 // It is an ordinary page in the tab's frame
 // (`/new-tab`), so whatever is picked loads IN THIS TAB, in place of the
 // search, and the tab's own Back comes back to it.

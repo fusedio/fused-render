@@ -217,6 +217,16 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* A row's shortcut, at its right end: the keys as Preferences spells them. */
+.ws-newmenu .ws-newmenu-kbd {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding-left: 16px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
 /* A kind's "+" row reads as quietly as the page's (.ws-newtab-add). */
 .ws-newmenu .ws-newmenu-add {
   color: var(--fg-muted);

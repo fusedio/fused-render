@@ -12,6 +12,13 @@
 // menu"). A pick opens in a NEW TAB by the host's open rules (a page already
 // in a tab — Home always — is switched to).
 //
+// SEARCH HEADS IT (owner, 2026-12-01: "add the search icon top of the menu,
+// and on the same row, on the right side, the shortcut for it"): the
+// sidebar's Search row — the launcher panel, its shortcut (⌥Space, as
+// Preferences has it bound) at the row's right end. Where this process has
+// no launcher (a browser) the row is the search page in a tab, and wears no
+// shortcut: there is none to press.
+//
 // The host's document draws it, over the tabs' frames, and it OUTLIVES ITS
 // LISTS: the frames record the files they open and the sidebar's rows stamp
 // the desk without a word to this component, so each opening reads the
@@ -24,8 +31,10 @@
 // New app modal, a tour), nowhere; with nothing picked, back to the frame ⌘T
 // was pressed in, else the +.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Clock, Plus, Settings, Star } from "lucide-react";
+import { Clock, Plus, Search, Settings, Star } from "lucide-react";
+import { getPrefsShared, showLauncher } from "@platform/lib/api";
 import { armBookmark } from "@platform/lib/bookmarks";
+import { useLauncherAvailable } from "@platform/lib/bots-available";
 import { chordLabel, MOD_LABEL } from "@platform/lib/platform";
 import {
   DropdownMenu,
@@ -41,6 +50,7 @@ import { tabHref } from "@apps/ai_models/routes";
 import { hydrateRecents } from "@apps/explorer/lib/recents";
 import { settingsMenuEntries, type PrefsMenuEntry } from "@shell/settings-menu";
 import { TabIcon } from "./TabStrip";
+import { NEW_TAB_URL } from "./workspace-lib";
 import {
   newTabMenu,
   newTabMenuPages,
@@ -117,6 +127,36 @@ export default function NewTabMenu({
     setOpens((n) => n + 1);
     void hydrateRecents().then(() => setRecentsRead((n) => n + 1));
   }, [open]);
+  // SEARCH (header): the launcher where this process has one, and the
+  // shortcut Preferences has it on — read on each opening, since it can be
+  // rebound there.
+  const launcherOn = useLauncherAvailable(true);
+  const [searchKeys, setSearchKeys] = useState("");
+  useEffect(() => {
+    if (!open || !launcherOn) return;
+    let live = true;
+    getPrefsShared().then(
+      (p) => {
+        if (live) setSearchKeys(p.launcher?.display || "");
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [open, launcherOn]);
+  const search = () => {
+    if (!launcherOn) {
+      picked.current = "page";
+      onOpenPage(NEW_TAB_URL);
+      return;
+    }
+    // The panel takes the keyboard itself; a miss (it went with the
+    // preference) falls back to the search page.
+    picked.current = "own";
+    showLauncher().catch(() => onOpenPage(NEW_TAB_URL));
+  };
+
   const input = useNewTabInput(home, opens);
   const kinds = newTabMenu(input);
   const settings = settingsMenuEntries(input.canvasesOn);
@@ -256,6 +296,13 @@ export default function NewTabMenu({
         className={POPUP}
         finalFocus={finalFocus}
       >
+        <DropdownMenuItem className={ITEM} onClick={search}>
+          <span className="ws-newtab-ico" aria-hidden="true">
+            <Search {...LUCIDE} />
+          </span>
+          <span className="ws-newmenu-name">Search</span>
+          {launcherOn && searchKeys && <kbd className="ws-newmenu-kbd">{searchKeys}</kbd>}
+        </DropdownMenuItem>
         {PAGES.map(pageRow)}
         <DropdownMenuSeparator className="ws-newmenu-sep" />
         {kinds.map((k) =>
