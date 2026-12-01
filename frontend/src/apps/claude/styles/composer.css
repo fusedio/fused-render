@@ -951,8 +951,21 @@ select.c-pill {
   font-variant-numeric: tabular-nums;
   font-weight: 500;
 }
-.c-composer-row.is-side .c-taskschip-word {
+.c-composer-row.is-side .c-taskschip-word,
+.c-composer:has(.c-composer-row.is-side) .c-idle-tasks .c-taskschip-word {
   display: none;
+}
+/* The folded card's own seat for the chip (Composer `c-idle-tasks`), before
+   the model label; the row takes no press, the chip does. */
+.c-idle-tasks {
+  display: inline-flex;
+  pointer-events: auto;
+}
+.c-composer.is-idle:has(.c-idle-tasks) textarea {
+  padding-right: calc(150px + var(--c-meta-when-w, 0px) + 120px);
+}
+.c-composer.is-idle:has(.c-idle-tasks):has(.c-composer-row.is-side) textarea {
+  padding-right: calc(150px + var(--c-meta-when-w, 0px) + 48px);
 }
 .c-composer-row.is-tight .c-ctxmeter-label,
 .c-composer-row.is-slim .c-ctxmeter-label {

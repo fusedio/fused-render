@@ -2768,6 +2768,19 @@ export function ComposerCard({
                   onPress={openForMic}
                 />
               ) : null}
+              {/* BACKGROUND TASKS WHILE FOLDED: the shelf row (and its chip) is
+                  gone, so the folded card seats its own, just before the model
+                  label. Focus/blur stop here so pressing it opens the task
+                  list without unfolding the card. */}
+              {tasksChip && collapsed ? (
+                <span
+                  className="c-idle-tasks"
+                  onFocus={(ev) => ev.stopPropagation()}
+                  onBlur={(ev) => ev.stopPropagation()}
+                >
+                  {tasksChip}
+                </span>
+              ) : null}
               {meta}
             </div>
           );
