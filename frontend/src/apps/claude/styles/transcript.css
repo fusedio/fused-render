@@ -468,12 +468,11 @@
 .chat-root .chat-tailpin > .turn.working {
   margin-left: var(--c-turn-lane);
 }
-/* Rows touch: the turn above carries a 16px margin-bottom that `margin-top: 0`
-   cannot cancel, so the working line pulls itself up by that much (collapsing
-   with it) when it directly follows the last turn. An open card above it
-   (`.has-open`, the line is no longer first) keeps its normal air. */
+/* The turn above carries a 16px margin-bottom; the working line pulls itself up
+   by 4px (collapsing with it) so the gap is 12px, not 16 and not 0. An open card
+   above it (`.has-open`, the line is no longer first) keeps its normal 12px. */
 .chat-root .chat-tailpin:not(.has-open) > .turn.working:first-child {
-  margin-top: -16px;
+  margin-top: -4px;
 }
 /* THE AVATAR MARK: a plain decoration now. One per exchange, drawn on the first
    assistant turn with something to show; it folds nothing. */
@@ -861,8 +860,9 @@
 
 /* ── working line (T:1949-2025) ─────────────────────────────────────────── */
 .chat-root .turn.working {
-  /* Rows touch: no gap above, like every `.toolrow` after another row. */
-  margin-top: 0;
+  /* 12px of air above the line when something precedes it (see the
+     `:first-child` rule near `.chat-tailpin` for the turn-margin case). */
+  margin-top: 12px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1954,6 +1954,14 @@
 .chat-root .agent-card-wrap + .seg-block,
 .chat-root .exchange-fold + .streak {
   margin-top: 0.65rem;
+}
+
+/* TWO ROW GROUPS IN A ROW: 6px apart, so a tool summary, a subagent card and a
+   live row do not read as one congested stack. Later than the prose-gap rule;
+   the three-class specificity beats the card's own margin. */
+.chat-root :is(.toolchip, .thinking, .streak, .seg-notice, .live-tail, .agent-card-wrap)
+  + :is(.toolchip, .thinking, .streak, .seg-notice, .live-tail, .agent-card-wrap) {
+  margin-top: 6px;
 }
 
 /* A call auto mode's classifier refused: why, and the one button that lets it
@@ -3323,8 +3331,9 @@
    for it so the label / count never run under it. */
 .chat-root .live-tail > .live-tail-bg {
   position: absolute;
-  top: 0;
+  top: 12px;
   right: 22px;
+  transform: translateY(-50%);
 }
 .chat-root .live-tail:has(> .live-tail-bg) > .live-tail-row > .row-chev {
   margin-left: calc(112px * var(--c-zoom, 1));
@@ -3332,12 +3341,12 @@
 /* Under a subagent card, and the transcript's own line when no row has it. */
 .chat-root .agent-card-bg {
   display: flex;
-  margin: 4px 0 0 auto;
+  margin: 6px 0 0 auto;
 }
 .chat-root .bg-pill-line {
   display: flex;
   justify-content: flex-end;
-  margin: 4px 0 0;
+  margin: 4px 0 6px;
 }
 .chat-root .live-tail-list {
   position: relative;
@@ -3351,7 +3360,7 @@
 
 /* ── a subagent's card ────────────────────────────────────────────────────── */
 .chat-root .agent-card-wrap {
-  margin: 8px 0;
+  margin: 12px 0;
 }
 .chat-root .agent-card {
   appearance: none;
@@ -3360,7 +3369,7 @@
   gap: 10px;
   width: 100%;
   margin: 0;
-  padding: 6px 8px;
+  padding: 8px 8px;
   border: 0;
   border-radius: 6px;
   background: none;
@@ -3429,7 +3438,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
 }
 .chat-root .agent-card-title {
   font-size: calc(13px * var(--c-zoom, 1));
@@ -3474,12 +3483,13 @@
    dot) is the 24px icon cell at the same left as a tool row's icon, a 16px glyph
    with no disc; the title and detail start at the label edge (cell + 6px gap);
    the model / clock / chevron end at the same right edge as a row's stamp and
-   chevron. Rows touch, so no vertical margin. */
+   chevron. A card keeps 12px of air above and below it; two rows in a row
+   are 6px apart (see the adjacent-row rule). */
 .chat-root .agent-card-wrap {
-  margin: 0;
+  margin: 12px 0;
 }
 .chat-root .agent-card {
-  padding: 0;
+  padding: 4px 0;
   gap: 6px;
   min-height: 24px;
   border-radius: 0;

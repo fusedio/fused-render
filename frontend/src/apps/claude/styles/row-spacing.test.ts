@@ -29,8 +29,8 @@ describe("tool / streak row label", () => {
 });
 
 describe("working line shares the tool-row grid", () => {
-  test("no top margin, 16px mark, right padding for the chevron cell", () => {
-    expect(block(transcript, ".chat-root .turn.working {")).toContain("margin-top: 0;");
+  test("12px of air above, 16px mark, right padding for the chevron cell", () => {
+    expect(block(transcript, ".chat-root .turn.working {")).toContain("margin-top: 12px;");
     const ico = block(transcript, ".chat-root .turn.working .row-ico svg");
     expect(ico).toContain("width: 16px;");
     expect(ico).toContain("height: 16px;");
@@ -39,10 +39,10 @@ describe("working line shares the tool-row grid", () => {
 });
 
 describe("working line follows the last row", () => {
-  test("it cancels the previous turn's 16px margin so rows touch", () => {
+  test("it pulls up 4px into the previous turn's 16px margin, leaving a 12px gap", () => {
     expect(block(transcript, ".chat-root .turn {")).toContain("margin: 0 0 16px;");
     const rule = block(transcript, ".chat-root .chat-tailpin:not(.has-open) > .turn.working:first-child");
-    expect(rule).toContain("margin-top: -16px;");
+    expect(rule).toContain("margin-top: -4px;");
   });
 });
 
