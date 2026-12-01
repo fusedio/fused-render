@@ -1157,11 +1157,6 @@ def _workbench_state() -> dict:
 
     return {
         "env": fusedcli.workbench_env(),
-        # The environment the S3 surfaces read (fusedcli.s3_env), and whether
-        # the person chose it (False: it follows the default environment).
-        "s3_env": fusedcli.s3_env(),
-        "s3_env_set": read_prefs().get(fusedcli.S3_ENV_PREF_KEY)
-        in fusedcli.enabled_workbench_envs(),
         "locked": fusedcli.workbench_env_locked(),
         "choices": list(fusedcli.WORKBENCH_ENV_CHOICES),
         # The environments turned on (PUT `workbench_envs_enabled`): the
@@ -1948,26 +1943,6 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                     e for e in fusedcli.USER_WORKBENCH_ENVS if e in keep]
             prefs["workbench_env"] = value
             changed = True
-        if "s3_env" in body:
-            # Which environment's bucket indexes S3 shows (fusedcli.s3_env).
-            # null clears the choice: S3 follows the default environment.
-            from fused_render import fusedcli
-
-            value = body.get("s3_env")
-            if value is None:
-                prefs.pop(fusedcli.S3_ENV_PREF_KEY, None)
-            elif value not in fusedcli._enabled_envs_from(prefs):
-                return JSONResponse(
-                    {"error": "'s3_env' must be an environment that is turned on, or null"},
-                    status_code=400)
-            elif fusedcli.workbench_env_locked():
-                return JSONResponse(
-                    {"error": f"the environment is pinned by {fusedcli.WORKBENCH_ENV_VAR}; "
-                              "unset it to use the preference"},
-                    status_code=423)
-            else:
-                prefs[fusedcli.S3_ENV_PREF_KEY] = value
-            changed = True
         if "workbench_envs_enabled" in body:
             # Which environments the person turned on (Fused hosted = prod,
             # On-prem = custom), and for a Fused employee the internal ones
@@ -2097,7 +2072,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'calls_enabled', "
                           "'calls_params', 'calls_retention_days', "
                           "'claude_max_concurrent_sessions', "
-                          "'ai_idle_unload_minutes', 'workbench_env', 'workbench_envs_enabled', 's3_env', 'launcher_hotkey' and/or "
+                          "'ai_idle_unload_minutes', 'workbench_env', 'workbench_envs_enabled', 'launcher_hotkey' and/or "
                           "'launcher_row_modifier')"},
                 status_code=400,
             )
@@ -2125,9 +2100,10 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
             remote_index.start_background("canvases-enabled")
         except Exception:
             logger.exception("remote index start failed")
-    if "s3_env" in body or "workbench_envs_enabled" in body:
-        # AFTER the write, best-effort: S3 may now read another environment
-        # (or the same one): one sync pass settles it either way.
+    if "workbench_env" in body or "workbench_envs_enabled" in body:
+        # AFTER the write, best-effort: S3 lists buckets from the default
+        # environment (remote_buckets.gateway), which may just have moved.
+        # One sync pass settles it either way.
         try:
             from fused_render import remote_buckets
 
