@@ -47,6 +47,7 @@ import type { RunStatus, SendOptions } from "../protocol/controller-api";
 import type { Attachment } from "../shots/types";
 import {
   applyLead2,
+  applyJoin,
   fitFlags,
   fitSelect,
   measureRowNeed,
@@ -204,12 +205,14 @@ export function useRowFit(
     const run = () => {
       const box = row.clientWidth;
       if (!box) return; // the other view's composer: no box, nothing to decide
+      row.classList.remove("is-join");
       const verdict = pickRowFit(box, (candidate) => {
         applyFit(row, candidate);
         return measureRowNeed(row);
       });
       applyFit(row, verdict);
       applyLead2(row, verdict === "stack");
+      applyJoin(row, verdict === "stack");
       if (current.current !== verdict) {
         current.current = verdict;
         setFit(verdict);

@@ -228,3 +228,55 @@ export function applyLead2(row: HTMLElement, stacked: boolean): void {
   for (const child of Array.from(row.children))
     child.classList.toggle("c-lead2", child === lead);
 }
+
+/** Whether the post-spacer group may share the last pill line instead of
+ *  taking a line of its own: the last pill's right edge, one gap, and the whole
+ *  group must still fit inside the content box. All of it or none — the group
+ *  never splits across lines. */
+export function stackJoins(
+  lastRight: number,
+  gap: number,
+  groupWidth: number,
+  contentWidth: number,
+): boolean {
+  return groupWidth > 0 && lastRight + gap + groupWidth <= contentWidth;
+}
+
+/** At `stack` the spacer is a full-width break, which strands the send group on
+ *  its own line even when the last wrapped pill line has room. Measured with the
+ *  break in place, so the pills sit where they will stay; `is-join` then turns
+ *  the break into a flexible gap. Cleared first so the next ladder pass prices
+ *  the row with the break. */
+export function applyJoin(row: HTMLElement, stacked: boolean): void {
+  row.classList.remove("is-join");
+  if (!stacked) return;
+  const cs = getComputedStyle(row);
+  const gap = parseFloat(cs.columnGap) || 0;
+  const rowLeft = row.getBoundingClientRect().left;
+  const left = rowLeft + (parseFloat(cs.paddingLeft) || 0);
+  const contentWidth =
+    row.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+  let lastRight = 0;
+  let groupWidth = 0;
+  let groupCount = 0;
+  let past = false;
+  for (const child of Array.from(row.children) as HTMLElement[]) {
+    if (child.classList.contains("c-spacer")) {
+      past = true;
+      continue;
+    }
+    if (!child.offsetWidth) continue;
+    if (past) {
+      const s = getComputedStyle(child);
+      groupWidth +=
+        child.getBoundingClientRect().width +
+        (parseFloat(s.marginLeft) || 0) +
+        (parseFloat(s.marginRight) || 0);
+      groupCount++;
+    } else {
+      lastRight = child.getBoundingClientRect().right - left;
+    }
+  }
+  if (groupCount > 1) groupWidth += gap * (groupCount - 1);
+  if (stackJoins(lastRight, gap, groupWidth, contentWidth)) row.classList.add("is-join");
+}

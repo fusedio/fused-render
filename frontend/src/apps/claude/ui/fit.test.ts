@@ -6,6 +6,7 @@ import {
   pickRowFit,
   readRow,
   rowNeed,
+  stackJoins,
   type RowFit,
   type Seat,
 } from "./fit";
@@ -232,4 +233,11 @@ test("the spacer is still recognised by its class", () => {
   // way — a spacer charges a seat but no width, and a hidden child charges
   // neither. The row it is in has other seats to space.
   expect(seats[0]!.hidden).toBe(true);
+});
+
+test("stackJoins: the group joins only when it fits whole after the last pill", () => {
+  expect(stackJoins(100, 6, 80, 360)).toBe(true);
+  expect(stackJoins(274, 6, 80, 360)).toBe(true); // exactly flush
+  expect(stackJoins(275, 6, 80, 360)).toBe(false);
+  expect(stackJoins(100, 6, 0, 360)).toBe(false); // nothing to join
 });
