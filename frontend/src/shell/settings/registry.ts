@@ -514,7 +514,7 @@ const ENTRIES = [
     group: "features",
     section: "Other",
     label: "Tabs and side panel",
-    description: "Pages open as tabs on the left, with Home as the first tab, and Tasks is a tab too. Claude's chats and Bots open in one panel on the right. The window reloads when you switch it.",
+    description: "Pages open as tabs on the left, with Home as the first tab, and Tasks and Bots are tabs too. Claude's chats open in one panel on the right. The window reloads when you switch it.",
     keywords: "tabs tab strip workspace panel side right left pages split window",
   },
   // THREE SLOTS A SECTION (owner, 2026-11-30; SPEC §56 WS-27): the tabs

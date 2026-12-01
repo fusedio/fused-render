@@ -67,8 +67,8 @@ export interface WorkspaceHostApi {
    *  workspace-lib `planOpen`); a foreign origin opens outside the app. */
   openPage(url: string, opts?: { newTab?: boolean }): void;
   /** Open `url` where it belongs (workspace-lib `classifyNav`): the right
-   *  panel for a chat door or Bots, else a page by the open rules (the Tasks
-   *  page a tab of its own, WS-49). */
+   *  panel for a chat door, else a page by the open rules (the Tasks and the
+   *  Bots page each a tab of its own, WS-49, WS-50). */
   openHref?(url: string, opts?: { newTab?: boolean }): void;
   /** Show `view` (an encoded `_right`, null = closed) in the right panel. */
   openRight?(view: string | null, opts?: { replace?: boolean }): void;
@@ -271,10 +271,11 @@ export function installWorkspaceFrameSink(onboardingPath: string): void {
       host.openPage(href);
       return true;
     }
-    // THE RIGHT SIDE'S URLS ARE THE HOST'S (§56 WS-15): a chat door, Tasks or
-    // Bots pressed in a page opens in the panel, never in this tab — and from
-    // the panel, a page opens on the left. A page another tab already shows
-    // is that tab's (WS-46). The host decides; false = ours.
+    // THE RIGHT SIDE'S URLS ARE THE HOST'S (§56 WS-15): a chat door pressed in
+    // a page opens in the panel, never in this tab — and from the panel, a
+    // page opens on the left. The Tasks and the Bots page are tabs of their
+    // own (WS-49, WS-50), and a page another tab already shows is that tab's
+    // (WS-46). The host decides; false = ours.
     if (host.takeHop?.(href, role, window)) return true;
     if (WS_ROLE === "home" && path !== "/home" && path !== "/") {
       host.openPage(href, { newTab: true });

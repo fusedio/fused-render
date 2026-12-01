@@ -238,16 +238,21 @@ export interface NewTabMenuPage {
 
 /** THE MENU'S PAGES (owner, 2026-12-01: "let's add home page, AI models
  *  page, community page, settings page in the dropdown"), where the sidebar
- *  has them: Home, Tasks, AI Models and Community above the kinds. Settings, at the
- *  foot, is the sidebar's own Settings menu (shell/settings-menu), drawn by
- *  the React half. `aiModelsHref` is the sidebar's own AI Models door (its
- *  route module is not this file's to import). */
-export function newTabMenuPages(aiModelsHref: string): NewTabMenuPage[] {
+ *  has them: Home, Tasks, Bots, AI Models and Community above the kinds.
+ *  Settings, at the foot, is the sidebar's own Settings menu
+ *  (shell/settings-menu), drawn by the React half. `aiModelsHref` is the
+ *  sidebar's own AI Models door (its route module is not this file's to
+ *  import); `bots`, whether the app offers Bots here at all — the gate the
+ *  rail's Bots door stood behind (the server's bots, or the experts). */
+export function newTabMenuPages(aiModelsHref: string, o: { bots: boolean }): NewTabMenuPage[] {
   return [
     { key: "page:home", title: "Home", href: "/home", kind: "home" },
     // The Tasks page, a tab of its own (owner, 2026-12-01; WS-49): the
     // Tasks tab when one stands, else a new one.
     { key: "page:tasks", title: "Tasks", href: "/tasks", kind: "tasks" },
+    // …and the Bots page, the same (owner, 2026-12-01; WS-50): its door
+    // left the rail for this row.
+    ...(o.bots ? [{ key: "page:bots", title: "Bots", href: "/bots", kind: "bots" as const }] : []),
     { key: "page:models", title: "AI Models", href: aiModelsHref, kind: "models" },
     { key: "page:community", title: "Community", href: "/marketplace", kind: "community" },
   ];

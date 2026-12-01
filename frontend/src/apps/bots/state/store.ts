@@ -22,8 +22,9 @@ import { chime, notifyEvents, notifyHandover, updateTitle } from "../lib/notify"
 import type { NewBotPick } from "../lib/presets";
 import { botsMounted } from "../lib/root";
 import { expertPulseRow, publishBots } from "@platform/lib/botsPulse";
-import { BOTS_PREFIX, botHref, isBotsPath, parseBotsPath, searchSansTask } from "../routes";
+import { BOTS_OPEN_EVENT, BOTS_PREFIX, botHref, isBotsPath, parseBotsPath, searchSansTask } from "../routes";
 import { navigateUrl, replaceSearch } from "@platform/lib/router";
+import { isPageHidden, TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
 
 export { SLOW_MS, STALL_MS } from "../lib/api";
 
@@ -519,7 +520,7 @@ function syncFromUrl() {
 /** The menu-bar Dock's bot tile (fused_render/mac_window.py `show_bot`) lands here: a user gesture from outside
  *  the page, so it is a full `openBot` — the select() resets (reply quote, toast) and the open call — not the quiet
  *  URL follow above. */
-export const OPEN_EVENT = "fused:bots-open";
+export const OPEN_EVENT = BOTS_OPEN_EVENT;
 function onOpenEvent(e: Event) {
   const id = (e as CustomEvent<{ id?: unknown }>).detail?.id;
   if (typeof id !== "string" || !id) return;
@@ -676,24 +677,24 @@ export async function pollOnce(): Promise<void> {
       // quiet feed may have filled the rows before the page mounted.
       // …and only ON THE CHAT ROUTE: a remount at /bots/tasks or /bots/apps keeps `sel` with its chat off screen, and
       // marking it read there would clear a dot over news nobody saw (CodeRabbit on #2143).
-      if ((first || (pageFirstPoll && parseBotsPath(location.pathname).kind === "bot")) && S.sel && !document.hidden) { const c = cur(); if (c) { setNewMark(c); markSeen(c.id, c.seq); } }
+      if ((first || (pageFirstPoll && parseBotsPath(location.pathname).kind === "bot")) && S.sel && !isPageHidden()) { const c = cur(); if (c) { setNewMark(c); markSeen(c.id, c.seq); } }
       pageFirstPoll = false;
       // A remount landed on stale rows (startStore): a bot that started waiting, or got a reply, while you were on
       // another page is only known now. After the mark above, so a switch places its own "New" rule. Not while
       // hidden: landing marks the bot read (applySel), and nobody saw it — the flag holds for the poll visibility kicks.
       // Moot once the route moved on (Tasks, Apps: the store stays mounted) — landing would mark a bot read off-screen.
-      if (relandOnPoll && !document.hidden) {
+      if (relandOnPoll && !isPageHidden()) {
         relandOnPoll = false;
         if (isBotsPath(location.pathname) && parseBotsPath(location.pathname).kind === "list") landOnBare();
       }
       // Nothing selected yet: a bot waiting on you, else one with news, else Super Bot (seeded on first run,
       // registry.seed_super) — the chat a new user should land in (lib/landing.ts).
-      if (!S.sel && landRows.length && !document.hidden) landOnBare();
+      if (!S.sel && landRows.length && !isPageHidden()) landOnBare();
       if (S.sel && !S.bots.some((b) => b.id === S.sel)) select(landRows[0]?.id || null, { replace: true });
       // The bot on screen is open: the Bots page shows it (by a click, a deep link or landing here). Only this page
       // polls, so onboarding or another page never counts. Once per bot per page load; the server ignores repeats.
       // Not from the phone's list page: the chat on screen there is none (D1468).
-      if (S.sel && !document.hidden && !(isLanHost() && parseBotsPath(location.pathname).kind === "list")) sendOpen(S.sel);
+      if (S.sel && !isPageHidden() && !(isLanHost() && parseBotsPath(location.pathname).kind === "list")) sendOpen(S.sel);
       updateTitle();
     });
   } catch (e) {
@@ -731,9 +732,10 @@ export async function loop(gen = loopGen): Promise<void> {
 // server-side without a run, and your own actions poll at once through act(). Hidden window: 5 s, NOT paused —
 // this poll is what raises the OS notification / chime for a question, approval or hand-over (notify.ts fires them
 // precisely when the tab is hidden), so stopping it would silence the alarm for the window you are away from; the
-// visibilitychange hook in startStore catches up the moment the window shows again.
+// visibilitychange hook in startStore catches up the moment the window shows again. A workspace tab that is not the
+// shown one is a hidden window here (SPEC §56 WS-50): the 5 s pace, and nothing marked read, landed or opened.
 function loopDelay(): number {
-  if (typeof document !== "undefined" && document.hidden) return 5000;
+  if (isPageHidden()) return 5000;
   if (S.fast) return 400;
   return S.bots.some((b) => b.status === "running") ? 1500 : 3000;
 }
@@ -796,13 +798,15 @@ export function startStore(): () => void {
   if (urlBot && urlBot !== S.sel) commit({ sel: urlBot, scrollThread: S.scrollThread + 1 });
   // The bare door from another page (`/bots` itself — not /bots/tasks, apps or preferences, which select nothing):
   // waiting > unread > the bot that was open — on last-known rows now (if anyone is looking), then again on fresh ones.
-  else if (!urlBot && S.sel && parseBotsPath(location.pathname).kind === "list") { if (!document.hidden) landOnBare(); relandOnPoll = true; }
+  else if (!urlBot && S.sel && parseBotsPath(location.pathname).kind === "list") { if (!isPageHidden()) landOnBare(); relandOnPoll = true; }
   const gen = Math.abs(loopGen) + 1;
   loopGen = gen;
   void loop(gen);
-  // Shown again: poll now rather than waiting out the (up to 5 s) hidden-window delay.
-  const onVisible = () => { if (!document.hidden && loopGen === gen) kickLoop(); };
+  // Shown again: poll now rather than waiting out the (up to 5 s) hidden-window delay — the window, or the page's
+  // workspace tab (SPEC §56 WS-50).
+  const onVisible = () => { if (!isPageHidden() && loopGen === gen) kickLoop(); };
   document.addEventListener("visibilitychange", onVisible);
+  window.addEventListener(TAB_VISIBILITY_EVENT, onVisible);
   // The store outlives the route: coming back to /bots with the selected bot still mid-hand-over reopens Stage (the
   // poll diff only fires on the flip, which happened while you were away).
   if (stageable(cur())) requestStage(S.sel!);
@@ -810,6 +814,7 @@ export function startStore(): () => void {
     if (loopGen === gen) loopGen = -gen;  // stops this loop; a newer mount has already moved loopGen on
     if (loopTimer) { clearTimeout(loopTimer); loopTimer = null; }  // null: kickLoop reads a non-null timer as "pending"
     document.removeEventListener("visibilitychange", onVisible);
+    window.removeEventListener(TAB_VISIBILITY_EVENT, onVisible);
     if (S.ui.dialog || S.ui.menu) commit({ ui: { dialog: null, menu: null } });  // a route change closes them
     pendingStage = null; if (S.fast) closeStage();  // Stage does not outlive the route (and a queued auto-open must not fire into it)
     window.removeEventListener("popstate", syncFromUrl);

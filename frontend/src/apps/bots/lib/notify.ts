@@ -3,6 +3,8 @@ import type { Bot, BotEvent } from "./api";
 import { cur, eventsOf, getState, markSeen, needsYou, select, soundsOn, touch, unreadCount } from "../state/store";
 import { handoverAsk } from "./derive";
 import { botsMounted } from "./root";
+import { BOTS_TITLE_MARK } from "../routes";
+import { isPageHidden, TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
 
 export const NOTIFY_ROLES: Record<string, string> = { question: "asks you", approval: "needs approval", done: "finished", error: "hit an error" };
 let notifyOk: boolean | null = null;
@@ -15,9 +17,10 @@ export function askNotify(): void {
   Notification.requestPermission().then((p) => { notifyOk = p === "granted"; }).catch(() => { notifyOk = false; });
 }
 
-/** Only for bots you are not looking at (or when this tab is hidden): the newest notify-worthy event of a poll. */
+/** Only for bots you are not looking at (or when this tab is hidden — the window, or the page's workspace tab while
+ *  another tab is shown, SPEC §56 WS-50): the newest notify-worthy event of a poll. */
 export function notifyEvents(bot: Bot, evs: BotEvent[]): void {
-  if (bot.id === getState().sel && !document.hidden) return;
+  if (bot.id === getState().sel && !isPageHidden()) return;
   const ev = evs.filter((e) => e.role in NOTIFY_ROLES).pop();
   if (!ev) return;
   if (notifyOk && "Notification" in window) {
@@ -33,7 +36,7 @@ export function notifyEvents(bot: Bot, evs: BotEvent[]): void {
 /** A bot asked for you in its browser (control_by "bot"; the store's poll diff): the OS notification, under the same
  *  rule as notifyEvents (a bot you are not looking at, or this tab hidden). Not silent: the hand-over is the alarm. */
 export function notifyHandover(bot: Bot): void {
-  if (bot.id === getState().sel && !document.hidden) return;
+  if (bot.id === getState().sel && !isPageHidden()) return;
   if (!notifyOk || !("Notification" in window)) return;
   try {
     const n = new Notification(`${bot.name} needs you in the browser`, { body: (handoverAsk(bot, eventsOf(bot.id)) || "").slice(0, 160), tag: "bot-" + bot.id, silent: false });
@@ -65,8 +68,8 @@ export function chime(): void {
 
 // The title itself is the shell's (useDocumentTitle: "Bots – Fused Render"); this page only PREFIXES it, the way
 // FusedBot's "? FusedBot" / "(n) FusedBot" did, and takes the prefix off again when the route unmounts.
-const TITLE_PREFIX = /^(?:● |\? |\(\d+\) )/;
-const baseTitle = (): string => document.title.replace(TITLE_PREFIX, "");
+// The marks are BOTS_TITLE_MARK (routes.ts), where a workspace tab's label reads past them.
+const baseTitle = (): string => document.title.replace(BOTS_TITLE_MARK, "");
 
 /** "● <title>" when a bot needs you in its browser, "? <title>" when another bot waits on you, "(n) <title>" for n bots with unread messages. */
 export function updateTitle(): void {
@@ -83,14 +86,17 @@ export function installNotify(): () => void {
   const onVis = () => {
     const b = cur();
     // Coming back to the tab only updates the unread bookkeeping; the "new" rule stays where it was when you opened this bot.
-    if (!document.hidden && b) markSeen(b.id, b.seq);
+    if (!isPageHidden() && b) markSeen(b.id, b.seq);
     touch();
   };
   document.addEventListener("click", askNotify, { once: true });
   document.addEventListener("visibilitychange", onVis);
+  // …and the page's workspace tab shown again (SPEC §56 WS-50): the window never stopped being visible.
+  window.addEventListener(TAB_VISIBILITY_EVENT, onVis);
   return () => {
     document.removeEventListener("click", askNotify);
     document.removeEventListener("visibilitychange", onVis);
+    window.removeEventListener(TAB_VISIBILITY_EVENT, onVis);
     document.title = baseTitle();
   };
 }

@@ -1515,8 +1515,10 @@ export default function App({ config }: { config: Config }) {
       {!NO_SHELL_CHROME && <PlusCardHost />}
       {/* The Bots card off the rail's Bots door (shell/claude-rail BotsPeek):
           window A's too, mounted once here for the same reason — its list's
-          search and scroll survive a hop (owner, 2026-11-09). */}
-      {!NO_SHELL_CHROME && <BotsPeek />}
+          search and scroll survive a hop (owner, 2026-11-09). Not in a
+          workspace host: its rail has no Bots door, and the card goes with
+          the door (SPEC §56 WS-50). */}
+      {!NO_SHELL_CHROME && !wsHost && <BotsPeek />}
       {/* The Git card off the rail's Git door (shell/claude-rail GitPeek):
           window A's too, mounted once here for the same reason (owner,
           2026-11-10: Git moved off the status bar onto the rail). */}

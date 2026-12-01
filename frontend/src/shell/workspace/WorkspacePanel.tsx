@@ -1,8 +1,9 @@
 // THE WORKSPACE'S RIGHT PANEL (SPEC §56 WS-16…WS-19): between the tabs and
-// the rail, ONE view at a time — a chat (or a folder's Claude home), Bots, a
-// file in a mode — chosen by the rail and named by the host URL's `_right`
-// (WorkspaceHost owns that; this draws it). The Tasks page is a tab on the
-// left; the chats it opens are this panel's (WS-49).
+// the rail, ONE view at a time — a chat (or a folder's Claude home), a file
+// in a mode — chosen by the rail and named by the host URL's `_right`
+// (WorkspaceHost owns that; this draws it). It "will only open Claude chats"
+// (owner, 2026-12-01): the Tasks and the Bots page are tabs on the left
+// (WS-49, WS-50), and the chats the Tasks page opens are this panel's.
 //
 // ITS LEFT EDGE IS A SEAM, the explorer pane's own (`.preview-side-divider`):
 // a drag resizes it; let go more than CLOSE_UNDER past the floor, it closes
@@ -10,11 +11,8 @@
 // The width is the viewer's (panel-width.ts), clamped by CSS against the row:
 // the tabs keep 320px and the rail its own.
 //
-// BOTS IS KEPT (SPEC §56 WS-32): it mounts the first time it shows and stays,
-// hidden and inert, while another view shows or the panel is closed — the
-// Bots page keeps its state across hops on main the same way. Hidden by
-// `visibility`, never `display:none`; never re-parented, so the Bots frame
-// never reloads. The chat view still remounts by its key.
+// CLOSED, IT DRAWS NOTHING: it keeps no view of its own alive (the kept
+// Bots view went with Bots, WS-50). The chat view remounts by its key.
 //
 // NO OPEN/CLOSE SLIDE: a width animation reflows every tab frame on every
 // frame of it (stage 2's brief: never), and a transform slide would need the
@@ -24,7 +22,7 @@ import { getPanelWidth, PANEL_MIN_W, setPanelWidth, usePanelWidth } from "./pane
 import { chatMount, type PanelParamsHost } from "./panel-params";
 import { panelLayout, rightSession, type RightView } from "./workspace-lib";
 import { ChatView } from "./panel/ChatView";
-import { BotsView, ModeView } from "./panel/FrameViews";
+import { ModeView } from "./panel/FrameViews";
 
 /** How far under the floor a drag shuts the panel (the canvas page's number). */
 const CLOSE_UNDER = 60;
@@ -39,7 +37,7 @@ export interface PanelAsk {
 }
 
 export interface WorkspacePanelProps {
-  /** Null: closed (the kept views stay mounted, hidden). */
+  /** Null: closed (nothing drawn). */
   view: RightView | null;
   /** Bumped by the host when the chat's query changed from outside. */
   chatEpoch: number;
@@ -53,22 +51,6 @@ export interface WorkspacePanelProps {
   onDragClose: () => Promise<boolean>;
   /** A link or door pressed in a view (classify, then left or right). */
   onNavigate: (url: string) => void;
-  /** The Bots frame's own URL, mirrored (a guarded replace). */
-  onBotsSync: (url: string) => void;
-}
-
-/** A kept view's seat: shown, or hidden in place and inert. */
-function Keep({ shown, children }: { shown: boolean; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement | null>(null);
-  // React 18 has no `inert` prop.
-  useLayoutEffect(() => {
-    ref.current?.toggleAttribute("inert", !shown);
-  }, [shown]);
-  return (
-    <div ref={ref} className={"ws-panel-keep" + (shown ? "" : " is-hidden")} aria-hidden={shown ? undefined : true}>
-      {children}
-    </div>
-  );
 }
 
 export function WorkspacePanel(p: WorkspacePanelProps) {
@@ -76,15 +58,7 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
   const boxRef = useRef<HTMLDivElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const v = p.view;
-  // Lazy, then kept (header): set during render, so the first showing mounts
-  // in the same pass.
-  const [botsUrl, setBotsUrl] = useState<string | null>(null);
-  if (v?.kind === "bots" && botsUrl === null) setBotsUrl(v.url);
-  const closed = v === null;
-  const drawn = !(closed && botsUrl === null);
-  useLayoutEffect(() => {
-    boxRef.current?.toggleAttribute("inert", closed);
-  }, [closed, drawn]);
+  const drawn = v !== null;
 
   // BESIDE THE TABS OR OVER THEM (workspace-lib `panelLayout`): the row and
   // the rail measured, never the frames, so a drag reflows nothing extra.
@@ -163,11 +137,9 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
     seam.addEventListener("pointercancel", end);
   };
 
-  if (!drawn) return null;
+  if (!v) return null;
   let body: ReactNode = null;
-  if (!v) {
-    body = null;
-  } else if (v.kind === "chat") {
+  if (v.kind === "chat") {
     body = (
       <ChatView
         // A new mount for another file, or a query changed from outside.
@@ -186,16 +158,14 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
   } else if (v.kind === "mode") {
     body = <ModeView mode={v.mode} file={v.file} rev={v.rev ?? null} onHide={p.onHide} />;
   }
-  const botsShown = v?.kind === "bots";
 
   return (
     <div
       ref={boxRef}
-      className={"ws-panel" + (dragging ? " is-dragging" : "") + (closed ? " is-closed" : "") + (overlay ? " is-overlay" : "")}
+      className={"ws-panel" + (dragging ? " is-dragging" : "") + (overlay ? " is-overlay" : "")}
       style={overlay ? { width: layout.width, right: layout.right } : { width }}
-      data-ws-view={v?.kind ?? "none"}
+      data-ws-view={v.kind}
       aria-label="Side panel"
-      aria-hidden={closed ? true : undefined}
       role="complementary"
     >
       {/* Over the tabs it does not resize (it stands at its floor). */}
@@ -207,14 +177,7 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
         title="Drag to resize"
         onPointerDown={onSeamDown}
       />}
-      <div className="ws-panel-col">
-        {botsUrl !== null && (
-          <Keep shown={botsShown}>
-            <BotsView url={v?.kind === "bots" ? v.url : null} initialUrl={botsUrl} onSync={p.onBotsSync} onHide={p.onHide} />
-          </Keep>
-        )}
-        {body}
-      </div>
+      <div className="ws-panel-col">{body}</div>
     </div>
   );
 }

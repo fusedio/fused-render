@@ -17,11 +17,14 @@
 // and standing whatever the panel does; the panel opening closes only a
 // hover's preview or a click preview (ClaudeRail `wasDriven`).
 //
-// THE PANEL ONLY OPENS CLAUDE'S CHATS (owner, 2026-12-01; WS-49): the Tasks
-// page is a tab on the left, so there is no Tasks view to drive. The Tasks
-// door stands only while the panel is closed (`drawsTasksDoor`), its card the
-// door's as on a page; a count item never drives the panel either — its
-// press shows its card, whose Open opens the Tasks tab.
+// THE PANEL ONLY OPENS CLAUDE'S CHATS (owner, 2026-12-01; WS-49, WS-50): the
+// Tasks and the Bots page are tabs on the left, so there is no Tasks or Bots
+// view to drive. The Tasks door stands only while the panel is closed
+// (`drawsTasksDoor`), its card the door's as on a page; a count item never
+// drives the panel either — its press shows its card, whose Open opens the
+// Tasks tab. The Bots door is not drawn at all (`drawsBotsDoor`), and its
+// card with it; the pinned bots at the foot keep their faces and cards, and
+// their Open opens the Bots tab on that bot.
 import type { Task, TaskPulseTask } from "@platform/lib/api";
 
 /** What the panel shows, as the rail needs to know it: the item that shows
@@ -29,7 +32,6 @@ import type { Task, TaskPulseTask } from "@platform/lib/api";
  *  nothing. */
 export type RailPanelShows =
   | { kind: "none" }
-  | { kind: "bots" }
   | { kind: "mode"; mode: string }
   | { kind: "home" }
   | { kind: "chat"; sessionId: string | null; queued: string | null };
@@ -41,7 +43,6 @@ export interface RailPanel {
   /** A list ring's click: that task's chat. False when the task has no chat
    *  to open there (the rail then does what it always did). */
   openChat(t: TaskPulseTask, row: Task | null): boolean;
-  openBots(): void;
   openMode(mode: string): void;
   /** The +: the active tab's Claude home. */
   openHome(): void;
@@ -78,4 +79,13 @@ export function doorLook(o: { driven: boolean; shown: boolean; card: string }): 
  *  drive. */
 export function drawsTasksDoor(panel: RailPanel | undefined): boolean {
   return !panel?.open;
+}
+
+/** IS THE BOTS DOOR DRAWN? On a page, wherever the app offers Bots (the
+ *  rail's own gate); beside a workspace's panel never, whatever the panel
+ *  does (owner, 2026-12-01: "on the right rail remove the bots icon") — the
+ *  Bots page is a tab on the left, opened from the + menu, a pinned bot's
+ *  card or any link to it. */
+export function drawsBotsDoor(panel: RailPanel | undefined): boolean {
+  return !panel;
 }

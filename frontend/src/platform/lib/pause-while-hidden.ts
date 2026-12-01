@@ -53,6 +53,16 @@ export function isTabHidden(): boolean {
   }
 }
 
+/** Is this document hidden from the reader right now — its window, or the
+ *  workspace tab it sits in (`isTabHidden`)? For a page that skips work
+ *  nobody sees (marking messages read, landing a pick) rather than parking a
+ *  poll: the gate below is this read plus the catch-up. Hear the tab's
+ *  changes on `TAB_VISIBILITY_EVENT` at the page's own window, as the canvas
+ *  page does. */
+export function isPageHidden(): boolean {
+  return isHidden(tabWindow());
+}
+
 function isHidden(tab: Window | null): boolean {
   // No document (tests, workers) or a shim without visibilityState: visible.
   if (typeof document === "undefined") return false;
