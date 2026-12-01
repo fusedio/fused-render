@@ -459,24 +459,25 @@ export function settlePromotion(
   return { mode: promoteMode(entries, mode, active), pick: null, before: null };
 }
 
-// WHICH WORDS A SEAT MAY WEAR — so the strip's width never moves with the
-// active mode. In the roomy view seat 1 wears the first mode's name, seat 2
-// (four modes or more) any of the rest as promotion moves them in, seat 3 the
-// third. In the compact view one seat wears a word, the active mode's, and
-// that can be any seated mode's. Each word slot is sized by every candidate at
-// once (hidden names stacked in one grid cell, `.mode-menu-label`, as the
-// dropdown trigger sizes its label), so a switch between standing modes, and a
-// promotion, neither resizes the control nor moves the path box beside it —
-// and the ghosts that measure each view's need (below) measure that same
-// worst case, so a pick never changes the view either.
+// WHICH WORDS A SEAT MAY WEAR — the worst case the view is picked against.
+// In the roomy view seat 1 wears the first mode's name, seat 2 (four modes or
+// more) any of the rest as promotion moves them in, seat 3 the third. In the
+// compact view one seat wears a word, the active mode's, and that can be any
+// seated mode's. Only the hidden ghosts (below) size their word slots by
+// every candidate at once (names stacked in one grid cell,
+// `.mode-menu-label`), so a pick never changes the VIEW; the visible
+// segments hug their own word (owner, 2026-12-01: "make it fit the word and
+// icon"), so the strip may narrow or widen by a word on a switch and the path
+// box beside it takes up the difference.
 export function modeSeatWords(entries: ModeMenuEntry[]): { seats: string[][]; compact: string[] } {
   const titles = entries.map((e) => modeTitle(e.mode));
   if (entries.length <= 3) return { seats: titles.map((t) => [t]), compact: titles };
   return { seats: [[titles[0]], titles.slice(1)], compact: titles };
 }
 
-// A seat's word: the shown name over its hidden candidates, one grid cell.
-function SeatWord({ words, shown }: { words: string[]; shown?: string }) {
+// A ghost seat's word slot: every candidate name stacked in one grid cell, so
+// it measures the widest.
+function SeatWord({ words }: { words: string[] }) {
   return (
     <span className="mode-menu-label mode-tab-label">
       {words.map((w, i) => (
@@ -484,7 +485,6 @@ function SeatWord({ words, shown }: { words: string[]; shown?: string }) {
           {w}
         </span>
       ))}
-      {shown !== undefined && <span>{shown}</span>}
     </span>
   );
 }
@@ -712,7 +712,10 @@ function ModeTabs({ entries, active, busy, onSelect, page }: ModeMenuProps) {
                   <span className="mode-menu-icon">
                     {e.pending || e.mode === busyMode ? <span className="mode-icon-spinner" /> : e.icon}
                   </span>
-                  {word && <SeatWord words={view === "roomy" ? words.seats[i] : words.compact} shown={name} />}
+                  {/* The segment hugs its own icon and word (owner, 2026-12-01:
+                      "make it fit the word and icon"); only the ghosts below
+                      reserve the worst case, to pick the view. */}
+                  {word && <span className="mode-tab-label">{name}</span>}
                 </button>
               );
             })}

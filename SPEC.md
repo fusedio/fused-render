@@ -13824,8 +13824,9 @@ nothing here exists and nothing changes.
   (a browser) there is no Search row; the `/new-tab` page is never its
   stand-in (owner: "the new tab thing is gone"). Then
   Home, AI Models and Community (plain rows, the sidebar's own doors and
-  icons); a hairline; Canvases (only where the Canvases section is on),
-  Projects, Favourites, Recent files, each an icon, its name and a ›, with
+  icons); a hairline; Projects, Canvases (only where the Canvases section
+  is on), Favourites, Recent files — the left sidebar's order — each an
+  icon, its name and a ›, with
   a submenu behind it; a hairline; Settings, whose submenu is the sidebar's
   own Settings menu, entry for entry and from the same list
   (`shell/settings-menu`): Templates, Canvases (where the section is on),
@@ -13833,9 +13834,9 @@ nothing here exists and nothing changes.
   its flyout (Setup wizard, the tours). A settings page opens in a tab like
   any pick; a tour runs in place and the wizard takes the window, as from
   the sidebar. A
-  submenu is the kind's "+" row where it has one (Canvases: "New canvas",
-  the Canvases page; Projects: "New app", the sidebar's composer in the
-  window's modal), a hairline, then every row of the kind in the page's
+  submenu is the kind's "+" row where it has one (Projects: "New app", the
+  sidebar's composer in the window's modal; Canvases: "New canvas", the
+  Canvases page), a hairline, then every row of the kind in the page's
   order below — icon, name, its place as a pill — uncapped, scrolling past
   420px. A kind with nothing behind it keeps its place, dimmed. A pick opens
   in a NEW TAB by the open rules (a page already in a tab is switched to,
@@ -14010,10 +14011,11 @@ nothing here exists and nothing changes.
   until another is picked from More; More's menu lists its modes in registry
   order; the arrangement starts over on another file or folder (held in
   memory only). So the active mode always stands as a segment and More is
-  never lit. Each word slot is as wide as the widest name it may hold (the
-  active segment's in view 2 any standing mode's, segment 2's in view 1 any
-  of modes 2 on), so neither switching modes nor a promotion changes the
-  control's width or view. The width comes only from the path box's unused
+  never lit. Each segment hugs its own icon and word, so a switch or a
+  promotion may change the strip's width by a word (the path box takes up
+  the difference); the view is picked against the worst case (the active
+  segment's word in view 2 any standing mode's, segment 2's in view 1 any
+  of modes 2 on), so neither changes the view. The width comes only from the path box's unused
   space: the control takes the widest view whose worst-case width leaves
   the whole resting path showing and the box at or above its min-width,
   with 8px to spare to move to a wider view (none to stay or step down).
