@@ -893,14 +893,60 @@ select.c-pill {
 /* THE ONE DIM LINE ABOVE THE BOX (spec §4), and it is one line: no icon, no
    colour, no box. It appears 20k tokens before auto-compact fires and says the
    same words the CLI says. */
-.c-ctxwarn {
-  margin: 0 2px 6px;
+.c-ctxmeter.has-label {
+  width: auto;
+  padding: 0 28px 0 8px;
+  gap: 0;
+}
+.c-ctxmeter.has-label .c-ctxmeter-ring {
+  inset: 0 0 0 auto;
+  width: 24px;
+}
+.c-ctxmeter-label {
   font-size: calc(11.5px * var(--c-zoom, 1));
-  line-height: 1.45;
-  color: var(--c-faint);
+  line-height: 1;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+/* The background-tasks chip: count + word, task names in the tooltip. */
+.c-taskschip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--c-border);
+  border-radius: 999px;
+  background: none;
+  color: var(--c-dim);
+  font: inherit;
+  font-size: calc(11.5px * var(--c-zoom, 1));
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.c-taskschip:hover,
+.c-taskschip[aria-expanded="true"] {
+  background-color: var(--c-surface-2);
+  color: var(--c-fg);
+}
+.c-taskschip-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+.c-composer-row.is-tight .c-taskschip-word,
+.c-composer-row.is-slim .c-taskschip-word,
+.c-composer-row.is-lean .c-taskschip-word,
+.c-composer-row.is-bare .c-taskschip-word {
+  display: none;
+}
+.c-composer-row.is-tight .c-ctxmeter-label,
+.c-composer-row.is-slim .c-ctxmeter-label {
+  display: none;
+}
+.c-composer-row.is-tight .c-ctxmeter.has-label,
+.c-composer-row.is-slim .c-ctxmeter.has-label {
+  width: 24px;
+  padding: 0;
 }
 
 /* ---- `/context`, in a popover -------------------------------------------

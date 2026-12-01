@@ -8591,3 +8591,15 @@ The "Finished" notice row repeated the card right above it. `droppedNoticeIndexe
 ## D1544: Absolute paths in replies link at first render without an existence check; directories unlink after a background stat (2026-12-01, chat-fold-row-polish)
 
 A path in a reply (prose or inline code) only became a link once `statIsFile` proved the file existed, and that ran once per final render, so a path to a file written moments later in the same turn stayed plain text forever. `linkifyPaths` now marks an ABSOLUTE path (`/x/y`, or `~/x/y` when the home is known, at least two segments) synchronously, before any await, whether or not the file exists; the preview overlay already shows its not-found state for a missing file. A relative inline-code guess (`ui/Foo.tsx`, `foo.bar`) is a guess against the cwd and stays stat-gated, with the negative-cache TTL. A folder is never a preview target, so each eager mark is also stat'd in the background and UNMARKED (code: class, role, tabindex and data-path removed; prose: the span replaced by its text) when it turns out to be a directory. The stat option now returns `"file" | "dir" | "missing"` (`statKind` replaces `statIsFile`). A prose node that also holds an S3 match is wrapped after the S3 checks, since both address the node by offset.
+
+## D1545 — Live block: the working verb is the one 500-weight line; hover outline on the background control
+A running agent card's title drops to regular weight and sits 2px above the working line. A first cut joined them with a rail; the user asked for it removed (it also drew a stub under a card with no working line), so there is no rail, only the reduced gap. The working verb keeps its original `--c-status-progress` olive and the star keeps its colour (a mockup change to `--c-fg` was reverted on the user's instruction); only the 500 weight stays. While the pointer is over a RUNNING card, the `background` control gets a dashed outline (transparent at rest, so nothing shifts), solid and stronger under the pointer.
+
+## D1546 — Queued messages are a dashed right-aligned bubble, meta first
+This reverses QueuedStrip's earlier "not transcript bubbles" stance. The queued line is the reader's own message, so it belongs in the reader's lane; the dashed outline says it is unsent. Meta reads "Queued · [⌃X] send now · edit" before the text, with "send now" on the first row only; narrow containers wrap the meta under the bubble.
+
+## D1547 — Background tasks are a chip in the composer row
+The tray's closed line becomes a chip beside the context ring (count, names in the tooltip). Pressing it opens the existing list (with "Stop all") above the composer. One mount in ClaudeChat serves the Tasks page, the file-explorer side pane and the app-view side pane. Narrow rows show the count only.
+
+## D1548 — The context ring wears its own label
+The "N% until auto-compact" line over the box is gone. The ring shows "N% left" beside it; the full sentence moved into the ring's tooltip and aria-label.

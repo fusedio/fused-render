@@ -29,6 +29,7 @@ import type { ContextBreakdown, ContextDetail, ContextUsage, ErrorOnly } from ".
 import {
   contextBreakdownReport,
   contextHint,
+  warnLine,
   contextReport,
   contextInput,
   compactPct,
@@ -178,7 +179,8 @@ export function ContextMeter({ usage, model, runId, sessionId, fetchBreakdown }:
   if (!usage || contextInput(usage) <= 0) return null;
 
   const pct = usedPct(model, usage);
-  const hint = contextHint(model, usage);
+  const warn = warnLine(model, usage);
+  const hint = warn ? `${contextHint(model, usage)}\n${warn}` : contextHint(model, usage);
   const level = ringLevel(compactPct(model, usage));
   const { model: modelTokens, compactAt, enforced } = contextThresholds(model, usage);
   // The compaction tick, at its fraction of a full turn from 12 o'clock
@@ -206,7 +208,7 @@ export function ContextMeter({ usage, model, runId, sessionId, fetchBreakdown }:
           render={
             <button
               type="button"
-              className={level ? `c-ctxmeter ${level}` : "c-ctxmeter"}
+              className={level ? `c-ctxmeter has-label ${level}` : "c-ctxmeter has-label"}
               data-hint={`${hint}\n${CLICK_HINT}`}
               aria-label={hint}
             >
@@ -239,6 +241,7 @@ export function ContextMeter({ usage, model, runId, sessionId, fetchBreakdown }:
                   />
                 ) : null}
               </svg>
+              <span className="c-ctxmeter-label">{Math.max(0, 100 - Math.round(pct))}% left</span>
             </button>
           }
         />

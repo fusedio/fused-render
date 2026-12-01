@@ -55,7 +55,7 @@ import {
 } from "./fit";
 import { MODEL_LABELS, PERMISSION_SHORT } from "./composer-defaults";
 import { ContextMeter } from "./ContextMeter";
-import { contextInput, warnLine } from "./context-window";
+import { contextInput } from "./context-window";
 import { AgentSelect } from "./AgentSelect";
 import { EffortSelect } from "./EffortSelect";
 import { ModelSelect } from "./ModelSelect";
@@ -245,6 +245,8 @@ export function useRowFit(
 
 export interface ComposerCardProps {
   variant: "chat" | "home";
+  /** The background-tasks chip (chat variant only), seated beside the ring. */
+  tasksChip?: ReactNode;
   file: string | null;
   sessionId: string;
   controls: ComposerControls;
@@ -621,6 +623,7 @@ export function freshBox(
 
 export function ComposerCard({
   variant,
+  tasksChip,
   file,
   sessionId,
   controls,
@@ -1925,7 +1928,6 @@ export function ComposerCard({
    */
   const ctxModel = context?.model || controls.model;
   const ctxUsage = context && contextInput(context) > 0 ? context : null;
-  const ctxWarn = ctxUsage ? warnLine(ctxModel, ctxUsage) : "";
 
   // ---- DICTATION (MicButton; `@platform/lib/dictation`) ---------------------
   //
@@ -2657,7 +2659,6 @@ export function ComposerCard({
           entirely below the warning threshold — a context line that is always
           there is a context line nobody reads, which is exactly why the CLI
           shows it for the last 20k tokens only. */}
-      {ctxWarn ? <div className="c-ctxwarn">{ctxWarn}</div> : null}
       <form
         ref={formRef}
         className={collapsed ? "c-composer is-idle" : "c-composer"}
@@ -2962,6 +2963,7 @@ export function ComposerCard({
             runId={runId ?? null}
             sessionId={sessionId || null}
           />
+          {tasksChip}
           <span className="c-spacer" />
           {camera}
           {/* THE PAPERCLIP, first of the draft's own group (attach, schedule,
@@ -3140,7 +3142,9 @@ export function ComposerCard({
 
 // ---- the chat composer ----------------------------------------------------
 
-export type ComposerProps = Omit<ComposerCardProps, "variant"> & {
+export type ComposerProps = Omit<ComposerCardProps, "variant" | "tasksChip"> & {
+  /** The background-tasks chip, seated in the control row next to the ring. */
+  tasksChip?: ReactNode;
   /**
    * The live artifact strip's seat, and it is HERE because T puts it here: below
    * the composer (T:4203), so a page appearing never moves the box the user is
@@ -3153,11 +3157,11 @@ export type ComposerProps = Omit<ComposerCardProps, "variant"> & {
  *  that used to close the column ("Claude can read and edit files here…") is
  *  gone (Akshil, 2026-09-16) — with the composer opening as a pill, a line of
  *  small print under it was the tallest thing in the block. */
-export function Composer({ artStrip, ...card }: ComposerProps) {
+export function Composer({ artStrip, tasksChip, ...card }: ComposerProps) {
   return (
     <>
       <div className="c-composer-chat">
-        <ComposerCard {...card} variant="chat" />
+        <ComposerCard {...card} variant="chat" {...(tasksChip ? { tasksChip } : {})} />
       </div>
       {artStrip}
     </>

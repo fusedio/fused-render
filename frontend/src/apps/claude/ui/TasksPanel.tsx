@@ -277,7 +277,8 @@ export function TasksPanel({ tasks, runId, sessionId = null, open, onToggle, par
       return next;
     });
 
-  if (!open && !headline.title) return null;
+  // Closed: the composer's chip (TasksChip) is the control; only the list lives here.
+  if (!open) return null;
   const rows = sortTasks(tasks).filter((t) => isActive(t.status));
   const stoppable = runId ? rows.filter((t) => isLive(t.status)) : [];
   const headElapsed = headline.one ? elapsedLabel(headline.one, nowMs) : "";
@@ -414,3 +415,26 @@ export function TasksPanel({ tasks, runId, sessionId = null, open, onToggle, par
 }
 
 export default TasksPanel;
+
+/** The composer-row chip: how many tasks run in the background, their names in
+ *  the tooltip, a press opens/closes the list (TasksPanel) above the composer. */
+export function TasksChip({ tasks, open, onToggle }: { tasks: readonly TaskRecord[]; open: boolean; onToggle: () => void }) {
+  const active = tasks.filter((t) => isActive(t.status));
+  if (!active.length) return null;
+  const names = active.map((t) => t.description || kindLabel(t.kind)).join("\n");
+  const label = `${active.length} running in background`;
+  return (
+    <button
+      type="button"
+      className="c-taskschip"
+      data-hint={names}
+      title={names}
+      aria-label={`${label}: ${names.replace(/\n/g, ", ")}`}
+      aria-expanded={open}
+      onClick={onToggle}
+    >
+      <span className="c-taskschip-count">{active.length}</span>
+      <span className="c-taskschip-word">running in background</span>
+    </button>
+  );
+}

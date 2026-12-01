@@ -189,7 +189,7 @@ import { shortTaskId } from "@shell/tasks-lib";
 import { AgentMark } from "@platform/ui/AgentMark";
 import { queueCaption } from "@platform/lib/queue";
 import { hasWhereTag, ownPlace, railScope } from "@shell/claude-rail/claude-rail-lib";
-import { AgentPeekContext, AllowDeniedContext, TasksContext, TasksPanel, tasksPanelScope, useTasksOpen } from "./ui";
+import { AgentPeekContext, AllowDeniedContext, TasksChip, TasksContext, TasksPanel, tasksPanelScope, useTasksOpen } from "./ui";
 import { FilePreviewProvider } from "./ui/filePreview";
 import { DockRow } from "./ui/DockRow";
 import { QueuedStrip } from "./ui/QueuedStrip";
@@ -6850,6 +6850,9 @@ function ChatBody(props: ChatBodyProps) {
               >
                 <Composer
                   {...card}
+                  {...(agentCaps.bg_tasks && stripTasks.length
+                    ? { tasksChip: <TasksChip tasks={stripTasks} open={tasksOpen} onToggle={toggleTasksPanel} /> }
+                    : {})}
                   artStrip={agentCaps.artifacts ? <ArtStrip items={art.items} /> : null}
                 />
               </ComposerGate>
