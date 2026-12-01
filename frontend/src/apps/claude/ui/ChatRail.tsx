@@ -73,7 +73,7 @@ export const ChatRail = memo(function ChatRail({ turns, port }: ChatRailProps) {
       if (turnVisible(tops[i]!, tops[i + 1], visStart, visEnd)) lit.add(markIndexFor(i, tops.length, marks));
     }
     tickRefs.current.forEach((t, m) => {
-      if (!t) return;
+      if (!t || !t.dataset) return;
       const v = lit.has(m) ? "true" : "false";
       if (t.dataset.inView !== v) t.dataset.inView = v;
     });
