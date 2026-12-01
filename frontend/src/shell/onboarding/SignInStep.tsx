@@ -52,8 +52,8 @@ import {
   useWorkbenchSignIn,
 } from "@shell/settings/accounts";
 
+import { ContinueButton, StepFrame } from "./frame";
 import { reportStage } from "./progress";
-import { StepHeader } from "./StepHeader";
 
 type SignIn = ReturnType<typeof useWorkbenchSignIn>;
 
@@ -181,7 +181,7 @@ function AccountBlock({
   );
 }
 
-export function SignInStep({ eyebrow, onWork }: { eyebrow: ReactNode; onWork: (busy: boolean) => void }) {
+export function SignInStep() {
   const { status, error: loadError } = useWorkbenchShared();
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -211,8 +211,8 @@ export function SignInStep({ eyebrow, onWork }: { eyebrow: ReactNode; onWork: (b
       envs: [main.signedIn ? (pinned ? "pinned" : "prod") : null, companySigned ? "custom" : null].filter(Boolean),
     });
   }, [known, anySigned, main.signedIn, companySigned, pinned]);
-  // The Sign in button owns the yellow until someone is signed in.
-  useEffect(() => onWork(known && !anySigned), [onWork, known, anySigned]);
+  // The Sign in button owns the lime until someone is signed in.
+  const ownWork = known && !anySigned;
 
   // SIGNING IN TO AN ENVIRONMENT TURNS IT ON. Only Fused hosted is on by
   // default (fusedcli `_enabled_envs_from`), and the last step lists canvases
@@ -267,12 +267,11 @@ export function SignInStep({ eyebrow, onWork }: { eyebrow: ReactNode; onWork: (b
   const companyHost = status && configured ? hostOf(status.envs.custom.base_url) : "";
 
   return (
-    <div className="flex flex-col gap-6">
-      <StepHeader
-        eyebrow={eyebrow}
-        title="Sign in to Fused"
-        lead="Your canvases live in your Fused account. Sign in once and they show up here, ready to open."
-      />
+    <StepFrame
+      title="Sign in to Fused"
+      lead="Your canvases live in your Fused account. Sign in once and they show up here, ready to open."
+      video="canvases"
+    >
 
       {(error || loadError) && <ErrorBanner>{error || loadError}</ErrorBanner>}
 
@@ -367,7 +366,8 @@ export function SignInStep({ eyebrow, onWork }: { eyebrow: ReactNode; onWork: (b
           onSaved={() => void onConfigSaved()}
         />
       )}
-    </div>
+      <ContinueButton quiet={ownWork} />
+    </StepFrame>
   );
 }
 

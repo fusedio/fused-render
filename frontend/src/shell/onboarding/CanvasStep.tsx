@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 // Workbench track, last step — open a first canvas. The track's "First app":
 // the user's OWN canvases, newest first, and one click that clones the pick
 // to ~/Fused/canvas, arms its sync and lands in the editor. Like the
@@ -40,9 +39,9 @@ import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { cn } from "@platform/lib/utils";
 import { useWorkbenchShared } from "@shell/settings/accounts";
 
+import { StepFrame, TextLink, useWizard } from "./frame";
 import { reportStage } from "./progress";
 import { listableEnvs } from "./SignInStep";
-import { StepHeader } from "./StepHeader";
 
 /** sync/start before opening. Another process owning the clone (409 `owned`)
  *  is not a reason to stay here: the workspace shows who owns it. */
@@ -83,16 +82,10 @@ function Thumb({ name, url }: { name: string; url: string | null }) {
   );
 }
 
-export function CanvasStep({
-  eyebrow,
-  onWork,
-  onGoSignIn,
-}: {
-  eyebrow: ReactNode;
-  onWork: (busy: boolean) => void;
-  /** Back to the Sign in step — the only fix for "nobody is signed in". */
-  onGoSignIn: () => void;
-}) {
+export function CanvasStep() {
+  const { goTo, finish } = useWizard();
+  // Back to the Sign in step — the only fix for "nobody is signed in".
+  const onGoSignIn = () => goTo("signin");
   const { status, error: statusError } = useWorkbenchShared();
   const home = useHome();
   // The environments with a sign-in behind them, in order; null = not known
@@ -172,9 +165,6 @@ export function CanvasStep({
     };
   }, [env]);
 
-  // The step's own buttons are the work; Finish stays the quiet one.
-  useEffect(() => onWork(true), [onWork]);
-
   const open = async (name: string, make: boolean, cloned: boolean) => {
     if (!env) return;
     if (make) await createCanvas(env, name);
@@ -232,13 +222,15 @@ export function CanvasStep({
   const signedOut = signedEnvs !== null && signedEnvs.length === 0;
 
   return (
-    <div className="flex flex-col gap-6">
-      <StepHeader
-        eyebrow={eyebrow}
-        title="Open your first canvas"
-        lead="Pick one to open. It opens in the editor here, with Claude Code beside it, and what you change is saved back to the same canvas."
-      />
-
+    <StepFrame
+      title="Open your first canvas"
+      lead="Pick one to open. It opens in the editor here, with Claude Code beside it, and what you change is saved back to the same canvas."
+      video="canvas"
+      // The last step: the wizard's Enter would be "finish", and finishing
+      // here without opening anything must be a deliberate click.
+      keys={[{ key: "esc", label: "skip" }]}
+      onEnter={null}
+    >
       {(error || statusError) && <ErrorBanner>{error || statusError}</ErrorBanner>}
 
       {signedEnvs && signedEnvs.length > 1 && (
@@ -352,6 +344,7 @@ export function CanvasStep({
           onClose={() => setCreating(false)}
         />
       )}
-    </div>
+      <TextLink onClick={() => finish("complete")}>Finish without a canvas</TextLink>
+    </StepFrame>
   );
 }

@@ -1,8 +1,8 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 // The Updates step — an email for the Fused newsletter (new apps, what we
 // ship next). OPTIONAL and NOT A STAGE: it never enters the progress meter
-// (progress.ts counts STAGE_IDS only), Next walks past it like any step, and
-// the pill shows a tick once someone has subscribed.
+// (progress.ts counts STAGE_IDS only) and Continue walks past it like any
+// step. Solo frame: there is no product to show beside an email field.
 //
 // The server owns the send (shell/onboarding.py `_forward_newsletter`, where
 // the provider URL plugs in) and the record (`newsletter` in the snapshot),
@@ -15,19 +15,13 @@ import { displayName } from "@platform/lib/flavor";
 import { Button } from "@platform/shadcn/ui/button";
 import { Input } from "@platform/shadcn/ui/input";
 
+import { ContinueButton, StepFrame } from "./frame";
 import { setProgress, useOnboardingState } from "./progress";
-import { StepHeader } from "./StepHeader";
 
 // Same loose shape the server checks (onboarding.py _EMAIL_RE).
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
-export function NewsletterStep({
-  eyebrow,
-  onWork,
-}: {
-  eyebrow: ReactNode;
-  onWork: (busy: boolean) => void;
-}) {
+export function NewsletterStep() {
   const subscribed = useOnboardingState()?.newsletter ?? null;
   const done = subscribed?.subscribed_at != null;
 
@@ -52,8 +46,8 @@ export function NewsletterStep({
   }, []);
 
   const valid = EMAIL_RE.test(email.trim());
-  // One yellow button: Subscribe owns it while there is an address to send.
-  useEffect(() => onWork(valid && !done), [onWork, valid, done]);
+  // One lime button: Subscribe owns it while there is an address to send.
+  const ownWork = valid && !done;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -68,12 +62,10 @@ export function NewsletterStep({
   };
 
   return (
-    <div className="flex flex-col gap-6">
-      <StepHeader
-        eyebrow={eyebrow}
-        title="Get new apps as we build them"
-        lead={`We keep shipping new ${displayName()} apps and features. Leave your email and we'll send the occasional update — no spam, unsubscribe anytime. This step is optional.`}
-      />
+    <StepFrame
+      title="Get new apps as we build them"
+      lead={`We keep shipping new ${displayName()} apps and features. Leave your email and we'll send the occasional update — no spam, unsubscribe anytime. This step is optional.`}
+    >
 
       <div className="flex flex-col gap-4 rounded-xl border border-border bg-card p-5">
         <div className="flex items-center gap-3">
@@ -127,8 +119,9 @@ export function NewsletterStep({
 
       <p className="m-0 flex items-center gap-2 text-xs text-muted-foreground">
         <Sparkles className="size-3.5 shrink-0" />
-        {done ? "You're all set. Press Next to continue." : "Not now? Press Next to skip — nothing is sent."}
+        {done ? "You're all set. Press Continue." : "Not now? Press Continue to skip — nothing is sent."}
       </p>
-    </div>
+      <ContinueButton quiet={ownWork} />
+    </StepFrame>
   );
 }

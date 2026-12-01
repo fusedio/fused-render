@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 // Step 1 — the pitch and the fork in one screen. It replaced About (one hero
 // and one sentence for everybody) when the wizard became two: someone who
 // installed this to run apps and AI on their own machine, and someone who
@@ -11,23 +10,13 @@ import type { ReactNode } from "react";
 // the machine, and the user's click is the only input. The wizard owns the
 // pick and writes it when this step is left.
 //
-// The hero video is the old About step's, and it shows local apps, so it
-// plays inside the local card. It streams from the download page's origin
-// rather than riding in the wheel (3.9 MB); a failed load hides the frame —
-// an offline first run gets the words alone.
-import { useState } from "react";
-
+// The frame's clip follows the pick: the composer for "On this machine", a
+// canvas in the editor for Workbench (a new clip plays from the top).
 import { displayName } from "@platform/lib/flavor";
 import { cn } from "@platform/lib/utils";
 
+import { ContinueButton, KEYS, StepFrame } from "./frame";
 import type { Track } from "./progress";
-import { StepHeader } from "./StepHeader";
-
-// Versioned filename: the asset ships with a one-day browser cache and
-// CloudFront ignores query strings, so a new cut has to ship under a new name
-// or an app that already played the old one keeps showing it. Rename here AND
-// in scripts/download_page/index.html together.
-const HERO_VIDEO = "https://render.fused.io/assets/showcase/hero-v3.mp4";
 
 const CARDS: { track: Track; title: string; pitch: string; points: string[]; ends: string }[] = [
   {
@@ -76,28 +65,24 @@ function CanvasSketch() {
 }
 
 export function StartStep({
-  eyebrow,
   pick,
   onPick,
   stepCounts,
 }: {
-  eyebrow: ReactNode;
   pick: Track;
   onPick: (track: Track) => void;
   /** How many steps each track has ON THIS MACHINE (no Disk Access off
    *  macOS, no Models where no engine runs) — the card's footer. */
   stepCounts: Record<Track, number>;
 }) {
-  const [videoOk, setVideoOk] = useState(true);
   return (
-    <div className="flex flex-col gap-6">
-      <StepHeader
-        eyebrow={eyebrow}
-        title={`How will you use ${displayName()}?`}
-        lead="Pick where to start. You can use both; this only decides what setup walks you through."
-      />
-
-      <div role="radiogroup" aria-label="How you will use the app" className="grid items-stretch gap-4 sm:grid-cols-2">
+    <StepFrame
+      title={`How will you use ${displayName()}?`}
+      lead="Pick where to start. You can use both; this only decides what setup walks you through."
+      video={pick === "local" ? "compose" : "canvas"}
+      keys={KEYS.pick}
+    >
+      <div role="radiogroup" aria-label="How you will use the app" className="grid items-stretch gap-4">
         {CARDS.map((c) => {
           const selected = pick === c.track;
           return (
@@ -126,21 +111,6 @@ export function StartStep({
                   {selected && <span className="size-2 rounded-full bg-[var(--accent)]" />}
                 </span>
               </span>
-              {c.track === "local" && videoOk && (
-                <span className="block overflow-hidden rounded-lg border border-border bg-muted">
-                  <video
-                    src={HERO_VIDEO}
-                    autoPlay
-                    muted
-                    loop
-                    playsInline
-                    preload="metadata"
-                    aria-label={`${displayName()} in use`}
-                    className="block aspect-video w-full object-cover"
-                    onError={() => setVideoOk(false)}
-                  />
-                </span>
-              )}
               {c.track === "workbench" && (
                 <span className="block overflow-hidden rounded-lg border border-border bg-muted">
                   <CanvasSketch />
@@ -164,6 +134,7 @@ export function StartStep({
           );
         })}
       </div>
-    </div>
+      <ContinueButton />
+    </StepFrame>
   );
 }

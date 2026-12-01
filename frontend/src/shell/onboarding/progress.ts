@@ -3,12 +3,15 @@
 // steps themselves, which are the writers.
 //
 // THE MODEL. Every setup STAGE has a status the step that hosts it decides for
-// itself (one step may host several — Tools has claude, git and chrome), from the facts it already checks to draw its own rows:
+// itself (one step may host several — Tools has git and chrome), from the facts it already checks to draw its own rows:
 //
 //   stage    pending                partial                      complete
 //   about    not yet opened         —                            opened once
-//   claude   not installed/unknown  runs, but outdated/signed    installed, new
-//                                   out/unknown                  enough, signed in
+//   agent    default agent not      runs, but outdated/signed    the default agent is
+//            installed / unknown    out/unknown                  installed, new enough,
+//                                                                signed in
+//   claude   LEGACY — the stage `agent` replaced. Older builds stored it, so
+//            it stays a valid id; no track counts it (server STEPS)
 //   git      no usable git          —                            a real git on disk
 //                                                                (Tools, Xcode, brew)
 //   chrome   no Chrome found        —                            a Chrome (or Chromium,
@@ -40,20 +43,20 @@
 // free-form `meta` note for reference, and read back from `config.onboarding`
 // like the flags. Server-side, not localStorage: every port is a new origin
 // (the server module's docstring). The server OVERRULES the stored status for
-// the stages it can see cheaply (FDA, Chrome, first app, Claude from its health cache),
-// so a grant made from the Home strip moves the meter too.
+// the stages it can see cheaply (FDA, Chrome, git, first app, models, the
+// default agent from its health cache), so a grant made from the Home strip
+// moves the meter too.
 //
 // THE PERCENTAGE: over the stages that count (not `n/a`, not OPTIONAL),
 // complete is 1, partial is ½, pending is 0, rounded. A stage nobody has
 // written yet is pending — a fresh install starts at 0%.
 //
-// OPTIONAL STAGES. The Claude Code step is optional: the explorer, previews
-// and local models all work without it, and the step itself says "you can
-// finish this later". So it is a wizard step with a status (its pill still
-// reads it), but it is NOT in the meter — not in the denominator, not where a
-// click on the meter lands — and no Home/Apps card nags about it (the
-// ClaudeHealthStrip is no longer mounted). Otherwise a user who never wants
-// the CLI sits at 80% forever over a step they were told was optional.
+// OPTIONAL STAGES. A stage that is a wizard step with a status but NOT in the
+// meter — not in the denominator, not where a click on the meter lands. Only
+// the legacy `claude` is listed, from when the Claude Code step was optional;
+// it is in no track now, so the list changes nothing today. `agent` is NOT
+// optional, on either track: a coding agent is what each track's last step
+// (a first app, a first canvas) runs on, so it counts in the meter.
 //
 // Why a store and not the boot config: `config` is fetched ONCE (main.tsx),
 // and the sidebar is unmounted while the wizard is up — so the row would come
@@ -78,8 +81,9 @@ import { ONBOARDING_PATH } from "./state";
 export type StageStatus = OnboardingStageStatus;
 export type Stages = Record<string, OnboardingStage>;
 
-/** The stage ids — the server's closed set (STEPS). */
-export const STAGE_IDS = ["about", "claude", "git", "chrome", "fda", "models", "app", "signin", "canvas"] as const;
+/** The stage ids — the server's closed set (STEPS). `claude` is legacy
+ *  (header table): still a valid id, in no track. */
+export const STAGE_IDS = ["about", "agent", "claude", "git", "chrome", "fda", "models", "app", "signin", "canvas"] as const;
 export type StageId = (typeof STAGE_IDS)[number];
 
 export type Track = OnboardingTrack;
@@ -87,8 +91,8 @@ export type Track = OnboardingTrack;
 /** Each track's stages, in wizard order (server TRACK_STAGES — the reasons
  *  for what Workbench leaves out are there). `about` is the Start screen. */
 export const TRACK_STAGES: Record<Track, readonly StageId[]> = {
-  local: ["about", "claude", "git", "chrome", "fda", "models", "app"],
-  workbench: ["about", "signin", "claude", "canvas"],
+  local: ["about", "agent", "git", "chrome", "fda", "models", "app"],
+  workbench: ["about", "signin", "agent", "canvas"],
 };
 
 /** The track a state is on, or null while the Start screen is unanswered. A
@@ -106,8 +110,8 @@ export function stageIdsFor(track: Track | null): readonly StageId[] {
 }
 
 /** Stages that are wizard steps but NOT setup work (header: OPTIONAL
- *  STAGES). They keep their status for the wizard's pills, and leave the
- *  meter and the "first thing still to do" alone. */
+ *  STAGES). They keep their status, and leave the meter and the "first
+ *  thing still to do" alone. Legacy only: `claude` is in no track. */
 export const OPTIONAL_STAGES: readonly StageId[] = ["claude"];
 
 export function isOptionalStage(id: string): boolean {

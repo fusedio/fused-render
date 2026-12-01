@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 // Step 5 — Full Disk Access (macOS).
 //
 // This deliberately REVERSES FdaStrip's "not at launch" rule (FdaStrip.tsx):
@@ -29,18 +28,10 @@ import { fdaCopy, relaunchHref, pokeFda, seedFda, useFda } from "@platform/lib/f
 import { bundleName } from "@platform/lib/flavor";
 import { Button } from "@platform/shadcn/ui/button";
 
+import { ContinueButton, StepFrame } from "./frame";
 import { reportStage } from "./progress";
-import { StepHeader } from "./StepHeader";
 
-export function FdaStep({
-  config,
-  eyebrow,
-  onWork,
-}: {
-  config: Config;
-  eyebrow: ReactNode;
-  onWork: (busy: boolean) => void;
-}) {
+export function FdaStep({ config }: { config: Config }) {
   // The wizard already holds a config: seed so the first paint is right,
   // then the shared store takes over.
   useEffect(() => seedFda(config.fda), [config.fda]);
@@ -54,9 +45,9 @@ export function FdaStep({
   const offered = fda != null;
   const granted = fda?.granted === true;
   const pending = fda?.pending_relaunch === true;
-  // Open Settings / Relaunch is the yellow button until the grant is in;
-  // then Next takes the colour. A dev server (nothing offered) has no button.
-  useEffect(() => onWork(offered && !granted), [onWork, offered, granted]);
+  // Open Settings / Relaunch is the lime button until the grant is in; then
+  // Continue takes the colour. A dev server (nothing offered) has no button.
+  const ownWork = offered && !granted;
   // THE STAGE (progress.ts): granted = complete; granted-but-relaunch-pending
   // = partial; otherwise pending — including a dev server, where nothing is
   // offered but this IS a Mac with the pane. The server overrules this from
@@ -79,12 +70,11 @@ export function FdaStep({
   };
 
   return (
-    <div className="flex flex-col gap-6">
-      <StepHeader
-        eyebrow={eyebrow}
-        title={`Let ${bundleName()} read your files`}
-        lead={`macOS asks separately for Desktop, Documents, Downloads, external drives and network volumes — and if a prompt fires while the app is in the background, it is silently denied. Full Disk Access, granted once in System Settings, covers all of them, survives upgrades, and is what lets ${bundleName()} read your files.`}
-      />
+    <StepFrame
+      title={`Let ${bundleName()} read your files`}
+      video="home"
+      lead={`macOS asks separately for Desktop, Documents, Downloads, external drives and network volumes — and if a prompt fires while the app is in the background, it is silently denied. Full Disk Access, granted once in System Settings, covers all of them, survives upgrades, and is what lets ${bundleName()} read your files.`}
+    >
 
       <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-4">
         {[
@@ -186,6 +176,7 @@ export function FdaStep({
       <p className="text-xs text-muted-foreground">
         You can do this later. If macOS ever refuses a file, the Home page shows a reminder with this same button, and file search offers it whenever it has no index to answer from.
       </p>
-    </div>
+      <ContinueButton quiet={ownWork} />
+    </StepFrame>
   );
 }

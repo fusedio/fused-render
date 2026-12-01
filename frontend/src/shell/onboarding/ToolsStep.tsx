@@ -1,25 +1,16 @@
 import { useEffect, useState, type ReactNode } from "react";
-// Step 2 — Tools. ONE CHECKLIST for the three things the app needs installed
-// — Claude Code, git, Google Chrome — where there used to be a step each
-// (ClaudeStep, GitStep, ChromeStep; the wizard was eight steps long and the
-// owner asked for fewer). Three STAGES still (progress.ts: `claude`, `git`,
-// `chrome` — the server's closed set, its `_observe` overruling git/chrome on
-// every read, Home/Apps cards reading them one by one), one STEP: the
-// wizard's pill combines them (OnboardingWizard toolsStatus) and `?step=`
-// takes any of the three ids as an alias.
+// Tools, local track only. ONE CHECKLIST for the two things the app needs
+// installed besides an agent — git and Google Chrome — where there used to be
+// a step each. Claude Code was this checklist's first group until the Agent
+// step (AgentStep) took it over with every other agent. Two STAGES (progress.ts:
+// `git`, `chrome` — the server's own to observe, its `_observe` overruling
+// them on every read, Home/Apps cards reading them one by one), one STEP:
+// `?step=` takes either id as an alias.
 //
 // Rows, each done (struck through, green check), open (amber dot, its button
 // attached) or unknown (muted dash — never a gate; flow's wizard blocked Next
 // on an unknown and had a state with no way through):
 //
-//   Claude Code  installed · version · signed in · PATH (optional)
-//                Checklist, not the strip: the strip renders only what is
-//                wrong, a setup step exists to say "installed ✓, signed in ✓".
-//                Open rows get the strip's own IssueRow — same buttons, same
-//                endpoints, same polls (lib/claude-setup). Not labelled
-//                optional (owner, 2026-10-14) — only its PATH row is; the
-//                STAGE stays out of the sidebar meter (progress
-//                OPTIONAL_STAGES) but counts in this step's pill.
 //   Git          macOS only, Render only. Every Mac ships /usr/bin/git, but
 //                without the developer tools it is an xcode-select SHIM that
 //                pops Apple's dialog when run, so the server (shell/git_tools)
@@ -35,39 +26,25 @@ import { useEffect, useState, type ReactNode } from "react";
 //                has no API to install a browser: a download link is the
 //                whole affordance.
 //
-// Git and Chrome are the server's to observe, so this step WRITES only the
-// Claude stage; the other two it reads, fresh on arrival and whenever the
-// window comes back from an installer (focus — visibilitychange alone does
-// not fire when a native window merely regains focus). One Check again
-// re-runs the Claude probe and the server read together.
+// Both are the server's to observe, so this step WRITES no stage; it reads
+// them, fresh on arrival and whenever the window comes back from an installer
+// (focus — visibilitychange alone does not fire when a native window merely
+// regains focus).
 import { toolsLead } from "./tools-lead";
 import { Check, Circle, Copy, Download, Minus, RefreshCw } from "lucide-react";
 
 import { installGit, type ClaudeHealth, type GitInstallResult } from "@platform/lib/api";
-import { claudeIssues, type ClaudeIssue } from "@platform/lib/claude-health";
-import type { ClaudeSetup } from "@platform/lib/claude-setup";
 import { displayName } from "@platform/lib/flavor";
 import { Button } from "@platform/shadcn/ui/button";
-import { Skeleton } from "@platform/shadcn/ui/skeleton";
-import { IssueRow } from "@platform/ui/ClaudeHealthStrip";
 
-import { refreshProgress, reportStage, type Stages, type StageStatus } from "./progress";
-import { StepHeader } from "./StepHeader";
+import { ContinueButton, StepFrame } from "./frame";
+import { refreshProgress, type Stages } from "./progress";
 
 type RowState = "done" | "open" | "unknown";
 
-interface ClaudeRow {
-  id: "installed" | "version" | "signed-in" | "path";
-  label: string;
-  hint: string;
-  optional?: boolean;
-  state: RowState;
-  /** Which strip issues belong to this row — the first present one renders. */
-  issueIds: ClaudeIssue["id"][];
-}
-
-// WHO is signed in, when the CLI said. "as <email> · <org> (<plan>)" for a
-// claude.ai login, "Using an API key" for a key, the generic line otherwise —
+// Preferences' agent rows (settings/ai.tsx) read this; it was the Claude
+// group's signed-in line here. WHO is signed in, when the CLI said: "as
+// <email> · <org> (<plan>)" for a claude.ai login, "Using an API key" for a key, the generic line otherwise —
 // so the green check names the account it is vouching for.
 export function signedInHint(h: ClaudeHealth): string {
   const a = h.account;
@@ -79,42 +56,6 @@ export function signedInHint(h: ClaudeHealth): string {
   }
   if (a.method === "oauthToken") return "Using an OAuth token from the environment.";
   return a.method ? `Signed in via ${a.method}.` : "Signed in.";
-}
-
-function claudeRows(h: ClaudeHealth): ClaudeRow[] {
-  const runnable = h.found && !h.broken;
-  return [
-    {
-      id: "installed",
-      label: "Claude Code installed",
-      hint: "The `claude` command-line tool, from Anthropic. It is what the composer, the Tasks page and every fused.ai call go through.",
-      state: runnable ? "done" : "open",
-      issueIds: ["missing", "unusable-override", "broken"],
-    },
-    {
-      id: "version",
-      label: `Version ${h.min_version} or newer`,
-      hint: h.version ? `Found ${h.version}.` : "Could not read the version.",
-      state: !runnable ? "open" : h.version == null ? "unknown" : h.outdated ? "open" : "done",
-      issueIds: ["outdated"],
-    },
-    {
-      id: "signed-in",
-      label: "Signed in",
-      hint: signedInHint(h),
-      state: !runnable ? "open" : h.signed_in === true ? "done" : h.signed_in === false ? "open" : "unknown",
-      issueIds: ["signed-out"],
-    },
-    {
-      id: "path",
-      label: "Available in your terminal",
-      hint: "Optional. The app works either way; this is for typing `claude` yourself.",
-      optional: true,
-      // `null` is "could not tell" (an override) — never a green check.
-      state: !runnable ? "open" : h.on_shell_path === false ? "open" : h.on_shell_path === true ? "done" : "unknown",
-      issueIds: ["not-on-path"],
-    },
-  ];
 }
 
 // Mirrors shell/git_tools.BREW_COMMAND. A line to copy, never run here.
@@ -199,9 +140,8 @@ export function Row({
   );
 }
 
-// A small uppercase label between groups of rows: "Claude Code", "Git",
-// "Chrome" — where a group says what it is for. No "optional" on Claude
-// Code (owner: it is not; only its PATH row is). Rows draw their own
+// A small uppercase label between groups of rows: "Git", "Chrome" — where a
+// group says what it is for. Rows draw their own
 // top border (not `divide-y` on the list) so a label sits flush over its
 // first row with no hairline between; the label's own top border parts it
 // from the group above, except the first.
@@ -218,62 +158,10 @@ function Group({ label, optional }: { label: string; optional?: boolean }) {
   );
 }
 
-// `setup` is the wizard's single machine (OnboardingWizard owns it, so a
-// sign-in done here is what the First-app step reads). `stages` carries the
-// server-observed git and chrome records. `showGit` is the wizard's call
-// (macOS, Render) — off a Mac the row is simply not there, and the server
-// counts the stage `n/a`.
-//
-// `claudeOnly` is the Workbench track's version of this step (progress.ts
-// TRACK_STAGES): the Claude Code group alone, under its own title. Git and
-// Chrome are not on that track — canvas sync never calls git and only bots
-// drive Chrome — so their rows, their work and their words are all left out.
-export function ToolsStep({
-  setup,
-  stages,
-  showGit: showGitRow,
-  claudeOnly = false,
-  eyebrow,
-  onWork,
-}: {
-  setup: ClaudeSetup;
-  stages: Stages | undefined;
-  showGit: boolean;
-  claudeOnly?: boolean;
-  eyebrow: ReactNode;
-  onWork: (busy: boolean) => void;
-}) {
-  const showGit = showGitRow && !claudeOnly;
-  // ---- Claude Code ------------------------------------------------------
-  const { health, loaded, busy, load } = setup;
-  const issues = claudeIssues(health);
-  const rows = health ? claudeRows(health) : null;
-  // OPTIONAL ROWS ARE NOT WORK. PATH is a convenience — the app is finished
-  // with Claude Code without it — so "done" here means every REQUIRED row is
-  // done, whatever the optional one says.
-  const required = rows?.filter((r) => !r.optional);
-  const claudeDone = required?.every((r) => r.state === "done");
-  // Only a REQUIRED row can claim the yellow button — the optional row's
-  // button is quiet (lib/claude-health `optional`).
-  const claudeActionable =
-    required?.some((r) => r.state === "open" && issues.some((i) => r.issueIds.includes(i.id))) === true;
-  // THE STAGE (progress.ts): complete when every required row is done;
-  // partial when the CLI runs but a required row is open or unknown (an
-  // unknown is never a green check); pending when it does not run at all.
-  // Nothing until health has answered.
-  const runnable = health ? health.found && !health.broken : false;
-  const claudeStage: StageStatus | null = !health ? null : claudeDone ? "complete" : runnable ? "partial" : "pending";
-  useEffect(() => {
-    if (!health || !claudeStage) return;
-    reportStage("claude", claudeStage, {
-      version: health.version,
-      outdated: health.outdated,
-      signed_in: health.signed_in,
-      account: health.account?.email ?? health.account?.method ?? null,
-      on_shell_path: health.on_shell_path,
-    });
-  }, [claudeStage, health]);
-
+// `stages` carries the server-observed git and chrome records. `showGit` is
+// the wizard's call (macOS, Render) — off a Mac the row is simply not there,
+// and the server counts the stage `n/a`.
+export function ToolsStep({ stages, showGit }: { stages: Stages | undefined; showGit: boolean }) {
   // ---- Git ----------------------------------------------------------------
   const git = stages?.git;
   const gitFound = git?.status === "complete";
@@ -316,15 +204,14 @@ export function ToolsStep({
   // cheap.)
   // Windows runs no bots, so the server answers `n/a` and the group has nothing
   // to say; any other answer (or none yet) keeps it.
-  const chromeApplies = !claudeOnly && chrome?.status !== "n/a";
+  const chromeApplies = chrome?.status !== "n/a";
   const chromeNeeded = chrome?.status === "pending";
 
   // ---- The step -----------------------------------------------------------
-  // Tell the wizard whether this step still has a button of its own to
-  // press: while it does, Next is not the yellow one.
+  // While a row still has a button of its own to press, Continue is not the
+  // lime one.
   const gitWork = showGit && !gitFound;
   const chromeWork = chromeApplies && chromeNeeded && !chromeFound;
-  useEffect(() => onWork(claudeActionable || gitWork || chromeWork), [onWork, claudeActionable, gitWork, chromeWork]);
 
   // Fresh on arrival, and again whenever the window comes back from an
   // installer (Apple's, Chrome's) or the browser the download link opened.
@@ -337,35 +224,25 @@ export function ToolsStep({
   const [checking, setChecking] = useState(false);
   const checkAll = () => {
     setChecking(true);
-    Promise.all([load(true), refreshProgress()]).finally(() => setChecking(false));
+    refreshProgress().finally(() => setChecking(false));
   };
-  const working = checking || busy;
+  const working = checking;
 
   // The status line names only the rows this machine HAS and the server has
   // ANSWERED for (bugbot: "Git and Chrome are in place" before the chrome
   // record arrived was a false all-clear).
   const otherRows = [showGit && gitFound ? "Git" : null, chromeApplies && chromeFound ? "Chrome" : null].filter(Boolean);
   const othersPending = (showGit && !git) || (chromeApplies && !chrome);
-  const status = !loaded
-    ? "Checking this machine…"
-    : gitWork || chromeWork
+  const status =
+    gitWork || chromeWork
       ? "Something still needs installing — the open rows have buttons."
-      : claudeActionable
-        ? `${otherRows.length ? `${otherRows.join(" and ")} ${otherRows.length > 1 ? "are" : "is"} in place. ` : ""}Claude Code still needs doing — its open rows have buttons.`
-        : claudeDone && !othersPending
-          ? "Everything is in place."
-          : "Nothing here will block you — carry on.";
-  const lead = claudeOnly
-    ? `${displayName()} hands your canvas to Claude Code: it reads every UDF, edits them as files and runs them. Nothing here blocks you, and you can finish any of it later.`
-    : toolsLead({ showGit, chromeApplies, appName: displayName() });
+      : !othersPending && otherRows.length > 0
+        ? "Everything is in place."
+        : "Nothing here will block you — carry on.";
+  const lead = toolsLead({ showGit, chromeApplies, appName: displayName() });
 
   return (
-    <div className="flex flex-col gap-6">
-      <StepHeader
-        eyebrow={eyebrow}
-        title={claudeOnly ? "Connect Claude Code" : "Install the tools"}
-        lead={lead}
-      />
+    <StepFrame title="Install the tools" lead={lead} video="community">
 
       <div className="flex items-center justify-between">
         <p className="text-sm text-muted-foreground" role="status">
@@ -378,38 +255,6 @@ export function ToolsStep({
       </div>
 
       <ol className="m-0 flex list-none flex-col rounded-xl border border-border bg-card p-0">
-        <Group label="Claude Code" />
-        {!rows &&
-          [0, 1, 2, 3].map((i) => (
-            <li key={i} className="flex items-center gap-3 px-4 py-3">
-              <Skeleton className="size-6 rounded-full" />
-              <Skeleton className="h-4 w-48" />
-            </li>
-          ))}
-        {rows?.map((row) => {
-          const issue = row.state === "open" ? issues.find((i) => row.issueIds.includes(i.id)) : undefined;
-          return (
-            <Row key={row.id} state={row.state} label={row.label} hint={row.hint} optional={row.optional}>
-              {issue && (
-                <ul className="claude-health-issues onboarding-issue">
-                  <IssueRow
-                    issue={issue}
-                    install={setup.install}
-                    login={setup.login}
-                    doctor={issue.id === "broken" ? setup.doctor : null}
-                    onAct={setup.act}
-                    onCancelLogin={setup.cancelLogin}
-                    onSubmitLoginCode={setup.submitLoginCode}
-                    busy={setup.acting}
-                    actionError={issue.action ? setup.actionError : null}
-                    doneNote={issue.id === "not-on-path" ? setup.linkedNote : null}
-                  />
-                </ul>
-              )}
-            </Row>
-          );
-        })}
-
         {showGit && (
           <>
             <Group label="Git" />
@@ -486,6 +331,7 @@ export function ToolsStep({
           </>
         )}
       </ol>
-    </div>
+      <ContinueButton quiet={gitWork || chromeWork} />
+    </StepFrame>
   );
 }

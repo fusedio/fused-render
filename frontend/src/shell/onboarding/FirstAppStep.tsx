@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 // Step 7 — the first app. The Home composer as-is (it names, scaffolds, starts
 // the Claude run and navigates). That path is the wizard's "complete": this is
 // the only step whose action writes anything, so an abandoned wizard leaves no
@@ -9,32 +8,36 @@ import type { ReactNode } from "react";
 // wizard completes and closes on the route change the composer causes, so a
 // composer `task_error` (folder made, Claude didn't start) stays readable in
 // place.
+//
+// Solo frame (the composer is the product), and the composer owns Enter
+// (send) and Escape (its name prompt): the wizard's keys are off here, so
+// the one way out without an app is the link under it.
 import { AlertTriangle } from "lucide-react";
 
 import { HeroComposer } from "@apps/builder/HomeHero";
 import type { ClaudeHealth } from "@platform/lib/api";
 
-import { StepHeader } from "./StepHeader";
+import { StepFrame, TextLink, useWizard } from "./frame";
 
 export function FirstAppStep({
   health,
-  eyebrow,
   onComplete,
 }: {
   health: ClaudeHealth | null;
-  eyebrow: ReactNode;
   /** The composer created a folder — real progress, flag it. */
   onComplete: () => void;
 }) {
+  const { finish } = useWizard();
   const claudeReady = health ? health.found && !health.broken && health.signed_in !== false : true;
 
   return (
-    <div className="flex flex-col gap-8">
-      <StepHeader
-        eyebrow={eyebrow}
-        title="Build your first app"
-        lead="Describe what you want. Claude Code names it, scaffolds a folder under ~/Fused/local and starts building — you land on the app with the session streaming beside it."
-      />
+    <StepFrame
+      title="Build your first app"
+      lead="Describe what you want. Claude Code names it, scaffolds a folder under ~/Fused/local and starts building — you land on the app with the session streaming beside it."
+      keys={[{ key: "⏎", label: "build" }]}
+      onEnter={null}
+      onEscape={null}
+    >
 
       {!claudeReady && (
         <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
@@ -49,6 +52,7 @@ export function FirstAppStep({
       <div className="onboarding-composer">
         <HeroComposer onCreated={onComplete} autoFocus />
       </div>
-    </div>
+      <TextLink onClick={() => finish("complete")}>Finish without an app</TextLink>
+    </StepFrame>
   );
 }

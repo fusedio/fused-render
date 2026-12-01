@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 // Step 6 — local models, and a head start on downloading them.
 //
 // The step exists because of a timing problem, not a capability one: a model
@@ -47,8 +46,8 @@ import { Checkbox } from "@platform/shadcn/ui/checkbox";
 import { Skeleton } from "@platform/shadcn/ui/skeleton";
 
 import { comfortableIds, modelPicks, selectedTotal, type ModelPick } from "./modelPicks";
+import { ContinueButton, StepFrame } from "./frame";
 import { reportStage } from "./progress";
-import { StepHeader } from "./StepHeader";
 
 /** `null` while the catalog is still answering — the wizard reads that as
  *  "unknown", not "none", and keeps the step in the list meanwhile. */
@@ -207,15 +206,7 @@ function useJobs(): { jobs: Job[]; refresh: () => void } {
   return { jobs, refresh: () => refresh.current() };
 }
 
-export function ModelsStep({
-  picks,
-  eyebrow,
-  onWork,
-}: {
-  picks: ModelPicks;
-  eyebrow: ReactNode;
-  onWork: (busy: boolean) => void;
-}) {
+export function ModelsStep({ picks }: { picks: ModelPicks }) {
   // Each of the three is React state for THIS mount and module memory across
   // mounts — the setters below write both, so a remount seeds from what the
   // last one left rather than from scratch.
@@ -289,9 +280,8 @@ export function ModelsStep({
   });
   const pending = rows.filter((r) => r.pending);
   const busyCount = rows.filter((r) => r.busy).length;
-  // Download is the yellow button while something is selected and not yet
-  // fetched; once started (or nothing to do) Next takes the colour.
-  useEffect(() => onWork(pending.length > 0), [onWork, pending.length]);
+  // Download is the lime button while something is selected and not yet
+  // fetched; once started (or nothing to do) Continue takes the colour.
   // THE STAGE (progress.ts): ANY offered model here = complete (one local
   // model is a working machine; the rest are a choice, not a chore); none here
   // but a download in flight = partial; nothing = pending. Nothing until the
@@ -373,12 +363,11 @@ export function ModelsStep({
       : `Download ${models}`;
 
   return (
-    <div className="flex flex-col gap-6">
-      <StepHeader
-        eyebrow={eyebrow}
-        title="AI models run on this machine"
-        lead="No account, no API key, no cloud: an app that generates text or images loads a model into this machine's own memory. Download the ones that fit now and they are ready when you need them — skip, and an app fetches what it needs the first time it asks."
-      />
+    <StepFrame
+      title="AI models run on this machine"
+      lead="No account, no API key, no cloud: an app that generates text or images loads a model into this machine's own memory. Download the ones that fit now and they are ready when you need them — skip, and an app fetches what it needs the first time it asks."
+      video="play"
+    >
 
       {picks === null ? (
         <div className="flex flex-col gap-3">
@@ -431,7 +420,8 @@ export function ModelsStep({
         You can add, swap or delete models any time under AI Models — including a video model,
         which is left out here because it is a far larger download than the rest put together.
       </p>
-    </div>
+      <ContinueButton quiet={pending.length > 0} />
+    </StepFrame>
   );
 }
 

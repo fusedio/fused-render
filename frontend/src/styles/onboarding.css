@@ -1,0 +1,68 @@
+/* The setup wizard's frame (shell/onboarding/frame.tsx) — only what Tailwind
+   classes cannot say cleanly. Layout lives in the components.
+
+   Every colour here is a `var()` of the wizard's own palette, which frame.tsx
+   pins as an inline style on the wizard root (WIZARD_PALETTE): the surface is
+   near-black in both themes, and a literal in this file would fail the
+   no-literals rule (tests/test_theme.py). */
+
+/* The right half: a faint lime-tinted glow from the top right corner. */
+.onboarding .ob-right {
+  background: radial-gradient(70% 80% at 85% 10%, var(--ob-glow) 0%, var(--ob-panel) 60%);
+}
+
+/* The product clip's window: wider than its half, so it bleeds off the
+   window's right edge; rounded and hairlined on the left only. */
+.onboarding .ob-window {
+  flex: none;
+  width: 112%;
+  height: min(74%, 680px);
+  border-radius: 16px 0 0 16px;
+  background: var(--ob-window);
+  box-shadow:
+    0 24px 70px rgba(var(--ob-shadow-rgb), 0.6),
+    0 0 0 1px var(--ob-window-line);
+  overflow: hidden;
+}
+
+.onboarding .ob-window video,
+.onboarding .ob-window img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: left top;
+}
+
+/* Waiting: a hairline ring with one lime arc turning on it. */
+.onboarding .ob-ring {
+  position: relative;
+  display: block;
+  flex: none;
+  border-radius: 50%;
+  border: 3px solid var(--ob-line);
+}
+
+.onboarding .ob-ring::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 3px solid transparent;
+  border-top-color: var(--accent);
+  animation: ob-spin 1.1s linear infinite;
+}
+
+@keyframes ob-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Still, not stopped half-way: reduced-motion.css collapses every animation
+   to one 0.01ms run, which would leave the arc wherever it landed. */
+@media (prefers-reduced-motion: reduce) {
+  .onboarding .ob-ring::before {
+    animation: none !important;
+  }
+}

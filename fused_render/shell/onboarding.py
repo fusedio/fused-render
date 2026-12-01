@@ -40,16 +40,24 @@ The stored status is what the wizard last SAW. For the stages the server can
 check cheaply it is overruled on every read by what is true now (`_observe`):
 Full Disk Access from fda.py's TTL-cached probe, Chrome from the bots' own
 candidate paths, git from git_tools' TTL-cached candidate walk (never the
-/usr/bin/git shim), "first app" from the workspace's local/ folder, Claude Code
-from claude_health's disk cache (never a spawn). So a grant made from the Home strip, or an app built without the
-wizard, moves the meter without the wizard being reopened.
+/usr/bin/git shim), "first app" from the workspace's local/ folder, the
+default coding agent from that agent's health disk cache (never a spawn). So a
+grant made from the Home strip, an app built without the wizard, or an agent
+signed in from Preferences moves the meter without the wizard being reopened.
+
+`agent` replaced `claude` as a stage on 2026-12-01: the app runs six coding
+agents, and what setup needs is the DEFAULT one installed and signed in, not
+Claude Code in particular. `claude` stays a valid id (records written by older
+builds still validate and are still served) but no track counts it; a stored
+`claude` complete stands in for `agent` until an `agent` record exists, so an
+upgrade's meter does not drop (`_observe`).
 
 `track` is the fifth (2026-12-01): WHICH first run this is. The wizard's first
 screen asks one question — use the app on this machine, or as the desktop
 editor for Fused Workbench — and the answer picks the steps that follow, the
 stages the meter counts and what "done" means (`TRACK_STAGES`). `local` is the
 wizard as it always was and ends on a first app; `workbench` is Sign in →
-Claude Code → First canvas and ends on a canvas open in the editor. Nothing
+Agent → First canvas and ends on a canvas open in the editor. Nothing
 is detected: the track is only ever what the user picked (`POST
 /api/onboarding/track`). A state written before the question existed reads as
 `local`, which is the wizard those users saw (`_track`).
@@ -96,18 +104,23 @@ VERSION = 2
 _KEY = "onboarding"
 
 #: The STAGE ids (frontend shell/onboarding/progress STAGE_IDS). Not quite
-#: the wizard's steps: it shows claude/git/chrome as ONE step (ToolsStep) and
-#: keeps the three stages apart underneath. A closed set: prefs.json is shared state, and an unknown id is refused
-#: rather than stored. `chrome` is a Google Chrome for bots to drive; `git`
-#: is a usable git (Community installs and Claude Code's own worktrees need
-#: one).
+#: the wizard's steps: it shows git/chrome as ONE step (Tools) and keeps the
+#: two stages apart underneath. A closed set: prefs.json is shared state, and
+#: an unknown id is refused rather than stored. `agent` is the default coding
+#: agent, installed and signed in; `chrome` is a Google Chrome for bots to
+#: drive; `git` is a usable git (Community installs and the agents' own
+#: worktrees need one).
 #:
 #: `signin` and `canvas` are the Workbench track's two own stages: a Fused
 #: sign-in on this machine, and a first canvas cloned here.
-STEPS = ("about", "claude", "git", "chrome", "fda", "models", "app", "signin", "canvas")
+#:
+#: `claude` is LEGACY: the stage `agent` replaced (module docstring). Kept so
+#: a record an older build stored still validates; no track counts it.
+STEPS = ("about", "agent", "claude", "git", "chrome", "fda", "models", "app", "signin", "canvas")
 
 #: THE TRACKS, and the stages each one's meter counts (frontend progress.ts
-#: TRACK_STAGES is the same table). `about` is the Start screen on both.
+#: TRACK_STAGES is the same table). `about` is the Start screen on both, and
+#: `agent` is on both: a coding agent is what each track's last step needs.
 #: Workbench leaves out git (canvas sync never calls it), Chrome (bots only),
 #: Disk Access (clones live under ~/Fused/canvas, which needs no grant) and
 #: Models (UDFs do not run on them): none stands between that user and a
@@ -116,8 +129,8 @@ STEPS = ("about", "claude", "git", "chrome", "fda", "models", "app", "signin", "
 #: folder), and picking the other card on the Start screen walks them.
 TRACKS = ("local", "workbench")
 TRACK_STAGES = {
-    "local": ("about", "claude", "git", "chrome", "fda", "models", "app"),
-    "workbench": ("about", "signin", "claude", "canvas"),
+    "local": ("about", "agent", "git", "chrome", "fda", "models", "app"),
+    "workbench": ("about", "signin", "agent", "canvas"),
 }
 
 #: Stage statuses. `n/a` = the machine has no such step; it is not counted.
@@ -161,7 +174,7 @@ def _read() -> dict:
 
 #: Every write is a read-modify-write of the whole prefs file, and the routes
 #: are sync `def`s FastAPI runs on a threadpool — so two stage reports landing
-#: in the same tick (the wizard's `step` and `about`, health's `claude` and
+#: in the same tick (the wizard's `step` and `about`, the agent's `agent` and
 #: `fda: n/a`) would each read the old `stages` and the loser's vanish from
 #: disk. One lock; reentrant so a route can read-then-write under it.
 _LOCK = threading.RLock()
@@ -322,32 +335,53 @@ def _observe(stages: dict, track: str | None = None) -> None:
     except Exception:  # noqa: BLE001
         log.debug("onboarding: app observe failed", exc_info=True)
 
-    # Claude Code: the health module's DISK CACHE only — a fresh measure spawns
-    # processes, and /api/config is read on every page load. No cache, no say.
+    # Agent: the DEFAULT coding agent (registry.default_id — the stored pick
+    # when it is on, else the first agent that is on), read off that agent's
+    # health DISK CACHE only (`Backend.health_cached` → `<agent>_health.
+    # cached()`, all six have one) — a fresh measure spawns processes, and
+    # /api/config is read on every page load. No cache, no say: the stored
+    # record stands.
     try:
-        from fused_render import claude_health
+        from fused_render.agent_backends import registry
 
-        h = claude_health.cached()
+        bid = registry.default_id()
+
+        # Carry-over from the `claude` stage this one replaced: an install
+        # whose wizard stored Claude Code as complete, and has written no
+        # `agent` record since, keeps that tick while Claude is still the
+        # default — or an upgrade's meter would drop until the agent's health
+        # cache is next warm. Only a starting point: the cache read below, when
+        # there is one, overrules it. Keeps the claude record's stamp, so it
+        # reads as the wizard write it came from (progress.ts meterVisible).
+        old = stages.get("claude")
+        if bid == "claude" and "agent" not in stages and old and old.get("status") == "complete":
+            stages["agent"] = {
+                "status": "complete",
+                "meta": {**(old.get("meta") or {}), "backend": "claude", "carried_from": "claude"},
+                "updated_at": old.get("updated_at"),
+            }
+
+        backend = registry.get(bid)
+        h = backend.health_cached() if backend.health_cached is not None else None
         if h is not None:
+            # `broken` = found but its version would not read (Copilot: and
+            # its sign-in would not either), so `runnable` also means a version
+            # is known wherever the agent needs one to run.
             runnable = bool(h.get("found")) and not h.get("broken")
-            ok = (
-                runnable
-                and h.get("version") is not None
-                and not h.get("outdated")
-                and h.get("signed_in") is True
-            )
+            ok = runnable and not h.get("outdated") and h.get("signed_in") is True
             status = "complete" if ok else "partial" if runnable else "pending"
             acct = h.get("account") or {}
             put(
-                "claude",
+                "agent",
                 status,
+                backend=bid,
                 version=h.get("version"),
                 signed_in=h.get("signed_in"),
                 account=acct.get("email") or acct.get("method"),
                 on_shell_path=h.get("on_shell_path"),
             )
     except Exception:  # noqa: BLE001
-        log.debug("onboarding: claude observe failed", exc_info=True)
+        log.debug("onboarding: agent observe failed", exc_info=True)
 
     if track == "workbench":
         _observe_workbench(put)
