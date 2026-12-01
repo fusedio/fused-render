@@ -541,6 +541,24 @@
 .chat-root .turn.assistant .turn-collapsed.is-muted {
   color: var(--c-faint);
 }
+/* Collapsed row: the mark and the summary share one 20px line box, so the disc
+   centres exactly on the text. */
+.chat-root .turn.assistant.is-collapsed {
+  align-items: center;
+}
+.chat-root .turn.assistant.is-collapsed > .dot {
+  align-self: center;
+  margin-top: 0;
+  width: 20px;
+  height: 20px;
+}
+.chat-root .turn.assistant.is-collapsed .body {
+  padding-top: 0;
+}
+.chat-root .turn.assistant.is-collapsed .turn-collapsed {
+  padding-top: 0;
+  line-height: 20px;
+}
 .chat-root .turn.user .bubble.is-click {
   cursor: pointer;
 }

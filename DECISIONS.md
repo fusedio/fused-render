@@ -8546,3 +8546,7 @@ D1531 still drew the mark in the collapsed summary of a fold-less exchange (a mu
 ## D1533: A fold-less settled reply keeps the mark inline as its collapse control (2026-12-01, chat-fold-row-polish)
 
 Supersedes D1531/D1532 for fold-less replies. Without a mark a fold-less reply had no way to collapse. A settled exchange with no fold row now renders the mark (`.dot.is-inline`) as the first child of `.body`, floated left (20px disc, 8px right margin, top margin `calc((14px * zoom * 1.625 - 20px) / 2)` so it centres on the first 14px/1.625 prose line) so the first paragraph starts right after it and later lines wrap to the column edge; `.body` becomes `flow-root` when it holds the inline mark so the float cannot leak into the next turn, and a first-block `pre` gets `overflow: hidden` so it sits beside the disc. It is the same collapse button when collapsible (a plain span for a one-line reply). Collapsed, the mark sits before the summary as in the fold case, so it is present in both states. A streaming or unsettled turn draws no mark; the fold-row cases are unchanged.
+
+## D1534: A collapsed row centres the mark on the summary line (2026-12-01, chat-fold-row-polish)
+
+In `.turn.assistant.is-collapsed` the row is `align-items: center`, the mark is 20px with no top margin, and the body and summary drop their top padding with a 20px summary line-height, so disc and text share one centre.
