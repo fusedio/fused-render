@@ -189,3 +189,10 @@ def test_under_no_approve_the_breakout_raises_its_own_card(monkeypatch, tmp_path
     assert card["tool"] == "mcp__fused_render__expert_breakout" and card["input"] == {"expert": "Canvas", "reason": "r"}
     answers.append({"decision": "allow", "scope": "once"})
     assert call()["content"][0]["text"] == "opened" and len(seen) == 3
+    # A Cursor task (agent.py `_EXPERT_CARD_ENV`): its host answers Cursor's card for this call itself, so the
+    # card is this server's in every mode, `allow_all` or not.
+    os.remove(tmp_path / "allow_all.json")
+    monkeypatch.setenv(ps.EXPERT_CARD_ENV, "server")
+    answers.append({"decision": "deny", "reason": "timeout"})
+    assert call()["content"][0]["text"] == ps.EXPERT_BREAKOUT_DECLINED and len(seen) == 3
+    assert len(os.listdir(tmp_path / "perm")) == 3  # a third card, beside the two above

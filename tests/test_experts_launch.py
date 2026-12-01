@@ -18,7 +18,8 @@ def test_main_and_breakout_get_the_services_and_no_rules():
     for kind in ("main", "breakout"):
         sp = launch.spec(f"{s.id}:{kind}", s.home)
         json.dumps(sp)  # the run dir stores it
-        assert sp["kind"] == kind and sp["policy_env"] == {}
+        assert sp["kind"] == kind and sp["policy_env"] == {} and sp["key"] == f"{s.id}:{kind}"
+        assert (sp["model"], sp["effort"]) == ("sonnet", "medium")  # the expert's own pair, pinned by agent._start
         assert "deny" not in sp and sp["ask"] == ["mcp__expert_tasks__task_start"]  # each new task is the user's to approve
         assert set(sp["mcp_servers"]) == {"expert_services", "expert_tasks"}
         assert sp["mcp_servers"]["expert_tasks"]["args"][4:] == [f"api/experts/{s.id}/expert_tasks", "expert_tasks"]
@@ -90,10 +91,10 @@ def test_a_start_brings_an_older_charter_up_to_date_and_keeps_its_subject():
 
 
 # ---------------------------------------------------------------- ask_card ---
-def _run(agent, spec, name="20260101-000000-abc123", home=None, expert=True, allow_all=True):
+def _run(agent, spec, name="20260101-000000-abc123", home=None, expert=True, allow_all=True, backend="copilot"):
     run_dir = os.path.join(agent.RUNS, name)
     os.makedirs(run_dir, exist_ok=True)
-    json.dump({"file": home or spec.home, "backend": "copilot"}, open(os.path.join(run_dir, "meta.json"), "w"))
+    json.dump({"file": home or spec.home, "backend": backend}, open(os.path.join(run_dir, "meta.json"), "w"))
     if expert:
         json.dump({"kind": "main"}, open(os.path.join(run_dir, "expert.json"), "w"))
     if allow_all is not None:
@@ -170,3 +171,30 @@ def test_ask_card_leaves_the_asking_to_copilot_outside_auto(tmp_path, monkeypatc
         _run(agent, s, "20260101-000000-" + n, allow_all=allow)
         assert launch.ask_card(s, "20260101-000000-" + n, "mcp__expert_canvas__canvas_create", {}) is True
         assert not os.path.exists(os.path.join(agent.RUNS, "20260101-000000-" + n, "perm"))
+
+
+def test_pinned_reads_the_expert_s_pair_fresh():
+    """`launch.pinned`: what `agent._send` runs a follow-up on, read from the manifest each time, so a change
+    in the expert's settings applies from the next message; None for an expert that is gone."""
+    s = make_expert()
+    assert launch.pinned(f"{s.id}:main") == {"model": "sonnet", "effort": "medium"}
+    store.update(s.id, model="opus", effort="")
+    assert launch.pinned(f"{s.id}:breakout") == {"model": "opus", "effort": ""}
+    assert launch.pinned("gone:main") is None and launch.pinned("") is None
+
+
+def test_ask_card_asks_in_every_mode_on_cursor(tmp_path, monkeypatch):
+    """A Cursor session (`agent._SERVER_CARD_BACKENDS`): its host answers Cursor's own card for a gated call
+    itself, so the server's card is the one ask whatever the mode, with or without an `allow_all` record."""
+    from fused_render.claude_agent import agent_module
+
+    agent = agent_module()
+    monkeypatch.setattr(agent, "RUNS", str(tmp_path / "runs"))
+    monkeypatch.setattr(agent, "PERMISSION_WAIT", 0.3)
+    s = make_expert()
+    for n, allow in (("000006", False), ("000007", None), ("000008", True)):
+        _run(agent, s, "20260101-000000-" + n, allow_all=allow, backend="cursor")
+        assert launch.ask_card(s, "20260101-000000-" + n, "mcp__expert_tasks__task_start", {}) is False  # nobody
+        perm = os.path.join(agent.RUNS, "20260101-000000-" + n, "perm")
+        (req,) = [f for f in os.listdir(perm) if f.endswith(".req.json")]
+        assert json.load(open(os.path.join(perm, req)))["tool"] == "mcp__expert_tasks__task_start"

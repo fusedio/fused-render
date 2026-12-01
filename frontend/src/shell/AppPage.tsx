@@ -738,7 +738,8 @@ export default function AppPage({
     else void confirmLeave().then((ok) => ok && go());
   };
   // App Doctor's "Open in git" row and the rail's Git card: the pane, on Git.
-  // IN A WORKSPACE TAB: the window's right panel, on this folder's Git.
+  // IN A WORKSPACE TAB: this folder's Git view, a page mode on the left (the
+  // host reads `_side=git` as `_mode=git`, §56 WS-25).
   const openGit = () =>
     IS_WS_FRAME
       ? void openInWorkspace(viewUrlForFsPath(dir, "?_side=git"))
@@ -822,7 +823,7 @@ export default function AppPage({
   // IN A WORKSPACE TAB the window's one rail stands instead (SPEC §56 WS-20):
   // this app says what its rail would show, as data.
   useWorkspacePlace(
-    IS_WS_FRAME ? { place: railPlace, newTask: { target: dir, waiting: null, on: null }, git: { path: dir }, fileModes: null } : null,
+    IS_WS_FRAME ? { place: railPlace, newTask: { target: dir, waiting: null, on: null }, fileModes: null } : null,
     // Over a folder listing its Files tab may mount: the app speaks.
     1,
   );

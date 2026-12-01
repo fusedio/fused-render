@@ -172,7 +172,17 @@ def send(spec: store.Expert, key: str, text: str, decoded: list, addr: str = "")
             if t.finished:
                 raise Refused("ended", "that turn has ended; send a new message to start another task")
             saved = _save(home, addr.split(":", 1)[-1], decoded)
-            res = agent._send(t.run_id, _stamp(key, _with_files(text, saved)))
+            msg = _stamp(key, _with_files(text, saved))
+            res = agent._send(t.run_id, msg)
+            if isinstance(res, dict) and res.get("respawn") and t.session:
+                # The expert's settings changed since the host spawned (its effort, which the CLI takes at spawn
+                # only): `_send` ended that host, and the follow-up continues the same session on a new one,
+                # which the turn follows from here (`_advance` reads `run_id` each time).
+                res = claude_spawn.spawn_helper(home, msg, _mode(agent, t.session), session_id=t.session,
+                                                model=spec.model, effort=spec.effort,
+                                                backend=spec.backend or "claude", expert=f"{spec.id}:main")
+                if isinstance(res, dict) and res.get("run_id") and not res.get("error"):
+                    t.run_id, res = str(res["run_id"]), {"sent": True}
             if not (isinstance(res, dict) and res.get("sent")):
                 raise Refused("ended", "that turn has ended; send a new message to start another task")
             t.emit("user", text)
@@ -199,12 +209,9 @@ def send(spec: store.Expert, key: str, text: str, decoded: list, addr: str = "")
             if not (isinstance(res, dict) and res.get("sent")):
                 run_id = ""  # the host went, or wants a fresh spawn: start it, which continues the same session
         if not run_id:
-            # The model the user last chose for this chat, when the chat ran on the expert's agent (update.start).
-            pick = agent._defaults(home, main) if main else {}
-            if (pick.get("backend") or "claude") != (spec.backend or "claude"):
-                pick = {}
-            res = claude_spawn.spawn_helper(home, msg, _mode(agent, main), session_id=main, model=pick.get("model") or "",
-                                            effort=pick.get("effort") or "", backend=spec.backend or "claude",
+            # The expert's own model and effort (its settings; `_start` pins them for the key as well).
+            res = claude_spawn.spawn_helper(home, msg, _mode(agent, main), session_id=main, model=spec.model,
+                                            effort=spec.effort, backend=spec.backend or "claude",
                                             expert=f"{spec.id}:main")
             if res.get("error") or not res.get("run_id"):
                 raise Refused("unavailable", str(res.get("error") or "the expert's chat could not start"))

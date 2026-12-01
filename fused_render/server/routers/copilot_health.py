@@ -103,16 +103,21 @@ async def api_copilot_link_path(x_fused: str | None = Header(default=None)):
 
 
 @router.post("/api/copilot/login")
-async def api_copilot_login(x_fused: str | None = Header(default=None)):
+async def api_copilot_login(body: dict | None = Body(default=None),
+                            x_fused: str | None = Header(default=None)):
     """Start a browser sign-in (`copilot login`), and return the opening
-    record. Guarded: spawns a process and opens a browser window."""
+    record. Guarded: spawns a process and opens a browser window.
+
+    `{"plaintext": true}` is the person's yes to keeping the token in a plain
+    file, offered only after a sign-in ended with `needs: "plaintext"`."""
     gate = _gate(x_fused)
     if gate is not None:
         return gate
     from fused_render import copilot_login
 
     try:
-        return await run_in_threadpool(copilot_login.start)
+        plaintext = bool(isinstance(body, dict) and body.get("plaintext") is True)
+        return await run_in_threadpool(copilot_login.start, plaintext)
     except copilot_login.LoginError as e:
         return _error(str(e), status=409)
 

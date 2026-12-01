@@ -8,9 +8,12 @@
 import { memo, useEffect, useMemo, useRef } from "react";
 
 import { useHome } from "@platform/lib/home-path";
+import { activateRemoteLink } from "@platform/lib/remote-links";
+import { openFileInWorkspaceTab } from "@platform/lib/workspace-bridge";
 
 import { paneSrcFor } from "../pane/paneUrl";
 import { resolveAgainst } from "../protocol/filePaths";
+import { globeHtml, markHostFailed } from "../protocol/link-icons";
 import { enhanceCodeBlocks, renderMd, renderMdInert } from "../protocol/markdown";
 import { useFilePreview } from "./filePreview";
 import { linkifyEnabled, linkifyPaths, PATH_LINK_CLASS } from "./linkifyPaths";
@@ -74,15 +77,41 @@ export const MarkdownView = memo(function MarkdownView({
     // Inline `code` naming a real file becomes a click target for the preview
     // overlay. The inert variant (`links={false}`) never does, and neither
     // does a streaming tail (`enhance` false): a stat per frame is not free.
+    // An `s3://` address the local bucket index holds becomes a link to the
+    // explorer: that needs no preview opener, so it runs without one too.
     const root = ref.current;
-    if (!root || !linkifyEnabled({ links, enhance, hasOpener: !!openPreview })) return;
+    if (!root || !links || !enhance) return;
+    const local = linkifyEnabled({ links, enhance, hasOpener: !!openPreview });
+    if (!local && !/s3:\/\//i.test(html)) return;
     let stale = false;
-    void linkifyPaths(root, { cwd, home, live: () => !stale && ref.current === root });
+    void linkifyPaths(root, { cwd, home, local, live: () => !stale && ref.current === root });
     return () => {
       stale = true;
     };
   }, [html, enhance, links, cwd, home, openPreview]);
+  // A favicon that 404s becomes the globe. `error` does not bubble, so it is
+  // caught on the way DOWN (capture) by one listener on the container; the
+  // failing host is remembered so later renders skip the request.
+  useEffect(() => {
+    const root = ref.current;
+    if (!root || typeof root.addEventListener !== "function") return;
+    const onError = (ev: Event) => {
+      const img = ev.target as HTMLElement | null;
+      if (!img || img.tagName !== "IMG" || !img.classList.contains("c-link-fav")) return;
+      const host = img.getAttribute("data-host");
+      if (host) markHostFailed(host);
+      const holder = document.createElement("span");
+      holder.innerHTML = globeHtml();
+      const globe = holder.firstElementChild;
+      if (globe) img.replaceWith(globe);
+    };
+    root.addEventListener("error", onError, true);
+    return () => root.removeEventListener("error", onError, true);
+  }, []);
   const onPathActivate = (target: EventTarget | null, newTab = false) => {
+    // An S3 link (`data-s3`, linkifyPaths) opens the explorer on its address,
+    // not the preview overlay: the overlay stats and frames LOCAL files only.
+    if (activateRemoteLink(target, newTab)) return true;
     const el = (target as Element | null)?.closest?.(PATH_ACTIVATE_SELECTOR);
     const raw = el?.getAttribute("data-path");
     if (!raw) return false;
@@ -93,7 +122,9 @@ export const MarkdownView = memo(function MarkdownView({
     // not by the href, so `~` is resolved first.
     const path = resolveAgainst(raw, cwd, home);
     if (openPreview && !newTab) openPreview(path);
-    else if (typeof window !== "undefined") {
+    else if (openFileInWorkspaceTab(path)) {
+      // In a workspace the new tab is the host's.
+    } else if (typeof window !== "undefined") {
       window.open(paneSrcFor({ mode: "_render", path: "" }, path), "_blank", "noopener");
     }
     return true;

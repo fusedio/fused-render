@@ -80,7 +80,9 @@ export interface ClaudeSetup {
   linkedNote: string | null;
   /** Re-probe. `force` bypasses the server's age-bounded cache. */
   load: (force: boolean) => void;
-  act: (issue: ClaudeIssue) => void;
+  /** `opts.plaintext`: the person's yes to a Copilot sign-in kept in a plain
+   *  file, after one ended with `login.needs === "plaintext"`. */
+  act: (issue: ClaudeIssue, opts?: { plaintext?: boolean }) => void;
   cancelLogin: () => void;
   /** The paste fallback: send the code the sign-in page showed. */
   submitLoginCode: (code: string) => void;
@@ -264,7 +266,7 @@ export function useAgentSetup(backend: string, watching: boolean): ClaudeSetup {
     };
   }, [login?.in_flight, load, backend]);
 
-  const act = useCallback((issue: ClaudeIssue) => {
+  const act = useCallback((issue: ClaudeIssue, opts?: { plaintext?: boolean }) => {
     if (!issue.action) return;
     setActionError(null);
     setActing(true);
@@ -307,7 +309,7 @@ export function useAgentSetup(backend: string, watching: boolean): ClaudeSetup {
       return;
     }
     if (issue.action.kind === "login") {
-      startAgentLogin(backend).then(
+      startAgentLogin(backend, opts).then(
         (rec) => {
           done();
           setLogin(rec);

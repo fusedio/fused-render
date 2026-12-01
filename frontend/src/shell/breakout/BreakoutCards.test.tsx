@@ -495,6 +495,17 @@ function mountPeek(seam: (seg: unknown) => null) {
 const allText = (n: { children: unknown[] }): string =>
   n.children.map((c) => (typeof c === "string" ? c : allText(c as never))).join("");
 
+test("the agent peek reads running from the task registry, not the launch-ack segment status", () => {
+  const seen: boolean[] = [];
+  const { peek } = mountPeek(((_seg: unknown, running: boolean) => (seen.push(running), null)) as never);
+  const rec = (status: string) => new Map([["t1", { id: "t1", tool_use_id: "tu1", status }]]) as never;
+  act(() => publishPeekTurns("s1", turnWith("ok"), rec("running")));
+  expect(seen[seen.length - 1]).toBe(true);
+  act(() => publishPeekTurns("s1", turnWith("ok"), rec("completed")));
+  expect(seen[seen.length - 1]).toBe(false);
+  expect(peek.toolUseId).toBe("tu1");
+});
+
 test("the agent peek head is a short label, the description as its note, the facts on hover", () => {
   const { r } = mountPeek(() => null);
   expect(r.root.findByProps({ role: "dialog" }).props["aria-label"]).toBe("Agent peek");

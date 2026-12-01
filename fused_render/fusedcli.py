@@ -224,8 +224,14 @@ def workbench_env() -> str:
     still follows this default: the canvas catalog's initial environment, the
     `fused` wrapper's FUSED_ENV when a session runs it OUTSIDE a clone (inside
     one the wrapper takes the clone's env from the path —
-    `_wrapper_text`), and file / app SHARING uploads (share_file.py,
-    share_app.py).
+    `_wrapper_text`), file / app SHARING uploads (share_file.py,
+    share_app.py), and which environment's S3 bucket indexes are shown
+    (remote_buckets.gateway).
+
+    A person sets it in one place, Preferences > Integrations > Default
+    environment (owner, 2026-12-01). Picking an environment in the canvas
+    catalog no longer moves it: that used to point S3 at another server and
+    start a full sync of its buckets as a side effect of looking around.
 
     Resolved at CALL time, never cached by a caller: the env var
     (FUSED_RENDER_WORKBENCH_ENV, a process-level pin that also restricts every

@@ -50,7 +50,7 @@ import {
   notifyBookmarksChanged,
 } from "@platform/lib/hooks";
 import { urlScheme, fileUrlToPath } from "@platform/lib/path-url";
-import { canonicalRemoteUrl, isRemoteLocation } from "@platform/lib/remote";
+import { REMOTE_HOME, canonicalRemoteUrl, isRemoteHome, isRemoteLocation } from "@platform/lib/remote";
 import { remoteCrumbs } from "@apps/explorer/listing/remote-crumbs";
 import { notify } from "@platform/lib/notifications";
 import { openTopbarMenu } from "@apps/explorer/topbar-menu";
@@ -435,6 +435,11 @@ function openUrl(url: string, scheme: string): void {
   const remote = canonicalRemoteUrl(url);
   if (remote) {
     navigate(remote);
+    return;
+  }
+  // The bare `s3://` is the S3 home: every bucket indexed for the account.
+  if (isRemoteHome(url)) {
+    navigate(REMOTE_HOME, { isDir: true });
     return;
   }
   if (scheme === "s3") {

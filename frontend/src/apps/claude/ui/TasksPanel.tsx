@@ -1,18 +1,24 @@
 // The run's agents and shells — subagents, shells, monitors (SPEC T-5).
 //
 // A strip between the transcript and the composer (`.chat-tasks`), there
-// whenever the run on screen has tasks, COLLAPSED by default to one line
-// ("1 agent · 2 shells running · 1 failed"). Opened, one row per RUNNING (or
-// paused) task, finished ones are not listed: kind icon, description (its
-// tooltip names the subagent type and worktree), model (agents), elapsed (live),
-// stop. The row itself is the toggle: a shell or a monitor opens its output
-// (asked of the live CLI with `task_output`), an agent opens its latest update —
-// or, when the host passes `onPeekAgent` (every chat outside an embed), the row opens the
-// subagent's live transcript in a floating card instead and is no toggle.
+// whenever the host passes it active tasks the transcript is not already showing
+// as a running row (ClaudeChat filters those out; a failure is a transcript
+// notice row, never counted here), COLLAPSED by default (every run, every
+// conversation) to ONE 12px line: chevron, kind icon, "3 running in background"
+// (or "Running · <the one task>"), the newest task's latest activity in
+// dimmer text, a live elapsed when exactly one task runs, and "Stop all". Opened,
+// one 28px row per RUNNING (or paused) task, finished ones are not listed (four
+// rows, then it scrolls): kind icon, description (its tooltip names the subagent
+// type and worktree), model (agents), elapsed (live), stop. The row itself is the
+// toggle: a shell or a monitor opens its output (asked of the live CLI with
+// `task_output`), an agent opens its latest update — or, when the host passes
+// `onPeekAgent` (every chat outside an embed), the row opens the subagent's live
+// transcript in a floating card instead and is no toggle.
 //
 // The words are `protocol/tasks.ts`'s; this file only lays them out. The
 // open/closed bit is the host's (`ClaudeChat`), because `/tasks` toggles it.
-import { Bot, ChevronRight, CircleDot, GitBranch, Radio, Square, Terminal } from "lucide-react";
+import { Bot, CircleDot, GitBranch, Radio, Square, Terminal } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@platform/shadcn/ui/popover";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { cn } from "@platform/lib/utils";
@@ -26,7 +32,7 @@ import {
   isLive,
   kindLabel,
   sortTasks,
-  summarizeTasks,
+  tasksHeadline,
 } from "../protocol/tasks";
 import type { ErrorOnly, TaskKind, TaskOutputResponse, TaskRecord, TaskStopResponse } from "../protocol/types";
 import { CollapsiblePre } from "./CollapsiblePre";
@@ -34,10 +40,9 @@ import { CollapsiblePre } from "./CollapsiblePre";
 import "../styles/tasks.css";
 
 /**
- * THE SCOPE an explicit open belongs to: the run and the conversation on
- * screen. The open/closed preference itself is global and remembered
- * (`useTasksOpen`), but an EMPTY strip only shows in the scope the user opened
- * it in — see below.
+ * THE SCOPE an open belongs to: the run and the conversation on screen. A new
+ * run or a different conversation is a new scope, and a new scope starts
+ * collapsed (`useTasksOpen`).
  */
 export function tasksPanelScope(s: {
   lastRunId: string | null;
@@ -48,53 +53,16 @@ export function tasksPanelScope(s: {
   return [s.lastRunId ?? "", s.tasksRunId ?? "", s.sessionId ?? "", s.transcriptGen].join("\u0001");
 }
 
-const TASKS_OPEN_KEY = "fused-render.claude.tasks-open";
-const TASKS_OPEN_EVENT = "fused-render:tasks-open";
-
-function readTasksOpen(): boolean {
-  try {
-    return typeof localStorage !== "undefined" && localStorage.getItem(TASKS_OPEN_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function writeTasksOpen(open: boolean): void {
-  try {
-    localStorage.setItem(TASKS_OPEN_KEY, open ? "1" : "0");
-  } catch {
-    /* private mode / quota: the preference just does not persist */
-  }
-}
-
-/** The panel's open bit: a GLOBAL preference, remembered across runs, sessions,
- *  new chats, panes and reloads (localStorage, synced live to other panes and
- *  tabs). Remembered "open" never carries an EMPTY "Nothing running." strip into a later run or chat: with no tasks it shows only when the
- *  user opened it (head click or `/tasks`) in this very `scope`
- *  (`tasksPanelScope`). Derived, so no effect races. */
-export function useTasksOpen(scope: string, hasTasks: boolean): [boolean, () => void] {
-  const [pref, setPref] = useState<boolean>(readTasksOpen);
-  const [toggledIn, setToggledIn] = useState<string | null>(null);
-  useEffect(() => {
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === TASKS_OPEN_KEY) setPref(e.newValue === "1");
-    };
-    const onLocal = (e: Event) => setPref(Boolean((e as CustomEvent<boolean>).detail));
-    window.addEventListener("storage", onStorage);
-    window.addEventListener(TASKS_OPEN_EVENT, onLocal);
-    return () => {
-      window.removeEventListener("storage", onStorage);
-      window.removeEventListener(TASKS_OPEN_EVENT, onLocal);
-    };
-  }, []);
-  const open = pref && (hasTasks || toggledIn === scope);
+/** The panel's open bit, PER `scope` and in memory only: collapsed by default in
+ *  every run and conversation, toggled by the head and `/tasks`. There is no
+ *  remembered preference — a strip someone opened once must not come back open
+ *  (and tall) in the next run. */
+export function useTasksOpen(scope: string): [boolean, () => void] {
+  const [openIn, setOpenIn] = useState<Readonly<Record<string, boolean>>>({});
+  const open = !!openIn[scope];
   const toggle = useCallback(() => {
-    const next = !open;
-    setPref(next);
-    setToggledIn(scope);
-    writeTasksOpen(next);
-    window.dispatchEvent(new CustomEvent(TASKS_OPEN_EVENT, { detail: next }));
-  }, [open, scope]);
+    setOpenIn((m) => ({ ...m, [scope]: !m[scope] }));
+  }, [scope]);
   return [open, toggle];
 }
 
@@ -139,11 +107,39 @@ type OutputState =
   | { phase: "shown"; text: string; truncated: boolean }
   | { phase: "error"; message: string };
 
-/** The title's tooltip: "Build fix — general-purpose · worktree". */
-function rowTitle(t: TaskRecord, modelLabel = ""): string {
-  const base = t.description || kindLabel(t.kind);
+/** A shell task's command with the noise stripped: leading `cd x &&`, `NAME=v`
+ *  env assignments and trailing redirections / `&`. Falls back to the input. */
+export function shellLabel(cmd: string): string {
+  let s = cmd.trim();
+  const lead = [/^cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*(?:&&|;)\s*/, /^[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+/];
+  for (let again = true; again; ) {
+    again = false;
+    for (const re of lead) {
+      const n = s.replace(re, "");
+      if (n !== s) {
+        s = n;
+        again = true;
+      }
+    }
+  }
+  for (let again = true; again; ) {
+    const n = s.replace(/\s+(?:2>&1|>>?\s*\S+|2>\s*\S+|&)\s*$/, "");
+    again = n !== s;
+    s = n;
+  }
+  s = s.trim();
+  return s || cmd;
+}
+
+function isCmdRow(t: TaskRecord): boolean {
+  return t.kind === "shell" && !!t.description && (t.description.startsWith("cd ") || t.description.includes("&&"));
+}
+
+/** The row's tooltip, only when it adds what the row does not show (agent type,
+ *  model, worktree) — never a repeat of the visible name. */
+function rowTitle(t: TaskRecord, modelLabel = ""): string | undefined {
   const extra = [t.subagent_type, modelLabel, t.isolation === "worktree" ? "worktree" : ""].filter(Boolean).join(" · ");
-  return extra ? `${base} — ${extra}` : base;
+  return extra ? `${t.description || kindLabel(t.kind)} — ${extra}` : undefined;
 }
 
 function KindIcon({ kind }: { kind: TaskKind }) {
@@ -170,15 +166,17 @@ export function TasksPanel({ tasks, runId, sessionId = null, open, onToggle, par
     pollSeq.current.clear();
   }, [runId, sessionId]);
 
-  // THE ELAPSED CLOCK TICKS ONLY WHILE SOMETHING IS LIVE AND THE ROWS SHOW: a
-  // collapsed strip says no times, and an ended task's time is fixed.
+  // THE ELAPSED CLOCK TICKS ONLY WHILE A TIME IS ON SHOW: the rows' when open,
+  // and the one task's on the collapsed line. An ended task's time is fixed.
   const anyLive = tasks.some((t) => isLive(t.status));
+  const headline = tasksHeadline(tasks);
+  const oneLive = !!headline.one && isLive(headline.one.status);
   const [, tick] = useState(0);
   useEffect(() => {
-    if (!open || !anyLive) return;
+    if (!anyLive || !(open || oneLive)) return;
     const timer = window.setInterval(() => tick((n) => n + 1), 1000);
     return () => window.clearInterval(timer);
-  }, [open, anyLive]);
+  }, [open, anyLive, oneLive]);
 
   const nowMs = now();
 
@@ -307,16 +305,26 @@ export function TasksPanel({ tasks, runId, sessionId = null, open, onToggle, par
       return next;
     });
 
-  const summary = summarizeTasks(tasks);
-  if (!open && !summary) return null;
+  // Closed: the composer's chip (TasksChip) is the control; only the list lives here.
+  if (!open) return null;
   const rows = sortTasks(tasks).filter((t) => isActive(t.status));
+  const stoppable = runId ? rows.filter((t) => isLive(t.status)) : [];
 
   return (
     <section className={cn("chat-tasks", open && "is-open")} aria-label="Agents & shells">
-      <button type="button" className="chat-tasks-head" aria-expanded={open} onClick={onToggle}>
-        <ChevronRight className="chat-tasks-chev" size={14} aria-hidden="true" />
-        {summary ? <span className="chat-tasks-summary">{summary}</span> : null}
-      </button>
+      <div className="chat-tasks-bar">
+        <div className="chat-tasks-head">Running in background</div>
+        {stoppable.length ? (
+          <button
+            type="button"
+            className="chat-tasks-stopall"
+            disabled={stoppable.every((t) => stopping[t.id]?.phase === "pending")}
+            onClick={() => stoppable.forEach((t) => stop(t.id))}
+          >
+            Stop all
+          </button>
+        ) : null}
+      </div>
       {open ? (
         <>
         {rows.length ? (
@@ -354,8 +362,8 @@ export function TasksPanel({ tasks, runId, sessionId = null, open, onToggle, par
                     <span className="chat-task-kind" title={kindLabel(t.kind)}>
                       <KindIcon kind={t.kind} />
                     </span>
-                    <span className="chat-task-desc" title={rowTitle(t, modelLabel)}>
-                      {t.description || kindLabel(t.kind)}
+                    <span className={cn("chat-task-desc", isCmdRow(t) && "is-cmd")} title={rowTitle(t, modelLabel)}>
+                      {isCmdRow(t) ? shellLabel(t.description) : t.description || kindLabel(t.kind)}
                     </span>
                     {t.isolation === "worktree" ? (
                       <GitBranch className="chat-task-wt" size={12} aria-label="in a worktree" />
@@ -367,14 +375,13 @@ export function TasksPanel({ tasks, runId, sessionId = null, open, onToggle, par
                         type="button"
                         className="chat-task-icon-btn"
                         aria-label="Stop task"
-                        title="Stop"
                         disabled={stopping[t.id]?.phase === "pending"}
                         onClick={(ev) => {
                           ev.stopPropagation();
                           stop(t.id);
                         }}
                       >
-                        <Square size={12} aria-hidden="true" />
+                        <Square size={10} fill="currentColor" aria-hidden="true" />
                       </button>
                     ) : null}
                   </div>
@@ -414,3 +421,49 @@ export function TasksPanel({ tasks, runId, sessionId = null, open, onToggle, par
 }
 
 export default TasksPanel;
+
+/** The composer-row chip, "\u25cf 4 in background": how many tasks run, their
+ *  names in the tooltip. A press opens the task list as a popover anchored to
+ *  the chip (portaled, so no ancestor's overflow clips it and the layout never
+ *  moves); Escape and an outside press close it. */
+export function TasksChip({
+  tasks,
+  open,
+  onToggle,
+  panel,
+}: {
+  tasks: readonly TaskRecord[];
+  open: boolean;
+  onToggle: () => void;
+  panel?: Omit<TasksPanelProps, "tasks" | "open" | "onToggle" | "runId"> & { runId?: string | null };
+}) {
+  const active = tasks.filter((t) => isActive(t.status));
+  if (!active.length) return null;
+  return (
+    <Popover open={open} onOpenChange={(next) => { if (next !== open) onToggle(); }}>
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            className="c-taskschip"
+            aria-label={`${active.length} ${active.length === 1 ? "task" : "tasks"} running in background`}
+            aria-expanded={open}
+          >
+            <span className="c-taskschip-dot" aria-hidden="true" />
+            <span className="c-taskschip-count">{active.length}</span>
+            <span className="c-taskschip-word">in background</span>
+          </button>
+        }
+      />
+      <PopoverContent
+        side="top"
+        align="end"
+        sideOffset={6}
+        aria-label="Running in background"
+        className="c-overlay c-tasks-pop w-auto min-w-0 flex-col gap-0 rounded-[12px] bg-[var(--c-bg)] p-0 text-[var(--c-fg)] shadow-none ring-0"
+      >
+        <TasksPanel runId={null} {...panel} tasks={tasks} open={open} onToggle={onToggle} />
+      </PopoverContent>
+    </Popover>
+  );
+}

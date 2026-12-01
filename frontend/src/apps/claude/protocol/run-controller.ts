@@ -1520,25 +1520,19 @@ export function createChatController(deps: ControllerDeps): ChatController {
 
   // ---- skills / app_state (T:15771-15837) --------------------------------
 
-  /** T:15771 `noteSkills` — poll replays every call in the file on each tick,
-   *  so the id memo is what keeps one skill to one row. */
+  /** T:15771 `noteSkills`, minus the transcript row: poll replays every call
+   *  in the file on each tick, so the id memo keeps one skill to one entry in
+   *  `state.skills`. The `◆ skill · name` note turn is gone (chat redesign):
+   *  it was machinery noise between the prose and the tool rows. */
   const noteSkills = (list: SkillRow[] | null | undefined) => {
     const fresh: SkillRow[] = [];
-    const rows: NoteTurn[] = [];
     for (const call of list || []) {
       if (!call || !call.id || !call.skill || notedSkills.has(call.id)) continue;
       notedSkills.add(call.id);
       trim(notedSkills);
       fresh.push(call);
-      // Skill names are model-authored text; the UI renders them as text.
-      rows.push({ role: "note", key: nextKey("n"), text: "skill · " + call.skill, glyph: "◆" });
     }
-    // ONE emit for the poll, not one per skill: T appends N rows in a single
-    // pass (T:15771), where an `addNote` each cloned the whole state and swept
-    // every listener N times for one tick.
-    if (fresh.length) {
-      emit({ turns: [...state.turns, ...rows], skills: [...state.skills, ...fresh] });
-    }
+    if (fresh.length) emit({ skills: [...state.skills, ...fresh] });
   };
 
   /** T:15804 `answerAppState`'s bookkeeping half. The rows the PANE still has to

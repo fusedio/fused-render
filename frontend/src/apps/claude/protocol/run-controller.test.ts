@@ -3508,7 +3508,7 @@ describe("permission cards: pinned open, parked once answered (T:14665-14775)", 
 // ---- skills and app_state --------------------------------------------------
 
 describe("skills and app_state rows (T:15771-15837)", () => {
-  test("a replayed skill call makes exactly one row and one note", async () => {
+  test("a replayed skill call makes exactly one skills entry and no transcript note", async () => {
     const { controller } = makeController({
       start: () => ({ run_id: "r1" }),
       poll: (_f, n) =>
@@ -3518,9 +3518,8 @@ describe("skills and app_state rows (T:15771-15837)", () => {
     });
     await controller.sendMessage("go");
     expect(controller.getState().skills).toEqual([{ id: "s-1", skill: "fused-render-authoring" }]);
-    expect(notes(controller).map((n) => [n.glyph, n.text])).toEqual([
-      ["◆", "skill · fused-render-authoring"],
-    ]);
+    // The `◆ skill · name` note turn was removed (chat redesign).
+    expect(notes(controller)).toEqual([]);
   });
 
   test("an unanswered request is surfaced with its poll count, then answered once", async () => {

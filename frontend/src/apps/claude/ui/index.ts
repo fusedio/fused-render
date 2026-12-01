@@ -116,8 +116,8 @@ export {
   openCardIds,
 } from "./Transcript";
 export type { TranscriptProps, TranscriptTail } from "./Transcript";
-export { Turn, collapsedLine } from "./Turn";
-export type { TurnProps, CollapsedLine } from "./Turn";
+export { Turn } from "./Turn";
+export type { TurnProps } from "./Turn";
 export { formatStamp, stampTitle } from "./stamp";
 export { SegmentView } from "./SegmentView";
 export type { SegmentViewProps, SegmentTail } from "./SegmentView";
@@ -215,7 +215,7 @@ export { CommandMenu, MENU_MAX_ROWS, acceptText, menuKey, menuQuery } from "./Co
 export type { CommandMenuProps, MenuKey } from "./CommandMenu";
 export { WorktreeMenu, WorktreeMenuBody } from "./WorktreeMenu";
 export type { WorktreeMenuProps, WorktreeMenuBodyProps, WorktreeRequest } from "./WorktreeMenu";
-export { TasksPanel, tasksPanelScope, useTasksOpen } from "./TasksPanel";
+export { TasksChip, TasksPanel, tasksPanelScope, useTasksOpen } from "./TasksPanel";
 export type { TasksPanelProps, FetchTaskOutput } from "./TasksPanel";
-export { TasksContext, useTaskIndex } from "./tasksContext";
+export { AgentPeekContext, TasksContext, useAgentPeek, useTaskIndex } from "./tasksContext";
 export { AllowDeniedContext, useAllowDenied } from "./allowDeniedContext";

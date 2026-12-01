@@ -78,6 +78,15 @@
   --c-pre-bg: #141519;
   --c-pre-fg: #d4d4d8;
   --c-link: #7aa8ff;
+  --c-ft-data: #ffa359;
+  --c-ft-js: #69b1ff;
+  --c-ft-py: #7fb0e0;
+  --c-ft-doc: #6cc97b;
+  --c-ft-web: #ff8a5c;
+  --c-ft-img: #b392ff;
+  --c-ft-sheet: #5fd0c0;
+  --c-ft-pdf: #ff7b70;
+  --c-ft-file: #adadb1;
   --c-diff-add-bg: rgba(108, 192, 122, .14);
   --c-diff-add-fg: #8ed49a;
   --c-diff-del-bg: rgba(242, 109, 109, .14);
@@ -122,6 +131,15 @@
   --c-pre-bg: #f7f8f9;
   --c-pre-fg: #33363c;
   --c-link: #1c5fb8;
+  --c-ft-data: #d47628;
+  --c-ft-js: #1a85d4;
+  --c-ft-py: #3572a5;
+  --c-ft-doc: #3f9a4e;
+  --c-ft-web: #d4562a;
+  --c-ft-img: #8a5cd4;
+  --c-ft-sheet: #1f9a8a;
+  --c-ft-pdf: #c8433a;
+  --c-ft-file: #84848a;
   --c-diff-add-bg: rgba(46, 125, 50, .10);
   --c-diff-add-fg: #1f6b25;
   --c-diff-del-bg: rgba(198, 40, 40, .10);
@@ -512,12 +530,6 @@
 .chat-root.chat-compact .perm .qhead {
   font-size: calc(var(--c-fs-small) * var(--c-zoom, 1));
 }
-/* NOT `.chip-marker` any more (R2-7): its box is the chip's own em, so that it
-   and `.chip-body`'s indent are one length resolved once — a font-size here put
-   them 2.4px apart again. The glyph is scaled instead (styles/transcript.css). */
-.chat-root.chat-compact .seg-notice-glyph {
-  font-size: calc(var(--c-fs-small) * var(--c-zoom, 1));
-}
 /* THE RECEIPT TAKES THE CUTS TOO. Every neighbour in this block shrank at 0.75
    while the receipt under a sent turn kept its 11.5px rows and its 140px
    thumbnail — the one thing on a 380px tile still drawn at full size, and by far
@@ -882,3 +894,76 @@
     display: none;
   }
 }
+
+/* LINK ICONS (protocol/link-icons.ts): a file-type glyph before a link to a
+   local file, the site's favicon (or a globe) before an http(s) link. */
+.chat-root .c-link-lead {
+  white-space: nowrap;
+}
+.chat-root a:has(> .c-link-lead) {
+  overflow-wrap: anywhere;
+}
+/* A link whose visible text is itself a URL/path may break mid-URL, so it
+   fills the line after "(" instead of jumping whole to the next one. The
+   nowrap .c-link-lead keeps the icon glued to the first character. */
+.chat-root a.c-link-url {
+  word-break: break-all;
+}
+.chat-root .c-link-ico {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  vertical-align: -0.15em;
+  margin-inline-end: .25em;
+}
+/* The generic reply-image rule (transcript.css, `.assistant .seg-text img`) is a
+   block with a margin, hairline and 8px radius; a favicon is an inline glyph, so
+   the icon wins in every markdown surface it appears in, with a higher
+   specificity than that rule. */
+.chat-root .assistant .seg-text img.c-link-ico,
+.chat-root .seg-text img.c-link-ico,
+.chat-root .perm .plan-body img.c-link-ico,
+.chat-root .user-md img.c-link-ico {
+  display: inline-block;
+  vertical-align: -0.15em;
+  margin: 0 .25em 0 0;
+  max-width: none;
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 2px;
+}
+.chat-root .c-link-ico svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.chat-root .c-link-fav {
+  border-radius: 2px;
+  object-fit: contain;
+}
+.chat-root .c-link-brand { color: inherit; }
+.chat-root .c-ft-data { color: var(--c-ft-data); }
+.chat-root .c-ft-js { color: var(--c-ft-js); }
+.chat-root .c-ft-py { color: var(--c-ft-py); }
+.chat-root .c-ft-doc { color: var(--c-ft-doc); }
+.chat-root .c-ft-web { color: var(--c-ft-web); }
+.chat-root .c-ft-img { color: var(--c-ft-img); }
+.chat-root .c-ft-sheet { color: var(--c-ft-sheet); }
+.chat-root .c-ft-pdf { color: var(--c-ft-pdf); }
+.chat-root .c-ft-file { color: var(--c-ft-file); }
+
+/* A SIDE PANE, for the subagent card (not in transcript.css, whose test forbids
+   a size container in that sheet: the scrollport must not be one). */
+/* The card is the container, and the keycap drops its word (the button keeps
+   its aria-label). */
+.chat-root .agent-card-wrap {
+  container-type: inline-size;
+  container-name: chat-card;
+}
+@container chat-card (max-width: 420px) {
+  .chat-root .agent-card-side .bg-hint-word {
+    display: none;
+  }
+}
+

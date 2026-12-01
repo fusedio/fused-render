@@ -21,6 +21,7 @@
 //     output arrives, a code block growing as the highlighter runs, a picture
 //     that only takes up room once it loads — so a ResizeObserver answers all
 //     of them with the one flag.
+import { useChatAutofoldEnabled } from "../feature-flag";
 import {
   Fragment,
   memo,
@@ -45,11 +46,16 @@ import { useHoldTail } from "./cardPolicy";
 import { TroubleView } from "./TroubleView";
 import { LIMIT_RETRY_LABEL } from "@platform/lib/usage-limit";
 import type { Viewable } from "./attachApi";
-import { isOneLiner, Turn } from "./Turn";
+import { Turn } from "./Turn";
+import { isLiveLastTurn, lastRowRunningTool, planExchanges, type TurnPlan } from "../protocol/exchanges";
 import { pickPlan, type TurnPick } from "./TurnPick";
 import { turnWorkedWords } from "./run-when";
 import { stampTitle } from "./stamp";
-import { WorkingLine } from "./WorkingLine";
+import { isAgentTool } from "../protocol/tasks";
+import { useAgent } from "./agent-context";
+import { useBackgroundShortcut } from "./background-shortcut";
+import { RunControlsContext, type RunControls } from "./run-controls";
+import { WorkingLine, backgroundable, workingLineHidden } from "./WorkingLine";
 import {
   END_GAP_PX,
   firstNewIndex,
@@ -61,6 +67,8 @@ import {
   seenMarkOf,
   setChatSeen,
 } from "./chatSeen";
+import { ChatRail } from "./ChatRail";
+import { railShown } from "../protocol/chat-rail";
 import { JumpButton } from "./JumpButton";
 import { MSG_LAND_PX, atEnd, downShown, downToMsg, landingSide, sideOf, upShown } from "./jumpTarget";
 import { animateScroll } from "./scrollAnim";
@@ -116,6 +124,9 @@ export interface TranscriptTail {
 
 export interface TranscriptProps {
   state: ChatState;
+  /** Draw a stop button on the working line. The composer is the stop, so only
+   *  a chat without one (the cards wall's compact tile) sets this. */
+  showLineStop?: boolean;
   actions: CardActions & Pick<ChatController, "stopRun" | "addNote">;
   /** The live permission mode from poll — gates a perm card's escalation. */
   liveMode?: PermissionMode;
@@ -197,6 +208,7 @@ export interface TranscriptProps {
 
 export const Transcript = memo(function Transcript({
   state,
+  showLineStop = false,
   actions,
   liveMode,
   tail,
@@ -700,6 +712,14 @@ export const Transcript = memo(function Transcript({
   // behaves exactly as before.
   const adopting = (state as { adopting?: boolean }).adopting === true;
   const [settled, setSettled] = useState(() => typeof ResizeObserver === "undefined");
+  // Turns animate in (`chat-rise`) only once the log has been settled a moment,
+  // so a restored history does not play 180 ms of rise on load.
+  const [live, setLive] = useState(false);
+  useEffect(() => {
+    if (!settled || live) return;
+    const id = setTimeout(() => setLive(true), 400);
+    return () => clearTimeout(id);
+  }, [settled, live]);
   const firstBottom = useRef(false);
   useLayoutEffect(() => {
     if (firstBottom.current || state.historyLoading || adopting) return;
@@ -787,6 +807,36 @@ export const Transcript = memo(function Transcript({
         bgInFlight.current = false;
       });
   }, [actions, state.runId, state.working?.activity?.tool?.id]);
+  // Ctrl+B and the running row's "background" button share one gate. The key is
+  // claimed here, not by a row, so it works with the working line hidden too.
+  const agentInfo = useAgent();
+  const canBackground =
+    !!state.working && agentInfo.backend === "claude" && backgroundable(state.working, state.status, state.tasks);
+  useBackgroundShortcut(log, canBackground, onBackground);
+  // Rows that draw the hint claim it; the working line draws it when none did.
+  const [pillClaims, setPillClaims] = useState(0);
+  const claimPill = useCallback(() => {
+    setPillClaims((n) => n + 1);
+    return () => setPillClaims((n) => n - 1);
+  }, []);
+  const runControls = useMemo<RunControls | null>(() => {
+    const tool = state.working?.activity?.tool;
+    if (!canBackground || !tool?.id) return null;
+    return {
+      claim: claimPill,
+      toolUseId: tool.id,
+      title: isAgentTool(tool.name)
+        ? "Send this subagent to the background (Ctrl+B)"
+        : "Send this command to the background (Ctrl+B)",
+      onBackground,
+    };
+  }, [canBackground, state.working?.activity?.tool?.id, state.working?.activity?.tool?.name, onBackground, claimPill]);
+  // The live row is the streaming turn's trailing run; it is the last thing
+  // drawn, and when its newest member is a running tool it already says what is
+  // happening, so the bottom line would only repeat it.
+  const lastRowRunning = lastRowRunningTool(state.turns, state.status);
+  // No row named the call: the working line carries the hint (and the call).
+  const hintOnLine = !!runControls && pillClaims === 0;
 
   // WHERE each parked card sits INSIDE its turn (#18). Passing a `<CardStack/>`
   // to every turn regardless would defeat `Turn`'s own memo — a fresh child
@@ -807,120 +857,27 @@ export const Transcript = memo(function Transcript({
     return s;
   }, [parked]);
 
-  // ── WHICH REPLIES ARE FOLDED (design.md §B) ──────────────────────────────
+  // ── ONE "WORKED FOR" FOLD PER EXCHANGE (protocol/exchanges.ts) ────────────
   //
-  // A finished conversation is a wall of replies the reader has already read,
-  // and the one they came back for is the last one. So every SETTLED assistant
-  // turn lands folded except the newest, and the live turn is never folded.
-  //
-  // AND THAT IS THE ONLY MOMENT THE RULE SPEAKS (Akshil 2026-09-17). The fold
-  // used to RE-DERIVE every render, so each new reply shut the one before it —
-  // and that is wrong for the case the log is actually used in: a reader who is
-  // present, asking and answering, is having a CONVERSATION. Looking back at
-  // what was said a minute ago is part of it, and the page kept closing the
-  // minute-old answer under them ("I just asked a simple question and my
-  // previous question got disappear").
-  //
-  // So the rule fires ONCE, on open, and then never again: every settled reply
-  // lands folded except the newest, and from that frame on NOTHING in this
-  // component changes a fold. A reply that arrives live arrives OPEN and stays
-  // open; an older one stays exactly as it was. The only thing that moves a
-  // fold after the seed is a click, and the only thing that folds the wall
-  // again is opening the conversation again — a reload, a new tab, or picking
-  // it out of the history (`transcriptGen`, below).
-  //
-  // WHICH MAKES EVERY STATE STICKY, so the four are really "who put it there":
-  // `default-*` is the seed's doing, `manual-*` the reader's. Nothing reads the
-  // difference any more except this comment and the tests — kept because the
-  // seed is the one write that must not land on a turn the reader has already
-  // touched, and because "the rule's, or mine?" is the question any future
-  // change to the fold has to answer first.
-  //
-  // A REF PLUS A BUMP, not `useState`: the map is seeded during render, and
-  // every other turn's props have to stay identical across the click, or
-  // `Turn`'s memo — the thing that keeps a settled reply's markdown from being
-  // re-parsed on every 400 ms poll — misses for the whole log. Session-local by
-  // construction: a fresh mount is a fresh map.
-  const folds = useRef(new Map<string, FoldState>());
-  /** Turn key → the key its fold is remembered by (`foldKey`). The toggle is ONE
-   *  stable callback for the whole log — a fresh closure per row would defeat
-   *  `Turn`'s memo — so it is handed the turn's own key and resolves it here. */
-  const foldIds = useRef(new Map<string, string>());
-  /** Has the one-and-only pass run for this conversation? Until it has, the log
-   *  on screen is still arriving; after it, the fold map is the reader's alone.
-   *  Cleared with the maps when another session is opened. */
-  const seeded = useRef(false);
-  const [, bumpFold] = useState(0);
-  // A DIFFERENT CONVERSATION IS A DIFFERENT MAP (review #1). This component is
-  // not remounted when the host opens another session, and a restored turn's
-  // key is POSITIONAL (`protocol/history.ts`, `"h:" + i`) — so every fold of
-  // the 20-turn history on screen a moment ago applied itself, row for row, to
-  // the 12-turn one that replaced it, and the reply the reader came back for
-  // landed folded while an older one sat open.
-  //
-  // `transcriptGen` and not `sessionId`: the id also changes when the first
-  // poll of a brand-new chat reports one, mid-run (`noteSessionId`,
-  // controller-api `transcriptGen`), and clearing there would re-fold a reply
-  // the reader had just opened. The generation is bumped by `openSession` and
-  // by nothing else — the same event `resetCardPolicy` hangs on.
+  // Everything an exchange did hides behind one row above its final answer. The
+  // reader's opens are a Set held in a ref plus a bump, not `useState`: every
+  // other turn's props must stay identical across a click or `Turn`'s memo — the
+  // thing that keeps a settled reply's markdown from re-parsing on every 400 ms
+  // poll — misses for the whole log. Keyed by the exchange's first assistant
+  // turn, never persisted, and a different conversation is a different set
+  // (`transcriptGen`: this component is not remounted between conversations).
+  const openFolds = useRef(new Set<string>());
+  const [foldGen, bumpFold] = useState(0);
   const foldsGen = useRef(state.transcriptGen);
+  // THE READER'S WHOLE-EXCHANGE FOLDS (avatar / message click), the same shape
+  // and the same lifetime as `openFolds`. Empty by default and only ever
+  // filled by a click: nothing folds on restore, reopen or a new response.
+  const collapsedEx = useRef(new Set<string>());
   if (foldsGen.current !== state.transcriptGen) {
     foldsGen.current = state.transcriptGen;
-    folds.current.clear();
-    foldIds.current.clear();
-    seeded.current = false;
+    openFolds.current.clear();
+    collapsedEx.current.clear();
   }
-  const lastAssistant = lastAssistantKey(state.turns);
-  // THE "WORKED FOR" LINE, per turn key. Recomputed only when the turns change;
-  // the strings it hands `Turn` are stable, so a settled row's memo holds.
-  const worked = useMemo(
-    () => workedForPlan(state.turns, state.status !== "idle"),
-    [state.turns, state.status],
-  );
-  // The open card is drawn in the tail pin, but the turn it belongs to is the
-  // one the run is blocked in — and NOT, as this read for one release, whichever
-  // reply happens to be newest (review #2): a card answered against a chip five
-  // turns back un-folded the turn at the bottom instead, which is a turn the
-  // reader had folded and nothing to do with the block.
-  //
-  // READ BEFORE THE FOLD IS DERIVED, because the derivation has to know about it
-  // (Akshil 2026-09-15). An unanswered card is the one thing on screen to do,
-  // and the next reply to start streaming made its turn "not the newest" — so
-  // the rule derived `default-closed` underneath it. `pendingCard` kept the turn
-  // DRAWN open for as long as the card stood, which meant the reply snapped shut
-  // the instant the reader pressed Allow, in the same gesture. A blocked turn is
-  // therefore open by the rule too; once its card is answered it is an ordinary
-  // reply again and the next response folds it like any other.
-  const blocked = blockedTurnKey(state.turns, state.permissions);
-  const blockedTurn = blocked ? state.turns.find((t) => t.key === blocked) : undefined;
-  const blockedFold = blockedTurn ? foldKey(blockedTurn) : null;
-  // A LIVE TURN IS RE-KEYED WHEN ITS RUN ENDS, and its fold does not follow it
-  // (known, review): a streaming reply is keyed `a:N` and comes back from
-  // `refreshHistory` keyed by its transcript uuid, so a reply the reader shut
-  // mid-run is a turn this map has never seen and lands OPEN. It is the one
-  // place a fold moves without a click. Left as is deliberately — the old rule
-  // lost the same click, it merely hid the loss by re-folding everything but
-  // the newest, and re-opening shows the reader something rather than taking it
-  // away. Fixing it properly means carrying the uuid onto the live turn in the
-  // controller, which is a change to what a turn IS, not to who folds it.
-  //
-  // THE SEED WAITS FOR THE TRANSCRIPT (`historyLoading`). Folding against the
-  // turns that happen to be on screen mid-restore would freeze the wrong
-  // answer open — the cached prefix's last reply, not the conversation's — and
-  // every row the fetch then added would count as "arrived live" and land open.
-  // `historyLoading` stays up through a `fromCache` paint for exactly this
-  // reason (run-controller `restore`), and a brand-new chat has it down with no
-  // turns at all, which seeds an empty map: nothing to fold, everything the
-  // reader says from there is live and open.
-  //
-  // AND IT NEEDS A CONVERSATION TO BE ABOUT (`turns.length`, review). The
-  // controller's INITIAL state is `historyLoading: false` with no turns
-  // (run-controller `emptyState`), which is a frame every mount paints before
-  // any restore starts — so the seed burnt itself on an empty map, and the one
-  // boot road that does not go through `openSession` (a bare `?run=`, which
-  // re-attaches without a session id, and the `sending` bail beside it) then
-  // replayed its whole transcript with no pass left to fold it. An empty log has
-  // nothing to decide anyway.
   // ── THE JUMP BUTTON AND THE NEW RULE (the bots thread's, ui/chatSeen.ts) ──
   //
   // SEEN is written while the reader sits at the end with the chat on screen;
@@ -956,102 +913,100 @@ export const Transcript = memo(function Transcript({
   const newAt = ur.mark ? firstNewIndex(state.turns, ur.mark) : -1;
   // The rule itself sits above the message of yours that reply answers.
   const ruleAt = newRuleIndex(state.turns, newAt);
-  // …AND THE SEED NEVER FOLDS WHAT YOU HAVE NOT SEEN (bots `foldStretches`):
-  // every reply under the NEW rule lands open.
-  const opening = !seeded.current && !state.historyLoading && state.turns.length > 0;
-  const unseenFrom = opening && newAt >= 0 ? new Set(state.turns.slice(newAt).map((t) => t.key)) : null;
-  // …AND NOTHING IS WRITTEN WHILE IT WAITS. A turn on screen during the restore
-  // is not "a turn that arrived live" — treating it as one marked the whole
-  // cached wall open before the seed ever ran, and the seed then skipped every
-  // row it found already in the map. So the map stays empty until the frame the
-  // transcript lands on, which is the frame the fold is decided in.
-  const waiting = !seeded.current && !opening;
-  for (const t of state.turns) {
-    if (t.role !== "assistant") continue;
-    // A ONE-LINE REPLY IS NOT THE RULE'S BUSINESS (Akshil 2026-09-15). It can
-    // never be folded (`Turn`'s `isOneLiner`), so seeding a state for it would
-    // be the log remembering a fold that is not drawn. Nothing is written, and
-    // `isFolded(undefined)` is open — and once it grows a second segment it is
-    // a turn that arrived after the seed, which is open too.
-    if (isOneLiner(t)) continue;
-    const id = foldKey(t);
-    foldIds.current.set(t.key, id);
-    if (waiting) continue;
-    // WRITTEN ONCE PER TURN, EVER. A turn already in the map is settled
-    // business — the seed's or the reader's — and re-deciding it is the exact
-    // bug this pass removes.
-    const prev = folds.current.get(id);
-    if (prev !== undefined) {
-      // WITH ONE EXCEPTION, AND IT IS NOT THE RULE TALKING: a turn the run is
-      // BLOCKED in. The cards do not always arrive with the history — with no
-      // `live_run` in the payload they land on a later poll, after the seed has
-      // folded the turn they belong to (review) — and a `default-closed` turn
-      // under an unanswered card is the 2026-09-15 bug back again: `pendingCard`
-      // draws it open while the card stands, so it snaps shut in the same
-      // gesture that presses Allow. Promoting it is a one-way write, it happens
-      // once, and it never touches a fold the reader set.
-      if (prev === "default-closed" && id === blockedFold) {
-        folds.current.set(id, "default-open");
+  // ── THE OPENING FOLD SEED ─────────────────────────────────
+  // Once per conversation, on the first render the transcript has landed (the
+  // NEW rule's own gate), every collapsible exchange folds EXCEPT the newest
+  // response, anything at/after the NEW rule, and any exchange holding an open
+  // card. Done in render, before the plan memo, so the first painted frame is
+  // already folded. Later arrivals and manual toggles are untouched.
+  const seeded = useRef(-1);
+  const seedGen = useRef(0);
+  // Preferences "Fold older replies" (`chat_autofold`, default on). Off: the
+  // conversation is marked seeded without folding anything.
+  const autofoldOn = useChatAutofoldEnabled();
+  if (!autofoldOn && seeded.current !== state.transcriptGen) seeded.current = state.transcriptGen;
+  if (seeded.current !== state.transcriptGen && !state.historyLoading && state.turns.length > 0) {
+    seeded.current = state.transcriptGen;
+    const turns = state.turns;
+    const probe = planExchanges(turns, {
+      open: openFolds.current,
+      collapsed: collapsedEx.current,
+      running: state.status !== "idle",
+      worked: workedForPlan(turns, state.status !== "idle"),
+      prev: null,
+    });
+    const groups: { key: string; first: number; last: number; keys: string[] }[] = [];
+    let cur: (typeof groups)[number] | null = null;
+    turns.forEach((t, i) => {
+      if (t.role === "user") cur = null;
+      else if (t.role === "assistant") {
+        if (!cur) groups.push((cur = { key: t.key, first: i, last: i, keys: [] }));
+        cur.last = i;
+        cur.keys.push(t.key);
       }
-      continue;
-    }
-    // Outside the seed there is no folding left to do, so a turn first seen
-    // here is open: it is the reply being written, or one that arrived while
-    // the reader was watching. Inside it, the wall folds behind the newest —
-    // and a turn blocked on a permission card is open too, because an
-    // unanswered card is the one thing on screen to do.
-    const open =
-      !opening || !!t.streaming || t.key === lastAssistant || id === blockedFold || !!unseenFrom?.has(t.key);
-    folds.current.set(id, open ? "default-open" : "default-closed");
+    });
+    const openIds = new Set(openCards ? openCards.split(",") : []);
+    const blocked = (keys: string[]) =>
+      keys.some((k) => {
+        const plan = parked.get(k);
+        if (!plan) return false;
+        for (const ids of plan.after.values()) if (ids.some((id) => openIds.has(id))) return true;
+        return plan.tail.some((id) => openIds.has(id));
+      });
+    groups.slice(0, Math.max(0, groups.length - 1)).forEach((g) => {
+      if (!probe.get(g.key)?.collapsible) return;
+      if (newAt >= 0 && g.last >= newAt) return;
+      if (blocked(g.keys)) return;
+      collapsedEx.current.add(g.key);
+    });
+    seedGen.current++;
   }
-  if (opening) seeded.current = true;
-  const onToggleCollapse = useCallback((key: string) => {
-    const id = foldIds.current.get(key) ?? key;
-    // EVERY CLICK IS MANUAL, both ways: opening one pins it open past the next
-    // response, shutting one pins it shut past everything.
-    folds.current.set(id, isFolded(folds.current.get(id)) ? "manual-open" : "manual-closed");
-    // THE READER JUST CHANGED THE LOG'S HEIGHT ON PURPOSE (review #3). Folding
-    // or opening a reply resizes `.chat-log`, the ResizeObserver above answers
-    // a resize by writing `scrollTop = scrollHeight`, and the reply that was
-    // just opened went straight off the bottom of the screen. Same rule, same
-    // line as the `?msg=` anchor: a gesture that asks to READ something drops
-    // the follow first.
+
+  // THE "WORKED FOR" LABEL, per exchange host. Recomputed only when the turns
+  // change; the strings it hands the plan are stable, so a settled row's memo holds.
+  const worked = useMemo(
+    () => workedForPlan(state.turns, state.status !== "idle"),
+    [state.turns, state.status],
+  );
+  const planRef = useRef<Map<string, TurnPlan> | null>(null);
+  const plans = useMemo(() => {
+    const next = planExchanges(state.turns, {
+      open: openFolds.current,
+      collapsed: collapsedEx.current,
+      running: state.status !== "idle",
+      worked,
+      prev: planRef.current,
+    });
+    planRef.current = next;
+    return next;
+    // `foldGen` is the click: the Set is mutated in place.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.turns, state.status, worked, foldGen, state.transcriptGen, seedGen.current]);
+  const onToggleCollapse = useCallback((exchange: string) => {
+    const set = collapsedEx.current;
+    if (!set.delete(exchange)) set.add(exchange);
+    // Same rule as the fold row: the log's height changed on purpose, so drop
+    // the follow BEFORE it changes (the ResizeObserver would snap to the end).
     followTail.current = false;
     bumpFold((n) => n + 1);
   }, []);
-  // A CLICK ON A USER MESSAGE TOGGLES THE REPLY UNDER IT (always on since
-  // 2026-11-06; it was an opt-in pref before): the assistant rows between this message and the next
-  // one are read together — any of them folded, every one becomes
-  // `manual-open`, the same pin the ✻ mark writes; all of them open, every
-  // one becomes `manual-closed`, the same pin a fold's own click writes. A
-  // one-liner (no fold state at all) and a reply still streaming are left
-  // as they are: the first is never folded, the second is never folded
-  // while it is being written (the seed's rule) — and so is the reply the
-  // run is BLOCKED in (`blockedFold`, an unanswered card: `pendingCard`
-  // draws it open and its own fold toggle is withheld; CodeRabbit on
-  // #2154): it opens with the others, it never folds.
-  const turnsRef = useRef(state.turns);
-  turnsRef.current = state.turns;
-  const blockedFoldRef = useRef(blockedFold);
-  blockedFoldRef.current = blockedFold;
-  const onOpenReply = useCallback((key: string) => {
-    const turns = turnsRef.current;
-    const at = turns.findIndex((t) => t.key === key);
-    if (at < 0) return;
-    const ids: string[] = [];
-    for (let i = at + 1; i < turns.length && turns[i].role !== "user"; i++) {
-      const t = turns[i];
-      if (t.role !== "assistant" || t.streaming) continue;
-      const id = foldIds.current.get(t.key);
-      if (id !== undefined) ids.push(id);
+  // user turn key -> the exchange its message heads (its first assistant turn)
+  const exchangeOf = useMemo(() => {
+    const m = new Map<string, string>();
+    let userKey: string | null = null;
+    for (const t of state.turns) {
+      if (t.role === "user") userKey = t.key;
+      else if (t.role === "assistant" && userKey !== null && !m.has(userKey)) m.set(userKey, t.key);
     }
-    if (ids.length === 0) return;
-    const open = ids.some((id) => isFolded(folds.current.get(id)));
-    for (const id of ids) {
-      if (!open && id === blockedFoldRef.current) continue;
-      folds.current.set(id, open ? "manual-open" : "manual-closed");
-    }
-    // Same rule as `onToggleCollapse`: the reader asked to READ something.
+    return m;
+  }, [state.turns]);
+  const onToggleFold = useCallback((exchange: string) => {
+    const set = openFolds.current;
+    if (!set.delete(exchange)) set.add(exchange);
+    // THE READER JUST CHANGED THE LOG'S HEIGHT ON PURPOSE: the ResizeObserver
+    // answers a resize by writing `scrollTop = scrollHeight`, and what was just
+    // opened would go off the bottom. A gesture that asks to READ something drops
+    // the follow first (same line as the `?msg=` anchor).
     followTail.current = false;
     bumpFold((n) => n + 1);
   }, []);
@@ -1061,6 +1016,12 @@ export const Transcript = memo(function Transcript({
   useHoldTail(useCallback(() => {
     followTail.current = false;
   }, []));
+
+  // A rail jump asks to be somewhere that is not the tail: same rule as the
+  // fold row, or the next resize snaps the smooth scroll back to the end.
+  const dropFollow = useCallback(() => {
+    followTail.current = false;
+  }, []);
 
   const [jumpState, setJumpState] = useState<JumpState>(NO_JUMP);
   // Where each pill goes, read at the click (a turn index, or the NEW rule).
@@ -1284,11 +1245,13 @@ export const Transcript = memo(function Transcript({
   const pickFor = useMemo(() => (pick ? pickPlan(state.turns, pick.keys, pick.onToggle) : new Map<string, TurnPick>()), [pick, state.turns]);
 
   return (
-    <div className={"chat-logwrap"} ref={port}>
+    <RunControlsContext.Provider value={runControls}>
+    <div className={railShown(state.turns, state.historyLoading) ? "chat-logwrap has-rail" : "chat-logwrap"} ref={port}>
+      {state.historyLoading ? null : <ChatRail turns={state.turns} port={port} onJump={dropFollow} />}
       {state.historyLoading || !settled ? null : (
         <JumpButton dir="up" shown={jumpState.up} newCount={jumpState.upN} onJump={onJumpUp} />
       )}
-      <div className={cn("chat-log", !settled && "is-settling")} ref={log}>
+      <div className={cn("chat-log", !settled && "is-settling", live && "is-live")} ref={log}>
         {state.historyLoading ? (
           <HistorySkeleton />
         ) : (
@@ -1324,24 +1287,21 @@ export const Transcript = memo(function Transcript({
                 <Turn
                   turn={turn}
                   anchored={turn.role === "user" && !!flare && turn.uuid === flare}
+                  {...(ti === state.turns.length - 1 && isLiveLastTurn(state.turns, state.status) ? { liveTail: true } : {})}
                   {...(tail && tail.turnKey === turn.key ? { tail } : {})}
                   {...(onShowSent ? { onShowSent } : {})}
                   {...(onPullPending ? { onPullPending } : {})}
-                  onOpenReply={onOpenReply}
                   {...(onFork ? { onFork } : {})}
                   {...(pickFor.get(turn.key) ? { pick: pickFor.get(turn.key)! } : {})}
                   {...(onBreakoutContext ? { onBreakoutContext } : {})}
                   {...(after ? { cardsAfter: after } : {})}
                   {...(onOpenShot ? { onOpenShot } : {})}
                   {...(paneNoun ? { paneNoun } : {})}
-                  {...(worked.get(turn.key) ?? {})}
                   cwd={cwd}
-                  collapsed={isFolded(folds.current.get(foldIds.current.get(turn.key) ?? turn.key))}
+                  {...(plans.get(turn.key) ? { plan: plans.get(turn.key)! } : {})}
+                  onToggleFold={onToggleFold}
                   onToggleCollapse={onToggleCollapse}
-                  {...(blocked === turn.key &&
-                  folds.current.get(foldIds.current.get(turn.key) ?? turn.key) !== "manual-closed"
-                    ? { pendingCard: true }
-                    : {})}
+                  {...(turn.role === "user" && exchangeOf.get(turn.key) ? { collapseKey: exchangeOf.get(turn.key)! } : {})}
                 >
                   {/* Parked cards belong to the turn they were answered in —
                       whichever turn that was, streaming or long finished.
@@ -1396,8 +1356,8 @@ export const Transcript = memo(function Transcript({
                 pickerMode={pickerMode}
                 actions={actions}
               />
-              {state.working ? (
-                <WorkingLine working={state.working} status={state.status} onStop={onStop} onBackground={onBackground} tasks={state.tasks} />
+              {state.working && !workingLineHidden(state.working, state.status, lastRowRunning && !hintOnLine) ? (
+                <WorkingLine working={state.working} status={state.status} onStop={onStop} showStop={showLineStop} tasks={state.tasks} bg={hintOnLine ? runControls : null} />
               ) : null}
             </div>
           </>
@@ -1407,6 +1367,7 @@ export const Transcript = memo(function Transcript({
         <JumpButton dir="down" shown={jumpState.down} toMsg={jumpState.downMsg} newCount={jumpState.downN} onJump={onJumpDown} />
       )}
     </div>
+    </RunControlsContext.Provider>
   );
 });
 
@@ -1588,77 +1549,6 @@ export function openCardIds(rows: ChatState["permissions"]): string {
   return openCardRows(rows)
     .map((p) => p.id)
     .join(",");
-}
-
-/**
- * HOW OPEN A REPLY IS, AND WHO SAID SO (design.md §B, Akshil 2026-09-15).
- *
- * Two bits, not one. "Is it folded" is what the row needs; "did the reader ask
- * for that" is what the LOG needs, because the arrival of a new response folds
- * the replies the rule opened and must leave alone the one the reader opened
- * themselves. A boolean plus a side-set of manual keys said the same thing and
- * kept drifting out of step with it — the set only ever learned about folds,
- * never about opens, so a reply the reader had deliberately unfolded was
- * indistinguishable from one the rule had left open.
- */
-export type FoldState = "default-open" | "default-closed" | "manual-open" | "manual-closed";
-
-/** Is a reply in this state drawn as one line? Also the answer for a turn with
- *  no entry at all (a row nothing has seeded yet): open, like a live one. */
-export function isFolded(state: FoldState | undefined): boolean {
-  return state === "default-closed" || state === "manual-closed";
-}
-
-/**
- * THE KEY A REPLY'S FOLD IS REMEMBERED BY (review #1).
- *
- * The turn's own uuid wherever the wire carries one, because that is the only
- * identity a reply keeps across a reload and across a switch to another
- * conversation and back. `key` is the fallback and today it is what every
- * restored assistant row has: `protocol/history.ts` numbers them by POSITION
- * (`"h:" + i`), which is why the map is also cleared per transcript — a
- * positional key means row 7 of one conversation and row 7 of the next are the
- * same string.
- */
-export function foldKey(turn: ChatState["turns"][number]): string {
-  return (turn as { uuid?: string }).uuid || turn.key;
-}
-
-/**
- * THE TURN AN UNANSWERED CARD BELONGS TO, or null (review #2) — the one reply
- * that may not be folded while the run is blocked on it (design.md §B).
- *
- * It is NOT "the newest reply". A card carries the id of the tool call that
- * asked (`toolUseId`, the same field `parkPlan` files a resolved card by), so
- * the turn that owns it is the turn holding that chip — which after a restore,
- * or after a reply has already moved on, is not the turn at the bottom. Reading
- * it as the newest one un-folded whichever reply happened to be last, including
- * one the reader had just folded.
- *
- * With no id to go on the answer is the LIVE turn and nothing else: a streaming
- * reply is the only turn a card can be blocking that the reader could not have
- * folded themselves, so guessing stops there.
- */
-export function blockedTurnKey(
-  turns: ChatState["turns"],
-  rows: ChatState["permissions"],
-): string | null {
-  const open = rows.filter((p) => p && p.id && !p.decision);
-  if (!open.length) return null;
-  for (const p of open) {
-    const wanted = (p as { toolUseId?: string }).toolUseId;
-    if (!wanted) continue;
-    for (const t of turns) {
-      if (t.role !== "assistant") continue;
-      const segs = t.segments ?? [];
-      for (const seg of segs) if (seg.kind === "tool" && seg.id === wanted) return t.key;
-    }
-  }
-  for (let i = turns.length - 1; i >= 0; i--) {
-    const t = turns[i];
-    if (t.role === "assistant" && t.streaming) return t.key;
-  }
-  return null;
 }
 
 /** The newest assistant turn's key, or null — the one reply the fold rule

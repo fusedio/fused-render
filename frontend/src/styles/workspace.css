@@ -115,6 +115,136 @@
   margin-left: 4px;
   margin-right: 0;
 }
+/* Lit while its menu is up, as a rail door is beside its window. */
+.ws-strip-new.is-open {
+  color: var(--fg);
+  background: rgba(var(--tint), 0.1);
+}
+
+/* THE + MENU (NewTabMenu, WS-44): the app's own menu surface
+   (.context-menu) on the shadcn menu's keyboard and submenus — four kinds,
+   each a row with its list behind it. */
+.ws-newmenu {
+  min-width: 200px;
+  padding: 5px;
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 28px var(--shadow-lg);
+  color: var(--fg);
+  user-select: none;
+}
+/* A kind's list: wide enough for a name and its place, and it scrolls.
+   ONE LIST TO THE EYE (owner, 2026-12-01: the lists "close and open, which
+   is jumpy and flickery — like the rail popover, it shifts and changes
+   content, that's it"):
+   - no fade or zoom, in or out;
+   - the list being left STAYS, as it is, until the next one stands
+     (`data-closed`: an animation that changes nothing keeps it mounted) —
+     it used to go the moment the pointer left its row, up to 160 ms before
+     the next list came, and that gap was the blink;
+   - the moment another list is up, or the whole menu goes, the one left is
+     gone (`.is-replaced`, NewTabMenu `subClass`): never two at once;
+   - a flyout of a list (Settings' Help) has no neighbour to hand over to:
+     it never lingers (`.no-linger`) and goes with its parent. */
+.ws-newmenu.ws-newmenu-sub {
+  min-width: 260px;
+  max-width: 380px;
+  max-height: min(var(--available-height), 420px);
+  animation: none !important;
+  transition: none !important;
+}
+.ws-newmenu.ws-newmenu-sub[data-closed] {
+  animation: ws-newmenu-linger 180ms linear both !important;
+  pointer-events: none;
+}
+.ws-newmenu.ws-newmenu-sub.is-replaced,
+.ws-newmenu.ws-newmenu-sub.no-linger[data-closed] {
+  animation: none !important;
+  visibility: hidden;
+}
+@keyframes ws-newmenu-linger {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+  }
+}
+/* The Settings list is names only: no place pills to make room for. */
+.ws-newmenu.ws-newmenu-sub.ws-newmenu-settings,
+.ws-newmenu.ws-newmenu-settings .ws-newmenu-sub {
+  min-width: 200px;
+}
+/* A NARROW WINDOW: at 380px the list fitted on neither side of the menu and
+   dropped under it, over the kinds it was opened from. Narrower, it stands
+   beside the menu again. */
+@media (max-width: 1000px) {
+  .ws-newmenu.ws-newmenu-sub {
+    min-width: 200px;
+    max-width: 280px;
+  }
+}
+.ws-newmenu .ws-newmenu-item {
+  gap: 10px;
+  min-height: 28px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--fg);
+  cursor: pointer;
+  white-space: nowrap;
+}
+/* The pointer's row and the keyboard's are one look: the menu's grey wash,
+   never the accent (the shadcn item's own focus colour). */
+.ws-newmenu .ws-newmenu-item[data-highlighted],
+.ws-newmenu .ws-newmenu-item:focus,
+.ws-newmenu .ws-newmenu-item[data-popup-open] {
+  background: rgba(var(--tint), 0.08);
+  color: var(--fg);
+}
+.ws-newmenu .ws-newmenu-item[data-disabled] {
+  color: var(--fg-muted);
+  opacity: 0.5;
+  cursor: default;
+}
+.ws-newmenu .ws-newmenu-item svg {
+  color: var(--fg-muted);
+}
+.ws-newmenu .ws-newmenu-item .ws-newmenu-name {
+  /* The row's own colour, not the shadcn item's focus colour for its
+     descendants. */
+  color: inherit;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* A row's shortcut, at its right end: the keys as Preferences spells them. */
+.ws-newmenu .ws-newmenu-kbd {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding-left: 16px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
+/* A kind's "+" row reads as quietly as the page's (.ws-newtab-add). */
+.ws-newmenu .ws-newmenu-add {
+  color: var(--fg-muted);
+}
+.ws-newmenu .ws-newmenu-add[data-highlighted] {
+  color: var(--fg);
+}
+.ws-newmenu-add .ws-newtab-ico {
+  color: inherit;
+}
+.ws-newmenu .ws-newmenu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border);
+}
 
 /* Beside an arrow the strip needs no gutter of its own on that side. */
 .ws-strip-bar.is-over > .ws-strip {
@@ -385,13 +515,6 @@
   opacity: 1;
 }
 
-.ws-panel-note {
-  margin: 0;
-  padding: 16px;
-  color: var(--fg-muted);
-  font-size: 13px;
-}
-
 /* TASKS: the list, and the peeked chat beside it (wide) or over it (narrow). */
 .ws-panel-tasks {
   flex: 1 1 auto;
@@ -436,9 +559,8 @@ html.ws-host .claude-rail-peek :is(.claude-rail-peek-head, .task-head) :is(input
 }
 
 /* A NEW TAB'S PAGE (shell/workspace/NewTab, WS-44): one column, the search
-   box near the top; under it, with the box empty, the quick links, the
-   sections by kind and a line of key hints — while a query is typed, the
-   open tabs and the search's results. The page scrolls, not the results. */
+   box at the top; under it, with the box empty, the sections by kind —
+   while a query is typed, the open tabs and the search's results. The page scrolls, not the results. */
 .ws-newtab {
   flex: 1 1 auto;
   min-height: 0;
@@ -454,7 +576,9 @@ html.ws-host .claude-rail-peek :is(.claude-rail-peek-head, .task-head) :is(input
   width: 100%;
   max-width: 640px;
   box-sizing: border-box;
-  padding: 12vh 16px 32px;
+  /* Home's top padding (.home-inner; owner, 2026-11-30: 12vh was "too much
+     space on top"). */
+  padding: 40px 16px 32px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -556,54 +680,9 @@ html.ws-host .claude-rail-peek :is(.claude-rail-peek-head, .task-head) :is(input
   flex: 0 0 auto;
   margin-left: auto;
 }
-.ws-newtab-claude {
-  flex: 0 0 auto;
-  display: inline-flex;
-  width: 14px;
-  height: 14px;
-  align-items: center;
-  justify-content: center;
-  /* The New task card's Claude mark (new-task.css). */
-  color: var(--nt-mark);
-  font-size: 14px;
-}
 
-/* THE EMPTY BOX'S PAGE (WS-44): the quick links in one row under the box
-   (wrapping on a narrow tab, never scrolling sideways), the sections by kind,
-   the key hints. One row height and one type scale with the rows above. */
-.ws-newtab-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 4px;
-  min-width: 0;
-}
-.ws-newtab-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  max-width: 100%;
-  box-sizing: border-box;
-  padding: 6px 10px 6px 8px;
-  border: none;
-  border-radius: 7px;
-  background: none;
-  color: var(--fg);
-  font: inherit;
-  font-size: 13px;
-  text-decoration: none;
-  cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease-out);
-}
-.ws-newtab-link:hover {
-  background: rgba(var(--tint), 0.06);
-}
-.ws-newtab-link-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+/* THE EMPTY BOX'S PAGE (WS-44): the sections by kind. One row height and
+   one type scale throughout. */
 .ws-newtab-item:focus-visible {
   outline: 1px solid rgba(var(--tint), 0.24);
   outline-offset: -1px;
@@ -619,33 +698,48 @@ html.ws-host .claude-rail-peek :is(.claude-rail-peek-head, .task-head) :is(input
   justify-content: center;
   color: var(--fg-muted);
 }
-.ws-newtab-ico .ws-newtab-claude {
-  color: var(--nt-mark);
+/* A row's height was its place pill's: a row with none (the "+" and "See
+   more" rows, a favourite that names no place) keeps the same 34px, so a
+   section is one rhythm. */
+.ws-newtab-item {
+  min-height: 34px;
+}
+/* A section's "+" row (the sidebar's .current-app-new): the door reads as
+   quietly as the heading above it, and wakes on hover and the keys. */
+.ws-newtab-add {
+  color: var(--fg-muted);
+}
+.ws-newtab-add:hover,
+.ws-newtab-add:focus-visible {
+  color: var(--fg);
+}
+.ws-newtab-add .ws-newtab-ico {
+  color: inherit;
+}
+.ws-newtab-plus {
+  font-size: 15px;
+  line-height: 1;
+}
+/* "See more", the section's last row: set under the names (the icon slot and
+   its gap), muted like the heading. */
+.ws-newtab-more {
+  padding-left: 32px;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.ws-newtab-more:hover,
+.ws-newtab-more:focus-visible {
+  color: var(--fg);
+}
+/* A project with no icon: the sidebar row's star, at the sidebar's size. */
+.ws-newtab-star {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
 }
 .ws-newtab-emoji {
   font-size: 13px;
   line-height: 1;
-}
-.ws-newtab-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 0 0 4px;
-}
-.ws-newtab-head .ws-newtab-heading {
-  margin: 0;
-}
-/* The kind's own page: as quiet as the header it sits in. */
-.ws-newtab-all {
-  padding: 0 8px;
-  border-radius: 5px;
-  color: var(--fg-muted);
-  font-size: 11.5px;
-  text-decoration: none;
-}
-.ws-newtab-all:hover {
-  color: var(--fg);
 }
 /* WHERE IT LIVES: a pill at the row's right end (the sidebar's canvas tag,
    .canvas-row-env), not run on after the name — a path beside a name read
@@ -677,21 +771,4 @@ html.ws-host .claude-rail-peek :is(.claude-rail-peek-head, .task-head) :is(input
 }
 .ws-newtab-place + .ws-newtab-time {
   margin-left: 0;
-}
-.ws-newtab-keys {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  margin: 4px 0 0;
-  padding: 0 8px;
-  color: var(--fg-muted);
-  font-size: 11.5px;
-}
-.ws-newtab-keys kbd {
-  font: inherit;
-  margin-right: 2px;
-  padding: 0 4px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--bg-alt);
 }

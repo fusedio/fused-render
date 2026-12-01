@@ -57,6 +57,9 @@ export interface LocalContext {
   /** The chat's current model: `/effort` validates against ITS levels. */
   model?: string;
   hasSession?: boolean;
+  /** The pair is the host's to fix (an expert's settings, `ChatMount.settingsFixed`): `/model` and
+   *  `/effort` are refused, as the pills are disabled. */
+  settingsFixed?: boolean;
 }
 
 export function planLocalCommand(cmd: ClassifiedCommand, ctx: LocalContext): LocalPlan {
@@ -74,6 +77,7 @@ export function planLocalCommand(cmd: ClassifiedCommand, ctx: LocalContext): Loc
       if (cmd.name === "help") return { refuse: "/help opens the command menu" };
       return { do: cmd.name };
     case "model": {
+      if (ctx.settingsFixed) return { refuse: "The model is set in the expert's settings" };
       const value = localModelArg(cmd.arg, ctx.backend);
       if (!value) {
         const full = rawModelIds(ctx.backend) ? "a full model id" : "a full claude-… model id";
@@ -82,6 +86,7 @@ export function planLocalCommand(cmd: ClassifiedCommand, ctx: LocalContext): Loc
       return { do: "model", value };
     }
     case "effort": {
+      if (ctx.settingsFixed) return { refuse: "The effort is set in the expert's settings" };
       const value = localEffortArg(cmd.arg, ctx.backend, ctx.model);
       if (!value) {
         const levels = effortsForModel(ctx.backend, ctx.model);

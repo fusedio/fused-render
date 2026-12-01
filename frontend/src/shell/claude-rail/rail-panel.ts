@@ -1,7 +1,8 @@
 // THE RAIL BESIDE A WORKSPACE'S RIGHT PANEL (SPEC §56 WS-21; shell/workspace).
 // In a workspace host the window has ONE rail. `RailPanel` is what the host
 // hands ClaudeRail. The foot — favourites and pinned bots, window B — keeps
-// every rule it has.
+// every rule it has. It has no Git door: Git is a mode of the tab's page
+// (WS-25), so the host hands the rail no `git`.
 //
 // THE PANEL'S STATE PICKS THE RAIL'S MODE (SPEC §56 WS-41; Akshil,
 // 2026-11-29). OPEN, the rail drives the panel (above) and window A has no
@@ -22,9 +23,10 @@ import type { Task, TaskPulseTask } from "@platform/lib/api";
  *  nothing. */
 export type RailPanelShows =
   | { kind: "none" }
-  | { kind: "tasks" }
+  /** `projects`: the seeded Tasks a count item opened (tasks-peek-store
+   *  `TasksSeed`) — that item's view, not the Tasks door's. */
+  | { kind: "tasks"; projects?: readonly string[]; peek?: boolean }
   | { kind: "bots" }
-  | { kind: "git" }
   | { kind: "mode"; mode: string }
   | { kind: "home" }
   | { kind: "chat"; sessionId: string | null; queued: string | null };
@@ -36,9 +38,10 @@ export interface RailPanel {
   /** A list ring's click: that task's chat. False when the task has no chat
    *  to open there (the rail then does what it always did). */
   openChat(t: TaskPulseTask, row: Task | null): boolean;
-  openTasks(): void;
+  /** The Tasks door — or, with `projects`, a count item: the Tasks page on
+   *  its Project view, filtered to those folders. */
+  openTasks(projects?: readonly string[]): void;
   openBots(): void;
-  openGit(): void;
   openMode(mode: string): void;
   /** The +: the active tab's Claude home. */
   openHome(): void;
@@ -66,4 +69,21 @@ export function railDrives(panel: RailPanel | undefined): RailPanel | undefined 
 export function doorLook(o: { driven: boolean; shown: boolean; card: string }): string {
   if (o.driven) return o.shown ? " is-open" : o.card;
   return o.card || (o.shown ? " is-open" : "");
+}
+
+/** Does the panel show the Tasks page seeded with exactly these folders (a
+ *  count item's view)? With none asked for: the unseeded page, the Tasks
+ *  door's own. */
+export function panelShowsTasks(shows: RailPanelShows, projects?: readonly string[]): boolean {
+  if (shows.kind !== "tasks") return false;
+  const a = shows.projects ?? [];
+  const b = projects ?? [];
+  return a.length === b.length && a.every((p, i) => p === b[i]);
+}
+
+/** Does the panel's Tasks view have a task's chat open (`peek`)? Then a
+ *  press on the door already lit for it is not "the same view again": it
+ *  takes the panel back to the list (owner, 2026-11-30). */
+export function panelPeeksTask(shows: RailPanelShows): boolean {
+  return shows.kind === "tasks" && !!shows.peek;
 }

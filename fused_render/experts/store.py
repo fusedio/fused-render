@@ -17,7 +17,13 @@ from fused_render.experts import home as hm
 NAME_MAX = 80
 ABOUT_MAX = 300
 #: The agents an expert may run on (`Expert.backend`); the first is the default.
-BACKENDS = ("claude", "copilot")
+BACKENDS = ("claude", "copilot", "cursor")
+#: The model and effort a new expert's sessions run on (`Expert.model` / `Expert.effort`): fixed per expert, set in
+#: its dialog, never the chat's pills. An older manifest without the fields reads as these.
+DEFAULT_MODEL = "sonnet"
+DEFAULT_EFFORT = "medium"
+MODEL_MAX = 80
+_MODEL_RE = re.compile(r"[A-Za-z0-9._/:\[\]-]{1,%d}" % MODEL_MAX)
 
 
 def run_backend(backend: str) -> str:
@@ -31,6 +37,23 @@ def run_backend(backend: str) -> str:
     if registry.is_enabled(backend):
         return backend
     return next((b for b in BACKENDS if registry.is_enabled(b)), backend)
+
+
+def default_model(backend: str) -> str:
+    """The model a new expert on `backend` runs on: Sonnet on Claude, else the agent's own default."""
+    from fused_render.agent_backends import registry
+
+    return DEFAULT_MODEL if backend == "claude" else registry.get(backend).default_model
+
+
+def default_effort(backend: str) -> str:
+    """The effort a new expert on `backend` runs on: medium where the agent takes a level, "" (its own default)
+    where it takes none (Cursor)."""
+    from fused_render.agent_backends import registry
+
+    return DEFAULT_EFFORT if DEFAULT_EFFORT in registry.get(backend).efforts else ""
+
+
 _LOCK = threading.Lock()
 
 
@@ -44,10 +67,14 @@ class Expert:
     home: str
     #: The agent its sessions run on (`BACKENDS`): the main chat, a breakout and the learning run alike.
     backend: str = "claude"
+    #: The model and effort every one of its sessions runs on (main chat, breakout, learning run, an app's
+    #: message): fixed here, so the user never re-picks them per turn. `effort` "" is the agent's own default.
+    model: str = DEFAULT_MODEL
+    effort: str = DEFAULT_EFFORT
 
     def manifest(self) -> dict:
         return {"id": self.id, "name": self.name, "about": self.about, "folder": self.folder, "face": self.face,
-                "backend": self.backend}
+                "backend": self.backend, "model": self.model, "effort": self.effort}
 
 
 class Invalid(ValueError):
@@ -63,8 +90,14 @@ def _load(folder: str) -> Expert | None:
     if not isinstance(m, dict) or not m.get("id"):
         return None
     backend = m.get("backend") if m.get("backend") in BACKENDS else "claude"  # a manifest from before the field
+    # A manifest from before the fields: the agent's own default model (Copilot's "auto", not Sonnet, which it
+    # would refuse at spawn and the dialog could not save beside).
+    model = m.get("model") if isinstance(m.get("model"), str) and _MODEL_RE.fullmatch(m["model"]) \
+        else default_model(backend)
+    effort = m.get("effort") if isinstance(m.get("effort"), str) and len(m["effort"]) <= 16 else default_effort(backend)
     return Expert(id=m["id"], name=m.get("name") or m["id"], about=m.get("about") or "",
-                      folder=m.get("folder") or "", face=m.get("face") or None, home=folder, backend=backend)
+                      folder=m.get("folder") or "", face=m.get("face") or None, home=folder, backend=backend,
+                      model=model, effort=effort)
 
 
 def all() -> list[Expert]:  # noqa: A001
@@ -89,7 +122,9 @@ def for_folder(path: str) -> list[str]:
     return [s.name for s in all() if s.folder and (p == s.folder or p.startswith(s.folder.rstrip(os.sep) + os.sep))]
 
 
-def _clean(fields: dict, own_id: str = "") -> dict:
+def _clean(fields: dict, own_id: str = "", backend: str = "claude") -> dict:
+    """`backend` is the expert's current agent, which a model or effort is checked against when the fields do not
+    name a new one."""
     out = {}
     if "name" in fields:
         out["name"] = " ".join(str(fields["name"] or "").split())[:NAME_MAX]
@@ -112,22 +147,46 @@ def _clean(fields: dict, own_id: str = "") -> dict:
             raise Invalid("'face' must be an object")
         out["face"] = fields["face"] or None
     if "backend" in fields:
-        # Which agent runs its sessions. Only the two harnesses the expert seams are built for (launch.py): a
+        # Which agent runs its sessions. Only the harnesses the expert seams are built for (launch.py): a
         # session needs the services' MCP servers, an appended sentence and the gated tools' cards, which
-        # agent.py hands to Claude (`_claude_argv`) and Copilot (`_copilot_argv`).
+        # agent.py hands to Claude (`_claude_argv`), Copilot (`_copilot_argv`) and Cursor (`_cursor_argv`).
         b = str(fields["backend"] or "claude")
         if b not in BACKENDS:
-            raise Invalid("An expert runs on Claude or Copilot")
+            raise Invalid("An expert runs on Claude, Copilot or Cursor")
         out["backend"] = b
+    if "model" in fields or "effort" in fields:
+        # Fixed per expert. The model is an id of its agent's catalog (or one the catalog has not caught up
+        # with: only another agent's model is refused, `registry.foreign_model_error`); the effort one of the
+        # agent's levels, or "" for the agent's own default.
+        from fused_render.agent_backends import registry
+
+        backend = out.get("backend") or backend or "claude"
+        if "model" in fields:
+            model = str(fields["model"] or "").strip()
+            if not model or not _MODEL_RE.fullmatch(model):
+                raise Invalid("An expert needs a model")
+            foreign = registry.foreign_model_error(backend, model)
+            if foreign:
+                raise Invalid(foreign["error"])
+            out["model"] = model
+        if "effort" in fields:
+            effort = str(fields["effort"] or "").strip()
+            if effort and effort not in registry.get(backend).efforts:
+                raise Invalid(f"{effort!r} is not an effort {registry.get(backend).label} offers")
+            out["effort"] = effort
     return out
 
 
 def create(name: str, about: str, folder: str = "", face: dict | None = None, *, subject: str = "",
-           skills: dict[str, str] | None = None, backend: str = "claude") -> Expert:
+           skills: dict[str, str] | None = None, backend: str = "claude", model: str = "",
+           effort: str | None = None) -> Expert:
     """A new home with its first commit. `subject` (a charter section) and `skills` (`{name: SKILL.md text}`) are
-    the shipped Canvas expert's content."""
+    the shipped Canvas expert's content. `model` "" and `effort` None are the agent's defaults (`default_model`,
+    `default_effort`)."""
     with _LOCK:
-        f = _clean({"name": name, "about": about, "folder": folder, "face": face, "backend": backend})
+        f = _clean({"name": name, "about": about, "folder": folder, "face": face, "backend": backend,
+                    "model": model or default_model(backend),
+                    "effort": default_effort(backend) if effort is None else effort})
         slug = re.sub(r"[^a-z0-9]+", "-", f["name"].lower()).strip("-")[:48] or "expert"
         home, n = os.path.join(paths.root(), slug), 2
         while os.path.exists(home):
@@ -147,7 +206,13 @@ def update(spec_id: str, **fields) -> Expert:
     if s is None:
         raise KeyError(spec_id)
     was = s.backend
-    for k, v in _clean(fields, s.id).items():
+    cleaned = _clean(fields, s.id, s.backend)
+    if cleaned.get("backend", was) != was and "model" not in cleaned:
+        # A new agent has its own catalog: the old pick would be foreign there (or fail at spawn), so it
+        # starts on the agent's default pair, as a new expert on that agent would.
+        cleaned.setdefault("model", default_model(cleaned["backend"]))
+        cleaned.setdefault("effort", default_effort(cleaned["backend"]))
+    for k, v in cleaned.items():
         setattr(s, k, v)
     hm.write_json(os.path.join(s.home, paths.MANIFEST), s.manifest())
     hm.rewrite_charter(s.home, s.name, s.about)
@@ -173,7 +238,9 @@ def settle_backend(s: Expert) -> Expert:
     try:
         return update(s.id, backend=want)
     except (OSError, KeyError):
-        s.backend = want
+        # The same expert `update` would have returned: on the new agent, on its default pair (the old model
+        # is the old agent's).
+        s.backend, s.model, s.effort = want, default_model(want), default_effort(want)
         return s
 
 

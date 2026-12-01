@@ -20,7 +20,7 @@ from fused_render.experts import home as hm
 
 router = APIRouter()
 P = "/api/experts"
-FIELDS = ("name", "about", "folder", "face", "backend")
+FIELDS = ("name", "about", "folder", "face", "backend", "model", "effort")
 
 
 def _handled(fn):
@@ -84,8 +84,11 @@ def experts_create(body: dict = Body(...), x_fused: str | None = Header(default=
     if guard := _require_fused(x_fused):
         return guard
     f = _fields(body)
+    backend = str(f.get("backend") or "claude")
+    # Model and effort are fixed per expert (store.DEFAULT_MODEL / DEFAULT_EFFORT when the form says nothing).
+    pick = {k: str(f[k]) for k in ("model", "effort") if k in f}
     return _row(store.create(str(f.get("name") or ""), str(f.get("about") or ""), str(f.get("folder") or ""),
-                             f.get("face"), backend=str(f.get("backend") or "claude")))
+                             f.get("face"), backend=backend, **pick))
 
 
 @router.patch(P + "/{spec_id}")
@@ -361,9 +364,10 @@ def experts_session_tool(spec_id: str, server: str, body: dict = Body(...),
     if refused:
         return refused
     name = str(body.get("name") or "")
-    # A Copilot session's MCP servers carry its run id (`agent._copilot_argv`), and its gated tools (the launch
-    # spec's `ask`: a new canvas, a new task) get their card from the server (`launch.ask_card`). A Claude
-    # session sends no run id: Claude Code's own ask rule raised the card before the call reached here.
+    # A Copilot or Cursor session's MCP servers carry its run id (`agent._copilot_argv`, `_cursor_argv`), and
+    # its gated tools (the launch spec's `ask`: a new canvas, a new task) get their card from the server
+    # (`launch.ask_card`). A Claude session sends no run id: Claude Code's own ask rule raised the card before
+    # the call reached here.
     run_id = str(body.get("run_id") or "")
     if run_id and name in _GATED.get(server, ()) and not launch.ask_card(s, run_id, f"mcp__{server}__{name}", args):
         return {"content": [{"type": "text", "text": launch.DECLINED}], "isError": True}

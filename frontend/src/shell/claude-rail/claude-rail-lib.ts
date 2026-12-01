@@ -593,6 +593,144 @@ export function railRows(
   return [...out, ...sortForList(ranked, now).map((t) => byKey.get(t.key)!)];
 }
 
+/** HOW MANY SLOTS A WORKSPACE RAIL'S SECTION SHOWS AT LEAST (owner,
+ *  2026-11-30: "we show 3 items at max in active tab tasks and inactive tabs
+ *  section") — the floor since the sections grow with the rail's height
+ *  (`sectionSlots`): two tasks and the count item. */
+export const SECTION_SLOTS = 3;
+
+/** …AND AT MOST (owner, 2026-11-30: "let it occupy as much height as possible
+ *  for tasks and then show max 5 tasks then a more button for both active and
+ *  inactive tabs"): five tasks and the count item. */
+export const SECTION_SLOTS_MAX = 6;
+
+/** How many slots each section of a workspace rail draws. */
+export type SectionSlots = Record<RailSection, number>;
+
+/** The px one slot takes in the list (claude-rail.css: a 28px seat and the
+ *  4px gap), and what the tabs' hairline adds (1px, 2px margins, its gap). */
+const SLOT_PX = 32;
+const SECTION_SEP_PX = 9;
+
+/** HOW MANY SLOTS FIT A LIST `px` TALL (its box, wash padding included — the
+ *  padding is what the last slot's missing gap gives back), `sep` when the
+ *  tabs' hairline stands in it. */
+export function slotsThatFit(px: number, sep: boolean): number {
+  return Math.max(0, Math.floor((px - (sep ? SECTION_SEP_PX : 0)) / SLOT_PX));
+}
+
+/**
+ * THE SECTIONS' SLOTS FOR THE ROOM THERE IS (owner, 2026-11-30: "make it
+ * dynamic with height … if there is no space then first the inactive tabs
+ * will shrink till 2+2 and then active tabs will shrink 2+2"). Each section
+ * wants a slot per task, six at most (five tasks and the count item); with
+ * fewer than that many `room` slots in the rail the OTHER tabs' section
+ * gives way first, down to three (two tasks and the count item), then the
+ * active tab's, down to the same. Below that the list scrolls, as it did.
+ */
+export function sectionSlots(active: number, others: number, room: number): SectionSlots {
+  const want = (n: number) => Math.min(n, SECTION_SLOTS_MAX);
+  const floor = (n: number) => Math.min(n, SECTION_SLOTS);
+  const o = Math.max(floor(others), Math.min(want(others), room - want(active)));
+  const a = Math.max(floor(active), Math.min(want(active), room - o));
+  return { active: a, others: o };
+}
+
+/** One slot of a workspace rail's list: a task's ring, or the section's
+ *  count item — the door to the tasks it does not draw. */
+export type RailItem =
+  | { kind: "seat"; seat: RailRow }
+  | { kind: "more"; section: RailSection; hidden: number };
+
+/** The two sections of a workspace rail (`railRows`): the active tab's
+ *  tasks, and every other tab's (the seats that carry `at`). */
+export type RailSection = "active" | "others";
+
+export const sectionOf = (seat: RailRow): RailSection => (seat.at ? "others" : "active");
+
+/**
+ * A WORKSPACE RAIL'S LIST, CAPPED PER SECTION (owner, 2026-11-30: "first two
+ * items are tasks, then third item will be a task, or a x+ count … if there
+ * is 0/1/2 tasks we show them as 0/1/2 task items. if there are 3 tasks we
+ * show 3 tasks as is. if there are 4 or more we show first two then say 2+
+ * more"). `seats` is `railRows`' answer — the active tab's first, then the
+ * other tabs' — and its order is kept: a section of up to its `slots` seats
+ * is drawn whole; a longer one keeps its first `slots - 1` and ends in a
+ * count item for the rest. The slots are the rail's height's to say
+ * (`sectionSlots`): three a section until it is measured.
+ */
+export function capSections(
+  seats: readonly RailRow[],
+  slots: SectionSlots = { active: SECTION_SLOTS, others: SECTION_SLOTS },
+): RailItem[] {
+  const out: RailItem[] = [];
+  for (const section of ["active", "others"] as const) {
+    const own = seats.filter((s) => sectionOf(s) === section);
+    const n = Math.max(slots[section], SECTION_SLOTS);
+    const whole = own.length <= n;
+    for (const seat of whole ? own : own.slice(0, n - 1)) out.push({ kind: "seat", seat });
+    if (!whole) out.push({ kind: "more", section, hidden: own.length - (n - 1) });
+  }
+  return out;
+}
+
+/** The count item's words: how many tasks it stands for, then a plus —
+ *  never more than one digit (owner, 2026-11-30: "two plus, have a cap at
+ *  9+"). */
+export function moreLabel(hidden: number): string {
+  return `${Math.min(Math.max(hidden, 1), 9)}+`;
+}
+
+/** The folder a place's tasks are filed under on the Tasks page (its Project
+ *  view's key, a task's `project`): a folder itself, a file's folder, a
+ *  canvas's own folder. Null when the place has none to name (a canvas with
+ *  no folder on this machine). */
+export function placeProject(place: RailPlace): string | null {
+  // A real folder only: a workspace tab with no place of its own (Home)
+  // stands on a folder no path names, and that is no project.
+  const real = (dir: string | null | undefined): string | null => {
+    const d = trimSlash(dir || "");
+    return isAbsoluteDir(d) ? d : null;
+  };
+  if (place.kind === "folder") return real(place.dir);
+  if (place.kind === "canvas") return real(place.dir);
+  if (place.dir) return real(place.dir);
+  const file = trimSlash(place.file);
+  const cut = file.lastIndexOf("/");
+  return cut > 0 ? real(file.slice(0, cut)) : null;
+}
+
+/** An absolute folder path (a drive letter's, on Windows) — what a project
+ *  is, and what the workspace's URL accepts as one (workspace-lib
+ *  `parseRight`). */
+export function isAbsoluteDir(dir: string): boolean {
+  return /^(\/|[A-Za-z]:[\\/])/.test(dir);
+}
+
+/**
+ * THE PROJECTS A SECTION'S COUNT ITEM FILTERS THE TASKS PAGE TO (owner,
+ * 2026-11-30: "for active it is only one project … for inactive tabs it is
+ * filtered on folders/canvases of all inactive tabs open"): each of the
+ * section's places' own folder (`placeProject`), and — for a place that has
+ * none to name — the projects its seats carry. No folder twice; the places'
+ * order kept.
+ */
+export function sectionProjects(places: readonly RailPlace[], seats: readonly RailRow[]): string[] {
+  const out: string[] = [];
+  const add = (p: string | null | undefined) => {
+    const dir = trimSlash(p || "");
+    if (isAbsoluteDir(dir) && !out.includes(dir)) out.push(dir);
+  };
+  for (const place of places) {
+    const own = placeProject(place);
+    if (own) add(own);
+    // …its own seats': every seat of the active place's section (they carry
+    // no `at`), an other tab's by the place it was seated for.
+    else for (const s of seats) if (!s.at || placeRoot(s.at) === placeRoot(place)) add(s.pulse.project);
+  }
+  return out;
+}
+
 /** THE NAME BEFORE A RING'S TITLE in its hover row (owner, 2026-11-30:
  *  "let's show foldername/canvasname title, msg count and time"): the row's
  *  own canvas, else its project folder's name, else — a row with no

@@ -156,7 +156,7 @@ export const SOURCES: Record<WidgetSource, SourceSpec> = {
   },
   s3: {
     label: "S3 files",
-    description: "Folders in the S3 data available to you.",
+    description: "The S3 buckets indexed for you.",
     sizes: ["2x2", "2x1", "1x2", "1x1", "4x1", "1x3", "2x3"],
     formats: ["list", "icons"],
   },
@@ -752,14 +752,17 @@ export function reflowToColumns(layout: HomeLayout, cols: number): Map<string, R
 
 // ---- Presets and tile swap -------------------------------------------------
 
-export type PresetId = "legacy" | "builder" | "mission" | "files" | "focus";
+export type PresetId = "legacy" | "builder" | "mission" | "files" | "focus" | "canvas";
 
-export const PRESETS: { id: PresetId; name: string; blurb: string }[] = [
+/** `canvases`: the preset places CANVASES_SOURCES tiles, so the layout bar
+    offers it only with the Canvases switch on. */
+export const PRESETS: { id: PresetId; name: string; blurb: string; canvases?: true }[] = [
   { id: "legacy", name: "Legacy", blurb: "Search, then your apps, sessions and recent files." },
   { id: "builder", name: "Builder", blurb: "A big prompt box with your bots beside it." },
   { id: "mission", name: "Mission control", blurb: "Tasks board first, bots and the index at a glance." },
   { id: "files", name: "Files", blurb: "Search and recent files lead; bookmarks beside them." },
   { id: "focus", name: "Focus", blurb: "Just search and the build box." },
+  { id: "canvas", name: "Canvas", blurb: "Canvases and community apps first, then your files, bots and tasks.", canvases: true },
 ];
 
 type PresetRow = {
@@ -825,6 +828,16 @@ function presetRows(id: PresetId, folderId?: string): PresetRow[] {
       return [
         { source: "search", x: 0, y: 0, size: "4x1" },
         { source: "build", x: 0, y: 1, size: "4x1" },
+      ];
+    case "canvas":
+      return [
+        { source: "search", x: 0, y: 0, size: "4x1" },
+        { source: "canvases", x: 0, y: 1, size: "2x2", format: "icons" },
+        { source: "marketplace", x: 4, y: 1, size: "2x2", format: "icons" },
+        { source: "s3", x: 0, y: 5, size: "2x2", format: "list" },
+        { source: "files", x: 4, y: 5, size: "2x2", format: "list" },
+        { source: "bots", x: 0, y: 9, size: "2x2", format: "list" },
+        { source: "tasks", x: 4, y: 9, size: "2x2", format: "list" },
       ];
   }
 }

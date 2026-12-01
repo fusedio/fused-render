@@ -145,7 +145,7 @@ test("a link to a local file points at the viewer and carries the path (chat lin
   expect(html).toContain('href="/render?path=%2FUsers%2Fu%2F.claude%2Fskills%2Ffused-udf-spec%2FSKILL.md"');
   expect(html).toContain('data-path="/Users/u/.claude/skills/fused-udf-spec/SKILL.md"');
   expect(html).toContain('rel="noopener noreferrer"');
-  expect(html).toContain(">the spec</a>");
+  expect(html).toContain("</span>t</span>he spec</a>");
 });
 
 test("file:// and ~/ links are local too; a space survives the round trip", () => {
@@ -165,3 +165,15 @@ test("a web link is still a plain web link, and a quote in a path cannot escape 
   expect(quoted).toContain("&quot;");
 });
 
+
+test("a link whose text is a URL gets c-link-url and keeps the icon glued to the first char", () => {
+  const h = parseMarkdownStage("see (https://example.com/a/very/long/path)");
+  expect(h).toContain('class="c-link-url"');
+  expect(h).toMatch(/<span class="c-link-lead"><img [^>]*>https:\/\/<\/span>example\.com/);
+});
+
+test("a prose-labelled link does not get c-link-url", () => {
+  const h = parseMarkdownStage("[the docs](https://example.com/docs)");
+  expect(h).not.toContain("c-link-url");
+  expect(h).toContain("c-link-lead");
+});

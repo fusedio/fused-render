@@ -1,7 +1,12 @@
 // A NEW TAB'S PAGE (SPEC §56 WS-44; owner, 2026-11-29: "follow what Notion
 // does"; 2026-11-30: "Notion and we have a different vision, we steal the UI
-// though"): what a tab opened by the strip's + or ⌘T shows — a search, the box
-// under the reader's hands. It is an ordinary page in the tab's frame
+// though"): what a tab on `/new-tab` shows — a search, the box under the
+// reader's hands. NOTHING OPENS IT ANY MORE (owner, 2026-12-01; D1550): the
+// strip's + and ⌘T open a menu of the same kinds (NewTabMenu), and that
+// menu's Search is the launcher panel, never this page ("the new tab thing
+// is gone"). It still answers its address, for a strip or a history entry
+// that names it.
+// It is an ordinary page in the tab's frame
 // (`/new-tab`), so whatever is picked loads IN THIS TAB, in place of the
 // search, and the tab's own Back comes back to it.
 //
@@ -13,71 +18,45 @@
 //     this empty one closes (the host's `switchToTab`). They are the box's
 //     lead rows (FilesSearch `lead`): first in its one keyboard list, the
 //     first one pre-selected, Enter on one switches.
-//   - With the box empty, one column under it: the QUICK LINKS (Home, the
-//     home folder, Canvases, a new Claude chat), then the SECTIONS BY KIND
-//     (Projects, Canvases, Favourites, Recent files — newtab-lib), then a
-//     line of key hints. A click or Enter opens here; Shift (WS-5) opens a
-//     new tab; ↑↓ walk the links and rows as one list (one tab stop).
+//   - With the box empty, one column under it: the SECTIONS BY KIND, laid out
+//     as the sidebar lists a kind (owner, 2026-11-30) — Projects ("+ New
+//     app", the sidebar's composer in the window's modal), Canvases ("+ New canvas",
+//     the catalog), Favourites and Recent files, three rows each; "See more"
+//     under the first three lists the whole kind in place (newtab-lib).
+//     A click or Enter opens here; Shift (WS-5) opens a new tab; ↑↓
+//     walk every row as one list (one tab stop).
 //
 // Outside a workspace's tab there is no such page (App sends it Home).
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { openCurrentApp, type Config } from "@platform/lib/api";
-import { useThemedIconSrc } from "@platform/lib/app-icon-src";
-import { allBookmarks, armBookmark, isBookmarkMissing } from "@platform/lib/bookmarks";
-import { basename, timeAgo } from "@platform/lib/format";
-import { useBookmarksVersion } from "@platform/lib/hooks";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import type { Config } from "@platform/lib/api";
+import { armBookmark } from "@platform/lib/bookmarks";
+import { timeAgo } from "@platform/lib/format";
 import { useIndexStatus } from "@platform/lib/index-status";
-import { navigateUrl, VIEW_PREFIX, viewUrlForFsPath } from "@platform/lib/router";
+import { navigateUrl } from "@platform/lib/router";
 import { TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
 import { newTabHost, workspaceHost, type OpenGesture, type WsOpenTab } from "@platform/lib/workspace-bridge";
-import { ClaudeMark } from "@platform/ui/ClaudeMark";
 import { FilesSearch, type SearchLeadRows } from "@apps/explorer/FilesHome";
-import { loadRecents, recentFsPath, useRecentsVersion } from "@apps/explorer/lib/recents";
-import { ENV_NAMES, canvasNameFromPath, isWorkbenchEnv } from "@apps/canvases/api";
-import { useCanvasesFeature } from "@apps/canvases/feature-flag";
-import { DESK_CHANGED_KEY, canvasRowHref, useDeskAppsOrdered } from "@shell/CurrentAppsSection";
-import { appPageUrl } from "@shell/current-apps-lib";
+import { NewAppModal } from "@shell/CurrentAppsSection";
 import { TabIcon } from "./TabStrip";
 import { matchOpenTabs, type TabKind } from "./workspace-lib";
 import {
-  allLinkKey,
+  NEW_TAB_SECTION_MAX,
+  addRowKey,
   newTabOrder,
   newTabSections,
   stepNewTab,
-  type NewTabFavourite,
-  type NewTabIcon,
   type NewTabRow,
+  type NewTabSection,
+  type NewTabSectionId,
 } from "./newtab-lib";
+import { RowIcon, stampDeskOpen, useNewTabInput } from "./newtab-rows";
 
 /** A plain click stays here (an in-tab hop); a modified one is the browser's. */
 function plainClick(e: MouseEvent): boolean {
   return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
 }
 
-/** The environment label of a canvas address, else null. */
-function canvasEnvLabel(url: string): string | null {
-  const q = url.search(/[?#]/);
-  const c = canvasNameFromPath(q === -1 ? url : url.slice(0, q));
-  return c ? ENV_NAMES[c.env].tag : null;
-}
-
-function RowIcon({ icon }: { icon: NewTabIcon }) {
-  // An app's own icon.svg follows the theme as the sidebar's does.
-  const src = useThemedIconSrc("kind" in icon ? icon.src : null);
-  return (
-    <span className="ws-newtab-ico" aria-hidden="true">
-      {"emoji" in icon ? (
-        <span className="ws-newtab-emoji">{icon.emoji}</span>
-      ) : (
-        <TabIcon tab={{ kind: icon.kind, icon: src, home: false }} />
-      )}
-    </span>
-  );
-}
-
 export default function NewTab({ config }: { config: Config }) {
-  useRecentsVersion();
-  useBookmarksVersion();
   const home = config.home;
   // THE BOX: FilesSearch keeps its query to itself, so the page reads what is
   // typed off the input (as the Home card does) and hears it cleared.
@@ -135,57 +114,21 @@ export default function NewTab({ config }: { config: Config }) {
     ),
   };
 
-  // ---- the empty box: quick links and the sections by kind ----------------
-  const canvasesOn = useCanvasesFeature();
-  const desk = useDeskAppsOrdered(true);
-  const favourites: NewTabFavourite[] = allBookmarks().map((b) => ({
-    id: b.id,
-    name: b.name,
-    url: b.url,
-    icon: b.icon,
-    fsPath: b.url.startsWith(VIEW_PREFIX) ? recentFsPath(b.url) : null,
-    envLabel: canvasEnvLabel(b.url),
-    missing: isBookmarkMissing(b.id),
-  }));
-  const sections = newTabSections({
-    home,
-    canvasesOn,
-    desk: desk.map((a) => ({
-      path: a.path,
-      name: a.name,
-      href: canvasRowHref(a) ?? appPageUrl(a.path),
-      iconUrl: a.iconUrl,
-      at: a.at ?? null,
-      exists: a.exists,
-      canvas: a.canvas ? { envLabel: isWorkbenchEnv(a.canvas.env) ? ENV_NAMES[a.canvas.env].tag : a.canvas.env } : null,
-    })),
-    favourites,
-    recents: loadRecents().entries.map((r) => ({ url: r.url, fsPath: recentFsPath(r.url), title: r.title, openedAt: r.openedAt })),
-  });
+  // ---- the empty box: the sections by kind ---------------------------------
+  // A kind shows the rest of its rows in place once its "See more" is
+  // pressed, for as long as this page stands.
+  const [expanded, setExpanded] = useState<ReadonlySet<NewTabSectionId>>(() => new Set());
+  // "+ New app": the sidebar's composer in its modal. The HOST draws it, over
+  // the whole window as the sidebar's own is (`openNewApp`); only where no
+  // host takes it does this document draw it itself.
+  const [composing, setComposing] = useState(false);
+  const newApp = () => {
+    // Closed with no app made, the keyboard comes back to the row it left.
+    if (!host?.openNewApp?.(() => els.get(addRowKey("projects"))?.focus())) setComposing(true);
+  };
+  const sections = newTabSections(useNewTabInput(home), expanded);
 
-  // Fixed order, never reflowed by data; Canvases only where the feature is on.
-  const userName = basename(home);
-  const links: { key: string; label: string; icon: ReactNode; href: string | null }[] = [
-    { key: "link:home", label: "Home", icon: <TabIcon tab={{ kind: "home", icon: null, home: true }} />, href: "/home" },
-    { key: "link:folder", label: userName, icon: <TabIcon tab={{ kind: "folder", icon: null, home: false }} />, href: viewUrlForFsPath(home) },
-    ...(canvasesOn
-      ? [{ key: "link:canvases", label: "Canvases", icon: <TabIcon tab={{ kind: "canvas", icon: null, home: false }} />, href: "/canvases" }]
-      : []),
-    {
-      key: "link:claude",
-      label: "New chat with Claude",
-      icon: (
-        <span className="ws-newtab-claude">
-          <ClaudeMark />
-        </span>
-      ),
-      href: null,
-    },
-  ];
-  const order = newTabOrder(
-    links.map((l) => l.key),
-    sections,
-  );
+  const order = newTabOrder(sections);
 
   // ONE TAB STOP, ROVING (TabStrip's posture): the item the arrows last
   // reached takes Tab; the others are reached by the arrows only.
@@ -201,24 +144,28 @@ export default function NewTab({ config }: { config: Config }) {
     if (el) els.set(key, el);
     else els.delete(key);
   };
+  // "See more": the rest of the rows are drawn in place and the keyboard
+  // lands on the first of them (the row "See more" stood in for) — but only
+  // when the keys were on it; a mouse press moves no focus.
+  const [landOn, setLandOn] = useState<number | null>(null);
+  const landSection = useRef<NewTabSectionId | null>(null);
+  const showAll = (s: NewTabSection, viaKeys: boolean) => {
+    setExpanded((prev) => new Set(prev).add(s.id));
+    if (viaKeys) {
+      landSection.current = s.id;
+      setLandOn(Date.now());
+    }
+  };
+  useEffect(() => {
+    if (landOn === null) return;
+    const first = sections.find((s) => s.id === landSection.current)?.rows[NEW_TAB_SECTION_MAX];
+    if (first) els.get(first.key)?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per press, after its rows are drawn
+  }, [landOn]);
 
   /** Open `href` here, or (Shift: WS-5) in a new tab of the host. */
   const go = (href: string, newTab: boolean, bookmark?: { id: string; url: string }, deskPath?: string) => {
-    // A project or canvas opened from here is opened on the desk too, as the
-    // sidebar's row does it: the stamp is what orders these lists (and it
-    // clears the row's unread dot). The other documents' sidebars hear it.
-    if (deskPath) {
-      void openCurrentApp(deskPath).then(
-        (r) => {
-          try {
-            localStorage.setItem(DESK_CHANGED_KEY, String(r.opened_at));
-          } catch {
-            /* no store: the sidebars catch up on their own */
-          }
-        },
-        () => undefined,
-      );
-    }
+    if (deskPath) stampDeskOpen(deskPath);
     if (newTab && host) {
       // The arm stays with the tab that follows it (WS-38); this document is
       // not that tab, so a Shift-opened favourite is opened unarmed.
@@ -269,6 +216,12 @@ export default function NewTab({ config }: { config: Config }) {
     </a>
   );
 
+  const plus = (
+    <span className="ws-newtab-ico ws-newtab-plus" aria-hidden="true">
+      +
+    </span>
+  );
+
   return (
     <div className="ws-newtab">
       <div className="ws-newtab-col">
@@ -302,7 +255,7 @@ export default function NewTab({ config }: { config: Config }) {
             h.openPage(href, { newTab: true });
           }}
           onKeyDown={(e) => {
-            // The box empty: ↓ leaves it for the links and rows. While a query
+            // The box empty: ↓ leaves it for the sections' rows. While a query
             // is typed the box's own list owns the arrows (FilesSearch).
             if (searching || e.key !== "ArrowDown" || e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey) return;
             if ((e.target as HTMLElement).tagName !== "INPUT") return;
@@ -325,73 +278,51 @@ export default function NewTab({ config }: { config: Config }) {
         <div ref={setResultsEl} className="ws-newtab-results" hidden={!searching} />
         {!searching && (
           <>
-            <nav className="ws-newtab-links" aria-label="Quick links">
-              {links.map((l) => {
-                const open = (newTab: boolean) => (l.href === null ? host?.openClaudeHome?.() : go(l.href, newTab));
-                const body = (
-                  <>
-                    <span className="ws-newtab-ico" aria-hidden="true">
-                      {l.icon}
-                    </span>
-                    <span className="ws-newtab-link-label">{l.label}</span>
-                  </>
-                );
-                // A new chat opens in the panel, not a page: Shift is the same click.
-                return l.href === null ? (
-                  <button key={l.key} type="button" className="ws-newtab-link ws-newtab-item" {...itemProps(l.key, open)} onClick={() => open(false)}>
-                    {body}
-                  </button>
-                ) : (
-                  <a
-                    key={l.key}
-                    href={l.href}
-                    className="ws-newtab-link ws-newtab-item"
-                    title={l.key === "link:folder" ? home : undefined}
-                    {...itemProps(l.key, open)}
-                    onClick={(e) => onLinkClick(e, l.href!)}
-                  >
-                    {body}
-                  </a>
-                );
-              })}
-            </nav>
             {sections.map((s) => (
               <section key={s.id} className="ws-newtab-section" aria-label={s.title}>
-                <div className="ws-newtab-head">
-                  <h2 className="ws-newtab-heading">{s.title}</h2>
-                  {s.all && (
-                    <a
-                      href={s.all}
-                      className="ws-newtab-all ws-newtab-item"
-                      aria-label={`All ${s.title.toLowerCase()}`}
-                      {...itemProps(allLinkKey(s.id), (newTab) => go(s.all!, newTab))}
-                      onClick={(e) => onLinkClick(e, s.all!)}
+                <h2 className="ws-newtab-heading">{s.title}</h2>
+                {s.add &&
+                  (s.add.href === null ? (
+                    // The composer opens over this page: Shift is the same click.
+                    <button
+                      type="button"
+                      className="ws-newtab-row ws-newtab-item ws-newtab-add"
+                      {...itemProps(s.add.key, newApp)}
+                      onClick={newApp}
                     >
-                      All
+                      {plus}
+                      <span className="ws-newtab-name">{s.add.label}</span>
+                    </button>
+                  ) : (
+                    <a
+                      href={s.add.href}
+                      className="ws-newtab-row ws-newtab-item ws-newtab-add"
+                      {...itemProps(s.add.key, (newTab) => go(s.add!.href!, newTab))}
+                      onClick={(e) => onLinkClick(e, s.add!.href!)}
+                    >
+                      {plus}
+                      <span className="ws-newtab-name">{s.add.label}</span>
                     </a>
-                  )}
-                </div>
+                  ))}
                 {s.rows.map(row)}
+                {s.more && (
+                  // The rest of the kind, in place: Shift is the same click.
+                  <button
+                    type="button"
+                    className="ws-newtab-row ws-newtab-item ws-newtab-more"
+                    aria-label={`See more ${s.title.toLowerCase()}`}
+                    {...itemProps(s.more.key, () => showAll(s, true))}
+                    onClick={(e) => showAll(s, e.detail === 0)}
+                  >
+                    See more <span aria-hidden="true">→</span>
+                  </button>
+                )}
               </section>
             ))}
-            <p className="ws-newtab-keys" aria-hidden="true">
-              <span>
-                <kbd>↑</kbd>
-                <kbd>↓</kbd> move
-              </span>
-              <span>
-                <kbd>↵</kbd> open
-              </span>
-              {host && (
-                <span>
-                  <kbd>⇧</kbd>
-                  <kbd>↵</kbd> open in new tab
-                </span>
-              )}
-            </p>
           </>
         )}
       </div>
+      {composing && <NewAppModal onClose={() => setComposing(false)} />}
     </div>
   );
 }

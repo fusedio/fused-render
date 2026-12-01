@@ -171,6 +171,20 @@ describe("visibility", () => {
     expect(searchable(ctx({}, { canvases: { enabled: true } } as Partial<Prefs>))).not.toContain("workbench-staging");
   });
 
+  test("the default environment appears only with Workbench on and two or more environments on", () => {
+    const ids = (enabled: boolean, envs: string[]) =>
+      visibleSettings(
+        ctx({}, { canvases: { enabled }, workbench: { env: "prod", locked: false, choices: [], enabled: envs } } as Partial<Prefs>),
+      ).map((s) => s.id);
+    expect(ids(true, ["prod"])).not.toContain("workbench-default");
+    expect(ids(false, ["prod", "custom"])).not.toContain("workbench-default");
+    expect(ids(true, ["prod", "custom"])).toContain("workbench-default");
+    expect(ids(true, ["unstable", "staging", "prod"])).toContain("workbench-default");
+    // Drawn right after the environment rows.
+    const order = SETTINGS.map((s) => s.id as string);
+    expect(order.indexOf("workbench-default")).toBe(order.indexOf("workbench-staging") + 1);
+  });
+
   test("the default-agent picker appears only with two or more agents on", () => {
     expect(visibleSettings(ctx()).map((s) => s.id)).not.toContain("agent-default");
     const agents = (claude: boolean, copilot: boolean, codex: boolean, gemini = false, opencode = false) =>
@@ -215,6 +229,9 @@ describe("visibility", () => {
     const secs = sectionsOf(visibleSettings(on), "features");
     expect(secs.map((s) => s.section)).toEqual(["Other"]);
     expect(secs[0].entries.map((e) => e.id)).toEqual(["rail-extras", "rail-attach", "workspace-tabs", "experts", "chromium-windows"]);
+    // The rail's three-slot switch is drawn under Tabs, only while Tabs is on.
+    const tabsOn = ctx({}, { workspace_tabs: { enabled: true } } as unknown as Partial<Prefs>);
+    expect(sectionsOf(visibleSettings(tabsOn), "features")[0].entries.map((e) => e.id)).toEqual(["rail-extras", "rail-attach", "workspace-tabs", "rail-section-cap", "experts"]);
     // Without the capability the Chromium row is simply missing.
     expect(sectionsOf(visibleSettings(ctx()), "features").map((s) => s.section)).toEqual(["Other"]);
   });
@@ -339,7 +356,7 @@ describe("device capability gates", () => {
     const tags: Record<DeviceFeature, string[]> = {
       index: ["indexing", "ranked-search", "low-impact", "skipped-folders", "rebuild-index", "index-query"],
       hf: ["huggingface"],
-      fused: ["workbench-prod", "workbench-custom", "workbench-unstable", "workbench-staging", "canvases", "canvases-embed-proxy", "share-sheet"],
+      fused: ["workbench-prod", "workbench-custom", "workbench-unstable", "workbench-staging", "workbench-default", "canvases", "canvases-embed-proxy", "share-sheet"],
       update: ["auto-update"],
       native_windows: ["native-windows"],
       terminal: ["notify-terminal"],

@@ -9,6 +9,7 @@
 // — the wait is a person finishing a browser round trip — and is otherwise idle.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
+  ENV_NAMES,
   STAFF_WORKBENCH_ENVS,
   USER_WORKBENCH_ENVS,
   cancelLogin,
@@ -29,13 +30,14 @@ import {
   getPrefs,
   hfLogout,
   putCanvasesEnabled,
+  putWorkbenchEnv,
   putWorkbenchEnvsEnabled,
   startHfLogin,
   type HfAuth,
 } from "@platform/lib/api";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { Button } from "@platform/shadcn/ui/button";
-import { RowSwitch, SettingRow, type PrefControlProps } from "./SettingRow";
+import { RowSwitch, SettingRow, SettingSelect, usePrefWrite, type PrefControlProps } from "./SettingRow";
 
 const FUSED_LOGIN_POLL_MS = 1500;
 
@@ -501,6 +503,43 @@ export const WorkbenchProdControl = (props: PrefControlProps) => <WorkbenchEnvRo
 export const WorkbenchCustomControl = (props: PrefControlProps) => <WorkbenchEnvRow env="custom" {...props} />;
 export const WorkbenchUnstableControl = (props: PrefControlProps) => <WorkbenchEnvRow env="unstable" {...props} />;
 export const WorkbenchStagingControl = (props: PrefControlProps) => <WorkbenchEnvRow env="staging" {...props} />;
+
+// DEFAULT ENVIRONMENT (owner, 2026-12-01): the one writer of `workbench_env`.
+// The canvas catalog's picker used to write it on every pick, which moved
+// the `fused` command line's env, sharing's target and S3's buckets (a full
+// re-sync) as a side effect of browsing; the pick is now that page's own
+// view state (apps/canvases/Canvases.tsx). The registry draws this row only
+// with two or more environments on (`hasEnvChoice`), from the page's prefs,
+// which the switches above update with each write's answer — so it comes and
+// goes as they are toggled. Open S3 pages follow the write through the prefs
+// broadcast (shell/home/data.ts `useS3Buckets`).
+export function WorkbenchDefaultControl({ prefs, onChange }: PrefControlProps) {
+  const { busy, error, run } = usePrefWrite(onChange);
+  const wb = prefs.workbench;
+  const pinned = wb?.locked === true;
+  const options = (wb?.enabled ?? []).filter(isWorkbenchEnv).map((e) => ({ key: e, label: ENV_NAMES[e].tag }));
+  return (
+    <SettingRow
+      id="workbench-default"
+      status="Where the canvas list starts, and what the fused command line, sharing and S3 buckets use."
+      control={
+        <span title={pinned ? "Pinned by FUSED_RENDER_WORKBENCH_ENV" : undefined} className="inline-flex">
+          <SettingSelect
+            id="workbench-default"
+            value={wb?.env ?? ""}
+            options={options}
+            disabled={busy || pinned}
+            onChange={(v) => {
+              if (isWorkbenchEnv(v) && v !== wb?.env) void run(() => putWorkbenchEnv(v));
+            }}
+          />
+        </span>
+      }
+    >
+      {error && <ErrorBanner>{error}</ErrorBanner>}
+    </SettingRow>
+  );
+}
 
 // Hugging Face (server/routers/hf_auth.py, D402): huggingface_hub's own
 // device-code login. Someone who needs a specific fine-grained token exports

@@ -13,6 +13,7 @@ import {
   putRailAttachEnabled,
   putLeftRailPeekEnabled,
   putWorkspaceTabsEnabled,
+  putRailSectionCapEnabled,
   putGitAutoSyncEnabled,
   putLivePreviewsEnabled,
   putMonitorEnabled,
@@ -20,6 +21,7 @@ import {
   putReaderEnabled,
   putTaskNotifyTerminalSessionsEnabled,
   putChatRecapEnabled,
+  putChatAutofoldEnabled,
   putBreakoutEnabled,
   putExpertsEnabled,
   putTaskSummaryTitlesEnabled,
@@ -40,6 +42,7 @@ import {
   publishDefaultPermission,
   publishProjectQueueEnabled,
   publishChatRecapEnabled,
+  publishChatAutofoldEnabled,
   publishBreakoutEnabled,
 } from "@apps/claude/feature-flag";
 import { publishTaskNotifyTerminalSessions } from "../task-notify-terminal-flag";
@@ -105,6 +108,19 @@ export function ChatRecapControl({ prefs, onChange }: PrefControlProps) {
       checked={prefs.chat_recap?.enabled !== false}
       put={putChatRecapEnabled}
       after={(next) => publishChatRecapEnabled(next.chat_recap?.enabled !== false)}
+      onChange={onChange}
+    />
+  );
+}
+
+// Fold older replies when a chat opens. Default on.
+export function ChatAutofoldControl({ prefs, onChange }: PrefControlProps) {
+  return (
+    <PrefToggleRow
+      id="chat-autofold"
+      checked={prefs.chat_autofold?.enabled !== false}
+      put={putChatAutofoldEnabled}
+      after={(next) => publishChatAutofoldEnabled(next.chat_autofold?.enabled !== false)}
       onChange={onChange}
     />
   );
@@ -356,6 +372,27 @@ export function WorkspaceTabsControl({ prefs, onChange }: PrefControlProps) {
         } catch {
           // A cross-origin top (an external page framing this one): reload
           // what we can reach.
+          window.location.reload();
+        }
+      }}
+      onChange={onChange}
+    />
+  );
+}
+
+// RAIL: THREE TASKS PER SECTION (owner, 2026-11-30): the workspace host
+// reads it from /api/config with the tabs flag, once — so a saved change
+// reloads the top window, as its parent's does.
+export function RailSectionCapControl({ prefs, onChange }: PrefControlProps) {
+  return (
+    <PrefToggleRow
+      id="rail-section-cap"
+      checked={prefs.rail_section_cap?.enabled === true}
+      put={putRailSectionCapEnabled}
+      after={() => {
+        try {
+          (window.top ?? window).location.reload();
+        } catch {
           window.location.reload();
         }
       }}

@@ -23,7 +23,7 @@ installDomShim();
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 
-const { TasksPanel, useTasksOpen, tasksPanelScope } = await import("./TasksPanel");
+const { shellLabel, TasksChip, TasksPanel, useTasksOpen, tasksPanelScope } = await import("./TasksPanel");
 const { ToolChip } = await import("./ToolChip");
 const { SegmentView } = await import("./SegmentView");
 const { TasksContext } = await import("./tasksContext");
@@ -89,24 +89,28 @@ describe("TasksPanel", () => {
     expect(r.toJSON()).toBeNull();
   });
 
-  test("collapsed summary counts live work and appends failures", () => {
-    const tasks = [rec({ id: "a", kind: "agent" }), rec({ id: "f", kind: "agent", status: "failed" })];
-    const r = mount(<TasksPanel tasks={tasks} runId="r1" open={false} onToggle={() => {}} />);
-    expect(text(byClass(r.root, "chat-tasks-summary")[0]!)).toBe("1 agent · 1 failed");
+  test("TasksChip: dot + count + word, no name tooltip; its popover body is the list", () => {
+    // The open surface is portaled (react-test-renderer has no document), so
+    // the closed chip and the list body it hosts are asserted separately.
+    const tasks = [...TASKS, rec({ id: "f", kind: "agent", description: "broke", status: "failed" })];
+    const r = mount(<TasksChip tasks={tasks} open={false} onToggle={() => {}} />);
+    const chip = byClass(r.root, "c-taskschip")[0]!;
+    expect(text(byClass(r.root, "c-taskschip-count")[0]!)).toBe("2");
+    expect(text(byClass(r.root, "c-taskschip-word")[0]!)).toBe("in background");
+    expect(byClass(r.root, "c-taskschip-dot").length).toBe(1);
+    expect(chip.props.title).toBeUndefined();
+    expect(chip.props["data-hint"]).toBeUndefined();
+    expect(chip.props["aria-label"]).toBe("2 tasks running in background");
+    expect(chip.props["aria-expanded"]).toBe(false);
+    expect(byClass(r.root, "chat-tasks").length).toBe(0);
+    const body = mount(<TasksPanel tasks={tasks} runId="r1" open onToggle={() => {}} now={() => 70_000} />);
+    expect(text(byClass(body.root, "chat-tasks-head")[0]!)).toBe("Running in background");
+    expect(byClass(body.root, "chat-task").length).toBe(2);
   });
 
-  test("collapsed: one line with the summary, no rows", () => {
-    let toggles = 0;
-    const r = mount(<TasksPanel tasks={TASKS} runId="r1" open={false} onToggle={() => toggles++} />);
-    const root = r.root;
-    expect(byClass(root, "chat-tasks").length).toBe(1);
-    expect(text(byClass(root, "chat-tasks-summary")[0]!)).toBe("1 agent · 1 monitor");
-    expect(byClass(root, "chat-tasks-title").length).toBe(0);
-    expect(byClass(root, "chat-task").length).toBe(0);
-    const head = byClass(root, "chat-tasks-head")[0]!;
-    expect(head.props["aria-expanded"]).toBe(false);
-    act(() => head.props.onClick());
-    expect(toggles).toBe(1);
+  test("TasksChip: nothing with no active tasks", () => {
+    const r = mount(<TasksChip tasks={[rec({ id: "d", status: "completed" })]} open={false} onToggle={() => {}} />);
+    expect(r.toJSON()).toBeNull();
   });
 
   test("open: only running rows, live first; no usage meta, no status pill, no Output button", () => {
@@ -156,7 +160,7 @@ describe("TasksPanel", () => {
     expect(marked.length).toBeGreaterThan(0);
     expect(byClass(rows[0]!, "chat-task-desc")[0]!.props.title).toBe("Build fix — general-purpose · worktree");
     expect(rows[1]!.findAll((n) => n.props["aria-label"] === "in a worktree").length).toBe(0);
-    expect(byClass(rows[1]!, "chat-task-desc")[0]!.props.title).toBe("Plain");
+    expect(byClass(rows[1]!, "chat-task-desc")[0]!.props.title).toBeUndefined();
   });
 
   const stopBtn = (row: ReactTestInstance) => row.findAll((n) => n.props["aria-label"] === "Stop task" && typeof n.type === "string");
@@ -171,7 +175,7 @@ describe("TasksPanel", () => {
     test("Stop shows only for live rows with a runId", () => {
       const r = mount(<TasksPanel tasks={TASKS} runId="r1" open onToggle={() => {}} now={() => 70_000} />);
       expect(byClass(r.root, "chat-task").map((n) => stopBtn(n).length)).toEqual([1, 1]);
-      expect(stopBtn(byClass(r.root, "chat-task")[0]!)[0]!.props.title).toBe("Stop");
+      expect(stopBtn(byClass(r.root, "chat-task")[0]!)[0]!.props["aria-label"]).toBe("Stop task");
       const none = mount(<TasksPanel tasks={TASKS} runId={null} open onToggle={() => {}} now={() => 70_000} />);
       expect(stopBtn(none.root).length).toBe(0);
     });
@@ -528,14 +532,38 @@ describe("agent chip", () => {
   }
 
   test("children render through the segment renderer in a .chat-subagent block", () => {
-    const r = chip({ children: [child], task_id: "T1" }, [rec({ id: "T1", kind: "agent", subagent_type: "Explore", usage: { total_tokens: 900, tool_uses: 2, duration_ms: 0 } })]);
+    const r = chip({ children: [child], task_id: "T1" }, [rec({ id: "T1", kind: "agent", subagent_type: "Explore", usage: { total_tokens: 900, tool_uses: 2, duration_ms: 5 } as never })]);
     const block = byClass(r.root, "chat-subagent");
     expect(block.length).toBe(1);
-    // The nested Read chip is a real ToolChip.
+    // The nested Read row is a real ToolChip.
     expect(byClass(block[0]!, "toolchip").length).toBe(1);
-    expect(text(byClass(r.root, "chip-task-type")[0]!)).toBe("Explore");
-    expect(text(byClass(r.root, "chip-task-status")[0]!)).toBe("running");
-    expect(byClass(r.root, "chip-task-meta").map(text)).toEqual(["900 tokens · 2 tool uses"]);
+    expect(text(byClass(r.root, "agent-card-type")[0]!)).toBe("Explore");
+    // ONE status indicator: the dot. No pill, no "running" word.
+    expect(byClass(r.root, "agent-card-status").length).toBe(0);
+    expect(byClass(r.root, "chip-task-status").length).toBe(0);
+    // Counts ride the hover, never the row.
+    expect(byClass(r.root, "agent-card")[0]!.props.title).toContain("900 tokens");
+  });
+
+  test("a finished card: check icon, no dot, type · model · duration, detail from the hand-back", () => {
+    const hb: Segment = { kind: "tool", id: "hb", name: "SubagentHandback", input: { message: "Fixed it" }, status: "ok", output: "", images: [] };
+    const r = chip({ status: "ok", children: [child, hb], task_id: "T1" }, [
+      rec({ id: "T1", kind: "agent", status: "completed", subagent_type: "Explore", model: "sonnet", started_at: 100, ended_at: 165 }),
+    ], false);
+    expect(byClass(r.root, "agent-card-dot").length).toBe(0);
+    expect(byClass(r.root, "agent-card-check").length).toBe(1);
+    expect(text(byClass(r.root, "agent-card-detail")[0]!)).toBe("Fixed it");
+    expect(byClass(r.root, "agent-card-sep").length).toBe(2);
+    expect(text(byClass(r.root, "agent-card-time")[0]!)).toBe("1m 5s");
+    const side = JSON.stringify(byClass(r.root, "agent-card-side")[0]!.children.map((c) => (typeof c === "string" ? c : c.props.className)));
+    expect(side.indexOf("agent-card-type")).toBeLessThan(side.indexOf("agent-card-model"));
+    expect(side.indexOf("agent-card-model")).toBeLessThan(side.indexOf("agent-card-time"));
+  });
+
+  test("a failed card keeps its dot and no check", () => {
+    const r = chip({ status: "error", task_id: "T1" }, [rec({ id: "T1", kind: "agent", status: "failed" })], false);
+    expect(byClass(r.root, "agent-card-dot").length).toBe(1);
+    expect(byClass(r.root, "agent-card-check").length).toBe(0);
   });
 
   test("closed: no subagent block mounted", () => {
@@ -545,17 +573,17 @@ describe("agent chip", () => {
 
   test("an orphan parent is named as started earlier", () => {
     const r = chip({ children: [child], orphan: true }, []);
-    expect(text(byClass(r.root, "chip-name")[0]!)).toBe("Subagent (started earlier)");
+    expect(text(byClass(r.root, "agent-card-title")[0]!)).toBe("Subagent (started earlier)");
   });
 
-  test("an orphan parent with a record is titled by its description, with type, model and a tooltip", () => {
+  test("an orphan parent with a record is titled by its description; general-purpose is hidden", () => {
     const r = chip({ children: [child], orphan: true, task_id: "T1" }, [
-      rec({ id: "T1", kind: "agent", description: "Fix the build", subagent_type: "Explore", model: "sonnet", effort: "medium" }),
+      rec({ id: "T1", kind: "agent", description: "Fix the build", subagent_type: "general-purpose", model: "sonnet", effort: "medium" }),
     ]);
-    expect(text(byClass(r.root, "chip-name")[0]!)).toBe("Fix the build");
-    expect(text(byClass(r.root, "chip-task-type")[0]!)).toBe("Explore");
-    expect(byClass(r.root, "chip-task-meta").map(text)).toContain("Sonnet · medium");
-    expect(byClass(r.root, "chip-summary")[0]!.props.title).toBe("Started in an earlier turn");
+    expect(text(byClass(r.root, "agent-card-title")[0]!)).toBe("Fix the build");
+    expect(byClass(r.root, "agent-card-type").length).toBe(0);
+    expect(text(byClass(r.root, "agent-card-model")[0]!)).toBe("Sonnet");
+    expect(byClass(r.root, "agent-card")[0]!.props.title).toContain("Started in an earlier turn");
   });
 
   test("the memoized ToolChip body does not subscribe to the task index", async () => {
@@ -563,16 +591,7 @@ describe("agent chip", () => {
     const start = src.indexOf("export const ToolChip = memo(");
     expect(start).toBeGreaterThan(0);
     expect(src.slice(start)).not.toContain("useTaskIndex");
-    // Only the linked header reads it; the unlinked path never calls the hook.
-    const linkedStart = src.indexOf("function LinkedChipHeader(");
-    expect(src.match(/useTaskIndex\(\)/g)?.length).toBe(1);
-    expect(src.indexOf("useTaskIndex()")).toBeGreaterThan(linkedStart);
-    expect(src).toContain("if (props.linked) return <LinkedChipHeader");
-  });
-
-  test("a Monitor chip says watching and the events count while its task runs", () => {
-    const r = chip({ name: "Monitor", id: "tuM", input: { command: "tail -f x" } }, [rec({ id: "M", kind: "monitor", tool_use_id: "tuM", events: 4 })]);
-    expect(byClass(r.root, "chip-task-meta").map(text)).toEqual(["watching · 4 events"]);
+    expect(src).not.toContain("ChipTaskInfo");
   });
 });
 
@@ -625,69 +644,96 @@ describe("working line verbs", () => {
   });
 });
 
-describe("the open bit is a remembered global preference", () => {
+describe("the open bit is per scope, in memory, collapsed by default", () => {
   const base = { lastRunId: "r1", tasksRunId: "r1", sessionId: "s1", transcriptGen: 1 };
   const next = { ...base, lastRunId: "r2", tasksRunId: "r2" };
   let api!: [boolean, () => void];
-  function Probe({ scope, has }: { scope: string; has: boolean }) {
-    api = useTasksOpen(scope, has);
+  function Probe({ scope }: { scope: string }) {
+    api = useTasksOpen(scope);
     return null;
   }
   beforeEach(() => localStorage.clear());
 
   test("default is collapsed", () => {
-    mount(<Probe scope={tasksPanelScope(base)} has={true} />);
+    mount(<Probe scope={tasksPanelScope(base)} />);
     expect(api[0]).toBe(false);
   });
-  test("open survives a new run and a new session while tasks exist", () => {
-    const r = mount(<Probe scope={tasksPanelScope(base)} has={true} />);
+  test("a new scope starts collapsed even after the previous scope was opened", () => {
+    const r = mount(<Probe scope={tasksPanelScope(base)} />);
     act(() => api[1]());
     expect(api[0]).toBe(true);
-    act(() => r.update(<Probe scope={tasksPanelScope(next)} has={true} />));
-    expect(api[0]).toBe(true);
-    act(() => r.update(<Probe scope={tasksPanelScope({ ...base, sessionId: "s2", transcriptGen: 2 })} has={true} />));
-    expect(api[0]).toBe(true);
-  });
-  test("remembered open + empty new scope is closed; toggling there opens it", () => {
-    const r = mount(<Probe scope={tasksPanelScope(base)} has={true} />);
-    act(() => api[1]());
-    act(() => r.update(<Probe scope={tasksPanelScope(next)} has={false} />));
+    act(() => r.update(<Probe scope={tasksPanelScope(next)} />));
     expect(api[0]).toBe(false);
-    act(() => api[1]());
-    expect(api[0]).toBe(true);
-  });
-  test("closing persists into a new scope with tasks", () => {
-    const r = mount(<Probe scope={tasksPanelScope(base)} has={true} />);
-    act(() => api[1]());
-    act(() => api[1]());
-    expect(api[0]).toBe(false);
-    act(() => r.update(<Probe scope={tasksPanelScope(next)} has={true} />));
+    act(() => r.update(<Probe scope={tasksPanelScope({ ...base, sessionId: "s2", transcriptGen: 2 })} />));
     expect(api[0]).toBe(false);
   });
-  test("toggle writes localStorage and a fresh mount reads it", () => {
-    const r = mount(<Probe scope={tasksPanelScope(base)} has={true} />);
+  test("each scope keeps its own bit", () => {
+    const r = mount(<Probe scope={tasksPanelScope(base)} />);
     act(() => api[1]());
-    expect(localStorage.getItem("fused-render.claude.tasks-open")).toBe("1");
+    act(() => r.update(<Probe scope={tasksPanelScope(next)} />));
+    act(() => api[1]());
+    expect(api[0]).toBe(true);
+    act(() => api[1]());
+    expect(api[0]).toBe(false);
+    act(() => r.update(<Probe scope={tasksPanelScope(base)} />));
+    expect(api[0]).toBe(true);
+  });
+  test("nothing is written to localStorage, and a fresh mount is collapsed", () => {
+    const r = mount(<Probe scope={tasksPanelScope(base)} />);
+    act(() => api[1]());
+    expect(localStorage.getItem("fused-render.claude.tasks-open")).toBeNull();
     act(() => r.unmount());
-    mount(<Probe scope={tasksPanelScope(base)} has={true} />);
-    expect(api[0]).toBe(true);
+    mount(<Probe scope={tasksPanelScope(base)} />);
+    expect(api[0]).toBe(false);
   });
-  test("two mounted hooks stay in sync", () => {
+  test("two mounted hooks do not share state", () => {
     let a!: [boolean, () => void];
     let b!: [boolean, () => void];
     function A() {
-      a = useTasksOpen("x", true);
+      a = useTasksOpen("x");
       return null;
     }
     function B() {
-      b = useTasksOpen("y", true);
+      b = useTasksOpen("y");
       return null;
     }
     mount(<><A /><B /></>);
     act(() => a[1]());
-    expect(b[0]).toBe(true);
-    act(() => b[1]());
-    expect(a[0]).toBe(false);
+    expect(a[0]).toBe(true);
+    expect(b[0]).toBe(false);
+  });
+});
+
+describe("Stop all", () => {
+  const two = [
+    rec({ id: "s1", kind: "shell", description: "a", started_at: 1 }),
+    rec({ id: "s2", kind: "shell", description: "b", started_at: 2 }),
+    rec({ id: "p", kind: "shell", description: "held", status: "paused", started_at: 3 }),
+    rec({ id: "d", kind: "shell", description: "done", status: "completed" }),
+  ];
+  const btn = (r: ReturnType<typeof mount>) => byClass(r.root, "chat-tasks-stopall");
+  test("stops every live task without toggling the strip", async () => {
+    const stopped: string[] = [];
+    let toggles = 0;
+    const r = mount(
+      <TasksPanel tasks={two} runId="r1" open onToggle={() => toggles++} stopTask={async (_r, id) => (stopped.push(id), {} as never)} />,
+    );
+    expect(btn(r).length).toBe(1);
+    await act(async () => {
+      btn(r)[0]!.props.onClick({ stopPropagation() {} });
+    });
+    expect(stopped.sort()).toEqual(["s1", "s2"]);
+    expect(toggles).toBe(0);
+  });
+  test("absent with nothing live to stop, and with no run to ask", () => {
+    const paused = [rec({ id: "p", status: "paused" })];
+    expect(btn(mount(<TasksPanel tasks={paused} runId="r1" open={false} onToggle={() => {}} />)).length).toBe(0);
+    expect(btn(mount(<TasksPanel tasks={two} runId={null} open={false} onToggle={() => {}} />)).length).toBe(0);
+  });
+  test("one task: its row carries the live elapsed", () => {
+    const one = [rec({ id: "s1", kind: "shell", description: "cd /x && make", started_at: 10 })];
+    const r = mount(<TasksPanel tasks={one} runId="r1" open onToggle={() => {}} now={() => 75_000} />);
+    expect(text(byClass(r.root, "chat-task")[0]!)).toContain("1m 5s");
   });
 });
 
@@ -730,5 +776,20 @@ describe("review #1/#4: an unknown task in the panel", () => {
     expect(byClass(r.root, "chat-task").length).toBe(0);
     expect(byClass(r.root, "chat-tasks-more").length).toBe(0);
     expect(text(byClass(r.root, "chat-tasks-empty")[0]!)).toBe("Nothing running.");
+  });
+});
+
+describe("shellLabel", () => {
+  test("strips cd and env prefixes", () => {
+    expect(shellLabel("cd /a/b && PATH=/x:$PATH FOO='a b' scripts/dev.sh --x")).toBe("scripts/dev.sh --x");
+    expect(shellLabel('cd "/a b"; bun test')).toBe("bun test");
+  });
+  test("strips trailing redirections and &", () => {
+    expect(shellLabel("sleep 5 > /tmp/o.log 2>&1 &")).toBe("sleep 5");
+    expect(shellLabel("run >> out.txt")).toBe("run");
+  });
+  test("plain commands and empty results pass through", () => {
+    expect(shellLabel("ls -la")).toBe("ls -la");
+    expect(shellLabel("cd /x &&")).toBe("cd /x &&");
   });
 });

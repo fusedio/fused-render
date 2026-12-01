@@ -15,6 +15,7 @@ import type { Config } from "@platform/lib/api";
 import { useRecentsVersion } from "@apps/explorer/lib/recents";
 import { FdaStrip } from "@platform/ui/FdaStrip";
 import { loadBookmarks } from "@platform/lib/bookmarks";
+import { useCanvasesFeature } from "@apps/canvases/feature-flag";
 import { AddWidgetPanel, allFolders } from "./home/AddWidgetPanel";
 import { PRESETS, hasFocusPosture, matchPreset, type HomeLayout, type TileTarget, type WidgetSource } from "./home/layout";
 import { PresetThumb } from "./home/PresetThumb";
@@ -52,6 +53,7 @@ export default function Home({ config }: { config: Config }) {
     setCanUndo(false);
   }, [layoutApi.layout]);
   const active = useMemo(() => matchPreset(layoutApi.layout), [layoutApi.layout]);
+  const canvasesOn = useCanvasesFeature();
   useEffect(() => {
     if (!edit) {
       setPanel(null);
@@ -94,7 +96,7 @@ export default function Home({ config }: { config: Config }) {
                       Custom
                     </span>
                   ) : null}
-                  {PRESETS.map((p) => (
+                  {PRESETS.filter((p) => !p.canvases || canvasesOn || p.id === active).map((p) => (
                     <button
                       key={p.id}
                       type="button"

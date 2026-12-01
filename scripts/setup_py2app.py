@@ -378,6 +378,15 @@ DOCUMENT_TYPES = [
         "LSItemContentTypes": ["io.fused.render.bot"],
     },
     {
+        # `.fusedexpert` is the expert package (docs/experts.md §17): the same
+        # claim, so a double-click opens Render on the expert's install page.
+        "CFBundleTypeName": f"{_APP} expert",
+        "CFBundleTypeRole": "Viewer",
+        "LSHandlerRank": "Owner",
+        "CFBundleTypeExtensions": ["fusedexpert"],
+        "LSItemContentTypes": ["io.fused.render.expert"],
+    },
+    {
         "CFBundleTypeName": "Apache Parquet data",
         "CFBundleTypeRole": "Viewer",
         "LSHandlerRank": "Default",  # no other app owns .parquet
@@ -626,6 +635,13 @@ OPTIONS = {
                 "UTTypeDescription": f"{_APP} bot",
                 "UTTypeConformsTo": ["public.data"],
                 "UTTypeTagSpecification": {"public.filename-extension": ["fusedbot"]},
+            },
+            # `.fusedexpert` (docs/experts.md §17): the expert package, same rationale.
+            {
+                "UTTypeIdentifier": "io.fused.render.expert",
+                "UTTypeDescription": f"{_APP} expert",
+                "UTTypeConformsTo": ["public.data"],
+                "UTTypeTagSpecification": {"public.filename-extension": ["fusedexpert"]},
             },
         ],
         # macOS shows these strings in the TCC permission prompt when the app

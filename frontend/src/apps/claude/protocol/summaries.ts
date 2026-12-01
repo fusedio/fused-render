@@ -10,6 +10,8 @@
 //     approve bytes they never saw (T:13805-13876);
 //   * every value is stringified rather than coerced — a stray object must read
 //     as its contents, never as "[object Object]".
+import { expertToolLabel } from "../experts/tool-labels";
+import { canvasToolLabel } from "../experts/view-card";
 import type {
   PermissionMode,
   PermissionRow,
@@ -401,6 +403,196 @@ export function toolChipSummary(seg: Pick<ToolSegment, "name" | "input"> | null 
   const parts = toolChipSummaryParts(seg);
   if (!parts.path) return parts.lead;
   return parts.lead ? parts.lead + "  " + parts.path : parts.path;
+}
+
+/* ── the quiet tool row (Part 2) ────────────────────────────────────────────
+ *
+ * One line per call: a past-tense sentence once it has settled and a participle
+ * while it runs ("Read src/a.ts" / "Reading src/a.ts"), with the icon kind the
+ * painter maps to a lucide glyph. Pure, so the wording is tested without a DOM. */
+
+export type RowIconKey = "read" | "edit" | "terminal" | "search" | "web" | "skill" | "todo" | "thinking" | "tool";
+
+export interface ToolRowLabel {
+  /** The whole sentence, for the row and for tests. */
+  text: string;
+  /** The sentence up to the target, and the target (a path, a pattern…). The
+   *  painter ellipsizes a path from the left; everything else is one string. */
+  verb: string;
+  target: string;
+  /** True when `target` is a file path. */
+  isPath: boolean;
+  /** Muted trailing words ("+3 −1"), "" for none. */
+  meta: string;
+  icon: RowIconKey;
+  /** The row's tooltip: the raw MCP name, else the full sentence. */
+  title: string;
+}
+
+/** `/proj/src/a.ts` → `src/a.ts` under the chat's cwd; anything else as given. */
+export function relPath(path: string, cwd?: string | null): string {
+  const root = (cwd ?? "").replace(/\/+$/, "");
+  return root && path.startsWith(root + "/") ? path.slice(root.length + 1) : path;
+}
+
+/** `ctx_execute` → `Ctx Execute`. */
+export function titleCase(s: string): string {
+  return s
+    .replace(/[_\-\s]+/g, " ")
+    .trim()
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+/** An MCP tool's row name: the tool half only, Title Case. `null` for any
+ *  other name. The server is dropped (Part 2b); the raw name stays in the title. */
+export function mcpRowName(name: string): string | null {
+  const m = /^mcp__(.+?)__(.+)$/.exec(name);
+  return m ? titleCase(m[2]!) : null;
+}
+
+const ICONS: Record<string, RowIconKey> = {
+  Read: "read",
+  Edit: "edit",
+  MultiEdit: "edit",
+  Write: "edit",
+  NotebookEdit: "edit",
+  Bash: "terminal",
+  BashOutput: "terminal",
+  KillShell: "terminal",
+  Grep: "search",
+  Glob: "search",
+  LS: "search",
+  ToolSearch: "search",
+  WebFetch: "web",
+  WebSearch: "web",
+  Skill: "skill",
+  TodoWrite: "todo",
+};
+
+/** The icon kind for a tool name. */
+export function toolRowIcon(name: unknown): RowIconKey {
+  return Object.prototype.hasOwnProperty.call(ICONS, String(name)) ? ICONS[String(name)]! : "tool";
+}
+
+function host(url: string): string {
+  try {
+    return new URL(url).host || url;
+  } catch {
+    return url.replace(/^\w+:\/\//, "").split("/")[0] || url;
+  }
+}
+
+export function toolRowLabel(
+  seg: Pick<ToolSegment, "name" | "input"> & { status?: string },
+  opts: { cwd?: string | null } = {},
+): ToolRowLabel {
+  const raw = String(seg.name || "tool");
+  const inp = asRecord(seg.input);
+  const running = seg.status !== "ok" && seg.status !== "error";
+  const icon = toolRowIcon(raw);
+  const first = (v: unknown) => str(v).split("\n")[0]!.trim();
+  const out = (verb: string, target = "", extra: Partial<ToolRowLabel> = {}): ToolRowLabel => ({
+    text: target ? verb + " " + target : verb,
+    verb,
+    target,
+    isPath: false,
+    meta: "",
+    icon,
+    title: target ? verb + " " + target : verb,
+    ...extra,
+  });
+  const pathOut = (verb: string, path: string, meta = ""): ToolRowLabel => {
+    const target = relPath(path, opts.cwd);
+    return out(verb, target, { isPath: !!target, meta, title: path ? verb + " " + path : verb });
+  };
+  const v = (done: string, doing: string) => (running ? doing : done);
+  switch (raw) {
+    case "Read":
+      return pathOut(v("Read", "Reading"), str(inp.file_path || inp.path));
+    case "Edit":
+    case "MultiEdit": {
+      const edits = Array.isArray(inp.edits) ? inp.edits : null;
+      const { added, removed } = edits
+        ? edits.reduce(
+            (a: { added: number; removed: number }, e) => {
+              const c = editLineCounts(e);
+              return { added: a.added + c.added, removed: a.removed + c.removed };
+            },
+            { added: 0, removed: 0 },
+          )
+        : editLineCounts(inp);
+      return pathOut(v("Edited", "Editing"), str(inp.file_path), "+" + added + " \u2212" + removed);
+    }
+    case "NotebookEdit":
+      return pathOut(v("Edited", "Editing"), str(inp.notebook_path || inp.file_path));
+    case "Write":
+      return pathOut(v("Wrote", "Writing"), str(inp.file_path), "+" + segLineCount(inp.content));
+    case "Bash": {
+      const d = first(inp.description);
+      return d ? out(v("Ran", "Running"), d) : out(v("Ran", "Running"), "$ " + first(inp.command));
+    }
+    case "BashOutput":
+      return out(v("Checked", "Checking"), "background shell");
+    case "KillShell":
+      return out(v("Stopped", "Stopping"), "background shell");
+    case "Grep":
+      return out(v("Searched for", "Searching for"), first(inp.pattern));
+    case "Glob":
+      return out(v("Found files", "Finding files"), first(inp.pattern));
+    case "LS":
+      return pathOut(v("Listed", "Listing"), str(inp.path));
+    case "ToolSearch":
+      return out(v("Searched tools", "Searching tools"), first(inp.query));
+    case "WebFetch":
+      return out(v("Fetched", "Fetching"), host(str(inp.url)));
+    case "WebSearch":
+      return out(v("Searched the web:", "Searching the web:"), first(inp.query));
+    case "Skill":
+      return out(v("Loaded skill", "Loading skill"), first(inp.skill || inp.name));
+    case "TodoWrite":
+      return out(v("Updated todos", "Updating todos"));
+    case PLAN_TOOL:
+      return out("Proposed a plan");
+    case ANSWERABLE_TOOL: {
+      const q = (Array.isArray(inp.questions) ? inp.questions : []).map(asRecord).find((x) => typeof x.question === "string");
+      return out(v("Asked", "Asking"), q ? first(q.question) : "");
+    }
+    case "Task":
+    case "Agent":
+      return out(first(inp.description) || first(inp.subagent_type) || raw);
+    case "Monitor":
+      return out(v("Watched", "Watching"), first(inp.description) || first(inp.command));
+  }
+  const expert = expertToolLabel(raw, inp.expert, !running) ?? canvasToolLabel(raw, inp, !running);
+  if (expert) return out(expert, "", { title: raw });
+  const mcp = mcpRowName(raw);
+  if (mcp) return out(mcp, "", { title: raw });
+  return out(raw);
+}
+
+/** The first meaningful line of a subagent's result for its card: links reduced
+ *  to their text, backticks / bullets / heading marks stripped. "" for none. */
+export function agentResultLine(output: unknown): string {
+  const raw = typeof output === "string" ? output : "";
+  for (const l of raw.split("\n")) {
+    const t = l
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/`+/g, "")
+      .replace(/^[\s>#*\-+\u2022]+/, "")
+      .replace(/\*\*|__/g, "")
+      .trim();
+    if (t) return t;
+  }
+  return "";
+}
+
+/** A thinking row's label: the first line of the thought, a verb when empty. */
+export function thinkingRowLabel(text: string, done: boolean): string {
+  const line = String(text ?? "")
+    .split("\n")
+    .map((l) => l.replace(/^[#>*\-\s]+/, "").trim())
+    .find(Boolean);
+  return line || (done ? "Thought" : "Thinking");
 }
 
 /** T:15561-15571 — a presence check, not `||`: "" is a real glyph choice, and

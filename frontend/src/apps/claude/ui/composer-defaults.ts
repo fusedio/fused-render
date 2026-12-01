@@ -272,6 +272,12 @@ export function useComposerDefaults(
   /** `ChatState.backend` — the conversation's own agent, when the wire has
    *  said; "" otherwise. Outranks the param and never moves (D2). */
   sessionBackend = "",
+  /** THE HOST'S SEED IS THE ANSWER (`ChatMount.settingsFixed`): an expert's
+   *  chat runs on the pair its settings fix, which the server pins on every
+   *  turn, so the seed outranks even this chat's own record — the record is
+   *  the pair the LAST turn ran on, and a settings change since must show in
+   *  the pills before the next send writes it (Bugbot, PR #2573). */
+  seedLeads = false,
 ): ComposerDefaults {
   const snapshot = useChatParams(params);
   // ── WHICH AGENT, and therefore WHICH LISTS ────────────────────────────────
@@ -576,14 +582,23 @@ export function useComposerDefaults(
   // does not hold leaves the rank below it speaking (what `listedModel` did
   // per read before the list depended on the agent). Only the PARAM folds to
   // the default instead — see `resolveModel`'s header.
+  // A FIXED SEED IS THE WHOLE ANSWER (`seedLeads`): the record and detection
+  // are the pair the LAST turn ran on, so neither may speak — an empty fixed
+  // effort (the agent's own default) resolves to the model's default level,
+  // never to a stale level the record still holds.
   const lm = (v: string) => listedModelIn(v, models);
-  const model = resolveModel(
-    paramModel,
-    lm(globModel) || lm(detected.model),
-    lm(recorded.model) || lm(local.model),
-    models,
-    fallbackModel,
-  );
+  // A fixed model the catalog does not list (a newer id the dialog kept as
+  // its own row) is still the answer, said as it is: the pill draws it as an
+  // extra row (`ModelSelect`), rather than folding it to the default.
+  const model = seedLeads && paramModel
+    ? lm(paramModel) || normalizeModel(paramModel)
+    : resolveModel(
+      paramModel,
+      lm(globModel) || lm(detected.model),
+      lm(recorded.model) || lm(local.model),
+      models,
+      fallbackModel,
+    );
   // THE EFFORTS ARE THE MODEL'S, so they are read once the model is known:
   // per model where the catalog knows them per model (Copilot's `auto` and
   // Claude ids take none; its GPT ids each name their levels), the agent's
@@ -592,8 +607,8 @@ export function useComposerDefaults(
   const le = (v: string) => (efforts.includes(v) ? v : "");
   const effort = resolveEffort(
     paramEffort,
-    le(globEffort) || le(detected.effort),
-    le(recorded.effort) || le(local.effort),
+    seedLeads ? "" : le(globEffort) || le(detected.effort),
+    seedLeads ? le(paramEffort) : le(recorded.effort) || le(local.effort),
     efforts,
     defaultEffortFor(backend, model),
   );

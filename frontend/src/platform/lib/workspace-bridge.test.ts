@@ -8,7 +8,7 @@ import { installDomShim } from "./testDomShim";
 // workspace-bridge imports router.ts, which reads `location` at module scope.
 installDomShim();
 
-const { isNewTabShift, newTabHost, workspaceHost } = await import("./workspace-bridge");
+const { isNewTabShift, newTabHost, takeWorkspaceModeSwitch, workspaceHost } = await import("./workspace-bridge");
 type WorkspaceHostApi = import("./workspace-bridge").WorkspaceHostApi;
 
 const NONE = { shiftKey: false, metaKey: false, ctrlKey: false, altKey: false };
@@ -44,5 +44,63 @@ describe("newTabHost", () => {
   test("no host (flag off, a plain browser): never", () => {
     expect(workspaceHost()).toBeNull();
     expect(newTabHost({ ...NONE, shiftKey: true, button: 0 }, workspaceHost())).toBeNull();
+  });
+});
+
+/** The shim's `document` has no `documentElement`, which the boot touches. */
+function bootStubbedHost(b: typeof import("./workspace-bridge"), impl: unknown) {
+  const d = document as unknown as { documentElement?: unknown };
+  if (!d.documentElement) d.documentElement = { classList: { add() {} } };
+  b.bootWorkspaceHost(() => {});
+  b.registerWorkspaceImpl(impl as never);
+}
+
+describe("openFileInWorkspaceTab", () => {
+  test("no host: false, nothing opened", async () => {
+    const { openFileInWorkspaceTab } = await import("./workspace-bridge");
+    expect(openFileInWorkspaceTab("/p/a.md")).toBe(false);
+  });
+
+  test("a host: the file's view URL opens as a NEW tab", async () => {
+    const b = await import("./workspace-bridge");
+    const { viewUrlForFsPath } = await import("./router");
+    const calls: Array<[string, unknown]> = [];
+    bootStubbedHost(b, { openHref: (u: string, o?: unknown) => void calls.push([u, o]) });
+    try {
+      expect(b.openFileInWorkspaceTab("/p/my file.md")).toBe(true);
+      expect(calls).toEqual([[viewUrlForFsPath("/p/my file.md"), { newTab: true }]]);
+    } finally {
+      b.resetWorkspaceHostForTests();
+    }
+  });
+
+  test("a host that throws: false, so the caller falls back", async () => {
+    const b = await import("./workspace-bridge");
+    bootStubbedHost(b, {
+      openHref: () => {
+        throw new Error("gone");
+      },
+    });
+    try {
+      expect(b.openFileInWorkspaceTab("/p/a.md")).toBe(false);
+    } finally {
+      b.resetWorkspaceHostForTests();
+    }
+  });
+});
+
+// A tab's mode switch asks the host first (§56 WS-46, D1551) — and only a
+// tab's: anywhere else (flag off, the panel) the switch goes on untouched.
+describe("takeWorkspaceModeSwitch", () => {
+  test("outside a tab frame it never takes the switch", () => {
+    const asked: unknown[] = [];
+    (window as unknown as { _fusedWorkspace?: WorkspaceHostApi })._fusedWorkspace = {
+      openPage() {},
+      takeModeSwitch: (...a) => (asked.push(a), true),
+    };
+    expect(takeWorkspaceModeSwitch("/explorer/view/a?_mode=git", "_listing")).toBe(false);
+    expect(takeWorkspaceModeSwitch("/explorer/view/a", "_listing", "settle")).toBe(false);
+    expect(asked).toEqual([]);
+    delete (window as unknown as { _fusedWorkspace?: WorkspaceHostApi })._fusedWorkspace;
   });
 });

@@ -27,6 +27,7 @@ def agent(tmp_path, monkeypatch):
     mod.RUNS = str(tmp_path / "runs")
     monkeypatch.setattr(mod, "_claude_bin", lambda: "/bin/claude")
     monkeypatch.setattr(mod, "_copilot_bin", lambda: "/bin/copilot")
+    monkeypatch.setattr(mod, "_cursor_bin", lambda: "/bin/cursor-agent")
     monkeypatch.setattr(mod, "_origin", lambda: ORIGIN)
     monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "frhome"))
     return mod
@@ -209,6 +210,88 @@ def test_copilot_spec_can_hand_over_the_workbench_skills(agent, rd, tmp_path, mo
     assert os.path.isdir(rd / "plugin" / "skills" / "canvas-toml")
 
 
+# ------------------------------------------------------------------ cursor ---
+# An expert on Cursor: the same spec, folded into the instructions `_cursor_argv` writes for the host's first
+# prompt and the mcp.json the host hands to `session/new` (docs/CURSOR_BACKEND.md D8).
+def _cursor(agent, rd, **kw):
+    args = dict(run_dir=str(rd), pane=False, cli_mode="auto", session_id="", model="", effort="",
+                extra_read_dirs=[], file="/w/experts/canvas")
+    args.update(kw)
+    return agent._cursor_argv(**args)
+
+
+def _instructions(rd):
+    return (rd / "cursor_agent" / "instructions.md").read_text()
+
+
+def test_cursor_argv_identical_without_the_spec(agent, rd, monkeypatch):
+    argv = _cursor(agent, rd, file="/work/proj/f.py")
+    body = _instructions(rd)
+    mcp = (rd / "mcp.json").read_text() if (rd / "mcp.json").exists() else ""
+    monkeypatch.setattr(agent, "_read_run_json", lambda run_dir, name: None)
+    assert _cursor(agent, rd, file="/work/proj/f.py") == argv and _instructions(rd) == body
+    assert ((rd / "mcp.json").read_text() if (rd / "mcp.json").exists() else "") == mcp
+    assert "expert" not in (json.dumps(argv) + body + mcp).lower()
+
+
+def test_a_cursor_task_gets_the_tools_the_root_and_the_note(agent, rd, tmp_path):
+    root = tmp_path / "experts"
+    root.mkdir()
+    (rd / "experts.on").write_text(json.dumps(dict(TASK, root=str(root), here=["Canvas"])))
+    argv = _cursor(agent, rd, file="/work/proj/f.py")
+    assert argv == ["/bin/cursor-agent", "acp"]  # nothing rides the argv (D8, D9)
+    env = _mcp(rd)["fused_render"]["env"]
+    assert env["FUSED_RENDER_EXPERT_ORIGIN"] == ORIGIN
+    assert env["FUSED_RENDER_EXPERT_CARD"] == "server"  # the breakout card is the permission server's own
+    assert "expert_services" not in _mcp(rd)  # the task tools, never an expert's own servers
+    body = _instructions(rd)
+    assert "knows one subject: Canvas (Fused canvases); Data. Call expert_pull" in body  # bare names
+    assert 'Before anything else call expert_pull with expert "Canvas".' in body
+    assert str(root) in body.split("you may also read these directories: ")[1]  # what a pull points to
+    (rd / "expert.json").write_text(json.dumps(SPEC))  # a spec wins: never both
+    _cursor(agent, rd)
+    assert "FUSED_RENDER_EXPERT_ORIGIN" not in _mcp(rd)["fused_render"]["env"] and "expert_pull" not in _instructions(rd)
+
+
+def test_cursor_folds_the_spec_into_its_instructions_and_mcp_config(agent, rd):
+    gated = "mcp__expert_canvas__canvas_create"
+    spec = dict(SPEC, ask=[gated], append=f"You are the Canvas expert's main chat; `{gated}` makes a canvas.")
+    (rd / "expert.json").write_text(json.dumps(spec))
+    assert _cursor(agent, rd) == ["/bin/cursor-agent", "acp"]
+    servers = _mcp(rd)  # written even with no pane: the host hands it to `session/new`
+    entry = servers["expert_services"]
+    assert entry["args"] == ["botmcp.py"] and "alwaysLoad" not in entry and "deferTools" not in entry
+    assert entry["env"]["FUSED_RENDER_RUN_ID"] == rd.name  # the server raises the gated tools' card in this run
+    assert servers["fused_render"]["command"] != "evil"  # ours wins a collision
+    assert servers["fused_render"]["env"]["FUSED_RENDER_EXPERT_CARD"] == "server"
+    body = _instructions(rd)
+    assert "You are the Canvas expert's main chat; `canvas_create` makes a canvas." in body
+    assert "mcp__" not in body  # every tool by its bare name, as Cursor names it
+
+
+def test_cursor_update_spec_carries_the_unattended_env(agent, rd):
+    spec = dict(SPEC, kind="update", append="", policy_env={"FUSED_EXPERT_UNATTENDED": "1"})
+    (rd / "expert.json").write_text(json.dumps(spec))
+    _cursor(agent, rd)
+    assert _mcp(rd)["fused_render"]["env"]["FUSED_EXPERT_UNATTENDED"] == "1"
+
+
+def test_cursor_spec_can_hand_over_the_workbench_skills(agent, rd, tmp_path, monkeypatch):
+    wb = tmp_path / "workbench"
+    (wb / "skills" / "canvas-toml").mkdir(parents=True)
+    (wb / "skills" / "canvas-toml" / "SKILL.md").write_text("---\nname: canvas-toml\ndescription: rows\n---\n")
+    monkeypatch.setattr(agent, "_workbench_plugin_dir", lambda: str(wb))
+    monkeypatch.setattr(agent, "_skill_plugin_dir", lambda: "")
+    (rd / "expert.json").write_text(json.dumps(SPEC))
+    _cursor(agent, rd)
+    assert "canvas-toml" not in _instructions(rd)  # a home is no canvas clone
+    (rd / "expert.json").write_text(json.dumps(dict(SPEC, workbench_skills=True)))
+    _cursor(agent, rd)
+    body = _instructions(rd)
+    assert str(wb / "skills" / "canvas-toml" / "SKILL.md") in body  # listed by path (D8)
+    assert str(wb) in body.split("you may also read these directories: ")[1]
+
+
 # ------------------------------------------------------------------ _start ---
 class _HostProc:
     pid = 4242
@@ -284,6 +367,46 @@ def test_main_chat_writes_its_spec(agent, start, modules):
     assert not os.path.exists(os.path.join(run_dir, "experts.on"))
 
 
+def test_an_expert_session_runs_on_the_expert_s_model_and_effort(agent, start, modules, monkeypatch):
+    """The launch spec's `model`/`effort` (the expert's settings) replace the request's for every expert key
+    (docs/experts.md §3): the page's pills never choose them. A spec without the pair (an older server) leaves
+    the request's. A follow-up (`_send`) reads the pair again, through `launch.pinned`, so a settings change
+    applies from the next message; without the module the spec's own pair stands."""
+    launch = modules.launch
+    seen = {}  # the spawn request the host reads off its stdin: its `model`/`effort` build the CLI's argv
+    monkeypatch.setattr(agent.subprocess, "Popen", lambda cmd, **kw: _HostProc(seen))
+
+    def pair():
+        req = json.loads(seen["raw"])
+        return req["model"], req["effort"]
+    launch.spec = lambda key, file: dict(SPEC, kind=key.split(":")[1], key=key, model="sonnet", effort="medium")
+    out = agent._start(modules.home, "hello", "", "opus", "max", backend="claude", expert="canvas:main")
+    run_dir = os.path.join(agent.RUNS, out["run_id"])
+    assert pair() == ("sonnet", "medium")
+    launch.spec = lambda key, file: dict(SPEC, kind=key.split(":")[1])
+    out = agent._start(modules.home, "hello", "", "opus", "max", backend="claude", expert="canvas:main")
+    assert pair() == ("opus", "max")
+    # A live follow-up: the pills say opus/max, the expert says sonnet/medium (unchanged: no set_model, no
+    # respawn); then its settings move to opus/high, and the send respawns for the new effort.
+    with open(os.path.join(run_dir, "host.json"), "w") as fh:
+        json.dump({"pid": os.getpid(), "session_id": "s1", "file": modules.home, "mode": "auto", "model": "sonnet",
+                   "effort": "medium", "read_dirs": [], "backend": "claude"}, fh)
+    cancelled = []
+    monkeypatch.setattr(agent, "_cancel", lambda run_id, **kw: cancelled.append(run_id))
+    monkeypatch.setattr(agent, "_join_pending_stop", lambda run_dir, timeout=None: True)
+    launch.pinned = lambda key: {"model": "sonnet", "effort": "medium"} if key == "canvas:main" else None
+    assert agent._send(os.path.basename(run_dir), "more", model="opus", effort="max") == {"sent": True}
+    rows = [json.load(open(os.path.join(run_dir, "inbox", n))) for n in sorted(os.listdir(os.path.join(run_dir, "inbox")))]
+    assert [r["type"] for r in rows] == ["user", "user"] and cancelled == []  # the opening message, then this one
+    launch.pinned = lambda key: {"model": "opus", "effort": "high"}
+    assert agent._send(os.path.basename(run_dir), "more", model="sonnet", effort="medium") == {"respawn": True}
+    assert cancelled == [os.path.basename(run_dir)]
+    # A pin cleared to "" (the agent's own default) is a level too: a host on medium respawns for it.
+    launch.pinned = lambda key: {"model": "sonnet", "effort": ""}
+    assert agent._send(os.path.basename(run_dir), "more", model="sonnet", effort="medium") == {"respawn": True}
+    assert len(cancelled) == 2
+
+
 def test_a_expert_breakout_is_not_research_only(agent, start, modules):
     out, run_dir = start(modules.home, expert="canvas:breakout", breakout=True)
     assert "error" not in out, out
@@ -345,7 +468,7 @@ def test_a_turn_end_commits_the_task_unless_the_experts_took_it(agent, monkeypat
     assert agent._poll("run-1")["done"] and len(calls) == commits
 
 
-def test_an_expert_starts_on_claude_or_copilot_and_nowhere_else(agent, start, modules, tmp_path):
+def test_an_expert_starts_on_claude_copilot_or_cursor_and_nowhere_else(agent, start, modules, tmp_path):
     _, run_dir = start(str(tmp_path / "proj"), backend="copilot")
     assert os.path.exists(os.path.join(run_dir, "experts.on"))  # a Copilot task gets the tools too
     out, run_dir = start(modules.home, expert="canvas:main", backend="copilot")
@@ -357,5 +480,15 @@ def test_an_expert_starts_on_claude_or_copilot_and_nowhere_else(agent, start, mo
     out, _ = start(modules.home, expert="canvas:breakout", backend="copilot", breakout=True)
     assert "error" not in out, out
     assert start(modules.home, breakout=True, backend="copilot")[0]["reason"] == "unsupported"
+    # Cursor the same way.
+    _, run_dir = start(str(tmp_path / "proj"), backend="cursor")
+    assert os.path.exists(os.path.join(run_dir, "experts.on"))
+    out, run_dir = start(modules.home, expert="canvas:main", backend="cursor")
+    assert "error" not in out, out
+    assert json.load(open(os.path.join(run_dir, "meta.json")))["backend"] == "cursor"
+    assert "expert_services" in _mcp(pathlib.Path(run_dir))
+    out, _ = start(modules.home, expert="canvas:breakout", backend="cursor", breakout=True)
+    assert "error" not in out, out
+    assert start(modules.home, breakout=True, backend="cursor")[0]["reason"] == "unsupported"
     out, _ = start(modules.home, expert="canvas:main", backend="gemini")
-    assert out["reason"] == "unsupported" and "Claude or Copilot" in out["error"]
+    assert out["reason"] == "unsupported" and "Claude, Copilot or Cursor" in out["error"]

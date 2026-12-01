@@ -43,6 +43,9 @@ export interface CollapsiblePreProps {
   text: string;
   /** Noun for the button: "Show full {what}". */
   what?: string;
+  /** Rendered FIRST inside the `<pre>`, ahead of the text: a chip's copy/run
+   *  buttons live there. Not part of the measured text. */
+  lead?: React.ReactNode;
 }
 
 /** Keyed on the text, so a payload that changes starts collapsed and
@@ -51,7 +54,7 @@ export function CollapsiblePre(props: CollapsiblePreProps) {
   return <CollapsiblePreInner key={props.text} {...props} />;
 }
 
-function CollapsiblePreInner({ text, what = "command" }: CollapsiblePreProps) {
+function CollapsiblePreInner({ text, what = "command", lead }: CollapsiblePreProps) {
   const id = useId();
   const ref = useRef<HTMLPreElement>(null);
   const [expanded, setExpanded] = useState(false);
@@ -86,6 +89,7 @@ function CollapsiblePreInner({ text, what = "command" }: CollapsiblePreProps) {
         id={id}
         className={cn("perm-pre", !expanded && "is-collapsed", clipped && "is-clipped")}
       >
+        {lead}
         {text}
       </pre>
       {collapsible ? (

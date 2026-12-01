@@ -83,7 +83,7 @@ def _rows(path):
 
 class Session:
     def __init__(self, agent, tmp_path, resume_sid="", fake_args=(), cli_mode="default",
-                 model="auto", instructions=None, transcript_seed=None):
+                 model="auto", instructions=None, transcript_seed=None, run_files=None):
         import agent_roots
         self.agent = agent
         self._sid = resume_sid
@@ -96,6 +96,11 @@ class Session:
         with open(os.path.join(self.run_dir, "meta.json"), "w") as fh:
             json.dump({"resumed_from": self._sid, "file": self.cwd,
                        "backend": "cursor"}, fh)
+        # What agent.py writes beside meta.json for an expert's session or a task with the expert tools
+        # (`expert.json`, `experts.on`, `mcp.json`).
+        for name, data in (run_files or {}).items():
+            with open(os.path.join(self.run_dir, name), "w") as fh:
+                json.dump(data, fh)
         if instructions is not None:
             os.makedirs(os.path.join(self.run_dir, "cursor_agent"))
             with open(os.path.join(self.run_dir, "cursor_agent", "instructions.md"), "w") as fh:
@@ -347,6 +352,16 @@ def test_tool_mapping(host_mod, tmp_path):
     assert m("other", "fused_render: terminal_list", None)[0] == \
         "mcp__fused_render__terminal_list"
     assert m("other", "x", {"providerIdentifier": "github", "toolName": "pr"})[0] == "github-pr"
+    # A prefixed provider id (`_known_server`): fused's own server for any of its tools (a task's
+    # `expert_breakout` included), an expert server named in mcp.json; a name without a separator is nobody's.
+    servers = ("expert_canvas", "expert_services")
+    assert m("other", "x", {"providerIdentifier": "u1-fused_render", "toolName": "expert_breakout"},
+             servers=servers)[0] == "mcp__fused_render__expert_breakout"
+    assert m("other", "x", {"providerIdentifier": "u1-expert_canvas", "toolName": "canvas_create"},
+             servers=servers)[0] == "mcp__expert_canvas__canvas_create"
+    assert m("other", "x", {"providerIdentifier": "expert_services", "toolName": "notion_search"},
+             servers=servers)[0] == "mcp__expert_services__notion_search"
+    assert m("other", "x", {"providerIdentifier": "notfused_render", "toolName": "app_state"})[0] == "notfused_render-app_state"
 
 
 # ---------------------------------------------------------- permissions (D4/D5)
@@ -447,6 +462,81 @@ def test_allow_and_stop_asking_moves_the_mode(start):
     s.say("again")
     s.wait_results(2)
     assert len(s.perm_requests()) == 1
+
+
+# ------------------------------------------------------------- experts
+# (docs/experts.md §3, §4): an expert's own session, or a task with the expert tools.
+_EXPERT_MCP = {"mcpServers": {"expert_canvas": {"command": "py", "args": ["botmcp.py"]},
+                              "expert_services": {"command": "py", "args": ["botmcp.py"]}}}
+
+
+def _tool_names(s):
+    return [b["name"] for r in s.out() if r.get("type") == "assistant"
+            for b in r["message"]["content"] if b.get("type") == "tool_use"]
+
+
+def test_an_expert_servers_calls_are_respelled_to_claudes_names(start):
+    """The servers this run's mcp.json names become `mcp__<server>__<tool>` (the chat reads as a Claude
+    session's); a server named nowhere keeps Copilot's `<server>-<tool>`."""
+    s = start(fake_args=["--perm-mcp", "expert_services:notion_search"], run_files={"mcp.json": _EXPERT_MCP})
+    s.say("search")
+    card = _card(s)
+    assert card["tool"] == "mcp__expert_services__notion_search" and card["input"]["name"] == "n"
+    s.decide(card["id"], decision="allow")
+    s.wait_results(1)
+    assert "mcp__expert_services__notion_search" in _tool_names(s)
+    s2 = start(fake_args=["--perm-mcp", "other:thing"], run_files={"mcp.json": _EXPERT_MCP})
+    s2.say("x")
+    assert _card(s2)["tool"] == "other-thing"
+
+
+def test_an_experts_gated_call_gets_no_card_from_the_host_the_server_asks(start):
+    """A tool the launch spec lists under `ask` (a new canvas, a new task) and a task's `expert_breakout`: the
+    server raises the card (experts/launch.py `ask_card`, permission_server `_handle_expert`), so Cursor's own
+    card for the call is answered allow here, in every mode: one ask, not two. Any other call still asks."""
+    spec = {"kind": "main", "ask": ["mcp__expert_canvas__canvas_create"], "policy_env": {}}
+    s = start(fake_args=["--perm-mcp", "expert_canvas:canvas_create"],
+              run_files={"expert.json": spec, "mcp.json": _EXPERT_MCP})
+    s.say("make")
+    s.wait_results(1)
+    assert s.perm_requests() == []
+    assert _permission_answers(s) == [{"outcome": "selected", "optionId": "allow-once"}]
+    assert "mcp__expert_canvas__canvas_create" in _tool_names(s)
+    # The same call under a prefixed provider id (`_known_server`): still no card.
+    s1 = start(fake_args=["--perm-mcp", "u1-expert_canvas:canvas_create"],
+               run_files={"expert.json": spec, "mcp.json": _EXPERT_MCP})
+    s1.say("make")
+    s1.wait_results(1)
+    assert s1.perm_requests() == [] and "mcp__expert_canvas__canvas_create" in _tool_names(s1)
+    # The same spec, a tool it does not gate: Cursor's card reaches the page.
+    s2 = start(fake_args=["--perm-mcp", "expert_canvas:show"], run_files={"expert.json": spec, "mcp.json": _EXPERT_MCP})
+    s2.say("show")
+    assert _card(s2)["tool"] == "mcp__expert_canvas__show"
+    # A task with the expert tools (`experts.on`): the breakout offer passes through, a shell call does not.
+    task = {"root": "/ws/experts", "all": [["Canvas", ""]], "here": []}
+    s3 = start(fake_args=["--perm-mcp", "fused_render:expert_breakout"], run_files={"experts.on": task})
+    s3.say("stuck")
+    s3.wait_results(1)
+    assert s3.perm_requests() == [] and "mcp__fused_render__expert_breakout" in _tool_names(s3)
+    s4 = start(fake_args=["--perm"], run_files={"experts.on": task})
+    s4.say("clean")
+    assert _card(s4)["tool"] == "Bash"
+
+
+def test_an_unattended_learning_run_denies_a_card_it_would_park(start):
+    """An expert's learning run (`policy_env` FUSED_EXPERT_UNATTENDED): nobody is there, so a card the mode would
+    park is a deny at once; what the mode allows by itself (Auto: everything) is still allowed."""
+    spec = {"kind": "update", "policy_env": {"FUSED_EXPERT_UNATTENDED": "1"}}
+    s = start(fake_args=["--perm"], run_files={"expert.json": spec})
+    s.say("clean")
+    s.wait_results(1)
+    assert s.perm_requests() == []
+    assert _permission_answers(s) == [{"outcome": "selected", "optionId": "reject-once"}]
+    s2 = start(fake_args=["--perm"], run_files={"expert.json": spec}, cli_mode="auto")
+    s2.say("clean")
+    s2.wait_results(1)
+    assert s2.perm_requests() == []
+    assert _permission_answers(s2) == [{"outcome": "selected", "optionId": "allow-once"}]
 
 
 def test_a_question_card_is_skipped_without_a_card(start):

@@ -415,6 +415,16 @@
   gap: 8px;
 }
 
+/* TABS MODE (Listing.tsx): a folder listing's `⋮`, portaled into the actions
+   slot beside Preview's mode control. Two portals share the slot and their
+   DOM order is whichever mounted first, so the order is set here — last, as
+   on a file page. Rendered only inside a workspace tab frame. */
+.crumb-actions-last {
+  order: 1;
+  display: inline-flex;
+  align-items: center;
+}
+
 /* The portal target collapses entirely when no view has filled it (loading,
    fallback card, static pages) — no stray gap at the bar's right edge. */
 #topbar-mode-slot:empty {
@@ -707,6 +717,100 @@
 
 .mode-menu-label-ghost {
   visibility: hidden;
+}
+
+/* TABS MODE's segmented form of the same control (BarMenu.tsx, ModeTabs):
+   the trigger's own bordered plate and 28px height, cut into segments the way
+   the Tasks page's view switcher is (schedule.css, .schedule-form-seg): each
+   segment fills the plate edge to edge, a hairline divides neighbours, and the
+   active one wears a neutral grey fill — no accent (Akshil, 2026-12-01). The
+   fill is a tint rather than --bg-alt because the bar under a transparent dark
+   plate already IS --bg-alt. */
+.mode-tabs {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: stretch;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--ctl-plate-bg);
+  overflow: hidden;
+}
+
+.mode-tabs-group {
+  display: inline-flex;
+  align-items: stretch;
+}
+
+.mode-tabs .bar-ctl {
+  height: auto;
+  border-radius: 0;
+}
+
+/* The hairline is painted, not laid out: a real border would widen a worded
+   segment by 1px but eat into an icon-only one (fixed width), so the strip's
+   width would change with WHICH seat holds the word — and the bar would shift
+   by a pixel on a mode switch (WS-48). */
+.mode-tabs-group > .bar-ctl + .bar-ctl,
+.mode-tabs-group + .mode-tab-more {
+  box-shadow: inset 1px 0 0 var(--border);
+}
+
+/* A segment that fills a clipped plate cannot take the shared 1px press nudge
+   (base.css): its divider would move with it and its bottom edge would clip. */
+.mode-tabs .bar-ctl:active:not(:disabled) {
+  transform: none;
+}
+
+/* overflow:hidden clips an outside focus ring; draw it inside. */
+.mode-tabs .bar-ctl:focus-visible {
+  outline-offset: -2px;
+}
+
+.mode-tab-label {
+  font-weight: 500;
+}
+
+.mode-tab.active {
+  background: rgba(var(--tint), 0.12);
+  color: var(--fg);
+}
+
+.mode-tab.active:hover:not(:disabled) {
+  background: rgba(var(--tint), 0.16);
+}
+
+/* More's caret and its busy spinner share one fixed slot, in the button and
+   in its ghost alike, so a switch to a mode behind More keeps the measured
+   width. */
+.mode-tab-caret {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+}
+
+.mode-tab-caret .mode-icon-spinner {
+  width: 12px;
+  height: 12px;
+  border-width: 1.5px;
+}
+
+/* The two strips' natural widths, measured while either may be hidden: out of
+   flow, invisible, hanging leftwards from the control so they can never widen
+   the page. `align-items: flex-start` keeps each at its own width. */
+.mode-tabs-ghosts {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: max-content;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .bar-caret {
@@ -1753,6 +1857,22 @@ table.listing-table tr.skel-row:hover {
    it is the resting state, not a claim about anything. */
 .listing-search-mode.search {
   color: var(--accent);
+}
+
+/* TABS MODE (SearchField.tsx): the same glyph in the same place, but a button
+   that opens search — so it takes the press instead of passing it to the
+   input, and lights on hover like the box's other glyph controls. */
+.listing-search-mode-btn {
+  pointer-events: auto;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.listing-search-mode-btn:hover {
+  color: var(--fg);
 }
 
 .listing-search .listing-search-input {

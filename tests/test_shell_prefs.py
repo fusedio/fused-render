@@ -1784,6 +1784,27 @@ def test_workspace_tabs_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypa
     assert client.get("/api/config").json()["workspace_tabs_enabled"] is False
 
 
+def test_rail_section_cap_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
+    """A workspace rail's three slots a section: same opt-in idiom — only a
+    stored `true` is on — and /api/config carries it with the tabs flag."""
+    client, home = _client(tmp_path, monkeypatch)
+    assert client.get("/api/prefs").json()["rail_section_cap"] == {"enabled": False}
+    body = client.put("/api/prefs", json={"rail_section_cap_enabled": True},
+                      headers=FUSED).json()
+    assert body["rail_section_cap"]["enabled"] is True
+    stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
+    assert stored["rail_section_cap_enabled"] is True
+    assert prefs_mod.rail_section_cap_enabled() is True
+    assert client.get("/api/config").json()["rail_section_cap_enabled"] is True
+    bad = client.put("/api/prefs", json={"rail_section_cap_enabled": "yes"},
+                     headers=FUSED)
+    assert bad.status_code == 400
+    assert "rail_section_cap_enabled" in bad.json()["error"]
+    (home / "prefs.json").write_text(json.dumps({"rail_section_cap_enabled": 1}),
+                                     encoding="utf-8")
+    assert prefs_mod.rail_section_cap_enabled() is False
+
+
 def test_retired_rail_extras_and_task_icons_switches_are_ignored(tmp_path, monkeypatch):
     """Task icons are always on, and the three rail switches folded into
     `rail_extras_enabled` (no migration): their old keys left in prefs.json
