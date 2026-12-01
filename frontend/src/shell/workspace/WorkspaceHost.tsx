@@ -972,8 +972,16 @@ export default function WorkspaceHost({
   const openHref = (raw: string, opts?: { newTab?: boolean; call?: NavCall }): Promise<boolean> | void => {
     // A HOP WHILE THE TASKS FORM IS UP is the form's own (it covers the
     // window): its task's chat, "Back to chat", Open in Tasks. The form goes
-    // and the keyboard follows the hop, not back to its tab (WS-49).
-    tellLater(R.desk.leave(), false);
+    // and the keyboard follows the hop, not back to its tab (WS-49) — ONCE
+    // THE HOP WENT. A hop the panel takes may be refused (the chat there
+    // holds unsent words and the reader keeps them): the form stays then,
+    // or it was closed for a hop that never happened (Bugbot on #2596).
+    const leaveForm = () => tellLater(R.desk.leave(), false);
+    const thenLeave = (went: Promise<boolean>) =>
+      went.then((ok) => {
+        if (ok) leaveForm();
+        return ok;
+      });
     const n = normalizeOpenUrl(raw, location.href);
     if (n && n.kind === "same" && !opts?.newTab && !isWizard(n.url)) {
       const place = classifyNav(n.url);
@@ -983,16 +991,18 @@ export default function WorkspaceHost({
       // address would read as following the bookmark (WS-38).
       if (place.side === "right") {
         takeArmedHandoff();
-        return openRightView(place.view);
+        return thenLeave(openRightView(place.view));
       }
       if (place.side === "session") {
         const view = viewForSession(place.sessionId);
         if (view) {
           takeArmedHandoff();
-          return openRightView(view);
+          return thenLeave(openRightView(view));
         }
       }
     }
+    // A page's hop answers nothing: the form goes with it.
+    leaveForm();
     // `_side=git` opens the page in its Git mode (`open`, WS-25).
     open(raw, opts);
   };
