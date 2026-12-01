@@ -903,12 +903,15 @@
    shimmer, on the same --c-status-progress hue as the top strip's mark (D453).
    Gradient-over-text, so it costs no layout and no extra element. */
 .chat-root .turn.working .verb {
-  color: var(--c-status-progress);
+  /* THE ONE 500-WEIGHT LINE of the live block, in the ordinary ink: the mark is
+     the only accent, so the eye has one place to land while Claude works. */
+  font-weight: 500;
+  color: var(--c-fg);
   background-image: linear-gradient(
     100deg,
-    var(--c-status-progress) 30%,
-    color-mix(in srgb, var(--c-status-progress) 65%, var(--c-fg)) 50%,
-    var(--c-status-progress) 70%
+    var(--c-fg) 30%,
+    color-mix(in srgb, var(--c-fg) 55%, var(--c-panel)) 50%,
+    var(--c-fg) 70%
   );
   background-size: 300% 100%;
   background-repeat: repeat;
@@ -945,7 +948,7 @@
   .chat-root .turn.working .verb {
     animation: none;
     background-image: none;
-    -webkit-text-fill-color: var(--c-status-progress);
+    -webkit-text-fill-color: var(--c-fg);
   }
 }
 /* The elapsed clock is the muted stamp at the row's right edge; the verb is
@@ -3532,6 +3535,66 @@
 }
 .chat-root .agent-card-body {
   margin-left: 20px;
+}
+
+/* THE LIVE BLOCK (a running card and the working line under it) reads as one
+   object: the card's title drops to regular weight (the working verb is the one
+   500-weight line), the two sit 2px apart, and a 2px rail in the icon column
+   joins the card's mark to the line's. The rail is two halves because the card
+   and the line are siblings in different containers: the card's half hangs off
+   the card's wrap, the line's half off the line, and the 2px gap between them is
+   covered by both. Only while BOTH exist. */
+.chat-root .agent-card.is-running .agent-card-title {
+  font-weight: 400;
+}
+.chat-root .turn.assistant:has(> .body > .agent-card-wrap:last-child > .agent-card.is-running):has(~ .chat-tailpin > .turn.working) {
+  margin-bottom: 0;
+}
+.chat-root .turn.assistant:has(> .body > .agent-card-wrap:last-child > .agent-card.is-running):has(~ .chat-tailpin > .turn.working) > .body > .agent-card-wrap:last-child {
+  position: relative;
+  margin-bottom: 0;
+}
+.chat-root .turn.assistant:has(> .body > .agent-card-wrap:last-child > .agent-card.is-running):has(~ .chat-tailpin > .turn.working) > .body > .agent-card-wrap:last-child::after,
+.chat-root .turn.assistant:has(> .body > .agent-card-wrap:last-child > .agent-card.is-running) ~ .chat-tailpin > .turn.working::before {
+  content: "";
+  position: absolute;
+  left: 11px;
+  width: 2px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--c-dim) 45%, var(--c-panel));
+}
+.chat-root .turn.assistant:has(> .body > .agent-card-wrap:last-child > .agent-card.is-running):has(~ .chat-tailpin > .turn.working) > .body > .agent-card-wrap:last-child::after {
+  top: 30px;
+  bottom: -2px;
+}
+.chat-root .turn.assistant:has(> .body > .agent-card-wrap:last-child > .agent-card.is-running) ~ .chat-tailpin > .turn.working {
+  position: relative;
+  margin-top: 2px;
+}
+.chat-root .turn.assistant:has(> .body > .agent-card-wrap:last-child > .agent-card.is-running) ~ .chat-tailpin > .turn.working::before {
+  top: -2px;
+  height: 6px;
+}
+
+/* "[⌃B] background" ON A RUNNING CARD gets its own button shape while the
+   pointer is over the card: a dashed outline that reads as a control, and a
+   solid darker one under the pointer. The dashed border is transparent at rest
+   and the padding is always there, so nothing shifts when it appears. */
+.chat-root .agent-card-side > .bg-hint {
+  padding: calc(1px * var(--c-zoom, 1)) 6px;
+  border: 1px dashed transparent;
+  border-radius: 6px;
+  transition:
+    color 0.12s ease-out,
+    border-color 0.12s ease-out;
+}
+.chat-root .agent-card.is-running:hover .agent-card-side > .bg-hint {
+  border-color: var(--c-border-strong);
+}
+.chat-root .agent-card.is-running .agent-card-side > .bg-hint:hover,
+.chat-root .agent-card.is-running .agent-card-side > .bg-hint:focus-visible {
+  border-style: solid;
+  border-color: var(--c-faint);
 }
 
 /* `RunTrigger` survives in the agent peek's prompt (`show more`); the reply

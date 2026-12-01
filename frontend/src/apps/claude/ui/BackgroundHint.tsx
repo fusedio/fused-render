@@ -7,13 +7,16 @@ import type { RunControls } from "./run-controls";
 
 const isMac = () => typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform || "");
 
-const keyLabel = () => (isMac() ? "⌃B" : "Ctrl+B");
+/** A Ctrl chord's label: "⌃B" on a Mac, "Ctrl+B" elsewhere. */
+export const ctrlKeyLabel = (letter: string) => (isMac() ? `⌃${letter}` : `Ctrl+${letter}`);
+
+const keyLabel = () => ctrlKeyLabel("B");
 
 /** The hint's label: a keycap, then the word. */
 export const backgroundHintLabel = () => (
   <>
     <kbd className="bg-hint-key">{keyLabel()}</kbd>
-    background
+    <span className="bg-hint-word">background</span>
   </>
 );
 

@@ -952,3 +952,18 @@
 .chat-root .c-ft-sheet { color: var(--c-ft-sheet); }
 .chat-root .c-ft-pdf { color: var(--c-ft-pdf); }
 .chat-root .c-ft-file { color: var(--c-ft-file); }
+
+/* A SIDE PANE, for the subagent card (not in transcript.css, whose test forbids
+   a size container in that sheet: the scrollport must not be one). */
+/* The card is the container, and the keycap drops its word (the button keeps
+   its aria-label). */
+.chat-root .agent-card-wrap {
+  container-type: inline-size;
+  container-name: chat-card;
+}
+@container chat-card (max-width: 420px) {
+  .chat-root .agent-card-side .bg-hint-word {
+    display: none;
+  }
+}
+
