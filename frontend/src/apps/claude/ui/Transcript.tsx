@@ -67,6 +67,7 @@ import {
   seenMarkOf,
   setChatSeen,
 } from "./chatSeen";
+import { ChatRail } from "./ChatRail";
 import { JumpButton } from "./JumpButton";
 import { MSG_LAND_PX, atEnd, downShown, downToMsg, landingSide, sideOf, upShown } from "./jumpTarget";
 import { animateScroll } from "./scrollAnim";
@@ -1230,6 +1231,7 @@ export const Transcript = memo(function Transcript({
   return (
     <RunControlsContext.Provider value={runControls}>
     <div className={"chat-logwrap"} ref={port}>
+      {state.historyLoading ? null : <ChatRail turns={state.turns} port={port} />}
       {state.historyLoading || !settled ? null : (
         <JumpButton dir="up" shown={jumpState.up} newCount={jumpState.upN} onJump={onJumpUp} />
       )}

@@ -3461,3 +3461,107 @@
   outline-offset: 2px;
   border-radius: 3px;
 }
+
+/* ── conversation rail (ui/ChatRail.tsx) ────────────────────────────────────
+   A column of short ticks, one per user message, on the left edge of the
+   scrollport. `.chat-logwrap` is the scroller, so the anchor is a zero-height
+   sticky box at its top and the column sits at the port's middle
+   (`--rail-mid`, set from its height). Not in compact chats. */
+.chat-root .chat-rail-anchor {
+  position: sticky;
+  top: 0;
+  height: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+.chat-root.chat-compact .chat-rail-anchor {
+  display: none;
+}
+.chat-root .chat-rail {
+  position: absolute;
+  left: 8px;
+  top: var(--rail-mid, 50%);
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--rail-gap, 6px);
+  pointer-events: auto;
+}
+.chat-root .chat-rail-item {
+  position: relative;
+}
+.chat-root .chat-rail-tick {
+  display: block;
+  position: relative;
+  width: 14px;
+  height: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--c-faint) 45%, transparent);
+  cursor: pointer;
+  transition: width 0.12s ease, background-color 0.12s ease;
+}
+/* A taller, wider hit area than the 2px bar. */
+.chat-root .chat-rail-tick::before {
+  content: "";
+  position: absolute;
+  inset: -4px -6px;
+}
+.chat-root .chat-rail-tick.is-active {
+  width: 18px;
+  background: var(--c-fg);
+}
+.chat-root .chat-rail-item:hover > .chat-rail-tick:not(.is-active),
+.chat-root .chat-rail-tick:focus-visible:not(.is-active) {
+  background: var(--c-faint);
+}
+.chat-root .chat-rail-tick:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--c-accent) 70%, transparent);
+  outline-offset: 3px;
+}
+.chat-root .chat-rail-card {
+  display: none;
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  transform: translateY(-50%);
+  margin-left: 12px;
+  width: max-content;
+  max-width: 320px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--c-surface);
+  border: 1px solid var(--c-border);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12);
+  pointer-events: none;
+}
+.chat-root .chat-rail-item:hover > .chat-rail-card,
+.chat-root .chat-rail-item:focus-within > .chat-rail-card {
+  display: block;
+}
+.chat-root .chat-rail-card-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--c-fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat-root .chat-rail-card-snippet {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--c-faint);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-root .chat-rail-tick {
+    transition: none;
+  }
+}

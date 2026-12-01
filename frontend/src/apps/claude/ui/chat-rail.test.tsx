@@ -1,0 +1,107 @@
+// THE CONVERSATION RAIL: one tick button per user message, only from two up.
+// (header reused from worked-for.test.tsx)
+// THE EXCHANGE FOLD: one `Worked for 2m 10s ›` row per user message, above the
+// final answer, hiding the exchange's tool rows / thinking / earlier prose.
+// Closed by default; the reader's click opens it. A live exchange has none.
+import { installDomShim } from "@platform/lib/testDomShim";
+installDomShim();
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { act, create, type ReactTestRendererJSON } from "react-test-renderer";
+
+import type { ChatState, Turn as TurnRow } from "../protocol/controller-api";
+// DYNAMIC, after the shim (the `AnnStrip.test.tsx` pattern): `Transcript`
+// reaches `platform/lib/router` through the card stack, and that module reads
+// `location` at module init — static imports are hoisted above the
+// `installDomShim()` call above.
+const { Transcript } = await import("./Transcript");
+const { publishChatAutofoldEnabled } = await import("../feature-flag");
+// These tests exercise MANUAL folding, so the open-time auto-fold (default ON)
+// is switched off for them and restored after.
+beforeEach(() => publishChatAutofoldEnabled(false));
+
+const mounted: Array<ReturnType<typeof create>> = [];
+function mount(el: React.ReactElement) {
+  let r!: ReturnType<typeof create>;
+  act(() => {
+    r = create(el);
+  });
+  mounted.push(r);
+  return r;
+}
+afterEach(() => {
+  for (const r of mounted.splice(0)) act(() => r.unmount());
+  publishChatAutofoldEnabled(true);
+});
+
+type Json = ReactTestRendererJSON;
+function walk(node: Json | Json[] | null, hit: (n: Json) => void): void {
+  for (const n of Array.isArray(node) ? node : [node]) {
+    if (!n || typeof n === "string") continue;
+    hit(n);
+    for (const k of n.children ?? []) walk(k as Json, hit);
+  }
+}
+function byClass(r: ReturnType<typeof create>, cls: string): Json[] {
+  const out: Json[] = [];
+  walk(r.toJSON() as Json | Json[], (n) => {
+    const c = (n.props as { className?: string } | undefined)?.className;
+    if (typeof c === "string" && c.split(/\s+/).includes(cls)) out.push(n);
+  });
+  return out;
+}
+function state(over: Partial<ChatState> = {}): ChatState {
+  return {
+    file: "/proj",
+    sessionId: "s1",
+    runId: null,
+    status: "idle",
+    turns: [],
+    permissions: [],
+    appState: [],
+    skills: [],
+    working: null,
+    trouble: null,
+    permissionMode: "prompt",
+    queued: [],
+    historyLoading: false,
+    adopting: false,
+    adoptingRun: false,
+    transcript: null,
+    ownRunEndedAt: 0,
+    repaired: 0,
+    transcriptGen: 0,
+    rev: 1,
+    ...over,
+  } as ChatState;
+}
+
+const actions = {
+  decidePermission: async () => {},
+  answerQuestion: async () => {},
+  decidePlan: async () => {},
+  dismissCard: () => {},
+  stopRun: async () => {},
+  addNote: () => {},
+};
+
+
+const user = (key: string): TurnRow => ({ role: "user", key, text: "q " + key }) as TurnRow;
+const reply = (key: string): TurnRow => ({ role: "assistant", key, text: "answer " + key }) as TurnRow;
+const log = (turns: TurnRow[], over: Partial<ChatState> = {}) =>
+  mount(<Transcript state={state({ turns, ...over })} actions={actions} />);
+const ticks = (r: ReturnType<typeof create>) => byClass(r, "chat-rail-tick");
+
+describe("Conversation rail", () => {
+  test("one button per user turn", () => {
+    const r = log([user("u1"), reply("a1"), user("u2"), reply("a2"), user("u3")]);
+    expect(ticks(r).length).toBe(3);
+    const labels = ticks(r).map((n) => (n.props as { "aria-label"?: string })["aria-label"]);
+    expect(labels[0]).toBe("Jump to: q u1");
+  });
+  test("none for a single user turn", () => {
+    expect(ticks(log([user("u1"), reply("a1")])).length).toBe(0);
+  });
+  test("none while history loads", () => {
+    expect(ticks(log([user("u1"), user("u2")], { historyLoading: true })).length).toBe(0);
+  });
+});
