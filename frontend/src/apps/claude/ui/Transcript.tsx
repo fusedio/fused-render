@@ -54,6 +54,7 @@ import { stampTitle } from "./stamp";
 import { isAgentTool } from "../protocol/tasks";
 import { useAgent } from "./agent-context";
 import { useBackgroundShortcut } from "./background-shortcut";
+import { BackgroundPill } from "./BackgroundPill";
 import { RunControlsContext, type RunControls } from "./run-controls";
 import { WorkingLine, backgroundable, workingLineHidden } from "./WorkingLine";
 import {
@@ -813,17 +814,24 @@ export const Transcript = memo(function Transcript({
   const canBackground =
     !!state.working && agentInfo.backend === "claude" && backgroundable(state.working, state.status, state.tasks);
   useBackgroundShortcut(log, canBackground, onBackground);
+  // Rows that draw the pill claim it; the line below draws it when none did.
+  const [pillClaims, setPillClaims] = useState(0);
+  const claimPill = useCallback(() => {
+    setPillClaims((n) => n + 1);
+    return () => setPillClaims((n) => n - 1);
+  }, []);
   const runControls = useMemo<RunControls | null>(() => {
     const tool = state.working?.activity?.tool;
     if (!canBackground || !tool?.id) return null;
     return {
+      claim: claimPill,
       toolUseId: tool.id,
       title: isAgentTool(tool.name)
         ? "Send this subagent to the background (Ctrl+B)"
         : "Send this command to the background (Ctrl+B)",
       onBackground,
     };
-  }, [canBackground, state.working?.activity?.tool?.id, state.working?.activity?.tool?.name, onBackground]);
+  }, [canBackground, state.working?.activity?.tool?.id, state.working?.activity?.tool?.name, onBackground, claimPill]);
   // The live row is the streaming turn's trailing run; it is the last thing
   // drawn, and when its newest member is a running tool it already says what is
   // happening, so the bottom line would only repeat it.
@@ -1341,6 +1349,11 @@ export const Transcript = memo(function Transcript({
                 pickerMode={pickerMode}
                 actions={actions}
               />
+              {runControls && pillClaims === 0 ? (
+                <div className="bg-pill-line">
+                  <BackgroundPill controls={runControls} claim={false} />
+                </div>
+              ) : null}
               {state.working && !workingLineHidden(state.working, state.status, lastRowRunning) ? (
                 <WorkingLine working={state.working} status={state.status} onStop={onStop} showStop={showLineStop} tasks={state.tasks} />
               ) : null}

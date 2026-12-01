@@ -8,6 +8,8 @@ import { agentCardModel } from "../protocol/agent-card";
 import { spanWords } from "./run-when";
 import { subagentChipModel, taskFor } from "../protocol/tasks";
 import type { ToolSegment } from "../protocol/types";
+import { BackgroundPill } from "./BackgroundPill";
+import { useRunControls } from "./run-controls";
 import { useCardOpen } from "./cardPolicy";
 import { useAgentPeek, useTaskIndex } from "./tasksContext";
 
@@ -29,10 +31,12 @@ function Elapsed({ since }: { since: number }) {
 }
 
 export function AgentCard({ seg, cardKey, cwd, body }: AgentCardProps) {
+  const controls = useRunControls();
   const index = useTaskIndex();
   const peek = useAgentPeek();
   const rec = taskFor(seg, index);
   const m = agentCardModel(seg, rec, cwd);
+  const bg = controls && m.running && seg.id && seg.id === controls.toolUseId ? controls : null;
   const chip = subagentChipModel(seg, rec);
   const hover = [chip.hint, chip.usage].filter(Boolean).join(" · ");
   const [open, toggle] = useCardOpen(cardKey);
@@ -63,6 +67,7 @@ export function AgentCard({ seg, cardKey, cwd, body }: AgentCardProps) {
           <ChevronRight className="size-3.5" aria-hidden="true" />
         </span>
       </button>
+      {bg ? <BackgroundPill controls={bg} className="agent-card-bg" /> : null}
       {open && !canPeek ? <div className="agent-card-body">{body}</div> : null}
     </div>
   );

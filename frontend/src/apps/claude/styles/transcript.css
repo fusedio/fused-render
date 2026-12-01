@@ -3286,31 +3286,58 @@
   margin: 0;
   position: relative;
 }
-/* The running row's "background" button: the working line's old button, moved
-   onto the row. Sits left of the chevron; shown on hover/focus of the row. */
+/* "background  ⌃B": the pill on anything that can go to the background. Always
+   drawn (never hover-only): muted at rest, normal ink on hover / focus. */
+.chat-root .bg-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  background: transparent;
+  border: 1px solid var(--c-border);
+  border-radius: 999px;
+  color: var(--c-faint);
+  font: inherit;
+  font-size: calc(12px * var(--c-zoom, 1));
+  line-height: 1.4;
+  padding: 0 8px;
+  cursor: pointer;
+  transition: color 0.12s ease-out, background-color 0.12s ease-out;
+}
+.chat-root .bg-pill kbd {
+  font: inherit;
+  font-size: calc(11px * var(--c-zoom, 1));
+  color: inherit;
+  opacity: 0.85;
+}
+.chat-root .bg-pill:hover,
+.chat-root .bg-pill:focus-visible {
+  color: var(--c-fg);
+  background: color-mix(in srgb, var(--c-fg) 7%, transparent);
+}
+.chat-root .bg-pill:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--c-accent) 70%, transparent);
+  outline-offset: 2px;
+}
+/* On the live row: at the right, left of the chevron, in a gap the row keeps
+   for it so the label / count never run under it. */
 .chat-root .live-tail > .live-tail-bg {
   position: absolute;
   top: 0;
   right: 22px;
-  margin: 0;
-  background: var(--c-bg, transparent);
-  border: 1px solid var(--c-border);
-  border-radius: 5px;
-  color: var(--c-dim);
-  font: inherit;
-  font-size: calc(12px * var(--c-zoom, 1));
-  padding: 1px 7px;
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.12s ease-out;
 }
-.chat-root .live-tail:hover > .live-tail-bg,
-.chat-root .live-tail:focus-within > .live-tail-bg {
-  opacity: 1;
+.chat-root .live-tail:has(> .live-tail-bg) > .live-tail-row > .row-chev {
+  margin-left: calc(112px * var(--c-zoom, 1));
 }
-.chat-root .live-tail > .live-tail-bg:hover {
-  color: var(--c-fg);
-  border-color: var(--c-faint);
+/* Under a subagent card, and the transcript's own line when no row has it. */
+.chat-root .agent-card-bg {
+  display: flex;
+  margin: 4px 0 0 auto;
+}
+.chat-root .bg-pill-line {
+  display: flex;
+  justify-content: flex-end;
+  margin: 4px 0 0;
 }
 .chat-root .live-tail-list {
   position: relative;

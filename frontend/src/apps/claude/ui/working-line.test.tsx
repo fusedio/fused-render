@@ -4,6 +4,8 @@
 import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 import type { TaskRecord } from "../protocol/types";
@@ -203,14 +205,16 @@ describe("running row background button", () => {
         <LiveTail segs={segs as never} start={0} seq={1} />
       </RunControlsContext.Provider>,
     );
-  const bgBtns = (r: ReactTestRenderer) => buttons(r).filter((b) => String(b.props.className).includes("background"));
+  const bgBtns = (r: ReactTestRenderer) => buttons(r).filter((b) => String(b.props.className).includes("bg-pill"));
 
   test("shown on the running call's row, calls onBackground, carries the title", () => {
     let n = 0;
     const r = row([seg()], { toolUseId: "toolu_1", title: "Send this command to the background (Ctrl+B)", onBackground: () => n++ });
     const bg = bgBtns(r);
     expect(bg).toHaveLength(1);
-    expect(bg[0].props.className).toContain("stop background");
+    expect(bg[0].props.className).toContain("bg-pill live-tail-bg");
+    expect(JSON.stringify(r.toJSON())).toContain("background");
+    expect(JSON.stringify(r.toJSON())).toMatch(/\\u2303B|Ctrl\+B/);
     expect(bg[0].props.title).toBe("Send this command to the background (Ctrl+B)");
     act(() => bg[0].props.onClick());
     expect(n).toBe(1);
@@ -219,6 +223,54 @@ describe("running row background button", () => {
     expect(bgBtns(row([seg()], null))).toHaveLength(0);
     expect(bgBtns(row([seg({ status: "ok", output: "x" })], { toolUseId: "toolu_1", title: "", onBackground: () => {} }))).toHaveLength(0);
     expect(bgBtns(row([seg()], { toolUseId: "toolu_other", title: "", onBackground: () => {} }))).toHaveLength(0);
+  });
+});
+
+describe("the background pill is always visible", () => {
+  const css = readFileSync(join(import.meta.dir, "../styles/transcript.css"), "utf8");
+  const ruleOf = (sel: string) => {
+    const i = css.indexOf(sel + " {");
+    return i < 0 ? "" : css.slice(css.indexOf("{", i) + 1, css.indexOf("}", i));
+  };
+  test("no rule hides it at rest (no opacity 0, visibility, display none); hover only restyles", () => {
+    for (const sel of [".chat-root .bg-pill", ".chat-root .live-tail > .live-tail-bg", ".chat-root .agent-card-bg", ".chat-root .bg-pill-line"]) {
+      const rule = ruleOf(sel);
+      expect(rule).not.toBe("");
+      expect(rule).not.toMatch(/opacity:\s*0\s*;|visibility:\s*hidden|display:\s*none/);
+    }
+    expect(css).not.toMatch(/\.live-tail:hover\s*>\s*\.live-tail-bg/);
+    expect(ruleOf(".chat-root .bg-pill")).toContain("var(--c-faint)");
+  });
+  test("a running subagent card with the matching id draws the pill; a finished or other one does not", () => {
+    const { AgentCard } = require("./AgentCard");
+    const seg = (o: Record<string, unknown> = {}) => ({ kind: "tool", id: "toolu_a", name: "Agent", input: { description: "dig" }, status: "running", output: null, images: [], ...o });
+    const card = (sg: unknown, ctl: unknown) =>
+      mount(
+        <RunControlsContext.Provider value={ctl as never}>
+          <AgentCard seg={sg as never} cardKey="k" body={null} />
+        </RunControlsContext.Provider>,
+      );
+    const pills = (r: ReactTestRenderer) => buttons(r).filter((b) => String(b.props.className).includes("bg-pill"));
+    let n = 0;
+    const ctl = { toolUseId: "toolu_a", title: "t", onBackground: () => n++ };
+    const r = card(seg(), ctl);
+    expect(pills(r)).toHaveLength(1);
+    act(() => pills(r)[0].props.onClick());
+    expect(n).toBe(1);
+    expect(pills(card(seg({ status: "ok", output: "x" }), ctl))).toHaveLength(0);
+    expect(pills(card(seg(), { ...ctl, toolUseId: "other" }))).toHaveLength(0);
+  });
+  test("a row that draws the pill claims it, and releases on unmount", () => {
+    let claims = 0;
+    const ctl = { toolUseId: "toolu_1", title: "t", onBackground: () => {}, claim: () => (claims++, () => void claims--) };
+    const r = mount(
+      <RunControlsContext.Provider value={ctl as never}>
+        <LiveTail segs={[{ kind: "tool", id: "toolu_1", name: "Bash", input: { command: "x" }, status: "running", output: null, images: [] }] as never} start={0} seq={1} />
+      </RunControlsContext.Provider>,
+    );
+    expect(claims).toBe(1);
+    act(() => r.unmount());
+    expect(claims).toBe(0);
   });
 });
 
