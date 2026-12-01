@@ -8502,3 +8502,15 @@ The 48px above and below a user turn (T3's rhythm) read as excessive next to the
 ## D1523: A user message gets 40px above and 16px below (2026-11-30, user-air-24)
 
 The space around a user message is now 40px above and 16px below, replacing D1522's symmetric 24/24. The gap above separates the message from the previous exchange; the tight gap below groups it with the reply that follows. First-child and after-new-rule still get 0 top.
+
+## D1524: A user message gets 24px below, the fold gap is 16px (2026-12-01, chat-fold-row-polish)
+
+The gap below a user message goes from 16px to 24px (40px above is unchanged), and the gap from the `Worked for` fold row to the content under it goes from 0.65rem to 16px. Both give the chat more air.
+
+## D1525: The fold chevron sits beside its label (2026-12-01, chat-fold-row-polish)
+
+On the `Worked for 22s ›` row the chevron now follows the label (flex-start, 4px gap) instead of being pushed to the far edge. The row stays full width so its bottom border still spans the column.
+
+## D1526: Bare-URL links break anywhere, with the icon kept glued (2026-12-01, chat-fold-row-polish)
+
+A link whose visible text is itself a URL or path gets `c-link-url` (`word-break: break-all`), so a long URL after "(" fills the line instead of jumping whole to the next. Prose-labelled links are unchanged. The nowrap `c-link-lead` span still keeps the icon with the first characters.

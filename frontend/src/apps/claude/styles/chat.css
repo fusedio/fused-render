@@ -903,6 +903,12 @@
 .chat-root a:has(> .c-link-lead) {
   overflow-wrap: anywhere;
 }
+/* A link whose visible text is itself a URL/path may break mid-URL, so it
+   fills the line after "(" instead of jumping whole to the next one. The
+   nowrap .c-link-lead keeps the icon glued to the first character. */
+.chat-root a.c-link-url {
+  word-break: break-all;
+}
 .chat-root .c-link-ico {
   display: inline-block;
   width: 14px;
