@@ -18,8 +18,6 @@ export interface WsPublishedPlace {
   place: { kind: string } & Record<string, unknown>;
   /** What the rail's + would make a task on (`NewTaskSeed`). */
   newTask: { target: string | null; waiting: string | null; on: string | null; where?: { canvas: string; node: string | null } };
-  /** The Git door's path, or null for none. */
-  git: { path: string } | null;
   /** A file's other content modes: each door's name and icon url, and the
    *  frame address of the file drawn in that mode. */
   fileModes: {
@@ -41,6 +39,12 @@ export const WS_ARM_BOOKMARK_EVENT = "fused:ws-arm-bookmark";
 /** The event the host dispatches on a canvas tab's window to select a node
  *  there (detail `{ udfName, sessionId?, tag }`). */
 export const WS_SELECT_NODE_EVENT = "fused:ws-select-node";
+
+/** The event the host dispatches on a tab's window to switch its page's mode
+ *  (detail `{ mode, taken }`, §56 WS-46; `mode` "" is the page's default):
+ *  another tab picked that mode onto this tab's page. A page that takes it
+ *  sets `taken` and switches by its own path (its flush first), or not. */
+export const WS_SWITCH_MODE_EVENT = "fused:ws-switch-mode";
 
 /** An open tab, as a new tab's page lists it (SPEC §56 WS-44): plain data.
  *  `kind` is the strip's (shell/workspace `TabKind`); `icon` the page's own. */
@@ -67,9 +71,20 @@ export interface WorkspaceHostApi {
    *  window, says which tab asks — or, from the panel, a page for the left);
    *  false to let the frame push it itself. */
   takeHop?(url: string, role: WsRole, win?: Window): boolean;
+  /** A MODE SWITCH tab `win` is about to make in place, asked BEFORE it is
+   *  made (§56 WS-46): `url` is the tab's URL after it, `defaultMode` what an
+   *  absent `_mode` means there. True when another tab already shows that
+   *  page: the host showed it — switched to the picked mode when it shows
+   *  another, by that tab's own switch — and the asking tab stays exactly as
+   *  it is. False: switch in place. `dry`: only ask. `settle`: the asking
+   *  tab's `_mode` names a mode its page does not offer, and the URL without
+   *  it is another tab's page — the asking tab closes, the other is shown
+   *  (shell/workspace mode-switch-host). */
+  takeModeSwitch?(win: Window, url: string, defaultMode: string, how?: "dry" | "settle"): boolean;
   /** A tab frame's arrival URL carrying a companion pane (`_side=claude`,
-   *  `_mode=git`, …): the host opens it on the right when `win` is the shown
-   *  tab, and answers the URL the tab should keep (or null: keep it as is). */
+   *  `_mode=claude`, …): the host opens it on the right when `win` is the
+   *  shown tab, and answers the URL the tab should keep (or null: keep it as
+   *  is) — a `_side=git` kept as `_mode=git`, the page's Git mode. */
   adoptArrival?(win: Window, url: string): string | null;
   /** The rail a page in a tab would draw (null when it goes). */
   publishPlace?(win: Window, info: WsPublishedPlace | null): void;
@@ -90,8 +105,8 @@ export interface WorkspaceHostApi {
    *  `terminalDockStore`; plain data only). */
   canRunInTerminal?(): boolean;
   openTerminal?(req: { cwd?: string; command?: string; execute?: boolean }): void;
-  /** A NEW TAB (WS-44): the strip's +, ⌘T. Opened at the end and shown.
-   *  True when one opened (false: no host layout is mounted — the setup
+  /** A NEW TAB (WS-44): the strip's +, ⌘T — the + menu of kinds opens.
+   *  True when it did (false: no host layout is mounted — the setup
    *  wizard owns the window — so ⌘T falls through). */
   newTab?(): boolean;
   /** Every open tab but `from`'s own, in strip order. */
@@ -157,6 +172,7 @@ export function bootWorkspaceHost(fallback: (url: string) => void): void {
     openHref: (url, opts) => (impl?.openHref ? impl.openHref(url, opts) : fallback(url)),
     openRight: (view, opts) => impl?.openRight?.(view, opts),
     takeHop: (url, role, win) => impl?.takeHop?.(url, role, win) ?? false,
+    takeModeSwitch: (win, url, defaultMode, how) => impl?.takeModeSwitch?.(win, url, defaultMode, how) ?? false,
     adoptArrival: (win, url) => impl?.adoptArrival?.(win, url) ?? null,
     publishPlace: (win, info) => impl?.publishPlace?.(win, info),
     focusPanelChat: () => impl?.focusPanelChat?.() ?? false,
@@ -257,7 +273,7 @@ export function installWorkspaceFrameSink(onboardingPath: string): void {
   });
 }
 
-/** ⌘T OPENS A NEW TAB (WS-44) wherever the keyboard is in a workspace — the
+/** ⌘T OPENS THE NEW TAB MENU (WS-44) wherever the keyboard is in a workspace — the
  *  host's own chrome or any of its frames, each its own document, so each
  *  listens for itself (main.tsx, once, after the host is booted). Capture,
  *  so a page's own key handling cannot swallow it. Nothing outside a
@@ -268,7 +284,7 @@ export function installWorkspaceNewTabKey(): void {
     "keydown",
     (e) => {
       if (e.isComposing || e.repeat || e.shiftKey || e.altKey || !isMod(e) || e.key.toLowerCase() !== "t") return;
-      // Taken only when a tab opened: with no host layout mounted (the setup
+      // Taken only when the menu opened: with no host layout mounted (the setup
       // wizard owns the window) the chord falls through untouched.
       if (workspaceHost()?.newTab?.() !== true) return;
       e.preventDefault();
@@ -278,11 +294,25 @@ export function installWorkspaceNewTabKey(): void {
   );
 }
 
+/** From a page in a TAB: its mode switch onto `url` (the URL after it), asked
+ *  of the host before it is made (`takeModeSwitch`). True: another tab shows
+ *  that page and the host showed it — leave this tab exactly as it is.
+ *  False anywhere else (no tab frame, no host), so the switch goes on. */
+export function takeWorkspaceModeSwitch(url: string, defaultMode: string, how?: "dry" | "settle"): boolean {
+  if (WS_ROLE !== "tab") return false;
+  try {
+    return workspaceHost()?.takeModeSwitch?.(window, url, defaultMode, how) === true;
+  } catch {
+    return false;
+  }
+}
+
 /** A TAB FRAME BOOTING ON A COMPANION PANE (§56 WS-25): an old link or
- *  bookmark (`?_side=claude&session_id=…`, `?_mode=git`) names a pane this
+ *  bookmark (`?_side=claude&session_id=…`, `?_mode=claude`) names a pane this
  *  page no longer draws in a workspace. The host shows it on the right (when
- *  this tab is the shown one) and the tab keeps its URL without it. Called
- *  once by main.tsx, before the first render. */
+ *  this tab is the shown one) and the tab keeps its URL without it; a
+ *  `?_side=git` becomes the page's own `?_mode=git`. Called once by main.tsx,
+ *  before the first render. */
 export function adoptWorkspaceArrival(): void {
   if (WS_ROLE !== "tab") return;
   const host = workspaceHost();
@@ -415,8 +445,9 @@ export function newTabHost(e: OpenGesture, host: WorkspaceHostApi | null): Works
   return host && isNewTabShift(e) ? host : null;
 }
 
-/** From a page in a tab: open `href` where the host puts it (a chat door or
- *  `_side=git` lands in the right panel). False outside a workspace. */
+/** From a page in a tab: open `href` where the host puts it (a chat door
+ *  lands in the right panel; `_side=git`, the page in its Git mode on the
+ *  left). False outside a workspace. */
 export function openInWorkspace(href: string): boolean {
   if (WS_ROLE === null) return false;
   const host = workspaceHost();

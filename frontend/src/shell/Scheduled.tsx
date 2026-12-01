@@ -49,6 +49,7 @@
 // list that also held next Tuesday would answer a different question.
 //
 // Section layout and per-action busy/error state follow shell/Mounts.tsx.
+import { openPlusDoor } from "@shell/claude-rail/plus-card-store";
 import {
   startTransition,
   useCallback,
@@ -719,9 +720,10 @@ export default function Scheduled({
    *  A change made under it (another tab, another filter) is the seed's own
    *  and goes with it; with the seed gone the page is as the reader left it. */
   seed?: { projects: readonly string[] } | null;
-  /** The "+ New task" button even `inCard`: the workspace panel's Tasks has no
-   *  + one row away (owner, 2026-11-29: "there is no new task button in tasks
-   *  right sidebar"). */
+  /** "+ New task" opens THIS page's form even `inCard`: the workspace panel's
+   *  Tasks (owner, 2026-11-29: "there is no new task button in tasks right
+   *  sidebar"). Without it a card's button is the rail's + door (the New task
+   *  card as window A's popover). */
   newTask?: boolean;
 } = {}) {
   // THIS PAGE IS THE POLLER while it is open. The sidebar's Tasks entry reads the
@@ -1798,17 +1800,20 @@ export default function Scheduled({
               // taking it away.
               merged={toolbar.level >= TOOLBAR_MERGE_LEVEL}
             />
-            {/* NOT IN THE RAIL'S TASKS CARD (owner, 2026-11-08: "remove the +
-                button inside the window A tasks page"): the rail's own + is
-                that door, one row away, and opens the New task card as
-                window A's popover; a second + inside the card opened the
-                modal over it. */}
-            {(!inCard || newTask) && (
-              <button type="button" className="btn btn-primary schedule-new" aria-label="New task"
-                      onClick={() => openForm("blank", null)}>
-                +<span className="schedule-fit-lbl"> New task</span>
-              </button>
-            )}
+            {/* IN THE RAIL'S TASKS CARD TOO (owner, 2026-12-01: "add + new
+                button in window A, new task popup window; let's not hide it" —
+                it was left out there from 2026-11-08, when a + inside the
+                card opened the modal over it). There it is the rail's own +
+                door: the New task card as window A's popover (plus-card-store
+                `openPlusDoor`). With no rail to open it — and on the page and
+                in the workspace panel's Tasks — the form is this page's. */}
+            <button type="button" className="btn btn-primary schedule-new" aria-label="New task"
+                    onClick={() => {
+                      if (inCard && !newTask && openPlusDoor()) return;
+                      openForm("blank", null);
+                    }}>
+              +<span className="schedule-fit-lbl"> New task</span>
+            </button>
             </>)}
           </div>
 

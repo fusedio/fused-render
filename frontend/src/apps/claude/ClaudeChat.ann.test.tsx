@@ -2016,8 +2016,9 @@ test("flag OFF: a mid-turn line carries the Ctrl+X hint on its bubble, no compos
   await typeInBox(rig.r, "since worktree is not in main");
   await pressEnterInBox(rig.r);
   await settle(40);
+  const isSendNow = (n: { findAllByType: (t: any) => unknown[] }) => n.findAllByType("kbd").length > 0;
   const queuedHint = () =>
-    byClass(rig.r, "c-queue-act").filter((n) => JSON.stringify(n.children).includes("Ctrl+X to send now"));
+    byClass(rig.r, "c-queue-act").filter((n) => isSendNow(n));
   expect(queuedHint()).toHaveLength(1);
   expect(JSON.stringify(rig.r.toJSON())).not.toContain("queued for this turn");
   expect(byClass(rig.r, "c-queue-row")).toHaveLength(1);
@@ -2071,9 +2072,10 @@ for (const flagOn of [false, true]) {
         preventDefault() {},
       });
     });
+  const isSendNow = (n: { findAllByType: (t: any) => unknown[] }) => n.findAllByType("kbd").length > 0;
   const hints = (r: Chat) =>
     [...byClass(r, "c-queue-act"), ...byClass(r, "c-queue-note"), ...byClass(r, "turn-pending")]
-      .map((n) => String(n.props.children).replace(/,/g, ""))
+      .map((n) => isSendNow(n) ? "send now" : String(n.props.children).replace(/,/g, ""))
       .filter((t) => t !== "edit");
 
   const sendNows = () => runs.filter((c) => c.action === "send_now");
@@ -2090,7 +2092,7 @@ for (const flagOn of [false, true]) {
     expect(sends()).toHaveLength(1);
     // The follow-up is a strip row above the composer, not a transcript bubble;
     // it wears the hint, no "queued" word and no composer line.
-    expect(hints(r)).toEqual(["(Ctrl+X to send now)"]);
+    expect(hints(r)).toEqual(["send now"]);
     expect(byClass(r, "c-queue-row")).toHaveLength(1);
     expect(byClass(r, "bubble").map((n) => String(n.props["data-raw"]))).not.toContain("keep going");
     expect(JSON.stringify(r.toJSON())).not.toContain("queued for this turn");
@@ -2211,7 +2213,7 @@ for (const flagOn of [false, true]) {
     await typeInBox(r, "keep going");
     await pressEnterInBox(r);
     await settle(60);
-    expect(hints(r)).toEqual(["(Ctrl+X to send now)"]);
+    expect(hints(r)).toEqual(["send now"]);
     pollTaken = true;
     await settle(1500);
     expect(hints(r)).toEqual([]);
@@ -2292,7 +2294,7 @@ for (const flagOn of [false, true]) {
     expect(storeCells.get(PENDING_KEY)).toBeUndefined();
   });
 
-  const heldTag = "(queued until this turn is done)";
+  const heldTag = "queued until this turn is done";
   const endTurn = async () => {
     turnDone = true;
     await settle(1200);

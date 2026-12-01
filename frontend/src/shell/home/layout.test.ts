@@ -728,6 +728,20 @@ test("matchPreset: each preset matches itself, custom is null", () => {
   expect(matchPreset({ ...l, widgets: [] })).toBe(null);
 });
 
+test("Canvas preset: three rows of half-width tiles under search, flagged for the Canvases switch", () => {
+  expect(PRESETS.find((p) => p.id === "canvas")!.canvases).toBe(true);
+  expect(PRESETS.filter((p) => p.canvases).map((p) => p.id)).toEqual(["canvas"]);
+  expect(presetLayout("canvas").widgets.map((w) => [w.source, w.x, w.y, w.format, dimsOf(w)])).toEqual([
+    ["search", 0, 0, "bar", { cols: 8, rows: 1 }],
+    ["canvases", 0, 1, "icons", { cols: 4, rows: 4 }],
+    ["marketplace", 4, 1, "icons", { cols: 4, rows: 4 }],
+    ["s3", 0, 5, "list", { cols: 4, rows: 4 }],
+    ["files", 4, 5, "list", { cols: 4, rows: 4 }],
+    ["bots", 0, 9, "list", { cols: 4, rows: 4 }],
+    ["tasks", 4, 9, "list", { cols: 4, rows: 4 }],
+  ]);
+});
+
 test("sourceFits: search", () => {
   const l = presetLayout("focus");
   const search = l.widgets[0];

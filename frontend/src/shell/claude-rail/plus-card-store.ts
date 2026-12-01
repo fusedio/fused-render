@@ -130,7 +130,33 @@ export function usePlusHostVersion(): number {
   return useSyncExternalStore(subscribe, () => version, () => version);
 }
 
+/** THE STANDING RAIL'S + DOOR, FOR A PRESS THAT IS NOT ON THE RAIL (owner,
+ *  2026-12-01: the Tasks card's "+ New task" — "add + new button in window A,
+ *  new task popup window; let's not hide it"). Each mounted rail registers how
+ *  its + opens the New task card as window A's popover; the newest one
+ *  answers. */
+let doors: { id: object; fn: () => boolean }[] = [];
+
+/** `fn` answers whether the rail took the press (false: its + is not a door
+ *  right now — the page is still waiting on what a new task would be made
+ *  on). */
+export function registerPlusDoor(id: object, fn: () => boolean): () => void {
+  doors = [...doors.filter((d) => d.id !== id), { id, fn }];
+  return () => {
+    doors = doors.filter((d) => d.id !== id);
+  };
+}
+
+/** Open the New task card off the standing rail's +. False when no rail
+ *  stands to open it, or the one that does refused: the caller opens its
+ *  own form then, so its button is never a dead one. */
+export function openPlusDoor(): boolean {
+  const top = doors[doors.length - 1];
+  return top ? top.fn() : false;
+}
+
 export function resetPlusCardStoreForTests(): void {
+  doors = [];
   card = null;
   renders = [];
   hosts = 0;

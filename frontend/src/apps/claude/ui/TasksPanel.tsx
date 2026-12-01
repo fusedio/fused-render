@@ -17,7 +17,8 @@
 //
 // The words are `protocol/tasks.ts`'s; this file only lays them out. The
 // open/closed bit is the host's (`ClaudeChat`), because `/tasks` toggles it.
-import { Bot, ChevronRight, CircleDot, GitBranch, Radio, Square, Terminal } from "lucide-react";
+import { Bot, CircleDot, GitBranch, Radio, Square, Terminal } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@platform/shadcn/ui/popover";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { cn } from "@platform/lib/utils";
@@ -30,7 +31,6 @@ import {
   isActive,
   isLive,
   kindLabel,
-  RUNNING_LEAD,
   sortTasks,
   tasksHeadline,
 } from "../protocol/tasks";
@@ -107,11 +107,39 @@ type OutputState =
   | { phase: "shown"; text: string; truncated: boolean }
   | { phase: "error"; message: string };
 
-/** The title's tooltip: "Build fix — general-purpose · worktree". */
-function rowTitle(t: TaskRecord, modelLabel = ""): string {
-  const base = t.description || kindLabel(t.kind);
+/** A shell task's command with the noise stripped: leading `cd x &&`, `NAME=v`
+ *  env assignments and trailing redirections / `&`. Falls back to the input. */
+export function shellLabel(cmd: string): string {
+  let s = cmd.trim();
+  const lead = [/^cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*(?:&&|;)\s*/, /^[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+/];
+  for (let again = true; again; ) {
+    again = false;
+    for (const re of lead) {
+      const n = s.replace(re, "");
+      if (n !== s) {
+        s = n;
+        again = true;
+      }
+    }
+  }
+  for (let again = true; again; ) {
+    const n = s.replace(/\s+(?:2>&1|>>?\s*\S+|2>\s*\S+|&)\s*$/, "");
+    again = n !== s;
+    s = n;
+  }
+  s = s.trim();
+  return s || cmd;
+}
+
+function isCmdRow(t: TaskRecord): boolean {
+  return t.kind === "shell" && !!t.description && (t.description.startsWith("cd ") || t.description.includes("&&"));
+}
+
+/** The row's tooltip, only when it adds what the row does not show (agent type,
+ *  model, worktree) — never a repeat of the visible name. */
+function rowTitle(t: TaskRecord, modelLabel = ""): string | undefined {
   const extra = [t.subagent_type, modelLabel, t.isolation === "worktree" ? "worktree" : ""].filter(Boolean).join(" · ");
-  return extra ? `${base} — ${extra}` : base;
+  return extra ? `${t.description || kindLabel(t.kind)} — ${extra}` : undefined;
 }
 
 function KindIcon({ kind }: { kind: TaskKind }) {
@@ -277,35 +305,15 @@ export function TasksPanel({ tasks, runId, sessionId = null, open, onToggle, par
       return next;
     });
 
-  if (!open && !headline.title) return null;
+  // Closed: the composer's chip (TasksChip) is the control; only the list lives here.
+  if (!open) return null;
   const rows = sortTasks(tasks).filter((t) => isActive(t.status));
   const stoppable = runId ? rows.filter((t) => isLive(t.status)) : [];
-  const headElapsed = headline.one ? elapsedLabel(headline.one, nowMs) : "";
-  const lead = headline.mono ? RUNNING_LEAD : "";
 
   return (
     <section className={cn("chat-tasks", open && "is-open")} aria-label="Agents & shells">
       <div className="chat-tasks-bar">
-        <button type="button" className="chat-tasks-head" aria-expanded={open} onClick={onToggle}>
-          <ChevronRight className="chat-tasks-chev" size={14} aria-hidden="true" />
-          {headline.title ? (
-            <>
-              {headline.allShells ? <Terminal className="chat-tasks-ico" size={14} aria-hidden="true" /> : <Bot className="chat-tasks-ico" size={14} aria-hidden="true" />}
-              <span className="chat-tasks-headline">
-                {lead ? (
-                  <>
-                    {lead}
-                    <code className="chat-tasks-cmd">{headline.title.slice(RUNNING_LEAD.length)}</code>
-                  </>
-                ) : (
-                  headline.title
-                )}
-              </span>
-              {headline.detail ? <span className="chat-tasks-detail">{headline.detail}</span> : null}
-              {headElapsed ? <span className="chat-tasks-elapsed">{headElapsed}</span> : null}
-            </>
-          ) : null}
-        </button>
+        <div className="chat-tasks-head">Running in background</div>
         {stoppable.length ? (
           <button
             type="button"
@@ -354,8 +362,8 @@ export function TasksPanel({ tasks, runId, sessionId = null, open, onToggle, par
                     <span className="chat-task-kind" title={kindLabel(t.kind)}>
                       <KindIcon kind={t.kind} />
                     </span>
-                    <span className="chat-task-desc" title={rowTitle(t, modelLabel)}>
-                      {t.description || kindLabel(t.kind)}
+                    <span className={cn("chat-task-desc", isCmdRow(t) && "is-cmd")} title={rowTitle(t, modelLabel)}>
+                      {isCmdRow(t) ? shellLabel(t.description) : t.description || kindLabel(t.kind)}
                     </span>
                     {t.isolation === "worktree" ? (
                       <GitBranch className="chat-task-wt" size={12} aria-label="in a worktree" />
@@ -367,14 +375,13 @@ export function TasksPanel({ tasks, runId, sessionId = null, open, onToggle, par
                         type="button"
                         className="chat-task-icon-btn"
                         aria-label="Stop task"
-                        title="Stop"
                         disabled={stopping[t.id]?.phase === "pending"}
                         onClick={(ev) => {
                           ev.stopPropagation();
                           stop(t.id);
                         }}
                       >
-                        <Square size={12} aria-hidden="true" />
+                        <Square size={10} fill="currentColor" aria-hidden="true" />
                       </button>
                     ) : null}
                   </div>
@@ -414,3 +421,49 @@ export function TasksPanel({ tasks, runId, sessionId = null, open, onToggle, par
 }
 
 export default TasksPanel;
+
+/** The composer-row chip, "\u25cf 4 in background": how many tasks run, their
+ *  names in the tooltip. A press opens the task list as a popover anchored to
+ *  the chip (portaled, so no ancestor's overflow clips it and the layout never
+ *  moves); Escape and an outside press close it. */
+export function TasksChip({
+  tasks,
+  open,
+  onToggle,
+  panel,
+}: {
+  tasks: readonly TaskRecord[];
+  open: boolean;
+  onToggle: () => void;
+  panel?: Omit<TasksPanelProps, "tasks" | "open" | "onToggle" | "runId"> & { runId?: string | null };
+}) {
+  const active = tasks.filter((t) => isActive(t.status));
+  if (!active.length) return null;
+  return (
+    <Popover open={open} onOpenChange={(next) => { if (next !== open) onToggle(); }}>
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            className="c-taskschip"
+            aria-label={`${active.length} ${active.length === 1 ? "task" : "tasks"} running in background`}
+            aria-expanded={open}
+          >
+            <span className="c-taskschip-dot" aria-hidden="true" />
+            <span className="c-taskschip-count">{active.length}</span>
+            <span className="c-taskschip-word">in background</span>
+          </button>
+        }
+      />
+      <PopoverContent
+        side="top"
+        align="end"
+        sideOffset={6}
+        aria-label="Running in background"
+        className="c-overlay c-tasks-pop w-auto min-w-0 flex-col gap-0 rounded-[12px] bg-[var(--c-bg)] p-0 text-[var(--c-fg)] shadow-none ring-0"
+      >
+        <TasksPanel runId={null} {...panel} tasks={tasks} open={open} onToggle={onToggle} />
+      </PopoverContent>
+    </Popover>
+  );
+}

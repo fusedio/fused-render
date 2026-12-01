@@ -33,6 +33,17 @@
   margin: 0 auto;
   padding: 24px 20px 12px;
 }
+/* THE RAIL'S BAND. The rail (8px + up to 18px tick) sits over the scrollport's
+   left 26px; the text must start >= 40px from that edge. box-sizing is
+   border-box globally (base.css), so max-width 720 includes padding and the
+   text's left edge = margin-left + padding-left, margin-left = max(0, (W-720)/2)
+   with W the scrollport width (% = W here).
+   W=500: margin 0, padding = max(20, 40 - 0) = 40 -> text at 40px.
+   W=1200: margin 240, padding = max(20, 40 - 240) = 20 -> identical to before
+   (720px box, 20px padding, centred). Between 720 and 760 it eases 20 -> 40. */
+.chat-root:not(.chat-compact) .chat-logwrap.has-rail .chat-log {
+  padding-left: max(20px, calc(40px - max(0px, (100% - 720px) / 2)));
+}
 /* compact (cards wall) and peek both halve the top padding (T:1412-1438). */
 .chat-root.chat-compact .chat-log,
 .chat-root.chat-peek .chat-log {
@@ -56,13 +67,14 @@
   animation: chat-rise 0.18s ease-out;
 }
 /* A user message gets asymmetric air so it reads as the head of the exchange
-   it starts: 40px above separates it from the previous answer; 16px below,
-   which equals the base .turn margin it collapses with, keeps it with its
-   reply. .chat-log is a block, so adjoining margins collapse. Compact keeps
-   the tight spacing; peek (the Tasks page chat) gets the air too. */
+   it starts: 40px above separates it from the previous answer; 40px below
+   (it wins the collapse against the base .turn 16px) gives the message room
+   before its reply. .chat-log is a block, so adjoining margins collapse.
+   Compact keeps the tight spacing; peek (the Tasks page chat) gets the air
+   too. */
 .chat-root:not(.chat-compact) .chat-log > .turn.user {
   margin-top: 40px;
-  margin-bottom: 16px;
+  margin-bottom: 40px;
 }
 .chat-root:not(.chat-compact) .chat-log > .turn.user:first-child,
 .chat-root:not(.chat-compact) .chat-log > .chat-newrule + .turn.user {
@@ -416,28 +428,34 @@
    the panel, each carrying T's own title (T:11059, T:11072). */
 .chat-root .turn.assistant,
 .chat-root .chat-tailpin {
-  /* THE TEXT LANE: where the body starts when the avatar is drawn (dot width +
-     gap). An avatarless turn and the tail's working line indent by the same
-     amount so every row of one reply shares a left edge. */
+  /* NO GUTTER: Claude's mark rides the fold row (or takes its own line above the
+     body), so every row of a reply shares the column's left edge. The lane is
+     kept as a token at 0 for the offsets that still name it. */
   --c-turn-dot: 24px;
   --c-turn-gap: 10px;
-  --c-turn-lane: calc(var(--c-turn-dot) + var(--c-turn-gap));
+  --c-turn-lane: 0px;
 }
 .chat-root .turn.assistant {
   display: flex;
-  gap: var(--c-turn-gap);
-}
-.chat-root .turn.assistant.avatar-alone {
-  /* THE AVATAR NEVER SITS BESIDE A CARD: when the exchange so far is only cards
-     the mark takes a line of its own and the body drops below it, in the lane. */
   flex-direction: column;
+  align-items: stretch;
   gap: 4px;
 }
-.chat-root .turn.assistant.avatar-alone .body {
-  margin-left: var(--c-turn-lane);
+.chat-root .turn.assistant.is-collapsed {
+  /* A collapsed exchange is ONE line: the mark, then the summary. */
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--c-turn-gap);
 }
 .chat-root .turn.assistant.no-avatar .body {
   margin-left: var(--c-turn-lane);
+}
+.chat-root .turn.assistant.is-collapsed .body {
+  flex: 1;
+  min-width: 0;
+}
+.chat-root .turn.assistant .dot {
+  align-self: flex-start;
 }
 /* THE AGENT PEEK (`bare`): no avatar, so no lane either; rows sit flush with
    the column, under the prompt's left edge. */
@@ -450,13 +468,9 @@
 .chat-root .chat-tailpin > .turn.working {
   margin-left: var(--c-turn-lane);
 }
-/* Rows touch: the turn above carries a 16px margin-bottom that `margin-top: 0`
-   cannot cancel, so the working line pulls itself up by that much (collapsing
-   with it) when it directly follows the last turn. An open card above it
-   (`.has-open`, the line is no longer first) keeps its normal air. */
-.chat-root .chat-tailpin:not(.has-open) > .turn.working:first-child {
-  margin-top: -16px;
-}
+/* The working line never pulls itself up: its own 12px top margin collapses with
+   a 16px margin-bottom above it (16px gap) and simply separates it from a block
+   with none (the Heads-up card), so it can never overlap what precedes it. */
 /* THE AVATAR MARK: a plain decoration now. One per exchange, drawn on the first
    assistant turn with something to show; it folds nothing. */
 .chat-root .turn.assistant .dot {
@@ -488,6 +502,27 @@
   outline: 2px solid color-mix(in srgb, var(--c-accent) 70%, transparent);
   outline-offset: 2px;
 }
+/* THE INLINE MARK (D1533): a settled reply with no fold row floats the mark at
+   the start of its first paragraph. The disc is centred on the first prose line
+   (14px * 1.625 line-height, both zoomed, against the 20px disc), so the first
+   line starts right after it and later lines wrap back to the column edge.
+   `flow-root` on the body keeps the float from leaking into the next turn; a
+   `pre` or card that is the first block gets `overflow: hidden` (a block box
+   beside a float) so it sits beside the disc instead of under it. */
+.chat-root .turn.assistant .dot.is-inline {
+  float: left;
+  width: 20px;
+  height: 20px;
+  margin: calc((14px * var(--c-zoom, 1) * 1.625 - 20px) / 2) 8px 0 0;
+}
+.chat-root .turn.assistant .body:has(> .dot.is-inline),
+.chat-root .turn.assistant .seg-block:has(> .dot.is-inline) {
+  display: flow-root;
+}
+.chat-root .turn.assistant .body:has(> .dot.is-inline) > .seg-block > :is(pre, .codeblock, .card),
+.chat-root .turn.assistant .seg-block:has(> .dot.is-inline) > :is(pre, .codeblock, .card) {
+  overflow: hidden;
+}
 /* THE FOLDED EXCHANGE: one muted line, ellipsized; the whole line reopens it. */
 .chat-root .turn.assistant .turn-collapsed {
   display: block;
@@ -503,6 +538,24 @@
 }
 .chat-root .turn.assistant .turn-collapsed.is-muted {
   color: var(--c-faint);
+}
+/* Collapsed row: the mark and the summary share one 20px line box, so the disc
+   centres exactly on the text. */
+.chat-root .turn.assistant.is-collapsed {
+  align-items: center;
+}
+.chat-root .turn.assistant.is-collapsed > .dot {
+  align-self: center;
+  margin-top: 0;
+  width: 20px;
+  height: 20px;
+}
+.chat-root .turn.assistant.is-collapsed .body {
+  padding-top: 0;
+}
+.chat-root .turn.assistant.is-collapsed .turn-collapsed {
+  padding-top: 0;
+  line-height: calc(20px * var(--c-zoom, 1));
 }
 .chat-root .turn.user .bubble.is-click {
   cursor: pointer;
@@ -804,8 +857,9 @@
 
 /* ── working line (T:1949-2025) ─────────────────────────────────────────── */
 .chat-root .turn.working {
-  /* Rows touch: no gap above, like every `.toolrow` after another row. */
-  margin-top: 0;
+  /* 12px of air above the line when something precedes it (see the
+     `:first-child` rule near `.chat-tailpin` for the turn-margin case). */
+  margin-top: 12px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -849,6 +903,9 @@
    shimmer, on the same --c-status-progress hue as the top strip's mark (D453).
    Gradient-over-text, so it costs no layout and no extra element. */
 .chat-root .turn.working .verb {
+  /* THE ONE 500-WEIGHT LINE of the live block. Its colour is unchanged (the
+     progress hue and its shimmer): the weight alone leads. */
+  font-weight: 500;
   color: var(--c-status-progress);
   background-image: linear-gradient(
     100deg,
@@ -1897,6 +1954,14 @@
 .chat-root .agent-card-wrap + .seg-block,
 .chat-root .exchange-fold + .streak {
   margin-top: 0.65rem;
+}
+
+/* TWO ROW GROUPS IN A ROW: 6px apart, so a tool summary, a subagent card and a
+   live row do not read as one congested stack. Later than the prose-gap rule;
+   the three-class specificity beats the card's own margin. */
+.chat-root :is(.toolchip, .thinking, .streak, .seg-notice, .live-tail, .agent-card-wrap)
+  + :is(.toolchip, .thinking, .streak, .seg-notice, .live-tail, .agent-card-wrap) {
+  margin-top: 6px;
 }
 
 /* A call auto mode's classifier refused: why, and the one button that lets it
@@ -3159,18 +3224,33 @@
 }
 
 
-/* ── the exchange fold: `Worked for 2m 10s ›` ─────────────────────────────── */
+/* ── the exchange fold: `✳ Worked for 2m 10s ›` ───────────────────────────── */
 .chat-root .exchange-fold {
-  appearance: none;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  justify-content: flex-start;
+  gap: 8px;
   width: 100%;
   margin: 0;
   padding: 4px 0 8px;
-  border: 0;
   border-bottom: 1px solid color-mix(in srgb, var(--c-border) 60%, transparent);
+}
+/* Claude's mark at the head of the row: 20px, on the row's centre line. */
+.chat-root .turn.assistant .exchange-fold .dot {
+  width: 20px;
+  height: 20px;
+  margin-top: 0;
+  align-self: center;
+}
+.chat-root .exchange-fold-btn {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
   border-radius: 0;
   background: none;
   font: inherit;
@@ -3182,15 +3262,15 @@
   cursor: pointer;
   transition: color 0.12s ease-out;
 }
-.chat-root .exchange-fold.is-open {
+.chat-root .exchange-fold.is-open .exchange-fold-btn {
   /* ONE COLOUR in both states; the chevron is the only state cue. */
   color: var(--c-faint);
 }
-.chat-root .exchange-fold:hover,
-.chat-root .exchange-fold.is-open:hover {
+.chat-root .exchange-fold-btn:hover,
+.chat-root .exchange-fold.is-open .exchange-fold-btn:hover {
   color: var(--c-fg);
 }
-.chat-root .exchange-fold:focus-visible,
+.chat-root .exchange-fold-btn:focus-visible,
 .chat-root .live-tail-row:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--c-accent) 70%, transparent);
   outline-offset: 2px;
@@ -3201,7 +3281,7 @@
 .chat-root .exchange-fold + .agent-card-wrap,
 .chat-root .exchange-fold + .seg-notice,
 .chat-root .exchange-fold + .live-tail {
-  margin-top: 0.65rem;
+  margin-top: 16px;
 }
 .chat-root .seg-block + .exchange-fold,
 .chat-root .toolchip + .exchange-fold,
@@ -3214,31 +3294,70 @@
   margin: 0;
   position: relative;
 }
-/* The running row's "background" button: the working line's old button, moved
-   onto the row. Sits left of the chevron; shown on hover/focus of the row. */
-.chat-root .live-tail > .live-tail-bg {
-  position: absolute;
-  top: 0;
-  right: 22px;
+/* "[⌃B] background": muted meta (the row-meta tone) on the row that names the
+   call: a keycap and the word. Always drawn (never hover-only); normal ink on
+   hover / focus. */
+.chat-root .bg-hint {
+  flex: none;
   margin: 0;
-  background: var(--c-bg, transparent);
-  border: 1px solid var(--c-border);
-  border-radius: 5px;
-  color: var(--c-dim);
+  padding: 0;
+  background: transparent;
+  border: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(5px * var(--c-zoom, 1));
+  color: var(--c-faint);
   font: inherit;
   font-size: calc(12px * var(--c-zoom, 1));
-  padding: 1px 7px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.12s ease-out;
+  transition: color 0.12s ease-out;
 }
-.chat-root .live-tail:hover > .live-tail-bg,
-.chat-root .live-tail:focus-within > .live-tail-bg {
-  opacity: 1;
-}
-.chat-root .live-tail > .live-tail-bg:hover {
+.chat-root .bg-hint:hover,
+.chat-root .bg-hint:focus-visible {
   color: var(--c-fg);
+}
+.chat-root .bg-hint-key {
+  font: inherit;
+  font-size: calc(11px * var(--c-zoom, 1));
+  line-height: 1;
+  padding: calc(2px * var(--c-zoom, 1)) calc(4px * var(--c-zoom, 1));
+  border: 1px solid var(--c-border-strong);
+  border-bottom-width: 2px;
+  border-radius: calc(4px * var(--c-zoom, 1));
+  background: var(--c-panel);
+  color: var(--c-fg);
+  transition: border-color 0.12s ease-out;
+}
+.chat-root .bg-hint:hover .bg-hint-key,
+.chat-root .bg-hint:focus-visible .bg-hint-key {
   border-color: var(--c-faint);
+}
+.chat-root .bg-hint:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--c-accent) 70%, transparent);
+  outline-offset: 2px;
+}
+/* On the live row: a sibling of the row button, at the right, left of the
+   chevron, vertically centred; the row keeps a gap so the label ellipsizes
+   before it and the hint never wraps. */
+.chat-root .live-tail > .live-tail-bg {
+  position: absolute;
+  top: 12px;
+  right: 22px;
+  transform: translateY(-50%);
+}
+.chat-root .live-tail:has(> .live-tail-bg) > .live-tail-row > .row-chev {
+  margin-left: calc(124px * var(--c-zoom, 1));
+}
+/* In a subagent card's right meta, before the model and clock. */
+.chat-root .agent-card-side > .bg-hint {
+  margin-right: 4px;
+}
+/* On the working line, right before the elapsed clock. */
+.chat-root .turn.working > .bg-hint {
+  margin-inline-start: 4px;
 }
 .chat-root .live-tail-list {
   position: relative;
@@ -3252,7 +3371,7 @@
 
 /* ── a subagent's card ────────────────────────────────────────────────────── */
 .chat-root .agent-card-wrap {
-  margin: 8px 0;
+  margin: 12px 0;
 }
 .chat-root .agent-card {
   appearance: none;
@@ -3261,7 +3380,7 @@
   gap: 10px;
   width: 100%;
   margin: 0;
-  padding: 6px 8px;
+  padding: 8px 8px;
   border: 0;
   border-radius: 6px;
   background: none;
@@ -3330,7 +3449,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
 }
 .chat-root .agent-card-title {
   font-size: calc(13px * var(--c-zoom, 1));
@@ -3361,6 +3480,15 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.chat-root .agent-card-sep {
+  color: var(--c-faint);
+}
+.chat-root .agent-card-check {
+  flex: none;
+  width: calc(12px * var(--c-zoom, 1));
+  height: calc(12px * var(--c-zoom, 1));
+  color: var(--c-ok);
+}
 .chat-root .agent-card-status.is-error {
   color: var(--c-error);
 }
@@ -3375,12 +3503,13 @@
    dot) is the 24px icon cell at the same left as a tool row's icon, a 16px glyph
    with no disc; the title and detail start at the label edge (cell + 6px gap);
    the model / clock / chevron end at the same right edge as a row's stamp and
-   chevron. Rows touch, so no vertical margin. */
+   chevron. A card keeps 12px of air above and below it; two rows in a row
+   are 6px apart (see the adjacent-row rule). */
 .chat-root .agent-card-wrap {
-  margin: 0;
+  margin: 12px 0;
 }
 .chat-root .agent-card {
-  padding: 0;
+  padding: 4px 0;
   gap: 6px;
   min-height: 24px;
   border-radius: 0;
@@ -3406,6 +3535,44 @@
 }
 .chat-root .agent-card-body {
   margin-left: 20px;
+}
+
+/* THE LIVE BLOCK (a running card and the working line under it) reads as one
+   object: the card's title drops to regular weight (the working verb is the one
+   500-weight line), and the two sit 2px apart (only while BOTH
+   exist). No connecting rail: it was dropped on review. */
+.chat-root .agent-card.is-running .agent-card-title {
+  font-weight: 400;
+}
+.chat-root .turn.assistant:has(> .body > .agent-card-wrap:last-child > .agent-card.is-running):has(~ .chat-tailpin > .turn.working) {
+  margin-bottom: 0;
+}
+.chat-root .turn.assistant:has(> .body > .agent-card-wrap:last-child > .agent-card.is-running):has(~ .chat-tailpin > .turn.working) > .body > .agent-card-wrap:last-child {
+  margin-bottom: 0;
+}
+.chat-root .turn.assistant:has(> .body > .agent-card-wrap:last-child > .agent-card.is-running) ~ .chat-tailpin > .turn.working {
+  margin-top: 2px;
+}
+
+/* "[⌃B] background" ON A RUNNING CARD gets its own button shape while the
+   pointer is over the card: a dashed outline that reads as a control, and a
+   solid darker one under the pointer. The dashed border is transparent at rest
+   and the padding is always there, so nothing shifts when it appears. */
+.chat-root .agent-card-side > .bg-hint {
+  padding: calc(1px * var(--c-zoom, 1)) 6px;
+  border: 1px dashed transparent;
+  border-radius: 6px;
+  transition:
+    color 0.12s ease-out,
+    border-color 0.12s ease-out;
+}
+.chat-root .agent-card.is-running:hover .agent-card-side > .bg-hint {
+  border-color: var(--c-border-strong);
+}
+.chat-root .agent-card.is-running .agent-card-side > .bg-hint:hover,
+.chat-root .agent-card.is-running .agent-card-side > .bg-hint:focus-visible {
+  border-style: solid;
+  border-color: var(--c-faint);
 }
 
 /* `RunTrigger` survives in the agent peek's prompt (`show more`); the reply
@@ -3437,4 +3604,169 @@
   outline: 2px solid color-mix(in srgb, var(--c-accent) 70%, transparent);
   outline-offset: 2px;
   border-radius: 3px;
+}
+
+/* ── conversation rail (ui/ChatRail.tsx) ────────────────────────────────────
+   A strip of short ticks (T3 Code's timeline minimap), one per user message,
+   on the left edge of the scrollport. `.chat-logwrap` is the scroller, so the anchor is a zero-height
+   sticky box at its top and the column sits at the port's middle
+   (`--rail-mid`, set from its height). Not in compact chats. */
+.chat-root .chat-rail-anchor {
+  position: sticky;
+  top: 0;
+  height: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+.chat-root.chat-compact .chat-rail-anchor {
+  display: none;
+}
+.chat-root .chat-rail {
+  position: absolute;
+  left: 8px;
+  top: var(--rail-mid, 50%);
+  width: 24px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+/* ONE button covers the strip; the pointer's y picks the item. */
+.chat-root .chat-rail-strip {
+  position: absolute;
+  inset: 0;
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.chat-root .chat-rail-strip::before {
+  content: "";
+  position: absolute;
+  inset: -4px 0;
+}
+/* A drag that began elsewhere passes through until released. */
+.chat-root .chat-rail-strip.is-passthrough {
+  pointer-events: none;
+}
+.chat-root .chat-rail-strip:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--c-accent) 70%, transparent);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+/* Ticks are 24px wide at rest scaled to 8px (1/3); the fisheye scales them up
+   by distance from the hovered mark. */
+.chat-root .chat-rail-tick {
+  position: absolute;
+  left: 0;
+  width: 24px;
+  height: 1.5px;
+  border-radius: 999px;
+  transform: translateY(-50%) scaleX(0.333);
+  transform-origin: left;
+  background: color-mix(in srgb, var(--c-fg) 25%, transparent);
+  transition: transform 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  pointer-events: none;
+}
+.chat-root .chat-rail-tick[data-dist="0"] {
+  transform: translateY(-50%) scaleX(1);
+  background: color-mix(in srgb, var(--c-fg) 60%, transparent);
+}
+.chat-root .chat-rail-tick[data-dist="1"] {
+  transform: translateY(-50%) scaleX(0.667);
+}
+.chat-root .chat-rail-tick[data-dist="2"] {
+  transform: translateY(-50%) scaleX(0.417);
+}
+/* In view: an overlay fades in, so a long reply keeps its tick lit. */
+.chat-root .chat-rail-tick::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--c-fg) 55%, transparent);
+  opacity: 0;
+  transition: opacity 150ms;
+}
+.chat-root .chat-rail-tick[data-in-view="true"]::after {
+  opacity: 1;
+}
+/* Previous / next turn, revealed on hover or focus. */
+.chat-root .chat-rail-nav {
+  position: absolute;
+  left: 4px;
+  transform: translateX(-50%);
+  opacity: 0;
+  transition: opacity 150ms;
+  pointer-events: auto;
+}
+.chat-root .chat-rail-nav.is-prev {
+  bottom: calc(100% + 6px);
+}
+.chat-root .chat-rail-nav.is-next {
+  top: calc(100% + 6px);
+}
+.chat-root .chat-rail-nav:hover,
+.chat-root .chat-rail-nav:focus-within {
+  opacity: 1;
+}
+.chat-root .chat-rail-navbtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--c-fg);
+  cursor: pointer;
+}
+.chat-root .chat-rail-navbtn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--c-accent) 14%, transparent);
+}
+.chat-root .chat-rail-navbtn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.chat-root .chat-rail-card {
+  position: absolute;
+  left: 32px;
+  width: 320px;
+  transform: translateY(-50%);
+  padding: 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--popover, var(--c-bg)) 80%, transparent);
+  backdrop-filter: blur(12px) saturate(1.14);
+  -webkit-backdrop-filter: blur(12px) saturate(1.14);
+  border: 1px solid color-mix(in srgb, var(--c-fg) 10%, transparent);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.18);
+  pointer-events: none;
+}
+.chat-root .chat-rail-card-title {
+  font-size: calc(14px * var(--c-zoom, 1));
+  font-weight: 500;
+  line-height: calc(20px * var(--c-zoom, 1));
+  color: var(--c-fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat-root .chat-rail-card-snippet {
+  margin-top: 4px;
+  font-size: calc(14px * var(--c-zoom, 1));
+  line-height: calc(20px * var(--c-zoom, 1));
+  color: var(--c-faint);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-root .chat-rail-tick,
+  .chat-root .chat-rail-tick::after,
+  .chat-root .chat-rail-nav {
+    transition: none;
+  }
 }

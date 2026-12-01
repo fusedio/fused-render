@@ -52,7 +52,9 @@ import { notifyArmedChanged, useFavicon } from "@platform/lib/hooks";
 import type { WsOpenTab } from "@platform/lib/workspace-bridge";
 import type { Config } from "@platform/lib/api";
 import { ClaudeRail, type NewTaskSeed } from "@shell/claude-rail/ClaudeRail";
+import { showOnMode, takeModeSwitch as takeModeSwitchOf, type ModeSwitchHost } from "./mode-switch-host";
 import { NewAppModal } from "@shell/CurrentAppsSection";
+import NewTabMenu from "./NewTabMenu";
 import { placeRoot, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import type { RailPanel, RailPanelShows } from "@shell/claude-rail/rail-panel";
 import { readListing, readTasksRows, subscribeListing } from "@shell/tasksPulse";
@@ -70,12 +72,12 @@ import TabStrip from "./TabStrip";
 import {
   buildHostUrl,
   classifyNav,
+  gitSideAsMode,
   encodeRight,
   HOME_URL,
   isHomeUrl,
   isNewTabUrl,
   isSpaUrl,
-  NEW_TAB_URL,
   landingReturn,
   neighborAfterClose,
   normalizeOpenUrl,
@@ -104,6 +106,8 @@ import {
   splitArrival,
   stripHash,
   tabAlreadyOn,
+  modeOnlyHop,
+  tabIconOf,
   tabKindOf,
   tabLabel,
   type RightView,
@@ -151,8 +155,6 @@ function showsOf(view: RightView | null): RailPanelShows {
       };
     case "bots":
       return { kind: "bots" };
-    case "git":
-      return { kind: "git" };
     case "mode":
       return { kind: "mode", mode: view.mode };
     case "chat": {
@@ -305,7 +307,9 @@ export default function WorkspaceHost({
       return t.id;
     });
     const active = order[parsed.active] ?? order[0];
-    S.current = { tabs, order, mounted: [active], active, right: parsed.right };
+    // A `_right` that names no view (an old `git:<path>`, the panel's Git
+    // that is gone, WS-14) is dropped: the window boots as with none.
+    S.current = { tabs, order, mounted: [active], active, right: parseRight(parsed.right) ? parsed.right : null };
   }
   const st = S.current;
   const homeId = () => st.order[0];
@@ -768,14 +772,18 @@ export default function WorkspaceHost({
     // `takeArmedHandoff`): taken whatever this open turns out to be, so a
     // later open of the same address — the file tree, a search — follows no
     // bookmark.
-    const armed = takeArmedHandoff();
+    const taken = takeArmedHandoff();
     const n = normalizeOpenUrl(raw, location.href);
     if (!n) return;
     if (n.kind === "foreign") {
       window.open(n.href, "_blank", "noopener");
       return;
     }
-    const url = n.url;
+    // `_side=git` is the page's Git mode in a tab (WS-25), read here once for
+    // every open (a bookmark, a new tab's pick, a hop): one push, on the page
+    // it ends on — and the arm that open took follows that address.
+    const url = gitSideAsMode(n.url);
+    const armed = taken && url !== n.url && taken.url === n.url ? { ...taken, url } : taken;
     // The setup wizard is the whole window (App), never a tab: an ordinary
     // push here (the sink lets it through), and App shows it.
     if (isWizard(url)) {
@@ -810,12 +818,16 @@ export default function WorkspaceHost({
     navigateTab(st.active, url, opts?.call, armFor(st.active, url, false, armed));
   };
 
-  // A NEW TAB (WS-44, the strip's + and ⌘T): its search page at the end,
-  // shown — never matched to an open one (several may stand at once), so
-  // not through the open rules.
+  // A NEW TAB (WS-44, the strip's + and ⌘T): the + menu of kinds (owner,
+  // 2026-12-01 — it was the `/new-tab` page in a tab of its own), the
+  // keyboard taken out of whichever frame held it so the arrows walk the menu.
   const newTab = (): boolean => {
-    const t = addTab(NEW_TAB_URL);
-    activate(t.id, "push");
+    // Pressed inside a tab's frame: that frame gets the keyboard back if the
+    // menu closes with nothing picked (`menuReturn`).
+    const from = document.activeElement;
+    menuReturn.current = from instanceof HTMLIFrameElement ? from : null;
+    window.focus();
+    setNewMenu(true);
     return true;
   };
 
@@ -824,7 +836,8 @@ export default function WorkspaceHost({
     st.order.flatMap((id, i) => {
       const t = st.tabs.get(id);
       if (!t || frames.get(id)?.contentWindow === from) return [];
-      return [{ id, label: labelOf(t), url: t.url, kind: tabKindOf(t.url, t.place), icon: t.icon, home: i === 0 }];
+      const kind = tabKindOf(t.url, t.place);
+      return [{ id, label: labelOf(t), url: t.url, kind, icon: tabIconOf(kind, t.icon), home: i === 0 }];
     });
 
   // A NEW TAB'S "SWITCH TO TAB" (Notion's): that tab shows and the empty new
@@ -1003,6 +1016,7 @@ export default function WorkspaceHost({
         }
       }
     }
+    // `_side=git` opens the page in its Git mode (`open`, WS-25).
     open(raw, opts);
   };
 
@@ -1010,6 +1024,12 @@ export default function WorkspaceHost({
   const takeHop = (raw: string, role: WsRole, win?: Window): boolean => {
     const n = normalizeOpenUrl(raw, location.href);
     if (!n || n.kind !== "same" || isWizard(n.url)) return false;
+    // `_side=git` is the page's Git mode here (WS-25): the host opens it as
+    // that (`open`), or the frame would push the `_side` it never draws.
+    if (gitSideAsMode(n.url) !== n.url) {
+      open(n.url);
+      return true;
+    }
     const place = classifyNav(n.url);
     if (place.side === "right") {
       // The Bots page's own navigation stays in its frame (the host mirrors it).
@@ -1035,12 +1055,40 @@ export default function WorkspaceHost({
     if (win) {
       const urls = st.order.map((x) => st.tabs.get(x)?.url ?? HOME_URL);
       const self = st.order.findIndex((x) => frames.get(x)?.contentWindow === win);
-      if (tabAlreadyOn(urls, self, n.url) !== -1) {
-        open(n.url);
+      const hit = tabAlreadyOn(urls, self, n.url);
+      if (hit !== -1) {
+        // …and a hop that only asks that tab for another mode switches it by
+        // its page's own switch (its edits flushed first), not by a load.
+        const mode = modeOnlyHop(urls[hit], n.url);
+        if (mode !== null) showOnMode(modeHost, st.order[hit], mode, stripHash(n.url));
+        else open(n.url);
         return true;
       }
     }
     return false;
+  };
+
+  // A TAB SWITCHING ITS OWN MODE ONTO A PAGE ANOTHER TAB SHOWS (WS-46,
+  // workspace-bridge `takeModeSwitch`): asked before the switch; the rules
+  // are mode-switch-host's — that tab shown, its page asked to switch by its
+  // own path when the pick is another mode, the asking tab left as it is.
+  const modeHost: ModeSwitchHost = {
+    ids: () => st.order.slice(),
+    urls: () => st.order.map((x) => st.tabs.get(x)?.url ?? HOME_URL),
+    selfOf: (win) => st.order.findIndex((x) => frames.get(x)?.contentWindow === win),
+    activeId: () => st.active,
+    frame: (id) => {
+      const f = frames.get(id);
+      return f ? { win: f.contentWindow, loaded: wireOf(id).loaded } : null;
+    },
+    navigateTab: (id, url, replace) => navigateTab(id, url, replace ? { fn: "navigateUrl", url, opts: { replace: true } } : undefined),
+    activate: (id, how) => activate(id, how),
+    close: (id) => close(id),
+  };
+  const takeModeSwitch = (win: Window, raw: string, defaultMode: string, how?: "dry" | "settle"): boolean => {
+    const n = normalizeOpenUrl(raw, location.href);
+    if (!n || n.kind !== "same") return false;
+    return takeModeSwitchOf(modeHost, win, n.url, defaultMode, how);
   };
 
   // A TAB BOOTING ON A COMPANION PANE (WS-25, workspace-lib `splitArrival`).
@@ -1055,7 +1103,8 @@ export default function WorkspaceHost({
       return null;
     }
     const { keep, right } = splitArrival(url);
-    if (!right) return null;
+    // No pane — but a `_side=git` is kept as the page's Git mode.
+    if (!right) return keep === url ? null : keep;
     // An explicit `_right` (a reload) wins over a tab's old pane.
     if (shown && st.right === null) void openRightView(right, "replace");
     return keep;
@@ -1187,9 +1236,11 @@ export default function WorkspaceHost({
     // moved is remounted on it, and its params store drops a pending write.
     // A kept mount of the entry's chat shows as it was left, and the entry
     // takes its query (the `activate` below rewrites it).
+    // A `_right` naming no view (an old `git:<path>`, WS-14) is none, as at boot.
     const nextRight = parseRight(parsed.right);
-    const step = parsed.right === st.right ? null : seatsFor(nextRight, "outside");
-    st.right = step?.query != null && nextRight?.kind === "chat" ? encodeRight({ ...nextRight, query: step.query }) : parsed.right;
+    const entryRight = nextRight ? parsed.right : null;
+    const step = entryRight === st.right ? null : seatsFor(nextRight, "outside");
+    st.right = step?.query != null && nextRight?.kind === "chat" ? encodeRight({ ...nextRight, query: step.query }) : entryRight;
     R.rightGen += 1;
     R.ask = null;
     R.chatEvents.dispatchEvent(new Event("popstate"));
@@ -1238,14 +1289,19 @@ export default function WorkspaceHost({
 
   // Handlers close over `st` and stable maps but are re-created per render, so
   // the effects below read them through a ref.
-  const live = useRef({ onPopState, open, close, openHref, openRightView, takeHop, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, openTabs, switchToTab });
-  live.current = { onPopState, open, close, openHref, openRightView, takeHop, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, openTabs, switchToTab };
+  const live = useRef({ onPopState, open, close, openHref, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, openTabs, switchToTab });
+  live.current = { onPopState, open, close, openHref, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, openTabs, switchToTab };
   // The rail's + (and a new tab's new chat), set where its target is known.
   const openHomeRef = useRef<() => void>(noop);
   // A new tab's "+ New app" (WS-44): the sidebar's composer modal, drawn by
   // THIS document so it covers the window as the sidebar's does — a tab's
   // frame could only cover itself.
   const [newApp, setNewApp] = useState(false);
+  // The strip's + menu is up (NewTabMenu).
+  const [newMenu, setNewMenu] = useState(false);
+  // The frame ⌘T was pressed in, until a pick (or the +'s own click) says
+  // the keyboard has somewhere else to be.
+  const menuReturn = useRef<HTMLIFrameElement | null>(null);
   const newAppClosed = useRef<(() => void) | null>(null);
   // After the modal is gone (its own focus restore has run by then, to the
   // frame's element), the page that asked is told, so it can take the
@@ -1284,6 +1340,8 @@ export default function WorkspaceHost({
       openHref: (url, opts) => live.current.openHref(String(url), { newTab: opts?.newTab }),
       openRight: (view, opts) => void live.current.openRightView(parseRight(view), opts?.replace ? "replace" : "push"),
       takeHop: (url, role, win) => live.current.takeHop(String(url), role, win),
+      takeModeSwitch: (win, url, defaultMode, how) =>
+        live.current.takeModeSwitch(win, String(url), String(defaultMode), how === "dry" || how === "settle" ? how : undefined),
       adoptArrival: (win, url) => live.current.adoptArrival(win, String(url)),
       publishPlace: (win, info) => live.current.publishPlace(win, info),
       tabArmed: (win, arm) => live.current.tabArmed(win, arm),
@@ -1336,13 +1394,13 @@ export default function WorkspaceHost({
       live.current.openHref(href, { call });
       return true;
     });
-    // THE PANEL'S GIT (or mode) FRAME's "Fix with AI" climbs to the nearest
+    // THE PANEL'S MODE FRAME's "Fix with AI" climbs to the nearest
     // `_fusedClaudeAsk` (runtime.js `noteAskClaude`), which is this window:
-    // its folder's Claude home in the panel takes the ask (WS-36).
+    // its file's Claude home in the panel takes the ask (WS-36).
     window._fusedClaudeAsk = (text: unknown) => {
       if (typeof text !== "string" || !text) return false;
       const v = parseRight(S.current?.right ?? null);
-      const file = v?.kind === "git" ? v.path : v?.kind === "mode" ? v.file : null;
+      const file = v?.kind === "mode" ? v.file : null;
       if (!file) return false;
       live.current.askClaude(file, text);
       return true;
@@ -1380,10 +1438,13 @@ export default function WorkspaceHost({
 
   const stripTabs = st.order.map((id, i) => {
     const t = st.tabs.get(id)!;
-    return { id, label: labelOf(t), kind: tabKindOf(t.url, t.place), icon: t.icon, active: id === st.active, home: i === 0 };
+    const kind = tabKindOf(t.url, t.place);
+    return { id, label: labelOf(t), kind, icon: tabIconOf(kind, t.icon), active: id === st.active, home: i === 0 };
   });
   // The window's own icon follows the shown page's, as it did before tabs.
-  useFavicon(st.tabs.get(st.active)?.icon ?? null);
+  // …but not a Git view's (it wears the Git glyph, `tabIconOf`).
+  const shownTab = st.tabs.get(st.active);
+  useFavicon(shownTab ? tabIconOf(tabKindOf(shownTab.url, shownTab.place), shownTab.icon) : null);
 
   // ---- the right panel and the window's one rail (WS-16, WS-20, WS-21) ------
   const view = parseRight(st.right);
@@ -1434,11 +1495,6 @@ export default function WorkspaceHost({
     return target ? { target, waiting: null, on: null } : NO_TASK;
   }, [urlPlace]);
   const railNewTask = (activePub?.newTask as NewTaskSeed | undefined) ?? urlTask;
-  const railGitPath = activePub?.git?.path ?? null;
-  const railGit = useMemo(
-    () => (railGitPath ? { path: railGitPath, onOpenGit: () => void live.current.openRightView({ kind: "git", path: railGitPath }) } : undefined),
-    [railGitPath],
-  );
   const pubModes = activePub?.fileModes ?? null;
   const railModes = useMemo(() => {
     if (!pubModes) return undefined;
@@ -1507,9 +1563,6 @@ export default function WorkspaceHost({
     openTasks: (projects) =>
       void openRightView(projects?.length ? { kind: "tasks", peek: null, projects: [...projects] } : { kind: "tasks", peek: null }),
     openBots: () => void openRightView({ kind: "bots", url: "/bots" }),
-    openGit: () => {
-      if (railGitPath) void openRightView({ kind: "git", path: railGitPath });
-    },
     openMode: (mode) => {
       if (pubModes) void openRightView({ kind: "mode", mode, file: pubModes.path, ...(pubModes.rev ? { rev: pubModes.rev } : {}) });
     },
@@ -1544,7 +1597,35 @@ export default function WorkspaceHost({
   return (
     <div className="shell-main-row ws-row">
       <div className="ws-left">
-        <TabStrip tabs={stripTabs} onSelect={(id) => activate(id, "push")} onClose={(id) => close(id)} onNew={newTab} />
+        <TabStrip
+          tabs={stripTabs}
+          onSelect={(id) => activate(id, "push")}
+          onClose={(id) => close(id)}
+          plus={
+            <NewTabMenu
+              home={config.home}
+              open={newMenu}
+              onOpenChange={setNewMenu}
+              onOpenPage={(href) => {
+                menuReturn.current = null;
+                open(href, { newTab: true });
+              }}
+              onNewApp={() => {
+                menuReturn.current = null;
+                setNewApp(true);
+              }}
+              returnFocus={(toShownTab) => {
+                // A page was picked, or the page was pressed: the tab on
+                // screen takes the keyboard — a new one, the one switched
+                // to, or the one already there (where nothing else would
+                // move the keys).
+                const frame = toShownTab ? (frames.get(st.active) ?? null) : menuReturn.current;
+                menuReturn.current = null;
+                return frame && frame.isConnected && frame.style.display !== "none" ? frame : null;
+              }}
+            />
+          }
+        />
         <div className="ws-frames">
           {/* MOUNT order, append/remove only (TM-5) — never strip order. */}
           {st.mounted.map((id) => {
@@ -1574,11 +1655,11 @@ export default function WorkspaceHost({
       </div>
       {rightPanel}
       {/* THE WINDOW'S ONE RAIL (WS-20): fed by what the active tab's page
-          published, its clicks the panel's (`panel`). */}
+          published, its clicks the panel's (`panel`). No Git door (WS-21):
+          Git is a page mode in the tab. */}
       <ClaudeRail
         place={railPlace}
         newTask={railNewTask}
-        {...(railGit ? { git: railGit } : {})}
         {...(railModes ? { fileModes: railModes } : {})}
         activeSessionId={rightSession(view) ?? peekSession}
         onOpen={noop}

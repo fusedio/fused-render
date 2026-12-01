@@ -30,7 +30,7 @@ describe("agentCardModel", () => {
     expect(m).toMatchObject({ failed: true, detail: "it broke" });
   });
   test("no result: a finished card says nothing redundant, a stopped one says so", () => {
-    expect(agentCardModel(seg(), null).detail).toBe("");
+    expect(agentCardModel(seg(), null).detail).toBe("Done");
     expect(agentCardModel(seg(), rec({ status: "killed" })).detail).toBe("stopped");
   });
   test("only Failed and Stopped earn a word; general-purpose is hidden", () => {
@@ -49,12 +49,12 @@ describe("agent card boilerplate and duplicates", () => {
   test("the launch ack is never shown; the hand-back summary replaces it", () => {
     expect(isAgentBoilerplate(ack)).toBe(true);
     expect(isAgentBoilerplate(delivered)).toBe(true);
-    expect(agentCardModel(seg({ output: ack }), null).detail).toBe("");
+    expect(agentCardModel(seg({ output: ack }), null).detail).toBe("Done");
     expect(agentCardModel(seg({ output: ack }), rec({ summary: "Fixed the cache bug" })).detail).toBe("Fixed the cache bug");
   });
   test("the delivered-to-you boilerplate (and its agent id) is never shown", () => {
     const m = agentCardModel(seg({ output: delivered }), rec({ summary: delivered }));
-    expect(m.detail).toBe("");
+    expect(m.detail).toBe("Done");
     expect(JSON.stringify(m)).not.toContain("a9c71c07");
   });
   test("no hand-back yet: the last progress line stands in", () => {
@@ -68,5 +68,29 @@ describe("agent card boilerplate and duplicates", () => {
     expect([...duplicateAgentIndexes([b, c, a])]).toEqual([0]);
     expect([...duplicateAgentIndexes([a, b])]).toEqual([1]);
     expect(duplicateAgentIndexes([b, c]).size).toBe(0);
+  });
+});
+
+describe("finished agent card detail never names a tool", () => {
+  const handback = (message: unknown) => ({ kind: "tool", id: "h", name: "SubagentHandback", input: { message }, status: "ok" });
+  const grep = { kind: "tool", id: "g", name: "Grep", input: { pattern: "foo" }, status: "ok" };
+  test("the hand-back report's first line is line two", () => {
+    const m = agentCardModel(seg({ children: [grep, handback("\n## Found the leak in cache.ts\nmore")] }), rec());
+    expect(m.detail).toBe("Found the leak in cache.ts");
+  });
+  test("an unknown input field: the first string value", () => {
+    const h = { ...handback(""), input: { n: 3, report: "All good" } };
+    expect(agentCardModel(seg({ children: [h] }), rec()).detail).toBe("All good");
+  });
+  test("running progress skips the hand-back call", () => {
+    const m = agentCardModel(seg({ status: "running", children: [{ ...grep, status: "running" }, handback("x")] }), null);
+    expect(m.detail).toBe("Searching for foo");
+  });
+  test("a finished agent with only a hand-back and no text says Done; failed keeps its word", () => {
+    expect(agentCardModel(seg({ children: [handback("")] }), rec()).detail).toBe("Done");
+    expect(agentCardModel(seg({ children: [handback("")] }), rec({ status: "killed" })).detail).toBe("stopped");
+  });
+  test("endedAt is exposed for the duration", () => {
+    expect(agentCardModel(seg(), rec()).endedAt).toBe(160);
   });
 });
