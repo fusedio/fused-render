@@ -757,15 +757,26 @@ export function getAgentHealth(backend: string): Promise<ClaudeHealth> {
   return getJson<ClaudeHealth>(agentRoute(backend, "health"));
 }
 
-export function refreshAgentHealth(backend: string): Promise<ClaudeHealth> {
-  return postJson<ClaudeHealth>(agentRoute(backend, "health/refresh"), {});
+/** `evenIfOff`: the first-run Agent step's opt-in past the D17 switch
+ *  (`{"even_if_off": true}`), accepted by refresh, install and login on the
+ *  non-Claude agents' routes; Claude's routes have no switch to skip and
+ *  ignore it. Every other caller leaves it off and gets today's 400. */
+export interface AgentSetupOpts {
+  evenIfOff?: boolean;
+}
+
+const offFlag = (opts?: AgentSetupOpts) => (opts?.evenIfOff ? { even_if_off: true } : {});
+
+export function refreshAgentHealth(backend: string, opts?: AgentSetupOpts): Promise<ClaudeHealth> {
+  return postJson<ClaudeHealth>(agentRoute(backend, "health/refresh"), offFlag(opts));
 }
 
 export function startAgentInstall(
   backend: string,
   action: "install" | "update" = "install",
+  opts?: AgentSetupOpts,
 ): Promise<ClaudeInstallStatus> {
-  return postJson<ClaudeInstallStatus>(agentRoute(backend, "install"), { action });
+  return postJson<ClaudeInstallStatus>(agentRoute(backend, "install"), { action, ...offFlag(opts) });
 }
 
 export function getAgentInstall(backend: string): Promise<ClaudeInstallStatus> {
@@ -774,10 +785,10 @@ export function getAgentInstall(backend: string): Promise<ClaudeInstallStatus> {
 
 export function startAgentLogin(
   backend: string,
-  opts?: { plaintext?: boolean },
+  opts?: { plaintext?: boolean } & AgentSetupOpts,
 ): Promise<ClaudeLoginStatus> {
   return postJson<ClaudeLoginStatus>(
-    agentRoute(backend, "login"), opts?.plaintext ? { plaintext: true } : {});
+    agentRoute(backend, "login"), { ...(opts?.plaintext ? { plaintext: true } : {}), ...offFlag(opts) });
 }
 
 export function getAgentLogin(backend: string): Promise<ClaudeLoginStatus> {

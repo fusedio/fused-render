@@ -33,13 +33,21 @@
 // default agent's health, so a stage reported before the default is saved
 // would be checked against the old one. The switches in the rows are the
 // person's own: a READY agent's flips at once (`putAgentEnabled`), with
-// Preferences' rule that the last one on and the default stay on.
+// Preferences' rule that the last one on and the default stay on — the
+// default-to-be, which is the PICKED row once it is ready, so picking
+// another ready agent unlocks the old default; switching that one off then
+// saves the pick as the default first (on, then default, then the old one
+// off). A locked switch still answers a click: the line under the list
+// says why. Continue and the switches are the ONLY places the step writes
+// a switch or the default. "Not now" moves on and
+// writes nothing at all (no switch, no default, no stage): a Workbench
+// user who wants no agent, or OpenCode on local models alone, is not stuck.
 //
-// THE ONE TEMPORARY WRITE. The server refuses to install or sign in a
-// switched-off agent (D17's 400), so Install / Sign in on one switches it on
-// first (`tempOn`) and puts the switch back the moment that setup stops short
-// of ready, the pick moves to another agent, or the step is left without a
-// Continue for it. Never the default.
+// SETTING UP AN AGENT WHOSE SWITCH IS OFF. The server refuses to install or
+// sign in a switched-off agent (D17's 400) unless the request carries
+// `even_if_off`, which every machine here sends (`useAgentSetup`'s
+// `evenIfOff`). So nothing is switched on to set an agent up, and nothing
+// has to be put back when the reader leaves, reloads or quits.
 //
 // TWO THINGS THE STEP CANNOT DO, said as they are:
 //   * cancel an install — there is no endpoint. The install screen's way out
@@ -58,6 +66,7 @@ import { putAgentEnabled, putDefaultBackend, type ClaudeHealth } from "@platform
 import { useAgentSetup, type ClaudeSetup } from "@platform/lib/claude-setup";
 import { copyToClipboard } from "@platform/lib/clipboard";
 import { Switch } from "@platform/shadcn/ui/switch";
+import { Lock } from "lucide-react";
 
 import {
   AGENT_ORDER,
@@ -111,13 +120,18 @@ import { reportStage } from "./progress";
  *  by the next opening. */
 let continuedInstall: AgentId | null = null;
 
+/** Every machine's opt-in past the D17 switch (see the header). */
+const SETUP_OPTS = { evenIfOff: true } as const;
+
 /** How long the opening waits for every agent's first health answer before
  *  it opens on the ones that have answered. Enter is dead until it opens. */
 const OPENING_PATIENCE_MS = 4000;
 
 // The switch column, shared by the Ready group's "On" label and its rows so
 // they line up.
-const SWITCH_COL = "flex w-8 shrink-0 justify-center";
+const SWITCH_COL = "flex w-12 shrink-0 items-center justify-end gap-1";
+/** Both group labels' room: 24px each and the 8px between the groups. */
+const LABELS_PX = 56;
 /** A group's label: the mono key-hint style, muted. */
 const GROUP_LABEL = "font-mono text-[10.5px] tracking-[0.06em] text-[var(--ob-faint)] uppercase";
 
@@ -209,49 +223,74 @@ function AgentLine({
 }
 
 /** A not-set-up row's small button: its next move in a word. */
-function MoveButton({ children, onClick }: { children: string; onClick: (e: MouseEvent) => void }) {
+function MoveButton({
+  children,
+  disabled,
+  onClick,
+}: {
+  children: string;
+  disabled: boolean;
+  onClick: (e: MouseEvent) => void;
+}) {
   return (
     <button
       type="button"
+      disabled={disabled}
       onClick={onClick}
       onKeyDown={(e) => e.stopPropagation()}
-      className="h-7 shrink-0 cursor-pointer appearance-none rounded-md border-0 bg-transparent px-2.5 text-[12.5px] font-medium text-[var(--ob-muted)] [font-family:inherit] outline-none transition-colors hover:bg-[var(--ob-tile)] hover:text-[var(--ob-fg)] focus-visible:ring-2 focus-visible:ring-[var(--ob-faint)]"
+      className="h-7 shrink-0 cursor-pointer appearance-none rounded-md border-0 bg-transparent px-2.5 text-[12.5px] font-medium text-[var(--ob-muted)] [font-family:inherit] outline-none transition-colors hover:bg-[var(--ob-tile)] hover:text-[var(--ob-fg)] focus-visible:ring-2 focus-visible:ring-[var(--ob-faint)] disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent"
     >
       {children}
     </button>
   );
 }
 
-/** The agent's real on/off switch for this app, restyled for the wizard. */
+/** The agent's real on/off switch for this app, restyled for the wizard.
+ *  LOCKED (the default-to-be, or the last one on) it still answers a click
+ *  or a key — it does not flip, it says why (`onLocked`) — so it is
+ *  `aria-disabled`, focusable and announced, never `disabled`; and it reads
+ *  as "on and locked": the accent, dimmed, with a small lock beside it. */
 function OnSwitch({
   name,
   checked,
   disabled,
+  locked,
   title,
   onChange,
+  onLocked,
 }: {
   name: string;
   checked: boolean;
   disabled: boolean;
+  /** The reason it cannot be switched off, or null. */
+  locked: string | null;
   title: string;
   onChange: (v: boolean) => void;
+  onLocked: (why: string) => void;
 }) {
   return (
     // Its own clicks and keys stay here: flipping a switch is not picking
     // the row it sits in.
     <span
       className={SWITCH_COL}
-      title={title}
+      title={locked ?? title}
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => e.stopPropagation()}
     >
+      {locked && <Lock aria-hidden className="size-2.5 text-[var(--ob-muted)]" strokeWidth={2.5} />}
       <Switch
         size="sm"
         aria-label={`${name} on in this app`}
+        aria-disabled={locked ? true : undefined}
+        aria-description={locked ?? undefined}
         checked={checked}
         disabled={disabled}
-        onCheckedChange={(c) => onChange(!!c)}
-        className="data-checked:bg-[var(--accent)] data-unchecked:bg-[var(--ob-line)] dark:data-unchecked:bg-[var(--ob-line)] [&_[data-slot=switch-thumb]]:bg-[var(--ob-fg)]! data-checked:[&_[data-slot=switch-thumb]]:bg-[var(--on-accent)]!"
+        // Controlled: a locked switch's click changes nothing and says why.
+        onCheckedChange={(c) => (locked ? onLocked(locked) : onChange(!!c))}
+        className={
+          "data-checked:bg-[var(--accent)] data-unchecked:bg-[var(--ob-line)] dark:data-unchecked:bg-[var(--ob-line)] [&_[data-slot=switch-thumb]]:bg-[var(--ob-fg)]! data-checked:[&_[data-slot=switch-thumb]]:bg-[var(--on-accent)]!" +
+          (locked ? " cursor-default opacity-60" : "")
+        }
       />
     </span>
   );
@@ -307,16 +346,16 @@ export function AgentStep() {
   const catalog = useAgentBackends();
   const [picked, setPicked] = useState<AgentId>("claude");
   // ONE MACHINE PER AGENT, in a fixed order (hooks): install, sign-in and
-  // their polls, exactly as Preferences drives them. Only the picked one
+  // their polls, exactly as Preferences drives them, plus `even_if_off`. Only the picked one
   // re-checks on window focus: every forced check is a process spawn, and a
   // person tabbing back from an installer was fixing the agent they picked.
   const setups: Record<AgentId, ClaudeSetup> = {
-    claude: useAgentSetup("claude", picked === "claude"),
-    codex: useAgentSetup("codex", picked === "codex"),
-    copilot: useAgentSetup("copilot", picked === "copilot"),
-    gemini: useAgentSetup("gemini", picked === "gemini"),
-    cursor: useAgentSetup("cursor", picked === "cursor"),
-    opencode: useAgentSetup("opencode", picked === "opencode"),
+    claude: useAgentSetup("claude", picked === "claude", SETUP_OPTS),
+    codex: useAgentSetup("codex", picked === "codex", SETUP_OPTS),
+    copilot: useAgentSetup("copilot", picked === "copilot", SETUP_OPTS),
+    gemini: useAgentSetup("gemini", picked === "gemini", SETUP_OPTS),
+    cursor: useAgentSetup("cursor", picked === "cursor", SETUP_OPTS),
+    opencode: useAgentSetup("opencode", picked === "opencode", SETUP_OPTS),
   };
 
   // ---------------------------------------------------------------------
@@ -493,51 +532,27 @@ export function AgentStep() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [catalog]);
-  // ---------------------------------------------------------------------
-  // The temporary switch (see the header)
-  // ---------------------------------------------------------------------
-  const [tempOn, setTempOnState] = useState<AgentId | null>(null);
-  const tempOnRef = useRef<AgentId | null>(null);
-  const setTempOn = (id: AgentId | null) => {
-    tempOnRef.current = id;
-    setTempOnState(id);
-  };
-  const [enabling, setEnabling] = useState(false);
-  const putBack = (id: AgentId) => {
-    setTempOn(null);
-    setOnOverride((o) => ({ ...o, [id]: false }));
-    void putAgentEnabled(id, false).then(publishAgentBackendsChanged, () => {
-      /* The server refuses only the last agent on, which this never is. */
-    });
-  };
-  // Left without a Continue for it (Escape, Back, Keep installing).
-  useEffect(
-    () => () => {
-      const t = tempOnRef.current;
-      if (t) void putAgentEnabled(t, false).then(publishAgentBackendsChanged, () => {});
-    },
-    [],
-  );
-  // Its setup stopped short of ready: nothing running, nothing waiting, and
-  // the latest answer says not ready.
-  useEffect(() => {
-    const t = tempOn;
-    if (!t || enabling) return;
-    const st = setups[t];
-    if (st.install?.state === "running" || st.login?.in_flight || st.acting || st.busy || chain === t) return;
-    if (rechecking.has(t) || states[t] === "checking" || states[t] === "ready") return;
-    putBack(t);
-  });
 
+  // Why a locked switch would not move, in the line under the list, until
+  // another row is picked or another switch flipped.
+  const [lockNote, setLockNote] = useState<string | null>(null);
   const flip = async (id: AgentId, v: boolean) => {
-    if (switchBusy) return;
+    if (switchBusy || !catalog.loaded) return;
     setSwitchBusy(true);
     setWriteError(null);
+    setLockNote(null);
     try {
+      // The STORED default switched off while another READY agent is
+      // picked (its lock has moved to the pick): the pick becomes the
+      // default first — switched on, then saved — so the server never has
+      // to choose a default by itself.
+      if (!v && id === dflt && picked !== id && states[picked] === "ready") {
+        await putAgentEnabled(picked, true);
+        setOnOverride((o) => ({ ...o, [picked]: true }));
+        await putDefaultBackend(picked);
+      }
       await putAgentEnabled(id, v);
       setOnOverride((o) => ({ ...o, [id]: v }));
-      // The person set it: no longer the step's to put back.
-      if (tempOnRef.current === id) setTempOn(null);
       publishAgentBackendsChanged();
     } catch (e) {
       setWriteError(String((e as Error)?.message || e));
@@ -567,9 +582,9 @@ export function AgentStep() {
     else s.act(issue);
   }, [chain, picked, s, health, pickedState]);
 
-  // AN INSTALL THAT FINISHES, or answers "done" at once, is re-measured here
-  // with the step's own read: the hook's re-probe is refused for an agent
-  // whose switch is off (an install picked up after the step put it back).
+  // AN INSTALL THAT FINISHES, or answers "done" at once (already installed:
+  // it never runs, so the hook's poll never re-probes), is re-measured here
+  // with the step's own read.
   const installSeen = useRef(new Map<string, string>());
   useEffect(() => {
     for (const id of AGENT_ORDER) {
@@ -582,38 +597,25 @@ export function AgentStep() {
     }
   });
 
-  // OpenCode's terminal sign-in: coming back to the window is the signal
-  // that it may be done. The step's own read, because the hook's focus
-  // re-check is refused while OpenCode's switch is off.
-  useEffect(() => {
-    if (terminalFor !== picked) return;
-    const onFocus = () => {
-      if (document.visibilityState !== "hidden") void recheck([picked]);
-    };
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [terminalFor, picked]);
-
   const pick = (id: AgentId) => {
     touched.current = true;
     if (id === picked) return;
-    // Another agent picked: the step's own switch-on goes back, and the old
-    // pick's errors go with it (the hook's are shown only for `flowFor`).
-    // No install can be running for it here: a running install holds the
-    // whole screen, with no rows to click.
-    if (tempOnRef.current && tempOnRef.current !== id) putBack(tempOnRef.current);
+    // Another agent picked: the old pick's errors go with it (the hook's are
+    // shown only for `flowFor`), and so does a lock's reason.
     setPicked(id);
     setWriteError(null);
+    setLockNote(null);
     setFlowFor((f) => (f === id ? f : null));
   };
 
   // `id`: the row whose own button was pressed (it is picked in the same
   // click); the screen's primary passes none.
-  const start = async (m: Move, id: AgentId = picked) => {
+  const start = (m: Move, id: AgentId = picked) => {
     const setup = setups[id];
     // Enter reaches here past the disabled button: one action at a time.
-    if (setup.acting || enabling || saving || switchBusy) return;
+    // Nothing acts before the catalog has loaded (the buttons are drawn
+    // disabled until then).
+    if (setup.acting || saving || switchBusy || !catalog.loaded) return;
     setWriteError(null);
     if (m.kind === "recheck") {
       checkAgain();
@@ -631,20 +633,8 @@ export function AgentStep() {
       setTerminalFor(id);
       return;
     }
-    if (!isOn(id)) {
-      setEnabling(true);
-      try {
-        await putAgentEnabled(id, true);
-      } catch (e) {
-        setEnabling(false);
-        setWriteError(String((e as Error)?.message || e));
-        return;
-      }
-      setOnOverride((o) => ({ ...o, [id]: true }));
-      publishAgentBackendsChanged();
-      setTempOn(id);
-      setEnabling(false);
-    }
+    // Switch on or off: the machine sends `even_if_off`, so nothing is
+    // switched on to install or sign in.
     setChain(m.kind === "install" ? id : null);
     act(m.issue);
   };
@@ -659,8 +649,6 @@ export function AgentStep() {
       // Always sent (it is idempotent): the catalog may lag a switch the
       // reader flipped a moment ago.
       await putAgentEnabled(picked, true);
-      // Kept on now: the unmount must not put it back.
-      if (tempOnRef.current === picked) setTempOn(null);
       if (!(catalog.loaded && catalog.default === picked)) await putDefaultBackend(picked);
       // Published, not just saved: the composer's agent pill and every
       // picker read the catalog, which is cached per page (as Preferences).
@@ -718,9 +706,10 @@ export function AgentStep() {
   }
 
   // The terminal sign-in (TERMINAL_SIGN_IN): the command to run and a
-  // re-read of the health ("Check again", the step's own read, which works
-  // with the switch off; a return to the window re-reads it too). No
-  // primary, so Enter does nothing; Escape goes back to the list.
+  // re-read of the health ("Check again"; a return to the window re-reads it
+  // too, the picked machine's focus check). No primary, so Enter does
+  // nothing; Escape goes back to the list; "Not now" moves on, writing
+  // nothing.
   const terminalView = (command: string, onEscape: () => void) => (
     <StepFrame title="Finish in a terminal" video="tasks" keys={KEYS.wait} onEnter={null} onEscape={onEscape}>
       <Rows>
@@ -739,6 +728,8 @@ export function AgentStep() {
           <SteadyLabel current={rechecking.has(picked) ? "Checking…" : "Check again"} all={["Check again", "Checking…"]} />
         </QuietButton>
         <TextLink onClick={onEscape}>Back to the list</TextLink>
+        {/* OpenCode on local models alone never signs in: the way past. */}
+        <TextLink onClick={next}>Not now</TextLink>
       </Actions>
       <ErrorLine>{s.actionError ?? writeError}</ErrorLine>
     </StepFrame>
@@ -837,7 +828,7 @@ export function AgentStep() {
   // and is being re-measured. Without this the list, with its live button,
   // flashes up for a second in the middle of the flow.
   // ---------------------------------------------------------------------
-  if (flowFor === picked && (chain === picked || s.busy || s.acting || enabling)) {
+  if (flowFor === picked && (chain === picked || s.busy || s.acting)) {
     return (
       <StepFrame title={`Setting up ${name}`} video="tasks" keys={[KEYS.go[1]]} onEnter={null}>
         <Spinner label="Checking" />
@@ -862,6 +853,10 @@ export function AgentStep() {
   // six sit in one unlabelled group.
   const readyGroup = arrival ? order.filter((id) => arrival.ready.includes(id)) : [];
   const restGroup = arrival ? order.filter((id) => !arrival.ready.includes(id)) : order;
+  // The label room drawn above (see the spacer at the list's end).
+  const labelRoom = !arrival
+    ? 24
+    : (readyGroup.length ? 24 : 0) + (restGroup.length ? (readyGroup.length ? 32 : 24) : 0);
   const onCount = AGENT_ORDER.filter(isOn).length;
   const pickedReady = pickedState === "ready";
   // Selection is the default new tasks start with, once it can be: a pick
@@ -874,13 +869,15 @@ export function AgentStep() {
   const waiting = !arrival || rechecking.has(picked);
   const move: Move = waiting ? { kind: "wait", label: "Continue", key: "continue" } : moveOf(pickedState, health, picked);
   const primaryDisabled =
-    move.kind === "wait" || saving || s.acting || enabling || switchBusy || (move.kind !== "recheck" && !catalog.loaded);
+    move.kind === "wait" || saving || s.acting || switchBusy || (move.kind !== "recheck" && !catalog.loaded);
 
   // The install record and the sign-in speak only for the agent whose
   // setup started here, and only while it is still the pick.
   const mine = flowFor === picked;
   const installError = mine && install?.state === "error" ? install.error || "The install did not finish." : null;
   const error = writeError ?? (mine ? (s.actionError ?? installError ?? login?.error ?? null) : null);
+  // A locked switch's reason, asked for by a click on it.
+  const note = error ? null : lockNote;
   const line = waiting ? null : lineOf(pickedState, health, picked, isOn(picked));
   // A command the person runs themselves: one the app will not run, or the
   // install line after the app's own install failed.
@@ -889,6 +886,7 @@ export function AgentStep() {
 
   let lineBody: ReactNode = null;
   if (error) lineBody = <span className="text-[var(--destructive)]">{error}</span>;
+  else if (note) lineBody = note;
   else if (line)
     lineBody = (
       <>
@@ -897,27 +895,34 @@ export function AgentStep() {
         {line.tail}
       </>
     );
-  const lineTitle = error ?? (line ? `${line.text}${line.code ?? ""}${line.tail ?? ""}` : undefined);
+  const lineTitle = error ?? note ?? (line ? `${line.text}${line.code ?? ""}${line.tail ?? ""}` : undefined);
 
+  // THE LOCKS FOLLOW THE PICK: the default-to-be is the picked row when it
+  // is ready (Continue will make it the default), else the stored default.
+  // So picking another ready agent unlocks the old default's switch at once.
+  // A ready pick that is off counts as on for the last-one rule: switching
+  // the old default off writes the pick on first (`flip`).
+  const lockedDefault = pickedReady ? picked : dflt;
+  const lockOf = (id: AgentId): string | null => {
+    if (!isOn(id)) return null;
+    if (id === lockedDefault) {
+      return `${agentName(id)} is the default. Pick another agent to switch it off.`;
+    }
+    const others = onCount - 1 + (pickedReady && picked !== id && !isOn(picked) ? 1 : 0);
+    return others < 1 ? "At least one agent has to stay on." : null;
+  };
   const switchFor = (id: AgentId) => {
     const on = isOn(id);
     const n = agentName(id);
-    let why = on ? `Turn ${n} off in this app` : `Turn ${n} on in this app`;
-    let locked = false;
-    if (on && onCount <= 1) {
-      locked = true;
-      why = "Turn on another agent first";
-    } else if (on && dflt === id) {
-      locked = true;
-      why = "The default agent stays on. Pick another default first";
-    }
     return (
       <OnSwitch
         name={n}
         checked={on}
-        disabled={locked || switchBusy || !catalog.loaded}
-        title={why}
+        disabled={switchBusy || !catalog.loaded}
+        locked={lockOf(id)}
+        title={on ? `Turn ${n} off in this app` : `Turn ${n} on in this app`}
         onChange={(v) => void flip(id, v)}
+        onLocked={setLockNote}
       />
     );
   };
@@ -933,11 +938,12 @@ export function AgentStep() {
     else if (!checking && rowMove.kind !== "wait" && rowMove.kind !== "continue") {
       control = (
         <MoveButton
+          disabled={!catalog.loaded || saving || switchBusy}
           onClick={(e) => {
             // Picks the row and does what its primary would, in one press.
             e.stopPropagation();
             pick(id);
-            void start(rowMove, id);
+            start(rowMove, id);
           }}
         >
           {rowMoveWord(rowMove)}
@@ -969,9 +975,12 @@ export function AgentStep() {
       title={<span className="block min-h-[2.16em]">{title}</span>}
       video="tasks"
       keys={[KEYS.pick[0], { key: "⏎", label: move.key }, KEYS.pick[2]]}
-      onEnter={primaryDisabled ? null : () => void start(move)}
+      onEnter={primaryDisabled ? null : () => start(move)}
     >
-      <Rows role="radiogroup" label="Coding agents" scroll className="gap-0">
+      <Rows role="radiogroup" label="Coding agents" scroll className="gap-0 [&>*]:shrink-0">
+        {/* Before the opening: the first label's room, empty, so the rows
+            do not drop when it arrives. */}
+        {!arrival && <div aria-hidden className="h-6" />}
         {readyGroup.length > 0 && (
           <div aria-hidden className={`flex h-6 items-center px-3.5 ${GROUP_LABEL}`}>
             <span className="flex-1">Ready</span>
@@ -985,6 +994,11 @@ export function AgentStep() {
           </div>
         )}
         {restGroup.map(rowFor)}
+        {/* THE LIST'S HEIGHT IS FIXED from the first paint: six rows plus
+            both labels' room (24 + 8 + 24 px). A label not drawn (before the
+            opening, or an empty group) leaves its room here, at the end, so
+            nothing below moves when the answers land or the rows regroup. */}
+        {labelRoom < LABELS_PX && <div aria-hidden style={{ height: LABELS_PX - labelRoom }} />}
       </Rows>
       {/* The picked row's one line, only when it says what the rows do not;
           its one line of height is always held, so the buttons never move. */}
@@ -996,7 +1010,7 @@ export function AgentStep() {
         {lineBody}
       </p>
       <Actions>
-        <PrimaryButton onClick={() => void start(move)} disabled={primaryDisabled}>
+        <PrimaryButton onClick={() => start(move)} disabled={primaryDisabled}>
           {move.label}
         </PrimaryButton>
         {move.kind !== "recheck" && (
@@ -1004,6 +1018,7 @@ export function AgentStep() {
             <SteadyLabel current={checkingAll ? "Checking…" : "Check again"} all={["Check again", "Checking…"]} />
           </TextLink>
         )}
+        {move.kind !== "continue" && <TextLink onClick={next}>Not now</TextLink>}
         {copyCmd && (
           <TextLink onClick={() => copy(copyCmd)}>{copied === copyCmd ? "Copied" : "Copy command"}</TextLink>
         )}
