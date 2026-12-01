@@ -197,6 +197,8 @@ async function mountRail(o: {
   otherPlaces?: readonly RailPlace[];
   /** The three-slot flag (ClaudeRail `sectionCap`); OFF unless said. */
   sectionCap?: boolean;
+  /** Beside a workspace's right panel (ClaudeRail `panel`): open or closed. */
+  panel?: { open: boolean };
 }) {
   publishRailExtras({ enabled: o.extras ?? false });
   const rows = o.chats ?? [];
@@ -212,6 +214,18 @@ async function mountRail(o: {
           {...(o.onSelectNode ? { onSelectNode: o.onSelectNode } : {})}
           {...(o.otherPlaces ? { otherPlaces: o.otherPlaces } : {})}
           {...(o.sectionCap ? { sectionCap: true } : {})}
+          {...(o.panel
+            ? {
+                panel: {
+                  open: o.panel.open,
+                  shows: { kind: "none" as const },
+                  openChat: () => false,
+                  openBots: () => {},
+                  openMode: () => {},
+                  openHome: () => {},
+                },
+              }
+            : {})}
           newTask={{ target: DIR, waiting: null, on: null }}
           activeSessionId={o.activeSessionId ?? null}
           onOpen={() => {}}
@@ -291,6 +305,15 @@ describe("ClaudeRail beside the pane", () => {
     expect(byLabel(r, "Bots").length).toBe(1);
     expect(r.root.findAll((n) => n.props?.className === "sidebar-rail-items")[0]!.findAll((n) => n.props?.["aria-label"] === "Bots").length).toBe(0);
     setLauncherAvailableForTests(null);
+  });
+
+  test("beside a workspace's panel the Tasks door stands only while the panel is closed (WS-49)", async () => {
+    setBotsAvailableForTests(true);
+    const closed = await mountRail({ paneOpen: false, panel: { open: false } });
+    expect(navOrder(closed)).toEqual(["Bots", "Tasks", "New task"]);
+    const open = await mountRail({ paneOpen: false, panel: { open: true } });
+    expect(navOrder(open)).toEqual(["Bots", "New task"]);
+    expect(byLabel(open, "Tasks").length).toBe(0);
   });
 
   test("pane open, favourites off: no glyph, no seam, the nav doors keep it standing, registered", async () => {

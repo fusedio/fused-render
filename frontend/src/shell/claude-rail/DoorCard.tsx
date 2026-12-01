@@ -320,7 +320,7 @@ export function DoorCard({
   // off the rail leaves nothing to stand by).
   const doorNow = (): HTMLElement | null => {
     const d = store.doorOf(rail);
-    return d && d.isConnected ? d : null;
+    return d && d.isConnected !== false ? d : null;
   };
   const door = doorNow();
   // A HELD card whose door is not drawn keeps the box it last stood in: on

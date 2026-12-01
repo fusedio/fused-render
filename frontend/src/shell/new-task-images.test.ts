@@ -437,14 +437,18 @@ describe("the chat handoff's attachments", () => {
     // "+ New task", a calendar slot, an Edit: all reach `openForm` without a
     // seed, so they get `NO_HOP`. A reopened draft says it in its own words.
     expect(SCHEDULED).toContain('const NO_HOP: ChatHop = { key: "", from: "" };');
-    expect(SCHEDULED).toContain('openForm("blank", null)');
-    expect(SCHEDULED).toContain("onCreateAt={(t) => openForm(t, null)}");
+    // They travel as openings (`askForm` → `runOpen`, the host's form in a
+    // workspace tab, SPEC §56 WS-49), and `runOpen` spends a "new" with no
+    // `from` as `NO_HOP`.
+    expect(SCHEDULED).toContain('askForm({ kind: "new", at: null })');
+    expect(SCHEDULED).toContain('onCreateAt={(t) => askForm({ kind: "new", at: t.getTime() })}');
+    expect(SCHEDULED).toContain("open.from ? { key: \"\", from: open.from } : NO_HOP,");
     expect(SCHEDULED).toContain("openForm(null, template ?? entry);");
     // The draft reopen path says it in the same words, through the same door:
     // it names `NO_HOP` outright rather than setting the state by hand.
-    const draft = SCHEDULED.slice(SCHEDULED.indexOf("const openDraft ="));
-    expect(draft.slice(0, draft.indexOf("};"))).toContain(
-      "openForm(null, null, NO_HOP, { id: task.draft_id, form: task.form ?? null });");
+    const draft = SCHEDULED.slice(SCHEDULED.indexOf('case "draft":'));
+    expect(draft.slice(0, draft.indexOf("return;"))).toContain(
+      "openForm(null, null, NO_HOP, { id: open.id, form: open.form });");
     // …and the ONLY opening that seeds one is the deep link.
     expect(SCHEDULED.match(/setHop\(seed\)/g) ?? []).toHaveLength(1);
     expect(SCHEDULED).toContain("openForm(lead, null, hopTo);");
