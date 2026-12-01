@@ -436,9 +436,8 @@ html.ws-host .claude-rail-peek :is(.claude-rail-peek-head, .task-head) :is(input
 }
 
 /* A NEW TAB'S PAGE (shell/workspace/NewTab, WS-44): one column, the search
-   box near the top; under it, with the box empty, the quick links, the
-   sections by kind and a line of key hints — while a query is typed, the
-   open tabs and the search's results. The page scrolls, not the results. */
+   box at the top; under it, with the box empty, the sections by kind —
+   while a query is typed, the open tabs and the search's results. The page scrolls, not the results. */
 .ws-newtab {
   flex: 1 1 auto;
   min-height: 0;
@@ -454,7 +453,9 @@ html.ws-host .claude-rail-peek :is(.claude-rail-peek-head, .task-head) :is(input
   width: 100%;
   max-width: 640px;
   box-sizing: border-box;
-  padding: 12vh 16px 32px;
+  /* Home's top padding (.home-inner; owner, 2026-11-30: 12vh was "too much
+     space on top"). */
+  padding: 40px 16px 32px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -556,54 +557,9 @@ html.ws-host .claude-rail-peek :is(.claude-rail-peek-head, .task-head) :is(input
   flex: 0 0 auto;
   margin-left: auto;
 }
-.ws-newtab-claude {
-  flex: 0 0 auto;
-  display: inline-flex;
-  width: 14px;
-  height: 14px;
-  align-items: center;
-  justify-content: center;
-  /* The New task card's Claude mark (new-task.css). */
-  color: var(--nt-mark);
-  font-size: 14px;
-}
 
-/* THE EMPTY BOX'S PAGE (WS-44): the quick links in one row under the box
-   (wrapping on a narrow tab, never scrolling sideways), the sections by kind,
-   the key hints. One row height and one type scale with the rows above. */
-.ws-newtab-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 4px;
-  min-width: 0;
-}
-.ws-newtab-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  max-width: 100%;
-  box-sizing: border-box;
-  padding: 6px 10px 6px 8px;
-  border: none;
-  border-radius: 7px;
-  background: none;
-  color: var(--fg);
-  font: inherit;
-  font-size: 13px;
-  text-decoration: none;
-  cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease-out);
-}
-.ws-newtab-link:hover {
-  background: rgba(var(--tint), 0.06);
-}
-.ws-newtab-link-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+/* THE EMPTY BOX'S PAGE (WS-44): the sections by kind. One row height and
+   one type scale throughout. */
 .ws-newtab-item:focus-visible {
   outline: 1px solid rgba(var(--tint), 0.24);
   outline-offset: -1px;
@@ -619,33 +575,48 @@ html.ws-host .claude-rail-peek :is(.claude-rail-peek-head, .task-head) :is(input
   justify-content: center;
   color: var(--fg-muted);
 }
-.ws-newtab-ico .ws-newtab-claude {
-  color: var(--nt-mark);
+/* A row's height was its place pill's: a row with none (the "+" and "See
+   more" rows, a favourite that names no place) keeps the same 34px, so a
+   section is one rhythm. */
+.ws-newtab-item {
+  min-height: 34px;
+}
+/* A section's "+" row (the sidebar's .current-app-new): the door reads as
+   quietly as the heading above it, and wakes on hover and the keys. */
+.ws-newtab-add {
+  color: var(--fg-muted);
+}
+.ws-newtab-add:hover,
+.ws-newtab-add:focus-visible {
+  color: var(--fg);
+}
+.ws-newtab-add .ws-newtab-ico {
+  color: inherit;
+}
+.ws-newtab-plus {
+  font-size: 15px;
+  line-height: 1;
+}
+/* "See more", the section's last row: set under the names (the icon slot and
+   its gap), muted like the heading. */
+.ws-newtab-more {
+  padding-left: 32px;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.ws-newtab-more:hover,
+.ws-newtab-more:focus-visible {
+  color: var(--fg);
+}
+/* A project with no icon: the sidebar row's star, at the sidebar's size. */
+.ws-newtab-star {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
 }
 .ws-newtab-emoji {
   font-size: 13px;
   line-height: 1;
-}
-.ws-newtab-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 0 0 4px;
-}
-.ws-newtab-head .ws-newtab-heading {
-  margin: 0;
-}
-/* The kind's own page: as quiet as the header it sits in. */
-.ws-newtab-all {
-  padding: 0 8px;
-  border-radius: 5px;
-  color: var(--fg-muted);
-  font-size: 11.5px;
-  text-decoration: none;
-}
-.ws-newtab-all:hover {
-  color: var(--fg);
 }
 /* WHERE IT LIVES: a pill at the row's right end (the sidebar's canvas tag,
    .canvas-row-env), not run on after the name — a path beside a name read
@@ -677,21 +648,4 @@ html.ws-host .claude-rail-peek :is(.claude-rail-peek-head, .task-head) :is(input
 }
 .ws-newtab-place + .ws-newtab-time {
   margin-left: 0;
-}
-.ws-newtab-keys {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  margin: 4px 0 0;
-  padding: 0 8px;
-  color: var(--fg-muted);
-  font-size: 11.5px;
-}
-.ws-newtab-keys kbd {
-  font: inherit;
-  margin-right: 2px;
-  padding: 0 4px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--bg-alt);
 }
