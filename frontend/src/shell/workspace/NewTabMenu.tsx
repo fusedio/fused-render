@@ -3,8 +3,11 @@
 // canvases, projects, favourites, and recent files"): a menu under the +, not
 // a page in a tab. Four kinds, in the order he named them, each a row with a
 // submenu behind it — the kind's "+" row where it has one (New canvas, New
-// app), then every row it has (newtab-lib `newTabMenu`). A pick opens in a
-// NEW TAB by the host's open rules (a page already in a tab is switched to).
+// app), then every row it has (newtab-lib `newTabMenu`). Around them, the
+// pages the sidebar names (same day: "add home page, AI models page,
+// community page, settings page"): Home, AI Models and Community above,
+// Settings at the foot, each a plain row. A pick opens in a NEW TAB by the
+// host's open rules (a page already in a tab — Home always — is switched to).
 //
 // The host's document draws it, over the tabs' frames, and it OUTLIVES ITS
 // LISTS: the frames record the files they open and the sidebar's rows stamp
@@ -27,9 +30,17 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@platform/shadcn/ui/dropdown-menu";
+import { tabHref } from "@apps/ai_models/routes";
 import { hydrateRecents } from "@apps/explorer/lib/recents";
 import { TabIcon } from "./TabStrip";
-import { newTabMenu, type NewTabMenuKind, type NewTabRow, type NewTabSectionId } from "./newtab-lib";
+import {
+  newTabMenu,
+  newTabMenuPages,
+  type NewTabMenuKind,
+  type NewTabMenuPage,
+  type NewTabRow,
+  type NewTabSectionId,
+} from "./newtab-lib";
 import { RowIcon, stampDeskOpen, useNewTabInput } from "./newtab-rows";
 
 const LUCIDE = { size: 14, strokeWidth: 2, "aria-hidden": true, className: "ws-tab-icon" } as const;
@@ -41,6 +52,9 @@ const KIND_GLYPH: Record<NewTabSectionId, ReactNode> = {
   favourites: <Star {...LUCIDE} />,
   recent: <Clock {...LUCIDE} />,
 };
+
+// The sidebar's own AI Models door (GlobalSidebar `AI_MODELS_HOME`).
+const PAGES = newTabMenuPages(tabHref("playground", ""));
 
 const POPUP = "ws-newmenu w-auto";
 const ITEM = "ws-newmenu-item";
@@ -106,6 +120,22 @@ export default function NewTabMenu({
     </>
   );
 
+  const pageRow = (p: NewTabMenuPage) => (
+    <DropdownMenuItem
+      key={p.key}
+      className={ITEM}
+      onClick={() => {
+        picked.current = true;
+        onOpenPage(p.href);
+      }}
+    >
+      <span className="ws-newtab-ico" aria-hidden="true">
+        <TabIcon tab={{ kind: p.kind, icon: null, home: false }} />
+      </span>
+      <span className="ws-newmenu-name">{p.title}</span>
+    </DropdownMenuItem>
+  );
+
   return (
     <DropdownMenu open={open} onOpenChange={(next) => onOpenChange(next)}>
       <DropdownMenuTrigger
@@ -133,6 +163,8 @@ export default function NewTabMenu({
         // pull the keyboard to the + over the new tab or the modal).
         finalFocus={() => (picked.current ? false : (returnFocus?.() ?? true))}
       >
+        {PAGES.head.map(pageRow)}
+        <DropdownMenuSeparator className="ws-newmenu-sep" />
         {kinds.map((k) =>
           // Nothing behind it: the row keeps its place, dimmed.
           !k.add && k.rows.length === 0 ? (
@@ -175,6 +207,8 @@ export default function NewTabMenu({
             </DropdownMenuSub>
           ),
         )}
+        <DropdownMenuSeparator className="ws-newmenu-sep" />
+        {PAGES.foot.map(pageRow)}
       </DropdownMenuContent>
     </DropdownMenu>
   );

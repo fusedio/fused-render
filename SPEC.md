@@ -13762,15 +13762,18 @@ nothing here exists and nothing changes.
   only, "New tab (⌘T)"); while the strip overflows it stays at the bar's
   right end beside the ›, never scrolled away. A click, or ⌘T with the
   keyboard anywhere in the window (the host or any of its frames), opens a
-  MENU under the + (owner, 2026-12-01; D1524), not a tab: Canvases (only
-  where the Canvases section is on), Projects, Favourites, Recent files, in
-  that order, each an icon, its name and a ›, with a submenu behind it. A
+  MENU under the + (owner, 2026-12-01; D1524), not a tab. Top to bottom:
+  Home, AI Models and Community (plain rows, the sidebar's own doors and
+  icons); a hairline; Canvases (only where the Canvases section is on),
+  Projects, Favourites, Recent files, each an icon, its name and a ›, with
+  a submenu behind it; a hairline; Settings (the Preferences page). A
   submenu is the kind's "+" row where it has one (Canvases: "New canvas",
   the Canvases page; Projects: "New app", the sidebar's composer in the
   window's modal), a hairline, then every row of the kind in the page's
   order below — icon, name, its place as a pill — uncapped, scrolling past
   420px. A kind with nothing behind it keeps its place, dimmed. A pick opens
-  in a NEW TAB by the open rules (a page already in a tab is switched to);
+  in a NEW TAB by the open rules (a page already in a tab is switched to,
+  so Home is always the Home tab);
   a project or canvas is stamped opened and a favourite is armed, as the
   sidebar's rows do. Every opening reads the recents and the desk again. The
   menu is the app's menu surface with the menu keys (arrows, → into a

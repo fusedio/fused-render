@@ -228,6 +228,30 @@ export function newTabMenu(input: NewTabInput): NewTabMenuKind[] {
     .map((id) => ({ id, title: KIND_TITLE[id], add: KIND_ADD[id], rows: rows[id] }));
 }
 
+/** A page the + menu names outright: one row, no submenu. */
+export interface NewTabMenuPage {
+  key: string;
+  title: string;
+  href: string;
+  kind: TabKind;
+}
+
+/** THE MENU'S PAGES (owner, 2026-12-01: "let's add home page, AI models
+ *  page, community page, settings page in the dropdown"), where the sidebar
+ *  has them: Home, AI Models and Community above the kinds, Settings at the
+ *  foot. `aiModelsHref` is the sidebar's own AI Models door (its route
+ *  module is not this file's to import). */
+export function newTabMenuPages(aiModelsHref: string): { head: NewTabMenuPage[]; foot: NewTabMenuPage[] } {
+  return {
+    head: [
+      { key: "page:home", title: "Home", href: "/home", kind: "home" },
+      { key: "page:models", title: "AI Models", href: aiModelsHref, kind: "models" },
+      { key: "page:community", title: "Community", href: "/marketplace", kind: "community" },
+    ],
+    foot: [{ key: "page:settings", title: "Settings", href: "/preferences", kind: "settings" }],
+  };
+}
+
 /** The page's sections, in their fixed order, each holding at most
  *  NEW_TAB_SECTION_MAX rows. Projects is always drawn, and Canvases wherever
  *  the feature is on — each is headed by its "+" row, the door an empty kind
