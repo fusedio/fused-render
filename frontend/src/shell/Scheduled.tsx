@@ -1371,6 +1371,11 @@ export default function Scheduled({
   useEffect(() => {
     if (dialog) runOpen(dialog.open);
   }, []);
+  // …and a schedule that cannot be read leaves it no form to draw (the form
+  // needs its permission modes): the dialog goes rather than stand unseen.
+  useEffect(() => {
+    if (dialog && loadError) dialog.onClosed();
+  }, [loadError]);
 
   // Three feeds, one poll, INDEPENDENT failures — each is allowed to fail
   // without taking the others down, because each answers a different question

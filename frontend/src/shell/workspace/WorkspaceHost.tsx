@@ -452,8 +452,9 @@ export default function WorkspaceHost({
     // …AND ONE THAT LANDED ON THE TASKS PAGE from another page that way: the
     // Tasks page is a tab of its own (WS-49), so this tab goes back where it
     // stood and the page opens by the open rules — the Tasks tab, or a new
-    // one, carrying the address the tab landed on.
-    if (loc && isTasksUrl(loc) && !isTasksUrl(t.url) && id !== homeId()) {
+    // one, carrying the address the tab landed on. Not on a traversal: Back
+    // to where a tab was the Tasks page is the reader's own history.
+    if (loc && !traversed && isTasksUrl(loc) && !isTasksUrl(t.url) && id !== homeId()) {
       const urls = st.order.map((x) => st.tabs.get(x)?.url ?? HOME_URL);
       yieldTab(id, loc, landingReturn(urls, st.order.indexOf(id)), null);
       live.current.open(loc);
