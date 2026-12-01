@@ -136,6 +136,9 @@ export interface ComposerControls {
   ready?: boolean;
 }
 
+/** Row width below which the composer is in the side pane. */
+const SIDE_PANE_MAX = 480;
+
 // ---- the fitting ladder ----------------------------------------------------
 
 /** Stamp one candidate onto the row and refit its pills, so the next
@@ -153,6 +156,10 @@ function applyFit(row: HTMLElement, fit: RowFit): void {
   row.classList.toggle("is-lean", flags.lean);
   row.classList.toggle("is-bare", flags.bare);
   row.classList.toggle("is-stack", flags.stack);
+  // A genuinely narrow pane (the ~420px side pane): the background chip drops
+  // its word and reads "● 4". Width-keyed, NOT a ladder rung — at normal
+  // widths the word stays however full the pills make the row.
+  row.classList.toggle("is-side", row.clientWidth > 0 && row.clientWidth < SIDE_PANE_MAX);
   for (const select of Array.from(
     row.querySelectorAll<HTMLSelectElement>("select.c-perm-sel"),
   )) {
@@ -2949,22 +2956,19 @@ export function ComposerCard({
                     : {})}
             />
           )}
-          {/* RIGHT AFTER THE PICKERS AND BEFORE THE SPACER: the three pills say
-              what the next turn will be made with, and this says how much room
-              is left to make it in — one group, read left to right. It draws
-              nothing at all when the conversation has no reading yet, so the
-              landing composer and a brand-new chat are untouched. It is the
-              FIRST seat the ladder drops (`.is-slim`): the number is one hover
-              away in the pills' own tooltip world, and a row that wraps to keep
-              a ring is the wrong trade. */}
+          <span className="c-spacer" />
+          {/* RIGHT SIDE, before the camera and the draft's own group: what is
+              running in the background, then how much room is left to make the
+              next turn in (the ring). The ring draws nothing until the
+              conversation has a reading, and its "N% left" label only once it
+              is warn/high; it is the first seat the ladder drops (`.is-slim`). */}
+          {tasksChip}
           <ContextMeter
             usage={ctxUsage}
             model={ctxModel}
             runId={runId ?? null}
             sessionId={sessionId || null}
           />
-          {tasksChip}
-          <span className="c-spacer" />
           {camera}
           {/* THE PAPERCLIP, first of the draft's own group (attach, schedule,
               send) — what goes in the message, then how it leaves. Off when

@@ -208,7 +208,7 @@ export function ContextMeter({ usage, model, runId, sessionId, fetchBreakdown }:
           render={
             <button
               type="button"
-              className={level ? `c-ctxmeter has-label ${level}` : "c-ctxmeter has-label"}
+              className={level ? `c-ctxmeter has-label ${level}` : "c-ctxmeter"}
               data-hint={`${hint}\n${CLICK_HINT}`}
               aria-label={hint}
             >
@@ -241,7 +241,9 @@ export function ContextMeter({ usage, model, runId, sessionId, fetchBreakdown }:
                   />
                 ) : null}
               </svg>
-              <span className="c-ctxmeter-label">{Math.max(0, 100 - Math.round(pct))}% left</span>
+              {level ? (
+                <span className="c-ctxmeter-label">{Math.max(0, 100 - Math.round(pct))}% left</span>
+              ) : null}
             </button>
           }
         />

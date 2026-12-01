@@ -17,7 +17,7 @@
 //
 // The words are `protocol/tasks.ts`'s; this file only lays them out. The
 // open/closed bit is the host's (`ClaudeChat`), because `/tasks` toggles it.
-import { Bot, ChevronRight, CircleDot, GitBranch, Radio, Square, Terminal } from "lucide-react";
+import { Bot, CircleDot, GitBranch, Radio, Square, Terminal } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { cn } from "@platform/lib/utils";
@@ -30,7 +30,6 @@ import {
   isActive,
   isLive,
   kindLabel,
-  RUNNING_LEAD,
   sortTasks,
   tasksHeadline,
 } from "../protocol/tasks";
@@ -281,32 +280,11 @@ export function TasksPanel({ tasks, runId, sessionId = null, open, onToggle, par
   if (!open) return null;
   const rows = sortTasks(tasks).filter((t) => isActive(t.status));
   const stoppable = runId ? rows.filter((t) => isLive(t.status)) : [];
-  const headElapsed = headline.one ? elapsedLabel(headline.one, nowMs) : "";
-  const lead = headline.mono ? RUNNING_LEAD : "";
 
   return (
     <section className={cn("chat-tasks", open && "is-open")} aria-label="Agents & shells">
       <div className="chat-tasks-bar">
-        <button type="button" className="chat-tasks-head" aria-expanded={open} onClick={onToggle}>
-          <ChevronRight className="chat-tasks-chev" size={14} aria-hidden="true" />
-          {headline.title ? (
-            <>
-              {headline.allShells ? <Terminal className="chat-tasks-ico" size={14} aria-hidden="true" /> : <Bot className="chat-tasks-ico" size={14} aria-hidden="true" />}
-              <span className="chat-tasks-headline">
-                {lead ? (
-                  <>
-                    {lead}
-                    <code className="chat-tasks-cmd">{headline.title.slice(RUNNING_LEAD.length)}</code>
-                  </>
-                ) : (
-                  headline.title
-                )}
-              </span>
-              {headline.detail ? <span className="chat-tasks-detail">{headline.detail}</span> : null}
-              {headElapsed ? <span className="chat-tasks-elapsed">{headElapsed}</span> : null}
-            </>
-          ) : null}
-        </button>
+        <div className="chat-tasks-head">Running in background</div>
         {stoppable.length ? (
           <button
             type="button"
@@ -416,13 +394,13 @@ export function TasksPanel({ tasks, runId, sessionId = null, open, onToggle, par
 
 export default TasksPanel;
 
-/** The composer-row chip: how many tasks run in the background, their names in
+/** The composer-row chip, "● 4 in background": how many tasks run, their names in
  *  the tooltip, a press opens/closes the list (TasksPanel) above the composer. */
 export function TasksChip({ tasks, open, onToggle }: { tasks: readonly TaskRecord[]; open: boolean; onToggle: () => void }) {
   const active = tasks.filter((t) => isActive(t.status));
   if (!active.length) return null;
   const names = active.map((t) => t.description || kindLabel(t.kind)).join("\n");
-  const label = `${active.length} running in background`;
+  const label = `${active.length} in background`;
   return (
     <button
       type="button"
@@ -433,8 +411,9 @@ export function TasksChip({ tasks, open, onToggle }: { tasks: readonly TaskRecor
       aria-expanded={open}
       onClick={onToggle}
     >
+      <span className="c-taskschip-dot" aria-hidden="true" />
       <span className="c-taskschip-count">{active.length}</span>
-      <span className="c-taskschip-word">running in background</span>
+      <span className="c-taskschip-word">in background</span>
     </button>
   );
 }
