@@ -18,6 +18,7 @@
 // The words are `protocol/tasks.ts`'s; this file only lays them out. The
 // open/closed bit is the host's (`ClaudeChat`), because `/tasks` toggles it.
 import { Bot, CircleDot, GitBranch, Radio, Square, Terminal } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@platform/shadcn/ui/popover";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { cn } from "@platform/lib/utils";
@@ -394,26 +395,52 @@ export function TasksPanel({ tasks, runId, sessionId = null, open, onToggle, par
 
 export default TasksPanel;
 
-/** The composer-row chip, "● 4 in background": how many tasks run, their names in
- *  the tooltip, a press opens/closes the list (TasksPanel) above the composer. */
-export function TasksChip({ tasks, open, onToggle }: { tasks: readonly TaskRecord[]; open: boolean; onToggle: () => void }) {
+/** The composer-row chip, "\u25cf 4 in background": how many tasks run, their
+ *  names in the tooltip. A press opens the task list as a popover anchored to
+ *  the chip (portaled, so no ancestor's overflow clips it and the layout never
+ *  moves); Escape and an outside press close it. */
+export function TasksChip({
+  tasks,
+  open,
+  onToggle,
+  panel,
+}: {
+  tasks: readonly TaskRecord[];
+  open: boolean;
+  onToggle: () => void;
+  panel?: Omit<TasksPanelProps, "tasks" | "open" | "onToggle" | "runId"> & { runId?: string | null };
+}) {
   const active = tasks.filter((t) => isActive(t.status));
   if (!active.length) return null;
   const names = active.map((t) => t.description || kindLabel(t.kind)).join("\n");
   const label = `${active.length} in background`;
   return (
-    <button
-      type="button"
-      className="c-taskschip"
-      data-hint={names}
-      title={names}
-      aria-label={`${label}: ${names.replace(/\n/g, ", ")}`}
-      aria-expanded={open}
-      onClick={onToggle}
-    >
-      <span className="c-taskschip-dot" aria-hidden="true" />
-      <span className="c-taskschip-count">{active.length}</span>
-      <span className="c-taskschip-word">in background</span>
-    </button>
+    <Popover open={open} onOpenChange={(next) => { if (next !== open) onToggle(); }}>
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            className="c-taskschip"
+            data-hint={names}
+            title={names}
+            aria-label={`${label}: ${names.replace(/\n/g, ", ")}`}
+            aria-expanded={open}
+          >
+            <span className="c-taskschip-dot" aria-hidden="true" />
+            <span className="c-taskschip-count">{active.length}</span>
+            <span className="c-taskschip-word">in background</span>
+          </button>
+        }
+      />
+      <PopoverContent
+        side="top"
+        align="end"
+        sideOffset={6}
+        aria-label="Running in background"
+        className="c-overlay c-tasks-pop w-auto min-w-0 flex-col gap-0 rounded-[12px] bg-[var(--c-bg)] p-0 text-[var(--c-fg)] shadow-none ring-0"
+      >
+        <TasksPanel runId={null} {...panel} tasks={tasks} open={open} onToggle={onToggle} />
+      </PopoverContent>
+    </Popover>
   );
 }

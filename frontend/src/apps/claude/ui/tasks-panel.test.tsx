@@ -23,7 +23,7 @@ installDomShim();
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 
-const { TasksPanel, useTasksOpen, tasksPanelScope } = await import("./TasksPanel");
+const { TasksChip, TasksPanel, useTasksOpen, tasksPanelScope } = await import("./TasksPanel");
 const { ToolChip } = await import("./ToolChip");
 const { SegmentView } = await import("./SegmentView");
 const { TasksContext } = await import("./tasksContext");
@@ -89,25 +89,35 @@ describe("TasksPanel", () => {
     expect(r.toJSON()).toBeNull();
   });
 
-  test("collapsed headline never mentions failures", () => {
-    const tasks = [rec({ id: "a", kind: "agent" }), rec({ id: "f", kind: "agent", status: "failed" })];
-    const r = mount(<TasksPanel tasks={tasks} runId="r1" open={false} onToggle={() => {}} />);
-    expect(text(byClass(r.root, "chat-tasks-headline")[0]!)).toBe("Running · Subagent");
+  test("TasksChip: count + word, task names in the title, a press opens the list", () => {
+    let open = false;
+    let toggles = 0;
+    const tasks = [...TASKS, rec({ id: "f", kind: "agent", description: "broke", status: "failed" })];
+    const view = (o: boolean) => (
+      <>
+        <TasksChip tasks={tasks} open={o} onToggle={() => { toggles++; open = !o; }} />
+        <TasksPanel tasks={tasks} runId="r1" open={o} onToggle={() => {}} now={() => 70_000} />
+      </>
+    );
+    const r = mount(view(false));
+    const chip = byClass(r.root, "c-taskschip")[0]!;
+    expect(text(byClass(r.root, "c-taskschip-count")[0]!)).toBe("2");
+    expect(text(byClass(r.root, "c-taskschip-word")[0]!)).toBe("in background");
+    expect(byClass(r.root, "c-taskschip-dot").length).toBe(1);
+    expect(chip.props.title).toBe("Explore the repo\ntail logs");
+    expect(chip.props["aria-expanded"]).toBe(false);
+    expect(byClass(r.root, "chat-tasks").length).toBe(0);
+    act(() => chip.props.onClick());
+    expect(toggles).toBe(1);
+    act(() => r.update(view(open)));
+    expect(byClass(r.root, "c-taskschip")[0]!.props["aria-expanded"]).toBe(true);
+    expect(text(byClass(r.root, "chat-tasks-head")[0]!)).toBe("Running in background");
+    expect(byClass(r.root, "chat-task").length).toBe(2);
   });
 
-  test("collapsed: one line with the headline, no rows", () => {
-    let toggles = 0;
-    const r = mount(<TasksPanel tasks={TASKS} runId="r1" open={false} onToggle={() => toggles++} />);
-    const root = r.root;
-    expect(byClass(root, "chat-tasks").length).toBe(1);
-    expect(text(byClass(root, "chat-tasks-headline")[0]!)).toBe("2 running in background");
-    expect(text(byClass(root, "chat-tasks-detail")[0]!)).toBe("tail logs: line 3");
-    expect(byClass(root, "chat-tasks-title").length).toBe(0);
-    expect(byClass(root, "chat-task").length).toBe(0);
-    const head = byClass(root, "chat-tasks-head")[0]!;
-    expect(head.props["aria-expanded"]).toBe(false);
-    act(() => head.props.onClick());
-    expect(toggles).toBe(1);
+  test("TasksChip: nothing with no active tasks", () => {
+    const r = mount(<TasksChip tasks={[rec({ id: "d", status: "completed" })]} open={false} onToggle={() => {}} />);
+    expect(r.toJSON()).toBeNull();
   });
 
   test("open: only running rows, live first; no usage meta, no status pill, no Output button", () => {
@@ -713,7 +723,7 @@ describe("Stop all", () => {
     const stopped: string[] = [];
     let toggles = 0;
     const r = mount(
-      <TasksPanel tasks={two} runId="r1" open={false} onToggle={() => toggles++} stopTask={async (_r, id) => (stopped.push(id), {} as never)} />,
+      <TasksPanel tasks={two} runId="r1" open onToggle={() => toggles++} stopTask={async (_r, id) => (stopped.push(id), {} as never)} />,
     );
     expect(btn(r).length).toBe(1);
     await act(async () => {
@@ -727,11 +737,10 @@ describe("Stop all", () => {
     expect(btn(mount(<TasksPanel tasks={paused} runId="r1" open={false} onToggle={() => {}} />)).length).toBe(0);
     expect(btn(mount(<TasksPanel tasks={two} runId={null} open={false} onToggle={() => {}} />)).length).toBe(0);
   });
-  test("one task: the line carries its live elapsed", () => {
+  test("one task: its row carries the live elapsed", () => {
     const one = [rec({ id: "s1", kind: "shell", description: "cd /x && make", started_at: 10 })];
-    const r = mount(<TasksPanel tasks={one} runId="r1" open={false} onToggle={() => {}} now={() => 75_000} />);
-    expect(text(byClass(r.root, "chat-tasks-elapsed")[0]!)).toBe("1m 5s");
-    expect(text(byClass(r.root, "chat-tasks-headline")[0]!)).toBe("Running · make");
+    const r = mount(<TasksPanel tasks={one} runId="r1" open onToggle={() => {}} now={() => 75_000} />);
+    expect(text(byClass(r.root, "chat-task")[0]!)).toContain("1m 5s");
   });
 });
 

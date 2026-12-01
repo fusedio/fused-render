@@ -80,9 +80,24 @@ test("the ring turns yellow at 75% and red at 90%", () => {
     ).root.findByType("button").props.className as string;
   // Haiku 4.5 compacts at 197k: 71% dim, 76% yellow, 89% yellow, 94% red.
   expect(cls(140_000)).toBe("c-ctxmeter");
-  expect(cls(150_000)).toBe("c-ctxmeter is-warn");
-  expect(cls(175_000)).toBe("c-ctxmeter is-warn");
-  expect(cls(185_000)).toBe("c-ctxmeter is-high");
+  expect(cls(150_000)).toBe("c-ctxmeter has-label is-warn");
+  expect(cls(175_000)).toBe("c-ctxmeter has-label is-warn");
+  expect(cls(185_000)).toBe("c-ctxmeter has-label is-high");
+});
+
+test("the ring says \"N% left\" only once it is warn or high", () => {
+  const label = (tokens: number) =>
+    render(
+      <ContextMeter
+        usage={usage({ cache_read_input_tokens: tokens, model: "claude-haiku-4-5" })}
+        model="claude-haiku-4-5"
+      />,
+    ).root.findAllByProps({ className: "c-ctxmeter-label" });
+  expect(label(140_000)).toHaveLength(0);
+  const warn = label(150_000);
+  expect(warn).toHaveLength(1);
+  expect(warn[0]!.children.join("")).toBe("25% left");
+  expect(label(185_000)[0]!.children.join("")).toBe("7% left");
 });
 
 test("the arc is the percentage, drawn from twelve o'clock", () => {
@@ -127,7 +142,7 @@ test("an enforced compact window: arc over the model window, colour and tick by 
   expect(button.props["aria-label"]).toBe(
     "Context: 150k of 1M tokens (15%) · auto-compacts at 167k",
   );
-  expect(button.props.className).toBe("c-ctxmeter is-high");
+  expect(button.props.className).toBe("c-ctxmeter has-label is-high");
   const circumference = 2 * Math.PI * 7;
   expect(root.findByProps({ className: "c-ctxmeter-arc" }).props.strokeDasharray).toBe(
     `${(circumference * 0.15).toFixed(2)} ${circumference.toFixed(2)}`,
