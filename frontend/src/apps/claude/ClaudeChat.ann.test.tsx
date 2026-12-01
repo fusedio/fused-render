@@ -2011,7 +2011,7 @@ test("flag OFF: a mid-turn line carries the Ctrl+X hint on its bubble, no compos
   await typeInBox(rig.r, "since worktree is not in main");
   await pressEnterInBox(rig.r);
   await settle(40);
-  const isSendNow = (n: { findAllByType: (t: string) => unknown[] }) => n.findAllByType("kbd").length > 0;
+  const isSendNow = (n: { findAllByType: (t: any) => unknown[] }) => n.findAllByType("kbd").length > 0;
   const queuedHint = () =>
     byClass(rig.r, "c-queue-act").filter((n) => isSendNow(n));
   expect(queuedHint()).toHaveLength(1);
@@ -2067,7 +2067,7 @@ for (const flagOn of [false, true]) {
         preventDefault() {},
       });
     });
-  const isSendNow = (n: { findAllByType: (t: string) => unknown[] }) => n.findAllByType("kbd").length > 0;
+  const isSendNow = (n: { findAllByType: (t: any) => unknown[] }) => n.findAllByType("kbd").length > 0;
   const hints = (r: Chat) =>
     [...byClass(r, "c-queue-act"), ...byClass(r, "c-queue-note"), ...byClass(r, "turn-pending")]
       .map((n) => isSendNow(n) ? "send now" : String(n.props.children).replace(/,/g, ""))
