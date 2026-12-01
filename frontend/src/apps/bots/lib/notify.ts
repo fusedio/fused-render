@@ -1,6 +1,6 @@
 // Desktop notifications, the document.title prefix and tab-visibility bookkeeping (OpenBot chat.js).
 import type { Bot, BotEvent } from "./api";
-import { cur, eventsOf, getState, markSeen, needsYou, select, soundsOn, touch, unreadCount } from "../state/store";
+import { cur, eventsOf, getState, markSeen, markShown, needsYou, select, soundsOn, touch, unreadCount } from "../state/store";
 import { handoverAsk } from "./derive";
 import { botsMounted } from "./root";
 import { BOTS_TITLE_MARK, botHref, parseBotsPath } from "../routes";
@@ -123,7 +123,7 @@ export function installNotify(): () => void {
     shownTimer = window.setTimeout(() => {
       shownTimer = null;
       const b = cur();
-      if (b && shownBotIs(b.id)) markSeen(b.id, b.seq);
+      if (b && shownBotIs(b.id)) markShown(b);
     }, 0);
   };
   window.addEventListener(TAB_VISIBILITY_EVENT, onTabVis);

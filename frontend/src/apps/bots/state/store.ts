@@ -24,7 +24,7 @@ import { botsMounted } from "../lib/root";
 import { expertPulseRow, publishBots } from "@platform/lib/botsPulse";
 import { BOTS_OPEN_EVENT, BOTS_PREFIX, botHref, isBotsPath, parseBotsPath, searchSansTask } from "../routes";
 import { navigateUrl, replaceSearch } from "@platform/lib/router";
-import { isPageHidden, TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
+import { isPageHidden, isTabHidden, TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
 
 export { SLOW_MS, STALL_MS } from "../lib/api";
 
@@ -394,6 +394,19 @@ const selectListeners = new Set<(id: string | null) => void>();
 /** Called when the selection moves to another bot (before it moves): the composer drops its reply quote here. */
 export function onSelectChange(cb: (id: string | null) => void): () => void { selectListeners.add(cb); return () => { selectListeners.delete(cb); }; }
 
+/** The selected bot's "New" rule and read mark, held while the page is a workspace tab nobody is looking at (SPEC §56
+ *  WS-50): its first poll, or a selection made meanwhile, would place the rule and mark the bot read unseen — and a
+ *  first poll's rule is never placed again. Spent by `markShown` once the tab shows the bot. Only a hidden TAB holds
+ *  it: outside a workspace (a hidden window) the page behaves as it always did. */
+let markHeld = false;
+
+/** THE TAB SHOWS THE SELECTED BOT'S CHAT AGAIN (lib/notify, on the host's "shown"): its held "New" rule first, from
+ *  the read mark it had while unseen, then the bot marked read. */
+export function markShown(b: Bot): void {
+  if (markHeld && b.id === S.sel) { markHeld = false; setNewMark(b); }
+  markSeen(b.id, b.seq);
+}
+
 /** Put the selection on the URL (routes.ts: `/bots/<id>` IS the selection). The store outlives the route (module
  *  state), so a poll that lands after the reader navigated away must not write onto whatever page they are on now.
  *  `push` is a user gesture (a row click, the Dock): a history entry, so Back steps between bots, and it always lands
@@ -456,7 +469,11 @@ function applySel(id: string | null): void {
   relandOnPoll = false;  // a pick made before the first fresh poll (a click, Back) stands; the poll must not re-land over it
   if (id !== S.sel) { for (const cb of [...selectListeners]) cb(id); clearToast(); }  // a reply and a status toast belong to one bot
   commit({ sel: id, scrollThread: S.scrollThread + 1 });
-  const b = cur(); if (b) { setNewMark(b); markSeen(b.id, b.seq); }
+  // In a workspace tab nobody is looking at (SPEC §56 WS-50; the selected bot deleted meanwhile, the poll's
+  // replacement pick) the mark waits for the tab to be seen (`markShown`): marking read here cleared unread nobody saw.
+  const b = cur();
+  if (b && isTabHidden()) markHeld = true;
+  else if (b) { markHeld = false; setNewMark(b); markSeen(b.id, b.seq); }
   // A bot waiting for you in its browser opens Stage the moment you pick it.
   if (b && stageable(b)) requestStage(b.id);
   // An expert has no browser: a Stage left open for the previous bot closes rather than show it nothing.
@@ -677,7 +694,11 @@ export async function pollOnce(): Promise<void> {
       // quiet feed may have filled the rows before the page mounted.
       // …and only ON THE CHAT ROUTE: a remount at /bots/tasks or /bots/apps keeps `sel` with its chat off screen, and
       // marking it read there would clear a dot over news nobody saw (CodeRabbit on #2143).
-      if ((first || (pageFirstPoll && parseBotsPath(location.pathname).kind === "bot")) && S.sel && !isPageHidden()) { const c = cur(); if (c) { setNewMark(c); markSeen(c.id, c.seq); } }
+      // …and in a workspace tab nobody is looking at, held for the tab's showing (`markHeld`, SPEC §56 WS-50): this is
+      // the only poll that places it.
+      const firstMark = (first || (pageFirstPoll && parseBotsPath(location.pathname).kind === "bot")) && !!S.sel;
+      if (firstMark && !isPageHidden()) { const c = cur(); if (c) { markHeld = false; setNewMark(c); markSeen(c.id, c.seq); } }
+      else if (firstMark && isTabHidden()) markHeld = true;
       pageFirstPoll = false;
       // A remount landed on stale rows (startStore): a bot that started waiting, or got a reply, while you were on
       // another page is only known now. After the mark above, so a switch places its own "New" rule. Not while
@@ -794,6 +815,7 @@ export function startStore(): () => void {
   window.addEventListener(OPEN_EVENT, onOpenEvent);
   const urlBot = urlSel();
   pageFirstPoll = true;
+  markHeld = false;
   relandOnPoll = false;  // a flag left by a mount that unmounted before its first poll must not re-land this one (a deep link)
   if (urlBot && urlBot !== S.sel) commit({ sel: urlBot, scrollThread: S.scrollThread + 1 });
   // The bare door from another page (`/bots` itself — not /bots/tasks, apps or preferences, which select nothing):

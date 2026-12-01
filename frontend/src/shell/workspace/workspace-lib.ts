@@ -1023,6 +1023,44 @@ export function adoptLegacyRight(parsed: ParsedHost): ParsedHost {
   return { tabs, active: at, right: null };
 }
 
+/**
+ * A RESTORED STRIP HOLDS ONE TAB OF EACH OWN-TAB PAGE (WS-49, WS-50): a host
+ * URL naming two Tasks tabs or two Bots tabs (hand-made, an old strip) keeps
+ * one of each — the active one when it is one of them, else the first — and
+ * drops the rest. `kept` is each surviving tab's index in `parsed`, for the
+ * history entry's per-tab arrays (ids, titles, places). A strip with at most
+ * one of each comes back as it was (the same tabs, every index kept).
+ */
+export function oneOwnTabEach(parsed: ParsedHost): ParsedHost & { kept: number[] } {
+  const keepOf = new Map<OwnTabKind, number>();
+  parsed.tabs.forEach((u, i) => {
+    const kind = i === 0 ? null : ownTabKind(u);
+    if (!kind) return;
+    if (!keepOf.has(kind) || i === parsed.active) keepOf.set(kind, i);
+  });
+  const kept: number[] = [];
+  parsed.tabs.forEach((u, i) => {
+    const kind = i === 0 ? null : ownTabKind(u);
+    if (!kind || keepOf.get(kind) === i) kept.push(i);
+  });
+  if (kept.length === parsed.tabs.length) return { ...parsed, kept };
+  return { tabs: kept.map((i) => parsed.tabs[i]), active: Math.max(0, kept.indexOf(parsed.active)), right: parsed.right, kept };
+}
+
+/**
+ * A BACK/FORWARD INTO AN OLD ENTRY NAMING THE PANEL'S BOTS (`adoptLegacyRight`)
+ * whose Bots tab is a live one, standing on `live`: the page of Bots that tab
+ * must go to — the entry's own (`adopted`), by the open rules, when it names a
+ * bot or sub-page the tab is not on — else null: a bare `bots` keeps the bot
+ * the tab is on, and a Tasks entry keeps the live Tasks tab as it stands
+ * (D1552).
+ */
+export function legacyBotsDestination(live: string, adopted: string): string | null {
+  if (!isBotsUrl(adopted) || !isBotsUrl(live)) return null;
+  const plan = planOpen([HOME_URL, live], 0, adopted);
+  return plan.kind === "activate" && plan.navigate ? adopted : null;
+}
+
 /** A query segment's name and value, read DECODED, as URLSearchParams reads
  *  them (`_side=%63laude` is a chat door too). */
 function readSegment(seg: string): { name: string; value: string } {

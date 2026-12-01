@@ -14089,12 +14089,16 @@ nothing here exists and nothing changes.
   address follows. A tab that lands on it by a full load from another page
   goes back where it stood and the Bots tab opens (not on a Back/Forward
   traversal). A host booting on `/bots…`, or with it in `_tabs`, keeps it as
-  a tab; a `_right` naming the panel's old Bots comes up as the Bots tab
-  (WS-14). Its label is "Bots": the page's title marks (`(2) `, `? `, `● `)
+  a tab — one: a strip naming two Bots (or two Tasks) tabs keeps the active
+  one, else the first; a `_right` naming the panel's old Bots comes up as
+  the Bots tab (WS-14), and Back into such an entry takes a live Bots tab to
+  the entry's bot or sub-page (a bare `bots` leaves it where it is). Its label is "Bots": the page's title marks (`(2) `, `? `, `● `)
   stay in the window's title only. Hidden (another tab shown), it is a
   hidden window to the page: nothing marked read, nothing landed or opened,
   the 5 s poll pace, notifications as for a hidden window; shown again, it
-  catches up (marking read only while it shows a bot's chat). A
+  catches up (marking read only while it shows a bot's chat). A page that
+  loads, or whose selection changes, while hidden places its "New" rule and
+  marks the bot read only when the tab first shows that bot. A
   notification's click opens the Bots tab on that bot by the open rules,
   shown before anything is marked read. Where the app offers no Bots, a
   Bots tab is not redirected Home (the host would put it back, WS-46): it

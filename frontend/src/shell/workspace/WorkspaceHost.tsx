@@ -74,6 +74,8 @@ import { ONBOARDING_PATH } from "@shell/onboarding/state";
 import TabStrip from "./TabStrip";
 import {
   adoptLegacyRight,
+  legacyBotsDestination,
+  oneOwnTabEach,
   buildHostUrl,
   classifyNav,
   gitSideAsMode,
@@ -288,11 +290,17 @@ export default function WorkspaceHost({
     // that tab (WS-49, WS-50), at the end of the strip or on the one it
     // already has, so every other tab keeps its index (and its id, title
     // and place below).
+    // …and a strip naming two Tasks or two Bots tabs keeps one of each (the
+    // active one, else the first), each remembered array following it.
     const raw = parseHostUrl(location.pathname + location.search);
-    const parsed = adoptLegacyRight(raw);
-    const ids = stateIds(history.state as HistoryWsState | null, raw.tabs.length);
-    const titles = stateTitles(history.state as HistoryWsState | null, raw.tabs.length);
-    const places = statePlaces(history.state as HistoryWsState | null, raw.tabs.length);
+    const one = oneOwnTabEach(raw);
+    const parsed = adoptLegacyRight(one);
+    const rawIds = stateIds(history.state as HistoryWsState | null, raw.tabs.length);
+    const rawTitles = stateTitles(history.state as HistoryWsState | null, raw.tabs.length);
+    const rawPlaces = statePlaces(history.state as HistoryWsState | null, raw.tabs.length);
+    const ids = rawIds && one.kept.map((i) => rawIds[i]);
+    const titles = rawTitles && one.kept.map((i) => rawTitles[i]);
+    const places = rawPlaces && one.kept.map((i) => rawPlaces[i]);
     // Before the first frame can change it (see `readFavicon`).
     defaultIconPath();
     const tabs = new Map<string, Tab>();
@@ -1283,6 +1291,17 @@ export default function WorkspaceHost({
     // (and the mounted list, already pruned), and a change it sees asks the
     // shown frame for focus.
     activate(target, "replace");
+    // AN OLD ENTRY'S BOTS VIEW ON A LIVE BOTS TAB (`adoptLegacyRight` matched
+    // it by `sameTab`): the tab goes to the entry's page of Bots when that
+    // names another bot or sub-page — by a replace in its frame, the step
+    // being a traversal — or the next mirror would write the tab's old bot
+    // over the entry. A bare `bots` leaves it where it is.
+    if (legacy) {
+      const lid = parsedIds[parsed.active];
+      const live = lid ? st.tabs.get(lid)?.url : undefined;
+      const dest = live !== undefined ? legacyBotsDestination(live, parsed.tabs[parsed.active]) : null;
+      if (lid && dest) navigateTab(lid, dest, { fn: "navigateUrl", url: dest, opts: { replace: true } });
+    }
     rerender();
   };
 

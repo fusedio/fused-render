@@ -19,7 +19,9 @@ import {
   NEW_TAB_URL,
   landPendingArms,
   landingReturn,
+  legacyBotsDestination,
   legacyRightUrl,
+  oneOwnTabEach,
   liveTabArm,
   neighborAfterClose,
   ownTabKind,
@@ -1058,5 +1060,39 @@ describe("one Bots tab, whatever page each is on (WS-46 with WS-50)", () => {
   test("the Bots tab moving among its own pages is not moving", () => {
     expect(tabAlreadyOn(["/home", "/bots/b1", FOLDER], 1, "/bots/b2")).toBe(-1);
     expect(tabAlreadyOn(["/home", "/bots/b1", FOLDER], 1, "/bots/apps")).toBe(-1);
+  });
+});
+
+describe("a restored strip holds one Tasks and one Bots tab (WS-49, WS-50)", () => {
+  test("two Bots tabs: the first stays when neither is active, each array index following", () => {
+    const parsed = parseHostUrl("/home?_tabs=.,%2Fbots%2Fa," + encodeURIComponent(FOLDER) + ",%2Fbots%2Fb");
+    expect(oneOwnTabEach(parsed)).toEqual({ tabs: ["/home", "/bots/a", FOLDER], active: 0, right: null, kept: [0, 1, 2] });
+  });
+  test("…the active one when it is one of them", () => {
+    const parsed = parseHostUrl(buildHostUrl(["/home", "/bots/a", "/tasks", "/bots/b", "/tasks?seed=%2Fx"], 3));
+    expect(oneOwnTabEach(parsed)).toEqual({ tabs: ["/home", "/tasks", "/bots/b"], active: 2, right: null, kept: [0, 2, 3] });
+  });
+  test("the active tab dropped is never one: a later active tab keeps its place", () => {
+    const parsed = parseHostUrl(buildHostUrl(["/home", "/bots/a", "/bots/b", FOLDER], 3));
+    expect(oneOwnTabEach(parsed)).toEqual({ tabs: ["/home", "/bots/a", FOLDER], active: 2, right: null, kept: [0, 1, 3] });
+  });
+  test("a strip with one of each comes through untouched", () => {
+    const parsed = parseHostUrl(buildHostUrl(["/home", "/bots/a", "/tasks", FOLDER], 1, "chat:%2Fa:"));
+    expect(oneOwnTabEach(parsed)).toEqual({ ...parsed, kept: [0, 1, 2, 3] });
+  });
+});
+
+describe("Back into an old entry naming the panel's Bots, on a live Bots tab (WS-50)", () => {
+  test("another bot or sub-page: the tab goes there", () => {
+    expect(legacyBotsDestination("/bots/a", "/bots/b")).toBe("/bots/b");
+    expect(legacyBotsDestination("/bots/a", "/bots/apps")).toBe("/bots/apps");
+  });
+  test("a bare `bots`, the same bot, or a tab just made on it: it stays", () => {
+    expect(legacyBotsDestination("/bots/a", "/bots")).toBeNull();
+    expect(legacyBotsDestination("/bots/a", "/bots/a")).toBeNull();
+    expect(legacyBotsDestination("/bots/a/", "/bots/a")).toBeNull();
+  });
+  test("Tasks keeps the live Tasks tab as it stands (D1552)", () => {
+    expect(legacyBotsDestination("/tasks", "/tasks?peek=k1")).toBeNull();
   });
 });
