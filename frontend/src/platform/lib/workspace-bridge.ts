@@ -18,8 +18,6 @@ export interface WsPublishedPlace {
   place: { kind: string } & Record<string, unknown>;
   /** What the rail's + would make a task on (`NewTaskSeed`). */
   newTask: { target: string | null; waiting: string | null; on: string | null; where?: { canvas: string; node: string | null } };
-  /** The Git door's path, or null for none. */
-  git: { path: string } | null;
   /** A file's other content modes: each door's name and icon url, and the
    *  frame address of the file drawn in that mode. */
   fileModes: {
@@ -68,8 +66,9 @@ export interface WorkspaceHostApi {
    *  false to let the frame push it itself. */
   takeHop?(url: string, role: WsRole, win?: Window): boolean;
   /** A tab frame's arrival URL carrying a companion pane (`_side=claude`,
-   *  `_mode=git`, …): the host opens it on the right when `win` is the shown
-   *  tab, and answers the URL the tab should keep (or null: keep it as is). */
+   *  `_mode=claude`, …): the host opens it on the right when `win` is the
+   *  shown tab, and answers the URL the tab should keep (or null: keep it as
+   *  is) — a `_side=git` kept as `_mode=git`, the page's Git mode. */
   adoptArrival?(win: Window, url: string): string | null;
   /** The rail a page in a tab would draw (null when it goes). */
   publishPlace?(win: Window, info: WsPublishedPlace | null): void;
@@ -279,10 +278,11 @@ export function installWorkspaceNewTabKey(): void {
 }
 
 /** A TAB FRAME BOOTING ON A COMPANION PANE (§56 WS-25): an old link or
- *  bookmark (`?_side=claude&session_id=…`, `?_mode=git`) names a pane this
+ *  bookmark (`?_side=claude&session_id=…`, `?_mode=claude`) names a pane this
  *  page no longer draws in a workspace. The host shows it on the right (when
- *  this tab is the shown one) and the tab keeps its URL without it. Called
- *  once by main.tsx, before the first render. */
+ *  this tab is the shown one) and the tab keeps its URL without it; a
+ *  `?_side=git` becomes the page's own `?_mode=git`. Called once by main.tsx,
+ *  before the first render. */
 export function adoptWorkspaceArrival(): void {
   if (WS_ROLE !== "tab") return;
   const host = workspaceHost();
@@ -415,8 +415,9 @@ export function newTabHost(e: OpenGesture, host: WorkspaceHostApi | null): Works
   return host && isNewTabShift(e) ? host : null;
 }
 
-/** From a page in a tab: open `href` where the host puts it (a chat door or
- *  `_side=git` lands in the right panel). False outside a workspace. */
+/** From a page in a tab: open `href` where the host puts it (a chat door
+ *  lands in the right panel; `_side=git`, the page in its Git mode on the
+ *  left). False outside a workspace. */
 export function openInWorkspace(href: string): boolean {
   if (WS_ROLE === null) return false;
   const host = workspaceHost();

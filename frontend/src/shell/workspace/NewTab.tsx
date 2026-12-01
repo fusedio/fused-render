@@ -1,7 +1,7 @@
 // A NEW TAB'S PAGE (SPEC §56 WS-44; owner, 2026-11-29: "follow what Notion
 // does"; 2026-11-30: "Notion and we have a different vision, we steal the UI
 // though"): what a tab on `/new-tab` shows — a search, the box under the
-// reader's hands. NOTHING OPENS IT ANY MORE (owner, 2026-12-01; D1549): the
+// reader's hands. NOTHING OPENS IT ANY MORE (owner, 2026-12-01; D1550): the
 // strip's + and ⌘T open a menu of the same kinds (NewTabMenu), and that
 // menu's Search is the launcher panel, never this page ("the new tab thing
 // is gone"). It still answers its address, for a strip or a history entry

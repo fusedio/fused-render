@@ -35,6 +35,7 @@ import {
   settledWithin,
   settlePendingArm,
   splitArrival,
+  gitSideAsMode,
   stripOverflow,
   stripPage,
   tabAlreadyOn,
@@ -98,6 +99,54 @@ describe("planOpen", () => {
     expect(planOpen(tabs, 0, FILE)).toEqual({ kind: "append" });
     expect(planOpen(tabs, 2, FILE)).toEqual({ kind: "navigateActive" });
   });
+  test("a folder's Git view and its listing are two pages (the chat head's Git)", () => {
+    const git = FOLDER + "?_mode=git";
+    // The folder's listing is not its Git view: a new tab, the listing kept.
+    expect(planOpen(tabs, 2, git, true)).toEqual({ kind: "append" });
+    // A tab on its Git view is shown.
+    expect(planOpen(["/home", FOLDER, git], 1, git, true)).toEqual({ kind: "activate", index: 2, navigate: false });
+    expect(planOpen(["/home", git + "&sort=name"], 0, git, true)).toEqual({ kind: "activate", index: 1, navigate: true });
+  });
+  test("a crumb / sidebar / row open of the folder never lands on its Git tab", () => {
+    const git = FOLDER + "?_mode=git";
+    // With only the Git tab: the active tab goes to the listing (Home: a new tab).
+    expect(planOpen(["/home", git, FILE], 2, FOLDER)).toEqual({ kind: "navigateActive" });
+    expect(planOpen(["/home", git], 0, FOLDER)).toEqual({ kind: "append" });
+    // With both: the listing tab is shown.
+    expect(planOpen(["/home", git, FOLDER], 1, FOLDER)).toEqual({ kind: "activate", index: 2, navigate: false });
+    expect(planOpen(["/home", git, FOLDER], 1, FOLDER + "?sort=name")).toEqual({ kind: "activate", index: 2, navigate: true });
+  });
+});
+
+describe("samePage: Git mode is a page of its own", () => {
+  const git = FOLDER + "?_mode=git";
+  test("<p> and <p>?_mode=git are two pages; read decoded", () => {
+    expect(samePage(FOLDER, git)).toBe(false);
+    expect(samePage(git, FOLDER + "?sort=name&_mode=%67it")).toBe(true);
+    expect(samePage(FILE + "?_mode=git", FILE)).toBe(false);
+  });
+  test("every other _mode keeps today's rule: the same page", () => {
+    expect(samePage(FILE, FILE + "?_mode=code")).toBe(true);
+    expect(samePage(FILE + "?_mode=code", FILE + "?_mode=html")).toBe(true);
+    expect(samePage(FOLDER, FOLDER + "?_mode=bogus")).toBe(true);
+  });
+  test("outside the explorer, _mode=git names nothing", () => {
+    expect(samePage("/apps/x", "/apps/x?_mode=git")).toBe(true);
+  });
+});
+
+describe("gitSideAsMode", () => {
+  test("_side=git on an explorer view is its _mode=git, in the _side's place", () => {
+    expect(gitSideAsMode(FOLDER + "?_side=git")).toBe(FOLDER + "?_mode=git");
+    expect(gitSideAsMode(FILE + "?a=%2F&_side=%67it&b=1#h")).toBe(FILE + "?a=%2F&_mode=git&b=1#h");
+    // A `_mode` it named goes: the page shows Git.
+    expect(gitSideAsMode(FILE + "?_mode=code&_side=git")).toBe(FILE + "?_mode=git");
+  });
+  test("every other url comes back as it is", () => {
+    for (const u of [FOLDER, FOLDER + "?_side=claude", FOLDER + "?_mode=git", FILE + "?_side=off", "/tasks?_side=git", "/apps/x?_side=git"]) {
+      expect(gitSideAsMode(u)).toBe(u);
+    }
+  });
 });
 
 describe("normalizeOpenUrl", () => {
@@ -154,6 +203,29 @@ describe("a tab moving by itself (WS-46)", () => {
   });
   test("a frame that is no tab of the strip is not asked", () => {
     expect(tabAlreadyOn(tabs, -1, CANVAS)).toBe(-1);
+  });
+  test("Git: a hop to the folder is not a hop to its Git tab, and vice versa", () => {
+    const git = FOLDER + "?_mode=git";
+    // A crumb / row / Back hop to the folder from another page, a Git tab open.
+    expect(tabAlreadyOn(["/home", git, FILE], 2, FOLDER)).toBe(-1);
+    expect(tabAlreadyOn(["/home", git, FILE], 2, FOLDER + "?sort=name")).toBe(-1);
+    // …to its Git view, that tab is on it.
+    expect(tabAlreadyOn(["/home", git, FILE], 2, git)).toBe(1);
+    // A listing tab beside the Git tab is on the folder; Git is not.
+    expect(tabAlreadyOn(["/home", git, FOLDER, FILE], 3, FOLDER)).toBe(2);
+  });
+  test("Git: a tab switching its own mode is never a move, even with a twin", () => {
+    const git = FOLDER + "?_mode=git";
+    // The listing tab's menu goes to Git while another tab shows Git: in place.
+    expect(tabAlreadyOn(["/home", git, FOLDER], 2, git)).toBe(-1);
+    // …and back (Back inside the tab included).
+    expect(tabAlreadyOn(["/home", FOLDER, git], 2, FOLDER)).toBe(-1);
+  });
+  test("Git: a landing goes back to the listing it left beside a Git tab", () => {
+    const git = FOLDER + "?_mode=git";
+    expect(landingReturn(["/home", git, FOLDER], 2)).toBe(FOLDER);
+    expect(landingReturn(["/home", FOLDER, git], 2)).toBe(git);
+    expect(landingReturn(["/home", git, git + "&sort=a"], 2)).toBeNull();
   });
   test("a landing goes back where the tab stood, or nowhere", () => {
     expect(landingReturn(tabs, 2)).toBe(LIST);
@@ -313,7 +385,6 @@ describe("parseRight / encodeRight", () => {
     { kind: "bots", url: "/bots/b1?tab=log&x=a:b" },
     { kind: "chat", file: "/Users/me/a b:c.html", query: "" },
     { kind: "chat", file: "/Users/me/dir", query: "session_id=s1&msg=m%3A1" },
-    { kind: "git", path: "/Users/me/dir" },
     { kind: "mode", mode: "code", file: "/Users/me/a.html" },
   ];
   test("round-trips every view, `:` always escaped in arguments", () => {
@@ -330,7 +401,7 @@ describe("parseRight / encodeRight", () => {
     expect(encodeRight({ kind: "chat", file: "/a", query: "" })).toBe("chat:%2Fa:");
   });
   test("junk is closed", () => {
-    for (const raw of [null, "", "nope", "chat", "chat:%2Fa", "chat::x", "git:", "mode:code", "bots:%2Fhome", "tasks:%E0", "tasks:a:b", "tasks::", "tasks::%2Fa:"]) {
+    for (const raw of [null, "", "nope", "chat", "chat:%2Fa", "chat::x", "git:", "git:%2FUsers%2Fme%2Fdir", "mode:code", "bots:%2Fhome", "tasks:%E0", "tasks:a:b", "tasks::", "tasks::%2Fa:"]) {
       expect(parseRight(raw)).toBeNull();
     }
   });
@@ -388,9 +459,9 @@ describe("classifyNav", () => {
       view: { kind: "chat", file: "/Users/me/a.html", query: "session_id=s2" },
     });
   });
-  test("git companion goes right", () => {
-    expect(classifyNav("/explorer/view/Users/me/dir?_side=git")).toEqual({ side: "right", view: { kind: "git", path: "/Users/me/dir" } });
-    expect(classifyNav("/explorer/view/Users/me/a.py?_mode=git")).toEqual({ side: "right", view: { kind: "git", path: "/Users/me/a.py" } });
+  test("Git is the page's own mode: left (WS-25)", () => {
+    expect(classifyNav("/explorer/view/Users/me/dir?_side=git")).toEqual({ side: "left" });
+    expect(classifyNav("/explorer/view/Users/me/a.py?_mode=git")).toEqual({ side: "left" });
   });
   test("tasks and bots go right", () => {
     expect(classifyNav("/tasks")).toEqual({ side: "right", view: { kind: "tasks", peek: null } });
@@ -417,8 +488,14 @@ describe("splitArrival", () => {
       right: { kind: "chat", file: "/Users/me/dir", query: "session_id=s1" },
     });
   });
-  test("a file on _mode=git: right git, the tab on its default mode", () => {
-    expect(splitArrival(FILE + "?_mode=git")).toEqual({ keep: FILE, right: { kind: "git", path: "/Users/me/a.html" } });
+  test("_mode=git stays the tab's own mode; _side=git becomes it (WS-25)", () => {
+    expect(splitArrival(FILE + "?_mode=git")).toEqual({ keep: FILE + "?_mode=git", right: null });
+    expect(splitArrival(FOLDER + "?sort=name&_side=git")).toEqual({ keep: FOLDER + "?sort=name&_mode=git", right: null });
+    // A chat door that also names Git: the chat goes right, the tab on Git.
+    expect(splitArrival(FOLDER + "?_side=claude&_mode=git&session_id=s1")).toEqual({
+      keep: FOLDER + "?_mode=git",
+      right: { kind: "chat", file: "/Users/me/dir", query: "session_id=s1" },
+    });
   });
   test("the pane's params are read decoded; every other param is kept byte for byte", () => {
     expect(splitArrival(FOLDER + "?q=a%20b&_side=%63laude&session%5Fid=s1&x=%2F")).toEqual({

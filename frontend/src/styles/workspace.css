@@ -515,13 +515,6 @@
   opacity: 1;
 }
 
-.ws-panel-note {
-  margin: 0;
-  padding: 16px;
-  color: var(--fg-muted);
-  font-size: 13px;
-}
-
 /* TASKS: the list, and the peeked chat beside it (wide) or over it (narrow). */
 .ws-panel-tasks {
   flex: 1 1 auto;

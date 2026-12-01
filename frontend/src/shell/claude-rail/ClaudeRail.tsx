@@ -976,11 +976,11 @@ export function ClaudeRail({
   driveRef.current = drive;
   const driven = !!drive;
   // What the panel SHOWS (the look) …
-  const panelDoor = (kind: "tasks" | "bots" | "git" | "home") => panel?.shows.kind === kind;
+  const panelDoor = (kind: "tasks" | "bots" | "home") => panel?.shows.kind === kind;
   const panelMode = (mode: string) => panel?.shows.kind === "mode" && panel.shows.mode === mode;
   // … and what a DRIVEN rail leaves alone: no hover card on that item, and
   // a click on it does nothing.
-  const driveDoor = (kind: "tasks" | "bots" | "git" | "home") => driven && panelDoor(kind);
+  const driveDoor = (kind: "tasks" | "bots" | "home") => driven && panelDoor(kind);
   const driveMode = (mode: string) => driven && panelMode(mode);
   // THE GIT SECTION'S FACTS (header; rail-git.ts). Read for no path on a
   // rail with no git — the hook is inert then.
@@ -3881,13 +3881,8 @@ export function ClaudeRail({
     return el && door ? registerGitDoor(el, door) : undefined;
   }, [gitDoorShown]);
   const gitUp = gitCard.up;
+  // Never beside a workspace's panel: its host hands the rail no `git` (WS-21).
   const pressGitDoor = (e: ReactMouseEvent<HTMLButtonElement>) => {
-    if (drive) {
-      hideHint();
-      closeGitCard();
-      drive.openGit();
-      return;
-    }
     const act = gitDoorAction({ ready: gitCard.ready, pinned: gitCard.up && gitCard.pinned });
     hideHint();
     if (act === "open") openGitRef.current?.();
@@ -5018,7 +5013,7 @@ export function ClaudeRail({
                 ref={gitDoorRef}
                 type="button"
                 data-rail-door="git"
-                className={"sidebar-rail-btn claude-rail-item" + panelLook(panelDoor("git"), gitUp, gitCard.pinned)}
+                className={"sidebar-rail-btn claude-rail-item" + panelLook(false, gitUp, gitCard.pinned)}
                 {...doorHint(gitDoorTitle(gitRepo), gitCard.ready && (gitUp || aHovers()))}
                 aria-label={gitLabel}
                 {...(gitCard.ready
@@ -5026,7 +5021,7 @@ export function ClaudeRail({
                   : {})}
                 onClick={pressGitDoor}
                 onPointerEnter={(e) => {
-                  if (e.pointerType !== "touch" && !dragging(e) && gitCard.ready && aHovers() && !driveDoor("git")) {
+                  if (e.pointerType !== "touch" && !dragging(e) && gitCard.ready && aHovers()) {
                     setGitCardRail(railRef.current);
                     gitCardIntent().enterRing(GIT_CARD_KEY, "pointer");
                   }

@@ -1,6 +1,6 @@
 // THE WORKSPACE'S RIGHT PANEL (SPEC §56 WS-16…WS-19): between the tabs and
 // the rail, ONE view at a time — a chat (or a folder's Claude home), Tasks,
-// Bots, Git, a file in a mode — chosen by the rail and named by the host URL's
+// Bots, a file in a mode — chosen by the rail and named by the host URL's
 // `_right` (WorkspaceHost owns that; this draws it).
 //
 // ITS LEFT EDGE IS A SEAM, the explorer pane's own (`.preview-side-divider`):
@@ -27,7 +27,7 @@ import { chatMount, type PanelParamsHost } from "./panel-params";
 import { panelLayout, rightSession, type RightView } from "./workspace-lib";
 import { ChatView } from "./panel/ChatView";
 import { TasksView } from "./panel/TasksView";
-import { BotsView, GitView, ModeView } from "./panel/FrameViews";
+import { BotsView, ModeView } from "./panel/FrameViews";
 
 /** How far under the floor a drag shuts the panel (the canvas page's number). */
 const CLOSE_UNDER = 60;
@@ -190,8 +190,6 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
         onNavigate={p.onNavigate}
       />
     );
-  } else if (v.kind === "git") {
-    body = <GitView key={v.path} path={v.path} onHide={p.onHide} />;
   } else if (v.kind === "mode") {
     body = <ModeView mode={v.mode} file={v.file} rev={v.rev ?? null} onHide={p.onHide} />;
   }
