@@ -14059,11 +14059,17 @@ nothing here exists and nothing changes.
   stay in the window's title only. Hidden (another tab shown), it is a
   hidden window to the page: nothing marked read, nothing landed or opened,
   the 5 s poll pace, notifications as for a hidden window; shown again, it
-  catches up. Its dialogs are the page's own, in the tab. *The rail.* No
+  catches up (marking read only while it shows a bot's chat). A
+  notification's click opens the Bots tab on that bot by the open rules,
+  shown before anything is marked read. Where the app offers no Bots, a
+  Bots tab is not redirected Home (the host would put it back, WS-46): it
+  says the address is unrecognized. Its dialogs are the page's own, in the
+  tab. *The rail.* No
   Bots door and no Bots card in a host, open panel or closed; a Bots card
   pinned before goes at once. The pinned bots at the foot keep their faces,
   dots, hover and cards in both states; a card's Open opens the Bots tab
   on that bot. *The native bot tile* (the Dock, the launcher) fires its
   event at a window whose address is on the Bots page — in a host, the
-  host, when the Bots tab is shown: the host takes it and opens the Bots
-  tab on that bot, never rewriting its own address.
+  host, when the Bots tab is shown, else a host whose strip holds a Bots
+  tab: the host takes it from boot on (before its layout has mounted) and
+  opens the Bots tab on that bot, never rewriting its own address.

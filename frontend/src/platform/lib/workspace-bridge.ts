@@ -206,8 +206,29 @@ export function isWorkspaceHost(): boolean {
   return hostOn;
 }
 
+// Pages asked for before the host's layout registered (`openPageWhenReady`).
+let pendingOpens: string[] = [];
+
+/** IN THE HOST: open `url` by the open rules — now, or once the host's layout
+ *  has registered (it has not on a fresh load until its first commit, nor
+ *  while the setup wizard owns the window). For a request from OUTSIDE the
+ *  page that must never fall back to an ordinary hop of the host's own
+ *  address (the native bot tile, SPEC §56 WS-50: a push here would drop
+ *  `_tabs` and `_right`). */
+export function openPageWhenReady(url: string): void {
+  if (impl) impl.openPage(url);
+  else pendingOpens.push(url);
+}
+
 export function registerWorkspaceImpl(api: WorkspaceHostImpl | null): void {
   impl = api;
+  if (!api || !pendingOpens.length) return;
+  const urls = pendingOpens;
+  pendingOpens = [];
+  // After the registering effect has run to its end (its own first mirror).
+  queueMicrotask(() => {
+    for (const url of urls) openPageWhenReady(url);
+  });
 }
 
 /** "The page this window shows", for chrome that compares against it (a
@@ -502,6 +523,7 @@ export function openFileInWorkspaceTab(fsPath: string): boolean {
 export function resetWorkspaceHostForTests(): void {
   hostOn = false;
   impl = null;
+  pendingOpens = [];
   if (typeof window !== "undefined") delete window._fusedWorkspace;
 }
 

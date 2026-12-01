@@ -88,3 +88,34 @@ describe("openFileInWorkspaceTab", () => {
     }
   });
 });
+
+describe("openPageWhenReady (the native bot tile in a host, SPEC §56 WS-50)", () => {
+  test("a host's layout registered: opened at once", async () => {
+    const b = await import("./workspace-bridge");
+    const opened: string[] = [];
+    b.registerWorkspaceImpl({ openPage: (u: string) => void opened.push(u) } as never);
+    try {
+      b.openPageWhenReady("/bots/b1");
+      expect(opened).toEqual(["/bots/b1"]);
+    } finally {
+      b.resetWorkspaceHostForTests();
+    }
+  });
+
+  test("asked before the layout registered: kept, and opened once it does — never dropped, never a hop of its own", async () => {
+    const b = await import("./workspace-bridge");
+    const opened: string[] = [];
+    try {
+      b.openPageWhenReady("/bots/b1");
+      b.openPageWhenReady("/bots/b2");
+      expect(opened).toEqual([]);
+      b.registerWorkspaceImpl({ openPage: (u: string) => void opened.push(u) } as never);
+      // After the registering effect has run to its end.
+      expect(opened).toEqual([]);
+      await Promise.resolve();
+      expect(opened).toEqual(["/bots/b1", "/bots/b2"]);
+    } finally {
+      b.resetWorkspaceHostForTests();
+    }
+  });
+});

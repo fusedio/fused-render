@@ -264,6 +264,12 @@ export function sameTab(a: string, b: string): boolean {
   return samePage(a, b) || (isBotsUrl(a) && isBotsUrl(b));
 }
 
+/** Which of the Bots page's pages `url` names: its decoded path without a
+ *  trailing slash (`/bots/b1/` is `/bots/b1`, `/bots/` the bare door). */
+function botsPage(url: string): string {
+  return decodePath(splitUrl(url).path).replace(/\/+$/, "") || BOTS_PREFIX;
+}
+
 /** What an open does (SPEC §56 WS-5). */
 export type OpenPlan =
   | { kind: "activate"; index: number; navigate: boolean }
@@ -293,9 +299,9 @@ export type OpenPlan =
 export function planOpen(urls: readonly string[], active: number, url: string, newTab = false): OpenPlan {
   const hit = urls.findIndex((u) => sameTab(u, url));
   if (hit !== -1) {
-    const { path, query, hash } = splitUrl(url);
+    const { query, hash } = splitUrl(url);
     const reseed = isTasksUrl(url) && tasksSeedKey(url) !== tasksSeedKey(urls[hit]);
-    const rebot = isBotsUrl(url) && path.replace(/\/+$/, "") !== BOTS_PREFIX && !samePath(url, urls[hit]);
+    const rebot = isBotsUrl(url) && botsPage(url) !== BOTS_PREFIX && botsPage(url) !== botsPage(urls[hit]);
     const navigate = ((query !== "" || hash !== "") && url !== urls[hit]) || reseed || rebot;
     return { kind: "activate", index: hit, navigate };
   }
@@ -314,8 +320,10 @@ export function planOpen(urls: readonly string[], active: number, url: string, n
  */
 export function tabAlreadyOn(urls: readonly string[], self: number, url: string): number {
   const own = urls[self];
-  if (own === undefined || samePath(own, url)) return -1;
-  return urls.findIndex((u, i) => i !== self && samePage(u, url));
+  // The Bots tab going to another of its own pages is not moving either; any
+  // other tab on a Bots page is the ONE Bots tab's place (`sameTab`, WS-50).
+  if (own === undefined || samePath(own, url) || (isBotsUrl(own) && isBotsUrl(url))) return -1;
+  return urls.findIndex((u, i) => i !== self && sameTab(u, url));
 }
 
 /**
@@ -325,7 +333,7 @@ export function tabAlreadyOn(urls: readonly string[], self: number, url: string)
  */
 export function landingReturn(urls: readonly string[], self: number): string | null {
   const prev = urls[self];
-  if (!prev || urls.some((u, i) => i !== self && samePage(u, prev))) return null;
+  if (!prev || urls.some((u, i) => i !== self && sameTab(u, prev))) return null;
   return prev;
 }
 
@@ -347,7 +355,7 @@ export function settledWithin(work: PromiseLike<unknown>, ms: number): Promise<v
 /** Is `url` a page one of the closed tabs' kept frames (`kept`, their urls)
  *  still shows (WS-46)? A tab opened on it mounts once that frame is gone. */
 export function pageIsKept(url: string, kept: readonly string[]): boolean {
-  return kept.some((k) => samePage(k, url));
+  return kept.some((k) => sameTab(k, url));
 }
 
 /**
@@ -926,7 +934,9 @@ export function adoptLegacyRight(parsed: ParsedHost): ParsedHost {
     tabs.push(url);
     return { tabs, active: tabs.length - 1, right: null };
   }
-  tabs[at] = url;
+  // A bare `/bots` only shows the Bots tab, as an open of it does
+  // (`planOpen`): the tab keeps the bot it is on.
+  if (!(isBotsUrl(url) && botsPage(url) === BOTS_PREFIX && splitUrl(url).query === "")) tabs[at] = url;
   return { tabs, active: at, right: null };
 }
 

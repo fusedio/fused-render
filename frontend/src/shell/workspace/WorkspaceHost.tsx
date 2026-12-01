@@ -58,7 +58,6 @@ import NewTabMenu from "./NewTabMenu";
 import { TasksDialogHost } from "./TasksDialogHost";
 import { TasksDialogDesk, type DeskTell } from "./tasks-dialog-desk";
 import { WS_TASKS_DIALOG_EVENT, type TasksDialogAnswer } from "@shell/tasks-tab-lib";
-import { BOTS_OPEN_EVENT } from "@apps/bots/routes";
 import { placeRoot, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import type { RailPanel, RailPanelShows } from "@shell/claude-rail/rail-panel";
 import { readListing, readTasksRows, subscribeListing } from "@shell/tasksPulse";
@@ -74,7 +73,6 @@ import { ONBOARDING_PATH } from "@shell/onboarding/state";
 import TabStrip from "./TabStrip";
 import {
   adoptLegacyRight,
-  botsOpenListener,
   buildHostUrl,
   classifyNav,
   gitSideAsMode,
@@ -1450,11 +1448,6 @@ export default function WorkspaceHost({
     };
     const onPop = () => live.current.onPopState();
     window.addEventListener("popstate", onPop);
-    // THE NATIVE BOT TILE (WS-50): fired at this document, the window's top
-    // one, when the Bots tab is on screen — the host opens the Bots tab on
-    // that bot and the native side never rewrites this URL.
-    const onBotsOpen = botsOpenListener((url) => live.current.open(url));
-    window.addEventListener(BOTS_OPEN_EVENT, onBotsOpen);
     // SHIFT+CLICK = NEW TAB on the sidebar's links (and its Settings menu).
     // Capture phase, before any row's own handler: rows that bail out on a
     // modified click would otherwise leave it to the browser, which opens a
@@ -1479,7 +1472,6 @@ export default function WorkspaceHost({
       installNavSink(null);
       delete window._fusedClaudeAsk;
       window.removeEventListener("popstate", onPop);
-      window.removeEventListener(BOTS_OPEN_EVENT, onBotsOpen);
       document.removeEventListener("click", onClick, true);
       for (const id of Array.from(wiring.keys())) unwire(id);
     };

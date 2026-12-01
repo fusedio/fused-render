@@ -151,6 +151,11 @@ describe("planOpen", () => {
     expect(planOpen(tabs, 1, "/bots/b2")).toEqual({ kind: "activate", index: 2, navigate: true });
     expect(planOpen(tabs, 1, "/bots/b%202")).toEqual({ kind: "activate", index: 2, navigate: true });
   });
+  test("a trailing slash names the same page of Bots", () => {
+    expect(planOpen(["/home", "/bots/b1"], 0, "/bots/b1/")).toEqual({ kind: "activate", index: 1, navigate: false });
+    expect(planOpen(["/home", "/bots/b1/"], 0, "/bots/b1")).toEqual({ kind: "activate", index: 1, navigate: false });
+    expect(planOpen(["/home", "/bots/b1"], 0, "/bots/")).toEqual({ kind: "activate", index: 1, navigate: false });
+  });
   test("a bare /bots (the + menu's row) only switches; its own query is delivered", () => {
     expect(planOpen(["/home", "/bots/b1"], 0, "/bots")).toEqual({ kind: "activate", index: 1, navigate: false });
     expect(planOpen(["/home", "/bots/b1"], 0, "/bots?new=1")).toEqual({ kind: "activate", index: 1, navigate: true });
@@ -614,6 +619,10 @@ describe("an old host URL's `_right` naming the panel's Tasks or Bots (WS-49, WS
     const parsed = parseHostUrl(buildHostUrl(["/home", "/tasks?view=board", FOLDER], 2, "tasks::%2Fa"));
     expect(adoptLegacyRight(parsed)).toEqual({ tabs: ["/home", "/tasks?seed=%2Fa", FOLDER], active: 1, right: null });
   });
+  test("a bare `bots` shows the Bots tab standing and keeps the bot it is on", () => {
+    const standing = parseHostUrl(buildHostUrl(["/home", "/bots/b1", FOLDER], 2, "bots"));
+    expect(adoptLegacyRight(standing)).toEqual({ tabs: ["/home", "/bots/b1", FOLDER], active: 1, right: null });
+  });
   test("a Bots view comes up as the Bots tab: a new one at the end, or the one standing, on its address", () => {
     const fresh = parseHostUrl(buildHostUrl(["/home", FOLDER], 1, "bots:%2Fbots%2Fb1"));
     expect(adoptLegacyRight(fresh)).toEqual({ tabs: ["/home", FOLDER, "/bots/b1"], active: 2, right: null });
@@ -961,5 +970,19 @@ describe("a tab opened on a page a closed tab's kept frame still shows (WS-46)",
   test("does not wait for another page's kept frame, or with none kept", () => {
     expect(pageIsKept("/canvases/prod/a", ["/canvases/prod/b"])).toBe(false);
     expect(pageIsKept("/canvases/prod/a", [])).toBe(false);
+  });
+});
+
+describe("one Bots tab, whatever page each is on (WS-46 with WS-50)", () => {
+  test("a tab landing on a Bots page while the Bots tab stands on another bot yields to it", () => {
+    // The old Bots tab followed a file link; Back in it lands on /bots/b1
+    // while a second Bots tab (opened meanwhile) is on b2.
+    expect(tabAlreadyOn(["/home", FILE, "/bots/b2"], 1, "/bots/b1")).toBe(2);
+    expect(landingReturn(["/home", "/bots/b1", "/bots/b2"], 2)).toBeNull();
+    expect(pageIsKept("/bots/b2", ["/bots/b1"])).toBe(true);
+  });
+  test("the Bots tab moving among its own pages is not moving", () => {
+    expect(tabAlreadyOn(["/home", "/bots/b1", FOLDER], 1, "/bots/b2")).toBe(-1);
+    expect(tabAlreadyOn(["/home", "/bots/b1", FOLDER], 1, "/bots/apps")).toBe(-1);
   });
 });

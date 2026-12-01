@@ -2527,6 +2527,16 @@ export function ClaudeRail({
       return;
     }
     const pin = readAPin(aPinned());
+    // A BOTS CARD PINNED BEFORE THE DOOR LEFT A WORKSPACE'S RAIL
+    // (`drawsBotsDoor`, WS-50): no door, no card — the mark goes, whatever
+    // else is up, as the free pins' orphan rule lets it go (`pinDoorGone`).
+    // Left standing it would read as a pinned window A (the + card's
+    // `aPinned() !== null`).
+    if (pin?.kind === "bots" && !drawsBotsDoor(panel)) {
+      aRestored.current = true;
+      setAPinned(null);
+      return;
+    }
     if (!pin || intent.current !== null || cardRef.current || tasksCard.up || botsCard.up || gitCard.up || modeUpAny) {
       aRestored.current = true;
       return;
@@ -2556,14 +2566,6 @@ export function ClaudeRail({
       store.intent().press(store.key);
       store.setHeld(true);
     } else {
-      // A BOTS CARD PINNED BEFORE THE DOOR LEFT A WORKSPACE'S RAIL
-      // (`drawsBotsDoor`, WS-50): no door, no card — the mark goes, as the
-      // free pins' orphan rule lets it go (`pinDoorGone`).
-      if (pin.kind === "bots" && !drawsBotsDoor(panel)) {
-        aRestored.current = true;
-        setAPinned(null);
-        return;
-      }
       const door =
         pin.kind === "tasks"
           ? { card: tasksCard, intent: tasksCardIntent, store: tasksCardStore, key: TASKS_CARD_KEY }
