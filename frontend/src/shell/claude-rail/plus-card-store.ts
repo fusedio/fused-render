@@ -135,9 +135,12 @@ export function usePlusHostVersion(): number {
  *  new task popup window; let's not hide it"). Each mounted rail registers how
  *  its + opens the New task card as window A's popover; the newest one
  *  answers. */
-let doors: { id: object; fn: () => void }[] = [];
+let doors: { id: object; fn: () => boolean }[] = [];
 
-export function registerPlusDoor(id: object, fn: () => void): () => void {
+/** `fn` answers whether the rail took the press (false: its + is not a door
+ *  right now — the page is still waiting on what a new task would be made
+ *  on). */
+export function registerPlusDoor(id: object, fn: () => boolean): () => void {
   doors = [...doors.filter((d) => d.id !== id), { id, fn }];
   return () => {
     doors = doors.filter((d) => d.id !== id);
@@ -145,12 +148,11 @@ export function registerPlusDoor(id: object, fn: () => void): () => void {
 }
 
 /** Open the New task card off the standing rail's +. False when no rail
- *  stands to open it: the caller opens its own form then. */
+ *  stands to open it, or the one that does refused: the caller opens its
+ *  own form then, so its button is never a dead one. */
 export function openPlusDoor(): boolean {
   const top = doors[doors.length - 1];
-  if (!top) return false;
-  top.fn();
-  return true;
+  return top ? top.fn() : false;
 }
 
 export function resetPlusCardStoreForTests(): void {

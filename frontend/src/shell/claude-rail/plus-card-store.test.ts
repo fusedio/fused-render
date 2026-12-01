@@ -10,8 +10,8 @@ describe("the + door from off the rail", () => {
     const calls: string[] = [];
     const a = {};
     const b = {};
-    const offA = registerPlusDoor(a, () => calls.push("a"));
-    const offB = registerPlusDoor(b, () => calls.push("b"));
+    const offA = registerPlusDoor(a, () => (calls.push("a"), true));
+    const offB = registerPlusDoor(b, () => (calls.push("b"), true));
     expect(openPlusDoor()).toBe(true);
     offB();
     expect(openPlusDoor()).toBe(true);
@@ -22,11 +22,17 @@ describe("the + door from off the rail", () => {
   test("a rail registering again replaces its own door", () => {
     const calls: string[] = [];
     const a = {};
-    registerPlusDoor(a, () => calls.push("one"));
-    const off = registerPlusDoor(a, () => calls.push("two"));
+    registerPlusDoor(a, () => (calls.push("one"), true));
+    const off = registerPlusDoor(a, () => (calls.push("two"), true));
     openPlusDoor();
     off();
     expect(calls).toEqual(["two"]);
     expect(openPlusDoor()).toBe(false);
+  });
+
+  test("a rail that refuses the press says so: the caller opens its own form", () => {
+    const off = registerPlusDoor({}, () => false);
+    expect(openPlusDoor()).toBe(false);
+    off();
   });
 });

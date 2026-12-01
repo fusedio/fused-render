@@ -7,6 +7,7 @@ import { useThemedIconSrc } from "@platform/lib/app-icon-src";
 import { allBookmarks, isBookmarkMissing } from "@platform/lib/bookmarks";
 import { useBookmarksVersion } from "@platform/lib/hooks";
 import { VIEW_PREFIX } from "@platform/lib/router";
+import { announceCurrentAppsChanged } from "@platform/lib/tasksChanged";
 import { AppStar } from "@platform/ui/AppStar";
 import { loadRecents, recentFsPath, useRecentsVersion } from "@apps/explorer/lib/recents";
 import { ENV_NAMES, canvasNameFromPath, isWorkbenchEnv } from "@apps/canvases/api";
@@ -58,11 +59,16 @@ export function useNewTabInput(home: string, deskNonce = 0): NewTabInput {
 
 /** A project or canvas opened from a new tab's list is opened on the desk
  *  too, as the sidebar's row does it: the stamp is what orders these lists
- *  (and it clears the row's unread dot). The other documents' sidebars hear
- *  it. */
+ *  (and it clears the row's unread dot). Every sidebar hears it: the other
+ *  documents' by the storage nudge, THIS document's by the event — the +
+ *  menu is drawn in the host, beside the sidebar, where a storage write is
+ *  never heard. */
 export function stampDeskOpen(deskPath: string): void {
   void openCurrentApp(deskPath).then(
-    (r) => announceDeskChanged(r.opened_at),
+    (r) => {
+      announceDeskChanged(r.opened_at);
+      announceCurrentAppsChanged();
+    },
     () => undefined,
   );
 }

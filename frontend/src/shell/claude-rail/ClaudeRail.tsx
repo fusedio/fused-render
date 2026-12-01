@@ -3269,10 +3269,16 @@ export function ClaudeRail({
   // Tasks card's "+ New task"; owner, 2026-12-01): the + door's own press —
   // the popover, never the panel's home, whatever this rail drives, since the
   // button that asked says "New task".
-  const plusDoorRef = useRef<() => void>(() => undefined);
+  // Answers whether it took the press: while the page waits on the new
+  // task's place (`waiting`, the + itself disabled) it did not, and the
+  // asker opens its own form; over a draft's modal card it did — that card
+  // is the New task card already.
+  const plusDoorRef = useRef<() => boolean>(() => false);
   plusDoorRef.current = () => {
-    if (waiting || (card && !card.pop)) return;
+    if (waiting) return false;
+    if (card && !card.pop) return true;
     pressPopDoor(PLUS_DOOR);
+    return true;
   };
   useEffect(() => registerPlusDoor(plusDoorRef, () => plusDoorRef.current()), []);
   // A DRAFT'S DOOR, IN PLACE (header of `Card.draft`): the same New task card

@@ -13,7 +13,7 @@
 // closes the shell's other menus). ⌘T opens it too, from any frame (the
 // host's `newTab`), the keyboard on it; closed with nothing picked, the
 // keyboard goes back to the frame it came from (`returnFocus`).
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Clock, Plus, Star } from "lucide-react";
 import { armBookmark } from "@platform/lib/bookmarks";
 import { chordLabel, MOD_LABEL } from "@platform/lib/platform";
@@ -64,12 +64,20 @@ export default function NewTabMenu({
    *  is not the + (⌘T pressed inside a tab's frame). Null: the default. */
   returnFocus?: () => HTMLElement | null;
 }) {
-  // Each opening reads the lists again (header).
+  // Each opening reads the lists again (header). The recents store says it
+  // changed only when the sidebar's three slots did, so the read's own
+  // answer draws the menu again — a reorder further down is still a reorder
+  // of this list.
   const [opens, setOpens] = useState(0);
+  const [, setRecentsRead] = useState(0);
+  // Something was picked in this opening: the keyboard is the pick's to
+  // place (a new tab, the New app modal), not the close's to hand back.
+  const picked = useRef(false);
   useEffect(() => {
     if (!open) return;
+    picked.current = false;
     setOpens((n) => n + 1);
-    void hydrateRecents();
+    void hydrateRecents().then(() => setRecentsRead((n) => n + 1));
   }, [open]);
   const kinds = newTabMenu(useNewTabInput(home, opens));
 
@@ -81,6 +89,7 @@ export default function NewTabMenu({
   }, [open, onOpenChange]);
 
   const pick = (r: NewTabRow) => {
+    picked.current = true;
     if (r.deskPath) stampDeskOpen(r.deskPath);
     // A favourite is armed before it opens, as the sidebar's row arms it:
     // in the host the arm is the open's that follows (WS-38).
@@ -119,7 +128,10 @@ export default function NewTabMenu({
         sideOffset={4}
         aria-label="New tab"
         className={POPUP}
-        finalFocus={() => returnFocus?.() ?? true}
+        // After a pick nothing is handed back (a function here overrides
+        // the menu's own "focus has moved on" check, so the default would
+        // pull the keyboard to the + over the new tab or the modal).
+        finalFocus={() => (picked.current ? false : (returnFocus?.() ?? true))}
       >
         {kinds.map((k) =>
           // Nothing behind it: the row keeps its place, dimmed.
@@ -134,7 +146,11 @@ export default function NewTabMenu({
                 {k.add && (
                   <DropdownMenuItem
                     className={ITEM + " ws-newmenu-add"}
-                    onClick={() => (k.add!.href === null ? onNewApp() : onOpenPage(k.add!.href))}
+                    onClick={() => {
+                      picked.current = true;
+                      if (k.add!.href === null) onNewApp();
+                      else onOpenPage(k.add!.href);
+                    }}
                   >
                     <span className="ws-newtab-ico ws-newtab-plus" aria-hidden="true">
                       +
