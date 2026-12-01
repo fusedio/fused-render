@@ -468,12 +468,9 @@
 .chat-root .chat-tailpin > .turn.working {
   margin-left: var(--c-turn-lane);
 }
-/* The turn above carries a 16px margin-bottom; the working line pulls itself up
-   by 4px (collapsing with it) so the gap is 12px, not 16 and not 0. An open card
-   above it (`.has-open`, the line is no longer first) keeps its normal 12px. */
-.chat-root .chat-tailpin:not(.has-open) > .turn.working:first-child {
-  margin-top: -4px;
-}
+/* The working line never pulls itself up: its own 12px top margin collapses with
+   a 16px margin-bottom above it (16px gap) and simply separates it from a block
+   with none (the Heads-up card), so it can never overlap what precedes it. */
 /* THE AVATAR MARK: a plain decoration now. One per exchange, drawn on the first
    assistant turn with something to show; it folds nothing. */
 .chat-root .turn.assistant .dot {

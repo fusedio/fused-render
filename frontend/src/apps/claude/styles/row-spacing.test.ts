@@ -38,11 +38,15 @@ describe("working line shares the tool-row grid", () => {
   });
 });
 
-describe("working line follows the last row", () => {
-  test("it pulls up 4px into the previous turn's 16px margin, leaving a 12px gap", () => {
+describe("working line never overlaps the block above", () => {
+  test("no negative margin-top on any working-line / tailpin rule; its own 12px collapses with a 16px turn margin", () => {
     expect(block(transcript, ".chat-root .turn {")).toContain("margin: 0 0 16px;");
-    const rule = block(transcript, ".chat-root .chat-tailpin:not(.has-open) > .turn.working:first-child");
-    expect(rule).toContain("margin-top: -4px;");
+    expect(block(transcript, ".chat-root .turn.working {")).toContain("margin-top: 12px;");
+    const rules = [...transcript.matchAll(/([^{}]*(?:\.turn\.working|\.chat-tailpin)[^{}]*)\{([^}]*)\}/g)];
+    expect(rules.length).toBeGreaterThan(0);
+    for (const [, sel, body] of rules) {
+      expect(`${sel.trim()} { ${body} }`).not.toMatch(/margin(-block)?-(top|start)\s*:\s*-|margin\s*:\s*-/);
+    }
   });
 });
 
