@@ -960,6 +960,7 @@ select.c-pill {
 .c-idle-tasks {
   display: inline-flex;
   pointer-events: auto;
+  margin-right: calc(6px * var(--c-zoom, 1));
 }
 .c-composer.is-idle:has(.c-idle-tasks) textarea {
   padding-right: calc(150px + var(--c-meta-when-w, 0px) + 120px);

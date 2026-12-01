@@ -2232,6 +2232,17 @@ test("focus alone opens the idle line — no click or key needed — and focus o
   expect(cls()).toContain("is-idle");
 });
 
+test("focus on the background chip or its popover does not unfold the card", () => {
+  const m = mount();
+  const form = () => m.root.findByType("form");
+  const cls = () => String(form().props.className);
+  for (const hit of [".c-taskschip", ".c-tasks-pop"]) {
+    const target = { closest: (sel: string) => (sel.includes(hit) ? {} : null) };
+    act(() => form().props.onFocus({ target }));
+    expect(cls()).toContain("is-idle");
+  }
+});
+
 test("typing in a folded chat card reopens it, so the box grows with the words", () => {
   const m = mount();
   const form = () => m.root.findByType("form");

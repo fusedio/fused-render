@@ -730,7 +730,7 @@ export function ComposerCard({
   // gives a pressed button is not the reader reaching for the card. Focus on
   // anything else in the form is.
   const onFormFocus = useCallback((ev: React.FocusEvent<HTMLFormElement>) => {
-    if ((ev.target as Element | null)?.closest?.(".c-send")) return;
+    if ((ev.target as Element | null)?.closest?.(".c-send, .c-taskschip, .c-tasks-pop")) return;
     setWithin(true);
   }, []);
   /**
