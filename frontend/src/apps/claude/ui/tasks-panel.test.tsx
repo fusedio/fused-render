@@ -542,6 +542,27 @@ describe("agent chip", () => {
     expect(byClass(r.root, "agent-card")[0]!.props.title).toContain("900 tokens");
   });
 
+  test("a finished card: check icon, no dot, type · model · duration, detail from the hand-back", () => {
+    const hb: Segment = { kind: "tool", id: "hb", name: "SubagentHandback", input: { message: "Fixed it" }, status: "ok", output: "", images: [] };
+    const r = chip({ status: "ok", children: [child, hb], task_id: "T1" }, [
+      rec({ id: "T1", kind: "agent", status: "completed", subagent_type: "Explore", model: "sonnet", started_at: 100, ended_at: 165 }),
+    ], false);
+    expect(byClass(r.root, "agent-card-dot").length).toBe(0);
+    expect(byClass(r.root, "agent-card-check").length).toBe(1);
+    expect(text(byClass(r.root, "agent-card-detail")[0]!)).toBe("Fixed it");
+    expect(byClass(r.root, "agent-card-sep").length).toBe(2);
+    expect(text(byClass(r.root, "agent-card-time")[0]!)).toBe("1m 5s");
+    const side = JSON.stringify(byClass(r.root, "agent-card-side")[0]!.children.map((c) => (typeof c === "string" ? c : c.props.className)));
+    expect(side.indexOf("agent-card-type")).toBeLessThan(side.indexOf("agent-card-model"));
+    expect(side.indexOf("agent-card-model")).toBeLessThan(side.indexOf("agent-card-time"));
+  });
+
+  test("a failed card keeps its dot and no check", () => {
+    const r = chip({ status: "error", task_id: "T1" }, [rec({ id: "T1", kind: "agent", status: "failed" })], false);
+    expect(byClass(r.root, "agent-card-dot").length).toBe(1);
+    expect(byClass(r.root, "agent-card-check").length).toBe(0);
+  });
+
   test("closed: no subagent block mounted", () => {
     const r = chip({ children: [child] }, [], false);
     expect(byClass(r.root, "chat-subagent").length).toBe(0);

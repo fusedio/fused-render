@@ -3477,6 +3477,15 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.chat-root .agent-card-sep {
+  color: var(--c-faint);
+}
+.chat-root .agent-card-check {
+  flex: none;
+  width: calc(12px * var(--c-zoom, 1));
+  height: calc(12px * var(--c-zoom, 1));
+  color: var(--c-ok);
+}
 .chat-root .agent-card-status.is-error {
   color: var(--c-error);
 }

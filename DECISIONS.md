@@ -8575,3 +8575,15 @@ The bordered "background ⌃B" pill (own line under a card, own line above the w
 ## D1540: The working line never pulls itself up over the block above (2026-12-01, chat-fold-row-polish)
 
 `.chat-tailpin:not(.has-open) > .turn.working:first-child { margin-top: -4px }` assumed the block above ends in a 16px margin-bottom; the Heads-up card (last in the transcript, no such margin) was overlapped by about 10px, hiding its Got it / Ask in chat / Dismiss buttons. The rule is deleted: `.turn.working`'s own 12px top margin collapses with a 16px turn margin above (a 16px gap) and just separates it from a block with none. No other negative margin-top applies to `.turn.working` or `.chat-tailpin`; `row-spacing.test.ts` now asserts that no rule on either has a negative top margin.
+
+## D1541: The background hint is a keycap plus the word, "[⌃B] background"; supersedes D1539's copy (2026-12-01, chat-fold-row-polish)
+
+`BackgroundHint` renders `<kbd class="bg-hint-key">⌃B</kbd>` (`Ctrl+B` off macOS) then "background", replacing "⌃B to background". Placement, claim logic, the button / inline `span role=button` split and click behaviour are unchanged; the accessible name is "Run in background (⌃B)". The hint is an inline-flex with a 5px gap; hover / focus lifts the ink to `--c-fg` and darkens the keycap border, with no underline. `backgroundHintText` is replaced by `backgroundHintLabel`.
+
+## D1542: A finished subagent card never shows a tool name; it shows type · model · duration with a check (2026-12-01, chat-fold-row-polish)
+
+Line two of a settled card was `toolRowLabel` of its last child, which for a foreground agent is its `SubagentHandback` call. `agentCardModel` now reads the first line of that call's report (`input.message`, else the first string input), `latestProgress` skips `SubagentHandback` children, and a completed agent with no text says "Done" (failed / stopped keep their badge word). The side reads type, model, then time, with a faint middle dot between those present; a finished card shows the run DURATION (`spanWords(ended - started)`, the clock time on hover), falling back to the clock when a stamp is missing, and running keeps the live timer. Tone `done` drops the avatar's status dot and leads the side with a `--c-ok` check; running, failed and stopped keep the dot.
+
+## D1543: An agent hand-back notice is dropped when its card is drawn earlier in the same exchange (2026-12-01, chat-fold-row-polish)
+
+The "Finished" notice row repeated the card right above it. `droppedNoticeIndexes` (protocol/exchanges.ts) walks an exchange's turns in order and marks notices whose `tool_use_id` matches a subagent card seen earlier; `planExchanges` puts them in `TurnPlan.dropped` (not counted as hidden, and a turn holding only them is hollow) and `SegmentView` skips them with the duplicate-agent indexes. A notice whose card is in an earlier exchange (a background agent finishing later) still renders.

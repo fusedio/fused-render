@@ -28,6 +28,8 @@ export interface AgentCardModel {
   startedAt: number;
   /** "5:29 pm" once settled, else "". */
   finishedAt: string;
+  /** Epoch seconds the run ended, else 0. */
+  endedAt: number;
   running: boolean;
 }
 
@@ -90,12 +92,31 @@ export const WORD: Record<string, string> = {
   killed: "Stopped",
 };
 
+const HANDBACK = "SubagentHandback";
+
+/** The report a foreground subagent handed back: the text of its
+ *  `SubagentHandback` call (`message`; else the first string input). */
+function handbackLine(children: readonly (Segment | null | undefined)[] | undefined): string {
+  for (const c of children ?? []) {
+    if (!c || c.kind !== "tool" || (c as ToolSegment).name !== HANDBACK) continue;
+    const input = (c as ToolSegment).input;
+    const o = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
+    const text = typeof o.message === "string" ? o.message : Object.values(o).find((v) => typeof v === "string");
+    const t = resultLine(text);
+    if (t) return t;
+  }
+  return "";
+}
+
 function latestProgress(children: readonly (Segment | null | undefined)[] | undefined, cwd?: string | null): string {
   const list = children ?? [];
   for (let i = list.length - 1; i >= 0; i--) {
     const c = list[i];
     if (!c) continue;
-    if (c.kind === "tool") return toolRowLabel(c as ToolSegment, { cwd }).text;
+    if (c.kind === "tool") {
+      if ((c as ToolSegment).name === HANDBACK) continue;
+      return toolRowLabel(c as ToolSegment, { cwd }).text;
+    }
     if (c.kind === "thinking") return thinkingRowLabel(c.text, false);
     const t = resultLine((c as { text?: unknown }).text);
     if (t) return t;
@@ -121,13 +142,14 @@ export function agentCardModel(seg: ToolSegment, rec: TaskRecord | null, cwd?: s
     // agent's result: the hand-back (the task record's last notification
     // summary) when it has arrived, else the last progress line, else nothing.
     detail =
+      handbackLine(seg.children) ||
       resultLine(seg.output) ||
       (rec?.error ? resultLine(rec.error) : "") ||
       (rec?.summary ? resultLine(rec.summary) : "") ||
       latestProgress(seg.children, cwd);
   }
   const badge = tone === "failed" || key === "killed" ? word : "";
-  if (!detail) detail = badge.toLowerCase();
+  if (!detail) detail = badge ? badge.toLowerCase() : tone === "done" ? "Done" : "";
   const rawType = String(rec?.subagent_type || inp.subagent_type || "").trim();
   const ended = rec?.ended_at ?? seg.ended ?? null;
   return {
@@ -141,6 +163,7 @@ export function agentCardModel(seg: ToolSegment, rec: TaskRecord | null, cwd?: s
     model: rec ? agentModelLabel(rec).split(" · ")[0]! : "",
     startedAt: rec?.started_at || seg.ts || 0,
     finishedAt: !running && ended ? rowTime(ended) : "",
+    endedAt: !running && typeof ended === "number" && ended > 0 ? ended : 0,
     running,
   };
 }
