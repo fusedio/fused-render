@@ -18,6 +18,9 @@ import type { RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import type { WorkbenchEnv } from "@apps/canvases/api";
 
 export const HOME_URL = "/home";
+/** A NEW TAB's page (SPEC §56 WS-44): the search a tab opened by the strip's
+ *  + (or ⌘T) shows until something is picked in it. */
+export const NEW_TAB_URL = "/new-tab";
 export const TABS_PARAM = "_tabs";
 export const RIGHT_PARAM = "_right";
 
@@ -99,6 +102,7 @@ const SHELL_ROUTES = new Set([
   "/claude-md",
   "/skills",
   "/install",
+  "/new-tab",
 ]);
 const SHELL_ROUTE_PREFIXES = [
   "/apps/",
@@ -205,6 +209,11 @@ export function normalizeOpenUrl(raw: string, base: string): NormalizedUrl | nul
   }
 }
 
+/** Is `url` a new tab's page (WS-44)? */
+export function isNewTabUrl(url: string): boolean {
+  return splitUrl(url).path === NEW_TAB_URL;
+}
+
 /** What an open does (SPEC §56 WS-5). */
 export type OpenPlan =
   | { kind: "activate"; index: number; navigate: boolean }
@@ -230,6 +239,51 @@ export function planOpen(urls: readonly string[], active: number, url: string, n
   }
   if (newTab || active === 0) return { kind: "append" };
   return { kind: "navigateActive" };
+}
+
+/**
+ * A TAB MOVING BY ITSELF (SPEC §56 WS-46): the strip index of ANOTHER tab that
+ * already shows the page `url` names, else -1. Asked for a hop tab `self` is
+ * about to make and for a location it was found on; `urls[self]` is where it
+ * stood before. A change on its own page (a param, a hash) is never a move,
+ * so a tab is never taken off the page it is on.
+ */
+export function tabAlreadyOn(urls: readonly string[], self: number, url: string): number {
+  const own = urls[self];
+  if (own === undefined || samePage(own, url)) return -1;
+  return urls.findIndex((u, i) => i !== self && samePage(u, url));
+}
+
+/**
+ * Where a tab that LANDED on a page another tab shows is put back (WS-46):
+ * the page it stood on (`urls[self]`), or nowhere — it closes — when that is
+ * no page of its own either (empty, or one another tab shows).
+ */
+export function landingReturn(urls: readonly string[], self: number): string | null {
+  const prev = urls[self];
+  if (!prev || urls.some((u, i) => i !== self && samePage(u, prev))) return null;
+  return prev;
+}
+
+/**
+ * `work`, or `ms` — whichever ends first, and never a rejection: how long a
+ * closed tab's frame is kept for what its page still owes (WS-46).
+ */
+export function settledWithin(work: PromiseLike<unknown>, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    const done = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    Promise.resolve(work).then(done, done);
+  });
+}
+
+/** Is `url` a page one of the closed tabs' kept frames (`kept`, their urls)
+ *  still shows (WS-46)? A tab opened on it mounts once that frame is gone. */
+export function pageIsKept(url: string, kept: readonly string[]): boolean {
+  return kept.some((k) => samePage(k, url));
 }
 
 /**
@@ -374,6 +428,7 @@ export type TabKind =
   | "tasks"
   | "bots"
   | "settings"
+  | "newtab"
   | "page";
 
 // The shell's own pages, by path: the name the page titles itself with (App's
@@ -396,6 +451,7 @@ const ROUTES: readonly (readonly [string, string, TabKind])[] = [
   ["/tasks", "Tasks", "tasks"],
   ["/bots", "Bots", "bots"],
   ["/bots/", "Bots", "bots"],
+  [NEW_TAB_URL, "New tab", "newtab"],
 ];
 
 function routeOf(path: string): readonly [string, string, TabKind] | undefined {
@@ -420,6 +476,18 @@ export function tabKind(url: string): TabKind {
   return "page";
 }
 
+/** A TAB'S KIND ONCE ITS PAGE HAS SAID WHERE IT STANDS: for an explorer page
+ *  the published place (remembered with the tab) settles what the URL can
+ *  only guess — `data.v2` is a folder, `Makefile` a file. Any other page, or
+ *  a tab that has not been shown yet, keeps the URL's answer. */
+export function tabKindOf(url: string, place: RailPlace | null | undefined): TabKind {
+  const guess = tabKind(url);
+  if ((guess === "file" || guess === "folder") && place && (place.kind === "file" || place.kind === "folder")) return place.kind;
+  return guess;
+}
+
+const CANVAS_TITLE_PREFIX = "Canvas: ";
+
 /**
  * A tab's strip label. The frame's own `document.title` wins (every route sets
  * one), minus the ` – <brand>` suffix the whole app appends — the strip is
@@ -433,7 +501,11 @@ export function tabLabel(url: string, docTitle: string | null | undefined, brand
   const t = (docTitle || "").trim();
   if (t) {
     const suffix = " – " + brand;
-    const bare = t.endsWith(suffix) ? t.slice(0, -suffix.length) : t;
+    let bare = t.endsWith(suffix) ? t.slice(0, -suffix.length) : t;
+    // A canvas's title opens on "Canvas: " (App.tsx) — the strip's canvas
+    // glyph already says it (owner, 2026-11-29: "remove the canvas name in
+    // the tabheader"). The window title keeps it.
+    if (tabKind(url) === "canvas" && bare.startsWith(CANVAS_TITLE_PREFIX)) bare = bare.slice(CANVAS_TITLE_PREFIX.length).trim();
     if (bare && bare !== brand) return bare;
   }
   const route = routeOf(path);
@@ -468,7 +540,10 @@ export function readFrameLoc(frame: { contentWindow: Window | null } | null | un
 
 /** What the right panel shows — the host URL's `_right`, decoded. */
 export type RightView =
-  | { kind: "tasks"; peek: string | null }
+  /** `projects`: the Tasks page SEEDED — its Project view, filtered to these
+   *  folders (a workspace rail's count item, tasks-peek-store `TasksSeed`;
+   *  owner, 2026-11-30). Absent: the reader's own view and filters. */
+  | { kind: "tasks"; peek: string | null; projects?: string[] }
   | { kind: "bots"; url: string }
   | { kind: "chat"; file: string; query: string }
   | { kind: "git"; path: string }
@@ -478,6 +553,13 @@ export type RightView =
 /** The chat params a chat door may carry into the panel: the ones that name
  *  WHICH conversation (and how to open it), never the page's own. */
 export const CHAT_DOOR_PARAMS = ["session_id", "queued", "backend", "run", "msg"] as const;
+
+/** An absolute folder path (a drive letter's, on Windows): what a seeded
+ *  Tasks view's project is (claude-rail-lib `isAbsoluteDir`, restated here so
+ *  this module keeps no runtime tie to the rail's). */
+function isAbsoluteDir(dir: string): boolean {
+  return /^(\/|[A-Za-z]:[\\/])/.test(dir);
+}
 
 function decodeArg(s: string): string | null {
   try {
@@ -505,9 +587,15 @@ export function parseRight(raw: string | null | undefined): RightView | null {
   if (args.some((a) => a === null)) return null;
   const a = args as string[];
   switch (parts[0]) {
-    case "tasks":
-      if (a.length > 1) return null;
-      return { kind: "tasks", peek: a[0] ? a[0] : null };
+    case "tasks": {
+      // `tasks`, `tasks:<peek>`, or — seeded — `tasks:<peek or empty>:<folder>…`.
+      // A folder is an absolute path (a drive letter's, on Windows).
+      const projects = a.slice(1);
+      if (projects.some((p) => !isAbsoluteDir(p))) return null;
+      return projects.length
+        ? { kind: "tasks", peek: a[0] ? a[0] : null, projects }
+        : { kind: "tasks", peek: a[0] ? a[0] : null };
+    }
     case "bots": {
       if (a.length > 1) return null;
       const url = a[0] || "/bots";
@@ -531,6 +619,7 @@ export function encodeRight(view: RightView): string {
   const e = encodeURIComponent;
   switch (view.kind) {
     case "tasks":
+      if (view.projects?.length) return "tasks:" + e(view.peek ?? "") + ":" + view.projects.map(e).join(":");
       return view.peek ? "tasks:" + e(view.peek) : "tasks";
     case "bots":
       return view.url === "/bots" ? "bots" : "bots:" + e(view.url);
@@ -740,7 +829,15 @@ export function classifyNav(url: string): NavPlace {
     if (side === "git") return { side: "right", view: { kind: "git", path: fsPath } };
     return { side: "left" };
   }
-  if (path === "/tasks") return { side: "right", view: { kind: "tasks", peek: params.get("peek") || null } };
+  if (path === "/tasks") {
+    // `?project=` (one per folder): the seeded page a count item's card
+    // opens (tasks-peek-store `tasksSeedUrl`).
+    // …absolute folders only, as `parseRight` reads them back: any other
+    // value would write a `_right` the next load calls junk.
+    const projects = params.getAll("project").filter(isAbsoluteDir);
+    const peek = params.get("peek") || null;
+    return { side: "right", view: projects.length ? { kind: "tasks", peek, projects } : { kind: "tasks", peek } };
+  }
   if (isBotsUrl(path)) return { side: "right", view: { kind: "bots", url: joinUrl({ path, query, hash: "" }) } };
   if (path.startsWith("/canvases/") && path.split("/").filter(Boolean).length === 3) {
     const sid = params.get("session_id");
@@ -919,4 +1016,54 @@ export function landPendingArms(list: readonly PendingArm[], loc: string): { lef
  *  one and will never say how it ended — its arm goes. */
 export function reloadPendingArms(list: readonly PendingArm[]): PendingArm[] {
   return list.filter((p) => p.hop === null);
+}
+
+
+// ---- the tab strip's overflow (TabStrip) ---------------------------------------
+
+/** THE STRIP'S ARROWS: none while every tab fits; while it overflows, both —
+ *  each lit only while tabs lie beyond its edge. `regained` is the width the
+ *  strip gets back once the arrows go (theirs, less the gutters it then
+ *  wears; 0 while none stand): measured with them up, tabs that would fit
+ *  without them must not keep them. */
+export function stripOverflow(
+  scrollWidth: number,
+  clientWidth: number,
+  moreLeft: boolean,
+  moreRight: boolean,
+  regained = 0,
+): { left: boolean; right: boolean } | null {
+  if (scrollWidth <= clientWidth + Math.max(0, regained) + 1) return null;
+  return { left: moreLeft, right: moreRight };
+}
+
+/** How far one press of an arrow walks: most of a stripful, never less than
+ *  a tab's width. */
+export function stripPage(clientWidth: number): number {
+  return Math.max(160, Math.round(clientWidth * 0.75));
+}
+
+/** WHAT A WHEEL TURN SCROLLS THE STRIP BY (px; 0: not ours). Only a turn that
+ *  is mostly up-down, and only while the strip overflows: a sideways swipe is
+ *  the browser's own scroll, and with nothing to scroll the turn is the
+ *  page's. `deltaMode` 1 is lines, 2 pages (a classic mouse wheel). */
+export function wheelScroll(deltaX: number, deltaY: number, deltaMode: number, overflows: boolean): number {
+  if (!overflows || deltaY === 0 || Math.abs(deltaY) <= Math.abs(deltaX)) return 0;
+  const unit = deltaMode === 1 ? 32 : deltaMode === 2 ? 240 : 1;
+  return deltaY * unit;
+}
+
+// ---- a new tab's "Switch to tab" rows (NewTab, WS-44) -------------------------
+
+/** The open tabs a new tab's query names, in strip order: every word of the
+ *  query in the tab's label (what the strip shows), case aside. Not another
+ *  new tab (nothing to switch to there); an empty query names none. */
+export function matchOpenTabs<T extends { label: string; url: string }>(tabs: readonly T[], query: string): T[] {
+  const words = query.trim().toLowerCase().split(/\s+/).filter((w) => w.length > 0);
+  if (!words.length) return [];
+  return tabs.filter((t) => {
+    if (isNewTabUrl(t.url)) return false;
+    const label = t.label.toLowerCase();
+    return words.every((w) => label.includes(w));
+  });
 }

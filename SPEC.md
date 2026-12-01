@@ -13463,7 +13463,10 @@ nothing here exists and nothing changes.
   always there and whose glyph shows on hover and on the active tab, so a tab
   never changes width under the pointer. A tab is 120–220px wide; past that
   the strip scrolls sideways with no bar, its edges fading where tabs lie
-  beyond them, and the shown tab is always scrolled into view. The strip is
+  beyond them, and the shown tab is always scrolled into view. While it
+  overflows, an arrow stands at each end (the one with nothing more to show
+  dimmed) and walks it most of a stripful a press; an up-down turn of the
+  mouse wheel over the strip scrolls it sideways too. The strip is
   one tab stop: the arrows, Home and End walk it, Enter or Space shows the
   focused tab, Delete closes it. A tab's frame mounts the first time it is
   shown and is kept alive hidden after; a hidden frame reads as hidden to its
@@ -13598,11 +13601,39 @@ nothing here exists and nothing changes.
 - **WS-27 Every tab's chats on the rail.** The rail's list holds the chats of
   every open tab's place. Top: the active tab's own, full strength — its
   narrow place's when it has one (the selected node's, the open file's),
-  else its whole place's. Then the hairline and ONE faded group: the active
-  tab's remaining rows (the rest of its canvas or folder), then every other
-  tab's in strip order, each group in the List's order. A chat is listed
-  once, in the highest group it belongs to. A tab with no place adds
-  nothing; an active tab with none leaves every row faded, no hairline. A
+  else its whole place's — then, with NO hairline, the active tab's
+  remaining rows (the rest of its canvas or folder), faded. Then the
+  hairline and every other tab's rows, faded, as ONE list in the List's
+  order (status, then recency), whatever tab each is from (Akshil,
+  2026-11-30; it was tab by tab in strip order, under one hairline that
+  stood above the active tab's faded rest). A ring's hover row says the
+  chat's own folder or canvas before its title, as the task head's place
+  pill (on every rail). CAPPED SECTIONS (Akshil,
+  2026-11-30; behind its own flag `rail_section_cap_enabled`, Settings ›
+  Experimental flags › "Rail: capped task sections", drawn only while
+  tabs are on, default off, read once per load through `/api/config` so
+  the switch reloads the window; off, the list is every task of every tab
+  as above): each of the two sections draws at most SIX slots — up to six
+  tasks as they are; with more, the first five and a COUNT ITEM for the
+  rest ("2+" … capped "9+"), faded in the other tabs' section. The slots
+  FOLLOW THE RAIL'S HEIGHT (the list's box plus the leftover under the Git
+  door): on a rail too short for both sections at their fullest the other
+  tabs' section gives up slots first, down to three (two tasks and the
+  count item), then the active tab's, down to the same; below that the
+  list scrolls. The count item is a door to the Tasks page with the Tasks
+  door's own rules (hover previews the Tasks card, a press pins it; beside
+  the open panel a press opens the panel's Tasks) — SEEDED: the Project
+  view, filtered to the section's folders (the active tab's one; every
+  other tab's folder or canvas folder). The seed is temporary: the reader's
+  saved view and filters are never written, the Tasks door opens the page
+  unseeded, and the card's Open carries the seed to the panel
+  (`_right=tasks:<peek>:<folder>…`, `/tasks?view=project&project=…`). A
+  page's own rail (no workspace) is not capped. With the flag on, every
+  door of the rail (Tasks, Bots, +, Git, the mode doors, the count items,
+  the bot faces) says its name in the task rings' hover row panel instead
+  of the app's small tooltip. A chat is listed once, in the highest group it belongs to. A tab with no place adds
+  nothing; an active tab with no task of its own still gets the
+  hairline, above the other tabs' rows (right under the +). A
   tab that has not published (not loaded since a reload) counts by the
   place its page LAST published — the host remembers it in the history
   entry (`wsPlaces`), since a URL alone cannot tell a folder from a file —
@@ -13614,18 +13645,20 @@ nothing here exists and nothing changes.
   never switches the tab. A switch starts the list at its top.
 - **WS-28 Left cards in a host.** With "Left sidebar preview" on, every
   sidebar entry keeps its hover card, and a press inside one holds it until
-  one press outside. Only a favourite's card (a bookmark: a collapsed rail
-  icon or a non-folder Favourites row) has a pin; every other card has none,
-  and a head drag pins nothing — the left cards' rule everywhere, host or
-  not. A click on any other entry loads its page in the tab (WS-5) and puts
-  its card down; its card's Open does the same.
-- **WS-29 A favourite's click.** A plain click (or Enter) on a favourite
-  shows its card, held till one press outside, and opens nothing; its pin
-  holds it across presses and tab switches. The card's Open loads it in the
-  tab by WS-5 and arms it (Update-bookmark); Shift+click on the row or on
-  Open opens a new tab, armed too. A favourite with no card (another site,
-  `/api`) and every favourite with the preview off open on click as before;
-  folder rows are unchanged.
+  one press outside. Only a favourite's card has a pin, the left cards' rule
+  everywhere; in a host, only while the sidebar is collapsed (a pinned
+  favourite's icon) or while that card is already held. Every other card has
+  none, and a head drag pins nothing. A click on any other entry loads its
+  page in the tab (WS-5) and puts its card down; its card's Open does the
+  same.
+- **WS-29 A favourite's click.** A plain click on a favourite — its icon on
+  the COLLAPSED sidebar and its row in the EXPANDED one alike — loads it in
+  the tab by WS-5 and arms it (Update-bookmark); it shows no card. Shift+click
+  opens a new tab, armed too. Its hover card stays; on the collapsed sidebar
+  that card has a pin (a press inside holds it), in the expanded one none.
+  The card's Open loads it in the tab, Shift+Open in a new tab. A favourite with no card (another site, `/api`)
+  and every favourite with the preview off open on click as before; folder
+  rows are unchanged.
 - **WS-30 The shown entry.** The entry whose page the active tab shows (a
   favourite: its url equals the tab's) opens no card on hover or
   ArrowRight and keeps its active look and tooltip; a click on it opens
@@ -13682,6 +13715,156 @@ nothing here exists and nothing changes.
   search box when the row's click brings it up.
 - **WS-40 No Back in the panel.** A chat in the panel has no back arrow: its
   × hides the panel, and the rail's + shows the folder's chats. A task picked
-  in a narrow Tasks view has one × that returns to the list. Its head is the
+  in a narrow Tasks view has one × that hides the panel too; the rail's Tasks
+  door (lit while the panel shows Tasks) pressed again over an open task
+  returns to the list, as does a count item over its own view. Its head is the
   Tasks page's two-line head. The + card has no pin beside the panel, by
   button or by a drag of its head.
+- **WS-42 Shift on a left card.** While a left card is up in a host,
+  holding Shift turns its Open into "Open in new tab" (letting go, or the window
+  losing focus, turns it back), and a Shift+click in a preview (a shielded frame or a
+  project's still) opens the card's view in a new tab instead of acting on
+  the page under it — every card's, a favourite's, a project's, a canvas's,
+  Home's, AI Models', Community's, the canvases catalog's. The "+ New app"
+  card is not a page: Shift leaves its Open as it is. The
+  panel's Tasks list has the Tasks page's "+ New task" button. A canvas
+  tab's label drops the page title's "Canvas: " (its glyph says it). The
+  "+ New app" card's starter chips wrap, and the "+ Canvas" card's
+  reference-canvases note sits on its own line: no left card scrolls
+  sideways. A canvas's right-click menu is the same on its collapsed icon as
+  on its expanded row, and its first entry, Open, opens the canvas on
+  this page; in a host the second, "Open in new tab", opens it in a new tab;
+  it has no "Open in Explorer".
+- **WS-41 The panel's state picks the rail's mode** (no switch; Akshil,
+  2026-11-29). The right sidebar (the panel) OPEN: the rail drives it (WS-21), and window A has no
+  hover cards — a list ring, the Tasks, Bots, Git and mode doors and the +
+  say their title only (the ring its title row); a click drives the panel.
+  The panel opening closes a hover's preview or a click preview; a PINNED
+  window A card is never unpinned or hidden by the panel — it stays standing,
+  pinned, while the panel opens and closes (stored pins come back on load
+  either way). Panel CLOSED: the rail does not drive it — every click, hover
+  and pin on it is what it is on a page without tabs, as a favourite's: a
+  list ring, the doors and the + show their card on hover and click, held by
+  a press and pinnable by its button or a drag of its head. The panel opens from a card's own Open. In both modes the ring
+  or door whose view the panel shows wears the open look (the + never does
+  when closed: it is the New task card's door, not the home's), the ⋮ has
+  no Full screen, and the pull seam is not drawn.
+- **WS-43 The place tag is a tab door** (Akshil, 2026-11-29). In a host, the
+  canvas's or folder's name at the top left of a chat — the panel's chat and
+  window A / B cards — opens that page's bare URL by the open rules with
+  `newTab`: a tab already on it is switched to and kept as it is, else it
+  opens in a new tab (the shown tab is never replaced). The where-tag
+  (Canvas, the node, the file) does the same unless it acts in place on its
+  own canvas tab: its view ask (`focus=`, the node) rides along and the
+  chat's `session_id` is dropped (a canvas URL with one is a panel chat
+  door), so the canvas tab fits, or selects and zooms to the node.
+- **WS-44 New tab (D1516).** A + stands right after the last tab (icon
+  only, "New tab (⌘T)"); while the strip overflows it stays at the bar's
+  right end beside the ›, never scrolled away. A click, or ⌘T with the
+  keyboard anywhere in the window (the host or any of its frames), opens a
+  new tab at the end and shows it — a history entry like any open, never
+  matched to an open tab, so several may stand at once. Its page is
+  `/new-tab` ("New tab", the search icon): the Home card's file search, its
+  box focused. With the box empty, one centred column under it: QUICK LINKS
+  in one row, fixed order, wrapping on a narrow tab — Home, the home folder
+  (labelled with its name, the explorer there), Canvases (only where the
+  Canvases section is on) and New chat with Claude (what the rail's + opens:
+  the Claude home in the panel, the Fused folder's, since a new tab has no
+  place); then SECTIONS BY KIND, each drawn only when it has rows, at most
+  five: Projects and Canvases (the sidebar's desk as RECENTS: last used
+  first — the later of its last open and its newest task activity — with
+  that time; a row opened from here is stamped opened, as the sidebar's row
+  does), Favourites (the
+  bookmarks in the sidebar's order, no time; a missing one left out) and
+  Recent files (Home's recents, newest first, with when each was opened).
+  A row is its kind's icon (an app's own icon, a favourite's emoji), the
+  name and, at the right end, its place as a pill (the folder it sits in,
+  spelled with `~`; a canvas's environment — the sidebar's canvas tag) and
+  then the time, on one line, truncated. The keyboard's row wears a grey
+  wash and hairline, not the accent. While a query is typed, Shift+click on
+  a result, or Shift+Enter on the result the keys are on, opens it in a new
+  tab (the typed-address "Open" row and a Switch to tab row are not asked).
+  Canvases and Recent files head their section with "All" (the Canvases
+  page; the explorer's Recents). Last, a line of key hints. A click or
+  Enter opens here; Shift (WS-5) opens a new tab and keeps this one; ↑↓
+  walk the links and rows (and the "All" links) as one list from the box,
+  one tab stop, ↑ from the first and Esc back to the box. While a query is typed, the
+  open tabs whose label holds every word of it are listed above the results
+  with "Switch to tab": picking one shows that tab and closes the new tab,
+  one history step; the links, sections and hints are hidden until the box
+  is cleared. A result or a row loads in the new tab itself, whose own Back
+  returns to the search. It closes like any tab. Outside a
+  workspace tab `/new-tab` is Home. Off, there is no + and ⌘T is untouched.
+- **WS-45 Shift on the canvas doors.** In a host, Shift+click (or
+  Shift+Enter) on the sidebar's "+ Canvas" row, expanded or collapsed, opens
+  the Canvases page in a new tab by WS-5; on a canvas card in the Canvases
+  page, it opens that canvas in a new tab (cloned first when it is not), as
+  does the card's "Open canvas in new tab". A canvas already in a tab is
+  switched to, never doubled. A plain click is unchanged; Cmd/Ctrl and middle
+  click stay the browser's. With no host, nothing changes.
+- **WS-46 One canvas, one frame, nothing lost** (D1517; Akshil, 2026-11-29:
+  no canvas tab may affect another). Three guards.
+  *A tab moving by itself.* A hop a tab's own page makes to a page ANOTHER
+  tab already shows (WS-4; a click on the Canvases page, a link) is an open
+  of that page (WS-5): that tab is shown, the asking tab stays where it is,
+  one history entry. A change on the tab's own page is never such a hop. A
+  tab found on such a page anyway (Back / Forward inside it, a plain anchor)
+  is put back where it stood — its landing entry rewritten, in place between
+  two pages of the shell, by a load over it otherwise — and the tab on the
+  page is shown as one new entry when the reader was on the moved tab or
+  just traversed into it; a tab that stood on no page of its own closes.
+  *Closing a tab with work owed.* A page in a tab may hold work that dies
+  with its document (`holdTabClose`; the canvas page: every snapshot, rename
+  hint and body the workbench posted that is not yet answered, one waiting
+  out a busy clone included). Closing such a tab — its ×, Delete, or Back
+  over its opening — takes it off the strip at once and keeps its frame,
+  hidden, until that work has settled or 2 s passed (what is still out then
+  is cut off with it). A tab opened or restored on that page meanwhile
+  mounts its frame once the kept one has gone. No question, no new
+  UI; a tab that owes nothing is dropped at once, as before.
+  *A snapshot that is not this canvas's* is refused by the server for every
+  canvas page, flag or not: nothing is written, the sync log says "foreign
+  snapshot refused" with the counts, the frame is answered `rejected` (it
+  re-hydrates, and its hello gets the clone's state) and the strip shows
+  the reason. Refused: a body whose `name` is another canvas's (no name: not
+  asked); a generation's first snapshot whose `base_nodes`, when it sends any, share
+  no node with a clone that has rows; one that would delete at least half, and at
+  least two, of the clone's nodes that have a server id while bringing
+  nodes whose server id this host has never seen under names that are
+  neither on disk nor in what the frame held. Never refused: deleting most
+  or all nodes, the undo of a paste, a paste from another canvas or a new
+  node (no server id), a UDF or canvas rename, an empty canvas, a workbench
+  that sends no `name` and no `base_nodes`.
+- **WS-47 A canvas tab is the canvas page, and a hidden one keeps to
+  itself** (Akshil, 2026-11-29). Off the flag nothing here changes.
+  *Focus.* The chat, the rail and the strip are the host window's, so a
+  canvas tab asks there. The pointer entering the canvas hands the workbench
+  the keyboard unless the host document's active element (followed down
+  through same-origin frames) is a text field, or a rail card that a press
+  into a frame closes is up (the host's `railCardPinned`): a caret in the
+  panel's composer stays there and its keys never reach canvas hotkeys. What
+  the tab tells the workbench (`fused-embed-host-focus`) is "the host window
+  is focused AND this tab is the shown one", re-sent on the host window's
+  focus and blur, on visibility changes and on `fused:tab-visibility`: with
+  the caret in the panel the canvas under the pointer still pans and zooms,
+  another app taking the focus says `false`, and a tab says `false` the
+  moment it is hidden, whatever focus its frame held.
+  *A hidden tab.* It is a hidden page to `canvas_screenshot`: it polls the
+  inbox at the hidden pace (3 s — the poll is the page's heartbeat, so it
+  never stops), claims last so a visible page of the same canvas wins, and
+  answers "the canvas is open in a background tab of Fused Render — ask the
+  user to switch to that tab, then try again" without trying a capture (a
+  still of the window would be another tab's). "Fix with Claude" opens the
+  panel on the fix only while its tab is the shown one, else when it is next
+  shown. A notice it raises leads with the canvas's name ("<canvas>: Removed
+  udf_3") and is kept in the window's Notifications panel, its row opening
+  the canvas's tab (a tab pops its cards in its own document, where a hidden
+  one's are unseen); a notice's Open pressed while the tab is hidden opens in
+  a tab of its own rather than moving the hidden one. The 2 s fallback state
+  poll (the sync socket down) skips its ticks while hidden; the socket and
+  its reconnect, the relays, the watcher, the lease and the idle stop are
+  untouched.
+  *Hygiene.* The workbench's `fused-embed-auth-ready` / `-refresh` and
+  `fused-embed-selection` are taken from the workbench frame's own window
+  only, like every other message. A canvas tab draws no pane, so it writes
+  neither `side=off` on its URL nor the shared `explorerSide.hidden` flag.

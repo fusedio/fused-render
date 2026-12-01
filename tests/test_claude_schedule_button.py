@@ -1,5 +1,5 @@
 """The composer's calendar BUTTON — the hop from the chat to the Schedule page
-(frontend/src/apps/claude/ui/SchedButton.tsx -> frontend/src/shell/Scheduled.tsx).
+(the button was frontend/src/apps/claude/ui/SchedButton.tsx, gone 2026-11-29 for the composer's When pill; the hop it pressed lives on for draft rows -> frontend/src/shell/Scheduled.tsx).
 
 There used to be a "Send now" pill beside it that deferred ONE message from the
 composer itself, with no title, no description and no repeat rule (its own suite
@@ -25,7 +25,6 @@ import pytest
 
 _PAGE = os.path.join("frontend", "src", "shell", "Scheduled.tsx")
 _MODAL = os.path.join("frontend", "src", "shell", "NewJobModal.tsx")
-_SCHED_BUTTON = os.path.join("frontend", "src", "apps", "claude", "ui", "SchedButton.tsx")
 # The hop's URL itself moved off the button and into the chat app's schedule
 # vocabulary, so a draft ROW can press exactly the same one without dragging the
 # button — and its popover — into the rows' module (Akshil, 2026-09-16).
@@ -48,23 +47,18 @@ def modal() -> str:
 
 
 @pytest.fixture(scope="module")
-def sched_button() -> str:
-    return _read(_SCHED_BUTTON)
-
-
-@pytest.fixture(scope="module")
 def hop() -> str:
     return _read(_HOP)
 
 
 @pytest.fixture(scope="module")
-def sched_button_code(sched_button) -> str:
-    """SchedButton.tsx with comments stripped, for the same reason `code` above
-    strips template.html's: the file's own docstring RECOUNTS the old shape it
-    replaced — a sessionStorage stash, a `?message=` param — to explain why it
-    is gone, and an absence check has to search the code, not the history
-    lesson, or it would fail on the very sentence that says the thing is gone."""
-    without_block = re.sub(r"/\*.*?\*/", "", sched_button, flags=re.S)
+def hop_code(hop) -> str:
+    """The hop's URL module with comments stripped: an absence check has to
+    search the code, not a comment recounting the shape that went. (The
+    composer's calendar button that used to press this hop is gone — its When
+    pill schedules in place, 2026-11-29 — and draft rows are the hop's callers
+    now.)"""
+    without_block = re.sub(r"/\*.*?\*/", "", hop, flags=re.S)
     return re.sub(r"^\s*//.*$", "", without_block, flags=re.M)
 
 
@@ -157,7 +151,7 @@ def test_the_params_are_consumed_not_just_read(page):
     assert "pushState" not in effect
 
 
-def test_the_deep_linked_values_do_not_outlive_their_own_modal(page, sched_button_code):
+def test_the_deep_linked_values_do_not_outlive_their_own_modal(page, hop_code):
     """Left standing they would prefill the next "+ New task" with a folder, a
     draft and a session the user arrived from some time ago — the same class of bug
     as a When pill that survived its send."""
@@ -177,7 +171,7 @@ def test_the_deep_linked_values_do_not_outlive_their_own_modal(page, sched_butto
     # arrival — three copies of one half-written thing, and every bug in this
     # feature was two of them disagreeing. Only the record's key crosses now.
     for gone in ("&message=", "stashDraft", "sessionStorage"):
-        assert gone not in sched_button_code, f"{gone} outlived the one-record redesign"
+        assert gone not in hop_code, f"{gone} outlived the one-record redesign"
 
 
 # ------------------------------------------------------------- the modal

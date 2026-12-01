@@ -22,6 +22,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import previewTile from "@assets/canvas-preview-tile.png";
 import { Loader2 } from "lucide-react";
+import { isNewTabShift } from "@platform/lib/workspace-bridge";
 import type { CanvasEntry } from "./api";
 
 const TILE_CAP = 16;
@@ -178,6 +179,18 @@ function MarqueeTitle({ text, active }: { text: string; active: boolean }) {
   );
 }
 
+/** A card's outline while the first listing loads: same box, nothing in it. */
+export function CanvasCardSkeleton() {
+  return (
+    <div className="canvas-card is-skeleton">
+      <div className="canvas-card-thumb canvas-card-bone" />
+      <div className="canvas-card-body">
+        <span className="canvas-card-bone is-line" />
+      </div>
+    </div>
+  );
+}
+
 export interface CanvasCardProps {
   canvas: CanvasEntry;
   href: string;
@@ -187,12 +200,18 @@ export interface CanvasCardProps {
   loading: boolean;
   /** Another card (or the create form) is busy: clicks ignored. */
   disabled: boolean;
+  /** The last list check added this canvas: ring + "New" tag for a moment. */
+  isNew?: boolean;
   /** Favourite state; undefined hides the star (no id, or favourites unknown). */
   isFavourite: boolean | undefined;
   /** `<workbench origin>/canvas/<token>`, or null when there is no share token. */
   shareUrl: string | null;
   onOpen: () => void;
   onOpenInNewTab: () => void;
+  /** In a workspace host (SPEC §56 WS-45): open in a new TAB of the host —
+   *  Shift+click, Shift+Enter and the "Open canvas in new tab" button. Left
+   *  out (no host), those take `onOpenInNewTab` as before. */
+  onOpenInWorkspaceTab?: () => void;
   onDelete: () => void;
   onToggleFavourite: () => void;
 }
@@ -203,10 +222,12 @@ export function CanvasCard({
   thumb,
   loading,
   disabled,
+  isNew = false,
   isFavourite,
   shareUrl,
   onOpen,
   onOpenInNewTab,
+  onOpenInWorkspaceTab,
   onDelete,
   onToggleFavourite,
 }: CanvasCardProps) {
@@ -229,10 +250,16 @@ export function CanvasCard({
 
   return (
     <div
-      className={"canvas-card" + (hovered ? " is-hovered" : "") + (inert ? " is-inert" : "")}
+      className={
+        "canvas-card" +
+        (hovered ? " is-hovered" : "") +
+        (inert ? " is-inert" : "") +
+        (isNew ? " is-new" : "")
+      }
       onMouseOver={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
+      {isNew && <span className="canvas-card-new">New</span>}
       <a
         className="canvas-card-link"
         // Only a cloned canvas gets a real href: anything that follows one
@@ -247,7 +274,8 @@ export function CanvasCard({
         onKeyDown={(e) => {
           if (canvas.cloned || e.key !== "Enter" || inert) return;
           e.preventDefault();
-          if (e.metaKey || e.ctrlKey || e.shiftKey) onOpenInNewTab();
+          if (onOpenInWorkspaceTab && isNewTabShift(e)) onOpenInWorkspaceTab();
+          else if (e.metaKey || e.ctrlKey || e.shiftKey) onOpenInNewTab();
           else onOpen();
         }}
         aria-label={`Open ${title}`}
@@ -257,6 +285,13 @@ export function CanvasCard({
             return;
           }
           const modified = e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0;
+          // Shift alone in a workspace host: a new tab of the host (WS-45),
+          // not a browser window. Cmd/Ctrl/middle stay the browser's.
+          if (onOpenInWorkspaceTab && isNewTabShift(e)) {
+            e.preventDefault();
+            onOpenInWorkspaceTab();
+            return;
+          }
           if (modified) {
             // A cloned canvas's workspace opens as-is: let the browser (or
             // the native shell's new-window policy) take the link. An
@@ -340,7 +375,7 @@ export function CanvasCard({
             className="canvas-card-action is-hover-only"
             title="Open canvas in new tab"
             aria-label="Open canvas in new tab"
-            onClick={stop(onOpenInNewTab)}
+            onClick={stop(onOpenInWorkspaceTab ?? onOpenInNewTab)}
           >
             <IconNewTab />
           </button>

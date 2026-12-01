@@ -1,5 +1,6 @@
-// The composer: one textarea, three pills that describe the run, the two ways a
-// draft leaves the box (schedule / send), and the row's own measured fit.
+// The composer: one textarea, the pills that describe the run — and WHEN it
+// runs (the When pill: Now, or a time that makes Send schedule) — and the row's
+// own measured fit.
 //
 // Sources: T:4152-4200 (chat markup), T:17870-17954 (submitChat and the key
 // bindings), T:12157-12497 (the fitting ladder and the footnote's budget),
@@ -60,7 +61,18 @@ import { EffortSelect } from "./EffortSelect";
 import { ModelSelect } from "./ModelSelect";
 import { PermissionSelect } from "./PermissionSelect";
 import { agentLabel, modelLabelsOf, useAgentBackends } from "@platform/lib/agent-backends";
-import { copyToTaskShots, SchedButton } from "./SchedButton";
+import { copyToTaskShots } from "./taskShots";
+import { WhenSelect } from "./WhenSelect";
+import {
+  nowWhen,
+  whenLabel,
+  whenOfForm,
+  whenRule,
+  whenScheduled,
+  type WhenValue,
+} from "@shell/WhenMenu";
+import { buildSchedulePayload, taskFieldsOf } from "@shell/schedule-payload";
+import { scheduleMessage } from "@platform/lib/api";
 import { AttachButton } from "./AttachButton";
 import { MicButton } from "./MicButton";
 import { insertAt, useDictation } from "@platform/lib/dictation";
@@ -82,8 +94,11 @@ export const homePlaceholderForAgent = (agent: string) => `Ask ${agent}…`;
  *  real sentence is `schedBlockReason`'s, threaded through `blockedReason`; this
  *  is the floor, so a dead control is never a dead control with nothing to say. */
 export const BLOCKED_SEND_TITLE = "Waiting on a scheduled message";
-/** Why Schedule is off while a dictation is recording or being transcribed. */
+/** Why the When pill (and a scheduled Send) is off while a dictation is
+ *  recording or being transcribed. */
 export const MIC_HOLDS_SCHEDULE = "Finish or discard the dictation first";
+/** Send's name and tooltip while a time is picked: the press schedules. */
+export const SCHEDULE_SEND_LABEL = "Schedule";
 
 /** Where the composer's own controls open: shadcn/Base UI popovers and menus
  *  (`platform/shadcn/ui/popover`, `dropdown-menu`) and any dialog. Focus
@@ -333,7 +348,7 @@ export interface ComposerCardProps {
    *  cannot say alone — "Copilot is turned off in Preferences." plus the link
    *  (D17). The schedule's block has its own card and passes nothing. */
   blockedNote?: React.ReactNode;
-  /** WHY the box is shut, for the calendar button's tooltip and spoken name —
+  /** WHY the box is shut, for the When pill's tooltip and spoken name —
    *  ONE sentence with one author, so a reader refused by the button reads the
    *  same words as the card six pixels above it (T:17232-17250). */
   blockedReason?: string;
@@ -341,7 +356,8 @@ export interface ComposerCardProps {
    * `annNavLocked` — a comment round or a walkthrough owns this page. T guards
    * every `.schedbtn` on `schedBlocked() || annNavLocked()` (T:12075, T:12099,
    * via `querySelectorAll`, so BOTH composers) and T:1470 dims both, because
-   * leaving for `/tasks` mid-round strands the notes.
+   * leaving for `/tasks` mid-round strands the notes. Here that is the When
+   * pill and a Send that would schedule (`submit`).
    *
    * Its own prop rather than folded into `blocked`, because the two are scoped
    * differently: `blocked` is chat-only (T:16851 — the landing card's copy is
@@ -379,7 +395,7 @@ export interface ComposerCardProps {
   /** The landing card's kind-dependent placeholder (`homePlaceholderFor`,
    *  T:5392). Unset keeps the markup's own kind-free wording. */
   placeholder?: string;
-  /** No "Schedule this as a task" seat (an expert's chat). */
+  /** No When pill — the box only ever sends now (an expert's chat). */
   noSchedule?: boolean;
   /**
    * Follow-ups the CLI never delivered, handed BACK to the box they were typed
@@ -510,7 +526,8 @@ export interface ComposerCardProps {
    * this instead (inventory 03 §G, and `useRowFit`'s `revision`).
    */
   fitRevision?: unknown;
-  back: string;
+  /** The landing's own lists navigate through it (`Home`); the composer itself
+   *  no longer leaves the page (its calendar hop went on 2026-11-29). */
   onNavigate?(url: string): void;
   /**
    * THE UPCOMING DRAFT THIS BOX HOLDS while there is no session (Akshil,
@@ -523,6 +540,11 @@ export interface ComposerCardProps {
    */
   heldKey?: string | null;
   heldForm?: (TaskDraftForm & { version?: number }) | null;
+  /** Non-zero when the held draft was HANDED here by the rail card's Open
+   *  (`held-draft-handoff`) — a new number per handoff. Only then does the When
+   *  pill take the draft's time; a draft the landing picked itself brings its
+   *  words alone. */
+  heldHanded?: number;
   /** The held record was deleted elsewhere (its row trashed on the Tasks
    *  page): the box has emptied itself, and the host should hold a fresh key. */
   onHeldGone?(): void;
@@ -643,10 +665,9 @@ export function ComposerCard({
   dictate,
   camera,
   fitRevision,
-  back,
-  onNavigate,
   heldKey,
   heldForm,
+  heldHanded,
   onHeldGone,
   slashCommands,
   onLocalCommand,
@@ -921,15 +942,14 @@ export function ComposerCard({
    */
   const episode = useRef(0);
   /**
-   * A SCHEDULE HOP IS IN FLIGHT, AND THIS BOX IS FROZEN WHILE IT IS
-   * (Bugbot 4034977395).
+   * A SCHEDULED SEND IS IN FLIGHT, AND THIS BOX IS FROZEN WHILE IT IS
+   * (Bugbot 4034977395, first written for the calendar's hop).
    *
-   * Continue closes its confirm, copies the tray into the task-shots dir a round
-   * trip at a time, and only then writes the record — and until this flag
-   * existed the composer stayed fully live for every one of those milliseconds.
-   * Send, the leave dialog's Save and Discard, another Continue: each of them
-   * spends or re-files the very words the hop has latched, and the hop wrote its
-   * own copy afterwards regardless. One set of words, one gesture at a time.
+   * Send with a time picked copies the tray into the task-shots dir a round
+   * trip at a time and only then creates the task. Send, the leave dialog's
+   * Save and Discard, a second Send: each of them would spend or re-file the
+   * very words that request is carrying. One set of words, one gesture at a
+   * time.
    *
    * The ref is what the out-of-render handlers read (`submit`, the leave guard);
    * the state is what dims the controls.
@@ -937,9 +957,6 @@ export function ComposerCard({
   const [hopping, setHopping] = useState(false);
   const hoppingRef = useRef(false);
   hoppingRef.current = hopping;
-  /** What the hop compares against, twice: once when Continue is pressed and
-   *  once at the last moment before it writes. */
-  const readEpisode = useCallback(() => episode.current, []);
   /**
    * THE RECORD A RESTORED TRAY IS STILL FILLING FROM, or null (Bugbot
    * 4027549715).
@@ -1129,7 +1146,7 @@ export function ComposerCard({
   // What the tray holds, in the draft's own three fields. Read during render
   // because `attachments()` is a plain read of the host's state (ClaudeChat
   // passes `() => attach.items`), and `pending`/`view`-less chips are left out
-  // for SchedButton's reason: a chip still uploading names no file yet.
+  // because a chip still uploading names no file yet.
   const trayDraft: DraftAttachment[] = attachments
     ? attachments()
         .filter((a) => !a.pending && !!a.view)
@@ -1225,6 +1242,11 @@ export function ComposerCard({
   const copyingRef = useRef<{ key: string; files: Promise<DraftAttachment[]> } | null>(null);
   /** The held record's settings, carried forward on every save (`heldFormOf`). */
   const baseFormRef = useRef<TaskDraftForm | null>(null);
+  /** THE WHEN PILL'S WORD ON THE HELD DRAFT, once this box has one — seeded
+   *  from a handed draft or moved by the reader (null = no opinion, the
+   *  record's own time carries forward). Laid over the record on every save,
+   *  so leaving the landing and coming back keeps — or clears — the time. */
+  const whenFormRef = useRef<Pick<TaskDraftForm, "when" | "repeat" | "custom_rule" | "new_task_each_run"> | null>(null);
   /** The key whose life this box has already ended — sent, or handed to the
    *  Tasks card — so the swap/unmount save below leaves it alone. */
   const settledKey = useRef<string | null>(null);
@@ -1247,7 +1269,10 @@ export function ComposerCard({
       return;
     }
     sync.setTask(
-      heldFormOf(baseFormRef.current, textRef.current, fileRef.current ?? "", carriedRef.current),
+      {
+        ...heldFormOf(baseFormRef.current, textRef.current, fileRef.current ?? "", carriedRef.current),
+        ...(whenFormRef.current ?? {}),
+      },
       { defer: true },
     );
   }, []);
@@ -1548,17 +1573,169 @@ export function ComposerCard({
     discardAttachments.current?.();
     grow();
   }, [grow]);
-  /** The held record's settings, for the Schedule hop to carry forward the way
-   *  every other save here does (`heldFormOf`). Read at press time. */
-  const readHeldBase = useCallback((): TaskDraftForm | null => baseFormRef.current, []);
-  /** The Schedule hop took the held record to the Tasks card: the box empties
-   *  and the key is no longer this box's to save or delete. */
-  const handedOff = useCallback(() => {
-    settledKey.current = draftKeyRef.current;
-    // The clear below is not a change to mirror (see `mirrorHeld`).
-    autosaveRef.current.reset({ text: "", attachments: [] });
-    clearComposer();
-  }, [clearComposer]);
+
+  // ---- WHEN (Akshil, 2026-11-29) ------------------------------------------
+  //
+  // The When pill's value. "Now" — the default — leaves Send exactly as it
+  // always was; a picked time or a repeat makes Send SCHEDULE the words as a
+  // task instead (`scheduleBox`), through the same builder the New task card
+  // uses (shell/schedule-payload).
+  const [when, setWhenState] = useState<WhenValue>(() => nowWhen());
+  const whenRef = useRef(when);
+  whenRef.current = when;
+  /** The reader moved the pill since this box's record was last seeded. */
+  const whenTouched = useRef(false);
+  const onWhen = useCallback((patch: Partial<WhenValue>) => {
+    whenTouched.current = true;
+    setWhenState((v) => ({ ...v, ...patch }));
+  }, []);
+  const scheduling = !noSchedule && whenScheduled(when);
+  const whenText = scheduling ? whenLabel(when, "", new Date()) : "Now";
+  /**
+   * WHICH RECORD THE PILL'S VALUE BELONGS TO — the session, or the held draft's
+   * key on a landing — and the draft's own time, once.
+   *
+   * A HELD TASK DRAFT CARRIES ITS TIME (Akshil, 2026-11-29: Open from the rail's
+   * New task card lands its draft in the sidebar's box, and "Tomorrow 9am"
+   * picked on the card must still be what Send does there). So the pill takes
+   * the held form's `when`/`repeat` the first time that form is on hand for this
+   * key — the form can arrive a render after the key (the listing's row) — and
+   * never over a pick the reader has made here since. Any other change of
+   * record puts the pill back on Now.
+   */
+  const whenOwner = hasSession ? "s:" + sessionId : draftKey;
+  const whenOwnerSeen = useRef(whenOwner);
+  /** The handoff (`heldHanded`) the pill last seeded from, or 0. */
+  const whenSeeded = useRef(0);
+  useEffect(() => {
+    if (whenOwnerSeen.current !== whenOwner) {
+      whenOwnerSeen.current = whenOwner;
+      whenSeeded.current = 0;
+      whenTouched.current = false;
+      setWhenState(nowWhen());
+    }
+    // ONLY A HANDED DRAFT (review, PR #2516): the landing's own pick of the
+    // folder's newest draft must not arm a time nobody chose here.
+    if (hasSession || !heldHanded || whenSeeded.current === heldHanded || whenTouched.current) return;
+    const seeded = whenOfForm(heldForm);
+    if (!seeded) return;
+    whenSeeded.current = heldHanded;
+    // A ONE-OFF TIME ALREADY GONE is not armed: the pill stays on Now rather
+    // than schedule something into the past.
+    const at = new Date(seeded.when).getTime();
+    if (!seeded.repeatOn && !(at > Date.now())) return;
+    setWhenState(seeded);
+  }, [whenOwner, hasSession, heldForm, heldHanded]);
+  // What the held draft is told about the time (`whenFormRef`): the pill's
+  // value once it is this box's — seeded or picked — and nothing before.
+  whenFormRef.current = !hasSession && (whenTouched.current || whenSeeded.current !== 0)
+    ? {
+      when: when.timePicked ? when.when : null,
+      repeat: when.repeatOn ? when.repeat : null,
+      custom_rule: when.repeatOn && when.repeat === "custom" ? when.customRule : null,
+      new_task_each_run: when.repeatOn ? when.newTaskEachRun : null,
+    }
+    : null;
+  // A PICK ON THE LANDING IS STATED ON THE HELD DRAFT (Bugbot, PR #2516), like
+  // its words: deferred to the next flush (blur, swap, unmount).
+  useEffect(() => {
+    if (hasSession || !whenTouched.current) return;
+    mirrorHeld();
+  }, [when, hasSession, mirrorHeld]);
+  const sessionRef = useRef(sessionId);
+  sessionRef.current = sessionId;
+  const controlsRef = useRef(controls);
+  controlsRef.current = controls;
+  /**
+   * SEND WITH A TIME PICKED: the words become a scheduled task, in place.
+   *
+   * The same payload the New task card builds (`buildSchedulePayload`): the
+   * words as the message (first line the title), this composer's model, effort,
+   * permission and agent, this chat's file or folder as the target, the picked
+   * time or rule — and, in a chat that has a session, `session_id`, so a
+   * one-off lands in THIS conversation as a scheduled follow-up (what the
+   * calendar's hop to the card used to make). Attachments are copied into the
+   * task-shots dir first, since `POST /api/schedule` refuses the chat's own
+   * tempdir paths, and one that will not copy stops the whole send.
+   *
+   * THE RECORD THIS BOX KEEPS IS SPENT BY THE CREATE: `draft_key` names a
+   * session's chat record, `draft_id` the held task draft on a landing, and the
+   * server drops it in the same request. So the syncer forgets it first — a
+   * pending save landing after the create would put it straight back.
+   *
+   * A refusal keeps the words and the pill, and says why.
+   */
+  const scheduleBox = useCallback(async (message: string) => {
+    if (hoppingRef.current) return;
+    hoppingRef.current = true;
+    setHopping(true);
+    const v = whenRef.current;
+    const label = whenLabel(v, "", new Date());
+    const key = draftKeyRef.current;
+    const session = sessionRef.current;
+    const c = controlsRef.current;
+    const tray = trayRead.current?.() ?? [];
+    const carry = tray.filter((a) => !a.pending && !!a.view);
+    try {
+      const carried = carry.length ? await copyToTaskShots(tray) : [];
+      if (carried.length !== carry.length) {
+        throw new Error("Could not attach every file — nothing was scheduled");
+      }
+      if (key) draftSyncer(key).forget();
+      const fields = taskFieldsOf(message);
+      await scheduleMessage(
+        buildSchedulePayload({
+          target: fileRef.current ?? "",
+          message: fields.description,
+          title: fields.title,
+          text: message,
+          when: v.when,
+          rule: whenRule(v),
+          repeat: v.repeat,
+          legacyCron: "",
+          permission: c.permission,
+          model: c.model,
+          effort: c.effort,
+          backend: c.backend || "",
+          sessionId: session,
+          newTaskEachRun: v.newTaskEachRun,
+          ...(session
+            ? { draftKey: key }
+            : key.startsWith("draft:")
+              ? { draftId: key.slice("draft:".length) }
+              : {}),
+          timePicked: v.timePicked,
+          images: carried.map((a) => a.path),
+          attachments: carried.map((a) => ({ path: a.path, name: a.name, kind: a.kind })),
+        }),
+      );
+      // THE BOX IS SPENT, the way a Send spends it: the record is the server's
+      // to have dropped, so nothing here says anything more about this key.
+      if (key) settledKey.current = key;
+      autosaveRef.current.reset({ text: "", attachments: [] });
+      clearComposer();
+      whenTouched.current = false;
+      setWhenState(nowWhen());
+      // A landing holds a fresh key for whatever is typed next (the Send rule).
+      if (key && !hasSessionRef.current) onHeldGoneRef.current?.();
+      notify({ title: `Scheduled · ${label}`, tone: "info" });
+    } catch (e) {
+      // THE WORDS STAY, AND SO DOES THEIR RECORD: the syncer was told to forget
+      // it before the create, so it is told again what the box holds — or a
+      // refused schedule followed by leaving the chat would drop the draft.
+      if (key) {
+        if (hasSessionRef.current) {
+          draftSyncer(key).setText(textRef.current, trayDraftRef.current, undefined, { defer: true });
+        } else {
+          mirrorHeld();
+        }
+      }
+      notify({ title: (e as Error).message || "Could not schedule that", tone: "error" });
+    } finally {
+      hoppingRef.current = false;
+      setHopping(false);
+    }
+  }, [clearComposer, mirrorHeld]);
 
   /**
    * THE HELD DRAFT'S SAVE MOMENTS (Akshil, 2026-09-17). Three of them, and none
@@ -1841,6 +2018,9 @@ export function ComposerCard({
       // THE MIC IS IN THE KEY TOO: the seat arriving is a control plus a gap,
       // and a take widens it by its clock.
       dictate ? (mic.rec ? 2 : mic.busy ? 3 : 1) : 0
+    }|${
+      // THE WHEN PILL'S WORDS: "Now" → "Tomorrow · 9:00am" widens the seat.
+      noSchedule ? "" : whenText
     }|${String(fitRevision ?? "")}`,
   );
 
@@ -2118,6 +2298,31 @@ export function ComposerCard({
       boxRef.current?.focus({ preventScroll: true });
       return true;
     }
+    // A TIME IS PICKED: this press SCHEDULES the words instead of sending them
+    // (the When pill; Akshil, 2026-11-29). Enter and the button alike. Not a
+    // programmatic send (✓ Done's notes are photographed at the moment they
+    // go) and not a breakout pick. Words are required — a task is an
+    // instruction — and a take still being transcribed holds it, the rule the
+    // calendar button kept.
+    if (scheduling && !extra && !pickSubmit) {
+      if (!message) {
+        notify({ title: "Write what the task should do to schedule it", tone: "error" });
+        return false;
+      }
+      if (micLive) {
+        notify({ title: MIC_HOLDS_SCHEDULE, tone: "error" });
+        return false;
+      }
+      // A ROUND OF NOTES HOLDS IT (review, PR #2516): a scheduled task would
+      // carry the words without the round's notes, so it is refused like the
+      // pill beside it is, with the same reason.
+      if (navLocked) {
+        notify({ title: navLockedReason || "Finish or cancel the comments first", tone: "error" });
+        return false;
+      }
+      void scheduleBox(message);
+      return true;
+    }
     // A SEND SPENDS THE BOX THE SAME WAY AN ANSWERED DIALOG DOES, and a render
     // older than this line would otherwise hand a sent sentence to the unmount
     // save as an unfinished task (`spent`).
@@ -2204,6 +2409,11 @@ export function ComposerCard({
     onLocalCommand,
     clearWords,
     pickSubmit,
+    scheduling,
+    micLive,
+    scheduleBox,
+    navLocked,
+    navLockedReason,
   ]);
   useEffect(() => {
     if (!pickStartRef) return;
@@ -2369,8 +2579,15 @@ export function ComposerCard({
   // THE BUTTON IS STOP WHILE A RUN IS LIVE — except on the phone with words in
   // the box: Enter is a newline there (`enterIsNewline`), so the button is the
   // only way to send a follow-up mid-run. An empty box keeps Stop.
-  const stopFace = running && !pickSubmit && !(enterIsNewline() && !!text.trim());
-  const draft = useCallback(() => text, [text]);
+  // …AND WITH A TIME PICKED AND WORDS IN THE BOX (Bugbot, PR #2516): Enter
+  // schedules then, so the button must say Schedule too, never Stop. Once that
+  // schedule is out (`hopping`) the words are spoken for and Stop comes back —
+  // a streaming turn never loses its exit (Bugbot 4035295068).
+  const scheduleArmed = scheduling && !pickSubmit;
+  const stopFace = running && !pickSubmit
+    && !((enterIsNewline() || (scheduleArmed && !hopping)) && !!text.trim());
+  /** Send will schedule: the button wears the clock (`.c-send.is-schedule`). */
+  const scheduleFace = scheduleArmed && !stopFace;
   const focusBox = useCallback(
     () => boxRef.current?.focus({ preventScroll: true }),
     [boxRef],
@@ -2467,7 +2684,8 @@ export function ComposerCard({
             says nothing while the pills are still settling. */}
         {variant === "chat" ? (() => {
           const metaShown = collapsed && controls.ready !== false && !!controls.model;
-          const metaClass = metaShown ? "c-composer-meta" : "c-composer-meta is-hidden";
+          const metaClass = (metaShown ? "c-composer-meta" : "c-composer-meta is-hidden")
+            + (scheduling ? " has-when" : "");
           const words = (
             <>
               <span>{modelLabelsOf(controls.backend)[controls.model] ?? MODEL_LABELS[controls.model] ?? controls.model}</span>
@@ -2477,6 +2695,14 @@ export function ComposerCard({
                 <>
                   <span className="c-composer-meta-dot" aria-hidden="true" />
                   <span>{controls.effort}</span>
+                </>
+              ) : null}
+              {/* …AND WHEN, once a time is picked (review, PR #2516): the
+                  pill is in the hidden shelf, and Send will schedule. */}
+              {scheduling ? (
+                <>
+                  <span className="c-composer-meta-dot" aria-hidden="true" />
+                  <span className="c-composer-meta-when">{whenText}</span>
                 </>
               ) : null}
             </>
@@ -2593,6 +2819,13 @@ export function ComposerCard({
             setText(value);
             setHelpOpen(false);
             setMenuIdx(0);
+            // A PRESS OUTSIDE FOLDS WITHOUT MOVING FOCUS (a scrollbar, a
+            // non-focusing surface), so the caret can sit in a folded box and
+            // no focus event comes to reopen it. Typing there is the reader in
+            // the card: reopen it so the auto-grow hook can size the box. Not
+            // on a rail card: its overflow door reads `within` as "the reader is
+            // in it", and a hover's seeded draft must not count as that.
+            if (variant === "chat" && !smallCard) setWithin(true);
             grow();
           }}
           onKeyDown={onKeyDown}
@@ -2687,6 +2920,29 @@ export function ComposerCard({
             onChange={controls.setPermission}
             compact={fit !== "full"}
           />
+          {/* WHEN, right after Mode (Akshil, 2026-11-29): the last of the
+              words that describe the run — and the one that decides whether
+              Send runs it now or schedules it. In place of the calendar
+              button, and off by the calendar's two guards with their scopes:
+              the schedule block is CHAT-ONLY (T:16851 — the landing has no
+              session holding queued work), a nav lock applies to BOTH (a
+              comment round owns the page), and a take being transcribed holds
+              it too (Bugbot, PR #2372). Off, as well, while a scheduled send
+              is in flight. Absent where the calendar was (`noSchedule`). */}
+          {noSchedule ? null : (
+            <WhenSelect
+              value={when}
+              onChange={onWhen}
+              disabled={(variant === "chat" && !!blocked) || !!navLocked || micLive || hopping}
+              {...(navLocked && navLockedReason
+                ? { disabledReason: navLockedReason }
+                : variant === "chat" && blocked && blockedReason
+                  ? { disabledReason: blockedReason }
+                  : micLive
+                    ? { disabledReason: MIC_HOLDS_SCHEDULE }
+                    : {})}
+            />
+          )}
           {/* RIGHT AFTER THE PICKERS AND BEFORE THE SPACER: the three pills say
               what the next turn will be made with, and this says how much room
               is left to make it in — one group, read left to right. It draws
@@ -2730,65 +2986,11 @@ export function ComposerCard({
                   : {})}
             />
           ) : null}
-          {/* IMMEDIATELY LEFT OF SEND, and that seat is the whole idea: these two
-              are the ways this draft leaves the box — now, or as a task
-              (T:4174-4183). The landing card's copy is never blocked. */}
-          {noSchedule ? null : <SchedButton
-            file={file}
-            sessionId={sessionId}
-            draft={draft}
-            {...(attachments ? { attachments } : {})}
-            back={back}
-            // TWO GUARDS WITH DIFFERENT SCOPES, which is what T:12075/12099 read
-            // off `schedBlocked() || annNavLocked()` for every `.schedbtn`:
-            //
-            //   * `blocked` stays CHAT-ONLY (T:16851) — the landing card has no
-            //     session holding queued work, so nothing there is blocked;
-            //   * `navLocked` applies to BOTH, because a comment round owns the
-            //     PAGE. `styles/ann.css`'s `pointer-events: none` stopped the
-            //     mouse on the landing composer, but the button stayed in tab
-            //     order — so a keyboard Enter still opened the confirm and
-            //     Continue still left for `/tasks`, stranding the notes. That is
-            //     the exact failure Bugbot PR #1046 closed, reachable again by
-            //     another road. Disabled for the eye, guarded for the hand.
-            //
-            // The block reads the SAME `blocked` the box does — never a second
-            // read of the schedule, because a parallel notion of "is this session
-            // blocked" is two answers to one question (T:17233-17236).
-            disabled={(variant === "chat" && !!blocked) || !!navLocked || micLive}
-            {...(navLocked && navLockedReason
-              ? { disabledReason: navLockedReason }
-              : variant === "chat" && blocked && blockedReason
-                ? { disabledReason: blockedReason }
-                : micLive
-                  ? { disabledReason: MIC_HOLDS_SCHEDULE }
-                  : {})}
-            onCancel={focusBox}
-            onNavigate={onNavigate}
-            // THE HOP EMPTIES A SESSION-LESS BOX, and only that one. Continue
-            // writes the record and leaves for the card, which is where those
-            // words are edited from now on — keeping a second copy in a box that
-            // does not autosave is the disagreement this design ends, and a
-            // cleared composer also stands the leave guard down, so the hop's
-            // own navigation is not met with "unsent message?".
-            //
-            // A SESSION'S BOX KEEPS ITS WORDS, because they are the same record:
-            // its autosave is the writer the hop just handed off to, and
-            // emptying the box here would be an immediate DELETE of what
-            // Continue had written a tick earlier.
-            {...(hasSession ? {} : { onHandedOff: handedOff, heldKey: draftKey, heldBase: readHeldBase })}
-            // WHICH WORDS, AND WHEN IT HAS THEM. The hop reads the episode back
-            // right before it writes and abandons a press whose sentence has
-            // since been sent or discarded; `onHopChange` is how this box knows
-            // to stop offering those gestures for that window in the first
-            // place.
-            episode={readEpisode}
-            onHopChange={setHopping}
-          />}
           <button
-            className="c-send"
+            className={scheduleFace ? "c-send is-schedule" : "c-send"}
             type="submit"
-            aria-label={pickSubmit ? "Start breakout" : stopFace ? "Stop" : "Send"}
+            // A TIME PICKED MAKES THE PRESS A SCHEDULE, and the button says so.
+            aria-label={pickSubmit ? "Start breakout" : stopFace ? "Stop" : scheduling ? SCHEDULE_SEND_LABEL : "Send"}
             // AND THE SHUTTER WINDOW SAYS SO TOO (Bugbot, PR #1074). With the
       // `disabled` attribute gone (T:4187), the `title` is the one place to
       // say what the window IS — `sendBusy` can run to SECONDS on a large
@@ -2799,6 +3001,8 @@ export function ComposerCard({
       title={
         pickSubmit
           ? "Start breakout"
+          : running && scheduleFace
+          ? SCHEDULE_SEND_LABEL
           : running && (onSendNow || onSendHeld) && text.trim()
           ? SEND_NOW_TITLE
           : running
@@ -2819,8 +3023,10 @@ export function ComposerCard({
                 : hopping
                   ? // The one refusal here that ends by itself, so it names what
                     // is happening rather than something to go and fix.
-                    "Finishing the handoff to the task card…"
-                  : "Send"
+                    "Scheduling…"
+                  : scheduling
+                    ? SCHEDULE_SEND_LABEL
+                    : "Send"
       }
             // T NEVER DISABLES SEND — not for an empty box, not for a pending
             // scheduled message, not for anything. There is no `.send:disabled`
@@ -2860,9 +3066,9 @@ export function ComposerCard({
             // it — `props.disabled === undefined`, which is what T's markup
             // carries and what this app's own suites read (P4 batch, "Send
             // carries no attribute to be false").
-            // …AND WHILE A SCHEDULE HOP IS OUT, on the same argument: the press
-            // is not transient-and-harmless, it would spend the very words the
-            // hop is carrying (Bugbot 4034977395).
+            // …AND WHILE A SCHEDULED SEND IS OUT, on the same argument: the
+            // press is not transient-and-harmless, it would spend the very
+            // words that request is carrying (Bugbot 4034977395).
             {...(sendBlocked || hopFrozen ? { disabled: true } : {})}
           >
             {stopFace ? (
@@ -2880,6 +3086,26 @@ export function ComposerCard({
                   height="8"
                   rx="1.5"
                   fill="currentColor"
+                />
+              </svg>
+            ) : scheduleFace ? (
+              // A CLOCK FOR A SCHEDULED SEND (review, PR #2516): the folded
+              // card hides the When pill, so Send itself says it will wait.
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                aria-hidden="true"
+                data-testid="send-schedule-glyph"
+              >
+                <circle cx="8" cy="8" r="5.6" stroke="currentColor" strokeWidth="1.8" />
+                <path
+                  d="M8 5v3.2l2 1.3"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
                 />
               </svg>
             ) : (

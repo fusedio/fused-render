@@ -228,7 +228,10 @@ describe("visibility", () => {
     const on = ctx({}, { chromium_windows: { available: true, enabled: false } } as unknown as Partial<Prefs>);
     const secs = sectionsOf(visibleSettings(on), "features");
     expect(secs.map((s) => s.section)).toEqual(["Other"]);
-    expect(secs[0].entries.map((e) => e.id)).toEqual(["rail-extras", "left-rail-peek", "workspace-tabs", "experts", "chromium-windows"]);
+    expect(secs[0].entries.map((e) => e.id)).toEqual(["rail-extras", "workspace-tabs", "experts", "chromium-windows"]);
+    // The rail's three-slot switch is drawn under Tabs, only while Tabs is on.
+    const tabsOn = ctx({}, { workspace_tabs: { enabled: true } } as unknown as Partial<Prefs>);
+    expect(sectionsOf(visibleSettings(tabsOn), "features")[0].entries.map((e) => e.id)).toEqual(["rail-extras", "workspace-tabs", "rail-section-cap", "experts"]);
     // Without the capability the Chromium row is simply missing.
     expect(sectionsOf(visibleSettings(ctx()), "features").map((s) => s.section)).toEqual(["Other"]);
   });

@@ -211,7 +211,7 @@ def test_skills_note_says_the_skills_are_the_whole_reference(agent, tmp_path, mo
 
 
 def test_skills_note_is_empty_without_skills(agent, tmp_path, monkeypatch):
-    monkeypatch.setattr(agent, "_skill_index", lambda target: [])
+    monkeypatch.setattr(agent, "_skill_index", lambda target, workbench=False: [])
     assert agent._skills_note("x") == ""
 
 

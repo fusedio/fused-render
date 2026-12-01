@@ -107,6 +107,9 @@
 //   parent → { type: "fused-embed-snapshot-applied", gen, seq, push_seq, stale: true }
 // so the embed's bridge settles that seq instead of holding it forever. One
 // whose busy window ran out with nothing newer is -rejected: it is not on disk.
+// So is a snapshot the server finds is not this canvas's (D1517,
+// canvas_snapshot.foreign_snapshot: another canvas's name or node list):
+// nothing is written, the frame re-hydrates and its hello gets disk's state.
 // The two sync loops' state (sync-state.ts: the four legs, the host's own
 // embed_to_disk leg merged in, the worst leg precomputed) goes to the frame
 // on every change, ≤ 10/s, for the embed's save chip:
@@ -200,6 +203,13 @@
 //     rail's pinned card is up (ClaudeRail `onCardPinned`): a press into the
 //     frame is what closes that card, and the page can only hear it as the
 //     frame TAKING the focus — so a hover must not hand it over first.
+//   IN A WORKSPACE TAB (SPEC §56 WS-47, canvas-tab-focus.ts) the chat, the
+//     rail and the rest of the window's chrome are the HOST window's, one
+//     level up, so both layers ask there: "focused" is the host window
+//     focused AND this tab the shown one (re-sent when the host shows or
+//     hides the tab, `fused:tab-visibility` — a hidden tab says `false` at
+//     once), and "typing" / "a pinned card is up" are the host document's
+//     active element and the host rail's word (`railCardPinned`).
 //
 // The node pane's chat (owner, 2026-10-19: "when I switch from one node to
 // another, each time I get the new claude session screen"). Selecting a node
@@ -217,9 +227,10 @@ import { addCurrentApp } from "@platform/lib/api";
 import { CURRENT_APPS_CHANGED_EVENT } from "@platform/lib/tasksChanged";
 import { ChatMount, ShotViewer, type CanvasShot, type CanvasShotAnswer, type CanvasShotBy, type CanvasShotWhat, type Viewable } from "@apps/claude";
 import { statPath } from "@platform/lib/api";
-import { WS_SELECT_NODE_EVENT, openInWorkspace, useWorkspacePlace } from "@platform/lib/workspace-bridge";
+import { WS_SELECT_NODE_EVENT, holdTabClose, openInWorkspace, useWorkspacePlace, workspaceHost } from "@platform/lib/workspace-bridge";
+import { TAB_VISIBILITY_EVENT, isTabHidden, pauseWhileHidden, type HiddenGated } from "@platform/lib/pause-while-hidden";
 import { chatUrl } from "@platform/lib/queue";
-import { EMBED_PREFIX, IS_WS_FRAME, NAV_EVENT, VIEW_PREFIX, confirmLeave, embedUrlForFsPath, navigateUrl, spaLinkProps, viewUrlForFsPath } from "@platform/lib/router";
+import { IS_WS_FRAME, NAV_EVENT, confirmLeave, embedUrlForFsPath, navigateUrl, spaLinkProps, viewUrlForFsPath } from "@platform/lib/router";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { CanvasGhost } from "./CanvasGhost";
 import { ghostFile, ghostSrc } from "./canvas-ghost";
@@ -261,11 +272,13 @@ import {
 import { findHostAiModel, hostAiModels } from "./host-ai";
 import { SyncDrawer } from "./SyncDrawer";
 import { notify } from "@platform/lib/notifications";
-import { fileDeletedRemovals, keptEditNotice, removalNotice, type Removal } from "./sync-notices";
+import { fileDeletedRemovals, keptEditNotice, namedNotice, noticeOpensIn, removalNotice, type Removal } from "./sync-notices";
+import { activeElementIsEditable, canvasHostFocused } from "./canvas-tab-focus";
 import { RenameCanvasDialog } from "./RenameCanvasDialog";
 import { SyncFramePoster, SyncStrip } from "./SyncStrip";
 import { ClaudeRail, paneHomeHref, railInset } from "@shell/claude-rail/ClaudeRail";
 import { CHAT_PARAMS, placeRoot } from "@shell/claude-rail/claude-rail-lib";
+import { cloneEntryOfUrl, paneLandingHop } from "./canvas-pane-door";
 import { railPullAt } from "./rail-pull";
 import {
   healWanted,
@@ -281,7 +294,7 @@ import {
 } from "./sync-state";
 import { CANVAS_SHOT_SCRIM_HINT, canvasShotScrimLabel, type CanvasShotPhase } from "./canvas-shot-scrim";
 import { SHOT_UDF_CROP_MIN_WIDTH, fitShotBlob, nativeCanvasShot, type ShotRect } from "./canvas-shot-native";
-import { useCanvasPageShotResponder } from "./canvas-page-shot-responder";
+import { BACKGROUND_TAB_SENTENCE, useCanvasPageShotResponder } from "./canvas-page-shot-responder";
 import { agentNativeAllowedHere, nativeShotRefusal, screenRecordingNeeded, slowRoadAllowedHere } from "./canvas-shot-permission";
 import type { ScreenshotSource } from "@platform/lib/screen-permission";
 import { watchTopOrigin } from "@apps/claude/shots";
@@ -385,41 +398,66 @@ const CANVAS_MIN_W = 320;
  *  at the edge while shut, and where a pull to reopen it is measured from. */
 const RAIL_W = 48;
 
-/** This window's focus as the canvas should count it. */
-function hostFocused(): boolean {
-  return document.visibilityState === "visible" && document.hasFocus();
+/** The workspace host's window when this page is one of its frames (D1514:
+ *  same origin, one level up); null on a page of its own. */
+function hostWindow(): Window | null {
+  if (!IS_WS_FRAME) return null;
+  try {
+    return window.parent !== window ? window.parent : null;
+  } catch {
+    return null;
+  }
 }
 
-/**
- * Whether the user is typing: the active element, followed down through
- * same-origin frames (the right pane's explorer embed nests the chat one
- * level deeper), is a text field or contenteditable. A cross-origin frame
- * (the canvas itself) cannot be seen into and reads as not typing.
- *
- * No `instanceof` here: an element from a child document belongs to that
- * frame's realm, where `HTMLIFrameElement`/`HTMLElement` are different
- * constructors — the walk would stop one level down (the explorer embed's
- * own frames, the chat's editors) and read the typing user as idle.
- */
-function activeElementIsEditable(doc: Document): boolean {
-  let el: Element | null = doc.activeElement;
-  for (let depth = 0; el && depth < 8; depth++) {
-    if (el.tagName === "IFRAME") {
-      let inner: Document | null = null;
-      try {
-        inner = (el as HTMLIFrameElement).contentDocument;
-      } catch {
-        inner = null;
-      }
-      if (!inner) return false;
-      el = inner.activeElement;
-      continue;
-    }
-    const tag = el.tagName;
-    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
-    return (el as HTMLElement).isContentEditable === true;
+/** This window's focus as the canvas should count it (canvas-tab-focus.ts):
+ *  in a workspace tab, the host window's — and only while this tab is shown. */
+function hostFocused(): boolean {
+  const own = { visible: document.visibilityState === "visible", focused: document.hasFocus() };
+  const host = hostWindow();
+  if (!host) return canvasHostFocused(own, null);
+  try {
+    return canvasHostFocused(own, {
+      hidden: isTabHidden(),
+      host: { visible: host.document.visibilityState === "visible", focused: host.document.hasFocus() },
+    });
+  } catch {
+    return canvasHostFocused(own, null);
   }
-  return false;
+}
+
+/** Where "is the user typing?" is asked (`activeElementIsEditable`): the
+ *  host's document in a workspace tab — the chat's composer is there. */
+function typingDocument(): Document {
+  try {
+    return hostWindow()?.document ?? document;
+  } catch {
+    return document;
+  }
+}
+
+/** The canvas a notice raised now should name: this one while the page is a
+ *  background tab (sync-notices `namedNotice`), none while it is on screen. */
+function noticeCanvas(name: string): { name: string; page: string } | null {
+  return isTabHidden() ? { name, page: window.location.pathname } : null;
+}
+
+/** A notice's "Open", pressed whenever the reader gets to it: this page's
+ *  own hop — unless the page is by then a background tab, which never moves
+ *  unseen (sync-notices `noticeOpensIn`): the host opens it in its own tab. */
+function openFromNotice(url: string): void {
+  const host = workspaceHost();
+  if (noticeOpensIn(isTabHidden(), !!host) === "host") host?.openPage(url, { newTab: true });
+  else void navigateUrl(url);
+}
+
+/** Is a rail card up that a press into the frame closes? The page's own rail
+ *  says so through `onCardPinned`; in a workspace tab the rail is the host's. */
+function hostRailCardPinned(): boolean {
+  try {
+    return workspaceHost()?.railCardPinned?.() ?? false;
+  } catch {
+    return false;
+  }
 }
 
 
@@ -600,32 +638,15 @@ function recordNodeSession(win: Window, key: string, pathname: string): void {
  *  "select the node, open that chat". Null for anything else — a folder chat,
  *  a file outside the clone, a nested path — which navigates as it always did. */
 function nodeHopFromUrl(url: string, dir: string): { node: NodeSel; sessionId: string | null } | null {
-  let parsed: URL;
-  try {
-    parsed = new URL(url, window.location.origin);
-  } catch {
-    return null;
-  }
-  const prefix = [VIEW_PREFIX, EMBED_PREFIX].find((p) => parsed.pathname.startsWith(p));
-  if (!prefix) return null;
-  const fsPath =
-    "/" +
-    parsed.pathname
-      .slice(prefix.length)
-      .split("/")
-      .filter((seg) => seg.length > 0)
-      .map(decodeURIComponent)
-      .join("/");
-  const base = dir.replace(/\/+$/, "") + "/";
-  if (!fsPath.startsWith(base)) return null;
-  const file = fsPath.slice(base.length);
-  if (!file || file.includes("/")) return null;
+  const entry = cloneEntryOfUrl(url, dir);
+  if (!entry || entry.file === null) return null;
+  return { node: nodeSelOf(entry.file), sessionId: entry.params.get("session_id") };
+}
+
+/** The node a clone file stands for: its stem is the UDF name. */
+function nodeSelOf(file: string): NodeSel {
   const dot = file.lastIndexOf(".");
-  const udfName = dot > 0 ? file.slice(0, dot) : file;
-  return {
-    node: { udfName, kind: file.endsWith(".py") ? "udf" : "widget", file },
-    sessionId: parsed.searchParams.get("session_id"),
-  };
+  return { udfName: dot > 0 ? file.slice(0, dot) : file, kind: file.endsWith(".py") ? "udf" : "widget", file };
 }
 
 /** The node restored from this page's own URL (`?node=` + `node_file=`), or
@@ -697,14 +718,18 @@ export default function CanvasWorkspace({
   const [sideOpen, setSideOpen] = useState<boolean>(() => sideOpenFromUrl());
   // IN A WORKSPACE FRAME (D1514) this page draws no pane and no rail: Claude
   // lives in the window's right panel (specified by later clauses), and the
-  // canvas takes the whole width. `sideOpen` itself — and so the URL's
-  // `side` and the shared flag — is left as the reader set it; only what is
-  // drawn reads this. Stage 2's "open this chat on the right" hooks in here.
+  // canvas takes the whole width. `sideOpen` itself is left as it is; only
+  // what is drawn reads this — and a tab writes neither the URL's `side` nor
+  // the shared flag from it (the effect below; WS-47).
   const paneShown = sideOpen && !IS_WS_FRAME;
   // Bumped when the node pane must REBOOT on a session for the node already
   // shown (a Recent row's hop onto the selected node, below): the frame's src
   // is otherwise frozen per node and tab (`nodeBootSrc`).
   const [nodeBootSeq, setNodeBootSeq] = useState(0);
+  // Bumped to REMOUNT the node frame on its landing (the New task card's
+  // Open, `openChatFromRail`): a frame already home has picked its draft, and
+  // its src is the same string, so only a fresh mount reads the card's.
+  const [nodeHomeSeq, setNodeHomeSeq] = useState(0);
   // Bumped when the node frame's chat moves (`onNodeFrameLoad`'s mirror), so
   // what reads `nodeSessions` at render (the rail's `activeSessionId`) sees it.
   const [, setNodeSessionSeq] = useState(0);
@@ -940,6 +965,10 @@ export default function CanvasWorkspace({
   // the still is taken from this document, so this document learns it too.
   useEffect(() => watchTopOrigin(window), []);
   const requestCanvasShot = useCallback(async (what: CanvasShotWhat, udf?: string, by: CanvasShotBy = "user"): Promise<ShotAnswer> => {
+    // A BACKGROUND TAB (SPEC §56 WS-47) has no pixels of its own: its frame
+    // is `display: none` and the window shows another tab — which is what
+    // every road below would photograph, or wait 45 s on. Its own sentence.
+    if (isTabHidden()) return { ok: false, error: BACKGROUND_TAB_SENTENCE };
     if (shotBusyRef.current || shotPendingRef.current) {
       return { ok: false, error: "a canvas screenshot is already being taken" };
     }
@@ -1031,7 +1060,8 @@ export default function CanvasWorkspace({
       }
       // A HIDDEN page, for the agent: the stale still BEFORE the embed road,
       // whose draw in a hidden document mostly runs out its 45 s first.
-      if (by === "agent" && native && document.visibilityState !== "visible") {
+      // (Never for a background tab: the window's still is another tab's.)
+      if (by === "agent" && native && document.visibilityState !== "visible" && !isTabHidden()) {
         const still = await staleStill();
         if (still) return still;
       }
@@ -1079,7 +1109,7 @@ export default function CanvasWorkspace({
     // not a fresh still wearing a false caveat.
     // (Tried before the embed road when the page was hidden already; here
     // for a page hidden while the embed road ran.)
-    if (!answer.ok && by === "agent" && native && !staleTried && document.visibilityState !== "visible") {
+    if (!answer.ok && by === "agent" && native && !staleTried && document.visibilityState !== "visible" && !isTabHidden()) {
       // The scrim the slow road showed is in the DOM until React commits
       // and the browser paints; the gate would read it as "covered" (the
       // same wait the frame-up path takes above).
@@ -1809,10 +1839,38 @@ export default function CanvasWorkspace({
     window.addEventListener("focus", sendHostFocus);
     window.addEventListener("blur", sendHostFocus);
     document.addEventListener("visibilitychange", sendHostFocus);
+    // IN A WORKSPACE TAB the focus that counts is the HOST window's (header):
+    // its focus and blur are heard there, and the host's word that this tab
+    // was shown or hidden here. The host outlives this document, so its
+    // listeners also go when the frame does (a closed tab unmounts nothing).
+    const host = hostWindow();
+    const offHost = () => {
+      try {
+        host?.removeEventListener("focus", sendHostFocus);
+        host?.removeEventListener("blur", sendHostFocus);
+      } catch {
+        /* the host went first */
+      }
+    };
+    if (host) {
+      window.addEventListener(TAB_VISIBILITY_EVENT, sendHostFocus);
+      window.addEventListener("pagehide", offHost);
+      try {
+        host.addEventListener("focus", sendHostFocus);
+        host.addEventListener("blur", sendHostFocus);
+      } catch {
+        /* no host to hear: this document's own events are what there is */
+      }
+    }
     return () => {
       window.removeEventListener("focus", sendHostFocus);
       window.removeEventListener("blur", sendHostFocus);
       document.removeEventListener("visibilitychange", sendHostFocus);
+      if (host) {
+        window.removeEventListener(TAB_VISIBILITY_EVENT, sendHostFocus);
+        window.removeEventListener("pagehide", offHost);
+        offHost();
+      }
     };
   }, [sendHostFocus]);
 
@@ -1847,8 +1905,8 @@ export default function CanvasWorkspace({
   const focusCanvasOnEnter = useCallback(
     (e: React.MouseEvent) => {
       if (e.buttons !== 0) return;
-      if (railCardPinnedRef.current) return;
-      if (activeElementIsEditable(document)) return;
+      if (IS_WS_FRAME ? hostRailCardPinned() : railCardPinnedRef.current) return;
+      if (activeElementIsEditable(typingDocument())) return;
       frameRef.current?.focus({ preventScroll: true });
     },
     [],
@@ -1876,6 +1934,38 @@ export default function CanvasWorkspace({
   // whose busy window EXPIRED with nothing newer is rejected (see `abandon`).
   const relayChainRef = useRef<Promise<void>>(Promise.resolve());
   const relayTicketRef = useRef(0);
+  // CLOSING THIS TAB MUST NOT DROP WHAT THE FRAME POSTED (SPEC §56 WS-46).
+  // A workspace tab's close removes this document, and every relay still on
+  // the chain (a snapshot, a rename hint, a body — one waiting out a busy
+  // clone included) would die with it, the edit never reaching the clone.
+  // `chainRelay` counts what is owed; while anything is, the host keeps this
+  // frame, hidden, until the chain has drained or its short wait ran out.
+  // Nothing outside a tab (`holdTabClose`).
+  const relaysOwedRef = useRef(0);
+  const chainRelay = useCallback((run: () => Promise<void>) => {
+    relaysOwedRef.current += 1;
+    relayChainRef.current = relayChainRef.current.then(run).finally(() => {
+      relaysOwedRef.current -= 1;
+    });
+  }, []);
+  useEffect(
+    () =>
+      holdTabClose(() => {
+        if (relaysOwedRef.current === 0) return null;
+        // Until NOTHING is owed, not only what is on the chain at the close:
+        // a relay queued behind one still out (a body after a snapshot)
+        // lengthens the chain past the promise read here. A chain that
+        // stopped growing with work still counted cannot drain: stop.
+        return (async () => {
+          while (relaysOwedRef.current > 0) {
+            const chain = relayChainRef.current;
+            await chain.catch(() => undefined);
+            if (relayChainRef.current === chain) break;
+          }
+        })();
+      }),
+    [],
+  );
   const enqueueRelay = useCallback((gen: number, seq: number): number => {
     relayIdRef.current += 1;
     const id = relayIdRef.current;
@@ -2013,7 +2103,7 @@ export default function CanvasWorkspace({
           } else {
             if (ack.code === "gone" && ack.kept) {
               const kept = ack.kept;
-              notify(keptEditNotice(body.file, () => void navigateUrl(viewUrlForFsPath(kept))));
+              notify(namedNotice(keptEditNotice(body.file, () => openFromNotice(viewUrlForFsPath(kept))), noticeCanvas(name)));
             }
             post({
               type: "fused-embed-body-rejected",
@@ -2461,6 +2551,8 @@ export default function CanvasWorkspace({
       if (event.origin !== baseOriginRef.current) return;
       const type = event.data?.type;
       if (type === "fused-embed-auth-ready" || type === "fused-embed-auth-refresh") {
+        // From THE workbench frame only, like every message below.
+        if (event.source !== frameRef.current?.contentWindow) return;
         void seedToken();
         if (type === "fused-embed-auth-ready") {
           sendHostFocus();
@@ -2496,9 +2588,7 @@ export default function CanvasWorkspace({
         if (typeof gen !== "number" || typeof seq !== "number" || !body || typeof body !== "object") return;
         relayTicketRef.current += 1;
         const qid = enqueueRelay(gen, seq);
-        relayChainRef.current = relayChainRef.current.then(() =>
-          relaySnapshot(qid, gen, seq, body as Record<string, unknown>),
-        );
+        chainRelay(() => relaySnapshot(qid, gen, seq, body as Record<string, unknown>));
       }
       if (type === "fused-embed-rename") {
         // The rename hint: posted the moment a UDF is renamed, before any
@@ -2513,7 +2603,7 @@ export default function CanvasWorkspace({
         if (typeof from !== "string" || typeof to !== "string" || !from || !to) return;
         relayTicketRef.current += 1;
         const qid = enqueueRelay(gen, seq);
-        relayChainRef.current = relayChainRef.current.then(() =>
+        chainRelay(() =>
           relaySnapshot(qid, gen, seq, null, {
             from,
             to,
@@ -2531,7 +2621,7 @@ export default function CanvasWorkspace({
         if (typeof seq !== "number" || typeof node !== "string" || !node) return;
         if (typeof file !== "string" || typeof base_hash !== "string" || typeof text !== "string") return;
         const body = { node, file, base_hash, text };
-        relayChainRef.current = relayChainRef.current.then(() => relayBody(seq, body));
+        chainRelay(() => relayBody(seq, body));
       }
       if (type === "fused-embed-ai") {
         // From THE workbench frame only: it spends this Mac's agent logins.
@@ -2681,7 +2771,7 @@ export default function CanvasWorkspace({
         removalsByRevRef.current.delete(rev);
         if (ok && removed) {
           const notice = removalNotice(removed.filter((r) => !skipped?.includes(r.name)));
-          if (notice) notify(notice);
+          if (notice) notify(namedNotice(notice, noticeCanvas(name)));
         }
         relayChainRef.current = relayChainRef.current.then(() =>
           ackDelta(env, name, rev, ok, reason, skipped, frameId).then(() => undefined, () => undefined),
@@ -2696,6 +2786,7 @@ export default function CanvasWorkspace({
         }
       }
       if (type === "fused-embed-selection") {
+        if (event.source !== frameRef.current?.contentWindow) return;
         // Before its first hello the frame has not hydrated: what it holds
         // selected is the shell's boot default (`udf_1`), not a node of this
         // canvas, and following it opened that file's pane over the chat the
@@ -2867,7 +2958,7 @@ export default function CanvasWorkspace({
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [seedToken, sendSelect, sendHostFocus, sendCodePanelState, sendAiModels, relaySnapshot, relayBody, relayAi, relayAiToolResult, abortAi, relayDelta, enqueueRelay, env, name, settleShot]);
+  }, [seedToken, sendSelect, sendHostFocus, sendCodePanelState, sendAiModels, relaySnapshot, relayBody, relayAi, relayAiToolResult, abortAi, relayDelta, enqueueRelay, chainRelay, env, name, settleShot]);
 
   // The hosted editor's URL, for the sync strip's workbench link.
   const workbenchUrl =
@@ -2918,7 +3009,10 @@ export default function CanvasWorkspace({
   // …and the right pane's shut state (`side=off`, see `sideOpenFromUrl`) —
   // and the shared flag with it, so the explorer and the app page open the
   // way this page was left (platform/lib/side-hidden).
+  // Not from a workspace tab (WS-47): it draws no pane, so its `sideOpen` is
+  // nobody's choice — and the flag is every other page's.
   useEffect(() => {
+    if (IS_WS_FRAME) return;
     setSideHidden(!sideOpen);
     const url = new URL(window.location.href);
     if (sideOpen) url.searchParams.delete("side");
@@ -2991,8 +3085,15 @@ export default function CanvasWorkspace({
         },
       );
     };
+    // A background tab (WS-47) skips the fallback's ticks: nobody reads its
+    // strip, and the socket's reconnect (never paused) brings the state — and
+    // whatever moved meanwhile, `onopen` — the moment it is back. Shown again,
+    // the next tick is at most SYNC_POLL_MS away.
+    const pollTick = () => {
+      if (!isTabHidden()) pollOnce();
+    };
     const startPolling = () => {
-      if (pollTimer === null) pollTimer = window.setInterval(pollOnce, SYNC_POLL_MS);
+      if (pollTimer === null) pollTimer = window.setInterval(pollTick, SYNC_POLL_MS);
     };
     const stopPolling = () => {
       if (pollTimer !== null) window.clearInterval(pollTimer);
@@ -3274,6 +3375,51 @@ export default function CanvasWorkspace({
       setCanvasChatSeq((n) => n + 1);
     });
   };
+  // THE RAIL'S DOORS (ClaudeRail `onOpenChat`). The New task card's Open is a
+  // landing door onto the clone, or onto one node file in it (`paneLandingHop`):
+  // that is THIS page's right pane on its new-chat composer, never the clone's
+  // listing in the explorer (Akshil, 2026-11-30). The card's draft goes with
+  // it: the canvas chat takes it in place (`held-draft-handoff`); a node's
+  // frame is another document, so it is remounted and picks the node's newest
+  // draft — the card's, written before the hop. Every other href navigates.
+  const openChatFromRail = (href: string): Promise<boolean> => {
+    const hop = dir ? paneLandingHop(href, dir) : null;
+    if (!hop) return navigateUrl(href);
+    setSideOpen(true);
+    if (hop.file === null) {
+      // The card was pressed on the whole canvas and a node's pane is up
+      // since: back to the canvas chat, as the rail's canvas seat goes.
+      if (node) {
+        const url = new URL(window.location.href);
+        for (const k of CHAT_PARAMS) url.searchParams.delete(k);
+        window.history.replaceState(window.history.state, "", url);
+        canvasChatSidRef.current = null;
+        // A fresh mount, so a Fix run's `runId` is not handed to it again.
+        setCanvasChatSeq((n) => n + 1);
+        selectFromRail(null);
+      } else paneHomeFromRail();
+      return Promise.resolve(true);
+    }
+    nodeSessions.delete(nodeSessionKey(env, name, hop.file));
+    const url = new URL(window.location.href);
+    for (const k of CHAT_PARAMS) url.searchParams.delete(k);
+    window.history.replaceState(window.history.state, "", url);
+    nodeBootRef.current = null;
+    if (node?.file === hop.file) {
+      setNodeHomeSeq((n) => n + 1);
+      return Promise.resolve(true);
+    }
+    // Another node than the pane's (the card keeps the place it was pressed
+    // on): the PANE moves to it now, not on the workbench's echo — the
+    // workbench may already hold that node selected (a task's door moved the
+    // pane alone), and then no echo comes (Bugbot on #2545). The workbench is
+    // asked to select it too, so the rail and the selection agree.
+    const sel = nodeSelOf(hop.file);
+    setNodeBootSeq((n) => n + 1);
+    setNode(sel);
+    askSelect(sel.udfName);
+    return Promise.resolve(true);
+  };
   // WHERE THE RAIL STANDS (claude-rail-lib `RailPlace`): this canvas, narrowed
   // to the node's file the WORKBENCH holds selected (`wbSelFile`) — not the
   // pane's node (owner, 2026-11-06: "filtering is based only on selection,
@@ -3305,6 +3451,8 @@ export default function CanvasWorkspace({
     if (!dir) return;
     openInWorkspace(chatUrl(dir, "") + (runId ? "&run=" + encodeURIComponent(runId) : ""));
   };
+  const fixPanelGateRef = useRef<HiddenGated | null>(null);
+  useEffect(() => () => fixPanelGateRef.current?.cancel(), []);
   const onFix = async () => {
     setFixBusy(true);
     setFixError(null);
@@ -3350,7 +3498,14 @@ export default function CanvasWorkspace({
       // other chat (see `runId` below).
       setFixChatSeq(canvasChatSeqRef.current);
       setFixRunId(run_id);
-      if (IS_WS_FRAME) showFixInPanel(run_id);
+      // …beside THIS tab only (WS-47): a reader who switched tabs while the
+      // request was out gets the fix's chat when this tab is next shown, not
+      // over the page they went to.
+      if (IS_WS_FRAME) {
+        fixPanelGateRef.current?.cancel();
+        fixPanelGateRef.current = pauseWhileHidden(() => showFixInPanel(run_id));
+        fixPanelGateRef.current();
+      }
     } catch (e) {
       setFixError((e as Error).message);
     } finally {
@@ -3727,7 +3882,7 @@ export default function CanvasWorkspace({
             // strip (the workbench's own code pane is the code view). Keyed
             // per file so a node switch is a fresh open.
             <div
-              key={nodeFile(dir, node)}
+              key={nodeFile(dir, node) + "\0" + nodeHomeSeq}
               className="canvas-node-file"
               style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}
             >
@@ -3841,7 +3996,7 @@ export default function CanvasWorkspace({
                 ? nodeSessions.get(nodeSessionKey(env, name, node.file)) ?? null
                 : new URLSearchParams(window.location.search).get("session_id")
             }
-            onOpenChat={(href) => navigateUrl(href)}
+            onOpenChat={openChatFromRail}
             // The card's node chip: the workbench selects the node (zooms to
             // it, shows its code); its selection echo sets `node` here.
             onSelectNode={selectFromRail}

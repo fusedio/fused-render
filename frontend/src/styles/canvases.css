@@ -77,6 +77,71 @@
   }
 }
 
+/* A list request is out (first load or a re-check): a 3px accent bar along the
+   top edge of the scroller. Sticky and zero-height, so it neither scrolls
+   away nor moves the page; drawn late and held (Canvases.tsx useHeldBusy). */
+.canvases-progress {
+  position: sticky;
+  top: 0;
+  z-index: 12;
+  height: 0;
+  pointer-events: none;
+}
+.canvases-progress-bar {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.canvases-progress-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 34%;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+  animation: canvases-progress-slide 1.15s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+@keyframes canvases-progress-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+/* Where the list stands, in words, right above the cards. Muted at rest (the
+   freshness stamp), full ink while a request is out, green for the moment
+   after one lands. A fixed line height, so its states never shift the grid. */
+.canvases-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--fg-muted);
+  /* The mirror chip floats on the subtitle's line above. */
+  clear: both;
+}
+.canvases-status.is-checking {
+  color: var(--fg);
+}
+.canvases-status.is-landed {
+  color: var(--success);
+}
+.canvases-status-icon {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+.canvases-status-icon.is-spinning {
+  animation: canvases-refreshing-spin 0.9s linear infinite;
+}
+
 /* The reference canvases (apps/canvases/MirrorStatus.tsx): how many read-only
    copies Claude has to search and when they were last updated. Quiet by
    design — muted 12px text, no border — and absent altogether for a reader
@@ -465,6 +530,95 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   color: var(--fg-faint);
 }
 
+/* The last list check added this canvas: an accent border, a ring that fades,
+   and a tag. Nothing like the opening scrim below — the card stays live. */
+.canvas-card.is-new {
+  border-color: var(--accent);
+  animation: canvas-card-arrive 2.4s ease-out;
+}
+.canvas-card-new {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  z-index: 10;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+@keyframes canvas-card-arrive {
+  0% {
+    opacity: 0;
+    transform: scale(0.96);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+  15% {
+    opacity: 1;
+    transform: none;
+  }
+  60% {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
+
+/* First load, nothing saved on disk: card outlines in the grid's own shape. */
+.canvas-card.is-skeleton {
+  pointer-events: none;
+}
+.canvas-card-bone {
+  position: relative;
+  overflow: hidden;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--fg) 9%, transparent);
+}
+.canvas-card-bone.is-line {
+  width: 62%;
+  height: 12px;
+  margin: 4px 0;
+}
+.canvas-card-bone::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 30%,
+    color-mix(in srgb, var(--fg) 10%, transparent) 50%,
+    transparent 70%
+  );
+  background-size: 250% 100%;
+  animation: canvas-card-bone-sweep 1.5s linear infinite;
+}
+@keyframes canvas-card-bone-sweep {
+  from {
+    background-position: 130% 0;
+  }
+  to {
+    background-position: -130% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvases-progress-bar::after {
+    width: 100%;
+    opacity: 0.6;
+    animation: none;
+  }
+  .canvas-card.is-new,
+  .canvas-card-bone::after {
+    animation: none;
+  }
+}
+
 /* Opening (clone + sync) — the hosted card's copy-in-progress scrim. */
 .canvas-card-scrim {
   position: absolute;
@@ -726,5 +880,11 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   }
   .canvases-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+  /* The reference-canvases chip on a line of its own: floated, it squeezed
+     the subtitle into a two-word column beside it. */
+  .canvases-mirror {
+    float: none;
+    margin: 0 0 6px -6px;
   }
 }

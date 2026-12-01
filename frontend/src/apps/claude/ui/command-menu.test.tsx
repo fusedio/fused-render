@@ -65,16 +65,16 @@ describe("the menu's keyboard model", () => {
 });
 
 describe("the transcript chip", () => {
-  test("the first token is a chip and the text joins back exactly", () => {
+  test("the first token is a chip and the rest is markdown", () => {
     let r: ReactTestRenderer | undefined;
     act(() => {
       r = create(<UserWords text={"/review the diff"} />);
     });
     const chip = r!.root.findByProps({ className: "chat-cmd-chip" });
     expect(chip.props.children).toBe("/review");
-    expect((r!.toJSON() as unknown as unknown[]).flat().map((n) =>
-      typeof n === "string" ? n : (n as { children: string[] }).children.join(""),
-    ).join("")).toBe("/review the diff");
+    // The arguments are markdown now (a MarkdownView), handed the rest verbatim.
+    const rest = r!.root.findAll((i) => typeof i.type !== "string" && String(i.props.className ?? "").includes("user-md-rest"));
+    expect(rest.map((m) => m.props.text)).toEqual([" the diff"]);
     act(() => r!.unmount());
   });
 });
@@ -111,7 +111,6 @@ function mount(answer: (cmd: ClassifiedCommand) => boolean | void = () => true) 
           setPermission() {},
         }}
         status="idle"
-        back="/explorer/view/p"
         onSend={(text) => sent.push(text)}
         onStop={() => {}}
         slashCommands={[{ name: "compact", description: "Compact the conversation", source: "builtin" }]}

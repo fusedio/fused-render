@@ -40,6 +40,17 @@ PowerShell (pwsh / Windows PowerShell, via ConPTY): `-NoExit -Command` dot-sourc
 a shim that wraps `prompt` (133;D, 7, 133;A) and PSReadLine's
 `PSConsoleHostReadLine` (633;E, 133;C), after the user's $PROFILE has loaded.
 
+PATH pin (zsh and bash only): the server puts the bundled `fused` CLI wrapper's
+directory (`$FUSED_RENDER_FUSED_CLI_DIR`) first on the PATH it hands the
+terminal, but the login shell's own startup files (path_helper, `~/.local/bin`,
+pyenv, pipx ...) prepend dirs in front of it and a different `fused` would win.
+So the shims move that dir back to the front once, AFTER the startup files:
+bash right after its login/rc sourcing, zsh from a one-shot precmd hook (it
+must run after `.zlogin`, which zsh reads after `.zshrc`). Once, not at every
+prompt, so a PATH the user changes later (a venv activate) is kept. The
+wrapper is a /bin/sh script, so the PowerShell shim does not pin, and fish/sh
+are not integrated at all.
+
 The shim files are generated from the strings below into a per-user directory
 under the system temp dir (not shipped as package data, so every bundle layout
 gets them for free).
@@ -104,7 +115,21 @@ __fr_preexec() {
   c=${c//$'\a'/\\x07}
   builtin printf '\e]633;E;%s\a\e]133;C\a' "$c"
 }
-precmd_functions=(__fr_precmd_first $precmd_functions __fr_precmd_last)
+# Put the bundled `fused` wrapper's dir back in front of PATH, ONCE. The login
+# shell's startup files (and `.zlogin`, which zsh reads after this file) may
+# have prepended their own dirs; running as a precmd hook means all of them
+# are done. It unregisters itself so a PATH the user changes later (a venv
+# activate, an export) is never undone, and it hands `$?` back so the hook
+# after it still sees the last command's status.
+__fr_pin_fused() {
+  local __fr_ec=$?
+  if [[ -n $FUSED_RENDER_FUSED_CLI_DIR ]]; then
+    path=("$FUSED_RENDER_FUSED_CLI_DIR" "${(@)path:#$FUSED_RENDER_FUSED_CLI_DIR}")
+  fi
+  precmd_functions=(${precmd_functions:#__fr_pin_fused})
+  return $__fr_ec
+}
+precmd_functions=(__fr_precmd_first __fr_pin_fused $precmd_functions __fr_precmd_last)
 preexec_functions=($preexec_functions __fr_preexec)
 
 # Give the user's own ZDOTDIR back (or none) so .zlogin, HISTFILE and nested
@@ -128,6 +153,21 @@ else
   [ -r "$HOME/.bashrc" ] && . "$HOME/.bashrc"
 fi
 unset FUSED_SHELL_LOGIN
+
+# Pin the bundled `fused` wrapper's dir first on PATH, once, now that the
+# startup files above have had their say.
+if [ -n "$FUSED_RENDER_FUSED_CLI_DIR" ]; then
+  __fr_p=":$PATH:"
+  while :; do
+    case "$__fr_p" in
+      *":$FUSED_RENDER_FUSED_CLI_DIR:"*) __fr_p="${__fr_p/":$FUSED_RENDER_FUSED_CLI_DIR:"/:}" ;;
+      *) break ;;
+    esac
+  done
+  __fr_p="${__fr_p#:}"
+  PATH="$FUSED_RENDER_FUSED_CLI_DIR${__fr_p:+:${__fr_p%:}}"
+  unset __fr_p
+fi
 
 __fr_armed=0
 __fr_pre() {

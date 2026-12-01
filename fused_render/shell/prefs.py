@@ -492,6 +492,13 @@ def project_queue_enabled() -> bool:
     return read_prefs().get("project_queue_enabled") is True
 
 
+def chat_autofold_enabled() -> bool:
+    """Whether opening a chat folds every reply except the newest three
+    (default ON — only a stored `false` is off). Off: nothing folds on its own;
+    manual fold toggles still work."""
+    return read_prefs().get("chat_autofold_enabled") is not False
+
+
 def chat_recap_enabled() -> bool:
     """Whether the in-chat recap fold ("while you were away" and on open, in the
     chat and the Tasks peek) is shown (default ON — only a stored `false` is
@@ -531,11 +538,10 @@ def canvas_shot_slow_fallback_enabled() -> bool:
 
 
 def rail_extras_enabled() -> bool:
-    """Whether the Claude rail's extras are on (owner, 2026-11-23: one switch
-    for three): a file page's other views (the mode menu's entries, the
-    active one left out) as doors above Git, each previewing the file that
-    way in a rail card; the expandable rail (a button at its top left widens
-    it to icon + title, its inner edge drags its width); and FREE PINS — a
+    """Whether the Claude rail's extras are on (owner, 2026-11-23; the
+    expandable rail it also held was removed 2026-11-30): a file page's other
+    views (the mode menu's entries, the active one left out) as doors above
+    Git, each previewing the file that way in a rail card; and FREE PINS — a
     pinned rail window keeps its exact place and size and the rail's column
     goes to a second, non-pinned window (up to four windows). Default off.
     Same idiom as `canvas_shot_slow_fallback_enabled`: only a stored `true`
@@ -552,8 +558,23 @@ def left_rail_peek_enabled() -> bool:
     rail's window A card — hover to preview, a press inside keeps it, its pin
     holds it — while a click on the icon still navigates. Default off. Same
     idiom as `rail_extras_enabled`: only a stored `true` is on.
+
+    TURNED OFF AND HIDDEN (owner, 2026-11-30): off for everybody — a stored
+    `true` is ignored and Settings no longer draws its row. The code and the
+    PUT key stay so it can come back by restoring the read below.
     """
-    return read_prefs().get("left_rail_peek_enabled") is True
+    return False
+
+
+def rail_section_cap_enabled() -> bool:
+    """Whether a workspace's rail caps each of its two sections (the active
+    tab's tasks, the other tabs') at three slots, the third a count item that
+    opens the Tasks page on that section's projects (owner, 2026-11-30;
+    SPEC §56 WS-27). Only means something with `workspace_tabs_enabled`, and
+    is read with it through /api/config, so flipping it reloads the window.
+    Default off; only a stored `true` is on.
+    """
+    return read_prefs().get("rail_section_cap_enabled") is True
 
 
 def workspace_tabs_enabled() -> bool:
@@ -1288,6 +1309,9 @@ def _prefs_response() -> dict:
         # Whether the in-chat recap fold is shown (default on,
         # `chat_recap_enabled`). Does not touch Tasks titles.
         "chat_recap": {"enabled": chat_recap_enabled()},
+        # Fold all but the newest 3 replies when a chat opens (default on,
+        # `chat_autofold_enabled`).
+        "chat_autofold": {"enabled": chat_autofold_enabled()},
         # Breakout side chats (opt-in beta, `breakout_enabled`).
         "breakout": {"enabled": breakout_enabled()},
         # Experts (experimental, `experts_enabled`; env can force it).
@@ -1295,7 +1319,7 @@ def _prefs_response() -> dict:
         # The slow in-canvas screenshot fallback on a Mac
         # (`canvas_shot_slow_fallback_enabled`; off by default).
         "canvas_shot": {"slow_fallback": canvas_shot_slow_fallback_enabled()},
-        # The rail's extras — mode doors, the expandable rail, free pins
+        # The rail's extras — mode doors, free pins
         # (`rail_extras_enabled`; off by default).
         "rail_extras": {"enabled": rail_extras_enabled()},
         # The collapsed left sidebar's hover previews
@@ -1304,6 +1328,9 @@ def _prefs_response() -> dict:
         # Tabs on the left, one panel on the right
         # (`workspace_tabs_enabled`; off by default).
         "workspace_tabs": {"enabled": workspace_tabs_enabled()},
+        # A workspace rail's three slots a section and its count items
+        # (`rail_section_cap_enabled`; off by default).
+        "rail_section_cap": {"enabled": rail_section_cap_enabled()},
         # Stable AI Tasks titles (`task_summary_titles_enabled`).
         "task_summary_titles": {"enabled": task_summary_titles_enabled()},
         # Lean Claude sessions (`claude_strict_mcp_enabled`, default off).
@@ -1651,6 +1678,13 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                                     status_code=400)
             prefs["chat_recap_enabled"] = value
             changed = True
+        if "chat_autofold_enabled" in body:
+            value = body.get("chat_autofold_enabled")
+            if not isinstance(value, bool):
+                return JSONResponse({"error": "'chat_autofold_enabled' must be a boolean"},
+                                    status_code=400)
+            prefs["chat_autofold_enabled"] = value
+            changed = True
         if "breakout_enabled" in body:
             value = body.get("breakout_enabled")
             if not isinstance(value, bool):
@@ -1692,6 +1726,13 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                 return JSONResponse({"error": "'workspace_tabs_enabled' must be a boolean"},
                                     status_code=400)
             prefs["workspace_tabs_enabled"] = value
+            changed = True
+        if "rail_section_cap_enabled" in body:
+            value = body.get("rail_section_cap_enabled")
+            if not isinstance(value, bool):
+                return JSONResponse({"error": "'rail_section_cap_enabled' must be a boolean"},
+                                    status_code=400)
+            prefs["rail_section_cap_enabled"] = value
             changed = True
         if "task_summary_titles_enabled" in body:
             value = body.get("task_summary_titles_enabled")
@@ -2057,7 +2098,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'chat_recap_enabled', 'breakout_enabled', 'experts_enabled', "
                           "'canvas_shot_slow_fallback_enabled', "
                           "'rail_extras_enabled', 'left_rail_peek_enabled', "
-                          "'workspace_tabs_enabled', "
+                          "'workspace_tabs_enabled', 'rail_section_cap_enabled', "
                           "'task_summary_titles_enabled', "
                           "'claude_strict_mcp_enabled', 'claude_default_permission', "
                           "'bots_autostage', 'bots_sounds', 'bots_clear_enabled', "

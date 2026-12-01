@@ -145,7 +145,7 @@ test("a link to a local file points at the viewer and carries the path (chat lin
   expect(html).toContain('href="/render?path=%2FUsers%2Fu%2F.claude%2Fskills%2Ffused-udf-spec%2FSKILL.md"');
   expect(html).toContain('data-path="/Users/u/.claude/skills/fused-udf-spec/SKILL.md"');
   expect(html).toContain('rel="noopener noreferrer"');
-  expect(html).toContain(">the spec</a>");
+  expect(html).toContain("</span>t</span>he spec</a>");
 });
 
 test("file:// and ~/ links are local too; a space survives the round trip", () => {

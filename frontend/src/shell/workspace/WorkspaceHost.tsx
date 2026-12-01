@@ -36,6 +36,7 @@ import { attachEmbedUrlChange, detachEmbedUrlChange, type UrlChangeHook } from "
 import { TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
 import {
   registerWorkspaceImpl,
+  tabCloseHold,
   WS_ARM_BOOKMARK_EVENT,
   WS_BOOKMARKS_EVENT,
   WS_SELECT_NODE_EVENT,
@@ -48,6 +49,7 @@ import { pendingEntryId } from "@platform/lib/queue";
 import type { Task, TaskPulseTask } from "@platform/lib/api";
 import { displayName } from "@platform/lib/flavor";
 import { notifyArmedChanged, useFavicon } from "@platform/lib/hooks";
+import type { WsOpenTab } from "@platform/lib/workspace-bridge";
 import type { Config } from "@platform/lib/api";
 import { ClaudeRail, type NewTaskSeed } from "@shell/claude-rail/ClaudeRail";
 import { placeRoot, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
@@ -69,7 +71,10 @@ import {
   encodeRight,
   HOME_URL,
   isHomeUrl,
+  isNewTabUrl,
   isSpaUrl,
+  NEW_TAB_URL,
+  landingReturn,
   neighborAfterClose,
   normalizeOpenUrl,
   landPendingArms,
@@ -91,10 +96,13 @@ import {
   rightOnlyView,
   rightSession,
   sameRight,
+  pageIsKept,
   samePage,
+  settledWithin,
   splitArrival,
   stripHash,
-  tabKind,
+  tabAlreadyOn,
+  tabKindOf,
   tabLabel,
   type RightView,
 } from "./workspace-lib";
@@ -134,7 +142,11 @@ function showsOf(view: RightView | null): RailPanelShows {
   if (!view) return { kind: "none" };
   switch (view.kind) {
     case "tasks":
-      return { kind: "tasks" };
+      return {
+        kind: "tasks",
+        ...(view.projects?.length ? { projects: view.projects } : {}),
+        ...(view.peek ? { peek: true } : {}),
+      };
     case "bots":
       return { kind: "bots" };
     case "git":
@@ -219,6 +231,11 @@ function stateTitles(state: HistoryWsState | null, count: number): string[] | nu
   if (!Array.isArray(titles) || titles.length !== count) return null;
   return titles.every((x) => typeof x === "string") ? (titles as string[]) : null;
 }
+
+// How long a closed tab's frame is kept, hidden, for what its page still owes
+// (WS-46): a canvas page's relays land in well under this; one stuck behind a
+// busy clone must not keep a closed tab's page alive for its two minutes.
+const TAB_CLOSE_WAIT_MS = 2000;
 
 const isWizard = (url: string) => url.split(/[?#]/, 1)[0] === ONBOARDING_PATH;
 
@@ -315,6 +332,9 @@ export default function WorkspaceHost({
     tabArms: new Map<string, HeldTabArm<Document>>(),
   }).current;
   const frames = useRef(new Map<string, HTMLIFrameElement>()).current;
+  // Tabs already closed whose frame is kept, hidden, until its page has
+  // settled what it owes (`dropTab`, WS-46). In no strip and no history entry.
+  const retiring = useRef(new Map<string, Tab>()).current;
   const wiring = useRef(new Map<string, FrameWiring>()).current;
   const wireOf = (id: string): FrameWiring => {
     let w = wiring.get(id);
@@ -390,7 +410,10 @@ export default function WorkspaceHost({
   };
 
   // ---- frame wiring, per load ------------------------------------------------
-  const readTab = (id: string) => {
+  // The tab a traversal just landed on another tab's page (`readTab`): its
+  // own popstate rule below must not show it.
+  const popYielded = useRef<string | null>(null);
+  const readTab = (id: string, traversed = false) => {
     const t = st.tabs.get(id);
     const iframe = frames.get(id);
     if (!t || !iframe) return;
@@ -418,6 +441,23 @@ export default function WorkspaceHost({
       void live.current.openRightView(only, "replace");
       putBack(id, t.url);
       return;
+    }
+    // A TAB THAT LANDED ON A PAGE ANOTHER TAB SHOWS (WS-46). Its own router
+    // hands such a hop up before it is made (`takeHop`); this is the net
+    // under what bypassed it (Back / Forward inside the tab, a plain anchor,
+    // a location.assign). Two frames on one canvas would both write its clone.
+    if (loc) {
+      const urls = st.order.map((x) => st.tabs.get(x)?.url ?? HOME_URL);
+      const self = st.order.indexOf(id);
+      const hit = tabAlreadyOn(urls, self, loc);
+      if (hit !== -1) {
+        if (traversed) popYielded.current = id;
+        // The tab on the page is shown when the reader was looking at this
+        // one or just traversed into it; a hidden tab that moved by itself
+        // only goes back.
+        yieldTab(id, loc, landingReturn(urls, self), id === st.active || traversed ? st.order[hit] : null);
+        return;
+      }
     }
     if (loc) {
       // Another page: the place the last one published is not this one's.
@@ -511,6 +551,35 @@ export default function WorkspaceHost({
     live.current.close(id);
   };
 
+  // UNDO A TAB'S LANDING ON ANOTHER TAB'S PAGE (WS-46), and show that tab
+  // (`show`). The landing's own entry is REWRITTEN to where the tab stood
+  // (`prev`) before the switch is pushed, so the switch is the one new step
+  // and no entry of this tab's is left on that page — pushed first, Back
+  // would land the tab there again, for ever. Between two pages of this SPA
+  // that is a replace inside the frame, no reload; a page with no router
+  // (`/render`) is loaded over instead, and the switch rewrites the entry it
+  // happened in. A tab that stood nowhere of its own closes.
+  const yieldTab = (id: string, loc: string, prev: string | null, show: string | null) => {
+    const win = frames.get(id)?.contentWindow;
+    if (!prev) {
+      if (show) activate(show, "none");
+      live.current.close(id);
+      return;
+    }
+    if (win && isSpaUrl(prev) && isSpaUrl(loc)) {
+      try {
+        win.history.replaceState(null, "", prev);
+        win.dispatchEvent(new (win as Window & typeof globalThis).Event(NAV_EVENT));
+        if (show) activate(show, "push");
+        return;
+      } catch {
+        /* frame mid-navigation: load over it */
+      }
+    }
+    if (show) activate(show, "replace");
+    putBack(id, prev);
+  };
+
   const unwire = (id: string) => {
     const w = wiring.get(id);
     if (!w) return;
@@ -533,6 +602,8 @@ export default function WorkspaceHost({
   };
 
   const onFrameLoad = (id: string, iframe: HTMLIFrameElement) => {
+    // A closed tab's frame, kept for what it owes (`dropTab`): nothing to wire.
+    if (!st.tabs.has(id)) return;
     // Fade in rather than flash an unpainted frame (`.is-loaded`, workspace.css).
     iframe.classList.add("is-loaded");
     unwire(id);
@@ -558,13 +629,16 @@ export default function WorkspaceHost({
     // A new document is a new Window: flag, listeners and hook all go back on.
     signalVisibility(id);
     const win = iframe.contentWindow;
-    w.hook = attachEmbedUrlChange(iframe, () => readTab(id));
+    w.hook = attachEmbedUrlChange(iframe, (e?: Event) => readTab(id, e?.type === "popstate"));
     // NOTHING NAVIGATES UNSEEN. Back/Forward walk the window's JOINT history,
     // which interleaves every frame's entries: a step can land in a tab that is
     // not shown. That tab is shown, so the reader sees what their Back did.
     if (win) {
       const handler = () => {
-        if (id !== st.active && st.tabs.has(id)) activate(id, "replace");
+        // (The hook above heard this popstate first.)
+        const yielded = popYielded.current === id;
+        popYielded.current = null;
+        if (!yielded && id !== st.active && st.tabs.has(id)) activate(id, "replace");
       };
       try {
         win.addEventListener("popstate", handler);
@@ -732,15 +806,75 @@ export default function WorkspaceHost({
     navigateTab(st.active, url, opts?.call, armFor(st.active, url, false, armed));
   };
 
+  // A NEW TAB (WS-44, the strip's + and ⌘T): its search page at the end,
+  // shown — never matched to an open one (several may stand at once), so
+  // not through the open rules.
+  const newTab = (): boolean => {
+    const t = addTab(NEW_TAB_URL);
+    activate(t.id, "push");
+    return true;
+  };
+
+  // What a new tab's page lists to switch to: every other tab, plain data.
+  const openTabs = (from: Window): WsOpenTab[] =>
+    st.order.flatMap((id, i) => {
+      const t = st.tabs.get(id);
+      if (!t || frames.get(id)?.contentWindow === from) return [];
+      return [{ id, label: labelOf(t), url: t.url, kind: tabKindOf(t.url, t.place), icon: t.icon, home: i === 0 }];
+    });
+
+  // A NEW TAB'S "SWITCH TO TAB" (Notion's): that tab shows and the empty new
+  // tab goes, one history step — Back brings the new tab back, shown.
+  const switchToTab = (from: Window, id: string) => {
+    if (!st.tabs.has(id)) return;
+    const fromId = st.order.find((x) => frames.get(x)?.contentWindow === from);
+    if (fromId === id) return;
+    const t = fromId ? st.tabs.get(fromId) : undefined;
+    if (!fromId || fromId === homeId() || !t || !isNewTabUrl(t.url)) {
+      activate(id, "push");
+      return;
+    }
+    st.order = st.order.filter((x) => x !== fromId);
+    dropTab(fromId);
+    activate(id, "none");
+    pushMirror();
+    rerender();
+  };
+
+  // A TAB GOES; ITS FRAME WAITS FOR WHAT ITS PAGE OWES (WS-46). Unmounting
+  // the frame kills its document, and a canvas page's queued relays (the
+  // workbench's last edits on their way to the clone) with it. A page that
+  // says it owes work (`tabCloseHold`) keeps its frame — hidden, unwired, in
+  // no strip — until that settles or TAB_CLOSE_WAIT_MS ran out; every other
+  // tab's frame is dropped at once, as before.
   const dropTab = (id: string) => {
     unwire(id);
     wiring.delete(id);
+    const t = st.tabs.get(id);
     st.tabs.delete(id);
-    st.mounted = st.mounted.filter((x) => x !== id);
     R.places.delete(id);
     R.arms.delete(id);
     R.tabArms.delete(id);
+    const owed = t ? tabCloseHold(frames.get(id)?.contentWindow) : null;
+    if (!t || !owed) {
+      st.mounted = st.mounted.filter((x) => x !== id);
+      return;
+    }
+    retiring.set(id, t);
+    void settledWithin(owed, TAB_CLOSE_WAIT_MS).then(() => endRetiring(id));
   };
+  const endRetiring = (id: string) => {
+    if (!retiring.delete(id)) return;
+    st.mounted = st.mounted.filter((x) => x !== id);
+    rerender();
+  };
+  // A TAB OPENED (OR RESTORED) ON A PAGE WHOSE CLOSED FRAME IS STILL KEPT
+  // waits for it: its own frame mounts once the kept one has gone (the
+  // render below), so the page never has two frames and nothing the kept
+  // one owes is cut off (WS-46). At most TAB_CLOSE_WAIT_MS. A tab whose
+  // frame already stands (it navigated there by itself) is left alone.
+  const waitsForKept = (id: string, t: Tab): boolean =>
+    !frames.has(id) && pageIsKept(t.url, Array.from(retiring.values(), (r) => r.url));
 
   const close = (id: string) => {
     const idx = st.order.indexOf(id);
@@ -820,7 +954,10 @@ export default function WorkspaceHost({
   };
 
   // WHERE A URL GOES (WS-15): the host sink, the rail's and the panel's doors.
-  const openHref = (raw: string, opts?: { newTab?: boolean; call?: NavCall }) => {
+  // A hop the PANEL takes answers whether it went (`openRightView`: a chat
+  // there may refuse the leave) — what a rail card's Open waits for before it
+  // lets its pin go (ClaudeRail `onOpenChat`); a page's hop answers nothing.
+  const openHref = (raw: string, opts?: { newTab?: boolean; call?: NavCall }): Promise<boolean> | void => {
     const n = normalizeOpenUrl(raw, location.href);
     if (n && n.kind === "same" && !opts?.newTab && !isWizard(n.url)) {
       const place = classifyNav(n.url);
@@ -830,15 +967,13 @@ export default function WorkspaceHost({
       // address would read as following the bookmark (WS-38).
       if (place.side === "right") {
         takeArmedHandoff();
-        void openRightView(place.view);
-        return;
+        return openRightView(place.view);
       }
       if (place.side === "session") {
         const view = viewForSession(place.sessionId);
         if (view) {
           takeArmedHandoff();
-          void openRightView(view);
-          return;
+          return openRightView(view);
         }
       }
     }
@@ -846,7 +981,7 @@ export default function WorkspaceHost({
   };
 
   // A FRAME'S HOP (workspace-bridge `takeHop`): true when the host took it.
-  const takeHop = (raw: string, role: WsRole): boolean => {
+  const takeHop = (raw: string, role: WsRole, win?: Window): boolean => {
     const n = normalizeOpenUrl(raw, location.href);
     if (!n || n.kind !== "same" || isWizard(n.url)) return false;
     const place = classifyNav(n.url);
@@ -867,6 +1002,17 @@ export default function WorkspaceHost({
     if (role === "panel") {
       open(n.url);
       return true;
+    }
+    // A TAB'S OWN HOP TO A PAGE ANOTHER TAB SHOWS (WS-46) is an open of that
+    // page (WS-5): the tab on it is shown and this one stays where it is —
+    // one history step, and never two tabs on one page.
+    if (win) {
+      const urls = st.order.map((x) => st.tabs.get(x)?.url ?? HOME_URL);
+      const self = st.order.findIndex((x) => frames.get(x)?.contentWindow === win);
+      if (tabAlreadyOn(urls, self, n.url) !== -1) {
+        open(n.url);
+        return true;
+      }
     }
     return false;
   };
@@ -1028,7 +1174,9 @@ export default function WorkspaceHost({
       else if (want && st.tabs.has(want) && !used.has(want)) id = want;
       else if (!ids) id = st.order.find((x) => x !== homeId() && !used.has(x) && samePage(st.tabs.get(x)!.url, u));
       if (!id) {
-        const t = makeTab(u, want && !st.tabs.has(want) ? want : undefined, titles?.[i], places?.[i]);
+        // …under its own id, unless that id's old frame is still kept for
+        // what it owes (`dropTab`): the tab that comes back is a new frame.
+        const t = makeTab(u, want && !st.tabs.has(want) && !retiring.has(want) ? want : undefined, titles?.[i], places?.[i]);
         st.tabs.set(t.id, t);
         const prev = parsedIds[parsedIds.length - 1];
         const order = st.order.slice();
@@ -1054,12 +1202,17 @@ export default function WorkspaceHost({
 
   // Handlers close over `st` and stable maps but are re-created per render, so
   // the effects below read them through a ref.
-  const live = useRef({ onPopState, open, close, openHref, openRightView, takeHop, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude });
-  live.current = { onPopState, open, close, openHref, openRightView, takeHop, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude };
+  const live = useRef({ onPopState, open, close, openHref, openRightView, takeHop, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, openTabs, switchToTab });
+  live.current = { onPopState, open, close, openHref, openRightView, takeHop, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, openTabs, switchToTab };
+  // The rail's + (and a new tab's new chat), set where its target is known.
+  const openHomeRef = useRef<() => void>(noop);
 
   // After a switch the shown frame takes focus, so the keyboard is in the page
   // the reader chose, not left on the strip or in a hidden frame.
   const focusPending = useRef(false);
+  // The rail's own word on its pinned cards (ClaudeRail `onCardPinned`), for
+  // the canvas tab that would otherwise take the focus on a hover (WS-47).
+  const railCardPinned = useRef(false);
   useEffect(() => {
     if (!focusPending.current) return;
     focusPending.current = false;
@@ -1076,7 +1229,7 @@ export default function WorkspaceHost({
       openPage: (url, opts) => live.current.open(String(url), { newTab: opts?.newTab }),
       openHref: (url, opts) => live.current.openHref(String(url), { newTab: opts?.newTab }),
       openRight: (view, opts) => void live.current.openRightView(parseRight(view), opts?.replace ? "replace" : "push"),
-      takeHop: (url, role) => live.current.takeHop(String(url), role),
+      takeHop: (url, role, win) => live.current.takeHop(String(url), role, win),
       adoptArrival: (win, url) => live.current.adoptArrival(win, String(url)),
       publishPlace: (win, info) => live.current.publishPlace(win, info),
       tabArmed: (win, arm) => live.current.tabArmed(win, arm),
@@ -1091,6 +1244,11 @@ export default function WorkspaceHost({
           ...(typeof req?.command === "string" ? { command: req.command } : {}),
           ...(typeof req?.execute === "boolean" ? { execute: req.execute } : {}),
         }),
+      newTab: () => live.current.newTab(),
+      openTabs: (from) => live.current.openTabs(from),
+      switchToTab: (from, id) => live.current.switchToTab(from, String(id)),
+      openClaudeHome: () => openHomeRef.current(),
+      railCardPinned: () => railCardPinned.current,
       pageUrl: () => {
         const t = st.tabs.get(st.active);
         return t ? t.url : pageUrlOf(location.pathname + location.search);
@@ -1163,7 +1321,7 @@ export default function WorkspaceHost({
 
   const stripTabs = st.order.map((id, i) => {
     const t = st.tabs.get(id)!;
-    return { id, label: labelOf(t), kind: tabKind(t.url), icon: t.icon, active: id === st.active, home: i === 0 };
+    return { id, label: labelOf(t), kind: tabKindOf(t.url, t.place), icon: t.icon, active: id === st.active, home: i === 0 };
   });
   // The window's own icon follows the shown page's, as it did before tabs.
   useFavicon(st.tabs.get(st.active)?.icon ?? null);
@@ -1246,8 +1404,20 @@ export default function WorkspaceHost({
       /* frame mid-navigation */
     }
   };
+  // The + is the ACTIVE TAB's Claude home, fixed at the click (WS-21): the
+  // place's target, else the default Fused folder.
+  openHomeRef.current = () => {
+    const file = railNewTask.target || config.fused_dir;
+    if (file) void openRightView({ kind: "chat", file, query: "" });
+  };
   const peekSession = view?.kind === "tasks" && view.peek && !pendingEntryId(view.peek) ? view.peek : null;
   const panel: RailPanel = {
+    // THE PANEL'S STATE PICKS THE RAIL'S MODE (WS-41): open, the rail drives
+    // it and its hovers say the title only; closed, the rail reads what the
+    // panel shows and drives nothing — a click shows its card, held and
+    // pinnable as a favourite's, and the panel opens from a card's Open,
+    // which reaches this host like any hop.
+    open: !!view,
     // THE + IS LIT ONLY FOR THE HOME IT WOULD OPEN: a chat's Back leaves the
     // panel on ITS folder's home, which is not the active tab's — the + must
     // not read as open there (its click then brings the active tab's).
@@ -1273,7 +1443,8 @@ export default function WorkspaceHost({
       }
       return false;
     },
-    openTasks: () => void openRightView({ kind: "tasks", peek: null }),
+    openTasks: (projects) =>
+      void openRightView(projects?.length ? { kind: "tasks", peek: null, projects: [...projects] } : { kind: "tasks", peek: null }),
     openBots: () => void openRightView({ kind: "bots", url: "/bots" }),
     openGit: () => {
       if (railGitPath) void openRightView({ kind: "git", path: railGitPath });
@@ -1281,12 +1452,7 @@ export default function WorkspaceHost({
     openMode: (mode) => {
       if (pubModes) void openRightView({ kind: "mode", mode, file: pubModes.path, ...(pubModes.rev ? { rev: pubModes.rev } : {}) });
     },
-    // The + is the ACTIVE TAB's Claude home, fixed at the click (WS-21):
-    // the place's target, else the default Fused folder.
-    openHome: () => {
-      const file = railNewTask.target || config.fused_dir;
-      if (file) void openRightView({ kind: "chat", file, query: "" });
-    },
+    openHome: () => openHomeRef.current(),
   };
 
   // Mounted while closed too: it keeps its Tasks and Bots (WorkspacePanel).
@@ -1302,7 +1468,9 @@ export default function WorkspaceHost({
       onNavigate={(url) => openHref(url)}
       onTasksPeek={(key, how = "push") => {
         // A kept, hidden Tasks view never takes the panel back.
-        if (parseRight(st.right)?.kind === "tasks") setRight(encodeRight({ kind: "tasks", peek: key }), how);
+        // …and a seeded one keeps its seed under the peek (its `projects`).
+        const shown = parseRight(st.right);
+        if (shown?.kind === "tasks") setRight(encodeRight({ ...shown, peek: key }), how);
       }}
       onBotsSync={(url) => {
         if (parseRight(st.right)?.kind !== "bots") return;
@@ -1315,12 +1483,14 @@ export default function WorkspaceHost({
   return (
     <div className="shell-main-row ws-row">
       <div className="ws-left">
-        <TabStrip tabs={stripTabs} onSelect={(id) => activate(id, "push")} onClose={(id) => close(id)} />
+        <TabStrip tabs={stripTabs} onSelect={(id) => activate(id, "push")} onClose={(id) => close(id)} onNew={newTab} />
         <div className="ws-frames">
           {/* MOUNT order, append/remove only (TM-5) — never strip order. */}
           {st.mounted.map((id) => {
-            const t = st.tabs.get(id);
+            const live = st.tabs.get(id);
+            const t = live ?? retiring.get(id);
             if (!t) return null;
+            if (live && waitsForKept(id, live)) return null;
             return (
               <iframe
                 key={id}
@@ -1329,7 +1499,7 @@ export default function WorkspaceHost({
                 data-ws-role={id === homeId() ? "home" : "tab"}
                 ref={(el) => {
                   if (el) frames.set(id, el);
-                  else if (!st.tabs.has(id)) frames.delete(id);
+                  else if (!st.tabs.has(id) && !retiring.has(id)) frames.delete(id);
                 }}
                 className="ws-frame"
                 title={labelOf(t)}
@@ -1351,10 +1521,11 @@ export default function WorkspaceHost({
         {...(railModes ? { fileModes: railModes } : {})}
         activeSessionId={rightSession(view) ?? peekSession}
         onOpen={noop}
-        onOpenChat={(href) => {
-          openHref(href);
-        }}
+        onOpenChat={(href) => openHref(href)}
         onPullStart={noPull}
+        onCardPinned={(on) => {
+          railCardPinned.current = on;
+        }}
         {...(canvasSelect
           ? {
               onSelectNode: (udfName: string | null) => selectInTab(udfName, null, false),
@@ -1363,6 +1534,7 @@ export default function WorkspaceHost({
           : {})}
         panel={panel}
         otherPlaces={otherPlaces}
+        sectionCap={config.rail_section_cap_enabled === true}
       />
     </div>
   );

@@ -13,8 +13,8 @@ run does not: nobody is there to approve a start.
     the rest  a send / stop / archive goes through the session's permission mode like any other tool
 
 Hearing back: a watcher follows each task the expert started (and each follow-up it sent) until it settles, then
-tells the main chat with one message into its live session. With no live session (the chat is closed, a learning
-run holds the home, the server restarted) the note waits in the state (`task_notes`) and rides on the answer of
+tells the main chat with one message into its live session. With no live session (the chat is closed, the
+server restarted) the note waits in the state (`task_notes`) and rides on the answer of
 the expert's next task tool call.
 """
 from __future__ import annotations
@@ -26,7 +26,7 @@ import time
 from urllib.parse import quote
 
 from fused_render.bots import tasktools
-from fused_render.experts import chat, update
+from fused_render.experts import chat
 
 logger = logging.getLogger(__name__)
 
@@ -134,7 +134,7 @@ def _tell(home: str, text: str) -> None:
     msg = f"[Task update from the app, not typed by the user] {text}"
     try:
         main = chat.load(home).get("main")
-        if main and not update.learning(home):
+        if main:
             from fused_render.claude_agent import agent_module
             agent = agent_module()
             run_id = str((agent._live_host(home, main) or {}).get("run_id") or "")

@@ -35,7 +35,7 @@ export function BreakoutSelectionBar({ count, expert, onExpert, onStart, onCance
               value={expert?.id ?? ""}
               onChange={(e) => {
                 const s = experts.find((x) => x.id === e.target.value);
-                onExpert(s && { id: s.id, name: s.name, home: s.home });
+                onExpert(s && { id: s.id, name: s.name, home: s.home, backend: s.backend });
               }}
             >
               <option value="">No expert</option>

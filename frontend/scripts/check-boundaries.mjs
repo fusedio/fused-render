@@ -166,6 +166,14 @@ const SHELL_OPEN_TO_APPS = new Set([
   // pane draws the same head every task view draws. TaskHead imports only
   // TaskPeekWho (already open here) and row-fit (pure) — no cycle.
   "shell/TaskHead",
+  // THE WHEN MENU (shell/WhenMenu) and the payload builder under it
+  // (shell/schedule-payload), for the chat composer's When pill (Akshil,
+  // 2026-11-29): the composer and the New task card open ONE menu and schedule
+  // through ONE builder, rather than two kept looking alike. WhenMenu imports
+  // only platform, ./Dropdown and ./schedule-lib; schedule-payload is pure —
+  // neither reaches back into apps, so no cycle.
+  "shell/WhenMenu",
+  "shell/schedule-payload",
 ]);
 
 const violations = [];

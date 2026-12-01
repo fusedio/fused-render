@@ -198,8 +198,9 @@ export interface DraftsSnapshot {
  * `ClaudeChat` receives it. The other two quote that string rather than
  * building one of their own:
  *
- *   * the Schedule hop's `?draft=` param IS this key (`SchedButton.go`), which
- *     is how the task form knows which record it is editing;
+ *   * a task form opened on this chat's draft names it by this key
+ *     (`?draft=`; the composer's old Schedule hop, now its When pill, sends
+ *     `draft_key` with the same string), which is how it knows the record;
  *   * `schedule-lib.explorerUrl(target, "")` builds its path out of it, which
  *     is where a `new:<file>` draft ROW sends a reader — so the chat that opens
  *     is mounted on the same `file` and its composer seeds from the same key.

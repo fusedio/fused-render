@@ -48,6 +48,9 @@ export interface Config {
   // `workspace_tabs_enabled` pref)? Here, not only in Prefs, because the shell
   // decides before its first render. Absent (older server) reads as off.
   workspace_tabs_enabled?: boolean;
+  // In a workspace: does the rail cap each section at three slots, the third
+  // a count item (`rail_section_cap_enabled`)? Absent reads as off.
+  rail_section_cap_enabled?: boolean;
   // Self-update state (fused_render/update/mac.py) — present only when the
   // packaged mac app started the update manager; absent on dev servers and
   // the Linux package (it updates through its supervisor).
@@ -682,6 +685,11 @@ export interface ClaudeLoginStatus {
    *  printed for a browser it could not open (WSL, ssh). That page hands out a
    *  code, which goes back through `submitAgentLoginCode`. */
   url?: string | null;
+  /** Copilot only: "plaintext" when GitHub accepted the sign-in and the CLI had
+   *  no system keychain to save it in (WSL, a headless Linux box). The page
+   *  then offers the person the choice of a plain file:
+   *  `startAgentLogin(backend, { plaintext: true })`. */
+  needs?: "plaintext" | null;
 }
 
 /** Start a browser sign-in. The CLI opens the page and completes on its own
@@ -751,8 +759,12 @@ export function getAgentInstall(backend: string): Promise<ClaudeInstallStatus> {
   return getJson<ClaudeInstallStatus>(agentRoute(backend, "install"));
 }
 
-export function startAgentLogin(backend: string): Promise<ClaudeLoginStatus> {
-  return postJson<ClaudeLoginStatus>(agentRoute(backend, "login"), {});
+export function startAgentLogin(
+  backend: string,
+  opts?: { plaintext?: boolean },
+): Promise<ClaudeLoginStatus> {
+  return postJson<ClaudeLoginStatus>(
+    agentRoute(backend, "login"), opts?.plaintext ? { plaintext: true } : {});
 }
 
 export function getAgentLogin(backend: string): Promise<ClaudeLoginStatus> {
@@ -1620,6 +1632,8 @@ export interface Prefs {
   // The in-chat recap fold (`chat_recap_enabled`, shell/prefs.py; DEFAULT ON).
   // Optional: absent (an older server) reads as on, like the server's default.
   chat_recap?: { enabled: boolean };
+  // Fold all but the newest 3 replies on open (`chat_autofold_enabled`; DEFAULT ON).
+  chat_autofold?: { enabled: boolean };
   // Breakout side chats (`breakout_enabled`, shell/prefs.py; opt-in, off by
   // default). Optional like `queue`: absent reads as off.
   breakout?: { enabled: boolean };
@@ -1631,7 +1645,7 @@ export interface Prefs {
   // Optional: absent (older server) reads as off.
   canvas_shot?: { slow_fallback: boolean };
   // Rail extras (`rail_extras_enabled`, shell/prefs.py; off by default): a
-  // file's other views as doors above Git, the expandable rail, and free
+  // file's other views as doors above Git, and free
   // pinned rail windows (exact place and size, a second window for the rest).
   // Optional: absent (older server) reads as off.
   rail_extras?: { enabled: boolean };
@@ -1642,6 +1656,9 @@ export interface Prefs {
   // Tabs and side panel (`workspace_tabs_enabled`, shell/prefs.py; off by
   // default, D1514). Optional: absent (older server) reads as off.
   workspace_tabs?: { enabled: boolean };
+  // Rail: three tasks a section (`rail_section_cap_enabled`, shell/prefs.py;
+  // off by default). Optional: absent (older server) reads as off.
+  rail_section_cap?: { enabled: boolean };
   // Stable AI titles: Tasks rows titled only by the stable `title` (`task_summary_titles_enabled`,
   // shell/prefs.py; off by default). Optional: absent reads as off.
   task_summary_titles?: { enabled: boolean };
@@ -2217,6 +2234,10 @@ export function putClaudeMaxConcurrentSessions(max: number): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { claude_max_concurrent_sessions: max });
 }
 
+export function putChatAutofoldEnabled(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { chat_autofold_enabled: enabled });
+}
+
 export function putChatRecapEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { chat_recap_enabled: enabled });
 }
@@ -2243,6 +2264,10 @@ export function putLeftRailPeekEnabled(enabled: boolean): Promise<Prefs> {
 
 export function putWorkspaceTabsEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { workspace_tabs_enabled: enabled });
+}
+
+export function putRailSectionCapEnabled(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { rail_section_cap_enabled: enabled });
 }
 
 /** One PUT per Bots page-wide switch (`Prefs.bots`). */
@@ -2274,8 +2299,6 @@ export function putPinnedTasks(keys: string[]): Promise<Prefs> {
 export interface UiLayoutDoc {
   v: 1;
   sidebar?: { width: number; collapsed: boolean };
-  /** The right rail's width and expanded flag (platform/lib/railstate.ts). */
-  rail?: { width: number; expanded: boolean };
   /** The workspace's right panel width (shell/workspace/panel-width.ts). */
   workspace?: { rightWidth: number };
   bookmarksCollapsed?: boolean;

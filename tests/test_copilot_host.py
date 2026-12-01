@@ -95,7 +95,7 @@ class Session:
 
     def __init__(self, agent, tmp_path, resume=False, fake_args=(), env=None,
                  transcript_seed=None, cli_mode=None, messages=(),
-                 seed_bucket=None, canvas_clone=False):
+                 seed_bucket=None, canvas_clone=False, run_files=None):
         import agent_roots  # importable once agent.py seeded the shared dir
         self.agent = agent
         # A resume names its session; a fresh one learns it off the init row,
@@ -111,6 +111,11 @@ class Session:
         with open(os.path.join(self.run_dir, "meta.json"), "w") as fh:
             json.dump({"resumed_from": self._sid, "file": self.cwd,
                        "backend": "copilot"}, fh)
+        # Other run-dir files `_start` writes before the host (an expert's
+        # launch spec, `expert.json`): `{name: json}`.
+        for name, data in (run_files or {}).items():
+            with open(os.path.join(self.run_dir, name), "w") as fh:
+                json.dump(data, fh)
         # Where this session's transcript lives: the cwd's own bucket, or —
         # `seed_bucket`, a resume whose transcript is elsewhere (a moved
         # folder) — that one.
@@ -550,6 +555,11 @@ def test_tool_mapping_table(host_mod, tmp_path):
     assert inp["_acp"] == {"kind": "other", "title": "fused_render-app_state",
                            "raw": {"reason": "look"}}
     assert m("other", "github-list_issues", {}, [], "")[0] == "github-list_issues"
+    # A server this run's mcp.json names (an expert's) is respelled like fused's own; any other stays.
+    servers = ("expert_canvas", "expert_services", "fused_render")
+    assert m("other", "expert_canvas-canvas_create", {"name": "n"}, [], "", None, servers)[0] \
+        == "mcp__expert_canvas__canvas_create"
+    assert m("other", "github-list_issues", {}, [], "", None, servers)[0] == "github-list_issues"
     assert m("", "", None, None, "")[0] == "tool"
     # Every mapping carries `_acp` with the kind and title it came from.
     for kind in ("execute", "read", "fetch", "search", "edit", "think"):
@@ -766,6 +776,7 @@ def test_an_allow_once_answers_allow_once(start):
     answers = _perm_answers(s, _perm_rpc_id(s))
     assert [a["result"]["outcome"]["optionId"] for a in answers] == ["o-once"]
     assert s.config_values() == ["off"]   # the spawn's own; no card switch
+    assert json.load(open(os.path.join(s.run_dir, "allow_all.json"))) == {"on": False}
 
 
 def test_an_unanswered_card_denies_itself_after_the_timeout(start):
@@ -779,6 +790,20 @@ def test_an_unanswered_card_denies_itself_after_the_timeout(start):
     s.wait_results(1)
     res = json.load(open(os.path.join(s.run_dir, "perm", card["id"] + ".res.json")))
     assert res == {"decision": "deny", "reason": "timeout"}
+    answers = _perm_answers(s, _perm_rpc_id(s))
+    assert [a["result"]["outcome"]["optionId"] for a in answers] == ["o-no"]
+
+
+def test_an_unattended_expert_run_denies_every_card_at_once(start):
+    """An expert's learning run (its launch spec's `policy_env`, docs/experts.md §3) has nobody to answer a
+    card: the host answers `reject_once` itself and parks nothing — permission_server's own rule, which
+    Copilot's permissions never pass through."""
+    s = start(fake_args=["--perm"], cli_mode="auto",
+              run_files={"expert.json": {"kind": "update", "policy_env": {"FUSED_EXPERT_UNATTENDED": "1"}}})
+    assert _wait_for(lambda: len(s.out()) >= 1)
+    s.say("clean")
+    s.wait_results(1)
+    assert s.perm_requests() == []
     answers = _perm_answers(s, _perm_rpc_id(s))
     assert [a["result"]["outcome"]["optionId"] for a in answers] == ["o-no"]
 
@@ -997,6 +1022,8 @@ def test_auto_mode_turns_allow_all_on_before_the_first_prompt(start):
     s.wait_results(1)
     methods = s.methods_seen()
     assert s.config_values() == ["on"]
+    # Recorded for the server (ALLOW_ALL_FILE): a card of its own only while Copilot asks nothing.
+    assert json.load(open(os.path.join(s.run_dir, "allow_all.json"))) == {"on": True}
     mode = [e["msg"]["params"] for e in s.fake()
             if e.get("msg", {}).get("method") == "session/set_mode"]
     assert mode == [{"sessionId": s.sid, "modeId":

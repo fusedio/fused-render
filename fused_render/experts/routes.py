@@ -8,17 +8,19 @@ from __future__ import annotations
 
 import functools
 import os
+import time
 
 from fastapi import APIRouter, Body, Header, Query
 from fastapi.responses import JSONResponse
 
 from fused_render.server.common import _error, _require_fused
-from fused_render.experts import chat, history, launch, notes, services, show, store, tasks, update
+from fused_render.experts import appdoor, chat, history, launch, notes, services, show, store, tasks, update
+from fused_render.bots import tasktools
 from fused_render.experts import home as hm
 
 router = APIRouter()
 P = "/api/experts"
-FIELDS = ("name", "about", "folder", "face")
+FIELDS = ("name", "about", "folder", "face", "backend")
 
 
 def _handled(fn):
@@ -39,7 +41,7 @@ def _spec(spec_id: str) -> store.Expert:
     s = store.get(spec_id)
     if s is None:
         raise KeyError(spec_id)
-    return s
+    return store.settle_backend(s)  # its agent switched off: moved to the next one on, and saved
 
 
 def _fields(body) -> dict:
@@ -73,7 +75,7 @@ def _row(s: store.Expert) -> dict:
 @router.get(P)
 @_handled
 def experts_list():
-    return [_row(s) for s in store.all()]
+    return [_row(store.settle_backend(s)) for s in store.all()]
 
 
 @router.post(P)
@@ -83,7 +85,7 @@ def experts_create(body: dict = Body(...), x_fused: str | None = Header(default=
         return guard
     f = _fields(body)
     return _row(store.create(str(f.get("name") or ""), str(f.get("about") or ""), str(f.get("folder") or ""),
-                             f.get("face")))
+                             f.get("face"), backend=str(f.get("backend") or "claude")))
 
 
 @router.patch(P + "/{spec_id}")
@@ -135,6 +137,30 @@ def experts_chat_export(spec_id: str):
             "text": tasks._export_markdown(task, hist.get("turns") or [], hist.get("backend") or "")}
 
 
+@router.get(P + "/{spec_id}/package")
+@_handled
+def experts_package_plan(spec_id: str):
+    """What exporting this expert as a `.fusedexpert` would carry (`package.plan`): the export dialog's model."""
+    from fused_render.experts import package
+
+    return package.plan(spec_id)
+
+
+@router.post(P + "/{spec_id}/package")
+@_handled
+def experts_package_write(spec_id: str, body: dict = Body(default=None), x_fused: str | None = Header(default=None)):
+    """`{memory?, file_name?}`: write the `.fusedexpert` into Downloads and answer `{ok, path}`."""
+    if guard := _require_fused(x_fused):
+        return guard
+    from fused_render.experts import package
+    from fused_render.server.routers.appfile import _export_destination_dir
+
+    body = body if isinstance(body, dict) else {}
+    name = body.get("file_name") if isinstance(body.get("file_name"), str) else None
+    return {"ok": True, "path": package.write(spec_id, memory=body.get("memory") is True, file_name=name,
+                                              dest_dir=_export_destination_dir())}
+
+
 @router.post(P + "/{spec_id}/seen")
 @_handled
 def experts_seen(spec_id: str, x_fused: str | None = Header(default=None)):
@@ -168,10 +194,8 @@ def experts_skills(spec_id: str):
 
 def _skill_write(spec_id: str, name: str, fn) -> dict:
     """One Settings edit of a skill, committed by itself (only that skill's folder, so an open session's own edits
-    stay for its turn's commit). Refused during a learning run: a failed run puts skills back to the last commit."""
+    stay for its turn's commit)."""
     home = _spec(spec_id).home
-    if update.learning(home):
-        raise update.Busy("The expert is learning; try again when it has finished.")
     name = fn(home)
     history.commit(home, f"You edited the skill {name}", (os.path.join(".claude", "skills", name),))
     return {"skills": hm.skills(home)}
@@ -235,8 +259,77 @@ def experts_update(spec_id: str, x_fused: str | None = Header(default=None)):
 
 
 # ------------------------------------------------------- session MCP door ---
+#: The tools that ask the user every time (launch.spec `ask`), by server, as the server-side gate reads them.
+_GATED = {show.SERVER: (show.CREATE,), tasks.SERVER: (tasktools.START,)}
 # `bots/botmcp.py` for one services server of a session (launch.session_servers); after the routes above, so a
 # literal segment such as `changes` wins.
+# ---------------------------------------------------------- the app door (§18) ---
+# `fused.bots` on an app page reaches an expert through these three and the bots' roster (`appdoor.py`). The app
+# is named by the X-Fused-Page header, never by the body, and reads only the turns it started (the bots' rule,
+# docs/bots.md §13).
+def _app(x_fused_page):
+    from fused_render.bots import routes as bot_routes  # lazy: the bots layer imports half the server
+
+    return bot_routes, bot_routes._app_key(x_fused_page)
+
+
+def _app_refused(e: appdoor.Refused, s: store.Expert):
+    return JSONResponse({"error": str(e), "reason": e.reason, "task": "",
+                         "status": "running" if appdoor.busy(s.home) else "idle"}, status_code=409)
+
+
+@router.post(P + "/{spec_id}/app_send")
+@_handled
+def experts_app_send(spec_id: str, body: dict = Body(...), x_fused: str | None = Header(default=None),
+                     x_fused_page: str | None = Header(default=None)):
+    if guard := _require_fused(x_fused):
+        return guard
+    s = _spec(spec_id)
+    br, key = _app(x_fused_page)
+    body = body if isinstance(body, dict) else {}
+    text = str(body.get("text") or "").strip()
+    files = body.get("files") if isinstance(body.get("files"), list) else []
+    if not text and not files:
+        raise ValueError("empty message")
+    addr = br._own_addr(key, body["addr"]) if body.get("addr") else ""
+    decoded = br.decode_files(files)  # a bad file is a 400 before anything is stored or sent
+    try:
+        out = appdoor.send(s, key, text, decoded, addr)
+    except appdoor.Refused as e:
+        return _app_refused(e, s)
+    # `vision`: the expert opens an attached image with its own file tools.
+    return {"ok": True, "seq": 1, "vision": True, **out}
+
+
+@router.get(P + "/{spec_id}/app_events")
+@_handled
+def experts_app_events(spec_id: str, addr: str = Query(default=""), since: str = Query(default="0"),
+                       x_fused_page: str | None = Header(default=None)):
+    s = _spec(spec_id)
+    br, key = _app(x_fused_page)
+    try:
+        cur = int(since or 0)
+    except (TypeError, ValueError):
+        cur = 0
+    evs, live = appdoor.events(s, br._own_addr(key, addr), cur)
+    return {"events": evs, "live": live, "status": "running" if live else "idle", "ts": time.time()}
+
+
+@router.post(P + "/{spec_id}/app_stop")
+@_handled
+def experts_app_stop(spec_id: str, body: dict = Body(...), x_fused: str | None = Header(default=None),
+                     x_fused_page: str | None = Header(default=None)):
+    if guard := _require_fused(x_fused):
+        return guard
+    s = _spec(spec_id)
+    br, key = _app(x_fused_page)
+    try:
+        appdoor.stop(s, br._own_addr(key, (body if isinstance(body, dict) else {}).get("addr")))
+    except appdoor.Refused as e:
+        return _app_refused(e, s)
+    return {"ok": True}
+
+
 def _session(spec_id: str, token: str, server: str):
     s = _spec(spec_id)
     if not launch.check_token(spec_id, token):
@@ -268,6 +361,13 @@ def experts_session_tool(spec_id: str, server: str, body: dict = Body(...),
     if refused:
         return refused
     name = str(body.get("name") or "")
+    # A Copilot or Cursor session's MCP servers carry its run id (`agent._copilot_argv`, `_cursor_argv`), and
+    # its gated tools (the launch spec's `ask`: a new canvas, a new task) get their card from the server
+    # (`launch.ask_card`). A Claude session sends no run id: Claude Code's own ask rule raised the card before
+    # the call reached here.
+    run_id = str(body.get("run_id") or "")
+    if run_id and name in _GATED.get(server, ()) and not launch.ask_card(s, run_id, f"mcp__{server}__{name}", args):
+        return {"content": [{"type": "text", "text": launch.DECLINED}], "isError": True}
     if server == tasks.SERVER:
         return tasks.call(s, name, args)
     return show.call(s, name, args) if server == show.SERVER else services.call(s, server, name, args)

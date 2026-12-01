@@ -193,8 +193,7 @@ import {
   type StarMark,
 } from "./rail-peek-lib";
 import { publishWindowABox, setSnapGuide, setSnapGuides, windowABox } from "./card-snap";
-import { PinWindowA, RailPinButton } from "./RailPin";
-import { usePanelRailOn } from "./rail-panel";
+import { RailPinButton } from "./RailPin";
 import { isWorkspaceHost } from "@platform/lib/workspace-bridge";
 import {
   FLOAT_GRIPS,
@@ -215,7 +214,6 @@ import { magnetBox, usePusher, useWindowBox, windowPos } from "./rail-move-store
 import { drawnBox, useCardMove, useRailResizing } from "./useCardMove";
 import { useRailExtras } from "./rail-extras-flag";
 import { placeColumn } from "./rail-slots-lib";
-import { watchRailWidth } from "./rail-width-watch";
 
 /** Where a card's dragged size is kept in the ui-layout document: the
  *  rail's pinned card, or the favourite's (RailPeekProps `resizeKey`). */
@@ -567,7 +565,6 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
   // is window A's, the favourite's (`resizeKey`) window B's. Pinned and
   // dragged, it FLOATS: placed at the window's position, not beside the rail.
   const moveWin: RailWindow = win ?? (resizeKey === "canvasRailFav" ? "b" : "a");
-  const panelOn = usePanelRailOn();
   const move = useCardMove({
     win: moveWin,
     pinId,
@@ -576,8 +573,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
     shown: shown?.pulse.key ?? null,
     // A non-pin's head drag pins it (useCardMove `dragPins`): the pin icon's
     // own press.
-    // …never a window A card beside the workspace's panel (rail-panel.ts).
-    dragPins: !pinCtl.pinned && shown && !(moveWin === "a" && panelOn) ? pinCtl.onToggle : null,
+    dragPins: !pinCtl.pinned && shown ? pinCtl.onToggle : null,
   });
   const floatingRef = useRef(false);
   floatingRef.current = move.floating;
@@ -678,10 +674,6 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
   // Resolved once per rail element, not per placement: `rowOf` reads computed
   // style, and `place` runs on every scroll of the rail's list.
   const row = useMemo(() => rowOf(railEl), [railEl]);
-  // THE EXPANDABLE RAIL (rail-width-watch; Rail extras, the free pins' own
-  // switch): its edge moves with no window resize and no row reshaping — the
-  // card follows it too.
-  const followRailWidth = freePins;
   const place = (key: string): Box | null => {
     // FLOATING: at the window's position (read live — a drag moves it between
     // renders), at the card's size, inside the viewport; never "no room".
@@ -1019,15 +1011,13 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
     railEl.addEventListener("scroll", re, true);
     const ro = row && typeof ResizeObserver !== "undefined" ? new ResizeObserver(re) : null;
     if (row && ro) ro.observe(row);
-    const unwatch = followRailWidth ? watchRailWidth(railEl, re) : null;
     return () => {
       window.removeEventListener("resize", re);
       railEl.removeEventListener("scroll", re, true);
       ro?.disconnect();
-      unwatch?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shownKey, railEl, followRailWidth]);
+  }, [shownKey, railEl]);
   useEffect(() => {
     if (!shownKey || resizing) return;
     const next = place(shownKey);
@@ -1551,8 +1541,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
   // is the box's. Not while this card's own grip is held: the grip moves it.
   const drawn = freePins && move.floating && !resizing ? drawnBox(box, move.pos) : box;
   return createPortal(
-    // Window A's pin goes beside the workspace's panel (RailPin `PinWindowA`).
-    <PinWindowA.Provider value={moveWin === "a"}>
+    <>
     {bridge && (
       <div
         className={"claude-rail-peek-bridge" + (visible ? " is-on" : "")}
@@ -1810,7 +1799,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
         </div>
       </div>
     </div>
-    </PinWindowA.Provider>,
+    </>,
     document.body,
   );
 });

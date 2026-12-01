@@ -22,25 +22,32 @@
 // (the hover's grace and the bridge read it) and a press there is a press
 // inside the card — it makes the card temp, and the frame then takes the
 // pointer. A frame that takes the keyboard on its own while a preview hands
-// it back (peek-frame `reclaimFocus`).
+// it back (peek-frame `reclaimFocus`). THE WHEEL AND THE FIRST PRESS STILL
+// REACH THE PAGE (frame-reach; owner, 2026-11-29): the wheel over a preview
+// scrolls the page under the pointer, and the press that makes the card temp
+// is replayed on what it was aimed at — the shield held over the frame until
+// that press is up (`data-pressing`), so its click is the card body's.
 //
 // THE HEAD: the pin (RailPinButton, the Git and mode cards'), the icon and
 // title, the Home card's ← Back and search box, and Open — the entry's Open
 // (the Home card's: what it shows), then the card goes. In a workspace host
 // only a favourite's card has the pin (SPEC §56 WS-28).
-import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent } from "react";
 import { ArrowLeft } from "lucide-react";
 import { NAV_EVENT, navigateUrl, urlForFsPath } from "@platform/lib/router";
 import { DoorCard } from "@shell/claude-rail/DoorCard";
 import { RailPinButton, useTempOutside } from "@shell/claude-rail/RailPin";
 import { FRAME_LINGER_MS, PeekFrame, usePeekFrameRules } from "@shell/claude-rail/peek-frame";
+import { forwardWheel, replayClick } from "./frame-reach";
 import {
   bookmarkFrameSrc,
   cardOpenTarget,
   framePainted,
   frameSrcOf,
-  leftFrameLook,
+  type HomeStep,
+  leftCardHolds,
   leftDoorSelector,
+  leftFrameLook,
   leftPressVerdict,
   trailBack,
   trailFrameAt,
@@ -48,7 +55,6 @@ import {
   trailOpen,
   trailPage,
   trailResults,
-  type HomeStep,
 } from "./left-peek-lib";
 import { FilesSearch } from "@apps/explorer/FilesHome";
 import { useIndexStatus } from "@platform/lib/index-status";
@@ -89,10 +95,62 @@ function cssId(id: string): string {
   return "#" + id.replace(/([^\w-])/g, "\\$1");
 }
 
+/** SHIFT HELD while a host's card is up (owner, 2026-11-29: "shift should
+ *  change the wordings open to new tab"): Open reads "Open in new tab", and a click
+ *  in the preview opens there. Read from the keyboard — this window's and the
+ *  card's own frame's (it has the keys once pressed) — and from the pointer
+ *  over the card, which carries the key's state without a key event (Shift
+ *  pressed before the card came up). Let go on blur: a key up elsewhere never
+ *  arrives. */
+function useShiftHeld(active: boolean, frameRef: MutableRefObject<HTMLIFrameElement | null>, frameKey: string | null) {
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (!active) {
+      setHeld(false);
+      return;
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Shift") setHeld(e.type === "keydown");
+      else setHeld(e.shiftKey);
+    };
+    const letGo = () => setHeld(false);
+    const wins: Window[] = [window];
+    try {
+      const w = frameRef.current?.contentWindow;
+      if (w && w !== window) {
+        void w.document;
+        wins.push(w);
+      }
+    } catch {
+      /* not ours to read */
+    }
+    for (const w of wins) {
+      w.addEventListener("keydown", onKey, true);
+      w.addEventListener("keyup", onKey, true);
+    }
+    window.addEventListener("blur", letGo);
+    return () => {
+      for (const w of wins) {
+        w.removeEventListener("keydown", onKey, true);
+        w.removeEventListener("keyup", onKey, true);
+      }
+      window.removeEventListener("blur", letGo);
+    };
+  }, [active, frameRef, frameKey]);
+  const onPointer = useCallback(
+    (e: { shiftKey: boolean }) => {
+      if (active) setHeld(e.shiftKey);
+    },
+    [active],
+  );
+  return [held && active, onPointer] as const;
+}
+
 /** How long the spinner waits for a framed page to say it has drawn. */
 const PAINT_WAIT_MS = 20_000;
-/** The "+ New app" card's height: the composer and its chips, no more. */
-const COMPOSE_HEIGHT = 300;
+/** The "+ New app" card's height: the composer and its chips (two rows of
+ *  them in a card this narrow: they wrap, never scroll sideways), no more. */
+const COMPOSE_HEIGHT = 340;
 
 export function LeftPeek() {
   const on = useLeftRailPeek();
@@ -143,13 +201,13 @@ export function LeftPeek() {
   return (
     <>
       {keys.map((k) => (
-        <LeftCard key={k} itemKey={k} on={on} />
+        <LeftCard key={k} itemKey={k} on={on} collapsed={collapsed} />
       ))}
     </>
   );
 }
 
-function LeftCard({ itemKey, on }: { itemKey: string; on: boolean }) {
+function LeftCard({ itemKey, on, collapsed }: { itemKey: string; on: boolean; collapsed: boolean }) {
   const store = leftCardStore(itemKey);
   const snap = useLeftPeek();
   const { items, rail } = snap;
@@ -194,6 +252,65 @@ function LeftCard({ itemKey, on }: { itemKey: string; on: boolean }) {
     classify: leftPressVerdict,
     viewFlag: leftViewPress,
   });
+
+  // THE WHEEL AND THE FIRST PRESS, HANDED ON (header; frame-reach). Both
+  // land on the body itself only while the frame is shielded — a live frame
+  // takes them first, and the body's other content (a still, the composer,
+  // the results) is its own.
+  const bodyEl = useRef<HTMLDivElement | null>(null);
+  const wheelOff = useRef<(() => void) | null>(null);
+  const bodyRef = useCallback((el: HTMLDivElement | null) => {
+    wheelOff.current?.();
+    wheelOff.current = null;
+    bodyEl.current = el;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      const f = frameRef.current;
+      if (e.target === el && f && forwardWheel(f, e)) e.preventDefault();
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    wheelOff.current = () => el.removeEventListener("wheel", onWheel);
+  }, []);
+  // The press on the shield: where, and on which frame. The shield stays up
+  // (`data-pressing`) until the press is up, so the click is the body's.
+  const press = useRef<{ x: number; y: number; frame: HTMLIFrameElement } | null>(null);
+  // The card's Open as a new tab (set each render, where the card's api is).
+  const shiftOpen = useRef<() => void>(() => {});
+  const endPress = useCallback(() => {
+    press.current = null;
+    bodyEl.current?.removeAttribute("data-pressing");
+  }, []);
+  const onBodyPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const f = frameRef.current;
+    press.current = null;
+    if (e.button !== 0 || e.target !== e.currentTarget || !f) return;
+    press.current = { x: e.clientX, y: e.clientY, frame: f };
+    e.currentTarget.setAttribute("data-pressing", "");
+    const off = () => {
+      window.removeEventListener("pointerup", off, true);
+      window.removeEventListener("pointercancel", off, true);
+      // After the click this press makes (it reads `press`).
+      window.setTimeout(endPress, 0);
+    };
+    window.addEventListener("pointerup", off, true);
+    window.addEventListener("pointercancel", off, true);
+  };
+  const onBodyClick = (e: ReactMouseEvent<HTMLDivElement>) => {
+    const p = press.current;
+    endPress();
+    // Shift, in a host: the preview opens in a new tab, as its Open would —
+    // over a project's still as over a shielded frame (the composer and the
+    // results are their own).
+    const still = (e.target as Element | null)?.classList?.contains("claude-left-peek-still") ?? false;
+    if (e.shiftKey && isWorkspaceHost() && !compose && (e.target === e.currentTarget || still)) {
+      shiftOpen.current();
+      return;
+    }
+    if (!p || e.target !== e.currentTarget || p.frame !== frameRef.current || !p.frame.isConnected) return;
+    // A drag is not a click.
+    if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 6) return;
+    replayClick(p.frame, e.clientX, e.clientY, e);
+  };
 
   // A PROJECT'S STILL (left-peek-lib `frameSrcOf`): drawn while a preview,
   // and under its live page, which fades in over it once drawn (`leftFrameLook`);
@@ -374,7 +491,13 @@ function LeftCard({ itemKey, on }: { itemKey: string; on: boolean }) {
   // ONLY A FAVOURITE'S CARD HOLDS (owner, 2026-11-28: "remove the pin for
   // everything on the left sidebar except the favourite bookmarks"): the rest
   // preview, and a press inside keeps them up until a press outside.
-  const canHold = itemKey.startsWith("pin:");
+  // IN A WORKSPACE HOST only while the sidebar is collapsed (the pinned
+  // favourite's icon), or while the card is already held (left-peek-lib
+  // `leftCardHolds`; owner, 2026-11-29).
+  const canHold = leftCardHolds({ favourite: itemKey.startsWith("pin:"), workspace: isWorkspaceHost(), collapsed, held });
+  // Shift in a host: Open is "Open in new tab" (`useShiftHeld`).
+  // Not the composer's: its Open is the New app modal, never a tab.
+  const [shift, onShiftPointer] = useShiftHeld(up && isWorkspaceHost() && !compose, frameRef, loaded);
 
   const title = it?.title ?? "";
   // A TRAIL CARD'S OPEN (left-peek-lib `cardOpenTarget`): the view it is on
@@ -452,9 +575,11 @@ function LeftCard({ itemKey, on }: { itemKey: string; on: boolean }) {
       subOpen={false}
       {...(compose ? { wishHeight: COMPOSE_HEIGHT } : {})}
     >
-      {(api) => (
+      {(api) => {
+        shiftOpen.current = () => open(api.close, homeOpenUrl(), true);
+        return (
         <>
-          <div className="claude-rail-peek-head">
+          <div className="claude-rail-peek-head" onPointerMove={onShiftPointer}>
             <div className="claude-rail-peek-row">
               {/* No ×: the pin in its seat (and the keyboard's landing) — a
                   favourite's only; the others land the keyboard on Open. */}
@@ -470,7 +595,10 @@ function LeftCard({ itemKey, on }: { itemKey: string; on: boolean }) {
                     {it.icon}
                   </span>
                 )}
-                <span className="claude-left-peek-name">{title}</span>
+                {/* The Home card: its icon alone — the search box beside it says
+                    the rest (owner, 2026-11-29: "only have home icon not home
+                    text"); the card's own label still names it. */}
+                {searchHome === null && <span className="claude-left-peek-name">{title}</span>}
               </span>
               {live && searchHome !== null ? (
                 <CardSearch
@@ -492,11 +620,15 @@ function LeftCard({ itemKey, on }: { itemKey: string; on: boolean }) {
                 // Shift: a new tab, in a workspace host.
                 onClick={(e) => open(api.close, homeOpenUrl(), e.shiftKey && isWorkspaceHost())}
               >
-                Open
+                {shift ? "Open in new tab" : "Open"}
               </button>
             </div>
           </div>
           <div
+            ref={bodyRef}
+            onPointerDown={onBodyPointerDown}
+            onClick={onBodyClick}
+            onPointerMove={onShiftPointer}
             className={
               "claude-rail-peek-body claude-rail-mode-body claude-left-peek-body" +
               (look.ready ? " is-loaded" : "") +
@@ -516,12 +648,13 @@ function LeftCard({ itemKey, on }: { itemKey: string; on: boolean }) {
               <img className="claude-left-peek-still" src={still} alt="" draggable={false} onError={() => setStillFailed(still)} />
             )}
             {live && src !== null && (
-              <PeekFrame key={src + "#" + frameGen} src={src} title={title} frameRef={frameRef} onLoad={onFrameLoad} />
+              <PeekFrame key={src + "#" + frameGen} src={src} title={title} frameRef={frameRef} onLoad={onFrameLoad} noSide />
             )}
             {live && searchHome !== null && <div ref={setResultsEl} className="claude-left-peek-results" hidden={topStep?.kind !== "results"} />}
           </div>
         </>
-      )}
+        );
+      }}
     </DoorCard>
   );
 }

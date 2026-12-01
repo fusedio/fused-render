@@ -114,6 +114,11 @@ test("an expert breakout names the expert and runs in its home", () => {
   expect(seen["breakout"]).toBe(true);
   expect(seen["extraParams"]).toEqual({ expert: "canvas:breakout" });
   expect(seen["permission"]).toBe("auto"); // the freest mode, as a default the pill can change
+  expect(seen["backend"]).toBe("claude"); // an expert that names no agent is Claude's
+  act(() => {
+    r.update(<Card card={{ ...(card as object), expert: { ...expert, backend: "copilot" } } as never} index={0} mount={Spy as never} />);
+  });
+  expect(seen["backend"]).toBe("copilot"); // on the expert's own agent (docs/experts.md §3)
 });
 
 // A mount that reports a fixed breakout state once.
@@ -489,6 +494,17 @@ function mountPeek(seam: (seg: unknown) => null) {
 }
 const allText = (n: { children: unknown[] }): string =>
   n.children.map((c) => (typeof c === "string" ? c : allText(c as never))).join("");
+
+test("the agent peek reads running from the task registry, not the launch-ack segment status", () => {
+  const seen: boolean[] = [];
+  const { peek } = mountPeek(((_seg: unknown, running: boolean) => (seen.push(running), null)) as never);
+  const rec = (status: string) => new Map([["t1", { id: "t1", tool_use_id: "tu1", status }]]) as never;
+  act(() => publishPeekTurns("s1", turnWith("ok"), rec("running")));
+  expect(seen[seen.length - 1]).toBe(true);
+  act(() => publishPeekTurns("s1", turnWith("ok"), rec("completed")));
+  expect(seen[seen.length - 1]).toBe(false);
+  expect(peek.toolUseId).toBe("tu1");
+});
 
 test("the agent peek head is a short label, the description as its note, the facts on hover", () => {
   const { r } = mountPeek(() => null);

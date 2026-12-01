@@ -81,7 +81,7 @@ import {
   uploadTaskShot,
 } from "@platform/lib/api";
 import type { Config, RecurrenceRule, ScheduledMessage, StatResult,
-  Task, TaskAttachment } from "@platform/lib/api";
+  Task } from "@platform/lib/api";
 // THE APP'S OWN TYPEAHEAD KEYS, not a second reading of the same four presses.
 // `completionKeyAction` is the pure key→meaning map the Explorer's address bar
 // runs on (apps/explorer/listing/completion-keys.ts), and `moveHighlight` is its
@@ -110,6 +110,7 @@ import { thumbUrl } from "@platform/lib/thumb-frame";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { listedModelIn, modelDescription, normalizeModel } from "@platform/lib/model-vocab";
 import { navigateUrl } from "@platform/lib/router";
+import { handHeldDraft } from "@platform/lib/held-draft-handoff";
 import {
   chatKeySession,
   draftSyncer,
@@ -119,6 +120,7 @@ import {
   newChatFile,
   NEW_CHAT_PREFIX,
   newTaskDraftId,
+  peekDraftSyncer,
   splitDraft,
   taskDraftKey,
   useAutosave,
@@ -135,8 +137,6 @@ import { notify } from "@platform/lib/notifications";
 import {
   TASK_MODELS,
   chatPaneUrl,
-  describeRepeats,
-  describeRule,
   explorerUrl,
   repeatChoicesFor,
   taskEffortsOf,
@@ -145,6 +145,45 @@ import {
   taskRunOptions,
 } from "./schedule-lib";
 import { whereParts } from "./where-label";
+// THE WHEN MENU and the pieces under it (date grid, time list, the pill's
+// words), shared with the chat composer's When pill — see WhenMenu.tsx. The
+// pure ones are re-exported, so their readers find them here as before.
+import {
+  DAYS,
+  ICON_CHECK,
+  MONTHS,
+  MiniCalendar,
+  WhenMenu,
+  startOfMinute,
+  toLocalInput,
+  whenLabel,
+  type WhenValue,
+} from "./WhenMenu";
+export {
+  DEFAULT_REPEAT_KEY,
+  applyRepeatToggle,
+  presetWhen,
+  repeatPillName,
+  toLocalInput,
+  whenPillLabel,
+} from "./WhenMenu";
+// …and the payload builder, shared the same way (schedule-payload.ts).
+import {
+  buildSchedulePayload,
+  firstLine,
+  shortTitle,
+  taskFieldsOf,
+  TITLE_MAX,
+} from "./schedule-payload";
+export {
+  buildSchedulePayload,
+  composeTaskMessage,
+  firstLine,
+  shortTitle,
+  taskFieldsOf,
+  TITLE_MAX,
+} from "./schedule-payload";
+export type { SchedulePayload } from "./schedule-payload";
 import { ICON_CLOCK, ICON_FOLDER, ICON_PLUS } from "./ScheduleCalendar";
 import { PERMISSION_HINTS, permissionLabel } from "@platform/lib/permission-modes";
 import { CanvasGlyph } from "@apps/canvases/glyph";
@@ -512,12 +551,6 @@ const ICON_X = (
   </svg>
 );
 
-const ICON_CHECK = (
-  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-       strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <polyline points="20 6 9 17 4 12" />
-  </svg>
-);
 
 // lucide "trash-2", at the footer buttons' glyph scale. Carries the destructive
 // reading before the label is read, and stays through both press states so the
@@ -542,41 +575,6 @@ const ICON_PENCIL = (
   </svg>
 );
 
-// A quiet checkbox: a real <input> (focusable, space-toggled, announced as a
-// checkbox) wrapped in the <label> that names it, with the box itself drawn in
-// CSS so it resolves in both themes. Used twice — Repeat, and the flag behind
-// it.
-function CheckField({
-  checked,
-  onChange,
-  label,
-  className,
-  describedBy,
-}: {
-  checked: boolean;
-  onChange: (next: boolean) => void;
-  label: string;
-  className?: string;
-  // A hint printed under the box that says what ticking it MEANS. Attached to
-  // the real input, not merely placed near it, so a screen reader reads the
-  // consequence with the control rather than as a stray line below it (the
-  // discipline pastHintId already follows).
-  describedBy?: string;
-}) {
-  return (
-    <label className={"new-task-check" + (className ? " " + className : "")}>
-      <input
-        type="checkbox"
-        className="new-task-check-input"
-        checked={checked}
-        aria-describedby={describedBy}
-        onChange={(e) => onChange(e.target.checked)}
-      />
-      <span className="new-task-check-box" aria-hidden="true">{ICON_CHECK}</span>
-      <span className="new-task-check-text">{label}</span>
-    </label>
-  );
-}
 
 // A PROPERTY PILL: one fact about the task — WHERE · WHEN · ACCESS · MODEL —
 // drawn as a labelled chip ("WHERE | fused-render") with every control for it
@@ -1053,167 +1051,8 @@ function ExplorerPanel({
 
 
 
-const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MONTHS = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December",
-];
 
-// ---- Google-style date + time dropdowns ----------------------------------
-// The native datetime-local control is one opaque box; Google splits it into
-// a date field that drops a month grid and a time field that drops a 15-min
-// list (Akshil, 2026-08-15, "have custom dropdown like gmail does"). Both are
-// dumb views over the modal's single `when` string.
 
-function MiniCalendar({
-  selected,
-  onPick,
-  minDate,
-}: {
-  selected: Date;
-  onPick: (d: Date) => void;
-  // A hard floor, and the ONLY one left: the recurrence section's end date,
-  // which cannot precede the anchor it ends. The when-row's grid no longer
-  // floors at today — scheduling into the past is now a legitimate way to say
-  // "run this as soon as you can" (design §9), so the `minToday` this
-  // component used to take is gone with the refusal it enforced.
-  minDate?: Date;
-}) {
-  // The month being LOOKED AT, which is not the month selected — paging
-  // through months must not move the selection.
-  const [view, setView] = useState(
-    () => new Date(selected.getFullYear(), selected.getMonth(), 1),
-  );
-  const today = new Date();
-  const firstDow = view.getDay();
-  const daysInMonth = new Date(view.getFullYear(), view.getMonth() + 1, 0).getDate();
-  const cells: (number | null)[] = [
-    ...Array.from({ length: firstDow }, () => null),
-    ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
-  ];
-  const same = (d: Date, y: number, m: number, day: number) =>
-    d.getFullYear() === y && d.getMonth() === m && d.getDate() === day;
-
-  // The earliest day this grid will hand back, as a midnight stamp; -Infinity
-  // when nothing constrains it.
-  const floor = minDate
-    ? new Date(minDate.getFullYear(), minDate.getMonth(), minDate.getDate()).getTime()
-    : -Infinity;
-
-  return (
-    <div className="schedule-mini-cal">
-      <div className="schedule-mini-cal-head">
-        <span className="schedule-mini-cal-title">
-          {MONTHS[view.getMonth()]} {view.getFullYear()}
-        </span>
-        <button type="button" className="schedule-mini-cal-nav" tabIndex={-1}
-                aria-label="Previous month"
-                onClick={() => setView(new Date(view.getFullYear(), view.getMonth() - 1, 1))}>
-          ‹
-        </button>
-        <button type="button" className="schedule-mini-cal-nav" tabIndex={-1}
-                aria-label="Next month"
-                onClick={() => setView(new Date(view.getFullYear(), view.getMonth() + 1, 1))}>
-          ›
-        </button>
-      </div>
-      <div className="schedule-mini-cal-grid">
-        {["S", "M", "T", "W", "T", "F", "S"].map((d, i) => (
-          <span key={i} className="schedule-mini-cal-dow">{d}</span>
-        ))}
-        {cells.map((day, i) => {
-          if (day === null) return <span key={`b${i}`} />;
-          const d = new Date(view.getFullYear(), view.getMonth(), day);
-          return (
-            <button
-              key={day}
-              type="button"
-              // The grid is one control reached from its chip, not 31 tab
-              // stops in the middle of the form.
-              tabIndex={-1}
-              disabled={d.getTime() < floor}
-              className={
-                "schedule-mini-cal-day" +
-                (same(selected, view.getFullYear(), view.getMonth(), day) ? " is-selected" : "") +
-                (same(today, view.getFullYear(), view.getMonth(), day) ? " is-today" : "")
-              }
-              onClick={() => onPick(d)}
-            >
-              {day}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-// "8:30pm" — Google's compact clock wording, used by the field and its list.
-function fmtTime(h: number, m: number): string {
-  const ap = h < 12 ? "am" : "pm";
-  const hh = h % 12 === 0 ? 12 : h % 12;
-  return `${hh}:${String(m).padStart(2, "0")}${ap}`;
-}
-
-// Parse what a person types into a time field: "8", "8:30", "8:30pm", "20:15".
-// null = not a time; the field then falls back to what it had.
-function parseTime(text: string): { h: number; m: number } | null {
-  const m = text.trim().toLowerCase().match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/);
-  if (!m) return null;
-  let h = Number(m[1]);
-  const mins = Number(m[2] ?? 0);
-  if (mins > 59) return null;
-  if (m[3] === "pm" && h < 12) h += 12;
-  if (m[3] === "am" && h === 12) h = 0;
-  if (m[3] && Number(m[1]) > 12) return null;
-  return h > 23 ? null : { h, m: mins };
-}
-
-function TimeList({
-  selected,
-  onPick,
-}: {
-  selected: { h: number; m: number };
-  onPick: (h: number, m: number) => void;
-}) {
-  // The NEAREST slot carries the highlight — a typed 10:19pm is not on the
-  // 15-minute grid, and matching exactly left the list unmarked and parked
-  // at midnight (QA 2026-08-15). Scrolled by container arithmetic, not
-  // scrollIntoView: the latter also scrolls the modal behind the dropdown.
-  const ref = useRef<HTMLDivElement>(null);
-  const nearest = Math.min(95, Math.round((selected.h * 60 + selected.m) / 15));
-  useEffect(() => {
-    const list = ref.current;
-    const hit = list?.querySelector<HTMLElement>(".is-selected");
-    if (list && hit) {
-      list.scrollTop = hit.offsetTop - list.clientHeight / 2 + hit.offsetHeight / 2;
-    }
-  }, []);
-  const slots = Array.from({ length: 96 }, (_, i) => ({
-    h: Math.floor(i / 4),
-    m: (i % 4) * 15,
-  }));
-  return (
-    // A listbox, said out loud: 96 slots that announced themselves as plain
-    // buttons left a screen reader no way to know one of them was the current
-    // time, and Tab walked all 96 (audit 2026-08-16).
-    <div className="schedule-time-list" ref={ref} role="listbox" aria-label="Time">
-      {slots.map(({ h, m }, i) => (
-        <button
-          key={`${h}:${m}`}
-          type="button"
-          role="option"
-          tabIndex={-1}
-          aria-selected={i === nearest}
-          className={"schedule-time-slot" + (i === nearest ? " is-selected" : "")}
-          onClick={() => onPick(h, m)}
-        >
-          {fmtTime(h, m)}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 // ---- Custom recurrence (Google's dialog, copied deliberately) --------------
 // Repeat every [n] [unit], weekday circles for weeks, Ends never/on/after.
@@ -1484,17 +1323,6 @@ const permissionRank = (m: string) => {
   return i < 0 ? PERMISSION_ORDER.length : i;
 };
 
-// A Date as the value a <input type="datetime-local"> wants: local wall-clock,
-// minute precision, no zone suffix. `toISOString` is exactly wrong here (UTC).
-//
-// Exported for draft-run.ts, which builds this form's payload for a draft
-// nobody has opened (the Board's drag-a-draft-into-In-Progress gesture). `when`
-// on the wire is this field's format, so the two have to spell "now"
-// identically or the draft's run lands in a different minute than the card's.
-export function toLocalInput(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
 
 // Which derived choice a stored RULE is, so editing reopens on the words the
 // user picked; anything the preset list can't say is "custom". Legacy cron
@@ -1723,14 +1551,6 @@ export const titlePlaceholderFor = (agent: string) =>
 // user in front of the same question twice.
 export const ASK_PLACEHOLDER = "Paste a screenshot or drop a file.";
 
-// One line of a block of prose, trimmed. Used to reduce a multi-line value to
-// something an <input> can hold — it would strip the newlines anyway. It also
-// used to answer "is this string the message I am about to send?" for
-// sessionTitleOf; that question is the server's now, and answered by provenance
-// rather than by comparing strings.
-export function firstLine(text: string): string {
-  return text.trim().split("\n")[0]?.trim() ?? "";
-}
 
 // -- The title names the SESSION, never the message ---------------------------
 // The bug this replaced (Akshil, 2026-08-17): scheduling from a Claude chat
@@ -1759,23 +1579,6 @@ export function firstLine(text: string): string {
 // live in the /api/tasks effect; 1 and 4 are what `initialTitleOf` decides
 // synchronously.
 
-// How long a title derived from a first message is allowed to be. A name, not a
-// summary: this is the whole point of step 3 — a 200-char first line (the
-// server's own cap) is the duplication bug again in a longer field.
-export const TITLE_MAX = 60;
-
-// A first message reduced to a name: one line, clamped, cut on a word boundary.
-// No ellipsis — the field is a NAME the user can edit, and "…" is punctuation
-// they would have to delete. A single word longer than the clamp has no boundary
-// to cut on, so it is cut hard; that is the only mid-word cut here.
-export function shortTitle(text: string, max = TITLE_MAX): string {
-  const line = firstLine(text);
-  if (line.length <= max) return line;
-  // max + 1 so a value whose max'th character is the space gets the whole word
-  // before it rather than losing it.
-  const boundary = line.slice(0, max + 1).lastIndexOf(" ");
-  return (boundary > 0 ? line.slice(0, boundary) : line.slice(0, max)).trimEnd();
-}
 
 // What the one box opens holding. A saved draft's `text` is verbatim; an Edit
 // takes the entry's full `message` (what Claude was sent) — recomposing from the
@@ -1813,15 +1616,6 @@ export function customNameOf(title: string | null | undefined, text: string): st
   return t === firstLine(text).trim() || t === shortTitle(text) ? "" : t;
 }
 
-export function taskFieldsOf(text: string): {
-  message: string; title: string; description: string;
-} {
-  return {
-    message: text.trim(),
-    title: shortTitle(text),
-    description: splitDraft(text).description,
-  };
-}
 
 /**
  * WHERE "BACK TO CHAT" LANDS A REOPENED DRAFT, out of the chat key the hop
@@ -1976,22 +1770,6 @@ export function sessionTitleOf(
   return title;
 }
 
-// What the Repeat checkbox does to the repeat state. Unticking CLEARS: the key
-// goes back to "none" AND the custom rule is dropped, so nothing stays armed
-// behind a dropdown that is no longer on screen — a hidden rule would still be
-// submitted by `rule` below. Ticking an unset form lands on the commonest
-// answer rather than on a blank menu; ticking a form that already carries a
-// rule (an Edit) leaves it exactly where it was.
-export const DEFAULT_REPEAT_KEY = "daily";
-
-export function applyRepeatToggle(
-  on: boolean,
-  current: { repeat: string; customRule: RecurrenceRule | null },
-): { repeat: string; customRule: RecurrenceRule | null } {
-  if (!on) return { repeat: "none", customRule: null };
-  if (current.repeat === "none") return { repeat: DEFAULT_REPEAT_KEY, customRule: current.customRule };
-  return current;
-}
 
 // -- What a time already gone actually MEANS ---------------------------------
 // A past time is not refused, by this form or by the server (design §9). What
@@ -2052,12 +1830,6 @@ export function firstRuleSlot(rule: RecurrenceRule, anchor: Date): Date | null {
   return first;
 }
 
-// Midnight-safe start of the minute `d` falls in, as epoch ms. Field arithmetic
-// rather than `- (seconds * 1000)`, for the reason schedule-lib's day helpers give:
-// a constructed local date cannot be knocked into the wrong hour by a DST edge.
-const startOfMinute = (d: Date) =>
-  new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes())
-    .getTime();
 
 // The note the when-row prints, or null for silence. Silence is the answer for
 // a future time, and also for the two repeats with no anchor to catch up FROM:
@@ -2087,30 +1859,6 @@ export function pastNoteFor(
   return first !== null && first.getTime() < cutoff ? PAST_NOTE_CATCH_UP : null;
 }
 
-// ---- The first message ---------------------------------------------------
-// TITLE AND DESCRIPTION ARE ONE MESSAGE (Akshil, 2026-08-18). The card collects
-// a name and a body, and what Claude is sent is both of them: the title as the
-// first line, the description under it. Two reasons:
-//
-//   * the title is real instruction. "Update the changelog" is the whole task
-//     most of the time, and a form that sent only the description threw that
-//     sentence away — the user had typed the task and then had to type it again
-//     underneath. That is what makes the description OPTIONAL now (saveEnabled);
-//   * a message that opens with its own heading reads to Claude the way it reads
-//     in the list: one titled instruction, not an anonymous paragraph.
-//
-// A BLANK LINE between them, which is the plainest heading there is in the
-// markdown Claude is read in — a single newline would run the two together as
-// one paragraph. Either side alone is sent alone: no leading blank line on a
-// description-only message (a task from before this rule, re-saved), and no
-// trailing one on a title-only task.
-export function composeTaskMessage(title: string, description: string): string {
-  const name = title.trim();
-  const body = description.trim();
-  if (!name) return body;
-  if (!body) return name;
-  return `${name}\n\n${body}`;
-}
 
 // WHAT THE PRIMARY BUTTON SAYS. "Save" was the word for a card that only ever
 // wrote a row down; the same card now does two genuinely different things, and
@@ -2148,60 +1896,7 @@ export function saveActionLabel(
   return startOfMinute(picked) > startOfMinute(now) ? "Schedule" : "Create";
 }
 
-// ---- The WHEN pill ---------------------------------------------------------
-// The pill says what the card will DO, in the shortest words that are still
-// true: "Now" until somebody picks a time, then "Today · 9:00pm" /
-// "Tomorrow · 9:00am" / "Oct 24 · 9:00am", or — once Repeat is on — the pattern
-// instead of the day, "Daily · 2:00am". Pure, so the reading is asserted in one
-// place rather than inferred from the render.
-//
-// A day that is neither today nor tomorrow is named by its date, past or
-// future alike (a past pick is legitimate, see pastNoteFor); a date outside the
-// current year carries its year, since "Jan 5" alone is ambiguous from a
-// distance.
-export function whenPillLabel(
-  when: Date | null,
-  repeat: string | null,
-  now: Date,
-): string {
-  if (!when || Number.isNaN(when.getTime())) return "Now";
-  const clock = fmtTime(when.getHours(), when.getMinutes());
-  if (repeat) return `${repeat} · ${clock}`;
-  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const diff = Math.round((day(when) - day(now)) / 86_400_000);
-  if (diff === 0) return `Today · ${clock}`;
-  if (diff === 1) return `Tomorrow · ${clock}`;
-  const date = `${MONTHS[when.getMonth()].slice(0, 3)} ${when.getDate()}`;
-  return when.getFullYear() === now.getFullYear()
-    ? `${date} · ${clock}`
-    : `${date}, ${when.getFullYear()} · ${clock}`;
-}
 
-/** The repeat's name as the pill says it: the Repeats menu's own label, with the
- *  two long ones shortened ("Weekly on Monday" → "Weekly"; the pill has no room
- *  for the weekday it would then repeat in the time). */
-export function repeatPillName(key: string, label: string): string {
-  if (key === "weekday") return "Weekdays";
-  if (key === "weekly") return "Weekly";
-  if (key === "monthly") return "Monthly";
-  return label;
-}
-
-/** THE WHEN MENU'S QUICK ANSWERS, as the moment each one means — from `now`,
- *  never a clock read of its own. "tonight" is today at 21:00 whether or not
- *  that has passed (the menu hides the row once it has). */
-export function presetWhen(kind: "hour" | "tonight" | "tomorrow", now: Date): Date {
-  if (kind === "hour") return new Date(startOfMinute(now) + 3_600_000);
-  if (kind === "tonight") {
-    return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 21, 0);
-  }
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9, 0);
-}
-
-// The body POSTed to /api/schedule — api.ts's own parameter type, nothing
-// added to it. That type models `title`, `description` and `new_task_each_run`
-// itself, so this alias only names what the builder returns.
-export type SchedulePayload = Parameters<typeof scheduleMessage>[0];
 
 // One attachment, from either of the two places it can come from. A fresh
 // attach shows a `blob:` thumbnail (pictures only) while the upload is in
@@ -2320,182 +2015,6 @@ export function taskPreviewSrcFor(stat: StatResult | null, path: string): string
     + "&_file=" + encodeURIComponent(path));
 }
 
-export function buildSchedulePayload(form: {
-  target: string;
-  // The SECOND field on the card: the task's DESCRIPTION, and — joined under
-  // the title by `composeTaskMessage` — the second half of the first message
-  // Claude is sent. OPTIONAL as of 2026-08-18: a task whose whole instruction
-  // fits in its name ("Update the changelog") should not have to say it twice,
-  // so an empty one is legal here and the composed message is the title alone.
-  // It still rides the wire as `description` when it has content, because the
-  // server stores the two separately and a task page with nothing under the
-  // title would be the only alternative.
-  message: string;
-  // The FIRST field on the card, and the REQUIRED one (2026-08-17): a name for
-  // the list, and — as of 2026-08-18 — the first line of what Claude is sent.
-  // `saveEnabled` refuses Save on a blank one, so what reaches here is a name a
-  // human accepted or typed. The wire contract is unchanged — the server still
-  // names an untitled task from the transcript's `ai-title` (design §4) — so the
-  // empty branch below stays as the honest fallback for a caller this form's
-  // gate never saw.
-  title: string;
-  // The one box's raw text, when the caller has one (the card does). It IS what
-  // Claude is sent, trimmed — `title`/`message` above then only name the task
-  // and describe it (taskFieldsOf), and are not recomposed into the message.
-  text?: string;
-  when: string;
-  // The structured rule the current choice means; null for a one-off and for
-  // the legacy cron key, whose line is submitted verbatim instead.
-  rule: RecurrenceRule | null;
-  repeat: string;
-  legacyCron: string;
-  permission: string;
-  // WHICH Claude the unattended run uses and how hard it thinks — the More
-  // options row's two dropdowns (TASK_MODELS / TASK_EFFORTS in schedule-lib).
-  //
-  // "" is the default for both, and it means "don't send the key at all": the
-  // server stores "" for "pass no flag" and the session then detects its own
-  // defaults from the project, which is what every task did before these were
-  // askable. Omitting rather than sending "" keeps the body the same shape it
-  // has always had for the overwhelming majority of tasks, which is also what
-  // makes the two easy to read in a stored entry — a `model` on the row means
-  // somebody chose one.
-  model: string;
-  effort: string;
-  // WHICH AGENT the runs use (docs/COPILOT_BACKEND.md D2). Always sent when
-  // known — the server keeps a continued session's own regardless.
-  backend?: string;
-  // A CHAT HANDOFF's session: the conversation the composer was in when it
-  // deep-linked here (?new=1&session_id=…). A one-off continues it; a repeat
-  // refuses it, because a task that runs every day must not hijack the user's
-  // open chat and compound its context forever.
-  sessionId: string;
-  // The task's OWN session, and the opposite case: the thread the entry being
-  // edited LEARNED when its first run reported the session it ran in, which the
-  // server marks as learned at that moment (`session_learned`). Editing is
-  // cancel + re-create, so dropping this is how a chaining task silently
-  // abandons everything it had built. It outranks a chat's id and survives a
-  // repeat — unless the task forks every run below.
-  learnedSessionId?: string;
-  // Ticked: mint a fresh task — a fresh Claude session — per occurrence,
-  // instead of the default, which is every run landing in this task's own
-  // thread (design §6).
-  newTaskEachRun: boolean;
-  // The id of the entry being EDITED, and "" for a new task. An edit is cancel
-  // + re-create, so the entry the user is looking at is about to stop existing
-  // and a new one with a new id take its place — and a task that has not run yet
-  // is NUMBERED on that entry id. Carrying it lets the server move the number
-  // across rather than allocate a second one, which is what renamed TASK-078 to
-  // TASK-079 when only its time had changed.
-  replacesEntryId?: string;
-  // The client-minted uuid of the DRAFT this form was autosaving into, or "" for
-  // a card that never became one. Sent so the server deletes the draft in the
-  // same request that creates the task: two round trips could half-fail and
-  // leave a draft row sitting beside the task it had already become.
-  draftId?: string;
-  // THE CHAT RECORD THIS FORM IS, for a card opened from the composer's
-  // Schedule button or from the Draft chip — the same key the card has been
-  // autosaving onto. Sent so the server deletes that record in the same request
-  // that creates the task, and moves its TASK number onto the new entry, exactly
-  // as `draft_id` does for a task draft (contract §5, `draft_key`).
-  //
-  // THE TWO ARE ALTERNATIVES, not a pair: a card edits one record, and which
-  // kind it is decides which key names it.
-  draftKey?: string;
-  // DID ANYONE PICK THIS TIME? False when the card was opened from the List or
-  // the Board — where the when-row starts folded away — and the user never
-  // touched it, so `when` is only the form's own default of "now". The task
-  // still runs, and runs immediately; what changes is that the calendar knows
-  // not to draw it (design: a plan, not a log). Absent means "yes, treat it as
-  // planned", which is what every caller that is not this form means.
-  timePicked?: boolean;
-  // Uploaded task-shot paths, in attach order. Omitted from the wire when
-  // empty, like every other optional here.
-  images?: string[];
-  // The SAME uploads with the two facts a path loses — the user's filename and
-  // the kind the browser settled — in the same order. Sent beside `images`
-  // rather than instead of it (D619): the fired run writes the chat's own
-  // `<pane-shot>` block from these, so the task's turn shows receipt rows
-  // (📄 name, a thumbnail) instead of a list of temp paths, and every reader
-  // that only knows `images` keeps working.
-  attachments?: TaskAttachment[];
-}): SchedulePayload {
-  const repeating = form.rule !== null || form.repeat === "cron";
-  const trimmedTitle = form.title.trim();
-  // The description, trimmed: the padding a textarea collects is not part of
-  // what the task is about.
-  const trimmedDescription = form.message.trim();
-  // WHAT CLAUDE IS ACTUALLY SENT — title and description as one message, not
-  // the description alone. See composeTaskMessage.
-  const composed = form.text !== undefined
-    ? form.text.trim()
-    : composeTaskMessage(form.title, form.message);
-  // WHICH session, if any, the re-created entry continues. The two sources are
-  // treated oppositely:
-  //   · the task's own (learned) id survives everything except a template that
-  //     is meant to fork — an edit that dropped it would orphan the thread the
-  //     task had been building, with nothing in the UI saying so;
-  //   · a chat's id is continued only while the task stays a one-off.
-  // A ticked "new task each run" refuses BOTH: that template mints a fresh
-  // session per occurrence, so any id on it is a thread it must not resume.
-  const carriesLearned =
-    Boolean(form.learnedSessionId) && !(repeating && form.newTaskEachRun);
-  const continued = carriesLearned
-    ? (form.learnedSessionId ?? "")
-    : form.learnedSessionId || repeating
-      ? ""
-      : form.sessionId;
-  return {
-    target: form.target.trim(),
-    message: composed,
-    // A rule rides WITH its anchor (`due` = the first run); the legacy cron
-    // line replaces due exactly as it always did; a one-off is due alone.
-    ...(form.rule
-      ? { due: form.when, rule: form.rule }
-      : form.repeat === "cron" && form.legacyCron
-        ? { repeats: form.legacyCron }
-        : { due: form.when }),
-    permission_mode: form.permission,
-    // Sent only when chosen — see `model`/`effort` on the form type above. An
-    // edit re-states whatever the entry held, so a task's model survives the
-    // cancel + re-create instead of quietly reverting to the default.
-    ...(form.model ? { model: form.model } : {}),
-    ...(form.effort ? { effort: form.effort } : {}),
-    ...(form.backend ? { backend: form.backend } : {}),
-    // An edit keeps what it cannot re-ask for — see `continued` above.
-    ...(continued ? { session_id: continued } : {}),
-    // …and re-states WHERE that id came from, so the re-created entry is still
-    // marked as owning a learned thread. Without this the marker would die on
-    // the first edit and the next one would read the id as a chat handoff —
-    // which is the bug this replaced. Never sent for a chat's id: nothing has
-    // learned anything yet.
-    ...(continued && carriesLearned ? { session_learned: true } : {}),
-    // Empty means "the server decides" for the title and "there isn't one" for
-    // the description — in both cases the key is better left off the wire than
-    // sent as "". The title's empty branch is not reachable from the form (Save
-    // refuses a blank one); the description's is the ordinary case of a task
-    // named well enough to need no body, and `message` above still carries the
-    // title, so nothing empty reaches `schedule.create`.
-    ...(trimmedTitle ? { title: trimmedTitle } : {}),
-    ...(trimmedDescription ? { description: trimmedDescription } : {}),
-    // Only ever sent on a repeating task: on a one-off there is no "each run"
-    // for it to mean anything about.
-    ...(repeating && form.newTaskEachRun ? { new_task_each_run: true } : {}),
-    // Only ever sent as `true`, and only on a one-off: a repeat's anchor is a
-    // time somebody chose by definition, and the server refuses the pairing
-    // anyway. Left off the wire otherwise, like every other flag here.
-    ...(!repeating && form.timePicked === false ? { immediate: true } : {}),
-    // Only on an edit, and only as a non-empty string: a new task replaces
-    // nothing, and the key is left off the wire rather than sent as "" for the
-    // same reason `title` is.
-    ...(form.replacesEntryId ? { replaces: form.replacesEntryId } : {}),
-    ...(form.draftId ? { draft_id: form.draftId } : {}),
-    ...(form.draftKey ? { draft_key: form.draftKey } : {}),
-    ...(form.images && form.images.length ? { images: form.images } : {}),
-    ...(form.attachments && form.attachments.length
-      ? { attachments: form.attachments } : {}),
-  };
-}
 
 // WHAT SAVE REFUSES. Pulled out of the component (it was an inline `ready`
 // expression) so the rules are assertable: ONE prose field is required — the
@@ -3533,26 +3052,19 @@ export default function NewJobModal({
     setPicking(false);
     setRecurOpen(true);
   };
-  // The Repeat tick. Unticking is the case worth being explicit about: it puts
-  // the key back to "none" AND drops the custom rule, so the rule the form
-  // submits really is gone rather than merely hidden — an armed rule behind an
-  // unticked box would repeat a task nobody asked to repeat. The flag under it
-  // goes with it, and an open recurrence panel is dismissed (it is asking about
-  // a rule that no longer exists).
-  const toggleRepeat = (on: boolean) => {
-    const next = applyRepeatToggle(on, { repeat, customRule });
-    setRepeat(next.repeat);
-    setCustomRule(next.customRule);
-    setRepeatOn(on);
-    // Ticking Repeat is an opinion about when — the anchor is now a pattern's
-    // starting point, which is the most deliberate thing a time can be here.
-    // Unticking does not take the opinion back: the user has still been in this
-    // row on purpose.
-    if (on) setTimePicked(true);
-    if (!on) {
-      setNewTaskEachRun(false);
-      if (recurOpen) closeRecur();
-    }
+  // THE WHEN MENU'S WRITES (WhenMenu.tsx), onto the card's own fields. The
+  // menu decides what a pick means (the Repeat tick's clearing, Now dropping
+  // the rule); the card only stores it — and dismisses an open recurrence
+  // panel once the rule it is asking about is gone or no longer Custom.
+  const applyWhen = (p: Partial<WhenValue>) => {
+    if (p.when !== undefined) setWhen(p.when);
+    if (p.timePicked !== undefined) setTimePicked(p.timePicked);
+    if (p.repeat !== undefined) setRepeat(p.repeat);
+    if (p.customRule !== undefined) setCustomRule(p.customRule);
+    if (p.repeatOn !== undefined) setRepeatOn(p.repeatOn);
+    if (p.newTaskEachRun !== undefined) setNewTaskEachRun(p.newTaskEachRun);
+    if (recurOpen && (p.repeatOn === false || (p.repeat !== undefined && p.repeat !== "custom")))
+      closeRecur();
   };
   const [home, setHome] = useState("");
   // The path field's recents dropdown, in three tiers and in this order:
@@ -4497,16 +4009,6 @@ export default function NewJobModal({
   // the checkbox that decides it.
   const threadHintId = useId();
 
-  // The two when-dropdowns, and the time field's draft text (editable like
-  // Google's: type "8:30pm" or pick from the list; an unparseable draft
-  // falls back to what the field had).
-  const [dateOpen, setDateOpen] = useState(false);
-  const [timeOpen, setTimeOpen] = useState(false);
-  const dateBtnRef = useRef<HTMLButtonElement>(null);
-  const timeRef = useRef<HTMLInputElement>(null);
-  const [timeText, setTimeText] = useState(() =>
-    fmtTime(new Date(when).getHours() || 0, new Date(when).getMinutes() || 0),
-  );
 
   // ---- The four property pills: which popover is open ------------------------
   // WHERE is `recentsOpen` — the popover IS the recents list — and the other
@@ -4536,8 +4038,6 @@ export default function NewJobModal({
       setPathAt(-1);
     } else if (which === "when") {
       setWhenOpen(false);
-      setDateOpen(false);
-      setTimeOpen(false);
     } else if (which === "access") {
       setAccessOpen(false);
     } else if (which === "agent") {
@@ -4578,35 +4078,6 @@ export default function NewJobModal({
     }
   };
 
-  const dateLabel = pickedOk
-    ? `${DAYS[picked.getDay()]}, ${MONTHS[picked.getMonth()]} ${picked.getDate()}` +
-      (picked.getFullYear() === new Date().getFullYear() ? "" : `, ${picked.getFullYear()}`)
-    : "Pick a date";
-
-  // Both setters mark the time as PICKED, and so does the Repeat tick: between
-  // them they are every way a person can state an opinion about when. See
-  // `timePicked`. Marked even when the new value equals the old one — reopening
-  // the grid and clicking today is still an answer to the question.
-  const setDatePart = (d: Date) => {
-    const t = pickedOk ? picked : new Date();
-    setWhen(toLocalInput(new Date(
-      d.getFullYear(), d.getMonth(), d.getDate(), t.getHours(), t.getMinutes(),
-    )));
-    setTimePicked(true);
-  };
-  const setTimePart = (h: number, m: number) => {
-    const d = pickedOk ? picked : new Date();
-    setWhen(toLocalInput(new Date(
-      d.getFullYear(), d.getMonth(), d.getDate(), h, m,
-    )));
-    setTimeText(fmtTime(h, m));
-    setTimePicked(true);
-  };
-  const commitTimeText = () => {
-    const parsed = parseTime(timeText);
-    if (parsed) setTimePart(parsed.h, parsed.m);
-    else if (pickedOk) setTimeText(fmtTime(picked.getHours(), picked.getMinutes()));
-  };
 
   // The structured rule the current choice means; null for a one-off (and for
   // "cron", whose legacy line is submitted verbatim instead).
@@ -5036,54 +4507,10 @@ export default function NewJobModal({
   };
 
   // ---- What the four pills say -------------------------------------------------
-  // The Repeats menu's own label for the current choice — read by the menu and,
-  // shortened (`repeatPillName`), by the WHEN pill.
-  const repeatLabel = repeat === "custom" && customRule
-    ? describeRule(customRule, pickedOk ? picked : new Date())
-    : repeat === "cron"
-      ? describeRepeats(legacyCron)
-      : choices.find((c) => c.key === repeat)?.label ?? "Does not repeat";
-  const nowForPills = new Date();
-  const whenText = whenPillLabel(
-    timePicked && pickedOk ? picked : null,
-    repeatOn ? repeatPillName(repeat, repeatLabel) : null,
-    nowForPills,
-  );
-  // "Tonight at 9:00pm" is a promise about the future; once 21:00 has gone the
-  // row would mean a past time, so it is not offered.
-  const tonightLeft = presetWhen("tonight", nowForPills) > nowForPills;
-  // A preset writes the same three things the date grid and the time list do
-  // between them (`setWhen`, the time field's draft, `timePicked`) — written
-  // here in one go because `setDatePart` then `setTimePart` would each read the
-  // stale `picked` and the second would undo the first.
-  const pickPreset = (kind: "hour" | "tonight" | "tomorrow") => {
-    const d = presetWhen(kind, new Date());
-    setWhen(toLocalInput(d));
-    setTimeText(fmtTime(d.getHours(), d.getMinutes()));
-    setTimePicked(true);
-    setWhenOpen(false);
-  };
-  // NOW: back to the card's default — run immediately. `timePicked` false is
-  // how the submit says so (`immediate`, see buildSchedulePayload); the rule goes
-  // with it, since a repeat with no time of its own has nothing to repeat from.
-  const runNow = () => {
-    if (repeatOn) toggleRepeat(false);
-    const d = new Date();
-    setWhen(toLocalInput(d));
-    setTimeText(fmtTime(d.getHours(), d.getMinutes()));
-    setTimePicked(false);
-    setWhenOpen(false);
-  };
-  // `Repeat…` opens the custom pane with the tick already on.
-  const repeatPane = () => {
-    if (!repeatOn) toggleRepeat(true);
-    setWhenPane("custom");
-  };
-  const backToPresets = () => {
-    setDateOpen(false);
-    setTimeOpen(false);
-    setWhenPane("presets");
-  };
+  // THE WHEN MENU'S VALUE, assembled from the card's own fields — the menu and
+  // the pill read it (WhenMenu.tsx, shared with the chat composer's pill).
+  const whenValue: WhenValue = { when, timePicked, repeatOn, repeat, customRule, newTaskEachRun };
+  const whenText = whenLabel(whenValue, legacyCron, new Date());
   // The mode hints' ids: the hover panel is aria-hidden, so each row also
   // describes itself by a clipped span a screen reader can read.
   const permHintBase = useId();
@@ -5390,6 +4817,42 @@ export default function NewJobModal({
     if (onOpenChat) return onOpenChat(href);
     window.location.assign(href);
   };
+  /**
+   * OPEN IN THE SIDEBAR (Akshil, 2026-11-29): the rail's landing card hands
+   * itself to the page's Claude sidebar, on the same folder's landing. That
+   * landing takes the folder's NEWEST task draft into its box (ClaudeChat
+   * `held`), so the card's words go with it — once the server holds them,
+   * which is why the hop waits on the draft's write first.
+   */
+  const sidebarHref = landing && landingTarget ? paneChatUrl(landingTarget, "") : null;
+  const openInSidebar = async (href: string): Promise<boolean | void> => {
+    autosaveRef.current.flush();
+    const id = draftIdRef.current;
+    const key = recordKey || (id ? taskDraftKey(id) : "");
+    const sync = key ? peekDraftSyncer(key) : undefined;
+    const landed = sync ? await sync.handoff() : null;
+    // A WRITE THAT DID NOT LAND STAYS HERE (review, PR #2516): the sidebar
+    // would open on an older draft, or none, and the card's words with it.
+    if (landed && !landed.ok) {
+      notify({ title: "Couldn't save the draft — try again", tone: "error" });
+      return false;
+    }
+    // …and the sidebar's box takes it even when that landing is already up
+    // and has picked its draft (`held-draft-handoff`) — whenever there is a
+    // draft, edited this time or not: the landing lists it from the server.
+    const handedId = draftIdRef.current;
+    if (handedId && !recordKey) {
+      const handedKey = taskDraftKey(handedId);
+      const version = landed?.version ?? draftVersion(handedKey);
+      handHeldDraft({
+        file: landingTarget,
+        key: handedKey,
+        form: draftBody ?? null,
+        ...(version !== undefined ? { version } : {}),
+      });
+    }
+    return openFromLanding(href);
+  };
   /** OPEN IN TASKS: close the card, then go to the Tasks page with this task's
    *  panel up (the rail's own Tasks door goes by `navigateUrl` too). */
   const openInTasksFromCard = (href: string): void => {
@@ -5426,6 +4889,51 @@ export default function NewJobModal({
       />
     </AgentProvider>
   ) : null;
+
+  // THE WHEN PILL. In the head beside Folder on the Tasks page's card; on the
+  // rail's landing card it sits in the composer's row after Mode (Akshil,
+  // 2026-11-29: "move it into the composer"), the head keeping Open.
+  const whenPill = (
+          <PropPill
+            k=""
+            // On the landing card's composer row it is one of the row's
+            // dropdowns (Akshil, 2026-11-29: "similar to other dropdowns"):
+            // the word and a chevron, no clock.
+            icon={landing ? undefined : ICON_CLOCK}
+            ariaLabel="When"
+            className={landing ? "pp--bare pp--when" : undefined}
+            value={timePicked ? whenText : "Now"}
+            open={whenOpen}
+            onToggle={() => togglePill("when")}
+            onDismiss={() => dismissPill("when")}
+            pillRef={whenPillRef}
+            // On the composer row its presets take Model and Mode's 220px; the
+            // custom and repeat panes keep the 250px their fields need.
+            popWidth={landing && whenPane === "presets" ? 220 : 250}
+            popHeight={whenPane === "presets" ? 250 : 200}
+            // Opens rightward from the composer row's left group; leftward
+            // from the head's right edge.
+            align={landing ? "start" : "end"}>
+            <WhenMenu
+              value={whenValue}
+              onChange={applyWhen}
+              onDone={() => setWhenOpen(false)}
+              pane={whenPane}
+              onPane={setWhenPane}
+              legacyCron={legacyCron}
+              // "Custom…" opens the recurrence panel beside the card; the
+              // choice only commits once its Done says so, and the key to fall
+              // back to on Cancel is remembered here.
+              onCustomRepeat={() => {
+                repeatBefore.current = repeat;
+                openRecur();
+                setRepeat("custom");
+              }}
+              {...(pastNote ? { describedBy: pastHintId } : {})}
+              freshHintId={threadHintId}
+            />
+          </PropPill>
+  );
 
   return (
     <Modal
@@ -5942,212 +5450,7 @@ export default function NewJobModal({
               )}
             </PropPill>
           )}
-          <PropPill
-            k=""
-            icon={ICON_CLOCK}
-            ariaLabel="When"
-            value={timePicked ? whenText : "Now"}
-            open={whenOpen}
-            onToggle={() => togglePill("when")}
-            onDismiss={() => dismissPill("when")}
-            pillRef={whenPillRef}
-            popWidth={250}
-            popHeight={whenPane === "presets" ? 250 : 200}
-          
-            align="end">
-            {whenPane === "presets" ? (
-              <>
-                <div className="nt-pop-h">Run</div>
-                <div className="nt-menu" role="menu" aria-label="Run">
-                  {/* NOW is the default, ticked — the pill reads the same until
-                      somebody states an opinion about when (`timePicked`). No
-                      green dot (Akshil, 2026-11-07): the pill is a bare word
-                      like its neighbours. Picking it clears that opinion, so
-                      the card runs immediately and says Create. */}
-                  <button type="button" role="menuitemradio" aria-checked={!timePicked}
-                          onClick={runNow}>
-                    Now
-                    {!timePicked && ICON_CHECK}
-                  </button>
-                  <button type="button" role="menuitem" onClick={() => pickPreset("hour")}>
-                    In an hour
-                  </button>
-                  {tonightLeft && (
-                    <button type="button" role="menuitem" onClick={() => pickPreset("tonight")}>
-                      Tonight at 9:00pm
-                    </button>
-                  )}
-                  <button type="button" role="menuitem" onClick={() => pickPreset("tomorrow")}>
-                    Tomorrow at 9:00am
-                  </button>
-                  <div className="nt-menu-sep" role="separator" />
-                  <button type="button" role="menuitem" onClick={() => setWhenPane("custom")}>
-                    Pick a time…
-                  </button>
-                  <button type="button" role="menuitem" onClick={repeatPane}>
-                    Repeat…
-                  </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="nt-menu">
-                  <button type="button" onClick={backToPresets}>‹ Back</button>
-                </div>
-                <div className="nt-when-custom">
-                  {/* Google's when-row, its controls included: a date field that
-                      drops a month grid and a time field that drops a 15-minute
-                      list (Akshil, 2026-08-15). Both write into the single `when`
-                      string. Moved here whole from the row that lived under
-                      More options. */}
-                  <div className="schedule-when">
-            <div
-              className="schedule-pop-wrap"
-              onBlur={(e) => {
-                if (!e.currentTarget.contains(e.relatedTarget as Node | null))
-                  setDateOpen(false);
-              }}
-              // Escape dismisses the GRID, not the modal around it — same
-              // contract as every other dropdown here.
-              onKeyDown={(e) => {
-                if (e.key === "Escape" && dateOpen) {
-                  e.stopPropagation();
-                  setDateOpen(false);
-                }
-              }}
-            >
-              <button ref={dateBtnRef} type="button"
-                      className="schedule-when-field"
-                      aria-describedby={pastNote ? pastHintId : undefined}
-                      aria-expanded={dateOpen}
-                      onClick={() => { setDateOpen((o) => !o); setTimeOpen(false); }}>
-                {dateLabel}
-              </button>
-              {dateOpen && (
-                <div className="schedule-pop" style={popStyle(dateBtnRef.current, 300)}
-                     onMouseDown={(e) => e.preventDefault()}>
-                  {/* No floor at all now. A past day is a one-off saying "run
-                      this as soon as you can" (design §9), and for a rule it
-                      is legitimate too — it says "start this pattern, and run
-                      the one I missed". The date is still the series' ANCHOR,
-                      which is what makes "monthly on the second Wednesday"
-                      expressible by picking a past second Wednesday; what
-                      changed is that the server no longer waits for the next
-                      future slot to materialize from. It catches up on the
-                      latest past one first (SCH-13b), which is why picking a
-                      past day under a standing Repeat prints a note of its own
-                      rather than nothing. */}
-                  <MiniCalendar
-                    selected={pickedOk ? picked : new Date()}
-                    onPick={(d) => { setDatePart(d); setDateOpen(false); }}
-                  />
-                </div>
-              )}
-            </div>
-            <div
-              className="schedule-pop-wrap"
-              onBlur={(e) => {
-                if (!e.currentTarget.contains(e.relatedTarget as Node | null))
-                  setTimeOpen(false);
-              }}
-            >
-              <input
-                ref={timeRef}
-                type="text"
-                className="schedule-when-field schedule-when-time"
-                aria-describedby={pastNote ? pastHintId : undefined}
-                aria-expanded={timeOpen}
-                aria-label="Time"
-                value={timeText}
-                onFocus={(e) => { setTimeOpen(true); setDateOpen(false); e.target.select(); }}
-                onChange={(e) => setTimeText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") { commitTimeText(); setTimeOpen(false); }
-                  if (e.key === "Escape" && timeOpen) { e.stopPropagation(); setTimeOpen(false); }
-                }}
-                onBlur={commitTimeText}
-              />
-              {timeOpen && (
-                <div className="schedule-pop schedule-pop--time"
-                     style={popStyle(timeRef.current, 208)}
-                     onMouseDown={(e) => e.preventDefault()}>
-                  <TimeList
-                    selected={{ h: pickedOk ? picked.getHours() : 9, m: pickedOk ? picked.getMinutes() : 0 }}
-                    onPick={(h, m) => { setTimePart(h, m); setTimeOpen(false); }}
-                  />
-                </div>
-              )}
-            </div>
-                  </div>
-                  {/* Repeat is a tick on the when-row, not a dropdown that is
-                      always open (design §6): most tasks run once. Unticking
-                      clears the rule outright — see toggleRepeat. */}
-                  <CheckField
-                    className="new-task-check--repeat"
-                    label="Repeat"
-                    checked={repeatOn}
-                    onChange={toggleRepeat}
-                  />
-                  {repeatOn && (
-            <div className="schedule-form-line schedule-form-line--sub">
-              <Dropdown
-                ariaLabel="Repeats"
-                className="schedule-repeat"
-                value={repeatLabel}
-                options={[
-                  // "Does not repeat" is gone from the menu: the tick above IS
-                  // that answer now, and a dropdown that can contradict the
-                  // checkbox it hangs from is two controls for one question.
-                  ...choices
-                    .filter((c) => c.key !== "none")
-                    .map((c) =>
-                      c.key === "custom" && repeat === "custom" && customRule
-                        ? { key: "custom", label: describeRule(customRule, pickedOk ? picked : new Date()) }
-                        : { key: c.key, label: c.label },
-                    ),
-                  // Legacy cron templates keep their line under a key of their
-                  // own — the form no longer writes cron, but editing one must
-                  // not silently rewrite the rule.
-                  ...(legacyCron ? [{ key: "cron", label: describeRepeats(legacyCron) }] : []),
-                ]}
-                onPick={(v) => {
-                  if (v === "custom") {
-                    // The dialog answers what "Custom…" means; the choice only
-                    // commits once Done says so. One side panel at a time — the
-                    // recurrence panel takes Browse's spot beside the card.
-                    repeatBefore.current = repeat;
-                    openRecur();
-                    setRepeat("custom");
-                  } else {
-                    setRepeat(v);
-                    // A non-custom pick makes an open recurrence panel moot.
-                    if (recurOpen) closeRecur();
-                  }
-                }}
-              />
-              {/* A task IS a Claude session, so a repeating task sends every run
-                  into its own thread by construction — that is the default and
-                  needs no flag. This is the opt-OUT: tick it and each occurrence
-                  mints a fresh task, with a session and a TASK-nnn of its own
-                  (design §6).
-
-                  "FRESH", not "New" (Akshil, 2026-08-18): the card's own button says
-                  New task, so "New task each run" read as a second thing the form
-                  could create rather than as what this run's thread does. The flag,
-                  the wire (`new_task_each_run`) and the behaviour are untouched —
-                  this is the word the user reads. */}
-              <CheckField
-                label="Fresh task each run"
-                checked={newTaskEachRun}
-                onChange={setNewTaskEachRun}
-                describedBy={threadHintId}
-              />
-            </div>
-                  )}
-                </div>
-              </>
-            )}
-          </PropPill>
+          {!landing && whenPill}
           </div></div>
           </div>
         </>
@@ -6175,6 +5478,7 @@ export default function NewJobModal({
               onPress: close,
             }}
             task={null}
+            open={sidebarHref ? { href: sidebarHref, label: "Open in sidebar", onOpen: openInSidebar } : null}
             title={
               <div className="modal-head-title">
                 {parts.titleLead}
@@ -6665,6 +5969,7 @@ export default function NewJobModal({
               ))}
             </div>
           </PropPill>
+          {landing && whenPill}
           {/* THE CARD'S VERBS, at the right end of the pill row (Akshil,
               2026-11-09): Discard/Delete then Back to chat then Create — on
               the rail's landing card, the paperclip and the chat's round

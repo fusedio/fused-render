@@ -10,7 +10,7 @@
 // Lives in the shell layer on purpose: it composes both platform chrome
 // (SidebarFrame) and explorer-owned sections (Bookmarks), which only
 // the shell is allowed to import together (scripts/check-boundaries.mjs).
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { Plug, Search, Sparkles, Store } from "lucide-react";
 import { ClaudeMark } from "@platform/ui/ClaudeMark";
 import { CanvasIcon } from "@platform/ui/NodeTypeIcons";
@@ -54,6 +54,7 @@ import { formatSize } from "@platform/lib/format";
 import BookmarksSection from "@apps/explorer/sidebar/BookmarksSection";
 import CurrentAppsSection, {
   NewAppModal,
+  CanvasRowMenu,
   canvasRowHref,
   useDeskAppsOrdered,
 } from "@shell/CurrentAppsSection";
@@ -822,6 +823,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
         },
       ]
     : [];
+  const [railCanvasMenu, setRailCanvasMenu] = useState<{ x: number; y: number; app: CurrentApp } | null>(null);
   const railCanvases: SidebarRailItem[] = extras.canvases.map((app) => ({
     key: "canvas:" + app.path,
     label: app.name,
@@ -832,6 +834,12 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     ),
     href: canvasRowHref(app) ?? appPageUrl(app.path),
     onClick: () => void railGo("canvases", canvasRowHref(app) ?? appPageUrl(app.path)),
+    // The expanded row's right-click menu (CurrentAppsSection `CanvasRowMenu`).
+    onContextMenu: (e: ReactMouseEvent<HTMLElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setRailCanvasMenu({ x: e.clientX, y: e.clientY, app });
+    },
     active:
       !!app.canvas &&
       !!onCanvas &&
@@ -933,7 +941,19 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // (their tooltip stays).
   const leftItems: LeftPeekItem[] = [];
   if (leftPeekOn) {
-    const goTo = (href: string) => () => navigateUrl(href);
+    // Shift on a card's Open (a host): `href` in a NEW TAB (owner,
+    // 2026-11-29: Shift reads "Open in new tab" on every card), else `go`.
+    const openOr =
+      (href: string, go: () => Promise<boolean> | void) =>
+      (o?: { newTab?: boolean }) => {
+        const host = o?.newTab ? workspaceHost() : null;
+        if (host) {
+          host.openPage(href, { newTab: true });
+          return;
+        }
+        return go();
+      };
+    const goTo = (href: string) => openOr(href, () => navigateUrl(href));
     // IN A WORKSPACE HOST (SPEC §56 WS-28…WS-31; left-peek-lib): a
     // favourite's card opens on a click; Search's click holds its card where
     // there is no launcher. The entry whose page is on screen opens no card,
@@ -944,7 +964,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     // (projects, canvases, favourites), else its rail item's (`railActive`).
     const rules = (kind: LeftEntryKind, active: boolean) => ({
       ...(workspace ? { active: !leftCardOnHover({ active }) } : {}),
-      clickShowsCard: leftEntryPress({ workspace, peekOn: true, kind, hasCard: true, active, launcher: searchAvailable }) === "card",
+      clickShowsCard: leftEntryPress({ workspace, peekOn: true, kind, hasCard: true, active, launcher: searchAvailable, collapsed: sidebarCollapsed }) === "card",
     });
     // THE HOME CARD (owner, 2026-11-27): the home folder's listing, a file
     // search in its head (typing swaps the listing for the results), and its
@@ -976,7 +996,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
         title: "Canvases",
         icon: NEW_GLYPH,
         show: { kind: "frame", src: withQueryEmbed("/canvases") },
-        onOpen: () => railGo("canvases", "/canvases"),
+        onOpen: openOr("/canvases", () => railGo("canvases", "/canvases")),
         ...rules("other", pathname === "/canvases"),
       });
     // Every project and canvas on the desk (the rail draws the first seven;
@@ -988,7 +1008,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
         icon: <RailAppIcon app={app} />,
         show: appShow({ path: app.path, entry: app.entry, rawUrl, embedUrl: embedUrlForFsPath }),
         active: onAppPath === app.path,
-        onOpen: () => railGo("projects", appPageUrl(app.path)),
+        onOpen: openOr(appPageUrl(app.path), () => railGo("projects", appPageUrl(app.path))),
         ...rules("other", onAppPath === app.path),
       });
     for (const app of canvasesInNav ? desk.filter((a) => a.canvas) : []) {
@@ -999,7 +1019,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
         icon: <CanvasGlyph size={16} />,
         show: canvasShow({ path: app.path, embedUrl: embedUrlForFsPath }),
         active: !!app.canvas && !!onCanvas && onCanvas.env === app.canvas.env && onCanvas.name === app.canvas.name,
-        onOpen: () => railGo("canvases", href),
+        onOpen: openOr(href, () => railGo("canvases", href)),
         ...rules("other", !!app.canvas && !!onCanvas && onCanvas.env === app.canvas.env && onCanvas.name === app.canvas.name),
       });
     }
@@ -1068,6 +1088,15 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   return (
     <>
       {railComposing && <NewAppModal onClose={() => setRailComposing(false)} />}
+      {railCanvasMenu && (
+        <CanvasRowMenu
+          key={railCanvasMenu.app.path + "@" + railCanvasMenu.x + "," + railCanvasMenu.y}
+          x={railCanvasMenu.x}
+          y={railCanvasMenu.y}
+          app={railCanvasMenu.app}
+          onClose={() => setRailCanvasMenu(null)}
+        />
+      )}
       {/* `tuckOnCollapse` is the task side peek's motion (it collapses this
           panel on the reader's behalf), so it rides that feature's flag —
           shell/task-peek-flag.ts. Off, the collapse is the one this sidebar has

@@ -297,6 +297,23 @@ the PROCESS cwd, so a warmed process can only serve a chat with that cwd.
   `~/.cursor/acp-sessions/<id>/meta.json`; fused never reads it. Updates for
   the throwaway session id are dropped by the host.
 
+## Experts
+
+An expert's own sessions (its main chat, breakouts, the learning run) and a
+task's expert tools run on Cursor too (docs/experts.md §3 "Which agent", §4;
+`experts/store.BACKENDS`, `agent._EXPERT_BACKENDS`). The launch spec lands
+through `_cursor_argv`: its servers in `mcp.json` (handed to `session/new`,
+D8) with `FUSED_RENDER_RUN_ID` in each server's env, its sentence last in the
+instructions with every MCP tool named bare, `workbench_skills` listed in the
+skills note. No ask rule exists here, so a gated tool's card (`ask`: a new
+canvas, a new task; a task's `expert_breakout`) is the SERVER's in every mode
+(`launch.ask_card`, `permission_server._server_card` told by
+`FUSED_RENDER_EXPERT_CARD=server`; `agent._SERVER_CARD_BACKENDS`), and the
+host answers Cursor's own card for such a call allow itself (`server_asks`),
+so it asks once. A learning run (`FUSED_EXPERT_UNATTENDED`) has the host deny
+a card its mode would park. The host respells the expert servers' calls to
+`mcp__<server>__<tool>` (`_map_tool(servers=)`).
+
 ## 4–8
 
 GEMINI_BACKEND.md §4–§8 with "Gemini" read as "Cursor" and the D-list above

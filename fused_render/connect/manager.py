@@ -112,6 +112,7 @@ class _Flow:
     verification_uri: str | None = None
     opened: bool = False                  # the server opened the browser itself; the page must not open a second tab
     cert_warning: bool = False            # an https localhost redirect: the browser will warn about the certificate
+    port_notice: str | None = None        # every redirect port is held by another program: only the paste can finish
     account: str | None = None
     error: str | None = None
     done: bool = False
@@ -382,6 +383,8 @@ def status(key: str) -> dict:
         out["opened"] = flow.opened
         if flow.cert_warning:
             out["cert_warning"] = True
+        if flow.port_notice:
+            out["port_notice"] = flow.port_notice
     elif flow is not None and flow.done and flow.error:
         if rec is None:
             out["state"] = "error"
@@ -499,6 +502,12 @@ def _run_loopback(flow: _Flow, lf) -> object:
     flow.cert_warning = bool(getattr(lf, "cert_warning", False))  # https localhost: the card warns about the cert
     _check_cancel(flow)
     url = lf.start()
+    if not getattr(lf, "listening", True):
+        from fused_render import loopback_port
+
+        ports = (getattr(lf, "redirect", None) or {}).get("ports") or []
+        flow.port_notice = (loopback_port.held_message(ports, "This sign-in")
+                            + " Or finish it now by pasting the address the browser ends on.")
     flow.url = url
     flow.opened = _open_browser(url)
     flow.ready.set()

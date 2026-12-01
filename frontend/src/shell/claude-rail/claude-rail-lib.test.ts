@@ -27,7 +27,14 @@ import {
   placeName,
   placeRoot,
   queuedEditHref,
+  capSections,
+  moreLabel,
+  sectionSlots,
+  slotsThatFit,
+  placeLabel,
+  placeProject,
   railRows,
+  sectionProjects,
   railScope,
   readMark,
   fallbackRailUp,
@@ -563,12 +570,32 @@ describe("railRows with a workspace's other tabs (SPEC §56 WS-27)", () => {
       expect(railRows(all, new Map(), place, 1_000, [])).toEqual(railRows(all, new Map(), place, 1_000));
     }
   });
-  it("the active tab's rows full strength, then every other tab's faded, tab by tab, each in the List's order", () => {
-    const seats = railRows(all, new Map(), folder(A), 1_000, [folder(B), folder(C)]);
-    expect(keysOff(seats)).toEqual([...group([a1, a2], false), ...group([b1, b2], true), ["c1", true]]);
-    // Each other tab's seat names its own place for its card.
-    expect(seats.find((s) => s.pulse.key === "b1")?.at).toEqual(folder(B));
-    expect(seats.find((s) => s.pulse.key === "a1")?.at).toBeUndefined();
+  it("the active tab's rows full strength, then every other tab's faded, ONE list in the List's order", () => {
+    // Whatever order the tabs stand in (owner, 2026-11-30: "for 2nd section
+    // all inactive tabs task, based on status and recency").
+    for (const others of [[folder(B), folder(C)], [folder(C), folder(B)]]) {
+      const seats = railRows(all, new Map(), folder(A), 1_000, others);
+      expect(keysOff(seats)).toEqual([...group([a1, a2], false), ...group([b1, b2, c1], true)]);
+      // Each other tab's seat names its own place for its card.
+      expect(seats.find((s) => s.pulse.key === "b1")?.at).toEqual(folder(B));
+      expect(seats.find((s) => s.pulse.key === "a1")?.at).toBeUndefined();
+    }
+  });
+  it("the other tabs' rows rank by status across tabs, not tab by tab", () => {
+    const busy = pulse(task({ key: "busy", target: C, project: C, status: "in_progress", happened_at: 10, last_active: 10 }));
+    const rows = [a1, b1, b2, busy];
+    const seats = railRows(rows, new Map(), folder(A), 1_000, [folder(B), folder(C)]);
+    expect(keysOff(seats)).toEqual([["a1", false], ...group([b1, b2, busy], true)]);
+    expect(seats.map((s) => s.pulse.key).indexOf("busy")).toBe(1);
+  });
+  it("placeLabel: the row's canvas, else its project folder, else its file's folder", () => {
+    expect(placeLabel({ canvas: { env: "prod", name: "HLS_Data" } as TaskPulseTask["canvas"], project: A, target: A })).toBe("HLS_Data");
+    expect(placeLabel({ canvas: null as unknown as TaskPulseTask["canvas"], project: "/home/me/a/", target: `${A}/x.py` })).toBe("a");
+    expect(placeLabel({ canvas: null as unknown as TaskPulseTask["canvas"], project: "", target: `${B}/x.py` })).toBe("b");
+    // A folder target with no project is its own name, not its parent's.
+    expect(placeLabel({ canvas: null as unknown as TaskPulseTask["canvas"], project: "", target: `${B}/` })).toBe("b");
+    expect(placeLabel({ canvas: null as unknown as TaskPulseTask["canvas"], project: "", target: `${B}/.env` })).toBe("b");
+    expect(placeLabel({ canvas: null as unknown as TaskPulseTask["canvas"], project: "", target: "" })).toBe("");
   });
   it("a selected node: the node's rows, the canvas's rest, then the other tabs — one faded group", () => {
     const NODE: RailPlace = { ...PLACE, file: "n.py" };
@@ -613,6 +640,80 @@ describe("railRows with a workspace's other tabs (SPEC §56 WS-27)", () => {
     const rows = [a1, b1, archived];
     expect(railRows(rows, listing, folder(A), 1_000, [{ kind: "folder", dir: B, sessionless: true }]).map((s) => s.pulse.key)).toEqual(["a1", "draft:b", "b1"]);
     expect(railRows(rows, listing, folder(A), 1_000, [folder(B)]).map((s) => s.pulse.key)).toEqual(["a1", "b1"]);
+  });
+});
+
+describe("capSections: three slots a section on a workspace rail (owner, 2026-11-30)", () => {
+  const A = "/home/me/a";
+  const B = "/home/me/b";
+  const folder = (dir: string): RailPlace => ({ kind: "folder", dir });
+  const mk = (n: number, dir: string, at = false) =>
+    Array.from({ length: n }, (_, i) => ({
+      pulse: pulse(task({ key: `${dir.slice(-1)}${i}`, target: dir, project: dir })),
+      row: null,
+      ...(at ? { off: true, at: folder(dir) } : {}),
+    }));
+  const shape = (items: ReturnType<typeof capSections>) =>
+    items.map((x) => (x.kind === "seat" ? x.seat.pulse.key : `${x.section}+${x.hidden}`));
+
+  it("0, 1, 2 and 3 tasks are drawn as they are", () => {
+    for (const n of [0, 1, 2, 3]) expect(shape(capSections(mk(n, A)))).toEqual(mk(n, A).map((s) => s.pulse.key));
+  });
+  it("4 or more: the first two, then a count item for the rest", () => {
+    expect(shape(capSections(mk(4, A)))).toEqual(["a0", "a1", "active+2"]);
+    expect(shape(capSections(mk(12, A)))).toEqual(["a0", "a1", "active+10"]);
+  });
+  it("each section is capped on its own, the active tab's first", () => {
+    expect(shape(capSections([...mk(5, A), ...mk(3, B, true)]))).toEqual(["a0", "a1", "active+3", "b0", "b1", "b2"]);
+    expect(shape(capSections([...mk(1, A), ...mk(7, B, true)]))).toEqual(["a0", "b0", "b1", "others+5"]);
+    expect(shape(capSections(mk(4, B, true)))).toEqual(["b0", "b1", "others+2"]);
+  });
+  it("the slots follow the rail's height: five tasks and a count at most, the other tabs' give way first", () => {
+    // Room for both at their fullest: six slots each.
+    expect(sectionSlots(10, 10, 12)).toEqual({ active: 6, others: 6 });
+    expect(sectionSlots(10, 10, 40)).toEqual({ active: 6, others: 6 });
+    // Short of it: the other tabs' section shrinks first, down to three…
+    expect(sectionSlots(10, 10, 10)).toEqual({ active: 6, others: 4 });
+    expect(sectionSlots(10, 10, 9)).toEqual({ active: 6, others: 3 });
+    // …then the active tab's, down to three; below that the list scrolls.
+    expect(sectionSlots(10, 10, 7)).toEqual({ active: 4, others: 3 });
+    expect(sectionSlots(10, 10, 6)).toEqual({ active: 3, others: 3 });
+    expect(sectionSlots(10, 10, 0)).toEqual({ active: 3, others: 3 });
+    // A section asks for no more slots than it has tasks.
+    expect(sectionSlots(2, 10, 8)).toEqual({ active: 2, others: 6 });
+    expect(sectionSlots(10, 1, 5)).toEqual({ active: 4, others: 1 });
+    expect(sectionSlots(0, 0, 12)).toEqual({ active: 0, others: 0 });
+  });
+  it("a section with more tasks than its slots ends in the count item", () => {
+    const seats = [...mk(8, A), ...mk(6, B, true)];
+    expect(shape(capSections(seats, { active: 6, others: 6 }))).toEqual(["a0", "a1", "a2", "a3", "a4", "active+3", "b0", "b1", "b2", "b3", "b4", "b5"]);
+    expect(shape(capSections(seats, { active: 6, others: 4 }))).toEqual(["a0", "a1", "a2", "a3", "a4", "active+3", "b0", "b1", "b2", "others+3"]);
+  });
+  it("slotsThatFit: 32px a slot, the hairline's 9px when the other tabs' section stands", () => {
+    expect([0, 31, 32, 100, 384].map((px) => slotsThatFit(px, false))).toEqual([0, 0, 1, 3, 12]);
+    expect([0, 40, 41, 392, 393].map((px) => slotsThatFit(px, true))).toEqual([0, 0, 1, 11, 12]);
+  });
+  it("the count's words: the number then a plus, one digit at most", () => {
+    expect([2, 3, 9, 10, 250].map(moreLabel)).toEqual(["2+", "3+", "9+", "9+", "9+"]);
+  });
+  it("placeProject: a folder, a file's folder, a canvas's own folder", () => {
+    expect(placeProject(folder("/home/me/a/"))).toBe(A);
+    expect(placeProject({ kind: "file", file: `${A}/x.py`, dir: A })).toBe(A);
+    expect(placeProject({ kind: "file", file: `${A}/x.py` } as RailPlace)).toBe(A);
+    expect(placeProject({ ...PLACE, dir: B })).toBe(B);
+    expect(placeProject({ ...PLACE, dir: null })).toBeNull();
+    // A workspace tab with no place (Home) stands on no real folder.
+    expect(placeProject(folder("\u0000"))).toBeNull();
+    expect(sectionProjects([folder("\u0000")], [])).toEqual([]);
+  });
+  it("sectionProjects: each place's folder once; a place with none takes its seats' projects", () => {
+    expect(sectionProjects([folder(A), { kind: "file", file: `${A}/x.py`, dir: A }, folder(B)], [])).toEqual([A, B]);
+    const canvas: RailPlace = { ...PLACE, dir: null };
+    const onCanvas = { pulse: pulse(task({ key: "c", project: "/home/me/canvas" })), row: null, off: true, at: canvas };
+    const onB = { pulse: pulse(task({ key: "b", project: B, target: B })), row: null, off: true, at: folder(B) };
+    expect(sectionProjects([canvas, folder(B)], [onCanvas, onB])).toEqual(["/home/me/canvas", B]);
+    // The active place's seats carry no `at`: all of them are its own.
+    expect(sectionProjects([canvas], [{ pulse: onCanvas.pulse, row: null }])).toEqual(["/home/me/canvas"]);
   });
 });
 

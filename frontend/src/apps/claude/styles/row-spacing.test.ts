@@ -1,0 +1,69 @@
+// Stylesheet-text tests for the tool-row label and the transcript's spacing.
+// jsdom has no layout, so what is pinned here is the rule text itself.
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const read = (f: string) => readFileSync(join(import.meta.dir, f), "utf8");
+const transcript = read("transcript.css");
+
+/** The declaration block of the first rule whose selector list contains `sel`. */
+function block(css: string, sel: string): string {
+  const i = css.indexOf(sel);
+  if (i < 0) return "";
+  const open = css.indexOf("{", i);
+  return css.slice(open + 1, css.indexOf("}", open));
+}
+
+describe("tool / streak row label", () => {
+  test("the label fills the row; clock, chip, chevron stay flex:none", () => {
+    const label = block(transcript, ".chat-root .toolrow > .row-label,");
+    expect(label).toContain("flex: 1 1 auto;");
+    expect(label).toContain("min-width: 0;");
+    expect(block(transcript, ".chat-root .row-label {")).toContain("text-overflow: ellipsis;");
+    const fixed = block(transcript, ".chat-root .toolrow > .row-ico,");
+    expect(fixed).toContain("flex: none;");
+    expect(transcript).toContain(".chat-root .toolrow > .row-stamp,");
+    expect(transcript).toContain(".chat-root .toolrow > .row-chev,");
+  });
+});
+
+describe("working line shares the tool-row grid", () => {
+  test("no top margin, 16px mark, right padding for the chevron cell", () => {
+    expect(block(transcript, ".chat-root .turn.working {")).toContain("margin-top: 0;");
+    const ico = block(transcript, ".chat-root .turn.working .row-ico svg");
+    expect(ico).toContain("width: 16px;");
+    expect(ico).toContain("height: 16px;");
+    expect(block(transcript, ".chat-root .turn.working .meta {")).toContain("padding-inline-end: 18px;");
+  });
+});
+
+describe("working line follows the last row", () => {
+  test("it cancels the previous turn's 16px margin so rows touch", () => {
+    expect(block(transcript, ".chat-root .turn {")).toContain("margin: 0 0 16px;");
+    const rule = block(transcript, ".chat-root .chat-tailpin:not(.has-open) > .turn.working:first-child");
+    expect(rule).toContain("margin-top: -16px;");
+  });
+});
+
+describe("prose gap around a subagent card", () => {
+  test("the agent card is a row group in the 0.65rem prose-gap rule", () => {
+    const rule = block(transcript, ".chat-root .seg-block + .toolchip,");
+    expect(rule).toContain("margin-top: 0.65rem;");
+    const i = transcript.indexOf(".chat-root .seg-block + .toolchip,");
+    const sels = transcript.slice(i, transcript.indexOf("{", i));
+    expect(sels).toContain(".chat-root .seg-block + .agent-card-wrap,");
+    expect(sels).toContain(".chat-root .agent-card-wrap + .seg-block,");
+  });
+});
+
+describe("air under the Worked-for fold", () => {
+  test("a subagent card, notice row and live row get the same gap as prose", () => {
+    const i = transcript.indexOf(".chat-root .exchange-fold + .seg-block");
+    const sels = transcript.slice(i, transcript.indexOf("{", i));
+    expect(block(transcript, ".chat-root .exchange-fold + .seg-block")).toContain("margin-top: 0.65rem;");
+    expect(sels).toContain(".chat-root .exchange-fold + .agent-card-wrap");
+    expect(sels).toContain(".chat-root .exchange-fold + .seg-notice");
+    expect(sels).toContain(".chat-root .exchange-fold + .live-tail");
+  });
+});

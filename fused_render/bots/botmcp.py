@@ -7,7 +7,7 @@ it against the bot's browser.
 
     initialize   -> capabilities.tools
     tools/list   -> GET  <origin>/api/bots/<id>/tools?token=<token>   (cached for the process)
-    tools/call   -> POST <origin>/api/bots/<id>/tool {name, args, token}, NO timeout
+    tools/call   -> POST <origin>/api/bots/<id>/tool {name, args, token, run_id?}, NO timeout
                     (an approval card can sit for an hour); content/isError passed through
     ping         -> {}
 
@@ -21,6 +21,7 @@ locale. Each request is served on its own thread so a `tools/call` blocked on
 the user never stalls `ping` or a parallel call.
 """
 import json
+import os
 import sys
 import threading
 import urllib.error
@@ -35,6 +36,9 @@ BOT_ID = sys.argv[2] if len(sys.argv) > 2 else ""
 TOKEN = sys.argv[3] if len(sys.argv) > 3 else ""
 BASE = sys.argv[4] if len(sys.argv) > 4 else "api/bots/" + urllib.parse.quote(BOT_ID, safe="")
 SERVER_NAME = sys.argv[5] if len(sys.argv) > 5 else "bot"
+# The run this session is (agent.py stamps it into the server's env for a Copilot or Cursor expert session, where the
+# server raises the gated tools' card itself: experts/launch.py `ask_card`); "" everywhere else.
+RUN_ID = os.environ.get("FUSED_RENDER_RUN_ID", "")
 
 _stdout_lock = threading.Lock()
 _tools_lock = threading.Lock()
@@ -94,7 +98,8 @@ def _tools() -> list:
 
 
 def _call(name: str, args: dict) -> dict:
-    body = json.dumps({"name": name, "args": args, "token": TOKEN}).encode("utf-8")
+    body = json.dumps({"name": name, "args": args, "token": TOKEN,
+                       **({"run_id": RUN_ID} if RUN_ID else {})}).encode("utf-8")
     req = urllib.request.Request(_url("tool"), data=body, method="POST",
                                  headers={"Content-Type": "application/json", "X-Fused": "1"})
     try:

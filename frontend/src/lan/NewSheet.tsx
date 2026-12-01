@@ -99,7 +99,7 @@ export function NewSheet({
           onChange={(e) => setPrompt(e.target.value)}
           rows={5}
           placeholder="A page that shows my monthly spending by category…"
-          className="min-h-28 rounded-xl text-[16px]"
+          className="max-h-[32dvh] min-h-28 rounded-xl text-[16px]"
         />
       </Field>
       <Field label="Name" htmlFor="new-app-name" hint="Optional. Left empty, the computer names it from the description.">

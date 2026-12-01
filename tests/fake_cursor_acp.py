@@ -23,7 +23,9 @@ title `` `cmd` ``, kind `execute`, no `rawInput`, the reason as `content`,
 options `allow-once` / `allow-always` / `reject-once`, raised AFTER the call's
 `in_progress`; then `completed` with output when allowed and a BARE
 `completed` — no content, not `failed` — when rejected, as observed),
-`--perm-edit PATH` an edit card with a diff, `--edit-new PATH` Cursor's
+`--perm-edit PATH` an edit card with a diff, `--perm-mcp SERVER:TOOL` an MCP
+call's card (kind `other`, `rawInput {providerIdentifier, toolName, args}`,
+the call announced `pending` first), `--edit-new PATH` Cursor's
 uncarded edit of a NEW file (announced `Edit File` with an empty
 `rawInput`, the path in a refresh, and the diff only on `completed`, in the
 mangled new-file shape the real CLI sends: `oldText: "-- /dev/null"`,
@@ -70,7 +72,8 @@ BLOCK_UNTIL = _flag("--block-until")
 REPLAY = int(_flag("--replay", "1"))
 WITH_TOOL = "--tool" in ARGS
 PERM_EDIT = _flag("--perm-edit")
-PERMS = int(_flag("--perms", "1" if ("--perm" in ARGS or PERM_EDIT) else "0"))
+PERM_MCP = _flag("--perm-mcp")
+PERMS = int(_flag("--perms", "1" if ("--perm" in ARGS or PERM_EDIT or PERM_MCP) else "0"))
 QUESTION = "--question" in ARGS
 EXT = "--ext" in ARGS
 WITH_ERROR = "--error" in ARGS
@@ -299,7 +302,14 @@ def _ask(n):
         pid = next(_ids)
         ids.append(pid)
         tid = "call-perm-%d" % i
-        if PERM_EDIT:
+        if PERM_MCP:
+            server, _, tool = PERM_MCP.partition(":")
+            raw = {"providerIdentifier": server, "toolName": tool, "args": {"name": "n"}}
+            _update("tool_call", toolCallId=tid, title="%s: %s" % (server, tool),
+                    kind="other", status="pending", rawInput=raw)
+            call = {"toolCallId": tid, "title": "%s: %s" % (server, tool), "kind": "other",
+                    "status": "pending", "rawInput": raw}
+        elif PERM_EDIT:
             call = {"toolCallId": tid, "title": "Edit `%s`" % PERM_EDIT, "kind": "edit",
                     "status": "pending",
                     "content": [{"type": "diff", "path": PERM_EDIT,

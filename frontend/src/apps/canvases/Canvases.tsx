@@ -26,9 +26,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepQueryEmbed, navigateUrl, replaceSearch } from "@platform/lib/router";
 import { getViewState, setViewState } from "@platform/lib/viewstate";
+import { workspaceHost } from "@platform/lib/workspace-bridge";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { Modal } from "@platform/ui/modal/Modal";
-import { Loader2, RefreshCw } from "lucide-react";
+import { Check, Loader2, RefreshCw } from "lucide-react";
+import { timeAgo } from "@platform/lib/format";
 import { contractHome, useHome } from "@platform/lib/home-path";
 import { NewCanvasDialog } from "./NewCanvasDialog";
 import {
@@ -56,7 +58,7 @@ import {
   type CanvasesStatus,
   type WorkbenchEnv,
 } from "./api";
-import { CanvasCard, canvasDisplayName } from "./CanvasCard";
+import { CanvasCard, CanvasCardSkeleton, canvasDisplayName } from "./CanvasCard";
 import { FusedSettingsModal } from "./FusedSettingsModal";
 import { LayoutNotice, MirrorChip, useReferenceMirror } from "./MirrorStatus";
 
@@ -120,12 +122,58 @@ function effectiveEnv(s: CanvasesStatus, picked: WorkbenchEnv | null): Workbench
 // slower than this makes a completed sign-in feel stuck.
 const LOGIN_POLL_MS = 1500;
 
+// A wait shorter than this draws nothing; one that is drawn stays this long.
+// Without the pair a fast answer flashes the indicator on and off.
+const BUSY_SHOW_AFTER_MS = 300;
+const BUSY_HOLD_MS = 600;
+// How long the result of a check ("1 new", the ring on new cards) stays up.
+const LANDED_MS = 6000;
+// Skeleton cards on a first load: two rows of the four-across grid.
+const SKELETON_CARDS = 8;
+
+/** `busy`, drawn late and held: see the two constants above. */
+function useHeldBusy(busy: boolean, holdMs: number = BUSY_HOLD_MS): boolean {
+  const [shown, setShown] = useState(false);
+  const sinceRef = useRef(0);
+  useEffect(() => {
+    if (busy === shown) return;
+    const wait = busy
+      ? BUSY_SHOW_AFTER_MS
+      : Math.max(0, holdMs - (Date.now() - sinceRef.current));
+    const t = window.setTimeout(() => {
+      if (busy) sinceRef.current = Date.now();
+      setShown(busy);
+    }, wait);
+    return () => window.clearTimeout(t);
+  }, [busy, shown, holdMs]);
+  return shown;
+}
+
+/** What a fresh listing changed against the one that was on screen. */
+interface Landed {
+  added: Set<string>;
+  removed: number;
+}
+
 export default function Canvases() {
   const [status, setStatus] = useState<CanvasesStatus | null>(null);
   const [canvases, setCanvases] = useState<CanvasEntry[] | null>(null);
   // True while the list on screen is the disk baseline and the fresh one is
   // still on its way.
   const [refreshing, setRefreshing] = useState(false);
+  // When the control plane last answered with this list (epoch seconds); null
+  // while only the disk baseline is on screen.
+  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
+  // The last check's result, up for LANDED_MS: the status line's counts and
+  // the ring on the cards it added.
+  const [landed, setLanded] = useState<Landed | null>(null);
+  // The list on screen, for the header button's diff.
+  const canvasesRef = useRef<CanvasEntry[] | null>(null);
+  useEffect(() => {
+    canvasesRef.current = canvases;
+  }, [canvases]);
+  // Re-renders the "Updated 2m ago" stamp as it ages.
+  const [, setAgeTick] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null); // canvas being opened
   const [loggingIn, setLoggingIn] = useState(false);
@@ -167,6 +215,9 @@ export default function Canvases() {
   // Bumped on every environment change: a listing or preview batch that
   // departed under the old env must not land in the new env's page.
   const envGenRef = useRef(0);
+  // Shown in a workspace tab (a host for this window's life): Shift on a card
+  // opens a new tab of the host (SPEC §56 WS-45).
+  const inWorkspace = workspaceHost() !== null;
   // Sequence of listing requests within an env generation: see `refresh`.
   const listSeqRef = useRef(0);
   // The ~/.fused/settings.toml editor. It opens by itself the first time a
@@ -247,6 +298,36 @@ export default function Canvases() {
     }
   }, []);
 
+  // A fresh listing landed: stamp it, and say what it changed against the
+  // list it replaced (`prev` null = nothing was on screen to compare).
+  const noteFresh = useCallback((prev: CanvasEntry[] | null, next: CanvasEntry[]) => {
+    setUpdatedAt(Date.now() / 1000);
+    if (prev === null) {
+      setLanded(null);
+      return;
+    }
+    // By collection id where there is one: a rename is not a new canvas.
+    const key = (c: CanvasEntry) => c.id ?? c.name;
+    const before = new Set(prev.map(key));
+    const after = new Set(next.map(key));
+    setLanded({
+      added: new Set(next.filter((c) => !before.has(key(c))).map((c) => c.name)),
+      removed: prev.filter((c) => !after.has(key(c))).length,
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!landed) return;
+    const t = window.setTimeout(() => setLanded(null), LANDED_MS);
+    return () => window.clearTimeout(t);
+  }, [landed]);
+
+  useEffect(() => {
+    if (updatedAt === null) return;
+    const t = window.setInterval(() => setAgeTick((n) => n + 1), 30_000);
+    return () => window.clearInterval(t);
+  }, [updatedAt]);
+
   const refresh = useCallback(async () => {
     const gen = envGenRef.current;
     // Two list reads for the SAME env can overlap (a settings save, a delete,
@@ -318,6 +399,7 @@ export default function Canvases() {
         // the thumbs (and stars) pop in when their batches land.
         void fillPreviews(env, canvases);
         void fillFavourites(env);
+        if (!stale) noteFresh(null, canvases);
         if (stale) {
           // The baseline painted; now the real list (stale-while-revalidate,
           // like the workbench home). Same generation check: an env switch
@@ -327,6 +409,7 @@ export default function Canvases() {
             const second = await listCanvases(env, true);
             if (gen !== envGenRef.current || seq !== listSeqRef.current) return;
             setCanvases(second.canvases);
+            noteFresh(canvases, second.canvases);
             void fillPreviews(env, second.canvases);
           } finally {
             // Only the refresh that is still current may clear the hint: a
@@ -350,7 +433,7 @@ export default function Canvases() {
       }
       setError(err.message);
     }
-  }, [fillPreviews, fillFavourites]);
+  }, [fillPreviews, fillFavourites, noteFresh]);
 
   // The header's refresh button: straight to the control plane (`fresh`),
   // the cards on screen stay live under the spinner. Takes a list sequence
@@ -364,6 +447,7 @@ export default function Canvases() {
     try {
       const { canvases: next } = await listCanvases(env, true);
       if (gen !== envGenRef.current || seq !== listSeqRef.current) return;
+      noteFresh(canvasesRef.current, next);
       setCanvases(next);
       setError(null);
       void fillPreviews(env, next);
@@ -401,6 +485,8 @@ export default function Canvases() {
     if (status && !status.locked) rememberPick(next, status.workbench_env);
     setCanvases(null);
     setRefreshing(false);
+    setUpdatedAt(null);
+    setLanded(null);
     // Collection ids and signed URLs belong to the environment they came from.
     setPreviews({});
     previewsAskedRef.current = new Set();
@@ -579,14 +665,20 @@ export default function Canvases() {
   // as-is; an uncloned one is cloned (and its sync armed) first, since that
   // page cannot open a canvas with no folder. If the window cannot be opened
   // after the clone's await (a popup policy that wants a fresh gesture), the
-  // canvas opens here instead — the clone is done either way.
-  const onOpenInNewTab = async (canvas: CanvasEntry) => {
+  // canvas opens here instead — the clone is done either way. `wsTab` (a
+  // workspace host's Shift, WS-45): a new tab of the host, not a window.
+  const onOpenInNewTab = async (canvas: CanvasEntry, wsTab = false) => {
     if (!env) return;
     const path = canvasWorkspacePath(env, canvas.name);
+    const host = wsTab ? workspaceHost() : null;
     // A blocked window (null) opens the canvas here instead. No "noopener"
     // feature: with it window.open always returns null and a block could not
     // be told apart; the opener link is cut on the handle instead.
     const openWindow = () => {
+      if (host) {
+        host.openPage(path, { newTab: true });
+        return true;
+      }
       const w = window.open(path, "_blank");
       if (w) w.opener = null;
       else navigateUrl(path);
@@ -730,8 +822,33 @@ export default function Canvases() {
     return shown;
   }, [canvases, query]);
 
+  // The listing's own states. `cold`: nothing to show yet (no disk baseline),
+  // so skeleton cards stand in. `checking`: cards are up and the fresh list
+  // is on its way. Both draw the hairline; neither blocks the page.
+  const listing = !!status?.logged_in && !!env && !customUnconfigured;
+  const cold = listing && filtered === null && !error;
+  // The disk baseline answers in a few ms: skeletons only for a wait worth
+  // drawing, and no hold, so real cards are never kept back.
+  const coldShown = useHeldBusy(cold, 0) && cold;
+  const checking = useHeldBusy(refreshing);
+  const barBusy = useHeldBusy(refreshing || cold);
+  const changes = landed
+    ? [
+        landed.added.size > 0 ? `${landed.added.size} new` : "",
+        landed.removed > 0 ? `${landed.removed} removed` : "",
+      ].filter(Boolean)
+    : [];
+  const updated = timeAgo(updatedAt);
+
   return (
     <div className="canvases-page">
+      {/* Zero-height and sticky, so the bar rides the top edge of the scroller
+          without moving the page. */}
+      {barBusy && (
+        <div className="canvases-progress" aria-hidden>
+          <span className="canvases-progress-bar" />
+        </div>
+      )}
       <div className="canvases-inner">
         <div className="canvases-head">
           <h1 className="canvases-title">Workbench Canvases</h1>
@@ -924,7 +1041,49 @@ export default function Canvases() {
               : `The default environment ${status.workbench_env} is not one of ${WORKBENCH_ENVS.join("/")}.`}
           </p>
         )}
-        {status?.logged_in && env && !customUnconfigured && filtered === null && !error && <p>Loading canvases…</p>}
+        {/* Where the list stands, in words, right above the cards: loading,
+            checking, what the check changed, then how fresh the list is. */}
+        {listing && (cold ? coldShown : canvases !== null) && (
+          <p
+            className={
+              "canvases-status" +
+              (cold || checking ? " is-checking" : landed ? " is-landed" : "")
+            }
+            // A live region only while it has news: the ageing stamp at rest
+            // is not something to read out every minute.
+            role={cold || checking || landed ? "status" : undefined}
+          >
+            {cold ? (
+              <>
+                <Loader2 className="canvases-status-icon is-spinning" aria-hidden />
+                Loading your canvases from Fused…
+              </>
+            ) : checking ? (
+              <>
+                <Loader2 className="canvases-status-icon is-spinning" aria-hidden />
+                Checking Fused for changes…
+              </>
+            ) : (
+              <>
+                {landed && <Check className="canvases-status-icon" aria-hidden />}
+                {[
+                  `${canvases?.length ?? 0} ${canvases?.length === 1 ? "canvas" : "canvases"}`,
+                  updated ? `Updated ${updated}` : "",
+                  changes.join(", "),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </>
+            )}
+          </p>
+        )}
+        {coldShown && (
+          <div className="canvases-grid" aria-hidden>
+            {Array.from({ length: SKELETON_CARDS }, (_, i) => (
+              <CanvasCardSkeleton key={i} />
+            ))}
+          </div>
+        )}
         {status?.logged_in && env && !customUnconfigured && filtered !== null && filtered.length === 0 && (
           <p className="canvases-empty">
             {query
@@ -946,6 +1105,7 @@ export default function Canvases() {
                 }
                 loading={busy === canvas.name}
                 disabled={busy !== null && busy !== canvas.name}
+                isNew={landed?.added.has(canvas.name) ?? false}
                 isFavourite={
                   canvas.id && favourites !== null ? favourites.has(canvas.id) : undefined
                 }
@@ -956,6 +1116,7 @@ export default function Canvases() {
                 }
                 onOpen={() => void onOpen(canvas)}
                 onOpenInNewTab={() => void onOpenInNewTab(canvas)}
+                onOpenInWorkspaceTab={inWorkspace ? () => void onOpenInNewTab(canvas, true) : undefined}
                 onDelete={() => {
                   setDeleteCanvasErr("");
                   setDeleteTarget(canvas);

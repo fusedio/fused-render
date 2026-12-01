@@ -6,13 +6,15 @@
 // the parent messages it was seeded with (they ride on its first send),
 // research-only on the server (permission bridge), no queue, no nesting.
 import { screenContext } from "@platform/lib/screen-context";
+import { useAgentBackends } from "@platform/lib/agent-backends";
+import { useExpertAgent } from "@platform/lib/experts";
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ComponentProps, type ComponentType, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChatMount } from "@apps/claude";
 import type { Turn } from "@apps/claude/protocol/controller-api";
 import type { ToolSegment } from "@apps/claude/protocol/types";
 import { PEEK_MAX_HEIGHT, PEEK_WIDTH } from "@shell/claude-rail/rail-peek-lib";
-import { closeAgentPeek, useAgentPeeks, useAgentSegment, type AgentPeek } from "@apps/claude/agent-peeks";
+import { closeAgentPeek, useAgentPeeks, useAgentRunning, useAgentSegment, type AgentPeek } from "@apps/claude/agent-peeks";
 import {
   buildHandoffDraft,
   closeBreakout,
@@ -189,6 +191,13 @@ export function Card({
   mount?: ComponentType<ComponentProps<typeof ChatMount>>;
 }) {
   const state = useRef<BreakoutState>({ sessionId: "", turns: [] });
+  // The agent an expert's breakout starts on, decided when the card mounts (once the agent catalog has loaded)
+  // and kept: a switch flipped in Preferences later must not move a breakout that is going.
+  const liveAgent = useExpertAgent(card.expert?.backend);
+  const agentsLoaded = useAgentBackends().loaded;
+  const pinnedAgent = useRef("");
+  if (!pinnedAgent.current && agentsLoaded) pinnedAgent.current = liveAgent;
+  const expertAgent = pinnedAgent.current || liveAgent;
   const [canSend, setCanSend] = useState(false);
   const [running, setRunning] = useState(false);
   const [writing, setWriting] = useState(false);
@@ -288,7 +297,9 @@ export function Card({
           breakout
           // An expert's breakout floats over the page the user is on: it hears what that page is.
           {...(card.expert ? { extraParams: { expert: `${card.expert.id}:breakout` }, permission: "auto", screenNote: screenContext } : {})}
-          backend="claude"
+          // An expert's breakout runs on the expert's agent, or the next one on while that is off
+          // (docs/experts.md §3); the plain one is Claude's.
+          backend={card.expert ? expertAgent : "claude"}
           breakoutContext={card.context}
           {...(card.prompt ? { breakoutPrompt: card.prompt, onBreakoutPromptSent: () => consumeBreakoutPrompt(card.id) } : {})}
           onBreakoutState={onState}
@@ -305,9 +316,9 @@ export function Card({
 // Lazy, like ChatMount: the transcript renderer (markdown stack and all) must
 // stay out of the shell's entry chunk.
 const AgentPeekLog = lazy(() => import("@apps/claude/ui/AgentPeekLog"));
-const peekLog = (seg: ToolSegment): ReactNode => (
+const peekLog = (seg: ToolSegment, running: boolean): ReactNode => (
   <Suspense fallback={null}>
-    <AgentPeekLog seg={seg} />
+    <AgentPeekLog seg={seg} running={running} />
   </Suspense>
 );
 
@@ -321,9 +332,10 @@ export function AgentPeekCard({
   peek: AgentPeek;
   index: number;
   // Seam for tests to see what would be drawn without the real renderer.
-  renderLog?: (seg: ToolSegment) => ReactNode;
+  renderLog?: (seg: ToolSegment, running: boolean) => ReactNode;
 }) {
   const seg = useAgentSegment(peek.sessionId, peek.toolUseId);
+  const running = useAgentRunning(peek.sessionId, peek.toolUseId);
   return (
     <FloatingCard
       index={index}
@@ -334,7 +346,7 @@ export function AgentPeekCard({
       onClose={() => closeAgentPeek(peek.id)}
     >
       <div className="chat-root chat-peek agent-peek-body">
-        {seg ? renderLog(seg) : <div className="agent-peek-empty">No transcript yet.</div>}
+        {seg ? renderLog(seg, running) : <div className="agent-peek-empty">No transcript yet.</div>}
       </div>
     </FloatingCard>
   );

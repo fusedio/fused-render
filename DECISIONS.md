@@ -8349,3 +8349,156 @@ managed `managed-settings.d` drop-ins, the legacy `~/.claude.json`
 - **Tasks is the in-card list plus a peek.** The rail's Tasks card already draws the Tasks page without its URL and answers its row presses (`CardPeekContext`); the panel reuses that, with the peek beside the list when there is room, else over it with Back.
 - **Left cards: a click changes the tab, only favourites keep click and pin (WS-28…WS-31).** The owner: "a click changes the left / right content. Only for favourites … we keep hover preview, click preview and pin." One pure rule per question in `left-peek-lib` (`leftEntryPress`, `leftCardPinnable`, `leftCardOnHover`, `leftSearchRowShown`); the entry's facts carry the answers and the door's `onActivate` answers `true` when it took the click. Rejected: a second card component without a pin (one chassis, a `pinless` prop, as window A's cards drop theirs).
 - **Stage 5 (WS-17, WS-32…WS-38).** Tasks and Bots are kept hidden in place (visibility, not `display:none`, so scroll survives; never re-parented, so the frame never reloads) — main's Tasks card and Bots page keep their state the same way. A narrow row turns the panel into a drawer rather than squeezing it under its floor. Tasks/Bots URLs are lifted out of the strip at boot and at every open, and a frame that full-loads one is put back with a REPLACE of the panel's entry, because the frame's Back walks the joint history and would undo a push. Staged asks go to a fresh panel mount bound to the chat epoch (one mount takes it; any outside change spends it) instead of a page hop. Frames delegate the terminal to the host's store, and keep their own armed bookmark in memory: the window's tabs share one sessionStorage, where every other tab's Breadcrumb read the arm as "page changed" and disarmed it.
+
+## D1516: Workspace new tab: a + and ⌘T open a `/new-tab` page in a tab frame (2026-11-29, ws-new-tab)
+
+- **Decision.** Behind `workspace_tabs_enabled`, the strip's + (and ⌘T) opens a new tab whose page is an ordinary shell route, `/new-tab`, in its own frame (SPEC §56 WS-42). The owner's ruling: "follow what Notion does" — a new tab opens on a search; what is picked loads into that tab.
+- **Why a page in the frame, not a host-drawn blank.** A tab is a frame of a normal page (D1514); a page keeps that true, so a pick is an ordinary in-frame hop that loads into the tab, the tab's own Back comes back to the search, the URL marker (`/new-tab` in `_tabs`) survives reload and Back, and the strip labels and icons it through the routes table like any page. A host-drawn view would need its own branch in every place the host reads a frame.
+- **The search is the Home card's.** FilesSearch in its card posture (box here, results in a host element below the page's own rows), so the open tabs a query names can stand above the file results; one file search in the app, not a second.
+- **Opened outside the open rules.** `planOpen` never puts two tabs on one page; Notion allows several new tabs, so the + appends directly.
+- **Switch to tab closes the new tab.** Notion's behaviour: the empty tab has nothing to keep. Done as one history step, so Back brings it back.
+- **New chat is the rail's +.** The same call (`openHomeRef`): the Claude home in the panel for the active tab's place, which for a new tab is the Fused folder. It is a quick link; Shift on it is the same click (it opens no page).
+- **The empty box (owner, 2026-11-30: "Notion and we have a different vision, we steal the UI though").** Quick links (Home, the home folder, Canvases, New chat) in one fixed row, then sections by kind — Projects, Canvases, Favourites, Recent files — five rows each, then key hints. Every section reads what the app already keeps, no new tracking or endpoint: the desk (`/api/current-apps`, listed last used first: the later of `opened_at` and `active_at`, else `added_at`, carried as `CurrentApp.at` (`lastUsed`); a project or canvas opened from the page posts `/api/current-apps/open` as the sidebar's row does, so the list stays a list of recents and the row's unread dot clears), the bookmarks (sidebar order; they record no use, so no time) and the recents store (MRU with `openedAt`). The pure half is `shell/workspace/newtab-lib.ts`. "All" only where the kind has a page: Canvases (`/canvases`) and Recent files (the explorer's Recents); Projects and Favourites have none. The arrows walk one roving list (TabStrip's posture) and leave the box's own keys alone while a query is typed.
+- **Left out of the empty box.** Recent FOLDERS: the recents store records files only (D115). A Shift-opened favourite is not armed (the arm belongs to the tab that follows it, WS-38; this tab is not that one). Opening a project here does not clear its unread dot (only the sidebar's row stamps the open).
+- **⌘T crosses frames by each document listening for itself.** Each frame is its own document, so the key is heard where the keyboard is and handed to the host through the bridge (`newTab`); nothing listens outside a workspace.
+- **Left out.** Notion's "new page": fused-render has no blank page to start, and "new app" or "new file" would each be a guess.
+
+## D1517: A snapshot that is not this canvas's is refused; one canvas has one frame per window; a closed tab's frame is kept up to 2 s for its relays (2026-11-29, canvas-tabs-safety)
+
+- **What happened.** On 2026-11-29 a workbench bug (frames of one window sharing sessionStorage) made the frame on one canvas post ANOTHER canvas's node list. The host applied it as that frame's full state: the sync log reads `row for a deleted node ignored: <the other canvas's names>` then `snapshot applied: deleted … (+26)`, the watcher pushed the result, and two canvases lost every node. The workbench bug is fixed in the application repo; this is the host's own net (SPEC §56 WS-46).
+- **Decision: refuse, write nothing.** `canvas_snapshot.foreign_snapshot` is asked in `_SyncManager.apply_snapshot` after the dedupe and the stale bounces and before the generation's view is dropped or anything is written; a new generation's first post is asked once more BEFORE the generation is entered (`_embed_new_gen`), since entering drops the rows of nodes the frame still owed a file for. Three signs: the body's `name` is another canvas's (verified live: it is the workbench's canvas name, `currentCollectionName`, equal to the route's name; after a canvas rename the host frames the new name and the body carries it; compared without case, since a clone folder is found that way on macOS); a generation's first snapshot whose `base_nodes` is not empty and shares nothing with a clone that has rows (an empty or absent base is not asked: an older workbench sends none); the swap — at least half and at least two of the clone's nodes with a server id would be deleted AND nodes arrive whose server id the host has never seen (not in the remote manifest, not in the frame's view) under names neither on disk nor in that view.
+- **Why the swap needs both halves.** Each half alone is ordinary: a user deletes most of a canvas, undoes a large paste; a frame hydrated from a server ahead of this clone brings a node the host has not pulled. Together they are one canvas's picture over another's. A pasted or new node has no server id, so a paste from another canvas — even over a cleared canvas — is never foreign; a rename keeps its id; a node omitted while its UDF is still listed is not deleted (`deferred_deletes`) and is not counted.
+- **The existing rejected path, nothing new.** The route answers 400 `rejected` (code `foreign`), which the page already relays as `fused-embed-snapshot-rejected` and shows on the strip; the workbench already re-hydrates on a rejection and its hello gets a full delta from disk. The frame's view is kept, so its next post is measured the same way until then. Logged as `embed_to_disk` "foreign snapshot refused".
+- **One canvas, one frame.** The host deduped pages only in `open()`; a tab's own hop (the Canvases page's click) and Back inside a tab put the same canvas in two tabs, two editable workbench frames sharing one unsent-snapshot queue. The frame's nav sink now hands the host its window with the hop, and a hop to a page another tab shows is an open of that page; `readTab` is the net under what bypasses the router. The landing entry is rewritten BEFORE the switch is pushed: pushed first, Chrome keeps the landing in the earlier entry and Back lands the tab there again, for ever (measured). Rejected: `history.back()` in the frame (it walks the joint history, which may be another tab's step, and is asynchronous).
+- **A closed tab's relays.** `close()` and the popstate drop unmounted the frame at once; a canvas page's relay chain (and its 409 retry loop) died with the document. Measured: a snapshot waiting out an unreadable canvas.toml never landed when its tab closed, and lands with the frame kept. Rejected: `registerLeaveGuard` — it would make every hop out of a canvas page asynchronous with the flag off, and a guard is a question; this is a bounded wait with none. The wait is 2 s, not the relay's own two-minute busy window: a closed tab's page must not linger; a relay still out after it is cut off with the frame. The page's hold waits until nothing is owed, a relay queued after the close included. A tab opened or restored on that page meanwhile mounts its frame once the kept one has gone, so the page never has two frames; a tab that walked there by itself already has one and is left alone.
+- **Left out.** The workbench's own unposted autosave (its debounce) when a tab closes: it stays in the workbench's queue and replays on the next open, as before. Duplicate tabs named by a hand-edited `_tabs=`: neither is taken off its page.
+
+## D1518: The terminal pins the bundled `fused` wrapper first on PATH once, after the startup files (2026-11-30, terminal-pins-bundled-fused)
+
+- **What happened.** The server prepends the bundled `fused` wrapper's dir (`FUSED_RENDER_FUSED_CLI_DIR`) to the PATH it gives the status-bar terminal, but that terminal starts a login shell. Its startup files (macOS path_helper, `.zprofile`/`.zshrc` adding `~/.local/bin`, pyenv, pipx) prepend their own dirs, so `fused` typed there resolved to `~/.local/bin/fused` instead of the wrapper.
+- **Decision.** The zsh and bash shims move that dir to the front of PATH (deduped) once, after the user's files ran. bash does it right after its login/rc sourcing; zsh from a one-shot precmd hook, because `.zlogin` is read after `.zshrc` and a pin at the end of `.zshrc` would still lose to it. The hook hands `$?` back so the exit-status hook after it is unaffected.
+- **Once, not every prompt.** A PATH the user changes later on purpose (a venv activate, an export) must keep winning; an every-prompt pin would silently undo it.
+- **zsh and bash only.** The wrapper is a `/bin/sh` script, unusable under PowerShell on Windows; fish and sh are not integrated today.
+
+## D1519: The context ring's percentage is over the model window; colour and a tick follow the compaction point (2026-11-30, context-ring-model-window)
+
+- **Reverses #2421's denominator.** #2421 measured the ring, tooltip and popover headline against the auto-compact point, so a user's `autoCompactWindow: 200000` on a 1M model read 100% at about 167k. The reader wants how much of the MODEL is in use: 150k of 1M is 15%. This deliberately departs from CLI `/context` parity.
+- **What stays on the compaction point.** The ring's colour (`compactPct`, yellow from 75%, red from 90%) and the "until auto-compact" countdown. When an enforced compact window sits below the model window, a small tick on the ring marks it, and the text spells out both: `Context: 150k of 1M tokens (15%) · auto-compacts at 167k`; the popover adds an `Auto-compacts at 167,000 tokens` line.
+
+## 2026-11-30 — Chat transcript: "Worked for" fold, subagent cards, link icons, user markdown
+
+Frontend-only redesign of the Claude chat transcript (`frontend/src/apps/claude`), spec in the untracked `CHAT_REDESIGN_SPEC.md`.
+
+Decisions
+- The exchange fold row is hosted by the exchange's LAST assistant turn (`protocol/exchanges.ts`); earlier turns' hidden content stays in their own turns. A turn with nothing visible keeps a zero-height `.turn.assistant.is-hollow` root because `turnEls` is index-aligned with `state.turns`.
+- A live exchange has no fold; its trailing tool/thinking/notice run is one `LiveTail` row.
+- `peekAgent` reaches cards through `AgentPeekContext` rather than a prop chain.
+- `AgentCard` replaces the chip for Agent/Task/orphan tools; `ChipBody` is its inline body. One status indicator only (the avatar dot); `general-purpose` type hidden; token/tool counts in the hover title only.
+- `prettyToolName` is untouched; the row shows a Title-Case MCP name instead.
+- Part 2b's 0.65rem paragraph margin overrides Part 5's 10px.
+- The skill note turn is gone (`noteSkills` only sets `state.skills`).
+- `RunTrigger` and a minimal `.run-trigger` rule stay: the agent peek and `claude-rail.css` use them.
+- Link icons (`protocol/link-icons.ts`): lucide nodes inlined as strings; local links get a file-type span, http(s) links get the site's own `/favicon.ico` (no third-party service). A delegated capture-phase `error` listener on `MarkdownView` swaps in a Globe and records the host in a module-level Set. `renderMdInert` strips the icon spans too. "Known directory" is only a trailing `/`.
+- User messages render as markdown via `UserWords` -> `MarkdownView` with `enhance={false}` (no hljs/copy/path-linking in a bubble). The bubble carries `data-raw={turn.text}`.
+
+Spec points found wrong or missing
+- The spec's re-attach probe does not exist in the repo (the Turn.tsx comments mention one). `data-raw` is added for it; the test only asserts the attribute equals the raw text.
+- Resolved cards parked under a hidden tool row are hidden by the closed fold, so tests open the fold first.
+- Dropped: the Monitor "watching - N events" meta, `ChipTaskInfo`, `chip-stamp`, the minute tick, `.chip-status`, `.chip-task-status`.
+
+Tests
+- Deleted: `ui/turn-collapse.test.tsx`, `ui/turn-click-open.test.tsx`, `ui/run-trigger.test.tsx`, the Monitor chip test in `ui/tasks-panel.test.tsx`, the whole-reply fold tests in `ui/placement.test.tsx`.
+- Rewritten: `ui/worked-for.test.tsx`, the agent-chip describe in `ui/tasks-panel.test.tsx`, `groupCollapsibles` in `experts/view-card.test.tsx`, the skill-note test in `protocol/run-controller.test.ts`.
+- Changed for user markdown (bubble text now rendered html / `data-raw`): `ClaudeChat.ann.test.tsx`, `ClaudeChat.queue-exit.test.tsx`, `ui/marker-bubble.test.tsx`, `ui/command-menu.test.tsx`, `ui/placement.test.tsx`.
+- Added: `protocol/exchanges.test.ts`, `protocol/row-time.test.ts`, `protocol/agent-card.test.ts`, `protocol/link-icons.test.ts`, `ui/user-markdown.test.tsx`.
+
+## 2026-11-30 — Chat: avatarless content shares the text lane
+
+- The text lane is `--c-turn-lane` = dot width (24px) + turn gap (10px), declared once on `.turn.assistant` and `.chat-tailpin`. A `no-avatar` turn's `.body` takes `margin-left` of it; so does the tail's working line (`.chat-tailpin > .turn.working`). The brief named a `.live-tail` in the tailpin; the real DOM child there is the working line (the live-tail row sits inside its turn's body), so that is what is offset.
+- Compact mode only shrinks the dot's FONT size, never its box, so it needs no matching override.
+
+## 2026-11-30 — Chat: the link favicon is an inline glyph in every markdown surface
+
+- `.chat-root .assistant .seg-text img` (a block with margin, hairline and 8px radius, specificity 0,3,1) beat `.chat-root .c-link-ico` (0,2,0), so a favicon dropped onto its own line. `img.c-link-ico` now has its own rule at 0,4,1 for assistant prose, `.seg-text`, the plan body and user bubbles, resetting display, margin, border and radius.
+
+## 2026-11-30 — Chat: the "Worked for" header never moves; the avatar never sits beside a card
+
+Supersedes "the row sits directly above the final answer".
+- The fold header has ONE position: the first line of the exchange, on the avatar line (the first turn's body, `fold.at` always 0). Closed: header, then the always-visible cards in order, then the answer. Open: same header, the hidden rows appear beneath it in original order, interleaved with the cards. Only content below the header grows. The old placement made the clicked row jump ~110px and reorder against the agent card.
+- The closed label was brighter than the open one only because the pointer still hovered it; there is now one explicit muted colour (`--c-faint`) for both states, hover brightening both.
+- The fold lives on the exchange's FIRST assistant turn (the avatar turn), not the last. A split exchange no longer leaves a hollow first turn.
+- Avatar rule (`TurnPlan.lead`): without a fold the avatar marks Claude's own first line. A card heading the avatar turn is drawn AFTER the first prose segment ("swap"); if no prose follows it directly (only cards so far, or a tool row next), the avatar takes its own line above the card (`.avatar-alone`, column layout, body in the text lane). Reordering only ever moves leading cards below the first prose of the same turn; a card in an earlier turn than the prose can't be moved across turns, so that case is "alone".
+
+## 2026-11-30 — The avatar and the user's message fold the whole exchange (manual only)
+- Restored from main: clicking the Claude avatar folds the exchange to ONE plain-text line (first answer line, else the muted fold label); the line, the avatar or the user's message opens it again. Nothing folds on its own: default expanded, and a history re-read or new conversation (`transcriptGen`) clears the set.
+- The avatar is a real `<button aria-expanded>` only when the exchange is collapsible (not live, not a single one-line reply); otherwise it stays a plain mark.
+- Fold-row open state is kept separately, so collapse then expand returns to what the reader had.
+- The user bubble ignores a click that ends a text selection or lands on a link/button.
+- Bug fixed on the way: the plan memo did not depend on `transcriptGen`, so a conversation switch kept the old folds until the next unrelated re-plan.
+
+## 2026-11-30 — A finished tool streak is ONE summary row (supersedes "one row per call")
+- Inside an opened "Worked for" fold and in a running exchange above the latest prose, each run of 2+ consecutive tool calls (thinking rows are members, not counted) draws as `[icon] Read 3 files, edited 1 file and ran 2 commands  ›`. A click lists the streak's own quiet rows, unchanged. A streak of one call, or only thinking, is drawn as before. The trailing live row of a running reply is untouched.
+- The label is `protocol/streak-summary.ts` (`streakSummary`, `streakParts`); a failed call adds ` · N failed` in the error colour and the red cross.
+- A streak ends at prose, a notice, a view card, an agent card, the live tail, and at a segment with a resolved card filed under it (the card then follows the summary row).
+- DEVIATION: the per-streak open state is local to `StreakRow` (as `LiveTail`'s is), not a Set beside the fold-open state in `Transcript`. It is a peek, not a setting: closing the fold drops it. This keeps `Turn`'s memo props unchanged. Streaks only form when the turn has a plan; a subagent's nested rows and the agent peek draw every row.
+
+## 2026-11-30 — Background tasks strip: one T3-style line, collapsed every run (supersedes the remembered-open preference)
+- Collapsed, `.chat-tasks-head` is one 12px line: chevron, Terminal (all shells) or Bot icon, `tasksHeadline` title ("Running · <task>" or "Running 1 agent and 3 shells", plus the error-coloured " · N failed"), the newest task's latest activity in dimmer text, the live elapsed when exactly one task runs, and a "Stop all" text button (live tasks only, needs a run; a sibling of the head button, so it never toggles the strip). A shell's raw command shows monospace, minus a leading `cd <path> && ` / `VAR=x ;`.
+- The global open preference is gone (`TASKS_OPEN_KEY` localStorage and the `fused-render:tasks-open` sync event). `useTasksOpen(scope)` keeps a per-`tasksPanelScope` bit in memory: every new run, session or history reload starts collapsed; `/tasks` and the head still toggle it.
+- Expanded rows are 28px single lines, four visible, then the list scrolls. Outputs and agent updates still open under their row.
+
+## 2026-11-30 — Opening a chat folds all but the newest 3 responses (supersedes "Nothing folds on its own")
+- On open (once per `transcriptGen`, on the first render the transcript has landed, synchronously in render so the first painted frame is already folded), every collapsible exchange folds to its one-line summary EXCEPT the newest 3 responses. Exchanges at or after the NEW rule, exchanges holding an unanswered card, and live ones (never collapsible) stay open.
+- Exchanges that arrive after the seed are never folded; manual avatar/message toggles work unchanged.
+- Reason: a middle ground, so users are not thrown off by a fully-collapsed or a fully-expanded history.
+
+## Open-fold is a Preferences switch (chat_autofold)
+
+- The open-time auto-fold (all but the newest 3 replies) is now `prefs.chat_autofold.enabled` (stored as `chat_autofold_enabled`), DEFAULT ON, applying to every chat. Preferences row: "Fold older replies" (Tasks > Summaries & notifications, next to Chat recap).
+- Off restores the old behaviour: nothing folds on its own; manual fold toggles still work. A change applies on the next open, not to an already-open chat.
+
+## Open-fold keeps only the newest reply open (supersedes "all but the newest 3")
+
+- The open-time auto-fold (`chat_autofold`) is back to main's original rule: every collapsible exchange folds except the NEWEST one. Still open: live ones, exchanges holding an unanswered card, exchanges at/after the NEW rule. The "Fold older replies" pref gate is unchanged. Reason: the newest-3 middle ground did not read as folded.
+
+## 2026-11-30 — Peek "Working" row follows the task registry
+
+- A background Agent call's `tool_result` arrives immediately ("Async agent launched"), so the Agent tool segment is `ok` while the subagent is still working; `seg.status === "running"` under-reports it.
+- The inline agent card already reads the task registry (`agentCardModel(seg, rec)`); the floating peek sits in a portal outside the chat's `TasksContext`, so the chat now publishes its task index next to the turns (`publishPeekTurns(..., tasksById)`) and the peek derives `running` via `useAgentRunning`.
+- `AgentPeekLog` takes an optional `running` prop, falling back to the segment status when none is passed.
+
+## 2026-11-30 — Task notifications follow T3: subagent link row, per-kind icons
+
+The chat drew every background-task notification as a notice row with an Inbox icon, which users read as mail and found confusing. T3 Code instead updates the subagent's own row, so we do the same: a notice that belongs to an Agent task renders as a thin link row (Bot avatar with status dot, title, Finished/Failed/Stopped, timestamp) that opens the agent peek. The server now sends `task_id`, `tool_use_id` and a `source` (`task` or `compact`) on notice segments so the frontend can match the task record. Shell and monitor notices keep the expandable one-line row with a per-kind icon (terminal, activity); compaction notices use a shrink icon; old transcripts without ids fall back to a check or cross by status.
+
+## 2026-11-30 — One running indicator: the live row, not a second line
+
+While a tool ran, the chat drew two indicators for the same thing: the live row ("Running …") and the working line under it ("Running a command… (91s · …)"). T3 Code keeps a single live row, so the working line is now dropped when the streaming turn's last drawn row is a running tool (`workingLineHidden`). Every state with words only the line has keeps it unchanged: the thinking verbs, "taking longer than usual", "Waiting for a background command", sending/replying, compacting, retry, approval wait, "Stopping", "Running outside this app", project setup. Stop is gone from the line because the composer already is the stop; only the cards wall's compact tile, which has no composer, still passes `showLineStop`. "background" moved onto the running row (same gate, same handler, same title), and Ctrl+B is unchanged for users: its key handling moved to `useBackgroundShortcut`, mounted by Transcript, so it works with the line hidden.
+
+## 2026-11-30 — Background-tasks strip lists only what the transcript doesn't
+
+The strip above the composer repeated the live tool row while a foreground tool ran, and its "4 shells · 2 failed" line was confusing. There is now one running indicator: the live row in the transcript. The strip drops any active task whose tool_use_id is the call the live row draws as running, drops the failure count entirely (failures are already transcript notice rows, Finished/Failed), and does not render when no active task remains. Several tasks read "N running in background". The strip stays because backgrounded shells and agents that outlive their turn have no other live indicator or stop control.
+
+## 2026-11-30 — The running-row rules also fire for observed sessions
+
+The working-line hide rule and the strip filter both required `last.streaming`, but an observed CLI session's last turn has no `streaming` key even while its run is "running" and a Bash call is in flight, so neither rule ever fired there. A last assistant turn now counts as live when the run status is "running" (`runningLastToolId` / `lastRowRunningTool` in `protocol/exchanges.ts`, replacing `liveRowRunningToolId`). With no LiveTail drawn the rule looks at the last non-null segment only: a running tool there hides the working line and is left out of the strip. Streaming turns behave exactly as before.
+
+## 2026-11-30 — Observed running turns draw the live row
+
+Hiding the working line for an observed session (last assistant turn with no `streaming` key, status "running") left nothing on screen saying a command ran: Turn still passed `live={!!turn.streaming}`, so no LiveTail was drawn and the running Bash call folded into a past-tense "Ran 3 commands" streak. "The live turn" is now single-sourced: `isLiveLastTurn(turns, status)` in `protocol/exchanges.ts` (streaming, or an assistant turn while the run is "running"). Transcript passes `liveTail` to the last Turn from it and Turn uses it for the SegmentView `live` prop only (typer, avatar and fold plans still read `turn.streaming`); because the plan's `liveFrom` is streaming-only, Turn fills it from `liveTailFrom` when `liveTail` is set. `runningLastToolId` / `lastRowRunningTool` now use one rule for both cases: the LiveTail's running tool, via `liveTailFrom`.
+
+## D1520: A subagent's card is a row group for prose spacing (2026-11-30, chat-worked-for-fold)
+
+The agent card's own margin is 0 so it sits on the tool rows' grid, but it was missing from the 0.65rem row-group/prose gap list, so assistant prose touched it above and below. `.seg-block + .agent-card-wrap` and `.agent-card-wrap + .seg-block` now join that rule; the card's margin is unchanged, so it still touches adjacent rows. Pinned in `row-spacing.test.ts`.
+
+## D1521: Air under the Worked-for fold covers the agent card, notice and live row (2026-11-30, fold-gap-cards)
+
+The 0.65rem gap after `.exchange-fold` listed only `.seg-block`, `.toolchip`, `.thinking` (and `.streak`), so a subagent card, a `.seg-notice` or the `.live-tail` sat flush on the fold's bottom border. `.exchange-fold + .agent-card-wrap`, `+ .seg-notice` and `+ .live-tail` now join that rule. Pinned in `row-spacing.test.ts`.
+
+## D1522: A user message gets 24px of air, not 48px (2026-11-30, user-air-24)
+
+The 48px above and below a user turn (T3's rhythm) read as excessive next to the compact tool rows. `.chat-root:not(.chat-compact) .chat-log > .turn.user` now uses 24px on both sides; it still collapses with the neighbour's 16px margin, so the visible gap is 24px. First-child and after-new-rule still get 0 top. No test pinned the old value.
+
+## D1523: A user message gets 40px above and 16px below (2026-11-30, user-air-24)
+
+The space around a user message is now 40px above and 16px below, replacing D1522's symmetric 24/24. The gap above separates the message from the previous exchange; the tight gap below groups it with the reply that follows. First-child and after-new-rule still get 0 top.

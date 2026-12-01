@@ -203,3 +203,28 @@ test("no scrollport is no crash: the effect is a no-op before the first paint", 
   mounted.push(r);
   expect(() => act(() => r.update(<Probe repaired={1} />))).not.toThrow();
 });
+
+const PLAN = {
+  collapsible: false,
+  collapsed: false,
+  summary: null,
+  exchange: "e",
+  hidden: [],
+  hideFlat: false,
+  open: false,
+  fold: null,
+  liveFrom: null,
+  showAvatar: true,
+  hollow: false,
+  lead: null,
+} as unknown as NonNullable<React.ComponentProps<typeof Turn>["plan"]>;
+
+test("an observed turn (no `streaming`) with liveTail draws the live row, not a past-tense streak", () => {
+  const run = { kind: "tool", id: "t1", name: "Bash", input: { command: "sleep 60" }, status: "running", output: null, images: [] };
+  const done = { ...run, id: "t0", status: "ok", output: "x" };
+  const turn = { role: "assistant", key: "a:9", text: "", segments: [done, run] } as unknown as TurnRow;
+  const live = mount(<Turn turn={turn} liveTail plan={{ ...PLAN }} />);
+  expect(withClass(live, "live-tail").length).toBe(1);
+  const past = mount(<Turn turn={turn} plan={{ ...PLAN }} />);
+  expect(withClass(past, "live-tail").length).toBe(0);
+});

@@ -14,6 +14,7 @@
 //   - whether a card is there at all (`registerTasksCard`, `setTasksCardRoom`):
 //     a rail with no card behind its door (an embed, a window too narrow for
 //     one) keeps the door a plain link to /tasks (`tasksDoorAction`).
+import { useSyncExternalStore } from "react";
 import type { Timers } from "./rail-peek-lib";
 import { createDoorCardStore, doorAction, type DoorAct, type DoorCardState } from "./door-card-store";
 
@@ -37,8 +38,55 @@ export const registerTasksDoor = (rail: HTMLElement, door: HTMLElement): (() => 
 export const railTasksDoor = (rail: HTMLElement | null): HTMLElement | null => tasksCardStore.doorOf(rail);
 export const registerTasksCardFocus = (fn: () => boolean): (() => void) => tasksCardStore.registerFocus(fn);
 export const focusTasksCard = (): boolean => tasksCardStore.focusCard();
-export const resetTasksCardForTests = (timers?: Timers): void => tasksCardStore.resetForTests(timers);
+export const resetTasksCardForTests = (timers?: Timers): void => {
+  tasksCardStore.resetForTests(timers);
+  setTasksCardSeed(null);
+};
 
 /** WHAT A PRESS ON THE DOOR DOES (door-card-store `doorAction`). */
 export type TasksDoorAct = DoorAct;
 export const tasksDoorAction = doorAction;
+
+/**
+ * WHAT THE CARD OPENS ON, FOR NOW (owner, 2026-11-30): a workspace rail's
+ * count item — the door to the tasks a capped section does not draw
+ * (claude-rail-lib `capSections`) — opens this same card on the Project view,
+ * filtered to that section's folders. The seed is TEMPORARY ("temp, but if I
+ * click open it shows that to me in sidebar"): it is never written to the
+ * reader's saved view or filters (Scheduled `seed`), the Tasks door opens the
+ * card unseeded, and the card's own Open carries it to the panel.
+ * `section` is the count item it came from — the one that wears the card's
+ * open look.
+ */
+export interface TasksSeed {
+  section: "active" | "others";
+  projects: readonly string[];
+}
+
+let seed: TasksSeed | null = null;
+const seedSubs = new Set<() => void>();
+
+export const sameTasksSeed = (a: TasksSeed | null, b: TasksSeed | null): boolean =>
+  a === b ||
+  (!!a && !!b && a.section === b.section && a.projects.length === b.projects.length && a.projects.every((p, i) => p === b.projects[i]));
+
+export function setTasksCardSeed(next: TasksSeed | null): void {
+  if (sameTasksSeed(seed, next)) return;
+  seed = next;
+  seedSubs.forEach((fn) => fn());
+}
+export const tasksCardSeed = (): TasksSeed | null => seed;
+const subscribeSeed = (fn: () => void): (() => void) => {
+  seedSubs.add(fn);
+  return () => seedSubs.delete(fn);
+};
+export const useTasksCardSeed = (): TasksSeed | null => useSyncExternalStore(subscribeSeed, tasksCardSeed, tasksCardSeed);
+
+/** The page address that carries a seed (`/tasks?view=project&project=…`):
+ *  the card's Open, which a workspace host turns into its panel's Tasks
+ *  (workspace-lib `routeForUrl`). */
+export function tasksSeedUrl(projects: readonly string[]): string {
+  const q = new URLSearchParams({ view: "project" });
+  for (const p of projects) q.append("project", p);
+  return "/tasks?" + q.toString();
+}

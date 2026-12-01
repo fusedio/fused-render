@@ -310,6 +310,7 @@ function PendingDetails({
         </div>
       )}
       {st.cert_warning && <p className="settings-row-desc">{CERT_WARNING}</p>}
+      {st.port_notice && <p className="settings-row-desc">{st.port_notice}</p>}
       {st.url && (
         <p className="settings-row-desc">
           Didn&apos;t see a tab open?{" "}

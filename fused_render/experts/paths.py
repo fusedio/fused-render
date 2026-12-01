@@ -1,7 +1,7 @@
 """Where experts live on disk.
 
 `root()` is `<workspace>/experts`; each expert's home is a direct child named by its slug; `.state/` beside
-them is root state (tokens, trash). Nothing here creates a folder: with the flag off no code path may make
+them is root state (tokens, trash, and `learn/<id>/`, the folder a learning run works in). Nothing here creates a folder: with the flag off no code path may make
 `~/Fused/experts` appear, and the predicates are called per transcript by the Tasks page and per start by the
 project queue.
 """
@@ -25,6 +25,19 @@ def root() -> str:
 
 def state_root() -> str:
     return os.path.join(root(), STATE)
+
+
+def learn_dir(spec_id: str) -> str:
+    """Where a learning run of `spec_id` works: its own working tree of the home's repository (`history.branch`),
+    outside the home so the session loads one charter and one memory. Not created."""
+    return os.path.join(state_root(), "learn", spec_id)
+
+
+def spec_of_learn(path: str) -> str | None:
+    """The id of the expert whose learning run works in `path`, else None. Pure string test."""
+    base = os.path.normpath(os.path.join(state_root(), "learn"))
+    p = os.path.normpath(os.path.abspath(os.path.expanduser(path))) if path else ""
+    return (p[len(base) + 1:].split(os.sep, 1)[0] or None) if p.startswith(base + os.sep) else None
 
 
 # Keyed by the root too, since tests (and FUSED_RENDER_DIR) move the workspace.

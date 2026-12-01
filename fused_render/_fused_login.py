@@ -4,9 +4,10 @@ The CLI's own login (fused.workbench._auth.authenticate) opens the browser
 and then waits at most 30 seconds for Auth0's redirect back to its
 localhost callback server — shorter than a real human sign-in, so the child
 dies mid-flow and the redirect lands on a dead port. This driver replays the
-same PKCE flow with the same helpers (port selection, code challenge, token
-exchange, credentials file format all come from the fused package), only the
-callback server's timeout differs.
+same PKCE flow with the same helpers (code challenge, token exchange,
+credentials file format all come from the fused package); the callback server's
+timeout differs, and so does the port pick (loopback_port.py), which refuses a
+port another program holds instead of listening beside it.
 
 Spawned by canvases.py as ``[sys.executable, <this file>]`` when the fused
 package is importable in the server's interpreter (the internal-CLI case);
@@ -63,7 +64,17 @@ def main() -> int:
     code_verifier = secrets.token_urlsafe(48)
     code_challenge = _auth.get_code_challenge(code_verifier)
 
-    port = _auth._find_available_port(3000)
+    # Not the package's `_find_available_port`: it asks by binding, which says
+    # "free" for a port another program is listening on (loopback_port.py), and
+    # walks to 3001+ for a tenant that registers 3000 only. canvases.py asks the
+    # same question before it spawns this child; this is the backstop for a port
+    # taken in between.
+    from fused_render import loopback_port
+
+    port, held = loopback_port.fused_login_port(env_name)
+    if port is None:
+        print(held, file=sys.stderr)
+        return 1
     redirect_uri = f"http://localhost:{port}"
 
     params = {
@@ -114,7 +125,11 @@ def main() -> int:
         def log_message(self, format, *args):  # noqa: A002
             return
 
-    server = HTTPServer(("localhost", port), Handler)
+    try:
+        server = HTTPServer(("localhost", port), Handler)
+    except OSError:
+        print(loopback_port.held_message([port], "Fused sign-in"), file=sys.stderr)
+        return 1
     # Short per-request timeout inside a long overall deadline: handle_request
     # returns after each served request OR each quiet 5s window, so the loop
     # survives non-callback hits (favicon probes) and still ends on time.

@@ -133,6 +133,30 @@ from appenv import workbench_plugin_dir as _workbench_plugin_dir
 from appenv import workspace_dir as _workspace_dir
 from private_dir import private_dir as _private_dir_under
 from private_dir import require_private as _require_private
+
+
+def _load_wsl():
+    """`fused_render/_wsl.py`, loaded BY PATH: it is stdlib-only and this file may not import the package."""
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "_fused_render_wsl", os.path.join(os.path.dirname(HERE), "_wsl.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    except Exception:  # noqa: BLE001 - a missing helper must not stop a spawn
+        return None
+
+
+_WSL = _load_wsl()
+
+
+def _which(name: str):
+    """`shutil.which` for an agent CLI. Under WSL a copy on the Windows drive is not an answer (`_wsl.which`:
+    the Windows PATH is appended to the Linux one, and that copy cannot run here), so the spawn agrees with
+    the health report, which resolves through the same function."""
+    return _WSL.which(name) if _WSL is not None else shutil.which(name)
+
 from procutil import pid_alive as _pid_alive
 
 def _runs_root() -> str:
@@ -755,6 +779,56 @@ BAD_ANSWER = ("The answer could not be matched to the question that was asked, "
               "so nothing was recorded. Ask again if you still need it.")
 
 
+def _health_bin(backend: str) -> str:
+    """The binary `<backend>_health` last measured, "" when none — the last
+    rung of every `_<backend>_bin` ladder.
+
+    The health probe looks in places this module's ladder does not: the
+    Windows install dirs (`WINDOWS_CANDIDATES`: npm's `.cmd` shim, WinGet's
+    link) and the live PATH in the registry, for a server whose own PATH
+    predates the install. It publishes only a login-shell find into the
+    override, so without this rung Preferences said "ready" while every chat
+    died on "CLI not found". Read raw from `<home>/<backend>-health.json`,
+    like `_copilot_signs_in_with_gh`: the file is checked to still exist, and
+    that is all the freshness the question needs."""
+    try:
+        with open(os.path.join(_home_dir(), backend + "-health.json"),
+                  encoding="utf-8") as fh:
+            snap = json.load(fh)
+    except (OSError, ValueError):
+        return ""
+    path = snap.get("path") if isinstance(snap, dict) else None
+    return path if isinstance(path, str) and os.path.isfile(path) else ""
+
+
+def _windows_registry_path() -> list:
+    """The live user + machine PATH dirs from the registry, [] off Windows —
+    a COPY of `claude_health._windows_registry_path`. A server started before
+    Node was installed has a PATH without it, and an npm-installed CLI is a
+    `.cmd` shim that needs `node`. Anything unreadable yields nothing."""
+    if sys.platform != "win32":
+        return []
+    try:
+        import winreg
+        keys = (
+            (winreg.HKEY_CURRENT_USER, "Environment"),
+            (winreg.HKEY_LOCAL_MACHINE,
+             r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+        )
+        out = []
+        for root, sub in keys:
+            try:
+                with winreg.OpenKey(root, sub) as key:
+                    value, _kind = winreg.QueryValueEx(key, "Path")
+            except OSError:
+                continue
+            out.extend(p for p in os.path.expandvars(value).split(os.pathsep)
+                       if p)
+        return out
+    except (OSError, ImportError):
+        return []
+
+
 def _claude_bin() -> str:
     """Path to the claude executable to run.
 
@@ -764,7 +838,7 @@ def _claude_bin() -> str:
     override = os.environ.get("FUSED_RENDER_CLAUDE_BIN")
     if override and os.path.isfile(override):
         return override
-    found = shutil.which("claude")
+    found = _which("claude")
     if found:
         return found
     candidates = _POSIX_CANDIDATES
@@ -772,6 +846,9 @@ def _claude_bin() -> str:
         resolved = os.path.expanduser(os.path.expandvars(candidate))
         if os.path.isfile(resolved):
             return resolved
+    measured = _health_bin("claude")
+    if measured:
+        return measured
     # claude_spawn.py recognizes this failure by the "claude CLI not found"
     # substring — keep the two in step if the wording changes.
     raise FileNotFoundError(
@@ -791,13 +868,16 @@ def _copilot_bin() -> str:
     override = os.environ.get("FUSED_RENDER_COPILOT_BIN")
     if override and os.path.isfile(override):
         return override
-    found = shutil.which("copilot")
+    found = _which("copilot")
     if found:
         return found
     for candidate in _COPILOT_CANDIDATES:
         resolved = os.path.expanduser(os.path.expandvars(candidate))
         if os.path.isfile(resolved):
             return resolved
+    measured = _health_bin("copilot")
+    if measured:
+        return measured
     raise FileNotFoundError(
         "copilot CLI not found — install GitHub Copilot CLI, put `copilot` on "
         "the PATH of the environment that launched fused-render, or set "
@@ -814,13 +894,16 @@ def _codex_bin() -> str:
     override = os.environ.get("FUSED_RENDER_CODEX_BIN")
     if override and os.path.isfile(override):
         return override
-    found = shutil.which("codex")
+    found = _which("codex")
     if found:
         return found
     for candidate in _CODEX_CANDIDATES:
         resolved = os.path.expanduser(os.path.expandvars(candidate))
         if os.path.isfile(resolved):
             return resolved
+    measured = _health_bin("codex")
+    if measured:
+        return measured
     raise FileNotFoundError(
         "codex CLI not found — install with `npm install -g @openai/codex`, "
         "put `codex` on the PATH of the environment that launched "
@@ -837,13 +920,16 @@ def _gemini_bin() -> str:
     override = os.environ.get("FUSED_RENDER_GEMINI_BIN")
     if override and os.path.isfile(override):
         return override
-    found = shutil.which("gemini")
+    found = _which("gemini")
     if found:
         return found
     for candidate in _GEMINI_CANDIDATES:
         resolved = os.path.expanduser(os.path.expandvars(candidate))
         if os.path.isfile(resolved):
             return resolved
+    measured = _health_bin("gemini")
+    if measured:
+        return measured
     raise FileNotFoundError(
         "gemini CLI not found — install with `npm install -g @google/gemini-cli`, "
         "put `gemini` on the PATH of the environment that launched "
@@ -860,13 +946,16 @@ def _opencode_bin() -> str:
     override = os.environ.get("FUSED_RENDER_OPENCODE_BIN")
     if override and os.path.isfile(override):
         return override
-    found = shutil.which("opencode")
+    found = _which("opencode")
     if found:
         return found
     for candidate in _OPENCODE_CANDIDATES:
         resolved = os.path.expanduser(os.path.expandvars(candidate))
         if os.path.isfile(resolved):
             return resolved
+    measured = _health_bin("opencode")
+    if measured:
+        return measured
     raise FileNotFoundError(
         "opencode CLI not found — install with `npm install -g opencode-ai`, "
         "put `opencode` on the PATH of the environment that launched "
@@ -885,13 +974,16 @@ def _cursor_bin() -> str:
     override = os.environ.get("FUSED_RENDER_CURSOR_BIN")
     if override and os.path.isfile(override):
         return override
-    found = shutil.which("cursor-agent")
+    found = _which("cursor-agent")
     if found:
         return found
     for candidate in _CURSOR_CANDIDATES:
         resolved = os.path.expanduser(os.path.expandvars(candidate))
         if os.path.isfile(resolved):
             return resolved
+    measured = _health_bin("cursor")
+    if measured:
+        return measured
     raise FileNotFoundError(
         "cursor-agent CLI not found — install with "
         "`curl https://cursor.com/install -fsS | bash`, put `cursor-agent` on "
@@ -2221,7 +2313,7 @@ def _terminal_command(file: str, session_id: str = "", backend: str = "") -> dic
         if session_id:
             argv += ["--resume", session_id]
     else:
-        if shutil.which("claude"):
+        if _which("claude"):
             binary = "claude"
         else:
             try:
@@ -2849,6 +2941,28 @@ def _s3_read_dirs(s3: bool) -> list:
 EXPERT_TOOLS = ("expert_pull", "expert_note", "expert_breakout")
 _EXPERT_SPEC_FILE = "expert.json"
 _EXPERTS_FILE = "experts.on"
+#: The agents an expert's own sessions may run on (experts/store.py BACKENDS):
+#: those whose argv builder folds the launch spec in (`_claude_argv`,
+#: `_copilot_argv`, `_cursor_argv`). Another backend's builder would spawn
+#: the session without the expert's servers and sentence, so it is refused
+#: instead.
+_EXPERT_BACKENDS = ("claude", "copilot", "cursor")
+#: The env var a Copilot or Cursor expert session's MCP servers carry, naming
+#: the run: `bots/botmcp.py` posts it with every call, and the server raises
+#: the gated tools' card in that run itself (experts/launch.py `ask_card`),
+#: since neither has a `permissions.ask` rule.
+_EXPERT_RUN_ENV = "FUSED_RENDER_RUN_ID"
+#: Of those, the agents whose host passes an expert's gated calls through
+#: (cursor_host `server_asks`: it answers Cursor's own card for such a call
+#: itself), so the server's card is the ONE ask whatever the mode, and the
+#: permission server raises the breakout card itself too (`_EXPERT_CARD_ENV`).
+#: Copilot is not one: outside Auto its own card asks, and only `allow_all`
+#: (its run's `allow_all.json`) says when the server's card is needed.
+_SERVER_CARD_BACKENDS = ("cursor",)
+#: Stamped "server" into the permission server's env for those agents'
+#: runs: `_handle_expert` then parks the breakout card itself whatever the
+#: host's mode (permission_server `_server_card`).
+_EXPERT_CARD_ENV = "FUSED_RENDER_EXPERT_CARD"
 
 
 def _experts_pref() -> bool:
@@ -3040,7 +3154,14 @@ def _write_mcp_config(run_dir: str, pane: bool = True, approve: bool = True,
         server_env.update(extra_env)
     servers =_plugin_mcp_servers(CLAUDE_DIR) if strict else {}
     if extra_servers:
-        servers = {**servers, **extra_servers}
+        # An expert's servers (experts/launch.py `session_servers`) are
+        # spelled once, for both harnesses: the never-defer key is THIS
+        # harness's, whatever the spec carried.
+        foreign = {k for keys in _ALWAYS_LOAD_KEYS.values() for k in keys}
+        servers = {**servers, **{
+            name: {**{k: v for k, v in srv.items() if k not in foreign},
+                   **_ALWAYS_LOAD_KEYS.get(always_load, {})}
+            for name, srv in extra_servers.items()}}
     with _private_open(path) as fh:
         json.dump({"mcpServers": {**servers, PERMISSION_SERVER: {
             # The CLI re-launches this on respawn, possibly after an app
@@ -4352,7 +4473,8 @@ def _slash_turn_text(text: str) -> str | None:
 # silently dropped either, because it is the only explanation on screen for a
 # reply that arrives with no message above it (D415).
 _TASK_NOTIFICATION_OPEN = "<task-notification>"
-_TASK_FIELD = re.compile(r"<(summary|status)>(.*?)</\1>", re.DOTALL)
+_TASK_FIELD = re.compile(
+    r"<(summary|status|task-id|tool-use-id)>(.*?)</\1>", re.DOTALL)
 
 
 def _task_notification(text: str) -> dict | None:
@@ -4372,7 +4494,12 @@ def _task_notification(text: str) -> dict | None:
     if not summary:
         summary = ("Background task %s" % status) if status \
             else "A background task woke the agent"
-    return {"summary": summary, "status": status}
+    out = {"summary": summary, "status": status}
+    if found.get("task-id"):
+        out["task_id"] = found["task-id"]
+    if found.get("tool-use-id"):
+        out["tool_use_id"] = found["tool-use-id"]
+    return out
 
 
 # `formatAnnotations`' block as it is written TODAY: an `<annotations>` tag
@@ -5814,12 +5941,13 @@ def _skill_frontmatter(path: str, fallback: str) -> tuple:
     return found.get("name") or fallback, found.get("description", "")
 
 
-def _skill_index(target: str | None) -> list:
+def _skill_index(target: str | None, workbench: bool = False) -> list:
     """`[(name, description, skill_md_path), ...]` for every
-    `<root>/skills/<dir>/SKILL.md` under `_skill_plugin_roots(target)` (the
-    workbench gate included), sorted by dir name within each root."""
+    `<root>/skills/<dir>/SKILL.md` under `_skill_plugin_roots(target,
+    workbench)` (the workbench gate included), sorted by dir name within
+    each root."""
     out = []
-    for root in _skill_plugin_roots(target):
+    for root in _skill_plugin_roots(target, workbench):
         base = os.path.join(root, "skills")
         try:
             names = sorted(os.listdir(base))
@@ -5833,17 +5961,19 @@ def _skill_index(target: str | None) -> list:
     return out
 
 
-def _skills_note(target: str | None) -> str:
+def _skills_note(target: str | None, workbench: bool = False) -> str:
     """The skills a backend cannot be handed as installed skills, named by
     SKILL.md path so the model reads them. Cursor (ACP ignores
     `--plugin-dir`, CURSOR D8) and Codex (no extra-skills-root option, and
-    CODEX_HOME is left untouched) both use it.
+    CODEX_HOME is left untouched) both use it. `workbench` adds the
+    workbench plugin's skills outside its gate roots (an expert's main chat
+    with the canvas tools: its launch spec's `workbench_skills`).
 
     The closing sentence tells the model the listed files are the whole page
     API reference: in a measured Cursor app-building run, 20 of 38 tool calls
     went to `find / -name runtime.js` and reading fused-render's installed
     source; with the sentence, 0 of 16 left the folder (246 s vs 308 s)."""
-    skills = _skill_index(target)
+    skills = _skill_index(target, workbench)
     if not skills:
         return ""
     rows = "\n".join(f"- `{n}` \u2014 {d} ({p})" for n, d, p in skills)
@@ -5875,6 +6005,19 @@ def _link_or_copy(src: str, dst: str) -> None:
         shutil.copytree(src, dst)
 
 
+#: Claude's MCP tool spelling, `mcp__<server>__<tool>`, as a prompt names it.
+_MCP_TOOL_RE = re.compile(r"mcp__([A-Za-z0-9_]+?)__")
+
+
+def _copilot_tool_names(text: str) -> str:
+    """`text` with every MCP tool respelled as Copilot reaches it,
+    `<server>-<tool>` (docs/COPILOT_BACKEND.md §10, verified): the prompt
+    names the pane tool and an expert's servers' tools in Claude's spelling,
+    and a prompt announcing a name the roster does not carry is the exact
+    failure D235 exists to prevent."""
+    return _MCP_TOOL_RE.sub(lambda m: m.group(1) + "-", text)
+
+
 def _copilot_plugin_dir(run_dir: str, file: str, pane: bool, s3: bool = False) -> str:
     """Write `<run_dir>/plugin` and return it.
 
@@ -5900,12 +6043,21 @@ def _copilot_plugin_dir(run_dir: str, file: str, pane: bool, s3: bool = False) -
     # `<server>-<tool>` (docs/COPILOT_BACKEND.md §10, verified), and a prompt
     # announcing a name the roster does not carry is the exact failure D235
     # exists to prevent.
-    body = _appended_prompt(file, pane, "copilot", s3=s3).replace(
-        f"mcp__{PERMISSION_SERVER}__", f"{PERMISSION_SERVER}-")
+    # An expert's own chat (its launch spec, `_EXPERT_SPEC_FILE`): the
+    # spec's sentence after the prompt, as `_claude_argv` appends it, and
+    # its servers' tools spelled the same way below (`expert_canvas-show`).
+    spec = _read_run_json(run_dir, _EXPERT_SPEC_FILE)
+    # A task may get the expert tools instead (never both), with the
+    # paragraph naming the experts, as `_claude_argv` appends it.
+    task = None if spec or not _origin() else _read_run_json(run_dir, _EXPERTS_FILE)
+    body = _copilot_tool_names(_appended_prompt(file, pane, "copilot", s3=s3)
+                               + (" " + spec["append"] if spec and spec.get("append") else "")
+                               + (_experts_note(task["all"], task["here"]) if task else ""))
     with _private_open(os.path.join(agents, "fused.agent.md")) as fh:
         fh.write("---\nname: fused\ndescription: fused-render chat context "
                  "for this target\n---\n\n" + body + "\n")
-    skill_dirs = [os.path.join(r, "skills") for r in _skill_plugin_roots(file)]
+    skill_dirs = [os.path.join(r, "skills") for r in _skill_plugin_roots(
+        file, workbench=bool(spec and spec.get("workbench_skills")))]
     skill_dirs = [d for d in skill_dirs if os.path.isdir(d)]
     link = os.path.join(plugin, "skills")
     if len(skill_dirs) == 1:
@@ -5943,6 +6095,11 @@ def _copilot_argv(run_dir: str, pane: bool, cli_mode: str | None,
         condition (a `fused` wrapper exists);
       * `--permission-mode acceptEdits` → `--allow-tool write` (D5);
         `auto`/prompt are the host's `allow_all` switch, not argv;
+      * an expert's launch spec (`_EXPERT_SPEC_FILE`, docs/experts.md §3)
+        → its servers in the same mcp.json (always passed then), its
+        sentence in the agent file, its `ask` rule to NOTHING here: the
+        server raises those tools' card itself, told the run by
+        `_EXPERT_RUN_ENV` in each server's env;
       * `--resume` → nothing: the host does `session/load`;
       * `--session-id` → NEVER: `--acp` refuses it outright ("cannot be used
         with"; verified 2026-10-16, the CLI exits). Copilot mints the id in
@@ -5985,12 +6142,33 @@ def _copilot_argv(run_dir: str, pane: bool, cli_mode: str | None,
     s3 = _s3_tools_supported()
     cmd += ["--plugin-dir", _copilot_plugin_dir(run_dir, file, pane, s3),
             "--agent", "fused:fused"]
-    if pane or _terminal_tools_supported() or _canvas_of(file):
+    # An expert's own chat: its launch spec's servers (the services, the
+    # canvas and task tools) beside ours, each told which run it serves
+    # (`_EXPERT_RUN_ENV`) so the server can raise a card in this chat for the
+    # tools that ask every time. The permission server's env gets the spec's
+    # policy env as on Claude, though Copilot's permissions never pass
+    # through it: the host reads the same spec (copilot_host `unattended`).
+    spec = _read_run_json(run_dir, _EXPERT_SPEC_FILE)
+    task = None if spec or not _origin() else _read_run_json(run_dir, _EXPERTS_FILE)
+    sp_mcp = {}
+    if spec and isinstance(spec.get("mcp_servers"), dict):
+        sp_mcp = {"extra_servers": {
+            name: {**srv, "env": {**(srv.get("env") or {}),
+                                  _EXPERT_RUN_ENV: os.path.basename(run_dir)}}
+            for name, srv in spec["mcp_servers"].items() if isinstance(srv, dict)},
+            "extra_env": dict(spec.get("policy_env") or {})}
+    elif task:
+        # A task with the expert tools (`_record_experts`): the permission
+        # server lists them off this origin; its `expert_breakout` card is
+        # the server's own under `--no-approve` (permission_server
+        # `_handle_expert`), since Copilot has no ask rule.
+        sp_mcp = {"extra_env": {"FUSED_RENDER_EXPERT_ORIGIN": _origin()}}
+    if pane or _terminal_tools_supported() or _canvas_of(file) or sp_mcp:
         cmd += ["--additional-mcp-config",
                 "@" + _write_mcp_config(run_dir, pane, approve=False,
                                         canvas=_canvas_of(file), s3=s3,
                                         # Never behind Copilot's tool search.
-                                        always_load="copilot")]
+                                        always_load="copilot", **sp_mcp)]
     # SHOTS is made HERE, not left to the first screenshot: `--add-dir` is the
     # session's only read grant on it, the CLI exits at startup on a directory
     # that does not exist, and there is no post-start grant over ACP. A refusal
@@ -6008,7 +6186,9 @@ def _copilot_argv(run_dir: str, pane: bool, cli_mode: str | None,
         dirs = []
     else:
         dirs = [SHOTS]
-    for d in [*dirs, *(extra_read_dirs or []),
+    # What a pull points to (each home's memory and skills): Claude gets a
+    # Read rule on the experts root, Copilot its one directory grant.
+    for d in [*dirs, *(extra_read_dirs or []), *([task["root"]] if task else []),
               *_canvas_reference_dirs_on_disk(file, "copilot"), *_s3_read_dirs(s3)]:
         if os.path.isdir(d):
             cmd += ["--add-dir", d]
@@ -6402,16 +6582,30 @@ def _cursor_argv(run_dir: str, pane: bool, cli_mode: str | None,
         requests to the host itself (D4). `mcp.json` is written when the
         pane or terminal tools exist, or the target sits in a canvas clone
         (the `canvas_screenshot` channel), with `--no-approve`, and the
-        HOST hands it to `session/new` as the request's `mcpServers`."""
+        HOST hands it to `session/new` as the request's `mcpServers`;
+      * an expert's launch spec (`_EXPERT_SPEC_FILE`, docs/experts.md §3)
+        → its servers in the same mcp.json (always written then), each
+        told the run by `_EXPERT_RUN_ENV`; its sentence after the prompt
+        in the instructions; its `ask` rule to NOTHING here: the server
+        raises those tools' card itself, and the host answers Cursor's own
+        card for them (cursor_host `server_asks`), so it asks once;
+        `workbench_skills` lists the workbench plugin's skills too. A task
+        with the expert tools (`_EXPERTS_FILE`) gets the permission server
+        with the experts' origin, the experts paragraph, and the root named
+        among the readable directories."""
     cmd = [_cursor_bin(), "acp"]
     s3 = _s3_tools_supported()
     ctx = os.path.join(run_dir, _CURSOR_CTX_DIR)
     os.makedirs(ctx, exist_ok=True)
+    spec = _read_run_json(run_dir, _EXPERT_SPEC_FILE)
+    task = None if spec or not _origin() else _read_run_json(run_dir, _EXPERTS_FILE)
     # Cursor names an MCP tool to the model by its bare name, under the
-    # server it came from: `mcp__fused_render__app_state` → `app_state`.
-    body = _appended_prompt(file, pane, "cursor", s3=s3).replace(
-        f"mcp__{PERMISSION_SERVER}__", "")
-    body += _skills_note(file)
+    # server it came from: `mcp__fused_render__app_state` → `app_state`,
+    # an expert server's `mcp__expert_canvas__show` → `show`.
+    body = _MCP_TOOL_RE.sub("", _appended_prompt(file, pane, "cursor", s3=s3)
+                            + (" " + spec["append"] if spec and spec.get("append") else "")
+                            + (_experts_note(task["all"], task["here"]) if task else ""))
+    body += _skills_note(file, workbench=bool(spec and spec.get("workbench_skills")))
     dirs = []
     try:
         shots = _shots_dir()
@@ -6422,18 +6616,42 @@ def _cursor_argv(run_dir: str, pane: bool, cli_mode: str | None,
     elif os.path.isdir(SHOTS):
         dirs.append(SHOTS)
     dirs += [d for d in (extra_read_dirs or []) if os.path.isdir(d)]
+    # What a pull points to (each home's memory and skills): named, as every
+    # readable directory is on Cursor (D9).
+    dirs += [task["root"]] if task and os.path.isdir(task["root"]) and task["root"] not in dirs else []
     dirs += [d for d in _canvas_reference_dirs_on_disk(file, "cursor") if d not in dirs]
     dirs += [d for d in _s3_read_dirs(s3) if d not in dirs]
-    dirs += [r for r in _skill_plugin_roots(file)
+    dirs += [r for r in _skill_plugin_roots(file, workbench=bool(spec and spec.get("workbench_skills")))
              if os.path.isdir(os.path.join(r, "skills")) and r not in dirs]
     if dirs:
         body += (" Besides the working folder, you may also read these "
                  "directories: " + ", ".join(dirs) + ".")
     with _private_open(os.path.join(run_dir, _CURSOR_INSTRUCTIONS)) as fh:
         fh.write(body + "\n")
+    # An expert's own chat: its launch spec's servers (the services, the
+    # canvas and task tools) beside ours, each told which run it serves
+    # (`_EXPERT_RUN_ENV`) so the server can raise a card in this chat for the
+    # tools that ask every time. The permission server's env gets the spec's
+    # policy env as on Claude, though Cursor's permissions never pass through
+    # it: the host reads the same spec (cursor_host `unattended`).
+    sp_mcp = {}
+    if spec and isinstance(spec.get("mcp_servers"), dict):
+        sp_mcp = {"extra_servers": {
+            name: {**srv, "env": {**(srv.get("env") or {}),
+                                  _EXPERT_RUN_ENV: os.path.basename(run_dir)}}
+            for name, srv in spec["mcp_servers"].items() if isinstance(srv, dict)},
+            "extra_env": {**dict(spec.get("policy_env") or {}), _EXPERT_CARD_ENV: "server"}}
+    elif task:
+        # A task with the expert tools (`_record_experts`): the permission
+        # server lists them off this origin and, told so by
+        # `_EXPERT_CARD_ENV`, parks the `expert_breakout` card itself in
+        # every mode (permission_server `_handle_expert`): the host answers
+        # Cursor's own card for that call (`server_asks`).
+        sp_mcp = {"extra_env": {"FUSED_RENDER_EXPERT_ORIGIN": _origin(),
+                                _EXPERT_CARD_ENV: "server"}}
     canvas = _canvas_of(file)
-    if pane or _terminal_tools_supported() or canvas:
-        _write_mcp_config(run_dir, pane, approve=False, canvas=canvas, s3=s3)
+    if pane or _terminal_tools_supported() or canvas or sp_mcp:
+        _write_mcp_config(run_dir, pane, approve=False, canvas=canvas, s3=s3, **sp_mcp)
     return cmd
 
 
@@ -6782,6 +7000,11 @@ def _spawn_env(chat_id: str = "", backend: str = "", run_dir: str = "") -> dict:
     parts = [p for p in env.get("PATH", "").split(os.pathsep) if p]
     extra = ["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin",
              os.path.expanduser("~/.local/bin")]
+    if _platform.IS_WINDOWS:
+        # No Homebrew here; the gap is a PATH older than the install.
+        seen = {os.path.normcase(p) for p in parts}
+        extra = [p for p in _windows_registry_path()
+                 if os.path.normcase(p) not in seen]
     env["PATH"] = os.pathsep.join(parts + [p for p in extra if p not in parts])
     # The claude CLI is node, and its hooks, MCP servers and the shell-prefix
     # wrapper run the *system* python3, which dies on the packaged app's
@@ -7276,8 +7499,12 @@ def _start(file: str, message: str, session_id: str, model: str,
     if breakout and not _breakout_pref():
         return {"error": "Breakout is off — turn it on in Preferences › Chats & tasks",
                 "reason": "breakout_disabled"}
+    # An EXPERT's breakout (`expert` names one) is not research-only: it
+    # runs as the expert on the expert's own agent (`_EXPERT_BACKENDS`),
+    # so the Claude-only rule of the plain breakout does not bind it.
+    breakout_backends = _EXPERT_BACKENDS if expert else ("claude",)
     if breakout and breakout_resume:
-        if not session_id or backend != "claude":
+        if not session_id or backend not in breakout_backends:
             return {"error": "breakout is only available for Claude chats",
                     "reason": "unsupported", "backend": backend}
         if _bad_id(session_id) or not _breakout_recorded(session_id):
@@ -7291,7 +7518,7 @@ def _start(file: str, message: str, session_id: str, model: str,
                              "accepted",
                     "reason": "breakout_fork_unsupported", "backend": backend}
     elif breakout:
-        if backend != "claude":
+        if backend not in breakout_backends:
             return {"error": "breakout is only available for Claude chats",
                     "reason": "unsupported", "backend": backend}
         if session_id or fork_at:
@@ -7306,8 +7533,8 @@ def _start(file: str, message: str, session_id: str, model: str,
         launch = sys.modules.get("fused_render.experts.launch")
         if launch is None or not _experts_pref():
             return {"error": "Experts are off", "reason": "experts_disabled"}
-        if backend != "claude" or fork_at:
-            return {"error": "an expert chat runs on Claude and cannot be forked",
+        if backend not in _EXPERT_BACKENDS or fork_at:
+            return {"error": "an expert chat runs on Claude, Copilot or Cursor and cannot be forked",
                     "reason": "unsupported", "backend": backend}
         sp_spec = launch.spec(expert, file)
         if sp_spec.get("error"):
@@ -7373,7 +7600,9 @@ def _start(file: str, message: str, session_id: str, model: str,
     if sp_spec is not None:
         with _private_open(os.path.join(run_dir, _EXPERT_SPEC_FILE)) as fh:
             json.dump(sp_spec, fh)
-    elif backend == "claude" and not breakout:
+    elif backend in _EXPERT_BACKENDS and not breakout:
+        # A task on an agent whose argv builder hands out the expert tools
+        # (`_claude_argv`, `_copilot_argv`, `_cursor_argv`).
         _record_experts(run_dir, file)
 
     # An unknown mode falls back to the strictest of the three rather than
@@ -8845,11 +9074,6 @@ def _send(run_id: str, message: str, read_dirs: str = "", model: str = "",
     # Bounded: the stop's own wait can run ~40 s, past the request budget.
     if not _join_pending_stop(run_dir, timeout=_SEND_JOIN_WAIT_SEC):
         return {"error": "stop in progress — try again in a moment"}
-    # An expert's chat waits while its learning run edits the same memory.
-    learn = sys.modules.get("fused_render.experts.update")
-    if learn is not None and _read_run_json(run_dir, _EXPERT_SPEC_FILE) \
-            and learn.learning((_read_run_json(run_dir, "meta.json") or {}).get("file", "")):
-        return {"error": learn.LEARNING}
     try:
         with open(os.path.join(run_dir, "host.json"), encoding="utf-8") as fh:
             host = json.load(fh)
@@ -10562,7 +10786,11 @@ def _segments_from_rows(rows: list, shape: tuple = (),
             note = str(row.get("summary") or "").strip()
             if note:
                 seg = {"kind": "notice", "text": [note],
-                       "status": str(row.get("status") or "")}
+                       "status": str(row.get("status") or ""),
+                       "source": "task"}
+                for _k in ("task_id", "tool_use_id"):
+                    if row.get(_k):
+                        seg[_k] = str(row[_k])
                 if _row_ts(row) is not None:
                     seg["ts"] = _row_ts(row)
                 segments.append(seg)
@@ -10575,7 +10803,7 @@ def _segments_from_rows(rows: list, shape: tuple = (),
                    "text": [_compact_label(meta.get("pre_tokens"),
                                            meta.get("post_tokens"),
                                            meta.get("trigger"))],
-                   "status": ""}
+                   "status": "", "source": "compact"}
             if _row_ts(row) is not None:
                 seg["ts"] = _row_ts(row)
             segments.append(seg)
@@ -10583,7 +10811,10 @@ def _segments_from_rows(rows: list, shape: tuple = (),
             note = _task_notification(content)
             if note:
                 seg = {"kind": "notice", "text": [note["summary"]],
-                       "status": note["status"]}
+                       "status": note["status"], "source": "task"}
+                for _k in ("task_id", "tool_use_id"):
+                    if note.get(_k):
+                        seg[_k] = note[_k]
                 if _row_ts(row) is not None:
                     seg["ts"] = _row_ts(row)
                 segments.append(seg)

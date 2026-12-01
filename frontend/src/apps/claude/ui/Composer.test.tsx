@@ -26,7 +26,8 @@ const { DEFAULT_EFFORT, DEFAULT_MODEL, DEFAULT_PERMISSION } =
   await import("./composer-defaults");
 const { draftVersion, forgetDraftVersion, peekDraftSyncer, resetDraftSyncers } =
   await import("@platform/lib/drafts");
-const { SchedButton } = await import("./SchedButton");
+const { WhenSelect } = await import("./WhenSelect");
+const { whenLabel } = await import("@shell/WhenMenu");
 import type { TaskDraftForm } from "@platform/lib/drafts";
 
 const realFetch = globalThis.fetch;
@@ -72,7 +73,6 @@ function mount(over: Partial<Parameters<typeof ComposerCard>[0]> = {}) {
       sessionId=""
       controls={controls}
       status="idle"
-      back="/explorer/view/p"
       onSend={(text, opts) => sent.push({ text, model: opts.model })}
       onFollowUp={(text) => followups.push(text)}
       onStop={() => {
@@ -239,13 +239,13 @@ test("the submit button is the ONLY way to stop: it is a stop square while live"
   idle.type("x");
   const send = idle.root
     .findAllByType("button")
-    .find((b) => b.props.className === "c-send");
+    .find((b) => String(b.props.className ?? "").split(" ").includes("c-send"));
   expect(send!.props["aria-label"]).toBe("Send");
 
   const live = mount({ status: "running" });
   const stop = live.root
     .findAllByType("button")
-    .find((b) => b.props.className === "c-send");
+    .find((b) => String(b.props.className ?? "").split(" ").includes("c-send"));
   expect(stop!.props["aria-label"]).toBe("Stop");
   live.submitForm();
   expect(live.stops()).toBe(1);
@@ -264,7 +264,7 @@ test("send is disabled ONLY by the schedule block — never for empty, attaching
   // The block is different in kind: not transient, not about this draft, and
   // already explained by a banner over the box.
   const send = (c: ReturnType<typeof mount>) =>
-    c.root.findAllByType("button").find((b) => b.props.className === "c-send")!;
+    c.root.findAllByType("button").find((b) => String(b.props.className ?? "").split(" ").includes("c-send"))!;
   for (const props of [
     {},
     { hasAttachments: true, attachPending: true },
@@ -303,41 +303,59 @@ test("send is disabled ONLY by the schedule block — never for empty, attaching
   expect(busy.sent.map((s) => s.text)).toEqual(["try it"]);
 });
 
-test("the hop freeze shuts Send — but NEVER the Stop (Bugbot 4035295068)", () => {
-  // The freeze exists so a press cannot spend the words the hop is carrying.
-  // Mid-turn that same control is the Stop, and the hop's round trips run for a
-  // second per picture: shutting it there left a reader watching a reply they
-  // could not end. Same `!running` the schedule block has always carried.
+/** Picks a time on the composer's When pill, as its menu would. */
+const pickTime = (c: ReturnType<typeof mount>, when = "2030-01-02T09:00") =>
+  act(() => {
+    c.root.findByType(WhenSelect).props.onChange({ when, timePicked: true });
+  });
+/** A `/api/schedule` that never answers, so the scheduled send stays in flight;
+ *  everything else answers blandly. */
+function holdSchedule(): void {
+  (globalThis as { fetch: unknown }).fetch = (url: string) =>
+    String(url) === "/api/schedule"
+      ? new Promise<Response>(() => {})
+      : Promise.resolve(new Response("{}", { status: 200 }));
+}
+
+test("a scheduled send in flight shuts Send — but NEVER the Stop (Bugbot 4035295068)", async () => {
+  // The freeze exists so a press cannot spend the words the request is
+  // carrying. Mid-turn that same control is the Stop, and the tray's copies
+  // run for a second per picture: shutting it there left a reader watching a
+  // reply they could not end. Same `!running` the schedule block carries.
   const send = (c: ReturnType<typeof mount>) =>
-    c.root.findAllByType("button").find((b) => b.props.className === "c-send")!;
-  const hop = (c: ReturnType<typeof mount>, on: boolean) =>
-    act(() => {
-      (c.root.findByType(SchedButton).props as {
-        onHopChange(on: boolean): void;
-      }).onHopChange(on);
-    });
+    c.root.findAllByType("button").find((b) => String(b.props.className ?? "").split(" ").includes("c-send"))!;
+  holdSchedule();
 
   // Idle: the freeze is about SEND, and it shuts it, with the transient reason
   // on the tooltip.
   const idle = mount();
-  hop(idle, true);
+  pickTime(idle);
+  idle.type("later please");
+  await act(async () => {
+    idle.press("Enter");
+    await tick();
+  });
   expect(send(idle).props.disabled).toBe(true);
-  expect(send(idle).props.title).toBe("Finishing the handoff to the task card…");
-  // …and the hop ending gives the door back.
-  hop(idle, false);
-  expect(send(idle).props.disabled).toBeUndefined();
+  expect(send(idle).props.title).toBe("Scheduling…");
+  expect(idle.sent).toEqual([]);
 
   // Mid-run: the control is the Stop, and the freeze may not touch it.
   const live = mount({ status: "running" });
-  hop(live, true);
+  pickTime(live);
+  live.type("later please");
+  await act(async () => {
+    live.press("Enter");
+    await tick();
+  });
   expect(send(live).props["aria-label"]).toBe("Stop");
   expect(send(live).props.disabled).toBeUndefined();
   expect(send(live).props.title).toBe("Stop this turn");
   // And it still stops: the form's submit reaches `onStop` before any send
-  // guard, so the press ends the turn while the hop is out.
+  // guard, so the press ends the turn while the request is out.
   live.submitForm();
   expect(live.stops()).toBe(1);
   expect(live.sent).toEqual([]);
+  expect(live.followups).toEqual([]);
 });
 
 test("send is NEVER disabled for having nothing to send (T:2956-2981)", () => {
@@ -348,7 +366,7 @@ test("send is NEVER disabled for having nothing to send (T:2956-2981)", () => {
   // unless a mode is active", resolved by hiding rather than disabling).
   const c = mount();
   const send = () =>
-    c.root.findAllByType("button").find((b) => b.props.className === "c-send")!;
+    c.root.findAllByType("button").find((b) => String(b.props.className ?? "").split(" ").includes("c-send"))!;
   expect(send().props.disabled).toBeUndefined();
   c.type("hi");
   expect(send().props.disabled).toBeUndefined();
@@ -368,7 +386,7 @@ test("a capture in flight names itself on the button — and the line still goes
   // window in which a fast second line was lost (multi-send QA 2026-09-19).
   // The parent parks the line now, so the composer hands it over and clears.
   const c = mount({ sendBusy: true, hasAttachments: true });
-  const send = c.root.findAllByType("button").find((b) => b.props.className === "c-send")!;
+  const send = c.root.findAllByType("button").find((b) => String(b.props.className ?? "").split(" ").includes("c-send"))!;
   expect(send.props.disabled).toBeUndefined();
   expect(send.props.title).toBe("Taking the picture…");
   c.type("with this shot");
@@ -401,7 +419,7 @@ test("A BLOCK NEVER TAKES STOP: the button still ends a live turn (T:17193-17195
   });
   const stop = c.root
     .findAllByType("button")
-    .find((b) => b.props.className === "c-send")!;
+    .find((b) => String(b.props.className ?? "").split(" ").includes("c-send"))!;
   expect(stop.props["aria-label"]).toBe("Stop");
   // No attribute at all, not `false`: PR3 removed `disabled` from this button
   // outright (T:4187), so there is nothing here to be false — and the owner's
@@ -419,7 +437,7 @@ test("A BLOCK NEVER TAKES STOP: the button still ends a live turn (T:17193-17195
   const idle = mount({ blocked: true });
   const send = idle.root
     .findAllByType("button")
-    .find((b) => b.props.className === "c-send")!;
+    .find((b) => String(b.props.className ?? "").split(" ").includes("c-send"))!;
   expect(send.props["aria-label"]).toBe("Send");
   expect(send.props.disabled).toBe(true);
   idle.type("sneak this in");
@@ -569,7 +587,7 @@ test("a second Enter inside the send window is NEVER refused: the words leave th
 
 test("a latched composer still SENDS — and never disarms Stop", () => {
   const send = (c: ReturnType<typeof mount>) =>
-    c.root.findAllByType("button").find((b) => b.props.className === "c-send")!;
+    c.root.findAllByType("button").find((b) => String(b.props.className ?? "").split(" ").includes("c-send"))!;
   const latched = mount({ sendBusy: true });
   latched.type("hi");
   // No attribute (T:4187): the latch is the parent's to park behind, not a
@@ -757,7 +775,6 @@ test("clicking Send puts focus back in the textarea", () => {
         sessionId=""
         controls={controls}
         status="idle"
-        back="/explorer/view/p"
         boxRef={boxRef as never}
         onSend={() => {}}
         onFollowUp={() => {}}
@@ -790,9 +807,11 @@ test("clicking Send puts focus back in the textarea", () => {
   }
 });
 
-// ---- the two guards on the Schedule seat, and the one NOT on Send ----------
+// ---- the two guards on the When pill, and the one NOT on Send --------------
+// The calendar button's guards, kept by the When pill that replaced it (Akshil,
+// 2026-11-29): the pill is what turns Send into a schedule.
 
-test("a nav lock disables the Schedule seat in BOTH composers, with the reason", () => {
+test("a nav lock disables the When pill in BOTH composers, with the reason", () => {
   // T:12075/12099 guard every `.schedbtn` on `schedBlocked() || annNavLocked()`
   // via `querySelectorAll`. `pointer-events: none` stopped the mouse but left
   // the button in tab order, so a keyboard Enter still opened the confirm and
@@ -803,7 +822,7 @@ test("a nav lock disables the Schedule seat in BOTH composers, with the reason",
     const c = mount({ variant, navLocked: true, navLockedReason: REASON });
     const seat = c.root
       .findAllByType("button")
-      .find((b) => String(b.props.className ?? "").includes("c-schedbtn"))!;
+      .find((b) => String(b.props.className ?? "").includes("c-when-sel"))!;
     expect(seat.props.disabled).toBe(true);
     expect(seat.props.title).toBe(REASON);
     expect(String(seat.props["aria-label"])).toContain(REASON);
@@ -814,7 +833,7 @@ test("the SCHEDULE block is chat-only, as T:16851 has it", () => {
   const seatOf = (c: ReturnType<typeof mount>) =>
     c.root
       .findAllByType("button")
-      .find((b) => String(b.props.className ?? "").includes("c-schedbtn"))!;
+      .find((b) => String(b.props.className ?? "").includes("c-when-sel"))!;
   // A landing card has no session holding queued work, so nothing there is
   // blocked...
   expect(seatOf(mount({ variant: "home", blocked: true })).props.disabled).toBe(false);
@@ -833,7 +852,7 @@ test("the seat's reason: the nav lock outranks the block, and the block is the f
   const seatOf = (c: ReturnType<typeof mount>) =>
     c.root
       .findAllByType("button")
-      .find((b) => String(b.props.className ?? "").includes("c-schedbtn"))!;
+      .find((b) => String(b.props.className ?? "").includes("c-when-sel"))!;
 
   const both = seatOf(
     mount({ blocked: true, blockedReason: BLOCK, navLocked: true, navLockedReason: NAV }),
@@ -861,7 +880,7 @@ test("THE BLOCK TAKES SEND AND NEVER STOP (P4R1-2, T:17193-17195)", () => {
   // exactly: `disabled` also kills the STOP this button becomes mid-run, and a
   // reader who cannot stop a turn has no way out of it.
   const send = (c: ReturnType<typeof mount>) =>
-    c.root.findAllByType("button").find((b) => b.props.className === "c-send")!;
+    c.root.findAllByType("button").find((b) => String(b.props.className ?? "").split(" ").includes("c-send"))!;
   expect(send(mount({ blocked: true, hasAttachments: true })).props.disabled).toBe(true);
   // And mid-run it is the Stop, live.
   const running = mount({ blocked: true, status: "running" });
@@ -1695,41 +1714,214 @@ test("a CLEAN composer is never asked about, and the hop stays synchronous", asy
   }
 });
 
-// ---- the Schedule hop ------------------------------------------------------
+// ---- WHEN: a picked time makes Send schedule (Akshil, 2026-11-29) ---------
 
-test("Continue CREATES the draft, then leaves, and the box is empty behind it", async () => {
-  const { SchedConfirm } = await import("./SchedConfirm");
+/** Every request, as `watchFetch` records them, plus the `/api/schedule` body
+ *  (whose shape `Req.body` does not model) and an optional refusal for it. */
+function watchSchedule(refuse?: string): { seen: Req[]; bodies: Record<string, unknown>[] } {
   const seen = watchFetch();
-  const hops: string[] = [];
+  const inner = (globalThis as { fetch: (u: string, i?: RequestInit) => Promise<Response> }).fetch;
+  const bodies: Record<string, unknown>[] = [];
+  (globalThis as { fetch: unknown }).fetch = (url: string, init?: RequestInit) => {
+    if (String(url) === "/api/schedule") {
+      seen.push({ url: String(url), method: init?.method ?? "GET", keepalive: false });
+      bodies.push(JSON.parse(String(init?.body ?? "{}")));
+      return Promise.resolve(
+        refuse
+          ? new Response(JSON.stringify({ error: refuse }), { status: 400 })
+          : new Response(JSON.stringify({ entry: { id: "E1" } }), { status: 200 }),
+      );
+    }
+    return inner(url, init);
+  };
+  return { seen, bodies };
+}
+const whenOf = (c: ReturnType<typeof mount>) =>
+  c.root.findByType(WhenSelect).props.value as { timePicked: boolean; when: string };
+const sendBtn = (c: ReturnType<typeof mount>) =>
+  c.root.findAllByType("button").find((b) => String(b.props.className ?? "").split(" ").includes("c-send"))!;
+
+test("Now is the default, and Send sends exactly as it always did", () => {
+  const c = mount();
+  expect(whenOf(c).timePicked).toBe(false);
+  expect(sendBtn(c).props["aria-label"]).toBe("Send");
+  c.type("right away");
+  c.press("Enter");
+  expect(c.sent.map((s) => s.text)).toEqual(["right away"]);
+});
+
+test("a picked time renames Send, and Enter SCHEDULES — the card's payload, the held draft spent", async () => {
+  const { bodies } = watchSchedule();
+  const gone: number[] = [];
   const discarded: number[] = [];
   const c = mount({
-    file: "/p/hop.py",
-    sessionId: "",
-    onNavigate: (url: string) => hops.push(url),
+    variant: "home",
+    file: "/p/folder",
+    heldKey: "draft:abc",
+    onHeldGone: () => gone.push(1),
     onDiscardAttachments: () => discarded.push(1),
   });
-  c.type("make this a task");
+  pickTime(c);
+  expect(sendBtn(c).props["aria-label"]).toBe("Schedule");
+  expect(sendBtn(c).props.title).toBe("Schedule");
+  c.type("Tidy the changelog\n\nkeep the dates");
   await act(async () => {
-    c.root.findByType(SchedConfirm).props.onGo();
+    c.press("Enter");
     await tick();
   });
-  // THE HOP IS THE WRITER. Nothing saved these words before it — the composer
-  // writes nothing — so Continue is what makes the record exist, and what it
-  // makes is a TASK draft of its own rather than this folder's one chat record.
-  const puts = seen.filter((r) => r.method === "PUT");
-  expect(puts).toHaveLength(1);
-  expect(puts[0]!.url.startsWith("/api/drafts/task/")).toBe(true);
-  expect(puts[0]!.body?.title).toBe("make this a task");
-  expect(puts[0]!.body?.target).toBe("/p/hop.py");
-  // …then the card, on the draft it just minted, with the way back on it.
-  expect(hops).toHaveLength(1);
-  expect(hops[0]).not.toContain("new%3A");
-  expect(hops[0]).toContain(
-    "draft=" + encodeURIComponent(puts[0]!.url.slice("/api/drafts/task/".length)),
-  );
-  // …and the composer is clean: one copy, edited on the card from here on.
+  expect(c.sent).toEqual([]);
+  expect(bodies).toHaveLength(1);
+  const body = bodies[0]!;
+  expect(body.target).toBe("/p/folder");
+  expect(body.message).toBe("Tidy the changelog\n\nkeep the dates");
+  expect(body.title).toBe("Tidy the changelog");
+  expect(body.description).toBe("keep the dates");
+  expect(body.due).toBe("2030-01-02T09:00");
+  expect(body.model).toBe(DEFAULT_MODEL);
+  expect(body.permission_mode).toBe(DEFAULT_PERMISSION);
+  // The held task draft is spent by the create itself, in the same request.
+  expect(body.draft_id).toBe("abc");
+  expect(body.session_id).toBeUndefined();
+  expect(body.immediate).toBeUndefined();
+  // …and the box is spent: empty, tray emptied, a fresh key asked for, Now again.
   expect(c.box().props.value).toBe("");
   expect(discarded).toHaveLength(1);
+  expect(gone).toHaveLength(1);
+  expect(whenOf(c).timePicked).toBe(false);
+});
+
+test("in a chat with a session the schedule is a follow-up INTO that session", async () => {
+  const { bodies } = watchSchedule();
+  const c = mount({ sessionId: "S1", file: "/p/app.py" });
+  pickTime(c);
+  c.type("check the build tomorrow");
+  await act(async () => {
+    c.submitForm();
+    await tick();
+  });
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0]!.session_id).toBe("S1");
+  // The chat record this box keeps is spent with it.
+  expect(bodies[0]!.draft_key).toBe("S1");
+  expect(c.sent).toEqual([]);
+  expect(c.followups).toEqual([]);
+});
+
+test("a refused schedule keeps the words AND the time", async () => {
+  watchSchedule("bad target");
+  const c = mount({ variant: "home", file: "/p/folder" });
+  pickTime(c);
+  c.type("do it later");
+  await act(async () => {
+    c.press("Enter");
+    await tick();
+  });
+  expect(c.box().props.value).toBe("do it later");
+  expect(whenOf(c).timePicked).toBe(true);
+  expect(sendBtn(c).props.disabled).toBeUndefined();
+});
+
+const timedForm = (when: string, repeat: string | null = null) => ({
+  title: "x", description: "", target: "/p", when, repeat,
+  model: "", effort: "", permission: "", attachments: [], new_task_each_run: null,
+  session_id: "", custom_rule: null,
+}) as TaskDraftForm;
+
+test("a HANDED draft's own time seeds the pill — and only once per handoff", () => {
+  const c = mount({ variant: "home", heldKey: "draft:k1", heldForm: timedForm("2030-03-04T09:00"), heldHanded: 1 });
+  expect(whenOf(c).timePicked).toBe(true);
+  expect(whenOf(c).when).toBe("2030-03-04T09:00");
+  expect(sendBtn(c).props["aria-label"]).toBe("Schedule");
+  // Another key with no time of its own puts the pill back on Now.
+  c.rerender({ heldKey: "draft:k2", heldForm: null, heldHanded: 0 });
+  expect(whenOf(c).timePicked).toBe(false);
+});
+
+test("a draft the landing picked itself brings its words, never its time (review, PR #2516)", () => {
+  const c = mount({ variant: "home", heldKey: "draft:k1", heldForm: timedForm("2030-03-04T09:00") });
+  expect(whenOf(c).timePicked).toBe(false);
+  expect(sendBtn(c).props["aria-label"]).toBe("Send");
+});
+
+test("a handed one-off time already gone stays on Now; a repeat is still armed", () => {
+  const past = mount({ variant: "home", heldKey: "draft:p1", heldForm: timedForm("2020-01-01T09:00"), heldHanded: 1 });
+  expect(whenOf(past).timePicked).toBe(false);
+  const daily = mount({ variant: "home", heldKey: "draft:p2", heldForm: timedForm("2020-01-01T09:00", "daily"), heldHanded: 1 });
+  expect(whenOf(daily).timePicked).toBe(true);
+});
+
+test("a nav lock refuses a scheduled Send with its reason — the words stay (review, PR #2516)", async () => {
+  const { bodies } = watchSchedule();
+  const REASON = "Finish or discard the notes first";
+  const c = mount({ variant: "home", file: "/p/folder", navLocked: true, navLockedReason: REASON });
+  pickTime(c);
+  c.type("later, without the notes");
+  await act(async () => {
+    c.press("Enter");
+    await tick();
+  });
+  expect(bodies).toHaveLength(0);
+  expect(c.sent).toEqual([]);
+  expect(c.box().props.value).toBe("later, without the notes");
+});
+
+test("mid-run with a time and words, Send wears Schedule and Enter schedules; empty, it is Stop (Bugbot, PR #2516)", async () => {
+  const { bodies } = watchSchedule();
+  const c = mount({ status: "running", sessionId: "S1" });
+  pickTime(c);
+  expect(sendBtn(c).props["aria-label"]).toBe("Stop");
+  c.type("check this tomorrow");
+  expect(sendBtn(c).props["aria-label"]).toBe("Schedule");
+  expect(String(sendBtn(c).props.className)).toBe("c-send is-schedule");
+  expect(sendBtn(c).props.title).toBe("Schedule");
+  await act(async () => {
+    c.press("Enter");
+    await tick();
+  });
+  expect(bodies).toHaveLength(1);
+  expect(c.followups).toEqual([]);
+  expect(c.stops()).toBe(0);
+});
+
+test("a folded card with a time picked says When in its meta line, and Send wears the clock", () => {
+  const c = mount({ controls: { ...controls, model: "opus", effort: "max" } });
+  const meta = () => c.root.findAll((n) => n.props?.["data-testid"] === "composer-meta")[0]!;
+  expect(String(sendBtn(c).props.className)).toBe("c-send");
+  pickTime(c);
+  expect(String(meta().props.className)).toContain("has-when");
+  const when = meta().findAll((n) => n.props?.className === "c-composer-meta-when");
+  expect(when).toHaveLength(1);
+  expect(when[0]!.children.join("")).toBe(whenLabel(whenOf(c) as never, "", new Date()));
+  expect(String(sendBtn(c).props.className)).toBe("c-send is-schedule");
+  expect(c.root.findAll((n) => n.props?.["data-testid"] === "send-schedule-glyph")).toHaveLength(1);
+});
+
+test("a When pick on the landing is saved on the held draft, and Now clears it (Bugbot, PR #2516)", async () => {
+  const seen = watchFetch();
+  const c = mount({ variant: "home", file: "/p/folder", heldKey: "draft:d-when" });
+  c.type("a task for later");
+  pickTime(c, "2030-05-06T10:00");
+  await act(async () => {
+    blurWindow("draft:d-when");
+    await tick();
+  });
+  const puts = () => seen.filter((r) => r.method === "PUT");
+  expect(puts()).toHaveLength(1);
+  expect((puts()[0]!.body as { when?: string | null }).when).toBe("2030-05-06T10:00");
+  act(() => {
+    c.root.findByType(WhenSelect).props.onChange({ timePicked: false });
+  });
+  await act(async () => {
+    blurWindow("draft:d-when");
+    await tick();
+  });
+  expect(puts()).toHaveLength(2);
+  expect((puts()[1]!.body as { when?: string | null }).when).toBeNull();
+  forgetDraftVersion("draft:d-when");
+});
+
+test("no When pill where there is no schedule seat (`noSchedule`)", () => {
+  expect(mount({ noSchedule: true }).root.findAllByType(WhenSelect)).toHaveLength(0);
 });
 
 
@@ -2040,6 +2232,26 @@ test("focus alone opens the idle line — no click or key needed — and focus o
   expect(cls()).toContain("is-idle");
 });
 
+test("typing in a folded chat card reopens it, so the box grows with the words", () => {
+  const m = mount();
+  const form = () => m.root.findByType("form");
+  const cls = () => String(form().props.className);
+  act(() => form().props.onFocus({ target: { closest: () => null } }));
+  expect(cls()).not.toContain("is-idle");
+  // A press outside folds the card WITHOUT moving focus (the blur stands in
+  // for that fold here), so the caret can stay in a folded, 1-line box.
+  act(() =>
+    form().props.onBlur({
+      relatedTarget: null,
+      currentTarget: { contains: () => false, ownerDocument: { querySelector: () => null } },
+    }),
+  );
+  expect(cls()).toContain("is-idle");
+  // The next keystroke is the reader in the card: no focus event needed.
+  m.type("one\ntwo\nthree");
+  expect(cls()).not.toContain("is-idle");
+});
+
 test("a folded chat card says its model · effort top-right; an open one hides the line (Akshil, 2026-10-01)", () => {
   const m = mount({ controls: { ...controls, model: "opus", effort: "max" } });
   const form = () => m.root.findByType("form");
@@ -2137,7 +2349,6 @@ function mountMeasured(over: Partial<Parameters<typeof ComposerCard>[0]> = {}) {
       sessionId=""
       controls={{ ...controls, model: "opus", effort: "max" }}
       status="idle"
-      back="/explorer/view/p"
       onSend={(text: string) => sent.push(text)}
       onFollowUp={() => {}}
       onStop={() => {}}
@@ -2439,7 +2650,7 @@ test("Ctrl+X on an empty box sends the queued lines now, only while a run is liv
 
 test("pick mode shows the Start icon, not the Stop square, while a turn runs", () => {
   const send = (c: ReturnType<typeof mount>) =>
-    c.root.findAllByType("button").find((b) => b.props.className === "c-send")!;
+    c.root.findAllByType("button").find((b) => String(b.props.className ?? "").split(" ").includes("c-send"))!;
   const hasStopSquare = (c: ReturnType<typeof mount>) => send(c).findAllByType("rect").length > 0;
   const live = mount({ status: "running" });
   expect(send(live).props["aria-label"]).toBe("Stop");

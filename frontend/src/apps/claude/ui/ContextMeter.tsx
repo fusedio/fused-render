@@ -1,8 +1,9 @@
 // HOW FULL THE MODEL'S HEAD IS, in the composer's control row.
 //
-// The ring is ONE number — the conversation over the point where the CLI
-// auto-compacts it (`usedPct`, 100% = compaction) — and `/context`'s block
-// chart is what a press opens. The line above the box says the same number in
+// The ring is ONE number — the conversation over the MODEL window (`usedPct`;
+// deliberately not `/context` parity, which measures against auto-compact) —
+// and `/context`'s block chart is what a press opens. A small tick marks the
+// compaction point when an enforced compact window sits below the model window. The line above the box says the same number in
 // words; they can no longer disagree, because they are one function.
 //
 // A RING AND NOTHING INSIDE IT, drawn at icon size (16px) in a pill-height
@@ -14,8 +15,8 @@
 // AND IT CHANGES COLOUR AS IT FILLS: dim until three quarters, then yellow
 // (`is-warn`, 75%+), then red (`is-high`, 90%+). Three steps rather than a
 // gradient because a gradient asks the reader to compare shades; a step asks
-// nothing. The thresholds are on the ring's own percentage, so red means
-// "auto-compact is 10% away", not "the model's head is 90% full".
+// nothing. The colour follows `compactPct` (the conversation over the compaction
+// point, not the arc's own percentage), so red means "auto-compact is 10% away".
 import { ChevronRight } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 import {
@@ -30,6 +31,8 @@ import {
   contextHint,
   contextReport,
   contextInput,
+  compactPct,
+  contextThresholds,
   contextTotal,
   groupDigits,
   usedPct,
@@ -176,7 +179,16 @@ export function ContextMeter({ usage, model, runId, sessionId, fetchBreakdown }:
 
   const pct = usedPct(model, usage);
   const hint = contextHint(model, usage);
-  const level = ringLevel(pct);
+  const level = ringLevel(compactPct(model, usage));
+  const { model: modelTokens, compactAt, enforced } = contextThresholds(model, usage);
+  // The compaction tick, at its fraction of a full turn from 12 o'clock
+  // clockwise (the arc's own origin and direction), crossing the 2-wide stroke.
+  const showMark = enforced && modelTokens > 0 && compactAt > 0 && compactAt < modelTokens;
+  const markAngle = (2 * Math.PI * compactAt) / modelTokens;
+  const markPoint = (r: number) =>
+    [(C + r * Math.sin(markAngle)).toFixed(2), (C - r * Math.cos(markAngle)).toFixed(2)] as const;
+  const [markX1, markY1] = markPoint(R - 2.5);
+  const [markX2, markY2] = markPoint(R + 2.5);
   // Drawn from 12 o'clock clockwise: the arc is a dashed stroke whose first
   // dash is the filled part — one element, rather than an arc path and its
   // large-arc-flag arithmetic, and it degrades to an empty ring at 0.
@@ -217,6 +229,15 @@ export function ContextMeter({ usage, model, runId, sessionId, fetchBreakdown }:
                   strokeDasharray={dash}
                   transform={`rotate(-90 ${C} ${C})`}
                 />
+                {showMark ? (
+                  <line
+                    className="c-ctxmeter-mark"
+                    x1={markX1}
+                    y1={markY1}
+                    x2={markX2}
+                    y2={markY2}
+                  />
+                ) : null}
               </svg>
             </button>
           }
@@ -269,13 +290,18 @@ export function ContextReportView({
     <div className="c-ctxpop-body">
       <div className="c-ctxpop-title">Context Usage</div>
       {report.model ? <div className="c-ctxpop-dim">{report.model}</div> : null}
-      {/* The headline is the ring's number in full digits, and the grid and
-          legend below are shares of the same pair — Messages is the headline's
-          numerator, Messages + Free space is its denominator. */}
+      {/* The headline is the ring's number in full digits (over the MODEL
+          window), and the grid and legend below are shares of the same pair —
+          Messages is the headline's numerator, Messages + Free space is its
+          denominator. An enforced compact window gets its own dim line. */}
       <div className="c-ctxpop-dim">
-        {groupDigits(report.total)}/{groupDigits(report.compactAt)} tokens before
-        auto-compact ({report.pct}%)
+        {groupDigits(report.total)}/{groupDigits(report.window)} tokens ({report.pct}%)
       </div>
+      {report.enforced ? (
+        <div className="c-ctxpop-dim">
+          Auto-compacts at {groupDigits(report.compactAt)} tokens
+        </div>
+      ) : null}
       <div
         className="c-ctxpop-grid"
         style={{ "--c-ctx-cols": report.columns } as React.CSSProperties}

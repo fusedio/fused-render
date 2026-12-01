@@ -685,6 +685,18 @@ interface ChatHop {
  *  A module constant so `openForm`'s default argument is one stable value. */
 const NO_HOP: ChatHop = { key: "", from: "" };
 
+/** A seeded page's own state (Scheduled `seed`): the folders it was opened
+ *  on (`key`, newline-joined), the tab it shows and each tab's facets as
+ *  changed under it. In memory only. */
+interface SeedView {
+  key: string;
+  view: TaskView;
+  facets: Partial<Record<TaskView, ViewFacets>>;
+  /** The search and the Draft chip typed under the seed: its own too, so
+   *  the page the reader left is untouched when the seed goes. */
+  shared: TaskFilters;
+}
+
 /** THE TASKS PAGE IN THE RAIL'S CARD (owner, 2026-11-07; shell/claude-rail
  *  TasksPeek, `inCard`): the same page, less what belongs to a page — no
  *  "Tasks" heading (the card's head says it), no side peek of its own (a press
@@ -692,7 +704,26 @@ const NO_HOP: ChatHop = { key: "", from: "" };
  *  read or written (the view is the remembered one; `?edit=`, `?new=1` and
  *  `?draft=` are the page's to spend). The toolbar's fit ladder is always on:
  *  the card is window A's width. */
-export default function Scheduled({ scope, inCard = false }: { scope?: TasksScope; inCard?: boolean } = {}) {
+export default function Scheduled({
+  scope,
+  inCard = false,
+  newTask = false,
+  seed = null,
+}: {
+  scope?: TasksScope;
+  inCard?: boolean;
+  /** OPENED ON THE PROJECT VIEW, FILTERED TO THESE FOLDERS — FOR NOW (owner,
+   *  2026-11-30; a workspace rail's count item, tasks-peek-store
+   *  `TasksSeed`): the card or the panel's Tasks shows that view while the
+   *  seed stands, and NOTHING of it is saved — not the view, not the filter.
+   *  A change made under it (another tab, another filter) is the seed's own
+   *  and goes with it; with the seed gone the page is as the reader left it. */
+  seed?: { projects: readonly string[] } | null;
+  /** The "+ New task" button even `inCard`: the workspace panel's Tasks has no
+   *  + one row away (owner, 2026-11-29: "there is no new task button in tasks
+   *  right sidebar"). */
+  newTask?: boolean;
+} = {}) {
   // THIS PAGE IS THE POLLER while it is open. The sidebar's Tasks entry reads the
   // same rows (shell/tasksPulse) and would otherwise run a timer of its own
   // alongside this one — two calls to /api/tasks for one answer, at two
@@ -764,7 +795,7 @@ export default function Scheduled({ scope, inCard = false }: { scope?: TasksScop
   const [queued, setQueued] = useState<ScheduledMessage[]>([]);
   const [running, setRunning] = useState<ScheduledMessage[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [view, setView] = useState<TaskView>(() => {
+  const [savedView, setView] = useState<TaskView>(() => {
     let saved: TaskView = "list";
     const stored = normalizeView(getUiLayout().tasks?.view);
     // Against TASK_VIEWS rather than a hand-written list of the non-default
@@ -780,6 +811,17 @@ export default function Scheduled({ scope, inCard = false }: { scope?: TasksScop
     // In the rail's card the URL is the page's, not the card's (header).
     return inCard ? saved : viewFromSearch(location.search, saved);
   });
+  // THE SEED'S OWN VIEW AND FILTERS (the `seed` prop): held here, in memory,
+  // keyed by the folders it names — a new seed starts over on the Project
+  // view, no seed drops it. Set during render (React's derived-state form),
+  // so the first paint under a seed is already the seeded one.
+  const seedKey = seed?.projects.length ? seed.projects.join("\n") : "";
+  const seedView = (): SeedView | null => (seedKey ? { key: seedKey, view: "project", facets: {}, shared: EMPTY_FILTERS } : null);
+  const [temp, setTemp] = useState<SeedView | null>(seedView);
+  if ((temp?.key ?? "") !== seedKey) setTemp(seedView());
+  const view: TaskView = temp ? temp.view : savedView;
+  const tempRef = useRef(temp);
+  tempRef.current = temp;
   // Back/Forward onto a URL whose `?view=` differs from the one on screen: the
   // shell remounts this page per navigation (App.tsx keys it on the nav epoch)
   // so the initialiser above reads it there; the phone page (lan/main.tsx)
@@ -1059,9 +1101,17 @@ export default function Scheduled({ scope, inCard = false }: { scope?: TasksScop
   // The one `TaskFilters` every control below reads and writes: the shared
   // facets plus the current tab's own. A write splits the same way, so the
   // controls never learn there are two stores.
+  // Under a seed the tab's facets are the seed's (`temp`): its folders on
+  // every tab until the reader changes that tab's filter, the tab's own
+  // default statuses — and none of it reaches the stores above.
   const filters = useMemo<TaskFilters>(
-    () => ({ ...shared, ...(facets[view] ?? defaultViewFacets(view)) }),
-    [shared, facets, view],
+    () => ({
+      ...(temp ? temp.shared : shared),
+      ...(temp
+        ? (temp.facets[view] ?? { ...defaultViewFacets(view), projects: temp.key.split("\n") })
+        : (facets[view] ?? defaultViewFacets(view))),
+    }),
+    [shared, facets, view, temp],
   );
   // What the bulk selection is about: when any filter or the search changes, it empties.
   const selectionKey = useMemo(() => JSON.stringify(filters), [filters]);
@@ -1071,8 +1121,14 @@ export default function Scheduled({ scope, inCard = false }: { scope?: TasksScop
       // Written back at once, so two updates in one tick compose instead of
       // the second reading the snapshot the first already replaced (review).
       filtersRef.current = next;
-      setShared({ ...next, statuses: [], projects: [] });
-      setFacets((cur) => ({ ...cur, [viewRef.current]: { statuses: next.statuses, projects: next.projects } }));
+      const all = { ...next, statuses: [], projects: [] };
+      const own = { statuses: next.statuses, projects: next.projects };
+      if (tempRef.current) {
+        setTemp((cur) => (cur ? { ...cur, shared: all, facets: { ...cur.facets, [viewRef.current]: own } } : cur));
+        return;
+      }
+      setShared(all);
+      setFacets((cur) => ({ ...cur, [viewRef.current]: own }));
     },
     [],
   );
@@ -1418,6 +1474,11 @@ export default function Scheduled({ scope, inCard = false }: { scope?: TasksScop
   const pickDraft = () => setFilters((f) => ({ ...f, draft: !f.draft }));
 
   const pickView = (v: TaskView) => {
+    // Under a seed the pick is the seed's: shown, never saved.
+    if (tempRef.current) {
+      setTemp((cur) => (cur ? { ...cur, view: v } : cur));
+      return;
+    }
     setView(v);
     // Into the URL, so the view is a thing you can link to and reload onto.
     // replaceState, not push: see tasks-lib.viewUrl — the toggle is a way of
@@ -1742,8 +1803,8 @@ export default function Scheduled({ scope, inCard = false }: { scope?: TasksScop
                 that door, one row away, and opens the New task card as
                 window A's popover; a second + inside the card opened the
                 modal over it. */}
-            {!inCard && (
-              <button type="button" className="btn btn-primary schedule-new"
+            {(!inCard || newTask) && (
+              <button type="button" className="btn btn-primary schedule-new" aria-label="New task"
                       onClick={() => openForm("blank", null)}>
                 +<span className="schedule-fit-lbl"> New task</span>
               </button>

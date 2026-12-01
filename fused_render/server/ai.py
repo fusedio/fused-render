@@ -20,7 +20,7 @@ from fastapi.responses import (
     StreamingResponse,
 )
 
-from fused_render import claude_health, jobs
+from fused_render import _wsl, claude_health, jobs
 from fused_render.claude_agent import ai_tools_server
 from fused_render.ai.runners import formats
 from fused_render.server import ai_metrics
@@ -246,7 +246,7 @@ def _claude_bin() -> str | None:
     forced = os.environ.get(_AI_BIN_ENV)
     if forced:
         return forced
-    found = shutil.which("claude")
+    found = _wsl.which("claude")
     if found:
         return found
     for candidate in _CLAUDE_POSIX_CANDIDATES:

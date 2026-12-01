@@ -48,6 +48,13 @@ function bubbleText(r: ReturnType<typeof create>): string {
   let out = "";
   walk(r.toJSON() as Json, (n) => {
     if (typeof n === "string") out += n;
+    // The typed words are RENDERED markdown (`MarkdownView`): read the html back
+    // as text. (DOMPurify cannot run under bun, so it is `renderMd`'s `<pre>`
+    // fallback here — the tags strip the same.)
+    else {
+      const h = (n.props as { dangerouslySetInnerHTML?: { __html: string } } | undefined)?.dangerouslySetInnerHTML;
+      if (h) out += h.__html.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").trim();
+    }
   });
   return out;
 }

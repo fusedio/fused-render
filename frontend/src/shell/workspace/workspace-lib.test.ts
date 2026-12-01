@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { chatUrl } from "@platform/lib/queue";
+import { owedNow } from "@platform/lib/workspace-bridge";
 import {
   adoptedRun,
   asRailPlace,
@@ -8,9 +9,13 @@ import {
   classifyNav,
   encodeRight,
   encodeTabsParam,
+  isNewTabUrl,
   isPlainPath,
   isSpaUrl,
+  matchOpenTabs,
+  NEW_TAB_URL,
   landPendingArms,
+  landingReturn,
   liftRightTabs,
   liveTabArm,
   neighborAfterClose,
@@ -27,11 +32,18 @@ import {
   rightSession,
   sameRight,
   samePage,
+  settledWithin,
   settlePendingArm,
   splitArrival,
+  stripOverflow,
+  stripPage,
+  tabAlreadyOn,
   tabKind,
+  tabKindOf,
   tabLabel,
+  wheelScroll,
   type RightView,
+  pageIsKept,
 } from "./workspace-lib";
 
 const FILE = "/explorer/view/Users/me/a.html";
@@ -111,6 +123,88 @@ describe("neighborAfterClose", () => {
   });
 });
 
+describe("a tab moving by itself (WS-46)", () => {
+  const CANVAS = "/canvases/unstable/alpha";
+  const LIST = "/canvases";
+  // [Home, the canvas, the Canvases page]
+  const tabs = ["/home", CANVAS, LIST];
+  test("a hop to a page another tab shows names that tab", () => {
+    expect(tabAlreadyOn(tabs, 2, CANVAS)).toBe(1);
+    // …whatever the hop's own params, and under its encoded spelling.
+    expect(tabAlreadyOn(tabs, 2, CANVAS + "?focus=a#x")).toBe(1);
+    expect(tabAlreadyOn(["/home", "/explorer/view/Users/me/a b.html", LIST], 2, "/explorer/view/Users/me/a%20b.html")).toBe(1);
+    // Home is a page like any other: a tab's hop to it shows Home.
+    expect(tabAlreadyOn(tabs, 2, "/")).toBe(0);
+  });
+  test("a page no other tab shows is the tab's own to go to", () => {
+    expect(tabAlreadyOn(tabs, 2, "/canvases/unstable/beta")).toBe(-1);
+    expect(tabAlreadyOn(tabs, 2, FOLDER)).toBe(-1);
+  });
+  test("a change on the tab's own page is never a move", () => {
+    expect(tabAlreadyOn(tabs, 1, CANVAS + "?node=a")).toBe(-1);
+    // Even beside a twin (a strip restored with one): neither is taken off it.
+    expect(tabAlreadyOn(["/home", CANVAS, CANVAS], 2, CANVAS + "?node=a")).toBe(-1);
+  });
+  test("where the query is the page, it counts", () => {
+    const apps = ["/home", "/render?path=%2Fa.html", LIST];
+    expect(tabAlreadyOn(apps, 2, "/render?path=%2Fa.html")).toBe(1);
+    expect(tabAlreadyOn(apps, 2, "/render?path=%2Fb.html")).toBe(-1);
+    // …and a /render tab going to another app is moving, not on its own page.
+    expect(tabAlreadyOn(["/home", "/render?path=%2Fa.html", "/render?path=%2Fb.html"], 2, "/render?path=%2Fa.html")).toBe(1);
+  });
+  test("a frame that is no tab of the strip is not asked", () => {
+    expect(tabAlreadyOn(tabs, -1, CANVAS)).toBe(-1);
+  });
+  test("a landing goes back where the tab stood, or nowhere", () => {
+    expect(landingReturn(tabs, 2)).toBe(LIST);
+    expect(landingReturn(["/home", CANVAS, LIST + "?q=a"], 2)).toBe(LIST + "?q=a");
+    // It stood on a page another tab shows too, or on none: it closes.
+    expect(landingReturn(["/home", LIST, LIST], 2)).toBeNull();
+    expect(landingReturn(["/home", CANVAS, ""], 2)).toBeNull();
+    expect(landingReturn(tabs, 5)).toBeNull();
+  });
+});
+
+describe("what a closed tab still owes (WS-46)", () => {
+  const tick = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  test("nothing owed is null, so the frame is dropped at once", () => {
+    expect(owedNow([])).toBeNull();
+    expect(owedNow([() => null, () => null])).toBeNull();
+    // A hold that throws owes nothing.
+    expect(
+      owedNow([
+        () => {
+          throw new Error("broken");
+        },
+      ]),
+    ).toBeNull();
+  });
+  test("owed work settles once every hold has, a failed one included", async () => {
+    let done = false;
+    let release!: () => void;
+    const slow = new Promise<void>((r) => (release = r));
+    const owed = owedNow([() => null, () => slow, () => Promise.reject(new Error("refused"))]);
+    expect(owed).not.toBeNull();
+    void owed!.then(() => (done = true));
+    await tick(5);
+    expect(done).toBe(false);
+    release();
+    await owed;
+    expect(done).toBe(true);
+  });
+  test("the wait ends with the work, or with the clock", async () => {
+    const t0 = Date.now();
+    await settledWithin(Promise.resolve(), 1000);
+    await settledWithin(Promise.reject(new Error("x")), 1000);
+    expect(Date.now() - t0).toBeLessThan(500);
+    // A relay stuck behind a busy clone does not keep the frame for ever.
+    const t1 = Date.now();
+    await settledWithin(new Promise(() => {}), 40);
+    expect(Date.now() - t1).toBeGreaterThanOrEqual(30);
+    expect(Date.now() - t1).toBeLessThan(900);
+  });
+});
+
 describe("host URL codec", () => {
   test("Home alone carries no _tabs", () => {
     expect(encodeTabsParam(["/home"], 0)).toBeNull();
@@ -187,7 +281,9 @@ describe("a tab that has not loaded yet", () => {
     expect(tabLabel("/apps/Users/me/My%20App", "", "Fused")).toBe("My App");
     expect(tabLabel("/canvases/prod/sales", "", "Fused")).toBe("sales");
     // A title, once read, still wins.
-    expect(tabLabel("/marketplace/app/x", "Poster maker – Fused", "Fused")).toBe("Poster maker");
+    expect(tabLabel("/marketplace/app/x", "Poster maker – Fused", "Fused")).toBe("Poster maker");    // A canvas's title loses its "Canvas: " — the glyph says it.
+    expect(tabLabel("/canvases/prod/sales", "Canvas: sales · Fused hosted – Fused", "Fused")).toBe("sales · Fused hosted");
+    expect(tabLabel("/apps/x", "Canvas: notes", "Fused")).toBe("Canvas: notes");
   });
   test("its icon is its kind's", () => {
     expect(tabKind("/")).toBe("home");
@@ -210,6 +306,9 @@ describe("parseRight / encodeRight", () => {
   const views: RightView[] = [
     { kind: "tasks", peek: null },
     { kind: "tasks", peek: "pending:abc" },
+    // Seeded by a rail count item: the Project view on these folders.
+    { kind: "tasks", peek: null, projects: ["/Users/me/a b", "/Users/me/c:d"] },
+    { kind: "tasks", peek: "s1", projects: ["/Users/me/a"] },
     { kind: "bots", url: "/bots" },
     { kind: "bots", url: "/bots/b1?tab=log&x=a:b" },
     { kind: "chat", file: "/Users/me/a b:c.html", query: "" },
@@ -231,9 +330,19 @@ describe("parseRight / encodeRight", () => {
     expect(encodeRight({ kind: "chat", file: "/a", query: "" })).toBe("chat:%2Fa:");
   });
   test("junk is closed", () => {
-    for (const raw of [null, "", "nope", "chat", "chat:%2Fa", "chat::x", "git:", "mode:code", "bots:%2Fhome", "tasks:%E0", "tasks:a:b"]) {
+    for (const raw of [null, "", "nope", "chat", "chat:%2Fa", "chat::x", "git:", "mode:code", "bots:%2Fhome", "tasks:%E0", "tasks:a:b", "tasks::", "tasks::%2Fa:"]) {
       expect(parseRight(raw)).toBeNull();
     }
+  });
+  test("a seeded Tasks address is the panel's seeded Tasks", () => {
+    expect(classifyNav("/tasks?view=project&project=%2FUsers%2Fme%2Fa&project=%2FUsers%2Fme%2Fb")).toEqual({
+      side: "right",
+      view: { kind: "tasks", peek: null, projects: ["/Users/me/a", "/Users/me/b"] },
+    });
+    expect(classifyNav("/tasks")).toEqual({ side: "right", view: { kind: "tasks", peek: null } });
+    // Not a folder: dropped, so the `_right` it writes always reads back.
+    expect(classifyNav("/tasks?project=foo")).toEqual({ side: "right", view: { kind: "tasks", peek: null } });
+    expect(encodeRight({ kind: "tasks", peek: null, projects: ["/Users/me/a"] })).toBe("tasks::%2FUsers%2Fme%2Fa");
   });
   test("a leading ? on a chat query is dropped", () => {
     expect(parseRight("chat:%2Fa:%3Fsession_id%3Ds")).toEqual({ kind: "chat", file: "/a", query: "session_id=s" });
@@ -593,5 +702,111 @@ describe("an arm waiting on its hop (WS-38)", () => {
   });
   test("a new document: numbered arms can no longer settle and go; an arm riding the load stays", () => {
     expect(reloadPendingArms([routed(A, 1), riding(B), loaded(A, 2)])).toEqual([riding(B)]);
+  });
+});
+
+describe("the tab strip when tabs overflow", () => {
+  test("no arrows while every tab fits", () => {
+    expect(stripOverflow(800, 800, false, false)).toBeNull();
+    expect(stripOverflow(800.6, 800, false, false)).toBeNull();
+  });
+  test("measured with the arrows up: tabs that fit once they go keep no arrows", () => {
+    // 48px comes back (two arrows, less the strip's gutters).
+    expect(stripOverflow(840, 800, false, true, 48)).toBeNull();
+    expect(stripOverflow(848, 800, false, true, 48)).toBeNull();
+    expect(stripOverflow(850, 800, false, true, 48)).toEqual({ left: false, right: true });
+    expect(stripOverflow(840, 800, false, true, -5)).toEqual({ left: false, right: true });
+  });
+  test("both arrows while it overflows, each lit only where tabs lie beyond its edge", () => {
+    expect(stripOverflow(1400, 800, false, true)).toEqual({ left: false, right: true });
+    expect(stripOverflow(1400, 800, true, true)).toEqual({ left: true, right: true });
+    expect(stripOverflow(1400, 800, true, false)).toEqual({ left: true, right: false });
+  });
+  test("an arrow walks most of a stripful, never less than a tab", () => {
+    expect(stripPage(800)).toBe(600);
+    expect(stripPage(120)).toBe(160);
+  });
+  test("an up-down wheel turn scrolls the strip sideways, only while it overflows", () => {
+    expect(wheelScroll(0, 53, 0, true)).toBe(53);
+    expect(wheelScroll(0, -53, 0, true)).toBe(-53);
+    expect(wheelScroll(0, 53, 0, false)).toBe(0);
+  });
+  test("a sideways swipe is the browser's own scroll", () => {
+    expect(wheelScroll(40, 3, 0, true)).toBe(0);
+    expect(wheelScroll(40, 40, 0, true)).toBe(0);
+    expect(wheelScroll(12, 0, 0, true)).toBe(0);
+  });
+  test("a classic wheel reports lines or pages", () => {
+    expect(wheelScroll(0, 3, 1, true)).toBe(96);
+    expect(wheelScroll(0, 1, 2, true)).toBe(240);
+  });
+});
+
+describe("a tab's kind once its page has said where it stands", () => {
+  const DOTTED_FOLDER = "/explorer/view/Users/me/data.v2";
+  const BARE_FILE = "/explorer/view/Users/me/Makefile";
+  test("the URL alone can only guess", () => {
+    expect(tabKindOf(DOTTED_FOLDER, null)).toBe("file");
+    expect(tabKindOf(BARE_FILE, undefined)).toBe("folder");
+  });
+  test("the page's own place settles it", () => {
+    expect(tabKindOf(DOTTED_FOLDER, { kind: "folder", dir: "/Users/me/data.v2" })).toBe("folder");
+    expect(tabKindOf(BARE_FILE, { kind: "file", file: "/Users/me/Makefile", dir: "/Users/me" })).toBe("file");
+  });
+  test("only for an explorer page: an app or a shell page keeps its own kind", () => {
+    expect(tabKindOf("/apps/Users/me/app", { kind: "folder", dir: "/Users/me/app" })).toBe("app");
+    expect(tabKindOf("/ai-models", { kind: "folder", dir: "/x" })).toBe("models");
+  });
+});
+
+describe("a new tab (WS-44)", () => {
+  test("is a page of this SPA the host may sit on, named and drawn as one", () => {
+    expect(isSpaUrl(NEW_TAB_URL)).toBe(true);
+    expect(isNewTabUrl("/new-tab")).toBe(true);
+    expect(isNewTabUrl("/new-tab?x=1")).toBe(true);
+    expect(isNewTabUrl("/home")).toBe(false);
+    expect(tabLabel(NEW_TAB_URL, "", "Fused")).toBe("New tab");
+    expect(tabLabel(NEW_TAB_URL, "New tab – Fused", "Fused")).toBe("New tab");
+    expect(tabKind(NEW_TAB_URL)).toBe("newtab");
+    expect(placeOfUrl(NEW_TAB_URL)).toBe(null);
+  });
+  test("several stand at once and the URL keeps each one", () => {
+    const urls = ["/home", FILE, NEW_TAB_URL, NEW_TAB_URL];
+    const url = buildHostUrl(urls, 3);
+    expect(url.startsWith("/new-tab?_tabs=")).toBe(true);
+    expect(parseHostUrl(url)).toEqual({ tabs: urls, active: 3, right: null });
+  });
+  test("an open of the page itself would switch to one, so the + does not go through the open rules", () => {
+    expect(planOpen(["/home", NEW_TAB_URL], 1, NEW_TAB_URL, true)).toEqual({ kind: "activate", index: 1, navigate: false });
+  });
+});
+
+describe("a new tab's Switch to tab rows (WS-44)", () => {
+  const tabs = [
+    { label: "Home", url: "/home" },
+    { label: "Quarterly report.html", url: FILE },
+    { label: "dir", url: FOLDER },
+    { label: "New tab", url: NEW_TAB_URL },
+  ];
+  test("every word of the query in the label, case aside, in strip order", () => {
+    expect(matchOpenTabs(tabs, "report").map((t) => t.url)).toEqual([FILE]);
+    expect(matchOpenTabs(tabs, "QUARTERLY html").map((t) => t.url)).toEqual([FILE]);
+    expect(matchOpenTabs(tabs, "report dir")).toEqual([]);
+    expect(matchOpenTabs(tabs, "o").map((t) => t.label)).toEqual(["Home", "Quarterly report.html"]);
+  });
+  test("an empty query names none; another new tab is never one", () => {
+    expect(matchOpenTabs(tabs, "  ")).toEqual([]);
+    expect(matchOpenTabs(tabs, "new")).toEqual([]);
+  });
+});
+
+describe("a tab opened on a page a closed tab's kept frame still shows (WS-46)", () => {
+  test("waits while a kept frame is on that page, whatever its query", () => {
+    expect(pageIsKept("/canvases/prod/a", ["/canvases/prod/a?node=x"])).toBe(true);
+    expect(pageIsKept("/canvases/prod/a", ["/home", "/canvases/prod/a"])).toBe(true);
+  });
+  test("does not wait for another page's kept frame, or with none kept", () => {
+    expect(pageIsKept("/canvases/prod/a", ["/canvases/prod/b"])).toBe(false);
+    expect(pageIsKept("/canvases/prod/a", [])).toBe(false);
   });
 });

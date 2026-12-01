@@ -4,12 +4,14 @@
 // An existing expert's Settings also has the bots' section rail (BotSettings.tsx): General (the form) and Skills
 // (ExpertSkillsSection.tsx, whose edits save at once, outside Save).
 import { useMemo, useRef, useState } from "react";
+import { AGENT_PREFS_URL, agentLabel, useAgentBackends } from "@platform/lib/agent-backends";
 import { cn } from "@platform/lib/utils";
-import type { Expert } from "@platform/lib/experts";
+import { EXPERT_AGENTS, useExpertAgent, type Expert } from "@platform/lib/experts";
 import { Button } from "@platform/shadcn/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@platform/shadcn/ui/dialog";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@platform/shadcn/ui/field";
 import { Input } from "@platform/shadcn/ui/input";
+import { NativeSelect, NativeSelectOption } from "@platform/shadcn/ui/native-select";
 import { Textarea } from "@platform/shadcn/ui/textarea";
 import { Face } from "../components/Face";
 import { expertApi, type Face as FaceT } from "../lib/api";
@@ -19,6 +21,7 @@ import { askConfirm } from "./ask";
 import { ExpertSkillsSection } from "./ExpertSkillsSection";
 import { FacePopover } from "./FacePopover";
 import { DIALOG_CLASS, DIALOG_SIZE, FOOTER_CLASS, HEADER_CLASS } from "./shell";
+
 
 export interface ExpertDialogProps {
   /** Absent: a new one. */
@@ -33,11 +36,18 @@ export function ExpertDialog({ s, onClose, onBack }: ExpertDialogProps) {
   const [about, setAbout] = useState(s?.about || "");
   const [folder, setFolder] = useState(s?.folder || "");
   const [face, setFace] = useState<FaceT | null>((s?.face as FaceT | null) ?? null);
+  const [backend, setBackend] = useState(s?.backend || "claude");
+  // The agent picker shows once a second expert-capable agent is switched on in Preferences; an expert
+  // already on an agent that is off keeps it listed (the server moves it to the next one that is on, `store.settle_backend`), so Save never silently moves it.
+  const agents = useAgentBackends();
+  const offered = EXPERT_AGENTS.filter((id) => id === backend || agents.backends.some((b) => b.id === id));
+  const backendOff = !agents.backends.some((b) => b.id === backend);
+  const runsOn = useExpertAgent(backend);
   const subject = useMemo(() => ({ id: s?.id, name: name || "Expert", face }), [s?.id, name, face]);
   const ok = !!name.trim() && !!about.trim();
   const save = async () => {
     if (!ok) return;
-    const body = { name: name.trim(), about: about.trim(), folder: folder.trim(), face: faceOf(subject) };
+    const body = { name: name.trim(), about: about.trim(), folder: folder.trim(), face: faceOf(subject), backend };
     const r = await actExpert(() => (s ? expertApi.patch(s.id, body) : expertApi.create(body)));
     if (!r) return;
     onClose();
@@ -98,6 +108,21 @@ export function ExpertDialog({ s, onClose, onBack }: ExpertDialogProps) {
               <Input id="spfolder" placeholder="/path/to/project" value={folder} onChange={(e) => setFolder(e.target.value)} />
               <FieldDescription>A task working in this folder gets its guidance by itself.</FieldDescription>
             </Field>
+            {offered.length > 1 ? (
+              <Field>
+                <FieldLabel htmlFor="spagent">Agent</FieldLabel>
+                <NativeSelect className="w-full" id="spagent" value={backend} onChange={(e) => setBackend(e.target.value)}>
+                  {offered.map((id) => <NativeSelectOption key={id} value={id}>{agentLabel(id)}</NativeSelectOption>)}
+                </NativeSelect>
+                <FieldDescription>
+                  {backendOff
+                    ? (runsOn !== backend
+                      ? <>{agentLabel(backend)} is off in <a href={AGENT_PREFS_URL}>Preferences</a>; the expert moves to {agentLabel(runsOn)}.</>
+                      : <>{agentLabel(backend)} is off in <a href={AGENT_PREFS_URL}>Preferences</a>; its chat and learning wait until it is on.</>)
+                    : "Runs its chat, breakouts and learning. Changing it starts a new chat; the old one stays above as the earlier conversation."}
+                </FieldDescription>
+              </Field>
+            ) : null}
           </FieldGroup>
           </>}
         </div>

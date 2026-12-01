@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fileDeletedRemovals, keptEditNotice, removalNotice } from "./sync-notices";
+import { fileDeletedRemovals, keptEditNotice, namedNotice, noticeOpensIn, removalNotice } from "./sync-notices";
 
 describe("fileDeletedRemovals", () => {
   test("only deletes sync made for a deleted file", () => {
@@ -50,5 +50,32 @@ describe("keptEditNotice", () => {
     expect(n.action?.label).toBe("Open");
     n.action?.onClick();
     expect(opened).toBe(1);
+  });
+});
+
+describe("a background tab's notices (WS-47)", () => {
+  const sales = { name: "sales", page: "/canvases/prod/sales" };
+
+  test("the canvas's name leads the title and its page is where the row goes; on screen the notice is as it was", () => {
+    const n = removalNotice([{ name: "udf_3", file: "udf_3.py" }])!;
+    expect(namedNotice(n, sales)).toEqual({
+      title: "sales: Removed udf_3",
+      detail: "Its file was deleted on disk.",
+      // What keeps it for the Notifications panel: a hidden tab's popup is unseen.
+      page: "/canvases/prod/sales",
+    });
+    expect(namedNotice(n, null)).toBe(n);
+    // The action rides along untouched.
+    const kept = keptEditNotice("a.py", () => {});
+    expect(namedNotice(kept, sales).action).toBe(kept.action);
+    expect(namedNotice(kept, sales).title).toBe("sales: Kept your unsaved edits");
+    expect(namedNotice({ ...n, page: "/elsewhere" }, sales).page).toBe("/elsewhere");
+  });
+
+  test("Open goes through the host only from a hidden tab that has one", () => {
+    expect(noticeOpensIn(true, true)).toBe("host");
+    expect(noticeOpensIn(false, true)).toBe("here"); // the shown tab: its own hop, as on its own page
+    expect(noticeOpensIn(false, false)).toBe("here"); // no workspace
+    expect(noticeOpensIn(true, false)).toBe("here");
   });
 });
