@@ -29,7 +29,7 @@ export function EraseTaskModal(props: ComponentProps<typeof PlatformEraseTaskMod
           // document's listings (the host's erase woke only the host's).
           props.onDone();
           announceTasksChanged();
-        } else if (answer === "closed") props.onClose();
+        } else if (answer === "closed" || answer === "left") props.onClose();
       }}
       local={local}
     />

@@ -99,6 +99,10 @@ export type TasksFormOpen =
  *   - `?draft=<id>` (no `new=1`) is a task draft, `from` and `hop` its own;
  *   - `?edit=<id>` travels alone too, and OUTRANKS the others: on the page it
  *     resolved last (once the schedule landed) and so was the card left up.
+ *     Deliberately the ONE opening: `?new=1&edit=<id>` whose entry no longer
+ *     exists opens nothing (the page used to leave a blank New task card up
+ *     then) — the same as `?edit=<id>` alone for a run that fired or was
+ *     cancelled meanwhile.
  */
 export function tasksLinkOpen(search: string): { open: TasksFormOpen | null; search: string | null } {
   const q = new URLSearchParams(search);
@@ -149,8 +153,10 @@ export type TasksDialogRequest =
 /** What the host says back, on the asking tab's window: the form saved or
  *  created something (`changed`, maybe more than once), the question was
  *  answered yes (`confirmed`) or the erase went through (`done`), the dialog
- *  went (`closed`). */
-export type TasksDialogAnswer = "changed" | "confirmed" | "done" | "closed";
+ *  went (`closed`), or the form went by a hop of its own — its task's chat,
+ *  "Back to chat" — which took the keyboard with it (`left`: the tab does
+ *  not take it back). */
+export type TasksDialogAnswer = "changed" | "confirmed" | "done" | "closed" | "left";
 
 /** The event the host dispatches on the asking tab's window (detail
  *  `{ id, answer }`). */
@@ -233,5 +239,13 @@ export function parseTasksDialogRequest(raw: unknown): TasksDialogRequest | null
 
 /** Is `x` an answer the host may send? */
 export function isTasksDialogAnswer(x: unknown): x is TasksDialogAnswer {
-  return x === "changed" || x === "confirmed" || x === "done" || x === "closed";
+  return x === "changed" || x === "confirmed" || x === "done" || x === "closed" || x === "left";
+}
+
+/** THE HOST'S COPY OF THE PAGE GIVES UP ON ITS FORM only when the schedule
+ *  never loaded — the form needs its permission modes. A later failed poll
+ *  (every 20 s, on a poke, on return) is the page's banner, never a reason
+ *  to take a form away mid-typing. */
+export function dialogCannotOpen(o: { loadError: string | null; loaded: boolean }): boolean {
+  return o.loadError !== null && !o.loaded;
 }

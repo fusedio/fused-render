@@ -1,6 +1,6 @@
 // The rail beside a workspace's panel (rail-panel.ts; SPEC §56 WS-21, WS-41).
 import { describe, expect, test } from "bun:test";
-import { doorLook, panelShowsTask, railDrives, railTasksDoor, type RailPanel } from "./rail-panel";
+import { doorLook, panelShowsTask, railDrives, drawsTasksDoor, type RailPanel } from "./rail-panel";
 
 const panel = (over: Partial<RailPanel> = {}): RailPanel => ({
   shows: { kind: "none" },
@@ -62,15 +62,15 @@ describe("panelShowsTask", () => {
   });
 });
 
-describe("railTasksDoor — the Tasks door stands only while the panel is closed (WS-49)", () => {
+describe("drawsTasksDoor — the Tasks door stands only while the panel is closed (WS-49)", () => {
   test("a page's rail always has it", () => {
-    expect(railTasksDoor(undefined)).toBe(true);
+    expect(drawsTasksDoor(undefined)).toBe(true);
   });
   test("beside a closed panel it stands, its card the door's", () => {
-    expect(railTasksDoor(panel({ open: false }))).toBe(true);
+    expect(drawsTasksDoor(panel({ open: false }))).toBe(true);
   });
   test("beside the open panel there is none: the panel shows Claude's chats only", () => {
-    expect(railTasksDoor(panel())).toBe(false);
-    expect(railTasksDoor(panel({ shows: { kind: "chat", sessionId: "s1", queued: null } }))).toBe(false);
+    expect(drawsTasksDoor(panel())).toBe(false);
+    expect(drawsTasksDoor(panel({ shows: { kind: "chat", sessionId: "s1", queued: null } }))).toBe(false);
   });
 });

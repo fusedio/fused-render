@@ -55,8 +55,9 @@ import type { Config } from "@platform/lib/api";
 import { ClaudeRail, type NewTaskSeed } from "@shell/claude-rail/ClaudeRail";
 import { NewAppModal } from "@shell/CurrentAppsSection";
 import NewTabMenu from "./NewTabMenu";
-import { TasksDialogHost, type HeldTasksDialog } from "./TasksDialogHost";
-import { isTasksUrl, parseTasksDialogRequest, WS_TASKS_DIALOG_EVENT, type TasksDialogAnswer } from "@shell/tasks-tab-lib";
+import { TasksDialogHost } from "./TasksDialogHost";
+import { TasksDialogDesk, type DeskTell } from "./tasks-dialog-desk";
+import { isTasksUrl, WS_TASKS_DIALOG_EVENT, type TasksDialogAnswer } from "@shell/tasks-tab-lib";
 import { placeRoot, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import type { RailPanel, RailPanelShows } from "@shell/claude-rail/rail-panel";
 import { readListing, readTasksRows, subscribeListing } from "@shell/tasksPulse";
@@ -333,10 +334,10 @@ export default function WorkspaceHost({
     // the sidebar marks the row for the tab on screen. Like a publication, it
     // is the document's, not the frame's.
     tabArms: new Map<string, HeldTabArm<Document>>(),
-    // The Tasks dialog the host draws for a tab (WS-49), and the answers that
-    // end one, waiting for it to be gone (`askTasksDialog`).
-    dialog: null as HeldTasksDialog | null,
-    dialogTold: [] as { win: Window; id: string; answer: TasksDialogAnswer; focus?: boolean }[],
+    // The Tasks dialog the host draws for a tab (WS-49, tasks-dialog-desk),
+    // and the answers that end one, waiting for it to be gone from the screen.
+    desk: new TasksDialogDesk<Window>(`d${DOC_TOKEN}`),
+    dialogTold: [] as DeskTell<Window>[],
   }).current;
   const frames = useRef(new Map<string, HTMLIFrameElement>()).current;
   // Tabs already closed whose frame is kept, hidden, until its page has
@@ -624,6 +625,8 @@ export default function WorkspaceHost({
     if (!st.tabs.has(id)) return;
     // Fade in rather than flash an unpainted frame (`.is-loaded`, workspace.css).
     iframe.classList.add("is-loaded");
+    // A question the old document asked has nobody to act on its answer.
+    dropTabDialog(iframe.contentWindow, docOf(iframe.contentWindow));
     unwire(id);
     // A new document: what the old one published for the rail goes (the new
     // page publishes again from its own mount, which may already have run).
@@ -874,6 +877,7 @@ export default function WorkspaceHost({
   // no strip — until that settles or TAB_CLOSE_WAIT_MS ran out; every other
   // tab's frame is dropped at once, as before.
   const dropTab = (id: string) => {
+    dropTabDialog(frames.get(id)?.contentWindow);
     unwire(id);
     wiring.delete(id);
     const t = st.tabs.get(id);
@@ -984,6 +988,10 @@ export default function WorkspaceHost({
   // there may refuse the leave) — what a rail card's Open waits for before it
   // lets its pin go (ClaudeRail `onOpenChat`); a page's hop answers nothing.
   const openHref = (raw: string, opts?: { newTab?: boolean; call?: NavCall }): Promise<boolean> | void => {
+    // A HOP WHILE THE TASKS FORM IS UP is the form's own (it covers the
+    // window): its task's chat, "Back to chat", Open in Tasks. The form goes
+    // and the keyboard follows the hop, not back to its tab (WS-49).
+    tellLater(R.desk.leave(), false);
     const n = normalizeOpenUrl(raw, location.href);
     if (n && n.kind === "same" && !opts?.newTab && !isWizard(n.url)) {
       const place = classifyNav(n.url);
@@ -1222,7 +1230,9 @@ export default function WorkspaceHost({
       // Home is always the live Home.
       if (i === 0) id = homeId();
       else if (want && st.tabs.has(want) && !used.has(want)) id = want;
-      else if (!ids) id = st.order.find((x) => x !== homeId() && !used.has(x) && samePage(st.tabs.get(x)!.url, u));
+      // …and by page where the entry names no id for it (no ids at all, or a
+      // Tasks tab an old `_right` added, `adoptLegacyTasks`).
+      else if (!ids || want === undefined) id = st.order.find((x) => x !== homeId() && !used.has(x) && samePage(st.tabs.get(x)!.url, u));
       if (!id) {
         // …under its own id, unless that id's old frame is still kept for
         // what it owes (`dropTab`): the tab that comes back is a new frame.
@@ -1255,15 +1265,14 @@ export default function WorkspaceHost({
   // a time — a new ask replaces the one up, which hears "closed". The answer
   // that ends a dialog reaches its tab once the dialog has gone (the effect
   // below), so the tab's own focus restore runs last.
-  const dialogSeq = useRef(0);
+  const tellLater = (told: DeskTell<Window>[], changed: boolean) => {
+    R.dialogTold.push(...told);
+    if (changed || told.length) rerender();
+  };
   const askTasksDialog = (win: Window, raw: unknown): string | null => {
-    const req = parseTasksDialogRequest(raw);
-    if (!req || !st.order.some((x) => frames.get(x)?.contentWindow === win)) return null;
-    const was = R.dialog;
-    const id = `d${DOC_TOKEN}${++dialogSeq.current}`;
-    R.dialog = { id, win, req };
-    if (was) R.dialogTold.push({ win: was.win, id: was.id, answer: "closed" });
-    rerender();
+    const known = st.order.some((x) => frames.get(x)?.contentWindow === win);
+    const { id, told } = R.desk.ask(win, docOf(win), raw, known);
+    if (id) tellLater(told, true);
     return id;
   };
   const tellTab = (win: Window, id: string, answer: TasksDialogAnswer) => {
@@ -1275,21 +1284,18 @@ export default function WorkspaceHost({
     }
   };
   const answerTasksDialog = (id: string, answer: TasksDialogAnswer) => {
-    const d = R.dialog;
-    if (!d || d.id !== id) return;
-    if (answer === "changed") {
-      tellTab(d.win, id, answer);
-      return;
-    }
-    R.dialog = null;
-    R.dialogTold.push({ win: d.win, id, answer, focus: true });
-    rerender();
+    const told = R.desk.answer(id, answer);
+    // "changed" keeps the dialog up: told now, nothing to wait for.
+    if (answer === "changed") for (const t of told) tellTab(t.win, t.id, t.answer);
+    else tellLater(told, false);
   };
   const closeTasksDialog = (win: Window, id: string) => {
-    const d = R.dialog;
-    if (!d || d.id !== id || d.win !== win) return;
-    R.dialog = null;
-    rerender();
+    if (R.desk.close(win, id)) rerender();
+  };
+  // A QUESTION WHOSE ASKING PAGE IS GONE goes with it (tasks-dialog-desk
+  // `drop`): its tab closed, or its frame loaded another document.
+  const dropTabDialog = (win: Window | null | undefined, docNow?: Document | null) => {
+    if (win && R.desk.drop(win, docNow ?? undefined)) rerender();
   };
   useEffect(() => {
     if (!R.dialogTold.length) return;
@@ -1706,7 +1712,7 @@ export default function WorkspaceHost({
         sectionCap={config.rail_section_cap_enabled === true}
       />
       {newApp && <NewAppModal onClose={() => setNewApp(false)} />}
-      <TasksDialogHost dialog={R.dialog} onAnswer={answerTasksDialog} />
+      <TasksDialogHost dialog={R.desk.current} onAnswer={answerTasksDialog} />
     </div>
   );
 }

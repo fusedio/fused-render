@@ -485,7 +485,7 @@ import {
   useModeCards,
   type RailModeDoor,
 } from "./mode-peek-store";
-import { doorLook, panelShowsTask, railDrives, railTasksDoor, type RailPanel } from "./rail-panel";
+import { doorLook, drawsTasksDoor, panelShowsTask, railDrives, type RailPanel } from "./rail-panel";
 import type { DoorCardState } from "./door-card-store";
 
 /** No mode doors (a stable empty list). */
@@ -3615,11 +3615,11 @@ export function ClaudeRail({
   // `tasksDoorAction`). The rail registers the door so the card stands level
   // with it.
   // BESIDE A WORKSPACE'S OPEN PANEL THERE IS NO TASKS DOOR (rail-panel
-  // `railTasksDoor`; owner, 2026-12-01): the panel shows Claude's chats only.
+  // `drawsTasksDoor`; owner, 2026-12-01): the panel shows Claude's chats only.
   // A card pinned on it stays where it stood (DoorCard keeps a held card's
   // box while its door is gone), and comes back level with the door when the
   // panel closes.
-  const tasksDoorDrawn = railTasksDoor(panel);
+  const tasksDoorDrawn = drawsTasksDoor(panel);
   const tasksDoorRef = useRef<HTMLAnchorElement | null>(null);
   // …and while it is not drawn, the count item last pressed stands in for it
   // (`pressMore`), until the door is back or this rail goes.
@@ -3763,8 +3763,9 @@ export function ClaudeRail({
   const pressMore = (e: ReactMouseEvent<HTMLButtonElement>, seed: TasksSeed | null) => {
     hideHint();
     // NO TASKS DOOR BESIDE THE OPEN PANEL (`tasksDoorDrawn`): the card stands
-    // level with the count item pressed instead — the item is its door.
-    if (!tasksDoorDrawn) {
+    // level with the count item pressed instead — the item is its door. A
+    // HELD card keeps where it stands (only its content swaps, below).
+    if (!tasksDoorDrawn && !(tasksCardStore.state().up && tasksCardStore.state().held)) {
       const el = railRef.current;
       moreDoorOff.current?.();
       moreDoorOff.current = el ? registerTasksDoor(el, e.currentTarget) : null;

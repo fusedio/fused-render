@@ -89,7 +89,7 @@ export function HostDrawn({ req, onAnswer, local }: { req: TasksDialogRequest; o
   useEffect(() => {
     if (own) return;
     const asked = askHostDialog(reqRef.current, (answer) => {
-      if (answer !== "changed") refocus(back.current);
+      if (answer !== "changed" && answer !== "left") refocus(back.current);
       answerRef.current(answer);
     });
     if (!asked) {
@@ -121,7 +121,7 @@ export function TasksConfirmDialog(p: {
       req={{ kind: "confirm", title: p.title, message: p.message, confirmLabel: p.confirmLabel, danger: p.danger ?? false }}
       onAnswer={(answer) => {
         if (answer === "confirmed") p.onConfirm();
-        else if (answer === "closed") p.onCancel();
+        else if (answer === "closed" || answer === "left") p.onCancel();
       }}
       local={local}
     />

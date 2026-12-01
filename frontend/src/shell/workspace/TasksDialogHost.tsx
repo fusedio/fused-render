@@ -13,18 +13,12 @@
 import { Component, lazy, Suspense, useMemo, type ReactNode } from "react";
 import { EraseTaskModal } from "@platform/ui/EraseTaskModal";
 import { ConfirmDialog } from "@apps/explorer/FsDialogs";
-import type { TasksDialogAnswer, TasksDialogRequest } from "@shell/tasks-tab-lib";
+import type { TasksDialogAnswer } from "@shell/tasks-tab-lib";
+import type { DeskDialog } from "./tasks-dialog-desk";
 
 // The page's own chunk (App.tsx lazy-loads the same module): loaded on the
 // first ask, not with the host.
 const Scheduled = lazy(() => import("@shell/Scheduled"));
-
-/** The dialog up: its id, the tab's window that asked, and what it asked. */
-export interface HeldTasksDialog {
-  id: string;
-  win: Window;
-  req: TasksDialogRequest;
-}
 
 /** A chunk that fails to load (an app updated under this window) says so as a
  *  closed dialog, never at the shell's boundary. */
@@ -42,7 +36,7 @@ class FormBoundary extends Component<{ onFail: () => void; children: ReactNode }
   }
 }
 
-export function TasksDialogHost({ dialog, onAnswer }: { dialog: HeldTasksDialog | null; onAnswer: (id: string, answer: TasksDialogAnswer) => void }) {
+export function TasksDialogHost({ dialog, onAnswer }: { dialog: DeskDialog<Window> | null; onAnswer: (id: string, answer: TasksDialogAnswer) => void }) {
   const id = dialog?.id ?? "";
   const req = dialog?.req ?? null;
   // One object per dialog: the page's form runs its opening once, on mount.

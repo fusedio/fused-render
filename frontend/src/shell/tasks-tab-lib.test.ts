@@ -1,6 +1,7 @@
 // The Tasks page as a workspace tab, the pure half (tasks-tab-lib.ts; SPEC §56 WS-49).
 import { describe, expect, test } from "bun:test";
 import {
+  dialogCannotOpen,
   isTasksDialogAnswer,
   isTasksUrl,
   parseTasksDialogRequest,
@@ -121,7 +122,19 @@ describe("parseTasksDialogRequest — what the host takes from a tab", () => {
     expect(got).toEqual({ kind: "form", open: { kind: "new", at: null }, planning: false, scope: null });
   });
   test("answers", () => {
-    for (const a of ["changed", "confirmed", "done", "closed"]) expect(isTasksDialogAnswer(a)).toBe(true);
+    for (const a of ["changed", "confirmed", "done", "closed", "left"]) expect(isTasksDialogAnswer(a)).toBe(true);
     expect(isTasksDialogAnswer("yes")).toBe(false);
+  });
+});
+
+describe("dialogCannotOpen — the host's form gives up only on a schedule that never loaded", () => {
+  test("never loaded and failed: the form cannot stand", () => {
+    expect(dialogCannotOpen({ loadError: "boom", loaded: false })).toBe(true);
+  });
+  test("a later failed poll leaves an open form up", () => {
+    expect(dialogCannotOpen({ loadError: "boom", loaded: true })).toBe(false);
+  });
+  test("no error: nothing to give up on", () => {
+    expect(dialogCannotOpen({ loadError: null, loaded: false })).toBe(false);
   });
 });

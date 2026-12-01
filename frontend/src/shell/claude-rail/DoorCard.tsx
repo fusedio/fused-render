@@ -101,6 +101,13 @@ const ALL_GRIPS: readonly ResizeEdge[] = ["l", "t", "b", "tl", "bl"];
 /** A LEFT card's docked grips: its left edge stands against the rail. */
 const LEFT_GRIPS: readonly MoveEdge[] = ["r", "t", "b", "tr", "br"];
 
+/** A door's box at the top of `rail`: where a held card with no door and no
+ *  box of its own stands (`standsWithoutDoor`). */
+function railTop(rail: HTMLElement): DOMRect {
+  const r = rail.getBoundingClientRect();
+  return { left: r.left, top: r.top, width: r.width, height: 0, right: r.right, bottom: r.top, x: r.left, y: r.top, toJSON: () => ({}) } as DOMRect;
+}
+
 /** Window A's size as remembered (header). */
 function cardSize(): { width: number; height: number } {
   return railCardSize(getUiLayout().canvasRailPeek ?? null);
@@ -322,13 +329,20 @@ export function DoorCard({
     const d = store.doorOf(rail);
     return d && d.isConnected !== false ? d : null;
   };
+  // A door drawing (or going) places the card again (the store says so: a
+  // registration renders nothing of this card's by itself) — a card restored
+  // pinned before its door was drawn finds it the moment it is.
+  const [, setDoorTick] = useState(0);
+  useEffect(() => store.subscribeDoors?.(() => setDoorTick((n) => n + 1)), [store]);
   const door = doorNow();
   // A HELD card whose door is not drawn keeps the box it last stood in: on
   // the left, a card whose icon or row the sidebar's other layout does not
   // draw; `standsWithoutDoor`, the workspace's Tasks card pinned while the
   // open panel takes the rail's Tasks door away (WS-41, WS-49) — it stands,
-  // and is level with its door again once the panel closes.
-  const keepsBox = (left || standsWithoutDoor) && card.held && box !== null;
+  // and is level with its door again once the panel closes. Such a card with
+  // no box yet (restored pinned on a load with the panel open) stands at the
+  // rail's top meanwhile.
+  const keepsBox = (left && card.held && box !== null) || (standsWithoutDoor && card.held);
   // A LEFT card that FLOATS stands with no rail beside it (the sidebar
   // expanded under a pinned card): it needs no door to stand by.
   const want = up && !noRoom && ((left && move.floating) || (!!rail && (!!door || keepsBox)));
@@ -337,8 +351,11 @@ export function DoorCard({
     // viewport; never "no room" (rail-move-lib).
     const at = floatingRef.current ? move.at() : null;
     if (at) return floatPlacement(at, (freePinsRef.current || left ? move.size() : null) ?? cardSizeNow(), viewportOf(window));
-    const d = doorNow();
-    if ((left || standsWithoutDoor) && rail && !d && store.state().held && boxRef.current) return boxRef.current;
+    const door = doorNow();
+    if ((left || standsWithoutDoor) && rail && !door && store.state().held && boxRef.current) return boxRef.current;
+    // The doorless held card with no box yet: anchored at the rail's top.
+    const d: Pick<HTMLElement, "getBoundingClientRect"> | null =
+      door ?? (standsWithoutDoor && rail && store.state().held ? { getBoundingClientRect: () => railTop(rail) } : null);
     if (!rail || !d || !row) return null;
     const r = rail.getBoundingClientRect();
     if (left) {
@@ -346,7 +363,7 @@ export function DoorCard({
       // (rail-side-lib `placeBeside`); the near edge is the rail's right.
       railLeft.current = r.left + r.width;
       const size = cardSizeNow();
-      const scroller = scrollerOf?.(d) ?? null;
+      const scroller = scrollerOf && door ? scrollerOf(door) : null;
       return placeBeside("left", {
         door: d.getBoundingClientRect(),
         rail: r,

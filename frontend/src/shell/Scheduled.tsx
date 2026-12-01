@@ -156,7 +156,7 @@ import {
 } from "./task-peek-store";
 import { isUnderDir } from "./current-apps-lib";
 import { taskChatDoor, taskHref } from "./tasks-lib";
-import { tasksLinkOpen, type TasksFormOpen } from "./tasks-tab-lib";
+import { dialogCannotOpen, tasksLinkOpen, type TasksFormOpen } from "./tasks-tab-lib";
 import { askHostDialog, IN_WS_TAB, refocus, type HostDialog } from "./tasks-tab";
 import { navigateUrl } from "@platform/lib/router";
 import { openInWorkspace, usePanelChat } from "@platform/lib/workspace-bridge";
@@ -1170,8 +1170,9 @@ export default function Scheduled({
   const askForm = (open: TasksFormOpen) => {
     if (wsTab) {
       const back = typeof document === "undefined" ? null : document.activeElement;
-      hostForm.current?.stop();
-      const asked = askHostDialog(
+      const prev = hostForm.current;
+      hostForm.current = null;
+      const asked: HostDialog | null = askHostDialog(
         {
           kind: "form",
           open,
@@ -1183,14 +1184,19 @@ export default function Scheduled({
             reload();
             return;
           }
-          hostForm.current = null;
-          refocus(back);
+          if (hostForm.current === asked) hostForm.current = null;
+          if (answer !== "left") refocus(back);
         },
       );
       if (asked) {
+        // The host put the earlier form away for this one: not ours to hear.
+        prev?.stop();
         hostForm.current = asked;
         return;
       }
+      // Refused: the earlier host form goes before this page draws its own —
+      // never two forms.
+      prev?.close();
     }
     runOpen(open);
   };
@@ -1371,11 +1377,12 @@ export default function Scheduled({
   useEffect(() => {
     if (dialog) runOpen(dialog.open);
   }, []);
-  // …and a schedule that cannot be read leaves it no form to draw (the form
-  // needs its permission modes): the dialog goes rather than stand unseen.
+  // …and a schedule that NEVER loaded leaves it no form to draw (the form
+  // needs its permission modes): the dialog goes rather than stand unseen. A
+  // later failed poll leaves the form up (tasks-tab-lib `dialogCannotOpen`).
   useEffect(() => {
-    if (dialog && loadError) dialog.onClosed();
-  }, [loadError]);
+    if (dialog && dialogCannotOpen({ loadError, loaded: state !== null })) dialog.onClosed();
+  }, [loadError, state]);
 
   // Three feeds, one poll, INDEPENDENT failures — each is allowed to fail
   // without taking the others down, because each answers a different question
@@ -1686,10 +1693,13 @@ export default function Scheduled({
 
   /**
    * …and where its chip goes: THE SIDE PEEK, which is the one door this page
-   * owns. It does not navigate — deliberately, and the page holds none of the
-   * tools for it (tasks-lib.test.ts pins that) — so where there is no peek to
-   * open, the chip stays a statement rather than becoming a dead control: the
-   * modal draws a button only for a card that hands it an `onOpen`.
+   * owns — the rail card's chat in the card, the workspace's panel from a
+   * Tasks tab (`openPeek`'s doors). This handler does not navigate —
+   * deliberately (new-task-form.test.ts pins it) — so where there is no peek
+   * to open, the chip stays a statement rather than becoming a dead control:
+   * the modal draws a button only for a card that hands it an `onOpen`. Only
+   * the host's dialog copy, which has no page under it, hops to the chat
+   * (`openSourceChat`).
    *
    * The card goes away first. The peek slides in BESIDE this page, which is
    * currently behind a modal, so opening one under the card would look like the
@@ -1702,10 +1712,13 @@ export default function Scheduled({
   };
   // …and from the workspace host's dialog copy (`dialog`), the panel: the
   // task's chat, as the Tasks tab's own press opens it.
+  // The hop goes FIRST: the host takes a hop made while its form is up as
+  // the form leaving (no keyboard back to the tab — it follows the chat), and
+  // the close after it then finds nothing left to close.
   const openSourceChat = (task: Task) => {
-    closeCard();
     const href = taskChatDoor(task) ?? taskHref(task);
     if (href) void navigateUrl(href);
+    closeCard();
   };
 
   // THE TASKS TAB'S PRESSES GO TO THE PANEL (header; task-peek-store
@@ -1756,6 +1769,10 @@ export default function Scheduled({
   // thread has nothing to edit — only a message that has not gone out yet does.
   // An occurrence resolves to its template, because changing "tomorrow's run"
   // of a repeating task means changing the rule.
+  // A ROW'S EDIT GOES THROUGH THE `editId` EFFECT BELOW, deliberately (SPEC
+  // §56 WS-49): it is the one road an `edit` opening takes, here and in the
+  // workspace host's copy of this page, which has to wait for its own
+  // schedule. On the page it costs one extra render before the card is up.
   const editEntry = (entryId: string) => {
     if (!entries.some((e) => e.id === entryId)) return;
     askForm({ kind: "edit", entry: entryId });

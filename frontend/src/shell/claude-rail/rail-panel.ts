@@ -19,7 +19,7 @@
 //
 // THE PANEL ONLY OPENS CLAUDE'S CHATS (owner, 2026-12-01; WS-49): the Tasks
 // page is a tab on the left, so there is no Tasks view to drive. The Tasks
-// door stands only while the panel is closed (`railTasksDoor`), its card the
+// door stands only while the panel is closed (`drawsTasksDoor`), its card the
 // door's as on a page; a count item never drives the panel either — its
 // press shows its card, whose Open opens the Tasks tab.
 import type { Task, TaskPulseTask } from "@platform/lib/api";
@@ -76,6 +76,6 @@ export function doorLook(o: { driven: boolean; shown: boolean; card: string }): 
  *  only while the right panel is closed, so its window A can show"). Open,
  *  the panel shows Claude's chats only, and the rail has nothing of Tasks to
  *  drive. */
-export function railTasksDoor(panel: RailPanel | undefined): boolean {
+export function drawsTasksDoor(panel: RailPanel | undefined): boolean {
   return !panel?.open;
 }
