@@ -47,6 +47,7 @@ def test_create_list_patch_delete(client, tmp_path):
     assert req(client, "PATCH", f"/api/experts/{sid}", {"pinned": False})[0] == 400
     assert req(client, "PATCH", f"/api/experts/{sid}", {"backend": "gemini"})[0] == 400
     assert req(client, "PATCH", f"/api/experts/{sid}", {"backend": "copilot"})[1]["backend"] == "copilot"
+    assert req(client, "PATCH", f"/api/experts/{sid}", {"backend": "cursor"})[1]["backend"] == "cursor"
     assert req(client, "PATCH", f"/api/experts/{sid}", {"backend": "claude"})[1]["backend"] == "claude"
     # The model and effort are the expert's own, fixed in its settings (store.py): the agent's catalog only.
     assert req(client, "PATCH", f"/api/experts/{sid}", {"model": "gpt-5.4"})[0] == 400

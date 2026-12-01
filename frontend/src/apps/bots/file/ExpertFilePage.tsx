@@ -49,7 +49,7 @@ function shortDate(iso: string | null | undefined): string | null {
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) });
 }
 
-const AGENT: Record<string, string> = { claude: "Claude", copilot: "Copilot" };
+const AGENT: Record<string, string> = { claude: "Claude", copilot: "Copilot", cursor: "Cursor" };
 
 // The expert's page (the Bots page lists experts beside bots, under the same /bots/<id> route): the same three
 // cases as BotFilePage's openBot.

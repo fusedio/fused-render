@@ -91,10 +91,10 @@ def test_a_start_brings_an_older_charter_up_to_date_and_keeps_its_subject():
 
 
 # ---------------------------------------------------------------- ask_card ---
-def _run(agent, spec, name="20260101-000000-abc123", home=None, expert=True, allow_all=True):
+def _run(agent, spec, name="20260101-000000-abc123", home=None, expert=True, allow_all=True, backend="copilot"):
     run_dir = os.path.join(agent.RUNS, name)
     os.makedirs(run_dir, exist_ok=True)
-    json.dump({"file": home or spec.home, "backend": "copilot"}, open(os.path.join(run_dir, "meta.json"), "w"))
+    json.dump({"file": home or spec.home, "backend": backend}, open(os.path.join(run_dir, "meta.json"), "w"))
     if expert:
         json.dump({"kind": "main"}, open(os.path.join(run_dir, "expert.json"), "w"))
     if allow_all is not None:
@@ -181,3 +181,20 @@ def test_pinned_reads_the_expert_s_pair_fresh():
     store.update(s.id, model="opus", effort="")
     assert launch.pinned(f"{s.id}:breakout") == {"model": "opus", "effort": ""}
     assert launch.pinned("gone:main") is None and launch.pinned("") is None
+
+
+def test_ask_card_asks_in_every_mode_on_cursor(tmp_path, monkeypatch):
+    """A Cursor session (`agent._SERVER_CARD_BACKENDS`): its host answers Cursor's own card for a gated call
+    itself, so the server's card is the one ask whatever the mode, with or without an `allow_all` record."""
+    from fused_render.claude_agent import agent_module
+
+    agent = agent_module()
+    monkeypatch.setattr(agent, "RUNS", str(tmp_path / "runs"))
+    monkeypatch.setattr(agent, "PERMISSION_WAIT", 0.3)
+    s = make_expert()
+    for n, allow in (("000006", False), ("000007", None), ("000008", True)):
+        _run(agent, s, "20260101-000000-" + n, allow_all=allow, backend="cursor")
+        assert launch.ask_card(s, "20260101-000000-" + n, "mcp__expert_tasks__task_start", {}) is False  # nobody
+        perm = os.path.join(agent.RUNS, "20260101-000000-" + n, "perm")
+        (req,) = [f for f in os.listdir(perm) if f.endswith(".req.json")]
+        assert json.load(open(os.path.join(perm, req)))["tool"] == "mcp__expert_tasks__task_start"

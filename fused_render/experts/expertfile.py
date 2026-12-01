@@ -152,7 +152,7 @@ def _pick(m: dict, backend: str) -> dict:
         model = store.default_model(backend)
     effort = str(m.get("effort") or "")
     if effort and effort not in registry.get(backend).efforts:
-        effort = store.DEFAULT_EFFORT
+        effort = store.default_effort(backend)
     return {"model": model, "effort": effort}
 
 

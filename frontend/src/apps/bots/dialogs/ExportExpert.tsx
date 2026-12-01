@@ -17,7 +17,7 @@ import { errMsg } from "../state/store";
 import { CARD_CLASS, DIALOG_CLASS, DIALOG_SIZE, FOOTER_CLASS, HEADER_CLASS } from "./shell";
 
 const EXT = ".fusedexpert";
-const AGENT: Record<string, string> = { claude: "Claude", copilot: "Copilot" };
+const AGENT: Record<string, string> = { claude: "Claude", copilot: "Copilot", cursor: "Cursor" };
 
 const size = (n: number): string => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${Math.round(n / 1024)} KB` : `${(n / (1 << 20)).toFixed(1)} MB`);
 /** The file name as the server will write it (experts/package.py `_file_name`); empty = the plan's default. */
