@@ -1,33 +1,30 @@
-import type { ReactNode } from "react";
-// Workbench track, step 2 — sign in to Fused. The one hard requirement of the
-// track, taken first so the last step can list the user's own canvases.
+// Workbench track, step 2: sign in to Fused. The one hard requirement of the
+// track, taken before Agent so the last step can list the user's own
+// canvases. The Canvases clip plays beside it in every state.
 //
-// WHO READS THIS SCREEN: someone opening the app for the first time. So it
-// is ONE thing to do, said in their words, with what it gets them beside it:
+// Drawn in the wizard's "Quiet + Split" language (frame.tsx): a title, at
+// most one muted line, and the one thing to do now.
 //
-//   * the account card — one button while signed out, a waiting state while
-//     the browser has the sign-in, and a plain "you're in" once it is done;
-//   * three lines on what signing in is FOR (their canvases here, edits
-//     saved back, where the sign-in is kept);
-//   * the company-deployment path folded away under one line. Most people
-//     use Fused hosted and must not have to read about config files to learn
-//     that the row was never about them. It opens by itself when a
-//     deployment is already configured.
-//
-// The first build of this step reused Preferences' own rows, and it read
-// like a settings page: two equal rows, a file path, a status dot.
+//   * Fused hosted: "Sign in" → a waiting ring while the browser has the
+//     sign-in (Escape cancels) → "You're in" with the account and Continue.
+//   * "My company runs its own Fused" swaps the screen to the company
+//     deployment: first its settings (the existing settings.toml editor),
+//     then the same three states for that deployment. "Back to Fused hosted"
+//     swaps back. Most people use Fused hosted and never see it; it opens by
+//     itself only for a machine that already points at a deployment and is
+//     not signed in to hosted.
 //
 // THE MACHINE IS PREFERENCES' OWN (settings/accounts.tsx `useWorkbenchSignIn`,
-// the settings.toml editor, the rule that On-prem's sign-in waits for a
-// config that names a deployment) — only the drawing is different. One more
+// the settings.toml editor, the rule that the company sign-in waits for a
+// config that names a deployment); only the drawing is different. One more
 // difference, about a first run: there are no switches, so an environment is
 // turned ON by signing in to it here.
 //
 // THE STAGE (progress.ts `signin`): complete once either environment vouches
 // for a sign-in. The server observes the same from the credentials files, so
-// a sign-in done in a terminal moves the pill too.
-import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, ExternalLink, KeyRound, LayoutGrid, Loader2, RefreshCw } from "lucide-react";
+// a sign-in done in a terminal moves the meter too.
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ExternalLink } from "lucide-react";
 
 import {
   ENV_NAMES,
@@ -38,10 +35,6 @@ import {
 } from "@apps/canvases/api";
 import { FusedSettingsModal } from "@apps/canvases/FusedSettingsModal";
 import { putWorkbenchEnvsEnabled } from "@platform/lib/api";
-import { cn } from "@platform/lib/utils";
-import { Button } from "@platform/shadcn/ui/button";
-import { ErrorBanner } from "@platform/ui/ErrorBanner";
-import { FusedMark } from "@platform/ui/FusedMark";
 import {
   SWITCH_ENVS,
   enabledEnvsOf,
@@ -52,134 +45,55 @@ import {
   useWorkbenchSignIn,
 } from "@shell/settings/accounts";
 
-import { ContinueButton, StepFrame } from "./frame";
+import {
+  ContinueButton,
+  KEYS,
+  PrimaryButton,
+  QuietButton,
+  StepFrame,
+  TextLink,
+  Waiting,
+  type KeyHint,
+} from "./frame";
 import { reportStage } from "./progress";
 
 type SignIn = ReturnType<typeof useWorkbenchSignIn>;
 
-const UNLOCKS: { icon: ReactNode; title: string; body: string }[] = [
-  {
-    icon: <LayoutGrid className="size-4" />,
-    title: "Your canvases, listed here",
-    body: "Every canvas in your account. You pick one to open two steps from now.",
-  },
-  {
-    icon: <RefreshCw className="size-4" />,
-    title: "Edits saved back",
-    body: "Change a UDF here and it is saved to the same canvas you open in the browser.",
-  },
-  {
-    icon: <KeyRound className="size-4" />,
-    title: "Kept on this machine",
-    body: "Your browser does the sign-in, so this app never sees your password.",
-  },
-];
-
-/** One account's three states, drawn large: sign in / waiting on the browser
- *  / signed in. `compact` is the same thing inside the company-deployment
- *  panel, where it is the second of two things to do, not the screen's one. */
-function AccountBlock({
-  signIn,
-  where,
-  compact = false,
-}: {
-  signIn: SignIn;
-  /** What is being signed in to, as a person would name it. */
-  where: string;
-  compact?: boolean;
-}) {
-  const { status, handle, signedIn, loggingIn, loginUrl, busy, error, onLogin, onCancel, onLogout } = signIn;
-  const mark = (
-    <span
-      className={cn(
-        "grid shrink-0 place-items-center rounded-full",
-        compact ? "size-9" : "size-12",
-        signedIn
-          ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-          : "bg-muted text-[var(--accent)]",
-      )}
-      aria-hidden
-    >
-      {signedIn ? (
-        <Check className={compact ? "size-4" : "size-6"} strokeWidth={2.5} />
-      ) : loggingIn ? (
-        <Loader2 className={cn("animate-spin text-muted-foreground", compact ? "size-4" : "size-5")} />
-      ) : (
-        <FusedMark size={compact ? 18 : 24} />
-      )}
-    </span>
-  );
-
+/** A failure, said in one plain line (no banner: the frame has no boxes). */
+function Problem({ children }: { children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-4">
-        {mark}
-        <div className="min-w-0 flex-1" role="status">
-          {!status ? (
-            <div className="text-sm text-muted-foreground">{error ? "Couldn't check the sign-in." : "Checking…"}</div>
-          ) : signedIn ? (
-            <>
-              <div className={cn("font-semibold", compact ? "text-sm" : "text-base")}>
-                You&rsquo;re signed in{handle ? <> as {handle}</> : null}
-              </div>
-              <div className="text-sm text-muted-foreground">{where}</div>
-            </>
-          ) : loggingIn ? (
-            <>
-              <div className={cn("font-semibold", compact ? "text-sm" : "text-base")}>Finish signing in in your browser</div>
-              <div className="text-sm text-muted-foreground">
-                This screen updates by itself when you are done.
-                {loginUrl && (
-                  <>
-                    {" "}
-                    No window opened?{" "}
-                    <a
-                      href={loginUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-foreground underline underline-offset-2"
-                    >
-                      Open the sign-in page
-                    </a>
-                    .
-                  </>
-                )}
-              </div>
-            </>
-          ) : (
-            <>
-              <div className={cn("font-semibold", compact ? "text-sm" : "text-base")}>{where}</div>
-              <div className="text-sm text-muted-foreground">
-                The account you open Fused Workbench with. Signing in opens your browser.
-              </div>
-            </>
-          )}
-        </div>
-        {!status ? null : signedIn ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={busy}
-            title="Sign out of Fused on this machine, to sign in as someone else."
-            onClick={() => void onLogout()}
-          >
-            Use another account
-          </Button>
-        ) : loggingIn ? (
-          <Button variant="outline" size="sm" disabled={busy} onClick={() => void onCancel()}>
-            Cancel
-          </Button>
-        ) : (
-          <Button variant="accent" size={compact ? "sm" : "default"} disabled={busy} onClick={() => void onLogin()}>
-            Sign in
-            <ExternalLink data-icon="inline-end" />
-          </Button>
-        )}
-      </div>
-      {error && <ErrorBanner>{error}</ErrorBanner>}
+    <p role="alert" className="m-0 text-[13.5px] text-[var(--destructive)]">
+      {children}
+    </p>
+  );
+}
+
+/** The signed-in account: its initial on a round lime-tinted tile, the email
+ *  (or handle) and, small under it, where it is signed in. */
+function Who({ handle, where }: { handle: string | null; where: string }) {
+  const name = handle || "Signed in";
+  return (
+    <div className="flex items-center gap-3.5" role="status">
+      <span
+        aria-hidden
+        className="grid size-11 shrink-0 place-items-center rounded-full bg-[linear-gradient(140deg,rgba(var(--accent-rgb),0.28),var(--ob-glow))] text-[15px] font-semibold text-[var(--ob-fg)] uppercase"
+      >
+        {(handle || where || "F").slice(0, 1)}
+      </span>
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate text-[var(--ob-fg)]">{name}</span>
+        {where && <small className="truncate text-[12.5px] text-[var(--ob-muted)]">{where}</small>}
+      </span>
     </div>
   );
 }
+
+/** A row of text links under the controls. */
+function Links({ children }: { children: ReactNode }) {
+  return <div className="flex flex-wrap items-center gap-x-5 gap-y-2">{children}</div>;
+}
+
+type View = "hosted" | "company";
 
 export function SignInStep() {
   const { status, error: loadError } = useWorkbenchShared();
@@ -189,18 +103,22 @@ export function SignInStep() {
   const configured = status?.envs?.custom?.available !== false;
   // FUSED_RENDER_WORKBENCH_ENV pins one environment (a dev server): the
   // server refuses every other, so there is one sign-in, the pinned one's
-  // (`env` null = the server's own auth env), and no deployment panel.
+  // (`env` null = the server's own auth env), and no company deployment.
   const pinned = status?.locked === true;
   const main = useWorkbenchSignIn(pinned ? null : "prod", false);
   // Locked until a deployment is named: before that a custom sign-in is a
   // hosted one under another name.
   const company = useWorkbenchSignIn("custom", !status || !configured);
 
-  // The deployment panel: shut for the many who use Fused hosted, open by
-  // itself for someone whose machine already points at a deployment.
-  const [openCompany, setOpenCompany] = useState<boolean | null>(null);
+  // Which deployment the screen is about. Until someone picks, the company
+  // one only for a machine that already points at a deployment AND is not
+  // signed in to hosted: someone signed in to hosted must land on "You're in",
+  // not on a deployment they may have set up once and forgotten.
+  const [picked, setPicked] = useState<View | null>(null);
   const companyRelevant = !!status && !pinned && status.envs?.custom?.available === true;
-  const showCompany = openCompany ?? companyRelevant;
+  const view: View = pinned
+    ? "hosted"
+    : (picked ?? (companyRelevant && main.status !== null && !main.signedIn ? "company" : "hosted"));
 
   const companySigned = !pinned && company.signedIn;
   const anySigned = main.signedIn || companySigned;
@@ -211,12 +129,10 @@ export function SignInStep() {
       envs: [main.signedIn ? (pinned ? "pinned" : "prod") : null, companySigned ? "custom" : null].filter(Boolean),
     });
   }, [known, anySigned, main.signedIn, companySigned, pinned]);
-  // The Sign in button owns the lime until someone is signed in.
-  const ownWork = known && !anySigned;
 
   // SIGNING IN TO AN ENVIRONMENT TURNS IT ON. Only Fused hosted is on by
   // default (fusedcli `_enabled_envs_from`), and the last step lists canvases
-  // from the environments that are on — so someone who signs in to their
+  // from the environments that are on, so someone who signs in to their
   // company's deployment here (their settings.toml may predate this app)
   // would otherwise reach "nobody is signed in" two steps later. Same for
   // hosted on an install where only the deployment was on. One write at a
@@ -257,103 +173,110 @@ export function SignInStep() {
   };
 
   const hostedHost = hostOf(status?.envs?.prod?.base_url ?? "");
-  const mainWhere = !status
-    ? "Fused"
-    : pinned
-      ? `${isWorkbenchEnv(status.workbench_env) ? ENV_NAMES[status.workbench_env].tag : status.workbench_env} (pinned by FUSED_RENDER_WORKBENCH_ENV)`
-      : hostedHost
-        ? `Fused, at ${hostedHost}`
-        : "Fused";
+  const pinnedTag = !status
+    ? ""
+    : isWorkbenchEnv(status.workbench_env)
+      ? ENV_NAMES[status.workbench_env].tag
+      : status.workbench_env;
   const companyHost = status && configured ? hostOf(status.envs.custom.base_url) : "";
 
+  // The screen, from the active deployment's machine.
+  const signIn: SignIn = view === "company" ? company : main;
+  const where = view === "company" ? companyHost : pinned ? pinnedTag : hostedHost;
+  const needsSettings = view === "company" && !configured;
+
+  let title: ReactNode = view === "company" ? "Your company’s Fused" : "Sign in to Fused";
+  let lead: ReactNode = undefined;
+  let keys: readonly KeyHint[] = KEYS.go;
+  let onEnter: (() => void) | null | undefined = undefined;
+  let onEscape: (() => void) | null | undefined = undefined;
+  let body: ReactNode;
+
+  const problem = error || loadError || signIn.error;
+  // Leaving for the other deployment. Hidden while a sign-in is in flight:
+  // the cancel takes no environment, so two sign-ins must never overlap.
+  const switchLink =
+    !status || pinned || signIn.loggingIn ? null : view === "hosted" ? (
+      <TextLink onClick={() => setPicked("company")}>My company runs its own Fused</TextLink>
+    ) : (
+      <TextLink onClick={() => setPicked("hosted")}>Back to Fused hosted</TextLink>
+    );
+  const settingsLink =
+    view === "company" && configured && !signIn.loggingIn ? (
+      <TextLink onClick={() => setEditing(true)}>Edit settings</TextLink>
+    ) : null;
+
+  if (status && !status.cli_found) {
+    // Nothing on this screen can work without the CLI; a quiet way on keeps
+    // the rest of the track reachable.
+    lead = (
+      <>
+        Signing in needs the Fused command line: <code>pip install &quot;fused-render[fused]&quot;</code>
+      </>
+    );
+    body = <ContinueButton quiet />;
+  } else if (needsSettings) {
+    lead = "Add the settings your admin gave you.";
+    body = (
+      <>
+        <PrimaryButton onClick={() => setEditing(true)}>Add settings</PrimaryButton>
+        <Links>{switchLink}</Links>
+      </>
+    );
+  } else if (signIn.signedIn) {
+    title = "You’re in";
+    body = (
+      <>
+        <Who
+          handle={signIn.handle}
+          where={pinned ? `${where}, pinned by FUSED_RENDER_WORKBENCH_ENV` : where}
+        />
+        <ContinueButton />
+        <Links>
+          <TextLink onClick={() => void signIn.onLogout()}>Use another account</TextLink>
+        </Links>
+      </>
+    );
+  } else if (signIn.loggingIn) {
+    keys = KEYS.wait;
+    onEnter = null;
+    onEscape = () => void signIn.onCancel();
+    body = (
+      <>
+        <Waiting>Waiting for your browser</Waiting>
+        {signIn.loginUrl && <TextLink href={signIn.loginUrl}>Open sign-in page</TextLink>}
+        <QuietButton disabled={signIn.busy} onClick={() => void signIn.onCancel()}>
+          Cancel
+        </QuietButton>
+      </>
+    );
+  } else {
+    if (view === "company") lead = companyHost;
+    else if (pinned && where) lead = `${where}, pinned by FUSED_RENDER_WORKBENCH_ENV`;
+    body = (
+      <>
+        <PrimaryButton
+          // Disabled only until the first read says who is signed in.
+          disabled={!signIn.status || signIn.busy}
+          onClick={() => void signIn.onLogin()}
+        >
+          Sign in
+          <ExternalLink data-icon="inline-end" />
+        </PrimaryButton>
+        {(switchLink || settingsLink) && (
+          <Links>
+            {settingsLink}
+            {switchLink}
+          </Links>
+        )}
+      </>
+    );
+  }
+
   return (
-    <StepFrame
-      title="Sign in to Fused"
-      lead="Your canvases live in your Fused account. Sign in once and they show up here, ready to open."
-      video="canvases"
-    >
-
-      {(error || loadError) && <ErrorBanner>{error || loadError}</ErrorBanner>}
-
-      {status && !status.cli_found ? (
-        <p className="rounded-xl border border-border bg-card px-5 py-4 text-sm leading-relaxed text-muted-foreground">
-          This install is missing the Fused command line, which is what signs you in. Install it with{" "}
-          <code>pip install &quot;fused-render[fused]&quot;</code> or set <code>FUSED_RENDER_FUSED_BIN</code>, then
-          come back to this step.
-        </p>
-      ) : (
-        <>
-          <div className="rounded-xl border border-border bg-card p-5">
-            <AccountBlock signIn={main} where={mainWhere} />
-          </div>
-
-          <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-3">
-            {UNLOCKS.map((u) => (
-              <li key={u.title} className="flex flex-col gap-2 rounded-xl border border-border p-4">
-                <span className="grid size-8 place-items-center rounded-md bg-muted text-muted-foreground">{u.icon}</span>
-                <div className="text-sm font-medium">{u.title}</div>
-                <div className="text-xs leading-relaxed text-muted-foreground">{u.body}</div>
-              </li>
-            ))}
-          </ul>
-
-          {status && !pinned && (
-            <div className="rounded-xl border border-border">
-              <button
-                type="button"
-                aria-expanded={showCompany}
-                onClick={() => setOpenCompany(!showCompany)}
-                className="flex w-full cursor-pointer appearance-none items-center justify-between gap-4 rounded-xl border-0 bg-transparent px-5 py-3 text-left text-sm text-foreground [font-family:inherit] outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <span>
-                  <span className="font-medium">My company runs its own Fused</span>
-                  <span className="text-muted-foreground">
-                    {" "}
-                    {companySigned
-                      ? `· signed in at ${companyHost}`
-                      : configured
-                        ? `· set up for ${companyHost}`
-                        : "· most people can skip this"}
-                  </span>
-                </span>
-                <ChevronDown
-                  className={cn("size-4 shrink-0 text-muted-foreground transition-transform", showCompany && "rotate-180")}
-                />
-              </button>
-              {showCompany && (
-                <div className="flex flex-col gap-4 border-t border-border px-5 py-4">
-                  <div className="flex flex-wrap items-center justify-between gap-4">
-                    <div className="min-w-0 flex-1 text-sm">
-                      {configured ? (
-                        <>
-                          <div className="font-medium">Connected to {companyHost}</div>
-                          <div className="text-muted-foreground">
-                            Canvases from your company&rsquo;s Fused are opened from that address.
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <div className="font-medium">First, tell the app where it is</div>
-                          <div className="text-muted-foreground">
-                            Some companies run Fused on their own servers. Whoever looks after it can give you its
-                            settings; paste them in and the sign-in appears below.
-                          </div>
-                        </>
-                      )}
-                    </div>
-                    <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
-                      {configured ? "Edit settings" : "Add settings"}
-                    </Button>
-                  </div>
-                  {configured && (
-                    <AccountBlock signIn={company} where={`Your company's Fused, at ${companyHost}`} compact />
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-        </>
-      )}
+    <StepFrame title={title} lead={lead} video="canvases" keys={keys} onEnter={onEnter} onEscape={onEscape}>
+      {body}
+      {problem && <Problem>{problem}</Problem>}
 
       {editing && (
         <FusedSettingsModal
@@ -366,7 +289,6 @@ export function SignInStep() {
           onSaved={() => void onConfigSaved()}
         />
       )}
-      <ContinueButton quiet={ownWork} />
     </StepFrame>
   );
 }

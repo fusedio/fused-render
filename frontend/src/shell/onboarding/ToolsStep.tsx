@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 // Tools, local track only. ONE CHECKLIST for the two things the app needs
 // installed besides an agent — git and Google Chrome — where there used to be
 // a step each. Claude Code was this checklist's first group until the Agent
@@ -7,9 +7,11 @@ import { useEffect, useState, type ReactNode } from "react";
 // them on every read, Home/Apps cards reading them one by one), one STEP:
 // `?step=` takes either id as an alias.
 //
-// Rows, each done (struck through, green check), open (amber dot, its button
-// attached) or unknown (muted dash — never a gate; flow's wizard blocked Next
-// on an unknown and had a state with no way through):
+// A row per tool this machine has, its state a glyph (frame.tsx): a Tick when
+// the server found it, an empty ring when it did not — with a small Install
+// button in the row — and an empty ring with no button while the server has
+// not answered yet (never a gate; flow's wizard blocked Next on an unknown and
+// had a state with no way through).
 //
 //   Git          macOS only, Render only. Every Mac ships /usr/bin/git, but
 //                without the developer tools it is an xcode-select SHIM that
@@ -19,7 +21,7 @@ import { useEffect, useState, type ReactNode } from "react";
 //                Install = POST git/install = `xcode-select --install`, which
 //                opens Apple's Software Update dialog and returns at once;
 //                the download happens outside this window. `brew install git`
-//                is shown to copy, never run.
+//                is offered to copy, never run.
 //   Chrome       Bots drive a real Chrome over CDP
 //                (bots/browser.py); the server walks the bots' own candidate
 //                list on every read (Chromium / Edge / Brave count). macOS
@@ -30,17 +32,10 @@ import { useEffect, useState, type ReactNode } from "react";
 // them, fresh on arrival and whenever the window comes back from an installer
 // (focus — visibilitychange alone does not fire when a native window merely
 // regains focus).
-import { toolsLead } from "./tools-lead";
-import { Check, Circle, Copy, Download, Minus, RefreshCw } from "lucide-react";
-
 import { installGit, type ClaudeHealth, type GitInstallResult } from "@platform/lib/api";
-import { displayName } from "@platform/lib/flavor";
-import { Button } from "@platform/shadcn/ui/button";
 
-import { ContinueButton, StepFrame } from "./frame";
+import { ContinueButton, PrimaryButton, Row, Rows, StepFrame, TextLink, Tick, Todo } from "./frame";
 import { refreshProgress, type Stages } from "./progress";
-
-type RowState = "done" | "open" | "unknown";
 
 // Preferences' agent rows (settings/ai.tsx) read this; it was the Claude
 // group's signed-in line here. WHO is signed in, when the CLI said: "as
@@ -64,100 +59,6 @@ const BREW_COMMAND = "brew install git";
 // browser (mac_window.py), a browser tab opens a new tab.
 const CHROME_URL = "https://www.google.com/chrome/";
 
-/** "/Library/Developer/CommandLineTools/usr/bin/git" → "Command Line Tools",
- *  "/Applications/Xcode.app/…" → "Xcode", "/opt/homebrew/bin/git" → "Homebrew";
- *  anything else is shown as its path. */
-function gitSource(path: string): string {
-  if (path.includes("/CommandLineTools/")) return "Command Line Tools";
-  if (path.includes("Xcode.app")) return "Xcode";
-  if (path.startsWith("/opt/homebrew/") || path.startsWith("/usr/local/")) return "Homebrew";
-  if (path.startsWith("/opt/local/")) return "MacPorts";
-  return path;
-}
-
-/** "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" → "Google
- *  Chrome", "/usr/bin/google-chrome" → "google-chrome": the app, not its binary. */
-function chromeApp(path: string): string {
-  const m = path.match(/([^/]+)\.app\//);
-  return m ? m[1] : path.split("/").pop() || path;
-}
-
-function StateIcon({ state, optional }: { state: RowState; optional?: boolean }) {
-  if (state === "done")
-    return (
-      <span className="grid size-6 shrink-0 place-items-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-        <Check className="size-3.5" strokeWidth={3} />
-      </span>
-    );
-  if (state === "unknown" || optional)
-    return (
-      <span className="grid size-6 shrink-0 place-items-center rounded-full border border-border text-muted-foreground">
-        <Minus className="size-3" />
-      </span>
-    );
-  return (
-    <span className="grid size-6 shrink-0 place-items-center rounded-full border border-amber-500/50 text-amber-600 dark:text-amber-400">
-      <Circle className="size-2.5 fill-current" />
-    </span>
-  );
-}
-
-// One row of the checklist: icon, label (struck when done), hint, and the
-// row's own controls underneath when it is open.
-export function Row({
-  state,
-  label,
-  hint,
-  optional,
-  children,
-}: {
-  state: RowState;
-  label: string;
-  hint: string;
-  optional?: boolean;
-  children?: ReactNode;
-}) {
-  return (
-    <li className="flex flex-col gap-2 border-t border-border px-4 py-3">
-      <div className="flex items-start gap-3">
-        <StateIcon state={state} optional={optional && state !== "done"} />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 text-sm font-medium">
-            <span className={state === "done" ? "text-muted-foreground line-through" : undefined}>{label}</span>
-            {optional && (
-              <span className="rounded-full border border-border px-1.5 py-px text-[11px] font-normal text-muted-foreground">
-                optional
-              </span>
-            )}
-          </div>
-          <div className="text-xs text-muted-foreground">
-            {state === "unknown" ? "Couldn't check — carry on, it will not block you." : hint}
-          </div>
-        </div>
-      </div>
-      {children && <div className="ml-9">{children}</div>}
-    </li>
-  );
-}
-
-// A small uppercase label between groups of rows: "Git", "Chrome" — where a
-// group says what it is for. Rows draw their own
-// top border (not `divide-y` on the list) so a label sits flush over its
-// first row with no hairline between; the label's own top border parts it
-// from the group above, except the first.
-function Group({ label, optional }: { label: string; optional?: boolean }) {
-  return (
-    <li className="flex items-center gap-2 border-t border-border px-4 pt-3 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase first:border-t-0 [&+li]:border-t-0">
-      {label}
-      {optional && (
-        <span className="rounded-full border border-border px-1.5 py-px text-[10px] font-normal normal-case tracking-normal">
-          optional
-        </span>
-      )}
-    </li>
-  );
-}
-
 // `stages` carries the server-observed git and chrome records. `showGit` is
 // the wizard's call (macOS, Render) — off a Mac the row is simply not there,
 // and the server counts the stage `n/a`.
@@ -165,8 +66,6 @@ export function ToolsStep({ stages, showGit }: { stages: Stages | undefined; sho
   // ---- Git ----------------------------------------------------------------
   const git = stages?.git;
   const gitFound = git?.status === "complete";
-  const gitPath = typeof git?.meta?.path === "string" ? (git.meta.path as string) : null;
-  const gitVersion = typeof git?.meta?.version === "string" ? (git.meta.version as string) : null;
   const [installing, setInstalling] = useState(false);
   const [gitResult, setGitResult] = useState<GitInstallResult | null>(null);
   const installGitTools = () => {
@@ -198,20 +97,22 @@ export function ToolsStep({ stages, showGit }: { stages: Stages | undefined; sho
   // ---- Chrome -------------------------------------------------------------
   const chrome = stages?.chrome;
   const chromeFound = chrome?.status === "complete";
-  const chromePath = typeof chrome?.meta?.path === "string" ? (chrome.meta.path as string) : null;
-  // Chrome owns the yellow button while missing. (`n/a` was Render with bots
-  // off; the flag is gone, the server never writes it now, the guard stays
-  // cheap.)
-  // Windows runs no bots, so the server answers `n/a` and the group has nothing
+  // Windows runs no bots, so the server answers `n/a` and the row has nothing
   // to say; any other answer (or none yet) keeps it.
   const chromeApplies = chrome?.status !== "n/a";
-  const chromeNeeded = chrome?.status === "pending";
 
   // ---- The step -----------------------------------------------------------
+  // A row is OPEN (ring + Install) only once the server has answered that the
+  // tool is missing; before that there is no record and no button to offer.
+  const gitOpen = showGit && !!git && !gitFound;
+  const chromeOpen = chromeApplies && !!chrome && !chromeFound;
   // While a row still has a button of its own to press, Continue is not the
   // lime one.
-  const gitWork = showGit && !gitFound;
-  const chromeWork = chromeApplies && chromeNeeded && !chromeFound;
+  const work = gitOpen || chromeOpen;
+  const rowCount = (showGit ? 1 : 0) + (chromeApplies ? 1 : 0);
+  // Zero rows is Windows (no Git row, Chrome `n/a`): the step has nothing to
+  // ask there and only Continue is left.
+  const title = rowCount === 2 ? "Two more tools" : rowCount === 1 ? "One more tool" : "Nothing to install";
 
   // Fresh on arrival, and again whenever the window comes back from an
   // installer (Apple's, Chrome's) or the browser the download link opened.
@@ -221,117 +122,63 @@ export function ToolsStep({ stages, showGit }: { stages: Stages | undefined; sho
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, []);
-  const [checking, setChecking] = useState(false);
-  const checkAll = () => {
-    setChecking(true);
-    refreshProgress().finally(() => setChecking(false));
-  };
-  const working = checking;
 
-  // The status line names only the rows this machine HAS and the server has
-  // ANSWERED for (bugbot: "Git and Chrome are in place" before the chrome
-  // record arrived was a false all-clear).
-  const otherRows = [showGit && gitFound ? "Git" : null, chromeApplies && chromeFound ? "Chrome" : null].filter(Boolean);
-  const othersPending = (showGit && !git) || (chromeApplies && !chrome);
-  const status =
-    gitWork || chromeWork
-      ? "Something still needs installing — the open rows have buttons."
-      : !othersPending && otherRows.length > 0
-        ? "Everything is in place."
-        : "Nothing here will block you — carry on.";
-  const lead = toolsLead({ showGit, chromeApplies, appName: displayName() });
+  // `installGit`'s own sentence ("Apple's installer is open", or why it could
+  // not be): the one line this screen has to say, under the rows, wrapping
+  // (a row's caption truncates).
+  const gitNote = gitOpen && gitResult ? gitResult.message : null;
 
   return (
-    <StepFrame title="Install the tools" lead={lead} video="community">
-
-      <div className="flex items-center justify-between">
-        <p className="text-sm text-muted-foreground" role="status">
-          {status}
-        </p>
-        <Button variant="outline" size="sm" onClick={checkAll} disabled={working}>
-          <RefreshCw data-icon="inline-start" className={working ? "animate-spin" : undefined} />
-          {working ? "Checking…" : "Check again"}
-        </Button>
-      </div>
-
-      <ol className="m-0 flex list-none flex-col rounded-xl border border-border bg-card p-0">
-        {showGit && (
-          <>
-            <Group label="Git" />
+    <StepFrame title={title} video="community">
+      {rowCount > 0 && (
+        <Rows role="group" label="Tools">
+          {showGit && (
             <Row
-              state={gitFound ? "done" : git ? "open" : "unknown"}
-              label="Git installed"
-              hint={
-                gitFound
-                  ? gitPath
-                    ? `Found git${gitVersion ? ` ${gitVersion}` : ""} from ${gitSource(gitPath)}.`
-                    : "Already installed."
-                  : "Showcase apps arrive by git clone, and Claude Code keeps its working copies with git. macOS does not ship a working one until Apple's Command Line Tools are installed."
+              selected={gitOpen}
+              lead={gitFound ? <Tick label="Installed" /> : <Todo label="Not installed" />}
+              name="Git"
+              sub="for Community apps"
+              end={
+                gitOpen && (
+                  <PrimaryButton size="sm" onClick={installGitTools} disabled={installing}>
+                    Install
+                  </PrimaryButton>
+                )
               }
-            >
-              {!gitFound && git && (
-                <div className="flex flex-col gap-2">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <Button variant="accent" size="sm" onClick={installGitTools} disabled={installing}>
-                      <Download data-icon="inline-start" />
-                      {installing ? "Opening installer…" : "Install Command Line Tools"}
-                    </Button>
-                    <span className="text-xs text-muted-foreground" role="status">
-                      {gitResult
-                        ? gitResult.message
-                        : "macOS opens its dialog; choose Install there. The check runs again when you come back."}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                    <span>Have Homebrew? This works too:</span>
-                    <code className="rounded-md border border-border bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground">
-                      {BREW_COMMAND}
-                    </code>
-                    <Button variant="ghost" size="sm" onClick={copyBrew} aria-label="Copy the Homebrew command">
-                      {copied ? <Check data-icon="inline-start" /> : <Copy data-icon="inline-start" />}
-                      {copied ? "Copied" : "Copy"}
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </Row>
-          </>
-        )}
-
-        {chromeApplies && (
-          <>
-        <Group label="Chrome" />
-        <Row
-          state={chromeFound ? "done" : chrome ? "open" : "unknown"}
-          label="Google Chrome installed"
-          hint={
-            chromeFound
-              ? chromePath
-                ? `Found ${chromeApp(chromePath)}.`
-                : "Already installed."
-              : "Bots drive a real Chrome window of their own, with its own profile. Only needed if you turn bots on; Chromium, Edge and Brave are found too."
-          }
-        >
-          {!chromeFound && chrome && (
-            <div className="flex flex-wrap items-center gap-3">
-              <Button
-                variant={chromeNeeded ? "accent" : "outline"}
-                size="sm"
-                render={<a href={CHROME_URL} target="_blank" rel="noreferrer" />}
-              >
-                <Download data-icon="inline-start" />
-                Download Chrome
-              </Button>
-              <span className="text-xs text-muted-foreground" role="status">
-                Install it like any other app. The check runs again when you come back.
-              </span>
-            </div>
+            />
           )}
-        </Row>
-          </>
-        )}
-      </ol>
-      <ContinueButton quiet={gitWork || chromeWork} />
+          {chromeApplies && (
+            <Row
+              selected={chromeOpen && !gitOpen}
+              lead={chromeFound ? <Tick label="Installed" /> : <Todo label="Not installed" />}
+              name="Chrome"
+              sub="for bots"
+              end={
+                chromeOpen && (
+                  <PrimaryButton
+                    size="sm"
+                    nativeButton={false}
+                    render={<a href={CHROME_URL} target="_blank" rel="noreferrer" />}
+                  >
+                    Install
+                  </PrimaryButton>
+                )
+              }
+            />
+          )}
+        </Rows>
+      )}
+      {gitNote && (
+        <p className="m-0 text-[var(--ob-muted)]" role="status">
+          {gitNote}
+        </p>
+      )}
+      <ContinueButton quiet={work} />
+      {/* The Homebrew route for someone who would rather not take Apple's
+          Command Line Tools: one line to copy, never run here. */}
+      {gitOpen && (
+        <TextLink onClick={copyBrew}>{copied ? "Copied" : `Or copy “${BREW_COMMAND}”`}</TextLink>
+      )}
     </StepFrame>
   );
 }

@@ -1,20 +1,34 @@
-// Workbench track, last step — open a first canvas. The track's "First app":
-// the user's OWN canvases, newest first, and one click that clones the pick
+// Workbench track, last step: open a first canvas. The track's "First app":
+// the user's OWN canvases, newest first, and one Open that clones the pick
 // to ~/Fused/canvas, arms its sync and lands in the editor. Like the
 // composer on the local track it is the only step here that writes anything
 // to disk, and the navigation it causes is what completes the wizard
 // (OnboardingWizard's unmount on the last step).
 //
+// Drawn in the wizard's "Quiet + Split" language (frame.tsx), the canvas
+// editor's clip beside it:
+//
+//   * the list: radio rows (thumbnail + name), the newest picked, ↑↓ move
+//     the pick, ONE Open and a "New canvas" link. A filter field only from
+//     FILTER_FROM canvases up. Several signed-in environments get a small
+//     switch above it;
+//   * none in the account: "Start your first canvas" and New canvas;
+//   * opening: a bar and two glyph rows that follow the real sequence
+//     ("Copied to this Mac" = create/clone, "Starting sync" = sync/start),
+//     then the editor. A failure goes back to the list with one plain line;
+//   * nobody signed in (or dead credentials): one line and a way back to
+//     Sign in.
+//
 // It is the Canvases page's own open, in the same order (clone only when
-// there is no clone yet — a re-clone would reset local edits — then
+// there is no clone yet: a re-clone would reset local edits; then
 // sync/start, then the route), on the same endpoints. What it leaves out is
-// everything a catalog has and a first run does not need: previews, search,
-// favourites, delete, rename.
+// everything a catalog has and a first run does not need: favourites,
+// delete, rename, per-canvas facts.
 //
 // THE STAGE (progress.ts `canvas`): complete the moment a canvas is opened
 // from here. The server observes the same from the clone folder, so a canvas
 // opened from the Canvases page finishes the meter too.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import {
   CanvasOwnedError,
@@ -30,16 +44,24 @@ import {
   type WorkbenchEnv,
 } from "@apps/canvases/api";
 import { NewCanvasDialog } from "@apps/canvases/NewCanvasDialog";
-import { timeAgo } from "@platform/lib/format";
 import { contractHome, useHome } from "@platform/lib/home-path";
-import { Input } from "@platform/shadcn/ui/input";
 import { navigateUrl } from "@platform/lib/router";
-import { Button } from "@platform/shadcn/ui/button";
-import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { cn } from "@platform/lib/utils";
 import { useWorkbenchShared } from "@shell/settings/accounts";
 
-import { StepFrame, TextLink, useWizard } from "./frame";
+import {
+  PrimaryButton,
+  ProgressBar,
+  Row,
+  Rows,
+  Spinner,
+  StepFrame,
+  TextLink,
+  Tick,
+  Todo,
+  useWizard,
+  type KeyHint,
+} from "./frame";
 import { reportStage } from "./progress";
 import { listableEnvs } from "./SignInStep";
 
@@ -60,18 +82,27 @@ const when = (c: CanvasEntry) => c.updated_at ?? c.mtime ?? 0;
  *  `canvasDisplayName`, not imported: that file is the whole catalog card). */
 const displayName = (name: string) => name.replace(/_/g, " ");
 
-/** Past this many canvases the list gets a filter box; under it, a box over
- *  five rows is one more thing to read. */
+/** Past this many canvases the list gets a filter field; under it, a field
+ *  over five rows is one more thing to read. */
 const FILTER_FROM = 8;
 
+/** Where an open is. "copy" = create (a new canvas) and clone; "sync" =
+ *  sync/start; "done" = the route is changing. */
+type Phase = "copy" | "sync" | "done";
+const PHASE_PERCENT: Record<Phase, number> = { copy: 30, sync: 70, done: 100 };
+
+/** The esc hint on every screen of this step but the opening one. */
+const ESC_FINISH: KeyHint = { key: "esc", label: "finish without a canvas" };
+
 /** The canvas's preview picture, or its initial on a tile when it has none
- *  (or the picture fails to load) — the Canvases page's own fallback. */
+ *  (or the picture fails to load): the Canvases page's own fallback. A local
+ *  part (frame.tsx has no thumbnail tile). */
 function Thumb({ name, url }: { name: string; url: string | null }) {
   const [ok, setOk] = useState(true);
   return (
     <span
       aria-hidden
-      className="grid h-10 w-14 shrink-0 place-items-center overflow-hidden rounded-md border border-border bg-muted text-sm font-semibold text-muted-foreground uppercase"
+      className="grid h-9 w-[54px] shrink-0 place-items-center overflow-hidden rounded-md bg-[var(--ob-window)] text-[13px] font-semibold text-[var(--ob-faint)] uppercase shadow-[inset_0_0_0_1px_var(--ob-line)]"
     >
       {url && ok ? (
         <img src={url} alt="" className="size-full object-cover" onError={() => setOk(false)} />
@@ -82,10 +113,26 @@ function Thumb({ name, url }: { name: string; url: string | null }) {
   );
 }
 
+/** A failure or a dead end, said in one plain line. */
+function Line({ alert, children }: { alert?: boolean; children: ReactNode }) {
+  return (
+    <p
+      role={alert ? "alert" : undefined}
+      className={cn("m-0 text-[13.5px]", alert ? "text-[var(--destructive)]" : "text-[var(--ob-muted)]")}
+    >
+      {children}
+    </p>
+  );
+}
+
 export function CanvasStep() {
   const { goTo, finish } = useWizard();
-  // Back to the Sign in step — the only fix for "nobody is signed in".
+  // Back to the Sign in step: the only fix for "nobody is signed in".
   const onGoSignIn = () => goTo("signin");
+  // This is the last step, so Enter's default would complete setup and the
+  // wizard's Escape would record a skip. Finishing here without a canvas is
+  // what the old "Finish without a canvas" link did, so Escape does that.
+  const onFinish = () => finish("complete");
   const { status, error: statusError } = useWorkbenchShared();
   const home = useHome();
   // The environments with a sign-in behind them, in order; null = not known
@@ -94,9 +141,14 @@ export function CanvasStep() {
   const [env, setEnv] = useState<WorkbenchEnv | null>(null);
   const [canvases, setCanvases] = useState<CanvasEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [opening, setOpening] = useState<{ name: string; phase: Phase } | null>(null);
+  const openingRef = useRef(false);
   const [creating, setCreating] = useState(false);
   const [filter, setFilter] = useState("");
+  // The picked row by name; null (or a name the filter hides) = the newest
+  // shown. Derived on render, so a filter or an env switch re-picks by itself.
+  const [picked, setPicked] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
   // Signed preview URLs by canvas id, for previews kept in the private
   // bucket (the listing carries only the public ones; signing is a round
   // trip per canvas, so it follows the list instead of holding it up).
@@ -134,6 +186,7 @@ export function CanvasStep() {
   useEffect(() => {
     setCanvases(null);
     setError(null);
+    setPicked(null);
     if (!env) return;
     let alive = true;
     const current = () => alive && envRef.current === env;
@@ -150,7 +203,7 @@ export function CanvasStep() {
         if (e.status === 401) {
           // `logged_in` is the credentials FILE existing; the listing is the
           // first call that needs them to work. Dead credentials are "not
-          // signed in", and the row below says where to fix that.
+          // signed in", and the screen says where to fix that.
           setSignedEnvs((prev) => {
             const rest = (prev ?? []).filter((x) => x !== env);
             setEnv(rest[0] ?? null);
@@ -165,26 +218,33 @@ export function CanvasStep() {
     };
   }, [env]);
 
+  // The open, with its phases on screen. Throws on failure (after dropping
+  // the opening screen): the New canvas dialog shows a throw under its field,
+  // the list's Open catches it into one line.
   const open = async (name: string, make: boolean, cloned: boolean) => {
-    if (!env) return;
-    if (make) await createCanvas(env, name);
-    // Clone only the first time: a pull over an existing clone resets it to
-    // the remote state, and it may hold edits not pushed yet.
-    if (!cloned) await cloneCanvas(env, name);
-    await startSyncForOpen(env, name);
-    reportStage("canvas", "complete", { via: "wizard", env, created: make });
-    navigateUrl(canvasWorkspacePath(env, name));
+    if (!env || openingRef.current) return;
+    openingRef.current = true;
+    setError(null);
+    setOpening({ name, phase: "copy" });
+    try {
+      if (make) await createCanvas(env, name);
+      // Clone only the first time: a pull over an existing clone resets it to
+      // the remote state, and it may hold edits not pushed yet.
+      if (!cloned) await cloneCanvas(env, name);
+      setOpening({ name, phase: "sync" });
+      await startSyncForOpen(env, name);
+      setOpening({ name, phase: "done" });
+      reportStage("canvas", "complete", { via: "wizard", env, created: make });
+      navigateUrl(canvasWorkspacePath(env, name));
+    } catch (e) {
+      openingRef.current = false;
+      setOpening(null);
+      throw e;
+    }
   };
 
-  const onOpen = async (c: CanvasEntry) => {
-    setBusy(c.name);
-    setError(null);
-    try {
-      await open(c.name, false, c.cloned);
-    } catch (e) {
-      setError((e as Error).message);
-      setBusy(null);
-    }
+  const onOpen = (c: CanvasEntry) => {
+    open(c.name, false, c.cloned).catch((e: Error) => setError(e.message));
   };
 
   const sorted = useMemo(() => (canvases ? [...canvases].sort((a, b) => when(b) - when(a)) : null), [canvases]);
@@ -216,123 +276,159 @@ export function CanvasStep() {
         : sorted,
     [sorted, needle],
   );
+  const pick = shown ? (shown.find((c) => c.name === picked) ?? shown[0] ?? null) : null;
   const existingNames = useMemo(() => (canvases ? canvases.map((c) => c.name) : null), [canvases]);
   const canvasesDir = env ? (status?.envs?.[env]?.canvases_dir ?? null) : null;
 
   const signedOut = signedEnvs !== null && signedEnvs.length === 0;
 
-  return (
-    <StepFrame
-      title="Open your first canvas"
-      lead="Pick one to open. It opens in the editor here, with Claude Code beside it, and what you change is saved back to the same canvas."
-      video="canvas"
-      // The last step: the wizard's Enter would be "finish", and finishing
-      // here without opening anything must be a deliberate click.
-      keys={[{ key: "esc", label: "skip" }]}
-      onEnter={null}
-    >
-      {(error || statusError) && <ErrorBanner>{error || statusError}</ErrorBanner>}
+  // ↑↓ and Enter from the filter field. The wizard leaves keys alone while a
+  // field has focus, and moving focus to a row would end the typing.
+  const onFilterKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (!shown || shown.length === 0) return;
+    if (e.key === "Enter" && pick) {
+      e.preventDefault();
+      onOpen(pick);
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const at = pick ? shown.indexOf(pick) : 0;
+      const to = (at + (e.key === "ArrowDown" ? 1 : shown.length - 1)) % shown.length;
+      setPicked(shown[to].name);
+      listRef.current?.querySelectorAll('[role="radio"]')[to]?.scrollIntoView({ block: "nearest" });
+    }
+  };
 
-      {signedEnvs && signedEnvs.length > 1 && (
-        <div className="flex items-center gap-1" role="tablist" aria-label="Environment">
-          {signedEnvs.map((e) => (
-            <Button
-              key={e}
-              role="tab"
-              aria-selected={e === env}
-              variant={e === env ? "secondary" : "ghost"}
-              size="sm"
-              onClick={() => setEnv(e)}
-            >
-              {ENV_NAMES[e].tag}
-            </Button>
-          ))}
-        </div>
-      )}
-
-      {sorted && sorted.length >= FILTER_FROM && (
-        <Input
-          id="onboarding-canvas-filter"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          placeholder={`Find one of your ${sorted.length} canvases`}
-          aria-label="Find a canvas"
-        />
-      )}
-
-      <ol className="m-0 flex max-h-[23rem] list-none flex-col overflow-y-auto rounded-xl border border-border bg-card p-0">
-        {signedOut ? (
-          <li className="flex items-center justify-between gap-4 px-4 py-3">
-            <div>
-              <div className="text-sm font-medium">Sign in to see your canvases</div>
-              <div className="text-xs text-muted-foreground">Nobody is signed in to Fused on this machine yet.</div>
-            </div>
-            <Button variant="accent" size="sm" onClick={onGoSignIn}>
-              Go to Sign in
-            </Button>
-          </li>
-        ) : !env || sorted === null || shown === null ? (
-          !error && <li className="px-4 py-3 text-sm text-muted-foreground">Loading your canvases…</li>
-        ) : sorted.length === 0 ? (
-          <li className="px-4 py-3 text-sm text-muted-foreground">
-            Your account has no canvases yet. Start with an empty one below.
-          </li>
-        ) : shown.length === 0 ? (
-          <li className="px-4 py-3 text-sm text-muted-foreground">No canvas matches &ldquo;{filter.trim()}&rdquo;.</li>
-        ) : (
-          <>
-            {shown.map((c, i) => {
-              const n = c.n_code_udfs ?? c.n_udfs;
-              const ago = timeAgo(when(c));
-              const facts = [n != null ? `${n} UDF${n === 1 ? "" : "s"}` : null, ago ? `edited ${ago}` : null].filter(Boolean);
-              return (
-                <li key={c.name} className="flex items-center justify-between gap-4 border-t border-border px-4 py-3 first:border-t-0">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <Thumb name={c.name} url={c.preview_url ?? (c.id ? previews[c.id] : null) ?? null} />
-                    <div className="min-w-0">
-                      <div className="truncate text-sm font-medium" title={c.name}>
-                        {displayName(c.name)}
-                      </div>
-                      {facts.length > 0 && <div className="text-xs text-muted-foreground">{facts.join(" · ")}</div>}
-                    </div>
-                  </div>
-                  <Button
-                    // The newest canvas is the suggestion — until a filter
-                    // says what the reader is actually after.
-                    variant={i === 0 && !needle ? "accent" : "outline"}
-                    size="sm"
-                    disabled={busy !== null}
-                    onClick={() => void onOpen(c)}
-                  >
-                    {busy === c.name ? "Opening…" : "Open"}
-                  </Button>
-                </li>
-              );
-            })}
-          </>
-        )}
-      </ol>
-
-      {/* Outside the list: under a long listing it would sit below the
-          scroll, and "start from nothing" must not be the hidden option. */}
-      {env && sorted !== null && (
-        <div className={cn("flex items-center justify-between gap-4 rounded-xl border border-border px-4 py-3")}>
-          <div>
-            <div className="text-sm font-medium">Start with an empty canvas</div>
-            <div className="text-xs text-muted-foreground">
-              A new canvas in your account, opened here. Describe what you want and Claude Code builds it.
-            </div>
-          </div>
-          <Button
-            variant={sorted.length === 0 ? "accent" : "outline"}
-            size="sm"
-            disabled={busy !== null}
-            onClick={() => setCreating(true)}
+  // Several signed-in environments: a small switch above the list. Plain
+  // pressed buttons, NOT a radiogroup: the wizard's ↑↓ drive the first
+  // radiogroup on the screen, and that must be the canvas list.
+  const envSwitch =
+    signedEnvs && signedEnvs.length > 1 ? (
+      <div
+        className="inline-flex self-start rounded-lg p-0.5 shadow-[inset_0_0_0_1px_var(--ob-line)]"
+        aria-label="Environment"
+        role="group"
+      >
+        {signedEnvs.map((e) => (
+          <button
+            key={e}
+            type="button"
+            aria-pressed={e === env}
+            onClick={() => setEnv(e)}
+            className={cn(
+              "h-6 cursor-pointer appearance-none rounded-md border-0 bg-transparent px-2.5 text-[12.5px] [font-family:inherit] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--ob-faint)]",
+              e === env ? "bg-[var(--ob-surface)] text-[var(--ob-fg)]" : "text-[var(--ob-muted)] hover:text-[var(--ob-fg)]",
+            )}
           >
-            New canvas
-          </Button>
+            {ENV_NAMES[e].tag}
+          </button>
+        ))}
+      </div>
+    ) : null;
+
+  const problem = error || statusError;
+
+  let title: ReactNode = "Open your first canvas";
+  let keys: readonly KeyHint[] = [ESC_FINISH];
+  let onEnter: (() => void) | null = null;
+  let onEscape: (() => void) | null = onFinish;
+  let body: ReactNode;
+
+  if (opening) {
+    title = `Opening ${displayName(opening.name)}`;
+    keys = [];
+    onEscape = null; // a clone half done is not left by a key
+    const copied = opening.phase !== "copy";
+    const synced = opening.phase === "done";
+    body = (
+      <>
+        <ProgressBar value={PHASE_PERCENT[opening.phase]} label={`Opening ${displayName(opening.name)}`} />
+        <Rows>
+          <Row lead={copied ? <Tick /> : <Spinner size="sm" />} name="Copied to this Mac" selected={!copied} />
+          <Row
+            lead={synced ? <Tick /> : copied ? <Spinner size="sm" /> : <Todo />}
+            name="Starting sync"
+            selected={copied && !synced}
+          />
+        </Rows>
+      </>
+    );
+  } else if (signedOut) {
+    keys = [{ key: "⏎", label: "sign in" }, ESC_FINISH];
+    onEnter = onGoSignIn;
+    body = (
+      <>
+        <Line>Nobody is signed in to Fused on this machine.</Line>
+        <PrimaryButton onClick={onGoSignIn}>Go to Sign in</PrimaryButton>
+      </>
+    );
+  } else if (!env || sorted === null || shown === null) {
+    body = (
+      <>
+        {envSwitch}
+        {!problem && <Spinner label="Loading your canvases" />}
+      </>
+    );
+  } else if (sorted.length === 0) {
+    title = "Start your first canvas";
+    keys = [{ key: "⏎", label: "new canvas" }, ESC_FINISH];
+    onEnter = () => setCreating(true);
+    body = (
+      <>
+        {envSwitch}
+        <PrimaryButton onClick={() => setCreating(true)}>New canvas</PrimaryButton>
+      </>
+    );
+  } else {
+    keys = [{ key: "↑↓", label: "choose" }, { key: "⏎", label: "open" }, ESC_FINISH];
+    onEnter = pick ? () => onOpen(pick) : null;
+    body = (
+      <>
+        {envSwitch}
+        {sorted.length >= FILTER_FROM && (
+          <input
+            id="onboarding-canvas-filter"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            onKeyDown={onFilterKey}
+            placeholder={`Find one of ${sorted.length}`}
+            aria-label="Find a canvas"
+            autoComplete="off"
+            spellCheck={false}
+            className="h-10 w-full rounded-xl border-0 bg-[var(--ob-window)] px-3.5 text-[14px] text-[var(--ob-fg)] [font-family:inherit] shadow-[inset_0_0_0_1px_var(--ob-line)] outline-none placeholder:text-[var(--ob-faint)] focus-visible:shadow-[inset_0_0_0_1px_var(--ob-faint)]"
+          />
+        )}
+        {shown.length === 0 ? (
+          <Line>No canvas matches &ldquo;{filter.trim()}&rdquo;.</Line>
+        ) : (
+          <div ref={listRef} className="contents">
+            <Rows role="radiogroup" label="Your canvases" className="max-h-[19.5rem] overflow-y-auto">
+              {shown.map((c) => (
+                <Row
+                  key={c.name}
+                  role="radio"
+                  selected={c === pick}
+                  onClick={() => setPicked(c.name)}
+                  lead={<Thumb name={c.name} url={c.preview_url ?? (c.id ? previews[c.id] : null) ?? null} />}
+                  name={<span title={c.name}>{displayName(c.name)}</span>}
+                />
+              ))}
+            </Rows>
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <PrimaryButton disabled={!pick} onClick={() => pick && onOpen(pick)}>
+            Open
+          </PrimaryButton>
+          <TextLink onClick={() => setCreating(true)}>New canvas</TextLink>
         </div>
-      )}
+      </>
+    );
+  }
+
+  return (
+    <StepFrame title={title} video="canvas" keys={keys} onEnter={onEnter} onEscape={onEscape}>
+      {body}
+      {problem && !opening && <Line alert>{problem}</Line>}
 
       {creating && env && (
         <NewCanvasDialog
@@ -344,7 +440,6 @@ export function CanvasStep() {
           onClose={() => setCreating(false)}
         />
       )}
-      <TextLink onClick={() => finish("complete")}>Finish without a canvas</TextLink>
     </StepFrame>
   );
 }

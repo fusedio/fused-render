@@ -1,27 +1,27 @@
 import { useEffect, useState, type FormEvent } from "react";
 // The Updates step — an email for the Fused newsletter (new apps, what we
 // ship next). OPTIONAL and NOT A STAGE: it never enters the progress meter
-// (progress.ts counts STAGE_IDS only) and Continue walks past it like any
-// step. Solo frame: there is no product to show beside an email field.
+// (progress.ts counts STAGE_IDS only) and Skip walks past it like any step.
+// Solo frame: there is no product to show beside an email field.
 //
 // The server owns the send (shell/onboarding.py `_forward_newsletter`, where
 // the provider URL plugs in) and the record (`newsletter` in the snapshot),
 // so a reopened wizard says "subscribed" instead of asking twice. The field is
 // prefilled with the global git `user.email` when there is one.
-import { Check, Mail, Sparkles } from "lucide-react";
-
+//
+// Enter in the field submits the FORM (the wizard's own Enter stands aside
+// while focus is in a field); Enter anywhere else is the wizard's continue.
 import { getNewsletter, subscribeNewsletter } from "@platform/lib/api";
-import { displayName } from "@platform/lib/flavor";
-import { Button } from "@platform/shadcn/ui/button";
-import { Input } from "@platform/shadcn/ui/input";
+import { cn } from "@platform/lib/utils";
 
-import { ContinueButton, StepFrame } from "./frame";
+import { ContinueButton, PrimaryButton, StepFrame, TextLink, Tick, useWizard } from "./frame";
 import { setProgress, useOnboardingState } from "./progress";
 
 // Same loose shape the server checks (onboarding.py _EMAIL_RE).
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 export function NewsletterStep() {
+  const { next } = useWizard();
   const subscribed = useOnboardingState()?.newsletter ?? null;
   const done = subscribed?.subscribed_at != null;
 
@@ -46,8 +46,7 @@ export function NewsletterStep() {
   }, []);
 
   const valid = EMAIL_RE.test(email.trim());
-  // One lime button: Subscribe owns it while there is an address to send.
-  const ownWork = valid && !done;
+  const invalid = touched && email !== "" && !valid;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -61,67 +60,55 @@ export function NewsletterStep() {
       .finally(() => setSending(false));
   };
 
-  return (
-    <StepFrame
-      title="Get new apps as we build them"
-      lead={`We keep shipping new ${displayName()} apps and features. Leave your email and we'll send the occasional update — no spam, unsubscribe anytime. This step is optional.`}
-    >
-
-      <div className="flex flex-col gap-4 rounded-xl border border-border bg-card p-5">
-        <div className="flex items-center gap-3">
-          <span className="grid size-8 shrink-0 place-items-center rounded-md bg-muted">
-            {done ? <Check className="size-4 text-emerald-600 dark:text-emerald-400" /> : <Mail className="size-4" />}
-          </span>
-          <div className="min-w-0">
-            <div className="text-sm font-medium">Fused newsletter</div>
-            <div className="text-xs text-muted-foreground">
-              {done ? (
-                <>
-                  Subscribed as <span className="font-medium text-foreground">{subscribed?.email}</span>.
-                </>
-              ) : (
-                "New apps, releases and tips, a few times a month at most."
-              )}
-            </div>
-          </div>
+  if (done) {
+    return (
+      <StepFrame title="Hear when new apps ship">
+        <div className="flex min-w-0 items-center gap-3">
+          <Tick />
+          <span className="truncate">Subscribed as {subscribed?.email}</span>
         </div>
+        <ContinueButton />
+      </StepFrame>
+    );
+  }
 
-        {!done && (
-          <form onSubmit={submit} className="flex flex-col gap-2 sm:flex-row sm:items-start" noValidate>
-            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-              <Input
-                type="email"
-                inputMode="email"
-                autoComplete="email"
-                placeholder="you@example.com"
-                aria-label="Email address"
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  setError(null);
-                }}
-                onBlur={() => setTouched(true)}
-                aria-invalid={(touched && email !== "" && !valid) || !!error || undefined}
-                disabled={sending}
-              />
-              {error ? (
-                <p className="m-0 text-xs text-destructive">{error}</p>
-              ) : touched && email !== "" && !valid ? (
-                <p className="m-0 text-xs text-destructive">That doesn't look like an email address.</p>
-              ) : null}
-            </div>
-            <Button type="submit" variant={valid ? "accent" : "outline"} disabled={!valid || sending}>
-              {sending ? "Subscribing…" : "Subscribe"}
-            </Button>
-          </form>
+  return (
+    <StepFrame title="Hear when new apps ship">
+      <form onSubmit={submit} className="flex flex-col gap-5" noValidate>
+        {/* The mockup's `.field`: a hairline well on a slightly lifted black.
+            A plain <input> rather than the shadcn Input, whose light-theme
+            chrome would fight the wizard's own palette. */}
+        <input
+          type="email"
+          inputMode="email"
+          autoComplete="email"
+          placeholder="you@example.com"
+          aria-label="Email address"
+          value={email}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            setError(null);
+          }}
+          onBlur={() => setTouched(true)}
+          aria-invalid={invalid || !!error || undefined}
+          disabled={sending}
+          className={cn(
+            "h-12 w-full rounded-xl border-0 bg-[var(--ob-panel)] px-4 text-[15px] text-[var(--ob-fg)] shadow-[inset_0_0_0_1px_var(--ob-line)] outline-none [font-family:inherit] placeholder:text-[var(--ob-faint)] focus-visible:shadow-[inset_0_0_0_1px_var(--ob-muted)] disabled:opacity-60",
+            (invalid || error) && "shadow-[inset_0_0_0_1px_var(--destructive)]",
+          )}
+        />
+        {(error || invalid) && (
+          <p className="m-0 -mt-2 text-[var(--destructive)]" role="alert">
+            {error ?? "That doesn't look like an email address."}
+          </p>
         )}
-      </div>
-
-      <p className="m-0 flex items-center gap-2 text-xs text-muted-foreground">
-        <Sparkles className="size-3.5 shrink-0" />
-        {done ? "You're all set. Press Continue." : "Not now? Press Continue to skip — nothing is sent."}
-      </p>
-      <ContinueButton quiet={ownWork} />
+        <div className="flex items-center gap-4">
+          <PrimaryButton type="submit" disabled={!valid || sending}>
+            {sending ? "Subscribing…" : "Subscribe"}
+          </PrimaryButton>
+          <TextLink onClick={next}>Skip</TextLink>
+        </div>
+      </form>
     </StepFrame>
   );
 }
