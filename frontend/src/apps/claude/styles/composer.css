@@ -963,8 +963,8 @@ select.c-pill {
   font-weight: 500;
 }
 /* WITHOUT ITS WORD the chip would read as a stray "● 1" badge, so a narrow row
-   gives it the same face as its neighbours: a pill with a hairline border, the
-   tooltip naming what it counts. It is the last thing to go (`is-noeffort`). */
+   gives it the same face as its neighbours: a pill with a hairline border (its
+   aria-label names what it counts). It is the last thing to go (`is-noeffort`). */
 .c-composer-row.is-side .c-taskschip {
   border: 1px solid var(--c-border);
   padding: 3px 8px;

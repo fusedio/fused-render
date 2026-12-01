@@ -94,10 +94,10 @@ test("the ladder is full -> compact -> tight -> slim -> lean -> bare -> noagent 
   expect(asked).toEqual(["full", "compact", "tight", "slim", "lean", "bare", "noagent"]);
 
   asked.length = 0;
-  // Below even that the row keeps ONE line: the last rung is the verdict and
-  // the pills clip (stylesheet).
+  // Below even that the row keeps ONE line: the last rung is the verdict, is
+  // not re-measured, and the pills clip (stylesheet).
   expect(pickRowFit(200, probe)).toBe("noeffort");
-  expect(asked).toEqual(["full", "compact", "tight", "slim", "lean", "bare", "noagent", "noeffort"]);
+  expect(asked).toEqual(["full", "compact", "tight", "slim", "lean", "bare", "noagent"]);
 });
 
 test("a need exactly equal to the box fits — the browser wraps only past it", () => {
