@@ -1,6 +1,7 @@
 // The left-edge breadcrumb rail's pure logic: which ticks exist, what the hover
 // card says, and which tick is "current" for a scroll position.
 import type { Turn } from "./controller-api";
+import { isInterruptMark } from "./wire";
 
 export interface RailTick {
   /** The user turn's key. */
@@ -38,14 +39,21 @@ function replyText(t: Turn): string {
   return t.text ?? "";
 }
 
+/** A user turn that renders as `.chat-log > .turn.user`. The CLI's interrupt
+ *  marker is a user record too, but Turn.tsx draws it as a `.turn.note`, so it
+ *  is neither a tick nor a boundary of a reply. */
+function isUserBubble(t: Turn): boolean {
+  return t.role === "user" && !isInterruptMark(t.text);
+}
+
 export function railTicks(turns: readonly Turn[]): RailTick[] {
   const out: RailTick[] = [];
   for (let i = 0; i < turns.length; i++) {
     const t = turns[i]!;
-    if (t.role !== "user") continue;
+    if (!isUserBubble(t)) continue;
     let snippet = "";
     let j = i + 1;
-    while (j < turns.length && turns[j]!.role !== "user") j++;
+    while (j < turns.length && !isUserBubble(turns[j]!)) j++;
     for (let k = j - 1; k > i; k--) {
       const s = plainSnippet(replyText(turns[k]!));
       if (s) {
@@ -121,6 +129,6 @@ export function atEnd(scrollHeight: number, scrollTop: number, clientH: number):
 export function railShown(turns: readonly Turn[], historyLoading: boolean): boolean {
   if (historyLoading) return false;
   let users = 0;
-  for (const t of turns) if (t.role === "user" && ++users >= 2) return true;
+  for (const t of turns) if (isUserBubble(t) && ++users >= 2) return true;
   return false;
 }

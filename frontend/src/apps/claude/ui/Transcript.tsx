@@ -1017,6 +1017,12 @@ export const Transcript = memo(function Transcript({
     followTail.current = false;
   }, []));
 
+  // A rail jump asks to be somewhere that is not the tail: same rule as the
+  // fold row, or the next resize snaps the smooth scroll back to the end.
+  const dropFollow = useCallback(() => {
+    followTail.current = false;
+  }, []);
+
   const [jumpState, setJumpState] = useState<JumpState>(NO_JUMP);
   // Where each pill goes, read at the click (a turn index, or the NEW rule).
   const jumpTargets = useRef<{ up: JumpTarget | null; down: JumpTarget | null }>({ up: null, down: null });
@@ -1241,7 +1247,7 @@ export const Transcript = memo(function Transcript({
   return (
     <RunControlsContext.Provider value={runControls}>
     <div className={railShown(state.turns, state.historyLoading) ? "chat-logwrap has-rail" : "chat-logwrap"} ref={port}>
-      {state.historyLoading ? null : <ChatRail turns={state.turns} port={port} />}
+      {state.historyLoading ? null : <ChatRail turns={state.turns} port={port} onJump={dropFollow} />}
       {state.historyLoading || !settled ? null : (
         <JumpButton dir="up" shown={jumpState.up} newCount={jumpState.upN} onJump={onJumpUp} />
       )}

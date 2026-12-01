@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { Turn } from "./controller-api";
-import { atEnd, currentIndex, indexFromPointer, markCount, markIndex, plainSnippet, railHeightPx, railTicks, topPercent, turnVisible } from "./chat-rail";
+import { atEnd, currentIndex, indexFromPointer, markCount, markIndex, plainSnippet, railHeightPx, railShown, railTicks, topPercent, turnVisible } from "./chat-rail";
 
 const u = (key: string, text: string): Turn => ({ role: "user", key, text }) as Turn;
 const a = (key: string, text: string, segments?: unknown[]): Turn =>
@@ -29,6 +29,16 @@ describe("railTicks", () => {
   });
   test("falls back to the turn text when there are no segments", () => {
     expect(railTicks([u("u1", "q"), a("a1", "plain answer")])[0]!.snippet).toBe("plain answer");
+  });
+});
+
+describe("railTicks and interrupt markers", () => {
+  test("an interrupt marker is not a tick and does not cut a reply short", () => {
+    const t = railTicks([u("u1", "q1"), a("a1", "answer"), u("x", "[Request interrupted by user]"), u("u2", "q2")]);
+    expect(t.map((x) => x.key)).toEqual(["u1", "u2"]);
+    expect(t[0]!.snippet).toBe("answer");
+    expect(railShown([u("u1", "q"), u("x", "[Request interrupted by user]")], false)).toBe(false);
+    expect(railShown([u("u1", "q"), u("x", "[Request interrupted by user]"), u("u2", "q2")], false)).toBe(true);
   });
 });
 

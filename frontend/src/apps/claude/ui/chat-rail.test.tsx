@@ -145,4 +145,36 @@ describe("Conversation rail", () => {
     expect(byClass(log([user("u1"), reply("a1")]), "has-rail").length).toBe(0);
     expect(byClass(log([user("u1"), user("u2")], { historyLoading: true }), "has-rail").length).toBe(0);
   });
+  test("forking to fewer turns while a tick is active does not crash", () => {
+    const turns = [user("u1"), reply("a1"), user("u2"), reply("a2"), user("u3")];
+    const r = log(turns);
+    act(() => (strip(r)[0]!.props as Props).onFocus!({}));
+    keyDown(r, "End");
+    expect(cardTitle(r)).toBe("q u3");
+    act(() => r.update(<Transcript state={state({ turns: turns.slice(0, 4) })} actions={actions} />));
+    expect(cardTitle(r)).toBe("q u2");
+  });
+  test("a jump drops the follow-tail before it scrolls", async () => {
+    const { ChatRail } = await import("./ChatRail");
+    const order: string[] = [];
+    const rect = (top: number) => ({ top, bottom: top + 10, left: 0, right: 0, width: 0, height: 10 });
+    const nodes = [0, 100].map((top) => ({ getBoundingClientRect: () => rect(top) }));
+    const port = {
+      current: {
+        scrollTop: 0,
+        clientHeight: 100,
+        scrollHeight: 500,
+        getBoundingClientRect: () => rect(0),
+        querySelectorAll: () => nodes,
+        scrollTo: () => order.push("scroll"),
+        addEventListener() {},
+        removeEventListener() {},
+      },
+    } as never;
+    const r = mount(<ChatRail turns={[user("u1"), user("u2")]} port={port} onJump={() => order.push("drop")} />);
+    act(() => (strip(r)[0]!.props as Props).onFocus!({}));
+    keyDown(r, "ArrowDown");
+    act(() => (strip(r)[0]!.props as Props).onKeyDown!({ key: "Enter", preventDefault() {} }));
+    expect(order).toEqual(["drop", "scroll"]);
+  });
 });

@@ -42,15 +42,18 @@ export interface ChatRailProps {
   turns: readonly Turn[];
   /** The scroll container (`.chat-logwrap`). */
   port: RefObject<HTMLElement | null>;
+  /** Called right before a jump scrolls, so the owner can drop its follow-tail
+   *  (otherwise the next resize snaps the log back to the end). */
+  onJump?: () => void;
 }
 
-export const ChatRail = memo(function ChatRail({ turns, port }: ChatRailProps) {
+export const ChatRail = memo(function ChatRail({ turns, port, onJump }: ChatRailProps) {
   const items = useMemo(() => railTicks(turns), [turns]);
   const n = items.length;
   const [viewportH, setViewportH] = useState(0);
-  const [current, setCurrent] = useState<number | null>(null);
+  const [rawCurrent, setCurrent] = useState<number | null>(null);
   const [end, setEnd] = useState(false);
-  const [active, setActive] = useState<number | null>(null);
+  const [rawActive, setActive] = useState<number | null>(null);
   const [passThrough, setPassThrough] = useState(false);
 
   const railRef = useRef<HTMLDivElement | null>(null);
@@ -138,10 +141,11 @@ export const ChatRail = memo(function ChatRail({ turns, port }: ChatRailProps) {
       const el = port.current;
       const node = i == null || !el ? null : userNodes(el)[i];
       if (!el || !node || typeof el.scrollTo !== "function" || typeof el.getBoundingClientRect !== "function") return;
+      onJump?.();
       const top = node.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - TARGET_OFFSET;
       el.scrollTo({ top: Math.max(0, top), behavior: reducedMotion() ? "auto" : "smooth" });
     },
-    [port],
+    [port, onJump],
   );
 
   const pointerIndex = (y: number): number | null => {
@@ -151,6 +155,9 @@ export const ChatRail = memo(function ChatRail({ turns, port }: ChatRailProps) {
 
   if (n < 2) return null;
 
+  // A fork or edit can shrink the list under a stale index: clamp both.
+  const current = rawCurrent == null ? null : Math.min(rawCurrent, n - 1);
+  const active = rawActive == null ? null : Math.min(rawActive, n - 1);
   const hot = active == null ? null : markOf(active);
   const prev = current != null && current > 0 ? current - 1 : null;
   const next = current != null && !end && current + 1 < n ? current + 1 : null;
