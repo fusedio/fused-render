@@ -105,7 +105,12 @@ export const SegmentView = memo(function SegmentView({
   const hidden = useMemo(() => new Set<number>(plan?.hidden ?? []), [plan]);
   const open = !!plan?.open;
   // One agent = one card: a second segment for the same tool_use id is dropped.
-  const dupes = useMemo(() => duplicateAgentIndexes(segments), [segments]);
+  // A hand-back notice whose card is drawn earlier in the exchange is dropped too.
+  const dupes = useMemo(() => {
+    const out = duplicateAgentIndexes(segments);
+    for (const i of plan?.dropped ?? []) out.add(i);
+    return out;
+  }, [segments, plan?.dropped]);
   const liveFrom = plan?.liveFrom ?? null;
   const nodes: React.ReactNode[] = [];
   const leadAt = inlineLead ? segments.findIndex((s) => s.kind === "text" && segText(s).trim() !== "") : -1;

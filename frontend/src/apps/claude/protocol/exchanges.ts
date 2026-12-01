@@ -65,6 +65,9 @@ export interface TurnPlan {
    *  (`at`) first and the leading cards right after it; "alone" gives the
    *  avatar a line of its own above the card. Null: nothing to arrange. */
   lead: { kind: "swap"; at: number } | { kind: "alone" } | null;
+  /** Agent hand-back notices not drawn: their agent's card is drawn earlier in
+   *  this exchange (see `droppedNoticeIndexes`). Absent / empty: none. */
+  dropped?: readonly number[];
 }
 
 export interface PlanOptions {
@@ -197,7 +200,8 @@ function samePlan(a: TurnPlan, b: TurnPlan): boolean {
     a.summary?.muted !== b.summary?.muted ||
     a.lead?.kind !== b.lead?.kind ||
     (a.lead?.kind === "swap" && b.lead?.kind === "swap" && a.lead.at !== b.lead.at) ||
-    a.hidden.length !== b.hidden.length
+    a.hidden.length !== b.hidden.length ||
+    (a.dropped ?? []).join() !== (b.dropped ?? []).join()
   )
     return false;
   for (let i = 0; i < a.hidden.length; i++) if (a.hidden[i] !== b.hidden[i]) return false;
@@ -208,6 +212,26 @@ function samePlan(a: TurnPlan, b: TurnPlan): boolean {
 }
 
 type Asst = Extract<Turn, { role: "assistant" }>;
+
+/** Per segment list (an exchange's turns, in order): the indexes of agent
+ *  hand-back notices whose subagent card (same tool_use id) is drawn EARLIER in
+ *  the same exchange. That notice would repeat the card; a notice for a card in
+ *  an earlier exchange (a background agent finishing later) is not in `lists`
+ *  and so stays. */
+export function droppedNoticeIndexes(lists: readonly (readonly (Segment | null | undefined)[])[]): number[][] {
+  const carded = new Set<string>();
+  return lists.map((segs) => {
+    const out: number[] = [];
+    segs.forEach((s, i) => {
+      if (!s) return;
+      if (isSubagentSeg(s)) {
+        const id = (s as { id?: unknown }).id;
+        if (typeof id === "string" && id) carded.add(id);
+      } else if (s.kind === "notice" && s.tool_use_id && carded.has(s.tool_use_id)) out.push(i);
+    });
+    return out;
+  });
+}
 
 export function planExchanges(turns: readonly Turn[], opts: PlanOptions): Map<string, TurnPlan> {
   const out = new Map<string, TurnPlan>();
@@ -226,16 +250,19 @@ export function planExchanges(turns: readonly Turn[], opts: PlanOptions): Map<st
     const host = group[group.length - 1]!;
     const hostSegs = host.segments ?? [];
     const hostAnswer = live ? -1 : hostSegs.length ? answerStart(hostSegs) : host.text.trim() ? 0 : -1;
+    const droppedBy = droppedNoticeIndexes(group.map((t) => t.segments ?? []));
+    const droppedOf = new Map<string, number[]>(group.map((t, k) => [t.key, droppedBy[k]!]));
     const hiddenOf = new Map<string, { idx: number[]; flat: boolean }>();
     let count = 0;
     for (const t of group) {
       const idx: number[] = [];
+      const drop = droppedOf.get(t.key)!;
       let flat = false;
       if (!live) {
         const segs = t.segments ?? [];
         if (segs.length) {
           const limit = t === host && hostAnswer >= 0 ? hostAnswer : segs.length;
-          for (let i = 0; i < limit; i++) if (segs[i] && !staysVisible(segs[i])) idx.push(i);
+          for (let i = 0; i < limit; i++) if (segs[i] && !staysVisible(segs[i]) && !drop.includes(i)) idx.push(i);
         } else if (t !== host && t.text.trim()) flat = true;
       }
       count += idx.length + (flat ? 1 : 0);
@@ -250,7 +277,8 @@ export function planExchanges(turns: readonly Turn[], opts: PlanOptions): Map<st
       for (const t of group) {
         const h = hiddenOf.get(t.key)!;
         const segs = t.segments ?? [];
-        const visibleSegs = segs.filter((s, i) => !!s && (open || !h.idx.includes(i))).length;
+        const drop = droppedOf.get(t.key)!;
+        const visibleSegs = segs.filter((s, i) => !!s && !drop.includes(i) && (open || !h.idx.includes(i))).length;
         const flatOn = !segs.length && t.text.trim() !== "" && (open || !h.flat);
         const content = visibleSegs > 0 || flatOn || (live && !!t.streaming);
         if (content) {
@@ -291,8 +319,9 @@ export function planExchanges(turns: readonly Turn[], opts: PlanOptions): Map<st
         liveFrom: live && t.streaming ? liveTailFrom(segs) : null,
         showAvatar: firstWithContent === t.key,
         hollow:
-          firstWithContent !== t.key && (foldedByReader || (!fold && !hasVisible(t, h, open, live))),
+          firstWithContent !== t.key && (foldedByReader || (!fold && !hasVisible(t, h, open, live, droppedOf.get(t.key)!))),
         lead: !fold && firstWithContent === t.key ? leadOf(segs, h.idx, open) : null,
+        ...(droppedOf.get(t.key)!.length ? { dropped: droppedOf.get(t.key)! } : {}),
       };
       const before = opts.prev?.get(t.key);
       out.set(t.key, before && samePlan(before, next) ? before : next);
@@ -371,9 +400,9 @@ function leadOf(
   return sawCard ? { kind: "alone" } : null;
 }
 
-function hasVisible(t: Asst, h: { idx: number[]; flat: boolean }, open: boolean, live: boolean): boolean {
+function hasVisible(t: Asst, h: { idx: number[]; flat: boolean }, open: boolean, live: boolean, drop: readonly number[] = []): boolean {
   const segs = t.segments ?? [];
-  if (segs.length) return segs.some((s, i) => !!s && (open || !h.idx.includes(i)));
+  if (segs.length) return segs.some((s, i) => !!s && !drop.includes(i) && (open || !h.idx.includes(i)));
   if (live && t.streaming) return true;
   return t.text.trim() !== "" && (open || !h.flat);
 }

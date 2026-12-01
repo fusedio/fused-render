@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { Turn } from "./controller-api";
-import { isLiveLastTurn, lastRowRunningTool, liveTailFrom, planExchanges, runningLastToolId, stripTasksFor, type TurnPlan } from "./exchanges";
+import { droppedNoticeIndexes, isLiveLastTurn, lastRowRunningTool, liveTailFrom, planExchanges, runningLastToolId, stripTasksFor, type TurnPlan } from "./exchanges";
 import type { Segment } from "./types";
 
 const text = (t: string): Segment => ({ kind: "text", text: t }) as Segment;
@@ -224,5 +224,30 @@ describe("isLiveLastTurn", () => {
     expect(isLiveLastTurn([{ role: "assistant" }], "idle")).toBe(false);
     expect(isLiveLastTurn([{ role: "user" }], "running")).toBe(false);
     expect(isLiveLastTurn([], "running")).toBe(false);
+  });
+});
+
+describe("duplicate agent hand-back notices", () => {
+  const anotice = (id: string) => ({ kind: "notice", text: "Agent done", status: "", tool_use_id: id }) as unknown as Segment;
+  test("a notice for an agent whose card is drawn earlier in the exchange is dropped", () => {
+    const lists = [[text("go"), agent("g1")], [anotice("g1"), anotice("g2"), notice()]];
+    expect(droppedNoticeIndexes(lists)).toEqual([[], [0]]);
+  });
+  test("a notice BEFORE its card (or with no card) still renders", () => {
+    expect(droppedNoticeIndexes([[anotice("g1"), agent("g1")]])).toEqual([[]]);
+    expect(droppedNoticeIndexes([[anotice("g9")]])).toEqual([[]]);
+  });
+  test("planExchanges: drops within an exchange, keeps a notice whose card is in an earlier exchange", () => {
+    const turns = [
+      user("u1"), reply("a1", [agent("g1"), text("ok")]), reply("a2", [anotice("g1"), text("done")]),
+      user("u2"), reply("a3", [anotice("g1"), text("later")]),
+    ];
+    const m = plan(turns);
+    expect(at(m, "a2").dropped).toEqual([0]);
+    expect(at(m, "a3").dropped ?? []).toEqual([]);
+  });
+  test("a turn holding only a dropped notice is hollow", () => {
+    const turns = [user("u1"), reply("a1", [agent("g1"), text("ok")]), reply("a2", [anotice("g1")])];
+    expect(at(plan(turns), "a2").hollow).toBe(true);
   });
 });
