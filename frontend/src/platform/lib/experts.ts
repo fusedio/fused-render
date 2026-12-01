@@ -13,8 +13,8 @@ export interface Expert {
   folder: string;
   face: Record<string, unknown> | null;
   home: string;
-  /** The agent its sessions run on ("claude" | "copilot"; experts/store.py BACKENDS): the main chat, a
-   *  breakout and the learning run alike. */
+  /** The agent its sessions run on ("claude" | "copilot" | "cursor"; experts/store.py BACKENDS): the main
+   *  chat, a breakout and the learning run alike. */
   backend: string;
   working: boolean;
   /** When it was made (epoch seconds; 0 unknown): its place in the Bots list until it has a chat. */
@@ -30,12 +30,12 @@ export interface Expert {
 }
 
 /** The agents an expert may run on, in fallback order (experts/store.py BACKENDS). */
-export const EXPERT_AGENTS = ["claude", "copilot"] as const;
+export const EXPERT_AGENTS = ["claude", "copilot", "cursor"] as const;
 
 /** The agent an expert set to `backend` runs on (experts/store.py `run_backend`): its own while that is on in
  *  Preferences, else the next expert-capable one that is. The server saves that move (`settle_backend`); this
  *  answers the same for a row read before it. Its own too until the catalog has
- *  loaded (the first-frame rows list Copilot as off) and when neither is on. */
+ *  loaded (the first-frame rows list Copilot and Cursor as off) and when none is on. */
 export function useExpertAgent(backend: string | null | undefined): string {
   const agents = useAgentBackends();
   const own = backend || "claude";

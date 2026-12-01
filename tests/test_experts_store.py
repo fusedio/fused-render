@@ -120,9 +120,9 @@ def test_seed_leaves_a_name_the_user_took(monkeypatch, tmp_path):
     assert len(store.all()) == 2
 
 
-def test_the_agent_is_claude_unless_set_and_only_the_two_the_seams_serve():
+def test_the_agent_is_claude_unless_set_and_only_the_ones_the_seams_serve():
     """`backend` (docs/experts.md §3): the manifest carries it, a manifest from before the field reads as
-    Claude, and only Claude and Copilot are accepted (agent.py folds the launch spec into those two argvs)."""
+    Claude, and only Claude, Copilot and Cursor are accepted (agent.py folds the launch spec into those argvs)."""
     s = make_expert()
     assert s.backend == "claude" and store.get(s.id).backend == "claude"
     store.update(s.id, backend="copilot")
@@ -132,6 +132,7 @@ def test_the_agent_is_claude_unless_set_and_only_the_two_the_seams_serve():
         store.update(s.id, backend="gemini")
     c = store.create("Other", "x", backend="copilot")
     assert c.backend == "copilot"
+    assert store.create("Third", "x", backend="cursor").backend == "cursor"
     m = json.load(open(os.path.join(s.home, "expert.json")))
     del m["backend"]
     json.dump(m, open(os.path.join(s.home, "expert.json"), "w"))

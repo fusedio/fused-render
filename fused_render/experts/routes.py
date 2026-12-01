@@ -361,9 +361,10 @@ def experts_session_tool(spec_id: str, server: str, body: dict = Body(...),
     if refused:
         return refused
     name = str(body.get("name") or "")
-    # A Copilot session's MCP servers carry its run id (`agent._copilot_argv`), and its gated tools (the launch
-    # spec's `ask`: a new canvas, a new task) get their card from the server (`launch.ask_card`). A Claude
-    # session sends no run id: Claude Code's own ask rule raised the card before the call reached here.
+    # A Copilot or Cursor session's MCP servers carry its run id (`agent._copilot_argv`, `_cursor_argv`), and
+    # its gated tools (the launch spec's `ask`: a new canvas, a new task) get their card from the server
+    # (`launch.ask_card`). A Claude session sends no run id: Claude Code's own ask rule raised the card before
+    # the call reached here.
     run_id = str(body.get("run_id") or "")
     if run_id and name in _GATED.get(server, ()) and not launch.ask_card(s, run_id, f"mcp__{server}__{name}", args):
         return {"content": [{"type": "text", "text": launch.DECLINED}], "isError": True}

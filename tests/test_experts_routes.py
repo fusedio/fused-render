@@ -47,6 +47,7 @@ def test_create_list_patch_delete(client, tmp_path):
     assert req(client, "PATCH", f"/api/experts/{sid}", {"pinned": False})[0] == 400
     assert req(client, "PATCH", f"/api/experts/{sid}", {"backend": "gemini"})[0] == 400
     assert req(client, "PATCH", f"/api/experts/{sid}", {"backend": "copilot"})[1]["backend"] == "copilot"
+    assert req(client, "PATCH", f"/api/experts/{sid}", {"backend": "cursor"})[1]["backend"] == "cursor"
     assert req(client, "PATCH", f"/api/experts/{sid}", {"backend": "claude"})[1]["backend"] == "claude"
     assert req(client, "POST", f"/api/experts/{sid}/pin", {"pinned": False}) == (200, {"ok": True})
     st, out = req(client, "PATCH", f"/api/experts/{sid}", {"about": "Canvases", "face": {"shape": "circle"}})

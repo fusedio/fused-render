@@ -36,7 +36,7 @@ BOT_ID = sys.argv[2] if len(sys.argv) > 2 else ""
 TOKEN = sys.argv[3] if len(sys.argv) > 3 else ""
 BASE = sys.argv[4] if len(sys.argv) > 4 else "api/bots/" + urllib.parse.quote(BOT_ID, safe="")
 SERVER_NAME = sys.argv[5] if len(sys.argv) > 5 else "bot"
-# The run this session is (agent.py stamps it into the server's env for a Copilot expert session, where the
+# The run this session is (agent.py stamps it into the server's env for a Copilot or Cursor expert session, where the
 # server raises the gated tools' card itself: experts/launch.py `ask_card`); "" everywhere else.
 RUN_ID = os.environ.get("FUSED_RENDER_RUN_ID", "")
 
