@@ -8,7 +8,7 @@
 // walk over three awaits, and only a real mount/unmount can cross it.
 import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { act, create } from "react-test-renderer";
 
 const { ClaudeChat, annotationsForTests } = await import("./ClaudeChat");
@@ -18,6 +18,12 @@ const { createMemoryParamsStore } = await import("./params/store");
 const { resetListingFeedForTests } = await import("@shell/tasksPulse");
 const { troubleReport } = await import("@platform/lib/trouble");
 const { resetClaudeDefaultsForTests } = await import("@platform/lib/claude-defaults");
+// ONE CONTROLLER PER SESSION is module state (`protocol/chat-store`): a
+// session id one test left in its 30 s grace must not hand the next test its
+// controller.
+const { _registry: chatRegistry } = await import("./protocol/chat-store");
+afterEach(() => chatRegistry().disposeAll());
+const runControllerModule = await import("./protocol/run-controller");
 
 /** One `/api/claude/agent` call: the action, plus the fields. */
 interface RunCall {
@@ -28,9 +34,14 @@ interface RunCall {
 const runs: RunCall[] = [];
 let historyReads = 0;
 let historyTurns: unknown[] = [];
+/** The history route answers 500 while set (a restore that fails). */
+let historyFails = false;
 let pollHint: unknown = undefined;
 /** What `start` answers instead of a run id (a refusal, say). */
 let startAnswer: unknown = undefined;
+/** A gate a test can hold the poll behind (so a second mount can attach
+ *  before the run ends). */
+let pollGate: Promise<void> | null = null;
 /** Held back so a test can park the boot inside its detection wait: the
  *  agent's `defaults` read never answers. */
 let holdDetection = false;
@@ -97,6 +108,7 @@ function stubFetch(): void {
     }
     if (url.startsWith("/api/claude-sessions/history")) {
       historyReads++;
+      if (historyFails) return new Response("down", { status: 500 });
       return jsonRes({ turns: historyTurns });
     }
     if (url === "/api/prefs") return jsonRes({});
@@ -111,6 +123,7 @@ function stubFetch(): void {
       }
       if (action === "live_host") return jsonRes({ run_id: "" });
       if (action === "start") return jsonRes(startAnswer === undefined ? { run_id: "r1" } : startAnswer);
+      if (action === "poll" && pollGate) await pollGate;
       if (action === "poll") return jsonRes({ done: true, session_id: "s1", text: "ok", ...(pollHint === undefined ? {} : { worktree_hint: pollHint }) });
       return jsonRes({});
     }
@@ -130,8 +143,10 @@ beforeEach(() => {
   runs.length = 0;
   historyReads = 0;
   historyTurns = [];
+  historyFails = false;
   pollHint = undefined;
   startAnswer = undefined;
+  pollGate = null;
   holdDetection = false;
   holdPaneStat = false;
   holdSessions = false;
@@ -513,6 +528,206 @@ test("a CONTROLLER REBUILD does not re-send a spent ask (QA #1061)", async () =>
   expect(started().length).toBe(1);
   expect(params.get("session_id")).toBe(sessionAfterAsk);
   expect(params.get("session_id")).toBeTruthy();
+});
+
+// ---- one controller per session, shared across mounts (design.md) -----------
+
+/** Every controller the registry builds, with whether it was disposed. */
+function countControllers() {
+  const realCreate = runControllerModule.createChatController;
+  const made: Array<{ disposed: boolean }> = [];
+  const spy = spyOn(runControllerModule, "createChatController").mockImplementation(((
+    ...a: Parameters<typeof realCreate>
+  ) => {
+    const c = realCreate(...a);
+    const rec = { disposed: false };
+    made.push(rec);
+    const dispose = c.dispose.bind(c);
+    c.dispose = () => {
+      rec.disposed = true;
+      dispose();
+    };
+    return c;
+  }) as typeof realCreate);
+  return { made, restore: () => spy.mockRestore() };
+}
+
+test("two mounts on one session share ONE controller, and the second does not reload it", async () => {
+  const ctl = countControllers();
+  try {
+    historyTurns = [{ role: "user", text: "hello there" }];
+    const a = await mountChat({ initialSessionId: "s-shared" });
+    await settle(20);
+    expect(historyReads).toBe(1);
+    const b = await mountChat({ initialSessionId: "s-shared" });
+    await settle(20);
+    // The popover and the pane: one state machine, one restore.
+    expect(ctl.made).toHaveLength(1);
+    expect(historyReads).toBe(1);
+    expect(b.params.get("session_id")).toBe("s-shared");
+    expect(JSON.stringify(b.r.toJSON())).toContain("hello there");
+    expect(JSON.stringify(a.r.toJSON())).toContain("hello there");
+  } finally {
+    ctl.restore();
+  }
+});
+
+test("unmounting one of two mounts leaves the shared controller running", async () => {
+  const ctl = countControllers();
+  try {
+    const a = await mountChat({ initialSessionId: "s-two" });
+    await mountChat({ initialSessionId: "s-two" });
+    expect(ctl.made).toHaveLength(1);
+    act(() => a.r.unmount());
+    mounted.splice(mounted.indexOf(a.r), 1);
+    await settle(20);
+    expect(ctl.made[0]!.disposed).toBe(false);
+    // …and a third mount on the same session still joins it.
+    await mountChat({ initialSessionId: "s-two" });
+    expect(ctl.made).toHaveLength(1);
+  } finally {
+    ctl.restore();
+  }
+});
+
+test("only a mount the reader has TOUCHED gets the caret back on a re-attach", async () => {
+  // The `?run=` boot's `resumeRun` ends with `focusComposer` (T:17866). The
+  // registry routes it to the front seat, and the seat takes it only once the
+  // reader has pressed or focused inside it: a kept popover seat nobody
+  // touched never steals the caret; one the reader clicked into gets it back.
+  const focusCalls = (touch: boolean) => async () => {
+    let calls = 0;
+    let open!: () => void;
+    pollGate = new Promise<void>((res) => (open = res));
+    const params = createMemoryParamsStore();
+    let r!: ReturnType<typeof create>;
+    await act(async () => {
+      r = create(
+        <ClaudeChat {...baseProps} params={params} initialSessionId={"s-focus-" + touch} initialRunId="r1" />,
+        {
+          createNodeMock: (el) =>
+            el.type === "textarea"
+              ? {
+                  focus: () => void calls++,
+                  value: "",
+                  scrollHeight: 20,
+                  style: {},
+                  addEventListener() {},
+                  removeEventListener() {},
+                  setSelectionRange() {},
+                }
+              : null,
+        },
+      );
+    });
+    mounted.push(r);
+    await settle(20);
+    if (touch) {
+      // The chat's root: its focus and press markers are the one `markFront`.
+      const root = r.root.findAll(
+        (n) => typeof n.props.onPointerDownCapture === "function" && n.props.onPointerDownCapture === n.props.onFocusCapture,
+      )[0]!;
+      act(() => root.props.onPointerDownCapture());
+    }
+    const before = calls;
+    await act(async () => open());
+    await settle(50);
+    pollGate = null;
+    // Gone before the next case: the stub's poll names "s1" for every run, so
+    // a second chat would otherwise join this one (`adoptKey`).
+    act(() => r.unmount());
+    mounted.splice(mounted.indexOf(r), 1);
+    chatRegistry().disposeAll();
+    return calls - before;
+  };
+  const g = globalThis as { getComputedStyle?: unknown };
+  const had = g.getComputedStyle;
+  g.getComputedStyle = () => ({ lineHeight: "20px", paddingTop: "0", paddingBottom: "0", borderTopWidth: "0", borderBottomWidth: "0" });
+  try {
+    expect(await focusCalls(false)()).toBe(0);
+    expect(await focusCalls(true)()).toBeGreaterThan(0);
+  } finally {
+    g.getComputedStyle = had;
+  }
+});
+
+test("a new FILE under the same session is a new controller, and the boot runs again", async () => {
+  const ctl = countControllers();
+  try {
+    const params = createMemoryParamsStore();
+    let r!: ReturnType<typeof create>;
+    await act(async () => {
+      r = create(<ClaudeChat {...baseProps} file="/w/p/a.html" params={params} initialSessionId="s-file" />);
+    });
+    mounted.push(r);
+    await settle(20);
+    expect(ctl.made).toHaveLength(1);
+    expect(historyReads).toBe(1);
+    await act(async () => {
+      r.update(<ClaudeChat {...baseProps} file="/w/p/b.html" params={params} initialSessionId="s-file" />);
+    });
+    await settle(20);
+    expect(ctl.made).toHaveLength(2);
+    expect(historyReads).toBe(2);
+    expect(params.get("session_id")).toBe("s-file");
+    // The old file's chat had no other mount: let go NOW, not after a 30 s
+    // grace in which it would keep polling the same session (Cursor, #2219).
+    expect(ctl.made[0]!.disposed).toBe(true);
+  } finally {
+    ctl.restore();
+  }
+});
+
+test("a second mount's stale ?run= the shared chat already finished is dropped, not re-attached", async () => {
+  // Mount A re-attaches to r1 and the turn ends. The pane opens later with
+  // `run=r1` still in its address bar: the shared chat has shown that run, so
+  // the second mount does not resume it — and takes the spent id OFF its own
+  // store, where it would otherwise read as a live run.
+  // "s1" is the session the stub's poll names, so the chat stays filed under it.
+  await mountChat({ initialSessionId: "s1", initialRunId: "r1" });
+  await settle(20);
+  const polls = runs.filter((c) => c.action === "poll").length;
+  expect(polls).toBeGreaterThan(0);
+  const b = await mountChat({ initialSessionId: "s1", initialRunId: "r1" });
+  await settle(20);
+  expect(runs.filter((c) => c.action === "poll").length).toBe(polls);
+  expect(b.params.get("run")).toBeUndefined();
+  expect(b.params.get("session_id")).toBe("s1");
+});
+
+test("a mount joining a chat whose restore FAILED retries it", async () => {
+  // CodeRabbit, PR #2219: the first window's history read failed, so the
+  // shared chat names the session with nothing in it. A second window on it
+  // must not take that for "already open".
+  const ctl = countControllers();
+  try {
+    historyFails = true;
+    historyTurns = [{ role: "user", text: "came back" }];
+    const a = await mountChat({ initialSessionId: "s-retry" });
+    await settle(20);
+    expect(historyReads).toBe(1);
+    historyFails = false;
+    const b = await mountChat({ initialSessionId: "s-retry" });
+    await settle(20);
+    expect(ctl.made).toHaveLength(1);
+    expect(historyReads).toBe(2);
+    expect(JSON.stringify(b.r.toJSON())).toContain("came back");
+    expect(JSON.stringify(a.r.toJSON())).toContain("came back");
+  } finally {
+    ctl.restore();
+  }
+});
+
+test("an ask opened over a stale session_id starts a NEW conversation", async () => {
+  // CodeRabbit, PR #2219: the mount's store still names an old session; the
+  // ask's private chat must not inherit it through the params mirror.
+  const params = createMemoryParamsStore({ session_id: "s-stale" });
+  await act(async () => {
+    mounted.push(create(<ClaudeChat {...baseProps} params={params} initialAsk="fix it" />));
+  });
+  await settle(50);
+  expect(started()).toHaveLength(1);
+  expect(started()[0]!.params.session_id ?? "").toBe("");
 });
 
 /** The rendered TEXT of every element with exactly this class — flattened off
