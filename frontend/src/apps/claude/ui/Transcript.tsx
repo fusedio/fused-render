@@ -54,7 +54,6 @@ import { stampTitle } from "./stamp";
 import { isAgentTool } from "../protocol/tasks";
 import { useAgent } from "./agent-context";
 import { useBackgroundShortcut } from "./background-shortcut";
-import { BackgroundPill } from "./BackgroundPill";
 import { RunControlsContext, type RunControls } from "./run-controls";
 import { WorkingLine, backgroundable, workingLineHidden } from "./WorkingLine";
 import {
@@ -814,7 +813,7 @@ export const Transcript = memo(function Transcript({
   const canBackground =
     !!state.working && agentInfo.backend === "claude" && backgroundable(state.working, state.status, state.tasks);
   useBackgroundShortcut(log, canBackground, onBackground);
-  // Rows that draw the pill claim it; the line below draws it when none did.
+  // Rows that draw the hint claim it; the working line draws it when none did.
   const [pillClaims, setPillClaims] = useState(0);
   const claimPill = useCallback(() => {
     setPillClaims((n) => n + 1);
@@ -836,6 +835,8 @@ export const Transcript = memo(function Transcript({
   // drawn, and when its newest member is a running tool it already says what is
   // happening, so the bottom line would only repeat it.
   const lastRowRunning = lastRowRunningTool(state.turns, state.status);
+  // No row named the call: the working line carries the hint (and the call).
+  const hintOnLine = !!runControls && pillClaims === 0;
 
   // WHERE each parked card sits INSIDE its turn (#18). Passing a `<CardStack/>`
   // to every turn regardless would defeat `Turn`'s own memo — a fresh child
@@ -1349,13 +1350,8 @@ export const Transcript = memo(function Transcript({
                 pickerMode={pickerMode}
                 actions={actions}
               />
-              {runControls && pillClaims === 0 ? (
-                <div className="bg-pill-line">
-                  <BackgroundPill controls={runControls} claim={false} />
-                </div>
-              ) : null}
-              {state.working && !workingLineHidden(state.working, state.status, lastRowRunning) ? (
-                <WorkingLine working={state.working} status={state.status} onStop={onStop} showStop={showLineStop} tasks={state.tasks} />
+              {state.working && !workingLineHidden(state.working, state.status, lastRowRunning && !hintOnLine) ? (
+                <WorkingLine working={state.working} status={state.status} onStop={onStop} showStop={showLineStop} tasks={state.tasks} bg={hintOnLine ? runControls : null} />
               ) : null}
             </div>
           </>

@@ -304,15 +304,18 @@ describe("a click on the user's message", () => {
   });
 });
 
-describe("the background pill on a backgroundable run", () => {
+describe("the background hint on a backgroundable run", () => {
   const working = { startedAt: 1, tokens: 0, phase: "tooling", retry: null, external: false, activity: { tool: { id: "tu1", name: "Bash", detail: "sleep" } } };
   const tasks = [{ id: "b1", kind: "shell", tool_use_id: "tu1", status: "running", backgrounded: false, usage: null, events: 0 }];
-  test("with no row naming the call, the transcript draws exactly one pill; a live row takes it over", () => {
+  test("with no row naming the call, the transcript draws exactly one hint on the working line; a live row takes it over", () => {
     const base = { status: "running", runId: "r1", working, tasks } as unknown as Partial<ChatState>;
     const r1 = log([user("u1"), reply("a1", [text("Running it.")])], base);
-    expect(byClass(r1, "bg-pill").length).toBe(1);
+    const hints1 = byClass(r1, "bg-hint");
+    expect(hints1.length).toBe(1);
+    expect(byClass(r1, "working").some((w) => JSON.stringify(w).includes("bg-hint"))).toBe(true);
+    expect(JSON.stringify(r1.toJSON())).toContain("Running sleep");
     const running = { kind: "tool", id: "tu1", name: "Bash", input: { command: "sleep" }, status: "running", output: null, images: [] } as unknown as Segment;
     const r2 = log([user("u1"), reply("a1", [running], { streaming: true })], base);
-    expect(byClass(r2, "bg-pill").length).toBe(1);
+    expect(byClass(r2, "bg-hint").length).toBe(1);
   });
 });

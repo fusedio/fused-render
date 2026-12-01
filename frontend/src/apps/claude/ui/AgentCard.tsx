@@ -8,7 +8,7 @@ import { agentCardModel } from "../protocol/agent-card";
 import { spanWords } from "./run-when";
 import { subagentChipModel, taskFor } from "../protocol/tasks";
 import type { ToolSegment } from "../protocol/types";
-import { BackgroundPill } from "./BackgroundPill";
+import { BackgroundHint } from "./BackgroundHint";
 import { useRunControls } from "./run-controls";
 import { useCardOpen } from "./cardPolicy";
 import { useAgentPeek, useTaskIndex } from "./tasksContext";
@@ -60,6 +60,7 @@ export function AgentCard({ seg, cardKey, cwd, body }: AgentCardProps) {
           <span className={"agent-card-detail" + (m.failed ? " is-error" : "")}>{m.detail}</span>
         </span>
         <span className="agent-card-side">
+          {bg ? <BackgroundHint controls={bg} inline /> : null}
           {m.model ? <span className="agent-card-model">{m.model}</span> : null}
           {m.type ? <span className="agent-card-type">{m.type}</span> : null}
           {m.badge ? <span className={"agent-card-status" + (m.failed ? " is-error" : "")}>{m.badge}</span> : null}
@@ -67,7 +68,6 @@ export function AgentCard({ seg, cardKey, cwd, body }: AgentCardProps) {
           <ChevronRight className="size-3.5" aria-hidden="true" />
         </span>
       </button>
-      {bg ? <BackgroundPill controls={bg} className="agent-card-bg" /> : null}
       {open && !canPeek ? <div className="agent-card-body">{body}</div> : null}
     </div>
   );

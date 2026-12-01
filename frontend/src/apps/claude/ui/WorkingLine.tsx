@@ -16,6 +16,8 @@ import { isExpertTool, expertToolLabel } from "../experts/tool-labels";
 import type { Activity, RetryInfo, TaskRecord } from "../protocol/types";
 import { AgentMark } from "@platform/ui/AgentMark";
 import { useAgent } from "./agent-context";
+import { BackgroundHint } from "./BackgroundHint";
+import type { RunControls } from "./run-controls";
 
 /** T:11803 — the model's turn has no useful noun, so it gets a mood. */
 export const VERBS = [
@@ -150,6 +152,9 @@ export interface WorkingLineProps {
   label?: string;
   /** Read-only: no stop button (the subagent peek has no run to control). */
   readOnly?: boolean;
+  /** The backgroundable call no row named: the hint rides this line, which
+   *  then names the call so the hint has an object. */
+  bg?: RunControls | null;
   /** Test seam. */
   now?: () => number;
 }
@@ -189,7 +194,7 @@ export function workingLineHidden(working: Working, status: RunStatus, lastRowRu
   );
 }
 
-export function WorkingLine({ working, status, onStop, showStop = false, tasks, label, readOnly, now = Date.now }: WorkingLineProps) {
+export function WorkingLine({ working, status, onStop, showStop = false, tasks, label, readOnly, bg, now = Date.now }: WorkingLineProps) {
   const agent = useAgent();
   const rootRef = useRef<HTMLDivElement>(null);
   // One mood per line, drawn when it appears rather than per second.
@@ -258,6 +263,10 @@ export function WorkingLine({ working, status, onStop, showStop = false, tasks, 
             ? "Waiting for your approval"
             : activityVerb(stats, thinkVerb.current, quiet, agent.label)) + "…";
 
+  // With the hint on this line, the verb names the call it refers to.
+  const detail = (working.activity?.tool?.detail ?? "").replace(/\s+/g, " ").trim();
+  const shownVerb = bg && detail && !verb.includes(detail) ? "Running " + detail + "\u2026" : verb;
+
   return (
     <div
       className={cn("turn", "working", !stopping && working.phase === "awaiting" && "awaiting")}
@@ -270,7 +279,8 @@ export function WorkingLine({ working, status, onStop, showStop = false, tasks, 
       <span className="row-ico star" aria-hidden="true">
         <AgentMark backend={agent.backend} size={0.9} />
       </span>
-      <span className="row-label verb">{verb}</span>
+      <span className="row-label verb">{shownVerb}</span>
+      {bg ? <BackgroundHint controls={bg} claim={false} /> : null}
       <span className="row-stamp meta">{secs + "s"}</span>
       {stoppable ? (
         <button

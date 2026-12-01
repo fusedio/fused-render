@@ -108,6 +108,11 @@ function key(init: Record<string, unknown>) {
   return () => prevented;
 }
 
+const hostParent = (n: { parent: unknown }): string => {
+  let p = n.parent as { type: unknown; props: { className?: string }; parent: unknown } | null;
+  while (p && typeof p.type !== "string") p = p.parent as typeof p;
+  return String(p?.props.className ?? "");
+};
 const buttons = (r: ReactTestRenderer) => r.root.findAllByType("button");
 
 describe("backgroundable", () => {
@@ -205,16 +210,15 @@ describe("running row background button", () => {
         <LiveTail segs={segs as never} start={0} seq={1} />
       </RunControlsContext.Provider>,
     );
-  const bgBtns = (r: ReactTestRenderer) => buttons(r).filter((b) => String(b.props.className).includes("bg-pill"));
+  const bgBtns = (r: ReactTestRenderer) => buttons(r).filter((b) => String(b.props.className).includes("bg-hint"));
 
   test("shown on the running call's row, calls onBackground, carries the title", () => {
     let n = 0;
     const r = row([seg()], { toolUseId: "toolu_1", title: "Send this command to the background (Ctrl+B)", onBackground: () => n++ });
     const bg = bgBtns(r);
     expect(bg).toHaveLength(1);
-    expect(bg[0].props.className).toContain("bg-pill live-tail-bg");
-    expect(JSON.stringify(r.toJSON())).toContain("background");
-    expect(JSON.stringify(r.toJSON())).toMatch(/\\u2303B|Ctrl\+B/);
+    expect(bg[0].props.className).toContain("bg-hint live-tail-bg");
+    expect(JSON.stringify(r.toJSON())).toMatch(/(\u2303B|Ctrl\+B) to background/);
     expect(bg[0].props.title).toBe("Send this command to the background (Ctrl+B)");
     act(() => bg[0].props.onClick());
     expect(n).toBe(1);
@@ -226,22 +230,24 @@ describe("running row background button", () => {
   });
 });
 
-describe("the background pill is always visible", () => {
+describe("the background hint is always visible", () => {
   const css = readFileSync(join(import.meta.dir, "../styles/transcript.css"), "utf8");
   const ruleOf = (sel: string) => {
     const i = css.indexOf(sel + " {");
     return i < 0 ? "" : css.slice(css.indexOf("{", i) + 1, css.indexOf("}", i));
   };
   test("no rule hides it at rest (no opacity 0, visibility, display none); hover only restyles", () => {
-    for (const sel of [".chat-root .bg-pill", ".chat-root .live-tail > .live-tail-bg", ".chat-root .agent-card-bg", ".chat-root .bg-pill-line"]) {
+    for (const sel of [".chat-root .bg-hint", ".chat-root .live-tail > .live-tail-bg"]) {
       const rule = ruleOf(sel);
       expect(rule).not.toBe("");
       expect(rule).not.toMatch(/opacity:\s*0\s*;|visibility:\s*hidden|display:\s*none/);
     }
     expect(css).not.toMatch(/\.live-tail:hover\s*>\s*\.live-tail-bg/);
-    expect(ruleOf(".chat-root .bg-pill")).toContain("var(--c-faint)");
+    expect(ruleOf(".chat-root .bg-hint")).toContain("var(--c-faint)");
+    expect(css).not.toMatch(/bg-pill|agent-card-bg/);
+    expect(ruleOf(".chat-root .bg-hint")).toMatch(/border:\s*0/);
   });
-  test("a running subagent card with the matching id draws the pill; a finished or other one does not", () => {
+  test("a running subagent card with the matching id draws the hint inside its top-line meta; a finished or other one does not", () => {
     const { AgentCard } = require("./AgentCard");
     const seg = (o: Record<string, unknown> = {}) => ({ kind: "tool", id: "toolu_a", name: "Agent", input: { description: "dig" }, status: "running", output: null, images: [], ...o });
     const card = (sg: unknown, ctl: unknown) =>
@@ -250,17 +256,19 @@ describe("the background pill is always visible", () => {
           <AgentCard seg={sg as never} cardKey="k" body={null} />
         </RunControlsContext.Provider>,
       );
-    const pills = (r: ReactTestRenderer) => buttons(r).filter((b) => String(b.props.className).includes("bg-pill"));
+    const hints = (r: ReactTestRenderer) => r.root.findAll((x) => typeof x.type === "string" && String(x.props.className ?? "").split(" ").includes("bg-hint"));
     let n = 0;
     const ctl = { toolUseId: "toolu_a", title: "t", onBackground: () => n++ };
     const r = card(seg(), ctl);
-    expect(pills(r)).toHaveLength(1);
-    act(() => pills(r)[0].props.onClick());
+    expect(hints(r)).toHaveLength(1);
+    // inside the card's right-hand meta, not a separate line under the card
+    expect(hostParent(hints(r)[0])).toBe("agent-card-side");
+    act(() => hints(r)[0].props.onClick({ stopPropagation() {}, preventDefault() {} }));
     expect(n).toBe(1);
-    expect(pills(card(seg({ status: "ok", output: "x" }), ctl))).toHaveLength(0);
-    expect(pills(card(seg(), { ...ctl, toolUseId: "other" }))).toHaveLength(0);
+    expect(hints(card(seg({ status: "ok", output: "x" }), ctl))).toHaveLength(0);
+    expect(hints(card(seg(), { ...ctl, toolUseId: "other" }))).toHaveLength(0);
   });
-  test("a row that draws the pill claims it, and releases on unmount", () => {
+  test("a row that draws the hint claims it, and releases on unmount", () => {
     let claims = 0;
     const ctl = { toolUseId: "toolu_1", title: "t", onBackground: () => {}, claim: () => (claims++, () => void claims--) };
     const r = mount(
@@ -271,6 +279,27 @@ describe("the background pill is always visible", () => {
     expect(claims).toBe(1);
     act(() => r.unmount());
     expect(claims).toBe(0);
+  });
+});
+
+describe("fallback hint on the working line", () => {
+  const ctl = { toolUseId: "t1", title: "Send this command to the background (Ctrl+B)", onBackground: () => {} };
+  const w = (detail: string) => working({}, { id: "t1", detail });
+  const hintsIn = (r: ReactTestRenderer) => buttons(r).filter((b) => String(b.props.className).includes("bg-hint"));
+  test("one hint inside the .turn.working line, text says to background, no separate line", () => {
+    const r = mount(<WorkingLine working={w("sleep 60")} status="running" tasks={T} bg={ctl as never} />);
+    const h = hintsIn(r);
+    expect(h).toHaveLength(1);
+    expect(JSON.stringify(r.toJSON())).toMatch(/(\u2303B|Ctrl\+B) to background/);
+    expect(hostParent(h[0])).toBe("turn working");
+    expect(JSON.stringify(r.toJSON())).not.toContain("bg-pill-line");
+  });
+  test("the verb names the command detail, single line; absent without bg", () => {
+    const withBg = JSON.stringify(mount(<WorkingLine working={w("sleep 60\n && echo hi")} status="running" tasks={T} bg={ctl as never} />).toJSON());
+    expect(withBg).toContain("Running sleep 60 && echo hi");
+    const without = JSON.stringify(mount(<WorkingLine working={w("sleep 60")} status="running" tasks={T} />).toJSON());
+    expect(without).not.toContain("Running sleep 60");
+    expect(hintsIn(mount(<WorkingLine working={w("sleep 60")} status="running" tasks={T} />))).toHaveLength(0);
   });
 });
 
