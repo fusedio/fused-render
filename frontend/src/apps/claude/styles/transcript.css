@@ -3505,14 +3505,14 @@
 .chat-root .chat-rail-tick {
   display: block;
   position: relative;
-  width: 14px;
-  height: 2px;
+  width: 8px;
+  height: 1.5px;
   padding: 0;
   border: 0;
   border-radius: 2px;
   background: color-mix(in srgb, var(--c-faint) 45%, transparent);
   cursor: pointer;
-  transition: width 0.12s ease, background-color 0.12s ease;
+  transition: width 0.12s ease, height 0.12s ease, background-color 0.12s ease;
 }
 /* A taller, wider hit area than the 2px bar. */
 .chat-root .chat-rail-tick::before {
@@ -3521,8 +3521,18 @@
   inset: -4px -6px;
 }
 .chat-root .chat-rail-tick.is-active {
-  width: 18px;
+  width: 10px;
   background: var(--c-fg);
+}
+/* The ticks swell while the pointer or focus is anywhere in the rail. */
+.chat-root .chat-rail:hover .chat-rail-tick,
+.chat-root .chat-rail:focus-within .chat-rail-tick {
+  width: 14px;
+  height: 2px;
+}
+.chat-root .chat-rail:hover .chat-rail-tick.is-active,
+.chat-root .chat-rail:focus-within .chat-rail-tick.is-active {
+  width: 18px;
 }
 .chat-root .chat-rail-item:hover > .chat-rail-tick:not(.is-active),
 .chat-root .chat-rail-tick:focus-visible:not(.is-active) {

@@ -8530,3 +8530,7 @@ Separately, the gap below a user message goes from 24px to 40px (matching the 40
 ## D1529: The log clears the conversation rail's band (2026-12-01, chat-fold-row-polish)
 
 In a narrow chat the 20px log padding put prose under the rail's ticks (8px + 18px active tick). `.chat-logwrap` gets `has-rail` when the rail draws (shared `railShown` in `protocol/chat-rail.ts`), and `.chat-log` then uses `padding-left: max(20px, calc(40px - max(0px, (100% - 720px) / 2)))`: the text starts 40px from the scrollport edge when narrow (500px: padding 40), and in a wide window the auto margin already supplies the room so the column is unchanged (1200px: padding 20, 720px box centred). box-sizing is border-box globally, so no max-width change.
+
+## D1530: Rail ticks rest small and swell on hover (2026-12-01, chat-fold-row-polish)
+
+Ticks are 8x1.5px (active 10px) at rest and grow to 14x2px (active 18px) while the pointer or focus is inside `.chat-rail`, like T3 Code; transitions are off under reduced motion.
