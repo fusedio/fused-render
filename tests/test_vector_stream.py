@@ -354,3 +354,19 @@ def test_a_remote_zip_lists_its_members_and_a_server_without_ranges_is_downloade
     assert (zipped["layers"], zipped["count"]) == (["six", "tag"], 602)
     assert (whole["count"], whole["file_size"]) == (600, len(bucket.objects["/v/six.geojson"]))
     assert shp["count"] == 3000
+
+
+def test_convert_places_crs_less_layers_as_lon_lat_and_writes_beside_the_source(tmp_path):
+    folder = tmp_path / "proj.v2" / "shapes"
+    out = _run(r"""
+import json, os, sys
+import geopandas as gpd, shapely
+sys.path.insert(0, sys.argv[1])
+import convert_parquet
+os.makedirs(sys.argv[2])
+gpd.GeoDataFrame(geometry=[shapely.Point(500000, 5540000)], crs=32632).to_file(f"{sys.argv[2]}/utm.shp")
+gpd.GeoDataFrame(geometry=[shapely.Point(9, 50)]).to_file(f"{sys.argv[2]}/bare.shp")
+out = convert_parquet.main(sys.argv[2])
+print(json.dumps({"path": out["path"], "x": sorted(gpd.read_parquet(out["path"]).geometry.x.round(-3).tolist())}))
+""", folder)
+    assert out == {"path": f"{folder}.parquet", "x": [500000.0, 500000.0]}
