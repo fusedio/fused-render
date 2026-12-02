@@ -4,7 +4,7 @@ import { timeAgo } from "@platform/lib/format";
 import { useCanvasesFeature } from "@apps/canvases/feature-flag";
 import { canvasWorkspacePath, catalogPath, type CanvasEntry, type WorkbenchEnv } from "@apps/canvases/api";
 import { CanvasGlyph } from "@apps/canvases/glyph";
-import { AppIcon } from "@platform/ui/appstore/AppIcon";
+import { CanvasTile } from "@apps/canvases/tile";
 import { useHomeCanvases } from "../data";
 import { softNavigate } from "../strip";
 import { itemCapacity, type Widget } from "../layout";
@@ -13,15 +13,13 @@ import { EmptyLine, ErrorLine, ItemIcons, ItemList, ListSkeleton, type WidgetIte
 export const CANVASES_SEE_ALL = "/canvases";
 
 /** The canvas's mark: its preview image when it has one; otherwise, in the
- *  icons grid, an initials tile (hue hashed from the id, as the Marketplace
- *  does) so a grid of canvases is not a grid of one glyph. Drawn SOFT — a pale
- *  wash with letters in the hue (home.css `.hw-canvas-tile`), not AppIcon's
- *  gradient, so a canvas never reads as an app beside the Community widget.
- *  A list row keeps the glyph — the name sits right beside it. */
+ *  icons grid, its initials tile (CanvasTile — the sidebar's and the tab
+ *  strip's too, hue hashed from the name) so a grid of canvases is not a grid
+ *  of one glyph. A list row keeps the glyph — the name sits right beside it. */
 function canvasIcon(c: CanvasEntry, tiles: boolean) {
   if (c.preview_url) return <img src={c.preview_url} alt="" className="hw-canvas-thumb" />;
   return tiles ? (
-    <AppIcon name={c.name} seed={c.id ?? c.name} size={48} className="hw-canvas-tile" />
+    <CanvasTile name={c.name} size={48} />
   ) : (
     <CanvasGlyph size={18} />
   );
