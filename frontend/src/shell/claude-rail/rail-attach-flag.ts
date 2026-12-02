@@ -5,7 +5,7 @@
 // `data-rail-attach` (at load from the memo, then on every change) so CSS can
 // key on it.
 //
-// A prefs GET of its own, a generation guard so a publish beats a slower
+// A prefs GET of its own, a departure-order guard so a publish beats a slower
 // in-flight read, `null` meaning "not asked yet" (rendered as off), and the
 // last answer remembered across a reload so nothing jumps after first paint.
 import { useEffect, useState } from "react";
@@ -45,7 +45,12 @@ let reading: Promise<void> | null = null;
 /** A failed read is retried while a reader is mounted. */
 const RETRY_MS = 15_000;
 let retry: ReturnType<typeof setTimeout> | null = null;
-let generation = 0;
+// THE NEWEST ASK WINS, whatever order the answers land in (CodeRabbit, PR
+// #2560): every read takes a number as it departs, and an answer is applied
+// only if no later-departed one has been. A publish is a departure answered
+// at once.
+let departures = 0;
+let applied = 0;
 const listeners = new Set<(v: boolean | null) => void>();
 
 /** The prefs payload's sub-object, read the server's way: only `true` is on. */
@@ -63,10 +68,12 @@ function set(next: boolean) {
 
 function read(): Promise<void> {
   if (reading) return reading;
-  const departed = generation;
+  const mine = ++departures;
   reading = getPrefs()
     .then((p) => {
-      if (generation === departed) set(fromPrefs(p.rail_attach));
+      if (mine < applied) return;
+      applied = mine;
+      set(fromPrefs(p.rail_attach));
     })
     .catch(() => {
       reading = null;
@@ -83,7 +90,7 @@ function read(): Promise<void> {
 
 /** A known-fresh answer (the prefs payload a Settings control's PUT returned). */
 export function publishRailAttach(next: Prefs["rail_attach"]) {
-  generation += 1;
+  applied = ++departures;
   reading = Promise.resolve();
   set(fromPrefs(next));
 }
@@ -97,14 +104,16 @@ onPrefsWrittenElsewhere((p) => {
 // ANOTHER WINDOW FLIPPED THE SWITCH AND THIS ONE CAME BACK (platform/lib
 // prefs-reread): with no BroadcastChannel the write above never arrives, and
 // a window would keep the answer it loaded with. The shared re-read on focus
-// brings the answer here, under the same generation guard; a failed read
+// brings the answer here, under the same departure-order guard; a failed read
 // changes nothing. Followed from the first hook on, not at import: a store
 // that only imports this module must not make a document re-read prefs.
 let following = false;
 function onReread(p: Promise<Prefs>): void {
-  const departed = generation;
+  const mine = ++departures;
   p.then((prefs) => {
-    if (generation === departed) set(fromPrefs(prefs.rail_attach));
+    if (mine < applied) return;
+    applied = mine;
+    set(fromPrefs(prefs.rail_attach));
   }).catch(() => {});
 }
 
@@ -143,7 +152,7 @@ export function resetRailAttachFlagForTests() {
   reading = null;
   if (retry) clearTimeout(retry);
   retry = null;
-  generation += 1;
+  applied = ++departures;
   answer = null;
   mirror(false);
   try {

@@ -68,17 +68,35 @@ function same(a: Measured | null, b: Measured | null): boolean {
 }
 
 /** Where the ring of `ringKey` stands beside `rail`, and the ring marked
- *  `data-attached` meanwhile. Subscribed once per ring (any scroll — the
- *  rail's list scrolls its rings — any resize, and two frames after it
- *  attaches, when the window beside it has painted), and measured again
- *  after every render of the owner; set only when it moved. */
+ *  `data-attached` meanwhile. THE RING IS FOUND AFTER THE COMMIT, never in
+ *  render: a ring that arrives in the same update as its key (the panel's
+ *  first chat) is not in the DOM yet while its owner renders (CodeRabbit,
+ *  PR #2560). Subscribed once per key (any scroll — the rail's list scrolls
+ *  its rings — any resize, and two frames after it attaches, when the window
+ *  beside it has painted), and found and measured again after every render
+ *  of the owner; set only when it moved. */
 function useRingRow(rail: HTMLElement | null, ringKey: string | null, mark: boolean): Measured | null {
   const [m, setM] = useState<Measured | null>(null);
   const was = useRef<Measured | null>(null);
-  const ring = ringIn(rail, ringKey);
+  /** The ring last found, wearing the mark when `mark`. */
+  const ringRef = useRef<HTMLElement | null>(null);
   const measure = useRef<() => void>(() => {});
   measure.current = () => {
-    if (!ring || !rail || !ring.isConnected) return;
+    const ring = ringIn(rail, ringKey);
+    if (ring !== ringRef.current) {
+      if (mark) {
+        ringRef.current?.removeAttribute("data-attached");
+        ring?.setAttribute("data-attached", "");
+      }
+      ringRef.current = ring;
+    }
+    if (!ring || !rail) {
+      if (was.current) {
+        was.current = null;
+        setM(null);
+      }
+      return;
+    }
     const r = ring.getBoundingClientRect();
     const b = rail.getBoundingClientRect();
     const next: Measured = {
@@ -94,14 +112,7 @@ function useRingRow(rail: HTMLElement | null, ringKey: string | null, mark: bool
     setM(next);
   };
   useLayoutEffect(() => {
-    if (!ring || !rail) {
-      if (was.current) {
-        was.current = null;
-        setM(null);
-      }
-      return;
-    }
-    if (mark) ring.setAttribute("data-attached", "");
+    if (!rail || !ringKey) return;
     const run = () => measure.current();
     let raf = requestAnimationFrame(() => {
       raf = requestAnimationFrame(run);
@@ -112,16 +123,23 @@ function useRingRow(rail: HTMLElement | null, ringKey: string | null, mark: bool
     ro?.observe(rail);
     return () => {
       cancelAnimationFrame(raf);
-      if (mark) ring.removeAttribute("data-attached");
       window.removeEventListener("scroll", run, { capture: true });
       window.removeEventListener("resize", run);
       ro?.disconnect();
     };
-  }, [ring, rail, mark]);
-  // The owner re-rendered: the ring may have moved (a re-sort, a card
-  // opening beside it).
+  }, [rail, ringKey]);
+  // The owner re-rendered: the ring may have come, gone or moved (a re-sort,
+  // a card opening beside it).
   useLayoutEffect(() => measure.current());
-  return ring ? m : null;
+  // Unmounted: the mark goes with it.
+  useLayoutEffect(
+    () => () => {
+      if (mark) ringRef.current?.removeAttribute("data-attached");
+      ringRef.current = null;
+    },
+    [mark],
+  );
+  return ringKey ? m : null;
 }
 
 /** THE TAB, in the rail (ClaudeRail draws it first among the rail's

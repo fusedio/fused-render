@@ -1556,17 +1556,39 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
   // `anchorOf` is the list's first — is its tab while that ring's row lies
   // along the card's edge. Read off where the card is drawn, so a card
   // pushed, floated or resized off the rail is a plain card again.
-  const attachRing =
-    attachOn && moveWin === "a" && visible && !move.floating && drawn && viewKey ? (coneOf ?? anchorOf)(viewKey) : null;
-  const ringBox = attachRing?.getBoundingClientRect();
-  const attached =
-    !!ringBox &&
-    !!drawn &&
-    Math.abs(drawn.left + drawn.width - (railLeft.current + 1)) <= 1 &&
-    // (a px of rounding either way: the first ring's tab is level with the
-    // card's top, `attachBox`)
-    ringBox.top - 2 >= drawn.top - 1 &&
-    ringBox.bottom + 2 <= drawn.top + drawn.height + 1;
+  const attachCheck = (): boolean => {
+    const ring =
+      attachOn && moveWin === "a" && visible && !move.floating && drawn && viewKey ? (coneOf ?? anchorOf)(viewKey) : null;
+    const ringBox = ring?.getBoundingClientRect();
+    return (
+      !!ringBox &&
+      !!drawn &&
+      Math.abs(drawn.left + drawn.width - (railLeft.current + 1)) <= 1 &&
+      // (a px of rounding either way: the first ring's tab is level with the
+      // card's top, `attachBox`)
+      ringBox.top - 2 >= drawn.top - 1 &&
+      ringBox.bottom + 2 <= drawn.top + drawn.height + 1
+    );
+  };
+  const attached = attachCheck();
+  // …AND AGAIN WHEN THE LIST SCROLLS (CodeRabbit, PR #2560): a scroll can
+  // carry the ring past the card's edge without moving the card (its anchor
+  // is already clamped to the list's box), so nothing re-renders and the
+  // verdict would go stale. The scroll re-asks, and a changed answer renders.
+  const attachCheckRef = useRef(attachCheck);
+  attachCheckRef.current = attachCheck;
+  const attachedRef = useRef(attached);
+  attachedRef.current = attached;
+  const [, setAttachTick] = useState(0);
+  const attachWatch = attachOn && moveWin === "a" && visible;
+  useEffect(() => {
+    if (!attachWatch) return;
+    const onScroll = () => {
+      if (attachCheckRef.current() !== attachedRef.current) setAttachTick((n) => n + 1);
+    };
+    window.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    return () => window.removeEventListener("scroll", onScroll, { capture: true });
+  }, [attachWatch]);
   const tabKey = attached ? viewKey : null;
   const tabOwner = useRef({});
   useEffect(() => {
