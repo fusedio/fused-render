@@ -10,6 +10,7 @@ import {
   putCanvasesEmbedProxy,
   putCanvasesEnabled,
   putRailExtrasEnabled,
+  putRailAttachEnabled,
   putLeftRailPeekEnabled,
   putWorkspaceTabsEnabled,
   putRailSectionCapEnabled,
@@ -30,6 +31,7 @@ import {
 import { publishContribFlags } from "@platform/lib/contrib-flags";
 import { publishCanvasesEnabled } from "@apps/canvases/feature-flag";
 import { publishRailExtras } from "../claude-rail/rail-extras-flag";
+import { publishRailAttach } from "../claude-rail/rail-attach-flag";
 import { publishLeftRailPeek } from "../left-rail/left-rail-peek-flag";
 import { publishAppSharingEnabled } from "@platform/lib/share-app-flag";
 import { publishLivePreviewsEnabled } from "@platform/lib/live-previews-flag";
@@ -298,6 +300,21 @@ export function RailExtrasControl({ prefs, onChange }: PrefControlProps) {
       checked={on}
       put={putRailExtrasEnabled}
       after={(next) => publishRailExtras(next.rail_extras)}
+      onChange={onChange}
+    />
+  );
+}
+
+// ATTACHED RAIL WINDOWS (owner, 2026-11-30): the open task's ring joins its
+// window.
+export function RailAttachControl({ prefs, onChange }: PrefControlProps) {
+  const on = prefs.rail_attach?.enabled === true;
+  return (
+    <PrefToggleRow
+      id="rail-attach"
+      checked={on}
+      put={putRailAttachEnabled}
+      after={(next) => publishRailAttach(next.rail_attach)}
       onChange={onChange}
     />
   );

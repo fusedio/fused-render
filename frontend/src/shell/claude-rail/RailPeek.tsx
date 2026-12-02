@@ -182,6 +182,7 @@ import {
   clampAnchor,
   favLike,
   placeClear,
+  attachBox,
   pulseFace,
   rowOf,
   starMarkStep,
@@ -213,6 +214,8 @@ import {
 import { magnetBox, usePusher, useWindowBox, windowPos } from "./rail-move-store";
 import { drawnBox, useCardMove, useRailResizing } from "./useCardMove";
 import { useRailExtras } from "./rail-extras-flag";
+import { useRailAttach } from "./rail-attach-flag";
+import { RailAttachSeam, publishCardTab, releaseCardTab } from "./RailAttachTab";
 import { placeColumn } from "./rail-slots-lib";
 
 /** Where a card's dragged size is kept in the ui-layout document: the
@@ -577,6 +580,9 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
   });
   const floatingRef = useRef(false);
   floatingRef.current = move.floating;
+  const attachOn = useRailAttach();
+  const attachRef = useRef(false);
+  attachRef.current = attachOn;
   // The last seat shown, so the fade-out has something to fade — the head
   // AND the chat: both key on `view`, so the transcript stays visible through
   // the fade rather than vanishing under a fading empty frame (Bugbot).
@@ -691,7 +697,12 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
     const at = clampAnchor(anchor.getBoundingClientRect(), scroller ? scroller.getBoundingClientRect() : null);
     // FREE PINS: the two sections' non-pins share the rail's ONE column —
     // above the other, never beside it (rail-slots-lib `placeColumn`).
-    return (freePinsRef.current ? placeColumn : placeClear)(at, rail, row.getBoundingClientRect(), avoid, wishFor(key));
+    const rowBox = row.getBoundingClientRect();
+    const placed = (freePinsRef.current ? placeColumn : placeClear)(at, rail, rowBox, avoid, wishFor(key));
+    // ATTACHED RAIL WINDOWS (rail-peek-lib `attachBox`): window A's docked
+    // card flush on the rail, its top on the ring's tab.
+    if (placed && attachRef.current && moveWin === "a") return attachBox(placed, rail, rowBox) ?? placed;
+    return placed;
   };
   // THE CORNER AND EDGE DRAG (header). `resizing` names the held grip while
   // a drag is on: the card drops its glide transitions and the placement
@@ -1540,8 +1551,55 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
   // the position itself (`move.pos`, pushed and all) is in hand now. The size
   // is the box's. Not while this card's own grip is held: the grip moves it.
   const drawn = freePins && move.floating && !resizing ? drawnBox(box, move.pos) : box;
+  // ATTACHED (rail-peek-lib `attachBox`): window A's docked card stands flush
+  // on the rail, and its own ring — `coneOf`, the ring itself, where
+  // `anchorOf` is the list's first — is its tab while that ring's row lies
+  // along the card's edge. Read off where the card is drawn, so a card
+  // pushed, floated or resized off the rail is a plain card again.
+  const attachCheck = (): boolean => {
+    const ring =
+      attachOn && moveWin === "a" && visible && !move.floating && drawn && viewKey ? (coneOf ?? anchorOf)(viewKey) : null;
+    const ringBox = ring?.getBoundingClientRect();
+    return (
+      !!ringBox &&
+      !!drawn &&
+      Math.abs(drawn.left + drawn.width - (railLeft.current + 1)) <= 1 &&
+      // (a px of rounding either way: the first ring's tab is level with the
+      // card's top, `attachBox`)
+      ringBox.top - 2 >= drawn.top - 1 &&
+      ringBox.bottom + 2 <= drawn.top + drawn.height + 1
+    );
+  };
+  const attached = attachCheck();
+  // …AND AGAIN WHEN THE LIST SCROLLS (CodeRabbit, PR #2560): a scroll can
+  // carry the ring past the card's edge without moving the card (its anchor
+  // is already clamped to the list's box), so nothing re-renders and the
+  // verdict would go stale. The scroll re-asks, and a changed answer renders.
+  const attachCheckRef = useRef(attachCheck);
+  attachCheckRef.current = attachCheck;
+  const attachedRef = useRef(attached);
+  attachedRef.current = attached;
+  const [, setAttachTick] = useState(0);
+  const attachWatch = attachOn && moveWin === "a" && visible;
+  useEffect(() => {
+    if (!attachWatch) return;
+    const onScroll = () => {
+      if (attachCheckRef.current() !== attachedRef.current) setAttachTick((n) => n + 1);
+    };
+    window.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    return () => window.removeEventListener("scroll", onScroll, { capture: true });
+  }, [attachWatch]);
+  const tabKey = attached ? viewKey : null;
+  const tabOwner = useRef({});
+  useEffect(() => {
+    if (moveWin !== "a" || !tabKey) return;
+    const owner = tabOwner.current;
+    publishCardTab(owner, tabKey, railEl);
+    return () => releaseCardTab(owner);
+  }, [tabKey, moveWin, railEl]);
   return createPortal(
     <>
+    <RailAttachSeam rail={railEl} ringKey={attached ? viewKey : null} />
     {bridge && (
       <div
         className={"claude-rail-peek-bridge" + (visible ? " is-on" : "")}
@@ -1560,6 +1618,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
         " favs-on" +
         (resizing ? " is-resizing" : "") +
         (view && !view.pulse.session_id ? " is-plain" : "") +
+        (attached ? " is-attached" : "") +
         move.className
       }
       role="dialog"

@@ -2,6 +2,7 @@
 // stands, when it opens and closes, and what stays mounted.
 import { describe, expect, it } from "bun:test";
 import {
+  attachBox,
   PEEK_CLOSE_MS,
   PEEK_CONE_MS,
   clampAnchor,
@@ -1233,5 +1234,18 @@ describe("pulseFace (Bugbot, PR #2293)", () => {
     });
     // An older server's pulse says nothing: the row stands.
     expect({ ...row, ...pulseFace({}) }).toEqual(row);
+  });
+});
+
+describe("attachBox (attached rail windows)", () => {
+  const rail = { left: 1000, top: 0, width: 48, height: 800 };
+  it("closes the gap: the docked card's right border lies on the rail's left border, its top 2px up", () => {
+    const docked = { left: 1000 - PEEK_GAP - 420, top: 117, width: 420, height: 640 };
+    expect(attachBox(docked, rail, rail)).toEqual({ left: 581, top: 115, width: 420, height: 640 });
+    // No room above in the row: the top stays.
+    expect(attachBox(docked, rail, { ...rail, top: 116 })?.top).toBe(117);
+  });
+  it("leaves a card placed anywhere else (pushed beside another) alone", () => {
+    expect(attachBox({ left: 300, top: 117, width: 420, height: 640 }, rail, rail)).toBeNull();
   });
 });

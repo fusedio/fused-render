@@ -366,6 +366,8 @@ import {
   publishWindowBox,
 } from "./rail-move-store";
 import { railExtrasNow, useRailExtras, useRailExtrasAnswer } from "./rail-extras-flag";
+import { useRailAttach } from "./rail-attach-flag";
+import { RailAttachTab, useCardTab } from "./RailAttachTab";
 import { aPinTask, aPinTasks, pinOf, placeColumn } from "./rail-slots-lib";
 import { focusPin, freeSlot, pinSlot, registerPinFocus, syncSlots, useSlots, type Slot } from "./rail-slots-store";
 import { PIN_A_ID, pinDomId, usePinHasBox } from "./use-pin-box";
@@ -1049,6 +1051,8 @@ export function ClaudeRail({
   // (owner, 2026-11-24), each frozen where it stood; a door's card and the +
   // pin where they are — and a ring's click never swaps what a pin shows.
   const freePins = useRailExtras();
+  const attachOn = useRailAttach();
+  const cardTab = useCardTab();
   const freePinsRef = useRef(freePins);
   freePinsRef.current = freePins;
   /** FREE PINS (many pins, 2026-11-24): every section A pin's word, every
@@ -3569,7 +3573,7 @@ export function ClaudeRail({
   // …AND, BESIDE THE WORKSPACE'S PANEL, THE VIEW IT SHOWS (rail-panel.ts
   // `doorLook`): the Tasks and mode doors (no Bots or Git door stands there).
   const panelLook = (shown: boolean, up: boolean, pinnedUp: boolean) =>
-    doorLook({ driven, shown, card: doorOpen(up, pinnedUp) });
+    doorLook({ driven, shown, card: doorOpen(up, pinnedUp) }) + (driven && shown ? " is-panel" : "");
   const here = typeof location === "undefined" ? "" : location.pathname;
   const tasksHere = here === "/tasks";
   const botsHere = isBotsPath(here);
@@ -4184,6 +4188,10 @@ export function ClaudeRail({
                     // a favourite's foot ring too: the look only, its card and
                     // pin keep their own rules. Driven or not (WS-41).
                     ...(panel && panelShowsTask(panel.shows, t) && !wears.classes.includes("peeked") ? ["peeked"] : []),
+                    // …and while the panel is OPEN its ring wears the open
+                    // look, the edge (owner, 2026-11-30: "an indicator like
+                    // a border on what task I have open").
+                    ...(drive && panelShowsTask(drive.shows, t) ? ["is-panel"] : []),
                   ].join(" ")}
                   aria-label={`${label} — ${words}`}
                   // The list row's own caption (platform/lib/hints): the
@@ -4774,6 +4782,15 @@ export function ClaudeRail({
     return () => withdrawListCards(token);
   }, [listHosted]);
 
+  // ATTACHED RAIL WINDOWS (RailAttachTab; `rail_attach_enabled`): the chat
+  // the OPEN side panel shows has its ring drawn as the panel's tab — unless
+  // window A's card stands ATTACHED on this rail (its ring is the tab then);
+  // a card that floats or stands off the rail leaves the panel its tab.
+  const cardTabHere = attachOn && !!cardTab && cardTab.rail === railRef.current;
+  const panelTabKey =
+    attachOn && drive && !cardTabHere
+      ? ([...baseSeats.map((s) => s.pulse), ...favs.map((s) => s.pulse)].find((t) => panelShowsTask(drive.shows, t))?.key ?? null)
+      : null;
   return (
     <aside
       ref={railRef}
@@ -4795,6 +4812,13 @@ export function ClaudeRail({
         lastPointer.current = null;
       }}
     >
+      {/* ATTACHED RAIL WINDOWS (RailAttachTab): first among the rail's
+          children, so the ring paints over its tab. */}
+      <RailAttachTab
+        rail={railRef.current}
+        ringKey={panelTabKey ?? (cardTabHere && cardTab ? cardTab.key : null)}
+        kind={panelTabKey ? "panel" : "card"}
+      />
       {/* THE RAIL'S INNER EDGE IS A SEAM: pulled left it opens the pane at the
           width the pointer takes it to — the explorer sidebar's reopen edge
           (SideReopenEdge) and the global sidebar's rail, the same gesture on
@@ -4903,7 +4927,7 @@ export function ClaudeRail({
             "sidebar-rail-btn claude-rail-item" +
             // The panel's home is the DRIVEN +'s alone: where clicks keep
             // their cards the + is the New task card's door, never the home's.
-            (driveDoor("home") ? " is-open" : doorOpen(!!card?.pop && card.door === PLUS_DOOR, !!card?.pinned))
+            (driveDoor("home") ? " is-open is-panel" : doorOpen(!!card?.pop && card.door === PLUS_DOOR, !!card?.pinned))
           }
           {...doorHint(plusLabel, (!!card?.pop && card.door === PLUS_DOOR) || plusHovers())}
           aria-label={plusLabel}
