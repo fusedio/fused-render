@@ -76,7 +76,6 @@ import { PlusCardHost } from "@shell/claude-rail/PlusCardHost";
 import { BotsPeek } from "@shell/claude-rail/BotsPeek";
 import { GitPeek } from "@shell/claude-rail/GitPeek";
 import { ModePeek } from "@shell/claude-rail/ModePeek";
-import { useRailAttach } from "@shell/claude-rail/rail-attach-flag";
 import { LeftPeek } from "@shell/left-rail/LeftPeek";
 import { BotCardHostSlots } from "@shell/claude-rail/BotCardHost";
 import { FallbackRail } from "@shell/claude-rail/FallbackRail";
@@ -596,9 +595,6 @@ export default function App({ config }: { config: Config }) {
   // below acts on "the route this document shows" is about a page that lives
   // in a frame, and is gated where it would misfire.
   const wsHost = isWorkspaceHost();
-  // Attached rail windows: mounted once so the flag sets `data-rail-attach`
-  // on <html> after load (shell/claude-rail/rail-attach-flag).
-  useRailAttach();
   // A hop INSIDE the shown tab moves the host's address by a replace, which
   // announces no navigation: this render is what re-reads the terminal's cwd.
   const [, hostPagePath] = useReducer((n: number) => n + 1, 0);
