@@ -354,6 +354,21 @@ def test_a_remote_zip_lists_its_members_and_a_server_without_ranges_is_downloade
     assert (zipped["layers"], zipped["count"]) == (["six", "tag"], 602)
     assert (whole["count"], whole["file_size"]) == (600, len(bucket.objects["/v/six.geojson"]))
     assert (shp["count"], shp["crs"]["epsg"], [s["name"] for s in shp["schema"]]) == (3000, 32632, ["id", "name"])
+    assert _run(r"""
+import json, os, sys, tempfile, urllib.request
+sys.path.insert(0, sys.argv[1])
+import vector_reader as vr
+tempfile.tempdir = sys.argv[2]
+vr._get = lambda *a: (_ for _ in ()).throw(vr.NoRanges("ignored"))
+urllib.request.urlopen = lambda *a, **k: (_ for _ in ()).throw(OSError("down"))
+fds = len(os.listdir("/dev/fd"))
+for _ in range(50):
+    try:
+        vr._ranged("http://x/a.geojson")
+    except OSError:
+        pass
+print(json.dumps([len(os.listdir("/dev/fd")) - fds, os.listdir(f"{sys.argv[2]}/fused-render-vector")]))
+""", tmp_path) == [0, []]
 
 
 def test_convert_places_crs_less_layers_as_lon_lat_and_writes_beside_the_source(tmp_path):
