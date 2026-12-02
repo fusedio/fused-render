@@ -39,8 +39,22 @@ const WRITE_DEADLINE_MS = 1200;
 const READY_DEADLINE_MS = 2000;
 const SETTLE_DEADLINE_MS = 700;
 const WATCHDOG_MS = 6000;
-/** The move's one curve: quick off the mark, a long settle, no overshoot. */
-const EASE = "cubic-bezier(0.2, 0, 0, 1)";
+/** How finely the move's curve is sampled into keyframes. */
+const SAMPLES = 48;
+
+/** The move's one curve, cubic-bezier(0.2, 0, 0, 1): quick off the mark, a
+ *  long settle, no overshoot. Progress at time `x` (0..1). */
+function ease(x: number): number {
+  const X1 = 0.2, Y1 = 0, X2 = 0, Y2 = 1;
+  const at = (t: number, a: number, b: number) => 3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * b + t * t * t;
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 30; i++) {
+    const mid = (lo + hi) / 2;
+    if (at(mid, X1, X2) < x) lo = mid;
+    else hi = mid;
+  }
+  return at((lo + hi) / 2, Y1, Y2);
+}
 
 /** What a finished leave reports: the wizard's exit, false when a leave guard
  *  kept the page. */
@@ -97,14 +111,39 @@ async function run(saved: Promise<unknown>, leave: Leave): Promise<void> {
       const to = homeRect(frame.offsetWidth);
       const dx = to.left - winRect.left - s * (fr.left - winRect.left);
       const dy = to.top - winRect.top - s * (fr.top - winRect.top);
-      const end = `translate(${dx}px, ${dy}px) scale(${s})`;
+      // The window is the clip, and its shape is not the page's (it is the
+      // clips' box): it lands as the whole page on any window by scaling to
+      // the page's height too (sy), while the frame inside is scaled back by
+      // the difference, so the picture itself only ever grows evenly. Both
+      // are transforms — no layout, no repaint — and the two must agree at
+      // every instant, not just at the ends, so the curve is sampled into
+      // keyframes that both play linearly.
+      const sy = frame.offsetHeight / winRect.height;
+      const k = fr.width / frame.offsetWidth;
+      const winFrames: Keyframe[] = [];
+      const frameFrames: Keyframe[] = [];
+      for (let i = 0; i <= SAMPLES; i++) {
+        const e = ease(i / SAMPLES);
+        const u = 1 + (s - 1) * e;
+        const v = 1 + (sy - 1) * e;
+        winFrames.push({ transform: `translate(${dx * e}px, ${dy * e}px) scale(${u}, ${v})` });
+        frameFrames.push({ transform: `scale(${k}, ${(k * u) / v})` });
+      }
+      const end = `translate(${dx}px, ${dy}px) scale(${s}, ${sy})`;
+      const frameEnd = `scale(${k}, ${(k * s) / sy})`;
       // The right half clips to itself and sits under the column: neither,
       // while its window crosses the whole wizard.
       pin(right, { overflow: "visible", zIndex: "5" });
       pin(win, { transformOrigin: "0 0", willChange: "transform" });
+      pin(frame, { willChange: "transform" });
       if (column) pin(column, { willChange: "transform, opacity" });
+      // The window's own dressing (corners, hairline, shadow, the fade at
+      // its foot) goes as it leaves (onboarding.css `data-ob-flying`).
+      root.setAttribute("data-ob-flying", "");
       await frames(1);
-      const flight = h.play(win, [{ transform: "none" }, { transform: end }], { duration: MOVE_MS, easing: EASE, fill: "forwards" });
+      const timing = { duration: MOVE_MS, easing: "linear", fill: "forwards" as const };
+      const flight = h.play(win, winFrames, timing);
+      h.play(frame, frameFrames, timing);
       if (column) {
         h.play(column, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateX(-32px)" }], {
           duration: COLUMN_MS,
@@ -117,6 +156,7 @@ async function run(saved: Promise<unknown>, leave: Leave): Promise<void> {
       // Where the animations left them, as plain styles: the copy below
       // takes styles, not running effects.
       pin(win, { transform: end, willChange: "" });
+      pin(frame, { transform: frameEnd, willChange: "" });
       if (column) pin(column, { opacity: "0", willChange: "" });
     }
 
@@ -151,6 +191,7 @@ async function run(saved: Promise<unknown>, leave: Leave): Promise<void> {
     h.remove();
     if (!left && root.isConnected) {
       root.removeAttribute("inert");
+      root.removeAttribute("data-ob-flying");
       for (const [el, style] of pinned) {
         if (style === null) el.removeAttribute("style");
         else el.setAttribute("style", style);

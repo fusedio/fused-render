@@ -351,6 +351,21 @@
    (G) that grows into the Home page. Every motion is a script animation;
    the copies' own CSS ones are off, so nothing in them replays on insertion
    (the wizard's fade-in, a step's entrance, the preview's fade). */
+/* While the window flies (handoff.ts), what makes it a window goes: its
+   corners, hairline and shadow, and the fade at the preview's foot. */
+.onboarding[data-ob-flying] .ob-window {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.onboarding .ob-home-live::after {
+  transition: opacity 300ms ease-out;
+}
+
+.onboarding[data-ob-flying] .ob-home-live::after {
+  opacity: 0;
+}
+
 .ob-handoff {
   position: fixed;
   inset: 0;
