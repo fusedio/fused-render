@@ -1763,6 +1763,10 @@ export interface Prefs {
   // could register them (null until something tried). OPTIONAL like `chat`:
   // an older server answers without it.
   launcher?: LauncherPrefs;
+  // The in-app search's shortcut (SPEC §57; shell/prefs.py `search_hotkey`):
+  // a `hotkey.py` spec, `cmd+k` by default, where `cmd` is Ctrl off a Mac.
+  // Every platform, unlike `launcher`. OPTIONAL: an older server omits it.
+  search?: { hotkey: string };
   // macOS native windows (fused_render/mac_window.py): the shell in the
   // app's own windows instead of browser tabs. On by default, opt-out.
   // `available` is false off macOS and under `fused-render serve`, where the
@@ -2146,6 +2150,12 @@ export function putWorkbenchEnvsEnabled(envs: ("unstable" | "staging" | "prod" |
  *  canonicalises it and rebinds; a spec with no modifier is a 400. */
 export function putLauncherHotkey(spec: string): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { launcher_hotkey: spec });
+}
+
+/** The in-app search's shortcut (SPEC §57), as a `hotkey.py` spec. The
+ *  server canonicalises it; a spec with no modifier but ⇧ is a 400. */
+export function putSearchHotkey(spec: string): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { search_hotkey: spec });
 }
 
 /** While Preferences records a new shortcut the app unbinds the live launcher

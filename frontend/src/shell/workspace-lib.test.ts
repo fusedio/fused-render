@@ -248,13 +248,16 @@ describe("workspaceKeyAction", () => {
     expect(press("/")).toBe("search");
     expect(press("n")).toBe("needs");
     expect(press("Escape")).toBe("escape");
-    expect(press("k", { metaKey: true })).toBe("search");
+    // ⌘K is the in-app search's (SPEC §57), not the palette's: the palette keeps `/`.
+    expect(press("k", { metaKey: true })).toBeNull();
+    expect(press("k", { ctrlKey: true })).toBeNull();
   });
-  test("typing in a field swallows the letters but not ⌘K", () => {
+  test("typing in a field swallows the letters, `/` and ⌘K alike", () => {
     const typing = { typing: true, paletteOpen: false };
     expect(press("j", {}, typing)).toBeNull();
     expect(press("x", {}, typing)).toBeNull();
-    expect(press("k", { metaKey: true }, typing)).toBe("search");
+    expect(press("/", {}, typing)).toBeNull();
+    expect(press("k", { metaKey: true }, typing)).toBeNull();
   });
   test("while the palette is open the view's keys are not its own", () => {
     const open = { typing: false, paletteOpen: true };

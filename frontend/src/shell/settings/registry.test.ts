@@ -137,6 +137,14 @@ describe("visibility", () => {
     expect(visibleSettings(ctx()).find((s) => s.id === "launcher-row")!.label).toBe("Open the Nth app");
   });
 
+  test("Open search is on every platform; the launcher rows are the Mac app's", () => {
+    const ids = (mac: boolean, launcher?: { available: boolean }) =>
+      visibleSettings(ctx({ mac }, { launcher } as Partial<Prefs>)).map((s) => s.id as string);
+    expect(ids(true, { available: true })).toContain("search-hotkey");
+    expect(ids(false, undefined)).toContain("search-hotkey");
+    expect(ids(false, undefined)).not.toContain("launcher-hotkey");
+  });
+
   test("capabilities the server says are missing are not drawn", () => {
     const ids = visibleSettings(ctx({}, { launcher: undefined } as Partial<Prefs>)).map((s) => s.id);
     expect(ids).not.toContain("launcher-hotkey");

@@ -10,6 +10,7 @@ import {
   bootWorkspaceHost,
   installWorkspaceFrameSink,
   installWorkspaceNewTabKey,
+  installWorkspaceSearchKey,
   onWorkspaceBookmarks,
   openPageWhenReady,
   shouldHostWorkspace,
@@ -172,6 +173,9 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
     }
     // ⌘T: a new tab, from the host or any of its frames (none outside one).
     installWorkspaceNewTabKey();
+    // ⌘K (Settings › Keyboard): the window's in-app search, the same way
+    // (SPEC §57; a plain window's is App's).
+    installWorkspaceSearchKey();
     // ⌘+ / ⌘− / ⌘0 in a chat, and the saved chat text size — after the layout
     // hydrate (or its bound), so the first paint is already at that size.
     installChatZoom();

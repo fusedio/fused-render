@@ -56,6 +56,10 @@ import { ClaudeRail, type NewTaskSeed } from "@shell/claude-rail/ClaudeRail";
 import { showOnMode, takeModeSwitch as takeModeSwitchOf, type ModeSwitchHost } from "./mode-switch-host";
 import { NewAppModal } from "@shell/CurrentAppsSection";
 import NewTabMenu from "./NewTabMenu";
+import InAppSearch from "@shell/search/InAppSearch";
+import { closeSearch, isSearchOpen, openSearch } from "@shell/search/search-store";
+import type { LauncherRow } from "../../launcher/launcher-lib";
+import { chordMatches, searchBlockedIn, searchHotkey, type SearchChord } from "@platform/lib/search-key";
 import { TasksDialogHost } from "./TasksDialogHost";
 import { TasksDialogDesk, type DeskTell } from "./tasks-dialog-desk";
 import { WS_TASKS_DIALOG_EVENT, type TasksDialogAnswer } from "@shell/tasks-tab-lib";
@@ -830,6 +834,8 @@ export default function WorkspaceHost({
   // 2026-12-01 — it was the `/new-tab` page in a tab of its own), the
   // keyboard taken out of whichever frame held it so the arrows walk the menu.
   const newTab = (): boolean => {
+    // The search is up over the window (SPEC §57): the keys are its own.
+    if (isSearchOpen()) return true;
     // Pressed inside a tab's frame: that frame gets the keyboard back if the
     // menu closes with nothing picked (`menuReturn`).
     const from = document.activeElement;
@@ -837,6 +843,37 @@ export default function WorkspaceHost({
     window.focus();
     setNewMenu(true);
     return true;
+  };
+
+  // THE IN-APP SEARCH'S KEY (SPEC §57), from this document or any frame: it
+  // toggles the one search this document draws over the whole window. Not
+  // over a modal or an overlay (the asking document's, or this one's — a
+  // Tasks dialog, the New app composer); the + menu up gives way to it, as
+  // its own Search row does, and leaves the keyboard to the search.
+  const searchKey = (chord: SearchChord, blocked: boolean, from?: Element | null): boolean => {
+    if (!chordMatches(chord, searchHotkey())) return false;
+    if (isSearchOpen()) {
+      closeSearch();
+      return true;
+    }
+    if (newMenu) {
+      menuToSearch.current = true;
+      setNewMenu(false);
+    } else if (blocked || searchBlockedIn(document)) return false;
+    // What had the keyboard where the key was pressed, noted before this
+    // document takes it: a close walks back down to it (the tab, the app page
+    // inside it, its field).
+    openSearch(from);
+    window.focus();
+    return true;
+  };
+
+  // A picked row opens as a NEW TAB by the open rules (a page already in a
+  // tab is switched to: Home is the Home tab, and the Bots page, a bot
+  // included, the Bots tab, WS-50).
+  const openSearchRow = (row: LauncherRow) => {
+    const url = row.home ? (row.kind === "bots" ? "/bots" : "/home") : row.url;
+    if (url) open(url, { newTab: true });
   };
 
   // What a new tab's page lists to switch to: every other tab, plain data.
@@ -1419,8 +1456,8 @@ export default function WorkspaceHost({
 
   // Handlers close over `st` and stable maps but are re-created per render, so
   // the effects below read them through a ref.
-  const live = useRef({ onPopState, open, close, openHref, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, openTabs, switchToTab, askTasksDialog, closeTasksDialog });
-  live.current = { onPopState, open, close, openHref, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, openTabs, switchToTab, askTasksDialog, closeTasksDialog };
+  const live = useRef({ onPopState, open, close, openHref, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog });
+  live.current = { onPopState, open, close, openHref, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog };
   // The rail's + (and a new tab's new chat), set where its target is known.
   const openHomeRef = useRef<() => void>(noop);
   // A new tab's "+ New app" (WS-44): the sidebar's composer modal, drawn by
@@ -1432,6 +1469,9 @@ export default function WorkspaceHost({
   // The frame ⌘T was pressed in, until a pick (or the +'s own click) says
   // the keyboard has somewhere else to be.
   const menuReturn = useRef<HTMLIFrameElement | null>(null);
+  // The search's key closed the menu (`searchKey`): the keyboard is the
+  // search's, not the +'s.
+  const menuToSearch = useRef(false);
   const newAppClosed = useRef<(() => void) | null>(null);
   // After the modal is gone (its own focus restore has run by then, to the
   // frame's element), the page that asked is told, so it can take the
@@ -1446,6 +1486,18 @@ export default function WorkspaceHost({
       /* its frame went away meanwhile */
     }
   }, [newApp]);
+
+  const focusShownTab = () => {
+    const id = S.current?.active;
+    const frame = id ? frames.get(id) : undefined;
+    if (!frame || R.desk.current) return;
+    try {
+      frame.focus({ preventScroll: true });
+      frame.contentWindow?.focus();
+    } catch {
+      /* not loaded yet */
+    }
+  };
 
   // After a switch the shown frame takes focus, so the keyboard is in the page
   // the reader chose, not left on the strip or in a hidden frame.
@@ -1490,6 +1542,7 @@ export default function WorkspaceHost({
           ...(typeof req?.execute === "boolean" ? { execute: req.execute } : {}),
         }),
       newTab: () => live.current.newTab(),
+      searchKey: (chord, blocked, from) => live.current.searchKey(chord, blocked === true, from ?? null),
       openTabs: (from) => live.current.openTabs(from),
       switchToTab: (from, id) => live.current.switchToTab(from, String(id)),
       openClaudeHome: () => openHomeRef.current(),
@@ -1733,7 +1786,17 @@ export default function WorkspaceHost({
                 menuReturn.current = null;
                 setNewApp(true);
               }}
+              onSearch={() => {
+                menuReturn.current = null;
+                openSearch();
+              }}
               returnFocus={(toShownTab) => {
+                // The search's key closed it: the search has the keyboard.
+                if (menuToSearch.current) {
+                  menuToSearch.current = false;
+                  menuReturn.current = null;
+                  return false;
+                }
                 // A page was picked, or the page was pressed: the tab on
                 // screen takes the keyboard — a new one, the one switched
                 // to, or the one already there (where nothing else would
@@ -1798,6 +1861,11 @@ export default function WorkspaceHost({
         sectionCap={config.rail_section_cap_enabled === true}
       />
       {newApp && <NewAppModal onClose={() => setNewApp(false)} />}
+      {/* THE WINDOW'S IN-APP SEARCH (SPEC §57): drawn here, over every tab,
+          as the New app composer is — a frame could only cover itself. A
+          pick, or a close, gives the keyboard to the tab on screen when what
+          had it is gone. */}
+      <InAppSearch home={config.home} onPick={openSearchRow} afterPick={focusShownTab} fallbackFocus={focusShownTab} />
       <TasksDialogHost dialog={R.desk.current} onAnswer={answerTasksDialog} />
     </div>
   );

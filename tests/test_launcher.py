@@ -228,6 +228,29 @@ def test_prefs_launcher_keys(home, tmp_path):
     assert os.path.isfile(home / "prefs.json")
 
 
+def test_prefs_search_hotkey(home, tmp_path):
+    """The in-app search's key (SPEC §57): ⌘K by default on every platform,
+    stored canonically, refused whole when malformed or ⇧-only, and never a
+    launcher rebind (nothing binds it: the pages match it themselves)."""
+    calls = []
+    launcher.native_hooks.update({"rebind": calls.append})
+    client = _client(tmp_path)
+    assert client.get("/api/prefs").json()["search"] == {"hotkey": "cmd+k"}
+    r = client.put("/api/prefs", json={"search_hotkey": "cmd+shift+KeyF"}, headers=FUSED)
+    assert r.status_code == 200 and r.json()["search"]["hotkey"] == "shift+cmd+f"
+    assert calls == []
+    for bad in ("KeyK", "shift+KeyK", "cmd+nosuchkey"):
+        r = client.put("/api/prefs", json={"search_hotkey": bad}, headers=FUSED)
+        assert r.status_code == 400 and "'search_hotkey'" in r.json()["error"]
+    assert launcher.get_search_hotkey() == "shift+cmd+f"
+    assert client.put("/api/prefs", json={"search_hotkey": "cmd+k"}).status_code == 403
+    stored = json.loads((home / "prefs.json").read_text())
+    assert stored["search_hotkey"] == "shift+cmd+f" and "launcher_hotkey" not in stored
+    # A hand-edited bad value reads as the default.
+    (home / "prefs.json").write_text(json.dumps({**stored, "search_hotkey": "shift+k"}))
+    assert launcher.get_search_hotkey() == "cmd+k"
+
+
 # ---- bot rows ----------------------------------------------------------------
 
 

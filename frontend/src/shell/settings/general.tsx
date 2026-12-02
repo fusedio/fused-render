@@ -9,6 +9,7 @@ import {
   putLauncherHotkey,
   putLauncherRowModifier,
   putNativeWindowsEnabled,
+  putSearchHotkey,
   reopenChromiumWindows,
   type ChromiumEngineStatus,
   type ChromiumWindowsState,
@@ -19,6 +20,8 @@ import { ToggleGroup, ToggleGroupItem } from "@platform/shadcn/ui/toggle-group";
 import { Button } from "@platform/shadcn/ui/button";
 import { Modal } from "@platform/ui/modal/Modal";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
+import { isMac } from "@platform/lib/platform";
+import { DEFAULT_SEARCH_HOTKEY, publishSearchHotkey, searchChordLabel, specFromEvent } from "@platform/lib/search-key";
 import { labelId, PrefToggleRow, SettingRow, usePrefWrite, type PrefControlProps, SettingSelect } from "./SettingRow";
 
 // Appearance is the one control here that is NOT server-backed: it is
@@ -311,6 +314,73 @@ export function LauncherHotkeyControl({ prefs, onChange }: PrefControlProps) {
           }}
         >
           {recording ? (hint ?? "Press keys…") : launcher.display || launcher.hotkey}
+        </Button>
+      }
+    >
+      {error && <ErrorBanner>{error}</ErrorBanner>}
+    </SettingRow>
+  );
+}
+
+// THE IN-APP SEARCH'S KEY (SPEC §57), modelled on the launcher's recorder
+// above, minus its suspend: the key is this page's own, not a system hotkey.
+// The recorder listens on the WINDOW in the capture phase — ahead of every
+// document-level shortcut, the search's and ⌘T's included — so the chord being
+// pressed is recorded rather than acted on.
+export function SearchHotkeyControl({ prefs, onChange }: PrefControlProps) {
+  const spec = prefs.search?.hotkey || DEFAULT_SEARCH_HOTKEY;
+  const [recording, setRecording] = useState(false);
+  const [hint, setHint] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    if (!recording) return;
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.key === "Escape") {
+        setRecording(false);
+        setHint(null);
+        return;
+      }
+      if (MODIFIER_KEYS.has(e.key)) return; // wait for the key itself
+      const next = specFromEvent(e);
+      if (!next) {
+        setHint(isMac ? "Add ⌘ ⌃ or ⌥…" : "Add Ctrl or Alt…");
+        return;
+      }
+      setRecording(false);
+      setHint(null);
+      setPending(true);
+      setError(null);
+      putSearchHotkey(next)
+        .then((p) => {
+          publishSearchHotkey(p.search?.hotkey);
+          onChange(p);
+        })
+        .catch((err) => setError((err as Error).message))
+        .finally(() => setPending(false));
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [recording, onChange]);
+
+  return (
+    <SettingRow
+      id="search-hotkey"
+      control={
+        <Button
+          variant="outline"
+          className={recording ? "settings-keycap settings-keycap-rec" : "settings-keycap"}
+          aria-labelledby={labelId("search-hotkey")}
+          disabled={pending}
+          onClick={() => {
+            setRecording(true);
+            setHint("Press keys…");
+          }}
+        >
+          {recording ? (hint ?? "Press keys…") : searchChordLabel(spec)}
         </Button>
       }
     >

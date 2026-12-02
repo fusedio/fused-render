@@ -91,6 +91,32 @@ def canonical_hotkey(spec) -> str:
     return hotkey.canonical(str(spec or ""))
 
 
+#: The in-app search's shortcut (SPEC §57; prefs.json ``search_hotkey``): an
+#: in-app key the shell's pages match themselves, on every platform — never a
+#: system hotkey, so nothing here binds it. ``cmd`` is the platform's primary
+#: modifier (Ctrl off a Mac), as the frontend's `isMod` reads it.
+DEFAULT_SEARCH_HOTKEY = "cmd+k"
+
+
+def canonical_search_hotkey(spec) -> str:
+    """``spec`` canonicalised for storing as the in-app search's shortcut;
+    ``hotkey.SpecError`` when malformed or when ⇧ is its only modifier (a
+    capital letter is typing, not a shortcut)."""
+    value = hotkey.canonical(str(spec or ""))
+    if not set(value.split("+")[:-1]) & {"cmd", "ctrl", "alt"}:
+        raise hotkey.SpecError("add ⌘/Ctrl, ⌃ or ⌥ — ⇧ alone is typing")
+    return value
+
+
+def get_search_hotkey() -> str:
+    """The stored in-app search shortcut, canonical; the default when absent or invalid."""
+    raw = _read_prefs().get("search_hotkey")
+    try:
+        return canonical_search_hotkey(raw) if isinstance(raw, str) else DEFAULT_SEARCH_HOTKEY
+    except hotkey.SpecError:
+        return DEFAULT_SEARCH_HOTKEY
+
+
 def canonical_modifiers(spec) -> str:
     """``"cmd+alt"`` → ``"alt+cmd"``; SpecError when empty or not all modifiers."""
     parts = [p.strip().lower() for p in str(spec or "").split("+") if p.strip()]

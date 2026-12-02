@@ -16,9 +16,8 @@ import { SidebarFrame, NavItem } from "@platform/ui/sidebar/SidebarFrame";
 import { setSidebarSectionOpen } from "@platform/ui/sidebar/sidebar-accordion";
 import type { SidebarRailItem } from "@platform/ui/sidebar/SidebarFrame";
 import { SidebarDoorContext, type SidebarDoorLookup } from "@platform/ui/sidebar/sidebar-doors";
-import { botsAvailable, rawUrl, showLauncher, type Config } from "@platform/lib/api";
-import { useLauncherAvailable } from "@platform/lib/bots-available";
-import { useLauncherOpen } from "@shell/claude-rail/launcher-open";
+import { botsAvailable, rawUrl, type Config } from "@platform/lib/api";
+import { openSearch, useSearchOpen } from "@shell/search/search-store";
 import { embedUrlForFsPath, navigateUrl, viewUrlForFsPath } from "@platform/lib/router";
 import { currentPageUrl, isWorkspaceHost, workspaceHost } from "@platform/lib/workspace-bridge";
 import { isBrowserHandledClick } from "@platform/lib/appEntry";
@@ -119,8 +118,8 @@ const AI_MODELS_ICON = (
 
 // A shop front (lucide Store) for the Marketplace: where community apps are
 // browsed and installed, sized like the lucide Tasks glyph above.
-// The Search row a workspace host draws in Home's place (the app's launcher,
-// the ⌥Space search panel over the apps and bots).
+// The Search row a workspace host draws in Home's place (the window's in-app
+// search over the apps, bots and files, SPEC §57).
 const SEARCH_ICON = <Search size={16} strokeWidth={2} aria-hidden="true" />;
 const MARKETPLACE_ICON = <Store size={16} strokeWidth={1.9} aria-hidden="true" />;
 
@@ -484,23 +483,13 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   const homeActive = pathname === "/home";
   // A WORKSPACE HOST (D1514) draws no Home row: Home is the fixed first tab,
   // and the brand row above still takes you there. A SEARCH ROW stands in its
-  // place (below): the launcher panel, where the app has one (the Mac desktop
-  // app), lit while the panel stands (`useLauncherOpen`); a miss (the panel
-  // went with the preference) is nothing to show. Outside a host there is no
-  // such row — the Home card holds the file search — and neither hook reads
-  // anything.
+  // place (below): the window's in-app search (SPEC §57), on every platform,
+  // lit while it is up. Outside a host the Search row stands under Home (the
+  // Home row keeps the Home card; Search has none).
   const workspace = isWorkspaceHost();
   const homeRow = !workspace;
-  const searchAvailable = useLauncherAvailable(workspace) && workspace;
-  const launcher = useLauncherOpen();
-  const openSearch = () => {
-    launcher.opened();
-    showLauncher().catch(() => launcher.failed());
-  };
-  // IN A WORKSPACE HOST the row stands in Home's place: with no launcher (a
-  // browser) its click holds the search card (SPEC §56 WS-31), so it shows
-  // while "Left sidebar preview" is on too.
-  const searchRow = leftSearchRowShown({ workspace, launcher: searchAvailable, peekOn: leftPeekOn });
+  const searchOpen = useSearchOpen();
+  const searchRow = leftSearchRowShown({ workspace });
   const tasksActive = pathname === "/tasks";
   // PREFIX, unlike Canvases above: /ai-models/<tab> is the same page seen
   // through a different tab, not a second destination, so every one of the five
@@ -749,7 +738,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     // Same gate and same order as the expanded rows below.
     ...(homeRow ? [{ key: "home", label: "Home", icon: HOME_ICON, href: "/home", active: homeActive }] : []),
     ...(searchRow
-      ? [{ key: "search", label: "Search", icon: SEARCH_ICON, active: launcher.open, onClick: openSearch }]
+      ? [{ key: "search", label: "Search", icon: SEARCH_ICON, active: searchOpen, onClick: () => openSearch() }]
       : []),
     // No Canvases entry (owner, 2026-10-20): the Canvases SECTION below lists
     // the canvases, and its "+ Canvas" row is the door to the catalog.
@@ -831,8 +820,8 @@ export default function GlobalSidebar({ config }: { config: Config }) {
       };
     const goTo = (href: string) => openOr(href, () => navigateUrl(href));
     // IN A WORKSPACE HOST (SPEC §56 WS-28…WS-31; left-peek-lib): a
-    // favourite's card opens on a click; Search's click holds its card where
-    // there is no launcher. The entry whose page is on screen opens no card,
+    // favourite's card opens on a click; Search's click is the in-app search
+    // (SPEC §57). The entry whose page is on screen opens no card,
     // and only a favourite's card has a pin (LeftPeek `canHold`) — host or
     // not, both. Outside a host the rest reads as today.
     // `active` here is the HOST's mark (the entry the active tab shows, WS-30):
@@ -840,7 +829,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     // (projects, canvases, favourites), else its rail item's (`railActive`).
     const rules = (kind: LeftEntryKind, active: boolean) => ({
       ...(workspace ? { active: !leftCardOnHover({ active }) } : {}),
-      clickShowsCard: leftEntryPress({ workspace, peekOn: true, kind, hasCard: true, active, launcher: searchAvailable, collapsed: sidebarCollapsed }) === "card",
+      clickShowsCard: leftEntryPress({ workspace, peekOn: true, kind, hasCard: true, active, collapsed: sidebarCollapsed }) === "card",
     });
     // THE HOME CARD (owner, 2026-11-27): the home folder's listing, a file
     // search in its head (typing swaps the listing for the results), and its
@@ -851,6 +840,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
       onOpen: goTo(viewUrlForFsPath(config.home)),
     };
     if (homeRow) leftItems.push({ key: "home", title: "Home", icon: HOME_ICON, ...homeCard, ...rules("other", homeActive) });
+    // In a host the Search row carries the Home card (no Home row stands).
     else if (searchRow) leftItems.push({ key: "search", title: "Search", icon: SEARCH_ICON, ...homeCard, ...rules("search", false) });
     leftItems.push({ key: "ai-models", title: "AI Models", icon: AI_MODELS_ICON, show: { kind: "frame", src: withQueryEmbed(AI_MODELS_HOME), spin: true }, onOpen: goTo(AI_MODELS_HOME), ...rules("other", aiModelsActive) });
     leftItems.push({ key: "marketplace", title: "Community", icon: MARKETPLACE_ICON, show: { kind: "frame", src: withQueryEmbed(marketplaceHref), spin: true }, onOpen: goTo(marketplaceHref), ...rules("other", marketplaceActive) });
@@ -992,8 +982,8 @@ export default function GlobalSidebar({ config }: { config: Config }) {
               id="search-link"
               label="Search"
               icon={SEARCH_ICON}
-              active={launcher.open}
-              onClick={openSearch}
+              active={searchOpen}
+              onClick={() => openSearch()}
               doorKey="search"
             />
           )}

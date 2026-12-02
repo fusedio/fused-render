@@ -9,28 +9,17 @@
 // canvas's editor), then files and folders, then the bottom rows (the shell home and the Bots page, `home: true`,
 // kinds "home" and "bots"). The bottom rows sit under the list while the query is empty; a typed query ranks them
 // with everything else (launcher.py `results`), so the page keeps the server's `apps` order as it came.
-import { faceSvg, type DockFace } from "../dock/lib";
+import { faceSvg } from "../dock/lib";
 import botHomeImg from "@assets/fusedbot-icon-1024.png";
 import renderHomeImg from "@assets/fusedrender-icon-1024.png";
+// The list's order, a row's subtitle, digit hint, section, glyph and the empty copy are shared with the shell's
+// in-app search (shell/search/InAppSearch.tsx): one copy, so the two never read differently.
+import {
+  emptyCopy as emptyCopyOf, homeIconScale, listIsEmpty, monogramHue, monogramLetter, orderRows, rowGlyph,
+  rowHint as rowHintOf, rowModsHeld as rowModsHeldOf, rowModifierSymbol, rowSection, rowSubtitle,
+  type LauncherReply, type LauncherRow,
+} from "./launcher-lib";
 
-interface LauncherRow {
-  kind?: "app" | "appfile" | "file" | "folder" | "bot" | "home" | "bots" | "canvas" | "s3";
-  /** An `s3` row (launcher.py `_remote_row`): a folder in the bucket rather than an object. */
-  is_dir?: boolean;
-  home?: boolean;
-  /** A canvas row's Fused environment (launcher.py `_canvas_row`): the subtitle, since a prod and an unstable
-   *  clone can share a name. */
-  env?: string;
-  id?: string;
-  path: string;
-  url?: string;
-  name?: string;
-  title?: string | null;
-  icon?: string | null;
-  face?: DockFace | null;
-  status?: string;
-  running?: boolean;
-}
 interface LauncherSettings {
   hotkey?: string;
   display?: string;
@@ -38,7 +27,6 @@ interface LauncherSettings {
   row_modifier?: string;
   row_modifier_display?: string;
 }
-interface LauncherReply { apps?: LauncherRow[]; files?: LauncherRow[]; files_reason?: string; remote?: LauncherRow[] }
 
 declare global {
   interface Window {
@@ -69,7 +57,6 @@ const state = {
   els: [] as HTMLElement[], sel: 0, seq: 0, recording: false, settings: null as LauncherSettings | null,
   lastH: 0, rowMods: ["alt"], rowSym: "⌥",
 };
-const SYM: Record<string, string> = { ctrl: "⌃", alt: "⌥", shift: "⇧", cmd: "⌘" };
 
 // ---------- net ----------
 async function put(body: Record<string, unknown>): Promise<LauncherSettings> {
@@ -93,17 +80,12 @@ async function query(text: string) {
     if (!r.ok) return;
     const data = (await r.json()) as LauncherReply;
     if (seq !== state.seq) return;
-    state.apps = Array.isArray(data.apps) ? data.apps : [];
-    state.files = Array.isArray(data.files) ? data.files : [];
-    state.remote = Array.isArray(data.remote) ? data.remote : [];
-    state.filesReason = String(data.files_reason || "");
-    // One list to select from. Empty query: apps, then files, then the bottom rows — last, so <modifier>+0 and
-    // the footer read the same. Typed query: the server already ranked the bottom rows among the apps, so its
-    // order stands, then files, then the S3 bucket rows (only ever sent for a typed query).
-    const files = state.files.concat(state.remote);
-    state.rows = text.trim()
-      ? state.apps.concat(files)
-      : state.apps.filter((a) => !a.home).concat(files, state.apps.filter((a) => a.home));
+    const ordered = orderRows(data, text);
+    state.apps = ordered.apps;
+    state.files = ordered.files;
+    state.remote = ordered.remote;
+    state.filesReason = ordered.filesReason;
+    state.rows = ordered.rows;
     state.sel = 0;
     render();
   } catch (e) { console.warn("launcher query failed", e); }
@@ -118,7 +100,7 @@ function setSettings(h: LauncherSettings) {
   state.settings = h;
   if (h.row_modifier) {
     state.rowMods = h.row_modifier.split("+");
-    state.rowSym = h.row_modifier_display || state.rowMods.map((m) => SYM[m] || m).join("");
+    state.rowSym = rowModifierSymbol(state.rowMods, h.row_modifier_display, true);
     state.els.forEach((li, i) => { if (i !== state.sel) hintOf(li).textContent = rowHint(i); });
   }
   if (state.recording) return;
@@ -130,75 +112,31 @@ function setSettings(h: LauncherSettings) {
 }
 
 // ---------- render ----------
-function hash(s: string) { let h = 2166136261; for (const c of s) { h ^= c.codePointAt(0)!; h = Math.imul(h, 16777619); } return h >>> 0; }
 function monogram(name: string) {
   const d = document.createElement("div");
   d.className = "mono";
-  d.style.background = `hsl(${hash(name) % 360} 45% 48%)`;
-  d.textContent = (name.trim()[0] || "?").toUpperCase();
+  d.style.background = `hsl(${monogramHue(name)} 45% 48%)`;
+  d.textContent = monogramLetter(name);
   return d;
 }
-function tilde(p: string) { return (p || "").replace(/^\/Users\/[^/]+/, "~"); }
-// @apps/canvases/api ENV_NAMES labels, copied: this entry must not pull the canvases app into its bundle for two strings.
-const ENV_LABELS: Record<string, string> = { unstable: "Unstable", staging: "Staging", prod: "Fused hosted", custom: "On-prem" };
-function subtitle(app: LauncherRow) {
-  if (app.home) return app.kind === "bots" ? "Open your bots" : "Open the shell";
-  // A canvas says which Fused it was cloned from, not its clone folder: the name is the title already.
-  if (app.kind === "canvas") return (ENV_LABELS[app.env || ""] || app.env || "") + " canvas";
-  // A bot has no path to show: its status when it is not idle (the Dock bubble's rule, dock/lib bubbleText).
-  if (app.kind === "bot") return app.status && app.status !== "idle" ? app.status : "";
-  // A file row names its folder: the name is already the title.
-  if (app.kind === "file" || app.kind === "folder") return tilde(app.path.replace(/\/[^/]*$/, "") || "/");
-  // A bucket row names the folder it sits in, as an address: the bucket's own row reads as the bucket.
-  if (app.kind === "s3") {
-    const parent = app.path.replace(/\/+$/, "").replace(/\/[^/]*$/, "/");
-    return parent === "s3://" ? "S3 bucket" : parent;
-  }
-  return tilde(app.path);
-}
-// The digit a row answers to. Under an empty query the shell home is <modifier>+0 (the global shortcut too), the
-// Bots row has none, and the rest count 1–9 by position. Under a typed query every row — the bottom rows included,
-// wherever they ranked — is its position: the keydown handler opens `rows[digit - 1]`, so the hint says the same.
-function rowHint(i: number) {
-  const row = state.rows[i];
-  if (row?.home && !q.value.trim()) return row.kind === "bots" ? "" : state.rowSym + "0";
-  return i < 9 ? state.rowSym + (i + 1) : "";
-}
+const subtitle = (app: LauncherRow) => rowSubtitle(app);
+const rowHint = (i: number) => rowHintOf(state.rows, i, q.value, state.rowSym);
 const hintOf = (li: HTMLElement) => li.querySelector(".hint") as HTMLElement;
-const FILE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'
-  + '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>';
-const FOLDER_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'
-  + '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
-// The canvas glyph (@apps/canvases/glyph CanvasGlyph, same path): connected nodes, a canvas is a graph of UDFs.
-const CANVAS_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
-  + '<circle cx="6" cy="6" r="3"/><circle cx="18" cy="10" r="3"/><circle cx="9" cy="18" r="3"/>'
-  + '<path d="M8.8 7.1 15.2 9M7.9 15.4 6.8 8.9M11.6 16.6l4.2-4.4"/></svg>';
 // A bottom row wears an icon, as the Dock's Home tile does (src/dock/dock.ts setHome): the bots artwork (1024 px,
 // scale 1024/824) for the Bots row, Fused Render's sparkle card (scale 1/0.88) for the home, scaled so the card
 // fills the box and the box's radius clips the transparent margin.
 function homeIcon(icon: HTMLElement, row: LauncherRow) {
   const b = row.kind === "bots";
   icon.classList.add("home");
-  icon.style.setProperty("--home-scale", b ? "124.3%" : "113.7%");
+  icon.style.setProperty("--home-scale", homeIconScale(row));
   const img = document.createElement("img");
   img.alt = "";
   img.draggable = false;
   img.src = b ? botHomeImg : renderHomeImg;
   icon.appendChild(img);
 }
-function rowModsHeld(e: KeyboardEvent) {
-  const held: Record<string, boolean> = { ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, cmd: e.metaKey };
-  return Object.keys(held).every((m) => held[m] === state.rowMods.includes(m));
-}
-function emptyCopy(text: string): { line: string; tip: string } {
-  const line = text ? `No app, bot or file matches “${text}”` : "Nothing opened yet";
-  let tip = "";
-  if (!text) tip = "Type to search every app in your workspace, your bots, and the files and folders in your home"
-    + " (and your indexed S3 buckets, with Canvases on).";
-  else if (state.filesReason === "scanning") tip = "The file index is still scanning — files appear once it has covered your home folder.";
-  else if (state.filesReason) tip = "Files are searched from the index; your home folder is not indexed yet (Preferences → Index).";
-  return { line, tip };
-}
+const rowModsHeld = (e: KeyboardEvent) => rowModsHeldOf(e, state.rowMods);
+const emptyCopy = (text: string) => emptyCopyOf(text, state.filesReason);
 function render() {
   list.textContent = "";
   empty.textContent = "";
@@ -207,7 +145,7 @@ function render() {
   // Nothing to show: under an empty query the bottom rows are always there, so "nothing" is nothing but them;
   // under a typed query they are ranked results like any other, so only a bare list is empty.
   const text = q.value.trim();
-  if (text ? rows.length === 0 : !rows.some((a) => !a.home)) {
+  if (listIsEmpty(rows, text)) {
     const { line, tip } = emptyCopy(text);
     empty.textContent = line;
     if (tip) {
@@ -219,8 +157,7 @@ function render() {
   }
   let sect = "";
   rows.forEach((app, i) => {
-    const kind = app.home ? "" : app.kind === "s3" ? "remote"
-      : (app.kind === "file" || app.kind === "folder") ? "files" : "apps";
+    const kind = rowSection(app);
     if (kind && kind !== sect && (kind === "files" || kind === "remote")) {
       const h = document.createElement("li");
       h.className = "sect";
@@ -240,11 +177,10 @@ function render() {
       homeIcon(icon, app);
     } else if (app.kind === "bot") {
       icon.innerHTML = faceSvg({ id: app.id || app.path, name: app.name, face: app.face });
-    } else if (kind === "files" || kind === "remote" || app.kind === "canvas") {
+    } else if (rowGlyph(app)) {
       const g = document.createElement("div");
       g.className = "glyph";
-      g.innerHTML = app.kind === "folder" || (app.kind === "s3" && app.is_dir) ? FOLDER_SVG
-        : app.kind === "canvas" ? CANVAS_SVG : FILE_SVG;
+      g.innerHTML = rowGlyph(app)!;
       icon.appendChild(g);
     } else if (app.icon) {
       const img = document.createElement("img");
