@@ -9,8 +9,9 @@
 //
 //   hidden   earlier prose, tool rows, thinking, notices (in original order);
 //   visible  the FINAL ANSWER (the trailing contiguous text segments of the
-//            exchange's last assistant turn), subagent cards, expert view
-//            cards, and anything that is not a segment at all (an open
+//            exchange's last assistant turn), every earlier ANSWER that ended
+//            a run right before a background-task wake (see `wakeAnswers`),
+//            subagent cards, expert view cards, and anything that is not a segment at all (an open
 //            permission / question / plan card, an unanswered-call notice).
 //
 // A LIVE exchange has no fold. While its turn streams, the trailing contiguous
@@ -195,6 +196,49 @@ function answerStart(segs: readonly (Segment | null | undefined)[]): number {
   return blank ? -1 : start;
 }
 
+const isTaskWake = (seg: Segment | null | undefined): boolean =>
+  !!seg && seg.kind === "notice" && (seg as { source?: unknown }).source === "task";
+
+/** The answers a background-task wake leaves behind. Claude answers, ends its
+ *  run, and a finished subagent / shell / monitor wakes it into the SAME
+ *  exchange (no user turn); the short status line it then writes would be the
+ *  only "final answer" and the real one would fold away. Text with no tool call
+ *  after it is an end_turn by definition, and a mid-run task notice only ever
+ *  lands after tool results, so a text run whose next segment (flattened across
+ *  the exchange's turns, holes skipped) is a `source: "task"` notice ended a
+ *  run: it is an answer. Decided on the RAW segments, so a wake that
+ *  `droppedNoticeIndexes` keeps from drawing still bounds the run; notices of
+ *  other sources (app_state, compact) bound nothing. A flat turn (no segments)
+ *  counts as one text entry. All-blank runs are not answers, as in
+ *  `answerStart`. Per turn: the answer segment indexes, and whether the flat
+ *  body is one. */
+function wakeAnswers(group: readonly Asst[]): { idx: Set<number>; flat: boolean }[] {
+  const out = group.map(() => ({ idx: new Set<number>(), flat: false }));
+  type Entry = { turn: number; at: number; seg: Segment | null };
+  const flow: Entry[] = [];
+  group.forEach((t, k) => {
+    const segs = t.segments ?? [];
+    if (segs.length) segs.forEach((seg, at) => seg && flow.push({ turn: k, at, seg }));
+    else if (t.text.trim()) flow.push({ turn: k, at: -1, seg: null });
+  });
+  const entryText = (e: Entry) => (e.seg ? segHasText(e.seg) : true);
+  flow.forEach((e, p) => {
+    if (!isTaskWake(e.seg)) return;
+    const run: Entry[] = [];
+    for (let q = p - 1; q >= 0; q--) {
+      const f = flow[q]!;
+      if (f.seg && viewKind(f.seg) !== "text") break;
+      run.push(f);
+    }
+    if (!run.some(entryText)) return;
+    for (const f of run) {
+      if (f.at < 0) out[f.turn]!.flat = true;
+      else out[f.turn]!.idx.add(f.at);
+    }
+  });
+  return out;
+}
+
 function samePlan(a: TurnPlan, b: TurnPlan): boolean {
   if (
     a.exchange !== b.exchange ||
@@ -260,19 +304,21 @@ export function planExchanges(turns: readonly Turn[], opts: PlanOptions): Map<st
     const hostSegs = host.segments ?? [];
     const hostAnswer = live ? -1 : hostSegs.length ? answerStart(hostSegs) : host.text.trim() ? 0 : -1;
     const droppedBy = droppedNoticeIndexes(group.map((t) => t.segments ?? []));
+    const wakeOf = wakeAnswers(group);
     const droppedOf = new Map<string, number[]>(group.map((t, k) => [t.key, droppedBy[k]!]));
     const hiddenOf = new Map<string, { idx: number[]; flat: boolean }>();
     let count = 0;
-    for (const t of group) {
+    for (const [k, t] of group.entries()) {
       const idx: number[] = [];
       const drop = droppedOf.get(t.key)!;
+      const kept = wakeOf[k]!;
       let flat = false;
       if (!live) {
         const segs = t.segments ?? [];
         if (segs.length) {
           const limit = t === host && hostAnswer >= 0 ? hostAnswer : segs.length;
-          for (let i = 0; i < limit; i++) if (segs[i] && !staysVisible(segs[i]) && !drop.includes(i)) idx.push(i);
-        } else if (t !== host && t.text.trim()) flat = true;
+          for (let i = 0; i < limit; i++) if (segs[i] && !staysVisible(segs[i]) && !drop.includes(i) && !kept.idx.has(i)) idx.push(i);
+        } else if (t !== host && t.text.trim() && !kept.flat) flat = true;
       }
       count += idx.length + (flat ? 1 : 0);
       hiddenOf.set(t.key, { idx, flat });
