@@ -93,7 +93,20 @@
   .panel-h .icon { width: 22px; height: 22px; border: 0; background: transparent; }
   .panel-b { padding: 4px 0 8px; overflow: auto; }
   #metaPanel { right: 10px; top: var(--top); width: 340px; max-height: calc(100% - var(--top) - 190px); display: none; flex-direction: column; }
-  #metaPanel h3 { margin: 10px 12px 2px; font-size: 10.5px; font-weight: 640; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .card h3 { margin: 10px 12px 2px; font-size: 10.5px; font-weight: 640; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  #stylePanel { right: 10px; top: var(--top); width: 290px; max-height: calc(100% - var(--top) - 70px); display: none; flex-direction: column; }
+  .sp-row { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 12px; }
+  .sp-row > label { width: 64px; flex: none; font-size: 12px; color: var(--muted); }
+  .sp-row .dd { flex: 1; max-width: none; height: 28px; padding-left: 8px; border: 1px solid var(--border); border-radius: 7px;
+    background-color: var(--panel-2); }
+  .sp-row input[type=range] { flex: 1; width: auto; }
+  .sp-row input[type=color] { width: 24px; height: 24px; }
+  .sp-row code { flex: 1; font: 11.5px var(--mono); }
+  .sp-row b { min-width: 34px; font: 500 11px var(--mono); text-align: right; }
+  .sp-row button { border: 0; background: none; padding: 0; color: var(--accent); font-size: 11px; font-weight: 620; }
+  #styleBtn { display: inline-flex; align-items: center; gap: 7px; }
+  #styleBtn.on { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+  #styleSw { width: 18px; height: 10px; margin: 0; }
   #tablePanel { left: 10px; right: 260px; bottom: 54px; max-height: 34vh; display: none; flex-direction: column; }
   #tablePanel table { border-collapse: collapse; font: 11.5px var(--mono); }
   #tablePanel th, #tablePanel td { padding: 4px 10px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap;
@@ -197,9 +210,7 @@
     <input type="text" id="path" spellcheck="false" placeholder="Path or URL: .shp .geojson .gpkg .parquet .csv .tif https:// s3://" />
     <button id="load" class="btn primary">Load</button>
     <span class="ctl" id="geomBox" hidden><label for="geom">Geometry</label><select id="geom"></select></span>
-    <span class="ctl" id="colorBox"><label for="colorBy">Color</label><select id="colorBy"></select>
-      <input type="color" id="color" title="Fill color" /><select id="cmap" title="Color ramp"></select></span>
-    <span class="ctl"><label for="opacity">Opacity</label><input type="range" id="opacity" min="0" max="100" value="65" /><b id="opacityVal"></b></span>
+    <button id="styleBtn" class="btn" title="Fill, stroke and points"><i class="sw" id="styleSw"></i>Style</button>
     <span class="ctl" id="limitBox" title="Most features drawn. Raise it to load more."><label for="limit">Limit</label><input type="text" id="limit" inputmode="numeric" /></span>
     <button id="tableBtn" class="icon" title="Attribute table"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg></button>
     <button id="metaBtn" class="icon" title="Layer info"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></button>
@@ -216,19 +227,31 @@
   </div>
   <div class="card" id="metaPanel"><div class="panel-h">Layer info <button class="icon" id="metaClose" title="Close">×</button></div>
     <div class="panel-b" id="metaBody"></div></div>
+  <div class="card" id="stylePanel"><div class="panel-h">Style <button class="icon" id="styleClose" title="Close">×</button></div>
+    <div class="panel-b">
+      <h3 id="fillH">Fill</h3>
+      <div class="sp-row"><label for="colorBy" id="colorByL">Color by</label><select id="colorBy"></select></div>
+      <div class="sp-row" id="colorRow"><label for="color">Color</label><input type="color" id="color" /><code id="colorHex"></code></div>
+      <div class="sp-row" id="cmapRow"><label for="cmap">Palette</label><select id="cmap"></select></div>
+      <div class="sp-row"><label for="opacity">Opacity</label><input type="range" id="opacity" min="0" max="100" value="65" /><b id="opacityVal"></b></div>
+      <div id="strokeBox"><h3>Stroke</h3>
+        <div class="sp-row" id="strokeRow"><label for="stroke">Color</label><input type="color" id="stroke" /><code id="strokeHex"></code>
+          <button id="strokeAuto" title="Follow the fill color">Auto</button></div>
+        <div class="sp-row"><label for="width">Width</label><input type="range" id="width" min="0" max="8" step="0.5" /><b id="widthVal"></b></div></div>
+      <div id="pointBox"><h3>Points</h3>
+        <div class="sp-row"><label for="radius">Radius</label><input type="range" id="radius" min="1" max="20" step="0.5" /><b id="radiusVal"></b></div></div>
+    </div></div>
   <div class="card" id="tablePanel"><div class="panel-h">Attributes · first rows <button class="icon" id="tableClose" title="Close">×</button></div>
     <div class="panel-b" id="tableBody"></div></div>
   <div id="coords"></div>
 
 <script>
 "use strict";
-const $ = id => document.getElementById(id);
-const els = ['topbar','path','load','geomBox','geom','colorBox','colorBy','color','cmap','opacity','opacityVal','limitBox','limit',
-  'tableBtn','metaBtn','metaPanel','metaBody','metaClose','tablePanel','tableBody','tableClose','fitBtn','convertBtn',
-  'status','coords','browse','explorer','crumbs','explorerList','showAll','loadbar']
-  .reduce((o, k) => (o[k] = $(k), o), {});
+const els = Object.fromEntries([...document.querySelectorAll('[id]')].map(e => [e.id, e]));
+const param = k => live[k] ?? fused.params.get(k);
+const hex = v => /^#[0-9a-f]{6}$/i.test(v) ? v : '';
 
-const LIMIT = 1000000;
+const LIMIT = 1000000, VERTICES = 3e6;
 const isUrl = f => /^[a-z][a-z0-9+.-]*:\/\//i.test(f);
 const P = {
   file: () => fused.params.get('file') || fused.params.get('_file') || '',
@@ -236,7 +259,10 @@ const P = {
   geom: () => fused.params.get('geom') || '',
   cmap: () => fused.params.get('cmap') || '',
   stretch: () => { const r = (fused.params.get('stretch') || '').split(',').map(Number); return r.length === 2 && r[0] < r[1] ? r : null; },
-  color: () => liveColor || (/^#[0-9a-f]{6}$/i.test(fused.params.get('color')) ? fused.params.get('color') : fileColor()),
+  color: () => hex(param('color')) || fileColor(),
+  stroke: () => hex(param('stroke')),
+  width: () => param('width') ? +param('width') : null,
+  radius: () => +param('radius') || 4.5,
   basemap: () => Object.hasOwn(BASEMAPS, fused.params.get('basemap')) ? fused.params.get('basemap') : 'light',
   limit: () => Math.max(1, parseInt(fused.params.get('limit'), 10) || LIMIT),
   dir:  () => fused.params.get('dir') || (P.file() && !isUrl(P.file()) ? P.file().replace(/\/[^/]*$/, '') : '~'),
@@ -265,10 +291,17 @@ function isPreview(){
 }
 const failed = e => ({error: String(e.message || e)});
 const call = params => fused.daemon.run(params)
-  .catch(() => fused.runPython('./vector_reader.py', params, {key: null}))
+  .catch(e => e.type ? Promise.reject(e) : fused.runPython('./vector_reader.py', params, {key: null}))
   .then(r => r || {error: 'read failed'}, failed);
-const read = params => call({file: source, geom: loadedGeom, ...params});
-const signed = file => /^s3:\/\//i.test(file) ? fused.s3.sign(file).then(s => s.url, () => file) : Promise.resolve(file);
+async function read(params){
+  if (Date.now() > expires - 60000){
+    const file = loadedFile, [url, until] = await signed(file);
+    if (file === loadedFile) [source, expires] = [url, until];
+  }
+  return call({file: source, geom: loadedGeom, ...params});
+}
+const signed = file => /^s3:\/\//i.test(file) ? fused.s3.sign(file).then(s => [s.url, Date.parse(s.expires_at) || Infinity],
+  () => [file, Infinity]) : Promise.resolve([file, Infinity]);
 new ResizeObserver(() => document.documentElement.style.setProperty('--top',
   els.topbar.offsetTop + els.topbar.offsetHeight + 8 + 'px')).observe(els.topbar);
 
@@ -328,8 +361,8 @@ function applyBasemap(){
   basemapShown = name;
 }
 
-let data = null, source = '', loadedGeom = '', chunks = [], colors = null, hover = null, loaded = 0,
-    streaming = false, stopped = '', moved = false, liveColor = '', opacitySet = false;
+let data = null, source = '', expires = Infinity, loadedGeom = '', chunks = [], colors = null, hover = null, loaded = 0, vertices = 0,
+    streaming = false, stopped = '', moved = false, live = {}, opacitySet = false, quiet = false;
 const attrs = new Map();
 const isKind = list => ['match', ['geometry-type'], list, true, false];
 const POLY = isKind(['Polygon', 'MultiPolygon']), DOTS = isKind(['Point', 'MultiPoint']);
@@ -383,7 +416,8 @@ function summarize(values){
     if (range) return {range};
   }
   const cats = [...counts].sort(numeric ? (a, b) => a[0] - b[0] : (a, b) => b[1] - a[1]);
-  return {cats: cats.slice(0, 11), other: cats.slice(11).reduce((n, c) => n + c[1], 0), none: values.length - present.length};
+  const k = cats.length > 12 ? 11 : 12;
+  return {cats: cats.slice(0, k), other: cats.slice(k).reduce((n, c) => n + c[1], 0), none: values.length - present.length};
 }
 function colorExpr(k){
   if (!colors) return shade(P.color(), k);
@@ -403,21 +437,27 @@ function colorOf(v){
   return i < 0 ? OTHER_C : catColor(i);
 }
 function paints(){
-  const op = +els.opacity.value / 100, hot = ['boolean', ['feature-state', 'hover'], false];
-  const color = colorExpr(1), edge = colorExpr(.72), get = colors && ['get', colors.col];
+  const op = +els.opacity.value / 100, hot = ['boolean', ['feature-state', 'hover'], false], w = P.width(), r = P.radius();
+  const color = colorExpr(1), edge = P.stroke() || colorExpr(.72), get = colors && ['get', colors.col];
   const alpha = k => !colors ? k : ['case', ['==', get, null], k * .35, k];
   return {
     fill: {'fill-color': color, 'fill-opacity': ['case', hot, alpha(Math.min(1, op + .15)), alpha(op)]},
     line: {'line-color': ['case', POLY, edge, color], 'line-opacity': alpha(Math.min(1, op + .3)),
-           'line-width': ['case', POLY, ['case', hot, 2.5, 1], ['case', hot, 4, 2]]},
-    circle: {'circle-color': color, 'circle-opacity': alpha(Math.max(op, .5)), 'circle-radius': ['case', hot, 7, 4.5],
-             'circle-stroke-color': ['case', hot, '#ffffff', edge], 'circle-stroke-width': ['case', hot, 2, 1],
+           'line-width': ['case', POLY, ['case', hot, (w ?? 1) + 1.5, w ?? 1], ['case', hot, (w ?? 2) + 2, w ?? 2]]},
+    circle: {'circle-color': color, 'circle-opacity': alpha(Math.max(op, .5)), 'circle-radius': ['case', hot, r + 2.5, r],
+             'circle-stroke-color': ['case', hot, '#ffffff', edge], 'circle-stroke-width': ['case', hot, 2, w ?? 1],
              'circle-stroke-opacity': alpha(1)},
     raster: {'raster-opacity': op},
   };
 }
 function restyle(){
   els.opacityVal.textContent = els.opacity.value + '%';
+  els.widthVal.textContent = els.width.value;
+  els.radiusVal.textContent = els.radius.value;
+  els.colorHex.textContent = P.color();
+  els.strokeHex.textContent = P.stroke() || 'auto';
+  if (data) els.styleSw.style.background = raster() || colors && colors.range ? `linear-gradient(90deg,${stops()})`
+    : colors ? `linear-gradient(90deg,${[0, 1, 2, 3].map(catColor)})` : P.color();
   const p = paints();
   for (const id of dataLayers())
     for (const [prop, value] of Object.entries(p[map.getLayer(id).type])) map.setPaintProperty(id, prop, value);
@@ -456,7 +496,7 @@ function histogram(){
   const [a, b] = [quant(vals, .02), quant(vals, .98)], m = (b - a) / 4, counts = new Array(BINS).fill(0);
   const [d0, d1] = b > a ? [Math.max(vals[0], a - m), Math.min(vals[n - 1], b + m)] : [vals[0], vals[n - 1]];
   for (const v of vals) counts[Math.max(0, Math.min(BINS - 1, Math.floor((v - d0) / ((d1 - d0) || 1) * BINS)))]++;
-  viewKey = histKey();
+  viewKey = n ? histKey() : '';
   return viewHist = n ? {counts, domain: [d0, d1], fit: [a, b], note: `${fmt(n)} in view`} : null;
 }
 function drawHist(cv, h, sel){
@@ -500,7 +540,7 @@ function rampBody(title, h){
 function rasterClasses(){
   const b = raster() && band() !== 'rgb' && data.bands[+band() - 1], s = style();
   if (!b || !b.classes || (s !== 'palette' && s !== 'classes')) return null;
-  return b.classes.map(([v, c]) => [String(v), s === 'palette' ? c : catColor(v)]);
+  return b.classes.map(([v, c], i) => [String(v), s === 'palette' ? c : catColor(i)]);
 }
 function renderLegend(){
   legend.style.display = data ? 'block' : 'none';
@@ -526,7 +566,7 @@ map.on('idle', () => {
 function clearLayers(){
   for (const {src, layers} of chunks){ layers.forEach(id => map.removeLayer(id)); map.removeSource(src); }
   if (map.getLayer('ras')){ map.removeLayer('ras'); map.removeSource('ras'); }
-  chunks = []; hover = null; loaded = 0; colors = null; valueSeq++; hoverHTML = '';
+  chunks = []; hover = null; loaded = vertices = 0; colors = null; valueSeq++; hoverHTML = viewKey = '';
   attrs.clear();
   if (popup){ popup.remove(); popup = null; }
 }
@@ -534,6 +574,7 @@ function addChunk(r){
   const b = r.bounds, e = data.extent;
   if (b) data.extent = e ? b.map((v, i) => (i < 2 ? Math.min : Math.max)(v, e[i])) : b;
   loaded = r.next ?? data.count;
+  vertices += r.parts.reduce((n, q) => n + (q.coords || '').length * 3 / 16, 0);
   if (!r.parts.length) return;
   const fc = {type: 'FeatureCollection', features: r.parts.flatMap(features)};
   if (colors) for (const f of fc.features) f.properties[colors.col] = colors.values[f.id];
@@ -556,7 +597,7 @@ function cmapOptions(){
               ...(b.classes ? [['classes', 'categories']] : []), ...ramps] : [];
 }
 const style = () => !data ? 'viridis' : (cmapOptions().find(([v]) => v === P.cmap()) || cmapOptions()[0] || ['viridis'])[0];
-const rasterUrl = () => `vtile://{z}/{x}/{y}?b=${band()}&c=${style()}&s=${P.stretch() || ''}`;
+const rasterUrl = () => `vtile://{z}/{x}/{y}?b=${band()}&c=${style()}&s=${encodeURIComponent(P.stretch() || '')}`;
 let tileSlots = 4;
 const tileQueue = [];
 maplibregl.addProtocol('vtile', async (params, abort) => {
@@ -583,7 +624,7 @@ function pixel(values){
   const shown = band() === 'rgb' ? [0, 1, 2] : [+band() - 1], cls = rasterClasses(), s = stops(), v = values[shown[0]];
   const unit = j => { const [lo, hi] = shown.length > 1 ? [data.bands[j].lo, data.bands[j].hi] : curRange() || [];
     return lo == null ? 0 : Math.min(1, Math.max(0, (values[j] - lo) / (hi - lo))); };
-  return {sw: v == null ? null : shown.length > 1 ? `rgb(${shown.map(j => Math.round(255 * unit(j)))})`
+  return {sw: shown.some(j => values[j] == null) ? null : shown.length > 1 ? `rgb(${shown.map(j => Math.round(255 * unit(j)))})`
             : cls ? (cls.find(([c]) => c === String(v)) || [])[1] : s[Math.round(unit(shown[0]) * (s.length - 1))],
           value: shown.map(j => values[j] == null ? 'nodata' : show(values[j])).join(', '),
           label: shown.map(j => data.bands[j].name).join(' · '),
@@ -599,7 +640,8 @@ let valueTimer = null, valueSeq = 0;
 function rasterHover(e){
   clearTimeout(valueTimer);
   const seq = ++valueSeq;
-  if (!inRaster(e.lngLat)){ hoverHTML = ''; return; }
+  hoverHTML = '';
+  if (!inRaster(e.lngLat)) return;
   valueTimer = setTimeout(() => valueAt(e.lngLat).then(r => {
     if (seq !== valueSeq) return;
     const p = r.values && pixel(r.values);
@@ -610,9 +652,8 @@ function rasterHover(e){
 
 map.on('movestart', e => { if (e.originalEvent) moved = true; });
 function fitToData(instant){
-  const b = data && (data.extent || data.bounds);
-  if (!b) return;
-  map.fitBounds([[b[0], b[1]], [b[2], b[3]]],
+  const b = data && (data.extent || data.bounds), c = (v, m) => Math.max(-m, Math.min(m, v));
+  if (b) map.fitBounds([[c(b[0], 180), c(b[1], 85)], [c(b[2], 180), c(b[3], 85)]],
     {padding: 60, duration: instant === false ? 400 : 0, maxZoom: 15});
 }
 
@@ -686,7 +727,7 @@ map.on('click', e => {
 function featureCount(){
   const n = fmt(data.count), drawn = chunks.reduce((sum, c) => sum + c.fc.features.length, 0);
   if (streaming) return `${fmt(loaded)} of ${n} loaded…`;
-  if (loaded < data.count) return `${n} (showing first ${fmt(loaded)}${loaded >= P.limit() ? ', the limit' : ''})`;
+  if (loaded < data.count) return `${n} (showing first ${fmt(loaded)}${loaded >= P.limit() ? ', the limit' : vertices >= VERTICES ? ', as many as one map holds' : ''})`;
   return drawn < loaded ? `${n} (${fmt(loaded - drawn)} without geometry)` : n;
 }
 function renderMeta(){
@@ -719,7 +760,9 @@ const toggle = (panel, btn, on = panel.style.display !== 'flex') => {
   panel.style.display = on ? 'flex' : 'none';
   btn.classList.toggle('on', on);
 };
-els.metaBtn.onclick = () => toggle(els.metaPanel, els.metaBtn);
+els.metaBtn.onclick = () => { toggle(els.stylePanel, els.styleBtn, false); toggle(els.metaPanel, els.metaBtn); };
+els.styleBtn.onclick = () => { toggle(els.metaPanel, els.metaBtn, false); toggle(els.stylePanel, els.styleBtn); };
+els.styleClose.onclick = () => toggle(els.stylePanel, els.styleBtn, false);
 els.metaClose.onclick = () => toggle(els.metaPanel, els.metaBtn, false);
 els.tableBtn.onclick = () => toggle(els.tablePanel, els.tableBtn);
 els.tableClose.onclick = () => toggle(els.tablePanel, els.tableBtn, false);
@@ -755,14 +798,23 @@ function syncControls(){
   els.path.value = P.file();
   els.limit.value = fmt(P.limit());
   seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.b === P.basemap()));
-  els.opacityVal.textContent = els.opacity.value + '%';
-  els.colorBox.hidden = !data;
+  els.styleBtn.hidden = !data;
   if (!data) return;
-  const cmaps = cmapOptions();
+  const cmaps = cmapOptions(), kinds = raster() ? '' : data.geometry_types.join() || 'Point,Polygon';
+  const filled = /Polygon|Point|Collection/.test(kinds);
   els.cmap.innerHTML = options(cmaps, style());
-  els.cmap.hidden = !(raster() ? cmaps.length : colors && colors.range);
-  els.color.hidden = raster() || !!P.colorBy();
+  els.cmapRow.hidden = !(raster() ? cmaps.length : colors && colors.range);
+  els.colorRow.hidden = raster() || !!P.colorBy();
   els.color.value = P.color();
+  els.stroke.value = P.stroke() || shade(P.color(), .72);
+  els.width.value = P.width() ?? (filled ? 1 : 2);
+  els.radius.value = P.radius();
+  els.strokeBox.hidden = raster();
+  els.strokeRow.hidden = !filled;
+  els.strokeAuto.hidden = !P.stroke();
+  els.pointBox.hidden = !/Point|Collection/.test(kinds);
+  els.fillH.textContent = raster() ? 'Raster' : filled ? 'Fill' : 'Color';
+  els.colorByL.textContent = raster() ? 'Band' : 'Color by';
   els.tableBtn.hidden = els.limitBox.hidden = raster();
   els.colorBy.innerHTML = raster() ? options(bandOptions(), band())
     : options([['', 'single color'], ...data.schema.map(s => [s.name, s.name])], P.colorBy());
@@ -772,7 +824,7 @@ const menu = document.body.appendChild(Object.assign(document.createElement('div
 let menuFor = null;
 const closeMenu = () => { menu.style.display = 'none'; menuFor = null; };
 document.addEventListener('pointerdown', e => { if (menuFor && !menu.contains(e.target) && !menuFor.contains(e.target)) closeMenu(); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && menuFor){ menuFor.focus(); closeMenu(); } });
 window.addEventListener('blur', closeMenu);
 const rampChip = (sel, v) => sel === els.cmap && data && data.cmaps[v]
   ? `<i class="rp" style="background:linear-gradient(90deg,${data.cmaps[v].split(' ').map(c => '#' + c)})"></i>` : '';
@@ -794,18 +846,29 @@ function dropdown(sel){
     const r = btn.getBoundingClientRect();
     menu.style.left = Math.max(8, Math.min(r.left - 6, innerWidth - menu.offsetWidth - 8)) + 'px';
     menu.style.top = r.bottom + 9 + 'px';
+    (menu.querySelector('.on') || menu.firstChild).focus();
+    menu.onkeydown = k => {
+      const step = {ArrowDown: 1, ArrowUp: -1}[k.key], all = [...menu.children];
+      if (step){ k.preventDefault(); all[(all.indexOf(document.activeElement) + step + all.length) % all.length].focus(); }
+    };
     menu.onclick = e => {
       const b = e.target.closest('button[data-i]');
       if (!b) return;
       sel.selectedIndex = +b.dataset.i;
-      sync(); closeMenu();
+      sync(); closeMenu(); btn.focus();
       sel.dispatchEvent(new Event('change'));
     };
   };
 }
 [els.geom, els.colorBy, els.cmap].forEach(dropdown);
-els.load.onclick = () => els.path.value.trim() === P.file() ? loadFile()
-  : (fused.params.set('file', els.path.value.trim(), { default: '' }), setStretch(null));
+function openFile(file){
+  if (file === P.file()) return loadFile();
+  quiet = true;
+  for (const k of ['geom', 'colorby', 'cmap', 'stretch']) fused.params.set(k, null);
+  quiet = false;
+  fused.params.set('file', file, { default: '' });
+}
+els.load.onclick = () => openFile(els.path.value.trim());
 els.path.addEventListener('keydown', e => { if (e.key === 'Enter') els.load.click(); });
 els.geom.onchange = () => fused.params.set('geom', els.geom.value, { default: '' });
 els.colorBy.onchange = () => {
@@ -814,8 +877,11 @@ els.colorBy.onchange = () => {
   legend.classList.toggle('open', !!els.colorBy.value || legend.classList.contains('open'));
 };
 els.cmap.onchange = () => fused.params.set('cmap', els.cmap.value, { default: '' });
-els.color.oninput = () => { liveColor = els.color.value; restyle(); };
-els.color.onchange = () => fused.params.set('color', els.color.value, { default: '' });
+for (const k of ['color', 'stroke', 'width', 'radius']){
+  els[k].oninput = () => { live[k] = els[k].value; restyle(); };
+  els[k].onchange = () => fused.params.set(k, els[k].value, { default: '' });
+}
+els.strokeAuto.onclick = () => fused.params.set('stroke', null);
 els.limit.onchange = () => fused.params.set('limit', String(Math.max(1, parseInt(els.limit.value.replace(/\D/g, ''), 10) || LIMIT)),
                                             { default: String(LIMIT) });
 els.opacity.oninput = () => { opacitySet = true; restyle(); };
@@ -829,7 +895,7 @@ els.browse.onclick = async () => {
 };
 els.showAll.onchange = () => { fused.params.set('showall', els.showAll.checked ? '1' : ''); refreshExplorer(); };
 const EXTS = '.shp,.kml,.kmz,.gpx,.geojson,.json,.gpkg,.fgb,.gml,.dxf,.topojson,.csv,.tsv,.zip,.parquet,.geoparquet,' +
-             '.tif,.tiff,.jp2,.vrt,.img';
+             '.tif,.tiff,.jp2,.vrt,.img,.asc';
 const FOLDER = svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>');
 const FILE = svg('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>');
 const skeletonRows = n => Array.from({length: n}, (_, i) => `<div class="row" style="cursor:default">
@@ -851,7 +917,7 @@ async function refreshExplorer(dir){
        <span class="sz">${e.size ? human(e.size) : ''}</span></div>`).join('') || '<div class="row more">empty</div>';
   els.explorerList.querySelectorAll('.row[data-p]').forEach(row => row.onclick = () => {
     if (row.dataset.d === '1') refreshExplorer(row.dataset.p);
-    else { fused.params.set('file', row.dataset.p); setStretch(null); els.explorer.style.display = 'none'; els.browse.classList.remove('on'); }
+    else { openFile(row.dataset.p); els.explorer.style.display = 'none'; els.browse.classList.remove('on'); }
   });
 }
 
@@ -884,7 +950,7 @@ async function applyColorBy(){
 
 async function streamFrom(next){
   const meta = data, file = loadedFile, want = () => Math.min(P.limit(), meta.count);
-  const fetchNext = n => streaming && n != null && n < want()
+  const fetchNext = n => streaming && n != null && n < want() && vertices < VERTICES
     ? read({op: 'chunk', start: String(n), chunk: String(Math.min(100000, want() - n))}) : null;
   streaming = !isPreview(); stopped = '';
   let pending = fetchNext(next);
@@ -920,16 +986,16 @@ async function loadFile(){
   els.browse.hidden = isUrl(file);
   els.convertBtn.hidden = true;
   status('Reading file…', false, true);
-  let src;
-  const [r] = await Promise.all([signed(file).then(s => seq === loadSeq
-    ? call({file: src = s, op: 'meta', geom, chunk: String(P.limit())}) : null, failed), styleReady.then(() => map.resize())]);
+  let src, until;
+  const [r] = await Promise.all([signed(file).then(([s, t]) => (until = t, seq === loadSeq
+    ? call({file: src = s, op: 'meta', geom, chunk: String(P.limit())}) : null), failed), styleReady.then(() => map.resize())]);
   if (seq !== loadSeq) return;
   doneSeq = seq;
   if (r.geometry_options || file !== loadedFile) syncGeom(r.geometry_options, r.geometry || '');
   if (r.error){ status(r.error, true); return; }
   clearLayers();
   const {first, ...meta} = r;
-  data = meta; source = src; loadedFile = file; loadedGeom = geom; streaming = false; stopped = ''; moved = false; liveColor = '';
+  data = meta; source = src; expires = until; loadedFile = file; loadedGeom = geom; streaming = false; stopped = ''; moved = false; live = {};
   if (!opacitySet) els.opacity.value = raster() ? 90 : 65;
   els.convertBtn.hidden = isUrl(file) || raster() || !!data.geometry;
   applyBasemap();
@@ -952,7 +1018,8 @@ async function loadFile(){
 }
 
 function onParamsChanged(){
-  liveColor = '';
+  if (quiet) return;
+  live = {};
   syncControls();
   applyBasemap();
   if (P.file() !== loadedFile || P.geom() !== loadedGeom){ loadFile(); return; }

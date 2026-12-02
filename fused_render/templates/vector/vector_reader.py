@@ -12,6 +12,7 @@ import contextlib
 import functools
 import hashlib
 import io
+import itertools
 import json
 import math
 import os
@@ -133,18 +134,18 @@ class _Ranged(io.RawIOBase):
         return len(data)
 
 
-def _safe(v):
+def _safe(v, cell=False):
     if isinstance(v, float):
         return v if math.isfinite(v) else None
-    if isinstance(v, int) and not isinstance(v, bool) and abs(v) >= 1 << 53:
-        return format(v, "x") if _cell(v) else str(v)
+    if isinstance(v, int) and not isinstance(v, bool) and (cell or abs(v) >= 1 << 53):
+        return format(v, "x") if cell else str(v)
     if v is None or isinstance(v, (bool, int, str)):
         return v
     return json.dumps(v, default=str) if isinstance(v, (dict, list)) else str(v)
 
 
-def _records(table, tag=None, layer=None):
-    return [{**({tag: layer} if tag else {}), **{k: _safe(v) for k, v in r.items()}}
+def _records(table, tag=None, layer=None, cell=None):
+    return [{**({tag: layer} if tag else {}), **{k: _safe(v, k == cell) for k, v in r.items()}}
             for r in table.to_pylist()]
 
 
@@ -183,7 +184,7 @@ def _cell(v):
         v = int(v, 16) if isinstance(v, (str, bytes)) and 8 <= len(v.strip()) <= 16 else int(v)
     except (TypeError, ValueError):
         return 0
-    return v if 0 < v < 1 << 63 and (v >> 59) & 0xF == 1 else 0
+    return v if 0 < v < 1 << 63 and h3.is_valid_cell(v) else 0
 
 
 def _cells(column):
@@ -223,10 +224,9 @@ def _h3_columns(pf, cands):
                 sample.append(name)
         elif chunks and chunks[0].total_uncompressed_size <= 64 * max(chunks[0].num_values, 64):
             sample.append(name)
-    if sample:
-        table = pa.Table.from_batches([next(pf.iter_batches(batch_size=128, columns=sample))])
+    for batch in itertools.islice(pf.iter_batches(batch_size=128, columns=sample), 1 if sample else 0):
         for name in sample:
-            vals = [v for v in table[name].to_pylist() if v is not None][:50]
+            vals = [v for v in batch.column(name).to_pylist() if v is not None][:50]
             if vals and sum(map(bool, map(_cell, vals))) * 10 >= len(vals) * 9:
                 proven.append(name)
     return sorted(proven, key=rank)
@@ -279,10 +279,11 @@ class _Parquet(_Source):
         found, guesses = _geometries(self.pf, self.geo)
         self.geom = geom if geom in found + guesses else next(iter(found), None)
         if not self.geom:
-            raise NotVector("This parquet has no geometry: no GeoParquet metadata and no WKB, WKT, H3 or "
+            raise NotVector("No geometry found: no GeoParquet metadata and no WKB, WKT, H3 or "
                             "lon/lat column. Pick a column holding H3 cells:", guesses)
         self.mode, cols = self.geom.split(":", 1)
-        self.cols = cols.split(",")
+        self.cols = cols.split(",") if self.mode == "xy" else [cols]
+        self.cell = self.cols[0] if self.mode == "h3" else None
         meta = self.geo["columns"][self.cols[0]] if self.mode == "geo" else {}
         skip = {self.cols[0], *(v[0] for v in meta.get("covering", {}).get("bbox", {}).values())} if self.mode == "geo" else set()
         self.attrs = [f.name for f in schema if f.name not in skip
@@ -329,7 +330,7 @@ class _Parquet(_Source):
         if self.mode == "xy":
             x, y = (np.asarray(c.cast(pa.float64()).fill_null(np.nan)) for c in table.columns)
             g = shapely.points(x, y)
-            g[~(np.isfinite(x) & np.isfinite(y))] = None
+            g[~((np.abs(x) <= 180) & (np.abs(y) <= 90))] = None
             return g
         values = col.to_numpy(zero_copy_only=False)
         return (shapely.from_wkb if self.mode == "wkb" else shapely.from_wkt)(values, on_invalid="ignore")
@@ -343,12 +344,12 @@ class _Parquet(_Source):
                 yield self._geoms(table.slice(k, BLOCK))
 
     def records(self, start, stop):
-        return _records(self._rows(start, stop, self.attrs))
+        return _records(self._rows(start, stop, self.attrs), cell=self.cell)
 
     def column(self, name, stop):
         if name not in self.attrs:
             return [None] * stop
-        return [_safe(v) for v in self._rows(0, stop, [name]).column(0).to_pylist()]
+        return [_safe(v, name == self.cell) for v in self._rows(0, stop, [name]).column(0).to_pylist()]
 
 
 def _ext(path):
@@ -356,11 +357,14 @@ def _ext(path):
 
 
 def _datasets(file):
-    src = ("/vsicurl/" if "://" in file else "") + file
+    src = ("/vsicurl/" if "://" in file else "") + file.replace(os.sep, "/")
     if _ext(file) != "zip":
         return [(src, "")]
     root = f"/vsizip/{src}"
-    names = [p[len(root) + 1:] for p in pyogrio.vsi_listtree(root)]
+    try:
+        names = [p[len(root) + 1:] for p in pyogrio.vsi_listtree(root)]
+    except NotADirectoryError:
+        return [(root, "")]
     return [(f"{root}/{n}", n.rsplit("/", 1)[-1].rpartition(".")[0]) for n in names
             if _ext(n) in OGR_EXTS and "__MACOSX" not in n and not n.rsplit("/", 1)[-1].startswith(".")]
 
@@ -468,7 +472,7 @@ class _Raster:
             self.crs, self.count, self.dtypes = ds.crs, ds.count, ds.dtypes
             self.info = {"width": ds.width, "height": ds.height,
                          "res": list(ds.res), "driver": ds.driver, "overviews": ds.overviews(1),
-                         "compression": ds.compression.value if ds.compression else None, "nodata": ds.nodata}
+                         "compression": ds.compression.value if ds.compression else None, "nodata": _safe(ds.nodata)}
             self.names = [d or f"band {i + 1}" for i, d in enumerate(ds.descriptions)]
             w, s, e, n = transform_bounds(ds.crs, 4326, *ds.bounds, densify_pts=21)
             self.bounds = [max(w, -180.0), max(s, -85.0511), min(e, 180.0), min(n, 85.0511)]
@@ -477,6 +481,9 @@ class _Raster:
             self.levels = [(1, 0)] + [(f, i + 1) for i, f in enumerate(ds.overviews(1))]
             scale = math.sqrt(ds.width * ds.height * ds.count) / 2048
             if len(self.levels) == 1 and scale > 1:
+                if self.remote and _size(file) > 256 << 20:
+                    raise NotVector("This remote raster has no overviews, so drawing it means downloading all of it. "
+                                    "Download the file and open the local copy.")
                 shape = (ds.count, math.ceil(ds.height / scale), math.ceil(ds.width / scale))
                 arr = ds.read(out_shape=shape, masked=True, resampling=Resampling.nearest)
                 self.levels.append((ds.width / shape[2], (arr.astype("f4").filled(np.nan), ds.transform
@@ -519,7 +526,8 @@ class _Raster:
             a = self._coarse([b])[0] if a is None else a
             v = a[np.isfinite(a)]
             lo, hi = np.percentile(v, [2, 98]).tolist() if v.size else [0.0, 1.0]
-            d0, d1 = (max(v.min(), lo - (hi - lo) / 4), min(v.max(), hi + (hi - lo) / 4)) if v.size else (0, 0)
+            d0, d1 = (0, 0) if not v.size else (v.min(), v.max()) if hi == lo else (
+                max(v.min(), lo - (hi - lo) / 4), min(v.max(), hi + (hi - lo) / 4))
             if self.dtypes[b - 1] == "uint8" and self.count >= 3:
                 lo, hi = 0.0, 255.0
             self.stats[b] = {"min": float(v.min()) if v.size else None, "max": float(v.max()) if v.size else None,
@@ -529,7 +537,8 @@ class _Raster:
                                      hist_range=[float(d0), float(d1)])
             values = np.unique(v).astype(np.int64) if np.dtype(self.dtypes[b - 1]).kind in "iu" else v[:0]
             if 0 < values.size <= (256 if self.palette is not None else 24):
-                rgba = self._classes(values) if self.palette is None else self.palette[np.clip(values, 0, len(self.palette) - 1)]
+                rgba = _CAT_RGB[np.arange(values.size) % len(CATS)] if self.palette is None \
+                    else self.palette[np.clip(values, 0, len(self.palette) - 1)]
                 self.stats[b]["classes"] = [[int(c), "#%02x%02x%02x" % tuple(px[:3])]
                                             for c, px in zip(values, rgba) if px[3]]
         return self.stats[b]
@@ -555,9 +564,6 @@ class _Raster:
             return [1, 2, 3]
         return [min(max(1, int(band)), self.count)] if band.isdigit() else [1]
 
-    def _classes(self, values):
-        return _CAT_RGB[values % len(CATS)]
-
     def tile(self, z, x, y, band, cmap, stretch=""):
         size = 2 * MERC / 2 ** z
         west, north = -MERC + x * size, MERC - y * size
@@ -575,7 +581,9 @@ class _Raster:
         alpha = (np.isfinite(out).all(0) * 255).astype(np.uint8)
         if len(bands) == 1 and (cmap == "classes" or cmap == "palette" and self.palette is not None):
             idx = np.nan_to_num(out[0]).astype(np.int64)
-            rgba = self._classes(idx) if cmap == "classes" else self.palette[np.clip(idx, 0, len(self.palette) - 1)]
+            known = np.array([c for c, _ in self._stat(bands[0]).get("classes", [])], np.int64)
+            rgba = _CAT_RGB[np.searchsorted(known, idx) % len(CATS)] if cmap == "classes" \
+                else self.palette[np.clip(idx, 0, len(self.palette) - 1)]
             return _png(np.concatenate([rgba[..., :3].transpose(2, 0, 1), (rgba[..., 3] & alpha)[None]]))
         lims = [(s["lo"], s["hi"]) for s in map(self._stat, bands)]
         if stretch and len(bands) == 1:
@@ -706,11 +714,12 @@ def main(file: str = "", op: str = "meta", start: int = 0, column: str = "", chu
     if op == "chunk":
         return first
     info, crs = source.info, source.crs
+    drawn = sorted({p["kind"].replace("geojson", "GeometryCollection") for p in first["parts"]})
+    family = lambda types: {t.split(" ")[0].replace("Multi", "") for t in types}
     return {"kind": "vector", "cmaps": CMAPS, "cats": CATS, **info, "count": source.count, "table": table, "first": first,
             "file_size": sum(sizes),
             "crs": {"epsg": crs.to_epsg() if crs else None, "name": crs.name if crs else None},
-            "geometry_types": info["geometry_types"] or sorted(
-                {p["kind"].replace("geojson", "GeometryCollection") for p in first["parts"]})}
+            "geometry_types": info["geometry_types"] if family(drawn) <= family(info["geometry_types"]) else drawn}
 
 
 try:

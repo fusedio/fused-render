@@ -50,7 +50,7 @@ gpd.GeoDataFrame({"k": range(6)}, crs=4326, geometry=[
     shapely.MultiLineString([[(0, 0), (1, 0)], [(0, 1), (1, 1)]])]).to_file(f"{d}/mixed.geojson")
 gdf.to_parquet(f"{d}/arrow.parquet", row_group_size=250, geometry_encoding="geoarrow")
 geo = json.loads(t.schema.metadata[b"geo"])
-geo["columns"]["geometry"].update(geometry_types=["WKB"], bbox=[-77.1, 38.8, -76.9, 39.0])
+geo["columns"]["geometry"].update(geometry_types=["LineString"], bbox=[-77.1, 38.8, -76.9, 39.0])
 pq.write_table(t.replace_schema_metadata({**t.schema.metadata, b"geo": json.dumps(geo)}), f"{d}/lying.parquet")
 tag = gpd.GeoDataFrame({"_layer": ["x", "y"]}, geometry=gpd.points_from_xy([0, 1], [0, 1]), crs=4326)
 tag.to_file(f"{d}/tag.geojson")
@@ -62,7 +62,7 @@ pq.write_table(pa.table({"meta": [{"parent": v} for v in ints], "hex": [-1] + in
                f"{d}/h3int.parquet", row_group_size=100)
 pq.write_table(pa.table({"region": cells, "blob": [c.encode() for c in cells], "dec": list(map(str, ints))}),
                f"{d}/h3str.parquet")
-pq.write_table(pa.table({"hex": [-1] + ints[1:]}), f"{d}/h3tiny.parquet", row_group_size=2)
+pq.write_table(pa.table({"hex": [-1] + ints[1:], "id": ints}), f"{d}/h3tiny.parquet", row_group_size=2)
 with open(f"{d}/h3.csv", "w") as f:
     f.write("hex,v\n" + "".join(f"{c},{i}\n" for i, c in enumerate(cells)))
 grid = np.arange(4096, dtype="float32").reshape(64, 64)
@@ -70,14 +70,17 @@ grid[0, 0] = -9999
 with rasterio.open(f"{d}/r.tif", "w", driver="GTiff", width=64, height=64, count=1, dtype="float32", nodata=-9999,
                    crs="EPSG:4326", transform=rasterio.transform.from_origin(10, 50.64, 0.01, 0.01)) as r:
     r.write(grid, 1)
-with rasterio.open(f"{d}/rot.tif", "w", driver="GTiff", width=200, height=200, count=1, dtype="float32", crs="EPSG:4326",
+with rasterio.open(f"{d}/rot.tif", "w", driver="GTiff", width=200, height=200, count=1, dtype="float32", crs="EPSG:4326", nodata=np.nan,
                    transform=rasterio.transform.Affine.translation(10, 50.64) * rasterio.transform.Affine.rotation(45)
                    * rasterio.transform.Affine.scale(0.002, -0.002)) as r:
     r.write(np.ones((1, 200, 200), "float32"))
+with rasterio.open(f"{d}/sparse.tif", "w", driver="GTiff", width=64, height=64, count=1, dtype="float32", crs="EPSG:4326",
+                   transform=rasterio.transform.from_origin(10, 50.64, 0.01, 0.01)) as r:
+    r.write(np.where(np.arange(4096).reshape(64, 64) % 100 == 0, 100, 0).astype("float32"), 1)
 for name, cmap in (("cls.tif", None), ("pal.tif", {0: (0, 0, 0), 1: (255, 0, 0), 2: (0, 255, 0), 3: (0, 0, 255)})):
     with rasterio.open(f"{d}/{name}", "w", driver="GTiff", width=64, height=64, count=1, dtype="uint8", crs="EPSG:4326",
                        transform=rasterio.transform.from_origin(10, 50.64, 0.01, 0.01)) as r:
-        r.write((np.arange(4096).reshape(64, 64) // 1024).astype("uint8"), 1)
+        r.write((np.arange(4096).reshape(64, 64) // 1024 * (1 if cmap else 12)).astype("uint8"), 1)
         if cmap:
             r.write_colormap(1, cmap)
 """
@@ -215,12 +218,16 @@ def test_a_vrt_is_refused_and_odd_parquet_columns_still_render(tmp_path):
     (tmp_path / "evil.geojson").write_text(
         f"<OGRVRTDataSource><OGRVRTLayer name='x'><SrcDataSource>{tmp_path}/secret.csv"
         "</SrcDataSource><SrcLayer>secret</SrcLayer></OGRVRTLayer></OGRVRTDataSource>")
-    geo = {"version": "1.0.0", "primary_column": "wkb", "columns": {"wkb": {"encoding": "WKB"}}}
-    odd = pa.table({"wkb": [struct.pack("<BIdd", 1, 1, 1.0, 2.0)], "tags": [[1, 2]],
+    geo = {"version": "1.0.0", "primary_column": "w,kb", "columns": {"w,kb": {"encoding": "WKB"}}}
+    odd = pa.table({"w,kb": [struct.pack("<BIdd", 1, 1, 1.0, 2.0)], "tags": [[1, 2]],
                     "at": pa.array([0], pa.timestamp("s", "UTC")), "geometry": ["attr"]})
     pq.write_table(odd.replace_schema_metadata({"geo": json.dumps(geo)}), tmp_path / "odd.parquet")
     pq.write_table(pa.table({"width3": [1], "n": [2]}), tmp_path / "plain.parquet")
-    evil, odd, plain = _read(tmp_path / "evil.geojson", tmp_path / "odd.parquet", tmp_path / "plain.parquet")
+    pq.write_table(pa.table({"hex": pa.array([], pa.string())}), tmp_path / "empty.parquet")
+    pq.write_table(pa.table({"x": [500000.0, 10.0], "y": [4000000.0, 50.0], "id": [1 << 59, (1 << 59) + 1]}),
+                   tmp_path / "utm.parquet")
+    evil, odd, plain, empty, utm = _read(*(tmp_path / f for f in (
+        "evil.geojson", "odd.parquet", "plain.parquet", "empty.parquet", "utm.parquet")))
     (picked,) = _main({"file": tmp_path / "plain.parquet", "geom": "h3:n"})
     (tmp_path / "raw.vrt").write_text(
         '<VRTDataset rasterXSize="6" rasterYSize="1"><SRS>EPSG:4326</SRS><GeoTransform>0,1,0,1,0,-1</GeoTransform>'
@@ -232,7 +239,8 @@ def test_a_vrt_is_refused_and_odd_parquet_columns_still_render(tmp_path):
     assert "SECRET" not in json.dumps(evil) and "not recognized" in evil["error"]
     assert odd["table"] == [{"tags": "[1, 2]", "at": "1970-01-01 00:00:00+00:00", "geometry": "attr"}]
     assert (odd["count"], len(odd["first"]["parts"])) == (1, 1)
-    assert "no geometry" in plain["error"] and plain["geometry_options"] == ["h3:width3", "h3:n"]
+    assert "No geometry" in plain["error"] and plain["geometry_options"] == ["h3:width3", "h3:n"]
+    assert "No geometry" in empty["error"] and (utm["geometry"], utm["first"]["bounds"]) == ("xy:x,y", [10, 50, 10, 50])
     assert (picked["geometry"], picked["geometry_options"], picked["count"]) == ("h3:n", ["h3:width3", "h3:n"], 1)
 
 
@@ -328,11 +336,13 @@ def test_h3_cells_draw_as_hexagons_from_int_text_or_blob_columns(files, bucket):
         "h3:region", "h3:blob", "h3:dec", "h3:hex")
     assert text["first"] == blob["first"] == dec["first"]
     assert (csv["geometry"], csv["count"], [s["name"] for s in csv["schema"]]) == ("h3:hex", 331, ["hex", "v"])
+    row = tiny["table"][1]
+    assert len(row["hex"]) == 15 and row["id"] == str(int(row["hex"], 16))
 
 
 def test_a_geotiff_serves_tiles_values_and_band_stats_locally_and_remotely(files, bucket):  # noqa: F811
     _serve(bucket, files, "r.tif")
-    local, remote, tile, away, turned, value, nodata, outside, cls, pal, shown, stretched = _main(
+    local, remote, tile, away, turned, value, nodata, outside, cls, pal, shown, stretched, rot, sparse = _main(
         {"file": files / "r.tif"}, {"file": bucket.url("v/r.tif")},
         {"file": bucket.url("v/r.tif"), "op": "tile", "tile": "10/541/345"},
         {"file": files / "r.tif", "op": "tile", "tile": "10/545/345"},
@@ -342,10 +352,12 @@ def test_a_geotiff_serves_tiles_values_and_band_stats_locally_and_remotely(files
         {"file": files / "r.tif", "op": "value", "at": "11,50"},
         {"file": files / "cls.tif"}, {"file": files / "pal.tif"},
         {"file": files / "cls.tif", "op": "tile", "tile": "10/541/345", "style": "classes"},
-        {"file": bucket.url("v/r.tif"), "op": "tile", "tile": "10/541/345", "stretch": "0,1"})
+        {"file": bucket.url("v/r.tif"), "op": "tile", "tile": "10/541/345", "stretch": "0,1"}, {"file": files / "rot.tif"},
+        {"file": files / "sparse.tif"})
     assert local["kind"] == "raster" and remote == local
     assert "classes" not in local["bands"][0]
-    assert cls["bands"][0]["classes"] == [[0, "#e4572e"], [1, "#2e86ab"], [2, "#f3a712"], [3, "#4c956c"]]
+    assert cls["bands"][0]["classes"] == [[0, "#e4572e"], [12, "#2e86ab"], [24, "#f3a712"], [36, "#4c956c"]]
+    assert "error" not in rot and rot["nodata"] is None and sparse["bands"][0]["hist_range"] == [0, 100]
     assert pal["palette"] and pal["bands"][0]["classes"] == [[0, "#000000"], [1, "#ff0000"], [2, "#00ff00"], [3, "#0000ff"]]
     assert local["bounds"] == pytest.approx([10, 50, 10.64, 50.64]) and local["bands"][0]["min"] == 1
     assert [_opaque(t["png"]) for t in (tile, away, turned, shown)] == [1, 0, 1, 1]
@@ -360,14 +372,16 @@ def test_a_remote_zip_lists_its_members_and_a_server_without_ranges_is_downloade
         z.write(files / "six.geojson", "a/six.geojson")
         z.write(files / "tag.geojson", "b/tag.geojson")
         z.writestr("__MACOSX/a/._six.geojson", "x")
+    with zipfile.ZipFile(tmp_path / "one.zip", "w") as z:
+        z.write(files / "six.geojson", "six.geojson")
     bucket.objects["/v/z.zip"] = (tmp_path / "z.zip").read_bytes()
     _serve(bucket, files, "six.geojson")
-    (zipped,) = _read(bucket.url("v/z.zip"))
+    zipped, one = _read(bucket.url("v/z.zip"), tmp_path / "one.zip")
     sidecars = [p.name for p in files.glob("t.*") if p.suffix != ".parquet"]
     _serve(bucket, files, *sidecars)
     bucket.ignore_range = True
     whole, shp = _read(bucket.url("v/six.geojson"), bucket.url("v/t.shp"))
-    assert (zipped["layers"], zipped["count"]) == (["six", "tag"], 602)
+    assert (zipped["layers"], zipped["count"], one["count"]) == (["six", "tag"], 602, 600)
     assert (whole["count"], whole["file_size"]) == (600, len(bucket.objects["/v/six.geojson"]))
     assert (shp["count"], shp["crs"]["epsg"], [s["name"] for s in shp["schema"]]) == (3000, 32632, ["id", "name"])
     assert _run(r"""
