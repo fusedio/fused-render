@@ -177,7 +177,11 @@ export default function ContextMenu({ x, y, items, onClose }: ContextMenuProps) 
       if (e.key === "Escape") {
         e.stopPropagation();
         onClose();
+        return;
       }
+      // A SHORTCUT (⌘K, ⌘T, ⌘W…) acts somewhere else: the menu goes, as a
+      // native one does, and the chord carries on to whoever owns it.
+      if ((e.metaKey || e.ctrlKey) && !["Meta", "Control", "Shift", "Alt"].includes(e.key)) onClose();
     };
     // Captured so a scroll of the .listing-scroll pane (which doesn't bubble to
     // window) still dismisses. But ignore scrolls originating inside the menu
