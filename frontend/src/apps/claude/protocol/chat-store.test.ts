@@ -60,6 +60,8 @@ function stubController() {
       sends.push({ road: "sendFollowUp", text, opts });
       return Promise.resolve();
     },
+    subscribe: () => () => {},
+    getState: () => ({ sessionId: null }),
     stopRun: () => {
       sends.push({ road: "stopRun", text: "" });
       return Promise.resolve();
@@ -181,15 +183,14 @@ describe("registry", () => {
     expect(a.made()).toBe(2);
   });
 
-  test("key null is private: never registered, still graced", () => {
+  test("key null is private: never registered, and let go at once (nobody can re-acquire it)", () => {
     const a = setup(null);
     const b = acquireSharedChat(a.opts);
     expect(b).not.toBe(a.shared);
     expect(_registry().size()).toBe(0);
     a.shared.release();
-    expect(a.stub.disposed()).toBe(0);
-    a.ft.fire();
     expect(a.stub.disposed()).toBe(1);
+    expect(a.ft.pending.size).toBe(0);
   });
 
   test("adoptKey registers a private chat; a later acquire shares it", () => {
@@ -273,34 +274,51 @@ describe("seats and disposeAll", () => {
 });
 
 describe("review round 2", () => {
-  test("composite key: one session on two files is two chats", () => {
+  test("the key is the session alone: one session under two spellings of its file is ONE chat", () => {
+    // The rail card names a task by its entry, the side panel by the view's
+    // folder: both must land on one controller (review, 05a573746).
     const a = setup("s1");
     const other = acquireSharedChat({
       ...a.opts,
       config: { file: "/y/other.html" },
     });
-    expect(other).not.toBe(a.shared);
-    expect(
-      acquireSharedChat({ ...a.opts, config: { file: "/y/other.html" } }),
-    ).toBe(other);
-    expect(_registry().size()).toBe(2);
-    expect(sharedChatKey("/x/chat.html", "s1")).toBe("/x/chat.html\0s1");
-    expect(sharedChatKey(null, "s1")).toBe("\0s1");
+    expect(other).toBe(a.shared);
+    expect(a.made()).toBe(1);
+    expect(_registry().size()).toBe(1);
+    expect(sharedChatKey("/x/chat.html", "s1")).toBe("s1");
+    expect(sharedChatKey(null, "s1")).toBe("s1");
   });
 
-  test("adoptKey composes with the chat's own file", () => {
+  test("adoptKey refuses a session another chat already holds, whatever its file", () => {
     const owner = setup("s9"); // on /x/chat.html
     const elsewhere = acquireSharedChat({
       ...owner.opts,
       key: null,
       config: { file: "/y/other.html" },
     });
-    expect(adoptKey(elsewhere, "s9")).toBe(true); // different file → no conflict
-    expect(elsewhere.key).toBe("s9");
-    expect(
-      acquireSharedChat({ ...owner.opts, config: { file: "/y/other.html" } }),
-    ).toBe(elsewhere);
+    expect(adoptKey(elsewhere, "s9")).toBe(false);
+    expect(elsewhere.key).toBeNull();
     expect(acquireSharedChat(owner.opts)).toBe(owner.shared);
+  });
+
+  test("a private chat is filed the moment its controller names a session", () => {
+    let emit: () => void = () => {};
+    let sid: string | null = null;
+    const ctl = {
+      subscribe: (cb: () => void) => {
+        emit = cb;
+        return () => {};
+      },
+      getState: () => ({ sessionId: sid }),
+      dispose: () => {},
+    } as unknown as ChatController;
+    const priv = acquireSharedChat({ key: null, make: () => ctl, config: { file: "/x/a" }, timers: fakeTimers().timers });
+    expect(_registry().size()).toBe(0);
+    sid = "s-new";
+    emit();
+    expect(priv.key).toBe("s-new");
+    // A second mount on the new session joins it instead of building its own.
+    expect(acquireSharedChat({ key: "s-new", make: () => { throw new Error("built twice"); }, config: { file: "/x/a/entry.html" } })).toBe(priv);
   });
 
   test("reads during a bound send come from the sender seat", async () => {
@@ -314,6 +332,8 @@ describe("review round 2", () => {
         seen.push(deps!.model!());
       },
       sendFollowUp: () => Promise.resolve(),
+      subscribe: () => () => {},
+      getState: () => ({ sessionId: null }),
       dispose: () => {},
     } as unknown as ChatController;
     const shared = acquireSharedChat({

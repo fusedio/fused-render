@@ -26,7 +26,7 @@
 // NO OPEN/CLOSE SLIDE: a width animation reflows every tab frame on every
 // frame of it (stage 2's brief: never), and a transform slide would need the
 // tabs to stop at the panel's final edge from the first frame — not cheap.
-import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { Suspense, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { getPanelWidth, PANEL_MIN_W, setPanelWidth, usePanelWidth } from "./panel-width";
 import type { PanelParamsHost } from "./panel-params";
 import { drawOrder, type ChatSeats } from "./panel-chats";
@@ -79,6 +79,30 @@ function Keep({ shown, children }: { shown: boolean; children: ReactNode }) {
     <div ref={ref} className={"ws-panel-keep" + (shown ? "" : " is-hidden")} aria-hidden={shown ? undefined : true}>
       {children}
     </div>
+  );
+}
+
+/**
+ * A KEPT VIEW THAT IS HIDDEN DOES NO WORK (owner, 2026-12-01: "why does this
+ * feel laggy and sticky"). The kept Tasks list re-rendered all its rows —
+ * ~136 cards, ~1,500 cells — on every listing change while a chat sat on top
+ * of it, and a chat's own typing is one (its draft lands in the listing): a
+ * 60–100 ms long task every other keystroke in the composer. Frozen, it
+ * suspends behind a fallback-less boundary: its state, DOM and scroll stay
+ * (Chrome keeps `scrollTop` across the boundary's `display: none`), React
+ * defers its updates to idle time, and showing it again renders it once, up to
+ * date.
+ */
+const NEVER: Promise<never> = new Promise(() => {});
+function Suspender({ freeze, children }: { freeze: boolean; children: ReactNode }) {
+  if (freeze) throw NEVER;
+  return <>{children}</>;
+}
+function Freeze({ freeze, children }: { freeze: boolean; children: ReactNode }) {
+  return (
+    <Suspense fallback={null}>
+      <Suspender freeze={freeze}>{children}</Suspender>
+    </Suspense>
   );
 }
 
@@ -208,6 +232,7 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
       <div className="ws-panel-col">
         {keepTasks && (
           <Keep shown={tasksShown}>
+           <Freeze freeze={!tasksShown}>
             <TasksView
               // Hidden, no peek: the next showing is the list unless its URL names one.
               peek={v?.kind === "tasks" ? v.peek : null}
@@ -217,6 +242,7 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
               onHide={p.onHide}
               onNavigate={p.onNavigate}
             />
+           </Freeze>
           </Keep>
         )}
         {botsUrl !== null && (

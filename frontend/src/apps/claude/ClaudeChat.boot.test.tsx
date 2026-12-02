@@ -730,6 +730,41 @@ test("an ask opened over a stale session_id starts a NEW conversation", async ()
   expect(started()[0]!.params.session_id ?? "").toBe("");
 });
 
+test("a new chat keeps its own run when another mount is already on the session it opens", async () => {
+  // Review, 05a573746: a mount on the new session (the rail ring, the panel
+  // door) seated before the private chat filed itself; the private chat lost
+  // the key and its mount swapped off — disposing the controller that owned
+  // the live run and the reader's own turn.
+  startAnswer = { run_id: "r-early", session_id: "s-early" };
+  const inner = globalThis.fetch;
+  let laps = 0;
+  (globalThis as { fetch: unknown }).fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) === "/api/claude/agent") {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, string>;
+      if (body.action === "poll") {
+        runs.push({ action: "poll", params: body });
+        laps++;
+        await new Promise((r) => setTimeout(r, 30));
+        return jsonRes(laps < 3 ? { done: false, session_id: "s-early", text: "partial" } : { done: true, session_id: "s-early", text: "final answer here" });
+      }
+    }
+    return inner(input, init);
+  };
+  await mountChat({ initialSessionId: "s-early" });
+  const { r } = await mountChat({});
+  const box = r.root.findAllByType("textarea")[0]!;
+  await act(async () => {
+    box.props.onChange({ target: { value: "hello typed" }, currentTarget: { value: "hello typed" } });
+  });
+  await act(async () => {
+    r.root.findAllByType("form")[0]!.props.onSubmit({ preventDefault: () => {} });
+  });
+  await settle(1500);
+  const txt = JSON.stringify(r.toJSON());
+  expect(txt).toContain("hello typed");
+  expect(txt).toContain("final answer here");
+});
+
 /** The rendered TEXT of every element with exactly this class — flattened off
  *  the JSON tree rather than read out of `props.children`, so a sentence React
  *  splits into several nodes still comes back as one string (P3R1-8). */

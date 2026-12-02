@@ -1890,13 +1890,20 @@ function ChatBody(props: ChatBodyProps) {
   // it — the registry keys on file + session, so even the same session gets a
   // controller built for the new file — and the boot below runs again on it
   // (`bootedFor`).
+  //
+  // The registry keys on the session alone, so the same session under the new
+  // file is the SAME chat: kept while other windows share it (they send with
+  // the file it was built for), rebuilt — a fresh private chat, booted below,
+  // filed under the session again once it opens it — when this mount is alone.
   useEffect(() => {
     if (sharedFile.current === file) return;
-    swapShared(
-      props.breakout ? null : params.get("session_id") || null,
-      sharedSeed(params, props),
-      file,
-    );
+    const cur = sharedRef.current;
+    const sole = cur.seats().every((x) => x.id === seat.id);
+    if (!sole && cur.key && cur.key === params.get("session_id")) {
+      sharedFile.current = file;
+      return;
+    }
+    swapShared(null, sharedSeed(params, props), file);
   }, [file, swapShared]);
   const controller = shared.controller;
   /** Every send this mount makes goes through here, so its hand-backs
@@ -1937,8 +1944,15 @@ function ChatBody(props: ChatBodyProps) {
     const s = sharedRef.current;
     if (s.controller !== controller || s.key === sid) return;
     if (adoptKey(s, sid)) return;
-    swapShared(sid, { session_id: sid }, sharedFile.current);
-  }, [state.sessionId, controller, props.breakout, swapShared]);
+    // THE CONTROLLER THAT OWNS THE LIVE RUN IS NEVER LET GO for the one already
+    // filed under its session: it holds the stream and this mount's own turn.
+    // It moves over once its run is done (`state.status` below).
+    if (controller.isBusy() || state.status !== "idle") return;
+    // …and the chat it joins re-reads the transcript: the turn this mount just
+    // watched land may be one that chat never saw.
+    const next = swapShared(sid, { session_id: sid }, sharedFile.current);
+    void next.controller.refreshHistory(sid);
+  }, [state.sessionId, state.status, controller, props.breakout, swapShared]);
   // A NEW `session_id` ON THIS MOUNT'S OWN STORE — the host's (`useHostIds`),
   // the address bar's (Back/Forward) — is another conversation: a swap, never
   // a write into the chat other windows share (the mirror does not carry
@@ -1957,6 +1971,10 @@ function ChatBody(props: ChatBodyProps) {
     () =>
       params.onChange(() => {
         queueMicrotask(() => {
+          // A KEPT, HIDDEN seat follows nothing: its store may read the live
+          // `_right` for a moment while it is put away (panel-params), and a
+          // swap there would re-point a chat nobody is looking at.
+          if (hiddenRef.current) return;
           const want = params.get("session_id") || "";
           const cur = sharedRef.current;
           const have = cur.params.get("session_id") || cur.controller.getState().sessionId || "";
@@ -4478,7 +4496,7 @@ function ChatBody(props: ChatBodyProps) {
         turns: state.turns,
         // Closing a card mid-run must end the run (it is the card's own research run).
         running: state.status !== "idle",
-        stop: () => void controller.stopRun(),
+        stop: () => void sharedRef.current.stop(),
         send: (text: string) => breakoutSendRef.current?.(text),
       });
     }
@@ -5152,7 +5170,9 @@ function ChatBody(props: ChatBodyProps) {
       answerQuestion: controller.answerQuestion,
       decidePlan: controller.decidePlan,
       dismissCard: controller.dismissCard,
-      stopRun: controller.stopRun,
+      // Stop for every window on this chat (`onStop`'s road): another
+      // window's parked lines must not drain into the turn just stopped.
+      stopRun: () => sharedRef.current.stop(),
       addNote: controller.addNote,
       navigate: onNavigate,
     }),
@@ -5396,7 +5416,14 @@ function ChatBody(props: ChatBodyProps) {
     setRunParam: (runId) => params.set({ run: runId }, { history: "replace" }),
     // Every mount on a shared chat polls the schedule; only the FRONT one acts
     // on a fired run, or each would append the same turn.
-    isFront: () => sharedRef.current.frontId() === seat.id,
+    // …and with no window SHOWN (every seat kept, hidden), the newest seat
+    // acts, as a lone mount always did.
+    isFront: () => {
+      const s = sharedRef.current;
+      const f = s.frontId();
+      const all = s.seats();
+      return f ? f === seat.id : all[all.length - 1]?.id === seat.id;
+    },
   });
   /** Stable across renders (`useSchedule` memoises it on the watcher), so the
    *  delete below may depend on it by name. */

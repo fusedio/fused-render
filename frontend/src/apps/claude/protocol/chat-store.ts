@@ -128,15 +128,23 @@ export interface SharedChat {
   onSeatsChange(cb: () => void): () => void;
 }
 
-/** Registry key: one chat per (file, session). Different files on one session are different chats. */
-export function sharedChatKey(file: string | null, sessionId: string): string {
-  return (file ?? "") + "\0" + sessionId;
+/** Registry key: one chat per SESSION, whatever file a mount names it by. The
+ *  sites that open a chat spell its file differently (the rail card: the task's
+ *  entry or target; the side panel: the view's folder — the server treats a
+ *  folder and its entry as one target), and keyed on file they built two
+ *  controllers for one conversation. The first mount's `file` is the one the
+ *  controller sends with. `file` stays in the signature for the callers. */
+export function sharedChatKey(_file: string | null, sessionId: string): string {
+  return sessionId;
 }
 
 /** Most send records kept for return routing; the oldest is dropped beyond this. */
 export const SEND_RECORD_CAP = 512;
 
-export const GRACE_MS = 30_000;
+/** How long a chat nobody shows keeps running: a close and a quick reopen land
+ *  on the same state. Short: the rail card and the side panel keep their last
+ *  chats mounted anyway, and every graced chat is a poll loop. */
+export const GRACE_MS = 5_000;
 
 export interface Timers {
   set(fn: () => void, ms: number): unknown;
@@ -369,6 +377,18 @@ export function acquireSharedChat(opts: AcquireOpts): SharedChat {
   };
 
   const controller = opts.make({ ...opts.config, params, ...router });
+  // A PRIVATE CHAT IS FILED THE MOMENT ITS CONTROLLER NAMES A SESSION — in the
+  // same tick as the `start` answer, not in a React effect a render later. In
+  // that gap a second mount on the new session (the rail ring, the panel door)
+  // built its own controller, the private one lost the key, and the mount that
+  // owned the live run swapped off it (review, 05a573746). A fork that moves
+  // the chat to a new id is re-filed the same way. A breakout stays private.
+  if (!opts.config.breakout) {
+    controller.subscribe(() => {
+      const sid = controller.getState().sessionId;
+      if (sid && sid !== entry.key && !entry.disposed) adoptKey(shared, sid);
+    });
+  }
 
   const bound =
     (id: string, road: "sendMessage" | "sendFollowUp") =>
@@ -491,7 +511,11 @@ export function acquireSharedChat(opts: AcquireOpts): SharedChat {
     },
     stop() {
       if (disposed) return Promise.resolve();
-      broadcast((s) => s.onStopping?.());
+      try {
+        broadcast((s) => s.onStopping?.());
+      } catch {
+        // A seat that failed to park its outbox never keeps the run going.
+      }
       return controller.stopRun();
     },
     frontId: () => (disposed ? null : front),
@@ -521,7 +545,8 @@ export function acquireSharedChat(opts: AcquireOpts): SharedChat {
       entry.refcount--;
       if (entry.refcount > 0) return;
       cancelGrace(entry);
-      if (opts?.now) {
+      // A PRIVATE chat nobody can acquire again by key goes at once too.
+      if (opts?.now || entry.regKey === null) {
         entry.dispose();
         return;
       }
@@ -611,6 +636,7 @@ export function _registry(): {
 
 // THE BROWSER'S VIEW OF THE REGISTRY (QA): `__fusedChatRegistry().list()` in a
 // devtools console says how many controllers are live and who sits on each.
-if (typeof window !== "undefined") {
+// Dev builds only: it never ships.
+if (typeof window !== "undefined" && import.meta.env?.DEV) {
   (window as unknown as { __fusedChatRegistry?: typeof _registry }).__fusedChatRegistry = _registry;
 }

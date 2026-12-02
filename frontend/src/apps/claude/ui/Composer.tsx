@@ -25,6 +25,8 @@ import {
   heldFormOf,
   joinDraft,
   peekDraftSyncer,
+  echoDraftText,
+  onDraftText,
   rememberDraftVersion,
   useAutosave,
   type ChatDraft,
@@ -707,6 +709,8 @@ export function ComposerCard({
   // the one fork this file has, and every rule below hangs off it (see "THE
   // DRAFT, AND THE TWO BOXES THAT KEEP ONE DIFFERENTLY").
   const [text, setText] = useState("");
+  /** This box, on the draft echo channel (`echoDraftText`). */
+  const [echoToken] = useState(() => ({}));
   const restoreAttachments = useRef(onRestoreAttachments);
   restoreAttachments.current = onRestoreAttachments;
   const { ref: boxRef, grow } = useAutoGrow(text);
@@ -1332,6 +1336,8 @@ export function ComposerCard({
         draftSyncer(draftKeyRef.current).setText(words, value.attachments, undefined, {
           defer: true,
         });
+        // …and the chat's other boxes on this page take the words (`onDraftText`).
+        echoDraftText(draftKeyRef.current, words, echoToken);
         return;
       }
       // THE HELD DRAFT: stated, not sent. `defer` leaves it for the next flush
@@ -1361,6 +1367,22 @@ export function ComposerCard({
   // in this file uses for the same reason.
   const autosaveRef = useRef(autosave);
   autosaveRef.current = autosave;
+  // ONE DRAFT PER CHAT ON THIS PAGE (platform/lib/drafts `onDraftText`): the
+  // words another box on this session states land here unless the reader is
+  // typing HERE. Baselined, so taking them is not a change this box states back.
+  useEffect(() => {
+    if (!hasSession || !draftKey) return;
+    return onDraftText(draftKey, (words, from) => {
+      // The reader is typing HERE: a box with the caret, not one put away
+      // behind another view (an inert ancestor keeps a stale focus flag).
+      const typingHere = focusedRef.current && !boxRef.current?.closest("[inert]");
+      if (from === echoToken || typingHere) return;
+      if (words === textRef.current) return;
+      textRef.current = words;
+      autosaveRef.current.reset({ text: words, attachments: trayDraftRef.current });
+      setText(words);
+    });
+  }, [hasSession, draftKey, echoToken]);
 
   /**
    * THE MOMENT THE CHAT GETS A SESSION, AND WHAT IS IN THE BOX WHEN IT DOES
