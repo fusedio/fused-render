@@ -43,6 +43,7 @@ import {
   Row,
   Rows,
   RowSkeleton,
+  useLoadedFade,
   Spinner,
   StepFrame,
   TextLink,
@@ -245,6 +246,8 @@ export function ModelsStep({ picks }: { picks: ModelPicks }) {
   }, [picks, checked]);
 
   const { jobs, refresh } = useJobs();
+  // The rows fade in over their placeholders, when there were any.
+  const loadedFade = useLoadedFade(picks === null);
   // Deliberately NOT `activeJobByModel`: that map drops a terminal row (the
   // stale-busy fix for pages that gate on mere presence), and this step reads
   // the STATE — a `done` row is how a finished download turns into a tick, an
@@ -419,14 +422,15 @@ export function ModelsStep({ picks }: { picks: ModelPicks }) {
       {picks === null ? (
         // The catalog still answering: rows of the real rows' height (a
         // checkbox lead, a name and the model's line under it), so the list
-        // and the Actions row under it do not move when it lands.
+        // and the Actions row under it do not move when it lands. The second
+        // line in the real line's mono face, which sets its height.
         <Rows>
           {Array.from({ length: SKELETON_ROWS }, (_, i) => (
-            <RowSkeleton key={i} sub lead={<Checkbox on={false} />} />
+            <RowSkeleton key={i} sub={<span className="font-mono text-[12px]">{" "}</span>} lead={<Checkbox on={false} />} />
           ))}
         </Rows>
       ) : (
-        <Rows role="group" label="Models" scroll>
+        <Rows role="group" label="Models" scroll className={loadedFade}>
           {rows.map((r) => (
             <ModelRow
               key={r.pick.model.id}

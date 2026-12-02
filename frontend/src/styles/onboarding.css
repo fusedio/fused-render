@@ -41,9 +41,23 @@
   margin: -2px calc(-0.875rem - 2px);
 }
 
-/* The right half: a faint lime-tinted glow from the top right corner. */
+/* The right half: a faint lime-tinted glow from the top right corner. One
+   element for every split step (frame.tsx RightPanel); a solo step fades it
+   out (and back in), hidden once faded so nothing behind the column can be
+   reached. */
 .onboarding .ob-right {
   background: radial-gradient(70% 80% at 85% 10%, var(--ob-glow) 0%, var(--ob-panel) 60%);
+  transition:
+    opacity 250ms ease,
+    visibility 0s;
+}
+
+.onboarding .ob-right[data-off] {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 250ms ease,
+    visibility 0s linear 250ms;
 }
 
 /* The product clip's window: wider than its half, so it bleeds off the
@@ -52,6 +66,7 @@
    cropped INTO it (`object-fit: cover`), so a poster, a clip whose metadata
    just landed, a failed load or another step's clip all paint the same box. */
 .onboarding .ob-window {
+  position: relative;
   flex: none;
   width: 112%;
   height: min(74%, 680px);
@@ -70,6 +85,106 @@
   height: 100%;
   object-fit: cover;
   object-position: left top;
+}
+
+/* One clip per layer (StepVideo): invisible until it has a frame, then faded
+   in over the last. Opaque, so a layer with nothing to show still covers the
+   clip it replaces. */
+.onboarding .ob-layer {
+  position: absolute;
+  inset: 0;
+  background: var(--ob-window);
+  opacity: 0;
+  transition: opacity 350ms ease;
+}
+
+.onboarding .ob-layer[data-shown] {
+  opacity: 1;
+}
+
+/* ---- Motion ---------------------------------------------------------------
+   Quiet and quick, no bounce: opacity and transform only (colours on hover),
+   never anything that moves the layout, and none of it under reduced motion
+   (the block at the end). */
+
+/* The wizard opening: the surface fades in once. The root outlives every
+   step, so this never replays on a step change. */
+.onboarding {
+  animation: ob-fade 200ms ease-out backwards;
+}
+
+/* A STEP'S ENTRANCE (frame.tsx StepFrame): the body's blocks (title, lead,
+   lists, actions) rise 8px into place, 35ms apart, from the fifth on
+   together. Held only while `data-ob-enter` is on (the first 450ms of the
+   step), so a block that arrives later in the step does not play it.
+   `backwards` and a `from`-only keyframe: before its delay a block is at the
+   start, after its run it is simply itself — nothing is left half
+   transparent or transformed, whatever is pressed meanwhile. A display:
+   contents wrapper (CanvasStep, IndexesStep) has no box to fade, so its
+   children take its turn. Going Back they settle from 8px above. */
+.onboarding .ob-body[data-ob-enter] > :not(.contents, .ob-fade-in),
+.onboarding .ob-body[data-ob-enter] > .contents > :not(.ob-fade-in) {
+  animation: ob-enter 240ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  animation-delay: calc(var(--ob-i, 0) * 35ms);
+}
+
+.onboarding .ob-body[data-ob-enter="back"] {
+  --ob-rise: -8px;
+}
+
+.onboarding .ob-body > :nth-child(2) {
+  --ob-i: 1;
+}
+.onboarding .ob-body > :nth-child(3) {
+  --ob-i: 2;
+}
+.onboarding .ob-body > :nth-child(4) {
+  --ob-i: 3;
+}
+.onboarding .ob-body > :nth-child(n + 5) {
+  --ob-i: 4;
+}
+
+@keyframes ob-enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--ob-rise, 8px));
+  }
+}
+
+/* Content that replaces its placeholder fades in where the placeholder was
+   (frame.tsx useLoadedFade); its height is the placeholder's. */
+.onboarding .ob-fade-in {
+  animation: ob-fade 150ms ease-out backwards;
+}
+
+@keyframes ob-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The progress segments: a segment reached fills from the left. */
+.onboarding .ob-seg-fill {
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.onboarding .ob-seg-fill[data-on] {
+  transform: none;
+}
+
+/* A radio's dot or a checkbox's tick arriving. */
+.onboarding .ob-mark {
+  animation: ob-mark 120ms ease-out backwards;
+}
+
+@keyframes ob-mark {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
 }
 
 /* Waiting: a hairline ring with one lime arc turning on it. */
@@ -98,9 +213,17 @@
 }
 
 /* Still, not stopped half-way: reduced-motion.css collapses every animation
-   to one 0.01ms run, which would leave the arc wherever it landed. */
+   to one 0.01ms run, which would leave the arc wherever it landed.
+
+   And NOTHING ELSE MOVES. reduced-motion.css shortens durations but leaves an
+   `animation-delay` alone, so the staggered entrance would still hide a block
+   for its delay; every animation and transition in the wizard is off. */
 @media (prefers-reduced-motion: reduce) {
-  .onboarding .ob-ring::before {
+  .onboarding,
+  .onboarding *,
+  .onboarding *::before,
+  .onboarding *::after {
     animation: none !important;
+    transition: none !important;
   }
 }

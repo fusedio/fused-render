@@ -5,7 +5,7 @@
 import { describe, expect, it } from "bun:test";
 import type { OnboardingState } from "@platform/lib/api";
 
-import { asStepId, openingStep, reachable, resolveStep, TRACK_STEPS } from "./nav";
+import { arrowBack, asStepId, openingStep, reachable, resolveStep, TRACK_STEPS, urlWrite, wizardDepth } from "./nav";
 import { meterVisible, onboardingUrl, openStage, startConfirmed, TRACK_STAGES, type Track } from "./progress";
 
 type Stage = { status: "pending" | "partial" | "complete" | "n/a"; meta?: Record<string, unknown> };
@@ -18,6 +18,47 @@ function state(track: Track | null, stages: Record<string, Stage>): OnboardingSt
 
 const done = (track: Track): Record<string, Stage> =>
   Object.fromEntries(TRACK_STAGES[track].map((id) => [id, id === "about" ? { status: "complete", meta: { track } } : { status: "complete" }]));
+
+describe("the Back arrow is the browser's Back", () => {
+  it("goes back in history while a step entry of ours is behind", () => {
+    expect(arrowBack(1, 3)).toBe("history");
+    expect(arrowBack(4, 1)).toBe("history"); // after a segment jump: where the browser's would go
+  });
+  it("with nothing of ours behind, replaces with the track's previous step (a push would loop)", () => {
+    expect(arrowBack(0, 3)).toBe("replace");
+    expect(arrowBack(0, 1)).toBe("replace");
+  });
+  it("does nothing on the first step with nothing behind", () => {
+    expect(arrowBack(0, 0)).toBe("none");
+  });
+});
+
+describe("the URL follows the step", () => {
+  it("pushes a move to another step, so browser Back walks the steps", () => {
+    expect(urlWrite("about", "tools", true)).toBe("push");
+    expect(urlWrite("tools", "about", true)).toBe("push"); // a segment back is a move too
+  });
+
+  it("replaces a correction, so Back never lands on a step that bounces", () => {
+    expect(urlWrite(null, "agent", false)).toBe("replace"); // first sync on load
+    expect(urlWrite("fda", "models", false)).toBe("replace"); // a step this machine lacks
+    expect(urlWrite("signin", "about", false)).toBe("replace"); // not reachable yet
+    expect(urlWrite("claude", "agent", false)).toBe("replace"); // a stage id in the URL
+  });
+
+  it("writes nothing when the URL already names the step", () => {
+    expect(urlWrite("tools", "tools", true)).toBeNull(); // Back/Forward landed as named
+    expect(urlWrite("tools", "tools", false)).toBeNull();
+  });
+
+  it("reads the depth only off an entry the wizard pushed", () => {
+    expect(wizardDepth({ obDepth: 3 })).toBe(3);
+    expect(wizardDepth(null)).toBe(0);
+    expect(wizardDepth({ fsDir: true })).toBe(0);
+    expect(wizardDepth({ obDepth: -1 })).toBe(0);
+    expect(wizardDepth({ obDepth: "2" })).toBe(0);
+  });
+});
 
 describe("the order", () => {
   it("Agent first, the question second, on both tracks", () => {

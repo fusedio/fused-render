@@ -24,11 +24,25 @@
 // `pressPrimary` for a primary that is a link) and the footer names what
 // Enter and Escape do. Focus lands once per step on its field, its picked
 // radio or its primary (`data-ob-primary`).
+//
+// WHAT OUTLIVES A STEP (2026-12-02, "the layout is jarring"). The shell, not
+// the step, draws the column's box, the top bar and the right panel: a step
+// change swaps only the column's body and its hints, so the progress
+// segments can fill rather than pop and the clip's window never blinks (a
+// remounted <video> paints empty for a frame). A step names its clip through
+// StepFrame `video`, published to the shell before paint.
+//
+// MOTION (styles/onboarding.css has the rules): the body's blocks rise in on
+// a step change (StepFrame `data-ob-enter`), the panel's clips crossfade
+// (StepVideo), the panel fades for a solo step; nothing animates layout, and
+// nothing animates under reduced motion.
 import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
+  useState,
   type ComponentProps,
   type CSSProperties,
   type KeyboardEvent,
@@ -94,6 +108,9 @@ export interface Wizard {
   /** Leave the wizard for the app. "complete" stops the auto-show as done;
    *  "dismiss" as skipped. Either way it navigates away. */
   finish: (how: "complete" | "dismiss") => void;
+  /** Which way the last move went: 1 forward, -1 back. The new step's
+   *  blocks rise from below going forward and settle from above going back. */
+  enterFrom: 1 | -1;
 }
 
 const WizardContext = createContext<Wizard | null>(null);
@@ -173,8 +190,14 @@ const WIZARD_PALETTE = {
   "--ring": "oklch(0.556 0 0)",
 } as CSSProperties;
 
-/** The wizard's root: the full-window dark surface, and the context every
- *  step reads. OnboardingWizard renders exactly one, around the current step. */
+/** How a step's StepFrame tells the shell which clip the right panel shows
+ *  (`null`: none, the solo frame). */
+const PanelContext = createContext<((video: VideoName | null) => void) | null>(null);
+
+/** The wizard's root: the full-window dark surface, the context every step
+ *  reads, and what stays put across steps — the column's box, the top bar
+ *  and the right panel. OnboardingWizard renders exactly one, around the
+ *  current step; the step's StepFrame fills the column below the top bar. */
 export function WizardShell({
   wizard,
   keys,
@@ -186,20 +209,63 @@ export function WizardShell({
   label: string;
   children: ReactNode;
 }) {
+  // The current step's clip, as its StepFrame last said (a layout effect, so
+  // before the step's first paint). `undefined` until a step has drawn — a
+  // lazy step still loading on a direct load — and kept while the next one
+  // loads, so the panel neither blinks nor guesses.
+  const [video, setVideo] = useState<VideoName | null | undefined>(undefined);
+  const solo = video === null;
   return (
     <WizardContext.Provider value={wizard}>
       <KeysContext.Provider value={keys}>
-        <div
-          className="onboarding flex min-h-0 flex-1 flex-col bg-[var(--ob-bg)] text-[15px] leading-[1.4] text-[var(--ob-fg)]"
-          style={WIZARD_PALETTE}
-          // A landmark, so the label is read (a plain div's is ignored).
-          role="region"
-          aria-label={label}
-        >
-          {children}
-        </div>
+        <PanelContext.Provider value={setVideo}>
+          <div
+            className="onboarding relative flex min-h-0 flex-1 bg-[var(--ob-bg)] text-[15px] leading-[1.4] text-[var(--ob-fg)]"
+            style={WIZARD_PALETTE}
+            // A landmark, so the label is read (a plain div's is ignored).
+            role="region"
+            aria-label={label}
+          >
+            <section
+              // `ob-column` makes the section a size container (onboarding.css),
+              // so StepFrame's `cqh` is a percentage of the wizard's height.
+              // Above the panel (z-1): a solo step's column is full width, and
+              // the panel fading out behind it must not cover its right half.
+              className={cn(
+                "ob-column relative z-[1] flex min-h-0 min-w-0 flex-col",
+                solo ? "w-full" : "w-[41%] max-[860px]:w-full",
+              )}
+            >
+              <TopBar />
+              {children}
+            </section>
+            {/* Mounted once a step has said what it shows, so its first style
+                is already the right one (a panel mounted visible and then
+                told "solo" would fade out on a direct load of a solo step). */}
+            {video !== undefined && <RightPanel video={video} />}
+          </div>
+        </PanelContext.Provider>
       </KeysContext.Provider>
     </WizardContext.Provider>
+  );
+}
+
+/** The right half: a faint glow and the clip's window, the same element on
+ *  every split step (only the clip inside changes, by crossfade: StepVideo).
+ *  ABSOLUTE over the right 59%, not a flex item: on a solo step it fades out
+ *  (onboarding.css `data-off`) holding the last clip, and its fade must not
+ *  move the column. */
+function RightPanel({ video }: { video: VideoName | null }) {
+  const held = useRef(video);
+  if (video) held.current = video;
+  return (
+    <div
+      aria-hidden
+      data-off={video === null || undefined}
+      className="ob-right absolute inset-y-0 right-0 flex w-[59%] min-w-0 items-center overflow-hidden py-12 pl-10 max-[860px]:hidden"
+    >
+      {held.current && <StepVideo name={held.current} />}
+    </div>
   );
 }
 
@@ -257,7 +323,10 @@ function TopBar() {
   const leave = () => finish(last ? "complete" : "dismiss");
   const markLabel = last ? "Finish setup" : "Exit setup";
   return (
-    <div className={cn("flex h-[60px] shrink-0 items-center pt-7", COLUMN_X)}>
+    // `data-ob-topbar`: focus left here by a click (Back, a segment) is not
+    // the reader's placement, so the next step still focuses its control
+    // (StepFrame). The bar outlives the step, so a clicked Back keeps focus.
+    <div data-ob-topbar="" className={cn("flex h-[60px] shrink-0 items-center pt-7", COLUMN_X)}>
       <button
         type="button"
         onClick={leave}
@@ -284,20 +353,29 @@ function TopBar() {
               type="button"
               // Every segment is a link, both ways, once the question is
               // answered: nothing before the last step gates anything after
-              // it. Before that, only Agent and the question are.
-              disabled={!answered && i > steps.findIndex((x) => x.id === "about")}
+              // it. Before that, only Agent and the question are — except ON
+              // the question, where a later segment is a way to leave it
+              // forward, and so answers it with the row selected
+              // (OnboardingWizard `goTo`).
+              disabled={
+                !answered &&
+                i > steps.findIndex((x) => x.id === "about") &&
+                steps[stepIndex]?.id !== "about"
+              }
               onClick={() => goTo(s.id)}
               title={s.label}
               aria-label={`${s.label}, step ${i + 1} of ${steps.length}`}
               aria-current={i === stepIndex ? "step" : undefined}
               className="block h-3 w-full cursor-pointer appearance-none border-0 bg-transparent p-0 outline-none disabled:cursor-default focus-visible:ring-2 focus-visible:ring-[var(--ob-faint)]"
             >
-              <span
-                className={cn(
-                  "block h-[3px] w-full rounded-full",
-                  i <= stepIndex ? "bg-[var(--accent)]" : "bg-[var(--ob-line)]",
-                )}
-              />
+              {/* The fill is an overlay scaled from the left, so a segment
+                  reached fills over 300ms (onboarding.css `.ob-seg-fill`). */}
+              <span className="relative block h-[3px] w-full overflow-hidden rounded-full bg-[var(--ob-line)]">
+                <span
+                  data-on={i <= stepIndex || undefined}
+                  className="ob-seg-fill absolute inset-0 rounded-full bg-[var(--accent)]"
+                />
+              </span>
             </button>
           </li>
         ))}
@@ -365,7 +443,8 @@ export function StepFrame({
   children?: ReactNode;
 }) {
   const keysRef = useContext(KeysContext);
-  const { stepId } = useWizard();
+  const setPanel = useContext(PanelContext);
+  const { stepId, enterFrom } = useWizard();
   // Every render, so the wizard's listener always holds this render's
   // closures; cleared on unmount so the next step starts from the defaults.
   useEffect(() => {
@@ -375,6 +454,24 @@ export function StepFrame({
       keysRef.current = {};
     };
   });
+  // The panel's clip (or none: solo), before this step's first paint. No
+  // cleanup: the next step's frame says its own in the same commit, and a
+  // step still loading leaves the panel as it was.
+  useLayoutEffect(() => {
+    setPanel?.(video ?? null);
+  }, [setPanel, video]);
+  // THE ENTRANCE: the body's blocks rise in once, when this step mounts
+  // (onboarding.css `[data-ob-enter]`). The attribute is dropped once the
+  // last staggered block has landed, so a block that arrives later in the
+  // step (an error line, a list after its skeleton) never replays it. The
+  // direction is the move's at mount; a state change within the step keeps
+  // this frame (same component, same element) and plays nothing.
+  const [enter] = useState<"fwd" | "back">(enterFrom === -1 ? "back" : "fwd");
+  const [entering, setEntering] = useState(true);
+  useEffect(() => {
+    const t = window.setTimeout(() => setEntering(false), ENTER_WINDOW_MS);
+    return () => window.clearTimeout(t);
+  }, []);
   // FOCUS LANDS ON THE STEP'S CONTROL, once per step: a field marked
   // `data-ob-autofocus`, else the picked radio, else the enabled primary
   // (`data-ob-primary`). Not the primary on a radio screen: a focused button
@@ -382,19 +479,20 @@ export function StepFrame({
   // `↑↓ choose` must keep working. Retried on every render until something
   // takes it — a step's control may arrive late (the Agent list after its
   // probes) or start disabled (Sign in before its first read). Never taken
-  // from somewhere the reader put it (a field, a dialog, the composer).
-  const sectionRef = useRef<HTMLElement | null>(null);
+  // from somewhere the reader put it (a field, a dialog, the composer); the
+  // top bar is not such a place (the Back just clicked, a segment).
+  const bodyRef = useRef<HTMLDivElement | null>(null);
   const focusedFor = useRef<StepId | null>(null);
   useEffect(() => {
-    const root = sectionRef.current;
+    const root = bodyRef.current;
     if (!root || focusedFor.current === stepId) return;
     const active = document.activeElement;
-    if (active && active !== document.body) {
+    if (active && active !== document.body && !active.closest("[data-ob-topbar]")) {
       if (root.contains(active)) focusedFor.current = stepId;
       return;
     }
     const target =
-      root.querySelector<HTMLElement>("[data-ob-autofocus]") ??
+      root.querySelector<HTMLElement>("[data-ob-autofocus]:not(:disabled)") ??
       root.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ??
       root.querySelector<HTMLElement>('[data-ob-primary]:not(:disabled):not([aria-disabled="true"])');
     if (!target) return;
@@ -403,71 +501,76 @@ export function StepFrame({
   });
   const solo = !video;
   return (
-    <div className="flex min-h-0 flex-1">
-      <section
-        ref={sectionRef}
-        // `ob-column` makes the section a size container (onboarding.css), so
-        // `cqh` below is a percentage of the wizard's height.
-        className={cn("ob-column flex min-h-0 min-w-0 flex-col", solo ? "w-full" : "w-[41%] max-[860px]:w-full")}
-      >
-        <TopBar />
-        {/* THE TITLE NEVER MOVES (owner, 2026-12-01: "lot of layout shifts").
-            It sits at 28% of the wizard's height on every step and in every
-            state, solo or split: the padding is that 28% less TopBar's fixed
-            60px, with a floor for a short window. 28%, not lower in the
-            window, so the tallest step (Agent, six agents in two groups)
-            still fits above the hints at 900px. Content grows DOWN from it.
-            It used to be the middle of a vertically centred block, so a row
-            arriving, a line of text or another step's taller body moved the
-            title.
+    <>
+      {/* Below the shell's TopBar, in the shell's column (WizardShell).
 
-            THE MIDDLE GIVES WAY, NOT THE ENDS. The body is exactly as tall
-            as the room between the title's anchor and the hints, less a 32px
-            clear; its children keep their height (`ob-body`), except a list
-            marked `scroll` (Rows), which shrinks and scrolls on its own. So
-            in a short window the title stays put and the Actions row stays
-            in view above the hints. A step with nothing marked `scroll`
-            overflows into this outer scroller instead, as a last resort.
-            `scrollbar-gutter`: a classic scrollbar appearing must not narrow
-            (or, solo, re-centre) the column. */}
-        <div className={cn("flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable]", COLUMN_X)}>
-          <div
-            className={cn(
-              "ob-body flex min-h-0 flex-1 flex-col gap-5 pt-[max(40px,calc(28cqh-60px))] pb-8 [&>button]:self-start [&>a]:self-start",
-              solo && "mx-auto w-full max-w-[640px]",
-            )}
-          >
-            <h1 className="m-0 text-[clamp(28px,3vw,42px)] leading-[1.08] font-medium tracking-[-0.03em] text-[var(--ob-fg)]">
-              {title}
-            </h1>
-            {lead && <p className="m-0 -mt-2 text-[var(--ob-muted)]">{lead}</p>}
-            {children}
-          </div>
-        </div>
-        {/* Always drawn, one line tall, never wrapping: hints of any length
-            (or none, `KEYS.none`) leave the column above at the same height. */}
+          THE TITLE NEVER MOVES (owner, 2026-12-01: "lot of layout shifts").
+          It sits at 28% of the wizard's height on every step and in every
+          state, solo or split: the padding is that 28% less TopBar's fixed
+          60px, with a floor for a short window. 28%, not lower in the
+          window, so the tallest step (Agent, six agents in two groups)
+          still fits above the hints at 900px. Content grows DOWN from it.
+          It used to be the middle of a vertically centred block, so a row
+          arriving, a line of text or another step's taller body moved the
+          title.
+
+          THE MIDDLE GIVES WAY, NOT THE ENDS. The body is exactly as tall
+          as the room between the title's anchor and the hints, less a 32px
+          clear; its children keep their height (`ob-body`), except a list
+          marked `scroll` (Rows), which shrinks and scrolls on its own. So
+          in a short window the title stays put and the Actions row stays
+          in view above the hints. A step with nothing marked `scroll`
+          overflows into this outer scroller instead, as a last resort.
+          `scrollbar-gutter`: a classic scrollbar appearing must not narrow
+          (or, solo, re-centre) the column. */}
+      <div ref={bodyRef} className={cn("flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable]", COLUMN_X)}>
         <div
-          data-ob-keys=""
+          data-ob-enter={entering ? enter : undefined}
           className={cn(
-            "flex h-[49px] shrink-0 gap-5 overflow-hidden pb-8 font-mono text-[11.5px] leading-[17px] whitespace-nowrap text-[var(--ob-faint)]",
-            COLUMN_X,
+            "ob-body flex min-h-0 flex-1 flex-col gap-5 pt-[max(40px,calc(28cqh-60px))] pb-8 [&>button]:self-start [&>a]:self-start",
+            solo && "mx-auto w-full max-w-[640px]",
           )}
-          aria-hidden
         >
-          {keys.map((k) => (
-            <span key={k.key + k.label}>
-              <b className="font-medium text-[var(--ob-muted)]">{k.key}</b> {k.label}
-            </span>
-          ))}
+          <h1 className="m-0 text-[clamp(28px,3vw,42px)] leading-[1.08] font-medium tracking-[-0.03em] text-[var(--ob-fg)]">
+            {title}
+          </h1>
+          {lead && <p className="m-0 -mt-2 text-[var(--ob-muted)]">{lead}</p>}
+          {children}
         </div>
-      </section>
-      {!solo && (
-        <div className="ob-right flex min-w-0 flex-1 items-center overflow-hidden py-12 pl-10 max-[860px]:hidden">
-          <StepVideo name={video} />
-        </div>
-      )}
-    </div>
+      </div>
+      {/* Always drawn, one line tall, never wrapping: hints of any length
+          (or none, `KEYS.none`) leave the column above at the same height. */}
+      <div
+        data-ob-keys=""
+        className={cn(
+          "flex h-[49px] shrink-0 gap-5 overflow-hidden pb-8 font-mono text-[11.5px] leading-[17px] whitespace-nowrap text-[var(--ob-faint)]",
+          COLUMN_X,
+        )}
+        aria-hidden
+      >
+        {keys.map((k) => (
+          <span key={k.key + k.label}>
+            <b className="font-medium text-[var(--ob-muted)]">{k.key}</b> {k.label}
+          </span>
+        ))}
+      </div>
+    </>
   );
+}
+
+/** How long a step's entrance is held (`data-ob-enter`): the last staggered
+ *  block's delay (4 × 35ms) and its 240ms rise, with a margin. */
+const ENTER_WINDOW_MS = 450;
+
+/** A class for content that replaces its own placeholder: it fades in
+ *  (150ms, `.ob-fade-in`) — but only when this mount actually SHOWED the
+ *  placeholder. Content that was there from the step's first frame (cached
+ *  data) enters with the step, and nothing replays when the content
+ *  re-renders, a row is ticked or a filter narrows the list. */
+export function useLoadedFade(loading: boolean): string | undefined {
+  const shown = useRef(false);
+  if (loading) shown.current = true;
+  return !loading && shown.current ? "ob-fade-in" : undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -577,7 +680,8 @@ export function Row({
       onClick={interactive ? onClick : undefined}
       onKeyDown={onKeyDown}
       className={cn(
-        "flex min-w-0 items-center gap-3.5 rounded-xl px-3.5 py-2.5 text-[var(--ob-muted)] outline-none transition-colors",
+        // Hover and selection ease (140ms), the hairline (a shadow) with them.
+        "flex min-w-0 items-center gap-3.5 rounded-xl px-3.5 py-2.5 text-[var(--ob-muted)] outline-none transition-[color,background-color,box-shadow] duration-[140ms] ease-out",
         selected && "bg-[var(--ob-surface)] text-[var(--ob-fg)] shadow-[inset_0_0_0_1px_var(--ob-line)]",
         interactive && "cursor-pointer hover:text-[var(--ob-fg)] focus-visible:ring-2 focus-visible:ring-[var(--ob-faint)]",
         disabled && "opacity-50",
@@ -600,9 +704,11 @@ export function Row({
 
 /** A `Row` that is still loading: the same box, a pulse instead of words, so
  *  the real rows land in its place and nothing under them moves. `sub` for a
- *  list whose rows have a second line; `lead` sized like the real lead (a
- *  thumbnail is taller than a checkbox and sets the row's height). */
-export function RowSkeleton({ sub = false, lead }: { sub?: boolean; lead?: ReactNode }) {
+ *  list whose rows have a second line — or that line's own empty shape when
+ *  the real one is set in another face (a mono span grows the line box by a
+ *  fraction of a pixel, which a list adds up); `lead` sized like the real
+ *  lead (a thumbnail is taller than a checkbox and sets the row's height). */
+export function RowSkeleton({ sub = false, lead }: { sub?: boolean | ReactNode; lead?: ReactNode }) {
   return (
     <div aria-hidden className="animate-pulse">
       <Row
@@ -611,7 +717,7 @@ export function RowSkeleton({ sub = false, lead }: { sub?: boolean; lead?: React
         // A non-breaking space is a real line box: the row's height is the
         // real row's to the pixel.
         name={" "}
-        sub={sub ? " " : undefined}
+        sub={sub !== true ? sub || undefined : " "}
       />
     </div>
   );
@@ -655,30 +761,26 @@ export function ReadyDot({ label }: { label?: string }) {
   return <span {...glyphA11y(label)} className="block size-2.5 shrink-0 rounded-full bg-[var(--ob-ok)]" />;
 }
 
-/** A radio mark for a Row's lead slot (the Row carries the semantics). */
+/** A radio mark for a Row's lead slot (the Row carries the semantics). The
+ *  picked mark is a layer over the ring, so it can ease in (`.ob-mark`). */
 export function Radio({ on }: { on: boolean }) {
   return (
-    <span
-      aria-hidden
-      className={cn(
-        "block size-4 shrink-0 rounded-full transition-shadow",
-        on ? "shadow-[inset_0_0_0_5px_var(--accent)]" : "shadow-[inset_0_0_0_2px_var(--ob-faint)]",
-      )}
-    />
+    <span aria-hidden className="relative block size-4 shrink-0 rounded-full shadow-[inset_0_0_0_2px_var(--ob-faint)]">
+      {on && <span className="ob-mark absolute inset-0 rounded-full shadow-[inset_0_0_0_5px_var(--accent)]" />}
+    </span>
   );
 }
 
-/** A checkbox mark for a Row's lead slot (the Row carries the semantics). */
+/** A checkbox mark for a Row's lead slot (the Row carries the semantics). The
+ *  ticked mark is a layer over the empty box, so it can ease in (`.ob-mark`). */
 export function Checkbox({ on }: { on: boolean }) {
   return (
-    <span
-      aria-hidden
-      className={cn(
-        "grid size-[18px] shrink-0 place-items-center rounded-[5px]",
-        on ? "bg-[var(--accent)] text-[var(--on-accent)]" : "shadow-[inset_0_0_0_2px_var(--ob-faint)]",
+    <span aria-hidden className="relative block size-[18px] shrink-0 rounded-[5px] shadow-[inset_0_0_0_2px_var(--ob-faint)]">
+      {on && (
+        <span className="ob-mark absolute inset-0 grid place-items-center rounded-[5px] bg-[var(--accent)] text-[var(--on-accent)]">
+          <Check className="size-3" strokeWidth={3.5} />
+        </span>
       )}
-    >
-      {on && <Check className="size-3" strokeWidth={3.5} />}
     </span>
   );
 }
@@ -757,8 +859,16 @@ type ButtonProps = Omit<ComponentProps<typeof Button>, "variant" | "size"> & {
   size?: "default" | "sm";
 };
 
-const BIG = "h-10 rounded-xl px-6 text-[15px] font-semibold";
-const SMALL = "h-7 rounded-lg px-3 text-[12.5px] font-semibold";
+// Both sizes: colours ease over 100ms (hover, disabled), and a press gives a
+// little (0.98) — a transform, so nothing beside the button moves.
+// The `has-data-[icon=…]` pair restates the padding on the icon's side: the
+// shadcn sizes trim it (`pr-2`) for an inline icon, which beside a px-6 left
+// put "Sign in ↗" visibly off-centre. Equal padding both sides, always. The
+// icon itself is centred on the box, which is the label's CAP height; 0.1em
+// down puts it on the x-height, where the lowercase eye reads its middle.
+const ICON = "has-data-[icon=inline-end]:pr-6 has-data-[icon=inline-start]:pl-6 [&>svg[data-icon]]:translate-y-[0.1em]";
+const BIG = `h-10 rounded-xl px-6 ${ICON} text-[15px] font-semibold duration-100 ease-out enabled:active:scale-[0.98]`;
+const SMALL = `h-7 rounded-lg px-3 ${ICON} has-data-[icon=inline-end]:pr-3 has-data-[icon=inline-start]:pl-3 text-[12.5px] font-semibold duration-100 ease-out enabled:active:scale-[0.98]`;
 
 /** THE one lime button on a screen. The full-size one is the screen's primary
  *  (`data-ob-primary`: where focus lands, what `pressPrimary` clicks); the

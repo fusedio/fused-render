@@ -97,6 +97,52 @@ export function reachable(id: StepId, answered: boolean): boolean {
   return answered || id === "about" || (BEFORE_QUESTION as readonly string[]).includes(id);
 }
 
+/** The query param that names the step (`/onboarding?step=fda`). App keeps it
+ *  out of the route epoch, so a Back between two steps is the wizard's own
+ *  business and never remounts it. */
+export const STEP_PARAM = "step";
+
+/** How the URL follows the step shown. A MOVE (an in-wizard door: Continue,
+ *  the Back arrow, a segment, Skip) to another step than the URL names is a
+ *  PUSH, so the browser's Back and Forward walk the steps visited. Anything
+ *  else that leaves the URL naming another step than the one shown is a
+ *  correction and a REPLACE: the first sync on load, a step this machine or
+ *  track does not have (`resolveStep`), one not reachable yet, a re-pick that
+ *  renames the step, a Back/Forward that resolved elsewhere. A pushed
+ *  correction would be a trap: Back would land on the step that bounced. */
+export function urlWrite(urlStep: string | null, shown: StepId, moved: boolean): "push" | "replace" | null {
+  if (urlStep === shown) return null;
+  return moved ? "push" : "replace";
+}
+
+/** What the wizard's own Back arrow does (owner, 2026-12-02: "the steps back
+ *  button on the top should do the back from browser history as well").
+ *  `history`: a step entry this run pushed sits behind this one (`depth` >
+ *  0), so the arrow IS the browser's Back — one stack, Forward returns, and
+ *  after a segment jump it goes where the browser's would, not to the
+ *  track's previous step. `replace`: nothing of ours behind (a direct load,
+ *  a meter link, a refresh), so a history Back would leave the wizard; the
+ *  track's previous step REPLACES this entry. Not a push: the pushed entry
+ *  would put one of ours behind it, and the arrow on it would go back to
+ *  where it came from — two steps trading places forever. Replacing keeps
+ *  browser Back leaving the wizard in one press. `none`: the first step. */
+export function arrowBack(depth: number, index: number): "history" | "replace" | "none" {
+  if (depth > 0) return "history";
+  return index > 0 ? "replace" : "none";
+}
+
+/** How many step entries the wizard has pushed above the first one it
+ *  opened on, read off an entry's `history.state` (each push stamps
+ *  `obDepth`). 0 for an entry the wizard did not push: the one it opened on,
+ *  a typed URL, another page's state. Closing collapses that many entries
+ *  (`history.go(-depth)`) before it leaves, so Back from the app does not
+ *  walk the steps again; a Back/Forward compares two depths for its
+ *  direction. */
+export function wizardDepth(state: unknown): number {
+  const d = (state as { obDepth?: unknown } | null)?.obDepth;
+  return typeof d === "number" && Number.isInteger(d) && d > 0 ? d : 0;
+}
+
 /** The step the wizard opens on. The URL's step when it names one (a
  *  refresh, browser Back, a meter link) and it is `reachable` — a later
  *  step while the question is unanswered (no track, or a row clicked but

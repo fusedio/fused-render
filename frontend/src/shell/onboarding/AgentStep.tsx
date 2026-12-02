@@ -25,7 +25,8 @@
 // installed". A row whose answer has not come is "Checking", never a guess.
 //
 // THE OPENING is decided once — when every agent has answered, or after
-// OPENING_PATIENCE_MS (a cold probe can take ~15 s) — and sorts the rows
+// OPENING_PATIENCE_MS (a cold probe can take ~15 s; a return on the same
+// page load skips it, `openedBefore`) — and sorts the rows
 // into their groups (ready, then installed, then the rest) and sets the pick:
 // the stored default when it is ready, still unanswered, or merely signed
 // out; else the first ready agent; else the nearest to ready. Late answers
@@ -66,7 +67,7 @@
 //     (agent-setup TERMINAL_SIGN_IN). The step never starts it: it shows the
 //     command to run in a terminal, and "Check again" (or coming back to
 //     the window) re-reads the health.
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 
 import { publishAgentBackendsChanged, useAgentBackends } from "@platform/lib/agent-backends";
 import { putAgentEnabled, putDefaultBackend, type ClaudeHealth } from "@platform/lib/api";
@@ -125,6 +126,24 @@ import { reportStage } from "./progress";
  *  out, and its return must open on that install, not on the list. Read once
  *  by the next opening. */
 let continuedInstall: AgentId | null = null;
+
+/** The step's own detection answers, for this page load. A return to the
+ *  step starts from them (and re-reads behind them), so with every agent
+ *  already answered the opening is settled before the first paint: the
+ *  first title drawn is the real one, never "Looking for coding agents"
+ *  for a few frames. */
+let detectedMemory: Partial<Record<AgentId, ClaudeHealth | null>> = {};
+
+/** An opening already happened on this page load. A first opening that ran
+ *  out of patience leaves probes still out, so `detectedMemory` alone would
+ *  make the return wait the patience again under "Looking…"; a return opens
+ *  at once on what is known instead, and the stragglers regroup as usual. */
+let openedBefore = false;
+
+/** How long the opening may take before the title says it is looking. A
+ *  first probe usually answers well inside it, and its title then replaces
+ *  an empty line rather than a "Looking…" that was up for three frames. */
+const LOOKING_AFTER_MS = 500;
 
 /** Every machine's opt-in past the D17 switch (see the header). */
 const SETUP_OPTS = { evenIfOff: true } as const;
@@ -370,7 +389,10 @@ export function AgentStep() {
   // Detection: the step's own read of all six, switch on or off
   // ---------------------------------------------------------------------
   // `undefined` = not answered yet; `null` = the read failed.
-  const [detected, setDetected] = useState<Partial<Record<AgentId, ClaudeHealth | null>>>({});
+  const [detected, setDetected] = useState<Partial<Record<AgentId, ClaudeHealth | null>>>(detectedMemory);
+  useEffect(() => {
+    detectedMemory = detected;
+  }, [detected]);
   const [rechecking, setRechecking] = useState<ReadonlySet<AgentId>>(() => new Set());
   const alive = useRef(true);
   useEffect(() => {
@@ -421,8 +443,9 @@ export function AgentStep() {
   const dflt = catalog.loaded && isAgentId(catalog.default) ? catalog.default : null;
 
   const allAnswered = AGENT_ORDER.every(answered) && catalog.loaded;
-  const [patienceOver, setPatienceOver] = useState(false);
+  const [patienceOver, setPatienceOver] = useState(openedBefore);
   useEffect(() => {
+    if (openedBefore) return;
     const t = window.setTimeout(() => setPatienceOver(true), OPENING_PATIENCE_MS);
     return () => window.clearTimeout(t);
   }, []);
@@ -457,8 +480,17 @@ export function AgentStep() {
   // "Check again" over all six re-sorts the rows once they have answered.
   const [resort, setResort] = useState(false);
 
-  // THE OPENING (see the header).
+  // The "Looking for coding agents" title, only for an opening that is slow.
+  const [lookingShown, setLookingShown] = useState(false);
   useEffect(() => {
+    const t = window.setTimeout(() => setLookingShown(true), LOOKING_AFTER_MS);
+    return () => window.clearTimeout(t);
+  }, []);
+
+  // THE OPENING (see the header). A layout effect: when every answer is
+  // already in (a return to the step, `detectedMemory`), the opening lands
+  // before the first paint, and so does every later one before its own.
+  useLayoutEffect(() => {
     if (arrival || !(allAnswered || patienceOver)) return;
     const anyReady = AGENT_ORDER.some((id) => states[id] === "ready");
     // AN INSTALL STILL RUNNING is where the screen picks up: the one this
@@ -477,6 +509,7 @@ export function AgentStep() {
     } else if (!touched.current) {
       setPicked(openingPick(states, dflt));
     }
+    openedBefore = true;
     setArrival({ order: sortByTier(states), ready: readyIds(), anyReady, partial: !allAnswered });
     // `states` and `setups` are fresh objects every render; the flags are
     // the trigger.
@@ -878,7 +911,9 @@ export function AgentStep() {
   // answered yet), so its opening title greets; a returning visit (a track
   // confirmed) keeps the plain titles.
   const title = !arrival
-    ? "Looking for coding agents"
+    ? lookingShown
+      ? "Looking for coding agents"
+      : " "
     : readyNow.length === 1
       ? questionAnswered
         ? `${agentName(readyNow[0])} is ready`

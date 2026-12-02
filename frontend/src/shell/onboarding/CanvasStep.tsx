@@ -57,6 +57,7 @@ import {
   Row,
   Rows,
   RowSkeleton,
+  useLoadedFade,
   Spinner,
   StepFrame,
   TextLink,
@@ -89,9 +90,27 @@ const displayName = (name: string) => name.replace(/_/g, " ");
  *  over five rows is one more thing to read. */
 const FILTER_FROM = 8;
 
-/** Placeholder rows while the list loads: the mockup's three, and what most
- *  accounts fill at least. */
-const SKELETON_ROWS = 3;
+/** Placeholder rows while the list loads: one more than the list's box shows
+ *  (`LIST_BOX`), so they fill it exactly as a long list does. */
+const SKELETON_ROWS = 6;
+
+/** The list's box: as tall as its rows, up to five and a bit (a sixth row
+ *  peeking says "scroll"). The placeholder is drawn in the same box. */
+const LIST_BOX = "max-h-[19.5rem]";
+
+/** What the last visit to this step saw, for this page load: who is signed
+ *  in, the environment shown and each environment's list. A return to the
+ *  step draws them at once and re-reads behind them (the Models step keeps
+ *  its memory the same way), instead of a placeholder every time. Only for
+ *  the same sign-in (`stamp`, the credentials' `creds_stamp`): after "Use
+ *  another account" the old account's list must not show, pressable, until
+ *  the re-read lands. */
+const seen: {
+  stamp: string | number | null | undefined;
+  signedEnvs: WorkbenchEnv[] | null;
+  env: WorkbenchEnv | null;
+  lists: Partial<Record<WorkbenchEnv, CanvasEntry[]>>;
+} = { stamp: undefined, signedEnvs: null, env: null, lists: {} };
 
 /** Where an open is. "copy" = create (a new canvas) and clone; "sync" =
  *  sync/start; "done" = the route is changing. */
@@ -144,9 +163,22 @@ export function CanvasStep() {
   const home = useHome();
   // The environments with a sign-in behind them, in order; null = not known
   // yet. `logged_in` is per environment, so each is asked on its own.
-  const [signedEnvs, setSignedEnvs] = useState<WorkbenchEnv[] | null>(null);
-  const [env, setEnv] = useState<WorkbenchEnv | null>(null);
-  const [canvases, setCanvases] = useState<CanvasEntry[] | null>(null);
+  // The last visit's answers, when they were for this same sign-in.
+  const [mem] = useState(() => (status && seen.stamp === status.creds_stamp ? seen : null));
+  const [signedEnvs, setSignedEnvs] = useState<WorkbenchEnv[] | null>(mem?.signedEnvs ?? null);
+  const [env, setEnv] = useState<WorkbenchEnv | null>(mem?.env ?? null);
+  const [canvases, setCanvases] = useState<CanvasEntry[] | null>(() => (mem?.env ? (mem.lists[mem.env] ?? null) : null));
+  const stamp = status?.creds_stamp;
+  useEffect(() => {
+    if (stamp === undefined) return;
+    if (seen.stamp !== stamp) seen.lists = {};
+    seen.stamp = stamp;
+    seen.signedEnvs = signedEnvs;
+    seen.env = env;
+  }, [stamp, signedEnvs, env]);
+  useEffect(() => {
+    if (env && canvases && seen.stamp === stamp) seen.lists[env] = canvases;
+  }, [env, canvases, stamp]);
   const [error, setError] = useState<string | null>(null);
   const [opening, setOpening] = useState<{ name: string; phase: Phase } | null>(null);
   const openingRef = useRef(false);
@@ -191,7 +223,8 @@ export function CanvasStep() {
   const envRef = useRef(env);
   envRef.current = env;
   useEffect(() => {
-    setCanvases(null);
+    // The list this environment showed last, if any, until the read lands.
+    setCanvases(env ? (seen.lists[env] ?? null) : null);
     setError(null);
     setPicked(null);
     if (!env) return;
@@ -288,6 +321,10 @@ export function CanvasStep() {
   const canvasesDir = env ? (status?.envs?.[env]?.canvases_dir ?? null) : null;
 
   const signedOut = signedEnvs !== null && signedEnvs.length === 0;
+  // Still asking who is signed in, or for the list.
+  const loading = !env || sorted === null || shown === null;
+  // The rows fade in over their placeholders, when there were any.
+  const loadedFade = useLoadedFade(loading && !signedOut);
 
   // ↑↓ and Enter from the filter field. The wizard leaves keys alone while a
   // field has focus, and moving focus to a row would end the typing.
@@ -369,31 +406,10 @@ export function CanvasStep() {
         <PrimaryButton onClick={onGoSignIn}>Go to Sign in</PrimaryButton>
       </Actions>
     );
-  } else if (!env || sorted === null || shown === null) {
-    // Still asking who is signed in, or for the list: placeholder rows the
-    // height of the real ones (a thumbnail sets it) and the Actions row as it
-    // will be, Open not yet pressable, so the list lands in place and nothing
-    // under it moves. A failed listing (the `problem` line) has neither.
-    body = (
-      <>
-        {envSwitch}
-        {!problem && (
-          <>
-            <div role="status" aria-label="Loading your canvases">
-              <Rows>
-                {Array.from({ length: SKELETON_ROWS }, (_, i) => (
-                  <RowSkeleton key={i} lead={<Thumb name="" url={null} />} />
-                ))}
-              </Rows>
-            </div>
-            <Actions>
-              <PrimaryButton disabled>Open</PrimaryButton>
-            </Actions>
-          </>
-        )}
-      </>
-    );
-  } else if (sorted.length === 0) {
+  } else if (loading && problem) {
+    // A failed listing: the `problem` line below says so, and nothing else.
+    body = envSwitch;
+  } else if (!loading && sorted.length === 0) {
     title = "Start your first canvas";
     keys = [{ key: "⏎", label: "new canvas" }, ESC_FINISH];
     onEnter = () => setCreating(true);
@@ -406,32 +422,53 @@ export function CanvasStep() {
       </>
     );
   } else {
+    // THE LIST, OR ITS PLACEHOLDER IN THE SAME SHAPE (still asking who is
+    // signed in, or for the list). A first-run Workbench user's account is
+    // most likely a long one, so the placeholder is that: the filter field
+    // (the same element, disabled and empty), placeholder rows filling the
+    // list's own box, and the Actions row with Open not yet pressable. The
+    // list then lands in place and Open stays where it is. A short account's
+    // list is shorter than the placeholder (one shift, once per page load:
+    // `seen` draws it at once after that).
+    const count = sorted?.length ?? 0;
     // A filter that hides every row leaves nothing to choose or open.
     keys = pick ? [{ key: "↑↓", label: "choose" }, { key: "⏎", label: "open" }, ESC_FINISH] : [ESC_FINISH];
     onEnter = pick ? () => onOpen(pick) : null;
     body = (
       <>
         {envSwitch}
-        {sorted.length >= FILTER_FROM && (
+        {(loading || count >= FILTER_FROM) && (
           <input
             id="onboarding-canvas-filter"
-            // Focus starts here: it already drives ↑↓ and Enter (onFilterKey).
-            data-ob-autofocus
+            // Focus starts here once it works: it already drives ↑↓ and
+            // Enter (onFilterKey).
+            data-ob-autofocus={loading ? undefined : ""}
+            disabled={loading}
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             onKeyDown={onFilterKey}
-            placeholder={`Find one of ${sorted.length}`}
+            placeholder={loading ? "" : `Find one of ${count}`}
             aria-label="Find a canvas"
             autoComplete="off"
             spellCheck={false}
             className="h-10 w-full rounded-xl border-0 bg-[var(--ob-window)] px-3.5 text-[14px] text-[var(--ob-fg)] [font-family:inherit] shadow-[inset_0_0_0_1px_var(--ob-line)] outline-none placeholder:text-[var(--ob-faint)] focus-visible:shadow-[inset_0_0_0_1px_var(--ob-faint)]"
           />
         )}
-        {shown.length === 0 ? (
+        {loading ? (
+          <div role="status" aria-label="Loading your canvases" className="contents">
+            {/* The list's box, clipped (not scrolled): the rows past it are
+                only there to fill it. */}
+            <Rows scroll className={cn(LIST_BOX, "overflow-hidden!")}>
+              {Array.from({ length: SKELETON_ROWS }, (_, i) => (
+                <RowSkeleton key={i} lead={<Thumb name="" url={null} />} />
+              ))}
+            </Rows>
+          </div>
+        ) : !shown || shown.length === 0 ? (
           <Line>No canvas matches &ldquo;{filter.trim()}&rdquo;.</Line>
         ) : (
           <div ref={listRef} className="contents">
-            <Rows role="radiogroup" label="Your canvases" scroll className="max-h-[19.5rem]">
+            <Rows role="radiogroup" label="Your canvases" scroll className={cn(LIST_BOX, loadedFade)}>
               {shown.map((c) => (
                 <Row
                   key={c.name}
@@ -449,7 +486,8 @@ export function CanvasStep() {
           <PrimaryButton disabled={!pick} onClick={() => pick && onOpen(pick)}>
             Open
           </PrimaryButton>
-          <TextLink onClick={() => setCreating(true)}>New canvas</TextLink>
+          {/* Last in the row: its arrival with the list moves nothing. */}
+          {!loading && <TextLink onClick={() => setCreating(true)}>New canvas</TextLink>}
         </Actions>
       </>
     );

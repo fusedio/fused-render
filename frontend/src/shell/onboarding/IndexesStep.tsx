@@ -30,9 +30,10 @@
 // THE STAGE (progress.ts `indexes`): complete once a pick is saved (or was
 // already), `n/a` when there is nothing to pick, pending otherwise. The server
 // observes the same from prefs, so a pick made elsewhere moves the meter too.
-import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { formatSize } from "@platform/lib/format";
+import { cn } from "@platform/lib/utils";
 import { remoteSelectIndexes, type RemoteBucket } from "@platform/lib/remote";
 import { useS3Buckets } from "@shell/home/data";
 
@@ -44,6 +45,7 @@ import {
   Row,
   Rows,
   RowSkeleton,
+  useLoadedFade,
   SteadyLabel,
   StepFrame,
   TextLink,
@@ -67,6 +69,9 @@ const SKELETON_ROWS = 2;
  *  not "nothing indexed". Past it the step says the list could not be read
  *  (Try again), never "none". */
 const FETCH_WAIT_MS = 15_000;
+
+/** How long a save runs before the button says so (Saving…). */
+const SAVE_SHOWN_MS = 200;
 
 /** "7.2M files": the count a row has room for. */
 function fileCount(n: number): string {
@@ -123,7 +128,21 @@ export function IndexesStep() {
   // (the manifest landing after the first read) must start in the server's
   // default rather than unticked.
   const [clicked, setClicked] = useState<ReadonlyMap<string, boolean>>(new Map());
+  // A save in flight. The ref turns a second press away at once; the button
+  // shows it (Saving…, disabled) only once the save has taken SAVE_SHOWN_MS:
+  // the usual save is quicker, and a label and colour swapped for the one
+  // frame before the next step drew read as a flicker.
+  const savingRef = useRef(false);
   const [saving, setSaving] = useState(false);
+  const [savingShown, setSavingShown] = useState(false);
+  useEffect(() => {
+    if (!saving) {
+      setSavingShown(false);
+      return;
+    }
+    const t = window.setTimeout(() => setSavingShown(true), SAVE_SHOWN_MS);
+    return () => window.clearTimeout(t);
+  }, [saving]);
   const [problem, setProblem] = useState<string | null>(null);
 
   const custom = data?.selection === "custom";
@@ -140,6 +159,8 @@ export function IndexesStep() {
   else if (data.state === "error" || data.error) phase = "error";
   else if (data.state === "fetching") phase = waitedOut ? "error" : "loading";
   else phase = "none";
+  // The rows fade in over their placeholders, when there were any.
+  const loadedFade = useLoadedFade(phase === "loading");
 
   useEffect(() => {
     if (phase === "list") reportStage("indexes", custom ? "complete" : "pending");
@@ -154,7 +175,8 @@ export function IndexesStep() {
   // Save the pick, then move on. From the error face the pick is empty
   // (nothing downloads until the user adds some on the s3:// page).
   const save = () => {
-    if (saving) return;
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     setProblem(null);
     const ids = picked.map((b) => b.id);
@@ -164,6 +186,7 @@ export function IndexesStep() {
         next();
       },
       (e: unknown) => {
+        savingRef.current = false;
         setSaving(false);
         setProblem(`Could not save your pick: ${e instanceof Error && e.message ? e.message : "the request failed"}`);
       },
@@ -180,7 +203,7 @@ export function IndexesStep() {
   // Enter presses the primary, under its own rule: nothing while the list
   // loads or a save is out.
   const primary = phase === "none" ? next : save;
-  const canPress = phase !== "loading" && !saving;
+  const canPress = phase !== "loading" && !savingShown;
   // The lead as long as what it says: "none" and the error have no list
   // under them either, so their phase change moves Continue whatever the
   // lead holds, and a held second line would only be a blank above it.
@@ -204,7 +227,7 @@ export function IndexesStep() {
           the rows at once. */}
       {(phase === "loading" || phase === "list") && (
         <div className="contents" onKeyDown={moveFocus}>
-          <Rows role="group" label="S3 indexes" scroll className="max-h-[252px]">
+          <Rows role="group" label="S3 indexes" scroll className={cn("max-h-[252px]", loadedFade)}>
             {phase === "loading"
               ? Array.from({ length: SKELETON_ROWS }, (_, i) => <RowSkeleton key={i} sub lead={<Checkbox on={false} />} />)
               : buckets.map((b, i) => {
@@ -238,7 +261,7 @@ export function IndexesStep() {
       )}
       <Actions>
         <PrimaryButton onClick={primary} disabled={!canPress}>
-          <SteadyLabel current={saving ? "Saving…" : "Continue"} all={["Continue", "Saving…"]} />
+          <SteadyLabel current={savingShown ? "Saving…" : "Continue"} all={["Continue", "Saving…"]} />
         </PrimaryButton>
         {phase === "error" && <TextLink onClick={tryAgain}>Try again</TextLink>}
         {/* The running total, beside the button it is about. A fixed width

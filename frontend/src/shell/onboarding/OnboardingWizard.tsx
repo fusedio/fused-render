@@ -4,10 +4,11 @@
 // rule). Leaving is a navigation like any other.
 //
 // THE SURFACE ("Quiet + Split", 2026-12-01). The wizard is the whole window,
-// near-black, and draws nothing of its own but that surface: no top bar, no
-// Back/Next row. Each step renders one `StepFrame` (frame.tsx), which draws
-// the progress segments, a quiet Back and the key hints, and owns its one
-// primary button. Steps move through `useWizard()` — the context this file
+// near-black, and draws nothing of its own but that surface: no Back/Next
+// row. The shell (frame.tsx WizardShell) draws what outlives a step — the
+// progress segments, a quiet Back, Close and the right panel; each step
+// renders one `StepFrame`, which draws its title, body and key hints, and
+// owns its one primary button. Steps move through `useWizard()` — the context this file
 // provides — and never import it.
 //
 // TWO TRACKS (owner, 2026-12-01). Someone running apps and AI on their own
@@ -61,7 +62,7 @@
 // so a later build can tell the two apart. Both stop the auto-show; neither
 // is undone by reopening from Help › Setup wizard, which opens on the first
 // step still to do.
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ComponentType } from "react";
 
 import {
   completeOnboarding,
@@ -72,7 +73,7 @@ import {
 } from "@platform/lib/api";
 import { publishCanvasesEnabled } from "@apps/canvases/feature-flag";
 import { isMac as browserIsMac } from "@platform/lib/platform";
-import { navigateUrl, replaceSearch } from "@platform/lib/router";
+import { navigateUrl, pushHistory, replaceSearch } from "@platform/lib/router";
 import { displayName } from "@platform/lib/flavor";
 
 import {
@@ -89,7 +90,18 @@ import {
   type Track,
 } from "./progress";
 import { moveRadio, WizardShell, type StepId, type StepKeys, type Wizard } from "./frame";
-import { asStepId, openingStep, reachable, resolveStep, TRACK_STEPS } from "./nav";
+import { ONBOARDING_PATH } from "./state";
+import {
+  arrowBack,
+  asStepId,
+  openingStep,
+  reachable,
+  resolveStep,
+  STEP_PARAM,
+  TRACK_STEPS,
+  urlWrite,
+  wizardDepth,
+} from "./nav";
 import { AgentStep } from "./AgentStep";
 import { FdaStep } from "./FdaStep";
 import { FirstAppStep } from "./FirstAppStep";
@@ -101,12 +113,46 @@ import { ToolsStep } from "./ToolsStep";
 // The Workbench track's own steps, off the main bundle: App.tsx imports
 // this file eagerly, and they bring the Fused sign-in rows, the settings.toml
 // editor and the New canvas dialog with them — code most installs never run.
-const SignInStep = lazy(() => import("./SignInStep").then((m) => ({ default: m.SignInStep })));
-const IndexesStep = lazy(() => import("./IndexesStep").then((m) => ({ default: m.IndexesStep })));
-const CanvasStep = lazy(() => import("./CanvasStep").then((m) => ({ default: m.CanvasStep })));
-
-// The step id rides in the query so a refresh and a link both land on it.
-const STEP_PARAM = "step";
+//
+// LOADED BEFORE THEY ARE SHOWN, and then rendered directly. A plain `lazy()`
+// suspends on its first render even when its chunk is already in, and the
+// <Suspense> it sits in then paints nothing (Question → Sign in: a frame
+// with no step) or hides the old step with `display: none` (Sign in → S3
+// indexes: a frame of a collapsed column). So the chunks start loading as
+// soon as the Workbench answer is picked (`preload`), a move to one still
+// loading waits for it (`goTo`), and the loaded component is rendered as
+// itself. Only a direct load of one of these steps still suspends once.
+function preloadable(load: () => Promise<ComponentType>) {
+  let ready: ComponentType | null = null;
+  let loading: Promise<void> | null = null;
+  const preload = (): Promise<void> =>
+    (loading ??= load().then(
+      (C) => {
+        ready = C;
+      },
+      (e: unknown) => {
+        loading = null; // a failed fetch may be tried again
+        throw e;
+      },
+    ));
+  const Lazy = lazy(() => preload().then(() => ({ default: ready as ComponentType })));
+  function Step() {
+    const C = ready ?? Lazy;
+    return <C />;
+  }
+  return { Step, preload, isReady: () => ready !== null };
+}
+const LAZY_STEPS: Partial<Record<StepId, ReturnType<typeof preloadable>>> = {
+  signin: preloadable(() => import("./SignInStep").then((m) => m.SignInStep)),
+  indexes: preloadable(() => import("./IndexesStep").then((m) => m.IndexesStep)),
+  canvas: preloadable(() => import("./CanvasStep").then((m) => m.CanvasStep)),
+};
+const SignInStep = LAZY_STEPS.signin!.Step;
+const IndexesStep = LAZY_STEPS.indexes!.Step;
+const CanvasStep = LAZY_STEPS.canvas!.Step;
+const preloadWorkbenchSteps = () => {
+  for (const s of Object.values(LAZY_STEPS)) s.preload().catch(() => undefined);
+};
 
 /** The step `?step=` names (a stage id from a meter link maps to its step:
  *  nav.ts `asStepId`), or null. */
@@ -144,8 +190,12 @@ export function OnboardingWizard({ config }: { config: Config }) {
   // The step is named in the URL (`/onboarding?step=fda`): a refresh stays
   // put, a link can point at one step, and the id — not a position — is what
   // is held, so a step appearing or leaving once the server's facts arrive
-  // (Disk Access, Tools, Models) does not shift the page under the user. Mirrored with replaceState: steps are not
-  // history entries, Back leaves the wizard.
+  // (Disk Access, Tools, Models) does not shift the page under the user.
+  // Each step moved to is a history entry (owner, 2026-12-02: "the browser
+  // back should also work with the onboarding stages"), so the browser's
+  // Back and Forward walk the steps visited; see the URL sync below. The
+  // wizard's own Back arrow is that same Back while there is a step of ours
+  // to go back to (`back` below, nav.ts `arrowBack`).
   //
   // Without a step in the URL (Help › Setup wizard is a plain link) the wizard
   // opens on the FIRST STEP STILL TO DO, read off the stage statuses — the
@@ -251,12 +301,31 @@ export function OnboardingWizard({ config }: { config: Config }) {
   // re-pick, a track changed in another window) shows the question.
   const index = resolveStep(steps, reachable(stepId, answered) ? stepId : "about", pick);
   const step = steps[index];
+  // THE URL FOLLOWS THE STEP SHOWN (nav.ts `urlWrite`): a move by an
+  // in-wizard door (the Back arrow aside) pushes an entry, so the browser's Back and Forward walk
+  // the steps visited (the popstate listener below); every other difference
+  // is a correction and replaces. `moved` is set by `show` and read once.
+  // Each pushed entry carries its depth (nav.ts `wizardDepth`), which gives a
+  // Back/Forward its direction and tells Close how many to collapse.
+  const moved = useRef(false);
+  const depth = useRef(wizardDepth(history.state));
+  const leaving = useRef(false);
   useEffect(() => {
+    const move = moved.current;
+    moved.current = false;
+    // On the way out (Close's collapse below) the URL is no longer ours.
+    if (leaving.current) return;
     const url = new URL(location.href);
-    if (url.searchParams.get(STEP_PARAM) === step.id) return;
+    const write = urlWrite(url.searchParams.get(STEP_PARAM), step.id, move);
+    if (!write) return;
     url.searchParams.set(STEP_PARAM, step.id);
-    replaceSearch(url.pathname + url.search);
-  }, [step.id]);
+    if (write === "replace") {
+      replaceSearch(url.pathname + url.search);
+    } else {
+      depth.current += 1;
+      pushHistory({ obDepth: depth.current }, url.pathname + url.search);
+    }
+  });
   const last = index >= steps.length - 1;
   // LEAVING THE QUESTION FORWARD IS ANSWERING IT, by whichever door
   // (Continue, Enter, a later segment): the pick is the track, and the
@@ -292,17 +361,70 @@ export function OnboardingWizard({ config }: { config: Config }) {
     }
   };
   const aboutAt = steps.findIndex((s) => s.id === "about");
-  const goTo = (id: StepId) => {
+  // Which way the last move went, for the new step's entrance (frame.tsx
+  // `enterFrom`). Set by the move itself (a door, a Back/Forward), read by
+  // the render it causes.
+  const enterFrom = useRef<1 | -1>(1);
+  // A move that is still waiting on its step's chunk is dropped by any later
+  // move (`navSeq`): the last door pressed wins.
+  const navSeq = useRef(0);
+  // A Back arrow's history Back whose popstate has not come yet (`back`).
+  const arrowPending = useRef(false);
+  // A MOVE: the URL gets a pushed entry for it (`moved`), or, for the Back
+  // arrow with nothing of ours behind it (`arrowBack`), replaces this one. A
+  // Workbench step whose chunk is still loading is shown once it is in, never
+  // as a blank frame (`preloadable`).
+  const show = (id: StepId, write: "push" | "replace" = "push") => {
+    const seq = ++navSeq.current;
+    const go = () => {
+      if (seq !== navSeq.current) return;
+      moved.current = write === "push";
+      setStepId(id);
+    };
+    const lazyStep = LAZY_STEPS[id];
+    if (lazyStep && !lazyStep.isReady()) lazyStep.preload().then(go, go);
+    else go();
+  };
+  const goTo = (id: StepId, write: "push" | "replace" = "push") => {
     const at = steps.findIndex((s) => s.id === id);
+    enterFrom.current = at >= 0 && at < index ? -1 : 1;
     if (step.id === "about" && at > aboutAt) {
       leaveQuestion();
-      setStepId(id);
+      show(id, write);
     } else {
       // Not from the question: a step past it is the question while it is
       // unanswered (a segment, Continue on Agent).
-      setStepId(reachable(id, answered) ? id : "about");
+      show(reachable(id, answered) ? id : "about", write);
     }
   };
+  // THE BROWSER'S BACK AND FORWARD between the steps visited (the entries
+  // pushed above). The step is read from the URL and shown by the rules of a
+  // fresh load (`openingStep`, then `reachable`/`resolveStep` at render), and
+  // nothing is written: arriving on the question shows the STORED answer
+  // (an ↑/↓ selection that was never stored is dropped) and answers nothing,
+  // leaving it forward this way stores nothing either. A Back off the first
+  // step visited leaves the route, and App handles that as before.
+  useEffect(() => {
+    const onPop = () => {
+      arrowPending.current = false;
+      if (leaving.current || location.pathname !== ONBOARDING_PATH) return;
+      navSeq.current += 1; // a move still waiting on a chunk is superseded
+      const to = wizardDepth(history.state);
+      enterFrom.current = to < depth.current ? -1 : 1;
+      depth.current = to;
+      const id = openingStep(getProgress(), stepFromUrl());
+      LAZY_STEPS[id]?.preload().catch(() => undefined);
+      setMovedPick(null);
+      setStepId(id);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  // The Workbench steps' chunks, as soon as that answer is the pick (stored,
+  // or a row just clicked): by the time Continue is pressed they are in.
+  useEffect(() => {
+    if (pick === "workbench") preloadWorkbenchSteps();
+  }, [pick]);
   const setIndex = (i: number) => goTo(steps[Math.max(0, Math.min(i, steps.length - 1))].id);
 
   // Fire-and-forget, and at most one flag per visit: the flag is a courtesy
@@ -321,6 +443,40 @@ export function OnboardingWizard({ config }: { config: Config }) {
     forgetModelsStep();
     completeOnboarding().catch(() => undefined);
   }, []);
+  // LEAVING BY THE WIZARD'S OWN DOORS (Close, Escape, the mark, finishing)
+  // TAKES ITS ENTRIES WITH IT. Each step visited is a history entry; left in
+  // place, Back from the app would reopen the wizard mid-way and walk every
+  // step again. So the entries this run pushed are collapsed first
+  // (`history.go(-depth)`, back to the entry the wizard opened on, the step
+  // left on screen meanwhile), and that entry is REPLACED by the app's: Back
+  // from there goes to wherever the wizard was opened from. (A step's own
+  // navigation — the composer's new app, a canvas opened — still pushes: Back
+  // from there returns to that last step, as it always did.)
+  const exit = useCallback(() => {
+    if (leaving.current) return; // a second Close while the first is under way
+    const back = depth.current;
+    leaving.current = true;
+    const leave = () =>
+      navigateUrl(EXIT_PATH, { replace: true }).then((ok) => {
+        // A leave guard said no: still here, and the URL is ours again (the
+        // sync effect re-names the step on the entry collapsed to, at the
+        // next render).
+        if (!ok) {
+          leaving.current = false;
+          depth.current = wizardDepth(history.state);
+        }
+      });
+    if (back <= 0) {
+      void leave();
+      return;
+    }
+    const onPop = () => {
+      window.removeEventListener("popstate", onPop);
+      void leave();
+    };
+    window.addEventListener("popstate", onPop);
+    history.go(-back);
+  }, []);
   const finish = useCallback(
     (how: "complete" | "dismiss") => {
       if (how === "complete") markComplete();
@@ -328,9 +484,9 @@ export function OnboardingWizard({ config }: { config: Config }) {
         settled.current = true;
         dismissOnboarding().catch(() => undefined);
       }
-      navigateUrl(EXIT_PATH);
+      exit();
     },
-    [markComplete],
+    [markComplete, exit],
   );
 
   // The last step's action (the composer's create, a canvas opened)
@@ -368,7 +524,20 @@ export function OnboardingWizard({ config }: { config: Config }) {
     if (last) finish("complete");
     else setIndex(index + 1);
   };
-  const back = () => setIndex(index - 1);
+  // THE BACK ARROW (and its key) is the browser's Back while a step entry
+  // of ours sits behind this one (nav.ts `arrowBack`); the popstate listener
+  // above shows the step, with the reverse entrance. One history Back at a
+  // time: a second press before its popstate would read the same depth and
+  // step off the wizard's first entry, out of it (`arrowPending`; the timer
+  // only frees a press whose popstate never came).
+  const back = () => {
+    const how = arrowBack(depth.current, index);
+    if (how === "replace") goTo(steps[index - 1].id, "replace");
+    if (how !== "history" || arrowPending.current) return;
+    arrowPending.current = true;
+    window.setTimeout(() => (arrowPending.current = false), 1000);
+    history.back();
+  };
 
   // THE KEYS. One listener for the whole wizard; the current step says what
   // Enter and Escape mean through its StepFrame (`stepKeys`, frame.tsx
@@ -427,6 +596,7 @@ export function OnboardingWizard({ config }: { config: Config }) {
     back,
     goTo,
     finish,
+    enterFrom: enterFrom.current,
   };
 
   return (

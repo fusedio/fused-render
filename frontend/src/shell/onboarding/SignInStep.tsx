@@ -35,6 +35,7 @@ import {
 } from "@apps/canvases/api";
 import { FusedSettingsModal } from "@apps/canvases/FusedSettingsModal";
 import { putWorkbenchEnvsEnabled } from "@platform/lib/api";
+import { cn } from "@platform/lib/utils";
 import {
   SWITCH_ENVS,
   enabledEnvsOf,
@@ -53,10 +54,11 @@ import {
   QuietButton,
   StepFrame,
   TextLink,
+  useLoadedFade,
   Waiting,
   type KeyHint,
 } from "./frame";
-import { reportStage } from "./progress";
+import { getProgress, reportStage } from "./progress";
 
 type SignIn = ReturnType<typeof useWorkbenchSignIn>;
 
@@ -71,10 +73,10 @@ function Problem({ children }: { children: ReactNode }) {
 
 /** The signed-in account: its initial on a round lime-tinted tile, the email
  *  (or handle) and, small under it, where it is signed in. */
-function Who({ handle, where }: { handle: string | null; where: string }) {
+function Who({ handle, where, className }: { handle: string | null; where: string; className?: string }) {
   const name = handle || "Signed in";
   return (
-    <div className="flex items-center gap-3.5" role="status">
+    <div className={cn("flex items-center gap-3.5", className)} role="status">
       <span
         aria-hidden
         className="grid size-11 shrink-0 place-items-center rounded-full bg-[linear-gradient(140deg,rgba(var(--accent-rgb),0.28),var(--ob-glow))] text-[15px] font-semibold text-[var(--ob-fg)] uppercase"
@@ -89,7 +91,47 @@ function Who({ handle, where }: { handle: string | null; where: string }) {
   );
 }
 
+/** Who is signed in while that read is still out: the account's initial
+ *  tile and two lines, empty, at the account row's exact size. */
+function WhoPending() {
+  return (
+    <div aria-hidden className="flex animate-pulse items-center gap-3.5">
+      <span className="size-11 shrink-0 rounded-full bg-[var(--ob-surface)]" />
+      <span className="flex min-w-0 flex-col">
+        <span>{" "}</span>
+        <small className="text-[12.5px]">{" "}</small>
+      </span>
+    </div>
+  );
+}
+
+/** The button's row, and on its own line under it (14px, left on the
+ *  button's edge) the switch to the other deployment — the owner's layout for
+ *  this step, not the Actions row's link-beside-the-button rule. The line is
+ *  held while the link is not there yet (`reserve`: the first status read is
+ *  out, or the not-known-yet shape), so its arrival moves nothing. */
+function WithSwitch({ children, link, reserve }: { children: ReactNode; link: ReactNode; reserve: boolean }) {
+  return (
+    <div className="flex flex-col items-start gap-3.5">
+      {children}
+      {/* The held line is a TextLink itself, so its box is the link's to
+          the pixel (`invisible`: unseen, unfocusable, unread). */}
+      {link ?? (reserve && <TextLink className="invisible">{"\u00a0"}</TextLink>)}
+    </div>
+  );
+}
+
 type View = "hosted" | "company";
+
+/** What a sign-in machine last said, for one deployment. */
+type Facts = { signedIn: boolean; handle: string | null };
+
+/** THE LAST ANSWER, for this page load (2026-12-02: the step painted "Sign in
+ *  to Fused" for a frame or three before "You're in", every time it opened).
+ *  Each mount's sign-in machines start from nothing and read again, so until
+ *  their reads land the screen is drawn from what the last mount learned —
+ *  stepping back and forth never re-asks on screen. */
+const remembered: { main?: Facts; company?: Facts } = {};
 
 export function SignInStep() {
   const { status, error: loadError } = useWorkbenchShared();
@@ -106,6 +148,19 @@ export function SignInStep() {
   // hosted one under another name.
   const company = useWorkbenchSignIn("custom", !status || !configured);
 
+  // Each deployment's answer: its machine's once read, else the last one.
+  // `null`: not known yet.
+  const mainFacts: Facts | null =
+    main.status !== null ? { signedIn: main.signedIn, handle: main.handle } : (remembered.main ?? null);
+  const companyFacts: Facts | null =
+    company.status !== null ? { signedIn: company.signedIn, handle: company.handle } : (remembered.company ?? null);
+  useEffect(() => {
+    if (main.status !== null) remembered.main = { signedIn: main.signedIn, handle: main.handle };
+  }, [main.status, main.signedIn, main.handle]);
+  useEffect(() => {
+    if (company.status !== null) remembered.company = { signedIn: company.signedIn, handle: company.handle };
+  }, [company.status, company.signedIn, company.handle]);
+
   // Which deployment the screen is about. Until someone picks, the company
   // one only for a machine that already points at a deployment AND is not
   // signed in to hosted: someone signed in to hosted must land on "You're in",
@@ -114,7 +169,7 @@ export function SignInStep() {
   const companyRelevant = !!status && !pinned && status.envs?.custom?.available === true;
   const view: View = pinned
     ? "hosted"
-    : (picked ?? (companyRelevant && main.status !== null && !main.signedIn ? "company" : "hosted"));
+    : (picked ?? (companyRelevant && mainFacts !== null && !mainFacts.signedIn ? "company" : "hosted"));
 
   const companySigned = !pinned && company.signedIn;
   const anySigned = main.signedIn || companySigned;
@@ -178,6 +233,7 @@ export function SignInStep() {
 
   // The screen, from the active deployment's machine.
   const signIn: SignIn = view === "company" ? company : main;
+  const facts = view === "company" ? companyFacts : mainFacts;
   const where = view === "company" ? companyHost : pinned ? pinnedTag : hostedHost;
   const needsSettings = view === "company" && !configured;
 
@@ -189,6 +245,8 @@ export function SignInStep() {
   let body: ReactNode;
 
   const problem = error || loadError || signIn.error;
+  // The account row fades in over its placeholder, when there was one.
+  const whoFade = useLoadedFade(facts === null);
   // Leaving for the other deployment. Hidden while a sign-in is in flight:
   // the cancel takes no environment, so two sign-ins must never overlap.
   const switchLink =
@@ -220,19 +278,54 @@ export function SignInStep() {
     keys = [{ key: "⏎", label: "add settings" }, KEYS.go[1]];
     onEnter = () => setEditing(true);
     body = (
-      <>
+      <WithSwitch link={switchLink} reserve={!pinned}>
         <Actions>
           <PrimaryButton onClick={() => setEditing(true)}>Add settings</PrimaryButton>
-          {switchLink}
         </Actions>
-      </>
+      </WithSwitch>
     );
-  } else if (signIn.signedIn) {
+  } else if (facts === null && !signIn.loggingIn && !problem) {
+    // NOT KNOWN YET (the first read of this page load): no title and no
+    // form, in the shape the answer will most likely take, so its arrival
+    // changes words and not the layout. The likely answer is the server's
+    // own: the `signin` stage, which it observes from the credentials file
+    // on every read. Signed in → the account row's room and Continue (the
+    // same button as "You're in"); otherwise Sign in, not yet pressable.
+    // Never the signed-out form for someone who is signed in. A read that
+    // failed (`problem`) is no answer to wait for: the form below, with the
+    // failure under it.
+    title = " ";
+    if (getProgress()?.stages?.signin?.status === "complete") {
+      body = (
+        <>
+          <WhoPending />
+          <Actions>
+            <ContinueButton />
+          </Actions>
+        </>
+      );
+    } else {
+      keys = [KEYS.go[1]];
+      onEnter = null;
+      // The signed-out form's shape exactly: its switch line included.
+      body = (
+        <WithSwitch link={null} reserve={!pinned}>
+          <Actions>
+            <PrimaryButton disabled>
+              Sign in
+              <ExternalLink data-icon="inline-end" />
+            </PrimaryButton>
+          </Actions>
+        </WithSwitch>
+      );
+    }
+  } else if (facts?.signedIn) {
     title = "You’re in";
     body = (
       <>
         <Who
-          handle={signIn.handle}
+          className={whoFade}
+          handle={facts.handle}
           where={pinned ? `${where}, pinned by FUSED_RENDER_WORKBENCH_ENV` : where}
         />
         <Actions>
@@ -268,20 +361,20 @@ export function SignInStep() {
     keys = canSignIn ? [{ key: "⏎", label: "sign in" }, KEYS.go[1]] : [KEYS.go[1]];
     onEnter = canSignIn ? () => void signIn.onLogin() : null;
     body = (
-      <Actions>
-        <PrimaryButton
-          // Disabled only until the first read says who is signed in.
-          disabled={!canSignIn}
-          onClick={() => void signIn.onLogin()}
-        >
-          Sign in
-          <ExternalLink data-icon="inline-end" />
-        </PrimaryButton>
-        {/* After the button: the switch arrives with the first status read,
-            and last in the row it moves nothing when it does. */}
-        {settingsLink}
-        {switchLink}
-      </Actions>
+      // The switch arrives with the first status read, on a line already held.
+      <WithSwitch link={switchLink} reserve={!pinned}>
+        <Actions>
+          <PrimaryButton
+            // Disabled only until the first read says who is signed in.
+            disabled={!canSignIn}
+            onClick={() => void signIn.onLogin()}
+          >
+            Sign in
+            <ExternalLink data-icon="inline-end" />
+          </PrimaryButton>
+          {settingsLink}
+        </Actions>
+      </WithSwitch>
     );
   }
 

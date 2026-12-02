@@ -86,6 +86,7 @@ import { ShareBotHost } from "@shell/ShareBotHost";
 import OnboardingWizard from "@shell/onboarding/OnboardingWizard";
 import { ONBOARDING_PATH, shouldAutoShow } from "@shell/onboarding/state";
 import { onboardingUrl } from "@shell/onboarding/progress";
+import { STEP_PARAM as ONBOARDING_STEP_PARAM } from "@shell/onboarding/nav";
 import StatusBar from "@platform/ui/StatusBar";
 import ModelsDock from "@shell/ModelsDock";
 import SystemDock from "@shell/SystemDock";
@@ -170,6 +171,11 @@ const PAGE_PARAMS: readonly string[] = [PEEK_PARAM];
  *  pushes a same-path entry today, so the two lists behave identically in
  *  practice — but "in practice" is not the flag's contract. */
 const NO_PAGE_PARAMS: readonly string[] = [];
+/** On the setup wizard's route, its `?step=`: each step the wizard moves to
+ *  is a pushed entry so browser Back walks the steps, and the wizard follows
+ *  a Back/Forward between them itself (OnboardingWizard). Judged on the whole
+ *  URL, such a Back remounted the wizard (and recorded a dismiss). */
+const ONBOARDING_PAGE_PARAMS: readonly string[] = [ONBOARDING_STEP_PARAM];
 /** `/tasks?project=<abs app dir>` — the framed Tasks view an app page builds
  *  (`/tasks?embed=1&project=…`) narrowed to that folder, exactly as AppPage's
  *  own Tasks tab scopes it. Read per render: every URL write on the page
@@ -594,7 +600,8 @@ export default function App({ config }: { config: Config }) {
   // out of an open peek remounted the whole Tasks page to close a panel, which
   // is how a reader lost their search text, their filters, their expanded rows
   // and their scroll position by pressing Back once.
-  const epoch = useNavEpoch(taskPeekOn ? PAGE_PARAMS : NO_PAGE_PARAMS);
+  const onWizard = location.pathname === ONBOARDING_PATH;
+  const epoch = useNavEpoch(onWizard ? ONBOARDING_PAGE_PARAMS : taskPeekOn ? PAGE_PARAMS : NO_PAGE_PARAMS);
 
   // TERMINAL JOBS, ON THEIR WAY FROM Activity TO Notifications (D586,
   // broadened by D662 to every terminal state — done/error/cancelled, not
