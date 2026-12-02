@@ -72,7 +72,8 @@ class Gh:
             st = self.states.get(f"{owner}/{name}#{num}")
             data[alias] = None if st is None else {
                 "pullRequest": {"state": st[0], "isDraft": st[1],
-                                "headRefName": st[2] if len(st) > 2 else None}}
+                                "headRefName": st[2] if len(st) > 2 else None,
+                                "title": st[3] if len(st) > 3 else None}}
         return _Resp({"data": data})
 
 
@@ -196,3 +197,22 @@ def test_endpoint_adds_heads_only_when_known(monkeypatch, tmp_path):
                     headers={"X-Fused": "1"})
     assert r.json() == {"a/b#1": "open", "a/b#2": "open",
                         "_heads": {"a/b#1": "feat/x"}}
+
+
+def test_titles_are_fetched_and_left_out_when_unknown(monkeypatch):
+    gh = Gh(monkeypatch, {"a/b#1": ("OPEN", False, "feat/x", "Fix the thing"),
+                          "a/b#2": ("MERGED", False)})
+    pr_status.fetch_statuses(["a/b#1", "a/b#2"])
+    assert " title}" in gh.calls[0][1]
+    assert pr_status.titles(["a/b#1", "a/b#2"]) == {"a/b#1": "Fix the thing"}
+
+
+def test_endpoint_adds_titles_only_when_known(monkeypatch, tmp_path):
+    Gh(monkeypatch, {"a/b#1": ("OPEN", False, "feat/x", "Fix the thing"),
+                     "a/b#2": ("OPEN", False)})
+    client = TestClient(create_app(start_dir=str(tmp_path)))
+    r = client.post("/api/tasks/pr-status", json={"refs": ["a/b#1", "a/b#2"]},
+                    headers={"X-Fused": "1"})
+    assert r.json() == {"a/b#1": "open", "a/b#2": "open",
+                        "_heads": {"a/b#1": "feat/x"},
+                        "_titles": {"a/b#1": "Fix the thing"}}
