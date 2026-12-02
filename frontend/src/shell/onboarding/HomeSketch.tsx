@@ -1,5 +1,6 @@
 // A Home layout DRAWN, for the Home step: the right half's large preview
-// (`HomePreview`) and each row's thumbnail (`LayoutThumb`). Both are drawn
+// (`HomePreview`, the placeholder under the real Home, HomeLive.tsx) and each
+// row's thumbnail (`LayoutThumb`). Both are drawn
 // from a real layout document — a preset's own `presetLayout` rows or the
 // saved Home — on Home's own 8-unit grid, so the picture cannot drift from
 // what Home will show. Schematic: each tile is its title over a skeleton of
@@ -8,6 +9,8 @@
 import { memo } from "react";
 
 import { GRID_COLS, SOURCES, dimsOf, rowsUsed, sortByPosition, type HomeLayout, type Widget } from "@shell/home/layout";
+
+import { LiveHomes } from "./HomeLive";
 
 /** A tile's title: the source's label, the two bare sources their own words. */
 function title(w: Widget): string {
@@ -97,7 +100,9 @@ const HomeSketch = memo(function HomeSketch({ layout }: { layout: HomeLayout }) 
  *  the selected one shown. A new selection CROSSFADES (`.ob-home-layer`,
  *  350ms like the clips; off under reduced motion), and the layers share a
  *  top edge, so the search bar every layout starts with holds still. The
- *  box is the clips' own window (`.ob-window`): same size, same place. */
+ *  box is the clips' own window (`.ob-window`): same size, same place. The
+ *  schematic is the instant picture; the real Home (HomeLive) fades in over
+ *  it once its widgets have loaded. */
 export function HomePreview({ layers, shown }: { layers: readonly { key: string; layout: HomeLayout }[]; shown: string }) {
   return (
     <div className="ob-window ob-home-stage">
@@ -106,6 +111,7 @@ export function HomePreview({ layers, shown }: { layers: readonly { key: string;
           <HomeSketch layout={l.layout} />
         </div>
       ))}
+      <LiveHomes layers={layers} shown={shown} />
     </div>
   );
 }

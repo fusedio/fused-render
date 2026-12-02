@@ -1,7 +1,8 @@
 // The Home step, both tracks, after the setup steps: which layout Home opens
 // with. Three rows, quiet to full (homePick.ts TRACK_HOMES), each with its
-// layout's thumbnail; the right half draws the selected one large
-// (HomeSketch). Customize on Home changes it later, which the one muted line
+// layout's thumbnail; the right half shows the selected one as the user's
+// real Home, read-only (HomeLive, over HomeSketch's schematic while it
+// loads). Customize on Home changes it later, which the one muted line
 // says. OPTIONAL and NOT A STAGE, like Updates: never in the meter.
 //
 // A row only changes the picture. CONTINUE writes the layout (and nothing

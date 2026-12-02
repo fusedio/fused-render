@@ -78,8 +78,10 @@
   overflow: hidden;
 }
 
-.onboarding .ob-window video,
-.onboarding .ob-window img {
+/* The clip layer's own media only: the Home step's real preview has images
+   of its own (icons, thumbs) inside the same window. */
+.onboarding .ob-layer > video,
+.onboarding .ob-layer > img {
   display: block;
   width: 100%;
   height: 100%;
@@ -263,6 +265,49 @@
   height: calc(4.4 * var(--u));
   border-radius: calc(0.8 * var(--u));
   background: var(--ob-line);
+}
+
+/* The real Home over the drawing (HomeLive.tsx): Home's own markup at a
+   desktop width, scaled (inline transform) to the window's on-screen width,
+   top-left anchored like the clips. Opaque, in the app's dark palette (pinned
+   inline), so it covers the drawing from its first paint (hidden only until
+   it has measured the window, before that paint). No fade of its own: it
+   arrives with the stage's, and a pick swaps it in place. A layout taller
+   than the window runs off its bottom edge and fades there. Never
+   interactive. */
+.onboarding .ob-home-live {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--bg);
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+.onboarding .ob-home-live[data-shown] {
+  visibility: visible;
+}
+
+/* The app body's type, not the wizard's 15px/1.4. The fade is on the frame
+   (exactly the window's height), so it fades into the layer's own opaque
+   background, never through to the drawing under it. */
+.onboarding .ob-home-live-frame {
+  transform-origin: 0 0;
+  mask-image: linear-gradient(to bottom, var(--ob-fg) 86%, transparent);
+  font-size: 14px;
+  line-height: normal;
+  color: var(--fg);
+}
+
+/* Clipped by the window, never scrolled; the wide-window gutter whatever
+   the viewport (Home switches it at a 1280px media query). */
+.onboarding .ob-home-live .files-home {
+  overflow: hidden;
+}
+
+.onboarding .ob-home-live .files-home-inner.home-wide {
+  padding-inline: 64px;
 }
 
 /* A row's thumbnail: one fixed box, the layout fitted into it. */
