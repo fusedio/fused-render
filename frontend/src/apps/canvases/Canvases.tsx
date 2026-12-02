@@ -957,28 +957,20 @@ export default function Canvases() {
             ) : (
               <Workflow className="canvases-signin-icon" aria-hidden />
             )}
-            <h2 className="canvases-signin-title">
-              {loggingIn ? "Finish signing in in your browser" : "Sign in to see your canvases"}
-            </h2>
-            <p className="canvases-signin-text">
-              {loggingIn ? (
-                <>
-                  A sign-in window just opened. This page updates by itself once you are
-                  done.
-                  {status.login_url && (
-                    <>
-                      {" "}No window?{" "}
-                      <a href={status.login_url} target="_blank" rel="noreferrer">
-                        Open the sign-in page
-                      </a>
-                      .
-                    </>
-                  )}
-                </>
-              ) : (
-                "Your Workbench canvases are listed here once you are signed in. Open one to edit it, or work on it with an agent from its folder."
-              )}
-            </p>
+            {loggingIn && (
+              <p className="canvases-signin-text">
+                Waiting for browser sign-in…
+                {status.login_url && (
+                  <>
+                    {" "}No window?{" "}
+                    <a href={status.login_url} target="_blank" rel="noreferrer">
+                      Open the sign-in page
+                    </a>
+                    .
+                  </>
+                )}
+              </p>
+            )}
             <div className="canvases-signin-actions">
             {loggingIn ? (
               <button className="btn" onClick={() => void onCancelLogin()}>
