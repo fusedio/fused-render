@@ -5,7 +5,7 @@
 // `model_loading` and starts the download rather than refusing (ai_runtime.py
 // `api_ai_download`/`_resolve_capability`) — so nothing here is required for
 // anything to work. What it buys is that the multi-GB wait happens while the
-// user is reading the next step and building their first app, instead of the
+// user is reading the next steps and picking a Home, instead of the
 // first time they ask an app for a sentence.
 //
 // So: NOTHING BLOCKS. Download is fire-and-forget (`supervisor.load(...,

@@ -27,10 +27,14 @@
 //
 //   LOCAL:      Agent · Disk Access (macOS) · Question · Tools (Git +
 //               Chrome, when this machine has either) · Models (when any is
-//               offered) · Home · Updates · First app
+//               offered) · Updates · Home
 //   WORKBENCH:  Agent · Disk Access (macOS) · Question · Sign in (Fused
 //               hosted / On-prem) · S3 indexes (which to download here) ·
-//               Home · First canvas (clone + open)
+//               Home
+//
+// HOME IS THE LAST STEP on both (owner, 2026-12-02): its Finish grows the
+// preview into the Home page (handoff.ts). The tracks used to end on a first
+// app and a first canvas; those steps are gone.
 //
 // Until the question is answered only Agent, Disk Access and the question
 // can be shown (nav.ts `reachable`); the segments are the preselected
@@ -39,7 +43,7 @@
 // Agent is a step of its own on both tracks: Claude Code is no longer the
 // one agent, so which one this app drives is asked, not assumed. The
 // Workbench track has no Tools, Models or Updates (progress.ts
-// TRACK_STAGES says why each is left out); its "complete" is a canvas opened.
+// TRACK_STAGES says why each is left out).
 // Which local steps this MACHINE has comes from facts the server observes
 // on every read (the `git` and `chrome` stages) and the model catalog — no
 // agent probe of the wizard's own.
@@ -52,7 +56,7 @@
 // computer downloads (the server holds them until then). Models starts downloads, which are
 // server-owned jobs that outlive the wizard and block nothing in it — a head
 // start, since a model is fetched on first use anyway. The last step's
-// action (the composer's create, a canvas opened) doubles as "complete".
+// Finish (Home) is "complete".
 //
 // KEYS: Enter presses the screen's primary button and Escape exits setup,
 // unless the step's StepFrame says otherwise (a wait has no Enter; a sign-in
@@ -104,7 +108,7 @@ import {
 } from "./nav";
 import { AgentStep } from "./AgentStep";
 import { FdaStep } from "./FdaStep";
-import { FirstAppStep } from "./FirstAppStep";
+import { finishIntoHome } from "./handoff";
 import { HomeStep } from "./HomeStep";
 import { readHome, settleHomeForAnswer } from "./homePick";
 import { forgetModelsStep, ModelsStep, useModelPicks } from "./ModelsStep";
@@ -113,8 +117,8 @@ import { StartStep } from "./StartStep";
 import { ToolsStep } from "./ToolsStep";
 
 // The Workbench track's own steps, off the main bundle: App.tsx imports
-// this file eagerly, and they bring the Fused sign-in rows, the settings.toml
-// editor and the New canvas dialog with them — code most installs never run.
+// this file eagerly, and they bring the Fused sign-in rows and the
+// settings.toml editor with them — code most installs never run.
 //
 // LOADED BEFORE THEY ARE SHOWN, and then rendered directly. A plain `lazy()`
 // suspends on its first render even when its chunk is already in, and the
@@ -147,11 +151,9 @@ function preloadable(load: () => Promise<ComponentType>) {
 const LAZY_STEPS: Partial<Record<StepId, ReturnType<typeof preloadable>>> = {
   signin: preloadable(() => import("./SignInStep").then((m) => m.SignInStep)),
   indexes: preloadable(() => import("./IndexesStep").then((m) => m.IndexesStep)),
-  canvas: preloadable(() => import("./CanvasStep").then((m) => m.CanvasStep)),
 };
 const SignInStep = LAZY_STEPS.signin!.Step;
 const IndexesStep = LAZY_STEPS.indexes!.Step;
-const CanvasStep = LAZY_STEPS.canvas!.Step;
 const preloadWorkbenchSteps = () => {
   for (const s of Object.values(LAZY_STEPS)) s.preload().catch(() => undefined);
 };
@@ -442,11 +444,7 @@ export function OnboardingWizard({ config }: { config: Config }) {
   // Fire-and-forget, and at most one flag per visit: the flag is a courtesy
   // to the NEXT launch, and a failed write must not hold the page over the
   // app the user is trying to reach.
-  // `via` names the ACTION that finished it — the composer made an app —
-  // and is what marks the First-app STAGE complete. A plain finish passes
-  // none: it ends the wizard but builds nothing, and the meter must say so.
-  const markComplete = useCallback((via?: "composer") => {
-    if (via) reportStage("app", "complete", { via });
+  const markComplete = useCallback(() => {
     if (settled.current) return;
     settled.current = true;
     // The Models step's own across-mount memory: a wizard
@@ -461,11 +459,13 @@ export function OnboardingWizard({ config }: { config: Config }) {
   // step again. So the entries this run pushed are collapsed first
   // (`history.go(-depth)`, back to the entry the wizard opened on, the step
   // left on screen meanwhile), and that entry is REPLACED by the app's: Back
-  // from there goes to wherever the wizard was opened from. (A step's own
-  // navigation — the composer's new app, a canvas opened — still pushes: Back
-  // from there returns to that last step, as it always did.)
-  const exit = useCallback(() => {
-    if (leaving.current) return; // a second Close while the first is under way
+  // from there goes to wherever the wizard was opened from.
+  //
+  // Resolves once Home is the route (true), or a leave guard kept the page
+  // (false); a second call while one is under way gets the first's answer.
+  const exiting = useRef<Promise<boolean> | null>(null);
+  const exit = useCallback((): Promise<boolean> => {
+    if (leaving.current && exiting.current) return exiting.current;
     const back = depth.current;
     leaving.current = true;
     const leave = () =>
@@ -475,47 +475,42 @@ export function OnboardingWizard({ config }: { config: Config }) {
         // next render).
         if (!ok) {
           leaving.current = false;
+          exiting.current = null;
           depth.current = wizardDepth(history.state);
         }
+        return ok;
       });
-    if (back <= 0) {
-      void leave();
-      return;
-    }
-    const onPop = () => {
-      window.removeEventListener("popstate", onPop);
-      void leave();
-    };
-    window.addEventListener("popstate", onPop);
-    history.go(-back);
+    if (back <= 0) return (exiting.current = leave());
+    return (exiting.current = new Promise<boolean>((resolve) => {
+      const onPop = () => {
+        window.removeEventListener("popstate", onPop);
+        resolve(leave());
+      };
+      window.addEventListener("popstate", onPop);
+      history.go(-back);
+    }));
   }, []);
+  // `intoHome` (the Home step's Finish): the same exit, played as the
+  // preview growing into the page once the layout write has settled
+  // (handoff.ts).
   const finish = useCallback(
-    (how: "complete" | "dismiss") => {
+    (how: "complete" | "dismiss", opts?: { intoHome?: Promise<unknown> }) => {
       if (how === "complete") markComplete();
       else if (!settled.current) {
         settled.current = true;
         dismissOnboarding().catch(() => undefined);
       }
-      exit();
+      if (opts?.intoHome) void finishIntoHome(opts.intoHome, exit);
+      else void exit();
     },
     [markComplete, exit],
   );
 
-  // The last step's action (the composer's create, a canvas opened)
-  // NAVIGATES — App swaps this page out on the route change, not when the
-  // action starts, so the composer's own `task_error` ("folder created,
-  // Claude didn't start") lands in a composer that is still on screen where
-  // the user can read it.
-  //
-  // A navigation off the last step IS completion (the composer landed on the
-  // new app, the canvas opened in its editor). The unmount is that
-  // navigation.
+  // ANY WAY OFF THE LAST STEP COMPLETES: Finish, Close, the mark, Escape —
+  // and browser Back or a typed link, which leave by this unmount without a
+  // word from the wizard.
   const lastRef = useRef(last);
   lastRef.current = last;
-  // The FLAG only: this unmount also fires on browser Back from the last
-  // step, where nothing was built. The First-app STAGE is claimed by the
-  // composer's own `onComplete`.
-  //
   // Any OTHER way out is a close, and a close is dismissed — Escape and the
   // diamond mark say so already, but browser Back or a link typed into the
   // address bar leave the same way (this unmount) without a word to the
@@ -562,7 +557,7 @@ export function OnboardingWizard({ config }: { config: Config }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return;
-      // A dialog over the wizard (the settings.toml editor, New canvas) owns
+      // A dialog over the wizard (the settings.toml editor) owns
       // both keys while it is up: its Escape closes IT, not the wizard.
       if (document.querySelector('[role="dialog"]')) return;
       const { onEnter, onEscape } = stepKeys.current;
@@ -573,8 +568,8 @@ export function OnboardingWizard({ config }: { config: Config }) {
       } else if (e.key === "Enter") {
         // A HELD Enter must not walk the wizard. Focus lands on each step's
         // primary (frame.tsx), so a repeat left alone would press the next
-        // step's button natively, and the next. Only a multi-line field (the
-        // composer) keeps its repeats.
+        // step's button natively, and the next. Only a multi-line field
+        // keeps its repeats.
         if (e.repeat) {
           const t = e.target;
           if (!(t instanceof HTMLElement && (t.isContentEditable || t.closest("textarea")))) e.preventDefault();
@@ -618,14 +613,12 @@ export function OnboardingWizard({ config }: { config: Config }) {
       <Suspense fallback={null}>
         {step.id === "signin" && <SignInStep />}
         {step.id === "indexes" && <IndexesStep />}
-        {step.id === "canvas" && <CanvasStep />}
       </Suspense>
       {step.id === "tools" && <ToolsStep stages={stages} showGit={showGit} />}
       {step.id === "fda" && <FdaStep config={config} />}
       {step.id === "models" && <ModelsStep picks={picks} />}
       {step.id === "home" && <HomeStep />}
       {step.id === "newsletter" && <NewsletterStep />}
-      {step.id === "app" && <FirstAppStep onComplete={() => markComplete("composer")} />}
     </WizardShell>
   );
 }

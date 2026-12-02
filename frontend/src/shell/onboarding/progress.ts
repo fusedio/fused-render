@@ -23,15 +23,16 @@
 //   fda      not granted            granted, relaunch pending    granted
 //   models   none fetched, none     none here, one or more       one or more
 //            downloading            downloading                  models here
-//   app      nothing built          —                            composer made an
-//                                                                app
+//   app      LEGACY — the local track's First app step, gone (2026-12-02:
+//            the tracks end on Home). A valid id, in no track
 //
 //   signin   no Fused sign-in here  —                            a `fused login` store
 //                                                                for hosted or on-prem
 //   indexes  S3 indexes not picked  —                            a selection saved
 //            (n/a: signed out, none                              (`remote_index_selected`)
 //            indexed for the account)
-//   canvas   no canvas cloned       —                            a canvas clone on disk
+//   canvas   LEGACY — the Workbench track's First canvas step, gone with
+//            `app`. A valid id, in no track
 //
 // TRACKS. The wizard's third screen asks "Do you already use Fused
 // Workbench?" (stage `about`), after the steps every user has (`agent`,
@@ -54,7 +55,7 @@
 // free-form `meta` note for reference, and read back from `config.onboarding`
 // like the flags. Server-side, not localStorage: every port is a new origin
 // (the server module's docstring). The server OVERRULES the stored status for
-// the stages it can see cheaply (FDA, Chrome, git, first app, models, the
+// the stages it can see cheaply (FDA, Chrome, git, models, the
 // default agent from its health cache), so a grant made from the Home strip
 // moves the meter too.
 //
@@ -66,8 +67,8 @@
 // meter — not in the denominator, not where a click on the meter lands. Only
 // the legacy `claude` is listed, from when the Claude Code step was optional;
 // it is in no track now, so the list changes nothing today. `agent` is NOT
-// optional, on either track: a coding agent is what each track's last step
-// (a first app, a first canvas) runs on, so it counts in the meter.
+// optional, on either track: a coding agent is what the app runs on, so it
+// counts in the meter.
 //
 // Why a store and not the boot config: `config` is fetched ONCE (main.tsx),
 // and the sidebar is unmounted while the wizard is up — so the row would come
@@ -92,8 +93,8 @@ import { ONBOARDING_PATH } from "./state";
 export type StageStatus = OnboardingStageStatus;
 export type Stages = Record<string, OnboardingStage>;
 
-/** The stage ids — the server's closed set (STEPS). `claude` is legacy
- *  (header table): still a valid id, in no track. */
+/** The stage ids — the server's closed set (STEPS). `claude`, `app` and
+ *  `canvas` are legacy (header table): still valid ids, in no track. */
 export const STAGE_IDS = ["about", "agent", "claude", "git", "chrome", "fda", "models", "app", "signin", "indexes", "canvas"] as const;
 export type StageId = (typeof STAGE_IDS)[number];
 
@@ -105,8 +106,8 @@ export type Track = OnboardingTrack;
  *  `fda` (owner, 2026-12-02: Disk Access is asked of every user, before the
  *  question), `about`, the question, and the track's own steps. */
 export const TRACK_STAGES: Record<Track, readonly StageId[]> = {
-  local: ["agent", "fda", "about", "git", "chrome", "models", "app"],
-  workbench: ["agent", "fda", "about", "signin", "indexes", "canvas"],
+  local: ["agent", "fda", "about", "git", "chrome", "models"],
+  workbench: ["agent", "fda", "about", "signin", "indexes"],
 };
 
 /** The steps before the question, in order: all a user can reach until it

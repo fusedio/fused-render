@@ -18,9 +18,10 @@ import { BEFORE_QUESTION, openStage, startConfirmed, trackOf, type Track } from 
 //
 // `newsletter` (Updates) and `home` are the steps that are NOT stages:
 // optional, never in the meter (progress.ts STAGE_IDS leaves them out).
-// Before each track's last step because that step leaves the wizard. `home`
-// (both tracks) picks the Home layout, after the setup steps so the tiles it
-// shows mean something.
+// `home` (both tracks) picks the Home layout and is the LAST step (owner,
+// 2026-12-02): its Finish leaves the wizard for that Home. The tracks used to
+// end on a first app (local) and a first canvas (workbench); a link or a
+// stored stage still naming one lands on `home` (`asStepId`).
 //
 // `about` is the question on both tracks (the stage keeps the id it had as
 // the About step, so a stored record still reads). `tools` is Git and
@@ -36,9 +37,8 @@ export const TRACK_STEPS: Record<Track, readonly WizardStep[]> = {
     { id: "about", label: "About you" },
     { id: "tools", label: "Tools" },
     { id: "models", label: "Models" },
-    { id: "home", label: "Home" },
     { id: "newsletter", label: "Updates" },
-    { id: "app", label: "First app" },
+    { id: "home", label: "Home" },
   ],
   workbench: [
     { id: "agent", label: "Agent" },
@@ -47,7 +47,6 @@ export const TRACK_STEPS: Record<Track, readonly WizardStep[]> = {
     { id: "signin", label: "Sign in" },
     { id: "indexes", label: "S3 indexes" },
     { id: "home", label: "Home" },
-    { id: "canvas", label: "First canvas" },
   ],
 };
 const STEP_IDS = new Set<string>(Object.values(TRACK_STEPS).flatMap((steps) => steps.map((s) => s.id)));
@@ -56,10 +55,12 @@ const STEP_IDS = new Set<string>(Object.values(TRACK_STEPS).flatMap((steps) => s
  *  auto-show build one from progress.ts openStage, which answers in STAGE
  *  ids, and links saved from older builds name stages too: `claude` (it was
  *  the Tools step's first group, now an agent like any other) opens Agent;
- *  `git` and `chrome` open Tools. */
+ *  `git` and `chrome` open Tools; `app` and `canvas` (the old last steps,
+ *  First app and First canvas) open Home, the last step now. */
 export function asStepId(v: string | null | undefined): StepId | null {
   if (v === "claude") return "agent";
   if (v === "git" || v === "chrome") return "tools";
+  if (v === "app" || v === "canvas") return "home";
   return v && STEP_IDS.has(v) ? (v as StepId) : null;
 }
 
@@ -73,10 +74,8 @@ const STEP_ORDER: readonly StepId[] = [
   "indexes",
   "tools",
   "models",
-  "home",
   "newsletter",
-  "app",
-  "canvas",
+  "home",
 ];
 
 /** Where a wanted step id lands among the steps shown. Itself when it is

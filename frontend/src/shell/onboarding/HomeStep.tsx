@@ -5,11 +5,16 @@
 // loads). Customize on Home changes it later, which the one muted line
 // says. OPTIONAL and NOT A STAGE, like Updates: never in the meter.
 //
-// A row only changes the picture. CONTINUE writes the layout (and nothing
-// when the pick is what Home already has); Back, a segment or Escape write
-// nothing. A Home customized into none of the three gets a fourth row, "Keep
-// my current Home", selected, which writes nothing (homePick.ts
-// `preselectHome`). A failed write moves on all the same: the step is a
+// THE LAST STEP, on both tracks (owner, 2026-12-02): its primary is FINISH,
+// and finishing grows the picture into the Home page itself (handoff.ts).
+//
+// A row only changes the picture. FINISH writes the layout (and nothing
+// when the pick is what Home already has); Back, a segment, Close or Escape
+// write nothing (Escape and Close still finish setup, as on any last step).
+// A Home customized into none of the three gets a fourth row, "Keep my
+// current Home", selected, which writes nothing (homePick.ts
+// `preselectHome`). Home is opened once the write has settled, or after a
+// short deadline: a failed or slow write finishes all the same, the step is a
 // preference, and Home shows whatever was saved.
 import { useEffect, useMemo, useState } from "react";
 
@@ -31,9 +36,11 @@ import {
 
 const TITLE = "Pick your Home";
 const KEEP = "Keep my current Home";
+/** `KEYS.pick`, but Enter finishes: this is the last step. */
+const HOME_KEYS = [KEYS.pick[0], { key: "⏎", label: "finish" }, KEYS.go[1]];
 
 export function HomeStep() {
-  const { track, next } = useWizard();
+  const { track, finish } = useWizard();
   // The saved Home: `undefined` while the first read is out (no rows yet, so
   // focus never lands on a row the answer then moves), `null` when it failed.
   // A read already made this page load (the wizard reads on open) draws the
@@ -67,14 +74,24 @@ export function HomeStep() {
   const panel = useMemo(() => <HomePreview layers={rows} shown={shown} />, [rows, shown]);
   const fade = useLoadedFade(loading);
 
+  // Once: a second press (Enter held, a double click) while Home opens.
+  const [finishing, setFinishing] = useState(false);
   const go = () => {
+    if (finishing) return;
+    setFinishing(true);
     const layout = homeToWrite(track, pick, saved ?? null);
-    if (layout) writeHome(layout).catch(() => undefined);
-    next();
+    finish("complete", { intoHome: layout ? writeHome(layout) : Promise.resolve() });
   };
 
   return (
-    <StepFrame title={TITLE} lead="Change it any time from Customize." panel={panel} keys={KEYS.pick} onEnter={loading ? null : go}>
+    <StepFrame
+      title={TITLE}
+      lead="Change it any time from Customize."
+      panel={panel}
+      keys={HOME_KEYS}
+      onEnter={loading || finishing ? null : go}
+      onEscape={() => finish("complete")}
+    >
       <Rows role="radiogroup" label={TITLE} className={fade}>
         {loading
           ? TRACK_HOMES[track].map((h) => (
@@ -99,7 +116,7 @@ export function HomeStep() {
             picked row once there is one (StepFrame), not on the button,
             where ↑/↓ would not choose. */}
         <PrimaryButton onClick={go} disabled={loading}>
-          Continue
+          Finish
         </PrimaryButton>
       </Actions>
     </StepFrame>

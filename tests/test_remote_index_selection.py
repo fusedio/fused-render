@@ -469,7 +469,7 @@ def _observed():
 
 def test_indexes_stage_on_the_workbench_track():
     assert "indexes" in onboarding.STEPS
-    assert onboarding.TRACK_STAGES["workbench"] == ("agent", "fda", "about", "signin", "indexes", "canvas")
+    assert onboarding.TRACK_STAGES["workbench"] == ("agent", "fda", "about", "signin", "indexes")
 
 
 def test_indexes_stage_observed(dev):

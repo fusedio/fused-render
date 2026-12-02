@@ -1,6 +1,6 @@
-// Workbench track, step 2: sign in to Fused. The one hard requirement of the
-// track, taken before Agent so the last step can list the user's own
-// canvases. The Canvases clip plays beside it in every state.
+// Workbench track: sign in to Fused, right after the question. The one hard
+// requirement of the track: the S3 indexes step and the Canvases page both
+// read the account. The Canvases clip plays beside it in every state.
 //
 // Drawn in the wizard's "Quiet + Split" language (frame.tsx): a title, at
 // most one muted line, and the one thing to do now.
@@ -182,10 +182,10 @@ export function SignInStep() {
   }, [known, anySigned, main.signedIn, companySigned, pinned]);
 
   // SIGNING IN TO AN ENVIRONMENT TURNS IT ON. Only Fused hosted is on by
-  // default (fusedcli `_enabled_envs_from`), and the last step lists canvases
-  // from the environments that are on, so someone who signs in to their
-  // company's deployment here (their settings.toml may predate this app)
-  // would otherwise reach "nobody is signed in" two steps later. Same for
+  // default (fusedcli `_enabled_envs_from`), and the Canvases page lists
+  // canvases from the environments that are on, so someone who signs in to
+  // their company's deployment here (their settings.toml may predate this
+  // app) would otherwise find no canvases there. Same for
   // hosted on an install where only the deployment was on. One write at a
   // time, each from a fresh read: the write sends the whole list.
   const enablingRef = useRef(false);
@@ -396,16 +396,4 @@ export function SignInStep() {
       )}
     </StepFrame>
   );
-}
-
-/** The environments the last step may list canvases from: the pinned one, or
- *  the ones a person can turn on that are on. */
-export function listableEnvs(status: {
-  locked: boolean;
-  workbench_env: string;
-  enabled_envs?: string[];
-}): WorkbenchEnv[] {
-  if (status.locked) return isWorkbenchEnv(status.workbench_env) ? [status.workbench_env] : [];
-  const on = status.enabled_envs ? status.enabled_envs.filter(isWorkbenchEnv) : [...USER_WORKBENCH_ENVS];
-  return on.filter((e) => USER_WORKBENCH_ENVS.includes(e));
 }

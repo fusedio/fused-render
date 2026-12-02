@@ -437,8 +437,8 @@ export interface OnboardingState {
   version: number;
 }
 
-/** `local`: apps and AI on this machine, ends on a first app. `workbench`:
- *  the desktop editor for Fused Workbench, ends on a first canvas. */
+/** `local`: apps and AI on this machine. `workbench`: the desktop editor
+ *  for Fused Workbench. Both end on the Home step. */
 export type OnboardingTrack = "local" | "workbench";
 
 export interface OnboardingNewsletter {

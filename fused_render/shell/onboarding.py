@@ -8,8 +8,8 @@ would replay the wizard on the next port drift, a second browser, or a private
 window. prefs.json (shell/storage) is the same file every other durable shell
 preference lives in.
 
-Two writes, kept distinct: `complete` (the user reached the end — created an
-app) and `dismiss` ("Skip for now" / ✕). Both stop
+Two writes, kept distinct: `complete` (the user reached the end — Finish on
+the Home step) and `dismiss` ("Skip for now" / ✕). Both stop
 the auto-show; only `complete` says onboarding happened. The distinction is
 what lets a later "Setup" entry in the sidebar's Help menu reopen the wizard
 without either write being touched, and what a future version bump could key
@@ -40,11 +40,10 @@ The stored status is what the wizard last SAW. For the stages the server can
 check cheaply it is overruled on every read by what is true now (`_observe`):
 Full Disk Access from fda.py's TTL-cached probe, Chrome from the bots' own
 candidate paths, git from git_tools' TTL-cached candidate walk (never the
-/usr/bin/git shim), "first app" from the workspace's local/ folder, the
-default coding agent from that agent's health disk cache (never a spawn), the
-S3 index pick from the stored selection and the saved manifest. So a
-grant made from the Home strip, an app built without the wizard, or an agent
-signed in from Preferences moves the meter without the wizard being reopened.
+/usr/bin/git shim), the default coding agent from that agent's health disk
+cache (never a spawn), the S3 index pick from the stored selection and the
+saved manifest. So a grant made from the Home strip or an agent signed in
+from Preferences moves the meter without the wizard being reopened.
 
 `agent` replaced `claude` as a stage on 2026-12-01: the app runs six coding
 agents, and what setup needs is the DEFAULT one installed and signed in, not
@@ -60,11 +59,13 @@ answer picks the steps that follow, the stages the meter counts and what
 "done" means (`TRACK_STAGES`). Agent goes first (2026-12-02) so a newcomer
 starts on something concrete, and the question is a yes/no about the user
 because the one it replaced ("on this machine" or "Fused Workbench") used
-product terms a first-time user could not answer. `local` ends on a first
-app; `workbench` is Sign in → S3 indexes → First canvas and ends on a canvas
-open in the editor. Nothing is detected: the track is only ever what the user picked
-(`POST /api/onboarding/track`). A state written before the question existed reads as
-`local`, which is the wizard those users saw (`_track`).
+product terms a first-time user could not answer. `workbench` adds Sign in
+→ S3 indexes; both tracks end on the Home step (2026-12-02), whose Finish is
+the `complete` write. They used to end on a first app and a first canvas
+(the `app` and `canvas` stages, legacy since). Nothing is detected: the
+track is only ever what the user picked (`POST /api/onboarding/track`). A
+state written before the question existed reads as `local`, which is the
+wizard those users saw (`_track`).
 
 `seed_for_existing_users` is the upgrade edge: "first time they open the app"
 means a NEW user, and an existing install upgrading into this build has no
@@ -115,13 +116,15 @@ _KEY = "onboarding"
 #: drive; `git` is a usable git (Community installs and the agents' own
 #: worktrees need one).
 #:
-#: `signin`, `indexes` and `canvas` are the Workbench track's own stages: a
-#: Fused sign-in on this machine, which of the account's S3 bucket indexes to
-#: keep here (`remote_index_selected`, written by the wizard's picker), and a
-#: first canvas cloned here.
+#: `signin` and `indexes` are the Workbench track's own stages: a Fused
+#: sign-in on this machine, and which of the account's S3 bucket indexes to
+#: keep here (`remote_index_selected`, written by the wizard's picker).
 #:
-#: `claude` is LEGACY: the stage `agent` replaced (module docstring). Kept so
-#: a record an older build stored still validates; no track counts it.
+#: `claude`, `app` and `canvas` are LEGACY: the stage `agent` replaced
+#: (module docstring), and the tracks' old last steps, a first app and a
+#: first canvas (2026-12-02: both tracks end on the Home step now). Kept so a
+#: record an older build stored, or an older tab still posts, validates; no
+#: track counts them and nothing observes them.
 STEPS = ("about", "agent", "claude", "git", "chrome", "fda", "models", "app", "signin",
          "indexes", "canvas")
 
@@ -132,13 +135,13 @@ STEPS = ("about", "agent", "claude", "git", "chrome", "fda", "models", "app", "s
 #: every user, before the question), then `about`, the question, then the
 #: track's own. Workbench leaves out git (canvas sync never calls it), Chrome
 #: (bots only) and Models (UDFs do not run on them): none stands between
-#: that user and a canvas. They are not lost to that user: each has its own page (AI Models,
+#: that user and their canvases. They are not lost to that user: each has its own page (AI Models,
 #: Preferences, the Home strip that asks for Disk Access on a refused
 #: folder), and answering the question the other way walks them.
 TRACKS = ("local", "workbench")
 TRACK_STAGES = {
-    "local": ("agent", "fda", "about", "git", "chrome", "models", "app"),
-    "workbench": ("agent", "fda", "about", "signin", "indexes", "canvas"),
+    "local": ("agent", "fda", "about", "git", "chrome", "models"),
+    "workbench": ("agent", "fda", "about", "signin", "indexes"),
 }
 
 #: Stage statuses. `n/a` = the machine has no such step; it is not counted.
@@ -334,19 +337,6 @@ def _observe(stages: dict, track: str | None = None) -> None:
         except Exception:  # noqa: BLE001
             log.debug("onboarding: git observe failed", exc_info=True)
 
-    # First app: any folder under <fused_dir>/local IS an app the user has.
-    try:
-        from fused_render.shell.seed import fused_dir
-
-        local = os.path.join(fused_dir(), "local")
-        if os.path.isdir(local):
-            with os.scandir(local) as it:
-                count = sum(1 for e in it if e.is_dir() and not e.name.startswith("."))
-            if count:
-                put("app", "complete", app_count=count)
-    except Exception:  # noqa: BLE001
-        log.debug("onboarding: app observe failed", exc_info=True)
-
     # Agent: the DEFAULT coding agent (registry.default_id — the stored pick
     # when it is on, else the first agent that is on), read off that agent's
     # health DISK CACHE only (`Backend.health_cached` → `<agent>_health.
@@ -416,8 +406,8 @@ def _observe(stages: dict, track: str | None = None) -> None:
     # repo on a Mac switched to llama.cpp is downloaded, ticked in the step,
     # and would be walked back to pending here under the stricter test.
     #
-    # Same gate as the app stage above: no step, no hub_cache import and no
-    # cache-folder stats on every /api/config.
+    # No step, no hub_cache import and no cache-folder stats on every
+    # /api/config.
     if "models" not in STEPS:
         return
     try:
@@ -454,23 +444,6 @@ def _user_envs() -> list[str]:
         e for e in fusedcli.USER_WORKBENCH_ENVS
         if e != fusedcli.CUSTOM_WORKBENCH_ENV or canvases.fused_settings_configured()
     ]
-
-
-def _has_canvas_clone() -> int:
-    """How many canvas clones are on this machine, hosted and on-prem. A
-    plain listing — NOT canvases._cloned_names, which first moves clones left
-    at an older layout, and a meter read must change nothing on disk."""
-    from fused_render import canvases, fusedcli
-
-    count = 0
-    for env in fusedcli.USER_WORKBENCH_ENVS:
-        try:
-            with os.scandir(canvases.clones_root(env)) as it:
-                names = [e.name for e in it if e.is_dir() and not e.name.startswith(".")]
-        except OSError:
-            continue
-        count += sum(1 for n in names if canvases._is_live_clone(env, n))
-    return count
 
 
 def _workspace_has_canvas(fused_ws: str) -> bool:
@@ -528,8 +501,7 @@ def _observe_workbench(put) -> None:
     indexes: complete once a selection is stored (any list, empty too) or
     once the first run is completed/dismissed with none (= all); during a
     live run, `n/a` when there is nothing to pick, pending otherwise
-    (`remote_buckets.pick_offer`). First canvas: a clone folder exists, however it got there
-    (the wizard's last step, or the Canvases page)."""
+    (`remote_buckets.pick_offer`)."""
     try:
         from fused_render import canvases
 
@@ -567,12 +539,6 @@ def _observe_workbench(put) -> None:
                 put("indexes", "pending", available=offer)
     except Exception:  # noqa: BLE001
         log.debug("onboarding: indexes observe failed", exc_info=True)
-    try:
-        count = _has_canvas_clone()
-        if count:
-            put("canvas", "complete", canvas_count=count)
-    except Exception:  # noqa: BLE001
-        log.debug("onboarding: canvas observe failed", exc_info=True)
 
 
 def snapshot() -> dict:

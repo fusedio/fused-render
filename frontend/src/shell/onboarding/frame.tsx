@@ -12,7 +12,7 @@
 //   │ ⏎ continue · esc exit setup      │                                 │
 //   └──────────────────────────────────┴─────────────────────────────────┘
 //
-// No `video` = SOLO: one centred column, no right half (Updates, First app).
+// No `video` = SOLO: one centred column, no right half (Updates).
 // Under ~860px wide the right half drops away and every step is solo.
 //
 // The rules the parts encode (owner): one line of text besides the title at
@@ -77,10 +77,8 @@ export type StepId =
   | "models"
   | "home"
   | "newsletter"
-  | "app"
   | "signin"
-  | "indexes"
-  | "canvas";
+  | "indexes";
 
 export interface WizardStep {
   id: StepId;
@@ -109,8 +107,10 @@ export interface Wizard {
   back: () => void;
   goTo: (id: StepId) => void;
   /** Leave the wizard for the app. "complete" stops the auto-show as done;
-   *  "dismiss" as skipped. Either way it navigates away. */
-  finish: (how: "complete" | "dismiss") => void;
+   *  "dismiss" as skipped. Either way it navigates away. `intoHome` is the
+   *  Home step's Finish: the preview turns into the Home page (handoff.ts),
+   *  once that promise (the layout write) has settled or timed out. */
+  finish: (how: "complete" | "dismiss", opts?: { intoHome?: Promise<unknown> }) => void;
   /** Which way the last move went: 1 forward, -1 back. The new step's
    *  blocks rise from below going forward and settle from above going back. */
   enterFrom: 1 | -1;
