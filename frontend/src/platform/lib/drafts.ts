@@ -1006,8 +1006,19 @@ export function onDraftText(key: string, cb: DraftEcho): () => void {
   };
 }
 
+/** The last words a box on this page stated for a key: newer than the record
+ *  until a save moment writes them, so a box mounting on the chat starts from
+ *  these, not from the server's older copy. */
+const lastEcho = new Map<string, string>();
+
+/** What a box on this page last stated for `key`, or undefined: none has. */
+export function localDraftText(key: string): string | undefined {
+  return lastEcho.get(key);
+}
+
 /** Say what the box `from` holds for `key`, to every composer on it. */
 export function echoDraftText(key: string, text: string, from: object): void {
+  lastEcho.set(key, text);
   const set = draftEchoes.get(key);
   if (!set) return;
   for (const cb of [...set]) cb(text, from);
@@ -1142,6 +1153,7 @@ export function resetDraftSyncers(): void {
   for (const sync of syncers.values()) sync.cancel();
   syncers.clear();
   seqs.clear();
+  lastEcho.clear();
 }
 
 /** design.md: 600 ms after the last keystroke. Long enough that a sentence is

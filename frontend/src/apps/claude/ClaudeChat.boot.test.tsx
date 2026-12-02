@@ -18,6 +18,7 @@ const { createMemoryParamsStore } = await import("./params/store");
 const { resetListingFeedForTests } = await import("@shell/tasksPulse");
 const { troubleReport } = await import("@platform/lib/trouble");
 const { resetClaudeDefaultsForTests } = await import("@platform/lib/claude-defaults");
+const { resetDraftSyncers } = await import("@platform/lib/drafts");
 // ONE CONTROLLER PER SESSION is module state (`protocol/chat-store`): a
 // session id one test left in its 30 s grace must not hand the next test its
 // controller.
@@ -140,6 +141,9 @@ beforeEach(() => {
   // "sends once" test saw zero starts after its 20 ms settle. That was red on CI
   // only (Linux file order), never locally. Reset before, not only after.
   resetClaudeDefaultsForTests();
+  // One chat's words are page state (platform/lib/drafts `localDraftText`):
+  // a box one test typed in must not seed the next test's mount.
+  resetDraftSyncers();
   runs.length = 0;
   historyReads = 0;
   historyTurns = [];

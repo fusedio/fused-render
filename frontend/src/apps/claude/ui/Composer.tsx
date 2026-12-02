@@ -26,6 +26,7 @@ import {
   joinDraft,
   peekDraftSyncer,
   echoDraftText,
+  localDraftText,
   onDraftText,
   rememberDraftVersion,
   useAutosave,
@@ -1119,6 +1120,21 @@ export function ComposerCard({
     seededKeys.current.add(draftKey);
     // Words typed before the GET answered are the reader's and outrank it.
     if (textRef.current) return;
+    // …AND SO DO WORDS ANOTHER BOX ON THIS PAGE HOLDS FOR THE CHAT (the rail
+    // card's, opened here with Open): they are newer than any record a save
+    // moment has written yet. An emptied box says the same — nothing to seed.
+    const local = localDraftText(draftKey);
+    if (local !== undefined) {
+      if (local) {
+        spent.current = null;
+        textRef.current = local;
+        setText(local);
+        autosaveRef.current.reset({ text: local, attachments: trayDraftRef.current });
+        grow();
+        setSeededAt((n) => n + 1);
+      }
+      return;
+    }
     // WHAT THIS READ IS ABOUT, latched at dispatch: the key it names and the
     // set of words the box was on when it went out (Bugbot 4027549698).
     const key = draftKey;
