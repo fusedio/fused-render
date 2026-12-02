@@ -10,6 +10,7 @@ import {
   putLauncherRowModifier,
   putNativeWindowsEnabled,
   putSearchHotkey,
+  onPrefsWrittenElsewhere,
   prefsSuperseded,
   reopenChromiumWindows,
   type ChromiumEngineStatus,
@@ -24,7 +25,6 @@ import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { isMac } from "@platform/lib/platform";
 import {
   DEFAULT_SEARCH_HOTKEY,
-  followSearchHotkey,
   publishSearchHotkey,
   searchChordLabel,
   searchKeyRefusal,
@@ -348,8 +348,9 @@ export function SearchHotkeyControl({ prefs, onChange }: PrefControlProps) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const launcherOn = !!prefs.launcher?.available;
-  // This window hears other windows' prefs writes (the revision `prefsSuperseded` compares against).
-  useEffect(() => followSearchHotkey(), []);
+  // This window hears other windows' prefs writes (the revision `prefsSuperseded` compares against). The channel
+  // only: the page already holds the prefs it was given, so no second read is made for it.
+  useEffect(() => onPrefsWrittenElsewhere(() => undefined), []);
 
   useEffect(() => {
     if (!recording || !launcherOn) return;
