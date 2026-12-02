@@ -1,18 +1,20 @@
 """Folder-scoped search over the `fused-asset` bucket index, and the
 launcher's bucket rows.
 
-- `remote_index.rank(..., prefix=)` — the S3 folder view's search box: hits
-  only from that folder's subtree, keys still whole bucket keys.
+- `remote_index.rank(..., under=(index, prefix))` — the S3 folder view's
+  search box: hits only from that folder's subtree, keys still whole bucket
+  keys.
 - GET /api/remote-index/rank?under= — the same, through the route.
 - `launcher.remote_results` / `remote_page_for` — the launcher's "Fused
   assets" rows and the explorer page an `s3` row opens.
 
-The store is built for real from a small local parquet listing
-(`FUSED_RENDER_REMOTE_INDEX_URL` may be a local path), in a throwaway home.
+The store is built for real by `remote_buckets.sync_pass` through the dev
+gateway (a local folder standing in for the Fused server), in a throwaway home.
 """
 from __future__ import annotations
 
 import datetime as dt
+import json
 
 import pytest
 
@@ -23,7 +25,7 @@ pytest.importorskip("duckdb")
 from fastapi import FastAPI  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from fused_render import launcher, remote_index  # noqa: E402
+from fused_render import launcher, remote_buckets, remote_index  # noqa: E402
 from fused_render.server.routers import remote_index as remote_index_router  # noqa: E402
 
 KEYS = [
@@ -36,22 +38,36 @@ KEYS = [
 
 @pytest.fixture()
 def store(tmp_path, monkeypatch):
+    """The account can read one index, the whole `fused-asset` bucket; its
+    store is synced for real through the dev gateway (a local folder standing
+    in for the Fused server). Returns that index."""
+    from fused_render.shell import prefs
+
     monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
-    listing = tmp_path / "listing.parquet"
+    dev = tmp_path / "dev"
+    (dev / "fused-asset").mkdir(parents=True)
     when = dt.datetime(2026, 11, 3, 17, 37, tzinfo=dt.timezone.utc)
-    table = pa.table(
-        {
-            "key": sorted(KEYS),
-            "size": [846_000 + i for i in range(len(KEYS))],
-            "last_modified": pa.array([when] * len(KEYS), pa.timestamp("ms", tz="UTC")),
-        }
-    ).replace_schema_metadata({"schema_version": remote_index.SCHEMA_VERSION})
-    pq.write_table(table, listing)
-    monkeypatch.setenv(remote_index.ENV_URL, str(listing))
-    state = remote_index._ingest("test")
-    assert not state.get("error"), state
-    # Nothing in this file may kick an ingest from a request path.
+    n = len(KEYS)
+    pq.write_table(pa.table({
+        "key": sorted(KEYS),
+        "size": [846_000 + i for i in range(n)],
+        "last_modified": pa.array([when] * n, pa.timestamp("ms", tz="UTC")),
+        "ver": [1] * n,
+        "deleted": [False] * n,
+    }), dev / "fused-asset" / "live.parquet")
+    (dev / "manifest.json").write_text(json.dumps({"indexes": [
+        {"id": "fused-asset", "bucket": "fused-asset", "prefix": "", "is_public": True,
+         "region": "us-west-2", "version": 1}]}))
+    monkeypatch.setenv(remote_buckets.ENV_DEV, str(dev))
+    monkeypatch.setattr(remote_buckets, "_cache", None)
+    # The sync runs only while Canvases is on; tests that need it off set it after.
+    monkeypatch.setattr(prefs, "canvases_enabled", lambda: True)
+    remote_buckets.sync_pass()
+    (ix,) = remote_buckets.indexes()
+    assert remote_index.open_store(ix), remote_buckets.status()
+    # Nothing in this file may kick a sync from a request path.
     monkeypatch.setattr(remote_index, "retry_if_needed", lambda: None)
+    return ix
 
 
 def _keys(out: dict) -> set[str]:
@@ -59,7 +75,7 @@ def _keys(out: dict) -> set[str]:
 
 
 def test_scoped_rank_stays_inside_the_folder(store):
-    out = remote_index.rank("crop", 50, True, prefix="agriculture_cdl_crops/")
+    out = remote_index.rank("crop", 50, True, under=(store, "agriculture_cdl_crops/"))
     assert out["ready"] is True
     keys = _keys(out)
     # The census hit for "crop" is outside the folder.
@@ -72,12 +88,12 @@ def test_scoped_rank_stays_inside_the_folder(store):
 
 def test_scoped_rank_matches_below_the_folder_only(store):
     # "agriculture" names the folder itself, which is not inside its own subtree.
-    out = remote_index.rank("agriculture", 50, True, prefix="agriculture_cdl_crops/")
+    out = remote_index.rank("agriculture", 50, True, under=(store, "agriculture_cdl_crops/"))
     assert out["ready"] is True and out["hits"] == []
 
 
 def test_scoped_rank_folder_hits_end_in_slash(store):
-    out = remote_index.rank("notes", 50, True, prefix="agriculture_cdl_crops/")
+    out = remote_index.rank("notes", 50, True, under=(store, "agriculture_cdl_crops/"))
     assert out["hits"][0] == {
         "url": "s3://fused-asset/agriculture_cdl_crops/notes/",
         "key": "agriculture_cdl_crops/notes/",
@@ -86,37 +102,37 @@ def test_scoped_rank_folder_hits_end_in_slash(store):
 
 
 def test_scoped_rank_unknown_folder_is_ready_and_empty(store):
-    out = remote_index.rank("crop", 50, True, prefix="no_such_folder/")
+    out = remote_index.rank("crop", 50, True, under=(store, "no_such_folder/"))
     assert out["ready"] is True and out["hits"] == []
 
 
 def test_scoped_rank_speaks_the_local_query_grammar(store):
     # A glob, at any depth below the folder (resolve_query's `**/` prefix).
-    out = remote_index.rank("*.csv", 50, True, prefix="agriculture_cdl_crops/")
+    out = remote_index.rank("*.csv", 50, True, under=(store, "agriculture_cdl_crops/"))
     assert out["mode"] == "glob"
     assert _keys(out) == {"agriculture_cdl_crops/notes/crop_codes.csv"}
     # A leading "/" pins the pattern to the folder itself (depth 1).
-    out = remote_index.rank("/*.csv", 50, True, prefix="agriculture_cdl_crops/")
+    out = remote_index.rank("/*.csv", 50, True, under=(store, "agriculture_cdl_crops/"))
     assert _keys(out) == set()
-    out = remote_index.rank("/*.parquet", 50, True, prefix="agriculture_cdl_crops/")
+    out = remote_index.rank("/*.parquet", 50, True, under=(store, "agriculture_cdl_crops/"))
     assert _keys(out) == {"agriculture_cdl_crops/CDL_crop_name.parquet"}
     # Words split by whitespace match in order, even across a folder.
-    out = remote_index.rank("notes codes", 50, True, prefix="agriculture_cdl_crops/")
+    out = remote_index.rank("notes codes", 50, True, under=(store, "agriculture_cdl_crops/"))
     assert "agriculture_cdl_crops/notes/crop_codes.csv" in _keys(out)
     # Substring mode says so, with the pattern it ran.
-    out = remote_index.rank("crop", 50, True, prefix="census/")
+    out = remote_index.rank("crop", 50, True, under=(store, "census/"))
     assert (out["mode"], out["pattern"]) == ("substring", "crop")
 
 
 def test_scoped_rank_at_the_bucket_root(store):
     # prefix "" is the bucket's root folder: a plain key search, no bucket hit.
-    out = remote_index.rank("fused-asset", 50, True, prefix="")
+    out = remote_index.rank("fused-asset", 50, True, under=(store, ""))
     assert out["hits"] == []
-    assert "census/tracts.parquet" in _keys(remote_index.rank("tracts", 50, True, prefix=""))
+    assert "census/tracts.parquet" in _keys(remote_index.rank("tracts", 50, True, under=(store, "")))
 
 
 def test_scoped_rank_query_leaving_the_folder_answers_nothing(store):
-    out = remote_index.rank("../census/*", 50, True, prefix="agriculture_cdl_crops/")
+    out = remote_index.rank("../census/*", 50, True, under=(store, "agriculture_cdl_crops/"))
     assert out["ready"] is True and out["hits"] == []
 
 

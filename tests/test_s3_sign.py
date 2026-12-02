@@ -2,9 +2,9 @@
 
 Three layers, one contract:
 
-* `remote_access.sign_read_url` — the authorization point: only the supported
-  bucket, only an object (never a prefix), no network. Today a no-op that
-  returns the public URL with no expiry.
+* `remote_access.sign_read_url` — the authorization point: only a bucket the
+  account has an index in, only an object (never a prefix). A public bucket
+  signs as its plain URL with no expiry and no network call.
 * `POST /api/remote/sign` — the route every caller goes through: X-Fused,
   the Canvases gate, the `{error, code}` shape, and the call log naming the
   OBJECT signed, never the signed URL.
@@ -33,6 +33,11 @@ from fused_render.remote_access import RemoteError
 OBJ = "s3://fused-asset/data/a b+c.parquet"
 PUBLIC = "https://fused-asset.s3.us-west-2.amazonaws.com/data/a%20b%2Bc.parquet"
 FUSED = {"X-Fused": "1"}
+
+
+# Every test here runs as an account that can read the public fused-asset
+# bucket's index (conftest.py): signing is authorized by the bucket registry.
+pytestmark = pytest.mark.usefixtures("fused_asset_indexed")
 
 
 # --------------------------------------------------------- remote_access
@@ -184,7 +189,7 @@ def test_python_client_raises_with_the_route_code(served):
     with pytest.raises(fused_s3.S3Error) as e:
         fused_s3.sign("s3://other-bucket/x.parquet")
     assert (e.value.code, e.value.status) == ("unsupported_bucket", 400)
-    assert "Only the fused-asset bucket" in str(e.value)
+    assert "other-bucket bucket is not indexed" in str(e.value)
 
     served["enabled"] = False
     with pytest.raises(fused_s3.S3Error) as e:
@@ -354,7 +359,7 @@ def test_remote_stat_reports_templates(monkeypatch):
     from fused_render.shell import prefs
 
     monkeypatch.setattr(prefs, "canvases_enabled", lambda: True)
-    monkeypatch.setattr(remote_router, "_index_answer", lambda name, arg: None)
+    monkeypatch.setattr(remote_router, "_index_answer", lambda name, ix, arg: None)
     monkeypatch.setattr(remote_access, "head", lambda b, k: remote_access.ObjectInfo(
         size=123, mtime=None, etag="e"))
     monkeypatch.setattr(remote_fetch, "cached_path", lambda b, k, info: None)

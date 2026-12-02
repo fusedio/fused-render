@@ -555,6 +555,28 @@ def _no_dev_machine_mflux_registry():
     empty()
 
 
+@pytest.fixture
+def fused_asset_indexed(tmp_path, monkeypatch):
+    """The signed-in account can read one bucket index: the whole public
+    `fused-asset` bucket.
+
+    S3 reads and signing are authorized by the bucket registry
+    (`remote_buckets`), so a test that drives `/api/remote/*` on a
+    `s3://fused-asset/…` address needs an account that has that index. The
+    registry is seeded in memory (no sync, no store on disk) behind the dev
+    gateway, which signs a public bucket as its plain https URL with no
+    network call. A test that searches the index builds a real store instead
+    (see test_remote_exists.py)."""
+    from fused_render import remote_buckets
+
+    monkeypatch.setenv(remote_buckets.ENV_DEV, str(tmp_path / "bucket-index-dev"))
+    entry = remote_buckets._clean_entry({"id": "fused-asset", "bucket": "fused-asset",
+                                         "is_public": True, "region": "us-west-2",
+                                         "version": 1})
+    monkeypatch.setattr(remote_buckets, "_cache", (remote_buckets.DevGateway.scope, [entry]))
+    monkeypatch.setattr(remote_buckets, "_sign_cache", {})
+
+
 @pytest.fixture(autouse=True)
 def _no_queue_manager_across_tests():
     """No test inherits another test's queue index.

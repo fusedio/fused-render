@@ -666,7 +666,7 @@ def test_codex_developer_instructions_follow_the_spawned_roster(agent, tmp_path,
     assert not agent._s3_stamped(str(rd)) and not agent._s3_stamped(str(tmp_path / "none"))
 
 
-def test_a_range_through_the_real_route(tmp_path, monkeypatch):
+def test_a_range_through_the_real_route(tmp_path, monkeypatch, fused_asset_indexed):
     """The stub above re-implements the routes; this drives the REAL
     `/api/remote/read` in-process (uvicorn on a free port) from a cached
     copy, so no network: the headers and the window are the server's own."""
