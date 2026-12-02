@@ -25,7 +25,8 @@
   flex-direction: column;
 }
 
-/* THE BAR: the strip, and — while it overflows — an arrow at each end. */
+/* THE BAR: the strip (in its wrap, which holds the arrows over its ends) and
+   the +. */
 .ws-strip-bar {
   flex: 0 0 auto;
   display: flex;
@@ -38,10 +39,18 @@
   box-shadow: inset 0 -1px 0 var(--border);
 }
 
-.ws-strip {
-  /* As wide as its tabs, no wider — the + stands right after the last one —
-     and shrinks to the bar's room (then scrolls) when they do not fit. */
+/* The strip and the two arrows that float over its ends. As wide as its
+   tabs, no wider — the + stands right after the last one — and shrinks to
+   the bar's room (the strip then scrolls) when they do not fit. */
+.ws-strip-wrap {
+  position: relative;
   flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+}
+
+.ws-strip {
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   align-items: stretch;
@@ -49,7 +58,10 @@
      across the strip (owner, 2026-10-14: tabs sat ~400px apart). */
   justify-content: flex-start;
   gap: 2px;
-  padding: 4px 8px 0;
+  /* No right gutter: the + stands right beside the last tab (the tabs' own
+     2px gap); behind an inactive tab's hidden × seat that gutter left the +
+     floating. */
+  padding: 4px 0 0 8px;
   /* Many tabs scroll sideways (a tab never shrinks), never with a bar: the
      arrows, the wheel and the keyboard walk it (TabStrip). */
   overflow-x: auto;
@@ -105,23 +117,37 @@
   color: var(--fg);
   background: rgba(var(--tint), 0.1);
 }
+/* OVER THE STRIP'S ENDS (owner, 2026-12-02: "they show up on hover at ends
+   and overlayed on the ends, and vanish when at one of the ends"): the same
+   button, floated over the faded edge, shown only while the pointer is on
+   the bar; the one with nothing more to show is gone. They take no room. */
+.ws-strip-arrow {
+  position: absolute;
+  top: 8px;
+  margin: 0;
+  z-index: 1;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+.ws-strip-arrow.is-left {
+  left: 2px;
+}
+.ws-strip-arrow.is-right {
+  right: 2px;
+}
 .ws-strip-arrow:disabled {
-  opacity: 0.35;
-  cursor: default;
+  display: none;
 }
-/* THE + (WS-44): right beside the last tab (the tabs' own 2px gap), not past
-   the strip's 8px gutter as well: behind an inactive tab's hidden x seat that
-   gutter left the + floating. While the strip overflows it sits a little off
-   its faded edge, the next arrow beside it. */
-.ws-strip-bar:not(.is-over) > .ws-strip {
-  padding-right: 0;
+.ws-strip-bar:hover .ws-strip-arrow {
+  opacity: 1;
+  pointer-events: auto;
 }
+/* THE + (WS-44): right beside the last tab (the tabs' own 2px gap). */
 .ws-strip-new {
   margin-left: 2px;
-}
-.ws-strip-bar.is-over > .ws-strip-new {
-  margin-left: 4px;
-  margin-right: 0;
 }
 /* Lit while its menu is up, as a rail door is beside its window. */
 .ws-strip-new.is-open {
@@ -261,11 +287,12 @@
 }
 
 /* FITS ITS NAME (owner, 2026-12-02: "just have fit name thing and a max width
-   that's it"): the tab is its icon, its whole label and the ×'s seat — no
-   floor padding a short name out, no shrinking when the strip runs out of
-   room (it scrolls instead, so opening the right panel moves no tab). Only a
-   very long name stops, at 320px, with an ellipsis. Scoped under the strip
-   so no element-level rule elsewhere can out-rank it. */
+   that's it"): the tab is its icon and its whole label — no floor padding a
+   short name out, no shrinking when the strip runs out of room (it scrolls
+   instead, so opening the right panel moves no tab). Only a very long name
+   stops, at 320px, with an ellipsis. The × takes no seat: it floats over the
+   label's end (`.ws-tab-close`). Scoped under the strip so no element-level
+   rule elsewhere can out-rank it. */
 .ws-strip > .ws-tab {
   position: relative;
   display: inline-flex;
@@ -276,9 +303,7 @@
   margin: 0;
   min-width: 0;
   max-width: 320px;
-  /* The right padding IS the ×'s seat (`.ws-tab-close` stands in it), so the
-     × never covers a letter of the name, whatever its length. */
-  padding: 0 28px 0 10px;
+  padding: 0 10px;
   border: 1px solid transparent;
   border-bottom: none;
   border-radius: 7px 7px 0 0;
@@ -342,14 +367,14 @@
   white-space: nowrap;
 }
 
-/* ITS SEAT IS ALWAYS THERE (the tab's right padding), the glyph only on the
-   active tab and under the pointer: a tab that grew by the × on hover pushed
-   every tab to its right along, and a press aimed at a neighbour's × landed
-   beside it. In the seat, never over the name. */
+/* OVER THE LABEL'S END, NO SEAT (owner, 2026-12-02: "overlay X on top of
+   it"): the × shows only under the pointer (or the keyboard's ring), floating
+   over the name's last letters, which fade out beneath it. Nothing moves when
+   it comes or goes. */
 .ws-tab-close {
   position: absolute;
   top: 50%;
-  right: 6px;
+  right: 5px;
   transform: translateY(-50%);
   display: inline-flex;
   visibility: hidden;
@@ -366,10 +391,27 @@
   transition: background-color var(--dur-fast) var(--ease-out);
 }
 
-.ws-tab.is-active .ws-tab-close,
 .ws-tab:hover .ws-tab-close,
 .ws-tab:focus-visible .ws-tab-close {
   visibility: visible;
+}
+/* The name fades out under the × (a mask, so it works over any tab fill in
+   either theme). */
+.ws-tab.is-closable:hover .ws-tab-label,
+.ws-tab.is-closable:focus-visible .ws-tab-label {
+  -webkit-mask-image: linear-gradient(to left, transparent 0, transparent 14px, black 28px);
+  mask-image: linear-gradient(to left, transparent 0, transparent 14px, black 28px);
+}
+/* No hover to show it by (touch, a pen): the shown tab wears its × always,
+   or a tab could not be closed by pointer at all. */
+@media (hover: none) {
+  .ws-tab.is-active .ws-tab-close {
+    visibility: visible;
+  }
+  .ws-tab.is-active.is-closable .ws-tab-label {
+    -webkit-mask-image: linear-gradient(to left, transparent 0, transparent 14px, black 28px);
+    mask-image: linear-gradient(to left, transparent 0, transparent 14px, black 28px);
+  }
 }
 
 .ws-tab-close:hover {

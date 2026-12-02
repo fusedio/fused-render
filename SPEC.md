@@ -13460,17 +13460,17 @@ nothing here exists and nothing changes.
   canvas, AI Models, Community, settings; the left sidebar's drawing where it
   has one; a Git view, `_mode=git`, the Git glyph — even over an app's own
   icon — read off the tab's live URL, so a switch in place swaps it, D1551) —
-  its title without the brand suffix, and a close whose seat is always there
-  (the tab's right end, never over the title) and whose glyph shows on hover
-  and on the active tab, so a tab never changes width under the pointer. A
-  pinned tab, and the last tab, have no close. A tab is exactly as wide as its
-  icon, its whole title and that seat, up to 320px (an ellipsis past it), and
+  its title without the brand suffix, and a close that takes no seat: it
+  shows under the pointer (or the keyboard's ring) floating over the title's
+  end, which fades out beneath it, so a tab never changes width under the
+  pointer. A pinned tab, and the last tab, have no close. A tab is exactly as
+  wide as its icon and whole title, up to 320px (an ellipsis past it), and
   never shrinks (D1558, D1559); past the strip's room it scrolls sideways with
   no bar, its edges fading where tabs lie beyond them, and the shown tab is
-  always scrolled into view. While it overflows, an arrow stands at each end
-  (the one with nothing more to show dimmed) and walks it most of a stripful a
-  press; an up-down turn of the mouse wheel over the strip scrolls it sideways
-  too. The strip is one tab stop: the arrows, Home and End walk it, Enter or
+  always scrolled into view. While it overflows, an arrow floats over each of
+  its ends while the pointer is on the bar — taking no room, gone at an end
+  with nothing more to show — and walks it most of a stripful a press; an
+  up-down turn of the mouse wheel over the strip scrolls it sideways too. The strip is one tab stop: the arrows, Home and End walk it, Enter or
   Space shows the focused tab, Delete closes it (WS-6). A tab's frame mounts the first time it is
   shown and is kept alive hidden after — still laid out at the stack's size,
   not painted, not hit, inert, its rendering and animation frames paused
