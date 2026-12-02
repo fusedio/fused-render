@@ -1,9 +1,15 @@
 // The Home step's preview, REAL: the user's own Home with the picked layout —
 // Home's widgets on their own live data — over the schematic (HomeSketch), in
-// the clips' window (`.ob-window`). Home is drawn at a desktop width
-// (FRAME_W) and scaled down into the part of the window that is on screen,
-// top-left anchored like the clips; a tall layout runs off the window's
-// bottom edge and fades there (onboarding.css `.ob-home-live`).
+// the clips' window (`.ob-window`). Home is drawn at the size the Home page
+// will have in this window (`homeBox`) and scaled down into the part of the
+// window that is on screen, top-left anchored like the clips; a tall layout
+// runs off the window's bottom edge and fades there (onboarding.css
+// `.ob-home-live`).
+//
+// THE PAGE'S OWN SIZE, not a desktop stand-in (owner, 2026-12-02): Finish
+// grows this picture into the page (handoff.ts) and crossfades it into the
+// page's own pixels, so its text must lay out exactly as the page's will —
+// a picture laid out at another width shows every label twice mid-move.
 //
 // A PICTURE, NOT A PAGE. Read-only all the way down: the layout API's
 // mutators are no-ops, the layer is `inert` (no focus, no clicks, no keys:
@@ -26,14 +32,18 @@
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { SlidersHorizontal } from "lucide-react";
 
+import { useSidebarState } from "@platform/lib/hooks";
+import { NO_SHELL_CHROME } from "@platform/lib/router";
+import { SIDEBAR_RAIL_WIDTH, type SidebarState } from "@platform/lib/sidebarstate";
 import { hasFocusPosture, sortByPosition, type HomeLayout } from "@shell/home/layout";
 import type { HomeLayoutApi } from "@shell/home/useHomeLayout";
 import { WidgetGrid } from "@shell/home/WidgetGrid";
 
 import { useWizard } from "./frame";
 
-/** Home's width in a 1440px window beside the 232px sidebar. */
-const FRAME_W = 1208;
+/** The Claude rail at Home's right edge (claude-rail.css `.claude-rail`):
+ *  the shell's FallbackRail stands on every page without a rail of its own. */
+const RAIL_W = 48;
 /** `.ob-window` is 112% of its half: this share of it is on screen. */
 const ON_SCREEN = 100 / 112;
 
@@ -93,6 +103,17 @@ function darkPalette(): CSSProperties {
   return style;
 }
 
+/** The Home page's box in this window: the window less the sidebar (its
+ *  live width, or its rail while collapsed), the Claude rail, and the status
+ *  bar (`--status-bar-h`). The handoff measures the real one and checks it
+ *  against this (handoff.ts). */
+function homeBox(sidebar: SidebarState): { width: number; height: number } {
+  if (NO_SHELL_CHROME) return { width: window.innerWidth, height: window.innerHeight };
+  const bar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--status-bar-h")) || 0;
+  const side = sidebar.collapsed ? SIDEBAR_RAIL_WIDTH : sidebar.width;
+  return { width: Math.max(1, window.innerWidth - side - RAIL_W), height: Math.max(1, window.innerHeight - bar) };
+}
+
 /** Every tile's id is its source and its place among that source's tiles
  *  (`tasks-0`), so a tile a new pick keeps (search, tasks, apps, bots ...)
  *  is the SAME React element across picks: it moves and resizes with its
@@ -121,29 +142,35 @@ function LiveHome({ layout }: { layout: HomeLayout }) {
   const ref = useRef<HTMLDivElement>(null);
   const api = useMemo(() => readOnlyApi(layout), [layout]);
   const tokens = useMemo(darkPalette, []);
-  // Home's box at desktop size, scaled to the window's on-screen width and
-  // exactly the window's height (the focus posture centres in it).
-  const [fit, setFit] = useState<{ scale: number; height: number } | null>(null);
+  // The Home page's box (both sides: the focus posture centres in its
+  // height), scaled to the window's on-screen width. The window resizes with
+  // the viewport, so one observer on it keeps both current.
+  const sidebar = useSidebarState();
+  const [fit, setFit] = useState<{ scale: number; width: number; height: number } | null>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     // Before any widget's effects run: nothing in here can take focus.
     el.setAttribute("inert", "");
     const measure = () => {
-      const scale = (el.clientWidth * ON_SCREEN) / FRAME_W;
-      if (scale > 0) setFit({ scale, height: el.clientHeight / scale });
+      const box = homeBox(sidebar);
+      const scale = (el.clientWidth * ON_SCREEN) / box.width;
+      if (scale > 0) setFit((f) => (f && f.scale === scale && f.width === box.width && f.height === box.height ? f : { scale, ...box }));
     };
     measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
+    window.addEventListener("resize", measure);
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    ro?.observe(el);
+    return () => {
+      window.removeEventListener("resize", measure);
+      ro?.disconnect();
+    };
+  }, [sidebar]);
   return (
     <div ref={ref} className="ob-home-live" data-shown={fit !== null || undefined} style={tokens}>
       <div
         className="ob-home-live-frame"
-        style={{ width: FRAME_W, height: fit?.height, transform: fit ? `scale(${fit.scale})` : undefined }}
+        style={{ width: fit?.width, height: fit?.height, transform: fit ? `scale(${fit.scale})` : undefined }}
       >
         {/* Home.tsx's wrappers, in view mode; the Customize bar is drawn
             because the step's line points at it. */}

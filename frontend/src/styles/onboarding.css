@@ -289,25 +289,30 @@
   visibility: visible;
 }
 
-/* The app body's type, not the wizard's 15px/1.4. The fade is on the frame
-   (exactly the window's height), so it fades into the layer's own opaque
-   background, never through to the drawing under it. */
+/* The fade: the window's bottom edge, into the layer's own opaque
+   background, never through to the drawing under it. On the layer and not
+   on the frame: the frame is the Home page's height, which runs past the
+   window's. */
+.onboarding .ob-home-live::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, transparent 86%, var(--bg));
+  pointer-events: none;
+}
+
+/* The app body's type, not the wizard's 15px/1.4. */
 .onboarding .ob-home-live-frame {
   transform-origin: 0 0;
-  mask-image: linear-gradient(to bottom, var(--ob-fg) 86%, transparent);
   font-size: 14px;
   line-height: normal;
   color: var(--fg);
 }
 
-/* Clipped by the window, never scrolled; the wide-window gutter whatever
-   the viewport (Home switches it at a 1280px media query). */
+/* Clipped by the window, never scrolled. Its gutters are the page's own
+   (the same media query, the same viewport): the picture is the page. */
 .onboarding .ob-home-live .files-home {
   overflow: hidden;
-}
-
-.onboarding .ob-home-live .files-home-inner.home-wide {
-  padding-inline: 64px;
 }
 
 /* A row's thumbnail: one fixed box, the layout fitted into it. */

@@ -26,6 +26,14 @@
 //   land       the copy sits on the page at identity, so the hold is dropped
 //              and the copy fades (HANDOFF_MS) over identical pixels
 //
+// ONE PICTURE ALL THE WAY. The preview is laid out at the page's own box
+// (HomeLive `homeBox`), so the crossfade into the copy is of the same text in
+// the same places. Should the page come up another size after all (a shell
+// the prediction does not know), the preview is swapped for the copy at the
+// move's start instead: a cut, never two layouts overlapping. The copy wears
+// the preview's dark palette while it flies, so a light app changes theme
+// once, as it lands (THEME_MS), never mid-move.
+//
 // Reduced motion: no column, no move — the cover fades off the loaded Home.
 // No window on screen (a narrow wizard, ≤860px): plain finish, no cover. Esc
 // during it lands at once; every wait has a deadline and a watchdog takes
@@ -37,6 +45,7 @@ const HOME_PATH = "/home";
 const COLUMN_MS = 200;
 const MOVE_MS = 560;
 const HANDOFF_MS = 120;
+const THEME_MS = 240;
 const FADE_MS = 220;
 const WRITE_DEADLINE_MS = 1200;
 const READY_DEADLINE_MS = 2000;
@@ -136,7 +145,8 @@ async function run(saved: Promise<unknown>, leave: Leave): Promise<void> {
     const winH = winRect.height / k0;
     const tall = Math.max(box.height, winH);
     const r = RADIUS / k0;
-    const palette = getComputedStyle(root);
+    // Read off the cover's copies: the wizard's own nodes are unmounted now.
+    const palette = getComputedStyle(wizard);
     const line = palette.getPropertyValue("--ob-window-line").trim();
     const shadow = palette.getPropertyValue("--ob-shadow-rgb").trim();
 
@@ -148,44 +158,74 @@ async function run(saved: Promise<unknown>, leave: Leave): Promise<void> {
       borderRadius: `${r}px 0 0 ${r}px`,
       boxShadow: `0 ${24 / k0}px ${70 / k0}px rgba(${shadow}, 0.6), 0 0 0 ${1 / k0}px ${line}`,
     });
-    const m = div("ob-handoff-m", { background: pageBackground(home) });
-    // The real Home, copied now that it has loaded: what G lands as.
-    const real = div("ob-handoff-real", { width: px(box.width), height: px(box.height), ...inherited(home.parentElement ?? home) });
+    // The preview's layer (the dark palette it pins) and its Home frame.
+    const winInCover = wizard.querySelector<HTMLElement>(".ob-window");
+    const live = winInCover?.querySelector<HTMLElement>(".ob-home-live") ?? null;
+    const frame = live?.querySelector<HTMLElement>(".ob-home-live-frame") ?? null;
+    const same = !!frame && Math.abs(frame.offsetWidth - box.width) < 0.5 && Math.abs(frame.offsetHeight - box.height) < 0.5;
+    const pageBg = pageBackground(home);
+    const liveBg = live ? getComputedStyle(live).backgroundColor : pageBg;
+    const m = div("ob-handoff-m", { background: liveBg });
+    // The real Home, copied now that it has loaded: what G lands as, in the
+    // preview's palette (the page's type, the preview's colours).
+    const real = div("ob-handoff-real", { width: px(box.width), height: px(box.height) });
+    if (live) real.setAttribute("style", live.getAttribute("style") ?? "");
+    Object.assign(real.style, { width: px(box.width), height: px(box.height), ...inherited(home.parentElement ?? home) });
+    if (frame) Object.assign(real.style, { color: getComputedStyle(frame).color, colorScheme: getComputedStyle(live!).colorScheme });
     real.append(cloneStatic(home));
     // The window as it was at the press, at its own size in G's units (the
     // wizard's palette and `.onboarding` scope come with it).
     const pic = div("onboarding ob-handoff-pic", {});
     pic.setAttribute("style", root.getAttribute("style") ?? "");
-    const shot = cloneStatic(win);
+    const shot = cloneStatic(winInCover ?? win);
     // Its own hairline and shadow are K's job (M would clip them anyway).
     Object.assign(shot.style, { position: "absolute", left: "0", top: "0", width: px(winRect.width), height: px(winRect.height), transform: `scale(${1 / k0})`, transformOrigin: "0 0", boxShadow: "none" });
     pic.append(shot);
     m.append(real, pic);
+    // THE ONE PART DRAWN OTHERWISE: the preview's search box is a static
+    // stand-in (the live one claims the page's typing), not the page's box.
+    // The page's own is laid over the picture from the first frame — a cut
+    // on that one tile, never two boxes crossfading. Another copy of the
+    // page, hidden but for that tile, so it keeps every rule its place in
+    // Home gives it; its own background hides the stand-in under it.
+    const search = same ? cloneStatic(home) : null;
+    const box0 = search?.querySelector<HTMLElement>(".hw-widget.is-search");
+    if (search && box0) {
+      const over = real.cloneNode(false) as HTMLElement;
+      over.style.visibility = "hidden";
+      Object.assign(box0.style, { visibility: "visible", background: liveBg });
+      over.append(search);
+      m.append(over);
+    }
     g.append(k, m);
     g.style.visibility = "hidden";
     h.el.append(g);
     await decoded(g);
     if (h.gone) return;
     g.style.visibility = "";
-    const winInCover = wizard.querySelector<HTMLElement>(".ob-window");
     if (winInCover) winInCover.style.visibility = "hidden";
 
     const timing = { duration: MOVE_MS, easing: EASE, fill: "forwards" as const };
     const flight = h.play(g, [{ transform: `translate(${winRect.left - box.left}px, ${winRect.top - box.top}px) scale(${k0})` }, { transform: "none" }], timing);
     h.play(m, [{ clipPath: `inset(0 0 ${tall - winH}px 0 round ${r}px 0 0 ${r}px)` }, { clipPath: `inset(0 0 ${tall - box.height}px 0 round 0px)` }], timing);
     h.play(k, [{ opacity: 1 }, { opacity: 0 }], { duration: MOVE_MS * 0.35, easing: "ease-out", fill: "forwards" });
-    // Early and short (~100ms): the preview was laid out at its own size
-    // (HomeLive's desktop width, the window's height), so the two pictures
-    // differ a little, and they overlap while the window is still small.
-    h.play(pic, [{ opacity: 1 }, { opacity: 1, offset: 0.02 }, { opacity: 0, offset: 0.2 }, { opacity: 0 }], { duration: MOVE_MS, fill: "forwards" });
+    // Early and short (~100ms): the window's own dressing (its bottom fade)
+    // gives way to the page. The same layout, so the same text in the same
+    // places; laid out otherwise, a cut on the move's first frame.
+    const swap = same
+      ? [{ opacity: 1 }, { opacity: 1, offset: 0.02 }, { opacity: 0, offset: 0.2 }, { opacity: 0 }]
+      : [{ opacity: 0 }, { opacity: 0 }];
+    h.play(pic, swap, { duration: MOVE_MS, fill: "forwards" });
     h.play(wizard, [{ opacity: 1 }, { opacity: 0 }], { duration: MOVE_MS * 0.75, easing: "ease-out", fill: "forwards" });
     await flight.finished.catch(() => undefined);
     if (h.gone) return;
 
     // LANDED: the copy is on the page's own pixels. The page shows, and the
-    // copy fades over it (a tile that ticked meanwhile is not a jump).
+    // copy fades over it (a tile that ticked meanwhile is not a jump); in a
+    // light app this is the one change of theme, a little longer.
     hold?.cancel();
-    if (!h.skipped) await h.play(g, [{ opacity: 1 }, { opacity: 0 }], { duration: HANDOFF_MS, easing: "ease-out", fill: "forwards" }).finished.catch(() => undefined);
+    const handoff = liveBg === pageBg ? HANDOFF_MS : THEME_MS;
+    if (!h.skipped) await h.play(g, [{ opacity: 1 }, { opacity: 0 }], { duration: handoff, easing: "ease-out", fill: "forwards" }).finished.catch(() => undefined);
   } finally {
     h.remove();
   }
