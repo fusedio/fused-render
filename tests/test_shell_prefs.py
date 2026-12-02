@@ -1720,24 +1720,6 @@ def test_rail_extras_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch
     assert prefs_mod.rail_extras_enabled() is False
 
 
-def test_rail_attach_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
-    client, home = _client(tmp_path, monkeypatch)
-    assert client.get("/api/prefs").json()["rail_attach"] == {"enabled": False}
-    body = client.put("/api/prefs", json={"rail_attach_enabled": True},
-                      headers=FUSED).json()
-    assert body["rail_attach"]["enabled"] is True
-    stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
-    assert stored["rail_attach_enabled"] is True
-    assert prefs_mod.rail_attach_enabled() is True
-    bad = client.put("/api/prefs", json={"rail_attach_enabled": "yes"},
-                     headers=FUSED)
-    assert bad.status_code == 400
-    assert "rail_attach_enabled" in bad.json()["error"]
-    (home / "prefs.json").write_text(json.dumps({"rail_attach_enabled": 1}),
-                                     encoding="utf-8")
-    assert prefs_mod.rail_attach_enabled() is False
-
-
 def test_left_rail_peek_is_off_for_everybody(tmp_path, monkeypatch):
     """Left sidebar preview is turned off and hidden (owner, 2026-11-30): a
     stored `true` — left from when it was a switch — is ignored, and the

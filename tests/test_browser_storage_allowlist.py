@@ -52,7 +52,6 @@ ALLOWED = {
     "shell/TerminalDrawer.tsx": "cache",            # pty ids re-checked against GET /api/terminal
     "shell/UpdateCard.tsx": "tab",
     "shell/claude-rail/rail-extras-flag.ts": "cache",  # flag's last prefs answer, re-read
-    "shell/claude-rail/rail-attach-flag.ts": "cache",  # flag's last prefs answer, re-read
     "shell/notifications-seen-store.ts": "import",
     "shell/task-peek-store.ts": "display",          # peek width + per-tab autocollapse marker
     "shell/tasks-lib.ts": "display",                # Tasks "Sort by" choice (per viewer)
