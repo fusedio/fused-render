@@ -390,6 +390,10 @@ class _ChromiumDelegate(NSObject):
             window = self._window
             if str(name) == window_policy.WORKSPACE_HANDLER_NAME:
                 # Whether this window's top document is a workspace host.
+                # Main frame only, as WebKit's bridge: the framework drops a
+                # script message sent from any other frame before it gets
+                # here (FRChromiumView.mm, `frame->IsMain()`), so a tab's
+                # frame cannot clear the flag or ask for a window.
                 if window is not None:
                     self._manager.workspace_message(window, body)
                 return

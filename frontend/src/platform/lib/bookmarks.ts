@@ -15,6 +15,7 @@ import {
   currentPageArm,
   isWorkspaceHost,
   WS_ARM_BOOKMARK_EVENT,
+  takeNewTabClick,
 } from "@platform/lib/workspace-bridge";
 import { notifyArmedChanged } from "@platform/lib/hooks";
 import { splitShellSearch } from "@platform/lib/layout-codec";
@@ -578,6 +579,26 @@ export function armBookmark(id: string, url: string): void {
     console.error("[fused] failed to arm bookmark:", e);
   }
   notifyArmedChanged();
+}
+
+/** A FAVOURITE'S ⌘-CLICK IN A WORKSPACE (SPEC §56 WS-29, WS-51): its page as
+ *  a new tab of the host — from the host's sidebar or from a favourites list
+ *  in a tab frame alike (`takeNewTabClick` reaches the top's host). True when
+ *  it opened so (the click is taken); false for any other click and outside a
+ *  workspace, and the row opens it here as before. In the HOST the bookmark
+ *  is armed first, so the open carries it to the new tab as Shift's does
+ *  (`takeArmedHandoff`); an arm the open did not take is let go. A tab frame
+ *  arms nothing: the page opens in another tab, not in this document. */
+export function openFavouriteInNewTab(
+  e: Parameters<typeof takeNewTabClick>[0],
+  b: { id: string; url: string },
+  mac?: boolean,
+): boolean {
+  const inHost = isWorkspaceHost();
+  if (inHost) armBookmark(b.id, b.url);
+  if (takeNewTabClick(e, b.url, mac)) return true;
+  if (inHost) takeArmedHandoff();
+  return false;
 }
 
 export function disarmBookmark(): void {

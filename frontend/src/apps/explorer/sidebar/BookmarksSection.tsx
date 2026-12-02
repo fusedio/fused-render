@@ -6,7 +6,7 @@
 import { activateHow, sidebarDoorProps, useSidebarDoor } from "@platform/ui/sidebar/sidebar-doors";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { navigateUrl, rootedFsPath, VIEW_PREFIX } from "@platform/lib/router";
-import { currentPageUrl, isWorkspaceHost, takeNewTabClick } from "@platform/lib/workspace-bridge";
+import { currentPageUrl, isWorkspaceHost } from "@platform/lib/workspace-bridge";
 import { isRemoteLocation } from "@platform/lib/remote";
 // Folder-as-tabs entry (TM-8): composeFolderTabsUrl builds the `_tab` url
 // from a folder's children. This sidebar -> Tabs import is the documented
@@ -25,6 +25,7 @@ import {
   isDescendant,
   armBookmark,
   disarmBookmark,
+  openFavouriteInNewTab,
   getArmedBookmark,
   getArmedBookmarkFor,
   setBookmarkIcon,
@@ -519,9 +520,8 @@ export default function BookmarksSection() {
     // middle-click / copy-link, but a plain click routes in-shell. ⌘-click
     // in a workspace: a new tab of the host, armed as Shift's is (§56 WS-29,
     // WS-51).
-    if (isWorkspaceHost() && takeNewTabClick(e, b.url)) {
+    if (openFavouriteInNewTab(e, b)) {
       hideTooltip();
-      armBookmark(b.id, b.url);
       return;
     }
     e.preventDefault();

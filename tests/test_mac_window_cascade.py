@@ -280,6 +280,9 @@ def test_launcher_home_without_a_manager_opens_a_browser_tab(monkeypatch):
 def _dock_manager(mw):
     m = types.SimpleNamespace(home_url="http://h/", opened=[])
     m.open = m.opened.append
+    # No workspace host window (tabs mode off): File → New Window opens one.
+    m.send_to_host = lambda prefer, url: False
+    m.host_window = lambda prefer=None: None
     m._menu_target = mw._MenuTarget.alloc().initWithManager_(m)
     return m
 

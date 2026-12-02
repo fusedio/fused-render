@@ -261,6 +261,23 @@ def test_workspace_message_reaches_the_manager(mac):
     assert window.themes == []
 
 
+def test_script_messages_reach_the_delegate_only_from_the_main_frame():
+    """The workspace flag (`fusedWorkspace`: host / page / open:) is the TOP
+    document's word: a tab's frame or an app page posting on it must never
+    clear a host window's flag or open a window. Chromium hands the delegate
+    no frame, so the framework drops a sub-frame's message itself — pinned
+    here against its source, as WebKit's bridge checks `isMainFrame`."""
+    import inspect
+    import pathlib
+
+    src = (pathlib.Path(inspect.getsourcefile(window_policy)).parent
+           / "chromium" / "native" / "FRChromiumView.mm").read_text()
+    at = src.index("message->GetName() != fused::kScriptMessage")
+    guard = src.index("if (!frame || !frame->IsMain()) return true;", at)
+    deliver = src.index("didReceiveScriptMessage:name body:body", at)
+    assert at < guard < deliver
+
+
 def test_renderer_crash_reloads_once(mac):
     d, manager, window, *_ = _delegate(mac)
     d.chromiumViewRenderProcessDidTerminate_(None)
