@@ -90,6 +90,10 @@ export function ChatView({ file, sessionId, queued, initialAsk, host, mount, sho
         // screen (visibility only), and one recap per return goes to the
         // first mount that fires (useAwayRecap).
         recap={shown}
+        // Hidden, it stays seated on its shared chat but is never the front
+        // seat: no caret, no send-time reads, no fired schedule
+        // (`protocol/chat-store`).
+        seatHidden={!shown}
         paramsSource="url"
         paramsStore={store}
         onHidePane={onHide}

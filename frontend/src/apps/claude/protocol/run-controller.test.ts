@@ -1566,6 +1566,46 @@ describe("follow-ups (T:16024, D687)", () => {
   // A's remainder rendered under the follow-up's bubble and B sliced to nothing
   // ("the reply is cut off and it looks stuck on the queued message"). The seam
   // now comes from step 4's payload, and step 5 is absorbed by the shrink test.
+  test("a reply that first shows up already sealed in the done payload still lands", async () => {
+    // "say ok" on a brand-new chat: the reply finishes inside one poll lap, so
+    // the FIRST payload with a body is the `done` one, and its only seam is the
+    // one closing THIS reply. Taken as a reply before the send, it made the
+    // whole reply the base and the turn landed empty (shown only after a reload).
+    const ok = text("ok");
+    const made = makeController({
+      start: () => ({ run_id: "r1", session_id: "s-new" }),
+      poll: async (_f, n) => {
+        if (n < 3) return poll({ segments: [], text: "" });
+        return poll({ done: true, segments: [ok], text: ok.text, turn_breaks: [{ segments: 1, text: ok.text.length }] });
+      },
+    });
+    await made.controller.sendMessage("say ok");
+    expect(made.controller.getState().turns.map((t) => t.role)).toEqual(["user", "assistant"]);
+    expect(assistants(made.controller)[0]!.text).toBe("ok");
+  });
+
+  test("a done first payload still skips the replies BEFORE the send", async () => {
+    // The reload road: an earlier reply A and this turn's reply B both sealed in
+    // the first payload. A is the base; B is this turn's.
+    const A = text("Reply A.");
+    const B = text("Reply B.");
+    const made = makeController({
+      start: () => ({ run_id: "r1" }),
+      poll: async () =>
+        poll({
+          done: true,
+          segments: [A, B],
+          text: A.text + B.text,
+          turn_breaks: [
+            { segments: 1, text: A.text.length },
+            { segments: 2, text: A.text.length + B.text.length },
+          ],
+        }),
+    });
+    await made.controller.sendMessage("go");
+    expect(assistants(made.controller).map((t) => t.text)).toEqual([B.text]);
+  });
+
   test("both replies land in their own bubbles, in the order a reload shows", async () => {
     let controller!: ChatController;
     const A1 = text("Reply A, first half. ");
