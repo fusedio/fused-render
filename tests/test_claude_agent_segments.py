@@ -920,6 +920,120 @@ def test_live_task_notification_carries_ids_and_source(agent, tmp_path):
         ("a1", "toolu_7", "task")
 
 
+# ----- run-end wakes: peer messages, scheduled wake-ups, silent wakes, `wake`
+
+_PEER_BODY = "SECRET-PEER-BODY please summarise the findings"
+
+
+def _peer_row(live=False, **origin):
+    row = {"type": "user", "message": {"role": "user", "content": _PEER_BODY},
+           "origin": {"kind": "peer", "name": "foo",
+                      "handbackToolUseId": "t1", **origin}}
+    row.update({"isSynthetic": True, "isReplay": True} if live
+               else {"isMeta": True})
+    return row
+
+
+def _a_text(text):
+    return {"type": "assistant", "message": {"content": [
+        {"type": "text", "text": text}]}}
+
+
+@pytest.mark.parametrize("live", [False, True])
+def test_a_peer_row_is_a_wake_notice_without_its_content(agent, live):
+    segs = agent._segments_from_rows([_peer_row(live, senderTaskId="a9")])
+    assert segs == [{"kind": "notice", "text": "message from foo", "status": "",
+                     "source": "peer", "wake": True, "task_id": "a9",
+                     "tool_use_id": "t1"}]
+    assert "SECRET-PEER-BODY" not in json.dumps(segs)
+
+
+def test_a_peer_row_without_a_name_falls_back_to_from_then_generic(agent):
+    seg = agent._segments_from_rows([_peer_row(name="", **{"from": "bar"})])[0]
+    assert seg["text"] == "message from bar"
+    seg = agent._segments_from_rows([_peer_row(name="", **{"from": ""})])[0]
+    assert seg["text"] == "message from another session"
+
+
+@pytest.mark.parametrize("extra", [{"wakeupSource": "schedule_wakeup"},
+                                   {"turnOrigin": "scheduled"}])
+def test_a_scheduled_wakeup_row_is_a_wake_notice(agent, extra):
+    row = {"type": "user", "isMeta": True, "promptSource": "system",
+           "message": {"role": "user", "content": "check the build"}, **extra}
+    segs = agent._segments_from_rows([row])
+    assert segs == [{"kind": "notice", "text": "scheduled wake-up", "status": "",
+                     "source": "wake", "wake": True}]
+
+
+def test_a_plain_meta_string_row_is_still_skipped(agent):
+    row = {"type": "user", "isMeta": True,
+           "message": {"role": "user", "content": "<local-command-caveat>x"}}
+    assert agent._segments_from_rows([row]) == []
+
+
+def test_history_keeps_a_peer_row_as_a_notice_not_a_user_turn(
+        agent, tmp_path, monkeypatch):
+    turns = _history(agent, tmp_path, monkeypatch, [
+        _t_user("do the thing"),
+        _t_assistant([{"type": "text", "text": "ANSWER"}]),
+        _peer_row(),
+        _t_assistant([{"type": "text", "text": "after"}]),
+    ])
+    assert [t["role"] for t in turns] == ["user", "assistant"]
+    segs = turns[1]["segments"]
+    assert [s["kind"] for s in segs] == ["text", "notice", "text"]
+    assert segs[1]["source"] == "peer" and segs[1]["wake"] is True
+    assert "SECRET-PEER-BODY" not in json.dumps(turns)
+
+
+def test_peer_row_is_never_a_new_turn(agent):
+    assert agent._starts_new_turn(_peer_row()) is False
+    row = _peer_row(live=True)
+    row["message"]["content"] = "<command-name>/x</command-name>"
+    assert agent._starts_new_turn(row) is False
+
+
+def test_live_task_notice_after_a_result_is_a_wake(agent):
+    segs = agent._segments_from_rows([
+        _a_text("answer"), {"type": "result", "result": "answer"}, _wake_row()])
+    assert segs[-1]["kind"] == "notice" and segs[-1]["wake"] is True
+
+
+def test_live_task_notice_mid_run_is_not_a_wake(agent):
+    segs = agent._segments_from_rows([
+        _a_text("answer"),
+        {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "x", "name": "Bash",
+             "input": {"command": "ls"}}]}},
+        _wake_row()])
+    assert segs[-1]["kind"] == "notice" and segs[-1]["wake"] is False
+
+
+def test_live_notice_after_result_then_tool_is_not_a_wake(agent):
+    """`hard_break` would still be True here; `run_ended` is not."""
+    segs = agent._segments_from_rows([
+        _a_text("answer"), {"type": "result", "result": "answer"},
+        {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "x", "name": "Bash",
+             "input": {"command": "ls"}}]}},
+        _wake_row()])
+    assert segs[-1]["wake"] is False
+
+
+def test_persisted_task_notification_row_is_a_wake(agent):
+    segs = agent._segments_from_rows([_t_user(
+        "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n"
+        "<summary>done</summary>\n</task-notification>")])
+    assert segs[0]["source"] == "task" and segs[0]["wake"] is True
+
+
+def test_live_silent_wake_marks_the_run_ending_text_final(agent):
+    segs = agent._segments_from_rows([
+        _a_text("A"), {"type": "result", "result": "A"},
+        {"type": "system", "subtype": "init"}, _a_text("B")])
+    assert [(s["text"].strip(), s.get("final")) for s in segs] == [("A", True), ("B", None)]
+
+
 def test_live_compact_boundary_notice_is_sourced_compact(agent, tmp_path):
     data = _poll_rows(agent, tmp_path, [
         {"type": "system", "subtype": "compact_boundary",
