@@ -141,6 +141,39 @@
 .ws-strip-arrow:disabled {
   display: none;
 }
+/* A grey that fades into the strip behind it (owner, 2026-12-02: "add fading
+   bg grey"), the bar's own fill, so the tab under the arrow does not read
+   through it. Behind the glyph (z -1 in the button's own stacking context);
+   the hover wash is drawn above it (`::after`), not as the button's own
+   background, which the fade would cover. */
+.ws-strip-arrow::before,
+.ws-strip-arrow::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+}
+.ws-strip-arrow::before {
+  top: -8px;
+  bottom: -3px;
+  width: 52px;
+}
+.ws-strip-arrow.is-left::before {
+  left: -2px;
+  background: linear-gradient(to right, var(--bg-alt) 55%, transparent);
+}
+.ws-strip-arrow.is-right::before {
+  right: -2px;
+  background: linear-gradient(to left, var(--bg-alt) 55%, transparent);
+}
+.ws-strip-arrow:hover:not(:disabled) {
+  background: none;
+}
+.ws-strip-arrow:hover::after {
+  inset: 0;
+  border-radius: 6px;
+  background: rgba(var(--tint), 0.1);
+}
 .ws-strip-bar:hover .ws-strip-arrow {
   opacity: 1;
   pointer-events: auto;
