@@ -103,7 +103,7 @@ export default function NewTab({ config }: { config: Config }) {
                 onMouseMove={() => onHover(t.id)}
                 onClick={() => switchTo(t.id)}
               >
-                <TabIcon tab={{ kind: t.kind as TabKind, icon: t.icon, home: t.home }} />
+                <TabIcon tab={{ kind: t.kind as TabKind, icon: t.icon, canvas: t.canvas, home: t.home }} />
                 <span className="ws-newtab-name">{t.label}</span>
                 <span className="ws-newtab-hint">Switch to tab</span>
               </button>

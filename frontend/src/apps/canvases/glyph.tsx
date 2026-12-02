@@ -1,6 +1,7 @@
 // Connected nodes: a canvas is a graph of UDFs — the sidebar's Canvases
-// entry (GlobalSidebar CANVASES_ICON draws the same path), the Canvases
-// section's rows and the canvas page's header mark. A module of its own, not
+// entry (GlobalSidebar CANVASES_ICON draws the same path), the catalog tab
+// and the canvas page's header mark. A canvas listed BY NAME (sidebar rows,
+// rail, tab strip, Home's icons grid) wears its initials tile (tile.tsx). A module of its own, not
 // the sub-app barrel: the sidebar imports it, and the barrel would pull the
 // whole sub-app into the shell's main bundle for one glyph (the reason
 // feature-flag.ts is split out too).

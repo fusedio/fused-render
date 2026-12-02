@@ -24,6 +24,7 @@ import ContextMenu from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
 import { PinAngle } from "@shell/claude-rail/RailPin";
 import { CanvasGlyph } from "@apps/canvases/glyph";
+import { CanvasTile } from "@apps/canvases/tile";
 import { GIT_ICON } from "@shell/nav-icons";
 import { stripOverflow, stripPage, wheelScroll, type TabKind } from "./workspace-lib";
 
@@ -84,6 +85,9 @@ export interface StripTab {
   kind: TabKind;
   // The page's OWN icon (an app's), or null: the kind's glyph then.
   icon: string | null;
+  // The canvas a canvas tab shows, by name: it wears that canvas's initials
+  // tile (the sidebar's and the Home widget's), not the kind's glyph.
+  canvas?: string | null;
   active: boolean;
   /** The page is Home (its house icon). */
   home: boolean;
@@ -96,8 +100,14 @@ export interface StripTab {
 // A page icon that fails to load falls back to the kind's glyph rather than a
 // broken image; remembered per href so a re-render does not retry it. A new
 // tab's page draws its "Switch to tab" rows with it too.
-export function TabIcon({ tab }: { tab: Pick<StripTab, "kind" | "icon" | "home"> }) {
+export function TabIcon({ tab }: { tab: Pick<StripTab, "kind" | "icon" | "home" | "canvas"> }) {
   const [broken, setBroken] = useState<string | null>(null);
+  if (!tab.home && tab.kind === "canvas" && tab.canvas)
+    return (
+      <span className="ws-tab-icon">
+        <CanvasTile name={tab.canvas} size={14} />
+      </span>
+    );
   if (tab.home || !tab.icon || broken === tab.icon) return <>{KIND_ICON[tab.home ? "home" : tab.kind]}</>;
   const src = tab.icon;
   return <img src={src} alt="" aria-hidden="true" className="ws-tab-icon" onError={() => setBroken(src)} />;
