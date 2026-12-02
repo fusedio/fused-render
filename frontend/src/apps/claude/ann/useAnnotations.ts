@@ -1455,6 +1455,12 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
           // that has since moved up by the bar's own height.
           if (!moved) {
             shotHold.current += 1;
+            // …and the page must still be the same one when the picture comes
+            // back: a tab switched DURING the capture (the native still is
+            // taken a moment after its rect is read, the DOM road walks over
+            // time) can hold another tab's pixels. Counted, not compared: a
+            // switch there and back is still a switch (`pageSeen.epoch`).
+            const epoch = pageSeen.current.epoch;
             try {
               overview = await overviewFor(
                 frame,
@@ -1462,6 +1468,20 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
                 { doc, xo, stage, resolve: (c, d) => store.resolve(c, d) },
                 captureOpts,
               );
+              if (pg.paged && ((pageNow()?.key ?? null) !== pg.current || pageSeen.current.epoch !== epoch)) {
+                // No picture is better than a wrong one: the notes go with
+                // their words and say their page was not the one on screen.
+                for (const url of [overview?.capture.thumb, ...(overview?.capture.crops ?? []).map((c) => c.thumb)]) {
+                  if (!url) continue;
+                  try {
+                    URL.revokeObjectURL(url);
+                  } catch {
+                    /* already gone */
+                  }
+                }
+                overview = null;
+                moved = true;
+              }
             } finally {
               shotHold.current = Math.max(0, shotHold.current - 1);
               // The paint's last word, replayed now that the photograph is safe.
