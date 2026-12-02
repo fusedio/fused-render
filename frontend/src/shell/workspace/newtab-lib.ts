@@ -215,14 +215,15 @@ export interface NewTabMenuKind {
 }
 
 /** THE + MENU (owner, 2026-12-01: "on click have a dropdown menu open, which
- *  has canvases, projects, favourites, and recent files"), in the order he
- *  named them. Canvases is left out where the feature is off; the others
+ *  has canvases, projects, favourites, and recent files"), in the left
+ *  sidebar's order (owner, 2026-12-01: "projects should be above canvas"):
+ *  Projects, Canvases, Favourites, Recent files. Canvases is left out where the feature is off; the others
  *  always stand — a kind with nothing behind it (no "+" row, no rows) is
  *  drawn dimmed by the menu, so the four keep their places. Nothing is
  *  capped: a submenu scrolls. */
 export function newTabMenu(input: NewTabInput): NewTabMenuKind[] {
   const rows = newTabRows(input);
-  const order: NewTabSectionId[] = ["canvases", "projects", "favourites", "recent"];
+  const order: NewTabSectionId[] = ["projects", "canvases", "favourites", "recent"];
   return order
     .filter((id) => id !== "canvases" || input.canvasesOn)
     .map((id) => ({ id, title: KIND_TITLE[id], add: KIND_ADD[id], rows: rows[id] }));
@@ -238,13 +239,21 @@ export interface NewTabMenuPage {
 
 /** THE MENU'S PAGES (owner, 2026-12-01: "let's add home page, AI models
  *  page, community page, settings page in the dropdown"), where the sidebar
- *  has them: Home, AI Models and Community above the kinds. Settings, at the
- *  foot, is the sidebar's own Settings menu (shell/settings-menu), drawn by
- *  the React half. `aiModelsHref` is the sidebar's own AI Models door (its
- *  route module is not this file's to import). */
-export function newTabMenuPages(aiModelsHref: string): NewTabMenuPage[] {
+ *  has them: Home, Tasks, Bots, AI Models and Community above the kinds.
+ *  Settings, at the foot, is the sidebar's own Settings menu
+ *  (shell/settings-menu), drawn by the React half. `aiModelsHref` is the
+ *  sidebar's own AI Models door (its route module is not this file's to
+ *  import); `bots`, whether the app offers Bots here at all — the gate the
+ *  rail's Bots door stood behind (the server's bots, or the experts). */
+export function newTabMenuPages(aiModelsHref: string, o: { bots: boolean }): NewTabMenuPage[] {
   return [
     { key: "page:home", title: "Home", href: "/home", kind: "home" },
+    // The Tasks page, a tab of its own (owner, 2026-12-01; WS-49): the
+    // Tasks tab when one stands, else a new one.
+    { key: "page:tasks", title: "Tasks", href: "/tasks", kind: "tasks" },
+    // …and the Bots page, the same (owner, 2026-12-01; WS-50): its door
+    // left the rail for this row.
+    ...(o.bots ? [{ key: "page:bots", title: "Bots", href: "/bots", kind: "bots" as const }] : []),
     { key: "page:models", title: "AI Models", href: aiModelsHref, kind: "models" },
     { key: "page:community", title: "Community", href: "/marketplace", kind: "community" },
   ];

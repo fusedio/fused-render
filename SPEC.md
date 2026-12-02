@@ -13453,7 +13453,7 @@ nothing here exists and nothing changes.
   tab strip over a stack of frames, one per tab. A frame loads the page's
   ordinary URL (no embed spelling) and keeps its page chrome; it draws none of
   the window's. The host marks each frame element `data-ws-role`
-  (`home` | `tab`; `panel` for the panel's frames) before setting its `src`; a page reads
+  (`home` | `tab`; `panel` for the panel's mode frame) before setting its `src`; a page reads
   its role once at load (`router.ts WS_ROLE`).
 - **WS-3 Tabs.** Home is tab 0: drawn first with the house and "Home", no
   close, never moved, never replaced. Every other tab shows an icon — the
@@ -13524,23 +13524,26 @@ nothing here exists and nothing changes.
   the host back on the URL it left to.
 - **WS-14 The right panel's URL (D1515).** `_right` names the panel's one
   view, every argument `encodeURIComponent`-ed so `:` only separates:
-  `tasks`, `tasks:<key>` (a peeked task), `bots`, `bots:<url under /bots>`,
   `chat:<file>:<query>` (an empty query is that file's Claude home; a
   `session_id` or `queued` is a task chat),
   `mode:<mode>:<file>[:<rev>]` (`rev` the git snapshot the tab shows, drawn
   with `_snapshot`; absent = live). Absent or junk = the panel is closed —
-  an old `git:<path>` (the panel's Git, gone, D1549) is junk.
+  an old `git:<path>` (the panel's Git, gone, D1549) is junk. An old
+  `tasks…` (the panel's Tasks, gone, D1554) comes up as a Tasks tab (WS-49),
+  and an old `bots` / `bots:<url>` (the panel's Bots, gone, D1555) as the
+  Bots tab on that address (WS-50).
 - **WS-15 Where a URL opens.** Every in-app hop in a host (the sidebar, a
   notification, a card's Open) and every hop a frame would make is classified
   by its URL: a chat door (`/explorer/view/<p>?…_side=claude…`, also
   `_mode=claude`) opens the panel's chat on `<p>` with only its door params
-  (`session_id`, `queued`, `backend`, `run`, `msg`); `/tasks` (`peek=`)
-  Tasks; `/bots…` Bots; a canvas page naming a `session_id` the chat of the
-  task with that session (from the tasks listing, else the pulse; none found
-  = a page). Everything else is a page on the left (WS-5) — Git too:
+  (`session_id`, `queued`, `backend`, `run`, `msg`); a
+  canvas page naming a `session_id` the chat of the task with that session
+  (from the tasks listing, else the pulse; none found = a page). Everything
+  else is a page on the left (WS-5) — the Tasks and the Bots page too, each
+  a tab of its own (WS-49, WS-50), and Git:
   `_mode=git` is the page's Git mode (WS-25), and `_side=git` is opened as
   it (`_mode=git` in the `_side`'s place, a `_mode` it named dropped). From the panel's own frame every page opens on the
-  left; the Bots frame navigates inside `/bots` itself.
+  left.
 - **WS-16 Delinked.** Nothing on the right changes because of a left action
   (a tab switch, a navigation, a canvas node select); the + fixes its folder
   at the click. Opening what the panel already shows does nothing. Leaving a
@@ -13564,13 +13567,9 @@ nothing here exists and nothing changes.
   `_right`'s query, kept by the page URL store's own rules (a push after a
   gesture, the throttle, Back). It is remounted when its file changes or its
   query changes from outside it (a ring, Back), never on its own writes.
-- **WS-19 The other views.** Tasks: the Tasks page's in-card list; a task's
-  press peeks its chat beside the list when the panel is at least 720px
-  wide (its close the panel-close glyph, the list's head keeping the ×),
-  else in the list's place with Back. Bots: the Bots page in a frame,
-  its URL mirrored into `_right` by replace. Mode: the file drawn in that
-  mode. Every
-  non-chat head has the hide and a title at the task head's height.
+- **WS-19 The other view.** Mode: the file drawn in that mode, its head the
+  hide and a title at the task head's height. (Bots was one until it became
+  a tab, WS-50.)
 - **WS-20 One rail.** The host draws the window's only rail, at its right
   edge past the panel, never hidden. A page in a tab draws none and tells
   the host, as plain data, what its rail would show (place, the +'s target,
@@ -13581,17 +13580,22 @@ nothing here exists and nothing changes.
   frame as an event.
 - **WS-21 The rail's clicks.** Hover cards are as before. A click on a list
   ring opens its chat in the panel (a draft keeps its New task card); the
-  Tasks, Bots and mode doors their view; the + the active tab's Claude
-  home (its hover card stays the New task form). The rail has no Git door
+  mode doors their view; the + the active tab's Claude home (its
+  hover card stays the New task form). There is no Tasks view: the Tasks
+  door stands only while the panel is closed, and is a page rail's door
+  there (WS-49). The rail has no Git door
   and no Git card (D1549): Git is a page mode in the tab (WS-25); a Git card
-  pinned before goes at once, and the mode doors keep their own hairline. Window A's cards carry no
+  pinned before goes at once, and the mode doors keep their own hairline.
+  The rail has no Bots door and no Bots card either, in either panel state
+  (WS-50); a Bots card pinned before goes at once. Window A's cards carry no
   pin, a head drag does not pin, stored A pins are not restored; a press
   inside one still holds it till one press outside. The item the panel shows
   wears the open look and opens no hover card. Favourites and pinned bots
-  keep their cards and pins; their Open lands in the panel. The ⋮ has no Full
+  keep their cards and pins; a favourite's Open lands in the panel, a pinned
+  bot's opens the Bots tab on that bot (WS-50). The ⋮ has no Full
   screen. The rail's pull seam is not drawn.
 - **WS-22 History.** Opening, changing or closing a view is a history entry;
-  a sync (the Bots page's own URL, a chat's own replace) is a replace.
+  a sync (a chat's own replace) is a replace.
   Back/Forward restore the view; reload restores it.
 - **WS-23 The `/` key.** In a tab with nothing of its own to focus, `/` puts
   the keyboard in the panel's chat composer when a chat shows there.
@@ -13662,15 +13666,19 @@ nothing here exists and nothing changes.
   tabs' section gives up slots first, down to three (two tasks and the
   count item), then the active tab's, down to the same; below that the
   list scrolls. The count item is a door to the Tasks page with the Tasks
-  door's own rules (hover previews the Tasks card, a press pins it; beside
-  the open panel a press opens the panel's Tasks) — SEEDED: the Project
-  view, filtered to the section's folders (the active tab's one; every
-  other tab's folder or canvas folder). The seed is temporary: the reader's
-  saved view and filters are never written, the Tasks door opens the page
-  unseeded, and the card's Open carries the seed to the panel
-  (`_right=tasks:<peek>:<folder>…`, `/tasks?view=project&project=…`). A
+  door's own rules (hover previews the Tasks card, a press pins it) and it
+  never drives the panel (owner, 2026-12-01): beside the open panel its
+  hover says its name only (WS-41) and its press still shows the card,
+  standing level with the count item (there is no Tasks door then) —
+  SEEDED: the Project view, filtered to the section's folders (the active
+  tab's one; every other tab's folder or canvas folder). The seed is
+  temporary: the reader's saved view and filters are never written, the
+  Tasks door opens the page unseeded, and the card's Open opens the Tasks
+  tab on the seed's own address, `/tasks?seed=<folder>…` (never `project=`,
+  which is the app page's scoped view); a Tasks tab on another seed or none
+  is navigated to it, and an unseeded open of a seeded Tasks tab unseeds it. A
   page's own rail (no workspace) is not capped. With the flag on, every
-  door of the rail (Tasks, Bots, +, Git, the mode doors, the count items,
+  door of the rail (Tasks, Bots outside a host, +, Git, the mode doors, the count items,
   the bot faces) says its name in the task rings' hover row panel instead
   of the app's small tooltip. A chat is listed once, in the highest group it belongs to. A tab with no place adds
   nothing; an active tab with no task of its own still gets the
@@ -13712,24 +13720,16 @@ nothing here exists and nothing changes.
   result, or a folder in the listing, opens in the card, and Back walks it.
   Its Open loads the view the card is on in the tab by WS-5 (Home with the
   query while results show); Shift+Open, in a new tab.
-- **WS-32 Tasks and Bots are kept.** Each mounts the first time it shows and
-  stays, hidden in place and inert, while another view shows or the panel
-  is closed: the list keeps its filters, rows and scroll, the Bots frame is
-  never reloaded and reads as hidden to its polls meanwhile. A hidden Tasks
-  view holds no peek: reopening it shows the list unless the URL names one.
-  Closed is still no `_right` and nothing open on the rail.
+- **WS-32 Retired** (D1555): Bots was a kept panel view; it is a tab now
+  (WS-50), kept as every tab's frame is (WS-3).
 - **WS-33 The panel's chat is open.** While it shows, its task counts as
   open (marked read as replies land, no "finished" notice), as a held card's
   does: the row with its session, else the session; a not-yet-run chat its
   `pending:` row.
-- **WS-34 Tasks and Bots are never tabs.** A host booting on `/tasks…` or
-  `/bots…`, or with one in `_tabs`, drops that tab (Home active if it was)
-  and shows it in the panel unless `_right` names a view. An open of one,
-  even as a new tab, opens the panel. A tab that lands on one by a full load
-  goes back (a reload of where it was, else it closes) and
-  the panel shows it. A canvas page naming a `session_id` stays a tab and,
-  shown with no `_right`, also opens that task's chat once the listing has
-  it — unless that tab was closed first.
+- **WS-34 A canvas task's chat.** A canvas page naming a `session_id`
+  stays a tab and, shown with no `_right`, also opens that task's chat once
+  the listing has it — unless that tab was closed first. (This entry said
+  Bots and Tasks were never tabs; each is a tab now, WS-49, WS-50.)
 - **WS-35 A canvas fix in a tab.** "Fix with Claude" works in a canvas tab:
   the run's chat opens in the panel (the clone's chat with `run=`), and
   "Claude is on it — see chat →" opens it again.
@@ -13755,20 +13755,16 @@ nothing here exists and nothing changes.
   favourite's arms it). The Search row's card takes the keyboard in its
   search box when the row's click brings it up.
 - **WS-40 No Back in the panel.** A chat in the panel has no back arrow: its
-  × hides the panel, and the rail's + shows the folder's chats. A task picked
-  in a narrow Tasks view has one × that hides the panel too; the rail's Tasks
-  door (lit while the panel shows Tasks) pressed again over an open task
-  returns to the list, as does a count item over its own view. Its head is the
-  Tasks page's two-line head. The + card has no pin beside the panel, by
-  button or by a drag of its head.
+  × hides the panel, and the rail's + shows the folder's chats; the list it
+  was opened from, when it was the Tasks tab, is still on the left. The +
+  card has no pin beside the panel, by button or by a drag of its head.
 - **WS-42 Shift on a left card.** While a left card is up in a host,
   holding Shift turns its Open into "Open in new tab" (letting go, or the window
   losing focus, turns it back), and a Shift+click in a preview (a shielded frame or a
   project's still) opens the card's view in a new tab instead of acting on
   the page under it — every card's, a favourite's, a project's, a canvas's,
   Home's, AI Models', Community's, the canvases catalog's. The "+ New app"
-  card is not a page: Shift leaves its Open as it is. The
-  panel's Tasks list has the Tasks page's "+ New task" button. A canvas
+  card is not a page: Shift leaves its Open as it is. A canvas
   tab's label drops the page title's "Canvas: " (its glyph says it). The
   "+ New app" card's starter chips wrap, and the "+ Canvas" card's
   reference-canvases note sits on its own line: no left card scrolls
@@ -13778,12 +13774,16 @@ nothing here exists and nothing changes.
   it has no "Open in Explorer".
 - **WS-41 The panel's state picks the rail's mode** (no switch; Akshil,
   2026-11-29). The right sidebar (the panel) OPEN: the rail drives it (WS-21), and window A has no
-  hover cards — a list ring, the Tasks, Bots and mode doors and the +
-  say their title only (the ring its title row); a click drives the panel.
+  hover cards — a list ring, the mode doors and the + say their
+  title only (the ring its title row); a click drives the panel. The panel
+  only opens Claude's chats (and a mode): there is no Tasks door
+  beside it (WS-49), and no Bots door in either state (WS-50), and a count item's press shows its card (WS-27).
   The panel opening closes a hover's preview or a click preview; a PINNED
   window A card is never unpinned or hidden by the panel — it stays standing,
   pinned, while the panel opens and closes (stored pins come back on load
-  either way). Panel CLOSED: the rail does not drive it — every click, hover
+  either way) — a pinned Tasks card included, whose door the open panel
+  takes away: it stays where it stood and stands level with the door again
+  once the panel closes. Panel CLOSED: the rail does not drive it — every click, hover
   and pin on it is what it is on a page without tabs, as a favourite's: a
   list ring, the doors and the + show their card on hover and click, held by
   a press and pinnable by its button or a drag of its head. The panel opens from a card's own Open. In both modes the ring
@@ -13823,9 +13823,13 @@ nothing here exists and nothing changes.
   panel's shortcut as Preferences has it bound (⌥Space). With no launcher
   (a browser) there is no Search row; the `/new-tab` page is never its
   stand-in (owner: "the new tab thing is gone"). Then
-  Home, AI Models and Community (plain rows, the sidebar's own doors and
-  icons); a hairline; Canvases (only where the Canvases section is on),
-  Projects, Favourites, Recent files, each an icon, its name and a ›, with
+  Home, Tasks (the strip's own Tasks icon; the Tasks tab, else a new one,
+  WS-49), Bots (the strip's Bots icon; the Bots tab, else a new one, WS-50;
+  only where the app offers Bots — the server's bots, or the experts), AI
+  Models and Community (plain rows, the sidebar's own doors and
+  icons); a hairline; Projects, Canvases (only where the Canvases section
+  is on), Favourites, Recent files — the left sidebar's order — each an
+  icon, its name and a ›, with
   a submenu behind it; a hairline; Settings, whose submenu is the sidebar's
   own Settings menu, entry for entry and from the same list
   (`shell/settings-menu`): Templates, Canvases (where the section is on),
@@ -13833,9 +13837,9 @@ nothing here exists and nothing changes.
   its flyout (Setup wizard, the tours). A settings page opens in a tab like
   any pick; a tour runs in place and the wizard takes the window, as from
   the sidebar. A
-  submenu is the kind's "+" row where it has one (Canvases: "New canvas",
-  the Canvases page; Projects: "New app", the sidebar's composer in the
-  window's modal), a hairline, then every row of the kind in the page's
+  submenu is the kind's "+" row where it has one (Projects: "New app", the
+  sidebar's composer in the window's modal; Canvases: "New canvas", the
+  Canvases page), a hairline, then every row of the kind in the page's
   order below — icon, name, its place as a pill — uncapped, scrolling past
   420px. A kind with nothing behind it keeps its place, dimmed. A pick opens
   in a NEW TAB by the open rules (a page already in a tab is switched to,
@@ -14010,10 +14014,11 @@ nothing here exists and nothing changes.
   until another is picked from More; More's menu lists its modes in registry
   order; the arrangement starts over on another file or folder (held in
   memory only). So the active mode always stands as a segment and More is
-  never lit. Each word slot is as wide as the widest name it may hold (the
-  active segment's in view 2 any standing mode's, segment 2's in view 1 any
-  of modes 2 on), so neither switching modes nor a promotion changes the
-  control's width or view. The width comes only from the path box's unused
+  never lit. Each segment hugs its own icon and word, so a switch or a
+  promotion may change the strip's width by a word (the path box takes up
+  the difference); the view is picked against the worst case (the active
+  segment's word in view 2 any standing mode's, segment 2's in view 1 any
+  of modes 2 on), so neither changes the view. The width comes only from the path box's unused
   space: the control takes the widest view whose worst-case width leaves
   the whole resting path showing and the box at or above its min-width,
   with 8px to spare to move to a wider view (none to stay or step down).
@@ -14030,3 +14035,86 @@ nothing here exists and nothing changes.
   lost). The Search word button is not drawn, in either form, and the path
   gets the width it reserved; ⌘L still opens the path. Outside a frame
   nothing changes.
+- **WS-49 Tasks is a tab; its chats are the panel's; its dialogs are the
+  window's** (D1554; owner, 2026-12-01: "the list will be there, but the
+  chat that it opens will be on the right side"). Tabs mode only; off,
+  nothing here applies. *A tab of its own.* `/tasks…` is a page on the left
+  (WS-15). Every open of it — the sidebar, a frame's hop, the rail card's
+  Open, a notification, the + menu — shows the Tasks tab when one stands
+  (navigating it when the request carries its own query — `?new=1`,
+  `?edit=`, `?draft=`, `?peek=`, a seed — or names another seed or none),
+  else appends a new one: never the tab on screen taken over, and Home
+  stays Home. A tab that lands on it by a full load from another page goes
+  back where it stood and the Tasks page opens by those rules (not on a
+  Back/Forward traversal). A host URL whose `_right` names the panel's old
+  Tasks (`tasks`, `tasks:<key>`, `tasks:<key>:<folder>…`; a boot, Back into
+  an old entry, a stored link) comes up as the Tasks tab — the one
+  standing, else a new one at the end — shown, on `/tasks`, `?peek=<key>`
+  or `?seed=<folder>…`, with the panel closed. *Its chats.* A task's press
+  in a Tasks page in a tab (the Tasks tab and the app page's scoped Tasks
+  alike: List, Board, a Calendar chip's rows, Cards, Enter) opens its chat
+  in the panel — the chat door on the folder its chat runs on, by WS-16's
+  guard — and opens no peek in the tab and writes no `?peek=`; a press with
+  no conversation (a draft, a form's queued or upcoming row) does what it
+  does anywhere. The row whose chat the panel shows is the selected one
+  (the host tells its tabs on every change). A `?peek=<key>` arriving at
+  the Tasks tab ("Open in Tasks", which stays in every ⋮ of the host,
+  whatever tab is on screen — the host shows no page of its own) is spent
+  from the tab's URL at once and, once the listing names the task, opens
+  its chat in the panel; a reload and Back/Forward restore the panel from
+  `_right`, never from the tab. *Its dialogs.* The New task form in every
+  opening (+ New task, `n`, a calendar slot, a Project section's +, an
+  edit, a draft row, a chat hop, `?new=1` / `?edit=` / `?draft=` arriving
+  at the tab), the Delete task dialog and the archive questions are drawn
+  by the host over the whole window: the tab sends which dialog as plain
+  data, the host mounts the Tasks page's own form for it (nothing but the
+  form) or the shared dialog, and answers "changed" (the tab re-reads its
+  feeds), "confirmed" / "done", or "closed" — then the keyboard goes back
+  to the tab, onto what had it. A hop the form makes (its task's chat,
+  "Back to chat", Open in Tasks) closes it and the keyboard follows the hop;
+  a page hop closes it only when it moves the tab that asked off where it
+  stands (the open rules) — one that only shows or opens another tab (a
+  sidebar link to an open tab) leaves the form up, and its close gives the
+  keyboard to nobody hidden.
+  A question whose tab closed, or whose frame loaded another page, goes
+  with it; the form stays. The host's form goes on its own only when the
+  schedule never loaded. The tab never also draws its own; one that cannot
+  reach a host draws its own, as before.
+- **WS-50 Bots is a tab; the rail and the panel have none of it** (D1555;
+  owner, 2026-12-01: "Bots page entirely will be on the left side … on the
+  right rail remove the bots icon … the right panel will only open Claude
+  chats"). Tabs mode only; off, nothing here applies. *One tab.* `/bots…`
+  is a page on the left (WS-15), and every page of it — the bare door, a
+  bot, Tasks, Apps — is ONE tab. Every open of it (the + menu, a frame's
+  hop, a pinned bot's card Open, a notification, a link) shows the Bots tab
+  when one stands, else appends a new one: never the tab on screen taken
+  over, and Home stays Home. Shown, the tab is navigated when the request
+  names another of its pages (another bot) or carries its own query; the
+  same page, or a bare `/bots`, only switches. The Bots tab's own hops (a
+  bot, its Apps, its landing on the selected bot) stay in it and its
+  address follows. A tab that lands on it by a full load from another page
+  goes back where it stood and the Bots tab opens (not on a Back/Forward
+  traversal). A host booting on `/bots…`, or with it in `_tabs`, keeps it as
+  a tab — one: a strip naming two Bots (or two Tasks) tabs keeps the active
+  one, else the first; a `_right` naming the panel's old Bots comes up as
+  the Bots tab (WS-14), and Back into such an entry takes a live Bots tab to
+  the entry's bot or sub-page (a bare `bots` leaves it where it is). Its label is "Bots": the page's title marks (`(2) `, `? `, `● `)
+  stay in the window's title only. Hidden (another tab shown), it is a
+  hidden window to the page: nothing marked read, nothing landed or opened,
+  the 5 s poll pace, notifications as for a hidden window; shown again, it
+  catches up (marking read only while it shows a bot's chat). A page that
+  loads, or whose selection changes, while hidden places its "New" rule and
+  marks the bot read only when the tab first shows that bot. A
+  notification's click opens the Bots tab on that bot by the open rules,
+  shown before anything is marked read. Where the app offers no Bots, a
+  Bots tab is not redirected Home (the host would put it back, WS-46): it
+  says the address is unrecognized. Its dialogs are the page's own, in the
+  tab. *The rail.* No
+  Bots door and no Bots card in a host, open panel or closed; a Bots card
+  pinned before goes at once. The pinned bots at the foot keep their faces,
+  dots, hover and cards in both states; a card's Open opens the Bots tab
+  on that bot. *The native bot tile* (the Dock, the launcher) fires its
+  event at a window whose address is on the Bots page — in a host, the
+  host, when the Bots tab is shown, else a host whose strip holds a Bots
+  tab: the host takes it from boot on (before its layout has mounted) and
+  opens the Bots tab on that bot, never rewriting its own address.

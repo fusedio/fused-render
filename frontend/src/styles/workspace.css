@@ -407,10 +407,9 @@
   flex-direction: column;
 }
 
-/* KEPT VIEWS (Tasks, Bots; WorkspacePanel's header): hidden in place at the
-   panel's size, by visibility so a list keeps its scroll and a frame never
-   reloads. A closed panel that keeps one is hidden the same way, out of the
-   row's flow. */
+/* KEPT CHATS (WorkspacePanel's header, panel-chats.ts): hidden in place at
+   the panel's size, by visibility so a transcript keeps its scroll. A closed
+   panel that keeps one is hidden the same way, out of the row's flow. */
 .ws-panel-keep {
   flex: 1 1 auto;
   min-width: 0;
@@ -513,38 +512,6 @@
 
 .ws-panel-frame.is-loaded {
   opacity: 1;
-}
-
-/* TASKS: the list, and the peeked chat beside it (wide) or over it (narrow). */
-.ws-panel-tasks {
-  flex: 1 1 auto;
-  min-height: 0;
-  min-width: 0;
-  display: flex;
-  flex-direction: row;
-}
-
-.ws-panel-tasks-list,
-.ws-panel-tasks-chat {
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.ws-panel-tasks-list.is-hidden {
-  display: none;
-}
-
-.ws-panel-tasks.is-split > .ws-panel-tasks-chat {
-  flex: 0 0 max(400px, 50%);
-  border-left: 1px solid var(--border);
-}
-
-/* The list's own page scrolls inside the body. */
-.ws-panel-tasks-list > .ws-panel-body {
-  overflow: auto;
 }
 
 /* WINDOW A'S CARDS DO NOT DRAG IN A WORKSPACE (WS-21: no drag-to-pin), so a

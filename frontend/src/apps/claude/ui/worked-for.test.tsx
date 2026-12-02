@@ -3,7 +3,7 @@
 // Closed by default; the reader's click opens it. A live exchange has none.
 import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { act, create, type ReactTestRendererJSON } from "react-test-renderer";
 
 import type { ChatState, Turn as TurnRow } from "../protocol/controller-api";
@@ -13,10 +13,6 @@ import type { Segment } from "../protocol/types";
 // `location` at module init — static imports are hoisted above the
 // `installDomShim()` call above.
 const { Transcript } = await import("./Transcript");
-const { publishChatAutofoldEnabled } = await import("../feature-flag");
-// These tests exercise MANUAL folding, so the open-time auto-fold (default ON)
-// is switched off for them and restored after.
-beforeEach(() => publishChatAutofoldEnabled(false));
 
 const mounted: Array<ReturnType<typeof create>> = [];
 function mount(el: React.ReactElement) {
@@ -29,7 +25,6 @@ function mount(el: React.ReactElement) {
 }
 afterEach(() => {
   for (const r of mounted.splice(0)) act(() => r.unmount());
-  publishChatAutofoldEnabled(true);
 });
 
 type Json = ReactTestRendererJSON;

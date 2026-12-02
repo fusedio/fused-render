@@ -17,6 +17,7 @@
 import { useSyncExternalStore } from "react";
 import type { Timers } from "./rail-peek-lib";
 import { createDoorCardStore, doorAction, type DoorAct, type DoorCardState } from "./door-card-store";
+import { tasksPageUrl } from "@shell/tasks-tab-lib";
 
 /** The intent machine's one key: there is one Tasks card. */
 export const TASKS_CARD_KEY = "tasks";
@@ -51,10 +52,10 @@ export const tasksDoorAction = doorAction;
  * WHAT THE CARD OPENS ON, FOR NOW (owner, 2026-11-30): a workspace rail's
  * count item — the door to the tasks a capped section does not draw
  * (claude-rail-lib `capSections`) — opens this same card on the Project view,
- * filtered to that section's folders. The seed is TEMPORARY ("temp, but if I
- * click open it shows that to me in sidebar"): it is never written to the
- * reader's saved view or filters (Scheduled `seed`), the Tasks door opens the
- * card unseeded, and the card's own Open carries it to the panel.
+ * filtered to that section's folders. The seed is TEMPORARY: it is never
+ * written to the reader's saved view or filters (Scheduled `seed`), the Tasks
+ * door opens the card unseeded, and the card's own Open carries it to the
+ * Tasks tab on the left (owner, 2026-12-01; WS-49).
  * `section` is the count item it came from — the one that wears the card's
  * open look.
  */
@@ -82,11 +83,9 @@ const subscribeSeed = (fn: () => void): (() => void) => {
 };
 export const useTasksCardSeed = (): TasksSeed | null => useSyncExternalStore(subscribeSeed, tasksCardSeed, tasksCardSeed);
 
-/** The page address that carries a seed (`/tasks?view=project&project=…`):
- *  the card's Open, which a workspace host turns into its panel's Tasks
- *  (workspace-lib `routeForUrl`). */
+/** The page address that carries a seed (`/tasks?seed=…`, tasks-tab-lib
+ *  `TASKS_SEED_PARAM`): the card's Open, which a workspace host opens as its
+ *  Tasks tab (workspace-lib `planOpen`). */
 export function tasksSeedUrl(projects: readonly string[]): string {
-  const q = new URLSearchParams({ view: "project" });
-  for (const p of projects) q.append("project", p);
-  return "/tasks?" + q.toString();
+  return tasksPageUrl({ seed: projects });
 }

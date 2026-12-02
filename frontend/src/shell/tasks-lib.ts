@@ -1933,6 +1933,30 @@ function taskHrefView(
   return null;
 }
 
+/**
+ * THE TASK'S CHAT, AS THE WORKSPACE'S PANEL OPENS IT (SPEC §56 WS-49): the
+ * Tasks page in a tab sends a press here instead of to its own peek. The
+ * chat door on the folder the chat runs on (`taskChatTarget`: a canvas task's
+ * clone, an app's entry page) with its session — or, for a chat that has
+ * not run yet, the entry it waits as — and a message row's turn (`msg=`).
+ * Null where `taskHref` has no conversation to open (a draft, a form's queued
+ * or upcoming row): that press is the form's, as everywhere.
+ */
+export function taskChatDoor(
+  task: Pick<Task, "key" | "session_id" | "target" | "project" | "status"> & {
+    entry_origin?: string;
+    entry?: string;
+    canvas?: Task["canvas"];
+  },
+  anchor: string | null = null,
+): string | null {
+  if (!taskHref(task)) return null;
+  const file = taskChatTarget(task);
+  if (!file) return null;
+  const href = task.session_id ? chatUrl(file, task.session_id) : chatUrl(file, "", pendingEntryId(task.key));
+  return anchor ? `${href}&${MESSAGE_ANCHOR_PARAM}=${encodeURIComponent(anchor)}` : href;
+}
+
 /** One message inside that thread. Falls back to the thread itself when the
  * transcript gave us no anchor — landing at the top of the right conversation
  * beats not opening at all. */

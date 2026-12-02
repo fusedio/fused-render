@@ -71,6 +71,7 @@ import { Face } from "@apps/bots/components/Face";
 import type { FaceSubject } from "@apps/bots/lib/face";
 import { botStatusWords } from "./claude-rail-lib";
 import { isBotsPath } from "@apps/bots/routes";
+import { isWorkspaceHost } from "@platform/lib/workspace-bridge";
 import { publishFavBox } from "./fav-peek-store";
 import { RailPinButton } from "./RailPin";
 import { setSnapGuide, setSnapGuides, windowABox } from "./card-snap";
@@ -729,7 +730,9 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
                     head and its Open door stand above it (CodeRabbit on #2143). */}
                 <ChatChunkBoundary>
                   <Suspense fallback={<p className="claude-rail-peek-note">Loading…</p>}>
-                    <BotChat id={chatKey} markRead={pinned} sharedScroll={!isBotsPath(location.pathname)} />
+                    {/* A workspace host's address is its Bots TAB's when that tab is shown, but the Bots page
+                        lives in the tab's own document, whose scroll bookkeeping this one never shares (WS-50). */}
+                    <BotChat id={chatKey} markRead={pinned} sharedScroll={isWorkspaceHost() || !isBotsPath(location.pathname)} />
                   </Suspense>
                 </ChatChunkBoundary>
               </div>

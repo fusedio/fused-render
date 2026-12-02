@@ -25,6 +25,16 @@
 
 export const BOTS_PREFIX = "/bots";
 
+/** The marks the page puts before its title (lib/notify `updateTitle`): "● " a bot needs you in its browser, "? "
+ *  another bot waits on you, "(n) " n bots with unread messages. Spelled here, with the page's other shapes, for
+ *  the readers that must see past it without loading the page's store (a workspace tab's label, SPEC §56 WS-50). */
+export const BOTS_TITLE_MARK = /^(?:● |\? |\(\d+\) )/;
+
+/** The event the native app's bot tile fires in a window's top document (fused_render/mac_window.py `show_bot`):
+ *  `detail.id` is the bot, and a listener that took it calls `preventDefault`. The page hears it (state/store
+ *  `onOpenEvent`); so does a workspace host, whose top document is no Bots page (shell/workspace WS-50). */
+export const BOTS_OPEN_EVENT = "fused:bots-open";
+
 /** First segments that are pages, not bot ids. */
 export const RESERVED = ["tasks", "apps"] as const;
 

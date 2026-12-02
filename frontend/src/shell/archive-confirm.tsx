@@ -4,7 +4,9 @@
 // wording (`confirmText`). A task that is not running archives with no prompt.
 import { useCallback, useState } from "react";
 import type { ReactNode } from "react";
-import { ConfirmDialog } from "@apps/explorer/FsDialogs";
+// The shared ConfirmDialog — drawn by the workspace host while this page is
+// a tab, over the whole window (SPEC §56 WS-49).
+import { TasksConfirmDialog } from "@shell/tasks-tab";
 import { archiveNeedsConfirm, confirmText } from "@shell/task-selection";
 import type { ArchiveFacts } from "@shell/task-selection";
 
@@ -23,7 +25,7 @@ export function useArchiveConfirm(): {
   }, []);
   const cancel = useCallback(() => setPending(null), []);
   const node: ReactNode = pending ? (
-    <ConfirmDialog
+    <TasksConfirmDialog
       title="Archive task"
       message={confirmText(1, 1)}
       confirmLabel="Archive"
