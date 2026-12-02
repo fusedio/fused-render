@@ -13455,8 +13455,7 @@ nothing here exists and nothing changes.
   the window's. The host marks each frame element `data-ws-role`
   (`home` | `tab`; `panel` for the panel's mode frame) before setting its `src`; a page reads
   its role once at load (`router.ts WS_ROLE`).
-- **WS-3 Tabs.** Home is tab 0: drawn first with the house and "Home", no
-  close, never moved, never replaced. Every other tab shows an icon — the
+- **WS-3 Tabs.** Home opens pinned, first (WS-51). Every tab shows an icon — the
   page's own (an app's) when it sets one, else its kind's (folder, file, app,
   canvas, AI Models, Community, settings; the left sidebar's drawing where it
   has one; a Git view, `_mode=git`, the Git glyph — even over an app's own
@@ -13464,15 +13463,17 @@ nothing here exists and nothing changes.
   its title without the brand suffix, and a close that takes no seat: it
   shows under the pointer (or the keyboard's ring) floating over the label's
   end, which fades out beneath it, so a tab never changes width under the
-  pointer. A tab is exactly as wide as its icon and whole title, up to 320px
-  (an ellipsis past it), and never shrinks (D1556); past the strip's room it
-  scrolls sideways with no bar, its edges fading where tabs lie
-  beyond them, and the shown tab is always scrolled into view. While it
-  overflows, an arrow stands at each end (the one with nothing more to show
-  dimmed) and walks it most of a stripful a press; an up-down turn of the
-  mouse wheel over the strip scrolls it sideways too. The strip is
-  one tab stop: the arrows, Home and End walk it, Enter or Space shows the
-  focused tab, Delete closes it. A tab's frame mounts the first time it is
+  pointer. A pinned tab, and the last tab, have no close. While every
+  unpinned tab fits at 240px they are all that wide; past that each is
+  exactly as wide as its icon and whole title, up to 320px (an ellipsis past
+  it), and never shrinks (D1556, D1557); past the strip's room it scrolls
+  sideways with no bar, its edges fading where tabs lie beyond them, and the
+  shown tab is always scrolled into view. While it overflows, an arrow floats
+  over each end while the pointer is on the bar (taking no room; the one with
+  nothing more to show hidden) and walks it most of a stripful a press; an
+  up-down turn of the mouse wheel over the strip scrolls it sideways too. The
+  strip is one tab stop: the arrows, Home and End walk it, Enter or Space
+  shows the focused tab, Delete closes it (WS-6). A tab's frame mounts the first time it is
   shown and is kept alive hidden after — still laid out at the stack's size,
   not painted, not hit, inert, its rendering and animation frames paused
   (`visibility` + `content-visibility: hidden`, never `display: none`, PT-15a),
@@ -13493,19 +13494,25 @@ nothing here exists and nothing changes.
   origin opens outside the app. Cmd/Ctrl-click stays the browser's. "That
   page": the same path, its query and hash aside — but an explorer view's
   Git mode is a page of its own (WS-25).
-- **WS-6 Closing.** Any tab but Home closes; closing the active tab shows its
-  right neighbour, else its left.
-- **WS-7 Home stays Home.** The Home frame never leaves `/home`: a hop from it
-  to any other page opens that page as a new tab; a query change on `/home`
-  stays. A Home frame found on another path anyway is opened as a tab and
-  reset to `/home`.
+- **WS-6 Closing.** Any tab but the last closes — by its ×, Delete on the
+  focused strip, or ⌘W (Ctrl+W) wherever the keyboard is in the window; a
+  pinned tab only on a second ask within 1.5 s, the first saying so. With one
+  tab, ⌘W is the window's own Close. Closing the active tab shows its right
+  neighbour, else its left.
+- **WS-7 A pinned tab stays on its page.** A pinned tab's frame (Home's, by
+  default) never leaves its page: a hop from it to any other page opens that
+  page as a new tab, as does an open while it is the shown tab; a query or
+  mode change on its own page stays in it. A pinned frame found on another
+  page anyway is opened as a tab and put back.
 - **WS-8 The URL is the state.** The host URL is the active tab's own URL plus
   `_tabs=` (every tab in strip order, each `encodeURIComponent(path+query)`,
   the active one `.`) and an opaque `_right=` carried through. Home alone
   carries no `_tabs`. An active tab the host may not sit on (a `/render` page,
-  an embed spelling) keeps the host on `/home` and is named `!<encoded>`. A
-  list without Home gets it at 0, so turning the flag on while on a file gives
-  Home and that file, the file active. Reload restores every tab.
+  an embed spelling) keeps the host on `/home` and is named `!<encoded>`.
+  `_pinned=<n>` says how many of the first tabs are pinned, written only when
+  the strip is not Home at 0 pinned alone; without it, a list without Home
+  gets it at 0, pinned, so turning the flag on while on a file gives Home and
+  that file, the file active. Reload restores every tab and its pin.
 - **WS-9 History.** Every open, switch and close is a host history entry
   carrying `{wsActive, wsIds, wsTitles, wsPlaces}`; location syncs replace.
   Back / Forward undo and redo every step: on a traversal the strip becomes
@@ -14126,3 +14133,11 @@ nothing here exists and nothing changes.
   host, when the Bots tab is shown, else a host whose strip holds a Bots
   tab: the host takes it from boot on (before its layout has mounted) and
   opens the Bots tab on that bot, never rewriting its own address.
+- **WS-51 Pinned tabs** (D1557; owner, 2026-12-02, Chrome's pinned tabs).
+  Right-click a tab: Pin, or Unpin — the menu's only items. Pinned tabs are
+  the strip's first ones, each its icon alone at 36px, its name its tooltip,
+  no close (WS-6); a tab pinned joins the end of that group, one unpinned
+  goes to the start of the rest. Home opens pinned and may be unpinned like
+  any tab — then it is an ordinary tab: it closes, it moves, it navigates in
+  place. Pins are kept in the URL (WS-8) and survive a reload; Back and
+  Forward never pin or unpin (a tab the traversal keeps keeps its pin).

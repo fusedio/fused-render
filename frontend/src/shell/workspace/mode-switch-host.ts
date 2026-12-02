@@ -73,7 +73,7 @@ export function takeModeSwitch(
   how?: "dry" | "settle",
 ): boolean {
   const self = h.selfOf(win);
-  if (self <= 0) return false;
+  if (self < 0) return false;
   const plan = planModeSwitch(h.urls(), self, url, defaultMode);
   if (!plan) return false;
   if (how === "dry") return true;

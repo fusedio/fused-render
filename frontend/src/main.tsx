@@ -9,6 +9,7 @@ import {
   adoptWorkspaceArrival,
   bootWorkspaceHost,
   installWorkspaceFrameSink,
+  installWorkspaceCloseTabKey,
   installWorkspaceNewTabKey,
   onWorkspaceBookmarks,
   openPageWhenReady,
@@ -172,6 +173,7 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
     }
     // ⌘T: a new tab, from the host or any of its frames (none outside one).
     installWorkspaceNewTabKey();
+    installWorkspaceCloseTabKey();
     // ⌘+ / ⌘− / ⌘0 in a chat, and the saved chat text size — after the layout
     // hydrate (or its bound), so the first paint is already at that size.
     installChatZoom();

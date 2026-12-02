@@ -27,6 +27,12 @@ export const HOME_URL = "/home";
 export const NEW_TAB_URL = "/new-tab";
 export const TABS_PARAM = "_tabs";
 export const RIGHT_PARAM = "_right";
+/** HOW MANY OF THE STRIP'S FIRST TABS ARE PINNED (Chrome's pinned tabs; owner,
+ *  2026-12-02). Pinned tabs are always the strip's first ones, so a count is
+ *  the whole of it. Absent: the strip as it always was — Home at 0, pinned —
+ *  so it is written only when the strip differs from that. Present, the list
+ *  is taken as it stands (Home may be unpinned, moved or closed). */
+export const PINNED_PARAM = "_pinned";
 
 // The active tab's slot in `_tabs`: a literal `.` (its url IS the host's own
 // location). Every real item is `encodeURIComponent(path+query)` and so starts
@@ -180,8 +186,10 @@ function isLayoutSentinel(path: string): boolean {
 }
 
 /** `samePage` without the Git half: the same path (and, where the query is
- *  the page, the same query), whatever mode an explorer view is in. */
-function samePath(a: string, b: string): boolean {
+ *  the page, the same query), whatever mode an explorer view is in. A PINNED
+ *  tab's own page is this: it switches its modes in place, Git too, and any
+ *  other page it is asked for opens in a new tab. */
+export function samePath(a: string, b: string): boolean {
   const pa = splitUrl(a);
   const pb = splitUrl(b);
   const norm = (p: string) => (p === "/" || p === "" ? HOME_URL : decodePath(p));
@@ -289,7 +297,8 @@ export type OpenPlan =
  *     all of its pages (`sameTab`), another of its pages — another bot, its
  *     Apps — navigates it, while a bare `/bots` only switches (WS-50);
  *   - else Shift (`newTab`) → a new tab at the end;
- *   - else from Home → a new tab at the end (Home never leaves Home);
+ *   - else from a PINNED tab (`activePinned`; Home, by default) → a new tab
+ *     at the end (a pinned tab never leaves its page);
  *   - else the Tasks or the Bots page → a new tab at the end: each is a tab
  *     of its own, never the page the reader is on taken over (WS-49, WS-50;
  *     owner, 2026-12-01);
@@ -297,7 +306,7 @@ export type OpenPlan =
  * A folder's Git view and its listing are two pages (`samePage`): opening
  * one never shows, nor takes over, a tab on the other.
  */
-export function planOpen(urls: readonly string[], active: number, url: string, newTab = false): OpenPlan {
+export function planOpen(urls: readonly string[], active: number, url: string, newTab = false, activePinned = active === 0): OpenPlan {
   const hit = urls.findIndex((u) => sameTab(u, url));
   if (hit !== -1) {
     const { query, hash } = splitUrl(url);
@@ -306,7 +315,7 @@ export function planOpen(urls: readonly string[], active: number, url: string, n
     const navigate = ((query !== "" || hash !== "") && url !== urls[hit]) || reseed || rebot;
     return { kind: "activate", index: hit, navigate };
   }
-  if (newTab || active === 0 || ownTabKind(url)) return { kind: "append" };
+  if (newTab || activePinned || ownTabKind(url)) return { kind: "append" };
   return { kind: "navigateActive" };
 }
 
@@ -319,9 +328,16 @@ export function planOpen(urls: readonly string[], active: number, url: string, n
  * page. The host's Tasks form closes for a page hop only when this is true
  * of the tab that asked for it.
  */
-export function openMovesTab(urls: readonly string[], active: number, url: string, self: number, newTab = false): boolean {
+export function openMovesTab(
+  urls: readonly string[],
+  active: number,
+  url: string,
+  self: number,
+  newTab = false,
+  activePinned = active === 0,
+): boolean {
   if (self < 0 || self >= urls.length) return true;
-  const plan = planOpen(urls, active, url, newTab);
+  const plan = planOpen(urls, active, url, newTab, activePinned);
   if (plan.kind === "activate") return plan.index === self && plan.navigate;
   if (plan.kind === "navigateActive") return active === self;
   return false;
@@ -450,7 +466,7 @@ export function pageIsKept(url: string, kept: readonly string[]): boolean {
 /**
  * The tab to activate after closing index `closed` of `count`, as an index
  * into the strip AFTER the close: the right neighbour (it slides into the
- * slot), else the left. Home (0) is never closed, so the answer is ≥ 0.
+ * slot), else the left. The last tab never closes, so the answer is ≥ 0.
  */
 export function neighborAfterClose(closed: number, count: number): number {
   const left = count - 1;
@@ -478,12 +494,14 @@ export function encodeTabsParam(urls: readonly string[], active: number): string
  * `_tabs` and then `_right` appended last. `right` is opaque here — stage 1
  * only carries it through.
  */
-export function buildHostUrl(urls: readonly string[], active: number, right: string | null = null): string {
+export function buildHostUrl(urls: readonly string[], active: number, right: string | null = null, pinned?: number): string {
   const activeUrl = stripHash(urls[active] ?? urls[0] ?? HOME_URL);
   const tabs = encodeTabsParam(urls, active);
   const parts = splitUrl(hostCanSit(activeUrl) ? activeUrl : HOME_URL);
-  const segs = querySegments(withoutParams(parts.query, [TABS_PARAM, RIGHT_PARAM]));
+  const segs = querySegments(withoutParams(parts.query, [TABS_PARAM, RIGHT_PARAM, PINNED_PARAM]));
   if (tabs !== null) segs.push(TABS_PARAM + "=" + tabs);
+  // Written only when the strip is not the default one (`PINNED_PARAM`).
+  if (pinned !== undefined && !isDefaultPinning(urls, pinned)) segs.push(PINNED_PARAM + "=" + pinned);
   if (right !== null) segs.push(RIGHT_PARAM + "=" + right);
   return joinUrl({ path: parts.path || HOME_URL, query: segs.join("&"), hash: "" });
 }
@@ -492,6 +510,13 @@ export interface ParsedHost {
   tabs: string[];
   active: number;
   right: string | null;
+  /** How many of `tabs`' first ones are pinned (`PINNED_PARAM`). */
+  pinned: number;
+}
+
+/** The strip every host had before pinning: Home at 0, it alone pinned. */
+export function isDefaultPinning(urls: readonly string[], pinned: number): boolean {
+  return pinned === 1 && urls.length > 0 && isHomeUrl(urls[0]);
 }
 
 /**
@@ -507,7 +532,8 @@ export function parseHostUrl(url: string): ParsedHost {
   const parts = splitUrl(stripHash(url));
   const rawTabs = paramOf(parts.query, TABS_PARAM);
   const right = paramOf(parts.query, RIGHT_PARAM);
-  const own = joinUrl({ ...parts, query: withoutParams(parts.query, [TABS_PARAM, RIGHT_PARAM]) });
+  const rawPinned = paramOf(parts.query, PINNED_PARAM);
+  const own = joinUrl({ ...parts, query: withoutParams(parts.query, [TABS_PARAM, RIGHT_PARAM, PINNED_PARAM]) });
   let tabs: string[] = [];
   let active = -1;
   if (rawTabs === null) {
@@ -541,7 +567,19 @@ export function parseHostUrl(url: string): ParsedHost {
       active = 0;
     }
   }
-  // Home is tab 0, always.
+  // A STRIP THAT SAYS ITS PINS (`PINNED_PARAM`) is taken as it stands: Home
+  // may have been unpinned, moved or closed.
+  const said = rawPinned !== null && /^\d+$/.test(rawPinned) ? Number(rawPinned) : null;
+  if (said !== null && tabs.length > 0) {
+    tabs.forEach((u, i) => {
+      if (isHomeUrl(u)) {
+        const h = splitUrl(u);
+        if (h.path !== HOME_URL) tabs[i] = joinUrl({ ...h, path: HOME_URL });
+      }
+    });
+    return { tabs, active, right, pinned: Math.min(said, tabs.length) };
+  }
+  // …else the strip as it always was: Home is tab 0, pinned.
   const home = tabs.findIndex(isHomeUrl);
   if (home === -1) {
     tabs.unshift(HOME_URL);
@@ -555,7 +593,7 @@ export function parseHostUrl(url: string): ParsedHost {
   // `/` is the front door; Home's own spelling is `/home`.
   const h = splitUrl(tabs[0]);
   if (h.path !== HOME_URL) tabs[0] = joinUrl({ ...h, path: HOME_URL });
-  return { tabs, active, right };
+  return { tabs, active, right, pinned: 1 };
 }
 
 /** The active tab's own URL for a host URL: the host URL minus `_tabs` and
@@ -574,7 +612,7 @@ export function pageUrlOf(hostUrl: string): string {
       }
     }
   }
-  return joinUrl({ ...parts, query: withoutParams(parts.query, [TABS_PARAM, RIGHT_PARAM]) });
+  return joinUrl({ ...parts, query: withoutParams(parts.query, [TABS_PARAM, RIGHT_PARAM, PINNED_PARAM]) });
 }
 
 /** What kind of page a tab shows — the strip's icon for it. */
@@ -1032,12 +1070,12 @@ export function adoptLegacyRight(parsed: ParsedHost): ParsedHost {
   const at = tabs.findIndex((u, i) => i > 0 && sameTab(u, url));
   if (at === -1) {
     tabs.push(url);
-    return { tabs, active: tabs.length - 1, right: null };
+    return { tabs, active: tabs.length - 1, right: null, pinned: parsed.pinned };
   }
   // A bare `/bots` only shows the Bots tab, as an open of it does
   // (`planOpen`): the tab keeps the bot it is on.
   if (!(isBotsUrl(url) && botsPage(url) === BOTS_PREFIX && splitUrl(url).query === "")) tabs[at] = url;
-  return { tabs, active: at, right: null };
+  return { tabs, active: at, right: null, pinned: parsed.pinned };
 }
 
 /**
@@ -1061,7 +1099,13 @@ export function oneOwnTabEach(parsed: ParsedHost): ParsedHost & { kept: number[]
     if (!kind || keepOf.get(kind) === i) kept.push(i);
   });
   if (kept.length === parsed.tabs.length) return { ...parsed, kept };
-  return { tabs: kept.map((i) => parsed.tabs[i]), active: Math.max(0, kept.indexOf(parsed.active)), right: parsed.right, kept };
+  return {
+    tabs: kept.map((i) => parsed.tabs[i]),
+    active: Math.max(0, kept.indexOf(parsed.active)),
+    right: parsed.right,
+    pinned: kept.filter((i) => i < parsed.pinned).length,
+    kept,
+  };
 }
 
 /**
@@ -1263,20 +1307,20 @@ export function reloadPendingArms(list: readonly PendingArm[]): PendingArm[] {
 
 // ---- the tab strip's overflow (TabStrip) ---------------------------------------
 
-/** THE STRIP'S ARROWS: none while every tab fits; while it overflows, both —
- *  each lit only while tabs lie beyond its edge. `regained` is the width the
- *  strip gets back once the arrows go (theirs, less the gutters it then
- *  wears; 0 while none stand): measured with them up, tabs that would fit
- *  without them must not keep them. */
-export function stripOverflow(
-  scrollWidth: number,
-  clientWidth: number,
-  moreLeft: boolean,
-  moreRight: boolean,
-  regained = 0,
-): { left: boolean; right: boolean } | null {
-  if (scrollWidth <= clientWidth + Math.max(0, regained) + 1) return null;
-  return { left: moreLeft, right: moreRight };
+/** An unpinned tab's width while every one of them fits at it (Chrome's
+ *  standard tab; workspace.css `.ws-strip[data-fit="equal"]`). */
+export const TAB_EQUAL_W = 240;
+
+/** HOW WIDE THE STRIP'S TABS ARE (owner, 2026-12-02: "all equal until no more
+ *  space, after that we fit to name"): `equal` while the pinned tabs
+ *  (`pinnedW`, their widths) and every unpinned one at TAB_EQUAL_W fit in
+ *  `room`, gaps included; `fit` past that (each its name, the strip scrolls).
+ *  Read off the bar's room and the count only, never the tabs' own widths,
+ *  so a verdict cannot undo itself. */
+export function stripWidthMode(room: number, pinnedW: number, unpinned: number, total: number, gap: number): "equal" | "fit" {
+  if (unpinned <= 0) return "equal";
+  const need = pinnedW + unpinned * TAB_EQUAL_W + Math.max(0, total - 1) * gap;
+  return need <= room ? "equal" : "fit";
 }
 
 /** How far one press of an arrow walks: most of a stripful, never less than

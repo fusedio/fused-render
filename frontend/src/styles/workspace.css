@@ -25,8 +25,10 @@
   flex-direction: column;
 }
 
-/* THE BAR: the strip, and — while it overflows — an arrow at each end. */
+/* THE BAR: the strip (in its wrap, which holds the arrows over its ends) and
+   the +. */
 .ws-strip-bar {
+  position: relative;
   flex: 0 0 auto;
   display: flex;
   align-items: stretch;
@@ -38,10 +40,18 @@
   box-shadow: inset 0 -1px 0 var(--border);
 }
 
-.ws-strip {
-  /* As wide as its tabs, no wider — the + stands right after the last one —
-     and shrinks to the bar's room (then scrolls) when they do not fit. */
+/* The strip and the two arrows that float over its ends. As wide as its
+   tabs, no wider — the + stands right after the last one — and shrinks to
+   the bar's room (the strip then scrolls) when they do not fit. */
+.ws-strip-wrap {
+  position: relative;
   flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+}
+
+.ws-strip {
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   align-items: stretch;
@@ -78,8 +88,11 @@
   mask-image: linear-gradient(to right, transparent 0, black 28px, black calc(100% - 28px), transparent 100%);
 }
 
-/* THE ARROWS (owner, 2026-11-29: "scroll + arrows"): one at each end of the
-   strip while it overflows; the one with nothing more to show is dimmed. */
+/* THE ARROWS (owner, 2026-11-29: "scroll + arrows"; 2026-12-02: "overlay on
+   hover over the tabbar"): while the strip overflows, one floats over each of
+   its ends — on the fade — shown only while the pointer is on the bar, and
+   only where tabs lie beyond that edge. They take no room: nothing moves when
+   they come or go. */
 .ws-strip-arrow,
 .ws-strip-new {
   flex: 0 0 auto;
@@ -102,18 +115,36 @@
   color: var(--fg);
   background: rgba(var(--tint), 0.1);
 }
-.ws-strip-arrow:disabled {
-  opacity: 0.35;
-  cursor: default;
+.ws-strip-arrow {
+  position: absolute;
+  top: 6px;
+  z-index: 1;
+  margin: 0;
+  /* The bar's own fill, so a tab's label under it does not show through. */
+  background: var(--bg-alt);
+  box-shadow: 0 0 0 1px var(--border);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
 }
-/* THE + (WS-44): after the strip's own gutter; while the strip overflows
-   (no gutter then) a little off its faded edge, the › beside it. */
+.ws-strip-arrow.is-left {
+  left: 4px;
+}
+.ws-strip-arrow.is-right {
+  right: 4px;
+}
+.ws-strip-arrow:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--fg) 10%, var(--bg-alt));
+}
+.ws-strip-bar:hover .ws-strip-arrow:not(:disabled) {
+  opacity: 1;
+  pointer-events: auto;
+}
+/* THE + (WS-44): right after the strip's own gutter. */
 .ws-strip-new {
   margin-left: 0;
-}
-.ws-strip-bar.is-over > .ws-strip-new {
-  margin-left: 4px;
-  margin-right: 0;
 }
 /* Lit while its menu is up, as a rail door is beside its window. */
 .ws-strip-new.is-open {
@@ -240,17 +271,32 @@
 .ws-newmenu-add .ws-newtab-ico {
   color: inherit;
 }
+/* THE TAB'S MENU (TabStrip, right-click): Pin / Unpin, the + menu's look. */
+.ws-tabmenu {
+  z-index: 1000;
+  min-width: 140px;
+}
+.ws-tabmenu .ws-tabmenu-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  outline: none;
+}
+.ws-tabmenu .ws-tabmenu-item:hover,
+.ws-tabmenu .ws-tabmenu-item:focus-visible {
+  background: rgba(var(--tint), 0.08);
+}
 .ws-newmenu .ws-newmenu-sep {
   height: 1px;
   margin: 4px 6px;
   background: var(--border);
 }
 
-/* Beside an arrow the strip needs no gutter of its own on that side. */
-.ws-strip-bar.is-over > .ws-strip {
-  padding-left: 0;
-  padding-right: 0;
-}
 
 /* FITS ITS NAME (owner, 2026-12-02: "fit to name on tabs, and give it full
    width, overlay X on top of it"): the tab is its icon and its whole label —
@@ -258,7 +304,10 @@
    room (it scrolls instead, so opening the right panel moves no tab). Only a
    very long name stops, at 320px (owner's cap), with an ellipsis. The × takes
    no seat: it floats over the label's end (`.ws-tab-close`). Scoped under the
-   strip so no element-level rule elsewhere can out-rank it. */
+   strip so no element-level rule elsewhere can out-rank it.
+   …BUT EQUAL FIRST (owner, 2026-12-02, Chrome's strip): while every unpinned
+   tab fits at 240px they are all that wide (`data-fit="equal"`, TabStrip);
+   only past that does each fit its name. */
 .ws-strip > .ws-tab {
   position: relative;
   display: inline-flex;
@@ -280,6 +329,23 @@
   transition:
     background-color var(--dur-fast) var(--ease-out),
     color var(--dur-fast) var(--ease-out);
+}
+
+.ws-strip[data-fit="equal"] > .ws-tab:not(.is-pinned) {
+  width: 240px;
+  max-width: 240px;
+}
+
+/* PINNED (owner, 2026-12-02, Chrome's): its icon alone, a fixed square-ish
+   tab at the strip's start; the name is its tooltip. No ×. */
+.ws-strip > .ws-tab.is-pinned {
+  width: 36px;
+  max-width: 36px;
+  padding: 0;
+  justify-content: center;
+}
+.ws-tab.is-pinned .ws-tab-label {
+  display: none;
 }
 
 .ws-tab:hover {
@@ -352,8 +418,8 @@
 }
 /* The name fades out under the × (a mask, so it works over any tab fill in
    either theme). */
-.ws-tab:not(.is-home):hover .ws-tab-label,
-.ws-tab:not(.is-home):focus-visible .ws-tab-label {
+.ws-tab.is-closable:hover .ws-tab-label,
+.ws-tab.is-closable:focus-visible .ws-tab-label {
   -webkit-mask-image: linear-gradient(to left, transparent 0, transparent 14px, black 28px);
   mask-image: linear-gradient(to left, transparent 0, transparent 14px, black 28px);
 }
@@ -363,7 +429,7 @@
   .ws-tab.is-active .ws-tab-close {
     visibility: visible;
   }
-  .ws-tab.is-active:not(.is-home) .ws-tab-label {
+  .ws-tab.is-active.is-closable .ws-tab-label {
     -webkit-mask-image: linear-gradient(to left, transparent 0, transparent 14px, black 28px);
     mask-image: linear-gradient(to left, transparent 0, transparent 14px, black 28px);
   }
