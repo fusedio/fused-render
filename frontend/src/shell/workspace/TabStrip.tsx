@@ -4,28 +4,24 @@
 // the URL and the frames is the host's; this only reports gestures.
 //
 // MORE TABS THAN FIT (owner, 2026-11-29, "scroll + arrows"): the tabs keep
-// their width and the strip scrolls sideways — by a ‹ and a › that float over
-// its ends while the pointer is on the bar (owner, 2026-12-02: "overlay on
-// hover"; they take no room), by the mouse wheel (turned up-down, it has only
+// their width and the strip scrolls sideways — by a ‹ and a › that stand at
+// its ends while it overflows, by the mouse wheel (turned up-down, it has only
 // sideways to go), by a trackpad's own swipe, and by the keyboard's arrows.
 //
-// HOW WIDE A TAB IS (owner, 2026-12-02, Chrome's strip as the reference): while
-// every unpinned tab fits at EQUAL_W they are all that wide ("all equal until
-// no more space"); past that each fits its name (workspace.css, up to its
-// cap) and the strip scrolls. A PINNED tab is its icon alone, always.
-//
-// RIGHT-CLICK A TAB: Pin / Unpin (Chrome's menu, those two items only). What
-// pinning means — the left group, no ×, opens go to a new tab — is the host's.
+// PINNED TABS (owner, 2026-12-02; Chrome's): the strip's first ones, each its
+// icon alone, no ×. RIGHT-CLICK A TAB for the app's own context menu (the
+// left sidebar's): Pin / Unpin and Close. What they mean is the host's.
 //
 // THE + (SPEC §56 WS-44): right after the last tab — and while the strip
 // overflows, pinned beside the › at the bar's right end, never scrolled
 // away. What it opens is the host's (`plus`: NewTabMenu, the menu of kinds;
 // owner, 2026-12-01); the strip only seats it.
-import { cloneElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { AppWindow, Bot, ChevronLeft, ChevronRight, FileText, Folder, ListTodo, Search, Settings, Store, X } from "lucide-react";
+import { cloneElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { AppWindow, Bot, ChevronLeft, ChevronRight, FileText, Folder, ListTodo, Pin, PinOff, Search, Settings, Store, X } from "lucide-react";
+import ContextMenu from "@platform/ui/ContextMenu";
 import { CanvasGlyph } from "@apps/canvases/glyph";
 import { GIT_ICON } from "@shell/nav-icons";
-import { stripPage, stripWidthMode, wheelScroll, type TabKind } from "./workspace-lib";
+import { stripOverflow, stripPage, wheelScroll, type TabKind } from "./workspace-lib";
 
 const SVG = {
   width: 14,
@@ -78,11 +74,9 @@ const KIND_ICON: Record<TabKind, ReactNode> = {
   page: <FileText {...LUCIDE} />,
 };
 
-// The strip's own side padding (workspace.css `.ws-strip`: 8px on the left,
-// none on the right — the + sits right after the last tab) and the gap
-// between tabs.
-const STRIP_GUTTERS = 8;
-const TAB_GAP = 2;
+// The strip's own side padding (workspace.css `.ws-strip`, 8px a side), which
+// it drops beside the arrows and wears again once they go.
+const STRIP_GUTTERS = 16;
 
 export interface StripTab {
   id: string;
@@ -113,6 +107,7 @@ export default function TabStrip({
   tabs,
   onSelect,
   onClose,
+  onMenuClose,
   onPin,
   plus,
 }: {
@@ -121,20 +116,22 @@ export default function TabStrip({
   /** A × press, or Delete on the focused tab: the host decides (a pinned tab
    *  asks twice, the last tab never closes). */
   onClose: (id: string) => void;
-  /** The tab's menu: pin (true) or unpin (false). */
+  /** The menu's Close: the tab goes, pinned or not (never the last). */
+  onMenuClose: (id: string) => void;
+  /** The menu's Pin (true) / Unpin (false). */
   onPin: (id: string, pinned: boolean) => void;
   /** The + and what it opens (`.ws-strip-new`), seated after the tabs. */
   plus: ReactNode;
 }) {
   const strip = useRef<HTMLDivElement | null>(null);
-  const bar = useRef<HTMLDivElement | null>(null);
   const tabEls = useRef(new Map<string, HTMLDivElement>()).current;
   const activeId = tabs.find((t) => t.active)?.id ?? null;
 
   // MORE TABS THAN FIT: the strip scrolls sideways with no bar. Its edges
   // fade where tabs lie beyond them (workspace.css reads the two attributes),
-  // and while it overflows the two arrows float over its ends, shown while
-  // the pointer is on the bar — the one with nothing left to show hidden.
+  // and while it overflows at all the two arrows stand at its ends — both,
+  // the one with nothing left to show dimmed, so they never jump in and out
+  // under the pointer as the strip is walked.
   const [over, setOver] = useState<{ left: boolean; right: boolean } | null>(null);
   const markEdges = useCallback(() => {
     const el = strip.current;
@@ -143,31 +140,19 @@ export default function TabStrip({
     const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
     el.toggleAttribute("data-more-left", left);
     el.toggleAttribute("data-more-right", right);
-    const next = el.scrollWidth > el.clientWidth + 1 ? { left, right } : null;
+    // With the arrows up the strip is narrower than it will be without them.
+    let regained = 0;
+    const arrows = el.parentElement?.querySelectorAll<HTMLElement>(":scope > .ws-strip-arrow");
+    if (arrows && arrows.length > 0) {
+      for (const a of arrows) {
+        const cs = getComputedStyle(a);
+        regained += a.offsetWidth + (parseFloat(cs.marginLeft) || 0) + (parseFloat(cs.marginRight) || 0);
+      }
+      regained -= STRIP_GUTTERS;
+    }
+    const next = stripOverflow(el.scrollWidth, el.clientWidth, left, right, regained);
     setOver((was) => (was?.left === next?.left && was?.right === next?.right && (was === null) === (next === null) ? was : next));
   }, []);
-
-  // EQUAL OR FITTED (header): measured off the bar, never the tabs' own
-  // widths, so the verdict cannot flip itself.
-  const [mode, setMode] = useState<"equal" | "fit">("equal");
-  const unpinned = tabs.filter((t) => !t.pinned).length;
-  const pinnedN = tabs.length - unpinned;
-  const measureMode = useCallback(() => {
-    const b = bar.current;
-    const el = strip.current;
-    if (!b || !el) return;
-    let room = b.clientWidth - STRIP_GUTTERS;
-    for (const c of Array.from(b.children)) {
-      if (c === el.parentElement) continue;
-      const cs = getComputedStyle(c);
-      if (cs.position === "absolute" || cs.position === "fixed") continue;
-      room -= (c as HTMLElement).offsetWidth + (parseFloat(cs.marginLeft) || 0) + (parseFloat(cs.marginRight) || 0);
-    }
-    let pinnedW = 0;
-    for (const t of el.querySelectorAll<HTMLElement>(":scope > .ws-tab.is-pinned")) pinnedW += t.offsetWidth;
-    const next = stripWidthMode(room, pinnedW, unpinned, pinnedN + unpinned, TAB_GAP);
-    setMode((was) => (was === next ? was : next));
-  }, [unpinned, pinnedN]);
   // An arrow walks most of a stripful, so the tab at the edge stays in view
   // as the landmark.
   const page = (dir: -1 | 1) => {
@@ -209,12 +194,9 @@ export default function TabStrip({
     [tabEls],
   );
   useLayoutEffect(() => {
-    measureMode();
-  }, [measureMode]);
-  useLayoutEffect(() => {
     if (activeId) reveal(activeId);
     markEdges();
-  }, [activeId, tabs.length, mode, reveal, markEdges]);
+  }, [activeId, tabs.length, reveal, markEdges]);
 
   // …and when the STRIP changes width (the right panel dragged wider, the
   // window narrowed): the shown tab could end up past its edge with nothing
@@ -225,14 +207,12 @@ export default function TabStrip({
     const el = strip.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => {
-      measureMode();
       if (activeRef.current) reveal(activeRef.current);
       markEdges();
     });
     ro.observe(el);
-    if (bar.current) ro.observe(bar.current);
     return () => ro.disconnect();
-  }, [markEdges, reveal, measureMode]);
+  }, [markEdges, reveal]);
 
   // ONE TAB STOP for the whole strip (the shown tab), and the arrows walk it —
   // the tablist pattern. Twelve tabs were twenty-four stops before (each tab
@@ -259,43 +239,6 @@ export default function TabStrip({
     markEdges();
   };
 
-  // THE TAB'S MENU (right-click): Pin or Unpin, at the pointer.
-  const [menu, setMenu] = useState<{ id: string; pinned: boolean; x: number; y: number } | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (!menu) return;
-    const doc = bar.current?.ownerDocument ?? document;
-    const away = (e: Event) => {
-      if (menuRef.current && e.target instanceof Node && menuRef.current.contains(e.target)) return;
-      setMenu(null);
-    };
-    const key = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        // The keyboard goes back to the tab the menu was for.
-        tabEls.get(menu.id)?.focus({ preventScroll: true });
-        setMenu(null);
-      }
-    };
-    const blur = () => setMenu(null);
-    doc.addEventListener("pointerdown", away, true);
-    doc.addEventListener("keydown", key, true);
-    window.addEventListener("blur", blur);
-    window.addEventListener("resize", blur);
-    menuRef.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
-    return () => {
-      doc.removeEventListener("pointerdown", away, true);
-      doc.removeEventListener("keydown", key, true);
-      window.removeEventListener("blur", blur);
-      window.removeEventListener("resize", blur);
-    };
-  }, [menu]);
-  const openMenu = (e: ReactMouseEvent, t: StripTab) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setMenu({ id: t.id, pinned: t.pinned, x: e.clientX, y: e.clientY });
-  };
-
   // The arrows are pointer targets only: the keyboard walks the tabs
   // themselves (above), and each tab it lands on is brought into view.
   const arrow = (dir: -1 | 1, on: boolean) => (
@@ -312,76 +255,77 @@ export default function TabStrip({
     </button>
   );
 
+  // THE TAB'S MENU (right-click), the sidebar's own ContextMenu.
+  const [menu, setMenu] = useState<{ tab: StripTab; x: number; y: number } | null>(null);
+
   return (
-    <div ref={bar} className="ws-strip-bar">
-      <div className={"ws-strip-wrap" + (over ? " is-over" : "")}>
-        <div ref={strip} className="ws-strip" role="tablist" aria-label="Pages" data-fit={mode} onScroll={markEdges}>
-          {tabs.map((t) => (
-            <div
-              key={t.id}
-              ref={(el) => {
-                if (el) tabEls.set(t.id, el);
-                else tabEls.delete(t.id);
+    <div className={"ws-strip-bar" + (over ? " is-over" : "")}>
+      {over && arrow(-1, over.left)}
+      <div ref={strip} className="ws-strip" role="tablist" aria-label="Pages" onScroll={markEdges}>
+      {tabs.map((t) => (
+        <div
+          key={t.id}
+          ref={(el) => {
+            if (el) tabEls.set(t.id, el);
+            else tabEls.delete(t.id);
+          }}
+          role="tab"
+          aria-selected={t.active}
+          tabIndex={t.active ? 0 : -1}
+          title={t.label}
+          className={"ws-tab" + (t.active ? " is-active" : "") + (t.home ? " is-home" : "") + (t.pinned ? " is-pinned" : "")}
+          onClick={() => onSelect(t.id)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setMenu({ tab: t, x: e.clientX, y: e.clientY });
+          }}
+          onKeyDown={(e) => onKeyDown(e, t)}
+        >
+          <TabIcon tab={t} />
+          <span className="ws-tab-label">{t.label}</span>
+          {t.closable && (
+            <button
+              type="button"
+              className="ws-tab-close"
+              tabIndex={-1}
+              aria-label={`Close ${t.label}`}
+              title="Close tab"
+              onClick={(e) => {
+                e.stopPropagation();
+                onClose(t.id);
               }}
-              role="tab"
-              aria-selected={t.active}
-              tabIndex={t.active ? 0 : -1}
-              title={t.label}
-              className={
-                "ws-tab" + (t.active ? " is-active" : "") + (t.home ? " is-home" : "") + (t.pinned ? " is-pinned" : "") + (t.closable ? " is-closable" : "")
-              }
-              onClick={() => onSelect(t.id)}
-              onContextMenu={(e) => openMenu(e, t)}
-              onKeyDown={(e) => onKeyDown(e, t)}
             >
-              <TabIcon tab={t} />
-              <span className="ws-tab-label">{t.label}</span>
-              {t.closable && (
-                <button
-                  type="button"
-                  className="ws-tab-close"
-                  tabIndex={-1}
-                  aria-label={`Close ${t.label}`}
-                  title="Close tab"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onClose(t.id);
-                  }}
-                >
-                  <X size={12} strokeWidth={2} aria-hidden="true" />
-                </button>
-              )}
-            </div>
-          ))}
+              <X size={12} strokeWidth={2} aria-hidden="true" />
+            </button>
+          )}
         </div>
-        {/* Over the strip's ends, never beside them: they take no room. */}
-        {over && arrow(-1, over.left)}
-        {over && arrow(1, over.right)}
+      ))}
       </div>
       {/* Outside the scroller, so it never scrolls away. */}
       {plus}
+      {over && arrow(1, over.right)}
       {menu && (
-        <div
-          ref={menuRef}
-          className="ws-newmenu ws-tabmenu"
-          role="menu"
-          // Kept on screen near the window's right edge (its min-width, 140px).
-          style={{ position: "fixed", left: Math.max(4, Math.min(menu.x, window.innerWidth - 148)), top: menu.y }}
-        >
-          <button
-            type="button"
-            role="menuitem"
-            className="ws-newmenu-item ws-tabmenu-item"
-            onClick={() => {
-              const m = menu;
-              setMenu(null);
-              onPin(m.id, !m.pinned);
-              tabEls.get(m.id)?.focus({ preventScroll: true });
-            }}
-          >
-            {menu.pinned ? "Unpin" : "Pin"}
-          </button>
-        </div>
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+          items={[
+            {
+              label: menu.tab.pinned ? "Unpin" : "Pin",
+              icon: menu.tab.pinned ? <PinOff size={16} strokeWidth={1.75} aria-hidden="true" /> : <Pin size={16} strokeWidth={1.75} aria-hidden="true" />,
+              onClick: () => onPin(menu.tab.id, !menu.tab.pinned),
+            },
+            "separator",
+            {
+              label: "Close",
+              icon: <X size={16} strokeWidth={1.75} aria-hidden="true" />,
+              disabled: tabs.length <= 1,
+              ...(tabs.length <= 1 ? { title: "The last tab stays open" } : {}),
+              onClick: () => onMenuClose(menu.tab.id),
+            },
+          ]}
+        />
       )}
     </div>
   );

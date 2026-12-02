@@ -1935,6 +1935,7 @@ export default function WorkspaceHost({
           tabs={stripTabs}
           onSelect={(id) => activate(id, "push")}
           onClose={(id) => void requestClose(id, "Delete")}
+          onMenuClose={(id) => close(id)}
           onPin={(id, on) => setPinned(id, on)}
           plus={
             <NewTabMenu

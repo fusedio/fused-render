@@ -1387,20 +1387,20 @@ export function reloadPendingArms(list: readonly PendingArm[]): PendingArm[] {
 
 // ---- the tab strip's overflow (TabStrip) ---------------------------------------
 
-/** An unpinned tab's width while every one of them fits at it (Chrome's
- *  standard tab; workspace.css `.ws-strip[data-fit="equal"]`). */
-export const TAB_EQUAL_W = 240;
-
-/** HOW WIDE THE STRIP'S TABS ARE (owner, 2026-12-02: "all equal until no more
- *  space, after that we fit to name"): `equal` while the pinned tabs
- *  (`pinnedW`, their widths) and every unpinned one at TAB_EQUAL_W fit in
- *  `room`, gaps included; `fit` past that (each its name, the strip scrolls).
- *  Read off the bar's room and the count only, never the tabs' own widths,
- *  so a verdict cannot undo itself. */
-export function stripWidthMode(room: number, pinnedW: number, unpinned: number, total: number, gap: number): "equal" | "fit" {
-  if (unpinned <= 0) return "equal";
-  const need = pinnedW + unpinned * TAB_EQUAL_W + Math.max(0, total - 1) * gap;
-  return need <= room ? "equal" : "fit";
+/** THE STRIP'S ARROWS: none while every tab fits; while it overflows, both —
+ *  each lit only while tabs lie beyond its edge. `regained` is the width the
+ *  strip gets back once the arrows go (theirs, less the gutters it then
+ *  wears; 0 while none stand): measured with them up, tabs that would fit
+ *  without them must not keep them. */
+export function stripOverflow(
+  scrollWidth: number,
+  clientWidth: number,
+  moreLeft: boolean,
+  moreRight: boolean,
+  regained = 0,
+): { left: boolean; right: boolean } | null {
+  if (scrollWidth <= clientWidth + Math.max(0, regained) + 1) return null;
+  return { left: moreLeft, right: moreRight };
 }
 
 /** How far one press of an arrow walks: most of a stripful, never less than

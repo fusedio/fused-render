@@ -44,7 +44,7 @@ import {
   settlePendingArm,
   splitArrival,
   gitSideAsMode,
-  stripWidthMode,
+  stripOverflow,
   stripPage,
   tabAlreadyOn,
   planModeSwitch,
@@ -956,15 +956,21 @@ describe("an arm waiting on its hop (WS-38)", () => {
 });
 
 describe("the tab strip when tabs overflow", () => {
-  test("tabs are all equal while every unpinned one fits at 240px, then each fits its name", () => {
-    // 3 tabs at 240 + 2 gaps of 2px = 724.
-    expect(stripWidthMode(724, 0, 3, 3, 2)).toBe("equal");
-    expect(stripWidthMode(723, 0, 3, 3, 2)).toBe("fit");
-    // A pinned tab's own width counts, and its gap.
-    expect(stripWidthMode(800, 36, 3, 4, 2)).toBe("equal");
-    expect(stripWidthMode(760, 36, 3, 4, 2)).toBe("fit");
-    // Nothing unpinned: nothing to size.
-    expect(stripWidthMode(10, 36, 0, 1, 2)).toBe("equal");
+  test("no arrows while every tab fits", () => {
+    expect(stripOverflow(800, 800, false, false)).toBeNull();
+    expect(stripOverflow(800.6, 800, false, false)).toBeNull();
+  });
+  test("measured with the arrows up: tabs that fit once they go keep no arrows", () => {
+    // 48px comes back (two arrows, less the strip's gutters).
+    expect(stripOverflow(840, 800, false, true, 48)).toBeNull();
+    expect(stripOverflow(848, 800, false, true, 48)).toBeNull();
+    expect(stripOverflow(850, 800, false, true, 48)).toEqual({ left: false, right: true });
+    expect(stripOverflow(840, 800, false, true, -5)).toEqual({ left: false, right: true });
+  });
+  test("both arrows while it overflows, each lit only where tabs lie beyond its edge", () => {
+    expect(stripOverflow(1400, 800, false, true)).toEqual({ left: false, right: true });
+    expect(stripOverflow(1400, 800, true, true)).toEqual({ left: true, right: true });
+    expect(stripOverflow(1400, 800, true, false)).toEqual({ left: true, right: false });
   });
   test("an arrow walks most of a stripful, never less than a tab", () => {
     expect(stripPage(800)).toBe(600);
