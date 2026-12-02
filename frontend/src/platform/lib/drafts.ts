@@ -982,6 +982,48 @@ type Desired = ChatDesired | TaskDesired | GoneDesired;
  * Explorer's landing composer saves this way (Akshil, 2026-09-17: "we save
  * drafts when the page goes out of focus").
  */
+/**
+ * ONE CHAT'S WORDS, WHICHEVER BOX THEY ARE TYPED IN (Akshil, 2026-12-01: "the
+ * same cache, same data, same status"). A chat can be open in the rail card and
+ * the side panel at once, each with its own composer and both kept mounted: a
+ * box that only seeded from the record at mount showed words the other box had
+ * since replaced, and Open put them back. So a session composer says what its
+ * box holds on this page's channel for its key, and every OTHER composer on
+ * the key the reader is not typing in takes it. Local only: the record itself
+ * is still the syncer's, written on the usual save moments.
+ */
+type DraftEcho = (text: string, from: object) => void;
+const draftEchoes = new Map<string, Set<DraftEcho>>();
+
+/** Hear the words another composer on `key` states (`echoDraftText`). */
+export function onDraftText(key: string, cb: DraftEcho): () => void {
+  let set = draftEchoes.get(key);
+  if (!set) draftEchoes.set(key, (set = new Set()));
+  set.add(cb);
+  return () => {
+    set!.delete(cb);
+    if (!set!.size) draftEchoes.delete(key);
+  };
+}
+
+/** The last words a box on this page stated for a key: newer than the record
+ *  until a save moment writes them, so a box mounting on the chat starts from
+ *  these, not from the server's older copy. */
+const lastEcho = new Map<string, string>();
+
+/** What a box on this page last stated for `key`, or undefined: none has. */
+export function localDraftText(key: string): string | undefined {
+  return lastEcho.get(key);
+}
+
+/** Say what the box `from` holds for `key`, to every composer on it. */
+export function echoDraftText(key: string, text: string, from: object): void {
+  lastEcho.set(key, text);
+  const set = draftEchoes.get(key);
+  if (!set) return;
+  for (const cb of [...set]) cb(text, from);
+}
+
 export interface DraftStateOptions {
   defer?: boolean;
 }
@@ -1111,6 +1153,7 @@ export function resetDraftSyncers(): void {
   for (const sync of syncers.values()) sync.cancel();
   syncers.clear();
   seqs.clear();
+  lastEcho.clear();
 }
 
 /** design.md: 600 ms after the last keystroke. Long enough that a sentence is

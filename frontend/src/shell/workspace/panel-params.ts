@@ -16,8 +16,15 @@
 // chat from the next: a RETIRED store (its mount replaced — another file, or a
 // query changed from outside) could flush its pending write on `dispose()`
 // into the chat that replaced it. So each store is made for one MOUNT (the
-// host's `mount()` token at creation: file + remount counter) and its writes
-// land only while that mount is the current one.
+// host's `mount()` token at creation) and its writes land only while that
+// mount is the current one.
+//
+// A KEPT MOUNT HAS ITS OWN QUERY WHILE HIDDEN (panel-chats.ts, Akshil,
+// 2026-11-30): the panel keeps its last chats mounted, so a mount that is not
+// the current one may still be alive. Its store reads the query the host
+// HOLDS for it (`heldQuery`) — never the chat on screen's — and its writes
+// land there (`holdQuery`), never in `_right`. A mount the host no longer
+// keeps (retired) reads the live query and writes nothing, as before.
 import { createUrlParamsStore, type ParamsStore, type UrlEnv } from "@apps/claude/params/store";
 
 /** The fixed pathname the store sees (never a real route). */
@@ -33,12 +40,10 @@ export interface PanelParamsHost {
   /** The chat mount the panel shows now (null: none): a store made for
    *  another one writes nothing. Absent: every write lands. */
   mount?(): string | null;
-}
-
-/** A chat mount's token: its file and the host's remount counter (the same
- *  pair the panel keys the chat view on). */
-export function chatMount(file: string, epoch: number): string {
-  return file + "\u0000" + epoch;
+  /** A kept, hidden mount's own query (header), or null: not kept. */
+  heldQuery?(mount: string): string | null;
+  /** …and its own write, held for it. */
+  holdQuery?(mount: string, query: string): void;
 }
 
 const SELF_EVENTS = new Set(["fused:urlchange", "popstate"]);
@@ -54,8 +59,13 @@ export function createPanelParamsStore(
   /** The mount this store belongs to (`host.mount()` at creation). */
   mount?: string,
 ): ParamsStore & { attach(): void; dispose(): void } {
+  const away = () => mount !== undefined && !!host.mount && host.mount() !== mount;
   const write = (query: string, how: "replace" | "push", state?: unknown) => {
-    if (mount !== undefined && host.mount && host.mount() !== mount) return;
+    if (away()) {
+      // Kept and hidden: its own slot (header); retired: nowhere.
+      if (mount !== undefined && host.heldQuery?.(mount) != null) host.holdQuery?.(mount, query);
+      return;
+    }
     host.write(query, how, state);
   };
   // The window's listeners for the gesture and pagehide, the private target
@@ -73,7 +83,8 @@ export function createPanelParamsStore(
         return PANEL_PATH;
       },
       get search() {
-        const q = host.query();
+        const held = mount !== undefined && away() ? (host.heldQuery?.(mount) ?? null) : null;
+        const q = held ?? host.query();
         return q ? "?" + q : "";
       },
     },

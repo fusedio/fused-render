@@ -1132,3 +1132,25 @@ describe("fetchChatDraft", () => {
     globalThis.fetch = real;
   });
 });
+
+describe("one chat's words across the boxes on a page (onDraftText)", () => {
+  test("a box hears another box's words, never its own, and a new box starts from the latest", async () => {
+    const { echoDraftText, onDraftText, localDraftText } = await import("@platform/lib/drafts");
+    const card = {};
+    const panel = {};
+    const heard: Array<[string, boolean]> = [];
+    const off = onDraftText("sess-echo", (text, from) => heard.push([text, from === panel]));
+    expect(localDraftText("sess-echo")).toBeUndefined();
+    echoDraftText("sess-echo", "from the card", card);
+    echoDraftText("sess-echo", "from the card +panel", panel);
+    expect(heard).toEqual([
+      ["from the card", false],
+      ["from the card +panel", true],
+    ]);
+    expect(localDraftText("sess-echo")).toBe("from the card +panel");
+    off();
+    echoDraftText("sess-echo", "", card);
+    expect(heard).toHaveLength(2);
+    expect(localDraftText("sess-echo")).toBe("");
+  });
+});

@@ -791,6 +791,12 @@ export interface ScheduleWatcherDeps {
   setRunParam(runId: string): void;
   /** `resumeRun(id, {neverShown:true})`. */
   resumeRun(runId: string): Promise<void>;
+  /** May THIS watcher act on a fired run (note, `run` param, re-attach)? Absent:
+   *  always. Several mounts on one shared chat each run a watcher; only the
+   *  front seat's acts, and the others leave the run UNMARKED — so when the
+   *  front seat goes, the next one still picks it up (a run marked attached
+   *  by a seat that never resumed it would be skipped by every seat after). */
+  acts?(): boolean;
   /** `controller.hasShownRun(id)` — has the CONTROLLER already taken this run
    *  (its own send, a `run` param, a turn the 5 s standing watch adopted)? */
   shownRun(runId: string): boolean;
@@ -940,6 +946,7 @@ export function createScheduleWatcher(deps: ScheduleWatcherDeps): ScheduleWatche
       // turn that never appears at all. Returning leaves the entry unmarked for
       // the next tick (T:17423-17429).
       if (deps.busy()) return;
+      if (deps.acts && !deps.acts()) return;
       // NO NOTE FOR A CHAT-ORIGIN ENTRY (Akshil, 2026-09-21). A message the
       // reader typed into this chat and the queue admitted later — pumped or
       // Force-started — is their own bubble finally going; "Your scheduled

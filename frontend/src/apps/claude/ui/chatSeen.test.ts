@@ -10,6 +10,7 @@ import {
   newsBefore,
   newsIndex,
   newRuleIndex,
+  shownRuleIndex,
 } from "./chatSeen";
 
 const u = (uuid?: string): Turn => ({ role: "user", key: "u" + (uuid ?? Math.random()), text: "hi", ...(uuid ? { uuid } : {}) }) as Turn;
@@ -74,6 +75,23 @@ describe("the NEW rule sits above your message", () => {
     const turns = [u(), a(), u(), note(), a()];
     expect(newsIndex(turns, 2)).toBe(4);
     expect(newsIndex(turns, 3)).toBe(-1);
+  });
+});
+
+describe("the NEW rule is shown only with something above it", () => {
+  test("a one-message session: the rule at the top is hidden", () => {
+    const turns = [u(), a(), a()];
+    expect(shownRuleIndex(turns, newRuleIndex(turns, 1))).toBe(-1);
+  });
+  test("no rule stays no rule", () => {
+    expect(shownRuleIndex([u(), a()], -1)).toBe(-1);
+  });
+  test("a rule above a later message of yours is unchanged", () => {
+    const turns = [u(), a(), u(), a()];
+    expect(shownRuleIndex(turns, 2)).toBe(2);
+  });
+  test("only notes above the rule: still hidden", () => {
+    expect(shownRuleIndex([note(), u(), a()], 1)).toBe(-1);
   });
 });
 

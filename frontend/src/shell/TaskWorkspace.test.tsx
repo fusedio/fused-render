@@ -638,7 +638,7 @@ test("a PR status still being asked shimmers, never prints 'PR #N unknown'", asy
   resetPrStatusForTests();
 });
 
-test("a PR status GitHub did not give is one short static badge, no shimmer", async () => {
+test("a PR status GitHub did not give adds no badge, no shimmer", async () => {
   resetPrStatusForTests();
   serve();
   const r = await render([
@@ -648,10 +648,27 @@ test("a PR status GitHub did not give is one short static badge, no shimmer", as
     await new Promise((res) => setTimeout(res, 0));
   });
   const card = r.root.findByProps({ "data-key": "a" });
-  const badge = card.findByProps({ className: "ws-badge ws-marker" });
-  expect(text(badge)).toBe("PR status ?");
-  expect(badge.props.title).toBe("No GitHub status for #6, #5");
+  expect(card.findAllByProps({ className: "ws-badge ws-marker" })).toHaveLength(0);
   expect(card.findAllByProps({ className: "skel-bar ws-skel" })).toHaveLength(0);
+  expect(card.findAll((n) => n.props.className === "ws-pr")).toHaveLength(2);
+  resetPrStatusForTests();
+});
+
+test("merged PRs take no chip: they ride in the +N popover", async () => {
+  resetPrStatusForTests();
+  const states: Record<string, string> = { "o/r#1": "merged", "o/r#2": "open", "o/r#3": "merged" };
+  globalThis.fetch = mock(async (url: string) => {
+    const reply = url === "/api/tasks/pr-status" ? states : url === "/api/tasks/ports" ? { ports: {} } : {};
+    return new Response(JSON.stringify(reply), { status: 200 });
+  }) as unknown as typeof fetch;
+  const prs = [1, 2, 3].map((n) => ({ repo: "o/r", number: n }));
+  const r = await render([task({ key: "a", prs } as Partial<Task>)]);
+  await act(async () => {
+    await new Promise((res) => setTimeout(res, 0));
+  });
+  const chips = r.root.findAll((n) => n.props.className === "ws-pr");
+  expect(chips.map((c) => c.props.title)).toEqual(["open"]);
+  expect(text(r.root.findByProps({ className: "task-pr-more" }))).toBe("+2");
   resetPrStatusForTests();
 });
 

@@ -10520,6 +10520,40 @@ def _window_shape(rows: list) -> tuple:
             any(_thinking_delta_text(row) for row in main))
 
 
+def _wake_notice(row: dict) -> dict | None:
+    """The `notice` segment for a main-thread row that wakes a finished run
+    with no user turn — a peer message or a scheduled wake-up — else None.
+
+    Matches on fields, never on `isMeta` (persisted copies carry it, live ones
+    carry isSynthetic/isReplay). The content is never copied out: it is private
+    and can be long. Shared by `_segments_from_rows` and `_history`."""
+    if (not isinstance(row, dict) or row.get("type") != "user"
+            or row.get("isSidechain") or row.get("parent_tool_use_id")):
+        return None
+    msg = row.get("message")
+    if not isinstance(msg, dict) or not isinstance(msg.get("content"), str):
+        return None
+    origin = row.get("origin")
+    seg = None
+    if isinstance(origin, dict) and origin.get("kind") == "peer":
+        who = next((str(origin[k]).strip() for k in ("name", "from")
+                    if origin.get(k) and str(origin[k]).strip()), "")
+        seg = {"kind": "notice",
+               "text": ["message from " + who if who
+                        else "message from another session"],
+               "status": "", "source": "peer", "wake": True}
+        if origin.get("senderTaskId"):
+            seg["task_id"] = str(origin["senderTaskId"])
+        if origin.get("handbackToolUseId"):
+            seg["tool_use_id"] = str(origin["handbackToolUseId"])
+    elif row.get("wakeupSource") or row.get("turnOrigin") == "scheduled":
+        seg = {"kind": "notice", "text": ["scheduled wake-up"],
+               "status": "", "source": "wake", "wake": True}
+    if seg is not None and _row_ts(row) is not None:
+        seg["ts"] = _row_ts(row)
+    return seg
+
+
 def _segments_from_rows(rows: list, shape: tuple = (),
                         app_reads: bool = False,
                         task_links: dict | None = None,
@@ -10638,6 +10672,15 @@ def _segments_from_rows(rows: list, shape: tuple = (),
     # continues past one — a D415 wake — puts a `notice` segment in between, so
     # the tail was already a different kind and no merge was happening.
     hard_break = False
+    # A main-turn `result` has been seen and nothing the model produced has
+    # followed it. Separate from `hard_break` on purpose: `hard_break` is only
+    # cleared by `grow` (text / thinking), so after `result` -> `tool_use` it
+    # stays True although the run is plainly awake again, and a task notice
+    # that lands then is a MID-RUN completion, not a wake. This one is also
+    # cleared when a tool segment is appended. It decides `wake` on a live
+    # `system/task_notification` (a run end is the only time that row wakes
+    # the model; mid-run it is just a completion report).
+    run_ended = False
 
     def tail(kind):
         return segments[-1] if segments and segments[-1]["kind"] == kind else None
@@ -10661,9 +10704,10 @@ def _segments_from_rows(rows: list, shape: tuple = (),
         copies of one rule, so a test asserts they agree rather than a comment
         saying they should (D146).
         """
-        nonlocal hard_break
+        nonlocal hard_break, run_ended
         seg = None if hard_break else tail(kind)
         hard_break = False
+        run_ended = False
         if seg is None:
             seg = {"kind": kind, "text": []}
             # WHEN IT BEGAN (`ts`, epoch seconds), off the row that opened it —
@@ -10689,6 +10733,20 @@ def _segments_from_rows(rows: list, shape: tuple = (),
 
     for row in rows:
         if not isinstance(row, dict):
+            continue
+        # RUN-END WAKES THAT ARE NOT TASK NOTIFICATIONS. A peer message
+        # (subagent hand-back, SendMessage, `<agent-message>`) or a scheduled
+        # wake-up (ScheduleWakeup, /loop, CronCreate) re-enters the run after
+        # a `result` with no user turn. Persisted they are `isMeta` string
+        # rows, live they carry isSynthetic/isReplay instead — so this sits
+        # BEFORE the isMeta skip and matches on FIELDS, never on isMeta. The
+        # page needs a seam here to keep the answer that ended the run
+        # visible (exchanges.ts `wakeAnswers`). The message CONTENT is private
+        # and can be long, so only a label is emitted, never the content.
+        _wake_seg = _wake_notice(row)
+        if _wake_seg is not None:
+            segments.append(_wake_seg)
+            run_ended = False  # a wake starts a new run
             continue
         # Synthetic rows and subagent rows are not this conversation — the same
         # guard `_history` has always applied to turns.
@@ -10807,6 +10865,7 @@ def _segments_from_rows(rows: list, shape: tuple = (),
                 if ts is not None:
                     seg["ts"] = ts
                 segments.append(seg)
+                run_ended = False
                 if tool_id:
                     by_tool_id[tool_id] = seg
                     if tool_id in orphans:
@@ -10828,7 +10887,9 @@ def _segments_from_rows(rows: list, shape: tuple = (),
             if note:
                 seg = {"kind": "notice", "text": [note],
                        "status": str(row.get("status") or ""),
-                       "source": "task"}
+                       "source": "task",
+                       # True only at a run end (see `run_ended`).
+                       "wake": run_ended}
                 for _k in ("task_id", "tool_use_id"):
                     if row.get(_k):
                         seg[_k] = str(row[_k])
@@ -10852,7 +10913,10 @@ def _segments_from_rows(rows: list, shape: tuple = (),
             note = _task_notification(content)
             if note:
                 seg = {"kind": "notice", "text": [note["summary"]],
-                       "status": note["status"], "source": "task"}
+                       "status": note["status"], "source": "task",
+                       # A persisted / echoed notification row is always
+                       # delivered at a run end.
+                       "wake": True}
                 for _k in ("task_id", "tool_use_id"):
                     if note.get(_k):
                         seg[_k] = note[_k]
@@ -10862,6 +10926,18 @@ def _segments_from_rows(rows: list, shape: tuple = (),
         elif t == "result" and not row.get("parent_tool_use_id"):
             # See `hard_break`. Nothing is emitted for a `result` row itself.
             hard_break = True
+            run_ended = True
+            # The text that ended a run is the answer even when the run is
+            # woken again with no user turn and no notice at the seam (a task
+            # that finished mid-run: "silent wake"). Mark it so the fold keeps
+            # it. On a trailing answer this is harmless. Mid-run task notices
+            # (not wakes) after the closing text are skipped over.
+            for _seg in reversed(segments):
+                if _seg["kind"] == "notice" and _seg.get("wake") is not True:
+                    continue
+                if _seg["kind"] == "text":
+                    _seg["final"] = True
+                break
         elif t == "user" and isinstance(content, list):
             for block in content:
                 if not isinstance(block, dict) or block.get("type") != "tool_result":
@@ -12609,6 +12685,8 @@ def _starts_new_turn(row: dict, slash: bool = True) -> bool:
     inbox entry's echo, which a slash row is never the echo of."""
     if row.get("type") != "user":
         return False
+    if _wake_notice(row) is not None:
+        return False  # a peer message / scheduled wake: a wake, never a turn
     message = row.get("message")
     content = message.get("content") if isinstance(message, dict) else None
     if isinstance(content, str):
@@ -15348,6 +15426,14 @@ def _history(file: str, session_id: str, app_reads: bool = False,
         try:
             row = json.loads(line)
         except json.JSONDecodeError:
+            continue
+        if _wake_notice(row) is not None:
+            # A peer message / scheduled wake-up that re-enters a finished
+            # run. It is persisted `isMeta`, so it must be let past that skip,
+            # and it is NEVER a user turn: onto the stretch, where
+            # `_segments_from_rows` draws it as a notice between the two
+            # replies it separates.
+            stretch.append(row)
             continue
         if row.get("isMeta") or row.get("isSidechain"):
             continue
