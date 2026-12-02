@@ -54,7 +54,7 @@ builds still validate and are still served) but no track counts it; a stored
 upgrade's meter does not drop (`_observe`).
 
 `track` is the fifth (2026-12-01): WHICH first run this is. The wizard's
-second screen, after the Agent step every user has, asks "Do you already use
+third screen, after the Agent and Disk Access steps every user has, asks "Do you already use
 Fused Workbench?" — No, I'm new here (`local`) / Yes (`workbench`) — and the
 answer picks the steps that follow, the stages the meter counts and what
 "done" means (`TRACK_STAGES`). Agent goes first (2026-12-02) so a newcomer
@@ -128,17 +128,17 @@ STEPS = ("about", "agent", "claude", "git", "chrome", "fda", "models", "app", "s
 #: THE TRACKS, and the stages each one's meter counts (frontend progress.ts
 #: TRACK_STAGES is the same table), in wizard order: `agent` first on both (a
 #: coding agent is what each track's last step needs, and it is the one step
-#: every user has), then `about`, the question, then the track's own.
-#: Workbench leaves out git (canvas sync never calls it), Chrome (bots only),
-#: Disk Access (clones live under ~/Fused/canvas, which needs no grant) and
-#: Models (UDFs do not run on them): none stands between that user and a
-#: canvas. They are not lost to that user: each has its own page (AI Models,
+#: every user has), then `fda` (owner, 2026-12-02: Disk Access is asked of
+#: every user, before the question), then `about`, the question, then the
+#: track's own. Workbench leaves out git (canvas sync never calls it), Chrome
+#: (bots only) and Models (UDFs do not run on them): none stands between
+#: that user and a canvas. They are not lost to that user: each has its own page (AI Models,
 #: Preferences, the Home strip that asks for Disk Access on a refused
 #: folder), and answering the question the other way walks them.
 TRACKS = ("local", "workbench")
 TRACK_STAGES = {
-    "local": ("agent", "about", "git", "chrome", "fda", "models", "app"),
-    "workbench": ("agent", "about", "signin", "indexes", "canvas"),
+    "local": ("agent", "fda", "about", "git", "chrome", "models", "app"),
+    "workbench": ("agent", "fda", "about", "signin", "indexes", "canvas"),
 }
 
 #: Stage statuses. `n/a` = the machine has no such step; it is not counted.

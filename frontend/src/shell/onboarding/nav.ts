@@ -11,13 +11,16 @@ import { BEFORE_QUESTION, openStage, startConfirmed, trackOf, type Track } from 
 // machine" / "Fused Workbench") a newcomer could not answer; now the one step
 // every user has goes first, so a first run starts on something concrete,
 // and the question is a yes/no about the user ("Do you already use Fused
-// Workbench?"). Before it is answered the segments are the preselected
-// answer's (`local`) and nothing past the question is reachable
-// (`reachable`).
+// Workbench?"). Disk Access (`fda`, macOS) is asked of every user too, so it
+// sits between them (owner, 2026-12-02). Before the question is answered the
+// segments are the preselected answer's (`local`) and nothing past it is
+// reachable (`reachable`).
 //
-// `newsletter` (Updates) is the one step that is NOT a stage: optional, never
-// in the meter (progress.ts STAGE_IDS leaves it out). Before First app
-// because that step leaves the wizard.
+// `newsletter` (Updates) and `home` are the steps that are NOT stages:
+// optional, never in the meter (progress.ts STAGE_IDS leaves them out).
+// Before each track's last step because that step leaves the wizard. `home`
+// (both tracks) picks the Home layout, after the setup steps so the tiles it
+// shows mean something.
 //
 // `about` is the question on both tracks (the stage keeps the id it had as
 // the About step, so a stored record still reads). `tools` is Git and
@@ -29,18 +32,21 @@ import { BEFORE_QUESTION, openStage, startConfirmed, trackOf, type Track } from 
 export const TRACK_STEPS: Record<Track, readonly WizardStep[]> = {
   local: [
     { id: "agent", label: "Agent" },
+    { id: "fda", label: "Disk Access" },
     { id: "about", label: "About you" },
     { id: "tools", label: "Tools" },
-    { id: "fda", label: "Disk Access" },
     { id: "models", label: "Models" },
+    { id: "home", label: "Home" },
     { id: "newsletter", label: "Updates" },
     { id: "app", label: "First app" },
   ],
   workbench: [
     { id: "agent", label: "Agent" },
+    { id: "fda", label: "Disk Access" },
     { id: "about", label: "About you" },
     { id: "signin", label: "Sign in" },
     { id: "indexes", label: "S3 indexes" },
+    { id: "home", label: "Home" },
     { id: "canvas", label: "First canvas" },
   ],
 };
@@ -61,12 +67,13 @@ export function asStepId(v: string | null | undefined): StepId | null {
 // this order, filtered). It places a step a track or machine does not have.
 const STEP_ORDER: readonly StepId[] = [
   "agent",
+  "fda",
   "about",
   "signin",
   "indexes",
   "tools",
-  "fda",
   "models",
+  "home",
   "newsletter",
   "app",
   "canvas",
@@ -91,7 +98,7 @@ export function resolveStep(steps: readonly WizardStep[], id: StepId, track: Tra
 }
 
 /** Whether a step can be shown yet: the question and the steps before it
- *  always; anything past it only once it is answered (progress.ts
+ *  (Agent, Disk Access) always; anything past it only once it is answered (progress.ts
  *  startConfirmed) — those are a track's steps the user has not said yes to. */
 export function reachable(id: StepId, answered: boolean): boolean {
   return answered || id === "about" || (BEFORE_QUESTION as readonly string[]).includes(id);

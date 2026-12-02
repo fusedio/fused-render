@@ -30,7 +30,8 @@
 // change swaps only the column's body and its hints, so the progress
 // segments can fill rather than pop and the clip's window never blinks (a
 // remounted <video> paints empty for a frame). A step names its clip through
-// StepFrame `video`, published to the shell before paint.
+// StepFrame `video`, published to the shell before paint; a step with a
+// picture of its own instead (the Home step's layout preview) passes `panel`.
 //
 // MOTION (styles/onboarding.css has the rules): the body's blocks rise in on
 // a step change (StepFrame `data-ob-enter`), the panel's clips crossfade
@@ -47,6 +48,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   type MutableRefObject,
+  type ReactElement,
   type ReactNode,
 } from "react";
 import { ArrowLeft, Check, X } from "lucide-react";
@@ -73,6 +75,7 @@ export type StepId =
   | "tools"
   | "fda"
   | "models"
+  | "home"
   | "newsletter"
   | "app"
   | "signin"
@@ -95,7 +98,7 @@ export interface Wizard {
   stepCount: number;
   /** The track's steps on this machine, in order. */
   steps: readonly WizardStep[];
-  /** The question ("Do you already use Fused Workbench?", the second step)
+  /** The question ("Do you already use Fused Workbench?", the third step)
    *  has been answered for the track stored. Until then the steps past it
    *  are not reachable, and their segments are not links. Agent reads it to
    *  greet a first run. */
@@ -190,9 +193,12 @@ const WIZARD_PALETTE = {
   "--ring": "oklch(0.556 0 0)",
 } as CSSProperties;
 
-/** How a step's StepFrame tells the shell which clip the right panel shows
- *  (`null`: none, the solo frame). */
-const PanelContext = createContext<((video: VideoName | null) => void) | null>(null);
+/** What the right panel shows: a clip by name, or a step's own drawing. */
+type PanelShow = VideoName | ReactElement;
+
+/** How a step's StepFrame tells the shell what the right panel shows
+ *  (`null`: nothing, the solo frame). */
+const PanelContext = createContext<((show: PanelShow | null) => void) | null>(null);
 
 /** The wizard's root: the full-window dark surface, the context every step
  *  reads, and what stays put across steps — the column's box, the top bar
@@ -213,7 +219,7 @@ export function WizardShell({
   // before the step's first paint). `undefined` until a step has drawn — a
   // lazy step still loading on a direct load — and kept while the next one
   // loads, so the panel neither blinks nor guesses.
-  const [video, setVideo] = useState<VideoName | null | undefined>(undefined);
+  const [video, setVideo] = useState<PanelShow | null | undefined>(undefined);
   const solo = video === null;
   return (
     <WizardContext.Provider value={wizard}>
@@ -254,8 +260,8 @@ export function WizardShell({
  *  every split step (only the clip inside changes, by crossfade: StepVideo).
  *  ABSOLUTE over the right 59%, not a flex item: on a solo step it fades out
  *  (onboarding.css `data-off`) holding the last clip, and its fade must not
- *  move the column. */
-function RightPanel({ video }: { video: VideoName | null }) {
+ *  move the column. A step's own drawing (`panel`) takes the clip's place. */
+function RightPanel({ video }: { video: PanelShow | null }) {
   const held = useRef(video);
   if (video) held.current = video;
   return (
@@ -264,7 +270,7 @@ function RightPanel({ video }: { video: VideoName | null }) {
       data-off={video === null || undefined}
       className="ob-right absolute inset-y-0 right-0 flex w-[59%] min-w-0 items-center overflow-hidden py-12 pl-10 max-[860px]:hidden"
     >
-      {held.current && <StepVideo name={held.current} />}
+      {typeof held.current === "string" ? <StepVideo name={held.current} /> : held.current}
     </div>
   );
 }
@@ -411,6 +417,7 @@ export function StepFrame({
   title,
   lead,
   video,
+  panel,
   keys = KEYS.go,
   onEnter,
   onEscape,
@@ -421,8 +428,12 @@ export function StepFrame({
    *  line about itself goes here, never in its own <p> among the children
    *  (those are 20px apart), so every step's title-to-line gap is the same. */
   lead?: ReactNode;
-  /** The right half's clip. Omit for the solo (one centred column) frame. */
+  /** The right half's clip. Omit (and `panel`) for the solo (one centred
+   *  column) frame. */
   video?: VideoName | null;
+  /** The right half's own drawing instead of a clip (the Home step's
+   *  preview). Published whenever it changes, so keep it memoized. */
+  panel?: ReactElement;
   /** The footer's hints. Default `KEYS.go`. */
   keys?: readonly KeyHint[];
   /** Plain Enter (focus not in a field or on a button) and ⌘/Ctrl+Enter.
@@ -458,8 +469,8 @@ export function StepFrame({
   // cleanup: the next step's frame says its own in the same commit, and a
   // step still loading leaves the panel as it was.
   useLayoutEffect(() => {
-    setPanel?.(video ?? null);
-  }, [setPanel, video]);
+    setPanel?.(panel ?? video ?? null);
+  }, [setPanel, video, panel]);
   // THE ENTRANCE: the body's blocks rise in once, when this step mounts
   // (onboarding.css `[data-ob-enter]`). The attribute is dropped once the
   // last staggered block has landed, so a block that arrives later in the
@@ -499,7 +510,7 @@ export function StepFrame({
     target.focus({ preventScroll: true });
     focusedFor.current = stepId;
   });
-  const solo = !video;
+  const solo = !video && !panel;
   return (
     <>
       {/* Below the shell's TopBar, in the shell's column (WizardShell).

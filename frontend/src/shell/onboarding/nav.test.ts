@@ -61,25 +61,36 @@ describe("the URL follows the step", () => {
 });
 
 describe("the order", () => {
-  it("Agent first, the question second, on both tracks", () => {
+  it("Agent first, Disk Access second, the question third, on both tracks", () => {
     for (const track of ["local", "workbench"] as const) {
-      expect(TRACK_STEPS[track].slice(0, 2).map((s) => s.id)).toEqual(["agent", "about"]);
-      expect(TRACK_STAGES[track].slice(0, 2)).toEqual(["agent", "about"]);
+      expect(TRACK_STEPS[track].slice(0, 3).map((s) => s.id)).toEqual(["agent", "fda", "about"]);
+      expect(TRACK_STAGES[track].slice(0, 3)).toEqual(["agent", "fda", "about"]);
     }
-    expect(TRACK_STEPS.local.map((s) => s.id)).toEqual(["agent", "about", "tools", "fda", "models", "newsletter", "app"]);
-    expect(TRACK_STEPS.workbench.map((s) => s.id)).toEqual(["agent", "about", "signin", "indexes", "canvas"]);
-    expect(TRACK_STAGES.workbench).toEqual(["agent", "about", "signin", "indexes", "canvas"]);
+    expect(TRACK_STEPS.local.map((s) => s.id)).toEqual(["agent", "fda", "about", "tools", "models", "home", "newsletter", "app"]);
+    expect(TRACK_STEPS.workbench.map((s) => s.id)).toEqual(["agent", "fda", "about", "signin", "indexes", "home", "canvas"]);
+    expect(TRACK_STAGES.local).toEqual(["agent", "fda", "about", "git", "chrome", "models", "app"]);
+    expect(TRACK_STAGES.workbench).toEqual(["agent", "fda", "about", "signin", "indexes", "canvas"]);
   });
-  it("Workbench: Sign in → Continue lands on S3 indexes, and S3 indexes → Continue on First canvas", () => {
+  it("Workbench: Sign in → S3 indexes → Home → First canvas", () => {
     // Continue is the next step of the list shown (OnboardingWizard `next`).
     const steps = TRACK_STEPS.workbench;
     const after = (id: string) => steps[steps.findIndex((s) => s.id === id) + 1]?.id;
     expect(after("signin")).toBe("indexes");
-    expect(after("indexes")).toBe("canvas");
+    expect(after("indexes")).toBe("home");
+    expect(after("home")).toBe("canvas");
   });
-  it("only Agent and the question are reachable before the answer", () => {
+  it("Home is a step on both tracks but never a stage", () => {
+    for (const track of ["local", "workbench"] as const) {
+      expect(TRACK_STEPS[track].some((s) => s.id === "home")).toBe(true);
+      expect((TRACK_STAGES[track] as readonly string[]).includes("home")).toBe(false);
+    }
+    expect(asStepId("home")).toBe("home");
+  });
+  it("only Agent, Disk Access and the question are reachable before the answer", () => {
     expect(reachable("agent", false)).toBe(true);
+    expect(reachable("fda", false)).toBe(true);
     expect(reachable("about", false)).toBe(true);
+    expect(reachable("home", false)).toBe(false);
     expect(reachable("tools", false)).toBe(false);
     expect(reachable("signin", false)).toBe(false);
     expect(reachable("indexes", false)).toBe(false);
@@ -108,11 +119,19 @@ describe("openingStep", () => {
     expect(openingStep(state(null, {}), null)).toBe("agent");
     expect(openingStep(null, null)).toBe("agent");
   });
-  it("nothing answered and Agent done: the question", () => {
-    expect(openingStep(state(null, { agent: { status: "complete" } }), null)).toBe("about");
+  it("nothing answered and Agent done: Disk Access, then the question", () => {
+    expect(openingStep(state(null, { agent: { status: "complete" } }), null)).toBe("fda");
+    expect(openingStep(state(null, { agent: { status: "complete" }, fda: { status: "partial" } }), null)).toBe("fda");
+    expect(openingStep(state(null, { agent: { status: "complete" }, fda: { status: "complete" } }), null)).toBe("about");
+    // Off macOS the server says `n/a`: straight to the question.
+    expect(openingStep(state(null, { agent: { status: "complete" }, fda: { status: "n/a" } }), null)).toBe("about");
   });
-  it("nothing answered: a later ?step= opens on the question; ?step=agent is allowed", () => {
-    expect(openingStep(state(null, {}), "fda")).toBe("about");
+  it("a pick made but not confirmed reopens on the question, Disk Access done or not", () => {
+    expect(openingStep(state("local", { agent: { status: "complete" } }), null)).toBe("about");
+  });
+  it("nothing answered: a later ?step= opens on the question; ?step=agent and ?step=fda are allowed", () => {
+    expect(openingStep(state(null, {}), "tools")).toBe("about");
+    expect(openingStep(state(null, {}), "fda")).toBe("fda");
     expect(openingStep(state(null, {}), "agent")).toBe("agent");
     expect(openingStep(state(null, { agent: { status: "complete" } }), "agent")).toBe("agent");
   });
@@ -166,7 +185,8 @@ describe("startConfirmed / openStage / onboardingUrl / meterVisible", () => {
   });
   it("the meter's link agrees with the wizard", () => {
     expect(onboardingUrl(state(null, {}))).toBe("/onboarding?step=agent");
-    expect(onboardingUrl(state(null, { agent: { status: "complete" } }))).toBe("/onboarding?step=about");
+    expect(onboardingUrl(state(null, { agent: { status: "complete" } }))).toBe("/onboarding?step=fda");
+    expect(onboardingUrl(state(null, { agent: { status: "complete" }, fda: { status: "complete" } }))).toBe("/onboarding?step=about");
     const s = done("local");
     s.fda = { status: "pending" };
     expect(openStage(state("local", s))).toBe("fda");
@@ -192,13 +212,19 @@ describe("resolveStep", () => {
   it("tools on Workbench is Agent", () => {
     expect(workbench[resolveStep(workbench, "tools", "workbench")].id).toBe("agent");
   });
+  it("Disk Access is on both tracks; a machine without it lands on the question", () => {
+    expect(workbench[resolveStep(workbench, "fda", "workbench")].id).toBe("fda");
+    const noFda = local.filter((s) => s.id !== "fda");
+    expect(noFda[resolveStep(noFda, "fda", "local")].id).toBe("about");
+  });
   it("a step of the other track moves FORWARD, never to the first step", () => {
-    expect(workbench[resolveStep(workbench, "fda", "workbench")].id).toBe("canvas");
+    expect(workbench[resolveStep(workbench, "models", "workbench")].id).toBe("home");
+    expect(workbench[resolveStep(workbench, "newsletter", "workbench")].id).toBe("canvas");
     expect(local[resolveStep(local, "signin", "local")].id).toBe("tools");
     expect(local[resolveStep(local, "indexes", "local")].id).toBe("tools");
   });
   it("a step leaving mid-visit lands on the next one", () => {
     const noModels = local.filter((s) => s.id !== "models");
-    expect(noModels[resolveStep(noModels, "models", "local")].id).toBe("newsletter");
+    expect(noModels[resolveStep(noModels, "models", "local")].id).toBe("home");
   });
 });

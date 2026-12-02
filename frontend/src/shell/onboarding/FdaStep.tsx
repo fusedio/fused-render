@@ -1,4 +1,4 @@
-// Full Disk Access (macOS), local track.
+// Full Disk Access (macOS), both tracks, before the question.
 //
 // This deliberately REVERSES FdaStrip's "not at launch" rule (FdaStrip.tsx):
 // the strip waits for a refused read because an unprompted whole-disk ask is

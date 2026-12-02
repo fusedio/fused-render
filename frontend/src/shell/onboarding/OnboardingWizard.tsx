@@ -19,26 +19,26 @@
 // the question is left forward (`track`, progress.ts) and is only ever the
 // user's click — nothing about the machine is read to guess it.
 //
-// THE ORDER (owner, 2026-12-02): Agent first, the question second, then the
-// track's own steps. The question used to come first, in product terms ("On
-// this machine" / "Fused Workbench") a first-time user could not answer; now
-// a newcomer starts on the one concrete step every user has, and the
-// question is a yes/no about them.
+// THE ORDER (owner, 2026-12-02): Agent first, Disk Access second, the
+// question third, then the track's own steps. The question used to come
+// first, in product terms ("On this machine" / "Fused Workbench") a
+// first-time user could not answer; now a newcomer starts on the steps every
+// user has, and the question is a yes/no about them.
 //
-//   LOCAL:      Agent · Question · Tools (Git + Chrome, when this machine
-//               has either) · Disk Access (macOS) · Models (when any is
-//               offered) · Updates · First app
-//   WORKBENCH:  Agent · Question · Sign in (Fused hosted / On-prem) · S3
-//               indexes (which to download here) · First canvas (clone +
-//               open)
+//   LOCAL:      Agent · Disk Access (macOS) · Question · Tools (Git +
+//               Chrome, when this machine has either) · Models (when any is
+//               offered) · Home · Updates · First app
+//   WORKBENCH:  Agent · Disk Access (macOS) · Question · Sign in (Fused
+//               hosted / On-prem) · S3 indexes (which to download here) ·
+//               Home · First canvas (clone + open)
 //
-// Until the question is answered only Agent and the question can be shown
-// (nav.ts `reachable`); the segments are the preselected answer's and follow
-// the selection.
+// Until the question is answered only Agent, Disk Access and the question
+// can be shown (nav.ts `reachable`); the segments are the preselected
+// answer's and follow the selection.
 //
 // Agent is a step of its own on both tracks: Claude Code is no longer the
 // one agent, so which one this app drives is asked, not assumed. The
-// Workbench track has no Tools, Disk Access, Models or Updates (progress.ts
+// Workbench track has no Tools, Models or Updates (progress.ts
 // TRACK_STAGES says why each is left out); its "complete" is a canvas opened.
 // Which local steps this MACHINE has comes from facts the server observes
 // on every read (the `git` and `chrome` stages) and the model catalog — no
@@ -105,6 +105,8 @@ import {
 import { AgentStep } from "./AgentStep";
 import { FdaStep } from "./FdaStep";
 import { FirstAppStep } from "./FirstAppStep";
+import { HomeStep } from "./HomeStep";
+import { readHome, settleHomeForAnswer } from "./homePick";
 import { forgetModelsStep, ModelsStep, useModelPicks } from "./ModelsStep";
 import { NewsletterStep } from "./NewsletterStep";
 import { StartStep } from "./StartStep";
@@ -256,6 +258,8 @@ export function OnboardingWizard({ config }: { config: Config }) {
       (s) => setProgress(s, token),
       () => undefined,
     );
+    // The saved Home, read ahead so the Home step draws its rows at once.
+    readHome().catch(() => undefined);
   }, []);
   // The catalog, once, for the whole wizard: the Models step's own contents AND
   // whether it exists at all come from it (a machine no local engine serves has
@@ -347,10 +351,18 @@ export function OnboardingWizard({ config }: { config: Config }) {
   // S3 indexes step can ask (remote_buckets.py, the hold). Settled either
   // way: a track write that fails or times out (chooseTrack's own deadline)
   // still turns the switch on, as before.
+  //
+  // The answer also settles an untouched HOME (homePick.ts `homeForAnswer`):
+  // Yes makes the default Home the Workbench one, so a user who skips the
+  // Home step still lands on canvases; No after a Yes takes it back while
+  // nobody has touched it. Same moment as the switch, failures silent.
   const leaveQuestion = () => {
     const track = pick;
+    const about = getProgress()?.stages?.about;
+    const prev = about?.status === "complete" && (about.meta?.track === "local" || about.meta?.track === "workbench") ? about.meta.track : null;
     const stored = chooseTrack(track).catch(() => undefined);
     reportStage("about", "complete", { track, chosen_at: Date.now() / 1000 }, true);
+    void stored.then(() => settleHomeForAnswer(track, prev).catch(() => undefined));
     if (track === "workbench") {
       void stored.then(() =>
         putCanvasesEnabled(true).then(
@@ -611,6 +623,7 @@ export function OnboardingWizard({ config }: { config: Config }) {
       {step.id === "tools" && <ToolsStep stages={stages} showGit={showGit} />}
       {step.id === "fda" && <FdaStep config={config} />}
       {step.id === "models" && <ModelsStep picks={picks} />}
+      {step.id === "home" && <HomeStep />}
       {step.id === "newsletter" && <NewsletterStep />}
       {step.id === "app" && <FirstAppStep onComplete={() => markComplete("composer")} />}
     </WizardShell>

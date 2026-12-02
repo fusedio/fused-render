@@ -1,4 +1,4 @@
-// Step 2 — the question, after Agent. Someone who installed this to build
+// Step 3 — the question, after Agent and Disk Access. Someone who installed this to build
 // apps with AI on their own computer, and someone who came to edit their
 // Fused Workbench canvases, need different steps, so this screen asks which,
 // and the answer is the wizard's TRACK (progress.ts TRACK_STAGES). The stage
@@ -7,8 +7,8 @@
 // A YES/NO ABOUT THE USER (owner, 2026-12-02): "Do you already use Fused
 // Workbench?". It used to ask "How will you use …?" with "On this machine" /
 // "Fused Workbench", product terms a first-time user cannot answer; whether
-// they already use Workbench is something they know. It sits behind Agent so
-// a newcomer starts on something concrete.
+// they already use Workbench is something they know. It sits behind Agent
+// (and Disk Access) so a newcomer starts on something concrete.
 //
 // Two rows and Continue ("Quiet + Split"): the pitch is the clip on the
 // right, not paragraphs on the left. The clip follows the selection — the

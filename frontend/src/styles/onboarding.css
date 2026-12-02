@@ -102,6 +102,199 @@
   opacity: 1;
 }
 
+/* ---- The Home step's preview (HomeSketch.tsx) -----------------------------
+   Every row's layout is a layer in one grid cell, top edges together, the
+   selected one shown; the cell is as tall as the tallest, so a new pick
+   crossfades without moving the box. It fades in when the panel switches
+   to it from a clip. Sizes are `cqw` of the miniature Home, so it scales
+   with the panel as one picture. Unit rows are ~0.4 of a unit column, the
+   real Home's proportion. */
+.onboarding .ob-home-stage {
+  display: grid;
+  animation: ob-fade 350ms ease-out backwards;
+}
+
+.onboarding .ob-home-layer {
+  grid-area: 1 / 1;
+  align-self: start;
+  min-width: 0;
+  opacity: 0;
+  transition: opacity 350ms ease;
+}
+
+.onboarding .ob-home-layer[data-shown] {
+  opacity: 1;
+}
+
+.onboarding .ob-home {
+  container-type: inline-size;
+  padding: 4.5%;
+  border-radius: 16px;
+  background: var(--ob-window);
+  box-shadow:
+    0 24px 70px rgba(var(--ob-shadow-rgb), 0.6),
+    0 0 0 1px var(--ob-window-line);
+}
+
+.onboarding .ob-home-grid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-auto-rows: 4.4cqw;
+  gap: 1.8cqw;
+}
+
+/* A saved Home taller than the tallest preset (HomeSketch MAX_ROWS: 13 rows
+   of 4.4cqw, 12 gaps of 1.8cqw) stops there and fades out. The mask reads
+   alpha only, so any opaque colour will do. */
+.onboarding .ob-home-grid[data-clipped] {
+  max-height: 78.8cqw;
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, var(--ob-fg) 75%, transparent);
+}
+
+.onboarding .ob-home-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 1.3cqw;
+  min-width: 0;
+  overflow: hidden;
+  padding: 1.6cqw 2cqw;
+  border-radius: 1.6cqw;
+  background: var(--ob-tile);
+  box-shadow: inset 0 0 0 1px var(--ob-line);
+}
+
+.onboarding .ob-home-tile > b {
+  overflow: hidden;
+  font-size: 2.3cqw;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--ob-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.onboarding .ob-home-tile[data-src="search"] {
+  flex-direction: row;
+  align-items: center;
+  padding: 0 2.6cqw;
+  border-radius: 99px;
+}
+
+.onboarding .ob-home-tile[data-src="search"] > b {
+  font-weight: 400;
+  color: var(--ob-faint);
+}
+
+/* The build box: lime-edged, its headline over a composer with a send dot. */
+.onboarding .ob-home-tile[data-src="build"] {
+  align-items: center;
+  justify-content: center;
+  gap: 2cqw;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, var(--ob-line));
+}
+
+.onboarding .ob-home-tile[data-src="build"] > b {
+  font-size: 2.9cqw;
+  color: var(--ob-fg);
+}
+
+.onboarding .ob-home-send {
+  position: relative;
+  flex: none;
+  width: min(72%, 62cqw);
+  height: 6.4cqw;
+  border-radius: 1.4cqw;
+  background: var(--ob-window);
+  box-shadow: inset 0 0 0 1px var(--ob-line);
+}
+
+.onboarding .ob-home-send::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 1.2cqw;
+  width: 3.6cqw;
+  height: 3.6cqw;
+  border-radius: 50%;
+  background: var(--accent);
+  transform: translateY(-50%);
+}
+
+.onboarding .ob-home-bar {
+  flex: none;
+  height: 1.4cqw;
+  border-radius: 99px;
+  background: var(--ob-line);
+}
+
+.onboarding .ob-home-icons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.6cqw;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.onboarding .ob-home-icons > i {
+  width: 5.2cqw;
+  height: 5.2cqw;
+  border-radius: 1.4cqw;
+  background: var(--ob-line);
+}
+
+.onboarding .ob-home-cols {
+  display: flex;
+  flex: 1;
+  gap: 1.4cqw;
+  min-height: 0;
+}
+
+.onboarding .ob-home-cols > i {
+  flex: 1;
+  border-radius: 1cqw;
+  background: color-mix(in srgb, var(--ob-line) 60%, transparent);
+}
+
+.onboarding .ob-home-num {
+  flex: none;
+  width: 6cqw;
+  height: 4.4cqw;
+  border-radius: 0.8cqw;
+  background: var(--ob-line);
+}
+
+/* A row's thumbnail: one fixed box, the layout fitted into it. */
+.onboarding .ob-home-thumb {
+  display: block;
+  flex: none;
+  width: 52px;
+  height: 36px;
+}
+
+.onboarding .ob-home-thumb-frame {
+  fill: var(--ob-window);
+  stroke: var(--ob-line);
+  stroke-width: 1;
+}
+
+.onboarding .ob-home-thumb rect[data-src] {
+  fill: var(--ob-faint);
+  transition: fill 140ms ease-out;
+}
+
+.onboarding .ob-home-thumb rect[data-src="build"] {
+  fill: color-mix(in srgb, var(--accent) 35%, var(--ob-faint));
+}
+
+.onboarding .ob-home-thumb[data-on] rect[data-src] {
+  fill: color-mix(in srgb, var(--ob-muted) 75%, var(--ob-faint));
+}
+
+.onboarding .ob-home-thumb[data-on] rect[data-src="build"] {
+  fill: color-mix(in srgb, var(--accent) 70%, var(--ob-faint));
+}
+
 /* ---- Motion ---------------------------------------------------------------
    Quiet and quick, no bounce: opacity and transform only (colours on hover),
    never anything that moves the layout, and none of it under reduced motion

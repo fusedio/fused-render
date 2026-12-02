@@ -33,15 +33,17 @@
 //            indexed for the account)
 //   canvas   no canvas cloned       —                            a canvas clone on disk
 //
-// TRACKS. The wizard's second screen asks "Do you already use Fused
-// Workbench?" (stage `about`), after the one step every user has (`agent`),
+// TRACKS. The wizard's third screen asks "Do you already use Fused
+// Workbench?" (stage `about`), after the steps every user has (`agent`,
+// `fda`),
 // and the answer (`track`, stored server-side) picks which of these stages
 // exist for this user: TRACK_STAGES. Everything that reads "how far has
 // setup got" — the meter and the first step still to do — counts the
 // track's stages only, so a Workbench user is never held at 60% over model
 // downloads they were not asked for. Until the question is answered
 // (`startConfirmed`) the meter is not shown and every link opens the wizard
-// on Agent or the question, whichever is first still to do (`openStage`).
+// on Agent, Disk Access or the question, whichever is first still to do
+// (`openStage`).
 //
 // plus `n/a` for a stage this machine does not have (Disk Access and Git off
 // macOS, Models when no engine can serve anything, Chrome on Windows, where
@@ -99,16 +101,17 @@ export type Track = OnboardingTrack;
 
 /** Each track's stages, in wizard order (server TRACK_STAGES — the reasons
  *  for what Workbench leaves out are there). `agent` first: it is the one
- *  step every user has, so a newcomer starts on something concrete. `about`
- *  is the question, second; then the track's own steps. */
+ *  step every user has, so a newcomer starts on something concrete. Then
+ *  `fda` (owner, 2026-12-02: Disk Access is asked of every user, before the
+ *  question), `about`, the question, and the track's own steps. */
 export const TRACK_STAGES: Record<Track, readonly StageId[]> = {
-  local: ["agent", "about", "git", "chrome", "fda", "models", "app"],
-  workbench: ["agent", "about", "signin", "indexes", "canvas"],
+  local: ["agent", "fda", "about", "git", "chrome", "models", "app"],
+  workbench: ["agent", "fda", "about", "signin", "indexes", "canvas"],
 };
 
-/** The steps before the question: all a user can reach until it is
- *  answered (nav.ts `openingStep`, OnboardingWizard `goTo`). */
-export const BEFORE_QUESTION: readonly StageId[] = ["agent"];
+/** The steps before the question, in order: all a user can reach until it
+ *  is answered (nav.ts `openingStep`, OnboardingWizard `goTo`). */
+export const BEFORE_QUESTION: readonly StageId[] = ["agent", "fda"];
 
 /** The track a state is on, or null while no answer has been picked. A
  *  server from before the tracks sends no field at all: that wizard was the
@@ -435,14 +438,17 @@ export function startConfirmed(state: OnboardingState | null | undefined): boole
 
 /** The first stage still to do, in wizard order, counting the question's
  *  confirmation (`startConfirmed`). Unanswered: the steps before the question
- *  that are not complete (Agent), then the question — except that a pick
+ *  still to do (Agent, then Disk Access unless `n/a`), then the question — except that a pick
  *  already made (a row clicked, not confirmed) reopens on the question
  *  itself, where the user left off. Answered: `firstOpenStage`. Null =
  *  nothing left. */
 export function openStage(state: OnboardingState | null | undefined): StageId | null {
   if (!startConfirmed(state)) {
     if (trackOf(state)) return "about";
-    const before = BEFORE_QUESTION.find((id) => stageStatus(state?.stages, id) !== "complete");
+    const before = BEFORE_QUESTION.find((id) => {
+      const s = stageStatus(state?.stages, id);
+      return s !== "complete" && s !== "n/a";
+    });
     return before ?? "about";
   }
   return firstOpenStage(state?.stages, trackOf(state));
