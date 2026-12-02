@@ -13,12 +13,18 @@ import { EmptyLine, ErrorLine, ItemIcons, ItemList, ListSkeleton, type WidgetIte
 export const CANVASES_SEE_ALL = "/canvases";
 
 /** The canvas's mark: its preview image when it has one; otherwise, in the
- *  icons grid, a tinted initials tile (hue hashed from the id, as the
- *  Marketplace does) so a grid of canvases is not a grid of one glyph. A list
- *  row keeps the glyph — the name sits right beside it. */
+ *  icons grid, an initials tile (hue hashed from the id, as the Marketplace
+ *  does) so a grid of canvases is not a grid of one glyph. Drawn SOFT — a pale
+ *  wash with letters in the hue (home.css `.hw-canvas-tile`), not AppIcon's
+ *  gradient, so a canvas never reads as an app beside the Community widget.
+ *  A list row keeps the glyph — the name sits right beside it. */
 function canvasIcon(c: CanvasEntry, tiles: boolean) {
   if (c.preview_url) return <img src={c.preview_url} alt="" className="hw-canvas-thumb" />;
-  return tiles ? <AppIcon name={c.name} seed={c.id ?? c.name} size={48} /> : <CanvasGlyph size={18} />;
+  return tiles ? (
+    <AppIcon name={c.name} seed={c.id ?? c.name} size={48} className="hw-canvas-tile" />
+  ) : (
+    <CanvasGlyph size={18} />
+  );
 }
 
 export function canvasItem(env: WorkbenchEnv, c: CanvasEntry, tiles = false): WidgetItem {
