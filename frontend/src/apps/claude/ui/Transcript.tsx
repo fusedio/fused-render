@@ -61,6 +61,7 @@ import {
   getChatSeen,
   isNews,
   newRuleIndex,
+  shownRuleIndex,
   newsBefore,
   newsIndex,
   seenMarkOf,
@@ -910,8 +911,8 @@ export const Transcript = memo(function Transcript({
     ur.base = first >= 0 ? newsBefore(state.turns, first) : newsBefore(state.turns);
   }
   const newAt = ur.mark ? firstNewIndex(state.turns, ur.mark) : -1;
-  // The rule itself sits above the message of yours that reply answers.
-  const ruleAt = newRuleIndex(state.turns, newAt);
+  // The rule itself sits above the message of yours that reply answers, and not at all when nothing sits above it.
+  const ruleAt = shownRuleIndex(state.turns, newRuleIndex(state.turns, newAt));
   // THE "WORKED FOR" LABEL, per exchange host. Recomputed only when the turns
   // change; the strings it hands the plan are stable, so a settled row's memo holds.
   const worked = useMemo(
