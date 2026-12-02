@@ -544,15 +544,6 @@ def rail_extras_enabled() -> bool:
     return read_prefs().get("rail_extras_enabled") is True
 
 
-def rail_attach_enabled() -> bool:
-    """Whether the open task's rail ring joins its window (owner, 2026-11-30:
-    "Attached rail windows"): the ring fills with the chat's background and
-    the window sits flush against the rail. Default off. Same idiom as
-    `rail_extras_enabled`: only a stored `true` is on.
-    """
-    return read_prefs().get("rail_attach_enabled") is True
-
-
 def left_rail_peek_enabled() -> bool:
     """Whether the collapsed LEFT sidebar's icons preview their page in a
     hover card (owner, 2026-11-27: "Left sidebar preview"): Home, Search, AI
@@ -1321,9 +1312,6 @@ def _prefs_response() -> dict:
         # The rail's extras — mode doors, free pins
         # (`rail_extras_enabled`; off by default).
         "rail_extras": {"enabled": rail_extras_enabled()},
-        # The open task's ring joins its window
-        # (`rail_attach_enabled`; off by default).
-        "rail_attach": {"enabled": rail_attach_enabled()},
         # The collapsed left sidebar's hover previews
         # (`left_rail_peek_enabled`; off by default).
         "left_rail_peek": {"enabled": left_rail_peek_enabled()},
@@ -1707,13 +1695,6 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                 return JSONResponse({"error": "'rail_extras_enabled' must be a boolean"},
                                     status_code=400)
             prefs["rail_extras_enabled"] = value
-            changed = True
-        if "rail_attach_enabled" in body:
-            value = body.get("rail_attach_enabled")
-            if not isinstance(value, bool):
-                return JSONResponse({"error": "'rail_attach_enabled' must be a boolean"},
-                                    status_code=400)
-            prefs["rail_attach_enabled"] = value
             changed = True
         if "left_rail_peek_enabled" in body:
             value = body.get("left_rail_peek_enabled")
@@ -2099,7 +2080,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'project_queue_enabled', "
                           "'chat_recap_enabled', 'breakout_enabled', 'experts_enabled', "
                           "'canvas_shot_slow_fallback_enabled', "
-                          "'rail_extras_enabled', 'rail_attach_enabled', 'left_rail_peek_enabled', "
+                          "'rail_extras_enabled', 'left_rail_peek_enabled', "
                           "'workspace_tabs_enabled', 'rail_section_cap_enabled', "
                           "'task_summary_titles_enabled', "
                           "'claude_strict_mcp_enabled', 'claude_default_permission', "

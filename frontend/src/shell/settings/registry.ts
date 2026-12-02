@@ -485,16 +485,6 @@ const ENTRIES = [
     description: "Two rail additions: a file's other views (Code, Reader and so on) show as icons above Git, hover to preview, click to keep open; a pinned rail window keeps its exact place and size while other chats open in a second window, up to four at once.",
     keywords: "rail extras mode view preview code reader door icon file git pin pinned window float move four windows",
   },
-  // ATTACHED RAIL WINDOWS (shell/claude-rail/rail-attach-flag; owner,
-  // 2026-11-30): beside Rail extras.
-  {
-    id: "rail-attach",
-    group: "features",
-    section: "Other",
-    label: "Attached rail windows",
-    description: "The open task's rail ring joins its window: the ring fills with the chat's background and the window sits flush against the rail.",
-    keywords: "rail attach attached window ring flush chat background join",
-  },
   // SIDEBAR PREVIEWS (shell/left-rail; owner, 2026-11-27): the collapsed
   // left sidebar's icons get the Claude rail's hover card. A switch of its
   // own, beside Rail extras. TURNED OFF AND HIDDEN (owner, 2026-11-30): the
