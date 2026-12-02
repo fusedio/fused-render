@@ -4541,6 +4541,9 @@ _ANN_OFFSCREEN = re.compile(r"^_no badge on the overview: .+_$", re.DOTALL)
 # The canvas node held selected when a note was made (SPEC §56 WS-55,
 # `protocol/wire.ts ANN_SELECTED_NODE_PREFIX`): a machine line, not the user's.
 _ANN_SELECTED = re.compile(r"^_selected node when this was made: .+_$")
+# …and the node UNDER the note's click when the canvas could tell (D1571,
+# `protocol/wire.ts annOnNodeLine`): `_on node: x_`, `_on folder: x_`.
+_ANN_ON_NODE = re.compile(r"^_on [A-Za-z][\w-]*: .+_$")
 
 # The same block as it was written BEFORE that tag existed: a prose preamble and
 # a fenced json payload, recognised at position ZERO because it has no tag —
@@ -4563,7 +4566,7 @@ def _ann_notes_md(block: str) -> str:
             continue            # the preamble paragraph, or something we did not write
         said = [ln for ln in lines[1:]
                 if ln != _ANN_NO_WORDS and not _ANN_OFFSCREEN.match(ln)
-                and not _ANN_SELECTED.match(ln)]
+                and not _ANN_SELECTED.match(ln) and not _ANN_ON_NODE.match(ln)]
         if said:
             notes.append(" ".join(said))
     return " · ".join(notes)

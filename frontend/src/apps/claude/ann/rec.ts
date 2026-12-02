@@ -145,6 +145,11 @@ export interface RecorderDeps {
   /** `alert("Cannot record — " + …)` (T:7893). */
   alert?(message: string): void;
   warn?(message: string, detail?: unknown): void;
+  /** The transcription came back with NO words at all — not a word, not a
+   *  segment with text (a muted or unpermitted microphone records digital
+   *  silence). The clicks stay pending as ever; this only lets the chat say
+   *  so. Not called for a transcription that threw, nor for a dropped settle. */
+  heardNothing?(): void;
 }
 
 /** The clock tick. 250 ms, not 1000: the seconds digit has to turn ON the
@@ -156,6 +161,21 @@ export const REC_TICK_MS = 250;
  *  file, or a stop that landed on the start's own beat. SILENCE is not this
  *  case: silence reaches the transcriber and comes back wordless (T:8199-8203). */
 export const REC_MIN_SECONDS = 0.4;
+
+/** What the chat says when a walkthrough's recording held no words at all
+ *  (`RecorderDeps.heardNothing`). */
+export const REC_HEARD_NOTHING = "No speech was heard in that recording";
+/** …and what to do about it, the card's second line. */
+export const REC_HEARD_NOTHING_HINT = "Check that the microphone is on and allowed.";
+
+/** A transcript that carries no words anywhere: no timed word and no
+ *  segment with text. */
+export function heardNoWords(transcript: Pick<Transcript, "words" | "segments">): boolean {
+  return (
+    !(transcript.words || []).length &&
+    !(transcript.segments || []).some((s) => !!(s.text || "").trim())
+  );
+}
 
 /** m:ss, no library (`annRecClock`, T:7790). Not mm:ss — a walkthrough is
  *  minutes at most, and a leading zero on the minutes reads as a duration
@@ -741,6 +761,7 @@ export function createRecorder(deps: RecorderDeps): Recorder {
         return !!(c && c.spoken && !c.sent);
       });
       if (spoke || intro) deps.deliver(intro, spoke);
+      else if (heardNoWords(transcript)) deps.heardNothing?.();
     } catch (err) {
       warn("spoken annotation transcription failed:", errText(err));
     } finally {

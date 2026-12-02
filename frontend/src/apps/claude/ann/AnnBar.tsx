@@ -16,6 +16,7 @@ import { useEffect, useRef } from "react";
 
 import {
   ANN_BAR,
+  ANN_BAR_PUSH,
   ANN_BAR_TOKENS,
   ANN_DONE_CHORD,
   ANN_TOKEN_ROOT,
@@ -294,7 +295,7 @@ export function createBarPush(owner?: object): (doc: Document | null) => void {
     pushed = doc;
     if (doc) {
       if (owner) (doc as Pushed).__fusedAnnPushBy = owner;
-      doc.documentElement.style.setProperty("margin-top", "43px", "important");
+      doc.documentElement.style.setProperty("margin-top", ANN_BAR_PUSH, "important");
     }
   };
 }

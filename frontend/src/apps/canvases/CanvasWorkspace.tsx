@@ -187,6 +187,15 @@
 // this way: after a snapshot lands the server re-reads disk as what the
 // frame holds, so the diff is empty.
 //
+// The node under a point (D1571): a note made on the annotation overlay over
+// this frame asks which node its spot fell on, x/y in the frame's CSS px —
+//   parent → { type: "fused-embed-node-at", req, x, y }
+//   iframe → { type: "fused-embed-node-at-done", req, node }   node is
+//            { name, kind, folder? } (kind "udf" for a UDF node) or null
+// — only of a workbench whose hello said `nodeAt: true`, re-read on every
+// hello. The annotating chat asks this page, same origin
+// (`fused-canvas-node-at` → `-done`, apps/claude ann/node-at.ts).
+//
 // Focus. The canvas gates pan/zoom on its window being focused (a background
 // browser window must not half-react), and a framed document's own
 // `hasFocus()` is false until something INSIDE the frame takes focus — so the
@@ -298,6 +307,8 @@ import { BACKGROUND_TAB_SENTENCE, useCanvasPageShotResponder } from "./canvas-pa
 import { agentNativeAllowedHere, nativeShotRefusal, screenRecordingNeeded, slowRoadAllowedHere } from "./canvas-shot-permission";
 import type { ScreenshotSource } from "@platform/lib/screen-permission";
 import { watchTopOrigin } from "@apps/claude/shots";
+import { answerNodeAtAsks, type CanvasNodeAt } from "@apps/claude/ann/node-at";
+import { createEmbedNodeAt, type EmbedNodeAt } from "./canvas-node-at";
 import { captureSources } from "@platform/lib/capture-audio";
 import { bundleName } from "@platform/lib/flavor";
 import { breakoutOpener } from "@platform/lib/breakouts";
@@ -936,6 +947,21 @@ export default function CanvasWorkspace({
       win.postMessage({ type: "fused-embed-capture", req, what: "rects", udfName }, origin);
     });
   }, []);
+  // THE NODE UNDER A POINT (SPEC §56 WS-55, D1571), for a note made on the
+  // annotation overlay over this frame: x, y in the frame's own CSS px. Only
+  // asked of a workbench whose hello says `nodeAt: true` (an older build never
+  // answers), never from a hidden tab, null after NODE_AT_WAIT_MS
+  // (canvas-node-at.ts). Several may be out at once, each matched by `req`.
+  const nodeAtRef = useRef<EmbedNodeAt | null>(null);
+  if (!nodeAtRef.current) nodeAtRef.current = createEmbedNodeAt();
+  const requestNodeAt = useCallback((x: number, y: number): Promise<CanvasNodeAt | null> => {
+    const frame = frameRef.current;
+    const win = frameUpRef.current ? (frame?.contentWindow ?? null) : null;
+    return nodeAtRef.current!.ask(win, baseOriginRef.current, x, y, isTabHidden());
+  }, []);
+  // …and the annotating chat's ask for it, same origin, answered to the
+  // window that asked (the workspace host's panel chat, `ann/node-at`).
+  useEffect(() => answerNodeAtAsks(window, requestNodeAt), [requestNodeAt]);
   // WHAT THE SCRIM SAYS, for as long as a request is out (canvas-shot-scrim.ts):
   // set before the frame wait, cleared with the answer — the timer's, the
   // frame's or the page's own on unmount — so the workbench is never left
@@ -2692,6 +2718,12 @@ export default function CanvasWorkspace({
           });
         }
       }
+      if (type === "fused-embed-node-at-done") {
+        // From THE workbench frame only, for a req still out.
+        if (event.source !== frameRef.current?.contentWindow) return;
+        nodeAtRef.current?.answer(event.data);
+        return;
+      }
       if (type === "fused-embed-hello") {
         // From THE workbench frame only: a same-origin window's hello must
         // not mark the frame up, nor say what it can capture.
@@ -2703,6 +2735,8 @@ export default function CanvasWorkspace({
         // a build from before the question existed.
         const abilities = (event.data as { capture?: unknown }).capture;
         rectsSilentRef.current = !(Array.isArray(abilities) && abilities.includes("rects"));
+        // …and whether it answers "which node is at this point" (D1571).
+        nodeAtRef.current?.hello(event.data);
         const waiters = frameUpWaitersRef.current;
         frameUpWaitersRef.current = [];
         for (const wake of waiters) wake();

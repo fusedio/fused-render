@@ -78,6 +78,8 @@ import {
   pathOf,
   recClockText,
   RecControls,
+  REC_HEARD_NOTHING,
+  REC_HEARD_NOTHING_HINT,
   transcribe,
   ANN_MODE_PARAM,
   useAnnotations,
@@ -2504,6 +2506,14 @@ function ChatBody(props: ChatBodyProps) {
           setStranded({ text: intro, seq: strandSeq.current });
         }
       },
+      // A RECORDING THAT HELD NO WORDS AT ALL (a muted or unpermitted mic
+      // records silence): said in the app's notification card rather than
+      // leaving the mode to simply end. NOT the chat's "this did not go" row:
+      // a new chat's landing draws no transcript, so that row was said to
+      // nobody there (browser run, 2026-12-03), and it would sit in the
+      // transcript of a chat nothing was sent to.
+      heardNothing: () =>
+        notify({ title: REC_HEARD_NOTHING, detail: REC_HEARD_NOTHING_HINT, tone: "error" }),
     }),
   );
   const recSnap = useSyncExternalStore(recorder.subscribe, recorder.snapshot, recorder.snapshot);
@@ -3699,7 +3709,7 @@ function ChatBody(props: ChatBodyProps) {
   }> => {
     const a = annRef.current;
     if (!a) return { block: null, notes: [], pictures: [] };
-    const { notes, overview, page, others } = await a.overviewForSend();
+    const { notes, overview, page, others, viewSig } = await a.overviewForSend();
     if (!notes.length) return { block: null, notes: [], pictures: [] };
     const pictures: Attachment[] = [];
     // A PICTURE OF A PAGE BESIDE THE CHAT SAYS WHICH PAGE (SPEC §56 WS-55/52):
@@ -3707,7 +3717,14 @@ function ChatBody(props: ChatBodyProps) {
     // overview and each of its crops to the page they show.
     const upload = async (
       capture: CaptureResult,
-      of: { key: string; label: string | null; path: string | null; kind?: string | null; mode?: string | null } | null,
+      of: {
+        key: string;
+        label: string | null;
+        path: string | null;
+        kind?: string | null;
+        mode?: string | null;
+        viewSig?: string | null;
+      } | null,
     ): Promise<void> => {
       // A failed upload is a chip that says so, not a lost message: the same
       // degradation the capture itself already has (`attachOverview`). The
@@ -3721,6 +3738,9 @@ function ChatBody(props: ChatBodyProps) {
         if (shot) {
           shot.page = of.key;
           shot.name = "overview of " + where;
+          // Which view it shows: a camera screenshot of the same view rides
+          // no more (`useAttachments` `take`, D1572).
+          if (of.viewSig) shot.viewSig = of.viewSig;
         }
         for (const c of crops) {
           c.page = of.key;
@@ -3733,12 +3753,14 @@ function ChatBody(props: ChatBodyProps) {
     if (overview) {
       await upload(
         overview.capture,
-        page ? { key: page.key, label: page.label, path: page.path, kind: page.kind, mode: page.mode ?? null } : null,
+        page
+          ? { key: page.key, label: page.label, path: page.path, kind: page.kind, mode: page.mode ?? null, viewSig: viewSig ?? null }
+          : null,
       );
     }
     // The pages that were NOT on screen, each from the picture kept of it.
     for (const o of others ?? []) {
-      await upload(o.capture, { key: o.page, label: o.label, path: o.path, kind: o.kind, mode: o.mode });
+      await upload(o.capture, { key: o.page, label: o.label, path: o.path, kind: o.kind, mode: o.mode, viewSig: o.viewSig });
     }
     return {
       block: formatAnnotations(notes as AnnotationWire[], pane.noun),

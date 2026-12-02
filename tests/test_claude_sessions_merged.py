@@ -324,6 +324,27 @@ def test_the_selected_node_line_is_not_a_note(agent):
     assert agent._ann_notes(CANVAS_ANNOTATIONS) == "this join is slow"
 
 
+# …and the node UNDER the click when the canvas could tell (D1571): another
+# italic machine line, for a UDF and for another kind with its folder.
+CANVAS_ON_NODE_ANNOTATIONS = (
+    "<annotations>\nThe user annotated 2 things on the canvas “sales”, which "
+    "was open in the window beside this chat.\n\n"
+    "**A** — point (3, 4) — no element under it\n"
+    "_on node: load_orders_\n"
+    "_selected node when this was made: load_orders_\n"
+    "this join is slow\n\n"
+    "**B** — point (9, 9) — no element under it\n"
+    "_on folder: inputs (in folder raw)_\n"
+    "tidy these\n</annotations>"
+)
+
+
+def test_the_on_node_line_is_not_a_note(agent):
+    want = "this join is slow · tidy these"
+    assert tasks_store.ann_notes(CANVAS_ON_NODE_ANNOTATIONS) == want
+    assert agent._ann_notes(CANVAS_ON_NODE_ANNOTATIONS) == want
+
+
 def test_free_text_still_wins_over_the_notes_on_the_pins(agent, target):
     """The pins are a FALLBACK. When the user both pinned and typed, the typed
     words are the title — they are the thing they wrote to be read."""

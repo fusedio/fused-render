@@ -134,8 +134,15 @@ export interface Annotation extends AnnAnchor {
   pageMode?: string;
   /** …and on a canvas, the node its workbench held SELECTED when the note was
    *  made (`AnnPage.node`) — not the node under the click, which a
-   *  cross-origin canvas cannot tell us. */
+   *  cross-origin canvas cannot tell us by itself. */
   pageNode?: string;
+  /** …and the node UNDER a point note's click, when the canvas could tell
+   *  (`ann/node-at`, asked after the note is made and patched on when the
+   *  answer lands): its name, its kind ("udf" for a UDF node) and the folder
+   *  it is in, if any. */
+  pageNodeAt?: string;
+  pageNodeAtKind?: string;
+  pageNodeAtFolder?: string;
 }
 
 /**
@@ -249,6 +256,11 @@ export const ANN_LAYER_MARK = "data-fused-annotate";
 /** T:4556 — the attribute the shell (and `pane/AppPane`) stamps on the iframe
  *  being previewed. A MARK, not a position, so a layout change cannot fool it. */
 export const ANN_TARGET_MARK = "data-fused-annotate-target";
+
+/** How far the mode bar pushes a framed document down while it shows: the
+ *  `margin-top` (`!important`) `AnnBar.createBarPush` puts on its root. One
+ *  spelling, because `shots/view-sig` takes exactly this back off. */
+export const ANN_BAR_PUSH = "43px";
 
 /** T:8447 `ANN_TARGET_POLL_MS`. */
 export const ANN_TARGET_POLL_MS = 750;

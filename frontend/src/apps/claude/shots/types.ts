@@ -35,6 +35,11 @@ export interface Attachment {
    *  seat is then one per page, and `name` says which page on the wire. */
   page?: string;
   pageLabel?: string;
+  /** Which view of that page the picture is of (`shots/view-sig`), read at
+   *  the capture: a camera screenshot and the overview of the same view are
+   *  one picture twice, and a send carries only the overview (D1572). Never
+   *  on the wire; absent when the frame could not be read. */
+  viewSig?: string;
 }
 
 /** Wire entry inside `<pane-shot>` — mirrors protocol/wire.ts PaneShotEntry. */

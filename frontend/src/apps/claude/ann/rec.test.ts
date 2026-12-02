@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test";
 import {
   assignWords,
   createRecorder,
+  heardNoWords,
   recClock,
   recIdleName,
   recSeatName,
@@ -171,6 +172,7 @@ function makeWorld(over: Partial<FakeCapture> = {}, transcript?: Transcript | Er
     clearInterval: (id) => timers.delete(id as { fn: () => void; ms: number }),
     warn: (m, d) => log.push("warn:" + m + " " + String(d)),
     alert: (m) => log.push("alert:" + m),
+    heardNothing: () => log.push("heardNothing"),
   };
 
   return {
@@ -477,6 +479,55 @@ describe("end() (T:8132)", () => {
     expect(w.delivered).toEqual([]);
     expect(w.notes[0].spoken).toBe("");
     expect(w.notes).toHaveLength(1); // stamped and empty, editable by hand
+  });
+
+  // A recording of digital silence (the server had no microphone permission):
+  // the transcription succeeds with no word anywhere, and the reader is TOLD,
+  // the clicks staying pending exactly as above.
+  test("a transcription with NO words at all says so, once; the clicks stay", async () => {
+    const w = makeWorld({}, { text: "", words: [], segments: [{ text: "  ", startSecond: 0 }] });
+    await record(w);
+    w.advance(1000);
+    w.rec.mark({ kind: "element" });
+    await w.rec.end();
+    expect(w.log.filter((l) => l === "heardNothing")).toHaveLength(1);
+    expect(w.delivered).toEqual([]);
+    expect(w.notes).toHaveLength(1);
+    expect(w.notes[0].spoken).toBe("");
+    expect(w.isArmed()).toBe(false);
+  });
+
+  test("words that landed say nothing of the kind", async () => {
+    const w = makeWorld({}, transcriptOf([[0.5, "okay"], [2.2, "blue"]]));
+    await record(w);
+    w.advance(2000);
+    w.rec.mark({ kind: "element" });
+    await w.rec.end();
+    expect(w.log).not.toContain("heardNothing");
+  });
+
+  test("a failed transcription or a dropped settle is not 'heard nothing'", async () => {
+    const failed = makeWorld({}, new Error("the transcription failed"));
+    await record(failed);
+    await failed.rec.end();
+    expect(failed.log).not.toContain("heardNothing");
+
+    const dropped = makeWorld({ holdTranscribe: true }, { text: "", words: [], segments: [] });
+    await record(dropped);
+    const ending = dropped.rec.end();
+    await Promise.resolve();
+    await Promise.resolve();
+    dropped.rec.abandon();
+    dropped.releaseTranscribe();
+    await ending;
+    expect(dropped.log).not.toContain("heardNothing");
+  });
+
+  test("heardNoWords: no timed word and no segment text", () => {
+    expect(heardNoWords({ words: [], segments: [] })).toBe(true);
+    expect(heardNoWords({ words: [], segments: [{ text: " \n", startSecond: 0 }] })).toBe(true);
+    expect(heardNoWords({ words: [], segments: [{ text: "hi", startSecond: 0 }] })).toBe(false);
+    expect(heardNoWords({ words: [{ word: "hi", startSecond: 0 }] as never, segments: [] })).toBe(false);
   });
 
   test("the statuses pass through Stopping… then Transcribing… (T:8181, 8243)", async () => {

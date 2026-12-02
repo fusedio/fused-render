@@ -12,6 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ParamsStore } from "../params/store";
 import { capturePaneBitmap, encodeShot, type CaptureOptions } from "../shots/capture";
 import { caveatsOf } from "../shots/dom-capture";
+import { readViewSig } from "../shots/view-sig";
 import type { CaptureResult } from "../shots/types";
 import { chipsOf, type AnnChipItem } from "./AnnChips";
 import {
@@ -47,6 +48,7 @@ import {
   type AnnMark,
   type OverviewResult,
 } from "./overview";
+import { createNodeAtAsker, createNodeAtLookups, type NodeAtLookups } from "./node-at";
 import { createPageShots, staleLettersNote, type PageShots } from "./page-shots";
 import { createAnnStore, hasSendable, isSendableNow, pageStamp, type AnnStore } from "./store";
 import { createAnnTarget, type AnnTarget } from "./target";
@@ -249,6 +251,9 @@ export interface AnnotationsApi {
     /** One kept picture per OTHER page whose notes ride this message (SPEC §56
      *  WS-56), lettered now from the bitmap taken while its notes were made. */
     others?: PageOverview[];
+    /** Which view of `page` the overview is of (`shots/view-sig`), read at
+     *  its capture; absent when it could not be read (D1572). */
+    viewSig?: string;
   }>;
   markSent(notes: readonly Annotation[]): void;
   unmarkSent(notes: readonly Annotation[]): void;
@@ -278,6 +283,8 @@ export interface PageOverview {
   kind: string | null;
   mode: string | null;
   capture: CaptureResult;
+  /** Which view of the page the kept picture is of (`shots/view-sig`). */
+  viewSig: string | null;
 }
 
 /**
@@ -343,6 +350,7 @@ export async function pictureOtherPages(
       kind: group[0]?.pageKind ?? null,
       mode: group[0]?.pageMode ?? null,
       capture,
+      viewSig: shot.viewSig ?? null,
     });
   }
   return { marks, others };
@@ -463,6 +471,28 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
   const sendHold = useRef(0);
   /** The pictures kept per page (WS-56), only for a chat that has pages. */
   const pageShots = useRef<PageShots | null>(null);
+  /** The canvas node under each new canvas note's click (`ann/node-at`), only
+   *  for a chat that has pages: a canvas is marked only in that posture. */
+  const nodeAt = useRef<NodeAtLookups | null>(null);
+  const ownWin = ownDoc?.defaultView ?? null;
+  if (!nodeAt.current && opts.page && ownWin) {
+    const asker = createNodeAtAsker({ win: ownWin });
+    nodeAt.current = createNodeAtLookups({
+      store,
+      now,
+      ask: (doc, x, y) => asker.ask(doc, x, y),
+      // The canvas page on screen, over its cross-origin workbench frame:
+      // the overlay's spots are in that frame's box.
+      where: () => {
+        const p = pageNow();
+        const t = targetRef.current;
+        if (!p || p.kind !== "canvas" || !t || !t.xo()) return null;
+        const frame = t.frame();
+        const doc = frame?.ownerDocument ?? null;
+        return frame && doc ? { page: p.key, doc, frame } : null;
+      },
+    });
+  }
   /**
    * THE MARGIN OUTLIVES THE DISARM FOR AS LONG AS A CAPTURE IS IN FLIGHT
    * (Bugbot, PR #1074).
@@ -1065,6 +1095,9 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
         // AND THE SHOWN PAGE'S KEPT PICTURE is retaken (`ann/page-shots`): the
         // list is the one thing it depends on.
         pageShots.current?.touch();
+        // AND A NEW CANVAS NOTE ASKS WHICH NODE IS UNDER ITS CLICK
+        // (`ann/node-at`): asynchronous, patched on when the answer lands.
+        nodeAt.current?.see(next);
       }),
     [store],
   );
@@ -1109,6 +1142,8 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
           stage: layerRef.current.stage as { clientWidth: number; clientHeight: number } | null,
           resolve: (c, d) => store.resolve(c, d),
         });
+        // …and which view of the page, from that same instant (D1572).
+        const viewSig = readViewSig(frame);
         shotHold.current += 1;
         try {
           const { pane, via } = await capturePaneBitmap(frame, now() + PAGE_SHOT_BUDGET_MS, {
@@ -1118,7 +1153,7 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
             strategies: { tab: async () => null },
           });
           if (!pane) return null;
-          return { pane, via, caveats: caveatsOf(pane, rectOf), spots };
+          return { pane, via, caveats: caveatsOf(pane, rectOf), spots, viewSig };
         } finally {
           shotHold.current = Math.max(0, shotHold.current - 1);
           if (shotHold.current === 0) barPush.current?.(barWant.current);
@@ -1400,6 +1435,10 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
       // The letters FIRST, because the badge and the wire's `label` are the same
       // string and the picture is drawn from it (T:16053).
       const stamped = store.stampLabels(pending);
+      // A CANVAS NOTE'S NODE MAY STILL BE ON ITS WAY (`ann/node-at`): waited
+      // for below, behind the live capture and bounded, so a quick send does
+      // not lose the name. Started now, awaited nowhere before the capture.
+      const nodeAtWait = nodeAt.current?.settled(stamped.map((n) => n.id)) ?? null;
       // THE TARGET FOLLOWS THE HOST'S MARK NOW (review, PR #2616): the page
       // below is the host's live answer, and the frame was the target's last
       // sync — up to a poll behind a tab switch, which would photograph the
@@ -1444,12 +1483,16 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
         /** The page moved between the page read and the frame read: no live
          *  picture of the notes' page, which they say. */
         let moved = false;
+        let liveSig: string | null = null;
         if (here.length) {
           const t = targetRef.current;
           const frame = t?.frame() ?? null;
           const doc = t?.doc() ?? null;
           const xo = t?.xo() ?? false;
           const stage = layerRef.current.stage as { clientWidth: number; clientHeight: number } | null;
+          // Which view, in this same tick (D1572): a page's camera screenshot
+          // of the same view is left off this send.
+          if (pg.paged) liveSig = readViewSig(frame);
           moved = pg.paged && (pageNow()?.key ?? null) !== pg.current;
           // AND THE BAR'S MARGIN STAYS UP UNTIL THE PICTURE IS TAKEN
           // (`pushBar`): the badge points below are measured NOW, against a
@@ -1496,6 +1539,7 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
             }
           }
         }
+        if (nodeAtWait) await nodeAtWait;
         const { marks: otherMarks, others } = await pictureOtherPages(elsewhere, pageShots.current, overview);
         const extra = others.length ? { others } : {};
         if (moved) {
@@ -1508,7 +1552,7 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
         const notes = settleNotes(
           overview ? { ...otherMarks, ...overview.marks } : elsewhere.size ? otherMarks : null,
         );
-        return { notes, overview, ...shown, ...extra };
+        return { notes, overview, ...shown, ...extra, ...(overview && liveSig ? { viewSig: liveSig } : {}) };
       } finally {
         sendHold.current = Math.max(0, sendHold.current - 1);
       }

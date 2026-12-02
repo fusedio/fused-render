@@ -35,6 +35,9 @@ export interface PageShotTaken {
    *  page was there to ask. */
   caveats: string[];
   spots: Record<string, AnnSpot>;
+  /** Which view of the page the bitmap is of (`shots/view-sig`), read at the
+   *  same instant; null when the frame's document could not be read. */
+  viewSig?: string | null;
 }
 
 export interface PageShot extends PageShotTaken {
