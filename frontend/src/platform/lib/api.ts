@@ -3031,6 +3031,25 @@ export function getAppFileProbe(path: string, opts?: { signal?: AbortSignal }): 
   return getJson<AppFileProbe>("/api/appfile/install?path=" + encodeURIComponent(path), opts);
 }
 
+export interface AppFileCopyResult {
+  action: "copied";
+  name: string;
+  /** The new app's folder, `app/<slug(name)>` (absolute). */
+  path: string;
+  app_id: string | null;
+  entry: string;
+  entry_view: string;
+  entry_embed: string;
+}
+
+/** Install the `.fused` at `file` as a NEW, independent app called `name`
+ *  beside the installed copy: its own app id and title, no install record,
+ *  so it never takes this file's updates. Throws (409) when the name's
+ *  folder exists. */
+export function installAppFileCopy(file: string, name: string): Promise<AppFileCopyResult> {
+  return postJson<AppFileCopyResult>("/api/appfile/install/copy", { file, name });
+}
+
 /** Install (or update) the `.fused` at `file`. A warn state answers 409 with
  *  the fresh probe until `force` — that comes back as `{needsConfirm}` rather
  *  than a throw, so the page can re-render the state the copy is really in. */

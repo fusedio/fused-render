@@ -163,6 +163,46 @@ def stamp_entry(entry_html: str, value: str) -> bool:
         return False
 
 
+_TAG_TEXT_RE = re.compile(
+    r"<meta\s[^>]*name\s*=\s*[\"']?fused-app-id[\"']?[^>]*>", re.IGNORECASE)
+_CONTENT_TEXT_RE = re.compile(r"(content\s*=\s*[\"'])[^\"']*([\"'])", re.IGNORECASE)
+
+
+def reassign(entry_html: str, value: str) -> bool:
+    """Give ``entry_html`` the NEW id ``value``: the declared tag's
+    ``content`` is replaced (only the tag's — the old id may also appear in a
+    title or a script, and those are the page's to keep), or a tag stamped
+    when the page has none. For FORKS only — a copied app folder, a copy
+    installed from a file beside the original — which must not read as the
+    app they came from; an app's own id is otherwise for life. True when the
+    page reads back ``value``. Never raises."""
+    if not is_valid(value):
+        return False
+    try:
+        if app_id(entry_html) is None:
+            return stamp_entry(entry_html, value)
+        with open(entry_html, "r", encoding="utf-8") as fh:
+            text = fh.read()
+        m = _TAG_TEXT_RE.search(text[:_META_SCAN_BYTES])
+        if not m:
+            return False
+        tag, n = _CONTENT_TEXT_RE.subn(lambda c: c.group(1) + value + c.group(2), m.group(0), count=1)
+        if n == 0:
+            return False
+        updated = text[:m.start()] + tag + text[m.end():]
+        if id_from_text(updated) != value:
+            return False
+        with open(entry_html, "w", encoding="utf-8") as fh:
+            fh.write(updated)
+        if app_id(entry_html) == value:
+            return True
+        with open(entry_html, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        return False
+    except (OSError, UnicodeError):
+        return False
+
+
 def ensure(entry_html: str, name: str) -> str | None:
     """The entry page's id, minting and stamping one when it has none.
     None when the page has no id and cannot take one — the caller then
