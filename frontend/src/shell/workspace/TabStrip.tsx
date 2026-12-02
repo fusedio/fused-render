@@ -125,6 +125,9 @@ export default function TabStrip({
 }) {
   const strip = useRef<HTMLDivElement | null>(null);
   const tabEls = useRef(new Map<string, HTMLDivElement>()).current;
+  // THE TAB'S MENU (right-click, or the keyboard's menu key), the sidebar's
+  // own ContextMenu. `kbd`: opened from the keyboard, which gets the tab back.
+  const [menu, setMenu] = useState<{ tab: StripTab; x: number; y: number; kbd?: boolean } | null>(null);
   const activeId = tabs.find((t) => t.active)?.id ?? null;
 
   // MORE TABS THAN FIT: the strip scrolls sideways with no bar. Its edges
@@ -209,6 +212,14 @@ export default function TabStrip({
   // and each ×). Delete closes the focused tab; the × stays a pointer target.
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>, t: StripTab) => {
     if (e.target !== e.currentTarget) return;
+    // THE TAB'S MENU FROM THE KEYBOARD: the ContextMenu key or Shift+F10, at
+    // the tab, its first row focused.
+    if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+      e.preventDefault();
+      const r = e.currentTarget.getBoundingClientRect();
+      setMenu({ tab: t, x: r.left, y: r.bottom + 4, kbd: true });
+      return;
+    }
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       onSelect(t.id);
@@ -245,8 +256,6 @@ export default function TabStrip({
     </button>
   );
 
-  // THE TAB'S MENU (right-click), the sidebar's own ContextMenu.
-  const [menu, setMenu] = useState<{ tab: StripTab; x: number; y: number } | null>(null);
 
   return (
     <div className={"ws-strip-bar" + (over ? " is-over" : "")}>
@@ -304,7 +313,12 @@ export default function TabStrip({
         <ContextMenu
           x={menu.x}
           y={menu.y}
-          onClose={() => setMenu(null)}
+          autoFocus={menu.kbd === true}
+          onClose={() => {
+            const m = menu;
+            setMenu(null);
+            if (m.kbd) tabEls.get(m.tab.id)?.focus({ preventScroll: true });
+          }}
           items={[
             {
               label: menu.tab.pinned ? "Unpin" : "Pin",

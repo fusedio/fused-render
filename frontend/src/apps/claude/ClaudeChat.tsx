@@ -2441,12 +2441,16 @@ function ChatBody(props: ChatBodyProps) {
         if (live && probeTry < PROBE_RETRIES) {
           retry = window.setTimeout(() => setProbeTry((n) => n + 1), PROBE_RETRY_MS);
         } else if (live) {
-          // Every ask of THIS mount failed: the machine has not said it can
-          // record, so a mic seeded from an older answer (`lastAudioProbe`)
-          // goes. A mount already gone (unmount, a re-arm) clears nothing: a
-          // newer probe may have written that seed (Bugbot, #2629).
+          // Every ask of THIS mount failed. No answer is not a NO: the
+          // walkthrough's seat is back (a mount seeded hidden by an older
+          // "no" would otherwise keep it hidden), and a mic seeded from an
+          // older "yes" stays — the machine has said it can record, and
+          // dropping it mid-take would take its Stop away (CodeRabbit,
+          // #2629). The seed is spent either way. A mount already gone
+          // (unmount, a re-arm) clears nothing: a newer probe may have
+          // written that seed (Bugbot, #2629).
           lastAudioProbe = null;
-          setDictate(false);
+          setMicShown(true);
         }
       });
     return () => {
