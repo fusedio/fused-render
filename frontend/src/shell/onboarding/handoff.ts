@@ -3,24 +3,23 @@
 // window (HomeLive); Finish grows that window into the Home page itself, in
 // one move, and the app is there underneath when the cover lifts.
 //
-// ONE THING AT A TIME, so the move never drops a frame:
+// NOTHING ON SCREEN WAITS FOR THE APP:
 //
-//   move       the LIVE window grows from its rect onto the Home page's box
-//              (HomeLive `homeRect`) while the control column slides out:
-//              transform and opacity only, both on the compositor, and
-//              nothing else runs meanwhile — no route change, no mount, no
-//              clip or paint animated
-//   cover      the moved wizard is copied into a body-level cover (App.tsx
-//              renders the wizard and the shell as two trees, so the route
-//              change unmounts every node the wizard drew): a still frame
-//   leave      the wizard's own exit (`leave`): history collapsed, /home.
-//              The shell mounts and loads UNDER the still frame, where a
-//              busy main thread costs nothing visible
-//   lift       once Home's grid is loaded and out of its skeletons (each
-//              wait has a deadline), the cover fades off it (FADE_MS). The
-//              preview was laid out at the page's own box, so the fade is of
-//              the same tiles in the same places; a light app changes theme
-//              here, once.
+//   cover      at the press the wizard is copied into a body-level cover
+//              (App.tsx renders the wizard and the shell as two trees, so
+//              the route change unmounts every node the wizard drew)
+//   move       on the copy, the window grows from its rect onto the Home
+//              page's box (HomeLive `homeRect`) while the control column
+//              slides out: transforms and opacity only, so it runs on the
+//              compositor whatever the main thread is doing
+//   leave      as soon as the move is running (and the layout write is in),
+//              the wizard's own exit: history collapsed, /home. The shell
+//              and Home load UNDER the flying window
+//   lift       when the window lands the cover fades off the page
+//              (FADE_MS), after at most a short hold (HOLD_MS) for a Home
+//              that is not quite there. The preview was laid out at the
+//              page's own box, so the fade is of the same tiles in the same
+//              places; a light app changes theme here, once.
 //
 // Web Animations, not CSS: the wizard's reduced-motion block (`animation:
 // none !important`) would cut a CSS version short, while here reduced motion
@@ -35,9 +34,9 @@ const HOME_PATH = "/home";
 const COLUMN_MS = 220;
 const MOVE_MS = 520;
 const FADE_MS = 240;
-const WRITE_DEADLINE_MS = 1200;
-const READY_DEADLINE_MS = 2000;
-const SETTLE_DEADLINE_MS = 700;
+const WRITE_DEADLINE_MS = 600;
+/** The most the landed picture is held for Home, per wait. */
+const HOLD_MS = 250;
 const WATCHDOG_MS = 6000;
 /** How finely the move's curve is sampled into keyframes. */
 const SAMPLES = 48;
@@ -87,25 +86,30 @@ async function run(saved: Promise<unknown>, leave: Leave): Promise<void> {
     return;
   }
   const h = new Cover();
-  // Inline styles the move pins on the wizard's own nodes, put back should a
-  // leave guard keep the step.
-  const pinned: [HTMLElement, string | null][] = [];
-  const pin = (el: HTMLElement, style: Partial<CSSStyleDeclaration>) => {
-    if (!pinned.some(([e]) => e === el)) pinned.push([el, el.getAttribute("style")]);
-    Object.assign(el.style, style);
-  };
   let left = false;
   try {
     h.mount();
     root.setAttribute("inert", "");
 
-    // THE MOVE, on the live nodes. The window's frame is the Home page at
-    // scale k; scaled by 1/k about the window's corner and moved so the
-    // frame sits on the page's box, it IS the page, at the page's size.
-    const column = root.querySelector<HTMLElement>(".ob-column");
-    const right = root.querySelector<HTMLElement>(".ob-right");
-    const frame = win.querySelector<HTMLElement>(".ob-home-live-frame");
-    if (!reduced && right && frame && frame.offsetWidth > 0) {
+    // THE COVER: the wizard as it stands, over it — the same pixels. The
+    // move plays on this copy, so the live wizard can leave under it at once.
+    const copy = cloneStatic(root);
+    copy.classList.add("ob-handoff-wizard");
+    copy.setAttribute("inert", "");
+    h.el.append(copy);
+    await decoded(copy);
+    if (h.gone) return;
+    h.el.style.visibility = "";
+
+    // THE MOVE. The window's frame is the Home page at scale k; scaled by
+    // 1/k about the window's corner and moved so the frame sits on the
+    // page's box, it IS the page, at the page's size.
+    const cWin = copy.querySelector<HTMLElement>(".ob-window");
+    const column = copy.querySelector<HTMLElement>(".ob-column");
+    const right = copy.querySelector<HTMLElement>(".ob-right");
+    const frame = cWin?.querySelector<HTMLElement>(".ob-home-live-frame") ?? null;
+    let flight: Animation | null = null;
+    if (!reduced && cWin && right && frame && frame.offsetWidth > 0) {
       const fr = frame.getBoundingClientRect();
       const s = frame.offsetWidth / fr.width;
       const to = homeRect(frame.offsetWidth);
@@ -129,20 +133,18 @@ async function run(saved: Promise<unknown>, leave: Leave): Promise<void> {
         winFrames.push({ transform: `translate(${dx * e}px, ${dy * e}px) scale(${u}, ${v})` });
         frameFrames.push({ transform: `scale(${k}, ${(k * u) / v})` });
       }
-      const end = `translate(${dx}px, ${dy}px) scale(${s}, ${sy})`;
-      const frameEnd = `scale(${k}, ${(k * s) / sy})`;
       // The right half clips to itself and sits under the column: neither,
       // while its window crosses the whole wizard.
-      pin(right, { overflow: "visible", zIndex: "5" });
-      pin(win, { transformOrigin: "0 0", willChange: "transform" });
-      pin(frame, { willChange: "transform" });
-      if (column) pin(column, { willChange: "transform, opacity" });
+      Object.assign(right.style, { overflow: "visible", zIndex: "5" });
+      Object.assign(cWin.style, { transformOrigin: "0 0", willChange: "transform" });
+      frame.style.willChange = "transform";
+      if (column) column.style.willChange = "transform, opacity";
       // The window's own dressing (corners, hairline, shadow, the fade at
       // its foot) goes as it leaves (onboarding.css `data-ob-flying`).
-      root.setAttribute("data-ob-flying", "");
+      copy.setAttribute("data-ob-flying", "");
       await frames(1);
       const timing = { duration: MOVE_MS, easing: "linear", fill: "forwards" as const };
-      const flight = h.play(win, winFrames, timing);
+      flight = h.play(cWin, winFrames, timing);
       h.play(frame, frameFrames, timing);
       if (column) {
         h.play(column, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateX(-32px)" }], {
@@ -151,52 +153,33 @@ async function run(saved: Promise<unknown>, leave: Leave): Promise<void> {
           fill: "forwards",
         });
       }
-      await flight.finished.catch(() => undefined);
-      if (h.gone) return;
-      // Where the animations left them, as plain styles: the copy below
-      // takes styles, not running effects.
-      pin(win, { transform: end, willChange: "" });
-      pin(frame, { transform: frameEnd, willChange: "" });
-      if (column) pin(column, { opacity: "0", willChange: "" });
+      // Running on the compositor before the main thread gets busy.
+      await frames(2);
     }
 
+    // LEAVE NOW, under the cover: the shell and Home load while the window
+    // flies, so there is nothing left to wait for when it lands. The layout
+    // write first (Home reads it as it mounts), on a short leash.
     await settle(saved, WRITE_DEADLINE_MS);
     if (h.gone) return;
-
-    // THE COVER: the wizard as it stands, over it — the same pixels.
-    const copy = cloneStatic(root);
-    copy.classList.add("ob-handoff-wizard");
-    copy.setAttribute("inert", "");
-    h.el.append(copy);
-    await decoded(copy);
-    h.el.style.visibility = "";
-    await frames(1);
-    if (h.gone) return;
-
-    // Left whatever happened to the cover meanwhile: Finish finishes.
     left = await leave();
     if (!left || h.gone) return; // a guard kept the step: it is live again (finally)
     h.watchRoute();
 
-    // THE REAL HOME, loading under the still frame.
-    const home = await h.until(() => document.querySelector<HTMLElement>("#content > .files-home"), READY_DEADLINE_MS);
-    if (!home) return;
-    await h.until(() => home.querySelector(".hw-stage-main"), READY_DEADLINE_MS);
-    if (!h.skipped) await h.until(() => !home.querySelector('[aria-busy="true"], .skel-bar'), SETTLE_DEADLINE_MS);
-    await frames(2);
+    await flight?.finished.catch(() => undefined);
+    if (h.gone) return;
+    // Landed. Home is usually there already; it gets a moment more, never
+    // long: a tile still loading then is the app loading, in plain sight,
+    // not a frozen picture.
+    const home = await h.until(() => document.querySelector<HTMLElement>("#content > .files-home .hw-stage-main"), HOLD_MS);
+    if (home && !h.skipped) await h.until(() => !document.querySelector('#content > .files-home [aria-busy="true"], #content > .files-home .skel-bar'), HOLD_MS);
+    await frames(1);
     if (h.gone || h.skipped) return;
 
     await h.play(h.el, [{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, easing: "ease-out", fill: "forwards" }).finished.catch(() => undefined);
   } finally {
     h.remove();
-    if (!left && root.isConnected) {
-      root.removeAttribute("inert");
-      root.removeAttribute("data-ob-flying");
-      for (const [el, style] of pinned) {
-        if (style === null) el.removeAttribute("style");
-        else el.setAttribute("style", style);
-      }
-    }
+    if (!left && root.isConnected) root.removeAttribute("inert");
   }
 }
 
