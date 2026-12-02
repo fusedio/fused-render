@@ -157,17 +157,17 @@
   .lg-bar { height: 10px; border-radius: 5px; }
   .lg-ends { display: flex; justify-content: space-between; margin-top: 3px; font: 10.5px var(--mono); color: var(--muted); }
   .lg-cats { max-height: 210px; overflow: auto; margin: 0 -4px; }
-  .cat { display: flex; align-items: center; width: 100%; gap: 7px; padding: 3px 4px; border: 0; border-radius: 6px; background: none;
-    text-align: left; font-size: 11.5px; }
-  .cat:hover { background: var(--panel-2); }
+  .cat { display: flex; align-items: center; gap: 7px; padding: 3px 4px; font-size: 11.5px; }
   .cat .sw { margin: 0; flex: none; }
   .cat span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cat em { font: normal 10.5px var(--mono); color: var(--faint); }
-  .cat.off { opacity: .4; }
-  .cat.off span { text-decoration: line-through; }
-  div.cat { cursor: default; }
-  div.cat:hover { background: none; }
-  .lg-hint { margin-top: 5px; font-size: 10.5px; color: var(--faint); }
+  .px { display: grid; grid-template-columns: 14px 1fr; align-items: center; gap: 2px 9px; padding: 10px 34px 9px 12px; }
+  .px .sw { width: 14px; height: 14px; margin: 0; border-radius: 4px; }
+  .px b { font: 600 15px var(--mono); white-space: nowrap; }
+  .px small { grid-column: 2; color: var(--muted); font-size: 11px; }
+  .px-rest, .px-at { border-top: 1px solid var(--border); }
+  .px-at { padding: 6px 12px 8px; color: var(--faint); font: 10.5px var(--mono); }
+  #mapTip .px { padding-right: 14px; }
   #coords { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 5; pointer-events: none;
     padding: 2px 10px; border-radius: 999px; background: var(--panel); border: 1px solid var(--border); color: var(--muted);
     font: 11px var(--mono); white-space: nowrap; display: none; }
@@ -265,7 +265,7 @@ const GEOM_LABEL = {geo: 'GeoParquet', wkb: 'WKB', wkt: 'WKT', h3: 'H3 cells', x
 const geomLabel = g => `${GEOM_LABEL[g.split(':')[0]]} · ${g.slice(g.indexOf(':') + 1).replace(',', ', ')}`;
 const FORMATS = {geojson: 'GeoJSON', json: 'GeoJSON', gpkg: 'GeoPackage', shp: 'Shapefile', fgb: 'FlatGeobuf', kml: 'KML',
   kmz: 'KMZ', gpx: 'GPX', csv: 'CSV', tsv: 'TSV', zip: 'Zip', parquet: 'Parquet', geoparquet: 'GeoParquet', gml: 'GML'};
-const NULL_C = '#9ca3af', OTHER_C = '#b6bac1', NONE = '\ue000none';
+const NULL_C = '#9ca3af', OTHER_C = '#b6bac1';
 
 // ---------------- map ----------------
 const ESRI = name => `https://server.arcgisonline.com/ArcGIS/rest/services/${name}/MapServer/tile/{z}/{y}/{x}`;
@@ -285,13 +285,7 @@ seg.onclick = e => { const b = e.target.closest('button'); if (b) fused.params.s
 const legend = Object.assign(document.createElement('div'), {className: 'maplibregl-ctrl', id: 'legend', innerHTML:
   `<div class="lg-pop"></div><button class="lg-btn" title="Legend">${svg('<path d="m12 3-9 5 9 5 9-5z"/><path d="m3 13 9 5 9-5"/>')}</button>`});
 const lgPop = legend.firstChild;
-legend.onclick = e => {
-  if (e.target.closest('.lg-btn')) return legend.classList.toggle('open');
-  const c = e.target.closest('button.cat');
-  if (!c) return;
-  hidden.has(c.dataset.v) ? hidden.delete(c.dataset.v) : hidden.add(c.dataset.v);
-  restyle();
-};
+legend.lastChild.onclick = () => legend.classList.toggle('open');
 control(seg, 'bottom-left');
 map.addControl(new maplibregl.NavigationControl({showCompass: false}), 'bottom-right');
 map.addControl(new maplibregl.ScaleControl({unit: 'metric'}), 'bottom-right');
@@ -313,8 +307,8 @@ function applyBasemap(){
 }
 
 let data = null, source = '', loadedGeom = '', chunks = [], colors = null, hover = null, loaded = 0,
-    streaming = false, stopped = '', moved = false, liveColor = '', shownKey = '', opacitySet = false;
-const attrs = new Map(), hidden = new Set();
+    streaming = false, stopped = '', moved = false, liveColor = '', opacitySet = false;
+const attrs = new Map();
 const isKind = list => ['match', ['geometry-type'], list, true, false];
 const POLY = isKind(['Polygon', 'MultiPolygon']), DOTS = isKind(['Point', 'MultiPoint']);
 const LAYERS = {fill: [POLY, /Polygon/], line: [['!', DOTS], /Line|Polygon/], circle: [DOTS, /Point/]};
@@ -388,8 +382,7 @@ function colorOf(v){
 function paints(){
   const op = +els.opacity.value / 100, hot = ['boolean', ['feature-state', 'hover'], false];
   const color = colorExpr(1), edge = colorExpr(.72), get = colors && ['get', colors.col];
-  const alpha = k => !colors ? k : ['case', ['==', get, null], hidden.has(NONE) ? 0 : k * .35,
-                                     ['in', ['to-string', get], ['literal', [...hidden]]], 0, k];
+  const alpha = k => !colors ? k : ['case', ['==', get, null], k * .35, k];
   return {
     fill: {'fill-color': color, 'fill-opacity': ['case', hot, alpha(Math.min(1, op + .15)), alpha(op)]},
     line: {'line-color': ['case', POLY, edge, color], 'line-opacity': alpha(Math.min(1, op + .3)),
@@ -401,8 +394,6 @@ function paints(){
   };
 }
 function restyle(){
-  const key = [loadedFile, raster() ? band() : P.colorBy(), style()].join('|');
-  if (key !== shownKey){ hidden.clear(); shownKey = key; }
   els.opacityVal.textContent = els.opacity.value + '%';
   const p = paints();
   for (const id of dataLayers())
@@ -421,9 +412,8 @@ function layerSummary(){
   return `${fmt(data.count)} ${kinds.size === 1 ? [...kinds][0] : 'feature'}${data.count === 1 ? '' : 's'} · ${
     data.geometry ? GEOM_LABEL[data.geometry.split(':')[0]] : FORMATS[ext] || ext.toUpperCase()}`;
 }
-const catRow = (v, label, color, count, toggle = true) => `<${toggle ? 'button' : 'div'} class="cat${hidden.has(v) ? ' off' : ''}"
-  data-v="${esc(v)}" title="${toggle ? 'Click to hide or show' : ''}"><i class="sw" style="background:${color}"></i><span>${esc(label)}</span>${
-  count == null ? '' : `<em>${fmt(count)}</em>`}</${toggle ? 'button' : 'div'}>`;
+const catRow = (label, color, count) => `<div class="cat"><i class="sw" style="background:${color}"></i><span>${esc(label)}</span>${
+  count == null ? '' : `<em>${fmt(count)}</em>`}</div>`;
 const rampBody = (title, lo, hi) => `<div class="lg-t">${esc(title)}</div><div class="lg-bar" style="background:linear-gradient(90deg,${
   stops().join(',')})"></div><div class="lg-ends"><span>${num(lo)}</span><span>${num(hi)}</span></div>`;
 function rasterClasses(){
@@ -436,15 +426,14 @@ function renderLegend(){
   if (!data) return;
   const name = loadedFile.split('?')[0].split('/').pop(), b = raster() && band() !== 'rgb' && data.bands[+band() - 1];
   const cls = rasterClasses(), cats = colors && colors.cats;
-  let body = raster() || colors ? '' : `<div class="lg-cats">${catRow('', 'all features', P.color(), null, false)}</div>`;
+  let body = raster() || colors ? '' : `<div class="lg-cats">${catRow('all features', P.color())}</div>`;
   if (cls) body = `<div class="lg-t">${esc(b.name)}</div><div class="lg-cats">${
-    cls.map(([v, c]) => catRow(v, v, c)).join('')}</div><div class="lg-hint">Click a class to hide it</div>`;
+    cls.map(([v, c]) => catRow(v, c)).join('')}</div>`;
   else if (b && b.lo != null) body = rampBody(b.name, b.lo, b.hi);
   else if (colors && colors.range) body = rampBody(colors.col, ...colors.range);
   else if (cats) body = `<div class="lg-t">${esc(colors.col)}</div><div class="lg-cats">${
-    cats.map(([v, n], i) => catRow(v, v, catColor(i), n)).join('')}${
-    colors.other ? catRow('', 'other', OTHER_C, colors.other, false) : ''}${
-    colors.none ? catRow(NONE, 'no value', NULL_C, colors.none) : ''}</div>`;
+    cats.map(([v, n], i) => catRow(v, catColor(i), n)).join('')}${
+    colors.other ? catRow('other', OTHER_C, colors.other) : ''}${colors.none ? catRow('no value', NULL_C, colors.none) : ''}</div>`;
   lgPop.innerHTML = `<div class="lg-h"><b title="${esc(name)}">${esc(name)}</b><small>${esc(layerSummary())}</small></div>${
     body ? `<div class="lg-b">${body}</div>` : ''}`;
 }
@@ -454,7 +443,7 @@ function clearLayers(){
   if (map.getLayer('ras')){ map.removeLayer('ras'); map.removeSource('ras'); }
   chunks = []; hover = null; loaded = 0; colors = null; valueSeq++;
   els.mapTip.style.display = 'none';
-  attrs.clear(); hidden.clear();
+  attrs.clear();
   if (popup){ popup.remove(); popup = null; }
 }
 function addChunk(r){
@@ -483,7 +472,7 @@ function cmapOptions(){
               ...(b.classes ? [['classes', 'categories']] : []), ...ramps] : [];
 }
 const style = () => !data ? 'viridis' : (cmapOptions().find(([v]) => v === P.cmap()) || cmapOptions()[0] || ['viridis'])[0];
-const rasterUrl = () => `vtile://{z}/{x}/{y}?b=${band()}&c=${style()}&h=${[...hidden].join(',')}`;
+const rasterUrl = () => `vtile://{z}/{x}/{y}?b=${band()}&c=${style()}`;
 let tileSlots = 4;
 const tileQueue = [];
 maplibregl.addProtocol('vtile', async (params, abort) => {
@@ -491,7 +480,7 @@ maplibregl.addProtocol('vtile', async (params, abort) => {
   try {
     if (abort.signal.aborted) throw new DOMException('tile no longer needed', 'AbortError');
     const [tile, query] = params.url.slice('vtile://'.length).split('?'), q = new URLSearchParams(query);
-    const r = await read({op: 'tile', tile, column: q.get('b'), style: q.get('c'), hide: q.get('h')});
+    const r = await read({op: 'tile', tile, column: q.get('b'), style: q.get('c')});
     if (r.error) throw new Error(r.error);
     return {data: decode(r.png, Uint8Array).buffer};
   } finally {
@@ -506,10 +495,17 @@ function addRaster(){
 }
 const inRaster = ({lng, lat}) => lng >= data.bounds[0] && lng <= data.bounds[2] && lat >= data.bounds[1] && lat <= data.bounds[3];
 const valueAt = ({lng, lat}) => read({op: 'value', at: `${lng},${lat}`});
-function bandRows(values){
-  const cls = rasterClasses(), at = +band() - 1;
-  return values.map((v, i) => [data.bands[i].name, v ?? 'nodata',
-    cls && i === at && v != null ? (cls.find(([c]) => c === String(v)) || [])[1] : null, values.length > 1 && i === at]);
+function pixelHTML(values, at){
+  if (!values) return '<div class="more px-at">outside the raster</div>';
+  const shown = band() === 'rgb' ? [0, 1, 2] : [+band() - 1], cls = rasterClasses(), s = stops(), v = values[shown[0]];
+  const unit = j => { const b = data.bands[j]; return b.lo == null ? 0 : Math.min(1, Math.max(0, (values[j] - b.lo) / (b.hi - b.lo))); };
+  const sw = v == null ? null : shown.length > 1 ? `rgb(${shown.map(j => Math.round(255 * unit(j)))})`
+    : cls ? (cls.find(([c]) => c === String(v)) || [])[1] : s[Math.round(unit(shown[0]) * (s.length - 1))];
+  const rest = values.map((x, j) => [data.bands[j].name, x ?? 'nodata']).filter((_, j) => !shown.includes(j));
+  return `<div class="px"><i${sw ? ` class="sw" style="background:${sw}"` : ''}></i><b>${
+    esc(shown.map(j => values[j] == null ? 'nodata' : show(values[j])).join(', '))}</b><small>${
+    esc(shown.map(j => data.bands[j].name).join(' · '))}</small></div>${
+    rest.length ? `<div class="pop-b px-rest">${kv(rest, 6)}</div>` : ''}${at ? `<div class="px-at">${at}</div>` : ''}`;
 }
 let valueTimer = null, valueSeq = 0;
 function rasterTip(e){
@@ -520,7 +516,7 @@ function rasterTip(e){
     if (seq !== valueSeq) return;
     els.mapTip.style.display = r.values ? 'block' : 'none';
     if (!r.values) return;
-    els.mapTip.innerHTML = `<div class="pop-b">${kv(bandRows(r.values), 6)}</div>`;
+    els.mapTip.innerHTML = pixelHTML(r.values);
     placeTip(e.originalEvent);
   }), 120);
 }
@@ -596,18 +592,18 @@ map.on('click', e => {
   if (!f) return;
   els.mapTip.style.display = 'none';
   const at = `${e.lngLat.lat.toFixed(5)}, ${e.lngLat.lng.toFixed(5)}`;
-  const [top, now, body] = raster() ? [head('Pixel value', at), '<div class="more">reading…</div>',
-    valueAt(e.lngLat).then(r => {
-      if (r.error) throw new Error(r.error);
-      return r.values ? kv(bandRows(r.values)) : '<div class="more">outside the raster</div>';
-    })] : [head(featureTitle(f.id), at), kv(featureRows(f.properties)), readRow(f.id).then(props => kv(featureRows(props)))];
-  const wrap = html => top + `<div class="pop-b">${html}</div>`;
+  const body = html => `<div class="pop-b">${html}</div>`;
+  const [top, now, later] = raster() ? ['', body('<div class="more">reading…</div>'), valueAt(e.lngLat).then(r => {
+    if (r.error) throw new Error(r.error);
+    return pixelHTML(r.values, at);
+  })] : [head(featureTitle(f.id), at), body(kv(featureRows(f.properties))), readRow(f.id).then(props => body(kv(featureRows(props))))];
+  const wrap = html => top + html;
   const {x, y} = e.point, {clientWidth: w, clientHeight: h} = map.getContainer();
   const anchor = (y - els.topbar.getBoundingClientRect().bottom > h - y ? 'bottom' : 'top') + (x < 190 ? '-left' : x > w - 190 ? '-right' : '');
   const p = popup = new maplibregl.Popup({anchor, maxWidth: '360px', focusAfterOpen: false}).setLngLat(e.lngLat).setHTML(wrap(now)).addTo(map);
   p.on('close', () => { if (popup === p) popup = null; });
-  body.then(html => popup === p && p.setHTML(wrap(html)),
-    err => popup === p && p.setHTML(wrap(`<div class="more" style="color:var(--bad)">${esc(err.message)}</div>`)));
+  later.then(html => popup === p && p.setHTML(wrap(html)),
+    err => popup === p && p.setHTML(wrap(body(`<div class="more" style="color:var(--bad)">${esc(err.message)}</div>`))));
 });
 
 // ---------------- panels ----------------
