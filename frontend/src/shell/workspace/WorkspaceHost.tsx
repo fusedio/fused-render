@@ -59,7 +59,7 @@ import NewTabMenu from "./NewTabMenu";
 import InAppSearch from "@shell/search/InAppSearch";
 import { closeSearch, isSearchOpen, openSearch } from "@shell/search/search-store";
 import type { LauncherRow } from "../../launcher/launcher-lib";
-import { chordMatches, searchBlockedIn, searchHotkey, type SearchChord } from "@platform/lib/search-key";
+import { chordMatches, modalUpIn, searchBlockedIn, searchHotkey, type SearchChord } from "@platform/lib/search-key";
 import { TasksDialogHost } from "./TasksDialogHost";
 import { TasksDialogDesk, type DeskTell } from "./tasks-dialog-desk";
 import { WS_TASKS_DIALOG_EVENT, type TasksDialogAnswer } from "@shell/tasks-tab-lib";
@@ -857,6 +857,14 @@ export default function WorkspaceHost({
       return true;
     }
     if (newMenu) {
+      // The menu goes either way; the search opens only where nothing else
+      // is up — the same rule as below, minus the menu itself (a Tasks
+      // dialog a tab asked for meanwhile, the New app composer).
+      const hostOrigin = !from || from.ownerDocument === document;
+      if ((!hostOrigin && blocked) || R.desk.current || modalUpIn(document, ".ws-newmenu")) {
+        setNewMenu(false);
+        return true;
+      }
       menuToSearch.current = true;
       setNewMenu(false);
     } else if (blocked || searchBlockedIn(document)) return false;

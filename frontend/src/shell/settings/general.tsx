@@ -10,6 +10,7 @@ import {
   putLauncherRowModifier,
   putNativeWindowsEnabled,
   putSearchHotkey,
+  prefsSuperseded,
   reopenChromiumWindows,
   type ChromiumEngineStatus,
   type ChromiumWindowsState,
@@ -23,6 +24,7 @@ import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { isMac } from "@platform/lib/platform";
 import {
   DEFAULT_SEARCH_HOTKEY,
+  followSearchHotkey,
   publishSearchHotkey,
   searchChordLabel,
   searchKeyRefusal,
@@ -329,16 +331,37 @@ export function LauncherHotkeyControl({ prefs, onChange }: PrefControlProps) {
 }
 
 // THE IN-APP SEARCH'S KEY (SPEC §57), modelled on the launcher's recorder
-// above, minus its suspend: the key is this page's own, not a system hotkey.
-// The recorder listens on the WINDOW in the capture phase — ahead of every
-// document-level shortcut, the search's and ⌘T's included — so the chord being
-// pressed is recorded rather than acted on.
+// above. The recorder listens on the WINDOW in the capture phase — ahead of
+// every document-level shortcut, the search's and ⌘T's included — so the chord
+// being pressed is recorded rather than acted on. In the Mac app the
+// launcher's system-wide shortcuts (⌥Space, ⌥1…9) would never reach the page:
+// they are suspended for the recording, as the launcher's recorder does, under
+// a hold of its own (launcher.py `suspend_hold`: it neither releases a
+// search's hold nor is released by one), re-asserted inside its expiry.
+// Re-asserting the recorder's launcher hold, inside its server-side expiry (launcher.py SUSPEND_TTL_S, 45 s).
+const RECORD_KEEP_MS = 15_000;
+
 export function SearchHotkeyControl({ prefs, onChange }: PrefControlProps) {
   const spec = prefs.search?.hotkey || DEFAULT_SEARCH_HOTKEY;
   const [recording, setRecording] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const launcherOn = !!prefs.launcher?.available;
+  // This window hears other windows' prefs writes (the revision `prefsSuperseded` compares against).
+  useEffect(() => followSearchHotkey(), []);
+
+  useEffect(() => {
+    if (!recording || !launcherOn) return;
+    const holder = "recorder-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    const held = postLauncherSuspend(true, holder).catch(() => undefined);
+    const keep = window.setInterval(() => void postLauncherSuspend(true, holder).catch(() => undefined), RECORD_KEEP_MS);
+    return () => {
+      window.clearInterval(keep);
+      // After the hold was answered, so the two can never land in the wrong order.
+      void held.then(() => postLauncherSuspend(false, holder).catch(() => undefined));
+    };
+  }, [recording, launcherOn]);
 
   useEffect(() => {
     if (!recording) return;
@@ -363,6 +386,8 @@ export function SearchHotkeyControl({ prefs, onChange }: PrefControlProps) {
       setError(null);
       putSearchHotkey(next)
         .then((p) => {
+          // Answered after another window's newer write was heard: that one stands.
+          if (prefsSuperseded(p)) return;
           publishSearchHotkey(p.search?.hotkey);
           onChange(p);
         })

@@ -247,10 +247,13 @@ export function modalShowing(el: Element): boolean {
   }
 }
 
-/** Is a modal dialog (other than the search itself) showing in `doc`? */
-export function modalUpIn(doc: Document): boolean {
+/** Is a modal dialog (other than the search itself) showing in `doc`? `except`: a selector for a surface that
+ *  does not count (the + menu, which the search's key closes). */
+export function modalUpIn(doc: Document, except?: string): boolean {
   try {
-    return Array.from(doc.querySelectorAll(MODAL_SELECTOR)).some(modalShowing);
+    return Array.from(doc.querySelectorAll(MODAL_SELECTOR)).some(
+      (el) => modalShowing(el) && !(except && (el.closest(except) || el.querySelector(except))),
+    );
   } catch {
     return false;
   }

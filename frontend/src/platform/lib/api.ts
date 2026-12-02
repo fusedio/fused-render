@@ -2106,6 +2106,14 @@ export function onPrefsWrittenElsewhere(handler: (p: Prefs) => void): () => void
   };
 }
 
+/** Is `p` older than a prefs answer this page has already seen (its own PUT
+ *  answers, the channel's)? A PUT answered late, after another tab or window's
+ *  newer write was heard, must not be published over it. A payload without a
+ *  revision (an old server) is never superseded. */
+export function prefsSuperseded(p: Prefs): boolean {
+  return typeof p.revision === "number" && p.revision < prefsRevision;
+}
+
 /** Tests only: drop every prefs-channel handler and close the listening
  *  channel, so one suite's posts never land in another's module state (a
  *  flag module's import-time handler). A module that follows the channel

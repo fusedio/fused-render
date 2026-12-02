@@ -98,8 +98,9 @@ describe("searchChordParts (the cheat sheet's pills)", () => {
 // A fake document tree: enough of Document / HTMLIFrameElement for installSearchKey's frame walk.
 type Listener = (e: unknown) => void;
 // A modal element as the visibility rule reads it.
-const fakeModal = (o: { hidden?: boolean; rects?: number; w?: number; h?: number; visibility?: string } = {}) => ({
-  closest: (sel: string) => (sel === "[hidden]" && o.hidden ? {} : null),
+const fakeModal = (o: { hidden?: boolean; rects?: number; w?: number; h?: number; visibility?: string; inMenu?: boolean } = {}) => ({
+  closest: (sel: string) => ((sel === "[hidden]" && o.hidden) || (sel === ".ws-newmenu" && o.inMenu) ? {} : null),
+  querySelector: () => null,
   getClientRects: () => ({ length: o.rects ?? 1 }),
   getBoundingClientRect: () => ({ width: o.w ?? 300, height: o.h ?? 200 }),
   ownerDocument: { defaultView: { getComputedStyle: () => ({ visibility: o.visibility ?? "visible" }) } },
@@ -245,5 +246,16 @@ describe("overlapping prefs reads", () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(searchHotkey()).toBe("shift+cmd+f");
     resetSearchKeyForTests();
+  });
+});
+
+describe("modalUpIn(doc, except)", () => {
+  test("the + menu does not count when excepted; anything else showing does", () => {
+    const doc = new FakeDoc();
+    doc.modals = [fakeModal({ inMenu: true })];
+    expect(modalUpIn(doc as never)).toBe(true);
+    expect(modalUpIn(doc as never, ".ws-newmenu")).toBe(false);
+    doc.modals.push(fakeModal()); // a Tasks dialog up meanwhile
+    expect(modalUpIn(doc as never, ".ws-newmenu")).toBe(true);
   });
 });
