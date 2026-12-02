@@ -128,6 +128,10 @@ export interface WorkspaceHostApi {
    *  True when it did (false: no host layout is mounted — the setup
    *  wizard owns the window — so ⌘T falls through). */
   newTab?(): boolean;
+  /** ⌘W: close the shown tab — a pinned one on a second press, the last one
+   *  never. True when the strip took the press (false: one tab left, or no
+   *  host layout — ⌘W falls through to the window's own Close). */
+  closeShownTab?(): boolean;
   /** THE IN-APP SEARCH'S KEY (SPEC §57), pressed in a frame or the host's own
    *  chrome: `chord` is the press as plain data, `blocked` whether the asking
    *  document has a modal or an overlay up. True when it was the search's
@@ -223,6 +227,7 @@ export function bootWorkspaceHost(fallback: (url: string) => void): void {
     canRunInTerminal: () => impl?.canRunInTerminal?.() ?? false,
     openTerminal: (req) => impl?.openTerminal?.(req),
     newTab: () => impl?.newTab?.() ?? false,
+    closeShownTab: () => impl?.closeShownTab?.() ?? false,
     searchKey: (chord, blocked, from) => impl?.searchKey?.(chord, blocked, from) ?? false,
     openTabs: (from) => impl?.openTabs?.(from) ?? [],
     switchToTab: (from, id) => impl?.switchToTab?.(from, id),
@@ -336,11 +341,9 @@ export function installWorkspaceFrameSink(onboardingPath: string): void {
     // page opens on the left. The Tasks and the Bots page are tabs of their
     // own (WS-49, WS-50), and a page another tab already shows is that tab's
     // (WS-46). The host decides; false = ours.
+    // (A PINNED tab's hop to another page — Home's, by default — is the
+    // host's too: a new tab, the pinned one left where it is.)
     if (host.takeHop?.(href, role, window)) return true;
-    if (WS_ROLE === "home" && path !== "/home" && path !== "/") {
-      host.openPage(href, { newTab: true });
-      return true;
-    }
     return false;
   });
 }
@@ -382,6 +385,28 @@ export function installWorkspaceNewTabKey(): void {
       // Taken only when the menu opened: with no host layout mounted (the setup
       // wizard owns the window) the chord falls through untouched.
       if (workspaceHost()?.newTab?.() !== true) return;
+      e.preventDefault();
+      e.stopPropagation();
+    },
+    true,
+  );
+}
+
+/** ⌘W CLOSES THE SHOWN TAB (owner, 2026-12-02; Chrome's) wherever the keyboard
+ *  is in a workspace — the host's chrome or any frame, each listening for
+ *  itself, in capture, as ⌘T does. A pinned tab asks for a second press; with
+ *  one tab left (or no host layout) the chord falls through untouched, to the
+ *  window's own Close. Nothing outside a workspace. */
+export function installWorkspaceCloseTabKey(): void {
+  if (typeof document === "undefined" || (!hostOn && WS_ROLE === null)) return;
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.isComposing || e.repeat || e.shiftKey || e.altKey || !isMod(e) || e.key.toLowerCase() !== "w") return;
+      // A terminal's own Ctrl+W (delete the word before the cursor, off Mac)
+      // stays the terminal's.
+      if (!e.metaKey && e.target instanceof Element && e.target.closest(".xterm")) return;
+      if (workspaceHost()?.closeShownTab?.() !== true) return;
       e.preventDefault();
       e.stopPropagation();
     },

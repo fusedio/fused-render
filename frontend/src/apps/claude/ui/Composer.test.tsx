@@ -2232,6 +2232,21 @@ test("focus alone opens the idle line — no click or key needed — and focus o
   expect(cls()).toContain("is-idle");
 });
 
+test("alwaysOpen (the workspace's right panel) never folds — not idle, not on a blur (Akshil, 2026-12-02)", () => {
+  const m = mount({ alwaysOpen: true });
+  const form = () => m.root.findByType("form");
+  const cls = () => String(form().props.className);
+  expect(cls()).not.toContain("is-idle");
+  act(() => form().props.onFocus({ target: { closest: () => null } }));
+  act(() =>
+    form().props.onBlur({
+      relatedTarget: null,
+      currentTarget: { contains: () => false, ownerDocument: { querySelector: () => null } },
+    }),
+  );
+  expect(cls()).not.toContain("is-idle");
+});
+
 test("focus on the background chip or its popover does not unfold the card", () => {
   const m = mount();
   const form = () => m.root.findByType("form");

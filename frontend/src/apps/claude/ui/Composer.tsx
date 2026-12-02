@@ -409,6 +409,15 @@ export interface ComposerCardProps {
   smallCard?: boolean;
   /** With `smallCard`: the card is showing THIS chat. False folds it back. */
   smallCardShown?: boolean;
+  /**
+   * NEVER FOLDS (Akshil, 2026-12-02: "the composer should be open in expanded
+   * sidebar so it doesn't shift much when we switch between tasks"): the
+   * workspace's right panel (WorkspacePanel ChatView) is a chat with room for
+   * the whole card, and a card that folded each time the keyboard went to a
+   * tab — and opened again as a task switch gave it the caret — moved the
+   * transcript above it on every switch. Here the card is always open.
+   */
+  alwaysOpen?: boolean;
   // `focusRequest` IS GONE (Bugbot review of caef75eb1, LOW). It was the seat
   // for "a never-sent chat's row was pressed, put the caret in the box", and
   // that road went with the draft MOVE out of the Recent list — a press now
@@ -700,6 +709,7 @@ export function ComposerCard({
   onLocalCommand,
   smallCard: smallCardProp = false,
   smallCardShown = false,
+  alwaysOpen = false,
 }: ComposerCardProps) {
   // THE LABEL IS THE DOOR, so the mode needs one: a settled chat with no model
   // to name (no label drawn) falls back to the ordinary focus-opens card.
@@ -774,13 +784,13 @@ export function ComposerCard({
   useEffect(() => {
     if (smallCard && !smallCardShown) setOpened(false);
   }, [smallCard, smallCardShown]);
-  const active = variant === "chat" && (smallCard ? opened : within);
+  const active = variant === "chat" && (alwaysOpen || (smallCard ? opened : within));
   /** A pointer is down somewhere in the document / a fold was decided during
    *  that press and waits for its click — see the effect below. */
   const pressRef = useRef(false);
   const foldPendingRef = useRef(false);
   useEffect(() => {
-    if (!active || smallCard) return;
+    if (!active || smallCard || alwaysOpen) return;
     const form = formRef.current;
     if (!form) return;
     const doc = form.ownerDocument;
@@ -824,7 +834,7 @@ export function ComposerCard({
       doc.removeEventListener("pointerup", onDocPointerUp, true);
       doc.removeEventListener("pointercancel", onDocPointerUp, true);
     };
-  }, [active, smallCard]);
+  }, [active, smallCard, alwaysOpen]);
   const onFormBlur = useCallback((ev: React.FocusEvent<HTMLFormElement>) => {
     // Focus moving BETWEEN the form's own controls is a blur too; only one
     // that leaves the form is a leave.

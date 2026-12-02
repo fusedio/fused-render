@@ -107,6 +107,10 @@ export function ChatView({ file, sessionId, queued, initialAsk, host, mount, sho
         onNavigate={onNavigate}
         onBreakout={breakoutOpener()}
         focusRef={focusRef}
+        // ALWAYS OPEN (owner, 2026-12-02): the panel's composer is the full
+        // card whether or not the keyboard is in it, so switching tasks — or
+        // clicking into a tab — never folds or unfolds it under the transcript.
+        composerAlwaysOpen
         {...(initialAsk ? { initialAsk } : {})}
       />
     </div>

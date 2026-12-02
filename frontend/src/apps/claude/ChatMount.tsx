@@ -353,6 +353,9 @@ export interface ChatMountProps {
   smallCard?: boolean;
   /** With `smallCard`: this chat is the one the card shows. */
   smallCardShown?: boolean;
+  /** The composer never folds (ComposerCard `alwaysOpen`): the workspace's
+   *  right panel. */
+  composerAlwaysOpen?: boolean;
   /** KEPT, HIDDEN behind another chat (ClaudeChat `seatHidden`): never the
    *  front seat on its shared chat. */
   seatHidden?: boolean;
@@ -440,6 +443,7 @@ export function ChatMount(props: ChatMountProps) {
         {...(props.onWorktreeRemoved ? { onWorktreeRemoved: props.onWorktreeRemoved } : {})}
         {...(props.recap ? { recap: true } : {})}
         {...(props.smallCard ? { smallCard: true, smallCardShown: !!props.smallCardShown } : {})}
+        {...(props.composerAlwaysOpen ? { composerAlwaysOpen: true } : {})}
         {...(props.seatHidden ? { seatHidden: true } : {})}
       />
      </Suspense>

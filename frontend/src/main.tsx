@@ -10,6 +10,7 @@ import {
   announceWorkspaceRole,
   bootWorkspaceHost,
   installWorkspaceFrameSink,
+  installWorkspaceCloseTabKey,
   installWorkspaceNewTabKey,
   installWorkspaceSearchKey,
   onNativeWorkspaceOpen,
@@ -188,6 +189,7 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
     installWorkspaceSearchKey();
     // ⌘ / middle click on an in-app link: a tab of the host (§56 WS-51).
     installWorkspaceNewTabClicks();
+    installWorkspaceCloseTabKey();
     // ⌘+ / ⌘− / ⌘0 in a chat, and the saved chat text size — after the layout
     // hydrate (or its bound), so the first paint is already at that size.
     installChatZoom();
