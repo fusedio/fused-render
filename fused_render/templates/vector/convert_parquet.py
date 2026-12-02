@@ -24,7 +24,7 @@ def main(file: str = "", overwrite: str = "0"):
     import pyogrio
     import vector_reader
 
-    stem = file.rsplit(".", 1)[0]
+    stem = os.path.splitext(file)[0]
     dst, i = stem + ".parquet", 0
     while os.path.exists(dst) and str(overwrite) != "1":
         i += 1
@@ -38,7 +38,7 @@ def main(file: str = "", overwrite: str = "0"):
         if ogr.tag:
             for part, span in zip(parts, ogr.spans):
                 part.insert(0, ogr.tag, span[0])
-        gdf = gpd.GeoDataFrame(pd.concat([p.to_crs(crs) if p.crs else p for p in parts],
+        gdf = gpd.GeoDataFrame(pd.concat([(p if p.crs else p.set_crs(4326)).to_crs(crs) if crs else p for p in parts],
                                          ignore_index=True), crs=crs)
     except Exception as e:  # noqa: BLE001
         return {"error": f"could not read vector file: {type(e).__name__}: {e}"}

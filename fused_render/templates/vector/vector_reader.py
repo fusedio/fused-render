@@ -26,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import truststore
 
-os.environ["GDAL_SKIP"] = "OGR_VRT"
+os.environ.update(GDAL_SKIP="OGR_VRT", GDAL_VRT_ENABLE_RAWRASTERBAND="NO")
 truststore.inject_into_ssl()
 
 import geopandas as gpd
@@ -219,7 +219,7 @@ def _h3_columns(pf, cands):
         elif chunks and chunks[0].total_uncompressed_size <= 64 * max(chunks[0].num_values, 64):
             sample.append(name)
     if sample:
-        table = pf.read_row_group(0, columns=sample).slice(0, 128)
+        table = pa.Table.from_batches([next(pf.iter_batches(batch_size=128, columns=sample))])
         for name in sample:
             vals = [v for v in table[name].to_pylist() if v is not None][:50]
             if vals and sum(map(bool, map(_cell, vals))) * 10 >= len(vals) * 9:
@@ -523,7 +523,7 @@ class _Raster:
     def _read(self, level, bands, box):
         with self._dataset(level) if isinstance(level, int) else contextlib.nullcontext() as ds:
             at, h, w = (ds.transform, ds.height, ds.width) if ds else (level[1], *level[0].shape[1:])
-            cols, rows = zip(~at * (box[0], box[3]), ~at * (box[2], box[1]))
+            cols, rows = zip(*(~at * (x, y) for x in box[::2] for y in box[1::2]))
             c0, c1 = max(0, math.floor(min(cols)) - 1), min(w, math.ceil(max(cols)) + 1)
             r0, r1 = max(0, math.floor(min(rows)) - 1), min(h, math.ceil(max(rows)) + 1)
             if c1 <= c0 or r1 <= r0:
@@ -589,9 +589,14 @@ def _ranged(url):
         path = os.path.join(tempfile.gettempdir(), "fused-render-vector",
                             hashlib.sha1(url.encode()).hexdigest()[:16] + "." + _ext(url))
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with urllib.request.urlopen(url, timeout=120) as r, open(path + ".part", "wb") as f:
-            shutil.copyfileobj(r, f)
-        os.replace(path + ".part", path)
+        fd, part = tempfile.mkstemp(dir=os.path.dirname(path))
+        try:
+            with urllib.request.urlopen(url, timeout=120) as r, os.fdopen(fd, "wb") as f:
+                shutil.copyfileobj(r, f)
+            os.replace(part, path)
+        finally:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(part)
         return path
 
 
@@ -617,7 +622,7 @@ def main(file: str = "", op: str = "meta", start: int = 0, column: str = "", chu
         if not os.path.exists(file):
             return {"error": f"not a file: {file}"}
     try:
-        file = _ranged(file) if remote else file
+        file = _ranged(file) if remote and _ext(file) != "shp" else file
         stem, _, ext = (file.split("?")[0] if remote else file).rpartition(".")
         files = [file] + ([f"{stem}.{e}" for e in ("shx", "dbf", "prj", "cpg")] if ext.lower() == "shp" else [])
         sizes = ThreadPoolExecutor(len(files)).map(_size, files) if op == "meta" else ()

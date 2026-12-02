@@ -1,6 +1,9 @@
+import base64
 import json
 import os
+import struct
 import subprocess
+import zlib
 
 import pytest
 from _range_bucket import bucket  # noqa: F401
@@ -59,11 +62,16 @@ pq.write_table(pa.table({"meta": [{"parent": v} for v in ints], "hex": [-1] + in
                f"{d}/h3int.parquet", row_group_size=100)
 pq.write_table(pa.table({"region": cells, "blob": [c.encode() for c in cells], "dec": list(map(str, ints))}),
                f"{d}/h3str.parquet")
+pq.write_table(pa.table({"hex": [-1] + ints[1:]}), f"{d}/h3tiny.parquet", row_group_size=2)
 grid = np.arange(4096, dtype="float32").reshape(64, 64)
 grid[0, 0] = -9999
 with rasterio.open(f"{d}/r.tif", "w", driver="GTiff", width=64, height=64, count=1, dtype="float32", nodata=-9999,
                    crs="EPSG:4326", transform=rasterio.transform.from_origin(10, 50.64, 0.01, 0.01)) as r:
     r.write(grid, 1)
+with rasterio.open(f"{d}/rot.tif", "w", driver="GTiff", width=200, height=200, count=1, dtype="float32", crs="EPSG:4326",
+                   transform=rasterio.transform.Affine.translation(10, 50.64) * rasterio.transform.Affine.rotation(45)
+                   * rasterio.transform.Affine.scale(0.002, -0.002)) as r:
+    r.write(np.ones((1, 200, 200), "float32"))
 """
 
 _MAIN = r"""
@@ -149,6 +157,16 @@ def _read(*paths):
     return _main(*({"file": p, "chunk": 600} for p in paths))
 
 
+def _opaque(png):
+    data, i, idat = base64.b64decode(png), 8, b""
+    while i < len(data):
+        n, kind = struct.unpack(">I4s", data[i:i + 8])
+        idat += data[i + 8:i + 8 + n] if kind == b"IDAT" else b""
+        i += 12 + n
+    raw = zlib.decompress(idat)
+    return sum(raw[r + 4:r + 1025:4].count(255) for r in range(0, len(raw), 1025)) / 65536
+
+
 def test_a_streamed_shapefile_reads_its_sidecars_like_the_local_one(files, bucket):  # noqa: F811
     sidecars = sorted(p.name for p in files.glob("t.*") if p.suffix != ".parquet")
     assert {".shx", ".dbf", ".prj"} <= {os.path.splitext(n)[1] for n in sidecars}
@@ -196,6 +214,13 @@ def test_a_vrt_is_refused_and_odd_parquet_columns_still_render(tmp_path):
     pq.write_table(pa.table({"width3": [1], "n": [2]}), tmp_path / "plain.parquet")
     evil, odd, plain = _read(tmp_path / "evil.geojson", tmp_path / "odd.parquet", tmp_path / "plain.parquet")
     (picked,) = _main({"file": tmp_path / "plain.parquet", "geom": "h3:n"})
+    (tmp_path / "raw.vrt").write_text(
+        '<VRTDataset rasterXSize="6" rasterYSize="1"><SRS>EPSG:4326</SRS><GeoTransform>0,1,0,1,0,-1</GeoTransform>'
+        '<VRTRasterBand dataType="Byte" band="1" subClass="VRTRawRasterBand"><SourceFilename relativetoVRT="1">'
+        'secret.csv</SourceFilename><ImageOffset>6</ImageOffset><PixelOffset>1</PixelOffset><LineOffset>6</LineOffset>'
+        '</VRTRasterBand></VRTDataset>')
+    (raw,) = _main({"file": tmp_path / "raw.vrt", "op": "value", "at": "0.5,0.5"})
+    assert "values" not in raw
     assert "SECRET" not in json.dumps(evil) and "not recognized" in evil["error"]
     assert odd["table"] == [{"tags": "[1, 2]", "at": "1970-01-01 00:00:00+00:00", "geometry": "attr"}]
     assert (odd["count"], len(odd["first"]["parts"])) == (1, 1)
@@ -282,30 +307,33 @@ def test_h3_cells_draw_as_hexagons_from_int_text_or_blob_columns(files, bucket):
     import base64
 
     _serve(bucket, files, "h3int.parquet")
-    local, remote, text, blob, dec = _main(
+    local, remote, text, blob, dec, tiny = _main(
         {"file": files / "h3int.parquet"}, {"file": bucket.url("v/h3int.parquet")},
         {"file": files / "h3str.parquet"}, {"file": files / "h3str.parquet", "geom": "h3:blob"},
-        {"file": files / "h3str.parquet", "geom": "h3:dec"})
+        {"file": files / "h3str.parquet", "geom": "h3:dec"}, {"file": files / "h3tiny.parquet"})
     assert "error" not in local and remote == local
     assert (local["geometry"], local["h3_resolution"], local["count"]) == ("h3:hex", 10, 331)
     assert not any("meta" in g for g in local["geometry_options"])
     ids = [i for p in local["first"]["parts"] for i in memoryview(base64.b64decode(p["ids"])).cast("I")]
     assert ids == list(range(1, 331))
-    assert (text["geometry"], blob["geometry"], dec["geometry"]) == ("h3:region", "h3:blob", "h3:dec")
+    assert (text["geometry"], blob["geometry"], dec["geometry"], tiny["geometry"]) == (
+        "h3:region", "h3:blob", "h3:dec", "h3:hex")
     assert text["first"] == blob["first"] == dec["first"]
 
 
 def test_a_geotiff_serves_tiles_values_and_band_stats_locally_and_remotely(files, bucket):  # noqa: F811
     _serve(bucket, files, "r.tif")
-    local, remote, tile, value, nodata, outside = _main(
+    local, remote, tile, away, turned, value, nodata, outside = _main(
         {"file": files / "r.tif"}, {"file": bucket.url("v/r.tif")},
         {"file": bucket.url("v/r.tif"), "op": "tile", "tile": "10/541/345"},
+        {"file": files / "r.tif", "op": "tile", "tile": "10/545/345"},
+        {"file": files / "rot.tif", "op": "tile", "tile": "12/2164/1377"},
         {"file": files / "r.tif", "op": "value", "at": "10.205,50.505"},
         {"file": files / "r.tif", "op": "value", "at": "10.001,50.639"},
         {"file": files / "r.tif", "op": "value", "at": "11,50"})
     assert local["kind"] == "raster" and remote == local
     assert local["bounds"] == pytest.approx([10, 50, 10.64, 50.64]) and local["bands"][0]["min"] == 1
-    assert tile["png"].startswith("iVBORw0KGgo")
+    assert (_opaque(tile["png"]), _opaque(away["png"]), _opaque(turned["png"])) == (1, 0, 1)
     assert (value, nodata, outside) == ({"values": [852.0]}, {"values": [None]}, {"values": None})
 
 
@@ -319,7 +347,10 @@ def test_a_remote_zip_lists_its_members_and_a_server_without_ranges_is_downloade
     bucket.objects["/v/z.zip"] = (tmp_path / "z.zip").read_bytes()
     _serve(bucket, files, "six.geojson")
     (zipped,) = _read(bucket.url("v/z.zip"))
+    sidecars = [p.name for p in files.glob("t.*") if p.suffix != ".parquet"]
+    _serve(bucket, files, *sidecars)
     bucket.ignore_range = True
-    (whole,) = _read(bucket.url("v/six.geojson"))
+    whole, shp = _read(bucket.url("v/six.geojson"), bucket.url("v/t.shp"))
     assert (zipped["layers"], zipped["count"]) == (["six", "tag"], 602)
     assert (whole["count"], whole["file_size"]) == (600, len(bucket.objects["/v/six.geojson"]))
+    assert shp["count"] == 3000

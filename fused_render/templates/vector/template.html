@@ -198,7 +198,7 @@ const P = {
   colorBy: () => fused.params.get('colorby') || '',
   geom: () => fused.params.get('geom') || '',
   cmap: () => fused.params.get('cmap') || 'viridis',
-  basemap: () => BASEMAPS[fused.params.get('basemap')] ? fused.params.get('basemap') : 'light',
+  basemap: () => Object.hasOwn(BASEMAPS, fused.params.get('basemap')) ? fused.params.get('basemap') : 'light',
   limit: () => Math.max(1, parseInt(fused.params.get('limit'), 10) || LIMIT),
   dir:  () => fused.params.get('dir') || (P.file() && !isUrl(P.file()) ? P.file().replace(/\/[^/]*$/, '') : '~'),
   showAll: () => fused.params.get('showall') === '1',
@@ -354,7 +354,8 @@ function renderLegend(){
 function clearLayers(){
   for (const {src, layers} of chunks){ layers.forEach(id => map.removeLayer(id)); map.removeSource(src); }
   if (map.getLayer('ras')){ map.removeLayer('ras'); map.removeSource('ras'); }
-  chunks = []; hover = null; loaded = 0; colors = null;
+  chunks = []; hover = null; loaded = 0; colors = null; valueSeq++;
+  els.mapTip.style.display = 'none';
   attrs.clear();
   if (popup){ popup.remove(); popup = null; }
 }
@@ -607,12 +608,12 @@ function progress(){
 }
 
 async function applyColorBy(){
-  const col = P.colorBy(), file = loadedFile, want = data && Math.min(P.limit(), data.count);
+  const col = P.colorBy(), meta = data, want = data && Math.min(P.limit(), data.count);
   if (!data || raster() || (colors ? colors.col === col && colors.values.length >= want : !col)) return;
   if (!col){ colors = null; restyle(); return; }
   status(`Reading "${col}" for ${fmt(want)} features…`, false, true);
   const r = await read({op: 'column', column: col, stop: String(want)});
-  if (P.colorBy() !== col || loadedFile !== file) return;
+  if (P.colorBy() !== col || data !== meta) return;
   if (r.error){ status('color by failed: ' + r.error, true); return; }
   colors = {col, values: r.values, ...summarize(r.values)};
   for (const {src, fc} of chunks){
@@ -639,6 +640,7 @@ async function streamFrom(next){
     if (els.metaPanel.style.display === 'block') renderMeta();
   }
   streaming = false;
+  if (loaded > P.limit()) return loadFile();
   renderMeta();
   if (!moved) fitToData();
   if (stopped || P.file() !== file) return progress();
