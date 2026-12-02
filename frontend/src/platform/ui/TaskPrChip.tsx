@@ -5,7 +5,7 @@
 // TaskPrChip is a re-export for the hosts that pass it as `headerExtra`.
 import { GitPullRequest } from "lucide-react";
 import type { Task } from "@platform/lib/api";
-import { usePrStatuses } from "@platform/lib/prStatus";
+import { peekPrTitle, usePrStatuses } from "@platform/lib/prStatus";
 import { prKey, prRefsOf, prUrl, type PrRef } from "@platform/lib/task-prs";
 import "./task-pr-dot.css";
 import { Popover, PopoverContent, PopoverTrigger } from "@platform/shadcn/ui/popover";
@@ -19,12 +19,14 @@ export function PrPopList({ refs }: { refs: PrRef[] }) {
     <ul>
       {refs.map((r) => {
         const state = statuses[prKey(r)];
+        const title = peekPrTitle(prKey(r));
         return (
           <li key={prKey(r)}>
             {state ? <span className="task-pr-dot" data-status={state} title={state} /> : null}
             <a href={prUrl(r) ?? undefined} target="_blank" rel="noopener noreferrer">
               {r.repo} #{r.number}
             </a>
+            {title ? <span className="task-pr-title">{title}</span> : null}
           </li>
         );
       })}

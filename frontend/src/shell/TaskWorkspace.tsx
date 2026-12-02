@@ -17,7 +17,7 @@ import type { Task, TaskHold } from "@platform/lib/api";
 import { notify } from "@platform/lib/notifications";
 import { peekPrHead, usePrStatuses } from "@platform/lib/prStatus";
 import { navigateUrl } from "@platform/lib/router";
-import { prKey, prRefsOf } from "@platform/lib/task-prs";
+import { prKey, prRefsOf, type PrRef } from "@platform/lib/task-prs";
 import { Popover, PopoverContent, PopoverTrigger } from "@platform/shadcn/ui/popover";
 import { PrPopList } from "@platform/ui/TaskPrChip";
 import { TaskStar } from "@platform/ui/TaskStar";
@@ -46,10 +46,8 @@ import {
 } from "@shell/tasks-lib";
 import {
   bgJobBadge,
-  capList,
   groupCollapsed,
   groupTasks,
-  MAX_PRS,
   orderPrs,
   messagePreview,
   blockingReasons,
@@ -205,48 +203,67 @@ function useRowPorts(keys: string[]): Record<string, number[]> {
   return ports;
 }
 
+/** The "+N" button and its popover (the chat header's PrPopList: the PRs as
+ *  links with their GitHub status). Clicks stop here so they never reach the
+ *  card's open/peek handler (the popover renders in a portal, but React still
+ *  bubbles its events through this tree). */
+function PrMore({ refs, trigger }: { refs: PrRef[]; trigger: string }) {
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            className={trigger}
+            aria-label={`${refs.length} more pull requests`}
+            onClick={(e) => e.stopPropagation()}
+          />
+        }
+      >
+        +{refs.length}
+      </PopoverTrigger>
+      <PopoverContent className="task-pr-pop" align="start" onClick={(e) => e.stopPropagation()}>
+        <PrPopList refs={refs} />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 function PrChips({ task, states }: { task: Task; states: ReturnType<typeof usePrStatuses> }) {
   const refs = prRefsOf(task).filter((r) => r.repo);
   if (refs.length === 0) return null;
-  // Merged pull requests never take a chip of their own: they ride in the "+N"
-  // popover with the open ones past the cap.
+  // Chips are the first two live (open or draft) PRs, in orderPrs order; the
+  // second only when the card is wide (`.ws-pr-extra` hides under the card's
+  // narrow container query). With no live PR the card still shows the newest
+  // one chip. Everything else rides in the "+N" popover. The second chip's
+  // hidden form needs its own count, so a narrow "+N" (which also lists the
+  // second PR) swaps in for the wide one under the same query.
   const ordered = orderPrs(refs, states);
-  const live = ordered.filter((r) => states[prKey(r)] !== "merged");
-  const { shown } = capList(live, MAX_PRS);
+  const live = ordered.filter((r) => states[prKey(r)] === "open" || states[prKey(r)] === "draft");
+  const shown = live.length > 0 ? live.slice(0, 2) : ordered.slice(0, 1);
   const rest = ordered.filter((r) => !shown.includes(r));
-  const more = rest.length;
+  const extra = shown[1];
   return (
     <span className="ws-prs">
-      {shown.map((r) => {
+      {shown.map((r, i) => {
         const state = states[prKey(r)];
         return (
-          <span key={prKey(r)} className="ws-pr" title={state === null ? "status unknown" : state}>
+          <span
+            key={prKey(r)}
+            className={i === 1 ? "ws-pr ws-pr-extra" : "ws-pr"}
+            title={state === null ? "status unknown" : state}
+          >
             <PrNumChip prRef={r} status={state ?? ""} />
           </span>
         );
       })}
-      {more > 0 && (
-        // The chat header's overflow popover (platform/ui/TaskPrChip): the rest
-        // as links with their GitHub status. Clicks stop here so they never
-        // reach the card's open/peek handler (the popover renders in a portal,
-        // but React still bubbles its events through this tree).
-        <Popover>
-          <PopoverTrigger
-            render={
-              <button
-                type="button"
-                className="task-pr-more"
-                aria-label={`${more} more pull requests`}
-                onClick={(e) => e.stopPropagation()}
-              />
-            }
-          >
-            +{more}
-          </PopoverTrigger>
-          <PopoverContent className="task-pr-pop" align="start" onClick={(e) => e.stopPropagation()}>
-            <PrPopList refs={rest} />
-          </PopoverContent>
-        </Popover>
+      {extra ? (
+        <>
+          {rest.length > 0 && <PrMore refs={rest} trigger="task-pr-more ws-more-wide" />}
+          <PrMore refs={[extra, ...rest]} trigger="task-pr-more ws-more-narrow" />
+        </>
+      ) : (
+        rest.length > 0 && <PrMore refs={rest} trigger="task-pr-more" />
       )}
     </span>
   );
