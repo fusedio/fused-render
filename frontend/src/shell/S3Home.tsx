@@ -8,8 +8,10 @@
 // wizard's index step; prefs `remote_index_selected`). "Refresh all" and a
 // row's Retry sync the selection; an index left out of it reads "Not on this
 // computer" with its download size, and its own Sync adds it and starts its
-// download. There is no way to remove one here: leaving the selection never
-// deletes a copy. The totals are the server's sums over copies on disk.
+// download. A kept one has Remove (asked once, in the row), which drops it
+// from the selection and deletes its copy. Each row's Open and keep/remove
+// slot sit in the same place on every row. The totals are the server's sums
+// over copies on disk, so a removal lowers them.
 //
 // App.tsx mounts this instead of RemoteView for that one location, in the same
 // column frame and under the same crumb bar, whose S3 crumbs
@@ -38,7 +40,7 @@ import { RemoteHitsGroup, remoteHighlightTerm, useRemoteHits } from "@apps/explo
 import { MIN_QUERY_CHARS } from "@apps/explorer/lib/home-search";
 import { useRankedSearchEnabled } from "@apps/explorer/lib/ranked-search-pref";
 import { ENV_NAMES, isWorkbenchEnv } from "@apps/canvases/api";
-import { refreshS3Buckets, useS3Buckets } from "./home/data";
+import { refreshS3Buckets, removeS3Index, useS3Buckets } from "./home/data";
 import { DEFAULT_ENV_PREFS_URL, hasEnvChoice } from "./settings/registry";
 
 /** Where signing in to Fused happens (the Canvases page; the Home Canvases
@@ -131,18 +133,37 @@ function Totals({ data }: { data: RemoteBucketsResult }) {
 const TH = "px-3 py-2.5 text-xs font-medium text-muted-foreground whitespace-nowrap";
 const TD = "px-3 py-3.5 align-top";
 
+/** What a row's own request is doing: its Sync or its Remove is out. */
+type RowAction = "sync" | "remove";
+
 function BucketRow({
   b,
   busy,
+  acting,
+  error,
   onRetry,
   onSync,
+  onRemove,
 }: {
   b: RemoteBucket;
+  /** "Refresh all" is running (it also drives Retry). */
   busy: boolean;
+  acting: RowAction | undefined;
+  /** This row's last Sync or Remove failed. */
+  error: string | undefined;
   onRetry: () => void;
   onSync: () => void;
+  onRemove: () => void;
 }) {
   const sync = remoteSync(b);
+  const [confirming, setConfirming] = useState(false);
+  // THE KEEP/REMOVE SLOT. Kept (selected) or holding a copy: Remove, which
+  // drops it from the selection and deletes the copy. Left out: Sync. Left
+  // out with an old copy ("Not kept up to date"): both. A kept index on its
+  // FIRST download has nothing to remove yet: the slot shows that download.
+  const ready = b.state === "ready";
+  const firstDownload = !ready && b.selected !== false && (b.syncing || b.state === "fetching");
+  const removable = ready || b.selected !== false;
   const link = sync.open ? spaLinkProps(b.url, { isDir: true }) : null;
   const size = formatSize(b.bytes ?? null);
   // An index not on this computer: what its first download would cost, from
@@ -196,31 +217,87 @@ function BucketRow({
         {sync.counts && changed ? changed : DASH}
       </td>
       <td className={TD + " pr-5 text-right whitespace-nowrap"}>
-        <div className="inline-flex items-center gap-1">
-          {sync.retry && (
-            <Button size="sm" variant="ghost" disabled={busy} onClick={onRetry}>
-              Retry
-            </Button>
-          )}
-          {sync.sync && (
-            <Button size="sm" variant="outline" disabled={busy} onClick={onSync}>
-              Sync
-            </Button>
-          )}
-          {link && (
-            // The app's global link style (underline, link and visited
-            // colours) outranks the button classes on an <a>, so they are
-            // overridden here: this is a button that happens to navigate.
-            <a
-              href={link.href}
-              onClick={link.onClick}
-              className={buttonVariants({ size: "sm", variant: "outline" }) + " gap-1 !text-foreground !no-underline"}
+        {confirming ? (
+          // The one question before a delete, in the row: it replaces the
+          // row's buttons, in their place, until answered.
+          <div className="inline-flex items-center gap-1">
+            <span className="mr-1 text-xs text-muted-foreground">Remove the local index?</span>
+            <Button
+              size="sm"
+              variant="destructive"
+              onClick={() => {
+                setConfirming(false);
+                onRemove();
+              }}
             >
-              Open
-              <ArrowRight className="size-3.5 text-muted-foreground" aria-hidden="true" />
-            </a>
-          )}
-        </div>
+              Remove
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>
+              Cancel
+            </Button>
+          </div>
+        ) : (
+          // Right-aligned with Open last, so Open and the keep/remove slot
+          // beside it sit in the same place on every row whatever the slot
+          // holds.
+          <div className="inline-flex items-center gap-1">
+            {sync.retry && (
+              <Button size="sm" variant="ghost" disabled={busy || !!acting} onClick={onRetry}>
+                Retry
+              </Button>
+            )}
+            {acting ? (
+              <Button size="sm" variant="outline" disabled>
+                {acting === "remove" ? "Removing…" : "Syncing…"}
+              </Button>
+            ) : firstDownload ? (
+              <Button size="sm" variant="outline" disabled>
+                Syncing…
+              </Button>
+            ) : (
+              <>
+                {sync.sync && (
+                  <Button size="sm" variant="outline" onClick={onSync}>
+                    Sync
+                  </Button>
+                )}
+                {removable && (
+                  <Button size="sm" variant="ghost" onClick={() => setConfirming(true)}>
+                    Remove
+                  </Button>
+                )}
+              </>
+            )}
+            {link ? (
+              // The app's global link style (underline, link and visited
+              // colours) outranks the button classes on an <a>, so they are
+              // overridden here: this is a button that happens to navigate.
+              <a
+                href={link.href}
+                onClick={link.onClick}
+                className={buttonVariants({ size: "sm", variant: "outline" }) + " gap-1 !text-foreground !no-underline"}
+              >
+                Open
+                <ArrowRight className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              </a>
+            ) : (
+              // Browsing reads the local index (no request per folder), so
+              // an index not here yet cannot open. Drawn, disabled, so the
+              // column keeps its shape and says why.
+              <span title={sync.kind === "unselected" ? "Sync this bucket to browse it" : "Opens once its index is downloaded"}>
+                <Button size="sm" variant="outline" disabled className="gap-1">
+                  Open
+                  <ArrowRight className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                </Button>
+              </span>
+            )}
+          </div>
+        )}
+        {error && (
+          <div role="alert" className="mt-1 ml-auto max-w-[18rem] truncate text-xs text-destructive" title={error}>
+            {error}
+          </div>
+        )}
       </td>
     </tr>
   );
@@ -230,16 +307,21 @@ function BucketTable({
   buckets,
   busy,
   onRetry,
-  syncing,
+  acting,
+  errors,
   onSync,
+  onRemove,
 }: {
   buckets: RemoteBucket[];
   busy: boolean;
   onRetry: () => void;
-  /** The index whose Sync was just pressed: drawn as syncing until the
-   *  server's list says it is selected. */
-  syncing: string | null;
+  /** Rows whose own Sync or Remove is out: only those rows wait. A row
+   *  whose Sync was pressed is drawn as syncing until the server's list says
+   *  it is selected. */
+  acting: ReadonlyMap<string, RowAction>;
+  errors: ReadonlyMap<string, string>;
   onSync: (id: string) => void;
+  onRemove: (id: string) => void;
 }) {
   return (
     // Sideways scroll inside its own box on a narrow window: the page frame
@@ -260,15 +342,21 @@ function BucketTable({
           </tr>
         </thead>
         <tbody>
-          {buckets.map((b) => (
-            <BucketRow
-              key={b.id}
-              b={b.id === syncing ? { ...b, selected: true, syncing: true } : b}
-              busy={busy || syncing !== null}
-              onRetry={onRetry}
-              onSync={() => onSync(b.id)}
-            />
-          ))}
+          {buckets.map((b) => {
+            const act = acting.get(b.id);
+            return (
+              <BucketRow
+                key={b.id}
+                b={act === "sync" ? { ...b, selected: true, syncing: true } : b}
+                busy={busy}
+                acting={act}
+                error={errors.get(b.id)}
+                onRetry={onRetry}
+                onSync={() => onSync(b.id)}
+                onRemove={() => onRemove(b.id)}
+              />
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -331,22 +419,50 @@ function S3HomeBody() {
   // opens is the row that looks selected.
   const current = rows === 0 ? null : highlight !== null && highlight < rows ? highlight : 0;
 
-  // A row's Sync: the server adds that index to the selection and starts its
-  // download. The row reads as syncing from the click until a re-read says
-  // the index is selected (the server's own syncing state takes over then),
-  // so it never flashes back to "Not on this computer" in between.
-  const [syncing, setSyncing] = useState<string | null>(null);
-  const syncedRow = syncing ? data?.buckets.find((b) => b.id === syncing) : undefined;
-  const syncLanded = !!syncing && (!syncedRow || syncedRow.selected !== false);
-  useEffect(() => {
-    if (syncLanded) setSyncing(null);
-  }, [syncLanded]);
-  const syncOne = (id: string) => {
-    setSyncing(id);
-    refreshS3Buckets(id).catch((err: Error) => {
-      setSyncing(null);
-      notify({ title: `Could not sync this bucket: ${err.message || "the request failed"}`, tone: "error" });
+  // A ROW'S OWN REQUEST. Sync: the server adds the index to the selection
+  // and starts its download. Remove: the server drops it from the selection
+  // and deletes its copy. Either way only that row waits, from the click
+  // until a re-read shows the result (so it never flashes back to its old
+  // state in between); a failure puts one line in the row and gives the
+  // buttons back.
+  const [acting, setActing] = useState<ReadonlyMap<string, RowAction>>(new Map());
+  const [rowErrors, setRowErrors] = useState<ReadonlyMap<string, string>>(new Map());
+  const settle = (id: string, error?: string) => {
+    setActing((m) => {
+      const n = new Map(m);
+      n.delete(id);
+      return n;
     });
+    setRowErrors((m) => {
+      const n = new Map(m);
+      if (error) n.set(id, error);
+      else n.delete(id);
+      return n;
+    });
+  };
+  // Landed: a Sync once the row reads selected; a Remove once it reads left
+  // out with no copy. A row gone from the list has landed too.
+  const landed = [...acting]
+    .filter(([id, act]) => {
+      const row = data?.buckets.find((b) => b.id === id);
+      if (!row) return true;
+      return act === "sync" ? row.selected !== false : row.selected === false && row.state !== "ready";
+    })
+    .map(([id]) => id)
+    .join(" ");
+  useEffect(() => {
+    if (landed) for (const id of landed.split(" ")) settle(id);
+  }, [landed]);
+  const act = (id: string, kind: RowAction) => {
+    setActing((m) => new Map(m).set(id, kind));
+    setRowErrors((m) => {
+      const n = new Map(m);
+      n.delete(id);
+      return n;
+    });
+    (kind === "sync" ? refreshS3Buckets(id) : removeS3Index(id)).catch((err: Error) =>
+      settle(id, `Could not ${kind === "sync" ? "sync" : "remove"}: ${err.message || "the request failed"}`),
+    );
   };
 
   const refreshAll = () => {
@@ -518,7 +634,15 @@ function S3HomeBody() {
       ) : (
         <>
           <Totals data={data} />
-          <BucketTable buckets={data.buckets} busy={busy} onRetry={refreshAll} syncing={syncing} onSync={syncOne} />
+          <BucketTable
+            buckets={data.buckets}
+            busy={busy}
+            onRetry={refreshAll}
+            acting={acting}
+            errors={rowErrors}
+            onSync={(id) => act(id, "sync")}
+            onRemove={(id) => act(id, "remove")}
+          />
           <p className="m-0 text-[13px] text-muted-foreground">
             Buckets are added by a Fused admin. Checked every 15 minutes.
           </p>

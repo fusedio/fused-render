@@ -394,6 +394,13 @@ export function remoteSyncNow(id?: string): Promise<{ ok: boolean }> {
   return wrap(postJson<{ ok: boolean }>("/api/remote-index/sync", id ? { id } : {}));
 }
 
+/** Drop one index from this computer: it leaves the selection (so it is
+ *  never downloaded or updated again until it is synced) and its local copy
+ *  is deleted. Resolves once that is done. */
+export function remoteRemoveIndex(id: string): Promise<{ ok: boolean }> {
+  return wrap(postJson<{ ok: boolean }>("/api/remote-index/remove", { id }));
+}
+
 /** Write the whole selection: only these indexes are downloaded and kept up
  *  to date (unknown ids are dropped server-side; an empty list keeps none).
  *  Copies already on disk stay. Starts a sync. */

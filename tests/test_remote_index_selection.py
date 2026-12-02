@@ -75,6 +75,7 @@ def dev(tmp_path, monkeypatch):
     monkeypatch.setenv(remote_buckets.ENV_DEV, str(d))
     monkeypatch.setattr(remote_buckets, "_cache", None)
     monkeypatch.setattr(remote_buckets, "_queued", set())
+    monkeypatch.setattr(remote_buckets, "_undeleted", set())
     # The routers bind `canvases_enabled` by name: the real pref, not a patch.
     _write_prefs(canvases_enabled=True)
     kicks = []
@@ -508,3 +509,133 @@ def test_indexes_stage_empty_manifest_is_not_applicable(dev):
     (dev["dir"] / "manifest.json").write_text(json.dumps({"indexes": []}))
     remote_buckets.sync_pass()
     assert _observed()[0] == "n/a"
+
+
+# --- remove ------------------------------------------------------------------------------
+
+
+def _job_ids():
+    from fused_render import jobs
+
+    return {j["id"] for j in jobs.list_jobs()}
+
+
+def _remove(ident, headers=FUSED):
+    return _client().post("/api/remote-index/remove", json={"id": ident}, headers=headers)
+
+
+def _bucket_rows():
+    body = _client().get("/api/remote/buckets").json()
+    return body, {b["id"]: b for b in body["buckets"]}
+
+
+def test_remove_from_all(dev):
+    remote_buckets.sync_pass()
+    a_dir = next(ix.dir for ix in remote_buckets.indexes() if ix.id == "a")
+    assert _remove("a").json() == {"ok": True}
+    assert remote_buckets.selection() == ["b"]  # "all" materialised minus a
+    assert not os.path.exists(a_dir)
+    body, rows = _bucket_rows()
+    a = rows["a"]
+    assert (a["selected"], a["state"], a["syncing"], a["download_bytes"]) == (False, "absent",
+                                                                             False, 4321)
+    assert body["rows"] == rows["b"]["rows"] == 1  # totals no longer count it
+    assert "sys:remote-index:a" not in _job_ids()
+    hits = remote_index.rank("one", 10, True)["hits"]
+    assert hits and not any(h["url"].startswith("s3://alpha-bucket/") for h in hits)
+
+
+def test_remove_from_custom(dev):
+    _sel(lambda _c: ["a", "b"])
+    remote_buckets.sync_pass()
+    _remove("b")
+    assert remote_buckets.selection() == ["a"]
+    assert _stores() == {"a"}
+
+
+def test_remove_while_held_keeps_only_copies_here(dev):
+    remote_buckets.sync_pass()
+    _add_index(dev["dir"], "c", "gamma-bucket", ["k/one.txt"])
+    _workbench_first_run()
+    remote_buckets.sync_pass()
+    _remove("a")
+    assert remote_buckets.selection() == ["b"]  # c had no copy: not picked
+
+
+def test_remove_then_sync_downloads_a_fresh_snapshot(dev, monkeypatch):
+    remote_buckets.sync_pass()
+    _remove("a")
+    changes = []
+    monkeypatch.setattr(remote_buckets.DevGateway, "changes",
+                        lambda self, *a, **k: changes.append(a) or ("current", 1))
+    assert _client().post("/api/remote-index/sync", json={"id": "a"},
+                          headers=FUSED).json() == {"ok": True}
+    assert remote_buckets.selection() == ["b", "a"]
+    _, rows = _bucket_rows()
+    assert (rows["a"]["selected"], rows["a"]["state"]) == (True, "fetching")
+    remote_buckets.sync_pass()
+    assert "a" in _stores() and _rows()["a"]["state"] == "ready"
+    # Only `b` (still here) asked for changes; `a` came from a snapshot.
+    assert all(e["id"] == "b" for e, *_ in changes)
+    assert _rows()["a"]["rows"] == 2
+
+
+def test_remove_during_an_in_flight_download(dev, monkeypatch):
+    _sel(lambda _c: [])
+    remote_buckets.sync_pass()
+    remote_buckets.want("a")
+    real = remote_buckets.DevGateway.snapshot
+
+    def snapshot(self, entry, dest):
+        version = real(self, entry, dest)
+        # The user removes it while the download is landing.
+        assert remote_buckets.remove(entry["id"])
+        return version
+
+    monkeypatch.setattr(remote_buckets.DevGateway, "snapshot", snapshot)
+    remote_buckets.sync_pass()
+    assert _stores() == set()  # not resurrected
+    row = _rows()["a"]
+    assert (row["selected"], row["state"], row["syncing"], row["error"]) == (False, "absent",
+                                                                           False, None)
+    assert "sys:remote-index:a" not in _job_ids()
+    base = remote_buckets.base_dir(remote_buckets.DevGateway.scope)
+    assert not any(n.startswith(".sync-") for n in os.listdir(base))
+
+
+def test_remove_leaves_other_scopes_alone(dev):
+    _write_prefs(remote_index_selected={"hosted/someone": ["a"]})
+    remote_buckets.sync_pass()
+    _remove("a")
+    assert prefs.read_prefs()["remote_index_selected"] == {"hosted/someone": ["a"], SCOPE: ["b"]}
+
+
+def test_remove_that_cannot_move_the_folder_reads_absent_and_retries(dev, monkeypatch):
+    remote_buckets.sync_pass()
+    ix = next(i for i in remote_buckets.indexes() if i.id == "a")
+    real_replace, real_rmtree = os.replace, remote_buckets.shutil.rmtree
+
+    def held_open(src, dst):
+        if os.path.abspath(src) == os.path.abspath(ix.dir):
+            raise PermissionError("in use")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", held_open)
+    monkeypatch.setattr(remote_buckets.shutil, "rmtree", lambda *a, **k: None)
+    _remove("a")
+    assert os.path.isdir(ix.dir)
+    assert remote_index.open_store(ix) is None  # never a half store that reads ready
+    assert _rows()["a"]["state"] == "absent"
+    assert remote_buckets._undeleted == {"a"}
+    monkeypatch.setattr(remote_buckets.shutil, "rmtree", real_rmtree)
+    remote_buckets.sync_pass()
+    assert not os.path.exists(ix.dir) and not remote_buckets._undeleted
+
+
+def test_remove_body_shapes(dev):
+    remote_buckets.sync_pass()
+    assert _remove("zzz").status_code == 404
+    assert _remove("a", headers={}).status_code == 403
+    r = _client().post("/api/remote-index/remove", json={"ids": ["a"]}, headers=FUSED)
+    assert r.status_code == 400 and r.json()["code"] == "bad_url"
+    assert remote_buckets.selection() is None

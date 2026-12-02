@@ -31,13 +31,15 @@ prefs `remote_index_selected`, one entry per gateway scope (`scope_key`: ids
 belong to one environment and account; no entry = all of them, the behaviour
 before the choice existed; a list = those ids). An index left out is neither
 downloaded nor updated, but a store it already has is kept and keeps
-answering reads; only an index gone from the manifest loses its store. While
-a first run is open with nothing picked for the scope (`held`), a pass
-downloads no FIRST copy, so the onboarding picker can show the list and each
-index's download size (`snapshot.bytes`/`rows`) before anything lands on
-disk; a copy already here keeps updating. A held index with no copy reads as
+answering reads; only an index gone from the manifest, or removed, loses
+its store. While a first run is open with nothing picked for the scope
+(`held`), a pass downloads no FIRST copy, so the onboarding picker can show
+the list and each index's download size (`snapshot.bytes`/`rows`) before
+anything lands on disk; a copy already here keeps updating. A held index with no copy reads as
 not selected, so the s3:// page offers its Sync button, which picks it and
-ends the hold. `wanted` is the one rule all of this asks.
+ends the hold. `wanted` is the one rule all of this asks. `remove` is the
+one way a copy of an index still in the manifest is deleted: it leaves the
+selection and its store goes, under the lock a sync publishes under.
 
 The store writer is its own DuckDB pass rather than `store.Sink` +
 `store.compact`: those were sized for the local-disk index and run out of
@@ -45,6 +47,7 @@ memory on a 30-million-row bucket (measured 2026-11-27).
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -579,6 +582,36 @@ def want(ident: str) -> bool:
     return True
 
 
+def remove(ident: str) -> bool:
+    """Take `ident` off this machine (`POST /api/remote-index/remove`): this
+    scope's selection without it (no entry = "all" becomes every manifest id
+    but this one; while held, the ids with a copy here but this one), then
+    its store deleted, both under `_publish` so a sync finishing meanwhile
+    cannot publish it back (`_publishing`), and its jobs row dropped. False
+    for an id not in the saved manifest (nothing done)."""
+    gw = gateway()
+    entry = next((e for e in _entries(gw) if e["id"] == ident), None) if gw else None
+    if entry is None:
+        return False
+    ix = _index(gw.scope, entry)
+
+    def drop(current):
+        if current is None:
+            rows = _entries(gw)
+            if held(gw):
+                rows = [e for e in rows if _has_store(_index(gw.scope, e))]
+            current = [e["id"] for e in rows]
+        return [i for i in current if i != ident]
+
+    with _publish:
+        _edit(gw, drop)
+        with _guard:
+            _queued.discard(ident)
+        _delete_store(ix)
+    _forget_job(ix)
+    return True
+
+
 def _queue(ids) -> None:
     """Mark `ids` (indexes with no copy yet) as on their way until the next
     pass has handled them, so the very next `status()` (the page re-reads
@@ -601,6 +634,11 @@ _wake = threading.Event()
 _thread: threading.Thread | None = None
 _syncing: set[str] = set()
 _queued: set[str] = set()  # picked, waiting for a pass (`_queue`)
+#: Held around publishing a store generation and around `remove`, so a
+#: removal and a sync finishing at the same moment cannot interleave. Taken
+#: before `prefs._PREFS_LOCK` and `_guard`, never while holding either.
+_publish = threading.RLock()
+_undeleted: set[str] = set()  # removed, but a file could not go yet
 _last_pass = 0.0
 _pass_error: str | None = None
 
@@ -701,12 +739,22 @@ def _sync_pass() -> None:
     for e in entries:
         ix = _index(gw.scope, e)
         if not wanted(e["id"], picked, _has_store(ix)):
+            if ix.id in _undeleted:
+                with _publish:
+                    _delete_store(ix)  # a removal a held file stopped last time
             continue
         with _guard:
             _syncing.add(ix.id)
         try:
             _sync_one(gw, e, ix)
+        except _Removed:
+            _forget_job(ix)  # removed mid-sync: no error, no row left behind
         except Exception as err:  # noqa: BLE001 - recorded; the old store keeps serving
+            if not wanted(ix.id, pick(gw), _has_store(ix)):
+                # Removed (or left out) while it ran, and the download failed
+                # for it (its folder went away): not an error to show.
+                _forget_job(ix)
+                continue
             msg = str(err) if isinstance(err, GatewayError) else "could not update this index"
             if not isinstance(err, GatewayError):
                 logger.exception("bucket index: sync of %s failed", ix.id)
@@ -715,6 +763,69 @@ def _sync_pass() -> None:
         finally:
             with _guard:
                 _syncing.discard(ix.id)
+
+
+class _Removed(Exception):
+    """The index stopped being wanted (`remove`) while its sync ran."""
+
+
+@contextlib.contextmanager
+def _publishing(gw, ix: Index):
+    """Hold `_publish` around writing a new generation of `ix`'s store, and
+    refuse (`_Removed`) when the index is no longer wanted: a download that
+    was in flight when `remove` ran must not bring the store back. `remove`
+    takes the same lock, so it either waits for this publish to finish and
+    then deletes it, or runs first and this one sees it."""
+    with _publish:
+        if not wanted(ix.id, pick(gw), _has_store(ix)):
+            raise _Removed
+        yield
+
+
+def _forget_job(ix: Index) -> None:
+    try:
+        from fused_render import jobs
+
+        jobs.forget(f"sys:remote-index:{ix.id}")
+    except Exception:  # noqa: BLE001 - reporting must never break the work
+        logger.debug("bucket index: could not drop the job", exc_info=True)
+
+
+def _delete_store(ix: Index) -> None:
+    """Take `ix`'s store (and state.json, so a later sync starts from a
+    snapshot) off this disk. Caller holds `_publish`. One rename first, so
+    the store is gone for every reader at once; then the files. Where the
+    rename is refused (Windows: a reader still holds a file open), the two
+    files `open_store` needs are removed so it reads as absent now, and the
+    id is kept in `_undeleted` for the next pass to finish. Never raises."""
+    from fused_render import remote_index
+    from fused_render.index import query
+
+    cfg = remote_index.cfg_for(ix)
+    gone = os.path.join(os.path.dirname(ix.dir), f".removed-{ix.id}-{uuid.uuid4().hex}")
+    try:
+        os.replace(ix.dir, gone)
+    except FileNotFoundError:
+        gone = None
+    except OSError:
+        logger.warning("bucket index: could not move %s away; removing in place", ix.id)
+        gone = None
+        for path in (cfg.partitions_json, cfg.dirs_parquet, os.path.join(ix.dir, "state.json")):
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                logger.warning("bucket index: could not remove %s of %s", os.path.basename(path), ix.id)
+        shutil.rmtree(ix.dir, ignore_errors=True)
+    if gone is not None:
+        shutil.rmtree(gone, ignore_errors=True)  # a leftover is swept by the next pass
+    query.forget_src_cols_for(cfg.dir)
+    with _guard:
+        if os.path.exists(ix.dir):
+            _undeleted.add(ix.id)
+        else:
+            _undeleted.discard(ix.id)
 
 
 def _state_read(ix: Index) -> dict:
@@ -753,7 +864,10 @@ def _sync_one(gw, e: dict, ix: Index, after_snapshot: bool = False) -> None:
         _state_write(ix, checked_at=now, error=None, **extra)
         return
     os.makedirs(ix.dir, exist_ok=True)
-    tmp = os.path.join(ix.dir, f".sync-{uuid.uuid4().hex}")
+    # Beside the store, not in it: `remove` takes the store's folder away in
+    # one rename while a download may be writing here. A leftover (a crash)
+    # is swept by the next pass with every other name not in the manifest.
+    tmp = os.path.join(os.path.dirname(ix.dir), f".sync-{ix.id}-{uuid.uuid4().hex}")
     os.makedirs(tmp)
     try:
         if have:
@@ -765,11 +879,12 @@ def _sync_one(gw, e: dict, ix: Index, after_snapshot: bool = False) -> None:
             if status == "missing":
                 return
             if status == "changes":
-                _report(ix, "running", detail="applying changes")
-                totals = _write_store(ix, changes=path)
-                rows = totals["rows"]
-                _state_write(ix, version=version, synced_at=time.time(),
-                             checked_at=time.time(), error=None, last="changes", **totals)
+                with _publishing(gw, ix):
+                    _report(ix, "running", detail="applying changes")
+                    totals = _write_store(ix, changes=path)
+                    rows = totals["rows"]
+                    _state_write(ix, version=version, synced_at=time.time(),
+                                 checked_at=time.time(), error=None, last="changes", **totals)
                 _report(ix, "done", detail=f"{rows:,} files")
                 logger.info("bucket index: %s -> v%s (%d rows, changes)", ix.id, version, rows)
                 return
@@ -779,11 +894,12 @@ def _sync_one(gw, e: dict, ix: Index, after_snapshot: bool = False) -> None:
         version = gw.snapshot(e, path)
         if version is None:
             return  # no snapshot yet; the next pass asks again
-        _report(ix, "running", detail="indexing")
-        totals = _write_store(ix, snapshot=path)
-        rows = totals["rows"]
-        _state_write(ix, version=version, synced_at=time.time(),
-                     checked_at=time.time(), error=None, last="snapshot", **totals)
+        with _publishing(gw, ix):
+            _report(ix, "running", detail="indexing")
+            totals = _write_store(ix, snapshot=path)
+            rows = totals["rows"]
+            _state_write(ix, version=version, synced_at=time.time(),
+                         checked_at=time.time(), error=None, last="snapshot", **totals)
         _report(ix, "done", detail=f"{rows:,} files")
         logger.info("bucket index: %s -> v%s (%d rows, snapshot)", ix.id, version, rows)
         if not after_snapshot and e["version"] is not None and version != e["version"]:
@@ -977,11 +1093,14 @@ def status() -> dict:
         # A stale `error` in an unselected index's state.json is about a sync
         # that no longer runs: it neither colours the row nor the total.
         error = (st.get("error") or None) if selected else None
-        state = ("ready" if ready else "fetching" if ix.id in syncing
+        # A sync of an index removed meanwhile is ending without a store:
+        # it reads as gone at once, not as fetching.
+        busy = ix.id in syncing and selected
+        state = ("ready" if ready else "fetching" if busy
                  else "error" if error else "absent")
         rows.append({"id": ix.id, "bucket": ix.bucket, "prefix": ix.prefix,
                      "url": f"s3://{ix.bucket}/{ix.prefix}", "is_public": ix.is_public,
-                     "state": state, "syncing": ix.id in syncing, "selected": selected,
+                     "state": state, "syncing": busy, "selected": selected,
                      "download_bytes": snap.get("bytes"), "download_rows": snap.get("rows"),
                      "rows": int(st.get("rows") or 0) if ready else 0,
                      "version": st.get("version") if ready else None,
@@ -994,8 +1113,8 @@ def status() -> dict:
                      "checked_at": st.get("checked_at"),
                      "error": error})
     ready = [r for r in rows if r["state"] == "ready"]
-    state = ("ready" if ready else "fetching" if syncing or (not rows and _thread is not None
-                                                             and _pass_error is None and signed_in())
+    state = ("ready" if ready else "fetching" if any(r["syncing"] for r in rows)
+             or (not rows and _thread is not None and _pass_error is None and signed_in())
              else "error" if _pass_error or any(r["error"] for r in rows)
              # Nothing here and nothing on its way: every index was left out.
              else "ready" if rows and not any(r["selected"] for r in rows) else "absent")

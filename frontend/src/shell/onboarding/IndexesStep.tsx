@@ -51,8 +51,8 @@ import {
 } from "./frame";
 import { reportStage } from "./progress";
 
-const TITLE = "Pick your S3 indexes";
-const LEAD = "File lists for search. You can add more later from s3://.";
+const TITLE = "Bring your remote data index to this computer";
+const LEAD = "Browse and search your remote data in under a second. Your agents find things just as fast.";
 const NONE = "No S3 buckets are indexed for your account yet.";
 const FAILED = "Could not load your S3 buckets.";
 
@@ -179,7 +179,13 @@ export function IndexesStep() {
   // loads or a save is out.
   const primary = phase === "none" ? next : save;
   const canPress = phase !== "loading" && !saving;
-  const lead = phase === "none" ? NONE : phase === "error" ? FAILED : LEAD;
+  // The lead wraps to two lines on the split frame's left column (owner
+  // copy, accepted): its room is held at two lines in
+  // EVERY phase, so the one-line "none" and error lines do not pull the
+  // list and Continue up when the phase changes.
+  const lead = (
+    <span className="block min-h-[2.8em]">{phase === "none" ? NONE : phase === "error" ? FAILED : LEAD}</span>
+  );
 
   return (
     <StepFrame
@@ -189,13 +195,16 @@ export function IndexesStep() {
       keys={canPress ? KEYS.go : [KEYS.go[1]]}
       onEnter={canPress ? primary : null}
     >
-      {/* THE LIST'S HEIGHT IS FIXED (five rows) in every phase, from the
+      {/* THE LIST'S HEIGHT IS FIXED (four rows) in every phase, from the
           first paint: skeletons, two indexes, forty, or none at all leave
-          Continue where it is. More than five scroll inside it, and a short
+          Continue where it is. Four, not more: with the title and the lead
+          both on two (the title at worst three) lines, the column still
+          fits a 900px-tall window above the key hints. More than four
+          scroll inside it, and a short
           window shrinks it (Rows `scroll`). Focus opens on the first row
           (`autoFocus`), so ↑/↓ move through the rows at once. */}
       <div className="contents" onKeyDown={moveFocus}>
-        <Rows role="group" label="S3 indexes" scroll className="h-[315px]">
+        <Rows role="group" label="S3 indexes" scroll className="h-[252px]">
           {phase === "loading"
             ? Array.from({ length: SKELETON_ROWS }, (_, i) => <RowSkeleton key={i} sub lead={<Checkbox on={false} />} />)
             : phase === "list"

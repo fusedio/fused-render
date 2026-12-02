@@ -22,7 +22,8 @@ box treats those as one condition, so they answer 200 with `enabled: false` /
 - POST /sync (X-Fused) `{"id"}?` → `{ok}`: a sync pass now; with an id,
   that index is selected first. POST /select (X-Fused) `{"ids": [...]}` →
   `{ok}`: the whole selection of indexes kept on this machine
-  (remote_buckets **Selection**).
+  (remote_buckets **Selection**). POST /remove (X-Fused) `{"id"}` → `{ok}`:
+  that index out of the selection and its local copy deleted.
 """
 from __future__ import annotations
 
@@ -349,6 +350,28 @@ async def api_remote_index_sync(request: Request, x_fused: str | None = Header(d
     if not isinstance(ident, str) or not ident:
         return _error('the request body must be empty or {"id": "<index id>"}', "bad_url", 400)
     if not await asyncio.to_thread(remote_buckets.want, ident):
+        return _error(f"no index {ident!r} for this account", "not_found", 404)
+    return {"ok": True}
+
+
+@router.post("/api/remote-index/remove")
+async def api_remote_index_remove(request: Request, x_fused: str | None = Header(default=None)):
+    """Take one index off this machine (`{"id"}`): out of the selection, its
+    store deleted, a download of it in flight dropped (`remote_buckets.
+    remove`). `sync {"id"}` later downloads it again."""
+    refused = _refused(x_fused)
+    if refused is not None:
+        return refused
+    try:
+        body = await _body(request)
+    except ValueError:
+        body = None
+    ident = body.get("id") if isinstance(body, dict) else None
+    if not isinstance(ident, str) or not ident:
+        return _error('the request body must be {"id": "<index id>"}', "bad_url", 400)
+    from fused_render import remote_buckets
+
+    if not await asyncio.to_thread(remote_buckets.remove, ident):
         return _error(f"no index {ident!r} for this account", "not_found", 404)
     return {"ok": True}
 

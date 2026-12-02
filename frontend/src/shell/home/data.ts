@@ -22,7 +22,7 @@ import {
   type WorkbenchEnv,
 } from "@apps/canvases/api";
 import { listDir, onPrefsWrittenElsewhere, type FsEntry } from "@platform/lib/api";
-import { remoteBuckets, remoteSyncNow, type RemoteBucketsResult } from "@platform/lib/remote";
+import { remoteBuckets, remoteRemoveIndex, remoteSyncNow, type RemoteBucketsResult } from "@platform/lib/remote";
 import type { AppsSort } from "./layout";
 import { MAX_ROW } from "./strip";
 import { isDraftTask, sortForList } from "../tasks-lib";
@@ -294,14 +294,21 @@ const S3_REFRESH_RELOAD_MS = 1500;
     the re-read is asked for; rejects with the server's error when the sync
     could not start. */
 export function refreshS3Buckets(id?: string): Promise<void> {
-  return remoteSyncNow(id).then(
-    () =>
-      new Promise<void>((resolve) =>
-        window.setTimeout(() => {
-          window.dispatchEvent(new Event(S3_BUCKETS_CHANGED_EVENT));
-          resolve();
-        }, S3_REFRESH_RELOAD_MS),
-      ),
+  return remoteSyncNow(id).then(rereadS3BucketsSoon);
+}
+
+/** Remove one index from this computer (the S3 page's row Remove), then
+    re-read the list. Rejects with the server's error. */
+export function removeS3Index(id: string): Promise<void> {
+  return remoteRemoveIndex(id).then(rereadS3BucketsSoon);
+}
+
+function rereadS3BucketsSoon(): Promise<void> {
+  return new Promise<void>((resolve) =>
+    window.setTimeout(() => {
+      window.dispatchEvent(new Event(S3_BUCKETS_CHANGED_EVENT));
+      resolve();
+    }, S3_REFRESH_RELOAD_MS),
   );
 }
 
