@@ -22,6 +22,7 @@ import { cloneElement, useCallback, useEffect, useLayoutEffect, useRef, useState
 import { AppWindow, Bot, ChevronLeft, ChevronRight, FileText, Folder, ListTodo, Search, Settings, Store, X } from "lucide-react";
 import ContextMenu from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
+import { PinAngle } from "@shell/claude-rail/RailPin";
 import { CanvasGlyph } from "@apps/canvases/glyph";
 import { GIT_ICON } from "@shell/nav-icons";
 import { stripOverflow, stripPage, wheelScroll, type TabKind } from "./workspace-lib";
@@ -307,7 +308,9 @@ export default function TabStrip({
           items={[
             {
               label: menu.tab.pinned ? "Unpin" : "Pin",
-              icon: menu.tab.pinned ? MenuIcons.unpin : MenuIcons.pin,
+              // The rail windows' pin (window A / B, RailPin): outlined to
+              // pin, filled — the pinned state — to unpin.
+              icon: <PinAngle size={16} filled={menu.tab.pinned} />,
               onClick: () => onPin(menu.tab.id, !menu.tab.pinned),
             },
             {

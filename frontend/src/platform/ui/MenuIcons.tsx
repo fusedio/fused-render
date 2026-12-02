@@ -26,21 +26,6 @@ const svgProps = {
 // One entry per menu action. Kept as ready-made elements (not components) so
 // callers just drop `MenuIcons.copy` into an item's `icon` slot.
 export const MenuIcons: Record<string, ReactNode> = {
-  // Pin / Unpin — the bot menu's own glyphs (apps/bots menuIcons MI.pin /
-  // MI.unpin), so a pin reads the same in every menu that offers one.
-  pin: (
-    <svg {...svgProps}>
-      <path d="M12 17v5" />
-      <path d="M9 3h6v6l2 3H7l2-3z" />
-    </svg>
-  ),
-  unpin: (
-    <svg {...svgProps}>
-      <path d="M12 17v5" />
-      <path d="M9 3h6v6l2 3H7l2-3z" />
-      <path d="m4 4 16 16" />
-    </svg>
-  ),
   // Close — a cross (a tab's Close).
   close: (
     <svg {...svgProps}>
