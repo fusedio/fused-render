@@ -1774,6 +1774,10 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
                     // card shows another chat or closes.
                     smallCard
                     smallCardShown={!!shown && t.key === shown.pulse.key}
+                    // A kept chat behind the one shown, or every chat once the
+                    // card has closed, stays seated on its shared chat but is
+                    // never its front seat (`protocol/chat-store`).
+                    seatHidden={t.key !== shownKey}
                     // Only the chat the head names fills the head's seats, and
                     // only while the card is up: a card that has closed keeps
                     // its last chat mounted, and its seats would keep that

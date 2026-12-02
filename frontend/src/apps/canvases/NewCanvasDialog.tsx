@@ -2,10 +2,14 @@
 //
 // It replaced an inline form that swapped the head's "+ New canvas" button for
 // an unlabeled name box beside the equally unlabeled search box: two identical
-// fields side by side, and people typed the name into search. A dialog gives
-// the name one labeled field, room for the naming rules, and room to say
-// where the canvas goes — the hosted workbench's own CreateCanvasModal shape,
-// which these users already know.
+// fields side by side, and people typed the name into search. The dialog gives
+// the name one labeled field.
+//
+// KEPT TO THE FIELD (owner, 2026-12-02: "too much text"). The title IS the
+// field's label, there is no rules line (the field already turns spaces into
+// underscores and drops what a name cannot hold, so the rules only ever show
+// as an error), and where the canvas goes is a tag in the footer — the env by
+// name, the clone folder as its tooltip — instead of a sentence.
 //
 // The dialog owns the draft and its two error sources; the caller owns what
 // "create" means (create → clone → start sync → navigate), so this file never
@@ -29,8 +33,8 @@ export function NewCanvasDialog({
 }: {
   /** The environment the canvas is created in, as the catalog names it. */
   envLabel: string;
-  /** Where clones of this env land (`<dir>/<name>`), home-contracted; null
-   *  when the status did not say, and the line naming it is left out. */
+  /** Where clones of this env land (`<dir>/<name>`), home-contracted; the
+   *  env tag's tooltip. Null when the status did not say: no tooltip. */
   canvasesDir: string | null;
   /** The LIVE listing's names, or null while it reloads. Judged on every
    *  render, so a canvas that appears while the dialog is open (a poll,
@@ -74,12 +78,27 @@ export function NewCanvasDialog({
   return (
     <Modal
       title="New canvas"
+      // The title is the field's label: one line names both the dialog
+      // (`aria-labelledby` → titleId) and the input. No ✕ — Esc, the backdrop
+      // and Cancel close it.
+      head={({ titleId }) => (
+        <label id={titleId} className="canvas-new-title" htmlFor="canvas-new-name">
+          New canvas
+        </label>
+      )}
+      dialogClassName="canvas-new-dialog"
       busy={busy}
       onClose={onClose}
-      width={460}
+      width={400}
       initialFocus={inputRef}
       footer={
         <>
+          <span
+            className="canvas-new-env"
+            title={canvasesDir ? `${canvasesDir}/${name || "…"}` : undefined}
+          >
+            {envLabel}
+          </span>
           <button type="button" className="btn btn-secondary" disabled={busy} onClick={onClose}>
             Cancel
           </button>
@@ -89,25 +108,22 @@ export function NewCanvasDialog({
             disabled={!canSubmit}
             onClick={() => void submit()}
           >
-            {busy ? "Creating…" : "Create & open"}
+            {busy ? "Creating…" : "Create"}
           </button>
         </>
       }
     >
-      <label className="canvas-new-label" htmlFor="canvas-new-name">
-        Canvas name
-      </label>
       <input
         ref={inputRef}
         id="canvas-new-name"
         type="text"
-        className="field-control canvas-new-input"
+        className="canvas-new-input"
         value={draft}
         disabled={busy}
         spellCheck={false}
         autoComplete="off"
         aria-invalid={shown ? "true" : undefined}
-        aria-describedby={shown ? "canvas-new-error canvas-new-hint" : "canvas-new-hint"}
+        aria-describedby={shown ? "canvas-new-error" : undefined}
         onFocus={(e) => e.currentTarget.select()}
         onChange={(e) => {
           setDraft(sanitizeCanvasName(e.target.value));
@@ -125,18 +141,6 @@ export function NewCanvasDialog({
           {shown}
         </p>
       )}
-      <p id="canvas-new-hint" className="canvas-rename-note">
-        Letters, numbers and underscores. Spaces become underscores.
-      </p>
-      <p className="canvas-new-where">
-        Creates it in <b>{envLabel}</b>
-        {canvasesDir ? (
-          <>
-            , clones it to <code>{`${canvasesDir}/${name || "…"}`}</code>
-          </>
-        ) : null}{" "}
-        and opens it.
-      </p>
     </Modal>
   );
 }

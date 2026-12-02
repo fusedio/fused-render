@@ -4,12 +4,22 @@
 // `_right` (panel-params.ts), so Back, reload and a copied URL keep it.
 //
 // The chat does not follow an outside change of `session_id` live — a page
-// remounts its pane for that — so the host keys this on the file and on a
-// counter it bumps when the query changed from OUTSIDE (a ring's click, a
-// Back), never on the chat's own writes.
-import { useEffect, useState } from "react";
+// remounts its pane for that — so the host gives it a new mount when the
+// query changed from OUTSIDE (a ring's click, a Back), never on the chat's
+// own writes; or shows a KEPT mount of that chat (panel-chats.ts).
+//
+// KEPT, HIDDEN (Akshil, 2026-11-30: "the same kind of caching for the
+// expanded sidebar"): a mount the panel keeps behind another view is window
+// A's kept chat — alive, inert, and saying nothing about being open: no pane
+// session announced, no task held open (so nothing is read under it), no
+// pulse subscription. Hiding it is the leave its unmount used to be: its
+// composer's draft is written now (RailPeek "LEAVING A CHAT SAVES ITS
+// DRAFT"). Showing it again is the arrival a new mount's `autoFocus` was:
+// the composer takes the keyboard.
+import { useEffect, useRef, useState } from "react";
 import { ChatMount } from "@apps/claude";
 import { breakoutOpener } from "@platform/lib/breakouts";
+import { chatDraftKey, peekDraftSyncer } from "@platform/lib/drafts";
 import { announcePaneSession } from "@platform/lib/peek-session";
 import { useTasksPulseRows } from "@shell/tasksPulse";
 import { useHoldOpenTask } from "@shell/task-open-read";
@@ -25,15 +35,17 @@ export interface ChatViewProps {
   /** A staged ask for this mount only (the host's `R.ask`), else null. */
   initialAsk: string | null;
   host: PanelParamsHost;
-  /** This mount's token (panel-params `chatMount`): its writes land only
-   *  while it is the chat the host shows. */
+  /** This mount's token (panel-chats `ChatSeat.id`): its writes land in
+   *  `_right` only while it is the chat the host shows. */
   mount: string;
+  /** Is this the chat the panel shows? False: kept, hidden (header). */
+  shown: boolean;
   events: EventTarget;
   onHide: () => void;
   onNavigate: (url: string) => void;
 }
 
-export function ChatView({ file, sessionId, queued, initialAsk, host, mount, events, onHide, onNavigate }: ChatViewProps) {
+export function ChatView({ file, sessionId, queued, initialAsk, host, mount, shown, events, onHide, onNavigate }: ChatViewProps) {
   // One store per mount (the host's key remounts this): built in a lazy
   // initializer so a discarded render binds nothing (params/store's header).
   const [store] = useState(() => createPanelParamsStore(host, events, mount));
@@ -43,19 +55,45 @@ export function ChatView({ file, sessionId, queued, initialAsk, host, mount, eve
   }, [store]);
   // The session on screen counts as open in a pane (peek-session), as a
   // page's pane says it through `AnnounceUrlSession`.
-  useEffect(() => (sessionId ? announcePaneSession(sessionId) : undefined), [sessionId]);
+  useEffect(() => (shown && sessionId ? announcePaneSession(sessionId) : undefined), [shown, sessionId]);
   // …and its task counts as OPEN (WS-33): a reply landing here is read as it
-  // arrives and raises no "finished" notice. This mounts only while the chat
-  // shows; the reader's window being hidden is task-open-read's own check.
-  const rows = useTasksPulseRows(true);
-  useHoldOpenTask(chatHoldKey(sessionId, queued, rows));
+  // arrives and raises no "finished" notice — only while it shows (header);
+  // the reader's window being hidden is task-open-read's own check.
+  const rows = useTasksPulseRows(shown);
+  useHoldOpenTask(shown ? chatHoldKey(sessionId, queued, rows) : null);
+  // Hidden: the draft is written (header). Shown again: the composer takes
+  // the keyboard — passive, so the seat's `inert` is already off.
+  // Only the flip is the trigger; the ids are read as they stand (a ref, so
+  // a session change alone writes no draft).
+  const focusRef = useRef<HTMLTextAreaElement | null>(null);
+  const wasShown = useRef(shown);
+  const ids = useRef({ sessionId, file });
+  ids.current = { sessionId, file };
+  useEffect(() => {
+    const was = wasShown.current;
+    wasShown.current = shown;
+    if (was === shown) return;
+    if (!shown) {
+      const { sessionId: sid, file: f } = ids.current;
+      if (sid) peekDraftSyncer(chatDraftKey(sid, f))?.flushNow();
+      return;
+    }
+    focusRef.current?.focus({ preventScroll: true });
+  }, [shown]);
   return (
     <div className="ws-panel-chat">
       <ChatMount
         file={file}
         chatOnly
         prChip
-        recap
+        // The recap is the shown chat's: a hidden one still measures as on
+        // screen (visibility only), and one recap per return goes to the
+        // first mount that fires (useAwayRecap).
+        recap={shown}
+        // Hidden, it stays seated on its shared chat but is never the front
+        // seat: no caret, no send-time reads, no fired schedule
+        // (`protocol/chat-store`).
+        seatHidden={!shown}
         paramsSource="url"
         paramsStore={store}
         onHidePane={onHide}
@@ -68,6 +106,7 @@ export function ChatView({ file, sessionId, queued, initialAsk, host, mount, eve
         noBack
         onNavigate={onNavigate}
         onBreakout={breakoutOpener()}
+        focusRef={focusRef}
         {...(initialAsk ? { initialAsk } : {})}
       />
     </div>

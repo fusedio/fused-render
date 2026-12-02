@@ -29,7 +29,7 @@ import { getViewState, setViewState } from "@platform/lib/viewstate";
 import { openInNewTab, workspaceHost } from "@platform/lib/workspace-bridge";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { Modal } from "@platform/ui/modal/Modal";
-import { Check, ChevronDown, Loader2, Plus, RefreshCw, Search } from "lucide-react";
+import { Check, ChevronDown, Loader2, Plus, RefreshCw, Search, Workflow } from "lucide-react";
 import { timeAgo } from "@platform/lib/format";
 import { contractHome, useHome } from "@platform/lib/home-path";
 import { NewCanvasDialog } from "./NewCanvasDialog";
@@ -954,32 +954,37 @@ export default function Canvases() {
           </div>
         )}
         {status && status.cli_found && !status.logged_in && !customUnconfigured && (
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <button className="btn btn-primary" onClick={onLogin} disabled={loggingIn}>
-              {loggingIn
-                ? "Waiting for browser sign-in…"
-                : env === "custom"
-                  ? "Sign in to your Fused deployment"
-                  : "Sign in to Fused"}
-            </button>
-            {loggingIn && (
-              <>
-                <button className="btn" onClick={() => void onCancelLogin()}>
-                  Cancel
-                </button>
-                <span className="canvases-sub">
-                  Complete the sign-in in the browser window that just opened.
-                  {status.login_url && (
-                    <>
-                      {" "}No window?{" "}
-                      <a href={status.login_url} target="_blank" rel="noreferrer">
-                        Open the sign-in page
-                      </a>
-                      .
-                    </>
-                  )}
-                </span>
-              </>
+          <div className="canvases-signin">
+            {loggingIn ? (
+              <Loader2 className="canvases-signin-icon is-spinning" aria-hidden />
+            ) : (
+              <Workflow className="canvases-signin-icon" aria-hidden />
+            )}
+            <h2 className="canvases-signin-title">
+              {loggingIn ? "Waiting for browser sign-in…" : "Sign in to see your canvases"}
+            </h2>
+            {loggingIn && status.login_url && (
+              <p className="canvases-signin-text">
+                {(
+                  <>
+                    No window?{" "}
+                    <a href={status.login_url} target="_blank" rel="noreferrer">
+                      Open the sign-in page
+                    </a>
+                    .
+                  </>
+                )}
+              </p>
+            )}
+            <div className="canvases-signin-actions">
+            {loggingIn ? (
+              <button className="btn" onClick={() => void onCancelLogin()}>
+                Cancel
+              </button>
+            ) : (
+              <button className="btn btn-primary" onClick={onLogin}>
+                {env === "custom" ? "Sign in to your Fused deployment" : "Sign in to Fused"}
+              </button>
             )}
             {env === "custom" && !loggingIn && (
               deleteArmed ? (
@@ -1004,6 +1009,7 @@ export default function Canvases() {
                 </button>
               )
             )}
+            </div>
           </div>
         )}
         {status?.logged_in && env === null && !customUnconfigured && (

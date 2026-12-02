@@ -279,13 +279,22 @@
   color: var(--fg);
 }
 /* A narrow card drops the message preview: line 2 is the project chip on the
-   left and the facts on the right. */
+   left and the facts on the right. When they do not fit side by side the facts
+   wrap under the chip, and onto more rows, rather than slide over it. */
 @container (max-width: 640px) {
   .ws-preview {
     display: none;
   }
+  .ws-card-line2 {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .ws-card-ctx {
+    flex: 0 1 auto;
+  }
   .ws-card-facts {
     max-width: 100%;
+    flex-wrap: wrap;
   }
 }
 .ws-bg {
