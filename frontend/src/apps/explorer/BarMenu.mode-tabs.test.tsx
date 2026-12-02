@@ -493,29 +493,30 @@ describe("tabs mode: the arrangement follows the page's picks", () => {
   });
 });
 
-describe("tabs mode: the active mode never changes the control's shape", () => {
+describe("tabs mode: segments hug their word, the ghosts hold the worst case", () => {
   const TWO: ModeMenuEntry[] = [
     { mode: "_listing", icon: icon("l") },
     { mode: "git", icon: icon("g") },
   ];
-  // The hidden candidate names inside a segment's word slot.
+  // The hidden candidate names inside a word slot.
   const candidates = (b: ReactTestInstance) =>
     b.findAll((n) => n.props.className === "mode-menu-label-ghost").map((n) => n.children.join(""));
 
-  test("compact: the worded segment is sized by every seated name, whichever is active", () => {
+  test("compact: the worded segment holds only its own name", () => {
     room = COMPACT_W - ROOT_W + 20;
     const r = mountTabs(TWO, "_listing");
-    expect(candidates(radios(r)[0])).toEqual(["Listing", "Git"]);
+    expect(candidates(radios(r)[0])).toEqual([]);
+    expect(text(radios(r)[0])).toBe("Listing");
     act(() => r.update(createElement(ModeMenu, { entries: TWO, active: "git", onSelect: () => {}, tabs: true })));
-    expect(candidates(radios(r)[1])).toEqual(["Listing", "Git"]);
+    expect(text(radios(r)[1])).toBe("Git");
     r.unmount();
   });
 
-  test("roomy with four or more: seat 2 is sized by all it may hold", () => {
+  test("roomy with four or more: every segment holds only its own name", () => {
     room = ROOMY_W - ROOT_W + 20;
     const r = mountTabs(FOUR, "code");
-    expect(candidates(radios(r)[0])).toEqual(["Code"]);
-    expect(candidates(radios(r)[1])).toEqual(["Raw", "Reader", "Graph"]);
+    expect(radios(r).map(candidates)).toEqual([[], []]);
+    expect(radios(r).map(text)).toEqual(["Code", "Raw"]);
     r.unmount();
   });
 

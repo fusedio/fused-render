@@ -267,7 +267,7 @@ describe("the + menu", () => {
     openedAt: new Date(1_700_000_000_000 - n * 1000).toISOString(),
   });
 
-  test("the four kinds in the owner's order, each with every row it has", () => {
+  test("the four kinds in the sidebar's order, each with every row it has", () => {
     const menu = newTabMenu(
       input({
         desk: [
@@ -279,20 +279,20 @@ describe("the + menu", () => {
         recents: [1, 2, 3, 4, 5].map(rec),
       }),
     );
-    expect(menu.map((k) => k.title)).toEqual(["Canvases", "Projects", "Favourites", "Recent files"]);
+    expect(menu.map((k) => k.title)).toEqual(["Projects", "Canvases", "Favourites", "Recent files"]);
     // Projects last used first; a missing favourite left out; recents uncapped.
-    expect(menu[1].rows.map((r) => r.name)).toEqual(["new", "old"]);
-    expect(menu[0].rows.map((r) => r.location)).toEqual(["Unstable"]);
+    expect(menu[0].rows.map((r) => r.name)).toEqual(["new", "old"]);
+    expect(menu[1].rows.map((r) => r.location)).toEqual(["Unstable"]);
     expect(menu[2].rows.map((r) => r.name)).toEqual(["f1"]);
     expect(menu[3].rows.length).toBe(5);
     expect(menu[3].rows.length).toBeGreaterThan(NEW_TAB_SECTION_MAX);
   });
 
-  test("Canvases and Projects are headed by their + row; the other two have none", () => {
+  test("Projects and Canvases are headed by their + row; the other two have none", () => {
     const menu = newTabMenu(input());
     expect(menu.map((k) => k.add)).toEqual([
-      { label: "New canvas", href: "/canvases" },
       { label: "New app", href: null },
+      { label: "New canvas", href: "/canvases" },
       null,
       null,
     ]);
@@ -300,19 +300,25 @@ describe("the + menu", () => {
 
   test("an empty kind keeps its place; Canvases goes only with the feature", () => {
     expect(newTabMenu(input()).map((k) => [k.id, k.rows.length])).toEqual([
-      ["canvases", 0],
       ["projects", 0],
+      ["canvases", 0],
       ["favourites", 0],
       ["recent", 0],
     ]);
     expect(newTabMenu(input({ canvasesOn: false })).map((k) => k.id)).toEqual(["projects", "favourites", "recent"]);
   });
 
-  test("the pages above the kinds are the sidebar's three, at its addresses", () => {
-    expect(newTabMenuPages("/ai-models/playground").map((p) => [p.title, p.href, p.kind])).toEqual([
+  test("the pages above the kinds: the sidebar's three, at its addresses, Tasks right after Home and Bots after it", () => {
+    expect(newTabMenuPages("/ai-models/playground", { bots: true }).map((p) => [p.title, p.href, p.kind])).toEqual([
       ["Home", "/home", "home"],
+      ["Tasks", "/tasks", "tasks"],
+      ["Bots", "/bots", "bots"],
       ["AI Models", "/ai-models/playground", "models"],
       ["Community", "/marketplace", "community"],
     ]);
+  });
+
+  test("no Bots row where the app offers no Bots (the rail's old Bots door's gate)", () => {
+    expect(newTabMenuPages("/ai-models/playground", { bots: false }).map((p) => p.title)).toEqual(["Home", "Tasks", "AI Models", "Community"]);
   });
 });

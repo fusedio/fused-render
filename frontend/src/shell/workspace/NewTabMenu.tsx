@@ -1,12 +1,14 @@
 // THE STRIP'S + (SPEC §56 WS-44; owner, 2026-12-01: "in new tab we open a
 // page — instead of that, on click have a dropdown menu open, which has
 // canvases, projects, favourites, and recent files"): a menu under the +, not
-// a page in a tab. Four kinds, in the order he named them, each a row with a
+// a page in a tab. Four kinds, in the left sidebar's order, each a row with a
 // submenu behind it — the kind's "+" row where it has one (New canvas, New
 // app), then every row it has (newtab-lib `newTabMenu`). Around them, the
 // pages the sidebar names (same day: "add home page, AI models page,
 // community page, settings page"): Home, AI Models and Community above as
-// plain rows, and Settings at the foot — the sidebar's own Settings menu
+// plain rows — Tasks right after Home and Bots after it, each a tab of its
+// own since it left the panel (WS-49, WS-50; Bots only where the app offers
+// it, the rail's old Bots door's gate) — and Settings at the foot — the sidebar's own Settings menu
 // (shell/settings-menu: its pages, and Help with the tours), not one page
 // ("settings only opens preferences? check settings in the left side
 // menu"). A pick opens in a NEW TAB by the host's open rules (a page already
@@ -39,7 +41,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Clock, Plus, Search, Settings, Star } from "lucide-react";
 import { getPrefsShared, showLauncher } from "@platform/lib/api";
 import { armBookmark } from "@platform/lib/bookmarks";
-import { useLauncherAvailable } from "@platform/lib/bots-available";
+import { useBotsAvailable, useLauncherAvailable } from "@platform/lib/bots-available";
+import { useExpertsEnabled } from "@platform/lib/experts-flag";
 import { chordLabel, MOD_LABEL } from "@platform/lib/platform";
 import {
   DropdownMenu,
@@ -76,7 +79,7 @@ const KIND_GLYPH: Record<NewTabSectionId, ReactNode> = {
 };
 
 // The sidebar's own AI Models door (GlobalSidebar `AI_MODELS_HOME`).
-const PAGES = newTabMenuPages(tabHref("playground", ""));
+const AI_MODELS = tabHref("playground", "");
 
 const POPUP = "ws-newmenu w-auto";
 // ONE LIST BESIDE THE MENU, NOT A SUBMENU PER ROW (owner, 2026-12-01: moving
@@ -135,6 +138,12 @@ export default function NewTabMenu({
   // shortcut Preferences has it on — read on each opening, since it can be
   // rebound there.
   const launcherOn = useLauncherAvailable(true);
+  // BOTS (WS-50) where the app offers them: the server's bots, or the experts
+  // without them (Windows) — the gate the rail's Bots door had (ClaudeRail
+  // `botsDoor`).
+  const botsOn = useBotsAvailable(true);
+  const expertsOn = useExpertsEnabled();
+  const pages = newTabMenuPages(AI_MODELS, { bots: botsOn || expertsOn });
   const [searchKeys, setSearchKeys] = useState("");
   useEffect(() => {
     if (!open || !launcherOn) return;
@@ -332,7 +341,7 @@ export default function NewTabMenu({
             {searchKeys && <kbd className="ws-newmenu-kbd">{searchKeys}</kbd>}
           </DropdownMenuItem>
         )}
-        {PAGES.map(pageRow)}
+        {pages.map(pageRow)}
         <DropdownMenuSeparator className="ws-newmenu-sep" />
         {kinds.map((k) =>
           // Nothing behind it: the row keeps its place, dimmed.

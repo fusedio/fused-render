@@ -11,6 +11,7 @@ import {
   installWorkspaceFrameSink,
   installWorkspaceNewTabKey,
   onWorkspaceBookmarks,
+  openPageWhenReady,
   shouldHostWorkspace,
 } from "@platform/lib/workspace-bridge";
 import { ONBOARDING_PATH } from "@shell/onboarding/state";
@@ -27,6 +28,8 @@ import { notifyBookmarksChanged } from "@platform/lib/hooks";
 import { displayName, seedFlavor } from "@platform/lib/flavor";
 import { openTerminal, type TerminalRequest } from "@platform/lib/terminalDockStore";
 import App from "@shell/App";
+import { BOTS_OPEN_EVENT } from "@apps/bots/routes";
+import { botsOpenListener } from "@shell/workspace/workspace-lib";
 import "./shell.css";
 
 // FIRST, before any of the wiring below: a throw anywhere in this module's
@@ -158,7 +161,15 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
     // before any frame mounts: its frames read the mark at their module init.
     // While no host layout is mounted (the setup wizard owns the window) a
     // page request is an ordinary hop.
-    if (shouldHostWorkspace(config)) bootWorkspaceHost((url) => void navigateUrl(url));
+    if (shouldHostWorkspace(config)) {
+      bootWorkspaceHost((url) => void navigateUrl(url));
+      // THE NATIVE BOT TILE (SPEC §56 WS-50) lands in this, the window's top
+      // document, which has no Bots page to hear it: taken here, before the
+      // first render, so the native side never rewrites the host's address
+      // (`_tabs`, `_right`) while its layout is still mounting; the Bots tab
+      // opens on that bot once the host can open pages.
+      window.addEventListener(BOTS_OPEN_EVENT, botsOpenListener(openPageWhenReady));
+    }
     // ⌘T: a new tab, from the host or any of its frames (none outside one).
     installWorkspaceNewTabKey();
     // ⌘+ / ⌘− / ⌘0 in a chat, and the saved chat text size — after the layout

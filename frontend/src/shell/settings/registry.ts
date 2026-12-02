@@ -313,14 +313,6 @@ const ENTRIES = [
     keywords: "recap summary away return fold haiku chat",
   },
   {
-    id: "chat-autofold",
-    group: "tasks",
-    section: "Summaries & notifications",
-    label: "Fold older replies",
-    description: "When a chat opens, fold every reply except the newest one. Turn off to show the whole history.",
-    keywords: "fold collapse older replies history open chat worked",
-  },
-  {
     id: "task-summary-titles",
     group: "tasks",
     section: "Summaries & notifications",
@@ -524,7 +516,7 @@ const ENTRIES = [
     group: "features",
     section: "Other",
     label: "Tabs and side panel",
-    description: "Pages open as tabs on the left, with Home as the first tab. Claude, Tasks and Bots open in one panel on the right. The window reloads when you switch it.",
+    description: "Pages open as tabs on the left, with Home as the first tab, and Tasks and Bots are tabs too. Claude's chats open in one panel on the right. The window reloads when you switch it.",
     keywords: "tabs tab strip workspace panel side right left pages split window",
   },
   // THREE SLOTS A SECTION (owner, 2026-11-30; SPEC §56 WS-27): the tabs

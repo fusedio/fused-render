@@ -2141,12 +2141,14 @@ describe("the card edits one record, and says which", () => {
 
   test("the page hands the modal the key the hop named, and the route back", () => {
     const page = readFileSync(join(import.meta.dir, "Scheduled.tsx"), "utf8");
-    // The whole handoff: which record, and where to go back to.
-    expect(page).toContain('const key = q.get("draft") ?? "";');
+    // The whole handoff: which record, and where to go back to — read off
+    // the link by tasks-tab-lib `tasksLinkOpen` (`?new=1&draft=<key>` is a
+    // `chat` opening with its `from` and its `target` as `at`)…
+    const lib = readFileSync(join(import.meta.dir, "tasks-tab-lib.ts"), "utf8");
+    expect(lib).toContain('const key = q.get("draft") ?? "";');
+    expect(lib).toContain('open = key ? { kind: "chat", key, from, at: target }');
     // …and the FOLDER, which is the one thing a session key cannot state.
-    expect(page).toContain(
-      'openChatRecord(key, q.get("from") ?? "", q.get("target") ?? "");',
-    );
+    expect(page).toContain("openChatRecord(open.key, open.from, open.at);");
     expect(page).toContain("chatKey={hop.key}");
     expect(page).toContain("chatBack={hop.from}");
     // …and the params that used to carry the words are gone from the page.
@@ -2170,10 +2172,11 @@ describe("the card edits one record, and says which", () => {
     );
     expect(page).toContain("openForm(openAt(seed), null, hopTo, seed);");
     expect(page).toContain("openForm(openAt(null), null, hopTo, { id, form: null });");
-    // …and the param is SPENT, like every other one this page reads off a link.
-    expect(page).toContain(
-      'q.delete("draft");\n    q.delete("hop");\n    q.delete("from");',
-    );
+    // …and the param is SPENT, like every other one this page reads off a link
+    // (tasks-tab-lib `tasksLinkOpen`; the page rewrites its URL with the rest).
+    const lib = readFileSync(join(import.meta.dir, "tasks-tab-lib.ts"), "utf8");
+    expect(lib).toContain('for (const k of ["draft", "hop", "from"]) q.delete(k);');
+    expect(page).toContain("history.replaceState(history.state, \"\", location.pathname + search);");
   });
 
   test("a hop out of a composer opens on the lead date, a row does not", () => {
@@ -2184,7 +2187,9 @@ describe("the card edits one record, and says which", () => {
     // has to land the same way — now+2m, card planning, when-row open — or the
     // confirm names a time the task never waits for and it runs at once.
     const page = readFileSync(join(import.meta.dir, "Scheduled.tsx"), "utf8");
-    expect(page).toContain('const hopped = q.get("hop") === "1";');
+    const lib = readFileSync(join(import.meta.dir, "tasks-tab-lib.ts"), "utf8");
+    expect(lib).toContain('hop: q.get("hop") === "1"');
+    expect(page).toContain("const openDraftLink = (id: string, from: string, hopped: boolean) => {");
     expect(page).toContain("const lead = new Date(Date.now() + NEW_LINK_LEAD_MS);");
     // …and a hop whose record already names a time still opens on THAT time:
     // one made, walked back from and made again is a reopen of the reader's own
@@ -2564,9 +2569,11 @@ describe("a Schedule hop out of a chat that already has a form", () => {
     // link happened to name, which is how an EMPTY never-sent composer's
     // Schedule travels now that it mints no record to hand over (Akshil,
     // 2026-09-16).
-    expect(s).toContain("if (!key) {\n      // …THOUGH IT MAY STILL SAY WHERE IT CAME FROM.");
-    expect(s).toContain("from ? { key: \"\", from } : NO_HOP,");
-    expect(s).toContain("at0 ? { id: \"\", form: { target: at0 } } : null,");
+    // (tasks-tab-lib `tasksLinkOpen` reads it as a `new` opening with no `at`
+    // and the link's `from` and `target`; `runOpen` spends it.)
+    expect(s).toContain('open.at === null ? "blank" : new Date(open.at),');
+    expect(s).toContain("open.from ? { key: \"\", from: open.from } : NO_HOP,");
+    expect(s).toContain("open.target ? { id: \"\", form: { target: open.target } } : null,");
   });
 });
 
@@ -2626,8 +2633,11 @@ describe("a reopened form opens on its own time, or on none", () => {
     expect(s).toContain("const openChatRecord = (key: string, from: string, at: string) => {");
     expect(s).toContain("const found = all && chatHopSeed(key, all.chat[key] ?? null, at);");
     expect(s).toContain("openForm(found ? reopenTime(found) : lead, null, hopTo, found);");
-    expect(s).toContain("openChatRecord(session, draftChatUrl(task), task.project || task.file || \"\");");
-    expect(s).toContain("openChatRecord(task.key, draftChatUrl(task), task.project || task.file || \"\");");
+    // (Each as a `chat` opening — `askForm`, the host's form in a workspace
+    // tab — which `runOpen` spends through `openChatRecord`.)
+    expect(s).toContain('askForm({ kind: "chat", key: session, from: draftChatUrl(task), at: task.project || task.file || "" });');
+    expect(s).toContain('askForm({ kind: "chat", key: task.key, from: draftChatUrl(task), at: task.project || task.file || "" });');
+    expect(s).toContain("openChatRecord(open.key, open.from, open.at);");
     // The lead date survives exactly where it means something: a card with no
     // stored record behind it.
     expect(s).toContain("const lead = new Date(Date.now() + NEW_LINK_LEAD_MS);");
@@ -2641,9 +2651,12 @@ describe("a reopened form opens on its own time, or on none", () => {
     const s = page();
     const open = s.slice(s.indexOf("const openDraft = (task: Task) => {"),
                          s.indexOf("const openBoundDraft = (task: Task) => {"));
-    expect(open).toContain(
-      "openForm(null, null, NO_HOP, { id: task.draft_id, form: task.form ?? null });");
+    expect(open).toContain('askForm({ kind: "draft", id: task.draft_id, form: task.form ?? null });');
     expect(open).not.toContain("NEW_LINK_LEAD_MS");
+    // …and the `draft` opening it sends is spent with no time either.
+    const arm = s.slice(s.indexOf('case "draft":'), s.indexOf('case "draftLink":'));
+    expect(arm).toContain("openForm(null, null, NO_HOP, { id: open.id, form: open.form });");
+    expect(arm).not.toContain("NEW_LINK_LEAD_MS");
   });
 });
 
@@ -2734,7 +2747,10 @@ describe("the source-task chip", () => {
   test("where there is no peek, the chip is a statement and not a dead button", () => {
     // The page hands over the name alone…
     // (The rail's Tasks card is a door too: it opens the task in itself.)
-    expect(page()).toContain("onOpen: peekable || inCard ? () => openSourceTask(sourceTask) : null,");
+    // (…and the workspace's Tasks tab and the host's copy of the page open it
+    // in the window's right panel, SPEC §56 WS-49.)
+    expect(page()).toContain("? () => openSourceChat(sourceTask)");
+    expect(page()).toContain("peekable || inCard || wsTab\n                    ? () => openSourceTask(sourceTask)\n                    : null,");
     // …and the card draws a span for it.
     expect(card()).toContain(
       '<span className="new-task-source">from {shortTaskId(sourceTask.taskId)}</span>');
