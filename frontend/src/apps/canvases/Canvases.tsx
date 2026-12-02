@@ -29,7 +29,7 @@ import { getViewState, setViewState } from "@platform/lib/viewstate";
 import { workspaceHost } from "@platform/lib/workspace-bridge";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { Modal } from "@platform/ui/modal/Modal";
-import { Check, ChevronDown, Loader2, Plus, RefreshCw, Search } from "lucide-react";
+import { Check, ChevronDown, Loader2, Plus, RefreshCw, Search, Workflow } from "lucide-react";
 import { timeAgo } from "@platform/lib/format";
 import { contractHome, useHome } from "@platform/lib/home-path";
 import { NewCanvasDialog } from "./NewCanvasDialog";
@@ -951,7 +951,16 @@ export default function Canvases() {
           </div>
         )}
         {status && status.cli_found && !status.logged_in && !customUnconfigured && (
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <div className="canvases-signin">
+            <Workflow className="canvases-signin-icon" aria-hidden />
+            <h2 className="canvases-signin-title">
+              Sign in to see your canvases
+            </h2>
+            <p className="canvases-signin-text">
+              Your Workbench canvases are listed here once you are signed in. Open one to
+              edit it, or work on it with an agent from its folder.
+            </p>
+            <div className="canvases-signin-actions">
             <button className="btn btn-primary" onClick={onLogin} disabled={loggingIn}>
               {loggingIn
                 ? "Waiting for browser sign-in…"
@@ -1001,6 +1010,7 @@ export default function Canvases() {
                 </button>
               )
             )}
+            </div>
           </div>
         )}
         {status?.logged_in && env === null && !customUnconfigured && (
