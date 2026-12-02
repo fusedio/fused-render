@@ -565,7 +565,7 @@ function S3HomeBody() {
     <div className="flex flex-col gap-6">
       <header className="flex flex-wrap items-center gap-4">
         <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-1">
-          <h1 className="m-0 text-2xl font-semibold tracking-tight">S3</h1>
+          <h1 className="m-0 text-2xl font-semibold tracking-tight">Remote data</h1>
           <p className="m-0 text-sm text-muted-foreground">
             {plural(n, "bucket", "buckets")} indexed for your account
             {env && (
