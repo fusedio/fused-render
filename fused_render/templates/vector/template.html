@@ -593,7 +593,7 @@ function addChunk(r){
   const b = r.bounds, e = data.extent;
   if (b) data.extent = e ? b.map((v, i) => (i < 2 ? Math.min : Math.max)(v, e[i])) : b;
   loaded = r.next ?? data.count;
-  vertices += r.parts.reduce((n, q) => n + (q.coords || '').length * 3 / 64, 0);
+  vertices += r.parts.reduce((n, q) => n + q.vertices, 0);
   const fits = VERTICES * loaded / vertices, step = 10 ** Math.max(0, Math.floor(Math.log10(fits)) - 1);
   if (cap === Infinity && fits < data.count){ cap = Math.max(loaded, Math.floor(fits / step) * step); els.limit.value = fmt(P.limit()); }
   if (!r.parts.length) return;

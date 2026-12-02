@@ -64,6 +64,9 @@ pq.write_table(pa.table({"meta": [{"parent": v} for v in ints], "hex": [-1] + in
 pq.write_table(pa.table({"region": cells, "blob": [c.encode() for c in cells], "dec": list(map(str, ints))}),
                f"{d}/h3str.parquet")
 pq.write_table(pa.table({"hex": [-1] + ints[1:], "id": ints}), f"{d}/h3tiny.parquet", row_group_size=2)
+pq.write_table(pa.table({"hex": [ints[0], h3.str_to_int(h3.cell_to_parent(cells[1], 3))] + ints[2:10],
+                         "chunk_hex": [h3.str_to_int(h3.cell_to_parent(c, 5)) for c in cells[:10]],
+                         "code": [ints[0] + k for k in range(9)] + [ints[1]]}), f"{d}/h3mixed.parquet")
 with open(f"{d}/h3.csv", "w") as f:
     f.write("hex,v\n" + "".join(f"{c},{i}\n" for i, c in enumerate(cells)))
 grid = np.arange(4096, dtype="float32").reshape(64, 64)
@@ -139,7 +142,8 @@ for path, local in zip(sys.argv[3::2], sys.argv[4::2]):
     tail, tail_same = drawn([vector_reader.main(path, op="chunk", start=last)], local)
     out.append({"count": meta["count"], "chunks": len(chunks), "drawn": ids, "same": same, **work,
                 "tail": tail_same and tail == [i for i in ids if i >= last],
-                "kinds": sorted({p["kind"] for c in chunks for p in c["parts"]})})
+                "kinds": sorted({p["kind"] for c in chunks for p in c["parts"]}),
+                "vertices": sum(p["vertices"] for c in chunks for p in c["parts"])})
 print(json.dumps(out))
 """
 
@@ -203,6 +207,8 @@ def test_a_small_remote_file_is_fetched_once_and_a_large_one_streams_only_the_ro
     ranges = [rng for path, rng, _ in bucket.log if path == "/v/t.parquet"]
     assert ranges and all(r and r.startswith("bytes=") for r in ranges)
     assert bucket.sent["/v/t.parquet"] < size / 2
+    bucket.objects["/v/t.parquet"] = bytes(size)
+    assert "error" in _read(bucket.url("v/t.parquet"))[0]
 
 
 def test_geoparquet_with_geo_only_in_the_footer_streams_like_one_with_it_in_the_schema(files, bucket):  # noqa: F811
@@ -283,7 +289,7 @@ def test_every_feature_streams_once_in_lon_lat_across_chunks_layers_and_crs(file
     assert (parquet["count"], two["count"]) == (3000, 1500) and remote == parquet
     assert two["kinds"] == ["Point", "Polygon"]
     assert mixed["same"] and mixed["drawn"] == [0, 1, 2, 3, 5]
-    assert mixed["kinds"] == ["MultiLineString", "MultiPolygon", "Point", "geojson"]
+    assert mixed["kinds"] == ["MultiLineString", "MultiPolygon", "Point", "geojson"] and mixed["vertices"] == 18
 
 
 def test_a_feature_over_the_coordinate_budget_is_still_sent_alone(files):
@@ -328,13 +334,14 @@ def test_h3_cells_draw_as_hexagons_from_int_text_or_blob_columns(files, bucket):
     import base64
 
     _serve(bucket, files, "h3int.parquet")
-    local, remote, text, blob, dec, tiny, csv = _main(
+    local, remote, text, blob, dec, tiny, csv, mixed = _main(
         {"file": files / "h3int.parquet"}, {"file": bucket.url("v/h3int.parquet")},
         {"file": files / "h3str.parquet"}, {"file": files / "h3str.parquet", "geom": "h3:blob"},
-        {"file": files / "h3str.parquet", "geom": "h3:dec"}, {"file": files / "h3tiny.parquet"}, {"file": files / "h3.csv"})
+        {"file": files / "h3str.parquet", "geom": "h3:dec"}, {"file": files / "h3tiny.parquet"}, {"file": files / "h3.csv"},
+        {"file": files / "h3mixed.parquet"})
     assert "error" not in local and remote == local
     assert (local["geometry"], local["h3_resolution"], local["count"]) == ("h3:hex", 10, 331)
-    assert local["geometry_options"] == ["h3:hex"]
+    assert local["geometry_options"] == ["h3:hex"] and mixed["geometry_options"] == ["h3:hex", "h3:chunk_hex"]
     ids = [i for p in local["first"]["parts"] for i in memoryview(base64.b64decode(p["ids"])).cast("I")]
     assert ids == list(range(1, 331))
     assert (text["geometry"], blob["geometry"], dec["geometry"], tiny["geometry"]) == (
@@ -390,12 +397,13 @@ def test_a_remote_zip_lists_its_members_and_a_server_without_ranges_is_downloade
     assert (whole["count"], whole["file_size"]) == (600, len(bucket.objects["/v/six.geojson"]))
     assert (shp["count"], shp["crs"]["epsg"], [s["name"] for s in shp["schema"]]) == (3000, 32632, ["id", "name"])
     assert _run(r"""
-import json, os, sys, tempfile, urllib.request
+import io, json, os, sys, tempfile, urllib.request
 sys.path.insert(0, sys.argv[1])
 import vector_reader as vr
 tempfile.tempdir = sys.argv[2]
-vr._get = lambda *a: (_ for _ in ()).throw(vr.NoRanges("ignored"))
-urllib.request.urlopen = lambda *a, **k: (_ for _ in ()).throw(OSError("down"))
+class Ignored(io.BytesIO):
+    status, length, headers = 200, 0, {}
+urllib.request.urlopen = lambda req, **k: Ignored() if isinstance(req, urllib.request.Request) else (_ for _ in ()).throw(OSError("down"))
 fds = len(os.listdir("/dev/fd"))
 for _ in range(50):
     try:

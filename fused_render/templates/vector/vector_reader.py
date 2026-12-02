@@ -79,9 +79,7 @@ _POOL = ThreadPoolExecutor(8)
 
 
 class NoRanges(OSError):
-    def __init__(self, status, size=0):
-        super().__init__(f"the server ignored a byte range (HTTP {status})")
-        self.size = size
+    pass
 
 
 class NotVector(ValueError):
@@ -101,7 +99,7 @@ def _get(url, rng):
     req = urllib.request.Request(url, headers={"Range": "bytes=" + rng})
     with urllib.request.urlopen(req, timeout=60) as r:
         if r.status != 206:
-            raise NoRanges(r.status, r.length or 0)
+            raise NoRanges(f"the server ignored a byte range (HTTP {r.status})")
         return r.read(), int(r.headers["Content-Range"].rsplit("/", 1)[1])
 
 
@@ -166,18 +164,18 @@ def _b64(values, dtype):
 
 
 def _encode(geoms, ids):
-    kind = shapely.get_type_id(geoms)
+    kind, size = shapely.get_type_id(geoms), shapely.get_num_coordinates(geoms)
     drawn = (kind >= 0) & ~shapely.is_empty(geoms)
     parts = []
     for family in ((3, 6), (1, 5), (0, 4)):
         sel = drawn & np.isin(kind, family)
         if sel.any():
             gtype, coords, offsets = shapely.to_ragged_array(geoms[sel], include_z=False)
-            parts.append({"kind": KINDS[gtype.name], "ids": _b64(ids[sel], "<u4"),
+            parts.append({"kind": KINDS[gtype.name], "ids": _b64(ids[sel], "<u4"), "vertices": int(size[sel].sum()),
                           "coords": _b64(coords, "<f8"), "offsets": [_b64(o, "<i4") for o in offsets]})
     rest = drawn & ~np.isin(kind, (0, 1, 3, 4, 5, 6))
     if rest.any():
-        parts.append({"kind": "geojson", "ids": _b64(ids[rest], "<u4"),
+        parts.append({"kind": "geojson", "ids": _b64(ids[rest], "<u4"), "vertices": int(size[rest].sum()),
                       "geoms": shapely.to_geojson(geoms[rest]).tolist()})
     return parts
 
@@ -216,29 +214,29 @@ def _h3_columns(pf, cands):
     md = pf.metadata
     leaf = {md.schema.column(j).path: j for j in range(md.num_columns)}
     rank = lambda n: H3_NAMES.index(n.lower()) if n.lower() in H3_NAMES else len(H3_NAMES)
-    proven, sample = [], []
+    sample = []
     for name in cands:
         chunks = [md.row_group(i).column(leaf[name]) for i in range(md.num_row_groups)]
         stats = [c.statistics for c in chunks]
         if chunks and all(s is not None and s.has_min_max for s in stats):
-            if all(_cell(s.min) and _cell(s.max) for s in stats):
-                proven.append(name)
-            elif rank(name) < len(H3_NAMES) and any(_cell(s.min) or _cell(s.max) for s in stats):
+            ends = [bool(_cell(v)) for s in stats for v in (s.min, s.max)]
+            if all(ends) or rank(name) < len(H3_NAMES) and any(ends):
                 sample.append(name)
         elif chunks and chunks[0].total_uncompressed_size <= 64 * max(chunks[0].num_values, 64):
             sample.append(name)
-    batch = next(pf.iter_batches(batch_size=64, columns=proven + sample), None) if proven or sample else None
+    batch = next(pf.iter_batches(batch_size=64, columns=sample), None) if sample else None
     if batch is None:
-        return sorted(proven, key=rank)
-    cells = {n: np.fromiter(map(_cell, batch.column(n).to_pylist()), np.uint64, len(batch)) for n in proven + sample}
-    kept = [n for n in proven + sample if n in proven or
-            len(batch) > batch.column(n).null_count and np.count_nonzero(cells[n]) * 10 >= (len(batch) - batch.column(n).null_count) * 9]
-    res = {n: h3.get_resolution(int(cells[n][cells[n] > 0][0])) for n in kept if cells[n].any()}
+        return []
+    cells = {n: np.fromiter(map(_cell, batch.column(n).to_pylist()), np.uint64, len(batch)) for n in sample}
+    kept = [n for n in sample if len(batch) > batch.column(n).null_count and
+            np.count_nonzero(cells[n]) * 10 >= (len(batch) - batch.column(n).null_count) * 9]
+    res = {n: h3.get_resolution(int(cells[n][cells[n] > 0][0])) for n in kept}
 
     def parent(p):
-        for q in res:
-            pairs = [(int(f), int(c)) for f, c in zip(cells[q], cells[p]) if f and c] if res[q] > res.get(p, 99) else []
-            if pairs and all(h3.cell_to_parent(f, res[p]) == c for f, c in pairs):
+        for q in kept:
+            pairs = [(int(f), int(c)) for f, c in zip(cells[q], cells[p]) if f and c]
+            if res[q] > res[p] and pairs and all(h3.get_resolution(f) > res[p] and h3.cell_to_parent(f, res[p]) == c
+                                                 for f, c in pairs):
                 return True
         return False
     return sorted((n for n in kept if not parent(n)), key=rank)
@@ -630,14 +628,13 @@ def _ranged(url):
 
 @functools.lru_cache(maxsize=16)
 def _fetched(url, _minute):
-    try:
-        size = _get(url, "0-0")[1]
-        if size > WHOLE:
-            return url
-    except NoRanges as e:
-        size = e.size
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"Range": "bytes=0-0"}), timeout=60) as r:
+        size = int(r.headers["Content-Range"].rsplit("/", 1)[1]) if r.status == 206 else r.length or 0
+        version = r.headers.get("ETag") or r.headers.get("Last-Modified")
+    if r.status == 206 and size > WHOLE:
+        return url
     ext, stem = _ext(url), url.split("?")[0].rpartition(".")[0]
-    path = os.path.join(tempfile.gettempdir(), "fused-render-vector", hashlib.sha1(f"{url} {size}".encode()).hexdigest()[:16])
+    path = os.path.join(tempfile.gettempdir(), "fused-render-vector", hashlib.sha1(f"{url} {size} {version}".encode()).hexdigest()[:16])
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with _fetching:
         for src, e in [(url, ext)] + [(f"{stem}.{e}", e) for e in ("shx", "dbf", "prj", "cpg") if ext == "shp"]:
