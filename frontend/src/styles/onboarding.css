@@ -369,41 +369,6 @@
   inset: 0;
 }
 
-/* G: laid out at the real Home's box, transformed onto the window's rect.
-   K (the window's hairline and shadow) and M (the clip) start at its origin. */
-.ob-handoff-g {
-  position: fixed;
-  transform-origin: 0 0;
-  will-change: transform;
-}
-
-.ob-handoff-k,
-.ob-handoff-m {
-  position: absolute;
-  left: 0;
-  top: 0;
-}
-
-.ob-handoff-m {
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-}
-
-/* The copy of the real Home, in a box like #content's. */
-.ob-handoff-real {
-  position: absolute;
-  left: 0;
-  top: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.ob-handoff-pic {
-  position: absolute;
-  inset: 0;
-}
-
 /* ---- Motion ---------------------------------------------------------------
    Quiet and quick, no bounce: opacity and transform only (colours on hover),
    never anything that moves the layout, and none of it under reduced motion

@@ -114,6 +114,13 @@ function homeBox(sidebar: SidebarState): { width: number; height: number } {
   return { width: Math.max(1, window.innerWidth - side - RAIL_W), height: Math.max(1, window.innerHeight - bar) };
 }
 
+/** Where the Home page's box (`width` wide) sits in this window: after the
+ *  sidebar, before the Claude rail, from the top. Where the Finish move
+ *  lands the preview (handoff.ts). */
+export function homeRect(width: number): { left: number; top: number } {
+  return { left: NO_SHELL_CHROME ? 0 : Math.max(0, window.innerWidth - RAIL_W - width), top: 0 };
+}
+
 /** Every tile's id is its source and its place among that source's tiles
  *  (`tasks-0`), so a tile a new pick keeps (search, tasks, apps, bots ...)
  *  is the SAME React element across picks: it moves and resizes with its

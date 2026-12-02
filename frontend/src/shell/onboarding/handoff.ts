@@ -1,60 +1,46 @@
 // THE HOME STEP'S FINISH: the picture becomes the page (owner, 2026-12-02).
 // The step's right half is the user's real Home, scaled into the clips'
 // window (HomeLive); Finish grows that window into the Home page itself, in
-// one move, and the app is there underneath when it lands.
+// one move, and the app is there underneath when the cover lifts.
 //
-// WHY AN OVERLAY OF CLONES. App.tsx renders the wizard and the shell as two
-// different trees, so the route change that brings Home unmounts every node
-// the wizard drew. What survives it is a STATIC COPY: at the press, the whole
-// wizard is cloned into a body-level cover (identical pixels, the live
-// wizard untouched underneath until the route changes), and every motion
-// plays on the copies. Web Animations, not CSS: the wizard's reduced-motion
-// block (`animation: none !important`) and the app's own would cut a CSS
-// version short, while here reduced motion is a decision taken up front.
+// ONE THING AT A TIME, so the move never drops a frame:
 //
-//   press      the cover goes up; the control column slides out left
-//              (COLUMN_MS) while the layout write settles (WRITE_DEADLINE_MS)
-//   leave      the wizard's own exit (`leave`): history collapsed, /home
-//   wait       the real Home under the cover until its grid is loaded and
-//              its tiles are out of their skeletons (READY/SETTLE deadlines);
-//              it is held invisible meanwhile
-//   move       the window (G) flies from its rect to the real Home's box,
-//              measured off the page (MOVE_MS, one curve, transform only);
-//              its corners, hairline and shadow ease away, the preview
-//              crossfades into a copy of the REAL Home taken just now, and
-//              the wizard's backdrop fades off the shell's chrome
-//   land       the copy sits on the page at identity, so the hold is dropped
-//              and the copy fades (HANDOFF_MS) over identical pixels
+//   move       the LIVE window grows from its rect onto the Home page's box
+//              (HomeLive `homeRect`) while the control column slides out:
+//              transform and opacity only, both on the compositor, and
+//              nothing else runs meanwhile — no route change, no mount, no
+//              clip or paint animated
+//   cover      the moved wizard is copied into a body-level cover (App.tsx
+//              renders the wizard and the shell as two trees, so the route
+//              change unmounts every node the wizard drew): a still frame
+//   leave      the wizard's own exit (`leave`): history collapsed, /home.
+//              The shell mounts and loads UNDER the still frame, where a
+//              busy main thread costs nothing visible
+//   lift       once Home's grid is loaded and out of its skeletons (each
+//              wait has a deadline), the cover fades off it (FADE_MS). The
+//              preview was laid out at the page's own box, so the fade is of
+//              the same tiles in the same places; a light app changes theme
+//              here, once.
 //
-// ONE PICTURE ALL THE WAY. The preview is laid out at the page's own box
-// (HomeLive `homeBox`), so the crossfade into the copy is of the same text in
-// the same places. Should the page come up another size after all (a shell
-// the prediction does not know), the preview is swapped for the copy at the
-// move's start instead: a cut, never two layouts overlapping. The copy wears
-// the preview's dark palette while it flies, so a light app changes theme
-// once, as it lands (THEME_MS), never mid-move.
-//
-// Reduced motion: no column, no move — the cover fades off the loaded Home.
-// No window on screen (a narrow wizard, ≤860px): plain finish, no cover. Esc
-// during it lands at once; every wait has a deadline and a watchdog takes
-// the cover down whatever happens, so nothing can leave it stuck. Keys and
-// clicks never reach the page under the cover.
+// Web Animations, not CSS: the wizard's reduced-motion block (`animation:
+// none !important`) would cut a CSS version short, while here reduced motion
+// is a decision taken up front — no move, the cover fades off the loaded
+// Home. No window on screen (a narrow wizard, ≤860px): plain finish. Esc
+// lands at once; a watchdog takes the cover down whatever happens. Keys never
+// reach the page while it runs, and the wizard is inert from the press.
+import { homeRect } from "./HomeLive";
 import { ONBOARDING_PATH } from "./state";
 
 const HOME_PATH = "/home";
-const COLUMN_MS = 200;
-const MOVE_MS = 560;
-const HANDOFF_MS = 120;
-const THEME_MS = 240;
-const FADE_MS = 220;
+const COLUMN_MS = 220;
+const MOVE_MS = 520;
+const FADE_MS = 240;
 const WRITE_DEADLINE_MS = 1200;
 const READY_DEADLINE_MS = 2000;
 const SETTLE_DEADLINE_MS = 700;
 const WATCHDOG_MS = 6000;
-/** The move's one curve: still at the start, a long settle, no overshoot. */
+/** The move's one curve: quick off the mark, a long settle, no overshoot. */
 const EASE = "cubic-bezier(0.2, 0, 0, 1)";
-/** The window's left corners (onboarding.css `.ob-window`). */
-const RADIUS = 16;
 
 /** What a finished leave reports: the wizard's exit, false when a leave guard
  *  kept the page. */
@@ -81,153 +67,95 @@ async function run(saved: Promise<unknown>, leave: Leave): Promise<void> {
   const winRect = win?.getBoundingClientRect();
   const shown = !!winRect && winRect.width > 0 && winRect.height > 0;
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-  if (!root || !shown) {
+  if (!root || !win || !winRect || !shown) {
     await settle(saved, WRITE_DEADLINE_MS);
     await leave();
     return;
   }
-  const move = !reduced;
   const h = new Cover();
+  // Inline styles the move pins on the wizard's own nodes, put back should a
+  // leave guard keep the step.
+  const pinned: [HTMLElement, string | null][] = [];
+  const pin = (el: HTMLElement, style: Partial<CSSStyleDeclaration>) => {
+    if (!pinned.some(([e]) => e === el)) pinned.push([el, el.getAttribute("style")]);
+    Object.assign(el.style, style);
+  };
+  let left = false;
   try {
-    // THE COVER: the wizard as it is, over it. Shown once its images are
-    // decoded, so it never paints a frame with an empty icon; the live
-    // wizard under it is the same picture meanwhile.
-    const wizard = cloneStatic(root);
-    wizard.classList.add("ob-handoff-wizard");
-    wizard.setAttribute("inert", "");
-    h.el.append(wizard);
     h.mount();
-    await decoded(wizard);
-    h.el.style.visibility = "";
-    const column = wizard.querySelector<HTMLElement>(".ob-column");
-    const out =
-      move && column
-        ? h.play(column, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateX(-24px)" }], {
-            duration: COLUMN_MS,
-            easing: "cubic-bezier(0.4, 0, 1, 1)",
-            fill: "forwards",
-          })
-        : null;
+    root.setAttribute("inert", "");
+
+    // THE MOVE, on the live nodes. The window's frame is the Home page at
+    // scale k; scaled by 1/k about the window's corner and moved so the
+    // frame sits on the page's box, it IS the page, at the page's size.
+    const column = root.querySelector<HTMLElement>(".ob-column");
+    const right = root.querySelector<HTMLElement>(".ob-right");
+    const frame = win.querySelector<HTMLElement>(".ob-home-live-frame");
+    if (!reduced && right && frame && frame.offsetWidth > 0) {
+      const fr = frame.getBoundingClientRect();
+      const s = frame.offsetWidth / fr.width;
+      const to = homeRect(frame.offsetWidth);
+      const dx = to.left - winRect.left - s * (fr.left - winRect.left);
+      const dy = to.top - winRect.top - s * (fr.top - winRect.top);
+      const end = `translate(${dx}px, ${dy}px) scale(${s})`;
+      // The right half clips to itself and sits under the column: neither,
+      // while its window crosses the whole wizard.
+      pin(right, { overflow: "visible", zIndex: "5" });
+      pin(win, { transformOrigin: "0 0", willChange: "transform" });
+      if (column) pin(column, { willChange: "transform, opacity" });
+      await frames(1);
+      const flight = h.play(win, [{ transform: "none" }, { transform: end }], { duration: MOVE_MS, easing: EASE, fill: "forwards" });
+      if (column) {
+        h.play(column, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateX(-32px)" }], {
+          duration: COLUMN_MS,
+          easing: "cubic-bezier(0.4, 0, 1, 1)",
+          fill: "forwards",
+        });
+      }
+      await flight.finished.catch(() => undefined);
+      if (h.gone) return;
+      // Where the animations left them, as plain styles: the copy below
+      // takes styles, not running effects.
+      pin(win, { transform: end, willChange: "" });
+      if (column) pin(column, { opacity: "0", willChange: "" });
+    }
 
     await settle(saved, WRITE_DEADLINE_MS);
+    if (h.gone) return;
+
+    // THE COVER: the wizard as it stands, over it — the same pixels.
+    const copy = cloneStatic(root);
+    copy.classList.add("ob-handoff-wizard");
+    copy.setAttribute("inert", "");
+    h.el.append(copy);
+    await decoded(copy);
+    h.el.style.visibility = "";
+    await frames(1);
+    if (h.gone) return;
+
     // Left whatever happened to the cover meanwhile: Finish finishes.
-    if (!(await leave()) || h.gone) return; // a guard kept the step: it is live under the cover
+    left = await leave();
+    if (!left || h.gone) return; // a guard kept the step: it is live again (finally)
     h.watchRoute();
 
-    // THE REAL HOME, under the cover. Held invisible while the window flies
-    // (the wizard's backdrop fades off the shell, and the page must not show
-    // through it in its final place before the window gets there).
+    // THE REAL HOME, loading under the still frame.
     const home = await h.until(() => document.querySelector<HTMLElement>("#content > .files-home"), READY_DEADLINE_MS);
     if (!home) return;
-    const hold = move ? h.play(home, [{ opacity: 0 }, { opacity: 0 }], { duration: WATCHDOG_MS, fill: "forwards" }) : null;
     await h.until(() => home.querySelector(".hw-stage-main"), READY_DEADLINE_MS);
     if (!h.skipped) await h.until(() => !home.querySelector('[aria-busy="true"], .skel-bar'), SETTLE_DEADLINE_MS);
     await frames(2);
-    // The column is gone before the window moves: one thing at a time.
-    await out?.finished.catch(() => undefined);
-    if (h.gone) return;
+    if (h.gone || h.skipped) return;
 
-    if (!move || h.skipped || !win || !winRect) {
-      hold?.cancel();
-      if (!h.skipped) await h.play(h.el, [{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, easing: "ease-out", fill: "forwards" }).finished;
-      return;
-    }
-
-    // THE MOVE. G is laid out at the real Home's box and starts transformed
-    // onto the window's rect (k0: the window's on-screen width over Home's),
-    // so where it lands is identity — the page's own pixels, by construction.
-    // M clips it to the window's shape (its height, its rounded left corners)
-    // and opens to the whole box; K is the window's hairline and shadow.
-    const box = home.getBoundingClientRect();
-    if (box.width <= 0 || box.height <= 0) return;
-    const onScreen = Math.min(winRect.right, window.innerWidth) - winRect.left;
-    const k0 = onScreen / box.width;
-    const winH = winRect.height / k0;
-    const tall = Math.max(box.height, winH);
-    const r = RADIUS / k0;
-    // Read off the cover's copies: the wizard's own nodes are unmounted now.
-    const palette = getComputedStyle(wizard);
-    const line = palette.getPropertyValue("--ob-window-line").trim();
-    const shadow = palette.getPropertyValue("--ob-shadow-rgb").trim();
-
-    const g = div("ob-handoff-g", { left: px(box.left), top: px(box.top), width: px(box.width), height: px(tall) });
-    g.setAttribute("inert", "");
-    const k = div("ob-handoff-k", {
-      width: px(box.width),
-      height: px(winH),
-      borderRadius: `${r}px 0 0 ${r}px`,
-      boxShadow: `0 ${24 / k0}px ${70 / k0}px rgba(${shadow}, 0.6), 0 0 0 ${1 / k0}px ${line}`,
-    });
-    // The preview's layer (the dark palette it pins) and its Home frame.
-    const winInCover = wizard.querySelector<HTMLElement>(".ob-window");
-    const live = winInCover?.querySelector<HTMLElement>(".ob-home-live") ?? null;
-    const frame = live?.querySelector<HTMLElement>(".ob-home-live-frame") ?? null;
-    const same = !!frame && Math.abs(frame.offsetWidth - box.width) < 0.5 && Math.abs(frame.offsetHeight - box.height) < 0.5;
-    const pageBg = pageBackground(home);
-    const liveBg = live ? getComputedStyle(live).backgroundColor : pageBg;
-    const m = div("ob-handoff-m", { background: liveBg });
-    // The real Home, copied now that it has loaded: what G lands as, in the
-    // preview's palette (the page's type, the preview's colours).
-    const real = div("ob-handoff-real", { width: px(box.width), height: px(box.height) });
-    if (live) real.setAttribute("style", live.getAttribute("style") ?? "");
-    Object.assign(real.style, { width: px(box.width), height: px(box.height), ...inherited(home.parentElement ?? home) });
-    if (frame) Object.assign(real.style, { color: getComputedStyle(frame).color, colorScheme: getComputedStyle(live!).colorScheme });
-    real.append(cloneStatic(home));
-    // The window as it was at the press, at its own size in G's units (the
-    // wizard's palette and `.onboarding` scope come with it).
-    const pic = div("onboarding ob-handoff-pic", {});
-    pic.setAttribute("style", root.getAttribute("style") ?? "");
-    const shot = cloneStatic(winInCover ?? win);
-    // Its own hairline and shadow are K's job (M would clip them anyway).
-    Object.assign(shot.style, { position: "absolute", left: "0", top: "0", width: px(winRect.width), height: px(winRect.height), transform: `scale(${1 / k0})`, transformOrigin: "0 0", boxShadow: "none" });
-    pic.append(shot);
-    m.append(real, pic);
-    // THE ONE PART DRAWN OTHERWISE: the preview's search box is a static
-    // stand-in (the live one claims the page's typing), not the page's box.
-    // The page's own is laid over the picture from the first frame — a cut
-    // on that one tile, never two boxes crossfading. Another copy of the
-    // page, hidden but for that tile, so it keeps every rule its place in
-    // Home gives it; its own background hides the stand-in under it.
-    const search = same ? cloneStatic(home) : null;
-    const box0 = search?.querySelector<HTMLElement>(".hw-widget.is-search");
-    if (search && box0) {
-      const over = real.cloneNode(false) as HTMLElement;
-      over.style.visibility = "hidden";
-      Object.assign(box0.style, { visibility: "visible", background: liveBg });
-      over.append(search);
-      m.append(over);
-    }
-    g.append(k, m);
-    g.style.visibility = "hidden";
-    h.el.append(g);
-    await decoded(g);
-    if (h.gone) return;
-    g.style.visibility = "";
-    if (winInCover) winInCover.style.visibility = "hidden";
-
-    const timing = { duration: MOVE_MS, easing: EASE, fill: "forwards" as const };
-    const flight = h.play(g, [{ transform: `translate(${winRect.left - box.left}px, ${winRect.top - box.top}px) scale(${k0})` }, { transform: "none" }], timing);
-    h.play(m, [{ clipPath: `inset(0 0 ${tall - winH}px 0 round ${r}px 0 0 ${r}px)` }, { clipPath: `inset(0 0 ${tall - box.height}px 0 round 0px)` }], timing);
-    h.play(k, [{ opacity: 1 }, { opacity: 0 }], { duration: MOVE_MS * 0.35, easing: "ease-out", fill: "forwards" });
-    // Early and short (~100ms): the window's own dressing (its bottom fade)
-    // gives way to the page. The same layout, so the same text in the same
-    // places; laid out otherwise, a cut on the move's first frame.
-    const swap = same
-      ? [{ opacity: 1 }, { opacity: 1, offset: 0.02 }, { opacity: 0, offset: 0.2 }, { opacity: 0 }]
-      : [{ opacity: 0 }, { opacity: 0 }];
-    h.play(pic, swap, { duration: MOVE_MS, fill: "forwards" });
-    h.play(wizard, [{ opacity: 1 }, { opacity: 0 }], { duration: MOVE_MS * 0.75, easing: "ease-out", fill: "forwards" });
-    await flight.finished.catch(() => undefined);
-    if (h.gone) return;
-
-    // LANDED: the copy is on the page's own pixels. The page shows, and the
-    // copy fades over it (a tile that ticked meanwhile is not a jump); in a
-    // light app this is the one change of theme, a little longer.
-    hold?.cancel();
-    const handoff = liveBg === pageBg ? HANDOFF_MS : THEME_MS;
-    if (!h.skipped) await h.play(g, [{ opacity: 1 }, { opacity: 0 }], { duration: handoff, easing: "ease-out", fill: "forwards" }).finished.catch(() => undefined);
+    await h.play(h.el, [{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, easing: "ease-out", fill: "forwards" }).finished.catch(() => undefined);
   } finally {
     h.remove();
+    if (!left && root.isConnected) {
+      root.removeAttribute("inert");
+      for (const [el, style] of pinned) {
+        if (style === null) el.removeAttribute("style");
+        else el.setAttribute("style", style);
+      }
+    }
   }
 }
 
@@ -384,36 +312,6 @@ function cloneStatic(src: HTMLElement): HTMLElement {
     });
   }
   return out;
-}
-
-/** The first opaque background behind `el`: what the page paints under Home. */
-function pageBackground(el: HTMLElement): string {
-  for (let e: HTMLElement | null = el; e; e = e.parentElement) {
-    const bg = getComputedStyle(e).backgroundColor;
-    if (bg && bg !== "transparent" && !/rgba\(.*,\s*0\)$/.test(bg)) return bg;
-  }
-  return getComputedStyle(document.body).backgroundColor;
-}
-
-/** The text styles Home inherits from its place in the shell, for its copy. */
-function inherited(el: HTMLElement): Partial<CSSStyleDeclaration> {
-  const cs = getComputedStyle(el);
-  return {
-    color: cs.color,
-    fontFamily: cs.fontFamily,
-    fontSize: cs.fontSize,
-    fontWeight: cs.fontWeight,
-    lineHeight: cs.lineHeight,
-    letterSpacing: cs.letterSpacing,
-    colorScheme: cs.colorScheme,
-  };
-}
-
-function div(className: string, style: Partial<CSSStyleDeclaration>): HTMLDivElement {
-  const d = document.createElement("div");
-  d.className = className;
-  Object.assign(d.style, style);
-  return d;
 }
 
 function px(n: number): string {
