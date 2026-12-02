@@ -934,7 +934,7 @@ def _peer_row(live=False, **origin):
     return row
 
 
-def _a_text(text):
+def _wake_a_text(text):
     return {"type": "assistant", "message": {"content": [
         {"type": "text", "text": text}]}}
 
@@ -995,13 +995,13 @@ def test_peer_row_is_never_a_new_turn(agent):
 
 def test_live_task_notice_after_a_result_is_a_wake(agent):
     segs = agent._segments_from_rows([
-        _a_text("answer"), {"type": "result", "result": "answer"}, _wake_row()])
+        _wake_a_text("answer"), {"type": "result", "result": "answer"}, _wake_row()])
     assert segs[-1]["kind"] == "notice" and segs[-1]["wake"] is True
 
 
 def test_live_task_notice_mid_run_is_not_a_wake(agent):
     segs = agent._segments_from_rows([
-        _a_text("answer"),
+        _wake_a_text("answer"),
         {"type": "assistant", "message": {"content": [
             {"type": "tool_use", "id": "x", "name": "Bash",
              "input": {"command": "ls"}}]}},
@@ -1012,7 +1012,7 @@ def test_live_task_notice_mid_run_is_not_a_wake(agent):
 def test_live_notice_after_result_then_tool_is_not_a_wake(agent):
     """`hard_break` would still be True here; `run_ended` is not."""
     segs = agent._segments_from_rows([
-        _a_text("answer"), {"type": "result", "result": "answer"},
+        _wake_a_text("answer"), {"type": "result", "result": "answer"},
         {"type": "assistant", "message": {"content": [
             {"type": "tool_use", "id": "x", "name": "Bash",
              "input": {"command": "ls"}}]}},
@@ -1029,8 +1029,8 @@ def test_persisted_task_notification_row_is_a_wake(agent):
 
 def test_live_silent_wake_marks_the_run_ending_text_final(agent):
     segs = agent._segments_from_rows([
-        _a_text("A"), {"type": "result", "result": "A"},
-        {"type": "system", "subtype": "init"}, _a_text("B")])
+        _wake_a_text("A"), {"type": "result", "result": "A"},
+        {"type": "system", "subtype": "init"}, _wake_a_text("B")])
     assert [(s["text"].strip(), s.get("final")) for s in segs] == [("A", True), ("B", None)]
 
 
