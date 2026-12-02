@@ -8,8 +8,11 @@ import {
   findTabByPageKey,
   findTabByPlace,
   markedFrameIn,
+  reportSeatNotes,
+  shownSeatNotes,
   shownTabFrame,
   tabNoteCounts,
+  type SeatNotes,
   toolsTight,
   TOOLS_UNFOLD_SLACK,
   TOOLS_FOLD_GUESS,
@@ -282,5 +285,28 @@ describe("annotatePlaceKey — a page whatever its view", () => {
     expect(findTabByPlace(tabs, key)).toBe("a");
     expect(findTabByPlace(tabs, key, "b")).toBe("b");
     expect(findTabByPlace([tabs[2]], key)).toBeNull();
+  });
+});
+
+describe("seat notes — only the SHOWN chat's counts reach the tabs", () => {
+  test("a kept chat shown again is counted at once with what it last reported", () => {
+    // Chat X reports, is hidden behind Y (which reports nothing new: its
+    // counts equal its last), then is shown again with the SAME counts — a
+    // report it never repeats. The tabs must wear X's, not Y's, not none.
+    let all: SeatNotes = {};
+    all = reportSeatNotes(all, "x", { "/a": 2 });
+    all = reportSeatNotes(all, "y", { "/b": 1 });
+    expect(shownSeatNotes(all, "y")).toEqual({ "/b": 1 });
+    expect(shownSeatNotes(all, "x")).toEqual({ "/a": 2 });
+    // No chat on screen: no counts.
+    expect(shownSeatNotes(all, null)).toEqual({});
+  });
+
+  test("an unchanged report is the same object; an empty one (or an unmount) drops the mount", () => {
+    let all: SeatNotes = reportSeatNotes({}, "x", { "/a": 2 });
+    expect(reportSeatNotes(all, "x", { "/a": 2 })).toBe(all);
+    all = reportSeatNotes(all, "x", { "/a": 0 });
+    expect(all).toEqual({});
+    expect(reportSeatNotes(all, "x", {})).toBe(all);
   });
 });

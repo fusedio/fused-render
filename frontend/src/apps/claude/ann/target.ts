@@ -22,6 +22,7 @@
 // means an error (T:6111).
 import { removeLayer } from "./layer";
 import { ANN_TARGET_MARK, ANN_TARGET_POLL_MS, ANN_LAYER_MARK, type AnnLayout } from "./types";
+import { ownsWiring } from "./wire-target";
 
 /** The iframe expando `__fusedAnnWatched` and the document expando
  *  `__fusedAnnWired` (T:8496/8524). Declared as one interface because both are
@@ -30,6 +31,12 @@ import { ANN_TARGET_MARK, ANN_TARGET_POLL_MS, ANN_LAYER_MARK, type AnnLayout } f
 interface AnnGuards {
   __fusedAnnWatched?: boolean;
   __fusedAnnWired?: boolean;
+  /** `shared` only: THE RECORD of the one `load` listener on this frame — the
+   *  teardown that takes it off, as `wire-target`'s `__fusedAnnOff` is for a
+   *  document's seven. The next adopter calls it (remove-before-add). */
+  __fusedAnnWatchOff?: () => void;
+  /** `wire-target`'s record, read for the shared release's belt and braces. */
+  __fusedAnnOff?: () => void;
 }
 
 export interface AnnTargetOptions {
@@ -87,6 +94,29 @@ export interface AnnTargetOptions {
    * hook. Handed in here so the ONE teardown that runs takes BOTH hosts.
    */
   removeXOLayer?: () => void;
+  /**
+   * SEVERAL INSTANCES TAKE TURNS ON ONE FRAME (the workspace panel's kept
+   * chats over the active tab, SPEC §56 WS-51): none of them unmounts when
+   * another is shown, so "adopted until I unmount" is wrong. With this:
+   *   * a target that GOES releases everything this instance put on the frame
+   *     and its documents — `load` listener and guard, the seven, the
+   *     observer, the layer — then calls `onRelease` for the rest;
+   *   * a target that ARRIVES adopts the frame and wires its document even
+   *     while another instance's flags are still on them (remove-before-add,
+   *     so the order the two run in does not matter);
+   *   * every teardown is owner-checked: a stale one never clears or removes
+   *     what a newer owner installed;
+   *   * a layer host removed under us (not by us) repaints at once.
+   * Omitted — every other layout — nothing changes.
+   */
+  shared?: boolean;
+  /** `shared`: the token the layer host is claimed with (`injectLayer`'s
+   *  `owner`), so this instance's removals leave a host another has claimed. */
+  layerOwner?: object;
+  /** `shared`: the target went and this instance released the frame — the
+   *  caller's own leftovers on the page (the card, the margin, the picker,
+   *  the owner-document keys) go too. */
+  onRelease?: () => void;
   document?: Document;
   win?: Window;
 }
@@ -159,6 +189,13 @@ export function createAnnTarget(opts: AnnTargetOptions): AnnTarget {
   // takes the overlay (and the bar's ResizeObserver) with it instead of leaving
   // one painted over a document nobody is looking at.
   let layerDoc: Document | null = null;
+  /** Layer hosts THIS instance removed — the observer's "I removed it", as
+   *  against "it was removed under me" (shared frames). */
+  const removedByUs = new WeakSet<Node>();
+  function dropLayer(d: Document | null): void {
+    const gone = removeLayer(d, opts.layerOwner);
+    if (gone) removedByUs.add(gone);
+  }
 
   function targetDoc(): Document | null {
     try {
@@ -193,8 +230,19 @@ export function createAnnTarget(opts: AnnTargetOptions): AnnTarget {
         typeof (n as Element).hasAttribute === "function" &&
         (n as Element).hasAttribute(ANN_LAYER_MARK);
       for (const r of records) {
-        const moved = [...Array.from(r.addedNodes), ...Array.from(r.removedNodes)];
-        if (moved.length && moved.every(ours)) continue;
+        const removed = Array.from(r.removedNodes);
+        const moved = [...Array.from(r.addedNodes), ...removed];
+        if (moved.length && moved.every(ours)) {
+          // …UNLESS IT WAS REMOVED UNDER US (shared frames): a layer host
+          // someone else took out is the bar and pins this instance is
+          // showing, gone — repaint now (the paint re-injects) rather than
+          // wait for the poll. One we removed ourselves is still ours.
+          if (opts.shared && removed.some((n) => ours(n) && !removedByUs.has(n))) {
+            opts.queueRender();
+            return;
+          }
+          continue;
+        }
         opts.queueRender();
         return;
       }
@@ -246,11 +294,28 @@ export function createAnnTarget(opts: AnnTargetOptions): AnnTarget {
     const next = safeMarked(findMarked);
     const moved = next !== frame;
     frame = next;
+    // SHARED: no target is this instance LEAVING the frame (its chat was
+    // hidden) — everything it put on the page comes off now, owner-checked,
+    // so the instance now shown is the only one left on it.
+    if (opts.shared && !next) releaseShared();
     // Assigned BEFORE the adoption, because `watch` wires the document already
     // in the frame (nothing else would — its `load` fired long ago) and that
     // wiring re-enters here; it has to find the move already made (T:6127).
     if (next) watch(next);
     const d = targetDoc();
+    // SHARED: a frame this instance already watches can hold a document whose
+    // seven another instance has since replaced (or a document that loaded
+    // while we were hidden) — a `load` will not come for it, so ask here.
+    // Only a document that is THERE (the `about:blank` placeholder's real
+    // document is coming with a `load`), and a document we cannot wire is
+    // simply not wired — never a throw out of a paint.
+    if (opts.shared && next && d && hasRealDoc(next)) {
+      try {
+        ensureWired(d, next);
+      } catch {
+        /* a document without the surface to listen on */
+      }
+    }
     // A marked frame whose document is unreachable is the cross-origin case; a
     // same-origin frame mid-navigation reads the same for a beat and resolves on
     // the next sync.
@@ -263,24 +328,64 @@ export function createAnnTarget(opts: AnnTargetOptions): AnnTarget {
 
   function watch(f: HTMLIFrameElement | null): void {
     const g = f as (HTMLIFrameElement & AnnGuards) | null;
-    if (!g || g.__fusedAnnWatched) return;
-    g.__fusedAnnWatched = true;
-    g.addEventListener("load", onFrameLoad);
-    // The guard and the listener come off TOGETHER: clearing the flag on its own
-    // (which is all `releaseGuards` used to do) let the next mount bind a second
-    // `load` handler while the first went on firing against a torn-down
-    // instance.
-    watched.set(g, () => {
-      g.removeEventListener("load", onFrameLoad);
-      g.__fusedAnnWatched = false;
-    });
+    if (!g) return;
+    if (opts.shared) {
+      // OUR OWN RECORD, not the flag: another instance's `__fusedAnnWatched`
+      // (a kept-hidden chat whose release has not run yet) is not "adopted"
+      // for us. Its `load` listener comes off first (remove-before-add).
+      const mine = watched.get(g);
+      if (mine && g.__fusedAnnWatchOff === mine) return;
+      const prev = g.__fusedAnnWatchOff;
+      if (prev) {
+        try {
+          prev();
+        } catch {
+          /* the previous owner's frame surface went first */
+        }
+      }
+      g.addEventListener("load", onFrameLoad);
+      const off = () => {
+        g.removeEventListener("load", onFrameLoad);
+        // Only ours to clear: a newer adopter's guard and record stay.
+        if (g.__fusedAnnWatchOff === off) {
+          g.__fusedAnnWatched = false;
+          delete g.__fusedAnnWatchOff;
+        }
+      };
+      g.__fusedAnnWatched = true;
+      g.__fusedAnnWatchOff = off;
+      watched.set(g, off);
+    } else {
+      if (g.__fusedAnnWatched) return;
+      g.__fusedAnnWatched = true;
+      g.addEventListener("load", onFrameLoad);
+      // The guard and the listener come off TOGETHER: clearing the flag on its own
+      // (which is all `releaseGuards` used to do) let the next mount bind a second
+      // `load` handler while the first went on firing against a torn-down
+      // instance.
+      watched.set(g, () => {
+        g.removeEventListener("load", onFrameLoad);
+        g.__fusedAnnWatched = false;
+      });
+    }
     // `about:blank` is not a document that was already there, it is the
     // placeholder before the first real one — and its `load` is coming anyway.
+    // Inside the catch, as it always was: a wiring that throws (a document
+    // without the surface to listen on) is "nothing to wire", never a throw
+    // out of a poll.
     try {
-      const w = g.contentWindow;
-      if (w && String(w.location.href) !== "about:blank") onFrameLoad();
+      if (hasRealDoc(g)) onFrameLoad();
     } catch {
       /* cross-origin or mid-navigation: nothing to wire */
+    }
+  }
+
+  function hasRealDoc(g: HTMLIFrameElement): boolean {
+    try {
+      const w = g.contentWindow;
+      return !!w && String(w.location.href) !== "about:blank";
+    } catch {
+      return false; // cross-origin or mid-navigation: nothing to wire
     }
   }
 
@@ -302,7 +407,18 @@ export function createAnnTarget(opts: AnnTargetOptions): AnnTarget {
     // `__fusedAnnWired` itself; writing it here made its own idempotence check
     // fire on the very first call, so it returned a no-op and none of the six
     // listeners was ever attached.
-    if (!wired.has(d)) {
+    ensureWired(d, frame);
+    // The trailing paint belongs to a load that ARRIVED. Entered from `sync`,
+    // the sync is mid-flight and its caller repaints; painting here would make
+    // one adoption two full paints (see `syncing`).
+    if (!syncing) opts.render();
+  }
+
+  function ensureWired(d: Document, f: HTMLIFrameElement): void {
+    // SHARED: "wired" means the set on the document is still OURS — another
+    // instance's `wireTarget` may have replaced it since we wired it.
+    const have = opts.shared ? ownsWiring(d, wired.get(d)) : wired.has(d);
+    if (!have) {
       // THE EXPANDO IS NOT OUR RECORD — `wired` is. `__fusedAnnWired` lives on a
       // document the HOST owns and its only clearer is our own teardown, so an
       // instance that never got to tear down (a crash, a host that dropped the
@@ -315,20 +431,16 @@ export function createAnnTarget(opts: AnnTargetOptions): AnnTarget {
       // Nothing to clear now: `wireTarget` is idempotent per document by
       // remove-before-add, so it takes whatever set is there off and hands back
       // the one live teardown. Never write the guard here.
-      const off = opts.wireDoc(d, frame);
+      const off = opts.wireDoc(d, f);
       if (off) wired.set(d, off);
     }
-    // The trailing paint belongs to a load that ARRIVED. Entered from `sync`,
-    // the sync is mid-flight and its caller repaints; painting here would make
-    // one adoption two full paints (see `syncing`).
-    if (!syncing) opts.render();
   }
 
   /** The layer host is OUR node in a document we do not own: it has to come out
    *  by hand when the target changes, exactly as it does on unmount. */
   function retargetLayer(next: Document | null): void {
     if (next === layerDoc) return;
-    if (layerDoc) removeLayer(layerDoc);
+    if (layerDoc) dropLayer(layerDoc);
     layerDoc = next;
   }
 
@@ -340,7 +452,7 @@ export function createAnnTarget(opts: AnnTargetOptions): AnnTarget {
 
   /** Everything we installed on objects that outlive us, taken back off. Ordered
    *  documents-then-frames so no load can re-wire a document we just released. */
-  function release(): void {
+  function releaseOwned(): void {
     for (const off of wired.values()) {
       try {
         off();
@@ -357,12 +469,35 @@ export function createAnnTarget(opts: AnnTargetOptions): AnnTarget {
       }
     }
     watched.clear();
+  }
+
+  function release(): void {
+    releaseOwned();
     // Belt and braces for the guards an instance that never got to tear down
     // (a crash, a host that dropped us mid-frame) may have left set: to the NEXT
     // instance those read as "already adopted" and its wiring never runs.
-    const d = targetDoc();
-    if (frame) (frame as HTMLIFrameElement & AnnGuards).__fusedAnnWatched = false;
-    if (d) (d as Document & AnnGuards).__fusedAnnWired = false;
+    const d = targetDoc() as (Document & AnnGuards) | null;
+    const f = frame as (HTMLIFrameElement & AnnGuards) | null;
+    if (opts.shared) {
+      // …but only a guard NOBODY holds a record for: one with a record is a
+      // live instance's (the chat now shown), not a leftover.
+      if (f && !f.__fusedAnnWatchOff) f.__fusedAnnWatched = false;
+      if (d && !d.__fusedAnnOff) d.__fusedAnnWired = false;
+      return;
+    }
+    if (f) f.__fusedAnnWatched = false;
+    if (d) d.__fusedAnnWired = false;
+  }
+
+  /** SHARED: the target went (this chat was hidden). Everything this instance
+   *  installed comes off, each piece owner-checked, and the caller is told
+   *  once — only when there was something to release. */
+  function releaseShared(): void {
+    const had = wired.size > 0 || watched.size > 0 || observer !== null || layerDoc !== null;
+    releaseOwned();
+    disconnect();
+    retargetLayer(null);
+    if (had) opts.onRelease?.();
   }
 
   function capable(): boolean {
@@ -370,7 +505,10 @@ export function createAnnTarget(opts: AnnTargetOptions): AnnTarget {
   }
 
   function poll(): void {
-    const had = !!frame;
+    // SHARED: the answer the poll last REPORTED, not the frame before this
+    // sync — a paint's own sync (a hidden chat repaints too) can move the frame
+    // between two polls, and the arrival or leave it made must still be heard.
+    const had = opts.shared && lastCapable !== null ? lastCapable : !!frame;
     const moved = sync();
     const has = !!frame;
     if (has !== lastCapable) {
@@ -433,8 +571,9 @@ export function createAnnTarget(opts: AnnTargetOptions): AnnTarget {
       // Both spellings of "where our layer is": the document that is the target
       // NOW, and the one we last injected into (a mark that moved between the
       // two leaves the node behind in the second).
-      removeLayer(targetDoc());
-      if (layerDoc) removeLayer(layerDoc);
+      // Owner-checked where instances share the frame (`layerOwner`).
+      dropLayer(targetDoc());
+      if (layerDoc) dropLayer(layerDoc);
       layerDoc = null;
       // ...and the THIRD home, the cross-origin overlay in the parent's
       // document, which neither of those two lookups can reach.

@@ -54,8 +54,9 @@ export interface ChatViewProps {
   pageSignal?: string;
   /** With `annotatePage`: a chip of another page was pressed (WS-51). */
   onShowPage?: (page: { key: string; url: string | null }) => void;
-  /** With `annotatePage`: unsent notes per page key; `{}` on unmount. */
-  onPageNotes?: (counts: Record<string, number>) => void;
+  /** With `annotatePage`: this mount's unsent notes per page key, shown or
+   *  hidden (the host counts only the shown mount's); `{}` on unmount. */
+  onPageNotes?: (mount: string, counts: Record<string, number>) => void;
 }
 
 export function ChatView({
@@ -86,8 +87,12 @@ export function ChatView({
   live.current = { shown, annotateTarget, annotatePage, onPageNotes };
   const [shownTarget] = useState(() => () => (live.current.shown ? (live.current.annotateTarget?.() ?? null) : null));
   const [shownPage] = useState(() => () => (live.current.shown ? (live.current.annotatePage?.() ?? null) : null));
-  const [shownNotes] = useState(() => (counts: Record<string, number>) => {
-    if (live.current.shown) live.current.onPageNotes?.(counts);
+  // EVERY report, hidden or not, under this mount's id: the chat reports only
+  // when its counts change, so one dropped while hidden never came again and
+  // the tabs wore another chat's counts once it was shown (review, PR #2616).
+  // The host keeps each mount's and shows the shown one's.
+  const [seatNotes] = useState(() => (counts: Record<string, number>) => {
+    live.current.onPageNotes?.(mount, counts);
   });
   useEffect(() => {
     store.attach();
@@ -152,7 +157,8 @@ export function ChatView({
         // posture's switch, and a mount keeps its posture for life, so a
         // chat KEPT HIDDEN behind another (panel-chats) keeps the props and
         // is simply told there is no page: it marks nothing, draws no tools,
-        // reports no notes, and its round resumes when it is shown again.
+        // its notes count on no tab, and its round resumes when it is shown
+        // again.
         {...(annotateTarget && annotatePage
           ? {
               annotateTarget: shownTarget,
@@ -160,7 +166,7 @@ export function ChatView({
               ...(shown && pageToolsSlot ? { pageToolsSlot } : {}),
               ...(pageSignal !== undefined ? { pageSignal: (shown ? "1:" : "0:") + pageSignal } : {}),
               ...(onShowPage ? { onShowPage } : {}),
-              ...(onPageNotes ? { onPageNotes: shownNotes } : {}),
+              ...(onPageNotes ? { onPageNotes: seatNotes } : {}),
             }
           : {})}
         {...(initialAsk ? { initialAsk } : {})}

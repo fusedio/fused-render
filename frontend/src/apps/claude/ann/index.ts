@@ -28,6 +28,7 @@ export {
 } from "./types";
 
 export { chipPageLabel, noteOnPage, splitByPage } from "./pages";
+export { chatNotesKey, createChatNotesKeep, type ChatNotesKeep } from "./chat-notes";
 
 export {
   ANN_BAR_H,

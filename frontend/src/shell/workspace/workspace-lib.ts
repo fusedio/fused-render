@@ -839,6 +839,40 @@ export function findTabByPlace(
   return first;
 }
 
+/** THE UNSENT NOTES EACH PANEL CHAT MOUNT REPORTED, by its mount id (SPEC §56
+ *  WS-51, D1561). Kept per mount, the hidden ones included, so a chat shown
+ *  again is counted at once with what it last said — its report deduplicates
+ *  on its own counts, and a report dropped while it was hidden never came
+ *  again. Only the SHOWN mount's feed the tabs (`shownSeatNotes`). */
+export type SeatNotes = Readonly<Record<string, Readonly<Record<string, number>>>>;
+
+/** `mount` reported `counts`: the same object when nothing changed; an empty
+ *  report (none left, or the mount gone) drops its entry. */
+export function reportSeatNotes(was: SeatNotes, mount: string, counts: Readonly<Record<string, number>>): SeatNotes {
+  const prev = was[mount];
+  const keys = Object.keys(counts).filter((k) => counts[k] > 0);
+  if (!keys.length) {
+    if (!prev) return was;
+    const next = { ...was };
+    delete next[mount];
+    return next;
+  }
+  if (prev) {
+    const pk = Object.keys(prev);
+    if (pk.length === keys.length && keys.every((k) => prev[k] === counts[k])) return was;
+  }
+  return { ...was, [mount]: Object.fromEntries(keys.map((k) => [k, counts[k]])) };
+}
+
+const NO_NOTES: Readonly<Record<string, number>> = {};
+
+/** The counts the tabs wear: the shown chat mount's alone (none while the
+ *  panel shows no chat). A chat kept hidden behind it is not the one a send
+ *  would carry them from. */
+export function shownSeatNotes(all: SeatNotes, shown: string | null): Readonly<Record<string, number>> {
+  return (shown && all[shown]) || NO_NOTES;
+}
+
 /** Tab id → how many unsent notes its page holds (SPEC §56 WS-51): each tab's
  *  CURRENT address is keyed with `annotatePageKey` and looked up in the chat's
  *  per-page counts. Two tabs on one page both show the count. Only positive

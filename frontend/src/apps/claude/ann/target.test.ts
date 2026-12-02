@@ -445,3 +445,287 @@ describe("the guards and the layers a torn-down instance leaves behind", () => {
     expect(afterAdoption).toBeLessThanOrEqual(1);
   });
 });
+
+// ── SEVERAL INSTANCES TAKE TURNS ON ONE FRAME (`shared`, SPEC §56 WS-51) ────
+//
+// The workspace panel keeps several chats mounted; the hidden ones are handed
+// no target and never unmount. So adoption has to hand over between live
+// instances, in whichever order their polls run.
+
+interface Guarded {
+  __fusedAnnWatched?: boolean;
+  __fusedAnnWired?: boolean;
+}
+
+function sharedWorld() {
+  const docs = registry();
+  const doc = {
+    body: BODY,
+    documentElement: { style: { cursor: "" } as { cursor: string } },
+    defaultView: { scrollX: 0, scrollY: 0 } as unknown as Window,
+    querySelector: () => null,
+    addEventListener: docs.add,
+    removeEventListener: docs.remove,
+  } as unknown as Document;
+  const frames = registry();
+  const frame = {
+    tagName: "IFRAME",
+    contentDocument: doc,
+    contentWindow: { location: { href: "http://app.test/index.html" } },
+    addEventListener: frames.add,
+    removeEventListener: frames.remove,
+  } as unknown as HTMLIFrameElement;
+  /** Which instance the host shows — the others are handed null. */
+  let shown: string | null = null;
+  const make = (name: string) => {
+    const rig = { opened: 0, released: 0, arrived: 0, left: 0, queued: 0, armed: true };
+    const t = createAnnTarget({
+      hosted: true,
+      shared: true,
+      layerOwner: {},
+      noPane: () => false,
+      markedFrame: () => (shown === name ? frame : null),
+      queueRender: () => {
+        rig.queued += 1;
+      },
+      render: () => {},
+      onRelease: () => {
+        rig.released += 1;
+      },
+      onArrive: () => {
+        rig.arrived += 1;
+      },
+      onLeave: () => {
+        rig.left += 1;
+      },
+      wireDoc: (d) =>
+        wireTarget(d, {
+          armed: () => rig.armed,
+          recording: () => false,
+          tool: () => "element",
+          composerOpen: () => false,
+          hl: () => null,
+          onDoneChord: () => {},
+          onEscape: () => {},
+          closeComposer: () => {},
+          openComposer: () => {
+            rig.opened += 1;
+          },
+          markPoint: () => {},
+          mark: () => {},
+          queueRender: () => {},
+        }),
+      document: doc,
+      win: {
+        setInterval: () => 1 as unknown as number,
+        clearInterval: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      } as unknown as Window,
+    });
+    return { t, rig };
+  };
+  const show = (name: string | null) => {
+    shown = name;
+  };
+  const click = () =>
+    docs.fire("click", {
+      target: child("send"),
+      clientX: 1,
+      clientY: 2,
+      altKey: false,
+      preventDefault() {},
+      stopPropagation() {},
+    });
+  return { doc, docs, frame, frames, make, show, click };
+}
+
+describe("shared: instances hand one frame over without unmounting", () => {
+  test("the shown instance ADOPTS while the hidden one's flags are still on, and owns every click", () => {
+    const w = sharedWorld();
+    const a = w.make("A");
+    const b = w.make("B");
+    w.show("A");
+    a.t.start();
+    b.t.start();
+    expect(w.docs.names()).toEqual(SEVEN);
+    // B is shown; B's poll runs FIRST, A's release has not run yet.
+    w.show("B");
+    b.t.poll();
+    expect(w.docs.names()).toEqual(SEVEN); // replaced, not stacked
+    expect(w.frames.names()).toEqual(["load"]);
+    w.click();
+    expect(b.rig.opened).toBe(1);
+    expect(a.rig.opened).toBe(0);
+    // …and A's late release takes nothing of B's.
+    a.t.poll();
+    expect(a.rig.released).toBe(1);
+    expect(a.rig.left).toBe(1);
+    expect(w.docs.names()).toEqual(SEVEN);
+    expect(w.frames.names()).toEqual(["load"]);
+    expect(isWired(w.doc)).toBe(true);
+    expect((w.frame as unknown as Guarded).__fusedAnnWatched).toBe(true);
+    w.click();
+    expect(b.rig.opened).toBe(2);
+  });
+
+  test("the other order: the hidden instance RELEASES the page first, then the shown one adopts", () => {
+    const w = sharedWorld();
+    const a = w.make("A");
+    const b = w.make("B");
+    w.show("A");
+    a.t.start();
+    b.t.start();
+    w.show("B");
+    a.t.poll();
+    // A put nothing back that B has not yet taken: the page is clean.
+    expect(a.rig.released).toBe(1);
+    expect(w.docs.names()).toEqual([]);
+    expect(w.frames.names()).toEqual([]);
+    expect(isWired(w.doc)).toBe(false);
+    expect((w.frame as unknown as Guarded).__fusedAnnWatched).toBe(false);
+    b.t.poll();
+    expect(w.docs.names()).toEqual(SEVEN);
+    w.click();
+    expect(b.rig.opened).toBe(1);
+    expect(a.rig.opened).toBe(0);
+  });
+
+  test("A → B → A: A works again — it re-adopts, re-wires, and hears the arrival", () => {
+    const w = sharedWorld();
+    const a = w.make("A");
+    const b = w.make("B");
+    w.show("A");
+    a.t.start();
+    b.t.start();
+    w.show("B");
+    b.t.poll();
+    a.t.poll();
+    w.show("A");
+    a.t.poll();
+    b.t.poll();
+    expect(a.rig.arrived).toBeGreaterThanOrEqual(1);
+    expect(b.rig.released).toBe(1);
+    expect(w.docs.names()).toEqual(SEVEN);
+    expect(w.frames.names()).toEqual(["load"]);
+    w.click();
+    expect(a.rig.opened).toBe(1);
+    expect(b.rig.opened).toBe(0);
+  });
+
+  test("a paint's own sync between two polls does not swallow the leave", () => {
+    const w = sharedWorld();
+    const a = w.make("A");
+    w.show("A");
+    a.t.start();
+    w.show(null);
+    a.t.sync(); // a repaint of the hidden chat ran first
+    a.t.poll();
+    expect(a.rig.left).toBe(1);
+    w.show("A");
+    a.t.sync();
+    a.t.poll();
+    expect(a.rig.arrived).toBeGreaterThanOrEqual(1);
+  });
+
+  test("a hidden instance's teardown leaves the shown one's guards; the last one leaves the page clean", () => {
+    const w = sharedWorld();
+    const a = w.make("A");
+    const b = w.make("B");
+    w.show("A");
+    const stopA = a.t.start();
+    const stopB = b.t.start();
+    w.show("B");
+    b.t.poll(); // A has NOT released: its unmount is what comes next
+    stopA();
+    expect(w.docs.names()).toEqual(SEVEN);
+    expect(isWired(w.doc)).toBe(true);
+    expect((w.frame as unknown as Guarded).__fusedAnnWatched).toBe(true);
+    w.click();
+    expect(b.rig.opened).toBe(1);
+    stopB();
+    expect(w.docs.names()).toEqual([]);
+    expect(w.frames.names()).toEqual([]);
+    expect(isWired(w.doc)).toBe(false);
+    expect((w.frame as unknown as Guarded).__fusedAnnWatched).toBe(false);
+  });
+
+  test("a document that loaded while this instance was hidden is wired on its return", () => {
+    const w = sharedWorld();
+    const a = w.make("A");
+    w.show("A");
+    a.t.start();
+    w.show(null);
+    a.t.poll();
+    // Nobody listens to the frame now; its document is simply there.
+    expect(w.docs.names()).toEqual([]);
+    w.show("A");
+    a.t.poll();
+    expect(w.docs.names()).toEqual(SEVEN);
+  });
+
+  test("a layer host removed UNDER us repaints at once; one we removed ourselves does not", () => {
+    const docs = registry();
+    const mo: { fire: ((records: unknown[]) => void) | null } = { fire: null };
+    class MO {
+      constructor(cb: (records: unknown[]) => void) {
+        mo.fire = cb;
+      }
+      observe() {}
+      disconnect() {}
+    }
+    const host = {
+      nodeType: 1,
+      hasAttribute: () => true,
+      shadowRoot: { querySelector: () => null },
+      remove: () => {},
+    };
+    let present: typeof host | null = host;
+    const doc = {
+      body: BODY,
+      documentElement: { style: { cursor: "" } },
+      defaultView: { scrollX: 0, scrollY: 0, MutationObserver: MO } as unknown as Window,
+      querySelector: () => present,
+      addEventListener: docs.add,
+      removeEventListener: docs.remove,
+    } as unknown as Document;
+    const frame = {
+      tagName: "IFRAME",
+      contentDocument: doc,
+      contentWindow: { location: { href: "http://app.test/" } },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    } as unknown as HTMLIFrameElement;
+    const owner = {};
+    let queued = 0;
+    let target: HTMLIFrameElement | null = frame;
+    const t = createAnnTarget({
+      hosted: true,
+      shared: true,
+      layerOwner: owner,
+      noPane: () => false,
+      markedFrame: () => target,
+      queueRender: () => {
+        queued += 1;
+      },
+      render: () => {},
+      wireDoc: () => undefined,
+      document: doc,
+    });
+    t.sync();
+    const record = (n: unknown) => ({ addedNodes: [], removedNodes: [n] });
+    // Someone else (another instance's release) took the host out.
+    mo.fire!([record(host)]);
+    expect(queued).toBe(1);
+    // We remove it ourselves (our own target went) — no repaint for that.
+    (host as unknown as { __fusedAnnLayerOwner?: object }).__fusedAnnLayerOwner = owner;
+    const observerBefore = mo.fire;
+    target = null;
+    t.sync();
+    present = null;
+    // The observer was disconnected with the release; a stale record handed
+    // to its callback still must not repaint for our own removal.
+    observerBefore!([record(host)]);
+    expect(queued).toBe(1);
+  });
+});

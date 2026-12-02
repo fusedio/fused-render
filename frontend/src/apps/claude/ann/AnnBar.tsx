@@ -267,19 +267,33 @@ function widthOf(bar: HTMLElement, sel: string): number {
  * a frame the shell keeps mounted must not keep a 43px gap with no bar on it.
  *
  * Stateful, so the caller holds the returned pusher for the life of the session.
+ *
+ * `owner` — for SEVERAL pushers over one document (the workspace panel's kept
+ * chats share the tab's frame, SPEC §56 WS-51): each push records its owner on
+ * the document, and a hand-back takes the margin off only while the record is
+ * still its own. A kept-hidden chat giving the margin "back" must not strip
+ * the one the shown chat just put on. Omitted: the old unconditional pusher.
  */
-export function createBarPush(): (doc: Document | null) => void {
+export function createBarPush(owner?: object): (doc: Document | null) => void {
   let pushed: Document | null = null;
+  type Pushed = Document & { __fusedAnnPushBy?: object };
   return (doc) => {
     if (pushed && pushed !== doc) {
-      try {
-        pushed.documentElement.style.removeProperty("margin-top");
-      } catch {
-        /* torn down */
+      const p = pushed as Pushed;
+      if (!owner || !p.__fusedAnnPushBy || p.__fusedAnnPushBy === owner) {
+        try {
+          pushed.documentElement.style.removeProperty("margin-top");
+        } catch {
+          /* torn down */
+        }
+        if (owner) delete p.__fusedAnnPushBy;
       }
     }
     pushed = doc;
-    if (doc) doc.documentElement.style.setProperty("margin-top", "43px", "important");
+    if (doc) {
+      if (owner) (doc as Pushed).__fusedAnnPushBy = owner;
+      doc.documentElement.style.setProperty("margin-top", "43px", "important");
+    }
   };
 }
 
@@ -350,6 +364,21 @@ export function paintBar(bar: HTMLElement, s: BarPaintState): void {
   paintDest(bar, s.destination);
   if (show && s.picker) {
     const slot = bar.querySelector(".slot");
+    // THE SLOT HOLDS ONE PICKER: this paint's. A bar several instances take
+    // turns painting (the panel's kept chats over one tab's frame) can still
+    // hold the previous painter's — two Element/Point toggles, one of them
+    // writing into a chat that is not on screen. With one painter the slot
+    // holds nothing else and this removes nothing.
+    if (slot) {
+      for (const kid of Array.from(slot.children)) {
+        if (kid === s.picker) continue;
+        try {
+          kid.remove();
+        } catch {
+          /* torn down: the next paint retries */
+        }
+      }
+    }
     if (slot && s.picker.parentNode !== slot) {
       try {
         slot.ownerDocument.adoptNode(s.picker);

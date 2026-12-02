@@ -13548,7 +13548,8 @@ nothing here exists and nothing changes.
   (a tab switch, a navigation, a canvas node select); the + fixes its folder
   at the click. Opening what the panel already shows does nothing. Leaving a
   chat view (another view, or closing) asks the chat's leave guard first
-  (registered while it holds unsent page notes or a round, WS-51).
+  (registered while it holds unsent page notes or a round, WS-51); the notes
+  stay with the chat that made them (D1561).
 - **WS-17 Width and collapse.** The panel sits between the tabs and the rail
   at the viewer's width (`ui_layout.workspace.rightWidth`, written once a
   drag completes), floor 380px; the tabs keep 320px and the rail its own.
@@ -14209,7 +14210,11 @@ nothing here exists and nothing changes.
   stay with it." — "Leave", "Done — send notes" ("Stop commenting" with
   nothing to send) and, the default, "Stay"; Escape and the scrim stay. Leave
   goes, the notes staying in that chat's state (Back brings them back) and a
-  live walkthrough stopped and kept, never transcribed or sent. Done finishes
+  live walkthrough stopped and kept, never transcribed or sent. The notes are
+  the chat's, never the panel's (D1561): a Leave by the chat's own doors, which
+  swap the conversation inside the same panel chat, takes them out of it too —
+  the next chat starts with no notes and no round, and the left chat, opened
+  again there, has them back. Done finishes
   the round as ✓ Done / ■ do and stays on the chat; the door, pressed again
   once the notes are away, simply goes. The browser's own Back and Forward
   are not asked (no in-page navigation can stop a traversal).
@@ -14253,6 +14258,8 @@ nothing here exists and nothing changes.
   away when the bar is narrow and never crowds the Element/Point picker,
   the trash or Done. *Unsent notes on tabs.* A tab whose page has unsent
   notes wears a small count after its name, and its name says "N unsent notes".
+  Only the chat the panel shows counts: a chat kept hidden behind it counts on
+  no tab, and counts again the moment it is shown (D1561).
 
 - **WS-52 A picture kept per page** (D1558). Tabs mode only, in the panel's
   chat. *Notes on several pages.* One message may carry notes made on

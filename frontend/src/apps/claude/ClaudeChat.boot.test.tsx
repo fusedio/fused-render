@@ -832,6 +832,40 @@ test("a session_id swap on the mount's store leaves the old chat's parked lines 
   expect(carried).toHaveLength(0);
 });
 
+test("a chat's page notes stay with it: the next chat on this mount has none, and coming back has them (WS-51)", async () => {
+  // Review, PR #2616: the panel's chat leaves its conversation IN PLACE (← Chats,
+  // a recent row, a session_id moved on its store) and the notes lived on in
+  // the mount's `annotations` param — the next chat's chips, tab counts and
+  // next send. The counts it reports are what the tabs wear.
+  const A = { key: "/explorer/view/w/q/sine.html", label: "sine.html", path: "/w/q/sine.html", kind: "file" as const };
+  const note = { id: "n1", content: "make this blue", createdAt: 1, page: A.key, pageLabel: A.label };
+  const params = createMemoryParamsStore({ session_id: "s-a", annotations: JSON.stringify([note]) });
+  const reports: Array<Record<string, number>> = [];
+  await mountChat({
+    params,
+    initialSessionId: "s-a",
+    annotateTarget: hostFrameStub(),
+    annotatePage: () => A,
+    onPageNotes: (c: Record<string, number>) => reports.push(c),
+  });
+  await settle(20);
+  expect(reports[reports.length - 1]).toEqual({ [A.key]: 1 });
+  // Another conversation on this mount's own store.
+  await act(async () => {
+    params.set({ session_id: "s-b" });
+  });
+  await settle(20);
+  expect(reports[reports.length - 1]).toEqual({});
+  expect(params.get("annotations")).toBeUndefined();
+  // …and back: chat A's note is A's again.
+  await act(async () => {
+    params.set({ session_id: "s-a" });
+  });
+  await settle(20);
+  expect(reports[reports.length - 1]).toEqual({ [A.key]: 1 });
+  expect(params.get("annotations")).toContain("make this blue");
+});
+
 /** The rendered TEXT of every element with exactly this class — flattened off
  *  the JSON tree rather than read out of `props.children`, so a sentence React
  *  splits into several nodes still comes back as one string (P3R1-8). */

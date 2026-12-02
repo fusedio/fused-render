@@ -7,7 +7,7 @@ installDomShim();
 
 import { expect, test } from "bun:test";
 
-const { buildBarNode, paintBar } = await import("./AnnBar");
+const { buildBarNode, createBarPush, paintBar } = await import("./AnnBar");
 
 interface N {
   [k: string]: unknown;
@@ -58,8 +58,12 @@ function makeDoc(widths: Record<string, number>, box: number) {
         }
       },
       appendChild(k: N) {
+        if (k.parent) (k as unknown as { remove(): void }).remove();
         n.append(k);
         return k;
+      },
+      get children() {
+        return n.kids;
       },
       remove() {
         if (!n.parent) return;
@@ -96,6 +100,7 @@ function makeDoc(widths: Record<string, number>, box: number) {
     return n;
   };
   doc.createElement = node;
+  doc.adoptNode = (k: N) => k;
   doc.defaultView = {
     getComputedStyle: () => ({ columnGap: "10px", paddingLeft: "0px", paddingRight: "0px", getPropertyValue: () => "" }),
     ResizeObserver: undefined,
@@ -162,4 +167,52 @@ test("a destination that goes away takes its node with it", () => {
   paintBar(el as unknown as HTMLElement, state(doc, { destination: "x" }));
   paintBar(el as unknown as HTMLElement, state(doc, { destination: null }));
   expect(el.querySelector(".dest")).toBeNull();
+});
+
+// ── SEVERAL PAINTERS, ONE BAR (the panel's kept chats, SPEC §56 WS-51) ──────
+
+test("the slot holds ONE picker: this paint's — the previous painter's goes", () => {
+  const { doc, el } = bar({}, 800);
+  const slot = el.querySelector(".slot") as N;
+  const mine = (doc as unknown as { createElement(t: string): N }).createElement("div");
+  paintBar(el as unknown as HTMLElement, state(doc, { picker: mine }));
+  expect(slot.kids).toEqual([mine]);
+  // Painting again with the same picker removes nothing.
+  paintBar(el as unknown as HTMLElement, state(doc, { picker: mine }));
+  expect(slot.kids).toEqual([mine]);
+});
+
+function pushDoc() {
+  const margins: Array<string | null> = [];
+  const doc = {
+    documentElement: {
+      style: {
+        setProperty: (_n: string, v: string) => margins.push(v),
+        removeProperty: () => margins.push(null),
+      },
+    },
+  } as unknown as Document;
+  return { doc, margins };
+}
+
+test("with owners, a hidden pusher's hand-back leaves the margin the shown one put on", () => {
+  const { doc, margins } = pushDoc();
+  const a = createBarPush({});
+  const b = createBarPush({});
+  a(doc);
+  b(doc); // B is shown and pushes the same document
+  a(null); // A, hidden, hands its margin "back"
+  expect(margins).toEqual(["43px", "43px"]);
+  b(null); // the owner's own hand-back is real
+  expect(margins).toEqual(["43px", "43px", null]);
+});
+
+test("without an owner the hand-back is the old unconditional one", () => {
+  const { doc, margins } = pushDoc();
+  const a = createBarPush();
+  const b = createBarPush();
+  a(doc);
+  b(doc);
+  a(null);
+  expect(margins).toEqual(["43px", "43px", null]);
 });

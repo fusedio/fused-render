@@ -183,6 +183,10 @@ export interface AnnStore {
   /** T:5867 step 1a of `enterNoPane`: the notes point at a document this target
    *  does not have. */
   clear(): void;
+  /** The list, read again from the param — which now belongs to another chat
+   *  this mount has moved to (`useAnnotations().reload`). Notifies, never
+   *  writes. */
+  reload(): void;
 
   /**
    * T:8401 `annNotesDiscard`'s list half — THIS round's unsent notes go, and
@@ -307,6 +311,12 @@ export function createAnnStore(opts: AnnStoreOptions): AnnStore {
       // its pane back. So this is the one write that notifies WITHOUT saving.
       if (!list.length) return;
       list = [];
+      for (const cb of subs) cb(list);
+    },
+    reload() {
+      const next = parseAnnotations(params.get(ANN_PARAM));
+      if (!next.length && !list.length) return;
+      list = next;
       for (const cb of subs) cb(list);
     },
 

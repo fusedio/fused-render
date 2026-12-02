@@ -76,8 +76,9 @@ export interface WorkspacePanelProps {
   /** A chip of another page's note was pressed: show that page (SPEC §56
    *  WS-51). */
   onShowPage: (page: { key: string; url: string | null }) => void;
-  /** The chat's unsent notes per page key, when they change; `{}` on unmount. */
-  onPageNotes: (counts: Record<string, number>) => void;
+  /** A chat mount's unsent notes per page key, when they change, shown or
+   *  hidden; `{}` on unmount (workspace-lib `reportSeatNotes`). */
+  onPageNotes: (mount: string, counts: Record<string, number>) => void;
 }
 
 /** A kept chat's seat: shown, or hidden in place and inert. */

@@ -112,6 +112,30 @@ The glitch round (D1560), still gated on `page`:
   page's frame is not marked (`PageTools` `wait` / `held`) and registers a
   leave guard while notes or a round are held (`ui/leave-ask`).
 
+Review round 2 (D1561):
+
+* `stow()` / `reload()` and `chat-notes.ts` — a chat left IN PLACE (its own
+  ← Chats or a recent row) hands its unsent notes back (round ended, card
+  closed, a walkthrough keep-only stopped); `ClaudeChat` keeps them per chat
+  for the mount's life and clears `annotations`/`annmode` for the next chat,
+  which `reload`s its own.
+* `page-shots` `epoch` — a capture during which the page on screen changed at
+  all (the hook counts every change it sees in `pageNow`) is not kept.
+* `pictureOtherPages` — the other pages' pictures; the live picture takes a
+  seat only with an image.
+
+Kept chats over one frame (PR #2616, gated on `page`): the panel keeps
+several chats mounted and hands the hidden ones no target, so instances take
+turns on one tab frame without unmounting. `useAnnotations` passes
+`createAnnTarget({ shared, layerOwner, onRelease })`: a target that goes
+releases everything this instance put on the page (frame `load` listener,
+document wiring, observer, layer host, then `onRelease` — card, margin,
+picker, owner keys); a target that arrives adopts even over another's flags
+(remove-before-add, on the frame via `__fusedAnnWatchOff` as on the document
+via `__fusedAnnOff`); every teardown is owner-checked (`removeLayer(doc,
+owner)`, `createBarPush(owner)`); a layer host removed under us repaints at
+once. `ClaudeChat` polls the target in the commit that shows or hides it.
+
 Not ported here (owned elsewhere, by design): `paneview` (`pane/useNarrowView`),
 the encode ladder and the badge draw (`shots/`), the annotations stanza grammar
 (`protocol/wire.ts`), and the recorder itself.

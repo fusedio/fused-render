@@ -207,9 +207,20 @@ export interface AnnLayerBindings {
 /** T:6499 `annInjectLayer` — the layer in the TARGET's own document, where the
  *  coordinate space is the one `rectOf` already works in and the pins scroll
  *  with the content for free. */
+/** The layer host's record of which instance claimed it last — set only when
+ *  the caller passes an `owner` (several instances that can share one frame:
+ *  the workspace panel's kept chats, SPEC §56 WS-51). Without one nobody
+ *  claims, and every removal is the old unconditional one. */
+interface LayerHost {
+  __fusedAnnLayerOwner?: object;
+}
+
 export function injectLayer(
   doc: Document | null,
   barHandlers: AnnBarHandlers,
+  /** The claiming instance (shared frames only): the host is marked as its,
+   *  so another instance's late `removeLayer(doc, itsOwner)` leaves it be. */
+  owner?: object,
 ): AnnLayerBindings | null {
   if (!doc || !doc.body) return null;
   let host = doc.querySelector("[" + ANN_LAYER_MARK + "]") as HTMLElement | null;
@@ -249,6 +260,7 @@ export function injectLayer(
   }
   const root = host.shadowRoot;
   if (!root) return null;
+  if (owner) (host as HTMLElement & LayerHost).__fusedAnnLayerOwner = owner;
   const bar = root.querySelector(".annbar") as HTMLElement | null;
   // A host we FOUND was built by an earlier mount, and the bar inside it still
   // reads that mount's Done / ■ / trash. Re-pointed on every resolve, the same
@@ -265,10 +277,19 @@ export function injectLayer(
 
 /** T:8794's removal, with the bar's ResizeObserver taken down first: our layer
  *  is a node in a document we do not own, and nothing over there survives us to
- *  clean it up. Idempotent — no host is the same outcome as one removed. */
-export function removeLayer(doc: Document | null): void {
+ *  clean it up. Idempotent — no host is the same outcome as one removed.
+ *
+ *  With `owner` (shared frames): only a host that instance claimed last comes
+ *  out — one another instance has since claimed is ITS layer, painted this
+ *  frame, and a late release must not blank it. Returns the host it removed,
+ *  so the caller can tell "I removed it" from "it was removed under me". */
+export function removeLayer(doc: Document | null, owner?: object): HTMLElement | null {
   const host = doc && (doc.querySelector("[" + ANN_LAYER_MARK + "]") as HTMLElement | null);
-  if (!host) return;
+  if (!host) return null;
+  if (owner) {
+    const claimed = (host as HTMLElement & LayerHost).__fusedAnnLayerOwner;
+    if (claimed && claimed !== owner) return null;
+  }
   const root = host.shadowRoot;
   disposeBarNode(root ? (root.querySelector(".annbar") as HTMLElement | null) : null);
   try {
@@ -276,6 +297,7 @@ export function removeLayer(doc: Document | null): void {
   } catch {
     /* the document went first */
   }
+  return host;
 }
 
 export interface XOLayerOptions {

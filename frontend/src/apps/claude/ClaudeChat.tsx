@@ -68,6 +68,8 @@ import {
   barFit,
   AnnPins,
   AnnPopover,
+  chatNotesKey,
+  createChatNotesKeep,
   createRecorder,
   isDoneChord,
   isSendableNow,
@@ -1219,10 +1221,16 @@ function ChatBody(props: ChatBodyProps) {
     setForeignSeen((was) => (sameForeignSeen(was, next) ? was : next));
     switchCheck.current();
   }, [foreignPage, foreignFrame]);
+  // A CHAT KEPT HIDDEN in the panel (panel-chats) is inert towards the page:
+  // no look at it, no switch question, no page signal handled. Its target is
+  // told there is no page (ChatView), and the hand-over below releases it.
+  const foreignHidden = foreign && !!props.seatHidden;
   useEffect(() => {
-    if (!foreign) {
-      foreignLast.current = { page: null, since: null };
-      setForeignSeen(NO_FOREIGN);
+    if (!foreign || foreignHidden) {
+      if (!foreign) {
+        foreignLast.current = { page: null, since: null };
+        setForeignSeen(NO_FOREIGN);
+      }
       return;
     }
     foreignLook();
@@ -1232,10 +1240,19 @@ function ChatBody(props: ChatBodyProps) {
       window.clearInterval(id);
       window.removeEventListener("focus", foreignLook);
     };
-  }, [foreign, foreignLook]);
+  }, [foreign, foreignHidden, foreignLook]);
+  // THE HAND-OVER, IN THE COMMIT THAT SHOWS OR HIDES THIS CHAT. The panel
+  // keeps several chats over one tab's frame: the one hidden releases what
+  // it put on the page and the one shown adopts it, both now — not on their
+  // own 750 ms polls, which left the page wired to the hidden chat (clicks
+  // dead under a painted bar) until both had run (`ann/target` `shared`).
+  useEffect(() => {
+    if (!foreign) return;
+    annRef.current?.target.poll();
+  }, [foreign, foreignHidden]);
   const pageSignal = props.pageSignal;
   useEffect(() => {
-    if (!foreign || pageSignal === undefined) return;
+    if (!foreign || foreignHidden || pageSignal === undefined) return;
     // THE ANNOTATION TARGET TOO, AT ONCE. It finds a moved frame on its own
     // 750 ms poll, and the tools wait on its answer (`ann.capable`): without
     // this a switch from Home to a file drew the tools most of a second late,
@@ -1243,7 +1260,7 @@ function ChatBody(props: ChatBodyProps) {
     // 2026-12-02: "it is glitchy").
     annRef.current?.target.poll();
     foreignLook();
-  }, [foreign, pageSignal, foreignLook]);
+  }, [foreign, foreignHidden, pageSignal, foreignLook]);
 
   const hasPane = useRef(false);
   hasPane.current = (!pane.noPane && pane.status === "ready") || hostPane;
@@ -1749,6 +1766,8 @@ function ChatBody(props: ChatBodyProps) {
   /** `leaveForSession`, through a ref: the swap watcher below needs it and
    *  it is defined further down. */
   const leaveRef = useRef<() => void>(() => {});
+  /** …and the page notes of the chat it moves to (`enterNotes`). */
+  const enterRef = useRef<(sessionId: string) => void>(() => {});
   Object.assign(seat, {
     model: () => liveModel.current,
     effort: () => liveEffort.current,
@@ -2155,6 +2174,7 @@ function ChatBody(props: ChatBodyProps) {
           // there (`leaveForSession`).
           leaveRef.current();
           const next = swapShared(want, { session_id: want }, sharedFile.current);
+          enterRef.current(want);
           const ctl = next.controller;
           void (async () => {
             if (!sessionShown(ctl, want, runId)) {
@@ -5024,6 +5044,31 @@ function ChatBody(props: ChatBodyProps) {
    */
   const schedReset = useRef<() => void>(() => {});
   /**
+   * THE PAGE NOTES GO WITH THE CHAT THEY WERE MADE IN (SPEC §56 WS-51, D1561;
+   * review, PR #2616). Every hop below keeps this mount, its params store and
+   * its annotation store, and the notes live in that store's `annotations`
+   * param — so a Leave on ← Chats or a recent row left chat A's notes as the
+   * next chat's chips, tab counts and next send. Foreign posture only: a
+   * page's own pane marks its own page, whichever chat is on it.
+   */
+  const [chatNotes] = useState(createChatNotesKeep);
+  const leaveNotes = useCallback(() => {
+    const a = annRef.current;
+    if (!foreign || !a) return;
+    const cur = sharedRef.current;
+    const sid = cur.params.get("session_id") || cur.controller.getState().sessionId || "";
+    chatNotes.leave(chatNotesKey(sid, params.get(QUEUED_PARAM) || ""), a.stow(), params);
+  }, [foreign, chatNotes, params]);
+  const enterNotes = useCallback(
+    (sessionId: string) => {
+      const a = annRef.current;
+      if (!foreign || !a) return;
+      chatNotes.enter(chatNotesKey(sessionId), params);
+      a.reload();
+    },
+    [foreign, chatNotes, params],
+  );
+  /**
    * THE TWO HOPS THAT REPLACE WHAT IS ON SCREEN WITHOUT PUSHING A URL.
    *
    * Back to the landing and opening another session both swap the conversation
@@ -5042,6 +5087,9 @@ function ChatBody(props: ChatBodyProps) {
     // conversation that WAS on screen must not leak a card open in one the user
     // has never touched (ui/cardPolicy.ts).
     resetCardPolicy(cardPolicy);
+    // The page notes go with the chat being left, read before the swap moves
+    // the ids (`leaveNotes`).
+    leaveNotes();
     // WAS THERE A TURN IN FLIGHT? Asked before `newChat` empties the state that
     // knows. A queued send counts: its transcript write has not happened yet
     // either — and so does a send that is INSIDE the `sending` gate with no run
@@ -5120,12 +5168,14 @@ function ChatBody(props: ChatBodyProps) {
     // is being left; carried into the next one it would re-adopt the leader the
     // line above just forgot, on the first render after it.
     params.set({ [QUEUED_PARAM]: null }, { history: "replace" });
+    // The home's own notes, if this mount left it with some.
+    enterNotes("");
     // (#1124 also cleared a LANDING FILL and a CARET REQUEST here. Neither
     // exists on this branch: a draft row's press opens the Tasks card on its
     // own record rather than pouring the words into the landing's composer
     // (design-drafts-one-record.md §1), so there is no fill to strand and no
     // one-gesture focus counter to spend.)
-  }, [controller, swapShared, cardPolicy, leader, params]);
+  }, [controller, swapShared, cardPolicy, leader, params, leaveNotes, enterNotes]);
   const onBack = useCallback(() => {
     void confirmLeave().then((ok) => {
       if (ok) backNow();
@@ -5140,6 +5190,8 @@ function ChatBody(props: ChatBodyProps) {
    */
   const leaveForSession = useCallback(() => {
     resetCardPolicy(cardPolicy);
+    // The page notes first, while the store still names the chat being left.
+    leaveNotes();
     setEntered(true);
     // Same rule as Back: a hand-back belongs to the conversation it was typed
     // in, and this is a different one — and so do the queued chips, which sit
@@ -5158,8 +5210,9 @@ function ChatBody(props: ChatBodyProps) {
     // transcript until something else re-rendered (Bugbot, d9f041e11).
     leader.forget();
     params.set({ [QUEUED_PARAM]: null }, { history: "replace" });
-  }, [cardPolicy, leader, params]);
+  }, [cardPolicy, leader, params, leaveNotes]);
   leaveRef.current = leaveForSession;
+  enterRef.current = enterNotes;
   const openSessionNow = useCallback(
     (sessionId: string) => {
       leaveForSession();
@@ -5182,12 +5235,13 @@ function ChatBody(props: ChatBodyProps) {
               params.set({ run: null }, { history: "replace" });
               params.set({ session_id: sessionId });
             });
+      enterNotes(sessionId);
       // JOINED a chat another window has on screen (or is loading): nothing
       // to open. A failed restore there is retried (`sessionShown`).
       if (next !== cur && sessionShown(next.controller, sessionId)) return;
       void next.controller.openSession(sessionId, { backend: sessionSeed(sessionId)?.backend || "" });
     },
-    [swapShared, leaveForSession, params],
+    [swapShared, leaveForSession, params, enterNotes],
   );
   const onOpenSession = useCallback(
     (sessionId: string) => {
@@ -6236,7 +6290,7 @@ function ChatBody(props: ChatBodyProps) {
   const [switchAsk, setSwitchAsk] = useState<SwitchAsk | null>(null);
   const [switchWatch] = useState(createSwitchWatch);
   switchCheck.current = () => {
-    if (!foreign) return;
+    if (!foreign || hiddenRef.current) return;
     const r = recorder.snapshot().state;
     const ask = switchWatch.look(foreignPage(), {
       on: roundOnNow(),
@@ -6246,8 +6300,10 @@ function ChatBody(props: ChatBodyProps) {
   };
   // The round ended (Done, Esc, a walkthrough's words landed): a question
   // still up about it goes.
+  // …and so does one left up when this chat is hidden: it asked about the
+  // page this chat no longer marks.
   useEffect(() => {
-    if (!foreign || roundOnNow()) return;
+    if (!foreign || (roundOnNow() && !props.seatHidden)) return;
     setSwitchAsk((w) => (w === null ? w : null));
   });
   /** A new round, started from the tools: its first switch asks. */
@@ -6274,7 +6330,10 @@ function ChatBody(props: ChatBodyProps) {
     setSwitchAsk(null);
   }, [recorder]);
   const pageToolsNode =
-    foreign && props.pageToolsSlot && toolsShow
+    // Only the SHOWN chat draws into the strip's slot: the host hands the slot
+    // to the shown mount alone, and a hidden one never portals even if a host
+    // forgot — two sets of tools in one slot would write into two chats.
+    foreign && props.pageToolsSlot && toolsShow && !props.seatHidden
       ? createPortal(
           <PageTools
             show={toolsShow}

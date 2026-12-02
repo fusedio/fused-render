@@ -56,6 +56,10 @@ export interface PageShotsDeps {
    *  notes, and a retry needs the picture they were sent with). Left out, the
    *  unsent ones alone. */
   held?(): readonly Annotation[];
+  /** A count the host bumps on EVERY change of the page on screen: a capture
+   *  during which it moved is not kept, even when the page is back by the
+   *  end. Left out, only the page at the end is compared. */
+  epoch?(): number;
   /** The letter a note's pin wears now. */
   letter(note: Annotation): string;
   /** Photograph the page on screen and place these notes in the picture. Null
@@ -156,6 +160,7 @@ export function createPageShots(deps: PageShotsDeps): PageShots {
       return;
     }
     const page = deps.page();
+    const epoch = deps.epoch?.() ?? 0;
     const notes = page === null ? [] : notesOf(page).filter((n) => n.page !== undefined);
     if (page === null || !notes.length) {
       settle();
@@ -172,9 +177,13 @@ export function createPageShots(deps: PageShotsDeps): PageShots {
           if (taken) release({ ...taken, page, letters, at: 0 });
           return;
         }
-        // THE PICTURE IS OF `page` ONLY IF IT WAS STILL THE ONE ON SCREEN: a
-        // capture that straddled a tab switch photographed something else.
-        if (taken && deps.page() === page) {
+        // THE PICTURE IS OF `page` ONLY IF IT STAYED THE ONE ON SCREEN: a
+        // capture that straddled a tab switch photographed something else —
+        // also when the reader came back before it ended (A → B → A): the
+        // native road's instant, or the DOM road's walk, may have been B's or
+        // a hidden frame's (review, PR #2616).
+        const still = deps.page() === page && (deps.epoch?.() ?? 0) === epoch;
+        if (taken && still) {
           drop(shots.get(page));
           shots.set(page, { ...taken, page, letters, at: now() });
         } else if (taken) {

@@ -110,7 +110,10 @@ import {
   annotatePageOf,
   findTabByPageKey,
   findTabByPlace,
+  reportSeatNotes,
+  shownSeatNotes,
   tabNoteCounts,
+  type SeatNotes,
   markedFrameIn,
   shownTabFrame,
   rightSession,
@@ -410,15 +413,12 @@ export default function WorkspaceHost({
   // in the middle of a round the moment it happens (its polls are the net).
   const [toolsSlot, setToolsSlot] = useState<HTMLElement | null>(null);
 
-  // THE UNSENT NOTES PER PAGE the panel chat reports (SPEC §56 WS-51), by page
-  // key; mapped onto tabs below by each tab's CURRENT page.
-  const [pageNotes, setPageNotes] = useState<Record<string, number>>({});
-  const onPageNotes = useCallback((counts: Record<string, number>) => {
-    setPageNotes((was) => {
-      const a = Object.keys(was);
-      const b = Object.keys(counts);
-      return a.length === b.length && a.every((k) => was[k] === counts[k]) ? was : counts;
-    });
+  // THE UNSENT NOTES PER PAGE each panel chat mount reports (SPEC §56 WS-51),
+  // by mount and page key; the SHOWN mount's are mapped onto tabs below by
+  // each tab's CURRENT page (workspace-lib `shownSeatNotes`).
+  const [seatNotes, setSeatNotes] = useState<SeatNotes>({});
+  const onPageNotes = useCallback((mount: string, counts: Record<string, number>) => {
+    setSeatNotes((was) => reportSeatNotes(was, mount, counts));
   }, []);
   /** Every open tab's id with the page it is on NOW (its frame's own location
    *  when readable, else the url the host holds). */
@@ -1681,7 +1681,10 @@ export default function WorkspaceHost({
     };
   }, []);
 
-  const noteCounts = tabNoteCounts(tabPages(), pageNotes);
+  const noteCounts = tabNoteCounts(
+    tabPages(),
+    shownSeatNotes(seatNotes, parseRight(st.right)?.kind === "chat" ? R.chats.shown : null),
+  );
   const stripTabs = st.order.map((id, i) => {
     const t = st.tabs.get(id)!;
     const kind = tabKindOf(t.url, t.place);

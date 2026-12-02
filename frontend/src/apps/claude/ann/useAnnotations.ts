@@ -222,6 +222,18 @@ export interface AnnotationsApi {
   render(): void;
   setMode(on: boolean): void;
   rescueComposer(): void;
+  /**
+   * THE CHAT ON SCREEN IS LEFT IN PLACE for another (the chat's own ← Chats or
+   * a recent row, or its `session_id` moved under it): its notes are ITS, so
+   * its unsent ones are handed back and leave this mount's list, and its round
+   * ends — the card closed, a live walkthrough keep-only stopped (`forceOff`,
+   * never transcribed or sent into the next chat). Writes no param: where the
+   * notes are kept, and the `annotations`/`annmode` the next chat starts with,
+   * are the caller's.
+   */
+  stow(): Annotation[];
+  /** …and the chat now on screen's notes, read from the params. */
+  reload(): void;
 
   /** The send path: stamp the letters, take the ONE badged picture, fold the
    *  result back into the notes. Returns the notes to put on the wire. */
@@ -264,6 +276,74 @@ export interface PageOverview {
   capture: CaptureResult;
 }
 
+/**
+ * THE OTHER PAGES' PICTURES (SPEC §56 WS-52): each page in `elsewhere` (its
+ * notes, already lettered) is lettered onto the picture kept of it, newest
+ * notes first, while the message has a seat left. The page on screen's own
+ * picture (`live`) takes the first seat only when it came back WITH an image
+ * (review, PR #2616): a failed capture leaves its seat to a kept one. A page
+ * with no kept picture, or whose encode fails, says why no picture shows it;
+ * one beyond the cap says that. `encode` is a test seam.
+ */
+export async function pictureOtherPages(
+  elsewhere: ReadonlyMap<string, readonly Annotation[]>,
+  kept: Pick<PageShots, "get" | "lease"> | null,
+  live: OverviewResult | null,
+  encode: typeof encodeShot = encodeShot,
+): Promise<{ marks: Record<string, AnnMark>; others: PageOverview[] }> {
+  let pictured = live?.capture.blob ? 1 : 0;
+  const marks: Record<string, AnnMark> = {};
+  const others: PageOverview[] = [];
+  const newest = (g: readonly Annotation[]) => Math.max(...g.map((n) => n.createdAt || 0));
+  const groups = [...elsewhere.entries()].sort((x, y) => newest(y[1]) - newest(x[1]));
+  for (const [key, group] of groups) {
+    const say = (why: string) => {
+      for (const n of group) marks[n.id] = why;
+    };
+    if (!kept?.get(key)) {
+      say(ANN_OFFSCREEN_OTHER_PAGE);
+      continue;
+    }
+    if (pictured >= ANN_PAGE_PICTURES_MAX) {
+      say(ANN_OFFSCREEN_PAGE_CAP);
+      continue;
+    }
+    // HELD while it is encoded: a newer picture of that page landing during
+    // the await must not free the bitmap under the encoder.
+    const lease = kept.lease(key);
+    if (!lease) {
+      say(ANN_OFFSCREEN_OTHER_PAGE);
+      continue;
+    }
+    const shot = lease.shot;
+    const { badges, marks: spotMarks } = badgesFromSpots(group, shot.spots, ANN_OFFSCREEN_AFTER_PICTURE);
+    const stale = staleLettersNote(shot, group);
+    let capture: CaptureResult | null = null;
+    try {
+      capture = await encode(shot.pane, shot.via, stale ? [...shot.caveats, stale] : shot.caveats, badges);
+    } catch {
+      capture = null; // an encode that threw is a page with no picture
+    } finally {
+      lease.done();
+    }
+    if (!capture || !capture.blob) {
+      say(ANN_OFFSCREEN_OTHER_PAGE);
+      continue;
+    }
+    pictured += 1;
+    Object.assign(marks, spotMarks);
+    others.push({
+      page: key,
+      label: group[0]?.pageLabel ?? null,
+      path: group[0]?.pagePath ?? null,
+      kind: group[0]?.pageKind ?? null,
+      mode: group[0]?.pageMode ?? null,
+      capture,
+    });
+  }
+  return { marks, others };
+}
+
 export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
   // A DOCUMENT WE CANNOT BUILD NODES IN IS NO DOCUMENT. The bar, the card and
   // the picker are imperative nodes and every one of them starts with a
@@ -286,12 +366,24 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
   // frame — neither may hold a getter from a render that has gone.
   const pageOpt = useRef(opts.page);
   pageOpt.current = opts.page;
+  /** Every change of the page on screen this chat has seen, counted: a kept
+   *  picture whose capture saw the page move at all is not kept, even when
+   *  the page is back by the end (A → B → A: `ann/page-shots`). */
+  const pageSeen = useRef<{ key: string | null; epoch: number }>({ key: null, epoch: 0 });
   const pageNow = useCallback((): AnnPage | null => {
+    let p: AnnPage | null;
     try {
-      return pageOpt.current?.() ?? null;
+      p = pageOpt.current?.() ?? null;
     } catch {
-      return null; // a host lookup that threw is "no page"
+      p = null; // a host lookup that threw is "no page"
     }
+    const seen = pageSeen.current;
+    const key = p?.key ?? null;
+    if (key !== seen.key) {
+      seen.key = key;
+      seen.epoch += 1;
+    }
+    return p;
   }, []);
   /** Whether this chat has pages at all, and the key of the one on screen. */
   const pageState = useCallback(
@@ -345,8 +437,17 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
   liveOpts.current = opts;
   const machineRef = useRef<AnnModeMachine | null>(null);
   const targetRef = useRef<AnnTarget | null>(null);
+  /**
+   * THIS INSTANCE, as a token on what it puts on a page SHARED with others
+   * (the foreign posture: the workspace panel keeps several chats mounted and
+   * they take turns on the active tab's frame). The layer host and the bar's
+   * margin are claimed with it, so a kept-hidden chat's late release leaves
+   * the shown chat's alone. Only with `page`: every other host has one
+   * instance per frame and claims nothing (`ann/target` `shared`).
+   */
+  const [shareToken] = useState<object | undefined>(() => (opts.page ? {} : undefined));
   const barPush = useRef<((doc: Document | null) => void) | null>(null);
-  if (!barPush.current) barPush.current = createBarPush();
+  if (!barPush.current) barPush.current = createBarPush(shareToken);
   /** Which document the PAINT last asked to be pushed down — the answer the
    *  hand-back replays once the photograph has been taken. */
   const barWant = useRef<Document | null>(null);
@@ -747,12 +848,39 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
       // for it) has to be able to take this one too. Nothing else can: the XO
       // branch of `sync` leaves the target's document and `layerDoc` both null.
       removeXOLayer: () => xo.remove(),
+      // SEVERAL CHATS, ONE FRAME (foreign posture): adoption and release
+      // hand over between instances instead of lasting a mount's life.
+      ...(shareToken
+        ? {
+            shared: true,
+            layerOwner: shareToken,
+            // Released (this chat was hidden): what this instance still has on
+            // the page that the target's own release cannot reach — the card
+            // portaled into the layer, the root's margin, the picker standing
+            // in the bar, the owner-document keys. Owner-checked or our own
+            // nodes only, so the chat now shown keeps everything of its own.
+            onRelease: () => {
+              closeComposer();
+              bindOwnerKeys(null);
+              pushBar(null);
+              const pick = toolNode.current;
+              if (pick && pick.ownerDocument !== ownDoc) {
+                try {
+                  pick.remove();
+                } catch {
+                  /* the bar's document went first */
+                }
+              }
+              layerRef.current = { pins: null, hl: null, bar: null, stage: null, root: null };
+            },
+          }
+        : {}),
       resolveLayer: (doc, isXo) => {
         if (!isXo) xo.remove();
         const bind = isXo
           ? xo.resolve()
           : liveOpts.current.hosted
-            ? injectLayer(doc, barHandlers())
+            ? injectLayer(doc, barHandlers(), shareToken)
             : null;
         if (bind) {
           layerRef.current = { ...bind, stage: bind.stage };
@@ -956,6 +1084,7 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
       // (`resolveSent`), and comes back unsent when the send fails: its page's
       // picture is kept for that long.
       held: () => store.list(),
+      epoch: () => pageSeen.current.epoch,
       letter: (n) => labelFor(store.list().findIndex((c) => c.id === n.id)),
       busy: () => sendHold.current > 0,
       take: async (notes) => {
@@ -1236,6 +1365,15 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
     render: () => renderRef.current(),
     setMode: (on) => machine.set(on),
     rescueComposer: () => closeComposer(),
+    stow: () => {
+      const kept = store.pending();
+      closeComposer();
+      machine.forceOff();
+      store.clear();
+      renderRef.current();
+      return kept;
+    },
+    reload: () => store.reload(),
 
     async overviewForSend(captureOpts) {
       // A MARK WHOSE WORDS ARE STILL COMING IS NOT ON THIS MESSAGE
@@ -1252,6 +1390,12 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
       // The letters FIRST, because the badge and the wire's `label` are the same
       // string and the picture is drawn from it (T:16053).
       const stamped = store.stampLabels(pending);
+      // THE TARGET FOLLOWS THE HOST'S MARK NOW (review, PR #2616): the page
+      // below is the host's live answer, and the frame was the target's last
+      // sync — up to a poll behind a tab switch, which would photograph the
+      // previous page under this one's name. The note card's take syncs for
+      // the same reason.
+      if (pageOpt.current) targetRef.current?.sync();
       // PER PAGE (SPEC §56 WS-51): only the page on screen can be photographed,
       // so only its notes are badged; every other page's notes go with the
       // sentence that says why no picture shows them. One split, so a later
@@ -1260,6 +1404,20 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
       const { here, elsewhere } = splitByPage(stamped, pg.current, pg.paged);
       const page = pg.paged ? pageNow() : undefined;
       const shown = pg.paged ? { page: page ?? null } : {};
+      /** The send's own fields (the letter, the picture's word on each note,
+       *  the legacy crop fields cleared) onto the notes AS THEY ARE NOW, by
+       *  id: a note edited during the captures keeps its edit, and one removed
+       *  meanwhile is not brought back (review, PR #2616). */
+      const settleNotes = (marks: Record<string, AnnMark> | null): Annotation[] => {
+        const live = new Map(store.list().map((n) => [n.id, n]));
+        const current = stamped.flatMap((n) => {
+          const c = live.get(n.id);
+          return c ? [{ ...c, label: n.label }] : [];
+        });
+        const notes = applyOverview(current, marks);
+        store.merge(notes);
+        return notes;
+      };
       // A PAGE THAT IS NOT ON SCREEN is shown by the picture kept of it while
       // its notes were made (WS-52), lettered now; a page with none kept says
       // why no picture shows it. The page on screen is counted first, then the
@@ -1273,102 +1431,53 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
         // name — and the bar's margin is held (`shotHold`) from here, so a ✓
         // Done that disarms meanwhile cannot move the pane before its picture.
         let overview: OverviewResult | null = null;
+        /** The page moved between the page read and the frame read: no live
+         *  picture of the notes' page, which they say. */
+        let moved = false;
         if (here.length) {
           const t = targetRef.current;
           const frame = t?.frame() ?? null;
           const doc = t?.doc() ?? null;
           const xo = t?.xo() ?? false;
           const stage = layerRef.current.stage as { clientWidth: number; clientHeight: number } | null;
+          moved = pg.paged && (pageNow()?.key ?? null) !== pg.current;
           // AND THE BAR'S MARGIN STAYS UP UNTIL THE PICTURE IS TAKEN
           // (`pushBar`): the badge points below are measured NOW, against a
           // pane the bar has pushed down, and a disarm racing the capture (✓
           // Done sends and disarms without waiting) would photograph a pane
           // that has since moved up by the bar's own height.
-          shotHold.current += 1;
-          try {
-            overview = await overviewFor(
-              frame,
-              here,
-              { doc, xo, stage, resolve: (c, d) => store.resolve(c, d) },
-              captureOpts,
-            );
-          } finally {
-            shotHold.current = Math.max(0, shotHold.current - 1);
-            // The paint's last word, replayed now that the photograph is safe.
-            // Only the LAST capture out hands the margin back — two sends in
-            // flight are a window the send latch closes, but the counter is
-            // what makes that a fact of this file rather than a promise made
-            // in another.
-            if (shotHold.current === 0) barPush.current?.(barWant.current);
+          if (!moved) {
+            shotHold.current += 1;
+            try {
+              overview = await overviewFor(
+                frame,
+                here,
+                { doc, xo, stage, resolve: (c, d) => store.resolve(c, d) },
+                captureOpts,
+              );
+            } finally {
+              shotHold.current = Math.max(0, shotHold.current - 1);
+              // The paint's last word, replayed now that the photograph is safe.
+              // Only the LAST capture out hands the margin back — two sends in
+              // flight are a window the send latch closes, but the counter is
+              // what makes that a fact of this file rather than a promise made
+              // in another.
+              if (shotHold.current === 0) barPush.current?.(barWant.current);
+            }
           }
         }
-        const otherMarks: Record<string, AnnMark> = {};
-        const others: PageOverview[] = [];
-        let pictured = here.length ? 1 : 0;
-        const newest = (g: readonly Annotation[]) => Math.max(...g.map((n) => n.createdAt || 0));
-        const groups = [...elsewhere.entries()].sort((x, y) => newest(y[1]) - newest(x[1]));
-        for (const [key, group] of groups) {
-          const say = (why: string) => {
-            for (const n of group) otherMarks[n.id] = why;
-          };
-          const kept = pageShots.current;
-          if (!kept?.get(key)) {
-            say(ANN_OFFSCREEN_OTHER_PAGE);
-            continue;
-          }
-          if (pictured >= ANN_PAGE_PICTURES_MAX) {
-            say(ANN_OFFSCREEN_PAGE_CAP);
-            continue;
-          }
-          // HELD while it is encoded: a newer picture of that page landing
-          // during the await must not free the bitmap under the encoder.
-          const lease = kept.lease(key);
-          if (!lease) {
-            say(ANN_OFFSCREEN_OTHER_PAGE);
-            continue;
-          }
-          const shot = lease.shot;
-          const { badges, marks } = badgesFromSpots(group, shot.spots, ANN_OFFSCREEN_AFTER_PICTURE);
-          const stale = staleLettersNote(shot, group);
-          let capture: CaptureResult | null = null;
-          try {
-            capture = await encodeShot(
-              shot.pane,
-              shot.via,
-              stale ? [...shot.caveats, stale] : shot.caveats,
-              badges,
-            );
-          } catch {
-            capture = null; // an encode that threw is a page with no picture
-          } finally {
-            lease.done();
-          }
-          if (!capture || !capture.blob) {
-            say(ANN_OFFSCREEN_OTHER_PAGE);
-            continue;
-          }
-          pictured += 1;
-          Object.assign(otherMarks, marks);
-          others.push({
-            page: key,
-            label: group[0]?.pageLabel ?? null,
-            path: group[0]?.pagePath ?? null,
-            kind: group[0]?.pageKind ?? null,
-            mode: group[0]?.pageMode ?? null,
-            capture,
-          });
-        }
+        const { marks: otherMarks, others } = await pictureOtherPages(elsewhere, pageShots.current, overview);
         const extra = others.length ? { others } : {};
-        if (!here.length) {
-          const notes = applyOverview(stamped, otherMarks);
-          store.merge(notes);
-          return { notes, overview: null, ...shown, ...extra };
+        if (moved) {
+          for (const n of here) otherMarks[n.id] = ANN_OFFSCREEN_OTHER_PAGE;
+          return { notes: settleNotes(otherMarks), overview: null, ...shown, ...extra };
         }
-        const notes = applyOverview(
-          stamped,
+        if (!here.length) {
+          return { notes: settleNotes(otherMarks), overview: null, ...shown, ...extra };
+        }
+        const notes = settleNotes(
           overview ? { ...otherMarks, ...overview.marks } : elsewhere.size ? otherMarks : null,
         );
-        store.merge(notes);
         return { notes, overview, ...shown, ...extra };
       } finally {
         sendHold.current = Math.max(0, sendHold.current - 1);

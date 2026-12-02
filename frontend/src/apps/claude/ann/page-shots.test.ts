@@ -11,9 +11,20 @@ const note = (id: string, page?: string, label?: string): Annotation => ({
   ...(label ? { label } : {}),
 });
 
-function bitmap(): PageShotTaken["pane"] {
+function bitmap(onRelease?: () => void): PageShotTaken["pane"] {
+  let width = 10;
+  const canvas = {
+    get width() {
+      return width;
+    },
+    set width(v: number) {
+      width = v;
+      if (v === 0) onRelease?.();
+    },
+    height: 10,
+  };
   return {
-    canvas: { width: 10, height: 10 } as unknown as CanvasImageSource,
+    canvas: canvas as unknown as CanvasImageSource,
     width: 10,
     height: 10,
     blanks: [],
@@ -23,15 +34,24 @@ function bitmap(): PageShotTaken["pane"] {
   };
 }
 
-/** A hand-cranked clock: `run()` fires the one timer that is set. */
+/** A hand-cranked clock: each timer set is its own registration (an id),
+ *  `run()` fires every one still armed. */
 function rig(opts: { busy?: () => boolean } = {}) {
   let page: string | null = "a";
+  /** Bumped on every page change, as the host's page reads are. */
+  let epoch = 0;
   let pending: Annotation[] = [];
-  let timer: (() => void) | null = null;
+  const timers = new Map<number, () => void>();
+  const cleared: number[] = [];
+  let seq = 0;
   const takes: string[][] = [];
   let gate: Promise<void> | null = null;
+  /** Resolves when a bitmap a capture handed back is let go. */
+  let released!: () => void;
+  const release = new Promise<void>((res) => (released = res));
   const shots = createPageShots({
     page: () => page,
+    epoch: () => epoch,
     pending: () => pending,
     letter: (n) => "L" + pending.indexOf(n),
     take: async (notes) => {
@@ -39,22 +59,29 @@ function rig(opts: { busy?: () => boolean } = {}) {
       if (gate) await gate;
       const spots: PageShotTaken["spots"] = {};
       for (const n of notes) spots[n.id] = { x: 1, y: 2 };
-      return { pane: bitmap(), via: "native", caveats: [], spots };
+      return { pane: bitmap(released), via: "native", caveats: [], spots };
     },
     ...(opts.busy ? { busy: opts.busy } : {}),
     setTimer: (fn) => {
-      timer = fn;
-      return 1;
+      seq += 1;
+      timers.set(seq, fn);
+      return seq;
     },
-    clearTimer: () => {
-      timer = null;
+    clearTimer: (id) => {
+      cleared.push(id as number);
+      timers.delete(id as number);
     },
     now: () => 42,
   });
   return {
     shots,
     takes,
+    /** The registrations armed now, and the ones cancelled so far. */
+    timerIds: () => [...timers.keys()],
+    cleared,
+    release,
     setPage: (p: string | null) => {
+      if (p !== page) epoch += 1;
       page = p;
     },
     setPending: (p: Annotation[]) => {
@@ -68,11 +95,11 @@ function rig(opts: { busy?: () => boolean } = {}) {
         open();
       };
     },
-    armed: () => timer !== null,
+    armed: () => timers.size > 0,
     run: () => {
-      const fn = timer;
-      timer = null;
-      fn?.();
+      const due = [...timers.values()];
+      timers.clear();
+      for (const fn of due) fn();
     },
   };
 }
@@ -98,8 +125,13 @@ describe("page shots", () => {
     const r = rig();
     r.setPending([note("n1", "a")]);
     r.shots.touch();
+    expect(r.timerIds()).toEqual([1]);
     r.setPending([note("n1", "a"), note("n2", "a")]);
     r.shots.touch();
+    // The second touch CANCELS the first wait and starts one of its own: a
+    // timer not restarted would still be 1, one started beside it 1 and 2.
+    expect(r.cleared).toEqual([1]);
+    expect(r.timerIds()).toEqual([2]);
     r.run();
     await r.shots.settled();
     expect(r.takes).toEqual([["n1", "n2"]]);
@@ -144,6 +176,25 @@ describe("page shots", () => {
     await r.shots.settled();
     expect(r.shots.get("a")).toBeNull();
     expect(r.shots.get("b")).toBeNull();
+  });
+
+  test("…and so is one during which the reader went away and came back (A → B → A)", async () => {
+    const r = rig();
+    r.setPending([note("n1", "a")]);
+    const open = r.hold();
+    r.shots.touch();
+    r.run();
+    r.setPage("b");
+    r.setPage("a");
+    open();
+    // `settled` resolves at the end of the capture's own handler.
+    await r.shots.settled();
+    expect(r.shots.get("a")).toBeNull();
+    // The next capture, with the page left alone, is kept.
+    r.shots.touch();
+    r.run();
+    await r.shots.settled();
+    expect(r.shots.get("a")).not.toBeNull();
   });
 
   test("a change during a capture is taken by the next one", async () => {
@@ -256,8 +307,8 @@ describe("page shots", () => {
     r.run();
     r.shots.dispose();
     open();
-    await Promise.resolve();
-    await Promise.resolve();
+    // The late capture's own handler let its bitmap go: it has run.
+    await r.release;
     expect(r.shots.get("a")).toBeNull();
     r.shots.touch();
     expect(r.armed()).toBe(false);
