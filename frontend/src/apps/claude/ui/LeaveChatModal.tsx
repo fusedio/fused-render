@@ -18,7 +18,7 @@ export function leaveChatCopy(held: LeaveHeld): { title: string; body: string; l
     title: n > 0 ? "This chat has unsent notes" : held.voice ? "Voice annotation is still on" : "Commenting is still on",
     body:
       n > 0
-        ? `Leaving this chat hides its ${notes} — ${n === 1 ? "it stays" : "they stay"} with it.`
+        ? `This chat has ${notes}. If you leave, ${n === 1 ? "it stays" : "they stay"} with this chat until you come back and send ${n === 1 ? "it" : "them"}.`
         : held.voice
           ? "Leaving this chat stops the recording and keeps it — nothing is sent."
           : "Leaving this chat stops commenting on your tabs.",

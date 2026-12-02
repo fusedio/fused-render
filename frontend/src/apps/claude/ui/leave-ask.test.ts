@@ -78,13 +78,13 @@ describe("leaveChatCopy — the question's words", () => {
   test("unsent notes", () => {
     expect(leaveChatCopy({ notes: 3, round: true, voice: false })).toEqual({
       title: "This chat has unsent notes",
-      body: "Leaving this chat hides its 3 unsent notes — they stay with it.",
+      body: "This chat has 3 unsent notes. If you leave, they stay with this chat until you come back and send them.",
       leave: "Leave",
       done: "Done — send notes",
       stay: "Stay",
     });
     expect(leaveChatCopy({ notes: 1, round: false, voice: false }).body).toBe(
-      "Leaving this chat hides its 1 unsent note — it stays with it.",
+      "This chat has 1 unsent note. If you leave, it stays with this chat until you come back and send it.",
     );
   });
 
