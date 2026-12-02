@@ -42,15 +42,32 @@ export function keyName(code: string): string {
   return ALIASES[k] ?? k;
 }
 
+/** THE KEYS A SHORTCUT MAY END IN: the server's own set (`fused_render/hotkey.py KEYCODES`, the names its
+ *  canonicaliser accepts), copied here so the Settings recorder refuses what a save would refuse — a numpad digit,
+ *  a media key — instead of leaving the old shortcut on with no word (tests/test_launcher.py checks the two lists
+ *  agree). `grave` and `return` are the server's aliases of `backquote` and `enter`. */
+export const SEARCH_KEY_NAMES: readonly string[] = [
+  "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v",
+  "w", "x", "y", "z", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+  "equal", "minus", "bracketright", "bracketleft", "quote", "semicolon", "backslash", "comma", "slash", "period",
+  "backquote", "grave", "intlbackslash", "enter", "return", "tab", "space", "backspace", "delete", "escape",
+  "home", "end", "pageup", "pagedown", "arrowleft", "arrowright", "arrowdown", "arrowup",
+  "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12", "f13", "f14", "f15", "f16", "f17",
+  "f18", "f19", "f20",
+];
+const KEY_SET = new Set(SEARCH_KEY_NAMES);
+
 const MODS = ["ctrl", "alt", "shift", "cmd"] as const;
 type Mod = (typeof MODS)[number];
 
-/** `spec` split into its modifiers and key; null when it is not a usable in-app shortcut — no key, an unknown
- *  modifier, or no modifier but ⇧ (a capital letter is typing, not a shortcut). */
+/** `spec` split into its modifiers and key; null when it is not a usable in-app shortcut — no key, a key the
+ *  server does not accept (`SEARCH_KEY_NAMES`), an unknown modifier, or no modifier but ⇧ (a capital letter is
+ *  typing, not a shortcut). */
 export function parseSearchSpec(spec: string): { mods: Set<Mod>; key: string } | null {
   const parts = String(spec || "").toLowerCase().split("+").map((p) => p.trim()).filter(Boolean);
   if (parts.length < 2) return null;
   const key = keyName(parts[parts.length - 1]);
+  if (!KEY_SET.has(key)) return null;
   const mods = new Set<Mod>();
   for (const raw of parts.slice(0, -1)) {
     const m = raw === "command" || raw === "meta" ? "cmd" : raw === "option" || raw === "opt" ? "alt" : raw === "control" ? "ctrl" : raw;
@@ -117,10 +134,21 @@ export function specFromEvent(e: { code: string; key: string; ctrlKey: boolean; 
   return parseSearchSpec(spec) ? spec : null;
 }
 
+/** Why a press makes no shortcut, for the recorder's hint: `key` — the server would refuse that key (a numpad digit,
+ *  a media key); `modifier` — no ⌘ / Ctrl, ⌃ or ⌥ held. Null for a modifier pressed alone (still waiting) or a
+ *  press that does make one. */
+export function searchKeyRefusal(e: { code: string; key: string; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; metaKey: boolean }, mac: boolean = isMac): "key" | "modifier" | null {
+  if (["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn"].includes(e.key)) return null;
+  if (!KEY_SET.has(keyName(e.code))) return "key";
+  return specFromEvent(e, mac) ? null : "modifier";
+}
+
 // ---- the cache ------------------------------------------------------------------------------------------------
 
 let spec = DEFAULT_SEARCH_HOTKEY;
 let generation = 0;
+// Reads overlapping: only the one started last may land (an older GET answering late would put an older key back).
+let readSeq = 0;
 let following = false;
 const listeners = new Set<(s: string) => void>();
 
@@ -131,11 +159,18 @@ function set(next: string | undefined) {
   for (const l of listeners) l(v);
 }
 
+/** Land a prefs read (the first, a focus re-read): only if it is the latest started and no write came meanwhile.
+ *  Exported for its test. */
+export function applySearchHotkeyRead(read: Promise<Prefs>): void {
+  apply(read);
+}
+
 function apply(read: Promise<Prefs>) {
   const departed = generation;
+  const mine = ++readSeq;
   read.then(
     (p) => {
-      if (generation === departed) set(p.search?.hotkey);
+      if (generation === departed && mine === readSeq) set(p.search?.hotkey);
     },
     () => undefined, // a failed read is not an answer
   );
@@ -294,5 +329,7 @@ export function installSearchKey(
 export function resetSearchKeyForTests(): void {
   spec = DEFAULT_SEARCH_HOTKEY;
   generation = 0;
+  readSeq = 0;
+  following = false;
   listeners.clear();
 }

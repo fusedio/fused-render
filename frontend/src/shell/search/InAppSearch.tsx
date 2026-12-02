@@ -16,7 +16,7 @@
 // Esc stands down), and — in the Mac app, where the launcher's row shortcuts are system-wide hotkeys that would
 // take ⌥1…9 before this page heard them — the launcher's live shortcuts are suspended, as the Preferences
 // recorder suspends them, and given back on close.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getPrefsShared, postLauncherSuspend } from "@platform/lib/api";
 import { useBotsAvailable, useLauncherAvailable } from "@platform/lib/bots-available";
 import { useExpertsEnabled } from "@platform/lib/experts-flag";
@@ -43,7 +43,7 @@ import {
 } from "../../launcher/launcher-lib";
 import botHomeImg from "@assets/fusedbot-icon-1024.png";
 import renderHomeImg from "@assets/fusedrender-icon-1024.png";
-import { closeSearch, frameChain, lastCloseWasPick, takeSearchReturn, useSearchOpen } from "./search-store";
+import { closeSearch, frameChain, frameHidden, lastCloseWasPick, takeSearchReturn, useSearchOpen } from "./search-store";
 
 const HOME_ROW: LauncherRow = { home: true, kind: "home", path: "", url: "/" };
 
@@ -53,6 +53,8 @@ const HOME_ROW: LauncherRow = { home: true, kind: "home", path: "", url: "/" };
 // copy) and the fresh reply replaces it; the mount reads it once in the background so even the first opening has it.
 let lastEmpty: { rows: LauncherRow[]; filesReason: string } | null = null;
 const PREFETCH_MS = 1500;
+// Re-asserting the launcher hold, well inside its server-side expiry (launcher.py SUSPEND_TTL_S, 45 s).
+const SUSPEND_KEEP_MS = 15_000;
 
 function fetchRows(text: string): Promise<{ rows: LauncherRow[]; filesReason: string } | null> {
   return fetch("/api/launcher?q=" + encodeURIComponent(text), { cache: "no-store" }).then(async (r) => {
@@ -91,6 +93,10 @@ function SearchPanel({ home, onPick, afterPick, fallbackFocus }: Parameters<type
   const [filesReason, setFilesReason] = useState(() => lastEmpty?.filesReason ?? "");
   // Has any reply landed for this opening's list (the kept one counts)? Until then, no empty-state copy.
   const [answered, setAnswered] = useState(() => lastEmpty !== null);
+  // The query the rows on screen were answered for (null: none yet). A row opens only while it is the query in
+  // the field: typed ahead of its reply, ↩ / a digit / a click would open the OLD query's row — so they do
+  // nothing until the reply lands (the kept empty-query list stands for an empty field).
+  const [rowsFor, setRowsFor] = useState<string | null>(() => (lastEmpty !== null ? "" : null));
   const [sel, setSel] = useState(0);
   const [rowMods, setRowMods] = useState<string[]>(["alt"]);
   const [rowDisplay, setRowDisplay] = useState<string | undefined>(undefined);
@@ -114,6 +120,7 @@ function SearchPanel({ home, onPick, afterPick, fallbackFocus }: Parameters<type
         if (!got || mine !== seq.current) return;
         setRows(got.rows);
         setFilesReason(got.filesReason);
+        setRowsFor(text);
         setAnswered(true);
         setSel(0);
       })
@@ -161,20 +168,26 @@ function SearchPanel({ home, onPick, afterPick, fallbackFocus }: Parameters<type
   }, []);
 
   // The Mac app's launcher hotkeys are system-wide: while this is up they would take ⌥1…9 (and ⌥Space) first.
+  // The hold is this opening's own (`holder`): the server binds them again only when the last hold goes — another
+  // window's search, or the Preferences recorder, keeps them off — and re-asserted inside its expiry, so a window
+  // that dies holding lets go on its own (launcher.py `suspend_hold`).
   useEffect(() => {
     if (!launcherOn) return;
+    const holder = "search-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
     // The give-back is sent after the suspend has been answered, so a quick open-and-close can never land them
     // in the wrong order; a page going away sends it at once (keepalive outlives the page).
-    const suspended = postLauncherSuspend(true).catch(() => undefined);
+    const suspended = postLauncherSuspend(true, holder).catch(() => undefined);
+    const keep = window.setInterval(() => void postLauncherSuspend(true, holder).catch(() => undefined), SUSPEND_KEEP_MS);
     const resume = () =>
       fetch("/api/launcher/suspend", {
         method: "POST",
         keepalive: true,
         headers: { "X-Fused": "1", "Content-Type": "application/json" },
-        body: JSON.stringify({ on: false }),
+        body: JSON.stringify({ on: false, holder }),
       }).catch(() => undefined);
     window.addEventListener("pagehide", resume);
     return () => {
+      window.clearInterval(keep);
       window.removeEventListener("pagehide", resume);
       void suspended.then(resume);
     };
@@ -189,6 +202,21 @@ function SearchPanel({ home, onPick, afterPick, fallbackFocus }: Parameters<type
     closeSearch("pick");
     onPick(row);
   };
+
+  const current = rowsFor === query;
+  // Back to an empty field: the kept empty-query list at once (the fresh reply still replaces it).
+  const queryChanged = (next: string) => {
+    setQuery(next);
+    if (next === "" && lastEmpty) {
+      setRows(lastEmpty.rows);
+      setFilesReason(lastEmpty.filesReason);
+      setRowsFor("");
+      setSel(0);
+    }
+    search(next);
+  };
+  const listId = useId();
+  const optId = (i: number) => listId + "-opt-" + i;
 
   const select = (i: number) => {
     if (i < 0 || i >= shown.length) return;
@@ -212,21 +240,20 @@ function SearchPanel({ home, onPick, afterPick, fallbackFocus }: Parameters<type
     } else if (e.key === "Enter") {
       if (ne.isComposing) return;
       e.preventDefault();
-      pick(shown[sel]);
+      // Typed ahead of the reply: ignored (the reply then selects its first row for the next ↩).
+      if (current) pick(shown[sel]);
     } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
-      if (query) {
-        setQuery("");
-        search("");
-      } else dismiss();
+      if (query) queryChanged("");
+      else dismiss();
     } else if (rowModsHeld(ne, rowMods, isMac) && e.code === "Digit0") {
       e.preventDefault();
       pick(shown.find((r) => r.home && r.kind === "home") ?? HOME_ROW);
     } else if (rowModsHeld(ne, rowMods, isMac) && /^Digit[1-9]$/.test(e.code)) {
       // ⌥1 arrives as e.key "¡": match the physical key, not the character.
       e.preventDefault();
-      pick(shown[Number(e.code.slice(5)) - 1]);
+      if (current) pick(shown[Number(e.code.slice(5)) - 1]);
     } else if (e.key === "Tab") e.preventDefault();
   };
 
@@ -248,6 +275,7 @@ function SearchPanel({ home, onPick, afterPick, fallbackFocus }: Parameters<type
     items.push(
       <li
         key={i + ":" + (row.kind || "") + ":" + (row.path || row.url || "")}
+        id={optId(i)}
         role="option"
         aria-selected={isSel}
         className={
@@ -259,7 +287,9 @@ function SearchPanel({ home, onPick, afterPick, fallbackFocus }: Parameters<type
         onPointerMove={() => {
           if (i !== sel) select(i);
         }}
-        onClick={() => pick(row)}
+        onClick={() => {
+          if (current) pick(row);
+        }}
       >
         <RowIcon row={row} />
         <div className="inapp-search-text">
@@ -296,11 +326,13 @@ function SearchPanel({ home, onPick, afterPick, fallbackFocus }: Parameters<type
             spellCheck={false}
             placeholder="Search apps, bots and files…"
             aria-label="Search apps, bots and files"
+            role="combobox"
+            aria-expanded={shown.length > 0}
+            aria-controls={listId}
+            aria-autocomplete="list"
+            aria-activedescendant={shown[sel] ? optId(sel) : undefined}
             value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              search(e.target.value);
-            }}
+            onChange={(e) => queryChanged(e.target.value)}
           />
           <div className="inapp-search-mark" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -315,7 +347,7 @@ function SearchPanel({ home, onPick, afterPick, fallbackFocus }: Parameters<type
             {empty.tip && <span className="inapp-search-tip">{empty.tip}</span>}
           </div>
         )}
-        <ul ref={list} className="inapp-search-list" role="listbox" aria-label="Results">
+        <ul ref={list} id={listId} className="inapp-search-list" role="listbox" aria-label="Results">
           {items}
         </ul>
         <div className="inapp-search-foot">
@@ -341,7 +373,8 @@ function SearchPanel({ home, onPick, afterPick, fallbackFocus }: Parameters<type
  *  itself (a page's <body> only takes its window's focus). False when there is no way back to it. */
 function restoreFocus(el: Element): boolean {
   const chain = frameChain(el, document);
-  if (!chain) return false;
+  // The target itself a frame — the tab the key was pressed in — hidden by now (another tab shown): no way back.
+  if (!chain || (el.tagName === "IFRAME" && frameHidden(el))) return false;
   try {
     for (const frame of chain) {
       (frame as HTMLElement).focus({ preventScroll: true });

@@ -175,6 +175,87 @@ def settings() -> dict:
     }
 
 
+# ---- who holds the live shortcuts suspended (POST /api/launcher/suspend) -----------------
+
+#: How long a named hold lasts without being re-asserted. An in-app search
+#: (SPEC §57) holds the launcher's system-wide shortcuts while it is up (else
+#: ⌥1…9 would open the Nth app natively instead of its Nth row) and re-asserts
+#: well inside this; a window that dies without saying so (a crash, no
+#: `pagehide`) lets go when it runs out, so ⌥Space is never dead for good.
+SUSPEND_TTL_S = 45.0
+
+#: The Preferences recorder's hold: it names no holder and keeps today's
+#: behaviour — on until its own off, no expiry.
+RECORDER_HOLDER = "_recorder"
+
+_suspend_lock = threading.Lock()
+_suspend_holders: dict[str, float | None] = {}  # holder -> expiry (monotonic), None = until released
+_suspend_timer: threading.Timer | None = None
+
+
+def _now() -> float:
+    return time.monotonic()
+
+
+def _apply_suspend(on: bool) -> None:
+    hook = native_hooks.get("suspend")
+    if hook is not None:
+        hook(on)
+
+
+def _prune_holders(now: float) -> None:
+    for k in [k for k, exp in _suspend_holders.items() if exp is not None and exp <= now]:
+        del _suspend_holders[k]
+
+
+def _reschedule_expiry(now: float) -> None:
+    global _suspend_timer
+    if _suspend_timer is not None:
+        _suspend_timer.cancel()
+        _suspend_timer = None
+    expiries = [exp for exp in _suspend_holders.values() if exp is not None]
+    if expiries:
+        _suspend_timer = threading.Timer(max(0.0, min(expiries) - now) + 0.05, expire_suspend_holds)
+        _suspend_timer.daemon = True
+        _suspend_timer.start()
+
+
+def suspend_hold(holder: str | None, on: bool) -> bool:
+    """Take (``on``) or let go of a hold on the live launcher shortcuts. The
+    shortcuts are unbound while ANY hold stands and bound again when the last
+    one goes, so one window's search closing never re-arms them under another
+    window's search or the recorder. ``holder`` None is the Preferences
+    recorder's single hold (no expiry); a named hold expires unless re-asserted
+    within `SUSPEND_TTL_S`. Returns whether the shortcuts are suspended now."""
+    key = holder or RECORDER_HOLDER
+    now = _now()
+    with _suspend_lock:
+        before = bool(_suspend_holders)
+        _prune_holders(now)
+        if on:
+            _suspend_holders[key] = None if holder is None else now + SUSPEND_TTL_S
+        else:
+            _suspend_holders.pop(key, None)
+        after = bool(_suspend_holders)
+        _reschedule_expiry(now)
+    if after != before:
+        _apply_suspend(after)
+    return after
+
+
+def expire_suspend_holds() -> None:
+    """Drop the named holds that ran out; the last one gone binds the
+    shortcuts again (the expiry timer's callback)."""
+    now = _now()
+    with _suspend_lock:
+        before = bool(_suspend_holders)
+        _prune_holders(now)
+        after = bool(_suspend_holders)
+        _reschedule_expiry(now)
+    if before and not after:
+        _apply_suspend(False)
+
+
 def notify_settings_changed(hotkey_spec: str | None) -> None:
     """After a settings write: rebind the launcher shortcut (``hotkey_spec``
     given) or just refresh the row shortcuts and the page (None). A no-op

@@ -78,10 +78,20 @@ export function frameChain(el: Element, top: Document): Element[] | null {
     } catch {
       return null;
     }
-    if (!frame || !frame.isConnected) return null;
-    if ((frame as HTMLElement).style?.display === "none") return null;
+    if (!frame || !frame.isConnected || frameHidden(frame)) return null;
     chain.unshift(frame);
     doc = frame.ownerDocument;
   }
   return doc === top ? chain : null;
+}
+
+/** Is this frame element off screen — a hidden tab (`display: none` on it) or one with no rendered box? A hidden
+ *  frame cannot take the keyboard back; the caller falls back to the tab on screen. */
+export function frameHidden(el: Element): boolean {
+  if ((el as HTMLElement).style?.display === "none") return true;
+  try {
+    return typeof el.getClientRects === "function" && el.getClientRects().length === 0;
+  } catch {
+    return false;
+  }
 }

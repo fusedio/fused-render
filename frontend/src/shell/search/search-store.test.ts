@@ -1,7 +1,7 @@
 // Where a closed search gives the keyboard back (SPEC §57 IS-4): the frame chain from the window's document down to
 // the element the key was pressed in.
 import { describe, expect, test } from "bun:test";
-import { closeSearch, frameChain, openSearch, takeSearchReturn } from "./search-store";
+import { closeSearch, frameChain, frameHidden, openSearch, takeSearchReturn } from "./search-store";
 
 // Documents and frame elements, duck-typed as the realms make them.
 const doc = (frameElement: unknown) => ({ defaultView: { frameElement } });
@@ -37,5 +37,14 @@ describe("openSearch", () => {
     expect(takeSearchReturn()).toBe(from as never);
     expect(takeSearchReturn()).toBeNull();
     closeSearch();
+  });
+});
+
+describe("frameHidden", () => {
+  test("a hidden tab frame (display: none) or one with no box is hidden; a shown one is not", () => {
+    const f = (display: string, rects: number) => ({ style: { display }, getClientRects: () => ({ length: rects }) });
+    expect(frameHidden(f("none", 1) as never)).toBe(true);
+    expect(frameHidden(f("", 0) as never)).toBe(true);
+    expect(frameHidden(f("", 1) as never)).toBe(false);
   });
 });

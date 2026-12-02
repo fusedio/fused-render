@@ -772,6 +772,8 @@ export default function App({ config }: { config: Config }) {
     if (!searchHere) return;
     followSearchHotkey();
     return installSearchKey((chord, blocked, from) => {
+      // The setup wizard owns the window (its tree draws no search): the key is not ours, nor consumed.
+      if (location.pathname === ONBOARDING_PATH) return false;
       if (!chordMatches(chord, searchHotkey())) return false;
       if (isSearchOpen()) {
         closeSearch();
@@ -860,6 +862,10 @@ export default function App({ config }: { config: Config }) {
   // the default is its absence, so that page needs no rewrite here.)
 
   const pathname = location.pathname;
+  // The wizard taking the window closes a search left up, so it never surfaces unasked when the wizard ends.
+  useEffect(() => {
+    if (pathname === ONBOARDING_PATH) closeSearch();
+  }, [pathname]);
   // Via the router's predicate, not a second copy of the two spellings: a pane's
   // Listing asks the SAME question of its host document (IS_PANEL_PANE), and one
   // route must not be spelled in two places.

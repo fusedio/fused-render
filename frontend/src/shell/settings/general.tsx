@@ -21,7 +21,13 @@ import { Button } from "@platform/shadcn/ui/button";
 import { Modal } from "@platform/ui/modal/Modal";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { isMac } from "@platform/lib/platform";
-import { DEFAULT_SEARCH_HOTKEY, publishSearchHotkey, searchChordLabel, specFromEvent } from "@platform/lib/search-key";
+import {
+  DEFAULT_SEARCH_HOTKEY,
+  publishSearchHotkey,
+  searchChordLabel,
+  searchKeyRefusal,
+  specFromEvent,
+} from "@platform/lib/search-key";
 import { labelId, PrefToggleRow, SettingRow, usePrefWrite, type PrefControlProps, SettingSelect } from "./SettingRow";
 
 // Appearance is the one control here that is NOT server-backed: it is
@@ -347,7 +353,8 @@ export function SearchHotkeyControl({ prefs, onChange }: PrefControlProps) {
       if (MODIFIER_KEYS.has(e.key)) return; // wait for the key itself
       const next = specFromEvent(e);
       if (!next) {
-        setHint(isMac ? "Add ⌘ ⌃ or ⌥…" : "Add Ctrl or Alt…");
+        // The same refusals the server makes on save, said here rather than after it.
+        setHint(searchKeyRefusal(e) === "key" ? "Pick another key…" : isMac ? "Add ⌘ ⌃ or ⌥…" : "Add Ctrl or Alt…");
         return;
       }
       setRecording(false);

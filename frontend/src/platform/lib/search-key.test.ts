@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   chordMatches,
+  applySearchHotkeyRead,
   installSearchKey,
   keyName,
   modalShowing,
@@ -9,6 +10,9 @@ import {
   parseSearchSpec,
   searchChordLabel,
   searchChordParts,
+  searchHotkey,
+  searchKeyRefusal,
+  resetSearchKeyForTests,
   specFromEvent,
   type SearchChord,
 } from "./search-key";
@@ -213,5 +217,33 @@ describe("only a modal on screen blocks the search", () => {
     expect(modalUpIn(doc as never)).toBe(false);
     doc.modals.push(fakeModal());
     expect(modalUpIn(doc as never)).toBe(true);
+  });
+});
+
+describe("the recorder refuses what the server would", () => {
+  test("a key outside the server's set (a numpad digit) is no shortcut, and says so", () => {
+    expect(parseSearchSpec("cmd+numpad1")).toBeNull();
+    expect(specFromEvent(ev({ ctrlKey: true, code: "Numpad1", key: "1" }), false)).toBeNull();
+    expect(searchKeyRefusal(ev({ ctrlKey: true, code: "Numpad1", key: "1" }), false)).toBe("key");
+    expect(searchKeyRefusal(ev({ shiftKey: true }), true)).toBe("modifier");
+    expect(searchKeyRefusal(ev({ metaKey: true }), true)).toBeNull();
+    expect(searchKeyRefusal(ev({ key: "Meta", code: "MetaLeft", metaKey: true }), true)).toBeNull();
+    expect(specFromEvent(ev({ metaKey: true, code: "Backquote", key: "`" }), true)).toBe("cmd+backquote");
+  });
+});
+
+describe("overlapping prefs reads", () => {
+  test("only the read started last lands: an older GET answering late does not put an older key back", async () => {
+    resetSearchKeyForTests();
+    let older!: (p: unknown) => void;
+    let newer!: (p: unknown) => void;
+    applySearchHotkeyRead(new Promise((r) => (older = r)) as never);
+    applySearchHotkeyRead(new Promise((r) => (newer = r)) as never);
+    newer({ search: { hotkey: "shift+cmd+f" } });
+    await Promise.resolve();
+    older({ search: { hotkey: "cmd+k" } });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(searchHotkey()).toBe("shift+cmd+f");
+    resetSearchKeyForTests();
   });
 });

@@ -251,6 +251,92 @@ def test_prefs_search_hotkey(home, tmp_path):
     assert launcher.get_search_hotkey() == "cmd+k"
 
 
+@pytest.fixture
+def holds(monkeypatch):
+    """A fake clock and a clean hold set; no real expiry timer runs."""
+    clock = [1000.0]
+    monkeypatch.setattr(launcher, "_now", lambda: clock[0])
+    monkeypatch.setattr(launcher, "_suspend_holders", {})
+    monkeypatch.setattr(launcher, "_reschedule_expiry", lambda now: None)
+    return clock
+
+
+def test_suspend_holds_release_only_when_the_last_goes(home, holds):
+    """Two windows' in-app searches and the Preferences recorder each hold the
+    launcher's shortcuts (SPEC §57): one closing never re-arms them under the
+    others; the last one going binds them again."""
+    calls = []
+    launcher.native_hooks["suspend"] = calls.append
+    assert launcher.suspend_hold("win-a", True) is True
+    assert launcher.suspend_hold("win-b", True) is True
+    assert launcher.suspend_hold(None, True) is True  # the recorder
+    assert calls == [True]
+    assert launcher.suspend_hold("win-a", False) is True
+    assert launcher.suspend_hold(None, False) is True
+    assert calls == [True]
+    assert launcher.suspend_hold("win-b", False) is False
+    assert calls == [True, False]
+    # The recorder alone: today's on / off.
+    launcher.suspend_hold(None, True)
+    launcher.suspend_hold(None, False)
+    assert calls == [True, False, True, False]
+    # Letting go of a hold nobody took changes nothing.
+    assert launcher.suspend_hold("never", False) is False
+    assert calls == [True, False, True, False]
+
+
+def test_suspend_hold_expires_unless_reasserted(home, holds):
+    """A window that dies holding (no `pagehide`) lets go when its hold runs
+    out, so ⌥Space is never dead for good; a re-assert keeps it; the
+    recorder's hold never expires."""
+    calls = []
+    launcher.native_hooks["suspend"] = calls.append
+    launcher.suspend_hold("win-a", True)
+    holds[0] += launcher.SUSPEND_TTL_S - 1
+    launcher.suspend_hold("win-a", True)  # re-asserted
+    holds[0] += launcher.SUSPEND_TTL_S - 1
+    launcher.expire_suspend_holds()
+    assert calls == [True]
+    holds[0] += 2
+    launcher.expire_suspend_holds()
+    assert calls == [True, False]
+    launcher.suspend_hold(None, True)
+    holds[0] += 10 * launcher.SUSPEND_TTL_S
+    launcher.expire_suspend_holds()
+    assert calls == [True, False, True]
+
+
+def test_suspend_route_takes_a_holder(home, tmp_path, holds):
+    calls = []
+    launcher.native_hooks["suspend"] = calls.append
+    client = _client(tmp_path)
+    r = client.post("/api/launcher/suspend", json={"on": True, "holder": "w1"}, headers=FUSED)
+    assert r.json() == {"ok": True, "suspended": True}
+    r = client.post("/api/launcher/suspend", json={"on": True}, headers=FUSED)  # the recorder, unchanged
+    r = client.post("/api/launcher/suspend", json={"on": False}, headers=FUSED)
+    assert r.json()["suspended"] is True and calls == [True]
+    r = client.post("/api/launcher/suspend", json={"on": False, "holder": "w1"}, headers=FUSED)
+    assert r.json()["suspended"] is False and calls == [True, False]
+    for bad in ({"on": True, "holder": 3}, {"on": True, "holder": ""}):
+        assert client.post("/api/launcher/suspend", json=bad, headers=FUSED).status_code == 400
+
+
+def test_search_recorder_keys_mirror_the_server():
+    """The Settings recorder refuses what a save would (SPEC §57): its key list
+    (search-key.ts `SEARCH_KEY_NAMES`) is exactly `hotkey.KEYCODES`."""
+    import re
+
+    from fused_render import hotkey
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    src = open(os.path.join(root, "frontend", "src", "platform", "lib", "search-key.ts"), encoding="utf-8").read()
+    body = re.search(r"SEARCH_KEY_NAMES: readonly string\[\] = \[(.*?)\];", src, re.S)
+    assert body, "SEARCH_KEY_NAMES not found in search-key.ts"
+    names = re.findall(r'"([^"]+)"', body.group(1))
+    assert len(names) == len(set(names))
+    assert set(names) == set(hotkey.KEYCODES)
+
+
 # ---- bot rows ----------------------------------------------------------------
 
 

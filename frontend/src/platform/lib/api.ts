@@ -2160,9 +2160,12 @@ export function putSearchHotkey(spec: string): Promise<Prefs> {
 
 /** While Preferences records a new shortcut the app unbinds the live launcher
  *  and row shortcuts (`on`), so the keys pressed reach the recorder instead of
- *  opening the panel; `off` binds them back. A no-op where no panel exists. */
-export function postLauncherSuspend(on: boolean): Promise<{ ok: boolean }> {
-  return postJson<{ ok: boolean }>("/api/launcher/suspend", { on });
+ *  opening the panel; `off` binds them back. A no-op where no panel exists.
+ *  `holder` names a hold of its own (an in-app search, SPEC §57): the
+ *  shortcuts come back only when the last hold goes, and a named hold expires
+ *  unless re-asserted (launcher.py `suspend_hold`). */
+export function postLauncherSuspend(on: boolean, holder?: string): Promise<{ ok: boolean }> {
+  return postJson<{ ok: boolean }>("/api/launcher/suspend", holder ? { on, holder } : { on });
 }
 
 /** Show the launcher panel — the Claude rail's Search door, the ⌥Space
