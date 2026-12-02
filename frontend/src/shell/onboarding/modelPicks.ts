@@ -69,13 +69,13 @@ function capabilityLabel(capability: string): string {
     case "text-generation":
       return "Chat and writing";
     case "text-to-image":
-      return "Image generation";
+      return "Images";
     case "automatic-speech-recognition":
       return "Speech to text";
     case "text-to-speech":
       return "Text to speech";
     case "embeddings":
-      return "Search and similarity";
+      return "Smart search";
     case "text-classification":
       return "Decisions";
     case "image-to-text":

@@ -13,7 +13,7 @@
 // into one overall bar with Continue as its primary, and leaving the wizard
 // leaves the fetch running — it is a server-owned job, reported in the
 // download manager like every other one. Skipping costs the user nothing but
-// the wait, later, and the link says so ("Skip, fetch on first use") rather
+// the wait, later, and the link says so ("Later, on first use") rather
 // than implying a penalty.
 //
 // What it offers is ONE model per capability and WHETHER EACH ONE FITS: the
@@ -394,8 +394,12 @@ export function ModelsStep({ picks }: { picks: ModelPicks }) {
 
   return (
     <StepFrame
-      // The browser's word is enough here: only the title rides on it.
-      title={`AI models on this ${isMac ? "Mac" : "machine"}`}
+      // What it is FOR and why here, before the sizes ask for anything: these
+      // serve the apps the user builds, at no cost, with nothing leaving the
+      // machine (owner, 2026-12-02: the old "AI models on this Mac" said
+      // neither).
+      title="Local AI for your apps"
+      lead="Free, private, works offline."
       video="play"
       // Enter presses the screen's primary: Download while there is something
       // to download, Continue once the work is done, and nothing while
@@ -442,12 +446,12 @@ export function ModelsStep({ picks }: { picks: ModelPicks }) {
           <ContinueButton />
         ) : (
           <>
-            {/* Tabular figures: the count changing with a box must not nudge
-                the link beside it. */}
-            <PrimaryButton onClick={start} disabled={pending.length === 0} className="tabular-nums">
-              Download {pending.length}
+            {/* One word: each row already carries its own size, and a count
+                ("Download 1") read as noise (owner, 2026-12-02). */}
+            <PrimaryButton onClick={start} disabled={pending.length === 0}>
+              Download
             </PrimaryButton>
-            <TextLink onClick={wizard.next}>Skip, fetch on first use</TextLink>
+            <TextLink onClick={wizard.next}>Later, on first use</TextLink>
           </>
         )}
       </Actions>
@@ -493,22 +497,35 @@ function ModelRow({
   const fit = !here && model.fit && model.fit.verdict !== "easy" ? fitNote(model.fit) : null;
   const selectable = !busy && !here;
   // The NAME is what the model DOES ("Chat and writing", modelPicks'
-  // capability label): this reader is deciding whether to spend the
-  // download, and a nickname or a parameter count is not an input to that
-  // (owner, 2026-09-04). The nickname rides along as the row's tooltip.
+  // capability label). WHICH model it is sits under it, small: the download
+  // is several GB of something, and naming it is what makes that accountable
+  // (owner, 2026-12-02, reversing 2026-09-04's tooltip-only). The full
+  // catalog label stays the tooltip.
+  const which = model.nickname || model.label;
   return (
-    <div title={model.nickname || model.label}>
+    <div title={model.label}>
       <Row
         role={selectable ? "checkbox" : undefined}
         selected={selectable && checked}
         onClick={selectable ? () => onToggle(!checked) : undefined}
         lead={here ? <Tick label="Downloaded" /> : busy ? <Spinner size="sm" label="Downloading" /> : <Checkbox on={checked} />}
         name={pick.capabilityLabel}
-        sub={fit?.text}
+        sub={
+          <>
+            <span className="font-mono text-[12px]">{which}</span>
+            {fit && <> · {fit.text}</>}
+          </>
+        }
         // The size is the number this step is ASKING FOR — disk space and a
         // wait — so it gets the right edge. Tabular figures so a column of
         // them lines up.
-        end={<span className="shrink-0 text-[13px] tabular-nums">{size}</span>}
+        end={
+          here ? (
+            <span className="shrink-0 text-[13px] text-[var(--ob-ok,#5fd38d)]">On this {isMac ? "Mac" : "machine"}</span>
+          ) : (
+            <span className="shrink-0 text-[13px] tabular-nums">{size}</span>
+          )
+        }
       />
       {failure && (
         <p className="m-0 px-3.5 pb-1 text-[13px] text-[var(--destructive)]" role="alert">
