@@ -196,6 +196,12 @@ _suspend_lock = threading.Lock()
 #: (`AppHelper.callAfter`), never blocks on it nor calls back in here.
 _suspend_apply_lock = threading.Lock()
 _suspend_holders: dict[str, float | None] = {}  # holder -> expiry (monotonic), None = until released
+#: Named holds already let go -> until when a take in that name is refused. A
+#: page going away sends its give-back at once, so a re-assert still on the wire
+#: can arrive after it; taken, it would keep the shortcuts off for a full
+#: `SUSPEND_TTL_S` with nobody left to release it. A holder id names one
+#: opening and is never used again, so refusing it costs nothing.
+_suspend_released: dict[str, float] = {}
 _suspend_timer: threading.Timer | None = None
 
 
@@ -212,6 +218,8 @@ def _apply_suspend(on: bool) -> None:
 def _prune_holders(now: float) -> None:
     for k in [k for k, exp in _suspend_holders.items() if exp is not None and exp <= now]:
         del _suspend_holders[k]
+    for k in [k for k, until in _suspend_released.items() if until <= now]:
+        del _suspend_released[k]
 
 
 def _reschedule_expiry(now: float) -> None:
@@ -232,7 +240,9 @@ def suspend_hold(holder: str | None, on: bool) -> bool:
     one goes, so one window's search closing never re-arms them under another
     window's search or the recorder. ``holder`` None is the Preferences
     recorder's single hold (no expiry); a named hold expires unless re-asserted
-    within `SUSPEND_TTL_S`. Returns whether the shortcuts are suspended now."""
+    within `SUSPEND_TTL_S`, and once let go its name cannot take again (a
+    re-assert that arrives after the give-back). Returns whether the shortcuts
+    are suspended now."""
     key = holder or RECORDER_HOLDER
     with _suspend_apply_lock:
         with _suspend_lock:
@@ -240,9 +250,14 @@ def suspend_hold(holder: str | None, on: bool) -> bool:
             before = bool(_suspend_holders)
             _prune_holders(now)
             if on:
-                _suspend_holders[key] = None if holder is None else now + SUSPEND_TTL_S
+                if holder is None:
+                    _suspend_holders[key] = None
+                elif key not in _suspend_released:  # a take after its own give-back: late, not a hold
+                    _suspend_holders[key] = now + SUSPEND_TTL_S
             else:
                 _suspend_holders.pop(key, None)
+                if holder is not None:
+                    _suspend_released[key] = now + SUSPEND_TTL_S
             after = bool(_suspend_holders)
             _reschedule_expiry(now)
         if after != before:

@@ -257,6 +257,7 @@ def holds(monkeypatch):
     clock = [1000.0]
     monkeypatch.setattr(launcher, "_now", lambda: clock[0])
     monkeypatch.setattr(launcher, "_suspend_holders", {})
+    monkeypatch.setattr(launcher, "_suspend_released", {})
     monkeypatch.setattr(launcher, "_reschedule_expiry", lambda now: None)
     return clock
 
@@ -304,6 +305,27 @@ def test_suspend_hold_expires_unless_reasserted(home, holds):
     holds[0] += 10 * launcher.SUSPEND_TTL_S
     launcher.expire_suspend_holds()
     assert calls == [True, False, True]
+
+
+def test_a_reassert_after_the_give_back_takes_nothing(home, holds):
+    """A page going away sends its give-back at once, so a re-assert still on
+    the wire can land after it: it must not take the hold again (nobody is
+    left to release it). The recorder's unnamed hold may always be retaken."""
+    calls = []
+    launcher.native_hooks["suspend"] = calls.append
+    launcher.suspend_hold("win-a", True)
+    assert launcher.suspend_hold("win-a", False) is False
+    assert launcher.suspend_hold("win-a", True) is False  # the late re-assert
+    assert calls == [True, False]
+    assert launcher.suspend_hold("win-b", True) is True  # another opening is its own name
+    launcher.suspend_hold("win-b", False)
+    launcher.suspend_hold(None, True)
+    launcher.suspend_hold(None, False)
+    assert launcher.suspend_hold(None, True) is True
+    launcher.suspend_hold(None, False)
+    holds[0] += launcher.SUSPEND_TTL_S + 1  # the refusal is forgotten with the hold's own lifetime
+    launcher.expire_suspend_holds()
+    assert "win-a" not in launcher._suspend_released
 
 
 def test_suspend_native_calls_follow_the_hold_order(home, holds):
