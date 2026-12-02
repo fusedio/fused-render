@@ -106,9 +106,10 @@ import { TASKS_CHANGED_EVENT } from "@platform/lib/tasksChanged";
 import { TaskStatusNotifier } from "@shell/useTaskStatusNotify";
 import { TeardownNotifier } from "@shell/teardown-notice";
 import { ModelConflictNotifier } from "@shell/useModelConflictNotify";
-import ShortcutsOverlay from "@platform/ui/ShortcutsOverlay";
-import { isMod } from "@platform/lib/platform";
-import { isOverlayOpen } from "@platform/lib/ui-overlay";
+import ShortcutsOverlay, { SHORTCUTS_OPEN_EVENT } from "@platform/ui/ShortcutsOverlay";
+import { chordMatches, followSearchHotkey, installSearchKey, searchHotkey } from "@platform/lib/search-key";
+import InAppSearch from "@shell/search/InAppSearch";
+import { closeSearch, isSearchOpen, openSearch } from "@shell/search/search-store";
 import { handleSlashKey } from "@platform/lib/chat-focus";
 import { reconcileOsClipboard } from "@apps/explorer/lib/os-clipboard";
 import { BreadcrumbBar, StaticBreadcrumb } from "@apps/explorer/Breadcrumb";
@@ -587,6 +588,14 @@ function ExpertFileView({ fsPath }: { fsPath: string }) {
   );
 }
 
+function isTopWindow(): boolean {
+  try {
+    return window === window.top;
+  } catch {
+    return false;
+  }
+}
+
 export default function App({ config }: { config: Config }) {
   // A WORKSPACE HOST (D1514, shell/workspace): the page column is a strip of
   // tab frames, not this route. Fixed for the document's life (main.tsx marks
@@ -740,35 +749,44 @@ export default function App({ config }: { config: Config }) {
     if (!IS_PREVIEW) void reconcileOsClipboard();
   }, []);
 
-  // Mod+K cheat sheet. Owned by App, not Listing: it documents the whole shell
-  // (breadcrumb, history, view chords), so it has to open from any route — a
-  // preview, panel/tab mode, Preferences, or an unrecognized URL where no
-  // Listing is mounted at all. Listing therefore has NO Mod+K binding of its
-  // own, which also means the chord can't be handled twice.
+  // The keyboard cheat sheet. Owned by App, not Listing: it documents the whole
+  // shell (breadcrumb, history, view chords), so it has to open from any route.
+  // It has no key of its own any more — ⌘K is the in-app search's (SPEC §57;
+  // owner, 2026-12-02: "shortcut cheatsheet will lose its cmd + k and will be
+  // mentioned in settings preferences"): the Settings menu's Help › Keyboard
+  // shortcuts opens it (`openShortcutsSheet`), in this document.
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  // Read inside the once-registered listener so it can't re-open an overlay
-  // that's already up (while open, ShortcutsOverlay's own handler owns Mod+K
-  // and closes it — a stale-closure `false` here would immediately reopen it).
-  const shortcutsOpenRef = useRef(false);
-  shortcutsOpenRef.current = shortcutsOpen;
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.isComposing) return;
-      if (!isMod(e) || e.key.toLowerCase() !== "k") return;
-      if (shortcutsOpenRef.current) return; // the overlay handles its own close
-      // Don't stack the cheat sheet on a dialog, context menu, or preview that
-      // already holds the overlay lock — Esc would then close them in the wrong
-      // order.
-      if (isOverlayOpen()) return;
-      e.preventDefault(); // don't let the browser's Ctrl/Cmd+K take it
-      setShortcutsOpen(true);
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    const onOpen = () => setShortcutsOpen(true);
+    window.addEventListener(SHORTCUTS_OPEN_EVENT, onOpen);
+    return () => window.removeEventListener(SHORTCUTS_OPEN_EVENT, onOpen);
   }, []);
 
+  // THE IN-APP SEARCH IN A PLAIN WINDOW (SPEC §57): the top shell document of a
+  // window that is no workspace host (a host draws its own, WorkspaceHost, and
+  // its frames hand the key to it) — not an embed or a pane inside a page,
+  // which could only cover itself. The stored shortcut (⌘K) toggles it; it
+  // does not open over a modal or an overlay.
+  const searchHere = !wsHost && !NO_SHELL_CHROME && isTopWindow();
+  useEffect(() => {
+    if (!searchHere) return;
+    followSearchHotkey();
+    return installSearchKey((chord, blocked, from) => {
+      // The setup wizard owns the window (its tree draws no search): the key is not ours, nor consumed.
+      if (location.pathname === ONBOARDING_PATH) return false;
+      if (!chordMatches(chord, searchHotkey())) return false;
+      if (isSearchOpen()) {
+        closeSearch();
+        return true;
+      }
+      if (blocked) return false;
+      openSearch(from);
+      return true;
+    });
+  }, [searchHere]);
+
   // Bare "/" focuses the Claude chat — the one on screen, or the side pane a
-  // file/folder view opens for it (lib/chat-focus). Any route, like Mod+K.
+  // file/folder view opens for it (lib/chat-focus). Any route.
   // CAPTURE phase: the explorer's type-to-search listens on the same document
   // and registers first (child effects run first), so it must see this one's
   // `preventDefault` to know the slash was taken (useListingSelection).
@@ -844,6 +862,10 @@ export default function App({ config }: { config: Config }) {
   // the default is its absence, so that page needs no rewrite here.)
 
   const pathname = location.pathname;
+  // The wizard taking the window closes a search left up, so it never surfaces unasked when the wizard ends.
+  useEffect(() => {
+    if (pathname === ONBOARDING_PATH) closeSearch();
+  }, [pathname]);
   // Via the router's predicate, not a second copy of the two spellings: a pane's
   // Listing asks the SAME question of its host document (IS_PANEL_PANE), and one
   // route must not be spelled in two places.
@@ -1381,9 +1403,10 @@ export default function App({ config }: { config: Config }) {
             this branch's own condition might change later. */}
         {!NO_SHELL_CHROME && <UpdateNotifier />}
         {!NO_SHELL_CHROME && <RestartOverlay />}
-        {/* Mod+K is App-wide (the listener above runs here too), so the sheet
-            must be renderable here — or the flag flips with nothing shown and
-            the sheet pops open on whatever page the wizard lets go to. */}
+        {/* The sheet's event is App-wide (the listener above runs here too),
+            so the sheet must be renderable here — or the flag flips with
+            nothing shown and the sheet pops open on whatever page the wizard
+            lets go to. */}
         {shortcutsOpen && (
           <ShortcutsOverlay onClose={() => setShortcutsOpen(false)} />
         )}
@@ -1560,6 +1583,11 @@ export default function App({ config }: { config: Config }) {
       {/* And for "Share with bot…" (the explorer's file menus):
           platform/lib/share-bot's openShareBot store. */}
       <ShareBotHost />
+      {searchHere && (
+        // A pick is this window's navigation: Home the front door, Bots and a
+        // bot their pages (`row.url`).
+        <InAppSearch home={config.home} onPick={(row) => void navigateUrl(row.url || "/")} />
+      )}
       {shortcutsOpen && (
         <ShortcutsOverlay onClose={() => setShortcutsOpen(false)} />
       )}

@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState } from "react";
 import { IS_EMBED, WS_ROLE, installNavSink, viewUrlForFsPath, type WsRole } from "./router";
 import { isMac, isMod } from "./platform";
+import { followSearchHotkey, installSearchKey, SEARCH_REREAD_EVENT, type SearchChord } from "./search-key";
 import { isNewTabModClick, type NewTabClickGesture } from "./new-tab-gesture";
 
 /** WHAT A PAGE IN A TAB TELLS THE HOST'S RAIL (SPEC §56 WS-20): the rail it
@@ -127,6 +128,14 @@ export interface WorkspaceHostApi {
    *  True when it did (false: no host layout is mounted — the setup
    *  wizard owns the window — so ⌘T falls through). */
   newTab?(): boolean;
+  /** THE IN-APP SEARCH'S KEY (SPEC §57), pressed in a frame or the host's own
+   *  chrome: `chord` is the press as plain data, `blocked` whether the asking
+   *  document has a modal or an overlay up. True when it was the search's
+   *  shortcut and the host toggled the window's search (the host matches it
+   *  against the stored one: frames never read it); false to let it through.
+   *  `from`: the element that had the keyboard where the key was pressed (in
+   *  the frame, or a page nested in it) — a close gives it back there. */
+  searchKey?(chord: SearchChord, blocked: boolean, from?: Element | null): boolean;
   /** Every open tab but `from`'s own, in strip order. */
   openTabs?(from: Window): WsOpenTab[];
   /** A new tab's "Switch to tab": tab `id` is shown and the new tab `from`
@@ -214,6 +223,7 @@ export function bootWorkspaceHost(fallback: (url: string) => void): void {
     canRunInTerminal: () => impl?.canRunInTerminal?.() ?? false,
     openTerminal: (req) => impl?.openTerminal?.(req),
     newTab: () => impl?.newTab?.() ?? false,
+    searchKey: (chord, blocked, from) => impl?.searchKey?.(chord, blocked, from) ?? false,
     openTabs: (from) => impl?.openTabs?.(from) ?? [],
     switchToTab: (from, id) => impl?.switchToTab?.(from, id),
     openClaudeHome: () => impl?.openClaudeHome?.(),
@@ -333,6 +343,29 @@ export function installWorkspaceFrameSink(onboardingPath: string): void {
     }
     return false;
   });
+}
+
+/** ⌘K (the stored shortcut) TOGGLES THE WINDOW'S IN-APP SEARCH (SPEC §57) wherever
+ *  the keyboard is in a workspace — the host's chrome or any of its frames,
+ *  each listening for itself as ⌘T does, each handing the press to the host,
+ *  which draws the one search over the whole window. A nested frame inside a
+ *  tab (a template's page, an app's) is no frame of the host and hears
+ *  neither key. Nothing outside a workspace (App installs the plain window's). */
+export function installWorkspaceSearchKey(): void {
+  if (typeof document === "undefined" || (!hostOn && WS_ROLE === null)) return;
+  if (hostOn) followSearchHotkey();
+  // A frame taking the focus is the window coming back through a tab, where the
+  // host's own `focus` never fires: the host re-reads the stored key then.
+  else
+    window.addEventListener("focus", () => {
+      try {
+        const host = window.parent as Window & typeof globalThis;
+        host.dispatchEvent(new host.Event(SEARCH_REREAD_EVENT));
+      } catch {
+        /* host gone */
+      }
+    });
+  installSearchKey((chord, blocked, from) => workspaceHost()?.searchKey?.(chord, blocked, from) === true);
 }
 
 /** ⌘T OPENS THE NEW TAB MENU (WS-44) wherever the keyboard is in a workspace — the

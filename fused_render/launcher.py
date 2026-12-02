@@ -91,6 +91,32 @@ def canonical_hotkey(spec) -> str:
     return hotkey.canonical(str(spec or ""))
 
 
+#: The in-app search's shortcut (SPEC §57; prefs.json ``search_hotkey``): an
+#: in-app key the shell's pages match themselves, on every platform — never a
+#: system hotkey, so nothing here binds it. ``cmd`` is the platform's primary
+#: modifier (Ctrl off a Mac), as the frontend's `isMod` reads it.
+DEFAULT_SEARCH_HOTKEY = "cmd+k"
+
+
+def canonical_search_hotkey(spec) -> str:
+    """``spec`` canonicalised for storing as the in-app search's shortcut;
+    ``hotkey.SpecError`` when malformed or when ⇧ is its only modifier (a
+    capital letter is typing, not a shortcut)."""
+    value = hotkey.canonical(str(spec or ""))
+    if not set(value.split("+")[:-1]) & {"cmd", "ctrl", "alt"}:
+        raise hotkey.SpecError("add ⌘/Ctrl, ⌃ or ⌥ — ⇧ alone is typing")
+    return value
+
+
+def get_search_hotkey() -> str:
+    """The stored in-app search shortcut, canonical; the default when absent or invalid."""
+    raw = _read_prefs().get("search_hotkey")
+    try:
+        return canonical_search_hotkey(raw) if isinstance(raw, str) else DEFAULT_SEARCH_HOTKEY
+    except hotkey.SpecError:
+        return DEFAULT_SEARCH_HOTKEY
+
+
 def canonical_modifiers(spec) -> str:
     """``"cmd+alt"`` → ``"alt+cmd"``; SpecError when empty or not all modifiers."""
     parts = [p.strip().lower() for p in str(spec or "").split("+") if p.strip()]
@@ -147,6 +173,110 @@ def settings() -> dict:
         "bound": bound() if bound is not None else None,
         "pinned_bound": pinned() if pinned is not None else None,
     }
+
+
+# ---- who holds the live shortcuts suspended (POST /api/launcher/suspend) -----------------
+
+#: How long a named hold lasts without being re-asserted. An in-app search
+#: (SPEC §57) holds the launcher's system-wide shortcuts while it is up (else
+#: ⌥1…9 would open the Nth app natively instead of its Nth row) and re-asserts
+#: well inside this; a window that dies without saying so (a crash, no
+#: `pagehide`) lets go when it runs out, so ⌥Space is never dead for good.
+SUSPEND_TTL_S = 45.0
+
+#: The Preferences recorder's hold: it names no holder and keeps today's
+#: behaviour — on until its own off, no expiry.
+RECORDER_HOLDER = "_recorder"
+
+_suspend_lock = threading.Lock()
+#: Held from a transition to its native call, so the native side hears the
+#: on/off calls in the order the holds changed (two requests on two threads
+#: could otherwise hand it a stale False after a newer True). Safe to hold
+#: across the call: app.py's hook only queues onto the main thread
+#: (`AppHelper.callAfter`), never blocks on it nor calls back in here.
+_suspend_apply_lock = threading.Lock()
+_suspend_holders: dict[str, float | None] = {}  # holder -> expiry (monotonic), None = until released
+#: Named holds already let go -> until when a take in that name is refused. A
+#: page going away sends its give-back at once, so a re-assert still on the wire
+#: can arrive after it; taken, it would keep the shortcuts off for a full
+#: `SUSPEND_TTL_S` with nobody left to release it. A holder id names one
+#: opening and is never used again, so refusing it costs nothing.
+_suspend_released: dict[str, float] = {}
+_suspend_timer: threading.Timer | None = None
+
+
+def _now() -> float:
+    return time.monotonic()
+
+
+def _apply_suspend(on: bool) -> None:
+    hook = native_hooks.get("suspend")
+    if hook is not None:
+        hook(on)
+
+
+def _prune_holders(now: float) -> None:
+    for k in [k for k, exp in _suspend_holders.items() if exp is not None and exp <= now]:
+        del _suspend_holders[k]
+    for k in [k for k, until in _suspend_released.items() if until <= now]:
+        del _suspend_released[k]
+
+
+def _reschedule_expiry(now: float) -> None:
+    global _suspend_timer
+    if _suspend_timer is not None:
+        _suspend_timer.cancel()
+        _suspend_timer = None
+    expiries = [exp for exp in _suspend_holders.values() if exp is not None]
+    if expiries:
+        _suspend_timer = threading.Timer(max(0.0, min(expiries) - now) + 0.05, expire_suspend_holds)
+        _suspend_timer.daemon = True
+        _suspend_timer.start()
+
+
+def suspend_hold(holder: str | None, on: bool) -> bool:
+    """Take (``on``) or let go of a hold on the live launcher shortcuts. The
+    shortcuts are unbound while ANY hold stands and bound again when the last
+    one goes, so one window's search closing never re-arms them under another
+    window's search or the recorder. ``holder`` None is the Preferences
+    recorder's single hold (no expiry); a named hold expires unless re-asserted
+    within `SUSPEND_TTL_S`, and once let go its name cannot take again (a
+    re-assert that arrives after the give-back). Returns whether the shortcuts
+    are suspended now."""
+    key = holder or RECORDER_HOLDER
+    with _suspend_apply_lock:
+        with _suspend_lock:
+            now = _now()
+            before = bool(_suspend_holders)
+            _prune_holders(now)
+            if on:
+                if holder is None:
+                    _suspend_holders[key] = None
+                elif key not in _suspend_released:  # a take after its own give-back: late, not a hold
+                    _suspend_holders[key] = now + SUSPEND_TTL_S
+            else:
+                _suspend_holders.pop(key, None)
+                if holder is not None:
+                    _suspend_released[key] = now + SUSPEND_TTL_S
+            after = bool(_suspend_holders)
+            _reschedule_expiry(now)
+        if after != before:
+            _apply_suspend(after)
+    return after
+
+
+def expire_suspend_holds() -> None:
+    """Drop the named holds that ran out; the last one gone binds the
+    shortcuts again (the expiry timer's callback)."""
+    with _suspend_apply_lock:
+        with _suspend_lock:
+            now = _now()
+            before = bool(_suspend_holders)
+            _prune_holders(now)
+            after = bool(_suspend_holders)
+            _reschedule_expiry(now)
+        if before and not after:
+            _apply_suspend(False)
 
 
 def notify_settings_changed(hotkey_spec: str | None) -> None:

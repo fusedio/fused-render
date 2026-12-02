@@ -10,6 +10,7 @@ import { ClaudeMark } from "@platform/ui/ClaudeMark";
 import { CanvasIcon } from "@platform/ui/NodeTypeIcons";
 import { TOURS, startTour } from "@platform/lib/tours";
 import { ONBOARDING_PATH } from "@shell/onboarding/state";
+import { openShortcutsSheet } from "@platform/ui/ShortcutsOverlay";
 
 export const TEMPLATES_ICON = (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -131,6 +132,15 @@ export function settingsMenuEntries(canvasesEnabled: boolean): (PrefsMenuEntry |
       // The first-run wizard, on demand — its own page (shell/onboarding).
       // Reopening touches neither flag until the user finishes or closes it.
       { href: ONBOARDING_PATH, label: "Setup wizard" },
+      // The keyboard cheat sheet (owner, 2026-12-02: it "will lose its cmd + k
+      // and will be mentioned in settings preferences" — ⌘K is the in-app
+      // search's, SPEC §57). Drawn by this document's App, once the menu is
+      // gone, as a tour waits for it.
+      {
+        href: "/preferences#keyboard-shortcuts",
+        label: "Keyboard shortcuts",
+        onPick: () => requestAnimationFrame(() => openShortcutsSheet()),
+      },
       ...TOURS.map((tour) => ({
         href: `/preferences#tour-${tour.id}`,
         label: tour.title,

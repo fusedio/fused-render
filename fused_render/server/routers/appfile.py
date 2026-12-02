@@ -352,6 +352,39 @@ def api_appfile_install(body: dict = Body(...), x_fused: str | None = Header(def
     return {**result, "entry_view": view_url_path(entry), "entry_embed": embed_url_path(entry)}
 
 
+@router.post("/api/appfile/install/copy")
+def api_appfile_install_copy(body: dict = Body(...), x_fused: str | None = Header(default=None)):
+    """Install the ``.fused`` at ``file`` as a NEW app called ``name`` at
+    ``app/<slug(name)>``, beside the copy already installed
+    (``appfile.install_app_file_copy``): its own app id, ``name`` as its
+    title, no install stamp — an independent fork that never receives this
+    file's updates. 409 when the name's folder exists; 400 for a bad name or
+    a GitHub-link file. Answers ``action: "copied"``, ``path``, ``entry`` and
+    the entry's view/embed URLs. X-Fused-guarded: it writes."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    file = str(body.get("file") or "")
+    if not file or not os.path.isabs(file):
+        return _error("file must be an absolute .fused file path")
+    name = body.get("name")
+    err = appfile.copy_name_error(name)
+    if err:
+        return _error(err)
+    if os.path.lexists(appfile.copy_dest(name)):
+        return _error(f"{os.path.basename(appfile.copy_dest(name))!r} already exists in app/; "
+                      "pick another name", status=409)
+    try:
+        result = appfile.install_app_file_copy(file, name)
+    except appfile.AppFileError as exc:
+        return _error(str(exc))
+    from fused_render.server.routers import apps as apps_router
+
+    apps_router._reset_snapshot()
+    entry = result["entry"]
+    return {**result, "entry_view": view_url_path(entry), "entry_embed": embed_url_path(entry)}
+
+
 @router.post("/api/appfile/fetch")
 def api_appfile_fetch(body: dict = Body(...), x_fused: str | None = Header(default=None)):
     """Download the ``.fused`` at the http(s) ``url`` (DL-8), or build one

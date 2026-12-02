@@ -3,7 +3,6 @@
 // close button, an Undo toast and a keyboard map. Its rules live in
 // workspace-lib; this file draws them and runs the two polls the rows need
 // (ports and holds), asked for the visible rows only.
-import { isMod } from "@platform/lib/platform";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   archiveTask,
@@ -877,22 +876,6 @@ export function TaskWorkspace({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open, close, onNewTask, peekOn, togglePin]);
-
-  // Mod+K is App's cheat-sheet chord too, and App's document listener preventDefaults
-  // it before the window handler above could act. This capture listener runs first
-  // and stops the event, so the Workspace search palette is the one owner here.
-  useEffect(() => {
-    const onChord = (e: KeyboardEvent): void => {
-      if (e.isComposing || e.defaultPrevented || !isMod(e) || e.altKey || e.key.toLowerCase() !== "k") return;
-      if (!workspaceOwnsKey(rootRef.current, e.target)) return;
-      if (document.querySelector("[aria-modal='true'], dialog[open]") !== null) return;
-      e.preventDefault();
-      e.stopPropagation();
-      setSearching(true);
-    };
-    window.addEventListener("keydown", onChord, true);
-    return () => window.removeEventListener("keydown", onChord, true);
-  }, []);
 
   useEffect(() => {
     if (!selected) return;

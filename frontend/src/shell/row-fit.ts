@@ -640,9 +640,9 @@ export const TOOLBAR_DROPS = [
   // ---- THE SEARCH GOES next, and before "+ New task" loses its words
   // (Akshil, 2026-09-14 — design.md, Polish batch 4). It is the widest seat on
   // the row by a distance (140px at its floor) and the one whose question the
-  // omnibox (⌘K) also answers, and "+ New task" is the only control here that
+  // palette (`/`) also answers, and "+ New task" is the only control here that
   // STARTS something. A RUNG THAT HIDES, not one that folds (Polish batch 5):
-  // a field pretending to be a button is not a control, ⌘K is a real search.
+  // a field pretending to be a button is not a control, `/` is a real search.
   ".schedule-tv-search",
   // ---- THE COG MOVES INTO AN OVERFLOW `…` (Unit 7). "Edit views" is a thing a
   // reader does once; it keeps a door (the `…` takes its seat and its auto

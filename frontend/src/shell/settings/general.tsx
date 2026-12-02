@@ -1,5 +1,6 @@
 // General: appearance, windows, the launcher's shortcuts, updates.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { holdLauncherShortcuts, launcherHolderId } from "@platform/lib/launcher-hold";
 import {
   getConfig,
   getPrefs,
@@ -9,6 +10,9 @@ import {
   putLauncherHotkey,
   putLauncherRowModifier,
   putNativeWindowsEnabled,
+  putSearchHotkey,
+  onPrefsWrittenElsewhere,
+  prefsSuperseded,
   reopenChromiumWindows,
   type ChromiumEngineStatus,
   type ChromiumWindowsState,
@@ -19,6 +23,14 @@ import { ToggleGroup, ToggleGroupItem } from "@platform/shadcn/ui/toggle-group";
 import { Button } from "@platform/shadcn/ui/button";
 import { Modal } from "@platform/ui/modal/Modal";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
+import { isMac } from "@platform/lib/platform";
+import {
+  DEFAULT_SEARCH_HOTKEY,
+  publishSearchHotkey,
+  searchChordLabel,
+  searchKeyRefusal,
+  specFromEvent,
+} from "@platform/lib/search-key";
 import { labelId, PrefToggleRow, SettingRow, usePrefWrite, type PrefControlProps, SettingSelect } from "./SettingRow";
 
 // Appearance is the one control here that is NOT server-backed: it is
@@ -311,6 +323,102 @@ export function LauncherHotkeyControl({ prefs, onChange }: PrefControlProps) {
           }}
         >
           {recording ? (hint ?? "Press keys…") : launcher.display || launcher.hotkey}
+        </Button>
+      }
+    >
+      {error && <ErrorBanner>{error}</ErrorBanner>}
+    </SettingRow>
+  );
+}
+
+// THE IN-APP SEARCH'S KEY (SPEC §57), modelled on the launcher's recorder
+// above. The recorder listens on the WINDOW in the capture phase — ahead of
+// every document-level shortcut, the search's and ⌘T's included — so the chord
+// being pressed is recorded rather than acted on. In the Mac app the
+// launcher's system-wide shortcuts (⌥Space, ⌥1…9) would never reach the page:
+// they are suspended for the recording, as the launcher's recorder does, under
+// a hold of its own (launcher.py `suspend_hold`: it neither releases a
+// search's hold nor is released by one), re-asserted inside its expiry.
+export function SearchHotkeyControl({ prefs, onChange }: PrefControlProps) {
+  const spec = prefs.search?.hotkey || DEFAULT_SEARCH_HOTKEY;
+  const [recording, setRecording] = useState(false);
+  const [hint, setHint] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const launcherOn = !!prefs.launcher?.available;
+  // This window hears other windows' prefs writes (the revision `prefsSuperseded` compares against). The channel
+  // only: the page already holds the prefs it was given, so no second read is made for it. A write that changed
+  // the search key (another window's, or the one that superseded this window's own PUT) moves this row to it: the
+  // payload is that PUT's whole reply, but only its `search` is taken, onto the prefs the page holds — this row
+  // follows the stored chord, nothing else on the page is touched.
+  const prefsNow = useRef(prefs);
+  prefsNow.current = prefs;
+  useEffect(
+    () =>
+      onPrefsWrittenElsewhere((p) => {
+        const next = p.search?.hotkey;
+        if (!next || next === (prefsNow.current.search?.hotkey || DEFAULT_SEARCH_HOTKEY)) return;
+        onChange({ ...prefsNow.current, search: { hotkey: next } });
+      }),
+    [onChange],
+  );
+
+  useEffect(() => {
+    if (!recording || !launcherOn) return;
+    // Taken, re-asserted and given back one request at a time, in order (platform/lib/launcher-hold).
+    return holdLauncherShortcuts(launcherHolderId("recorder"));
+  }, [recording, launcherOn]);
+
+  useEffect(() => {
+    if (!recording) return;
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.key === "Escape") {
+        setRecording(false);
+        setHint(null);
+        return;
+      }
+      if (MODIFIER_KEYS.has(e.key)) return; // wait for the key itself
+      const next = specFromEvent(e);
+      if (!next) {
+        // The same refusals the server makes on save, said here rather than after it.
+        setHint(searchKeyRefusal(e) === "key" ? "Pick another key…" : isMac ? "Add ⌘ ⌃ or ⌥…" : "Add Ctrl or Alt…");
+        return;
+      }
+      setRecording(false);
+      setHint(null);
+      setPending(true);
+      setError(null);
+      putSearchHotkey(next)
+        .then((p) => {
+          // Answered after another window's newer write was heard: that one stands.
+          if (prefsSuperseded(p)) return;
+          publishSearchHotkey(p.search?.hotkey);
+          onChange(p);
+        })
+        .catch((err) => setError((err as Error).message))
+        .finally(() => setPending(false));
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [recording, onChange]);
+
+  return (
+    <SettingRow
+      id="search-hotkey"
+      control={
+        <Button
+          variant="outline"
+          className={recording ? "settings-keycap settings-keycap-rec" : "settings-keycap"}
+          aria-labelledby={labelId("search-hotkey")}
+          disabled={pending}
+          onClick={() => {
+            setRecording(true);
+            setHint("Press keys…");
+          }}
+        >
+          {recording ? (hint ?? "Press keys…") : searchChordLabel(spec)}
         </Button>
       }
     >

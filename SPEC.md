@@ -13714,13 +13714,14 @@ nothing here exists and nothing changes.
   ArrowRight and keeps its active look and tooltip; a click on it opens
   what is already shown.
 - **WS-31 Search.** In a host the Search row is first, collapsed and
-  expanded, where the launcher exists or the preview is on; outside a host
-  there is none (the Home row's card holds the search). Hover: the Home
+  expanded, on every platform (outside a host it stands under the Home row,
+  which keeps the Home card, and has no card of its own; §57 IS-6). Hover: the Home
   card, the home folder's listing with a file search in its head. Click: the
-  launcher; with none (a browser), the card, held till one press outside. A
-  result, or a folder in the listing, opens in the card, and Back walks it.
-  Its Open loads the view the card is on in the tab by WS-5 (Home with the
-  query while results show); Shift+Open, in a new tab.
+  window's in-app search (§57, D1556), lit while it is up — never the card
+  (it was the click's stand-in where there was no launcher). A result, or a
+  folder in the listing, opens in the card, and Back walks it. Its Open
+  loads the view the card is on in the tab by WS-5 (Home with the query
+  while results show); Shift+Open, in a new tab.
 - **WS-32 Retired** (D1555): Bots was a kept panel view; it is a tab now
   (WS-50), kept as every tab's frame is (WS-3).
 - **WS-33 The panel's chat is open.** While it shows, its task counts as
@@ -13819,11 +13820,11 @@ nothing here exists and nothing changes.
   right end beside the ›, never scrolled away. A click, or ⌘T with the
   keyboard anywhere in the window (the host or any of its frames), opens a
   MENU under the + (owner, 2026-12-01; D1550), not a tab. Top to bottom:
-  Search, the sidebar's Search row, only where the process has the
-  launcher panel: it shows that panel, and the row's right end wears the
-  panel's shortcut as Preferences has it bound (⌥Space). With no launcher
-  (a browser) there is no Search row; the `/new-tab` page is never its
-  stand-in (owner: "the new tab thing is gone"). Then
+  Search, the sidebar's Search row, on every platform: it opens the
+  window's in-app search (§57, D1556), and the row's right end wears its
+  shortcut as Settings › Keyboard has it (⌘K; Ctrl+K off a Mac). The
+  `/new-tab` page is never its stand-in (owner: "the new tab thing is
+  gone"). Then
   Home, Tasks (the strip's own Tasks icon; the Tasks tab, else a new one,
   WS-49), Bots (the strip's Bots icon; the Bots tab, else a new one, WS-50;
   only where the app offers Bots — the server's bots, or the experts), AI
@@ -13857,7 +13858,7 @@ nothing here exists and nothing changes.
   ⌘T opens it with the keyboard on it. When it closes the keyboard goes:
   after a page was picked, to the tab that pick shows (a new tab, the one
   switched to, or the one already on screen); after a pick that takes the
-  keyboard itself (New app, a tour, the launcher), nowhere; closed by the
+  keyboard itself (New app, a tour, the search), nowhere; closed by the
   window losing focus, nowhere (the reader put the keys where they are);
   closed by a press outside it, to the tab on screen (the menu's backdrop
   takes a press on the page, so the page never hears it); with nothing
@@ -14174,3 +14175,81 @@ nothing here exists and nothing changes.
   opens a window as before, and a window opened on a page shows it as its
   tab (WS-8). Launch and relaunch restores are unchanged, and so are the
   Linux app's WebKitGTK windows.
+
+## 57. In-App Search — The Launcher, Inside The Window (D1556)
+
+The native ⌥Space launcher (`frontend/launcher.html`, a macOS NSPanel) is
+drawn inside every app window too — the same view — so search exists where the panel does not
+(Windows, Linux, a browser) and opens over the window the reader is in. The
+native panel, its ⌥Space hotkey and its Settings rows are unchanged: a Mac
+has both.
+
+- **IS-1 One search, the launcher's — the same view.** The native panel's
+  page and the app's modal mount ONE view (`src/launcher/launcher-view`: the
+  field, the list, its rows and heads, the empty state, the foot, the search
+  over `GET /api/launcher?q=` with newest query wins, selection, pointer and
+  keys) and ONE stylesheet (`styles/launcher-view.css`), each host setting
+  its colours (`--lv-*`): the native page from `prefers-color-scheme`, the app
+  from its theme (`--search-*` tokens, the native palette value for value), so
+  the app's copy follows the app's light/dark, not the OS's. 680px wide, the
+  22px field, 48px rows — an app's icon or letter tile, a bot's face, the file
+  / folder / S3 / canvas glyphs, the running dot, the name and its grey path
+  (the home folder as `~`, Windows' included), the "Files" and "S3" heads,
+  Home and Bots at the foot — and the foot's ↑↓ / ↩ hints with the shortcut at
+  its right (the native page's click-to-record button; the app's label). In
+  the app it is a modal over the window's scrim, its top edge 48px from the
+  window's top — on the path bar — centred across; it is never
+  taller than the window less that offset and a 16px gutter, and the list
+  scrolls inside it. The Bots row shows only where the app offers Bots (WS-50's
+  gate). Both hosts: an opening shows the last empty-query list at once (the
+  app reads it in the background once the window has drawn the search) and
+  the fresh reply replaces it; the empty-state copy shows only once a reply
+  has said there is nothing; a row opens only once it was answered for the
+  text in the field (typed ahead of its reply, ↩, a digit or a click do
+  nothing; `+0` is always Home); the field is a combobox over the list.
+- **IS-2 Keys.** ↑/↓ select, a pointer move selects, ↩ or a click opens, Esc
+  clears a query and then closes, `<row modifier>+1…9` opens the Nth row and
+  `+0` Home (the launcher's row modifier, ⌥ by default; Alt off a Mac), Tab
+  stays in the field. A press on the scrim closes it; the shortcut again
+  toggles it closed. While it is up it holds the overlay lock and a modal
+  token (the page's own keys and another surface's Esc stand down), and in
+  the Mac app the launcher's system-wide shortcuts are suspended (as the
+  Preferences recorder suspends them) so ⌥1…9 reach it, then given back.
+- **IS-3 The shortcut.** ⌘K by default (Ctrl+K off a Mac), an in-app key —
+  never a system hotkey. Stored as `search_hotkey` (`GET /api/prefs`
+  `search: {hotkey}`; `PUT` canonicalises it like `launcher_hotkey` and
+  answers 400 for a malformed spec or one whose only modifier is ⇧), `cmd`
+  meaning the platform's primary key. Settings › Keyboard › "Open search"
+  re-records it on every platform. It opens the search with the keyboard
+  anywhere in the window, but not over a modal dialog or an overlay already
+  up; a write in any tab or window reaches every other at once (the prefs
+  channel), and a window re-reads it when it comes back (its own focus, or a
+  tab's frame taking the focus in a host). The cheat sheet's View group lists
+  it ("Search", the key as stored).
+- **IS-4 Where it is drawn.** In a workspace host (§56) the host draws the
+  one search over every tab, as it draws the New app composer — a modal in
+  a tab's frame would cover only the tab. The host and each of its frames
+  listen for the key and hand it to the host (as ⌘T, WS-44); the host takes
+  the keyboard and, closed with nothing picked, gives it back to the frame
+  that had it (else the tab on screen). The + menu up gives way to it, as
+  its own Search row does. A plain window (no host) draws its own, in its
+  top shell document. A same-origin page nested inside a tab, a pane or a
+  plain window, at any depth (an app's `/render` page, a template's page,
+  an embedded explorer pane, a canvas), hears the key too: the shell
+  attaches a bubble-phase listener to each such document on every load and
+  forwards the press only when the page did not take it itself
+  (`defaultPrevented`) — the markdown editor's ⌘K stays "Insert link" with
+  the caret in it, an app's own ⌘K is its own. Closed with nothing picked,
+  the keyboard goes back down the frames to the element that had it. A
+  cross-origin page cannot be heard. ⌘T is not forwarded from nested pages
+  (a gap that predates this).
+- **IS-5 A pick.** In a host, the row's page opens as a NEW TAB by the open
+  rules (WS-5): a page already in a tab is switched to — Home is the Home
+  tab, and the Bots row or a bot the Bots tab (WS-50); the keyboard goes to
+  the tab shown. In a plain window it is that window's navigation (Home the
+  front door, a bot `/bots/<id>`).
+- **IS-6 Doors.** The sidebar's Search row — in a host in Home's place
+  (WS-31), in a plain window under Home, collapsed and expanded, on every
+  platform — the + menu's Search row (WS-44) and the shortcut. ⌘K belongs to the search alone: the keyboard
+  cheat sheet has no key and opens from the Settings menu's Help › Keyboard
+  shortcuts; the Tasks palette keeps `/`.

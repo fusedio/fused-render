@@ -11,6 +11,7 @@ import {
   bootWorkspaceHost,
   installWorkspaceFrameSink,
   installWorkspaceNewTabKey,
+  installWorkspaceSearchKey,
   onNativeWorkspaceOpen,
   onWorkspaceBookmarks,
   openPageWhenReady,
@@ -182,6 +183,9 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
     announceWorkspaceRole(hosting);
     // ⌘T: a new tab, from the host or any of its frames (none outside one).
     installWorkspaceNewTabKey();
+    // ⌘K (Settings › Keyboard): the window's in-app search, the same way
+    // (SPEC §57; a plain window's is App's).
+    installWorkspaceSearchKey();
     // ⌘ / middle click on an in-app link: a tab of the host (§56 WS-51).
     installWorkspaceNewTabClicks();
     // ⌘+ / ⌘− / ⌘0 in a chat, and the saved chat text size — after the layout
