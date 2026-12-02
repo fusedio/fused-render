@@ -12,8 +12,6 @@
     --border: #2e3137; --border-2: #41454d; --text: #e8eaed; --muted: #9aa0a6; --faint: #6b7178;
     --accent: #a3c400; --accent-ink: #15170f; --accent-soft: #a3c40024; --bad: #ff7b72;
     --shadow: 0 4px 16px rgba(0,0,0,.45);
-    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, system-ui, sans-serif;
-    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   }
   :root[data-theme="light"] {
     color-scheme: light;
@@ -22,6 +20,8 @@
     --accent: #5f7300; --accent-ink: #ffffff; --accent-soft: #5f730018; --bad: #c62828;
     --shadow: 0 4px 16px rgba(0,0,0,.12);
   }
+  html { --top: 60px; --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, system-ui, sans-serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; overflow: hidden; font: 13px/1.35 var(--font); color: var(--text);
     background: var(--bg); -webkit-font-smoothing: antialiased; }
@@ -69,7 +69,7 @@
   #limit { width: 84px; height: 26px; border: 0; background: transparent; outline: none; font: 500 11.5px var(--mono); text-align: right; }
   input[type=range] { -webkit-appearance: none; width: 80px; height: 4px; background: var(--panel-3); border-radius: 3px; outline: none; }
   input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%;
-    background: var(--accent); border: 2px solid var(--panel); box-shadow: 0 1px 3px rgba(0,0,0,.3); cursor: pointer; }
+    background: var(--accent); border: 2px solid var(--panel); cursor: pointer; }
   input[type=color] { -webkit-appearance: none; width: 20px; height: 20px; border: 0; padding: 0; background: none; cursor: pointer; flex: none; }
   input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
   input[type=color]::-webkit-color-swatch { border: 1px solid var(--border-2); border-radius: 5px; }
@@ -78,7 +78,7 @@
     background: linear-gradient(90deg, transparent, var(--accent), transparent); transform: translateX(-120%); }
   #loadbar.active::before { opacity: 1; animation: slide 1.1s ease-in-out infinite; }
   @keyframes slide { to { transform: translateX(320%); } }
-  #status { position: absolute; left: 50%; top: var(--top, 60px); transform: translateX(-50%); z-index: 20; display: none;
+  #status { position: absolute; left: 50%; top: var(--top); transform: translateX(-50%); z-index: 20; display: none;
     max-width: min(80%, 640px); padding: 5px 14px; border-radius: 999px; background: var(--panel); border: 1px solid var(--border);
     box-shadow: var(--shadow); color: var(--muted); font-size: 12px; }
   #status.err { color: var(--bad); }
@@ -92,14 +92,14 @@
     font-size: 10.5px; font-weight: 640; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
   .panel-h .icon { width: 22px; height: 22px; border: 0; background: transparent; }
   .panel-b { padding: 4px 0 8px; overflow: auto; }
-  #metaPanel { right: 10px; top: var(--top, 60px); width: 340px; max-height: calc(100% - var(--top, 60px) - 190px); display: none; flex-direction: column; }
+  #metaPanel { right: 10px; top: var(--top); width: 340px; max-height: calc(100% - var(--top) - 190px); display: none; flex-direction: column; }
   #metaPanel h3 { margin: 10px 12px 2px; font-size: 10.5px; font-weight: 640; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
   #tablePanel { left: 10px; right: 260px; bottom: 54px; max-height: 34vh; display: none; flex-direction: column; }
   #tablePanel table { border-collapse: collapse; font: 11.5px var(--mono); }
   #tablePanel th, #tablePanel td { padding: 4px 10px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap;
     max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
   #tablePanel th { position: sticky; top: 0; background: var(--panel-2); color: var(--muted); font: 600 11px var(--font); }
-  #explorer { left: 10px; top: var(--top, 60px); width: 420px; max-height: 65vh; display: none; z-index: 30; flex-direction: column; }
+  #explorer { left: 10px; top: var(--top); width: 420px; max-height: 65vh; display: none; z-index: 30; flex-direction: column; }
   #crumbs { padding: 9px 12px 7px; font-size: 12px; color: var(--muted); }
   #crumbs a { color: var(--text); cursor: pointer; }
   #crumbs a:hover { color: var(--accent); }
@@ -116,14 +116,14 @@
   .kv td:first-child { color: var(--muted); font-family: var(--font); white-space: nowrap; padding-right: 4px; width: 1%; }
   .kv tr.hi td { background: var(--accent-soft); }
   .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px;
-    box-shadow: inset 0 0 0 1px rgba(0,0,0,.15); }
+    box-shadow: inset 0 0 0 1px var(--border-2); }
   .more { padding: 4px 12px 0; color: var(--faint); font-size: 11px; }
   .pop-h { padding: 9px 34px 8px 12px; border-bottom: 1px solid var(--border); }
   .pop-h b { display: block; font-weight: 640; }
   .pop-h small { display: block; margin-top: 1px; color: var(--muted); font: 10.5px var(--mono); }
   .pop-b { padding: 5px 0 7px; }
   .maplibregl-popup-content { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 10px;
-    box-shadow: var(--shadow); padding: 0; font: 12px var(--font); max-height: calc(50vh - var(--top, 60px) / 2 - 24px); overflow: auto; min-width: 200px; }
+    box-shadow: var(--shadow); padding: 0; font: 12px var(--font); max-height: calc(50vh - var(--top) / 2 - 24px); overflow: auto; min-width: 200px; }
   .maplibregl-popup-close-button { top: 7px; right: 7px; width: 22px; height: 22px; border-radius: 6px; color: var(--muted);
     font-size: 17px; line-height: 20px; }
   .maplibregl-popup-close-button:hover { background: var(--panel-2); color: var(--text); }
@@ -133,19 +133,15 @@
   .maplibregl-popup-anchor-top-right .maplibregl-popup-tip { border-bottom-color: var(--panel); }
   .maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: var(--panel); }
   .maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: var(--panel); }
-  #mapTip { position: fixed; z-index: 40; display: none; pointer-events: none; max-width: 300px; min-width: 160px; overflow: hidden;
-    background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); }
-  #mapTip .pop-h { padding-right: 12px; }
-  #mapTip .kv, #mapTip .kv td:first-child { width: auto; }
   .seg { display: flex; gap: 2px; padding: 2px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
     box-shadow: var(--shadow); }
   .seg button { border: 0; background: transparent; color: var(--muted); padding: 5px 10px; font-size: 11.5px; border-radius: 8px; }
   .seg button.on { background: var(--panel-3); color: var(--text); font-weight: 560; }
-  #legend { position: relative; color: var(--text); font-size: 12px; display: none; }
+  #legend { --lg-w: 230px; --lg-hh: 52px; position: relative; color: var(--text); font-size: 12px; display: none; }
   .lg-btn { width: 32px; height: 32px; padding: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer;
     background: var(--panel); border: 1px solid var(--border); box-shadow: var(--shadow); color: var(--muted); }
   .lg-btn:hover, #legend.open .lg-btn { color: var(--accent); }
-  .lg-pop { position: absolute; right: 0; bottom: 40px; width: var(--lg-w, 230px); display: none; overflow: hidden; background: var(--panel);
+  .lg-pop { position: absolute; right: 0; bottom: 40px; width: var(--lg-w); display: none; overflow: hidden; background: var(--panel);
     border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); }
   #legend.open .lg-pop { display: block; }
   .lg-grip { position: absolute; left: 0; top: 0; width: 16px; height: 16px; cursor: nwse-resize; touch-action: none; }
@@ -161,12 +157,12 @@
   .lg-t span { flex: 1; overflow: hidden; text-overflow: ellipsis; }
   .lg-t em { font-style: normal; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--faint); }
   .lg-bar { height: 10px; border-radius: 5px; }
-  .lg-hist { display: block; width: 100%; height: var(--lg-hh, 52px); color: var(--faint); cursor: ew-resize; touch-action: none; }
+  .lg-hist { display: block; width: 100%; height: var(--lg-hh); color: var(--faint); cursor: ew-resize; touch-action: none; }
   .lg-foot { display: flex; align-items: center; gap: 10px; margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--border); }
   .lg-foot b { flex: 1; font: 600 11px var(--mono); }
   .lg-foot button { border: 0; background: none; padding: 0; color: var(--accent); font-size: 11px; font-weight: 620; }
   .lg-ends { display: flex; justify-content: space-between; margin-top: 3px; font: 10.5px var(--mono); color: var(--muted); }
-  .lg-cats { max-height: calc(158px + var(--lg-hh, 52px)); overflow: auto; margin: 0 -4px; }
+  .lg-cats { max-height: calc(158px + var(--lg-hh)); overflow: auto; margin: 0 -4px; }
   .cat { display: flex; align-items: center; gap: 7px; padding: 3px 4px; font-size: 11.5px; }
   .cat .sw { margin: 0; flex: none; }
   .cat span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -177,10 +173,15 @@
   .px small { grid-column: 2; color: var(--muted); font-size: 11px; }
   .px-rest, .px-at { border-top: 1px solid var(--border); }
   .px-at { padding: 6px 12px 8px; color: var(--faint); font: 10.5px var(--mono); }
-  #mapTip .px { padding-right: 14px; }
   #coords { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 5; pointer-events: none;
-    padding: 2px 10px; border-radius: 999px; background: var(--panel); border: 1px solid var(--border); color: var(--muted);
-    font: 11px var(--mono); white-space: nowrap; display: none; }
+    display: none; align-items: center; gap: 7px; max-width: max(240px, calc(100% - 470px)); padding: 3px 11px; border-radius: 999px;
+    background: var(--panel); border: 1px solid var(--border); box-shadow: var(--shadow); color: var(--muted);
+    font: 11px var(--mono); white-space: nowrap; }
+  #coords .sw { margin: 0; flex: none; }
+  #coords b { color: var(--text); font-weight: 600; }
+  #coords em { font: normal 11px var(--font); overflow: hidden; text-overflow: ellipsis; }
+  #coords span { flex: none; }
+  #coords b ~ span::before { content: "·"; margin-right: 7px; color: var(--faint); }
   .maplibregl-ctrl-attrib { font-size: 10px; }
   .maplibregl-ctrl-group { background: var(--panel); border: 1px solid var(--border); box-shadow: var(--shadow) !important; border-radius: 8px; }
   .maplibregl-ctrl-group button + button { border-top-color: var(--border); }
@@ -217,7 +218,6 @@
     <div class="panel-b" id="metaBody"></div></div>
   <div class="card" id="tablePanel"><div class="panel-h">Attributes · first rows <button class="icon" id="tableClose" title="Close">×</button></div>
     <div class="panel-b" id="tableBody"></div></div>
-  <div id="mapTip"></div>
   <div id="coords"></div>
 
 <script>
@@ -225,7 +225,7 @@
 const $ = id => document.getElementById(id);
 const els = ['topbar','path','load','geomBox','geom','colorBox','colorBy','color','cmap','opacity','opacityVal','limitBox','limit',
   'tableBtn','metaBtn','metaPanel','metaBody','metaClose','tablePanel','tableBody','tableClose','fitBtn','convertBtn',
-  'status','mapTip','coords','browse','explorer','crumbs','explorerList','showAll','loadbar']
+  'status','coords','browse','explorer','crumbs','explorerList','showAll','loadbar']
   .reduce((o, k) => (o[k] = $(k), o), {});
 
 const LIMIT = 1000000;
@@ -526,8 +526,7 @@ map.on('idle', () => {
 function clearLayers(){
   for (const {src, layers} of chunks){ layers.forEach(id => map.removeLayer(id)); map.removeSource(src); }
   if (map.getLayer('ras')){ map.removeLayer('ras'); map.removeSource('ras'); }
-  chunks = []; hover = null; loaded = 0; colors = null; valueSeq++;
-  els.mapTip.style.display = 'none';
+  chunks = []; hover = null; loaded = 0; colors = null; valueSeq++; hoverHTML = '';
   attrs.clear();
   if (popup){ popup.remove(); popup = null; }
 }
@@ -580,30 +579,32 @@ function addRaster(){
 }
 const inRaster = ({lng, lat}) => lng >= data.bounds[0] && lng <= data.bounds[2] && lat >= data.bounds[1] && lat <= data.bounds[3];
 const valueAt = ({lng, lat}) => read({op: 'value', at: `${lng},${lat}`});
-function pixelHTML(values, at){
-  if (!values) return '<div class="more px-at">outside the raster</div>';
+function pixel(values){
   const shown = band() === 'rgb' ? [0, 1, 2] : [+band() - 1], cls = rasterClasses(), s = stops(), v = values[shown[0]];
   const unit = j => { const [lo, hi] = shown.length > 1 ? [data.bands[j].lo, data.bands[j].hi] : curRange() || [];
     return lo == null ? 0 : Math.min(1, Math.max(0, (values[j] - lo) / (hi - lo))); };
-  const sw = v == null ? null : shown.length > 1 ? `rgb(${shown.map(j => Math.round(255 * unit(j)))})`
-    : cls ? (cls.find(([c]) => c === String(v)) || [])[1] : s[Math.round(unit(shown[0]) * (s.length - 1))];
-  const rest = values.map((x, j) => [data.bands[j].name, x ?? 'nodata']).filter((_, j) => !shown.includes(j));
-  return `<div class="px"><i${sw ? ` class="sw" style="background:${sw}"` : ''}></i><b>${
-    esc(shown.map(j => values[j] == null ? 'nodata' : show(values[j])).join(', '))}</b><small>${
-    esc(shown.map(j => data.bands[j].name).join(' · '))}</small></div>${
-    rest.length ? `<div class="pop-b px-rest">${kv(rest, 6)}</div>` : ''}${at ? `<div class="px-at">${at}</div>` : ''}`;
+  return {sw: v == null ? null : shown.length > 1 ? `rgb(${shown.map(j => Math.round(255 * unit(j)))})`
+            : cls ? (cls.find(([c]) => c === String(v)) || [])[1] : s[Math.round(unit(shown[0]) * (s.length - 1))],
+          value: shown.map(j => values[j] == null ? 'nodata' : show(values[j])).join(', '),
+          label: shown.map(j => data.bands[j].name).join(' · '),
+          rest: values.map((x, j) => [data.bands[j].name, x ?? 'nodata']).filter((_, j) => !shown.includes(j))};
+}
+function pixelHTML(values, at){
+  if (!values) return '<div class="more px-at">outside the raster</div>';
+  const p = pixel(values);
+  return `<div class="px"><i${p.sw ? ` class="sw" style="background:${p.sw}"` : ''}></i><b>${esc(p.value)}</b><small>${
+    esc(p.label)}</small></div>${p.rest.length ? `<div class="pop-b px-rest">${kv(p.rest, 6)}</div>` : ''}<div class="px-at">${at}</div>`;
 }
 let valueTimer = null, valueSeq = 0;
-function rasterTip(e){
+function rasterHover(e){
   clearTimeout(valueTimer);
   const seq = ++valueSeq;
-  if (popup || !inRaster(e.lngLat)){ els.mapTip.style.display = 'none'; return; }
+  if (!inRaster(e.lngLat)){ hoverHTML = ''; return; }
   valueTimer = setTimeout(() => valueAt(e.lngLat).then(r => {
     if (seq !== valueSeq) return;
-    els.mapTip.style.display = r.values ? 'block' : 'none';
-    if (!r.values) return;
-    els.mapTip.innerHTML = pixelHTML(r.values);
-    placeTip(e.originalEvent);
+    const p = r.values && pixel(r.values);
+    hoverHTML = p ? readout(p.sw, p.value, p.label) : '';
+    showCoords();
   }), 120);
 }
 
@@ -630,53 +631,42 @@ const head = (title, sub) => `<div class="pop-h"><b>${esc(title)}</b>${sub ? `<s
 const featureRows = props => Object.entries(props).map(([k, v]) => [k, v, colors && k === colors.col ? colorOf(v) : null,
   colors && k === colors.col]).sort((a, b) => b[3] - a[3]);
 const featureTitle = id => `Feature ${fmt(id)}`;
-const tipHTML = (id, props) => head(featureTitle(id)) + `<div class="pop-b">${kv(featureRows(props), 6)}</div>`;
-function placeTip(ev){
-  els.mapTip.style.left = Math.min(ev.clientX + 14, window.innerWidth - 310) + 'px';
-  els.mapTip.style.top = Math.min(ev.clientY + 14, window.innerHeight - els.mapTip.offsetHeight - 10) + 'px';
-}
+const readout = (sw, value, label) => `${sw ? `<i class="sw" style="background:${sw}"></i>` : ''}<b>${esc(value)}</b>${
+  label ? `<em>${esc(label)}</em>` : ''}`;
 const featureAt = point => chunks.length ? map.queryRenderedFeatures(point, {layers: layerIds()})[0] : null;
-let tipTimer = null, lastAt = null;
+let lastAt = null, hoverHTML = '';
 const showCoords = () => {
-  els.coords.style.display = lastAt ? 'block' : 'none';
-  if (lastAt) els.coords.textContent = `${lastAt.lat.toFixed(5)}, ${lastAt.lng.toFixed(5)}  z${map.getZoom().toFixed(1)}`;
+  els.coords.style.display = lastAt ? 'flex' : 'none';
+  if (lastAt) els.coords.innerHTML = hoverHTML + `<span>${lastAt.lat.toFixed(5)}, ${lastAt.lng.toFixed(5)}  z${map.getZoom().toFixed(1)}</span>`;
 };
 map.on('zoom', showCoords);
 map.on('mousemove', e => {
-  lastAt = e.lngLat; showCoords();
-  if (raster()) return rasterTip(e);
-  const f = featureAt(e.point);
+  lastAt = e.lngLat;
+  if (raster()) return rasterHover(e), showCoords();
+  const f = featureAt(e.point), v = f && colors ? f.properties[colors.col] : null;
   if (hover && (!f || f.id !== hover.id || f.source !== hover.source)){
     map.setFeatureState(hover, {hover: false});
     hover = null;
   }
   map.getCanvas().style.cursor = f ? 'pointer' : '';
-  if (!f || popup){ clearTimeout(tipTimer); els.mapTip.style.display = 'none'; }
-  if (!f) return;
-  if (!hover){
+  if (f && !hover){
     hover = {source: f.source, id: f.id};
     map.setFeatureState(hover, {hover: true});
-    els.mapTip.innerHTML = tipHTML(f.id, f.properties);
-    clearTimeout(tipTimer);
-    tipTimer = setTimeout(() => readRow(f.id).then(props => {
-      if (hover && hover.id === f.id) els.mapTip.innerHTML = tipHTML(f.id, props);
-    }, () => {}), 100);
   }
-  if (popup) return;
-  els.mapTip.style.display = 'block';
-  placeTip(e.originalEvent);
+  hoverHTML = !f ? '' : colors ? readout(colorOf(v), show(v), `${colors.col} · ${featureTitle(f.id)}`)
+    : readout(P.color(), featureTitle(f.id));
+  showCoords();
 });
 map.getContainer().addEventListener('mouseleave', () => {
-  valueSeq++; lastAt = null; showCoords(); els.mapTip.style.display = 'none';
+  valueSeq++; lastAt = null; hoverHTML = ''; showCoords();
 });
 
 let popup = null;
 map.on('click', e => {
   if (popup){ popup.remove(); popup = null; }
-  clearTimeout(valueTimer); clearTimeout(tipTimer); valueSeq++;
+  clearTimeout(valueTimer); valueSeq++;
   const f = raster() ? inRaster(e.lngLat) : featureAt(e.point);
   if (!f) return;
-  els.mapTip.style.display = 'none';
   const at = `${e.lngLat.lat.toFixed(5)}, ${e.lngLat.lng.toFixed(5)}`;
   const body = html => `<div class="pop-b">${html}</div>`;
   const [top, now, later] = raster() ? ['', body('<div class="more">reading…</div>'), valueAt(e.lngLat).then(r => {
