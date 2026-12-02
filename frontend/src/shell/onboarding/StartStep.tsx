@@ -20,7 +20,7 @@
 // is the only input. The wizard owns the pick: a click on a row stores it (a
 // click then Escape is kept), ↑/↓ only move it (the frame's radio group,
 // `moveRadio`), and Continue confirms whatever is selected.
-import { ContinueButton, KEYS, Radio, Row, Rows, StepFrame } from "./frame";
+import { Actions, ContinueButton, KEYS, Radio, Row, Rows, StepFrame } from "./frame";
 import type { Track } from "./progress";
 
 const CHOICES: { track: Track; name: string; sub: string }[] = [
@@ -48,7 +48,9 @@ export function StartStep({ pick, onPick }: { pick: Track; onPick: (track: Track
           />
         ))}
       </Rows>
-      <ContinueButton />
+      <Actions>
+        <ContinueButton />
+      </Actions>
     </StepFrame>
   );
 }

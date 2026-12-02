@@ -28,9 +28,15 @@
   flex-shrink: 1;
   min-height: 0;
   overflow-y: auto;
-  /* A scroller clips its children's focus rings (2px, outside the row):
-     2px of room inside, given back by the margin, so the rows sit exactly
-     where an unscrolled list puts them (Rows' 14px bleed, plus these 2). */
+}
+
+/* Every list (Rows), scrolling or not: rows bleed 14px left so their text
+   lines up with the title, and the box holds 2px of room around them for a
+   focus ring (2px, outside the row) that a scroller would otherwise clip,
+   given back by the margin. One rule for both kinds, so every list's box and
+   every list's rows sit at the same edges, the rows 20px from their
+   neighbours, on every step. */
+.onboarding .ob-rows {
   padding: 2px;
   margin: -2px calc(-0.875rem - 2px);
 }

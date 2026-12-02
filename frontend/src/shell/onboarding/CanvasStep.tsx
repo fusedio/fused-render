@@ -121,11 +121,11 @@ function Thumb({ name, url }: { name: string; url: string | null }) {
 }
 
 /** A failure or a dead end, said in one plain line. */
-function Line({ alert, children }: { alert?: boolean; children: ReactNode }) {
+function Line({ alert, className, children }: { alert?: boolean; className?: string; children: ReactNode }) {
   return (
     <p
       role={alert ? "alert" : undefined}
-      className={cn("m-0 text-[13.5px]", alert ? "text-[var(--destructive)]" : "text-[var(--ob-muted)]")}
+      className={cn("m-0 text-[13.5px] leading-5", alert ? "text-[var(--destructive)]" : "text-[var(--ob-muted)]", className)}
     >
       {children}
     </p>
@@ -335,6 +335,7 @@ export function CanvasStep() {
   const problem = error || statusError;
 
   let title: ReactNode = "Open your first canvas";
+  let lead: ReactNode = undefined;
   let keys: readonly KeyHint[] = [ESC_FINISH];
   let onEnter: (() => void) | null = null;
   let onEscape: (() => void) | null = onFinish;
@@ -362,13 +363,11 @@ export function CanvasStep() {
   } else if (signedOut) {
     keys = [{ key: "⏎", label: "sign in" }, ESC_FINISH];
     onEnter = onGoSignIn;
+    lead = "Nobody is signed in to Fused on this machine.";
     body = (
-      <>
-        <Line>Nobody is signed in to Fused on this machine.</Line>
-        <Actions>
-          <PrimaryButton onClick={onGoSignIn}>Go to Sign in</PrimaryButton>
-        </Actions>
-      </>
+      <Actions>
+        <PrimaryButton onClick={onGoSignIn}>Go to Sign in</PrimaryButton>
+      </Actions>
     );
   } else if (!env || sorted === null || shown === null) {
     // Still asking who is signed in, or for the list: placeholder rows the
@@ -457,9 +456,17 @@ export function CanvasStep() {
   }
 
   return (
-    <StepFrame title={title} video="canvas" keys={keys} onEnter={onEnter} onEscape={onEscape}>
+    <StepFrame title={title} lead={lead} video="canvas" keys={keys} onEnter={onEnter} onEscape={onEscape}>
       {body}
-      {problem && !opening && <Line alert>{problem}</Line>}
+      {/* Last in the column (under the Actions row where there is one), one
+          line of it always held: a failed Open lands here, and in a short
+          window a line arriving would otherwise shrink the list above and
+          lift Open. */}
+      {!opening && (
+        <Line alert className="min-h-5">
+          {problem}
+        </Line>
+      )}
 
       {creating && env && (
         <NewCanvasDialog

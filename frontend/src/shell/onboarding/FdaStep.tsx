@@ -116,14 +116,14 @@ export function FdaStep({ config }: { config: Config }) {
   return (
     <StepFrame
       title={`Let ${bundleName()} read your files`}
+      // A dev server's grant would land on the terminal that launched it.
+      lead={offered ? undefined : `Available in the installed ${bundleName()} app`}
       video="home"
       // Enter opens the pane, as the button does; nothing while it is off (a
       // dev server), where "Not now" is the way on.
       onEnter={offered ? open : null}
       keys={[...(offered ? [{ key: "⏎", label: "open settings" }] : []), KEYS.go[1]]}
     >
-      {/* A dev server's grant would land on the terminal that launched it. */}
-      {!offered && <p className="m-0 text-[var(--ob-muted)]">Available in the installed {bundleName()} app</p>}
       <Actions>
         {/* The word changes after the first press ("… again"); the width does
             not, so Not now stays where it was. */}

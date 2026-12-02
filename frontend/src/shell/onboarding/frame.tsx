@@ -339,7 +339,9 @@ export function StepFrame({
   children,
 }: {
   title: ReactNode;
-  /** ONE short muted line under the title, at most. */
+  /** ONE short muted line under the title, at most, 12px under it. A step's
+   *  line about itself goes here, never in its own <p> among the children
+   *  (those are 20px apart), so every step's title-to-line gap is the same. */
   lead?: ReactNode;
   /** The right half's clip. Omit for the solo (one centred column) frame. */
   video?: VideoName | null;
@@ -355,9 +357,11 @@ export function StepFrame({
   onEscape?: (() => void) | null;
   /** The controls: rows, glyph lines, then ONE `Actions` row (the primary
    *  and its text links). Stacked with a 20px gap; a button keeps its own
-   *  width. A line that comes and goes within one state (an error, a note,
-   *  "Waiting for …" after a click) goes AFTER the Actions row, so it moves
-   *  nothing the reader is about to press. */
+   *  width. Nothing sits between the content and the Actions row that the
+   *  state does not draw: no held-empty line, no fixed-height list. A line
+   *  that comes and goes within one state (an error, a note, "Waiting for …"
+   *  after a click) goes AFTER the Actions row, so it moves nothing the
+   *  reader is about to press. */
   children?: ReactNode;
 }) {
   const keysRef = useContext(KeysContext);
@@ -488,7 +492,10 @@ export function moveRadio(group: Element, dir: 1 | -1): boolean {
 
 /** A stack of `Row`s. With `role="radiogroup"`, ↑/↓ move the pick
  *  (`moveRadio`), which is what `KEYS.pick` promises. Bleeds 14px left so a
- *  row's text lines up with the title. */
+ *  row's text lines up with the title (`.ob-rows`, the same box whether it
+ *  scrolls or not). As tall as its rows (a `scroll` list also shrinks to
+ *  its room, or to a step's own cap), so a short list leaves no blank above
+ *  the Actions row. */
 export function Rows({
   role,
   label,
@@ -510,7 +517,7 @@ export function Rows({
     if (moveRadio(e.currentTarget, e.key === "ArrowDown" ? 1 : -1)) e.preventDefault();
   };
   return (
-    <div role={role} aria-label={label} onKeyDown={onKeyDown} className={cn("-mx-3.5 flex flex-col gap-1", scroll && "ob-scroll", className)}>
+    <div role={role} aria-label={label} onKeyDown={onKeyDown} className={cn("ob-rows flex flex-col gap-1", scroll && "ob-scroll", className)}>
       {children}
     </div>
   );

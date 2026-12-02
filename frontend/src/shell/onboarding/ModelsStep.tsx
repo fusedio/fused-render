@@ -418,11 +418,11 @@ export function ModelsStep({ picks }: { picks: ModelPicks }) {
     >
       {picks === null ? (
         // The catalog still answering: rows of the real rows' height (a
-        // checkbox lead, one line), so the list and the Actions row under it
-        // do not move when it lands.
+        // checkbox lead, a name and the model's line under it), so the list
+        // and the Actions row under it do not move when it lands.
         <Rows>
           {Array.from({ length: SKELETON_ROWS }, (_, i) => (
-            <RowSkeleton key={i} lead={<Checkbox on={false} />} />
+            <RowSkeleton key={i} sub lead={<Checkbox on={false} />} />
           ))}
         </Rows>
       ) : (

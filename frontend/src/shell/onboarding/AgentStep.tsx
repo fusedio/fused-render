@@ -9,9 +9,9 @@
 // Sign in, Fix). One line each. Only the TITLE says how many are ready
 // ("<Agent> is ready" / "Pick your default agent" / "Add a coding agent"; on
 // a first run, where this is the wizard's first screen, "Welcome. …").
-// Under the list ONE line, only when it says what the rows do not: what the
-// picked agent's button will run or do, an error, or why a locked switch
-// will not move. Then the button and "Check again".
+// Under the list the button and "Check again"; under them ONE line, only
+// when it says what the rows do not: what the picked agent's button will run
+// or do, an error, or why a locked switch will not move.
 //
 // PICKING A READY AGENT THAT IS SWITCHED OFF SWITCHES IT ON, there and then
 // (owner, 2026-12-01: a default that is off makes no sense) — on a click or
@@ -44,7 +44,7 @@
 // default-to-be, which is the PICKED row once it is ready, so picking
 // another ready agent unlocks the old default; switching that one off then
 // saves the pick as the default first (on, then default, then the old one
-// off). A locked switch still answers a click: the line under the list
+// off). A locked switch still answers a click: the line under the buttons
 // says why. Continue and the switches are the ONLY places the step writes
 // a switch or the default. "Not now" moves on and
 // writes nothing at all (no switch, no default, no stage): a Workbench
@@ -1034,21 +1034,15 @@ export function AgentStep() {
           </div>
         )}
         {restGroup.map(rowFor)}
-        {/* THE LIST'S HEIGHT IS FIXED from the first paint: six rows plus
-            both labels' room (24 + 8 + 24 px). A label not drawn (before the
-            opening, or an empty group) leaves its room here, at the end, so
-            nothing below moves when the answers land or the rows regroup. */}
-        {labelRoom < LABELS_PX && <div aria-hidden style={{ height: LABELS_PX - labelRoom }} />}
+        {/* BEFORE THE OPENING the list is as tall as six rows and both
+            labels' room (24 + 8 + 24 px), the room not yet drawn held here,
+            so an opening in two groups moves nothing below. From the opening
+            on it is as tall as what it draws: a single group would otherwise
+            leave a blank above Continue that no other step has, so it costs
+            one shift at the opening instead (and a regroup that changes the
+            number of groups moves Continue by a label's room). */}
+        {!arrival && <div aria-hidden style={{ height: LABELS_PX - labelRoom }} />}
       </Rows>
-      {/* The picked row's one line, only when it says what the rows do not;
-          its one line of height is always held, so the buttons never move. */}
-      <p
-        role={error ? "alert" : "status"}
-        title={lineTitle}
-        className="m-0 h-5 truncate text-[13.5px] leading-5 text-[var(--ob-muted)]"
-      >
-        {lineBody}
-      </p>
       <Actions>
         <PrimaryButton onClick={() => start(move)} disabled={primaryDisabled}>
           {move.label}
@@ -1068,6 +1062,18 @@ export function AgentStep() {
           <TextLink onClick={() => s.act(move.issue, { plaintext: true })}>Keep the sign-in in a file instead</TextLink>
         )}
       </Actions>
+      {/* The picked row's one line, only when it says what the rows do not.
+          Under the Actions row, so it moves nothing the reader is about to
+          press; its one line of height is always held, so in a short window
+          its arrival does not shrink the list above (and lift the buttons)
+          either. */}
+      <p
+        role={error ? "alert" : "status"}
+        title={lineTitle}
+        className="m-0 h-5 truncate text-[13.5px] leading-5 text-[var(--ob-muted)]"
+      >
+        {lineBody}
+      </p>
     </StepFrame>
   );
 }
