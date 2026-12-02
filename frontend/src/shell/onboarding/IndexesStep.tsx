@@ -51,7 +51,7 @@ import {
 } from "./frame";
 import { reportStage } from "./progress";
 
-const TITLE = "Bring your remote data index to this computer";
+const TITLE = "Bring your data index here";
 const LEAD = "Browse and search your remote data in under a second. Your agents find things just as fast.";
 const NONE = "No S3 buckets are indexed for your account yet.";
 const FAILED = "Could not load your S3 buckets.";
