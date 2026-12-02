@@ -957,12 +957,14 @@ export default function Canvases() {
             ) : (
               <Workflow className="canvases-signin-icon" aria-hidden />
             )}
-            {loggingIn && (
+            <h2 className="canvases-signin-title">
+              {loggingIn ? "Waiting for browser sign-in…" : "Sign in to see your canvases"}
+            </h2>
+            {loggingIn && status.login_url && (
               <p className="canvases-signin-text">
-                Waiting for browser sign-in…
-                {status.login_url && (
+                {(
                   <>
-                    {" "}No window?{" "}
+                    No window?{" "}
                     <a href={status.login_url} target="_blank" rel="noreferrer">
                       Open the sign-in page
                     </a>
