@@ -97,18 +97,15 @@ const HomeSketch = memo(function HomeSketch({ layout }: { layout: HomeLayout }) 
  *  the selected one shown. A new selection CROSSFADES (`.ob-home-layer`,
  *  350ms like the clips; off under reduced motion), and the layers share a
  *  top edge, so the search bar every layout starts with holds still. The
- *  stack is as tall as its tallest layout, so changing the pick never moves
- *  the box. */
+ *  box is the clips' own window (`.ob-window`): same size, same place. */
 export function HomePreview({ layers, shown }: { layers: readonly { key: string; layout: HomeLayout }[]; shown: string }) {
   return (
-    <div className="flex min-w-0 flex-1 justify-center pr-10">
-      <div className="ob-home-stage w-[min(520px,100%)]">
-        {layers.map((l) => (
-          <div key={l.key} className="ob-home-layer" data-shown={l.key === shown || undefined}>
-            <HomeSketch layout={l.layout} />
-          </div>
-        ))}
-      </div>
+    <div className="ob-window ob-home-stage">
+      {layers.map((l) => (
+        <div key={l.key} className="ob-home-layer" data-shown={l.key === shown || undefined}>
+          <HomeSketch layout={l.layout} />
+        </div>
+      ))}
     </div>
   );
 }

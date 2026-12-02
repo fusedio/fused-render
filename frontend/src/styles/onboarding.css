@@ -103,21 +103,19 @@
 }
 
 /* ---- The Home step's preview (HomeSketch.tsx) -----------------------------
-   Every row's layout is a layer in one grid cell, top edges together, the
-   selected one shown; the cell is as tall as the tallest, so a new pick
-   crossfades without moving the box. It fades in when the panel switches
-   to it from a clip. Sizes are `cqw` of the miniature Home, so it scales
-   with the panel as one picture. Unit rows are ~0.4 of a unit column, the
-   real Home's proportion. */
+   Drawn in the clips' own window (`.ob-window`: same box, same place). Every
+   row's layout is a layer over it, top edges together, the selected one
+   shown, so a new pick crossfades without moving anything. It fades in when
+   the panel switches to it from a clip. Sizes are in `--u` (`.ob-home-grid`),
+   so it scales with the window as one picture. Unit rows are ~0.4 of a unit
+   column, the real Home's proportion. */
 .onboarding .ob-home-stage {
-  display: grid;
   animation: ob-fade 350ms ease-out backwards;
 }
 
 .onboarding .ob-home-layer {
-  grid-area: 1 / 1;
-  align-self: start;
-  min-width: 0;
+  position: absolute;
+  inset: 0;
   opacity: 0;
   transition: opacity 350ms ease;
 }
@@ -126,28 +124,31 @@
   opacity: 1;
 }
 
+/* The drawing sits in the part of the window that is on screen: the window
+   is 112% of its half, so the right 12/112 of it is past the edge. `--u` is
+   one hundredth of the drawing's width: the visible width, or less when the
+   tallest layout (78.8 units) would not fit the window's height. */
 .onboarding .ob-home {
-  container-type: inline-size;
-  padding: 4.5%;
-  border-radius: 16px;
-  background: var(--ob-window);
-  box-shadow:
-    0 24px 70px rgba(var(--ob-shadow-rgb), 0.6),
-    0 0 0 1px var(--ob-window-line);
+  position: absolute;
+  inset: 0;
+  padding: 3.5% 14.2% 3.5% 3.5%;
+  container-type: size;
 }
 
 .onboarding .ob-home-grid {
+  --u: min(1cqw, calc(100cqh / 78.8));
   display: grid;
+  width: calc(100 * var(--u));
   grid-template-columns: repeat(8, minmax(0, 1fr));
-  grid-auto-rows: 4.4cqw;
-  gap: 1.8cqw;
+  grid-auto-rows: calc(4.4 * var(--u));
+  gap: calc(1.8 * var(--u));
 }
 
 /* A saved Home taller than the tallest preset (HomeSketch MAX_ROWS: 13 rows
-   of 4.4cqw, 12 gaps of 1.8cqw) stops there and fades out. The mask reads
+   of 4.4u, 12 gaps of 1.8u) stops there and fades out. The mask reads
    alpha only, so any opaque colour will do. */
 .onboarding .ob-home-grid[data-clipped] {
-  max-height: 78.8cqw;
+  max-height: calc(78.8 * var(--u));
   overflow: hidden;
   mask-image: linear-gradient(to bottom, var(--ob-fg) 75%, transparent);
 }
@@ -155,18 +156,18 @@
 .onboarding .ob-home-tile {
   display: flex;
   flex-direction: column;
-  gap: 1.3cqw;
+  gap: calc(1.3 * var(--u));
   min-width: 0;
   overflow: hidden;
-  padding: 1.6cqw 2cqw;
-  border-radius: 1.6cqw;
+  padding: calc(1.6 * var(--u)) calc(2 * var(--u));
+  border-radius: calc(1.6 * var(--u));
   background: var(--ob-tile);
   box-shadow: inset 0 0 0 1px var(--ob-line);
 }
 
 .onboarding .ob-home-tile > b {
   overflow: hidden;
-  font-size: 2.3cqw;
+  font-size: calc(2.3 * var(--u));
   font-weight: 500;
   line-height: 1.25;
   color: var(--ob-muted);
@@ -177,7 +178,7 @@
 .onboarding .ob-home-tile[data-src="search"] {
   flex-direction: row;
   align-items: center;
-  padding: 0 2.6cqw;
+  padding: 0 calc(2.6 * var(--u));
   border-radius: 99px;
 }
 
@@ -190,21 +191,21 @@
 .onboarding .ob-home-tile[data-src="build"] {
   align-items: center;
   justify-content: center;
-  gap: 2cqw;
+  gap: calc(2 * var(--u));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, var(--ob-line));
 }
 
 .onboarding .ob-home-tile[data-src="build"] > b {
-  font-size: 2.9cqw;
+  font-size: calc(2.9 * var(--u));
   color: var(--ob-fg);
 }
 
 .onboarding .ob-home-send {
   position: relative;
   flex: none;
-  width: min(72%, 62cqw);
-  height: 6.4cqw;
-  border-radius: 1.4cqw;
+  width: min(72%, calc(62 * var(--u)));
+  height: calc(6.4 * var(--u));
+  border-radius: calc(1.4 * var(--u));
   background: var(--ob-window);
   box-shadow: inset 0 0 0 1px var(--ob-line);
 }
@@ -213,9 +214,9 @@
   content: "";
   position: absolute;
   top: 50%;
-  right: 1.2cqw;
-  width: 3.6cqw;
-  height: 3.6cqw;
+  right: calc(1.2 * var(--u));
+  width: calc(3.6 * var(--u));
+  height: calc(3.6 * var(--u));
   border-radius: 50%;
   background: var(--accent);
   transform: translateY(-50%);
@@ -223,7 +224,7 @@
 
 .onboarding .ob-home-bar {
   flex: none;
-  height: 1.4cqw;
+  height: calc(1.4 * var(--u));
   border-radius: 99px;
   background: var(--ob-line);
 }
@@ -231,36 +232,36 @@
 .onboarding .ob-home-icons {
   display: flex;
   flex-wrap: wrap;
-  gap: 1.6cqw;
+  gap: calc(1.6 * var(--u));
   min-height: 0;
   overflow: hidden;
 }
 
 .onboarding .ob-home-icons > i {
-  width: 5.2cqw;
-  height: 5.2cqw;
-  border-radius: 1.4cqw;
+  width: calc(5.2 * var(--u));
+  height: calc(5.2 * var(--u));
+  border-radius: calc(1.4 * var(--u));
   background: var(--ob-line);
 }
 
 .onboarding .ob-home-cols {
   display: flex;
   flex: 1;
-  gap: 1.4cqw;
+  gap: calc(1.4 * var(--u));
   min-height: 0;
 }
 
 .onboarding .ob-home-cols > i {
   flex: 1;
-  border-radius: 1cqw;
+  border-radius: calc(1 * var(--u));
   background: color-mix(in srgb, var(--ob-line) 60%, transparent);
 }
 
 .onboarding .ob-home-num {
   flex: none;
-  width: 6cqw;
-  height: 4.4cqw;
-  border-radius: 0.8cqw;
+  width: calc(6 * var(--u));
+  height: calc(4.4 * var(--u));
+  border-radius: calc(0.8 * var(--u));
   background: var(--ob-line);
 }
 
