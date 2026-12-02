@@ -242,8 +242,6 @@ export function capList<T>(items: readonly T[], max: number): { shown: T[]; more
   return { shown: items.slice(0, max), more: Math.max(0, items.length - max) };
 }
 
-export const MAX_PRS = 3;
-
 /** `refs` with the open pull requests first, then drafts, then those whose state
  *  is not known yet, then closed and merged; each band keeps its own order. */
 export function orderPrs<T extends PrRef>(
