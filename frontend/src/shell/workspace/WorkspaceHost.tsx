@@ -108,6 +108,7 @@ import {
   readFrameLoc,
   annotatePageOf,
   findTabByPageKey,
+  findTabByPlace,
   tabNoteCounts,
   markedFrameIn,
   shownTabFrame,
@@ -394,7 +395,9 @@ export default function WorkspaceHost({
         const url = readFrameLoc(f) ?? t.url;
         const pub = liveInfo(R.places.get(st.active), f);
         const place = (pub?.place as RailPlace | undefined) ?? t.place ?? placeOfUrl(url);
-        return annotatePageOf(url, labelOf(t), place, pub?.fileModes ?? null);
+        // …and WHICH TAB, so the switch question can tell a tab switch from
+        // a view switch inside one tab (WS-51).
+        return { ...annotatePageOf(url, labelOf(t), place, pub?.fileModes ?? null), tab: st.active };
       },
     };
   }
@@ -424,8 +427,15 @@ export default function WorkspaceHost({
    *  Switching is one history step, as a tab click is. */
   const showPage = (p: { key: string; url: string | null }) => {
     const id = findTabByPageKey(tabPages(), p.key, st.active);
-    if (id) activate(id, "push");
-    else if (p.url) open(p.url, { newTab: true });
+    if (id) return void activate(id, "push");
+    // The same file in another view: that tab, moved to the note's view (the
+    // open rules switch a tab's mode in place) — never the file a second time.
+    const same = findTabByPlace(tabPages(), p.key, st.active);
+    if (same && p.url) {
+      if (same !== st.active) activate(same, "push");
+      return void open(p.url);
+    }
+    if (p.url) open(p.url, { newTab: true });
   };
 
   // ---- the URL mirror ------------------------------------------------------

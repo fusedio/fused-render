@@ -74,6 +74,11 @@ export interface PageShots {
    *  the picture of any page that has no unsent note left. */
   touch(): void;
   get(page: string): PageShot | null;
+  /** A SEND IS USING THIS PAGE'S PICTURE (it encodes after an await): until
+   *  `done`, a newer picture of the page, a prune or `dispose` only drops the
+   *  reference — the bitmap is freed once the last lease is let go (review,
+   *  PR #2616: a capture landing mid-encode zeroed the canvas being encoded). */
+  lease(page: string): { shot: PageShot; done(): void } | null;
   /** Resolves once nothing is scheduled or running. */
   settled(): Promise<void>;
   dispose(): void;
@@ -102,6 +107,15 @@ export function createPageShots(deps: PageShotsDeps): PageShots {
   let again = false;
   let disposed = false;
   let idle: (() => void)[] = [];
+  /** Sends using a picture, by picture; and pictures let go while leased. */
+  const leases = new Map<PageShot, number>();
+  const retired = new Set<PageShot>();
+  /** Let a kept picture go: freed now, or when its last lease ends. */
+  const drop = (shot: PageShot | undefined) => {
+    if (!shot) return;
+    if ((leases.get(shot) ?? 0) > 0) retired.add(shot);
+    else release(shot);
+  };
 
   const notesOf = (page: string) => deps.pending().filter((n) => noteOnPage(n, page, true));
 
@@ -110,7 +124,7 @@ export function createPageShots(deps: PageShotsDeps): PageShots {
     for (const n of (deps.held ?? deps.pending)()) if (n.page !== undefined) live.add(n.page);
     for (const [page, shot] of shots) {
       if (live.has(page)) continue;
-      release(shot);
+      drop(shot);
       shots.delete(page);
     }
   }
@@ -161,7 +175,7 @@ export function createPageShots(deps: PageShotsDeps): PageShots {
         // THE PICTURE IS OF `page` ONLY IF IT WAS STILL THE ONE ON SCREEN: a
         // capture that straddled a tab switch photographed something else.
         if (taken && deps.page() === page) {
-          release(shots.get(page));
+          drop(shots.get(page));
           shots.set(page, { ...taken, page, letters, at: now() });
         } else if (taken) {
           release({ ...taken, page, letters, at: 0 });
@@ -183,6 +197,26 @@ export function createPageShots(deps: PageShotsDeps): PageShots {
       if (page !== null && notesOf(page).some((n) => n.page !== undefined)) schedule();
     },
     get: (page) => shots.get(page) ?? null,
+    lease(page) {
+      const shot = shots.get(page);
+      if (!shot) return null;
+      leases.set(shot, (leases.get(shot) ?? 0) + 1);
+      let spent = false;
+      return {
+        shot,
+        done() {
+          if (spent) return;
+          spent = true;
+          const n = (leases.get(shot) ?? 1) - 1;
+          if (n > 0) {
+            leases.set(shot, n);
+            return;
+          }
+          leases.delete(shot);
+          if (retired.delete(shot)) release(shot);
+        },
+      };
+    },
     settled() {
       if (timer === null && !running) return Promise.resolve();
       return new Promise<void>((res) => idle.push(res));
@@ -191,7 +225,7 @@ export function createPageShots(deps: PageShotsDeps): PageShots {
       disposed = true;
       if (timer !== null) clearTimer(timer);
       timer = null;
-      for (const shot of shots.values()) release(shot);
+      for (const shot of shots.values()) drop(shot);
       shots.clear();
       const waiting = idle;
       idle = [];

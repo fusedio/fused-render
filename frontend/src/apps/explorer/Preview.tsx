@@ -2728,9 +2728,16 @@ function TemplatePreview({
                      mounts in a tab (WS-25), `annotateTargetFrame` is read only
                      by the sidebar and the node-shot responder, both gated on
                      `splitCapable`, and the revision mark below keeps its own
-                     condition. */
+                     condition. In a tab the mark also waits out a view
+                     switch (`m === activeMode`): the chat names the page by
+                     the tab's url, whose `_mode` is the NEW view from the
+                     click on, while the held swap still shows the OLD view's
+                     frame — a note made in that window took the new view's
+                     identity with the old view's anchor (review, PR #2616).
+                     The panel's tools stay drawn, disabled, until the new
+                     frame is shown. */
                   data-fused-annotate-target={
-                    (splitCapable || (tabAnnotatable && m !== "git")) && m === shown ? "" : undefined
+                    (splitCapable || (tabAnnotatable && m !== "git" && m === activeMode)) && m === shown ? "" : undefined
                   }
                   /* The REVISION capability, and a second mark rather than a
                      second reading of the one above: they are stamped under the

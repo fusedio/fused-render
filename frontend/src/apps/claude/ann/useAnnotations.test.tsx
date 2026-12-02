@@ -1317,3 +1317,21 @@ test("foreign posture: a note keeps its page's kind, its file's view and a canva
   expect([b.pageKind, b.pageMode, b.pageNode]).toEqual(["canvas", undefined, "load_orders"]);
   act(() => w.r.unmount());
 });
+
+test("foreign posture: a card opened on one page saves its note to THAT page, whatever is on screen at Enter", () => {
+  // A chip of another page is exempt from the card's outside-click close, so
+  // pressing one with a card open put page B on screen under a card whose
+  // anchor is page A's — and the note was stamped B (review, PR #2616).
+  let page: AnnPage = { key: "/a", label: "a.html", path: "/w/a.html", kind: "file", tab: "t1" };
+  const w = mount(() => page);
+  arm();
+  clickApp(w);
+  page = { key: "/b", label: "b.html", path: "/w/b.html", kind: "file", tab: "t2" };
+  w.ta.value = "make this blue";
+  act(() => api!.popHandlers.commit(w.ta.value));
+  const note = api!.annotations[0]!;
+  expect([note.page, note.pageLabel, note.pagePath, note.anchorId]).toEqual(["/a", "a.html", "/w/a.html", "send"]);
+  // The host's tab id is never stamped on a note.
+  expect("tab" in note).toBe(false);
+  act(() => w.r.unmount());
+});

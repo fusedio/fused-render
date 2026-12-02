@@ -219,7 +219,7 @@ type TabDef = {
 // The Overview's frame — the app itself, or the reason it cannot be shown.
 // Out of TAB_DEFS so the Overview's render can stack the contribution card
 // above it (see that entry's comment for the `snapshotFrameSrc` story).
-function renderOverviewFrame({ slug, dir, entry, snapshot }: TabCtx): ReactNode {
+function renderOverviewFrame({ slug, dir, entry, snapshot, active }: TabCtx): ReactNode {
   if (snapshot.pending) {
     // `error` (finding 1, second round): a transient resolve failure
     // stays `pending` forever — nothing re-runs the resolve on its own —
@@ -256,7 +256,11 @@ function renderOverviewFrame({ slug, dir, entry, snapshot }: TabCtx): ReactNode 
         // marks (SPEC §56 WS-51): the host reads this mark down through the
         // tab. Off a tab the page's own Claude pane finds this frame by its
         // class (`annotateTarget` below), so nothing changes there.
-        data-fused-annotate-target={WS_ROLE === "tab" ? "" : undefined}
+        // ONLY WHILE THE OVERVIEW IS THE SECTION SHOWN: the panel stays
+        // mounted behind Tasks, Files and API (`keepMounted`), and a mark on
+        // a hidden frame aimed the chat at pixels nobody could see (review,
+        // PR #2616).
+        data-fused-annotate-target={WS_ROLE === "tab" && active ? "" : undefined}
       />
     </div>
   ) : entryPath ? (

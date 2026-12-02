@@ -48,7 +48,7 @@ import {
   type OverviewResult,
 } from "./overview";
 import { createPageShots, staleLettersNote, type PageShots } from "./page-shots";
-import { createAnnStore, hasSendable, isSendableNow, type AnnStore } from "./store";
+import { createAnnStore, hasSendable, isSendableNow, pageStamp, type AnnStore } from "./store";
 import { createAnnTarget, type AnnTarget } from "./target";
 import { wireTarget } from "./wire-target";
 import { noteOnPage, splitByPage } from "./pages";
@@ -337,7 +337,9 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
   const splitPins = useRef<{ pins: HTMLElement; hl: HTMLElement; stage: HTMLElement } | null>(null);
   const splitBar = useRef<HTMLElement | null>(null);
   const popRef = useRef<HTMLElement | null>(null);
-  const draft = useRef<AnnAnchor | null>(null);
+  /** The open card's new note: its anchor and, with pages, the page it was
+   *  opened on (`pageStamp`) — never the page on screen when it is saved. */
+  const draft = useRef<(AnnAnchor & Partial<Annotation>) | null>(null);
   const editing = useRef<string | null>(null);
   const liveOpts = useRef(opts);
   liveOpts.current = opts;
@@ -569,11 +571,15 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
     (x: number, y: number, anchor: AnnAnchor) => {
       const o = placeOpts();
       if (!o) return;
-      draft.current = anchor;
+      // THE DRAFT KNOWS ITS PAGE FROM THE START (review, PR #2616): a chip of
+      // another page pressed with this card open puts THAT page on screen,
+      // and stamping at save time gave the note page B's identity with page
+      // A's anchor.
+      draft.current = pageOpt.current ? { ...anchor, ...pageStamp(pageNow()) } : anchor;
       editing.current = null;
       openPop(anchor, x, y, o);
     },
-    [placeOpts],
+    [placeOpts, pageNow],
   );
 
   const openEditorAt = useCallback(
@@ -1260,6 +1266,42 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
       // pages whose notes are newest, up to `ANN_PAGE_PICTURES_MAX`.
       sendHold.current += 1;
       try {
+        // THE PAGE ON SCREEN IS PHOTOGRAPHED FIRST, before anything is awaited
+        // (review, PR #2616). Its frame, document and layout are read in the
+        // same tick as the page key above, so a tab switch during the other
+        // pages' encodes cannot put another page's pixels under this page's
+        // name — and the bar's margin is held (`shotHold`) from here, so a ✓
+        // Done that disarms meanwhile cannot move the pane before its picture.
+        let overview: OverviewResult | null = null;
+        if (here.length) {
+          const t = targetRef.current;
+          const frame = t?.frame() ?? null;
+          const doc = t?.doc() ?? null;
+          const xo = t?.xo() ?? false;
+          const stage = layerRef.current.stage as { clientWidth: number; clientHeight: number } | null;
+          // AND THE BAR'S MARGIN STAYS UP UNTIL THE PICTURE IS TAKEN
+          // (`pushBar`): the badge points below are measured NOW, against a
+          // pane the bar has pushed down, and a disarm racing the capture (✓
+          // Done sends and disarms without waiting) would photograph a pane
+          // that has since moved up by the bar's own height.
+          shotHold.current += 1;
+          try {
+            overview = await overviewFor(
+              frame,
+              here,
+              { doc, xo, stage, resolve: (c, d) => store.resolve(c, d) },
+              captureOpts,
+            );
+          } finally {
+            shotHold.current = Math.max(0, shotHold.current - 1);
+            // The paint's last word, replayed now that the photograph is safe.
+            // Only the LAST capture out hands the margin back — two sends in
+            // flight are a window the send latch closes, but the counter is
+            // what makes that a fact of this file rather than a promise made
+            // in another.
+            if (shotHold.current === 0) barPush.current?.(barWant.current);
+          }
+        }
         const otherMarks: Record<string, AnnMark> = {};
         const others: PageOverview[] = [];
         let pictured = here.length ? 1 : 0;
@@ -1269,8 +1311,8 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
           const say = (why: string) => {
             for (const n of group) otherMarks[n.id] = why;
           };
-          const shot = pageShots.current?.get(key) ?? null;
-          if (!shot) {
+          const kept = pageShots.current;
+          if (!kept?.get(key)) {
             say(ANN_OFFSCREEN_OTHER_PAGE);
             continue;
           }
@@ -1278,6 +1320,14 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
             say(ANN_OFFSCREEN_PAGE_CAP);
             continue;
           }
+          // HELD while it is encoded: a newer picture of that page landing
+          // during the await must not free the bitmap under the encoder.
+          const lease = kept.lease(key);
+          if (!lease) {
+            say(ANN_OFFSCREEN_OTHER_PAGE);
+            continue;
+          }
+          const shot = lease.shot;
           const { badges, marks } = badgesFromSpots(group, shot.spots, ANN_OFFSCREEN_AFTER_PICTURE);
           const stale = staleLettersNote(shot, group);
           let capture: CaptureResult | null = null;
@@ -1290,6 +1340,8 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
             );
           } catch {
             capture = null; // an encode that threw is a page with no picture
+          } finally {
+            lease.done();
           }
           if (!capture || !capture.blob) {
             say(ANN_OFFSCREEN_OTHER_PAGE);
@@ -1311,35 +1363,6 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
           const notes = applyOverview(stamped, otherMarks);
           store.merge(notes);
           return { notes, overview: null, ...shown, ...extra };
-        }
-        const t = targetRef.current;
-        const doc = t?.doc() ?? null;
-        // AND THE BAR'S MARGIN STAYS UP UNTIL THE PICTURE IS TAKEN (`pushBar`):
-        // the badge points below are measured NOW, against a pane the bar has
-        // pushed down, and a disarm racing the capture (✓ Done sends and disarms
-        // without waiting) would photograph a pane that has since moved up by the
-        // bar's own height.
-        shotHold.current += 1;
-        let overview: OverviewResult | null = null;
-        try {
-          overview = await overviewFor(
-            t?.frame() ?? null,
-            here,
-            {
-              doc,
-              xo: t?.xo() ?? false,
-              stage: layerRef.current.stage as { clientWidth: number; clientHeight: number } | null,
-              resolve: (c, d) => store.resolve(c, d),
-            },
-            captureOpts,
-          );
-        } finally {
-          shotHold.current = Math.max(0, shotHold.current - 1);
-          // The paint's last word, replayed now that the photograph is safe. Only
-          // the LAST capture out hands the margin back — two sends in flight are a
-          // window the send latch closes, but the counter is what makes that a
-          // fact of this file rather than a promise made in another.
-          if (shotHold.current === 0) barPush.current?.(barWant.current);
         }
         const notes = applyOverview(
           stamped,

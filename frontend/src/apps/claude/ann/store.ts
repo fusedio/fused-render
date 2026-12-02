@@ -20,6 +20,26 @@ export const ANN_PARAM = "annotations";
 /** T:7731 — "1" comment, "2" recording, anything else off. */
 export const ANN_MODE_PARAM = "annmode";
 
+/**
+ * THE PAGE FIELDS A NOTE IS STAMPED WITH (SPEC §56 WS-51), from the page it was
+ * made on: `{}` for none. The store's `add` stamps the page on screen; a note
+ * card stamps its DRAFT when it opens, so a note finished after the page on
+ * screen changed (a chip of another page pressed with the card open) keeps
+ * the page its anchor is on (review, PR #2616). The host's `tab` is never
+ * stamped.
+ */
+export function pageStamp(p: AnnPage | null | undefined): Partial<Annotation> {
+  if (!p) return {};
+  const out: Partial<Annotation> = { page: p.key };
+  if (p.label) out.pageLabel = p.label;
+  if (p.path) out.pagePath = p.path;
+  if (p.url) out.pageUrl = p.url;
+  out.pageKind = p.kind;
+  if (p.mode) out.pageMode = p.mode;
+  if (p.node) out.pageNode = p.node;
+  return out;
+}
+
 /** T:6600 `annLoad`. Forgiving on purpose: the param is user-editable text in a
  *  URL, and a malformed one means "no notes", never a broken chat. */
 export function parseAnnotations(raw: string | undefined | null): Annotation[] {
@@ -249,7 +269,8 @@ export function createAnnStore(opts: AnnStoreOptions): AnnStore {
         id: note.id ?? newId(),
         createdAt: note.createdAt ?? now(),
       };
-      // A note that already names its page keeps it (a re-add, a test).
+      // A note that already names its page keeps it (a re-add, a test, and a
+      // card's draft, stamped when the card opened — `pageStamp`).
       if (saved.page === undefined && opts.page) {
         let p: AnnPage | null = null;
         try {
@@ -257,15 +278,7 @@ export function createAnnStore(opts: AnnStoreOptions): AnnStore {
         } catch {
           p = null; // a host lookup that threw is "no page", never a lost note
         }
-        if (p) {
-          saved.page = p.key;
-          if (p.label) saved.pageLabel = p.label;
-          if (p.path) saved.pagePath = p.path;
-          if (p.url) saved.pageUrl = p.url;
-          saved.pageKind = p.kind;
-          if (p.mode) saved.pageMode = p.mode;
-          if (p.node) saved.pageNode = p.node;
-        }
+        Object.assign(saved, pageStamp(p));
       }
       replace(list.concat([saved]));
       return saved;

@@ -17,15 +17,18 @@
 // bar's right end, after everything else, handed to the host (`onToolsSlot`)
 // so the panel's chat can draw its Screenshot / Comment tools into it. Its
 // place is reserved at the end — the tabs' scroll area takes what is left, so
-// the tools are never pushed out and never cover a tab or the +. While the
-// tabs overflow the tools fold to their glyphs (workspace.css reads the bar's
-// `is-over`); the bar leaves that state only once the tabs would fit beside
-// the tools' WORDS too (`toolsUnfoldCost`), so folding never flickers.
+// the tools are never pushed out and never cover a tab or the +. The tools'
+// words give way before a tab does: they fold to glyphs when the tabs scroll
+// or one is squeezed (workspace.css reads the bar's `is-tight`), and come back
+// only when the measured room beside them holds the words with some to spare
+// (`toolsTight`) — a state of its own, apart from the arrows', so the two
+// cannot flip each other.
+import { flushSync } from "react-dom";
 import { cloneElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { AppWindow, Bot, ChevronLeft, ChevronRight, FileText, Folder, ListTodo, Search, Settings, Store, X } from "lucide-react";
 import { CanvasGlyph } from "@apps/canvases/glyph";
 import { GIT_ICON } from "@shell/nav-icons";
-import { stripOverflow, stripPage, toolsUnfoldCost, wheelScroll, type TabKind } from "./workspace-lib";
+import { stripOverflow, stripPage, toolsTight, wheelScroll, type TabKind } from "./workspace-lib";
 
 const SVG = {
   width: 14,
@@ -81,6 +84,9 @@ const KIND_ICON: Record<TabKind, ReactNode> = {
 // The strip's own side padding (workspace.css `.ws-strip`, 8px a side), which
 // it drops beside the arrows and wears again once they go.
 const STRIP_GUTTERS = 16;
+/** A tab's widest (workspace.css `.ws-strip > .ws-tab` max-width): a name cut
+ *  short at that width is cut by the cap, not by a squeeze. */
+const TAB_MAX_WIDTH = 220;
 
 export interface StripTab {
   id: string;
@@ -145,6 +151,11 @@ export default function TabStrip({
   // the one with nothing left to show dimmed, so they never jump in and out
   // under the pointer as the strip is walked.
   const [over, setOver] = useState<{ left: boolean; right: boolean } | null>(null);
+  /** The page tools show glyphs only (`toolsTight`): its own state, apart
+   *  from the arrows', so neither can flip the other. */
+  const [tight, setTight] = useState(false);
+  /** The same answer, readable by the measure that makes the next one. */
+  const tightNow = useRef(false);
   const markEdges = useCallback(() => {
     const el = strip.current;
     if (!el) return;
@@ -162,14 +173,38 @@ export default function TabStrip({
         regained += a.offsetWidth + (parseFloat(cs.marginLeft) || 0) + (parseFloat(cs.marginRight) || 0);
       }
       regained -= STRIP_GUTTERS;
-      // …and the page tools, folded to their glyphs meanwhile, will take
-      // their words back.
-      regained -= toolsUnfoldCost(toolsWide.current, toolsW);
-    } else if (toolsW > 0) {
-      toolsWide.current = toolsW;
     }
     const next = stripOverflow(el.scrollWidth, el.clientWidth, left, right, regained);
     setOver((was) => (was?.left === next?.left && was?.right === next?.right && (was === null) === (next === null) ? was : next));
+    // THE TOOLS' WORDS, by the room the bar really has (`toolsTight`).
+    const slot = tools.current;
+    const before = slot?.previousElementSibling as HTMLElement | null;
+    const boxOf = (n: HTMLElement | null | undefined) =>
+      n && typeof n.getBoundingClientRect === "function" ? n.getBoundingClientRect() : null;
+    const slotBox = boxOf(slot);
+    const beforeBox = boxOf(before);
+    const gap = slotBox && beforeBox ? slotBox.left - beforeBox.right : 0;
+    let squeezed = false;
+    for (const tab of tabEls.values()) {
+      // Home never shrinks (workspace.css `.ws-tab.is-home`).
+      const has = (n: Element, cls: string) => (" " + (n.className || "") + " ").includes(" " + cls + " ");
+      if (has(tab, "is-home")) continue;
+      const label = Array.from(tab.children ?? []).find((c) => has(c, "ws-tab-label")) as HTMLElement | undefined;
+      if (label && label.scrollWidth > label.clientWidth + 1 && tab.offsetWidth < TAB_MAX_WIDTH - 1) {
+        squeezed = true;
+        break;
+      }
+    }
+    // Their width with words is learned whenever they are seen unfolded.
+    if (!tightNow.current && toolsW > 0) toolsWide.current = toolsW;
+    tightNow.current = toolsTight(tightNow.current, {
+      overflow: el.scrollWidth > el.clientWidth + 1,
+      squeezed,
+      gap,
+      wide: toolsWide.current,
+      now: toolsW,
+    });
+    setTight(tightNow.current);
   }, []);
   // An arrow walks most of a stripful, so the tab at the edge stays in view
   // as the landmark.
@@ -226,12 +261,19 @@ export default function TabStrip({
     if (!el || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => {
       if (activeRef.current) reveal(activeRef.current);
-      markEdges();
+      // COMMITTED BEFORE THE PAINT: an observer runs after layout and before
+      // the frame is drawn, and a state change left to React's own schedule
+      // lands a frame later — the tools were seen with their words, the
+      // strip's arrows up, for that one frame.
+      flushSync(markEdges);
     });
     ro.observe(el);
     // The page tools coming, going or changing their words moves the room the
     // tabs have, and when the strip does not overflow its own box need not.
     if (tools.current) ro.observe(tools.current);
+    // …and the bar itself: a wider window or a narrower panel gives room back
+    // without either of them changing size.
+    if (el.parentElement) ro.observe(el.parentElement);
     return () => ro.disconnect();
   }, [markEdges, reveal]);
 
@@ -277,7 +319,7 @@ export default function TabStrip({
   );
 
   return (
-    <div className={"ws-strip-bar" + (over ? " is-over" : "")}>
+    <div className={"ws-strip-bar" + (over ? " is-over" : "") + (tight ? " is-tight" : "")}>
       {over && arrow(-1, over.left)}
       <div ref={strip} className="ws-strip" role="tablist" aria-label="Pages" onScroll={markEdges}>
       {tabs.map((t) => (

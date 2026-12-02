@@ -25,8 +25,16 @@
 //     reach.
 //   * null — nothing (a page with nothing to mark and no round).
 //
+// NEVER A BLINK (owner, 2026-12-02: "it is glitchy"): a page that CAN be
+// marked (a file, an app, a canvas) keeps its tools drawn while its content
+// frame is not marked yet — a tab still loading, a file's view switching — but
+// disabled (`wait`), and an armed round keeps its "Commenting" face through
+// that gap (`held`). A view that never marks a frame keeps them disabled,
+// titled as a view that cannot be commented on.
+//
 // WORDS WHEN THERE IS ROOM: every word is a `.ws-tools-word`, and the strip
-// folds them while its tabs overflow (`.ws-strip-bar.is-over`, TabStrip).
+// folds them while its tabs are short of room (`.ws-strip-bar.is-tight`,
+// TabStrip `toolsTight`).
 import { ChevronDown, Mic, MessageSquare, Camera, Square, TriangleAlert } from "lucide-react";
 import {
   DropdownMenu,
@@ -41,6 +49,29 @@ import type { RecSnapshot } from "../ann/rec";
 
 export type PageToolsShow = "tools" | "paused" | null;
 
+/** Why the tools are drawn but cannot act: the page can be marked but its
+ *  content frame is not (yet) — "loading" for a beat, "unmarkable" once it has
+ *  stayed so (a file view with nothing to mark). */
+export type PageToolsWait = "loading" | "unmarkable" | null;
+
+/** WHAT THE SLOT SHOWS for the page on screen (SPEC §56 WS-51) — pure. A page
+ *  that can be marked always draws the tools, marked frame or not (`wait` says
+ *  which); a system page draws the paused warning while a round is on, else
+ *  nothing; no page, nothing. */
+export function pageToolsShowFor(o: {
+  page: { kind: "file" | "app" | "canvas" | "page" } | null;
+  marked: boolean;
+  roundOn: boolean;
+  /** The frame has been missing long enough to call it a view with nothing to
+   *  mark. */
+  waitedOut: boolean;
+}): { show: PageToolsShow; wait: PageToolsWait } {
+  if (!o.page) return { show: null, wait: null };
+  if (o.page.kind === "page") return { show: o.roundOn ? "paused" : null, wait: null };
+  if (o.marked) return { show: "tools", wait: null };
+  return { show: "tools", wait: o.waitedOut ? "unmarkable" : "loading" };
+}
+
 export interface PageToolsProps {
   show: PageToolsShow;
   /** The page the tools act on, by the strip's name for it. */
@@ -48,6 +79,12 @@ export interface PageToolsProps {
   /** `useAnnotations().mode` / `.armed`. */
   mode: AnnMode;
   armed: boolean;
+  /** The page's frame is not marked (yet): every tool is drawn, disabled. */
+  wait?: PageToolsWait;
+  /** A comment round is on but disarmed for that gap (`annmode` still "1"):
+   *  the Comment half keeps its "Commenting" face rather than blinking to idle
+   *  and back. */
+  held?: boolean;
   /** `createRecorder(...).snapshot()`. */
   rec: RecSnapshot;
   /** The machine can record at all (the capture probe): no voice item where it
@@ -77,11 +114,27 @@ interface Named {
 export function pageToolsFace(p: Omit<PageToolsProps, "onScreenshot" | "onComment" | "onVoice" | "onStopVoice">) {
   const aria = seatsAria(p.mode, p.armed);
   const name = p.pageName || "this page";
-  const commenting = p.armed && !walkthroughOwns(p.mode);
+  const wait = p.wait ?? null;
+  // Disarmed for a frame that is not there yet, the round is still on: its
+  // face holds. (A walkthrough's own face is the recorder's, below.)
+  const commenting = (p.armed || (!!wait && !!p.held)) && !walkthroughOwns(p.mode);
   const recFace = recSeatFace(p.rec, { commentArmed: commenting, blocked: p.blocked });
   // THE WALKTHROUGH'S FACE replaces the comment control from the press to the
-  // last word landing — the same states `RecControls` draws.
-  const recording = p.rec.state !== "off";
+  // last word landing — the same states `RecControls` draws — WHILE IT OWNS
+  // THE ROUND. Escape during Stopping…/Transcribing… leaves the mode with the
+  // words still coming (`armed` false): a new comment round may start then
+  // (`seatsAria`), so the Comment control comes back, the settle's status in
+  // its title (review, PR #2616).
+  const recLive = p.rec.state === "starting" || p.rec.state === "recording";
+  const recording = recLive || (p.rec.state !== "off" && p.rec.state !== "cancelling" && p.armed);
+  const settlingAside = !recording && p.rec.busy && p.rec.status ? p.rec.status : "";
+  /** The title every tool wears while the frame is not marked. */
+  const waitTitle =
+    wait === "unmarkable"
+      ? "This view of " + name + " can't be commented on — switch to another view"
+      : wait === "loading"
+        ? name + " is still loading"
+        : "";
   const camera = {
     ...({
       label: "Screenshot " + name,
@@ -90,24 +143,28 @@ export function pageToolsFace(p: Omit<PageToolsProps, "onScreenshot" | "onCommen
     word: p.saving ? "Saving…" : p.capturing ? "Capturing…" : "Screenshot",
     // Inert while a round is armed (`seatsAria`): its picture would be of a
     // page with the bar over it.
-    inert: aria.screenshot || p.blocked,
-    disabled: p.capturing || aria.screenshot || p.blocked,
+    inert: aria.screenshot || p.blocked || !!wait,
+    disabled: p.capturing || aria.screenshot || p.blocked || !!wait,
   };
+  if (wait) camera.title = waitTitle;
   const comment: Named & { word: string; on: boolean; inert: boolean } = commenting
     ? {
         label: `Done — send the notes and finish commenting (${ANN_DONE_CHORD})`,
         title: ANN_ARMED_TITLE,
         word: "Commenting",
         on: true,
-        inert: p.blocked,
+        inert: p.blocked || !!wait,
       }
     : {
         label: "Comment on " + name,
-        title: "Comment on " + name + ", then send the notes to Claude",
+        title: settlingAside
+          ? settlingAside + " The walkthrough's words are still coming — Comment starts a new round."
+          : "Comment on " + name + ", then send the notes to Claude",
         word: "Comment",
         on: false,
-        inert: aria.comment || p.blocked,
+        inert: aria.comment || p.blocked || !!wait,
       };
+  if (wait) comment.title = waitTitle;
   const voice = {
     label: "Annotate " + name + " by voice",
     title: "Annotate " + name + " by voice — talk while you click, and each click becomes a note",
@@ -121,7 +178,7 @@ export function pageToolsFace(p: Omit<PageToolsProps, "onScreenshot" | "onCommen
     voice,
     // The chevron: nothing to choose while a round is armed (its left half is
     // the way out) or while the chat is held.
-    menuInert: p.armed || p.blocked || recording,
+    menuInert: p.armed || p.blocked || recording || !!wait,
     rec: recording
       ? {
           ...recFace,

@@ -65,11 +65,19 @@ export function splitByPage<T extends Pick<Annotation, "page">>(
  *  page is NOT the one on screen, else nothing (a chip of the page you are
  *  looking at needs no caption). */
 export function chipPageLabel(
-  note: Pick<Annotation, "page" | "pageLabel" | "pagePath">,
+  note: Pick<Annotation, "page" | "pageLabel" | "pagePath" | "pageMode">,
   current: string | null,
   paged: boolean,
 ): string | null {
   if (noteOnPage(note, current, paged)) return null;
+  // ANOTHER VIEW OF THE PAGE ON SCREEN (its Code view while the Preview
+  // shows): the page's own name would read as "this page", so the chip names
+  // the view instead.
+  const place = (k: string) => (k.indexOf("?") === -1 ? k : k.slice(0, k.indexOf("?")));
+  if (current !== null && note.page !== undefined && place(note.page) === place(current)) {
+    const mode = (note.pageMode || "").trim();
+    return mode ? mode + " view" : "another view";
+  }
   const label = (note.pageLabel || "").trim();
   if (label) return label;
   const path = note.pagePath || "";

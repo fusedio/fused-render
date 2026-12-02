@@ -717,10 +717,15 @@ const PAGE_DOC_PARAMS = ["_mode", "_snapshot"] as const;
  * of one file are two keys, a sort is not. Where the query IS the page (a
  * non-SPA `/render?path=…`, the explorer's layout sentinels) the whole query
  * counts, as it does for `samePage`.
+ *
+ * ONE `?` IN A KEY, AND IT STARTS THE QUERY: a name holding a `?` (or a `%`)
+ * keeps it percent-encoded, so a file NAMED `report.html?_mode=code` is not
+ * `report.html` in its Code view (review, PR #2616). Every other character is
+ * decoded, as before, so the keys of ordinary names did not change.
  */
 export function annotatePageKey(url: string): string {
   const { path, query } = splitUrl(url);
-  const p = path === "/" || path === "" ? HOME_URL : decodePath(path);
+  const p = path === "/" || path === "" ? HOME_URL : decodePath(path).replace(/[%?]/g, (c) => (c === "%" ? "%25" : "%3F"));
   if (!isSpaUrl(url) || isLayoutSentinel(path)) return p + (query ? "?" + query : "");
   const q = new URLSearchParams(query);
   const kept = PAGE_DOC_PARAMS.flatMap((name) => {
@@ -802,6 +807,24 @@ export function findTabByPageKey(
   return first;
 }
 
+/** THE OPEN TAB ON THE SAME PLACE AS `key` in another view (the file's Preview
+ *  while the note was made in its Code view), or null: the door switches that
+ *  tab's view rather than opening the file a second time. */
+export function findTabByPlace(
+  tabs: Iterable<{ id: string; url: string }>,
+  key: string,
+  active?: string,
+): string | null {
+  const place = (k: string) => (k.indexOf("?") === -1 ? k : k.slice(0, k.indexOf("?")));
+  let first: string | null = null;
+  for (const t of tabs) {
+    if (place(annotatePageKey(t.url)) !== place(key)) continue;
+    if (t.id === active) return t.id;
+    if (first === null) first = t.id;
+  }
+  return first;
+}
+
 /** Tab id → how many unsent notes its page holds (SPEC §56 WS-51): each tab's
  *  CURRENT address is keyed with `annotatePageKey` and looked up in the chat's
  *  per-page counts. Two tabs on one page both show the count. Only positive
@@ -810,9 +833,17 @@ export function tabNoteCounts(
   tabs: Iterable<{ id: string; url: string }>,
   counts: Readonly<Record<string, number>>,
 ): Map<string, number> {
+  // BY PLACE, not by view: a note made in a file's Code view is still a note
+  // on that tab while its Preview shows — a count that vanished on a view
+  // switch read as the note having gone.
+  const place = (k: string) => (k.indexOf("?") === -1 ? k : k.slice(0, k.indexOf("?")));
+  const byPlace = new Map<string, number>();
+  for (const [key, n] of Object.entries(counts)) {
+    if (n > 0) byPlace.set(place(key), (byPlace.get(place(key)) ?? 0) + n);
+  }
   const out = new Map<string, number>();
   for (const t of tabs) {
-    const n = counts[annotatePageKey(t.url)];
+    const n = byPlace.get(place(annotatePageKey(t.url)));
     if (n && n > 0) out.set(t.id, n);
   }
   return out;
@@ -837,15 +868,52 @@ export function shownTabFrame<F extends TabFrameLike>(frame: F | null | undefine
   return frame;
 }
 
+/** Duck-typed: the element is the TAB's realm's, and tests hand in plain
+ *  objects. */
+interface BoxLike {
+  tagName?: string;
+  getClientRects?: () => { length: number };
+  getBoundingClientRect?: () => { width: number; height: number };
+}
+
+/** The element is laid out on screen with some size. Under a `display: none`
+ *  ancestor it has no client rects; a kept, hidden section's frame has a zero
+ *  box. An element that cannot say is taken at its word. */
+function isDisplayed(el: BoxLike): boolean {
+  try {
+    if (typeof el.getClientRects === "function" && el.getClientRects().length === 0) return false;
+    if (typeof el.getBoundingClientRect === "function") {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The content frame the shown tab's page marked for notes, or null: no tab,
- *  a hidden one, a document not readable (mid-navigation), nothing marked. */
+ *  a hidden one, a document not readable (mid-navigation), nothing marked.
+ *  NEVER A FRAME THAT IS NOT ON SCREEN (review, PR #2616): a page that keeps a
+ *  marked frame mounted behind another of its sections (the app page's
+ *  Overview under Tasks or Files) would aim the chat's pins and camera at
+ *  pixels nobody can see — a marked frame with no box is passed over. */
 export function markedFrameIn(frame: TabFrameLike | null | undefined): HTMLIFrameElement | null {
   const shown = shownTabFrame(frame);
   if (!shown) return null;
   try {
-    const el = shown.contentDocument?.querySelector(ANN_TARGET_SELECTOR) ?? null;
-    // `tagName`, not `instanceof`: the element is the TAB's realm's.
-    return el && el.tagName === "IFRAME" ? (el as HTMLIFrameElement) : null;
+    const doc = shown.contentDocument;
+    if (!doc) return null;
+    const all: ArrayLike<BoxLike | null> =
+      typeof doc.querySelectorAll === "function"
+        ? (doc.querySelectorAll(ANN_TARGET_SELECTOR) as unknown as ArrayLike<BoxLike>)
+        : [doc.querySelector(ANN_TARGET_SELECTOR) as unknown as BoxLike | null];
+    for (let i = 0; i < all.length; i++) {
+      const el = all[i];
+      // `tagName`, not `instanceof`: the element is the TAB's realm's.
+      if (el && el.tagName === "IFRAME" && isDisplayed(el)) return el as unknown as HTMLIFrameElement;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -1429,17 +1497,44 @@ export function stripOverflow(
   return { left: moreLeft, right: moreRight };
 }
 
-/** What the page tools at the strip's end would take back if they unfolded
- *  their words (px), for `stripOverflow`'s `regained` (SPEC §56 WS-51): the
- *  tools fold while the tabs overflow, so leaving that state must leave room
- *  for the words, or the two would flip each other on every measure. `wide`
- *  is their width last seen unfolded (null: never seen), `now` their width
- *  now; no tools, no cost. */
+/** What `toolsTight` is told about the bar, measured as it stands now. */
+export interface ToolsRoom {
+  /** The tabs scroll: more of them than the strip can show. */
+  overflow: boolean;
+  /** A tab is narrower than its own name wants (and under its cap): the tabs
+   *  are giving way to something. */
+  squeezed: boolean;
+  /** The empty room between the + and the tools, px. */
+  gap: number;
+  /** The tools' width with their words, last seen (null: never). */
+  wide: number | null;
+  /** The tools' width now; 0 = no tools drawn. */
+  now: number;
+}
+
+/** A guess at what the words cost before they have ever been measured. */
 export const TOOLS_FOLD_GUESS = 150;
-export function toolsUnfoldCost(wide: number | null, now: number): number {
-  if (now <= 0) return 0;
-  if (wide === null) return TOOLS_FOLD_GUESS;
-  return Math.max(0, wide - now);
+/** Room that must be LEFT OVER after the words come back. */
+export const TOOLS_UNFOLD_SLACK = 8;
+
+/**
+ * DO THE PAGE TOOLS FOLD TO THEIR GLYPHS (SPEC §56 WS-51)? The words give way
+ * before a tab does: they fold as soon as the tabs scroll or one is squeezed.
+ * They come back only when the empty room beside them would hold them WITH
+ * room to spare — measured, not inferred, because the first version asked "do
+ * the tabs still overflow" once the words were gone, the answer was no, the
+ * words came back, the tabs overflowed, and the two flipped each other twenty
+ * times a second (owner, 2026-12-02: "it is glitchy").
+ */
+export function toolsTight(was: boolean, m: ToolsRoom): boolean {
+  // No tools drawn (a system page): nothing to fold, and the answer is KEPT —
+  // coming back to a file must not draw the words for one frame, overflow the
+  // strip, and fold again.
+  if (m.now <= 0) return was;
+  if (!was) return m.overflow || m.squeezed;
+  if (m.overflow) return true;
+  const cost = m.wide === null ? TOOLS_FOLD_GUESS : Math.max(0, m.wide - m.now);
+  return m.gap < cost + TOOLS_UNFOLD_SLACK;
 }
 
 /** How far one press of an arrow walks: most of a stripful, never less than

@@ -8,7 +8,8 @@ import {
   markedFrameIn,
   shownTabFrame,
   tabNoteCounts,
-  toolsUnfoldCost,
+  toolsTight,
+  TOOLS_UNFOLD_SLACK,
   TOOLS_FOLD_GUESS,
 } from "./workspace-lib";
 
@@ -32,6 +33,18 @@ describe("annotatePageKey — which document the anchors belong to", () => {
 
   test("where the query IS the page (a non-SPA /render) the whole query counts", () => {
     expect(annotatePageKey("/render?path=%2Fa.html")).not.toBe(annotatePageKey("/render?path=%2Fb.html"));
+  });
+
+  test("a file NAMED with a ? is not another file's view: the key's one ? starts its query", () => {
+    const named = annotatePageKey("/explorer/view/w/report.html%3F_mode%3Dcode");
+    const code = annotatePageKey("/explorer/view/w/report.html?_mode=code");
+    expect(named).not.toBe(code);
+    expect(named).toBe("/explorer/view/w/report.html%3F_mode=code");
+    expect(named.indexOf("?")).toBe(-1);
+    // A literal % stays encoded too, so "%3F" in a name cannot pose as a "?".
+    expect(annotatePageKey("/explorer/view/w/a%253F")).not.toBe(annotatePageKey("/explorer/view/w/a%3F"));
+    // Ordinary names keep the keys notes already carry.
+    expect(annotatePageKey("/explorer/view/w/my%20file.html?_mode=code")).toBe("/explorer/view/w/my file.html?_mode=code");
   });
 });
 
@@ -144,6 +157,22 @@ describe("only the SHOWN tab's frame is ever an answer", () => {
     expect(markedFrameIn(throwing)).toBeNull();
     expect(markedFrameIn(frame({ doc: { querySelector: () => ({ tagName: "DIV" }) } }))).toBeNull();
   });
+
+  test("a marked frame that is not on screen (a kept, hidden section) is never the answer", () => {
+    const box = (w: number, rects = 1) => ({
+      tagName: "IFRAME",
+      getClientRects: () => ({ length: rects }),
+      getBoundingClientRect: () => ({ width: w, height: w }),
+    });
+    const underDisplayNone = box(0, 0);
+    const zero = box(0);
+    const shown = box(300);
+    const all = (...els: unknown[]) => ({ querySelectorAll: () => els, querySelector: () => els[0] ?? null });
+    expect(markedFrameIn(frame({ doc: all(underDisplayNone) }))).toBeNull();
+    expect(markedFrameIn(frame({ doc: all(zero) }))).toBeNull();
+    // Two marks (a kept Overview and the shown one): the one on screen.
+    expect(markedFrameIn(frame({ doc: all(zero, shown) }))).toBe(shown as unknown as HTMLIFrameElement);
+  });
 });
 
 describe("findTabByPageKey — a chip of another page's door", () => {
@@ -188,19 +217,42 @@ describe("tabNoteCounts — which tabs wear a count", () => {
   });
 });
 
-describe("toolsUnfoldCost — the strip leaves its folded state only with room for the tools' words", () => {
-  test("no tools, no cost", () => {
-    expect(toolsUnfoldCost(null, 0)).toBe(0);
-    expect(toolsUnfoldCost(300, 0)).toBe(0);
+describe("toolsTight — the page tools fold by measured room, and never flip", () => {
+  const room = (o: Partial<Parameters<typeof toolsTight>[1]>) => ({
+    overflow: false,
+    squeezed: false,
+    gap: 0,
+    wide: 220 as number | null,
+    now: 220,
+    ...o,
   });
-
-  test("the words' width, as last seen unfolded", () => {
-    expect(toolsUnfoldCost(260, 120)).toBe(140);
-    // A stale wide reading narrower than now never goes negative.
-    expect(toolsUnfoldCost(100, 120)).toBe(0);
+  test("no tools drawn: the last answer is kept, so their return does not flash words", () => {
+    expect(toolsTight(true, room({ now: 0 }))).toBe(true);
+    expect(toolsTight(false, room({ now: 0, overflow: true }))).toBe(false);
   });
-
-  test("never seen unfolded: a generous guess, so it cannot flip back and forth", () => {
-    expect(toolsUnfoldCost(null, 90)).toBe(TOOLS_FOLD_GUESS);
+  test("words up: they fold when the tabs scroll or one is squeezed", () => {
+    expect(toolsTight(false, room({}))).toBe(false);
+    expect(toolsTight(false, room({ overflow: true }))).toBe(true);
+    expect(toolsTight(false, room({ squeezed: true }))).toBe(true);
+  });
+  test("folded: the words come back only with room for them and to spare", () => {
+    // 220 wide with words, 90 as glyphs: they cost 130.
+    expect(toolsTight(true, room({ now: 90, gap: 59 }))).toBe(true);
+    expect(toolsTight(true, room({ now: 90, gap: 130 }))).toBe(true);
+    expect(toolsTight(true, room({ now: 90, gap: 130 + TOOLS_UNFOLD_SLACK }))).toBe(false);
+  });
+  test("folded and the tabs still scroll: stays folded whatever the gap", () => {
+    expect(toolsTight(true, room({ now: 90, gap: 999, overflow: true }))).toBe(true);
+  });
+  test("never measured with words: a guess stands in", () => {
+    expect(toolsTight(true, room({ wide: null, now: 90, gap: TOOLS_FOLD_GUESS }))).toBe(true);
+    expect(toolsTight(true, room({ wide: null, now: 90, gap: TOOLS_FOLD_GUESS + TOOLS_UNFOLD_SLACK }))).toBe(false);
+  });
+  test("the round trip that used to flip: unfolding leaves the gap it promised", () => {
+    // Folded with exactly enough: unfold. Unfolded, the gap is the slack, the
+    // tabs neither scroll nor squeeze: stays unfolded.
+    expect(toolsTight(true, room({ now: 90, gap: 138 }))).toBe(false);
+    expect(toolsTight(false, room({ now: 220, gap: 8 }))).toBe(false);
   });
 });
+

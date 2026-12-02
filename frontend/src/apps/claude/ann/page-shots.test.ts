@@ -262,6 +262,53 @@ describe("page shots", () => {
     r.shots.touch();
     expect(r.armed()).toBe(false);
   });
+
+  test("a picture a send is encoding is not freed by a newer capture, a prune or dispose", async () => {
+    const r = rig();
+    const size = (s: PageShot) => (s.pane.canvas as unknown as { width: number }).width;
+    r.setPending([note("n1", "a")]);
+    r.shots.touch();
+    r.run();
+    await r.shots.settled();
+    const lease = r.shots.lease("a");
+    expect(lease).not.toBeNull();
+    const old = lease!.shot;
+    // A newer capture of the same page lands while the send encodes.
+    r.setPending([note("n1", "a"), note("n2", "a")]);
+    r.shots.touch();
+    r.run();
+    await r.shots.settled();
+    expect(r.shots.get("a")).not.toBe(old);
+    expect(size(old)).toBe(10);
+    // The send is done with it: now it goes.
+    lease!.done();
+    expect(size(old)).toBe(0);
+    lease!.done(); // a second done is nothing
+    // A prune and a dispose with a lease out: the reference goes, the bitmap waits.
+    const second = r.shots.lease("a")!;
+    r.setPending([]);
+    r.shots.touch();
+    expect(r.shots.get("a")).toBeNull();
+    expect(size(second.shot)).toBe(10);
+    r.shots.dispose();
+    expect(size(second.shot)).toBe(10);
+    second.done();
+    expect(size(second.shot)).toBe(0);
+    expect(r.shots.lease("zzz")).toBeNull();
+  });
+
+  test("a replaced picture with no lease out is freed at once, as before", async () => {
+    const r = rig();
+    r.setPending([note("n1", "a")]);
+    r.shots.touch();
+    r.run();
+    await r.shots.settled();
+    const first = r.shots.get("a")!;
+    r.shots.touch();
+    r.run();
+    await r.shots.settled();
+    expect((first.pane.canvas as unknown as { width: number }).width).toBe(0);
+  });
 });
 
 describe("staleLettersNote", () => {

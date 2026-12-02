@@ -1136,7 +1136,14 @@ function ChatBody(props: ChatBodyProps) {
   }, [foreign, foreignLook]);
   const pageSignal = props.pageSignal;
   useEffect(() => {
-    if (foreign && pageSignal !== undefined) foreignLook();
+    if (!foreign || pageSignal === undefined) return;
+    // THE ANNOTATION TARGET TOO, AT ONCE. It finds a moved frame on its own
+    // 750 ms poll, and the tools wait on its answer (`ann.capable`): without
+    // this a switch from Home to a file drew the tools most of a second late,
+    // and an armed round's bar arrived on the new tab as late (owner,
+    // 2026-12-02: "it is glitchy").
+    annRef.current?.target.poll();
+    foreignLook();
   }, [foreign, pageSignal, foreignLook]);
 
   const hasPane = useRef(false);
@@ -5739,9 +5746,15 @@ function ChatBody(props: ChatBodyProps) {
       ? null
       : toolsMarkable
         ? "tools"
-        : toolsPage.kind === "page" && roundOn
-          ? "paused"
-          : null;
+        : toolsPage.kind === "page"
+          ? roundOn
+            ? "paused"
+            : null
+          : // A FILE, APP OR CANVAS WHOSE FRAME IS NOT THERE YET (the page is
+            // loading, or its view is being swapped): the tools keep their
+            // place, inert, rather than leave the strip and come back half a
+            // second later (owner, 2026-12-02: "it is glitchy").
+            "tools";
 
   // SWITCHING TABS IN THE MIDDLE OF A ROUND ASKS (owner, 2026-12-02): a round
   // is on and the page on screen became ANOTHER page. ONCE per round, a new
@@ -5795,12 +5808,15 @@ function ChatBody(props: ChatBodyProps) {
             show={toolsShow}
             pageName={toolsPage?.label || "this page"}
             mode={ann.mode}
-            armed={ann.armed}
+            // A comment round whose page is still loading is disarmed for
+            // that beat and re-arms when the frame arrives: the button keeps
+            // saying "Commenting" through it instead of flipping twice.
+            armed={ann.armed || (!toolsMarkable && ann.mode === "off" && ann.store.modeParam() === "1")}
             rec={recSnap}
             micShown={micShown}
             capturing={attach.capturing}
             saving={attach.saving}
-            blocked={sched.blocked}
+            blocked={sched.blocked || !toolsMarkable}
             onScreenshot={() => void attach.capture()}
             onComment={() => {
               if (!ann.armed) freshRound();

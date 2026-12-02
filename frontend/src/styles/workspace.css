@@ -236,10 +236,10 @@
   cursor: default;
 }
 /* Glyphs only while the tabs overflow: the words are the first to go. */
-.ws-strip-bar.is-over .ws-tools-word {
+.ws-strip-bar.is-tight .ws-tools-word {
   display: none;
 }
-.ws-strip-bar.is-over .ws-tools-btn {
+.ws-strip-bar.is-tight .ws-tools-btn {
   padding: 0 6px;
 }
 

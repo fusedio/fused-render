@@ -165,6 +165,10 @@ export interface AnnPage {
   /** A canvas: the node its workbench holds selected, by name; stamped on
    *  notes as `pageNode`. */
   node?: string;
+  /** The host's own id for the tab showing the page. Never stamped on a note:
+   *  it tells the switch question a tab switch from a view switch inside one
+   *  tab (`ui/switch-ask`). */
+  tab?: string;
 }
 
 /**
