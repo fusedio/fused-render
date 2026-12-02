@@ -2439,11 +2439,13 @@ function ChatBody(props: ChatBodyProps) {
         /* no answer is not a NO: the walkthrough's seat stays */
         if (live && probeTry < PROBE_RETRIES) {
           retry = window.setTimeout(() => setProbeTry((n) => n + 1), PROBE_RETRY_MS);
-        } else {
-          // Every ask failed: the machine has not said it can record, so a
-          // mic seeded from an older answer (`lastAudioProbe`) goes.
+        } else if (live) {
+          // Every ask of THIS mount failed: the machine has not said it can
+          // record, so a mic seeded from an older answer (`lastAudioProbe`)
+          // goes. A mount already gone (unmount, a re-arm) clears nothing: a
+          // newer probe may have written that seed (Bugbot, #2629).
           lastAudioProbe = null;
-          if (live) setDictate(false);
+          setDictate(false);
         }
       });
     return () => {

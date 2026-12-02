@@ -234,7 +234,9 @@ const pathOfUrl = (url: string) => url.split(/[?#]/, 1)[0];
 // last layout kept (`content-visibility` — which also stops its animation
 // frames while hidden), and it is inert (the effect beside the bridge).
 // Showing it again changes nothing in it but that it is drawn.
-const FRAME_HIDDEN_STYLE = { visibility: "hidden", contentVisibility: "hidden" } as const;
+// `pointer-events: none` as well (Bugbot, #2629): a later-mounted frame
+// stacks above the shown one, and no press may land in it.
+const FRAME_HIDDEN_STYLE = { visibility: "hidden", contentVisibility: "hidden", pointerEvents: "none" } as const;
 const frameShown = (frame: HTMLIFrameElement) => frame.style.visibility !== "hidden";
 
 function stateIds(state: HistoryWsState | null, count: number): string[] | null {
