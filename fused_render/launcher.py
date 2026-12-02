@@ -189,6 +189,12 @@ SUSPEND_TTL_S = 45.0
 RECORDER_HOLDER = "_recorder"
 
 _suspend_lock = threading.Lock()
+#: Held from a transition to its native call, so the native side hears the
+#: on/off calls in the order the holds changed (two requests on two threads
+#: could otherwise hand it a stale False after a newer True). Safe to hold
+#: across the call: app.py's hook only queues onto the main thread
+#: (`AppHelper.callAfter`), never blocks on it nor calls back in here.
+_suspend_apply_lock = threading.Lock()
 _suspend_holders: dict[str, float | None] = {}  # holder -> expiry (monotonic), None = until released
 _suspend_timer: threading.Timer | None = None
 
@@ -228,32 +234,34 @@ def suspend_hold(holder: str | None, on: bool) -> bool:
     recorder's single hold (no expiry); a named hold expires unless re-asserted
     within `SUSPEND_TTL_S`. Returns whether the shortcuts are suspended now."""
     key = holder or RECORDER_HOLDER
-    now = _now()
-    with _suspend_lock:
-        before = bool(_suspend_holders)
-        _prune_holders(now)
-        if on:
-            _suspend_holders[key] = None if holder is None else now + SUSPEND_TTL_S
-        else:
-            _suspend_holders.pop(key, None)
-        after = bool(_suspend_holders)
-        _reschedule_expiry(now)
-    if after != before:
-        _apply_suspend(after)
+    with _suspend_apply_lock:
+        with _suspend_lock:
+            now = _now()
+            before = bool(_suspend_holders)
+            _prune_holders(now)
+            if on:
+                _suspend_holders[key] = None if holder is None else now + SUSPEND_TTL_S
+            else:
+                _suspend_holders.pop(key, None)
+            after = bool(_suspend_holders)
+            _reschedule_expiry(now)
+        if after != before:
+            _apply_suspend(after)
     return after
 
 
 def expire_suspend_holds() -> None:
     """Drop the named holds that ran out; the last one gone binds the
     shortcuts again (the expiry timer's callback)."""
-    now = _now()
-    with _suspend_lock:
-        before = bool(_suspend_holders)
-        _prune_holders(now)
-        after = bool(_suspend_holders)
-        _reschedule_expiry(now)
-    if before and not after:
-        _apply_suspend(False)
+    with _suspend_apply_lock:
+        with _suspend_lock:
+            now = _now()
+            before = bool(_suspend_holders)
+            _prune_holders(now)
+            after = bool(_suspend_holders)
+            _reschedule_expiry(now)
+        if before and not after:
+            _apply_suspend(False)
 
 
 def notify_settings_changed(hotkey_spec: str | None) -> None:

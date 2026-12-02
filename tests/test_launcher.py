@@ -306,6 +306,40 @@ def test_suspend_hold_expires_unless_reasserted(home, holds):
     assert calls == [True, False, True]
 
 
+def test_suspend_native_calls_follow_the_hold_order(home, holds):
+    """Two requests on two threads: the native side hears on/off in the order
+    the holds changed, so its last word is always "a hold stands" (here: none).
+    The hook stalls the first call until the second thread has finished — or,
+    with the calls serialised as they must be, until its bounded wait runs out."""
+    import threading
+
+    calls = []
+    in_hook = threading.Event()
+    other_done = threading.Event()
+
+    def hook(on):
+        if on and not calls:
+            in_hook.set()
+            other_done.wait(0.5)
+        calls.append(on)
+
+    launcher.native_hooks["suspend"] = hook
+    first = threading.Thread(target=launcher.suspend_hold, args=("win-a", True))
+    first.start()
+    assert in_hook.wait(5)
+
+    def release():
+        launcher.suspend_hold("win-a", False)
+        other_done.set()
+
+    second = threading.Thread(target=release)
+    second.start()
+    first.join(5)
+    second.join(5)
+    assert calls == [True, False]
+    assert calls[-1] is bool(launcher._suspend_holders)
+
+
 def test_suspend_route_takes_a_holder(home, tmp_path, holds):
     calls = []
     launcher.native_hooks["suspend"] = calls.append

@@ -1,5 +1,6 @@
 // General: appearance, windows, the launcher's shortcuts, updates.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { holdLauncherShortcuts, launcherHolderId } from "@platform/lib/launcher-hold";
 import {
   getConfig,
   getPrefs,
@@ -338,9 +339,6 @@ export function LauncherHotkeyControl({ prefs, onChange }: PrefControlProps) {
 // they are suspended for the recording, as the launcher's recorder does, under
 // a hold of its own (launcher.py `suspend_hold`: it neither releases a
 // search's hold nor is released by one), re-asserted inside its expiry.
-// Re-asserting the recorder's launcher hold, inside its server-side expiry (launcher.py SUSPEND_TTL_S, 45 s).
-const RECORD_KEEP_MS = 15_000;
-
 export function SearchHotkeyControl({ prefs, onChange }: PrefControlProps) {
   const spec = prefs.search?.hotkey || DEFAULT_SEARCH_HOTKEY;
   const [recording, setRecording] = useState(false);
@@ -349,19 +347,26 @@ export function SearchHotkeyControl({ prefs, onChange }: PrefControlProps) {
   const [pending, setPending] = useState(false);
   const launcherOn = !!prefs.launcher?.available;
   // This window hears other windows' prefs writes (the revision `prefsSuperseded` compares against). The channel
-  // only: the page already holds the prefs it was given, so no second read is made for it.
-  useEffect(() => onPrefsWrittenElsewhere(() => undefined), []);
+  // only: the page already holds the prefs it was given, so no second read is made for it. A write that changed
+  // the search key (another window's, or the one that superseded this window's own PUT) moves this row to it: the
+  // payload is that PUT's whole reply, but only its `search` is taken, onto the prefs the page holds — this row
+  // follows the stored chord, nothing else on the page is touched.
+  const prefsNow = useRef(prefs);
+  prefsNow.current = prefs;
+  useEffect(
+    () =>
+      onPrefsWrittenElsewhere((p) => {
+        const next = p.search?.hotkey;
+        if (!next || next === (prefsNow.current.search?.hotkey || DEFAULT_SEARCH_HOTKEY)) return;
+        onChange({ ...prefsNow.current, search: { hotkey: next } });
+      }),
+    [onChange],
+  );
 
   useEffect(() => {
     if (!recording || !launcherOn) return;
-    const holder = "recorder-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
-    const held = postLauncherSuspend(true, holder).catch(() => undefined);
-    const keep = window.setInterval(() => void postLauncherSuspend(true, holder).catch(() => undefined), RECORD_KEEP_MS);
-    return () => {
-      window.clearInterval(keep);
-      // After the hold was answered, so the two can never land in the wrong order.
-      void held.then(() => postLauncherSuspend(false, holder).catch(() => undefined));
-    };
+    // Taken, re-asserted and given back one request at a time, in order (platform/lib/launcher-hold).
+    return holdLauncherShortcuts(launcherHolderId("recorder"));
   }, [recording, launcherOn]);
 
   useEffect(() => {

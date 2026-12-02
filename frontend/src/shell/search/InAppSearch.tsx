@@ -17,7 +17,8 @@
 // take ⌥1…9 before this page heard them — the launcher's live shortcuts are suspended, as the Preferences
 // recorder suspends them, and given back on close.
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { getPrefsShared, postLauncherSuspend } from "@platform/lib/api";
+import { getPrefsShared } from "@platform/lib/api";
+import { holdLauncherShortcuts, launcherHolderId } from "@platform/lib/launcher-hold";
 import { useBotsAvailable, useLauncherAvailable } from "@platform/lib/bots-available";
 import { useExpertsEnabled } from "@platform/lib/experts-flag";
 import { isMac } from "@platform/lib/platform";
@@ -53,8 +54,6 @@ const HOME_ROW: LauncherRow = { home: true, kind: "home", path: "", url: "/" };
 // copy) and the fresh reply replaces it; the mount reads it once in the background so even the first opening has it.
 let lastEmpty: { rows: LauncherRow[]; filesReason: string } | null = null;
 const PREFETCH_MS = 1500;
-// Re-asserting the launcher hold, well inside its server-side expiry (launcher.py SUSPEND_TTL_S, 45 s).
-const SUSPEND_KEEP_MS = 15_000;
 
 function fetchRows(text: string): Promise<{ rows: LauncherRow[]; filesReason: string } | null> {
   return fetch("/api/launcher?q=" + encodeURIComponent(text), { cache: "no-store" }).then(async (r) => {
@@ -173,11 +172,10 @@ function SearchPanel({ home, onPick, afterPick, fallbackFocus }: Parameters<type
   // that dies holding lets go on its own (launcher.py `suspend_hold`).
   useEffect(() => {
     if (!launcherOn) return;
-    const holder = "search-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
-    // The give-back is sent after the suspend has been answered, so a quick open-and-close can never land them
-    // in the wrong order; a page going away sends it at once (keepalive outlives the page).
-    const suspended = postLauncherSuspend(true, holder).catch(() => undefined);
-    const keep = window.setInterval(() => void postLauncherSuspend(true, holder).catch(() => undefined), SUSPEND_KEEP_MS);
+    const holder = launcherHolderId("search");
+    // Taken, re-asserted and given back one request at a time, in order (platform/lib/launcher-hold); a page
+    // going away gives it back at once (keepalive outlives the page).
+    const release = holdLauncherShortcuts(holder);
     const resume = () =>
       fetch("/api/launcher/suspend", {
         method: "POST",
@@ -187,9 +185,8 @@ function SearchPanel({ home, onPick, afterPick, fallbackFocus }: Parameters<type
       }).catch(() => undefined);
     window.addEventListener("pagehide", resume);
     return () => {
-      window.clearInterval(keep);
       window.removeEventListener("pagehide", resume);
-      void suspended.then(resume);
+      release();
     };
   }, [launcherOn]);
 
