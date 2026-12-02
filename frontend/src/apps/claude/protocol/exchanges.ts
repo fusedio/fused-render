@@ -10,8 +10,10 @@
 //   hidden   earlier prose, tool rows, thinking, notices (in original order);
 //   visible  the FINAL ANSWER (the trailing contiguous text segments of the
 //            exchange's last assistant turn), every earlier ANSWER that ended
-//            a run right before a background-task wake (see `wakeAnswers`),
-//            subagent cards, expert view cards, and anything that is not a segment at all (an open
+//            a run (see `wakeAnswers`): the text right before a wake notice
+//            (background task, peer message / hand-back, scheduled wake-up) or
+//            a text the server marked `final`, subagent cards, expert view
+//            cards, and anything that is not a segment at all (an open
 //            permission / question / plan card, an unanswered-call notice).
 //
 // A LIVE exchange has no fold. While its turn streams, the trailing contiguous
@@ -196,22 +198,30 @@ function answerStart(segs: readonly (Segment | null | undefined)[]): number {
   return blank ? -1 : start;
 }
 
-const isTaskWake = (seg: Segment | null | undefined): boolean =>
-  !!seg && seg.kind === "notice" && (seg as { source?: unknown }).source === "task";
+/** A notice that re-entered a FINISHED run: the server's `wake` flag, or on an
+ *  older server (flag absent) any `source: "task"` notice. `wake: false` is a
+ *  mid-run completion report and bounds nothing. */
+const isRunWake = (seg: Segment | null | undefined): boolean => {
+  if (!seg || seg.kind !== "notice") return false;
+  return seg.wake === true || (seg.wake === undefined && seg.source === "task");
+};
 
-/** The answers a background-task wake leaves behind. Claude answers, ends its
- *  run, and a finished subagent / shell / monitor wakes it into the SAME
- *  exchange (no user turn); the short status line it then writes would be the
- *  only "final answer" and the real one would fold away. Text with no tool call
- *  after it is an end_turn by definition, and a mid-run task notice only ever
- *  lands after tool results, so a text run whose next segment (flattened across
- *  the exchange's turns, holes skipped) is a `source: "task"` notice ended a
- *  run: it is an answer. Decided on the RAW segments, so a wake that
- *  `droppedNoticeIndexes` keeps from drawing still bounds the run; notices of
- *  other sources (app_state, compact) bound nothing. A flat turn (no segments)
- *  counts as one text entry. All-blank runs are not answers, as in
- *  `answerStart`. Per turn: the answer segment indexes, and whether the flat
- *  body is one. */
+/** The answers a run end leaves behind. Claude answers, ends its run, and is
+ *  woken into the SAME exchange with no user turn (a finished subagent / shell /
+ *  monitor, a peer message or hand-back, a scheduled wake-up); the short line it
+ *  then writes would be the only "final answer" and the real one would fold
+ *  away. Text with no tool call after it is an end_turn by definition, and a
+ *  mid-run notice only ever lands after tool results, so a text run whose next
+ *  segment (flattened across the exchange's turns, holes skipped) is a wake
+ *  notice (`isRunWake`) ended a run: it is an answer. A text segment the server
+ *  marked `final` (a main-turn `result` followed it) is the same thing seen
+ *  without a notice at the seam (a task that finished mid-run, so its notice sits
+ *  earlier). Decided on the RAW segments, so a wake that `droppedNoticeIndexes`
+ *  keeps from drawing (a peer hand-back whose subagent card is already drawn)
+ *  still bounds the run; notices of other sources (app_state, compact) bound
+ *  nothing. A flat turn (no segments) counts as one text entry. All-blank runs
+ *  are not answers, as in `answerStart`. Per turn: the answer segment indexes,
+ *  and whether the flat body is one. */
 function wakeAnswers(group: readonly Asst[]): { idx: Set<number>; flat: boolean }[] {
   const out = group.map(() => ({ idx: new Set<number>(), flat: false }));
   type Entry = { turn: number; at: number; seg: Segment | null };
@@ -222,10 +232,10 @@ function wakeAnswers(group: readonly Asst[]): { idx: Set<number>; flat: boolean 
     else if (t.text.trim()) flow.push({ turn: k, at: -1, seg: null });
   });
   const entryText = (e: Entry) => (e.seg ? segHasText(e.seg) : true);
-  flow.forEach((e, p) => {
-    if (!isTaskWake(e.seg)) return;
+  // Mark the contiguous text run that ends at flow[from] (inclusive).
+  const markRun = (from: number) => {
     const run: Entry[] = [];
-    for (let q = p - 1; q >= 0; q--) {
+    for (let q = from; q >= 0; q--) {
       const f = flow[q]!;
       if (f.seg && viewKind(f.seg) !== "text") break;
       run.push(f);
@@ -235,6 +245,10 @@ function wakeAnswers(group: readonly Asst[]): { idx: Set<number>; flat: boolean 
       if (f.at < 0) out[f.turn]!.flat = true;
       else out[f.turn]!.idx.add(f.at);
     }
+  };
+  flow.forEach((e, p) => {
+    if (isRunWake(e.seg)) markRun(p - 1);
+    else if (e.seg && e.seg.kind === "text" && e.seg.final === true) markRun(p);
   });
   return out;
 }

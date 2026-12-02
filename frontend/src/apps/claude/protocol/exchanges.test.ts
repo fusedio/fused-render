@@ -306,6 +306,43 @@ describe("planExchanges: answers that ended a run before a task wake", () => {
     expect(p.hidden).toEqual([]);
     expect(p.fold).toBeNull();
   });
+  const wk = (source: string, over: Record<string, unknown> = {}): Segment =>
+    ({ kind: "notice", text: "woke", status: "", source, wake: true, ...over }) as unknown as Segment;
+  test("a peer or scheduled wake keeps the answer before it", () => {
+    for (const n of [wk("peer"), wk("wake")]) {
+      const p = at(plan([user("u"), reply("a1", [tool("a"), text("ANSWER"), n, tool("b"), text("s")])]), "a1");
+      expect(p.hidden).toEqual([0, 2, 3]);
+    }
+  });
+  test("wake:false on a task notice is a mid-run report and bounds nothing", () => {
+    const n = wk("task", { wake: false });
+    const p = at(plan([user("u"), reply("a1", [tool("a"), text("narration"), n, text("final")])]), "a1");
+    expect(p.hidden).toEqual([0, 1, 2]);
+  });
+  test("a task notice with no wake flag keeps the round-1 behaviour", () => {
+    const p = at(plan([user("u"), reply("a1", [tool("a"), text("ANSWER"), wake(), text("s")])]), "a1");
+    expect(p.hidden).toEqual([0, 2]);
+  });
+  test("a final-marked text stays visible with no notice at the seam", () => {
+    const p = at(plan([user("u"), reply("a1", [tool("a"), { ...text("ANSWER"), final: true } as Segment, tool("b"), text("s")])]), "a1");
+    expect(p.hidden).toEqual([0, 2]);
+  });
+  test("a final-marked segment keeps its whole text run", () => {
+    const fin = { ...text("b"), final: true } as Segment;
+    const p = at(plan([user("u"), reply("a1", [tool("a"), text("a"), fin, tool("b"), text("s")])]), "a1");
+    expect(p.hidden).toEqual([0, 3]);
+  });
+  test("a final-marked text in an earlier turn of the exchange is visible", () => {
+    const m = plan([user("u"), reply("a1", [tool("a"), { ...text("ANSWER"), final: true } as Segment]), reply("a2", [tool("b"), text("s")])]);
+    expect(at(m, "a1").hidden).toEqual([0]);
+    expect(at(m, "a2").hidden).toEqual([0]);
+  });
+  test("a dropped peer notice still bounds the answer", () => {
+    const hand = wk("peer", { tool_use_id: "g" });
+    const p = at(plan([user("u"), reply("a1", [agent("g"), text("ANSWER"), hand, text("s")])]), "a1");
+    expect(p.hidden).toEqual([]);
+    expect(p.fold).toBeNull();
+  });
   test("a live exchange hides nothing", () => {
     const p = at(plan([user("u"), reply("a1", [tool("a"), text("ANSWER"), wake(), text("s")])], { running: true }), "a1");
     expect(p.hidden).toEqual([]);
