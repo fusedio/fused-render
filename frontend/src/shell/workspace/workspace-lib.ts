@@ -13,6 +13,7 @@
 
 import { rootedFsPath } from "@platform/lib/path-url";
 import { PENDING_KEY_PREFIX } from "@platform/lib/queue";
+import { isNewTabModClick } from "@platform/lib/new-tab-gesture";
 import { appPathFromPath } from "@shell/current-apps-lib";
 import { nodeName, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import { modeTitle } from "@platform/lib/mode-name";
@@ -229,6 +230,70 @@ export function normalizeOpenUrl(raw: string, base: string): NormalizedUrl | nul
   } catch {
     return null;
   }
+}
+
+/**
+ * AN IN-APP PAGE A NEW TAB MAY HOLD (SPEC §56 WS-51): `raw` resolved against
+ * `base`, as the same-origin path+query+hash, when it is a page of this SPA
+ * (`isSpaUrl`, the embed spellings included — a tab holds those, WS-8) or a
+ * `/render` page; null for anything else — another origin, `/api/…` (raw
+ * bytes, downloads), the setup wizard, a static file, `javascript:`, `blob:`.
+ */
+export function tabPageUrl(raw: string, base: string): string | null {
+  const n = normalizeOpenUrl(raw, base);
+  if (!n || n.kind !== "same" || !n.url.startsWith("/")) return null;
+  const { path } = splitUrl(n.url);
+  return isSpaUrl(n.url) || path === "/render" ? n.url : null;
+}
+
+/** A click on a link, as `newTabClickUrl` reads it (plain data, so the rule
+ *  is testable without a DOM). */
+export interface NewTabClick {
+  /** "click" (primary, or a key's Enter) or "auxclick" (the middle button). */
+  type: string;
+  button: number;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+  defaultPrevented: boolean;
+  /** The platform's new-tab modifier is ⌘ (macOS), else Ctrl. */
+  isMac: boolean;
+  /** The anchor's `href` attribute as written (null: none). */
+  href: string | null;
+  /** The anchor's resolved `href` property. */
+  resolved: string;
+  /** The anchor's `target` attribute ("" when none). */
+  target: string;
+  /** The anchor carries `download`. */
+  download: boolean;
+}
+
+/**
+ * A LINK CLICK THAT MEANS "A NEW TAB" IN A WORKSPACE (SPEC §56 WS-51): the
+ * in-app page (`tabPageUrl`) it should open as a tab of the host, else null
+ * (the click is left alone). New-tab gestures: ⌘-click (Ctrl off macOS, with
+ * or without Shift), the middle button, and a plain click on a `_blank`
+ * link. Never: a click a component already took (`defaultPrevented`), Alt
+ * (a download in a browser), a `download` link, an in-page `#` link, or any
+ * link that is not an in-app page. `here` is the document's own path+query.
+ */
+export function newTabClickUrl(c: NewTabClick, base: string, here: string): string | null {
+  if (c.defaultPrevented || c.download || c.altKey || c.href === null) return null;
+  const attr = c.href.trim();
+  if (!attr || attr.startsWith("#") || /^javascript:/i.test(attr)) return null;
+  const plain = c.button === 0 && !c.metaKey && !c.ctrlKey && !c.shiftKey;
+  const gesture =
+    c.type === "auxclick"
+      ? c.button === 1
+      : c.type === "click" && (isNewTabModClick(c, c.isMac) || (plain && c.target.trim().toLowerCase() === "_blank"));
+  if (!gesture) return null;
+  const url = tabPageUrl(c.resolved, base);
+  if (url === null) return null;
+  // A link to a place on this very page is a scroll, not a page.
+  const { path, query, hash } = splitUrl(url);
+  if (hash && joinUrl({ path, query, hash: "" }) === stripHash(here)) return null;
+  return url;
 }
 
 /** A url's `_mode`, "" when it names none. */

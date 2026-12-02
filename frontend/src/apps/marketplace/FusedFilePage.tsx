@@ -43,6 +43,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   ArrowUpRight,
+  CopyPlus,
   FileArchive,
   FolderOpen,
   LayoutPanelTop,
@@ -81,6 +82,7 @@ import {
   appfilePreviewUrl,
   getAppFileProbe,
   installAppFile,
+  installAppFileCopy,
   type AppFileProbe,
   type HttpError,
 } from "@platform/lib/api";
@@ -101,6 +103,7 @@ import { CURRENT_APPS_CHANGED_EVENT, announceCurrentAppsChanged } from "@platfor
 import { openUninstallApp } from "@platform/lib/uninstall-app";
 import { appPageHref } from "@platform/lib/marketplace";
 import { EmptyState } from "./shared";
+import { InstallCopyDialog } from "./InstallCopyDialog";
 import { trustItemsForFile } from "./trust";
 
 // -- Data ------------------------------------------------------------------------
@@ -553,6 +556,7 @@ function primaryLabel(t: AppFileProbe): string {
 export function FusedFilePage({ path }: { path: string }) {
   const { probe, error, reload, replace } = useProbe(path);
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
+  const [copyOpen, setCopyOpen] = useState(false);
   const fileName = basename(path);
   const folder = dirname(path);
   const meta = probe?.metadata ?? null;
@@ -662,6 +666,14 @@ export function FusedFilePage({ path }: { path: string }) {
     } catch (e) {
       setPhase({ kind: "error", message: (e as Error).message || "Install failed" });
     }
+  };
+
+  const installCopy = async (copyName: string) => {
+    const res = await installAppFileCopy(path, copyName);
+    announceCurrentAppsChanged();
+    notify({ title: `${res.name} installed as a copy`, tone: "info" });
+    setCopyOpen(false);
+    openEntry(res.entry);
   };
 
   // ---- primary action ----
@@ -779,6 +791,17 @@ export function FusedFilePage({ path }: { path: string }) {
       label: "Reinstall from this file…",
       icon: <RotateCcw size={14} strokeWidth={2} />,
       onClick: () => setPhase({ kind: "armed" }),
+    });
+  }
+  // A second, independent app from this file (InstallCopyDialog): for a file
+  // whose app is already here or whose name is taken. Not for a GitHub-link
+  // file — it installs as a clone, found by its remote, and a second clone of
+  // one repo would confuse that.
+  if ((t.installed || t.state === "clash") && !t.git && (phase.kind === "idle" || phase.kind === "error")) {
+    menu.push({
+      label: "Install as a copy…",
+      icon: <CopyPlus size={14} strokeWidth={2} />,
+      onClick: () => setCopyOpen(true),
     });
   }
   if (t.installed && t.state !== "clash" && !IS_EMBED) {
@@ -960,6 +983,14 @@ export function FusedFilePage({ path }: { path: string }) {
           </>
         }
       />
+      {copyOpen && (
+        <InstallCopyDialog
+          appName={name}
+          takenSlug={basename(t.path)}
+          onInstall={installCopy}
+          onClose={() => setCopyOpen(false)}
+        />
+      )}
     </DetailLayout>
   );
 }

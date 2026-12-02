@@ -79,7 +79,10 @@
 }
 
 /* THE ARROWS (owner, 2026-11-29: "scroll + arrows"): one at each end of the
-   strip while it overflows; the one with nothing more to show is dimmed. */
+   strip while it overflows; the one with nothing more to show is dimmed.
+   The strip's tabs span y 4-36 of the 36px bar (padding-top 4px), so a 24px
+   button needs an 8px top margin to sit on the tabs' centre line; 6px left
+   it 2px high. */
 .ws-strip-arrow,
 .ws-strip-new {
   flex: 0 0 auto;
@@ -88,7 +91,7 @@
   justify-content: center;
   width: 24px;
   height: 24px;
-  margin: 6px 4px 0;
+  margin: 8px 4px 0;
   padding: 0;
   border: none;
   border-radius: 6px;
@@ -106,10 +109,15 @@
   opacity: 0.35;
   cursor: default;
 }
-/* THE + (WS-44): after the strip's own gutter; while the strip overflows
-   (no gutter then) a little off its faded edge, the › beside it. */
+/* THE + (WS-44): right beside the last tab (the tabs' own 2px gap), not past
+   the strip's 8px gutter as well: behind an inactive tab's hidden x seat that
+   gutter left the + floating. While the strip overflows it sits a little off
+   its faded edge, the next arrow beside it. */
+.ws-strip-bar:not(.is-over) > .ws-strip {
+  padding-right: 0;
+}
 .ws-strip-new {
-  margin-left: 0;
+  margin-left: 2px;
 }
 .ws-strip-bar.is-over > .ws-strip-new {
   margin-left: 4px;

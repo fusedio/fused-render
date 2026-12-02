@@ -105,7 +105,7 @@ def test_call_on_an_unconnected_provider_says_where_to_connect(api):
         fused_connect.call("slack", "post", {})
     msg = str(e.value)
     assert "slack is not connected" in msg
-    assert "Preferences" in msg and "Connections" in msg
+    assert "Preferences" in msg and "Integrations" in msg
 
 
 def test_other_http_errors_carry_the_server_sentence(api):

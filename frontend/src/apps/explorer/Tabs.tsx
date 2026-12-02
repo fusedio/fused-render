@@ -14,6 +14,7 @@
 // written again by React.
 import { useEffect, useRef, useState } from "react";
 import { navigateUrl, rootedFsPath, urlForFsPath, IS_EMBED, VIEW_PREFIX, EMBED_PREFIX } from "@platform/lib/router";
+import { openInNewTab } from "@platform/lib/workspace-bridge";
 import { basename } from "@platform/lib/format";
 import {
   leaf,
@@ -335,9 +336,11 @@ export default function Tabs({ config }: { config: Config }) {
               title="Open in a new tab"
               onClick={(e) => {
                 // Open this tab's live location as a plain (non-layout) view
-                // in a new browser tab; don't also activate the tab.
+                // in a new browser tab (a tab of the host in a workspace,
+                // §56 WS-51); don't also activate the tab.
                 e.stopPropagation();
-                window.open(urlForFsPath(t.path, t.query), "_blank");
+                const url = urlForFsPath(t.path, t.query);
+                if (!openInNewTab(url)) window.open(url, "_blank");
               }}
             >
               <ShareIcon size={12} />

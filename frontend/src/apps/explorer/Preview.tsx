@@ -57,7 +57,7 @@ import { dismissNotification, dismissPopup, notify } from "@platform/lib/notific
 import { syncRegistryToast, troubleReport } from "@platform/lib/trouble";
 import { templateModeIcon, modeTitle, KNOWN_SENTINEL_MODES } from "@apps/explorer/ModeSwitcher";
 import { embedSrc } from "@platform/lib/layout-codec";
-import { askInWorkspace, openInWorkspace, takeWorkspaceModeSwitch, useWorkspacePlace } from "@platform/lib/workspace-bridge";
+import { askInWorkspace, openInNewTab, openInWorkspace, takeWorkspaceModeSwitch, useWorkspacePlace } from "@platform/lib/workspace-bridge";
 import { flushedBeforeSwitch, modeSwitchQuery } from "@apps/explorer/lib/frame-mode-url";
 import { TabModeUrl, type ModeAskAnswer } from "@apps/explorer/TabModeUrl";
 import { nodeOfFile, nodePageShot, type NodeOfFile } from "@apps/explorer/lib/node-shot";
@@ -287,6 +287,12 @@ export function shareRow(args: {
   ];
 }
 
+// "Open in New Tab": a tab of the host in a workspace (§56 WS-51), else a
+// browser tab (a native window in the desktop app).
+function openNewTab(url: string): void {
+  if (!openInNewTab(url)) window.open(url, "_blank", "noopener");
+}
+
 // THE FILE MENU FOR A REMOTE LOCATION (`remoteUrl`, RemoteView.tsx): the file
 // on screen is the cache's local copy of an `s3://` object, and every verb of
 // the ordinary menu — rename, delete, duplicate, cut, reveal, share, open in
@@ -298,7 +304,7 @@ function remoteFileMenu(remoteUrl: string): MenuEntry[] {
       {
         label: "Open in New Tab",
         icon: MenuIcons.newTab,
-        onClick: () => window.open(urlForFsPath(remoteUrl), "_blank", "noopener"),
+        onClick: () => openNewTab(urlForFsPath(remoteUrl)),
       },
     ],
     copy: [
@@ -669,7 +675,7 @@ function usePreviewFileMenu(
       {
         label: "Open in New Tab",
         icon: MenuIcons.newTab,
-        onClick: () => window.open(urlForFsPath(fsPath), "_blank", "noopener"),
+        onClick: () => openNewTab(urlForFsPath(fsPath)),
       },
       // Absent where no TerminalDrawer is mounted to open (an embedded pane,
       // App.tsx) or on Windows, where the drawer's shell isn't offered.
@@ -765,7 +771,7 @@ function usePreviewFileMenu(
                   tone: "error",
                 })
               ),
-            onOpenInNewTab: () => window.open(urlForFsPath(crumb), "_blank", "noopener"),
+            onOpenInNewTab: () => openNewTab(urlForFsPath(crumb)),
           })
         : barMenuItems(),
     });

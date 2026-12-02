@@ -1863,7 +1863,7 @@ function tabDoorNow(): TabPeekDoor | null {
   return tabDoors[tabDoors.length - 1]?.door ?? null;
 }
 
-/** WHOSE KEYS (TaskWorkspace's window shortcuts — j/k, Enter, n, x, ⌘K): the
+/** WHOSE KEYS (TaskWorkspace's window shortcuts — j/k, Enter, n, x, /): the
  *  page and the rail's Tasks card can each mount a Workspace, and a hidden
  *  card's must never act on a key typed elsewhere. A Workspace inside a rail
  *  card owns only keys typed inside that card; one on the page, every key
@@ -1872,7 +1872,7 @@ function tabDoorNow(): TabPeekDoor | null {
  *  A Workspace under `inert` owns NO key (Bugbot and CodeRabbit, 2026-11-08):
  *  the card's list goes inert under an open chat (and the whole card while
  *  it is down), but the Workspace's listener sits on the window, which
- *  `inert` does not reach — so `n`, `x`, `j` or ⌘K typed on the chat's Back
+ *  `inert` does not reach — so `n`, `x`, `j` or `/` typed on the chat's Back
  *  would have created, archived or re-selected in the list behind it. */
 export const RAIL_CARD_SELECTOR = ".claude-rail-peek";
 

@@ -15,12 +15,12 @@
 // in a tab — Home always — is switched to).
 //
 // SEARCH HEADS IT (owner, 2026-12-01: "add the search icon top of the menu,
-// and on the same row, on the right side, the shortcut for it … on click we
-// show the native search spotlight thing we have"): the sidebar's Search row
-// — the launcher panel, its shortcut (⌥Space, as Preferences has it bound)
-// at the row's right end. It is that panel or nothing: where this process
-// has no launcher (a browser) there is no row, as the sidebar has none. The
-// `/new-tab` page is not a stand-in for it ("the new tab thing is gone").
+// and on the same row, on the right side, the shortcut for it"): the
+// sidebar's Search row — the window's in-app search (SPEC §57; owner,
+// 2026-12-02: it was the native launcher panel, so a browser had no row), its
+// shortcut (⌘K, as Settings › Keyboard has it) at the row's right end. On
+// every platform. The `/new-tab` page is not a stand-in for it ("the new tab
+// thing is gone").
 //
 // The host's document draws it, over the tabs' frames, and it OUTLIVES ITS
 // LISTS: the frames record the files they open and the sidebar's rows stamp
@@ -31,7 +31,7 @@
 // CLOSES: after a pick of a page, to the tab that pick shows (a new one, or
 // the one it switched to — so a pick of the page already on screen does not
 // leave the keys nowhere); after one that opens something of its own (the
-// New app modal, a tour, the launcher), nowhere; closed by the window losing
+// New app modal, a tour, the search), nowhere; closed by the window losing
 // focus, nowhere — the reader put the keys where they are; by a press
 // outside it (the menu's own backdrop takes a press on the page, so the
 // page never hears it), to the tab on screen, which is what was pressed;
@@ -39,11 +39,11 @@
 // frame ⌘T was pressed in, else the +.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Clock, Plus, Search, Settings, Star } from "lucide-react";
-import { getPrefsShared, showLauncher } from "@platform/lib/api";
 import { armBookmark } from "@platform/lib/bookmarks";
-import { useBotsAvailable, useLauncherAvailable } from "@platform/lib/bots-available";
+import { useBotsAvailable } from "@platform/lib/bots-available";
 import { useExpertsEnabled } from "@platform/lib/experts-flag";
 import { chordLabel, MOD_LABEL } from "@platform/lib/platform";
+import { useSearchKeyLabel } from "@platform/lib/search-key";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -99,6 +99,7 @@ export default function NewTabMenu({
   onOpenChange,
   onOpenPage,
   onNewApp,
+  onSearch,
   returnFocus,
 }: {
   home: string;
@@ -108,10 +109,13 @@ export default function NewTabMenu({
   onOpenPage: (href: string) => void;
   /** The sidebar's New app composer, in the window's modal. */
   onNewApp: () => void;
+  /** The window's in-app search (SPEC §57). */
+  onSearch: () => void;
   /** Where the keyboard goes when the menu closes (header): the shown tab's
    *  frame (`toShownTab`: a page was picked, or the page was pressed); else
-   *  the frame ⌘T was pressed in. Null: the menu's own default (the +). */
-  returnFocus?: (toShownTab: boolean) => HTMLElement | null;
+   *  the frame ⌘T was pressed in. Null: the menu's own default (the +).
+   *  False: nowhere — something else took it (the search's key). */
+  returnFocus?: (toShownTab: boolean) => HTMLElement | null | false;
 }) {
   // Each opening reads the lists again (header). The recents store says it
   // changed only when the sidebar's three slots did, so the read's own
@@ -124,7 +128,7 @@ export default function NewTabMenu({
   const picked = useRef<"page" | "own" | null>(null);
   // Where this opening's close sends the keyboard, asked of the host ONCE:
   // the menu and every submenu standing at the close each ask.
-  const closeTarget = useRef<HTMLElement | null | undefined>(undefined);
+  const closeTarget = useRef<HTMLElement | null | false | undefined>(undefined);
   const openNow = useRef(open);
   openNow.current = open;
   useEffect(() => {
@@ -134,35 +138,18 @@ export default function NewTabMenu({
     setOpens((n) => n + 1);
     void hydrateRecents().then(() => setRecentsRead((n) => n + 1));
   }, [open]);
-  // SEARCH (header): only where this process has the launcher, with the
-  // shortcut Preferences has it on — read on each opening, since it can be
-  // rebound there.
-  const launcherOn = useLauncherAvailable(true);
   // BOTS (WS-50) where the app offers them: the server's bots, or the experts
   // without them (Windows) — the gate the rail's Bots door had (ClaudeRail
   // `botsDoor`).
   const botsOn = useBotsAvailable(true);
   const expertsOn = useExpertsEnabled();
   const pages = newTabMenuPages(AI_MODELS, { bots: botsOn || expertsOn });
-  const [searchKeys, setSearchKeys] = useState("");
-  useEffect(() => {
-    if (!open || !launcherOn) return;
-    let live = true;
-    getPrefsShared().then(
-      (p) => {
-        if (live) setSearchKeys(p.launcher?.display || "");
-      },
-      () => undefined,
-    );
-    return () => {
-      live = false;
-    };
-  }, [open, launcherOn]);
-  // The panel takes the keyboard itself. A miss (the panel went with the
-  // preference) is nothing to show, as from the sidebar's row.
+  // SEARCH (header): its shortcut as Settings › Keyboard has it — it can be
+  // rebound there. The search takes the keyboard itself.
+  const searchKeys = useSearchKeyLabel();
   const search = () => {
     picked.current = "own";
-    showLauncher().catch(() => undefined);
+    onSearch();
   };
 
   const input = useNewTabInput(home, opens);
@@ -225,6 +212,7 @@ export default function NewTabMenu({
     if (closeTarget.current === undefined) {
       closeTarget.current = returnFocus?.(picked.current === "page" || pressedOut.current) ?? null;
     }
+    if (closeTarget.current === false) return false;
     return closeTarget.current ?? true;
   };
   // A submenu closing by itself (←, the pointer moving on) hands the keys
@@ -332,15 +320,13 @@ export default function NewTabMenu({
         className={POPUP}
         finalFocus={finalFocus}
       >
-        {launcherOn && (
-          <DropdownMenuItem className={ITEM} onClick={search}>
-            <span className="ws-newtab-ico" aria-hidden="true">
-              <Search {...LUCIDE} />
-            </span>
-            <span className="ws-newmenu-name">Search</span>
-            {searchKeys && <kbd className="ws-newmenu-kbd">{searchKeys}</kbd>}
-          </DropdownMenuItem>
-        )}
+        <DropdownMenuItem className={ITEM} onClick={search}>
+          <span className="ws-newtab-ico" aria-hidden="true">
+            <Search {...LUCIDE} />
+          </span>
+          <span className="ws-newmenu-name">Search</span>
+          {searchKeys && <kbd className="ws-newmenu-kbd">{searchKeys}</kbd>}
+        </DropdownMenuItem>
         {pages.map(pageRow)}
         <DropdownMenuSeparator className="ws-newmenu-sep" />
         {kinds.map((k) =>

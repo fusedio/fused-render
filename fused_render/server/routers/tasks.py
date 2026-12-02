@@ -7253,7 +7253,10 @@ async def api_tasks_pr_status(body: PrStatusBody,
     # any; a ref can never be spelled `_heads` (it needs `/` and `#`), so the
     # flat `{ref: state}` readers are unaffected.
     heads = pr_status.head_refs(list(out))
-    return {**out, "_heads": heads} if heads else out
+    # Same shape for `_titles` (`{ref: PR title}`), for the popover rows.
+    titles = pr_status.titles(list(out))
+    extra = {**({"_heads": heads} if heads else {}), **({"_titles": titles} if titles else {})}
+    return {**out, **extra} if extra else out
 
 
 class PortsBody(BaseModel):

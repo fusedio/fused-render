@@ -168,30 +168,90 @@ test("background jobs show one count badge whose tooltip lists the titles", asyn
   expect(chips[0].props.title).toBe("a\nb\nc\nd\ne");
 });
 
-test("PR chips cap at 3, open first, and the dot sits inside the .task-pr-num pill", async () => {
+const prPills = (r: ReturnType<typeof create>) =>
+  r.root.findAll((n) => typeof n.props.className === "string" && n.props.className.includes("task-pr-num"));
+const moreTriggers = (r: ReturnType<typeof create>) =>
+  r.root.findAll((n) => typeof n.props.className === "string" && n.props.className.startsWith("task-pr-more"));
+
+async function renderWithStates(states: Record<string, string>, count: number) {
+  resetPrStatusForTests();
+  globalThis.fetch = mock(async (url: string) => {
+    const reply = url === "/api/tasks/pr-status" ? states : url === "/api/tasks/ports" ? { ports: {} } : {};
+    return new Response(JSON.stringify(reply), { status: 200 });
+  }) as unknown as typeof fetch;
+  const prs = Array.from({ length: count }, (_, i) => ({ repo: "o/r", number: i + 1 }));
+  const r = await render([task({ key: "a", prs } as Partial<Task>)]);
+  await act(async () => {
+    await new Promise((res) => setTimeout(res, 0));
+  });
+  return r;
+}
+
+test("no live PR: one chip (the newest) with the dot inside .task-pr-num, the rest in one +N", async () => {
   serve();
   const prs = Array.from({ length: 10 }, (_, i) => ({ repo: "o/r", number: i + 1 }));
   const r = await render([task({ key: "a", prs } as Partial<Task>)]);
-  const pills = r.root.findAll((n) => typeof n.props.className === "string" && n.props.className.includes("task-pr-num"));
-  expect(pills).toHaveLength(3);
+  const pills = prPills(r);
+  expect(pills).toHaveLength(1);
   for (const pill of pills) expect(pill.findAllByProps({ className: "task-pr-dot" }).length).toBe(1);
-  expect(text(r.root.findByProps({ className: "task-pr-more" }))).toBe("+7");
+  expect(text(r.root.findByProps({ className: "task-pr-more" }))).toBe("+9");
 });
 
-test("5 PRs: 3 chips plus a popover trigger '+2'; clicking it does not open the task", async () => {
+test("5 PRs, none live: 1 chip plus a popover trigger '+4'; clicking it does not open the task", async () => {
   serve();
   const prs = Array.from({ length: 5 }, (_, i) => ({ repo: "o/r", number: i + 1 }));
   const r = await render([task({ key: "a", prs } as Partial<Task>)]);
-  const pills = r.root.findAll((n) => typeof n.props.className === "string" && n.props.className.includes("task-pr-num"));
-  expect(pills).toHaveLength(3);
+  expect(prPills(r)).toHaveLength(1);
   const trigger = r.root.findByProps({ className: "task-pr-more" });
-  expect(text(trigger)).toBe("+2");
+  expect(text(trigger)).toBe("+4");
   let stopped = false;
   await act(async () => {
     trigger.props.onClick({ stopPropagation() { stopped = true; } });
   });
   // The card opens on a bubbled click; the trigger swallows it.
   expect(stopped).toBe(true);
+});
+
+test("all PRs merged: the newest shows as the one chip, the others in +N-1", async () => {
+  const r = await renderWithStates({ "o/r#1": "merged", "o/r#2": "merged", "o/r#3": "merged", "o/r#4": "merged" }, 4);
+  const chips = r.root.findAll((n) => n.props.className === "ws-pr");
+  expect(chips.map((c) => c.props.title)).toEqual(["merged"]);
+  expect(prPills(r)).toHaveLength(1);
+  expect(text(r.root.findByProps({ className: "task-pr-more" }))).toBe("+3");
+  resetPrStatusForTests();
+});
+
+test("3 open + 2 merged: 2 chips, a wide +3 and a narrow +4 trigger", async () => {
+  const r = await renderWithStates(
+    { "o/r#1": "merged", "o/r#2": "open", "o/r#3": "open", "o/r#4": "open", "o/r#5": "merged" },
+    5,
+  );
+  expect(prPills(r)).toHaveLength(2);
+  expect(r.root.findAll((n) => n.props.className === "ws-pr ws-pr-extra")).toHaveLength(1);
+  const triggers = moreTriggers(r);
+  expect(triggers.map((t) => t.props.className)).toEqual(["task-pr-more ws-more-wide", "task-pr-more ws-more-narrow"]);
+  expect(triggers.map(text)).toEqual(["+3", "+4"]);
+  resetPrStatusForTests();
+});
+
+test("1 open + merged: one chip and a single +N trigger", async () => {
+  const r = await renderWithStates({ "o/r#1": "merged", "o/r#2": "open", "o/r#3": "merged" }, 3);
+  const chips = r.root.findAll((n) => n.props.className === "ws-pr");
+  expect(chips.map((c) => c.props.title)).toEqual(["open"]);
+  expect(r.root.findAll((n) => n.props.className === "ws-pr ws-pr-extra")).toHaveLength(0);
+  const triggers = moreTriggers(r);
+  expect(triggers.map((t) => t.props.className)).toEqual(["task-pr-more"]);
+  expect(triggers.map(text)).toEqual(["+2"]);
+  resetPrStatusForTests();
+});
+
+test("2 open PRs: both chips, no wide trigger, narrow '+1'", async () => {
+  const r = await renderWithStates({ "o/r#1": "open", "o/r#2": "draft" }, 2);
+  expect(prPills(r)).toHaveLength(2);
+  const triggers = moreTriggers(r);
+  expect(triggers.map((t) => t.props.className)).toEqual(["task-pr-more ws-more-narrow"]);
+  expect(triggers.map(text)).toEqual(["+1"]);
+  resetPrStatusForTests();
 });
 
 test("the dirty facts collapse to one word badge with the counts in its tooltip", async () => {
@@ -650,25 +710,7 @@ test("a PR status GitHub did not give adds no badge, no shimmer", async () => {
   const card = r.root.findByProps({ "data-key": "a" });
   expect(card.findAllByProps({ className: "ws-badge ws-marker" })).toHaveLength(0);
   expect(card.findAllByProps({ className: "skel-bar ws-skel" })).toHaveLength(0);
-  expect(card.findAll((n) => n.props.className === "ws-pr")).toHaveLength(2);
-  resetPrStatusForTests();
-});
-
-test("merged PRs take no chip: they ride in the +N popover", async () => {
-  resetPrStatusForTests();
-  const states: Record<string, string> = { "o/r#1": "merged", "o/r#2": "open", "o/r#3": "merged" };
-  globalThis.fetch = mock(async (url: string) => {
-    const reply = url === "/api/tasks/pr-status" ? states : url === "/api/tasks/ports" ? { ports: {} } : {};
-    return new Response(JSON.stringify(reply), { status: 200 });
-  }) as unknown as typeof fetch;
-  const prs = [1, 2, 3].map((n) => ({ repo: "o/r", number: n }));
-  const r = await render([task({ key: "a", prs } as Partial<Task>)]);
-  await act(async () => {
-    await new Promise((res) => setTimeout(res, 0));
-  });
-  const chips = r.root.findAll((n) => n.props.className === "ws-pr");
-  expect(chips.map((c) => c.props.title)).toEqual(["open"]);
-  expect(text(r.root.findByProps({ className: "task-pr-more" }))).toBe("+2");
+  expect(card.findAll((n) => n.props.className === "ws-pr")).toHaveLength(1);
   resetPrStatusForTests();
 });
 

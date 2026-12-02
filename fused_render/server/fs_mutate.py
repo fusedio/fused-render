@@ -4,7 +4,6 @@ import logging
 import errno
 import json
 import os
-import re
 import shutil
 import stat as stat_mod
 import subprocess
@@ -1450,11 +1449,6 @@ def _forget_deleted_app(path: str) -> None:
         logger.exception("could not forget the deleted app at %s", path)
 
 
-_APP_ID_TAG_RE = re.compile(
-    r"""(<meta\s[^>]*name\s*=\s*["']?fused-app-id["']?[^>]*content\s*=\s*["'])([^"']*)(["'])""",
-    re.IGNORECASE)
-
-
 def _remint_copied_app(dst: str) -> None:
     """A copied APP FOLDER (explorer Duplicate) is a fork, not the same app:
     give it its own `fused-app-id` (D884's parked follow-up) and its own
@@ -1471,17 +1465,8 @@ def _remint_copied_app(dst: str) -> None:
         old = app_identity.app_id(entry)
         if old is None:
             return
-        fresh = app_identity.mint(os.path.basename(dst))
-        with open(entry, encoding="utf-8") as fh:
-            text = fh.read()
-        # The tag's own `content`, nothing else in the page: the old id may
-        # also appear in a title or a script, and those are the app's to keep.
-        head = text[:app_identity._META_SCAN_BYTES]
-        replaced, n = _APP_ID_TAG_RE.subn(lambda m: m.group(1) + fresh + m.group(3), head, count=1)
-        if n == 0:
+        if not app_identity.reassign(entry, app_identity.mint(os.path.basename(dst))):
             return
-        with open(entry, "w", encoding="utf-8") as fh:
-            fh.write(replaced + text[app_identity._META_SCAN_BYTES:])
         # The copied meta.json still names the SOURCE folder; drop it so the
         # next render records this folder as the copy's own home.
         try:
