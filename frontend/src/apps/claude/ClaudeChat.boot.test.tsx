@@ -769,6 +769,48 @@ test("a new chat keeps its own run when another mount is already on the session 
   expect(txt).toContain("final answer here");
 });
 
+test("a session_id swap on the mount's store leaves the old chat's parked lines behind", async () => {
+  // Bugbot, PR #2607: the store-driven swap skipped `openSessionNow`'s leave
+  // cleanup, so a line parked behind chat A's send drained into chat B.
+  const inner = globalThis.fetch;
+  let releaseStart: () => void = () => {};
+  (globalThis as { fetch: unknown }).fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) === "/api/claude/agent") {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, string>;
+      if (body.action === "start") {
+        runs.push({ action: "start", params: body });
+        await new Promise<void>((res) => (releaseStart = res));
+        return jsonRes({ run_id: "r-a", session_id: "s-a" });
+      }
+    }
+    return inner(input, init);
+  };
+  historyTurns = [{ role: "user", text: "earlier in A" }];
+  const { r, params } = await mountChat({ initialSessionId: "s-a" });
+  await settle(20);
+  const submit = async (words: string) => {
+    const box = r.root.findAllByType("textarea")[0]!;
+    await act(async () => {
+      box.props.onChange({ target: { value: words }, currentTarget: { value: words } });
+    });
+    await act(async () => {
+      r.root.findAllByType("form")[0]!.props.onSubmit({ preventDefault: () => {} });
+    });
+  };
+  await submit("first for A");
+  await submit("parked for A");
+  // Another conversation, named on this mount's own store (Back/Forward, a
+  // host id): the mount swaps to chat B.
+  await act(async () => {
+    params.set({ session_id: "s-b" });
+  });
+  await settle(20);
+  await act(async () => releaseStart());
+  await settle(1500);
+  const carried = runs.filter((c) => (c.params.message || c.params.text || "").includes("parked for A"));
+  expect(carried).toHaveLength(0);
+});
+
 /** The rendered TEXT of every element with exactly this class — flattened off
  *  the JSON tree rather than read out of `props.children`, so a sentence React
  *  splits into several nodes still comes back as one string (P3R1-8). */

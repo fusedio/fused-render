@@ -1578,6 +1578,9 @@ function ChatBody(props: ChatBodyProps) {
   hiddenRef.current = !!props.seatHidden;
   /** `onStop`'s outbox half, through a ref: it is defined further down. */
   const stopOutboxRef = useRef<() => void>(() => {});
+  /** `leaveForSession`, through a ref: the swap watcher below needs it and
+   *  it is defined further down. */
+  const leaveRef = useRef<() => void>(() => {});
   Object.assign(seat, {
     model: () => liveModel.current,
     effort: () => liveEffort.current,
@@ -1980,6 +1983,9 @@ function ChatBody(props: ChatBodyProps) {
           const have = cur.params.get("session_id") || cur.controller.getState().sessionId || "";
           if (!want || want === have || props.breakout) return;
           const runId = params.get("run") || "";
+          // What this mount parked or held for the chat being left stays
+          // there (`leaveForSession`).
+          leaveRef.current();
           const next = swapShared(want, { session_id: want }, sharedFile.current);
           const ctl = next.controller;
           void (async () => {
@@ -4858,27 +4864,38 @@ function ChatBody(props: ChatBodyProps) {
       if (ok) backNow();
     });
   }, [backNow]);
+  /**
+   * LEAVING THIS CONVERSATION FOR ANOTHER ONE — every road that does it: a
+   * session opened from this pane (`openSessionNow`) and a `session_id` the
+   * mount's own store moved to (the swap watcher, Back/Forward or a host id).
+   * What this mount holds for the chat being left goes with it; a line parked
+   * for chat A must never drain into chat B (Bugbot, PR #2607).
+   */
+  const leaveForSession = useCallback(() => {
+    resetCardPolicy(cardPolicy);
+    setEntered(true);
+    // Same rule as Back: a hand-back belongs to the conversation it was typed
+    // in, and this is a different one — and so do the queued chips, which sit
+    // under a transcript that is about to be replaced.
+    setStranded(null);
+    emptyOutbox();
+    setWaitingSeeds([]);
+    setAdmitAhead(null);
+    setAdmitTaskId("");
+    setDroppedEntries(NO_DROPPED);
+    setNextClaim(null);
+    paneEpoch.current += 1;
+    // …and the LEADER, same as Back: `leaderId` reads `leader.peek()` before
+    // it reads the session, so a leader left behind here would keep drawing
+    // (and acting on) the previous chat's waiting rows under the new
+    // transcript until something else re-rendered (Bugbot, d9f041e11).
+    leader.forget();
+    params.set({ [QUEUED_PARAM]: null }, { history: "replace" });
+  }, [cardPolicy, leader, params]);
+  leaveRef.current = leaveForSession;
   const openSessionNow = useCallback(
     (sessionId: string) => {
-      resetCardPolicy(cardPolicy);
-      setEntered(true);
-      // Same rule as Back: a hand-back belongs to the conversation it was typed
-      // in, and this is a different one — and so do the queued chips, which sit
-      // under a transcript that is about to be replaced.
-      setStranded(null);
-      emptyOutbox();
-      setWaitingSeeds([]);
-      setAdmitAhead(null);
-      setAdmitTaskId("");
-      setDroppedEntries(NO_DROPPED);
-      setNextClaim(null);
-      paneEpoch.current += 1;
-      // …and the LEADER, same as Back: `leaderId` reads `leader.peek()` before
-      // it reads the session, so a leader left behind here would keep drawing
-      // (and acting on) the previous chat's waiting rows under the new
-      // transcript until something else re-rendered (Bugbot, d9f041e11).
-      leader.forget();
-      params.set({ [QUEUED_PARAM]: null }, { history: "replace" });
+      leaveForSession();
       // ANOTHER CONVERSATION IS ANOTHER SHARED CHAT: join the one already open
       // on it (another window), or start one — never re-point the chat this
       // mount shares with others. The `run` this mount's store holds is the
@@ -4903,7 +4920,7 @@ function ChatBody(props: ChatBodyProps) {
       if (next !== cur && sessionShown(next.controller, sessionId)) return;
       void next.controller.openSession(sessionId, { backend: sessionSeed(sessionId)?.backend || "" });
     },
-    [swapShared, cardPolicy, leader, params],
+    [swapShared, leaveForSession, params],
   );
   const onOpenSession = useCallback(
     (sessionId: string) => {
