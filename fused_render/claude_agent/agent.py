@@ -10930,9 +10930,14 @@ def _segments_from_rows(rows: list, shape: tuple = (),
             # The text that ended a run is the answer even when the run is
             # woken again with no user turn and no notice at the seam (a task
             # that finished mid-run: "silent wake"). Mark it so the fold keeps
-            # it. On a trailing answer this is harmless.
-            if segments and segments[-1]["kind"] == "text":
-                segments[-1]["final"] = True
+            # it. On a trailing answer this is harmless. Mid-run task notices
+            # (not wakes) after the closing text are skipped over.
+            for _seg in reversed(segments):
+                if _seg["kind"] == "notice" and _seg.get("wake") is not True:
+                    continue
+                if _seg["kind"] == "text":
+                    _seg["final"] = True
+                break
         elif t == "user" and isinstance(content, list):
             for block in content:
                 if not isinstance(block, dict) or block.get("type") != "tool_result":

@@ -1034,6 +1034,29 @@ def test_live_silent_wake_marks_the_run_ending_text_final(agent):
     assert [(s["text"].strip(), s.get("final")) for s in segs] == [("A", True), ("B", None)]
 
 
+def test_final_survives_a_trailing_mid_run_task_notice(agent):
+    segs = agent._segments_from_rows([
+        _wake_a_text("A"), _wake_row(), {"type": "result", "result": "A"}])
+    assert segs[0]["text"].strip() == "A" and segs[0].get("final") is True
+    assert segs[-1]["kind"] == "notice" and segs[-1]["wake"] is False
+
+
+def test_final_plain_text_then_result_still_final(agent):
+    segs = agent._segments_from_rows([
+        _wake_a_text("A"), {"type": "result", "result": "A"}])
+    assert segs[-1].get("final") is True
+
+
+def test_tool_ending_run_gets_no_final(agent):
+    segs = agent._segments_from_rows([
+        _wake_a_text("A"),
+        {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "x", "name": "Bash",
+             "input": {"command": "ls"}}]}},
+        {"type": "result", "result": ""}])
+    assert not any(s.get("final") for s in segs)
+
+
 def test_live_compact_boundary_notice_is_sourced_compact(agent, tmp_path):
     data = _poll_rows(agent, tmp_path, [
         {"type": "system", "subtype": "compact_boundary",
