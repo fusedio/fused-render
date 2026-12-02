@@ -357,6 +357,17 @@
   -webkit-mask-image: linear-gradient(to left, transparent 0, transparent 14px, black 28px);
   mask-image: linear-gradient(to left, transparent 0, transparent 14px, black 28px);
 }
+/* No hover to show it by (touch, a pen): the shown tab wears its × always,
+   or a tab could not be closed by pointer at all. */
+@media (hover: none) {
+  .ws-tab.is-active .ws-tab-close {
+    visibility: visible;
+  }
+  .ws-tab.is-active:not(.is-home) .ws-tab-label {
+    -webkit-mask-image: linear-gradient(to left, transparent 0, transparent 14px, black 28px);
+    mask-image: linear-gradient(to left, transparent 0, transparent 14px, black 28px);
+  }
+}
 
 .ws-tab-close:hover {
   color: var(--fg);

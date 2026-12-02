@@ -2439,6 +2439,11 @@ function ChatBody(props: ChatBodyProps) {
         /* no answer is not a NO: the walkthrough's seat stays */
         if (live && probeTry < PROBE_RETRIES) {
           retry = window.setTimeout(() => setProbeTry((n) => n + 1), PROBE_RETRY_MS);
+        } else {
+          // Every ask failed: the machine has not said it can record, so a
+          // mic seeded from an older answer (`lastAudioProbe`) goes.
+          lastAudioProbe = null;
+          if (live) setDictate(false);
         }
       });
     return () => {

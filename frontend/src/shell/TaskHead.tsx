@@ -750,6 +750,9 @@ export function TaskHead({
         (stackedNow ? " is-stacked" : "") +
         (isWindow ? " is-window" : "") +
         (twoLine ? " is-two-line" : "") +
+        // Nobody has answered for the session yet (task-head.css: its ⋮
+        // already wears the loaded head's size).
+        (pending && !task ? " is-pending" : "") +
         (seatsTight ? " is-seats-tight" : "") +
         (hot ? " is-hot" : "") +
         (refiled ? " is-refiled" : "") +
