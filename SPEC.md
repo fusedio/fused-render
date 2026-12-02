@@ -13801,20 +13801,51 @@ nothing here exists and nothing changes.
   own canvas tab: its view ask (`focus=`, the node) rides along and the
   chat's `session_id` is dropped (a canvas URL with one is a panel chat
   door), so the canvas tab fits, or selects and zooms to the node.
-  In the panel's chat head, right after the place tag, an icon-only Git
-  button (the head's icon button at the pill's height) stands
-  while the place's folder (a folder's own, a file's parent; none for a
-  canvas) is in a repository — none while that is asked. Read only (D1551):
-  from the rail Git door's own read (made once the gate said yes, for the
-  counts alone, re-read as the door re-reads) and never a remote check, it
-  wears one dot at its glyph's top-right in the door's hues — the push dot
-  while the branch has commits to push, else the pull dot while the remote
-  has updates, none otherwise — and is named by the door's sentence ("Git —
-  on main · … · 2 to push"; "Open Git" until that read answers). It opens that
-  folder's Git view (`?_mode=git`) by the open rules with `newTab`: a tab
-  already on the folder's Git view is switched to, else a new tab opens on
-  it — a tab on the folder's listing is another page (WS-25) and is left as
-  it is (D1549).
+  *One git menu in every task head* (D1562; universal — every surface that
+  draws the shared task head, tabs on or off: the side panel's and the
+  panes' chat head, the Tasks page's panel, the Cards popup, the New task
+  card's chat, windows A and B). One icon-only git button (the head's icon
+  button at the pill's height) stands in row 1's left group right after the
+  folder tag — after the secondary tag (the file, the node, Canvas) when the
+  head shows one; where a head draws no tag, where the first tag would be.
+  It stands while the chat's folder is in a repository, or the task names a
+  pull request, or a worktree hint is live — none otherwise, and none while
+  the repository question is asked. It is on no rung of the head's fit
+  ladder. Read only (D1551): from the rail Git door's own read (made once
+  the gate said yes, for the counts alone, re-read as the door re-reads) and
+  never a remote check, it wears one dot at its glyph's top-right in the
+  door's hues — the push dot while the branch has commits to push, else the
+  pull dot while the remote has updates, none otherwise — and is named by
+  the door's sentence ("Git — on main · … · 2 to push"; "Open Git" until that
+  read answers). A live worktree hint (the model moved its work into another
+  checkout) outranks that dot with a warning-hued one, captioned with the
+  hint's path and branch. A press opens its menu (a popover: the worktree
+  section holds a text field; ↑ ↓ walk the rows; an open menu holds the
+  head as the ⋮'s does): the hint first, while live ("Work moved into
+  worktree <name>"); the branch the chat is on; for an agent with worktrees
+  the worktree switcher itself (every checkout, the current one marked, New
+  worktree…, Remove — the same actions and gating as the worktree menu it
+  replaces); the task's pull requests, one row each (number, repo, GitHub
+  state once known), each opening the PR on GitHub; and "Open Git", which
+  opens that folder's Git view (`?_mode=git`) by the open rules with
+  `newTab` in a host — a tab already on the folder's Git view is switched
+  to, else a new tab opens on it; a tab on the folder's listing is another
+  page (WS-25) and is left as it is (D1549) — and off the flag the Git side
+  pane (`?_side=git`). The head's worktree tag and its menu, the worktree
+  hint chip, the PR tag with its "+N" and the place's own git door are gone
+  from every task head (the 2026-11-19 "PR first, then worktree" tag
+  priority with them).
+  *The star sits on the time* (D1562; universal). In every two-line task
+  head (the side panel's chat, the Tasks page's panel, windows A and B) the
+  favourite star is not on row 1: row 2's time is a slot holding the time
+  at rest and the star (filled when starred) while the head itself is
+  pointed at or holds the keyboard, or a menu of its row is open, in one
+  box as wide as the wider of the two, so nothing shifts; the message count
+  stays beside it, and a starred task shows its time at rest too. Row 1 ends
+  in Open (where the host has one) and the ⋮, standing. With favourites off
+  the time simply stays; a task with no time keeps the star's box (standing
+  in a panel, under the pointer in a window). One-row heads keep the count ↔
+  star and time ↔ Open slots.
 - **WS-44 New tab (D1516).** A + stands right after the last tab (icon
   only, "New tab (⌘T)"); while the strip overflows it stays at the bar's
   right end beside the ›, never scrolled away. A click, or ⌘T with the
@@ -14120,19 +14151,21 @@ nothing here exists and nothing changes.
   host, when the Bots tab is shown, else a host whose strip holds a Bots
   tab: the host takes it from boot on (before its layout has mounted) and
   opens the Bots tab on that bot, never rewriting its own address.
-- **WS-51 The panel's chat marks the page on the left** (D1556, D1559).
+- **WS-51 The panel's chat marks the page on the left** (D1556, D1559,
+  D1562).
   Tabs mode only; off the flag, and on every other surface (a page's own
   Claude pane, rail cards, pinned windows, popovers, the Tasks peek, bots),
   nothing here applies — rail cards and pinned windows keep no page tools.
   The panel's chat — a task's chat or the folder's Claude home — gets
   Screenshot, Comment and Annotate back, and they act on the page the ACTIVE
   tab shows, whatever the chat's own file is: any chat may mark any page.
-  *The page tools.* They are not in the chat at all — not in its head, not
-  in its composer: they sit at the right end of the tab strip's row (after
-  the tabs, the + and the › arrow), the top-right corner of the left pane,
-  drawn only while the panel shows a chat (a task's chat or the Claude home)
-  and the active tab's page has something to mark (a file in any of its
-  views, an app page, a canvas). The camera is a button of its own; Comment
+  *The page tools.* They sit in the panel chat's own head, in its first row
+  at the right, immediately before the ⋮ — in a task's chat and on the
+  Claude home alike — never in the composer and not in the tab strip (D1562;
+  D1559's strip seat is gone), drawn only while the active tab's page has
+  something to mark (a file in any of its views, an app page, a canvas).
+  They wear the head's own seat look (row 1's height, radius and hover). The
+  camera is a button of its own; Comment
   is one joined control in two halves: the left half (a comment glyph and
   the word) starts commenting, and while a round is armed reads
   "Commenting", wears the accent's tint and is the round's ✓ Done; the
@@ -14144,13 +14177,12 @@ nothing here exists and nothing changes.
   dashboard.html", "Annotate dashboard.html by voice"). They keep their
   states: the camera busy while it shoots and saves, the camera and the
   voice item inert while a comment round is armed, everything disabled while
-  a scheduled message holds the chat. Words show while the strip has room;
-  they fold to glyphs as soon as the tabs scroll or a tab is squeezed below
-  its name, and come back only when the measured room beside them holds the
-  words with some to spare — a state of its own, apart from the ‹ › arrows',
-  so the two never flip each other. Their place is reserved at the row's end
-  — the tabs' scroll area takes what is left — so they are never pushed out
-  and never cover a tab or the +. *Never a blink.* A page that can be marked
+  a scheduled message holds the chat. Words show while row 1 has room; they
+  fold to glyphs on the head's fit ladder's first rung, and the tools
+  themselves are on no rung: they never leave the row, never push the ⋮ off
+  and never cut the folder tag below the ladder's floor (at the panel's
+  380px floor row 1 holds × · folder › file · git · camera · comment▾ · ⋮
+  with glyph-only tools, the tags cut at 96px). *Never a blink.* A page that can be marked
   (a file in any view, an app page, a canvas) keeps its tools drawn while its
   content frame is not marked yet — a tab still loading, a file's view being
   swapped — disabled, titled "<page> is still loading"; an armed round keeps
@@ -14163,8 +14195,9 @@ nothing here exists and nothing changes.
   view — the app's own pages — have no camera, no comment and no voice: the
   camera photographs only a page's marked content frame. While a round is on
   or paused and such a page is on screen, the tools' place holds a quiet
-  warning instead, "Can't comment on this page" (titled "Commenting is
-  paused — it continues on a tab that can be commented on"), with a
+  warning glyph instead — its words, "Can't comment on this page", read but
+  not drawn, and its title "Commenting is paused — it continues on a tab
+  that can be commented on" — with a
   recording walkthrough's face beside it so its stop is never out of reach;
   with no round, nothing.
   *Following the eye.* Switching tabs moves the target: an armed round

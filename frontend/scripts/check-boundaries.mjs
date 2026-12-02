@@ -166,6 +166,13 @@ const SHELL_OPEN_TO_APPS = new Set([
   // pane draws the same head every task view draws. TaskHead imports only
   // TaskPeekWho (already open here) and row-fit (pure) — no cycle.
   "shell/TaskHead",
+  // …and THE HEAD'S GIT MENU (shell/TaskGitMenu; Akshil, 2026-12-02): one git
+  // icon in every task head for the branch / worktrees, the task's PRs and
+  // Open Git. The chat draws it in its own head and portals it into a host's;
+  // it lives in shell because it reads the explorer's Git gate and the rail's
+  // git read. It imports apps/claude's worktree menu pieces, not ClaudeChat —
+  // no cycle.
+  "shell/TaskGitMenu",
   // THE WHEN MENU (shell/WhenMenu) and the payload builder under it
   // (shell/schedule-payload), for the chat composer's When pill (Akshil,
   // 2026-11-29): the composer and the New task card open ONE menu and schedule

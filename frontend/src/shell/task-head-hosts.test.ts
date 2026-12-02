@@ -27,7 +27,7 @@ test("the rail's Tasks card: both heads on the shared chassis", () => {
   expect(shared).not.toContain("nav={{");
   expect(shared).toContain("label: pageDoorLabel(task)");
   expect(shared).toContain("<Kebab");
-  expect(shared).toContain("chipsRef={setChipsHost}");
+  expect(shared).toContain("gitRef={setGitHost}");
   expect(shared).toContain("kebab={task?.session_id ? (");
   // ↗ Open never folds, so no host's ⋮ carries it (Akshil, 2026-11-10).
   expect(shared).not.toContain("foldedOpen");
@@ -41,8 +41,8 @@ test("the rail's Tasks card: both heads on the shared chassis", () => {
   // No old heads left (2026-11-21: the shared head is the only one).
   expect(src).not.toContain('<header className="task-side-peek-head claude-rail-tasks-chat-head">');
   expect(src).not.toContain("ArrowUpRight");
-  // The card's chat hands its worktree pill to the shared head's seat.
-  expect(src).toContain("headChipsHost={chipsHost}");
+  // The card's chat hands its git menu to the shared head's seat.
+  expect(src).toContain("headGitHost={gitHost}");
   expect(src).toContain("headStatusHost={statusHost}");
 });
 
@@ -55,26 +55,27 @@ test("the New task card's chat: the shared head in place of the dialog's, named 
   expect(shared).toContain("titleId={titleId}");
   expect(shared).toContain('label: "Open this chat"');
   expect(shared).toContain("kebab={chatKebab}");
-  expect(shared).toContain("chipsRef={setChipsHost}");
+  expect(shared).toContain("gitRef={setGitHost}");
   // The dialog keeps its name for the chat.
   expect(src).toContain('{...(chatOpen ? { ariaLabel: `${chatTitle || "New task"} — chat` } : {})}');
-  // The chat's pill in the head's seat; no folded ↗ Open in the ⋮.
+  // The chat's git menu in the head's seat; no folded ↗ Open in the ⋮.
   expect(src).not.toContain("foldedOpen");
-  expect(src).toContain("headChipsHost={chipsHost}");
+  expect(src).toContain("headGitHost={gitHost}");
   // No old head left: no Back of its own, no door of its own.
   expect(src).not.toContain('className="nt-chat-back"');
   expect(src).not.toContain('className="nt-chat-open"');
   expect(src).not.toContain("ArrowUpRight");
 });
 
-test("the Cards popup: the shared head, the doors in its ⋮, the chat's chips in its seat", () => {
+test("the Cards popup: the shared head, the doors in its ⋮, the chat's git menu in its seat", () => {
   const src = read("TaskCards.tsx");
   // For EVERY task, a session-less one too (its ring files it, TaskHead).
   const shared = between(src, "head={({ titleId, close }: ModalHeadContext) => (", "// The footer exists only while");
   // The × is the chassis' guarded close, not the raw prop.
   expect(shared).toContain('lead={{ kind: "close", label: "Close", onPress: close }}');
   expect(shared).toContain("titleId={titleId}");
-  expect(shared).toContain("chips={<TaskPrChip task={task} />}");
+  expect(shared).toContain("gitRef={setGitHost}");
+  expect(shared).not.toContain("TaskPrChip");
   expect(shared).toContain("<Kebab");
   expect(shared).not.toContain("foldedOpen");
   // The disabled "folder deleted" door stays in the ⋮.
@@ -92,14 +93,14 @@ test("the Cards popup: the shared head, the doors in its ⋮, the chat's chips i
   expect(bare).toContain("onClick={() => setErasing(true)}");
   expect(shared).toContain("breakout: { picking: breakoutCtl.picking, onToggle: breakoutCtl.toggle }");
   // The ChatMount: the shared head's seat and Breakout report.
-  expect(src).toContain("headChipsHost={chipsHost}");
+  expect(src).toContain("headGitHost={gitHost}");
   expect(src).toContain("onBreakoutControl={setBreakoutCtl}");
   expect(src).not.toContain("headerInPeek");
 });
 
-test("the Tasks page's panel: the chip seat with the shared head", () => {
+test("the Tasks page's panel: the git seat with the shared head", () => {
   const src = read("TaskPeek.tsx");
-  expect(src).toContain("headChipsHost={chipsHost}");
+  expect(src).toContain("headGitHost={gitHost}");
   expect(src).toContain("headStatusHost={statusHost}");
   expect(src).not.toContain("headerInPeek");
   // An archive or a delete the ⋮ reports after the fact still advances along
@@ -142,32 +143,37 @@ test("the panel's ⋮ filing moves the panel only while it still shows that task
   expect(src).not.toContain("            advancePast(t.key, lastOrderWithKey.current);\n          }}");
 });
 
-test("every rail window names the task's pull request, after the chat's branch tag (2026-11-19)", () => {
-  // The Tasks card's chat and the New task card's chat had the branch tag and
-  // no PR tag; a task's own card (hover, pinned, favourite) had neither.
-  const tasks = read("claude-rail/TasksPeek.tsx");
-  expect(between(tasks, "{chat ? (", '<div className="claude-rail-peek-body">')).toContain("chips={task ? <TaskPrChip task={task} /> : null}");
-  const form = read("NewJobModal.tsx");
-  expect(between(form, "{...(chatOpen ? {\n        head:", "} : {})}")).toContain(
-    "chips={liveChat ? <TaskPrChip task={liveChat} /> : null}",
-  );
+test("ONE GIT MENU replaces the PR tag, the branch tag and the git door in every head (2026-12-02)", () => {
+  // No host passes a PR chip any more: the task's PRs are the git menu's rows
+  // (shell/TaskGitMenu), portaled by the chat into the head's git seat.
+  for (const f of ["claude-rail/TasksPeek.tsx", "NewJobModal.tsx", "claude-rail/RailPeek.tsx", "TaskPeek.tsx", "TaskCards.tsx"]) {
+    const src = read(f);
+    expect(src).not.toContain("TaskPrChip");
+    expect(src).not.toContain("chipsRef");
+    expect(src).not.toContain("headChipsHost");
+  }
   const card = read("claude-rail/RailPeek.tsx");
-  expect(card).toContain(
-    "? { chips: <TaskPrChip task={head.merged as Task} />, chipsRef: setChipsHost, statusRef: setStatusHost }",
-  );
+  expect(card).toContain("? { gitRef: setGitHost, statusRef: setStatusHost }");
   // Only the chat the head names fills the head's seats — the card keeps
   // several chats mounted — and only while the card is up; each seat
   // remembers the chat whose head it was made in, so a swap never hands the
   // new chat the old head's seats.
-  expect(card).toContain(
-    "{...(shownKey && t.key === viewKey && chipsSeat.key === t.key && statusSeat.key === t.key",
-  );
-  expect(card).toContain("? { headChipsHost: chipsSeat.el, headStatusHost: statusSeat.el }");
-  expect(card).toContain("(el: HTMLElement | null) => setChipsSeat(el ? { key: headKeyRef.current, el } : NO_SEAT),");
-  // A pane's PR tag is never folded behind "+N" for the branch tag's sake.
+  expect(card).toContain("{...(shownKey && t.key === viewKey && gitSeat.key === t.key && statusSeat.key === t.key");
+  expect(card).toContain("? { headGitHost: gitSeat.el, headStatusHost: statusSeat.el }");
+  expect(card).toContain("(el: HTMLElement | null) => setGitSeat(el ? { key: headKeyRef.current, el } : NO_SEAT),");
+  // The chat: its own head's `git`, a host's seat by portal, and no worktree
+  // tag, hint chip, PR chip or git door in either.
   const chat = readFileSync(join(import.meta.dir, "../apps/claude/ClaudeChat.tsx"), "utf8");
-  expect(chat).toContain("<TaskPrChip task={head.task} />");
-  expect(chat).not.toContain("collapsed=");
+  const unified = between(chat, "const unifiedHead = headUnified ? (", "  ) : null;\n  return (");
+  expect(unified).toContain("git={gitMenu}");
+  expect(unified).not.toContain("worktreeMenu");
+  expect(unified).not.toContain("WorktreeHintChip");
+  expect(unified).not.toContain("headerExtra}");
+  const hosted = between(chat, "props.headGitHost || props.headStatusHost ? (", "</TasksContext.Provider>");
+  expect(hosted).toContain("{gitMenu}");
+  expect(hosted).not.toContain("worktreeMenu");
+  expect(hosted).not.toContain("WorktreeHintChip");
+  expect(chat).not.toContain("PlaceGitDoor");
 });
 
 test("every chat host hands the chat both seats: the chips and the pause word's own", () => {

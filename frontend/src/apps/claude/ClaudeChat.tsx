@@ -187,7 +187,10 @@ import { CanvasShotSeat } from "./ui/CanvasShotSeat";
 import { WorktreeMenu, paneChatUrl, type WorktreeRequest } from "./ui";
 import { isLanHost } from "@platform/lib/host";
 import { WorktreeHintChip, breakoutCwdFor, shownWorktreeHint } from "./ui/WorktreeHintChip";
-import { PlaceGitDoor, PlaceTags } from "@shell/claude-rail/PlaceTags";
+import { PlaceTags } from "@shell/claude-rail/PlaceTags";
+// THE HEAD'S GIT MENU (shell/TaskGitMenu; Akshil, 2026-12-02): the branch /
+// worktrees, the task's PRs and Open Git behind one icon, in every head.
+import { TaskGitMenu } from "@shell/TaskGitMenu";
 // THE ONE TASK HEAD (shell/TaskHead; design.md "One task head, everywhere"):
 // the strip and the identity line below are one head — the same one every
 // other task view draws.
@@ -309,9 +312,11 @@ export interface ClaudeChatProps {
   headerInPeek?: boolean;
   /** Host-supplied node for the slim header's right-hand seat (a PR chip). */
   headerExtra?: ReactNode;
-  /** The host head's chip seat (ChatMount `headChipsHost`): the worktree menu
-   *  or hint and `headerExtra` portal there, and no Topbar is drawn. */
-  headChipsHost?: HTMLElement | null;
+  /** The host head's git seat (ChatMount `headGitHost`, TaskHead `gitRef`):
+   *  the git menu (shell/TaskGitMenu — branch, worktrees, the hint, the
+   *  task's PRs, Open Git) and `headerExtra` portal there, and no Topbar is
+   *  drawn. */
+  headGitHost?: HTMLElement | null;
   /** The host head's status seat (ChatMount `headStatusHost`): the usage-limit
    *  word portals there instead of into the chips. */
   headStatusHost?: HTMLElement | null;
@@ -368,18 +373,11 @@ export interface ClaudeChatProps {
    * block, the console watch or `has_pane` (each of which would file this chat
    * under a page that is not its own and put `app_state` on its session for
    * good) — every note is stamped with this page, and the three seats move
-   * out of the chat to the tab strip's right end (`pageToolsSlot`), named for
-   * the page.
+   * out of the chat's strip into the chat head's first row, before the ⋮
+   * (`ui/PageTools`, TaskHead `tools`; Akshil, 2026-12-02), named for the
+   * page.
    */
   annotatePage?: () => AnnPage | null;
-  /**
-   * With `annotatePage`: the empty box the host keeps at its tab strip's right
-   * end. The chat draws its page tools there (`ui/PageTools`, portaled — the
-   * box is in the chat's own document): the camera and the Comment split
-   * button on a page with something to mark, a quiet warning on one with
-   * nothing while a round is on. Absent (or null until it mounts): no tools.
-   */
-  pageToolsSlot?: HTMLElement | null;
   /**
    * With `annotatePage`: a value that changes whenever the active tab or its
    * page does, so a switch in the middle of a round is asked about at once
@@ -6305,9 +6303,10 @@ function ChatBody(props: ChatBodyProps) {
    */
 
   // THE PAGE TOOLS (SPEC §56 WS-51; owner, 2026-12-02): the foreign posture's
-  // Screenshot / Comment / Annotate, drawn at the right end of the host's tab
-  // strip (`pageToolsSlot`, portaled — `ui/PageTools`), never in the chat: no
-  // head strip (no pane of ours) and no row in the composer. On a page with a
+  // Screenshot / Comment / Annotate, drawn in the chat head's first row right
+  // before the ⋮ (`ui/PageTools`, TaskHead `tools`; Akshil, 2026-12-02: "move
+  // the screenshot / comment / annotate button to the top right of the chat"),
+  // on the home view and in a chat alike — no row in the composer. On a page with a
   // marked content frame: the tools. On a page with nothing to mark (Home,
   // Settings, Tasks, a folder listing, a Git view — `AnnPage.kind` "page")
   // nothing at all, unless a round is on or paused, when a quiet warning says
@@ -6389,11 +6388,11 @@ function ChatBody(props: ChatBodyProps) {
     setSwitchAsk(null);
   }, [recorder]);
   const pageToolsNode =
-    // Only the SHOWN chat draws into the strip's slot: the host hands the slot
-    // to the shown mount alone, and a hidden one never portals even if a host
-    // forgot — two sets of tools in one slot would write into two chats.
-    foreign && props.pageToolsSlot && toolsShow && !props.seatHidden
-      ? createPortal(
+    // Only the SHOWN chat draws its tools: a chat kept hidden behind it marks
+    // nothing (its host tells it there is no page), and its head is not on
+    // screen.
+    foreign && toolsShow && !props.seatHidden
+      ? (
           <PageTools
             show={toolsShow}
             pageName={toolsPage?.label || "this page"}
@@ -6424,8 +6423,7 @@ function ChatBody(props: ChatBodyProps) {
               void recorder.begin();
             }}
             onStopVoice={() => void recorder.end()}
-          />,
-          props.pageToolsSlot,
+          />
         )
       : null;
   const hasUnsentNotes = ann.annotations.some((n) => !n.sent);
@@ -6926,10 +6924,10 @@ function ChatBody(props: ChatBodyProps) {
    *  comeback's own POST rings), floored at five seconds. */
   // Only where the header is drawn, and only under the flag: the read is one
   // listing per hook instance, and a cards wall mounts a dozen.
-  // …or where a host's head seats it (`headChipsHost`): the paused word rides
-  // the chips there, as it rode the slim line.
+  // …or where a host's head seats it (`headGitHost`): the paused word rides
+  // the host's seat there, as it rode the slim line.
   const limitWord = useLimitWord(
-    queueOn && (showHead || !!props.headChipsHost || !!props.headStatusHost) ? taskKey : "",
+    queueOn && (showHead || !!props.headGitHost || !!props.headStatusHost) ? taskKey : "",
   );
   /**
    * THE LISTING'S ROW FOR THE CONVERSATION ON SCREEN, for the header
@@ -6954,6 +6952,14 @@ function ChatBody(props: ChatBodyProps) {
   // re-renders per change for nothing.
   const head = useSessionTask(
     inChat && showHead ? (state.sessionId ?? null) : null,
+    file,
+  );
+  // …AND THE ROW A HOST'S HEAD SHOWS, for the git menu's pull requests: the
+  // chat portals its git menu into the host's head (`headGitHost`), and only
+  // the chat that head names is handed that seat — one listing narrowed, not
+  // one per kept chat. Nothing else of the chat reads it.
+  const hostHead = useSessionTask(
+    inChat && !showHead && props.headGitHost ? (state.sessionId ?? null) : null,
     file,
   );
   breakoutTitle.current = head.task?.title || undefined;
@@ -7000,21 +7006,47 @@ function ChatBody(props: ChatBodyProps) {
       />
     ) : null;
   // A CHAT ON NO PAGE (`placeInHead`, the workspace's panel) names its place
-  // in the head's place seat, as a rail card does — and, right after it, the
-  // place's Git (PlaceGitDoor: its folder's Git view in a tab, §56 WS-25).
+  // in the head's place seat, as a rail card does. (Its Git is the head's git
+  // menu now, right after the tags — 2026-12-02.)
   const headPlace =
     props.placeInHead && placeTag && inChat && head.task ? (
-      <>
-        <PlaceTags
-          scope={railScope(head.task, ownPlace(head.task))}
-          at={ownPlace(head.task)}
-          pageRoot={props.pageRoot ?? null}
-          sessionId={head.task.session_id ?? null}
-          part="place"
-        />
-        <PlaceGitDoor at={ownPlace(head.task)} />
-      </>
+      <PlaceTags
+        scope={railScope(head.task, ownPlace(head.task))}
+        at={ownPlace(head.task)}
+        pageRoot={props.pageRoot ?? null}
+        sessionId={head.task.session_id ?? null}
+        part="place"
+      />
     ) : undefined;
+  // THE GIT MENU (shell/TaskGitMenu; Akshil, 2026-12-02): ONE icon after the
+  // folder tag — after the where-tag when the head shows one — in place of
+  // the worktree tag, the worktree hint, the PR tag and the place's git door.
+  // Its rows: the hint (and a dot on the icon while it is live), the branch
+  // and the worktree switcher (Claude's worktrees only, §7), the task's PRs,
+  // Open Git. Keyed on the chat's folder, as the worktree menu was.
+  const gitTask = showHead ? head.task : hostHead.task;
+  const gitMenu = inChat ? (
+    <TaskGitMenu
+      key={file ?? ""}
+      task={gitTask}
+      dir={chatWorkdir(file, pane.noun)}
+      worktree={
+        worktreeTarget && agentCaps.worktrees
+          ? {
+              file: file as string,
+              onSwitch: onWorktreeSwitch,
+              request: wtRequest,
+              running,
+              onReady: onWorktreeReady,
+              ...(props.onWorktreeRemoved ? { onRemoved: props.onWorktreeRemoved } : {}),
+            }
+          : null
+      }
+      hint={shownHint}
+    />
+  ) : null;
+  // THE SLIM LINE'S SEAT (the legacy Topbar, a peek that opts in): the task's
+  // PR chip when the host asked for it, then the host's own node.
   const headerExtra =
     props.prChip && head.task ? (
       <>
@@ -7327,12 +7359,10 @@ function ChatBody(props: ChatBodyProps) {
         ) : null}
       </span>
     ) : null;
-  // THE PR TAG STANDS WHOLE BESIDE A PANE'S TOOLS TOO (Akshil, 2026-11-19:
-  // "PR should have higher priority on visibility in all these views") —
-  // `headerExtra`, the same chip the slim line draws. It was folded behind
-  // one "+N" wherever a worktree tag was up (2026-11-17, "one tag then +x");
-  // the branch tag gives instead now — it is shown whole or not at all, and
-  // leaves before the PR tag does (TaskHead, row-fit `TASK_HEAD_PANEL_DROPS`).
+  // NO TAGS ON THE RIGHT (Akshil, 2026-12-02): the PR tag and the branch tag
+  // (2026-11-19's "PR first, then worktree" priority) are the git menu's rows
+  // now, behind its one icon on the left (`gitMenu`); only a host's own
+  // `headerExtra` keeps a chip seat.
   const unifiedHead = headUnified ? (
     <TaskHead
       className="c-task-head"
@@ -7368,15 +7398,10 @@ function ChatBody(props: ChatBodyProps) {
           : null)
       }
       {...(inChat && whereTag ? { where: whereTag } : {})}
-      chips={
-        inChat ? (
-          <>
-            {shownHint ? null : worktreeMenu}
-            <WorktreeHintChip hint={shownHint} currentPath={chatWorkdir(file, pane.noun) ?? undefined} />
-            {headerExtra}
-          </>
-        ) : null
-      }
+      chips={inChat && props.headerExtra ? props.headerExtra : null}
+      git={gitMenu}
+      // The page tools, right before the ⋮ — on the home view too.
+      tools={pageToolsNode}
       seats={
         <>
           <AnnStrip
@@ -7426,7 +7451,6 @@ function ChatBody(props: ChatBodyProps) {
    <CardPolicyProvider value={cardPolicy}>
    <FilePreviewProvider cwd={chatWorkdir(file, pane.noun)} enabled={inChat} sessionKey={state.sessionId}>
     <RemoteControlConfirm open={rc.asking} onGo={rc.start} onCancel={rc.cancel} />
-    {pageToolsNode}
     {switchModal}
     {leaveModal}
     <div
@@ -7679,17 +7703,16 @@ function ChatBody(props: ChatBodyProps) {
                     : null
                 }
               />
-            ) : props.headChipsHost || props.headStatusHost ? (
-              // THE HOST'S HEAD IS THE ONE LINE (ChatMount `headChipsHost`):
-              // the worktree pieces the slim line used to seat — the same
-              // menu-or-hint rule — and the host's extra, portaled into the
-              // host's chip seat, and no top bar of the chat's own.
+            ) : props.headGitHost || props.headStatusHost ? (
+              // THE HOST'S HEAD IS THE ONE LINE (ChatMount `headGitHost`):
+              // the git menu (branch and worktrees, the hint, the task's PRs,
+              // Open Git) and the host's extra, portaled into the host's git
+              // seat after its folder tag, and no top bar of the chat's own.
               <>
-                {props.headChipsHost
+                {props.headGitHost
                   ? createPortal(
                       <>
-                        {shownHint ? null : worktreeMenu}
-                        <WorktreeHintChip hint={shownHint} currentPath={chatWorkdir(file, pane.noun) ?? undefined} />
+                        {gitMenu}
                         {/* THE PLAN'S PAUSE, the slim line's own span — here only
                             when the host gave it no seat of its own (below). */}
                         {limitWord && !props.headStatusHost ? (
@@ -7699,7 +7722,7 @@ function ChatBody(props: ChatBodyProps) {
                         ) : null}
                         {props.headerExtra}
                       </>,
-                      props.headChipsHost,
+                      props.headGitHost,
                     )
                   : null}
                 {/* …AND IN ITS OWN SEAT when the host has one (ChatMount

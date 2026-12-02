@@ -13,9 +13,6 @@ import {
   shownTabFrame,
   tabNoteCounts,
   type SeatNotes,
-  toolsTight,
-  TOOLS_UNFOLD_SLACK,
-  TOOLS_FOLD_GUESS,
 } from "./workspace-lib";
 
 describe("annotatePageKey — which document the anchors belong to", () => {
@@ -221,46 +218,6 @@ describe("tabNoteCounts — which tabs wear a count", () => {
     expect(tabNoteCounts([{ id: "a", url: "/home" }], {}).size).toBe(0);
   });
 });
-
-describe("toolsTight — the page tools fold by measured room, and never flip", () => {
-  const room = (o: Partial<Parameters<typeof toolsTight>[1]>) => ({
-    overflow: false,
-    squeezed: false,
-    gap: 0,
-    wide: 220 as number | null,
-    now: 220,
-    ...o,
-  });
-  test("no tools drawn: the last answer is kept, so their return does not flash words", () => {
-    expect(toolsTight(true, room({ now: 0 }))).toBe(true);
-    expect(toolsTight(false, room({ now: 0, overflow: true }))).toBe(false);
-  });
-  test("words up: they fold when the tabs scroll or one is squeezed", () => {
-    expect(toolsTight(false, room({}))).toBe(false);
-    expect(toolsTight(false, room({ overflow: true }))).toBe(true);
-    expect(toolsTight(false, room({ squeezed: true }))).toBe(true);
-  });
-  test("folded: the words come back only with room for them and to spare", () => {
-    // 220 wide with words, 90 as glyphs: they cost 130.
-    expect(toolsTight(true, room({ now: 90, gap: 59 }))).toBe(true);
-    expect(toolsTight(true, room({ now: 90, gap: 130 }))).toBe(true);
-    expect(toolsTight(true, room({ now: 90, gap: 130 + TOOLS_UNFOLD_SLACK }))).toBe(false);
-  });
-  test("folded and the tabs still scroll: stays folded whatever the gap", () => {
-    expect(toolsTight(true, room({ now: 90, gap: 999, overflow: true }))).toBe(true);
-  });
-  test("never measured with words: a guess stands in", () => {
-    expect(toolsTight(true, room({ wide: null, now: 90, gap: TOOLS_FOLD_GUESS }))).toBe(true);
-    expect(toolsTight(true, room({ wide: null, now: 90, gap: TOOLS_FOLD_GUESS + TOOLS_UNFOLD_SLACK }))).toBe(false);
-  });
-  test("the round trip that used to flip: unfolding leaves the gap it promised", () => {
-    // Folded with exactly enough: unfold. Unfolded, the gap is the slack, the
-    // tabs neither scroll nor squeeze: stays unfolded.
-    expect(toolsTight(true, room({ now: 90, gap: 138 }))).toBe(false);
-    expect(toolsTight(false, room({ now: 220, gap: 8 }))).toBe(false);
-  });
-});
-
 
 describe("annotatePlaceKey — a page whatever its view", () => {
   test("drops _mode only: a snapshot is another document, a ? in a name is not a query", () => {

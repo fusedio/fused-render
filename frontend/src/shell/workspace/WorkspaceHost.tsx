@@ -407,11 +407,6 @@ export default function WorkspaceHost({
       },
     };
   }
-  // THE PAGE TOOLS' SLOT at the strip's right end (TabStrip), state so the
-  // panel's chat re-renders into it once it mounts; and what changes whenever
-  // the active tab or its page does, so the chat can ask about a tab switch
-  // in the middle of a round the moment it happens (its polls are the net).
-  const [toolsSlot, setToolsSlot] = useState<HTMLElement | null>(null);
 
   // THE UNSENT NOTES PER PAGE each panel chat mount reports (SPEC §56 WS-51),
   // by mount and page key; the SHOWN mount's are mapped onto tabs below by
@@ -1836,7 +1831,6 @@ export default function WorkspaceHost({
       onNavigate={(url) => openHref(url)}
       annotateTarget={annGetters.current.target}
       annotatePage={annGetters.current.page}
-      pageToolsSlot={toolsSlot}
       pageSignal={st.active + "\n" + (st.tabs.get(st.active)?.url ?? "")}
       onShowPage={showPage}
       onPageNotes={onPageNotes}
@@ -1850,7 +1844,6 @@ export default function WorkspaceHost({
           tabs={stripTabs}
           onSelect={(id) => activate(id, "push")}
           onClose={(id) => close(id)}
-          onToolsSlot={setToolsSlot}
           plus={
             <NewTabMenu
               home={config.home}

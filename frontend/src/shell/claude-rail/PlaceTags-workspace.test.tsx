@@ -4,7 +4,7 @@
 // the host switches to a tab already on that page. The where-tag is untouched.
 import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
-import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, describe, expect, mock, test } from "bun:test";
 import { createElement } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { RailPlace, RailScope } from "./claude-rail-lib";
@@ -22,8 +22,7 @@ afterAll(() => {
   mock.module("@platform/lib/workspace-bridge", () => real);
 });
 
-const { PlaceGitDoor, PlaceTags, bareHref, placeGitDir, placeGitFace, withoutSession } = await import("./PlaceTags");
-const { resetRailGitCacheForTests } = await import("./rail-git");
+const { PlaceTags, bareHref, placeGitDir, placeGitFace, withoutSession } = await import("./PlaceTags");
 type Props = Parameters<typeof PlaceTags>[0];
 
 const canvas: RailPlace = { kind: "canvas", env: "prod", name: "HLS_Data", dir: "/c/HLS_Data" };
@@ -99,62 +98,10 @@ test("a modified press is left to the browser", () => {
   expect(out.prevented).toBe(false);
 });
 
-// THE PLACE'S GIT (owner, 2026-12-01): beside the place tag in the panel's
-// chat head, only where the folder is in a repository; a press opens the
-// folder's Git view in a tab — the one on it, else a new one, never a tab on
-// the folder's listing (the host's `samePage`: Git is a page of its own).
-describe("PlaceGitDoor", () => {
-  // dir-mode caches by folder for 30s: every test its own folder.
-  const realFetch = globalThis.fetch;
-  let gate: Record<string, boolean> = {};
-  // A folder whose gate answer is held until the test releases it.
-  let held: Partial<Record<string, Promise<void>>> = {};
-  // The rail's git read per folder (`GET /api/git/rail`), and every one made.
-  let rail: Record<string, RailGitRepo | null> = {};
-  let railReads: string[] = [];
-  let railUrls: string[] = [];
-  beforeEach(() => {
-    railUrls = [];
-    gate = {};
-    held = {};
-    rail = {};
-    railReads = [];
-    resetRailGitCacheForTests();
-    (globalThis as { fetch: unknown }).fetch = async (url: string) => {
-      const u = new URL(url, "http://x");
-      const path = u.searchParams.get("path")!;
-      if (u.pathname === "/api/git/rail") {
-        railReads.push(path);
-        railUrls.push(String(url));
-        return { ok: true, json: async () => ({ ok: true, repo: rail[path] ?? null }) };
-      }
-      const stat = u.pathname === "/api/fs/stat";
-      // Anything else (the tasks pulse) waits forever.
-      if (!stat && u.pathname !== "/api/fs/conditions") return new Promise(() => {});
-      if (!stat && held[path]) await held[path];
-      const body = stat
-        ? { path, name: path, is_dir: true, size: null, mtime: null, templates: [{ mode: "git", path: "/t/git", icon: null, conditional: true }] }
-        : { path, conditions: { git: gate[path] ?? false } };
-      return { ok: true, json: async () => body };
-    };
-  });
-  afterEach(() => {
-    (globalThis as { fetch: unknown }).fetch = realFetch;
-  });
-  const settle = async () => {
-    await act(async () => {
-      for (let i = 0; i < 8; i++) await Promise.resolve();
-    });
-  };
-  const mount = async (at: RailPlace) => {
-    let r!: ReactTestRenderer;
-    await act(async () => {
-      r = create(createElement(PlaceGitDoor, { at }));
-    });
-    // The stat, then the gate (then, once it said yes, the git read).
-    await settle();
-    return r;
-  };
+// THE PLACE'S GIT FACTS (D1551): the folder a place's Git is about, and the
+// dot and words the head's git icon wears (shell/TaskGitMenu since
+// 2026-12-02 — its own tests carry the icon and the menu).
+describe("placeGitDir / placeGitFace", () => {
   const repo = (over: Partial<RailGitRepo> = {}): RailGitRepo => ({
     root: "/g/repo",
     branch: "main",
@@ -173,35 +120,7 @@ describe("PlaceGitDoor", () => {
     expect(placeGitDir(canvas)).toBeNull();
   });
 
-  test("in a repository: a Git button that opens the folder's Git view in a tab", async () => {
-    gate["/g/repo"] = true;
-    const r = await mount({ kind: "folder", dir: "/g/repo/" });
-    const btn = r.root.findByType("button");
-    const opened: Open[] = [];
-    host = { openPage: (url, opts) => opened.push({ url, ...(opts ? { opts } : {}) }) };
-    btn.props.onClick();
-    host = null;
-    expect(opened).toEqual([{ url: "/explorer/view/g/repo?_mode=git", opts: { newTab: true } }]);
-    act(() => r.unmount());
-  });
-
-  test("it says the rail door's sentence and wears its dot (D1551)", async () => {
-    gate["/g/repo"] = true;
-    rail["/g/repo"] = repo({ upstream: { ahead: 2, behind: 0 } });
-    const r = await mount({ kind: "folder", dir: "/g/repo" });
-    const btn = r.root.findByType("button");
-    expect(btn.props["aria-label"]).toBe("Git — on main · 0 ahead · 0 behind main · 2 to push");
-    expect(btn.props["data-hint"]).toBe(btn.props["aria-label"]);
-    expect(r.root.findAll((n) => n.type === "span" && n.props.className === "sidebar-rail-dot is-push")).toHaveLength(1);
-    act(() => r.unmount());
-  });
-
-  test("nothing to say: no dot; no repository read yet: \"Open Git\"", async () => {
-    gate["/g/quiet"] = true;
-    rail["/g/quiet"] = repo({ root: "/g/quiet" });
-    const r = await mount({ kind: "folder", dir: "/g/quiet" });
-    expect(r.root.findAll((n) => n.type === "span" && String(n.props.className).includes("sidebar-rail-dot"))).toHaveLength(0);
-    act(() => r.unmount());
+  test("no repository read yet: \"Open Git\" and no dot", () => {
     expect(placeGitFace(undefined)).toEqual({ dot: null, title: "Open Git" });
     expect(placeGitFace(null)).toEqual({ dot: null, title: "Open Git" });
   });
@@ -212,55 +131,6 @@ describe("PlaceGitDoor", () => {
     expect(placeGitFace(repo()).dot).toBeNull();
     // An unpublished branch's commits ahead of the default branch are to push.
     expect(placeGitFace(repo({ branch: "feat", upstream: null, ahead: 2 })).dot).toBe("push");
-  });
-
-  test("its read asks for one commit (counts only), keyed by folder", async () => {
-    gate["/g/one"] = true;
-    rail["/g/one"] = repo({ root: "/g/one", upstream: { ahead: 1, behind: 0 } });
-    gate["/g/two"] = true;
-    rail["/g/two"] = repo({ root: "/g/two" });
-    let r!: ReactTestRenderer;
-    await act(async () => {
-      r = create(createElement(PlaceGitDoor, { at: { kind: "folder", dir: "/g/one" } }));
-    });
-    await settle();
-    expect(railUrls.every((u) => u.includes("limit=1"))).toBe(true);
-    expect(r.root.findAll((n) => n.type === "span" && n.props.className === "sidebar-rail-dot is-push")).toHaveLength(1);
-    // Another repository: its own button, never the last one's dot meanwhile.
-    await act(async () => {
-      r.update(createElement(PlaceGitDoor, { at: { kind: "folder", dir: "/g/two" } }));
-    });
-    expect(r.root.findAll((n) => n.type === "span" && n.props.className === "sidebar-rail-dot is-push")).toHaveLength(0);
-    await settle();
-    expect(r.root.findByType("button").props["aria-label"]).toContain("Git — on main");
-    act(() => r.unmount());
-  });
-
-  test("outside a repository, and on a canvas: nothing, and no git read", async () => {
-    const r = await mount({ kind: "folder", dir: "/g/plain" });
-    expect(r.toJSON()).toBeNull();
-    act(() => r.unmount());
-    const c = await mount(canvas);
-    expect(c.toJSON()).toBeNull();
-    act(() => c.unmount());
-    expect(railReads).toEqual([]);
-  });
-
-  test("while the gate is asked: nothing and no git read, then the button once it says yes", async () => {
-    gate["/g/slow"] = true;
-    let release!: () => void;
-    held["/g/slow"] = new Promise<void>((res) => (release = res));
-    // The stat has answered; the gate is still out.
-    const r = await mount({ kind: "folder", dir: "/g/slow" });
-    expect(r.toJSON()).toBeNull();
-    expect(railReads).toEqual([]);
-    await act(async () => {
-      release();
-      for (let i = 0; i < 6; i++) await Promise.resolve();
-    });
-    await settle();
-    expect(r.root.findByType("button").props["aria-label"]).toBe("Open Git");
-    expect(railReads).toEqual(["/g/slow"]);
-    act(() => r.unmount());
+    expect(placeGitFace(repo({ upstream: { ahead: 2, behind: 0 } })).title).toBe("Git — on main · 0 ahead · 0 behind main · 2 to push");
   });
 });

@@ -69,9 +69,9 @@ export interface WorkspacePanelProps {
    *  Stable getters reading the host's live tabs. */
   annotateTarget: () => HTMLIFrameElement | null;
   annotatePage: () => AnnPage | null;
-  /** The tab strip's page-tools slot (null until it mounts), and a string
-   *  that changes whenever the active tab or its page does (WS-51). */
-  pageToolsSlot: HTMLElement | null;
+  /** A string that changes whenever the active tab or its page does, so the
+   *  chat can ask about a tab switch in the middle of a round at once (WS-51;
+   *  its own polls are the net). */
   pageSignal: string;
   /** A chip of another page's note was pressed: show that page (SPEC §56
    *  WS-51). */
@@ -230,7 +230,6 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
                 onNavigate={p.onNavigate}
                 annotateTarget={p.annotateTarget}
                 annotatePage={p.annotatePage}
-                pageToolsSlot={p.pageToolsSlot}
                 pageSignal={p.pageSignal}
                 onShowPage={p.onShowPage}
                 onPageNotes={p.onPageNotes}

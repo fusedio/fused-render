@@ -194,13 +194,14 @@ export interface ChatMountProps {
   /** With `headerInPeek`: host node for the slim header's right-hand seat. */
   headerExtra?: ReactNode;
   /**
-   * THE HOST'S HEAD HAS A SEAT FOR THE CHAT'S CHIPS (shell/TaskHead
-   * `chipsRef`): the worktree menu (or the hint chip naming where the work
-   * moved) and `headerExtra` are portaled into this node, and the chat draws
-   * no top bar of its own — the host's head is the one line. Null while the
-   * host's head has not mounted its seat yet.
+   * THE HOST'S HEAD HAS A SEAT FOR THE CHAT'S GIT MENU (shell/TaskHead
+   * `gitRef`, after its folder tag): the git menu (shell/TaskGitMenu — the
+   * branch and worktrees, the worktree hint, the task's PRs, Open Git) and
+   * `headerExtra` are portaled into this node, and the chat draws no top bar
+   * of its own — the host's head is the one line. Null while the host's head
+   * has not mounted its seat yet.
    */
-  headChipsHost?: HTMLElement | null;
+  headGitHost?: HTMLElement | null;
   /**
    * THE HOST'S HEAD HAS A SEAT FOR THE PAUSE WORD (shell/TaskHead
    * `statusRef`): "paused · resumes 4:00 AM" portals there, beside the task's
@@ -337,9 +338,6 @@ export interface ChatMountProps {
    *  the workspace panel's chat, marking whatever page the active tab shows.
    *  Its presence is the switch. */
   annotatePage?: () => AnnPage | null;
-  /** With `annotatePage` (ClaudeChat `pageToolsSlot`): the empty box at the
-   *  tab strip's right end the page tools are drawn into. */
-  pageToolsSlot?: HTMLElement | null;
   /** With `annotatePage` (ClaudeChat `pageSignal`): changes whenever the
    *  active tab or its page does. */
   pageSignal?: string;
@@ -416,7 +414,7 @@ export function ChatMount(props: ChatMountProps) {
         {...(props.noBack ? { noBack: true } : {})}
         {...(props.onSelectNode ? { onSelectNode: props.onSelectNode } : {})}
         {...(props.headerExtra ? { headerExtra: props.headerExtra } : {})}
-        {...(props.headChipsHost ? { headChipsHost: props.headChipsHost } : {})}
+        {...(props.headGitHost ? { headGitHost: props.headGitHost } : {})}
         {...(props.headStatusHost ? { headStatusHost: props.headStatusHost } : {})}
         {...(props.prChip ? { prChip: true } : {})}
         params={props.paramsStore ?? (props.paramsSource === "url" ? "url" : memory)}
@@ -454,7 +452,6 @@ export function ChatMount(props: ChatMountProps) {
         {...(props.focusRef ? { focusRef: props.focusRef } : {})}
         {...(props.annotateTarget ? { annotateTarget: props.annotateTarget } : {})}
         {...(props.annotatePage ? { annotatePage: props.annotatePage } : {})}
-        {...(props.pageToolsSlot ? { pageToolsSlot: props.pageToolsSlot } : {})}
         {...(props.pageSignal !== undefined ? { pageSignal: props.pageSignal } : {})}
         {...(props.onShowPage ? { onShowPage: props.onShowPage } : {})}
         {...(props.onPageNotes ? { onPageNotes: props.onPageNotes } : {})}

@@ -433,13 +433,15 @@ describe("ClaudeRail's card beside the pane", () => {
     expect(peek.findAll((n) => typeof n.type === "string" && n.props["aria-label"] === "Close the preview")).toHaveLength(0);
     expect(peek.findAll((n) => typeof n.type === "string" && cls(n).includes("rail-pin-btn"))).toHaveLength(1);
     // The card's OWN star (toggleStar: tells the rail, dismisses on unstar),
-    // not the head's plain TaskStar, as the count slot's other occupant —
-    // and its archive as the id slot's (the a/b slots, 2026-11-15).
+    // not the head's plain TaskStar — and its archive as the id slot's (the
+    // a/b slots, 2026-11-15).
     expect(peek.findAll((n) => typeof n.type === "string" && cls(n).includes("task-star"))).toHaveLength(0);
-    // A rail window seats it in the acts' layer of its facts box (the count
-    // and the time are the other layer; 2026-11-16).
-    const acts = peek.find((n) => typeof n.type === "string" && cls(n).includes("task-head-facts-layer") && cls(n).includes("is-b"));
-    expect(acts.findAll((n) => typeof n.type === "string" && cls(n).includes("claude-rail-peek-star"))).toHaveLength(1);
+    // THE STAR SITS ON THE TIME (Akshil, 2026-12-02): the time slot's other
+    // occupant on row 2, not on row 1 with Open and the ⋮.
+    const star = peek.find((n) => typeof n.type === "string" && cls(n).includes("task-head-starslot"));
+    expect(star.findAll((n) => typeof n.type === "string" && cls(n).includes("claude-rail-peek-star"))).toHaveLength(1);
+    const row1 = peek.find((n) => typeof n.type === "string" && cls(n).includes("task-head-row"));
+    expect(row1.findAll((n) => typeof n.type === "string" && cls(n).includes("claude-rail-peek-star"))).toHaveLength(0);
     const idSlot = peek.find((n) => typeof n.type === "string" && cls(n).includes("task-head-idslot"));
     expect(idSlot.findAll((n) => typeof n.type === "string" && cls(n).includes("claude-rail-peek-archive")).length).toBe(1);
     // The status icon trades with nothing.

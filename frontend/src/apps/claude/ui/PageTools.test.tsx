@@ -1,5 +1,6 @@
-// The page tools at the tab strip's right end (SPEC §56 WS-51): what each tool
-// says and whether it can be pressed, in every state the chat hands them.
+// The page tools in the chat head's first row, before the ⋮ (SPEC §56 WS-51;
+// Akshil, 2026-12-02): what each tool says and whether it can be pressed, in
+// every state the chat hands them.
 // react-test-renderer, the RecControls.test pattern; the faces are read off the
 // pure `pageToolsFace`, and the paused chip is rendered.
 import { afterEach, describe, expect, test } from "bun:test";
@@ -103,11 +104,28 @@ describe("PageTools — what the slot shows", () => {
     expect(render({ show: null })).toBeNull();
   });
 
-  test("paused: the quiet warning, its words and its title", () => {
+  test("paused: the quiet warning GLYPH — its words read, not drawn, and its title", () => {
     const got = render({ show: "paused" }) as ReactTestRendererJSON;
     expect(text(got)).toContain("Can't comment on this page");
     const chip = (got.children as ReactTestRendererJSON[])[0];
+    expect(chip.props.className).toBe("task-head-tool-warn");
     expect(chip.props.title).toBe("Commenting is paused — it continues on a tab that can be commented on");
+    // In the head the warning is its icon alone: the words are screen-reader
+    // only, never a `.task-head-tool-word` the row would draw.
+    const kids = chip.children as ReactTestRendererJSON[];
+    expect(kids.map((k) => k.props.className)).toEqual([expect.stringContaining("lucide"), "sr-only"]);
+  });
+
+  test("the tools wear the head's seat classes: camera, then Comment joined to its chevron", () => {
+    const got = render({}) as ReactTestRendererJSON;
+    const kids = got.children as ReactTestRendererJSON[];
+    expect(got.props.className).toBe("task-head-tools-row");
+    expect(kids.map((k) => k.props.className)).toEqual(["task-head-tool", "task-head-tool-split"]);
+    const split = kids[1].children as ReactTestRendererJSON[];
+    expect(split.map((k) => k.props.className)).toEqual(["task-head-tool task-head-tool-main", "task-head-tool task-head-tool-more"]);
+    // Every word is a foldable word.
+    expect(text(got)).toContain("Screenshot");
+    expect(JSON.stringify(got)).toContain("task-head-tool-word");
   });
 
   test("paused with a walkthrough recording: the warning AND its stop, so it is never out of reach", () => {

@@ -1,28 +1,29 @@
-// THE PAGE TOOLS AT THE STRIP'S RIGHT END (SPEC §56 WS-51; owner, 2026-12-02).
+// THE PAGE TOOLS IN THE CHAT HEAD (SPEC §56 WS-51; Akshil, 2026-12-02: "move
+// the screenshot / comment / annotate button to the top right of the chat, in
+// the 1st row of the header … next to the more button in the top right
+// corner").
 //
 // The workspace panel's chat marks whatever page the ACTIVE TAB shows, and its
-// Screenshot / Comment / Annotate now sit where the tabs are — the right end of
-// the tab strip, the top-right corner of the left pane — rather than in a row
+// Screenshot / Comment / Annotate sit in its own head's first row, right
+// before the ⋮ (shell/TaskHead `tools`) — on the home view and in a chat alike
+// — rather than at the tab strip's right end (D1559, superseded) or in a row
 // inside the composer. The state is all the chat's (`ClaudeChat`: the
-// annotation hook, the camera, the recorder, the schedule block), so this is
-// drawn BY the chat and portaled into an empty slot the host's strip keeps for
-// it: one component tree, React's events through the portal, nothing copied
-// into the host.
+// annotation hook, the camera, the recorder, the schedule block).
 //
-// Out of `.chat-root`, so none of the chat's own css or `--c-*` tokens reach
-// it: it wears the SHELL's look (`styles/workspace.css`, `.ws-tools*`) — the
-// strip's height, radius, hover tint and text colour.
+// It wears THE HEAD'S OWN SEAT LOOK (styles/task-head.css `.task-head-tool*`):
+// row 1's height, radius, hover wash and muted ink; the Comment half and its
+// chevron one joined button with a shared outline.
 //
-// Three things the slot can show, decided by the chat (`PageToolsShow`):
+// Three things the seat can show, decided by the chat (`PageToolsShow`):
 //   * "tools" — a page with something to mark: the camera, and the Comment
 //     split button (its left half arms / is ✓ Done; its chevron opens a small
 //     menu: Comment, Annotate by voice). Through a walkthrough the split button
 //     is the recorder's face: the stop with its live clock, then "Stopping…",
 //     "Transcribing…" (`recSeatFace`, the head strip's own derivation).
 //   * "paused" — a round is live or paused and the page has nothing to mark
-//     (Home, Settings, a folder listing…): a quiet warning chip instead; with a
-//     walkthrough recording, its face beside it, so the stop is never out of
-//     reach.
+//     (Home, Settings, a folder listing…): a quiet warning GLYPH instead (its
+//     words in its title and its accessible name); with a walkthrough
+//     recording, its face beside it, so the stop is never out of reach.
 //   * null — nothing (a page with nothing to mark and no round).
 //
 // NEVER A BLINK (owner, 2026-12-02: "it is glitchy"): a page that CAN be
@@ -32,9 +33,10 @@
 // that gap (`held`). A view that never marks a frame keeps them disabled,
 // titled as a view that cannot be commented on.
 //
-// WORDS WHEN THERE IS ROOM: every word is a `.ws-tools-word`, and the strip
-// folds them while its tabs are short of room (`.ws-strip-bar.is-tight`,
-// TabStrip `toolsTight`).
+// WORDS WHEN THERE IS ROOM (Akshil, 2026-12-02: "if there is space icon +
+// word, if not icon only"): every word is a `.task-head-tool-word`, and the
+// head's fit ladder folds them first (`is-seats-tight`, a one-row head's rung
+// 1). The tools themselves are on no rung: never dropped.
 import { ChevronDown, Mic, MessageSquare, Camera, Square, TriangleAlert } from "lucide-react";
 import {
   DropdownMenu,
@@ -194,7 +196,7 @@ function RecFace({ face, onStop }: { face: NonNullable<ReturnType<typeof pageToo
   return (
     <button
       type="button"
-      className={"ws-tools-btn ws-tools-rec" + (face.live ? " is-live" : "")}
+      className={"task-head-tool task-head-tool-rec" + (face.live ? " is-live" : "")}
       aria-label={face.label}
       title={face.title}
       aria-pressed={face.live ? "true" : "false"}
@@ -208,7 +210,7 @@ function RecFace({ face, onStop }: { face: NonNullable<ReturnType<typeof pageToo
         <Mic size={14} strokeWidth={2} aria-hidden="true" />
       )}
       {/* The clock is not a word: it stays when the words fold. */}
-      <span className="ws-tools-status">{face.status || (face.live ? "" : "Annotate")}</span>
+      <span className="task-head-tool-status">{face.status || (face.live ? "" : "Annotate")}</span>
     </button>
   );
 }
@@ -219,29 +221,26 @@ export function PageTools(props: PageToolsProps) {
   const f = pageToolsFace(props);
   if (show === "paused") {
     const voice = !!f.rec;
+    const why = voice
+      ? "Marking is paused (the recording keeps running) — it continues on a tab that can be commented on"
+      : "Commenting is paused — it continues on a tab that can be commented on";
     return (
-      <div className="ws-tools" data-show="paused">
-        <span
-          className="ws-tools-warn"
-          role="status"
-          title={
-            voice
-              ? "Marking is paused (the recording keeps running) — it continues on a tab that can be commented on"
-              : "Commenting is paused — it continues on a tab that can be commented on"
-          }
-        >
+      <div className="task-head-tools-row" data-show="paused">
+        {/* GLYPH ONLY in the head: the warning icon, its words in its title
+            and (read, not drawn) its name. */}
+        <span className="task-head-tool-warn" role="status" title={why}>
           {voice ? <Mic size={13} strokeWidth={2} aria-hidden="true" /> : <TriangleAlert size={13} strokeWidth={2} aria-hidden="true" />}
-          <span className="ws-tools-word">Can't comment on this page</span>
+          <span className="sr-only">Can't comment on this page</span>
         </span>
         {f.rec ? <RecFace face={f.rec} onStop={props.onStopVoice} /> : null}
       </div>
     );
   }
   return (
-    <div className="ws-tools" data-show="tools">
+    <div className="task-head-tools-row" data-show="tools">
       <button
         type="button"
-        className={"ws-tools-btn" + (props.capturing ? " is-busy" : "")}
+        className={"task-head-tool" + (props.capturing ? " is-busy" : "")}
         aria-label={f.camera.label}
         title={f.camera.title}
         aria-disabled={f.camera.inert ? "true" : "false"}
@@ -250,15 +249,15 @@ export function PageTools(props: PageToolsProps) {
         onClick={props.onScreenshot}
       >
         <Camera size={14} strokeWidth={2} aria-hidden="true" />
-        <span className="ws-tools-word">{f.camera.word}</span>
+        <span className="task-head-tool-word">{f.camera.word}</span>
       </button>
       {f.rec ? (
         <RecFace face={f.rec} onStop={props.onStopVoice} />
       ) : (
-        <div className={"ws-tools-split" + (f.comment.on ? " is-on" : "")}>
+        <div className={"task-head-tool-split" + (f.comment.on ? " is-on" : "")}>
           <button
             type="button"
-            className="ws-tools-btn ws-tools-main"
+            className="task-head-tool task-head-tool-main"
             aria-label={f.comment.label}
             title={f.comment.title}
             aria-pressed={f.comment.on ? "true" : "false"}
@@ -267,7 +266,7 @@ export function PageTools(props: PageToolsProps) {
             onClick={props.onComment}
           >
             <MessageSquare size={14} strokeWidth={2} aria-hidden="true" />
-            <span className="ws-tools-word">{f.comment.word}</span>
+            <span className="task-head-tool-word">{f.comment.word}</span>
           </button>
           <DropdownMenu>
             <DropdownMenuTrigger
@@ -275,7 +274,7 @@ export function PageTools(props: PageToolsProps) {
               render={
                 <button
                   type="button"
-                  className="ws-tools-btn ws-tools-more"
+                  className="task-head-tool task-head-tool-more"
                   aria-label={"More ways to annotate " + (props.pageName || "this page")}
                   title="Comment or annotate by voice"
                 />

@@ -39,9 +39,10 @@ The workspace panel's chat marks whatever page the ACTIVE TAB shows, which
 is not its own pane. `ClaudeChat` takes `annotatePage` (its presence is the
 "foreign posture" switch) beside `annotateTarget`; in that posture
 `annotateTarget` feeds only this subsystem and the camera, never the
-app-state reads, and the tools are not in the chat at all: `ClaudeChat`
-portals `ui/PageTools` into the empty slot the host's tab strip keeps at its
-right end (`pageToolsSlot`, D1559). The camera photographs the marked content
+app-state reads, and the tools are not in the chat's composer: `ClaudeChat`
+draws `ui/PageTools` as its own head's `tools` seat, in row 1 right before the
+⋮ (shell/TaskHead; D1562 — D1559's tab-strip slot is gone). The camera
+photographs the marked content
 frame only; a page with none (Home, Settings, a folder listing, a Git view —
 `AnnPage.kind` "page") has no tools, and a quiet warning while a round is on.
 

@@ -31,15 +31,12 @@
 // two are apart. The presses are the same.
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { ChevronRight } from "lucide-react";
-import { navigateUrl, viewUrlForFsPath } from "@platform/lib/router";
+import { navigateUrl } from "@platform/lib/router";
 import { workspaceHost } from "@platform/lib/workspace-bridge";
 import { dirname } from "@platform/lib/format";
 import { CanvasIcon, nodeTypeIcon } from "@platform/ui/NodeTypeIcons";
-import { useDirMode } from "@apps/explorer/lib/dir-mode";
-import { GIT_ICON } from "@shell/nav-icons";
 import { gitDoorTitle, gitPullCount, gitPushCount } from "@shell/git-dock-lib";
 import type { RailGitRepo } from "@platform/lib/api";
-import { useRailGit } from "./rail-git";
 import { placeRoot, placeTags, type PlaceTag, type RailPlace, type RailScope } from "./claude-rail-lib";
 
 export interface PlaceTagsProps {
@@ -205,56 +202,16 @@ export function placeGitDir(at: RailPlace): string | null {
   return null;
 }
 
-/** THE PLACE'S GIT (owner, 2026-12-01: "in the Claude chat's double header,
- *  next to the folder name, add a git icon which opens the Git view on the
- *  left side in a new tab"): an icon right after the place tag in a
- *  workspace panel's chat head. A press opens the folder in its Git mode by
- *  the host's open rules (§56 WS-25) — the tab already on that folder's Git
- *  view is shown, else a NEW tab opens on it (the folder's Git view is a page
- *  of its own, workspace-lib `samePage`: a tab on its listing is left as it
- *  is). Drawn only where the folder is in a
- *  repository (the Git gate's verdict, `useDirMode`): nothing while that is
- *  asked, nothing outside a workspace. */
-export function PlaceGitDoor({ at }: { at: RailPlace }) {
-  const dir = placeGitDir(at);
-  const git = useDirMode(dir, "git");
-  if (!dir || git.pending || !git.entry) return null;
-  // The facts are read only once the gate said yes: no git read for a chat
-  // outside a repository, nor while that is asked. Keyed by the folder, so a
-  // chat in another repository never wears the last one's dot.
-  return <PlaceGitButton key={dir} dir={dir} />;
-}
-
-/** One commit is the least the rail read takes: the button draws counts, not
- *  a list (the rail door keeps its `RAIL_GIT_COMMITS`). */
-const HEAD_GIT_COMMITS = 1;
-
-/** The button's dot and words (D1551), from the rail Git door's own read
- *  (`useRailGit`) and words (git-dock-lib): READ ONLY — it never runs a
- *  remote check, so it never says "checking" or "the check failed". A push
- *  dot while the branch has commits to push, else a pull dot while the
- *  remote has updates, else none; named by the door's sentence ("Git — on
- *  main · …"), "Open Git" until that read has named a repository. */
+/** THE HEAD'S GIT ICON'S dot and words (D1551; the place's git door until
+ *  2026-12-02, the task head's git menu since — shell/TaskGitMenu), from the
+ *  rail Git door's own read (`useRailGit`) and words (git-dock-lib): READ
+ *  ONLY — it never runs a remote check, so it never says "checking" or "the
+ *  check failed". A push dot while the branch has commits to push, else a
+ *  pull dot while the remote has updates, else none; named by the door's
+ *  sentence ("Git — on main · …"), "Open Git" until that read has named a
+ *  repository. */
 export function placeGitFace(repo: RailGitRepo | null | undefined): { dot: "push" | "unread" | null; title: string } {
   if (!repo) return { dot: null, title: "Open Git" };
   const dot = gitPushCount(repo) > 0 ? "push" : gitPullCount(repo) > 0 ? "unread" : null;
   return { dot, title: gitDoorTitle(repo) };
-}
-
-// The rail door's read side only: the same reads it makes (on mount, a beat
-// after the tasks pulse moves, on the tab coming back), never a check.
-function PlaceGitButton({ dir }: { dir: string }) {
-  const { dot, title } = placeGitFace(useRailGit(dir, HEAD_GIT_COMMITS).repo);
-  return (
-    <button
-      type="button"
-      className="task-head-btn place-git-door"
-      aria-label={title}
-      data-hint={title}
-      onClick={() => workspaceHost()?.openPage(viewUrlForFsPath(dir, "?_mode=git"), { newTab: true })}
-    >
-      {GIT_ICON}
-      {dot && <span className={`sidebar-rail-dot is-${dot}`} aria-hidden="true" />}
-    </button>
-  );
 }

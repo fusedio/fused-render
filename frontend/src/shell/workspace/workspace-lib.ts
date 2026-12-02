@@ -1545,46 +1545,6 @@ export function stripOverflow(
   return { left: moreLeft, right: moreRight };
 }
 
-/** What `toolsTight` is told about the bar, measured as it stands now. */
-export interface ToolsRoom {
-  /** The tabs scroll: more of them than the strip can show. */
-  overflow: boolean;
-  /** A tab is narrower than its own name wants (and under its cap): the tabs
-   *  are giving way to something. */
-  squeezed: boolean;
-  /** The empty room between the + and the tools, px. */
-  gap: number;
-  /** The tools' width with their words, last seen (null: never). */
-  wide: number | null;
-  /** The tools' width now; 0 = no tools drawn. */
-  now: number;
-}
-
-/** A guess at what the words cost before they have ever been measured. */
-export const TOOLS_FOLD_GUESS = 150;
-/** Room that must be LEFT OVER after the words come back. */
-export const TOOLS_UNFOLD_SLACK = 8;
-
-/**
- * DO THE PAGE TOOLS FOLD TO THEIR GLYPHS (SPEC §56 WS-51)? The words give way
- * before a tab does: they fold as soon as the tabs scroll or one is squeezed.
- * They come back only when the empty room beside them would hold them WITH
- * room to spare — measured, not inferred, because the first version asked "do
- * the tabs still overflow" once the words were gone, the answer was no, the
- * words came back, the tabs overflowed, and the two flipped each other twenty
- * times a second (owner, 2026-12-02: "it is glitchy").
- */
-export function toolsTight(was: boolean, m: ToolsRoom): boolean {
-  // No tools drawn (a system page): nothing to fold, and the answer is KEPT —
-  // coming back to a file must not draw the words for one frame, overflow the
-  // strip, and fold again.
-  if (m.now <= 0) return was;
-  if (!was) return m.overflow || m.squeezed;
-  if (m.overflow) return true;
-  const cost = m.wide === null ? TOOLS_FOLD_GUESS : Math.max(0, m.wide - m.now);
-  return m.gap < cost + TOOLS_UNFOLD_SLACK;
-}
-
 /** How far one press of an arrow walks: most of a stripful, never less than
  *  a tab's width. */
 export function stripPage(clientWidth: number): number {
