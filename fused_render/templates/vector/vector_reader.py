@@ -543,7 +543,7 @@ class _Raster:
     def _stat(self, b, a=None):
         if b not in self.stats:
             a = self._coarse([b])[0] if a is None else a
-            v = a[np.isfinite(a)]
+            v = a[np.isfinite(a)].astype("f8")
             lo, hi = np.percentile(v, [2, 98]).tolist() if v.size else [0.0, 1.0]
             d0, d1 = (0, 0) if not v.size else (v.min(), v.max()) if hi == lo else (
                 max(v.min(), lo - (hi - lo) / 4), min(v.max(), hi + (hi - lo) / 4))
@@ -718,6 +718,7 @@ def main(file: str = "", op: str = "meta", start: int = 0, column: str = "", chu
         file = os.path.abspath(os.path.expanduser(file))
         if not os.path.exists(file):
             return {"error": f"not a file: {file}"}
+    path = file
     try:
         path, stamp = _ranged(file, op == "meta") if remote else (file, None)
         stem, _, ext = (path.split("?")[0] if remote else path).rpartition(".")
@@ -745,7 +746,7 @@ def main(file: str = "", op: str = "meta", start: int = 0, column: str = "", chu
     except NotVector as e:
         return {"error": str(e), "geometry_options": e.options}
     except Exception as e:  # noqa: BLE001
-        why = "its source rasters could not be opened" if "hSrcDS" in str(e) else f"{type(e).__name__}: {e}"
+        why = "its source rasters could not be opened" if "hSrcDS" in str(e) else f"{type(e).__name__}: {str(e).replace(path, file)}"
         return {"error": f"could not read {_name(file)}: {why}"}
     if op == "chunk":
         return first

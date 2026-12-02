@@ -83,6 +83,9 @@ with rasterio.open(f"{d}/rot.tif", "w", driver="GTiff", width=200, height=200, c
 with rasterio.open(f"{d}/sparse.tif", "w", driver="GTiff", width=64, height=64, count=1, dtype="float32", crs="EPSG:4326",
                    transform=rasterio.transform.from_origin(10, 50.64, 0.01, 0.01)) as r:
     r.write(np.where(np.arange(4096).reshape(64, 64) % 100 == 0, 100, 0).astype("float32"), 1)
+with rasterio.open(f"{d}/u32.tif", "w", driver="GTiff", width=64, height=64, count=1, dtype="uint32", crs="EPSG:4326",
+                   transform=rasterio.transform.from_origin(10, 50.64, 0.01, 0.01)) as r:
+    r.write((20_000_001 + np.arange(4096).reshape(64, 64) % 2).astype("uint32"), 1)
 for name, cmap in (("cls.tif", None), ("pal.tif", {0: (0, 0, 0), 1: (255, 0, 0), 2: (0, 255, 0), 3: (0, 0, 255)})):
     with rasterio.open(f"{d}/{name}", "w", driver="GTiff", width=64, height=64, count=1, dtype="uint8", crs="EPSG:4326",
                        transform=rasterio.transform.from_origin(10, 50.64, 0.01, 0.01)) as r:
@@ -375,7 +378,7 @@ def test_a_geotiff_serves_tiles_values_and_band_stats_locally_and_remotely(files
         '<VRTDataset rasterXSize="64" rasterYSize="64"><SRS>EPSG:4326</SRS><GeoTransform>10,0.01,0,50.64,0,-0.01</GeoTransform>'
         '<VRTRasterBand dataType="Float32" band="1"><SimpleSource><SourceFilename relativeToVRT="1">r.tif</SourceFilename>'
         '<SourceBand>1</SourceBand></SimpleSource></VRTRasterBand></VRTDataset>').encode()
-    local, remote, tile, away, turned, value, nodata, outside, cls, pal, shown, stretched, rot, sparse, vrt = _main(
+    local, remote, tile, away, turned, value, nodata, outside, cls, pal, shown, stretched, rot, sparse, vrt, u32 = _main(
         {"file": files / "r.tif"}, {"file": bucket.url("v/r.tif")},
         {"file": bucket.url("v/r.tif"), "op": "tile", "tile": "10/541/345"},
         {"file": files / "r.tif", "op": "tile", "tile": "10/545/345"},
@@ -386,11 +389,11 @@ def test_a_geotiff_serves_tiles_values_and_band_stats_locally_and_remotely(files
         {"file": files / "cls.tif"}, {"file": files / "pal.tif"},
         {"file": files / "cls.tif", "op": "tile", "tile": "10/541/345", "style": "classes"},
         {"file": bucket.url("v/r.tif"), "op": "tile", "tile": "10/541/345", "stretch": "0,1"}, {"file": files / "rot.tif"},
-        {"file": files / "sparse.tif"}, {"file": bucket.url("v/m.vrt")})
+        {"file": files / "sparse.tif"}, {"file": bucket.url("v/m.vrt")}, {"file": files / "u32.tif"})
     assert local["kind"] == "raster" and remote == local and (vrt["kind"], vrt["width"]) == ("raster", 64)
     assert "classes" not in local["bands"][0]
     assert cls["bands"][0]["classes"] == [[0, "#e4572e"], [12, "#2e86ab"], [24, "#f3a712"], [36, "#4c956c"]]
-    assert "error" not in rot and rot["nodata"] is None and sparse["bands"][0]["hist_range"] == [0, 100]
+    assert "error" not in rot and "error" not in u32 and rot["nodata"] is None and sparse["bands"][0]["hist_range"] == [0, 100]
     assert pal["palette"] and pal["bands"][0]["classes"] == [[0, "#000000"], [1, "#ff0000"], [2, "#00ff00"], [3, "#0000ff"]]
     assert local["bounds"] == pytest.approx([10, 50, 10.64, 50.64]) and local["bands"][0]["min"] == 1
     assert [_opaque(t["png"]) for t in (tile, away, turned, shown)] == [1, 0, 1, 1]

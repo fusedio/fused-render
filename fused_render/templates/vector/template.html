@@ -986,7 +986,7 @@ async function refreshExplorer(dir){
 }
 
 // ---------------- load ----------------
-let loadedFile = null, loadSeq = 0, doneSeq = 0, noteTimer;
+let loadedFile = null, loadSeq = 0, doneSeq = 0, colorSeq = 0, noteTimer;
 
 function progress(){
   if (P.file() !== loadedFile) return;
@@ -995,12 +995,12 @@ function progress(){
 }
 
 async function applyColorBy(){
-  const col = P.colorBy(), meta = data, want = data && Math.min(P.limit(), data.count);
+  const col = P.colorBy(), meta = data, want = data && Math.min(P.limit(), data.count), seq = ++colorSeq;
   if (!data || raster() || (colors ? colors.col === col && colors.values.length >= want : !col)) return;
   if (!col){ colors = null; syncControls(); restyle(); return; }
   status(`Reading "${col}" for ${fmt(want)} features…`, false, true);
   const r = await read({op: 'column', column: col, stop: String(want)});
-  if (P.colorBy() !== col || data !== meta) return;
+  if (seq !== colorSeq || P.colorBy() !== col || data !== meta) return;
   if (r.error){ status('color by failed: ' + r.error, true); return; }
   if (!colors || colors.col !== col) legend.classList.add('open');
   colors = {col, values: r.values, ...summarize(r.values)};
@@ -1026,6 +1026,7 @@ async function streamFrom(next){
     if (c.error){ stopped = c.error; break; }
     pending = fetchNext(c.next);
     addChunk(c);
+    pending ??= fetchNext(c.next);
     if (els.metaPanel.style.display === 'flex') renderMeta();
   }
   streaming = false;
@@ -1044,11 +1045,18 @@ function applyLimit(){
   else if (loaded < Math.min(P.limit(), data.count)) streamFrom(loaded);
 }
 
+function unload(){
+  clearLayers();
+  data = null; loadedFile = '';
+  for (const [panel, btn] of [[els.stylePanel, els.styleBtn], [els.metaPanel, els.metaBtn], [els.tablePanel, els.tableBtn]]) toggle(panel, btn, false);
+  renderLegend();
+  syncControls();
+}
 async function loadFile(){
   cap = Infinity;
   const file = P.file(), geom = P.geom(), seq = ++loadSeq;
   clearTimeout(noteTimer);
-  if (!file){ status('No file yet: browse, or paste a path or URL'); return; }
+  if (!file){ unload(); status('No file yet: browse, or paste a path or URL'); return; }
   els.browse.hidden = isUrl(file);
   els.convertBtn.hidden = true;
   status('Reading file…', false, true);
@@ -1058,7 +1066,7 @@ async function loadFile(){
   if (seq !== loadSeq) return;
   doneSeq = seq;
   if (r.geometry_options || file !== loadedFile) syncGeom(r.geometry_options, r.geometry || '');
-  if (r.error){ status(r.error, true); return; }
+  if (r.error){ unload(); status(r.error, true); return; }
   clearLayers();
   const {first, ...meta} = r;
   data = meta; source = src; expires = until; loadedFile = file; loadedGeom = geom; streaming = false; stopped = ''; moved = false; live = {};
