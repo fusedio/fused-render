@@ -1287,6 +1287,10 @@ export function openPeek(
     card.open(key, opts?.anchor ?? null);
     return true;
   }
+  // THE TASKS PAGE IN A WORKSPACE TAB opens a task's chat in the window's
+  // right panel (`registerTabPeekDoor`), never a peek of its own.
+  const tab = tabDoorNow();
+  if (tab) return !!key && tab(key, opts?.anchor ?? null);
   if (!host || !key) return false;
   const anchor = opts?.anchor ?? null;
   // RE-PRESSING THE OPEN TASK IS ORDINARILY A NO-OP — except from a message
@@ -1830,6 +1834,35 @@ function cardDoorNow(): CardPeekDoors | null {
   return (pressedCard && cardDoors.get(pressedCard)) ?? null;
 }
 
+// ---- the Tasks page in a workspace tab ---------------------------------------
+//
+// THE TASKS PAGE IS A TAB, ITS CHATS ARE THE PANEL'S (SPEC §56 WS-49; owner,
+// 2026-12-01: "the list will be there, but the chat that it opens will be on
+// the right side"). In a tab the page hosts no peek of its own: it registers
+// a door here, and every view's press (`openPeek`) goes through it to the
+// host's panel. The door answers false for a task with no conversation to
+// open, and the press then does what it does on any page.
+
+/** Opens `key`'s chat in the panel (a message row's `anchor` too); false when
+ *  it has none to open. */
+export type TabPeekDoor = (key: string, anchor: string | null) => boolean;
+
+const tabDoors: { token: object; door: TabPeekDoor }[] = [];
+
+/** The Tasks page in a tab is mounted (the latest one answers). The answer
+ *  takes it off. */
+export function registerTabPeekDoor(token: object, door: TabPeekDoor): () => void {
+  tabDoors.push({ token, door });
+  return () => {
+    const i = tabDoors.findIndex((d) => d.token === token);
+    if (i !== -1) tabDoors.splice(i, 1);
+  };
+}
+
+function tabDoorNow(): TabPeekDoor | null {
+  return tabDoors[tabDoors.length - 1]?.door ?? null;
+}
+
 /** WHOSE KEYS (TaskWorkspace's window shortcuts — j/k, Enter, n, x, ⌘K): the
  *  page and the rail's Tasks card can each mount a Workspace, and a hidden
  *  card's must never act on a key typed elsewhere. A Workspace inside a rail
@@ -1855,6 +1888,7 @@ export function workspaceOwnsKey(root: Element | null, target: EventTarget | nul
 export function resetPeekStoreForTests(): void {
   unwatchSidebar();
   cardDoors.clear();
+  tabDoors.length = 0;
   pressedCard = null;
   host = false;
   ours = false;

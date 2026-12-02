@@ -229,6 +229,24 @@ def _is_bots_path(path: str) -> bool:
     return path == "/bots" or path.startswith("/bots/")
 
 
+def _host_has_bots_tab(url: str) -> bool:
+    """``url`` is a workspace host's (tabs mode, frontend shell/workspace) and
+    its strip holds a Bots tab: a ``_tabs`` item on the Bots page. Each item is
+    ``encodeURIComponent(path+query)``, the comma-separated list's separators
+    raw — so the list is split before anything is decoded. ``.`` is the active
+    tab, the host's own path; ``!`` marks an active item named outright."""
+    query = urllib.parse.urlsplit(url).query
+    for seg in query.split("&"):
+        if not seg.startswith("_tabs="):
+            continue
+        for item in seg[len("_tabs="):].split(","):
+            item = urllib.parse.unquote(item[1:] if item.startswith("!") else item)
+            path = urllib.parse.urlsplit(item).path.rstrip("/")
+            if path and _is_bots_path(path):
+                return True
+    return False
+
+
 def _open_external(url: str) -> None:
     """Hand a URL to the default browser via LaunchServices."""
     if not NSWorkspace.sharedWorkspace().openURL_(_nsurl(url)):
@@ -1472,7 +1490,13 @@ class WindowManager:
         carries the bot: the path is rewritten (keeping `history.state`,
         which holds the shell's nav hints) and ``fused:urlchange`` fired, so
         the store reads it on mount or follows it (`syncFromUrl`) — never a
-        raised window on the wrong chat. Main thread."""
+        raised window on the wrong chat.
+
+        In tabs mode the window's top document is the workspace host, whose
+        address is its shown tab's: it hears the event at boot (main.tsx)
+        and opens its Bots tab on the bot, so the rewrite never runs there.
+        A host holding a Bots tab it is not showing is picked too, when no
+        window shows the Bots page. Main thread."""
         import json
 
         from fused_render import dock
@@ -1480,6 +1504,12 @@ class WindowManager:
         view = dock.bot_view_path(bid)
         bots = [w for w in self._windows if w.ns is not None
                 and _is_bots_path(urllib.parse.urlsplit(w.current_url() or "").path.rstrip("/"))]
+        # …else a tabs-mode window holding a Bots tab it is not showing
+        # (`_host_has_bots_tab`): its top document is the workspace host,
+        # which takes the event itself and shows that tab on the bot.
+        if not bots:
+            bots = [w for w in self._windows if w.ns is not None
+                    and _host_has_bots_tab(w.current_url() or "")]
         win = self._pick(bots)
         if win is None:
             self.open(f"http://127.0.0.1:{self.port}{view}")

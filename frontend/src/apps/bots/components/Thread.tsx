@@ -15,9 +15,10 @@ import { esc, fmtDay, fmtSecs, fmtTime, fmtWhen } from "../lib/format";
 import { md } from "../lib/md";
 import { botsRoot } from "../lib/root";
 import { chosenOption, clearIndex, firstNewIndex, foldHint, foldStretches, isHandoff, isNoise, isTaskEnd, liveCards, offersPhone, optionKey, rowKeys, searchCountText, searchHit, sessionBreak } from "../lib/thread";
-import { act, clearScrollSeq, errMsg, eventsOf, getState, jumpTo, markSeen, openDialog, poll, select, setNewCount, setScrollToEnd, showBanner, unviewed, useBots, viewedSet } from "../state/store";
+import { act, clearScrollSeq, errMsg, eventsOf, getState, jumpTo, markSeenAtEnd, openDialog, poll, select, setNewCount, setScrollToEnd, showBanner, unviewed, useBots, viewedSet } from "../state/store";
 import { END_GAP, clearSearchHighlight, gapOf, evBox, highlightSearch, pinToEnd, restoreAnchor, copyCsv, tableToCsv, topVisible, updateToBottom, type Anchor } from "./threadDom";
 import { approvalParts } from "@platform/lib/approvalParts";
+import { isPageHidden } from "@platform/lib/pause-while-hidden";
 import { activateRemoteLink } from "@platform/lib/remote-links";
 import { GateCard } from "@platform/ui/GateCard";
 import { linkifyPaths } from "@apps/claude/ui/linkifyPaths";
@@ -695,9 +696,11 @@ export function Thread({ b, threadRef, searchQ, onSearchCount, onReact, onReply,
     } else localPinned.current = gapOf(th) <= END_GAP; // the card's own pin, as the layout left the thread (CodeRabbit)
     // Sitting at the end with the tab visible means you are following along: keep "seen" current so a reload or re-open
     // does not draw a New line above messages you already watched arrive. In Stage the thread stays beside the page,
-    // except in the narrow fallback (.sfull), where the live view covers it: nothing is seen then.
+    // except in the narrow fallback (.sfull), where the live view covers it: nothing is seen then. Nor in a workspace
+    // tab that is not the shown one (SPEC §56 WS-50): its window is visible, the thread is not. Nor while the bot's
+    // read mark is held for the tab's showing: `markShown` places the held "New" rule first (markSeenAtEnd).
     const s2 = getState();
-    if (c && markRead && !document.hidden && pinnedNow() && !(s2.fast && botsRoot().classList.contains("sfull"))) markSeen(c.id, c.seq);
+    if (c && markRead && !isPageHidden() && pinnedNow() && !(s2.fast && botsRoot().classList.contains("sfull"))) markSeenAtEnd(c.id, c.seq);
   });
 
   // The observer (threshold .4, rooted at the thread) and the ResizeObserver that keeps a pinned thread pinned when its

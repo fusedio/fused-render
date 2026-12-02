@@ -3533,8 +3533,16 @@ export default function NewJobModal({
   // a model, a folder — into the Untitled draft it refuses to mint everywhere
   // else. A seed says "no draft yet" by saying nothing, however it spells it.
   const [draftId, setDraftId] = useState<string | null>(initialDraft?.id || null);
+  // THE REF IS THE ID, the state its echo for rendering (`syncKey`, Discard).
+  // Written only where the id changes (the mint in the autosave's push,
+  // `onTaskId`), each of which sets the state too — NEVER re-read from the
+  // state during render (QA, 2026-12-02): the mint's `setDraftId` runs in a
+  // passive effect at a lower priority than a keystroke, so the next
+  // keystroke's sync render still saw `draftId` null, put the ref back to
+  // null, and its push minted a second id. The first kept the first letter
+  // ("Q") and was written on the next window blur; Schedule spent only the
+  // last one, so the "Q" stood as a stray draft (new-task-draft-mint test).
   const draftIdRef = useRef(draftId);
-  draftIdRef.current = draftId;
   // The form as the store holds it. `when` / `repeat` / `new_task_each_run` are
   // stored as null until the reader actually says something about them, which is
   // the same distinction `timePicked` draws on the card: "never opened the
