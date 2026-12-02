@@ -2,7 +2,7 @@
 <html data-fused-theme="shell">
 <head>
 <meta charset="utf-8" />
-<title>Vector preview</title>
+<title>Map preview</title>
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
 <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
 <style>
@@ -141,6 +141,10 @@
   .row .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row .sz { color: var(--sz-fg); font-size: 11px; }
   input[type=range] { vertical-align: middle; width: 90px; }
+  input[type=number] { font: inherit; color: var(--fg); background: var(--bg-alt); width: 92px;
+    border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; }
+  #legend { right: 10px; bottom: 30px; padding: 6px 10px; font-size: 11px; color: var(--fg-muted); display: none; }
+  #legend .bar { display: inline-block; width: 140px; height: 9px; border-radius: 3px; margin: 0 6px; vertical-align: middle; }
 </style>
 </head>
 <body>
@@ -148,11 +152,16 @@
 
   <div class="panel" id="topbar">
     <button id="browse" class="ghost">📁</button>
-    <input type="text" id="path" placeholder="/absolute/path/to/file.shp · .geojson · .gpkg · .kml…" />
+    <input type="text" id="path" placeholder="path or URL: .shp · .geojson · .gpkg · .parquet · .tif · https:// · s3://…" />
     <button id="load">Load</button>
+    <span id="geomBox" hidden><label for="geom">geometry</label><select id="geom"></select></span>
     <span><label for="colorBy">color by</label><select id="colorBy"><option value="">— single color —</option></select></span>
+    <span id="cmapBox" hidden><select id="cmap"></select></span>
     <span><label for="opacity">opacity</label><input type="range" id="opacity" min="0" max="100" value="70" /></span>
-    <span><label for="basemap">basemap</label><input type="checkbox" id="basemap" checked /></span>
+    <span id="limitBox"><label for="limit">limit</label><input type="number" id="limit" min="1" step="100000" title="Most features drawn; raise it to load more" /></span>
+    <span><label for="basemap">basemap</label><select id="basemap">
+      <option value="light">light</option><option value="dark">dark</option>
+      <option value="satellite">satellite</option><option value="none">none</option></select></span>
     <button id="tableBtn" class="ghost">table</button>
     <button id="metaBtn" class="ghost">info</button>
     <button id="fitBtn" class="ghost">⤢ fit</button>
@@ -172,27 +181,32 @@
   <div class="panel" id="metaPanel"><h2>Layer info <a id="metaClose" style="cursor:pointer;color:var(--link)">×</a></h2><div id="metaBody"></div></div>
   <div class="panel" id="tablePanel"><h2>Attributes (first rows) <a id="tableClose" style="cursor:pointer;color:var(--link)">×</a></h2><div id="tableBody"></div></div>
   <div id="mapTip"></div>
+  <div class="panel" id="legend"></div>
 
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const els = ['path','load','colorBy','opacity','basemap','tableBtn','metaBtn','metaPanel','metaBody',
-  'metaClose','tablePanel','tableBody','tableClose','fitBtn','convertBtn','status','mapTip',
-  'browse','explorer','crumbs','explorerList','showAll','loadbar']
+const els = ['path','load','geomBox','geom','colorBy','cmapBox','cmap','opacity','limitBox','limit','basemap',
+  'tableBtn','metaBtn','metaPanel','metaBody','metaClose','tablePanel','tableBody','tableClose','fitBtn','convertBtn',
+  'status','mapTip','legend','browse','explorer','crumbs','explorerList','showAll','loadbar']
   .reduce((o, k) => (o[k] = $(k), o), {});
 
+const LIMIT = 1000000;
+const isUrl = f => /^[a-z][a-z0-9+.-]*:\/\//i.test(f);
 const P = {
   file: () => fused.params.get('file') || fused.params.get('_file') || '',
   colorBy: () => fused.params.get('colorby') || '',
-  dir:  () => fused.params.get('dir') || (P.file() ? P.file().replace(/\/[^/]*$/, '') : '~'),
+  geom: () => fused.params.get('geom') || '',
+  cmap: () => fused.params.get('cmap') || 'viridis',
+  basemap: () => BASEMAPS[fused.params.get('basemap')] ? fused.params.get('basemap') : 'light',
+  limit: () => Math.max(1, parseInt(fused.params.get('limit'), 10) || LIMIT),
+  dir:  () => fused.params.get('dir') || (P.file() && !isUrl(P.file()) ? P.file().replace(/\/[^/]*$/, '') : '~'),
   showAll: () => fused.params.get('showall') === '1',
 };
 const esc = v => String(v).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const human = n => n > 1e9 ? (n/1e9).toFixed(2)+' GB' : n > 1e6 ? (n/1e6).toFixed(1)+' MB' : Math.round(n/1e3)+' KB';
 const fmt = n => Number(n).toLocaleString();
-// loading=true keeps the topbar's slim progress bar sliding and gives the
-// status pill a soft pulse; both switch off the instant a non-loading call
-// (success, error, or empty message) lands.
+const num = v => Math.abs(v) >= 1000 ? fmt(Math.round(v)) : +Number(v).toPrecision(4);
 function status(msg, err, loading){
   els.status.textContent = msg || '';
   els.status.style.display = msg ? 'block' : 'none';
@@ -209,8 +223,10 @@ function isPreview(){
 }
 const failed = e => ({error: String(e.message || e)});
 const call = params => fused.daemon.run(params)
-  .catch(e => { if (e && e.type) throw e; return fused.runPython('./vector_reader.py', params, {key: null}); })
+  .catch(() => fused.runPython('./vector_reader.py', params, {key: null}))
   .then(r => r || {error: 'read failed'}, failed);
+const read = params => call({file: source, geom: loadedGeom, ...params});
+const signed = file => /^s3:\/\//i.test(file) ? fused.s3.sign(file).then(s => s.url, () => file) : Promise.resolve(file);
 function skeletonRows(n){
   return Array.from({length: n}, (_, i) => {
     const w = 45 + (i * 17) % 40;
@@ -224,41 +240,46 @@ function skeletonRows(n){
 
 const CAT_COLORS = ['#5c9dff','#ff6b6b','#51cf66','#ffd43b','#cc5de8','#20c997','#ff922b','#94d82d',
                     '#f06595','#4dabf7','#e8590c','#40c057'];
+const GEOM_LABEL = {geo: 'GeoParquet', wkb: 'WKB', wkt: 'WKT', h3: 'H3 cells', xy: 'points'};
+const geomLabel = g => `${GEOM_LABEL[g.split(':')[0]]} · ${g.slice(g.indexOf(':') + 1).replace(',', ', ')}`;
 
 // ---------------- map ----------------
-// Esri's ArcGIS Online raster tiles are plain public REST endpoints, unlike
-// CARTO's vector basemap styles which now sit behind an API key.
-const DARK = {
-  version: 8,
-  sources: {
-    base: { type: "raster", tileSize: 256, maxzoom: 16,
-            tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}"],
-            attribution: "Esri, HERE, Garmin, © OpenStreetMap contributors" },
-    label: { type: "raster", tileSize: 256, maxzoom: 16,
-             tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}"] },
-  },
-  layers: [
-    { id: "base", type: "raster", source: "base" },
-    { id: "label", type: "raster", source: "label" },
-  ],
+const ESRI = name => `https://server.arcgisonline.com/ArcGIS/rest/services/${name}/MapServer/tile/{z}/{y}/{x}`;
+const BASEMAPS = {
+  light: {attribution: '© OpenStreetMap contributors', tiles: [['https://tile.openstreetmap.org/{z}/{x}/{y}.png', 19]]},
+  dark: {attribution: 'Esri, HERE, Garmin, © OpenStreetMap contributors',
+         tiles: [[ESRI('Canvas/World_Dark_Gray_Base'), 16], [ESRI('Canvas/World_Dark_Gray_Reference'), 16]]},
+  satellite: {attribution: 'Esri, Maxar, Earthstar Geographics', tiles: [[ESRI('World_Imagery'), 18]]},
+  none: {attribution: '', tiles: []},
 };
-const map = new maplibregl.Map({ container: 'map', style: DARK, center: [0, 20], zoom: 1.2,
-  attributionControl: {compact: true}, fadeDuration: 80 });
+const map = new maplibregl.Map({ container: 'map', style: {version: 8, sources: {}, layers: []}, center: [0, 20],
+  zoom: 1.2, attributionControl: {compact: true}, fadeDuration: 80 });
 map.addControl(new maplibregl.NavigationControl({showCompass: false}), 'bottom-left');
 map.addControl(new maplibregl.ScaleControl({unit: 'metric'}), 'bottom-right');
-async function styleReady(){
-  map.resize();
-  for (let i = 0; i < 200 && !map.isStyleLoaded(); i++)
-    await new Promise(r => setTimeout(r, 50));
-  map.resize();
+let styled = false, basemapShown = null;
+const styleReady = new Promise(r => map.once('style.load', () => { styled = true; applyBasemap(); r(); }));
+const dataLayers = () => map.getLayersOrder().filter(id => !id.startsWith('bm-'));
+function applyBasemap(){
+  const name = P.basemap();
+  if (name === basemapShown || !styled) return;
+  for (const id of map.getLayersOrder()) if (id.startsWith('bm-')){ map.removeLayer(id); map.removeSource(id); }
+  const below = dataLayers()[0];
+  BASEMAPS[name].tiles.forEach(([url, maxzoom], i) => {
+    map.addSource(`bm-${i}`, {type: 'raster', tiles: [url], tileSize: 256, maxzoom,
+                              attribution: i ? '' : BASEMAPS[name].attribution});
+    map.addLayer({id: `bm-${i}`, type: 'raster', source: `bm-${i}`}, below);
+  });
+  basemapShown = name;
 }
 
-let data = null, source = '', chunks = [], colors = null, hover = null, loaded = 0, streaming = false, stopped = '', moved = false;
+let data = null, source = '', loadedGeom = '', chunks = [], colors = null, hover = null, loaded = 0,
+    streaming = false, stopped = '', moved = false;
 const attrs = new Map();
 const isKind = list => ['match', ['geometry-type'], list, true, false];
 const POLY = isKind(['Polygon', 'MultiPolygon']), DOTS = isKind(['Point', 'MultiPoint']);
 const LAYERS = {fill: [POLY, /Polygon/], line: [['!', DOTS], /Line|Polygon/], circle: [DOTS, /Point/]};
 const layerIds = () => chunks.flatMap(c => c.layers);
+const raster = () => data && data.kind === 'raster';
 
 function decode(b64, T){
   if (Uint8Array.fromBase64) return new T(Uint8Array.fromBase64(b64).buffer);
@@ -282,23 +303,28 @@ function features(p){
 }
 
 // ---------------- styling ----------------
-function colorExpr(col, values){
-  const present = values.filter(v => v !== null && v !== undefined), get = ['get', col];
-  const known = expr => ['case', ['==', get, null], '#6b7178', expr];
-  if (!present.length) return '#6b7178';
-  if (present.every(v => typeof v === 'number')){
-    const lo = present.reduce((a, b) => Math.min(a, b)), hi = present.reduce((a, b) => Math.max(a, b));
-    if (hi > lo) return known(['interpolate', ['linear'], ['to-number', get, lo],
-      lo, '#440154', lo + (hi-lo)*0.25, '#3b528b', lo + (hi-lo)*0.5, '#21918c',
-      lo + (hi-lo)*0.75, '#5ec962', hi, '#fde725']);
+const stops = () => (data.cmaps[P.cmap()] || data.cmaps.viridis).split(' ').map(c => '#' + c);
+const ramp = ([lo, hi]) => stops().flatMap((c, i, all) => [lo + (hi - lo) * i / (all.length - 1), c]);
+function summarize(values){
+  const present = values.filter(v => v !== null && v !== undefined);
+  if (present.length && present.every(v => typeof v === 'number')){
+    const s = Float64Array.from(present).sort(), q = p => s[Math.min(s.length - 1, Math.floor(p * s.length))];
+    const range = q(.02) < q(.98) ? [q(.02), q(.98)] : s[0] < s[s.length - 1] ? [s[0], s[s.length - 1]] : null;
+    if (range) return {range};
   }
   const counts = new Map();
   for (const v of present) counts.set(String(v), (counts.get(String(v)) || 0) + 1);
-  const top = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 12);
-  return known(['match', ['to-string', get], ...top.flatMap(([v], i) => [v, CAT_COLORS[i]]), '#6b7178']);
+  return {cats: [...counts].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([v]) => v)};
+}
+function colorExpr(){
+  if (!colors) return '#5c9dff';
+  const get = ['get', colors.col], known = expr => ['case', ['==', get, null], '#6b7178', expr];
+  if (colors.range) return known(['interpolate', ['linear'], ['to-number', get, colors.range[0]], ...ramp(colors.range)]);
+  return colors.cats.length ? known(['match', ['to-string', get], ...colors.cats.flatMap((v, i) => [v, CAT_COLORS[i]]),
+                                     '#6b7178']) : '#6b7178';
 }
 function paints(){
-  const op = +els.opacity.value / 100, color = colors ? colors.expr : '#5c9dff';
+  const op = +els.opacity.value / 100, color = colorExpr();
   const hot = ['boolean', ['feature-state', 'hover'], false];
   return {
     fill: {'fill-color': color, 'fill-opacity': ['case', hot, Math.min(1, op + .25), op]},
@@ -306,16 +332,29 @@ function paints(){
            'line-width': ['case', POLY, 0.6, ['case', hot, 4, 2]]},
     circle: {'circle-color': color, 'circle-opacity': op, 'circle-radius': ['case', hot, 7, 4.5],
              'circle-stroke-color': '#fff', 'circle-stroke-width': ['case', hot, 1.5, 0]},
+    raster: {'raster-opacity': op},
   };
 }
 function restyle(){
   const p = paints();
-  for (const id of layerIds())
-    for (const [prop, value] of Object.entries(p[id.split('-').pop()])) map.setPaintProperty(id, prop, value);
+  for (const id of dataLayers())
+    for (const [prop, value] of Object.entries(p[map.getLayer(id).type])) map.setPaintProperty(id, prop, value);
+  const ras = map.getSource('ras');
+  if (ras && ras.tiles[0] !== rasterUrl()) ras.setTiles([rasterUrl()]);
+  renderLegend();
 }
-function clearChunks(){
+function renderLegend(){
+  const b = raster() && band() !== 'rgb' && !data.palette && data.bands[+band() - 1];
+  const [name, range] = b ? [b.name, b.lo != null && [b.lo, b.hi]] : colors ? [colors.col, colors.range] : [];
+  els.legend.style.display = range ? 'block' : 'none';
+  els.cmapBox.hidden = !range;
+  if (range) els.legend.innerHTML = `${esc(name)}: ${num(range[0])}` +
+    `<span class="bar" style="background:linear-gradient(90deg,${stops().join(',')})"></span>${num(range[1])}`;
+}
+function clearLayers(){
   for (const {src, layers} of chunks){ layers.forEach(id => map.removeLayer(id)); map.removeSource(src); }
-  chunks = []; hover = null; loaded = 0;
+  if (map.getLayer('ras')){ map.removeLayer('ras'); map.removeSource('ras'); }
+  chunks = []; hover = null; loaded = 0; colors = null;
   attrs.clear();
   if (popup){ popup.remove(); popup = null; }
 }
@@ -334,9 +373,50 @@ function addChunk(r){
   chunks.push({src, fc, layers: types.map(t => `${src}-${t}`)});
 }
 
+const bandOptions = () => [...(data.bands.length >= 3 ? [['rgb', 'rgb (bands 1, 2, 3)']] : []),
+  ...data.bands.map((b, i) => [String(i + 1), `${i + 1}: ${b.name}`])];
+const band = () => (bandOptions().find(([v]) => v === P.colorBy()) || bandOptions()[0])[0];
+const rasterUrl = () => `vtile://{z}/{x}/{y}?b=${band()}&c=${P.cmap()}`;
+let tileSlots = 4;
+const tileQueue = [];
+maplibregl.addProtocol('vtile', async (params, abort) => {
+  if (tileSlots) tileSlots--; else await new Promise(r => tileQueue.push(r));
+  try {
+    if (abort.signal.aborted) throw new DOMException('tile no longer needed', 'AbortError');
+    const [tile, query] = params.url.slice('vtile://'.length).split('?'), q = new URLSearchParams(query);
+    const r = await read({op: 'tile', tile, column: q.get('b'), style: q.get('c')});
+    if (r.error) throw new Error(r.error);
+    return {data: decode(r.png, Uint8Array).buffer};
+  } finally {
+    const next = tileQueue.shift();
+    if (next) next(); else tileSlots++;
+  }
+});
+function addRaster(){
+  map.addSource('ras', {type: 'raster', tiles: [rasterUrl()], tileSize: 256, bounds: data.bounds, maxzoom: data.maxzoom});
+  map.addLayer({id: 'ras', type: 'raster', source: 'ras',
+    paint: {...paints().raster, 'raster-resampling': 'nearest', 'raster-fade-duration': 0}}, dataLayers()[0]);
+}
+const inRaster = ({lng, lat}) => lng >= data.bounds[0] && lng <= data.bounds[2] && lat >= data.bounds[1] && lat <= data.bounds[3];
+const valueAt = ({lng, lat}) => read({op: 'value', at: `${lng},${lat}`});
+const bandRows = values => values.map((v, i) => [data.bands[i].name, v ?? 'nodata']);
+let valueTimer = null, valueSeq = 0;
+function rasterTip(e){
+  clearTimeout(valueTimer);
+  const seq = ++valueSeq;
+  if (!inRaster(e.lngLat)){ els.mapTip.style.display = 'none'; return; }
+  valueTimer = setTimeout(() => valueAt(e.lngLat).then(r => {
+    if (seq !== valueSeq) return;
+    els.mapTip.style.display = r.values ? 'block' : 'none';
+    if (!r.values) return;
+    els.mapTip.innerHTML = table(bandRows(r.values), 6);
+    placeTip(e.originalEvent);
+  }), 120);
+}
+
 map.on('movestart', e => { if (e.originalEvent) moved = true; });
 function fitToData(instant){
-  const b = data && data.extent;
+  const b = data && (data.extent || data.bounds);
   if (!b) return;
   map.fitBounds([[b[0], b[1]], [b[2], b[3]]],
     {padding: 60, duration: instant === false ? 400 : 0, maxZoom: 15});
@@ -344,29 +424,25 @@ function fitToData(instant){
 
 // ---------------- hover / click ----------------
 function readRow(id){
-  if (!attrs.has(id)) attrs.set(id, call({file: source, op: 'row', start: String(id)}).then(r => {
+  if (!attrs.has(id)) attrs.set(id, read({op: 'row', start: String(id)}).then(r => {
     if (r.error){ attrs.delete(id); throw new Error(r.error); }
     return r.props;
   }));
   return attrs.get(id);
 }
-function featHTML(props){
-  return '<table>' + Object.entries(props).map(([k, v]) =>
-    `<tr><td>${esc(k)}</td><td>${esc(v ?? '—')}</td></tr>`).join('') + '</table>';
-}
-const TIP_MAX_ROWS = 6;
-function tipHTML(id, props){
-  const keys = Object.keys(props);
-  const lead = P.colorBy() && keys.includes(P.colorBy()) ? [P.colorBy()] : [];
-  const rest = keys.filter(k => !lead.includes(k)).slice(0, TIP_MAX_ROWS - lead.length);
-  const more = keys.length - lead.length - rest.length;
-  return `<div class="t">Feature #${fmt(id)}</div><table>` +
-    [...lead, ...rest].map(k => `<tr><td>${esc(k)}</td><td>${esc(props[k] ?? '—')}</td></tr>`).join('') +
-    '</table>' + (more > 0 ? `<div style="color:var(--sz-fg)">… ${more} more — click for all</div>` : '');
+const table = (rows, max = Infinity) => '<table>' + rows.slice(0, max).map(([k, v]) =>
+  `<tr><td>${esc(k)}</td><td>${esc(v ?? '—')}</td></tr>`).join('') + '</table>' +
+  (rows.length > max ? `<div style="color:var(--sz-fg)">… ${rows.length - max} more — click for all</div>` : '');
+const tipHTML = (id, props) => `<div class="t">Feature #${fmt(id)}</div>` +
+  table(Object.entries(props).sort(([a], [b]) => (b === P.colorBy()) - (a === P.colorBy())), 6);
+function placeTip(ev){
+  els.mapTip.style.left = Math.min(ev.clientX + 14, window.innerWidth - 310) + 'px';
+  els.mapTip.style.top = Math.min(ev.clientY + 14, window.innerHeight - els.mapTip.offsetHeight - 10) + 'px';
 }
 const featureAt = point => chunks.length ? map.queryRenderedFeatures(point, {layers: layerIds()})[0] : null;
 let tipTimer = null;
 map.on('mousemove', e => {
+  if (raster()) return rasterTip(e);
   const f = featureAt(e.point);
   if (hover && (!f || f.id !== hover.id || f.source !== hover.source)){
     map.setFeatureState(hover, {hover: false});
@@ -384,24 +460,23 @@ map.on('mousemove', e => {
     }, () => {}), 100);
   }
   els.mapTip.style.display = 'block';
-  const pad = 14;
-  const x = Math.min(e.originalEvent.clientX + pad, window.innerWidth - 310);
-  const y = Math.min(e.originalEvent.clientY + pad, window.innerHeight - els.mapTip.offsetHeight - 10);
-  els.mapTip.style.left = x + 'px';
-  els.mapTip.style.top = y + 'px';
+  placeTip(e.originalEvent);
 });
-map.getContainer().addEventListener('mouseleave', () => els.mapTip.style.display = 'none');
+map.getContainer().addEventListener('mouseleave', () => { valueSeq++; els.mapTip.style.display = 'none'; });
 
-// click -> full attribute popup pinned to the feature
 let popup = null;
 map.on('click', e => {
-  const f = featureAt(e.point);
   if (popup){ popup.remove(); popup = null; }
+  const f = raster() ? inRaster(e.lngLat) : featureAt(e.point);
   if (!f) return;
-  const head = `<div style="color:var(--link);font-weight:600;margin-bottom:4px">Feature #${fmt(f.id)}</div>`;
-  const p = popup = new maplibregl.Popup({maxWidth: '340px'})
-    .setLngLat(e.lngLat).setHTML(head + featHTML(f.properties)).addTo(map);
-  readRow(f.id).then(props => popup === p && p.setHTML(head + featHTML(props)),
+  const [title, now, body] = raster() ? [`${e.lngLat.lng.toFixed(5)}, ${e.lngLat.lat.toFixed(5)}`, '…',
+    valueAt(e.lngLat).then(r => {
+      if (r.error) throw new Error(r.error);
+      return r.values ? table(bandRows(r.values)) : 'outside the raster';
+    })] : [`Feature #${fmt(f.id)}`, table(Object.entries(f.properties)), readRow(f.id).then(props => table(Object.entries(props)))];
+  const head = `<div style="color:var(--link);font-weight:600;margin-bottom:4px">${title}</div>`;
+  const p = popup = new maplibregl.Popup({maxWidth: '340px'}).setLngLat(e.lngLat).setHTML(head + now).addTo(map);
+  body.then(html => popup === p && p.setHTML(head + html),
     err => popup === p && p.setHTML(head + `<span style="color:var(--err-fg)">${esc(err.message)}</span>`));
 });
 
@@ -409,29 +484,31 @@ map.on('click', e => {
 function featureCount(){
   const n = fmt(data.count), drawn = chunks.reduce((sum, c) => sum + c.fc.features.length, 0);
   if (streaming) return `${fmt(loaded)} of ${n} loaded…`;
-  if (loaded < data.count) return `${n} (showing first ${fmt(loaded)})`;
+  if (loaded < data.count) return `${n} (showing first ${fmt(loaded)}${loaded >= P.limit() ? ', the limit' : ''})`;
   return drawn < loaded ? `${n} (${fmt(loaded - drawn)} without geometry)` : n;
 }
 function renderMeta(){
   if (!data) return;
-  const rows = [
-    ['file', loadedFile.split('/').pop()],
-    ['size (all sidecars)', human(data.file_size)],
-    ['features', featureCount()],
-    ['geometry', data.geometry_types.join(', ')],
-    ['CRS', data.crs.epsg ? `EPSG:${data.crs.epsg} — ${data.crs.name}` : (data.crs.name || 'unknown')],
-    ['fields', data.schema.map(s => s.name).join(', ')],
-  ];
-  if (data.layers.length > 1) rows.push(['layers', data.layers.join(', ')]);
-  if (data.native_bounds)
-    rows.push(['native bounds', data.native_bounds.map(v => +v.toFixed(2)).join(', ')]);
-  els.metaBody.innerHTML = '<table>' + rows.map(([k, v]) =>
-    `<tr><td>${k}</td><td>${esc(v ?? '—')}</td></tr>`).join('') + '</table>' +
-    '<h2 style="margin-top:10px">Schema</h2><table>' +
-    data.schema.map(s => `<tr><td>${esc(s.name)}</td><td>${esc(s.dtype)}</td></tr>`).join('') + '</table>';
+  const crs = data.crs.epsg ? `EPSG:${data.crs.epsg} — ${data.crs.name}` : (data.crs.name || 'unknown');
+  const name = loadedFile.split('?')[0].split('/').pop();
+  const [rows, title, second] = raster() ? [[
+    ['file', name], ['size', human(data.file_size)], ['pixels', `${fmt(data.width)} × ${fmt(data.height)}`],
+    ['data type', [...new Set(data.bands.map(b => b.dtype))].join(', ')], ['CRS', crs],
+    ['resolution', data.res.map(v => +v.toPrecision(4)).join(' × ')], ['nodata', data.nodata],
+    ['overviews', data.overviews.join(', ') || 'none'], ['compression', data.compression], ['format', data.driver],
+    ['bounds', data.bounds.map(v => +v.toFixed(4)).join(', ')],
+  ], 'Bands', data.bands.map(b => [b.name, `${b.dtype}${b.min == null ? '' : ` · ${num(b.min)} … ${num(b.max)}`}`])] : [[
+    ['file', name], ['size (all sidecars)', human(data.file_size)], ['features', featureCount()],
+    ['geometry', data.geometry_types.join(', ')], ['CRS', crs], ['fields', data.schema.map(s => s.name).join(', ')],
+    ...(data.geometry ? [['geometry from', geomLabel(data.geometry)]] : []),
+    ...(data.h3_resolution != null ? [['H3 resolution', data.h3_resolution]] : []),
+    ...(data.layers.length > 1 ? [['layers', data.layers.join(', ')]] : []),
+    ...(data.native_bounds ? [['native bounds', data.native_bounds.map(v => +v.toFixed(2)).join(', ')]] : []),
+  ], 'Schema', data.schema.map(s => [s.name, s.dtype])];
+  els.metaBody.innerHTML = table(rows) + `<h2 style="margin-top:10px">${title}</h2>` + table(second);
 }
 function renderTable(){
-  if (!data || !data.table.length){ els.tableBody.innerHTML = '<span style="color:var(--sz-fg)">no attributes</span>'; return; }
+  if (!data || !data.table || !data.table.length){ els.tableBody.innerHTML = '<span style="color:var(--sz-fg)">no attributes</span>'; return; }
   const cols = data.schema.map(s => s.name);
   els.tableBody.innerHTML = '<table><tr>' + cols.map(c => `<th>${esc(c)}</th>`).join('') + '</tr>' +
     data.table.map(r => '<tr>' + cols.map(c => `<td>${esc(r[c] ?? '—')}</td>`).join('') + '</tr>').join('') + '</table>';
@@ -448,7 +525,6 @@ els.convertBtn.onclick = async () => {
   clearTimeout(noteTimer);
   els.convertBtn.disabled = true;
   status('Converting to GeoParquet…', false, true);
-  // key:null — convert_parquet.py writes GeoParquet; never cancel it mid-write (D114).
   const r = await fused.runPython('./convert_parquet.py', {file: P.file()}, { key: null })
     .catch(e => ({error: String(e.message || e)}));
   els.convertBtn.disabled = false;
@@ -464,32 +540,33 @@ els.convertBtn.onclick = async () => {
 };
 
 // ---------------- controls ----------------
+const options = (list, cur) => list.map(([v, l]) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(l)}</option>`).join('');
+function syncGeom(list, cur){
+  els.geomBox.hidden = !list || list.length < (cur ? 2 : 1);
+  els.geom.innerHTML = (cur ? '' : '<option value="">— pick the H3 column —</option>') +
+    options((list || []).map(g => [g, geomLabel(g)]), cur);
+}
 function syncControls(){
   els.path.value = P.file();
+  els.limit.value = P.limit();
+  els.basemap.value = P.basemap();
   if (!data) return;
-  els.colorBy.innerHTML = '<option value="">— single color —</option>' +
-    data.schema.map(s => `<option value="${esc(s.name)}" ${s.name === P.colorBy() ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
+  els.cmap.innerHTML = options(Object.keys(data.cmaps).map(c => [c, c]), P.cmap());
+  els.tableBtn.hidden = els.limitBox.hidden = raster();
+  els.colorBy.innerHTML = raster() ? options(bandOptions(), band())
+    : options([['', '— single color —'], ...data.schema.map(s => [s.name, s.name])], P.colorBy());
+  renderLegend();
 }
-// These write ONLY WHEN THE URL DOES NOT ALREADY MEAN THE NEW VALUE (SPEC
-// PT-15) — pressing Load on the path already loaded, or re-picking the colour-by
-// column already in force, is not a navigation step, and under the runtime's
-// first-change-push rule (PR-3) an unguarded no-op still costs a Back press.
-// Both sit behind a click or a change event, so the runtime's own no-gesture
-// guard cannot absorb them. `{default: ''}` states the part the runtime cannot
-// know: an ABSENT param MEANS '' here (no file loaded, "— single color —"), so
-// writing '' over an absence is dropped rather than appending `k=`. Neither is a
-// true default worth stamping — a path and a column name have no default value
-// the URL should carry when the reader has chosen nothing.
 els.load.onclick = () => els.path.value.trim() === P.file() ? loadFile()
   : fused.params.set('file', els.path.value.trim(), { default: '' });
 els.path.addEventListener('keydown', e => { if (e.key === 'Enter') els.load.click(); });
+els.geom.onchange = () => fused.params.set('geom', els.geom.value, { default: '' });
 els.colorBy.onchange = () => fused.params.set('colorby', els.colorBy.value, { default: '' });
+els.cmap.onchange = () => fused.params.set('cmap', els.cmap.value, { default: 'viridis' });
+els.limit.onchange = () => fused.params.set('limit', String(Math.max(1, parseInt(els.limit.value, 10) || LIMIT)),
+                                            { default: String(LIMIT) });
+els.basemap.onchange = () => fused.params.set('basemap', els.basemap.value, { default: 'light' });
 els.opacity.oninput = restyle;
-els.basemap.onchange = () => {
-  const show = els.basemap.checked ? 'visible' : 'none';
-  for (const l of map.getStyle().layers)
-    if (!l.id.startsWith('vec-')) map.setLayoutProperty(l.id, 'visibility', show);
-};
 
 // ---------------- explorer ----------------
 els.browse.onclick = async () => {
@@ -498,11 +575,13 @@ els.browse.onclick = async () => {
   if (!open) refreshExplorer();
 };
 els.showAll.onchange = () => { fused.params.set('showall', els.showAll.checked ? '1' : ''); refreshExplorer(); };
+const EXTS = '.shp,.kml,.kmz,.gpx,.geojson,.json,.gpkg,.fgb,.gml,.dxf,.topojson,.csv,.tsv,.zip,.parquet,.geoparquet,' +
+             '.tif,.tiff,.jp2,.vrt,.img';
 async function refreshExplorer(dir){
   dir = dir || P.dir();
   const prevCrumbs = els.crumbs.innerHTML, prevList = els.explorerList.innerHTML;
   els.explorerList.innerHTML = skeletonRows(6);
-  const r = await fused.runPython('./browse.py', { dir, exts: '.shp,.kml,.kmz,.gpx,.geojson,.gpkg,.fgb,.parquet', show_all: P.showAll() ? 'true' : 'false' }).catch(() => null);
+  const r = await fused.runPython('./browse.py', { dir, exts: EXTS, show_all: P.showAll() ? 'true' : 'false' }).catch(() => null);
   if (!r || r.error){ els.crumbs.innerHTML = prevCrumbs; els.explorerList.innerHTML = prevList; return; }
   els.crumbs.innerHTML = r.crumbs.map(c =>
     `<a data-p="${esc(c.path)}">${esc(c.label || '/')}</a>`).join('<span style="color:var(--crumb-sep)"> / </span>');
@@ -528,14 +607,14 @@ function progress(){
 }
 
 async function applyColorBy(){
-  const col = P.colorBy(), file = loadedFile;
-  if (!data || (colors ? colors.col === col : !col)) return;
+  const col = P.colorBy(), file = loadedFile, want = data && Math.min(P.limit(), data.count);
+  if (!data || raster() || (colors ? colors.col === col && colors.values.length >= want : !col)) return;
   if (!col){ colors = null; restyle(); return; }
-  status(`Reading "${col}" for every feature…`, false, true);
-  const r = await call({file: source, op: 'column', column: col});
+  status(`Reading "${col}" for ${fmt(want)} features…`, false, true);
+  const r = await read({op: 'column', column: col, stop: String(want)});
   if (P.colorBy() !== col || loadedFile !== file) return;
   if (r.error){ status('color by failed: ' + r.error, true); return; }
-  colors = {col, values: r.values, expr: colorExpr(col, r.values)};
+  colors = {col, values: r.values, ...summarize(r.values)};
   for (const {src, fc} of chunks){
     for (const f of fc.features) f.properties = {[col]: r.values[f.id]};
     map.getSource(src).setData(fc);
@@ -544,58 +623,83 @@ async function applyColorBy(){
   progress();
 }
 
-async function loadFile(){
-  const file = P.file(), seq = ++loadSeq;
-  clearTimeout(noteTimer);
-  if (!file){ status('no file — use Browse or enter a vector file path'); return; }
-  const streamed = /^s3:\/\//i.test(file);
-  els.browse.hidden = streamed;
-  els.convertBtn.hidden = streamed || /\.parquet$/i.test(file);
-  status('Reading vector file…', false, true);
-  let src;
-  const [r] = await Promise.all([(streamed ? fused.s3.sign(file).then(s => s.url) : Promise.resolve(file))
-    .then(s => seq === loadSeq ? call({file: src = s, op: 'meta'}) : null, failed), styleReady()]);
-  if (seq !== loadSeq) return;
-  doneSeq = seq;
-  if (r.error){ status(r.error, true); return; }
-  clearChunks();
-  const {first, ...meta} = r;
-  data = meta; source = src; loadedFile = file; colors = null; streaming = !isPreview(); stopped = ''; moved = false;
-  const fetchNext = c => streaming && c.next != null ? call({file: source, op: 'chunk', start: String(c.next)}) : null;
-  let pending = fetchNext(first), err = '';
-  syncControls();
-  renderTable();
-  addChunk(first);
-  fitToData();
-  renderMeta();
-  applyColorBy();
+async function streamFrom(next){
+  const meta = data, file = loadedFile, want = () => Math.min(P.limit(), meta.count);
+  const fetchNext = n => streaming && n != null && n < want()
+    ? read({op: 'chunk', start: String(n), chunk: String(Math.min(100000, want() - n))}) : null;
+  streaming = !isPreview(); stopped = '';
+  let pending = fetchNext(next);
   while (pending){
     progress();
     const c = await pending;
     if (data !== meta) return;
-    if (c.error){ err = c.error; break; }
-    pending = fetchNext(c);
+    if (c.error){ stopped = c.error; break; }
+    pending = fetchNext(c.next);
     addChunk(c);
     if (els.metaPanel.style.display === 'block') renderMeta();
   }
-  streaming = false; stopped = err;
+  streaming = false;
   renderMeta();
   if (!moved) fitToData();
-  if (err || P.file() !== file) return progress();
+  if (stopped || P.file() !== file) return progress();
   status(`features: ${featureCount()}`);
-  noteTimer = setTimeout(() => status(''), 4000);
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => status(''), loaded < meta.count ? 8000 : 4000);
+}
+function applyLimit(){
+  if (!data || raster() || streaming || stopped || isPreview()) return;
+  if (loaded > P.limit()) loadFile();
+  else if (loaded < Math.min(P.limit(), data.count)) streamFrom(loaded);
+}
+
+async function loadFile(){
+  const file = P.file(), geom = P.geom(), seq = ++loadSeq;
+  clearTimeout(noteTimer);
+  if (!file){ status('no file — use Browse, or paste a path or URL'); return; }
+  els.browse.hidden = isUrl(file);
+  els.convertBtn.hidden = true;
+  status('Reading file…', false, true);
+  let src;
+  const [r] = await Promise.all([signed(file).then(s => seq === loadSeq
+    ? call({file: src = s, op: 'meta', geom, chunk: String(P.limit())}) : null, failed), styleReady.then(() => map.resize())]);
+  if (seq !== loadSeq) return;
+  doneSeq = seq;
+  if (r.geometry_options || file !== loadedFile) syncGeom(r.geometry_options, r.geometry || '');
+  if (r.error){ status(r.error, true); return; }
+  clearLayers();
+  const {first, ...meta} = r;
+  data = meta; source = src; loadedFile = file; loadedGeom = geom; streaming = false; stopped = ''; moved = false;
+  els.convertBtn.hidden = isUrl(file) || raster() || !!data.geometry;
+  applyBasemap();
+  syncControls();
+  renderTable();
+  if (raster()){
+    addRaster();
+    fitToData();
+    renderMeta();
+    status('');
+    return;
+  }
+  addChunk(first);
+  fitToData();
+  renderMeta();
+  applyColorBy();
+  await streamFrom(first.next);
 }
 
 function onParamsChanged(){
-  if (P.file() !== loadedFile){ loadFile(); return; }
-  if (doneSeq !== loadSeq){ doneSeq = ++loadSeq; progress(); }
   syncControls();
+  applyBasemap();
+  if (P.file() !== loadedFile || P.geom() !== loadedGeom){ loadFile(); return; }
+  if (doneSeq !== loadSeq){ doneSeq = ++loadSeq; progress(); }
+  restyle();
   applyColorBy();
+  applyLimit();
 }
 fused.params.onChange(onParamsChanged);
 
 els.metaBody.innerHTML = els.tableBody.innerHTML = '<span class="sk-bar" style="height:10px;width:60%"></span>';
-
+syncControls();
 loadFile();
 </script>
 </body>

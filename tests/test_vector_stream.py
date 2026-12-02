@@ -15,7 +15,7 @@ VECTOR_PY = projectenv.interpreter_for(VECTOR_DIR)
 def _venv_ready() -> bool:
     if not os.path.exists(VECTOR_PY):
         return False
-    r = subprocess.run([VECTOR_PY, "-c", "import geopandas, pyogrio, pyarrow, truststore"],
+    r = subprocess.run([VECTOR_PY, "-c", "import geopandas, pyogrio, pyarrow, truststore, h3, rasterio"],
                        capture_output=True, timeout=120, check=False)
     return r.returncode == 0
 
@@ -24,7 +24,7 @@ pytestmark = pytest.mark.skipif(not _venv_ready(),
                                 reason="the vector template venv is not built here")
 
 _WRITE = r"""
-import json, sys, geopandas as gpd, pyarrow.parquet as pq, pyogrio, shapely
+import json, sys, geopandas as gpd, h3, numpy as np, pyarrow as pa, pyarrow.parquet as pq, pyogrio, rasterio, shapely
 d = sys.argv[1]
 geoms = [shapely.Point(10 + i % 60 * 0.01, 50 + i // 60 * 0.01).buffer(0.004) for i in range(3000)]
 gdf = gpd.GeoDataFrame({"id": range(3000), "name": [f"n{i % 13}" for i in range(3000)]},
@@ -35,7 +35,6 @@ t = pq.read_table(f"{d}/t.parquet")
 with pq.ParquetWriter(f"{d}/footer.parquet", t.schema.remove_metadata()) as w:
     w.write_table(t, row_group_size=250)
     w.add_key_value_metadata({"geo": t.schema.metadata[b"geo"]})
-gdf.drop(columns="geometry").assign(h3_index=1).to_parquet(f"{d}/h3.parquet")
 pyogrio.write_dataframe(gdf.drop(columns="geometry").head(5), f"{d}/m.gpkg", layer="meta")
 gdf.head(1000).to_file(f"{d}/m.gpkg", layer="roads", mode="a")
 gdf.head(1000).to_crs(32632).to_file(f"{d}/two.gpkg", layer="roads")
@@ -54,6 +53,17 @@ tag = gpd.GeoDataFrame({"_layer": ["x", "y"]}, geometry=gpd.points_from_xy([0, 1
 tag.to_file(f"{d}/tag.geojson")
 tag.to_file(f"{d}/tag.gpkg", layer="a")
 tag.to_file(f"{d}/tag.gpkg", layer="b", mode="a")
+cells = sorted(h3.grid_disk("8a2a1072b59ffff", 10))
+ints = [h3.str_to_int(c) for c in cells]
+pq.write_table(pa.table({"meta": [{"parent": v} for v in ints], "hex": [-1] + ints[1:], "v": range(331)}),
+               f"{d}/h3int.parquet", row_group_size=100)
+pq.write_table(pa.table({"region": cells, "blob": [c.encode() for c in cells], "dec": list(map(str, ints))}),
+               f"{d}/h3str.parquet")
+grid = np.arange(4096, dtype="float32").reshape(64, 64)
+grid[0, 0] = -9999
+with rasterio.open(f"{d}/r.tif", "w", driver="GTiff", width=64, height=64, count=1, dtype="float32", nodata=-9999,
+                   crs="EPSG:4326", transform=rasterio.transform.from_origin(10, 50.64, 0.01, 0.01)) as r:
+    r.write(grid, 1)
 """
 
 _MAIN = r"""
@@ -151,16 +161,14 @@ def test_a_streamed_shapefile_reads_its_sidecars_like_the_local_one(files, bucke
 
 
 def test_a_geoparquet_chunk_streams_only_the_row_groups_it_draws(files, bucket):  # noqa: F811
-    _serve(bucket, files, "t.parquet", "h3.parquet")
-    local, remote, h3 = _read(files / "t.parquet", bucket.url("v/t.parquet"),
-                              bucket.url("v/h3.parquet"))
+    _serve(bucket, files, "t.parquet")
+    local, remote = _read(files / "t.parquet", bucket.url("v/t.parquet"))
     assert "error" not in local and remote == local
     assert (local["count"], local["first"]["next"], local["crs"]["epsg"]) == (3000, 600, 4326)
     size = len(bucket.objects["/v/t.parquet"])
     ranges = [rng for path, rng, _ in bucket.log if path == "/v/t.parquet"]
     assert ranges and all(r and r.startswith("bytes=") for r in ranges)
     assert bucket.sent["/v/t.parquet"] < size / 2
-    assert "H3 mode" in h3["error"]
 
 
 def test_geoparquet_with_geo_only_in_the_footer_streams_like_one_with_it_in_the_schema(files, bucket):  # noqa: F811
@@ -185,12 +193,14 @@ def test_a_vrt_is_refused_and_odd_parquet_columns_still_render(tmp_path):
     odd = pa.table({"wkb": [struct.pack("<BIdd", 1, 1, 1.0, 2.0)], "tags": [[1, 2]],
                     "at": pa.array([0], pa.timestamp("s", "UTC")), "geometry": ["attr"]})
     pq.write_table(odd.replace_schema_metadata({"geo": json.dumps(geo)}), tmp_path / "odd.parquet")
-    pq.write_table(pa.table({"width3": [1]}), tmp_path / "plain.parquet")
+    pq.write_table(pa.table({"width3": [1], "n": [2]}), tmp_path / "plain.parquet")
     evil, odd, plain = _read(tmp_path / "evil.geojson", tmp_path / "odd.parquet", tmp_path / "plain.parquet")
+    (picked,) = _main({"file": tmp_path / "plain.parquet", "geom": "h3:n"})
     assert "SECRET" not in json.dumps(evil) and "not recognized" in evil["error"]
     assert odd["table"] == [{"tags": "[1, 2]", "at": "1970-01-01 00:00:00+00:00", "geometry": "attr"}]
     assert (odd["count"], len(odd["first"]["parts"])) == (1, 1)
-    assert "H3" not in plain["error"]
+    assert "no geometry" in plain["error"] and plain["geometry_options"] == ["h3:width3", "h3:n"]
+    assert (picked["geometry"], picked["geometry_options"], picked["count"]) == ("h3:n", ["h3:width3", "h3:n"], 1)
 
 
 @pytest.mark.integration
@@ -240,10 +250,13 @@ def test_attributes_are_read_by_the_id_the_map_drew(files):
     t, two = files / "t.parquet", files / "two.gpkg"
     assert _main({"file": t, "op": "row", "start": 1234}, {"file": t, "op": "column", "column": "name"},
                  {"file": t, "op": "column", "column": "missing"}, {"file": two, "op": "row", "start": 1003},
-                 {"file": two, "op": "column", "column": "_layer"}, {"file": two, "op": "column", "column": "id"}) == [
+                 {"file": two, "op": "column", "column": "_layer"}, {"file": two, "op": "column", "column": "id"},
+                 {"file": two, "op": "column", "column": "id", "stop": 1200},
+                 {"file": t, "op": "column", "column": "id", "stop": 260}) == [
         {"props": {"id": 1234, "name": "n12"}}, {"values": [f"n{i % 13}" for i in range(3000)]},
         {"values": [None] * 3000}, {"props": {"_layer": "pts", "id": 3}},
-        {"values": ["roads"] * 1000 + ["pts"] * 500}, {"values": [*range(1000), *range(500)]}]
+        {"values": ["roads"] * 1000 + ["pts"] * 500}, {"values": [*range(1000), *range(500)]},
+        {"values": [*range(1000), *range(200)]}, {"values": list(range(260))}]
 
 
 def test_a_real_layer_field_keeps_its_values_next_to_the_layer_name(files):
@@ -263,3 +276,50 @@ def test_a_wrong_footer_bbox_or_geometry_type_does_not_steer_the_view(files):
     (meta,) = _read(files / "lying.parquet")
     assert meta["geometry_types"] == ["Polygon"] and "bounds4326" not in meta
     assert meta["first"]["bounds"] == pytest.approx([9.996, 49.996, 10.594, 50.094], abs=1e-6)
+
+
+def test_h3_cells_draw_as_hexagons_from_int_text_or_blob_columns(files, bucket):  # noqa: F811
+    import base64
+
+    _serve(bucket, files, "h3int.parquet")
+    local, remote, text, blob, dec = _main(
+        {"file": files / "h3int.parquet"}, {"file": bucket.url("v/h3int.parquet")},
+        {"file": files / "h3str.parquet"}, {"file": files / "h3str.parquet", "geom": "h3:blob"},
+        {"file": files / "h3str.parquet", "geom": "h3:dec"})
+    assert "error" not in local and remote == local
+    assert (local["geometry"], local["h3_resolution"], local["count"]) == ("h3:hex", 10, 331)
+    assert not any("meta" in g for g in local["geometry_options"])
+    ids = [i for p in local["first"]["parts"] for i in memoryview(base64.b64decode(p["ids"])).cast("I")]
+    assert ids == list(range(1, 331))
+    assert (text["geometry"], blob["geometry"], dec["geometry"]) == ("h3:region", "h3:blob", "h3:dec")
+    assert text["first"] == blob["first"] == dec["first"]
+
+
+def test_a_geotiff_serves_tiles_values_and_band_stats_locally_and_remotely(files, bucket):  # noqa: F811
+    _serve(bucket, files, "r.tif")
+    local, remote, tile, value, nodata, outside = _main(
+        {"file": files / "r.tif"}, {"file": bucket.url("v/r.tif")},
+        {"file": bucket.url("v/r.tif"), "op": "tile", "tile": "10/541/345"},
+        {"file": files / "r.tif", "op": "value", "at": "10.205,50.505"},
+        {"file": files / "r.tif", "op": "value", "at": "10.001,50.639"},
+        {"file": files / "r.tif", "op": "value", "at": "11,50"})
+    assert local["kind"] == "raster" and remote == local
+    assert local["bounds"] == pytest.approx([10, 50, 10.64, 50.64]) and local["bands"][0]["min"] == 1
+    assert tile["png"].startswith("iVBORw0KGgo")
+    assert (value, nodata, outside) == ({"values": [852.0]}, {"values": [None]}, {"values": None})
+
+
+def test_a_remote_zip_lists_its_members_and_a_server_without_ranges_is_downloaded(files, bucket, tmp_path):  # noqa: F811
+    import zipfile
+
+    with zipfile.ZipFile(tmp_path / "z.zip", "w") as z:
+        z.write(files / "six.geojson", "a/six.geojson")
+        z.write(files / "tag.geojson", "b/tag.geojson")
+        z.writestr("__MACOSX/a/._six.geojson", "x")
+    bucket.objects["/v/z.zip"] = (tmp_path / "z.zip").read_bytes()
+    _serve(bucket, files, "six.geojson")
+    (zipped,) = _read(bucket.url("v/z.zip"))
+    bucket.ignore_range = True
+    (whole,) = _read(bucket.url("v/six.geojson"))
+    assert (zipped["layers"], zipped["count"]) == (["six", "tag"], 602)
+    assert (whole["count"], whole["file_size"]) == (600, len(bucket.objects["/v/six.geojson"]))

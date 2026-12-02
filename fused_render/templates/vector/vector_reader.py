@@ -1,20 +1,27 @@
-"""Vector preview reader for fused-render (.shp, .geojson, .gpkg, .kml, .parquet, ...).
+"""Map preview reader for fused-render: vector files, H3 cell tables and rasters.
 
-OGR formats are read with pyogrio/GDAL, GeoParquet with pyarrow (pyogrio's GDAL
-has no Parquet driver), in this folder's environment (`pyproject.toml`, SPEC
-PY-16). A signed https URL is read with range requests: /vsicurl/, or the
-parquet footer and the row groups each chunk needs. Output is EPSG:4326
-with schema/CRS/bounds metadata and an attribute-table preview;
-multi-layer sources get a `_layer` column.
+OGR formats are read with pyogrio/GDAL; Parquet with pyarrow, its geometry taken from
+GeoParquet metadata, a WKB or WKT column, an H3 cell column or lon/lat columns; rasters
+with rasterio, drawn as Web Mercator PNG tiles. A file is a local path, an http(s) URL
+read with range requests, or a public s3:// or gs:// address. Vector output is EPSG:4326
+with schema/CRS/bounds metadata and an attribute-table preview; multi-layer sources get a
+`_layer` column.
 """
 import base64
+import contextlib
 import functools
+import hashlib
 import io
 import json
 import math
 import os
+import queue
+import shutil
+import struct
+import tempfile
 import threading
 import urllib.request
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 
 import truststore
@@ -23,49 +30,88 @@ os.environ["GDAL_SKIP"] = "OGR_VRT"
 truststore.inject_into_ssl()
 
 import geopandas as gpd
+import h3.api.numpy_int as h3
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pyogrio
+import rasterio
 import shapely
 from geopandas.io.arrow import _arrow_to_geopandas
+from rasterio.enums import ColorInterp, Resampling
+from rasterio.transform import Affine
+from rasterio.warp import reproject, transform, transform_bounds
+from rasterio.windows import Window
 
 CHUNK_COORDS = 1_000_000
 FIRST_CHUNK = 20_000
 BLOCK = 10_000
-H3_NAMES = ("h3", "hex", "h3_index", "h3index", "h3_cell", "cell_id", "hex_id", "h3_id")
+TILE = 256
+MERC = 20037508.342789244
+H3_NAMES = ("h3", "hex", "h3_index", "h3index", "h3_cell", "cell", "cell_id", "hex_id", "h3_id", "index")
+LON_NAMES = ("lon", "lng", "long", "longitude", "x", "xcoord", "x_coord")
+LAT_NAMES = ("lat", "latitude", "y", "ycoord", "y_coord")
+WKB_NAMES = ("geometry", "geom", "wkb", "wkb_geometry", "geometry_wkb", "geom_wkb", "the_geom", "shape")
+WKT_NAMES = ("wkt", "geometry", "geom", "the_geom", "geometry_wkt")
+RASTERS = ("tif", "tiff", "jp2", "vrt", "img", "asc")
+OGR_EXTS = ("shp", "geojson", "json", "geojsonl", "geojsons", "gpkg", "kml", "kmz", "fgb", "gml", "gpx", "csv", "tsv",
+            "topojson", "dxf", "tab")
+CSV_OPTIONS = {"X_POSSIBLE_NAMES": ",".join(LON_NAMES), "Y_POSSIBLE_NAMES": ",".join(LAT_NAMES),
+               "GEOM_POSSIBLE_NAMES": ",".join(WKT_NAMES), "AUTODETECT_TYPE": "YES"}
 GDAL_HTTP = {"GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR",
              "CPL_VSIL_CURL_CHUNK_SIZE": str(1 << 20),
              "CPL_VSIL_CURL_CACHE_SIZE": str(256 << 20),
              "GDAL_HTTP_MAX_RETRY": "3", "GDAL_HTTP_RETRY_DELAY": "0.5"}
+CMAPS = {"viridis": "440154 482878 3e4989 31688e 26828e 1f9e89 35b779 6ece58 b5de2b fde725",
+         "magma": "000004 180f3d 440f76 721f81 9e2f7f cd4071 f1605d fd9668 feca8d fcfdbf",
+         "terrain": "333399 0294fa 24d36d bbe57e fefe98 b8a589 8c6c62 bfa9a4 fefefe",
+         "spectral": "9e0142 d53e4f f46d43 fdae61 fee08b e6f598 abdda4 66c2a5 3288bd 5e4fa2",
+         "gray": "000000 ffffff"}
 KINDS = {k.upper(): k for k in ("Point", "LineString", "Polygon", "MultiPoint", "MultiLineString", "MultiPolygon")}
 NAMES = {*KINDS.values(), "GeometryCollection"}
 _lock = threading.Lock()
+_POOL = ThreadPoolExecutor(8)
+
+
+class NoRanges(OSError):
+    pass
 
 
 class NotVector(ValueError):
-    pass
+    def __init__(self, message, options=()):
+        super().__init__(message)
+        self.options = list(options)
+
+
+def _url(file):
+    scheme, _, rest = file.partition("://")
+    bucket, _, key = rest.partition("/")
+    return {"s3": f"https://{bucket}.s3.amazonaws.com/{key}",
+            "gs": f"https://storage.googleapis.com/{rest}"}.get(scheme.lower(), file)
 
 
 def _get(url, rng):
     req = urllib.request.Request(url, headers={"Range": "bytes=" + rng})
     with urllib.request.urlopen(req, timeout=60) as r:
         if r.status != 206:
-            raise OSError(f"the server ignored a byte range (HTTP {r.status})")
+            raise NoRanges(f"the server ignored a byte range (HTTP {r.status})")
         return r.read(), int(r.headers["Content-Range"].rsplit("/", 1)[1])
 
 
 def _size(path):
     try:
-        return _get(path, "0-0")[1] if "://" in path else os.path.getsize(path)
+        if "://" in path:
+            return _get(path, "0-0")[1]
+        return sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(path) for f in fs) \
+            if os.path.isdir(path) else os.path.getsize(path)
     except Exception:  # noqa: BLE001
         return 0
 
 
 class _Ranged(io.RawIOBase):
-    def __init__(self, url):
+    def __init__(self, url, head=None):
         self.url, self.pos = url, 0
-        self.tail, self.size = _get(url, "-65536")
+        self.tail, self.size = head or _get(url, "-65536")
 
     def readable(self):
         return True
@@ -82,7 +128,6 @@ class _Ranged(io.RawIOBase):
         b[:len(data)] = data
         self.pos += len(data)
         return len(data)
-
 
 
 def _safe(v):
@@ -128,11 +173,84 @@ def _encode(geoms, ids):
     return parts
 
 
+def _cell(v):
+    try:
+        v = int(v, 16) if isinstance(v, (str, bytes)) and 8 <= len(v.strip()) <= 16 else int(v)
+    except (TypeError, ValueError):
+        return 0
+    return v if 0 < v < 1 << 63 and (v >> 59) & 0xF == 1 else 0
+
+
+def _cells(column):
+    if pa.types.is_integer(column.type):
+        return np.asarray(column.fill_null(0).cast(pa.int64(), safe=False)).view(np.uint64)
+    return np.fromiter(map(_cell, column.to_pylist()), np.uint64, len(column))
+
+
+def _hexes(cells):
+    out, groups = np.full(len(cells), None, dtype=object), {}
+    for i, c in enumerate(cells.tolist()):
+        if c and h3.is_valid_cell(c):
+            ring = h3.cell_to_boundary(c)
+            groups.setdefault(len(ring), []).append((i, ring))
+    for items in groups.values():
+        idx, rings = zip(*items)
+        xy = np.asarray(rings, dtype="f8")[:, :, ::-1].copy()
+        lon = xy[:, :, 0]
+        wrap = (lon.max(1) - lon.min(1) > 180)[:, None] & (lon < 0)
+        lon[wrap] += 360
+        out[list(idx)] = shapely.polygons(np.concatenate([xy, xy[:, :1]], axis=1))
+    return out
+
+
+def _h3_columns(pf, cands):
+    md = pf.metadata
+    leaf = {md.schema.column(j).path: j for j in range(md.num_columns)}
+    rank = lambda n: H3_NAMES.index(n.lower()) if n.lower() in H3_NAMES else len(H3_NAMES)
+    proven, sample = [], []
+    for name in cands:
+        chunks = [md.row_group(i).column(leaf[name]) for i in range(md.num_row_groups)]
+        stats = [c.statistics for c in chunks]
+        if chunks and all(s is not None and s.has_min_max for s in stats):
+            if all(_cell(s.min) and _cell(s.max) for s in stats):
+                proven.append(name)
+            elif rank(name) < len(H3_NAMES) and any(_cell(s.min) or _cell(s.max) for s in stats):
+                sample.append(name)
+        elif chunks and chunks[0].total_uncompressed_size <= 64 * max(chunks[0].num_values, 64):
+            sample.append(name)
+    if sample:
+        table = pf.read_row_group(0, columns=sample).slice(0, 128)
+        for name in sample:
+            vals = [v for v in table[name].to_pylist() if v is not None][:50]
+            if vals and sum(map(bool, map(_cell, vals))) * 10 >= len(vals) * 9:
+                proven.append(name)
+    return sorted(proven, key=rank)
+
+
+def _geometries(pf, geo):
+    schema = pf.schema_arrow
+    kind = {f.name: f.type for f in schema}
+    binary = lambda n: pa.types.is_binary(kind[n]) or pa.types.is_large_binary(kind[n])
+    text = lambda n: pa.types.is_string(kind[n]) or pa.types.is_large_string(kind[n])
+    number = lambda n: pa.types.is_floating(kind[n]) or pa.types.is_integer(kind[n]) or pa.types.is_decimal(kind[n])
+    named = lambda names, ok: sorted((n for n in kind if n.lower() in names and ok(n)), key=lambda n: names.index(n.lower()))
+    cands = [n for n in kind if pa.types.is_integer(kind[n]) or text(n) or binary(n)]
+    primary = geo.get("primary_column")
+    x, y = (next(iter(named(names, number)), None) for names in (LON_NAMES, LAT_NAMES))
+    found = ([f"geo:{primary}"] if primary in kind else []) + \
+        [f"wkb:{n}" for n in named(WKB_NAMES, binary) if n != primary] + \
+        [f"wkt:{n}" for n in named(WKT_NAMES, text)] + \
+        [f"h3:{n}" for n in _h3_columns(pf, cands)] + ([f"xy:{x},{y}"] if x and y else [])
+    guesses = [f"h3:{n}" for n in cands if f"h3:{n}" not in found]
+    return found, guesses
+
+
 class _Source:
+    kind = "vector"
     cursor = (-1, None, None)
 
     def take(self, start, n):
-        (pos, held, blocks), self.cursor = self.cursor, _Source.cursor
+        (pos, held, blocks), self.cursor, self.stop = self.cursor, _Source.cursor, start + n
         if pos != start:
             held, blocks = np.empty(0, dtype=object), self.blocks(start)
         parts, rows, coords = [held], len(held), shapely.get_num_coordinates(held).sum()
@@ -147,26 +265,39 @@ class _Source:
 
 
 class _Parquet(_Source):
-    def __init__(self, file):
-        self.pf = pq.ParquetFile(_Ranged(file) if "://" in file else file, pre_buffer=True)
+    def __init__(self, file, geom=""):
+        handle = _Ranged(file) if "://" in file else file
+        self.pf = pq.ParquetFile(handle, pre_buffer=True)
+        opener = lambda: _Ranged(file, (handle.tail, handle.size)) if "://" in file else file
         schema, md = self.pf.schema_arrow, self.pf.metadata
         self.geo = json.loads((schema.metadata or {}).get(b"geo") or (md.metadata or {}).get(b"geo") or "{}")
-        self.col = self.geo.get("primary_column")
-        if self.col not in schema.names:
-            h3 = next((c for c in schema.names if c.lower() in H3_NAMES), None)
-            raise NotVector("This parquet has no GeoParquet geometry column"
-                            + (f" ({h3!r} looks like H3 cells: open it in the H3 mode)." if h3 else "."))
-        meta = self.geo["columns"][self.col]
-        skip = {v[0] for v in meta.get("covering", {}).get("bbox", {}).values()}
-        self.attrs = [f.name for f in schema
-                      if f.name != self.col and not (f.name in skip or pa.types.is_binary(f.type))]
+        found, guesses = _geometries(self.pf, self.geo)
+        self.geom = geom if geom in found + guesses else next(iter(found), None)
+        if not self.geom:
+            raise NotVector("This parquet has no geometry: no GeoParquet metadata and no WKB, WKT, H3 or "
+                            "lon/lat column. Pick a column holding H3 cells:", guesses)
+        self.mode, cols = self.geom.split(":", 1)
+        self.cols = cols.split(",")
+        meta = self.geo["columns"][self.cols[0]] if self.mode == "geo" else {}
+        skip = {self.cols[0], *(v[0] for v in meta.get("covering", {}).get("bbox", {}).values())} if self.mode == "geo" else set()
+        self.attrs = [f.name for f in schema if f.name not in skip
+                      and not (pa.types.is_binary(f.type) or pa.types.is_large_binary(f.type))]
         self.ends = np.cumsum([md.row_group(i).num_rows for i in range(md.num_row_groups)])
-        self.group = functools.lru_cache(4)(lambda i, cols: self.pf.read_row_group(i, columns=list(cols)))
-        self.count, self.crs = md.num_rows, _arrow_to_geopandas(schema.empty_table().select([self.col]), self.geo).crs
+        self.group = functools.lru_cache(8)(lambda i, cols: _POOL.submit(
+            lambda: pq.ParquetFile(opener(), metadata=md, pre_buffer=True).read_row_group(i, columns=list(cols))))
+        self.count = md.num_rows
+        self.crs = (_arrow_to_geopandas(schema.empty_table().select(self.cols), self.geo).crs
+                    if self.mode == "geo" else gpd.GeoSeries([], crs=4326).crs)
         self.lonlat = _is_lonlat(self.crs)
-        self.info = {"layers": [], "geometry_types": [t for t in meta.get("geometry_types") or [] if t.split(" ")[0] in NAMES],
-                     "native_bounds": None,
+        types = {"geo": [t for t in meta.get("geometry_types") or [] if t.split(" ")[0] in NAMES],
+                 "h3": ["Polygon"], "xy": ["Point"]}.get(self.mode, [])
+        self.info = {"layers": [], "geometry_types": types, "native_bounds": None,
+                     "geometry": self.geom, "geometry_options": found + [g for g in guesses if g == self.geom or not found],
                      "schema": [{"name": f.name, "dtype": str(f.type)} for f in schema if f.name in self.attrs]}
+        if self.mode == "h3":
+            cells = [c for c in _cells(self._rows(0, min(self.count, 1000), self.cols).column(0).combine_chunks()).tolist()
+                     if c and h3.is_valid_cell(c)]
+            self.info["h3_resolution"] = h3.get_resolution(cells[0]) if cells else None
 
     def _rows(self, start, stop, columns):
         if stop <= start:
@@ -174,127 +305,350 @@ class _Parquet(_Source):
         a, b = np.searchsorted(self.ends, [start, stop - 1], side="right")
         base = int(self.ends[a - 1]) if a else 0
         groups = [self.group(i, tuple(columns)) for i in range(a, b + 1)]
-        return pa.concat_tables(groups).slice(start - base, stop - start)
+        return pa.concat_tables([self._result(g) for g in groups]).slice(start - base, stop - start)
+
+    def _result(self, future):
+        try:
+            return future.result()
+        except Exception:
+            self.group.cache_clear()
+            raise
+
+    def _geoms(self, table):
+        col = table.column(0)
+        if self.mode == "geo":
+            gs = _arrow_to_geopandas(table, self.geo).geometry
+            return (gs if self.lonlat else gs.to_crs(4326)).to_numpy()
+        if self.mode == "h3":
+            return _hexes(_cells(col.combine_chunks()))
+        if self.mode == "xy":
+            x, y = (np.asarray(c.cast(pa.float64()).fill_null(np.nan)) for c in table.columns)
+            g = shapely.points(x, y)
+            g[~(np.isfinite(x) & np.isfinite(y))] = None
+            return g
+        values = col.to_numpy(zero_copy_only=False)
+        return (shapely.from_wkb if self.mode == "wkb" else shapely.from_wkt)(values, on_invalid="ignore")
 
     def blocks(self, start):
         for i in range(int(np.searchsorted(self.ends, start, side="right")), len(self.ends)):
-            table = self.group(i, (self.col,))
+            for ahead in range(i, min(i + 4, int(np.searchsorted(self.ends, self.stop - 1, side="right")) + 1)):
+                self.group(ahead, tuple(self.cols))
+            table = self._result(self.group(i, tuple(self.cols)))
             for k in range(max(0, start - int(self.ends[i]) + table.num_rows), table.num_rows, BLOCK):
-                gs = _arrow_to_geopandas(table.slice(k, BLOCK), self.geo).geometry
-                yield (gs if self.lonlat else gs.to_crs(4326)).to_numpy()
+                yield self._geoms(table.slice(k, BLOCK))
 
     def records(self, start, stop):
         return _records(self._rows(start, stop, self.attrs))
 
-    def column(self, name):
+    def column(self, name, stop):
         if name not in self.attrs:
-            return [None] * self.count
-        return [_safe(v) for v in self.pf.read(columns=[name])[name].to_pylist()]
+            return [None] * stop
+        return [_safe(v) for v in self._rows(0, stop, [name]).column(0).to_pylist()]
+
+
+def _ext(path):
+    return path.split("?")[0].rsplit("/", 1)[-1].rpartition(".")[2].lower()
+
+
+def _datasets(file):
+    src = ("/vsicurl/" if "://" in file else "") + file
+    if _ext(file) != "zip":
+        return [(src, "")]
+    root = f"/vsizip/{src}"
+    names = [p[len(root) + 1:] for p in pyogrio.vsi_listtree(root)]
+    return [(f"{root}/{n}", n.rsplit("/", 1)[-1].rpartition(".")[0]) for n in names
+            if _ext(n) in OGR_EXTS and "__MACOSX" not in n and not n.rsplit("/", 1)[-1].startswith(".")]
 
 
 class _Ogr(_Source):
     def __init__(self, file):
-        self.src = file
         if "://" in file:
             pyogrio.set_gdal_config_options(GDAL_HTTP)
-            self.src = "/vsicurl/" + file
-        names = [str(n) for n, kind in pyogrio.list_layers(self.src) if kind]
-        if not names:
+        sets, layers = _datasets(file), []
+        for src, stem in sets:
+            opts = CSV_OPTIONS if _ext(src) in ("csv", "tsv") else {}
+            try:
+                names = [str(n) for n, kind in pyogrio.list_layers(src) if (kind or opts)
+                         and not (_ext(src) == "gpx" and str(n).endswith("_points"))]
+                infos = [(n, pyogrio.read_info(src, layer=n, force_feature_count=True, **opts)) for n in names]
+            except Exception:  # noqa: BLE001
+                if len(sets) == 1:
+                    raise
+                continue
+            layers += [(n if len(sets) == 1 else stem if len(names) == 1 else f"{stem}/{n}", src, n, opts, i)
+                       for n, i in infos if i["geometry_type"]]
+        if not layers:
             raise NotVector("no features with geometry in this file")
-        infos = [pyogrio.read_info(self.src, layer=n, force_feature_count=True) for n in names]
-        crs = [gpd.GeoSeries([], crs=i["crs"]).crs for i in infos]
-        counts = [max(0, int(i["features"])) for i in infos]
-        self.spans = [(n, b, c, None if _is_lonlat(r) else r)
-                      for n, b, c, r in zip(names, np.cumsum([0, *counts[:-1]]).tolist(), counts, crs)]
-        self.count, self.crs, self.multi = sum(counts), crs[0], len(names) > 1
-        self.block = functools.lru_cache(8)(lambda n, b: pyogrio.read_arrow(
-            self.src, layer=n, skip_features=b * BLOCK, max_features=BLOCK, read_geometry=False)[1])
+        crs = [gpd.GeoSeries([], crs=i["crs"]).crs for *_, i in layers]
+        counts = [max(0, int(i["features"])) for *_, i in layers]
+        self.spans = [(label, src, n, opts, base, c, None if _is_lonlat(r) else r) for (label, src, n, opts, _), base, c, r
+                      in zip(layers, np.cumsum([0, *counts[:-1]]).tolist(), counts, crs)]
+        self.count, self.crs = sum(counts), crs[0]
+        self.block = functools.lru_cache(8)(lambda i, b: self._read(i, skip_features=b * BLOCK, max_features=BLOCK))
         fields = {}
-        for info in infos:
+        for *_, info in layers:
             for name, dtype in zip(info["fields"], info["dtypes"]):
                 fields.setdefault(str(name), str(dtype))
-        self.tag = "_layer" if self.multi else None
+        self.tag = "_layer" if len(layers) > 1 else None
         while self.tag in fields:
             self.tag = "_" + self.tag
-        self.info = {"layers": names,
-                     "geometry_types": sorted({t for i in infos if (t := str(i["geometry_type"])).split(" ")[0] in NAMES}),
-                     "native_bounds": _union(i["total_bounds"] for i in infos),
+        self.info = {"layers": [s[0] for s in self.spans],
+                     "geometry_types": sorted({t for *_, i in layers
+                                               if (t := str(i["geometry_type"])).split(" ")[0] in NAMES}),
+                     "native_bounds": _union(i["total_bounds"] for *_, i in layers),
                      "schema": [{"name": n, "dtype": t} for n, t in {self.tag: "object", **fields}.items() if n]}
 
+    def _read(self, i, **kw):
+        _, src, layer, opts, *_ = self.spans[i]
+        return pyogrio.read_arrow(src, layer=layer, read_geometry=False, **opts, **kw)[1]
+
     def _parts(self, start, stop):
-        for name, base, n, crs in self.spans:
+        for i, (*_, base, n, _) in enumerate(self.spans):
             lo, hi = max(start, base), min(stop, base + n)
             if lo < hi:
-                yield name, lo - base, hi - lo, crs
+                yield i, lo - base, hi - lo
 
     def blocks(self, start):
-        for name, skip, _, crs in self._parts(start, self.count):
-            with pyogrio.open_arrow(self.src, layer=name, skip_features=skip, columns=[], batch_size=BLOCK,
-                                    use_pyarrow=True) as (meta, reader):
+        for i, skip, _ in self._parts(start, self.count):
+            _, src, layer, opts, _, _, crs = self.spans[i]
+            with pyogrio.open_arrow(src, layer=layer, skip_features=skip, columns=[], batch_size=BLOCK,
+                                    use_pyarrow=True, **opts) as (meta, reader):
                 for batch in reader:
                     g = shapely.from_wkb(batch[meta["geometry_name"] or "wkb_geometry"])
                     yield g if crs is None else gpd.GeoSeries(g, crs=crs).to_crs(4326).to_numpy()
 
     def records(self, start, stop):
         out = []
-        for name, skip, n, _ in self._parts(start, stop):
+        for i, skip, n in self._parts(start, stop):
             first, last = skip // BLOCK, (skip + n - 1) // BLOCK
-            table = pa.concat_tables([self.block(name, b) for b in range(first, last + 1)])
-            out += _records(table.slice(skip - first * BLOCK, n), self.tag, name)
+            table = pa.concat_tables([self.block(i, b) for b in range(first, last + 1)])
+            out += _records(table.slice(skip - first * BLOCK, n), self.tag, self.spans[i][0])
         return out
 
-    def column(self, name):
+    def column(self, name, stop):
         out = []
-        for layer, _, n, _ in self.spans:
+        for i, _, n in self._parts(0, stop):
             if name == self.tag:
-                out += [layer] * n
+                out += [self.spans[i][0]] * n
                 continue
-            table = pyogrio.read_arrow(self.src, layer=layer, read_geometry=False, columns=[name])[1]
+            table = self._read(i, columns=[name], max_features=n)
             out += [_safe(v) for v in table[name].to_pylist()] if name in table.column_names else [None] * n
         return out
 
 
-@functools.lru_cache(maxsize=2)
-def _source(file, stamp):
-    return (_Parquet if file.split("?")[0].lower().endswith(".parquet") else _Ogr)(file)
+def _png(rgba):
+    h, w = rgba.shape[1:]
+    raw = np.concatenate([np.zeros((h, 1), np.uint8), rgba.transpose(1, 2, 0).reshape(h, w * 4)], axis=1)
+    chunk = lambda tag, data: struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+    return base64.b64encode(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+                            + chunk(b"IDAT", zlib.compress(raw.tobytes(), 3)) + chunk(b"IEND", b"")).decode("ascii")
+
+
+@functools.cache
+def _lut(name):
+    stops = np.array([[int(c[i:i + 2], 16) for i in (0, 2, 4)] for c in CMAPS.get(name, CMAPS["viridis"]).split()])
+    at = np.linspace(0, 1, len(stops))
+    return np.stack([np.interp(np.linspace(0, 1, 256), at, stops[:, k]) for k in range(3)]).astype(np.uint8)
+
+
+class _Raster:
+    kind = "raster"
+
+    def __init__(self, file):
+        self.src, self.remote = ("/vsicurl/" + file if "://" in file else file), "://" in file
+        self.pool = {}
+        with self._dataset(0) as ds:
+            if ds.crs is None:
+                raise NotVector("This raster has no coordinate reference system, so it cannot be placed on a map.")
+            self.crs, self.count, self.dtypes = ds.crs, ds.count, ds.dtypes
+            self.info = {"width": ds.width, "height": ds.height,
+                         "res": list(ds.res), "driver": ds.driver, "overviews": ds.overviews(1),
+                         "compression": ds.compression.value if ds.compression else None, "nodata": ds.nodata}
+            self.names = [d or f"band {i + 1}" for i, d in enumerate(ds.descriptions)]
+            w, s, e, n = transform_bounds(ds.crs, 4326, *ds.bounds, densify_pts=21)
+            self.bounds = [max(w, -180.0), max(s, -85.0511), min(e, 180.0), min(n, 85.0511)]
+            self.merc = transform_bounds("EPSG:4326", "EPSG:3857", *self.bounds)
+            self.res = (self.merc[2] - self.merc[0]) / ds.width
+            self.levels = [(1, 0)] + [(f, i + 1) for i, f in enumerate(ds.overviews(1))]
+            scale = math.sqrt(ds.width * ds.height * ds.count) / 2048
+            if len(self.levels) == 1 and scale > 1:
+                shape = (ds.count, math.ceil(ds.height / scale), math.ceil(ds.width / scale))
+                arr = ds.read(out_shape=shape, masked=True, resampling=Resampling.nearest)
+                self.levels.append((ds.width / shape[2], (arr.astype("f4").filled(np.nan), ds.transform
+                                    * Affine.scale(ds.width / shape[2], ds.height / shape[1]))))
+            self.palette = None
+            if ds.count == 1 and ds.colorinterp[0] == ColorInterp.palette:
+                table = ds.colormap(1)
+                self.palette = np.zeros((max(table) + 1, 4), np.uint8)
+                for k, v in table.items():
+                    self.palette[k] = v
+        self.stats = {}
+        first = list(range(1, min(self.count, 16) + 1))
+        for b, a in zip(first, self._coarse(first)):
+            self._stat(b, a)
+
+    @contextlib.contextmanager
+    def _dataset(self, level):
+        pool = self.pool.setdefault(level, queue.SimpleQueue())
+        try:
+            ds = pool.get_nowait()
+        except queue.Empty:
+            with rasterio.Env(**(GDAL_HTTP if self.remote else {})):
+                ds = rasterio.open(self.src, **({"overview_level": level - 1} if level else {}))
+        try:
+            yield ds
+        finally:
+            pool.put(ds)
+
+    def _coarse(self, bands):
+        level = self.levels[-1][1]
+        if not isinstance(level, int):
+            return level[0][[b - 1 for b in bands]]
+        with self._dataset(level) as ds:
+            k = max(1, max(ds.width, ds.height) / 512)
+            shape = (len(bands), max(1, round(ds.height / k)), max(1, round(ds.width / k)))
+            return ds.read(bands, out_shape=shape, masked=True).astype("f4").filled(np.nan)
+
+    def _stat(self, b, a=None):
+        if b not in self.stats:
+            a = self._coarse([b])[0] if a is None else a
+            v = a[np.isfinite(a)]
+            lo, hi = np.percentile(v, [2, 98]).tolist() if v.size else [0.0, 1.0]
+            if self.dtypes[b - 1] == "uint8" and self.count >= 3:
+                lo, hi = 0.0, 255.0
+            self.stats[b] = {"min": float(v.min()) if v.size else None, "max": float(v.max()) if v.size else None,
+                             "lo": lo, "hi": hi if hi > lo else lo + 1}
+        return self.stats[b]
+
+    def _read(self, level, bands, box):
+        with self._dataset(level) if isinstance(level, int) else contextlib.nullcontext() as ds:
+            at, h, w = (ds.transform, ds.height, ds.width) if ds else (level[1], *level[0].shape[1:])
+            cols, rows = zip(~at * (box[0], box[3]), ~at * (box[2], box[1]))
+            c0, c1 = max(0, math.floor(min(cols)) - 1), min(w, math.ceil(max(cols)) + 1)
+            r0, r1 = max(0, math.floor(min(rows)) - 1), min(h, math.ceil(max(rows)) + 1)
+            if c1 <= c0 or r1 <= r0:
+                return None, None
+            if ds is None:
+                return level[0][[b - 1 for b in bands], r0:r1, c0:c1], at * Affine.translation(c0, r0)
+            win, k = Window(c0, r0, c1 - c0, r1 - r0), max(1, (c1 - c0) / (2 * TILE), (r1 - r0) / (2 * TILE))
+            shape = (len(bands), max(1, round((r1 - r0) / k)), max(1, round((c1 - c0) / k)))
+            arr = ds.read(bands, window=win, out_shape=shape, masked=True, resampling=Resampling.nearest)
+            return arr.astype("f4").filled(np.nan), ds.window_transform(win) * Affine.scale(
+                (c1 - c0) / shape[2], (r1 - r0) / shape[1])
+
+    def bands(self, band):
+        if band == "rgb" and self.count >= 3:
+            return [1, 2, 3]
+        return [min(max(1, int(band)), self.count)] if band.isdigit() else [1]
+
+    def tile(self, z, x, y, band, cmap):
+        size = 2 * MERC / 2 ** z
+        west, north = -MERC + x * size, MERC - y * size
+        box = (max(west, self.merc[0]), max(north - size, self.merc[1]),
+               min(west + size, self.merc[2]), min(north, self.merc[3]))
+        bands = self.bands(band)
+        out = np.full((len(bands), TILE, TILE), np.nan, np.float32)
+        if box[0] < box[2] and box[1] < box[3]:
+            level = [lv for f, lv in self.levels if self.res * f <= size / TILE * 1.001][-1:] or [0]
+            arr, at = self._read(level[0], bands, transform_bounds("EPSG:3857", self.crs, *box, densify_pts=21))
+            if arr is not None:
+                reproject(arr, out, src_transform=at, src_crs=self.crs, src_nodata=np.nan,
+                          dst_transform=Affine(size / TILE, 0, west, 0, -size / TILE, north), dst_crs="EPSG:3857",
+                          dst_nodata=np.nan, resampling=Resampling.nearest)
+        alpha = (np.isfinite(out).all(0) * 255).astype(np.uint8)
+        if self.palette is not None:
+            rgba = self.palette[np.clip(np.nan_to_num(out[0]), 0, len(self.palette) - 1).astype(int)].transpose(2, 0, 1)
+            return _png(np.concatenate([rgba[:3], rgba[3:] & alpha]))
+        scaled = [np.clip((np.nan_to_num(a) - s["lo"]) / (s["hi"] - s["lo"]) * 255, 0, 255).astype(np.uint8)
+                  for a, s in zip(out, map(self._stat, bands))]
+        return _png(np.concatenate([np.stack(scaled) if len(bands) == 3 else _lut(cmap)[:, scaled[0]], alpha[None]]))
+
+    def value(self, lon, lat):
+        (x,), (y,) = transform("EPSG:4326", self.crs, [lon], [lat])
+        with self._dataset(0) as ds:
+            row, col = ds.index(x, y)
+            if not (0 <= row < ds.height and 0 <= col < ds.width):
+                return {"values": None}
+            v = ds.read(window=Window(col, row, 1, 1), masked=True)[:, 0, 0]
+        return {"values": [_safe(x) for x in v.tolist()]}
+
+    def meta(self):
+        return {"kind": "raster", "cmaps": CMAPS, "bounds": self.bounds,
+                "maxzoom": int(min(24, max(0, math.ceil(math.log2(2 * MERC / TILE / self.res))))),
+                "palette": self.palette is not None, "crs": {"epsg": self.crs.to_epsg(), "name": self.crs.to_string()},
+                "bands": [{"name": n, "dtype": self.dtypes[i], **self.stats.get(i + 1, {})}
+                          for i, n in enumerate(self.names)], **self.info}
+
+
+@functools.cache
+def _ranged(url):
+    try:
+        _get(url, "0-0")
+        return url
+    except NoRanges:
+        path = os.path.join(tempfile.gettempdir(), "fused-render-vector",
+                            hashlib.sha1(url.encode()).hexdigest()[:16] + "." + _ext(url))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with urllib.request.urlopen(url, timeout=120) as r, open(path + ".part", "wb") as f:
+            shutil.copyfileobj(r, f)
+        os.replace(path + ".part", path)
+        return path
+
+
+@functools.lru_cache(maxsize=4)
+def _source(file, stamp, geom):
+    ext = _ext(file)
+    if ext in RASTERS:
+        return _Raster(file)
+    return _Parquet(file, geom) if ext in ("parquet", "geoparquet") else _Ogr(file)
 
 
 def main(file: str = "", op: str = "meta", start: int = 0, column: str = "", chunk: int = 100_000,
-         table_rows: int = 50):
-    start, chunk, table_rows = int(start), int(chunk), int(table_rows)
+         table_rows: int = 50, geom: str = "", tile: str = "", at: str = "", style: str = "viridis", stop: int = 0):
+    start, chunk, table_rows, stop = int(start), int(chunk), int(table_rows), int(stop)
     if not file:
         return {"error": "no file selected"}
-    remote = file.lower().startswith(("http://", "https://"))
+    file = _url(file.strip())
+    remote = "://" in file
+    if remote and not file.lower().startswith(("http://", "https://")):
+        return {"error": "only http(s), s3:// and gs:// addresses are read"}
     if not remote:
-        if "://" in file:
-            return {"error": "only http(s) URLs are read: sign an s3:// address first"}
         file = os.path.abspath(os.path.expanduser(file))
-        if not os.path.isfile(file):
+        if not os.path.exists(file):
             return {"error": f"not a file: {file}"}
-    stem, _, ext = (file.split("?")[0] if remote else file).rpartition(".")
-    files = [file] + ([f"{stem}.{e}" for e in ("shx", "dbf", "prj", "cpg")] if ext.lower() == "shp" else [])
-    sizes = ThreadPoolExecutor(len(files)).map(_size, files) if op == "meta" else ()
     try:
-        with _lock:
+        file = _ranged(file) if remote else file
+        stem, _, ext = (file.split("?")[0] if remote else file).rpartition(".")
+        files = [file] + ([f"{stem}.{e}" for e in ("shx", "dbf", "prj", "cpg")] if ext.lower() == "shp" else [])
+        sizes = ThreadPoolExecutor(len(files)).map(_size, files) if op == "meta" else ()
+        with _lock if op not in ("tile", "value") else contextlib.nullcontext():
             st = None if remote else os.stat(file)
-            source = _source(file, st and (st.st_mtime_ns, st.st_size))
+            source = _source(file, st and (st.st_mtime_ns, st.st_size), geom)
+        if source.kind == "raster":
+            if op == "tile":
+                return {"png": source.tile(*map(int, tile.split("/")), column, style)}
+            if op == "value":
+                return source.value(*map(float, at.split(",")))
+            return {**source.meta(), "file_size": sum(sizes)}
+        with _lock:
             if op == "row":
                 return {"props": (source.records(start, start + 1) or [{}])[0]}
             if op == "column":
-                return {"values": source.column(column)}
+                return {"values": source.column(column, min(stop or source.count, source.count))}
             geoms = source.take(start, chunk if op == "chunk" else min(chunk, FIRST_CHUNK))
             table = source.records(0, min(source.count, table_rows)) if op != "chunk" else None
         end, box = start + len(geoms), shapely.total_bounds(geoms)
         first = {"parts": _encode(geoms, np.arange(start, end)), "next": end if start < end < source.count else None,
                  "bounds": box.tolist() if np.isfinite(box).all() else None}
     except NotVector as e:
-        return {"error": str(e)}
+        return {"error": str(e), "geometry_options": e.options}
     except Exception as e:  # noqa: BLE001
-        return {"error": f"could not read vector file: {type(e).__name__}: {e}"}
+        return {"error": f"could not read {file.split('?')[0].rsplit('/', 1)[-1]}: {type(e).__name__}: {e}"}
     if op == "chunk":
         return first
     info, crs = source.info, source.crs
-    return {**info, "count": source.count, "table": table, "first": first, "file_size": sum(sizes),
+    return {"kind": "vector", "cmaps": CMAPS, **info, "count": source.count, "table": table, "first": first,
+            "file_size": sum(sizes),
             "crs": {"epsg": crs.to_epsg() if crs else None, "name": crs.name if crs else None},
             "geometry_types": info["geometry_types"] or sorted(
                 {p["kind"].replace("geojson", "GeometryCollection") for p in first["parts"]})}

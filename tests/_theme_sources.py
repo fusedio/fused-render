@@ -106,7 +106,6 @@ DEFERRED_TEMPLATES = (
     "geometry_editor",
     "geotiff",
     "glb",
-    "h3",
     "image",
     "las",
     "media",
