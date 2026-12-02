@@ -17,6 +17,7 @@ import {
   type Artifact,
 } from "../protocol/artifacts";
 import { useFilePreview } from "./filePreview";
+import { openInNewTab } from "@platform/lib/workspace-bridge";
 import { ago } from "./list-rows";
 
 /** The globe (T:18507-18510, verbatim). */
@@ -56,6 +57,9 @@ export function ArtifactRow({ artifact, disabled }: ArtifactRowProps) {
       openPreview(local);
       return;
     }
+    // A local file's view is a tab of the host in a workspace (§56 WS-51);
+    // the published page (remote) stays the browser's.
+    if (local && openInNewTab(href)) return;
     window.open(href, "_blank", "noopener");
   };
   const pressable = !!href;

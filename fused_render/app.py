@@ -1943,23 +1943,25 @@ def main() -> None:
         "restored": [],      # relaunch placeholders [(url, window)] awaiting the server
     }
 
-    def _open_target(target: str) -> None:
-        """Show ``target`` in a NEW window of this app (mac_window.py).
-        Callable from any thread. A browser tab only if the window manager
-        failed to build — the app is never left without a surface."""
+    def _open_target(target: str, as_tab: bool = False) -> None:
+        """Show ``target`` in a NEW window of this app (mac_window.py) — or,
+        ``as_tab``, as a tab of the front workspace host window when there is
+        one (tabs mode, SPEC §56 WS-52; `WindowManager.open_page`). Callable
+        from any thread. A browser tab only if the window manager failed to
+        build — the app is never left without a surface."""
         manager = state["windows"]
         if manager is None:
             webbrowser.open(target)
             return
         from PyObjCTools import AppHelper
 
-        AppHelper.callAfter(manager.open, target)
+        AppHelper.callAfter(manager.open_page if as_tab else manager.open, target)
 
     def open_file_view(fs_path: str) -> None:
         target = f"http://127.0.0.1:{port}" + view_url_path(fs_path)
         if state["ready"]:
             logger.info("opening file view: %s", target)
-            _open_target(target)
+            _open_target(target, as_tab=True)
         else:
             logger.info("queuing file view until server is ready: %s", target)
             state["pending"].append(target)
@@ -2045,7 +2047,7 @@ def main() -> None:
                 continue
             if state["ready"]:
                 logger.info("opening open-URLs target: %s", target)
-                _open_target(target)
+                _open_target(target, as_tab=True)
             else:
                 logger.info("queuing open-URLs target until server is ready: %s", target)
                 state["pending"].append(target)
@@ -2467,7 +2469,8 @@ def main() -> None:
             if manager is None or window_policy.classify(target, port) != "app":
                 webbrowser.open(target)
             else:
-                manager.open(target)
+                # A tab of the front host window in tabs mode (§56 WS-52).
+                manager.open_page(target)
 
         def _open_app_native(fs_path: str) -> None:
             """An app picked in the launcher or clicked in the menu-bar Dock:
@@ -2487,8 +2490,12 @@ def main() -> None:
             # Dock semantics; the panel is non-activating, so bring
             # this app forward or the window opens behind the caller.
             # Only these native doors give an app a window of its own; a
-            # click inside the shell opens it in that same window.
+            # click inside the shell opens it in that same window. In tabs
+            # mode the app's PAGE (the address the launcher row carries) is
+            # a tab of the front host window instead (SPEC §56 WS-52).
             NSApp.activateIgnoringOtherApps_(True)
+            if manager.send_to_host(None, url.rstrip("/") + window_policy.shell_path_for(fs_path)):
+                return
             manager.focus_or_open_app(fs_path)
 
         def _open_bot_native(bid: str) -> None:

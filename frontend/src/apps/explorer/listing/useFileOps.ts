@@ -8,6 +8,7 @@
 import { isBackendEnabled, useAgentBackends } from "@platform/lib/agent-backends";
 import { useEffect, useRef, useState } from "react";
 import { navigate, navigateUrl, urlForFsPath } from "@platform/lib/router";
+import { openInNewTab } from "@platform/lib/workspace-bridge";
 import {
   writeFile,
   mkdir,
@@ -595,8 +596,10 @@ export function useFileOps({
   // instead of to history. No search string: `navigate` starts a destination on
   // a fresh query string too, so the new tab lands where a click would.
   // `noopener` because the opened tab has no business reaching back at us.
+  // In a workspace it is a tab of the host (§56 WS-51), not a browser tab.
   const doOpenInNewTab = (path: string) => {
-    window.open(urlForFsPath(path), "_blank", "noopener");
+    const url = urlForFsPath(path);
+    if (!openInNewTab(url)) window.open(url, "_blank", "noopener");
   };
 
   const startNewFile = (dir: string) =>

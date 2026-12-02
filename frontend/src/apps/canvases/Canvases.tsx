@@ -26,7 +26,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepQueryEmbed, navigateUrl, replaceSearch } from "@platform/lib/router";
 import { getViewState, setViewState } from "@platform/lib/viewstate";
-import { workspaceHost } from "@platform/lib/workspace-bridge";
+import { openInNewTab, workspaceHost } from "@platform/lib/workspace-bridge";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { Modal } from "@platform/ui/modal/Modal";
 import { Check, ChevronDown, Loader2, Plus, RefreshCw, Search } from "lucide-react";
@@ -638,7 +638,9 @@ export default function Canvases() {
   // page cannot open a canvas with no folder. If the window cannot be opened
   // after the clone's await (a popup policy that wants a fresh gesture), the
   // canvas opens here instead — the clone is done either way. `wsTab` (a
-  // workspace host's Shift, WS-45): a new tab of the host, not a window.
+  // workspace host's Shift, WS-45): a new tab of the host, not a window. In
+  // a workspace every other new-tab press (⌘, middle, the card's button) is a
+  // tab of the host too (WS-51), after the same clone.
   const onOpenInNewTab = async (canvas: CanvasEntry, wsTab = false) => {
     if (!env) return;
     const path = canvasWorkspacePath(env, canvas.name);
@@ -651,6 +653,7 @@ export default function Canvases() {
         host.openPage(path, { newTab: true });
         return true;
       }
+      if (openInNewTab(path)) return true;
       const w = window.open(path, "_blank");
       if (w) w.opener = null;
       else navigateUrl(path);

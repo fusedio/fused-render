@@ -121,7 +121,8 @@ def _load() -> None:
     from fused_render.mac_window import THEME_HANDLER_NAME, USER_AGENT_MARKER
 
     engine = engine_cls.startWithEngineDirectory_cachePath_userAgentProduct_scriptMessageHandlerNames_(
-        engine_dir, cache, USER_AGENT_MARKER, [THEME_HANDLER_NAME])
+        engine_dir, cache, USER_AGENT_MARKER,
+        [THEME_HANDLER_NAME, window_policy.WORKSPACE_HANDLER_NAME])
     if engine is None:
         raise RuntimeError(engine_cls.lastError() or "CEF failed to start")
     with _lock:
@@ -193,7 +194,8 @@ class _ChromiumDelegate(NSObject):
         if verdict == "download":
             return POLICY_DOWNLOAD
         if verdict == "new_window":
-            self._manager.open(url)
+            # A tab of this window when it is a workspace host (tabs mode).
+            self._manager.open_from(url, self._window)
         else:
             from fused_render.mac_window import _open_external
 
@@ -233,10 +235,18 @@ class _ChromiumDelegate(NSObject):
     @_sig(b"@@:@@")
     def chromiumView_createViewForPopupWithURL_(self, view, url):
         url = str(url.absoluteString()) if url is not None else None
-        kind = window_policy.classify(url, self._manager.port)
-        if kind == "app":
+        # `window.open`, target=_blank and the menu's "Open Link in New …"
+        # all arrive here, with no window features: in a workspace host an
+        # in-app page is a tab of this window (tabs mode, SPEC §56 WS-52).
+        window = self._window
+        route = window_policy.popup_route(
+            url, self._manager.port,
+            in_host=window is not None and window.workspace_host, sized=False)
+        if route == "tab" and self._manager.send_to_host(window, url):
+            return None
+        if route in ("tab", "popup"):
             return self._manager.open_chromium_popup(url).webview
-        if kind == "external":
+        if route == "external":
             from fused_render.mac_window import _open_external
 
             _open_external(url)
@@ -356,9 +366,11 @@ class _ChromiumDelegate(NSObject):
         def s(u):
             return str(u.absoluteString()) if u is not None else None
         try:
+            window = self._window
             verdict, new_title = window_policy.context_menu_item(
                 str(identifier) if identifier else None, self._manager.port,
-                image_url=s(image), link_url=s(link), media_url=s(media))
+                image_url=s(image), link_url=s(link), media_url=s(media),
+                in_host=window is not None and window.workspace_host)
         except Exception:  # noqa: BLE001 — never lose the whole menu to one item
             logger.exception("context menu curation failed; keeping %s", identifier)
             return title
@@ -375,10 +387,15 @@ class _ChromiumDelegate(NSObject):
         from fused_render.mac_window import THEME_HANDLER_NAME, THEME_PREFS
 
         try:
+            window = self._window
+            if str(name) == window_policy.WORKSPACE_HANDLER_NAME:
+                # Whether this window's top document is a workspace host.
+                if window is not None:
+                    self._manager.workspace_message(window, body)
+                return
             if str(name) != THEME_HANDLER_NAME:
                 return
             pref = str(body)
-            window = self._window
             if pref in THEME_PREFS and window is not None:
                 window.set_theme_pref(pref)
         except Exception:  # noqa: BLE001 — a bad message must not hurt the app

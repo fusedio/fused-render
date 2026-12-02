@@ -113,6 +113,7 @@ import {
   splitArrival,
   stripHash,
   tabAlreadyOn,
+  tabPageUrl,
   modeOnlyHop,
   tabIconOf,
   tabKindOf,
@@ -1035,6 +1036,20 @@ export default function WorkspaceHost({
     open(raw, opts);
   };
 
+  // AN IN-APP PAGE ASKED FOR "IN A NEW TAB" (§56 WS-51): an "Open in new
+  // tab", a ⌘ / middle click, a native new-window open. A chat door goes where
+  // it always goes (the panel, WS-15); every other page by the open rules
+  // with `newTab` (a tab already on it is shown; Tasks and Bots their own
+  // tab). False for what is no in-app page: the caller keeps its own way.
+  const openInNewTab = (raw: string): boolean => {
+    const url = tabPageUrl(raw, location.href);
+    if (url === null) return false;
+    const place = classifyNav(url);
+    if (place.side === "right" || (place.side === "session" && viewForSession(place.sessionId))) void openHref(url);
+    else void openHref(url, { newTab: true });
+    return true;
+  };
+
   // A FRAME'S HOP (workspace-bridge `takeHop`): true when the host took it.
   const takeHop = (raw: string, role: WsRole, win?: Window): boolean => {
     const n = normalizeOpenUrl(raw, location.href);
@@ -1419,8 +1434,8 @@ export default function WorkspaceHost({
 
   // Handlers close over `st` and stable maps but are re-created per render, so
   // the effects below read them through a ref.
-  const live = useRef({ onPopState, open, close, openHref, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, openTabs, switchToTab, askTasksDialog, closeTasksDialog });
-  live.current = { onPopState, open, close, openHref, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, openTabs, switchToTab, askTasksDialog, closeTasksDialog };
+  const live = useRef({ onPopState, open, close, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, openTabs, switchToTab, askTasksDialog, closeTasksDialog });
+  live.current = { onPopState, open, close, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, openTabs, switchToTab, askTasksDialog, closeTasksDialog };
   // The rail's + (and a new tab's new chat), set where its target is known.
   const openHomeRef = useRef<() => void>(noop);
   // A new tab's "+ New app" (WS-44): the sidebar's composer modal, drawn by
@@ -1471,6 +1486,7 @@ export default function WorkspaceHost({
     registerWorkspaceImpl({
       openPage: (url, opts) => live.current.open(String(url), { newTab: opts?.newTab }),
       openHref: (url, opts) => live.current.openHref(String(url), { newTab: opts?.newTab }),
+      openInNewTab: (url) => live.current.openInNewTab(String(url)),
       openRight: (view, opts) => void live.current.openRightView(parseRight(view), opts?.replace ? "replace" : "push"),
       takeHop: (url, role, win) => live.current.takeHop(String(url), role, win),
       takeModeSwitch: (win, url, defaultMode, how) =>

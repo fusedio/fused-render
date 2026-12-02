@@ -294,8 +294,9 @@ export function CanvasCard({
           }
           if (modified) {
             // A cloned canvas's workspace opens as-is: let the browser (or
-            // the native shell's new-window policy) take the link. An
-            // uncloned one (no href) is cloned first.
+            // the native shell's new-window policy; in a workspace the host's
+            // link rule, a tab — §56 WS-51) take the link. An uncloned one
+            // (no href) is cloned first.
             if (!canvas.cloned) {
               e.preventDefault();
               onOpenInNewTab();

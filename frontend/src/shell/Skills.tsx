@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Search, Sparkles, X } from "lucide-react";
 import { navigateUrl, replaceSearch } from "@platform/lib/router";
+import { takeNewTabClick } from "@platform/lib/workspace-bridge";
 import { Button } from "@platform/shadcn/ui/button";
 import { Input } from "@platform/shadcn/ui/input";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
@@ -273,6 +274,7 @@ export default function Skills() {
               href="/claude-config?tab=plugins"
               className="cc-link"
               onClick={(e) => {
+                if (takeNewTabClick(e, "/claude-config?tab=plugins")) return;
                 e.preventDefault();
                 navigateUrl("/claude-config?tab=plugins");
               }}
