@@ -7,8 +7,9 @@
 //
 //   TM-3  the host is a param boundary — and opaque (runtime.js) — marked at
 //         boot (workspace-bridge), before any frame exists.
-//   TM-5  a frame mounts on first activation and is kept alive (display:none)
-//         after; frames render as a flat keyed list in MOUNT order that only
+//   TM-5  a frame mounts on first activation and is kept alive (hidden, still
+//         laid out: FRAME_HIDDEN_STYLE) after; frames render as a flat keyed
+//         list in MOUNT order that only
 //         appends or removes, so React never moves (= reloads) one. `src` is
 //         set once and never written by React again.
 //   TM-7  the URL mirror writes only on an actual change.
@@ -223,6 +224,18 @@ function statePlaces(state: HistoryWsState | null, count: number): (RailPlace | 
 }
 
 const pathOfUrl = (url: string) => url.split(/[?#]/, 1)[0];
+
+// A HIDDEN TAB KEEPS ITS LAYOUT (TM-5; owner, 2026-12-02: "the folder and tab
+// rerendering stuff — let's avoid that"). It used to be `display:none`, which
+// takes every box in the page away: anything measured while hidden read 0
+// (a folder's rows then glided ~30px into place on every switch back, its
+// crumbs jumped, the Tasks list re-seated its rows, Home re-flowed). Now it is
+// not painted and not hit (`visibility`), its rendering is skipped with its
+// last layout kept (`content-visibility` — which also stops its animation
+// frames while hidden), and it is inert (the effect beside the bridge).
+// Showing it again changes nothing in it but that it is drawn.
+const FRAME_HIDDEN_STYLE = { visibility: "hidden", contentVisibility: "hidden" } as const;
+const frameShown = (frame: HTMLIFrameElement) => frame.style.visibility !== "hidden";
 
 function stateIds(state: HistoryWsState | null, count: number): string[] | null {
   const ids = state?.wsIds;
@@ -1502,6 +1515,13 @@ export default function WorkspaceHost({
     }
   });
 
+  // A hidden frame is INERT (`FRAME_HIDDEN_STYLE`): no keyboard focus can stay
+  // in, or be sent into, a page that is not on screen — what `display:none`
+  // gave for free. React 18 has no `inert` prop.
+  useLayoutEffect(() => {
+    for (const [id, el] of frames) el.toggleAttribute("inert", id !== st.active);
+  });
+
   // The sink, the bridge and the listeners exist exactly while this is mounted.
   useLayoutEffect(() => {
     registerWorkspaceImpl({
@@ -1778,7 +1798,7 @@ export default function WorkspaceHost({
                 // move the keys).
                 const frame = toShownTab ? (frames.get(st.active) ?? null) : menuReturn.current;
                 menuReturn.current = null;
-                return frame && frame.isConnected && frame.style.display !== "none" ? frame : null;
+                return frame && frame.isConnected && frameShown(frame) ? frame : null;
               }}
             />
           }
@@ -1804,7 +1824,7 @@ export default function WorkspaceHost({
                 title={labelOf(t)}
                 src={t.src}
                 onLoad={(e) => onFrameLoad(id, e.currentTarget)}
-                style={id === st.active ? undefined : { display: "none" }}
+                style={id === st.active ? undefined : FRAME_HIDDEN_STYLE}
               />
             );
           })}

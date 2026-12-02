@@ -460,6 +460,8 @@ export interface ClaudeChatProps {
   /** The rail cards' composer (ComposerCard `smallCard`). */
   smallCard?: boolean;
   smallCardShown?: boolean;
+  /** The composer never folds (ComposerCard `alwaysOpen`): the right panel. */
+  composerAlwaysOpen?: boolean;
   /**
    * `/tasks` (SPEC C-1): toggle the background-tasks panel. Optional — the
    * panel's host fills it; absent, the command is answered and does nothing.
@@ -580,6 +582,9 @@ export function annotationsForTests(): AnnotationsApi | null {
 /** How many more times, and how far apart, the capture probe is asked after a
  *  failure (see `probeTry`). */
 const PROBE_RETRIES = 3;
+/** The machine's last answer on recording (`captureSources().audio`): true /
+ *  false, or null while none has come. Seeds the next mount's mic seat. */
+let lastAudioProbe: boolean | null = null;
 const PROBE_RETRY_MS = 4000;
 
 /**
@@ -2389,11 +2394,16 @@ function ChatBody(props: ChatBodyProps) {
    * prompt fire at arm time, where the user activation is
    * (`shots/noteSourcesProbe`).
    */
-  const [micShown, setMicShown] = useState(true);
+  // A LATER MOUNT STARTS FROM THE LAST ANSWER (`lastAudioProbe`): the probe
+  // is about the machine, not the chat, and a mic that appeared ~300 ms after
+  // every chat opened re-fitted the composer's pill row under the reader
+  // (owner, 2026-12-02: switching tasks "has some UI that jumps"). Each mount
+  // still asks, and a changed answer still lands.
+  const [micShown, setMicShown] = useState(() => lastAudioProbe !== false);
   // THE COMPOSER'S OWN MIC (dictation, `ui/MicButton`) reads the same probe,
   // on the Bots composer's stricter rule: the button exists only once the
   // machine has said it can record — never on a probe that has not answered.
-  const [dictate, setDictate] = useState(false);
+  const [dictate, setDictate] = useState(() => lastAudioProbe === true);
   // A PROBE THAT FAILED IS ASKED AGAIN (Bugbot, PR #2372): `dictate` only ever
   // turns on from an answer, so a chat that loaded before the capture route
   // was up would otherwise never draw the mic. Three more asks, a few seconds
@@ -2410,6 +2420,8 @@ function ChatBody(props: ChatBodyProps) {
         // true for the next mount as for this one. An unmount racing the probe
         // should not throw the answer away.
         noteSourcesProbe(sources);
+        const audioNow = sources.audio?.available;
+        lastAudioProbe = audioNow === true ? true : audioNow === false ? false : null;
         if (!live) return;
         const audio = sources.audio;
         setMicShown(audio?.available !== false);
@@ -5959,6 +5971,7 @@ function ChatBody(props: ChatBodyProps) {
       // entered, which is `enterChat` exactly.
       autoFocus: props.autoFocus && inChat,
       ...(props.smallCard ? { smallCard: true, smallCardShown: !!props.smallCardShown } : {}),
+      ...(props.composerAlwaysOpen ? { alwaysOpen: true } : {}),
       columnRef,
       onNavigate,
       boxRef,
@@ -6142,6 +6155,7 @@ function ChatBody(props: ChatBodyProps) {
       props.autoFocus,
       props.smallCard,
       props.smallCardShown,
+      props.composerAlwaysOpen,
       // The enter transition IS the focus trigger (see `autoFocus` above).
       inChat,
       onNavigate,

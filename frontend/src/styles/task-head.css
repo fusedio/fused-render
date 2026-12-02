@@ -1400,10 +1400,17 @@
   padding: 0 6px;
   margin: 0;
 }
-.task-head.task-head.is-two-line .task-head-facts.is-split .task-head-kebab {
+/* …and the same ⋮ while the head is still PENDING (no task answered yet: no
+   facts, the ⋮ alone in the marks; every other two-line ⋮ is in the split
+   acts above). It was the 28px icon there and jumped to
+   this 14px one ~50 ms later, when the task landed (owner, 2026-12-02:
+   switching tasks "has some UI that jumps"). */
+.task-head.task-head.is-two-line .task-head-facts.is-split .task-head-kebab,
+.task-head.task-head.is-two-line .task-head-kebab {
   margin: 0 -2px 0 0;
 }
-.task-head.task-head.is-two-line .task-head-facts.is-split .task-head-kebab :is(.c-kebabbtn, button) {
+.task-head.task-head.is-two-line .task-head-facts.is-split .task-head-kebab :is(.c-kebabbtn, button),
+.task-head.task-head.is-two-line .task-head-kebab :is(.c-kebabbtn, button) {
   width: 14px;
   height: 24px;
 }

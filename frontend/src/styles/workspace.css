@@ -50,8 +50,8 @@
   justify-content: flex-start;
   gap: 2px;
   padding: 4px 8px 0;
-  /* Many tabs shrink first (below), then scroll sideways, never with a bar:
-     the arrows, the wheel and the keyboard walk it (TabStrip). */
+  /* Many tabs scroll sideways (a tab never shrinks), never with a bar: the
+     arrows, the wheel and the keyboard walk it (TabStrip). */
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -252,22 +252,24 @@
   padding-right: 0;
 }
 
-/* SIZED TO ITS LABEL: the tab is its icon, its label and the ×'s seat,
-   clamped 120–220px, and shrinks toward the floor when the strip runs out of
-   room before it scrolls. The floor keeps about eight letters of the label:
-   at 72px a dozen folders all read "fol…". Scoped under the strip so no
-   element-level rule elsewhere can out-rank it. */
+/* FITS ITS NAME (owner, 2026-12-02: "fit to name on tabs, and give it full
+   width, overlay X on top of it"): the tab is its icon and its whole label —
+   no floor padding a short name out, no shrinking when the strip runs out of
+   room (it scrolls instead, so opening the right panel moves no tab). Only a
+   very long name stops, at 320px (owner's cap), with an ellipsis. The × takes
+   no seat: it floats over the label's end (`.ws-tab-close`). Scoped under the
+   strip so no element-level rule elsewhere can out-rank it. */
 .ws-strip > .ws-tab {
   position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   width: auto;
   margin: 0;
-  min-width: 120px;
-  max-width: 220px;
-  padding: 0 8px 0 10px;
+  min-width: 0;
+  max-width: 320px;
+  padding: 0 10px;
   border: 1px solid transparent;
   border-bottom: none;
   border-radius: 7px 7px 0 0;
@@ -278,13 +280,6 @@
   transition:
     background-color var(--dur-fast) var(--ease-out),
     color var(--dur-fast) var(--ease-out);
-}
-
-/* Home never shrinks below its own icon and name, and has no ×'s seat. */
-.ws-strip > .ws-tab.is-home {
-  flex-shrink: 0;
-  min-width: 0;
-  padding-right: 10px;
 }
 
 .ws-tab:hover {
@@ -326,14 +321,18 @@
   white-space: nowrap;
 }
 
-/* ITS SEAT IS ALWAYS THERE, the glyph only on the active tab and under the
-   pointer: a tab that grew by the × on hover pushed every tab to its right
-   along, and a press aimed at a neighbour's × landed beside it. */
+/* OVER THE LABEL'S END, NO SEAT (owner, 2026-12-02): the tab is exactly its
+   name, and the × shows only under the pointer (or the keyboard's ring),
+   floating over the name's last letters, which fade out beneath it. Nothing
+   moves when it comes or goes — the reason it once kept a seat (a tab that
+   grew on hover pushed its neighbours along). */
 .ws-tab-close {
-  flex: 0 0 auto;
+  position: absolute;
+  top: 50%;
+  right: 5px;
+  transform: translateY(-50%);
   display: inline-flex;
   visibility: hidden;
-  margin-left: auto;
   align-items: center;
   justify-content: center;
   width: 18px;
@@ -347,10 +346,16 @@
   transition: background-color var(--dur-fast) var(--ease-out);
 }
 
-.ws-tab.is-active .ws-tab-close,
 .ws-tab:hover .ws-tab-close,
 .ws-tab:focus-visible .ws-tab-close {
   visibility: visible;
+}
+/* The name fades out under the × (a mask, so it works over any tab fill in
+   either theme). */
+.ws-tab:not(.is-home):hover .ws-tab-label,
+.ws-tab:not(.is-home):focus-visible .ws-tab-label {
+  -webkit-mask-image: linear-gradient(to left, transparent 0, transparent 14px, black 28px);
+  mask-image: linear-gradient(to left, transparent 0, transparent 14px, black 28px);
 }
 
 .ws-tab-close:hover {
@@ -372,8 +377,9 @@
   border: none;
   background: var(--bg);
   /* A frame fades in on its own load instead of flashing unpainted. Hidden
-     tabs are display:none (TM-5), never merely transparent — this opacity is
-     only ever the fade. */
+     tabs are visibility:hidden + content-visibility:hidden (TM-5,
+     WorkspaceHost FRAME_HIDDEN_STYLE), never merely transparent — this
+     opacity is only ever the fade. */
   opacity: 0;
   transition: opacity var(--dur-med) var(--ease-out);
 }

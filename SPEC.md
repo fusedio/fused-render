@@ -13461,18 +13461,23 @@ nothing here exists and nothing changes.
   canvas, AI Models, Community, settings; the left sidebar's drawing where it
   has one; a Git view, `_mode=git`, the Git glyph — even over an app's own
   icon — read off the tab's live URL, so a switch in place swaps it, D1551) —
-  its title without the brand suffix, and a close whose seat is
-  always there and whose glyph shows on hover and on the active tab, so a tab
-  never changes width under the pointer. A tab is 120–220px wide; past that
-  the strip scrolls sideways with no bar, its edges fading where tabs lie
+  its title without the brand suffix, and a close that takes no seat: it
+  shows under the pointer (or the keyboard's ring) floating over the label's
+  end, which fades out beneath it, so a tab never changes width under the
+  pointer. A tab is exactly as wide as its icon and whole title, up to 320px
+  (an ellipsis past it), and never shrinks (D1556); past the strip's room it
+  scrolls sideways with no bar, its edges fading where tabs lie
   beyond them, and the shown tab is always scrolled into view. While it
   overflows, an arrow stands at each end (the one with nothing more to show
   dimmed) and walks it most of a stripful a press; an up-down turn of the
   mouse wheel over the strip scrolls it sideways too. The strip is
   one tab stop: the arrows, Home and End walk it, Enter or Space shows the
   focused tab, Delete closes it. A tab's frame mounts the first time it is
-  shown and is kept alive hidden after; a hidden frame reads as hidden to its
-  polls (`_fusedTabHidden`, `fused:tab-visibility`). After a switch the shown
+  shown and is kept alive hidden after — still laid out at the stack's size,
+  not painted, not hit, inert, its rendering and animation frames paused
+  (`visibility` + `content-visibility: hidden`, never `display: none`, PT-15a),
+  so showing it again moves nothing in it (D1556); a hidden frame reads as
+  hidden to its polls (`_fusedTabHidden`, `fused:tab-visibility`). After a switch the shown
   frame takes focus. A tab not loaded yet (a reload mounts only the shown one)
   is labelled from the entry's remembered title, else its page's own name.
 - **WS-4 Same page, one tab.** Two urls name the same page when their decoded
@@ -13566,7 +13571,10 @@ nothing here exists and nothing changes.
   no page stands for it. Its params are
   `_right`'s query, kept by the page URL store's own rules (a push after a
   gesture, the throttle, Back). It is remounted when its file changes or its
-  query changes from outside it (a ring, Back), never on its own writes.
+  query changes from outside it (a ring, Back), never on its own writes. Its
+  composer is the full card always — it never folds to the idle line, with
+  the keyboard in it or not (D1556) — so switching tasks or clicking into a
+  tab never resizes the transcript above it.
 - **WS-19 The other view.** Mode: the file drawn in that mode, its head the
   hide and a title at the task head's height. (Bots was one until it became
   a tab, WS-50.)

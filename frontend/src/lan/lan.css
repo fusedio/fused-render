@@ -498,7 +498,8 @@ html[data-host="lan"] .task-side-peek .task-head.task-head.is-two-line .task-hea
 html[data-host="lan"] .task-side-peek .task-head.task-head.is-two-line .task-head-row .task-head-acts .task-head-btn,
 html[data-host="lan"] .task-side-peek .task-head.task-head.is-two-line .task-head-row .task-head-nav > *,
 html[data-host="lan"] .task-side-peek .task-head.task-head.is-two-line .task-head-facts.is-split .task-star,
-html[data-host="lan"] .task-side-peek .task-head.task-head.is-two-line .task-head-facts.is-split .task-head-kebab :is(.c-kebabbtn, button) {
+html[data-host="lan"] .task-side-peek .task-head.task-head.is-two-line .task-head-facts.is-split .task-head-kebab :is(.c-kebabbtn, button),
+html[data-host="lan"] .task-side-peek .task-head.task-head.is-two-line .task-head-kebab :is(.c-kebabbtn, button) {
   width: 36px;
   height: 36px;
 }
