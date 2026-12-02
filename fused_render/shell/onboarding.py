@@ -41,7 +41,8 @@ check cheaply it is overruled on every read by what is true now (`_observe`):
 Full Disk Access from fda.py's TTL-cached probe, Chrome from the bots' own
 candidate paths, git from git_tools' TTL-cached candidate walk (never the
 /usr/bin/git shim), "first app" from the workspace's local/ folder, the
-default coding agent from that agent's health disk cache (never a spawn). So a
+default coding agent from that agent's health disk cache (never a spawn), the
+S3 index pick from the stored selection and the saved manifest. So a
 grant made from the Home strip, an app built without the wizard, or an agent
 signed in from Preferences moves the meter without the wizard being reopened.
 
@@ -60,8 +61,8 @@ answer picks the steps that follow, the stages the meter counts and what
 starts on something concrete, and the question is a yes/no about the user
 because the one it replaced ("on this machine" or "Fused Workbench") used
 product terms a first-time user could not answer. `local` ends on a first
-app; `workbench` is Sign in → First canvas and ends on a canvas open in the
-editor. Nothing is detected: the track is only ever what the user picked
+app; `workbench` is Sign in → S3 indexes → First canvas and ends on a canvas
+open in the editor. Nothing is detected: the track is only ever what the user picked
 (`POST /api/onboarding/track`). A state written before the question existed reads as
 `local`, which is the wizard those users saw (`_track`).
 
@@ -114,12 +115,15 @@ _KEY = "onboarding"
 #: drive; `git` is a usable git (Community installs and the agents' own
 #: worktrees need one).
 #:
-#: `signin` and `canvas` are the Workbench track's two own stages: a Fused
-#: sign-in on this machine, and a first canvas cloned here.
+#: `signin`, `indexes` and `canvas` are the Workbench track's own stages: a
+#: Fused sign-in on this machine, which of the account's S3 bucket indexes to
+#: keep here (`remote_index_selected`, written by the wizard's picker), and a
+#: first canvas cloned here.
 #:
 #: `claude` is LEGACY: the stage `agent` replaced (module docstring). Kept so
 #: a record an older build stored still validates; no track counts it.
-STEPS = ("about", "agent", "claude", "git", "chrome", "fda", "models", "app", "signin", "canvas")
+STEPS = ("about", "agent", "claude", "git", "chrome", "fda", "models", "app", "signin",
+         "indexes", "canvas")
 
 #: THE TRACKS, and the stages each one's meter counts (frontend progress.ts
 #: TRACK_STAGES is the same table), in wizard order: `agent` first on both (a
@@ -134,7 +138,7 @@ STEPS = ("about", "agent", "claude", "git", "chrome", "fda", "models", "app", "s
 TRACKS = ("local", "workbench")
 TRACK_STAGES = {
     "local": ("agent", "about", "git", "chrome", "fda", "models", "app"),
-    "workbench": ("agent", "about", "signin", "canvas"),
+    "workbench": ("agent", "about", "signin", "indexes", "canvas"),
 }
 
 #: Stage statuses. `n/a` = the machine has no such step; it is not counted.
@@ -204,7 +208,11 @@ def _write(patch: dict, *, opened: bool = True) -> dict:
     stamped on the first of them whichever it is — a user who opens the wizard
     and crosses it straight off has opened it. `opened=False` is for the
     startup seed, which is not the user doing anything."""
-    with _LOCK:
+    # prefs' own lock too: this rewrites the WHOLE prefs file, so a
+    # preference written in the same tick by another door (the S3 index
+    # picker's `remote_index_selected`, posted right beside this step's stage
+    # report) would otherwise be erased by the record read here before it.
+    with _LOCK, prefs._PREFS_LOCK:
         all_prefs = prefs.read_prefs()
         current = all_prefs.get(_KEY)
         state = dict(current) if isinstance(current, dict) else {}
@@ -487,12 +495,41 @@ def _workspace_has_canvas(fused_ws: str) -> bool:
     return False
 
 
+def index_sync_held() -> bool:
+    """Whether a first run that may reach the S3 index picker is still open:
+    neither completed nor dismissed, and the track is `workbench` or not
+    answered yet in a wizard that HAS been opened (`opened_at`; the wizard
+    may switch Workbench on before its track write lands). A `local` track,
+    a legacy record (read as local) and a finished one never hold.
+    `FUSED_RENDER_ONBOARDING` is read as `snapshot` reads it. The bucket-index
+    sync fetches no first copy while this is True AND the scope has no
+    selection (remote_buckets `held`), so the wizard's picker decides what
+    lands on disk. Reads the stored record only (never `snapshot`, whose
+    `_observe` reads remote_buckets back)."""
+    force = os.environ.get(FORCE_ENV)
+    if force == "0":
+        return False
+    state = _read()
+    track = _track(state)
+    if track == "local":
+        return False
+    if force == "1":
+        # The override fakes fresh flags (`snapshot`), `opened_at` included.
+        return track == "workbench"
+    if track is None and state.get("opened_at") is None:
+        return False
+    return state.get("completed_at") is None and state.get("dismissed_at") is None
+
+
 def _observe_workbench(put) -> None:
-    """The Workbench track's two stages, from disk alone (no CLI, no network).
+    """The Workbench track's stages, from disk alone (no CLI, no network).
     Sign in: a `fused login` store exists for an environment a person can use
-    — presence only, the same reading the Canvases page starts from. First
-    canvas: a clone folder exists, however it got there (the wizard's last
-    step, or the Canvases page)."""
+    — presence only, the same reading the Canvases page starts from. S3
+    indexes: complete once a selection is stored (any list, empty too) or
+    once the first run is completed/dismissed with none (= all); during a
+    live run, `n/a` when there is nothing to pick, pending otherwise
+    (`remote_buckets.pick_offer`). First canvas: a clone folder exists, however it got there
+    (the wizard's last step, or the Canvases page)."""
     try:
         from fused_render import canvases
 
@@ -503,6 +540,33 @@ def _observe_workbench(put) -> None:
             put("signin", "pending", envs=[])
     except Exception:  # noqa: BLE001
         log.debug("onboarding: signin observe failed", exc_info=True)
+    try:
+        from fused_render import remote_buckets
+
+        selected = remote_buckets.selection()  # this account's scope
+        if selected is not None:
+            put("indexes", "complete", selected=len(selected))
+        elif not index_sync_held():
+            # Nothing picked, but the first run is over (completed or
+            # dismissed, many of them before this step existed): "all" is
+            # their answer, and their meter must not drop below 100%. Only a
+            # live, unfinished Workbench run has a pick still to make.
+            put("indexes", "complete", selected="all")
+        else:
+            # `n/a` leaves the denominator, so a track with nothing to pick
+            # (signed out, an account with no indexes, no `index` extra) still
+            # reaches 100%. A manifest not fetched yet is NOT that: right after
+            # sign-in it is seconds away, and reading it as `n/a` would let the
+            # wizard (which opens on the first step still to do) skip the step.
+            offer = remote_buckets.pick_offer()
+            if offer is None:
+                put("indexes", "pending", available=None)
+            elif offer == 0:
+                put("indexes", "n/a", available=0)
+            else:
+                put("indexes", "pending", available=offer)
+    except Exception:  # noqa: BLE001
+        log.debug("onboarding: indexes observe failed", exc_info=True)
     try:
         count = _has_canvas_clone()
         if count:

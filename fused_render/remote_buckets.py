@@ -26,6 +26,19 @@ generation. `state.json` records the version after the swap; a crash between
 the two re-applies the same changes on the next pass, which lands on the same
 rows. One pass runs at a time, on one daemon thread, every `POLL_S`.
 
+**Selection.** A pass syncs only the indexes the user keeps on this machine:
+prefs `remote_index_selected`, one entry per gateway scope (`scope_key`: ids
+belong to one environment and account; no entry = all of them, the behaviour
+before the choice existed; a list = those ids). An index left out is neither
+downloaded nor updated, but a store it already has is kept and keeps
+answering reads; only an index gone from the manifest loses its store. While
+a first run is open with nothing picked for the scope (`held`), a pass
+downloads no FIRST copy, so the onboarding picker can show the list and each
+index's download size (`snapshot.bytes`/`rows`) before anything lands on
+disk; a copy already here keeps updating. A held index with no copy reads as
+not selected, so the s3:// page offers its Sync button, which picks it and
+ends the hold. `wanted` is the one rule all of this asks.
+
 The store writer is its own DuckDB pass rather than `store.Sink` +
 `store.compact`: those were sized for the local-disk index and run out of
 memory on a 30-million-row bucket (measured 2026-11-27).
@@ -73,6 +86,10 @@ class GatewayError(Exception):
 # --- gateways -----------------------------------------------------------------
 
 
+def _is_int(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
 def _clean_entry(e) -> dict | None:
     """A manifest row with the fields the rest of this module reads, or None
     for one it cannot use (the id becomes a folder name, so it is checked)."""
@@ -86,12 +103,21 @@ def _clean_entry(e) -> dict | None:
     if prefix and not prefix.endswith("/"):
         prefix += "/"
     version = e.get("version")
+    # What a snapshot download weighs (`bytes`, the file) and holds (`rows`,
+    # objects), for the picker. Kept NESTED, in the server's own shape, so a
+    # cleaned entry written to the cached manifest.json cleans to itself again
+    # on the next load; None while the index has no snapshot yet (and for a
+    # cached manifest written before this was kept).
+    snap = e.get("snapshot")
+    snapshot = ({k: snap[k] if _is_int(snap.get(k)) else None for k in ("version", "rows", "bytes")}
+                if isinstance(snap, dict) else None)
     return {"id": ident, "bucket": bucket, "prefix": prefix,
             "is_public": bool(e.get("is_public")),
             "version": int(version) if isinstance(version, int) else None,
             "region": str(e.get("region") or "") or None,
             "objects": e.get("objects") if isinstance(e.get("objects"), int) else None,
             "floor": e.get("changes_floor") if isinstance(e.get("changes_floor"), int) else None,
+            "snapshot": snapshot,
             # False while the server has not finished its first listing of the
             # bucket (a manifest that does not say counts as listed).
             "crawled": e.get("last_crawled_at") is not None if "last_crawled_at" in e else True}
@@ -101,12 +127,17 @@ class DevGateway:
     """The plan's contract answered from a local folder:
 
         <dir>/manifest.json      {"indexes": [{id, bucket, prefix, is_public,
-                                               region, version, oldest_version}]}
+                                               region, version, oldest_version,
+                                               objects, snapshot?}]}
         <dir>/<id>/live.parquet  key, size, last_modified, ver, deleted
 
     `live.parquet` stands in for the server's table: one row per key, the
     version that last touched it, and a deleted marker. A snapshot is its
-    non-deleted rows; "changes since v" is its rows with `ver > v`."""
+    non-deleted rows; "changes since v" is its rows with `ver > v`.
+    `snapshot` ({version, rows, bytes}, as the server sends it) is written by
+    `scripts/bucket_index_dev.py`; a folder filled before it did gets one
+    made up here (`objects`, live.parquet's size), so the picker's sizes show
+    offline either way."""
 
     scope = ("dev", "dev")
 
@@ -119,7 +150,18 @@ class DevGateway:
         return rows if isinstance(rows, list) else []
 
     def manifest(self) -> list[dict]:
-        return [c for c in (_clean_entry(e) for e in self._raw()) if c]
+        out = []
+        for raw in self._raw():
+            c = _clean_entry(raw)
+            if c is None:
+                continue
+            if "snapshot" not in raw:
+                live = os.path.join(self.root, c["id"], "live.parquet")
+                if os.path.isfile(live):
+                    c["snapshot"] = {"version": c["version"], "rows": c["objects"],
+                                     "bytes": os.path.getsize(live)}
+            out.append(c)
+        return out
 
     def _live(self, entry: dict) -> str:
         path = os.path.join(self.root, entry["id"], "live.parquet")
@@ -406,11 +448,159 @@ def sign(bucket: str, key: str) -> tuple[str, float | None]:
     return signed
 
 
+# --- selection --------------------------------------------------------------------
+
+
+_READ = object()
+
+
+def scope_key(scope: tuple) -> str:
+    """The prefs key of a gateway scope (`remote_index_selected` is per
+    scope: index ids belong to one environment and account)."""
+    return f"{scope[0]}/{scope[1]}"
+
+
+def pick(gw=_READ) -> tuple[list[str] | None, bool]:
+    """`(selection, held)` for the signed-in scope (pass a `gateway()`
+    already in hand as `gw`): the ids kept here or None for "all", and
+    whether first downloads wait for the onboarding picker. Signed out:
+    `(None, False)`. Never raises: an unreadable onboarding record does not
+    hold."""
+    gw = gateway() if gw is _READ else gw
+    if gw is None:
+        return None, False
+    from fused_render.shell import prefs
+
+    sel = prefs.remote_index_selected(scope_key(gw.scope))
+    if sel is not None:
+        return sel, False
+    try:
+        from fused_render.shell import onboarding
+
+        return None, onboarding.index_sync_held()
+    except Exception:  # noqa: BLE001
+        logger.debug("bucket index: hold check failed", exc_info=True)
+        return None, False
+
+
+def selection(gw=_READ) -> list[str] | None:
+    """The ids the user keeps on this machine for this scope, or None for
+    "all" (module docstring, **Selection**)."""
+    return pick(gw)[0]
+
+
+def held(gw=_READ) -> bool:
+    return pick(gw)[1]
+
+
+def wanted(ident: str, picked: tuple, has_store: bool) -> bool:
+    """Whether the sync keeps index `ident` current, given `pick()`: listed
+    in the selection, or under "all" any index, except that the hold blocks
+    FIRST downloads only (an index with a copy here keeps updating, however
+    long the wizard stays unfinished). Everything that says "selected" or
+    "on its way" asks this."""
+    sel, hold = picked
+    if sel is not None:
+        return ident in sel
+    return has_store or not hold
+
+
+def will_fetch(ident: str) -> bool:
+    """Whether a pass would download a first copy of `ident` (it has none):
+    False for an index left out, or held, which is "not on this machine",
+    never "still loading"."""
+    return wanted(ident, pick(), False)
+
+
+def _has_store(ix: Index) -> bool:
+    from fused_render import remote_index
+
+    return remote_index.open_store(ix) is not None
+
+
+def pick_offer() -> int | None:
+    """How many indexes the onboarding picker has to offer, from what is on
+    disk (no network, no nudge: /api/config reads this on every load). 0 when
+    there is nothing to pick: Workbench off, no `index` extra, signed out, or
+    a fetched manifest that is empty. None when this account's manifest has
+    not been fetched yet, which is "wait", not "nothing"."""
+    from fused_render.shell import prefs
+
+    if not prefs.canvases_enabled() or not extras.available("index"):
+        return 0
+    gw = gateway()
+    if gw is None:
+        return 0
+    entries = _entries(gw)
+    if entries:
+        return len(entries)
+    return 0 if os.path.exists(os.path.join(base_dir(gw.scope), "manifest.json")) else None
+
+
+def select(ids: list[str]) -> list[str]:
+    """Store the whole selection for this scope (`POST /api/remote-index/
+    select`): `ids` not in the saved manifest are dropped, other scopes'
+    entries are left alone. Kicks a pass, which downloads what is newly
+    picked. Returns what is stored ([] and nothing written when signed out)."""
+    gw = gateway()
+    if gw is None:
+        return []
+    by_id = {e["id"]: e for e in _entries(gw)}
+    stored = _edit(gw, lambda _current: [i for i in ids if i in by_id]) or []
+    _queue(i for i in stored if not _has_store(_index(gw.scope, by_id[i])))
+    kick()
+    return stored
+
+
+def want(ident: str) -> bool:
+    """Make sure `ident` is selected in this scope and kick a pass (the
+    s3:// page's sync button). Under "all" it already is, so nothing is
+    written, except during the hold: there "all" fetches no first copy, so
+    the selection becomes the indexes already here plus this one, which also
+    ends the hold and keeps those copies updating. False for an id not in
+    the saved manifest (nothing written, no pass)."""
+    gw = gateway()
+    entry = next((e for e in _entries(gw) if e["id"] == ident), None) if gw else None
+    if entry is None:
+        return False
+
+    def add(current):
+        if current is None:
+            if not held(gw):
+                return None
+            here = [e["id"] for e in _entries(gw) if _has_store(_index(gw.scope, e))]
+            return [*here, ident]
+        return None if ident in current else [*current, ident]
+
+    _edit(gw, add)
+    if not _has_store(_index(gw.scope, entry)):
+        _queue([ident])
+    kick()
+    return True
+
+
+def _queue(ids) -> None:
+    """Mark `ids` (indexes with no copy yet) as on their way until the next
+    pass has handled them, so the very next `status()` (the page re-reads
+    right after a pick) shows them syncing instead of an `absent` row that
+    looks like nothing happened. Cleared by the pass, whatever it ends in
+    (`sync_pass`). A copy already here reads `ready` and is never marked."""
+    with _guard:
+        _queued.update(ids)
+
+
+def _edit(gw, fn) -> list[str] | None:
+    from fused_render.shell import prefs
+
+    return prefs.edit_remote_index_selected(scope_key(gw.scope), fn)
+
+
 # --- sync -------------------------------------------------------------------------
 
 _wake = threading.Event()
 _thread: threading.Thread | None = None
 _syncing: set[str] = set()
+_queued: set[str] = set()  # picked, waiting for a pass (`_queue`)
 _last_pass = 0.0
 _pass_error: str | None = None
 
@@ -460,8 +650,22 @@ def _loop() -> None:
 
 
 def sync_pass() -> None:
-    """Read the manifest, drop stores that left it, sync every index whose
-    version moved, one after another. Runs in the calling thread."""
+    """Read the manifest, drop stores that left it, sync every `wanted` index
+    whose version moved, one after another (while `held`, only those with a
+    copy here). Runs in the
+    calling thread. Ids queued before it started (`_queue`) are cleared when
+    it ends, however it ends; ones queued meanwhile wait for the pass their
+    `kick` asked for."""
+    with _guard:
+        queued = set(_queued)
+    try:
+        _sync_pass()
+    finally:
+        with _guard:
+            _queued.difference_update(queued)
+
+
+def _sync_pass() -> None:
     global _cache, _last_pass, _pass_error
     _last_pass = time.time()
     from fused_render.shell import prefs
@@ -487,12 +691,17 @@ def sync_pass() -> None:
     storage.write_json(os.path.join(base, "manifest.json"), {"indexes": entries})
     with _guard:
         _cache = (gw.scope, entries)
+    # Every manifest index keeps its folder, picked or not: leaving an index
+    # out stops its updates, it does not delete what is already here.
     keep = {e["id"] for e in entries} | {"manifest.json"}
     for name in os.listdir(base):
         if name not in keep:
             shutil.rmtree(os.path.join(base, name), ignore_errors=True)
+    picked = pick(gw)
     for e in entries:
         ix = _index(gw.scope, e)
+        if not wanted(e["id"], picked, _has_store(ix)):
+            continue
         with _guard:
             _syncing.add(ix.id)
         try:
@@ -725,35 +934,55 @@ def _write_store(ix: Index, *, snapshot: str | None = None, changes: str | None 
 
 def status() -> dict:
     """`{signed_in, env, state, rows, bytes, store_bytes, checked_at,
-    fetched_at, error, indexes: [...]}`. The top-level fields sum the indexes,
-    for callers that only ask "is S3 search usable": `state` is absent |
-    fetching | ready | error.
+    fetched_at, error, selection, held, indexes: [...]}`. The top-level
+    fields sum the indexes, for callers that only ask "is S3 search usable":
+    `state` is absent | fetching | ready | error: `ready` once any copy is
+    here, and also when no index is selected and none was ever downloaded
+    (nothing is on its way, so nothing is "loading"; rows 0). An unselected
+    index never makes it fetching or error. `selection` is "all"
+    (nothing stored for this scope) or "custom"; `held` is True while first
+    downloads wait for the onboarding picker (`selection` still reads "all"
+    then).
 
-    One row per index: `rows`/`bytes`/`newest` are its objects, their total
-    size and the newest one's time; `version` is what the local copy holds and
-    `server_version` what the server is at (a copy that is behind has the
-    smaller one, and `error` says why when a sync failed); `crawled` is False
-    while the server has not finished its first listing; `store_bytes` is what
-    the copy takes on this disk."""
+    One row per index: `selected` is whether the sync keeps it current
+    (`wanted`: while held, an index with no copy here reads False);
+    `download_bytes`/`download_rows` are the server's snapshot (the download
+    it would take, the objects in it; None until the index has one);
+    `rows`/`bytes`/`newest` are its objects, their total size and the newest
+    one's time; `version` is what the local copy holds and `server_version`
+    what the server is at (a copy that is behind has the smaller one, and
+    `error` says why when a sync failed; an unselected copy is never updated,
+    so it can stay behind, and carries no error); `crawled` is False while
+    the server has not finished its first listing; `store_bytes` is what the
+    copy takes on this disk. An unselected index with no copy reads
+    `absent`."""
     from fused_render import remote_index
 
+    gw = gateway()
+    picked = pick(gw)
+    flags = {"selection": "all" if picked[0] is None else "custom", "held": picked[1]}
     if not extras.available("index"):
         return {"signed_in": signed_in(), "state": "error", "rows": 0, "fetched_at": None,
-                "error": extras.message("index", FEATURE), "indexes": []}
+                "error": extras.message("index", FEATURE), **flags, "indexes": []}
     with _guard:
-        syncing = set(_syncing)
+        syncing = _syncing | _queued
     rows = []
-    gw = gateway()
     by_id = {e["id"]: e for e in _entries(gw)}
     for ix in indexes():
         st = _state_read(ix)
         entry = by_id.get(ix.id) or {}
+        snap = entry.get("snapshot") or {}
         ready = remote_index.open_store(ix) is not None
-        state = ("fetching" if ix.id in syncing and not ready else "ready" if ready
-                 else "error" if st.get("error") else "absent")
+        selected = wanted(ix.id, picked, ready)
+        # A stale `error` in an unselected index's state.json is about a sync
+        # that no longer runs: it neither colours the row nor the total.
+        error = (st.get("error") or None) if selected else None
+        state = ("ready" if ready else "fetching" if ix.id in syncing
+                 else "error" if error else "absent")
         rows.append({"id": ix.id, "bucket": ix.bucket, "prefix": ix.prefix,
                      "url": f"s3://{ix.bucket}/{ix.prefix}", "is_public": ix.is_public,
-                     "state": state, "syncing": ix.id in syncing,
+                     "state": state, "syncing": ix.id in syncing, "selected": selected,
+                     "download_bytes": snap.get("bytes"), "download_rows": snap.get("rows"),
                      "rows": int(st.get("rows") or 0) if ready else 0,
                      "version": st.get("version") if ready else None,
                      "server_version": entry.get("version"),
@@ -763,12 +992,14 @@ def status() -> dict:
                      "store_bytes": st.get("store_bytes") if ready else None,
                      "synced_at": st.get("synced_at") if ready else None,
                      "checked_at": st.get("checked_at"),
-                     "error": st.get("error") or None})
+                     "error": error})
     ready = [r for r in rows if r["state"] == "ready"]
     state = ("ready" if ready else "fetching" if syncing or (not rows and _thread is not None
                                                              and _pass_error is None and signed_in())
-             else "error" if _pass_error or any(r["error"] for r in rows) else "absent")
-    return {"signed_in": signed_in(), "state": state,
+             else "error" if _pass_error or any(r["error"] for r in rows)
+             # Nothing here and nothing on its way: every index was left out.
+             else "ready" if rows and not any(r["selected"] for r in rows) else "absent")
+    return {"signed_in": signed_in(), "state": state, **flags,
             "env": gw.scope[0] if gw is not None else None,
             "checked_at": _last_pass or None,
             "bytes": sum(r["bytes"] or 0 for r in ready),

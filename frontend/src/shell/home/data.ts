@@ -288,11 +288,13 @@ export const S3_BUCKETS_CHANGED_EVENT = "fused:s3-buckets-changed";
     server to have marked the buckets it is syncing. */
 const S3_REFRESH_RELOAD_MS = 1500;
 
-/** "Refresh now": ask the server to re-sync every index, then re-read the
-    list (every `useS3Buckets` hears it). Resolves once the re-read is asked
-    for; rejects with the server's error when the sync could not start. */
-export function refreshS3Buckets(): Promise<void> {
-  return remoteSyncNow().then(
+/** "Refresh now": ask the server to re-sync every selected index, then
+    re-read the list (every `useS3Buckets` hears it). With `id`, that index is
+    added to the selection first (a row's Sync on the S3 page). Resolves once
+    the re-read is asked for; rejects with the server's error when the sync
+    could not start. */
+export function refreshS3Buckets(id?: string): Promise<void> {
+  return remoteSyncNow(id).then(
     () =>
       new Promise<void>((resolve) =>
         window.setTimeout(() => {

@@ -27,8 +27,9 @@
 //   LOCAL:      Agent · Question · Tools (Git + Chrome, when this machine
 //               has either) · Disk Access (macOS) · Models (when any is
 //               offered) · Updates · First app
-//   WORKBENCH:  Agent · Question · Sign in (Fused hosted / On-prem) · First
-//               canvas (clone + open)
+//   WORKBENCH:  Agent · Question · Sign in (Fused hosted / On-prem) · S3
+//               indexes (which to download here) · First canvas (clone +
+//               open)
 //
 // Until the question is answered only Agent and the question can be shown
 // (nav.ts `reachable`); the segments are the preselected answer's and follow
@@ -46,7 +47,8 @@
 // (progress.ts — the sidebar's "Setup N%" row; a reopen lands on the first
 // step still to do; Git's and Chrome's statuses are the server's alone,
 // observed on every read). Agent saves the default agent and Sign in turns
-// on the environment it signed in to. Models starts downloads, which are
+// on the environment it signed in to; S3 indexes saves which indexes this
+// computer downloads (the server holds them until then). Models starts downloads, which are
 // server-owned jobs that outlive the wizard and block nothing in it — a head
 // start, since a model is fetched on first use anyway. The last step's
 // action (the composer's create, a canvas opened) doubles as "complete".
@@ -96,10 +98,11 @@ import { NewsletterStep } from "./NewsletterStep";
 import { StartStep } from "./StartStep";
 import { ToolsStep } from "./ToolsStep";
 
-// The Workbench track's two own steps, off the main bundle: App.tsx imports
+// The Workbench track's own steps, off the main bundle: App.tsx imports
 // this file eagerly, and they bring the Fused sign-in rows, the settings.toml
 // editor and the New canvas dialog with them — code most installs never run.
 const SignInStep = lazy(() => import("./SignInStep").then((m) => ({ default: m.SignInStep })));
+const IndexesStep = lazy(() => import("./IndexesStep").then((m) => ({ default: m.IndexesStep })));
 const CanvasStep = lazy(() => import("./CanvasStep").then((m) => ({ default: m.CanvasStep })));
 
 // The step id rides in the query so a refresh and a link both land on it.
@@ -268,14 +271,23 @@ export function OnboardingWizard({ config }: { config: Config }) {
   // Preferences › Integrations), every time — on Continue only, never on a
   // mere pick: the sidebar's Canvases entry is there when the wizard ends,
   // even for someone who closes it right after.
+  //
+  // The switch goes on only AFTER the track write has settled: turning
+  // Workbench on starts the S3 index sync, and the server must already know
+  // this is a Workbench first run, or it downloads every index before the
+  // S3 indexes step can ask (remote_buckets.py, the hold). Settled either
+  // way: a track write that fails or times out (chooseTrack's own deadline)
+  // still turns the switch on, as before.
   const leaveQuestion = () => {
     const track = pick;
-    chooseTrack(track).catch(() => undefined);
+    const stored = chooseTrack(track).catch(() => undefined);
     reportStage("about", "complete", { track, chosen_at: Date.now() / 1000 }, true);
     if (track === "workbench") {
-      putCanvasesEnabled(true).then(
-        (saved) => publishCanvasesEnabled(saved.canvases.enabled),
-        () => undefined,
+      void stored.then(() =>
+        putCanvasesEnabled(true).then(
+          (saved) => publishCanvasesEnabled(saved.canvases.enabled),
+          () => undefined,
+        ),
       );
     }
   };
@@ -423,6 +435,7 @@ export function OnboardingWizard({ config }: { config: Config }) {
       {step.id === "agent" && <AgentStep />}
       <Suspense fallback={null}>
         {step.id === "signin" && <SignInStep />}
+        {step.id === "indexes" && <IndexesStep />}
         {step.id === "canvas" && <CanvasStep />}
       </Suspense>
       {step.id === "tools" && <ToolsStep stages={stages} showGit={showGit} />}

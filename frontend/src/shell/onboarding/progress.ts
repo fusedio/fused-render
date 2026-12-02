@@ -28,6 +28,9 @@
 //
 //   signin   no Fused sign-in here  —                            a `fused login` store
 //                                                                for hosted or on-prem
+//   indexes  S3 indexes not picked  —                            a selection saved
+//            (n/a: signed out, none                              (`remote_index_selected`)
+//            indexed for the account)
 //   canvas   no canvas cloned       —                            a canvas clone on disk
 //
 // TRACKS. The wizard's second screen asks "Do you already use Fused
@@ -89,7 +92,7 @@ export type Stages = Record<string, OnboardingStage>;
 
 /** The stage ids — the server's closed set (STEPS). `claude` is legacy
  *  (header table): still a valid id, in no track. */
-export const STAGE_IDS = ["about", "agent", "claude", "git", "chrome", "fda", "models", "app", "signin", "canvas"] as const;
+export const STAGE_IDS = ["about", "agent", "claude", "git", "chrome", "fda", "models", "app", "signin", "indexes", "canvas"] as const;
 export type StageId = (typeof STAGE_IDS)[number];
 
 export type Track = OnboardingTrack;
@@ -100,7 +103,7 @@ export type Track = OnboardingTrack;
  *  is the question, second; then the track's own steps. */
 export const TRACK_STAGES: Record<Track, readonly StageId[]> = {
   local: ["agent", "about", "git", "chrome", "fda", "models", "app"],
-  workbench: ["agent", "about", "signin", "canvas"],
+  workbench: ["agent", "about", "signin", "indexes", "canvas"],
 };
 
 /** The steps before the question: all a user can reach until it is

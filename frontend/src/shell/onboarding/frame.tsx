@@ -53,7 +53,17 @@ import { StepVideo } from "./StepVideo";
 /** Every step the wizard has, across both tracks. `about` is the question
  *  ("Do you already use Fused Workbench?"; the stage kept the id it had as
  *  the About step). */
-export type StepId = "about" | "agent" | "tools" | "fda" | "models" | "newsletter" | "app" | "signin" | "canvas";
+export type StepId =
+  | "about"
+  | "agent"
+  | "tools"
+  | "fda"
+  | "models"
+  | "newsletter"
+  | "app"
+  | "signin"
+  | "indexes"
+  | "canvas";
 
 export interface WizardStep {
   id: StepId;
@@ -521,6 +531,7 @@ export function Row({
   onClick,
   role,
   disabled = false,
+  autoFocus = false,
   className,
 }: {
   /** Left slot: a glyph, a Radio/Checkbox mark, an AgentTile, a thumbnail. */
@@ -534,6 +545,9 @@ export function Row({
   onClick?: () => void;
   role?: "radio" | "checkbox" | "button";
   disabled?: boolean;
+  /** Where the step's focus lands (StepFrame's `data-ob-autofocus`): a
+   *  checkbox list whose ↑/↓ should work from the first keypress. */
+  autoFocus?: boolean;
   className?: string;
 }) {
   const interactive = !!onClick && !disabled;
@@ -552,6 +566,7 @@ export function Row({
       aria-disabled={disabled || undefined}
       // A radio group is one tab stop (the picked row); anything else, each.
       tabIndex={interactive ? (r === "radio" && !selected ? -1 : 0) : undefined}
+      data-ob-autofocus={autoFocus && interactive ? "" : undefined}
       onClick={interactive ? onClick : undefined}
       onKeyDown={onKeyDown}
       className={cn(

@@ -22,7 +22,9 @@ import { BEFORE_QUESTION, openStage, startConfirmed, trackOf, type Track } from 
 // `about` is the question on both tracks (the stage keeps the id it had as
 // the About step, so a stored record still reads). `tools` is Git and
 // Chrome, local track only: the Workbench track never calls git and runs no
-// bots. The labels are the segments' tooltips. The wizard filters these by
+// bots. `indexes` (Workbench, right after Sign in, which it needs) picks the
+// S3 indexes downloaded to this computer: the server holds every download
+// until it is picked or setup ends. The labels are the segments' tooltips. The wizard filters these by
 // what this machine has (Disk Access off macOS, Models with nothing to offer).
 export const TRACK_STEPS: Record<Track, readonly WizardStep[]> = {
   local: [
@@ -38,6 +40,7 @@ export const TRACK_STEPS: Record<Track, readonly WizardStep[]> = {
     { id: "agent", label: "Agent" },
     { id: "about", label: "About you" },
     { id: "signin", label: "Sign in" },
+    { id: "indexes", label: "S3 indexes" },
     { id: "canvas", label: "First canvas" },
   ],
 };
@@ -56,7 +59,18 @@ export function asStepId(v: string | null | undefined): StepId | null {
 
 // Every step id in one order both tracks agree with (each track's list is
 // this order, filtered). It places a step a track or machine does not have.
-const STEP_ORDER: readonly StepId[] = ["agent", "about", "signin", "tools", "fda", "models", "newsletter", "app", "canvas"];
+const STEP_ORDER: readonly StepId[] = [
+  "agent",
+  "about",
+  "signin",
+  "indexes",
+  "tools",
+  "fda",
+  "models",
+  "newsletter",
+  "app",
+  "canvas",
+];
 
 /** Where a wanted step id lands among the steps shown. Itself when it is
  *  there; `tools` on Workbench is Agent (a link from when Tools held the

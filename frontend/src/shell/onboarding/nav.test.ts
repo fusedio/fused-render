@@ -26,13 +26,22 @@ describe("the order", () => {
       expect(TRACK_STAGES[track].slice(0, 2)).toEqual(["agent", "about"]);
     }
     expect(TRACK_STEPS.local.map((s) => s.id)).toEqual(["agent", "about", "tools", "fda", "models", "newsletter", "app"]);
-    expect(TRACK_STEPS.workbench.map((s) => s.id)).toEqual(["agent", "about", "signin", "canvas"]);
+    expect(TRACK_STEPS.workbench.map((s) => s.id)).toEqual(["agent", "about", "signin", "indexes", "canvas"]);
+    expect(TRACK_STAGES.workbench).toEqual(["agent", "about", "signin", "indexes", "canvas"]);
+  });
+  it("Workbench: Sign in → Continue lands on S3 indexes, and S3 indexes → Continue on First canvas", () => {
+    // Continue is the next step of the list shown (OnboardingWizard `next`).
+    const steps = TRACK_STEPS.workbench;
+    const after = (id: string) => steps[steps.findIndex((s) => s.id === id) + 1]?.id;
+    expect(after("signin")).toBe("indexes");
+    expect(after("indexes")).toBe("canvas");
   });
   it("only Agent and the question are reachable before the answer", () => {
     expect(reachable("agent", false)).toBe(true);
     expect(reachable("about", false)).toBe(true);
     expect(reachable("tools", false)).toBe(false);
     expect(reachable("signin", false)).toBe(false);
+    expect(reachable("indexes", false)).toBe(false);
     expect(reachable("canvas", true)).toBe(true);
   });
 });
@@ -77,6 +86,12 @@ describe("openingStep", () => {
     const w = done("workbench");
     w.signin = { status: "partial" };
     expect(openingStep(state("workbench", w), null)).toBe("signin");
+    const i = done("workbench");
+    i.indexes = { status: "pending" };
+    expect(openingStep(state("workbench", i), null)).toBe("indexes");
+    // Nothing to pick (signed out, no index for the account) is not left to do.
+    i.indexes = { status: "n/a" };
+    expect(openingStep(state("workbench", i), null)).toBe("canvas");
     const a = done("workbench");
     a.agent = { status: "partial" };
     expect(openingStep(state("workbench", a), null)).toBe("agent");
@@ -139,6 +154,7 @@ describe("resolveStep", () => {
   it("a step of the other track moves FORWARD, never to the first step", () => {
     expect(workbench[resolveStep(workbench, "fda", "workbench")].id).toBe("canvas");
     expect(local[resolveStep(local, "signin", "local")].id).toBe("tools");
+    expect(local[resolveStep(local, "indexes", "local")].id).toBe("tools");
   });
   it("a step leaving mid-visit lands on the next one", () => {
     const noModels = local.filter((s) => s.id !== "models");

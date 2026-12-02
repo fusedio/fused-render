@@ -4,6 +4,13 @@
 // its counts, and how its local copy stands against the server's — with a
 // search over every bucket and "Refresh all".
 //
+// Which indexes this computer keeps is a selection (picked in the setup
+// wizard's index step; prefs `remote_index_selected`). "Refresh all" and a
+// row's Retry sync the selection; an index left out of it reads "Not on this
+// computer" with its download size, and its own Sync adds it and starts its
+// download. There is no way to remove one here: leaving the selection never
+// deletes a copy. The totals are the server's sums over copies on disk.
+//
 // App.tsx mounts this instead of RemoteView for that one location, in the same
 // column frame and under the same crumb bar, whose S3 crumbs
 // (listing/remote-crumbs.tsx) lead back here from every S3 address.
@@ -80,6 +87,7 @@ const MARK: Record<RemoteSyncKind, string> = {
   indexing: "rounded-full border-2 border-[var(--series-1)]",
   behind: "rounded-[2px] bg-[var(--warning)]",
   absent: "rounded-[2px] border-2 border-[var(--fg-muted)]",
+  unselected: "rounded-full border-2 border-dashed border-[var(--fg-muted)]",
 };
 
 function SyncMark({ kind }: { kind: RemoteSyncKind }) {
@@ -123,10 +131,23 @@ function Totals({ data }: { data: RemoteBucketsResult }) {
 const TH = "px-3 py-2.5 text-xs font-medium text-muted-foreground whitespace-nowrap";
 const TD = "px-3 py-3.5 align-top";
 
-function BucketRow({ b, busy, onRetry }: { b: RemoteBucket; busy: boolean; onRetry: () => void }) {
+function BucketRow({
+  b,
+  busy,
+  onRetry,
+  onSync,
+}: {
+  b: RemoteBucket;
+  busy: boolean;
+  onRetry: () => void;
+  onSync: () => void;
+}) {
   const sync = remoteSync(b);
   const link = sync.open ? spaLinkProps(b.url, { isDir: true }) : null;
   const size = formatSize(b.bytes ?? null);
+  // An index not on this computer: what its first download would cost, from
+  // the server's snapshot (none while Fused is still indexing it).
+  const toDownload = sync.kind === "unselected" && !sync.counts ? formatSize(b.download_bytes ?? null) : "";
   const changed = timeAgo(b.newest ?? null);
   return (
     <tr className="border-t border-border">
@@ -159,7 +180,7 @@ function BucketRow({ b, busy, onRetry }: { b: RemoteBucket; busy: boolean; onRet
         {sync.counts ? b.rows.toLocaleString() : DASH}
       </td>
       <td className={TD + " text-right tabular-nums whitespace-nowrap" + (sync.counts && size ? "" : " text-muted-foreground")}>
-        {sync.counts && size ? size : DASH}
+        {sync.counts && size ? size : toDownload ? `${toDownload} to download` : DASH}
       </td>
       <td className={TD}>
         <div className="flex items-center gap-2 font-medium">
@@ -181,6 +202,11 @@ function BucketRow({ b, busy, onRetry }: { b: RemoteBucket; busy: boolean; onRet
               Retry
             </Button>
           )}
+          {sync.sync && (
+            <Button size="sm" variant="outline" disabled={busy} onClick={onSync}>
+              Sync
+            </Button>
+          )}
           {link && (
             // The app's global link style (underline, link and visited
             // colours) outranks the button classes on an <a>, so they are
@@ -200,7 +226,21 @@ function BucketRow({ b, busy, onRetry }: { b: RemoteBucket; busy: boolean; onRet
   );
 }
 
-function BucketTable({ buckets, busy, onRetry }: { buckets: RemoteBucket[]; busy: boolean; onRetry: () => void }) {
+function BucketTable({
+  buckets,
+  busy,
+  onRetry,
+  syncing,
+  onSync,
+}: {
+  buckets: RemoteBucket[];
+  busy: boolean;
+  onRetry: () => void;
+  /** The index whose Sync was just pressed: drawn as syncing until the
+   *  server's list says it is selected. */
+  syncing: string | null;
+  onSync: (id: string) => void;
+}) {
   return (
     // Sideways scroll inside its own box on a narrow window: the page frame
     // around it never widens.
@@ -221,7 +261,13 @@ function BucketTable({ buckets, busy, onRetry }: { buckets: RemoteBucket[]; busy
         </thead>
         <tbody>
           {buckets.map((b) => (
-            <BucketRow key={b.id} b={b} busy={busy} onRetry={onRetry} />
+            <BucketRow
+              key={b.id}
+              b={b.id === syncing ? { ...b, selected: true, syncing: true } : b}
+              busy={busy || syncing !== null}
+              onRetry={onRetry}
+              onSync={() => onSync(b.id)}
+            />
           ))}
         </tbody>
       </table>
@@ -284,6 +330,24 @@ function S3HomeBody() {
   // Only bucket rows here, so the first is pre-selected: what a bare Enter
   // opens is the row that looks selected.
   const current = rows === 0 ? null : highlight !== null && highlight < rows ? highlight : 0;
+
+  // A row's Sync: the server adds that index to the selection and starts its
+  // download. The row reads as syncing from the click until a re-read says
+  // the index is selected (the server's own syncing state takes over then),
+  // so it never flashes back to "Not on this computer" in between.
+  const [syncing, setSyncing] = useState<string | null>(null);
+  const syncedRow = syncing ? data?.buckets.find((b) => b.id === syncing) : undefined;
+  const syncLanded = !!syncing && (!syncedRow || syncedRow.selected !== false);
+  useEffect(() => {
+    if (syncLanded) setSyncing(null);
+  }, [syncLanded]);
+  const syncOne = (id: string) => {
+    setSyncing(id);
+    refreshS3Buckets(id).catch((err: Error) => {
+      setSyncing(null);
+      notify({ title: `Could not sync this bucket: ${err.message || "the request failed"}`, tone: "error" });
+    });
+  };
 
   const refreshAll = () => {
     setBusy(true);
@@ -454,7 +518,7 @@ function S3HomeBody() {
       ) : (
         <>
           <Totals data={data} />
-          <BucketTable buckets={data.buckets} busy={busy} onRetry={refreshAll} />
+          <BucketTable buckets={data.buckets} busy={busy} onRetry={refreshAll} syncing={syncing} onSync={syncOne} />
           <p className="m-0 text-[13px] text-muted-foreground">
             Buckets are added by a Fused admin. Checked every 15 minutes.
           </p>

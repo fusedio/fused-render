@@ -48,6 +48,9 @@ desktop app, OFF for browser/CLI installs and dev runs; see
 by the Chromium engine the app ships instead of WKWebView — default ON,
 ``false`` opts out; see ``chromium_windows_enabled`` and
 `fused_render.chromium`),
+**remote_index_selected** (which S3 bucket indexes are kept on this machine,
+per Workbench environment and account; absent = all; written by the
+remote-index routes, not by this router — see ``REMOTE_INDEX_SELECTED_KEY``),
 and the **execution engine** for /api/run:
 
   * ``"fused"`` (default, D204) — the fused local compute backend (engine.py):
@@ -650,6 +653,59 @@ def pinned_tasks() -> list[str]:
     if not isinstance(value, list):
         return []
     return list(dict.fromkeys(t for t in value if isinstance(t, str) and t))[:MAX_PINNED_TASKS]
+
+
+# ---- S3 bucket indexes kept on this machine (remote_buckets) -----------------
+#
+# `remote_index_selected`: which of the account's bucket indexes the sync
+# downloads and keeps current, PER SCOPE: `{"<env>/<account tag>": [ids]}`
+# (`remote_buckets.scope_key`). Index ids belong to one Workbench environment
+# and account, so a pick made signed in as one must not decide what another
+# downloads. A scope with no entry = every index in its manifest, which is
+# what every install did before the choice existed (or the onboarding hold,
+# remote_buckets `held`); a list = only those ids; `[]` = none. Any other
+# stored shape (a plain list from an early build of this) reads as unset.
+# Written by its own routes (`POST /api/remote-index/select`, `/sync {id}`),
+# not by PUT /api/prefs, and not served on `/api/prefs`: the s3:// page and
+# the wizard read it per bucket off `GET /api/remote/buckets`.
+
+REMOTE_INDEX_SELECTED_KEY = "remote_index_selected"
+MAX_REMOTE_INDEX_SELECTED = 1000
+
+
+def _clean_ids(value) -> list[str] | None:
+    if not isinstance(value, list):
+        return None
+    return list(dict.fromkeys(v for v in value if isinstance(v, str) and v))[:MAX_REMOTE_INDEX_SELECTED]
+
+
+def remote_index_selected(scope: str) -> list[str] | None:
+    """The chosen index ids for `scope`, in order, or None for "all" (no
+    entry, or not a list). Never raises."""
+    value = read_prefs().get(REMOTE_INDEX_SELECTED_KEY)
+    return _clean_ids(value.get(scope)) if isinstance(value, dict) else None
+
+
+def edit_remote_index_selected(scope: str, fn) -> list[str] | None:
+    """Read-modify-write `scope`'s selection under `_PREFS_LOCK`: `fn(current)`
+    gets what `remote_index_selected` reads (None = all) and returns the new
+    list, or None to leave the stored value alone. Other scopes' entries are
+    kept as they are. Two picks landing in the same tick (the wizard's Save,
+    a "sync this one" from the s3:// page) each see the other's write instead
+    of erasing it. Answers the selection as it stands afterwards."""
+    with _PREFS_LOCK:
+        current = remote_index_selected(scope)
+        new = fn(current)
+        if new is None:
+            return current
+        new = _clean_ids(new) or []
+        prefs = read_prefs()
+        stored = prefs.get(REMOTE_INDEX_SELECTED_KEY)
+        stored = dict(stored) if isinstance(stored, dict) else {}
+        stored[scope] = new
+        prefs[REMOTE_INDEX_SELECTED_KEY] = stored
+        _store(prefs)
+        return new
 
 
 def claude_strict_mcp_enabled() -> bool:
