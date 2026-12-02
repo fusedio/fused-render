@@ -4367,6 +4367,15 @@ export function createChatController(deps: ControllerDeps): ChatController {
       if (poll.session_id) noteSessionId(String(poll.session_id));
       if (Array.isArray(poll.tasks) && poll.tasks.length) publishTasks(poll.tasks, runId || null);
       const probeMsg = stripBlocks(poll.message || "");
+      // A scheduler-started opener: the server wrote it as an inbox entry with
+      // its own uuid and the wire text (pane-shot block included). Draw it
+      // with both, or it also stands in the queued strip and loses its image.
+      const probeRaw = poll.message || undefined;
+      const probeClientId =
+        (Array.isArray(poll.inbox) ? poll.inbox : state.inbox).find(
+          (r) => r && r.uuid && inboxKey(r.text) === probeMsg,
+        )?.uuid || undefined;
+      const addOpener = () => addUser(probeMsg, probeRaw, undefined, false, undefined, probeClientId);
       const users = state.turns.filter((t): t is UserTurn => t.role === "user");
       const lastUser = users.length ? users[users.length - 1] : null;
       /**
@@ -4694,7 +4703,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
           // up the way the `unseen` branch below puts it, with the note under
           // it; the file's own rows replace both once they land.
           if (ownMsg && ownPromptAt() < 0) {
-            addUser(probeMsg);
+            addOpener();
             appended = true;
           }
           if (stopped.note && !noteShown() && !stopInFile()) {
@@ -4736,7 +4745,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
                 // The read replaced the optimistic rows with a file that does
                 // not have them yet (an older session's rows, a prompt-only
                 // echo): put back what is still missing, prompt first.
-                if (ownMsg && ownPromptAt() < 0) addUser(probeMsg);
+                if (ownMsg && ownPromptAt() < 0) addOpener();
                 if (stopped.note && !noteShown() && !stopInFile()) addNote(stopped.note, "⏹");
               }
             })();
@@ -4786,7 +4795,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
             // branch: the message is the whole of the evidence about what this
             // transcript is already showing, so with none there is no turn to
             // append and neither flag has anything to be quiet about.
-            addUser(probeMsg);
+            addOpener();
             reportProbeError(poll.error);
             appended = true;
           } else if (shownAlready && !errorShown(poll.error)) {
@@ -4828,7 +4837,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
           // silently was the whole of the second tab's remaining complaint
           // (D415); appending one the refresh had already pulled in was the
           // duplicate on the other side of it (Bugbot PR #1075).
-          addUser(probeMsg);
+          addOpener();
           addAssistantFromProbe();
           appended = true;
         }
@@ -4870,7 +4879,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
         // beneath it, which is exactly what the loop re-renders.
         if (await refreshFromTranscript()) stripUnderRefreshedUser();
       } else if (probeMsg && !onScreen(probeMsg)) {
-        addUser(probeMsg);
+        addOpener();
       } else if (probeMsg && !shownAlready) {
         // THE OPENING LINE IS ON SCREEN BUT IS NOT THE LAST ONE, on a plain
         // re-attach (neither `neverShown` nor `quiet`, so `shownAlready` is
