@@ -811,6 +811,13 @@ interface OutboxPayload {
 }
 const NO_TAKEN: OutboxPayload["taken"] = { opts: {}, items: [] };
 
+/** The chat a send's page notes belong to: the pane epoch it was dispatched
+ *  in, and the key (`ann/chat-notes`) its notes are kept under once left. */
+interface NotesOwner {
+  epoch: number;
+  chat: string;
+}
+
 interface ChatBodyProps extends ClaudeChatProps {
   params: ParamsStore;
 }
@@ -1259,6 +1266,9 @@ function ChatBody(props: ChatBodyProps) {
     // and an armed round's bar arrived on the new tab as late (owner,
     // 2026-12-02: "it is glitchy").
     annRef.current?.target.poll();
+    // …and the page itself, so a switch undone before the next look still
+    // counts against a kept picture being taken (`seePage`).
+    annRef.current?.seePage();
     foreignLook();
   }, [foreign, foreignHidden, pageSignal, foreignLook]);
 
@@ -3687,6 +3697,33 @@ function ChatBody(props: ChatBodyProps) {
       pictures,
     };
   }, [pane.noun]);
+  /** Each chat's unsent page notes while another is on this mount (`leaveNotes`). */
+  const [chatNotes] = useState(createChatNotesKeep);
+  /** The key the chat on screen's page notes are kept under (`ann/chat-notes`). */
+  const notesChat = useCallback(() => {
+    const cur = sharedRef.current;
+    const sid = cur.params.get("session_id") || cur.controller.getState().sessionId || "";
+    return chatNotesKey(sid, params.get(QUEUED_PARAM) || "");
+  }, [params]);
+  /** The chat a send takes its notes from: the pane epoch (a leave moves it)
+   *  and the key its notes are kept under once it is left. */
+  const notesOwner = useCallback((): NotesOwner => ({ epoch: paneEpoch.current, chat: notesChat() }), [notesChat]);
+  /**
+   * A SEND'S NOTES SETTLE IN THE CHAT THAT MADE THEM (review, PR #2616): spent
+   * (`sent`) or handed back unsent. Foreign posture: once that chat has been
+   * left and is not the one on screen again, in its kept notes — never in the
+   * list of whichever chat is shown now.
+   */
+  const settleNotes = useCallback(
+    (owner: NotesOwner, notes: readonly Annotation[], sent: boolean) => {
+      if (!notes.length) return;
+      if (foreign && paneEpoch.current !== owner.epoch && notesChat() !== owner.chat) {
+        chatNotes.settle(owner.chat, notes, sent);
+      } else if (sent) annRef.current?.markSent(notes);
+      else annRef.current?.unmarkSent(notes);
+    },
+    [foreign, notesChat, chatNotes],
+  );
 
   /**
    * BOTH SEND ROADS GO THROUGH HERE, and they MERGE rather than spread: T's wire
@@ -3706,7 +3743,10 @@ function ChatBody(props: ChatBodyProps) {
    *  `refuseQueuedSend(text, err)`). Null for a live send. */
   const dispatchingParked = useRef<OutboxPayload | null>(null);
   const beginSend = useCallback(
-    async (opts: SendOptions): Promise<{ merged: SendOptions; done: (ok: boolean) => void }> => {
+    async (
+      opts: SendOptions,
+      from?: NotesOwner,
+    ): Promise<{ merged: SendOptions; done: (ok: boolean) => void }> => {
       // A PARKED LINE'S PICTURES were taken out of the tray when it was parked
       // (`dispatchSend`'s outbox road), so the tray is not read for it — it
       // belongs to the line being typed now — and neither is the notes round,
@@ -3716,12 +3756,22 @@ function ChatBody(props: ChatBodyProps) {
       // had not taken its own pictures yet, so this line reads it now.
       const parked = dispatchingParked.current;
       const pretaken = parked && !parked.takeLater ? parked.taken : undefined;
+      // THE CHAT THIS SEND WAS MADE IN (`from`, read when it was dispatched;
+      // foreign posture): left before the notes are taken, the ones on screen
+      // are the next chat's and none are taken; left WHILE they are taken, it
+      // stowed them unsent (`leaveNotes`), so this send goes without them and
+      // they stay that chat's — never sent and kept both (review, PR #2616).
+      const owner = from ?? notesOwner();
+      const left = () => foreign && paneEpoch.current !== owner.epoch;
+      const none = { block: null, notes: [] as Annotation[], pictures: [] as Attachment[] };
       // The notes FIRST, and awaited: their picture rides the same `<pane-shot>`
       // block the tray's own do, first in the list, so it has to be in hand
       // before the tray is emptied (T:16549).
-      const notes = pretaken
-        ? { block: null, notes: [] as Annotation[], pictures: [] }
-        : await takeAnnotations();
+      let notes = pretaken || left() ? none : await takeAnnotations();
+      if (notes.notes.length && left()) {
+        for (const pic of notes.pictures) ATTACH_API.revoke(pic);
+        notes = none;
+      }
       const mine = pretaken ?? takeAttachments(notes.pictures);
       // From here the tray is the NEXT line's: a line parked after this point
       // may snapshot it for itself (`dispatchSend`).
@@ -3764,8 +3814,10 @@ function ChatBody(props: ChatBodyProps) {
           // revoked rather than handed back — it is the page's own picture of a
           // pane that has since moved on, and a retried send takes a fresh one
           // (T:16698-16708).
+          // A chat left meanwhile gets them back in its kept notes, not the
+          // chat now shown (`settleNotes`).
           if (!ok) {
-            if (notes.notes.length) annRef.current?.unmarkSent(notes.notes);
+            settleNotes(owner, notes.notes, false);
             for (const pic of notes.pictures) ATTACH_API.revoke(pic);
           }
           // …then the tray's side, which judges landing by the ledger and not by
@@ -3787,7 +3839,7 @@ function ChatBody(props: ChatBodyProps) {
         },
       };
     },
-    [controller, takeAttachments, takeAnnotations],
+    [controller, takeAttachments, takeAnnotations, foreign, notesOwner, settleNotes],
   );
 
   /**
@@ -4077,6 +4129,8 @@ function ChatBody(props: ChatBodyProps) {
           // The epoch is read BEFORE the flag wait (Bugbot): a Back or Open
           // session during that await must count as leaving this send's chat.
           const epochAtSend = paneEpoch.current;
+          // …and the chat its page notes are taken from (`settleNotes`).
+          const notesFrom = notesOwner();
           await queueFlagReady();
           // THE PER-SEND CLAIM ADMIT MINTED, if it did — carried past the
           // `if (queueEnabled())` block below (`verdict` is scoped to it) and
@@ -4172,7 +4226,9 @@ function ChatBody(props: ChatBodyProps) {
             // `takeLater` line (parked before the in-flight send had taken its
             // own pictures) reads the tray here, as `beginSend` would for it.
             const parkedOwn = parked && !parked.takeLater;
-            const notes = parkedOwn
+            // A chat left since this send began has no notes on screen to give
+            // it: the ones there are the next chat's (foreign posture).
+            const notes = parkedOwn || (foreign && paneEpoch.current !== epochAtSend)
               ? { block: null, notes: [] as Annotation[], pictures: [] }
               : await takeAnnotations();
             const carried = parkedOwn
@@ -4284,7 +4340,10 @@ function ChatBody(props: ChatBodyProps) {
                 // The reader left this conversation while the admission was in
                 // flight. The entry is safely in the scheduler's line and the
                 // Tasks page lists it; nothing here may spend the NEW
-                // conversation's tray or write into its chat.
+                // conversation's tray or write into its chat. Its notes ARE on
+                // the entry, though: spent in the chat that made them, never
+                // to come back unsent there (`settleNotes`).
+                if (foreign) settleNotes(notesFrom, notes.notes, true);
                 putDownQueuedShot();
                 return;
               }
@@ -4357,7 +4416,7 @@ function ChatBody(props: ChatBodyProps) {
                 : undefined;
             putDownQueuedShot();
           }
-          const { merged, done } = await beginSend(opts);
+          const { merged, done } = await beginSend(opts, notesFrom);
           // A STOP LANDED WHILE THIS LINE WAS BEING TAKEN (Bugbot 4122227255):
           // the drain had lifted it out of the outbox and the controller did
           // not have it yet, so it sat on neither list the stop could retag —
@@ -4490,6 +4549,9 @@ function ChatBody(props: ChatBodyProps) {
       params,
       journalAdd,
       journalDrop,
+      foreign,
+      notesOwner,
+      settleNotes,
     ],
   );
 
@@ -5051,14 +5113,11 @@ function ChatBody(props: ChatBodyProps) {
    * next chat's chips, tab counts and next send. Foreign posture only: a
    * page's own pane marks its own page, whichever chat is on it.
    */
-  const [chatNotes] = useState(createChatNotesKeep);
   const leaveNotes = useCallback(() => {
     const a = annRef.current;
     if (!foreign || !a) return;
-    const cur = sharedRef.current;
-    const sid = cur.params.get("session_id") || cur.controller.getState().sessionId || "";
-    chatNotes.leave(chatNotesKey(sid, params.get(QUEUED_PARAM) || ""), a.stow(), params);
-  }, [foreign, chatNotes, params]);
+    chatNotes.leave(notesChat(), a.stow(), params);
+  }, [foreign, chatNotes, notesChat, params]);
   const enterNotes = useCallback(
     (sessionId: string) => {
       const a = annRef.current;

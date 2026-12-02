@@ -1993,6 +1993,129 @@ test("a REFUSED admission leaves the round exactly where the reader left it", as
   expect(revoked).toHaveLength(1);
 });
 
+// ---- a send still out when its chat is left IN PLACE (foreign posture) -------
+//
+// The panel's chat marks the active tab's page and keeps each chat's notes as
+// its own (`ann/chat-notes`, D1561). A send's answer can land after the reader
+// has moved this mount to another chat: whatever it settles goes to the chat
+// that made the notes, never into the one now shown (review round 3, PR #2616).
+
+const PAGE_A = { key: "/explorer/view/w/p/index.html", label: "index.html", path: "/w/p/index.html", kind: "file" as const };
+
+/** A foreign-posture chat on session `s-a` holding one unsent note on the page
+ *  on screen, with the queue's admission held until the test answers it. */
+async function foreignChatWithANote(extra: Record<string, unknown> = {}) {
+  const note = { id: "n-a", content: "a's note", createdAt: 1, page: PAGE_A.key, pageLabel: PAGE_A.label };
+  const params = createMemoryParamsStore({ session_id: "s-a", annotations: JSON.stringify([note]) });
+  const held: { admit?: (body: Record<string, unknown>) => void } = {};
+  const inner = globalThis.fetch;
+  (globalThis as { fetch: unknown }).fetch = async (input: unknown, init?: { body?: unknown }) => {
+    const url = String(typeof input === "string" ? input : (input as { url: string }).url);
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    if (url === "/api/tasks/queue/admit") {
+      admits.push(body);
+      return new Promise<Response>((res) => (held.admit = (answer) => res(jsonRes(answer))));
+    }
+    return (inner as (i: unknown, o?: unknown) => Promise<Response>)(input, init);
+  };
+  let r!: Chat;
+  await act(async () => {
+    r = create(
+      <ClaudeChat
+        {...baseProps}
+        params={params}
+        initialSessionId="s-a"
+        annotateTarget={() => TARGET.frame}
+        annotatePage={() => PAGE_A}
+        {...extra}
+      />,
+    );
+  });
+  mounted.push(r);
+  await settle();
+  await settle();
+  const swap = async (sid: string) => {
+    await act(async () => {
+      params.set({ session_id: sid });
+    });
+    await settle(20);
+  };
+  return { r, params, held, swap };
+}
+
+test("a queued admission ACCEPTED after its chat was left spends the notes there: never back unsent", async () => {
+  prefsBody = { queue: { enabled: true } };
+  const { r, held, swap } = await foreignChatWithANote();
+  await act(async () => publishProjectQueueEnabled(true));
+  await typeInBox(r, "please fix this");
+  await pressEnterInBox(r);
+  await settle(30);
+  expect(admits).toHaveLength(1);
+  expect(String(admits[0]!.message)).toContain("a's note");
+  await swap("s-b");
+  await act(async () => held.admit!({ run: false, entry: { id: "q1" }, position: 1 }));
+  await settle(30);
+  expect(annotationsForTests()!.annotations).toEqual([]);
+  // The entry carries A's note: coming back to A does not offer it again.
+  await swap("s-a");
+  expect(annotationsForTests()!.annotations).toEqual([]);
+});
+
+test("a chat left while its send's notes are being taken: the send goes without them, and they stay that chat's", async () => {
+  // Another window holds chat A, so its controller outlives this mount's
+  // leave and the send really goes out.
+  const other = createMemoryParamsStore({ session_id: "s-a" });
+  await act(async () => {
+    mounted.push(create(<ClaudeChat {...baseProps} params={other} initialSessionId="s-a" />));
+  });
+  await settle();
+  let open!: () => void;
+  const gate = new Promise<void>((res) => (open = res));
+  patchApi({
+    attachOverview: async () => {
+      await gate;
+      overviews += 1;
+      return { id: "ov1", kind: "overview", view: "/shots/overview.png" } satisfies Attachment;
+    },
+  });
+  const counts: Array<Record<string, number>> = [];
+  const { r, swap } = await foreignChatWithANote({ onPageNotes: (c: Record<string, number>) => counts.push(c) });
+  await typeInBox(r, "please fix this");
+  await pressEnterInBox(r);
+  await settle(30);
+  await swap("s-b");
+  await act(async () => open());
+  await settle(30);
+  expect(started()).toHaveLength(1);
+  expect(started()[0]!.params.message).toContain("please fix this");
+  expect(started()[0]!.params.message).not.toContain("a's note");
+  expect(revoked.map((a) => a.kind)).toContain("overview");
+  await swap("s-a");
+  expect(counts[counts.length - 1]).toEqual({ [PAGE_A.key]: 1 });
+});
+
+test("an admission that says RUN after its chat was left takes none of the shown chat's notes", async () => {
+  prefsBody = { queue: { enabled: true } };
+  const { r, held, swap } = await foreignChatWithANote();
+  await act(async () => publishProjectQueueEnabled(true));
+  await typeInBox(r, "please fix this");
+  await pressEnterInBox(r);
+  await settle(30);
+  await swap("s-b");
+  await act(async () => {
+    annotationsForTests()!.store.add({ content: "b's note" });
+  });
+  const mine = annotationsForTests()!.annotations;
+  await act(async () => held.admit!({ run: true }));
+  await settle(30);
+  // A's send went on without them: B's note is B's as it was — never lettered,
+  // stamped or marked by a send it was not part of…
+  expect(annotationsForTests()!.annotations).toEqual(mine);
+  // …and A's, which that send did not carry, is still A's to send.
+  await swap("s-a");
+  expect(annotationsForTests()!.annotations.map((n) => [n.content, n.sent ?? 0])).toEqual([["a's note", 0]]);
+});
+
 
 // ---- CLI PARITY: a mid-turn line goes to the live run, flag on OR off -------
 //

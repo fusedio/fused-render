@@ -13,7 +13,7 @@
 // outbox and the queued lines for the chat being left, and `enter` once the
 // next chat is on its store.
 import type { ParamsStore } from "../params/store";
-import { ANN_MODE_PARAM, ANN_PARAM, serializeAnnotations } from "./store";
+import { ANN_MODE_PARAM, ANN_PARAM, parseAnnotations, serializeAnnotations } from "./store";
 import type { Annotation } from "./types";
 
 /** Which chat the notes belong to: its session, else its queued entry, else
@@ -33,6 +33,10 @@ export interface ChatNotesKeep {
   /** `chat` is now on the store: its own notes come back, unless the store
    *  already carries some for it. */
   enter(chat: string, params: ParamsStore): void;
+  /** A send `chat` made ended after `chat` was left (review, PR #2616): its
+   *  notes leave that chat's kept list (`sent`, the send was accepted) or go
+   *  back on it unsent (the send failed) — never into the chat now shown. */
+  settle(chat: string, notes: readonly Annotation[], sent: boolean): void;
   /** Test seam: the chats holding kept notes. */
   held(): string[];
 }
@@ -50,6 +54,13 @@ export function createChatNotesKeep(): ChatNotesKeep {
       const raw = kept.get(chat);
       kept.delete(chat);
       if (raw && !params.get(ANN_PARAM)) params.set({ [ANN_PARAM]: raw }, { history: "replace" });
+    },
+    settle(chat, notes, sent) {
+      const ids = new Set(notes.map((n) => n.id));
+      const rest = parseAnnotations(kept.get(chat)).filter((n) => !ids.has(n.id));
+      const next = sent ? rest : rest.concat(notes.map((n) => ({ ...n, sent: 0 as const })));
+      if (next.length) kept.set(chat, serializeAnnotations(next));
+      else kept.delete(chat);
     },
     held: () => [...kept.keys()],
   };

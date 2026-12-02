@@ -53,6 +53,25 @@ describe("a chat's page notes stay with it", () => {
     expect(keep.held()).toEqual([]);
   });
 
+  test("a send settled after its chat was left settles in that chat's kept notes", () => {
+    const params = createMemoryParamsStore();
+    const keep = createChatNotesKeep();
+    keep.leave(chatNotesKey("s-a"), [note("n1"), note("n2")], params);
+    // Accepted: those notes are spent, the rest stay.
+    keep.settle(chatNotesKey("s-a"), [note("n1")], true);
+    keep.enter(chatNotesKey("s-a"), params);
+    expect(parseAnnotations(params.get("annotations")).map((n) => n.id)).toEqual(["n2"]);
+    // Failed: back on that chat unsent, once, and on no other.
+    params.set({ annotations: null });
+    keep.leave(chatNotesKey("s-a"), [], params);
+    keep.settle(chatNotesKey("s-a"), [note("n3", 1)], false);
+    keep.settle(chatNotesKey("s-a"), [note("n3", 1)], false);
+    keep.enter(chatNotesKey("s-b"), params);
+    expect(params.get("annotations")).toBeUndefined();
+    keep.enter(chatNotesKey("s-a"), params);
+    expect(parseAnnotations(params.get("annotations")).map((n) => [n.id, n.sent ?? 0])).toEqual([["n3", 0]]);
+  });
+
   test("a chat is its session, else its queued entry, else the home", () => {
     expect(chatNotesKey("s1", "q1")).toBe("s:s1");
     expect(chatNotesKey("", "q1")).toBe("q:q1");

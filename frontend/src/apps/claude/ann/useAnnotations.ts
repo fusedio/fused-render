@@ -234,6 +234,10 @@ export interface AnnotationsApi {
   stow(): Annotation[];
   /** …and the chat now on screen's notes, read from the params. */
   reload(): void;
+  /** The host says the page on screen moved (`pageSignal`): read it NOW, so
+   *  the switch is counted (`page-shots` epoch) even when it is undone before
+   *  the next look (A → B → A), and the chips follow at once. */
+  seePage(): void;
 
   /** The send path: stamp the letters, take the ONE badged picture, fold the
    *  result back into the notes. Returns the notes to put on the wire. */
@@ -1374,6 +1378,9 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
       return kept;
     },
     reload: () => store.reload(),
+    seePage: () => {
+      if (paged) setPageKey(pageNow()?.key ?? null);
+    },
 
     async overviewForSend(captureOpts) {
       // A MARK WHOSE WORDS ARE STILL COMING IS NOT ON THIS MESSAGE

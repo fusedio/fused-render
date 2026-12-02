@@ -14270,8 +14270,8 @@ nothing here exists and nothing changes.
   so its badges match the letters in the `<annotations>` block. A note made
   just before a tab switch may have no badge on its page's picture, and says
   so. A page whose picture could not be taken (no screen permission and a
-  cross-origin page; or the window was reloaded, since kept pictures live
-  only in memory) goes as words, with the line that its page was not on
+  cross-origin page; or the window was reloaded, or the chat was left and
+  opened again, since kept pictures live only in memory) goes as words, with the line that its page was not on
   screen. At most 4 pages get pictures in one message — the page on screen
   first, then the pages with the newest notes — and the rest say so. Each
   overview and each crop is named for its page. If a note was removed after

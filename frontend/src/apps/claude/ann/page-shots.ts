@@ -175,6 +175,9 @@ export function createPageShots(deps: PageShotsDeps): PageShots {
         running = null;
         if (disposed) {
           if (taken) release({ ...taken, page, letters, at: 0 });
+          // Nothing is left to wait for: a `settled()` asked after the dispose
+          // is answered now (review, PR #2616).
+          settle();
           return;
         }
         // THE PICTURE IS OF `page` ONLY IF IT STAYED THE ONE ON SCREEN: a

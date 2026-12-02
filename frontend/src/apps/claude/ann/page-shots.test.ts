@@ -314,6 +314,21 @@ describe("page shots", () => {
     expect(r.armed()).toBe(false);
   });
 
+  test("`settled()` asked after a dispose, with a capture still out, answers once that capture ends", async () => {
+    const r = rig();
+    r.setPending([note("n1", "a")]);
+    const open = r.hold();
+    r.shots.touch();
+    r.run();
+    r.shots.dispose();
+    let done = false;
+    const waiting = r.shots.settled().then(() => (done = true));
+    open();
+    await r.release;
+    await waiting;
+    expect(done).toBe(true);
+  });
+
   test("a picture a send is encoding is not freed by a newer capture, a prune or dispose", async () => {
     const r = rig();
     const size = (s: PageShot) => (s.pane.canvas as unknown as { width: number }).width;

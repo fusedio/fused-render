@@ -976,6 +976,18 @@ test("chips of another page's notes carry that page's label", () => {
   act(() => w.r.unmount());
 });
 
+test("`seePage` reads the page on screen at once: no paint, no poll", () => {
+  let page: AnnPage | null = { key: "/a", label: "a.html", path: null, kind: "file" };
+  const w = mount(() => page);
+  act(() => {
+    api!.store.add({ content: "x" });
+  });
+  page = { key: "/b", label: "b", path: null, kind: "page" };
+  act(() => api!.seePage());
+  expect(api!.chips[0].pageLabel).toBe("a.html");
+  act(() => w.r.unmount());
+});
+
 // ── Escape and ⌘↩ in the tab page's own document (SPEC §56 WS-51) ───────────
 
 test("foreign posture: Escape and ⌘↩ are heard on the target frame's OWNER document too", () => {
