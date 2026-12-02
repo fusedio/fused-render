@@ -3738,7 +3738,7 @@ function ChatBody(props: ChatBodyProps) {
    */
   /** The parked line `dispatchSend` is currently sending, for `beginSend` and
    *  `refuseQueuedSend` — a ref rather than an argument so both keep the
-   *  call shape the send-window tests pin (`await beginSend(opts)`,
+   *  call shape the send-window tests pin (`await beginSend(opts, …)`,
    *  `refuseQueuedSend(text, err)`). Null for a live send. */
   const dispatchingParked = useRef<OutboxPayload | null>(null);
   const beginSend = useCallback(

@@ -594,7 +594,7 @@ describe("admission, in the send window", () => {
   it("is asked BEFORE anything is spent, and before start/send", () => {
     const send = CHAT.slice(CHAT.indexOf("const dispatchSend = useCallback("));
     const ask = send.indexOf("await admitQueueSend({");
-    const capture = send.indexOf("await beginSend(opts)");
+    const capture = send.indexOf("await beginSend(opts");
     expect(ask).toBeGreaterThan(0);
     // `beginSend` PHOTOGRAPHS the pane, empties the attachment tray and stamps
     // the round of notes as sent. A message that turns out to be queued took
@@ -625,7 +625,7 @@ describe("admission, in the send window", () => {
     const send = CHAT.slice(CHAT.indexOf("const dispatchSend = useCallback("));
     const admit = send.indexOf("await admitQueueSend({");
     const catchBlock = send.indexOf("} catch (err) {", admit);
-    const spawn = send.indexOf("await beginSend(opts)");
+    const spawn = send.indexOf("await beginSend(opts");
     expect(catchBlock).toBeGreaterThan(0);
     expect(catchBlock).toBeLessThan(spawn);
     expect(send.slice(catchBlock, spawn)).toContain("refuseQueuedSend(text, err);");
