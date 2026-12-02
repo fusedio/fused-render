@@ -92,7 +92,7 @@ export interface StripTab {
   /** The page is Home (its house icon). */
   home: boolean;
   /** Unsent annotation notes the panel chat holds for this tab's page (SPEC
-   *  §56 WS-55): drawn as a small count after the tab's name. */
+   *  §56 WS-55): drawn as a small count on the icon's corner. */
   notes?: number;
   /** Pinned: the left group, its icon alone, no ×. */
   pinned: boolean;
@@ -303,14 +303,15 @@ export default function TabStrip({
           onKeyDown={(e) => onKeyDown(e, t)}
         >
           <TabIcon tab={t} />
-          <span className="ws-tab-label">{t.label}</span>
-          {/* AFTER THE NAME, in flow: on the icon's corner it covered the
-              name's first letter. The × keeps its seat on the right. */}
+          {/* ON THE ICON'S CORNER, out of flow (`.ws-tab-notes`): the tab
+              keeps its width, the × its seat over the label's end, and a
+              pinned tab its icon. */}
           {t.notes ? (
             <span className="ws-tab-notes" aria-hidden="true">
               {t.notes > 9 ? "9+" : t.notes}
             </span>
           ) : null}
+          <span className="ws-tab-label">{t.label}</span>
           {t.closable && (
             <button
               type="button"

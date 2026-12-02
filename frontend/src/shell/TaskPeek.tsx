@@ -135,6 +135,7 @@ import { breakoutOpener } from "@platform/lib/breakouts";
 // flag: with it on, this panel's head is `TaskHead` and its ⋮ is the chat's own
 // `Kebab`; with it off, the head below is the one this panel has always drawn.
 import { TaskHead } from "./TaskHead";
+import { TaskGitMenu } from "./TaskGitMenu";
 import { Kebab } from "@apps/claude/ui/Kebab";
 import { AgentProvider } from "@apps/claude/ui/agent-context";
 import { opensInSidePane, requestSideMaximized } from "@platform/lib/side-maximized-store";
@@ -1307,6 +1308,9 @@ export function TaskPeek({
             star
             fitEnabled={key !== null}
             gitRef={setGitHost}
+            // No chat to portal its menu here: the task's PRs still have a
+            // door (review, PR #2616).
+            git={chatHere || resolving || !task ? undefined : <TaskGitMenu task={task} dir={null} />}
             statusRef={setStatusHost}
             open={SHOW_PAGE_DOOR && page && task ? { href: page, label: pageDoorLabel(task), onOpen: () => openAsPage() } : null}
             kebab={task ? unifiedKebab(task) : null}

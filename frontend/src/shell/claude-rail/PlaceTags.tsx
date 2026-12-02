@@ -33,7 +33,6 @@ import type { MouseEvent as ReactMouseEvent } from "react";
 import { ChevronRight } from "lucide-react";
 import { navigateUrl } from "@platform/lib/router";
 import { workspaceHost } from "@platform/lib/workspace-bridge";
-import { dirname } from "@platform/lib/format";
 import { CanvasIcon, nodeTypeIcon } from "@platform/ui/NodeTypeIcons";
 import { gitDoorTitle, gitPullCount, gitPushCount } from "@shell/git-dock-lib";
 import type { RailGitRepo } from "@platform/lib/api";
@@ -192,14 +191,6 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
       })}
     </span>
   );
-}
-
-/** The folder a place's Git is about: a folder place's own, a file's parent;
- *  a canvas has none here. */
-export function placeGitDir(at: RailPlace): string | null {
-  if (at.kind === "folder") return at.dir.replace(/[/\\]+$/, "") || at.dir;
-  if (at.kind === "file") return dirname(at.file) || null;
-  return null;
 }
 
 /** THE HEAD'S GIT ICON'S dot and words (D1551; the place's git door until

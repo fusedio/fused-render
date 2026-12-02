@@ -58,6 +58,7 @@ import { EraseTaskModal } from "./EraseTaskModal";
 // THE SHARED TASK HEAD on the popup (design.md, "One task head, everywhere"),
 // behind its flag; off, the popup's head below is unchanged.
 import { TaskHead } from "./TaskHead";
+import { TaskGitMenu } from "./TaskGitMenu";
 import type { BreakoutControl } from "@apps/claude/ClaudeChat";
 import { Kebab } from "@apps/claude/ui/Kebab";
 import { AgentProvider } from "@apps/claude/ui/agent-context";
@@ -1185,6 +1186,9 @@ function TaskPeek({
             task={task}
             titleId={titleId}
             gitRef={setGitHost}
+            // No chat to portal its menu here: the task's PRs still have a
+            // door (review, PR #2616).
+            git={chatHere || resolving ? undefined : <TaskGitMenu task={task} dir={null} />}
             statusRef={setStatusHost}
             // The ring's Archive closes the popup, as the ⋮'s; an Unarchive
             // re-reads and stays.

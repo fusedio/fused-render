@@ -41,7 +41,7 @@ import { GitBranch, GitPullRequest } from "lucide-react";
 import type { Task } from "@platform/lib/api";
 import { navigateUrl, urlForFsPath, viewUrlForFsPath } from "@platform/lib/router";
 import { workspaceHost } from "@platform/lib/workspace-bridge";
-import { usePrStatuses } from "@platform/lib/prStatus";
+import { peekPrTitle, usePrStatuses } from "@platform/lib/prStatus";
 import { prKey, prRefsOf, prUrl, type PrRef } from "@platform/lib/task-prs";
 import { Popover, PopoverContent, PopoverTrigger } from "@platform/shadcn/ui/popover";
 import { useDirMode } from "@apps/explorer/lib/dir-mode";
@@ -143,6 +143,8 @@ function PrRows({ refs }: { refs: PrRef[] }) {
     <>
       {refs.map((r) => {
         const state = statuses[prKey(r)];
+        // Its title once GitHub has named it (the +N list's, TaskPrChip).
+        const title = peekPrTitle(prKey(r));
         const href = prUrl(r) ?? undefined;
         return (
           <a
@@ -151,12 +153,15 @@ function PrRows({ refs }: { refs: PrRef[] }) {
             href={href}
             target="_blank"
             rel="noopener noreferrer"
-            title={href}
-            aria-label={`Open pull request ${r.number} on GitHub` + (state ? ` (${state})` : "")}
+            title={title ? `${title}\n${href ?? ""}` : href}
+            aria-label={`Open pull request ${r.repo} #${r.number} on GitHub` + (state ? ` (${state})` : "")}
           >
             <GitPullRequest className="task-git-glyph" size={13} aria-hidden="true" />
             <span className="chat-worktree-name">#{r.number}</span>
-            <span className="chat-worktree-branch">{r.repo}</span>
+            <span className="chat-worktree-branch">
+              {r.repo}
+              {title ? ` · ${title}` : ""}
+            </span>
             {state ? <span className="task-pr-dot" data-status={state} title={state} /> : null}
           </a>
         );
@@ -243,7 +248,23 @@ export function TaskGitMenu({ task, dir, worktree, hint }: TaskGitMenuProps) {
   useDismissOnWindow(open, closeMenu);
   const prs = task ? prRefsOf(task).filter((r) => r.repo) : [];
   const shownHint = hint ?? null;
-  if (!taskGitShown({ repo, worktrees: !!wt.list, prs: prs.length, hint: !!shownHint })) return null;
+  if (!taskGitShown({ repo, worktrees: !!wt.list, prs: prs.length, hint: !!shownHint })) {
+    // THE SEAT IS HELD while the gate is still asking about a folder that may
+    // be a repository (review, PR #2616): the same box, unseen and inert, so
+    // row 1 does not shift when the answer lands. A "no" gives it back.
+    return dir && gate.pending ? (
+      <button
+        type="button"
+        className="task-head-btn task-git-btn"
+        style={{ visibility: "hidden" }}
+        disabled
+        tabIndex={-1}
+        aria-hidden="true"
+      >
+        {GIT_ICON}
+      </button>
+    ) : null;
+  }
   const door = placeGitFace(rail);
   const face = taskGitFace({ hint: shownHint, repoTitle: repo || wt.list ? door.title : "Git", repoDot: door.dot });
   const branch = taskGitBranch(wt.list, rail?.branch);
@@ -284,7 +305,9 @@ export function TaskGitMenu({ task, dir, worktree, hint }: TaskGitMenuProps) {
           prs={prs}
           gitDir={gitDir}
           onOpenGit={(at) => {
-            setOpen(false);
+            // Through `onOpenChange`, so a Remove confirmation is forgotten
+            // too when the door is refused and the chat stays.
+            wt.onOpenChange(false);
             openGitFor(at);
           }}
         />

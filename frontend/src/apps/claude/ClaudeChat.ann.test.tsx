@@ -2727,6 +2727,26 @@ test("the panel's chat draws its three seats on every page — DISABLED on a sys
   expect(params.get("annmode")).toBe("1");
 });
 
+test("a paused round with NO notes ended from the host's bar (✓ Done / trash write only annmode=0) drops the armed face at once", async () => {
+  // A round paused on a page with nothing to mark: `annmode=1`, the panel's
+  // chat (hosted), no frame — disarmed, its armed face kept on the seat.
+  const params = createMemoryParamsStore({ annmode: "1" });
+  let r!: Chat;
+  await act(async () => {
+    r = create(
+      <ClaudeChat {...baseProps} chatOnly params={params} annotateTarget={() => null} annotatePage={() => SYSTEM_PAGE} />,
+    );
+  });
+  mounted.push(r);
+  await settle();
+  await settle(HOST_PANE_POLL_MS + 50);
+  expect(String(toolSeats(r)!.comment!.props.className).split(" ")).toContain("on");
+  // The bar's paused ✓ Done and trash (`ann/mode` done / notesDiscard) write
+  // `annmode=0` and nothing else — no mode transition, no other render.
+  act(() => params.set({ annmode: "0" }));
+  expect(String(toolSeats(r)!.comment!.props.className).split(" ")).not.toContain("on");
+});
+
 test("the host's bar: a paused round or a live walkthrough on a page with nothing to mark — never over a markable page", () => {
   const base = { recLive: false, paused: false, markable: false, page: SYSTEM_PAGE, waitedOut: false };
   expect(hostBarMode({ ...base, paused: true })).toBe("comment");

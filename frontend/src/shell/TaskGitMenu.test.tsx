@@ -170,10 +170,26 @@ describe("TaskGitMenuBody — the menu's rows, top to bottom", () => {
     const prs = byCls(r, "task-git-pr");
     expect(prs.map((n) => n.props.href)).toEqual(["https://github.com/a/b/pull/12", "https://github.com/a/b/pull/9"]);
     expect(prs.every((n) => n.props.target === "_blank")).toBe(true);
-    expect(prs[0]!.props["aria-label"]).toBe("Open pull request 12 on GitHub");
+    expect(prs[0]!.props["aria-label"]).toBe("Open pull request a/b #12 on GitHub");
     expect(byCls(r, "task-git-cap")).toHaveLength(1);
     // No repository: no Open Git.
     expect(byCls(r, "task-git-open")).toHaveLength(0);
+  });
+
+  test("a PR GitHub has named shows its title, as the +N list does", async () => {
+    const { requestPrStatuses, resetPrStatusForTests } = await import("@platform/lib/prStatus");
+    resetPrStatusForTests();
+    (globalThis as { fetch: unknown }).fetch = async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ "content-type": "application/json" }),
+      json: async () => ({ "a/b#12": "open", _titles: { "a/b#12": "Fix the strip" } }),
+      text: async () => JSON.stringify({ "a/b#12": "open", _titles: { "a/b#12": "Fix the strip" } }),
+    });
+    await requestPrStatuses(["a/b#12"]);
+    const r = body({ prs: [{ repo: "a/b", number: 12 }] });
+    expect(words(byCls(r, "task-git-pr")[0]!)).toContain("a/b · Fix the strip");
+    resetPrStatusForTests();
   });
 
   test("a live worktree hint: the menu's FIRST row, with its caption", () => {
@@ -237,6 +253,26 @@ describe("TaskGitMenu — the icon", () => {
     const r = await mount({ task: task(), dir: "/g/plain" });
     expect(r.toJSON()).toBeNull();
     expect(railUrls).toEqual([]);
+  });
+
+  test("while the gate is still asking: the icon's seat is held, unseen and inert; a 'no' gives it back", async () => {
+    const held: Array<() => void> = [];
+    const settled = globalThis.fetch;
+    (globalThis as { fetch: unknown }).fetch = (url: string) =>
+      new Promise((done) => {
+        held.push(() => done((settled as (u: string) => Promise<unknown>)(url)));
+      });
+    const r = await mount({ task: task(), dir: "/g/asking" });
+    const seat = r.root.findByType("button");
+    expect(seat.props.style).toEqual({ visibility: "hidden" });
+    expect(seat.props.disabled).toBe(true);
+    expect(seat.props["aria-hidden"]).toBe("true");
+    // The gate's "no" — every read it asked for, answered.
+    for (let i = 0; i < 4 && held.length; i++) {
+      await act(async () => held.splice(0).forEach((go) => go()));
+      await settle();
+    }
+    expect(r.toJSON()).toBeNull();
   });
 
   test("in a repository: the git glyph, named by the door's sentence and wearing its push dot (one-commit read)", async () => {

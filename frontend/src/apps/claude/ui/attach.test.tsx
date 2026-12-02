@@ -165,6 +165,24 @@ test("with a page, the pane seat is ONE PER PAGE and the picture is stamped (WS-
   expect(spy.revoked.length).toBe(1);
 });
 
+test("a tab switched DURING the capture: the picture is refused, never named for the old page (review, PR #2616)", async () => {
+  let now = { key: "p1", label: "Alpha", name: "screenshot of the page “Alpha” (`/a`)" };
+  const { api, spy } = fakeApi({
+    attachPane: async () => {
+      // The switch lands while the shutter is open.
+      now = { key: "p2", label: "Beta", name: "screenshot of the page “Beta” (`/b`)" };
+      return att({ kind: "pane", seat: "pane", thumb: "blob:pane" });
+    },
+  });
+  const tray = mountTray(api, null, () => now);
+  await act(async () => {
+    await tray.get().capture();
+  });
+  expect(tray.get().items.filter((s) => s.kind === "pane")).toHaveLength(0);
+  expect(spy.revoked).toHaveLength(1);
+  expect(tray.get().refusal).toContain("the page changed");
+});
+
 test("a REFUSED recapture keeps the picture already in the seat (Bugbot #1064)", async () => {
   // The seat is unique, so the second click replaces the first — but a capture
   // that timed out or failed to encode is still an attachment, with `view: null`

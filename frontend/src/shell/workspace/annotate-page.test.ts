@@ -5,6 +5,7 @@ import {
   annotatePageKey,
   annotatePageOf,
   annotatePlaceKey,
+  FRAME_HIDDEN_STYLE,
   findTabByPageKey,
   findTabByPlace,
   markedFrameIn,
@@ -112,17 +113,18 @@ describe("annotatePageOf — the page, described", () => {
   });
 });
 
-function frame(over: { display?: string; connected?: boolean; doc?: unknown } = {}) {
+function frame(over: { hidden?: boolean; connected?: boolean; doc?: unknown } = {}) {
   return {
     isConnected: over.connected ?? true,
-    style: { display: over.display ?? "" },
+    // The host's own hidden style (TM-5) — a hidden tab KEEPS its layout.
+    style: over.hidden ? { ...FRAME_HIDDEN_STYLE } : { visibility: "" },
     contentDocument: (over.doc ?? null) as Document | null,
   };
 }
 
 describe("only the SHOWN tab's frame is ever an answer", () => {
-  test("a hidden tab (display:none) or a detached one is none", () => {
-    expect(shownTabFrame(frame({ display: "none" }))).toBeNull();
+  test("a hidden tab (the host's FRAME_HIDDEN_STYLE) or a detached one is none", () => {
+    expect(shownTabFrame(frame({ hidden: true }))).toBeNull();
     expect(shownTabFrame(frame({ connected: false }))).toBeNull();
     expect(shownTabFrame(undefined)).toBeNull();
     const f = frame();
@@ -140,9 +142,16 @@ describe("only the SHOWN tab's frame is ever an answer", () => {
     };
     expect(markedFrameIn(frame({ doc }))).toBe(marked as unknown as HTMLIFrameElement);
     expect(asked).toBe("iframe[data-fused-annotate-target]");
-    // Hidden: not even asked.
+    // Hidden: not even asked — though a hidden tab keeps its layout, so the
+    // marked frame inside it still has a box of its own.
     asked = "";
-    expect(markedFrameIn(frame({ doc, display: "none" }))).toBeNull();
+    const laidOut = {
+      querySelector: (sel: string) => {
+        asked = sel;
+        return { tagName: "IFRAME", getClientRects: () => ({ length: 1 }), getBoundingClientRect: () => ({ width: 300, height: 300 }) };
+      },
+    };
+    expect(markedFrameIn(frame({ doc: laidOut, hidden: true }))).toBeNull();
     expect(asked).toBe("");
   });
 
@@ -151,7 +160,7 @@ describe("only the SHOWN tab's frame is ever an answer", () => {
     expect(markedFrameIn(frame({ doc: null }))).toBeNull();
     const throwing = {
       isConnected: true,
-      style: { display: "" },
+      style: { visibility: "" },
       get contentDocument(): never {
         throw new Error("cross-origin");
       },

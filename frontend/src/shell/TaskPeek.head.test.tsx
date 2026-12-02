@@ -39,9 +39,14 @@ beforeEach(() => {
     g[name] = stub;
   }
   // Every read the panel and the ⋮ make (the chat's template, the listing)
-  // answers empty: this suite is about the head, not what is behind it.
-  (globalThis as { fetch: unknown }).fetch = async () =>
-    ({ ok: true, status: 200, json: async () => ({ tasks: [] }) }) as unknown as Response;
+  // answers empty: this suite is about the head, not what is behind it. The
+  // tasks feed (`/api/tasks/pulse`, `/changes`), which the head's PR-only git
+  // menu subscribes to, never answers: answered with this stub's `{ tasks }`
+  // shape it re-asks in a tight loop and the suite never ends.
+  (globalThis as { fetch: unknown }).fetch = async (url: string) =>
+    /\/api\/tasks\/(changes|pulse)/.test(String(url))
+      ? new Promise(() => {})
+      : ({ ok: true, status: 200, json: async () => ({ tasks: [] }) }) as unknown as Response;
   store.resetPeekStoreForTests();
 });
 const mounted: ReactTestRenderer[] = [];

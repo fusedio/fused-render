@@ -866,6 +866,33 @@ test("a chat's page notes stay with it: the next chat on this mount has none, an
   expect(params.get("annotations")).toContain("make this blue");
 });
 
+test("a chat left in place on one mount and reopened on a NEW mount (a host door) has its page notes there (review, PR #2616)", async () => {
+  const A = { key: "/explorer/view/w/q/sine.html", label: "sine.html", path: "/w/q/sine.html", kind: "file" as const };
+  const note = { id: "n9", content: "move the legend", createdAt: 1, page: A.key, pageLabel: A.label };
+  const first = createMemoryParamsStore({ session_id: "s-left", annotations: JSON.stringify([note]) });
+  await mountChat({ params: first, initialSessionId: "s-left", annotateTarget: hostFrameStub(), annotatePage: () => A });
+  await settle(20);
+  // Left IN PLACE for chat B: the mount stows A's notes.
+  await act(async () => {
+    first.set({ session_id: "s-other" });
+  });
+  await settle(20);
+  expect(first.get("annotations")).toBeUndefined();
+  // A host door back to A: no seat holds A any more, so the panel mounts anew.
+  const again = createMemoryParamsStore({ session_id: "s-left" });
+  const reports: Array<Record<string, number>> = [];
+  await mountChat({
+    params: again,
+    initialSessionId: "s-left",
+    annotateTarget: hostFrameStub(),
+    annotatePage: () => A,
+    onPageNotes: (c: Record<string, number>) => reports.push(c),
+  });
+  await settle(20);
+  expect(again.get("annotations")).toContain("move the legend");
+  expect(reports[reports.length - 1]).toEqual({ [A.key]: 1 });
+});
+
 /** The rendered TEXT of every element with exactly this class — flattened off
  *  the JSON tree rather than read out of `props.children`, so a sentence React
  *  splits into several nodes still comes back as one string (P3R1-8). */

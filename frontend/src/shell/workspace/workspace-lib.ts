@@ -1029,15 +1029,21 @@ const ANN_TARGET_SELECTOR = "iframe[data-fused-annotate-target]";
 
 interface TabFrameLike {
   isConnected: boolean;
-  style: { display: string };
+  style: { visibility: string };
   contentDocument: Document | null;
 }
 
-/** The tab's frame while it is the one ON SCREEN — connected and not the
- *  `display: none` every hidden tab is kept as — else null. A hidden tab's page
- *  is never what the panel's chat marks or photographs (WS-55). */
+/** How the host hides every tab but the shown one (TM-5, WorkspaceHost): it
+ *  KEEPS ITS LAYOUT, so nothing inside it has a zero box to give it away. */
+export const FRAME_HIDDEN_STYLE = { visibility: "hidden", contentVisibility: "hidden", pointerEvents: "none" } as const;
+/** The one rule for "this tab frame is not hidden" (`FRAME_HIDDEN_STYLE`). */
+export const frameShown = (frame: { style: { visibility: string } }) => frame.style.visibility !== "hidden";
+
+/** The tab's frame while it is the one ON SCREEN — connected and not hidden
+ *  (`frameShown`) — else null. A hidden tab's page is never what the panel's
+ *  chat marks or photographs (WS-55). */
 export function shownTabFrame<F extends TabFrameLike>(frame: F | null | undefined): F | null {
-  if (!frame || !frame.isConnected || frame.style.display === "none") return null;
+  if (!frame || !frame.isConnected || !frameShown(frame)) return null;
   return frame;
 }
 
@@ -1066,7 +1072,8 @@ function isDisplayed(el: BoxLike): boolean {
 }
 
 /** The content frame the shown tab's page marked for notes, or null: no tab,
- *  a hidden one, a document not readable (mid-navigation), nothing marked.
+ *  a hidden one (its frames keep their boxes, so only `frameShown` on the
+ *  tab's own frame can tell), a document not readable (mid-navigation), nothing marked.
  *  NEVER A FRAME THAT IS NOT ON SCREEN (review, PR #2616): a page that keeps a
  *  marked frame mounted behind another of its sections (the app page's
  *  Overview under Tasks or Files) would aim the chat's pins and camera at

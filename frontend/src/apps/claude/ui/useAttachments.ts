@@ -305,6 +305,21 @@ export function useAttachments(opts: UseAttachmentsOptions): Attachments {
         api.revoke(shot);
         return;
       }
+      // THE TAB SWITCHED WHILE THE PICTURE WAS TAKEN (review, PR #2616): its
+      // pixels may be the new page's, and it would be named for the old one.
+      // Never attached; the reader is told, and the next press retakes it.
+      if (pg && pageRef.current?.()?.key !== pg.key) {
+        api.revoke(shot);
+        if (hostShot) {
+          commit((prev) =>
+            prev
+              .filter((s) => s.id !== PENDING_PANE_ID)
+              .map((s) => (s.kind === "pane" && s.pending ? { ...s, pending: false } : s)),
+          );
+        }
+        showRefusal("Couldn't take the screenshot — the page changed while it was taken.");
+        return;
+      }
       commit((prev) => {
         // ONE SEAT PER PAGE where the pictures are of pages (WS-55): a second
         // click on the same page retakes it, a click on another page adds one.

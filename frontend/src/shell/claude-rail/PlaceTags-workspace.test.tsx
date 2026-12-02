@@ -22,7 +22,7 @@ afterAll(() => {
   mock.module("@platform/lib/workspace-bridge", () => real);
 });
 
-const { PlaceTags, bareHref, placeGitDir, placeGitFace, withoutSession } = await import("./PlaceTags");
+const { PlaceTags, bareHref, placeGitFace, withoutSession } = await import("./PlaceTags");
 type Props = Parameters<typeof PlaceTags>[0];
 
 const canvas: RailPlace = { kind: "canvas", env: "prod", name: "HLS_Data", dir: "/c/HLS_Data" };
@@ -98,10 +98,10 @@ test("a modified press is left to the browser", () => {
   expect(out.prevented).toBe(false);
 });
 
-// THE PLACE'S GIT FACTS (D1551): the folder a place's Git is about, and the
-// dot and words the head's git icon wears (shell/TaskGitMenu since
-// 2026-12-02 — its own tests carry the icon and the menu).
-describe("placeGitDir / placeGitFace", () => {
+// THE PLACE'S GIT FACTS (D1551): the dot and words the head's git icon
+// wears (shell/TaskGitMenu since 2026-12-02 — its own tests carry the icon
+// and the menu).
+describe("placeGitFace", () => {
   const repo = (over: Partial<RailGitRepo> = {}): RailGitRepo => ({
     root: "/g/repo",
     branch: "main",
@@ -112,12 +112,6 @@ describe("placeGitDir / placeGitFace", () => {
     upstream: { ahead: 0, behind: 0 },
     commits: [],
     ...over,
-  });
-
-  test("the folder it is about: a folder's own, a file's parent, none for a canvas", () => {
-    expect(placeGitDir({ kind: "folder", dir: "/a/app/" })).toBe("/a/app");
-    expect(placeGitDir({ kind: "file", file: "/a/app/x.py" })).toBe("/a/app");
-    expect(placeGitDir(canvas)).toBeNull();
   });
 
   test("no repository read yet: \"Open Git\" and no dot", () => {

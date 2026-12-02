@@ -159,8 +159,9 @@ export function ChatView({
         // posture's switch, and a mount keeps its posture for life, so a
         // chat KEPT HIDDEN behind another (panel-chats) keeps the props and
         // is simply told there is no page: it marks nothing, draws no tools,
-        // its notes count on no tab, and its round resumes when it is shown
-        // again.
+        // its notes count on no tab, and a comment round resumes when it is
+        // shown again (a live walkthrough is stopped and kept, ClaudeChat
+        // `forceOff`).
         {...(annotateTarget && annotatePage
           ? {
               annotateTarget: shownTarget,

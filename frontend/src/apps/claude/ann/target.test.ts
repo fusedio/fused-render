@@ -659,9 +659,14 @@ describe("shared: instances hand one frame over without unmounting", () => {
     a.t.poll();
     // Nobody listens to the frame now; its document is simply there.
     expect(w.docs.names()).toEqual([]);
+    // …and it is a NEW document: the frame navigated while A was hidden.
+    const fresh = registry();
+    const next = { ...(w.doc as unknown as Record<string, unknown>), addEventListener: fresh.add, removeEventListener: fresh.remove };
+    (w.frame as unknown as { contentDocument: unknown }).contentDocument = next;
     w.show("A");
     a.t.poll();
-    expect(w.docs.names()).toEqual(SEVEN);
+    expect(fresh.names()).toEqual(SEVEN);
+    expect(w.docs.names()).toEqual([]);
   });
 
   test("a layer host removed UNDER us repaints at once; one we removed ourselves does not", () => {

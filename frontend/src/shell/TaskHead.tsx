@@ -728,8 +728,9 @@ export function TaskHead({
   // A RAIL WINDOW'S ACTS AND FACTS TAKE A ROW EACH (Akshil, 2026-11-22: "move
   // the message count and time to the 2nd row and always show fav and open
   // button on right on 1st row … msg count and time will be shown in right
-  // side of 2nd row"). Row 1 ends in star · Open · ⋮, standing at rest too;
-  // row 2 ends in count · time after the title. Nothing trades any more, so
+  // side of 2nd row"). Row 1 ends in Open · ⋮, standing at rest too (the
+  // star moved onto row 2's time, below); row 2 ends in count · time after
+  // the title. Nothing trades any more, so
   // nothing slides — with one act or none as well. Every two-line head: the
   // rail's windows, and the side panel and the Tasks page panel that wear
   // the same two lines (Akshil, 2026-11-22: "these look good").

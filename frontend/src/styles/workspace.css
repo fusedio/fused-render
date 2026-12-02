@@ -391,24 +391,33 @@
   object-fit: contain;
 }
 
-/* The count of unsent annotation notes, after the tab's name: quiet (the
-   tint the close button's hover uses), in flow so it never covers the name or
-   the icon. A tab is at least 120px wide, so a short name's tab does not
-   change width when it appears. */
+/* The count of unsent annotation notes: a badge on the icon's top-right
+   corner, OUT OF FLOW so a tab that fits its name never changes width when it
+   appears (#2629), and never under the × (which floats over the label's END).
+   Its right edge stops short of the label, so it covers no letter. The icon
+   sits at the same x in a pinned (icon-only) tab, so one rule serves both. A
+   ring of the tab's own fill keeps it off the glyph beneath. */
 .ws-tab-notes {
-  flex: 0 0 auto;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 4px;
+  position: absolute;
+  top: calc(50% - 12px);
+  left: 28px;
+  transform: translateX(-100%);
+  min-width: 12px;
+  height: 12px;
+  padding: 0 3px;
   box-sizing: border-box;
-  border-radius: 8px;
-  background: rgba(var(--tint), 0.14);
-  color: var(--fg);
-  font-size: 10px;
+  border-radius: 6px;
+  background: var(--fg-muted);
+  color: var(--bg);
+  box-shadow: 0 0 0 1.5px var(--bg-alt);
+  font-size: 9px;
   font-weight: 600;
-  line-height: 15px;
+  line-height: 12px;
   text-align: center;
   pointer-events: none;
+}
+.ws-tab.is-active .ws-tab-notes {
+  box-shadow: 0 0 0 1.5px var(--bg);
 }
 
 .ws-tab-label {

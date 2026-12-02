@@ -79,6 +79,7 @@ import {
   recClockText,
   RecControls,
   transcribe,
+  ANN_MODE_PARAM,
   useAnnotations,
   walkthroughOwns,
   warmTranscriber,
@@ -688,6 +689,11 @@ export function inFlightSizeForTests(): number {
  * over so a test can make one and then assert on what THIS file did with it.
  */
 let annForTests: AnnotationsApi | null = null;
+
+/** THE PAGE'S KEEP of the panel chats' unsent page notes (`ann/chat-notes`,
+ *  D1568): one for every mount, so a chat left in place on one mount and
+ *  reopened by a host door on a new one finds its notes (review, PR #2616). */
+const pageChatNotes = createChatNotesKeep();
 
 export function annotationsForTests(): AnnotationsApi | null {
   return annForTests;
@@ -3740,14 +3746,21 @@ function ChatBody(props: ChatBodyProps) {
       pictures,
     };
   }, [pane.noun]);
-  /** Each chat's unsent page notes while another is on this mount (`leaveNotes`). */
-  const [chatNotes] = useState(createChatNotesKeep);
-  /** The key the chat on screen's page notes are kept under (`ann/chat-notes`). */
+  /** Each chat's unsent page notes while it is not on screen (`leaveNotes`):
+   *  the PAGE's keep, not this mount's (`pageChatNotes`). */
+  const chatNotes = pageChatNotes;
+  /** The key a chat's page notes are kept under (`ann/chat-notes`); a Claude
+   *  home's is its folder's. */
+  const notesKey = useCallback((sid: string, queued = "") => {
+    const k = chatNotesKey(sid, queued);
+    return k === "home" ? file + "\u0000home" : k;
+  }, [file]);
+  /** …the chat on screen's. */
   const notesChat = useCallback(() => {
     const cur = sharedRef.current;
     const sid = cur.params.get("session_id") || cur.controller.getState().sessionId || "";
-    return chatNotesKey(sid, params.get(QUEUED_PARAM) || "");
-  }, [params]);
+    return notesKey(sid, params.get(QUEUED_PARAM) || "");
+  }, [params, notesKey]);
   /** The chat a send takes its notes from: the pane epoch (a leave moves it)
    *  and the key its notes are kept under once it is left. */
   const notesOwner = useCallback((): NotesOwner => ({ epoch: paneEpoch.current, chat: notesChat() }), [notesChat]);
@@ -5165,11 +5178,21 @@ function ChatBody(props: ChatBodyProps) {
     (sessionId: string) => {
       const a = annRef.current;
       if (!foreign || !a) return;
-      chatNotes.enter(chatNotesKey(sessionId), params);
+      chatNotes.enter(notesKey(sessionId), params);
       a.reload();
     },
-    [foreign, chatNotes, params],
+    [foreign, chatNotes, params, notesKey],
   );
+  // A CHAT LEFT IN PLACE ON ANOTHER MOUNT, REOPENED HERE (review, PR #2616):
+  // A's mount moved on to B, so a host door back to A mounts A anew — its
+  // notes are in the page's keep, and come back as they would in place.
+  useEffect(() => {
+    const a = annRef.current;
+    const key = notesChat();
+    if (!foreign || !a || !chatNotes.held().includes(key)) return;
+    chatNotes.enter(key, params);
+    a.reload();
+  }, [foreign, chatNotes, notesChat, params]);
   /**
    * THE TWO HOPS THAT REPLACE WHAT IS ON SCREEN WITHOUT PUSHING A URL.
    *
@@ -6381,8 +6404,13 @@ function ChatBody(props: ChatBodyProps) {
     const r = recorder.snapshot().state;
     return a.machine.armed() || r === "starting" || r === "recording" || a.store.modeParam() === "1";
   }, [recorder]);
-  const roundPaused = foreign && !ann.armed && ann.store.modeParam() === "1" && !walkthroughOwns(ann.mode);
-  const roundOn = foreign && (ann.armed || recLive || ann.store.modeParam() === "1");
+  // SUBSCRIBED (review, PR #2616): a paused round's ✓ Done and trash write
+  // only `annmode=0` — no mode transition to repaint on — so a one-off read
+  // here kept the bar, the armed face and the leave guard up until some
+  // unrelated render.
+  const annModeParam = useChatParam(params, ANN_MODE_PARAM);
+  const roundPaused = foreign && !ann.armed && annModeParam === "1" && !walkthroughOwns(ann.mode);
+  const roundOn = foreign && (ann.armed || recLive || annModeParam === "1");
   const commentSeat = useRef(ann.onCommentSeat);
   commentSeat.current = ann.onCommentSeat;
   const annDone = useRef(ann.done);
@@ -6455,24 +6483,6 @@ function ChatBody(props: ChatBodyProps) {
     page: toolsPage,
     waitedOut: foreignSeen.waitedOut,
   });
-  const hostBar =
-    foreign && !props.seatHidden && props.pageBarHost && hostMode
-      ? createPortal(
-          <div className="c-tokens c-hostbar">
-            <AnnBar
-              handlers={annBarHandlers}
-              paint={{
-                mode: hostMode,
-                clock: annBarPaint.clock,
-                picker: null,
-                destination: destTitle.current,
-                warning: PAGE_CANT_MARK + ".",
-              }}
-            />
-          </div>,
-          props.pageBarHost,
-        )
-      : null;
   const hasUnsentNotes = ann.annotations.some((n) => !n.sent);
 
   // LEAVING THIS CHAT ASKS, while it holds a round or unsent notes (SPEC §56
@@ -7007,6 +7017,26 @@ function ChatBody(props: ChatBodyProps) {
   // "New chat" until the chat has a session; then its task's title; nothing
   // (no destination shown) for a session whose title is not read yet.
   destTitle.current = state.sessionId ? head.task?.title || null : "New chat";
+  // Built AFTER `destTitle` is set for this render (review, PR #2616): read
+  // above it, the bar's "→ <chat>" named the chat before a swap.
+  const hostBar =
+    foreign && !props.seatHidden && props.pageBarHost && hostMode
+      ? createPortal(
+          <div className="c-tokens c-hostbar">
+            <AnnBar
+              handlers={annBarHandlers}
+              paint={{
+                mode: hostMode,
+                clock: annBarPaint.clock,
+                picker: null,
+                destination: destTitle.current,
+                warning: PAGE_CANT_MARK + ".",
+              }}
+            />
+          </div>,
+          props.pageBarHost,
+        )
+      : null;
   // The header's last seat: the task's PR chip when the host asked for it (the
   // chip draws nothing for a task that names no pull request), then the
   // host's own node.

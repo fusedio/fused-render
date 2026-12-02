@@ -1282,6 +1282,9 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
       // no spot opens one, so its words stay editable (SPEC §56 WS-55).
       const pg = pageState();
       const here = noteOnPage(note, pg.current, pg.paged);
+      // The frame the host marks NOW (the send's rule): the target's last
+      // sync can be a poll behind a tab switch.
+      if (here && pageOpt.current) t?.sync();
       const doc = here ? (t?.doc() ?? null) : null;
       const spot = t && here ? pinSpotOf(note, doc, t.xo(), (c, d) => store.resolve(c, d)) : null;
       const el = !spot && doc ? store.resolve(note, doc) : null;

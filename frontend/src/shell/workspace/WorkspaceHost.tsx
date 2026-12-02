@@ -122,6 +122,8 @@ import {
   type SeatNotes,
   markedFrameIn,
   shownTabFrame,
+  FRAME_HIDDEN_STYLE,
+  frameShown,
   rightSession,
   sameRight,
   pageIsKept,
@@ -263,8 +265,8 @@ const pathOfUrl = (url: string) => url.split(/[?#]/, 1)[0];
 // Showing it again changes nothing in it but that it is drawn.
 // `pointer-events: none` as well (Bugbot, #2629): a later-mounted frame
 // stacks above the shown one, and no press may land in it.
-const FRAME_HIDDEN_STYLE = { visibility: "hidden", contentVisibility: "hidden", pointerEvents: "none" } as const;
-const frameShown = (frame: HTMLIFrameElement) => frame.style.visibility !== "hidden";
+// `FRAME_HIDDEN_STYLE` / `frameShown` live in workspace-lib: the panel chat's
+// "which frame is on screen" (`shownTabFrame`) reads the same rule.
 
 function stateIds(state: HistoryWsState | null, count: number): string[] | null {
   const ids = state?.wsIds;
