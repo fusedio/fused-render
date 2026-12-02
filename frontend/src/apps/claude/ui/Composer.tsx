@@ -473,10 +473,6 @@ export interface ComposerCardProps {
   columnRef?: React.RefObject<HTMLElement | null>;
   /** Chips above the box: attachments (PR2), annotations (PR3). */
   chips?: ReactNode;
-  /** THE PAGE CHIP ROW (SPEC §56 WS-51): the workspace panel chat's row naming
-   *  the page its Screenshot / Comment / Annotate seats act on — the first
-   *  row INSIDE the card, above the box. Absent everywhere else. */
-  pageRow?: ReactNode;
   /**
    * THE TRAY ITSELF, for the scheduler handoff's other half. `chips` is what it
    * LOOKS like and `hasAttachments` is whether there is one; Schedule needs the
@@ -685,7 +681,6 @@ export function ComposerCard({
   sendBusy,
   columnRef,
   chips,
-  pageRow,
   attachments,
   onRestoreAttachments,
   onDiscardAttachments,
@@ -746,9 +741,7 @@ export function ComposerCard({
   // gives a pressed button is not the reader reaching for the card. Focus on
   // anything else in the form is.
   const onFormFocus = useCallback((ev: React.FocusEvent<HTMLFormElement>) => {
-    // …nor does a seat of the page chip row (`pageRow`): its seats act on the
-    // page, not on the draft.
-    if ((ev.target as Element | null)?.closest?.(".c-send, .c-taskschip, .c-tasks-pop, .c-pagerow")) return;
+    if ((ev.target as Element | null)?.closest?.(".c-send, .c-taskschip, .c-tasks-pop")) return;
     setWithin(true);
   }, []);
   /**
@@ -2704,7 +2697,6 @@ export function ComposerCard({
           submit();
         }}
       >
-        {pageRow}
         {/* WHAT THE NEXT TURN RUNS WITH, READABLE WHILE THE CARD IS FOLDED
             (Akshil, 2026-10-01): the pills live in the shelf, and the shelf is
             gone while idle, so a folded card said nothing about model or

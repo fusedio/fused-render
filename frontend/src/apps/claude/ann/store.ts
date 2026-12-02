@@ -262,6 +262,9 @@ export function createAnnStore(opts: AnnStoreOptions): AnnStore {
           if (p.label) saved.pageLabel = p.label;
           if (p.path) saved.pagePath = p.path;
           if (p.url) saved.pageUrl = p.url;
+          saved.pageKind = p.kind;
+          if (p.mode) saved.pageMode = p.mode;
+          if (p.node) saved.pageNode = p.node;
         }
       }
       replace(list.concat([saved]));

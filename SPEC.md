@@ -14118,45 +14118,99 @@ nothing here exists and nothing changes.
   host, when the Bots tab is shown, else a host whose strip holds a Bots
   tab: the host takes it from boot on (before its layout has mounted) and
   opens the Bots tab on that bot, never rewriting its own address.
-- **WS-51 The panel's chat marks the page on the left** (D1556). Tabs mode
-  only; off the flag, and on every other surface (a page's own Claude pane,
-  rail cards, pinned windows, popovers, the Tasks peek, bots), nothing here
-  applies — rail cards and pinned windows keep no page tools. The panel's
-  chat — a task's chat or the folder's Claude home — gets Screenshot,
-  Comment and Annotate back, and they act on the page the ACTIVE tab shows,
-  whatever the chat's own file is: any chat may mark any page. *The page
-  chip.* The three seats are not in the chat's head: a row inside the
-  composer card, above the box, names the page (a page glyph and the tab's
-  label, the full path on hover) and carries the seats, named for it
-  ("Screenshot dashboard.html", "Comment on dashboard.html"). A file shown
-  in a preview, an app page and a canvas have all three; a page with
-  nothing to mark (a folder listing, a Git view, Home, Tasks, Bots, a new
-  tab) has the label and the camera only, which photographs the tab; with
-  no tab to photograph the row is not drawn. The label gives way first; at
-  narrow widths the seats keep their glyphs and lose their words. The
-  seats keep their states (the armed fill, inert while a walkthrough
-  records, disabled while a scheduled message holds the chat).
-  *Following the eye.* Switching tabs moves the target: an armed round stays
-  armed on the next markable page, and its pins are that page's notes; a
-  tab with nothing to mark ends the mode and the notes stay as chips. A
-  hidden tab's page is never marked or photographed. A canvas is
+- **WS-51 The panel's chat marks the page on the left** (D1556, D1559).
+  Tabs mode only; off the flag, and on every other surface (a page's own
+  Claude pane, rail cards, pinned windows, popovers, the Tasks peek, bots),
+  nothing here applies — rail cards and pinned windows keep no page tools.
+  The panel's chat — a task's chat or the folder's Claude home — gets
+  Screenshot, Comment and Annotate back, and they act on the page the ACTIVE
+  tab shows, whatever the chat's own file is: any chat may mark any page.
+  *The page tools.* They are not in the chat at all — not in its head, not
+  in its composer: they sit at the right end of the tab strip's row (after
+  the tabs, the + and the › arrow), the top-right corner of the left pane,
+  drawn only while the panel shows a chat (a task's chat or the Claude home)
+  and the active tab's page has something to mark (a file in any of its
+  views, an app page, a canvas). The camera is a button of its own; Comment
+  is one joined control in two halves: the left half (a comment glyph and
+  the word) starts commenting, and while a round is armed reads
+  "Commenting", wears the accent's tint and is the round's ✓ Done; the
+  chevron opens a small menu with "Comment" and "Annotate by voice" (the
+  spoken walkthrough; absent where the machine cannot record). While a
+  walkthrough records or settles, the joined control is the walkthrough's
+  face: the stop with its live clock, then "Stopping…", "Transcribing…".
+  Their names say the page ("Screenshot dashboard.html", "Comment on
+  dashboard.html", "Annotate dashboard.html by voice"). They keep their
+  states: the camera busy while it shoots and saves, the camera and the
+  voice item inert while a comment round is armed, everything disabled while
+  a scheduled message holds the chat. Words show while the strip has room;
+  while the tabs overflow (the ‹ › arrows are up) the tools keep their
+  glyphs only. Their place is reserved at the row's end — the tabs' scroll
+  area takes what is left — so they are never pushed out, never cover a tab
+  or the +, and the strip only leaves its folded state once the tabs would
+  fit beside the tools' words too.
+  *No tools on pages Claude cannot change.* Home, Settings and Preferences,
+  Tasks, Bots, AI Models, Community, a new tab, a folder listing and a Git
+  view — the app's own pages — have no camera, no comment and no voice: the
+  camera photographs only a page's marked content frame. While a round is on
+  or paused and such a page is on screen, the tools' place holds a quiet
+  warning instead, "Can't comment on this page" (titled "Commenting is
+  paused — it continues on a tab that can be commented on"), with a
+  recording walkthrough's face beside it so its stop is never out of reach;
+  with no round, nothing.
+  *Following the eye.* Switching tabs moves the target: an armed round
+  stays armed on the next page with something to mark, and its pins are
+  that page's notes. A page with nothing to mark PAUSES the round, it does
+  not end it: a comment round is disarmed there and comes back armed, with
+  its pins, on the next page that has something to mark; a walkthrough keeps
+  recording (clicks are not noted there — there is nothing to click on) and
+  only the bar's ■, the tools' stop, Esc or the switch question's Done end
+  it. A hidden tab's page is never marked or photographed. A canvas is
   cross-origin, so its notes are spots only, never elements.
+  *Switching in the middle of a round asks* (owner). The first time the
+  page on screen becomes another page — a tab switch, a new tab, the tab
+  navigating — while a comment round is armed or paused or a walkthrough
+  records, a window-level question comes up (the scrim covers the tabs too;
+  Escape and a press on the scrim keep going, so nothing is ever sent by
+  accident). On a page with something to mark: "Commenting is still on" —
+  "You switched to <tab>. Comment on this tab too, or finish and send your
+  notes?" — "Done — send notes" and, the default, "Comment on this tab
+  too". On a page with nothing to mark: "You switched to <tab>, which can't
+  be commented on. Keep commenting on your other tabs, or finish and send
+  your notes?" — "Done — send notes" and "Keep commenting". A walkthrough's
+  question says "Voice annotation is still on" and "Annotate this tab too" /
+  "Keep annotating". With no note made yet, Done reads "Stop commenting" and
+  only ends the mode. Done finishes the round exactly as the bar's ✓ Done
+  does (the open note card is saved, the notes go through the composer, the
+  mode ends) — on a page with nothing to mark too, where the round is also
+  forgotten so it does not re-arm on the next page — and a walkthrough as the
+  bar's ■ does (stop, keep, transcribe, send). A refused send keeps the round
+  and says why, as ✓ Done does. Keep going: the round becomes multi-tab and
+  later switches ask nothing. Asked once per round; a new round asks again,
+  and after a reload the first switch is unasked.
   *Notes remember their page.* Each note keeps the page it was made on
-  (identity: the page's path plus its `_mode` and `_snapshot`). Pins are
-  drawn only for the notes of the page on screen; a note of another page
-  keeps its chip, which leads with that page's label, and its letter is
-  still its place in the whole list. A note written before this (no page)
-  belongs to whatever page is on screen.
+  (identity: the page's path plus its `_mode` and `_snapshot`), and with it
+  which of a file's views was on screen (Code, Preview…) and, on a canvas,
+  the node its workbench held selected. Pins are drawn only for the notes of
+  the page on screen; a note of another page keeps its chip, which leads
+  with that page's label, and its letter is still its place in the whole
+  list. A note written before this (no page) belongs to whatever page is on
+  screen.
   *Sending.* The notes of the page on screen get the badged overview and
   crops as before. Notes of other pages go too; how they are shown is
-  WS-52. The
-  `<annotations>` block names the page — by its path, else its label — in
-  its opening sentence when all notes are on one page, and as a heading
-  before each run of notes when there are several; it says the page may be
-  outside the chat's folder and never calls it "the left preview of this
-  file". A block whose notes carry no page reads exactly as before. The
-  chat never treats the page as its own pane: no app-state block, no
-  console watch, and `has_pane` is what it would be with no page at all.
+  WS-52. The `<annotations>` block names the page — by its path, else its
+  label, with a file's view beside its path (the page “index.html”
+  (`/w/index.html`, Code view)) and a canvas as one with its local folder
+  (the canvas “sales” (local folder `…/canvas/<env>/<user>/sales`)) — in its
+  opening sentence when all notes are on one page, and as a heading before
+  each run of notes when there are several; it says the page may be outside
+  the chat's folder and never calls it "the left preview of this file". A
+  canvas note's selected node is an italic line under its head ("_selected
+  node when this was made: load_orders_"), nothing when none was selected,
+  and the block says that on a canvas the spot is in the picture and the
+  node under the click is not known. A block whose notes carry no page reads
+  exactly as before. The chat never treats the page as its own pane: no
+  app-state block, no console watch, and `has_pane` is what it would be with
+  no page at all.
   *A chip of another page is a door.* Pressing a chip whose page is not the
   one on screen opens no editor: it shows that page — the open tab on it
   (one history step, like a tab click), else the page's own address opened
@@ -14171,11 +14225,7 @@ nothing here exists and nothing changes.
   title, "New chat" before it has a session; it is the first thing to fold
   away when the bar is narrow and never crowds the Element/Point picker,
   the trash or Done. *Unsent notes on tabs.* A tab whose page has unsent
-  notes wears a small count after its name, and its name says "N unsent notes". *Folding the row.*
-  As the page row narrows, the page's name shortens first (to about eight
-  characters), then Screenshot loses its word, then Comment; Annotate keeps
-  its word longest so it never reads as the composer's own microphone, and
-  only below the panel's floor are all three glyphs.
+  notes wears a small count after its name, and its name says "N unsent notes".
 
 - **WS-52 A picture kept per page** (D1558). Tabs mode only, in the panel's
   chat. *Notes on several pages.* One message may carry notes made on

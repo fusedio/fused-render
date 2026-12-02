@@ -124,17 +124,6 @@ export interface AnnStripProps {
    * owns WHERE the seat is, `RecControls` owns what it says.
    */
   recSeat?: React.ReactNode;
-  /**
-   * THE PAGE THE SEATS ACT ON, by name — the workspace panel's page chip
-   * (SPEC §56 WS-51), whose seats act on whatever the active tab shows rather
-   * than on "the preview". Given, the camera and the resting Comment seat say
-   * that name ("Screenshot dashboard.html", "Comment on dashboard.html").
-   */
-  pageName?: string;
-  /** The picture is taken and on its way to the shots dir. Read with
-   *  `capturing` for the camera's word ("Capturing…", "Saving…") only on the
-   *  page chip row (`pageName`); the head strip keeps its one word. */
-  saving?: boolean;
 }
 
 /** T:8114 `#anncta.busy` — a stop or a discard is in flight: the class the
@@ -219,8 +208,6 @@ export function AnnStrip({
   armed: armedProp,
   onComment,
   recSeat,
-  pageName,
-  saving = false,
 }: AnnStripProps) {
   if (!shown || !capable) return null;
   // `annOn`, which is NOT `mode !== "off"` in one window: Esc during
@@ -254,12 +241,7 @@ export function AnnStrip({
               label: `Done — send the notes and finish commenting (${ANN_DONE_CHORD})`,
               title: ANN_ARMED_TITLE,
             }
-          : pageName
-            ? {
-                label: "Comment on " + pageName,
-                title: "Comment on " + pageName + ", then send the notes to Claude",
-              }
-            : {
+          : {
               label: annotateLabelFor(paneNoun),
               // The shared helper, not a literal: T extracted `annIdleTitle`
               // (T:7505-7508) precisely because two writers spelled this
@@ -271,9 +253,7 @@ export function AnnStrip({
     <div className={ctaClass(mode)}>
       {cameraShown ? (
         <ScreenshotSeat
-          label={pageName ? "Screenshot " + pageName + " and attach it to this message" : shotLabelFor(paneNoun)}
-          capturing={!!pageName && capturing}
-          saving={!!pageName && saving}
+          label={shotLabelFor(paneNoun)}
           inert={aria.screenshot || blocked}
           disabled={capturing || aria.screenshot || blocked}
           onClick={onScreenshot}

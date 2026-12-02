@@ -88,6 +88,22 @@ export interface AnnModeDeps {
    *  screen shot is unavailable — with it, there is no prompt to raise. */
   onXOArm?(): void;
   now?(): number;
+  /**
+   * THE FOREIGN POSTURE (SPEC §56 WS-51): a missing target PAUSES the round
+   * rather than ending it. The workspace panel's chat marks whatever page the
+   * active tab shows, and a tab with nothing to mark (Home, Settings, a folder
+   * listing) is a page the reader passes through, not the end of their round.
+   * Three doors change, and only with this set:
+   *   * `targetGone` leaves a live walkthrough RECORDING (it used to `set(false)`,
+   *     which ends the mic and goes on to transcribe and auto-send); a typed
+   *     round disarms as before, its `annmode` left at "1" so it re-arms;
+   *   * `bootFromParam` (a target arriving) leaves a live walkthrough as it is
+   *     — the param says "2", which would otherwise END it;
+   *   * `done` clears the stored armed state ("0") even with no target, so a
+   *     round finished on a page with nothing to mark does not re-arm on the
+   *     next one.
+   */
+  pausesWithoutTarget?: boolean;
 }
 
 export interface AnnModeMachine {
@@ -348,6 +364,15 @@ export function createAnnMode(deps: AnnModeDeps): AnnModeMachine {
     set,
     forceOff,
     bootFromParam() {
+      // A WALKTHROUGH THAT KEPT RECORDING THROUGH A PAGE WITH NOTHING TO MARK
+      // (`pausesWithoutTarget`) is not a boot: the param says "2" because it is
+      // live, and reading that as "a reload mid-walkthrough" would end it. The
+      // target is back; the paint puts its bar over it.
+      if (deps.pausesWithoutTarget && rec()?.recording()) {
+        deps.onLock(locked());
+        deps.render();
+        return;
+      }
       // "2" — the page was reloaded MID-WALKTHROUGH — ENDS the mode rather than
       // becoming Comment (Akshil, 2026-09-07): a walkthrough cannot survive a
       // reload (the handle, the marks and the clock live in this page's memory),
@@ -424,6 +449,11 @@ export function createAnnMode(deps: AnnModeDeps): AnnModeMachine {
           }
         }
         set(false);
+        // A round finished where there is nothing to mark (a paused one):
+        // `set` refused the param write with no target, which is the "ignored,
+        // not rewritten" posture — right for a stale URL, wrong for a round the
+        // reader just ended on purpose, which would re-arm on the next page.
+        if (deps.pausesWithoutTarget) deps.store.syncModeParam("0");
       } finally {
         doneBusy = false;
       }
@@ -439,6 +469,15 @@ export function createAnnMode(deps: AnnModeDeps): AnnModeMachine {
       if (on || settlePhase() !== null) set(false);
     },
     targetGone() {
+      // THE FOREIGN POSTURE PAUSES A WALKTHROUGH, it does not end it: the
+      // reader went to a page with nothing to mark and the mic keeps running —
+      // only the bar's ■, the page tools' stop or the switch question's Done
+      // end it. No click reaches us meanwhile (there is no target to hear one).
+      if (deps.pausesWithoutTarget && rec()?.recording()) {
+        deps.onLock(locked());
+        announce();
+        return;
+      }
       // `set` refuses (`capable()` is false now) AFTER setting `on` false, which
       // is exactly the "ignored, not rewritten" posture a stale `annmode` gets
       // everywhere else. The repaint is the caller's to ask for, since that early

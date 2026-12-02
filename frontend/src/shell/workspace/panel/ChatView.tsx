@@ -35,7 +35,11 @@ export interface ChatViewProps {
    *  on it — see ClaudeChat's `annotatePage` for the posture this turns on. */
   annotateTarget?: () => HTMLIFrameElement | null;
   annotatePage?: () => AnnPage | null;
-  shotTarget?: () => HTMLIFrameElement | null;
+  /** The tab strip's page-tools slot and the active page's change signal
+   *  (WS-51): the chat draws its tools into the slot, and asks about a tab
+   *  switch the moment the signal moves. */
+  pageToolsSlot?: HTMLElement | null;
+  pageSignal?: string;
   /** With `annotatePage`: a chip of another page was pressed (WS-51). */
   onShowPage?: (page: { key: string; url: string | null }) => void;
   /** With `annotatePage`: unsent notes per page key; `{}` on unmount. */
@@ -54,7 +58,8 @@ export function ChatView({
   onNavigate,
   annotateTarget,
   annotatePage,
-  shotTarget,
+  pageToolsSlot,
+  pageSignal,
   onShowPage,
   onPageNotes,
 }: ChatViewProps) {
@@ -99,7 +104,8 @@ export function ChatView({
           ? {
               annotateTarget,
               annotatePage,
-              ...(shotTarget ? { shotTarget } : {}),
+              ...(pageToolsSlot ? { pageToolsSlot } : {}),
+              ...(pageSignal !== undefined ? { pageSignal } : {}),
               ...(onShowPage ? { onShowPage } : {}),
               ...(onPageNotes ? { onPageNotes } : {}),
             }

@@ -37,17 +37,32 @@ plugs in through the `AnnRecorder` seam in `types.ts`.
 
 The workspace panel's chat marks whatever page the ACTIVE TAB shows, which
 is not its own pane. `ClaudeChat` takes `annotatePage` (its presence is the
-"foreign posture" switch) and `shotTarget` beside `annotateTarget`; in that
-posture `annotateTarget` feeds only this subsystem and the camera, never the
-app-state reads, and the seats move to the composer's page chip row.
+"foreign posture" switch) beside `annotateTarget`; in that posture
+`annotateTarget` feeds only this subsystem and the camera, never the
+app-state reads, and the tools are not in the chat at all: `ClaudeChat`
+portals `ui/PageTools` into the empty slot the host's tab strip keeps at its
+right end (`pageToolsSlot`, D1559). The camera photographs the marked content
+frame only; a page with none (Home, Settings, a folder listing, a Git view —
+`AnnPage.kind` "page") has no tools, and a quiet warning while a round is on.
 
 `useAnnotations({ page })` turns pages on: `store.add` stamps every new note
-with `page` / `pageLabel` / `pagePath`, and `ann/pages` answers "is this note
+with `page` / `pageLabel` / `pagePath` / `pageKind`, a file's view
+(`pageMode`, the view's display name) and a canvas's selected node
+(`pageNode`), and `ann/pages` answers "is this note
 on the page on screen" for the pin paint, the chip editor's placement, the
 chips' page caption and the send's split (`splitByPage`: the page on screen
 is photographed, every other page's notes go with `ANN_OFFSCREEN_OTHER_PAGE`).
 A note with no `page` belongs to whatever target there is. Omit `page` and
 nothing changes.
+
+With `page`, the mode machine is built with `pausesWithoutTarget`: a target
+that goes (a tab with nothing to mark) leaves a live walkthrough recording
+(`targetGone`) and a target that comes back does not end it (`bootFromParam`
+with "2"); a comment round disarms with `annmode` left at "1" and re-arms, pins
+and all, on the next markable page; `done` writes "0" even with no target, so
+a round finished on a system page stays finished. The chat asks once per
+round when the page on screen changes mid-round (`ui/switch-ask`,
+`ui/SwitchRoundModal`), off `pageSignal` from the host and its own poll.
 
 Stage 2 (same section of the SPEC), all gated on `page`:
 
@@ -67,7 +82,7 @@ Stage 3, a picture kept per page (SPEC §56 WS-52), also gated on `page`:
   that page plus each pending note's spot in it (`overview.spotsFor`), and the
   letter each pin wore then. It is never lettered: a letter is the note's place
   in the whole list and moves when a note is removed. It retakes
-  `PAGE_SHOT_DELAY_MS` (250 ms) after that page's notes change, only while that
+  `PAGE_SHOT_DELAY_MS` (40 ms) after that page's notes change, only while that
   page is on screen, waits behind a send's own capture, and frees a page's
   picture when it has no unsent note left.
 * `useAnnotations` builds it when `page` is present (`take` = `spotsFor` +

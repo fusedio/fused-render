@@ -173,6 +173,9 @@ import { planLocalCommand } from "./ui/local-commands";
 import { REMOTE_CONTROL_CONNECTING, RemoteControlConfirm, RemoteControlNote, useRemoteControl } from "./ui/RemoteControl";
 import { notify } from "@platform/lib/notifications";
 import { ScreenshotSeat } from "./ui/AnnStrip";
+import { PageTools, type PageToolsShow } from "./ui/PageTools";
+import { SwitchRoundModal } from "./ui/SwitchRoundModal";
+import { createSwitchWatch, type SwitchAsk } from "./ui/switch-ask";
 import type { CanvasShot, CanvasShotWhat } from "./shots/canvas-shot";
 import { CanvasShotSeat } from "./ui/CanvasShotSeat";
 import { WorktreeMenu, paneChatUrl, type WorktreeRequest } from "./ui";
@@ -359,13 +362,24 @@ export interface ClaudeChatProps {
    * block, the console watch or `has_pane` (each of which would file this chat
    * under a page that is not its own and put `app_state` on its session for
    * good) — every note is stamped with this page, and the three seats move
-   * from the head into the composer's page chip row, named for the page.
+   * out of the chat to the tab strip's right end (`pageToolsSlot`), named for
+   * the page.
    */
   annotatePage?: () => AnnPage | null;
-  /** In the foreign posture: what the camera photographs when the page has no
-   *  marked content frame (a folder listing, Home, Tasks — the tab's own
-   *  frame). Null: no camera either. */
-  shotTarget?: () => HTMLIFrameElement | null;
+  /**
+   * With `annotatePage`: the empty box the host keeps at its tab strip's right
+   * end. The chat draws its page tools there (`ui/PageTools`, portaled — the
+   * box is in the chat's own document): the camera and the Comment split
+   * button on a page with something to mark, a quiet warning on one with
+   * nothing while a round is on. Absent (or null until it mounts): no tools.
+   */
+  pageToolsSlot?: HTMLElement | null;
+  /**
+   * With `annotatePage`: a value that changes whenever the active tab or its
+   * page does, so a switch in the middle of a round is asked about at once
+   * (the chat's own polls are the net under it).
+   */
+  pageSignal?: string;
   /**
    * With `annotatePage`: a chip of ANOTHER page's note was pressed — show that
    * page (the host switches to the tab on it, else opens `url`). Absent, such a
@@ -488,17 +502,31 @@ export interface ClaudeChatProps {
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** What the foreign posture's page chip row draws from (SPEC §56 WS-51). */
+/** What the foreign posture's page tools draw from (SPEC §56 WS-51). */
 interface ForeignSeen {
   page: AnnPage | null;
-  /** The page has a marked content frame: Comment and Annotate too. */
+  /** The page has a marked content frame: the tools act on it. */
   marked: boolean;
-  /** There is a frame to photograph (marked, or the tab's own). */
-  shot: boolean;
 }
-const NO_FOREIGN: ForeignSeen = { page: null, marked: false, shot: false };
+const NO_FOREIGN: ForeignSeen = { page: null, marked: false };
+
+/** A page as the wire names it (`annPageName`): by its label and path, a
+ *  canvas as one, a file's view beside its path. */
+function pageWireName(pg: {
+  label?: string | null;
+  path?: string | null;
+  kind?: string | null;
+  mode?: string | null;
+}): string {
+  return annPageName({
+    ...(pg.label ? { pageLabel: pg.label } : {}),
+    ...(pg.path ? { pagePath: pg.path } : {}),
+    ...(pg.kind ? { pageKind: pg.kind } : {}),
+    ...(pg.mode ? { pageMode: pg.mode } : {}),
+  });
+}
 function sameForeignSeen(a: ForeignSeen, b: ForeignSeen): boolean {
-  if (a.marked !== b.marked || a.shot !== b.shot) return false;
+  if (a.marked !== b.marked) return false;
   if (!a.page || !b.page) return a.page === b.page;
   return (
     a.page.key === b.page.key &&
@@ -841,8 +869,8 @@ function ChatBody(props: ChatBodyProps) {
   // …while the overlay and the camera DO take it, through these, and only in
   // that posture. Refs, read at call time: the host's getters read its live
   // tabs, and a closure from an older render is still a correct reader.
-  const foreignRef = useRef({ target: props.annotateTarget, page: props.annotatePage, shot: props.shotTarget });
-  foreignRef.current = { target: props.annotateTarget, page: props.annotatePage, shot: props.shotTarget };
+  const foreignRef = useRef({ target: props.annotateTarget, page: props.annotatePage });
+  foreignRef.current = { target: props.annotateTarget, page: props.annotatePage };
   const foreign = !!props.annotatePage;
   const foreignPage = useCallback((): AnnPage | null => {
     try {
@@ -860,20 +888,6 @@ function ChatBody(props: ChatBodyProps) {
       return null;
     }
   }, []);
-  /** The camera's frame in the foreign posture: the page's marked content
-   *  frame, else the tab's own (a page with nothing to mark still has a
-   *  picture), else none. */
-  const foreignShotFrame = useCallback((): HTMLIFrameElement | null => {
-    const marked = foreignFrame();
-    if (marked) return marked;
-    const f = foreignRef.current;
-    if (!f.page) return null;
-    try {
-      return f.shot?.() ?? null;
-    } catch {
-      return null;
-    }
-  }, [foreignFrame]);
   //
   // AND READABLE, OR IT IS NOT A PANE (Bugbot, PR #1061). The mark says "this
   // frame is the content the reader is looking at", not "its document is yours
@@ -1091,34 +1105,39 @@ function ChatBody(props: ChatBodyProps) {
     return () => window.clearInterval(id);
   }, [hasHostTarget, hostFrame, watcher]);
 
-  // THE FOREIGN POSTURE'S PAGE, as the composer's page chip row draws it
-  // (SPEC §56 WS-51): which page the active tab shows, whether it has a marked
-  // content frame (all three seats) and whether it has a frame to photograph
-  // at all (the camera alone). Polled on the same tick as `hostPane`, for the
-  // same reason — the active tab is a live fact no event brings here.
+  // THE FOREIGN POSTURE'S PAGE, as the strip's page tools draw it (SPEC §56
+  // WS-51): which page the active tab shows and whether it has a marked
+  // content frame (the tools act on it; without one, a system page, there are
+  // none). Polled on the same tick as `hostPane`, for the same reason — the
+  // active tab is a live fact no event brings here — and looked at at once
+  // when the host says the active tab or its page moved (`pageSignal`). Each
+  // look also asks whether a round in progress just changed page
+  // (`switchCheck`, below: the switch question).
   const [foreignSeen, setForeignSeen] = useState<ForeignSeen>(NO_FOREIGN);
+  const switchCheck = useRef<() => void>(() => {});
+  const foreignLook = useCallback(() => {
+    const page = foreignPage();
+    const next: ForeignSeen = { page, marked: !!page && !!foreignFrame() };
+    setForeignSeen((was) => (sameForeignSeen(was, next) ? was : next));
+    switchCheck.current();
+  }, [foreignPage, foreignFrame]);
   useEffect(() => {
     if (!foreign) {
       setForeignSeen(NO_FOREIGN);
       return;
     }
-    const look = () => {
-      const page = foreignPage();
-      const next: ForeignSeen = {
-        page,
-        marked: !!page && !!foreignFrame(),
-        shot: !!page && !!foreignShotFrame(),
-      };
-      setForeignSeen((was) => (sameForeignSeen(was, next) ? was : next));
-    };
-    look();
-    const id = window.setInterval(look, HOST_PANE_POLL_MS);
-    window.addEventListener("focus", look);
+    foreignLook();
+    const id = window.setInterval(foreignLook, HOST_PANE_POLL_MS);
+    window.addEventListener("focus", foreignLook);
     return () => {
       window.clearInterval(id);
-      window.removeEventListener("focus", look);
+      window.removeEventListener("focus", foreignLook);
     };
-  }, [foreign, foreignPage, foreignFrame, foreignShotFrame]);
+  }, [foreign, foreignLook]);
+  const pageSignal = props.pageSignal;
+  useEffect(() => {
+    if (foreign && pageSignal !== undefined) foreignLook();
+  }, [foreign, pageSignal, foreignLook]);
 
   const hasPane = useRef(false);
   hasPane.current = (!pane.noPane && pane.status === "ready") || hostPane;
@@ -1818,15 +1837,15 @@ function ChatBody(props: ChatBodyProps) {
     // have this seam because `appWindow()` reads off `annFrame` whichever of the
     // two it is (T:4865), and the camera reads `annFrame`.
     // In the FOREIGN posture (SPEC §56 WS-51) the camera photographs the page
-    // the active tab shows instead — its marked content frame, else the tab
-    // itself — and never this chat's own (absent) pane.
-    frame: () => (foreignRef.current.page ? foreignShotFrame() : appFrame()),
+    // the active tab shows instead — its marked content frame, and nothing on
+    // a page that has none — and never this chat's own (absent) pane.
+    frame: () => (foreignRef.current.page ? foreignFrame() : appFrame()),
     // What the shutter flashes over: that frame's own box, which is the offset
     // parent the pins and the highlight also live in (T:11233). The host's frame
     // is a node in THIS document (Preview.tsx renders both columns), so its
     // parent is a real box to flash over.
     flashHost: () =>
-      (foreignRef.current.page ? foreignShotFrame() : appFrame())?.parentElement ?? null,
+      (foreignRef.current.page ? foreignFrame() : appFrame())?.parentElement ?? null,
     paneNoun: pane.paneNoun,
     // …and in that posture each picture is OF A PAGE: one seat per page, and
     // the page's name on the picture (`useAttachments` `page`).
@@ -1838,9 +1857,7 @@ function ChatBody(props: ChatBodyProps) {
             return {
               key: pg.key,
               label: pg.label,
-              name:
-                "screenshot of " +
-                annPageName({ pageLabel: pg.label, ...(pg.path ? { pagePath: pg.path } : {}) }),
+              name: "screenshot of " + pageWireName(pg),
             };
           },
         }
@@ -3204,7 +3221,7 @@ function ChatBody(props: ChatBodyProps) {
     // overview and each of its crops to the page they show.
     const upload = async (
       capture: CaptureResult,
-      of: { key: string; label: string | null; path: string | null } | null,
+      of: { key: string; label: string | null; path: string | null; kind?: string | null; mode?: string | null } | null,
     ): Promise<void> => {
       // A failed upload is a chip that says so, not a lost message: the same
       // degradation the capture itself already has (`attachOverview`). The
@@ -3214,10 +3231,7 @@ function ChatBody(props: ChatBodyProps) {
         ATTACH_API.attachCrops(capture).catch(() => [] as Attachment[]),
       ]);
       if (of) {
-        const where = annPageName({
-          ...(of.label ? { pageLabel: of.label } : {}),
-          ...(of.path ? { pagePath: of.path } : {}),
-        });
+        const where = pageWireName(of);
         if (shot) {
           shot.page = of.key;
           shot.name = "overview of " + where;
@@ -3233,12 +3247,12 @@ function ChatBody(props: ChatBodyProps) {
     if (overview) {
       await upload(
         overview.capture,
-        page ? { key: page.key, label: page.label, path: page.path } : null,
+        page ? { key: page.key, label: page.label, path: page.path, kind: page.kind, mode: page.mode ?? null } : null,
       );
     }
     // The pages that were NOT on screen, each from the picture kept of it.
     for (const o of others ?? []) {
-      await upload(o.capture, { key: o.page, label: o.label, path: o.path });
+      await upload(o.capture, { key: o.page, label: o.label, path: o.path, kind: o.kind, mode: o.mode });
     }
     return {
       block: formatAnnotations(notes as AnnotationWire[], pane.noun),
@@ -5695,77 +5709,122 @@ function ChatBody(props: ChatBodyProps) {
    * the DELETE the composer already fires on send.
    */
 
-  // THE PAGE CHIP ROW (SPEC §56 WS-51): the foreign posture's seats. The head
-  // strip draws none there (no pane of ours, `annTarget` false); the row sits
-  // first inside the composer card, names the page the active tab shows, and
-  // carries the three seats acting on it — all three where the page has a
-  // marked content frame, the camera alone where it only has a frame to
-  // photograph, and no row at all where it has neither ("absent beats dead").
-  const pageRowPage = foreignSeen.page;
-  const pageRowMarks = foreignSeen.marked && ann.capable;
-  const pageRowShown =
-    foreign && !props.noAnnTools && !!pageRowPage && (pageRowMarks || foreignSeen.shot);
-  // `onCommentSeat` is a fresh method on every render's `ann`; read through a
-  // ref so the row (and the card it rides) is rebuilt only when what it SHOWS
-  // moved.
+  // THE PAGE TOOLS (SPEC §56 WS-51; owner, 2026-12-02): the foreign posture's
+  // Screenshot / Comment / Annotate, drawn at the right end of the host's tab
+  // strip (`pageToolsSlot`, portaled — `ui/PageTools`), never in the chat: no
+  // head strip (no pane of ours) and no row in the composer. On a page with a
+  // marked content frame: the tools. On a page with nothing to mark (Home,
+  // Settings, Tasks, a folder listing, a Git view — `AnnPage.kind` "page")
+  // nothing at all, unless a round is on or paused, when a quiet warning says
+  // the page cannot be commented on.
+  const toolsPage = foreignSeen.page;
+  const toolsMarkable = foreignSeen.marked && ann.capable;
+  const recLive = recSnap.state === "starting" || recSnap.state === "recording";
+  /**
+   * A ROUND IS ON, OR PAUSED: comment mode armed, a walkthrough recording, or
+   * a comment round paused on a page with nothing to mark — the target went,
+   * which disarmed it, and `annmode` still says "1" so the next markable page
+   * re-arms it (`ann/mode` `pausesWithoutTarget`). Read live (the param is not
+   * React state), for the switch question's poll.
+   */
+  const roundOnNow = useCallback((): boolean => {
+    const a = annRef.current;
+    if (!a) return false;
+    const r = recorder.snapshot().state;
+    return a.machine.armed() || r === "starting" || r === "recording" || a.store.modeParam() === "1";
+  }, [recorder]);
+  const roundOn = foreign && (ann.armed || recLive || ann.store.modeParam() === "1");
+  const toolsShow: PageToolsShow =
+    !foreign || props.noAnnTools || !toolsPage
+      ? null
+      : toolsMarkable
+        ? "tools"
+        : toolsPage.kind === "page" && roundOn
+          ? "paused"
+          : null;
+
+  // SWITCHING TABS IN THE MIDDLE OF A ROUND ASKS (owner, 2026-12-02): a round
+  // is on and the page on screen became ANOTHER page. ONCE per round, a new
+  // round asks again, a reload forgets (`ui/switch-ask`, the rule). Asked from
+  // every look at the page (`switchCheck`: the `pageSignal` the host moves on
+  // a switch, and the polls under it).
+  const [switchAsk, setSwitchAsk] = useState<SwitchAsk | null>(null);
+  const [switchWatch] = useState(createSwitchWatch);
+  switchCheck.current = () => {
+    if (!foreign) return;
+    const r = recorder.snapshot().state;
+    const ask = switchWatch.look(foreignPage(), {
+      on: roundOnNow(),
+      voice: r === "starting" || r === "recording",
+    });
+    if (ask) setSwitchAsk(ask);
+  };
+  // The round ended (Done, Esc, a walkthrough's words landed): a question
+  // still up about it goes.
+  useEffect(() => {
+    if (!foreign || roundOnNow()) return;
+    setSwitchAsk((w) => (w === null ? w : null));
+  });
+  /** A new round, started from the tools: its first switch asks. */
+  const freshRound = useCallback(() => {
+    switchWatch.fresh(foreignPage()?.key ?? null);
+  }, [switchWatch, foreignPage]);
   const commentSeat = useRef(ann.onCommentSeat);
   commentSeat.current = ann.onCommentSeat;
-  const attachCapture = attach.capture;
-  const pageRow = useMemo(() => {
-    if (!pageRowShown || !pageRowPage) return null;
-    const label = pageRowPage.label || "this page";
-    return (
-      <div className="c-pagerow" title={pageRowPage.path || label}>
-        <span className="c-pagerow-where">
-          <svg className="c-pagerow-glyph" viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M4 1.75h5.25L12.5 5v9.25H4z" strokeLinejoin="round" />
-            <path d="M9.25 1.75V5h3.25" strokeLinejoin="round" />
-          </svg>
-          <span className="c-pagerow-label">{label}</span>
-        </span>
-        <AnnStrip
-          paneNoun={pane.paneNoun}
-          pageName={label}
-          shown
-          commentShown={pageRowMarks}
-          mode={ann.mode}
-          armed={ann.armed}
-          capturing={attach.capturing}
-          saving={attach.saving}
-          blocked={sched.blocked}
-          onScreenshot={() => void attachCapture()}
-          onComment={() => commentSeat.current()}
-          recSeat={
-            <RecControls
-              rec={recSnap}
-              shown={micShown && pageRowMarks}
-              commentArmed={ann.mode === "comment"}
-              blocked={sched.blocked}
-              discardable={false}
-              pageName={label}
-              onBegin={() => void recorder.begin()}
-              onEnd={() => void recorder.end()}
-              onDiscard={() => void recorder.discard()}
-            />
-          }
-        />
-      </div>
-    );
-  }, [
-    pageRowShown,
-    pageRowPage,
-    pageRowMarks,
-    pane.paneNoun,
-    ann.mode,
-    ann.armed,
-    attach.capturing,
-    attach.saving,
-    attachCapture,
-    sched.blocked,
-    recSnap,
-    micShown,
-    recorder,
-  ]);
+  const annDone = useRef(ann.done);
+  annDone.current = ann.done;
+  /** The question's Done: finish the round as the bar would — ✓ Done for a
+   *  comment round (commit the open card, send, disarm; on a page with nothing
+   *  to mark, send and clear the stored armed state), ■ for a walkthrough
+   *  (stop, keep, transcribe, auto-send). A refused send keeps the round, and
+   *  the chat says why (`onSendRefused`). */
+  const finishRound = useCallback(async () => {
+    const r = recorder.snapshot().state;
+    if (r === "starting" || r === "recording") {
+      setSwitchAsk(null);
+      void recorder.end();
+      return;
+    }
+    await annDone.current();
+    setSwitchAsk(null);
+  }, [recorder]);
+  const pageToolsNode =
+    foreign && props.pageToolsSlot && toolsShow
+      ? createPortal(
+          <PageTools
+            show={toolsShow}
+            pageName={toolsPage?.label || "this page"}
+            mode={ann.mode}
+            armed={ann.armed}
+            rec={recSnap}
+            micShown={micShown}
+            capturing={attach.capturing}
+            saving={attach.saving}
+            blocked={sched.blocked}
+            onScreenshot={() => void attach.capture()}
+            onComment={() => {
+              if (!ann.armed) freshRound();
+              commentSeat.current();
+            }}
+            onVoice={() => {
+              freshRound();
+              void recorder.begin();
+            }}
+            onStopVoice={() => void recorder.end()}
+          />,
+          props.pageToolsSlot,
+        )
+      : null;
+  const hasUnsentNotes = ann.annotations.some((n) => !n.sent);
+  const switchModal = switchAsk ? (
+    <SwitchRoundModal
+      ask={switchAsk}
+      hasNotes={hasUnsentNotes}
+      onKeep={() => setSwitchAsk(null)}
+      onDone={() => void finishRound()}
+    />
+  ) : null;
+
   const card = useMemo(
     () => ({
       file,
@@ -5918,8 +5977,6 @@ function ChatBody(props: ChatBodyProps) {
       // (its MutationObserver watches the rows' subtree), and the footnote's
       // two-line budget is measured in the same pass (T:12455-12474).
       fitRevision: attach.items.length + ann.chips.length,
-      // The foreign posture's page chip row, first inside the card (WS-51).
-      ...(pageRow ? { pageRow } : {}),
       // The composer closes for as long as the schedule holds a pending message
       // for this session — box AND When pill, off the SAME answer (T:17217-17246).
       // The SEND button is deliberately left alone: while a run is live it is
@@ -6035,7 +6092,6 @@ function ChatBody(props: ChatBodyProps) {
       sched.reason,
       slashCommands,
       onLocalCommand,
-      pageRow,
       foreign,
       hasShowPage,
       showPage,
@@ -6690,6 +6746,8 @@ function ChatBody(props: ChatBodyProps) {
    <CardPolicyProvider value={cardPolicy}>
    <FilePreviewProvider cwd={chatWorkdir(file, pane.noun)} enabled={inChat} sessionKey={state.sessionId}>
     <RemoteControlConfirm open={rc.asking} onGo={rc.start} onCancel={rc.cancel} />
+    {pageToolsNode}
+    {switchModal}
     <div
       ref={rootRef}
       className={rootClass(

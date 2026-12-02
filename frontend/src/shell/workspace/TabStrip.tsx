@@ -12,11 +12,20 @@
 // overflows, pinned beside the › at the bar's right end, never scrolled
 // away. What it opens is the host's (`plus`: NewTabMenu, the menu of kinds;
 // owner, 2026-12-01); the strip only seats it.
+//
+// THE PAGE TOOLS' SLOT (SPEC §56 WS-51; owner, 2026-12-02): an empty box at the
+// bar's right end, after everything else, handed to the host (`onToolsSlot`)
+// so the panel's chat can draw its Screenshot / Comment tools into it. Its
+// place is reserved at the end — the tabs' scroll area takes what is left, so
+// the tools are never pushed out and never cover a tab or the +. While the
+// tabs overflow the tools fold to their glyphs (workspace.css reads the bar's
+// `is-over`); the bar leaves that state only once the tabs would fit beside
+// the tools' WORDS too (`toolsUnfoldCost`), so folding never flickers.
 import { cloneElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { AppWindow, Bot, ChevronLeft, ChevronRight, FileText, Folder, ListTodo, Search, Settings, Store, X } from "lucide-react";
 import { CanvasGlyph } from "@apps/canvases/glyph";
 import { GIT_ICON } from "@shell/nav-icons";
-import { stripOverflow, stripPage, wheelScroll, type TabKind } from "./workspace-lib";
+import { stripOverflow, stripPage, toolsUnfoldCost, wheelScroll, type TabKind } from "./workspace-lib";
 
 const SVG = {
   width: 14,
@@ -82,7 +91,7 @@ export interface StripTab {
   active: boolean;
   home: boolean;
   /** Unsent annotation notes the panel chat holds for this tab's page (SPEC
-   *  §56 WS-51): drawn as a small count over the icon's corner. */
+   *  §56 WS-51): drawn as a small count after the tab's name. */
   notes?: number;
 }
 
@@ -106,14 +115,27 @@ export default function TabStrip({
   onSelect,
   onClose,
   plus,
+  onToolsSlot,
 }: {
   tabs: StripTab[];
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
   /** The + and what it opens (`.ws-strip-new`), seated after the tabs. */
   plus: ReactNode;
+  /** The page tools' empty slot at the bar's right end, as it mounts (and
+   *  null as it goes): whoever draws the tools portals them into it. */
+  onToolsSlot?: (el: HTMLElement | null) => void;
 }) {
   const strip = useRef<HTMLDivElement | null>(null);
+  const tools = useRef<HTMLDivElement | null>(null);
+  /** The tools' width with their words, last seen unfolded (null: never). */
+  const toolsWide = useRef<number | null>(null);
+  const onToolsSlotRef = useRef(onToolsSlot);
+  onToolsSlotRef.current = onToolsSlot;
+  const bindTools = useCallback((el: HTMLDivElement | null) => {
+    tools.current = el;
+    onToolsSlotRef.current?.(el);
+  }, []);
   const tabEls = useRef(new Map<string, HTMLDivElement>()).current;
   const activeId = tabs.find((t) => t.active)?.id ?? null;
 
@@ -133,12 +155,18 @@ export default function TabStrip({
     // With the arrows up the strip is narrower than it will be without them.
     let regained = 0;
     const arrows = el.parentElement?.querySelectorAll<HTMLElement>(":scope > .ws-strip-arrow");
+    const toolsW = tools.current?.offsetWidth ?? 0;
     if (arrows && arrows.length > 0) {
       for (const a of arrows) {
         const cs = getComputedStyle(a);
         regained += a.offsetWidth + (parseFloat(cs.marginLeft) || 0) + (parseFloat(cs.marginRight) || 0);
       }
       regained -= STRIP_GUTTERS;
+      // …and the page tools, folded to their glyphs meanwhile, will take
+      // their words back.
+      regained -= toolsUnfoldCost(toolsWide.current, toolsW);
+    } else if (toolsW > 0) {
+      toolsWide.current = toolsW;
     }
     const next = stripOverflow(el.scrollWidth, el.clientWidth, left, right, regained);
     setOver((was) => (was?.left === next?.left && was?.right === next?.right && (was === null) === (next === null) ? was : next));
@@ -201,6 +229,9 @@ export default function TabStrip({
       markEdges();
     });
     ro.observe(el);
+    // The page tools coming, going or changing their words moves the room the
+    // tabs have, and when the strip does not overflow its own box need not.
+    if (tools.current) ro.observe(tools.current);
     return () => ro.disconnect();
   }, [markEdges, reveal]);
 
@@ -295,6 +326,8 @@ export default function TabStrip({
       {/* Outside the scroller, so it never scrolls away. */}
       {plus}
       {over && arrow(1, over.right)}
+      {/* The page tools' seat (the panel chat portals into it), last. */}
+      <div ref={bindTools} className="ws-strip-tools" />
     </div>
   );
 }

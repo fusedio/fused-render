@@ -257,6 +257,10 @@ export interface PageOverview {
   page: string;
   label: string | null;
   path: string | null;
+  /** The page's kind and a file's view (`Annotation.pageKind`/`pageMode`),
+   *  so the picture is named as the wire names its page. */
+  kind: string | null;
+  mode: string | null;
   capture: CaptureResult;
 }
 
@@ -671,6 +675,9 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
       xo: () => targetRef.current?.xo() ?? false,
       onXOArm: () => liveOpts.current.onXOArm?.(),
       now,
+      // A chat with pages (the foreign posture, SPEC §56 WS-51) passes through
+      // pages with nothing to mark: the round pauses there, it does not end.
+      ...(opts.page ? { pausesWithoutTarget: true } : {}),
     });
   }
   const machine = machineRef.current;
@@ -1294,6 +1301,8 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
             page: key,
             label: group[0]?.pageLabel ?? null,
             path: group[0]?.pagePath ?? null,
+            kind: group[0]?.pageKind ?? null,
+            mode: group[0]?.pageMode ?? null,
             capture,
           });
         }

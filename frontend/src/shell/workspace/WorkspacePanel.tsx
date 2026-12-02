@@ -53,12 +53,14 @@ export interface WorkspacePanelProps {
   /** A link or door pressed in a view (classify, then left or right). */
   onNavigate: (url: string) => void;
   /** The active tab's page, for the chat's Screenshot / Comment / Annotate
-   *  (SPEC §56 WS-51): its marked content frame, a description of it, and the
-   *  tab's own frame for the camera. Stable getters reading the host's live
-   *  tabs. */
+   *  (SPEC §56 WS-51): its marked content frame and a description of it.
+   *  Stable getters reading the host's live tabs. */
   annotateTarget: () => HTMLIFrameElement | null;
   annotatePage: () => AnnPage | null;
-  shotTarget: () => HTMLIFrameElement | null;
+  /** The tab strip's page-tools slot (null until it mounts), and a string
+   *  that changes whenever the active tab or its page does (WS-51). */
+  pageToolsSlot: HTMLElement | null;
+  pageSignal: string;
   /** A chip of another page's note was pressed: show that page (SPEC §56
    *  WS-51). */
   onShowPage: (page: { key: string; url: string | null }) => void;
@@ -168,7 +170,8 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
         onNavigate={p.onNavigate}
         annotateTarget={p.annotateTarget}
         annotatePage={p.annotatePage}
-        shotTarget={p.shotTarget}
+        pageToolsSlot={p.pageToolsSlot}
+        pageSignal={p.pageSignal}
         onShowPage={p.onShowPage}
         onPageNotes={p.onPageNotes}
       />

@@ -5,6 +5,8 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  annPageName,
+  annStanza,
   annotationsIn,
   APP_STATE_TAG,
   blockRank,
@@ -573,5 +575,66 @@ describe("formatAnnotations with pages (SPEC §56 WS-51)", () => {
   test("a page name never carries a blank line (the stanza boundary)", () => {
     const got = formatAnnotations([{ label: "A", content: "x", page: "k", pageLabel: "two\n\nlines" }], "file");
     expect(got).toContain("the page “two lines”");
+  });
+});
+
+describe("where a note is, more precisely (SPEC §56 WS-51)", () => {
+  test("a file's view is named beside its path: a Code-view note and a Preview note read apart", () => {
+    const code = formatAnnotations(
+      [{ label: "A", tag: "h1", content: "rename", page: "/explorer/view/w/index.html?_mode=code", pageLabel: "index.html", pagePath: "/w/index.html", pageKind: "file", pageMode: "Code" }],
+      "file",
+    );
+    expect(code).toContain("The user annotated 1 thing on the page “index.html” (`/w/index.html`, Code view), which");
+    const preview = formatAnnotations(
+      [{ label: "A", tag: "h1", content: "rename", page: "/explorer/view/w/index.html", pageLabel: "index.html", pagePath: "/w/index.html", pageKind: "file", pageMode: "Preview" }],
+      "file",
+    );
+    expect(preview).toContain("(`/w/index.html`, Preview view)");
+    // A note from before modes reads as it did.
+    expect(annPageName({ pageLabel: "index.html", pagePath: "/w/index.html" })).toBe("the page “index.html” (`/w/index.html`)");
+    expect(annPageName({ pageMode: "Code" })).toBe("a page whose name was not recorded (Code view)");
+  });
+
+  test("a canvas is named with its local folder; its selected node is a machine line under the head", () => {
+    const got = formatAnnotations(
+      [
+        {
+          label: "A",
+          kind: "point",
+          x: 3,
+          y: 4,
+          content: "this join is slow",
+          page: "/canvases/prod/sales",
+          pageLabel: "sales",
+          pagePath: "/c/canvas/prod/u/sales",
+          pageKind: "canvas",
+          pageNode: "load_orders",
+        },
+        { label: "B", kind: "point", x: 9, y: 9, content: "and here", page: "/canvases/prod/sales", pageLabel: "sales", pagePath: "/c/canvas/prod/u/sales", pageKind: "canvas" },
+      ],
+      "file",
+    );
+    expect(got).toContain("on the canvas “sales” (local folder `/c/canvas/prod/u/sales`), which was open");
+    expect(got).toContain("the node under the click is not known");
+    expect(got).toContain(
+      "**A** — point (3, 4) — no element under it\n_selected node when this was made: load_orders_\nthis join is slow",
+    );
+    // No node selected: nothing printed for it.
+    expect(got).toContain("**B** — point (9, 9) — no element under it\nand here");
+    // The parser keeps the node apart from the words.
+    const back = annotationsIn(got);
+    expect(back.map((c) => [c.label, c.content, c.pageNode])).toEqual([
+      ["A", "this join is slow", "load_orders"],
+      ["B", "and here", undefined],
+    ]);
+  });
+
+  test("the canvas sentence is said only when a canvas note rides", () => {
+    const got = formatAnnotations([{ label: "A", tag: "h1", content: "x", page: "p", pageLabel: "a.html", pageKind: "file" }], "file");
+    expect(got).not.toContain("node under the click");
+  });
+
+  test("notes with no page stay byte-identical (no node line, no view)", () => {
+    expect(annStanza({ label: "A", tag: "h1", content: "x" })).toBe("**A** — `<h1>`\nx");
   });
 });

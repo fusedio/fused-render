@@ -337,9 +337,12 @@ export interface ChatMountProps {
    *  the workspace panel's chat, marking whatever page the active tab shows.
    *  Its presence is the switch. */
   annotatePage?: () => AnnPage | null;
-  /** With `annotatePage`: the frame the camera photographs when the page has
-   *  no marked content frame (ClaudeChat `shotTarget`). */
-  shotTarget?: () => HTMLIFrameElement | null;
+  /** With `annotatePage` (ClaudeChat `pageToolsSlot`): the empty box at the
+   *  tab strip's right end the page tools are drawn into. */
+  pageToolsSlot?: HTMLElement | null;
+  /** With `annotatePage` (ClaudeChat `pageSignal`): changes whenever the
+   *  active tab or its page does. */
+  pageSignal?: string;
   /** With `annotatePage` (ClaudeChat `onShowPage`): a chip of another page was
    *  pressed — show that page. */
   onShowPage?: (page: { key: string; url: string | null }) => void;
@@ -448,7 +451,8 @@ export function ChatMount(props: ChatMountProps) {
         {...(props.focusRef ? { focusRef: props.focusRef } : {})}
         {...(props.annotateTarget ? { annotateTarget: props.annotateTarget } : {})}
         {...(props.annotatePage ? { annotatePage: props.annotatePage } : {})}
-        {...(props.shotTarget ? { shotTarget: props.shotTarget } : {})}
+        {...(props.pageToolsSlot ? { pageToolsSlot: props.pageToolsSlot } : {})}
+        {...(props.pageSignal !== undefined ? { pageSignal: props.pageSignal } : {})}
         {...(props.onShowPage ? { onShowPage: props.onShowPage } : {})}
         {...(props.onPageNotes ? { onPageNotes: props.onPageNotes } : {})}
         {...(props.onNavigate ? { onNavigate: props.onNavigate } : {})}

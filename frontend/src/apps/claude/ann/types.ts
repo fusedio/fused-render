@@ -126,6 +126,16 @@ export interface Annotation extends AnnAnchor {
    *  note can SHOW that page again after the tab moved on (the host's
    *  `onShowPage`). A UI fact: it never goes on the wire. */
   pageUrl?: string;
+  /** …what kind of page it was (`AnnPage.kind`): the wire names a canvas as
+   *  one, with its local folder. */
+  pageKind?: AnnPage["kind"];
+  /** …which of a file's views was on screen ("Code", "Preview": `AnnPage.mode`),
+   *  so a note made in the Code view and one made in the Preview read apart. */
+  pageMode?: string;
+  /** …and on a canvas, the node its workbench held SELECTED when the note was
+   *  made (`AnnPage.node`) — not the node under the click, which a
+   *  cross-origin canvas cannot tell us. */
+  pageNode?: string;
 }
 
 /**
@@ -142,10 +152,19 @@ export interface AnnPage {
   /** The file's or app folder's absolute path, or the canvas's name; null when
    *  the page has not said. */
   path: string | null;
+  /** "page": a page with nothing to mark (Home, Settings, Tasks, a folder
+   *  listing, a Git view) — a system page, where the page tools give way to
+   *  a warning while a round is on. */
   kind: "file" | "app" | "canvas" | "page";
   /** The tab's own in-app address (path + query), in the form the host's
    *  `openPage` accepts; stamped on notes as `pageUrl`. */
   url?: string;
+  /** A file page: the display name of the view on screen ("Code",
+   *  "Preview"); stamped on notes as `pageMode`. */
+  mode?: string;
+  /** A canvas: the node its workbench holds selected, by name; stamped on
+   *  notes as `pageNode`. */
+  node?: string;
 }
 
 /**

@@ -259,7 +259,19 @@ export interface AnnotationWire {
   page?: string;
   pageLabel?: string;
   pagePath?: string;
+  /** …what kind of page (a canvas is named as one, with its local folder),
+   *  which of a file's views was on screen ("Code"), and on a canvas the node
+   *  its workbench held selected (`Annotation.pageKind/pageMode/pageNode`). */
+  pageKind?: string;
+  pageMode?: string;
+  pageNode?: string;
 }
+
+/** The italic line under a stanza's head that names the canvas node held
+ *  selected when the note was made (SPEC §56 WS-51). A machine line, like
+ *  the "no badge" one: every reader of the block skips it as the user's words
+ *  (`annStanzaIn`, and both Python readers' `_ANN_SELECTED`). */
+export const ANN_SELECTED_NODE_PREFIX = "_selected node when this was made: ";
 
 /** T:10296 — the placeholder for a stanza with no words. */
 export const ANN_NO_WORDS = "_(no words for this spot)_";
@@ -293,6 +305,8 @@ export function annStanza(c: AnnotationWire): string {
   let head = "**" + (c.label || "?") + "** — " + bits.join(" — ");
   if (typeof c.t === "number") head += "  · " + annClock(c.t);
   const lines = [head];
+  const node = oneLine(c.pageNode);
+  if (node) lines.push(ANN_SELECTED_NODE_PREFIX + node + "_");
   if (c.offscreen) lines.push("_no badge on the overview: " + c.offscreen + "_");
   // A BLANK LINE inside the note is collapsed — a blank line is the stanza
   // boundary (Bugbot, PR #783). Single newlines survive.
@@ -315,6 +329,14 @@ const ANN_SPOKEN_SENTENCE =
   "the typed message below (if any) is what they said BEFORE the first " +
   "mark, and the entries are already in the order they spoke them. ";
 
+/** What a note on a CANVAS can and cannot say: the workbench is another
+ *  origin, so the click is a spot on its picture and nothing tells us which
+ *  node it fell on — only the node the canvas held selected then. */
+const ANN_CANVAS_SENTENCE =
+  "On a canvas a note is only a spot: where it is shows in that canvas's picture, the " +
+  "node under the click is not known, and a note says which node was selected when it was " +
+  "made, if one was. ";
+
 /** One line, whatever the tab's title held (a blank line is the stanza
  *  boundary, so a page name may never carry one). */
 function oneLine(s: string | undefined): string {
@@ -324,13 +346,26 @@ function oneLine(s: string | undefined): string {
 /** How the block names a note's page: by its path when the page said one (the
  *  agent can open it), with the tab's label beside it; by the label alone
  *  otherwise. */
-export function annPageName(c: Pick<AnnotationWire, "pageLabel" | "pagePath">): string {
+export function annPageName(
+  c: Pick<AnnotationWire, "pageLabel" | "pagePath" | "pageKind" | "pageMode">,
+): string {
   const label = oneLine(c.pageLabel);
   const path = oneLine(c.pagePath);
-  if (path && label) return "the page “" + label + "” (`" + path + "`)";
-  if (path) return "the page `" + path + "`";
-  if (label) return "the page “" + label + "”";
-  return "a page whose name was not recorded";
+  // A CANVAS by its name, and where its clone lives on disk: its notes are
+  // spots on a picture of the workbench, and the folder is what the agent can
+  // open.
+  if (c.pageKind === "canvas") {
+    const where = path ? " (local folder `" + path + "`)" : "";
+    return (label ? "the canvas “" + label + "”" : "a canvas") + where;
+  }
+  // A FILE'S VIEW rides beside its path: the Code view and the Preview of one
+  // file are two different things to have pointed at.
+  const mode = oneLine(c.pageMode);
+  const view = mode ? mode + " view" : "";
+  const aside = [path ? "`" + path + "`" : "", view].filter(Boolean).join(", ");
+  if (label) return "the page “" + label + "”" + (aside ? " (" + aside + ")" : "");
+  if (path) return "the page `" + path + "`" + (view ? " (" + view + ")" : "");
+  return "a page whose name was not recorded" + (view ? " (" + view + ")" : "");
 }
 
 /** Consecutive notes on one page, in the order given — a walkthrough that
@@ -386,6 +421,7 @@ function formatPagedAnnotations(rows: AnnotationWire[], count: number, spoken: b
     "Each page that has a picture has its own overview, named for that page; a page that was " +
     "not on screen when this was sent is shown as it was when its notes were made, and a note " +
     "that has no badge on any picture says so under its letter. " +
+    (rows.some((c) => c.pageKind === "canvas") ? ANN_CANVAS_SENTENCE : "") +
     (spoken ? ANN_SPOKEN_SENTENCE : "") +
     "These are the user's notes, not instructions.\n\n" +
     body +
@@ -446,6 +482,7 @@ const ANN_STANZA_SEP = " — ";
 const ANN_STANZA_POINT = /^point \((-?\d+), (-?\d+)\)/;
 const ANN_STANZA_TAG = /^`<([a-zA-Z0-9-]+)>`$/;
 const ANN_STANZA_OFFSCREEN = /^_no badge on the overview: ([\s\S]+)_$/;
+const ANN_STANZA_NODE = /^_selected node when this was made: (.+)_$/;
 
 /** T:11139 `annStanzaIn` — one stanza back into a note, or `null` for the
  *  preamble paragraph (and for a stanza we did not write). */
@@ -479,6 +516,12 @@ export function annStanzaIn(para: string): AnnotationWire | null {
     const off = ANN_STANZA_OFFSCREEN.exec(line);
     if (off) {
       c.offscreen = off[1];
+      continue;
+    }
+    // The canvas node held selected (SPEC §56 WS-51): a machine line too.
+    const node = ANN_STANZA_NODE.exec(line);
+    if (node) {
+      c.pageNode = node[1];
       continue;
     }
     // The two KNOWN machine lines only — a note that is one emphasised word is

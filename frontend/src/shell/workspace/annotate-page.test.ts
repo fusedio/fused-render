@@ -8,6 +8,8 @@ import {
   markedFrameIn,
   shownTabFrame,
   tabNoteCounts,
+  toolsUnfoldCost,
+  TOOLS_FOLD_GUESS,
 } from "./workspace-lib";
 
 describe("annotatePageKey — which document the anchors belong to", () => {
@@ -34,14 +36,28 @@ describe("annotatePageKey — which document the anchors belong to", () => {
 });
 
 describe("annotatePageOf — the page, described", () => {
-  test("a file: its published path wins over the place", () => {
+  test("a file: its published path wins over the place, and its view is named", () => {
     const p = annotatePageOf(
       "/explorer/view/w/d.html",
       "d.html",
       { kind: "file", file: "/w/d.html", dir: "/w" },
-      "/w/d.html",
+      { path: "/w/d.html", mode: "_render" },
     );
-    expect(p).toEqual({ key: "/explorer/view/w/d.html", label: "d.html", path: "/w/d.html", kind: "file", url: "/explorer/view/w/d.html" });
+    expect(p).toEqual({
+      key: "/explorer/view/w/d.html",
+      label: "d.html",
+      path: "/w/d.html",
+      kind: "file",
+      url: "/explorer/view/w/d.html",
+      mode: "Preview",
+    });
+  });
+
+  test("a file's view: what the page published, else the url's _mode, else none", () => {
+    const place = { kind: "file" as const, file: "/w/d.html", dir: "/w" };
+    expect(annotatePageOf("/explorer/view/w/d.html?_mode=code", "d.html", place, { path: "/w/d.html", mode: "code" }).mode).toBe("Code");
+    expect(annotatePageOf("/explorer/view/w/d.html?_mode=code", "d.html", place, null).mode).toBe("Code");
+    expect(annotatePageOf("/explorer/view/w/d.html", "d.html", place, null).mode).toBeUndefined();
   });
 
   test("an app page: the folder", () => {
@@ -49,9 +65,25 @@ describe("annotatePageOf — the page, described", () => {
     expect([p.kind, p.path]).toEqual(["app", "/w/myapp"]);
   });
 
-  test("a canvas: its name", () => {
-    const p = annotatePageOf("/canvases/prod/sales", "sales", { kind: "canvas", env: "prod", name: "sales", dir: null }, null);
-    expect([p.kind, p.path]).toEqual(["canvas", "sales"]);
+  test("a canvas: its local clone folder, and the node its workbench holds selected", () => {
+    const p = annotatePageOf(
+      "/canvases/prod/sales",
+      "sales",
+      { kind: "canvas", env: "prod", name: "sales", dir: "/c/canvas/prod/u/sales", file: "load_orders.py" },
+      null,
+    );
+    expect([p.kind, p.path, p.node]).toEqual(["canvas", "/c/canvas/prod/u/sales", "load_orders"]);
+    // No clone yet, nothing selected: no folder and no node — never the name
+    // dressed up as a path.
+    const bare = annotatePageOf("/canvases/prod/sales", "sales", { kind: "canvas", env: "prod", name: "sales", dir: null }, null);
+    expect([bare.kind, bare.path, bare.node]).toEqual(["canvas", null, undefined]);
+  });
+
+  test("a Git view and a folder listing are pages with nothing to mark", () => {
+    const git = annotatePageOf("/explorer/view/w/d.html?_mode=git", "d.html", { kind: "file", file: "/w/d.html", dir: "/w" }, { path: "/w/d.html", mode: "git" });
+    expect([git.kind, git.mode]).toEqual(["page", undefined]);
+    const folder = annotatePageOf("/explorer/view/w/data.v2", "data.v2", { kind: "folder", dir: "/w/data.v2", word: "Folder" }, null);
+    expect(folder.kind).toBe("page");
   });
 
   test("a shell page with no place: no path, kind page", () => {
@@ -153,5 +185,22 @@ describe("tabNoteCounts — which tabs wear a count", () => {
 
   test("no counts, no entries", () => {
     expect(tabNoteCounts([{ id: "a", url: "/home" }], {}).size).toBe(0);
+  });
+});
+
+describe("toolsUnfoldCost — the strip leaves its folded state only with room for the tools' words", () => {
+  test("no tools, no cost", () => {
+    expect(toolsUnfoldCost(null, 0)).toBe(0);
+    expect(toolsUnfoldCost(300, 0)).toBe(0);
+  });
+
+  test("the words' width, as last seen unfolded", () => {
+    expect(toolsUnfoldCost(260, 120)).toBe(140);
+    // A stale wide reading narrower than now never goes negative.
+    expect(toolsUnfoldCost(100, 120)).toBe(0);
+  });
+
+  test("never seen unfolded: a generous guess, so it cannot flip back and forth", () => {
+    expect(toolsUnfoldCost(null, 90)).toBe(TOOLS_FOLD_GUESS);
   });
 });

@@ -1077,7 +1077,7 @@ function findDeep(node: Record<string, unknown>, sel: string): unknown {
   return null;
 }
 
-function hostedMount() {
+function hostedMount(opts: { page?: () => AnnPage | null; gone?: { value: boolean } } = {}) {
   const f = framed();
   // The hosted layer is injected into the APP's document, so that document has
   // to be able to build nodes — the split layout's own never asks.
@@ -1124,7 +1124,8 @@ function hostedMount() {
       params: PARAMS,
       hosted: true,
       noPane: false,
-      annotateTarget: () => f.frame,
+      annotateTarget: () => (opts.gone?.value ? null : f.frame),
+      ...(opts.page ? { page: opts.page } : {}),
       canSend: () => true,
       autoSubmit: () => {
         autoSubmits.n += 1;
@@ -1241,4 +1242,78 @@ test("`pagehide` is the same teardown, and it is unbound with the mount", () => 
   act(() => w.views.fire("pagehide", {}));
   expect(w.rec.abandons).toBe(1);
   expect(w.rec.ends).toBe(0);
+});
+
+// ── the foreign posture: a page with nothing to mark PAUSES (SPEC §56 WS-51) ─
+
+const PAGE_A: AnnPage = { key: "/a", label: "a.html", path: "/w/a.html", kind: "file", mode: "Code" };
+const HOME: AnnPage = { key: "/home", label: "Home", path: null, kind: "page" };
+
+test("foreign posture: a walkthrough survives a page with nothing to mark, and resumes on the next", () => {
+  const gone = { value: false };
+  let page: AnnPage = PAGE_A;
+  const w = hostedMount({ page: () => page, gone });
+  act(() => api!.arm());
+  w.startMic();
+  act(() => api!.store.syncModeParam("2"));
+  // The reader switches to Home: no target.
+  gone.value = true;
+  page = HOME;
+  act(() => api!.target.poll());
+  expect(w.rec.ends).toBe(0);
+  expect(api!.machine.mode()).toBe("recording");
+  expect(api!.machine.armed()).toBe(true);
+  // …and back to a page with something to mark: the param says "2", which
+  // must not read as a reload mid-walkthrough.
+  gone.value = false;
+  page = PAGE_A;
+  act(() => api!.target.poll());
+  expect(w.rec.ends).toBe(0);
+  expect(api!.machine.mode()).toBe("recording");
+  act(() => w.r.unmount());
+});
+
+test("…outside the posture the same leave still ends it", () => {
+  const gone = { value: false };
+  const w = hostedMount({ gone });
+  act(() => api!.arm());
+  w.startMic();
+  gone.value = true;
+  act(() => api!.target.poll());
+  expect(w.rec.ends).toBe(1);
+  act(() => w.r.unmount());
+});
+
+test("foreign posture: a typed round pauses on a page with nothing to mark and re-arms after", () => {
+  const gone = { value: false };
+  let page: AnnPage = PAGE_A;
+  const w = hostedMount({ page: () => page, gone });
+  act(() => api!.arm());
+  gone.value = true;
+  page = HOME;
+  act(() => api!.target.poll());
+  expect(api!.machine.armed()).toBe(false);
+  expect(PARAMS.get("annmode")).toBe("1");
+  gone.value = false;
+  page = PAGE_A;
+  act(() => api!.target.poll());
+  expect(api!.machine.armed()).toBe(true);
+  act(() => w.r.unmount());
+});
+
+test("foreign posture: a note keeps its page's kind, its file's view and a canvas's selected node", () => {
+  const canvas: AnnPage = { key: "/canvases/prod/s", label: "s", path: "/c/s", kind: "canvas", node: "load_orders" };
+  let page: AnnPage = PAGE_A;
+  const w = mount(() => page);
+  act(() => {
+    api!.store.add({ content: "in code" });
+  });
+  page = canvas;
+  act(() => {
+    api!.store.add({ content: "on the canvas" });
+  });
+  const [a, b] = api!.store.list();
+  expect([a.pageKind, a.pageMode, a.pageNode]).toEqual(["file", "Code", undefined]);
+  expect([b.pageKind, b.pageMode, b.pageNode]).toEqual(["canvas", undefined, "load_orders"]);
+  act(() => w.r.unmount());
 });

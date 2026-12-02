@@ -306,6 +306,24 @@ def test_page_headings_are_not_notes(agent):
     assert agent._ann_notes(PAGED_ANNOTATIONS) == "bigger · here too"
 
 
+# A canvas note (SPEC §56 WS-51): the canvas named with its local folder, and
+# the node held selected when the note was made on an italic machine line under
+# the head — which neither reader may fold into the user's words.
+CANVAS_ANNOTATIONS = (
+    "<annotations>\nThe user annotated 1 thing on the canvas “sales” (local "
+    "folder `/c/canvas/prod/u/sales`), which was open in the window beside "
+    "this chat.\n\n"
+    "**A** — point (3, 4) — no element under it\n"
+    "_selected node when this was made: load_orders_\n"
+    "this join is slow\n</annotations>"
+)
+
+
+def test_the_selected_node_line_is_not_a_note(agent):
+    assert tasks_store.ann_notes(CANVAS_ANNOTATIONS) == "this join is slow"
+    assert agent._ann_notes(CANVAS_ANNOTATIONS) == "this join is slow"
+
+
 def test_free_text_still_wins_over_the_notes_on_the_pins(agent, target):
     """The pins are a FALLBACK. When the user both pinned and typed, the typed
     words are the title — they are the thing they wrote to be read."""
@@ -420,6 +438,7 @@ def test_the_templates_stripper_and_the_servers_agree_exactly(agent, text):
     # heading PARAGRAPH between stanza runs, which neither reader may take for
     # a note.
     PAGED_ANNOTATIONS,
+    CANVAS_ANNOTATIONS,
     "",
 ])
 def test_the_two_annotation_readers_agree_exactly(agent, text):

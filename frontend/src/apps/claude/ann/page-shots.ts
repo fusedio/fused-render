@@ -19,10 +19,12 @@ import { noteOnPage } from "./pages";
 import type { Annotation } from "./types";
 
 /** How long after the last change to a page's notes its picture is retaken.
- *  Short, because a note made just before a tab switch has no spot on the kept
- *  picture unless this fired first; not zero, so a run of quick edits is one
- *  capture. */
-export const PAGE_SHOT_DELAY_MS = 250;
+ *  As good as at once: a note made just before a tab switch has no spot on the
+ *  kept picture unless this fired first, and at 250 ms a reader who saved a
+ *  note and went straight to another tab sent that page with no picture (a
+ *  real run, 2026-12-02). Not zero, so the paint the note's own pin rides lands
+ *  first; a run of quick edits is still one capture at a time (`running`). */
+export const PAGE_SHOT_DELAY_MS = 40;
 
 /** What the camera hands back: one bitmap and, from the same instant, where
  *  each of the page's notes is in it. */

@@ -14,7 +14,8 @@
 import { rootedFsPath } from "@platform/lib/path-url";
 import { PENDING_KEY_PREFIX } from "@platform/lib/queue";
 import { appPathFromPath } from "@shell/current-apps-lib";
-import type { RailPlace } from "@shell/claude-rail/claude-rail-lib";
+import { nodeName, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
+import { modeTitle } from "@platform/lib/mode-name";
 import type { WorkbenchEnv } from "@apps/canvases/api";
 import type { AnnPage } from "@apps/claude/ann/types";
 import { isAbsoluteDir, isTasksUrl, tasksPageUrl, tasksSeedKey } from "@shell/tasks-tab-lib";
@@ -733,35 +734,52 @@ export function annotatePageKey(url: string): string {
  * What the panel's chat is told about the page the active tab shows
  * (`ClaudeChat.annotatePage`): its key, the strip's label, a path for the
  * agent's benefit — what the page itself published (its file's path in
- * `fileModes`, else its rail place: the file, the folder, the canvas's name) —
- * and its kind.
+ * `fileModes`, else its rail place: the file, the folder, a canvas's local
+ * clone folder) — and its kind. A file page also says which of its views is
+ * on screen (`mode`: the page's published mode, else the url's `_mode`, by
+ * its display name), and a canvas the node its workbench holds selected
+ * (`node`), so a note made in Code view and one made in the Preview, or one
+ * made with a node selected, can be told apart on the wire.
+ *
+ * `kind` "page" is a page with nothing to mark (Home, Settings, Tasks, a
+ * folder listing, a Git view…), which the chat calls a system page.
  */
 export function annotatePageOf(
   url: string,
   label: string,
   place: RailPlace | null,
-  publishedPath: string | null,
+  published: { path?: string | null; mode?: string | null } | null,
 ): AnnPage {
-  const tk = tabKind(url);
+  // The place settles what the url can only guess (`data.v2` is a folder),
+  // and a Git view is a page of its own (WS-25), with nothing to mark.
+  const tk = tabKindOf(url, place);
   const kind: AnnPage["kind"] =
-    place?.kind === "canvas" || tk === "canvas"
-      ? "canvas"
-      : tk === "app" || (place?.kind === "folder" && place.word === "App")
-        ? "app"
-        : place?.kind === "file" || tk === "file"
-          ? "file"
-          : "page";
+    tk === "git"
+      ? "page"
+      : place?.kind === "canvas" || tk === "canvas"
+        ? "canvas"
+        : tk === "app" || (place?.kind === "folder" && place.word === "App")
+          ? "app"
+          : place?.kind === "file" || tk === "file"
+            ? "file"
+            : "page";
   const placePath =
     place?.kind === "file"
       ? place.file
       : place?.kind === "folder"
         ? place.dir
         : place?.kind === "canvas"
-          ? place.name
+          ? place.dir
           : null;
   // NO_PLACE's sentinel dir (`\u0000`) is not a path.
-  const path = publishedPath || (placePath && placePath !== "\u0000" ? placePath : null);
-  return { key: annotatePageKey(url), label, path, kind, url };
+  const path = published?.path || (placePath && placePath !== "\u0000" ? placePath : null);
+  const out: AnnPage = { key: annotatePageKey(url), label, path, kind, url };
+  if (kind === "file") {
+    const m = published?.mode || new URLSearchParams(splitUrl(url).query).get("_mode");
+    if (m) out.mode = modeTitle(m);
+  }
+  if (kind === "canvas" && place?.kind === "canvas" && place.file) out.node = nodeName(place.file);
+  return out;
 }
 
 /**
@@ -1409,6 +1427,19 @@ export function stripOverflow(
 ): { left: boolean; right: boolean } | null {
   if (scrollWidth <= clientWidth + Math.max(0, regained) + 1) return null;
   return { left: moreLeft, right: moreRight };
+}
+
+/** What the page tools at the strip's end would take back if they unfolded
+ *  their words (px), for `stripOverflow`'s `regained` (SPEC §56 WS-51): the
+ *  tools fold while the tabs overflow, so leaving that state must leave room
+ *  for the words, or the two would flip each other on every measure. `wide`
+ *  is their width last seen unfolded (null: never seen), `now` their width
+ *  now; no tools, no cost. */
+export const TOOLS_FOLD_GUESS = 150;
+export function toolsUnfoldCost(wide: number | null, now: number): number {
+  if (now <= 0) return 0;
+  if (wide === null) return TOOLS_FOLD_GUESS;
+  return Math.max(0, wide - now);
 }
 
 /** How far one press of an arrow walks: most of a stripful, never less than

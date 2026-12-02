@@ -2029,6 +2029,9 @@ _ANN_BLOCK = re.compile(r"<%s>(.*?)</%s>" % (_ANN_TAG, _ANN_TAG), re.DOTALL)
 _ANN_STANZA_HEAD = re.compile(r"^\*\*(.+?)\*\* — ")
 _ANN_NO_WORDS = "_(no words for this spot)_"
 _ANN_OFFSCREEN = re.compile(r"^_no badge on the overview: .+_$", re.DOTALL)
+# The canvas node held selected when a note was made (SPEC §56 WS-51,
+# `protocol/wire.ts ANN_SELECTED_NODE_PREFIX`): a machine line, not the user's.
+_ANN_SELECTED = re.compile(r"^_selected node when this was made: .+_$")
 
 # The annotation notes as they were written BEFORE that tag existed: one opening
 # sentence, a paragraph of field notes for the model, and a fenced json payload.
@@ -2052,7 +2055,8 @@ def _ann_notes_md(block: str) -> str:
         if not lines or not _ANN_STANZA_HEAD.match(lines[0]):
             continue            # the preamble paragraph, or something we did not write
         said = [ln for ln in lines[1:]
-                if ln != _ANN_NO_WORDS and not _ANN_OFFSCREEN.match(ln)]
+                if ln != _ANN_NO_WORDS and not _ANN_OFFSCREEN.match(ln)
+                and not _ANN_SELECTED.match(ln)]
         if said:
             notes.append(" ".join(said))
     return " · ".join(notes)

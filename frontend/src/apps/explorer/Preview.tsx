@@ -1399,6 +1399,7 @@ function TemplatePreview({
           newTask: { target: fsPath, waiting: null, on: null },
           fileModes: {
             path: fsPath,
+            mode: entry.mode,
             rev: snapshotSha ?? "",
             // Git is a mode of the tab's menu only — no rail door (WS-21).
             doors: contentModes

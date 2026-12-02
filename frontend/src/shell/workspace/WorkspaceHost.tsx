@@ -372,21 +372,21 @@ export default function WorkspaceHost({
   const labelOf = (t: Tab) => tabLabel(t.url, t.docTitle, brand);
 
   // ---- what the panel's chat marks (SPEC §56 WS-51) ------------------------
-  // THE ACTIVE TAB'S PAGE, as three getters the panel's chat asks on every
-  // poll and every paint. Built ONCE (the chat's annotation target keeps the
-  // first getter it is handed for the life of its mount) and reading only live
-  // refs — `st`, `frames`, `R.places` — never a render's state, so a tab switch
-  // is seen at the next ask without remounting the chat. A hidden tab is never
-  // the answer: only the shown one's page may be marked or photographed.
+  // THE ACTIVE TAB'S PAGE, as two getters the panel's chat asks on every poll
+  // and every paint. Built ONCE (the chat's annotation target keeps the first
+  // getter it is handed for the life of its mount) and reading only live refs
+  // — `st`, `frames`, `R.places` — never a render's state, so a tab switch is
+  // seen at the next ask without remounting the chat. A hidden tab is never
+  // the answer: only the shown one's page may be marked or photographed, and
+  // only through the content frame the page marked (a page with nothing to
+  // mark — Home, Settings, a folder listing — gets no tools at all).
   const annGetters = useRef<{
     target: () => HTMLIFrameElement | null;
     page: () => AnnPage | null;
-    shot: () => HTMLIFrameElement | null;
   } | null>(null);
   if (!annGetters.current) {
     annGetters.current = {
       target: () => markedFrameIn(frames.get(st.active)),
-      shot: () => shownTabFrame(frames.get(st.active)),
       page: () => {
         const f = shownTabFrame(frames.get(st.active));
         const t = st.tabs.get(st.active);
@@ -394,10 +394,15 @@ export default function WorkspaceHost({
         const url = readFrameLoc(f) ?? t.url;
         const pub = liveInfo(R.places.get(st.active), f);
         const place = (pub?.place as RailPlace | undefined) ?? t.place ?? placeOfUrl(url);
-        return annotatePageOf(url, labelOf(t), place, pub?.fileModes?.path ?? null);
+        return annotatePageOf(url, labelOf(t), place, pub?.fileModes ?? null);
       },
     };
   }
+  // THE PAGE TOOLS' SLOT at the strip's right end (TabStrip), state so the
+  // panel's chat re-renders into it once it mounts; and what changes whenever
+  // the active tab or its page does, so the chat can ask about a tab switch
+  // in the middle of a round the moment it happens (its polls are the net).
+  const [toolsSlot, setToolsSlot] = useState<HTMLElement | null>(null);
 
   // THE UNSENT NOTES PER PAGE the panel chat reports (SPEC §56 WS-51), by page
   // key; mapped onto tabs below by each tab's CURRENT page.
@@ -1780,7 +1785,8 @@ export default function WorkspaceHost({
       onNavigate={(url) => openHref(url)}
       annotateTarget={annGetters.current.target}
       annotatePage={annGetters.current.page}
-      shotTarget={annGetters.current.shot}
+      pageToolsSlot={toolsSlot}
+      pageSignal={st.active + "\n" + (st.tabs.get(st.active)?.url ?? "")}
       onShowPage={showPage}
       onPageNotes={onPageNotes}
     />
@@ -1793,6 +1799,7 @@ export default function WorkspaceHost({
           tabs={stripTabs}
           onSelect={(id) => activate(id, "push")}
           onClose={(id) => close(id)}
+          onToolsSlot={setToolsSlot}
           plus={
             <NewTabMenu
               home={config.home}

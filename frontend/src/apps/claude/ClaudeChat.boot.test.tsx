@@ -324,7 +324,6 @@ test("the FOREIGN posture's target is never the chat's pane: has_pane 0, no app-
     initialAsk: "fix the chart",
     annotateTarget: hostFrameStub(),
     annotatePage: () => ({ key: "/explorer/view/w/q/sine.html", label: "sine.html", path: "/w/q/sine.html", kind: "file" }),
-    shotTarget: () => null,
   });
   await settle(20);
   expect(started().length).toBe(1);
