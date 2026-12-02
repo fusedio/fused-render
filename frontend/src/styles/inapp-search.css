@@ -1,11 +1,11 @@
-/* ---- The in-app search (shell/search/InAppSearch.tsx; SPEC §57) -----------
-   The native ⌥Space panel's page (frontend/launcher.html), copied rule for
-   rule — the 680px panel, its font stacks, the 22px field, the 48px rows, the
-   hints, the section heads, the foot — over the window's scrim, centred. Its
-   colours are that page's own palette, as tokens (tokens.css `--search-*`,
-   one value set per theme), so it follows the APP's light/dark rather than the
-   page's `prefers-color-scheme`. The native page keeps its own copy of these
-   rules, so neither can move the other. */
+/* ---- The in-app search: what only the app's host has (SPEC §57) ------------
+   The panel itself — its 680px, its field, rows, heads and foot — is the
+   launcher view's one stylesheet (styles/launcher-view.css), shared with the
+   native ⌥Space panel's page. Here: its colours, from the app's theme (the
+   `--search-*` tokens, tokens.css: the native page's palette, value for value,
+   one set per theme — so it follows the APP's light/dark, not the OS's); the
+   scrim; the place just under the path bar, centred across; the glass; and the
+   height cap, past which the list scrolls inside the panel. */
 
 .inapp-search-scrim {
   position: fixed;
@@ -14,296 +14,61 @@
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: 18vh 16px 16px;
+  /* Just under the path bar (a tab's sits at about 43–72px; a plain window's
+     higher), in every window size. */
+  padding: 48px 16px 16px;
   box-sizing: border-box;
   background: var(--scrim);
   animation: modal-scrim-in var(--dur-med) var(--ease-out);
 }
 
-/* launcher.html `#panel` + its dev glass (`body.dev #panel`): no border, so the
-   rows are the panel's 656px. The native panel's NSVisualEffectView blur is the
-   backdrop filter here. */
+/* launcher.html's dev glass (`body.dev .lv-panel`), with the native panel's
+   NSVisualEffectView blur as a backdrop filter; no border, so the rows keep the
+   panel's 656px. */
 .inapp-search {
+  --lv-fg: var(--search-fg);
+  --lv-fg-dim: var(--search-fg-dim);
+  --lv-fg-faint: var(--search-fg-faint);
+  --lv-sel-bg: var(--search-sel-bg);
+  --lv-sel-fg: var(--search-sel-fg);
+  --lv-line: var(--search-line);
+  --lv-kbd-bg: var(--search-kbd-bg);
+  --lv-mono-fg: var(--tile-fg);
+  --lv-dot: var(--search-dot);
+  --lv-dot-ring: var(--search-dot-ring);
+  --lv-dot-shine: var(--search-dot-shine);
+  --lv-dot-shine-0: var(--search-dot-shine-0);
+  --lv-dot-shadow: var(--search-dot-shadow);
   width: 680px;
   max-width: 100%;
-  max-height: calc(82vh - 32px);
-  box-sizing: border-box;
+  max-height: calc(100vh - 64px);
   display: flex;
   flex-direction: column;
-  padding: 10px 12px 8px;
   border-radius: 18px;
   background: var(--search-panel);
   -webkit-backdrop-filter: blur(30px) saturate(1.6);
   backdrop-filter: blur(30px) saturate(1.6);
   box-shadow: 0 12px 40px var(--search-shadow);
-  color: var(--search-fg);
-  font: 13px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, sans-serif;
-  -webkit-font-smoothing: antialiased;
-  user-select: none;
-  -webkit-user-select: none;
   animation: modal-dialog-in var(--dur-med) var(--ease-out);
 }
 
-.inapp-search-field {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 10px 12px;
-  border-bottom: 1px solid var(--search-line);
-  flex: none;
-}
-
-.inapp-search-q {
-  flex: 1;
-  min-width: 0;
-  font: 400 22px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", Helvetica, sans-serif;
-  color: var(--search-fg);
-  background: transparent;
-  border: 0;
-  outline: 0;
-  padding: 2px 0;
-  -webkit-user-select: text;
-  user-select: text;
-}
-
-.inapp-search-q::placeholder {
-  color: var(--search-fg-faint);
-}
-
-.inapp-search-mark {
-  width: 20px;
-  height: 20px;
-  flex: none;
-  opacity: 0.5;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.inapp-search-mark svg {
-  width: 17px;
-  height: 17px;
-}
-
-.inapp-search-list {
-  list-style: none;
-  margin: 10px 0 0;
-  padding: 0;
+/* The panel fills the box and stops at its height: the list scrolls. */
+.inapp-search .lv-panel {
+  width: auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+}
+
+.inapp-search .lv-field,
+.inapp-search .lv-empty,
+.inapp-search .lv-foot,
+.inapp-search .lv-row,
+.inapp-search .lv-sect {
+  flex: none;
+}
+
+.inapp-search .lv-list {
   min-height: 0;
   overflow-y: auto;
-}
-
-.inapp-search-list:empty {
-  margin: 0;
-}
-
-.inapp-search-row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  height: 48px;
-  flex: none;
-  box-sizing: border-box;
-  padding: 0 14px;
-  border-radius: 10px;
-  cursor: default;
-}
-
-.inapp-search-row.is-sel {
-  background: var(--search-sel-bg);
-  color: var(--search-sel-fg);
-}
-
-.inapp-search-icon {
-  position: relative;
-  width: 32px;
-  height: 32px;
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.inapp-search-icon img,
-.inapp-search-icon .inapp-search-mono {
-  border-radius: 8px;
-}
-
-/* running badge: green dot on the icon's upper-left corner, like the Dock's */
-.inapp-search-icon .inapp-search-dot {
-  position: absolute;
-  left: -3px;
-  top: -3px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  z-index: 2;
-  background:
-    radial-gradient(circle at 35% 30%, var(--search-dot-shine) 0, var(--search-dot-shine-0) 45%),
-    var(--search-dot);
-  box-shadow:
-    0 0 0 2px var(--search-dot-ring),
-    0 1px 3px var(--search-dot-shadow);
-  pointer-events: none;
-}
-
-.inapp-search-icon img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  display: block;
-}
-
-/* A bot is its face (the bots page's avatar), no plate. */
-.inapp-search-row.is-bot .inapp-search-icon svg {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-
-/* Home and Bots: the app artwork scaled by --home-scale, clipped by the radius. */
-.inapp-search-icon.is-home {
-  overflow: hidden;
-  border-radius: 8px;
-}
-
-.inapp-search-icon.is-home img {
-  width: var(--home-scale);
-  height: var(--home-scale);
-  flex: none;
-  max-width: none;
-  border-radius: 0;
-  object-fit: cover;
-}
-
-.inapp-search-mono {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font: 600 14px/1 -apple-system, BlinkMacSystemFont, sans-serif;
-  color: var(--tile-fg);
-  letter-spacing: 0.5px;
-}
-
-.inapp-search-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-.inapp-search-name {
-  font-size: 15px;
-  flex: none;
-}
-
-.inapp-search-row.is-file .inapp-search-name {
-  font-size: 14px;
-}
-
-.inapp-search-sub {
-  font-size: 13px;
-  color: var(--search-fg-dim);
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.inapp-search-hint {
-  flex: none;
-  font-size: 13px;
-  color: var(--search-fg-faint);
-  min-width: 30px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.inapp-search-row.is-sel .inapp-search-hint {
-  color: var(--search-fg-dim);
-}
-
-.inapp-search-sect {
-  padding: 10px 14px 4px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.4px;
-  text-transform: uppercase;
-  color: var(--search-fg-faint);
-}
-
-.inapp-search-glyph {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--search-fg-dim);
-}
-
-.inapp-search-glyph svg {
-  width: 22px;
-  height: 22px;
-}
-
-.inapp-search-empty {
-  padding: 18px 12px 8px;
-  text-align: center;
-  color: var(--search-fg-dim);
-  font-size: 13px;
-}
-
-.inapp-search-empty .inapp-search-tip {
-  display: block;
-  margin-top: 6px;
-  color: var(--search-fg-faint);
-  font-size: 12.5px;
-}
-
-.inapp-search-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: 10px;
-  padding: 9px 12px 2px;
-  border-top: 1px solid var(--search-line);
-  font-size: 12px;
-  color: var(--search-fg-faint);
-  flex: none;
-}
-
-.inapp-search-foot .inapp-search-keys {
-  display: flex;
-  gap: 12px;
-}
-
-.inapp-search-foot kbd {
-  font: inherit;
-  font-size: 11px;
-  padding: 1px 6px;
-  border-radius: 5px;
-  background: var(--search-kbd-bg);
-  color: var(--search-fg-dim);
-  margin-right: 4px;
-}
-
-/* launcher.html `#shortcut`: the same pill (a label here — re-recording is
-   Settings › Keyboard), its hover wash included. */
-.inapp-search-shortcut {
-  padding: 2px 6px;
-  border-radius: 6px;
-  color: var(--search-fg-dim);
-  font-size: 12px;
-}
-
-.inapp-search-shortcut:hover {
-  background: var(--search-kbd-bg);
 }

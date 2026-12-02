@@ -14122,29 +14122,35 @@ nothing here exists and nothing changes.
 
 ## 57. In-App Search — The Launcher, Inside The Window (D1556)
 
-The native ⌥Space launcher (`frontend/launcher.html`, a macOS NSPanel) has a
-copy inside every app window, so search exists where the panel does not
+The native ⌥Space launcher (`frontend/launcher.html`, a macOS NSPanel) is
+drawn inside every app window too — the same view — so search exists where the panel does not
 (Windows, Linux, a browser) and opens over the window the reader is in. The
 native panel, its ⌥Space hotkey and its Settings rows are unchanged: a Mac
 has both.
 
-- **IS-1 One search, the launcher's.** A centred modal over the window's
-  scrim, drawn like the panel's page rule for rule (shell/search
-  `InAppSearch`, styles/inapp-search.css): 680px wide, the 22px field, 48px
-  rows — an app's icon or letter tile, a bot's face, the file / folder / S3 /
-  canvas glyphs, the running dot, the name and its grey path (the home
-  folder as `~`, Windows' included), the "Files" and "S3" heads, Home and
-  Bots at the foot — and the foot's ↑↓ / ↩ hints with the shortcut at its
-  right. Same rows in the same order from the same `GET /api/launcher?q=`,
-  newest query wins (the order, subtitles, digit hints and glyphs are one
-  module the panel's page uses too, `src/launcher/launcher-lib`). Its
-  colours are the app's tokens: it follows the app's light/dark, not the
-  OS's: the panel page's own palette, per theme, as `--search-*` tokens
-  (translucent panel with a backdrop blur, the same washes, inks and font
-  stacks). The Bots row shows only where the app offers Bots (WS-50's gate).
-  Opening shows the last empty-query list at once (fetched in the background
-  once the window has drawn it) and the fresh reply replaces it; the
-  empty-state copy shows only once a reply has said there is nothing.
+- **IS-1 One search, the launcher's — the same view.** The native panel's
+  page and the app's modal mount ONE view (`src/launcher/launcher-view`: the
+  field, the list, its rows and heads, the empty state, the foot, the search
+  over `GET /api/launcher?q=` with newest query wins, selection, pointer and
+  keys) and ONE stylesheet (`styles/launcher-view.css`), each host setting
+  its colours (`--lv-*`): the native page from `prefers-color-scheme`, the app
+  from its theme (`--search-*` tokens, the native palette value for value), so
+  the app's copy follows the app's light/dark, not the OS's. 680px wide, the
+  22px field, 48px rows — an app's icon or letter tile, a bot's face, the file
+  / folder / S3 / canvas glyphs, the running dot, the name and its grey path
+  (the home folder as `~`, Windows' included), the "Files" and "S3" heads,
+  Home and Bots at the foot — and the foot's ↑↓ / ↩ hints with the shortcut at
+  its right (the native page's click-to-record button; the app's label). In
+  the app it is a modal over the window's scrim, its top edge 48px from the
+  window's top — on the path bar — centred across; it is never
+  taller than the window less that offset and a 16px gutter, and the list
+  scrolls inside it. The Bots row shows only where the app offers Bots (WS-50's
+  gate). Both hosts: an opening shows the last empty-query list at once (the
+  app reads it in the background once the window has drawn the search) and
+  the fresh reply replaces it; the empty-state copy shows only once a reply
+  has said there is nothing; a row opens only once it was answered for the
+  text in the field (typed ahead of its reply, ↩, a digit or a click do
+  nothing; `+0` is always Home); the field is a combobox over the list.
 - **IS-2 Keys.** ↑/↓ select, a pointer move selects, ↩ or a click opens, Esc
   clears a query and then closes, `<row modifier>+1…9` opens the Nth row and
   `+0` Home (the launcher's row modifier, ⌥ by default; Alt off a Mac), Tab

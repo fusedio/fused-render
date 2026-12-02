@@ -1,24 +1,20 @@
-// The ⌥Space launcher (launcher.html → here): the old fused_render/static/launcher.html script, ported to a Vite
-// entry so a bot row can wear its face from the one drawing (../dock/lib faceSvg, shared with the menu-bar Dock).
-// Everything else is the static page's logic, kept as it was: the newest-query-wins search over GET /api/launcher,
-// the footer shortcut recorder (PUT /api/prefs + POST /api/launcher/suspend), the keyboard, the size report and the
-// bridge to the native panel (fused_render/launcher_panel.py).
+// The ⌥Space launcher (launcher.html → here), hosted in a WKWebView panel by fused_render/launcher_panel.py; a
+// plain browser tab works too (dev backdrop, opens navigate). The panel itself — the field, the rows, the search
+// over GET /api/launcher, the keys — is the launcher's VIEW (./launcher-view), the one the app window's in-app
+// search draws too (SPEC §57). What is this page's own: the bridge to the native panel (`size`, `open`, `home`,
+// `close`; `launcherShown`, `launcherSettings`), the foot's click-to-record shortcut button (PUT /api/prefs +
+// POST /api/launcher/suspend), and the size report.
 //
 // What the rows ARE is the server's call: apps (app/appfile) and, by typing, bots and — with Canvases on
 // (launcher.py `_canvases_offered`; this page never reads the flag) — cloned canvases (`kind: "canvas"`, opening the
 // canvas's editor), then files and folders, then the bottom rows (the shell home and the Bots page, `home: true`,
 // kinds "home" and "bots"). The bottom rows sit under the list while the query is empty; a typed query ranks them
 // with everything else (launcher.py `results`), so the page keeps the server's `apps` order as it came.
-import { faceSvg } from "../dock/lib";
+import "../styles/launcher-view.css";
 import botHomeImg from "@assets/fusedbot-icon-1024.png";
 import renderHomeImg from "@assets/fusedrender-icon-1024.png";
-// The list's order, a row's subtitle, digit hint, section, glyph and the empty copy are shared with the shell's
-// in-app search (shell/search/InAppSearch.tsx): one copy, so the two never read differently.
-import {
-  emptyCopy as emptyCopyOf, homeIconScale, listIsEmpty, monogramHue, monogramLetter, orderRows, rowGlyph,
-  rowHint as rowHintOf, rowModsHeld as rowModsHeldOf, rowModifierSymbol, rowSection, rowSubtitle,
-  type LauncherReply, type LauncherRow,
-} from "./launcher-lib";
+import type { LauncherRow } from "./launcher-lib";
+import { mountLauncherView } from "./launcher-view";
 
 interface LauncherSettings {
   hotkey?: string;
@@ -44,19 +40,54 @@ const bridge = (): Bridge | undefined =>
 const INAPP = navigator.userAgent.includes("FusedRender/");
 document.body.classList.add(INAPP ? "inapp" : "dev");
 
-const q = document.getElementById("q") as HTMLInputElement;
-const list = document.getElementById("list") as HTMLElement;
-const empty = document.getElementById("empty") as HTMLElement;
-const shortcut = document.getElementById("shortcut") as HTMLButtonElement;
-const panel = document.getElementById("panel") as HTMLElement;
 const HDRS = { "X-Fused": "1", "Content-Type": "application/json" };
+const state = { recording: false, settings: null as LauncherSettings | null, lastH: 0 };
 
-const state = {
-  apps: [] as LauncherRow[], files: [] as LauncherRow[], remote: [] as LauncherRow[], filesReason: "",
-  rows: [] as LauncherRow[],
-  els: [] as HTMLElement[], sel: 0, seq: 0, recording: false, settings: null as LauncherSettings | null,
-  lastH: 0, rowMods: ["alt"], rowSym: "⌥",
-};
+// ---------- actions ----------
+function openHome() {
+  const b = bridge();
+  if (b) b.postMessage({ type: "home" });
+  else location.href = "/";
+}
+// The Bots page row: the native side opens the page itself on `kind: "bots"`, no key.
+function openBots() {
+  const b = bridge();
+  if (b) b.postMessage({ type: "open", kind: "bots", key: "" });
+  else location.href = "/bots";
+}
+function open(app: LauncherRow) {
+  if (app.home) { if (app.kind === "bots") openBots(); else openHome(); return; }
+  // The native side opens by (kind, key): a bot's key is its id (the row's `path`), an s3 row's its `s3://`
+  // address, anything else its real path.
+  const b = bridge();
+  if (b) b.postMessage({ type: "open", kind: app.kind, key: app.path });
+  else location.href = app.url || "/";
+}
+function close() {
+  bridge()?.postMessage({ type: "close" });
+}
+
+// ---------- the view ----------
+const shortcut = document.createElement("button");
+shortcut.type = "button";
+shortcut.title = "Click, then press the new shortcut";
+shortcut.textContent = "⌥Space";
+const view = mountLauncherView(document.getElementById("root") as HTMLElement, {
+  onPick: open,
+  onClose: close,
+  onRender: () => report(),
+  images: { home: renderHomeImg, bots: botHomeImg },
+  shortcut,
+  keyTarget: document,
+  mac: true,
+});
+const panel = view.panel;
+function report() {
+  const h = Math.ceil(panel.getBoundingClientRect().height);
+  if (h === state.lastH) return;
+  state.lastH = h;
+  bridge()?.postMessage({ type: "size", width: panel.offsetWidth, height: h });
+}
 
 // ---------- net ----------
 async function put(body: Record<string, unknown>): Promise<LauncherSettings> {
@@ -72,24 +103,6 @@ function suspend(on: boolean) {
   fetch("/api/launcher/suspend", { method: "POST", headers: HDRS, body: JSON.stringify({ on }) })
     .catch(() => undefined);
 }
-// Newest query wins: a slow reply for an older query is dropped.
-async function query(text: string) {
-  const seq = ++state.seq;
-  try {
-    const r = await fetch("/api/launcher?q=" + encodeURIComponent(text), { cache: "no-store" });
-    if (!r.ok) return;
-    const data = (await r.json()) as LauncherReply;
-    if (seq !== state.seq) return;
-    const ordered = orderRows(data, text);
-    state.apps = ordered.apps;
-    state.files = ordered.files;
-    state.remote = ordered.remote;
-    state.filesReason = ordered.filesReason;
-    state.rows = ordered.rows;
-    state.sel = 0;
-    render();
-  } catch (e) { console.warn("launcher query failed", e); }
-}
 async function loadSettings() {
   try {
     const r = await fetch("/api/prefs", { cache: "no-store" });
@@ -98,11 +111,7 @@ async function loadSettings() {
 }
 function setSettings(h: LauncherSettings) {
   state.settings = h;
-  if (h.row_modifier) {
-    state.rowMods = h.row_modifier.split("+");
-    state.rowSym = rowModifierSymbol(state.rowMods, h.row_modifier_display, true);
-    state.els.forEach((li, i) => { if (i !== state.sel) hintOf(li).textContent = rowHint(i); });
-  }
+  if (h.row_modifier) view.setRowModifier(h.row_modifier.split("+"), h.row_modifier_display);
   if (state.recording) return;
   shortcut.textContent = h.display || h.hotkey || "—";
   shortcut.classList.toggle("bad", h.bound === false);
@@ -111,170 +120,20 @@ function setSettings(h: LauncherSettings) {
     : "Click, then press the new shortcut";
 }
 
-// ---------- render ----------
-function monogram(name: string) {
-  const d = document.createElement("div");
-  d.className = "mono";
-  d.style.background = `hsl(${monogramHue(name)} 45% 48%)`;
-  d.textContent = monogramLetter(name);
-  return d;
-}
-const subtitle = (app: LauncherRow) => rowSubtitle(app);
-const rowHint = (i: number) => rowHintOf(state.rows, i, q.value, state.rowSym);
-const hintOf = (li: HTMLElement) => li.querySelector(".hint") as HTMLElement;
-// A bottom row wears an icon, as the Dock's Home tile does (src/dock/dock.ts setHome): the bots artwork (1024 px,
-// scale 1024/824) for the Bots row, Fused Render's sparkle card (scale 1/0.88) for the home, scaled so the card
-// fills the box and the box's radius clips the transparent margin.
-function homeIcon(icon: HTMLElement, row: LauncherRow) {
-  const b = row.kind === "bots";
-  icon.classList.add("home");
-  icon.style.setProperty("--home-scale", homeIconScale(row));
-  const img = document.createElement("img");
-  img.alt = "";
-  img.draggable = false;
-  img.src = b ? botHomeImg : renderHomeImg;
-  icon.appendChild(img);
-}
-const rowModsHeld = (e: KeyboardEvent) => rowModsHeldOf(e, state.rowMods);
-const emptyCopy = (text: string) => emptyCopyOf(text, state.filesReason);
-function render() {
-  list.textContent = "";
-  empty.textContent = "";
-  state.els = [];
-  const rows = state.rows;
-  // Nothing to show: under an empty query the bottom rows are always there, so "nothing" is nothing but them;
-  // under a typed query they are ranked results like any other, so only a bare list is empty.
-  const text = q.value.trim();
-  if (listIsEmpty(rows, text)) {
-    const { line, tip } = emptyCopy(text);
-    empty.textContent = line;
-    if (tip) {
-      const span = document.createElement("span");
-      span.className = "tip";
-      span.textContent = tip;
-      empty.appendChild(span);
-    }
-  }
-  let sect = "";
-  rows.forEach((app, i) => {
-    const kind = rowSection(app);
-    if (kind && kind !== sect && (kind === "files" || kind === "remote")) {
-      const h = document.createElement("li");
-      h.className = "sect";
-      h.setAttribute("aria-hidden", "true");
-      h.textContent = kind === "remote" ? "S3" : "Files";
-      list.appendChild(h);
-    }
-    if (kind) sect = kind;
-    const li = document.createElement("li");
-    li.className = "row" + (i === state.sel ? " sel" : "") + (kind === "files" || kind === "remote" ? " file" : "")
-      + (app.kind === "bot" ? " bot" : "");
-    li.setAttribute("role", "option");
-    li.dataset.i = String(i);
-    const icon = document.createElement("div");
-    icon.className = "icon";
-    if (app.home) {
-      homeIcon(icon, app);
-    } else if (app.kind === "bot") {
-      icon.innerHTML = faceSvg({ id: app.id || app.path, name: app.name, face: app.face });
-    } else if (rowGlyph(app)) {
-      const g = document.createElement("div");
-      g.className = "glyph";
-      g.innerHTML = rowGlyph(app)!;
-      icon.appendChild(g);
-    } else if (app.icon) {
-      const img = document.createElement("img");
-      img.alt = "";
-      img.src = app.icon;
-      img.onerror = () => { icon.textContent = ""; icon.appendChild(monogram(app.name || "?")); };
-      icon.appendChild(img);
-    } else icon.appendChild(monogram(app.name || "?"));
-    if (app.running) { const dot = document.createElement("span"); dot.className = "dot"; dot.title = "open"; icon.appendChild(dot); }
-    const text = document.createElement("div");
-    text.className = "text";
-    const name = document.createElement("div");
-    name.className = "name";
-    name.textContent = app.title || app.name || "";
-    const sub = document.createElement("div");
-    sub.className = "sub";
-    sub.textContent = subtitle(app);
-    text.append(name, sub);
-    const hint = document.createElement("div");
-    hint.className = "hint";
-    hint.textContent = i === state.sel ? "↩" : rowHint(i);
-    li.append(icon, text, hint);
-    li.addEventListener("pointermove", () => select(i));
-    li.addEventListener("click", () => open(i));
-    list.appendChild(li);
-    state.els.push(li);
-  });
-  report();
-}
-function select(i: number) {
-  if (i === state.sel || i < 0 || i >= state.rows.length) return;
-  const rows = state.els;
-  rows[state.sel]?.classList.remove("sel");
-  if (rows[state.sel]) hintOf(rows[state.sel]).textContent = rowHint(state.sel);
-  state.sel = i;
-  rows[i].classList.add("sel");
-  hintOf(rows[i]).textContent = "↩";
-}
-function report() {
-  const h = Math.ceil(panel.getBoundingClientRect().height);
-  if (h === state.lastH) return;
-  state.lastH = h;
-  bridge()?.postMessage({ type: "size", width: panel.offsetWidth, height: h });
-}
-
-// ---------- actions ----------
-function openHome() {
-  const b = bridge();
-  if (b) b.postMessage({ type: "home" });
-  else location.href = "/";
-}
-// The Bots page row: the native side opens the page itself on `kind: "bots"`, no key.
-function openBots() {
-  const b = bridge();
-  if (b) b.postMessage({ type: "open", kind: "bots", key: "" });
-  else location.href = "/bots";
-}
-function open(i: number) {
-  const app = state.rows[i];
-  if (!app) return;
-  if (app.home) { if (app.kind === "bots") openBots(); else openHome(); return; }
-  // The native side opens by (kind, key): a bot's key is its id (the row's `path`), an s3 row's its `s3://`
-  // address, anything else its real path.
-  const b = bridge();
-  if (b) b.postMessage({ type: "open", kind: app.kind, key: app.path });
-  else location.href = app.url || "/";
-}
-function close() {
-  bridge()?.postMessage({ type: "close" });
-}
 function reset() {
-  q.value = "";
   // The panel was closed (click-away) mid-recording: give the shortcuts back.
   if (state.recording) suspend(false);
   state.recording = false;
   shortcut.classList.remove("rec");
   if (state.settings) setSettings(state.settings);
-  // Drop the last search now: until the recents list arrives, Enter or a
-  // click must not launch a stale row from the previous query.
-  state.apps = [];
-  state.files = [];
-  state.remote = [];
-  state.rows = [];
-  state.sel = 0;
-  render();
-  query("");
-  q.focus();
+  view.shown();
 }
 
-// ---------- keyboard ----------
+// ---------- the shortcut recorder ----------
 const MODS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn"]);
 function recordKey(e: KeyboardEvent) {
   e.preventDefault();
-  if (e.key === "Escape") { state.recording = false; suspend(false); shortcut.classList.remove("rec"); setSettings(state.settings || {}); q.focus(); return; }
+  if (e.key === "Escape") { state.recording = false; suspend(false); shortcut.classList.remove("rec"); setSettings(state.settings || {}); view.focus(); return; }
   if (MODS.has(e.key)) return; // wait for the key itself
   const mods: string[] = [];
   if (e.ctrlKey) mods.push("ctrl");
@@ -290,28 +149,14 @@ function recordKey(e: KeyboardEvent) {
     .catch((err) => { shortcut.textContent = String(err?.message || err); shortcut.classList.add("bad"); setTimeout(loadSettings, 1500); })
     // Resume AFTER the PUT: the rebind it triggers and this resume both
     // bind the stored spec, in that order, on the app's main thread.
-    .finally(() => { suspend(false); q.focus(); });
+    .finally(() => { suspend(false); view.focus(); });
 }
+// Capture, ahead of the view's keys: while recording, every press is the recorder's.
 document.addEventListener("keydown", (e) => {
-  if (state.recording) { recordKey(e); return; }
-  const n = state.rows.length;
-  if (e.key === "ArrowDown") { e.preventDefault(); if (n) select(Math.min(state.sel + 1, n - 1)); }
-  else if (e.key === "ArrowUp") { e.preventDefault(); if (n) select(Math.max(state.sel - 1, 0)); }
-  else if (e.key === "Enter") { e.preventDefault(); open(state.sel); }
-  else if (e.key === "Escape") { e.preventDefault(); if (q.value) { q.value = ""; query(""); } else close(); }
-  else if (rowModsHeld(e) && e.code === "Digit0") { e.preventDefault(); openHome(); }
-  else if (rowModsHeld(e) && /^Digit[1-9]$/.test(e.code)) {
-    // ⌥1 arrives as e.key "¡": match the physical key, not the character.
-    e.preventDefault();
-    open(Number(e.code.slice(5)) - 1);
-  }
-  else if (e.key === "Tab") e.preventDefault();
-});
-q.addEventListener("input", () => query(q.value));
-// Anything typed while a row has focus still lands in the field.
-document.addEventListener("pointerdown", (e) => {
-  if (!(e.target as Element | null)?.closest?.("#shortcut")) setTimeout(() => q.focus(), 0);
-});
+  if (!state.recording) return;
+  e.stopImmediatePropagation();
+  recordKey(e);
+}, true);
 
 shortcut.addEventListener("click", () => {
   state.recording = true;
