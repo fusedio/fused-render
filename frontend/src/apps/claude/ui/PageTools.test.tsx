@@ -8,7 +8,7 @@ import { installDomShim } from "@platform/lib/testDomShim";
 
 installDomShim();
 
-const { PageTools, pageToolsFace } = await import("./PageTools");
+const { PageTools, pageToolsFace, pageToolsShowFor } = await import("./PageTools");
 import type { PageToolsProps } from "./PageTools";
 import type { RecSnapshot, RecState } from "../ann/rec";
 
@@ -168,5 +168,61 @@ describe("PageTools — the tools", () => {
     expect(bs).toHaveLength(2);
     expect(bs[1]["aria-label"]).toBe("Stop the recording");
     expect(text(got)).toContain("0:09 · 1");
+  });
+});
+
+describe("pageToolsShowFor — never a blink on a page that can be marked", () => {
+  const file = { kind: "file" as const };
+  const home = { kind: "page" as const };
+  test("a markable page with its frame marked: the tools", () => {
+    expect(pageToolsShowFor({ page: file, marked: true, roundOn: false, waitedOut: false })).toEqual({ show: "tools", wait: null });
+  });
+  test("a markable page whose frame is not marked yet: still the tools, waiting — then a view with nothing to mark", () => {
+    expect(pageToolsShowFor({ page: file, marked: false, roundOn: false, waitedOut: false })).toEqual({ show: "tools", wait: "loading" });
+    expect(pageToolsShowFor({ page: { kind: "canvas" }, marked: false, roundOn: true, waitedOut: true })).toEqual({ show: "tools", wait: "unmarkable" });
+  });
+  test("a system page: the warning while a round is on, else nothing; no page, nothing", () => {
+    expect(pageToolsShowFor({ page: home, marked: false, roundOn: true, waitedOut: false }).show).toBe("paused");
+    expect(pageToolsShowFor({ page: home, marked: false, roundOn: false, waitedOut: false }).show).toBeNull();
+    expect(pageToolsShowFor({ page: null, marked: false, roundOn: true, waitedOut: false }).show).toBeNull();
+  });
+});
+
+describe("pageToolsFace — waiting for the frame", () => {
+  test("every tool is drawn disabled, titled for the wait", () => {
+    const f = pageToolsFace({ ...base, wait: "loading" });
+    expect([f.camera.disabled, f.comment.inert, f.menuInert]).toEqual([true, true, true]);
+    expect(f.camera.title).toBe("index.html is still loading");
+    expect(f.comment.word).toBe("Comment");
+    const never = pageToolsFace({ ...base, wait: "unmarkable" });
+    expect(never.comment.title).toBe("This view of index.html can't be commented on — switch to another view");
+  });
+
+  test("a comment round disarmed for the gap keeps its Commenting face (no idle blink)", () => {
+    const f = pageToolsFace({ ...base, wait: "loading", held: true });
+    expect([f.comment.word, f.comment.on, f.comment.inert]).toEqual(["Commenting", true, true]);
+    // Held means nothing once the frame is back: the machine's own `armed` rules.
+    expect(pageToolsFace({ ...base, held: true }).comment.word).toBe("Comment");
+  });
+
+  test("a recording walkthrough keeps its live stop through the wait", () => {
+    const f = pageToolsFace({ ...base, wait: "loading", mode: "recording", armed: true, rec: snap("recording", { status: "0:03" }) });
+    expect(f.rec).toMatchObject({ live: true, inert: false });
+  });
+});
+
+describe("pageToolsFace — Escape during a walkthrough's settle", () => {
+  test("disarmed while the words are still coming: the Comment control is back, live, the status in its title", () => {
+    const f = pageToolsFace({ ...base, mode: "transcribing", armed: false, rec: snap("transcribing", { status: "Transcribing…", busy: true }) });
+    expect(f.rec).toBeNull();
+    expect([f.comment.word, f.comment.inert]).toEqual(["Comment", false]);
+    expect(f.comment.title).toContain("Transcribing…");
+    // The voice item stays inert: the recorder is busy.
+    expect(f.voice.inert).toBe(true);
+  });
+
+  test("still armed through the settle: the recorder's face, as before", () => {
+    const f = pageToolsFace({ ...base, mode: "transcribing", armed: true, rec: snap("transcribing", { status: "Transcribing…", busy: true }) });
+    expect(f.rec?.status).toBe("Transcribing…");
   });
 });

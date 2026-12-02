@@ -12,7 +12,7 @@ const { createMemoryParamsStore } = await import("../params/store");
 const { ANN_PARAM, createAnnStore, parseAnnotations } = await import("./store");
 const { paintPins } = await import("./layer");
 const { chipsOf } = await import("./AnnChips");
-const { chipPageLabel, noteOnPage, splitByPage } = await import("./pages");
+const { chipPageLabel, noteOnPage, placeOf, splitByPage } = await import("./pages");
 import type { AnnPage, Annotation } from "./types";
 
 const A: AnnPage = { key: "/explorer/view/w/a.html", label: "a.html", path: "/w/a.html", kind: "file" };
@@ -197,5 +197,21 @@ describe("chips name another page's note", () => {
 
   test("without pages: no captions at all", () => {
     expect(chipsOf(list).some((c) => c.pageLabel)).toBe(false);
+  });
+});
+
+describe("placeOf and a chip of another VIEW of the page on screen", () => {
+  test("the key without its view; a snapshot is still another page", () => {
+    expect(placeOf("/w/a.html?_mode=code")).toBe("/w/a.html");
+    expect(placeOf("/w/a.html?_mode=code&_snapshot=abc")).toBe("/w/a.html?_snapshot=abc");
+    expect(placeOf("/w/a.html%3F_mode=code")).toBe("/w/a.html%3F_mode=code");
+  });
+
+  test("a note made in the Code view, the Preview on screen: the chip names the view", () => {
+    const note = { page: "/w/a.html?_mode=code", pageLabel: "a.html", pageMode: "Code" };
+    expect(chipPageLabel(note, "/w/a.html", true)).toBe("Code view");
+    expect(chipPageLabel({ ...note, pageMode: undefined }, "/w/a.html", true)).toBe("another view");
+    // Another snapshot of the file is another page: its label.
+    expect(chipPageLabel(note, "/w/a.html?_snapshot=abc", true)).toBe("a.html");
   });
 });

@@ -11,16 +11,28 @@
 // The width is the viewer's (panel-width.ts), clamped by CSS against the row:
 // the tabs keep 320px and the rail its own.
 //
-// CLOSED, IT DRAWS NOTHING: it keeps no view of its own alive (the kept
-// Bots view went with Bots, WS-50). The chat view remounts by its key.
+// TASKS AND BOTS ARE KEPT (SPEC §56 WS-32): each mounts the first time it shows
+// and stays, hidden and inert, while another view shows or the panel is
+// closed — the rail's Tasks card and the Bots page keep their state across
+// hops on main the same way. Hidden by `visibility`, never `display:none`, so
+// the list keeps its scroll; never re-parented, so the Bots frame never
+// reloads. A hidden Tasks view is handed no peek: leaving it drops its chat
+// (the Tasks card's "a window change resets the selection").
+//
+// AND SO ARE ITS LAST CHATS (Akshil, 2026-11-30: "let's do the same kind of
+// caching for the expanded sidebar so it is fast when switching"): the host's
+// seats (panel-chats.ts, window A's PEEK_KEEP of them), each a ChatView in a
+// kept seat of its own — the one shown, the rest hidden and inert — drawn in
+// the order they were made, so the shown one changing moves nothing.
 //
 // NO OPEN/CLOSE SLIDE: a width animation reflows every tab frame on every
 // frame of it (stage 2's brief: never), and a transform slide would need the
 // tabs to stop at the panel's final edge from the first frame — not cheap.
 import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { getPanelWidth, PANEL_MIN_W, setPanelWidth, usePanelWidth } from "./panel-width";
-import { chatMount, type PanelParamsHost } from "./panel-params";
-import { panelLayout, rightSession, type RightView } from "./workspace-lib";
+import type { PanelParamsHost } from "./panel-params";
+import { drawOrder, type ChatSeats } from "./panel-chats";
+import { panelLayout, type RightView } from "./workspace-lib";
 import { ChatView } from "./panel/ChatView";
 import { ModeView } from "./panel/FrameViews";
 import type { AnnPage } from "@apps/claude";
@@ -30,18 +42,18 @@ const CLOSE_UNDER = 60;
 /** The tabs' floor (apps/explorer side-width CONTENT_MIN_W). */
 const LEFT_MIN_W = 320;
 
-/** A staged ask for the chat mount made at `epoch` on `file` (WS-36). */
+/** A staged ask for the chat mount `mount`, made for it on `file` (WS-36). */
 export interface PanelAsk {
   file: string;
   prompt: string;
-  epoch: number;
+  mount: string;
 }
 
 export interface WorkspacePanelProps {
-  /** Null: closed (nothing drawn). */
+  /** Null: closed (the kept chats stay mounted, hidden). */
   view: RightView | null;
-  /** Bumped by the host when the chat's query changed from outside. */
-  chatEpoch: number;
+  /** The chat mounts the host keeps, and the one it shows (panel-chats.ts). */
+  chats: ChatSeats;
   ask: PanelAsk | null;
   chatHost: PanelParamsHost;
   chatEvents: EventTarget;
@@ -68,12 +80,31 @@ export interface WorkspacePanelProps {
   onPageNotes: (counts: Record<string, number>) => void;
 }
 
+/** A kept chat's seat: shown, or hidden in place and inert. */
+function Keep({ shown, children }: { shown: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  // React 18 has no `inert` prop.
+  useLayoutEffect(() => {
+    ref.current?.toggleAttribute("inert", !shown);
+  }, [shown]);
+  return (
+    <div ref={ref} className={"ws-panel-keep" + (shown ? "" : " is-hidden")} aria-hidden={shown ? undefined : true}>
+      {children}
+    </div>
+  );
+}
+
 export function WorkspacePanel(p: WorkspacePanelProps) {
   const width = usePanelWidth();
   const boxRef = useRef<HTMLDivElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const v = p.view;
-  const drawn = v !== null;
+  // Closed, it is in the DOM only while it holds a kept chat (header).
+  const closed = v === null;
+  const drawn = !closed || p.chats.seats.length > 0;
+  useLayoutEffect(() => {
+    boxRef.current?.toggleAttribute("inert", closed);
+  }, [closed, drawn]);
 
   // BESIDE THE TABS OR OVER THEM (workspace-lib `panelLayout`): the row and
   // the rail measured, never the frames, so a drag reflows nothing extra.
@@ -152,30 +183,10 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
     seam.addEventListener("pointercancel", end);
   };
 
-  if (!v) return null;
+  if (!drawn) return null;
   let body: ReactNode = null;
-  if (v.kind === "chat") {
-    body = (
-      <ChatView
-        // A new mount for another file, or a query changed from outside.
-        key={chatMount(v.file, p.chatEpoch)}
-        mount={chatMount(v.file, p.chatEpoch)}
-        file={v.file}
-        sessionId={rightSession(v)}
-        queued={new URLSearchParams(v.query).get("queued") || null}
-        initialAsk={p.ask && p.ask.epoch === p.chatEpoch && p.ask.file === v.file ? p.ask.prompt : null}
-        host={p.chatHost}
-        events={p.chatEvents}
-        onHide={p.onHide}
-        onNavigate={p.onNavigate}
-        annotateTarget={p.annotateTarget}
-        annotatePage={p.annotatePage}
-        pageToolsSlot={p.pageToolsSlot}
-        pageSignal={p.pageSignal}
-        onShowPage={p.onShowPage}
-        onPageNotes={p.onPageNotes}
-      />
-    );
+  if (!v) {
+    body = null;
   } else if (v.kind === "mode") {
     body = <ModeView mode={v.mode} file={v.file} rev={v.rev ?? null} onHide={p.onHide} />;
   }
@@ -183,10 +194,11 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
   return (
     <div
       ref={boxRef}
-      className={"ws-panel" + (dragging ? " is-dragging" : "") + (overlay ? " is-overlay" : "")}
+      className={"ws-panel" + (dragging ? " is-dragging" : "") + (closed ? " is-closed" : "") + (overlay ? " is-overlay" : "")}
       style={overlay ? { width: layout.width, right: layout.right } : { width }}
-      data-ws-view={v.kind}
+      data-ws-view={v?.kind ?? "none"}
       aria-label="Side panel"
+      aria-hidden={closed ? true : undefined}
       role="complementary"
     >
       {/* Over the tabs it does not resize (it stands at its floor). */}
@@ -198,7 +210,35 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
         title="Drag to resize"
         onPointerDown={onSeamDown}
       />}
-      <div className="ws-panel-col">{body}</div>
+      <div className="ws-panel-col">
+        {drawOrder(p.chats).map((seat) => {
+          const shown = v?.kind === "chat" && seat.id === p.chats.shown;
+          const q = new URLSearchParams(seat.query);
+          return (
+            <Keep key={seat.id} shown={shown}>
+              <ChatView
+                mount={seat.id}
+                shown={shown}
+                file={seat.file}
+                sessionId={q.get("session_id") || null}
+                queued={q.get("queued") || null}
+                initialAsk={p.ask && p.ask.mount === seat.id && p.ask.file === seat.file ? p.ask.prompt : null}
+                host={p.chatHost}
+                events={p.chatEvents}
+                onHide={p.onHide}
+                onNavigate={p.onNavigate}
+                annotateTarget={p.annotateTarget}
+                annotatePage={p.annotatePage}
+                pageToolsSlot={p.pageToolsSlot}
+                pageSignal={p.pageSignal}
+                onShowPage={p.onShowPage}
+                onPageNotes={p.onPageNotes}
+              />
+            </Keep>
+          );
+        })}
+        {body}
+      </div>
     </div>
   );
 }

@@ -209,8 +209,13 @@ function useRowPorts(keys: string[]): Record<string, number[]> {
 function PrChips({ task, states }: { task: Task; states: ReturnType<typeof usePrStatuses> }) {
   const refs = prRefsOf(task).filter((r) => r.repo);
   if (refs.length === 0) return null;
-  const { shown, more } = capList(orderPrs(refs, states), MAX_PRS);
-  const rest = orderPrs(refs, states).slice(MAX_PRS);
+  // Merged pull requests never take a chip of their own: they ride in the "+N"
+  // popover with the open ones past the cap.
+  const ordered = orderPrs(refs, states);
+  const live = ordered.filter((r) => states[prKey(r)] !== "merged");
+  const { shown } = capList(live, MAX_PRS);
+  const rest = ordered.filter((r) => !shown.includes(r));
+  const more = rest.length;
   return (
     <span className="ws-prs">
       {shown.map((r) => {
@@ -305,9 +310,8 @@ function WorkspaceCard({
   // A worktree or PR status still being asked renders as a shimmer pill in the
   // badge slot, never as text.
   const checking = reasonList.some((r) => CHECKING_REASON.test(r));
-  // PRs GitHub gave no status for collapse to one short static badge; which
-  // ones ride in its tooltip.
-  const prUnknown = reasonList.filter((r) => PR_UNKNOWN_REASON.test(r));
+  // A PR GitHub gave no status for says so on its own chip's tooltip; the hold
+  // reason adds nothing.
   const text = reasonList
     .filter((r) => !DIRTY_REASON.test(r) && !CHECKING_REASON.test(r) && !PR_UNKNOWN_REASON.test(r))
     .join(" · ");
@@ -328,7 +332,7 @@ function WorkspaceCard({
   );
   // Line 2 exists for a preview/project chip or for real facts. "clear" alone
   // never opens it: it rides line 1's right edge instead.
-  const realFacts = hasPrs || hasBg || ports.length > 0 || dirty !== null || text !== "" || prUnknown.length > 0 || checking || branch !== null;
+  const realFacts = hasPrs || hasBg || ports.length > 0 || dirty !== null || text !== "" || checking || branch !== null;
   const hasLine2 = hasContext || realFacts;
   const clearTag = clear ? <span className="ws-badge ws-clear" title="Nothing holds this task open, so it is safe to archive">safe to archive</span> : null;
   return (
@@ -458,11 +462,6 @@ function WorkspaceCard({
           {dirty && (
             <span className="ws-badge ws-marker ws-dirty" title={dirtyTitle(reasonList)}>
               {dirty}
-            </span>
-          )}
-          {prUnknown.length > 0 && (
-            <span className="ws-badge ws-marker" data-unknown="1" title={`No GitHub status for ${prUnknown.map((r) => r.split(" ")[1]).join(", ")}`}>
-              PR status ?
             </span>
           )}
           {text && (

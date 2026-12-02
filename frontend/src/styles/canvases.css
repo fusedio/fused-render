@@ -821,6 +821,58 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
 
 /* Custom environment with no settings.toml: the prompt that stands where the
    sign-in button would, and the editor modal it opens. */
+/* Signed out: the page's one job is the sign-in, so it gets an empty state
+   of its own (a dashed panel, centred) instead of a bare button under the
+   title. */
+.canvases-signin {
+  margin-top: 24px;
+  padding: 56px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+}
+
+.canvases-signin-icon {
+  width: 28px;
+  height: 28px;
+  color: var(--fg-muted);
+}
+
+.canvases-signin-icon.is-spinning {
+  animation: canvases-refreshing-spin 0.9s linear infinite;
+}
+
+.canvases-signin-title {
+  margin: 14px 0 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.canvases-signin-text {
+  margin: 6px 0 0;
+  max-width: 420px;
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.canvases-signin-actions {
+  margin-top: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.canvases-signin-actions .canvases-sub {
+  margin: 0;
+  flex-basis: 100%;
+}
+
 .canvases-settings-prompt {
   display: flex;
   align-items: center;
@@ -941,7 +993,7 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
 }
 
 /* Rename canvas dialog (apps/canvases/RenameCanvasDialog.tsx); the New canvas
-   dialog (NewCanvasDialog.tsx) shares its error and note lines. */
+   dialog (NewCanvasDialog.tsx) shares its error line. */
 .canvas-rename-error {
   margin: 6px 0 0;
   font-size: 12px;
@@ -956,35 +1008,76 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   color: var(--fg-muted);
 }
 
-/* New canvas dialog (apps/canvases/NewCanvasDialog.tsx). */
-.canvas-new-label {
+/* New canvas dialog (apps/canvases/NewCanvasDialog.tsx): a title that is
+   the field's label, one large field, and a footer of env tag + buttons. No
+   head bar, no rules — the chassis' dividers would frame one input. */
+.canvas-new-dialog {
+  border-radius: 12px;
+}
+
+.canvas-new-title {
   display: block;
-  margin: 0 0 6px;
-  font-size: 13px;
+  padding: 20px 20px 14px;
+  font-size: 15px;
   font-weight: 600;
 }
 
-.canvas-new-input {
+.canvas-new-dialog .modal-body {
+  padding: 0 20px 16px;
+  gap: 0;
+}
+
+.canvas-new-dialog .canvas-new-input {
   width: 100%;
+  box-sizing: border-box;
+  font-size: 15px;
+  padding: 10px 12px;
+  border-radius: 8px;
 }
 
-.canvas-new-input[aria-invalid="true"],
-.canvas-new-input[aria-invalid="true"]:focus {
+.canvas-new-dialog .canvas-new-input:focus {
+  border-color: var(--fg-muted);
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.18);
+}
+
+.canvas-new-dialog .canvas-new-input[aria-invalid="true"],
+.canvas-new-dialog .canvas-new-input[aria-invalid="true"]:focus {
   border-color: var(--error);
+  box-shadow: none;
 }
 
-/* Where the canvas goes: the env and the clone folder, as a quiet aside. */
-.canvas-new-where {
-  margin: 12px 0 0;
-  font-size: 12px;
-  line-height: 1.45;
+.canvas-new-dialog .modal-footer {
+  border-top: 0;
+  padding: 0 20px 20px;
+}
+
+/* Cancel reads as text beside the one real button. */
+.canvas-new-dialog .modal-footer .btn-secondary {
+  border-color: transparent;
   color: var(--fg-muted);
-  overflow-wrap: anywhere;
 }
 
-.canvas-new-where b,
-.canvas-new-where code {
+.canvas-new-dialog .modal-footer .btn-secondary:hover:not(:disabled) {
   color: var(--fg);
+}
+
+/* Where it goes, as a tag; the clone folder is its tooltip. */
+.canvas-new-env {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+  font-size: 12px;
+  color: var(--fg-muted);
+  cursor: default;
+}
+
+.canvas-new-env::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
 }
 
 /* A NARROW CATALOG (the sidebar's "+ Canvas" card, shell/left-rail: this page

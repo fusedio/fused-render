@@ -66,7 +66,8 @@ import { readListing, readTasksRows, subscribeListing } from "@shell/tasksPulse"
 import { taskChatTarget } from "@shell/tasks-lib";
 import { templateModeIcon } from "@apps/explorer/ModeSwitcher";
 import { WorkspacePanel } from "./WorkspacePanel";
-import { chatMount, type PanelParamsHost } from "./panel-params";
+import type { PanelParamsHost } from "./panel-params";
+import { heldQuery, holdQuery, NO_SEATS, stepSeats, type ChatSeats, type SeatHow } from "./panel-chats";
 import type { PanelAsk } from "./WorkspacePanel";
 import { canRunInTerminal, openTerminal } from "@platform/lib/terminalDockStore";
 import { noteAskBackend } from "@platform/lib/pending-claude-ask";
@@ -325,18 +326,20 @@ export default function WorkspaceHost({
   const st = S.current;
   const homeId = () => st.order[0];
 
-  // THE RIGHT PANEL'S OWN (SPEC §56 WS-16…): the chat's remount counter (bumped
-  // when its query changes from OUTSIDE the chat, ChatView's header), the
-  // private target its params store hears URL events on, and each tab's
-  // published rail (WS-20).
+  // THE RIGHT PANEL'S OWN (SPEC §56 WS-16…): the chat mounts it keeps
+  // (panel-chats.ts: a new one when its query changes from OUTSIDE the chat,
+  // ChatView's header, unless a kept one holds that chat), the private target
+  // their params stores hear URL events on, and each tab's published rail
+  // (WS-20).
   const R = useRef({
-    chatEpoch: 0,
+    chats: NO_SEATS as ChatSeats,
+    seatN: 0,
     // Bumped on EVERY panel change (setRight, a traversal): a deferred open
     // (`adoptSession`) made before one gives up.
     rightGen: 0,
     chatEvents: new EventTarget(),
     places: new Map<string, Published>(),
-    // A staged ask for ONE chat mount: the one made at `epoch` (WS-36).
+    // A staged ask for ONE chat mount: the one made for it (WS-36).
     ask: null as PanelAsk | null,
     // Bookmarks the sidebar armed, each waiting on the hop that carries it to
     // its tab (WS-38, workspace-lib `PendingArm`): the arm is that hop's and
@@ -991,19 +994,42 @@ export default function WorkspaceHost({
   // ---- the right panel (WS-16…WS-19) ------------------------------------------
   // `st.right` is the `_right` string itself; every change goes through here.
   // A view a user action opens is a history entry; a sync is a replace.
-  const setRight = (next: string | null, how: "push" | "replace", own = false) => {
-    if (next === st.right) return;
-    const prev = parseRight(st.right);
+  const setRight = (next: string | null, how: "push" | "replace", own = false, fresh = false) => {
+    // A staged ask mounts anew even on the home that shows (`fresh`): the
+    // mount changes, the URL does not.
+    const same = next === st.right;
+    if (same && !fresh) return;
     const nv = parseRight(next);
-    st.right = next;
+    // The chat follows an OUTSIDE change of its conversation: a kept mount of
+    // that chat, else a new one (panel-chats.ts) — and a kept one brings the
+    // query it was left on.
+    const step = seatsFor(nv, fresh ? "fresh" : own ? "own" : "outside");
+    st.right = step.query !== null && nv?.kind === "chat" ? encodeRight({ ...nv, query: step.query }) : next;
     R.rightGen += 1;
     // An ask is for the mount it was handed to: any outside change spends it.
     if (!own) R.ask = null;
-    // The chat follows an OUTSIDE change of its conversation by a remount.
-    if (!own && nv?.kind === "chat" && prev?.kind === "chat" && prev.file === nv.file && prev.query !== nv.query) R.chatEpoch += 1;
-    if (how === "push") pushMirror();
-    else replaceMirror();
+    if (!same) {
+      if (how === "push") pushMirror();
+      else replaceMirror();
+    }
     rerender();
+  };
+
+  // THE PANEL'S CHAT MOUNTS after its view became `view` (panel-chats.ts).
+  const seatsFor = (view: RightView | null, how: SeatHow) => {
+    const step = stepSeats(
+      R.chats,
+      view?.kind === "chat" ? view : null,
+      how,
+      () => {
+        R.seatN += 1;
+        return { id: "chat-" + R.seatN, n: R.seatN };
+      },
+      // A run's door finds the chat it became, kept or not (panel-chats.ts).
+      (run) => runSessions.current.get(run),
+    );
+    R.chats = { seats: step.seats, shown: step.shown };
+    return step;
   };
 
   // OPEN A VIEW (WS-16): what already shows does nothing; leaving a chat that
@@ -1025,14 +1051,13 @@ export default function WorkspaceHost({
   };
 
   // A STAGED ASK (WS-36): a NEW mount of the file's Claude home takes it —
-  // even when that home already shows — and only that mount (`R.ask.epoch`).
+  // even when that home already shows — and only that mount (`R.ask.mount`).
   const askClaude = (file: string, prompt: string, backend?: string) => {
     const view: RightView = { kind: "chat", file, query: backend ? "backend=" + encodeURIComponent(backend) : "" };
     const go = () => {
-      R.chatEpoch += 1;
-      setRight(encodeRight(view), "push", true);
+      setRight(encodeRight(view), "push", true, true);
       noteAskBackend(prompt, backend);
-      R.ask = { file, prompt, epoch: R.chatEpoch };
+      if (R.chats.shown) R.ask = { file, prompt, mount: R.chats.shown };
       rerender();
     };
     if (parseRight(st.right)?.kind !== "chat") return go();
@@ -1295,6 +1320,8 @@ export default function WorkspaceHost({
         const pair = adoptedRun(v.query, query);
         if (pair) runSessions.current.set(pair[0], pair[1]);
         st2.right = next;
+        // The shown mount's query follows its own writes (panel-chats.ts).
+        seatsFor({ ...v, query }, "own");
         if (how === "push") {
           const { url, state: ws } = live.current.hostUrl();
           history.pushState({ ...(state && typeof state === "object" ? state : null), ...ws }, "", url);
@@ -1303,9 +1330,18 @@ export default function WorkspaceHost({
       },
       // A retired chat mount (another file, or remounted on an outside
       // change) writes nothing: its flush on unmount would land on the next.
-      mount: () => {
-        const v = parseRight(S.current?.right ?? null);
-        return v?.kind === "chat" ? chatMount(v.file, R.chatEpoch) : null;
+      mount: () => (parseRight(S.current?.right ?? null)?.kind === "chat" ? R.chats.shown : null),
+      // A kept, hidden mount reads and writes its own query (panel-params).
+      heldQuery: (mount) => heldQuery(R.chats, mount),
+      holdQuery: (mount, query) => {
+        // A hidden run that became its session is remembered too, so a later
+        // door on that run finds its seat (panel-chats.ts).
+        const pair = adoptedRun(heldQuery(R.chats, mount) ?? "", query);
+        if (pair) runSessions.current.set(pair[0], pair[1]);
+        const was = R.chats;
+        R.chats = holdQuery(was, mount, query);
+        // It named a chat another seat holds: dropped, so its mount goes.
+        if (R.chats.seats.length !== was.seats.length) rerender();
       },
     };
   }
@@ -1329,15 +1365,15 @@ export default function WorkspaceHost({
     const legacy = parsed !== base;
     // The panel follows the entry (WS-22): a chat whose query a traversal
     // moved is remounted on it, and its params store drops a pending write.
-    const prevRight = parseRight(st.right);
+    // A kept mount of the entry's chat shows as it was left, and the entry
+    // takes its query (the `activate` below rewrites it).
     // A `_right` naming no view (an old `git:<path>`, WS-14) is none, as at boot.
-    st.right = parseRight(parsed.right) ? parsed.right : null;
+    const nextRight = parseRight(parsed.right);
+    const entryRight = nextRight ? parsed.right : null;
+    const step = entryRight === st.right ? null : seatsFor(nextRight, "outside");
+    st.right = step?.query != null && nextRight?.kind === "chat" ? encodeRight({ ...nextRight, query: step.query }) : entryRight;
     R.rightGen += 1;
     R.ask = null;
-    const nextRight = parseRight(st.right);
-    if (prevRight?.kind === "chat" && nextRight?.kind === "chat" && prevRight.file === nextRight.file && prevRight.query !== nextRight.query) {
-      R.chatEpoch += 1;
-    }
     R.chatEvents.dispatchEvent(new Event("popstate"));
     const state = history.state as HistoryWsState | null;
     // Ids are an optimisation: an entry whose ids name none of the live tabs
@@ -1667,6 +1703,8 @@ export default function WorkspaceHost({
 
   // ---- the right panel and the window's one rail (WS-16, WS-20, WS-21) ------
   const view = parseRight(st.right);
+  // A chat view with no mount (the URL the window opened on): its first.
+  if (view?.kind === "chat" && !R.chats.shown) seatsFor(view, "outside");
   const activePub = liveInfo(R.places.get(st.active), frames.get(st.active));
   const activeFrameWin = () => frames.get(st.active)?.contentWindow ?? null;
   // …and UNTIL ITS PAGE HAS SAID (a tab still loading), the place its URL
@@ -1786,7 +1824,7 @@ export default function WorkspaceHost({
   const rightPanel = (
     <WorkspacePanel
       view={view}
-      chatEpoch={R.chatEpoch}
+      chats={R.chats}
       ask={R.ask}
       chatHost={chatHost.current}
       chatEvents={R.chatEvents}

@@ -735,6 +735,20 @@ export function annotatePageKey(url: string): string {
   return p + (kept.length ? "?" + kept.join("&") : "");
 }
 
+/** THE PAGE A KEY IS, WHATEVER ITS VIEW: `annotatePageKey` without `_mode`
+ *  (`_snapshot` stays — a commit is another document). The chat's own
+ *  spelling of the rule is `ann/pages` `placeOf`; this module stays
+ *  import-free of the chat. */
+export function annotatePlaceKey(key: string): string {
+  const q = key.indexOf("?");
+  if (q === -1) return key;
+  const kept = key
+    .slice(q + 1)
+    .split("&")
+    .filter((kv) => kv !== "" && kv !== "_mode" && !kv.startsWith("_mode="));
+  return key.slice(0, q) + (kept.length ? "?" + kept.join("&") : "");
+}
+
 /**
  * What the panel's chat is told about the page the active tab shows
  * (`ClaudeChat.annotatePage`): its key, the strip's label, a path for the
@@ -815,7 +829,7 @@ export function findTabByPlace(
   key: string,
   active?: string,
 ): string | null {
-  const place = (k: string) => (k.indexOf("?") === -1 ? k : k.slice(0, k.indexOf("?")));
+  const place = annotatePlaceKey;
   let first: string | null = null;
   for (const t of tabs) {
     if (place(annotatePageKey(t.url)) !== place(key)) continue;
@@ -836,7 +850,7 @@ export function tabNoteCounts(
   // BY PLACE, not by view: a note made in a file's Code view is still a note
   // on that tab while its Preview shows — a count that vanished on a view
   // switch read as the note having gone.
-  const place = (k: string) => (k.indexOf("?") === -1 ? k : k.slice(0, k.indexOf("?")));
+  const place = annotatePlaceKey;
   const byPlace = new Map<string, number>();
   for (const [key, n] of Object.entries(counts)) {
     if (n > 0) byPlace.set(place(key), (byPlace.get(place(key)) ?? 0) + n);

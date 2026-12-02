@@ -97,6 +97,21 @@ Stage 3, a picture kept per page (SPEC §56 WS-52), also gated on `page`:
   one beyond the cap gets `ANN_OFFSCREEN_PAGE_CAP`. `ClaudeChat.takeAnnotations`
   uploads each and names them for their page.
 
+The glitch round (D1560), still gated on `page`:
+
+* `AnnPage.tab` — the host's tab id, read by `ui/switch-ask` only (never
+  stamped): a view switch in one tab (same `pages.placeOf`) asks nothing.
+* `store.pageStamp(page)` — the one spelling of a note's page fields; `add`
+  uses it for the page on screen, and the note card stamps its DRAFT with it
+  when it opens, so a note keeps the page its anchor is on.
+* `page-shots` `lease(page)` — a send holds a kept picture while it encodes
+  it; a newer picture or a prune frees it only once the lease ends.
+  `overviewForSend` photographs the page on screen first, then encodes the
+  others under a lease each.
+* The chat (not this directory) draws the tools disabled while a markable
+  page's frame is not marked (`PageTools` `wait` / `held`) and registers a
+  leave guard while notes or a round are held (`ui/leave-ask`).
+
 Not ported here (owned elsewhere, by design): `paneview` (`pane/useNarrowView`),
 the encode ladder and the badge draw (`shots/`), the annotations stanza grammar
 (`protocol/wire.ts`), and the recorder itself.

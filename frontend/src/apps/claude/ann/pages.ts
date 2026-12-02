@@ -61,6 +61,25 @@ export function splitByPage<T extends Pick<Annotation, "page">>(
   return { here, elsewhere };
 }
 
+/**
+ * WHICH PAGE A KEY IS, WHATEVER ITS VIEW: the page key without its `_mode`
+ * (`_snapshot` stays — a commit is another document). A file's Preview and its
+ * Code view are two page keys (their notes cannot share pins) and ONE page: a
+ * view switch in one tab is not leaving it (`ui/switch-ask`), and a chip of the
+ * other view names the view. A key has one `?`, the query's (a `?` in a name
+ * stays encoded — the host's `annotatePageKey`, which spells this rule once
+ * more as `annotatePlaceKey` for the tabs' counts).
+ */
+export function placeOf(key: string): string {
+  const q = key.indexOf("?");
+  if (q === -1) return key;
+  const kept = key
+    .slice(q + 1)
+    .split("&")
+    .filter((kv) => kv !== "" && kv !== "_mode" && !kv.startsWith("_mode="));
+  return key.slice(0, q) + (kept.length ? "?" + kept.join("&") : "");
+}
+
 /** What a chip says about the page its note is on: the page's label while that
  *  page is NOT the one on screen, else nothing (a chip of the page you are
  *  looking at needs no caption). */
@@ -73,8 +92,7 @@ export function chipPageLabel(
   // ANOTHER VIEW OF THE PAGE ON SCREEN (its Code view while the Preview
   // shows): the page's own name would read as "this page", so the chip names
   // the view instead.
-  const place = (k: string) => (k.indexOf("?") === -1 ? k : k.slice(0, k.indexOf("?")));
-  if (current !== null && note.page !== undefined && place(note.page) === place(current)) {
+  if (current !== null && note.page !== undefined && placeOf(note.page) === placeOf(current)) {
     const mode = (note.pageMode || "").trim();
     return mode ? mode + " view" : "another view";
   }

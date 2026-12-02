@@ -13547,7 +13547,8 @@ nothing here exists and nothing changes.
 - **WS-16 Delinked.** Nothing on the right changes because of a left action
   (a tab switch, a navigation, a canvas node select); the + fixes its folder
   at the click. Opening what the panel already shows does nothing. Leaving a
-  chat view (another view, or closing) asks the composer's leave guard first.
+  chat view (another view, or closing) asks the chat's leave guard first
+  (registered while it holds unsent page notes or a round, WS-51).
 - **WS-17 Width and collapse.** The panel sits between the tabs and the rail
   at the viewer's width (`ui_layout.workspace.rightWidth`, written once a
   drag completes), floor 380px; the tabs keep 320px and the rail its own.
@@ -14143,11 +14144,19 @@ nothing here exists and nothing changes.
   states: the camera busy while it shoots and saves, the camera and the
   voice item inert while a comment round is armed, everything disabled while
   a scheduled message holds the chat. Words show while the strip has room;
-  while the tabs overflow (the ‹ › arrows are up) the tools keep their
-  glyphs only. Their place is reserved at the row's end — the tabs' scroll
-  area takes what is left — so they are never pushed out, never cover a tab
-  or the +, and the strip only leaves its folded state once the tabs would
-  fit beside the tools' words too.
+  they fold to glyphs as soon as the tabs scroll or a tab is squeezed below
+  its name, and come back only when the measured room beside them holds the
+  words with some to spare — a state of its own, apart from the ‹ › arrows',
+  so the two never flip each other. Their place is reserved at the row's end
+  — the tabs' scroll area takes what is left — so they are never pushed out
+  and never cover a tab or the +. *Never a blink.* A page that can be marked
+  (a file in any view, an app page, a canvas) keeps its tools drawn while its
+  content frame is not marked yet — a tab still loading, a file's view being
+  swapped — disabled, titled "<page> is still loading"; an armed round keeps
+  its "Commenting" face through that gap. A view that never marks a frame
+  keeps them disabled, titled as a view that can't be commented on. An app
+  page marks its running app only while its Overview is the section shown, and
+  a marked frame that is not on screen is never the target.
   *No tools on pages Claude cannot change.* Home, Settings and Preferences,
   Tasks, Bots, AI Models, Community, a new tab, a folder listing and a Git
   view — the app's own pages — have no camera, no comment and no voice: the
@@ -14167,9 +14176,12 @@ nothing here exists and nothing changes.
   it. A hidden tab's page is never marked or photographed. A canvas is
   cross-origin, so its notes are spots only, never elements.
   *Switching in the middle of a round asks* (owner). The first time the
-  page on screen becomes another page — a tab switch, a new tab, the tab
-  navigating — while a comment round is armed or paused or a walkthrough
-  records, a window-level question comes up (the scrim covers the tabs too;
+  reader leaves the page — another tab, a new tab, or the same tab now on
+  another file, app, canvas or system page — while a comment round is armed
+  or paused or a walkthrough records, a window-level question comes up. A
+  file's view changed in the same tab (Preview ⇄ Code) is not leaving it: no
+  question, the round goes on in the new view, its notes pinned per view.
+  The question is window-level (the scrim covers the tabs too;
   Escape and a press on the scrim keep going, so nothing is ever sent by
   accident). On a page with something to mark: "Commenting is still on" —
   "You switched to <tab>. Comment on this tab too, or finish and send your
@@ -14187,8 +14199,23 @@ nothing here exists and nothing changes.
   and says why, as ✓ Done does. Keep going: the round becomes multi-tab and
   later switches ask nothing. Asked once per round; a new round asks again,
   and after a reload the first switch is unasked.
+  *Leaving the chat in the middle of a round asks.* While the panel's chat
+  holds unsent notes or a round (armed, paused or recording), a door that
+  would swap or close it — a ring on the rail, the rail's +, the panel's hide
+  or a drag shut, a link that opens another chat in the panel, the chat's own
+  ← Chats — asks first (WS-16's leave guard): "This chat has unsent notes"
+  ("Commenting is still on" with none; "Voice annotation is still on" for a
+  walkthrough with none) — "Leaving this chat hides its N unsent notes — they
+  stay with it." — "Leave", "Done — send notes" ("Stop commenting" with
+  nothing to send) and, the default, "Stay"; Escape and the scrim stay. Leave
+  goes, the notes staying in that chat's state (Back brings them back) and a
+  live walkthrough stopped and kept, never transcribed or sent. Done finishes
+  the round as ✓ Done / ■ do and stays on the chat; the door, pressed again
+  once the notes are away, simply goes. The browser's own Back and Forward
+  are not asked (no in-page navigation can stop a traversal).
   *Notes remember their page.* Each note keeps the page it was made on
-  (identity: the page's path plus its `_mode` and `_snapshot`), and with it
+  (identity: the page's path plus its `_mode` and `_snapshot`; a `?` or `%`
+  in a name stays encoded, so a name is never read as a view), and with it
   which of a file's views was on screen (Code, Preview…) and, on a canvas,
   the node its workbench held selected. Pins are drawn only for the notes of
   the page on screen; a note of another page keeps its chip, which leads

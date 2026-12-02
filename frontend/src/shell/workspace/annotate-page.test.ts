@@ -4,7 +4,9 @@ import { describe, expect, test } from "bun:test";
 import {
   annotatePageKey,
   annotatePageOf,
+  annotatePlaceKey,
   findTabByPageKey,
+  findTabByPlace,
   markedFrameIn,
   shownTabFrame,
   tabNoteCounts,
@@ -256,3 +258,29 @@ describe("toolsTight — the page tools fold by measured room, and never flip", 
   });
 });
 
+
+describe("annotatePlaceKey — a page whatever its view", () => {
+  test("drops _mode only: a snapshot is another document, a ? in a name is not a query", () => {
+    expect(annotatePlaceKey("/explorer/view/w/d.html?_mode=code")).toBe("/explorer/view/w/d.html");
+    expect(annotatePlaceKey("/explorer/view/w/d.html?_mode=code&_snapshot=abc")).toBe("/explorer/view/w/d.html?_snapshot=abc");
+    expect(annotatePlaceKey(annotatePageKey("/explorer/view/w/r.html%3F_mode%3Dcode"))).toBe("/explorer/view/w/r.html%3F_mode=code");
+  });
+
+  test("a tab keeps its count across a view switch, not across a snapshot", () => {
+    const counts = { "/explorer/view/w/d.html?_mode=code": 2 };
+    expect([...tabNoteCounts([{ id: "t", url: "/explorer/view/w/d.html" }], counts)]).toEqual([["t", 2]]);
+    expect(tabNoteCounts([{ id: "t", url: "/explorer/view/w/d.html?_snapshot=abc" }], counts).size).toBe(0);
+  });
+
+  test("findTabByPlace: the tab on the same file in another view, the active one first", () => {
+    const tabs = [
+      { id: "a", url: "/explorer/view/w/d.html" },
+      { id: "b", url: "/explorer/view/w/d.html?_mode=code" },
+      { id: "c", url: "/explorer/view/w/d.html?_snapshot=abc" },
+    ];
+    const key = annotatePageKey("/explorer/view/w/d.html?_mode=code");
+    expect(findTabByPlace(tabs, key)).toBe("a");
+    expect(findTabByPlace(tabs, key, "b")).toBe("b");
+    expect(findTabByPlace([tabs[2]], key)).toBeNull();
+  });
+});

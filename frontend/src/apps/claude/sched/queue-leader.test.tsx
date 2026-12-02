@@ -362,9 +362,14 @@ describe("the session the leader's run opened", () => {
     // …and OPENING ANOTHER SESSION from a queued chat forgets it too: `leaderId`
     // reads `leader.peek()` first, so a leader left behind would keep drawing
     // the previous chat's waiting rows under the new transcript (Bugbot).
-    const open = CHAT.slice(CHAT.indexOf("const openSessionNow = useCallback("));
-    const openBody = open.slice(0, open.indexOf("void controller.openSession(sessionId);"));
-    expect(openBody).toContain("leader.forget();");
+    // The leaving is one helper, `leaveForSession`, spent by every road to
+    // another conversation — a session opened here and a `session_id` the
+    // mount's own store moved to (Bugbot, PR #2607).
+    const leave = CHAT.slice(CHAT.indexOf("const leaveForSession = useCallback("), CHAT.indexOf("const openSessionNow = useCallback("));
+    expect(leave).toContain("leader.forget();");
+    expect(leave).toContain("emptyOutbox();");
+    const open = CHAT.slice(CHAT.indexOf("const openSessionNow = useCallback("), CHAT.indexOf("const onOpenSession = useCallback("));
+    expect(open).toContain("leaveForSession();");
   });
 });
 

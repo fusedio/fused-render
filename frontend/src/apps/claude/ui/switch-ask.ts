@@ -11,6 +11,7 @@
 // after "keep going" the round is multi-tab and later switches ask nothing;
 // the round ending, or a new one started from the tools, asks again on its
 // first switch. Nothing is stored: a reload starts unasked.
+import { placeOf } from "../ann/pages";
 import type { AnnPage } from "../ann/types";
 
 /** What the question is about: the tab switched to, whether it is a page with
@@ -30,24 +31,8 @@ export interface SwitchWatch {
   fresh(page: AnnPage | null): void;
 }
 
-/**
- * WHICH PAGE A KEY IS, WHATEVER ITS VIEW: the page key without its `_mode`
- * (`_snapshot` stays — a commit is another document). A file's Preview and
- * its Code view are two page keys (their notes cannot share pins) and ONE
- * page: changing the view in the same tab is not "switching tabs", and asking
- * there was a question about a switch nobody made (owner, 2026-12-02: "it is
- * glitchy"). A key has one `?`, the query's (a `?` in a name stays encoded,
- * `annotatePageKey`).
- */
-export function placeOf(key: string): string {
-  const q = key.indexOf("?");
-  if (q === -1) return key;
-  const kept = key
-    .slice(q + 1)
-    .split("&")
-    .filter((kv) => kv !== "" && kv !== "_mode" && !kv.startsWith("_mode="));
-  return key.slice(0, q) + (kept.length ? "?" + kept.join("&") : "");
-}
+/** Which page a key is, whatever its view (`ann/pages` `placeOf`). */
+export { placeOf };
 
 /** Where the reader is: the tab (when the host says) and the page in it. */
 export interface PageSpot {
