@@ -841,6 +841,10 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   color: var(--fg-muted);
 }
 
+.canvases-signin-icon.is-spinning {
+  animation: canvases-refreshing-spin 0.9s linear infinite;
+}
+
 .canvases-signin-title {
   margin: 14px 0 0;
   font-size: 16px;

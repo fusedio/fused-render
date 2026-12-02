@@ -952,29 +952,19 @@ export default function Canvases() {
         )}
         {status && status.cli_found && !status.logged_in && !customUnconfigured && (
           <div className="canvases-signin">
-            <Workflow className="canvases-signin-icon" aria-hidden />
+            {loggingIn ? (
+              <Loader2 className="canvases-signin-icon is-spinning" aria-hidden />
+            ) : (
+              <Workflow className="canvases-signin-icon" aria-hidden />
+            )}
             <h2 className="canvases-signin-title">
-              Sign in to see your canvases
+              {loggingIn ? "Finish signing in in your browser" : "Sign in to see your canvases"}
             </h2>
             <p className="canvases-signin-text">
-              Your Workbench canvases are listed here once you are signed in. Open one to
-              edit it, or work on it with an agent from its folder.
-            </p>
-            <div className="canvases-signin-actions">
-            <button className="btn btn-primary" onClick={onLogin} disabled={loggingIn}>
-              {loggingIn
-                ? "Waiting for browser sign-in…"
-                : env === "custom"
-                  ? "Sign in to your Fused deployment"
-                  : "Sign in to Fused"}
-            </button>
-            {loggingIn && (
-              <>
-                <button className="btn" onClick={() => void onCancelLogin()}>
-                  Cancel
-                </button>
-                <span className="canvases-sub">
-                  Complete the sign-in in the browser window that just opened.
+              {loggingIn ? (
+                <>
+                  A sign-in window just opened. This page updates by itself once you are
+                  done.
                   {status.login_url && (
                     <>
                       {" "}No window?{" "}
@@ -984,8 +974,20 @@ export default function Canvases() {
                       .
                     </>
                   )}
-                </span>
-              </>
+                </>
+              ) : (
+                "Your Workbench canvases are listed here once you are signed in. Open one to edit it, or work on it with an agent from its folder."
+              )}
+            </p>
+            <div className="canvases-signin-actions">
+            {loggingIn ? (
+              <button className="btn" onClick={() => void onCancelLogin()}>
+                Cancel
+              </button>
+            ) : (
+              <button className="btn btn-primary" onClick={onLogin}>
+                {env === "custom" ? "Sign in to your Fused deployment" : "Sign in to Fused"}
+              </button>
             )}
             {env === "custom" && !loggingIn && (
               deleteArmed ? (
