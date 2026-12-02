@@ -8,12 +8,12 @@
 // itself (one step may host several — Tools has git and chrome), from the facts it already checks to draw its own rows:
 //
 //   stage    pending                partial                      complete
-//   about    Start not yet left     —                            Start left forward
-//            forward                                             (Continue); the note
-//                                                                names the track
 //   agent    default agent not      runs, but outdated/signed    the default agent is
 //            installed / unknown    out/unknown                  installed, new enough,
 //                                                                signed in
+//   about    the question not yet   —                            the question left
+//            left forward                                        forward (Continue);
+//                                                                the note names the track
 //   claude   LEGACY — the stage `agent` replaced. Older builds stored it, so
 //            it stays a valid id; no track counts it (server STEPS)
 //   git      no usable git          —                            a real git on disk
@@ -30,13 +30,15 @@
 //                                                                for hosted or on-prem
 //   canvas   no canvas cloned       —                            a canvas clone on disk
 //
-// TRACKS. The wizard's first screen asks how the app will be used, and the
-// answer (`track`, stored server-side) picks which of these stages exist for
-// this user: TRACK_STAGES. Everything that reads "how far has setup got" —
-// the meter and the first step still to do — counts the
+// TRACKS. The wizard's second screen asks "Do you already use Fused
+// Workbench?" (stage `about`), after the one step every user has (`agent`),
+// and the answer (`track`, stored server-side) picks which of these stages
+// exist for this user: TRACK_STAGES. Everything that reads "how far has
+// setup got" — the meter and the first step still to do — counts the
 // track's stages only, so a Workbench user is never held at 60% over model
-// downloads they were not asked for. No track yet = nothing answered: the
-// meter is not shown and every link opens the wizard at its Start screen.
+// downloads they were not asked for. Until the question is answered
+// (`startConfirmed`) the meter is not shown and every link opens the wizard
+// on Agent or the question, whichever is first still to do (`openStage`).
 //
 // plus `n/a` for a stage this machine does not have (Disk Access and Git off
 // macOS, Models when no engine can serve anything, Chrome on Windows, where
@@ -93,13 +95,19 @@ export type StageId = (typeof STAGE_IDS)[number];
 export type Track = OnboardingTrack;
 
 /** Each track's stages, in wizard order (server TRACK_STAGES — the reasons
- *  for what Workbench leaves out are there). `about` is the Start screen. */
+ *  for what Workbench leaves out are there). `agent` first: it is the one
+ *  step every user has, so a newcomer starts on something concrete. `about`
+ *  is the question, second; then the track's own steps. */
 export const TRACK_STAGES: Record<Track, readonly StageId[]> = {
-  local: ["about", "agent", "git", "chrome", "fda", "models", "app"],
-  workbench: ["about", "signin", "agent", "canvas"],
+  local: ["agent", "about", "git", "chrome", "fda", "models", "app"],
+  workbench: ["agent", "about", "signin", "canvas"],
 };
 
-/** The track a state is on, or null while the Start screen is unanswered. A
+/** The steps before the question: all a user can reach until it is
+ *  answered (nav.ts `openingStep`, OnboardingWizard `goTo`). */
+export const BEFORE_QUESTION: readonly StageId[] = ["agent"];
+
+/** The track a state is on, or null while no answer has been picked. A
  *  server from before the tracks sends no field at all: that wizard was the
  *  local one. */
 export function trackOf(state: OnboardingState | null | undefined): Track | null {
@@ -187,7 +195,7 @@ function merge(reply: OnboardingState, token: number): void {
     dismissed_at: reply.dismissed_at ?? cur.dismissed_at,
     opened_at: reply.opened_at ?? cur.opened_at,
     // See above. And a track, once set, is never blanked: no reply the
-    // server can send un-answers the Start screen.
+    // server can send un-picks the question.
     track: reply.track != null && token !== NO_TOKEN && token === trackEpoch && trackStale === 0 ? reply.track : (cur.track ?? reply.track),
     // Like the flags: a subscription only ever gains a value.
     newsletter: reply.newsletter?.subscribed_at != null ? reply.newsletter : (cur.newsletter ?? reply.newsletter),
@@ -228,9 +236,9 @@ export function trackToken(): number {
   return trackStale === 0 ? trackEpoch : NO_TOKEN;
 }
 
-/** The Start screen's answer: stored at once (the meter and the wizard's
+/** The question's answer: stored at once (the meter and the wizard's
  *  steps follow the pick, not a round trip), then confirmed by the server's
- *  reply. Written on a CLICK of a card and on leaving Start forward, not on
+ *  reply. Written on a CLICK of a row and on leaving the question forward, not on
  *  an arrow-key move (OnboardingWizard `onPick`): a click then Escape is
  *  still the user's answer, browsing the cards is not. */
 export function chooseTrack(track: Track): Promise<void> {
@@ -397,8 +405,8 @@ export function progressPercent(
 
 /** The first stage that still needs doing (not complete, not `n/a`, not
  *  optional), in the track's wizard order — where a click on the meter
- *  should land. Null when nothing is left, and with no track (the Start
- *  screen is then the first thing to do; `onboardingUrl` opens there). */
+ *  should land. Null when nothing is left, and with no track (before the
+ *  question is answered `openStage` decides instead). */
 export function firstOpenStage(stages: Stages | undefined, track: Track | null): StageId | null {
   for (const id of stageIdsFor(track)) {
     if (isOptionalStage(id)) continue;
@@ -408,12 +416,12 @@ export function firstOpenStage(stages: Stages | undefined, track: Track | null):
   return null;
 }
 
-/** Whether the Start screen was LEFT FORWARD on the track now stored. A pick
- *  is stored when a card is clicked, but only Continue says "this one" (and
- *  turns Fused Workbench on for that track, OnboardingWizard `leaveStart`),
- *  which reports the `about` stage complete with the track in its note. A
- *  pick changed and then closed is not an answer yet: the Start screen is
- *  still the first thing to do. A note from before the tracks names none. */
+/** Whether the question was LEFT FORWARD on the track now stored. A pick
+ *  is stored when a row is clicked, but only Continue says "this one" (and
+ *  turns Fused Workbench on for that track, OnboardingWizard
+ *  `leaveQuestion`), which reports the `about` stage complete with the track
+ *  in its note. A pick changed and then closed is not an answer yet. A note
+ *  from before the tracks names none. */
 export function startConfirmed(state: OnboardingState | null | undefined): boolean {
   const track = trackOf(state);
   const about = state?.stages?.about;
@@ -422,23 +430,31 @@ export function startConfirmed(state: OnboardingState | null | undefined): boole
   return typeof chose !== "string" || chose === track;
 }
 
-/** The first stage still to do counting the Start screen's confirmation
- *  (`startConfirmed`): `about` until it is answered for this track, then
- *  `firstOpenStage`. Null = nothing left. */
+/** The first stage still to do, in wizard order, counting the question's
+ *  confirmation (`startConfirmed`). Unanswered: the steps before the question
+ *  that are not complete (Agent), then the question — except that a pick
+ *  already made (a row clicked, not confirmed) reopens on the question
+ *  itself, where the user left off. Answered: `firstOpenStage`. Null =
+ *  nothing left. */
 export function openStage(state: OnboardingState | null | undefined): StageId | null {
-  if (!startConfirmed(state)) return "about";
+  if (!startConfirmed(state)) {
+    if (trackOf(state)) return "about";
+    const before = BEFORE_QUESTION.find((id) => stageStatus(state?.stages, id) !== "complete");
+    return before ?? "about";
+  }
   return firstOpenStage(state?.stages, trackOf(state));
 }
 
 /** The wizard's URL, open on the first step still to do — what the sidebar
- *  meter and the boot auto-show land on. This REPLACED the stored "last open
- *  step" resume point: where the user last happened to be is a worse answer
- *  than what is left to do, and the stages already know that. Start, and
- *  nothing left, are the bare path: the wizard works those out itself (nav.ts
- *  `openingStep`), the same way it does for Help › Setup wizard's plain link. */
+ *  meter and the boot auto-show land on (a true first run: Agent). This
+ *  REPLACED the stored "last open step" resume point: where the user last
+ *  happened to be is a worse answer than what is left to do, and the stages
+ *  already know that. Nothing left is the bare path: the wizard works that
+ *  out itself (nav.ts `openingStep`), the same way it does for Help › Setup
+ *  wizard's plain link. */
 export function onboardingUrl(state: OnboardingState | null | undefined): string {
   const open = openStage(state);
-  return open && open !== "about" ? `${ONBOARDING_PATH}?step=${encodeURIComponent(open)}` : ONBOARDING_PATH;
+  return open ? `${ONBOARDING_PATH}?step=${encodeURIComponent(open)}` : ONBOARDING_PATH;
 }
 
 /** The meter over the stages this state's track counts. */
@@ -456,9 +472,10 @@ export function meterVisible(state: OnboardingState | null): boolean {
   // observations leave it null (shell/onboarding.py `_observe`).
   const written = Object.values(state.stages).some((s) => s.updated_at != null);
   if (!written) return false;
-  // No track = the Start screen was never answered: there is no list of
-  // steps to be part-way through yet.
-  if (!trackOf(state)) return false;
+  // The question not answered (no track, or a pick never confirmed): there
+  // is no list of steps to be part-way through yet, even when the Agent
+  // step before it is already done.
+  if (!startConfirmed(state)) return false;
   return trackPercent(state).percent < 100;
 }
 

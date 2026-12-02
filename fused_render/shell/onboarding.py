@@ -52,14 +52,17 @@ builds still validate and are still served) but no track counts it; a stored
 `claude` complete stands in for `agent` until an `agent` record exists, so an
 upgrade's meter does not drop (`_observe`).
 
-`track` is the fifth (2026-12-01): WHICH first run this is. The wizard's first
-screen asks one question — use the app on this machine, or as the desktop
-editor for Fused Workbench — and the answer picks the steps that follow, the
-stages the meter counts and what "done" means (`TRACK_STAGES`). `local` is the
-wizard as it always was and ends on a first app; `workbench` is Sign in →
-Agent → First canvas and ends on a canvas open in the editor. Nothing
-is detected: the track is only ever what the user picked (`POST
-/api/onboarding/track`). A state written before the question existed reads as
+`track` is the fifth (2026-12-01): WHICH first run this is. The wizard's
+second screen, after the Agent step every user has, asks "Do you already use
+Fused Workbench?" — No, I'm new here (`local`) / Yes (`workbench`) — and the
+answer picks the steps that follow, the stages the meter counts and what
+"done" means (`TRACK_STAGES`). Agent goes first (2026-12-02) so a newcomer
+starts on something concrete, and the question is a yes/no about the user
+because the one it replaced ("on this machine" or "Fused Workbench") used
+product terms a first-time user could not answer. `local` ends on a first
+app; `workbench` is Sign in → First canvas and ends on a canvas open in the
+editor. Nothing is detected: the track is only ever what the user picked
+(`POST /api/onboarding/track`). A state written before the question existed reads as
 `local`, which is the wizard those users saw (`_track`).
 
 `seed_for_existing_users` is the upgrade edge: "first time they open the app"
@@ -119,18 +122,19 @@ _KEY = "onboarding"
 STEPS = ("about", "agent", "claude", "git", "chrome", "fda", "models", "app", "signin", "canvas")
 
 #: THE TRACKS, and the stages each one's meter counts (frontend progress.ts
-#: TRACK_STAGES is the same table). `about` is the Start screen on both, and
-#: `agent` is on both: a coding agent is what each track's last step needs.
+#: TRACK_STAGES is the same table), in wizard order: `agent` first on both (a
+#: coding agent is what each track's last step needs, and it is the one step
+#: every user has), then `about`, the question, then the track's own.
 #: Workbench leaves out git (canvas sync never calls it), Chrome (bots only),
 #: Disk Access (clones live under ~/Fused/canvas, which needs no grant) and
 #: Models (UDFs do not run on them): none stands between that user and a
 #: canvas. They are not lost to that user: each has its own page (AI Models,
 #: Preferences, the Home strip that asks for Disk Access on a refused
-#: folder), and picking the other card on the Start screen walks them.
+#: folder), and answering the question the other way walks them.
 TRACKS = ("local", "workbench")
 TRACK_STAGES = {
-    "local": ("about", "agent", "git", "chrome", "fda", "models", "app"),
-    "workbench": ("about", "signin", "agent", "canvas"),
+    "local": ("agent", "about", "git", "chrome", "fda", "models", "app"),
+    "workbench": ("agent", "about", "signin", "canvas"),
 }
 
 #: Stage statuses. `n/a` = the machine has no such step; it is not counted.
@@ -208,7 +212,7 @@ def _write(patch: dict, *, opened: bool = True) -> dict:
         # state from the single wizard is pinned to the track `_track` reads
         # it as, because the version stamp at the end erases that evidence.
         # (A fresh install's first write must not pin anything — its empty
-        # state reads as no track, and stays so until the Start screen.)
+        # state reads as no track, and stays so until the question.)
         legacy = _track(state)
         if opened and state.get("opened_at") is None:
             state["opened_at"] = time.time()
@@ -510,7 +514,7 @@ def _observe_workbench(put) -> None:
 def snapshot() -> dict:
     """The `onboarding` field of /api/config: `{completed_at, dismissed_at,
     opened_at, track, stages, version}` — each timestamp epoch seconds or
-    None, `track` the first-run track picked (None until the Start screen is
+    None, `track` the first-run track picked (None until the question is
     answered), `stages` the per-step progress records (module docstring). The
     shell auto-shows while all three timestamps are None."""
     force = os.environ.get(FORCE_ENV)
@@ -686,7 +690,7 @@ def api_onboarding_opened(x_fused: str | None = Header(default=None)):
 
 @router.post("/api/onboarding/track")
 def api_onboarding_track(body: dict, x_fused: str | None = Header(default=None)):
-    """The Start screen's answer — `{track}`, one of TRACKS. Stores the pick
+    """The question's answer — `{track}`, one of TRACKS. Stores the pick
     and nothing else: turning Fused Workbench on for the Workbench track is
     the wizard's own second write (PUT /api/prefs, the switch Preferences
     has), so there stays one writer of that preference. Picking again later

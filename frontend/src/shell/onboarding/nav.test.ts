@@ -1,11 +1,12 @@
-// Where the setup wizard opens and lands (nav.ts), and the Start screen's
-// answer read off a stored state (progress.ts startConfirmed / openStage /
-// onboardingUrl). All pure: a state in, a step or a URL out.
+// Where the setup wizard opens and lands (nav.ts), and the question's answer
+// read off a stored state (progress.ts startConfirmed / openStage /
+// onboardingUrl / meterVisible). All pure: a state in, a step or a URL out.
+// The order is Agent, the question (`about`), then the track's own steps.
 import { describe, expect, it } from "bun:test";
 import type { OnboardingState } from "@platform/lib/api";
 
-import { asStepId, openingStep, resolveStep, TRACK_STEPS } from "./nav";
-import { onboardingUrl, openStage, startConfirmed, TRACK_STAGES, type Track } from "./progress";
+import { asStepId, openingStep, reachable, resolveStep, TRACK_STEPS } from "./nav";
+import { meterVisible, onboardingUrl, openStage, startConfirmed, TRACK_STAGES, type Track } from "./progress";
 
 type Stage = { status: "pending" | "partial" | "complete" | "n/a"; meta?: Record<string, unknown> };
 
@@ -17,6 +18,24 @@ function state(track: Track | null, stages: Record<string, Stage>): OnboardingSt
 
 const done = (track: Track): Record<string, Stage> =>
   Object.fromEntries(TRACK_STAGES[track].map((id) => [id, id === "about" ? { status: "complete", meta: { track } } : { status: "complete" }]));
+
+describe("the order", () => {
+  it("Agent first, the question second, on both tracks", () => {
+    for (const track of ["local", "workbench"] as const) {
+      expect(TRACK_STEPS[track].slice(0, 2).map((s) => s.id)).toEqual(["agent", "about"]);
+      expect(TRACK_STAGES[track].slice(0, 2)).toEqual(["agent", "about"]);
+    }
+    expect(TRACK_STEPS.local.map((s) => s.id)).toEqual(["agent", "about", "tools", "fda", "models", "newsletter", "app"]);
+    expect(TRACK_STEPS.workbench.map((s) => s.id)).toEqual(["agent", "about", "signin", "canvas"]);
+  });
+  it("only Agent and the question are reachable before the answer", () => {
+    expect(reachable("agent", false)).toBe(true);
+    expect(reachable("about", false)).toBe(true);
+    expect(reachable("tools", false)).toBe(false);
+    expect(reachable("signin", false)).toBe(false);
+    expect(reachable("canvas", true)).toBe(true);
+  });
+});
 
 describe("stage ids map to steps of their own track", () => {
   for (const track of ["local", "workbench"] as const) {
@@ -35,12 +54,21 @@ describe("stage ids map to steps of their own track", () => {
 });
 
 describe("openingStep", () => {
-  it("no track: Start, whatever the URL says", () => {
-    expect(openingStep(state(null, {}), "fda")).toBe("about");
-    expect(openingStep(null, null)).toBe("about");
+  it("a true first run opens on Agent", () => {
+    expect(openingStep(state(null, {}), null)).toBe("agent");
+    expect(openingStep(null, null)).toBe("agent");
   });
-  it("the URL's step wins once a track is stored", () => {
+  it("nothing answered and Agent done: the question", () => {
+    expect(openingStep(state(null, { agent: { status: "complete" } }), null)).toBe("about");
+  });
+  it("nothing answered: a later ?step= opens on the question; ?step=agent is allowed", () => {
+    expect(openingStep(state(null, {}), "fda")).toBe("about");
+    expect(openingStep(state(null, {}), "agent")).toBe("agent");
+    expect(openingStep(state(null, { agent: { status: "complete" } }), "agent")).toBe("agent");
+  });
+  it("the URL's step wins once the question is answered", () => {
     expect(openingStep(state("workbench", done("workbench")), "agent")).toBe("agent");
+    expect(openingStep(state("workbench", done("workbench")), "signin")).toBe("signin");
   });
   it("first step still to do, as a step id", () => {
     const s = done("local");
@@ -49,27 +77,31 @@ describe("openingStep", () => {
     const w = done("workbench");
     w.signin = { status: "partial" };
     expect(openingStep(state("workbench", w), null)).toBe("signin");
+    const a = done("workbench");
+    a.agent = { status: "partial" };
+    expect(openingStep(state("workbench", a), null)).toBe("agent");
   });
-  it("everything done: the track's LAST step, not Start", () => {
+  it("everything done: the track's LAST step, not the first", () => {
     expect(openingStep(state("local", done("local")), null)).toBe("app");
     expect(openingStep(state("workbench", done("workbench")), null)).toBe("canvas");
   });
-  it("a pick stored but never confirmed reopens on Start", () => {
+  it("a pick stored but never confirmed reopens on the question", () => {
     expect(openingStep(state("workbench", {}), null)).toBe("about");
-    // Confirmed on local, then Workbench picked and closed: Start again.
+    // Confirmed on local, then Yes clicked and closed: the question again.
     const s = done("workbench");
     s.about = { status: "complete", meta: { track: "local" } };
     expect(openingStep(state("workbench", s), null)).toBe("about");
   });
-  it("an unconfirmed pick opens on Start even when the URL names a step", () => {
+  it("an unconfirmed pick opens on the question when the URL names a later step", () => {
     expect(openingStep(state("workbench", {}), "signin")).toBe("about");
     const s = done("workbench");
     s.about = { status: "complete", meta: { track: "local" } };
     expect(openingStep(state("workbench", s), "canvas")).toBe("about");
+    expect(openingStep(state("workbench", s), "agent")).toBe("agent");
   });
 });
 
-describe("startConfirmed / openStage / onboardingUrl", () => {
+describe("startConfirmed / openStage / onboardingUrl / meterVisible", () => {
   it("a note from before the tracks names no track and counts", () => {
     expect(startConfirmed(state("local", { about: { status: "complete" } }))).toBe(true);
   });
@@ -77,6 +109,8 @@ describe("startConfirmed / openStage / onboardingUrl", () => {
     expect(startConfirmed(state(null, { about: { status: "complete", meta: { track: "local" } } }))).toBe(false);
   });
   it("the meter's link agrees with the wizard", () => {
+    expect(onboardingUrl(state(null, {}))).toBe("/onboarding?step=agent");
+    expect(onboardingUrl(state(null, { agent: { status: "complete" } }))).toBe("/onboarding?step=about");
     const s = done("local");
     s.fda = { status: "pending" };
     expect(openStage(state("local", s))).toBe("fda");
@@ -84,7 +118,12 @@ describe("startConfirmed / openStage / onboardingUrl", () => {
     expect(onboardingUrl(state("local", done("local")))).toBe("/onboarding");
     const changed = done("workbench");
     changed.about = { status: "complete", meta: { track: "local" } };
-    expect(onboardingUrl(state("workbench", changed))).toBe("/onboarding");
+    expect(onboardingUrl(state("workbench", changed))).toBe("/onboarding?step=about");
+  });
+  it("the meter stays hidden until the question is answered, Agent done or not", () => {
+    expect(meterVisible(state(null, { agent: { status: "complete" } }))).toBe(false);
+    expect(meterVisible(state("workbench", { agent: { status: "complete" } }))).toBe(false);
+    expect(meterVisible(state("workbench", { agent: { status: "complete" }, about: { status: "complete", meta: { track: "workbench" } } }))).toBe(true);
   });
 });
 
@@ -97,9 +136,9 @@ describe("resolveStep", () => {
   it("tools on Workbench is Agent", () => {
     expect(workbench[resolveStep(workbench, "tools", "workbench")].id).toBe("agent");
   });
-  it("a step of the other track moves FORWARD, never to Start", () => {
+  it("a step of the other track moves FORWARD, never to the first step", () => {
     expect(workbench[resolveStep(workbench, "fda", "workbench")].id).toBe("canvas");
-    expect(local[resolveStep(local, "signin", "local")].id).toBe("agent");
+    expect(local[resolveStep(local, "signin", "local")].id).toBe("tools");
   });
   it("a step leaving mid-visit lands on the next one", () => {
     const noModels = local.filter((s) => s.id !== "models");

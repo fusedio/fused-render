@@ -423,7 +423,7 @@ export interface OnboardingState {
   // Third leg of the auto-show rule (shell/onboarding/state): a wizard that
   // has been opened is never auto-shown again. Optional: older server.
   opened_at?: number | null;
-  // Which first run this is — the Start screen's answer (server TRACKS).
+  // Which first run this is — the answer to "Do you already use Fused Workbench?" (server TRACKS).
   // Null until it is answered; a state from before the question reads
   // `local`. Optional: an older server does not send it (treated as local).
   track?: OnboardingTrack | null;
@@ -502,7 +502,7 @@ export function subscribeNewsletter(email: string): Promise<OnboardingState> {
   return postJson<OnboardingState>("/api/onboarding/newsletter", { email });
 }
 
-/** The Start screen's answer. Replies with the whole snapshot. */
+/** The onboarding question's answer. Replies with the whole snapshot. */
 export function setOnboardingTrack(track: OnboardingTrack): Promise<OnboardingState> {
   return postJson<OnboardingState>("/api/onboarding/track", { track });
 }

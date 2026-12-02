@@ -7,7 +7,8 @@
 // agent's real on/off switch for this app) and "Not set up" (the row shows
 // its state in a word or two and a small button for its next move: Install,
 // Sign in, Fix). One line each. Only the TITLE says how many are ready
-// ("<Agent> is ready" / "Pick your default agent" / "Add a coding agent").
+// ("<Agent> is ready" / "Pick your default agent" / "Add a coding agent"; on
+// a first run, where this is the wizard's first screen, "Welcome. …").
 // Under the list ONE line, only when it says what the rows do not: what the
 // picked agent's button will run or do, an error, or why a locked switch
 // will not move. Then the button and "Check again".
@@ -349,7 +350,7 @@ function CodeField({ onSubmit }: { onSubmit: (code: string) => void }) {
 }
 
 export function AgentStep() {
-  const { next } = useWizard();
+  const { next, answered: questionAnswered } = useWizard();
   const catalog = useAgentBackends();
   const [picked, setPicked] = useState<AgentId>("claude");
   // ONE MACHINE PER AGENT, in a fixed order (hooks): install, sign-in and
@@ -873,13 +874,20 @@ export function AgentStep() {
   // ---------------------------------------------------------------------
   const order = arrival?.order ?? [...AGENT_ORDER];
   const readyNow = AGENT_ORDER.filter((id) => states[id] === "ready");
+  // WELCOME: this is the wizard's FIRST screen on a first run (nothing
+  // answered yet), so its opening title greets; a returning visit (a track
+  // confirmed) keeps the plain titles.
   const title = !arrival
     ? "Looking for coding agents"
     : readyNow.length === 1
-      ? `${agentName(readyNow[0])} is ready`
-      : readyNow.length > 1
-        ? "Pick your default agent"
-        : "Add a coding agent";
+      ? questionAnswered
+        ? `${agentName(readyNow[0])} is ready`
+        : `Welcome. ${agentName(readyNow[0])} is ready.`
+      : !questionAnswered
+        ? "Welcome. Pick your coding agent."
+        : readyNow.length > 1
+          ? "Pick your default agent"
+          : "Add a coding agent";
   // The groups are the opening's (and each regroup's), not the live states,
   // so a late answer never moves a row between them; before the opening all
   // six sit in one unlabelled group.

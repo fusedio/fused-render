@@ -50,8 +50,9 @@ import { StepVideo } from "./StepVideo";
 // The wizard, as a step sees it
 // ---------------------------------------------------------------------------
 
-/** Every step the wizard has, across both tracks. `about` is the Start screen
- *  (the stage kept the id it had as the About step). */
+/** Every step the wizard has, across both tracks. `about` is the question
+ *  ("Do you already use Fused Workbench?"; the stage kept the id it had as
+ *  the About step). */
 export type StepId = "about" | "agent" | "tools" | "fda" | "models" | "newsletter" | "app" | "signin" | "canvas";
 
 export interface WizardStep {
@@ -61,8 +62,8 @@ export interface WizardStep {
 }
 
 export interface Wizard {
-  /** The track being walked: the Start screen's current pick until it is
-   *  left, then the stored answer. */
+  /** The track being walked: the question's current selection (the stored
+   *  pick, `local` before there is one). */
   track: Track;
   stepId: StepId;
   /** 0-based, over the steps THIS machine has (no Disk Access off macOS). */
@@ -70,8 +71,10 @@ export interface Wizard {
   stepCount: number;
   /** The track's steps on this machine, in order. */
   steps: readonly WizardStep[];
-  /** A track is stored: the Start screen has been answered once. Until then
-   *  the progress segments are not links (the steps are not known yet). */
+  /** The question ("Do you already use Fused Workbench?", the second step)
+   *  has been answered for the track stored. Until then the steps past it
+   *  are not reachable, and their segments are not links. Agent reads it to
+   *  greet a first run. */
   answered: boolean;
   /** Forward one step; on the last step this is `finish("complete")`. */
   next: () => void;
@@ -269,9 +272,10 @@ function TopBar() {
           <li key={s.id} className="flex w-8 min-w-2 shrink">
             <button
               type="button"
-              // Every segment is a link, both ways, once the track is known:
-              // nothing before the last step gates anything after it.
-              disabled={!answered}
+              // Every segment is a link, both ways, once the question is
+              // answered: nothing before the last step gates anything after
+              // it. Before that, only Agent and the question are.
+              disabled={!answered && i > steps.findIndex((x) => x.id === "about")}
               onClick={() => goTo(s.id)}
               title={s.label}
               aria-label={`${s.label}, step ${i + 1} of ${steps.length}`}

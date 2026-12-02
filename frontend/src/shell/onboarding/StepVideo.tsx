@@ -12,7 +12,7 @@
 //   * the poster fails too → nothing but the empty panel. Never a
 //     broken-media icon.
 //
-// Keyed on `name`: a new clip (the Start step swaps clips with the pick) is a
+// Keyed on `name`: a new clip (the question swaps clips with the pick) is a
 // new element, so it plays from the top and forgets the last one's failure.
 import { useEffect, useState } from "react";
 

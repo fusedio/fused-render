@@ -10,19 +10,29 @@
 // primary button. Steps move through `useWizard()` — the context this file
 // provides — and never import it.
 //
-// TWO TRACKS (owner, 2026-12-01). The first screen asks how the app will be
-// used and the answer picks the steps: someone running apps and AI on their
-// own machine, and someone here to edit Fused Workbench canvases, share
-// almost nothing a first run should say. The pick is stored server-side
-// when a card is clicked or Start is left (`track`, progress.ts) and is only
-// ever the user's click — nothing about the machine is read to guess it, and
-// the local card starts selected.
+// TWO TRACKS (owner, 2026-12-01). Someone running apps and AI on their own
+// machine and someone here to edit Fused Workbench canvases share almost
+// nothing a first run should say, so a question picks the steps: "Do you
+// already use Fused Workbench?" — No, I'm new here (`local`, preselected) /
+// Yes (`workbench`). The pick is stored server-side when a row is clicked or
+// the question is left forward (`track`, progress.ts) and is only ever the
+// user's click — nothing about the machine is read to guess it.
 //
-//   LOCAL:      Start · Agent · Tools (Git + Chrome, when this machine has
-//               either) · Disk Access (macOS) · Models (when any is
+// THE ORDER (owner, 2026-12-02): Agent first, the question second, then the
+// track's own steps. The question used to come first, in product terms ("On
+// this machine" / "Fused Workbench") a first-time user could not answer; now
+// a newcomer starts on the one concrete step every user has, and the
+// question is a yes/no about them.
+//
+//   LOCAL:      Agent · Question · Tools (Git + Chrome, when this machine
+//               has either) · Disk Access (macOS) · Models (when any is
 //               offered) · Updates · First app
-//   WORKBENCH:  Start · Sign in (Fused hosted / On-prem) · Agent · First
+//   WORKBENCH:  Agent · Question · Sign in (Fused hosted / On-prem) · First
 //               canvas (clone + open)
+//
+// Until the question is answered only Agent and the question can be shown
+// (nav.ts `reachable`); the segments are the preselected answer's and follow
+// the selection.
 //
 // Agent is a step of its own on both tracks: Claude Code is no longer the
 // one agent, so which one this app drives is asked, not assumed. The
@@ -69,6 +79,7 @@ import {
   reportStage,
   seedProgress,
   setProgress,
+  startConfirmed,
   trackOf,
   trackToken,
   useOnboardingState,
@@ -76,7 +87,7 @@ import {
   type Track,
 } from "./progress";
 import { moveRadio, WizardShell, type StepId, type StepKeys, type Wizard } from "./frame";
-import { asStepId, openingStep, resolveStep, TRACK_STEPS } from "./nav";
+import { asStepId, openingStep, reachable, resolveStep, TRACK_STEPS } from "./nav";
 import { AgentStep } from "./AgentStep";
 import { FdaStep } from "./FdaStep";
 import { FirstAppStep } from "./FirstAppStep";
@@ -146,18 +157,22 @@ export function OnboardingWizard({ config }: { config: Config }) {
   // PROGRESS (progress.ts): seeded from the config we hold, then live.
   const progress = useOnboardingState();
   const stages = progress?.stages;
-  // The stored answer. Until there is one the segments are not links: the
-  // wizard does not know its steps before the question is answered.
+  // The stored pick, and whether the question is ANSWERED (left forward on
+  // that pick, progress.ts startConfirmed). Until it is, nothing past the
+  // question is shown or linked. A store with no snapshot at all is a server
+  // too old to know tracks: nothing is held back there.
   const storedTrack = trackOf(progress);
-  // THE PICK on the Start screen. Until the cards are touched it is the
-  // stored track, and `local` before there is one — always, whatever is on
-  // the machine (owner: no detection). A CLICK on a card (or Space on it) is
-  // the user's word and is stored at once (`chooseTrack`), so Escape, the
-  // mark or a reload right after it keep it and a reopen by any door shows
-  // it. ↑/↓ only MOVE the selection, held or not: someone looking at the
-  // other card and leaving must not be moved to its track. Continue stores
-  // whatever is selected (`leaveStart`). The steps below follow the pick, so
-  // the progress segments are those of the track selected.
+  const answered = progress === null || startConfirmed(progress);
+  // THE PICK on the question. Until the rows are touched it is the stored
+  // track, and `local` ("No, I'm new here") before there is one — always,
+  // whatever is on the machine (owner: no detection). A CLICK on a row (or
+  // Space on it) is the user's word and is stored at once (`chooseTrack`),
+  // so Escape, the mark or a reload right after it keep it and a reopen by
+  // any door shows it. ↑/↓ only MOVE the selection, held or not: someone
+  // looking at the other row and leaving must not be moved to its track.
+  // Continue stores whatever is selected (`leaveQuestion`). The steps below
+  // follow the pick, so the progress segments are those of the track
+  // selected — the preselected one's while nothing is answered.
   const [movedPick, setMovedPick] = useState<Track | null>(null);
   const pick = movedPick ?? storedTrack ?? "local";
   // True for the length of an ↑/↓ keydown's dispatch: the radio group moves
@@ -229,7 +244,9 @@ export function OnboardingWizard({ config }: { config: Config }) {
   // macOS, `tools` on Workbench) lands where `resolveStep` says. The wanted
   // id stays held (a step that appears once its fact arrives is still
   // honoured); the URL names the step actually shown.
-  const index = resolveStep(steps, stepId, pick);
+  // Past the question before it is answered (a step held from before a
+  // re-pick, a track changed in another window) shows the question.
+  const index = resolveStep(steps, reachable(stepId, answered) ? stepId : "about", pick);
   const step = steps[index];
   useEffect(() => {
     const url = new URL(location.href);
@@ -238,22 +255,23 @@ export function OnboardingWizard({ config }: { config: Config }) {
     replaceSearch(url.pathname + url.search);
   }, [step.id]);
   const last = index >= steps.length - 1;
-  // LEAVING THE START STEP IS ANSWERING IT, by whichever door (Continue, a
-  // segment, Enter): the pick is the track, and the Start stage is done with
-  // that track in its note (progress.ts `startConfirmed` reads it). The track
-  // is sent again even when the store already holds it — the store can be
+  // LEAVING THE QUESTION FORWARD IS ANSWERING IT, by whichever door
+  // (Continue, Enter, a later segment): the pick is the track, and the
+  // `about` stage is done with that track in its note (progress.ts
+  // `startConfirmed` reads it). Both are optimistic, in this order, so the
+  // very next render already counts the question answered. The track is
+  // sent again even when the store already holds it — the store can be
   // behind the server (another window picked since), and Continue is the
-  // user's word on it — queued behind any pick still on the wire, then the
-  // stage.
+  // user's word on it. Going BACK to Agent answers nothing.
   //
-  // Leaving Start with Workbench also turns Fused Workbench ON (the one
-  // switch under Preferences › Integrations), every time — on Continue only,
-  // never on a mere pick: the sidebar's Canvases entry is there when the
-  // wizard ends, even for someone who closes it right after.
-  const leaveStart = () => {
+  // Answering Yes also turns Fused Workbench ON (the one switch under
+  // Preferences › Integrations), every time — on Continue only, never on a
+  // mere pick: the sidebar's Canvases entry is there when the wizard ends,
+  // even for someone who closes it right after.
+  const leaveQuestion = () => {
     const track = pick;
-    const report = () => reportStage("about", "complete", { track, chosen_at: Date.now() / 1000 }, true);
-    chooseTrack(track).then(report, report);
+    chooseTrack(track).catch(() => undefined);
+    reportStage("about", "complete", { track, chosen_at: Date.now() / 1000 }, true);
     if (track === "workbench") {
       putCanvasesEnabled(true).then(
         (saved) => publishCanvasesEnabled(saved.canvases.enabled),
@@ -261,9 +279,17 @@ export function OnboardingWizard({ config }: { config: Config }) {
       );
     }
   };
+  const aboutAt = steps.findIndex((s) => s.id === "about");
   const goTo = (id: StepId) => {
-    if (step.id === "about" && id !== "about") leaveStart();
-    setStepId(id);
+    const at = steps.findIndex((s) => s.id === id);
+    if (step.id === "about" && at > aboutAt) {
+      leaveQuestion();
+      setStepId(id);
+    } else {
+      // Not from the question: a step past it is the question while it is
+      // unanswered (a segment, Continue on Agent).
+      setStepId(reachable(id, answered) ? id : "about");
+    }
   };
   const setIndex = (i: number) => goTo(steps[Math.max(0, Math.min(i, steps.length - 1))].id);
 
@@ -384,7 +410,7 @@ export function OnboardingWizard({ config }: { config: Config }) {
     stepIndex: index,
     stepCount: steps.length,
     steps,
-    answered: storedTrack !== null,
+    answered,
     next,
     back,
     goTo,
