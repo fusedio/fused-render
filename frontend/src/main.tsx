@@ -7,13 +7,16 @@ import { installShellErrorReporter, reportShellError } from "@platform/lib/shell
 import { IS_EMBED, IS_SNAPSHOT, NO_SHELL_CHROME, navigateUrl } from "@platform/lib/router";
 import {
   adoptWorkspaceArrival,
+  announceWorkspaceRole,
   bootWorkspaceHost,
   installWorkspaceFrameSink,
   installWorkspaceNewTabKey,
   installWorkspaceSearchKey,
+  onNativeWorkspaceOpen,
   onWorkspaceBookmarks,
   openPageWhenReady,
   shouldHostWorkspace,
+  WS_NATIVE_OPEN_EVENT,
 } from "@platform/lib/workspace-bridge";
 import { ONBOARDING_PATH } from "@shell/onboarding/state";
 import { installNetTiming, shellPageIdentity } from "@platform/lib/netTiming";
@@ -31,6 +34,7 @@ import { openTerminal, type TerminalRequest } from "@platform/lib/terminalDockSt
 import App from "@shell/App";
 import { BOTS_OPEN_EVENT } from "@apps/bots/routes";
 import { botsOpenListener } from "@shell/workspace/workspace-lib";
+import { installWorkspaceNewTabClicks } from "@shell/workspace/new-tab-clicks";
 import "./shell.css";
 
 // FIRST, before any of the wiring below: a throw anywhere in this module's
@@ -162,7 +166,8 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
     // before any frame mounts: its frames read the mark at their module init.
     // While no host layout is mounted (the setup wizard owns the window) a
     // page request is an ordinary hop.
-    if (shouldHostWorkspace(config)) {
+    const hosting = shouldHostWorkspace(config);
+    if (hosting) {
       bootWorkspaceHost((url) => void navigateUrl(url));
       // THE NATIVE BOT TILE (SPEC §56 WS-50) lands in this, the window's top
       // document, which has no Bots page to hear it: taken here, before the
@@ -170,12 +175,19 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
       // (`_tabs`, `_right`) while its layout is still mounting; the Bots tab
       // opens on that bot once the host can open pages.
       window.addEventListener(BOTS_OPEN_EVENT, botsOpenListener(openPageWhenReady));
+      // …and every native new-window open the native side turns into a tab
+      // of this window (§56 WS-52), the same way.
+      window.addEventListener(WS_NATIVE_OPEN_EVENT, onNativeWorkspaceOpen);
     }
+    // The native window learns whether its top document is a host (§56 WS-52).
+    announceWorkspaceRole(hosting);
     // ⌘T: a new tab, from the host or any of its frames (none outside one).
     installWorkspaceNewTabKey();
     // ⌘K (Settings › Keyboard): the window's in-app search, the same way
     // (SPEC §57; a plain window's is App's).
     installWorkspaceSearchKey();
+    // ⌘ / middle click on an in-app link: a tab of the host (§56 WS-51).
+    installWorkspaceNewTabClicks();
     // ⌘+ / ⌘− / ⌘0 in a chat, and the saved chat text size — after the layout
     // hydrate (or its bound), so the first paint is already at that size.
     installChatZoom();

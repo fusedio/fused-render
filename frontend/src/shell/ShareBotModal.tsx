@@ -31,6 +31,7 @@ import { rawUrl, statPath } from "@platform/lib/api";
 import { basename, dirname } from "@platform/lib/format";
 import { notify } from "@platform/lib/notifications";
 import { navigateUrl } from "@platform/lib/router";
+import { takeNewTabClick } from "@platform/lib/workspace-bridge";
 import type { BotShareFile } from "@platform/lib/share-bot";
 import { acquireOverlay, releaseOverlay } from "@platform/lib/ui-overlay";
 import { cn } from "@platform/lib/utils";
@@ -182,6 +183,10 @@ export default function ShareBotModal({ file, onClose }: { file: BotShareFile; o
           href="/bots"
           className="text-foreground underline underline-offset-2"
           onClick={(e) => {
+            if (takeNewTabClick(e, "/bots")) {
+              onClose();
+              return;
+            }
             e.preventDefault();
             onClose();
             navigateUrl("/bots");

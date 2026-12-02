@@ -126,7 +126,7 @@ import FilesHome from "@apps/explorer/FilesHome";
 import Home from "@shell/Home";
 import WorkspaceHost from "@shell/workspace/WorkspaceHost";
 import NewTab from "@shell/workspace/NewTab";
-import { isWorkspaceHost } from "@platform/lib/workspace-bridge";
+import { isWorkspaceHost, takeNewTabClick } from "@platform/lib/workspace-bridge";
 import {
   AI_MODELS_PREFIX,
   DEFAULT_TAB,
@@ -1186,6 +1186,7 @@ export default function App({ config }: { config: Config }) {
             <a
               href="/preferences?s=monitor"
               onClick={(e) => {
+                if (takeNewTabClick(e, "/preferences?s=monitor")) return;
                 e.preventDefault();
                 navigateUrl("/preferences?s=monitor");
               }}

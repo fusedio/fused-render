@@ -12,6 +12,7 @@
 // at creation; crumb clicks write it imperatively).
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { navigateUrl, urlForFsPath, IS_EMBED, VIEW_PREFIX, EMBED_PREFIX } from "@platform/lib/router";
+import { openInNewTab } from "@platform/lib/workspace-bridge";
 import {
   leaf,
   encodeNode,
@@ -298,7 +299,11 @@ function Pane({ node, ctx, first }: { node: LayoutLeaf; ctx: PaneCtx; first: boo
             items={[
               {
                 label: "Open in a new tab",
-                onClick: () => window.open(urlForFsPath(loc.path, loc.query), "_blank"),
+                onClick: () => {
+                  // A tab of the host in a workspace (§56 WS-51).
+                  const url = urlForFsPath(loc.path, loc.query);
+                  if (!openInNewTab(url)) window.open(url, "_blank");
+                },
               },
             ]}
           />

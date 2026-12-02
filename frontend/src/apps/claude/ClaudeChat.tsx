@@ -34,6 +34,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { IS_EMBED, confirmLeave, navigateUrl } from "@platform/lib/router";
+import { takeNewTabClick } from "@platform/lib/workspace-bridge";
 import { registerChatComposer } from "@platform/lib/chat-focus";
 import { CHAT_ACTIVITY_KEY } from "@platform/lib/tasksChanged";
 import {
@@ -6102,7 +6103,7 @@ function ChatBody(props: ChatBodyProps) {
       blockedNote: agentOff ? (
         <>
           {agentLabel(state.backend)} is turned off in Preferences.{" "}
-          <a href={AGENT_PREFS_URL} onClick={(e) => { e.preventDefault(); onNavigate(AGENT_PREFS_URL); }}>
+          <a href={AGENT_PREFS_URL} onClick={(e) => { if (takeNewTabClick(e, AGENT_PREFS_URL)) return; e.preventDefault(); onNavigate(AGENT_PREFS_URL); }}>
             Turn it on
           </a>
         </>

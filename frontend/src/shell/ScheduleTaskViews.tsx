@@ -67,6 +67,7 @@ import {
   taskDraftKey,
 } from "@platform/lib/drafts";
 import { announceTasksChanged } from "@platform/lib/tasksChanged";
+import { openInNewTab } from "@platform/lib/workspace-bridge";
 import { announceDraftsGone, dropListingKeys, restoreListingRows } from "./tasksPulse";
 import type { Task, TaskMessage } from "@platform/lib/api";
 import { navigateUrl } from "@platform/lib/router";
@@ -4358,11 +4359,17 @@ function TaskNode({
    *  tooltip) puts a caption above `.tasks-rowlink`, and without these it is a
    *  dead run of pixels: a plain press opens THIS row, a modified or middle one
    *  a new tab, and a middle press never starts autoscroll. */
+  /** A modified or middle press's new tab: in a workspace the host's (§56
+   *  WS-51 — a chat door opens in its panel), else the browser's. */
+  const openElsewhere = (e: React.MouseEvent, url: string) => {
+    if (openInNewTab(url)) e.preventDefault();
+    else window.open(url, "_blank", "noopener");
+  };
   const pressRow = {
     onClick: (e: React.MouseEvent) => {
       if (!href) return;
       if (opensElsewhere(e)) {
-        window.open(href, "_blank", "noopener");
+        openElsewhere(e, href);
         return;
       }
       activate();
@@ -4370,7 +4377,7 @@ function TaskNode({
     onAuxClick: (e: React.MouseEvent) => {
       if (e.button !== 1 || !href) return;
       e.preventDefault();
-      window.open(href, "_blank", "noopener");
+      openElsewhere(e, href);
     },
     onMouseDown: (e: React.MouseEvent) => {
       if (e.button === 1 && href) e.preventDefault();
@@ -4809,7 +4816,7 @@ function TaskNode({
             onClick={(e) => {
               if (!href) return;
               if (opensElsewhere(e)) {
-                window.open(href, "_blank", "noopener");
+                openElsewhere(e, href);
                 return;
               }
               activate();
@@ -4820,7 +4827,7 @@ function TaskNode({
             onAuxClick={(e) => {
               if (e.button !== 1 || !href) return;
               e.preventDefault();
-              window.open(href, "_blank", "noopener");
+              openElsewhere(e, href);
             }}
             // …and the default a middle press STARTS is autoscroll, which the
             // <a> never triggers and this span otherwise would (Bugbot).
@@ -4847,7 +4854,7 @@ function TaskNode({
             onClick={(e) => {
               if (!href) return;
               if (opensElsewhere(e)) {
-                window.open(href, "_blank", "noopener");
+                openElsewhere(e, href);
                 return;
               }
               activate();
@@ -4855,7 +4862,7 @@ function TaskNode({
             onAuxClick={(e) => {
               if (e.button !== 1 || !href) return;
               e.preventDefault();
-              window.open(href, "_blank", "noopener");
+              openElsewhere(e, href);
             }}
             onMouseDown={(e) => {
               if (e.button === 1 && href) e.preventDefault();
