@@ -275,7 +275,7 @@ const P = {
   radius: () => +param('radius') || 4.5,
   basemap: () => Object.hasOwn(BASEMAPS, fused.params.get('basemap')) ? fused.params.get('basemap') : 'light',
   limit: () => Math.min(cap, Math.max(1, parseInt(fused.params.get('limit'), 10) || LIMIT)),
-  dir:  () => fused.params.get('dir') || (P.file() && !isUrl(P.file()) ? P.file().replace(/[\\/][^\\/]*$/, '') : '~'),
+  dir:  () => fused.params.get('dir') || (P.file() && !isUrl(P.file()) ? P.file().replace(/[^\\/]*$/, '').replace(/([^:])[\\/]$/, '$1') : '~'),
   showAll: () => fused.params.get('showall') === '1',
 };
 const esc = v => String(v).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -585,7 +585,7 @@ map.on('idle', () => {
 function clearLayers(){
   for (const {src, layers} of chunks){ layers.forEach(id => map.removeLayer(id)); map.removeSource(src); }
   if (map.getLayer('ras')){ map.removeLayer('ras'); map.removeSource('ras'); }
-  chunks = []; hover = null; loaded = vertices = 0; cap = Infinity; colors = null; valueSeq++; hoverHTML = viewKey = '';
+  chunks = []; hover = null; loaded = vertices = 0; colors = null; valueSeq++; hoverHTML = viewKey = '';
   attrs.clear();
   if (popup){ popup.remove(); popup = null; }
 }
@@ -595,7 +595,8 @@ function addChunk(r){
   loaded = r.next ?? data.count;
   vertices += r.parts.reduce((n, q) => n + q.vertices, 0);
   const fits = VERTICES * loaded / vertices, step = 10 ** Math.max(0, Math.floor(Math.log10(fits)) - 1);
-  if (cap === Infinity && fits < data.count){ cap = Math.max(loaded, Math.floor(fits / step) * step); els.limit.value = fmt(P.limit()); }
+  cap = fits < data.count ? Math.max(loaded, Math.floor(fits / step) * step) : Infinity;
+  if (document.activeElement !== els.limit) els.limit.value = fmt(P.limit());
   if (!r.parts.length) return;
   const fc = {type: 'FeatureCollection', features: r.parts.flatMap(features)};
   if (colors) for (const f of fc.features) f.properties[colors.col] = colors.values[f.id];
@@ -1014,7 +1015,7 @@ async function applyColorBy(){
 
 async function streamFrom(next){
   const meta = data, file = loadedFile, want = () => Math.min(P.limit(), meta.count);
-  const fetchNext = n => streaming && n != null && n < want() && vertices < VERTICES
+  const fetchNext = n => streaming && n != null && n < want()
     ? read({op: 'chunk', start: String(n), chunk: String(Math.min(100000, want() - n))}) : null;
   streaming = !isPreview(); stopped = '';
   let pending = fetchNext(next);
@@ -1028,7 +1029,6 @@ async function streamFrom(next){
     if (els.metaPanel.style.display === 'flex') renderMeta();
   }
   streaming = false;
-  if (vertices >= VERTICES){ cap = Math.min(cap, loaded); els.limit.value = fmt(P.limit()); }
   if (loaded > P.limit()) return loadFile();
   renderMeta();
   renderLegend();
@@ -1045,6 +1045,7 @@ function applyLimit(){
 }
 
 async function loadFile(){
+  cap = Infinity;
   const file = P.file(), geom = P.geom(), seq = ++loadSeq;
   clearTimeout(noteTimer);
   if (!file){ status('No file yet: browse, or paste a path or URL'); return; }

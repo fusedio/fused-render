@@ -33,6 +33,7 @@ geoms = [shapely.Point(10 + i % 60 * 0.01, 50 + i // 60 * 0.01).buffer(0.004) fo
 gdf = gpd.GeoDataFrame({"id": range(3000), "name": [f"n{i % 13}" for i in range(3000)]},
                        geometry=geoms, crs=4326)
 gdf.to_crs(32632).to_file(f"{d}/t.shp")
+gdf.assign(name="renamed").to_crs(32632).to_file(f"{d}/t2.shp")
 gdf.to_parquet(f"{d}/t.parquet", row_group_size=250)
 t = pq.read_table(f"{d}/t.parquet")
 with pq.ParquetWriter(f"{d}/footer.parquet", t.schema.remove_metadata()) as w:
@@ -67,6 +68,7 @@ pq.write_table(pa.table({"hex": [-1] + ints[1:], "id": ints}), f"{d}/h3tiny.parq
 pq.write_table(pa.table({"hex": [ints[0], h3.str_to_int(h3.cell_to_parent(cells[1], 3))] + ints[2:10],
                          "chunk_hex": [h3.str_to_int(h3.cell_to_parent(c, 5)) for c in cells[:10]],
                          "code": [ints[0] + k for k in range(9)] + [ints[1]]}), f"{d}/h3mixed.parquet")
+pq.write_table(pa.table({"h3": [None] * 70 + ints[:30]}), f"{d}/h3late.parquet")
 with open(f"{d}/h3.csv", "w") as f:
     f.write("hex,v\n" + "".join(f"{c},{i}\n" for i, c in enumerate(cells)))
 grid = np.arange(4096, dtype="float32").reshape(64, 64)
@@ -102,7 +104,7 @@ import base64, json, sys
 import geopandas as gpd, numpy as np, pyogrio, shapely
 sys.path.insert(0, sys.argv[1])
 import vector_reader
-vector_reader.CHUNK_COORDS = int(sys.argv[2])
+vector_reader.CHUNK_COORDS, vector_reader.WHOLE = int(sys.argv[2]), 0
 decoded, reads = [], []
 from_wkb, open_arrow, read_dataframe = shapely.from_wkb, pyogrio.open_arrow, pyogrio.read_dataframe
 shapely.from_wkb = lambda g, *a, **k: decoded.append(len(g)) or from_wkb(g, *a, **k)
@@ -146,6 +148,13 @@ for path, local in zip(sys.argv[3::2], sys.argv[4::2]):
                 "vertices": sum(p["vertices"] for c in chunks for p in c["parts"])})
 print(json.dumps(out))
 """
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _own_tmp(tmp_path_factory):
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("TMPDIR", str(tmp_path_factory.mktemp("tmp")))
+        yield
 
 
 @pytest.fixture(scope="module")
@@ -193,6 +202,13 @@ def test_a_streamed_shapefile_reads_its_sidecars_like_the_local_one(files, bucke
     assert local["crs"]["epsg"] == 32632 and [s["name"] for s in local["schema"]] == ["id", "name"]
     assert (local["count"], local["first"]["next"]) == (3000, 600)
     assert local["file_size"] == sum((files / n).stat().st_size for n in sidecars)
+    for n in sidecars:
+        bucket.objects[f"/v/{n.upper()}"] = (files / n).read_bytes()
+    upper, = _read(bucket.url("v/T.SHP"))
+    bucket.objects["/v/T.DBF"] = (files / "t2.dbf").read_bytes()
+    renamed, = _read(bucket.url("v/T.SHP"))
+    assert {**upper, "layers": ["t"]} == local and (files / "t.shp").read_bytes() == (files / "t2.shp").read_bytes()
+    assert {r["name"] for r in renamed["table"]} == {"renamed"}
 
 
 def test_a_small_remote_file_is_fetched_once_and_a_large_one_streams_only_the_row_groups_it_draws(files, bucket):  # noqa: F811
@@ -334,14 +350,15 @@ def test_h3_cells_draw_as_hexagons_from_int_text_or_blob_columns(files, bucket):
     import base64
 
     _serve(bucket, files, "h3int.parquet")
-    local, remote, text, blob, dec, tiny, csv, mixed = _main(
+    local, remote, text, blob, dec, tiny, csv, mixed, late = _main(
         {"file": files / "h3int.parquet"}, {"file": bucket.url("v/h3int.parquet")},
         {"file": files / "h3str.parquet"}, {"file": files / "h3str.parquet", "geom": "h3:blob"},
         {"file": files / "h3str.parquet", "geom": "h3:dec"}, {"file": files / "h3tiny.parquet"}, {"file": files / "h3.csv"},
-        {"file": files / "h3mixed.parquet"})
+        {"file": files / "h3mixed.parquet"}, {"file": files / "h3late.parquet"}, WHOLE=0)
     assert "error" not in local and remote == local
     assert (local["geometry"], local["h3_resolution"], local["count"]) == ("h3:hex", 10, 331)
     assert local["geometry_options"] == ["h3:hex"] and mixed["geometry_options"] == ["h3:hex", "h3:chunk_hex"]
+    assert late["geometry"] == "h3:h3"
     ids = [i for p in local["first"]["parts"] for i in memoryview(base64.b64decode(p["ids"])).cast("I")]
     assert ids == list(range(1, 331))
     assert (text["geometry"], blob["geometry"], dec["geometry"], tiny["geometry"]) == (
@@ -354,7 +371,11 @@ def test_h3_cells_draw_as_hexagons_from_int_text_or_blob_columns(files, bucket):
 
 def test_a_geotiff_serves_tiles_values_and_band_stats_locally_and_remotely(files, bucket):  # noqa: F811
     _serve(bucket, files, "r.tif")
-    local, remote, tile, away, turned, value, nodata, outside, cls, pal, shown, stretched, rot, sparse = _main(
+    bucket.objects["/v/m.vrt"] = (
+        '<VRTDataset rasterXSize="64" rasterYSize="64"><SRS>EPSG:4326</SRS><GeoTransform>10,0.01,0,50.64,0,-0.01</GeoTransform>'
+        '<VRTRasterBand dataType="Float32" band="1"><SimpleSource><SourceFilename relativeToVRT="1">r.tif</SourceFilename>'
+        '<SourceBand>1</SourceBand></SimpleSource></VRTRasterBand></VRTDataset>').encode()
+    local, remote, tile, away, turned, value, nodata, outside, cls, pal, shown, stretched, rot, sparse, vrt = _main(
         {"file": files / "r.tif"}, {"file": bucket.url("v/r.tif")},
         {"file": bucket.url("v/r.tif"), "op": "tile", "tile": "10/541/345"},
         {"file": files / "r.tif", "op": "tile", "tile": "10/545/345"},
@@ -365,8 +386,8 @@ def test_a_geotiff_serves_tiles_values_and_band_stats_locally_and_remotely(files
         {"file": files / "cls.tif"}, {"file": files / "pal.tif"},
         {"file": files / "cls.tif", "op": "tile", "tile": "10/541/345", "style": "classes"},
         {"file": bucket.url("v/r.tif"), "op": "tile", "tile": "10/541/345", "stretch": "0,1"}, {"file": files / "rot.tif"},
-        {"file": files / "sparse.tif"})
-    assert local["kind"] == "raster" and remote == local
+        {"file": files / "sparse.tif"}, {"file": bucket.url("v/m.vrt")})
+    assert local["kind"] == "raster" and remote == local and (vrt["kind"], vrt["width"]) == ("raster", 64)
     assert "classes" not in local["bands"][0]
     assert cls["bands"][0]["classes"] == [[0, "#e4572e"], [12, "#2e86ab"], [24, "#f3a712"], [36, "#4c956c"]]
     assert "error" not in rot and rot["nodata"] is None and sparse["bands"][0]["hist_range"] == [0, 100]
@@ -388,7 +409,7 @@ def test_a_remote_zip_lists_its_members_and_a_server_without_ranges_is_downloade
         z.write(files / "six.geojson", "six.geojson")
     bucket.objects["/v/z.zip"] = (tmp_path / "z.zip").read_bytes()
     _serve(bucket, files, "six.geojson")
-    zipped, one = _read(bucket.url("v/z.zip"), tmp_path / "one.zip")
+    zipped, one = _read(bucket.url("v/z.zip"), tmp_path / "one.zip", WHOLE=0)
     sidecars = [p.name for p in files.glob("t.*") if p.suffix != ".parquet"]
     _serve(bucket, files, *sidecars)
     bucket.ignore_range = True
@@ -407,10 +428,10 @@ urllib.request.urlopen = lambda req, **k: Ignored() if isinstance(req, urllib.re
 fds = len(os.listdir("/dev/fd"))
 for _ in range(50):
     try:
-        vr._ranged("http://x/a.geojson")
+        vr._ranged("http://x/a.geojson", True)
     except OSError:
         pass
-print(json.dumps([len(os.listdir("/dev/fd")) - fds, os.listdir(f"{sys.argv[2]}/fused-render-vector")]))
+print(json.dumps([len(os.listdir("/dev/fd")) - fds, [f for *_, fs in os.walk(f"{sys.argv[2]}/fused-render-vector") for f in fs]]))
 """, tmp_path) == [0, []]
 
 

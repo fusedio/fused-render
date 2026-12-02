@@ -16,11 +16,11 @@ import json
 import math
 import os
 import queue
+import re
 import shutil
 import struct
 import tempfile
 import threading
-import time
 import urllib.request
 import zlib
 from concurrent.futures import ThreadPoolExecutor
@@ -47,6 +47,7 @@ from rasterio.windows import Window
 
 CHUNK_COORDS = 1_000_000
 WHOLE = 32 << 20
+WHOLE_EXTS = {"parquet", "geoparquet", "gpkg", "fgb", "geojson", "json", "topojson", "csv", "tsv", "kml", "kmz", "gpx", "zip", "shp"}
 FIRST_CHUNK = 20_000
 BLOCK = 10_000
 TILE = 256
@@ -74,7 +75,7 @@ CATS = "e4572e 2e86ab f3a712 4c956c 8e44ad d7263d 1b998b c5832b 3d5a80 ef476f 6a
 _CAT_RGB = np.array([[int(c[i:i + 2], 16) for i in (0, 2, 4)] + [255] for c in CATS], np.uint8)
 KINDS = {k.upper(): k for k in ("Point", "LineString", "Polygon", "MultiPoint", "MultiLineString", "MultiPolygon")}
 NAMES = {*KINDS.values(), "GeometryCollection"}
-_lock, _fetching = threading.Lock(), threading.Lock()
+_lock, _fetching, _remote = threading.Lock(), {}, {}
 _POOL = ThreadPoolExecutor(8)
 
 
@@ -214,12 +215,14 @@ def _h3_columns(pf, cands):
     md = pf.metadata
     leaf = {md.schema.column(j).path: j for j in range(md.num_columns)}
     rank = lambda n: H3_NAMES.index(n.lower()) if n.lower() in H3_NAMES else len(H3_NAMES)
-    sample = []
+    sample, proven = [], set()
     for name in cands:
         chunks = [md.row_group(i).column(leaf[name]) for i in range(md.num_row_groups)]
         stats = [c.statistics for c in chunks]
         if chunks and all(s is not None and s.has_min_max for s in stats):
             ends = [bool(_cell(v)) for s in stats for v in (s.min, s.max)]
+            if all(ends):
+                proven.add(name)
             if all(ends) or rank(name) < len(H3_NAMES) and any(ends):
                 sample.append(name)
         elif chunks and chunks[0].total_uncompressed_size <= 64 * max(chunks[0].num_values, 64):
@@ -228,12 +231,14 @@ def _h3_columns(pf, cands):
     if batch is None:
         return []
     cells = {n: np.fromiter(map(_cell, batch.column(n).to_pylist()), np.uint64, len(batch)) for n in sample}
-    kept = [n for n in sample if len(batch) > batch.column(n).null_count and
-            np.count_nonzero(cells[n]) * 10 >= (len(batch) - batch.column(n).null_count) * 9]
-    res = {n: h3.get_resolution(int(cells[n][cells[n] > 0][0])) for n in kept}
+    seen = {n: len(batch) - batch.column(n).null_count for n in sample}
+    kept = [n for n in sample if np.count_nonzero(cells[n]) * 10 >= seen[n] * 9 and (seen[n] or n in proven)]
+    res = {n: h3.get_resolution(int(cells[n][cells[n] > 0][0])) for n in kept if seen[n]}
 
     def parent(p):
-        for q in kept:
+        if p not in res:
+            return False
+        for q in res:
             pairs = [(int(f), int(c)) for f, c in zip(cells[q], cells[p]) if f and c]
             if res[q] > res[p] and pairs and all(h3.get_resolution(f) > res[p] and h3.cell_to_parent(f, res[p]) == c
                                                  for f, c in pairs):
@@ -622,36 +627,45 @@ class _Raster:
                           for i, n in enumerate(self.names)], **self.info}
 
 
-def _ranged(url):
-    return _fetched(url, int(time.monotonic() // 60))
+def _ranged(url, fresh):
+    if fresh or url not in _remote:
+        _remote[url] = _fetched(url)
+    return _remote[url]
 
 
-@functools.lru_cache(maxsize=16)
-def _fetched(url, _minute):
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"Range": "bytes=0-0"}), timeout=60) as r:
-        size = int(r.headers["Content-Range"].rsplit("/", 1)[1]) if r.status == 206 else r.length or 0
-        version = r.headers.get("ETag") or r.headers.get("Last-Modified")
-    if r.status == 206 and size > WHOLE:
-        return url
-    ext, stem = _ext(url), url.split("?")[0].rpartition(".")[0]
-    path = os.path.join(tempfile.gettempdir(), "fused-render-vector", hashlib.sha1(f"{url} {size} {version}".encode()).hexdigest()[:16])
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with _fetching:
-        for src, e in [(url, ext)] + [(f"{stem}.{e}", e) for e in ("shx", "dbf", "prj", "cpg") if ext == "shp"]:
-            if os.path.exists(f"{path}.{e}"):
+def _probe(url, sidecar=False):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"Range": "bytes=0-0"}), timeout=60) as r:
+            size = int(r.headers["Content-Range"].rsplit("/", 1)[1]) if r.status == 206 else r.length or 0
+            return r.status == 206, size, r.headers.get("ETag") or r.headers.get("Last-Modified") or os.getpid()
+    except urllib.error.HTTPError as e:
+        if not sidecar or e.code not in (403, 404):
+            raise
+
+
+def _fetched(url):
+    (stem, _, raw), ext = url.split("?")[0].rpartition("."), _ext(url)
+    srcs = [url] + [f"{stem}.{e.upper() if raw.isupper() else e}" for e in ("shx", "dbf", "prj", "cpg") if ext == "shp"]
+    stamps = [_probe(src, src != url) for src in srcs]
+    if stamps[0][0] and (stamps[0][1] > WHOLE or ext not in WHOLE_EXTS):
+        return url, stamps[0]
+    key = re.sub(r"(?<=[?&])X-(Amz|Goog)-[^&]*&?", "", url) + repr([s and s[1:] for s in stamps])
+    folder = os.path.join(tempfile.gettempdir(), "fused-render-vector", hashlib.sha1(key.encode()).hexdigest()[:16])
+    local = lambda src: os.path.join(folder, re.sub(r'[<>:"|*]', "_", _name(src)))
+    os.makedirs(folder, exist_ok=True)
+    with _fetching.setdefault(folder, threading.Lock()):
+        for src, stamp in zip(srcs, stamps):
+            if stamp is None or os.path.exists(local(src)):
                 continue
-            fd, part = tempfile.mkstemp(dir=os.path.dirname(path))
+            fd, part = tempfile.mkstemp(dir=folder)
             try:
                 with os.fdopen(fd, "wb") as f, urllib.request.urlopen(src, timeout=120) as r:
                     shutil.copyfileobj(r, f)
-                os.replace(part, f"{path}.{e}")
-            except urllib.error.HTTPError as err:
-                if src == url or err.code != 404:
-                    raise
+                os.replace(part, local(src))
             finally:
                 with contextlib.suppress(FileNotFoundError):
                     os.unlink(part)
-    return f"{path}.{ext}"
+    return local(url), stamps[0]
 
 
 def _csv_parquet(file, stamp):
@@ -705,13 +719,13 @@ def main(file: str = "", op: str = "meta", start: int = 0, column: str = "", chu
         if not os.path.exists(file):
             return {"error": f"not a file: {file}"}
     try:
-        file = _ranged(file) if remote else file
-        stem, _, ext = (file.split("?")[0] if remote else file).rpartition(".")
-        files = [file] + ([f"{stem}.{e}" for e in ("shx", "dbf", "prj", "cpg")] if ext.lower() == "shp" else [])
+        path, stamp = _ranged(file, op == "meta") if remote else (file, None)
+        stem, _, ext = (path.split("?")[0] if remote else path).rpartition(".")
+        files = [path] + ([f"{stem}.{e.upper() if ext.isupper() else e}" for e in ("shx", "dbf", "prj", "cpg")] if ext.lower() == "shp" else [])
         sizes = ThreadPoolExecutor(len(files)).map(_size, files) if op == "meta" else ()
         with _lock if op not in ("tile", "value") else contextlib.nullcontext():
             st = None if remote else os.stat(file)
-            source = _source(file, st and (st.st_mtime_ns, st.st_size), geom)
+            source = _source(path, stamp or (st.st_mtime_ns, st.st_size), geom)
         if source.kind == "raster":
             if op == "tile":
                 return {"png": source.tile(*map(int, tile.split("/")), column, style, stretch)}
