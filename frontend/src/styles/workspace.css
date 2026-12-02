@@ -391,6 +391,35 @@
   object-fit: contain;
 }
 
+/* The count of unsent annotation notes: a badge on the icon's top-right
+   corner, OUT OF FLOW so a tab that fits its name never changes width when it
+   appears (#2629), and never under the × (which floats over the label's END).
+   Its right edge stops short of the label, so it covers no letter. The icon
+   sits at the same x in a pinned (icon-only) tab, so one rule serves both. A
+   ring of the tab's own fill keeps it off the glyph beneath. */
+.ws-tab-notes {
+  position: absolute;
+  top: calc(50% - 12px);
+  left: 28px;
+  transform: translateX(-100%);
+  min-width: 12px;
+  height: 12px;
+  padding: 0 3px;
+  box-sizing: border-box;
+  border-radius: 6px;
+  background: var(--fg-muted);
+  color: var(--bg);
+  box-shadow: 0 0 0 1.5px var(--bg-alt);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 12px;
+  text-align: center;
+  pointer-events: none;
+}
+.ws-tab.is-active .ws-tab-notes {
+  box-shadow: 0 0 0 1.5px var(--bg);
+}
+
 .ws-tab-label {
   /* Shrinks (ellipsis at the cap), never grows: the tab is the label. */
   flex: 0 1 auto;
@@ -450,6 +479,16 @@
 .ws-tab-close:hover {
   color: var(--fg);
   background: rgba(var(--tint), 0.1);
+}
+
+/* THE ROW ABOVE THE TAB'S FRAME where the panel's chat draws its mode bar
+   on a page with nothing to mark (SPEC §56 WS-55): empty, no height; the bar
+   pushes the page down rather than covering it. Over the frames, so the bar's
+   tooltip can hang below it. */
+.ws-pagebar {
+  flex: 0 0 auto;
+  position: relative;
+  z-index: 1;
 }
 
 .ws-frames {

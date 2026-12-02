@@ -17,7 +17,7 @@
 // DRAFT"). Showing it again is the arrival a new mount's `autoFocus` was:
 // the composer takes the keyboard.
 import { useEffect, useRef, useState } from "react";
-import { ChatMount } from "@apps/claude";
+import { ChatMount, type AnnPage } from "@apps/claude";
 import { breakoutOpener } from "@platform/lib/breakouts";
 import { chatDraftKey, peekDraftSyncer } from "@platform/lib/drafts";
 import { announcePaneSession } from "@platform/lib/peek-session";
@@ -43,12 +43,59 @@ export interface ChatViewProps {
   events: EventTarget;
   onHide: () => void;
   onNavigate: (url: string) => void;
+  /** The active tab's page (SPEC §56 WS-55): the chat's three page tools act
+   *  on it — see ClaudeChat's `annotatePage` for the posture this turns on. */
+  annotateTarget?: () => HTMLIFrameElement | null;
+  annotatePage?: () => AnnPage | null;
+  /** The active page's change signal (WS-55): the chat looks at the page the
+   *  moment it moves. (Its tools are its own head's, before the ⋮ —
+   *  2026-12-02.) */
+  pageSignal?: string;
+  /** With `annotatePage`: a chip of another page was pressed (WS-55). */
+  onShowPage?: (page: { key: string; url: string | null }) => void;
+  /** With `annotatePage`: this mount's unsent notes per page key, shown or
+   *  hidden (the host counts only the shown mount's); `{}` on unmount. */
+  onPageNotes?: (mount: string, counts: Record<string, number>) => void;
+  /** With `annotatePage`: the host's row for the mode bar (ClaudeChat
+   *  `pageBarHost`). */
+  pageBarHost?: HTMLElement | null;
 }
 
-export function ChatView({ file, sessionId, queued, initialAsk, host, mount, shown, events, onHide, onNavigate }: ChatViewProps) {
+export function ChatView({
+  file,
+  sessionId,
+  queued,
+  initialAsk,
+  host,
+  mount,
+  shown,
+  events,
+  onHide,
+  onNavigate,
+  annotateTarget,
+  annotatePage,
+  pageSignal,
+  onShowPage,
+  onPageNotes,
+  pageBarHost,
+}: ChatViewProps) {
   // One store per mount (the host's key remounts this): built in a lazy
   // initializer so a discarded render binds nothing (params/store's header).
   const [store] = useState(() => createPanelParamsStore(host, events, mount));
+  // What the active tab's page is TO THIS MOUNT: the page while it is the
+  // chat on screen, nothing while it is kept hidden (see the props below).
+  // Stable getters over a ref, so the chat never holds a stale `shown`.
+  const live = useRef({ shown, annotateTarget, annotatePage, onPageNotes });
+  live.current = { shown, annotateTarget, annotatePage, onPageNotes };
+  const [shownTarget] = useState(() => () => (live.current.shown ? (live.current.annotateTarget?.() ?? null) : null));
+  const [shownPage] = useState(() => () => (live.current.shown ? (live.current.annotatePage?.() ?? null) : null));
+  // EVERY report, hidden or not, under this mount's id: the chat reports only
+  // when its counts change, so one dropped while hidden never came again and
+  // the tabs wore another chat's counts once it was shown (review, PR #2616).
+  // The host keeps each mount's and shows the shown one's.
+  const [seatNotes] = useState(() => (counts: Record<string, number>) => {
+    live.current.onPageNotes?.(mount, counts);
+  });
   useEffect(() => {
     store.attach();
     return () => store.dispose();
@@ -107,6 +154,24 @@ export function ChatView({ file, sessionId, queued, initialAsk, host, mount, sho
         onNavigate={onNavigate}
         onBreakout={breakoutOpener()}
         focusRef={focusRef}
+        // THE PAGE THE ACTIVE TAB SHOWS — not this chat's pane, and often not
+        // its file: any chat may mark any page (WS-55). `annotatePage` is the
+        // posture's switch, and a mount keeps its posture for life, so a
+        // chat KEPT HIDDEN behind another (panel-chats) keeps the props and
+        // is simply told there is no page: it marks nothing, draws no tools,
+        // its notes count on no tab, and a comment round resumes when it is
+        // shown again (a live walkthrough is stopped and kept, ClaudeChat
+        // `forceOff`).
+        {...(annotateTarget && annotatePage
+          ? {
+              annotateTarget: shownTarget,
+              annotatePage: shownPage,
+              ...(pageSignal !== undefined ? { pageSignal: (shown ? "1:" : "0:") + pageSignal } : {}),
+              ...(onShowPage ? { onShowPage } : {}),
+              ...(onPageNotes ? { onPageNotes: seatNotes } : {}),
+              ...(pageBarHost ? { pageBarHost } : {}),
+            }
+          : {})}
         // ALWAYS OPEN (owner, 2026-12-02): the panel's composer is the full
         // card whether or not the keyboard is in it, so switching tasks — or
         // clicking into a tab — never folds or unfolds it under the transcript.

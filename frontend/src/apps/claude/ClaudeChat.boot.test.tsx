@@ -330,6 +330,27 @@ test("a chat-only mount's first send says has_pane: 0", async () => {
   expect(started()[0].params.message).toContain("fix the chart");
 });
 
+test("the FOREIGN posture's target is never the chat's pane: has_pane 0, no app-state block (WS-55)", async () => {
+  // The workspace panel's chat marks whatever page the ACTIVE TAB shows — a
+  // readable same-origin frame, exactly the stub the hosted test above counts
+  // as a pane. With `annotatePage` given it must count as NOTHING of the
+  // chat's: `has_pane: "1"` would put `app_state` on the session for good and
+  // the leading `<live-app-state>` block would file the chat under a page
+  // that is not its own (agent.py `_pane_file`). The answer is the plain
+  // chat-only one, as if no host had offered a frame at all.
+  holdPaneStat = true;
+  await mountChat({
+    initialAsk: "fix the chart",
+    annotateTarget: hostFrameStub(),
+    annotatePage: () => ({ key: "/explorer/view/w/q/sine.html", label: "sine.html", path: "/w/q/sine.html", kind: "file" }),
+  });
+  await settle(20);
+  expect(started().length).toBe(1);
+  expect(started()[0].params.has_pane).toBe("0");
+  expect(started()[0].params.message).not.toContain("<live-app-state>");
+  expect(started()[0].params.message).toContain("fix the chart");
+});
+
 test("a refused start says its message once: the red row, with the trouble card still up", async () => {
   startAnswer = { error: "target not found: /x" };
   const { r } = await mountChat({ initialAsk: "go" });
@@ -809,6 +830,67 @@ test("a session_id swap on the mount's store leaves the old chat's parked lines 
   await settle(1500);
   const carried = runs.filter((c) => (c.params.message || c.params.text || "").includes("parked for A"));
   expect(carried).toHaveLength(0);
+});
+
+test("a chat's page notes stay with it: the next chat on this mount has none, and coming back has them (WS-55)", async () => {
+  // Review, PR #2616: the panel's chat leaves its conversation IN PLACE (← Chats,
+  // a recent row, a session_id moved on its store) and the notes lived on in
+  // the mount's `annotations` param — the next chat's chips, tab counts and
+  // next send. The counts it reports are what the tabs wear.
+  const A = { key: "/explorer/view/w/q/sine.html", label: "sine.html", path: "/w/q/sine.html", kind: "file" as const };
+  const note = { id: "n1", content: "make this blue", createdAt: 1, page: A.key, pageLabel: A.label };
+  const params = createMemoryParamsStore({ session_id: "s-a", annotations: JSON.stringify([note]) });
+  const reports: Array<Record<string, number>> = [];
+  await mountChat({
+    params,
+    initialSessionId: "s-a",
+    annotateTarget: hostFrameStub(),
+    annotatePage: () => A,
+    onPageNotes: (c: Record<string, number>) => reports.push(c),
+  });
+  await settle(20);
+  expect(reports[reports.length - 1]).toEqual({ [A.key]: 1 });
+  // Another conversation on this mount's own store.
+  await act(async () => {
+    params.set({ session_id: "s-b" });
+  });
+  await settle(20);
+  expect(reports[reports.length - 1]).toEqual({});
+  expect(params.get("annotations")).toBeUndefined();
+  // …and back: chat A's note is A's again.
+  await act(async () => {
+    params.set({ session_id: "s-a" });
+  });
+  await settle(20);
+  expect(reports[reports.length - 1]).toEqual({ [A.key]: 1 });
+  expect(params.get("annotations")).toContain("make this blue");
+});
+
+test("a chat left in place on one mount and reopened on a NEW mount (a host door) has its page notes there (review, PR #2616)", async () => {
+  const A = { key: "/explorer/view/w/q/sine.html", label: "sine.html", path: "/w/q/sine.html", kind: "file" as const };
+  const note = { id: "n9", content: "move the legend", createdAt: 1, page: A.key, pageLabel: A.label };
+  const first = createMemoryParamsStore({ session_id: "s-left", annotations: JSON.stringify([note]) });
+  await mountChat({ params: first, initialSessionId: "s-left", annotateTarget: hostFrameStub(), annotatePage: () => A });
+  await settle(20);
+  // Left IN PLACE for chat B: the mount stows A's notes.
+  await act(async () => {
+    first.set({ session_id: "s-other" });
+  });
+  await settle(20);
+  expect(first.get("annotations")).toBeUndefined();
+  // A host door back to A: no seat holds A any more, so the panel mounts anew.
+  const again = createMemoryParamsStore({ session_id: "s-left" });
+  const reports: Array<Record<string, number>> = [];
+  await mountChat({
+    params: again,
+    initialSessionId: "s-left",
+    annotateTarget: hostFrameStub(),
+    annotatePage: () => A,
+    onPageNotes: (c: Record<string, number>) => reports.push(c),
+  });
+  await settle(20);
+  expect(again.get("annotations")).toContain("move the legend");
+  expect(reports[reports.length - 1]).toEqual({ [A.key]: 1 });
 });
 
 /** The rendered TEXT of every element with exactly this class — flattened off

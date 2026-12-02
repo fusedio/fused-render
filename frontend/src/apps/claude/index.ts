@@ -4,6 +4,7 @@
 // `React.lazy` boundary exists to keep out of the shell's entry chunk.
 export type { ClaudeChatProps, ChatParamsSource, ClaudeAsk } from "./ClaudeChat";
 export { ChatMount, preloadChat, type ChatMountProps } from "./ChatMount";
+export type { AnnPage } from "./ann/types";
 // The skeleton a host shows while it is still deciding whether a chat goes in
 // a box (the tasks wall resolving a card's folder) — the same one ChatMount's
 // own `Suspense` shows, so the two waits look like one.

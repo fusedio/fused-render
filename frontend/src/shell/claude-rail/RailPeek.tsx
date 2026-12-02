@@ -158,7 +158,6 @@ import { ForceStartButton } from "@shell/ForceStartButton";
 import { PlaceTags } from "./PlaceTags";
 // THE ONE TASK HEAD (design.md "One task head, everywhere").
 import { TaskHead } from "@shell/TaskHead";
-import { TaskPrChip } from "@shell/TaskPrChip";
 import { useUrlVersion } from "@platform/lib/hooks";
 import { openInTasksItem } from "@platform/ui/openInTasks";
 import { CANVAS_FOCUS_PARAM } from "@apps/canvases/api";
@@ -1315,9 +1314,9 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
   // the pulse.
   // THE HEAD'S TAG SEATS (Akshil, 2026-11-19: "I would rather have a PR thing
   // on this tab and also know about the branch"): the shown chat portals its
-  // branch tag into the head's chips (ChatMount `headChipsHost`) and its pause
-  // word beside the identity (`headStatusHost`) — the Tasks card's chat head,
-  // which had them; a task's own card had neither, nor the PR tag.
+  // git menu — the branch, the task's PRs, Open Git (Akshil, 2026-12-02) —
+  // into the head's git seat after the folder tag (ChatMount `headGitHost`)
+  // and its pause word beside the identity (`headStatusHost`).
   //
   // EACH SEAT REMEMBERS WHICH CHAT'S HEAD IT IS IN. The head is keyed on the
   // chat, so a swap to another chat makes new seats — and for one render the
@@ -1327,10 +1326,10 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
   // to the chat it was made for.
   const headKeyRef = useRef<string | null>(null);
   headKeyRef.current = viewKey;
-  const [chipsSeat, setChipsSeat] = useState<{ key: string | null; el: HTMLElement | null }>(NO_SEAT);
+  const [gitSeat, setGitSeat] = useState<{ key: string | null; el: HTMLElement | null }>(NO_SEAT);
   const [statusSeat, setStatusSeat] = useState<{ key: string | null; el: HTMLElement | null }>(NO_SEAT);
-  const setChipsHost = useCallback(
-    (el: HTMLElement | null) => setChipsSeat(el ? { key: headKeyRef.current, el } : NO_SEAT),
+  const setGitHost = useCallback(
+    (el: HTMLElement | null) => setGitSeat(el ? { key: headKeyRef.current, el } : NO_SEAT),
     [],
   );
   const setStatusHost = useCallback(
@@ -1673,9 +1672,9 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
                   }
                 : {})}
               onRenamed={onReload}
-              // The task's pull request, and the chat's branch tag before it.
+              // The chat's git menu (branch, the task's PRs, Open Git).
               {...(head.t.session_id && !head.draft
-                ? { chips: <TaskPrChip task={head.merged as Task} />, chipsRef: setChipsHost, statusRef: setStatusHost }
+                ? { gitRef: setGitHost, statusRef: setStatusHost }
                 : {})}
               stacked="auto"
               // Measured only while the card is up.
@@ -1783,8 +1782,8 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
                     // its last chat mounted, and its seats would keep that
                     // chat's worktree menu and pause word (a listing each)
                     // alive behind a card nobody is looking at.
-                    {...(shownKey && t.key === viewKey && chipsSeat.key === t.key && statusSeat.key === t.key
-                      ? { headChipsHost: chipsSeat.el, headStatusHost: statusSeat.el }
+                    {...(shownKey && t.key === viewKey && gitSeat.key === t.key && statusSeat.key === t.key
+                      ? { headGitHost: gitSeat.el, headStatusHost: statusSeat.el }
                       : {})}
                   />
                 ) : (

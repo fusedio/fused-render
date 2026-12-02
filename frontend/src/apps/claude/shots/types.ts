@@ -30,6 +30,11 @@ export interface Attachment {
   seat?: "pane";
   /** True while capture/upload is in flight (chip shows spinner/disabled). */
   pending?: boolean;
+  /** A picture of a PAGE beside the chat rather than of the chat's own pane
+   *  (SPEC §56 WS-55): that page's key, and the name its tab wears. The pane
+   *  seat is then one per page, and `name` says which page on the wire. */
+  page?: string;
+  pageLabel?: string;
 }
 
 /** Wire entry inside `<pane-shot>` — mirrors protocol/wire.ts PaneShotEntry. */

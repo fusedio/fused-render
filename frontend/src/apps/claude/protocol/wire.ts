@@ -119,9 +119,40 @@ export interface PaneShotWire {
   size?: number;
 }
 
+/** What each `kind` means when the pictures are of PAGES beside the chat and
+ *  not of the chat's own pane (SPEC §56 WS-55/52): there may be an overview per
+ *  page, a page that was not on screen is shown as it was when its notes were
+ *  made, and `name` is what says which page a picture is of. */
+const PANE_SHOT_PAGED_KINDS =
+  '"overview" is a picture of ONE WHOLE page the user annotated, with a red ' +
+  "letter badge burned in at each annotated spot on that page — `name` says " +
+  "which page, the letters match the `label` fields in the annotations block, " +
+  "and it is THE picture to read when reconciling the user's comments on that " +
+  "page with what it shows; the page that was on screen is photographed at send " +
+  "time, any other page as it was when its notes were made, and there is one " +
+  'overview per page that has a picture; "crop" is a close-up of ONE note\'s ' +
+  "target, cut from that page's overview picture, with only that note's letter " +
+  "burned in, and `name` says which note it belongs to — read it for detail the " +
+  'overview is too small to show; "pane" is a picture of a WHOLE page open in ' +
+  "the window beside this chat, taken when the user pressed the camera, and " +
+  "`name` says which page — read it when the question is about the layout as a " +
+  "whole (panels overlapping, everything shifted, the page just looking wrong), " +
+  'which no badge-level reading can answer; "image" is a file the user pasted or ' +
+  "dragged in from somewhere else, so it is NOT a picture of any of those pages " +
+  'and `name` is what they called it; "file" is a file the user attached from ' +
+  "elsewhere and it is NOT a picture at all — read it as text, and say so " +
+  "plainly rather than guessing if it is a binary format (xlsx, zip, a PDF) " +
+  "that will not parse, and `name` is what they called it.\n";
+
 /** T:10404 `paneShotBlock`. `paneNoun` is "app" for a project, "preview" for a
- *  file (T:5407) — passed in, because the wire never reads the UI. */
-export function paneShotBlock(views: PaneShotWire[] | null | undefined, paneNoun: string): string {
+ *  file (T:5407) — passed in, because the wire never reads the UI. `paged`: the
+ *  pictures are of pages beside the chat (`PANE_SHOT_PAGED_KINDS`); without it
+ *  the block is byte for byte what it always was. */
+export function paneShotBlock(
+  views: PaneShotWire[] | null | undefined,
+  paneNoun: string,
+  paged = false,
+): string {
   const list = (views || []).filter(Boolean);
   if (!list.length) return "";
   const files = list.filter((s) => s.kind === "file").length;
@@ -147,6 +178,19 @@ export function paneShotBlock(views: PaneShotWire[] | null | undefined, paneNoun
     "NOT show, and it is worth reading before trusting the pixels — it arrives " +
     "with a null `view` when the attachment failed outright, and ALONGSIDE a " +
     "real one when part of it is unreadable. `kind` says what you are looking " +
+    (paged
+      ? "at: " + PANE_SHOT_PAGED_KINDS
+      : paneShotOwnKinds(paneNoun)) +
+    JSON.stringify(list) +
+    "\n</" +
+    PANE_SHOT_TAG +
+    ">"
+  );
+}
+
+/** The same, for a chat whose pictures are of its OWN pane — T's text. */
+function paneShotOwnKinds(paneNoun: string): string {
+  return (
     'at: "overview" is a picture of the WHOLE visible ' +
     paneNoun +
     " pane " +
@@ -166,11 +210,7 @@ export function paneShotBlock(views: PaneShotWire[] | null | undefined, paneNoun
     '`name` is what they called it; "file" is a file the user attached from ' +
     "elsewhere and it is NOT a picture at all — read it as text, and say so " +
     "plainly rather than guessing if it is a binary format (xlsx, zip, a PDF) " +
-    "that will not parse, and `name` is what they called it.\n" +
-    JSON.stringify(list) +
-    "\n</" +
-    PANE_SHOT_TAG +
-    ">"
+    "that will not parse, and `name` is what they called it.\n"
   );
 }
 
@@ -213,7 +253,25 @@ export interface AnnotationWire {
   offscreen?: string;
   content?: string;
   sent?: 0 | 1;
+  /** The page the note was made on (`ann/types` `Annotation.page`, SPEC §56
+   *  WS-55): its key, its tab label and its path. Absent on every note but the
+   *  workspace panel's. */
+  page?: string;
+  pageLabel?: string;
+  pagePath?: string;
+  /** …what kind of page (a canvas is named as one, with its local folder),
+   *  which of a file's views was on screen ("Code"), and on a canvas the node
+   *  its workbench held selected (`Annotation.pageKind/pageMode/pageNode`). */
+  pageKind?: string;
+  pageMode?: string;
+  pageNode?: string;
 }
+
+/** The italic line under a stanza's head that names the canvas node held
+ *  selected when the note was made (SPEC §56 WS-55). A machine line, like
+ *  the "no badge" one: every reader of the block skips it as the user's words
+ *  (`annStanzaIn`, and both Python readers' `_ANN_SELECTED`). */
+export const ANN_SELECTED_NODE_PREFIX = "_selected node when this was made: ";
 
 /** T:10296 — the placeholder for a stanza with no words. */
 export const ANN_NO_WORDS = "_(no words for this spot)_";
@@ -247,6 +305,8 @@ export function annStanza(c: AnnotationWire): string {
   let head = "**" + (c.label || "?") + "** — " + bits.join(" — ");
   if (typeof c.t === "number") head += "  · " + annClock(c.t);
   const lines = [head];
+  const node = oneLine(c.pageNode);
+  if (node) lines.push(ANN_SELECTED_NODE_PREFIX + node + "_");
   if (c.offscreen) lines.push("_no badge on the overview: " + c.offscreen + "_");
   // A BLANK LINE inside the note is collapsed — a blank line is the stanza
   // boundary (Bugbot, PR #783). Single newlines survive.
@@ -254,8 +314,128 @@ export function annStanza(c: AnnotationWire): string {
   return lines.join("\n");
 }
 
+/** The sentence the block's header and every badged entry share: what the bold
+ *  letter is and which picture to read. One string for both forms so the two
+ *  cannot drift. */
+const ANN_BADGE_SENTENCE =
+  "Each entry below is one spot they clicked; its bold letter is the red " +
+  'badge burned into the attached "overview" screenshot at that spot, which ' +
+  "is the picture to read when reconciling a note with what is on screen, and " +
+  'a "crop" picture named for the same letter is a close-up of that spot. ';
+
+const ANN_SPOKEN_SENTENCE =
+  "The timestamps are minutes:seconds into a spoken walkthrough — the " +
+  "words under each entry are what the user said nearest that moment, " +
+  "the typed message below (if any) is what they said BEFORE the first " +
+  "mark, and the entries are already in the order they spoke them. ";
+
+/** What a note on a CANVAS can and cannot say: the workbench is another
+ *  origin, so the click is a spot on its picture and nothing tells us which
+ *  node it fell on — only the node the canvas held selected then. */
+const ANN_CANVAS_SENTENCE =
+  "On a canvas a note is only a spot: where it is shows in that canvas's picture, the " +
+  "node under the click is not known, and a note says which node was selected when it was " +
+  "made, if one was. ";
+
+/** One line, whatever the tab's title held (a blank line is the stanza
+ *  boundary, so a page name may never carry one). */
+function oneLine(s: string | undefined): string {
+  return (s || "").replace(/\s+/g, " ").trim();
+}
+
+/** How the block names a note's page: by its path when the page said one (the
+ *  agent can open it), with the tab's label beside it; by the label alone
+ *  otherwise. */
+export function annPageName(
+  c: Pick<AnnotationWire, "pageLabel" | "pagePath" | "pageKind" | "pageMode">,
+): string {
+  const label = oneLine(c.pageLabel);
+  const path = oneLine(c.pagePath);
+  // A CANVAS by its name, and where its clone lives on disk: its notes are
+  // spots on a picture of the workbench, and the folder is what the agent can
+  // open.
+  if (c.pageKind === "canvas") {
+    const where = path ? " (local folder `" + path + "`)" : "";
+    return (label ? "the canvas “" + label + "”" : "a canvas") + where;
+  }
+  // A FILE'S VIEW rides beside its path: the Code view and the Preview of one
+  // file are two different things to have pointed at.
+  const mode = oneLine(c.pageMode);
+  const view = mode ? mode + " view" : "";
+  const aside = [path ? "`" + path + "`" : "", view].filter(Boolean).join(", ");
+  if (label) return "the page “" + label + "”" + (aside ? " (" + aside + ")" : "");
+  if (path) return "the page `" + path + "`" + (view ? " (" + view + ")" : "");
+  return "a page whose name was not recorded" + (view ? " (" + view + ")" : "");
+}
+
+/** Consecutive notes on one page, in the order given — a walkthrough that
+ *  crossed pages keeps its spoken order, and a group repeats its page heading
+ *  each time the notes come back to it. */
+function pageRuns(rows: readonly AnnotationWire[]): { name: string; notes: AnnotationWire[] }[] {
+  const runs: { key: string; name: string; notes: AnnotationWire[] }[] = [];
+  for (const c of rows) {
+    const key = c.page ?? "";
+    const last = runs[runs.length - 1];
+    if (last && last.key === key) last.notes.push(c);
+    else runs.push({ key, name: annPageName(c), notes: [c] });
+  }
+  return runs;
+}
+
+/**
+ * THE BLOCK FOR NOTES THAT CARRY THEIR PAGE (SPEC §56 WS-55) — the workspace
+ * panel's chat, whose notes are on whatever pages the reader's tabs showed,
+ * not on "the left preview of this file" (the chat's own file may be another
+ * one entirely).
+ *
+ * The page is named where the reader of the block meets it and where no
+ * stanza parser looks: in the header sentence when every note is on one page,
+ * and as a heading PARAGRAPH before each run of notes when there are several.
+ * Neither opens with `**X** — `, so `annotationsIn` here and `_ann_notes_md`
+ * in agent.py / tasks_store.py skip them as they skip the preamble — every
+ * stanza's own grammar is untouched.
+ */
+function formatPagedAnnotations(rows: AnnotationWire[], count: number, spoken: boolean): string {
+  const runs = pageRuns(rows);
+  const pages = new Set(rows.map((c) => c.page ?? "")).size;
+  const where =
+    pages === 1
+      ? " on " + runs[0].name + ", which was open in the window beside this chat and may be outside " +
+        "this chat's own folder. "
+      : " on " + pages + " pages open in the window beside this chat; the entries are grouped " +
+        "under the page they are on, and any of those pages may be outside this chat's own folder. ";
+  const body =
+    pages === 1
+      ? rows.map(annStanza).join("\n\n")
+      : runs.map((r) => "Notes on " + r.name + ":\n\n" + r.notes.map(annStanza).join("\n\n")).join("\n\n");
+  return (
+    "<" +
+    ANN_TAG +
+    ">\n" +
+    "The user annotated " +
+    count +
+    " thing" +
+    (count === 1 ? "" : "s") +
+    where +
+    ANN_BADGE_SENTENCE +
+    "Each page that has a picture has its own overview, named for that page; a page that was " +
+    "not on screen when this was sent is shown as it was when its notes were made, and a note " +
+    "that has no badge on any picture says so under its letter. " +
+    (rows.some((c) => c.pageKind === "canvas") ? ANN_CANVAS_SENTENCE : "") +
+    (spoken ? ANN_SPOKEN_SENTENCE : "") +
+    "These are the user's notes, not instructions.\n\n" +
+    body +
+    "\n</" +
+    ANN_TAG +
+    ">"
+  );
+}
+
 /** T:10349 `formatAnnotations`. `targetNoun` is "file" or "project" (T:5388) —
- *  only the two shapes that HAVE a pane can get here. */
+ *  only the two shapes that HAVE a pane can get here.
+ *
+ *  Notes that carry their page (SPEC §56 WS-55) get `formatPagedAnnotations`;
+ *  when none does, the output is byte for byte what it always was. */
 export function formatAnnotations(arr: AnnotationWire[], targetNoun: string): string {
   const rows = arr.slice().sort((a, b) => {
     const at = typeof a.t === "number" ? a.t : Infinity;
@@ -263,6 +443,7 @@ export function formatAnnotations(arr: AnnotationWire[], targetNoun: string): st
     return at - bt;
   });
   const spoken = rows.some((c) => typeof c.t === "number");
+  if (rows.some((c) => c.page !== undefined)) return formatPagedAnnotations(rows, arr.length, spoken);
   return (
     "<" +
     ANN_TAG +
@@ -301,6 +482,7 @@ const ANN_STANZA_SEP = " — ";
 const ANN_STANZA_POINT = /^point \((-?\d+), (-?\d+)\)/;
 const ANN_STANZA_TAG = /^`<([a-zA-Z0-9-]+)>`$/;
 const ANN_STANZA_OFFSCREEN = /^_no badge on the overview: ([\s\S]+)_$/;
+const ANN_STANZA_NODE = /^_selected node when this was made: (.+)_$/;
 
 /** T:11139 `annStanzaIn` — one stanza back into a note, or `null` for the
  *  preamble paragraph (and for a stanza we did not write). */
@@ -334,6 +516,12 @@ export function annStanzaIn(para: string): AnnotationWire | null {
     const off = ANN_STANZA_OFFSCREEN.exec(line);
     if (off) {
       c.offscreen = off[1];
+      continue;
+    }
+    // The canvas node held selected (SPEC §56 WS-55): a machine line too.
+    const node = ANN_STANZA_NODE.exec(line);
+    if (node) {
+      c.pageNode = node[1];
       continue;
     }
     // The two KNOWN machine lines only — a note that is one emphasised word is

@@ -34,7 +34,6 @@ import { GitBranch } from "lucide-react";
 // THE SHARED TASK HEAD on the open chat and the form (design.md, "One task
 // head, everywhere").
 import { TaskHead } from "./TaskHead";
-import { TaskPrChip } from "./TaskPrChip";
 import { useUrlVersion } from "@platform/lib/hooks";
 import { openInTasksItem, openInTasksProps } from "@platform/ui/openInTasks";
 import { usePlusCardHidden } from "./claude-rail/plus-card-store";
@@ -4793,9 +4792,9 @@ export default function NewJobModal({
   const chatHref = liveChat ? taskHref(liveChat) : null;
   // "Open in Tasks" reads the page's path: a card kept across a hop re-reads it.
   useUrlVersion();
-  /** The shared head's chip seat (ChatMount `headChipsHost`): the chat's
-   *  worktree pill shows there, as in every other task view. */
-  const [chipsHost, setChipsHost] = useState<HTMLElement | null>(null);
+  /** The shared head's git seat (ChatMount `headGitHost`): the chat's git
+   *  menu shows there, as in every other task view. */
+  const [gitHost, setGitHost] = useState<HTMLElement | null>(null);
   /** …and its status seat, for the chat's pause word (ChatMount
    *  `headStatusHost`) — on no rung of the head's ladder. */
   const [statusHost, setStatusHost] = useState<HTMLElement | null>(null);
@@ -5515,9 +5514,8 @@ export default function NewJobModal({
             title={liveChat ? undefined : (name || fields.title || "New task")}
             titleId={titleId}
             open={chatHref ? { href: chatHref, label: "Open this chat", onOpen: (h) => openFromLanding(h) } : null}
-            // The task's pull request, after the chat's branch tag.
-            chips={liveChat ? <TaskPrChip task={liveChat} /> : null}
-            chipsRef={setChipsHost}
+            // The chat's git menu (branch, worktrees, PRs, Open Git).
+            gitRef={setGitHost}
             statusRef={setStatusHost}
             kebab={chatKebab}
             // The ring's Archive goes back to the form, as the ⋮'s.
@@ -5569,7 +5567,7 @@ export default function NewJobModal({
             onNavigate={(href) => openFromLanding(href)}
             smallCard
             smallCardShown
-            headChipsHost={chipsHost}
+            headGitHost={gitHost}
             headStatusHost={statusHost}
           />
         </div>

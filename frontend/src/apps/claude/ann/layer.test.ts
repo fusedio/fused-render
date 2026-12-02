@@ -169,6 +169,28 @@ describe("removeLayer takes our node out of a document we do not own", () => {
     expect(() => removeLayer(null)).not.toThrow();
   });
 
+  test("with an OWNER, a host another instance claimed since is left standing", () => {
+    // Shared frames (the panel's kept chats): A's late release must not blank
+    // the layer B claimed and painted this frame.
+    let removed = 0;
+    const a = {};
+    const b = {};
+    const host: Record<string, unknown> = {
+      shadowRoot: { querySelector: () => null },
+      remove: () => {
+        removed += 1;
+      },
+      __fusedAnnLayerOwner: b,
+    };
+    const doc = { querySelector: () => host } as unknown as Document;
+    expect(removeLayer(doc, a)).toBeNull();
+    expect(removed).toBe(0);
+    // Its own claim, or no owner at all (every other layout), removes it.
+    expect(removeLayer(doc, b)).toBe(host as unknown as HTMLElement);
+    expect(removeLayer(doc)).toBe(host as unknown as HTMLElement);
+    expect(removed).toBe(2);
+  });
+
   test("a document that went first is not an error", () => {
     const host = {
       shadowRoot: null,

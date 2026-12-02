@@ -13559,7 +13559,9 @@ nothing here exists and nothing changes.
 - **WS-16 Delinked.** Nothing on the right changes because of a left action
   (a tab switch, a navigation, a canvas node select); the + fixes its folder
   at the click. Opening what the panel already shows does nothing. Leaving a
-  chat view (another view, or closing) asks the composer's leave guard first.
+  chat view (another view, or closing) asks the chat's leave guard first
+  (registered while it holds unsent page notes or a round, WS-55); the notes
+  stay with the chat that made them (D1568).
 - **WS-17 Width and collapse.** The panel sits between the tabs and the rail
   at the viewer's width (`ui_layout.workspace.rightWidth`, written once a
   drag completes), floor 380px; the tabs keep 320px and the rail its own.
@@ -13815,20 +13817,51 @@ nothing here exists and nothing changes.
   own canvas tab: its view ask (`focus=`, the node) rides along and the
   chat's `session_id` is dropped (a canvas URL with one is a panel chat
   door), so the canvas tab fits, or selects and zooms to the node.
-  In the panel's chat head, right after the place tag, an icon-only Git
-  button (the head's icon button at the pill's height) stands
-  while the place's folder (a folder's own, a file's parent; none for a
-  canvas) is in a repository — none while that is asked. Read only (D1551):
-  from the rail Git door's own read (made once the gate said yes, for the
-  counts alone, re-read as the door re-reads) and never a remote check, it
-  wears one dot at its glyph's top-right in the door's hues — the push dot
-  while the branch has commits to push, else the pull dot while the remote
-  has updates, none otherwise — and is named by the door's sentence ("Git —
-  on main · … · 2 to push"; "Open Git" until that read answers). It opens that
-  folder's Git view (`?_mode=git`) by the open rules with `newTab`: a tab
-  already on the folder's Git view is switched to, else a new tab opens on
-  it — a tab on the folder's listing is another page (WS-25) and is left as
-  it is (D1549).
+  *One git menu in every task head* (D1569; universal — every surface that
+  draws the shared task head, tabs on or off: the side panel's and the
+  panes' chat head, the Tasks page's panel, the Cards popup, the New task
+  card's chat, windows A and B). One icon-only git button (the head's icon
+  button at the pill's height) stands in row 1's left group right after the
+  folder tag — after the secondary tag (the file, the node, Canvas) when the
+  head shows one; where a head draws no tag, where the first tag would be.
+  It stands while the chat's folder is in a repository, or the task names a
+  pull request, or a worktree hint is live — none otherwise, and none while
+  the repository question is asked. It is on no rung of the head's fit
+  ladder. Read only (D1551): from the rail Git door's own read (made once
+  the gate said yes, for the counts alone, re-read as the door re-reads) and
+  never a remote check, it wears one dot at its glyph's top-right in the
+  door's hues — the push dot while the branch has commits to push, else the
+  pull dot while the remote has updates, none otherwise — and is named by
+  the door's sentence ("Git — on main · … · 2 to push"; "Open Git" until that
+  read answers). A live worktree hint (the model moved its work into another
+  checkout) outranks that dot with a warning-hued one, captioned with the
+  hint's path and branch. A press opens its menu (a popover: the worktree
+  section holds a text field; ↑ ↓ walk the rows; an open menu holds the
+  head as the ⋮'s does): the hint first, while live ("Work moved into
+  worktree <name>"); the branch the chat is on; for an agent with worktrees
+  the worktree switcher itself (every checkout, the current one marked, New
+  worktree…, Remove — the same actions and gating as the worktree menu it
+  replaces); the task's pull requests, one row each (number, repo, GitHub
+  state once known), each opening the PR on GitHub; and "Open Git", which
+  opens that folder's Git view (`?_mode=git`) by the open rules with
+  `newTab` in a host — a tab already on the folder's Git view is switched
+  to, else a new tab opens on it; a tab on the folder's listing is another
+  page (WS-25) and is left as it is (D1549) — and off the flag the Git side
+  pane (`?_side=git`). The head's worktree tag and its menu, the worktree
+  hint chip, the PR tag with its "+N" and the place's own git door are gone
+  from every task head (the 2026-11-19 "PR first, then worktree" tag
+  priority with them).
+  *The star sits on the time* (D1569; universal). In every two-line task
+  head (the side panel's chat, the Tasks page's panel, windows A and B) the
+  favourite star is not on row 1: row 2's time is a slot holding the time
+  at rest and the star (filled when starred) while the head itself is
+  pointed at or holds the keyboard, or a menu of its row is open, in one
+  box as wide as the wider of the two, so nothing shifts; the message count
+  stays beside it, and a starred task shows its time at rest too. Row 1 ends
+  in Open (where the host has one) and the ⋮, standing. With favourites off
+  the time simply stays; a task with no time keeps the star's box (standing
+  in a panel, under the pointer in a window). One-row heads keep the count ↔
+  star and time ↔ Open slots.
 - **WS-44 New tab (D1516).** A + stands right after the last tab (icon
   only, "New tab (⌘T)"); while the strip overflows it stays at the bar's
   right end beside the ›, never scrolled away. A click, or ⌘T with the
@@ -14276,3 +14309,151 @@ has both.
   platform — the + menu's Search row (WS-44) and the shortcut. ⌘K belongs to the search alone: the keyboard
   cheat sheet has no key and opens from the Settings menu's Help › Keyboard
   shortcuts; the Tasks palette keeps `/`.
+
+- **WS-55 The panel's chat marks the page on the left** (D1563, D1566,
+  D1569, D1570).
+  Tabs mode only; off the flag, and on every other surface (a page's own
+  Claude pane, rail cards, pinned windows, popovers, the Tasks peek, bots),
+  nothing here applies — rail cards and pinned windows keep no page tools.
+  The panel's chat — a task's chat or the folder's Claude home — gets
+  Screenshot, Comment and Annotate back, and they act on the page the ACTIVE
+  tab shows, whatever the chat's own file is: any chat may mark any page.
+  *The page tools.* They sit in the panel chat's own head, in its first row
+  at the right, immediately before the ⋮ — in a task's chat and on the
+  Claude home alike — never in the composer and not in the tab strip (D1569,
+  D1570). They are the chat's own three seats, as a page's Claude pane draws
+  them: Screenshot · Comment · Annotate (the spoken walkthrough's mic; absent
+  where the machine cannot record), in the chat's look and its orange
+  accent — no joined button, no menu. They keep their states as icons: the
+  armed Comment seat wears the accent; the camera's glyph pulses while it
+  shoots and saves ("Capturing…", "Saving…" in words when there is room); a
+  recording walkthrough's mic wears the accent; while it settles the mic
+  turns to a spinner, the tense ("Stopping…", "Transcribing…") in its
+  title; the camera and the mic are inert while a comment round is armed,
+  everything disabled while a scheduled message holds the chat. Words show
+  while row 1 has room; they fold to glyphs on the head's fit ladder's first
+  rung, and the seats themselves are on no rung: they never leave the row
+  (at the panel's 380px floor row 1 holds × · folder › file · git · camera ·
+  comment · mic · ⋮ with glyph-only seats).
+  *Never hidden, disabled where they cannot act.* The three draw whenever
+  the panel's chat is on screen. Where the page on screen cannot be acted on
+  they are DISABLED, dimmed, titled with why: the app's own pages (Home,
+  Settings and Preferences, Tasks, Bots, AI Models, Community, a new tab, a
+  folder listing, a Git view) "This page can't be commented on or
+  captured"; a page that can be marked whose content frame is not marked yet
+  (a tab loading, a file's view being swapped) "<page> is still loading";
+  a view that never marks a frame, as a view that can't be commented on. A
+  comment round paused there keeps its armed face on the disabled seat. An
+  app page marks its running app only while its Overview is the section
+  shown, and a marked frame that is not on screen is never the target; the
+  camera photographs only a page's marked content frame.
+  *Following the eye.* Switching tabs moves the target, and nothing asks
+  (D1570: no switch question): an armed round stays armed on the next page
+  with something to mark, and its pins are that page's notes. A page with
+  nothing to mark PAUSES the round, it does not end it: a comment round is
+  disarmed there and comes back armed, with its pins, on the next page that
+  has something to mark; a walkthrough keeps recording (clicks are not noted
+  there — there is nothing to click on). A file's view changed in the same
+  tab (Preview ⇄ Code) goes on in the new view, its notes pinned per view. A
+  hidden tab's page is never marked or photographed. A canvas is
+  cross-origin, so its notes are spots only, never elements.
+  *The bar on every page* (D1570). While a round is on (comment armed, a
+  walkthrough recording, or a round paused on a page with nothing to mark),
+  every tab shows the mode bar at the top of its page area. A page with
+  something to mark wears the bar over its frame as before. On a page with
+  nothing to mark (a system page, or a view that gave up loading) the window
+  draws the same bar in a row between the tab strip and the tab's page,
+  pushing the page down: the mode tag (Comment / Voice annotation), then,
+  in the warning colour with a warning glyph, "This page can't be commented
+  on or captured." where the instruction stands, then the bar's own
+  controls — the trash and ✓ Done for a comment round (no Element/Point
+  picker), the ■ with its clock and the trash for a walkthrough. ✓ Done
+  there finishes the round exactly as the page's bar does (the notes go
+  through the composer, the mode ends, the round is forgotten so it does not
+  re-arm on the next page); the trash throws the round's unsent notes and
+  ends the mode; ■ and the walkthrough's trash do what the page bar's do.
+  The bar goes the moment the round ends; it is drawn only by the chat on
+  screen, and never beside a page's own bar.
+  *Leaving the chat in the middle of a round asks.* While the panel's chat
+  holds unsent notes or a round (armed, paused or recording), a door that
+  would swap or close it — a ring on the rail, the rail's +, the panel's hide
+  or a drag shut, a link that opens another chat in the panel, the chat's own
+  ← Chats — asks first (WS-16's leave guard): "This chat has unsent notes"
+  ("Commenting is still on" with none; "Voice annotation is still on" for a
+  walkthrough with none) — "Leaving this chat hides its N unsent notes — they
+  stay with it." — "Leave", "Done — send notes" ("Stop commenting" with
+  nothing to send) and, the default, "Stay"; Escape and the scrim stay. Leave
+  goes, the notes staying in that chat's state (Back brings them back) and a
+  live walkthrough stopped and kept, never transcribed or sent. The notes are
+  the chat's, never the panel's (D1568): a Leave by the chat's own doors, which
+  swap the conversation inside the same panel chat, takes them out of it too —
+  the next chat starts with no notes and no round, and the left chat, opened
+  again there, has them back. Done finishes
+  the round as ✓ Done / ■ do and stays on the chat; the door, pressed again
+  once the notes are away, simply goes. The browser's own Back and Forward
+  are not asked (no in-page navigation can stop a traversal).
+  *Notes remember their page.* Each note keeps the page it was made on
+  (identity: the page's path plus its `_mode` and `_snapshot`; a `?` or `%`
+  in a name stays encoded, so a name is never read as a view), and with it
+  which of a file's views was on screen (Code, Preview…) and, on a canvas,
+  the node its workbench held selected. Pins are drawn only for the notes of
+  the page on screen; a note of another page keeps its chip, which leads
+  with that page's label, and its letter is still its place in the whole
+  list. A note written before this (no page) belongs to whatever page is on
+  screen.
+  *Sending.* The notes of the page on screen get the badged overview and
+  crops as before. Notes of other pages go too; how they are shown is
+  WS-56. The `<annotations>` block names the page — by its path, else its
+  label, with a file's view beside its path (the page “index.html”
+  (`/w/index.html`, Code view)) and a canvas as one with its local folder
+  (the canvas “sales” (local folder `…/canvas/<env>/<user>/sales`)) — in its
+  opening sentence when all notes are on one page, and as a heading before
+  each run of notes when there are several; it says the page may be outside
+  the chat's folder and never calls it "the left preview of this file". A
+  canvas note's selected node is an italic line under its head ("_selected
+  node when this was made: load_orders_"), nothing when none was selected,
+  and the block says that on a canvas the spot is in the picture and the
+  node under the click is not known. A block whose notes carry no page reads
+  exactly as before. The chat never treats the page as its own pane: no
+  app-state block, no console watch, and `has_pane` is what it would be with
+  no page at all.
+  *A chip of another page is a door.* Pressing a chip whose page is not the
+  one on screen opens no editor: it shows that page — the open tab on it
+  (one history step, like a tab click), else the page's own address opened
+  in a tab of its own (never over the page on screen). Its tooltip says "on <page>, click to show it".
+  Once the page is on screen the same chip edits as before. Each note keeps
+  the address it was made at for this; the address is never sent to the
+  model. *Escape and ⌘↩.* While a round is armed they work wherever the
+  keyboard is in the tab's page, including over a canvas (which the chat
+  cannot see into) and the page's own chrome outside the marked frame;
+  unarmed, the keys are left alone. *Where the notes go.* The mode bar
+  on the page ends its sentence with a dim "→ <chat>" — the chat's task
+  title, "New chat" before it has a session; it is the first thing to fold
+  away when the bar is narrow and never crowds the Element/Point picker,
+  the trash or Done. *Unsent notes on tabs.* A tab whose page has unsent
+  notes wears a small count after its name, and its name says "N unsent notes".
+  Only the chat the panel shows counts: a chat kept hidden behind it counts on
+  no tab, and counts again the moment it is shown (D1568).
+
+- **WS-56 A picture kept per page** (D1565). Tabs mode only, in the panel's
+  chat. *Notes on several pages.* One message may carry notes made on
+  several pages. The page on screen is photographed when the message goes,
+  as before. Any other page is shown by a picture taken while its notes were
+  being made: it is retaken shortly after each change to that page's notes,
+  while that page is on screen, and it is lettered when the message goes,
+  so its badges match the letters in the `<annotations>` block. A note made
+  just before a tab switch may have no badge on its page's picture, and says
+  so. A page whose picture could not be taken (no screen permission and a
+  cross-origin page; or the window was reloaded, or the chat was left and
+  opened again, since kept pictures live only in memory) goes as words, with the line that its page was not on
+  screen. At most 4 pages get pictures in one message — the page on screen
+  first, then the pages with the newest notes — and the rest say so. Each
+  overview and each crop is named for its page. If a note was removed after
+  another page's picture was taken, that picture says its small pins wear an
+  earlier lettering (the badges burned in at send are always right).
+  *The camera.* In the panel's chat a screenshot is of the page on screen and
+  is named for it. One message keeps one screenshot PER PAGE: a second press
+  on the same page retakes it, a press on another page adds one. *The
+  `<pane-shot>` block.* In this posture its description of each kind is the
+  paged one (one overview per page, `name` says which page); everywhere else
+  it is unchanged.

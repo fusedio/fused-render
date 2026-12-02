@@ -9,6 +9,7 @@ import {
   ANN_POP_W,
   badgeXY,
   barFolds,
+  destFolds,
   barNeed,
   chipEditXY,
   clockOf,
@@ -172,6 +173,22 @@ describe("the bar's folds (T:6733-6757)", () => {
     // …unless the icon-only re-measure fits, in which case the tag keeps its word
     const folded = { ...m, slot: 40, done: 30 };
     expect(barFolds(wide - 10, 12, 100, m, folded)).toEqual({ t1: true, t2: true, t3: false });
+  });
+});
+
+describe("the destination's fold (t0, SPEC §56 WS-55)", () => {
+  const m = { tag: 60, slot: 100, discard: 30, done: 70, stop: 0 };
+  const need = barNeed(m, 12); // 296
+  test("shows while the controls, the sentence and the destination all fit", () => {
+    expect(destFolds(need + 10 + 100 + 10 + 80, 12, 100, 80, m)).toBe(false);
+  });
+  test("is the FIRST to go: one pixel short of all three and it folds", () => {
+    expect(destFolds(need + 10 + 100 + 10 + 80 - 1, 12, 100, 80, m)).toBe(true);
+    // …at which width the sentence itself still fits (t1 is false), so nothing else moved.
+    expect(barFolds(need + 10 + 100 + 10 + 80 - 1, 12, 100, m).t1).toBe(false);
+  });
+  test("never claims room the controls need: it folds whenever the sentence does", () => {
+    expect(destFolds(need + 10 + 100 - 1, 12, 100, 1, m)).toBe(true);
   });
 });
 

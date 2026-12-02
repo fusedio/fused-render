@@ -51,7 +51,7 @@ interface Rig {
   releaseCommit(): void;
 }
 
-function rig(opts: { params?: Record<string, string>; capable?: boolean } = {}): Rig {
+function rig(opts: { params?: Record<string, string>; capable?: boolean; pauses?: boolean } = {}): Rig {
   const params = createMemoryParamsStore(opts.params ?? {});
   let t = 1000;
   const store = createAnnStore({ params, now: () => t++, newId: () => "id" + t });
@@ -114,6 +114,7 @@ function rig(opts: { params?: Record<string, string>; capable?: boolean } = {}):
     canSend: () => canSend.value,
     xo: () => false,
     now: () => 5000,
+    ...(opts.pauses ? { pausesWithoutTarget: true } : {}),
   });
   const self: Rig = {
     machine,
@@ -213,6 +214,139 @@ describe("§D — off → comment", () => {
     r.machine.bootFromParam();
     expect(modeOf(r)).toBe("off");
     expect(r.params.get("annmode")).toBe("1"); // ignored, not rewritten
+  });
+});
+
+describe("the foreign posture: a page with nothing to mark PAUSES the round (SPEC §56 WS-55)", () => {
+  test("a live walkthrough keeps recording when the target goes, and the lock stays", () => {
+    const r = rig({ pauses: true });
+    r.machine.set(true);
+    r.rec.on = true;
+    r.capable.value = false;
+    r.machine.targetGone();
+    expect(r.rec.ended).toBe(0);
+    expect(r.machine.armed()).toBe(true);
+    expect(modeOf(r)).toBe("recording");
+    expect(r.machine.locked()).toBe(true);
+  });
+
+  test("…and a markable target arriving (annmode=2) resumes it rather than ending it", () => {
+    const r = rig({ pauses: true });
+    r.machine.set(true);
+    r.rec.on = true;
+    r.store.syncModeParam("2");
+    r.capable.value = false;
+    r.machine.targetGone();
+    r.capable.value = true;
+    const epoch = r.machine.epoch();
+    r.machine.bootFromParam();
+    expect(r.rec.ended).toBe(0);
+    expect(modeOf(r)).toBe("recording");
+    // Not a new arming: the recorder's epoch guards still name this round.
+    expect(r.machine.epoch()).toBe(epoch);
+    expect(r.log[r.log.length - 1]).toBe("render");
+  });
+
+  test("its own stop still ends it with no target (the bar's ■)", () => {
+    const r = rig({ pauses: true });
+    r.machine.set(true);
+    r.rec.on = true;
+    r.capable.value = false;
+    r.machine.targetGone();
+    r.machine.escape();
+    expect(r.rec.ended).toBe(1);
+  });
+
+  test("a typed round disarms as before, its annmode left at 1, and re-arms with its pins", () => {
+    const seed = JSON.stringify([{ id: "a", content: "first", anchorPath: "div", createdAt: 42 }]);
+    const r = rig({ pauses: true, params: { annotations: seed } });
+    r.machine.set(true);
+    r.capable.value = false;
+    r.machine.targetGone();
+    expect(r.machine.armed()).toBe(false);
+    expect(r.params.get("annmode")).toBe("1");
+    r.capable.value = true;
+    r.machine.bootFromParam();
+    expect(modeOf(r)).toBe("comment");
+    // The round reopens where its oldest unsent note was made: its pins return.
+    expect(r.store.roundStart()).toBe(42);
+  });
+
+  test("Done on a paused round sends and clears the stored armed state", async () => {
+    const r = rig({ pauses: true });
+    r.machine.set(true);
+    r.store.add({ content: "a note" });
+    r.capable.value = false;
+    r.machine.targetGone();
+    await r.machine.done();
+    expect(r.log).toContain("submit");
+    expect(r.params.get("annmode")).toBe("0");
+    // …so the next markable page does not re-arm it.
+    r.capable.value = true;
+    r.machine.bootFromParam();
+    expect(modeOf(r)).toBe("off");
+  });
+
+  test("…with nothing to send it just ends; a refused send keeps the round paused", async () => {
+    const empty = rig({ pauses: true });
+    empty.machine.set(true);
+    empty.capable.value = false;
+    empty.machine.targetGone();
+    await empty.machine.done();
+    expect(empty.log).not.toContain("submit");
+    expect(empty.params.get("annmode")).toBe("0");
+
+    const refused = rig({ pauses: true });
+    refused.machine.set(true);
+    refused.store.add({ content: "a note" });
+    refused.capable.value = false;
+    refused.machine.targetGone();
+    refused.submits.ok = false;
+    await refused.machine.done();
+    expect(refused.refusals).toEqual(["refused"]);
+    expect(refused.params.get("annmode")).toBe("1");
+  });
+
+  test("the trash on a paused round throws its notes and clears the stored armed state (the host's bar)", () => {
+    const seed = JSON.stringify([{ id: "old", content: "an earlier round's", createdAt: 1, sent: true }]);
+    const r = rig({ pauses: true, params: { annotations: seed } });
+    r.machine.set(true);
+    r.store.add({ content: "this round's note", createdAt: 6000 });
+    r.capable.value = false;
+    r.machine.targetGone();
+    expect(r.params.get("annmode")).toBe("1");
+    r.machine.discard();
+    expect(r.store.list().map((a) => a.content)).toEqual(["an earlier round's"]);
+    expect(r.params.get("annmode")).toBe("0");
+    expect(r.log).not.toContain("submit");
+    // …so the next markable page does not re-arm it.
+    r.capable.value = true;
+    r.machine.bootFromParam();
+    expect(modeOf(r)).toBe("off");
+  });
+
+  test("…but never outside the posture, nor with no round paused", () => {
+    const stale = rig({ params: { annmode: "1", annotations: JSON.stringify([{ id: "a", content: "kept", createdAt: 1 }]) }, capable: false });
+    stale.machine.notesDiscard();
+    expect(stale.params.get("annmode")).toBe("1");
+    expect(stale.store.list()).toHaveLength(1);
+    const idle = rig({ pauses: true, params: { annotations: JSON.stringify([{ id: "a", content: "kept", createdAt: 1 }]) } });
+    idle.machine.notesDiscard();
+    expect(idle.store.list()).toHaveLength(1);
+  });
+
+  test("outside the posture nothing changed: the target going ends the walkthrough", () => {
+    const r = rig();
+    r.machine.set(true);
+    r.rec.on = true;
+    r.store.syncModeParam("2");
+    r.capable.value = false;
+    r.machine.targetGone();
+    expect(r.rec.ended).toBe(1);
+    // And a stale annmode=1 is still ignored, not rewritten, by Done.
+    const stale = rig({ params: { annmode: "1" }, capable: false });
+    void stale.machine.done();
+    expect(stale.params.get("annmode")).toBe("1");
   });
 });
 

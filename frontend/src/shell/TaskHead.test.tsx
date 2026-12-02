@@ -464,20 +464,74 @@ test("a queued task wears the queued row's number and its place in the line", ()
   expect(byClass(render(head()), "tasks-row-queue")).toHaveLength(0);
 });
 
-test("the chip seat hands the chat a node to portal into, at the head of the chips", () => {
-  const got: unknown[] = [];
-  const r = render(
-    head({
-      chipsRef: (el) => got.push(el),
-      chips: createElement("span", { className: "my-chip" }, "#12"),
-    }),
-  );
+test("a host's chips keep their seat (the chat's palette); no host seat for the chat in it any more", () => {
+  const r = render(head({ chips: createElement("span", { className: "my-chip" }, "#12") }));
   const chips = byClass(r, "task-head-chips")[0]!;
   expect(cls(chips)).toContain("c-tokens");
   const kids = (chips.children ?? []) as ReactTestRendererJSON[];
-  expect(cls(kids[0]!)).toBe("task-head-chips-host");
-  expect(cls(kids[1]!)).toBe("my-chip");
+  expect(kids.map(cls)).toEqual(["my-chip"]);
+  expect(byClass(r, "task-head-chips-host")).toHaveLength(0);
+});
+
+// ---- the git icon (TaskGitMenu; Akshil, 2026-12-02) ---------------------------
+
+test("the git seat: after the folder on one row; after the last tag (outside the crumb) in two lines; the chat's portal seat inside it", () => {
+  const git = createElement("button", { className: "my-git" }, "git");
+  // ONE ROW: in the marks half, right after the folder, before the number.
+  const one = render(head({ git }));
+  const marks = byClass(one, "is-marks")[0]!;
+  const kids = ((marks.children ?? []) as ReactTestRendererJSON[]).map((k) => cls(k).split(" ")[0]);
+  expect(kids.indexOf("task-head-git")).toBe(kids.indexOf("task-head-place") + 1);
+  expect(kids.indexOf("task-head-git")).toBeLessThan(kids.indexOf("task-head-slot"));
+  // No place (a head already scoped to it): the git icon stands where the
+  // first tag would.
+  const scoped = render(head({ git, place: null }));
+  expect(byClass(scoped, "task-head-place")).toHaveLength(0);
+  expect(byClass(scoped, "task-head-git")).toHaveLength(1);
+  // TWO LINES: row 1 reads lead, `folder › file`, git — the icon after the
+  // where-tag, outside the crumb (a crumb that gives width never cuts it).
+  const two = render(
+    head({
+      git,
+      twoLine: true,
+      place: createElement("span", { className: "my-place" }, "app"),
+      where: createElement("span", { className: "my-where" }, "index.html"),
+    }),
+  );
+  const row1 = byClass(two, "task-head-row")[0]!;
+  expect(((row1.children ?? []) as ReactTestRendererJSON[]).map((k) => cls(k).split(" ")[0])).toEqual([
+    "task-head-acts",
+    "task-head-crumb",
+    "task-head-git",
+    "task-head-marks",
+  ]);
+  expect(JSON.stringify(byClass(two, "task-head-crumb")[0])).not.toContain("my-git");
+  // No tag at all in two lines: still the first thing after the lead.
+  const bare = render(head({ git, reveal: "window", lead: null, place: null }));
+  const bareRow = (byClass(bare, "task-head-row")[0]!.children ?? []) as ReactTestRendererJSON[];
+  expect(bareRow.map((k) => cls(k).split(" ")[0])).toEqual(["task-head-git", "task-head-marks"]);
+  // A HOST'S SEAT for its chat's menu (`gitRef`, ChatMount `headGitHost`).
+  const got: unknown[] = [];
+  const host = render(head({ gitRef: (el) => got.push(el) }));
+  const seat = byClass(host, "task-head-git")[0]!;
+  expect(((seat.children ?? []) as ReactTestRendererJSON[]).map(cls)).toEqual(["task-head-git-host"]);
   expect(got.some((el) => el !== null)).toBe(true);
+  // Neither: no seat.
+  expect(byClass(render(head()), "task-head-git")).toHaveLength(0);
+});
+
+test("the git seat is on no rung, takes no room empty, and an open git menu holds the head (2026-12-02)", async () => {
+  const css = await Bun.file(new URL("../styles/task-head.css", import.meta.url)).text();
+  expect(css).toContain(
+    ".task-head-git:not(:has(> :not(.task-head-git-host))):not(:has(> .task-head-git-host > *)) {\n  display: none;",
+  );
+  // No ladder rule names the seat or its button.
+  for (const rule of css.split("}")) {
+    if (!rule.includes("data-fit")) continue;
+    expect(rule).not.toContain("task-head-git");
+    expect(rule).not.toContain("task-git-btn");
+  }
+  expect(css).toContain('.task-head:has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"]) .task-head-facts > .task-head-facts-layer.is-b {');
 });
 
 test("the ladder: the chips one at a time, the facts, a rail window's title row, seats, chevrons, the place's cap — never the id slot", async () => {
@@ -566,13 +620,14 @@ test("the ladder: the chips one at a time, the facts, a rail window's title row,
   // nothing is moved over it at rest. Its open menu keeps the layer up.
   expect(css).not.toContain(".task-head.is-window .task-head-kebab {");
   expect(css).not.toContain("translateX(");
-  expect(css).toContain('.task-head:has(.task-head-marks [aria-expanded="true"]) .task-head-facts > .task-head-facts-layer.is-b {\n  opacity: 1;');
+  expect(css).toContain('.task-head:has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"]) .task-head-facts > .task-head-facts-layer.is-b {\n  opacity: 1;');
   // ANY menu the row opens holds the acts, not the ⋮'s alone (2026-11-17: the
   // branch chip's menu hangs from a chip that slides when the head swaps
   // pairs, so a head that swapped as the pointer went to the menu moved the
   // menu out from under it, and back). No rule keys on the ⋮'s menu alone.
   expect(css).not.toContain('.task-head-kebab [aria-expanded="true"]');
-  expect(css.split(':has(.task-head-marks [aria-expanded="true"])').length - 1).toBe(4);
+  expect(css.split(':has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"])').length - 1).toBeGreaterThanOrEqual(4);
+  expect(css).not.toContain(':has(.task-head-marks [aria-expanded="true"])');
   // Every two-line head seats its ⋮ in the split acts (2026-11-22), so no
   // rule hides a ⋮ standing loose in the marks.
   expect(css).not.toContain(".task-head-marks > .task-head-kebab");
@@ -642,7 +697,7 @@ test("the paired facts box is as wide as the pair it shows; the other pair is ou
   // the count and the time; under the pointer they trade places.
   expect(css).toMatch(/\.task-head-facts\.has-acts > \.task-head-facts-layer\.is-b \{\s*position: absolute;/);
   const hot =
-    '.task-head:is(.is-hot, :hover, :has(.task-head-facts-layer.is-b :focus-visible), :has(.task-head-marks [aria-expanded="true"])) .task-head-facts.has-acts > .task-head-facts-layer';
+    '.task-head:is(.is-hot, :hover, :has(.task-head-facts-layer.is-b :focus-visible), :has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"])) .task-head-facts.has-acts > .task-head-facts-layer';
   // The facts go at once — never faded out of flow over the acts.
   expect(css).toContain(`${hot}.is-a {\n  position: absolute;\n  right: 0;\n  visibility: hidden;\n  transition: none;\n}`);
   expect(css).toContain(`${hot}.is-b {\n  position: static;`);
@@ -994,8 +1049,9 @@ test("a rail window's acts stand on row 1 and its facts close row 2; a panel kee
     open: { href: "/x", label: "Open in Explorer", onOpen: () => {} },
   };
   const win = render(head({ ...props, reveal: "window" }));
-  // Row 1: one box holding star + door only (split, always standing). No
-  // per-fact slots, no count/time layer.
+  // Row 1: one box holding the door (and the ⋮) only (split, always
+  // standing) — the star sits on row 2's time now (2026-12-02). No per-fact
+  // slots, no count/time layer.
   expect(byClass(win, "task-head-facts")).toHaveLength(1);
   expect(cls(byClass(win, "task-head-facts")[0]!)).toContain("has-acts");
   expect(cls(byClass(win, "task-head-facts")[0]!)).toContain("is-split");
@@ -1005,6 +1061,7 @@ test("a rail window's acts stand on row 1 and its facts close row 2; a panel kee
   expect(layers).toHaveLength(1);
   expect(cls(layers[0]!)).toContain("is-b");
   expect(JSON.stringify(layers[0])).toContain("task-head-open");
+  expect(JSON.stringify(layers[0])).not.toContain("task-star");
   expect(JSON.stringify(byClass(win, "task-head-row")[0])).not.toContain("task-head-count");
   // Row 2: the count and the time after the title.
   const facts = byClass(win, "task-head-rowfacts");
@@ -1012,18 +1069,20 @@ test("a rail window's acts stand on row 1 and its facts close row 2; a panel kee
   expect(JSON.stringify(facts[0])).toContain("task-head-count");
   expect(JSON.stringify(facts[0])).toContain("task-head-time");
   expect(JSON.stringify(byClass(win, "task-head-titlerow")[0])).toContain("task-head-rowfacts");
-  // ONE ACT ALONE OR NONE: the same split — the act(s) on row 1, the count
-  // and the time on row 2, nothing trading under the pointer.
-  for (const one of [
-    render(head({ ...props, reveal: "window", star: false })),
-    render(head({ task: task({ message_count: 6 }), reveal: "window" })),
-  ]) {
-    expect(byClass(one, "task-head-countslot")).toHaveLength(0);
-    expect(byClass(one, "task-head-timeslot")).toHaveLength(0);
-    expect(cls(byClass(one, "task-head-facts")[0]!)).toContain("is-split");
-    expect(byClass(one, "task-head-rowfacts")).toHaveLength(1);
-    expect(byClass(one, "task-head-count")).toHaveLength(1);
-  }
+  // ONE ACT ALONE OR NONE: the same split — the door on row 1, the count
+  // and the time on row 2.
+  const doorOnly = render(head({ ...props, reveal: "window", star: false }));
+  expect(byClass(doorOnly, "task-head-countslot")).toHaveLength(0);
+  expect(byClass(doorOnly, "task-head-timeslot")).toHaveLength(0);
+  expect(cls(byClass(doorOnly, "task-head-facts")[0]!)).toContain("is-split");
+  expect(byClass(doorOnly, "task-head-rowfacts")).toHaveLength(1);
+  expect(byClass(doorOnly, "task-head-count")).toHaveLength(1);
+  // The star alone (no door, no ⋮): nothing left on row 1's right; the star
+  // is the time's other occupant on row 2.
+  const starOnly = render(head({ task: task({ message_count: 6 }), reveal: "window" }));
+  expect(byClass(starOnly, "task-head-facts")).toHaveLength(0);
+  expect(byClass(starOnly, "task-head-starslot")).toHaveLength(1);
+  expect(byClass(starOnly, "task-head-count")).toHaveLength(1);
   const bare = render(head({ task: task({ message_count: 6 }), reveal: "window", star: false }));
   expect(byClass(bare, "task-head-facts")).toHaveLength(0);
   expect(JSON.stringify(byClass(bare, "task-head-rowfacts")[0])).toContain("task-head-time");
@@ -1032,6 +1091,102 @@ test("a rail window's acts stand on row 1 and its facts close row 2; a panel kee
   expect(byClass(pane, "task-head-facts")).toHaveLength(0);
   expect(byClass(pane, "task-head-countslot")).toHaveLength(1);
   expect(byClass(pane, "task-head-timeslot")).toHaveLength(1);
+});
+
+// ---- the star sits on the time (Akshil, 2026-12-02) ---------------------------
+
+test("every two-line head: the star is the time's other occupant on row 2, never on row 1; the count stays beside it", () => {
+  const when = { text: "56m ago", title: "Last run 12/2/2026, 10:00:00" };
+  const open = { href: "/x", label: "Open in Explorer", onOpen: () => {} };
+  const kebab = createElement("button", { className: "my-kebab" }, "⋮");
+  for (const over of [
+    { reveal: "window" as const }, // the rail's windows A and B
+    { twoLine: true }, // the side panel's chat, the Tasks page's panel
+  ]) {
+    const r = render(head({ ...over, task: task({ message_count: 3 }), when, open, kebab }));
+    const s = slot(r, "task-head-starslot")!;
+    expect(s.a!.children).toEqual(["56m ago"]);
+    expect(s.a!.props["data-hint"]).toBe("Last run 12/2/2026, 10:00:00");
+    expect(s.b.map(cls)).toEqual([expect.stringContaining("task-star")]);
+    // Row 2 holds it, after the count; row 1 has no star at all.
+    const facts = (byClass(r, "task-head-rowfacts")[0]!.children ?? []) as ReactTestRendererJSON[];
+    expect(facts.map((k) => cls(k).split(" ").slice(-1)[0])).toEqual(["task-head-count", "task-head-starslot"]);
+    expect(JSON.stringify(byClass(r, "task-head-row")[0])).not.toContain("task-star");
+    // Open and the ⋮ keep their seat on row 1, in that order.
+    const acts = JSON.stringify(byClass(r, "task-head-facts-layer")[0]);
+    expect(acts.indexOf("task-head-open")).toBeGreaterThan(-1);
+    expect(acts.indexOf("task-head-open")).toBeLessThan(acts.indexOf("my-kebab"));
+  }
+  // A STARRED task shows its time at rest too: the same slot, the star filled.
+  const starred = slot(render(head({ twoLine: true, when, task: task({ starred: true } as Partial<Task>) })), "task-head-starslot")!;
+  expect(starred.a!.children).toEqual(["56m ago"]);
+  // A host's own star (the rail's favourite card) goes in the same seat.
+  const own = slot(
+    render(head({ reveal: "window", when, star: false, starNode: createElement("button", { className: "host-star" }) })),
+    "task-head-starslot",
+  )!;
+  expect(own.b.map(cls)).toEqual(["host-star"]);
+  // Favourites off (`star={false}`, no host star): the time simply stays.
+  const off = render(head({ twoLine: true, when, star: false }));
+  expect(byClass(off, "task-head-starslot")).toHaveLength(0);
+  expect(JSON.stringify(byClass(off, "task-head-rowfacts")[0])).toContain("56m ago");
+  // No time (a draft, a pending row): the slot keeps its star alone — the
+  // count slot's rule for a missing count (task-head.css).
+  const noTime = slot(render(head({ twoLine: true, when: null })), "task-head-starslot")!;
+  expect(noTime.a).toBeUndefined();
+  expect(noTime.b.map(cls)).toEqual([expect.stringContaining("task-star")]);
+});
+
+test("one-row heads are left as they were: the count slot's star, the time slot's Open", () => {
+  const r = render(head({ when: { text: "1h ago" }, open: { href: "/x", label: "Open", onOpen: () => {} } }));
+  expect(byClass(r, "task-head-starslot")).toHaveLength(0);
+  expect(slot(r, "task-head-countslot")!.b.map(cls)).toEqual([expect.stringContaining("task-star")]);
+  expect(slot(r, "task-head-timeslot")!.b.map(cls)).toEqual(["task-head-open"]);
+});
+
+test("the star waits for the head itself (or the keyboard, or an open menu of its row), and a panel's no-time star stands", async () => {
+  const css = (await Bun.file(new URL("../styles/task-head.css", import.meta.url)).text()).replace(/\s+/g, " ");
+  const away = '.is-hot:not(:hover):not(:has(:focus-visible)):not(:has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"]))';
+  expect(css).toContain(`.task-head.task-head${away} .task-head-starslot.task-head-starslot:is(:has(> .task-head-slot-a), .is-window *) > .task-head-slot-b { opacity: 0;`);
+  expect(css).toContain(`.task-head.task-head.task-head${away} .task-head-starslot.task-head-starslot > .task-head-slot-a { opacity: 1;`);
+  expect(css).toContain(
+    '.task-head:is(:has(:focus-visible), :has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"])) .task-head-starslot > .task-head-slot-b { opacity: 1;',
+  );
+  expect(css).toContain(".task-head:not(.is-window) .task-head-starslot:not(:has(> .task-head-slot-a)) > .task-head-slot-b { opacity: 1;");
+  // One box, both occupants: it is an a/b slot (the grid cell), right-aligned
+  // like the time column.
+  expect(css).toContain(".task-head-starslot { justify-items: end; }");
+});
+
+// ---- the page tools (Akshil, 2026-12-02) --------------------------------------
+
+test("the page tools sit in row 1 right before the ⋮ (and Open), on the home view too", () => {
+  const tools = createElement("span", { className: "my-tools" }, "cam");
+  const kebab = createElement("button", { className: "my-kebab" }, "⋮");
+  // A chat (two lines): after the seats, before the acts' box.
+  const chat = render(
+    head({ twoLine: true, tools, kebab, seats: createElement("span", { className: "my-seat" }), open: { href: "/x", label: "Open", onOpen: () => {} } }),
+  );
+  const marks = (byClass(chat, "task-head-marks")[0]!.children ?? []) as ReactTestRendererJSON[];
+  expect(marks.map((k) => cls(k).split(" ")[0])).toEqual(["task-head-seats", "task-head-tools", "task-head-facts"]);
+  // The home view (no task, one row): the tools, then the ⋮.
+  const home = render(head({ task: null, tools, kebab }));
+  const homeMarks = (byClass(home, "task-head-marks")[0]!.children ?? []) as ReactTestRendererJSON[];
+  expect(homeMarks.map((k) => cls(k).split(" ")[0])).toEqual(["task-head-tools", "task-head-kebab"]);
+});
+
+test("the tools (the chat's AnnStrip) fold to glyphs on the ladder's first rung and are never dropped by it", async () => {
+  const css = await Bun.file(new URL("../styles/task-head.css", import.meta.url)).text();
+  expect(css).toContain(
+    '.chat-root .task-head:is(.is-seats-tight, :not(.is-two-line):not([data-fit="0"])) .task-head-tools .c-anncta {\n  --c-annlbl: none;',
+  );
+  for (const rule of css.split("}")) {
+    if (!/display:\s*none/.test(rule)) continue;
+    expect(rule).not.toMatch(/\.task-head-tools\s*(,|\{)/);
+  }
+  // PageTools' own look is gone with it.
+  expect(css).not.toContain(".task-head-tool-");
+  expect(css).not.toContain(".task-head-tool {");
 });
 
 test("a rail window's shrinking crumb is charged the floor it may be cut to, never what it occupies now (2026-11-19)", async () => {

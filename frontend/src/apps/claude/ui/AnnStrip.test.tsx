@@ -217,3 +217,26 @@ test("A PENDING SCHEDULED MESSAGE TAKES ALL THREE SEATS, disabled and not hidden
   expect(open.camera!.disabled).toBe(false);
   expect(open.comment!.disabled).toBe(false);
 });
+
+test("a page it cannot act on (the panel's chat, `disabledWhy`): all three DISABLED, titled why — never hidden", () => {
+  const why = "This page can't be commented on or captured";
+  const off = draw({ disabledWhy: why });
+  expect(off.buttons.length).toBe(draw({}).buttons.length);
+  for (const seat of [off.camera!, off.comment!]) {
+    expect(seat.disabled).toBe(true);
+    expect(seat["aria-disabled"]).toBe("true");
+    expect(seat.title).toBe(why);
+  }
+  // Without it, nothing changed.
+  expect(draw({}).comment!.title).toBe(annIdleTitleFor("preview"));
+});
+
+test("a capture under way is drawn on the camera only when asked (`shotFace`): the glyph pulses through Saving… too", () => {
+  const busy = draw({ capturing: false, shotFace: { capturing: false, saving: true } });
+  expect(String(busy.camera!.className)).toContain("is-capturing");
+  expect(visibleText(busy.json)).toContain("Saving…");
+  // A host that does not ask keeps the seat as it was: inert, its word unchanged.
+  const plain = draw({ capturing: true });
+  expect(String(plain.camera!.className)).not.toContain("is-capturing");
+  expect(plain.camera!.disabled).toBe(true);
+});

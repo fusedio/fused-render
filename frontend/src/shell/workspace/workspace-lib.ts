@@ -15,8 +15,10 @@ import { rootedFsPath } from "@platform/lib/path-url";
 import { PENDING_KEY_PREFIX } from "@platform/lib/queue";
 import { isNewTabModClick } from "@platform/lib/new-tab-gesture";
 import { appPathFromPath } from "@shell/current-apps-lib";
-import type { RailPlace } from "@shell/claude-rail/claude-rail-lib";
+import { nodeName, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
+import { modeTitle } from "@platform/lib/mode-name";
 import { canvasNameFromPath, type WorkbenchEnv } from "@apps/canvases/api";
+import type { AnnPage } from "@apps/claude/ann/types";
 import { isAbsoluteDir, isTasksUrl, tasksPageUrl, tasksSeedKey } from "@shell/tasks-tab-lib";
 import { BOTS_PREFIX, BOTS_TITLE_MARK, botHref, isBotId } from "@apps/bots/routes";
 import { VIEW_PARAM, VIEW_PARAM_MODES } from "@apps/explorer/lib/frame-mode-url";
@@ -823,6 +825,277 @@ export function tabLabel(url: string, docTitle: string | null | undefined, brand
     return decodeURIComponent(last);
   } catch {
     return last;
+  }
+}
+
+// ---- the page the panel's chat marks (SPEC §56 WS-55) ----------------------
+
+/** The two params that change WHICH DOCUMENT an explorer page shows: its mode
+ *  (a file's preview and its Git view are two documents) and the git snapshot
+ *  it is pinned to. Every other param is the page's own state (a sort, a
+ *  scroll), not another document. */
+const PAGE_DOC_PARAMS = ["_mode", "_snapshot"] as const;
+
+/**
+ * THE IDENTITY OF "THE DOCUMENT A NOTE'S ANCHORS BELONG TO", read off a tab's
+ * url: its decoded path (`/` is Home), plus `_mode` and `_snapshot` — two modes
+ * of one file are two keys, a sort is not. Where the query IS the page (a
+ * non-SPA `/render?path=…`, the explorer's layout sentinels) the whole query
+ * counts, as it does for `samePage`.
+ *
+ * ONE `?` IN A KEY, AND IT STARTS THE QUERY: a name holding a `?` (or a `%`)
+ * keeps it percent-encoded, so a file NAMED `report.html?_mode=code` is not
+ * `report.html` in its Code view (review, PR #2616). Every other character is
+ * decoded, as before, so the keys of ordinary names did not change.
+ */
+export function annotatePageKey(url: string): string {
+  const { path, query } = splitUrl(url);
+  const p = path === "/" || path === "" ? HOME_URL : decodePath(path).replace(/[%?]/g, (c) => (c === "%" ? "%25" : "%3F"));
+  if (!isSpaUrl(url) || isLayoutSentinel(path)) return p + (query ? "?" + query : "");
+  const q = new URLSearchParams(query);
+  const kept = PAGE_DOC_PARAMS.flatMap((name) => {
+    const v = q.get(name);
+    return v ? [name + "=" + v] : [];
+  });
+  return p + (kept.length ? "?" + kept.join("&") : "");
+}
+
+/** THE PAGE A KEY IS, WHATEVER ITS VIEW: `annotatePageKey` without `_mode`
+ *  (`_snapshot` stays — a commit is another document). The chat's own
+ *  spelling of the rule is `ann/pages` `placeOf`; this module stays
+ *  import-free of the chat. */
+export function annotatePlaceKey(key: string): string {
+  const q = key.indexOf("?");
+  if (q === -1) return key;
+  const kept = key
+    .slice(q + 1)
+    .split("&")
+    .filter((kv) => kv !== "" && kv !== "_mode" && !kv.startsWith("_mode="));
+  return key.slice(0, q) + (kept.length ? "?" + kept.join("&") : "");
+}
+
+/**
+ * What the panel's chat is told about the page the active tab shows
+ * (`ClaudeChat.annotatePage`): its key, the strip's label, a path for the
+ * agent's benefit — what the page itself published (its file's path in
+ * `fileModes`, else its rail place: the file, the folder, a canvas's local
+ * clone folder) — and its kind. A file page also says which of its views is
+ * on screen (`mode`: the page's published mode, else the url's `_mode`, by
+ * its display name), and a canvas the node its workbench holds selected
+ * (`node`), so a note made in Code view and one made in the Preview, or one
+ * made with a node selected, can be told apart on the wire.
+ *
+ * `kind` "page" is a page with nothing to mark (Home, Settings, Tasks, a
+ * folder listing, a Git view…), which the chat calls a system page.
+ */
+export function annotatePageOf(
+  url: string,
+  label: string,
+  place: RailPlace | null,
+  published: { path?: string | null; mode?: string | null } | null,
+): AnnPage {
+  // The place settles what the url can only guess (`data.v2` is a folder),
+  // and a Git view is a page of its own (WS-25), with nothing to mark.
+  const tk = tabKindOf(url, place);
+  const kind: AnnPage["kind"] =
+    tk === "git"
+      ? "page"
+      : place?.kind === "canvas" || tk === "canvas"
+        ? "canvas"
+        : tk === "app" || (place?.kind === "folder" && place.word === "App")
+          ? "app"
+          : place?.kind === "file" || tk === "file"
+            ? "file"
+            : "page";
+  const placePath =
+    place?.kind === "file"
+      ? place.file
+      : place?.kind === "folder"
+        ? place.dir
+        : place?.kind === "canvas"
+          ? place.dir
+          : null;
+  // NO_PLACE's sentinel dir (`\u0000`) is not a path.
+  const path = published?.path || (placePath && placePath !== "\u0000" ? placePath : null);
+  const out: AnnPage = { key: annotatePageKey(url), label, path, kind, url };
+  if (kind === "file") {
+    const m = published?.mode || new URLSearchParams(splitUrl(url).query).get("_mode");
+    if (m) out.mode = modeTitle(m);
+  }
+  if (kind === "canvas" && place?.kind === "canvas" && place.file) out.node = nodeName(place.file);
+  return out;
+}
+
+/**
+ * THE OPEN TAB WHOSE PAGE IS `key`, or null (SPEC §56 WS-55): what a chip of
+ * another page's note switches to. `tabs` carry each tab's CURRENT address;
+ * the first in strip order wins, the active one first when two show the same
+ * page (so the chip never "switches" away from where it already is).
+ */
+export function findTabByPageKey(
+  tabs: Iterable<{ id: string; url: string }>,
+  key: string,
+  active?: string,
+): string | null {
+  let first: string | null = null;
+  for (const t of tabs) {
+    if (annotatePageKey(t.url) !== key) continue;
+    if (t.id === active) return t.id;
+    if (first === null) first = t.id;
+  }
+  return first;
+}
+
+/** THE OPEN TAB ON THE SAME PLACE AS `key` in another view (the file's Preview
+ *  while the note was made in its Code view), or null: the door switches that
+ *  tab's view rather than opening the file a second time. */
+export function findTabByPlace(
+  tabs: Iterable<{ id: string; url: string }>,
+  key: string,
+  active?: string,
+): string | null {
+  const place = annotatePlaceKey;
+  let first: string | null = null;
+  for (const t of tabs) {
+    if (place(annotatePageKey(t.url)) !== place(key)) continue;
+    if (t.id === active) return t.id;
+    if (first === null) first = t.id;
+  }
+  return first;
+}
+
+/** THE UNSENT NOTES EACH PANEL CHAT MOUNT REPORTED, by its mount id (SPEC §56
+ *  WS-55, D1568). Kept per mount, the hidden ones included, so a chat shown
+ *  again is counted at once with what it last said — its report deduplicates
+ *  on its own counts, and a report dropped while it was hidden never came
+ *  again. Only the SHOWN mount's feed the tabs (`shownSeatNotes`). */
+export type SeatNotes = Readonly<Record<string, Readonly<Record<string, number>>>>;
+
+/** `mount` reported `counts`: the same object when nothing changed; an empty
+ *  report (none left, or the mount gone) drops its entry. */
+export function reportSeatNotes(was: SeatNotes, mount: string, counts: Readonly<Record<string, number>>): SeatNotes {
+  const prev = was[mount];
+  const keys = Object.keys(counts).filter((k) => counts[k] > 0);
+  if (!keys.length) {
+    if (!prev) return was;
+    const next = { ...was };
+    delete next[mount];
+    return next;
+  }
+  if (prev) {
+    const pk = Object.keys(prev);
+    if (pk.length === keys.length && keys.every((k) => prev[k] === counts[k])) return was;
+  }
+  return { ...was, [mount]: Object.fromEntries(keys.map((k) => [k, counts[k]])) };
+}
+
+const NO_NOTES: Readonly<Record<string, number>> = {};
+
+/** The counts the tabs wear: the shown chat mount's alone (none while the
+ *  panel shows no chat). A chat kept hidden behind it is not the one a send
+ *  would carry them from. */
+export function shownSeatNotes(all: SeatNotes, shown: string | null): Readonly<Record<string, number>> {
+  return (shown && all[shown]) || NO_NOTES;
+}
+
+/** Tab id → how many unsent notes its page holds (SPEC §56 WS-55): each tab's
+ *  CURRENT address is keyed with `annotatePageKey` and looked up in the chat's
+ *  per-page counts. Two tabs on one page both show the count. Only positive
+ *  counts appear. */
+export function tabNoteCounts(
+  tabs: Iterable<{ id: string; url: string }>,
+  counts: Readonly<Record<string, number>>,
+): Map<string, number> {
+  // BY PLACE, not by view: a note made in a file's Code view is still a note
+  // on that tab while its Preview shows — a count that vanished on a view
+  // switch read as the note having gone.
+  const place = annotatePlaceKey;
+  const byPlace = new Map<string, number>();
+  for (const [key, n] of Object.entries(counts)) {
+    if (n > 0) byPlace.set(place(key), (byPlace.get(place(key)) ?? 0) + n);
+  }
+  const out = new Map<string, number>();
+  for (const t of tabs) {
+    const n = byPlace.get(place(annotatePageKey(t.url)));
+    if (n && n > 0) out.set(t.id, n);
+  }
+  return out;
+}
+
+/** The mark a page stamps on the content frame its notes point at
+ *  (`apps/claude/ann/types` `ANN_TARGET_MARK`, spelled here so this module
+ *  stays import-free of the chat). */
+const ANN_TARGET_SELECTOR = "iframe[data-fused-annotate-target]";
+
+interface TabFrameLike {
+  isConnected: boolean;
+  style: { visibility: string };
+  contentDocument: Document | null;
+}
+
+/** How the host hides every tab but the shown one (TM-5, WorkspaceHost): it
+ *  KEEPS ITS LAYOUT, so nothing inside it has a zero box to give it away. */
+export const FRAME_HIDDEN_STYLE = { visibility: "hidden", contentVisibility: "hidden", pointerEvents: "none" } as const;
+/** The one rule for "this tab frame is not hidden" (`FRAME_HIDDEN_STYLE`). */
+export const frameShown = (frame: { style: { visibility: string } }) => frame.style.visibility !== "hidden";
+
+/** The tab's frame while it is the one ON SCREEN — connected and not hidden
+ *  (`frameShown`) — else null. A hidden tab's page is never what the panel's
+ *  chat marks or photographs (WS-55). */
+export function shownTabFrame<F extends TabFrameLike>(frame: F | null | undefined): F | null {
+  if (!frame || !frame.isConnected || !frameShown(frame)) return null;
+  return frame;
+}
+
+/** Duck-typed: the element is the TAB's realm's, and tests hand in plain
+ *  objects. */
+interface BoxLike {
+  tagName?: string;
+  getClientRects?: () => { length: number };
+  getBoundingClientRect?: () => { width: number; height: number };
+}
+
+/** The element is laid out on screen with some size. Under a `display: none`
+ *  ancestor it has no client rects; a kept, hidden section's frame has a zero
+ *  box. An element that cannot say is taken at its word. */
+function isDisplayed(el: BoxLike): boolean {
+  try {
+    if (typeof el.getClientRects === "function" && el.getClientRects().length === 0) return false;
+    if (typeof el.getBoundingClientRect === "function") {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The content frame the shown tab's page marked for notes, or null: no tab,
+ *  a hidden one (its frames keep their boxes, so only `frameShown` on the
+ *  tab's own frame can tell), a document not readable (mid-navigation), nothing marked.
+ *  NEVER A FRAME THAT IS NOT ON SCREEN (review, PR #2616): a page that keeps a
+ *  marked frame mounted behind another of its sections (the app page's
+ *  Overview under Tasks or Files) would aim the chat's pins and camera at
+ *  pixels nobody can see — a marked frame with no box is passed over. */
+export function markedFrameIn(frame: TabFrameLike | null | undefined): HTMLIFrameElement | null {
+  const shown = shownTabFrame(frame);
+  if (!shown) return null;
+  try {
+    const doc = shown.contentDocument;
+    if (!doc) return null;
+    const all: ArrayLike<BoxLike | null> =
+      typeof doc.querySelectorAll === "function"
+        ? (doc.querySelectorAll(ANN_TARGET_SELECTOR) as unknown as ArrayLike<BoxLike>)
+        : [doc.querySelector(ANN_TARGET_SELECTOR) as unknown as BoxLike | null];
+    for (let i = 0; i < all.length; i++) {
+      const el = all[i];
+      // `tagName`, not `instanceof`: the element is the TAB's realm's.
+      if (el && el.tagName === "IFRAME" && isDisplayed(el)) return el as unknown as HTMLIFrameElement;
+    }
+    return null;
+  } catch {
+    return null;
   }
 }
 

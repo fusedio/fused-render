@@ -367,6 +367,25 @@ export function barFolds(
   return { t1, t2, t3 };
 }
 
+/**
+ * THE DESTINATION'S FOLD (`t0`, SPEC §56 WS-55) — the dim "→ <chat>" the bar
+ * carries in the foreign posture yields BEFORE anything else: it goes the
+ * moment it, the sentence at its natural width and the controls cannot all sit
+ * in the row. The controls' room is `barNeed(wide)` as always, so the
+ * destination can never be what pushes the picker, trash or Done out. The
+ * 10px twice is the lead's own gap before the sentence and before the
+ * destination.
+ */
+export function destFolds(
+  box: number,
+  gap: number,
+  txtScrollWidth: number,
+  destWidth: number,
+  wide: BarMetrics,
+): boolean {
+  return barNeed(wide, gap) + 10 + txtScrollWidth + 10 + destWidth > box;
+}
+
 // T:7531 `annFitStrip` — the strip's own fold lives in `ui/useFitStrip`, which
 // is the hook that measures the row it belongs to (A47). A second, pure copy of
 // the same arithmetic was exported from here with no caller but its own test;

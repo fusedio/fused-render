@@ -28,7 +28,7 @@ afterAll(() => {
   });
 });
 
-const { capturePane, capturePaneBitmap, captureOverview, frameIsCrossOrigin } = await import(
+const { capturePane, capturePaneBitmap, captureOverview, encodeShot, frameIsCrossOrigin } = await import(
   "./capture"
 );
 const { resetWebpLatchForTests, setCanvasFactory } = await import("./encode");
@@ -400,5 +400,24 @@ describe("captureOverview", () => {
     } finally {
       console.warn = before;
     }
+  });
+});
+
+describe("encodeShot — a bitmap already in hand (WS-56)", () => {
+  test("without badges it is the plain picture, with the caveats and via it was given", async () => {
+    const out = await encodeShot(bitmap(), "native", ["a caveat"]);
+    expect(out.blob).not.toBeNull();
+    expect(out.notes).toEqual(["a caveat"]);
+    expect(out.via).toBe("native");
+    expect(out.crops).toBeUndefined();
+    expect(out.width).toBe(800);
+  });
+
+  test("with badges it is the badged encode plus one crop per targeted badge", async () => {
+    const out = await encodeShot(bitmap(), "native", [], [
+      { x: 100, y: 100, label: "A", target: { left: 50, top: 60, width: 200, height: 120 } },
+      { x: 5, y: 5, label: "B" },
+    ]);
+    expect(out.crops?.map((c) => c.label)).toEqual(["A"]);
   });
 });

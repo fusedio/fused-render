@@ -22,7 +22,7 @@
 //
 // State lives in a ref, because the bridge's `openPage` is synchronous and
 // reads it; a version counter is the re-render.
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
   confirmLeave,
   installNavSink,
@@ -66,6 +66,7 @@ import { TasksDialogDesk, type DeskTell } from "./tasks-dialog-desk";
 import { WS_TASKS_DIALOG_EVENT, type TasksDialogAnswer } from "@shell/tasks-tab-lib";
 import { placeRoot, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import type { RailPanel, RailPanelShows } from "@shell/claude-rail/rail-panel";
+import type { AnnPage } from "@apps/claude";
 import { readListing, readTasksRows, subscribeListing } from "@shell/tasksPulse";
 import { taskChatTarget } from "@shell/tasks-lib";
 import { templateModeIcon } from "@apps/explorer/ModeSwitcher";
@@ -112,6 +113,17 @@ import {
   openMovesTab,
   planOpen,
   readFrameLoc,
+  annotatePageOf,
+  findTabByPageKey,
+  findTabByPlace,
+  reportSeatNotes,
+  shownSeatNotes,
+  tabNoteCounts,
+  type SeatNotes,
+  markedFrameIn,
+  shownTabFrame,
+  FRAME_HIDDEN_STYLE,
+  frameShown,
   rightSession,
   sameRight,
   pageIsKept,
@@ -253,8 +265,8 @@ const pathOfUrl = (url: string) => url.split(/[?#]/, 1)[0];
 // Showing it again changes nothing in it but that it is drawn.
 // `pointer-events: none` as well (Bugbot, #2629): a later-mounted frame
 // stacks above the shown one, and no press may land in it.
-const FRAME_HIDDEN_STYLE = { visibility: "hidden", contentVisibility: "hidden", pointerEvents: "none" } as const;
-const frameShown = (frame: HTMLIFrameElement) => frame.style.visibility !== "hidden";
+// `FRAME_HIDDEN_STYLE` / `frameShown` live in workspace-lib: the panel chat's
+// "which frame is on screen" (`shownTabFrame`) reads the same rule.
 
 function stateIds(state: HistoryWsState | null, count: number): string[] | null {
   const ids = state?.wsIds;
@@ -402,6 +414,67 @@ export default function WorkspaceHost({
 
   const brand = displayName();
   const labelOf = (t: Tab) => tabLabel(t.url, t.docTitle, brand);
+
+  // ---- what the panel's chat marks (SPEC §56 WS-55) ------------------------
+  // THE ACTIVE TAB'S PAGE, as two getters the panel's chat asks on every poll
+  // and every paint. Built ONCE (the chat's annotation target keeps the first
+  // getter it is handed for the life of its mount) and reading only live refs
+  // — `st`, `frames`, `R.places` — never a render's state, so a tab switch is
+  // seen at the next ask without remounting the chat. A hidden tab is never
+  // the answer: only the shown one's page may be marked or photographed, and
+  // only through the content frame the page marked (a page with nothing to
+  // mark — Home, Settings, a folder listing — gets no tools at all).
+  // THE ROW ABOVE THE ACTIVE TAB'S FRAME the panel's chat draws its mode bar
+  // in while a round is on and the page has nothing to mark (WS-55): empty,
+  // and so no height, otherwise.
+  const [pageBar, setPageBar] = useState<HTMLElement | null>(null);
+  const annGetters = useRef<{
+    target: () => HTMLIFrameElement | null;
+    page: () => AnnPage | null;
+  } | null>(null);
+  if (!annGetters.current) {
+    annGetters.current = {
+      target: () => markedFrameIn(frames.get(st.active)),
+      page: () => {
+        const f = shownTabFrame(frames.get(st.active));
+        const t = st.tabs.get(st.active);
+        if (!f || !t) return null;
+        const url = readFrameLoc(f) ?? t.url;
+        const pub = liveInfo(R.places.get(st.active), f);
+        const place = (pub?.place as RailPlace | undefined) ?? t.place ?? placeOfUrl(url);
+        // …and WHICH TAB (WS-55).
+        return { ...annotatePageOf(url, labelOf(t), place, pub?.fileModes ?? null), tab: st.active };
+      },
+    };
+  }
+
+  // THE UNSENT NOTES PER PAGE each panel chat mount reports (SPEC §56 WS-55),
+  // by mount and page key; the SHOWN mount's are mapped onto tabs below by
+  // each tab's CURRENT page (workspace-lib `shownSeatNotes`).
+  const [seatNotes, setSeatNotes] = useState<SeatNotes>({});
+  const onPageNotes = useCallback((mount: string, counts: Record<string, number>) => {
+    setSeatNotes((was) => reportSeatNotes(was, mount, counts));
+  }, []);
+  /** Every open tab's id with the page it is on NOW (its frame's own location
+   *  when readable, else the url the host holds). */
+  const tabPages = () =>
+    st.order.map((id) => ({ id, url: readFrameLoc(frames.get(id)) ?? st.tabs.get(id)?.url ?? "" }));
+  /** A chip of another page was pressed: its tab, else its address in a tab
+   *  OF ITS OWN (SPEC §56 WS-55) — the tab on screen holds the page the reader
+   *  is marking now, and a door to a closed page must not replace it.
+   *  Switching is one history step, as a tab click is. */
+  const showPage = (p: { key: string; url: string | null }) => {
+    const id = findTabByPageKey(tabPages(), p.key, st.active);
+    if (id) return void activate(id, "push");
+    // The same file in another view: that tab, moved to the note's view (the
+    // open rules switch a tab's mode in place) — never the file a second time.
+    const same = findTabByPlace(tabPages(), p.key, st.active);
+    if (same && p.url) {
+      if (same !== st.active) activate(same, "push");
+      return void open(p.url);
+    }
+    if (p.url) open(p.url, { newTab: true });
+  };
 
   // ---- the URL mirror ------------------------------------------------------
   const hostUrl = (): { url: string; state: HistoryWsState } => {
@@ -1776,9 +1849,14 @@ export default function WorkspaceHost({
     };
   }, []);
 
+  const noteCounts = tabNoteCounts(
+    tabPages(),
+    shownSeatNotes(seatNotes, parseRight(st.right)?.kind === "chat" ? R.chats.shown : null),
+  );
   const stripTabs = st.order.map((id) => {
     const t = st.tabs.get(id)!;
     const kind = tabKindOf(t.url, t.place);
+    const notes = noteCounts.get(id);
     return {
       id,
       label: labelOf(t),
@@ -1790,6 +1868,7 @@ export default function WorkspaceHost({
       pinned: t.pinned,
       // No × on a pinned tab, nor on the last one (owner, 2026-12-02).
       closable: !t.pinned && st.order.length > 1,
+      ...(notes ? { notes } : {}),
     };
   });
   // The window's own icon follows the shown page's, as it did before tabs.
@@ -1927,6 +2006,12 @@ export default function WorkspaceHost({
       onHide={() => void openRightView(null)}
       onDragClose={() => openRightView(null)}
       onNavigate={(url) => openHref(url)}
+      annotateTarget={annGetters.current.target}
+      annotatePage={annGetters.current.page}
+      pageSignal={st.active + "\n" + (st.tabs.get(st.active)?.url ?? "")}
+      pageBarHost={pageBar}
+      onShowPage={showPage}
+      onPageNotes={onPageNotes}
     />
   );
 
@@ -1974,6 +2059,7 @@ export default function WorkspaceHost({
             />
           }
         />
+        <div className="ws-pagebar" ref={setPageBar} />
         <div className="ws-frames">
           {/* MOUNT order, append/remove only (TM-5) — never strip order. */}
           {st.mounted.map((id) => {

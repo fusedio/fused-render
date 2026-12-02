@@ -40,6 +40,10 @@ export interface RecControlsProps {
    *  MID-RECORDING: a block landing while the mic is live may not take away the
    *  only control that ends it — the same rule the composer's Stop follows. */
   blocked?: boolean;
+  /** Why the seat cannot start one here (the workspace panel's chat on a page
+   *  it cannot act on, AnnStrip `disabledWhy`): the resting seat is inert and
+   *  titled with it. A live recording keeps its own name and its stop. */
+  why?: string;
   /** Whether to draw the trash beside the stop. The bar hides itself through
    *  Stopping…/Transcribing… (`annBarPaint`'s busy gate, T:6233-6235), so the
    *  recording's waiting marks can never be thrown from here — which is why
@@ -79,18 +83,28 @@ export function commentSeatName(rec: RecSnapshot): SeatName | null {
   return null;
 }
 
-export function RecControls({
-  rec,
-  shown = true,
-  commentArmed = false,
-  blocked = false,
-  discardable = true,
-  onBegin,
-  onEnd,
-  onDiscard,
-}: RecControlsProps) {
-  if (!shown) return null;
-  const seat = recSeatName(rec.state);
+/** What the walkthrough's seat SAYS and whether it can be pressed, off the
+ *  recorder's snapshot — the one derivation, so the head strip's seat and the
+ *  workspace panel's head seats (SPEC §56 WS-55) cannot
+ *  disagree about when a press is a stop, a start or nothing. */
+export interface RecSeatFace {
+  /** The recorder's own names for the state (`recSeatName`). */
+  seat: SeatName;
+  /** A recording runs: a press STOPS it. */
+  live: boolean;
+  /** No press does anything (see the derivation). */
+  inert: boolean;
+  /** What the seat's status label reads: the clock while recording, the
+   *  settle's tense after ("Stopping…", "Transcribing…"), "" at rest. */
+  status: string;
+  /** A settle is in flight: the resting word gives the status its room. */
+  settling: boolean;
+}
+
+export function recSeatFace(
+  rec: RecSnapshot,
+  { commentArmed = false, blocked = false }: { commentArmed?: boolean; blocked?: boolean } = {},
+): RecSeatFace {
   const live = rec.state === "recording";
   // Disabled for the width of the START request too, not just while a
   // recording runs — otherwise a second click before the app answers the first
@@ -106,6 +120,23 @@ export function RecControls({
     rec.busy ||
     (!live && commentArmed) ||
     (!live && blocked);
+  return { seat: recSeatName(rec.state), live, inert, status: rec.status, settling: rec.busy };
+}
+
+export function RecControls({
+  rec,
+  shown = true,
+  commentArmed = false,
+  blocked = false,
+  why = "",
+  discardable = true,
+  onBegin,
+  onEnd,
+  onDiscard,
+}: RecControlsProps) {
+  if (!shown) return null;
+  const { seat, live, inert } = recSeatFace(rec, { commentArmed, blocked: blocked || !!why });
+  const named = why && !live && !rec.busy ? why : "";
   return (
     <>
       <button
@@ -113,8 +144,8 @@ export function RecControls({
         className={"c-annrec" + (live ? " on" : "")}
         aria-pressed={live ? "true" : "false"}
         aria-disabled={inert ? "true" : "false"}
-        aria-label={seat.label}
-        title={seat.title}
+        aria-label={named || seat.label}
+        title={named || seat.title}
         disabled={inert}
         onClick={live ? onEnd : onBegin}
       >

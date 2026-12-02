@@ -24,6 +24,9 @@ export interface WsPublishedPlace {
    *  frame address of the file drawn in that mode. */
   fileModes: {
     path: string;
+    /** The mode on screen (its key, `_mode`'s spelling): the panel's chat
+     *  names it on a note made here (SPEC §56 WS-55). */
+    mode?: string;
     rev: string;
     doors: { mode: string; title: string; icon: string | null }[];
     srcs: Record<string, string>;

@@ -352,11 +352,15 @@ export function wireTarget(doc: Document, deps: WireTargetDeps): () => void {
     doc.removeEventListener("mousemove", onMouseMove);
     doc.removeEventListener("click", onClick, true);
     doc.removeEventListener("scroll", onScroll, { capture: true });
-    aimCursor(false);
     // ONLY OURS TO CLEAR. A later wiring replaced the record with its own, and a
-    // stale teardown arriving after it (a React unmount that lost the race)
-    // must not tell the document it is unwired while those seven are live.
+    // stale teardown arriving after it (a React unmount that lost the race, or
+    // a kept-hidden panel chat releasing a page the shown one has since taken)
+    // must not tell the document it is unwired while those seven are live —
+    // nor take the crosshair off a root whose cursor is now the newer
+    // wiring's to set. With one instance per document the record is always
+    // ours here, so this is the old unconditional reset.
     if (guard.__fusedAnnOff === off) {
+      aimCursor(false);
       guard.__fusedAnnWired = false;
       delete guard.__fusedAnnOff;
     }
@@ -369,4 +373,11 @@ export function wireTarget(doc: Document, deps: WireTargetDeps): () => void {
  *  before it pays for a sync. */
 export function isWired(doc: Document | null): boolean {
   return !!(doc && (doc as Document & WiredDoc).__fusedAnnWired);
+}
+
+/** Is the listener set on this document the one `off` takes back off — i.e.
+ *  is the caller that holds `off` still its owner? False once another
+ *  instance's `wireTarget` has replaced it (remove-before-add). */
+export function ownsWiring(doc: Document | null, off: (() => void) | undefined): boolean {
+  return !!(doc && off && (doc as Document & WiredDoc).__fusedAnnOff === off);
 }

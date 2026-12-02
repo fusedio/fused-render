@@ -91,10 +91,18 @@ export interface StripTab {
   active: boolean;
   /** The page is Home (its house icon). */
   home: boolean;
+  /** Unsent annotation notes the panel chat holds for this tab's page (SPEC
+   *  §56 WS-55): drawn as a small count on the icon's corner. */
+  notes?: number;
   /** Pinned: the left group, its icon alone, no ×. */
   pinned: boolean;
   /** A × is drawn: unpinned, and not the last tab. */
   closable: boolean;
+}
+
+/** "1 unsent note" / "3 unsent notes", for the tab's accessible name. */
+export function notesPhrase(n: number): string {
+  return n + " unsent note" + (n === 1 ? "" : "s");
 }
 
 // A page icon that fails to load falls back to the kind's glyph rather than a
@@ -281,7 +289,8 @@ export default function TabStrip({
           role="tab"
           aria-selected={t.active}
           tabIndex={t.active ? 0 : -1}
-          title={t.label}
+          title={t.notes ? t.label + " — " + notesPhrase(t.notes) : t.label}
+          aria-label={t.notes ? t.label + ", " + notesPhrase(t.notes) : undefined}
           className={
             "ws-tab" + (t.active ? " is-active" : "") + (t.home ? " is-home" : "") + (t.pinned ? " is-pinned" : "") + (t.closable ? " is-closable" : "")
           }
@@ -294,6 +303,14 @@ export default function TabStrip({
           onKeyDown={(e) => onKeyDown(e, t)}
         >
           <TabIcon tab={t} />
+          {/* ON THE ICON'S CORNER, out of flow (`.ws-tab-notes`): the tab
+              keeps its width, the × its seat over the label's end, and a
+              pinned tab its icon. */}
+          {t.notes ? (
+            <span className="ws-tab-notes" aria-hidden="true">
+              {t.notes > 9 ? "9+" : t.notes}
+            </span>
+          ) : null}
           <span className="ws-tab-label">{t.label}</span>
           {t.closable && (
             <button

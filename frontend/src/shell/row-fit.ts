@@ -766,9 +766,13 @@ export const PEEK_HEAD_DROPS = [
  * icon + word buttons"). Its title is on row 2, so row 1 is the place, the
  * tags, a pane's tools and the facts — and what gives, cumulatively, is:
  *
- *   1. the tools' WORDS (Screenshot, Comment, Annotate become icon buttons);
+ *   1. the tools' WORDS (the seats' labels, and the panel chat's page tools
+ *      — Screenshot, Comment — which become icon buttons and are on no rung
+ *      themselves; 2026-12-02);
  *   2. the branch tag, whole (shown in full or not at all, 2026-11-19);
- *   3. the PR chip — the last tag to leave (2026-11-19);
+ *   3. the PR chip — the last tag to leave (2026-11-19). (2, 3: the task
+ *      head has neither since 2026-12-02 — both are its git menu's rows,
+ *      and the git icon is on no rung — so they fold nothing there now);
  *   4. the time;  5. the tools themselves;  6. the ↑↓ chevrons;
  *   7. the place and the where-tag are cut.
  *
