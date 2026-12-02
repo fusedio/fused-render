@@ -60,7 +60,7 @@ import CurrentAppsSection, {
   useDeskAppsOrdered,
 } from "@shell/CurrentAppsSection";
 import { canvasNameFromPath } from "@apps/canvases/api";
-import { CanvasGlyph } from "@apps/canvases/glyph";
+import { CanvasTile } from "@apps/canvases/tile";
 import UpdateCard, { updateCardActive } from "@shell/UpdateCard";
 import { useRestartFlow } from "@platform/lib/restart-store";
 import { useUpdateStatus } from "@platform/lib/update-status";
@@ -694,7 +694,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     label: app.name,
     icon: (
       <span className="sidebar-rail-canvas-glyph" aria-hidden="true">
-        <CanvasGlyph size={16} />
+        <CanvasTile name={app.canvas?.name ?? app.name} size={16} />
       </span>
     ),
     href: canvasRowHref(app) ?? appPageUrl(app.path),
@@ -882,7 +882,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
       leftItems.push({
         key: "canvas:" + app.path,
         title: app.name,
-        icon: <CanvasGlyph size={16} />,
+        icon: <CanvasTile name={app.canvas?.name ?? app.name} size={16} />,
         show: canvasShow({ path: app.path, embedUrl: embedUrlForFsPath }),
         active: !!app.canvas && !!onCanvas && onCanvas.env === app.canvas.env && onCanvas.name === app.canvas.name,
         onOpen: openOr(href, () => railGo("canvases", href)),

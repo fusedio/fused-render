@@ -70,7 +70,7 @@ import {
   isWorkbenchEnv,
   type WorkbenchEnv,
 } from "@apps/canvases/api";
-import { CanvasGlyph } from "@apps/canvases/glyph";
+import { CanvasTile } from "@apps/canvases/tile";
 import { RenameCanvasDialog } from "@apps/canvases/RenameCanvasDialog";
 
 /** Which half of the desk a section draws (owner, 2026-10-20: "add all
@@ -417,10 +417,11 @@ function CurrentAppRow({
           The "+ New app" glyph deliberately lacks it, so a click there
           closes an open picker instead of leaving it under the modal. */}
       {app.canvas ? (
-        // A canvas wears the canvas glyph, fixed: its identity is the
-        // workbench's, not a file in the clone to pick an icon for.
+        // A canvas wears its initials tile (CanvasTile — the Home widget's
+        // and the tab strip's), fixed: its identity is the workbench's, not a
+        // file in the clone to pick an icon for.
         <span className="bookmark-glyph current-app-glyph canvas-row-glyph" aria-hidden="true">
-          <CanvasGlyph size={16} />
+          <CanvasTile name={app.canvas.name} size={16} />
         </span>
       ) : (
       <span

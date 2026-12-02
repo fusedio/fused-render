@@ -17,7 +17,7 @@ import { isNewTabModClick } from "@platform/lib/new-tab-gesture";
 import { appPathFromPath } from "@shell/current-apps-lib";
 import { nodeName, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import { modeTitle } from "@platform/lib/mode-name";
-import type { WorkbenchEnv } from "@apps/canvases/api";
+import { canvasNameFromPath, type WorkbenchEnv } from "@apps/canvases/api";
 import type { AnnPage } from "@apps/claude/ann/types";
 import { isAbsoluteDir, isTasksUrl, tasksPageUrl, tasksSeedKey } from "@shell/tasks-tab-lib";
 import { BOTS_PREFIX, BOTS_TITLE_MARK, botHref, isBotId } from "@apps/bots/routes";
@@ -769,6 +769,13 @@ export function tabKindOf(url: string, place: RailPlace | null | undefined): Tab
   const guess = tabKind(url);
   if ((guess === "file" || guess === "folder") && place && (place.kind === "file" || place.kind === "folder")) return place.kind;
   return guess;
+}
+
+/** The canvas a tab shows (`/canvases/<env>/<name>`), by name — what its
+ *  initials tile (apps/canvases CanvasTile) is drawn from — else null: any
+ *  other page, and the catalog, keep their kind's glyph. */
+export function tabCanvasName(url: string): string | null {
+  return canvasNameFromPath(splitUrl(url).path)?.name ?? null;
 }
 
 /** The page's own icon a tab of `kind` wears, or null for its kind's glyph:

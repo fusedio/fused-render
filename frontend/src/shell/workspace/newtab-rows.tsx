@@ -85,7 +85,7 @@ export function RowIcon({ icon }: { icon: NewTabIcon }) {
         // (CurrentAppRow's AppStar), not the strip's window glyph.
         <AppStar className="ws-newtab-star" />
       ) : (
-        <TabIcon tab={{ kind: icon.kind, icon: src, home: false }} />
+        <TabIcon tab={{ kind: icon.kind, icon: src, canvas: icon.canvas, home: false }} />
       )}
     </span>
   );

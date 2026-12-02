@@ -134,6 +134,7 @@ import {
   tabPageUrl,
   modeOnlyHop,
   tabIconOf,
+  tabCanvasName,
   tabKindOf,
   tabLabel,
   type RightView,
@@ -998,7 +999,7 @@ export default function WorkspaceHost({
       const t = st.tabs.get(id);
       if (!t || frames.get(id)?.contentWindow === from) return [];
       const kind = tabKindOf(t.url, t.place);
-      return [{ id, label: labelOf(t), url: t.url, kind, icon: tabIconOf(kind, t.icon), home: isHomeUrl(t.url) }];
+      return [{ id, label: labelOf(t), url: t.url, kind, icon: tabIconOf(kind, t.icon), canvas: tabCanvasName(t.url), home: isHomeUrl(t.url) }];
     });
 
   // A NEW TAB'S "SWITCH TO TAB" (Notion's): that tab shows and the empty new
@@ -1859,6 +1860,7 @@ export default function WorkspaceHost({
       label: labelOf(t),
       kind,
       icon: tabIconOf(kind, t.icon),
+      canvas: tabCanvasName(t.url),
       active: id === st.active,
       home: isHomeUrl(t.url),
       pinned: t.pinned,

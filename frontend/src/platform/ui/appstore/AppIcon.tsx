@@ -63,12 +63,15 @@ export interface AppIconProps {
    *  Apple squircle proportion) unless `radius` is given. */
   size?: number;
   radius?: number;
+  /** Initials size in px (default ~36% of `size`, never under 10) — a tile
+   *  smaller than ~24px passes its own, since the 10px floor overflows it. */
+  fontSize?: number;
   /** Raised (soft drop shadow) — the detail hero's large icon. */
   raised?: boolean;
   className?: string;
 }
 
-export function AppIcon({ src, name, seed, size = 44, radius, raised, className }: AppIconProps) {
+export function AppIcon({ src, name, seed, size = 44, radius, fontSize, raised, className }: AppIconProps) {
   const themed = useThemedIconSrc(src ?? null);
   const [loaded, setLoaded] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -77,7 +80,7 @@ export function AppIcon({ src, name, seed, size = 44, radius, raised, className 
     width: size,
     height: size,
     borderRadius: radius ?? Math.round(size * 0.225),
-    fontSize: Math.max(10, Math.round(size * 0.36)),
+    fontSize: fontSize ?? Math.max(10, Math.round(size * 0.36)),
   };
   return (
     <span
