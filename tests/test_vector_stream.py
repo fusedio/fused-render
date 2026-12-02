@@ -63,6 +63,8 @@ pq.write_table(pa.table({"meta": [{"parent": v} for v in ints], "hex": [-1] + in
 pq.write_table(pa.table({"region": cells, "blob": [c.encode() for c in cells], "dec": list(map(str, ints))}),
                f"{d}/h3str.parquet")
 pq.write_table(pa.table({"hex": [-1] + ints[1:]}), f"{d}/h3tiny.parquet", row_group_size=2)
+with open(f"{d}/h3.csv", "w") as f:
+    f.write("hex,v\n" + "".join(f"{c},{i}\n" for i, c in enumerate(cells)))
 grid = np.arange(4096, dtype="float32").reshape(64, 64)
 grid[0, 0] = -9999
 with rasterio.open(f"{d}/r.tif", "w", driver="GTiff", width=64, height=64, count=1, dtype="float32", nodata=-9999,
@@ -72,6 +74,12 @@ with rasterio.open(f"{d}/rot.tif", "w", driver="GTiff", width=200, height=200, c
                    transform=rasterio.transform.Affine.translation(10, 50.64) * rasterio.transform.Affine.rotation(45)
                    * rasterio.transform.Affine.scale(0.002, -0.002)) as r:
     r.write(np.ones((1, 200, 200), "float32"))
+for name, cmap in (("cls.tif", None), ("pal.tif", {0: (0, 0, 0), 1: (255, 0, 0), 2: (0, 255, 0), 3: (0, 0, 255)})):
+    with rasterio.open(f"{d}/{name}", "w", driver="GTiff", width=64, height=64, count=1, dtype="uint8", crs="EPSG:4326",
+                       transform=rasterio.transform.from_origin(10, 50.64, 0.01, 0.01)) as r:
+        r.write((np.arange(4096).reshape(64, 64) // 1024).astype("uint8"), 1)
+        if cmap:
+            r.write_colormap(1, cmap)
 """
 
 _MAIN = r"""
@@ -307,10 +315,10 @@ def test_h3_cells_draw_as_hexagons_from_int_text_or_blob_columns(files, bucket):
     import base64
 
     _serve(bucket, files, "h3int.parquet")
-    local, remote, text, blob, dec, tiny = _main(
+    local, remote, text, blob, dec, tiny, csv = _main(
         {"file": files / "h3int.parquet"}, {"file": bucket.url("v/h3int.parquet")},
         {"file": files / "h3str.parquet"}, {"file": files / "h3str.parquet", "geom": "h3:blob"},
-        {"file": files / "h3str.parquet", "geom": "h3:dec"}, {"file": files / "h3tiny.parquet"})
+        {"file": files / "h3str.parquet", "geom": "h3:dec"}, {"file": files / "h3tiny.parquet"}, {"file": files / "h3.csv"})
     assert "error" not in local and remote == local
     assert (local["geometry"], local["h3_resolution"], local["count"]) == ("h3:hex", 10, 331)
     assert not any("meta" in g for g in local["geometry_options"])
@@ -319,19 +327,27 @@ def test_h3_cells_draw_as_hexagons_from_int_text_or_blob_columns(files, bucket):
     assert (text["geometry"], blob["geometry"], dec["geometry"], tiny["geometry"]) == (
         "h3:region", "h3:blob", "h3:dec", "h3:hex")
     assert text["first"] == blob["first"] == dec["first"]
+    assert (csv["geometry"], csv["count"], [s["name"] for s in csv["schema"]]) == ("h3:hex", 331, ["hex", "v"])
 
 
 def test_a_geotiff_serves_tiles_values_and_band_stats_locally_and_remotely(files, bucket):  # noqa: F811
     _serve(bucket, files, "r.tif")
-    local, remote, tile, away, turned, value, nodata, outside = _main(
+    local, remote, tile, away, turned, value, nodata, outside, cls, pal, shown, gone = _main(
         {"file": files / "r.tif"}, {"file": bucket.url("v/r.tif")},
         {"file": bucket.url("v/r.tif"), "op": "tile", "tile": "10/541/345"},
         {"file": files / "r.tif", "op": "tile", "tile": "10/545/345"},
         {"file": files / "rot.tif", "op": "tile", "tile": "12/2164/1377"},
         {"file": files / "r.tif", "op": "value", "at": "10.205,50.505"},
         {"file": files / "r.tif", "op": "value", "at": "10.001,50.639"},
-        {"file": files / "r.tif", "op": "value", "at": "11,50"})
+        {"file": files / "r.tif", "op": "value", "at": "11,50"},
+        {"file": files / "cls.tif"}, {"file": files / "pal.tif"},
+        {"file": files / "cls.tif", "op": "tile", "tile": "10/541/345", "style": "classes"},
+        {"file": files / "cls.tif", "op": "tile", "tile": "10/541/345", "style": "classes", "hide": "0,1,2,3"})
     assert local["kind"] == "raster" and remote == local
+    assert "classes" not in local["bands"][0]
+    assert cls["bands"][0]["classes"] == [[0, "#e4572e"], [1, "#2e86ab"], [2, "#f3a712"], [3, "#4c956c"]]
+    assert pal["palette"] and pal["bands"][0]["classes"] == [[0, "#000000"], [1, "#ff0000"], [2, "#00ff00"], [3, "#0000ff"]]
+    assert (_opaque(shown["png"]), _opaque(gone["png"])) == (1, 0)
     assert local["bounds"] == pytest.approx([10, 50, 10.64, 50.64]) and local["bands"][0]["min"] == 1
     assert (_opaque(tile["png"]), _opaque(away["png"]), _opaque(turned["png"])) == (1, 0, 1)
     assert (value, nodata, outside) == ({"values": [852.0]}, {"values": [None]}, {"values": None})

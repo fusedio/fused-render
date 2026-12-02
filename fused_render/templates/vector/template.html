@@ -6,189 +6,216 @@
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
 <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
 <style>
-  /* Appearance (SPEC §30, D134). The dark block below IS this view's
-     historical palette, value for value; the light block is the new one.
-     `data-theme` is written onto <html> by the injected runtime, which acts
-     only because this document opted in via `data-fused-theme` on <html>
-     (see fused_render/static/runtime.js) — dark stays the default for any
-     document that never gets the attribute. */
   :root {
     color-scheme: dark;
-    --fg: #e8eaed;
-    --fg-muted: #9aa0a6;
-    --border: #2a2d33;
-    --bg: #131417;
-    --bg-alt: #1b1d21;
-    --panel-bg: rgba(19,20,23,.92);
-    --status-bg: rgba(19,20,23,.9);
-    --popup-bg: rgba(19,20,23,.97);
-    --tip-bg: rgba(12,13,15,.94);
-    --tip-border: #3a3d44;
-    --btn-bg: #2b5fd9;
-    --btn-hover: #3a6ee8;
-    --ghost-hover-border: #4a4d55;
-    --ok-bg: #1f7a4c;
-    --ok-hover: #269159;
-    --err-fg: #ff7b72;
-    --link: #8ab4ff;
-    --row-line: #1e2025;
-    --cell-line: #23262c;
-    --th-bg: #17181c;
-    --sz-fg: #6b7178;
-    --crumb-sep: #4b5058;
+    --bg: #131417; --panel: #1b1d21; --panel-2: #23262b; --panel-3: #2c2f35;
+    --border: #2e3137; --border-2: #41454d; --text: #e8eaed; --muted: #9aa0a6; --faint: #6b7178;
+    --accent: #a3c400; --accent-ink: #15170f; --accent-soft: #a3c40024; --bad: #ff7b72;
+    --shadow: 0 4px 16px rgba(0,0,0,.45);
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, system-ui, sans-serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   }
   :root[data-theme="light"] {
     color-scheme: light;
-    --fg: #1f2023;
-    --fg-muted: #61656c;
-    --border: #d8dade;
-    --bg: #ffffff;
-    --bg-alt: #f4f5f7;
-    --panel-bg: rgba(255,255,255,.94);
-    --status-bg: rgba(255,255,255,.92);
-    --popup-bg: rgba(255,255,255,.97);
-    --tip-bg: rgba(255,255,255,.96);
-    --tip-border: #c9ccd2;
-    --btn-bg: #2f6fd0;
-    --btn-hover: #2560bb;
-    --ghost-hover-border: #b6bac1;
-    --ok-bg: #1f7a4c;
-    --ok-hover: #17693f;
-    --err-fg: #c62828;
-    --link: #1c5fb8;
-    --row-line: #e9ebef;
-    --cell-line: #e4e7eb;
-    --th-bg: #eceef1;
-    --sz-fg: #7b8088;
-    --crumb-sep: #a8adb5;
+    --bg: #f3f4f6; --panel: #ffffff; --panel-2: #f5f6f8; --panel-3: #eceef1;
+    --border: #e5e7eb; --border-2: #d1d5db; --text: #1f2937; --muted: #6b7280; --faint: #9ca3af;
+    --accent: #5f7300; --accent-ink: #ffffff; --accent-soft: #5f730018; --bad: #c62828;
+    --shadow: 0 4px 16px rgba(0,0,0,.12);
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; overflow: hidden;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    color: var(--fg); background: var(--bg); font-size: 13px; }
+  html, body { margin: 0; height: 100%; overflow: hidden; font: 13px/1.35 var(--font); color: var(--text);
+    background: var(--bg); -webkit-font-smoothing: antialiased; }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  ::-webkit-scrollbar { width: 9px; height: 9px; }
+  ::-webkit-scrollbar-thumb { background: var(--border-2); border-radius: 6px; }
   #map { position: absolute; inset: 0; }
-  .panel { position: absolute; background: var(--panel-bg); border: 1px solid var(--border);
-    border-radius: 10px; padding: 10px 12px; backdrop-filter: blur(6px); z-index: 10; }
-  #topbar { top: 10px; left: 10px; right: 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  #topbar label { color: var(--fg-muted); margin: 0 2px 0 6px; }
-  input[type=text], select { font: inherit; color: var(--fg); background: var(--bg-alt);
-    border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
-  #path { flex: 1; min-width: 200px; }
-  button { font: inherit; color: var(--fg); background: var(--btn-bg); border: 1px solid var(--btn-bg);
-    border-radius: 6px; padding: 4px 10px; cursor: pointer; }
-  button:hover { background: var(--btn-hover); }
-  button.ghost { background: transparent; border-color: var(--border); color: var(--fg-muted); }
-  button.ghost:hover { color: var(--fg); border-color: var(--ghost-hover-border); }
-  button.accent { background: var(--ok-bg); border-color: var(--ok-bg); }
-  button.accent:hover { background: var(--ok-hover); }
-  button:disabled { opacity: .5; cursor: default; }
-  #status { position: absolute; left: 50%; top: 64px; transform: translateX(-50%);
-    background: var(--status-bg); border: 1px solid var(--border); border-radius: 999px;
-    padding: 4px 14px; color: var(--fg-muted); z-index: 20; display: none; max-width: 80%; }
-  #status.err { color: var(--err-fg); display: block; }
-  #status.loading { animation: statusPulse 1.4s ease-in-out infinite; }
-  @keyframes statusPulse { 0%, 100% { opacity: .6; } 50% { opacity: 1; } }
-  #status a { color: var(--link); }
-  /* Slim indeterminate progress bar under the topbar — fires while a vector
-     file (or a GeoParquet conversion) is in flight. 2px so toggling it never
-     shifts layout; the map/basemap underneath stays visible the whole time. */
-  #loadbar { position: absolute; left: 10px; right: 10px; top: 54px; height: 2px;
-    overflow: hidden; z-index: 15; pointer-events: none; }
-  #loadbar::before { content: ""; display: block; height: 100%; width: 35%; border-radius: 2px;
-    background: linear-gradient(90deg, transparent, var(--btn-bg), transparent);
-    transform: translateX(-120%); opacity: 0; }
-  #loadbar.active::before { opacity: 1; animation: loadbar-slide 1.1s ease-in-out infinite; }
-  @keyframes loadbar-slide { from { transform: translateX(-120%); } to { transform: translateX(320%); } }
-  /* Shimmering skeleton bar reused by the explorer row list, and the info/
-     attribute-table side panels while their data hasn't landed yet. */
-  .sk-bar { display: inline-block; vertical-align: middle; border-radius: 3px;
-    background: linear-gradient(90deg, var(--row-line) 25%, var(--border) 50%, var(--row-line) 75%);
-    background-size: 200% 100%; animation: vec-shimmer 1.2s ease-in-out infinite; }
-  @keyframes vec-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-  #metaPanel { right: 10px; top: 58px; width: 360px; max-height: 62vh; overflow: auto; display: none; }
-  #metaPanel h2, #tablePanel h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em;
-    color: var(--fg-muted); margin: 0 0 6px; display: flex; justify-content: space-between; align-items: center; }
-  #metaPanel table, #tablePanel table { border-collapse: collapse; width: 100%; font-size: 12px; }
-  #metaPanel td, #tablePanel td, #tablePanel th { padding: 3px 6px; border-bottom: 1px solid var(--cell-line);
-    vertical-align: top; word-break: break-word; text-align: left; }
-  #metaPanel td:first-child { color: var(--fg-muted); white-space: nowrap; }
-  #tablePanel { left: 10px; bottom: 26px; right: 370px; max-height: 32vh; overflow: auto; display: none; }
-  #tablePanel th { color: var(--fg-muted); position: sticky; top: -10px; background: var(--th-bg); }
-  #mapTip { position: fixed; pointer-events: none; z-index: 40; display: none;
-    background: var(--tip-bg); border: 1px solid var(--tip-border); border-radius: 6px;
-    padding: 6px 9px; font-size: 11px; font-variant-numeric: tabular-nums;
-    max-width: 300px; color: var(--fg); }
-  #mapTip .t { color: var(--link); font-weight: 600; margin-bottom: 2px; }
-  #mapTip td { padding: 1px 5px 1px 0; vertical-align: top; }
-  #mapTip td:first-child { color: var(--fg-muted); white-space: nowrap; }
-  .maplibregl-popup-content { background: var(--popup-bg); color: var(--fg);
-    border: 1px solid var(--border); border-radius: 8px; font-size: 12px; max-height: 40vh;
-    overflow: auto; padding: 10px 12px; font-family: inherit; }
-  .maplibregl-popup-content table { border-collapse: collapse; }
-  .maplibregl-popup-content td { padding: 2px 8px 2px 0; border-bottom: 1px solid var(--cell-line); }
-  .maplibregl-popup-content td:first-child { color: var(--fg-muted); white-space: nowrap; }
-  .maplibregl-popup-close-button { color: var(--link); font-size: 16px; }
-  .maplibregl-popup-anchor-bottom .maplibregl-popup-tip { border-top-color: var(--border); }
-  .maplibregl-popup-anchor-top .maplibregl-popup-tip { border-bottom-color: var(--border); }
-  #explorer { left: 10px; top: 58px; width: 420px; max-height: 65vh; display: none; z-index: 30; }
-  #crumbs { font-size: 12px; margin-bottom: 8px; color: var(--fg-muted); }
-  #crumbs a { color: var(--link); cursor: pointer; }
-  #explorerList { max-height: 48vh; overflow: auto; border: 1px solid var(--cell-line); border-radius: 6px; }
-  .row { display: flex; align-items: center; gap: 8px; padding: 5px 10px; cursor: pointer;
-    font-size: 13px; border-bottom: 1px solid var(--row-line); }
-  .row:hover { background: var(--cell-line); }
-  .row .ic { width: 18px; text-align: center; }
+  #map canvas { outline: none; }
+  .card { position: absolute; z-index: 10; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 12px; box-shadow: var(--shadow); }
+  #topbar { top: 10px; left: 10px; right: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px; }
+  #path { flex: 1 1 260px; min-width: 160px; height: 30px; padding: 0 10px; border: 1px solid var(--border);
+    border-radius: 8px; background: var(--panel-2); font: 12px var(--mono); outline: none; }
+  #path:focus, .ctl:focus-within { border-color: var(--accent); }
+  .btn { height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel);
+    color: var(--muted); font-weight: 560; white-space: nowrap; }
+  .btn:hover { color: var(--text); border-color: var(--border-2); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .btn.primary:hover { filter: brightness(1.08); color: var(--accent-ink); }
+  .btn.soft { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .icon { width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; flex: none;
+    border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--muted); padding: 0; }
+  .icon:hover { color: var(--text); border-color: var(--border-2); }
+  .icon.on { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+  .icon svg, .btn svg { display: block; }
+  .ctl { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 6px 0 9px; border: 1px solid var(--border);
+    border-radius: 8px; background: var(--panel-2); max-width: 100%; }
+  .ctl > label { font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .ctl b { font: 500 10.5px var(--mono); color: var(--text); min-width: 30px; text-align: right; }
+  .ctl[hidden], [hidden] { display: none !important; }
+  select { display: none; }
+  .dd { display: inline-flex; align-items: center; gap: 6px; height: 26px; max-width: 180px; padding: 0 20px 0 2px; border: 0;
+    background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") right 2px center no-repeat;
+    font-weight: 560; }
+  .dd span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rp { width: 26px; height: 8px; border-radius: 3px; flex: none; }
+  #ddMenu { position: fixed; z-index: 50; display: none; min-width: 150px; max-width: 280px; max-height: 50vh; overflow: auto; padding: 4px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); }
+  #ddMenu button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border: 0; border-radius: 6px;
+    background: none; text-align: left; font-size: 12px; white-space: nowrap; }
+  #ddMenu button:hover { background: var(--panel-2); }
+  #ddMenu button.on { color: var(--accent); font-weight: 620; background: var(--accent-soft); }
+  #limit { width: 84px; height: 26px; border: 0; background: transparent; outline: none; font: 500 11.5px var(--mono); text-align: right; }
+  input[type=range] { -webkit-appearance: none; width: 80px; height: 4px; background: var(--panel-3); border-radius: 3px; outline: none; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%;
+    background: var(--accent); border: 2px solid var(--panel); box-shadow: 0 1px 3px rgba(0,0,0,.3); cursor: pointer; }
+  input[type=color] { -webkit-appearance: none; width: 20px; height: 20px; border: 0; padding: 0; background: none; cursor: pointer; flex: none; }
+  input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+  input[type=color]::-webkit-color-swatch { border: 1px solid var(--border-2); border-radius: 5px; }
+  #loadbar { position: absolute; left: 14px; right: 14px; bottom: -1px; height: 2px; overflow: hidden; pointer-events: none; }
+  #loadbar::before { content: ""; display: block; height: 100%; width: 35%; border-radius: 2px; opacity: 0;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent); transform: translateX(-120%); }
+  #loadbar.active::before { opacity: 1; animation: slide 1.1s ease-in-out infinite; }
+  @keyframes slide { to { transform: translateX(320%); } }
+  #status { position: absolute; left: 50%; top: var(--top, 60px); transform: translateX(-50%); z-index: 20; display: none;
+    max-width: min(80%, 640px); padding: 5px 14px; border-radius: 999px; background: var(--panel); border: 1px solid var(--border);
+    box-shadow: var(--shadow); color: var(--muted); font-size: 12px; }
+  #status.err { color: var(--bad); }
+  #status.loading { animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .65; } }
+  #status a { color: var(--accent); cursor: pointer; margin-left: 4px; }
+  .sk-bar { display: inline-block; vertical-align: middle; border-radius: 3px; background-size: 200% 100%;
+    background-image: linear-gradient(90deg, var(--panel-2) 25%, var(--border) 50%, var(--panel-2) 75%); animation: shimmer 1.2s infinite; }
+  @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  .panel-h { display: flex; align-items: center; justify-content: space-between; padding: 9px 12px; border-bottom: 1px solid var(--border);
+    font-size: 10.5px; font-weight: 640; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .panel-h .icon { width: 22px; height: 22px; border: 0; background: transparent; }
+  .panel-b { padding: 4px 0 8px; overflow: auto; }
+  #metaPanel { right: 10px; top: var(--top, 60px); width: 340px; max-height: calc(100% - var(--top, 60px) - 190px); display: none; flex-direction: column; }
+  #metaPanel h3 { margin: 10px 12px 2px; font-size: 10.5px; font-weight: 640; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  #tablePanel { left: 10px; right: 260px; bottom: 54px; max-height: 34vh; display: none; flex-direction: column; }
+  #tablePanel table { border-collapse: collapse; font: 11.5px var(--mono); }
+  #tablePanel th, #tablePanel td { padding: 4px 10px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap;
+    max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+  #tablePanel th { position: sticky; top: 0; background: var(--panel-2); color: var(--muted); font: 600 11px var(--font); }
+  #explorer { left: 10px; top: var(--top, 60px); width: 420px; max-height: 65vh; display: none; z-index: 30; flex-direction: column; }
+  #crumbs { padding: 9px 12px 7px; font-size: 12px; color: var(--muted); }
+  #crumbs a { color: var(--text); cursor: pointer; }
+  #crumbs a:hover { color: var(--accent); }
+  #explorerList { flex: 1; overflow: auto; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+  .row { display: flex; align-items: center; gap: 9px; padding: 6px 12px; cursor: pointer; }
+  .row:hover { background: var(--panel-2); }
+  .row .ic { color: var(--faint); display: flex; }
   .row .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .row .sz { color: var(--sz-fg); font-size: 11px; }
-  input[type=range] { vertical-align: middle; width: 90px; }
-  input[type=number] { font: inherit; color: var(--fg); background: var(--bg-alt); width: 92px;
-    border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; }
-  #legend { right: 10px; bottom: 30px; padding: 6px 10px; font-size: 11px; color: var(--fg-muted); display: none; }
-  #legend .bar { display: inline-block; width: 140px; height: 9px; border-radius: 3px; margin: 0 6px; vertical-align: middle; }
+  .row .sz { color: var(--faint); font: 11px var(--mono); }
+  .chk { display: flex; align-items: center; gap: 7px; padding: 8px 12px; font-size: 12px; color: var(--muted); }
+  .chk input { margin: 0; accent-color: var(--accent); }
+  .kv { border-collapse: collapse; width: 100%; font: 11.5px var(--mono); }
+  .kv td { padding: 3px 12px; vertical-align: top; word-break: break-word; }
+  .kv td:first-child { color: var(--muted); font-family: var(--font); white-space: nowrap; padding-right: 4px; width: 1%; }
+  .kv tr.hi td { background: var(--accent-soft); }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px;
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,.15); }
+  .more { padding: 4px 12px 0; color: var(--faint); font-size: 11px; }
+  .pop-h { padding: 9px 34px 8px 12px; border-bottom: 1px solid var(--border); }
+  .pop-h b { display: block; font-weight: 640; }
+  .pop-h small { display: block; margin-top: 1px; color: var(--muted); font: 10.5px var(--mono); }
+  .pop-b { padding: 5px 0 7px; }
+  .maplibregl-popup-content { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 10px;
+    box-shadow: var(--shadow); padding: 0; font: 12px var(--font); max-height: calc(50vh - var(--top, 60px) / 2 - 24px); overflow: auto; min-width: 200px; }
+  .maplibregl-popup-close-button { top: 7px; right: 7px; width: 22px; height: 22px; border-radius: 6px; color: var(--muted);
+    font-size: 17px; line-height: 20px; }
+  .maplibregl-popup-close-button:hover { background: var(--panel-2); color: var(--text); }
+  .maplibregl-popup-anchor-bottom .maplibregl-popup-tip, .maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip,
+  .maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip { border-top-color: var(--panel); }
+  .maplibregl-popup-anchor-top .maplibregl-popup-tip, .maplibregl-popup-anchor-top-left .maplibregl-popup-tip,
+  .maplibregl-popup-anchor-top-right .maplibregl-popup-tip { border-bottom-color: var(--panel); }
+  .maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: var(--panel); }
+  .maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: var(--panel); }
+  #mapTip { position: fixed; z-index: 40; display: none; pointer-events: none; max-width: 300px; min-width: 160px; overflow: hidden;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); }
+  #mapTip .pop-h { padding-right: 12px; }
+  #mapTip .kv, #mapTip .kv td:first-child { width: auto; }
+  .seg { display: flex; gap: 2px; padding: 2px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    box-shadow: var(--shadow); }
+  .seg button { border: 0; background: transparent; color: var(--muted); padding: 5px 10px; font-size: 11.5px; border-radius: 8px; }
+  .seg button.on { background: var(--panel-3); color: var(--text); font-weight: 560; }
+  #legend { position: relative; color: var(--text); font-size: 12px; display: none; }
+  .lg-btn { width: 32px; height: 32px; padding: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer;
+    background: var(--panel); border: 1px solid var(--border); box-shadow: var(--shadow); color: var(--muted); }
+  .lg-btn:hover, #legend.open .lg-btn { color: var(--accent); }
+  .lg-pop { position: absolute; right: 0; bottom: 40px; width: 230px; display: none; overflow: hidden; background: var(--panel);
+    border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); }
+  #legend.open .lg-pop { display: block; }
+  .lg-h { padding: 8px 10px; }
+  .lg-h b { display: block; font-weight: 620; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lg-h small { display: block; color: var(--muted); font-size: 11px; }
+  .lg-b { border-top: 1px solid var(--border); padding: 7px 10px 8px; }
+  .lg-t { font-size: 10.5px; font-weight: 640; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 6px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lg-bar { height: 10px; border-radius: 5px; }
+  .lg-ends { display: flex; justify-content: space-between; margin-top: 3px; font: 10.5px var(--mono); color: var(--muted); }
+  .lg-cats { max-height: 210px; overflow: auto; margin: 0 -4px; }
+  .cat { display: flex; align-items: center; width: 100%; gap: 7px; padding: 3px 4px; border: 0; border-radius: 6px; background: none;
+    text-align: left; font-size: 11.5px; }
+  .cat:hover { background: var(--panel-2); }
+  .cat .sw { margin: 0; flex: none; }
+  .cat span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cat em { font: normal 10.5px var(--mono); color: var(--faint); }
+  .cat.off { opacity: .4; }
+  .cat.off span { text-decoration: line-through; }
+  div.cat { cursor: default; }
+  div.cat:hover { background: none; }
+  .lg-hint { margin-top: 5px; font-size: 10.5px; color: var(--faint); }
+  #coords { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 5; pointer-events: none;
+    padding: 2px 10px; border-radius: 999px; background: var(--panel); border: 1px solid var(--border); color: var(--muted);
+    font: 11px var(--mono); white-space: nowrap; display: none; }
+  .maplibregl-ctrl-attrib { font-size: 10px; }
+  .maplibregl-ctrl-group { background: var(--panel); border: 1px solid var(--border); box-shadow: var(--shadow) !important; border-radius: 8px; }
+  .maplibregl-ctrl-group button + button { border-top-color: var(--border); }
+  :root:not([data-theme="light"]) .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1); }
+  .maplibregl-ctrl-scale { background: var(--panel); color: var(--muted); border-color: var(--border-2); }
 </style>
 </head>
 <body>
   <div id="map"></div>
 
-  <div class="panel" id="topbar">
-    <button id="browse" class="ghost">📁</button>
-    <input type="text" id="path" placeholder="path or URL: .shp · .geojson · .gpkg · .parquet · .tif · https:// · s3://…" />
-    <button id="load">Load</button>
-    <span id="geomBox" hidden><label for="geom">geometry</label><select id="geom"></select></span>
-    <span><label for="colorBy">color by</label><select id="colorBy"><option value="">— single color —</option></select></span>
-    <span id="cmapBox" hidden><select id="cmap"></select></span>
-    <span><label for="opacity">opacity</label><input type="range" id="opacity" min="0" max="100" value="70" /></span>
-    <span id="limitBox"><label for="limit">limit</label><input type="number" id="limit" min="1" step="100000" title="Most features drawn; raise it to load more" /></span>
-    <span><label for="basemap">basemap</label><select id="basemap">
-      <option value="light">light</option><option value="dark">dark</option>
-      <option value="satellite">satellite</option><option value="none">none</option></select></span>
-    <button id="tableBtn" class="ghost">table</button>
-    <button id="metaBtn" class="ghost">info</button>
-    <button id="fitBtn" class="ghost">⤢ fit</button>
-    <button id="convertBtn" class="accent" title="Write a GeoParquet copy next to the source file (full file, all features)">⇢ GeoParquet</button>
+  <div class="card" id="topbar">
+    <button id="browse" class="icon" title="Browse files"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
+    <input type="text" id="path" spellcheck="false" placeholder="Path or URL: .shp .geojson .gpkg .parquet .csv .tif https:// s3://" />
+    <button id="load" class="btn primary">Load</button>
+    <span class="ctl" id="geomBox" hidden><label for="geom">Geometry</label><select id="geom"></select></span>
+    <span class="ctl" id="colorBox"><label for="colorBy">Color</label><select id="colorBy"></select>
+      <input type="color" id="color" title="Fill color" /><select id="cmap" title="Color ramp"></select></span>
+    <span class="ctl"><label for="opacity">Opacity</label><input type="range" id="opacity" min="0" max="100" value="65" /><b id="opacityVal"></b></span>
+    <span class="ctl" id="limitBox" title="Most features drawn. Raise it to load more."><label for="limit">Limit</label><input type="text" id="limit" inputmode="numeric" /></span>
+    <button id="tableBtn" class="icon" title="Attribute table"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg></button>
+    <button id="metaBtn" class="icon" title="Layer info"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></button>
+    <button id="fitBtn" class="icon" title="Zoom to data"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+    <button id="convertBtn" class="btn soft" title="Write a GeoParquet copy next to the source file (full file, all features)">Save as GeoParquet</button>
+    <div id="loadbar"></div>
   </div>
-
-  <div id="loadbar"></div>
   <div id="status"></div>
 
-  <div class="panel" id="explorer">
+  <div class="card" id="explorer">
     <div id="crumbs"></div>
     <div id="explorerList"></div>
-    <label style="display:block;margin-top:8px;color:var(--fg-muted);font-size:12px">
-      <input type="checkbox" id="showAll" /> show all files</label>
+    <label class="chk"><input type="checkbox" id="showAll" /> Show all files</label>
   </div>
-
-  <div class="panel" id="metaPanel"><h2>Layer info <a id="metaClose" style="cursor:pointer;color:var(--link)">×</a></h2><div id="metaBody"></div></div>
-  <div class="panel" id="tablePanel"><h2>Attributes (first rows) <a id="tableClose" style="cursor:pointer;color:var(--link)">×</a></h2><div id="tableBody"></div></div>
+  <div class="card" id="metaPanel"><div class="panel-h">Layer info <button class="icon" id="metaClose" title="Close">×</button></div>
+    <div class="panel-b" id="metaBody"></div></div>
+  <div class="card" id="tablePanel"><div class="panel-h">Attributes · first rows <button class="icon" id="tableClose" title="Close">×</button></div>
+    <div class="panel-b" id="tableBody"></div></div>
   <div id="mapTip"></div>
-  <div class="panel" id="legend"></div>
+  <div id="coords"></div>
 
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const els = ['path','load','geomBox','geom','colorBy','cmapBox','cmap','opacity','limitBox','limit','basemap',
+const els = ['topbar','path','load','geomBox','geom','colorBox','colorBy','color','cmap','opacity','opacityVal','limitBox','limit',
   'tableBtn','metaBtn','metaPanel','metaBody','metaClose','tablePanel','tableBody','tableClose','fitBtn','convertBtn',
-  'status','mapTip','legend','browse','explorer','crumbs','explorerList','showAll','loadbar']
+  'status','mapTip','coords','browse','explorer','crumbs','explorerList','showAll','loadbar']
   .reduce((o, k) => (o[k] = $(k), o), {});
 
 const LIMIT = 1000000;
@@ -197,7 +224,8 @@ const P = {
   file: () => fused.params.get('file') || fused.params.get('_file') || '',
   colorBy: () => fused.params.get('colorby') || '',
   geom: () => fused.params.get('geom') || '',
-  cmap: () => fused.params.get('cmap') || 'viridis',
+  cmap: () => fused.params.get('cmap') || '',
+  color: () => liveColor || (/^#[0-9a-f]{6}$/i.test(fused.params.get('color')) ? fused.params.get('color') : fileColor()),
   basemap: () => Object.hasOwn(BASEMAPS, fused.params.get('basemap')) ? fused.params.get('basemap') : 'light',
   limit: () => Math.max(1, parseInt(fused.params.get('limit'), 10) || LIMIT),
   dir:  () => fused.params.get('dir') || (P.file() && !isUrl(P.file()) ? P.file().replace(/\/[^/]*$/, '') : '~'),
@@ -207,6 +235,9 @@ const esc = v => String(v).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const human = n => n > 1e9 ? (n/1e9).toFixed(2)+' GB' : n > 1e6 ? (n/1e6).toFixed(1)+' MB' : Math.round(n/1e3)+' KB';
 const fmt = n => Number(n).toLocaleString();
 const num = v => Math.abs(v) >= 1000 ? fmt(Math.round(v)) : +Number(v).toPrecision(4);
+const show = v => v == null ? '—' : typeof v === 'number' ? String(Number.isInteger(v) ? v : +v.toPrecision(6))
+  : String(v).length > 120 ? String(v).slice(0, 120) + '…' : String(v);
+const svg = d => `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 function status(msg, err, loading){
   els.status.textContent = msg || '';
   els.status.style.display = msg ? 'block' : 'none';
@@ -227,21 +258,14 @@ const call = params => fused.daemon.run(params)
   .then(r => r || {error: 'read failed'}, failed);
 const read = params => call({file: source, geom: loadedGeom, ...params});
 const signed = file => /^s3:\/\//i.test(file) ? fused.s3.sign(file).then(s => s.url, () => file) : Promise.resolve(file);
-function skeletonRows(n){
-  return Array.from({length: n}, (_, i) => {
-    const w = 45 + (i * 17) % 40;
-    return `<div class="row" style="cursor:default">
-      <span class="ic"><span class="sk-bar" style="width:14px;height:14px;border-radius:4px"></span></span>
-      <span class="nm"><span class="sk-bar" style="height:11px;width:${w}%"></span></span>
-      <span class="sz"><span class="sk-bar" style="height:9px;width:26px"></span></span>
-    </div>`;
-  }).join('');
-}
+new ResizeObserver(() => document.documentElement.style.setProperty('--top',
+  els.topbar.offsetTop + els.topbar.offsetHeight + 8 + 'px')).observe(els.topbar);
 
-const CAT_COLORS = ['#5c9dff','#ff6b6b','#51cf66','#ffd43b','#cc5de8','#20c997','#ff922b','#94d82d',
-                    '#f06595','#4dabf7','#e8590c','#40c057'];
 const GEOM_LABEL = {geo: 'GeoParquet', wkb: 'WKB', wkt: 'WKT', h3: 'H3 cells', xy: 'points'};
 const geomLabel = g => `${GEOM_LABEL[g.split(':')[0]]} · ${g.slice(g.indexOf(':') + 1).replace(',', ', ')}`;
+const FORMATS = {geojson: 'GeoJSON', json: 'GeoJSON', gpkg: 'GeoPackage', shp: 'Shapefile', fgb: 'FlatGeobuf', kml: 'KML',
+  kmz: 'KMZ', gpx: 'GPX', csv: 'CSV', tsv: 'TSV', zip: 'Zip', parquet: 'Parquet', geoparquet: 'GeoParquet', gml: 'GML'};
+const NULL_C = '#9ca3af', OTHER_C = '#b6bac1', NONE = '\ue000none';
 
 // ---------------- map ----------------
 const ESRI = name => `https://server.arcgisonline.com/ArcGIS/rest/services/${name}/MapServer/tile/{z}/{y}/{x}`;
@@ -254,8 +278,24 @@ const BASEMAPS = {
 };
 const map = new maplibregl.Map({ container: 'map', style: {version: 8, sources: {}, layers: []}, center: [0, 20],
   zoom: 1.2, attributionControl: {compact: true}, fadeDuration: 80 });
-map.addControl(new maplibregl.NavigationControl({showCompass: false}), 'bottom-left');
+const control = (el, where) => map.addControl({onAdd: () => el, onRemove: () => el.remove()}, where);
+const seg = Object.assign(document.createElement('div'), {className: 'maplibregl-ctrl seg',
+  innerHTML: Object.keys(BASEMAPS).map(b => `<button data-b="${b}">${b[0].toUpperCase() + b.slice(1)}</button>`).join('')});
+seg.onclick = e => { const b = e.target.closest('button'); if (b) fused.params.set('basemap', b.dataset.b, { default: 'light' }); };
+const legend = Object.assign(document.createElement('div'), {className: 'maplibregl-ctrl', id: 'legend', innerHTML:
+  `<div class="lg-pop"></div><button class="lg-btn" title="Legend">${svg('<path d="m12 3-9 5 9 5 9-5z"/><path d="m3 13 9 5 9-5"/>')}</button>`});
+const lgPop = legend.firstChild;
+legend.onclick = e => {
+  if (e.target.closest('.lg-btn')) return legend.classList.toggle('open');
+  const c = e.target.closest('button.cat');
+  if (!c) return;
+  hidden.has(c.dataset.v) ? hidden.delete(c.dataset.v) : hidden.add(c.dataset.v);
+  restyle();
+};
+control(seg, 'bottom-left');
+map.addControl(new maplibregl.NavigationControl({showCompass: false}), 'bottom-right');
 map.addControl(new maplibregl.ScaleControl({unit: 'metric'}), 'bottom-right');
+control(legend, 'bottom-right');
 let styled = false, basemapShown = null;
 const styleReady = new Promise(r => map.once('style.load', () => { styled = true; applyBasemap(); r(); }));
 const dataLayers = () => map.getLayersOrder().filter(id => !id.startsWith('bm-'));
@@ -273,8 +313,8 @@ function applyBasemap(){
 }
 
 let data = null, source = '', loadedGeom = '', chunks = [], colors = null, hover = null, loaded = 0,
-    streaming = false, stopped = '', moved = false;
-const attrs = new Map();
+    streaming = false, stopped = '', moved = false, liveColor = '', shownKey = '', opacitySet = false;
+const attrs = new Map(), hidden = new Set();
 const isKind = list => ['match', ['geometry-type'], list, true, false];
 const POLY = isKind(['Polygon', 'MultiPolygon']), DOTS = isKind(['Point', 'MultiPoint']);
 const LAYERS = {fill: [POLY, /Polygon/], line: [['!', DOTS], /Line|Polygon/], circle: [DOTS, /Point/]};
@@ -303,60 +343,118 @@ function features(p){
 }
 
 // ---------------- styling ----------------
-const stops = () => (data.cmaps[P.cmap()] || data.cmaps.viridis).split(' ').map(c => '#' + c);
-const ramp = ([lo, hi]) => stops().flatMap((c, i, all) => [lo + (hi - lo) * i / (all.length - 1), c]);
+const catColor = i => '#' + data.cats[((i % data.cats.length) + data.cats.length) % data.cats.length];
+function fileColor(){
+  let h = 0;
+  for (const ch of (loadedFile || P.file()).split('/').pop()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return data ? catColor(h) : '#2e86ab';
+}
+function shade(hex, k){
+  if (k === 1) return hex;
+  const n = parseInt(hex.slice(1), 16);
+  return '#' + [16, 8, 0].map(s => Math.round(((n >> s) & 255) * k).toString(16).padStart(2, '0')).join('');
+}
+const stops = () => (data.cmaps[style()] || data.cmaps.viridis).split(' ').map(c => '#' + c);
+const ramp = ([lo, hi], k = 1) => stops().flatMap((c, i, all) => [lo + (hi - lo) * i / (all.length - 1), shade(c, k)]);
 function summarize(values){
-  const present = values.filter(v => v !== null && v !== undefined);
-  if (present.length && present.every(v => typeof v === 'number')){
+  const present = values.filter(v => v !== null && v !== undefined), counts = new Map();
+  for (const v of present) counts.set(String(v), (counts.get(String(v)) || 0) + 1);
+  const numeric = present.length > 0 && present.every(v => typeof v === 'number');
+  if (numeric && !(counts.size <= 12 && present.every(Number.isInteger))){
     const s = Float64Array.from(present).sort(), q = p => s[Math.min(s.length - 1, Math.floor(p * s.length))];
     const range = q(.02) < q(.98) ? [q(.02), q(.98)] : s[0] < s[s.length - 1] ? [s[0], s[s.length - 1]] : null;
     if (range) return {range};
   }
-  const counts = new Map();
-  for (const v of present) counts.set(String(v), (counts.get(String(v)) || 0) + 1);
-  return {cats: [...counts].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([v]) => v)};
+  const cats = [...counts].sort(numeric ? (a, b) => a[0] - b[0] : (a, b) => b[1] - a[1]);
+  return {cats: cats.slice(0, 11), other: cats.slice(11).reduce((n, c) => n + c[1], 0), none: values.length - present.length};
 }
-function colorExpr(){
-  if (!colors) return '#5c9dff';
-  const get = ['get', colors.col], known = expr => ['case', ['==', get, null], '#6b7178', expr];
-  if (colors.range) return known(['interpolate', ['linear'], ['to-number', get, colors.range[0]], ...ramp(colors.range)]);
-  return colors.cats.length ? known(['match', ['to-string', get], ...colors.cats.flatMap((v, i) => [v, CAT_COLORS[i]]),
-                                     '#6b7178']) : '#6b7178';
+function colorExpr(k){
+  if (!colors) return shade(P.color(), k);
+  const get = ['get', colors.col], known = expr => ['case', ['==', get, null], NULL_C, expr];
+  if (colors.range) return known(['interpolate', ['linear'], ['to-number', get, colors.range[0]], ...ramp(colors.range, k)]);
+  return colors.cats.length ? known(['match', ['to-string', get],
+    ...colors.cats.flatMap(([v], i) => [v, shade(catColor(i), k)]), shade(OTHER_C, k)]) : NULL_C;
+}
+function colorOf(v){
+  if (!colors) return P.color();
+  if (v == null) return NULL_C;
+  if (colors.range){
+    const s = stops(), [lo, hi] = colors.range;
+    return s[Math.round(Math.max(0, Math.min(1, (v - lo) / (hi - lo || 1))) * (s.length - 1))];
+  }
+  const i = colors.cats.findIndex(([c]) => c === String(v));
+  return i < 0 ? OTHER_C : catColor(i);
 }
 function paints(){
-  const op = +els.opacity.value / 100, color = colorExpr();
-  const hot = ['boolean', ['feature-state', 'hover'], false];
+  const op = +els.opacity.value / 100, hot = ['boolean', ['feature-state', 'hover'], false];
+  const color = colorExpr(1), edge = colorExpr(.72), get = colors && ['get', colors.col];
+  const alpha = k => !colors ? k : ['case', ['==', get, null], hidden.has(NONE) ? 0 : k * .35,
+                                     ['in', ['to-string', get], ['literal', [...hidden]]], 0, k];
   return {
-    fill: {'fill-color': color, 'fill-opacity': ['case', hot, Math.min(1, op + .25), op]},
-    line: {'line-color': ['case', POLY, '#dfe3e8', color], 'line-opacity': ['case', POLY, 0.35, Math.min(1, op + .2)],
-           'line-width': ['case', POLY, 0.6, ['case', hot, 4, 2]]},
-    circle: {'circle-color': color, 'circle-opacity': op, 'circle-radius': ['case', hot, 7, 4.5],
-             'circle-stroke-color': '#fff', 'circle-stroke-width': ['case', hot, 1.5, 0]},
+    fill: {'fill-color': color, 'fill-opacity': ['case', hot, alpha(Math.min(1, op + .15)), alpha(op)]},
+    line: {'line-color': ['case', POLY, edge, color], 'line-opacity': alpha(Math.min(1, op + .3)),
+           'line-width': ['case', POLY, ['case', hot, 2.5, 1], ['case', hot, 4, 2]]},
+    circle: {'circle-color': color, 'circle-opacity': alpha(Math.max(op, .5)), 'circle-radius': ['case', hot, 7, 4.5],
+             'circle-stroke-color': ['case', hot, '#ffffff', edge], 'circle-stroke-width': ['case', hot, 2, 1],
+             'circle-stroke-opacity': alpha(1)},
     raster: {'raster-opacity': op},
   };
 }
 function restyle(){
+  const key = [loadedFile, raster() ? band() : P.colorBy(), style()].join('|');
+  if (key !== shownKey){ hidden.clear(); shownKey = key; }
+  els.opacityVal.textContent = els.opacity.value + '%';
   const p = paints();
   for (const id of dataLayers())
     for (const [prop, value] of Object.entries(p[map.getLayer(id).type])) map.setPaintProperty(id, prop, value);
   const ras = map.getSource('ras');
-  if (ras && ras.tiles[0] !== rasterUrl()) ras.setTiles([rasterUrl()]);
+  if (ras && ras.tiles && ras.tiles[0] !== rasterUrl()) ras.setTiles([rasterUrl()]);
   renderLegend();
 }
-function renderLegend(){
-  const b = raster() && band() !== 'rgb' && !data.palette && data.bands[+band() - 1];
-  const [name, range] = b ? [b.name, b.lo != null && [b.lo, b.hi]] : colors ? [colors.col, colors.range] : [];
-  els.legend.style.display = range ? 'block' : 'none';
-  els.cmapBox.hidden = !range;
-  if (range) els.legend.innerHTML = `${esc(name)}: ${num(range[0])}` +
-    `<span class="bar" style="background:linear-gradient(90deg,${stops().join(',')})"></span>${num(range[1])}`;
+
+// ---------------- legend ----------------
+const NOUNS = [[/Point/, 'point'], [/Line/, 'line'], [/Polygon/, 'polygon']];
+function layerSummary(){
+  if (raster()) return `${fmt(data.width)} × ${fmt(data.height)} px · ${[...new Set(data.bands.map(b => b.dtype))].join(', ')}`;
+  const kinds = new Set(data.geometry_types.map(t => (NOUNS.find(([re]) => re.test(t)) || [, 'feature'])[1]));
+  const ext = loadedFile.split('?')[0].split('.').pop().toLowerCase();
+  return `${fmt(data.count)} ${kinds.size === 1 ? [...kinds][0] : 'feature'}${data.count === 1 ? '' : 's'} · ${
+    data.geometry ? GEOM_LABEL[data.geometry.split(':')[0]] : FORMATS[ext] || ext.toUpperCase()}`;
 }
+const catRow = (v, label, color, count, toggle = true) => `<${toggle ? 'button' : 'div'} class="cat${hidden.has(v) ? ' off' : ''}"
+  data-v="${esc(v)}" title="${toggle ? 'Click to hide or show' : ''}"><i class="sw" style="background:${color}"></i><span>${esc(label)}</span>${
+  count == null ? '' : `<em>${fmt(count)}</em>`}</${toggle ? 'button' : 'div'}>`;
+const rampBody = (title, lo, hi) => `<div class="lg-t">${esc(title)}</div><div class="lg-bar" style="background:linear-gradient(90deg,${
+  stops().join(',')})"></div><div class="lg-ends"><span>${num(lo)}</span><span>${num(hi)}</span></div>`;
+function rasterClasses(){
+  const b = raster() && band() !== 'rgb' && data.bands[+band() - 1], s = style();
+  if (!b || !b.classes || (s !== 'palette' && s !== 'classes')) return null;
+  return b.classes.map(([v, c]) => [String(v), s === 'palette' ? c : catColor(v)]);
+}
+function renderLegend(){
+  legend.style.display = data ? 'block' : 'none';
+  if (!data) return;
+  const name = loadedFile.split('?')[0].split('/').pop(), b = raster() && band() !== 'rgb' && data.bands[+band() - 1];
+  const cls = rasterClasses(), cats = colors && colors.cats;
+  let body = raster() || colors ? '' : `<div class="lg-cats">${catRow('', 'all features', P.color(), null, false)}</div>`;
+  if (cls) body = `<div class="lg-t">${esc(b.name)}</div><div class="lg-cats">${
+    cls.map(([v, c]) => catRow(v, v, c)).join('')}</div><div class="lg-hint">Click a class to hide it</div>`;
+  else if (b && b.lo != null) body = rampBody(b.name, b.lo, b.hi);
+  else if (colors && colors.range) body = rampBody(colors.col, ...colors.range);
+  else if (cats) body = `<div class="lg-t">${esc(colors.col)}</div><div class="lg-cats">${
+    cats.map(([v, n], i) => catRow(v, v, catColor(i), n)).join('')}${
+    colors.other ? catRow('', 'other', OTHER_C, colors.other, false) : ''}${
+    colors.none ? catRow(NONE, 'no value', NULL_C, colors.none) : ''}</div>`;
+  lgPop.innerHTML = `<div class="lg-h"><b title="${esc(name)}">${esc(name)}</b><small>${esc(layerSummary())}</small></div>${
+    body ? `<div class="lg-b">${body}</div>` : ''}`;
+}
+
 function clearLayers(){
   for (const {src, layers} of chunks){ layers.forEach(id => map.removeLayer(id)); map.removeSource(src); }
   if (map.getLayer('ras')){ map.removeLayer('ras'); map.removeSource('ras'); }
   chunks = []; hover = null; loaded = 0; colors = null; valueSeq++;
   els.mapTip.style.display = 'none';
-  attrs.clear();
+  attrs.clear(); hidden.clear();
   if (popup){ popup.remove(); popup = null; }
 }
 function addChunk(r){
@@ -374,10 +472,18 @@ function addChunk(r){
   chunks.push({src, fc, layers: types.map(t => `${src}-${t}`)});
 }
 
-const bandOptions = () => [...(data.bands.length >= 3 ? [['rgb', 'rgb (bands 1, 2, 3)']] : []),
+const bandOptions = () => [...(data.bands.length >= 3 ? [['rgb', 'RGB (bands 1, 2, 3)']] : []),
   ...data.bands.map((b, i) => [String(i + 1), `${i + 1}: ${b.name}`])];
 const band = () => (bandOptions().find(([v]) => v === P.colorBy()) || bandOptions()[0])[0];
-const rasterUrl = () => `vtile://{z}/{x}/{y}?b=${band()}&c=${P.cmap()}`;
+function cmapOptions(){
+  const ramps = Object.keys(data.cmaps).map(c => [c, c]);
+  if (!raster()) return ramps;
+  const b = band() !== 'rgb' && data.bands[+band() - 1];
+  return b ? [...(data.palette && band() === '1' ? [['palette', 'file colors']] : []),
+              ...(b.classes ? [['classes', 'categories']] : []), ...ramps] : [];
+}
+const style = () => !data ? 'viridis' : (cmapOptions().find(([v]) => v === P.cmap()) || cmapOptions()[0] || ['viridis'])[0];
+const rasterUrl = () => `vtile://{z}/{x}/{y}?b=${band()}&c=${style()}&h=${[...hidden].join(',')}`;
 let tileSlots = 4;
 const tileQueue = [];
 maplibregl.addProtocol('vtile', async (params, abort) => {
@@ -385,7 +491,7 @@ maplibregl.addProtocol('vtile', async (params, abort) => {
   try {
     if (abort.signal.aborted) throw new DOMException('tile no longer needed', 'AbortError');
     const [tile, query] = params.url.slice('vtile://'.length).split('?'), q = new URLSearchParams(query);
-    const r = await read({op: 'tile', tile, column: q.get('b'), style: q.get('c')});
+    const r = await read({op: 'tile', tile, column: q.get('b'), style: q.get('c'), hide: q.get('h')});
     if (r.error) throw new Error(r.error);
     return {data: decode(r.png, Uint8Array).buffer};
   } finally {
@@ -400,17 +506,21 @@ function addRaster(){
 }
 const inRaster = ({lng, lat}) => lng >= data.bounds[0] && lng <= data.bounds[2] && lat >= data.bounds[1] && lat <= data.bounds[3];
 const valueAt = ({lng, lat}) => read({op: 'value', at: `${lng},${lat}`});
-const bandRows = values => values.map((v, i) => [data.bands[i].name, v ?? 'nodata']);
+function bandRows(values){
+  const cls = rasterClasses(), at = +band() - 1;
+  return values.map((v, i) => [data.bands[i].name, v ?? 'nodata',
+    cls && i === at && v != null ? (cls.find(([c]) => c === String(v)) || [])[1] : null, values.length > 1 && i === at]);
+}
 let valueTimer = null, valueSeq = 0;
 function rasterTip(e){
   clearTimeout(valueTimer);
   const seq = ++valueSeq;
-  if (!inRaster(e.lngLat)){ els.mapTip.style.display = 'none'; return; }
+  if (popup || !inRaster(e.lngLat)){ els.mapTip.style.display = 'none'; return; }
   valueTimer = setTimeout(() => valueAt(e.lngLat).then(r => {
     if (seq !== valueSeq) return;
     els.mapTip.style.display = r.values ? 'block' : 'none';
     if (!r.values) return;
-    els.mapTip.innerHTML = table(bandRows(r.values), 6);
+    els.mapTip.innerHTML = `<div class="pop-b">${kv(bandRows(r.values), 6)}</div>`;
     placeTip(e.originalEvent);
   }), 120);
 }
@@ -431,18 +541,27 @@ function readRow(id){
   }));
   return attrs.get(id);
 }
-const table = (rows, max = Infinity) => '<table>' + rows.slice(0, max).map(([k, v]) =>
-  `<tr><td>${esc(k)}</td><td>${esc(v ?? '—')}</td></tr>`).join('') + '</table>' +
-  (rows.length > max ? `<div style="color:var(--sz-fg)">… ${rows.length - max} more — click for all</div>` : '');
-const tipHTML = (id, props) => `<div class="t">Feature #${fmt(id)}</div>` +
-  table(Object.entries(props).sort(([a], [b]) => (b === P.colorBy()) - (a === P.colorBy())), 6);
+const kv = (rows, max = Infinity) => '<table class="kv">' + rows.slice(0, max).map(([k, v, sw, hi]) =>
+  `<tr${hi ? ' class="hi"' : ''}><td>${esc(k)}</td><td>${sw ? `<i class="sw" style="background:${sw}"></i>` : ''}${
+  esc(show(v))}</td></tr>`).join('') + '</table>' + (rows.length > max ? `<div class="more">+${rows.length - max} more · click for all</div>` : '');
+const head = (title, sub) => `<div class="pop-h"><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</div>`;
+const featureRows = props => Object.entries(props).map(([k, v]) => [k, v, colors && k === colors.col ? colorOf(v) : null,
+  colors && k === colors.col]).sort((a, b) => b[3] - a[3]);
+const featureTitle = id => `Feature ${fmt(id)}`;
+const tipHTML = (id, props) => head(featureTitle(id)) + `<div class="pop-b">${kv(featureRows(props), 6)}</div>`;
 function placeTip(ev){
   els.mapTip.style.left = Math.min(ev.clientX + 14, window.innerWidth - 310) + 'px';
   els.mapTip.style.top = Math.min(ev.clientY + 14, window.innerHeight - els.mapTip.offsetHeight - 10) + 'px';
 }
 const featureAt = point => chunks.length ? map.queryRenderedFeatures(point, {layers: layerIds()})[0] : null;
-let tipTimer = null;
+let tipTimer = null, lastAt = null;
+const showCoords = () => {
+  els.coords.style.display = lastAt ? 'block' : 'none';
+  if (lastAt) els.coords.textContent = `${lastAt.lat.toFixed(5)}, ${lastAt.lng.toFixed(5)}  z${map.getZoom().toFixed(1)}`;
+};
+map.on('zoom', showCoords);
 map.on('mousemove', e => {
+  lastAt = e.lngLat; showCoords();
   if (raster()) return rasterTip(e);
   const f = featureAt(e.point);
   if (hover && (!f || f.id !== hover.id || f.source !== hover.source)){
@@ -450,7 +569,8 @@ map.on('mousemove', e => {
     hover = null;
   }
   map.getCanvas().style.cursor = f ? 'pointer' : '';
-  if (!f){ clearTimeout(tipTimer); els.mapTip.style.display = 'none'; return; }
+  if (!f || popup){ clearTimeout(tipTimer); els.mapTip.style.display = 'none'; }
+  if (!f) return;
   if (!hover){
     hover = {source: f.source, id: f.id};
     map.setFeatureState(hover, {hover: true});
@@ -460,25 +580,34 @@ map.on('mousemove', e => {
       if (hover && hover.id === f.id) els.mapTip.innerHTML = tipHTML(f.id, props);
     }, () => {}), 100);
   }
+  if (popup) return;
   els.mapTip.style.display = 'block';
   placeTip(e.originalEvent);
 });
-map.getContainer().addEventListener('mouseleave', () => { valueSeq++; els.mapTip.style.display = 'none'; });
+map.getContainer().addEventListener('mouseleave', () => {
+  valueSeq++; lastAt = null; showCoords(); els.mapTip.style.display = 'none';
+});
 
 let popup = null;
 map.on('click', e => {
   if (popup){ popup.remove(); popup = null; }
+  clearTimeout(valueTimer); clearTimeout(tipTimer); valueSeq++;
   const f = raster() ? inRaster(e.lngLat) : featureAt(e.point);
   if (!f) return;
-  const [title, now, body] = raster() ? [`${e.lngLat.lng.toFixed(5)}, ${e.lngLat.lat.toFixed(5)}`, '…',
+  els.mapTip.style.display = 'none';
+  const at = `${e.lngLat.lat.toFixed(5)}, ${e.lngLat.lng.toFixed(5)}`;
+  const [top, now, body] = raster() ? [head('Pixel value', at), '<div class="more">reading…</div>',
     valueAt(e.lngLat).then(r => {
       if (r.error) throw new Error(r.error);
-      return r.values ? table(bandRows(r.values)) : 'outside the raster';
-    })] : [`Feature #${fmt(f.id)}`, table(Object.entries(f.properties)), readRow(f.id).then(props => table(Object.entries(props)))];
-  const head = `<div style="color:var(--link);font-weight:600;margin-bottom:4px">${title}</div>`;
-  const p = popup = new maplibregl.Popup({maxWidth: '340px'}).setLngLat(e.lngLat).setHTML(head + now).addTo(map);
-  body.then(html => popup === p && p.setHTML(head + html),
-    err => popup === p && p.setHTML(head + `<span style="color:var(--err-fg)">${esc(err.message)}</span>`));
+      return r.values ? kv(bandRows(r.values)) : '<div class="more">outside the raster</div>';
+    })] : [head(featureTitle(f.id), at), kv(featureRows(f.properties)), readRow(f.id).then(props => kv(featureRows(props)))];
+  const wrap = html => top + `<div class="pop-b">${html}</div>`;
+  const {x, y} = e.point, {clientWidth: w, clientHeight: h} = map.getContainer();
+  const anchor = (y - els.topbar.getBoundingClientRect().bottom > h - y ? 'bottom' : 'top') + (x < 190 ? '-left' : x > w - 190 ? '-right' : '');
+  const p = popup = new maplibregl.Popup({anchor, maxWidth: '360px', focusAfterOpen: false}).setLngLat(e.lngLat).setHTML(wrap(now)).addTo(map);
+  p.on('close', () => { if (popup === p) popup = null; });
+  body.then(html => popup === p && p.setHTML(wrap(html)),
+    err => popup === p && p.setHTML(wrap(`<div class="more" style="color:var(--bad)">${esc(err.message)}</div>`)));
 });
 
 // ---------------- panels ----------------
@@ -490,7 +619,7 @@ function featureCount(){
 }
 function renderMeta(){
   if (!data) return;
-  const crs = data.crs.epsg ? `EPSG:${data.crs.epsg} — ${data.crs.name}` : (data.crs.name || 'unknown');
+  const crs = data.crs.epsg ? `EPSG:${data.crs.epsg} · ${data.crs.name}` : (data.crs.name || 'unknown');
   const name = loadedFile.split('?')[0].split('/').pop();
   const [rows, title, second] = raster() ? [[
     ['file', name], ['size', human(data.file_size)], ['pixels', `${fmt(data.width)} × ${fmt(data.height)}`],
@@ -500,24 +629,28 @@ function renderMeta(){
     ['bounds', data.bounds.map(v => +v.toFixed(4)).join(', ')],
   ], 'Bands', data.bands.map(b => [b.name, `${b.dtype}${b.min == null ? '' : ` · ${num(b.min)} … ${num(b.max)}`}`])] : [[
     ['file', name], ['size (all sidecars)', human(data.file_size)], ['features', featureCount()],
-    ['geometry', data.geometry_types.join(', ')], ['CRS', crs], ['fields', data.schema.map(s => s.name).join(', ')],
+    ['geometry', data.geometry_types.join(', ')], ['CRS', crs],
     ...(data.geometry ? [['geometry from', geomLabel(data.geometry)]] : []),
     ...(data.h3_resolution != null ? [['H3 resolution', data.h3_resolution]] : []),
     ...(data.layers.length > 1 ? [['layers', data.layers.join(', ')]] : []),
     ...(data.native_bounds ? [['native bounds', data.native_bounds.map(v => +v.toFixed(2)).join(', ')]] : []),
   ], 'Schema', data.schema.map(s => [s.name, s.dtype])];
-  els.metaBody.innerHTML = table(rows) + `<h2 style="margin-top:10px">${title}</h2>` + table(second);
+  els.metaBody.innerHTML = kv(rows) + `<h3>${title}</h3>` + kv(second);
 }
 function renderTable(){
-  if (!data || !data.table || !data.table.length){ els.tableBody.innerHTML = '<span style="color:var(--sz-fg)">no attributes</span>'; return; }
+  if (!data || !data.table || !data.table.length){ els.tableBody.innerHTML = '<div class="more">no attributes</div>'; return; }
   const cols = data.schema.map(s => s.name);
   els.tableBody.innerHTML = '<table><tr>' + cols.map(c => `<th>${esc(c)}</th>`).join('') + '</tr>' +
-    data.table.map(r => '<tr>' + cols.map(c => `<td>${esc(r[c] ?? '—')}</td>`).join('') + '</tr>').join('') + '</table>';
+    data.table.map(r => '<tr>' + cols.map(c => `<td title="${esc(show(r[c]))}">${esc(show(r[c]))}</td>`).join('') + '</tr>').join('') + '</table>';
 }
-els.metaBtn.onclick = () => { els.metaPanel.style.display = els.metaPanel.style.display === 'block' ? 'none' : 'block'; };
-els.metaClose.onclick = () => els.metaPanel.style.display = 'none';
-els.tableBtn.onclick = () => { els.tablePanel.style.display = els.tablePanel.style.display === 'block' ? 'none' : 'block'; };
-els.tableClose.onclick = () => els.tablePanel.style.display = 'none';
+const toggle = (panel, btn, on = panel.style.display !== 'flex') => {
+  panel.style.display = on ? 'flex' : 'none';
+  btn.classList.toggle('on', on);
+};
+els.metaBtn.onclick = () => toggle(els.metaPanel, els.metaBtn);
+els.metaClose.onclick = () => toggle(els.metaPanel, els.metaBtn, false);
+els.tableBtn.onclick = () => toggle(els.tablePanel, els.tableBtn);
+els.tableClose.onclick = () => toggle(els.tablePanel, els.tableBtn, false);
 els.fitBtn.onclick = () => fitToData(false);
 
 // ---------------- convert to GeoParquet ----------------
@@ -533,7 +666,6 @@ els.convertBtn.onclick = async () => {
   status(`✓ wrote ${r.path.split('/').pop()}: ${r.rows.toLocaleString()} rows, ` +
          `${human(r.size)} (from ${human(r.src_size)}) in ${r.seconds}s `);
   const reveal = Object.assign(document.createElement('a'), {textContent: 'reveal'});
-  reveal.style.cursor = 'pointer';
   reveal.onclick = () => fetch('/api/fs/reveal', {method: 'POST',
     headers: {'Content-Type': 'application/json', 'X-Fused': '1'}, body: JSON.stringify({path: r.path})});
   els.status.append(reveal);
@@ -544,40 +676,89 @@ els.convertBtn.onclick = async () => {
 const options = (list, cur) => list.map(([v, l]) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(l)}</option>`).join('');
 function syncGeom(list, cur){
   els.geomBox.hidden = !list || list.length < (cur ? 2 : 1);
-  els.geom.innerHTML = (cur ? '' : '<option value="">— pick the H3 column —</option>') +
+  els.geom.innerHTML = (cur ? '' : '<option value="">pick the H3 column</option>') +
     options((list || []).map(g => [g, geomLabel(g)]), cur);
 }
 function syncControls(){
   els.path.value = P.file();
-  els.limit.value = P.limit();
-  els.basemap.value = P.basemap();
+  els.limit.value = fmt(P.limit());
+  seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.b === P.basemap()));
+  els.opacityVal.textContent = els.opacity.value + '%';
+  els.colorBox.hidden = !data;
   if (!data) return;
-  els.cmap.innerHTML = options(Object.keys(data.cmaps).map(c => [c, c]), P.cmap());
+  const cmaps = cmapOptions();
+  els.cmap.innerHTML = options(cmaps, style());
+  els.cmap.hidden = !(raster() ? cmaps.length : colors && colors.range);
+  els.color.hidden = raster() || !!P.colorBy();
+  els.color.value = P.color();
   els.tableBtn.hidden = els.limitBox.hidden = raster();
   els.colorBy.innerHTML = raster() ? options(bandOptions(), band())
-    : options([['', '— single color —'], ...data.schema.map(s => [s.name, s.name])], P.colorBy());
+    : options([['', 'single color'], ...data.schema.map(s => [s.name, s.name])], P.colorBy());
   renderLegend();
 }
+const menu = document.body.appendChild(Object.assign(document.createElement('div'), {id: 'ddMenu'}));
+let menuFor = null;
+const closeMenu = () => { menu.style.display = 'none'; menuFor = null; };
+document.addEventListener('pointerdown', e => { if (menuFor && !menu.contains(e.target) && !menuFor.contains(e.target)) closeMenu(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
+window.addEventListener('blur', closeMenu);
+const rampChip = (sel, v) => sel === els.cmap && data && data.cmaps[v]
+  ? `<i class="rp" style="background:linear-gradient(90deg,${data.cmaps[v].split(' ').map(c => '#' + c)})"></i>` : '';
+function dropdown(sel){
+  const btn = Object.assign(document.createElement('button'), {type: 'button', className: 'dd', title: sel.title});
+  const sync = () => {
+    const o = sel.selectedOptions[0];
+    btn.innerHTML = o ? rampChip(sel, o.value) + `<span>${esc(o.text)}</span>` : '';
+    btn.hidden = sel.hidden;
+  };
+  new MutationObserver(sync).observe(sel, {childList: true, subtree: true, attributes: true});
+  sel.after(btn);
+  btn.onclick = () => {
+    if (menuFor === btn) return closeMenu();
+    menuFor = btn;
+    menu.innerHTML = [...sel.options].map((o, i) => `<button data-i="${i}"${o.selected ? ' class="on"' : ''}>${
+      rampChip(sel, o.value)}${esc(o.text)}</button>`).join('');
+    menu.style.display = 'block';
+    const r = btn.getBoundingClientRect();
+    menu.style.left = Math.max(8, Math.min(r.left - 6, innerWidth - menu.offsetWidth - 8)) + 'px';
+    menu.style.top = r.bottom + 9 + 'px';
+    menu.onclick = e => {
+      const b = e.target.closest('button[data-i]');
+      if (!b) return;
+      sel.selectedIndex = +b.dataset.i;
+      sync(); closeMenu();
+      sel.dispatchEvent(new Event('change'));
+    };
+  };
+}
+[els.geom, els.colorBy, els.cmap].forEach(dropdown);
 els.load.onclick = () => els.path.value.trim() === P.file() ? loadFile()
   : fused.params.set('file', els.path.value.trim(), { default: '' });
 els.path.addEventListener('keydown', e => { if (e.key === 'Enter') els.load.click(); });
 els.geom.onchange = () => fused.params.set('geom', els.geom.value, { default: '' });
 els.colorBy.onchange = () => fused.params.set('colorby', els.colorBy.value, { default: '' });
-els.cmap.onchange = () => fused.params.set('cmap', els.cmap.value, { default: 'viridis' });
-els.limit.onchange = () => fused.params.set('limit', String(Math.max(1, parseInt(els.limit.value, 10) || LIMIT)),
+els.cmap.onchange = () => fused.params.set('cmap', els.cmap.value, { default: '' });
+els.color.oninput = () => { liveColor = els.color.value; restyle(); };
+els.color.onchange = () => fused.params.set('color', els.color.value, { default: '' });
+els.limit.onchange = () => fused.params.set('limit', String(Math.max(1, parseInt(els.limit.value.replace(/\D/g, ''), 10) || LIMIT)),
                                             { default: String(LIMIT) });
-els.basemap.onchange = () => fused.params.set('basemap', els.basemap.value, { default: 'light' });
-els.opacity.oninput = restyle;
+els.opacity.oninput = () => { opacitySet = true; restyle(); };
 
 // ---------------- explorer ----------------
 els.browse.onclick = async () => {
-  const open = els.explorer.style.display === 'block';
-  els.explorer.style.display = open ? 'none' : 'block';
+  const open = els.explorer.style.display === 'flex';
+  els.explorer.style.display = open ? 'none' : 'flex';
+  els.browse.classList.toggle('on', !open);
   if (!open) refreshExplorer();
 };
 els.showAll.onchange = () => { fused.params.set('showall', els.showAll.checked ? '1' : ''); refreshExplorer(); };
 const EXTS = '.shp,.kml,.kmz,.gpx,.geojson,.json,.gpkg,.fgb,.gml,.dxf,.topojson,.csv,.tsv,.zip,.parquet,.geoparquet,' +
              '.tif,.tiff,.jp2,.vrt,.img';
+const FOLDER = svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>');
+const FILE = svg('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>');
+const skeletonRows = n => Array.from({length: n}, (_, i) => `<div class="row" style="cursor:default">
+  <span class="sk-bar" style="width:15px;height:15px"></span><span class="nm"><span class="sk-bar" style="height:11px;width:${
+  45 + (i * 17) % 40}%"></span></span></div>`).join('');
 async function refreshExplorer(dir){
   dir = dir || P.dir();
   const prevCrumbs = els.crumbs.innerHTML, prevList = els.explorerList.innerHTML;
@@ -585,16 +766,16 @@ async function refreshExplorer(dir){
   const r = await fused.runPython('./browse.py', { dir, exts: EXTS, show_all: P.showAll() ? 'true' : 'false' }).catch(() => null);
   if (!r || r.error){ els.crumbs.innerHTML = prevCrumbs; els.explorerList.innerHTML = prevList; return; }
   els.crumbs.innerHTML = r.crumbs.map(c =>
-    `<a data-p="${esc(c.path)}">${esc(c.label || '/')}</a>`).join('<span style="color:var(--crumb-sep)"> / </span>');
+    `<a data-p="${esc(c.path)}">${esc(c.label || '/')}</a>`).join('<span style="color:var(--faint)"> / </span>');
   els.crumbs.querySelectorAll('a').forEach(a => a.onclick = () => refreshExplorer(a.dataset.p));
   const entries = [...(r.dirs || []), ...(r.files || [])];
   els.explorerList.innerHTML = entries.map(e =>
     `<div class="row" data-p="${esc(e.path)}" data-d="${e.is_dir ? 1 : 0}">
-       <span class="ic">${e.is_dir ? '📁' : '🗂'}</span><span class="nm">${esc(e.name)}</span>
-       <span class="sz">${e.size ? human(e.size) : ''}</span></div>`).join('') || '<div class="row" style="color:var(--sz-fg)">empty</div>';
+       <span class="ic">${e.is_dir ? FOLDER : FILE}</span><span class="nm">${esc(e.name)}</span>
+       <span class="sz">${e.size ? human(e.size) : ''}</span></div>`).join('') || '<div class="row more">empty</div>';
   els.explorerList.querySelectorAll('.row[data-p]').forEach(row => row.onclick = () => {
     if (row.dataset.d === '1') refreshExplorer(row.dataset.p);
-    else { fused.params.set('file', row.dataset.p); els.explorer.style.display = 'none'; }
+    else { fused.params.set('file', row.dataset.p); els.explorer.style.display = 'none'; els.browse.classList.remove('on'); }
   });
 }
 
@@ -610,7 +791,7 @@ function progress(){
 async function applyColorBy(){
   const col = P.colorBy(), meta = data, want = data && Math.min(P.limit(), data.count);
   if (!data || raster() || (colors ? colors.col === col && colors.values.length >= want : !col)) return;
-  if (!col){ colors = null; restyle(); return; }
+  if (!col){ colors = null; syncControls(); restyle(); return; }
   status(`Reading "${col}" for ${fmt(want)} features…`, false, true);
   const r = await read({op: 'column', column: col, stop: String(want)});
   if (P.colorBy() !== col || data !== meta) return;
@@ -620,6 +801,7 @@ async function applyColorBy(){
     for (const f of fc.features) f.properties = {[col]: r.values[f.id]};
     map.getSource(src).setData(fc);
   }
+  syncControls();
   restyle();
   progress();
 }
@@ -637,11 +819,12 @@ async function streamFrom(next){
     if (c.error){ stopped = c.error; break; }
     pending = fetchNext(c.next);
     addChunk(c);
-    if (els.metaPanel.style.display === 'block') renderMeta();
+    if (els.metaPanel.style.display === 'flex') renderMeta();
   }
   streaming = false;
   if (loaded > P.limit()) return loadFile();
   renderMeta();
+  renderLegend();
   if (!moved) fitToData();
   if (stopped || P.file() !== file) return progress();
   status(`features: ${featureCount()}`);
@@ -657,7 +840,7 @@ function applyLimit(){
 async function loadFile(){
   const file = P.file(), geom = P.geom(), seq = ++loadSeq;
   clearTimeout(noteTimer);
-  if (!file){ status('no file — use Browse, or paste a path or URL'); return; }
+  if (!file){ status('No file yet: browse, or paste a path or URL'); return; }
   els.browse.hidden = isUrl(file);
   els.convertBtn.hidden = true;
   status('Reading file…', false, true);
@@ -670,7 +853,8 @@ async function loadFile(){
   if (r.error){ status(r.error, true); return; }
   clearLayers();
   const {first, ...meta} = r;
-  data = meta; source = src; loadedFile = file; loadedGeom = geom; streaming = false; stopped = ''; moved = false;
+  data = meta; source = src; loadedFile = file; loadedGeom = geom; streaming = false; stopped = ''; moved = false; liveColor = '';
+  if (!opacitySet) els.opacity.value = raster() ? 90 : 65;
   els.convertBtn.hidden = isUrl(file) || raster() || !!data.geometry;
   applyBasemap();
   syncControls();
@@ -679,17 +863,20 @@ async function loadFile(){
     addRaster();
     fitToData();
     renderMeta();
+    restyle();
     status('');
     return;
   }
   addChunk(first);
   fitToData();
   renderMeta();
+  restyle();
   applyColorBy();
   await streamFrom(first.next);
 }
 
 function onParamsChanged(){
+  liveColor = '';
   syncControls();
   applyBasemap();
   if (P.file() !== loadedFile || P.geom() !== loadedGeom){ loadFile(); return; }
@@ -700,7 +887,7 @@ function onParamsChanged(){
 }
 fused.params.onChange(onParamsChanged);
 
-els.metaBody.innerHTML = els.tableBody.innerHTML = '<span class="sk-bar" style="height:10px;width:60%"></span>';
+els.metaBody.innerHTML = els.tableBody.innerHTML = '<div class="more"><span class="sk-bar" style="height:10px;width:60%"></span></div>';
 syncControls();
 loadFile();
 </script>

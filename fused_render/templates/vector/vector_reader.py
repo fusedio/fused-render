@@ -33,6 +33,7 @@ import geopandas as gpd
 import h3.api.numpy_int as h3
 import numpy as np
 import pyarrow as pa
+import pyarrow.csv as pacsv
 import pyarrow.parquet as pq
 import pyogrio
 import rasterio
@@ -67,6 +68,8 @@ CMAPS = {"viridis": "440154 482878 3e4989 31688e 26828e 1f9e89 35b779 6ece58 b5d
          "terrain": "333399 0294fa 24d36d bbe57e fefe98 b8a589 8c6c62 bfa9a4 fefefe",
          "spectral": "9e0142 d53e4f f46d43 fdae61 fee08b e6f598 abdda4 66c2a5 3288bd 5e4fa2",
          "gray": "000000 ffffff"}
+CATS = "e4572e 2e86ab f3a712 4c956c 8e44ad d7263d 1b998b c5832b 3d5a80 ef476f 6a994e 577590".split()
+_CAT_RGB = np.array([[int(c[i:i + 2], 16) for i in (0, 2, 4)] + [255] for c in CATS], np.uint8)
 KINDS = {k.upper(): k for k in ("Point", "LineString", "Polygon", "MultiPoint", "MultiLineString", "MultiPolygon")}
 NAMES = {*KINDS.values(), "GeometryCollection"}
 _lock = threading.Lock()
@@ -133,6 +136,8 @@ class _Ranged(io.RawIOBase):
 def _safe(v):
     if isinstance(v, float):
         return v if math.isfinite(v) else None
+    if isinstance(v, int) and not isinstance(v, bool) and abs(v) >= 1 << 53:
+        return format(v, "x") if _cell(v) else str(v)
     if v is None or isinstance(v, (bool, int, str)):
         return v
     return json.dumps(v, default=str) if isinstance(v, (dict, list)) else str(v)
@@ -518,6 +523,11 @@ class _Raster:
                 lo, hi = 0.0, 255.0
             self.stats[b] = {"min": float(v.min()) if v.size else None, "max": float(v.max()) if v.size else None,
                              "lo": lo, "hi": hi if hi > lo else lo + 1}
+            values = np.unique(v).astype(np.int64) if np.dtype(self.dtypes[b - 1]).kind in "iu" else v[:0]
+            if 0 < values.size <= (256 if self.palette is not None else 24):
+                rgba = self._classes(values) if self.palette is None else self.palette[np.clip(values, 0, len(self.palette) - 1)]
+                self.stats[b]["classes"] = [[int(c), "#%02x%02x%02x" % tuple(px[:3])]
+                                            for c, px in zip(values, rgba) if px[3]]
         return self.stats[b]
 
     def _read(self, level, bands, box):
@@ -541,7 +551,10 @@ class _Raster:
             return [1, 2, 3]
         return [min(max(1, int(band)), self.count)] if band.isdigit() else [1]
 
-    def tile(self, z, x, y, band, cmap):
+    def _classes(self, values):
+        return _CAT_RGB[values % len(CATS)]
+
+    def tile(self, z, x, y, band, cmap, hide=""):
         size = 2 * MERC / 2 ** z
         west, north = -MERC + x * size, MERC - y * size
         box = (max(west, self.merc[0]), max(north - size, self.merc[1]),
@@ -556,9 +569,11 @@ class _Raster:
                           dst_transform=Affine(size / TILE, 0, west, 0, -size / TILE, north), dst_crs="EPSG:3857",
                           dst_nodata=np.nan, resampling=Resampling.nearest)
         alpha = (np.isfinite(out).all(0) * 255).astype(np.uint8)
-        if self.palette is not None:
-            rgba = self.palette[np.clip(np.nan_to_num(out[0]), 0, len(self.palette) - 1).astype(int)].transpose(2, 0, 1)
-            return _png(np.concatenate([rgba[:3], rgba[3:] & alpha]))
+        if len(bands) == 1 and (cmap == "classes" or cmap == "palette" and self.palette is not None):
+            idx = np.nan_to_num(out[0]).astype(np.int64)
+            rgba = self._classes(idx) if cmap == "classes" else self.palette[np.clip(idx, 0, len(self.palette) - 1)]
+            hidden = np.isin(idx, [int(h) for h in hide.split(",") if h.lstrip("-").isdigit()])
+            return _png(np.concatenate([rgba[..., :3].transpose(2, 0, 1), np.where(hidden, 0, rgba[..., 3] & alpha)[None]]))
         scaled = [np.clip((np.nan_to_num(a) - s["lo"]) / (s["hi"] - s["lo"]) * 255, 0, 255).astype(np.uint8)
                   for a, s in zip(out, map(self._stat, bands))]
         return _png(np.concatenate([np.stack(scaled) if len(bands) == 3 else _lut(cmap)[:, scaled[0]], alpha[None]]))
@@ -573,7 +588,7 @@ class _Raster:
         return {"values": [_safe(x) for x in v.tolist()]}
 
     def meta(self):
-        return {"kind": "raster", "cmaps": CMAPS, "bounds": self.bounds,
+        return {"kind": "raster", "cmaps": CMAPS, "cats": CATS, "bounds": self.bounds,
                 "maxzoom": int(min(24, max(0, math.ceil(math.log2(2 * MERC / TILE / self.res))))),
                 "palette": self.palette is not None, "crs": {"epsg": self.crs.to_epsg(), "name": self.crs.to_string()},
                 "bands": [{"name": n, "dtype": self.dtypes[i], **self.stats.get(i + 1, {})}
@@ -604,16 +619,45 @@ def _ranged(url):
         return f"{path}.{ext}"
 
 
+def _csv_parquet(file, stamp):
+    path = os.path.join(tempfile.gettempdir(), "fused-render-vector",
+                        hashlib.sha1(f"{file}{stamp}".encode()).hexdigest()[:16] + ".parquet")
+    if not os.path.exists(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        fd, part = tempfile.mkstemp(dir=os.path.dirname(path))
+        try:
+            with os.fdopen(fd, "wb") as out, (urllib.request.urlopen(file, timeout=120) if "://" in file
+                                              else open(file, "rb")) as f:
+                rows = pacsv.open_csv(f, read_options=pacsv.ReadOptions(block_size=8 << 20),
+                                      parse_options=pacsv.ParseOptions(delimiter="\t" if _ext(file) == "tsv" else ","))
+                with pq.ParquetWriter(out, rows.schema) as w:
+                    for batch in rows:
+                        w.write_batch(batch)
+            os.replace(part, path)
+        finally:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(part)
+    return path
+
+
 @functools.lru_cache(maxsize=4)
 def _source(file, stamp, geom):
     ext = _ext(file)
     if ext in RASTERS:
         return _Raster(file)
-    return _Parquet(file, geom) if ext in ("parquet", "geoparquet") else _Ogr(file)
+    if ext in ("parquet", "geoparquet"):
+        return _Parquet(file, geom)
+    try:
+        return _Ogr(file)
+    except NotVector:
+        if ext not in ("csv", "tsv"):
+            raise
+        return _Parquet(_csv_parquet(file, stamp), geom)
 
 
 def main(file: str = "", op: str = "meta", start: int = 0, column: str = "", chunk: int = 100_000,
-         table_rows: int = 50, geom: str = "", tile: str = "", at: str = "", style: str = "viridis", stop: int = 0):
+         table_rows: int = 50, geom: str = "", tile: str = "", at: str = "", style: str = "viridis", stop: int = 0,
+         hide: str = ""):
     start, chunk, table_rows, stop = int(start), int(chunk), int(table_rows), int(stop)
     if not file:
         return {"error": "no file selected"}
@@ -635,7 +679,7 @@ def main(file: str = "", op: str = "meta", start: int = 0, column: str = "", chu
             source = _source(file, st and (st.st_mtime_ns, st.st_size), geom)
         if source.kind == "raster":
             if op == "tile":
-                return {"png": source.tile(*map(int, tile.split("/")), column, style)}
+                return {"png": source.tile(*map(int, tile.split("/")), column, style, hide)}
             if op == "value":
                 return source.value(*map(float, at.split(",")))
             return {**source.meta(), "file_size": sum(sizes)}
@@ -652,11 +696,12 @@ def main(file: str = "", op: str = "meta", start: int = 0, column: str = "", chu
     except NotVector as e:
         return {"error": str(e), "geometry_options": e.options}
     except Exception as e:  # noqa: BLE001
-        return {"error": f"could not read {file.split('?')[0].rsplit('/', 1)[-1]}: {type(e).__name__}: {e}"}
+        why = "its source rasters could not be opened" if "hSrcDS" in str(e) else f"{type(e).__name__}: {e}"
+        return {"error": f"could not read {file.split('?')[0].rsplit('/', 1)[-1]}: {why}"}
     if op == "chunk":
         return first
     info, crs = source.info, source.crs
-    return {"kind": "vector", "cmaps": CMAPS, **info, "count": source.count, "table": table, "first": first,
+    return {"kind": "vector", "cmaps": CMAPS, "cats": CATS, **info, "count": source.count, "table": table, "first": first,
             "file_size": sum(sizes),
             "crs": {"epsg": crs.to_epsg() if crs else None, "name": crs.name if crs else None},
             "geometry_types": info["geometry_types"] or sorted(
