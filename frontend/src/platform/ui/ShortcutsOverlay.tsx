@@ -1,11 +1,21 @@
-// The Mod+K keyboard cheat sheet. Pure presentation over the registry in
+// The keyboard cheat sheet. Pure presentation over the registry in
 // lib/shortcuts — it renders whatever that module declares, so the list can
-// never drift from the handlers' documentation.
+// never drift from the handlers' documentation. It has no key of its own: ⌘K
+// is the in-app search's (SPEC §57), and the Settings menu's Help › Keyboard
+// shortcuts opens it (`openShortcutsSheet`; App draws it).
 import { useLayoutEffect, useId } from "react";
 import Modal from "@platform/ui/modal/Modal";
 import { acquireOverlay, releaseOverlay } from "@platform/lib/ui-overlay";
-import { isMac, isMod } from "@platform/lib/platform";
+import { isMac } from "@platform/lib/platform";
 import { shortcutGroups } from "@platform/lib/shortcuts";
+
+/** The window event App opens the sheet on. */
+export const SHORTCUTS_OPEN_EVENT = "fused:shortcuts-open";
+
+/** Open the cheat sheet in this document (the Settings menu's row). */
+export function openShortcutsSheet(): void {
+  window.dispatchEvent(new Event(SHORTCUTS_OPEN_EVENT));
+}
 
 export function ShortcutsOverlay({ onClose }: { onClose: () => void }) {
   const headingId = useId();
@@ -19,19 +29,6 @@ export function ShortcutsOverlay({ onClose }: { onClose: () => void }) {
     acquireOverlay();
     return () => releaseOverlay();
   }, []);
-
-  // Mod+K toggles: pressing it again while open closes. preventDefault so the
-  // browser's own Ctrl/Cmd+K (search-bar focus) doesn't steal it.
-  useLayoutEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (isMod(e) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   const groups = shortcutGroups();
 

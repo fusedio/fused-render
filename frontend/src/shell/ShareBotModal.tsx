@@ -108,7 +108,7 @@ export default function ShareBotModal({ file, onClose }: { file: BotShareFile; o
     setPicked((p) => p ?? first);
   }, [first]);
   const sel = bots.find((b) => b.id === picked) ?? null;
-  // The sheet holds the shared overlay count while open, so the app's own shortcuts (Mod+K's cheat sheet) stand
+  // The sheet holds the shared overlay count while open, so the app's own shortcuts (the ⌘K search) stand
   // down behind it — the shadcn Dialog does not register itself.
   useLayoutEffect(() => {
     acquireOverlay();

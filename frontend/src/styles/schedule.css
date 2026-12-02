@@ -4471,7 +4471,7 @@ input.schedule-when-field {
    Before "+ New task" loses its words, and that ORDER is the point (Akshil,
    2026-09-14 — design.md, Polish batch 4, item 3). A search field is 140px of
    row spent on a control the reader is not using this second, and the omnibox
-   (⌘K) answers the same question from anywhere; "+ New task" is the one thing
+   (`/`) answers the same question from anywhere; "+ New task" is the one thing
    on this toolbar that STARTS something, and a button that has lost its verb is
    a button a newcomer has to press to find out about. The wide thing folds
    before the important thing.
@@ -4482,7 +4482,7 @@ input.schedule-when-field {
    painted out and put back by rules — three states of one field, two of them
    drawn to look like something the field is not. A row with no room for a
    search field is better off saying so: `display: none` and the toolbar
-   re-measures, `⌘K` is where the question goes, and the field comes back the
+   re-measures, `/` is where the question goes, and the field comes back the
    moment the width does. The `--fit-natural` override, the `:focus-within`
    expansion, the transparent text and the "a filter is on" dot went with it. */
 .schedule-toolbar:is(
@@ -4518,7 +4518,7 @@ input.schedule-when-field {
    LIST AND NEW TASK ARE NOT IN THIS LIST AT ANY LEVEL, and that is the rule
    rather than an omission: the page must always be able to get back to its
    default view and must always be able to start a task. The SEARCH is not here
-   either — it left two rungs earlier, and ⌘K answers the same question from
+   either — it left two rungs earlier, and `/` answers the same question from
    anywhere, which no filter trigger does. Everything else is a lens, and a lens
    you cannot reach at 300px is a lens you set at 1400 and left on. */
 .schedule-toolbar:is(

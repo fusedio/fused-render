@@ -1,0 +1,285 @@
+/* ---- The launcher's panel: ONE stylesheet for its two hosts (SPEC §57) ----
+   The view (src/launcher/launcher-view.ts) is drawn by the native ⌥Space panel's
+   page (frontend/launcher.html, which imports this file through its entry,
+   src/launcher/launcher.ts) and by the app window's in-app search
+   (shell/search/InAppSearch.tsx; this file is in the shell barrel too). Every
+   colour is a `--lv-*` variable each host sets: the native page from
+   `prefers-color-scheme` (its own palette, launcher.html), the app from its theme
+   (tokens.css `--search-*`, styles/inapp-search.css). What only one host has — the
+   native page's glass and its shortcut recorder, the app's scrim, placement and
+   scrolling — stays with that host. Class names carry an `lv-` prefix: in the
+   app's document a bare `.row` or `.hint` would meet the shell's own rules. */
+
+.lv-panel {
+  width: 680px;
+  box-sizing: border-box;
+  padding: 10px 12px 8px;
+  color: var(--lv-fg);
+  font: 13px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.lv-field {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px 12px;
+  border-bottom: 1px solid var(--lv-line);
+}
+
+.lv-q {
+  flex: 1;
+  min-width: 0;
+  font: 400 22px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", Helvetica, sans-serif;
+  color: var(--lv-fg);
+  background: transparent;
+  border: 0;
+  outline: 0;
+  padding: 2px 0;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.lv-q::placeholder {
+  color: var(--lv-fg-faint);
+}
+
+.lv-mark {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  opacity: 0.5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lv-mark svg {
+  width: 17px;
+  height: 17px;
+}
+
+.lv-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lv-list:empty {
+  margin: 0;
+}
+
+.lv-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 48px;
+  box-sizing: border-box;
+  padding: 0 14px;
+  border-radius: 10px;
+  cursor: default;
+}
+
+.lv-row.lv-sel {
+  background: var(--lv-sel-bg);
+  color: var(--lv-sel-fg);
+}
+
+.lv-icon {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lv-icon img,
+.lv-icon .lv-mono {
+  border-radius: 8px;
+}
+
+/* running badge: green dot on the icon's upper-left corner, like the Dock's */
+.lv-icon .lv-dot {
+  position: absolute;
+  left: -3px;
+  top: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  z-index: 2;
+  background:
+    radial-gradient(circle at 35% 30%, var(--lv-dot-shine) 0, var(--lv-dot-shine-0) 45%),
+    var(--lv-dot);
+  box-shadow:
+    0 0 0 2px var(--lv-dot-ring),
+    0 1px 3px var(--lv-dot-shadow);
+  pointer-events: none;
+}
+
+.lv-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+/* A bot is its face (the bots page's avatar), no plate: the drawing keeps its own margin. */
+.lv-row.lv-bot .lv-icon > svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Home: the app icon (a dark card in a transparent margin), scaled by --home-scale (the view sets it, as the Dock
+   does) and centred, so the card fills the box and the radius clips the margin. */
+.lv-icon.lv-home {
+  overflow: hidden;
+  border-radius: 8px;
+}
+
+.lv-icon.lv-home img {
+  width: var(--home-scale);
+  height: var(--home-scale);
+  flex: none;
+  max-width: none;
+  border-radius: 0;
+  object-fit: cover;
+}
+
+.lv-icon .lv-mono {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 600 14px/1 -apple-system, BlinkMacSystemFont, sans-serif;
+  color: var(--lv-mono-fg);
+  letter-spacing: 0.5px;
+}
+
+.lv-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.lv-name {
+  font-size: 15px;
+  flex: none;
+}
+
+.lv-sub {
+  font-size: 13px;
+  color: var(--lv-fg-dim);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lv-hint {
+  flex: none;
+  font-size: 13px;
+  color: var(--lv-fg-faint);
+  min-width: 30px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.lv-row.lv-sel .lv-hint {
+  color: var(--lv-fg-dim);
+}
+
+.lv-sect {
+  padding: 10px 14px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--lv-fg-faint);
+}
+
+.lv-icon .lv-glyph {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--lv-fg-dim);
+}
+
+.lv-icon .lv-glyph svg {
+  width: 22px;
+  height: 22px;
+}
+
+.lv-row.lv-file .lv-name {
+  font-size: 14px;
+}
+
+.lv-empty {
+  padding: 18px 12px 8px;
+  text-align: center;
+  color: var(--lv-fg-dim);
+  font-size: 13px;
+}
+
+.lv-empty:empty {
+  display: none;
+}
+
+.lv-empty .lv-tip {
+  display: block;
+  margin-top: 6px;
+  color: var(--lv-fg-faint);
+  font-size: 12.5px;
+}
+
+.lv-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 9px 12px 2px;
+  border-top: 1px solid var(--lv-line);
+  font-size: 12px;
+  color: var(--lv-fg-faint);
+}
+
+.lv-foot .lv-keys {
+  display: flex;
+  gap: 12px;
+}
+
+.lv-foot kbd {
+  font: inherit;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--lv-kbd-bg);
+  color: var(--lv-fg-dim);
+  margin-right: 4px;
+}
+
+/* The foot's shortcut: the native page's click-to-record button, the app's label. */
+.lv-shortcut {
+  padding: 2px 6px;
+  border-radius: 6px;
+  color: var(--lv-fg-dim);
+  font-size: 12px;
+}
+
+.lv-shortcut:hover {
+  background: var(--lv-kbd-bg);
+}
