@@ -13496,14 +13496,15 @@ nothing here exists and nothing changes.
   Git mode is a page of its own (WS-25).
 - **WS-6 Closing.** Any tab but the last closes — by its ×, Delete on the
   focused strip, or ⌘W (Ctrl+W) wherever the keyboard is in the window; a
-  pinned tab only on a second ask within 1.5 s, the first saying so. With one
+  pinned tab only on a second ask within 2.5 s, the first saying so. With one
   tab, ⌘W is the window's own Close. Closing the active tab shows its right
   neighbour, else its left.
 - **WS-7 A pinned tab stays on its page.** A pinned tab's frame (Home's, by
   default) never leaves its page: a hop from it to any other page opens that
   page as a new tab, as does an open while it is the shown tab; a query or
-  mode change on its own page stays in it. A pinned frame found on another
-  page anyway is opened as a tab and put back.
+  mode change on its own page stays in it, as do the Bots page's other bots
+  and a `/render` app's own params. A pinned frame found on another page
+  anyway (not by Back / Forward) is opened as a tab and put back.
 - **WS-8 The URL is the state.** The host URL is the active tab's own URL plus
   `_tabs=` (every tab in strip order, each `encodeURIComponent(path+query)`,
   the active one `.`) and an opaque `_right=` carried through. Home alone

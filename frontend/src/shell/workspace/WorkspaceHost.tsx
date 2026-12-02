@@ -111,7 +111,7 @@ import {
   rightSession,
   sameRight,
   pageIsKept,
-  samePath,
+  samePinnedPage,
   sameTab,
   settledWithin,
   splitArrival,
@@ -223,8 +223,9 @@ function makeTab(url: string, id?: string, title?: string, place?: RailPlace | n
   return { id: id ?? mintId(), url: stripHash(url), docTitle: title ?? "", icon: null, src: url, place: place ?? null, pinned };
 }
 
-/** A pinned tab asks for a second close within this long (⌘W, Delete). */
-const PINNED_CLOSE_MS = 1500;
+/** A pinned tab asks for a second close within this long (⌘W, Delete) — as
+ *  long as the notice that says so stands (notifications JOB_POPUP_VISIBLE_MS). */
+const PINNED_CLOSE_MS = 2500;
 const MOD_KEY = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘W" : "Ctrl+W";
 
 function statePlaces(state: HistoryWsState | null, count: number): (RailPlace | null)[] | null {
@@ -470,7 +471,9 @@ export default function WorkspaceHost({
     // sends its hops out as tabs (`takeHop`); this is the net under anything
     // that bypassed it (a plain anchor, a location.assign): open that page as
     // a tab, put the pinned one back where it stood.
-    if (t.pinned && loc && !samePath(loc, t.url)) {
+    // Not on a traversal: Back / Forward within the tab is the reader's own
+    // history, wherever it was before the pin.
+    if (t.pinned && !traversed && loc && !samePinnedPage(t.url, loc)) {
       const back = isHomeUrl(t.url) ? HOME_URL : t.url;
       try {
         iframe.contentWindow?.location.replace(back);
@@ -808,7 +811,7 @@ export default function WorkspaceHost({
       iframe.src = url;
     } else {
       // Not mounted yet: replace the tab outright so it mounts on the url.
-      st.tabs.set(id, makeTab(url, t.id));
+      st.tabs.set(id, makeTab(url, t.id, t.docTitle, t.place, t.pinned));
       rerender();
     }
   };
@@ -952,7 +955,8 @@ export default function WorkspaceHost({
   // PINNED one only on a second ask within PINNED_CLOSE_MS (owner, 2026-12-02:
   // "by double pressing ⌘W"), the first saying so; the last tab never. True
   // when the ask was this strip's to answer.
-  const requestClose = (id: string): boolean => {
+  // `keyName`: what to press again — ⌘W, or Delete on the strip.
+  const requestClose = (id: string, keyName: string = MOD_KEY): boolean => {
     const t = st.tabs.get(id);
     if (!t || st.order.length <= 1) return false;
     if (!t.pinned) {
@@ -967,7 +971,7 @@ export default function WorkspaceHost({
       return true;
     }
     if (armed) dismissPopup(armed.notice);
-    const notice = notify({ title: `Press ${MOD_KEY} again to close this pinned tab`, tone: "info" });
+    const notice = notify({ title: `Press ${keyName} again to close this pinned tab`, tone: "info" });
     R.pinClose = { id, at: Date.now(), notice };
     return true;
   };
@@ -1190,7 +1194,7 @@ export default function WorkspaceHost({
       // 2026-12-02: "like Home"); the pinned tab stays where it is. Its own
       // modes and params stay in it (`samePath`).
       const asker = self >= 0 ? st.tabs.get(st.order[self]) : undefined;
-      if (asker?.pinned && !samePath(n.url, asker.url)) {
+      if (asker?.pinned && !samePinnedPage(asker.url, n.url)) {
         open(n.url, { newTab: true });
         return true;
       }
@@ -1853,7 +1857,7 @@ export default function WorkspaceHost({
         <TabStrip
           tabs={stripTabs}
           onSelect={(id) => activate(id, "push")}
-          onClose={(id) => void requestClose(id)}
+          onClose={(id) => void requestClose(id, "Delete")}
           onPin={(id, on) => setPinned(id, on)}
           plus={
             <NewTabMenu
@@ -1892,7 +1896,10 @@ export default function WorkspaceHost({
                 key={id}
                 // BEFORE src: the page reads its role off this element at
                 // module init (router.ts WS_ROLE).
-                data-ws-role={isHomeUrl(t.src) ? "home" : "tab"}
+                // Every tab frame is a "tab" (the role is read once, at load,
+                // and a tab may show Home now and a canvas later): a pinned
+                // tab's rules are the host's own (`takeHop`, `readTab`).
+                data-ws-role="tab"
                 ref={(el) => {
                   if (el) frames.set(id, el);
                   else if (!st.tabs.has(id) && !retiring.has(id)) frames.delete(id);

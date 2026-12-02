@@ -159,7 +159,7 @@ export default function TabStrip({
     for (const c of Array.from(b.children)) {
       if (c === el.parentElement) continue;
       const cs = getComputedStyle(c);
-      if (cs.position === "absolute") continue;
+      if (cs.position === "absolute" || cs.position === "fixed") continue;
       room -= (c as HTMLElement).offsetWidth + (parseFloat(cs.marginLeft) || 0) + (parseFloat(cs.marginRight) || 0);
     }
     let pinnedW = 0;
@@ -271,6 +271,8 @@ export default function TabStrip({
     const key = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
+        // The keyboard goes back to the tab the menu was for.
+        tabEls.get(menu.id)?.focus({ preventScroll: true });
         setMenu(null);
       }
     };
@@ -362,7 +364,8 @@ export default function TabStrip({
           ref={menuRef}
           className="ws-newmenu ws-tabmenu"
           role="menu"
-          style={{ position: "fixed", left: menu.x, top: menu.y }}
+          // Kept on screen near the window's right edge (its min-width, 140px).
+          style={{ position: "fixed", left: Math.max(4, Math.min(menu.x, window.innerWidth - 148)), top: menu.y }}
         >
           <button
             type="button"
@@ -372,6 +375,7 @@ export default function TabStrip({
               const m = menu;
               setMenu(null);
               onPin(m.id, !m.pinned);
+              tabEls.get(m.id)?.focus({ preventScroll: true });
             }}
           >
             {menu.pinned ? "Unpin" : "Pin"}

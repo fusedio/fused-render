@@ -358,6 +358,9 @@ export function installWorkspaceCloseTabKey(): void {
     "keydown",
     (e) => {
       if (e.isComposing || e.repeat || e.shiftKey || e.altKey || !isMod(e) || e.key.toLowerCase() !== "w") return;
+      // A terminal's own Ctrl+W (delete the word before the cursor, off Mac)
+      // stays the terminal's.
+      if (!e.metaKey && e.target instanceof Element && e.target.closest(".xterm")) return;
       if (workspaceHost()?.closeShownTab?.() !== true) return;
       e.preventDefault();
       e.stopPropagation();

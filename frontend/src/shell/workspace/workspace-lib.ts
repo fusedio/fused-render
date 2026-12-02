@@ -198,6 +198,21 @@ export function samePath(a: string, b: string): boolean {
   return true;
 }
 
+/**
+ * IS `url` STILL THE PINNED TAB'S OWN PAGE (`pinned`, where it stands)? Its
+ * query and its modes (Git too, `samePath`), the Bots page's every bot
+ * (`sameTab`), and a non-SPA app page's own params (the same app, `path=`):
+ * all stay in the pinned tab. Anything else is another page — it opens in a
+ * new tab, and the pinned one stays (WS-7).
+ */
+export function samePinnedPage(pinned: string, url: string): boolean {
+  if (samePath(pinned, url) || sameTab(pinned, url)) return true;
+  if (isSpaUrl(pinned) || isSpaUrl(url)) return false;
+  const a = splitUrl(pinned);
+  const b = splitUrl(url);
+  return a.path === b.path && new URLSearchParams(a.query).get("path") === new URLSearchParams(b.query).get("path");
+}
+
 /** Is `url` an explorer view in its Git mode (`_mode=git`, read decoded)? */
 function isGitView(url: string): boolean {
   const { path } = splitUrl(url);
@@ -1067,7 +1082,7 @@ export function adoptLegacyRight(parsed: ParsedHost): ParsedHost {
   const url = legacyRightUrl(parsed.right);
   if (url === null) return parsed;
   const tabs = parsed.tabs.slice();
-  const at = tabs.findIndex((u, i) => i > 0 && sameTab(u, url));
+  const at = tabs.findIndex((u) => !isHomeUrl(u) && sameTab(u, url));
   if (at === -1) {
     tabs.push(url);
     return { tabs, active: tabs.length - 1, right: null, pinned: parsed.pinned };
@@ -1089,13 +1104,13 @@ export function adoptLegacyRight(parsed: ParsedHost): ParsedHost {
 export function oneOwnTabEach(parsed: ParsedHost): ParsedHost & { kept: number[] } {
   const keepOf = new Map<OwnTabKind, number>();
   parsed.tabs.forEach((u, i) => {
-    const kind = i === 0 ? null : ownTabKind(u);
+    const kind = isHomeUrl(u) ? null : ownTabKind(u);
     if (!kind) return;
     if (!keepOf.has(kind) || i === parsed.active) keepOf.set(kind, i);
   });
   const kept: number[] = [];
   parsed.tabs.forEach((u, i) => {
-    const kind = i === 0 ? null : ownTabKind(u);
+    const kind = isHomeUrl(u) ? null : ownTabKind(u);
     if (!kind || keepOf.get(kind) === i) kept.push(i);
   });
   if (kept.length === parsed.tabs.length) return { ...parsed, kept };
