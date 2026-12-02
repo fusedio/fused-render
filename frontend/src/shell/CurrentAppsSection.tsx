@@ -786,6 +786,19 @@ export default function CurrentAppsSection({ section = "projects" }: { section?:
       onHidden: refetch,
     });
   const menuItems = (app: CurrentApp): MenuEntry[] => canvases ? canvasMenuItems(app) : [
+    // In a workspace host, OPEN IN NEW TAB first: the project's page — what
+    // the row's click opens — in a new tab, as a canvas row's menu has it
+    // (§56 WS-42, WS-51).
+    ...(isWorkspaceHost()
+      ? [
+          {
+            label: "Open in new tab",
+            icon: MenuIcons.newTab,
+            disabled: !app.exists,
+            onClick: () => workspaceHost()?.openPage(appPageUrl(app.path), { newTab: true }),
+          },
+        ]
+      : []),
     {
       // The app's ENTRY PAGE in the explorer — the file view, crumb bar and
       // all — not the bare folder listing (owner, 2026-09-21: "open in

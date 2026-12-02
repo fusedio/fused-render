@@ -1763,6 +1763,10 @@ export interface Prefs {
   // could register them (null until something tried). OPTIONAL like `chat`:
   // an older server answers without it.
   launcher?: LauncherPrefs;
+  // The in-app search's shortcut (SPEC §57; shell/prefs.py `search_hotkey`):
+  // a `hotkey.py` spec, `cmd+k` by default, where `cmd` is Ctrl off a Mac.
+  // Every platform, unlike `launcher`. OPTIONAL: an older server omits it.
+  search?: { hotkey: string };
   // macOS native windows (fused_render/mac_window.py): the shell in the
   // app's own windows instead of browser tabs. On by default, opt-out.
   // `available` is false off macOS and under `fused-render serve`, where the
@@ -2102,6 +2106,14 @@ export function onPrefsWrittenElsewhere(handler: (p: Prefs) => void): () => void
   };
 }
 
+/** Is `p` older than a prefs answer this page has already seen (its own PUT
+ *  answers, the channel's)? A PUT answered late, after another tab or window's
+ *  newer write was heard, must not be published over it. A payload without a
+ *  revision (an old server) is never superseded. */
+export function prefsSuperseded(p: Prefs): boolean {
+  return typeof p.revision === "number" && p.revision < prefsRevision;
+}
+
 /** Tests only: drop every prefs-channel handler and close the listening
  *  channel, so one suite's posts never land in another's module state (a
  *  flag module's import-time handler). A module that follows the channel
@@ -2148,11 +2160,20 @@ export function putLauncherHotkey(spec: string): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { launcher_hotkey: spec });
 }
 
+/** The in-app search's shortcut (SPEC §57), as a `hotkey.py` spec. The
+ *  server canonicalises it; a spec with no modifier but ⇧ is a 400. */
+export function putSearchHotkey(spec: string): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { search_hotkey: spec });
+}
+
 /** While Preferences records a new shortcut the app unbinds the live launcher
  *  and row shortcuts (`on`), so the keys pressed reach the recorder instead of
- *  opening the panel; `off` binds them back. A no-op where no panel exists. */
-export function postLauncherSuspend(on: boolean): Promise<{ ok: boolean }> {
-  return postJson<{ ok: boolean }>("/api/launcher/suspend", { on });
+ *  opening the panel; `off` binds them back. A no-op where no panel exists.
+ *  `holder` names a hold of its own (an in-app search, SPEC §57): the
+ *  shortcuts come back only when the last hold goes, and a named hold expires
+ *  unless re-asserted (launcher.py `suspend_hold`). */
+export function postLauncherSuspend(on: boolean, holder?: string): Promise<{ ok: boolean }> {
+  return postJson<{ ok: boolean }>("/api/launcher/suspend", holder ? { on, holder } : { on });
 }
 
 /** Show the launcher panel — the Claude rail's Search door, the ⌥Space

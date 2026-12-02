@@ -36,6 +36,8 @@ _TOKEN: tuple[float, str | None] | None = None
 # ref -> head branch name, filled beside _CACHE (same lifetime in practice: a
 # head ref can change while a PR is open, so it is refreshed with each ask).
 _HEADS: dict[str, str | None] = {}
+# ref -> PR title, filled with _HEADS from the same query.
+_TITLES: dict[str, str | None] = {}
 
 
 def reset_for_tests() -> None:
@@ -43,6 +45,7 @@ def reset_for_tests() -> None:
     with _LOCK:
         _CACHE.clear()
         _HEADS.clear()
+        _TITLES.clear()
         _TOKEN = None
 
 
@@ -80,13 +83,14 @@ def _status_of(pr) -> str | None:
 
 def _query(batch: list[tuple[str, str, int]]) -> str:
     parts = [f"r{i}: repository(owner:{json.dumps(o)},name:{json.dumps(n)})"
-             f"{{ pullRequest(number:{num}){{state isDraft headRefName}} }}"
+             f"{{ pullRequest(number:{num}){{state isDraft headRefName title}} }}"
              for i, (o, n, num) in enumerate(batch)]
     return "query{ " + " ".join(parts) + " }"
 
 
 def _fetch_batch(batch: list[tuple[str, str, int]], token: str,
-                 heads: list[str | None] | None = None) -> list[str | None]:
+                 heads: list[str | None] | None = None,
+                 titles: list[str | None] | None = None) -> list[str | None]:
     req = urllib.request.Request(
         _GRAPHQL_URL, method="POST",
         data=json.dumps({"query": _query(batch)}).encode(),
@@ -99,6 +103,8 @@ def _fetch_batch(batch: list[tuple[str, str, int]], token: str,
     except (OSError, ValueError):
         if heads is not None:
             heads.extend([None] * len(batch))
+        if titles is not None:
+            titles.extend([None] * len(batch))
         return [None] * len(batch)
     data = data if isinstance(data, dict) else {}
     out = []
@@ -109,6 +115,9 @@ def _fetch_batch(batch: list[tuple[str, str, int]], token: str,
         if heads is not None:
             name = pr.get("headRefName") if isinstance(pr, dict) else None
             heads.append(name if isinstance(name, str) and name else None)
+        if titles is not None:
+            t = pr.get("title") if isinstance(pr, dict) else None
+            titles.append(t if isinstance(t, str) and t else None)
     return out
 
 
@@ -117,6 +126,13 @@ def head_refs(refs: list[str]) -> dict[str, str]:
     branch name; refs whose branch is unknown are left out."""
     with _LOCK:
         return {r: _HEADS[r] for r in refs if _HEADS.get(r)}
+
+
+def titles(refs: list[str]) -> dict[str, str]:
+    """`{ref: title}` for the refs `fetch_statuses` has answered with a title;
+    refs whose title is unknown are left out."""
+    with _LOCK:
+        return {r: _TITLES[r] for r in refs if _TITLES.get(r)}
 
 
 def fetch_statuses(refs: list[str]) -> dict[str, str | None]:
@@ -143,14 +159,17 @@ def fetch_statuses(refs: list[str]) -> dict[str, str | None]:
         for i in range(0, len(misses), _BATCH):
             chunk = misses[i:i + _BATCH]
             got_heads: list[str | None] = []
+            got_titles: list[str | None] = []
             statuses = ([None] * len(chunk) if not token else
-                        _fetch_batch([parse_ref(r) for r in chunk], token, got_heads))
+                        _fetch_batch([parse_ref(r) for r in chunk], token, got_heads, got_titles))
             got_heads += [None] * (len(chunk) - len(got_heads))
+            got_titles += [None] * (len(chunk) - len(got_titles))
             stamp = time.time()
             with _LOCK:
-                for ref, status, head in zip(chunk, statuses, got_heads):
+                for ref, status, head, title in zip(chunk, statuses, got_heads, got_titles):
                     out[ref] = status
                     _HEADS[ref] = head
+                    _TITLES[ref] = title
                     if status in ("merged", "closed"):
                         ttl = float("inf")
                     else:

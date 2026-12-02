@@ -78,9 +78,10 @@ const KIND_ICON: Record<TabKind, ReactNode> = {
   page: <FileText {...LUCIDE} />,
 };
 
-// The strip's own side padding (workspace.css `.ws-strip`, 8px a side) and
-// the gap between tabs.
-const STRIP_GUTTERS = 16;
+// The strip's own side padding (workspace.css `.ws-strip`: 8px on the left,
+// none on the right — the + sits right after the last tab) and the gap
+// between tabs.
+const STRIP_GUTTERS = 8;
 const TAB_GAP = 2;
 
 export interface StripTab {

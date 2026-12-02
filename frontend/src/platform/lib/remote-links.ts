@@ -13,6 +13,7 @@
 // the LONGEST one the index confirms. Nothing is ever cut anywhere else.
 import { remoteExists, REMOTE_EXISTS_MAX, canonicalRemoteUrl, type RemoteExistsAnswer } from "./remote";
 import { navigate, viewUrlForFsPath } from "./router";
+import { openInNewTab } from "./workspace-bridge";
 
 /** The attribute a confirmed link carries: the address it opens. */
 export const REMOTE_LINK_ATTR = "data-s3";
@@ -189,7 +190,10 @@ export function activateRemoteLink(target: EventTarget | null, newTab = false): 
   if (!url) return false;
   const isDir = el!.hasAttribute(REMOTE_LINK_DIR_ATTR);
   if (newTab) {
-    if (typeof window !== "undefined") window.open(remoteLinkHref(url), "_blank", "noopener");
+    // A tab of the host in a workspace (§56 WS-51).
+    if (typeof window !== "undefined" && !openInNewTab(remoteLinkHref(url))) {
+      window.open(remoteLinkHref(url), "_blank", "noopener");
+    }
   } else {
     navigate(url, { isDir });
   }

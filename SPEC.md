@@ -639,18 +639,18 @@ const page = await fused.runPython("./reader.py",
 
 ## 12. macOS Distribution (DMG) — M3
 
-Distribute as a DMG containing a menu-bar app. On macOS the UI lives in the app's own windows — `NSWindow` + `WKWebView` on the in-process server (`fused_render/mac_window.py`, decisions in `window_policy.py`): one shell window at launch, and a new window for what would have been a new tab (`target=_blank`, `window.open`, ⌘-click, a Finder open, a deep link). External links go to the default browser; "Open in Browser" (title bar, View menu, popover) still hands the current page to it. Linux stays browser-based. Should the window manager fail to build, every surface falls back to a browser tab.
+Distribute as a DMG containing a menu-bar app. On macOS the UI lives in the app's own windows — `NSWindow` + `WKWebView` on the in-process server (`fused_render/mac_window.py`, decisions in `window_policy.py`): one shell window at launch, and a new window for what would have been a new tab (`target=_blank`, `window.open`, ⌘-click, a Finder open, a deep link) — with tabs on (§56), a tab of a host window instead (WS-52). External links go to the default browser; "Open in Browser" (title bar, View menu, popover) still hands the current page to it. Linux stays browser-based. Should the window manager fail to build, every surface falls back to a browser tab.
 
 - **DM-1** **DECIDED (v2, D33):** the `.app` is built by **py2app** from a framework-build python (Homebrew `python@3.12`, bootstrapped by the build script). py2app ships a real re-invokable interpreter in-bundle (`Contents/MacOS/python`) — `sys.executable` subprocess executor works unchanged — and its compiled stub gives proper LaunchServices/AppKit process identity (the earlier hand-rolled bash-shim caused flaky NSStatusItem behavior under Finder launches).
 - **DM-2** **DECIDED:** user `runPython` code executes on the **bundled interpreter only**. `[bundled]` is the dev-install list and the Linux shipping list; on macOS py2app **copies** only what `scripts/setup_py2app.py` names — which now DERIVES that list from the installed distributions and excludes nothing, so both platforms ship the whole extra (D176). `BUNDLED_EXCLUDED` is empty but stays as the mechanism: a `[bundled]` distribution the bundle does not carry must be named there with its measured cost, never merely absent. "Is this dependency available?" therefore has one answer today, and `tests/test_bundle_contents.py` is what keeps it that way — the templates that genuinely need an install declare dependencies **outside** `[bundled]` (`pyproj`, `imagecodecs`, `py360convert`, `pypandoc-binary`, and since D276 the geo/PDF stacks named below), which is what exercises the install loader on a shipped build. **The extra is a size budget, not a wish list (D276).** It ships preinstalled: numpy, pandas, pyarrow, duckdb, pillow, openpyxl, requests, httpx, msgpack, python-pptx, drain3, botocore, google-auth, the `fused` engine + the core `dependencies`. It deliberately does NOT ship polars (197.0 MB, imported by nothing in the product), scipy (70.3 MB), matplotlib (25.0 MB), pymupdf + pikepdf (68.9 MB) or the geo stack geopandas/rasterio/rio-tiler/shapely/zarr and their exclusive transitives (180.1 MB) — 541.9 MB removed, taking the installed set from 954.3 MB to 412.4 MB (D276 states the measurement method; absolutes are only comparable against it, deltas against anything). Those live in the `pyproject.toml` of each template that imports them (`map`, `vector`, `geometry_editor`, `pdf_studio`) or in the venv a daemon manages itself (`geotiff`, `netcdf`, `zarr_aoi`, `pyramid`, D174), and are installed on first render through PY-18 — `map`'s environment resolves to 472.8 MB on that same measure, since a declaration is the complete list (D172) and it additionally carries duckdb + requests for the user-supplied Python targets `worker.py` executes in-process. **The unit of that decision is the FOLDER, not the wheel** (PY-16): `fpdf2` stays in the extra at a measured 14.1 MB precisely because moving it would have put all of `excel` and `slides` behind a project venv, gating every `.xlsx`/`.csv`/`.pptx` on a first-render install of packages the app already ships. **The built-in executor cannot honour any of this** — it owns no venv machinery (D174) — so `executor.explain_missing_module` replaces a bare `ModuleNotFoundError` with one naming the folder, its manifest, the missing distributions and both fixes, whenever the failed import resolves to something that folder declares. At FAILURE time, never before the run: a pre-flight refusal keyed on the folder's state breaks every stdlib-only entry point in a folder that declares one heavy optional dependency (`geotiff`'s `ensure()`, `model_card`'s `inspect_model.py`, `pano`, `docs`, `latex`), and an AST pre-scan would refuse the lazy imports that make `pdf_studio`'s `health` action answerable while its venv builds. That obligation is enforced in both directions: a template may not declare what the bundle already ships (`test_a_declaration_is_needed_for_what_the_MACOS_BUNDLE_lacks`) and MUST declare what it does not (`test_a_template_declares_whatever_the_app_does_not_ship`), and a documented library list may not promise a library the app lacks (`test_the_documented_library_list_only_promises_what_ships`, over `skills/fused-render-authoring/SKILL.md` — the Learn page's own table was the second copy that test pinned until the learn content left the app, D419). Removing from the extra rather than excluding from the bundle is the deliberate choice: `BUNDLED_EXCLUDED` would have shrunk macOS alone and left Linux carrying what the extra still promised — D176's defect in the other direction. py2app note: these are force-copied via `packages` — the executor imports them only in child processes, so import tracing can't see them. **The standard library ships WHOLE** (D305): py2app freezes only the stdlib its modulegraph reaches from `app_entry.py`, and that subset is inherited by every environment built on the bundled interpreter (PY-18) — a DMG shipped without `filecmp`, and an MLX load died inside transformers with a message about the model. `setup_py2app.STDLIB_EXCLUDED` names the few omissions with reasons (tkinter and turtle, idlelib, turtledemo, ensurepip, lib2to3, antigravity, this), and `build_dmg.sh` §4b-ter fails the build when either the bundled interpreter OR a venv built on it cannot import what that list says ships. This holds under the fused engine too: a script whose folder declares no `pyproject.toml` runs on that same interpreter (PY-17), and only a folder that declares one gets an environment of its own (PY-16/PY-18).
 - **DM-3** **DECIDED (v2, D34):** regular app — **Dock icon AND menu bar ✦** (Open in browser / Copy URL / Quit). No LSUIElement. Dock right-click → Quit is the discoverable lifecycle path.
 - **DM-4** **DECIDED (v2, D73):** signing is credential-driven in `scripts/build_dmg.sh` — a **Developer ID** identity in the keychain (auto-detected or via `FUSED_RENDER_CODESIGN_IDENTITY`) triggers hardened-runtime, inside-out signing + optional notarization (`FUSED_RENDER_NOTARY_PROFILE`); with no identity it **ad-hoc signs** (local testing, unchanged). Developer-ID signing is also the general fix for the repeated Downloads/Desktop/Documents prompt (one Team ID unifies the app + its executor subprocess, complementing the D72 in-process reader split). Details: `docs/signing.md`. Supersedes the earlier "Briefcase external-app" plan (D35 — Briefcase's template breaks `sys.executable`).
-- **DM-5** Launch flow: pidfile+portfile in `~/Library/Application Support/fused-render/`; liveness probe = GET `/` (file-backed, catches zombies); already running (a second source run) ⇒ open browser only; else start (1777, fall forward to 1787), write pidfile, open a Home window (`FUSED_RENDER_NO_BROWSER=1` suppresses it). A Dock click on the running app brings forward the last-used fused-render window — Home, Apps, Tasks, Bots, the explorer, Preferences alike; an app's own run window (embed) and popups excepted — or opens Home when none is open (same rule as the menu-bar Dock's Home tile and the launcher's Home row). An app clicked inside the shell opens in the explorer view in that same window. Only the launcher and the menu-bar Dock's app tiles open an app's chrome-free embed, always in a new window of its own. The Dock icon's right-click menu carries "New Window" (same as File → New Window) when native windows are on.
+- **DM-5** Launch flow: pidfile+portfile in `~/Library/Application Support/fused-render/`; liveness probe = GET `/` (file-backed, catches zombies); already running (a second source run) ⇒ open browser only; else start (1777, fall forward to 1787), write pidfile, open a Home window (`FUSED_RENDER_NO_BROWSER=1` suppresses it). A Dock click on the running app brings forward the last-used fused-render window — Home, Apps, Tasks, Bots, the explorer, Preferences alike; an app's own run window (embed) and popups excepted — or opens Home when none is open (same rule as the menu-bar Dock's Home tile and the launcher's Home row). An app clicked inside the shell opens in the explorer view in that same window. Only the launcher and the menu-bar Dock's app tiles open an app's chrome-free embed, always in a new window of its own (with tabs on and a host window open, the app's page in a tab of it instead, §56 WS-52). The Dock icon's right-click menu carries "New Window" (same as File → New Window; "New Tab" while a tabs host window is open, WS-52) when native windows are on.
 - **DM-6** **DECIDED (v2, D35):** DMG built by **dmgbuild** (app + Applications symlink, UDZO) orchestrated by `scripts/build_dmg.sh`; ~270 MB compressed.
 - **DM-7** `fused_render/app.py`: menu-bar entry point (uvicorn on a daemon thread); py2app entry = `scripts/app_entry.py`; build spec = `scripts/setup_py2app.py`. CLI (`fused-render`) remains for dev.
 - **DM-9** **Quit is an ordered teardown that ends in `os._exit`, never in AppKit's termination (D357).** Every surface — the popover/tray Quit, the `fused-render://relaunch` deep link, and AppKit's own Dock-menu Quit / ⌘Q / logout-restart (via an `applicationShouldTerminate:` added to rumps' delegate class) — funnels through `app.begin_quit`, which claims exactly ONE teardown under `_quit_lock`, removes the pidfile on the calling thread, and runs `quit_teardown` off the AppKit main thread in a fixed order: drain the server → close duckdb (the reader's stashed HTTP connection AND duckdb's default connection). Each step is independently guarded, and the whole thing is bounded by `QUIT_HARD_DEADLINE_S`, DERIVED from the imported budgets of the steps it waits on — an app that cannot be quit is worse than one that quits with a step skipped. When the teardown finishes (or that deadline fires) the shared `quit_ready` event is set and the process dies via `app.hard_exit` → a bounded log flush (`logging.shutdown()` on a daemon thread, joined for `QUIT_LOG_FLUSH_S`) + `os._exit`. Work that must complete before the process can die cannot be sequenced after `begin_quit` returns — a teardown with nothing to unmount can finish first — so it hangs off `begin_quit`'s `on_claim` hook, which runs inside the claim; the `fused-render://relaunch` spawn is the one caller. It must NOT die via `-[NSApplication terminate:]`/`exit()`: that runs `__cxa_finalize` over every dylib's static destructors with the GIL released (pyobjc drops it for the ObjC call), and a native extension's C++ global touching the Python C-API on the way out aborts the process after a teardown that fully succeeded (INCIDENT 2026-07-29 and 2026-08-19; D357 has the measurements). Skipping atexit and Python finalization is sound precisely because the teardown above is the shutdown. The AppKit hook still answers `NSTerminateLater` so the teardown stays off the main thread; `replyToApplicationShouldTerminate:` survives only as the last resort for a hard exit that somehow returned.
 - **DM-10** **The macOS windows' engine is a per-window choice (D1408, default Chromium since D1415).** With `chromium_windows_enabled` on (the default; `false` opts out) and the CEF engine ready on disk and loaded into the process, a NEW window's content view is an `FRChromiumView` (`fused_render/chromium`) instead of a `WKWebView`; the NSWindow, main menu, Dock, titlebar buttons, focus-or-open and saved frames are the same code, and `window_policy` answers the same questions for both engines. Anything short of "on, ready, loaded" is WebKit. The menu-bar dock, launcher, pinned popover and recording pill are never behind this switch. The arm64 DMG ships the engine at `Contents/Frameworks/FusedChromium/`, built from `fused_render/chromium/native` by `build_dmg.sh` against the CEF `manifest.json` names; nothing is downloaded or pinned separately, and a host without one (Intel, a dev checkout without `FUSED_RENDER_CHROMIUM_ENGINE_DIR`) is WebKit. It starts once per process and stops at quit.
-- **DM-8** **Finder integration:** `CFBundleDocumentTypes` — `.parquet` rank Default, html + all template extensions rank Alternate (never steals user defaults, appears in Open With). Double-clicked files reach the app via the delegate's `application:openFiles:` (implemented by adding the method to rumps's delegate class); each file opens in a window of its own at `/explorer/view/<path>` (a `.fused` at its embed URL, D390). Startup ordering: AppKit run loop starts first, server boots in the background after — the home-vs-file decision happens at server-ready, long after any launch document event has arrived, so a file double-click cold launch opens exactly the file window (no stray Home window). Each app and file remembers its own window frame (`window_policy.frame_autosave_name`); a second window of the same thing cascades from the first.
+- **DM-8** **Finder integration:** `CFBundleDocumentTypes` — `.parquet` rank Default, html + all template extensions rank Alternate (never steals user defaults, appears in Open With). Double-clicked files reach the app via the delegate's `application:openFiles:` (implemented by adding the method to rumps's delegate class); each file opens in a window of its own at `/explorer/view/<path>` (a `.fused` at its embed URL, D390) — while the app runs with a tabs host window open, a tab of it instead (§56 WS-52; the `.fused` embed keeps its window). Startup ordering: AppKit run loop starts first, server boots in the background after — the home-vs-file decision happens at server-ready, long after any launch document event has arrived, so a file double-click cold launch opens exactly the file window (no stray Home window). Each app and file remembers its own window frame (`window_policy.frame_autosave_name`); a second window of the same thing cascades from the first.
 
 ## 12b. Milestones
 
@@ -13455,7 +13455,7 @@ nothing here exists and nothing changes.
   the window's. The host marks each frame element `data-ws-role`
   (`home` | `tab`; `panel` for the panel's mode frame) before setting its `src`; a page reads
   its role once at load (`router.ts WS_ROLE`).
-- **WS-3 Tabs.** Home opens pinned, first (WS-51). Every tab shows an icon — the
+- **WS-3 Tabs.** Home opens pinned, first (WS-53). Every tab shows an icon — the
   page's own (an app's) when it sets one, else its kind's (folder, file, app,
   canvas, AI Models, Community, settings; the left sidebar's drawing where it
   has one; a Git view, `_mode=git`, the Git glyph — even over an app's own
@@ -13466,7 +13466,7 @@ nothing here exists and nothing changes.
   pointer. A pinned tab, and the last tab, have no close. While every
   unpinned tab fits at 240px they are all that wide; past that each is
   exactly as wide as its icon and whole title, up to 320px (an ellipsis past
-  it), and never shrinks (D1556, D1557); past the strip's room it scrolls
+  it), and never shrinks (D1558, D1559); past the strip's room it scrolls
   sideways with no bar, its edges fading where tabs lie beyond them, and the
   shown tab is always scrolled into view. While it overflows, an arrow floats
   over each end while the pointer is on the bar (taking no room; the one with
@@ -13477,7 +13477,7 @@ nothing here exists and nothing changes.
   shown and is kept alive hidden after — still laid out at the stack's size,
   not painted, not hit, inert, its rendering and animation frames paused
   (`visibility` + `content-visibility: hidden`, never `display: none`, PT-15a),
-  so showing it again moves nothing in it (D1556); a hidden frame reads as
+  so showing it again moves nothing in it (D1558); a hidden frame reads as
   hidden to its polls (`_fusedTabHidden`, `fused:tab-visibility`). After a switch the shown
   frame takes focus. A tab not loaded yet (a reload mounts only the shown one)
   is labelled from the entry's remembered title, else its page's own name.
@@ -13491,7 +13491,8 @@ nothing here exists and nothing changes.
   on a sidebar or Settings-menu link opens a new tab at the end; from Home, a
   new tab at the end; otherwise the active tab goes there, by re-running the
   navigation call inside its frame (its leave guard asks there). A foreign
-  origin opens outside the app. Cmd/Ctrl-click stays the browser's. "That
+  origin opens outside the app. Cmd/Ctrl-click, a middle click and every
+  "Open in new tab" on an in-app page open a new tab too (WS-51, D1557). "That
   page": the same path, its query and hash aside — but an explorer view's
   Git mode is a page of its own (WS-25).
 - **WS-6 Closing.** Any tab but the last closes — by its ×, Delete on the
@@ -13581,7 +13582,7 @@ nothing here exists and nothing changes.
   gesture, the throttle, Back). It is remounted when its file changes or its
   query changes from outside it (a ring, Back), never on its own writes. Its
   composer is the full card always — it never folds to the idle line, with
-  the keyboard in it or not (D1556) — so switching tasks or clicking into a
+  the keyboard in it or not (D1558) — so switching tasks or clicking into a
   tab never resizes the transcript above it.
 - **WS-19 The other view.** Mode: the file drawn in that mode, its head the
   hide and a title at the task head's height. (Bots was one until it became
@@ -13729,13 +13730,14 @@ nothing here exists and nothing changes.
   ArrowRight and keeps its active look and tooltip; a click on it opens
   what is already shown.
 - **WS-31 Search.** In a host the Search row is first, collapsed and
-  expanded, where the launcher exists or the preview is on; outside a host
-  there is none (the Home row's card holds the search). Hover: the Home
+  expanded, on every platform (outside a host it stands under the Home row,
+  which keeps the Home card, and has no card of its own; §57 IS-6). Hover: the Home
   card, the home folder's listing with a file search in its head. Click: the
-  launcher; with none (a browser), the card, held till one press outside. A
-  result, or a folder in the listing, opens in the card, and Back walks it.
-  Its Open loads the view the card is on in the tab by WS-5 (Home with the
-  query while results show); Shift+Open, in a new tab.
+  window's in-app search (§57, D1556), lit while it is up — never the card
+  (it was the click's stand-in where there was no launcher). A result, or a
+  folder in the listing, opens in the card, and Back walks it. Its Open
+  loads the view the card is on in the tab by WS-5 (Home with the query
+  while results show); Shift+Open, in a new tab.
 - **WS-32 Retired** (D1555): Bots was a kept panel view; it is a tab now
   (WS-50), kept as every tab's frame is (WS-3).
 - **WS-33 The panel's chat is open.** While it shows, its task counts as
@@ -13834,11 +13836,11 @@ nothing here exists and nothing changes.
   right end beside the ›, never scrolled away. A click, or ⌘T with the
   keyboard anywhere in the window (the host or any of its frames), opens a
   MENU under the + (owner, 2026-12-01; D1550), not a tab. Top to bottom:
-  Search, the sidebar's Search row, only where the process has the
-  launcher panel: it shows that panel, and the row's right end wears the
-  panel's shortcut as Preferences has it bound (⌥Space). With no launcher
-  (a browser) there is no Search row; the `/new-tab` page is never its
-  stand-in (owner: "the new tab thing is gone"). Then
+  Search, the sidebar's Search row, on every platform: it opens the
+  window's in-app search (§57, D1556), and the row's right end wears its
+  shortcut as Settings › Keyboard has it (⌘K; Ctrl+K off a Mac). The
+  `/new-tab` page is never its stand-in (owner: "the new tab thing is
+  gone"). Then
   Home, Tasks (the strip's own Tasks icon; the Tasks tab, else a new one,
   WS-49), Bots (the strip's Bots icon; the Bots tab, else a new one, WS-50;
   only where the app offers Bots — the server's bots, or the experts), AI
@@ -13872,7 +13874,7 @@ nothing here exists and nothing changes.
   ⌘T opens it with the keyboard on it. When it closes the keyboard goes:
   after a page was picked, to the tab that pick shows (a new tab, the one
   switched to, or the one already on screen); after a pick that takes the
-  keyboard itself (New app, a tour, the launcher), nowhere; closed by the
+  keyboard itself (New app, a tour, the search), nowhere; closed by the
   window losing focus, nowhere (the reader put the keys where they are);
   closed by a press outside it, to the tab on screen (the menu's backdrop
   takes a press on the page, so the page never hears it); with nothing
@@ -13925,7 +13927,8 @@ nothing here exists and nothing changes.
   page, it opens that canvas in a new tab (cloned first when it is not), as
   does the card's "Open canvas in new tab". A canvas already in a tab is
   switched to, never doubled. A plain click is unchanged; Cmd/Ctrl and middle
-  click stay the browser's. With no host, nothing changes.
+  click open a new tab the same way (WS-51, D1557). With no host, nothing
+  changes.
 - **WS-46 One canvas, one frame, nothing lost** (D1517; Akshil, 2026-11-29:
   no canvas tab may affect another). Three guards.
   *A tab moving by itself.* A hop a tab's own page makes to a page ANOTHER
@@ -14134,7 +14137,61 @@ nothing here exists and nothing changes.
   host, when the Bots tab is shown, else a host whose strip holds a Bots
   tab: the host takes it from boot on (before its layout has mounted) and
   opens the Bots tab on that bot, never rewriting its own address.
-- **WS-51 Pinned tabs** (D1557; owner, 2026-12-02, Chrome's pinned tabs).
+- **WS-51 "In a new tab" is a tab** (D1557; owner, 2026-12-02). In a host,
+  every way of opening an IN-APP PAGE in a new tab or a new window opens a
+  tab of the host by the open rules with `newTab` (a tab already on it is
+  shown; Tasks and Bots their own tab, WS-49, WS-50; Home stays Home) — and a
+  chat door opens in the panel (WS-15), as it does anywhere. An in-app page
+  is a page of the shell (an embed spelling included, WS-8) or a `/render`
+  page; `/api/…` (raw bytes, downloads), the wizard, a static file and
+  another origin go where they always went. The doors: every "Open in New
+  Tab" (an explorer row's, a folder's, a crumb's, a file's menus, the S3
+  file menu, a layout tab's and the explorer panel's "Open in a new tab"), a
+  Tasks row's modified or middle press (its file and schedule marks too), a
+  chat's artifact row and file preview's "Open in new tab", an S3 link's
+  modified press, the Bots app menu's "Open in new tab", a canvas card's
+  new-tab presses (cloned first, WS-45) and a canvas file's node
+  (Cmd/Ctrl/Shift-click, and its detail panel's file links). LINKS: one
+  listener in every document of the shell under a host (the host, its
+  frames, an embed inside one) takes Cmd-click (Ctrl off macOS, with or
+  without Shift), a middle click and a plain click on a `target=_blank` link
+  to an in-app page — after the page's own handlers, so a press a component
+  took (`preventDefault`) stays its own; Alt, a `download` link, a `#` link
+  and `javascript:` are left alone. The same rule is put on every
+  same-origin iframe those documents load, on each load and in theirs in
+  turn — an app's or a template's `/render` page, a preview; a frame of
+  another origin (the canvas workbench, an external page) cannot be reached
+  and keeps its links. A row that navigates on its own click (the sidebar's
+  nav rows, its rail icons and the brand row, a favourite, a few in-page
+  links) asks first: Cmd-click opens its page as a new tab, a favourite
+  armed as Shift's is. A sidebar project row's right-click menu starts with
+  "Open in new tab" (in a host only), as a canvas row's does. "Open in
+  embed" and a template's "Open raw" (raw bytes) are unchanged. With no host
+  nothing here applies.
+- **WS-52 The desktop app's new windows are tabs** (D1557). A macOS window
+  learns at each boot of its top document whether that document is a host
+  (it says `host` or `page` on `fusedWorkspace`; the preference alone cannot
+  say, the flag being read per load). In a host window ⌘-click, a middle
+  click, `target=_blank` and an unsized `window.open` of an in-app page
+  (WS-51's, embed spellings aside: an app's run window keeps its own) open a
+  tab of THAT window, and the link menu's "Open Link in New Window" reads
+  "Open Link in New Tab" and does so; a SIZED `window.open` (WebKit reports
+  the features, Chromium does not) and a same-origin open that is no page
+  (an OAuth start) stay real popups with their opener. The launcher's picks
+  (an app — its app page, not its run window —, a page, a canvas, an S3 row,
+  a bot), the menu-bar Dock's tiles, Window → Tasks, a Finder or deep-link
+  open while the app runs, File → Open… and a menu-bar surface's new window
+  open a tab of the front host window (the key one, else the last used) and
+  bring it forward. File → New Window (⌘N) and the Dock menu's item read
+  "New Tab" while a host window is open and open its + menu (WS-44). The
+  native side hands the host the page's path (never its origin) by an event
+  the host takes from boot on, so an open sent while its layout mounts lands
+  once it has; one nobody takes is handed back and opens a window. With no
+  host window (none open, the flag off, a window still booting) everything
+  opens a window as before, and a window opened on a page shows it as its
+  tab (WS-8). Launch and relaunch restores are unchanged, and so are the
+  Linux app's WebKitGTK windows.
+- **WS-53 Pinned tabs** (D1559; owner, 2026-12-02, Chrome's pinned tabs).
   Right-click a tab: Pin, or Unpin — the menu's only items. Pinned tabs are
   the strip's first ones, each its icon alone at 36px, its name its tooltip,
   no close (WS-6); a tab pinned joins the end of that group, one unpinned
@@ -14142,3 +14199,81 @@ nothing here exists and nothing changes.
   any tab — then it is an ordinary tab: it closes, it moves, it navigates in
   place. Pins are kept in the URL (WS-8) and survive a reload; Back and
   Forward never pin or unpin (a tab the traversal keeps keeps its pin).
+
+## 57. In-App Search — The Launcher, Inside The Window (D1556)
+
+The native ⌥Space launcher (`frontend/launcher.html`, a macOS NSPanel) is
+drawn inside every app window too — the same view — so search exists where the panel does not
+(Windows, Linux, a browser) and opens over the window the reader is in. The
+native panel, its ⌥Space hotkey and its Settings rows are unchanged: a Mac
+has both.
+
+- **IS-1 One search, the launcher's — the same view.** The native panel's
+  page and the app's modal mount ONE view (`src/launcher/launcher-view`: the
+  field, the list, its rows and heads, the empty state, the foot, the search
+  over `GET /api/launcher?q=` with newest query wins, selection, pointer and
+  keys) and ONE stylesheet (`styles/launcher-view.css`), each host setting
+  its colours (`--lv-*`): the native page from `prefers-color-scheme`, the app
+  from its theme (`--search-*` tokens, the native palette value for value), so
+  the app's copy follows the app's light/dark, not the OS's. 680px wide, the
+  22px field, 48px rows — an app's icon or letter tile, a bot's face, the file
+  / folder / S3 / canvas glyphs, the running dot, the name and its grey path
+  (the home folder as `~`, Windows' included), the "Files" and "S3" heads,
+  Home and Bots at the foot — and the foot's ↑↓ / ↩ hints with the shortcut at
+  its right (the native page's click-to-record button; the app's label). In
+  the app it is a modal over the window's scrim, its top edge 48px from the
+  window's top — on the path bar — centred across; it is never
+  taller than the window less that offset and a 16px gutter, and the list
+  scrolls inside it. The Bots row shows only where the app offers Bots (WS-50's
+  gate). Both hosts: an opening shows the last empty-query list at once (the
+  app reads it in the background once the window has drawn the search) and
+  the fresh reply replaces it; the empty-state copy shows only once a reply
+  has said there is nothing; a row opens only once it was answered for the
+  text in the field (typed ahead of its reply, ↩, a digit or a click do
+  nothing; `+0` is always Home); the field is a combobox over the list.
+- **IS-2 Keys.** ↑/↓ select, a pointer move selects, ↩ or a click opens, Esc
+  clears a query and then closes, `<row modifier>+1…9` opens the Nth row and
+  `+0` Home (the launcher's row modifier, ⌥ by default; Alt off a Mac), Tab
+  stays in the field. A press on the scrim closes it; the shortcut again
+  toggles it closed. While it is up it holds the overlay lock and a modal
+  token (the page's own keys and another surface's Esc stand down), and in
+  the Mac app the launcher's system-wide shortcuts are suspended (as the
+  Preferences recorder suspends them) so ⌥1…9 reach it, then given back.
+- **IS-3 The shortcut.** ⌘K by default (Ctrl+K off a Mac), an in-app key —
+  never a system hotkey. Stored as `search_hotkey` (`GET /api/prefs`
+  `search: {hotkey}`; `PUT` canonicalises it like `launcher_hotkey` and
+  answers 400 for a malformed spec or one whose only modifier is ⇧), `cmd`
+  meaning the platform's primary key. Settings › Keyboard › "Open search"
+  re-records it on every platform. It opens the search with the keyboard
+  anywhere in the window, but not over a modal dialog or an overlay already
+  up; a write in any tab or window reaches every other at once (the prefs
+  channel), and a window re-reads it when it comes back (its own focus, or a
+  tab's frame taking the focus in a host). The cheat sheet's View group lists
+  it ("Search", the key as stored).
+- **IS-4 Where it is drawn.** In a workspace host (§56) the host draws the
+  one search over every tab, as it draws the New app composer — a modal in
+  a tab's frame would cover only the tab. The host and each of its frames
+  listen for the key and hand it to the host (as ⌘T, WS-44); the host takes
+  the keyboard and, closed with nothing picked, gives it back to the frame
+  that had it (else the tab on screen). The + menu up gives way to it, as
+  its own Search row does. A plain window (no host) draws its own, in its
+  top shell document. A same-origin page nested inside a tab, a pane or a
+  plain window, at any depth (an app's `/render` page, a template's page,
+  an embedded explorer pane, a canvas), hears the key too: the shell
+  attaches a bubble-phase listener to each such document on every load and
+  forwards the press only when the page did not take it itself
+  (`defaultPrevented`) — the markdown editor's ⌘K stays "Insert link" with
+  the caret in it, an app's own ⌘K is its own. Closed with nothing picked,
+  the keyboard goes back down the frames to the element that had it. A
+  cross-origin page cannot be heard. ⌘T is not forwarded from nested pages
+  (a gap that predates this).
+- **IS-5 A pick.** In a host, the row's page opens as a NEW TAB by the open
+  rules (WS-5): a page already in a tab is switched to — Home is the Home
+  tab, and the Bots row or a bot the Bots tab (WS-50); the keyboard goes to
+  the tab shown. In a plain window it is that window's navigation (Home the
+  front door, a bot `/bots/<id>`).
+- **IS-6 Doors.** The sidebar's Search row — in a host in Home's place
+  (WS-31), in a plain window under Home, collapsed and expanded, on every
+  platform — the + menu's Search row (WS-44) and the shortcut. ⌘K belongs to the search alone: the keyboard
+  cheat sheet has no key and opens from the Settings menu's Help › Keyboard
+  shortcuts; the Tasks palette keeps `/`.

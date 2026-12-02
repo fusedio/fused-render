@@ -8,7 +8,9 @@
 // (router.ts WS_ROLE's climbs, the runtime's params climb) always see it.
 import { useEffect, useRef, useState } from "react";
 import { IS_EMBED, WS_ROLE, installNavSink, viewUrlForFsPath, type WsRole } from "./router";
-import { isMod } from "./platform";
+import { isMac, isMod } from "./platform";
+import { followSearchHotkey, installSearchKey, SEARCH_REREAD_EVENT, type SearchChord } from "./search-key";
+import { isNewTabModClick, type NewTabClickGesture } from "./new-tab-gesture";
 
 /** WHAT A PAGE IN A TAB TELLS THE HOST'S RAIL (SPEC §56 WS-20): the rail it
  *  used to draw, as PLAIN DATA — no element and no function crosses a frame;
@@ -76,6 +78,11 @@ export interface WorkspaceHostApi {
    *  panel for a chat door, else a page by the open rules (the Tasks and the
    *  Bots page each a tab of its own, WS-49, WS-50). */
   openHref?(url: string, opts?: { newTab?: boolean }): void;
+  /** Open an IN-APP PAGE as a NEW TAB (§56 WS-51): a chat door in the panel
+   *  (WS-15), every other page by the open rules with `newTab`. False when
+   *  `url` is no in-app page (another origin, `/api/…`): the caller keeps its
+   *  own way of opening it. */
+  openInNewTab?(url: string): boolean;
   /** Show `view` (an encoded `_right`, null = closed) in the right panel. */
   openRight?(view: string | null, opts?: { replace?: boolean }): void;
   /** A hop a FRAME is about to make: true when the host took it (the right
@@ -125,6 +132,14 @@ export interface WorkspaceHostApi {
    *  never. True when the strip took the press (false: one tab left, or no
    *  host layout — ⌘W falls through to the window's own Close). */
   closeShownTab?(): boolean;
+  /** THE IN-APP SEARCH'S KEY (SPEC §57), pressed in a frame or the host's own
+   *  chrome: `chord` is the press as plain data, `blocked` whether the asking
+   *  document has a modal or an overlay up. True when it was the search's
+   *  shortcut and the host toggled the window's search (the host matches it
+   *  against the stored one: frames never read it); false to let it through.
+   *  `from`: the element that had the keyboard where the key was pressed (in
+   *  the frame, or a page nested in it) — a close gives it back there. */
+  searchKey?(chord: SearchChord, blocked: boolean, from?: Element | null): boolean;
   /** Every open tab but `from`'s own, in strip order. */
   openTabs?(from: Window): WsOpenTab[];
   /** A new tab's "Switch to tab": tab `id` is shown and the new tab `from`
@@ -199,6 +214,7 @@ export function bootWorkspaceHost(fallback: (url: string) => void): void {
   window._fusedWorkspace = {
     openPage: (url, opts) => (impl ? impl.openPage(url, opts) : fallback(url)),
     openHref: (url, opts) => (impl?.openHref ? impl.openHref(url, opts) : fallback(url)),
+    openInNewTab: (url) => impl?.openInNewTab?.(url) ?? false,
     openRight: (view, opts) => impl?.openRight?.(view, opts),
     takeHop: (url, role, win) => impl?.takeHop?.(url, role, win) ?? false,
     takeModeSwitch: (win, url, defaultMode, how) => impl?.takeModeSwitch?.(win, url, defaultMode, how) ?? false,
@@ -212,6 +228,7 @@ export function bootWorkspaceHost(fallback: (url: string) => void): void {
     openTerminal: (req) => impl?.openTerminal?.(req),
     newTab: () => impl?.newTab?.() ?? false,
     closeShownTab: () => impl?.closeShownTab?.() ?? false,
+    searchKey: (chord, blocked, from) => impl?.searchKey?.(chord, blocked, from) ?? false,
     openTabs: (from) => impl?.openTabs?.(from) ?? [],
     switchToTab: (from, id) => impl?.switchToTab?.(from, id),
     openClaudeHome: () => impl?.openClaudeHome?.(),
@@ -228,8 +245,14 @@ export function isWorkspaceHost(): boolean {
   return hostOn;
 }
 
-// Pages asked for before the host's layout registered (`openPageWhenReady`).
-let pendingOpens: string[] = [];
+// Opens asked for before the host's layout registered (`openPageWhenReady`,
+// `onNativeWorkspaceOpen`), each run against the layout once it has.
+let pendingOpens: ((api: WorkspaceHostImpl) => void)[] = [];
+
+function whenHostReady(run: (api: WorkspaceHostImpl) => void): void {
+  if (impl) run(impl);
+  else pendingOpens.push(run);
+}
 
 /** IN THE HOST: open `url` by the open rules — now, or once the host's layout
  *  has registered (it has not on a fresh load until its first commit, nor
@@ -238,18 +261,17 @@ let pendingOpens: string[] = [];
  *  address (the native bot tile, SPEC §56 WS-50: a push here would drop
  *  `_tabs` and `_right`). */
 export function openPageWhenReady(url: string): void {
-  if (impl) impl.openPage(url);
-  else pendingOpens.push(url);
+  whenHostReady((api) => api.openPage(url));
 }
 
 export function registerWorkspaceImpl(api: WorkspaceHostImpl | null): void {
   impl = api;
   if (!api || !pendingOpens.length) return;
-  const urls = pendingOpens;
+  const runs = pendingOpens;
   pendingOpens = [];
   // After the registering effect has run to its end (its own first mirror).
   queueMicrotask(() => {
-    for (const url of urls) openPageWhenReady(url);
+    for (const run of runs) whenHostReady(run);
   });
 }
 
@@ -324,6 +346,29 @@ export function installWorkspaceFrameSink(onboardingPath: string): void {
     if (host.takeHop?.(href, role, window)) return true;
     return false;
   });
+}
+
+/** ⌘K (the stored shortcut) TOGGLES THE WINDOW'S IN-APP SEARCH (SPEC §57) wherever
+ *  the keyboard is in a workspace — the host's chrome or any of its frames,
+ *  each listening for itself as ⌘T does, each handing the press to the host,
+ *  which draws the one search over the whole window. A nested frame inside a
+ *  tab (a template's page, an app's) is no frame of the host and hears
+ *  neither key. Nothing outside a workspace (App installs the plain window's). */
+export function installWorkspaceSearchKey(): void {
+  if (typeof document === "undefined" || (!hostOn && WS_ROLE === null)) return;
+  if (hostOn) followSearchHotkey();
+  // A frame taking the focus is the window coming back through a tab, where the
+  // host's own `focus` never fires: the host re-reads the stored key then.
+  else
+    window.addEventListener("focus", () => {
+      try {
+        const host = window.parent as Window & typeof globalThis;
+        host.dispatchEvent(new host.Event(SEARCH_REREAD_EVENT));
+      } catch {
+        /* host gone */
+      }
+    });
+  installSearchKey((chord, blocked, from) => workspaceHost()?.searchKey?.(chord, blocked, from) === true);
 }
 
 /** ⌘T OPENS THE NEW TAB MENU (WS-44) wherever the keyboard is in a workspace — the
@@ -571,6 +616,105 @@ export function openFileInWorkspaceTab(fsPath: string): boolean {
     return true;
   } catch {
     return false;
+  }
+}
+
+/** The workspace host of this window's TOP document, from any depth: the
+ *  host's own facade, else the top's — from one of its frames or a document
+ *  nested inside one (an embed preview, a page's own iframe). Null when the
+ *  top is no host (flag off, a plain page) or not ours to read. A NEW TAB is
+ *  the window's whichever document asks for it; a page's own hop is not
+ *  (`workspaceHost`, the host's direct frames only). */
+export function topWorkspaceHost(): WorkspaceHostApi | null {
+  if (typeof window === "undefined") return null;
+  try {
+    if (hostOn) return window._fusedWorkspace ?? null;
+    const top = window.top;
+    if (!top || top === window) return null;
+    return top._fusedWorkspace ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** OPEN `url` IN A NEW TAB (§56 WS-51), what every "Open in new tab" and
+ *  new-window door asks first: in a workspace, an in-app page opens as a tab
+ *  of the host (a chat door in its panel) and the answer is true; anywhere
+ *  else — no host (flag off), another origin, `/api/…` — false, and the
+ *  caller keeps its own `window.open`. Resolved against THIS document, so a
+ *  relative url means what it means here. */
+export function openInNewTab(url: string): boolean {
+  const host = topWorkspaceHost();
+  if (!host?.openInNewTab) return false;
+  let abs = String(url);
+  try {
+    abs = new URL(abs, location.href).href;
+  } catch {
+    /* the host refuses what it cannot read */
+  }
+  try {
+    return host.openInNewTab(abs) === true;
+  } catch {
+    return false;
+  }
+}
+
+/** A ROW THAT HANDLES ITS OWN CLICK (a sidebar row, a link that navigates in
+ *  place) asks this first, with the page its click would open: a ⌘-click
+ *  (Ctrl off macOS; `isNewTabModClick`) in a workspace opens that page as a
+ *  new tab of the host and the click is taken (`preventDefault`, true). False
+ *  for every other click and everywhere outside a workspace: the row does
+ *  what it always did (§56 WS-51). */
+export function takeNewTabClick(
+  e: NewTabClickGesture & { preventDefault(): void },
+  url: string,
+  mac: boolean = isMac,
+): boolean {
+  if (!isNewTabModClick(e, mac) || !topWorkspaceHost()) return false;
+  if (!openInNewTab(url)) return false;
+  e.preventDefault();
+  return true;
+}
+
+/** The event the native shell dispatches on a host window's top document
+ *  (fused_render `window_policy.host_open_script`, §56 WS-52): `{ url }`
+ *  opens that in-app page as a new tab, `{ url: null }` opens the new tab
+ *  menu (File → New Tab). The host marks it handled (`preventDefault`);
+ *  unheard (no host here after all), the script hands it back to the native
+ *  side, which opens a window as before. */
+export const WS_NATIVE_OPEN_EVENT = "fused:ws-native-open";
+
+/** The native side's message channel for this (`window.webkit.messageHandlers.<name>`). */
+export const WS_NATIVE_HANDLER = "fusedWorkspace";
+
+/** The host's `WS_NATIVE_OPEN_EVENT` listener (main.tsx, from boot on, so
+ *  an open sent while the layout mounts is kept, never a hop of the host's
+ *  own address): run now, or once the layout has registered. */
+export function onNativeWorkspaceOpen(e: Event): void {
+  const detail = (e as CustomEvent<{ url?: unknown } | null>).detail;
+  const url = detail && typeof detail.url === "string" ? detail.url : null;
+  e.preventDefault();
+  whenHostReady((api) => {
+    if (url === null) api.newTab?.();
+    else if (!api.openInNewTab?.(url)) api.openPage(url, { newTab: true });
+  });
+}
+
+/** Tell the native window what its TOP document is (main.tsx, once the
+ *  config decided): a workspace host or a page. The native side sends its
+ *  new-window opens to a host as tabs (§56 WS-52) and needs to know which
+ *  windows are hosts — decided at boot, so the preference alone cannot say.
+ *  Nothing in a frame, nor outside the desktop app. */
+export function announceWorkspaceRole(host: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (window.parent !== window) return;
+    const w = window as unknown as {
+      webkit?: { messageHandlers?: Record<string, { postMessage(m: string): void } | undefined> };
+    };
+    w.webkit?.messageHandlers?.[WS_NATIVE_HANDLER]?.postMessage(host ? "host" : "page");
+  } catch {
+    /* not the desktop app */
   }
 }
 

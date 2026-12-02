@@ -185,6 +185,16 @@ const ENTRIES = [
     keywords: "browser tabs window desktop safari chrome",
   },
   {
+    // THE IN-APP SEARCH'S KEY (SPEC §57): every platform, unlike the launcher
+    // rows below (the native panel is the Mac app's alone).
+    id: "search-hotkey",
+    group: "general",
+    section: "Keyboard",
+    label: "Open search",
+    description: "Search apps, bots and files from anywhere in the app window. To change it, click the key and press the new combination; Esc cancels.",
+    keywords: "hotkey shortcut keyboard search apps bots files command k palette",
+  },
+  {
     id: "launcher-hotkey",
     group: "general",
     section: "Keyboard",

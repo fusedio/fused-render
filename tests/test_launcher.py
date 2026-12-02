@@ -228,6 +228,171 @@ def test_prefs_launcher_keys(home, tmp_path):
     assert os.path.isfile(home / "prefs.json")
 
 
+def test_prefs_search_hotkey(home, tmp_path):
+    """The in-app search's key (SPEC §57): ⌘K by default on every platform,
+    stored canonically, refused whole when malformed or ⇧-only, and never a
+    launcher rebind (nothing binds it: the pages match it themselves)."""
+    calls = []
+    launcher.native_hooks.update({"rebind": calls.append})
+    client = _client(tmp_path)
+    assert client.get("/api/prefs").json()["search"] == {"hotkey": "cmd+k"}
+    r = client.put("/api/prefs", json={"search_hotkey": "cmd+shift+KeyF"}, headers=FUSED)
+    assert r.status_code == 200 and r.json()["search"]["hotkey"] == "shift+cmd+f"
+    assert calls == []
+    for bad in ("KeyK", "shift+KeyK", "cmd+nosuchkey"):
+        r = client.put("/api/prefs", json={"search_hotkey": bad}, headers=FUSED)
+        assert r.status_code == 400 and "'search_hotkey'" in r.json()["error"]
+    assert launcher.get_search_hotkey() == "shift+cmd+f"
+    assert client.put("/api/prefs", json={"search_hotkey": "cmd+k"}).status_code == 403
+    stored = json.loads((home / "prefs.json").read_text())
+    assert stored["search_hotkey"] == "shift+cmd+f" and "launcher_hotkey" not in stored
+    # A hand-edited bad value reads as the default.
+    (home / "prefs.json").write_text(json.dumps({**stored, "search_hotkey": "shift+k"}))
+    assert launcher.get_search_hotkey() == "cmd+k"
+
+
+@pytest.fixture
+def holds(monkeypatch):
+    """A fake clock and a clean hold set; no real expiry timer runs."""
+    clock = [1000.0]
+    monkeypatch.setattr(launcher, "_now", lambda: clock[0])
+    monkeypatch.setattr(launcher, "_suspend_holders", {})
+    monkeypatch.setattr(launcher, "_suspend_released", {})
+    monkeypatch.setattr(launcher, "_reschedule_expiry", lambda now: None)
+    return clock
+
+
+def test_suspend_holds_release_only_when_the_last_goes(home, holds):
+    """Two windows' in-app searches and the Preferences recorder each hold the
+    launcher's shortcuts (SPEC §57): one closing never re-arms them under the
+    others; the last one going binds them again."""
+    calls = []
+    launcher.native_hooks["suspend"] = calls.append
+    assert launcher.suspend_hold("win-a", True) is True
+    assert launcher.suspend_hold("win-b", True) is True
+    assert launcher.suspend_hold(None, True) is True  # the recorder
+    assert calls == [True]
+    assert launcher.suspend_hold("win-a", False) is True
+    assert launcher.suspend_hold(None, False) is True
+    assert calls == [True]
+    assert launcher.suspend_hold("win-b", False) is False
+    assert calls == [True, False]
+    # The recorder alone: today's on / off.
+    launcher.suspend_hold(None, True)
+    launcher.suspend_hold(None, False)
+    assert calls == [True, False, True, False]
+    # Letting go of a hold nobody took changes nothing.
+    assert launcher.suspend_hold("never", False) is False
+    assert calls == [True, False, True, False]
+
+
+def test_suspend_hold_expires_unless_reasserted(home, holds):
+    """A window that dies holding (no `pagehide`) lets go when its hold runs
+    out, so ⌥Space is never dead for good; a re-assert keeps it; the
+    recorder's hold never expires."""
+    calls = []
+    launcher.native_hooks["suspend"] = calls.append
+    launcher.suspend_hold("win-a", True)
+    holds[0] += launcher.SUSPEND_TTL_S - 1
+    launcher.suspend_hold("win-a", True)  # re-asserted
+    holds[0] += launcher.SUSPEND_TTL_S - 1
+    launcher.expire_suspend_holds()
+    assert calls == [True]
+    holds[0] += 2
+    launcher.expire_suspend_holds()
+    assert calls == [True, False]
+    launcher.suspend_hold(None, True)
+    holds[0] += 10 * launcher.SUSPEND_TTL_S
+    launcher.expire_suspend_holds()
+    assert calls == [True, False, True]
+
+
+def test_a_reassert_after_the_give_back_takes_nothing(home, holds):
+    """A page going away sends its give-back at once, so a re-assert still on
+    the wire can land after it: it must not take the hold again (nobody is
+    left to release it). The recorder's unnamed hold may always be retaken."""
+    calls = []
+    launcher.native_hooks["suspend"] = calls.append
+    launcher.suspend_hold("win-a", True)
+    assert launcher.suspend_hold("win-a", False) is False
+    assert launcher.suspend_hold("win-a", True) is False  # the late re-assert
+    assert calls == [True, False]
+    assert launcher.suspend_hold("win-b", True) is True  # another opening is its own name
+    launcher.suspend_hold("win-b", False)
+    launcher.suspend_hold(None, True)
+    launcher.suspend_hold(None, False)
+    assert launcher.suspend_hold(None, True) is True
+    launcher.suspend_hold(None, False)
+    holds[0] += launcher.SUSPEND_TTL_S + 1  # the refusal is forgotten with the hold's own lifetime
+    launcher.expire_suspend_holds()
+    assert "win-a" not in launcher._suspend_released
+
+
+def test_suspend_native_calls_follow_the_hold_order(home, holds):
+    """Two requests on two threads: the native side hears on/off in the order
+    the holds changed, so its last word is always "a hold stands" (here: none).
+    The hook stalls the first call until the second thread has finished — or,
+    with the calls serialised as they must be, until its bounded wait runs out."""
+    import threading
+
+    calls = []
+    in_hook = threading.Event()
+    other_done = threading.Event()
+
+    def hook(on):
+        if on and not calls:
+            in_hook.set()
+            other_done.wait(0.5)
+        calls.append(on)
+
+    launcher.native_hooks["suspend"] = hook
+    first = threading.Thread(target=launcher.suspend_hold, args=("win-a", True))
+    first.start()
+    assert in_hook.wait(5)
+
+    def release():
+        launcher.suspend_hold("win-a", False)
+        other_done.set()
+
+    second = threading.Thread(target=release)
+    second.start()
+    first.join(5)
+    second.join(5)
+    assert calls == [True, False]
+    assert calls[-1] is bool(launcher._suspend_holders)
+
+
+def test_suspend_route_takes_a_holder(home, tmp_path, holds):
+    calls = []
+    launcher.native_hooks["suspend"] = calls.append
+    client = _client(tmp_path)
+    r = client.post("/api/launcher/suspend", json={"on": True, "holder": "w1"}, headers=FUSED)
+    assert r.json() == {"ok": True, "suspended": True}
+    r = client.post("/api/launcher/suspend", json={"on": True}, headers=FUSED)  # the recorder, unchanged
+    r = client.post("/api/launcher/suspend", json={"on": False}, headers=FUSED)
+    assert r.json()["suspended"] is True and calls == [True]
+    r = client.post("/api/launcher/suspend", json={"on": False, "holder": "w1"}, headers=FUSED)
+    assert r.json()["suspended"] is False and calls == [True, False]
+    for bad in ({"on": True, "holder": 3}, {"on": True, "holder": ""}):
+        assert client.post("/api/launcher/suspend", json=bad, headers=FUSED).status_code == 400
+
+
+def test_search_recorder_keys_mirror_the_server():
+    """The Settings recorder refuses what a save would (SPEC §57): its key list
+    (search-key.ts `SEARCH_KEY_NAMES`) is exactly `hotkey.KEYCODES`."""
+    import re
+
+    from fused_render import hotkey
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    src = open(os.path.join(root, "frontend", "src", "platform", "lib", "search-key.ts"), encoding="utf-8").read()
+    body = re.search(r"SEARCH_KEY_NAMES: readonly string\[\] = \[(.*?)\];", src, re.S)
+    assert body, "SEARCH_KEY_NAMES not found in search-key.ts"
+    names = re.findall(r'"([^"]+)"', body.group(1))
+    assert len(names) == len(set(names))
+    assert set(names) == set(hotkey.KEYCODES)
+
+
 # ---- bot rows ----------------------------------------------------------------
 
 

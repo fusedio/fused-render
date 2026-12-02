@@ -3894,6 +3894,29 @@ describe("openSession / resumeRun / newChat", () => {
     controller.dispose();
   });
 
+  test("attaching to a scheduler-started run draws the opener with its inbox uuid and wire text", async () => {
+    const wire = '<pane-shot>[{"kind":"image","label":"pic","view":"/shots/p.png"}]</pane-shot>\n\nhello';
+    const { controller } = makeController({
+      history: () => ({ turns: [], transcript: null }),
+      poll: async (_f, n) =>
+        n === 0
+          ? poll({
+              message: wire,
+              segments: [text("x")],
+              text: "x",
+              inbox: [{ id: "i0", text: wire, uuid: "u1" }],
+            })
+          : poll({ done: true, text: "ok", segments: [text("ok")] }),
+    });
+    await controller.resumeRun("rA");
+    const users = controller.getState().turns.filter((t): t is UserTurn => t.role === "user");
+    expect(users).toHaveLength(1);
+    expect(users[0]!.text).toBe("hello");
+    expect(users[0]!.clientId).toBe("u1");
+    expect(users[0]!.raw).toBe(wire);
+    controller.dispose();
+  });
+
   test("a failed restore leaves an empty log and no trouble card", async () => {
     const { controller } = makeController({ history: () => ({ error: "no such session" }) });
     await controller.openSession("s-42");

@@ -92,7 +92,8 @@
    hover over the tabbar"): while the strip overflows, one floats over each of
    its ends — on the fade — shown only while the pointer is on the bar, and
    only where tabs lie beyond that edge. They take no room: nothing moves when
-   they come or go. */
+   they come or go. The strip's tabs span y 4-36 of the 36px bar (padding-top
+   4px), so a 24px button sits 8px down to be on the tabs' centre line. */
 .ws-strip-arrow,
 .ws-strip-new {
   flex: 0 0 auto;
@@ -101,7 +102,7 @@
   justify-content: center;
   width: 24px;
   height: 24px;
-  margin: 6px 4px 0;
+  margin: 8px 4px 0;
   padding: 0;
   border: none;
   border-radius: 6px;
@@ -117,7 +118,7 @@
 }
 .ws-strip-arrow {
   position: absolute;
-  top: 6px;
+  top: 8px;
   z-index: 1;
   margin: 0;
   /* The bar's own fill, so a tab's label under it does not show through. */
@@ -142,9 +143,15 @@
   opacity: 1;
   pointer-events: auto;
 }
-/* THE + (WS-44): right after the strip's own gutter. */
+/* THE + (WS-44): right beside the last tab (the tabs' own 2px gap), not past
+   the strip's 8px gutter as well: behind an inactive tab's hidden x seat that
+   gutter left the + floating. While the strip overflows the arrow floats over
+   its faded end, the + beside it. */
+.ws-strip {
+  padding-right: 0;
+}
 .ws-strip-new {
-  margin-left: 0;
+  margin-left: 2px;
 }
 /* Lit while its menu is up, as a rail door is beside its window. */
 .ws-strip-new.is-open {

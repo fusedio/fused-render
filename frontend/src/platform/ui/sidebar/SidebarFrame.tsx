@@ -9,6 +9,7 @@ import PanelIcon from "@platform/ui/PanelIcon";
 import { PANE_SLIDE_MS } from "@platform/lib/pane-presence";
 import { FusedMark } from "@platform/ui/FusedMark";
 import { navigateUrl } from "@platform/lib/router";
+import { takeNewTabClick } from "@platform/lib/workspace-bridge";
 import {
   getSidebarState,
   saveSidebarState,
@@ -172,8 +173,10 @@ function renderRailItem(item: SidebarRailItem, tip: RailTip, bare = false) {
           onFocus={onFocus}
           onBlur={onBlur}
           onClick={(e) => {
-            e.preventDefault();
             tip.hide();
+            // ⌘-click in a workspace: a new tab of the host (§56 WS-51).
+            if (takeNewTabClick(e, item.href!)) return;
+            e.preventDefault();
             if (door?.onActivate?.(activateHow(e)) === true) return;
             if (item.onClick) item.onClick(e);
             else navigateUrl(item.href!);
@@ -284,6 +287,8 @@ export function NavItem({
       className={"sidebar-item" + ((active ?? location.pathname === href) ? " active" : "")}
       {...sidebarDoorProps(door)}
       onClick={(e) => {
+        // ⌘-click in a workspace: a new tab of the host (§56 WS-51).
+        if (takeNewTabClick(e, href)) return;
         e.preventDefault();
         if (door?.onActivate?.(activateHow(e)) === true) return;
         if (onClick) onClick();
@@ -612,6 +617,8 @@ export function SidebarFrame({
           className="brand-home-link"
           title="Home"
           onClick={(e) => {
+            // ⌘-click in a workspace: the Home tab (§56 WS-51).
+            if (takeNewTabClick(e, homeHref)) return;
             e.preventDefault();
             navigateUrl(homeHref);
           }}

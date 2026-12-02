@@ -290,9 +290,9 @@ export type LeftEntryKind = "bookmark" | "search" | "other";
 
 /** WHAT A PLAIN CLICK ON A LEFT ENTRY DOES:
  *    - `page`: the entry's own click (its page, in the tab);
- *    - `card`: its card comes up, held till one press outside (temp) — in a
- *      host, Search where there is no launcher;
- *    - `launcher`: the Search row's Mac launcher.
+ *    - `search`: the Search row's — the window's in-app search (SPEC §57),
+ *      which exists everywhere now, so its click never holds the Home card
+ *      as the stand-in for a missing launcher (WS-31; hover still shows it).
  *  `hasCard`: the entry has a card that can stand now; `active`: the active
  *  tab shows the entry's page (a favourite then just opens, harmlessly);
  *  `collapsed`: the sidebar is its rail of icons. A favourite's ROW in the
@@ -307,11 +307,9 @@ export function leftEntryPress(o: {
   kind: LeftEntryKind;
   hasCard: boolean;
   active: boolean;
-  launcher: boolean;
   collapsed: boolean;
-}): "page" | "card" | "launcher" {
-  const cardOk = o.workspace && o.peekOn && o.hasCard;
-  if (o.kind === "search") return o.launcher || !cardOk ? "launcher" : "card";
+}): "page" | "card" | "search" {
+  if (o.kind === "search") return "search";
   return "page";
 }
 
@@ -325,11 +323,12 @@ export function leftCardHolds(o: { favourite: boolean; workspace: boolean; colla
   return !o.workspace || o.collapsed || o.held;
 }
 
-/** THE SEARCH ROW STANDS IN A HOST ONLY, in Home's place, and where it can
- *  do something: the launcher, or the Home card it carries (the file search).
- *  Outside a host the Home row has that card and there is no Search row. */
-export function leftSearchRowShown(o: { workspace: boolean; launcher: boolean; peekOn: boolean }): boolean {
-  return o.workspace && (o.launcher || o.peekOn);
+/** THE SEARCH ROW STANDS EVERYWHERE, on every platform: the in-app search is
+ *  always there to open (SPEC §57). In a host it stands in Home's place and
+ *  carries the Home card on hover; outside one it stands under the Home row
+ *  (which keeps the Home card) and has no card of its own. */
+export function leftSearchRowShown(_o: { workspace: boolean }): boolean {
+  return true;
 }
 
 /** A HOVER OR ARROWRIGHT OPENS THE ENTRY'S CARD, unless its page is the one

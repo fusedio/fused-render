@@ -278,6 +278,20 @@
 .ws-prs .task-pr-more:hover {
   color: var(--fg);
 }
+/* The second PR chip needs room: a narrow card hides it and swaps the wide
+   "+N" for the narrow one, whose count (and popover) includes that PR. */
+.ws-prs .ws-more-narrow {
+  display: none;
+}
+@container (max-width: 640px) {
+  .ws-prs .ws-pr-extra,
+  .ws-prs .ws-more-wide {
+    display: none;
+  }
+  .ws-prs .ws-more-narrow {
+    display: inline-flex;
+  }
+}
 /* A narrow card drops the message preview: line 2 is the project chip on the
    left and the facts on the right. When they do not fit side by side the facts
    wrap under the chip, and onto more rows, rather than slide over it. */

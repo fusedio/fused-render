@@ -47,6 +47,18 @@
 .task-pr-pop a:hover {
   text-decoration: underline;
 }
+.task-pr-pop a {
+  flex: none;
+}
+/* The PR's title, once GitHub has named it: muted, one line, cut with an ellipsis. */
+.task-pr-pop .task-pr-title {
+  min-width: 0;
+  max-width: 260px;
+  overflow: hidden;
+  color: var(--fg-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* THE PR TAG'S GLYPH (platform/ui/TaskPrChip): drawn only where a host asks
    for it — the shared task head (task-head.css `.task-head-chips`), which

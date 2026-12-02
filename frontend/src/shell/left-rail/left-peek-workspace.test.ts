@@ -1,6 +1,6 @@
 // Left sidebar preview in a workspace host (SPEC §56 WS-28…WS-31): only a
 // favourite's card pins; a click opens the page; the entry the active tab shows
-// opens no card; the Search row's click is the launcher, else its card.
+// opens no card; the Search row's click is the in-app search (SPEC §57).
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { PointerEvent as ReactPointerEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { PEEK_OPEN_MS, type Timers } from "@shell/claude-rail/rail-peek-lib";
@@ -16,7 +16,7 @@ import {
 import { leftCardStore, leftDoorFor, publishLeftItems, resetLeftPeekForTests, type LeftPeekItem } from "./left-peek-store";
 
 describe("what a click on a left entry does", () => {
-  const base = { workspace: true, peekOn: true, kind: "bookmark" as const, hasCard: true, active: false, launcher: false, collapsed: true };
+  const base = { workspace: true, peekOn: true, kind: "bookmark" as const, hasCard: true, active: false, collapsed: true };
   it("a favourite opens its page in the tab, its collapsed icon and its expanded row alike (no popup on click)", () => {
     expect(leftEntryPress(base)).toBe("page");
     expect(leftEntryPress({ ...base, collapsed: false })).toBe("page");
@@ -31,21 +31,17 @@ describe("what a click on a left entry does", () => {
     expect(leftEntryPress({ ...base, kind: "other" })).toBe("page");
     expect(leftEntryPress({ ...base, kind: "other", workspace: false })).toBe("page");
   });
-  it("Search: the launcher where there is one; in a host without one, its card", () => {
-    expect(leftEntryPress({ ...base, kind: "search", launcher: true })).toBe("launcher");
-    expect(leftEntryPress({ ...base, kind: "search" })).toBe("card");
-    expect(leftEntryPress({ ...base, kind: "search", workspace: false })).toBe("launcher");
+  it("Search: the in-app search, everywhere — never its card on a click (WS-31)", () => {
+    expect(leftEntryPress({ ...base, kind: "search" })).toBe("search");
+    expect(leftEntryPress({ ...base, kind: "search", collapsed: false })).toBe("search");
+    expect(leftEntryPress({ ...base, kind: "search", workspace: false })).toBe("search");
   });
 });
 
 describe("the other rules", () => {
-  it("the Search row stands in a host only: with the launcher, or with the preview on (the card it carries)", () => {
-    expect(leftSearchRowShown({ workspace: true, launcher: true, peekOn: false })).toBe(true);
-    expect(leftSearchRowShown({ workspace: true, launcher: false, peekOn: true })).toBe(true);
-    expect(leftSearchRowShown({ workspace: true, launcher: false, peekOn: false })).toBe(false);
-    // Outside a host there is no Search row: the Home card holds the search.
-    expect(leftSearchRowShown({ workspace: false, launcher: true, peekOn: true })).toBe(false);
-    expect(leftSearchRowShown({ workspace: false, launcher: false, peekOn: true })).toBe(false);
+  it("the Search row stands in both modes, on every platform (the in-app search is always there)", () => {
+    expect(leftSearchRowShown({ workspace: true })).toBe(true);
+    expect(leftSearchRowShown({ workspace: false })).toBe(true);
   });
   it("the entry whose page is on screen opens no card, host or not", () => {
     expect(leftCardOnHover({ active: true })).toBe(false);

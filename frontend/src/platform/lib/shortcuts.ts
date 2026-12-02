@@ -17,6 +17,7 @@ import {
   SHIFT_LABEL,
   isMac,
 } from "@platform/lib/platform";
+import { searchChordParts, searchHotkey } from "@platform/lib/search-key";
 
 export type Shortcut = { keys: string[]; label: string };
 export type ShortcutGroup = { title: string; items: Shortcut[] };
@@ -115,7 +116,8 @@ export function shortcutGroups(): ShortcutGroup[] {
 
     // ---- View ------------------------------------------------------------
     { group: "View", keys: [MOD_LABEL, "R"], label: "Refresh" },
-    { group: "View", keys: [MOD_LABEL, "K"], label: "Show this shortcut list" },
+    // The in-app search (SPEC §57): the key as Settings › Keyboard has it now.
+    { group: "View", keys: searchChordParts(searchHotkey()), label: "Search" },
     // The status-bar terminal drawer (TerminalDrawer.tsx). VS Code's own
     // Ctrl+` binding is also always bound, on every platform, as a reliable
     // alias — but this list documents the one chord users asked for, the
