@@ -519,12 +519,14 @@ class _Raster:
             a = self._coarse([b])[0] if a is None else a
             v = a[np.isfinite(a)]
             lo, hi = np.percentile(v, [2, 98]).tolist() if v.size else [0.0, 1.0]
+            d0, d1 = (max(v.min(), lo - (hi - lo) / 4), min(v.max(), hi + (hi - lo) / 4)) if v.size else (0, 0)
             if self.dtypes[b - 1] == "uint8" and self.count >= 3:
                 lo, hi = 0.0, 255.0
             self.stats[b] = {"min": float(v.min()) if v.size else None, "max": float(v.max()) if v.size else None,
                              "lo": lo, "hi": hi if hi > lo else lo + 1}
-            if v.size and v.max() > v.min():
-                self.stats[b]["hist"] = np.histogram(v, 40, (v.min(), v.max()))[0].tolist()
+            if d1 > d0:
+                self.stats[b].update(hist=np.histogram(np.clip(v, d0, d1), 40, (d0, d1))[0].tolist(),
+                                     hist_range=[float(d0), float(d1)])
             values = np.unique(v).astype(np.int64) if np.dtype(self.dtypes[b - 1]).kind in "iu" else v[:0]
             if 0 < values.size <= (256 if self.palette is not None else 24):
                 rgba = self._classes(values) if self.palette is None else self.palette[np.clip(values, 0, len(self.palette) - 1)]

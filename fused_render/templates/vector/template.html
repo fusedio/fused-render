@@ -152,13 +152,15 @@
   .lg-h b { display: block; font-weight: 620; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .lg-h small { display: block; color: var(--muted); font-size: 11px; }
   .lg-b { border-top: 1px solid var(--border); padding: 7px 10px 8px; }
-  .lg-t { font-size: 10.5px; font-weight: 640; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 6px;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lg-t { display: flex; gap: 8px; font-size: 10.5px; font-weight: 640; text-transform: uppercase; letter-spacing: .06em;
+    color: var(--muted); margin-bottom: 6px; white-space: nowrap; }
+  .lg-t span { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+  .lg-t em { font-style: normal; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--faint); }
   .lg-bar { height: 10px; border-radius: 5px; }
-  .lg-hist { display: block; width: 100%; height: 56px; color: var(--text); cursor: ew-resize; touch-action: none; }
-  .lg-foot { display: flex; align-items: center; gap: 10px; margin-top: 4px; font-size: 10.5px; color: var(--faint); }
-  .lg-foot span { flex: 1; }
-  .lg-foot button { border: 0; background: none; padding: 0; color: var(--accent); font-size: 10.5px; font-weight: 620; }
+  .lg-hist { display: block; width: 100%; height: 52px; color: var(--border-2); cursor: ew-resize; touch-action: none; }
+  .lg-foot { display: flex; align-items: center; gap: 10px; margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--border); }
+  .lg-foot b { flex: 1; font: 600 11px var(--mono); }
+  .lg-foot button { border: 0; background: none; padding: 0; color: var(--accent); font-size: 11px; font-weight: 620; }
   .lg-ends { display: flex; justify-content: space-between; margin-top: 3px; font: 10.5px var(--mono); color: var(--muted); }
   .lg-cats { max-height: 210px; overflow: auto; margin: 0 -4px; }
   .cat { display: flex; align-items: center; gap: 7px; padding: 3px 4px; font-size: 11.5px; }
@@ -356,13 +358,14 @@ function shade(hex, k){
 }
 const stops = () => (data.cmaps[style()] || data.cmaps.viridis).split(' ').map(c => '#' + c);
 const ramp = ([lo, hi], k = 1) => stops().flatMap((c, i, all) => [lo + (hi - lo) * i / (all.length - 1), shade(c, k)]);
+const quant = (s, p) => s[Math.min(s.length - 1, Math.floor(p * s.length))];
 function summarize(values){
   const present = values.filter(v => v !== null && v !== undefined), counts = new Map();
   for (const v of present) counts.set(String(v), (counts.get(String(v)) || 0) + 1);
   const numeric = present.length > 0 && present.every(v => typeof v === 'number');
   if (numeric && !(counts.size <= 12 && present.every(Number.isInteger))){
-    const s = Float64Array.from(present).sort(), q = p => s[Math.min(s.length - 1, Math.floor(p * s.length))];
-    const range = q(.02) < q(.98) ? [q(.02), q(.98)] : s[0] < s[s.length - 1] ? [s[0], s[s.length - 1]] : null;
+    const s = Float64Array.from(present).sort(), [a, b] = [quant(s, .02), quant(s, .98)];
+    const range = a < b ? [a, b] : s[0] < s[s.length - 1] ? [s[0], s[s.length - 1]] : null;
     if (range) return {range};
   }
   const cats = [...counts].sort(numeric ? (a, b) => a[0] - b[0] : (a, b) => b[1] - a[1]);
@@ -430,31 +433,32 @@ let viewKey = '', viewHist = null;
 function histogram(){
   if (raster()){
     const b = data.bands[+band() - 1];
-    return b.hist && {counts: b.hist, domain: [b.min, b.max], note: 'whole raster'};
+    return b.hist && {counts: b.hist, domain: b.hist_range, note: 'whole raster'};
   }
   if (histKey() === viewKey) return viewHist;
   const seen = new Map();
   for (const f of map.queryRenderedFeatures({layers: layerIds()})) seen.set(f.id, f.properties[colors.col]);
   const vals = Float64Array.from([...seen.values()].filter(v => typeof v === 'number')).sort(), n = vals.length;
-  const [d0, d1] = [vals[0], vals[n - 1]], counts = new Array(BINS).fill(0);
-  for (const v of vals) counts[Math.min(BINS - 1, Math.floor((v - d0) / ((d1 - d0) || 1) * BINS))]++;
+  const [a, b] = [quant(vals, .02), quant(vals, .98)], m = (b - a) / 4, counts = new Array(BINS).fill(0);
+  const [d0, d1] = b > a ? [Math.max(vals[0], a - m), Math.min(vals[n - 1], b + m)] : [vals[0], vals[n - 1]];
+  for (const v of vals) counts[Math.max(0, Math.min(BINS - 1, Math.floor((v - d0) / ((d1 - d0) || 1) * BINS)))]++;
   viewKey = histKey();
-  return viewHist = n ? {counts, domain: [d0, d1], fit: [vals[Math.floor(n * .02)], vals[Math.floor(n * .98)]],
-                         note: `${fmt(n)} in view`} : null;
+  return viewHist = n ? {counts, domain: [d0, d1], fit: [a, b], note: `${fmt(n)} in view`} : null;
 }
 function drawHist(cv, h, sel){
   const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight, ctx = cv.getContext('2d');
   cv.width = W * dpr; cv.height = H * dpr; ctx.scale(dpr, dpr);
-  const [d0, d1] = h.domain, [lo, hi] = curRange(), s = stops(), top = Math.max(...h.counts) || 1, bw = W / h.counts.length;
+  const [d0, d1] = h.domain, span = (d1 - d0) || 1, s = stops(), grey = getComputedStyle(cv).color;
+  const [lo, hi] = sel ? sel.map(x => d0 + x / W * span).sort((a, b) => a - b) : curRange();
+  const top = Math.max(...h.counts) || 1, bw = W / h.counts.length, x = v => Math.max(0, Math.min(W, (v - d0) / span * W));
+  ctx.fillStyle = grey; ctx.globalAlpha = .3;
+  ctx.fillRect(x(lo), 0, Math.max(1, x(hi) - x(lo)), H);
+  ctx.globalAlpha = 1;
   h.counts.forEach((c, i) => {
-    const t = (d0 + (i + .5) / h.counts.length * (d1 - d0) - lo) / (hi - lo), bh = c && Math.max(1, Math.sqrt(c / top) * (H - 2));
-    ctx.globalAlpha = t < 0 || t > 1 ? .35 : 1;
-    ctx.fillStyle = s[Math.round(Math.max(0, Math.min(1, t)) * (s.length - 1))];
-    ctx.fillRect(i * bw, H - bh, Math.max(1, bw - 1), bh);
+    const t = (d0 + (i + .5) / h.counts.length * span - lo) / (hi - lo), bh = c && Math.max(2, Math.sqrt(c / top) * (H - 4));
+    ctx.fillStyle = t < 0 || t > 1 ? grey : s[Math.round(t * (s.length - 1))];
+    ctx.fillRect(i * bw + .5, H - bh, Math.max(1, bw - 1.5), bh);
   });
-  ctx.globalAlpha = 1; ctx.fillStyle = getComputedStyle(cv).color;
-  for (const v of [lo, hi]) ctx.fillRect(Math.round(Math.max(0, Math.min(W - 1, (v - d0) / ((d1 - d0) || 1) * W))), 0, 1, H);
-  if (sel){ ctx.globalAlpha = .18; ctx.fillRect(Math.min(...sel), 0, Math.abs(sel[1] - sel[0]), H); }
 }
 function wireHist(cv, h){
   drawHist(cv, h);
@@ -471,10 +475,14 @@ function wireHist(cv, h){
     };
   };
 }
-const rampBody = (title, h) => `<div class="lg-t">${esc(title)}</div>${h ? '<canvas class="lg-hist" title="Drag across to set the color range"></canvas>'
-  : `<div class="lg-bar" style="background:linear-gradient(90deg,${stops()})"></div>`}<div class="lg-ends"><span>${
-  num(curRange()[0])}</span><span>${num(curRange()[1])}</span></div><div class="lg-foot"><span>${h ? h.note : ''}</span>${
-  h && h.fit ? '<button data-act="fit">Fit to view</button>' : ''}${P.stretch() ? '<button data-act="reset">Reset</button>' : ''}</div>`;
+const lgTitle = (title, note) => `<div class="lg-t"><span>${esc(title)}</span>${note ? `<em>${esc(note)}</em>` : ''}</div>`;
+function rampBody(title, h){
+  const [lo, hi] = curRange(), [e0, e1] = h ? h.domain : [lo, hi];
+  return lgTitle(title, h && h.note) + (h ? '<canvas class="lg-hist"></canvas>'
+    : `<div class="lg-bar" style="background:linear-gradient(90deg,${stops()})"></div>`) +
+    `<div class="lg-ends"><span>${num(e0)}</span><span>${num(e1)}</span></div>` + (h ? `<div class="lg-foot"><b>${num(lo)} – ${num(hi)}</b>${
+    h.fit ? '<button data-act="fit">Fit to view</button>' : ''}${P.stretch() ? '<button data-act="reset">Reset</button>' : ''}</div>` : '');
+}
 function rasterClasses(){
   const b = raster() && band() !== 'rgb' && data.bands[+band() - 1], s = style();
   if (!b || !b.classes || (s !== 'palette' && s !== 'classes')) return null;
@@ -487,10 +495,10 @@ function renderLegend(){
   const cls = rasterClasses(), cats = colors && colors.cats, ranged = !cls && autoRange();
   const h = ranged && legend.classList.contains('open') && histogram();
   let body = raster() || colors ? '' : `<div class="lg-cats">${catRow('all features', P.color())}</div>`;
-  if (cls) body = `<div class="lg-t">${esc(b.name)}</div><div class="lg-cats">${
+  if (cls) body = `${lgTitle(b.name)}<div class="lg-cats">${
     cls.map(([v, c]) => catRow(v, c)).join('')}</div>`;
   else if (ranged) body = rampBody(raster() ? b.name : colors.col, h);
-  else if (cats) body = `<div class="lg-t">${esc(colors.col)}</div><div class="lg-cats">${
+  else if (cats) body = `${lgTitle(colors.col)}<div class="lg-cats">${
     cats.map(([v, n], i) => catRow(v, catColor(i), n)).join('')}${
     colors.other ? catRow('other', OTHER_C, colors.other) : ''}${colors.none ? catRow('no value', NULL_C, colors.none) : ''}</div>`;
   lgPop.innerHTML = `<div class="lg-h"><b title="${esc(name)}">${esc(name)}</b><small>${esc(layerSummary())}</small></div>${
