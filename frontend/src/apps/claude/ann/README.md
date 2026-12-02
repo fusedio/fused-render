@@ -29,8 +29,58 @@ plugs in through the `AnnRecorder` seam in `types.ts`.
    `Attachment`, then `markSent(notes)` / `unmarkSent(notes)` on failure, and
    `resolveSent()` when a run that carried notes ends cleanly (T:10608).
 8. Host props: `annotateTarget` (hosted), `parentDocument` (XO overlay only),
-   `composerHome`, `canSend` (`activeRun || !sending`), `autoSubmit`,
-   `viewerOpen`, `onXOArm` (tab share when the native shot is off).
+   `page` (pages — see below), `composerHome`, `canSend`
+   (`activeRun || !sending`), `autoSubmit`, `viewerOpen`, `onXOArm` (tab
+   share when the native shot is off).
+
+## Pages (SPEC §56 WS-51)
+
+The workspace panel's chat marks whatever page the ACTIVE TAB shows, which
+is not its own pane. `ClaudeChat` takes `annotatePage` (its presence is the
+"foreign posture" switch) and `shotTarget` beside `annotateTarget`; in that
+posture `annotateTarget` feeds only this subsystem and the camera, never the
+app-state reads, and the seats move to the composer's page chip row.
+
+`useAnnotations({ page })` turns pages on: `store.add` stamps every new note
+with `page` / `pageLabel` / `pagePath`, and `ann/pages` answers "is this note
+on the page on screen" for the pin paint, the chip editor's placement, the
+chips' page caption and the send's split (`splitByPage`: the page on screen
+is photographed, every other page's notes go with `ANN_OFFSCREEN_OTHER_PAGE`).
+A note with no `page` belongs to whatever target there is. Omit `page` and
+nothing changes.
+
+Stage 2 (same section of the SPEC), all gated on `page`:
+
+* `pageUrl` — each note also keeps the page's in-app address (`AnnPage.url`);
+  `AnnChips` takes `onShowPage`, and a chip of another page calls it instead of
+  editing. `pageUrl` never goes on the wire.
+* `useAnnotations({ destination })` — the mode bar's dim "→ <chat>" (`.dest`,
+  built by `paintBar` only when the getter answers; folded first by `t0`,
+  `geometry.destFolds`).
+* Owner-document keys — with `page`, `onEscape` / `onDoneChord` are also bound
+  (capture) on the target frame's OWNER document, re-pointed by the paint,
+  removed on unmount and on the hosted teardown.
+
+Stage 3, a picture kept per page (SPEC §56 WS-52), also gated on `page`:
+
+* `page-shots.ts` — `createPageShots` keeps, per page key, the raw bitmap of
+  that page plus each pending note's spot in it (`overview.spotsFor`), and the
+  letter each pin wore then. It is never lettered: a letter is the note's place
+  in the whole list and moves when a note is removed. It retakes
+  `PAGE_SHOT_DELAY_MS` (250 ms) after that page's notes change, only while that
+  page is on screen, waits behind a send's own capture, and frees a page's
+  picture when it has no unsent note left.
+* `useAnnotations` builds it when `page` is present (`take` = `spotsFor` +
+  `capturePaneBitmap` under `PAGE_SHOT_BUDGET_MS`, the tab-share strategy
+  off) and calls `touch()` from `store.subscribe`.
+* `overviewForSend` now returns `{ notes, overview, page?, others? }`: `page`
+  is the page `overview` is of; `others` has one `PageOverview` per other page
+  with a kept picture, encoded by `shots/capture.encodeShot` from the kept
+  bitmap with `badgesFromSpots(group, shot.spots, ANN_OFFSCREEN_AFTER_PICTURE)`.
+  At most `ANN_PAGE_PICTURES_MAX` pages per message (the shown page first, then
+  newest notes); a page with no kept picture keeps `ANN_OFFSCREEN_OTHER_PAGE`,
+  one beyond the cap gets `ANN_OFFSCREEN_PAGE_CAP`. `ClaudeChat.takeAnnotations`
+  uploads each and names them for their page.
 
 Not ported here (owned elsewhere, by design): `paneview` (`pane/useNarrowView`),
 the encode ladder and the badge draw (`shots/`), the annotations stanza grammar

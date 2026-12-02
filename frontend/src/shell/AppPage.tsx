@@ -79,7 +79,7 @@ import { useFavicon, useUrlVersion } from "@platform/lib/hooks";
 import { isRasterIconUrl, useThemedIconSrc } from "@platform/lib/app-icon-src";
 import { isOverlayOpen } from "@platform/lib/ui-overlay";
 import { openInWorkspace, useWorkspacePlace } from "@platform/lib/workspace-bridge";
-import { IS_WS_FRAME, confirmLeave, navigateUrl, replaceSearch, spaLinkProps, urlForFsPath, viewUrlForFsPath } from "@platform/lib/router";
+import { IS_WS_FRAME, WS_ROLE, confirmLeave, navigateUrl, replaceSearch, spaLinkProps, urlForFsPath, viewUrlForFsPath } from "@platform/lib/router";
 import { snapshotFrameSrc } from "@platform/lib/snapshot-param";
 import {
   AppWindow,
@@ -252,6 +252,11 @@ function renderOverviewFrame({ slug, dir, entry, snapshot }: TabCtx): ReactNode 
         className="app-page-frame"
         src={frameSrc}
         title={`App: ${slug}`}
+        // IN A WORKSPACE TAB the running app is what the window's panel chat
+        // marks (SPEC §56 WS-51): the host reads this mark down through the
+        // tab. Off a tab the page's own Claude pane finds this frame by its
+        // class (`annotateTarget` below), so nothing changes there.
+        data-fused-annotate-target={WS_ROLE === "tab" ? "" : undefined}
       />
     </div>
   ) : entryPath ? (

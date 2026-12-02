@@ -12,7 +12,7 @@
 // per note — a walkthrough clicking ten spots must not raise ten pickers.
 // Released when the user ends the share (`ended`), when the target stops being
 // cross-origin, and on pagehide.
-import { flashOverlays } from "./native-capture";
+import { flashOverlays, frameOffset } from "./native-capture";
 import type { PaneBitmap } from "./types";
 
 let stream: MediaStream | null = null;
@@ -308,6 +308,22 @@ function painted(): Promise<void> {
   ]);
 }
 
+/** The window whose viewport the tab share shows (the top one) and where
+ *  `host`'s viewport sits inside it; `host` itself at (0, 0) when it is the
+ *  top or the walk is refused (a cross-origin ancestor). */
+function topViewOf(host: Window): { view: Window; x: number; y: number } {
+  try {
+    const top = host.top;
+    if (!top || top === host) return { view: host, x: 0, y: 0 };
+    const off = frameOffset(host);
+    if (!off) return { view: host, x: 0, y: 0 };
+    void top.innerWidth;
+    return { view: top, x: off.x, y: off.y };
+  } catch {
+    return { view: host, x: 0, y: 0 };
+  }
+}
+
 /** One frame of the tab, cropped to `frame`'s rect and drawn at its CSS size.
  *
  *  Same answer shape as the other two paths, so every consumer runs unchanged: a
@@ -373,9 +389,18 @@ async function captureFromShare(frame: HTMLIFrameElement, host: Window): Promise
     // The captured frame is the tab's viewport at the capture's own resolution;
     // the iframe's rect in that viewport, scaled the same way, is the crop
     // (T:9752).
-    const sx = video.videoWidth / host.innerWidth;
-    const sy = video.videoHeight / host.innerHeight;
-    const r = frame.getBoundingClientRect();
+    //
+    // THE BROWSER TAB'S viewport is the TOP window's, which is not always the
+    // window that owns the frame: in a workspace tab (SPEC §56 WS-51) the
+    // canvas's workbench frame sits in a tab document framed by the host, so
+    // its rect is measured from the tab's corner. Walked up to the top through
+    // the frame offsets, as the native road does (`screenRect`); where the
+    // frame's window IS the top — every layout before tabs — nothing moves.
+    const top = topViewOf(host);
+    const sx = video.videoWidth / top.view.innerWidth;
+    const sy = video.videoHeight / top.view.innerHeight;
+    const r0 = frame.getBoundingClientRect();
+    const r = { left: r0.left + top.x, top: r0.top + top.y, width: r0.width, height: r0.height };
     const w = Math.max(1, Math.round(r.width));
     const h = Math.max(1, Math.round(r.height));
     const canvas = document.createElement("canvas");

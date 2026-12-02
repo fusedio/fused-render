@@ -1,0 +1,213 @@
+// A PICTURE KEPT PER PAGE, for the notes of a page that is not on screen when
+// the message goes (SPEC §56 WS-52).
+//
+// A chat beside the tabs marks whichever page the shown tab holds, and one
+// message may carry notes made on several. Only the shown page can be
+// photographed at send time — a tab that is not shown is `display: none`, with
+// no layout and no pixels — so each page's picture is taken WHILE its notes are
+// being made, kept here, and lettered when the message goes.
+//
+// What is kept is the RAW bitmap plus each note's spot in it, never a lettered
+// picture: a letter is a note's position in the whole list, and removing an
+// earlier note moves it. The spots and the bitmap come from one instant
+// (`take`), which is the same rule the send-time overview obeys.
+//
+// Plain TS, no DOM and no React: `useAnnotations` hands in the camera.
+import type { CaptureResult, PaneBitmap } from "../shots/types";
+import type { AnnSpot } from "./overview";
+import { noteOnPage } from "./pages";
+import type { Annotation } from "./types";
+
+/** How long after the last change to a page's notes its picture is retaken.
+ *  Short, because a note made just before a tab switch has no spot on the kept
+ *  picture unless this fired first; not zero, so a run of quick edits is one
+ *  capture. */
+export const PAGE_SHOT_DELAY_MS = 250;
+
+/** What the camera hands back: one bitmap and, from the same instant, where
+ *  each of the page's notes is in it. */
+export interface PageShotTaken {
+  pane: PaneBitmap;
+  via: CaptureResult["via"];
+  /** The picture's own caveats (`shots/dom-capture.caveatsOf`), read while the
+   *  page was there to ask. */
+  caveats: string[];
+  spots: Record<string, AnnSpot>;
+}
+
+export interface PageShot extends PageShotTaken {
+  page: string;
+  /** The letter each note's PIN wore when the picture was taken: the pins are
+   *  on the screen, so a native still shows them, and a letter that has moved
+   *  since is something the send has to say. */
+  letters: Record<string, string>;
+  at: number;
+}
+
+export interface PageShotsDeps {
+  /** The key of the page on screen, or null when there is none to photograph. */
+  page(): string | null;
+  /** Every unsent note, all pages. */
+  pending(): readonly Annotation[];
+  /** Every note a picture is still owed to: the unsent ones, and the ones a
+   *  send has taken but may yet hand back (a send that fails un-marks its
+   *  notes, and a retry needs the picture they were sent with). Left out, the
+   *  unsent ones alone. */
+  held?(): readonly Annotation[];
+  /** The letter a note's pin wears now. */
+  letter(note: Annotation): string;
+  /** Photograph the page on screen and place these notes in the picture. Null
+   *  for every "cannot"; never throws for a reason the reader could act on. */
+  take(notes: readonly Annotation[]): Promise<PageShotTaken | null>;
+  /** A send's own capture is in flight: this one waits its turn. */
+  busy?(): boolean;
+  delayMs?: number;
+  now?(): number;
+  setTimer?(fn: () => void, ms: number): unknown;
+  clearTimer?(id: unknown): void;
+}
+
+export interface PageShots {
+  /** The notes changed: retake the shown page's picture soon, and let go of
+   *  the picture of any page that has no unsent note left. */
+  touch(): void;
+  get(page: string): PageShot | null;
+  /** Resolves once nothing is scheduled or running. */
+  settled(): Promise<void>;
+  dispose(): void;
+}
+
+/** Let a kept bitmap's memory go now rather than at the next collection. */
+function release(shot: PageShot | undefined): void {
+  const c = shot?.pane.canvas as { width?: number; height?: number } | undefined;
+  if (!c) return;
+  try {
+    c.width = 0;
+    c.height = 0;
+  } catch {
+    /* an ImageBitmap or a foreign canvas: the collector's */
+  }
+}
+
+export function createPageShots(deps: PageShotsDeps): PageShots {
+  const delay = deps.delayMs ?? PAGE_SHOT_DELAY_MS;
+  const now = deps.now ?? (() => Date.now());
+  const setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
+  const clearTimer = deps.clearTimer ?? ((id) => clearTimeout(id as ReturnType<typeof setTimeout>));
+  const shots = new Map<string, PageShot>();
+  let timer: unknown = null;
+  let running: Promise<void> | null = null;
+  let again = false;
+  let disposed = false;
+  let idle: (() => void)[] = [];
+
+  const notesOf = (page: string) => deps.pending().filter((n) => noteOnPage(n, page, true));
+
+  function prune(): void {
+    const live = new Set<string>();
+    for (const n of (deps.held ?? deps.pending)()) if (n.page !== undefined) live.add(n.page);
+    for (const [page, shot] of shots) {
+      if (live.has(page)) continue;
+      release(shot);
+      shots.delete(page);
+    }
+  }
+
+  function settle(): void {
+    if (timer !== null || running) return;
+    const waiting = idle;
+    idle = [];
+    for (const done of waiting) done();
+  }
+
+  function schedule(): void {
+    if (disposed) return;
+    if (timer !== null) clearTimer(timer);
+    timer = setTimer(fire, delay);
+  }
+
+  function fire(): void {
+    timer = null;
+    if (disposed) return;
+    // One capture at a time: a change that lands during one is taken by the
+    // next, which starts when this one ends.
+    if (running) {
+      again = true;
+      return;
+    }
+    if (deps.busy?.()) {
+      schedule();
+      return;
+    }
+    const page = deps.page();
+    const notes = page === null ? [] : notesOf(page).filter((n) => n.page !== undefined);
+    if (page === null || !notes.length) {
+      settle();
+      return;
+    }
+    const letters: Record<string, string> = {};
+    for (const n of notes) letters[n.id] = deps.letter(n);
+    running = deps
+      .take(notes)
+      .catch(() => null)
+      .then((taken) => {
+        running = null;
+        if (disposed) {
+          if (taken) release({ ...taken, page, letters, at: 0 });
+          return;
+        }
+        // THE PICTURE IS OF `page` ONLY IF IT WAS STILL THE ONE ON SCREEN: a
+        // capture that straddled a tab switch photographed something else.
+        if (taken && deps.page() === page) {
+          release(shots.get(page));
+          shots.set(page, { ...taken, page, letters, at: now() });
+        } else if (taken) {
+          release({ ...taken, page, letters, at: 0 });
+        }
+        prune();
+        if (again) {
+          again = false;
+          schedule();
+        }
+        settle();
+      });
+  }
+
+  return {
+    touch() {
+      if (disposed) return;
+      prune();
+      const page = deps.page();
+      if (page !== null && notesOf(page).some((n) => n.page !== undefined)) schedule();
+    },
+    get: (page) => shots.get(page) ?? null,
+    settled() {
+      if (timer === null && !running) return Promise.resolve();
+      return new Promise<void>((res) => idle.push(res));
+    },
+    dispose() {
+      disposed = true;
+      if (timer !== null) clearTimer(timer);
+      timer = null;
+      for (const shot of shots.values()) release(shot);
+      shots.clear();
+      const waiting = idle;
+      idle = [];
+      for (const done of waiting) done();
+    },
+  };
+}
+
+/** The notes of a kept picture whose pin letter has moved since it was taken:
+ *  the sentence the picture's `viewNote` carries, or "" when none did. A pin is
+ *  on the screen, so a native still shows it wearing its OLD letter beside the
+ *  badge burned in with the new one. */
+export function staleLettersNote(shot: PageShot, notes: readonly Annotation[]): string {
+  const moved = notes.some((n) => {
+    const was = shot.letters[n.id];
+    return was !== undefined && !!n.label && was !== n.label;
+  });
+  return moved
+    ? "the small round pins visible in this picture wear an earlier lettering — read the red badges, which are the letters the notes use"
+    : "";
+}

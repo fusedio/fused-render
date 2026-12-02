@@ -122,6 +122,9 @@ export interface Viewable {
   thumb?: string;
   size?: number;
   name?: string;
+  /** The page a camera picture is of, where pictures are of pages beside the
+   *  chat (SPEC §56 WS-51): the chip is named for it. */
+  pageLabel?: string;
   viewNote?: string;
   why?: string;
   /** Still in the tray: only then can Discard tell the truth (T:10768). */
@@ -157,6 +160,7 @@ export function toViewable(att: Attachment, pending = true): Viewable {
     ...(att.thumb ? { thumb: att.thumb } : {}),
     ...(typeof att.size === "number" ? { size: att.size } : {}),
     ...(att.name ? { name: att.name } : {}),
+    ...(att.pageLabel ? { pageLabel: att.pageLabel } : {}),
     ...(att.viewNote ? { viewNote: att.viewNote } : {}),
     ...(att.why ? { why: att.why } : {}),
     pending,

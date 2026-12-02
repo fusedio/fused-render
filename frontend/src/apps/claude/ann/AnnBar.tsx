@@ -21,7 +21,7 @@ import {
   ANN_TOKEN_ROOT,
   type AnnMode,
 } from "./types";
-import { barFolds, type BarMetrics } from "./geometry";
+import { barFolds, destFolds, type BarMetrics } from "./geometry";
 
 export interface AnnBarHandlers {
   /** ✓ Done — commit the open draft, send every pending note, disarm (T:6225). */
@@ -220,7 +220,7 @@ export function barClock(bar: HTMLElement, text: string): void {
  *  which fire before paint, so the probe never flashes on screen. */
 export function barFit(bar: HTMLElement | null): void {
   if (!bar || !bar.classList.contains("show")) return;
-  bar.classList.remove("t1", "t2", "t3");
+  bar.classList.remove("t0", "t1", "t2", "t3");
   const view = bar.ownerDocument.defaultView;
   if (!view) return;
   const cs = view.getComputedStyle(bar);
@@ -235,6 +235,12 @@ export function barFit(bar: HTMLElement | null): void {
   });
   const txt = bar.querySelector(".txt");
   const wide = read();
+  // The destination, first to go (foreign posture only: no node, no fold). It
+  // was measured displayed — the classes were all cleared above.
+  const dest = bar.querySelector(".dest") as HTMLElement | null;
+  if (dest && destFolds(box, gap, txt ? txt.scrollWidth : 0, dest.offsetWidth, wide)) {
+    bar.classList.add("t0");
+  }
   const first = barFolds(box, gap, txt ? txt.scrollWidth : 0, wide);
   if (first.t1) bar.classList.add("t1");
   if (!first.t2) return;
@@ -288,6 +294,31 @@ export interface BarPaintState {
   onPickerClick?: (e: Event) => void;
   /** This component's own document, for the theme read. */
   ownDoc: Document;
+  /** The chat the notes go to (foreign posture, SPEC §56 WS-51): drawn dim
+   *  after the sentence as "→ <title>". Absent or empty: the bar has no such
+   *  node at all, exactly as before. */
+  destination?: string | null;
+}
+
+/** The bar's `.dest` node, made on demand inside `.lead` after the sentence and
+ *  removed again when there is nothing to say — so a bar that never has a
+ *  destination never has the node. */
+function paintDest(bar: HTMLElement, destination: string | null | undefined): void {
+  const lead = bar.querySelector(".lead");
+  let node = bar.querySelector(".dest") as HTMLElement | null;
+  if (!destination || !lead) {
+    if (node) node.remove();
+    bar.classList.remove("t0");
+    return;
+  }
+  if (!node) {
+    node = bar.ownerDocument.createElement("span");
+    node.className = "dest";
+    lead.append(node);
+  }
+  const text = "→ " + destination;
+  if (node.textContent !== text) node.textContent = text;
+  node.title = "These notes go to this chat: " + destination;
 }
 
 /** T:6820 `annBarPaint`. Derived, never toggled: every path that changes the
@@ -315,7 +346,8 @@ export function paintBar(bar: HTMLElement, s: BarPaintState): void {
   const txt = bar.querySelector(".txt");
   if (txt) txt.textContent = words[1];
   bar.classList.toggle("show", show);
-  if (!show) bar.classList.remove("t1", "t2", "t3"); // a fresh fit on the next show
+  if (!show) bar.classList.remove("t0", "t1", "t2", "t3"); // a fresh fit on the next show
+  paintDest(bar, s.destination);
   if (show && s.picker) {
     const slot = bar.querySelector(".slot");
     if (slot && s.picker.parentNode !== slot) {

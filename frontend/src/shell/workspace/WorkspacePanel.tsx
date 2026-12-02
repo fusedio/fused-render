@@ -23,6 +23,7 @@ import { chatMount, type PanelParamsHost } from "./panel-params";
 import { panelLayout, rightSession, type RightView } from "./workspace-lib";
 import { ChatView } from "./panel/ChatView";
 import { ModeView } from "./panel/FrameViews";
+import type { AnnPage } from "@apps/claude";
 
 /** How far under the floor a drag shuts the panel (the canvas page's number). */
 const CLOSE_UNDER = 60;
@@ -51,6 +52,18 @@ export interface WorkspacePanelProps {
   onDragClose: () => Promise<boolean>;
   /** A link or door pressed in a view (classify, then left or right). */
   onNavigate: (url: string) => void;
+  /** The active tab's page, for the chat's Screenshot / Comment / Annotate
+   *  (SPEC §56 WS-51): its marked content frame, a description of it, and the
+   *  tab's own frame for the camera. Stable getters reading the host's live
+   *  tabs. */
+  annotateTarget: () => HTMLIFrameElement | null;
+  annotatePage: () => AnnPage | null;
+  shotTarget: () => HTMLIFrameElement | null;
+  /** A chip of another page's note was pressed: show that page (SPEC §56
+   *  WS-51). */
+  onShowPage: (page: { key: string; url: string | null }) => void;
+  /** The chat's unsent notes per page key, when they change; `{}` on unmount. */
+  onPageNotes: (counts: Record<string, number>) => void;
 }
 
 export function WorkspacePanel(p: WorkspacePanelProps) {
@@ -153,6 +166,11 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
         events={p.chatEvents}
         onHide={p.onHide}
         onNavigate={p.onNavigate}
+        annotateTarget={p.annotateTarget}
+        annotatePage={p.annotatePage}
+        shotTarget={p.shotTarget}
+        onShowPage={p.onShowPage}
+        onPageNotes={p.onPageNotes}
       />
     );
   } else if (v.kind === "mode") {

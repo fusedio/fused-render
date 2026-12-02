@@ -317,6 +317,26 @@
   object-fit: contain;
 }
 
+/* The count of unsent annotation notes, after the tab's name: quiet (the
+   tint the close button's hover uses), in flow so it never covers the name or
+   the icon. A tab is at least 120px wide, so a short name's tab does not
+   change width when it appears. */
+.ws-tab-notes {
+  flex: 0 0 auto;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  background: rgba(var(--tint), 0.14);
+  color: var(--fg);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 15px;
+  text-align: center;
+  pointer-events: none;
+}
+
 .ws-tab-label {
   /* Shrinks (ellipsis at the cap), never grows: the tab is the label. */
   flex: 0 1 auto;

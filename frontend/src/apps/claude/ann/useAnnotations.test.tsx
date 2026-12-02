@@ -23,6 +23,8 @@ const { useAnnotations, seatsAria } = await import("./useAnnotations");
 const { createMemoryParamsStore } = await import("../params/store");
 const { isMac } = await import("@platform/lib/platform");
 import type { AnnotationsApi } from "./useAnnotations";
+import type { AnnPage } from "./types";
+const { ANN_OFFSCREEN_OTHER_PAGE } = await import("./types");
 
 /** ONE body object shared by the fake document and its elements: `pathOf` walks
  *  `parentElement` until it reaches `doc.body`. */
@@ -200,6 +202,8 @@ function Probe(props: {
   /** `ok: false` is a composer that REFUSED the send — the round must then stay
    *  armed rather than disarming over notes nobody was handed. */
   autoSubmits: { n: number; ok?: boolean };
+  /** A chat with pages (SPEC §56 WS-51): the page on screen. */
+  page?: () => AnnPage | null;
 }) {
   const [params] = [PARAMS];
   const ann = useAnnotations({
@@ -207,6 +211,7 @@ function Probe(props: {
     hosted: false,
     noPane: false,
     annotateTarget: () => props.frame,
+    ...(props.page ? { page: props.page } : {}),
     canSend: () => true,
     autoSubmit: () => {
       props.autoSubmits.n += 1;
@@ -227,15 +232,32 @@ beforeEach(() => {
   api = null;
 });
 
-function mount() {
+function mount(page?: () => AnnPage | null, owner?: ReturnType<typeof registry>) {
   const f = framed();
+  // The tab page's own document, which owns the target frame (SPEC §56 WS-51).
+  if (owner) {
+    (f.frame as unknown as { ownerDocument: unknown }).ownerDocument = {
+      addEventListener: (t: string, fn: (e: unknown) => void, cap?: unknown) => {
+        if (cap === true) owner.add(t, fn);
+      },
+      removeEventListener: (t: string, fn: (e: unknown) => void, cap?: unknown) => {
+        if (cap === true) owner.remove(t, fn);
+      },
+    };
+  }
   const o = ownDocument();
   const p = popNode(o.doc);
   const autoSubmits = { n: 0 };
   let r!: ReturnType<typeof create>;
   act(() => {
     r = create(
-      <Probe frame={f.frame} ownDoc={o.doc} pop={p.pop} autoSubmits={autoSubmits} />,
+      <Probe
+        frame={f.frame}
+        ownDoc={o.doc}
+        pop={p.pop}
+        autoSubmits={autoSubmits}
+        {...(page ? { page } : {})}
+      />,
     );
   });
   mounted.push(r);
@@ -869,6 +891,138 @@ test("a wordless mark waits for the walkthrough's words, whoever presses send", 
     out = await api!.overviewForSend(opts);
   });
   expect(out.notes.map((n) => n.content)).toContain("and this bit here");
+});
+
+// ── pages (SPEC §56 WS-51) ──────────────────────────────────────────────────
+
+test("a chat with pages stamps each note and badges only the page on screen", async () => {
+  const A: AnnPage = { key: "/a", label: "a.html", path: "/w/a.html", kind: "file" };
+  const B: AnnPage = { key: "/b", label: "Home", path: null, kind: "page" };
+  let page: AnnPage | null = A;
+  const w = mount(() => page);
+  act(() => {
+    api!.store.add({ content: "on a" });
+  });
+  page = B;
+  act(() => {
+    api!.store.add({ content: "on b" });
+  });
+  expect(api!.store.list().map((n) => n.page)).toEqual(["/a", "/b"]);
+
+  // On B: B's note is the picture's; A's goes with no badge and says why.
+  let shots = 0;
+  const opts = {
+    timeoutMs: 5_000,
+    strategies: {
+      native: async () => {
+        shots += 1;
+        return null;
+      },
+    },
+  };
+  let out!: Awaited<ReturnType<AnnotationsApi["overviewForSend"]>>;
+  await act(async () => {
+    out = await api!.overviewForSend(opts);
+  });
+  const by = Object.fromEntries(out.notes.map((n) => [n.content, n]));
+  expect(by["on a"].offscreen).toBe(ANN_OFFSCREEN_OTHER_PAGE);
+  // No picture was kept of A (nothing has been captured here), so it goes as
+  // words, and the result names the page the overview is of (WS-52).
+  expect(out.others ?? []).toEqual([]);
+  expect(out.page?.key).toBe("/b");
+  expect(by["on b"].offscreen).not.toBe(ANN_OFFSCREEN_OTHER_PAGE);
+  // Letters by whole-list position, whichever page.
+  expect([by["on a"].label, by["on b"].label]).toEqual(["A", "B"]);
+  expect(shots).toBe(1);
+
+  // A page with none of the notes on it photographs nothing at all.
+  page = { key: "/c", label: "c", path: null, kind: "page" };
+  shots = 0;
+  await act(async () => {
+    out = await api!.overviewForSend(opts);
+  });
+  expect(out.overview).toBeNull();
+  expect(shots).toBe(0);
+  expect(out.notes.every((n) => n.offscreen === ANN_OFFSCREEN_OTHER_PAGE)).toBe(true);
+  // The page poll is a timer: stop it before the next test.
+  act(() => w.r.unmount());
+});
+
+test("chips of another page's notes carry that page's label", () => {
+  let page: AnnPage | null = { key: "/a", label: "a.html", path: null, kind: "file" };
+  const w = mount(() => page);
+  act(() => {
+    api!.store.add({ content: "x" });
+  });
+  expect(api!.chips[0].pageLabel).toBeUndefined();
+  page = { key: "/b", label: "b", path: null, kind: "page" };
+  // The paint is what re-reads the page; any repaint will do.
+  act(() => api!.render());
+  expect(api!.chips[0].pageLabel).toBe("a.html");
+  act(() => w.r.unmount());
+});
+
+// ── Escape and ⌘↩ in the tab page's own document (SPEC §56 WS-51) ───────────
+
+test("foreign posture: Escape and ⌘↩ are heard on the target frame's OWNER document too", () => {
+  const owner = registry();
+  const w = mount(() => ({ key: "/a", label: "a", path: null, kind: "page" }), owner);
+  act(() => api!.render());
+  // ONE capture keydown there, however many paints.
+  act(() => api!.render());
+  expect(owner.listeners.map((l) => l.type)).toEqual(["keydown"]);
+  arm();
+  expect(api!.mode).toBe("comment");
+  let prevented = 0;
+  act(() => owner.fire("keydown", { key: "Escape", preventDefault: () => prevented++ }));
+  expect(prevented).toBe(1);
+  expect(api!.mode).toBe("off");
+
+  // ⌘↩ finishes an armed round from there.
+  arm();
+  act(() => {
+    api!.store.add({ content: "x" });
+    owner.fire("keydown", doneChord({ preventDefault: () => prevented++ }));
+  });
+  expect(prevented).toBe(2);
+  expect(w.autoSubmits.n).toBe(1);
+});
+
+test("an UNARMED press on the owner document is nobody's: no preventDefault", () => {
+  const owner = registry();
+  mount(() => ({ key: "/a", label: "a", path: null, kind: "page" }), owner);
+  act(() => api!.render());
+  let prevented = 0;
+  act(() => {
+    owner.fire("keydown", { key: "Escape", preventDefault: () => prevented++ });
+    owner.fire("keydown", doneChord({ preventDefault: () => prevented++ }));
+  });
+  expect(prevented).toBe(0);
+});
+
+test("the owner-document listener comes off on unmount", () => {
+  const owner = registry();
+  const w = mount(() => ({ key: "/a", label: "a", path: null, kind: "page" }), owner);
+  act(() => api!.render());
+  expect(owner.listeners).toHaveLength(1);
+  act(() => w.r.unmount());
+  expect(owner.listeners).toHaveLength(0);
+});
+
+test("without pages no owner-document listener is ever bound", () => {
+  const owner = registry();
+  mount(undefined, owner);
+  act(() => api!.render());
+  expect(owner.listeners).toHaveLength(0);
+});
+
+test("without pages nothing is stamped and no chip is captioned", () => {
+  mount();
+  act(() => {
+    api!.store.add({ content: "x" });
+  });
+  expect("page" in api!.store.list()[0]).toBe(false);
+  expect(api!.chips[0].pageLabel).toBeUndefined();
 });
 
 // ── the hosted teardown (P3-17, P3-31; PR3 review findings #1 and #5) ───────

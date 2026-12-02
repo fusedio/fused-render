@@ -14118,3 +14118,84 @@ nothing here exists and nothing changes.
   host, when the Bots tab is shown, else a host whose strip holds a Bots
   tab: the host takes it from boot on (before its layout has mounted) and
   opens the Bots tab on that bot, never rewriting its own address.
+- **WS-51 The panel's chat marks the page on the left** (D1556). Tabs mode
+  only; off the flag, and on every other surface (a page's own Claude pane,
+  rail cards, pinned windows, popovers, the Tasks peek, bots), nothing here
+  applies — rail cards and pinned windows keep no page tools. The panel's
+  chat — a task's chat or the folder's Claude home — gets Screenshot,
+  Comment and Annotate back, and they act on the page the ACTIVE tab shows,
+  whatever the chat's own file is: any chat may mark any page. *The page
+  chip.* The three seats are not in the chat's head: a row inside the
+  composer card, above the box, names the page (a page glyph and the tab's
+  label, the full path on hover) and carries the seats, named for it
+  ("Screenshot dashboard.html", "Comment on dashboard.html"). A file shown
+  in a preview, an app page and a canvas have all three; a page with
+  nothing to mark (a folder listing, a Git view, Home, Tasks, Bots, a new
+  tab) has the label and the camera only, which photographs the tab; with
+  no tab to photograph the row is not drawn. The label gives way first; at
+  narrow widths the seats keep their glyphs and lose their words. The
+  seats keep their states (the armed fill, inert while a walkthrough
+  records, disabled while a scheduled message holds the chat).
+  *Following the eye.* Switching tabs moves the target: an armed round stays
+  armed on the next markable page, and its pins are that page's notes; a
+  tab with nothing to mark ends the mode and the notes stay as chips. A
+  hidden tab's page is never marked or photographed. A canvas is
+  cross-origin, so its notes are spots only, never elements.
+  *Notes remember their page.* Each note keeps the page it was made on
+  (identity: the page's path plus its `_mode` and `_snapshot`). Pins are
+  drawn only for the notes of the page on screen; a note of another page
+  keeps its chip, which leads with that page's label, and its letter is
+  still its place in the whole list. A note written before this (no page)
+  belongs to whatever page is on screen.
+  *Sending.* The notes of the page on screen get the badged overview and
+  crops as before. Notes of other pages go too; how they are shown is
+  WS-52. The
+  `<annotations>` block names the page — by its path, else its label — in
+  its opening sentence when all notes are on one page, and as a heading
+  before each run of notes when there are several; it says the page may be
+  outside the chat's folder and never calls it "the left preview of this
+  file". A block whose notes carry no page reads exactly as before. The
+  chat never treats the page as its own pane: no app-state block, no
+  console watch, and `has_pane` is what it would be with no page at all.
+  *A chip of another page is a door.* Pressing a chip whose page is not the
+  one on screen opens no editor: it shows that page — the open tab on it
+  (one history step, like a tab click), else the page's own address opened
+  by the usual open rules. Its tooltip says "on <page>, click to show it".
+  Once the page is on screen the same chip edits as before. Each note keeps
+  the address it was made at for this; the address is never sent to the
+  model. *Escape and ⌘↩.* While a round is armed they work wherever the
+  keyboard is in the tab's page, including over a canvas (which the chat
+  cannot see into) and the page's own chrome outside the marked frame;
+  unarmed, the keys are left alone. *Where the notes go.* The mode bar
+  on the page ends its sentence with a dim "→ <chat>" — the chat's task
+  title, "New chat" before it has a session; it is the first thing to fold
+  away when the bar is narrow and never crowds the Element/Point picker,
+  the trash or Done. *Unsent notes on tabs.* A tab whose page has unsent
+  notes wears a small count after its name, and its name says "N unsent notes". *Folding the row.*
+  As the page row narrows, the page's name shortens first (to about eight
+  characters), then Screenshot loses its word, then Comment; Annotate keeps
+  its word longest so it never reads as the composer's own microphone, and
+  only below the panel's floor are all three glyphs.
+
+- **WS-52 A picture kept per page** (D1558). Tabs mode only, in the panel's
+  chat. *Notes on several pages.* One message may carry notes made on
+  several pages. The page on screen is photographed when the message goes,
+  as before. Any other page is shown by a picture taken while its notes were
+  being made: it is retaken shortly after each change to that page's notes,
+  while that page is on screen, and it is lettered when the message goes,
+  so its badges match the letters in the `<annotations>` block. A note made
+  just before a tab switch may have no badge on its page's picture, and says
+  so. A page whose picture could not be taken (no screen permission and a
+  cross-origin page; or the window was reloaded, since kept pictures live
+  only in memory) goes as words, with the line that its page was not on
+  screen. At most 4 pages get pictures in one message — the page on screen
+  first, then the pages with the newest notes — and the rest say so. Each
+  overview and each crop is named for its page. If a note was removed after
+  another page's picture was taken, that picture says its small pins wear an
+  earlier lettering (the badges burned in at send are always right).
+  *The camera.* In the panel's chat a screenshot is of the page on screen and
+  is named for it. One message keeps one screenshot PER PAGE: a second press
+  on the same page retakes it, a press on another page adds one. *The
+  `<pane-shot>` block.* In this posture its description of each kind is the
+  paged one (one overview per page, `name` says which page); everywhere else
+  it is unchanged.

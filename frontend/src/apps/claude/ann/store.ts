@@ -13,7 +13,7 @@
 // costume. `mode.ts` consumes `narrowView.view` through a callback instead.
 import type { ParamsStore } from "../params/store";
 import { labelFor, resolveIn } from "./geometry";
-import type { Annotation } from "./types";
+import type { AnnPage, Annotation } from "./types";
 
 /** T:6600 — the param's key. */
 export const ANN_PARAM = "annotations";
@@ -126,6 +126,14 @@ export interface AnnStoreOptions {
   /** `crypto.randomUUID` in the browser (T:7419); injected in tests so ids are
    *  assertable. */
   newId?: () => string;
+  /**
+   * THE PAGE ON SCREEN, for a chat that marks pages it does not own (the
+   * workspace panel's, SPEC §56 WS-51). Every new note is stamped with it at
+   * `add` — the ONE writer every note goes through (the comment commit, the
+   * store's own marks, the recorder's marks, the XO point) — so no caller can
+   * forget. Absent, or answering null: no stamp, today's notes.
+   */
+  page?: () => AnnPage | null;
 }
 
 export interface AnnStore {
@@ -241,6 +249,21 @@ export function createAnnStore(opts: AnnStoreOptions): AnnStore {
         id: note.id ?? newId(),
         createdAt: note.createdAt ?? now(),
       };
+      // A note that already names its page keeps it (a re-add, a test).
+      if (saved.page === undefined && opts.page) {
+        let p: AnnPage | null = null;
+        try {
+          p = opts.page();
+        } catch {
+          p = null; // a host lookup that threw is "no page", never a lost note
+        }
+        if (p) {
+          saved.page = p.key;
+          if (p.label) saved.pageLabel = p.label;
+          if (p.path) saved.pagePath = p.path;
+          if (p.url) saved.pageUrl = p.url;
+        }
+      }
       replace(list.concat([saved]));
       return saved;
     },

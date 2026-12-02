@@ -284,6 +284,28 @@ def test_a_multi_line_note_is_flattened_into_one_title(agent):
     assert tasks_store.ann_notes(block) == "first thought second thought"
 
 
+# The block as the workspace panel's chat writes it (SPEC §56 WS-51,
+# `protocol/wire.ts formatPagedAnnotations`): notes on two pages, each run
+# headed by its page.
+PAGED_ANNOTATIONS = (
+    "<annotations>\nThe user annotated 2 things on 2 pages open in the window "
+    "beside this chat; the entries are grouped under the page they are on.\n\n"
+    "Notes on the page “a.html” (`/w/a.html`):\n\n"
+    "**A** — `<h1>`\nbigger\n\n"
+    "Notes on the page “Home”:\n\n"
+    "**B** — point (3, 4) — no element under it\n"
+    "_no badge on the overview: its page was not the one on screen when this "
+    "message was sent, so no picture shows it_\nhere too\n</annotations>"
+)
+
+
+def test_page_headings_are_not_notes(agent):
+    """A page heading is prose, like the preamble: both readers skip it and
+    read the two notes only."""
+    assert tasks_store.ann_notes(PAGED_ANNOTATIONS) == "bigger · here too"
+    assert agent._ann_notes(PAGED_ANNOTATIONS) == "bigger · here too"
+
+
 def test_free_text_still_wins_over_the_notes_on_the_pins(agent, target):
     """The pins are a FALLBACK. When the user both pinned and typed, the typed
     words are the title — they are the thing they wrote to be read."""
@@ -394,6 +416,10 @@ def test_the_templates_stripper_and_the_servers_agree_exactly(agent, text):
     "<annotations>\npreamble\n\n**A** — `<h1>`\n_gone_\n</annotations>",
     "<annotations>\npreamble\n\n**A** — `<h1>`\n_(no words for this spot)_\n"
     "</annotations>",
+    # Notes that carry their page (SPEC §56 WS-51): the page is named in a
+    # heading PARAGRAPH between stanza runs, which neither reader may take for
+    # a note.
+    PAGED_ANNOTATIONS,
     "",
 ])
 def test_the_two_annotation_readers_agree_exactly(agent, text):

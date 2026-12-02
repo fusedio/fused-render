@@ -6,7 +6,7 @@ installDomShim();
 
 import { describe, expect, test } from "bun:test";
 
-const { applyOverview, badgesFor } = await import("./overview");
+const { applyOverview, badgesFor, badgesFromSpots, spotsFor } = await import("./overview");
 const { ANN_OFFSCREEN_DETACHED, ANN_OFFSCREEN_SCROLLED } = await import("./types");
 import type { Annotation } from "./types";
 
@@ -211,5 +211,40 @@ describe("applyOverview clears stale fields FIRST (T:10256)", () => {
     const c = note({ offscreen: "stale" });
     applyOverview([c], { n: true });
     expect(c.offscreen).toBe("stale");
+  });
+});
+
+describe("spotsFor / badgesFromSpots — the kept picture's two halves (WS-52)", () => {
+  const ctx = { doc, xo: false, stage, resolve: () => elAt(100, 50, 40, 20) };
+
+  test("spots carry no letter; the letter comes from the notes at call time", () => {
+    const c = note({ id: "n1", anchorId: "x", label: "A" });
+    const spots = spotsFor([c], ctx);
+    expect(spots.n1).toEqual({ x: 120, y: 60, target: { left: 40, top: 0, width: 160, height: 120 } });
+    expect((spots.n1 as { label?: string }).label).toBeUndefined();
+    // Lettered later, after a removal moved the letters.
+    const { badges, marks } = badgesFromSpots([{ ...c, label: "C" }], spots);
+    expect(badges.map((b) => b.label)).toEqual(["C"]);
+    expect(marks.n1).toBe(true);
+  });
+
+  test("a note missing from the spots gets the `missing` sentence, or is left out of marks", () => {
+    const c = note({ id: "late" });
+    expect(badgesFromSpots([c], {}, "made after the picture").marks).toEqual({ late: "made after the picture" });
+    const none = badgesFromSpots([c], {});
+    expect(none.marks).toEqual({});
+    expect(none.badges).toEqual([]);
+  });
+
+  test("a string spot passes through as the mark and makes no badge", () => {
+    const c = note({ id: "n1" });
+    const { badges, marks } = badgesFromSpots([c], { n1: ANN_OFFSCREEN_SCROLLED });
+    expect(badges).toEqual([]);
+    expect(marks.n1).toBe(ANN_OFFSCREEN_SCROLLED);
+  });
+
+  test("badgesFor is badgesFromSpots over spotsFor", () => {
+    const list = [note({ id: "a", anchorId: "x" }), note({ id: "b", kind: "point", x: 5000, y: 5, label: "B" })];
+    expect(badgesFor(list, ctx)).toEqual(badgesFromSpots(list, spotsFor(list, ctx)));
   });
 });

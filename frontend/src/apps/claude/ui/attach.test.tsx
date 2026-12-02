@@ -63,7 +63,11 @@ function fakeApi(over: Partial<AttachApi> = {}): { api: AttachApi; spy: Spy } {
   return { api, spy };
 }
 
-function mountTray(api: AttachApi, frame: HTMLIFrameElement | null = null) {
+function mountTray(
+  api: AttachApi,
+  frame: HTMLIFrameElement | null = null,
+  page?: () => { key: string; label: string; name: string } | null,
+) {
   let hook: Attachments | undefined;
   function Host() {
     hook = useAttachments({
@@ -72,6 +76,7 @@ function mountTray(api: AttachApi, frame: HTMLIFrameElement | null = null) {
       flashHost: () => null,
       paneNoun: "preview",
       shotsDir: "/shots",
+      ...(page ? { page } : {}),
     });
     return (
       <AttachTray
@@ -129,6 +134,35 @@ test("the pane seat is unique: a second capture REPLACES the first (D285, T:1130
   expect(spy.flashed).toBe(2);
   // The file it stacked on top of keeps its place.
   expect(tray.get().items[0]!.name).toBe("note.csv");
+});
+
+test("with a page, the pane seat is ONE PER PAGE and the picture is stamped (WS-52)", async () => {
+  const { api, spy } = fakeApi();
+  let now = { key: "p1", label: "Alpha", name: "screenshot of the page “Alpha” (`/a`)" };
+  const tray = mountTray(api, null, () => now);
+  await act(async () => {
+    await tray.get().capture();
+  });
+  now = { key: "p2", label: "Beta", name: "screenshot of the page “Beta” (`/b`)" };
+  await act(async () => {
+    await tray.get().capture();
+  });
+  const two = tray.get().items.filter((s) => s.kind === "pane");
+  expect(two.map((s) => [s.page, s.pageLabel, s.name])).toEqual([
+    ["p1", "Alpha", "screenshot of the page “Alpha” (`/a`)"],
+    ["p2", "Beta", "screenshot of the page “Beta” (`/b`)"],
+  ]);
+  expect(spy.revoked.length).toBe(0);
+  // A second press on Alpha retakes Alpha only.
+  now = { key: "p1", label: "Alpha", name: "screenshot of the page “Alpha” (`/a`)" };
+  await act(async () => {
+    await tray.get().capture();
+  });
+  const three = tray.get().items.filter((s) => s.kind === "pane");
+  expect(three.map((s) => s.page)).toEqual(["p1", "p2"]);
+  expect(three[0]!.id).not.toBe(two[0]!.id);
+  expect(three[1]!.id).toBe(two[1]!.id);
+  expect(spy.revoked.length).toBe(1);
 });
 
 test("a REFUSED recapture keeps the picture already in the seat (Bugbot #1064)", async () => {

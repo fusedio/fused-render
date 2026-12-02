@@ -230,7 +230,7 @@ import { statPath } from "@platform/lib/api";
 import { WS_SELECT_NODE_EVENT, holdTabClose, openInWorkspace, useWorkspacePlace, workspaceHost } from "@platform/lib/workspace-bridge";
 import { TAB_VISIBILITY_EVENT, isTabHidden, pauseWhileHidden, type HiddenGated } from "@platform/lib/pause-while-hidden";
 import { chatUrl } from "@platform/lib/queue";
-import { IS_WS_FRAME, NAV_EVENT, confirmLeave, embedUrlForFsPath, navigateUrl, spaLinkProps, viewUrlForFsPath } from "@platform/lib/router";
+import { IS_WS_FRAME, WS_ROLE, NAV_EVENT, confirmLeave, embedUrlForFsPath, navigateUrl, spaLinkProps, viewUrlForFsPath } from "@platform/lib/router";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { CanvasGhost } from "./CanvasGhost";
 import { ghostFile, ghostSrc } from "./canvas-ghost";
@@ -3765,12 +3765,21 @@ export default function CanvasWorkspace({
               // with the app's origin as its Referer (canvas_embed_proxy.py),
               // so the policy is spelled out here rather than inherited.
               referrerPolicy="origin"
-              /* NO `data-fused-annotate-target` here, deliberately: the canvas
-                 chat gets this frame as a getter (`annotateTarget` below), and
-                 the explorer engine in the right pane finds its own content
-                 frame by that attribute — a marked workbench frame earlier in
-                 the DOM would win the query, a cross-origin frame the file
-                 chat can neither read nor pin into. */
+              /* NO `data-fused-annotate-target` here on the canvas page itself,
+                 deliberately: the canvas chat gets this frame as a getter
+                 (`annotateTarget` below), and the explorer engine in the right
+                 pane finds its own content frame by that attribute — a marked
+                 workbench frame earlier in the DOM would win the query, a
+                 cross-origin frame the file chat can neither read nor pin into.
+
+                 IN A WORKSPACE TAB it IS marked (SPEC §56 WS-51): the tab draws
+                 no right pane (`paneShown` is false in a workspace frame), so
+                 there is no second query in this document for the mark to
+                 win, and the window's panel chat reads it down through the
+                 tab. The frame is cross-origin, so the chat takes the
+                 subsystem's "xo" layout over it: point notes only, the overlay
+                 in this tab's document over the frame's box. */
+              data-fused-annotate-target={WS_ROLE === "tab" ? "" : undefined}
               style={{ width: "100%", height: "100%", border: 0 }}
             />
           ) : (

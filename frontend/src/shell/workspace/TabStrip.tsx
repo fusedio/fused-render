@@ -81,6 +81,14 @@ export interface StripTab {
   icon: string | null;
   active: boolean;
   home: boolean;
+  /** Unsent annotation notes the panel chat holds for this tab's page (SPEC
+   *  §56 WS-51): drawn as a small count over the icon's corner. */
+  notes?: number;
+}
+
+/** "1 unsent note" / "3 unsent notes", for the tab's accessible name. */
+export function notesPhrase(n: number): string {
+  return n + " unsent note" + (n === 1 ? "" : "s");
 }
 
 // A page icon that fails to load falls back to the kind's glyph rather than a
@@ -251,13 +259,21 @@ export default function TabStrip({
           role="tab"
           aria-selected={t.active}
           tabIndex={t.active ? 0 : -1}
-          title={t.label}
+          title={t.notes ? t.label + " — " + notesPhrase(t.notes) : t.label}
+          aria-label={t.notes ? t.label + ", " + notesPhrase(t.notes) : undefined}
           className={"ws-tab" + (t.active ? " is-active" : "") + (t.home ? " is-home" : "")}
           onClick={() => onSelect(t.id)}
           onKeyDown={(e) => onKeyDown(e, t)}
         >
           <TabIcon tab={t} />
           <span className="ws-tab-label">{t.label}</span>
+          {/* AFTER THE NAME, in flow: on the icon's corner it covered the
+              name's first letter. The × keeps its seat on the right. */}
+          {t.notes ? (
+            <span className="ws-tab-notes" aria-hidden="true">
+              {t.notes > 9 ? "9+" : t.notes}
+            </span>
+          ) : null}
           {!t.home && (
             <button
               type="button"

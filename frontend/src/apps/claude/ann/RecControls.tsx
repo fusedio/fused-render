@@ -48,6 +48,10 @@ export interface RecControlsProps {
   onBegin(): void;
   onEnd(): void;
   onDiscard(): void;
+  /** The page a walkthrough would be about, by name (the workspace panel's
+   *  page chip, SPEC §56 WS-51): the RESTING seat says it. Every other state
+   *  keeps the recorder's own names. */
+  pageName?: string;
 }
 
 const MicGlyph = () => (
@@ -88,9 +92,17 @@ export function RecControls({
   onBegin,
   onEnd,
   onDiscard,
+  pageName,
 }: RecControlsProps) {
   if (!shown) return null;
-  const seat = recSeatName(rec.state);
+  const seat =
+    pageName && rec.state === "off"
+      ? {
+          label: "Annotate " + pageName + " with a spoken walkthrough",
+          title:
+            "Annotate " + pageName + " with a spoken walkthrough — talk while you click, and each click becomes a note",
+        }
+      : recSeatName(rec.state);
   const live = rec.state === "recording";
   // Disabled for the width of the START request too, not just while a
   // recording runs — otherwise a second click before the app answers the first

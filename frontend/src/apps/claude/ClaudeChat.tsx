@@ -54,7 +54,7 @@ import { fetchHistory, sharedHistoryCache } from "./protocol/history";
 import type { BreakoutContext, BreakoutRequest, SendOptions, StrandedLine, Turn, UserTurn } from "./protocol/controller-api";
 import type { PermissionMode, TaskRecord } from "./protocol/types";
 import { watchStreamTeardown, watchTopOrigin } from "./shots";
-import type { Attachment, Receipt } from "./shots/types";
+import type { Attachment, CaptureResult, Receipt } from "./shots/types";
 import { enhanceCodeBlocks } from "./protocol/markdown";
 import { createChatController } from "./protocol/run-controller";
 import { finishedTailText, parseTailKey, streamingTailOf } from "./protocol/segments";
@@ -80,6 +80,7 @@ import {
   type AnnAnchor,
   type AnnBarHandlers,
   type AnnotationsApi,
+  type AnnPage,
   type AnnRecorder,
   type Annotation,
   type RecAnchor,
@@ -88,7 +89,7 @@ import {
 } from "./ann";
 import { captureAudio, captureSources } from "@platform/lib/capture-audio";
 import { terminalHintObject } from "@platform/lib/terminalFocus";
-import { breakoutContextIn, composeOutgoing, formatAnnotations, isInterruptMark, type AnnotationWire } from "./protocol/wire";
+import { annPageName, breakoutContextIn, composeOutgoing, formatAnnotations, isInterruptMark, type AnnotationWire } from "./protocol/wire";
 import { getStream, isNativeOff, noteSourcesProbe, shotsDir } from "./shots";
 import {
   AppPane,
@@ -349,6 +350,34 @@ export interface ClaudeChatProps {
    * PR3 hangs the notes off the same getter.
    */
   annotateTarget?: () => HTMLIFrameElement | null;
+  /**
+   * THE FOREIGN-TARGET POSTURE (SPEC §56 WS-51) — and its PRESENCE is the
+   * switch. The workspace's panel chat marks whatever page the ACTIVE TAB
+   * shows, which is not this chat's pane and very often not even its file:
+   * any chat may mark any page. So with this given, `annotateTarget` feeds the
+   * annotation overlay and the camera ONLY — never `hostFrame`, the app-state
+   * block, the console watch or `has_pane` (each of which would file this chat
+   * under a page that is not its own and put `app_state` on its session for
+   * good) — every note is stamped with this page, and the three seats move
+   * from the head into the composer's page chip row, named for the page.
+   */
+  annotatePage?: () => AnnPage | null;
+  /** In the foreign posture: what the camera photographs when the page has no
+   *  marked content frame (a folder listing, Home, Tasks — the tab's own
+   *  frame). Null: no camera either. */
+  shotTarget?: () => HTMLIFrameElement | null;
+  /**
+   * With `annotatePage`: a chip of ANOTHER page's note was pressed — show that
+   * page (the host switches to the tab on it, else opens `url`). Absent, such a
+   * chip is not a door and edits as any chip does.
+   */
+  onShowPage?: (page: { key: string; url: string | null }) => void;
+  /**
+   * With `annotatePage`: how many UNSENT notes each page key holds, called when
+   * the counts change (never per render) and with `{}` on unmount, so the host
+   * can mark the tabs that carry them.
+   */
+  onPageNotes?: (counts: Record<string, number>) => void;
   /** `_preview=1` — this mount is a thumbnail, so the pane's own render is too. */
   preview?: boolean;
   /** `_noann=1` — no Screenshot / Comment / Annotate seats and no narrow-view
@@ -458,6 +487,26 @@ export interface ClaudeChatProps {
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** What the foreign posture's page chip row draws from (SPEC §56 WS-51). */
+interface ForeignSeen {
+  page: AnnPage | null;
+  /** The page has a marked content frame: Comment and Annotate too. */
+  marked: boolean;
+  /** There is a frame to photograph (marked, or the tab's own). */
+  shot: boolean;
+}
+const NO_FOREIGN: ForeignSeen = { page: null, marked: false, shot: false };
+function sameForeignSeen(a: ForeignSeen, b: ForeignSeen): boolean {
+  if (a.marked !== b.marked || a.shot !== b.shot) return false;
+  if (!a.page || !b.page) return a.page === b.page;
+  return (
+    a.page.key === b.page.key &&
+    a.page.label === b.page.label &&
+    a.page.path === b.page.path &&
+    a.page.kind === b.page.kind
+  );
+}
 
 /** WHETHER A WORKTREE MENU IS MOUNTED for this target: any file or folder the
  *  pane has named — the menu then hides itself unless its list says repo. */
@@ -784,7 +833,47 @@ function ChatBody(props: ChatBodyProps) {
   // across a document (`parent.document` throws cross-origin), and a chat must
   // never fail to send because a host's lookup did.
   const annotate = useRef(props.annotateTarget);
-  annotate.current = props.annotateTarget;
+  // NOT IN THE FOREIGN POSTURE (`annotatePage`): there the marked frame is a
+  // page this chat does not own, and nothing that reads the host's pane may
+  // see it — `hostFrame` answers null, so the app-state block, the console
+  // watch and `has_pane` stay exactly what they are without a target.
+  annotate.current = props.annotatePage ? undefined : props.annotateTarget;
+  // …while the overlay and the camera DO take it, through these, and only in
+  // that posture. Refs, read at call time: the host's getters read its live
+  // tabs, and a closure from an older render is still a correct reader.
+  const foreignRef = useRef({ target: props.annotateTarget, page: props.annotatePage, shot: props.shotTarget });
+  foreignRef.current = { target: props.annotateTarget, page: props.annotatePage, shot: props.shotTarget };
+  const foreign = !!props.annotatePage;
+  const foreignPage = useCallback((): AnnPage | null => {
+    try {
+      return foreignRef.current.page?.() ?? null;
+    } catch {
+      return null;
+    }
+  }, []);
+  const foreignFrame = useCallback((): HTMLIFrameElement | null => {
+    const f = foreignRef.current;
+    if (!f.page) return null;
+    try {
+      return f.target?.() ?? null;
+    } catch {
+      return null;
+    }
+  }, []);
+  /** The camera's frame in the foreign posture: the page's marked content
+   *  frame, else the tab's own (a page with nothing to mark still has a
+   *  picture), else none. */
+  const foreignShotFrame = useCallback((): HTMLIFrameElement | null => {
+    const marked = foreignFrame();
+    if (marked) return marked;
+    const f = foreignRef.current;
+    if (!f.page) return null;
+    try {
+      return f.shot?.() ?? null;
+    } catch {
+      return null;
+    }
+  }, [foreignFrame]);
   //
   // AND READABLE, OR IT IS NOT A PANE (Bugbot, PR #1061). The mark says "this
   // frame is the content the reader is looking at", not "its document is yours
@@ -979,7 +1068,8 @@ function ChatBody(props: ChatBodyProps) {
   // The interval only exists where a host offered a getter at all: a cards tile,
   // a peek modal and the listing pane pass none, and a timer per mount on a
   // six-tile wall for a fact that can never become true is pure cost.
-  const hasHostTarget = !!props.annotateTarget;
+  // Never in the foreign posture (`annotatePage`): that target is not a pane.
+  const hasHostTarget = !!props.annotateTarget && !props.annotatePage;
   const [hostPane, setHostPane] = useState(false);
   useEffect(() => {
     if (!hasHostTarget) {
@@ -1000,6 +1090,35 @@ function ChatBody(props: ChatBodyProps) {
     const id = window.setInterval(look, HOST_PANE_POLL_MS);
     return () => window.clearInterval(id);
   }, [hasHostTarget, hostFrame, watcher]);
+
+  // THE FOREIGN POSTURE'S PAGE, as the composer's page chip row draws it
+  // (SPEC §56 WS-51): which page the active tab shows, whether it has a marked
+  // content frame (all three seats) and whether it has a frame to photograph
+  // at all (the camera alone). Polled on the same tick as `hostPane`, for the
+  // same reason — the active tab is a live fact no event brings here.
+  const [foreignSeen, setForeignSeen] = useState<ForeignSeen>(NO_FOREIGN);
+  useEffect(() => {
+    if (!foreign) {
+      setForeignSeen(NO_FOREIGN);
+      return;
+    }
+    const look = () => {
+      const page = foreignPage();
+      const next: ForeignSeen = {
+        page,
+        marked: !!page && !!foreignFrame(),
+        shot: !!page && !!foreignShotFrame(),
+      };
+      setForeignSeen((was) => (sameForeignSeen(was, next) ? was : next));
+    };
+    look();
+    const id = window.setInterval(look, HOST_PANE_POLL_MS);
+    window.addEventListener("focus", look);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("focus", look);
+    };
+  }, [foreign, foreignPage, foreignFrame, foreignShotFrame]);
 
   const hasPane = useRef(false);
   hasPane.current = (!pane.noPane && pane.status === "ready") || hostPane;
@@ -1698,13 +1817,34 @@ function ChatBody(props: ChatBodyProps) {
     // `?_side=claude` layout, where the only app frame is the host's. T does not
     // have this seam because `appWindow()` reads off `annFrame` whichever of the
     // two it is (T:4865), and the camera reads `annFrame`.
-    frame: () => appFrame(),
+    // In the FOREIGN posture (SPEC §56 WS-51) the camera photographs the page
+    // the active tab shows instead — its marked content frame, else the tab
+    // itself — and never this chat's own (absent) pane.
+    frame: () => (foreignRef.current.page ? foreignShotFrame() : appFrame()),
     // What the shutter flashes over: that frame's own box, which is the offset
     // parent the pins and the highlight also live in (T:11233). The host's frame
     // is a node in THIS document (Preview.tsx renders both columns), so its
     // parent is a real box to flash over.
-    flashHost: () => appFrame()?.parentElement ?? null,
+    flashHost: () =>
+      (foreignRef.current.page ? foreignShotFrame() : appFrame())?.parentElement ?? null,
     paneNoun: pane.paneNoun,
+    // …and in that posture each picture is OF A PAGE: one seat per page, and
+    // the page's name on the picture (`useAttachments` `page`).
+    ...(props.annotatePage
+      ? {
+          page: () => {
+            const pg = foreignPage();
+            if (!pg) return null;
+            return {
+              key: pg.key,
+              label: pg.label,
+              name:
+                "screenshot of " +
+                annPageName({ pageLabel: pg.label, ...(pg.path ? { pagePath: pg.path } : {}) }),
+            };
+          },
+        }
+      : {}),
       // The canvas page's picture of its workbench, when there is one: the seat
     // asks the host rather than photographing a cross-origin frame.
     ...(props.canvasShot
@@ -1938,19 +2078,39 @@ function ChatBody(props: ChatBodyProps) {
     [recorder],
   );
 
+  // THE CHAT'S DESTINATION, for the mode bar's "→ <chat>" (foreign posture
+  // only, SPEC §56 WS-51): written where the header's task row is read, read
+  // live by the bar's paint.
+  const destTitle = useRef<string | null>(null);
   const ann = useAnnotations({
     params,
+    ...(props.annotatePage ? { destination: () => destTitle.current } : {}),
     // `chat_only=1`: the pane belongs to the host, so the overlay is INJECTED
     // into the marked frame's document rather than being a node of this one.
     hosted: chatOnly,
     noPane: pane.noPane,
     ...(props.annotateTarget ? { annotateTarget: props.annotateTarget } : {}),
+    // THE FOREIGN POSTURE's pages: every note stamped with the page it was
+    // made on, pins and badges only for the page on screen (SPEC §56 WS-51).
+    ...(props.annotatePage ? { page: foreignPage } : {}),
     // The ONE thing that genuinely has to live in the parent: the cross-origin
     // overlay stands over the frame's rect, and that rect is in the host's
     // layout. Same origin by construction — the host marked the frame for us —
     // and guarded anyway, because a `parent` we cannot read is the honest
     // "no XO overlay" answer rather than a throw at poll time.
+    //
+    // IN THE FOREIGN POSTURE the frame is not in our parent at all: it is in
+    // a TAB's document (the canvas workbench inside its tab), and our own
+    // `parent` is ourselves (the host's panel chat). The overlay stands in the
+    // document that OWNS the frame, which is the one its rect is measured in.
     parentDocument: () => {
+      if (foreignRef.current.page) {
+        try {
+          return foreignFrame()?.ownerDocument ?? null;
+        } catch {
+          return null;
+        }
+      }
       try {
         const win = typeof window === "undefined" ? null : window;
         if (!win || win.parent === win) return null;
@@ -2000,6 +2160,39 @@ function ChatBody(props: ChatBodyProps) {
     recMark: (anchor: AnnAnchor) => recorder.mark(anchor as RecAnchor),
     recMarkPoint: (cx, cy, win, nearPath) => recorder.markPoint(cx, cy, win, nearPath ?? null),
   });
+
+  // A CHIP OF ANOTHER PAGE'S DOOR and the per-page unsent counts (SPEC §56
+  // WS-51), both host callbacks read through refs so a host that re-renders
+  // with fresh closures never re-fires the count.
+  const hasShowPage = !!props.onShowPage;
+  const showPageRef = useRef(props.onShowPage);
+  showPageRef.current = props.onShowPage;
+  const showPage = useCallback((p: { key: string; url: string | null }) => showPageRef.current?.(p), []);
+  const pageNotesRef = useRef(props.onPageNotes);
+  pageNotesRef.current = props.onPageNotes;
+  const hasPageNotes = foreign && !!props.onPageNotes;
+  const lastPageNotes = useRef("{}");
+  const pendingNoteList = ann.annotations;
+  useEffect(() => {
+    if (!hasPageNotes) return;
+    const counts: Record<string, number> = {};
+    for (const n of pendingNoteList) {
+      if (n.sent || n.page === undefined) continue;
+      counts[n.page] = (counts[n.page] ?? 0) + 1;
+    }
+    const sig = JSON.stringify(counts);
+    if (sig === lastPageNotes.current) return;
+    lastPageNotes.current = sig;
+    pageNotesRef.current?.(counts);
+  }, [hasPageNotes, pendingNoteList]);
+  useEffect(() => {
+    if (!hasPageNotes) return;
+    return () => {
+      lastPageNotes.current = "{}";
+      pageNotesRef.current?.({});
+    };
+  }, [hasPageNotes]);
+
   annRef.current = ann;
   // `noAnnTools` PINS THE CHAT VIEW (useNarrowView `chatViewOnly`), so the
   // preview is never on screen and nothing can undo an armed mode: no seat,
@@ -3003,19 +3196,49 @@ function ChatBody(props: ChatBodyProps) {
   }> => {
     const a = annRef.current;
     if (!a) return { block: null, notes: [], pictures: [] };
-    const { notes, overview } = await a.overviewForSend();
+    const { notes, overview, page, others } = await a.overviewForSend();
     if (!notes.length) return { block: null, notes: [], pictures: [] };
     const pictures: Attachment[] = [];
-    if (overview) {
+    // A PICTURE OF A PAGE BESIDE THE CHAT SAYS WHICH PAGE (SPEC §56 WS-51/52):
+    // one message may carry an overview per page, and `name` is what ties the
+    // overview and each of its crops to the page they show.
+    const upload = async (
+      capture: CaptureResult,
+      of: { key: string; label: string | null; path: string | null } | null,
+    ): Promise<void> => {
       // A failed upload is a chip that says so, not a lost message: the same
       // degradation the capture itself already has (`attachOverview`). The
       // overview leads; each note's crop follows.
       const [shot, crops] = await Promise.all([
-        ATTACH_API.attachOverview(overview.capture).catch(() => null),
-        ATTACH_API.attachCrops(overview.capture).catch(() => [] as Attachment[]),
+        ATTACH_API.attachOverview(capture).catch(() => null),
+        ATTACH_API.attachCrops(capture).catch(() => [] as Attachment[]),
       ]);
+      if (of) {
+        const where = annPageName({
+          ...(of.label ? { pageLabel: of.label } : {}),
+          ...(of.path ? { pagePath: of.path } : {}),
+        });
+        if (shot) {
+          shot.page = of.key;
+          shot.name = "overview of " + where;
+        }
+        for (const c of crops) {
+          c.page = of.key;
+          c.name = (c.name || "crop around a note") + " on " + where;
+        }
+      }
       if (shot) pictures.push(shot);
       pictures.push(...crops);
+    };
+    if (overview) {
+      await upload(
+        overview.capture,
+        page ? { key: page.key, label: page.label, path: page.path } : null,
+      );
+    }
+    // The pages that were NOT on screen, each from the picture kept of it.
+    for (const o of others ?? []) {
+      await upload(o.capture, { key: o.page, label: o.label, path: o.path });
     }
     return {
       block: formatAnnotations(notes as AnnotationWire[], pane.noun),
@@ -5472,6 +5695,77 @@ function ChatBody(props: ChatBodyProps) {
    * the DELETE the composer already fires on send.
    */
 
+  // THE PAGE CHIP ROW (SPEC §56 WS-51): the foreign posture's seats. The head
+  // strip draws none there (no pane of ours, `annTarget` false); the row sits
+  // first inside the composer card, names the page the active tab shows, and
+  // carries the three seats acting on it — all three where the page has a
+  // marked content frame, the camera alone where it only has a frame to
+  // photograph, and no row at all where it has neither ("absent beats dead").
+  const pageRowPage = foreignSeen.page;
+  const pageRowMarks = foreignSeen.marked && ann.capable;
+  const pageRowShown =
+    foreign && !props.noAnnTools && !!pageRowPage && (pageRowMarks || foreignSeen.shot);
+  // `onCommentSeat` is a fresh method on every render's `ann`; read through a
+  // ref so the row (and the card it rides) is rebuilt only when what it SHOWS
+  // moved.
+  const commentSeat = useRef(ann.onCommentSeat);
+  commentSeat.current = ann.onCommentSeat;
+  const attachCapture = attach.capture;
+  const pageRow = useMemo(() => {
+    if (!pageRowShown || !pageRowPage) return null;
+    const label = pageRowPage.label || "this page";
+    return (
+      <div className="c-pagerow" title={pageRowPage.path || label}>
+        <span className="c-pagerow-where">
+          <svg className="c-pagerow-glyph" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M4 1.75h5.25L12.5 5v9.25H4z" strokeLinejoin="round" />
+            <path d="M9.25 1.75V5h3.25" strokeLinejoin="round" />
+          </svg>
+          <span className="c-pagerow-label">{label}</span>
+        </span>
+        <AnnStrip
+          paneNoun={pane.paneNoun}
+          pageName={label}
+          shown
+          commentShown={pageRowMarks}
+          mode={ann.mode}
+          armed={ann.armed}
+          capturing={attach.capturing}
+          saving={attach.saving}
+          blocked={sched.blocked}
+          onScreenshot={() => void attachCapture()}
+          onComment={() => commentSeat.current()}
+          recSeat={
+            <RecControls
+              rec={recSnap}
+              shown={micShown && pageRowMarks}
+              commentArmed={ann.mode === "comment"}
+              blocked={sched.blocked}
+              discardable={false}
+              pageName={label}
+              onBegin={() => void recorder.begin()}
+              onEnd={() => void recorder.end()}
+              onDiscard={() => void recorder.discard()}
+            />
+          }
+        />
+      </div>
+    );
+  }, [
+    pageRowShown,
+    pageRowPage,
+    pageRowMarks,
+    pane.paneNoun,
+    ann.mode,
+    ann.armed,
+    attach.capturing,
+    attach.saving,
+    attachCapture,
+    sched.blocked,
+    recSnap,
+    micShown,
+    recorder,
+  ]);
   const card = useMemo(
     () => ({
       file,
@@ -5591,7 +5885,12 @@ function ChatBody(props: ChatBodyProps) {
           {/* The SAME pill a screenshot's chip is, in the same row: both are
               things this message is about to carry and both come off with the
               same ✕ (T:927). The tray renders them first. */}
-          <AnnChips items={ann.chips} onEdit={ann.editNote} onRemove={ann.removeNote} />
+          <AnnChips
+            items={ann.chips}
+            onEdit={ann.editNote}
+            onRemove={ann.removeNote}
+            {...(foreign && hasShowPage ? { onShowPage: showPage } : {})}
+          />
         </AttachTray>
         </>
       ),
@@ -5619,6 +5918,8 @@ function ChatBody(props: ChatBodyProps) {
       // (its MutationObserver watches the rows' subtree), and the footnote's
       // two-line budget is measured in the same pass (T:12455-12474).
       fitRevision: attach.items.length + ann.chips.length,
+      // The foreign posture's page chip row, first inside the card (WS-51).
+      ...(pageRow ? { pageRow } : {}),
       // The composer closes for as long as the schedule holds a pending message
       // for this session — box AND When pill, off the SAME answer (T:17217-17246).
       // The SEND button is deliberately left alone: while a run is live it is
@@ -5734,6 +6035,10 @@ function ChatBody(props: ChatBodyProps) {
       sched.reason,
       slashCommands,
       onLocalCommand,
+      pageRow,
+      foreign,
+      hasShowPage,
+      showPage,
     ],
   );
   /**
@@ -5916,6 +6221,9 @@ function ChatBody(props: ChatBodyProps) {
     file,
   );
   breakoutTitle.current = head.task?.title || undefined;
+  // "New chat" until the chat has a session; then its task's title; nothing
+  // (no destination shown) for a session whose title is not read yet.
+  destTitle.current = state.sessionId ? head.task?.title || null : "New chat";
   // The header's last seat: the task's PR chip when the host asked for it (the
   // chip draws nothing for a task that names no pull request), then the
   // host's own node.

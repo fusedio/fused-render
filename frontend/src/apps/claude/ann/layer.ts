@@ -102,6 +102,9 @@ export const ANN_LAYER_CSS: string = [
   ".annbar.rec .tag { color: var(--error, #f26d6d); }",
   ".annbar .txt { min-width: 0; color: var(--fg, #ececf1); font-size: 13px; white-space: nowrap;"
   + " overflow: hidden; text-overflow: ellipsis; }",
+  ".annbar .dest { flex: 0 1 auto; min-width: 0; max-width: 24ch; color: var(--dim, #9a9fa9);"
+  + " font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
+  ".annbar.t0 .dest { display: none; }",
   ".annbar .slot { display: flex; align-items: center; flex-shrink: 0; }",
   ".annbar .slot:empty { display: none; }",
   ".annbar .done, .annbar.rec .stop { border: 1px solid var(--accent, #d97757); border-radius: 8px;"
@@ -434,6 +437,10 @@ export interface PinPaint {
   xo: boolean;
   resolve(c: Annotation, doc: Document | null): Element | null;
   onPinClick(c: Annotation, left: number, top: number): void;
+  /** Is this note a note of the page on screen (`ann/pages.noteOnPage`)? A
+   *  note of another page draws no pin here — its anchors mean nothing in this
+   *  document — and keeps its chip. Absent: every note is (one page). */
+  onPage?(c: Annotation): boolean;
 }
 
 /**
@@ -459,6 +466,9 @@ export function paintPins(p: PinPaint): void {
   const doc = p.doc;
   p.list.forEach((c, i) => {
     if (c.sent || (c.createdAt || 0) < p.roundStart) return;
+    // The letter stays the note's index in the WHOLE list (below), so a pin
+    // and its chip agree whichever pages the other notes are on.
+    if (p.onPage && !p.onPage(c)) return;
     const spot = pinSpotOf(c, doc, p.xo, p.resolve);
     if (!spot) return;
     const at = pinAt(spot.x, spot.y, host);

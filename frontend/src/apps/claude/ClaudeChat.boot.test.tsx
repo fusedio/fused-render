@@ -311,6 +311,28 @@ test("a chat-only mount's first send says has_pane: 0", async () => {
   expect(started()[0].params.message).toContain("fix the chart");
 });
 
+test("the FOREIGN posture's target is never the chat's pane: has_pane 0, no app-state block (WS-51)", async () => {
+  // The workspace panel's chat marks whatever page the ACTIVE TAB shows — a
+  // readable same-origin frame, exactly the stub the hosted test above counts
+  // as a pane. With `annotatePage` given it must count as NOTHING of the
+  // chat's: `has_pane: "1"` would put `app_state` on the session for good and
+  // the leading `<live-app-state>` block would file the chat under a page
+  // that is not its own (agent.py `_pane_file`). The answer is the plain
+  // chat-only one, as if no host had offered a frame at all.
+  holdPaneStat = true;
+  await mountChat({
+    initialAsk: "fix the chart",
+    annotateTarget: hostFrameStub(),
+    annotatePage: () => ({ key: "/explorer/view/w/q/sine.html", label: "sine.html", path: "/w/q/sine.html", kind: "file" }),
+    shotTarget: () => null,
+  });
+  await settle(20);
+  expect(started().length).toBe(1);
+  expect(started()[0].params.has_pane).toBe("0");
+  expect(started()[0].params.message).not.toContain("<live-app-state>");
+  expect(started()[0].params.message).toContain("fix the chart");
+});
+
 test("a refused start says its message once: the red row, with the trouble card still up", async () => {
   startAnswer = { error: "target not found: /x" };
   const { r } = await mountChat({ initialAsk: "go" });

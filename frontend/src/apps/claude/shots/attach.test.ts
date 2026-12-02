@@ -265,6 +265,42 @@ describe("toWire", () => {
   });
 });
 
+describe("toWire for pictures of pages (WS-52)", () => {
+  test("an overview or pane WITH page carries its name; without page it does not", () => {
+    const paged = toWire([
+      { id: "1", kind: "overview", view: "/o.webp", page: "k", name: "overview of the page “A”" },
+      { id: "2", kind: "pane", view: "/p.webp", page: "k", pageLabel: "A", name: "screenshot of the page “A”" },
+    ]);
+    expect(paged[0]).toEqual({ kind: "overview", view: "/o.webp", name: "overview of the page “A”" });
+    expect(paged[1]).toEqual({ kind: "pane", view: "/p.webp", name: "screenshot of the page “A”" });
+    const legacy = toWire([
+      { id: "1", kind: "overview", view: "/o.webp", name: "x" },
+      { id: "2", kind: "pane", view: "/p.webp", name: "x" },
+    ]);
+    expect(legacy).toEqual([
+      { kind: "overview", view: "/o.webp" },
+      { kind: "pane", view: "/p.webp" },
+    ]);
+  });
+
+  test("several overviews keep the order given, ahead of crops and panes", () => {
+    const wire = toWire([
+      { id: "1", kind: "pane", view: "/p.webp", page: "z", name: "pane" },
+      { id: "2", kind: "crop", view: "/c1.png", name: "crop around note A" },
+      { id: "3", kind: "overview", view: "/o1.webp", page: "a", name: "first" },
+      { id: "4", kind: "crop", view: "/c2.png", name: "crop around note B" },
+      { id: "5", kind: "overview", view: "/o2.webp", page: "b", name: "second" },
+    ]);
+    expect(wire.map((w) => w.view)).toEqual(["/o1.webp", "/o2.webp", "/p.webp", "/c1.png", "/c2.png"]);
+    expect(wire.slice(0, 2).map((w) => w.name)).toEqual(["first", "second"]);
+  });
+
+  test("shotNoun names a page's camera picture for the page", () => {
+    expect(shotNoun({ kind: "pane", pageLabel: "Map" }, "app")).toBe("Map screenshot");
+    expect(shotNoun({ kind: "pane" }, "app")).toBe("app screenshot");
+  });
+});
+
 // ── receipts ────────────────────────────────────────────────────────────────
 
 describe("receiptFor / failLabel", () => {

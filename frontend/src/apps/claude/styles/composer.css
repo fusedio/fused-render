@@ -2492,3 +2492,101 @@ select.c-pill {
   width: 14px;
   height: 14px;
 }
+
+/* ---- THE PAGE CHIP ROW (SPEC §56 WS-51) -------------------------------------
+   The workspace panel chat's first row INSIDE the card: the page the active
+   tab shows, by name, and the Screenshot · Comment · Annotate seats acting on
+   it (`ClaudeChat` `pageRow`). One line at every width: the label yields
+   first (it truncates), then the seats fold to their glyphs one at a time —
+   measured off the row's own width, not the window's, because the panel is
+   resized on its own. Same seats, same faces as the head strip's (`.c-anncta`, chat.css). */
+.chat-root .c-pagerow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0 0 8px;
+  /* The seats fold off THIS box's width (the container query below). Inline
+     size only: the row's height still comes from its content. */
+  container-type: inline-size;
+}
+.chat-root .c-composer.is-idle .c-pagerow {
+  margin-bottom: 4px;
+}
+.chat-root .c-pagerow-where {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  /* THE NAME'S FLOOR: glyph + gap + about 8 characters. Below it the seats'
+     words fold (the container queries below) rather than the name vanishing. */
+  min-width: calc(20px + 8ch);
+  color: var(--c-dim);
+  font-size: calc(12px * var(--c-zoom, 1));
+}
+.chat-root .c-pagerow-glyph {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+.chat-root .c-pagerow-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The seats never shrink and never wrap; the label above gives way. */
+.chat-root .c-pagerow .c-anncta {
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+/* THE WORDS FOLD ONE SEAT AT A TIME, in the order that keeps the most useful
+   word longest: first the page's name truncates (its own `min-width` below, ~8
+   characters), then Screenshot loses its word, then Comment, and Annotate
+   keeps its word last — a bare microphone here would read as the composer's own
+   dictation mic. Thresholds are the row's width, measured in Chrome at 12px
+   (the seats' own size): the words are Screenshot 64px, Comment 55px, Annotate
+   51px; a seat is 36px as a glyph (20 padding + 2 border + 14 glyph) and 20px
+   more with its word and the 6px gap; the seats are 8px apart; the name's seat
+   is 14px glyph + 6px + 8ch (60px) + the row's 8px gap = 88px.
+     all three words   312px + 88px = 400px
+     Comment + Annotate words 242px + 88px = 330px
+     Annotate's word alone    181px + 88px = 269px
+   Each limit is rounded up a few pixels. At the panel's 380px floor the row is
+   about 330px wide, so Annotate (and usually Comment) keep their words there.
+   The words are `.c-lbl` spans, and `.chat-root .c-anncta .c-lbl` (chat.css) is
+   three classes, so each fold below is four to win without `!important`. */
+@container (max-width: 404px) {
+  .chat-root .c-pagerow .c-anncta .c-viewshot .c-lbl {
+    display: none;
+  }
+}
+@container (max-width: 334px) {
+  .chat-root .c-pagerow .c-anncta .c-annbtn .c-cmt-word {
+    display: none;
+  }
+}
+/* The very floor: every word goes (the head strip's own token). A recording's
+   clock is not a word and stays. */
+@container (max-width: 272px) {
+  .chat-root .c-pagerow .c-anncta {
+    --c-annlbl: none;
+  }
+}
+
+/* ANOTHER PAGE'S NOTE: its chip leads with that page's name, small and dim,
+   inside the same door (ann/AnnChips). */
+.chat-root .c-annchip .c-annchip-page {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--c-dim);
+  font-size: calc(11px * var(--c-zoom, 1));
+}

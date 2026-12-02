@@ -21,7 +21,7 @@
 //
 // State lives in a ref, because the bridge's `openPage` is synchronous and
 // reads it; a version counter is the re-render.
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
   confirmLeave,
   installNavSink,
@@ -61,6 +61,7 @@ import { TasksDialogDesk, type DeskTell } from "./tasks-dialog-desk";
 import { WS_TASKS_DIALOG_EVENT, type TasksDialogAnswer } from "@shell/tasks-tab-lib";
 import { placeRoot, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import type { RailPanel, RailPanelShows } from "@shell/claude-rail/rail-panel";
+import type { AnnPage } from "@apps/claude";
 import { readListing, readTasksRows, subscribeListing } from "@shell/tasksPulse";
 import { taskChatTarget } from "@shell/tasks-lib";
 import { templateModeIcon } from "@apps/explorer/ModeSwitcher";
@@ -105,6 +106,11 @@ import {
   openMovesTab,
   planOpen,
   readFrameLoc,
+  annotatePageOf,
+  findTabByPageKey,
+  tabNoteCounts,
+  markedFrameIn,
+  shownTabFrame,
   rightSession,
   sameRight,
   pageIsKept,
@@ -364,6 +370,56 @@ export default function WorkspaceHost({
 
   const brand = displayName();
   const labelOf = (t: Tab) => tabLabel(t.url, t.docTitle, brand);
+
+  // ---- what the panel's chat marks (SPEC §56 WS-51) ------------------------
+  // THE ACTIVE TAB'S PAGE, as three getters the panel's chat asks on every
+  // poll and every paint. Built ONCE (the chat's annotation target keeps the
+  // first getter it is handed for the life of its mount) and reading only live
+  // refs — `st`, `frames`, `R.places` — never a render's state, so a tab switch
+  // is seen at the next ask without remounting the chat. A hidden tab is never
+  // the answer: only the shown one's page may be marked or photographed.
+  const annGetters = useRef<{
+    target: () => HTMLIFrameElement | null;
+    page: () => AnnPage | null;
+    shot: () => HTMLIFrameElement | null;
+  } | null>(null);
+  if (!annGetters.current) {
+    annGetters.current = {
+      target: () => markedFrameIn(frames.get(st.active)),
+      shot: () => shownTabFrame(frames.get(st.active)),
+      page: () => {
+        const f = shownTabFrame(frames.get(st.active));
+        const t = st.tabs.get(st.active);
+        if (!f || !t) return null;
+        const url = readFrameLoc(f) ?? t.url;
+        const pub = liveInfo(R.places.get(st.active), f);
+        const place = (pub?.place as RailPlace | undefined) ?? t.place ?? placeOfUrl(url);
+        return annotatePageOf(url, labelOf(t), place, pub?.fileModes?.path ?? null);
+      },
+    };
+  }
+
+  // THE UNSENT NOTES PER PAGE the panel chat reports (SPEC §56 WS-51), by page
+  // key; mapped onto tabs below by each tab's CURRENT page.
+  const [pageNotes, setPageNotes] = useState<Record<string, number>>({});
+  const onPageNotes = useCallback((counts: Record<string, number>) => {
+    setPageNotes((was) => {
+      const a = Object.keys(was);
+      const b = Object.keys(counts);
+      return a.length === b.length && a.every((k) => was[k] === counts[k]) ? was : counts;
+    });
+  }, []);
+  /** Every open tab's id with the page it is on NOW (its frame's own location
+   *  when readable, else the url the host holds). */
+  const tabPages = () =>
+    st.order.map((id) => ({ id, url: readFrameLoc(frames.get(id)) ?? st.tabs.get(id)?.url ?? "" }));
+  /** A chip of another page was pressed: its tab, else its address (SPEC §56
+   *  WS-51). Switching is one history step, as a tab click is. */
+  const showPage = (p: { key: string; url: string | null }) => {
+    const id = findTabByPageKey(tabPages(), p.key, st.active);
+    if (id) activate(id, "push");
+    else if (p.url) open(p.url);
+  };
 
   // ---- the URL mirror ------------------------------------------------------
   const hostUrl = (): { url: string; state: HistoryWsState } => {
@@ -1572,10 +1628,20 @@ export default function WorkspaceHost({
     };
   }, []);
 
+  const noteCounts = tabNoteCounts(tabPages(), pageNotes);
   const stripTabs = st.order.map((id, i) => {
     const t = st.tabs.get(id)!;
     const kind = tabKindOf(t.url, t.place);
-    return { id, label: labelOf(t), kind, icon: tabIconOf(kind, t.icon), active: id === st.active, home: i === 0 };
+    const notes = noteCounts.get(id);
+    return {
+      id,
+      label: labelOf(t),
+      kind,
+      icon: tabIconOf(kind, t.icon),
+      active: id === st.active,
+      home: i === 0,
+      ...(notes ? { notes } : {}),
+    };
   });
   // The window's own icon follows the shown page's, as it did before tabs.
   // …but not a Git view's (it wears the Git glyph, `tabIconOf`).
@@ -1710,6 +1776,11 @@ export default function WorkspaceHost({
       onHide={() => void openRightView(null)}
       onDragClose={() => openRightView(null)}
       onNavigate={(url) => openHref(url)}
+      annotateTarget={annGetters.current.target}
+      annotatePage={annGetters.current.page}
+      shotTarget={annGetters.current.shot}
+      onShowPage={showPage}
+      onPageNotes={onPageNotes}
     />
   );
 

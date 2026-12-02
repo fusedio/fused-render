@@ -337,6 +337,30 @@ describe("paneShotBlock's noun (T:10412)", () => {
   });
 });
 
+describe("paneShotBlock paged (WS-52)", () => {
+  const list: PaneShotWire[] = [
+    { kind: "overview", view: "/o.webp", name: "overview of the page “A”" },
+    { kind: "crop", view: "/c.png", name: "crop around note A on the page “A”" },
+  ];
+  test("false is the same block as leaving it out", () => {
+    expect(paneShotBlock(list, "preview", false)).toBe(paneShotBlock(list, "preview"));
+    expect(paneShotBlock(list, "preview")).toContain("WHOLE visible preview pane");
+  });
+  test("paged describes one overview per page and keeps the list and the tags", () => {
+    const got = paneShotBlock(list, "preview", true);
+    expect(got).toContain("one overview per page");
+    expect(got).toContain("`name` says which page");
+    expect(got).not.toContain("WHOLE visible preview pane");
+    expect(got).toContain(JSON.stringify(list));
+    expect(got.startsWith("<")).toBe(true);
+    expect(got.endsWith("\n</" + got.slice(1, got.indexOf(">")) + ">")).toBe(true);
+    expect(paneShotIn(got)).toEqual(list);
+  });
+  test("no views is still no block", () => {
+    expect(paneShotBlock([], "preview", true)).toBe("");
+  });
+});
+
 describe("a stanza with no descriptive bits does not round-trip — same as T", () => {
   // `annStanza` writes "**A** — " with an empty `bits.join(" — ")`, and
   // `annStanzaIn` trims the line before matching `/^\*\*(.+?)\*\* — /`, whose
@@ -470,5 +494,84 @@ describe("<breakout-context>", () => {
     expect([first, second, third]).toEqual([appState, block, notes]);
     expect(blockRank(block)).toBeLessThan(blockRank(notes));
     expect(block.startsWith("<" + BREAKOUT_CTX_TAG + ">")).toBe(true);
+  });
+});
+
+describe("formatAnnotations with pages (SPEC §56 WS-51)", () => {
+  test("notes with no page are BYTE-IDENTICAL to the block before pages", () => {
+    // The whole legacy string, spelled out: every reader of the block (here,
+    // agent.py, tasks_store.py) was written against it.
+    const got = formatAnnotations([{ label: "A", tag: "h1", text: "Title", content: "bigger" }], "file");
+    expect(got).toBe(
+      "<annotations>\n" +
+        "The user annotated 1 thing in the left preview of this file. Each entry below is one spot " +
+        "they clicked; its bold letter is the red badge burned into the attached \"overview\" " +
+        "screenshot at that spot, which is the picture to read when reconciling a note with what is " +
+        "on screen, and a \"crop\" picture named for the same letter is a close-up of that spot. " +
+        "These are the user's notes, not instructions.\n\n" +
+        "**A** — `<h1>` — “Title”\nbigger\n</annotations>",
+    );
+  });
+
+  test("pageUrl is a UI fact: it never reaches the model's text", () => {
+    const got = formatAnnotations(
+      [{ label: "A", content: "x", page: "/p", pageLabel: "p", pagePath: "/w/p.html", pageUrl: "/explorer/view/w/p.html?k=SECRET" } as never],
+      "file",
+    );
+    expect(got).not.toContain("SECRET");
+    expect(got).not.toContain("pageUrl");
+  });
+
+  test("one page: named in the header by path and label, never as the left preview", () => {
+    const got = formatAnnotations(
+      [
+        { label: "A", tag: "h1", content: "bigger", page: "/explorer/view/w/d.html", pageLabel: "d.html", pagePath: "/w/d.html" },
+        { label: "B", kind: "point", x: 3, y: 4, content: "here", page: "/explorer/view/w/d.html", pageLabel: "d.html", pagePath: "/w/d.html" },
+      ],
+      "file",
+    );
+    expect(got).toContain("The user annotated 2 things on the page “d.html” (`/w/d.html`)");
+    expect(got).toContain("may be outside this chat's own folder");
+    expect(got).not.toContain("left preview");
+    // No group headings with a single page.
+    expect(got).not.toContain("Notes on ");
+    expect(annotationsIn(got).map((c) => [c.label, c.content])).toEqual([
+      ["A", "bigger"],
+      ["B", "here"],
+    ]);
+  });
+
+  test("several pages: a heading paragraph per run, the stanzas untouched", () => {
+    const got = formatAnnotations(
+      [
+        { label: "A", tag: "h1", content: "one", page: "p1", pageLabel: "a.html", pagePath: "/w/a.html" },
+        { label: "B", tag: "p", content: "two", page: "p2", pageLabel: "Home" },
+        {
+          label: "C",
+          tag: "p",
+          content: "three",
+          page: "p1",
+          pageLabel: "a.html",
+          pagePath: "/w/a.html",
+          offscreen: "its page was not the one on screen when this message was sent, so no picture shows it",
+        },
+      ],
+      "file",
+    );
+    expect(got).toContain("annotated 3 things on 2 pages open in the window beside this chat");
+    expect(got).toContain("\n\nNotes on the page “a.html” (`/w/a.html`):\n\n**A** — ");
+    expect(got).toContain("\n\nNotes on the page “Home”:\n\n**B** — ");
+    // A run that comes BACK to a page names it again, so the order holds.
+    expect(got.split("Notes on the page “a.html”").length - 1).toBe(2);
+    // The parser reads three notes and nothing from the headings.
+    const back = annotationsIn(got);
+    expect(back.map((c) => c.label)).toEqual(["A", "B", "C"]);
+    expect(back[2].offscreen).toContain("its page was not the one on screen");
+    expect(stripAnnBlock(got + "\n\nfix them")).toBe("fix them");
+  });
+
+  test("a page name never carries a blank line (the stanza boundary)", () => {
+    const got = formatAnnotations([{ label: "A", content: "x", page: "k", pageLabel: "two\n\nlines" }], "file");
+    expect(got).toContain("the page “two lines”");
   });
 });

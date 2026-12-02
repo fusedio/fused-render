@@ -147,6 +147,22 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Where the notes go (foreign posture only — the node exists only there): the
+   sentence's dim tail, first to fold (`barFit` adds `t0`). Capped so a long
+   task title ellipsizes instead of crowding the controls. */
+.chat-root .annbar .dest {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 24ch;
+  color: var(--c-dim);
+  font-size: calc(12px * var(--c-zoom, 1));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat-root .annbar.t0 .dest {
+  display: none;
+}
 .chat-root .annbar .slot {
   display: flex;
   align-items: center;

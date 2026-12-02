@@ -5,6 +5,7 @@
 // own URL.
 import { Component, lazy, Suspense, useEffect, useState, type MutableRefObject, type ReactNode } from "react";
 import type { CanvasShot } from "./shots/canvas-shot";
+import type { AnnPage } from "./ann/types";
 import { TroubleCard } from "@platform/ui/TroubleCard";
 import { ChatFramePlaceholder } from "./ChatPlaceholder";
 import type { ClaudeAsk } from "./ClaudeChat";
@@ -332,6 +333,19 @@ export interface ChatMountProps {
   focusRef?: MutableRefObject<HTMLTextAreaElement | null>;
   /** PR3's annotate target — the sibling workbench iframe (canvas). */
   annotateTarget?: () => HTMLIFrameElement | null;
+  /** THE FOREIGN-TARGET POSTURE (ClaudeChat `annotatePage`, SPEC §56 WS-51):
+   *  the workspace panel's chat, marking whatever page the active tab shows.
+   *  Its presence is the switch. */
+  annotatePage?: () => AnnPage | null;
+  /** With `annotatePage`: the frame the camera photographs when the page has
+   *  no marked content frame (ClaudeChat `shotTarget`). */
+  shotTarget?: () => HTMLIFrameElement | null;
+  /** With `annotatePage` (ClaudeChat `onShowPage`): a chip of another page was
+   *  pressed — show that page. */
+  onShowPage?: (page: { key: string; url: string | null }) => void;
+  /** With `annotatePage` (ClaudeChat `onPageNotes`): the unsent notes per page
+   *  key, whenever they change; `{}` on unmount. */
+  onPageNotes?: (counts: Record<string, number>) => void;
   /** Replaces `window.top.location` hops; defaults to `navigateUrl`. */
   onNavigate?: (url: string) => void;
   /** The chat's worktree was removed (ClaudeChat `onWorktreeRemoved`). */
@@ -433,6 +447,10 @@ export function ChatMount(props: ChatMountProps) {
         {...(props.onEscape ? { onEscape: props.onEscape } : {})}
         {...(props.focusRef ? { focusRef: props.focusRef } : {})}
         {...(props.annotateTarget ? { annotateTarget: props.annotateTarget } : {})}
+        {...(props.annotatePage ? { annotatePage: props.annotatePage } : {})}
+        {...(props.shotTarget ? { shotTarget: props.shotTarget } : {})}
+        {...(props.onShowPage ? { onShowPage: props.onShowPage } : {})}
+        {...(props.onPageNotes ? { onPageNotes: props.onPageNotes } : {})}
         {...(props.onNavigate ? { onNavigate: props.onNavigate } : {})}
         {...(props.onWorktreeRemoved ? { onWorktreeRemoved: props.onWorktreeRemoved } : {})}
         {...(props.recap ? { recap: true } : {})}

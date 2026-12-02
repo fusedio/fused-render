@@ -8,7 +8,7 @@
 // counter it bumps when the query changed from OUTSIDE (a ring's click, a
 // Back), never on the chat's own writes.
 import { useEffect, useState } from "react";
-import { ChatMount } from "@apps/claude";
+import { ChatMount, type AnnPage } from "@apps/claude";
 import { breakoutOpener } from "@platform/lib/breakouts";
 import { announcePaneSession } from "@platform/lib/peek-session";
 import { useTasksPulseRows } from "@shell/tasksPulse";
@@ -31,9 +31,33 @@ export interface ChatViewProps {
   events: EventTarget;
   onHide: () => void;
   onNavigate: (url: string) => void;
+  /** The active tab's page (SPEC §56 WS-51): the chat's three page tools act
+   *  on it — see ClaudeChat's `annotatePage` for the posture this turns on. */
+  annotateTarget?: () => HTMLIFrameElement | null;
+  annotatePage?: () => AnnPage | null;
+  shotTarget?: () => HTMLIFrameElement | null;
+  /** With `annotatePage`: a chip of another page was pressed (WS-51). */
+  onShowPage?: (page: { key: string; url: string | null }) => void;
+  /** With `annotatePage`: unsent notes per page key; `{}` on unmount. */
+  onPageNotes?: (counts: Record<string, number>) => void;
 }
 
-export function ChatView({ file, sessionId, queued, initialAsk, host, mount, events, onHide, onNavigate }: ChatViewProps) {
+export function ChatView({
+  file,
+  sessionId,
+  queued,
+  initialAsk,
+  host,
+  mount,
+  events,
+  onHide,
+  onNavigate,
+  annotateTarget,
+  annotatePage,
+  shotTarget,
+  onShowPage,
+  onPageNotes,
+}: ChatViewProps) {
   // One store per mount (the host's key remounts this): built in a lazy
   // initializer so a discarded render binds nothing (params/store's header).
   const [store] = useState(() => createPanelParamsStore(host, events, mount));
@@ -68,6 +92,18 @@ export function ChatView({ file, sessionId, queued, initialAsk, host, mount, eve
         noBack
         onNavigate={onNavigate}
         onBreakout={breakoutOpener()}
+        // THE PAGE THE ACTIVE TAB SHOWS — not this chat's pane, and often not
+        // its file: any chat may mark any page (WS-51). `annotatePage` is the
+        // posture's switch, so all three ride together.
+        {...(annotateTarget && annotatePage
+          ? {
+              annotateTarget,
+              annotatePage,
+              ...(shotTarget ? { shotTarget } : {}),
+              ...(onShowPage ? { onShowPage } : {}),
+              ...(onPageNotes ? { onPageNotes } : {}),
+            }
+          : {})}
         {...(initialAsk ? { initialAsk } : {})}
       />
     </div>
