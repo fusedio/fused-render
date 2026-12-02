@@ -38,7 +38,7 @@ export interface UseAttachmentsOptions {
    *  Read at gesture time. */
   paneShot?: (what?: string) => Promise<{ blob: Blob | null; why?: string; note?: string }>;
   /** THE PAGE THE CAMERA PHOTOGRAPHS, for a chat whose pictures are of pages
-   *  beside it and not of its own pane (SPEC §56 WS-53): read at gesture time.
+   *  beside it and not of its own pane (SPEC §56 WS-55): read at gesture time.
    *  Its presence makes the pane seat ONE PER PAGE — a retake replaces that
    *  page's picture and leaves another page's alone — and puts the page's
    *  name on the picture. */
@@ -306,7 +306,7 @@ export function useAttachments(opts: UseAttachmentsOptions): Attachments {
         return;
       }
       commit((prev) => {
-        // ONE SEAT PER PAGE where the pictures are of pages (WS-53): a second
+        // ONE SEAT PER PAGE where the pictures are of pages (WS-55): a second
         // click on the same page retakes it, a click on another page adds one.
         const seat = prev.findIndex((s) => s.kind === "pane" && (!pg || s.page === pg.key));
         if (seat === -1) return [...prev, shot];

@@ -7,8 +7,9 @@
 //
 //   TM-3  the host is a param boundary — and opaque (runtime.js) — marked at
 //         boot (workspace-bridge), before any frame exists.
-//   TM-5  a frame mounts on first activation and is kept alive (display:none)
-//         after; frames render as a flat keyed list in MOUNT order that only
+//   TM-5  a frame mounts on first activation and is kept alive (hidden, still
+//         laid out: FRAME_HIDDEN_STYLE) after; frames render as a flat keyed
+//         list in MOUNT order that only
 //         appends or removes, so React never moves (= reloads) one. `src` is
 //         set once and never written by React again.
 //   TM-7  the URL mirror writes only on an actual change.
@@ -76,6 +77,7 @@ import type { PanelAsk } from "./WorkspacePanel";
 import { canRunInTerminal, openTerminal } from "@platform/lib/terminalDockStore";
 import { noteAskBackend } from "@platform/lib/pending-claude-ask";
 import { takeArmedHandoff, type ArmedBookmark } from "@platform/lib/bookmarks";
+import { dismissPopup, notify } from "@platform/lib/notifications";
 import { ONBOARDING_PATH } from "@shell/onboarding/state";
 import TabStrip from "./TabStrip";
 import {
@@ -123,6 +125,7 @@ import {
   rightSession,
   sameRight,
   pageIsKept,
+  samePinnedPage,
   sameTab,
   settledWithin,
   splitArrival,
@@ -195,6 +198,10 @@ interface Tab {
   // history entry, so a tab not loaded since a reload still lists its tasks
   // by its real place. A URL alone cannot tell a folder from a file.
   place: RailPlace | null;
+  // PINNED (owner, 2026-12-02; Chrome's): the strip's left group, its icon
+  // alone, no ×; a page opened from it goes to a new tab, and it never leaves
+  // its own page. Pinned tabs are always the strip's first ones.
+  pinned: boolean;
 }
 
 // Per-frame wiring that dies with each document and is put back on each load.
@@ -227,9 +234,14 @@ function mintId(): string {
   return `t${DOC_TOKEN}${++idSeq}`;
 }
 
-function makeTab(url: string, id?: string, title?: string, place?: RailPlace | null): Tab {
-  return { id: id ?? mintId(), url: stripHash(url), docTitle: title ?? "", icon: null, src: url, place: place ?? null };
+function makeTab(url: string, id?: string, title?: string, place?: RailPlace | null, pinned = false): Tab {
+  return { id: id ?? mintId(), url: stripHash(url), docTitle: title ?? "", icon: null, src: url, place: place ?? null, pinned };
 }
+
+/** A pinned tab asks for a second close within this long (⌘W, Delete) — as
+ *  long as the notice that says so stands (notifications JOB_POPUP_VISIBLE_MS). */
+const PINNED_CLOSE_MS = 2500;
+const MOD_KEY = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘W" : "Ctrl+W";
 
 function statePlaces(state: HistoryWsState | null, count: number): (RailPlace | null)[] | null {
   const places = state?.wsPlaces;
@@ -238,6 +250,20 @@ function statePlaces(state: HistoryWsState | null, count: number): (RailPlace | 
 }
 
 const pathOfUrl = (url: string) => url.split(/[?#]/, 1)[0];
+
+// A HIDDEN TAB KEEPS ITS LAYOUT (TM-5; owner, 2026-12-02: "the folder and tab
+// rerendering stuff — let's avoid that"). It used to be `display:none`, which
+// takes every box in the page away: anything measured while hidden read 0
+// (a folder's rows then glided ~30px into place on every switch back, its
+// crumbs jumped, the Tasks list re-seated its rows, Home re-flowed). Now it is
+// not painted and not hit (`visibility`), its rendering is skipped with its
+// last layout kept (`content-visibility` — which also stops its animation
+// frames while hidden), and it is inert (the effect beside the bridge).
+// Showing it again changes nothing in it but that it is drawn.
+// `pointer-events: none` as well (Bugbot, #2629): a later-mounted frame
+// stacks above the shown one, and no press may land in it.
+const FRAME_HIDDEN_STYLE = { visibility: "hidden", contentVisibility: "hidden", pointerEvents: "none" } as const;
+const frameShown = (frame: HTMLIFrameElement) => frame.style.visibility !== "hidden";
 
 function stateIds(state: HistoryWsState | null, count: number): string[] | null {
   const ids = state?.wsIds;
@@ -322,7 +348,7 @@ export default function WorkspaceHost({
     defaultIconPath();
     const tabs = new Map<string, Tab>();
     const order = parsed.tabs.map((u, i) => {
-      const t = makeTab(u, ids?.[i], titles?.[i], places?.[i]);
+      const t = makeTab(u, ids?.[i], titles?.[i], places?.[i], i < parsed.pinned);
       tabs.set(t.id, t);
       return t.id;
     });
@@ -332,7 +358,7 @@ export default function WorkspaceHost({
     S.current = { tabs, order, mounted: [active], active, right: parseRight(parsed.right) ? parsed.right : null };
   }
   const st = S.current;
-  const homeId = () => st.order[0];
+  const pinnedCount = () => st.order.filter((x) => st.tabs.get(x)?.pinned).length;
 
   // THE RIGHT PANEL'S OWN (SPEC §56 WS-16…): the chat mounts it keeps
   // (panel-chats.ts: a new one when its query changes from OUTSIDE the chat,
@@ -365,6 +391,9 @@ export default function WorkspaceHost({
     // A leftover form closed over another tab: the shown tab takes the
     // keyboard once the dialog is gone from the screen.
     dialogFocusShown: false,
+    // A pinned tab's first close ask (`requestClose`): the tab, when, and the
+    // notice that said a second ask closes it.
+    pinClose: null as { id: string; at: number; notice: number } | null,
   }).current;
   const frames = useRef(new Map<string, HTMLIFrameElement>()).current;
   // Tabs already closed whose frame is kept, hidden, until its page has
@@ -383,7 +412,7 @@ export default function WorkspaceHost({
   const brand = displayName();
   const labelOf = (t: Tab) => tabLabel(t.url, t.docTitle, brand);
 
-  // ---- what the panel's chat marks (SPEC §56 WS-53) ------------------------
+  // ---- what the panel's chat marks (SPEC §56 WS-55) ------------------------
   // THE ACTIVE TAB'S PAGE, as two getters the panel's chat asks on every poll
   // and every paint. Built ONCE (the chat's annotation target keeps the first
   // getter it is handed for the life of its mount) and reading only live refs
@@ -393,7 +422,7 @@ export default function WorkspaceHost({
   // only through the content frame the page marked (a page with nothing to
   // mark — Home, Settings, a folder listing — gets no tools at all).
   // THE ROW ABOVE THE ACTIVE TAB'S FRAME the panel's chat draws its mode bar
-  // in while a round is on and the page has nothing to mark (WS-53): empty,
+  // in while a round is on and the page has nothing to mark (WS-55): empty,
   // and so no height, otherwise.
   const [pageBar, setPageBar] = useState<HTMLElement | null>(null);
   const annGetters = useRef<{
@@ -410,13 +439,13 @@ export default function WorkspaceHost({
         const url = readFrameLoc(f) ?? t.url;
         const pub = liveInfo(R.places.get(st.active), f);
         const place = (pub?.place as RailPlace | undefined) ?? t.place ?? placeOfUrl(url);
-        // …and WHICH TAB (WS-53).
+        // …and WHICH TAB (WS-55).
         return { ...annotatePageOf(url, labelOf(t), place, pub?.fileModes ?? null), tab: st.active };
       },
     };
   }
 
-  // THE UNSENT NOTES PER PAGE each panel chat mount reports (SPEC §56 WS-53),
+  // THE UNSENT NOTES PER PAGE each panel chat mount reports (SPEC §56 WS-55),
   // by mount and page key; the SHOWN mount's are mapped onto tabs below by
   // each tab's CURRENT page (workspace-lib `shownSeatNotes`).
   const [seatNotes, setSeatNotes] = useState<SeatNotes>({});
@@ -428,7 +457,7 @@ export default function WorkspaceHost({
   const tabPages = () =>
     st.order.map((id) => ({ id, url: readFrameLoc(frames.get(id)) ?? st.tabs.get(id)?.url ?? "" }));
   /** A chip of another page was pressed: its tab, else its address in a tab
-   *  OF ITS OWN (SPEC §56 WS-53) — the tab on screen holds the page the reader
+   *  OF ITS OWN (SPEC §56 WS-55) — the tab on screen holds the page the reader
    *  is marking now, and a door to a closed page must not replace it.
    *  Switching is one history step, as a tab click is. */
   const showPage = (p: { key: string; url: string | null }) => {
@@ -451,7 +480,7 @@ export default function WorkspaceHost({
     const titles = st.order.map((id) => st.tabs.get(id)?.docTitle ?? "");
     const places = st.order.map((id) => st.tabs.get(id)?.place ?? null);
     return {
-      url: buildHostUrl(urls, idx, st.right),
+      url: buildHostUrl(urls, idx, st.right, pinnedCount()),
       state: { wsActive: idx, wsIds: st.order.slice(), wsTitles: titles, wsPlaces: places },
     };
   };
@@ -514,14 +543,18 @@ export default function WorkspaceHost({
     const iframe = frames.get(id);
     if (!t || !iframe) return;
     const loc = readFrameLoc(iframe);
-    // HOME NEVER LEAVES HOME (WS-7). The frame's own sink sends every hop out
-    // as a tab; this is the net under anything that bypassed it (a plain
-    // anchor, a location.assign): open that page as a tab, put Home back.
-    if (id === homeId() && loc && !isHomeUrl(loc)) {
+    // A PINNED TAB NEVER LEAVES ITS PAGE (WS-7; Home, by default). The host
+    // sends its hops out as tabs (`takeHop`); this is the net under anything
+    // that bypassed it (a plain anchor, a location.assign): open that page as
+    // a tab, put the pinned one back where it stood.
+    // Not on a traversal: Back / Forward within the tab is the reader's own
+    // history, wherever it was before the pin.
+    if (t.pinned && !traversed && loc && !samePinnedPage(t.url, loc)) {
+      const back = isHomeUrl(t.url) ? HOME_URL : t.url;
       try {
-        iframe.contentWindow?.location.replace(HOME_URL);
+        iframe.contentWindow?.location.replace(back);
       } catch {
-        iframe.src = HOME_URL;
+        iframe.src = back;
       }
       wireOf(id).loaded = false;
       live.current.open(loc, { newTab: true });
@@ -535,7 +568,7 @@ export default function WorkspaceHost({
     // on a traversal: Back to where a tab was that page is the reader's own
     // history.
     const landedOn = loc ? ownTabKind(loc) : null;
-    if (loc && landedOn && !traversed && ownTabKind(t.url) !== landedOn && id !== homeId()) {
+    if (loc && landedOn && !traversed && ownTabKind(t.url) !== landedOn && !t.pinned) {
       const urls = st.order.map((x) => st.tabs.get(x)?.url ?? HOME_URL);
       yieldTab(id, loc, landingReturn(urls, st.order.indexOf(id)), null);
       live.current.open(loc);
@@ -854,7 +887,7 @@ export default function WorkspaceHost({
       iframe.src = url;
     } else {
       // Not mounted yet: replace the tab outright so it mounts on the url.
-      st.tabs.set(id, makeTab(url, t.id));
+      st.tabs.set(id, makeTab(url, t.id, t.docTitle, t.place, t.pinned));
       rerender();
     }
   };
@@ -885,7 +918,7 @@ export default function WorkspaceHost({
     }
     const urls = st.order.map((id) => st.tabs.get(id)?.url ?? HOME_URL);
     const activeIdx = Math.max(0, st.order.indexOf(st.active));
-    const plan = planOpen(urls, activeIdx, url, opts?.newTab === true);
+    const plan = planOpen(urls, activeIdx, url, opts?.newTab === true, st.tabs.get(st.active)?.pinned === true);
     if (plan.kind === "activate") {
       const id = st.order[plan.index];
       activate(id, "push");
@@ -965,7 +998,7 @@ export default function WorkspaceHost({
       const t = st.tabs.get(id);
       if (!t || frames.get(id)?.contentWindow === from) return [];
       const kind = tabKindOf(t.url, t.place);
-      return [{ id, label: labelOf(t), url: t.url, kind, icon: tabIconOf(kind, t.icon), home: i === 0 }];
+      return [{ id, label: labelOf(t), url: t.url, kind, icon: tabIconOf(kind, t.icon), home: isHomeUrl(t.url) }];
     });
 
   // A NEW TAB'S "SWITCH TO TAB" (Notion's): that tab shows and the empty new
@@ -975,7 +1008,7 @@ export default function WorkspaceHost({
     const fromId = st.order.find((x) => frames.get(x)?.contentWindow === from);
     if (fromId === id) return;
     const t = fromId ? st.tabs.get(fromId) : undefined;
-    if (!fromId || fromId === homeId() || !t || !isNewTabUrl(t.url)) {
+    if (!fromId || !t || t.pinned || !isNewTabUrl(t.url)) {
       activate(id, "push");
       return;
     }
@@ -1024,14 +1057,54 @@ export default function WorkspaceHost({
 
   const close = (id: string) => {
     const idx = st.order.indexOf(id);
-    // Home (0) never closes.
-    if (idx <= 0) return;
+    // The last tab never closes (owner, 2026-12-02): the window is never empty.
+    if (idx < 0 || st.order.length <= 1) return;
     const wasActive = id === st.active;
     const nextIdx = neighborAfterClose(idx, st.order.length);
     st.order = st.order.filter((x) => x !== id);
     dropTab(id);
-    if (wasActive) activate(st.order[nextIdx] ?? homeId(), "none");
+    if (wasActive) activate(st.order[nextIdx] ?? st.order[0], "none");
     pushMirror();
+    rerender();
+  };
+
+  // A CLOSE ASKED FOR (a ×, Delete on the strip, ⌘W): an unpinned tab goes; a
+  // PINNED one only on a second ask within PINNED_CLOSE_MS (owner, 2026-12-02:
+  // "by double pressing ⌘W"), the first saying so; the last tab never. True
+  // when the ask was this strip's to answer.
+  // `keyName`: what to press again — ⌘W, or Delete on the strip.
+  const requestClose = (id: string, keyName: string = MOD_KEY): boolean => {
+    const t = st.tabs.get(id);
+    if (!t || st.order.length <= 1) return false;
+    if (!t.pinned) {
+      close(id);
+      return true;
+    }
+    const armed = R.pinClose;
+    if (armed && armed.id === id && Date.now() - armed.at < PINNED_CLOSE_MS) {
+      R.pinClose = null;
+      dismissPopup(armed.notice);
+      close(id);
+      return true;
+    }
+    if (armed) dismissPopup(armed.notice);
+    const notice = notify({ title: `Press ${keyName} again to close this pinned tab`, tone: "info" });
+    R.pinClose = { id, at: Date.now(), notice };
+    return true;
+  };
+
+  // PIN / UNPIN (the tab's menu; Chrome's): a pinned tab joins the end of the
+  // pinned group, an unpinned one goes to the start of the rest. Not a
+  // history step — Back never pins or unpins (the traversal keeps live pins).
+  const setPinned = (id: string, on: boolean) => {
+    const t = st.tabs.get(id);
+    if (!t || t.pinned === on) return;
+    const rest = st.order.filter((x) => x !== id);
+    const pins = rest.filter((x) => st.tabs.get(x)?.pinned).length;
+    t.pinned = on;
+    rest.splice(pins, 0, id);
+    st.order = rest;
+    replaceMirror();
     rerender();
   };
 
@@ -1140,7 +1213,7 @@ export default function WorkspaceHost({
       if (!d || d.req.kind !== "form") return false;
       const urls = st.order.map((id) => st.tabs.get(id)?.url ?? HOME_URL);
       const self = st.order.findIndex((x) => frames.get(x)?.contentWindow === d.win);
-      return openMovesTab(urls, Math.max(0, st.order.indexOf(st.active)), url, self, newTab);
+      return openMovesTab(urls, Math.max(0, st.order.indexOf(st.active)), url, self, newTab, st.tabs.get(st.active)?.pinned === true);
     };
     const thenLeave = (went: Promise<boolean>) =>
       went.then((ok) => {
@@ -1246,6 +1319,14 @@ export default function WorkspaceHost({
         const mode = modeOnlyHop(urls[hit], n.url);
         if (mode !== null) showOnMode(modeHost, st.order[hit], mode, stripHash(n.url));
         else open(n.url);
+        return true;
+      }
+      // A PINNED TAB'S HOP TO ANOTHER PAGE opens it in a new tab (owner,
+      // 2026-12-02: "like Home"); the pinned tab stays where it is. Its own
+      // modes and params stay in it (`samePath`).
+      const asker = self >= 0 ? st.tabs.get(st.order[self]) : undefined;
+      if (asker?.pinned && !samePinnedPage(asker.url, n.url)) {
+        open(n.url, { newTab: true });
         return true;
       }
     }
@@ -1445,17 +1526,15 @@ export default function WorkspaceHost({
     parsed.tabs.forEach((u, i) => {
       const want = ids?.[i];
       let id: string | undefined;
-      // Home is always the live Home.
-      if (i === 0) id = homeId();
-      else if (want && st.tabs.has(want) && !used.has(want)) id = want;
+      if (want && st.tabs.has(want) && !used.has(want)) id = want;
       // …and by page where the entry names no id for it (no ids at all, or a
       // Tasks or Bots tab an old `_right` added, `adoptLegacyRight`) — the
       // Bots tab whatever bot it is on (`sameTab`).
-      else if (!ids || want === undefined) id = st.order.find((x) => x !== homeId() && !used.has(x) && sameTab(st.tabs.get(x)!.url, u));
+      else if (!ids || want === undefined) id = st.order.find((x) => !used.has(x) && sameTab(st.tabs.get(x)!.url, u));
       if (!id) {
         // …under its own id, unless that id's old frame is still kept for
         // what it owes (`dropTab`): the tab that comes back is a new frame.
-        const t = makeTab(u, want && !st.tabs.has(want) && !retiring.has(want) ? want : undefined, titles?.[i], places?.[i]);
+        const t = makeTab(u, want && !st.tabs.has(want) && !retiring.has(want) ? want : undefined, titles?.[i], places?.[i], i < parsed.pinned);
         st.tabs.set(t.id, t);
         const prev = parsedIds[parsedIds.length - 1];
         const order = st.order.slice();
@@ -1469,9 +1548,12 @@ export default function WorkspaceHost({
     // The entry's strip, in its order; what it does not name is closed.
     const keep = new Set(parsedIds);
     for (const id of st.order) if (!keep.has(id)) dropTab(id);
-    st.order = parsedIds;
+    // PINS ARE NOT HISTORY (`setPinned`): a live tab keeps its own, and the
+    // pinned stay the strip's first ones, in the entry's order otherwise.
+    const pinFirst = parsedIds.filter((x) => st.tabs.get(x)?.pinned);
+    st.order = [...pinFirst, ...parsedIds.filter((x) => !st.tabs.get(x)?.pinned)];
     const idx = typeof state?.wsActive === "number" && !legacy ? state.wsActive : parsed.active;
-    const target = parsedIds[idx] ?? parsedIds[parsed.active] ?? homeId();
+    const target = parsedIds[idx] ?? parsedIds[parsed.active] ?? st.order[0];
     // The shown tab may be one just closed: `activate` reads only the target
     // (and the mounted list, already pruned), and a change it sees asks the
     // shown frame for focus.
@@ -1586,8 +1668,8 @@ export default function WorkspaceHost({
 
   // Handlers close over `st` and stable maps but are re-created per render, so
   // the effects below read them through a ref.
-  const live = useRef({ onPopState, open, close, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog });
-  live.current = { onPopState, open, close, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog };
+  const live = useRef({ onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog });
+  live.current = { onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog };
   // The rail's + (and a new tab's new chat), set where its target is known.
   const openHomeRef = useRef<() => void>(noop);
   // A new tab's "+ New app" (WS-44): the sidebar's composer modal, drawn by
@@ -1648,6 +1730,13 @@ export default function WorkspaceHost({
     }
   });
 
+  // A hidden frame is INERT (`FRAME_HIDDEN_STYLE`): no keyboard focus can stay
+  // in, or be sent into, a page that is not on screen — what `display:none`
+  // gave for free. React 18 has no `inert` prop.
+  useLayoutEffect(() => {
+    for (const [id, el] of frames) el.toggleAttribute("inert", id !== st.active);
+  });
+
   // The sink, the bridge and the listeners exist exactly while this is mounted.
   useLayoutEffect(() => {
     registerWorkspaceImpl({
@@ -1673,6 +1762,7 @@ export default function WorkspaceHost({
           ...(typeof req?.execute === "boolean" ? { execute: req.execute } : {}),
         }),
       newTab: () => live.current.newTab(),
+      closeShownTab: () => live.current.requestClose(st.active),
       searchKey: (chord, blocked, from) => live.current.searchKey(chord, blocked === true, from ?? null),
       openTabs: (from) => live.current.openTabs(from),
       switchToTab: (from, id) => live.current.switchToTab(from, String(id)),
@@ -1760,7 +1850,7 @@ export default function WorkspaceHost({
     tabPages(),
     shownSeatNotes(seatNotes, parseRight(st.right)?.kind === "chat" ? R.chats.shown : null),
   );
-  const stripTabs = st.order.map((id, i) => {
+  const stripTabs = st.order.map((id) => {
     const t = st.tabs.get(id)!;
     const kind = tabKindOf(t.url, t.place);
     const notes = noteCounts.get(id);
@@ -1770,7 +1860,10 @@ export default function WorkspaceHost({
       kind,
       icon: tabIconOf(kind, t.icon),
       active: id === st.active,
-      home: i === 0,
+      home: isHomeUrl(t.url),
+      pinned: t.pinned,
+      // No × on a pinned tab, nor on the last one (owner, 2026-12-02).
+      closable: !t.pinned && st.order.length > 1,
       ...(notes ? { notes } : {}),
     };
   });
@@ -1924,7 +2017,9 @@ export default function WorkspaceHost({
         <TabStrip
           tabs={stripTabs}
           onSelect={(id) => activate(id, "push")}
-          onClose={(id) => close(id)}
+          onClose={(id) => void requestClose(id, "Delete")}
+          onMenuClose={(id) => close(id)}
+          onPin={(id, on) => setPinned(id, on)}
           plus={
             <NewTabMenu
               home={config.home}
@@ -1955,7 +2050,7 @@ export default function WorkspaceHost({
                 // move the keys).
                 const frame = toShownTab ? (frames.get(st.active) ?? null) : menuReturn.current;
                 menuReturn.current = null;
-                return frame && frame.isConnected && frame.style.display !== "none" ? frame : null;
+                return frame && frame.isConnected && frameShown(frame) ? frame : null;
               }}
             />
           }
@@ -1973,7 +2068,10 @@ export default function WorkspaceHost({
                 key={id}
                 // BEFORE src: the page reads its role off this element at
                 // module init (router.ts WS_ROLE).
-                data-ws-role={id === homeId() ? "home" : "tab"}
+                // Every tab frame is a "tab" (the role is read once, at load,
+                // and a tab may show Home now and a canvas later): a pinned
+                // tab's rules are the host's own (`takeHop`, `readTab`).
+                data-ws-role="tab"
                 ref={(el) => {
                   if (el) frames.set(id, el);
                   else if (!st.tabs.has(id) && !retiring.has(id)) frames.delete(id);
@@ -1982,7 +2080,7 @@ export default function WorkspaceHost({
                 title={labelOf(t)}
                 src={t.src}
                 onLoad={(e) => onFrameLoad(id, e.currentTarget)}
-                style={id === st.active ? undefined : { display: "none" }}
+                style={id === st.active ? undefined : FRAME_HIDDEN_STYLE}
               />
             );
           })}

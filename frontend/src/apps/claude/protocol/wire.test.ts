@@ -339,7 +339,7 @@ describe("paneShotBlock's noun (T:10412)", () => {
   });
 });
 
-describe("paneShotBlock paged (WS-54)", () => {
+describe("paneShotBlock paged (WS-56)", () => {
   const list: PaneShotWire[] = [
     { kind: "overview", view: "/o.webp", name: "overview of the page “A”" },
     { kind: "crop", view: "/c.png", name: "crop around note A on the page “A”" },
@@ -499,7 +499,7 @@ describe("<breakout-context>", () => {
   });
 });
 
-describe("formatAnnotations with pages (SPEC §56 WS-53)", () => {
+describe("formatAnnotations with pages (SPEC §56 WS-55)", () => {
   test("notes with no page are BYTE-IDENTICAL to the block before pages", () => {
     // The whole legacy string, spelled out: every reader of the block (here,
     // agent.py, tasks_store.py) was written against it.
@@ -578,7 +578,7 @@ describe("formatAnnotations with pages (SPEC §56 WS-53)", () => {
   });
 });
 
-describe("where a note is, more precisely (SPEC §56 WS-53)", () => {
+describe("where a note is, more precisely (SPEC §56 WS-55)", () => {
   test("a file's view is named beside its path: a Code-view note and a Preview note read apart", () => {
     const code = formatAnnotations(
       [{ label: "A", tag: "h1", content: "rename", page: "/explorer/view/w/index.html?_mode=code", pageLabel: "index.html", pagePath: "/w/index.html", pageKind: "file", pageMode: "Code" }],

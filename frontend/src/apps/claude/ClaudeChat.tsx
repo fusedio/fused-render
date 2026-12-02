@@ -364,7 +364,7 @@ export interface ClaudeChatProps {
    */
   annotateTarget?: () => HTMLIFrameElement | null;
   /**
-   * THE FOREIGN-TARGET POSTURE (SPEC §56 WS-53) — and its PRESENCE is the
+   * THE FOREIGN-TARGET POSTURE (SPEC §56 WS-55) — and its PRESENCE is the
    * switch. The workspace's panel chat marks whatever page the ACTIVE TAB
    * shows, which is not this chat's pane and very often not even its file:
    * any chat may mark any page. So with this given, `annotateTarget` feeds the
@@ -387,7 +387,7 @@ export interface ClaudeChatProps {
    * With `annotatePage`: the host's row above the active tab's frame. While a
    * round is on and the page on screen has nothing to mark, the SHOWN chat
    * portals the mode bar into it, with a warning in place of the instruction
-   * (SPEC §56 WS-53).
+   * (SPEC §56 WS-55).
    */
   pageBarHost?: HTMLElement | null;
   /**
@@ -511,6 +511,8 @@ export interface ClaudeChatProps {
   /** The rail cards' composer (ComposerCard `smallCard`). */
   smallCard?: boolean;
   smallCardShown?: boolean;
+  /** The composer never folds (ComposerCard `alwaysOpen`): the right panel. */
+  composerAlwaysOpen?: boolean;
   /**
    * `/tasks` (SPEC C-1): toggle the background-tasks panel. Optional — the
    * panel's host fills it; absent, the command is answered and does nothing.
@@ -520,7 +522,7 @@ export interface ClaudeChatProps {
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** What the foreign posture's page tools draw from (SPEC §56 WS-53). */
+/** What the foreign posture's page tools draw from (SPEC §56 WS-55). */
 interface ForeignSeen {
   page: AnnPage | null;
   /** The page has a marked content frame: the tools act on it. */
@@ -536,10 +538,10 @@ const NO_FOREIGN: ForeignSeen = { page: null, marked: false, waitedOut: false };
  *  gives a frame 4 s to load). */
 const TOOLS_WAIT_MS = 4000;
 /** What the head's disabled seats and the host's bar say on a page with
- *  nothing to mark (SPEC §56 WS-53). */
+ *  nothing to mark (SPEC §56 WS-55). */
 const PAGE_CANT_MARK = "This page can't be commented on or captured";
 
-/** THE HOST'S MODE BAR (SPEC §56 WS-53): which face the bar above the tab
+/** THE HOST'S MODE BAR (SPEC §56 WS-55): which face the bar above the tab
  *  wears, or null for none — a live walkthrough's, or a paused comment
  *  round's, while the page on screen has nothing to mark (a system page, or a
  *  view that gave up loading). Never over a markable page: the injected bar
@@ -694,6 +696,9 @@ export function annotationsForTests(): AnnotationsApi | null {
 /** How many more times, and how far apart, the capture probe is asked after a
  *  failure (see `probeTry`). */
 const PROBE_RETRIES = 3;
+/** The machine's last answer on recording (`captureSources().audio`): true /
+ *  false, or null while none has come. Seeds the next mount's mic seat. */
+let lastAudioProbe: boolean | null = null;
 const PROBE_RETRY_MS = 4000;
 
 /**
@@ -1226,7 +1231,7 @@ function ChatBody(props: ChatBodyProps) {
   }, [hasHostTarget, hostFrame, watcher]);
 
   // THE FOREIGN POSTURE'S PAGE, as the strip's page tools draw it (SPEC §56
-  // WS-53): which page the active tab shows and whether it has a marked
+  // WS-55): which page the active tab shows and whether it has a marked
   // content frame (the tools act on it; without one, a system page, there are
   // none). Polled on the same tick as `hostPane`, for the same reason — the
   // active tab is a live fact no event brings here — and looked at at once
@@ -2268,7 +2273,7 @@ function ChatBody(props: ChatBodyProps) {
     // `?_side=claude` layout, where the only app frame is the host's. T does not
     // have this seam because `appWindow()` reads off `annFrame` whichever of the
     // two it is (T:4865), and the camera reads `annFrame`.
-    // In the FOREIGN posture (SPEC §56 WS-53) the camera photographs the page
+    // In the FOREIGN posture (SPEC §56 WS-55) the camera photographs the page
     // the active tab shows instead — its marked content frame, and nothing on
     // a page that has none — and never this chat's own (absent) pane.
     frame: () => (foreignRef.current.page ? foreignFrame() : appFrame()),
@@ -2528,7 +2533,7 @@ function ChatBody(props: ChatBodyProps) {
   );
 
   // THE CHAT'S DESTINATION, for the mode bar's "→ <chat>" (foreign posture
-  // only, SPEC §56 WS-53): written where the header's task row is read, read
+  // only, SPEC §56 WS-55): written where the header's task row is read, read
   // live by the bar's paint.
   const destTitle = useRef<string | null>(null);
   const ann = useAnnotations({
@@ -2540,7 +2545,7 @@ function ChatBody(props: ChatBodyProps) {
     noPane: pane.noPane,
     ...(props.annotateTarget ? { annotateTarget: props.annotateTarget } : {}),
     // THE FOREIGN POSTURE's pages: every note stamped with the page it was
-    // made on, pins and badges only for the page on screen (SPEC §56 WS-53).
+    // made on, pins and badges only for the page on screen (SPEC §56 WS-55).
     ...(props.annotatePage ? { page: foreignPage } : {}),
     // The ONE thing that genuinely has to live in the parent: the cross-origin
     // overlay stands over the frame's rect, and that rect is in the host's
@@ -2611,7 +2616,7 @@ function ChatBody(props: ChatBodyProps) {
   });
 
   // A CHIP OF ANOTHER PAGE'S DOOR and the per-page unsent counts (SPEC §56
-  // WS-53), both host callbacks read through refs so a host that re-renders
+  // WS-55), both host callbacks read through refs so a host that re-renders
   // with fresh closures never re-fires the count.
   const hasShowPage = !!props.onShowPage;
   const showPageRef = useRef(props.onShowPage);
@@ -2679,11 +2684,16 @@ function ChatBody(props: ChatBodyProps) {
    * prompt fire at arm time, where the user activation is
    * (`shots/noteSourcesProbe`).
    */
-  const [micShown, setMicShown] = useState(true);
+  // A LATER MOUNT STARTS FROM THE LAST ANSWER (`lastAudioProbe`): the probe
+  // is about the machine, not the chat, and a mic that appeared ~300 ms after
+  // every chat opened re-fitted the composer's pill row under the reader
+  // (owner, 2026-12-02: switching tasks "has some UI that jumps"). Each mount
+  // still asks, and a changed answer still lands.
+  const [micShown, setMicShown] = useState(() => lastAudioProbe !== false);
   // THE COMPOSER'S OWN MIC (dictation, `ui/MicButton`) reads the same probe,
   // on the Bots composer's stricter rule: the button exists only once the
   // machine has said it can record — never on a probe that has not answered.
-  const [dictate, setDictate] = useState(false);
+  const [dictate, setDictate] = useState(() => lastAudioProbe === true);
   // A PROBE THAT FAILED IS ASKED AGAIN (Bugbot, PR #2372): `dictate` only ever
   // turns on from an answer, so a chat that loaded before the capture route
   // was up would otherwise never draw the mic. Three more asks, a few seconds
@@ -2700,6 +2710,8 @@ function ChatBody(props: ChatBodyProps) {
         // true for the next mount as for this one. An unmount racing the probe
         // should not throw the answer away.
         noteSourcesProbe(sources);
+        const audioNow = sources.audio?.available;
+        lastAudioProbe = audioNow === true ? true : audioNow === false ? false : null;
         if (!live) return;
         const audio = sources.audio;
         setMicShown(audio?.available !== false);
@@ -2717,6 +2729,17 @@ function ChatBody(props: ChatBodyProps) {
         /* no answer is not a NO: the walkthrough's seat stays */
         if (live && probeTry < PROBE_RETRIES) {
           retry = window.setTimeout(() => setProbeTry((n) => n + 1), PROBE_RETRY_MS);
+        } else if (live) {
+          // Every ask of THIS mount failed. No answer is not a NO: the
+          // walkthrough's seat is back (a mount seeded hidden by an older
+          // "no" would otherwise keep it hidden), and a mic seeded from an
+          // older "yes" stays — the machine has said it can record, and
+          // dropping it mid-take would take its Stop away (CodeRabbit,
+          // #2629). The seed is spent either way. A mount already gone
+          // (unmount, a re-arm) clears nothing: a newer probe may have
+          // written that seed (Bugbot, #2629).
+          lastAudioProbe = null;
+          setMicShown(true);
         }
       });
     return () => {
@@ -3673,7 +3696,7 @@ function ChatBody(props: ChatBodyProps) {
     const { notes, overview, page, others } = await a.overviewForSend();
     if (!notes.length) return { block: null, notes: [], pictures: [] };
     const pictures: Attachment[] = [];
-    // A PICTURE OF A PAGE BESIDE THE CHAT SAYS WHICH PAGE (SPEC §56 WS-53/52):
+    // A PICTURE OF A PAGE BESIDE THE CHAT SAYS WHICH PAGE (SPEC §56 WS-55/52):
     // one message may carry an overview per page, and `name` is what ties the
     // overview and each of its crops to the page they show.
     const upload = async (
@@ -5126,7 +5149,7 @@ function ChatBody(props: ChatBodyProps) {
    */
   const schedReset = useRef<() => void>(() => {});
   /**
-   * THE PAGE NOTES GO WITH THE CHAT THEY WERE MADE IN (SPEC §56 WS-53, D1568;
+   * THE PAGE NOTES GO WITH THE CHAT THEY WERE MADE IN (SPEC §56 WS-55, D1568;
    * review, PR #2616). Every hop below keeps this mount, its params store and
    * its annotation store, and the notes live in that store's `annotations`
    * param — so a Leave on ← Chats or a recent row left chat A's notes as the
@@ -6324,7 +6347,7 @@ function ChatBody(props: ChatBodyProps) {
    * the DELETE the composer already fires on send.
    */
 
-  // THE PAGE TOOLS (SPEC §56 WS-53; Akshil, 2026-12-02): the foreign posture's
+  // THE PAGE TOOLS (SPEC §56 WS-55; Akshil, 2026-12-02): the foreign posture's
   // Screenshot · Comment · Annotate are the chat's own three seats
   // (`ui/AnnStrip`, its orange accent), drawn in the chat head's first row
   // right before the ⋮ (TaskHead `tools`), on the home view and in a chat
@@ -6417,7 +6440,7 @@ function ChatBody(props: ChatBodyProps) {
         }
       />
     ) : null;
-  // THE MODE BAR ON A PAGE WITH NOTHING TO MARK (SPEC §56 WS-53; Akshil,
+  // THE MODE BAR ON A PAGE WITH NOTHING TO MARK (SPEC §56 WS-55; Akshil,
   // 2026-12-02: "show it on every page we switch to … on system level show a
   // warning"). While a round is on and the page on screen cannot take its
   // clicks, the SHOWN chat draws the bar in the host's row above the tab's
@@ -6453,7 +6476,7 @@ function ChatBody(props: ChatBodyProps) {
   const hasUnsentNotes = ann.annotations.some((n) => !n.sent);
 
   // LEAVING THIS CHAT ASKS, while it holds a round or unsent notes (SPEC §56
-  // WS-16, WS-53; owner's timelines, 2026-12-02). The host's doors that swap or
+  // WS-16, WS-55; owner's timelines, 2026-12-02). The host's doors that swap or
   // close the panel's chat — a ring on the rail, the rail's +, the panel's
   // hide, a drag shut, a link that opens another chat there — all ask the
   // router's leave guard (`WorkspaceHost.openRightView` → `confirmLeave`), and
@@ -6554,6 +6577,7 @@ function ChatBody(props: ChatBodyProps) {
       // entered, which is `enterChat` exactly.
       autoFocus: props.autoFocus && inChat,
       ...(props.smallCard ? { smallCard: true, smallCardShown: !!props.smallCardShown } : {}),
+      ...(props.composerAlwaysOpen ? { alwaysOpen: true } : {}),
       columnRef,
       onNavigate,
       boxRef,
@@ -6742,6 +6766,7 @@ function ChatBody(props: ChatBodyProps) {
       props.autoFocus,
       props.smallCard,
       props.smallCardShown,
+      props.composerAlwaysOpen,
       // The enter transition IS the focus trigger (see `autoFocus` above).
       inChat,
       onNavigate,

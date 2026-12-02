@@ -330,7 +330,7 @@ test("a chat-only mount's first send says has_pane: 0", async () => {
   expect(started()[0].params.message).toContain("fix the chart");
 });
 
-test("the FOREIGN posture's target is never the chat's pane: has_pane 0, no app-state block (WS-53)", async () => {
+test("the FOREIGN posture's target is never the chat's pane: has_pane 0, no app-state block (WS-55)", async () => {
   // The workspace panel's chat marks whatever page the ACTIVE TAB shows — a
   // readable same-origin frame, exactly the stub the hosted test above counts
   // as a pane. With `annotatePage` given it must count as NOTHING of the
@@ -832,7 +832,7 @@ test("a session_id swap on the mount's store leaves the old chat's parked lines 
   expect(carried).toHaveLength(0);
 });
 
-test("a chat's page notes stay with it: the next chat on this mount has none, and coming back has them (WS-53)", async () => {
+test("a chat's page notes stay with it: the next chat on this mount has none, and coming back has them (WS-55)", async () => {
   // Review, PR #2616: the panel's chat leaves its conversation IN PLACE (← Chats,
   // a recent row, a session_id moved on its store) and the notes lived on in
   // the mount's `annotations` param — the next chat's chips, tab counts and

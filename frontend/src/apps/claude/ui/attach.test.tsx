@@ -136,7 +136,7 @@ test("the pane seat is unique: a second capture REPLACES the first (D285, T:1130
   expect(tray.get().items[0]!.name).toBe("note.csv");
 });
 
-test("with a page, the pane seat is ONE PER PAGE and the picture is stamped (WS-54)", async () => {
+test("with a page, the pane seat is ONE PER PAGE and the picture is stamped (WS-56)", async () => {
   const { api, spy } = fakeApi();
   let now = { key: "p1", label: "Alpha", name: "screenshot of the page “Alpha” (`/a`)" };
   const tray = mountTray(api, null, () => now);

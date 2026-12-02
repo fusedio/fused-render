@@ -1,4 +1,4 @@
-// A CHIP OF ANOTHER PAGE IS A DOOR TO THAT PAGE (SPEC §56 WS-53).
+// A CHIP OF ANOTHER PAGE IS A DOOR TO THAT PAGE (SPEC §56 WS-55).
 import { installDomShim } from "@platform/lib/testDomShim";
 
 installDomShim();

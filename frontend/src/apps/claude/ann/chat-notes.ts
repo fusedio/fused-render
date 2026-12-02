@@ -1,4 +1,4 @@
-// A CHAT'S NOTES ARE ITS OWN (SPEC §56 WS-53, D1568).
+// A CHAT'S NOTES ARE ITS OWN (SPEC §56 WS-55, D1568).
 //
 // The panel's chat can leave its conversation IN PLACE — its own ← Chats, a
 // recent row, a `session_id` moved on its store — and the mount, its params

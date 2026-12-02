@@ -1,4 +1,4 @@
-// THE BAR'S DESTINATION (SPEC §56 WS-53): the dim "→ <chat>" after the
+// THE BAR'S DESTINATION (SPEC §56 WS-55): the dim "→ <chat>" after the
 // sentence, in the foreign posture only — no node at all without one, and the
 // first thing the fit folds away.
 import { installDomShim } from "@platform/lib/testDomShim";
@@ -169,7 +169,7 @@ test("a destination that goes away takes its node with it", () => {
   expect(el.querySelector(".dest")).toBeNull();
 });
 
-// ── THE HOST'S BAR ON A PAGE WITH NOTHING TO MARK (SPEC §56 WS-53) ─────────
+// ── THE HOST'S BAR ON A PAGE WITH NOTHING TO MARK (SPEC §56 WS-55) ─────────
 
 test("a warning takes the sentence's place, glyph first, on the comment face — trash and ✓ Done kept", () => {
   const { doc, el } = bar({ tag: 60, slot: 0, discard: 30, done: 70, txt: 100 }, 800);
@@ -198,7 +198,7 @@ test("…the voice face: the mic's tag and the ■; and without a warning, the s
   expect((el.querySelector(".txt") as N).textContent).toBe("Click on a spot and type what to change.");
 });
 
-// ── SEVERAL PAINTERS, ONE BAR (the panel's kept chats, SPEC §56 WS-53) ──────
+// ── SEVERAL PAINTERS, ONE BAR (the panel's kept chats, SPEC §56 WS-55) ──────
 
 test("the slot holds ONE picker: this paint's — the previous painter's goes", () => {
   const { doc, el } = bar({}, 800);

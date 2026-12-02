@@ -21,7 +21,7 @@ export const ANN_PARAM = "annotations";
 export const ANN_MODE_PARAM = "annmode";
 
 /**
- * THE PAGE FIELDS A NOTE IS STAMPED WITH (SPEC §56 WS-53), from the page it was
+ * THE PAGE FIELDS A NOTE IS STAMPED WITH (SPEC §56 WS-55), from the page it was
  * made on: `{}` for none. The store's `add` stamps the page on screen; a note
  * card stamps its DRAFT when it opens, so a note finished after the page on
  * screen changed (a chip of another page pressed with the card open) keeps
@@ -148,7 +148,7 @@ export interface AnnStoreOptions {
   newId?: () => string;
   /**
    * THE PAGE ON SCREEN, for a chat that marks pages it does not own (the
-   * workspace panel's, SPEC §56 WS-53). Every new note is stamped with it at
+   * workspace panel's, SPEC §56 WS-55). Every new note is stamped with it at
    * `add` — the ONE writer every note goes through (the comment commit, the
    * store's own marks, the recorder's marks, the XO point) — so no caller can
    * forget. Absent, or answering null: no stamp, today's notes.

@@ -176,7 +176,7 @@ describe("the bar's folds (T:6733-6757)", () => {
   });
 });
 
-describe("the destination's fold (t0, SPEC §56 WS-53)", () => {
+describe("the destination's fold (t0, SPEC §56 WS-55)", () => {
   const m = { tag: 60, slot: 100, discard: 30, done: 70, stop: 0 };
   const need = barNeed(m, 12); // 296
   test("shows while the controls, the sentence and the destination all fit", () => {

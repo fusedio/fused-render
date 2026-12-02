@@ -1,4 +1,4 @@
-// LEAVING THE PANEL'S CHAT WITH NOTES UNSENT OR A ROUND ON (SPEC §56 WS-53;
+// LEAVING THE PANEL'S CHAT WITH NOTES UNSENT OR A ROUND ON (SPEC §56 WS-55;
 // the rule is `ui/leave-ask`). A window-level modal portaled into the chat's
 // document — the host's — so its scrim covers the tabs too. Escape and the scrim STAY: a
 // stray key must never leave, and never send.

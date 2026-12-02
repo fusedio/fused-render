@@ -217,7 +217,7 @@ describe("§D — off → comment", () => {
   });
 });
 
-describe("the foreign posture: a page with nothing to mark PAUSES the round (SPEC §56 WS-53)", () => {
+describe("the foreign posture: a page with nothing to mark PAUSES the round (SPEC §56 WS-55)", () => {
   test("a live walkthrough keeps recording when the target goes, and the lock stays", () => {
     const r = rig({ pauses: true });
     r.machine.set(true);

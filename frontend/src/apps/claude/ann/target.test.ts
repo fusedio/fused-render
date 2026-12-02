@@ -446,7 +446,7 @@ describe("the guards and the layers a torn-down instance leaves behind", () => {
   });
 });
 
-// ── SEVERAL INSTANCES TAKE TURNS ON ONE FRAME (`shared`, SPEC §56 WS-53) ────
+// ── SEVERAL INSTANCES TAKE TURNS ON ONE FRAME (`shared`, SPEC §56 WS-55) ────
 //
 // The workspace panel keeps several chats mounted; the hidden ones are handed
 // no target and never unmount. So adoption has to hand over between live

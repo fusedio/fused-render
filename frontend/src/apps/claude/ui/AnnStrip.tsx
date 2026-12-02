@@ -102,7 +102,7 @@ export interface AnnStripProps {
   blocked?: boolean;
   /**
    * THE PAGE CANNOT BE ACTED ON, and this says why (the workspace panel's
-   * chat, SPEC §56 WS-53; Akshil, 2026-12-02: "on Home or Settings page etc.
+   * chat, SPEC §56 WS-55; Akshil, 2026-12-02: "on Home or Settings page etc.
    * don't hide the icons"): a system page, a page still loading, a view with
    * nothing to mark. All three seats are drawn DISABLED, titled with it —
    * `blocked`'s face with a reason. Absent everywhere else.

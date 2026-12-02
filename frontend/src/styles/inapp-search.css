@@ -10,7 +10,10 @@
 .inapp-search-scrim {
   position: fixed;
   inset: 0;
-  z-index: 1000;
+  /* A modal: above the app's menus (context-menu.css, 1000) — a menu left up
+     when the search opens must not stand over it — level with the other
+     window-wide dialogs (new-task.css, templates.css: 1100). */
+  z-index: 1100;
   display: flex;
   align-items: flex-start;
   justify-content: center;

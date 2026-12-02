@@ -1,4 +1,4 @@
-// LEAVING THE PANEL'S CHAT WITH A ROUND ON OR NOTES UNSENT (SPEC §56 WS-53,
+// LEAVING THE PANEL'S CHAT WITH A ROUND ON OR NOTES UNSENT (SPEC §56 WS-55,
 // WS-16) — the rule, apart from the modal that asks it (`LeaveChatModal`) and
 // the chat that registers it (`ClaudeChat`), so it is tested without a DOM.
 //

@@ -1021,7 +1021,7 @@ function TemplatePreview({
   // hooks in here.
   const splitCapable = !!actionsInTopbar && !stat.is_dir && !IS_EMBED && !IS_WS_FRAME && !NO_SIDE_PANE && !remoteUrl;
   // …AND IN A WORKSPACE TAB the shown content frame is what the window's
-  // panel chat marks (SPEC §56 WS-53): the same single-file preview
+  // panel chat marks (SPEC §56 WS-55): the same single-file preview
   // `splitCapable` describes, minus only the workspace-frame exclusion — there
   // is no sidebar here, the HOST's panel reads the mark down through the tab.
   // Never a Git view: that is a page of its own whose "content" is the Git
@@ -2730,7 +2730,7 @@ function TemplatePreview({
                      there is nothing to annotate. */
                   /* In a workspace TAB (`tabAnnotatable`) the same mark, for the
                      same contract, answers the window's panel chat instead
-                     (SPEC §56 WS-53) — nothing inside a tab reads it: no chat
+                     (SPEC §56 WS-55) — nothing inside a tab reads it: no chat
                      mounts in a tab (WS-25), `annotateTargetFrame` is read only
                      by the sidebar and the node-shot responder, both gated on
                      `splitCapable`, and the revision mark below keeps its own

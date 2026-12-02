@@ -13455,24 +13455,28 @@ nothing here exists and nothing changes.
   the window's. The host marks each frame element `data-ws-role`
   (`home` | `tab`; `panel` for the panel's mode frame) before setting its `src`; a page reads
   its role once at load (`router.ts WS_ROLE`).
-- **WS-3 Tabs.** Home is tab 0: drawn first with the house and "Home", no
-  close, never moved, never replaced. Every other tab shows an icon — the
+- **WS-3 Tabs.** Home opens pinned, first (WS-53). Every tab shows an icon — the
   page's own (an app's) when it sets one, else its kind's (folder, file, app,
   canvas, AI Models, Community, settings; the left sidebar's drawing where it
   has one; a Git view, `_mode=git`, the Git glyph — even over an app's own
   icon — read off the tab's live URL, so a switch in place swaps it, D1551) —
-  its title without the brand suffix, and a close whose seat is
-  always there and whose glyph shows on hover and on the active tab, so a tab
-  never changes width under the pointer. A tab is 120–220px wide; past that
-  the strip scrolls sideways with no bar, its edges fading where tabs lie
-  beyond them, and the shown tab is always scrolled into view. While it
-  overflows, an arrow stands at each end (the one with nothing more to show
-  dimmed) and walks it most of a stripful a press; an up-down turn of the
-  mouse wheel over the strip scrolls it sideways too. The strip is
-  one tab stop: the arrows, Home and End walk it, Enter or Space shows the
-  focused tab, Delete closes it. A tab's frame mounts the first time it is
-  shown and is kept alive hidden after; a hidden frame reads as hidden to its
-  polls (`_fusedTabHidden`, `fused:tab-visibility`). After a switch the shown
+  its title without the brand suffix, and a close that takes no seat: it
+  shows under the pointer (or the keyboard's ring) floating over the title's
+  end, which fades out beneath it, so a tab never changes width under the
+  pointer. A pinned tab, and the last tab, have no close. A tab is exactly as
+  wide as its icon and whole title, up to 320px (an ellipsis past it), and
+  never shrinks (D1558, D1559); past the strip's room it scrolls sideways with
+  no bar, its edges fading where tabs lie beyond them, and the shown tab is
+  always scrolled into view. While it overflows, an arrow floats over each of
+  its ends while the pointer is on the bar — taking no room, gone at an end
+  with nothing more to show — and walks it most of a stripful a press; an
+  up-down turn of the mouse wheel over the strip scrolls it sideways too. The strip is one tab stop: the arrows, Home and End walk it, Enter or
+  Space shows the focused tab, Delete closes it (WS-6). A tab's frame mounts the first time it is
+  shown and is kept alive hidden after — still laid out at the stack's size,
+  not painted, not hit, inert, its rendering and animation frames paused
+  (`visibility` + `content-visibility: hidden`, never `display: none`, PT-15a),
+  so showing it again moves nothing in it (D1558); a hidden frame reads as
+  hidden to its polls (`_fusedTabHidden`, `fused:tab-visibility`). After a switch the shown
   frame takes focus. A tab not loaded yet (a reload mounts only the shown one)
   is labelled from the entry's remembered title, else its page's own name.
 - **WS-4 Same page, one tab.** Two urls name the same page when their decoded
@@ -13489,19 +13493,26 @@ nothing here exists and nothing changes.
   "Open in new tab" on an in-app page open a new tab too (WS-51, D1557). "That
   page": the same path, its query and hash aside — but an explorer view's
   Git mode is a page of its own (WS-25).
-- **WS-6 Closing.** Any tab but Home closes; closing the active tab shows its
-  right neighbour, else its left.
-- **WS-7 Home stays Home.** The Home frame never leaves `/home`: a hop from it
-  to any other page opens that page as a new tab; a query change on `/home`
-  stays. A Home frame found on another path anyway is opened as a tab and
-  reset to `/home`.
+- **WS-6 Closing.** Any tab but the last closes — by its ×, Delete on the
+  focused strip, or ⌘W (Ctrl+W) wherever the keyboard is in the window; a
+  pinned tab only on a second ask within 2.5 s, the first saying so. With one
+  tab, ⌘W is the window's own Close. Closing the active tab shows its right
+  neighbour, else its left.
+- **WS-7 A pinned tab stays on its page.** A pinned tab's frame (Home's, by
+  default) never leaves its page: a hop from it to any other page opens that
+  page as a new tab, as does an open while it is the shown tab; a query or
+  mode change on its own page stays in it, as do the Bots page's other bots
+  and a `/render` app's own params. A pinned frame found on another page
+  anyway (not by Back / Forward) is opened as a tab and put back.
 - **WS-8 The URL is the state.** The host URL is the active tab's own URL plus
   `_tabs=` (every tab in strip order, each `encodeURIComponent(path+query)`,
   the active one `.`) and an opaque `_right=` carried through. Home alone
   carries no `_tabs`. An active tab the host may not sit on (a `/render` page,
-  an embed spelling) keeps the host on `/home` and is named `!<encoded>`. A
-  list without Home gets it at 0, so turning the flag on while on a file gives
-  Home and that file, the file active. Reload restores every tab.
+  an embed spelling) keeps the host on `/home` and is named `!<encoded>`.
+  `_pinned=<n>` says how many of the first tabs are pinned, written only when
+  the strip is not Home at 0 pinned alone; without it, a list without Home
+  gets it at 0, pinned, so turning the flag on while on a file gives Home and
+  that file, the file active. Reload restores every tab and its pin.
 - **WS-9 History.** Every open, switch and close is a host history entry
   carrying `{wsActive, wsIds, wsTitles, wsPlaces}`; location syncs replace.
   Back / Forward undo and redo every step: on a traversal the strip becomes
@@ -13549,7 +13560,7 @@ nothing here exists and nothing changes.
   (a tab switch, a navigation, a canvas node select); the + fixes its folder
   at the click. Opening what the panel already shows does nothing. Leaving a
   chat view (another view, or closing) asks the chat's leave guard first
-  (registered while it holds unsent page notes or a round, WS-53); the notes
+  (registered while it holds unsent page notes or a round, WS-55); the notes
   stay with the chat that made them (D1568).
 - **WS-17 Width and collapse.** The panel sits between the tabs and the rail
   at the viewer's width (`ui_layout.workspace.rightWidth`, written once a
@@ -13569,7 +13580,10 @@ nothing here exists and nothing changes.
   no page stands for it. Its params are
   `_right`'s query, kept by the page URL store's own rules (a push after a
   gesture, the throttle, Back). It is remounted when its file changes or its
-  query changes from outside it (a ring, Back), never on its own writes.
+  query changes from outside it (a ring, Back), never on its own writes. Its
+  composer is the full card always — it never folds to the idle line, with
+  the keyboard in it or not (D1558) — so switching tasks or clicking into a
+  tab never resizes the transcript above it.
 - **WS-19 The other view.** Mode: the file drawn in that mode, its head the
   hide and a title at the task head's height. (Bots was one until it became
   a tab, WS-50.)
@@ -14208,6 +14222,15 @@ nothing here exists and nothing changes.
   opens a window as before, and a window opened on a page shows it as its
   tab (WS-8). Launch and relaunch restores are unchanged, and so are the
   Linux app's WebKitGTK windows.
+- **WS-53 Pinned tabs** (D1559; owner, 2026-12-02, Chrome's pinned tabs).
+  Right-click a tab: the app's context menu (the left sidebar's) with Pin, or
+  Unpin, and Close (any tab but the last; a pinned one at once). Pinned tabs are
+  the strip's first ones, each its icon alone at 36px, its name its tooltip,
+  no close (WS-6); a tab pinned joins the end of that group, one unpinned
+  goes to the start of the rest. Home opens pinned and may be unpinned like
+  any tab — then it is an ordinary tab: it closes, it moves, it navigates in
+  place. Pins are kept in the URL (WS-8) and survive a reload; Back and
+  Forward never pin or unpin (a tab the traversal keeps keeps its pin).
 
 ## 57. In-App Search — The Launcher, Inside The Window (D1556)
 
@@ -14287,7 +14310,7 @@ has both.
   cheat sheet has no key and opens from the Settings menu's Help › Keyboard
   shortcuts; the Tasks palette keeps `/`.
 
-- **WS-53 The panel's chat marks the page on the left** (D1563, D1566,
+- **WS-55 The panel's chat marks the page on the left** (D1563, D1566,
   D1569, D1570).
   Tabs mode only; off the flag, and on every other surface (a page's own
   Claude pane, rail cards, pinned windows, popovers, the Tasks peek, bots),
@@ -14380,7 +14403,7 @@ has both.
   screen.
   *Sending.* The notes of the page on screen get the badged overview and
   crops as before. Notes of other pages go too; how they are shown is
-  WS-54. The `<annotations>` block names the page — by its path, else its
+  WS-56. The `<annotations>` block names the page — by its path, else its
   label, with a file's view beside its path (the page “index.html”
   (`/w/index.html`, Code view)) and a canvas as one with its local folder
   (the canvas “sales” (local folder `…/canvas/<env>/<user>/sales`)) — in its
@@ -14412,7 +14435,7 @@ has both.
   Only the chat the panel shows counts: a chat kept hidden behind it counts on
   no tab, and counts again the moment it is shown (D1568).
 
-- **WS-54 A picture kept per page** (D1565). Tabs mode only, in the panel's
+- **WS-56 A picture kept per page** (D1565). Tabs mode only, in the panel's
   chat. *Notes on several pages.* One message may carry notes made on
   several pages. The page on screen is photographed when the message goes,
   as before. Any other page is shown by a picture taken while its notes were

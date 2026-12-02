@@ -2029,7 +2029,7 @@ _ANN_BLOCK = re.compile(r"<%s>(.*?)</%s>" % (_ANN_TAG, _ANN_TAG), re.DOTALL)
 _ANN_STANZA_HEAD = re.compile(r"^\*\*(.+?)\*\* — ")
 _ANN_NO_WORDS = "_(no words for this spot)_"
 _ANN_OFFSCREEN = re.compile(r"^_no badge on the overview: .+_$", re.DOTALL)
-# The canvas node held selected when a note was made (SPEC §56 WS-53,
+# The canvas node held selected when a note was made (SPEC §56 WS-55,
 # `protocol/wire.ts ANN_SELECTED_NODE_PREFIX`): a machine line, not the user's.
 _ANN_SELECTED = re.compile(r"^_selected node when this was made: .+_$")
 

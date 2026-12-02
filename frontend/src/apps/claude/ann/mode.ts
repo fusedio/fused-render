@@ -89,7 +89,7 @@ export interface AnnModeDeps {
   onXOArm?(): void;
   now?(): number;
   /**
-   * THE FOREIGN POSTURE (SPEC §56 WS-53): a missing target PAUSES the round
+   * THE FOREIGN POSTURE (SPEC §56 WS-55): a missing target PAUSES the round
    * rather than ending it. The workspace panel's chat marks whatever page the
    * active tab shows, and a tab with nothing to mark (Home, Settings, a folder
    * listing) is a page the reader passes through, not the end of their round.
@@ -299,7 +299,7 @@ export function createAnnMode(deps: AnnModeDeps): AnnModeMachine {
     if ((r && r.recording()) || settlePhase() !== null) return;
     if (!on) {
       // A ROUND PAUSED ON A PAGE WITH NOTHING TO MARK (`pausesWithoutTarget`;
-      // the host's bar's trash, SPEC §56 WS-53): disarmed, its `annmode` still
+      // the host's bar's trash, SPEC §56 WS-55): disarmed, its `annmode` still
       // "1" so the next markable page would re-arm it. Throw its notes and
       // clear that stored state — `set` cannot, with no target.
       if (!deps.pausesWithoutTarget || deps.store.modeParam() !== "1") return;

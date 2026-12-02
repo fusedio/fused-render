@@ -1,4 +1,4 @@
-// What the panel's chat is told about the active tab's page (SPEC §56 WS-53):
+// What the panel's chat is told about the active tab's page (SPEC §56 WS-55):
 // the page's identity, its description, and the frames — only the SHOWN tab's.
 import { describe, expect, test } from "bun:test";
 import {

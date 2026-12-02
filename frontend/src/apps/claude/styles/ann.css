@@ -286,7 +286,7 @@
 :is(.chat-root, .c-hostbar) .annbar.t3 .tag b {
   display: none;
 }
-/* THE HOST'S BAR (ClaudeChat `pageBarHost`, SPEC §56 WS-53): the same bar in
+/* THE HOST'S BAR (ClaudeChat `pageBarHost`, SPEC §56 WS-55): the same bar in
    the workspace's row above a tab whose page has nothing to mark, the
    instruction swapped for a WARNING in the warning colour, its glyph first.
    It is the one thing the bar says there, so it never folds away: it

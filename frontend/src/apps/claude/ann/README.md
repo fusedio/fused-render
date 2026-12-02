@@ -33,7 +33,7 @@ plugs in through the `AnnRecorder` seam in `types.ts`.
    (`activeRun || !sending`), `autoSubmit`, `viewerOpen`, `onXOArm` (tab
    share when the native shot is off).
 
-## Pages (SPEC §56 WS-53)
+## Pages (SPEC §56 WS-55)
 
 The workspace panel's chat marks whatever page the ACTIVE TAB shows, which
 is not its own pane. `ClaudeChat` takes `annotatePage` (its presence is the
@@ -79,7 +79,7 @@ Stage 2 (same section of the SPEC), all gated on `page`:
   (capture) on the target frame's OWNER document, re-pointed by the paint,
   removed on unmount and on the hosted teardown.
 
-Stage 3, a picture kept per page (SPEC §56 WS-54), also gated on `page`:
+Stage 3, a picture kept per page (SPEC §56 WS-56), also gated on `page`:
 
 * `page-shots.ts` — `createPageShots` keeps, per page key, the raw bitmap of
   that page plus each pending note's spot in it (`overview.spotsFor`), and the

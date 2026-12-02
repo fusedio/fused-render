@@ -2672,7 +2672,7 @@ test("flag ON: a line typed while ANOTHER chat holds the folder is admitted, nev
   expect(runs.filter((c) => c.action === "send")).toHaveLength(0);
 });
 
-// ---- the panel's head seats and the host's bar (SPEC §56 WS-53, D1570) ------
+// ---- the panel's head seats and the host's bar (SPEC §56 WS-55, D1570) ------
 
 const SYSTEM_PAGE = { key: "/settings", label: "Settings", path: null, kind: "page" as const };
 

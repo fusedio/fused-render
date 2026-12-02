@@ -271,7 +271,7 @@ function widthOf(bar: HTMLElement, sel: string): number {
  * Stateful, so the caller holds the returned pusher for the life of the session.
  *
  * `owner` — for SEVERAL pushers over one document (the workspace panel's kept
- * chats share the tab's frame, SPEC §56 WS-53): each push records its owner on
+ * chats share the tab's frame, SPEC §56 WS-55): each push records its owner on
  * the document, and a hand-back takes the margin off only while the record is
  * still its own. A kept-hidden chat giving the margin "back" must not strip
  * the one the shown chat just put on. Omitted: the old unconditional pusher.
@@ -310,12 +310,12 @@ export interface BarPaintState {
   onPickerClick?: (e: Event) => void;
   /** This component's own document, for the theme read. */
   ownDoc: Document;
-  /** The chat the notes go to (foreign posture, SPEC §56 WS-53): drawn dim
+  /** The chat the notes go to (foreign posture, SPEC §56 WS-55): drawn dim
    *  after the sentence as "→ <title>". Absent or empty: the bar has no such
    *  node at all, exactly as before. */
   destination?: string | null;
   /** THE PAGE ON SCREEN HAS NOTHING TO MARK (the host's bar, foreign posture,
-   *  SPEC §56 WS-53): the instruction gives way to this warning, drawn with a
+   *  SPEC §56 WS-55): the instruction gives way to this warning, drawn with a
    *  warning glyph in the warning colour (`.annbar.warn`). */
   warning?: string | null;
 }

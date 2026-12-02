@@ -1,4 +1,4 @@
-// Leaving the panel's chat with a round on or notes unsent (SPEC §56 WS-53,
+// Leaving the panel's chat with a round on or notes unsent (SPEC §56 WS-55,
 // WS-16): WHEN the leave guard asks, and what the question says.
 import { installDomShim } from "@platform/lib/testDomShim";
 

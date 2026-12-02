@@ -403,7 +403,7 @@ describe("captureOverview", () => {
   });
 });
 
-describe("encodeShot — a bitmap already in hand (WS-54)", () => {
+describe("encodeShot — a bitmap already in hand (WS-56)", () => {
   test("without badges it is the plain picture, with the caveats and via it was given", async () => {
     const out = await encodeShot(bitmap(), "native", ["a caveat"]);
     expect(out.blob).not.toBeNull();

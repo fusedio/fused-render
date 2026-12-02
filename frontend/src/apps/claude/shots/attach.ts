@@ -125,7 +125,7 @@ export function shotNoun(
   if (att.kind === "file") return att.name || "attached file";
   if (att.kind === "overview") return "annotated overview";
   if (att.kind === "crop") return att.name || "crop around a note";
-  // A picture of a page beside the chat is named for that page (WS-53).
+  // A picture of a page beside the chat is named for that page (WS-55).
   if (att.pageLabel) return att.pageLabel + " screenshot";
   return paneNoun + " screenshot";
 }
@@ -712,7 +712,7 @@ export function toWire(attachments: Attachment[] | null | undefined): PaneShotEn
     // whole of `viewNote`. `why` is the receipt's short clause for an attachment
     // the USER brought (see below), and an overview has no receipt of its own.
     // …EXCEPT WHICH PAGE IT IS OF, where a message carries pictures of pages
-    // beside the chat (SPEC §56 WS-53/52): there may be several, and `name` is
+    // beside the chat (SPEC §56 WS-55/52): there may be several, and `name` is
     // what ties each to its page. Several overviews keep the order given.
     if (s.kind === "overview") {
       if (s.page !== undefined && s.name) wire.name = s.name;

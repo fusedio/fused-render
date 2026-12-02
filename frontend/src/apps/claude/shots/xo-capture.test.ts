@@ -440,7 +440,7 @@ describe("captureXO the crop arithmetic (T:9748, 9752)", () => {
     expect(drawn[0].slice(1)).toEqual([100, 50, 300, 200, 0, 0, 300, 200]);
   });
 
-  test("a frame in a NESTED window crops at its place in the TOP viewport (SPEC §56 WS-53)", async () => {
+  test("a frame in a NESTED window crops at its place in the TOP viewport (SPEC §56 WS-55)", async () => {
     // A workspace tab: the share is the browser tab, i.e. the TOP window's
     // viewport (1000x600 at 2x), while the workbench frame's rect is measured
     // in the TAB's document, whose own frame sits at (240, 36) in the top.
