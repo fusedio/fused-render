@@ -155,6 +155,10 @@
   .lg-t { font-size: 10.5px; font-weight: 640; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 6px;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .lg-bar { height: 10px; border-radius: 5px; }
+  .lg-hist { display: block; width: 100%; height: 56px; color: var(--text); cursor: ew-resize; touch-action: none; }
+  .lg-foot { display: flex; align-items: center; gap: 10px; margin-top: 4px; font-size: 10.5px; color: var(--faint); }
+  .lg-foot span { flex: 1; }
+  .lg-foot button { border: 0; background: none; padding: 0; color: var(--accent); font-size: 10.5px; font-weight: 620; }
   .lg-ends { display: flex; justify-content: space-between; margin-top: 3px; font: 10.5px var(--mono); color: var(--muted); }
   .lg-cats { max-height: 210px; overflow: auto; margin: 0 -4px; }
   .cat { display: flex; align-items: center; gap: 7px; padding: 3px 4px; font-size: 11.5px; }
@@ -225,6 +229,7 @@ const P = {
   colorBy: () => fused.params.get('colorby') || '',
   geom: () => fused.params.get('geom') || '',
   cmap: () => fused.params.get('cmap') || '',
+  stretch: () => { const r = (fused.params.get('stretch') || '').split(',').map(Number); return r.length === 2 && r[0] < r[1] ? r : null; },
   color: () => liveColor || (/^#[0-9a-f]{6}$/i.test(fused.params.get('color')) ? fused.params.get('color') : fileColor()),
   basemap: () => Object.hasOwn(BASEMAPS, fused.params.get('basemap')) ? fused.params.get('basemap') : 'light',
   limit: () => Math.max(1, parseInt(fused.params.get('limit'), 10) || LIMIT),
@@ -285,7 +290,8 @@ seg.onclick = e => { const b = e.target.closest('button'); if (b) fused.params.s
 const legend = Object.assign(document.createElement('div'), {className: 'maplibregl-ctrl', id: 'legend', innerHTML:
   `<div class="lg-pop"></div><button class="lg-btn" title="Legend">${svg('<path d="m12 3-9 5 9 5 9-5z"/><path d="m3 13 9 5 9-5"/>')}</button>`});
 const lgPop = legend.firstChild;
-legend.lastChild.onclick = () => legend.classList.toggle('open');
+legend.lastChild.onclick = () => { legend.classList.toggle('open'); renderLegend(); };
+lgPop.onclick = e => { const a = e.target.dataset.act; if (a) setStretch(a === 'fit' ? viewHist.fit : null); };
 control(seg, 'bottom-left');
 map.addControl(new maplibregl.NavigationControl({showCompass: false}), 'bottom-right');
 map.addControl(new maplibregl.ScaleControl({unit: 'metric'}), 'bottom-right');
@@ -365,7 +371,7 @@ function summarize(values){
 function colorExpr(k){
   if (!colors) return shade(P.color(), k);
   const get = ['get', colors.col], known = expr => ['case', ['==', get, null], NULL_C, expr];
-  if (colors.range) return known(['interpolate', ['linear'], ['to-number', get, colors.range[0]], ...ramp(colors.range, k)]);
+  if (colors.range) return known(['interpolate', ['linear'], ['to-number', get, colors.range[0]], ...ramp(curRange(), k)]);
   return colors.cats.length ? known(['match', ['to-string', get],
     ...colors.cats.flatMap(([v], i) => [v, shade(catColor(i), k)]), shade(OTHER_C, k)]) : NULL_C;
 }
@@ -373,7 +379,7 @@ function colorOf(v){
   if (!colors) return P.color();
   if (v == null) return NULL_C;
   if (colors.range){
-    const s = stops(), [lo, hi] = colors.range;
+    const s = stops(), [lo, hi] = curRange();
     return s[Math.round(Math.max(0, Math.min(1, (v - lo) / (hi - lo || 1))) * (s.length - 1))];
   }
   const i = colors.cats.findIndex(([c]) => c === String(v));
@@ -414,8 +420,61 @@ function layerSummary(){
 }
 const catRow = (label, color, count) => `<div class="cat"><i class="sw" style="background:${color}"></i><span>${esc(label)}</span>${
   count == null ? '' : `<em>${fmt(count)}</em>`}</div>`;
-const rampBody = (title, lo, hi) => `<div class="lg-t">${esc(title)}</div><div class="lg-bar" style="background:linear-gradient(90deg,${
-  stops().join(',')})"></div><div class="lg-ends"><span>${num(lo)}</span><span>${num(hi)}</span></div>`;
+const autoRange = () => raster() ? (b => b && b.lo != null && [b.lo, b.hi])(band() !== 'rgb' && data.bands[+band() - 1])
+  : colors && colors.range;
+const curRange = () => P.stretch() || autoRange();
+const setStretch = r => fused.params.set('stretch', r ? r.join(',') : '', { default: '' });
+const BINS = 40;
+const histKey = () => [colors.col, loaded, map.getBounds().toArray()].join();
+let viewKey = '', viewHist = null;
+function histogram(){
+  if (raster()){
+    const b = data.bands[+band() - 1];
+    return b.hist && {counts: b.hist, domain: [b.min, b.max], note: 'whole raster'};
+  }
+  if (histKey() === viewKey) return viewHist;
+  const seen = new Map();
+  for (const f of map.queryRenderedFeatures({layers: layerIds()})) seen.set(f.id, f.properties[colors.col]);
+  const vals = Float64Array.from([...seen.values()].filter(v => typeof v === 'number')).sort(), n = vals.length;
+  const [d0, d1] = [vals[0], vals[n - 1]], counts = new Array(BINS).fill(0);
+  for (const v of vals) counts[Math.min(BINS - 1, Math.floor((v - d0) / ((d1 - d0) || 1) * BINS))]++;
+  viewKey = histKey();
+  return viewHist = n ? {counts, domain: [d0, d1], fit: [vals[Math.floor(n * .02)], vals[Math.floor(n * .98)]],
+                         note: `${fmt(n)} in view`} : null;
+}
+function drawHist(cv, h, sel){
+  const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight, ctx = cv.getContext('2d');
+  cv.width = W * dpr; cv.height = H * dpr; ctx.scale(dpr, dpr);
+  const [d0, d1] = h.domain, [lo, hi] = curRange(), s = stops(), top = Math.max(...h.counts) || 1, bw = W / h.counts.length;
+  h.counts.forEach((c, i) => {
+    const t = (d0 + (i + .5) / h.counts.length * (d1 - d0) - lo) / (hi - lo), bh = c && Math.max(1, Math.sqrt(c / top) * (H - 2));
+    ctx.globalAlpha = t < 0 || t > 1 ? .35 : 1;
+    ctx.fillStyle = s[Math.round(Math.max(0, Math.min(1, t)) * (s.length - 1))];
+    ctx.fillRect(i * bw, H - bh, Math.max(1, bw - 1), bh);
+  });
+  ctx.globalAlpha = 1; ctx.fillStyle = getComputedStyle(cv).color;
+  for (const v of [lo, hi]) ctx.fillRect(Math.round(Math.max(0, Math.min(W - 1, (v - d0) / ((d1 - d0) || 1) * W))), 0, 1, H);
+  if (sel){ ctx.globalAlpha = .18; ctx.fillRect(Math.min(...sel), 0, Math.abs(sel[1] - sel[0]), H); }
+}
+function wireHist(cv, h){
+  drawHist(cv, h);
+  const at = e => Math.max(0, Math.min(cv.clientWidth, e.clientX - cv.getBoundingClientRect().left));
+  cv.onpointerdown = e => {
+    const x0 = at(e);
+    cv.setPointerCapture(e.pointerId);
+    cv.onpointermove = m => drawHist(cv, h, [x0, at(m)]);
+    cv.onpointerup = u => {
+      cv.onpointermove = cv.onpointerup = null;
+      const [a, b] = [x0, at(u)].sort((p, q) => p - q), [d0, d1] = h.domain;
+      if (b - a < 4) return drawHist(cv, h);
+      setStretch([a, b].map(x => +(d0 + x / cv.clientWidth * (d1 - d0)).toPrecision(6)));
+    };
+  };
+}
+const rampBody = (title, h) => `<div class="lg-t">${esc(title)}</div>${h ? '<canvas class="lg-hist" title="Drag across to set the color range"></canvas>'
+  : `<div class="lg-bar" style="background:linear-gradient(90deg,${stops()})"></div>`}<div class="lg-ends"><span>${
+  num(curRange()[0])}</span><span>${num(curRange()[1])}</span></div><div class="lg-foot"><span>${h ? h.note : ''}</span>${
+  h && h.fit ? '<button data-act="fit">Fit to view</button>' : ''}${P.stretch() ? '<button data-act="reset">Reset</button>' : ''}</div>`;
 function rasterClasses(){
   const b = raster() && band() !== 'rgb' && data.bands[+band() - 1], s = style();
   if (!b || !b.classes || (s !== 'palette' && s !== 'classes')) return null;
@@ -425,18 +484,22 @@ function renderLegend(){
   legend.style.display = data ? 'block' : 'none';
   if (!data) return;
   const name = loadedFile.split('?')[0].split('/').pop(), b = raster() && band() !== 'rgb' && data.bands[+band() - 1];
-  const cls = rasterClasses(), cats = colors && colors.cats;
+  const cls = rasterClasses(), cats = colors && colors.cats, ranged = !cls && autoRange();
+  const h = ranged && legend.classList.contains('open') && histogram();
   let body = raster() || colors ? '' : `<div class="lg-cats">${catRow('all features', P.color())}</div>`;
   if (cls) body = `<div class="lg-t">${esc(b.name)}</div><div class="lg-cats">${
     cls.map(([v, c]) => catRow(v, c)).join('')}</div>`;
-  else if (b && b.lo != null) body = rampBody(b.name, b.lo, b.hi);
-  else if (colors && colors.range) body = rampBody(colors.col, ...colors.range);
+  else if (ranged) body = rampBody(raster() ? b.name : colors.col, h);
   else if (cats) body = `<div class="lg-t">${esc(colors.col)}</div><div class="lg-cats">${
     cats.map(([v, n], i) => catRow(v, catColor(i), n)).join('')}${
     colors.other ? catRow('other', OTHER_C, colors.other) : ''}${colors.none ? catRow('no value', NULL_C, colors.none) : ''}</div>`;
   lgPop.innerHTML = `<div class="lg-h"><b title="${esc(name)}">${esc(name)}</b><small>${esc(layerSummary())}</small></div>${
     body ? `<div class="lg-b">${body}</div>` : ''}`;
+  if (h) wireHist(lgPop.querySelector('.lg-hist'), h);
 }
+map.on('idle', () => {
+  if (legend.classList.contains('open') && !raster() && colors && colors.range && histKey() !== viewKey) renderLegend();
+});
 
 function clearLayers(){
   for (const {src, layers} of chunks){ layers.forEach(id => map.removeLayer(id)); map.removeSource(src); }
@@ -472,7 +535,7 @@ function cmapOptions(){
               ...(b.classes ? [['classes', 'categories']] : []), ...ramps] : [];
 }
 const style = () => !data ? 'viridis' : (cmapOptions().find(([v]) => v === P.cmap()) || cmapOptions()[0] || ['viridis'])[0];
-const rasterUrl = () => `vtile://{z}/{x}/{y}?b=${band()}&c=${style()}`;
+const rasterUrl = () => `vtile://{z}/{x}/{y}?b=${band()}&c=${style()}&s=${P.stretch() || ''}`;
 let tileSlots = 4;
 const tileQueue = [];
 maplibregl.addProtocol('vtile', async (params, abort) => {
@@ -480,7 +543,7 @@ maplibregl.addProtocol('vtile', async (params, abort) => {
   try {
     if (abort.signal.aborted) throw new DOMException('tile no longer needed', 'AbortError');
     const [tile, query] = params.url.slice('vtile://'.length).split('?'), q = new URLSearchParams(query);
-    const r = await read({op: 'tile', tile, column: q.get('b'), style: q.get('c')});
+    const r = await read({op: 'tile', tile, column: q.get('b'), style: q.get('c'), stretch: q.get('s')});
     if (r.error) throw new Error(r.error);
     return {data: decode(r.png, Uint8Array).buffer};
   } finally {
@@ -498,7 +561,8 @@ const valueAt = ({lng, lat}) => read({op: 'value', at: `${lng},${lat}`});
 function pixelHTML(values, at){
   if (!values) return '<div class="more px-at">outside the raster</div>';
   const shown = band() === 'rgb' ? [0, 1, 2] : [+band() - 1], cls = rasterClasses(), s = stops(), v = values[shown[0]];
-  const unit = j => { const b = data.bands[j]; return b.lo == null ? 0 : Math.min(1, Math.max(0, (values[j] - b.lo) / (b.hi - b.lo))); };
+  const unit = j => { const [lo, hi] = shown.length > 1 ? [data.bands[j].lo, data.bands[j].hi] : curRange() || [];
+    return lo == null ? 0 : Math.min(1, Math.max(0, (values[j] - lo) / (hi - lo))); };
   const sw = v == null ? null : shown.length > 1 ? `rgb(${shown.map(j => Math.round(255 * unit(j)))})`
     : cls ? (cls.find(([c]) => c === String(v)) || [])[1] : s[Math.round(unit(shown[0]) * (s.length - 1))];
   const rest = values.map((x, j) => [data.bands[j].name, x ?? 'nodata']).filter((_, j) => !shown.includes(j));
@@ -729,10 +793,14 @@ function dropdown(sel){
 }
 [els.geom, els.colorBy, els.cmap].forEach(dropdown);
 els.load.onclick = () => els.path.value.trim() === P.file() ? loadFile()
-  : fused.params.set('file', els.path.value.trim(), { default: '' });
+  : (fused.params.set('file', els.path.value.trim(), { default: '' }), setStretch(null));
 els.path.addEventListener('keydown', e => { if (e.key === 'Enter') els.load.click(); });
 els.geom.onchange = () => fused.params.set('geom', els.geom.value, { default: '' });
-els.colorBy.onchange = () => fused.params.set('colorby', els.colorBy.value, { default: '' });
+els.colorBy.onchange = () => {
+  fused.params.set('colorby', els.colorBy.value, { default: '' });
+  setStretch(null);
+  legend.classList.toggle('open', !!els.colorBy.value || legend.classList.contains('open'));
+};
 els.cmap.onchange = () => fused.params.set('cmap', els.cmap.value, { default: '' });
 els.color.oninput = () => { liveColor = els.color.value; restyle(); };
 els.color.onchange = () => fused.params.set('color', els.color.value, { default: '' });
@@ -771,7 +839,7 @@ async function refreshExplorer(dir){
        <span class="sz">${e.size ? human(e.size) : ''}</span></div>`).join('') || '<div class="row more">empty</div>';
   els.explorerList.querySelectorAll('.row[data-p]').forEach(row => row.onclick = () => {
     if (row.dataset.d === '1') refreshExplorer(row.dataset.p);
-    else { fused.params.set('file', row.dataset.p); els.explorer.style.display = 'none'; els.browse.classList.remove('on'); }
+    else { fused.params.set('file', row.dataset.p); setStretch(null); els.explorer.style.display = 'none'; els.browse.classList.remove('on'); }
   });
 }
 

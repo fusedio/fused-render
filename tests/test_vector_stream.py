@@ -332,7 +332,7 @@ def test_h3_cells_draw_as_hexagons_from_int_text_or_blob_columns(files, bucket):
 
 def test_a_geotiff_serves_tiles_values_and_band_stats_locally_and_remotely(files, bucket):  # noqa: F811
     _serve(bucket, files, "r.tif")
-    local, remote, tile, away, turned, value, nodata, outside, cls, pal, shown = _main(
+    local, remote, tile, away, turned, value, nodata, outside, cls, pal, shown, stretched = _main(
         {"file": files / "r.tif"}, {"file": bucket.url("v/r.tif")},
         {"file": bucket.url("v/r.tif"), "op": "tile", "tile": "10/541/345"},
         {"file": files / "r.tif", "op": "tile", "tile": "10/545/345"},
@@ -341,13 +341,15 @@ def test_a_geotiff_serves_tiles_values_and_band_stats_locally_and_remotely(files
         {"file": files / "r.tif", "op": "value", "at": "10.001,50.639"},
         {"file": files / "r.tif", "op": "value", "at": "11,50"},
         {"file": files / "cls.tif"}, {"file": files / "pal.tif"},
-        {"file": files / "cls.tif", "op": "tile", "tile": "10/541/345", "style": "classes"})
+        {"file": files / "cls.tif", "op": "tile", "tile": "10/541/345", "style": "classes"},
+        {"file": bucket.url("v/r.tif"), "op": "tile", "tile": "10/541/345", "stretch": "0,1"})
     assert local["kind"] == "raster" and remote == local
     assert "classes" not in local["bands"][0]
     assert cls["bands"][0]["classes"] == [[0, "#e4572e"], [1, "#2e86ab"], [2, "#f3a712"], [3, "#4c956c"]]
     assert pal["palette"] and pal["bands"][0]["classes"] == [[0, "#000000"], [1, "#ff0000"], [2, "#00ff00"], [3, "#0000ff"]]
     assert local["bounds"] == pytest.approx([10, 50, 10.64, 50.64]) and local["bands"][0]["min"] == 1
     assert [_opaque(t["png"]) for t in (tile, away, turned, shown)] == [1, 0, 1, 1]
+    assert stretched["png"] != tile["png"] and len(local["bands"][0]["hist"]) == 40
     assert (value, nodata, outside) == ({"values": [852.0]}, {"values": [None]}, {"values": None})
 
 

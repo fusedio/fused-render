@@ -523,6 +523,8 @@ class _Raster:
                 lo, hi = 0.0, 255.0
             self.stats[b] = {"min": float(v.min()) if v.size else None, "max": float(v.max()) if v.size else None,
                              "lo": lo, "hi": hi if hi > lo else lo + 1}
+            if v.size and v.max() > v.min():
+                self.stats[b]["hist"] = np.histogram(v, 40, (v.min(), v.max()))[0].tolist()
             values = np.unique(v).astype(np.int64) if np.dtype(self.dtypes[b - 1]).kind in "iu" else v[:0]
             if 0 < values.size <= (256 if self.palette is not None else 24):
                 rgba = self._classes(values) if self.palette is None else self.palette[np.clip(values, 0, len(self.palette) - 1)]
@@ -554,7 +556,7 @@ class _Raster:
     def _classes(self, values):
         return _CAT_RGB[values % len(CATS)]
 
-    def tile(self, z, x, y, band, cmap):
+    def tile(self, z, x, y, band, cmap, stretch=""):
         size = 2 * MERC / 2 ** z
         west, north = -MERC + x * size, MERC - y * size
         box = (max(west, self.merc[0]), max(north - size, self.merc[1]),
@@ -573,8 +575,10 @@ class _Raster:
             idx = np.nan_to_num(out[0]).astype(np.int64)
             rgba = self._classes(idx) if cmap == "classes" else self.palette[np.clip(idx, 0, len(self.palette) - 1)]
             return _png(np.concatenate([rgba[..., :3].transpose(2, 0, 1), (rgba[..., 3] & alpha)[None]]))
-        scaled = [np.clip((np.nan_to_num(a) - s["lo"]) / (s["hi"] - s["lo"]) * 255, 0, 255).astype(np.uint8)
-                  for a, s in zip(out, map(self._stat, bands))]
+        lims = [(s["lo"], s["hi"]) for s in map(self._stat, bands)]
+        if stretch and len(bands) == 1:
+            lims = [tuple(map(float, stretch.split(",")))]
+        scaled = [np.clip((np.nan_to_num(a) - lo) / (hi - lo) * 255, 0, 255).astype(np.uint8) for a, (lo, hi) in zip(out, lims)]
         return _png(np.concatenate([np.stack(scaled) if len(bands) == 3 else _lut(cmap)[:, scaled[0]], alpha[None]]))
 
     def value(self, lon, lat):
@@ -655,7 +659,8 @@ def _source(file, stamp, geom):
 
 
 def main(file: str = "", op: str = "meta", start: int = 0, column: str = "", chunk: int = 100_000,
-         table_rows: int = 50, geom: str = "", tile: str = "", at: str = "", style: str = "viridis", stop: int = 0):
+         table_rows: int = 50, geom: str = "", tile: str = "", at: str = "", style: str = "viridis", stop: int = 0,
+         stretch: str = ""):
     start, chunk, table_rows, stop = int(start), int(chunk), int(table_rows), int(stop)
     if not file:
         return {"error": "no file selected"}
@@ -677,7 +682,7 @@ def main(file: str = "", op: str = "meta", start: int = 0, column: str = "", chu
             source = _source(file, st and (st.st_mtime_ns, st.st_size), geom)
         if source.kind == "raster":
             if op == "tile":
-                return {"png": source.tile(*map(int, tile.split("/")), column, style)}
+                return {"png": source.tile(*map(int, tile.split("/")), column, style, stretch)}
             if op == "value":
                 return source.value(*map(float, at.split(",")))
             return {**source.meta(), "file_size": sum(sizes)}
