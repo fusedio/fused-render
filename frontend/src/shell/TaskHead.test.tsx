@@ -1175,18 +1175,18 @@ test("the page tools sit in row 1 right before the ⋮ (and Open), on the home v
   expect(homeMarks.map((k) => cls(k).split(" ")[0])).toEqual(["task-head-tools", "task-head-kebab"]);
 });
 
-test("the tools fold to glyphs on the ladder's first rung and are never dropped by it", async () => {
+test("the tools (the chat's AnnStrip) fold to glyphs on the ladder's first rung and are never dropped by it", async () => {
   const css = await Bun.file(new URL("../styles/task-head.css", import.meta.url)).text();
   expect(css).toContain(
-    '.task-head:is(.is-seats-tight, :not(.is-two-line):not([data-fit="0"])) .task-head-tool-word {\n  display: none;',
+    '.chat-root .task-head:is(.is-seats-tight, :not(.is-two-line):not([data-fit="0"])) .task-head-tools .c-anncta {\n  --c-annlbl: none;',
   );
   for (const rule of css.split("}")) {
     if (!/display:\s*none/.test(rule)) continue;
-    expect(rule).not.toMatch(/\.task-head-tools?\s*(,|\{)/);
-    expect(rule).not.toContain(".task-head-tools-row");
+    expect(rule).not.toMatch(/\.task-head-tools\s*(,|\{)/);
   }
-  // The Comment half and its chevron are one outlined button.
-  expect(css).toMatch(/\.task-head-tool-split \{[^}]*box-shadow: inset 0 0 0 1px var\(--border\);/);
+  // PageTools' own look is gone with it.
+  expect(css).not.toContain(".task-head-tool-");
+  expect(css).not.toContain(".task-head-tool {");
 });
 
 test("a rail window's shrinking crumb is charged the floor it may be cut to, never what it occupies now (2026-11-19)", async () => {

@@ -40,11 +40,13 @@ is not its own pane. `ClaudeChat` takes `annotatePage` (its presence is the
 "foreign posture" switch) beside `annotateTarget`; in that posture
 `annotateTarget` feeds only this subsystem and the camera, never the
 app-state reads, and the tools are not in the chat's composer: `ClaudeChat`
-draws `ui/PageTools` as its own head's `tools` seat, in row 1 right before the
-⋮ (shell/TaskHead; D1569 — D1566's tab-strip slot is gone). The camera
-photographs the marked content
-frame only; a page with none (Home, Settings, a folder listing, a Git view —
-`AnnPage.kind` "page") has no tools, and a quiet warning while a round is on.
+draws the chat's own three seats (`ui/AnnStrip`) as its head's `tools` seat, in
+row 1 right before the ⋮ (shell/TaskHead; D1570). The camera photographs the
+marked content frame only; on a page with none (Home, Settings, a folder
+listing, a Git view — `AnnPage.kind` "page"), one still loading, or a view with
+nothing to mark, the three are drawn disabled, never hidden. While a round is
+on there, the shown chat draws the mode bar in the host's row above the tab
+(`pageBarHost`): `paintBar` with `warning`, the page bar's own handlers.
 
 `useAnnotations({ page })` turns pages on: `store.add` stamps every new note
 with `page` / `pageLabel` / `pagePath` / `pageKind`, a file's view
@@ -61,9 +63,9 @@ that goes (a tab with nothing to mark) leaves a live walkthrough recording
 (`targetGone`) and a target that comes back does not end it (`bootFromParam`
 with "2"); a comment round disarms with `annmode` left at "1" and re-arms, pins
 and all, on the next markable page; `done` writes "0" even with no target, so
-a round finished on a system page stays finished. The chat asks once per
-round when the page on screen changes mid-round (`ui/switch-ask`,
-`ui/SwitchRoundModal`), off `pageSignal` from the host and its own poll.
+a round finished on a system page stays finished, and `notesDiscard` throws a
+PAUSED round's notes and writes "0" too (the host bar's trash). Switching tabs
+mid-round simply follows (D1570: no question).
 
 Stage 2 (same section of the SPEC), all gated on `page`:
 
@@ -100,8 +102,7 @@ Stage 3, a picture kept per page (SPEC §56 WS-54), also gated on `page`:
 
 The glitch round (D1567), still gated on `page`:
 
-* `AnnPage.tab` — the host's tab id, read by `ui/switch-ask` only (never
-  stamped): a view switch in one tab (same `pages.placeOf`) asks nothing.
+* `AnnPage.tab` — the host's tab id (never stamped).
 * `store.pageStamp(page)` — the one spelling of a note's page fields; `add`
   uses it for the page on screen, and the note card stamps its DRAFT with it
   when it opens, so a note keeps the page its anchor is on.
@@ -110,7 +111,7 @@ The glitch round (D1567), still gated on `page`:
   `overviewForSend` photographs the page on screen first, then encodes the
   others under a lease each.
 * The chat (not this directory) draws the tools disabled while a markable
-  page's frame is not marked (`PageTools` `wait` / `held`) and registers a
+  page's frame is not marked (AnnStrip `disabledWhy`) and registers a
   leave guard while notes or a round are held (`ui/leave-ask`).
 
 Review round 2 (D1568):

@@ -14288,7 +14288,7 @@ has both.
   shortcuts; the Tasks palette keeps `/`.
 
 - **WS-53 The panel's chat marks the page on the left** (D1563, D1566,
-  D1569).
+  D1569, D1570).
   Tabs mode only; off the flag, and on every other surface (a page's own
   Claude pane, rail cards, pinned windows, popovers, the Tasks peek, bots),
   nothing here applies — rail cards and pinned windows keep no page tools.
@@ -14297,78 +14297,60 @@ has both.
   tab shows, whatever the chat's own file is: any chat may mark any page.
   *The page tools.* They sit in the panel chat's own head, in its first row
   at the right, immediately before the ⋮ — in a task's chat and on the
-  Claude home alike — never in the composer and not in the tab strip (D1569;
-  D1566's strip seat is gone), drawn only while the active tab's page has
-  something to mark (a file in any of its views, an app page, a canvas).
-  They wear the head's own seat look (row 1's height, radius and hover). The
-  camera is a button of its own; Comment
-  is one joined control in two halves: the left half (a comment glyph and
-  the word) starts commenting, and while a round is armed reads
-  "Commenting", wears the accent's tint and is the round's ✓ Done; the
-  chevron opens a small menu with "Comment" and "Annotate by voice" (the
-  spoken walkthrough; absent where the machine cannot record). While a
-  walkthrough records or settles, the joined control is the walkthrough's
-  face: the stop with its live clock, then "Stopping…", "Transcribing…".
-  Their names say the page ("Screenshot dashboard.html", "Comment on
-  dashboard.html", "Annotate dashboard.html by voice"). They keep their
-  states: the camera busy while it shoots and saves, the camera and the
-  voice item inert while a comment round is armed, everything disabled while
-  a scheduled message holds the chat. Words show while row 1 has room; they
-  fold to glyphs on the head's fit ladder's first rung, and the tools
-  themselves are on no rung: they never leave the row, never push the ⋮ off
-  and never cut the folder tag below the ladder's floor (at the panel's
-  380px floor row 1 holds × · folder › file · git · camera · comment▾ · ⋮
-  with glyph-only tools, the tags cut at 96px). *Never a blink.* A page that can be marked
-  (a file in any view, an app page, a canvas) keeps its tools drawn while its
-  content frame is not marked yet — a tab still loading, a file's view being
-  swapped — disabled, titled "<page> is still loading"; an armed round keeps
-  its "Commenting" face through that gap. A view that never marks a frame
-  keeps them disabled, titled as a view that can't be commented on. An app
-  page marks its running app only while its Overview is the section shown, and
-  a marked frame that is not on screen is never the target.
-  *No tools on pages Claude cannot change.* Home, Settings and Preferences,
-  Tasks, Bots, AI Models, Community, a new tab, a folder listing and a Git
-  view — the app's own pages — have no camera, no comment and no voice: the
-  camera photographs only a page's marked content frame. While a round is on
-  or paused and such a page is on screen, the tools' place holds a quiet
-  warning glyph instead — its words, "Can't comment on this page", read but
-  not drawn, and its title "Commenting is paused — it continues on a tab
-  that can be commented on" — with a
-  recording walkthrough's face beside it so its stop is never out of reach;
-  with no round, nothing.
-  *Following the eye.* Switching tabs moves the target: an armed round
-  stays armed on the next page with something to mark, and its pins are
-  that page's notes. A page with nothing to mark PAUSES the round, it does
-  not end it: a comment round is disarmed there and comes back armed, with
-  its pins, on the next page that has something to mark; a walkthrough keeps
-  recording (clicks are not noted there — there is nothing to click on) and
-  only the bar's ■, the tools' stop, Esc or the switch question's Done end
-  it. A hidden tab's page is never marked or photographed. A canvas is
+  Claude home alike — never in the composer and not in the tab strip (D1569,
+  D1570). They are the chat's own three seats, as a page's Claude pane draws
+  them: Screenshot · Comment · Annotate (the spoken walkthrough's mic; absent
+  where the machine cannot record), in the chat's look and its orange
+  accent — no joined button, no menu. They keep their states as icons: the
+  armed Comment seat wears the accent; the camera's glyph pulses while it
+  shoots and saves ("Capturing…", "Saving…" in words when there is room); a
+  recording walkthrough's mic wears the accent; while it settles the mic
+  turns to a spinner, the tense ("Stopping…", "Transcribing…") in its
+  title; the camera and the mic are inert while a comment round is armed,
+  everything disabled while a scheduled message holds the chat. Words show
+  while row 1 has room; they fold to glyphs on the head's fit ladder's first
+  rung, and the seats themselves are on no rung: they never leave the row
+  (at the panel's 380px floor row 1 holds × · folder › file · git · camera ·
+  comment · mic · ⋮ with glyph-only seats).
+  *Never hidden, disabled where they cannot act.* The three draw whenever
+  the panel's chat is on screen. Where the page on screen cannot be acted on
+  they are DISABLED, dimmed, titled with why: the app's own pages (Home,
+  Settings and Preferences, Tasks, Bots, AI Models, Community, a new tab, a
+  folder listing, a Git view) "This page can't be commented on or
+  captured"; a page that can be marked whose content frame is not marked yet
+  (a tab loading, a file's view being swapped) "<page> is still loading";
+  a view that never marks a frame, as a view that can't be commented on. A
+  comment round paused there keeps its armed face on the disabled seat. An
+  app page marks its running app only while its Overview is the section
+  shown, and a marked frame that is not on screen is never the target; the
+  camera photographs only a page's marked content frame.
+  *Following the eye.* Switching tabs moves the target, and nothing asks
+  (D1570: no switch question): an armed round stays armed on the next page
+  with something to mark, and its pins are that page's notes. A page with
+  nothing to mark PAUSES the round, it does not end it: a comment round is
+  disarmed there and comes back armed, with its pins, on the next page that
+  has something to mark; a walkthrough keeps recording (clicks are not noted
+  there — there is nothing to click on). A file's view changed in the same
+  tab (Preview ⇄ Code) goes on in the new view, its notes pinned per view. A
+  hidden tab's page is never marked or photographed. A canvas is
   cross-origin, so its notes are spots only, never elements.
-  *Switching in the middle of a round asks* (owner). The first time the
-  reader leaves the page — another tab, a new tab, or the same tab now on
-  another file, app, canvas or system page — while a comment round is armed
-  or paused or a walkthrough records, a window-level question comes up. A
-  file's view changed in the same tab (Preview ⇄ Code) is not leaving it: no
-  question, the round goes on in the new view, its notes pinned per view.
-  The question is window-level (the scrim covers the tabs too;
-  Escape and a press on the scrim keep going, so nothing is ever sent by
-  accident). On a page with something to mark: "Commenting is still on" —
-  "You switched to <tab>. Comment on this tab too, or finish and send your
-  notes?" — "Done — send notes" and, the default, "Comment on this tab
-  too". On a page with nothing to mark: "You switched to <tab>, which can't
-  be commented on. Keep commenting on your other tabs, or finish and send
-  your notes?" — "Done — send notes" and "Keep commenting". A walkthrough's
-  question says "Voice annotation is still on" and "Annotate this tab too" /
-  "Keep annotating". With no note made yet, Done reads "Stop commenting" and
-  only ends the mode. Done finishes the round exactly as the bar's ✓ Done
-  does (the open note card is saved, the notes go through the composer, the
-  mode ends) — on a page with nothing to mark too, where the round is also
-  forgotten so it does not re-arm on the next page — and a walkthrough as the
-  bar's ■ does (stop, keep, transcribe, send). A refused send keeps the round
-  and says why, as ✓ Done does. Keep going: the round becomes multi-tab and
-  later switches ask nothing. Asked once per round; a new round asks again,
-  and after a reload the first switch is unasked.
+  *The bar on every page* (D1570). While a round is on (comment armed, a
+  walkthrough recording, or a round paused on a page with nothing to mark),
+  every tab shows the mode bar at the top of its page area. A page with
+  something to mark wears the bar over its frame as before. On a page with
+  nothing to mark (a system page, or a view that gave up loading) the window
+  draws the same bar in a row between the tab strip and the tab's page,
+  pushing the page down: the mode tag (Comment / Voice annotation), then,
+  in the warning colour with a warning glyph, "This page can't be commented
+  on or captured." where the instruction stands, then the bar's own
+  controls — the trash and ✓ Done for a comment round (no Element/Point
+  picker), the ■ with its clock and the trash for a walkthrough. ✓ Done
+  there finishes the round exactly as the page's bar does (the notes go
+  through the composer, the mode ends, the round is forgotten so it does not
+  re-arm on the next page); the trash throws the round's unsent notes and
+  ends the mode; ■ and the walkthrough's trash do what the page bar's do.
+  The bar goes the moment the round ends; it is drawn only by the chat on
+  screen, and never beside a page's own bar.
   *Leaving the chat in the middle of a round asks.* While the panel's chat
   holds unsent notes or a round (armed, paused or recording), a door that
   would swap or close it — a ring on the rail, the rail's +, the panel's hide

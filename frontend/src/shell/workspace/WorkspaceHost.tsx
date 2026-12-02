@@ -392,6 +392,10 @@ export default function WorkspaceHost({
   // the answer: only the shown one's page may be marked or photographed, and
   // only through the content frame the page marked (a page with nothing to
   // mark — Home, Settings, a folder listing — gets no tools at all).
+  // THE ROW ABOVE THE ACTIVE TAB'S FRAME the panel's chat draws its mode bar
+  // in while a round is on and the page has nothing to mark (WS-53): empty,
+  // and so no height, otherwise.
+  const [pageBar, setPageBar] = useState<HTMLElement | null>(null);
   const annGetters = useRef<{
     target: () => HTMLIFrameElement | null;
     page: () => AnnPage | null;
@@ -406,8 +410,7 @@ export default function WorkspaceHost({
         const url = readFrameLoc(f) ?? t.url;
         const pub = liveInfo(R.places.get(st.active), f);
         const place = (pub?.place as RailPlace | undefined) ?? t.place ?? placeOfUrl(url);
-        // …and WHICH TAB, so the switch question can tell a tab switch from
-        // a view switch inside one tab (WS-53).
+        // …and WHICH TAB (WS-53).
         return { ...annotatePageOf(url, labelOf(t), place, pub?.fileModes ?? null), tab: st.active };
       },
     };
@@ -1909,6 +1912,7 @@ export default function WorkspaceHost({
       annotateTarget={annGetters.current.target}
       annotatePage={annGetters.current.page}
       pageSignal={st.active + "\n" + (st.tabs.get(st.active)?.url ?? "")}
+      pageBarHost={pageBar}
       onShowPage={showPage}
       onPageNotes={onPageNotes}
     />
@@ -1956,6 +1960,7 @@ export default function WorkspaceHost({
             />
           }
         />
+        <div className="ws-pagebar" ref={setPageBar} />
         <div className="ws-frames">
           {/* MOUNT order, append/remove only (TM-5) — never strip order. */}
           {st.mounted.map((id) => {

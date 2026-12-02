@@ -247,7 +247,7 @@ describe("the foreign posture: a page with nothing to mark PAUSES the round (SPE
     expect(r.log[r.log.length - 1]).toBe("render");
   });
 
-  test("its own stop still ends it with no target (the bar's ■ / the switch question's Done)", () => {
+  test("its own stop still ends it with no target (the bar's ■)", () => {
     const r = rig({ pauses: true });
     r.machine.set(true);
     r.rec.on = true;
@@ -305,6 +305,34 @@ describe("the foreign posture: a page with nothing to mark PAUSES the round (SPE
     await refused.machine.done();
     expect(refused.refusals).toEqual(["refused"]);
     expect(refused.params.get("annmode")).toBe("1");
+  });
+
+  test("the trash on a paused round throws its notes and clears the stored armed state (the host's bar)", () => {
+    const seed = JSON.stringify([{ id: "old", content: "an earlier round's", createdAt: 1, sent: true }]);
+    const r = rig({ pauses: true, params: { annotations: seed } });
+    r.machine.set(true);
+    r.store.add({ content: "this round's note", createdAt: 6000 });
+    r.capable.value = false;
+    r.machine.targetGone();
+    expect(r.params.get("annmode")).toBe("1");
+    r.machine.discard();
+    expect(r.store.list().map((a) => a.content)).toEqual(["an earlier round's"]);
+    expect(r.params.get("annmode")).toBe("0");
+    expect(r.log).not.toContain("submit");
+    // …so the next markable page does not re-arm it.
+    r.capable.value = true;
+    r.machine.bootFromParam();
+    expect(modeOf(r)).toBe("off");
+  });
+
+  test("…but never outside the posture, nor with no round paused", () => {
+    const stale = rig({ params: { annmode: "1", annotations: JSON.stringify([{ id: "a", content: "kept", createdAt: 1 }]) }, capable: false });
+    stale.machine.notesDiscard();
+    expect(stale.params.get("annmode")).toBe("1");
+    expect(stale.store.list()).toHaveLength(1);
+    const idle = rig({ pauses: true, params: { annotations: JSON.stringify([{ id: "a", content: "kept", createdAt: 1 }]) } });
+    idle.machine.notesDiscard();
+    expect(idle.store.list()).toHaveLength(1);
   });
 
   test("outside the posture nothing changed: the target going ends the walkthrough", () => {

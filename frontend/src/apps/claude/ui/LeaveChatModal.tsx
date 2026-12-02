@@ -1,7 +1,6 @@
 // LEAVING THE PANEL'S CHAT WITH NOTES UNSENT OR A ROUND ON (SPEC §56 WS-53;
-// the rule is `ui/leave-ask`). The same window-level chassis the switch
-// question wears (`SwitchRoundModal`): portaled into the chat's document — the
-// host's — so its scrim covers the tabs too. Escape and the scrim STAY: a
+// the rule is `ui/leave-ask`). A window-level modal portaled into the chat's
+// document — the host's — so its scrim covers the tabs too. Escape and the scrim STAY: a
 // stray key must never leave, and never send.
 import { useRef } from "react";
 import { Modal } from "@platform/ui/modal/Modal";
@@ -11,8 +10,8 @@ import type { LeaveHeld } from "./leave-ask";
 export function leaveChatCopy(held: LeaveHeld): { title: string; body: string; leave: string; done: string; stay: string } {
   const n = held.notes;
   const notes = n === 1 ? "1 unsent note" : `${n} unsent notes`;
-  // As the switch question words it: nothing made yet, the way out only ends
-  // the mode — but a walkthrough's words are its notes, so it always sends.
+  // Nothing made yet, the way out only ends the mode — but a walkthrough's
+  // words are its notes, so it always sends.
   const sends = n > 0 || held.voice;
   return {
     title: n > 0 ? "This chat has unsent notes" : held.voice ? "Voice annotation is still on" : "Commenting is still on",

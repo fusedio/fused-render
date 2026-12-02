@@ -296,7 +296,19 @@ export function createAnnMode(deps: AnnModeDeps): AnnModeMachine {
     // Stopping…/Transcribing… and the echo arrives a commit later, so reading
     // the copy here left one frame in which this door threw the RECORDING's
     // marks away as a typed round's (Bugbot, PR #1074).
-    if ((r && r.recording()) || !on || settlePhase() !== null) return;
+    if ((r && r.recording()) || settlePhase() !== null) return;
+    if (!on) {
+      // A ROUND PAUSED ON A PAGE WITH NOTHING TO MARK (`pausesWithoutTarget`;
+      // the host's bar's trash, SPEC §56 WS-53): disarmed, its `annmode` still
+      // "1" so the next markable page would re-arm it. Throw its notes and
+      // clear that stored state — `set` cannot, with no target.
+      if (!deps.pausesWithoutTarget || deps.store.modeParam() !== "1") return;
+      deps.closeComposer();
+      deps.store.discardRound();
+      deps.store.syncModeParam("0");
+      deps.render();
+      return;
+    }
     deps.closeComposer();
     deps.store.discardRound();
     set(false);
@@ -471,7 +483,7 @@ export function createAnnMode(deps: AnnModeDeps): AnnModeMachine {
     targetGone() {
       // THE FOREIGN POSTURE PAUSES A WALKTHROUGH, it does not end it: the
       // reader went to a page with nothing to mark and the mic keeps running —
-      // only the bar's ■, the page tools' stop or the switch question's Done
+      // only the bar's ■ (the page's or the host's) or the head seat's stop
       // end it. No click reaches us meanwhile (there is no target to hear one).
       if (deps.pausesWithoutTarget && rec()?.recording()) {
         deps.onLock(locked());

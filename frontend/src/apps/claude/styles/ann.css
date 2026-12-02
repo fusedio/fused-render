@@ -56,7 +56,7 @@
 .chat-root .c-annbar-host {
   flex-shrink: 0;
 }
-.chat-root .annbar {
+:is(.chat-root, .c-hostbar) .annbar {
   position: relative;
   flex-shrink: 0;
   box-sizing: border-box;
@@ -74,7 +74,7 @@
   /* NOT `overflow: hidden` (Akshil, 2026-09-07): the instant tooltip hangs
      BELOW the bar, over the app. The lead and the sentence clip themselves. */
 }
-.chat-root .annbar.show {
+:is(.chat-root, .c-hostbar) .annbar.show {
   display: flex;
   animation: c-annbarin 0.18s ease;
 }
@@ -85,11 +85,11 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .chat-root .annbar.show {
+  :is(.chat-root, .c-hostbar) .annbar.show {
     animation: none;
   }
 }
-.chat-root .annbar .lead {
+:is(.chat-root, .c-hostbar) .annbar .lead {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
@@ -100,7 +100,7 @@
 /* The mode TAG in the armed seat's own idiom — an accent outline on a faint
    wash; the filled seat shouted (Akshil, 2026-08-19). Recording wears
    `--c-error` like the ■/clock across the divider: one mode, one colour. */
-.chat-root .annbar .tag {
+:is(.chat-root, .c-hostbar) .annbar .tag {
   flex-shrink: 0;
   height: 26px;
   color: var(--c-accent);
@@ -110,12 +110,12 @@
   align-items: center;
   gap: 6px;
 }
-.chat-root .annbar .tag b {
+:is(.chat-root, .c-hostbar) .annbar .tag b {
   font-weight: inherit;
 }
-.chat-root .annbar .tag svg,
-.chat-root .annbar .done svg,
-.chat-root .annbar .discard svg {
+:is(.chat-root, .c-hostbar) .annbar .tag svg,
+:is(.chat-root, .c-hostbar) .annbar .done svg,
+:is(.chat-root, .c-hostbar) .annbar .discard svg {
   width: 14px;
   height: 14px;
   fill: none;
@@ -124,22 +124,22 @@
   stroke-linecap: round;
   flex-shrink: 0;
 }
-.chat-root .annbar .tag .ic-mic {
+:is(.chat-root, .c-hostbar) .annbar .tag .ic-mic {
   display: none;
 }
-.chat-root .annbar.rec .tag .ic-mic {
+:is(.chat-root, .c-hostbar) .annbar.rec .tag .ic-mic {
   display: block;
 }
-.chat-root .annbar.rec .tag .ic-cmt {
+:is(.chat-root, .c-hostbar) .annbar.rec .tag .ic-cmt {
   display: none;
 }
-.chat-root .annbar.rec .tag {
+:is(.chat-root, .c-hostbar) .annbar.rec .tag {
   color: var(--c-error);
 }
 /* The sentence at 13px, not the muted 12px the strip's words wear (Akshil,
    2026-09-05: "not prominent enough") — and the mode's colour stays on the tag
    alone, so nothing here shouts. */
-.chat-root .annbar .txt {
+:is(.chat-root, .c-hostbar) .annbar .txt {
   min-width: 0;
   color: var(--c-fg);
   font-size: calc(13px * var(--c-zoom, 1));
@@ -150,7 +150,7 @@
 /* Where the notes go (foreign posture only — the node exists only there): the
    sentence's dim tail, first to fold (`barFit` adds `t0`). Capped so a long
    task title ellipsizes instead of crowding the controls. */
-.chat-root .annbar .dest {
+:is(.chat-root, .c-hostbar) .annbar .dest {
   flex: 0 1 auto;
   min-width: 0;
   max-width: 24ch;
@@ -160,18 +160,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.chat-root .annbar.t0 .dest {
+:is(.chat-root, .c-hostbar) .annbar.t0 .dest {
   display: none;
 }
-.chat-root .annbar .slot {
+:is(.chat-root, .c-hostbar) .annbar .slot {
   display: flex;
   align-items: center;
   flex-shrink: 0;
 }
-.chat-root .annbar .slot:empty {
+:is(.chat-root, .c-hostbar) .annbar .slot:empty {
   display: none;
 }
-.chat-root .annbar .done {
+:is(.chat-root, .c-hostbar) .annbar .done {
   border: 1px solid var(--c-accent);
   border-radius: 8px;
   background: transparent;
@@ -188,11 +188,11 @@
   flex-shrink: 0;
   transition: background 0.12s;
 }
-.chat-root .annbar .done:hover {
+:is(.chat-root, .c-hostbar) .annbar .done:hover {
   background: color-mix(in srgb, var(--c-accent) 14%, transparent);
 }
 /* The quiet one beside the accent Done, red only on hover — destructive. */
-.chat-root .annbar .discard {
+:is(.chat-root, .c-hostbar) .annbar .discard {
   border: 1px solid var(--c-border);
   border-radius: 8px;
   background: transparent;
@@ -207,14 +207,14 @@
     color 0.12s,
     border-color 0.12s;
 }
-.chat-root .annbar .discard:hover {
+:is(.chat-root, .c-hostbar) .annbar .discard:hover {
   color: var(--c-error);
   border-color: var(--c-error);
 }
 /* One node per bar, filled from the hovered button's `data-tip` and placed under
    its right edge by the bar's own hover handler — the OS tooltip a `title`
    produces waits about a second and cannot be hurried. */
-.chat-root .annbar .tip {
+:is(.chat-root, .c-hostbar) .annbar .tip {
   position: absolute;
   top: calc(100% + 6px);
   display: none;
@@ -231,16 +231,16 @@
   white-space: nowrap;
   pointer-events: none;
 }
-.chat-root .annbar .tip.show {
+:is(.chat-root, .c-hostbar) .annbar .tip.show {
   display: block;
 }
-.chat-root .annbar.rec .done {
+:is(.chat-root, .c-hostbar) .annbar.rec .done {
   display: none;
 }
-.chat-root .annbar .stop {
+:is(.chat-root, .c-hostbar) .annbar .stop {
   display: none;
 }
-.chat-root .annbar.rec .stop {
+:is(.chat-root, .c-hostbar) .annbar.rec .stop {
   display: inline-flex;
   border: 1px solid var(--c-error);
   border-radius: 8px;
@@ -257,34 +257,61 @@
   flex-shrink: 0;
   transition: background 0.12s;
 }
-.chat-root .annbar .stop:hover {
+:is(.chat-root, .c-hostbar) .annbar .stop:hover {
   background: color-mix(in srgb, var(--c-error) 14%, transparent);
 }
-.chat-root .annbar .stop svg {
+:is(.chat-root, .c-hostbar) .annbar .stop svg {
   width: 14px;
   height: 14px;
   fill: currentColor;
   stroke: none;
   flex-shrink: 0;
 }
-.chat-root .annbar .stop .clk:empty {
+:is(.chat-root, .c-hostbar) .annbar .stop .clk:empty {
   display: none;
 }
 /* The folds, by MEASURE (`barFolds`): the sentence yields first, then the
    buttons' words, the tag's word last of all. Controls never clip. */
-.chat-root .annbar.t1 .txt {
+:is(.chat-root, .c-hostbar) .annbar.t1 .txt {
   display: none;
 }
-.chat-root .annbar.t2 #anntool .lbl,
-.chat-root .annbar.t2 .done .lbl {
+:is(.chat-root, .c-hostbar) .annbar.t2 #anntool .lbl,
+:is(.chat-root, .c-hostbar) .annbar.t2 .done .lbl {
   display: none;
 }
-.chat-root .annbar.t2 #anntool button,
-.chat-root .annbar.t2 .done {
+:is(.chat-root, .c-hostbar) .annbar.t2 #anntool button,
+:is(.chat-root, .c-hostbar) .annbar.t2 .done {
   padding: 0 8px;
 }
-.chat-root .annbar.t3 .tag b {
+:is(.chat-root, .c-hostbar) .annbar.t3 .tag b {
   display: none;
+}
+/* THE HOST'S BAR (ClaudeChat `pageBarHost`, SPEC §56 WS-53): the same bar in
+   the workspace's row above a tab whose page has nothing to mark, the
+   instruction swapped for a WARNING in the warning colour, its glyph first.
+   It is the one thing the bar says there, so it never folds away: it
+   ellipsizes. */
+:is(.chat-root, .c-hostbar) .annbar.warn .txt,
+:is(.chat-root, .c-hostbar) .annbar.warn.t1 .txt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--warning-soft, var(--warning));
+  font-weight: 500;
+}
+:is(.chat-root, .c-hostbar) .annbar.warn .txt > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:is(.chat-root, .c-hostbar) .annbar.warn .txt svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
 }
 
 /* the Element/Point picker, which RIDES the bar (`paintBar` adopts it) */

@@ -32,7 +32,7 @@ import { dropSharedPrefsRead } from "@platform/lib/api";
 import { sharedHistoryCache } from "./protocol/history";
 import * as runControllerModule from "./protocol/run-controller";
 
-const { ClaudeChat, annotationsForTests } = await import("./ClaudeChat");
+const { ClaudeChat, annotationsForTests, hostBarMode, HOST_PANE_POLL_MS } = await import("./ClaudeChat");
 const { NAV_LOCKED_REASON } = await import("./ann");
 const { isNativeOff, resetNativeOffForTests } = await import("./shots");
 const { ATTACH_API } = await import("./ui/attachApi");
@@ -2670,4 +2670,71 @@ test("flag ON: a line typed while ANOTHER chat holds the folder is admitted, nev
   expect(admits).toHaveLength(1);
   expect(started()).toHaveLength(0);
   expect(runs.filter((c) => c.action === "send")).toHaveLength(0);
+});
+
+// ---- the panel's head seats and the host's bar (SPEC §56 WS-53, D1570) ------
+
+const SYSTEM_PAGE = { key: "/settings", label: "Settings", path: null, kind: "page" as const };
+
+/** The three seats in the chat head's `tools` seat (not the strip's). */
+function toolSeats(r: Chat) {
+  const tools = byClass(r, "task-head-tools")[0];
+  if (!tools) return null;
+  const pick = (cls: string) =>
+    tools.findAll(
+      (n) => typeof n.type === "string" && String((n.props as { className?: string }).className ?? "").split(" ").includes(cls),
+    )[0];
+  return { camera: pick("c-viewshot"), comment: pick("c-annbtn"), mic: pick("c-annrec") };
+}
+
+test("the panel's chat draws its three seats on every page — DISABLED on a system page, never hidden — and a switch mid-round asks nothing", async () => {
+  let page: typeof PAGE_A | typeof SYSTEM_PAGE = PAGE_A;
+  let frame: HTMLIFrameElement | null = TARGET.frame;
+  const params = createMemoryParamsStore({});
+  let r!: Chat;
+  await act(async () => {
+    r = create(
+      <ClaudeChat {...baseProps} params={params} annotateTarget={() => frame} annotatePage={() => page} />,
+    );
+  });
+  mounted.push(r);
+  await settle();
+  await settle(HOST_PANE_POLL_MS + 50);
+  const live = toolSeats(r)!;
+  expect(live.comment!.props.disabled).toBe(false);
+  expect(live.camera!.props.disabled).toBe(false);
+  await act(async () => live.comment!.props.onClick());
+  await settle();
+  expect(params.get("annmode")).toBe("1");
+
+  // The tab switches to Settings mid-round.
+  page = SYSTEM_PAGE;
+  frame = null;
+  await settle(HOST_PANE_POLL_MS + 50);
+  await settle(800);
+  const off = toolSeats(r)!;
+  for (const seat of [off.camera, off.comment, off.mic]) {
+    expect(seat).toBeDefined();
+    expect(seat!.props.disabled).toBe(true);
+  }
+  expect(off.comment!.props.title).toBe("This page can't be commented on or captured");
+  expect(off.camera!.props.title).toBe("This page can't be commented on or captured");
+  expect(off.mic!.props.title).toBe("This page can't be commented on or captured");
+  // The paused round keeps the armed face on its disabled seat.
+  expect(String(off.comment!.props.className).split(" ")).toContain("on");
+  // No question: the round simply follows, paused.
+  expect(r.root.findAll((n) => (n.props as { role?: string }).role === "dialog")).toHaveLength(0);
+  expect(params.get("annmode")).toBe("1");
+});
+
+test("the host's bar: a paused round or a live walkthrough on a page with nothing to mark — never over a markable page", () => {
+  const base = { recLive: false, paused: false, markable: false, page: SYSTEM_PAGE, waitedOut: false };
+  expect(hostBarMode({ ...base, paused: true })).toBe("comment");
+  expect(hostBarMode({ ...base, recLive: true })).toBe("recording");
+  expect(hostBarMode(base)).toBeNull();
+  // A markable page wears the injected bar instead.
+  expect(hostBarMode({ ...base, paused: true, markable: true, page: PAGE_A })).toBeNull();
+  // A file still loading: no bar yet; a view that gave up: the bar.
+  expect(hostBarMode({ ...base, paused: true, page: PAGE_A })).toBeNull();
+  expect(hostBarMode({ ...base, paused: true, page: PAGE_A, waitedOut: true })).toBe("comment");
 });

@@ -47,15 +47,18 @@ export interface ChatViewProps {
    *  on it — see ClaudeChat's `annotatePage` for the posture this turns on. */
   annotateTarget?: () => HTMLIFrameElement | null;
   annotatePage?: () => AnnPage | null;
-  /** The active page's change signal (WS-53): the chat asks about a tab
-   *  switch the moment it moves. (Its tools are its own head's, before the
-   *  ⋮ — 2026-12-02.) */
+  /** The active page's change signal (WS-53): the chat looks at the page the
+   *  moment it moves. (Its tools are its own head's, before the ⋮ —
+   *  2026-12-02.) */
   pageSignal?: string;
   /** With `annotatePage`: a chip of another page was pressed (WS-53). */
   onShowPage?: (page: { key: string; url: string | null }) => void;
   /** With `annotatePage`: this mount's unsent notes per page key, shown or
    *  hidden (the host counts only the shown mount's); `{}` on unmount. */
   onPageNotes?: (mount: string, counts: Record<string, number>) => void;
+  /** With `annotatePage`: the host's row for the mode bar (ClaudeChat
+   *  `pageBarHost`). */
+  pageBarHost?: HTMLElement | null;
 }
 
 export function ChatView({
@@ -74,6 +77,7 @@ export function ChatView({
   pageSignal,
   onShowPage,
   onPageNotes,
+  pageBarHost,
 }: ChatViewProps) {
   // One store per mount (the host's key remounts this): built in a lazy
   // initializer so a discarded render binds nothing (params/store's header).
@@ -164,6 +168,7 @@ export function ChatView({
               ...(pageSignal !== undefined ? { pageSignal: (shown ? "1:" : "0:") + pageSignal } : {}),
               ...(onShowPage ? { onShowPage } : {}),
               ...(onPageNotes ? { onPageNotes: seatNotes } : {}),
+              ...(pageBarHost ? { pageBarHost } : {}),
             }
           : {})}
         {...(initialAsk ? { initialAsk } : {})}

@@ -169,6 +169,35 @@ test("a destination that goes away takes its node with it", () => {
   expect(el.querySelector(".dest")).toBeNull();
 });
 
+// ── THE HOST'S BAR ON A PAGE WITH NOTHING TO MARK (SPEC §56 WS-53) ─────────
+
+test("a warning takes the sentence's place, glyph first, on the comment face — trash and ✓ Done kept", () => {
+  const { doc, el } = bar({ tag: 60, slot: 0, discard: 30, done: 70, txt: 100 }, 800);
+  paintBar(el as unknown as HTMLElement, state(doc, { warning: "This page can't be commented on or captured." }));
+  expect(el.cls.has("show")).toBe(true);
+  expect(el.cls.has("warn")).toBe(true);
+  expect(el.cls.has("rec")).toBe(false);
+  expect((el.querySelector(".tag b") as N).textContent).toBe("Comment");
+  const txt = el.querySelector(".txt") as N;
+  expect(String(txt.innerHTML)).toContain("ic-warn");
+  expect((txt.kids[txt.kids.length - 1] as N).textContent).toBe("This page can't be commented on or captured.");
+  expect(el.querySelector(".discard")).not.toBeNull();
+  expect(el.querySelector(".done")).not.toBeNull();
+});
+
+test("…the voice face: the mic's tag and the ■; and without a warning, the sentence is back", () => {
+  const { doc, el } = bar({ tag: 60, slot: 0, discard: 30, done: 70, stop: 70, txt: 100 }, 800);
+  paintBar(el as unknown as HTMLElement, state(doc, { mode: "recording", clock: "0:07 · 1", warning: "No." }));
+  expect(el.cls.has("rec")).toBe(true);
+  expect(el.cls.has("warn")).toBe(true);
+  expect((el.querySelector(".tag b") as N).textContent).toBe("Voice annotation");
+  // (The ■ and its clock are the bar's own, shown by `.rec`.)
+  expect(el.querySelector(".stop")).not.toBeNull();
+  paintBar(el as unknown as HTMLElement, state(doc));
+  expect(el.cls.has("warn")).toBe(false);
+  expect((el.querySelector(".txt") as N).textContent).toBe("Click on a spot and type what to change.");
+});
+
 // ── SEVERAL PAINTERS, ONE BAR (the panel's kept chats, SPEC §56 WS-53) ──────
 
 test("the slot holds ONE picker: this paint's — the previous painter's goes", () => {

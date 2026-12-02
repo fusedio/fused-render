@@ -347,6 +347,9 @@ export interface ChatMountProps {
   /** With `annotatePage` (ClaudeChat `onPageNotes`): the unsent notes per page
    *  key, whenever they change; `{}` on unmount. */
   onPageNotes?: (counts: Record<string, number>) => void;
+  /** With `annotatePage` (ClaudeChat `pageBarHost`): the host's row for the
+   *  mode bar on a page with nothing to mark. */
+  pageBarHost?: HTMLElement | null;
   /** Replaces `window.top.location` hops; defaults to `navigateUrl`. */
   onNavigate?: (url: string) => void;
   /** The chat's worktree was removed (ClaudeChat `onWorktreeRemoved`). */
@@ -455,6 +458,7 @@ export function ChatMount(props: ChatMountProps) {
         {...(props.pageSignal !== undefined ? { pageSignal: props.pageSignal } : {})}
         {...(props.onShowPage ? { onShowPage: props.onShowPage } : {})}
         {...(props.onPageNotes ? { onPageNotes: props.onPageNotes } : {})}
+        {...(props.pageBarHost ? { pageBarHost: props.pageBarHost } : {})}
         {...(props.onNavigate ? { onNavigate: props.onNavigate } : {})}
         {...(props.onWorktreeRemoved ? { onWorktreeRemoved: props.onWorktreeRemoved } : {})}
         {...(props.recap ? { recap: true } : {})}

@@ -100,6 +100,18 @@ export interface AnnStripProps {
    * buttons and grows them back is a row that moved under the reader's hand.
    */
   blocked?: boolean;
+  /**
+   * THE PAGE CANNOT BE ACTED ON, and this says why (the workspace panel's
+   * chat, SPEC §56 WS-53; Akshil, 2026-12-02: "on Home or Settings page etc.
+   * don't hide the icons"): a system page, a page still loading, a view with
+   * nothing to mark. All three seats are drawn DISABLED, titled with it —
+   * `blocked`'s face with a reason. Absent everywhere else.
+   */
+  disabledWhy?: string;
+  /** The camera's capture under way, drawn on its seat ("Capturing…" /
+   *  "Saving…", the glyph pulsing — which is what a folded seat still shows).
+   *  Absent: the seat only goes inert while `capturing`, as before. */
+  shotFace?: { capturing: boolean; saving: boolean };
   onScreenshot(): void;
   /** T:6122 `annCapable` — nothing to annotate: all three seats go, the camera
    *  included, because the pane it would photograph is the pane there is none
@@ -199,7 +211,9 @@ export function AnnStrip({
   paneNoun,
   shown,
   capturing,
-  blocked = false,
+  blocked: blockedProp = false,
+  disabledWhy = "",
+  shotFace,
   onScreenshot,
   cameraShown = true,
   commentShown = true,
@@ -210,6 +224,7 @@ export function AnnStrip({
   recSeat,
 }: AnnStripProps) {
   if (!shown || !capable) return null;
+  const blocked = blockedProp || !!disabledWhy;
   // `annOn`, which is NOT `mode !== "off"` in one window: Esc during
   // Stopping…/Transcribing… takes the reader out of the mode while the recorder
   // goes on settling, so `mode` still reads "transcribing". T:7653-7660 hangs
@@ -253,9 +268,10 @@ export function AnnStrip({
     <div className={ctaClass(mode)}>
       {cameraShown ? (
         <ScreenshotSeat
-          label={shotLabelFor(paneNoun)}
+          label={disabledWhy || shotLabelFor(paneNoun)}
           inert={aria.screenshot || blocked}
           disabled={capturing || aria.screenshot || blocked}
+          {...(shotFace ? { capturing: shotFace.capturing || shotFace.saving, saving: shotFace.saving } : {})}
           onClick={onScreenshot}
         />
       ) : null}
@@ -264,9 +280,9 @@ export function AnnStrip({
         type="button"
         className={"c-annbtn" + (armed ? " on" : "")}
         aria-pressed={armed ? "true" : "false"}
-        aria-label={seat.label}
+        aria-label={disabledWhy || seat.label}
         aria-disabled={aria.comment || blocked ? "true" : "false"}
-        title={seat.title}
+        title={disabledWhy || seat.title}
         disabled={!onComment || aria.comment || blocked}
         onClick={onComment}
       >

@@ -70,9 +70,11 @@ export interface WorkspacePanelProps {
   annotateTarget: () => HTMLIFrameElement | null;
   annotatePage: () => AnnPage | null;
   /** A string that changes whenever the active tab or its page does, so the
-   *  chat can ask about a tab switch in the middle of a round at once (WS-53;
-   *  its own polls are the net). */
+   *  chat looks at the page at once (WS-53; its own polls are the net). */
   pageSignal: string;
+  /** The row above the active tab's frame, for the shown chat's mode bar on
+   *  a page with nothing to mark (WS-53). */
+  pageBarHost: HTMLElement | null;
   /** A chip of another page's note was pressed: show that page (SPEC §56
    *  WS-53). */
   onShowPage: (page: { key: string; url: string | null }) => void;
@@ -231,6 +233,7 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
                 annotateTarget={p.annotateTarget}
                 annotatePage={p.annotatePage}
                 pageSignal={p.pageSignal}
+                pageBarHost={p.pageBarHost}
                 onShowPage={p.onShowPage}
                 onPageNotes={p.onPageNotes}
               />

@@ -65,7 +65,7 @@ export function splitByPage<T extends Pick<Annotation, "page">>(
  * WHICH PAGE A KEY IS, WHATEVER ITS VIEW: the page key without its `_mode`
  * (`_snapshot` stays — a commit is another document). A file's Preview and its
  * Code view are two page keys (their notes cannot share pins) and ONE page: a
- * view switch in one tab is not leaving it (`ui/switch-ask`), and a chip of the
+ * view switch in one tab is not leaving it, and a chip of the
  * other view names the view. A key has one `?`, the query's (a `?` in a name
  * stays encoded — the host's `annotatePageKey`, which spells this rule once
  * more as `annotatePlaceKey` for the tabs' counts).

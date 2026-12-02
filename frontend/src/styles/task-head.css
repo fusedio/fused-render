@@ -1596,130 +1596,46 @@
   pointer-events: auto;
 }
 
-/* -- THE PAGE TOOLS IN ROW 1 (TaskHead `tools`, apps/claude `ui/PageTools`;
-   Akshil, 2026-12-02: "move the screenshot / comment / annotate button to the
-   top right of the chat, in the 1st row of the header … next to the more
-   button") --------------------------------------------------------------------
-   The workspace panel chat's camera and Comment split button, right before
-   the ⋮ — in a chat and on the home view. The head's own seat look: row 1's
-   24px, its 5px radius, its hover wash and muted ink; the Comment half and
-   its chevron ONE joined button with a shared outline (owner, 2026-12-02:
-   "comment icon and chevron are together button"). ON NO RUNG: "if there is
-   space icon + word, if not icon only" — the words fold with the seats'
-   (`is-seats-tight`, a two-line panel's rung 1; a one-row head's rung 1),
-   and the tools themselves never leave the row. */
+/* -- THE PAGE TOOLS IN ROW 1 (TaskHead `tools`; Akshil, 2026-12-02) ----------
+   The workspace panel chat's three seats — the chat's own `ui/AnnStrip`
+   (Screenshot · Comment · Annotate, its orange accent), right before the ⋮,
+   in a chat and on the home view. ON NO RUNG: "when less width we collapse
+   to icon only" — the words fold with the seats' (`is-seats-tight`, a
+   two-line panel's rung 1; any rung past 0 in one row), and the seats
+   themselves never leave the row. */
 .task-head-tools {
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
 }
-.task-head-tools-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+.chat-root .task-head:is(.is-seats-tight, :not(.is-two-line):not([data-fit="0"])) .task-head-tools .c-anncta {
+  --c-annlbl: none;
 }
-.task-head-tool {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
+.chat-root .task-head:is(.is-seats-tight, :not(.is-two-line):not([data-fit="0"])) .task-head-tools .c-anncta button {
+  width: var(--peek-icon-w, 28px);
+  padding: 0;
   justify-content: center;
-  gap: 5px;
+}
+/* …and a settling walkthrough folded: the spinner where the mic stood, as
+   the seats' own (above); its tense is in the seat's title. */
+.chat-root .task-head:is(.is-seats-tight, :not(.is-two-line):not([data-fit="0"])) .task-head-tools .c-anncta.busy .c-annrec .c-annreclbl,
+.chat-root .task-head:is(.is-seats-tight, :not(.is-two-line):not([data-fit="0"])) .task-head-tools .c-anncta.busy .c-annrec .c-rec-mic {
+  display: none;
+}
+.chat-root .task-head:is(.is-seats-tight, :not(.is-two-line):not([data-fit="0"])) .task-head-tools .c-anncta.busy .c-annrec::before {
+  content: "";
   box-sizing: border-box;
-  min-width: 24px;
-  height: 24px;
-  padding: 0 6px;
-  border: none;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--fg-muted);
-  font: inherit;
-  font-size: 12px;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background-color var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out);
+  width: 13px;
+  height: 13px;
+  border: 1.5px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: task-head-seat-spin 0.8s linear infinite;
 }
-.task-head-tool:hover:not(:disabled) {
-  background: var(--row-bg-hover);
-  color: var(--fg);
-}
-.task-head-tool:disabled,
-.task-head-tool[aria-disabled="true"] {
-  opacity: 0.45;
-  cursor: default;
-}
-.task-head-tool:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-/* COMMENT, ONE JOINED CONTROL: the left half acts, the chevron opens the
-   menu; one outline round both and a hairline between them. */
-.task-head-tool-split {
-  display: inline-flex;
-  align-items: stretch;
-  border-radius: 5px;
-  box-shadow: inset 0 0 0 1px var(--border);
-}
-.task-head-tool-split > .task-head-tool-main {
-  border-radius: 5px 0 0 5px;
-  padding-right: 6px;
-}
-.task-head-tool-split > .task-head-tool-more {
-  min-width: 16px;
-  border-radius: 0 5px 5px 0;
-  padding: 0 3px;
-  box-shadow: inset 1px 0 0 var(--border);
-}
-.task-head-tool-more[data-popup-open],
-.task-head-tool-more[aria-expanded="true"] {
-  background: var(--row-bg-hover);
-  color: var(--fg);
-}
-/* A round is on: the accent's tint and its text-safe shade, the one signal
-   visible from every tab. */
-.task-head-tool-split.is-on > .task-head-tool-main,
-.task-head-tool-split.is-on > .task-head-tool-main:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent-soft);
-}
-/* THE WALKTHROUGH'S FACE: the stop and its live clock while it records;
-   through the settle a status ("Stopping…", "Transcribing…"), never dimmed.
-   The clock is not a word: it stays when the words fold. */
-.task-head-tool-rec:disabled {
-  opacity: 1;
-}
-.task-head-tool-rec.is-live,
-.task-head-tool-rec.is-live:hover:not(:disabled) {
-  color: var(--error);
-  background: color-mix(in srgb, var(--error) 12%, transparent);
-}
-.task-head-tool-status {
-  font-variant-numeric: tabular-nums;
-}
-.task-head-tool-status:empty {
-  display: none;
-}
-/* A round is live or paused and this page has nothing to mark: the warning
-   GLYPH alone, quiet, its words in its title. */
-.task-head-tool-warn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 5px;
-  color: var(--fg-muted);
-  cursor: default;
-}
-/* ICON ONLY WHEN ROW 1 IS SHORT: the words go first, every glyph keeps its
-   box (24px, the ⋮'s height). */
-.task-head:is(.is-seats-tight, :not(.is-two-line):not([data-fit="0"])) .task-head-tool-word {
-  display: none;
-}
-.task-head:is(.is-seats-tight, :not(.is-two-line):not([data-fit="0"])) .task-head-tool {
-  gap: 0;
-}
-.task-head:is(.is-seats-tight, :not(.is-two-line):not([data-fit="0"])) .task-head-tool-split > .task-head-tool-main {
-  padding: 0 5px;
+@media (prefers-reduced-motion: reduce) {
+  .chat-root .task-head:is(.is-seats-tight, :not(.is-two-line):not([data-fit="0"])) .task-head-tools .c-anncta.busy .c-annrec::before {
+    animation: none;
+    border-style: dotted;
+    border-top-color: currentColor;
+  }
 }

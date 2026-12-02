@@ -386,6 +386,16 @@
   background: rgba(var(--tint), 0.1);
 }
 
+/* THE ROW ABOVE THE TAB'S FRAME where the panel's chat draws its mode bar
+   on a page with nothing to mark (SPEC §56 WS-53): empty, no height; the bar
+   pushes the page down rather than covering it. Over the frames, so the bar's
+   tooltip can hang below it. */
+.ws-pagebar {
+  flex: 0 0 auto;
+  position: relative;
+  z-index: 1;
+}
+
 .ws-frames {
   position: relative;
   flex: 1 1 auto;

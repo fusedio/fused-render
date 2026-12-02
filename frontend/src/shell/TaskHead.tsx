@@ -257,8 +257,8 @@ export interface TaskHeadProps {
   where?: ReactNode;
   chips?: ReactNode;
   seats?: ReactNode;
-  /** THE PAGE TOOLS (the workspace panel chat's camera and Comment split
-   *  button, apps/claude `ui/PageTools`; Akshil, 2026-12-02: "move the
+  /** THE PAGE TOOLS (the workspace panel chat's Screenshot · Comment ·
+   *  Annotate, apps/claude `ui/AnnStrip`; Akshil, 2026-12-02: "move the
    *  screenshot / comment / annotate button to the top right of the chat, in
    *  the 1st row of the header … next to the more button"). Row 1's right
    *  end, immediately before the ⋮ (and Open). ON NO RUNG: its words fold to

@@ -84,6 +84,7 @@ import {
   warmTranscriber,
   type AnnAnchor,
   type AnnBarHandlers,
+  type AnnMode,
   type AnnotationsApi,
   type AnnPage,
   type AnnRecorder,
@@ -178,11 +179,8 @@ import { planLocalCommand } from "./ui/local-commands";
 import { REMOTE_CONTROL_CONNECTING, RemoteControlConfirm, RemoteControlNote, useRemoteControl } from "./ui/RemoteControl";
 import { notify } from "@platform/lib/notifications";
 import { ScreenshotSeat } from "./ui/AnnStrip";
-import { PageTools, pageToolsShowFor, type PageToolsShow } from "./ui/PageTools";
-import { SwitchRoundModal } from "./ui/SwitchRoundModal";
 import { LeaveChatModal } from "./ui/LeaveChatModal";
 import { createLeaveQuestion, leaveHeld, type LeaveHeld } from "./ui/leave-ask";
-import { createSwitchWatch, type SwitchAsk } from "./ui/switch-ask";
 import type { CanvasShot, CanvasShotWhat } from "./shots/canvas-shot";
 import { CanvasShotSeat } from "./ui/CanvasShotSeat";
 import { WorktreeMenu, paneChatUrl, type WorktreeRequest } from "./ui";
@@ -373,18 +371,25 @@ export interface ClaudeChatProps {
    * annotation overlay and the camera ONLY — never `hostFrame`, the app-state
    * block, the console watch or `has_pane` (each of which would file this chat
    * under a page that is not its own and put `app_state` on its session for
-   * good) — every note is stamped with this page, and the three seats move
-   * out of the chat's strip into the chat head's first row, before the ⋮
-   * (`ui/PageTools`, TaskHead `tools`; Akshil, 2026-12-02), named for the
-   * page.
+   * good) — every note is stamped with this page, and the three seats
+   * (`ui/AnnStrip`) move out of the chat's strip into the chat head's first
+   * row, before the ⋮ (TaskHead `tools`; Akshil, 2026-12-02) — disabled, never
+   * hidden, where the page cannot be acted on.
    */
   annotatePage?: () => AnnPage | null;
   /**
    * With `annotatePage`: a value that changes whenever the active tab or its
-   * page does, so a switch in the middle of a round is asked about at once
+   * page does, so the page and the annotation target are looked at at once
    * (the chat's own polls are the net under it).
    */
   pageSignal?: string;
+  /**
+   * With `annotatePage`: the host's row above the active tab's frame. While a
+   * round is on and the page on screen has nothing to mark, the SHOWN chat
+   * portals the mode bar into it, with a warning in place of the instruction
+   * (SPEC §56 WS-53).
+   */
+  pageBarHost?: HTMLElement | null;
   /**
    * With `annotatePage`: a chip of ANOTHER page's note was pressed — show that
    * page (the host switches to the tab on it, else opens `url`). Absent, such a
@@ -530,6 +535,26 @@ const NO_FOREIGN: ForeignSeen = { page: null, marked: false, waitedOut: false };
  *  before it is called a view with nothing to mark (the explorer's own swap
  *  gives a frame 4 s to load). */
 const TOOLS_WAIT_MS = 4000;
+/** What the head's disabled seats and the host's bar say on a page with
+ *  nothing to mark (SPEC §56 WS-53). */
+const PAGE_CANT_MARK = "This page can't be commented on or captured";
+
+/** THE HOST'S MODE BAR (SPEC §56 WS-53): which face the bar above the tab
+ *  wears, or null for none — a live walkthrough's, or a paused comment
+ *  round's, while the page on screen has nothing to mark (a system page, or a
+ *  view that gave up loading). Never over a markable page: the injected bar
+ *  is there. Through a walkthrough's settle, none, as on the page. */
+export function hostBarMode(o: {
+  recLive: boolean;
+  paused: boolean;
+  markable: boolean;
+  page: { kind: string } | null;
+  waitedOut: boolean;
+}): AnnMode | null {
+  if (o.markable || !(o.recLive || o.paused)) return null;
+  if (o.page && o.page.kind !== "page" && !o.waitedOut) return null;
+  return o.recLive ? "recording" : "comment";
+}
 
 /** A page as the wire names it (`annPageName`): by its label and path, a
  *  canvas as one, a file's view beside its path. */
@@ -1205,11 +1230,8 @@ function ChatBody(props: ChatBodyProps) {
   // content frame (the tools act on it; without one, a system page, there are
   // none). Polled on the same tick as `hostPane`, for the same reason — the
   // active tab is a live fact no event brings here — and looked at at once
-  // when the host says the active tab or its page moved (`pageSignal`). Each
-  // look also asks whether a round in progress just changed page
-  // (`switchCheck`, below: the switch question).
+  // when the host says the active tab or its page moved (`pageSignal`).
   const [foreignSeen, setForeignSeen] = useState<ForeignSeen>(NO_FOREIGN);
-  const switchCheck = useRef<() => void>(() => {});
   /** The last page seen, and since when (ms) it has had no marked frame. */
   const foreignLast = useRef<{ page: AnnPage | null; since: number | null }>({ page: null, since: null });
   const foreignLook = useCallback(() => {
@@ -1225,10 +1247,9 @@ function ChatBody(props: ChatBodyProps) {
     last.page = page;
     const next: ForeignSeen = { page, marked, waitedOut: last.since !== null && t - last.since >= TOOLS_WAIT_MS };
     setForeignSeen((was) => (sameForeignSeen(was, next) ? was : next));
-    switchCheck.current();
   }, [foreignPage, foreignFrame]);
   // A CHAT KEPT HIDDEN in the panel (panel-chats) is inert towards the page:
-  // no look at it, no switch question, no page signal handled. Its target is
+  // no look at it, no page signal handled. Its target is
   // told there is no page (ChatView), and the hand-over below releases it.
   const foreignHidden = foreign && !!props.seatHidden;
   useEffect(() => {
@@ -6303,24 +6324,33 @@ function ChatBody(props: ChatBodyProps) {
    * the DELETE the composer already fires on send.
    */
 
-  // THE PAGE TOOLS (SPEC §56 WS-53; owner, 2026-12-02): the foreign posture's
-  // Screenshot / Comment / Annotate, drawn in the chat head's first row right
-  // before the ⋮ (`ui/PageTools`, TaskHead `tools`; Akshil, 2026-12-02: "move
-  // the screenshot / comment / annotate button to the top right of the chat"),
-  // on the home view and in a chat alike — no row in the composer. On a page with a
-  // marked content frame: the tools. On a page with nothing to mark (Home,
-  // Settings, Tasks, a folder listing, a Git view — `AnnPage.kind` "page")
-  // nothing at all, unless a round is on or paused, when a quiet warning says
-  // the page cannot be commented on.
+  // THE PAGE TOOLS (SPEC §56 WS-53; Akshil, 2026-12-02): the foreign posture's
+  // Screenshot · Comment · Annotate are the chat's own three seats
+  // (`ui/AnnStrip`, its orange accent), drawn in the chat head's first row
+  // right before the ⋮ (TaskHead `tools`), on the home view and in a chat
+  // alike. NEVER HIDDEN: where the page on screen cannot be acted on — a
+  // system page (Home, Settings, Tasks, a listing, a Git view), a page still
+  // loading, a view with nothing to mark — all three are drawn DISABLED,
+  // titled with why. Words while row 1 has room, glyphs when it is tight
+  // (task-head.css, the head's ladder); never dropped.
   const toolsPage = foreignSeen.page;
   const toolsMarkable = foreignSeen.marked && ann.capable;
+  const toolsName = toolsPage?.label || "This page";
+  /** Why the seats cannot act on the page on screen; "" when they can. */
+  const toolsWhy = toolsMarkable
+    ? ""
+    : !toolsPage || toolsPage.kind === "page"
+      ? PAGE_CANT_MARK
+      : foreignSeen.waitedOut
+        ? "This view of " + toolsName + " can't be commented on or captured — switch to another view"
+        : toolsName + " is still loading";
   const recLive = recSnap.state === "starting" || recSnap.state === "recording";
   /**
    * A ROUND IS ON, OR PAUSED: comment mode armed, a walkthrough recording, or
    * a comment round paused on a page with nothing to mark — the target went,
    * which disarmed it, and `annmode` still says "1" so the next markable page
    * re-arms it (`ann/mode` `pausesWithoutTarget`). Read live (the param is not
-   * React state), for the switch question's poll.
+   * React state), for the leave question.
    */
   const roundOnNow = useCallback((): boolean => {
     const a = annRef.current;
@@ -6328,114 +6358,99 @@ function ChatBody(props: ChatBodyProps) {
     const r = recorder.snapshot().state;
     return a.machine.armed() || r === "starting" || r === "recording" || a.store.modeParam() === "1";
   }, [recorder]);
+  const roundPaused = foreign && !ann.armed && ann.store.modeParam() === "1" && !walkthroughOwns(ann.mode);
   const roundOn = foreign && (ann.armed || recLive || ann.store.modeParam() === "1");
-  // A FILE, APP OR CANVAS WHOSE FRAME IS NOT THERE YET (the page is loading,
-  // or its view is being swapped) keeps its tools, drawn and disabled, rather
-  // than leave the strip and come back half a second later (owner,
-  // 2026-12-02: "it is glitchy") — `pageToolsShowFor`.
-  const toolsFor = pageToolsShowFor({
-    page: toolsPage,
-    marked: toolsMarkable,
-    roundOn,
-    waitedOut: foreignSeen.waitedOut,
-  });
-  const toolsShow: PageToolsShow = !foreign || props.noAnnTools ? null : toolsFor.show;
-
-  // SWITCHING TABS IN THE MIDDLE OF A ROUND ASKS (owner, 2026-12-02): a round
-  // is on and the page on screen became ANOTHER page. ONCE per round, a new
-  // round asks again, a reload forgets (`ui/switch-ask`, the rule). Asked from
-  // every look at the page (`switchCheck`: the `pageSignal` the host moves on
-  // a switch, and the polls under it).
-  const [switchAsk, setSwitchAsk] = useState<SwitchAsk | null>(null);
-  const [switchWatch] = useState(createSwitchWatch);
-  switchCheck.current = () => {
-    if (!foreign || hiddenRef.current) return;
-    const r = recorder.snapshot().state;
-    const ask = switchWatch.look(foreignPage(), {
-      on: roundOnNow(),
-      voice: r === "starting" || r === "recording",
-    });
-    if (ask) setSwitchAsk(ask);
-  };
-  // The round ended (Done, Esc, a walkthrough's words landed): a question
-  // still up about it goes.
-  // …and so does one left up when this chat is hidden: it asked about the
-  // page this chat no longer marks.
-  useEffect(() => {
-    if (!foreign || (roundOnNow() && !props.seatHidden)) return;
-    setSwitchAsk((w) => (w === null ? w : null));
-  });
-  /** A new round, started from the tools: its first switch asks. */
-  const freshRound = useCallback(() => {
-    switchWatch.fresh(foreignPage());
-  }, [switchWatch, foreignPage]);
   const commentSeat = useRef(ann.onCommentSeat);
   commentSeat.current = ann.onCommentSeat;
   const annDone = useRef(ann.done);
   annDone.current = ann.done;
-  /** The question's Done: finish the round as the bar would — ✓ Done for a
-   *  comment round (commit the open card, send, disarm; on a page with nothing
-   *  to mark, send and clear the stored armed state), ■ for a walkthrough
-   *  (stop, keep, transcribe, auto-send). A refused send keeps the round, and
-   *  the chat says why (`onSendRefused`). */
+  /** The leave question's Done: finish the round as the bar would — ✓ Done
+   *  for a comment round (commit the open card, send, disarm; on a page with
+   *  nothing to mark, send and clear the stored armed state), ■ for a
+   *  walkthrough (stop, keep, transcribe, auto-send). A refused send keeps the
+   *  round, and the chat says why (`onSendRefused`). */
   const finishRound = useCallback(async () => {
     const r = recorder.snapshot().state;
     if (r === "starting" || r === "recording") {
-      setSwitchAsk(null);
       void recorder.end();
       return;
     }
     await annDone.current();
-    setSwitchAsk(null);
   }, [recorder]);
   const pageToolsNode =
     // Only the SHOWN chat draws its tools: a chat kept hidden behind it marks
     // nothing (its host tells it there is no page), and its head is not on
     // screen.
-    foreign && toolsShow && !props.seatHidden
-      ? (
-          <PageTools
-            show={toolsShow}
-            pageName={toolsPage?.label || "this page"}
-            mode={ann.mode}
-            armed={ann.armed}
-            // A comment round whose frame is not there yet is disarmed for
-            // that beat and re-arms when the frame arrives: the button keeps
-            // saying "Commenting" through it instead of flipping twice.
-            wait={toolsFor.wait}
-            held={ann.store.modeParam() === "1"}
+    foreign && !props.noAnnTools && !props.seatHidden ? (
+      <AnnStrip
+        paneNoun={pane.paneNoun}
+        shown
+        mode={ann.mode}
+        // A comment round paused here (or for a frame not there yet) keeps
+        // the armed face on its disabled seat: the round is still on.
+        armed={ann.armed || (!!toolsWhy && roundPaused)}
+        capturing={attach.capturing}
+        shotFace={{ capturing: attach.capturing, saving: attach.saving }}
+        blocked={sched.blocked}
+        disabledWhy={toolsWhy}
+        onScreenshot={() => void attach.capture()}
+        onComment={() => {
+          // ESCAPE DURING A WALKTHROUGH'S SETTLE left the mode with its words
+          // still coming: a new comment round may start then (`seatsAria`),
+          // but the seat's door refuses any mode but off and comment, so the
+          // seat arms directly.
+          if (!ann.armed && walkthroughOwns(ann.mode)) ann.arm();
+          else commentSeat.current();
+        }}
+        recSeat={
+          <RecControls
             rec={recSnap}
-            micShown={micShown}
-            capturing={attach.capturing}
-            saving={attach.saving}
+            shown={micShown}
+            commentArmed={ann.mode === "comment"}
             blocked={sched.blocked}
-            onScreenshot={() => void attach.capture()}
-            onComment={() => {
-              if (!ann.armed) freshRound();
-              // ESCAPE DURING A WALKTHROUGH'S SETTLE left the mode with its
-              // words still coming: a new comment round may start then
-              // (`seatsAria`), but the seat's door refuses any mode but off
-              // and comment, so the strip arms directly.
-              if (!ann.armed && walkthroughOwns(ann.mode)) ann.arm();
-              else commentSeat.current();
-            }}
-            onVoice={() => {
-              freshRound();
-              void recorder.begin();
-            }}
-            onStopVoice={() => void recorder.end()}
+            why={toolsWhy}
+            discardable={false}
+            onBegin={() => void recorder.begin()}
+            onEnd={() => void recorder.end()}
+            onDiscard={() => void recorder.discard()}
           />
+        }
+      />
+    ) : null;
+  // THE MODE BAR ON A PAGE WITH NOTHING TO MARK (SPEC §56 WS-53; Akshil,
+  // 2026-12-02: "show it on every page we switch to … on system level show a
+  // warning"). While a round is on and the page on screen cannot take its
+  // clicks, the SHOWN chat draws the bar in the host's row above the tab's
+  // frame (`pageBarHost`): the same node and paint as the page's bar, the
+  // sentence swapped for a warning, its trash and ✓ Done (■ and the clock
+  // through a walkthrough) the page bar's own handlers. Never with an injected
+  // bar: that one stands only over a marked frame.
+  const hostMode = hostBarMode({
+    recLive,
+    paused: roundPaused,
+    markable: toolsMarkable,
+    page: toolsPage,
+    waitedOut: foreignSeen.waitedOut,
+  });
+  const hostBar =
+    foreign && !props.seatHidden && props.pageBarHost && hostMode
+      ? createPortal(
+          <div className="c-tokens c-hostbar">
+            <AnnBar
+              handlers={annBarHandlers}
+              paint={{
+                mode: hostMode,
+                clock: annBarPaint.clock,
+                picker: null,
+                destination: destTitle.current,
+                warning: PAGE_CANT_MARK + ".",
+              }}
+            />
+          </div>,
+          props.pageBarHost,
         )
       : null;
   const hasUnsentNotes = ann.annotations.some((n) => !n.sent);
-  const switchModal = switchAsk ? (
-    <SwitchRoundModal
-      ask={switchAsk}
-      hasNotes={hasUnsentNotes}
-      onKeep={() => setSwitchAsk(null)}
-      onDone={() => void finishRound()}
-    />
-  ) : null;
 
   // LEAVING THIS CHAT ASKS, while it holds a round or unsent notes (SPEC §56
   // WS-16, WS-53; owner's timelines, 2026-12-02). The host's doors that swap or
@@ -7452,8 +7467,8 @@ function ChatBody(props: ChatBodyProps) {
    <CardPolicyProvider value={cardPolicy}>
    <FilePreviewProvider cwd={chatWorkdir(file, pane.noun)} enabled={inChat} sessionKey={state.sessionId}>
     <RemoteControlConfirm open={rc.asking} onGo={rc.start} onCancel={rc.cancel} />
-    {switchModal}
     {leaveModal}
+    {hostBar}
     <div
       ref={rootRef}
       onFocusCapture={markFront}

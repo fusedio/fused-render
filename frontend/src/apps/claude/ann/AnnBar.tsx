@@ -44,6 +44,8 @@ const IC_DONE =
   '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8.5l3.5 3.5 7-8"/></svg>';
 const IC_STOP =
   '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1.5"/></svg>';
+const IC_WARN =
+  '<svg class="ic-warn" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 14.2 13H1.8Z" stroke-linejoin="round"/><line x1="8" y1="6.4" x2="8" y2="9.2"/><line x1="8" y1="11.2" x2="8" y2="11.3"/></svg>';
 const IC_TRASH =
   '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h11"/><path d="M5.5 4V2.75a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1V4"/><path d="M3.75 4l.6 9a1 1 0 0 0 1 .95h5.3a1 1 0 0 0 1-.95l.6-9"/><line x1="6.5" y1="7" x2="6.5" y2="10.5"/><line x1="9.5" y1="7" x2="9.5" y2="10.5"/></svg>';
 
@@ -312,6 +314,10 @@ export interface BarPaintState {
    *  after the sentence as "→ <title>". Absent or empty: the bar has no such
    *  node at all, exactly as before. */
   destination?: string | null;
+  /** THE PAGE ON SCREEN HAS NOTHING TO MARK (the host's bar, foreign posture,
+   *  SPEC §56 WS-53): the instruction gives way to this warning, drawn with a
+   *  warning glyph in the warning colour (`.annbar.warn`). */
+  warning?: string | null;
 }
 
 /** The bar's `.dest` node, made on demand inside `.lead` after the sentence and
@@ -357,8 +363,21 @@ export function paintBar(bar: HTMLElement, s: BarPaintState): void {
       ? "Discard the recording — nothing is transcribed or sent"
       : "Discard the notes — nothing is sent";
   }
-  const txt = bar.querySelector(".txt");
-  if (txt) txt.textContent = words[1];
+  const txt = bar.querySelector(".txt") as HTMLElement | null;
+  bar.classList.toggle("warn", !!s.warning);
+  if (txt && s.warning) {
+    if (txt.dataset.warn !== s.warning) {
+      txt.innerHTML = IC_WARN;
+      const w = bar.ownerDocument.createElement("span");
+      w.textContent = s.warning;
+      w.setAttribute("role", "status");
+      txt.append(w);
+      txt.dataset.warn = s.warning;
+    }
+  } else if (txt) {
+    if (txt.dataset.warn !== undefined) delete txt.dataset.warn;
+    txt.textContent = words[1];
+  }
   bar.classList.toggle("show", show);
   if (!show) bar.classList.remove("t0", "t1", "t2", "t3"); // a fresh fit on the next show
   paintDest(bar, s.destination);
