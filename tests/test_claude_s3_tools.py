@@ -677,6 +677,10 @@ def test_a_range_through_the_real_route(tmp_path, monkeypatch):
     from fused_render.server.routers import remote as remote_router
     from fused_render.shell import prefs
 
+    import _s3_dev_index
+
+    pytest.importorskip("duckdb")
+    _s3_dev_index.install(tmp_path, monkeypatch)  # the account's index over fused-asset
     data = UNICODE + PARQUET
     cached = tmp_path / "cached.bin"
     cached.write_bytes(data)
