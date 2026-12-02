@@ -262,6 +262,7 @@ const hex = v => /^#[0-9a-f]{6}$/i.test(v) ? v : '';
 
 const LIMIT = 1000000, VERTICES = 3e6;
 const isUrl = f => /^[a-z][a-z0-9+.-]*:\/\//i.test(f);
+const base = f => f.split('?')[0].split(/[\\/]/).pop();
 const P = {
   file: () => fused.params.get('file') || fused.params.get('_file') || '',
   colorBy: () => fused.params.get('colorby') || '',
@@ -273,8 +274,8 @@ const P = {
   width: () => param('width') ? +param('width') : null,
   radius: () => +param('radius') || 4.5,
   basemap: () => Object.hasOwn(BASEMAPS, fused.params.get('basemap')) ? fused.params.get('basemap') : 'light',
-  limit: () => Math.max(1, parseInt(fused.params.get('limit'), 10) || LIMIT),
-  dir:  () => fused.params.get('dir') || (P.file() && !isUrl(P.file()) ? P.file().replace(/\/[^/]*$/, '') : '~'),
+  limit: () => Math.min(cap, Math.max(1, parseInt(fused.params.get('limit'), 10) || LIMIT)),
+  dir:  () => fused.params.get('dir') || (P.file() && !isUrl(P.file()) ? P.file().replace(/[\\/][^\\/]*$/, '') : '~'),
   showAll: () => fused.params.get('showall') === '1',
 };
 const esc = v => String(v).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -375,7 +376,7 @@ function applyBasemap(){
   basemapShown = name;
 }
 
-let data = null, source = '', expires = Infinity, loadedGeom = '', chunks = [], colors = null, hover = null, loaded = 0, vertices = 0,
+let data = null, source = '', expires = Infinity, loadedGeom = '', chunks = [], colors = null, hover = null, loaded = 0, vertices = 0, cap = Infinity,
     streaming = false, stopped = '', moved = false, live = {}, opacitySet = false, quiet = false;
 const attrs = new Map();
 const isKind = list => ['match', ['geometry-type'], list, true, false];
@@ -409,7 +410,7 @@ function features(p){
 const catColor = i => '#' + data.cats[((i % data.cats.length) + data.cats.length) % data.cats.length];
 function fileColor(){
   let h = 0;
-  for (const ch of (loadedFile || P.file()).split('/').pop()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  for (const ch of base(loadedFile || P.file())) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return data ? catColor(h) : '#2e86ab';
 }
 function shade(hex, k){
@@ -563,7 +564,7 @@ function rasterClasses(){
 function renderLegend(){
   legend.style.display = data ? 'block' : 'none';
   if (!data) return;
-  const name = loadedFile.split('?')[0].split('/').pop(), b = raster() && band() !== 'rgb' && data.bands[+band() - 1];
+  const name = base(loadedFile), b = raster() && band() !== 'rgb' && data.bands[+band() - 1];
   const cls = rasterClasses(), cats = colors && colors.cats, ranged = !cls && autoRange();
   const h = ranged && legend.classList.contains('open') && histogram();
   let body = raster() || colors ? '' : `<div class="lg-cats">${catRow('all features', P.color())}</div>`;
@@ -584,7 +585,7 @@ map.on('idle', () => {
 function clearLayers(){
   for (const {src, layers} of chunks){ layers.forEach(id => map.removeLayer(id)); map.removeSource(src); }
   if (map.getLayer('ras')){ map.removeLayer('ras'); map.removeSource('ras'); }
-  chunks = []; hover = null; loaded = vertices = 0; colors = null; valueSeq++; hoverHTML = viewKey = '';
+  chunks = []; hover = null; loaded = vertices = 0; cap = Infinity; colors = null; valueSeq++; hoverHTML = viewKey = '';
   attrs.clear();
   if (popup){ popup.remove(); popup = null; }
 }
@@ -592,7 +593,9 @@ function addChunk(r){
   const b = r.bounds, e = data.extent;
   if (b) data.extent = e ? b.map((v, i) => (i < 2 ? Math.min : Math.max)(v, e[i])) : b;
   loaded = r.next ?? data.count;
-  vertices += r.parts.reduce((n, q) => n + (q.coords || '').length * 3 / 16, 0);
+  vertices += r.parts.reduce((n, q) => n + (q.coords || '').length * 3 / 64, 0);
+  const fits = VERTICES * loaded / vertices, step = 10 ** Math.max(0, Math.floor(Math.log10(fits)) - 1);
+  if (cap === Infinity && fits < data.count){ cap = Math.max(loaded, Math.floor(fits / step) * step); els.limit.value = fmt(P.limit()); }
   if (!r.parts.length) return;
   const fc = {type: 'FeatureCollection', features: r.parts.flatMap(features)};
   if (colors) for (const f of fc.features) f.properties[colors.col] = colors.values[f.id];
@@ -745,13 +748,13 @@ map.on('click', e => {
 function featureCount(){
   const n = fmt(data.count), drawn = chunks.reduce((sum, c) => sum + c.fc.features.length, 0);
   if (streaming) return `${fmt(loaded)} of ${n} loaded…`;
-  if (loaded < data.count) return `${n} (showing first ${fmt(loaded)}${loaded >= P.limit() ? ', the limit' : vertices >= VERTICES ? ', as many as one map holds' : ''})`;
+  if (loaded < data.count) return `${n} (showing first ${fmt(loaded)}${loaded >= cap ? ', as many as one map holds' : loaded >= P.limit() ? ', the limit' : ''})`;
   return drawn < loaded ? `${n} (${fmt(loaded - drawn)} without geometry)` : n;
 }
 function renderMeta(){
   if (!data) return;
   const crs = data.crs.epsg ? `EPSG:${data.crs.epsg} · ${data.crs.name}` : (data.crs.name || 'unknown');
-  const name = loadedFile.split('?')[0].split('/').pop();
+  const name = base(loadedFile);
   const [rows, title, second] = raster() ? [[
     ['file', name], ['size', human(data.file_size)], ['pixels', `${fmt(data.width)} × ${fmt(data.height)}`],
     ['data type', [...new Set(data.bands.map(b => b.dtype))].join(', ')], ['CRS', crs],
@@ -796,7 +799,7 @@ els.convertBtn.onclick = async () => {
     .catch(e => ({error: String(e.message || e)}));
   els.convertBtn.disabled = false;
   if (!r || r.error){ status('Convert failed: ' + ((r && r.error) || '?'), true); return; }
-  status(`✓ wrote ${r.path.split('/').pop()}: ${r.rows.toLocaleString()} rows, ` +
+  status(`✓ wrote ${base(r.path)}: ${r.rows.toLocaleString()} rows, ` +
          `${human(r.size)} (from ${human(r.src_size)}) in ${r.seconds}s `);
   const reveal = Object.assign(document.createElement('a'), {textContent: 'reveal'});
   reveal.onclick = () => fetch('/api/fs/reveal', {method: 'POST',
@@ -938,8 +941,12 @@ for (const k of ['color', 'stroke', 'width', 'radius']){
   els[k].onchange = () => fused.params.set(k, els[k].value, { default: '' });
 }
 els.strokeAuto.onclick = () => fused.params.set('stroke', null);
-els.limit.onchange = () => fused.params.set('limit', String(Math.max(1, parseInt(els.limit.value.replace(/\D/g, ''), 10) || LIMIT)),
-                                            { default: String(LIMIT) });
+els.limit.onchange = () => {
+  const n = Math.max(1, parseInt(els.limit.value.replace(/\D/g, ''), 10) || LIMIT);
+  els.limit.value = fmt(Math.min(n, cap));
+  if (n > cap){ status(`One map holds about ${fmt(cap)} of these features, so the limit stays there`); clearTimeout(noteTimer); noteTimer = setTimeout(() => status(''), 6000); }
+  fused.params.set('limit', String(n), { default: String(LIMIT) });
+};
 els.opacity.oninput = () => { opacitySet = true; restyle(); };
 
 // ---------------- explorer ----------------
@@ -1021,6 +1028,7 @@ async function streamFrom(next){
     if (els.metaPanel.style.display === 'flex') renderMeta();
   }
   streaming = false;
+  if (vertices >= VERTICES){ cap = Math.min(cap, loaded); els.limit.value = fmt(P.limit()); }
   if (loaded > P.limit()) return loadFile();
   renderMeta();
   renderLegend();

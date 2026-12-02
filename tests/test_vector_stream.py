@@ -58,7 +58,8 @@ tag.to_file(f"{d}/tag.gpkg", layer="a")
 tag.to_file(f"{d}/tag.gpkg", layer="b", mode="a")
 cells = sorted(h3.grid_disk("8a2a1072b59ffff", 10))
 ints = [h3.str_to_int(c) for c in cells]
-pq.write_table(pa.table({"meta": [{"parent": v} for v in ints], "hex": [-1] + ints[1:], "v": range(331)}),
+pq.write_table(pa.table({"meta": [{"parent": v} for v in ints], "hex": [-1] + ints[1:], "v": range(331),
+                         "chunk_hex": [h3.str_to_int(h3.cell_to_parent(c, 5)) for c in cells]}),
                f"{d}/h3int.parquet", row_group_size=100)
 pq.write_table(pa.table({"region": cells, "blob": [c.encode() for c in cells], "dec": list(map(str, ints))}),
                f"{d}/h3str.parquet")
@@ -89,6 +90,7 @@ _MAIN = r"""
 import json, sys
 sys.path.insert(0, sys.argv[1])
 import vector_reader
+vars(vector_reader).update(json.loads(sys.argv[3]))
 print(json.dumps([vector_reader.main(**call) for call in json.loads(sys.argv[2])]))
 """
 
@@ -160,12 +162,12 @@ def _run(script, *args):
     return json.loads(out)
 
 
-def _main(*calls):
-    return _run(_MAIN, json.dumps(calls, default=str))
+def _main(*calls, **attrs):
+    return _run(_MAIN, json.dumps(calls, default=str), json.dumps(attrs))
 
 
-def _read(*paths):
-    return _main(*({"file": p, "chunk": 600} for p in paths))
+def _read(*paths, **attrs):
+    return _main(*({"file": p, "chunk": 600} for p in paths), **attrs)
 
 
 def _opaque(png):
@@ -182,17 +184,20 @@ def test_a_streamed_shapefile_reads_its_sidecars_like_the_local_one(files, bucke
     sidecars = sorted(p.name for p in files.glob("t.*") if p.suffix != ".parquet")
     assert {".shx", ".dbf", ".prj"} <= {os.path.splitext(n)[1] for n in sidecars}
     _serve(bucket, files, *sidecars)
-    local, remote = _read(files / "t.shp", bucket.url("v/t.shp"))
+    local, remote = _read(files / "t.shp", bucket.url("v/t.shp"), WHOLE=0)
     assert "error" not in local and remote == local
     assert local["crs"]["epsg"] == 32632 and [s["name"] for s in local["schema"]] == ["id", "name"]
     assert (local["count"], local["first"]["next"]) == (3000, 600)
     assert local["file_size"] == sum((files / n).stat().st_size for n in sidecars)
 
 
-def test_a_geoparquet_chunk_streams_only_the_row_groups_it_draws(files, bucket):  # noqa: F811
+def test_a_small_remote_file_is_fetched_once_and_a_large_one_streams_only_the_row_groups_it_draws(files, bucket):  # noqa: F811
     _serve(bucket, files, "t.parquet")
-    local, remote = _read(files / "t.parquet", bucket.url("v/t.parquet"))
-    assert "error" not in local and remote == local
+    local, whole = _read(files / "t.parquet", bucket.url("v/t.parquet"))
+    assert [rng for path, rng, _ in bucket.log] == ["bytes=0-0", None]
+    bucket.log.clear(), bucket.sent.clear()
+    remote, = _read(bucket.url("v/t.parquet"), WHOLE=0)
+    assert "error" not in local and whole == remote == local
     assert (local["count"], local["first"]["next"], local["crs"]["epsg"]) == (3000, 600, 4326)
     size = len(bucket.objects["/v/t.parquet"])
     ranges = [rng for path, rng, _ in bucket.log if path == "/v/t.parquet"]
@@ -202,7 +207,7 @@ def test_a_geoparquet_chunk_streams_only_the_row_groups_it_draws(files, bucket):
 
 def test_geoparquet_with_geo_only_in_the_footer_streams_like_one_with_it_in_the_schema(files, bucket):  # noqa: F811
     _serve(bucket, files, "footer.parquet")
-    local, remote = _read(files / "footer.parquet", bucket.url("v/footer.parquet"))
+    local, remote = _read(files / "footer.parquet", bucket.url("v/footer.parquet"), WHOLE=0)
     assert "error" not in local and remote == local
     assert (local["count"], local["first"]["next"], local["crs"]["epsg"]) == (3000, 600, 4326)
     assert bucket.sent["/v/footer.parquet"] < len(bucket.objects["/v/footer.parquet"]) / 2
@@ -260,7 +265,7 @@ def test_counts_skip_nonspatial_tables_and_a_chunk_that_reaches_the_end_ends_the
 
 def test_geoarrow_encoded_geoparquet_maps_like_wkb_and_still_streams(files, bucket):  # noqa: F811
     _serve(bucket, files, "arrow.parquet")
-    wkb, local, remote = _read(files / "t.parquet", files / "arrow.parquet", bucket.url("v/arrow.parquet"))
+    wkb, local, remote = _read(files / "t.parquet", files / "arrow.parquet", bucket.url("v/arrow.parquet"), WHOLE=0)
     assert "error" not in local and remote == local
     assert {**local, "file_size": 0} == {**wkb, "file_size": 0}
     assert bucket.sent["/v/arrow.parquet"] < len(bucket.objects["/v/arrow.parquet"]) / 2
@@ -329,7 +334,7 @@ def test_h3_cells_draw_as_hexagons_from_int_text_or_blob_columns(files, bucket):
         {"file": files / "h3str.parquet", "geom": "h3:dec"}, {"file": files / "h3tiny.parquet"}, {"file": files / "h3.csv"})
     assert "error" not in local and remote == local
     assert (local["geometry"], local["h3_resolution"], local["count"]) == ("h3:hex", 10, 331)
-    assert not any("meta" in g for g in local["geometry_options"])
+    assert local["geometry_options"] == ["h3:hex"]
     ids = [i for p in local["first"]["parts"] for i in memoryview(base64.b64decode(p["ids"])).cast("I")]
     assert ids == list(range(1, 331))
     assert (text["geometry"], blob["geometry"], dec["geometry"], tiny["geometry"]) == (

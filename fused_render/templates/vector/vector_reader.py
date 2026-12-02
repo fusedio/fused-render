@@ -12,7 +12,6 @@ import contextlib
 import functools
 import hashlib
 import io
-import itertools
 import json
 import math
 import os
@@ -21,6 +20,7 @@ import shutil
 import struct
 import tempfile
 import threading
+import time
 import urllib.request
 import zlib
 from concurrent.futures import ThreadPoolExecutor
@@ -46,6 +46,7 @@ from rasterio.warp import reproject, transform, transform_bounds
 from rasterio.windows import Window
 
 CHUNK_COORDS = 1_000_000
+WHOLE = 32 << 20
 FIRST_CHUNK = 20_000
 BLOCK = 10_000
 TILE = 256
@@ -73,12 +74,14 @@ CATS = "e4572e 2e86ab f3a712 4c956c 8e44ad d7263d 1b998b c5832b 3d5a80 ef476f 6a
 _CAT_RGB = np.array([[int(c[i:i + 2], 16) for i in (0, 2, 4)] + [255] for c in CATS], np.uint8)
 KINDS = {k.upper(): k for k in ("Point", "LineString", "Polygon", "MultiPoint", "MultiLineString", "MultiPolygon")}
 NAMES = {*KINDS.values(), "GeometryCollection"}
-_lock = threading.Lock()
+_lock, _fetching = threading.Lock(), threading.Lock()
 _POOL = ThreadPoolExecutor(8)
 
 
 class NoRanges(OSError):
-    pass
+    def __init__(self, status, size=0):
+        super().__init__(f"the server ignored a byte range (HTTP {status})")
+        self.size = size
 
 
 class NotVector(ValueError):
@@ -98,7 +101,7 @@ def _get(url, rng):
     req = urllib.request.Request(url, headers={"Range": "bytes=" + rng})
     with urllib.request.urlopen(req, timeout=60) as r:
         if r.status != 206:
-            raise NoRanges(f"the server ignored a byte range (HTTP {r.status})")
+            raise NoRanges(r.status, r.length or 0)
         return r.read(), int(r.headers["Content-Range"].rsplit("/", 1)[1])
 
 
@@ -224,12 +227,21 @@ def _h3_columns(pf, cands):
                 sample.append(name)
         elif chunks and chunks[0].total_uncompressed_size <= 64 * max(chunks[0].num_values, 64):
             sample.append(name)
-    for batch in itertools.islice(pf.iter_batches(batch_size=128, columns=sample), 1 if sample else 0):
-        for name in sample:
-            vals = [v for v in batch.column(name).to_pylist() if v is not None][:50]
-            if vals and sum(map(bool, map(_cell, vals))) * 10 >= len(vals) * 9:
-                proven.append(name)
-    return sorted(proven, key=rank)
+    batch = next(pf.iter_batches(batch_size=64, columns=proven + sample), None) if proven or sample else None
+    if batch is None:
+        return sorted(proven, key=rank)
+    cells = {n: np.fromiter(map(_cell, batch.column(n).to_pylist()), np.uint64, len(batch)) for n in proven + sample}
+    kept = [n for n in proven + sample if n in proven or
+            len(batch) > batch.column(n).null_count and np.count_nonzero(cells[n]) * 10 >= (len(batch) - batch.column(n).null_count) * 9]
+    res = {n: h3.get_resolution(int(cells[n][cells[n] > 0][0])) for n in kept if cells[n].any()}
+
+    def parent(p):
+        for q in res:
+            pairs = [(int(f), int(c)) for f, c in zip(cells[q], cells[p]) if f and c] if res[q] > res.get(p, 99) else []
+            if pairs and all(h3.cell_to_parent(f, res[p]) == c for f, c in pairs):
+                return True
+        return False
+    return sorted((n for n in kept if not parent(n)), key=rank)
 
 
 def _geometries(pf, geo):
@@ -352,8 +364,12 @@ class _Parquet(_Source):
         return [_safe(v, name == self.cell) for v in self._rows(0, stop, [name]).column(0).to_pylist()]
 
 
+def _name(path):
+    return path.split("?")[0].replace("\\", "/").rsplit("/", 1)[-1]
+
+
 def _ext(path):
-    return path.split("?")[0].rsplit("/", 1)[-1].rpartition(".")[2].lower()
+    return _name(path).rpartition(".")[2].lower()
 
 
 def _datasets(file):
@@ -608,16 +624,25 @@ class _Raster:
                           for i, n in enumerate(self.names)], **self.info}
 
 
-@functools.cache
 def _ranged(url):
+    return _fetched(url, int(time.monotonic() // 60))
+
+
+@functools.lru_cache(maxsize=16)
+def _fetched(url, _minute):
     try:
-        _get(url, "0-0")
-        return url
-    except NoRanges:
-        ext, stem = _ext(url), url.split("?")[0].rpartition(".")[0]
-        path = os.path.join(tempfile.gettempdir(), "fused-render-vector", hashlib.sha1(url.encode()).hexdigest()[:16])
-        os.makedirs(os.path.dirname(path), exist_ok=True)
+        size = _get(url, "0-0")[1]
+        if size > WHOLE:
+            return url
+    except NoRanges as e:
+        size = e.size
+    ext, stem = _ext(url), url.split("?")[0].rpartition(".")[0]
+    path = os.path.join(tempfile.gettempdir(), "fused-render-vector", hashlib.sha1(f"{url} {size}".encode()).hexdigest()[:16])
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with _fetching:
         for src, e in [(url, ext)] + [(f"{stem}.{e}", e) for e in ("shx", "dbf", "prj", "cpg") if ext == "shp"]:
+            if os.path.exists(f"{path}.{e}"):
+                continue
             fd, part = tempfile.mkstemp(dir=os.path.dirname(path))
             try:
                 with os.fdopen(fd, "wb") as f, urllib.request.urlopen(src, timeout=120) as r:
@@ -629,7 +654,7 @@ def _ranged(url):
             finally:
                 with contextlib.suppress(FileNotFoundError):
                     os.unlink(part)
-        return f"{path}.{ext}"
+    return f"{path}.{ext}"
 
 
 def _csv_parquet(file, stamp):
@@ -710,7 +735,7 @@ def main(file: str = "", op: str = "meta", start: int = 0, column: str = "", chu
         return {"error": str(e), "geometry_options": e.options}
     except Exception as e:  # noqa: BLE001
         why = "its source rasters could not be opened" if "hSrcDS" in str(e) else f"{type(e).__name__}: {e}"
-        return {"error": f"could not read {file.split('?')[0].rsplit('/', 1)[-1]}: {why}"}
+        return {"error": f"could not read {_name(file)}: {why}"}
     if op == "chunk":
         return first
     info, crs = source.info, source.crs
