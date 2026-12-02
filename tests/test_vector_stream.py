@@ -353,7 +353,7 @@ def test_a_remote_zip_lists_its_members_and_a_server_without_ranges_is_downloade
     whole, shp = _read(bucket.url("v/six.geojson"), bucket.url("v/t.shp"))
     assert (zipped["layers"], zipped["count"]) == (["six", "tag"], 602)
     assert (whole["count"], whole["file_size"]) == (600, len(bucket.objects["/v/six.geojson"]))
-    assert shp["count"] == 3000
+    assert (shp["count"], shp["crs"]["epsg"], [s["name"] for s in shp["schema"]]) == (3000, 32632, ["id", "name"])
 
 
 def test_convert_places_crs_less_layers_as_lon_lat_and_writes_beside_the_source(tmp_path):

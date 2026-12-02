@@ -586,18 +586,22 @@ def _ranged(url):
         _get(url, "0-0")
         return url
     except NoRanges:
-        path = os.path.join(tempfile.gettempdir(), "fused-render-vector",
-                            hashlib.sha1(url.encode()).hexdigest()[:16] + "." + _ext(url))
+        ext, stem = _ext(url), url.split("?")[0].rpartition(".")[0]
+        path = os.path.join(tempfile.gettempdir(), "fused-render-vector", hashlib.sha1(url.encode()).hexdigest()[:16])
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        fd, part = tempfile.mkstemp(dir=os.path.dirname(path))
-        try:
-            with urllib.request.urlopen(url, timeout=120) as r, os.fdopen(fd, "wb") as f:
-                shutil.copyfileobj(r, f)
-            os.replace(part, path)
-        finally:
-            with contextlib.suppress(FileNotFoundError):
-                os.unlink(part)
-        return path
+        for src, e in [(url, ext)] + [(f"{stem}.{e}", e) for e in ("shx", "dbf", "prj", "cpg") if ext == "shp"]:
+            fd, part = tempfile.mkstemp(dir=os.path.dirname(path))
+            try:
+                with os.fdopen(fd, "wb") as f, urllib.request.urlopen(src, timeout=120) as r:
+                    shutil.copyfileobj(r, f)
+                os.replace(part, f"{path}.{e}")
+            except urllib.error.HTTPError as err:
+                if src == url or err.code != 404:
+                    raise
+            finally:
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(part)
+        return f"{path}.{ext}"
 
 
 @functools.lru_cache(maxsize=4)
@@ -622,7 +626,7 @@ def main(file: str = "", op: str = "meta", start: int = 0, column: str = "", chu
         if not os.path.exists(file):
             return {"error": f"not a file: {file}"}
     try:
-        file = _ranged(file) if remote and _ext(file) != "shp" else file
+        file = _ranged(file) if remote else file
         stem, _, ext = (file.split("?")[0] if remote else file).rpartition(".")
         files = [file] + ([f"{stem}.{e}" for e in ("shx", "dbf", "prj", "cpg")] if ext.lower() == "shp" else [])
         sizes = ThreadPoolExecutor(len(files)).map(_size, files) if op == "meta" else ()
