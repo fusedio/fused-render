@@ -365,7 +365,7 @@ export interface ClaudeChatProps {
    */
   annotateTarget?: () => HTMLIFrameElement | null;
   /**
-   * THE FOREIGN-TARGET POSTURE (SPEC §56 WS-51) — and its PRESENCE is the
+   * THE FOREIGN-TARGET POSTURE (SPEC §56 WS-53) — and its PRESENCE is the
    * switch. The workspace's panel chat marks whatever page the ACTIVE TAB
    * shows, which is not this chat's pane and very often not even its file:
    * any chat may mark any page. So with this given, `annotateTarget` feeds the
@@ -514,7 +514,7 @@ export interface ClaudeChatProps {
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** What the foreign posture's page tools draw from (SPEC §56 WS-51). */
+/** What the foreign posture's page tools draw from (SPEC §56 WS-53). */
 interface ForeignSeen {
   page: AnnPage | null;
   /** The page has a marked content frame: the tools act on it. */
@@ -1200,7 +1200,7 @@ function ChatBody(props: ChatBodyProps) {
   }, [hasHostTarget, hostFrame, watcher]);
 
   // THE FOREIGN POSTURE'S PAGE, as the strip's page tools draw it (SPEC §56
-  // WS-51): which page the active tab shows and whether it has a marked
+  // WS-53): which page the active tab shows and whether it has a marked
   // content frame (the tools act on it; without one, a system page, there are
   // none). Polled on the same tick as `hostPane`, for the same reason — the
   // active tab is a live fact no event brings here — and looked at at once
@@ -2246,7 +2246,7 @@ function ChatBody(props: ChatBodyProps) {
     // `?_side=claude` layout, where the only app frame is the host's. T does not
     // have this seam because `appWindow()` reads off `annFrame` whichever of the
     // two it is (T:4865), and the camera reads `annFrame`.
-    // In the FOREIGN posture (SPEC §56 WS-51) the camera photographs the page
+    // In the FOREIGN posture (SPEC §56 WS-53) the camera photographs the page
     // the active tab shows instead — its marked content frame, and nothing on
     // a page that has none — and never this chat's own (absent) pane.
     frame: () => (foreignRef.current.page ? foreignFrame() : appFrame()),
@@ -2506,7 +2506,7 @@ function ChatBody(props: ChatBodyProps) {
   );
 
   // THE CHAT'S DESTINATION, for the mode bar's "→ <chat>" (foreign posture
-  // only, SPEC §56 WS-51): written where the header's task row is read, read
+  // only, SPEC §56 WS-53): written where the header's task row is read, read
   // live by the bar's paint.
   const destTitle = useRef<string | null>(null);
   const ann = useAnnotations({
@@ -2518,7 +2518,7 @@ function ChatBody(props: ChatBodyProps) {
     noPane: pane.noPane,
     ...(props.annotateTarget ? { annotateTarget: props.annotateTarget } : {}),
     // THE FOREIGN POSTURE's pages: every note stamped with the page it was
-    // made on, pins and badges only for the page on screen (SPEC §56 WS-51).
+    // made on, pins and badges only for the page on screen (SPEC §56 WS-53).
     ...(props.annotatePage ? { page: foreignPage } : {}),
     // The ONE thing that genuinely has to live in the parent: the cross-origin
     // overlay stands over the frame's rect, and that rect is in the host's
@@ -2589,7 +2589,7 @@ function ChatBody(props: ChatBodyProps) {
   });
 
   // A CHIP OF ANOTHER PAGE'S DOOR and the per-page unsent counts (SPEC §56
-  // WS-51), both host callbacks read through refs so a host that re-renders
+  // WS-53), both host callbacks read through refs so a host that re-renders
   // with fresh closures never re-fires the count.
   const hasShowPage = !!props.onShowPage;
   const showPageRef = useRef(props.onShowPage);
@@ -3651,7 +3651,7 @@ function ChatBody(props: ChatBodyProps) {
     const { notes, overview, page, others } = await a.overviewForSend();
     if (!notes.length) return { block: null, notes: [], pictures: [] };
     const pictures: Attachment[] = [];
-    // A PICTURE OF A PAGE BESIDE THE CHAT SAYS WHICH PAGE (SPEC §56 WS-51/52):
+    // A PICTURE OF A PAGE BESIDE THE CHAT SAYS WHICH PAGE (SPEC §56 WS-53/52):
     // one message may carry an overview per page, and `name` is what ties the
     // overview and each of its crops to the page they show.
     const upload = async (
@@ -5104,7 +5104,7 @@ function ChatBody(props: ChatBodyProps) {
    */
   const schedReset = useRef<() => void>(() => {});
   /**
-   * THE PAGE NOTES GO WITH THE CHAT THEY WERE MADE IN (SPEC §56 WS-51, D1561;
+   * THE PAGE NOTES GO WITH THE CHAT THEY WERE MADE IN (SPEC §56 WS-53, D1568;
    * review, PR #2616). Every hop below keeps this mount, its params store and
    * its annotation store, and the notes live in that store's `annotations`
    * param — so a Leave on ← Chats or a recent row left chat A's notes as the
@@ -6302,7 +6302,7 @@ function ChatBody(props: ChatBodyProps) {
    * the DELETE the composer already fires on send.
    */
 
-  // THE PAGE TOOLS (SPEC §56 WS-51; owner, 2026-12-02): the foreign posture's
+  // THE PAGE TOOLS (SPEC §56 WS-53; owner, 2026-12-02): the foreign posture's
   // Screenshot / Comment / Annotate, drawn in the chat head's first row right
   // before the ⋮ (`ui/PageTools`, TaskHead `tools`; Akshil, 2026-12-02: "move
   // the screenshot / comment / annotate button to the top right of the chat"),
@@ -6437,7 +6437,7 @@ function ChatBody(props: ChatBodyProps) {
   ) : null;
 
   // LEAVING THIS CHAT ASKS, while it holds a round or unsent notes (SPEC §56
-  // WS-16, WS-51; owner's timelines, 2026-12-02). The host's doors that swap or
+  // WS-16, WS-53; owner's timelines, 2026-12-02). The host's doors that swap or
   // close the panel's chat — a ring on the rail, the rail's +, the panel's
   // hide, a drag shut, a link that opens another chat there — all ask the
   // router's leave guard (`WorkspaceHost.openRightView` → `confirmLeave`), and

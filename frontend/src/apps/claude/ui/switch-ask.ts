@@ -1,4 +1,4 @@
-// WHEN THE SWITCH QUESTION IS ASKED (SPEC §56 WS-51; owner, 2026-12-02) — the
+// WHEN THE SWITCH QUESTION IS ASKED (SPEC §56 WS-53; owner, 2026-12-02) — the
 // rule, apart from the modal that asks it (`SwitchRoundModal`) and the chat
 // that holds it (`ClaudeChat`), so it is tested without a DOM.
 //

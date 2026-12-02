@@ -1,4 +1,4 @@
-// SWITCHING TABS IN THE MIDDLE OF A ROUND (SPEC §56 WS-51; owner, 2026-12-02:
+// SWITCHING TABS IN THE MIDDLE OF A ROUND (SPEC §56 WS-53; owner, 2026-12-02:
 // "commenting is in progress and you are switching tabs — do you wish to
 // comment on multiple tabs? If no, we stop and are done with comments: we give
 // it DONE. If yes, we continue. On Settings or the file explorer — Fused

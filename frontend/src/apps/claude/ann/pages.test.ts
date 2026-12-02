@@ -1,4 +1,4 @@
-// NOTES REMEMBER THEIR PAGE (SPEC §56 WS-51): the stamp at creation, the
+// NOTES REMEMBER THEIR PAGE (SPEC §56 WS-53): the stamp at creation, the
 // per-page pin filter, the chip's caption and the send's split — each asked
 // with pages on (the workspace panel's chat) and off (every other host, which
 // must not change at all).

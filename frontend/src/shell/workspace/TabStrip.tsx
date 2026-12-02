@@ -82,7 +82,7 @@ export interface StripTab {
   active: boolean;
   home: boolean;
   /** Unsent annotation notes the panel chat holds for this tab's page (SPEC
-   *  §56 WS-51): drawn as a small count after the tab's name. */
+   *  §56 WS-53): drawn as a small count after the tab's name. */
   notes?: number;
 }
 

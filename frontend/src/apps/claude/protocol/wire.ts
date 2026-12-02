@@ -120,7 +120,7 @@ export interface PaneShotWire {
 }
 
 /** What each `kind` means when the pictures are of PAGES beside the chat and
- *  not of the chat's own pane (SPEC §56 WS-51/52): there may be an overview per
+ *  not of the chat's own pane (SPEC §56 WS-53/52): there may be an overview per
  *  page, a page that was not on screen is shown as it was when its notes were
  *  made, and `name` is what says which page a picture is of. */
 const PANE_SHOT_PAGED_KINDS =
@@ -254,7 +254,7 @@ export interface AnnotationWire {
   content?: string;
   sent?: 0 | 1;
   /** The page the note was made on (`ann/types` `Annotation.page`, SPEC §56
-   *  WS-51): its key, its tab label and its path. Absent on every note but the
+   *  WS-53): its key, its tab label and its path. Absent on every note but the
    *  workspace panel's. */
   page?: string;
   pageLabel?: string;
@@ -268,7 +268,7 @@ export interface AnnotationWire {
 }
 
 /** The italic line under a stanza's head that names the canvas node held
- *  selected when the note was made (SPEC §56 WS-51). A machine line, like
+ *  selected when the note was made (SPEC §56 WS-53). A machine line, like
  *  the "no badge" one: every reader of the block skips it as the user's words
  *  (`annStanzaIn`, and both Python readers' `_ANN_SELECTED`). */
 export const ANN_SELECTED_NODE_PREFIX = "_selected node when this was made: ";
@@ -383,7 +383,7 @@ function pageRuns(rows: readonly AnnotationWire[]): { name: string; notes: Annot
 }
 
 /**
- * THE BLOCK FOR NOTES THAT CARRY THEIR PAGE (SPEC §56 WS-51) — the workspace
+ * THE BLOCK FOR NOTES THAT CARRY THEIR PAGE (SPEC §56 WS-53) — the workspace
  * panel's chat, whose notes are on whatever pages the reader's tabs showed,
  * not on "the left preview of this file" (the chat's own file may be another
  * one entirely).
@@ -434,7 +434,7 @@ function formatPagedAnnotations(rows: AnnotationWire[], count: number, spoken: b
 /** T:10349 `formatAnnotations`. `targetNoun` is "file" or "project" (T:5388) —
  *  only the two shapes that HAVE a pane can get here.
  *
- *  Notes that carry their page (SPEC §56 WS-51) get `formatPagedAnnotations`;
+ *  Notes that carry their page (SPEC §56 WS-53) get `formatPagedAnnotations`;
  *  when none does, the output is byte for byte what it always was. */
 export function formatAnnotations(arr: AnnotationWire[], targetNoun: string): string {
   const rows = arr.slice().sort((a, b) => {
@@ -518,7 +518,7 @@ export function annStanzaIn(para: string): AnnotationWire | null {
       c.offscreen = off[1];
       continue;
     }
-    // The canvas node held selected (SPEC §56 WS-51): a machine line too.
+    // The canvas node held selected (SPEC §56 WS-53): a machine line too.
     const node = ANN_STANZA_NODE.exec(line);
     if (node) {
       c.pageNode = node[1];

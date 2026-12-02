@@ -3772,7 +3772,7 @@ export default function CanvasWorkspace({
                  workbench frame earlier in the DOM would win the query, a
                  cross-origin frame the file chat can neither read nor pin into.
 
-                 IN A WORKSPACE TAB it IS marked (SPEC §56 WS-51): the tab draws
+                 IN A WORKSPACE TAB it IS marked (SPEC §56 WS-53): the tab draws
                  no right pane (`paneShown` is false in a workspace frame), so
                  there is no second query in this document for the mark to
                  win, and the window's panel chat reads it down through the

@@ -205,7 +205,7 @@ function Probe(props: {
   /** `ok: false` is a composer that REFUSED the send — the round must then stay
    *  armed rather than disarming over notes nobody was handed. */
   autoSubmits: { n: number; ok?: boolean };
-  /** A chat with pages (SPEC §56 WS-51): the page on screen. */
+  /** A chat with pages (SPEC §56 WS-53): the page on screen. */
   page?: () => AnnPage | null;
   /** The host's marked frame, when it moves (a tab switch); else `frame`. */
   target?: () => HTMLIFrameElement | null;
@@ -246,7 +246,7 @@ function mount(
   raf?: (cb: () => void) => void,
 ) {
   const f = framed();
-  // The tab page's own document, which owns the target frame (SPEC §56 WS-51).
+  // The tab page's own document, which owns the target frame (SPEC §56 WS-53).
   if (owner) {
     (f.frame as unknown as { ownerDocument: unknown }).ownerDocument = {
       addEventListener: (t: string, fn: (e: unknown) => void, cap?: unknown) => {
@@ -907,7 +907,7 @@ test("a wordless mark waits for the walkthrough's words, whoever presses send", 
   expect(out.notes.map((n) => n.content)).toContain("and this bit here");
 });
 
-// ── pages (SPEC §56 WS-51) ──────────────────────────────────────────────────
+// ── pages (SPEC §56 WS-53) ──────────────────────────────────────────────────
 
 test("a chat with pages stamps each note and badges only the page on screen", async () => {
   const A: AnnPage = { key: "/a", label: "a.html", path: "/w/a.html", kind: "file" };
@@ -941,7 +941,7 @@ test("a chat with pages stamps each note and badges only the page on screen", as
   const by = Object.fromEntries(out.notes.map((n) => [n.content, n]));
   expect(by["on a"].offscreen).toBe(ANN_OFFSCREEN_OTHER_PAGE);
   // No picture was kept of A (nothing has been captured here), so it goes as
-  // words, and the result names the page the overview is of (WS-52).
+  // words, and the result names the page the overview is of (WS-54).
   expect(out.others ?? []).toEqual([]);
   expect(out.page?.key).toBe("/b");
   expect(by["on b"].offscreen).not.toBe(ANN_OFFSCREEN_OTHER_PAGE);
@@ -988,7 +988,7 @@ test("`seePage` reads the page on screen at once: no paint, no poll", () => {
   act(() => w.r.unmount());
 });
 
-// ── Escape and ⌘↩ in the tab page's own document (SPEC §56 WS-51) ───────────
+// ── Escape and ⌘↩ in the tab page's own document (SPEC §56 WS-53) ───────────
 
 test("foreign posture: Escape and ⌘↩ are heard on the target frame's OWNER document too", () => {
   const owner = registry();
@@ -1270,7 +1270,7 @@ test("`pagehide` is the same teardown, and it is unbound with the mount", () => 
   expect(w.rec.ends).toBe(0);
 });
 
-// ── the foreign posture: a page with nothing to mark PAUSES (SPEC §56 WS-51) ─
+// ── the foreign posture: a page with nothing to mark PAUSES (SPEC §56 WS-53) ─
 
 const PAGE_A: AnnPage = { key: "/a", label: "a.html", path: "/w/a.html", kind: "file", mode: "Code" };
 const HOME: AnnPage = { key: "/home", label: "Home", path: null, kind: "page" };

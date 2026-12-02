@@ -35,11 +35,11 @@ export interface AnnChipItem {
    *  apart in the pending row without opening either. */
   point: boolean;
   /** The page the note is on, while that page is NOT the one on screen (SPEC
-   *  §56 WS-51) — its pin is not drawn here, so the chip says where it is. */
+   *  §56 WS-53) — its pin is not drawn here, so the chip says where it is. */
   pageLabel?: string;
 }
 
-/** What a chip of another page asks the host to show (SPEC §56 WS-51). */
+/** What a chip of another page asks the host to show (SPEC §56 WS-53). */
 export interface AnnShowPage {
   key: string;
   /** The note's own `pageUrl`, for the host to open when no tab shows the
@@ -78,7 +78,7 @@ export interface AnnChipsProps {
    *  lingers with the editor pointing at a deleted id. */
   onRemove(note: Annotation): void;
   /**
-   * A CHIP OF ANOTHER PAGE IS A DOOR TO THAT PAGE (SPEC §56 WS-51): its anchors
+   * A CHIP OF ANOTHER PAGE IS A DOOR TO THAT PAGE (SPEC §56 WS-53): its anchors
    * name a document that is not on screen, so there is nothing to edit in
    * place — pressing it asks the host to show the page. Once the page is the
    * one on screen the chip has no `pageLabel` and edits as before. Omitted:

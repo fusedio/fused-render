@@ -23,7 +23,7 @@ export interface WsPublishedPlace {
   fileModes: {
     path: string;
     /** The mode on screen (its key, `_mode`'s spelling): the panel's chat
-     *  names it on a note made here (SPEC §56 WS-51). */
+     *  names it on a note made here (SPEC §56 WS-53). */
     mode?: string;
     rev: string;
     doors: { mode: string; title: string; icon: string | null }[];

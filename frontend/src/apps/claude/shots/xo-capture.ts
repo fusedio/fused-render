@@ -391,7 +391,7 @@ async function captureFromShare(frame: HTMLIFrameElement, host: Window): Promise
     // (T:9752).
     //
     // THE BROWSER TAB'S viewport is the TOP window's, which is not always the
-    // window that owns the frame: in a workspace tab (SPEC §56 WS-51) the
+    // window that owns the frame: in a workspace tab (SPEC §56 WS-53) the
     // canvas's workbench frame sits in a tab document framed by the host, so
     // its rect is measured from the tab's corner. Walked up to the top through
     // the frame offsets, as the native road does (`screenRect`); where the

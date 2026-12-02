@@ -209,7 +209,7 @@ export interface AnnLayerBindings {
  *  with the content for free. */
 /** The layer host's record of which instance claimed it last — set only when
  *  the caller passes an `owner` (several instances that can share one frame:
- *  the workspace panel's kept chats, SPEC §56 WS-51). Without one nobody
+ *  the workspace panel's kept chats, SPEC §56 WS-53). Without one nobody
  *  claims, and every removal is the old unconditional one. */
 interface LayerHost {
   __fusedAnnLayerOwner?: object;

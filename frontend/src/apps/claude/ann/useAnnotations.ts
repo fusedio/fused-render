@@ -86,7 +86,7 @@ export interface UseAnnotationsOptions {
   parentDocument?: () => Document | null;
   /**
    * THE PAGE THE TARGET SHOWS, for a chat that marks pages it does not own
-   * (the workspace panel's chat, SPEC §56 WS-51). Its PRESENCE turns pages on:
+   * (the workspace panel's chat, SPEC §56 WS-53). Its PRESENCE turns pages on:
    * every new note is stamped with the page it was made on, and pins, the
    * chip's editor placement and the send's badges only ever consider notes of
    * the page on screen (`ann/pages`). Omitted — every other host — nothing
@@ -95,7 +95,7 @@ export interface UseAnnotationsOptions {
   page?: () => AnnPage | null;
   /**
    * With `page`: the chat the notes go to, for the mode bar's dim "→ <title>"
-   * after its sentence (SPEC §56 WS-51) — the chat's task title, "New chat"
+   * after its sentence (SPEC §56 WS-53) — the chat's task title, "New chat"
    * before it has a session, null when it has none to name. Read live on every
    * paint; absent, the bar has no such node at all.
    */
@@ -247,7 +247,7 @@ export interface AnnotationsApi {
     /** The page `overview` is a picture of, where this chat has pages. */
     page?: AnnPage | null;
     /** One kept picture per OTHER page whose notes ride this message (SPEC §56
-     *  WS-52), lettered now from the bitmap taken while its notes were made. */
+     *  WS-54), lettered now from the bitmap taken while its notes were made. */
     others?: PageOverview[];
   }>;
   markSent(notes: readonly Annotation[]): void;
@@ -281,7 +281,7 @@ export interface PageOverview {
 }
 
 /**
- * THE OTHER PAGES' PICTURES (SPEC §56 WS-52): each page in `elsewhere` (its
+ * THE OTHER PAGES' PICTURES (SPEC §56 WS-54): each page in `elsewhere` (its
  * notes, already lettered) is lettered onto the picture kept of it, newest
  * notes first, while the message has a seat left. The page on screen's own
  * picture (`live`) takes the first seat only when it came back WITH an image
@@ -461,7 +461,7 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
   /** A SEND is building its pictures: a kept page picture waits its turn
    *  rather than photograph the pane the send is photographing. */
   const sendHold = useRef(0);
-  /** The pictures kept per page (WS-52), only for a chat that has pages. */
+  /** The pictures kept per page (WS-54), only for a chat that has pages. */
   const pageShots = useRef<PageShots | null>(null);
   /**
    * THE MARGIN OUTLIVES THE DISARM FOR AS LONG AS A CAPTURE IS IN FLIGHT
@@ -501,7 +501,7 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
   }, []);
 
   // ESCAPE AND ⌘↩ IN THE TAB PAGE'S OWN DOCUMENT (foreign posture, SPEC §56
-  // WS-51). A keydown does not cross a frame boundary: the chat's document hears
+  // WS-53). A keydown does not cross a frame boundary: the chat's document hears
   // its own, `wire-target` hears the marked frame's — and a cross-origin target
   // (canvas), or focus in the tab page's own chrome outside that frame, is heard
   // by nobody. So the SAME two claimants are bound once more on the document
@@ -637,7 +637,7 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
     }
     const doc = target.doc();
     // ONE reading of the page per paint, so every pin of this frame is judged
-    // against the same page (SPEC §56 WS-51).
+    // against the same page (SPEC §56 WS-53).
     const pg = pageState();
     if (pg.paged) setPageKey(pg.current);
     paintPins({
@@ -786,7 +786,7 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
       xo: () => targetRef.current?.xo() ?? false,
       onXOArm: () => liveOpts.current.onXOArm?.(),
       now,
-      // A chat with pages (the foreign posture, SPEC §56 WS-51) passes through
+      // A chat with pages (the foreign posture, SPEC §56 WS-53) passes through
       // pages with nothing to mark: the round pauses there, it does not end.
       ...(opts.page ? { pausesWithoutTarget: true } : {}),
     });
@@ -1072,7 +1072,7 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
 
   const hasPages = !!opts.page;
   useEffect(() => {
-    // A PICTURE KEPT PER PAGE (SPEC §56 WS-52): a tab that is not shown cannot
+    // A PICTURE KEPT PER PAGE (SPEC §56 WS-54): a tab that is not shown cannot
     // be photographed, so each page's picture is taken while its notes are
     // made. Built in an effect, so a mount React runs twice disposes its own.
     if (!hasPages) return;
@@ -1279,7 +1279,7 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
       const t = targetRef.current;
       // A NOTE OF ANOTHER PAGE resolves against nothing here: its anchors name
       // a document that is not on screen. Its editor opens where a chip with
-      // no spot opens one, so its words stay editable (SPEC §56 WS-51).
+      // no spot opens one, so its words stay editable (SPEC §56 WS-53).
       const pg = pageState();
       const here = noteOnPage(note, pg.current, pg.paged);
       const doc = here ? (t?.doc() ?? null) : null;
@@ -1403,7 +1403,7 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
       // previous page under this one's name. The note card's take syncs for
       // the same reason.
       if (pageOpt.current) targetRef.current?.sync();
-      // PER PAGE (SPEC §56 WS-51): only the page on screen can be photographed,
+      // PER PAGE (SPEC §56 WS-53): only the page on screen can be photographed,
       // so only its notes are badged; every other page's notes go with the
       // sentence that says why no picture shows them. One split, so a later
       // stage can hand `elsewhere` a picture stored per page instead.
@@ -1426,7 +1426,7 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
         return notes;
       };
       // A PAGE THAT IS NOT ON SCREEN is shown by the picture kept of it while
-      // its notes were made (WS-52), lettered now; a page with none kept says
+      // its notes were made (WS-54), lettered now; a page with none kept says
       // why no picture shows it. The page on screen is counted first, then the
       // pages whose notes are newest, up to `ANN_PAGE_PICTURES_MAX`.
       sendHold.current += 1;

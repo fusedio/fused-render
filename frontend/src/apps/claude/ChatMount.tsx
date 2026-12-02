@@ -334,7 +334,7 @@ export interface ChatMountProps {
   focusRef?: MutableRefObject<HTMLTextAreaElement | null>;
   /** PR3's annotate target — the sibling workbench iframe (canvas). */
   annotateTarget?: () => HTMLIFrameElement | null;
-  /** THE FOREIGN-TARGET POSTURE (ClaudeChat `annotatePage`, SPEC §56 WS-51):
+  /** THE FOREIGN-TARGET POSTURE (ClaudeChat `annotatePage`, SPEC §56 WS-53):
    *  the workspace panel's chat, marking whatever page the active tab shows.
    *  Its presence is the switch. */
   annotatePage?: () => AnnPage | null;

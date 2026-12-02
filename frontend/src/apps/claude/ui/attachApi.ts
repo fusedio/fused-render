@@ -123,7 +123,7 @@ export interface Viewable {
   size?: number;
   name?: string;
   /** The page a camera picture is of, where pictures are of pages beside the
-   *  chat (SPEC §56 WS-51): the chip is named for it. */
+   *  chat (SPEC §56 WS-53): the chip is named for it. */
   pageLabel?: string;
   viewNote?: string;
   why?: string;

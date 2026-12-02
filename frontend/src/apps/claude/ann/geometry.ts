@@ -368,7 +368,7 @@ export function barFolds(
 }
 
 /**
- * THE DESTINATION'S FOLD (`t0`, SPEC §56 WS-51) — the dim "→ <chat>" the bar
+ * THE DESTINATION'S FOLD (`t0`, SPEC §56 WS-53) — the dim "→ <chat>" the bar
  * carries in the foreign posture yields BEFORE anything else: it goes the
  * moment it, the sentence at its natural width and the controls cannot all sit
  * in the row. The controls' room is `barNeed(wide)` as always, so the

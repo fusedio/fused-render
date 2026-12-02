@@ -1,4 +1,4 @@
-// THE PAGE TOOLS IN THE CHAT HEAD (SPEC §56 WS-51; Akshil, 2026-12-02: "move
+// THE PAGE TOOLS IN THE CHAT HEAD (SPEC §56 WS-53; Akshil, 2026-12-02: "move
 // the screenshot / comment / annotate button to the top right of the chat, in
 // the 1st row of the header … next to the more button in the top right
 // corner").
@@ -6,7 +6,7 @@
 // The workspace panel's chat marks whatever page the ACTIVE TAB shows, and its
 // Screenshot / Comment / Annotate sit in its own head's first row, right
 // before the ⋮ (shell/TaskHead `tools`) — on the home view and in a chat alike
-// — rather than at the tab strip's right end (D1559, superseded) or in a row
+// — rather than at the tab strip's right end (D1566, superseded) or in a row
 // inside the composer. The state is all the chat's (`ClaudeChat`: the
 // annotation hook, the camera, the recorder, the schedule block).
 //
@@ -56,7 +56,7 @@ export type PageToolsShow = "tools" | "paused" | null;
  *  stayed so (a file view with nothing to mark). */
 export type PageToolsWait = "loading" | "unmarkable" | null;
 
-/** WHAT THE SLOT SHOWS for the page on screen (SPEC §56 WS-51) — pure. A page
+/** WHAT THE SLOT SHOWS for the page on screen (SPEC §56 WS-53) — pure. A page
  *  that can be marked always draws the tools, marked frame or not (`wait` says
  *  which); a system page draws the paused warning while a round is on, else
  *  nothing; no page, nothing. */

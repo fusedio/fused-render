@@ -112,7 +112,7 @@ export interface Annotation extends AnnAnchor {
    *  the overview existed may still carry them; `annApplyOverview` deletes them
    *  permanently (T:10256). Kept in the type so that deletion is typed. */
   shotNote?: string;
-  /** THE PAGE THIS NOTE WAS MADE ON (SPEC §56 WS-51), stamped at creation from
+  /** THE PAGE THIS NOTE WAS MADE ON (SPEC §56 WS-53), stamped at creation from
    *  the host's `annotatePage()` — `AnnPage.key`. Only a chat whose target is a
    *  page it does not own (the workspace panel's) has one; ABSENT means the
    *  note belongs to whatever target there is, which is every note written
@@ -140,7 +140,7 @@ export interface Annotation extends AnnAnchor {
 
 /**
  * A PAGE THE CHAT DOES NOT OWN, as the host describes it (the workspace's
- * panel chat marking whatever the active tab shows — SPEC §56 WS-51). Plain
+ * panel chat marking whatever the active tab shows — SPEC §56 WS-53). Plain
  * data, read live off the host on every ask.
  */
 export interface AnnPage {
@@ -301,14 +301,14 @@ export const ANN_OFFSCREEN_SCROLLED =
   "the spot was scrolled out of the visible pane when this " + "message was sent";
 
 /** A note made on ANOTHER page than the one on screen at send time (SPEC §56
- *  WS-51): its page was not photographed, so no picture shows it. Printed
+ *  WS-53): its page was not photographed, so no picture shows it. Printed
  *  verbatim by the wire, after "no badge on the overview: ". */
 export const ANN_OFFSCREEN_OTHER_PAGE =
   "its page was not the one on screen when this message was sent, so no " +
   "picture shows it";
 
 /** A note made on a page AFTER that page's kept picture was taken (the tab was
- *  switched before the retake), so the picture has no spot for it (WS-52). */
+ *  switched before the retake), so the picture has no spot for it (WS-54). */
 export const ANN_OFFSCREEN_AFTER_PICTURE =
   "it was made after its page's picture was taken, so that picture has no " +
   "badge for it";

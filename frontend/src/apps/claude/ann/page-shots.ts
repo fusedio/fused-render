@@ -1,5 +1,5 @@
 // A PICTURE KEPT PER PAGE, for the notes of a page that is not on screen when
-// the message goes (SPEC §56 WS-52).
+// the message goes (SPEC §56 WS-54).
 //
 // A chat beside the tabs marks whichever page the shown tab holds, and one
 // message may carry notes made on several. Only the shown page can be

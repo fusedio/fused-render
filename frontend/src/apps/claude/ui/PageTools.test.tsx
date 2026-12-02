@@ -1,4 +1,4 @@
-// The page tools in the chat head's first row, before the ⋮ (SPEC §56 WS-51;
+// The page tools in the chat head's first row, before the ⋮ (SPEC §56 WS-53;
 // Akshil, 2026-12-02): what each tool says and whether it can be pressed, in
 // every state the chat hands them.
 // react-test-renderer, the RecControls.test pattern; the faces are read off the

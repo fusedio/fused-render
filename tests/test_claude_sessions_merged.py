@@ -284,7 +284,7 @@ def test_a_multi_line_note_is_flattened_into_one_title(agent):
     assert tasks_store.ann_notes(block) == "first thought second thought"
 
 
-# The block as the workspace panel's chat writes it (SPEC §56 WS-51,
+# The block as the workspace panel's chat writes it (SPEC §56 WS-53,
 # `protocol/wire.ts formatPagedAnnotations`): notes on two pages, each run
 # headed by its page.
 PAGED_ANNOTATIONS = (
@@ -306,7 +306,7 @@ def test_page_headings_are_not_notes(agent):
     assert agent._ann_notes(PAGED_ANNOTATIONS) == "bigger · here too"
 
 
-# A canvas note (SPEC §56 WS-51): the canvas named with its local folder, and
+# A canvas note (SPEC §56 WS-53): the canvas named with its local folder, and
 # the node held selected when the note was made on an italic machine line under
 # the head — which neither reader may fold into the user's words.
 CANVAS_ANNOTATIONS = (
@@ -434,7 +434,7 @@ def test_the_templates_stripper_and_the_servers_agree_exactly(agent, text):
     "<annotations>\npreamble\n\n**A** — `<h1>`\n_gone_\n</annotations>",
     "<annotations>\npreamble\n\n**A** — `<h1>`\n_(no words for this spot)_\n"
     "</annotations>",
-    # Notes that carry their page (SPEC §56 WS-51): the page is named in a
+    # Notes that carry their page (SPEC §56 WS-53): the page is named in a
     # heading PARAGRAPH between stanza runs, which neither reader may take for
     # a note.
     PAGED_ANNOTATIONS,

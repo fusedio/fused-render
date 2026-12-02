@@ -1,4 +1,4 @@
-// WHICH PAGE A NOTE IS ON (SPEC §56 WS-51).
+// WHICH PAGE A NOTE IS ON (SPEC §56 WS-53).
 //
 // In every layout but one a chat's notes all point into ONE document — its own
 // pane, or the host's content frame beside it — so "the target" and "the page

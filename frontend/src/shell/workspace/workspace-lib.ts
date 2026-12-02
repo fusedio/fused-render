@@ -703,7 +703,7 @@ export function tabLabel(url: string, docTitle: string | null | undefined, brand
   }
 }
 
-// ---- the page the panel's chat marks (SPEC §56 WS-51) ----------------------
+// ---- the page the panel's chat marks (SPEC §56 WS-53) ----------------------
 
 /** The two params that change WHICH DOCUMENT an explorer page shows: its mode
  *  (a file's preview and its Git view are two documents) and the git snapshot
@@ -802,7 +802,7 @@ export function annotatePageOf(
 }
 
 /**
- * THE OPEN TAB WHOSE PAGE IS `key`, or null (SPEC §56 WS-51): what a chip of
+ * THE OPEN TAB WHOSE PAGE IS `key`, or null (SPEC §56 WS-53): what a chip of
  * another page's note switches to. `tabs` carry each tab's CURRENT address;
  * the first in strip order wins, the active one first when two show the same
  * page (so the chip never "switches" away from where it already is).
@@ -840,7 +840,7 @@ export function findTabByPlace(
 }
 
 /** THE UNSENT NOTES EACH PANEL CHAT MOUNT REPORTED, by its mount id (SPEC §56
- *  WS-51, D1561). Kept per mount, the hidden ones included, so a chat shown
+ *  WS-53, D1568). Kept per mount, the hidden ones included, so a chat shown
  *  again is counted at once with what it last said — its report deduplicates
  *  on its own counts, and a report dropped while it was hidden never came
  *  again. Only the SHOWN mount's feed the tabs (`shownSeatNotes`). */
@@ -873,7 +873,7 @@ export function shownSeatNotes(all: SeatNotes, shown: string | null): Readonly<R
   return (shown && all[shown]) || NO_NOTES;
 }
 
-/** Tab id → how many unsent notes its page holds (SPEC §56 WS-51): each tab's
+/** Tab id → how many unsent notes its page holds (SPEC §56 WS-53): each tab's
  *  CURRENT address is keyed with `annotatePageKey` and looked up in the chat's
  *  per-page counts. Two tabs on one page both show the count. Only positive
  *  counts appear. */
@@ -910,7 +910,7 @@ interface TabFrameLike {
 
 /** The tab's frame while it is the one ON SCREEN — connected and not the
  *  `display: none` every hidden tab is kept as — else null. A hidden tab's page
- *  is never what the panel's chat marks or photographs (WS-51). */
+ *  is never what the panel's chat marks or photographs (WS-53). */
 export function shownTabFrame<F extends TabFrameLike>(frame: F | null | undefined): F | null {
   if (!frame || !frame.isConnected || frame.style.display === "none") return null;
   return frame;

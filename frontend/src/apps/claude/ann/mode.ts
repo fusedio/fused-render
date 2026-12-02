@@ -89,7 +89,7 @@ export interface AnnModeDeps {
   onXOArm?(): void;
   now?(): number;
   /**
-   * THE FOREIGN POSTURE (SPEC §56 WS-51): a missing target PAUSES the round
+   * THE FOREIGN POSTURE (SPEC §56 WS-53): a missing target PAUSES the round
    * rather than ending it. The workspace panel's chat marks whatever page the
    * active tab shows, and a tab with nothing to mark (Home, Settings, a folder
    * listing) is a page the reader passes through, not the end of their round.

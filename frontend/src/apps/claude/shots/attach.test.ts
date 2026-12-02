@@ -265,7 +265,7 @@ describe("toWire", () => {
   });
 });
 
-describe("toWire for pictures of pages (WS-52)", () => {
+describe("toWire for pictures of pages (WS-54)", () => {
   test("an overview or pane WITH page carries its name; without page it does not", () => {
     const paged = toWire([
       { id: "1", kind: "overview", view: "/o.webp", page: "k", name: "overview of the page “A”" },

@@ -1996,7 +1996,7 @@ test("a REFUSED admission leaves the round exactly where the reader left it", as
 // ---- a send still out when its chat is left IN PLACE (foreign posture) -------
 //
 // The panel's chat marks the active tab's page and keeps each chat's notes as
-// its own (`ann/chat-notes`, D1561). A send's answer can land after the reader
+// its own (`ann/chat-notes`, D1568). A send's answer can land after the reader
 // has moved this mount to another chat: whatever it settles goes to the chat
 // that made the notes, never into the one now shown (review round 3, PR #2616).
 

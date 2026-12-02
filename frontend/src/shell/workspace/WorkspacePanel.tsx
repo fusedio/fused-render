@@ -65,16 +65,16 @@ export interface WorkspacePanelProps {
   /** A link or door pressed in a view (classify, then left or right). */
   onNavigate: (url: string) => void;
   /** The active tab's page, for the chat's Screenshot / Comment / Annotate
-   *  (SPEC §56 WS-51): its marked content frame and a description of it.
+   *  (SPEC §56 WS-53): its marked content frame and a description of it.
    *  Stable getters reading the host's live tabs. */
   annotateTarget: () => HTMLIFrameElement | null;
   annotatePage: () => AnnPage | null;
   /** A string that changes whenever the active tab or its page does, so the
-   *  chat can ask about a tab switch in the middle of a round at once (WS-51;
+   *  chat can ask about a tab switch in the middle of a round at once (WS-53;
    *  its own polls are the net). */
   pageSignal: string;
   /** A chip of another page's note was pressed: show that page (SPEC §56
-   *  WS-51). */
+   *  WS-53). */
   onShowPage: (page: { key: string; url: string | null }) => void;
   /** A chat mount's unsent notes per page key, when they change, shown or
    *  hidden; `{}` on unmount (workspace-lib `reportSeatNotes`). */

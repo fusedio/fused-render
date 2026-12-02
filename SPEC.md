@@ -13548,8 +13548,8 @@ nothing here exists and nothing changes.
   (a tab switch, a navigation, a canvas node select); the + fixes its folder
   at the click. Opening what the panel already shows does nothing. Leaving a
   chat view (another view, or closing) asks the chat's leave guard first
-  (registered while it holds unsent page notes or a round, WS-51); the notes
-  stay with the chat that made them (D1561).
+  (registered while it holds unsent page notes or a round, WS-53); the notes
+  stay with the chat that made them (D1568).
 - **WS-17 Width and collapse.** The panel sits between the tabs and the rail
   at the viewer's width (`ui_layout.workspace.rightWidth`, written once a
   drag completes), floor 380px; the tabs keep 320px and the rail its own.
@@ -13801,7 +13801,7 @@ nothing here exists and nothing changes.
   own canvas tab: its view ask (`focus=`, the node) rides along and the
   chat's `session_id` is dropped (a canvas URL with one is a panel chat
   door), so the canvas tab fits, or selects and zooms to the node.
-  *One git menu in every task head* (D1562; universal — every surface that
+  *One git menu in every task head* (D1569; universal — every surface that
   draws the shared task head, tabs on or off: the side panel's and the
   panes' chat head, the Tasks page's panel, the Cards popup, the New task
   card's chat, windows A and B). One icon-only git button (the head's icon
@@ -13835,7 +13835,7 @@ nothing here exists and nothing changes.
   hint chip, the PR tag with its "+N" and the place's own git door are gone
   from every task head (the 2026-11-19 "PR first, then worktree" tag
   priority with them).
-  *The star sits on the time* (D1562; universal). In every two-line task
+  *The star sits on the time* (D1569; universal). In every two-line task
   head (the side panel's chat, the Tasks page's panel, windows A and B) the
   favourite star is not on row 1: row 2's time is a slot holding the time
   at rest and the star (filled when starred) while the head itself is
@@ -14151,8 +14151,8 @@ nothing here exists and nothing changes.
   host, when the Bots tab is shown, else a host whose strip holds a Bots
   tab: the host takes it from boot on (before its layout has mounted) and
   opens the Bots tab on that bot, never rewriting its own address.
-- **WS-51 The panel's chat marks the page on the left** (D1556, D1559,
-  D1562).
+- **WS-53 The panel's chat marks the page on the left** (D1563, D1566,
+  D1569).
   Tabs mode only; off the flag, and on every other surface (a page's own
   Claude pane, rail cards, pinned windows, popovers, the Tasks peek, bots),
   nothing here applies — rail cards and pinned windows keep no page tools.
@@ -14161,8 +14161,8 @@ nothing here exists and nothing changes.
   tab shows, whatever the chat's own file is: any chat may mark any page.
   *The page tools.* They sit in the panel chat's own head, in its first row
   at the right, immediately before the ⋮ — in a task's chat and on the
-  Claude home alike — never in the composer and not in the tab strip (D1562;
-  D1559's strip seat is gone), drawn only while the active tab's page has
+  Claude home alike — never in the composer and not in the tab strip (D1569;
+  D1566's strip seat is gone), drawn only while the active tab's page has
   something to mark (a file in any of its views, an app page, a canvas).
   They wear the head's own seat look (row 1's height, radius and hover). The
   camera is a button of its own; Comment
@@ -14244,7 +14244,7 @@ nothing here exists and nothing changes.
   nothing to send) and, the default, "Stay"; Escape and the scrim stay. Leave
   goes, the notes staying in that chat's state (Back brings them back) and a
   live walkthrough stopped and kept, never transcribed or sent. The notes are
-  the chat's, never the panel's (D1561): a Leave by the chat's own doors, which
+  the chat's, never the panel's (D1568): a Leave by the chat's own doors, which
   swap the conversation inside the same panel chat, takes them out of it too —
   the next chat starts with no notes and no round, and the left chat, opened
   again there, has them back. Done finishes
@@ -14262,7 +14262,7 @@ nothing here exists and nothing changes.
   screen.
   *Sending.* The notes of the page on screen get the badged overview and
   crops as before. Notes of other pages go too; how they are shown is
-  WS-52. The `<annotations>` block names the page — by its path, else its
+  WS-54. The `<annotations>` block names the page — by its path, else its
   label, with a file's view beside its path (the page “index.html”
   (`/w/index.html`, Code view)) and a canvas as one with its local folder
   (the canvas “sales” (local folder `…/canvas/<env>/<user>/sales`)) — in its
@@ -14292,9 +14292,9 @@ nothing here exists and nothing changes.
   the trash or Done. *Unsent notes on tabs.* A tab whose page has unsent
   notes wears a small count after its name, and its name says "N unsent notes".
   Only the chat the panel shows counts: a chat kept hidden behind it counts on
-  no tab, and counts again the moment it is shown (D1561).
+  no tab, and counts again the moment it is shown (D1568).
 
-- **WS-52 A picture kept per page** (D1558). Tabs mode only, in the panel's
+- **WS-54 A picture kept per page** (D1565). Tabs mode only, in the panel's
   chat. *Notes on several pages.* One message may carry notes made on
   several pages. The page on screen is photographed when the message goes,
   as before. Any other page is shown by a picture taken while its notes were

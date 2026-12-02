@@ -1,4 +1,4 @@
-// The switch question (SPEC §56 WS-51): WHEN it is asked, and what it says.
+// The switch question (SPEC §56 WS-53): WHEN it is asked, and what it says.
 import { installDomShim } from "@platform/lib/testDomShim";
 
 installDomShim();

@@ -378,7 +378,7 @@ export default function WorkspaceHost({
   const brand = displayName();
   const labelOf = (t: Tab) => tabLabel(t.url, t.docTitle, brand);
 
-  // ---- what the panel's chat marks (SPEC §56 WS-51) ------------------------
+  // ---- what the panel's chat marks (SPEC §56 WS-53) ------------------------
   // THE ACTIVE TAB'S PAGE, as two getters the panel's chat asks on every poll
   // and every paint. Built ONCE (the chat's annotation target keeps the first
   // getter it is handed for the life of its mount) and reading only live refs
@@ -402,13 +402,13 @@ export default function WorkspaceHost({
         const pub = liveInfo(R.places.get(st.active), f);
         const place = (pub?.place as RailPlace | undefined) ?? t.place ?? placeOfUrl(url);
         // …and WHICH TAB, so the switch question can tell a tab switch from
-        // a view switch inside one tab (WS-51).
+        // a view switch inside one tab (WS-53).
         return { ...annotatePageOf(url, labelOf(t), place, pub?.fileModes ?? null), tab: st.active };
       },
     };
   }
 
-  // THE UNSENT NOTES PER PAGE each panel chat mount reports (SPEC §56 WS-51),
+  // THE UNSENT NOTES PER PAGE each panel chat mount reports (SPEC §56 WS-53),
   // by mount and page key; the SHOWN mount's are mapped onto tabs below by
   // each tab's CURRENT page (workspace-lib `shownSeatNotes`).
   const [seatNotes, setSeatNotes] = useState<SeatNotes>({});
@@ -420,7 +420,7 @@ export default function WorkspaceHost({
   const tabPages = () =>
     st.order.map((id) => ({ id, url: readFrameLoc(frames.get(id)) ?? st.tabs.get(id)?.url ?? "" }));
   /** A chip of another page was pressed: its tab, else its address in a tab
-   *  OF ITS OWN (SPEC §56 WS-51) — the tab on screen holds the page the reader
+   *  OF ITS OWN (SPEC §56 WS-53) — the tab on screen holds the page the reader
    *  is marking now, and a door to a closed page must not replace it.
    *  Switching is one history step, as a tab click is. */
   const showPage = (p: { key: string; url: string | null }) => {

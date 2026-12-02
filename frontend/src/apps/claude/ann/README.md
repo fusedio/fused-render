@@ -33,7 +33,7 @@ plugs in through the `AnnRecorder` seam in `types.ts`.
    (`activeRun || !sending`), `autoSubmit`, `viewerOpen`, `onXOArm` (tab
    share when the native shot is off).
 
-## Pages (SPEC §56 WS-51)
+## Pages (SPEC §56 WS-53)
 
 The workspace panel's chat marks whatever page the ACTIVE TAB shows, which
 is not its own pane. `ClaudeChat` takes `annotatePage` (its presence is the
@@ -41,7 +41,7 @@ is not its own pane. `ClaudeChat` takes `annotatePage` (its presence is the
 `annotateTarget` feeds only this subsystem and the camera, never the
 app-state reads, and the tools are not in the chat's composer: `ClaudeChat`
 draws `ui/PageTools` as its own head's `tools` seat, in row 1 right before the
-⋮ (shell/TaskHead; D1562 — D1559's tab-strip slot is gone). The camera
+⋮ (shell/TaskHead; D1569 — D1566's tab-strip slot is gone). The camera
 photographs the marked content
 frame only; a page with none (Home, Settings, a folder listing, a Git view —
 `AnnPage.kind` "page") has no tools, and a quiet warning while a round is on.
@@ -77,7 +77,7 @@ Stage 2 (same section of the SPEC), all gated on `page`:
   (capture) on the target frame's OWNER document, re-pointed by the paint,
   removed on unmount and on the hosted teardown.
 
-Stage 3, a picture kept per page (SPEC §56 WS-52), also gated on `page`:
+Stage 3, a picture kept per page (SPEC §56 WS-54), also gated on `page`:
 
 * `page-shots.ts` — `createPageShots` keeps, per page key, the raw bitmap of
   that page plus each pending note's spot in it (`overview.spotsFor`), and the
@@ -98,7 +98,7 @@ Stage 3, a picture kept per page (SPEC §56 WS-52), also gated on `page`:
   one beyond the cap gets `ANN_OFFSCREEN_PAGE_CAP`. `ClaudeChat.takeAnnotations`
   uploads each and names them for their page.
 
-The glitch round (D1560), still gated on `page`:
+The glitch round (D1567), still gated on `page`:
 
 * `AnnPage.tab` — the host's tab id, read by `ui/switch-ask` only (never
   stamped): a view switch in one tab (same `pages.placeOf`) asks nothing.
@@ -113,7 +113,7 @@ The glitch round (D1560), still gated on `page`:
   page's frame is not marked (`PageTools` `wait` / `held`) and registers a
   leave guard while notes or a round are held (`ui/leave-ask`).
 
-Review round 2 (D1561):
+Review round 2 (D1568):
 
 * `stow()` / `reload()` and `chat-notes.ts` — a chat left IN PLACE (its own
   ← Chats or a recent row) hands its unsent notes back (round ended, card

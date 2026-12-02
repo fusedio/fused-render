@@ -1,4 +1,4 @@
-// THE BAR'S DESTINATION (SPEC §56 WS-51): the dim "→ <chat>" after the
+// THE BAR'S DESTINATION (SPEC §56 WS-53): the dim "→ <chat>" after the
 // sentence, in the foreign posture only — no node at all without one, and the
 // first thing the fit folds away.
 import { installDomShim } from "@platform/lib/testDomShim";
@@ -169,7 +169,7 @@ test("a destination that goes away takes its node with it", () => {
   expect(el.querySelector(".dest")).toBeNull();
 });
 
-// ── SEVERAL PAINTERS, ONE BAR (the panel's kept chats, SPEC §56 WS-51) ──────
+// ── SEVERAL PAINTERS, ONE BAR (the panel's kept chats, SPEC §56 WS-53) ──────
 
 test("the slot holds ONE picker: this paint's — the previous painter's goes", () => {
   const { doc, el } = bar({}, 800);

@@ -253,7 +253,7 @@ function renderOverviewFrame({ slug, dir, entry, snapshot, active }: TabCtx): Re
         src={frameSrc}
         title={`App: ${slug}`}
         // IN A WORKSPACE TAB the running app is what the window's panel chat
-        // marks (SPEC §56 WS-51): the host reads this mark down through the
+        // marks (SPEC §56 WS-53): the host reads this mark down through the
         // tab. Off a tab the page's own Claude pane finds this frame by its
         // class (`annotateTarget` below), so nothing changes there.
         // ONLY WHILE THE OVERVIEW IS THE SECTION SHOWN: the panel stays

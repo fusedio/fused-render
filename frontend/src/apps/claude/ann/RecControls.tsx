@@ -81,7 +81,7 @@ export function commentSeatName(rec: RecSnapshot): SeatName | null {
 
 /** What the walkthrough's seat SAYS and whether it can be pressed, off the
  *  recorder's snapshot — the one derivation, so the head strip's seat and the
- *  workspace strip's page tools (`ann/PageTools`, SPEC §56 WS-51) cannot
+ *  workspace strip's page tools (`ann/PageTools`, SPEC §56 WS-53) cannot
  *  disagree about when a press is a stop, a start or nothing. */
 export interface RecSeatFace {
   /** The recorder's own names for the state (`recSeatName`). */

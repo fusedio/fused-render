@@ -214,7 +214,7 @@ describe("applyOverview clears stale fields FIRST (T:10256)", () => {
   });
 });
 
-describe("spotsFor / badgesFromSpots — the kept picture's two halves (WS-52)", () => {
+describe("spotsFor / badgesFromSpots — the kept picture's two halves (WS-54)", () => {
   const ctx = { doc, xo: false, stage, resolve: () => elAt(100, 50, 40, 20) };
 
   test("spots carry no letter; the letter comes from the notes at call time", () => {

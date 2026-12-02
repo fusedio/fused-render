@@ -43,15 +43,15 @@ export interface ChatViewProps {
   events: EventTarget;
   onHide: () => void;
   onNavigate: (url: string) => void;
-  /** The active tab's page (SPEC §56 WS-51): the chat's three page tools act
+  /** The active tab's page (SPEC §56 WS-53): the chat's three page tools act
    *  on it — see ClaudeChat's `annotatePage` for the posture this turns on. */
   annotateTarget?: () => HTMLIFrameElement | null;
   annotatePage?: () => AnnPage | null;
-  /** The active page's change signal (WS-51): the chat asks about a tab
+  /** The active page's change signal (WS-53): the chat asks about a tab
    *  switch the moment it moves. (Its tools are its own head's, before the
    *  ⋮ — 2026-12-02.) */
   pageSignal?: string;
-  /** With `annotatePage`: a chip of another page was pressed (WS-51). */
+  /** With `annotatePage`: a chip of another page was pressed (WS-53). */
   onShowPage?: (page: { key: string; url: string | null }) => void;
   /** With `annotatePage`: this mount's unsent notes per page key, shown or
    *  hidden (the host counts only the shown mount's); `{}` on unmount. */
@@ -151,7 +151,7 @@ export function ChatView({
         onBreakout={breakoutOpener()}
         focusRef={focusRef}
         // THE PAGE THE ACTIVE TAB SHOWS — not this chat's pane, and often not
-        // its file: any chat may mark any page (WS-51). `annotatePage` is the
+        // its file: any chat may mark any page (WS-53). `annotatePage` is the
         // posture's switch, and a mount keeps its posture for life, so a
         // chat KEPT HIDDEN behind another (panel-chats) keeps the props and
         // is simply told there is no page: it marks nothing, draws no tools,

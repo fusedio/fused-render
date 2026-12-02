@@ -96,7 +96,7 @@ export interface AnnTargetOptions {
   removeXOLayer?: () => void;
   /**
    * SEVERAL INSTANCES TAKE TURNS ON ONE FRAME (the workspace panel's kept
-   * chats over the active tab, SPEC §56 WS-51): none of them unmounts when
+   * chats over the active tab, SPEC §56 WS-53): none of them unmounts when
    * another is shown, so "adopted until I unmount" is wrong. With this:
    *   * a target that GOES releases everything this instance put on the frame
    *     and its documents — `load` listener and guard, the seven, the
