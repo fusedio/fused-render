@@ -413,12 +413,14 @@ export default function WorkspaceHost({
    *  when readable, else the url the host holds). */
   const tabPages = () =>
     st.order.map((id) => ({ id, url: readFrameLoc(frames.get(id)) ?? st.tabs.get(id)?.url ?? "" }));
-  /** A chip of another page was pressed: its tab, else its address (SPEC §56
-   *  WS-51). Switching is one history step, as a tab click is. */
+  /** A chip of another page was pressed: its tab, else its address in a tab
+   *  OF ITS OWN (SPEC §56 WS-51) — the tab on screen holds the page the reader
+   *  is marking now, and a door to a closed page must not replace it.
+   *  Switching is one history step, as a tab click is. */
   const showPage = (p: { key: string; url: string | null }) => {
     const id = findTabByPageKey(tabPages(), p.key, st.active);
     if (id) activate(id, "push");
-    else if (p.url) open(p.url);
+    else if (p.url) open(p.url, { newTab: true });
   };
 
   // ---- the URL mirror ------------------------------------------------------

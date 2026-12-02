@@ -14160,7 +14160,7 @@ nothing here exists and nothing changes.
   *A chip of another page is a door.* Pressing a chip whose page is not the
   one on screen opens no editor: it shows that page — the open tab on it
   (one history step, like a tab click), else the page's own address opened
-  by the usual open rules. Its tooltip says "on <page>, click to show it".
+  in a tab of its own (never over the page on screen). Its tooltip says "on <page>, click to show it".
   Once the page is on screen the same chip edits as before. Each note keeps
   the address it was made at for this; the address is never sent to the
   model. *Escape and ⌘↩.* While a round is armed they work wherever the
