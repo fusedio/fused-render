@@ -2214,7 +2214,7 @@ test("focus alone opens the idle line — no click or key needed — and focus o
   const form = () => m.root.findByType("form");
   const cls = () => String(form().props.className);
   const textarea = { closest: () => null };
-  const send = { closest: (sel: string) => (sel === ".c-send" ? {} : null) };
+  const send = { closest: (sel: string) => (sel.includes(".c-send") ? {} : null) };
   expect(cls()).toContain("is-idle");
   // The focus a pressed Send button gets is not the reader reaching for the card.
   act(() => form().props.onFocus({ target: send }));
@@ -2230,6 +2230,17 @@ test("focus alone opens the idle line — no click or key needed — and focus o
     }),
   );
   expect(cls()).toContain("is-idle");
+});
+
+test("focus on the background chip or its popover does not unfold the card", () => {
+  const m = mount();
+  const form = () => m.root.findByType("form");
+  const cls = () => String(form().props.className);
+  for (const hit of [".c-taskschip", ".c-tasks-pop"]) {
+    const target = { closest: (sel: string) => (sel.includes(hit) ? {} : null) };
+    act(() => form().props.onFocus({ target }));
+    expect(cls()).toContain("is-idle");
+  }
 });
 
 test("typing in a folded chat card reopens it, so the box grows with the words", () => {
@@ -2658,4 +2669,16 @@ test("pick mode shows the Start icon, not the Stop square, while a turn runs", (
   const picking = mount({ status: "running", pickSubmit: { canStart: true, onStart() {} } });
   expect(send(picking).props["aria-label"]).toBe("Start breakout");
   expect(hasStopSquare(picking)).toBe(false);
+});
+
+test("the background chip is mounted once, folded or unfolded, so one click opens its popover", () => {
+  const m = mount({ tasksChip: <span className="probe-chip" /> } as never);
+  const form = () => m.root.findByType("form");
+  const probes = () =>
+    m.root.findAll((n) => typeof n.type === "string" && n.props.className === "probe-chip");
+  expect(String(form().props.className)).toContain("is-idle");
+  expect(probes()).toHaveLength(1);
+  act(() => form().props.onFocus({ target: { closest: () => null } }));
+  expect(String(form().props.className)).not.toContain("is-idle");
+  expect(probes()).toHaveLength(1);
 });

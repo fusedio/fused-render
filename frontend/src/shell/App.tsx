@@ -18,6 +18,7 @@
 // which is the React equivalent of the vanilla shell rebuilding the view DOM
 // on each route() call (fresh iframes, fresh fetches, dropped local state).
 import { canonFsPath } from "@platform/lib/path-url";
+import { tasksSeedOf } from "@shell/tasks-tab-lib";
 import { lazy, Suspense, useEffect, useReducer, useRef, useState } from "react";
 import { subscribeJobDismissed, type Job } from "@platform/lib/jobs";
 import { useThemedIconSrc } from "@platform/lib/app-icon-src";
@@ -190,6 +191,18 @@ function tasksScopeFromUrl(): TasksScope | undefined {
   if (!project) return undefined;
   if (urlScope?.project !== project) urlScope = { project, ownFrame: true };
   return urlScope;
+}
+/** `/tasks?seed=<folder>…` — the SEEDED page (a workspace rail's count item's
+ *  card Open, SPEC §56 WS-27): the Project view filtered to those folders, for
+ *  as long as the address names them, never saved (Scheduled `seed`). Its own
+ *  param, so it is never read as the scope above. Cached on the folders so
+ *  its identity is stable across App re-renders. */
+let urlSeed: { projects: readonly string[] } | null = null;
+function tasksSeedFromUrl(): { projects: readonly string[] } | null {
+  const projects = tasksSeedOf(location.search);
+  if (!projects.length) return null;
+  if (urlSeed?.projects.join("\n") !== projects.join("\n")) urlSeed = { projects };
+  return urlSeed;
 }
 const AppPage = lazy(() => import("@shell/AppPage"));
 const Apps = lazy(() => import("@apps/builder/Apps"));
@@ -798,8 +811,12 @@ export default function App({ config }: { config: Config }) {
   const botsPageOn = botsOn || expertsKnown !== false;
   const terminalOn = terminalAvailable(config);
   // Not in a host: the frame showing the page rewrites itself, and the mirror
-  // follows (a rewrite here would drop `_tabs`).
-  if (!wsHost && !botsPageOn && isBotsPath(location.pathname)) {
+  // follows (a rewrite here would drop `_tabs`). Nor in a workspace TAB (SPEC
+  // §56 WS-50): the host puts a tab that lands on a page another tab shows
+  // back where it stood (WS-46) — Home is always one — so the rewrite would
+  // run again on every return, for ever. The tab keeps its `/bots` address
+  // and says it is unrecognized here; the reader closes it.
+  if (!wsHost && WS_ROLE !== "tab" && !botsPageOn && isBotsPath(location.pathname)) {
     history.replaceState(null, "", "/home");
   }
   // A fresh install's first load lands on the setup wizard instead (its own
@@ -1110,7 +1127,7 @@ export default function App({ config }: { config: Config }) {
     main = (
       <div id="content" key={epoch}>
         <Suspense fallback={<RouteFallback />}>
-          <Scheduled key={epoch} scope={tasksScopeFromUrl()} />
+          <Scheduled key={epoch} scope={tasksScopeFromUrl()} seed={tasksSeedFromUrl()} />
         </Suspense>
       </div>
     );
@@ -1509,8 +1526,10 @@ export default function App({ config }: { config: Config }) {
       {!NO_SHELL_CHROME && <PlusCardHost />}
       {/* The Bots card off the rail's Bots door (shell/claude-rail BotsPeek):
           window A's too, mounted once here for the same reason — its list's
-          search and scroll survive a hop (owner, 2026-11-09). */}
-      {!NO_SHELL_CHROME && <BotsPeek />}
+          search and scroll survive a hop (owner, 2026-11-09). Not in a
+          workspace host: its rail has no Bots door, and the card goes with
+          the door (SPEC §56 WS-50). */}
+      {!NO_SHELL_CHROME && !wsHost && <BotsPeek />}
       {/* The Git card off the rail's Git door (shell/claude-rail GitPeek):
           window A's too, mounted once here for the same reason (owner,
           2026-11-10: Git moved off the status bar onto the rail). */}

@@ -3699,7 +3699,6 @@ export default function CanvasWorkspace({
             on: node?.udfName ?? null,
             where: { canvas: name, node: node?.udfName ?? null },
           },
-          git: null,
           fileModes: null,
           canvasSelect: true,
         }

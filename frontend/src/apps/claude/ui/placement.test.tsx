@@ -140,7 +140,7 @@ const actions = {
 function unfold(r: ReturnType<typeof create>, nth: number): void {
   const rows: Json[] = [];
   walk(r.toJSON() as Json, (n) => {
-    if (cls(n).includes("exchange-fold")) rows.push(n);
+    if (cls(n).includes("exchange-fold-btn")) rows.push(n);
   });
   const onClick = (rows[nth]?.props as { onClick?: () => void } | undefined)?.onClick;
   if (onClick) act(() => onClick());
@@ -698,11 +698,9 @@ test("…but with nothing open, the receipt IS brought into view", () => {
 });
 
 // ── the text lane: avatarless content lines up with avatar content ────────
-test("an avatarless turn and the tail's working line indent by the dot + gap lane", () => {
+test("no gutter: the text lane is 0, so every row shares the column's left edge", () => {
   const sheet = readFileSync(join(import.meta.dir, "../styles/transcript.css"), "utf8");
-  expect(sheet).toContain("--c-turn-lane: calc(var(--c-turn-dot) + var(--c-turn-gap));");
-  expect(sheet).toContain("--c-turn-dot: 24px;");
-  expect(sheet).toContain("--c-turn-gap: 10px;");
+  expect(sheet).toContain("--c-turn-lane: 0px;");
   const noAv = sheet.slice(sheet.indexOf(".chat-root .turn.assistant.no-avatar .body {"));
   expect(noAv.slice(0, noAv.indexOf("}"))).toContain("margin-left: var(--c-turn-lane);");
   const tail = sheet.slice(sheet.indexOf(".chat-root .chat-tailpin > .turn.working {"));

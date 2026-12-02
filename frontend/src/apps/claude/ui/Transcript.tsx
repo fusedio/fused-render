@@ -21,7 +21,6 @@
 //     output arrives, a code block growing as the highlighter runs, a picture
 //     that only takes up room once it loads — so a ResizeObserver answers all
 //     of them with the one flag.
-import { useChatAutofoldEnabled } from "../feature-flag";
 import {
   Fragment,
   memo,
@@ -62,11 +61,14 @@ import {
   getChatSeen,
   isNews,
   newRuleIndex,
+  shownRuleIndex,
   newsBefore,
   newsIndex,
   seenMarkOf,
   setChatSeen,
 } from "./chatSeen";
+import { ChatRail } from "./ChatRail";
+import { railShown } from "../protocol/chat-rail";
 import { JumpButton } from "./JumpButton";
 import { MSG_LAND_PX, atEnd, downShown, downToMsg, landingSide, sideOf, upShown } from "./jumpTarget";
 import { animateScroll } from "./scrollAnim";
@@ -811,21 +813,30 @@ export const Transcript = memo(function Transcript({
   const canBackground =
     !!state.working && agentInfo.backend === "claude" && backgroundable(state.working, state.status, state.tasks);
   useBackgroundShortcut(log, canBackground, onBackground);
+  // Rows that draw the hint claim it; the working line draws it when none did.
+  const [pillClaims, setPillClaims] = useState(0);
+  const claimPill = useCallback(() => {
+    setPillClaims((n) => n + 1);
+    return () => setPillClaims((n) => n - 1);
+  }, []);
   const runControls = useMemo<RunControls | null>(() => {
     const tool = state.working?.activity?.tool;
     if (!canBackground || !tool?.id) return null;
     return {
+      claim: claimPill,
       toolUseId: tool.id,
       title: isAgentTool(tool.name)
         ? "Send this subagent to the background (Ctrl+B)"
         : "Send this command to the background (Ctrl+B)",
       onBackground,
     };
-  }, [canBackground, state.working?.activity?.tool?.id, state.working?.activity?.tool?.name, onBackground]);
+  }, [canBackground, state.working?.activity?.tool?.id, state.working?.activity?.tool?.name, onBackground, claimPill]);
   // The live row is the streaming turn's trailing run; it is the last thing
   // drawn, and when its newest member is a running tool it already says what is
   // happening, so the bottom line would only repeat it.
   const lastRowRunning = lastRowRunningTool(state.turns, state.status);
+  // No row named the call: the working line carries the hint (and the call).
+  const hintOnLine = !!runControls && pillClaims === 0;
 
   // WHERE each parked card sits INSIDE its turn (#18). Passing a `<CardStack/>`
   // to every turn regardless would defeat `Turn`'s own memo — a fresh child
@@ -900,57 +911,8 @@ export const Transcript = memo(function Transcript({
     ur.base = first >= 0 ? newsBefore(state.turns, first) : newsBefore(state.turns);
   }
   const newAt = ur.mark ? firstNewIndex(state.turns, ur.mark) : -1;
-  // The rule itself sits above the message of yours that reply answers.
-  const ruleAt = newRuleIndex(state.turns, newAt);
-  // ── THE OPENING FOLD SEED ─────────────────────────────────
-  // Once per conversation, on the first render the transcript has landed (the
-  // NEW rule's own gate), every collapsible exchange folds EXCEPT the newest
-  // response, anything at/after the NEW rule, and any exchange holding an open
-  // card. Done in render, before the plan memo, so the first painted frame is
-  // already folded. Later arrivals and manual toggles are untouched.
-  const seeded = useRef(-1);
-  const seedGen = useRef(0);
-  // Preferences "Fold older replies" (`chat_autofold`, default on). Off: the
-  // conversation is marked seeded without folding anything.
-  const autofoldOn = useChatAutofoldEnabled();
-  if (!autofoldOn && seeded.current !== state.transcriptGen) seeded.current = state.transcriptGen;
-  if (seeded.current !== state.transcriptGen && !state.historyLoading && state.turns.length > 0) {
-    seeded.current = state.transcriptGen;
-    const turns = state.turns;
-    const probe = planExchanges(turns, {
-      open: openFolds.current,
-      collapsed: collapsedEx.current,
-      running: state.status !== "idle",
-      worked: workedForPlan(turns, state.status !== "idle"),
-      prev: null,
-    });
-    const groups: { key: string; first: number; last: number; keys: string[] }[] = [];
-    let cur: (typeof groups)[number] | null = null;
-    turns.forEach((t, i) => {
-      if (t.role === "user") cur = null;
-      else if (t.role === "assistant") {
-        if (!cur) groups.push((cur = { key: t.key, first: i, last: i, keys: [] }));
-        cur.last = i;
-        cur.keys.push(t.key);
-      }
-    });
-    const openIds = new Set(openCards ? openCards.split(",") : []);
-    const blocked = (keys: string[]) =>
-      keys.some((k) => {
-        const plan = parked.get(k);
-        if (!plan) return false;
-        for (const ids of plan.after.values()) if (ids.some((id) => openIds.has(id))) return true;
-        return plan.tail.some((id) => openIds.has(id));
-      });
-    groups.slice(0, Math.max(0, groups.length - 1)).forEach((g) => {
-      if (!probe.get(g.key)?.collapsible) return;
-      if (newAt >= 0 && g.last >= newAt) return;
-      if (blocked(g.keys)) return;
-      collapsedEx.current.add(g.key);
-    });
-    seedGen.current++;
-  }
-
+  // The rule itself sits above the message of yours that reply answers, and not at all when nothing sits above it.
+  const ruleAt = shownRuleIndex(state.turns, newRuleIndex(state.turns, newAt));
   // THE "WORKED FOR" LABEL, per exchange host. Recomputed only when the turns
   // change; the strings it hands the plan are stable, so a settled row's memo holds.
   const worked = useMemo(
@@ -970,7 +932,7 @@ export const Transcript = memo(function Transcript({
     return next;
     // `foldGen` is the click: the Set is mutated in place.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.turns, state.status, worked, foldGen, state.transcriptGen, seedGen.current]);
+  }, [state.turns, state.status, worked, foldGen, state.transcriptGen]);
   const onToggleCollapse = useCallback((exchange: string) => {
     const set = collapsedEx.current;
     if (!set.delete(exchange)) set.add(exchange);
@@ -1005,6 +967,12 @@ export const Transcript = memo(function Transcript({
   useHoldTail(useCallback(() => {
     followTail.current = false;
   }, []));
+
+  // A rail jump asks to be somewhere that is not the tail: same rule as the
+  // fold row, or the next resize snaps the smooth scroll back to the end.
+  const dropFollow = useCallback(() => {
+    followTail.current = false;
+  }, []);
 
   const [jumpState, setJumpState] = useState<JumpState>(NO_JUMP);
   // Where each pill goes, read at the click (a turn index, or the NEW rule).
@@ -1229,7 +1197,8 @@ export const Transcript = memo(function Transcript({
 
   return (
     <RunControlsContext.Provider value={runControls}>
-    <div className={"chat-logwrap"} ref={port}>
+    <div className={railShown(state.turns, state.historyLoading) ? "chat-logwrap has-rail" : "chat-logwrap"} ref={port}>
+      {state.historyLoading ? null : <ChatRail turns={state.turns} port={port} onJump={dropFollow} />}
       {state.historyLoading || !settled ? null : (
         <JumpButton dir="up" shown={jumpState.up} newCount={jumpState.upN} onJump={onJumpUp} />
       )}
@@ -1338,8 +1307,8 @@ export const Transcript = memo(function Transcript({
                 pickerMode={pickerMode}
                 actions={actions}
               />
-              {state.working && !workingLineHidden(state.working, state.status, lastRowRunning) ? (
-                <WorkingLine working={state.working} status={state.status} onStop={onStop} showStop={showLineStop} tasks={state.tasks} />
+              {state.working && !workingLineHidden(state.working, state.status, lastRowRunning && !hintOnLine) ? (
+                <WorkingLine working={state.working} status={state.status} onStop={onStop} showStop={showLineStop} tasks={state.tasks} bg={hintOnLine ? runControls : null} />
               ) : null}
             </div>
           </>

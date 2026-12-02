@@ -25,10 +25,20 @@
 // fixed box left under the bar is pinned to whichever ancestor is a containing
 // block for fixed descendants — on WebKit before Safari 18.4 that includes the
 // explorer's `container-type` columns, and the kebab menu opened 500px off.
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent,
+  type MutableRefObject,
+  type ReactNode,
+} from "react";
+import { createPortal, flushSync } from "react-dom";
 import type { MenuEntry, MenuItem } from "@platform/ui/ContextMenu";
 import { modeTitle } from "@platform/lib/mode-name";
+import { measurePathRoom, pickModeView, type ModeView } from "@apps/explorer/listing/search-path-room";
 
 // Exactly one of left/right is set: a left-anchored popup grows rightwards from
 // the trigger's left edge; a right-anchored one hangs from its right edge so
@@ -206,9 +216,22 @@ interface ModeMenuProps {
   // dead control.
   busy?: string | null;
   onSelect: (mode: string) => void;
+  // TABS MODE (a workspace tab frame, `IS_WS_FRAME`): the modes stand in the
+  // bar as segments while the path leaves them room, and fold back into this
+  // dropdown when it does not (ModeTabs below). Unset, the control is the
+  // dropdown and nothing else — the pane bars and the flag-off bar never pass it.
+  tabs?: boolean;
+  // Tabs mode only: the page the control switches (its file or folder path).
+  // The segments' arrangement and the view last worn belong to it, and start
+  // over on another page. The dropdown never reads it.
+  page?: string;
 }
 
-export function ModeMenu({ entries, active, busy, onSelect }: ModeMenuProps) {
+export function ModeMenu(props: ModeMenuProps) {
+  return props.tabs ? <ModeTabs {...props} /> : <ModeDropdown {...props} />;
+}
+
+function ModeDropdown({ entries, active, busy, onSelect }: ModeMenuProps) {
   const { pos, rootRef, popupRef, toggle, close, backdrop } = useMenuAnchor();
   const activeEntry = entries.find((e) => e.mode === active) ?? null;
   // One ROW is not a choice — the same rule the icon strips used — unless
@@ -223,8 +246,47 @@ export function ModeMenu({ entries, active, busy, onSelect }: ModeMenuProps) {
   // are the answer to "why is there only one thing here?". Hiding a menu whose
   // only ENABLED row is the active one is what made a file outside a git
   // repository open with no switcher at all.
-  if (!entries.length || (entries.length === 1 && activeEntry)) return null;
+  if (!modeMenuShown(entries, active)) return null;
 
+  return (
+    <div className="mode-menu" ref={rootRef}>
+      <ModeMenuTrigger entries={entries} active={active} busy={busy} open={pos !== null} onClick={toggle} />
+      {backdrop}
+      {pos && (
+        <ModeMenuPopup
+          popupRef={popupRef}
+          pos={pos}
+          entries={entries}
+          active={activeEntry?.mode}
+          onPick={(mode) => {
+            close();
+            onSelect(mode);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// The hide rule above, as a predicate both forms of the control share.
+function modeMenuShown(entries: ModeMenuEntry[], active: string): boolean {
+  return entries.length > 0 && !(entries.length === 1 && entries.some((e) => e.mode === active));
+}
+
+function ModeMenuTrigger({
+  entries,
+  active,
+  busy,
+  open,
+  onClick,
+}: {
+  entries: ModeMenuEntry[];
+  active: string;
+  busy?: string | null;
+  open: boolean;
+  onClick: (e: MouseEvent) => void;
+}) {
+  const activeEntry = entries.find((e) => e.mode === active) ?? null;
   const switching = busy !== null && busy !== undefined;
   // With no active entry the trigger names the ACTION rather than a mode: there
   // is no "current view" to report, and naming one would mis-report it.
@@ -233,80 +295,522 @@ export function ModeMenu({ entries, active, busy, onSelect }: ModeMenuProps) {
     : activeEntry
       ? modeTitle(activeEntry.mode)
       : "Choose view";
+  return (
+    <button
+      type="button"
+      className="bar-ctl bar-ctl-bordered mode-menu-btn"
+      aria-haspopup="menu"
+      aria-expanded={open}
+      aria-label={activeEntry || switching ? "View mode: " + label : label}
+      title={switching ? label + " — switching…" : "Change view mode"}
+      onClick={onClick}
+    >
+      {/* The spinner takes the icon's place for the length of the switch. */}
+      <span className="mode-menu-icon">
+        {switching ? <span className="mode-icon-spinner" /> : activeEntry?.icon}
+      </span>
+      {/* The label slot is sized by EVERY mode name at once (hidden ghost
+          rows stacked on one grid cell), so the trigger holds the widest
+          name's width: switching modes doesn't resize the button, and the
+          popup — floored to the trigger — stays the same width too. */}
+      <span className="mode-menu-label">
+        {entries.map((e) => (
+          <span key={e.mode} className="mode-menu-label-ghost" aria-hidden="true">
+            {modeTitle(e.mode)}
+          </span>
+        ))}
+        <span>{label}</span>
+      </span>
+      <CaretIcon open={open} />
+    </button>
+  );
+}
+
+function ModeMenuPopup({
+  popupRef,
+  pos,
+  entries,
+  active,
+  onPick,
+}: {
+  popupRef: MutableRefObject<HTMLDivElement | null>;
+  pos: MenuPos;
+  entries: ModeMenuEntry[];
+  active: string | undefined;
+  onPick: (mode: string) => void;
+}) {
+  return createPortal(
+    <div
+      ref={popupRef}
+      className="bar-menu-popup"
+      role="menu"
+      aria-label="View mode"
+      style={{ top: pos.top, left: pos.left, right: pos.right, minWidth: pos.width }}
+    >
+      {entries.map((e) => (
+        <button
+          key={e.mode}
+          type="button"
+          role="menuitemradio"
+          aria-checked={e.mode === active}
+          className={
+            "bar-menu-item" +
+            (e.mode === active ? " active" : "") +
+            (e.pending ? " pending" : "")
+          }
+          /* Two ways to be unselectable, one mechanism: the native disabled
+             button and its native tooltip (`.bar-menu-item:disabled` in
+             explorer.css dims both alike). The spinner is the PENDING one's
+             alone — an unavailable row keeps its own icon, because it is not
+             waiting for anything and a spinner over a settled answer reads
+             as a menu that never finishes loading. */
+          disabled={e.pending || !!e.disabledReason}
+          title={e.pending ? "Checking if this view applies…" : e.disabledReason}
+          onClick={() => onPick(e.mode)}
+        >
+          <span className="bar-menu-item-icon">
+            {e.pending ? <span className="mode-icon-spinner" /> : e.icon}
+          </span>
+          <span className="bar-menu-item-label">{modeTitle(e.mode)}</span>
+        </button>
+      ))}
+    </div>,
+    document.body
+  );
+}
+
+// THE TABS-MODE SPLIT: which modes stand in the bar as segments, and which go
+// behind "More". Up to three seats. Three modes fill them; a fourth turns the
+// third seat into "More", holding the rest — so the strip never grows past
+// three seats however long the list.
+//
+// Seat 1 is always the first mode. Seat 2 is the second unless `promoted`
+// names a later one: a mode picked from More (or arriving active behind it,
+// `promoteMode` below) takes seat 2, and the mode that sat there goes back
+// into More. More lists what is left in list (registry) order, whatever was
+// promoted.
+export function splitModeEntries(
+  entries: ModeMenuEntry[],
+  promoted: string | null = null,
+): {
+  segments: ModeMenuEntry[];
+  more: ModeMenuEntry[];
+} {
+  if (entries.length <= 3) return { segments: entries, more: [] };
+  const [lead, ...rest] = entries;
+  const second = rest.find((e) => e.mode === promoted) ?? rest[0];
+  return { segments: [lead, second], more: rest.filter((e) => e !== second) };
+}
+
+// The promotion once `mode` is chosen — picked in the bar, or arriving as the
+// active mode (a `_mode=` deep link): a mode behind More takes seat 2, so the
+// active mode always stands as a segment and More is never the lit one. A mode
+// already standing leaves the arrangement as it is: seat 2 KEEPS a promoted
+// mode after the reader goes back to seat 1, so toggling between the two is
+// one click each way and nothing moves under the cursor. Only another pick
+// from More replaces it. Three modes or fewer: nothing to promote.
+export function promoteMode(entries: ModeMenuEntry[], promoted: string | null, mode: string): string | null {
+  return splitModeEntries(entries, promoted).more.some((e) => e.mode === mode) ? mode : promoted;
+}
+
+// The promotion as the control holds it: `mode` is seat 2's promoted mode;
+// `pick` a mode picked from More whose switch has not landed yet, with
+// `before` the promotion it displaced.
+export interface ModePromotion {
+  mode: string | null;
+  pick: string | null;
+  before: string | null;
+}
+
+export const NO_PROMOTION: ModePromotion = { mode: null, pick: null, before: null };
+
+// A pick from More: it takes seat 2 AT ONCE — before the switch lands, so its
+// segment carries the busy spinner — remembering what it displaced. Only a
+// mode behind More that the switch will act on: a standing mode, or a pending
+// or unavailable row, leaves the arrangement alone.
+export function beginPromotion(entries: ModeMenuEntry[], p: ModePromotion, mode: string): ModePromotion {
+  const entry = entries.find((e) => e.mode === mode);
+  if (!entry || entry.pending || entry.disabledReason) return p;
+  if (promoteMode(entries, p.mode, mode) === p.mode) return p;
+  return { mode, pick: mode, before: p.mode };
+}
+
+// The promotion settled against this render's props:
+//   * a promoted mode that has left the list is forgotten, so it cannot take
+//     seat 2 again if it comes back later;
+//   * a pick still switching (`busy` names it) holds seat 2, whatever the
+//     still-active mode is — re-promoting that one would undo the pick;
+//   * a pick that landed (it is the active mode now) simply stays;
+//   * a pick whose switch went nowhere (refused, aborted: not busy, not
+//     active) gives seat 2 back to what it displaced;
+// and then, as always, an active mode behind More is promoted, so the active
+// mode is a visible segment whenever no pick is in flight.
+export function settlePromotion(
+  entries: ModeMenuEntry[],
+  p: ModePromotion,
+  active: string,
+  busy: string | null,
+): ModePromotion {
+  const listed = (m: string | null) => (m !== null && entries.some((e) => e.mode === m) ? m : null);
+  const pick = listed(p.pick);
+  const before = listed(p.before);
+  if (pick !== null && active !== pick && busy === pick) return { mode: pick, pick, before };
+  const mode = pick !== null && active !== pick ? before : listed(p.mode);
+  return { mode: promoteMode(entries, mode, active), pick: null, before: null };
+}
+
+// WHICH WORDS A SEAT MAY WEAR — the worst case the view is picked against.
+// In the roomy view seat 1 wears the first mode's name, seat 2 (four modes or
+// more) any of the rest as promotion moves them in, seat 3 the third. In the
+// compact view one seat wears a word, the active mode's, and that can be any
+// seated mode's. Only the hidden ghosts (below) size their word slots by
+// every candidate at once (names stacked in one grid cell,
+// `.mode-menu-label`), so a pick never changes the VIEW; the visible
+// segments hug their own word (owner, 2026-12-01: "make it fit the word and
+// icon"), so the strip may narrow or widen by a word on a switch and the path
+// box beside it takes up the difference.
+export function modeSeatWords(entries: ModeMenuEntry[]): { seats: string[][]; compact: string[] } {
+  const titles = entries.map((e) => modeTitle(e.mode));
+  if (entries.length <= 3) return { seats: titles.map((t) => [t]), compact: titles };
+  return { seats: [[titles[0]], titles.slice(1)], compact: titles };
+}
+
+// A ghost seat's word slot: every candidate name stacked in one grid cell, so
+// it measures the widest.
+function SeatWord({ words }: { words: string[] }) {
+  return (
+    <span className="mode-menu-label mode-tab-label">
+      {words.map((w, i) => (
+        <span key={i} className="mode-menu-label-ghost" aria-hidden="true">
+          {w}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+// THE VIEW LAST WORN, and on which page. A control that remounts on the same
+// page (its bar rebuilt under it as the page's content swaps) comes back in
+// it rather than stepping up from the dropdown again — a step up needs the
+// hysteresis margin, so a fresh start could settle one view lower than the
+// one it left, and the strip would change shape on a mode switch. One page,
+// not a history: another page starts from the dropdown, as before. Memory
+// only — nothing is stored.
+let heldView: { page: string; view: ModeView } | null = null;
+
+function heldModeView(page: string | undefined): ModeView {
+  return page !== undefined && heldView?.page === page ? heldView.view : "menu";
+}
+
+// THE MODE SWITCHER IN TABS MODE — three views of one control, the widest the
+// row can afford (pickModeView, listing/search-path-room.ts):
+//
+//   roomy    every segment icon + word, then "More ⌄" when there is one;
+//   compact  only the ACTIVE segment keeps its word, the rest are their icon
+//            (named by tooltip and aria-label), and "More" is its caret alone;
+//   menu     the dropdown above, unchanged.
+//
+// The width comes out of the PATH, and only out of the part of it nobody is
+// using: the box's resting crumbs rarely fill it, and the switcher takes the
+// widest view that still leaves the whole path showing. When even the compact
+// strip would cut the path, the dropdown comes back and the row is today's.
+//
+// Measured, not guessed: both strips are drawn once more as hidden ghosts
+// (.mode-tabs-ghosts), so each view's width is a number on screen whichever
+// view is showing — its worst case over the page's modes (modeSeatWords), so
+// neither the active mode nor a promotion changes it. The level starts at the
+// dropdown (or the view last worn on this page, `heldView`) and is picked in a
+// layout effect, so the first painted frame already wears the chosen view;
+// later changes (a resize, a new path, the box opening and closing) are picked
+// in the observers and flushed synchronously, before the next paint.
+//
+// The active segment wears a neutral grey fill, the segments cut the
+// dropdown's own bordered plate edge to edge with hairline dividers — the
+// Tasks page's view switcher's look. The active mode always stands as a segment (`promoteMode`),
+// so "More" is never lit. The arrangement is this control's state, keyed by
+// `page`: another file or folder starts from the list order again.
+function ModeTabs({ entries, active, busy, onSelect, page }: ModeMenuProps) {
+  // Two anchors: the dropdown's own, growing rightwards from its trigger as it
+  // always has, and More's — right-anchored, because More is a narrow trigger
+  // at the bar's right end and a menu grown rightwards from it would run off
+  // the window.
+  const { pos, rootRef, popupRef, toggle, close, backdrop } = useMenuAnchor();
+  const moreMenu = useMenuAnchor("right");
+  const [view, setView] = useState<ModeView>(() => heldModeView(page));
+  const viewRef = useRef<ModeView>(view);
+  const roomyRef = useRef<HTMLSpanElement | null>(null);
+  const compactRef = useRef<HTMLSpanElement | null>(null);
+  useLayoutEffect(() => {
+    if (page !== undefined) heldView = { page, view };
+  }, [page, view]);
+
+  // The promotion, settled against this render's props (settlePromotion)
+  // during render — React's "adjusting state on a prop change" — so a mode
+  // arriving active behind More is promoted before anything paints; a new
+  // page starts over.
+  const [promotion, setPromotion] = useState<ModePromotion & { page: string | undefined }>({
+    page,
+    ...NO_PROMOTION,
+  });
+  const settled = settlePromotion(entries, promotion.page === page ? promotion : NO_PROMOTION, active, busy ?? null);
+  if (
+    promotion.page !== page ||
+    promotion.mode !== settled.mode ||
+    promotion.pick !== settled.pick ||
+    promotion.before !== settled.before
+  ) {
+    setPromotion({ page, ...settled });
+  }
+  const promoted = settled.mode;
+  const { segments, more } = splitModeEntries(entries, promoted);
+  const words = modeSeatWords(entries);
+
+  // Re-picks against the row as laid out right now. `sync` for the observers:
+  // their updates would otherwise land a frame late, after the old view painted.
+  const evaluateRef = useRef<(sync: boolean) => void>(() => {});
+  evaluateRef.current = (sync) => {
+    const root = rootRef.current;
+    const bar = root?.closest<HTMLElement>("#breadcrumb");
+    if (!root || !bar || !roomyRef.current || !compactRef.current) return;
+    // A HIDDEN TAB (its frame `display: none`) reads every width as 0: hold
+    // the view it had, so it comes back wearing it rather than the dropdown.
+    if (bar.clientWidth === 0) return;
+    const room = measurePathRoom(bar);
+    // No resting path to read (the box is open, or the path is being edited):
+    // hold the current view rather than guess.
+    if (room === null) return;
+    const next = pickModeView(
+      {
+        roomy: roomyRef.current.getBoundingClientRect().width,
+        compact: compactRef.current.getBoundingClientRect().width,
+      },
+      root.getBoundingClientRect().width + room,
+      viewRef.current,
+    );
+    if (next === viewRef.current) return;
+    viewRef.current = next;
+    // A popup anchored to a trigger that is about to change shape would be
+    // anchored to nothing.
+    const apply = () => {
+      close();
+      moreMenu.close();
+      setView(next);
+    };
+    if (sync) flushSync(apply);
+    else apply();
+  };
+
+  const shown = modeMenuShown(entries, active);
+  const entriesKey = entries
+    .map((e) => e.mode + (e.pending ? "?" : "") + (e.disabledReason ? "!" : ""))
+    .join(",");
+  useLayoutEffect(() => {
+    if (shown) evaluateRef.current(false);
+  }, [shown, entriesKey, active, view]);
+
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const bar = root?.closest<HTMLElement>("#breadcrumb");
+    if (!shown || !root || !bar) return;
+    const run = () => evaluateRef.current(true);
+    const ro = new ResizeObserver(run);
+    ro.observe(bar);
+    ro.observe(root);
+    if (roomyRef.current) ro.observe(roomyRef.current);
+    if (compactRef.current) ro.observe(compactRef.current);
+    // The path itself: crumbs mount and unmount as the box rests and opens,
+    // change with the path, and the box's own reservations ride inline style.
+    const mo = new MutationObserver(run);
+    mo.observe(bar, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ["class", "style"],
+    });
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+    };
+  }, [shown, rootRef]);
+
+  if (!shown) return null;
+
+  const busyMode = busy ?? null;
+  const activeMode = entries.some((e) => e.mode === active) ? active : undefined;
+  const moreWord = `${more.length} more`;
+  const moreViews = `${more.length} more views`;
+  const pick = (mode: string) => {
+    close();
+    moreMenu.close();
+    // A pick from More takes seat 2 now, not when the page has switched: the
+    // segment is there to carry the busy spinner meanwhile (beginPromotion:
+    // never for a pending or unavailable row).
+    const next = beginPromotion(entries, settled, mode);
+    if (next !== settled) setPromotion({ page, ...next });
+    onSelect(mode);
+  };
+  // ONE TAB STOP for the segments (roving tabindex, as the app's other radio
+  // groups — ScheduleTaskViews `onRadioKey`): the checked one, else the first
+  // that can be pressed (nothing is active); Tab then goes on to More.
+  const usable = (e: ModeMenuEntry) => !e.pending && !e.disabledReason;
+  const tabStop = segments.find((e) => e.mode === active && usable(e))?.mode ?? segments.find(usable)?.mode;
+  // The arrows walk the segments and the walk wraps; Home/End jump. FOCUS
+  // ONLY, as `onRadioKey`: every pick swaps the page's frame, so arrowing
+  // across three modes would load three views nobody asked for — the pick
+  // stays on Space/Enter, which a <button> gives for nothing.
+  const onSegmentKey = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (!["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    const group = e.currentTarget.parentElement;
+    if (!group) return;
+    const rows = Array.from(group.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)'));
+    const at = rows.indexOf(e.currentTarget);
+    if (at < 0) return;
+    e.preventDefault();
+    const next =
+      e.key === "Home"
+        ? 0
+        : e.key === "End"
+          ? rows.length - 1
+          : e.key === "ArrowLeft" || e.key === "ArrowUp"
+            ? (at - 1 + rows.length) % rows.length
+            : (at + 1) % rows.length;
+    rows[next]?.focus();
+  };
 
   return (
-    <div className="mode-menu" ref={rootRef}>
-      <button
-        type="button"
-        className="bar-ctl bar-ctl-bordered mode-menu-btn"
-        aria-haspopup="menu"
-        aria-expanded={pos !== null}
-        aria-label={activeEntry || switching ? "View mode: " + label : label}
-        title={switching ? label + " — switching…" : "Change view mode"}
-        onClick={toggle}
-      >
-        {/* The spinner takes the icon's place for the length of the switch. */}
-        <span className="mode-menu-icon">
-          {switching ? <span className="mode-icon-spinner" /> : activeEntry?.icon}
-        </span>
-        {/* The label slot is sized by EVERY mode name at once (hidden ghost
-            rows stacked on one grid cell), so the trigger holds the widest
-            name's width: switching modes doesn't resize the button, and the
-            popup — floored to the trigger — stays the same width too. */}
-        <span className="mode-menu-label">
-          {entries.map((e) => (
-            <span key={e.mode} className="mode-menu-label-ghost" aria-hidden="true">
-              {modeTitle(e.mode)}
-            </span>
-          ))}
-          <span>{label}</span>
-        </span>
-        <CaretIcon open={pos !== null} />
-      </button>
-      {backdrop}
-      {pos &&
-        createPortal(
-        <div
-          ref={popupRef}
-          className="bar-menu-popup"
-          role="menu"
-          aria-label="View mode"
-          style={{ top: pos.top, left: pos.left, right: pos.right, minWidth: pos.width }}
-        >
-          {entries.map((e) => (
+    <div
+      className="mode-menu"
+      ref={(el) => {
+        rootRef.current = el;
+        moreMenu.rootRef.current = el;
+      }}
+    >
+      {view === "menu" ? (
+        <ModeMenuTrigger entries={entries} active={active} busy={busy} open={pos !== null} onClick={toggle} />
+      ) : (
+        <div className="mode-tabs">
+          <div className="mode-tabs-group" role="radiogroup" aria-label="View mode">
+            {segments.map((e, i) => {
+              const isActive = e.mode === active;
+              const word = view === "roomy" || isActive;
+              const name = modeTitle(e.mode);
+              return (
+                <button
+                  key={e.mode}
+                  type="button"
+                  role="radio"
+                  aria-checked={isActive}
+                  aria-label={word ? undefined : name}
+                  className={"bar-ctl mode-tab" + (word ? "" : " bar-ctl-icon") + (isActive ? " active" : "")}
+                  tabIndex={e.mode === tabStop ? 0 : -1}
+                  onKeyDown={onSegmentKey}
+                  disabled={e.pending || !!e.disabledReason}
+                  title={e.pending ? "Checking if this view applies…" : (e.disabledReason ?? (word ? undefined : name))}
+                  onClick={() => pick(e.mode)}
+                >
+                  <span className="mode-menu-icon">
+                    {e.pending || e.mode === busyMode ? <span className="mode-icon-spinner" /> : e.icon}
+                  </span>
+                  {/* The segment hugs its own icon and word (owner, 2026-12-01:
+                      "make it fit the word and icon"); only the ghosts below
+                      reserve the worst case, to pick the view. */}
+                  {word && <span className="mode-tab-label">{name}</span>}
+                </button>
+              );
+            })}
+          </div>
+          {more.length > 0 && (
             <button
-              key={e.mode}
               type="button"
-              role="menuitemradio"
-              aria-checked={e.mode === activeEntry?.mode}
-              className={
-                "bar-menu-item" +
-                (e.mode === activeEntry?.mode ? " active" : "") +
-                (e.pending ? " pending" : "")
-              }
-              /* Two ways to be unselectable, one mechanism: the native disabled
-                 button and its native tooltip (`.bar-menu-item:disabled` in
-                 explorer.css dims both alike). The spinner is the PENDING one's
-                 alone — an unavailable row keeps its own icon, because it is not
-                 waiting for anything and a spinner over a settled answer reads
-                 as a menu that never finishes loading. */
-              disabled={e.pending || !!e.disabledReason}
-              title={e.pending ? "Checking if this view applies…" : e.disabledReason}
-              onClick={() => {
-                close();
-                onSelect(e.mode);
-              }}
+              className={"bar-ctl mode-tab mode-tab-more" + (view === "compact" ? " bar-ctl-icon" : "")}
+              aria-haspopup="menu"
+              aria-expanded={moreMenu.pos !== null}
+              aria-label={moreViews}
+              title={view === "compact" ? moreViews : undefined}
+              onClick={moreMenu.toggle}
             >
-              <span className="bar-menu-item-icon">
-                {e.pending ? <span className="mode-icon-spinner" /> : e.icon}
+              {/* "<N> more": how many modes its menu holds — the same count
+                  whatever is promoted, so the word never changes width. */}
+              {view === "roomy" && <span className="mode-tab-label">{moreWord}</span>}
+              {/* One slot for the caret and the busy spinner, the same width
+                  in the ghost, so a switch to a mode behind More does not
+                  widen the button past what was measured. */}
+              <span className="mode-tab-caret">
+                {busyMode !== null && more.some((e) => e.mode === busyMode) ? (
+                  <span className="mode-icon-spinner" />
+                ) : (
+                  <CaretIcon open={moreMenu.pos !== null} />
+                )}
               </span>
-              <span className="bar-menu-item-label">{modeTitle(e.mode)}</span>
             </button>
-          ))}
-        </div>,
-        document.body
+          )}
+        </div>
+      )}
+      {/* The two strips' widths, drawn where nobody sees them: hidden, out of
+          flow, hanging leftwards from the control so they never widen the
+          page. Spans in the segments' own classes and word slots, so they
+          measure what the buttons would, worst case. */}
+      <span className="mode-tabs-ghosts" aria-hidden="true">
+        <ModeTabsGhost innerRef={roomyRef} words={words} moreWord={more.length > 0 ? moreWord : null} compact={false} />
+        <ModeTabsGhost innerRef={compactRef} words={words} moreWord={more.length > 0 ? moreWord : null} compact />
+      </span>
+      {backdrop}
+      {moreMenu.backdrop}
+      {pos && (
+        <ModeMenuPopup popupRef={popupRef} pos={pos} entries={entries} active={activeMode} onPick={pick} />
+      )}
+      {moreMenu.pos && (
+        <ModeMenuPopup
+          popupRef={moreMenu.popupRef}
+          pos={moreMenu.pos}
+          entries={more}
+          active={activeMode}
+          onPick={pick}
+        />
       )}
     </div>
+  );
+}
+
+// One view's strip at its worst-case width: every seat's word slot sized by
+// all its candidates (roomy), or ONE seat worded with every seated mode's name
+// and the rest their icon (compact — which seat it is changes nothing, the
+// icon seats are one width). The icon slot is a fixed 16px, so an empty one
+// measures the same as a filled one.
+function ModeTabsGhost({
+  innerRef,
+  words,
+  moreWord,
+  compact,
+}: {
+  innerRef: MutableRefObject<HTMLSpanElement | null>;
+  words: { seats: string[][]; compact: string[] };
+  moreWord: string | null;
+  compact: boolean;
+}) {
+  return (
+    <span className="mode-tabs" ref={innerRef} data-view={compact ? "compact" : "roomy"}>
+      <span className="mode-tabs-group">
+        {words.seats.map((seat, i) => {
+          const word = !compact || i === 0;
+          return (
+            <span key={i} className={"bar-ctl mode-tab" + (word ? "" : " bar-ctl-icon")}>
+              <span className="mode-menu-icon" />
+              {word && <SeatWord words={compact ? words.compact : seat} />}
+            </span>
+          );
+        })}
+      </span>
+      {moreWord !== null && (
+        <span className={"bar-ctl mode-tab mode-tab-more" + (compact ? " bar-ctl-icon" : "")}>
+          {!compact && <span className="mode-tab-label">{moreWord}</span>}
+          <span className="mode-tab-caret">
+            <CaretIcon open={false} />
+          </span>
+        </span>
+      )}
+    </span>
   );
 }
 

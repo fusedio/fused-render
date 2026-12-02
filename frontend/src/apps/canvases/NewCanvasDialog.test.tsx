@@ -1,4 +1,4 @@
-// The New canvas dialog (D1497): one labeled field with the workbench's
+// The New canvas dialog (D1497): one field labeled by the title, holding the workbench's
 // suggestion, the name rules judged against the LIVE listing, and a create
 // whose failure stays in the dialog for a retry.
 import { installDomShim, installPortalContainer, removePortalContainer } from "@platform/lib/testDomShim";
@@ -42,7 +42,7 @@ const text = (n: ReactTestInstance): string =>
 const input = (r: ReactTestRenderer) => hosts(r, (n) => n.props.id === "canvas-new-name")[0]!;
 const button = (r: ReactTestRenderer, label: RegExp) =>
   hosts(r, (n) => n.type === "button" && label.test(text(n)))[0]!;
-const createBtn = (r: ReactTestRenderer) => button(r, /^(Create & open|Creating…)$/);
+const createBtn = (r: ReactTestRenderer) => button(r, /^(Create|Creating…)$/);
 const errorLine = (r: ReactTestRenderer) =>
   hosts(r, (n) => n.props.id === "canvas-new-error").map(text)[0] ?? null;
 const type = (r: ReactTestRenderer, value: string) =>
@@ -55,25 +55,30 @@ test("opens on one labeled field holding the next canvas_<n>, ready to create", 
   expect(field.props.value).toBe("canvas_5");
   const label = hosts(r, (n) => n.type === "label")[0]!;
   expect(label.props.htmlFor).toBe(field.props.id);
-  expect(text(label)).toBe("Canvas name");
+  // The title is the label: it also names the dialog.
+  expect(text(label)).toBe("New canvas");
+  const dialogEl = hosts(r, (n) => n.props.role === "dialog")[0]!;
+  expect(dialogEl.props["aria-labelledby"]).toBe(label.props.id);
   // The dialog has exactly one text field: the confusion this replaced was two.
   expect(hosts(r, (n) => n.type === "input")).toHaveLength(1);
   expect(createBtn(r).props.disabled).toBe(false);
   expect(errorLine(r)).toBeNull();
 });
 
-test("says where the canvas goes, following the typed name", () => {
+test("the env tag says where it goes, the clone folder as its tooltip", () => {
   const { r } = dialog();
-  const where = () => text(hosts(r, (n) => n.props.className === "canvas-new-where")[0]!);
-  expect(where()).toBe("Creates it in Production, clones it to ~/Fused/canvas/prod/canvas_5 and opens it.");
+  const tag = () => hosts(r, (n) => n.props.className === "canvas-new-env")[0]!;
+  expect(text(tag())).toBe("Production");
+  expect(tag().props.title).toBe("~/Fused/canvas/prod/canvas_5");
   type(r, "flood risk");
-  expect(where()).toContain("~/Fused/canvas/prod/flood_risk");
+  expect(tag().props.title).toBe("~/Fused/canvas/prod/flood_risk");
 });
 
-test("without a clone folder the line names only the environment", () => {
+test("without a clone folder the tag names only the environment", () => {
   const { r } = dialog({ canvasesDir: null });
-  const where = text(hosts(r, (n) => n.props.className === "canvas-new-where")[0]!);
-  expect(where).toBe("Creates it in Production and opens it.");
+  const tag = hosts(r, (n) => n.props.className === "canvas-new-env")[0]!;
+  expect(text(tag)).toBe("Production");
+  expect(tag.props.title).toBeUndefined();
 });
 
 test("typing is sanitized and a taken name blocks Create with the workbench's message", () => {
@@ -145,7 +150,7 @@ test("a failed create shows its message in the dialog and allows a retry", async
   });
   await act(async () => createBtn(r).props.onClick());
   expect(errorLine(r)).toBe("fused workbench canvas create failed: 403");
-  expect(text(createBtn(r))).toBe("Create & open");
+  expect(text(createBtn(r))).toBe("Create");
   expect(createBtn(r).props.disabled).toBe(false);
   await act(async () => createBtn(r).props.onClick());
   expect(attempts).toBe(2);

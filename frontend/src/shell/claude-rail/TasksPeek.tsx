@@ -98,8 +98,8 @@ export function TasksPeek() {
   const up = card.up;
   // OPENED BY A COUNT ITEM (tasks-peek-store `TasksSeed`; owner, 2026-11-30):
   // the Project view on that section's folders, for as long as the seed
-  // stands — and the card's Open carries it to the page (the workspace's
-  // panel), "if I click open it shows that to me in sidebar".
+  // stands — and the card's Open carries it to the page (in a workspace,
+  // the Tasks tab on the left; owner, 2026-12-01, WS-49).
   const liveSeed = useTasksCardSeed();
   // THE SEED GOES WITH THE CARD: once the card is down the next opening is
   // the opener's to seed (the Tasks door: none) — never a seed left behind
@@ -235,6 +235,8 @@ export function TasksPeek() {
       store={tasksCardStore}
       href="/tasks"
       className="claude-rail-tasks-peek"
+      // Pinned, it stands while the open panel takes its door away (WS-49).
+      standsWithoutDoor={isWorkspaceHost()}
       ariaLabel={chat ? `${title} — chat` : "Tasks"}
       subOpen={!!chat}
       onClaim={claim}

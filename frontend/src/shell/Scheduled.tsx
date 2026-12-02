@@ -49,6 +49,7 @@
 // list that also held next Tuesday would answer a different question.
 //
 // Section layout and per-action busy/error state follow shell/Mounts.tsx.
+import { openPlusDoor } from "@shell/claude-rail/plus-card-store";
 import {
   startTransition,
   useCallback,
@@ -144,8 +145,22 @@ import { TOOLBAR_MERGE_LEVEL, useToolbarFit } from "./row-fit";
 import { useTaskPeekEnabled } from "./task-peek-flag";
 import { TaskPeek, useTaskPeekHost, useTaskPeekLayout } from "./TaskPeek";
 import { TaskPeekFrame, useTaskPeekSlot } from "./TaskPeekFrame";
-import { openPeek } from "./task-peek-store";
+import {
+  CardPeekContext,
+  openPeek,
+  peekSearch,
+  readPeekParam,
+  registerTabPeekDoor,
+  resolvePeekKey,
+  type CardPeek,
+} from "./task-peek-store";
 import { isUnderDir } from "./current-apps-lib";
+import { taskChatDoor, taskHref } from "./tasks-lib";
+import { dialogCannotOpen, tasksLinkOpen, type TasksFormOpen } from "./tasks-tab-lib";
+import { askHostDialog, IN_WS_TAB, refocus, type HostDialog } from "./tasks-tab";
+import { navigateUrl } from "@platform/lib/router";
+import { openInWorkspace, usePanelChat } from "@platform/lib/workspace-bridge";
+import { chatHoldKey } from "./workspace/workspace-lib";
 
 /** The app page's Tasks tab (shell/AppPage.tsx, D488) mounts this SAME page
  *  narrowed to one folder: every task whose project is `project` or sits inside
@@ -697,33 +712,58 @@ interface SeedView {
   shared: TaskFilters;
 }
 
+/** THE PAGE AS THE WORKSPACE HOST'S DIALOG (SPEC §56 WS-49): one opening
+ *  of the form, asked for by the Tasks page in a tab (`TasksFormOpen`);
+ *  whether that page is planning (on the calendar); and what the host hears
+ *  back — the form saved something, the form went. */
+export interface ScheduledDialog {
+  open: TasksFormOpen;
+  planning: boolean;
+  onChanged: () => void;
+  onClosed: () => void;
+}
+
 /** THE TASKS PAGE IN THE RAIL'S CARD (owner, 2026-11-07; shell/claude-rail
  *  TasksPeek, `inCard`): the same page, less what belongs to a page — no
  *  "Tasks" heading (the card's head says it), no side peek of its own (a press
  *  opens the chat in the card: task-peek-store `CardPeekContext`), and no URL
  *  read or written (the view is the remembered one; `?edit=`, `?new=1` and
  *  `?draft=` are the page's to spend). The toolbar's fit ladder is always on:
- *  the card is window A's width. */
+ *  the card is window A's width.
+ *
+ *  IN A WORKSPACE TAB (SPEC §56 WS-49; owner, 2026-12-01) the page is the
+ *  Tasks tab: no side peek of its own — a task's press opens its chat in the
+ *  window's right panel (task-peek-store `registerTabPeekDoor`), and the row
+ *  whose chat the panel shows is the selected one — and its New task form,
+ *  in every opening, is drawn by the host over the whole window (`dialog`,
+ *  below, is that host's copy of this page). */
 export default function Scheduled({
   scope,
   inCard = false,
-  newTask = false,
   seed = null,
+  dialog = null,
 }: {
   scope?: TasksScope;
   inCard?: boolean;
   /** OPENED ON THE PROJECT VIEW, FILTERED TO THESE FOLDERS — FOR NOW (owner,
    *  2026-11-30; a workspace rail's count item, tasks-peek-store
-   *  `TasksSeed`): the card or the panel's Tasks shows that view while the
-   *  seed stands, and NOTHING of it is saved — not the view, not the filter.
-   *  A change made under it (another tab, another filter) is the seed's own
-   *  and goes with it; with the seed gone the page is as the reader left it. */
+   *  `TasksSeed`): the card or the seeded Tasks tab (`/tasks?seed=…`) shows
+   *  that view while the seed stands, and NOTHING of it is saved — not the
+   *  view, not the filter. A change made under it (another view, another
+   *  filter) is the seed's own and goes with it; with the seed gone the page
+   *  is as the reader left it. */
   seed?: { projects: readonly string[] } | null;
-  /** The "+ New task" button even `inCard`: the workspace panel's Tasks has no
-   *  + one row away (owner, 2026-11-29: "there is no new task button in tasks
-   *  right sidebar"). */
-  newTask?: boolean;
+  /** THE HOST'S DIALOG MODE (`ScheduledDialog`): nothing but the form, opened
+   *  once on mount the way `dialog.open` says, through this page's own
+   *  doors. No URL read or written, no peek. */
+  dialog?: ScheduledDialog | null;
 } = {}) {
+  // THE TASKS TAB (header): a Tasks page in a workspace tab's document — not
+  // the rail's card, not the host's dialog copy.
+  const wsTab = IN_WS_TAB && !inCard && !dialog;
+  // The page's own URL is its to read and spend everywhere but the card and
+  // the host's dialog copy (whose document's URL is another page's).
+  const ownsUrl = !inCard && !dialog;
   // THIS PAGE IS THE POLLER while it is open. The sidebar's Tasks entry reads the
   // same rows (shell/tasksPulse) and would otherwise run a timer of its own
   // alongside this one — two calls to /api/tasks for one answer, at two
@@ -809,7 +849,7 @@ export default function Scheduled({
     // navigation (App.tsx keys it on the nav epoch), so a back button onto
     // `?view=board` comes through here rather than needing a subscription.
     // In the rail's card the URL is the page's, not the card's (header).
-    return inCard ? saved : viewFromSearch(location.search, saved);
+    return ownsUrl ? viewFromSearch(location.search, saved) : saved;
   });
   // THE SEED'S OWN VIEW AND FILTERS (the `seed` prop): held here, in memory,
   // keyed by the folders it names — a new seed starts over on the Project
@@ -827,11 +867,11 @@ export default function Scheduled({
   // so the initialiser above reads it there; the phone page (lan/main.tsx)
   // keeps it mounted across the peek's own history entries, so it is read here.
   useEffect(() => {
-    if (inCard) return;
+    if (!ownsUrl) return;
     const on = () => setView((v) => viewFromSearch(location.search, v));
     window.addEventListener("popstate", on);
     return () => window.removeEventListener("popstate", on);
-  }, [inCard]);
+  }, [ownsUrl]);
   // WHICH TABS THE SWITCHER SHOWS (Akshil, 2026-10-16) — the reader's own
   // row, a preference since D1386 (see `readViewTabs`); the defaults until
   // they edit it, and until the first read of this document lands.
@@ -1025,7 +1065,7 @@ export default function Scheduled({
     });
   };
   const openChatDraft = (task: Task) => {
-    openChatRecord(task.key, draftChatUrl(task), task.project || task.file || "");
+    askForm({ kind: "chat", key: task.key, from: draftChatUrl(task), at: task.project || task.file || "" });
   };
   /**
    * A DRAFT ROW'S PRESS, ON THIS PAGE — THE NEW TASK CARD, BOTH KINDS (Akshil,
@@ -1050,7 +1090,7 @@ export default function Scheduled({
     // …AND NO TIME, which is `reopenTime`'s rule stated the short way (Bugbot,
     // PR #1126, 2026-09-12): the card reads its own `when` out of the stored
     // form, and a form that stored none is an immediate task that must stay one.
-    openForm(null, null, NO_HOP, { id: task.draft_id, form: task.form ?? null });
+    askForm({ kind: "draft", id: task.draft_id, form: task.form ?? null });
   };
   /**
    * THE BOUND FORM, OPENED FROM THE THREAD LINE THAT QUOTES IT (Bugbot, PR
@@ -1076,8 +1116,93 @@ export default function Scheduled({
   const openBoundDraft = (task: Task) => {
     const session = (task.session_id ?? "").trim();
     if (!session) return;
-    openChatRecord(session, draftChatUrl(task), task.project || task.file || "");
+    askForm({ kind: "chat", key: session, from: draftChatUrl(task), at: task.project || task.file || "" });
   };
+  /**
+   * EVERY OPENING OF THE FORM, AS DATA (tasks-tab-lib `TasksFormOpen`), run
+   * through the doors above — the one switch from "which opening" to "which
+   * door", so the page, the deep links and the workspace host's copy of this
+   * page (`dialog`) cannot open the card two ways.
+   */
+  const runOpen = (open: TasksFormOpen) => {
+    switch (open.kind) {
+      case "new":
+        openForm(
+          open.at === null ? "blank" : new Date(open.at),
+          null,
+          open.from ? { key: "", from: open.from } : NO_HOP,
+          // `id: ""` IS "NO DRAFT" (see the `?new=1` arm below): the seed
+          // carries the folder a link named and nothing else.
+          open.target ? { id: "", form: { target: open.target } } : null,
+          open.folder ?? null,
+        );
+        return;
+      case "edit":
+        // Resolved once the schedule is here (the `editId` effect below).
+        setEditId(open.entry);
+        return;
+      case "draft":
+        // A reopened draft carries its own everything (the row's stored
+        // `form`), so whatever a deep link said earlier in this page's life
+        // is not about it — `NO_HOP` — AND NO TIME, which is `reopenTime`'s
+        // rule stated the short way (Bugbot, PR #1126, 2026-09-12): the card
+        // reads its own `when` out of the stored form, and a form that stored
+        // none is an immediate task that must stay one.
+        openForm(null, null, NO_HOP, { id: open.id, form: open.form });
+        return;
+      case "draftLink":
+        openDraftLink(open.id, open.from, open.hop);
+        return;
+      case "chat":
+        openChatRecord(open.key, open.from, open.at);
+        return;
+    }
+  };
+  /**
+   * …AND WHERE IT IS DRAWN. In a workspace TAB the host draws the form over
+   * the whole window (SPEC §56 WS-49; owner, 2026-12-01: a modal in the tab's
+   * frame covers only the tab): the opening goes to the host as data, the
+   * host's copy of this page runs it (`dialog`), and this page re-reads what
+   * the form changed and takes the keyboard back when it goes. No host to
+   * take it: this page's own form, as everywhere else.
+   */
+  const hostForm = useRef<HostDialog | null>(null);
+  const askForm = (open: TasksFormOpen) => {
+    if (wsTab) {
+      const back = typeof document === "undefined" ? null : document.activeElement;
+      const prev = hostForm.current;
+      hostForm.current = null;
+      const asked: HostDialog | null = askHostDialog(
+        {
+          kind: "form",
+          open,
+          planning: view === "calendar",
+          scope: scope ? { project: scope.project, entry: scope.entry ?? null } : null,
+        },
+        (answer) => {
+          if (answer === "changed") {
+            reload();
+            return;
+          }
+          if (hostForm.current === asked) hostForm.current = null;
+          if (answer !== "left") refocus(back);
+        },
+      );
+      if (asked) {
+        // The host put the earlier form away for this one: not ours to hear.
+        prev?.stop();
+        hostForm.current = asked;
+        return;
+      }
+      // Refused: the earlier host form goes before this page draws its own —
+      // never two forms.
+      prev?.close();
+    }
+    runOpen(open);
+  };
+  // A page that goes (a hop in the tab) stops listening; the form it asked
+  // for stays up — the reader's words are in it, and its autosave keeps them.
+  useEffect(() => () => hostForm.current?.stop(), []);
   // Search and the Draft chip, client-side only — nothing here is worth a URL
   // or a localStorage row: a filter is how you read the page this minute.
   const [shared, setShared] = useState<TaskFilters>(EMPTY_FILTERS);
@@ -1165,70 +1290,17 @@ export default function Scheduled({
   // not answered yet on first render; it is held here and resolved once the
   // schedule lands.
   const [editId, setEditId] = useState<string | null>(null);
+  // THE LINKS, SPENT ONCE ON ARRIVAL (tasks-tab-lib `tasksLinkOpen` reads
+  // them): the opening they name goes through `askForm` — this page's form,
+  // or in a workspace tab the host's — and the params leave the URL at once.
+  // The page's params to spend, never the rail card's (header).
   useEffect(() => {
-    // The page's params to spend, never the rail card's (header).
-    if (inCard) return;
-    const q = new URLSearchParams(location.search);
-    // `?edit=` TRAVELS ON ITS OWN TOO (Akshil, 2026-09-16): a scheduled-later row
-    // in a chat's Recent list presses it, and that press carries no `new=1`
-    // because there is no draft record behind it — only an entry to change or
-    // stop. Read before the hop's guard, and consumed below with the rest.
-    setEditId(q.get("edit"));
-    if (q.get("new") !== "1") {
-      if (!q.get("edit")) return;
-      q.delete("edit");
-      const left = q.toString();
-      history.replaceState(history.state, "", location.pathname + (left ? `?${left}` : ""));
-      return;
-    }
-    const key = q.get("draft") ?? "";
-    // A `?new=1` WITH NO KEY is the app page's own "+ New task" link: there is
-    // no chat behind it and nothing to read, so the card opens on Now ("blank",
-    // the same as the page's own "+ New task" button), not on a lead time.
-    if (!key) {
-      // …THOUGH IT MAY STILL SAY WHERE IT CAME FROM. A Schedule pressed in an
-      // EMPTY never-sent composer has no record to hand over — a draft with no
-      // words is a row saying nothing — but it does know the folder the chat is
-      // mounted on and the route back to it, and a blank card that opened on
-      // the reader's home with no way back would be the press half working
-      // (Akshil, 2026-09-16).
-      const from = q.get("from") ?? "";
-      const at0 = q.get("target") ?? "";
-      // `id: ""` IS "NO DRAFT", NOT A DRAFT CALLED "" (Bugbot 4028344040). The
-      // seed is here to carry the FOLDER and nothing else, and the card reads an
-      // empty id as a form nobody has minted — so a settings-only change on this
-      // blank card still writes no Untitled row. See `NewJobModal`'s `draftId`.
-      openForm(
-        "blank",
-        null,
-        from ? { key: "", from } : NO_HOP,
-        at0 ? { id: "", form: { target: at0 } } : null,
-      );
-    } else {
-      // ONE READ, AND THE CARD OPENS ON WHAT IT ANSWERS. The record holds the
-      // words, the tray and whatever settings a previous hop left on it, so
-      // there is one seeding rule (`chatHopSeed`) and no merge to get wrong.
-      //
-      // …AND A RECORD THAT ALREADY CARRIES A TIME IS A REOPEN, so it opens on
-      // that time rather than on the lead date (`reopenTime`, Bugbot PR #1126):
-      // `now+2m` here turned every reopened immediate draft into a scheduled
-      // one.
-      //
-      // A FAILED LOOKUP IS "UNKNOWN", NOT "NONE" (`fetchDrafts` answers null for
-      // a blip). The card opens anyway, on the key it was given — it is the
-      // SAME record either way, so an uninformed card costs a moment of empty
-      // fields and never a second draft. That is the difference one record
-      // makes: the failure mode used to be an eviction.
-      openChatRecord(key, q.get("from") ?? "", q.get("target") ?? "");
-    }
-    q.delete("new");
-    q.delete("draft");
-    q.delete("target");
-    q.delete("from");
-    q.delete("edit");
-    const rest = q.toString();
-    history.replaceState(history.state, "", location.pathname + (rest ? `?${rest}` : ""));
-  }, [inCard]);
+    if (!ownsUrl) return;
+    const { open, search } = tasksLinkOpen(location.search);
+    if (search === null) return;
+    history.replaceState(history.state, "", location.pathname + search);
+    if (open) askForm(open);
+  }, [ownsUrl]);
 
   /**
    * `?draft=<id>` — AN UNFINISHED NEW TASK FORM, PRESSED SOMEWHERE ELSE
@@ -1241,7 +1313,7 @@ export default function Scheduled({
    * `?new=1` OWNS THE `draft` PARAM WHEN IT IS THERE, and this arm stands down
    * for it: the hop's `?new=1&draft=<chat key>` names a CHAT record, the two
    * keys are both bare strings, and a card cannot be opened as both. One arm
-   * per shape, decided by `new`.
+   * per shape, decided by `new` (`tasksLinkOpen`).
    *
    * IT IS `openDraft`'S OWN ARM, reached by a param rather than by a row — same
    * id, same stored form, same `NO_HOP` and the same "no time" rule
@@ -1258,39 +1330,28 @@ export default function Scheduled({
    * Same generation as every other door that fetches first, so a second press
    * through any of them owns the modal.
    *
-   * The param is CONSUMED, exactly as `?new=1` is: a reload that reopened the
-   * card for ever is a URL worth nothing to go back to.
+   * `from` — THE WAY BACK, WHEN THERE IS ONE (Akshil, 2026-09-16). A draft
+   * ROW presses this URL bare: it was opened from a list, and there is no
+   * conversation behind it to return to. The chat composer's Schedule now
+   * presses it too — a never-sent chat mints a TASK draft per press rather
+   * than one chat record per folder (`apps/claude/sched/scheduled.taskDraftUrl`)
+   * — and that press DID come out of a chat, so it names the route home and
+   * the card draws "Back to chat" for it. No `key`: this card is editing a
+   * task draft, not a chat record.
+   *
+   * `hop` — A PRESS OUT OF A COMPOSER, NOT A ROW (Bugbot 4028344051). A draft
+   * row is a REOPEN and takes the time the draft stored, which for an
+   * immediate draft is none (`reopenTime`). A Schedule press is the same
+   * gesture the session hop's `?new=1` makes and must land the same way: on
+   * now+2m, with the card planning, so the when-row is open and the Schedule
+   * button is labelled for a scheduled run. Without it the card opened with no
+   * lead time and folded, and its confirm named a time the task would not
+   * wait for — it ran at once. A RECORD THAT ALREADY CARRIES A TIME STILL
+   * OUTRANKS THE LEAD, exactly as `openChatRecord` has it: a hop the reader
+   * made, went back from and made again opens on the time they picked.
    */
-  useEffect(() => {
-    if (inCard) return;
-    const q = new URLSearchParams(location.search);
-    if (q.get("new") === "1") return; // the hop's own param — see above
-    const id = q.get("draft");
-    if (!id) return;
-    // `&from=` — THE WAY BACK, WHEN THERE IS ONE (Akshil, 2026-09-16). A draft
-    // ROW presses this URL bare: it was opened from a list, and there is no
-    // conversation behind it to return to. The chat composer's Schedule now
-    // presses it too — a never-sent chat mints a TASK draft per press rather
-    // than one chat record per folder (`apps/claude/sched/scheduled.taskDraftUrl`)
-    // — and that press DID come out of a chat, so it names the route home and
-    // the card draws "Back to chat" for it. No `key`: this card is editing a
-    // task draft, not a chat record.
-    const from = q.get("from") ?? "";
+  const openDraftLink = (id: string, from: string, hopped: boolean) => {
     const hopTo: ChatHop = from ? { key: "", from } : NO_HOP;
-    // `&hop=1` — A PRESS OUT OF A COMPOSER, NOT A ROW (Bugbot 4028344051).
-    //
-    // A draft row is a REOPEN and takes the time the draft stored, which for an
-    // immediate draft is none (`reopenTime`). A Schedule press is the same
-    // gesture the session hop's `?new=1` makes and must land the same way: on
-    // now+2m, with the card planning, so the when-row is open and the Schedule
-    // button is labelled for a scheduled run. Without it the card opened with no
-    // lead time and folded, and its confirm named a time the task would not
-    // wait for — it ran at once.
-    //
-    // A RECORD THAT ALREADY CARRIES A TIME STILL OUTRANKS THE LEAD, exactly as
-    // `openChatRecord` has it: a hop the reader made, went back from and made
-    // again opens on the time they picked.
-    const hopped = q.get("hop") === "1";
     const lead = new Date(Date.now() + NEW_LINK_LEAD_MS);
     const openAt = (seed: DraftSeed | null): Date | null =>
       hopped ? reopenTime(seed) ?? lead : null;
@@ -1310,12 +1371,18 @@ export default function Scheduled({
         openForm(openAt(null), null, hopTo, { id, form: null });
       },
     );
-    q.delete("draft");
-    q.delete("hop");
-    q.delete("from");
-    const rest = q.toString();
-    history.replaceState(history.state, "", location.pathname + (rest ? `?${rest}` : ""));
-  }, [inCard]);
+  };
+
+  // THE HOST'S DIALOG COPY (`dialog`): its one opening, once, on mount.
+  useEffect(() => {
+    if (dialog) runOpen(dialog.open);
+  }, []);
+  // …and a schedule that NEVER loaded leaves it no form to draw (the form
+  // needs its permission modes): the dialog goes rather than stand unseen. A
+  // later failed poll leaves the form up (tasks-tab-lib `dialogCannotOpen`).
+  useEffect(() => {
+    if (dialog && dialogCannotOpen({ loadError, loaded: state !== null })) dialog.onClosed();
+  }, [loadError, state]);
 
   // Three feeds, one poll, INDEPENDENT failures — each is allowed to fail
   // without taking the others down, because each answers a different question
@@ -1550,7 +1617,10 @@ export default function Scheduled({
   // their items, fit their rows and send presses through `openPeek`, which
   // the card answers — and this page hosts none of its own.
   const peekFlag = useTaskPeekEnabled();
-  const peekOn = peekFlag || inCard;
+  // …AND IN A WORKSPACE TAB (header) the window's right panel is the peek:
+  // the views stamp their items and send their presses to it, whatever the
+  // page's own peek switch says.
+  const peekOn = peekFlag || inCard || wsTab;
   // The toolbar folds its words before it clips them (shell/row-fit.ts) — and
   // only while the feature is on, since the ladder arrived with it.
   const [toolbar, toolbarRef] = useToolbarFit(peekOn);
@@ -1559,7 +1629,7 @@ export default function Scheduled({
   // the very same panel, portalled into the frame the app page draws around
   // itself (TaskPeekFrame.tsx `useTaskPeekSlot`). The sidebar's task list and
   // the notifications are still outside any frame and still navigate.
-  const peekable = peekFlag && !inCard;
+  const peekable = peekFlag && !inCard && !wsTab && !dialog;
   useTaskPeekHost(peekable);
   const peek = useTaskPeekLayout(peekable);
   // Where a Scheduled mounted inside SOMEONE ELSE'S frame puts its panel: the
@@ -1591,6 +1661,8 @@ export default function Scheduled({
     setCreating(null);
     setEditing(null);
     setDraftSeed(null);
+    // The host's dialog copy: the form is gone, and so is the dialog.
+    dialog?.onClosed();
   };
 
   /**
@@ -1621,10 +1693,13 @@ export default function Scheduled({
 
   /**
    * …and where its chip goes: THE SIDE PEEK, which is the one door this page
-   * owns. It does not navigate — deliberately, and the page holds none of the
-   * tools for it (tasks-lib.test.ts pins that) — so where there is no peek to
-   * open, the chip stays a statement rather than becoming a dead control: the
-   * modal draws a button only for a card that hands it an `onOpen`.
+   * owns — the rail card's chat in the card, the workspace's panel from a
+   * Tasks tab (`openPeek`'s doors). This handler does not navigate —
+   * deliberately (new-task-form.test.ts pins it) — so where there is no peek
+   * to open, the chip stays a statement rather than becoming a dead control:
+   * the modal draws a button only for a card that hands it an `onOpen`. Only
+   * the host's dialog copy, which has no page under it, hops to the chat
+   * (`openSourceChat`).
    *
    * The card goes away first. The peek slides in BESIDE this page, which is
    * currently behind a modal, so opening one under the card would look like the
@@ -1635,18 +1710,72 @@ export default function Scheduled({
     closeCard();
     openPeek(task.key);
   };
+  // …and from the workspace host's dialog copy (`dialog`), the panel: the
+  // task's chat, as the Tasks tab's own press opens it.
+  // The hop goes FIRST: the host takes a hop made while its form is up as
+  // the form leaving (no keyboard back to the tab — it follows the chat), and
+  // the close after it then finds nothing left to close.
+  const openSourceChat = (task: Task) => {
+    const href = taskChatDoor(task) ?? taskHref(task);
+    if (href) void navigateUrl(href);
+    closeCard();
+  };
+
+  // THE TASKS TAB'S PRESSES GO TO THE PANEL (header; task-peek-store
+  // `registerTabPeekDoor`): a task's chat door, opened by the host's rules —
+  // the panel opens if it was closed, a chat there with unsent words asks
+  // first. A task with no conversation answers false, and its press does
+  // what it does anywhere.
+  const tabToken = useRef({});
+  useEffect(() => {
+    if (!wsTab) return;
+    return registerTabPeekDoor(tabToken.current, (key, anchor) => {
+      const task = tasksRef.current.find((t) => t.key === key);
+      const href = task ? taskChatDoor(task, anchor) : null;
+      return !!href && openInWorkspace(href);
+    });
+  }, [wsTab]);
+  // THE SELECTED ROW IS THE PANEL'S CHAT (WS-49): the row the host's panel
+  // shows, as the views read a peeked key (`CardPeekContext`, the rail
+  // card's own seam).
+  const panelChat = usePanelChat(wsTab);
+  const tabKey = wsTab ? chatHoldKey(panelChat?.sessionId ?? null, panelChat?.queued ?? null, tasks) : null;
+  const tabPeek = useMemo<CardPeek>(() => ({ key: tabKey }), [tabKey]);
+  // "OPEN IN TASKS" (`/tasks?peek=<key>`): the Tasks tab shows that row and
+  // the panel its chat — never a peek in the tab. The param is spent at once
+  // (a reload or a Back is the host URL's `_right` to restore, never this
+  // tab's), and the chat opens once the listing names the task; a key no
+  // full listing names is let go.
+  const deepPeek = useRef<string | null>(null);
+  useEffect(() => {
+    if (!wsTab) return;
+    const key = readPeekParam(location.search);
+    if (!key) return;
+    deepPeek.current = key;
+    history.replaceState(history.state, "", location.pathname + peekSearch(location.search, null));
+  }, [wsTab]);
+  useEffect(() => {
+    const key = deepPeek.current;
+    if (!key || !tasksLoaded) return;
+    const resolved = resolvePeekKey(key, tasks);
+    const task = resolved ? tasks.find((t) => t.key === resolved) : undefined;
+    if (task && taskChatDoor(task)) {
+      deepPeek.current = null;
+      openPeek(task.key);
+    } else if (readListing() !== null) deepPeek.current = null;
+  }, [tasks, tasksLoaded]);
 
   // Editing is addressed by ENTRY id, not by task: a task is a thread, and a
   // thread has nothing to edit — only a message that has not gone out yet does.
   // An occurrence resolves to its template, because changing "tomorrow's run"
   // of a repeating task means changing the rule.
+  // A ROW'S EDIT GOES THROUGH THE `editId` EFFECT BELOW, deliberately (SPEC
+  // §56 WS-49): it is the one road an `edit` opening takes, here and in the
+  // workspace host's copy of this page, which has to wait for its own
+  // schedule. On the page it costs one extra render before the card is up.
   const editEntry = (entryId: string) => {
-    const entry = entries.find((e) => e.id === entryId);
-    if (!entry) return;
-    const template = entry.template_id
-      ? entries.find((e) => e.id === entry.template_id)
-      : null;
-    openForm(null, template ?? entry);
+    if (!entries.some((e) => e.id === entryId)) return;
+    askForm({ kind: "edit", entry: entryId });
   };
 
   // Resolve `?edit=<entry id>` once the schedule has actually arrived. The chat
@@ -1669,9 +1798,131 @@ export default function Scheduled({
       : null;
     if (entry) {
       openForm(null, template ?? entry);
+    } else {
+      // The host's dialog copy opened on nothing: the dialog goes.
+      dialog?.onClosed();
     }
     setEditId(null);
   }, [editId, state]);
+
+  // THE FORM, wherever this page draws it: the page, the card — and alone,
+  // as the workspace host's dialog copy (`dialog`).
+  const modal = (creating !== null || editing || draftSeed) && state && (
+        <NewJobModal
+          // Keyed on WHICH OPENING this is, and on what is being edited, because
+          // the form reads `editing` in `useState` initialisers — they run once,
+          // on mount.
+          //
+          // The entry half is what the `?edit=<id>` deep link needs: it cannot
+          // avoid arriving in two steps — it opens the modal immediately and can
+          // only resolve the entry once the schedule fetch answers — so without
+          // it the card mounted on `editing = null` and then sat there with both
+          // fields blank under an "Edit task" heading.
+          //
+          // `openSeq` is the other half and the one that makes this an IDENTITY
+          // rather than a mode: `"new"` was the same string for every new-task
+          // opening and for every calendar slot, so React reused the mount and
+          // the card came up wearing the last form's answers — a Repeat rule the
+          // user never chose, one Save away from a real repeating task. See
+          // `openSeq` above.
+          // …and a DRAFT is a third identity, for the same reason: its fields are
+          // read in `useState` initialisers, so re-opening one over a card that
+          // was showing another must be a fresh mount.
+          key={`${
+            hop.key
+              ? `chat:${hop.key}`
+              : draftSeed
+                ? `draft:${draftSeed.id}`
+                : editing
+                  ? `edit:${editing.id}`
+                  : "new"
+          }#${openSeq}`}
+          initialTime={creating instanceof Date ? creating : null}
+          // Scoped, a new task is a task FOR THIS APP: the entry page is
+          // prefilled so the modal opens ready to type, because a task made
+          // from inside an app is nearly always about the page, not the folder
+          // around it. The folder is the fallback when the app has no entry.
+          // Prefill only — the field shows exactly what will be saved, and
+          // deleting the filename back to the folder is the user's to make. A
+          // deep link's own target still wins: it named a path on purpose.
+          // A SECTION'S + NAMES ITS FOLDER ON PURPOSE, so it outranks the
+          // scope's own prefill (Bugbot, #1756): on an app-scoped tab the
+          // Project view's folder is the app's anyway, and the card must open
+          // on the folder the reader pressed, not the app's entry page.
+          initialTarget={folderSeed ?? scope?.entry ?? scope?.project ?? null}
+          // The stored record, handed back whole — a task draft's own form, or
+          // a chat record turned into one by `chatHopSeed`. Null on every
+          // opening that had nothing stored behind it.
+          initialDraft={draftSeed}
+          // THE CHAT RECORD THIS CARD IS EDITING (design "one record", §1).
+          // Not a key to supersede and delete: the card autosaves back onto this
+          // very record, so the hop and the composer are two doors onto one
+          // stored thing. `""` on every opening that did not come from a chat.
+          chatKey={hop.key}
+          chatBack={hop.from}
+          // SCOPED, THE PATH IS NOT A QUESTION (design.md §2): a task made from
+          // inside an app runs against that app, so the field states the target
+          // instead of asking for it. The unscoped `/tasks` page is untouched —
+          // there the folder is the first thing the card has to ask.
+          lockTarget={!!scope}
+          // WHICH TASK THIS CARD CAME OUT OF, and the way to it — see
+          // `sourceTask` above. The modal draws the chip; where a task opens
+          // stays this page's answer, because it is the one holding the peek.
+          sourceTask={
+            sourceTask
+              ? {
+                taskId: sourceTask.task_id,
+                // Pressable only where there is a peek to open — see
+                // `openSourceTask`.
+                // …or the rail's card, which opens it in itself, or the
+                // workspace's panel (the Tasks tab, the host's dialog copy).
+                onOpen: dialog
+                  ? () => openSourceChat(sourceTask)
+                  : peekable || inCard || wsTab
+                    ? () => openSourceTask(sourceTask)
+                    : null,
+              }
+              : null
+          }
+          editing={editing}
+          // IS THIS CARD BEING USED TO PLAN? Three ways it is: the reader is on
+          // the calendar (where "when" is the question the view itself asks),
+          // the opening carried a time (a slot click), or an existing task is
+          // being changed. From the List or the Board it is not, and the
+          // when-row folds into More options — a task typed there is one to run
+          // now, and the row was what everybody skipped past (Akshil,
+          // 2026-08-23).
+          // The host's dialog copy plans as the Tasks tab that asked does.
+          planning={(dialog ? dialog.planning : view === "calendar") || creating instanceof Date || !!editing}
+          permissionModes={state.permission_modes}
+          // Newest-first fallback recents: past entries arrive newest first,
+          // and the modal dedupes against the folders it already remembers.
+          recentTargets={entries.map((e) => e.target)}
+          // THE SAME FOLDERS THE PROJECT FILTER OFFERS (Akshil, 2026-09-19:
+          // "when I clear the path and search, it should search from projects —
+          // the same project options I have in the filter beside the New task
+          // button"). One array, computed once above and handed to both
+          // controls, so the two lists can never drift apart: a folder the
+          // toolbar can filter by is a folder this card can be pointed at.
+          projects={projects}
+          // NOTHING TO CLEAR HERE ANY MORE, and that is the fix rather than an
+          // omission (Akshil, 2026-09-12). The hop used to be six values undone
+          // one by one on close — with `attachments` missing from the list, so a
+          // composer handoff's picture rode into every New task card opened
+          // afterwards. The opening states its own hop now (`openForm`), so a
+          // close has nothing to forget and no list to keep in step.
+          // CLOSING A DRAFT KEEPS IT (design.md, Decisions): the card is put
+          // away, the draft stays — as its own row, or as the `Draft` chip on
+          // the conversation it is bound to — and the modal's own autosave has
+          // already flushed on unmount. See `closeCard`, which the source chip
+          // takes too.
+          onClose={closeCard}
+          onCreated={() => {
+            reload();
+            dialog?.onChanged();
+          }}
+        />
+      );
 
   // THE FRAME, and only a name for it while the peek is off: the page is
   // exactly what it was, and the flex row below is added only on `/tasks`.
@@ -1798,17 +2049,21 @@ export default function Scheduled({
               // taking it away.
               merged={toolbar.level >= TOOLBAR_MERGE_LEVEL}
             />
-            {/* NOT IN THE RAIL'S TASKS CARD (owner, 2026-11-08: "remove the +
-                button inside the window A tasks page"): the rail's own + is
-                that door, one row away, and opens the New task card as
-                window A's popover; a second + inside the card opened the
-                modal over it. */}
-            {(!inCard || newTask) && (
-              <button type="button" className="btn btn-primary schedule-new" aria-label="New task"
-                      onClick={() => openForm("blank", null)}>
-                +<span className="schedule-fit-lbl"> New task</span>
-              </button>
-            )}
+            {/* IN THE RAIL'S TASKS CARD TOO (owner, 2026-12-01: "add + new
+                button in window A, new task popup window; let's not hide it" —
+                it was left out there from 2026-11-08, when a + inside the
+                card opened the modal over it). There it is the rail's own +
+                door: the New task card as window A's popover (plus-card-store
+                `openPlusDoor`). With no rail to open it, and on the page, the
+                form is this page's — the host's, over the window, in a
+                workspace tab (`askForm`). */}
+            <button type="button" className="btn btn-primary schedule-new" aria-label="New task"
+                    onClick={() => {
+                      if (inCard && openPlusDoor()) return;
+                      askForm({ kind: "new", at: null });
+                    }}>
+              +<span className="schedule-fit-lbl"> New task</span>
+            </button>
             </>)}
           </div>
 
@@ -1842,7 +2097,7 @@ export default function Scheduled({
               queued={queued}
               running={running}
               onReload={reload}
-              onCreateAt={(t) => openForm(t, null)}
+              onCreateAt={(t) => askForm({ kind: "new", at: t.getTime() })}
               onEditEntry={editEntry}
             />
           ) : view === "board" ? (
@@ -1873,7 +2128,7 @@ export default function Scheduled({
               peekOn={peekOn}
               home={home}
               onReload={reload}
-              onNewTask={() => openForm("blank", null)}
+              onNewTask={() => askForm({ kind: "new", at: null })}
               onOpenDraft={openDraft}
             />
           ) : view === "cards" ? (
@@ -1915,7 +2170,7 @@ export default function Scheduled({
               // Time / Project / PR are this List cut into sections.
               groupBy={groupOfView(view)}
               sortBy={sortBy}
-              onNewTaskIn={(folder) => openForm("blank", null, NO_HOP, null, folder)}
+              onNewTaskIn={(folder) => askForm({ kind: "new", at: null, folder })}
               home={home}
               missing={missing}
               // The rows NEVER fold their marks while the panel is up
@@ -1968,116 +2223,14 @@ export default function Scheduled({
         </section>
       )}
 
-      {(creating !== null || editing || draftSeed) && state && (
-        <NewJobModal
-          // Keyed on WHICH OPENING this is, and on what is being edited, because
-          // the form reads `editing` in `useState` initialisers — they run once,
-          // on mount.
-          //
-          // The entry half is what the `?edit=<id>` deep link needs: it cannot
-          // avoid arriving in two steps — it opens the modal immediately and can
-          // only resolve the entry once the schedule fetch answers — so without
-          // it the card mounted on `editing = null` and then sat there with both
-          // fields blank under an "Edit task" heading.
-          //
-          // `openSeq` is the other half and the one that makes this an IDENTITY
-          // rather than a mode: `"new"` was the same string for every new-task
-          // opening and for every calendar slot, so React reused the mount and
-          // the card came up wearing the last form's answers — a Repeat rule the
-          // user never chose, one Save away from a real repeating task. See
-          // `openSeq` above.
-          // …and a DRAFT is a third identity, for the same reason: its fields are
-          // read in `useState` initialisers, so re-opening one over a card that
-          // was showing another must be a fresh mount.
-          key={`${
-            hop.key
-              ? `chat:${hop.key}`
-              : draftSeed
-                ? `draft:${draftSeed.id}`
-                : editing
-                  ? `edit:${editing.id}`
-                  : "new"
-          }#${openSeq}`}
-          initialTime={creating instanceof Date ? creating : null}
-          // Scoped, a new task is a task FOR THIS APP: the entry page is
-          // prefilled so the modal opens ready to type, because a task made
-          // from inside an app is nearly always about the page, not the folder
-          // around it. The folder is the fallback when the app has no entry.
-          // Prefill only — the field shows exactly what will be saved, and
-          // deleting the filename back to the folder is the user's to make. A
-          // deep link's own target still wins: it named a path on purpose.
-          // A SECTION'S + NAMES ITS FOLDER ON PURPOSE, so it outranks the
-          // scope's own prefill (Bugbot, #1756): on an app-scoped tab the
-          // Project view's folder is the app's anyway, and the card must open
-          // on the folder the reader pressed, not the app's entry page.
-          initialTarget={folderSeed ?? scope?.entry ?? scope?.project ?? null}
-          // The stored record, handed back whole — a task draft's own form, or
-          // a chat record turned into one by `chatHopSeed`. Null on every
-          // opening that had nothing stored behind it.
-          initialDraft={draftSeed}
-          // THE CHAT RECORD THIS CARD IS EDITING (design "one record", §1).
-          // Not a key to supersede and delete: the card autosaves back onto this
-          // very record, so the hop and the composer are two doors onto one
-          // stored thing. `""` on every opening that did not come from a chat.
-          chatKey={hop.key}
-          chatBack={hop.from}
-          // SCOPED, THE PATH IS NOT A QUESTION (design.md §2): a task made from
-          // inside an app runs against that app, so the field states the target
-          // instead of asking for it. The unscoped `/tasks` page is untouched —
-          // there the folder is the first thing the card has to ask.
-          lockTarget={!!scope}
-          // WHICH TASK THIS CARD CAME OUT OF, and the way to it — see
-          // `sourceTask` above. The modal draws the chip; where a task opens
-          // stays this page's answer, because it is the one holding the peek.
-          sourceTask={
-            sourceTask
-              ? {
-                taskId: sourceTask.task_id,
-                // Pressable only where there is a peek to open — see
-                // `openSourceTask`.
-                // …or the rail's card, which opens it in itself.
-                onOpen: peekable || inCard ? () => openSourceTask(sourceTask) : null,
-              }
-              : null
-          }
-          editing={editing}
-          // IS THIS CARD BEING USED TO PLAN? Three ways it is: the reader is on
-          // the calendar (where "when" is the question the view itself asks),
-          // the opening carried a time (a slot click), or an existing task is
-          // being changed. From the List or the Board it is not, and the
-          // when-row folds into More options — a task typed there is one to run
-          // now, and the row was what everybody skipped past (Akshil,
-          // 2026-08-23).
-          planning={view === "calendar" || creating instanceof Date || !!editing}
-          permissionModes={state.permission_modes}
-          // Newest-first fallback recents: past entries arrive newest first,
-          // and the modal dedupes against the folders it already remembers.
-          recentTargets={entries.map((e) => e.target)}
-          // THE SAME FOLDERS THE PROJECT FILTER OFFERS (Akshil, 2026-09-19:
-          // "when I clear the path and search, it should search from projects —
-          // the same project options I have in the filter beside the New task
-          // button"). One array, computed once above and handed to both
-          // controls, so the two lists can never drift apart: a folder the
-          // toolbar can filter by is a folder this card can be pointed at.
-          projects={projects}
-          // NOTHING TO CLEAR HERE ANY MORE, and that is the fix rather than an
-          // omission (Akshil, 2026-09-12). The hop used to be six values undone
-          // one by one on close — with `attachments` missing from the list, so a
-          // composer handoff's picture rode into every New task card opened
-          // afterwards. The opening states its own hop now (`openForm`), so a
-          // close has nothing to forget and no list to keep in step.
-          // CLOSING A DRAFT KEEPS IT (design.md, Decisions): the card is put
-          // away, the draft stays — as its own row, or as the `Draft` chip on
-          // the conversation it is bound to — and the modal's own autosave has
-          // already flushed on unmount. See `closeCard`, which the source chip
-          // takes too.
-          onClose={closeCard}
-          onCreated={reload}
-        />
-      )}
+      {modal}
     </div>
   );
 
+  // THE HOST'S DIALOG COPY draws the form and nothing else.
+  if (dialog) return <>{modal}</>;
+  // THE TASKS TAB: its views read the panel's chat as the peeked row.
+  if (wsTab) return <CardPeekContext.Provider value={tabPeek}>{page}</CardPeekContext.Provider>;
   if (!peekable) return page;
 
   /* THE UNFILTERED SET, not `shown`: a filter is a lens on the page, not a

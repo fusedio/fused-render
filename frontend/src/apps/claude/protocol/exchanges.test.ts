@@ -4,12 +4,13 @@
 import { describe, expect, test } from "bun:test";
 
 import type { Turn } from "./controller-api";
-import { isLiveLastTurn, lastRowRunningTool, liveTailFrom, planExchanges, runningLastToolId, stripTasksFor, type TurnPlan } from "./exchanges";
+import { droppedNoticeIndexes, isLiveLastTurn, lastRowRunningTool, liveTailFrom, planExchanges, runningLastToolId, stripTasksFor, type TurnPlan } from "./exchanges";
 import type { Segment } from "./types";
 
 const text = (t: string): Segment => ({ kind: "text", text: t }) as Segment;
 const think = (t = "hm"): Segment => ({ kind: "thinking", text: t }) as Segment;
 const notice = (t = "woke"): Segment => ({ kind: "notice", text: t }) as Segment;
+const wake = (t = "task done"): Segment => ({ kind: "notice", text: t, status: "completed", source: "task" }) as unknown as Segment;
 const tool = (id: string, name = "Read", over: Record<string, unknown> = {}): Segment =>
   ({ kind: "tool", id, name, input: {}, status: "ok", output: "", images: [], ...over }) as unknown as Segment;
 const agent = (id: string) => tool(id, "Agent", { input: { description: "dig" } });
@@ -224,5 +225,127 @@ describe("isLiveLastTurn", () => {
     expect(isLiveLastTurn([{ role: "assistant" }], "idle")).toBe(false);
     expect(isLiveLastTurn([{ role: "user" }], "running")).toBe(false);
     expect(isLiveLastTurn([], "running")).toBe(false);
+  });
+});
+
+describe("duplicate agent hand-back notices", () => {
+  const anotice = (id: string) => ({ kind: "notice", text: "Agent done", status: "", tool_use_id: id }) as unknown as Segment;
+  test("a notice for an agent whose card is drawn earlier in the exchange is dropped", () => {
+    const lists = [[text("go"), agent("g1")], [anotice("g1"), anotice("g2"), notice()]];
+    expect(droppedNoticeIndexes(lists)).toEqual([[], [0]]);
+  });
+  test("a notice BEFORE its card (or with no card) still renders", () => {
+    expect(droppedNoticeIndexes([[anotice("g1"), agent("g1")]])).toEqual([[]]);
+    expect(droppedNoticeIndexes([[anotice("g9")]])).toEqual([[]]);
+  });
+  test("planExchanges: drops within an exchange, keeps a notice whose card is in an earlier exchange", () => {
+    const turns = [
+      user("u1"), reply("a1", [agent("g1"), text("ok")]), reply("a2", [anotice("g1"), text("done")]),
+      user("u2"), reply("a3", [anotice("g1"), text("later")]),
+    ];
+    const m = plan(turns);
+    expect(at(m, "a2").dropped).toEqual([0]);
+    expect(at(m, "a3").dropped ?? []).toEqual([]);
+  });
+  test("the live tail starts after a dropped notice, at the running tool", () => {
+    const segs = [agent("g1"), anotice("g1"), tool("b", "Bash", { status: "running" })];
+    const m = plan([user("u"), reply("a1", segs, { streaming: true })]);
+    expect(at(m, "a1").dropped).toEqual([1]);
+    expect(at(m, "a1").liveFrom).toBe(2);
+  });
+  test("a turn holding only a dropped notice is hollow", () => {
+    const turns = [user("u1"), reply("a1", [agent("g1"), text("ok")]), reply("a2", [anotice("g1")])];
+    expect(at(plan(turns), "a2").hollow).toBe(true);
+  });
+});
+
+describe("planExchanges: answers that ended a run before a task wake", () => {
+  test("the answer before a wake stays visible beside the wake's status line", () => {
+    const segs = [tool("a"), text("ANSWER"), wake(), tool("b"), text("status")];
+    const p = at(plan([user("u"), reply("a1", segs)]), "a1");
+    expect(p.hidden).toEqual([0, 2, 3]);
+    expect(p.fold).toMatchObject({ at: 0, count: 3 });
+  });
+  test("a multi-paragraph answer is kept whole", () => {
+    const p = at(plan([user("u"), reply("a1", [tool("a"), text("a"), text("b"), wake(), text("c")])]), "a1");
+    expect(p.hidden).toEqual([0, 3]);
+  });
+  test("a notice after a tool is mid-run, not a boundary", () => {
+    const p = at(plan([user("u"), reply("a1", [text("narration"), tool("a"), wake(), tool("b"), text("final")])]), "a1");
+    expect(p.hidden).toEqual([0, 1, 2, 3]);
+  });
+  test("notices that are not task wakes do not make text an answer", () => {
+    const compact = { kind: "notice", text: "compacted", status: "completed", source: "compact" } as unknown as Segment;
+    for (const n of [notice(), compact]) {
+      const p = at(plan([user("u"), reply("a1", [tool("a"), text("narration"), n, text("final")])]), "a1");
+      expect(p.hidden).toEqual([0, 1, 2]);
+    }
+  });
+  test("a wake in the next turn makes the previous turn's closing text an answer", () => {
+    const m = plan([user("u"), reply("a1", [tool("a"), text("ANSWER")]), reply("a2", [wake(), tool("b"), text("status")])]);
+    expect(at(m, "a1").hidden).toEqual([0]);
+    expect(at(m, "a2").hidden).toEqual([0, 1]);
+    expect(at(m, "a1").fold).toMatchObject({ count: 3 });
+  });
+  test("a flat earlier turn before a wake is an answer", () => {
+    const m = plan([user("u"), reply("a1", undefined, { text: "answer" }), reply("a2", [wake(), text("s")])]);
+    expect(at(m, "a1").hideFlat).toBe(false);
+    expect(at(m, "a2").hidden).toEqual([0]);
+  });
+  test("a flat earlier turn with no wake after it stays hidden", () => {
+    const m = plan([user("u"), reply("a1", undefined, { text: "answer" }), reply("a2", [tool("a"), text("s")])]);
+    expect(at(m, "a1").hideFlat).toBe(true);
+  });
+  test("blank text before a wake is not an answer", () => {
+    const p = at(plan([user("u"), reply("a1", [tool("a"), text("  "), wake(), text("s")])]), "a1");
+    expect(p.hidden).toEqual([0, 1, 2]);
+  });
+  test("a dropped wake still bounds the answer", () => {
+    const hand = { kind: "notice", text: "agent done", status: "completed", source: "task", tool_use_id: "g" } as unknown as Segment;
+    const p = at(plan([user("u"), reply("a1", [agent("g"), text("ANSWER"), hand, text("s")])]), "a1");
+    expect(p.hidden).toEqual([]);
+    expect(p.fold).toBeNull();
+  });
+  const wk = (source: string, over: Record<string, unknown> = {}): Segment =>
+    ({ kind: "notice", text: "woke", status: "", source, wake: true, ...over }) as unknown as Segment;
+  test("a peer or scheduled wake keeps the answer before it", () => {
+    for (const n of [wk("peer"), wk("wake")]) {
+      const p = at(plan([user("u"), reply("a1", [tool("a"), text("ANSWER"), n, tool("b"), text("s")])]), "a1");
+      expect(p.hidden).toEqual([0, 2, 3]);
+    }
+  });
+  test("wake:false on a task notice is a mid-run report and bounds nothing", () => {
+    const n = wk("task", { wake: false });
+    const p = at(plan([user("u"), reply("a1", [tool("a"), text("narration"), n, text("final")])]), "a1");
+    expect(p.hidden).toEqual([0, 1, 2]);
+  });
+  test("a task notice with no wake flag keeps the round-1 behaviour", () => {
+    const p = at(plan([user("u"), reply("a1", [tool("a"), text("ANSWER"), wake(), text("s")])]), "a1");
+    expect(p.hidden).toEqual([0, 2]);
+  });
+  test("a final-marked text stays visible with no notice at the seam", () => {
+    const p = at(plan([user("u"), reply("a1", [tool("a"), { ...text("ANSWER"), final: true } as Segment, tool("b"), text("s")])]), "a1");
+    expect(p.hidden).toEqual([0, 2]);
+  });
+  test("a final-marked segment keeps its whole text run", () => {
+    const fin = { ...text("b"), final: true } as Segment;
+    const p = at(plan([user("u"), reply("a1", [tool("a"), text("a"), fin, tool("b"), text("s")])]), "a1");
+    expect(p.hidden).toEqual([0, 3]);
+  });
+  test("a final-marked text in an earlier turn of the exchange is visible", () => {
+    const m = plan([user("u"), reply("a1", [tool("a"), { ...text("ANSWER"), final: true } as Segment]), reply("a2", [tool("b"), text("s")])]);
+    expect(at(m, "a1").hidden).toEqual([0]);
+    expect(at(m, "a2").hidden).toEqual([0]);
+  });
+  test("a dropped peer notice still bounds the answer", () => {
+    const hand = wk("peer", { tool_use_id: "g" });
+    const p = at(plan([user("u"), reply("a1", [agent("g"), text("ANSWER"), hand, text("s")])]), "a1");
+    expect(p.hidden).toEqual([]);
+    expect(p.fold).toBeNull();
+  });
+  test("a live exchange hides nothing", () => {
+    const p = at(plan([user("u"), reply("a1", [tool("a"), text("ANSWER"), wake(), text("s")])], { running: true }), "a1");
+    expect(p.hidden).toEqual([]);
+    expect(p.fold).toBeNull();
   });
 });

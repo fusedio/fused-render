@@ -9,7 +9,10 @@
 //
 //   hidden   earlier prose, tool rows, thinking, notices (in original order);
 //   visible  the FINAL ANSWER (the trailing contiguous text segments of the
-//            exchange's last assistant turn), subagent cards, expert view
+//            exchange's last assistant turn), every earlier ANSWER that ended
+//            a run (see `wakeAnswers`): the text right before a wake notice
+//            (background task, peer message / hand-back, scheduled wake-up) or
+//            a text the server marked `final`, subagent cards, expert view
 //            cards, and anything that is not a segment at all (an open
 //            permission / question / plan card, an unanswered-call notice).
 //
@@ -65,6 +68,9 @@ export interface TurnPlan {
    *  (`at`) first and the leading cards right after it; "alone" gives the
    *  avatar a line of its own above the card. Null: nothing to arrange. */
   lead: { kind: "swap"; at: number } | { kind: "alone" } | null;
+  /** Agent hand-back notices not drawn: their agent's card is drawn earlier in
+   *  this exchange (see `droppedNoticeIndexes`). Absent / empty: none. */
+  dropped?: readonly number[];
 }
 
 export interface PlanOptions {
@@ -107,6 +113,15 @@ export function liveTailFrom(segments: readonly (Segment | null | undefined)[] |
     from = i;
   }
   return from;
+}
+
+/** `liveTailFrom`, moved past leading segments the turn does not draw (holes,
+ *  deduped hand-back notices): the tail starts at the first one that renders,
+ *  or is null when none of the run does. */
+function liveFromPast(segs: readonly (Segment | null | undefined)[], drop: readonly number[]): number | null {
+  let from = liveTailFrom(segs);
+  while (from !== null && from < segs.length && (!segs[from] || drop.includes(from))) from++;
+  return from !== null && from < segs.length ? from : null;
 }
 
 type LastTurn = { role?: string; streaming?: boolean; segments?: (Segment | null | undefined)[] };
@@ -183,6 +198,61 @@ function answerStart(segs: readonly (Segment | null | undefined)[]): number {
   return blank ? -1 : start;
 }
 
+/** A notice that re-entered a FINISHED run: the server's `wake` flag, or on an
+ *  older server (flag absent) any `source: "task"` notice. `wake: false` is a
+ *  mid-run completion report and bounds nothing. */
+const isRunWake = (seg: Segment | null | undefined): boolean => {
+  if (!seg || seg.kind !== "notice") return false;
+  return seg.wake === true || (seg.wake === undefined && seg.source === "task");
+};
+
+/** The answers a run end leaves behind. Claude answers, ends its run, and is
+ *  woken into the SAME exchange with no user turn (a finished subagent / shell /
+ *  monitor, a peer message or hand-back, a scheduled wake-up); the short line it
+ *  then writes would be the only "final answer" and the real one would fold
+ *  away. Text with no tool call after it is an end_turn by definition, and a
+ *  mid-run notice only ever lands after tool results, so a text run whose next
+ *  segment (flattened across the exchange's turns, holes skipped) is a wake
+ *  notice (`isRunWake`) ended a run: it is an answer. A text segment the server
+ *  marked `final` (a main-turn `result` followed it) is the same thing seen
+ *  without a notice at the seam (a task that finished mid-run, so its notice sits
+ *  earlier). Decided on the RAW segments, so a wake that `droppedNoticeIndexes`
+ *  keeps from drawing (a peer hand-back whose subagent card is already drawn)
+ *  still bounds the run; notices of other sources (app_state, compact) bound
+ *  nothing. A flat turn (no segments) counts as one text entry. All-blank runs
+ *  are not answers, as in `answerStart`. Per turn: the answer segment indexes,
+ *  and whether the flat body is one. */
+function wakeAnswers(group: readonly Asst[]): { idx: Set<number>; flat: boolean }[] {
+  const out = group.map(() => ({ idx: new Set<number>(), flat: false }));
+  type Entry = { turn: number; at: number; seg: Segment | null };
+  const flow: Entry[] = [];
+  group.forEach((t, k) => {
+    const segs = t.segments ?? [];
+    if (segs.length) segs.forEach((seg, at) => seg && flow.push({ turn: k, at, seg }));
+    else if (t.text.trim()) flow.push({ turn: k, at: -1, seg: null });
+  });
+  const entryText = (e: Entry) => (e.seg ? segHasText(e.seg) : true);
+  // Mark the contiguous text run that ends at flow[from] (inclusive).
+  const markRun = (from: number) => {
+    const run: Entry[] = [];
+    for (let q = from; q >= 0; q--) {
+      const f = flow[q]!;
+      if (f.seg && viewKind(f.seg) !== "text") break;
+      run.push(f);
+    }
+    if (!run.some(entryText)) return;
+    for (const f of run) {
+      if (f.at < 0) out[f.turn]!.flat = true;
+      else out[f.turn]!.idx.add(f.at);
+    }
+  };
+  flow.forEach((e, p) => {
+    if (isRunWake(e.seg)) markRun(p - 1);
+    else if (e.seg && e.seg.kind === "text" && e.seg.final === true) markRun(p);
+  });
+  return out;
+}
+
 function samePlan(a: TurnPlan, b: TurnPlan): boolean {
   if (
     a.exchange !== b.exchange ||
@@ -197,7 +267,8 @@ function samePlan(a: TurnPlan, b: TurnPlan): boolean {
     a.summary?.muted !== b.summary?.muted ||
     a.lead?.kind !== b.lead?.kind ||
     (a.lead?.kind === "swap" && b.lead?.kind === "swap" && a.lead.at !== b.lead.at) ||
-    a.hidden.length !== b.hidden.length
+    a.hidden.length !== b.hidden.length ||
+    (a.dropped ?? []).join() !== (b.dropped ?? []).join()
   )
     return false;
   for (let i = 0; i < a.hidden.length; i++) if (a.hidden[i] !== b.hidden[i]) return false;
@@ -208,6 +279,26 @@ function samePlan(a: TurnPlan, b: TurnPlan): boolean {
 }
 
 type Asst = Extract<Turn, { role: "assistant" }>;
+
+/** Per segment list (an exchange's turns, in order): the indexes of agent
+ *  hand-back notices whose subagent card (same tool_use id) is drawn EARLIER in
+ *  the same exchange. That notice would repeat the card; a notice for a card in
+ *  an earlier exchange (a background agent finishing later) is not in `lists`
+ *  and so stays. */
+export function droppedNoticeIndexes(lists: readonly (readonly (Segment | null | undefined)[])[]): number[][] {
+  const carded = new Set<string>();
+  return lists.map((segs) => {
+    const out: number[] = [];
+    segs.forEach((s, i) => {
+      if (!s) return;
+      if (isSubagentSeg(s)) {
+        const id = (s as { id?: unknown }).id;
+        if (typeof id === "string" && id) carded.add(id);
+      } else if (s.kind === "notice" && s.tool_use_id && carded.has(s.tool_use_id)) out.push(i);
+    });
+    return out;
+  });
+}
 
 export function planExchanges(turns: readonly Turn[], opts: PlanOptions): Map<string, TurnPlan> {
   const out = new Map<string, TurnPlan>();
@@ -226,17 +317,22 @@ export function planExchanges(turns: readonly Turn[], opts: PlanOptions): Map<st
     const host = group[group.length - 1]!;
     const hostSegs = host.segments ?? [];
     const hostAnswer = live ? -1 : hostSegs.length ? answerStart(hostSegs) : host.text.trim() ? 0 : -1;
+    const droppedBy = droppedNoticeIndexes(group.map((t) => t.segments ?? []));
+    const wakeOf = wakeAnswers(group);
+    const droppedOf = new Map<string, number[]>(group.map((t, k) => [t.key, droppedBy[k]!]));
     const hiddenOf = new Map<string, { idx: number[]; flat: boolean }>();
     let count = 0;
-    for (const t of group) {
+    for (const [k, t] of group.entries()) {
       const idx: number[] = [];
+      const drop = droppedOf.get(t.key)!;
+      const kept = wakeOf[k]!;
       let flat = false;
       if (!live) {
         const segs = t.segments ?? [];
         if (segs.length) {
           const limit = t === host && hostAnswer >= 0 ? hostAnswer : segs.length;
-          for (let i = 0; i < limit; i++) if (segs[i] && !staysVisible(segs[i])) idx.push(i);
-        } else if (t !== host && t.text.trim()) flat = true;
+          for (let i = 0; i < limit; i++) if (segs[i] && !staysVisible(segs[i]) && !drop.includes(i) && !kept.idx.has(i)) idx.push(i);
+        } else if (t !== host && t.text.trim() && !kept.flat) flat = true;
       }
       count += idx.length + (flat ? 1 : 0);
       hiddenOf.set(t.key, { idx, flat });
@@ -250,7 +346,8 @@ export function planExchanges(turns: readonly Turn[], opts: PlanOptions): Map<st
       for (const t of group) {
         const h = hiddenOf.get(t.key)!;
         const segs = t.segments ?? [];
-        const visibleSegs = segs.filter((s, i) => !!s && (open || !h.idx.includes(i))).length;
+        const drop = droppedOf.get(t.key)!;
+        const visibleSegs = segs.filter((s, i) => !!s && !drop.includes(i) && (open || !h.idx.includes(i))).length;
         const flatOn = !segs.length && t.text.trim() !== "" && (open || !h.flat);
         const content = visibleSegs > 0 || flatOn || (live && !!t.streaming);
         if (content) {
@@ -288,11 +385,12 @@ export function planExchanges(turns: readonly Turn[], opts: PlanOptions): Map<st
         hideFlat: h.flat,
         open,
         fold,
-        liveFrom: live && t.streaming ? liveTailFrom(segs) : null,
+        liveFrom: live && t.streaming ? liveFromPast(segs, droppedOf.get(t.key)!) : null,
         showAvatar: firstWithContent === t.key,
         hollow:
-          firstWithContent !== t.key && (foldedByReader || (!fold && !hasVisible(t, h, open, live))),
+          firstWithContent !== t.key && (foldedByReader || (!fold && !hasVisible(t, h, open, live, droppedOf.get(t.key)!))),
         lead: !fold && firstWithContent === t.key ? leadOf(segs, h.idx, open) : null,
+        ...(droppedOf.get(t.key)!.length ? { dropped: droppedOf.get(t.key)! } : {}),
       };
       const before = opts.prev?.get(t.key);
       out.set(t.key, before && samePlan(before, next) ? before : next);
@@ -371,9 +469,9 @@ function leadOf(
   return sawCard ? { kind: "alone" } : null;
 }
 
-function hasVisible(t: Asst, h: { idx: number[]; flat: boolean }, open: boolean, live: boolean): boolean {
+function hasVisible(t: Asst, h: { idx: number[]; flat: boolean }, open: boolean, live: boolean, drop: readonly number[] = []): boolean {
   const segs = t.segments ?? [];
-  if (segs.length) return segs.some((s, i) => !!s && (open || !h.idx.includes(i)));
+  if (segs.length) return segs.some((s, i) => !!s && !drop.includes(i) && (open || !h.idx.includes(i)));
   if (live && t.streaming) return true;
   return t.text.trim() !== "" && (open || !h.flat);
 }

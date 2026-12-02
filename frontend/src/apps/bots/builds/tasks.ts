@@ -57,6 +57,7 @@ const SETTLED = new Set(["done", "archived"]);
 const CONFIRM_MS = 15000;
 
 import { sharedLongPollFetch } from "@platform/lib/sharedLongPoll";
+import { isPageHidden, TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
 
 // ------------------------------------------------------------------ fetch ----
 export class TaskError extends Error {
@@ -112,7 +113,8 @@ interface Feed {
   wake: (() => void) | null; seat: number; catchingUp: boolean;
 }
 const feeds: Record<string, Feed> = {};
-const hidden = (): boolean => typeof document !== "undefined" && document.hidden;
+// The window hidden, or the page's workspace tab while another is shown (SPEC §56 WS-50): the same pause.
+const hidden = (): boolean => isPageHidden();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function feedOf(scope: string): Feed {
@@ -149,9 +151,15 @@ async function feedWatch(f: Feed, run: number) {
   while (live()) {
     if (hidden()) {
       await new Promise<void>((resolve) => {
-        const fire = () => { document.removeEventListener("visibilitychange", fire); if (f.wake === fire) f.wake = null; resolve(); };
+        const fire = () => {
+          document.removeEventListener("visibilitychange", fire);
+          window.removeEventListener(TAB_VISIBILITY_EVENT, fire);
+          if (f.wake === fire) f.wake = null;
+          resolve();
+        };
         f.wake = fire;
         document.addEventListener("visibilitychange", fire);
+        window.addEventListener(TAB_VISIBILITY_EVENT, fire);
       });
       continue;
     }

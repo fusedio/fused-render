@@ -672,9 +672,12 @@
 .nt-form-head .task-head-chips {
   flex: 0 1 auto;
   overflow: visible;
-  /* The cap every head's chips had until 2026-11-19 (the branch tag is whole
-     or not shown now); the form's Folder and When pills keep it. */
-  max-width: 220px;
+  /* NO CAP: the Folder and When group never shrinks (new-task.css
+     `.nt-pills--head`), so the 220px every head's chips had until 2026-11-19
+     only let the pills run past the box — a When with a year ("Dec 15, 2027 ·
+     12:11am") 8px past the dialog's right edge, clipped. Held at the pills'
+     width, the title takes the squeeze; each value still ellipsizes at its
+     own cap (`.nt-pills--head .pp-v`). */
 }
 
 /* THE ARMED ✕ (a dirty form's first close): `.deploy-close.is-armed`'s warm
@@ -1125,6 +1128,31 @@
 .task-head-crumb .place-tag-word {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* THE PLACE'S GIT (PlaceGitDoor; workspace panel only): an icon button right
+   after the place tag, at the pill's own height so row 1 keeps its height,
+   the crumb's 4px apart. It never gives width: the tag ellipsises first. */
+.task-head-place > .place-git-door {
+  width: 20px;
+  height: 20px;
+  margin-left: 4px;
+}
+.task-head-place > .place-git-door svg {
+  width: 14px;
+  height: 14px;
+}
+/* …wearing the rail Git door's one status dot (git-dock-lib `gitDoorDot`,
+   the `.sidebar-rail-dot is-*` hues; D1551), sized to the head: 5px with the
+   same 1px ring, on the 14px glyph's top-right corner and inside the 20px
+   button, so nothing clips it and the row keeps its height. */
+.task-head-place > .place-git-door {
+  position: relative;
+}
+.place-git-door > .sidebar-rail-dot {
+  top: 1px;
+  right: 1px;
+  width: 5px;
+  height: 5px;
 }
 /* Row 2: the ring, the agent's mark, the number and the title, in the one
    line's own spacing. */

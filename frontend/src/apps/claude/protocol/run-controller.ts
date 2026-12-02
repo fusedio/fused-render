@@ -2338,9 +2338,20 @@ export function createChatController(deps: ControllerDeps): ChatController {
         // THE SPANS THIS LOOP DID NOT SEND, taken as the base — see
         // `adoptFirstSeam`. Once only, off the first payload that carries a
         // body: after that, a seam is this turn's own and belongs to a bubble.
+        //
+        // …EXCEPT THE SEAM THAT CLOSES THIS TURN ITSELF. A reply quick enough
+        // to finish inside one poll lap ("say ok") first shows up in the `done`
+        // payload, already sealed: its own seam sits at the very END of the
+        // body. Taken as "a reply before this send", it made the whole reply
+        // the base and the turn landed empty — the first reply of a new chat
+        // missing until a reload. Only a seam with body after it can precede
+        // this turn.
         if (adoptFirstSeam && anyBody) {
           adoptFirstSeam = false;
-          const last = reported[reported.length - 1];
+          const before = poll.done
+            ? reported.filter((b) => b.segments < segs.length || b.text < fullText.length)
+            : reported;
+          const last = before[before.length - 1];
           if (last && (last.segments > baseSeg || last.text > baseText.length)) {
             baseSeg = last.segments;
             baseText = fullText.slice(0, last.text);

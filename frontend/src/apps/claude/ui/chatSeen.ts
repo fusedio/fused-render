@@ -112,6 +112,15 @@ export function newRuleIndex(turns: readonly Turn[], first: number): number {
   return first;
 }
 
+/** The NEW rule's slot for display: -1 when nothing you would read sits above
+ *  it (no message of yours, no reply). A rule at the top of the log separates
+ *  nothing (a one-message session opened after its reply landed). */
+export function shownRuleIndex(turns: readonly Turn[], at: number): number {
+  if (at <= 0) return -1;
+  for (let i = 0; i < at; i++) if (isMine(turns[i]) || isNews(turns[i])) return at;
+  return -1;
+}
+
 /** The index of the `ord`-th reply (1-based), or -1. */
 export function newsIndex(turns: readonly Turn[], ord: number): number {
   let n = 0;

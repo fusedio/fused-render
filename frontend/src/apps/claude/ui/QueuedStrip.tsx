@@ -1,10 +1,13 @@
 // THE QUEUED LINES, above the composer: what was typed while a turn runs and
-// the CLI has not echoed yet, listed the way Claude Code lists them. They are
-// not transcript bubbles; each becomes one when the CLI echoes it. One row per
-// line, with its send-now affordance and, for a line this page still holds in
-// its outbox, the way back into the box.
+// the CLI has not echoed yet. Each is a dashed, right-aligned bubble in the lane
+// where the reader's own messages go (D1546 reverses the earlier "not
+// transcript bubbles" stance): your words, not yet sent, and a solid bubble when
+// the CLI echoes them. The meta comes first — "Queued · [⌃X] send now · edit" —
+// with send-now on the first row only, and the way back into the box for a line
+// this page still holds in its outbox.
 import { useEffect, useRef, useState } from "react";
 import type { QueuedLine } from "../protocol/queued-lines";
+import { ctrlKeyLabel } from "./BackgroundHint";
 
 /** How long a line that just joined the queue wears its arrival class — the
  *  length of the CSS arrival (styles/sched.css `c-queue-glow` / `c-queue-tag`,
@@ -96,45 +99,59 @@ export function QueuedStrip({ lines, running, onSendNow, onPull, compact, ready 
   // A card's tile draws no arrival (`c-queue-compact`), so it tracks none.
   const arriving = useArrivals(lines, ready && !compact);
   if (!lines.length) return null;
+  if (compact) {
+    return (
+      <ul className="c-queue-strip c-queue-compact" aria-label="Queued messages">
+        {lines.map((line) => (
+          <li className="c-queue-row" key={line.id}>
+            <span className="c-queue-text">{line.text}</span>
+          </li>
+        ))}
+      </ul>
+    );
+  }
   return (
-    <ul className={compact ? "c-queue-strip c-queue-compact" : "c-queue-strip"} aria-label="Queued messages">
-      {lines.map((line) => (
-        <li className={arriving.has(line.id) ? "c-queue-row is-arriving" : "c-queue-row"} key={line.id}>
-          <span className="c-queue-text">{line.text}</span>
-          {/* "ACCEPTED, AND WAITING", SAID IN A WORD FOR AS LONG AS THE ARRIVAL
-              LASTS (Akshil, 2026-11-18: prominent for a few seconds, subtle
-              after). It hugs the words; the gap after it is what keeps the
-              actions at the far end, so nothing moves when the word goes. */}
-          {compact ? null : (
-            <>
-              {arriving.has(line.id) ? <span className="c-queue-tag">Queued</span> : null}
-              <span className="c-queue-gap" />
-            </>
-          )}
-          {compact || line.pending === "sending" ? null : line.pending === "held" ? (
-            <span className="c-queue-note">(queued until this turn is done)</span>
-          ) : running ? (
-            <button
-              type="button"
-              className="c-queue-act"
-              title="Waiting for the current turn. Click to interrupt it and send now."
-              onClick={onSendNow}
-            >
-              (Ctrl+X to send now)
-            </button>
-          ) : null}
-          {!compact && line.pending && line.pending !== "sending" ? (
-            <button
-              type="button"
-              className="c-queue-act"
-              title="Put this line back in the box."
-              onClick={() => onPull(line.id)}
-            >
-              edit
-            </button>
-          ) : null}
-        </li>
-      ))}
+    <ul className="c-queue-strip" aria-label="Queued messages">
+      {lines.map((line, i) => {
+        const arrives = arriving.has(line.id);
+        // `onSendNow` takes no id: it sends the line at the head of the queue, so
+        // only the first row offers it.
+        const held = line.pending === "held";
+        const sendNow = i === 0 && running && !held && line.pending !== "sending";
+        const pullable = !!line.pending && line.pending !== "sending";
+        return (
+          <li className={arrives ? "c-queue-row is-arriving" : "c-queue-row"} key={line.id}>
+            {/* YOUR WORDS, NOT YET SENT: a dashed bubble on the right, where your
+                messages go, with its meta before it (and, in a side pane, under
+                it). "Queued" glows for the arrival, then is the quiet word. */}
+            <span className="c-queue-meta">
+              <span className={arrives ? "c-queue-tag" : "c-queue-q"}>Queued</span>
+              {held ? <span className="c-queue-note">queued until this turn is done</span> : null}
+              {sendNow ? (
+                <button
+                  type="button"
+                  className="c-queue-act"
+                  title="Waiting for the current turn. Click to interrupt it and send now."
+                  onClick={onSendNow}
+                >
+                  <kbd className="c-queue-key">{ctrlKeyLabel("X")}</kbd> send now
+                </button>
+              ) : null}
+              {pullable ? (
+                <button
+                  type="button"
+                  className="c-queue-act"
+                  title="Put this line back in the box."
+                  onClick={() => onPull(line.id)}
+                >
+                  edit
+                </button>
+              ) : null}
+            </span>
+            <span className="c-queue-text">{line.text}</span>
+          </li>
+        );
+      })}
     </ul>
   );
 }

@@ -6,7 +6,7 @@
 // /api/config, which main.tsx awaits before the first render, and the host is
 // marked there — before any frame exists — so a frame's module-init reads
 // (router.ts WS_ROLE's climbs, the runtime's params climb) always see it.
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IS_EMBED, WS_ROLE, installNavSink, viewUrlForFsPath, type WsRole } from "./router";
 import { isMod } from "./platform";
 
@@ -18,8 +18,6 @@ export interface WsPublishedPlace {
   place: { kind: string } & Record<string, unknown>;
   /** What the rail's + would make a task on (`NewTaskSeed`). */
   newTask: { target: string | null; waiting: string | null; on: string | null; where?: { canvas: string; node: string | null } };
-  /** The Git door's path, or null for none. */
-  git: { path: string } | null;
   /** A file's other content modes: each door's name and icon url, and the
    *  frame address of the file drawn in that mode. */
   fileModes: {
@@ -42,6 +40,23 @@ export const WS_ARM_BOOKMARK_EVENT = "fused:ws-arm-bookmark";
  *  there (detail `{ udfName, sessionId?, tag }`). */
 export const WS_SELECT_NODE_EVENT = "fused:ws-select-node";
 
+/** The event the host dispatches on every tab's window when what the panel's
+ *  chat shows changed (no detail: the tab asks `panelChat`). */
+export const WS_PANEL_CHAT_EVENT = "fused:ws-panel-chat";
+
+/** The task chat the right panel shows, as plain data (SPEC §56 WS-49): its
+ *  session, else the queued entry it waits as. */
+export interface WsPanelChat {
+  sessionId: string | null;
+  queued: string | null;
+}
+
+/** The event the host dispatches on a tab's window to switch its page's mode
+ *  (detail `{ mode, taken }`, §56 WS-46; `mode` "" is the page's default):
+ *  another tab picked that mode onto this tab's page. A page that takes it
+ *  sets `taken` and switches by its own path (its flush first), or not. */
+export const WS_SWITCH_MODE_EVENT = "fused:ws-switch-mode";
+
 /** An open tab, as a new tab's page lists it (SPEC §56 WS-44): plain data.
  *  `kind` is the strip's (shell/workspace `TabKind`); `icon` the page's own. */
 export interface WsOpenTab {
@@ -58,7 +73,8 @@ export interface WorkspaceHostApi {
    *  workspace-lib `planOpen`); a foreign origin opens outside the app. */
   openPage(url: string, opts?: { newTab?: boolean }): void;
   /** Open `url` where it belongs (workspace-lib `classifyNav`): the right
-   *  panel for a chat door, Tasks or Bots, else a page by the open rules. */
+   *  panel for a chat door, else a page by the open rules (the Tasks and the
+   *  Bots page each a tab of its own, WS-49, WS-50). */
   openHref?(url: string, opts?: { newTab?: boolean }): void;
   /** Show `view` (an encoded `_right`, null = closed) in the right panel. */
   openRight?(view: string | null, opts?: { replace?: boolean }): void;
@@ -67,9 +83,20 @@ export interface WorkspaceHostApi {
    *  window, says which tab asks — or, from the panel, a page for the left);
    *  false to let the frame push it itself. */
   takeHop?(url: string, role: WsRole, win?: Window): boolean;
+  /** A MODE SWITCH tab `win` is about to make in place, asked BEFORE it is
+   *  made (§56 WS-46): `url` is the tab's URL after it, `defaultMode` what an
+   *  absent `_mode` means there. True when another tab already shows that
+   *  page: the host showed it — switched to the picked mode when it shows
+   *  another, by that tab's own switch — and the asking tab stays exactly as
+   *  it is. False: switch in place. `dry`: only ask. `settle`: the asking
+   *  tab's `_mode` names a mode its page does not offer, and the URL without
+   *  it is another tab's page — the asking tab closes, the other is shown
+   *  (shell/workspace mode-switch-host). */
+  takeModeSwitch?(win: Window, url: string, defaultMode: string, how?: "dry" | "settle"): boolean;
   /** A tab frame's arrival URL carrying a companion pane (`_side=claude`,
-   *  `_mode=git`, …): the host opens it on the right when `win` is the shown
-   *  tab, and answers the URL the tab should keep (or null: keep it as is). */
+   *  `_mode=claude`, …): the host opens it on the right when `win` is the
+   *  shown tab, and answers the URL the tab should keep (or null: keep it as
+   *  is) — a `_side=git` kept as `_mode=git`, the page's Git mode. */
   adoptArrival?(win: Window, url: string): string | null;
   /** The rail a page in a tab would draw (null when it goes). */
   publishPlace?(win: Window, info: WsPublishedPlace | null): void;
@@ -90,8 +117,8 @@ export interface WorkspaceHostApi {
    *  `terminalDockStore`; plain data only). */
   canRunInTerminal?(): boolean;
   openTerminal?(req: { cwd?: string; command?: string; execute?: boolean }): void;
-  /** A NEW TAB (WS-44): the strip's +, ⌘T. Opened at the end and shown.
-   *  True when one opened (false: no host layout is mounted — the setup
+  /** A NEW TAB (WS-44): the strip's +, ⌘T — the + menu of kinds opens.
+   *  True when it did (false: no host layout is mounted — the setup
    *  wizard owns the window — so ⌘T falls through). */
   newTab?(): boolean;
   /** Every open tab but `from`'s own, in strip order. */
@@ -113,6 +140,19 @@ export interface WorkspaceHostApi {
    *  (ClaudeRail `onCardPinned`)? A canvas tab asks before it hands its
    *  workbench frame the focus on a mere hover (§56 WS-47). */
   railCardPinned?(): boolean;
+  /** The task chat the panel shows now (null: none — closed, another view,
+   *  a Claude home). A tab hears it changed by `WS_PANEL_CHAT_EVENT`. */
+  panelChat?(): WsPanelChat | null;
+  /** THE TASKS PAGE IN A TAB ASKS FOR A DIALOG OVER THE WHOLE WINDOW (§56
+   *  WS-49): `req` is plain data (shell/tasks-tab-lib `TasksDialogRequest`),
+   *  drawn by the host's document — a modal inside the tab's frame covers
+   *  only the tab. The answer is the request's id (null: not taken, the page
+   *  draws its own); the host says how it went on `win` with the tasks-tab-lib
+   *  event. A new request replaces one still up. */
+  tasksDialog?(win: Window, req: unknown): string | null;
+  /** The tab let its request go (the question is moot): the host's dialog
+   *  goes, unanswered. */
+  closeTasksDialog?(win: Window, id: string): void;
 }
 
 /** What the mounted host registers: the API, plus what only the host's own
@@ -157,6 +197,7 @@ export function bootWorkspaceHost(fallback: (url: string) => void): void {
     openHref: (url, opts) => (impl?.openHref ? impl.openHref(url, opts) : fallback(url)),
     openRight: (view, opts) => impl?.openRight?.(view, opts),
     takeHop: (url, role, win) => impl?.takeHop?.(url, role, win) ?? false,
+    takeModeSwitch: (win, url, defaultMode, how) => impl?.takeModeSwitch?.(win, url, defaultMode, how) ?? false,
     adoptArrival: (win, url) => impl?.adoptArrival?.(win, url) ?? null,
     publishPlace: (win, info) => impl?.publishPlace?.(win, info),
     focusPanelChat: () => impl?.focusPanelChat?.() ?? false,
@@ -171,6 +212,9 @@ export function bootWorkspaceHost(fallback: (url: string) => void): void {
     openClaudeHome: () => impl?.openClaudeHome?.(),
     openNewApp: (onClosed) => impl?.openNewApp?.(onClosed) ?? false,
     railCardPinned: () => impl?.railCardPinned?.() ?? false,
+    panelChat: () => impl?.panelChat?.() ?? null,
+    tasksDialog: (win, req) => impl?.tasksDialog?.(win, req) ?? null,
+    closeTasksDialog: (win, id) => impl?.closeTasksDialog?.(win, id),
   };
 }
 
@@ -179,8 +223,29 @@ export function isWorkspaceHost(): boolean {
   return hostOn;
 }
 
+// Pages asked for before the host's layout registered (`openPageWhenReady`).
+let pendingOpens: string[] = [];
+
+/** IN THE HOST: open `url` by the open rules — now, or once the host's layout
+ *  has registered (it has not on a fresh load until its first commit, nor
+ *  while the setup wizard owns the window). For a request from OUTSIDE the
+ *  page that must never fall back to an ordinary hop of the host's own
+ *  address (the native bot tile, SPEC §56 WS-50: a push here would drop
+ *  `_tabs` and `_right`). */
+export function openPageWhenReady(url: string): void {
+  if (impl) impl.openPage(url);
+  else pendingOpens.push(url);
+}
+
 export function registerWorkspaceImpl(api: WorkspaceHostImpl | null): void {
   impl = api;
+  if (!api || !pendingOpens.length) return;
+  const urls = pendingOpens;
+  pendingOpens = [];
+  // After the registering effect has run to its end (its own first mirror).
+  queueMicrotask(() => {
+    for (const url of urls) openPageWhenReady(url);
+  });
 }
 
 /** "The page this window shows", for chrome that compares against it (a
@@ -244,10 +309,11 @@ export function installWorkspaceFrameSink(onboardingPath: string): void {
       host.openPage(href);
       return true;
     }
-    // THE RIGHT SIDE'S URLS ARE THE HOST'S (§56 WS-15): a chat door, Tasks or
-    // Bots pressed in a page opens in the panel, never in this tab — and from
-    // the panel, a page opens on the left. A page another tab already shows
-    // is that tab's (WS-46). The host decides; false = ours.
+    // THE RIGHT SIDE'S URLS ARE THE HOST'S (§56 WS-15): a chat door pressed in
+    // a page opens in the panel, never in this tab — and from the panel, a
+    // page opens on the left. The Tasks and the Bots page are tabs of their
+    // own (WS-49, WS-50), and a page another tab already shows is that tab's
+    // (WS-46). The host decides; false = ours.
     if (host.takeHop?.(href, role, window)) return true;
     if (WS_ROLE === "home" && path !== "/home" && path !== "/") {
       host.openPage(href, { newTab: true });
@@ -257,7 +323,7 @@ export function installWorkspaceFrameSink(onboardingPath: string): void {
   });
 }
 
-/** ⌘T OPENS A NEW TAB (WS-44) wherever the keyboard is in a workspace — the
+/** ⌘T OPENS THE NEW TAB MENU (WS-44) wherever the keyboard is in a workspace — the
  *  host's own chrome or any of its frames, each its own document, so each
  *  listens for itself (main.tsx, once, after the host is booted). Capture,
  *  so a page's own key handling cannot swallow it. Nothing outside a
@@ -268,7 +334,7 @@ export function installWorkspaceNewTabKey(): void {
     "keydown",
     (e) => {
       if (e.isComposing || e.repeat || e.shiftKey || e.altKey || !isMod(e) || e.key.toLowerCase() !== "t") return;
-      // Taken only when a tab opened: with no host layout mounted (the setup
+      // Taken only when the menu opened: with no host layout mounted (the setup
       // wizard owns the window) the chord falls through untouched.
       if (workspaceHost()?.newTab?.() !== true) return;
       e.preventDefault();
@@ -278,11 +344,25 @@ export function installWorkspaceNewTabKey(): void {
   );
 }
 
+/** From a page in a TAB: its mode switch onto `url` (the URL after it), asked
+ *  of the host before it is made (`takeModeSwitch`). True: another tab shows
+ *  that page and the host showed it — leave this tab exactly as it is.
+ *  False anywhere else (no tab frame, no host), so the switch goes on. */
+export function takeWorkspaceModeSwitch(url: string, defaultMode: string, how?: "dry" | "settle"): boolean {
+  if (WS_ROLE !== "tab") return false;
+  try {
+    return workspaceHost()?.takeModeSwitch?.(window, url, defaultMode, how) === true;
+  } catch {
+    return false;
+  }
+}
+
 /** A TAB FRAME BOOTING ON A COMPANION PANE (§56 WS-25): an old link or
- *  bookmark (`?_side=claude&session_id=…`, `?_mode=git`) names a pane this
+ *  bookmark (`?_side=claude&session_id=…`, `?_mode=claude`) names a pane this
  *  page no longer draws in a workspace. The host shows it on the right (when
- *  this tab is the shown one) and the tab keeps its URL without it. Called
- *  once by main.tsx, before the first render. */
+ *  this tab is the shown one) and the tab keeps its URL without it; a
+ *  `?_side=git` becomes the page's own `?_mode=git`. Called once by main.tsx,
+ *  before the first render. */
 export function adoptWorkspaceArrival(): void {
   if (WS_ROLE !== "tab") return;
   const host = workspaceHost();
@@ -294,6 +374,33 @@ export function adoptWorkspaceArrival(): void {
   } catch {
     /* the host went away under us: the page shows what its URL says */
   }
+}
+
+/** IN A TAB: the task chat the host's panel shows, followed (null outside a
+ *  tab, or with `on` false). Copied out of the host's realm. */
+export function usePanelChat(on: boolean): WsPanelChat | null {
+  const read = (): WsPanelChat | null => {
+    if (!on || WS_ROLE !== "tab") return null;
+    try {
+      const c = workspaceHost()?.panelChat?.() ?? null;
+      return c ? { sessionId: typeof c.sessionId === "string" ? c.sessionId : null, queued: typeof c.queued === "string" ? c.queued : null } : null;
+    } catch {
+      return null;
+    }
+  };
+  const [chat, setChat] = useState<WsPanelChat | null>(read);
+  useEffect(() => {
+    if (!on || WS_ROLE !== "tab" || typeof window === "undefined") return;
+    const sync = () => {
+      const next = read();
+      setChat((was) => (was?.sessionId === next?.sessionId && was?.queued === next?.queued ? was : next));
+    };
+    sync();
+    window.addEventListener(WS_PANEL_CHAT_EVENT, sync);
+    return () => window.removeEventListener(WS_PANEL_CHAT_EVENT, sync);
+    // `read` closes over `on` alone.
+  }, [on]);
+  return chat;
 }
 
 /** A page in a tab frame: say what its rail would show (null on unmount).
@@ -415,8 +522,9 @@ export function newTabHost(e: OpenGesture, host: WorkspaceHostApi | null): Works
   return host && isNewTabShift(e) ? host : null;
 }
 
-/** From a page in a tab: open `href` where the host puts it (a chat door or
- *  `_side=git` lands in the right panel). False outside a workspace. */
+/** From a page in a tab: open `href` where the host puts it (a chat door
+ *  lands in the right panel; `_side=git`, the page in its Git mode on the
+ *  left). False outside a workspace. */
 export function openInWorkspace(href: string): boolean {
   if (WS_ROLE === null) return false;
   const host = workspaceHost();
@@ -445,6 +553,7 @@ export function openFileInWorkspaceTab(fsPath: string): boolean {
 export function resetWorkspaceHostForTests(): void {
   hostOn = false;
   impl = null;
+  pendingOpens = [];
   if (typeof window !== "undefined") delete window._fusedWorkspace;
 }
 

@@ -1,7 +1,9 @@
 // THE WORKSPACE'S RIGHT PANEL (SPEC §56 WS-16…WS-19): between the tabs and
-// the rail, ONE view at a time — a chat (or a folder's Claude home), Tasks,
-// Bots, Git, a file in a mode — chosen by the rail and named by the host URL's
-// `_right` (WorkspaceHost owns that; this draws it).
+// the rail, ONE view at a time — a chat (or a folder's Claude home), a file
+// in a mode — chosen by the rail and named by the host URL's `_right`
+// (WorkspaceHost owns that; this draws it). It "will only open Claude chats"
+// (owner, 2026-12-01): the Tasks and the Bots page are tabs on the left
+// (WS-49, WS-50), and the chats the Tasks page opens are this panel's.
 //
 // ITS LEFT EDGE IS A SEAM, the explorer pane's own (`.preview-side-divider`):
 // a drag resizes it; let go more than CLOSE_UNDER past the floor, it closes
@@ -15,37 +17,42 @@
 // hops on main the same way. Hidden by `visibility`, never `display:none`, so
 // the list keeps its scroll; never re-parented, so the Bots frame never
 // reloads. A hidden Tasks view is handed no peek: leaving it drops its chat
-// (the Tasks card's "a window change resets the selection"). The chat view
-// still remounts by its key.
+// (the Tasks card's "a window change resets the selection").
+//
+// AND SO ARE ITS LAST CHATS (Akshil, 2026-11-30: "let's do the same kind of
+// caching for the expanded sidebar so it is fast when switching"): the host's
+// seats (panel-chats.ts, window A's PEEK_KEEP of them), each a ChatView in a
+// kept seat of its own — the one shown, the rest hidden and inert — drawn in
+// the order they were made, so the shown one changing moves nothing.
 //
 // NO OPEN/CLOSE SLIDE: a width animation reflows every tab frame on every
 // frame of it (stage 2's brief: never), and a transform slide would need the
 // tabs to stop at the panel's final edge from the first frame — not cheap.
 import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { getPanelWidth, PANEL_MIN_W, setPanelWidth, usePanelWidth } from "./panel-width";
-import { chatMount, type PanelParamsHost } from "./panel-params";
-import { panelLayout, rightSession, type RightView } from "./workspace-lib";
+import type { PanelParamsHost } from "./panel-params";
+import { drawOrder, type ChatSeats } from "./panel-chats";
+import { panelLayout, type RightView } from "./workspace-lib";
 import { ChatView } from "./panel/ChatView";
-import { TasksView } from "./panel/TasksView";
-import { BotsView, GitView, ModeView } from "./panel/FrameViews";
+import { ModeView } from "./panel/FrameViews";
 
 /** How far under the floor a drag shuts the panel (the canvas page's number). */
 const CLOSE_UNDER = 60;
 /** The tabs' floor (apps/explorer side-width CONTENT_MIN_W). */
 const LEFT_MIN_W = 320;
 
-/** A staged ask for the chat mount made at `epoch` on `file` (WS-36). */
+/** A staged ask for the chat mount `mount`, made for it on `file` (WS-36). */
 export interface PanelAsk {
   file: string;
   prompt: string;
-  epoch: number;
+  mount: string;
 }
 
 export interface WorkspacePanelProps {
-  /** Null: closed (the kept views stay mounted, hidden). */
+  /** Null: closed (the kept chats stay mounted, hidden). */
   view: RightView | null;
-  /** Bumped by the host when the chat's query changed from outside. */
-  chatEpoch: number;
+  /** The chat mounts the host keeps, and the one it shows (panel-chats.ts). */
+  chats: ChatSeats;
   ask: PanelAsk | null;
   chatHost: PanelParamsHost;
   chatEvents: EventTarget;
@@ -56,13 +63,9 @@ export interface WorkspacePanelProps {
   onDragClose: () => Promise<boolean>;
   /** A link or door pressed in a view (classify, then left or right). */
   onNavigate: (url: string) => void;
-  /** The Tasks view's peek (`_right=tasks:<key>`). */
-  onTasksPeek: (key: string | null, how?: "push" | "replace") => void;
-  /** The Bots frame's own URL, mirrored (a guarded replace). */
-  onBotsSync: (url: string) => void;
 }
 
-/** A kept view's seat: shown, or hidden in place and inert. */
+/** A kept chat's seat: shown, or hidden in place and inert. */
 function Keep({ shown, children }: { shown: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement | null>(null);
   // React 18 has no `inert` prop.
@@ -81,14 +84,9 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
   const boxRef = useRef<HTMLDivElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const v = p.view;
-  // Lazy, then kept (header): set during render, so the first showing mounts
-  // in the same pass.
-  const [keepTasks, setKeepTasks] = useState(false);
-  const [botsUrl, setBotsUrl] = useState<string | null>(null);
-  if (v?.kind === "tasks" && !keepTasks) setKeepTasks(true);
-  if (v?.kind === "bots" && botsUrl === null) setBotsUrl(v.url);
+  // Closed, it is in the DOM only while it holds a kept chat (header).
   const closed = v === null;
-  const drawn = !(closed && !keepTasks && botsUrl === null);
+  const drawn = !closed || p.chats.seats.length > 0;
   useLayoutEffect(() => {
     boxRef.current?.toggleAttribute("inert", closed);
   }, [closed, drawn]);
@@ -174,29 +172,9 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
   let body: ReactNode = null;
   if (!v) {
     body = null;
-  } else if (v.kind === "chat") {
-    body = (
-      <ChatView
-        // A new mount for another file, or a query changed from outside.
-        key={chatMount(v.file, p.chatEpoch)}
-        mount={chatMount(v.file, p.chatEpoch)}
-        file={v.file}
-        sessionId={rightSession(v)}
-        queued={new URLSearchParams(v.query).get("queued") || null}
-        initialAsk={p.ask && p.ask.epoch === p.chatEpoch && p.ask.file === v.file ? p.ask.prompt : null}
-        host={p.chatHost}
-        events={p.chatEvents}
-        onHide={p.onHide}
-        onNavigate={p.onNavigate}
-      />
-    );
-  } else if (v.kind === "git") {
-    body = <GitView key={v.path} path={v.path} onHide={p.onHide} />;
   } else if (v.kind === "mode") {
     body = <ModeView mode={v.mode} file={v.file} rev={v.rev ?? null} onHide={p.onHide} />;
   }
-  const tasksShown = v?.kind === "tasks";
-  const botsShown = v?.kind === "bots";
 
   return (
     <div
@@ -218,24 +196,26 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
         onPointerDown={onSeamDown}
       />}
       <div className="ws-panel-col">
-        {keepTasks && (
-          <Keep shown={tasksShown}>
-            <TasksView
-              // Hidden, no peek: the next showing is the list unless its URL names one.
-              peek={v?.kind === "tasks" ? v.peek : null}
-              // Seeded by a rail count item (WS-27): its folders, while shown.
-              projects={v?.kind === "tasks" ? (v.projects ?? null) : null}
-              onPeek={p.onTasksPeek}
-              onHide={p.onHide}
-              onNavigate={p.onNavigate}
-            />
-          </Keep>
-        )}
-        {botsUrl !== null && (
-          <Keep shown={botsShown}>
-            <BotsView url={v?.kind === "bots" ? v.url : null} initialUrl={botsUrl} onSync={p.onBotsSync} onHide={p.onHide} />
-          </Keep>
-        )}
+        {drawOrder(p.chats).map((seat) => {
+          const shown = v?.kind === "chat" && seat.id === p.chats.shown;
+          const q = new URLSearchParams(seat.query);
+          return (
+            <Keep key={seat.id} shown={shown}>
+              <ChatView
+                mount={seat.id}
+                shown={shown}
+                file={seat.file}
+                sessionId={q.get("session_id") || null}
+                queued={q.get("queued") || null}
+                initialAsk={p.ask && p.ask.mount === seat.id && p.ask.file === seat.file ? p.ask.prompt : null}
+                host={p.chatHost}
+                events={p.chatEvents}
+                onHide={p.onHide}
+                onNavigate={p.onNavigate}
+              />
+            </Keep>
+          );
+        })}
         {body}
       </div>
     </div>

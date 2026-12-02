@@ -38,6 +38,7 @@ import {
   CARD_PAGE,
   CARD_LANES,
   cardKey,
+  taskChatDoor,
   cardsForTasks,
   BASE_VIEWS,
   DEFAULT_VIEW_TABS,
@@ -5399,10 +5400,13 @@ describe("an expanded thread leads with the draft it is carrying", () => {
     // …and a session-bound form IS the session's chat record (contract §1, "one
     // record, two doors"), so this opens the card through exactly the function
     // the Schedule hop seeds from — one lookup, one seeding rule, one card. The
-    // folder travels with it, or the card opens on the reader's home.
+    // folder travels with it, or the card opens on the reader's home. It goes
+    // as an opening (`askForm`, the host's form in a workspace tab), which
+    // `runOpen` spends through that same door.
     expect(page).toContain(
-      'openChatRecord(session, draftChatUrl(task), task.project || task.file || "");',
+      'askForm({ kind: "chat", key: session, from: draftChatUrl(task), at: task.project || task.file || "" });',
     );
+    expect(page).toContain("openChatRecord(open.key, open.from, open.at);");
   });
 
   it("costs the thread's arithmetic nothing", () => {
@@ -5552,7 +5556,7 @@ describe("a never-sent chat's row opens the New task card, like every draft row"
     // would throw the page's filters, expanded rows and scroll away to draw a
     // dialog over it.
     expect(ARM).toContain(
-      'openChatRecord(task.key, draftChatUrl(task), task.project || task.file || "");',
+      'askForm({ kind: "chat", key: task.key, from: draftChatUrl(task), at: task.project || task.file || "" });',
     );
     expect(ARM).not.toContain("navigateUrl(");
     expect(SCHEDULED).not.toContain("from_chat_key");
@@ -12301,5 +12305,25 @@ describe("taskChatTarget — the peek's chat runs where Open's does", () => {
     expect(taskChatTarget({ ...base, target: "/a", entry: "/a/index.html" })).toBe("/a/index.html");
     expect(taskChatTarget({ ...base, target: "/a/b.py" })).toBe("/a/b.py");
     expect(taskChatTarget({ ...base, target: "" })).toBe(base.project);
+  });
+});
+
+describe("taskChatDoor — a Tasks tab's press, as the workspace panel opens it (SPEC §56 WS-49)", () => {
+  it("a run task's chat, on the folder its chat runs on, with its session and a message's turn", () => {
+    const ran = task({ session_id: "s1", entry: "/Users/me/Desktop/fused/index.html" }, 0);
+    expect(taskChatDoor(ran)).toBe("/explorer/view/Users/me/Desktop/fused/index.html?_side=claude&session_id=s1");
+    expect(taskChatDoor(ran, "m:1")).toBe("/explorer/view/Users/me/Desktop/fused/index.html?_side=claude&session_id=s1&msg=m%3A1");
+  });
+  it("a canvas task's chat is its clone's, never the canvas page", () => {
+    const c = task({ session_id: "s2", target: "/Users/me/Fused/canvas/prod/demo", canvas: { env: "prod", name: "demo", file: "" } as Task["canvas"] }, 0);
+    expect(taskChatDoor(c)).toBe("/explorer/view/Users/me/Fused/canvas/prod/demo?_side=claude&session_id=s2");
+  });
+  it("a chat's own waiting work opens by its entry", () => {
+    const waiting = task({ key: "pending:e1", session_id: "", status: "queued", entry_origin: "chat" }, 0);
+    expect(taskChatDoor(waiting)).toBe("/explorer/view/Users/me/Desktop/fused?_side=claude&session_id=&queued=e1");
+  });
+  it("no conversation to open (a form's queued row): none — that press is the form's", () => {
+    expect(taskChatDoor(task({ key: "pending:e2", session_id: "", status: "queued", entry_origin: "form" }, 0))).toBeNull();
+    expect(taskChatDoor(task({ key: "pending:e3", session_id: "", status: "upcoming" }, 0))).toBeNull();
   });
 });

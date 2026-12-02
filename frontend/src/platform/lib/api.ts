@@ -1656,8 +1656,6 @@ export interface Prefs {
   // The in-chat recap fold (`chat_recap_enabled`, shell/prefs.py; DEFAULT ON).
   // Optional: absent (an older server) reads as on, like the server's default.
   chat_recap?: { enabled: boolean };
-  // Fold all but the newest 3 replies on open (`chat_autofold_enabled`; DEFAULT ON).
-  chat_autofold?: { enabled: boolean };
   // Breakout side chats (`breakout_enabled`, shell/prefs.py; opt-in, off by
   // default). Optional like `queue`: absent reads as off.
   breakout?: { enabled: boolean };
@@ -2256,10 +2254,6 @@ export function putClaudeStrictMcpEnabled(enabled: boolean): Promise<Prefs> {
 
 export function putClaudeMaxConcurrentSessions(max: number): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { claude_max_concurrent_sessions: max });
-}
-
-export function putChatAutofoldEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { chat_autofold_enabled: enabled });
 }
 
 export function putChatRecapEnabled(enabled: boolean): Promise<Prefs> {

@@ -25,6 +25,9 @@ import {
   heldFormOf,
   joinDraft,
   peekDraftSyncer,
+  echoDraftText,
+  localDraftText,
+  onDraftText,
   rememberDraftVersion,
   useAutosave,
   type ChatDraft,
@@ -46,7 +49,6 @@ import { CommandMenu, acceptText, menuKey, menuQuery } from "./CommandMenu";
 import type { RunStatus, SendOptions } from "../protocol/controller-api";
 import type { Attachment } from "../shots/types";
 import {
-  applyLead2,
   fitFlags,
   fitSelect,
   measureRowNeed,
@@ -55,7 +57,7 @@ import {
 } from "./fit";
 import { MODEL_LABELS, PERMISSION_SHORT } from "./composer-defaults";
 import { ContextMeter } from "./ContextMeter";
-import { contextInput, warnLine } from "./context-window";
+import { contextInput } from "./context-window";
 import { AgentSelect } from "./AgentSelect";
 import { EffortSelect } from "./EffortSelect";
 import { ModelSelect } from "./ModelSelect";
@@ -136,6 +138,9 @@ export interface ComposerControls {
   ready?: boolean;
 }
 
+/** Row width below which the composer is in the side pane. */
+const SIDE_PANE_MAX = 480;
+
 // ---- the fitting ladder ----------------------------------------------------
 
 /** Stamp one candidate onto the row and refit its pills, so the next
@@ -152,7 +157,12 @@ function applyFit(row: HTMLElement, fit: RowFit): void {
   row.classList.toggle("is-slim", flags.slim);
   row.classList.toggle("is-lean", flags.lean);
   row.classList.toggle("is-bare", flags.bare);
-  row.classList.toggle("is-stack", flags.stack);
+  row.classList.toggle("is-noagent", flags.noagent);
+  row.classList.toggle("is-noeffort", flags.noeffort);
+  // A genuinely narrow pane (the ~420px side pane): the background chip drops
+  // its word and reads "● 4". Width-keyed, NOT a ladder rung — at normal
+  // widths the word stays however full the pills make the row.
+  row.classList.toggle("is-side", row.clientWidth > 0 && row.clientWidth < SIDE_PANE_MAX);
   for (const select of Array.from(
     row.querySelectorAll<HTMLSelectElement>("select.c-perm-sel"),
   )) {
@@ -202,14 +212,13 @@ export function useRowFit(
         return measureRowNeed(row);
       });
       applyFit(row, verdict);
-      applyLead2(row, verdict === "stack");
       if (current.current !== verdict) {
         current.current = verdict;
         setFit(verdict);
       }
     };
     run();
-    if (typeof ResizeObserver === "undefined") return;
+    if (typeof ResizeObserver === "undefined" && typeof MutationObserver === "undefined") return;
     // MEASURED OUT OF THE OBSERVER'S OWN CALLBACK. The observed box is the chat
     // COLUMN and the writes land on the row inside it, so a content-sized
     // column would make this re-enter itself — which the browser reports as
@@ -218,23 +227,35 @@ export function useRowFit(
     // nothing here (`run` is idempotent and only writes on a changed verdict)
     // and takes the write out of the callback entirely.
     let frame: number | null = null;
-    const observer = new ResizeObserver(() => {
+    const schedule = () => {
       if (frame !== null) return;
       frame =
         typeof requestAnimationFrame === "function"
           ? requestAnimationFrame(() => {
               frame = null;
               run();
+              mutationObserver?.takeRecords();
             })
           : (setTimeout(() => {
               frame = null;
               run();
+              mutationObserver?.takeRecords();
             }, 0) as unknown as number);
-    });
-    observer.observe(columnRef?.current ?? row.parentElement ?? row);
+    };
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
+    observer?.observe(columnRef?.current ?? row.parentElement ?? row);
+    // SEATS WHOSE WIDTH CHANGES INSIDE THE ROW (the background chip arriving or
+    // counting, the meter's "N% left" label) never resize the column nor touch
+    // `revision`, so the row's own content is watched too. `applyFit` rewrites
+    // option text in the row, so each run drops its own records (`takeRecords`)
+    // and cannot loop; class toggles are attributes, which are not observed.
+    const mutationObserver =
+      typeof MutationObserver === "undefined" ? null : new MutationObserver(schedule);
+    mutationObserver?.observe(row, { childList: true, subtree: true, characterData: true });
     return () => {
       if (frame !== null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame);
-      observer.disconnect();
+      observer?.disconnect();
+      mutationObserver?.disconnect();
     };
   }, [rowRef, columnRef, revision]);
 
@@ -245,6 +266,8 @@ export function useRowFit(
 
 export interface ComposerCardProps {
   variant: "chat" | "home";
+  /** The background-tasks chip (chat variant only), seated beside the ring. */
+  tasksChip?: ReactNode;
   file: string | null;
   sessionId: string;
   controls: ComposerControls;
@@ -621,6 +644,7 @@ export function freshBox(
 
 export function ComposerCard({
   variant,
+  tasksChip,
   file,
   sessionId,
   controls,
@@ -685,6 +709,8 @@ export function ComposerCard({
   // the one fork this file has, and every rule below hangs off it (see "THE
   // DRAFT, AND THE TWO BOXES THAT KEEP ONE DIFFERENTLY").
   const [text, setText] = useState("");
+  /** This box, on the draft echo channel (`echoDraftText`). */
+  const [echoToken] = useState(() => ({}));
   const restoreAttachments = useRef(onRestoreAttachments);
   restoreAttachments.current = onRestoreAttachments;
   const { ref: boxRef, grow } = useAutoGrow(text);
@@ -720,7 +746,7 @@ export function ComposerCard({
   // gives a pressed button is not the reader reaching for the card. Focus on
   // anything else in the form is.
   const onFormFocus = useCallback((ev: React.FocusEvent<HTMLFormElement>) => {
-    if ((ev.target as Element | null)?.closest?.(".c-send")) return;
+    if ((ev.target as Element | null)?.closest?.(".c-send, .c-taskschip, .c-tasks-pop")) return;
     setWithin(true);
   }, []);
   /**
@@ -1094,6 +1120,21 @@ export function ComposerCard({
     seededKeys.current.add(draftKey);
     // Words typed before the GET answered are the reader's and outrank it.
     if (textRef.current) return;
+    // …AND SO DO WORDS ANOTHER BOX ON THIS PAGE HOLDS FOR THE CHAT (the rail
+    // card's, opened here with Open): they are newer than any record a save
+    // moment has written yet. An emptied box says the same — nothing to seed.
+    const local = localDraftText(draftKey);
+    if (local !== undefined) {
+      if (local) {
+        spent.current = null;
+        textRef.current = local;
+        setText(local);
+        autosaveRef.current.reset({ text: local, attachments: trayDraftRef.current });
+        grow();
+        setSeededAt((n) => n + 1);
+      }
+      return;
+    }
     // WHAT THIS READ IS ABOUT, latched at dispatch: the key it names and the
     // set of words the box was on when it went out (Bugbot 4027549698).
     const key = draftKey;
@@ -1310,6 +1351,8 @@ export function ComposerCard({
         draftSyncer(draftKeyRef.current).setText(words, value.attachments, undefined, {
           defer: true,
         });
+        // …and the chat's other boxes on this page take the words (`onDraftText`).
+        echoDraftText(draftKeyRef.current, words, echoToken);
         return;
       }
       // THE HELD DRAFT: stated, not sent. `defer` leaves it for the next flush
@@ -1339,6 +1382,22 @@ export function ComposerCard({
   // in this file uses for the same reason.
   const autosaveRef = useRef(autosave);
   autosaveRef.current = autosave;
+  // ONE DRAFT PER CHAT ON THIS PAGE (platform/lib/drafts `onDraftText`): the
+  // words another box on this session states land here unless the reader is
+  // typing HERE. Baselined, so taking them is not a change this box states back.
+  useEffect(() => {
+    if (!hasSession || !draftKey) return;
+    return onDraftText(draftKey, (words, from) => {
+      // The reader is typing HERE: a box with the caret, not one put away
+      // behind another view (an inert ancestor keeps a stale focus flag).
+      const typingHere = focusedRef.current && !boxRef.current?.closest("[inert]");
+      if (from === echoToken || typingHere) return;
+      if (words === textRef.current) return;
+      textRef.current = words;
+      autosaveRef.current.reset({ text: words, attachments: trayDraftRef.current });
+      setText(words);
+    });
+  }, [hasSession, draftKey, echoToken]);
 
   /**
    * THE MOMENT THE CHAT GETS A SESSION, AND WHAT IS IN THE BOX WHEN IT DOES
@@ -1925,7 +1984,6 @@ export function ComposerCard({
    */
   const ctxModel = context?.model || controls.model;
   const ctxUsage = context && contextInput(context) > 0 ? context : null;
-  const ctxWarn = ctxUsage ? warnLine(ctxModel, ctxUsage) : "";
 
   // ---- DICTATION (MicButton; `@platform/lib/dictation`) ---------------------
   //
@@ -2012,9 +2070,10 @@ export function ComposerCard({
     // appearing or leaving changes `composerRowNeed` by a whole control plus a
     // gap, which is exactly the kind of change T's MutationObserver existed to
     // catch (T:12455-12474).
-    // THE METER IS IN THE KEY BY ITS PRESENCE, and only by that: it is a fixed
-    // 24px box with nothing inside it, so the seat appearing or leaving moves
-    // `composerRowNeed` and "9%" → "100%" does not.
+    // THE METER IS IN THE KEY BY ITS PRESENCE: the seat appearing or leaving
+    // moves `composerRowNeed`. Seats whose width changes INSIDE the row — the
+    // background chip's count, the meter's "N% left" label — are caught by
+    // `useRowFit`'s MutationObserver on the row, so they need no key.
     `${controls.model}|${controls.effort}|${controls.permission}|${
       controls.ready === false ? 0 : 1
     }|${blocked ? 1 : 0}|${camera ? 1 : 0}|${ctxUsage ? 1 : 0}|${
@@ -2657,7 +2716,6 @@ export function ComposerCard({
           entirely below the warning threshold — a context line that is always
           there is a context line nobody reads, which is exactly why the CLI
           shows it for the last 20k tokens only. */}
-      {ctxWarn ? <div className="c-ctxwarn">{ctxWarn}</div> : null}
       <form
         ref={formRef}
         className={collapsed ? "c-composer is-idle" : "c-composer"}
@@ -2759,6 +2817,19 @@ export function ComposerCard({
                   {...(navLocked && navLockedReason ? { disabledReason: navLockedReason } : {})}
                   onPress={openForMic}
                 />
+              ) : null}
+              {/* BACKGROUND TASKS WHILE FOLDED: the shelf row (and its chip) is
+                  gone, so the folded card seats its own, just before the model
+                  label. Focus/blur stop here so pressing it opens the task
+                  list without unfolding the card. */}
+              {tasksChip && collapsed ? (
+                <span
+                  className="c-idle-tasks"
+                  onFocus={(ev) => ev.stopPropagation()}
+                  onBlur={(ev) => ev.stopPropagation()}
+                >
+                  {tasksChip}
+                </span>
               ) : null}
               {meta}
             </div>
@@ -2948,21 +3019,22 @@ export function ComposerCard({
                     : {})}
             />
           )}
-          {/* RIGHT AFTER THE PICKERS AND BEFORE THE SPACER: the three pills say
-              what the next turn will be made with, and this says how much room
-              is left to make it in — one group, read left to right. It draws
-              nothing at all when the conversation has no reading yet, so the
-              landing composer and a brand-new chat are untouched. It is the
-              FIRST seat the ladder drops (`.is-slim`): the number is one hover
-              away in the pills' own tooltip world, and a row that wraps to keep
-              a ring is the wrong trade. */}
+          <span className="c-spacer" />
+          {/* RIGHT SIDE, before the camera and the draft's own group: what is
+              running in the background, then how much room is left to make the
+              next turn in (the ring). The ring draws nothing until the
+              conversation has a reading, and its "N% left" label only once it
+              is warn/high; it is the first seat the ladder drops (`.is-slim`).
+              While folded the chip lives in the folded row instead: this
+              toolbar stays mounted (CSS-hidden), and a second chip would be a
+              second Popover on the same open state that dismisses the first. */}
+          {collapsed ? null : tasksChip}
           <ContextMeter
             usage={ctxUsage}
             model={ctxModel}
             runId={runId ?? null}
             sessionId={sessionId || null}
           />
-          <span className="c-spacer" />
           {camera}
           {/* THE PAPERCLIP, first of the draft's own group (attach, schedule,
               send) — what goes in the message, then how it leaves. Off when
@@ -3140,7 +3212,9 @@ export function ComposerCard({
 
 // ---- the chat composer ----------------------------------------------------
 
-export type ComposerProps = Omit<ComposerCardProps, "variant"> & {
+export type ComposerProps = Omit<ComposerCardProps, "variant" | "tasksChip"> & {
+  /** The background-tasks chip, seated in the control row next to the ring. */
+  tasksChip?: ReactNode;
   /**
    * The live artifact strip's seat, and it is HERE because T puts it here: below
    * the composer (T:4203), so a page appearing never moves the box the user is
@@ -3153,11 +3227,11 @@ export type ComposerProps = Omit<ComposerCardProps, "variant"> & {
  *  that used to close the column ("Claude can read and edit files here…") is
  *  gone (Akshil, 2026-09-16) — with the composer opening as a pill, a line of
  *  small print under it was the tallest thing in the block. */
-export function Composer({ artStrip, ...card }: ComposerProps) {
+export function Composer({ artStrip, tasksChip, ...card }: ComposerProps) {
   return (
     <>
       <div className="c-composer-chat">
-        <ComposerCard {...card} variant="chat" />
+        <ComposerCard {...card} variant="chat" {...(tasksChip ? { tasksChip } : {})} />
       </div>
       {artStrip}
     </>

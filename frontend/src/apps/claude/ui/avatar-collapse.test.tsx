@@ -3,7 +3,7 @@
 // avatar or the message open it again. NOTHING folds on its own.
 import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { act, create, type ReactTestRendererJSON } from "react-test-renderer";
 
 import type { ChatState, Turn as TurnRow } from "../protocol/controller-api";
@@ -13,10 +13,6 @@ import type { Segment } from "../protocol/types";
 // `location` at module init — static imports are hoisted above the
 // `installDomShim()` call above.
 const { Transcript } = await import("./Transcript");
-const { publishChatAutofoldEnabled } = await import("../feature-flag");
-// These tests exercise MANUAL folding, so the open-time auto-fold (default ON)
-// is switched off for them and restored after.
-beforeEach(() => publishChatAutofoldEnabled(false));
 
 const mounted: Array<ReturnType<typeof create>> = [];
 function mount(el: React.ReactElement) {
@@ -29,7 +25,6 @@ function mount(el: React.ReactElement) {
 }
 afterEach(() => {
   for (const r of mounted.splice(0)) act(() => r.unmount());
-  publishChatAutofoldEnabled(true);
 });
 
 type Json = ReactTestRendererJSON;
@@ -108,6 +103,8 @@ const T0 = 1_791_108_000;
 const user = (key: string, text = "q " + key): TurnRow => ({ role: "user", key, text }) as TurnRow;
 const toolSeg = (id: string) =>
   ({ kind: "tool", id, name: "Read", input: { file_path: "/a.ts" }, status: "ok", output: "", images: [] }) as unknown as Segment;
+const agentSeg = (id: string) =>
+  ({ kind: "tool", id, name: "Task", input: { description: "d", prompt: "p" }, status: "ok", output: "done", images: [] }) as unknown as Segment;
 const text = (t: string) => ({ kind: "text", text: t }) as Segment;
 const reply = (key: string, segments: Segment[], over: Record<string, unknown> = {}): TurnRow =>
   ({ role: "assistant", key, text: "", segments, endedAt: T0 + 9, ...over }) as TurnRow;
@@ -158,7 +155,7 @@ describe("the avatar folds the whole exchange", () => {
     expect(collapsedLines(r)).toEqual(["final answer"]);
     expect(byClass(r, "turn").length).toBe(3);
   });
-  test("NOTHING FOLDS BY ITSELF with auto-fold off: default expanded, and a history re-read does not fold", () => {
+  test("NOTHING FOLDS BY ITSELF: default expanded, and a history re-read does not fold", () => {
     const turns = [user("u1"), longReply("a1"), user("u2"), longReply("a2")];
     const r = log(turns);
     expect(collapsedLines(r)).toEqual([]);
@@ -175,33 +172,70 @@ describe("the avatar folds the whole exchange", () => {
     act(() => r.update(<Transcript state={state({ turns, transcriptGen: 1, rev: 2 })} actions={actions} />));
     expect(collapsedLines(r)).toEqual([]);
   });
-  test("a one-line reply has no button: the avatar is a plain mark", () => {
+  test("a one-line reply shows the mark inline as a plain span, first child of the body", () => {
     const r = log([user("u1"), reply("a1", [text("Done.")])]);
-    expect(avatar(r).type).toBe("span");
-    expect(props(avatar(r))["aria-expanded"]).toBeUndefined();
+    const dots = byClass(r, "dot");
+    expect(dots.length).toBe(1);
+    expect(dots[0]!.type).toBe("span");
+    expect(dots[0]!.props.className).toContain("is-inline");
+    expect((byClass(r, "body")[0]!.children![0] as Json).props.className).toBe("dot is-inline");
   });
-  test("a live exchange cannot be folded", () => {
+  test("a settled fold-less reply of only a tool row and no text draws no mark", () => {
+    const r = log([user("u1"), reply("a1", [agentSeg("t1")])]);
+    expect(byClass(r, "exchange-fold").length).toBe(0);
+    expect(byClass(r, "dot").length).toBe(0);
+  });
+  test("a tool row then text: the one inline mark sits inside the text block, not the body", () => {
+    const r = log([user("u1"), reply("a1", [agentSeg("t1"), text("All done.")])]);
+    const dots = byClass(r, "dot");
+    expect(dots.length).toBe(1);
+    expect(String(dots[0]!.props.className)).toContain("is-inline");
+    const body = byClass(r, "body")[0]!;
+    expect((body.children as Json[]).some((c) => c && String(c.props?.className) === "dot is-inline")).toBe(false);
+    const block = byClass(r, "seg-block")[0]!;
+    expect((block.children![0] as Json).props.className).toBe("dot is-inline");
+  });
+  test("a fold-less reply: one inline button mark that collapses; collapsed it is one mark + summary; expanded it is inline again", () => {
+    const r = log([user("u1"), reply("a1", [text("First line.\n\nSecond line.")])]);
+    const inline = () => byClass(r, "dot").filter((n) => String(n.props.className).includes("is-inline"));
+    expect(byClass(r, "dot").length).toBe(1);
+    expect(inline().length).toBe(1);
+    expect(avatar(r).type).toBe("button");
+    expect((byClass(r, "body")[0]!.children![0] as Json).props.className).toBe("dot is-inline");
+    press(avatar(r));
+    expect(collapsedLines(r)).toEqual(["First line."]);
+    expect(byClass(r, "dot").length).toBe(1);
+    expect(inline().length).toBe(0);
+    expect(props(avatar(r))["aria-label"]).toBe("Expand reply");
+    press(byClass(r, "turn-collapsed")[0]!);
+    expect(collapsedLines(r)).toEqual([]);
+    expect(byClass(r, "dot").length).toBe(1);
+    expect(inline().length).toBe(1);
+    press(byClass(r, "bubble")[0]!);
+    expect(byClass(r, "dot").length).toBe(1);
+    press(avatar(r));
+    expect(inline().length).toBe(1);
+  });
+  test("a fold exchange collapsed draws exactly one mark", () => {
+    const r = log([user("u1"), longReply("a1")]);
+    expect(byClass(r, "dot").length).toBe(1);
+    press(avatar(r));
+    expect(collapsedLines(r).length).toBe(1);
+    expect(byClass(r, "dot").length).toBe(1);
+  });
+  test("a live exchange draws no mark and cannot be folded", () => {
     const r = log([user("u1"), reply("a1", [text("on it"), toolSeg("a")], { streaming: true })], { status: "running" });
-    expect(avatar(r).type).toBe("span");
+    expect(byClass(r, "dot").length).toBe(0);
   });
   test("the Worked-for fold keeps its own open state across a collapse and expand", () => {
     const r = log([user("u1"), longReply("a1")]);
-    press(byClass(r, "exchange-fold")[0]!);
+    press(byClass(r, "exchange-fold-btn")[0]!);
     expect(toolRows(r)).toBe(1);
     press(avatar(r));
     expect(toolRows(r)).toBe(0);
     press(avatar(r));
     expect(toolRows(r)).toBe(1);
-    expect(props(byClass(r, "exchange-fold")[0]!)["aria-expanded"]).toBe(true);
-  });
-});
-
-describe("open-time auto-fold (default ON)", () => {
-  test("an opened history of 3 exchanges folds the first two and leaves the newest open", () => {
-    publishChatAutofoldEnabled(true);
-    const r = log([user("u1"), longReply("a1"), user("u2"), longReply("a2"), user("u3"), longReply("a3")]);
-    expect(collapsedLines(r).length).toBe(2);
-    expect(byClass(r, "turn-collapsed").length).toBe(2);
+    expect(props(byClass(r, "exchange-fold-btn")[0]!)["aria-expanded"]).toBe(true);
   });
 });
 
@@ -253,5 +287,21 @@ describe("a click on the user's message", () => {
   test("a message with no reply yet is not clickable", () => {
     const r = log([user("u1")]);
     expect(props(bubble(r, 0)).onClick).toBeUndefined();
+  });
+});
+
+describe("the background hint on a backgroundable run", () => {
+  const working = { startedAt: 1, tokens: 0, phase: "tooling", retry: null, external: false, activity: { tool: { id: "tu1", name: "Bash", detail: "sleep" } } };
+  const tasks = [{ id: "b1", kind: "shell", tool_use_id: "tu1", status: "running", backgrounded: false, usage: null, events: 0 }];
+  test("with no row naming the call, the transcript draws exactly one hint on the working line; a live row takes it over", () => {
+    const base = { status: "running", runId: "r1", working, tasks } as unknown as Partial<ChatState>;
+    const r1 = log([user("u1"), reply("a1", [text("Running it.")])], base);
+    const hints1 = byClass(r1, "bg-hint");
+    expect(hints1.length).toBe(1);
+    expect(byClass(r1, "working").some((w) => JSON.stringify(w).includes("bg-hint"))).toBe(true);
+    expect(JSON.stringify(r1.toJSON())).toContain("Running sleep");
+    const running = { kind: "tool", id: "tu1", name: "Bash", input: { command: "sleep" }, status: "running", output: null, images: [] } as unknown as Segment;
+    const r2 = log([user("u1"), reply("a1", [running], { streaming: true })], base);
+    expect(byClass(r2, "bg-hint").length).toBe(1);
   });
 });

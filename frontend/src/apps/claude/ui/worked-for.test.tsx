@@ -3,7 +3,7 @@
 // Closed by default; the reader's click opens it. A live exchange has none.
 import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { act, create, type ReactTestRendererJSON } from "react-test-renderer";
 
 import type { ChatState, Turn as TurnRow } from "../protocol/controller-api";
@@ -13,10 +13,6 @@ import type { Segment } from "../protocol/types";
 // `location` at module init — static imports are hoisted above the
 // `installDomShim()` call above.
 const { Transcript } = await import("./Transcript");
-const { publishChatAutofoldEnabled } = await import("../feature-flag");
-// These tests exercise MANUAL folding, so the open-time auto-fold (default ON)
-// is switched off for them and restored after.
-beforeEach(() => publishChatAutofoldEnabled(false));
 
 const mounted: Array<ReturnType<typeof create>> = [];
 function mount(el: React.ReactElement) {
@@ -29,7 +25,6 @@ function mount(el: React.ReactElement) {
 }
 afterEach(() => {
   for (const r of mounted.splice(0)) act(() => r.unmount());
-  publishChatAutofoldEnabled(true);
 });
 
 type Json = ReactTestRendererJSON;
@@ -188,7 +183,7 @@ describe("the fold header does not move", () => {
     expect(cls(firstBodyChild(r, 1))).toContain("exchange-fold");
     const closed = order();
     expect(closed.findIndex((c) => c.includes("agent-card"))).toBeGreaterThan(0);
-    act(() => (byClass(r, "exchange-fold")[0]!.props as { onClick: () => void }).onClick());
+    act(() => (byClass(r, "exchange-fold-btn")[0]!.props as { onClick: () => void }).onClick());
     expect(cls(firstBodyChild(r, 1))).toContain("exchange-fold");
     const open = order();
     expect(open.findIndex((c) => c.includes("agent-card"))).toBeGreaterThan(0);
@@ -201,24 +196,59 @@ describe("the fold header does not move", () => {
     const { readFileSync } = require("node:fs") as typeof import("node:fs");
     const { join } = require("node:path") as typeof import("node:path");
     const css = readFileSync(join(import.meta.dir, "../styles/transcript.css"), "utf8");
-    expect(css).toContain(".chat-root .exchange-fold.is-open {");
+    expect(css).toContain(".chat-root .exchange-fold.is-open .exchange-fold-btn {");
+  });
+});
+
+describe("the mark rides the fold row", () => {
+  const within = (n: Json, hit: (c: Json) => boolean): boolean => {
+    let found = false;
+    walk(n, (c) => {
+      if (c !== n && hit(c)) found = true;
+    });
+    return found;
+  };
+  test("with a fold row the dot is inside .exchange-fold and no button nests a button", () => {
+    const r = log([user("u1", T0), reply("a1", { endedAt: T0 + 9 })]);
+    const rows = byClass(r, "exchange-fold");
+    expect(rows.length).toBe(1);
+    expect(within(rows[0]!, (c) => cls(c).split(/\s+/).includes("dot"))).toBe(true);
+    let nested = false;
+    walk(r.toJSON() as Json, (n) => {
+      if (n.type === "button" && within(n, (c) => c.type === "button")) nested = true;
+    });
+    expect(nested).toBe(false);
+    expect(rows[0]!.type).toBe("div");
+  });
+  test("without a fold row there is no dot at all", () => {
+    const agent = toolSeg("g", { name: "Agent", input: { description: "dig deep" }, status: "running" });
+    const r = log([user("u1", T0), reply("a1", { segments: [agent], streaming: true })]);
+    expect(byClass(r, "exchange-fold").length).toBe(0);
+    expect(byClass(r, "dot").length).toBe(0);
+  });
+  test("a streaming (unsettled) turn renders no dot", () => {
+    const r = log([user("u1", T0), reply("a1", { segments: [toolSeg("t"), text("typing")], streaming: true })]);
+    expect(byClass(r, "dot").length).toBe(0);
   });
 });
 
 describe("the avatar never sits beside a card", () => {
-  test("[agent card, answer] with no fold: the avatar's body leads with the prose, the card follows", () => {
+  test("[agent card, answer] with no fold: the prose leads (mark inside its block), the card follows", () => {
     const agent = toolSeg("g", { name: "Agent", input: { description: "dig deep" } });
     const r = log([user("u1", T0), reply("a1", { segments: [agent, text("done")], endedAt: T0 + 9 })]);
     expect(worked(r)).toEqual([]);
     const body = (byClass(r, "turn")[1]!.children as Json[]).find((c) => typeof c !== "string" && cls(c) === "body") as Json;
     const kids = (body.children as Json[]).filter((c) => typeof c !== "string").map(cls);
+    expect(kids.some((c) => c.includes("dot"))).toBe(false);
     expect(kids[0]).toContain("seg-block");
+    expect((byClass(r, "seg-block")[0]!.children![0] as Json).props.className).toBe("dot is-inline");
     expect(kids.findIndex((c) => c.includes("agent-card"))).toBeGreaterThan(0);
   });
-  test("only a card so far: the avatar takes a line of its own", () => {
+  test("only a card so far: no mark, no own-line avatar", () => {
     const agent = toolSeg("g", { name: "Agent", input: { description: "dig deep" }, status: "running" });
     const r = log([user("u1", T0), reply("a1", { segments: [agent], streaming: true })]);
-    expect(byClass(r, "avatar-alone").length).toBe(1);
+    expect(byClass(r, "avatar-alone").length).toBe(0);
+    expect(byClass(r, "dot").length).toBe(0);
   });
 });
 
@@ -227,11 +257,11 @@ describe("the fold", () => {
     const r = log([user("u1", T0), reply("a1", { endedAt: T0 + 9 })]);
     expect(toolRows(r)).toBe(0);
     expect(JSON.stringify(r.toJSON())).toContain("answer a1");
-    const btn = byClass(r, "exchange-fold")[0]!;
+    const btn = byClass(r, "exchange-fold-btn")[0]!;
     expect((btn.props as { "aria-expanded": boolean })["aria-expanded"]).toBe(false);
     act(() => (btn.props as { onClick: () => void }).onClick());
     expect(toolRows(r)).toBe(1);
-    expect((byClass(r, "exchange-fold")[0]!.props as { "aria-expanded": boolean })["aria-expanded"]).toBe(true);
+    expect((byClass(r, "exchange-fold-btn")[0]!.props as { "aria-expanded": boolean })["aria-expanded"]).toBe(true);
   });
   test("a subagent card is never hidden by it", () => {
     const agent = toolSeg("g", { name: "Agent", input: { description: "dig deep" } });

@@ -20,7 +20,6 @@ import {
   putReaderEnabled,
   putTaskNotifyTerminalSessionsEnabled,
   putChatRecapEnabled,
-  putChatAutofoldEnabled,
   putBreakoutEnabled,
   putExpertsEnabled,
   putTaskSummaryTitlesEnabled,
@@ -40,7 +39,6 @@ import {
   publishDefaultPermission,
   publishProjectQueueEnabled,
   publishChatRecapEnabled,
-  publishChatAutofoldEnabled,
   publishBreakoutEnabled,
 } from "@apps/claude/feature-flag";
 import { publishTaskNotifyTerminalSessions } from "../task-notify-terminal-flag";
@@ -106,19 +104,6 @@ export function ChatRecapControl({ prefs, onChange }: PrefControlProps) {
       checked={prefs.chat_recap?.enabled !== false}
       put={putChatRecapEnabled}
       after={(next) => publishChatRecapEnabled(next.chat_recap?.enabled !== false)}
-      onChange={onChange}
-    />
-  );
-}
-
-// Fold older replies when a chat opens. Default on.
-export function ChatAutofoldControl({ prefs, onChange }: PrefControlProps) {
-  return (
-    <PrefToggleRow
-      id="chat-autofold"
-      checked={prefs.chat_autofold?.enabled !== false}
-      put={putChatAutofoldEnabled}
-      after={(next) => publishChatAutofoldEnabled(next.chat_autofold?.enabled !== false)}
       onChange={onChange}
     />
   );

@@ -100,7 +100,6 @@ export {
   measureRowNeed,
   measureTextIn,
   readRow,
-  applyLead2,
 } from "./fit";
 export type { RowFit, Seat, RowBox } from "./fit";
 
@@ -215,7 +214,7 @@ export { CommandMenu, MENU_MAX_ROWS, acceptText, menuKey, menuQuery } from "./Co
 export type { CommandMenuProps, MenuKey } from "./CommandMenu";
 export { WorktreeMenu, WorktreeMenuBody } from "./WorktreeMenu";
 export type { WorktreeMenuProps, WorktreeMenuBodyProps, WorktreeRequest } from "./WorktreeMenu";
-export { TasksPanel, tasksPanelScope, useTasksOpen } from "./TasksPanel";
+export { TasksChip, TasksPanel, tasksPanelScope, useTasksOpen } from "./TasksPanel";
 export type { TasksPanelProps, FetchTaskOutput } from "./TasksPanel";
 export { AgentPeekContext, TasksContext, useAgentPeek, useTaskIndex } from "./tasksContext";
 export { AllowDeniedContext, useAllowDenied } from "./allowDeniedContext";

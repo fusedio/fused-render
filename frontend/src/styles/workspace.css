@@ -115,6 +115,136 @@
   margin-left: 4px;
   margin-right: 0;
 }
+/* Lit while its menu is up, as a rail door is beside its window. */
+.ws-strip-new.is-open {
+  color: var(--fg);
+  background: rgba(var(--tint), 0.1);
+}
+
+/* THE + MENU (NewTabMenu, WS-44): the app's own menu surface
+   (.context-menu) on the shadcn menu's keyboard and submenus — four kinds,
+   each a row with its list behind it. */
+.ws-newmenu {
+  min-width: 200px;
+  padding: 5px;
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 28px var(--shadow-lg);
+  color: var(--fg);
+  user-select: none;
+}
+/* A kind's list: wide enough for a name and its place, and it scrolls.
+   ONE LIST TO THE EYE (owner, 2026-12-01: the lists "close and open, which
+   is jumpy and flickery — like the rail popover, it shifts and changes
+   content, that's it"):
+   - no fade or zoom, in or out;
+   - the list being left STAYS, as it is, until the next one stands
+     (`data-closed`: an animation that changes nothing keeps it mounted) —
+     it used to go the moment the pointer left its row, up to 160 ms before
+     the next list came, and that gap was the blink;
+   - the moment another list is up, or the whole menu goes, the one left is
+     gone (`.is-replaced`, NewTabMenu `subClass`): never two at once;
+   - a flyout of a list (Settings' Help) has no neighbour to hand over to:
+     it never lingers (`.no-linger`) and goes with its parent. */
+.ws-newmenu.ws-newmenu-sub {
+  min-width: 260px;
+  max-width: 380px;
+  max-height: min(var(--available-height), 420px);
+  animation: none !important;
+  transition: none !important;
+}
+.ws-newmenu.ws-newmenu-sub[data-closed] {
+  animation: ws-newmenu-linger 180ms linear both !important;
+  pointer-events: none;
+}
+.ws-newmenu.ws-newmenu-sub.is-replaced,
+.ws-newmenu.ws-newmenu-sub.no-linger[data-closed] {
+  animation: none !important;
+  visibility: hidden;
+}
+@keyframes ws-newmenu-linger {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+  }
+}
+/* The Settings list is names only: no place pills to make room for. */
+.ws-newmenu.ws-newmenu-sub.ws-newmenu-settings,
+.ws-newmenu.ws-newmenu-settings .ws-newmenu-sub {
+  min-width: 200px;
+}
+/* A NARROW WINDOW: at 380px the list fitted on neither side of the menu and
+   dropped under it, over the kinds it was opened from. Narrower, it stands
+   beside the menu again. */
+@media (max-width: 1000px) {
+  .ws-newmenu.ws-newmenu-sub {
+    min-width: 200px;
+    max-width: 280px;
+  }
+}
+.ws-newmenu .ws-newmenu-item {
+  gap: 10px;
+  min-height: 28px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--fg);
+  cursor: pointer;
+  white-space: nowrap;
+}
+/* The pointer's row and the keyboard's are one look: the menu's grey wash,
+   never the accent (the shadcn item's own focus colour). */
+.ws-newmenu .ws-newmenu-item[data-highlighted],
+.ws-newmenu .ws-newmenu-item:focus,
+.ws-newmenu .ws-newmenu-item[data-popup-open] {
+  background: rgba(var(--tint), 0.08);
+  color: var(--fg);
+}
+.ws-newmenu .ws-newmenu-item[data-disabled] {
+  color: var(--fg-muted);
+  opacity: 0.5;
+  cursor: default;
+}
+.ws-newmenu .ws-newmenu-item svg {
+  color: var(--fg-muted);
+}
+.ws-newmenu .ws-newmenu-item .ws-newmenu-name {
+  /* The row's own colour, not the shadcn item's focus colour for its
+     descendants. */
+  color: inherit;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* A row's shortcut, at its right end: the keys as Preferences spells them. */
+.ws-newmenu .ws-newmenu-kbd {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding-left: 16px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
+/* A kind's "+" row reads as quietly as the page's (.ws-newtab-add). */
+.ws-newmenu .ws-newmenu-add {
+  color: var(--fg-muted);
+}
+.ws-newmenu .ws-newmenu-add[data-highlighted] {
+  color: var(--fg);
+}
+.ws-newmenu-add .ws-newtab-ico {
+  color: inherit;
+}
+.ws-newmenu .ws-newmenu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border);
+}
 
 /* Beside an arrow the strip needs no gutter of its own on that side. */
 .ws-strip-bar.is-over > .ws-strip {
@@ -277,10 +407,9 @@
   flex-direction: column;
 }
 
-/* KEPT VIEWS (Tasks, Bots; WorkspacePanel's header): hidden in place at the
-   panel's size, by visibility so a list keeps its scroll and a frame never
-   reloads. A closed panel that keeps one is hidden the same way, out of the
-   row's flow. */
+/* KEPT CHATS (WorkspacePanel's header, panel-chats.ts): hidden in place at
+   the panel's size, by visibility so a transcript keeps its scroll. A closed
+   panel that keeps one is hidden the same way, out of the row's flow. */
 .ws-panel-keep {
   flex: 1 1 auto;
   min-width: 0;
@@ -383,45 +512,6 @@
 
 .ws-panel-frame.is-loaded {
   opacity: 1;
-}
-
-.ws-panel-note {
-  margin: 0;
-  padding: 16px;
-  color: var(--fg-muted);
-  font-size: 13px;
-}
-
-/* TASKS: the list, and the peeked chat beside it (wide) or over it (narrow). */
-.ws-panel-tasks {
-  flex: 1 1 auto;
-  min-height: 0;
-  min-width: 0;
-  display: flex;
-  flex-direction: row;
-}
-
-.ws-panel-tasks-list,
-.ws-panel-tasks-chat {
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.ws-panel-tasks-list.is-hidden {
-  display: none;
-}
-
-.ws-panel-tasks.is-split > .ws-panel-tasks-chat {
-  flex: 0 0 max(400px, 50%);
-  border-left: 1px solid var(--border);
-}
-
-/* The list's own page scrolls inside the body. */
-.ws-panel-tasks-list > .ws-panel-body {
-  overflow: auto;
 }
 
 /* WINDOW A'S CARDS DO NOT DRAG IN A WORKSPACE (WS-21: no drag-to-pin), so a
