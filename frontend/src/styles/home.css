@@ -1057,6 +1057,22 @@ button.hw-row:hover {
   object-fit: cover;
 }
 
+/* A canvas without a preview in the icons grid: AppIcon's initials tile drawn
+   soft — a pale wash of its hue with the letters in that hue — so ten canvases
+   read as canvases, not as ten loud app icons beside the Community widget. */
+.as-icon.hw-canvas-tile {
+  background: color-mix(in srgb, var(--tint-hue) 16%, var(--bg));
+  color: color-mix(in srgb, var(--tint-hue) 80%, var(--fg));
+  box-shadow: none;
+  font-weight: 650;
+}
+.as-icon.hw-canvas-tile::after {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint-hue) 28%, transparent);
+}
+.as-icon.hw-canvas-tile .as-icon-initials {
+  text-shadow: none;
+}
+
 .hw-row-text {
   flex: 1 1 auto;
   min-width: 0;
