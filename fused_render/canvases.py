@@ -3345,7 +3345,10 @@ def api_canvases_import(
         entries, err, _stale = _list_entries(env)
         if err is not None:
             return err
-        if any(e.get("name") == name for e in entries):
+        # Case-insensitive, like the dialog's rule: the server's by-name
+        # lookup is what push resolves against, and a near-miss is refused
+        # rather than risk replacing a canvas's UDFs.
+        if any(str(e.get("name", "")).lower() == name.lower() for e in entries):
             return _error(f"a canvas named {name!r} already exists — pick another name", 409)
         _, err = _run_cli(
             ["workbench", "canvas", "push", target, "--canvas", name], PUSH_TIMEOUT, env
@@ -3356,9 +3359,13 @@ def api_canvases_import(
             # the create (the import call) would leave an empty canvas holding
             # the name, so a retry reads "taken". It was absent a moment ago:
             # remove it, best effort.
+            # By id, so it can only hit the canvas that just appeared.
             after, list_err, _ = _list_entries(env)
-            if list_err is None and any(e.get("name") == name for e in after):
-                _, del_err = _run_cli(["workbench", "canvas", "delete", name], LIST_TIMEOUT, env)
+            made = [e.get("id") for e in after or [] if e.get("name") == name and e.get("id")]
+            if list_err is None and len(made) == 1:
+                _, del_err = _run_cli(
+                    ["workbench", "canvas", "delete", made[0], "--id"], LIST_TIMEOUT, env
+                )
                 if del_err is not None:
                     logger.warning("canvas %s: empty canvas left by a failed import",
                                    _sync_key(env, name))
