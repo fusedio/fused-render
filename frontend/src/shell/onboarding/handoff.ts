@@ -201,7 +201,9 @@ async function run(saved: Promise<unknown>, leave: Leave): Promise<void> {
     // in its final place with the window still on its way there.
     let hold: Animation | null = null;
     if (stage) {
-      const page = await h.until(() => document.querySelector<HTMLElement>("#content > .files-home"), SHELL_MS);
+      // In a workspace host the page is the Home tab's frame, held whole:
+      // the tab's own document is still booting inside it.
+      const page = await h.until(() => homeFrame() ?? homePage(), SHELL_MS);
       if (h.gone) return;
       if (page) hold = h.play(page, [{ opacity: 0 }, { opacity: 0 }], { duration: WATCHDOG_MS, fill: "forwards" });
       h.play(copy, [{ opacity: 1 }, { opacity: 0 }], { duration: REVEAL_MS, easing: "ease-out", fill: "forwards" });
@@ -212,8 +214,8 @@ async function run(saved: Promise<unknown>, leave: Leave): Promise<void> {
     // Landed. Home is usually there already; it gets a moment more, never
     // long: a tile still loading then is the app loading, in plain sight,
     // not a frozen picture.
-    const home = await h.until(() => document.querySelector<HTMLElement>("#content > .files-home .hw-stage-main"), HOLD_MS);
-    if (home && !h.skipped) await h.until(() => !document.querySelector('#content > .files-home [aria-busy="true"], #content > .files-home .skel-bar'), HOLD_MS);
+    const home = await h.until(() => homePage()?.querySelector<HTMLElement>(".hw-stage-main"), HOLD_MS);
+    if (home && !h.skipped) await h.until(() => !homePage()?.querySelector('[aria-busy="true"], .skel-bar'), HOLD_MS);
     await frames(1);
     if (h.gone || h.skipped) return;
 
@@ -307,6 +309,27 @@ class Cover {
     window.removeEventListener("popstate", this.onPop);
     for (const a of this.anims) a.cancel();
     this.el.remove();
+  }
+}
+
+/** The Home tab's frame, in a workspace host (WorkspaceHost `.ws-frame`):
+ *  the one on screen. Null in a plain window. */
+function homeFrame(): HTMLIFrameElement | null {
+  for (const f of Array.from(document.querySelectorAll<HTMLIFrameElement>("iframe.ws-frame"))) {
+    if (f.getBoundingClientRect().width > 0) return f;
+  }
+  return null;
+}
+
+/** The Home page: in this document (a plain window), or inside the Home
+ *  tab's frame (a workspace host; same origin). Null until it has mounted. */
+function homePage(): HTMLElement | null {
+  const own = document.querySelector<HTMLElement>("#content > .files-home");
+  if (own) return own;
+  try {
+    return homeFrame()?.contentDocument?.querySelector<HTMLElement>(".files-home") ?? null;
+  } catch {
+    return null;
   }
 }
 
