@@ -246,3 +246,117 @@ export const LEGACY_PROPOSALS_TAB = "proposals";
 // cross-window story stays: the other windows hear the `DESK_CHANGED_KEY`
 // nudge and refetch the table (the nudge says "look again", never carries the
 // order itself).
+
+// ---- the first paint's memo -------------------------------------------------
+//
+// THE LAST TABLE, REMEMBERED ACROSS A RELOAD (owner, 2026-12-03: "when I turn
+// the flag on/off it flickers"): a reload — the workspace switch reloads the
+// window, and so does any refresh — painted the sidebar with no Projects or
+// Canvases rows and then inserted the whole desk ~600 ms later, pushing every
+// row under it down. The fetch itself is not slow; the first answer is thrown
+// away because the task pulse lands meanwhile and re-issues it (the section's
+// sequencing, `useCurrentApps`), and on a window with many tabs both requests
+// queue behind the frames' own loads in WebKit's six-connection pool.
+//
+// So the section's first paint is the last table this origin was answered —
+// the bots' foot and the rail's doors keep theirs the same way
+// (platform/lib/botsPulse `memoRows`, platform/lib/bots-available `memoRead`)
+// — and the live fetch replaces it in place: rows are keyed by `path`, so an
+// unchanged desk swaps with no remount and no movement.
+//
+// A CACHE, NOT A STORE, which is the difference from the order map retired
+// above: it is written only from a SERVER answer, read once per document
+// before the first render, and nothing listens for it — so two windows cannot
+// take turns writing their views of the desk at each other (the write loop
+// the section's header warns of); the last answer written is simply the
+// next load's first guess. Only the fields a row draws are kept (names,
+// paths, the icon's path and the dot), nothing a row does not already show.
+// A stale guess (an app removed in another window, or deleted on disk) is
+// on screen until the fetch answers, and the section holds the row's
+// destructive verbs until then (CurrentAppsSection `provisional`).
+
+/** The localStorage key of the memo (a `fused-render:*` key like every
+ *  per-origin cache: platform/lib/ui-layout's header). */
+export const DESK_MEMO_KEY = "fused-render:current-apps-memo";
+/** At most this many rows are remembered — far past any desk, and a bound on
+ *  what a corrupt or hand-edited value can cost the first render. */
+export const DESK_MEMO_MAX = 500;
+
+const isStr = (v: unknown): v is string => typeof v === "string";
+/** Can `encodeURIComponent` carry it? (It throws on a lone surrogate.) */
+const encodable = (v: string): boolean => {
+  try {
+    encodeURIComponent(v);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const isNumOrNull = (v: unknown): v is number | null => v === null || (typeof v === "number" && Number.isFinite(v));
+
+/** One remembered row, or null when it is not a row this section can draw.
+ *  Field by field, so whatever else a value carries is dropped. */
+function memoEntry(v: unknown): CurrentAppEntry | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  if (!isStr(o.path) || o.path === "" || !encodable(o.path) || !isStr(o.name)) return null;
+  if (o.kind !== "workspace" && o.kind !== "linked") return null;
+  if (!(o.entry === null || isStr(o.entry)) || typeof o.exists !== "boolean") return null;
+  const out: CurrentAppEntry = {
+    path: o.path,
+    name: o.name,
+    kind: o.kind,
+    entry: o.entry,
+    exists: o.exists,
+    added_at: isNumOrNull(o.added_at) ? o.added_at : null,
+  };
+  // …and only an icon a URL can carry: the row's icon address is built with
+  // `encodeURIComponent`, which THROWS on a lone surrogate — in the first
+  // render, where no storage catch reaches (CodeRabbit, #2650).
+  if (o.icon === null || (isStr(o.icon) && encodable(o.icon))) out.icon = o.icon;
+  if (isNumOrNull(o.icon_mtime)) out.icon_mtime = o.icon_mtime;
+  if (isNumOrNull(o.opened_at)) out.opened_at = o.opened_at;
+  if (typeof o.active_at === "number" && Number.isFinite(o.active_at)) out.active_at = o.active_at;
+  if (typeof o.unread === "boolean") out.unread = o.unread;
+  const c = o.canvas;
+  if (c === null) out.canvas = null;
+  else if (c && typeof c === "object") {
+    const cv = c as Record<string, unknown>;
+    if (!isStr(cv.env) || !isStr(cv.name)) return null;
+    out.canvas = { env: cv.env, name: cv.name };
+  }
+  return out;
+}
+
+/** The memo's text for a table: the rows, as `memoEntry` keeps them. */
+export function deskMemoText(apps: readonly CurrentAppEntry[]): string {
+  const rows: CurrentAppEntry[] = [];
+  for (const a of apps.slice(0, DESK_MEMO_MAX)) {
+    const e = memoEntry(a);
+    if (e) rows.push(e);
+  }
+  return JSON.stringify(rows);
+}
+
+/** The remembered table, or [] for no memo, junk, or the wrong shape. A row
+ *  that does not validate is dropped alone; the rest keep their order. */
+export function parseDeskMemo(raw: string | null): CurrentAppEntry[] {
+  if (!raw) return [];
+  let v: unknown;
+  try {
+    v = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(v)) return [];
+  const out: CurrentAppEntry[] = [];
+  const seen = new Set<string>();
+  for (const item of v.slice(0, DESK_MEMO_MAX)) {
+    const e = memoEntry(item);
+    // One row per path: the rows are keyed by it.
+    if (!e || seen.has(e.path)) continue;
+    seen.add(e.path);
+    out.push(e);
+  }
+  return out;
+}

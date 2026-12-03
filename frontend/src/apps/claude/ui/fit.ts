@@ -76,6 +76,75 @@ export function pickRowFit(box: number, need: (fit: RowFit) => number): RowFit {
   return "noeffort";
 }
 
+/** The rungs in the order `pickRowFit` asks them. `noeffort` is never asked:
+ *  it is what is left when nothing above it fits. */
+export const ROW_FITS: readonly RowFit[] = [
+  "full",
+  "compact",
+  "tight",
+  "slim",
+  "lean",
+  "bare",
+  "noagent",
+  "noeffort",
+];
+
+/** The need of each rung that has been MEASURED for one content state of the
+ *  row. A rung's need is what the row asks for on one line with that rung's
+ *  classes and option text applied — a fact about the seats, not about the
+ *  box — so a width change re-asks nothing; only the content moving does. */
+export type RowNeeds = Partial<Record<RowFit, number>>;
+
+/** `pickRowFit`, answered from needs already measured: the same walk, the same
+ *  `need <= box` test, and `null` the moment the walk would have to ask a rung
+ *  nobody has measured yet (the caller measures then — see
+ *  `pickRowFitCached`). */
+export function pickFromNeeds(box: number, needs: RowNeeds): RowFit | null {
+  for (const fit of ROW_FITS) {
+    if (fit === "noeffort") return fit;
+    const need = needs[fit];
+    if (need === undefined) return null;
+    if (need <= box) return fit;
+  }
+  return "noeffort";
+}
+
+/** `pickRowFit` with a memo: a rung already in `needs` is answered from it, a
+ *  rung that is not is measured (`measure` applies the candidate and reads the
+ *  row, exactly as `pickRowFit`'s own `need` does) and REMEMBERED in `needs`,
+ *  which this mutates. The walk and the verdict are `pickRowFit`'s, so for the
+ *  same needs the answer is the one a fresh measurement would give. */
+export function pickRowFitCached(
+  box: number,
+  needs: RowNeeds,
+  measure: (fit: RowFit) => number,
+): RowFit {
+  return pickRowFit(box, (fit) => {
+    const known = needs[fit];
+    if (known !== undefined) return known;
+    const need = measure(fit);
+    needs[fit] = need;
+    return need;
+  });
+}
+
+/** The verdict for EVERY box within `slack` of `box`, or `null` when the
+ *  needs cannot say (a rung not measured) or the verdict changes inside that
+ *  band. The walk is monotone — a wider box stops at the same rung or an
+ *  earlier one — so agreeing at both ends is agreeing across the band.
+ *
+ *  The band is what lets a caller decide from a width it did not measure the
+ *  way the ladder does: a ResizeObserver entry is the layout's own fractional
+ *  width, the ladder's `box` is `clientWidth`, which is that width SNAPPED to
+ *  a whole pixel (less than 1px away). A verdict that holds across ±1px is the
+ *  verdict `clientWidth` would have produced; one that does not is left to the
+ *  measured road. */
+export function settledFit(box: number, slack: number, needs: RowNeeds): RowFit | null {
+  const narrow = pickFromNeeds(box - slack, needs);
+  if (narrow === null) return null;
+  return pickFromNeeds(box + slack, needs) === narrow ? narrow : null;
+}
+
 /** Which classes a verdict carries. The ladder is cumulative: `.noeffort` is a
  *  tight compact row that has dropped every seat it can (T:12345-12351). */
 export function fitFlags(fit: RowFit): {

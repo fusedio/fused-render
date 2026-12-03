@@ -18,7 +18,7 @@
 // overflows, pinned beside the › at the bar's right end, never scrolled
 // away. What it opens is the host's (`plus`: NewTabMenu, the menu of kinds;
 // owner, 2026-12-01); the strip only seats it.
-import { cloneElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { cloneElement, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { AppWindow, Bot, ChevronLeft, ChevronRight, FileText, Folder, ListTodo, Search, Settings, Store, X } from "lucide-react";
 import ContextMenu from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
@@ -121,7 +121,12 @@ export function TabIcon({ tab }: { tab: Pick<StripTab, "kind" | "icon" | "home" 
   return <img src={src} alt="" aria-hidden="true" className="ws-tab-icon" onError={() => setBroken(src)} />;
 }
 
-export default function TabStrip({
+// MEMO (2026-12-03): the host re-renders for much that is not the strip's,
+// and hands this the same `tabs`, callbacks and `plus` while the strip says
+// the same (WorkspaceHost `stripTabs`, `doors`, `plus`).
+export default memo(TabStrip);
+
+function TabStrip({
   tabs,
   onSelect,
   onClose,

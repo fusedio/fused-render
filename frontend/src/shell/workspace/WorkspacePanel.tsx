@@ -28,7 +28,7 @@
 // NO OPEN/CLOSE SLIDE: a width animation reflows every tab frame on every
 // frame of it (stage 2's brief: never), and a transform slide would need the
 // tabs to stop at the panel's final edge from the first frame — not cheap.
-import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { memo, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { getPanelWidth, PANEL_MIN_W, setPanelWidth, usePanelWidth } from "./panel-width";
 import type { PanelParamsHost } from "./panel-params";
 import { drawOrder, type ChatSeats } from "./panel-chats";
@@ -97,7 +97,10 @@ function Keep({ shown, children }: { shown: boolean; children: ReactNode }) {
   );
 }
 
-export function WorkspacePanel(p: WorkspacePanelProps) {
+// MEMO (2026-12-03): the host re-renders for many things that are not the
+// panel's (a tab's title, a place a page published, the + menu) and every
+// prop here is stable across those (WorkspaceHost `panelDoors`).
+export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProps) {
   const width = usePanelWidth();
   const boxRef = useRef<HTMLDivElement | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -129,40 +132,93 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
   }, [drawn]);
   const overlay = layout.overlay;
 
+  // A DRAG WHOSE SEAM WENT AWAY (the panel closed or went over the tabs under
+  // the pointer, or this unmounted): ended here, so the row never keeps its
+  // frames inert (`is-seam-drag`).
+  const dragStop = useRef<(() => void) | null>(null);
+  const seamRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    if (dragStop.current && !seamRef.current) {
+      dragStop.current();
+      setDragging(false);
+    }
+  });
+  useLayoutEffect(() => () => dragStop.current?.(), []);
+
   const onSeamDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     e.preventDefault();
     const seam = e.currentTarget;
+    const box = boxRef.current;
+    const row = box?.parentElement;
+    if (!box || !row) return;
     try {
       seam.setPointerCapture(e.pointerId);
     } catch {
       /* no capture; the listeners still see the gesture */
     }
     setDragging(true);
+    // Every frame in the row is inert while the seam is dragged (a frame
+    // swallows a captured pointer stream). A class on the row, set here: as
+    // `.ws-row:has(.ws-panel.is-dragging)` it restyled the whole row — every
+    // chat row, the rail — at each end of every drag.
+    row.classList.add("is-seam-drag");
     // What a cancelled drag-close puts back.
     const startW = getPanelWidth();
+    // THE GEOMETRY IS READ ONCE (2026-12-03), NOT PER MOVE. The panel grows
+    // leftward: its right edge (the rail's left) and the row's left stand
+    // still while the seam is dragged. Read per move, each read came right
+    // after the last move's width write and so forced a layout of the whole
+    // document — the tabs' frames and the chat with it — before the frame's
+    // own. Read again only if the ROW itself changes under the drag (the
+    // window resized, the sidebar folded by a key): an observer's callback
+    // runs on a clean layout, so that read forces nothing (CodeRabbit, #2650).
+    let right = 0;
+    // The room the row leaves it: everything but the tabs' floor and what
+    // stands right of the panel (the rail).
+    let room = 0;
+    // Past the floor the panel can actually have: CSS holds it under
+    // PANEL_MIN_W when the row is short, and a widening drag there is not
+    // a close.
+    let floor = 0;
+    const measure = () => {
+      right = box.getBoundingClientRect().right;
+      room = right - row.getBoundingClientRect().left - LEFT_MIN_W;
+      floor = Math.min(PANEL_MIN_W, Math.max(0, room));
+    };
+    measure();
+    const rowWatch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    rowWatch?.observe(row);
     let last: number | null = null;
-    const onMove = (ev: PointerEvent) => {
-      if (ev.pointerId !== e.pointerId) return;
-      const box = boxRef.current;
-      const row = box?.parentElement;
-      if (!box || !row) return;
-      const right = box.getBoundingClientRect().right;
-      const implied = right - ev.clientX;
-      // The room the row leaves it: everything but the tabs' floor and what
-      // stands right of the panel (the rail).
-      const rowBox = row.getBoundingClientRect();
-      const room = right - rowBox.left - LEFT_MIN_W;
+    // ONE WIDTH A FRAME: a move only notes where the pointer is; the width is
+    // written once in the next frame, at the latest position. A width write
+    // is a layout of every tab's frame and of the chat, and moves that arrive
+    // faster than those finish used to queue one each.
+    let pointerX: number | null = null;
+    let frame = 0;
+    const apply = () => {
+      frame = 0;
+      if (pointerX === null) return;
+      const implied = right - pointerX;
+      pointerX = null;
       last = Math.max(PANEL_MIN_W, Math.min(implied, Math.max(PANEL_MIN_W, room)));
-      // Past the floor the panel can actually have: CSS holds it under
-      // PANEL_MIN_W when the row is short, and a widening drag there is not
-      // a close.
-      const floor = Math.min(PANEL_MIN_W, Math.max(0, room));
       if (implied < floor - CLOSE_UNDER) last = -1;
       else setPanelWidth(last);
     };
-    const end = () => {
-      setDragging(false);
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId) return;
+      pointerX = ev.clientX;
+      if (!frame) frame = requestAnimationFrame(apply);
+    };
+    // The gesture is over, however it ended: the row's frames take presses
+    // again. Also what a seam that left the page mid-drag runs (`dragStop`):
+    // no pointerup reaches an element that is gone.
+    const stop = () => {
+      dragStop.current = null;
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      rowWatch?.disconnect();
+      row.classList.remove("is-seam-drag");
       seam.removeEventListener("pointermove", onMove);
       seam.removeEventListener("pointerup", end);
       seam.removeEventListener("pointercancel", end);
@@ -171,6 +227,13 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
       } catch {
         /* never captured */
       }
+    };
+    const end = () => {
+      // The last position counts, frame or no frame.
+      const flush = frame !== 0;
+      stop();
+      if (flush) apply();
+      setDragging(false);
       if (last === -1) {
         // Dragged shut: the next opening is at the floor — once it shut. A
         // chat's leave guard saying no keeps the panel AND its width as they
@@ -181,6 +244,7 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
         });
       } else if (last !== null) setPanelWidth(last, true);
     };
+    dragStop.current = stop;
     seam.addEventListener("pointermove", onMove);
     seam.addEventListener("pointerup", end);
     seam.addEventListener("pointercancel", end);
@@ -206,6 +270,7 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
     >
       {/* Over the tabs it does not resize (it stands at its floor). */}
       {!overlay && <div
+        ref={seamRef}
         className={"preview-side-divider" + (dragging ? " dragging" : "")}
         role="separator"
         aria-orientation="vertical"
@@ -244,4 +309,4 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
       </div>
     </div>
   );
-}
+});
