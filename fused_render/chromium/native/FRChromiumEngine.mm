@@ -3,6 +3,7 @@
 #import "FRChromiumView.h"
 #import "FRChromiumInternal.h"
 
+#import <QuartzCore/QuartzCore.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
 
@@ -86,6 +87,9 @@ static const int64_t kMaxTimerDelayMs = 1000 / 30;
   NSString *_cefVersion;
   NSHashTable<FRChromiumView *> *_views;
   std::vector<CefRefPtr<CefBrowser>> _auxBrowsers;  // DevTools windows
+  // Signalled (from any thread) whenever CEF asks for a pump run: what
+  // pumpUntil:timeoutMilliseconds: sleeps on between runs.
+  dispatch_semaphore_t _wake;
 }
 
 + (nullable instancetype)shared {
@@ -149,8 +153,13 @@ static const int64_t kMaxTimerDelayMs = 1000 / 30;
   FRChromiumEngine *engine = [[FRChromiumEngine alloc] init];
   engine->_handlerNames = [handlerNames mutableCopy] ?: [NSMutableArray array];
   engine->_views = [NSHashTable weakObjectsHashTable];
+  dispatch_semaphore_t wake = dispatch_semaphore_create(0);
+  engine->_wake = wake;
   __weak FRChromiumEngine *weakEngine = engine;
-  engine->_app = new fused::FRCefApp([weakEngine](int64_t delayMs) {
+  engine->_app = new fused::FRCefApp([weakEngine, wake](int64_t delayMs) {
+    // A main thread blocked in pumpUntil: never reaches the main queue:
+    // wake it directly.
+    dispatch_semaphore_signal(wake);
     // "Called from any thread": hop to the main queue before touching state.
     dispatch_async(dispatch_get_main_queue(), ^{
       [weakEngine scheduleWorkAfterMilliseconds:delayMs];
@@ -255,6 +264,49 @@ static const int64_t kMaxTimerDelayMs = 1000 / 30;
     // with the main thread idle), so the pump is never left unarmed.
     [self setTimerMilliseconds:kMaxTimerDelayMs];
   }
+}
+
+// A synchronous wait for Chromium, for the live resize (FRChromiumView.mm):
+// the window's frame must not commit before the page has drawn at the new
+// size. Chrome's own windows get this from Chromium (views'
+// NativeWidgetNSWindowBridge drives ui::CATransactionCoordinator, whose
+// pre-commit handler runs UI-thread tasks until the compositor frame of the
+// new size has arrived); a browser hosted in a plain NSView never does, and
+// libcef exports no way in. So the view blocks here instead, running CEF's
+// work as it is scheduled — the browser-side compositor frame and the page's
+// answer both need the UI thread — until it has its answer.
+- (BOOL)isPumping {
+  return _pumpActive;
+}
+
+- (BOOL)pumpUntil:(BOOL (^)(void))done timeoutMilliseconds:(double)timeoutMs {
+  if (_pumpActive || _shutDown) return NO;
+  [self cancelTimer];
+  while (dispatch_semaphore_wait(_wake, DISPATCH_TIME_NOW) == 0) {
+  }  // stale wake-ups: one run below covers them
+  const CFTimeInterval deadline = CACurrentMediaTime() + timeoutMs / 1000.0;
+  BOOL ok = NO;
+  while (YES) {
+    _pumpActive = YES;
+    _pumpReentrancyDetected = NO;
+    CefDoMessageLoopWork();
+    _pumpActive = NO;
+    if (_shutDown) return NO;
+    if (done()) {
+      ok = YES;
+      break;
+    }
+    CFTimeInterval left = deadline - CACurrentMediaTime();
+    if (left <= 0) break;
+    // Woken by the next schedule request; the cap covers work CEF asked
+    // for with a delay (the signal came early) and any request it skipped.
+    CFTimeInterval nap = MIN(left, 0.004);
+    dispatch_semaphore_wait(_wake, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(nap * NSEC_PER_SEC)));
+  }
+  // Back to the run-loop pump; the main-queue blocks queued meanwhile just
+  // run it again.
+  if (!_pumpTimer) [self setTimerMilliseconds:1];
+  return ok;
 }
 
 - (void)setTimerMilliseconds:(int64_t)delayMs {

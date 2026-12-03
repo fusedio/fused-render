@@ -28,6 +28,11 @@ extern const char kScriptMessage[];
 extern const char kPointerLockRequest[];
 extern const char kPointerLockState[];
 extern const char kPointerLockMove[];
+// The main frame's report that it has drawn at its current size, two
+// animation frames after each window `resize` (and once at start):
+// [innerWidth, innerHeight, devicePixelRatio]. The view waits for it during
+// a live resize (FRChromiumView.mm).
+extern const char kResizeAck[];
 
 class FRCefApp : public CefApp,
                  public CefBrowserProcessHandler,

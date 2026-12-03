@@ -3,6 +3,8 @@
 #import "FRChromiumView.h"
 #import "FRChromiumInternal.h"
 
+#import <QuartzCore/QuartzCore.h>
+
 #include <map>
 #include <string>
 #include <vector>
@@ -106,6 +108,8 @@ enum FRMenuCommand {
 - (void)requestPointerLockForFrame:(CefRefPtr<CefFrame>)frame;
 - (void)releasePointerLockForFrame:(CefRefPtr<CefFrame>)frame;
 - (void)endPointerLock;
+- (void)resizeAckWidth:(double)w height:(double)h scale:(double)dpr;
+- (void)resetResizeAck;
 @end
 
 // A DevTools window CEF opens for Inspect Element: its own top-level window,
@@ -169,6 +173,12 @@ class FRClient : public CefClient,
       } else {
         [view_ releasePointerLockForFrame:frame];
       }
+      return true;
+    }
+    if (message->GetName() == fused::kResizeAck) {
+      if (!frame || !frame->IsMain()) return true;
+      CefRefPtr<CefListValue> a = message->GetArgumentList();
+      [view_ resizeAckWidth:a->GetDouble(0) height:a->GetDouble(1) scale:a->GetDouble(2)];
       return true;
     }
     if (message->GetName() != fused::kScriptMessage) return false;
@@ -281,6 +291,8 @@ class FRClient : public CefClient,
                    TransitionType transition_type) override {
     // A new document in the frame that held the pointer lock: the lock ends.
     [view_ releasePointerLockForFrame:frame];
+    // A new main document must answer resizes itself before the view waits on it.
+    if (frame->IsMain()) [view_ resetResizeAck];
   }
 
   void OnLoadEnd(CefRefPtr<CefBrowser> browser,
@@ -368,6 +380,7 @@ class FRClient : public CefClient,
                                  int error_code,
                                  const CefString &error_string) override {
     [view_ endPointerLock];
+    [view_ resetResizeAck];
     id<FRChromiumViewDelegate> d = delegate();
     if ([d respondsToSelector:@selector(chromiumViewRenderProcessDidTerminate:)]) {
       [d chromiumViewRenderProcessDidTerminate:view_];
@@ -797,6 +810,12 @@ class FRClient : public CefClient,
   NSArray *_lockObservers;
   CGFloat _lockDX, _lockDY;  // movement not yet sent
   BOOL _lockFlushQueued;
+  // Live-resize sync (see "live resize" below): the page's last report in
+  // device pixels, whether this document reports at all, and this drag's
+  // consecutive timeouts.
+  double _ackPixelWidth, _ackPixelHeight, _ackScale;
+  BOOL _ackArmed;
+  int _resizeMisses;
 }
 
 @synthesize URL = _URL;
@@ -1015,9 +1034,94 @@ class FRClient : public CefClient,
 }
 
 - (void)setFrameSize:(NSSize)newSize {
+  NSSize oldSize = self.frame.size;
   [super setFrameSize:newSize];
   [self layoutBrowserView];
   if (_browser) _browser->GetHost()->NotifyMoveOrResizeStarted();
+  if (!NSEqualSizes(oldSize, newSize)) [self waitForFrameAtSize:newSize];
+}
+
+// ---- live resize ----
+//
+// The window's new frame commits at the end of this run-loop turn; the page's
+// frame at the new size arrives from the renderer and GPU processes some
+// frames later, so the content trailed the window edge through a whole drag,
+// over the view's background. Chrome's windows (and WKWebView) hold the
+// window's commit until the content has caught up; a browser in a plain
+// NSView gets nothing of the kind from CEF (FRChromiumEngine pumpUntil:). So
+// while the user drags the window's edge, each size change waits here,
+// running CEF, for the page's report that it has drawn at that size
+// (kResizeAck, FRCefApp.cc) — bounded, and only for a document that has
+// reported before. A page too slow to answer twice running is left to catch
+// up on its own for the rest of the drag: the drag must never stall.
+// FUSED_RENDER_CHROMIUM_RESIZE_SYNC=0 turns the wait off;
+// FUSED_RENDER_CHROMIUM_RESIZE_LOG=1 logs each wait.
+
+static const double kResizeWaitMs = 100;
+static const int kResizeMaxMisses = 2;
+
+static BOOL FREnvFlag(const char *name, BOOL fallback) {
+  const char *v = getenv(name);
+  if (!v || !*v) return fallback;
+  return !(strcmp(v, "0") == 0 || strcasecmp(v, "false") == 0 || strcasecmp(v, "off") == 0);
+}
+
+- (void)resizeAckWidth:(double)w height:(double)h scale:(double)dpr {
+  _ackPixelWidth = w * dpr;
+  _ackPixelHeight = h * dpr;
+  _ackScale = dpr;
+  _ackArmed = YES;
+}
+
+- (void)resetResizeAck {
+  _ackArmed = NO;
+}
+
+- (void)viewWillStartLiveResize {
+  [super viewWillStartLiveResize];
+  _resizeMisses = 0;
+}
+
+- (void)viewDidEndLiveResize {
+  [super viewDidEndLiveResize];
+  _resizeMisses = 0;
+}
+
+/// Has the page reported a frame at this view size? Device pixels, so page
+/// zoom cancels out; the slack covers innerWidth's rounding at that zoom.
+- (BOOL)pageMatchesSize:(NSSize)size backing:(CGFloat)backing {
+  double slack = ceil(MAX(_ackScale, backing)) + 1;
+  return fabs(_ackPixelWidth - size.width * backing) <= slack &&
+         fabs(_ackPixelHeight - size.height * backing) <= slack;
+}
+
+- (void)waitForFrameAtSize:(NSSize)size {
+  static BOOL enabled = FREnvFlag("FUSED_RENDER_CHROMIUM_RESIZE_SYNC", YES);
+  static BOOL log = FREnvFlag("FUSED_RENDER_CHROMIUM_RESIZE_LOG", NO);
+  if (!enabled || !_browser || !_ackArmed || !self.inLiveResize) return;
+  if (_resizeMisses >= kResizeMaxMisses) return;
+  NSWindow *window = self.window;
+  if (!window.visible || [self windowOccluded] || self.isHiddenOrHasHiddenAncestor) return;
+  if (size.width < 1 || size.height < 1) return;
+  if (_engine.isPumping) return;  // a resize from inside CEF's own work: never nest
+  CGFloat backing = window.backingScaleFactor ?: 1;
+  if ([self pageMatchesSize:size backing:backing]) return;
+  // The pump below can run anything CEF has queued, a close included: keep
+  // this view alive through it and re-check what it reads.
+  FRChromiumView *me = self;
+  CFTimeInterval start = CACurrentMediaTime();
+  BOOL ok = [_engine pumpUntil:^BOOL {
+    return !me->_browser || !me->_ackArmed || [me pageMatchesSize:size backing:backing];
+  } timeoutMilliseconds:kResizeWaitMs];
+  if (ok) {
+    _resizeMisses = 0;
+  } else {
+    _resizeMisses++;
+  }
+  if (log) {
+    NSLog(@"FRChromiumView resize %.0fx%.0f: %s after %.1f ms", size.width, size.height,
+          ok ? "drawn" : "timed out", (CACurrentMediaTime() - start) * 1000.0);
+  }
 }
 
 - (void)viewDidMoveToWindow {
