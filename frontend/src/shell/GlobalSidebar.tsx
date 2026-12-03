@@ -10,7 +10,7 @@
 // never expanded (platform/lib/sidebarstate, SidebarFrame `railOnly`): the
 // Fused mark (Home) on top, then Tasks, Bots, AI Models, Community, a
 // hairline, RECENT (apps and canvases in one list, last opened first) and
-// every favourite above the setup ring and Settings, fitted to the window's
+// the first seven favourites above the setup ring and Settings, fitted to the window's
 // height with no scroll (shell/sidebar-rail-lib `fitTabsRail`).
 //
 // Lives in the shell layer on purpose: it composes both platform chrome
@@ -911,7 +911,8 @@ export default function GlobalSidebar({ config }: { config: Config }) {
         : {}),
     };
   });
-  // FAVOURITES: ALL of them, pinned or not ("we remove pin behaviour in
+  // FAVOURITES: the first seven (D1577: "for bookmarks let's add a cap of
+  // 7"), pinned or not ("we remove pin behaviour in
   // bookmark favourites and show all of them, as icons"), out of their
   // folders in the sidebar's order, a missing one left out — the + menu's
   // list (sidebar-rail-lib `railFavourites`).

@@ -74,12 +74,18 @@ export function railRecents(desk: readonly CurrentApp[], canvases: boolean): Cur
     .map((x) => x.a);
 }
 
-/** Every favourite, as the + menu lists them (shell/workspace/newtab-lib):
- *  `all` is the bookmarks flattened out of their folders in the sidebar's
- *  order (bookmarks `allBookmarks`), a missing one left out. Pinned or not
- *  is no longer a difference here — there is no pin in tabs mode. */
+/** At most seven favourites on the tabs-mode rail (owner, 2026-12-03: "for
+ *  bookmarks let's add a cap of 7") — Recent's cap; the rest are the +
+ *  menu's Favourites list. */
+export const RAIL_FAVS_MAX = 7;
+
+/** The rail's favourites: the FIRST SEVEN of the + menu's list
+ *  (shell/workspace/newtab-lib) — `all` is the bookmarks flattened out of
+ *  their folders in the sidebar's order (bookmarks `allBookmarks`), a missing
+ *  one left out before the cap, so it never costs a seat. Pinned or not is no
+ *  longer a difference here — there is no pin in tabs mode. */
 export function railFavourites(all: readonly Bookmark[], missing: (id: string) => boolean): Bookmark[] {
-  return all.filter((b) => !missing(b.id));
+  return all.filter((b) => !missing(b.id)).slice(0, RAIL_FAVS_MAX);
 }
 
 // THE RAIL'S GEOMETRY, as sidebar.css draws it — restated so the fit is plain

@@ -133,10 +133,12 @@ describe("railRecents", () => {
 });
 
 describe("railFavourites", () => {
-  test("EVERY favourite — pinned or not, no cap — in the sidebar's order, a missing one left out", () => {
+  test("the first SEVEN favourites — pinned or not — in the sidebar's order; a missing one is left out and costs no seat", () => {
     const all = range(12).map((i) => ({ ...pin(i), pinned: i < 2 }));
     const out = railFavourites(all, (id) => id === "b3");
-    expect(out.map((b) => b.id)).toEqual(range(12).filter((i) => i !== 3).map((i) => `b${i}`));
+    expect(out.map((b) => b.id)).toEqual(["b0", "b1", "b2", "b4", "b5", "b6", "b7"]);
+    // Fewer than seven: all of them.
+    expect(railFavourites(all.slice(0, 4), () => false).map((b) => b.id)).toEqual(["b0", "b1", "b2", "b3"]);
   });
 });
 
