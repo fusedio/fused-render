@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ParamsStore } from "../params/store";
 import { capturePaneBitmap, encodeShot, type CaptureOptions } from "../shots/capture";
 import { caveatsOf } from "../shots/dom-capture";
-import { readViewSig } from "../shots/view-sig";
+import { viewSigAcross } from "../shots/view-sig";
 import type { CaptureResult } from "../shots/types";
 import { chipsOf, type AnnChipItem } from "./AnnChips";
 import {
@@ -1142,16 +1142,24 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
           stage: layerRef.current.stage as { clientWidth: number; clientHeight: number } | null,
           resolve: (c, d) => store.resolve(c, d),
         });
-        // …and which view of the page, from that same instant (D1575).
-        const viewSig = readViewSig(frame);
+        // …and which view of the page, from that same instant (D1575) — kept
+        // only if the view has not moved by the time the picture is in.
+        const viewSigEnd = viewSigAcross(frame);
         shotHold.current += 1;
         try {
-          const { pane, via } = await capturePaneBitmap(frame, now() + PAGE_SHOT_BUDGET_MS, {
-            xo,
-            // No tab-share prompt behind the reader's back: a cross-origin
-            // page the native still cannot take keeps no picture.
-            strategies: { tab: async () => null },
-          });
+          let captured: Awaited<ReturnType<typeof capturePaneBitmap>>;
+          let viewSig: string | null;
+          try {
+            captured = await capturePaneBitmap(frame, now() + PAGE_SHOT_BUDGET_MS, {
+              xo,
+              // No tab-share prompt behind the reader's back: a cross-origin
+              // page the native still cannot take keeps no picture.
+              strategies: { tab: async () => null },
+            });
+          } finally {
+            viewSig = viewSigEnd();
+          }
+          const { pane, via } = captured;
           if (!pane) return null;
           return { pane, via, caveats: caveatsOf(pane, rectOf), spots, viewSig };
         } finally {
@@ -1484,16 +1492,17 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
          *  picture of the notes' page, which they say. */
         let moved = false;
         let liveSig: string | null = null;
+        let liveSigEnd: () => string | null = () => null;
         if (here.length) {
           const t = targetRef.current;
           const frame = t?.frame() ?? null;
           const doc = t?.doc() ?? null;
           const xo = t?.xo() ?? false;
           const stage = layerRef.current.stage as { clientWidth: number; clientHeight: number } | null;
+          moved = pg.paged && (pageNow()?.key ?? null) !== pg.current;
           // Which view, in this same tick (D1575): a page's camera screenshot
           // of the same view is left off this send.
-          if (pg.paged) liveSig = readViewSig(frame);
-          moved = pg.paged && (pageNow()?.key ?? null) !== pg.current;
+          if (pg.paged && !moved) liveSigEnd = viewSigAcross(frame);
           // AND THE BAR'S MARGIN STAYS UP UNTIL THE PICTURE IS TAKEN
           // (`pushBar`): the badge points below are measured NOW, against a
           // pane the bar has pushed down, and a disarm racing the capture (✓
@@ -1508,12 +1517,17 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
             // switch there and back is still a switch (`pageSeen.epoch`).
             const epoch = pageSeen.current.epoch;
             try {
-              overview = await overviewFor(
-                frame,
-                here,
-                { doc, xo, stage, resolve: (c, d) => store.resolve(c, d) },
-                captureOpts,
-              );
+              try {
+                overview = await overviewFor(
+                  frame,
+                  here,
+                  { doc, xo, stage, resolve: (c, d) => store.resolve(c, d) },
+                  captureOpts,
+                );
+              } finally {
+                // The view the picture shows, or unknown if it moved meanwhile.
+                liveSig = liveSigEnd();
+              }
               if (pg.paged && ((pageNow()?.key ?? null) !== pg.current || pageSeen.current.epoch !== epoch)) {
                 // No picture is better than a wrong one: the notes go with
                 // their words and say their page was not the one on screen.

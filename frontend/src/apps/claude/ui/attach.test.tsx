@@ -374,18 +374,19 @@ test("a send that never landed hands them back PREPENDED (T:16093, 16708)", asyn
 
 /** A readable frame scrolled to `sy`: what the camera's view signature reads. */
 function viewFrame(sy: number): HTMLIFrameElement {
-  const root = { style: {}, scrollLeft: 0, scrollTop: sy, scrollWidth: 1200, scrollHeight: 3000 };
+  const root = { tagName: "HTML", style: {}, scrollLeft: 0, scrollTop: sy, scrollWidth: 1200, scrollHeight: 3000 };
   return {
     contentDocument: {
       defaultView: { scrollX: 0, scrollY: sy, innerWidth: 1200, innerHeight: 800 },
       documentElement: root,
       scrollingElement: root,
+      getElementsByTagName: () => [root],
     },
   } as unknown as HTMLIFrameElement;
 }
 
-async function pagedShot(frame: HTMLIFrameElement, key = "/w/a.html", paged = true) {
-  const { api } = fakeApi();
+async function pagedShot(frame: HTMLIFrameElement, key = "/w/a.html", paged = true, over: Partial<AttachApi> = {}) {
+  const { api } = fakeApi(over);
   const page = { key, label: "a.html", name: "screenshot of the page “a.html”" };
   const tray = mountTray(api, frame, paged ? () => page : undefined);
   await act(async () => {
@@ -446,6 +447,26 @@ test("both kept: scrolled since, another view mode, a view that could not be rea
   // A cross-origin frame: no signature, so nothing to match.
   const xo = await pagedShot({ contentDocument: null } as unknown as HTMLIFrameElement);
   expect(xo.get().items[0]!.viewSig).toBeUndefined();
+});
+
+test("scrolled while the picture was being taken: no signature, so the screenshot is never left off", async () => {
+  const frame = viewFrame(200);
+  const win = frame.contentDocument!.defaultView as unknown as { scrollY: number };
+  const tray = await pagedShot(frame, "/w/a.html", true, {
+    attachPane: async () => {
+      win.scrollY = 900;
+      return att({ kind: "pane", seat: "pane", thumb: "blob:pane" });
+    },
+  });
+  // …even when the page is back at the view read as the capture started.
+  win.scrollY = 200;
+  const shot = tray.get().items.find((s) => s.kind === "pane")!;
+  expect(shot.viewSig).toBeUndefined();
+  let out: ReturnType<Attachments["take"]> | undefined;
+  act(() => {
+    out = tray.get().take([overviewOf("/w/a.html", "0,200,1200,800,1200,3000")]);
+  });
+  expect(paneShotIn(out!.blocks[0]!).map((e) => e.kind)).toEqual(["overview", "pane"]);
 });
 
 test("outside the paged posture nothing is left off, whatever the signatures say", async () => {

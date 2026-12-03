@@ -1015,7 +1015,8 @@ test("the live overview says which view of its page it is of, read at the captur
   const w = mount(() => A);
   const doc = w.frame.contentDocument as unknown as Record<string, unknown>;
   doc.defaultView = { scrollX: 0, scrollY: 40, innerWidth: 1200, innerHeight: 800 };
-  doc.documentElement = { style: { cursor: "" }, scrollWidth: 1200, scrollHeight: 3000 };
+  doc.documentElement = { tagName: "HTML", style: { cursor: "" }, scrollWidth: 1200, scrollHeight: 3000 };
+  doc.getElementsByTagName = () => [doc.documentElement];
   act(() => {
     api!.store.add({ content: "on a" });
   });
@@ -1025,6 +1026,35 @@ test("the live overview says which view of its page it is of, read at the captur
   });
   expect(out.overview).not.toBeNull();
   expect(out.viewSig).toBe("0,40,1200,800,1200,3000");
+  act(() => w.r.unmount());
+});
+
+test("a view that moved while the overview was taken: no signature, so no screenshot is left off for it", async () => {
+  const A: AnnPage = { key: "/a", label: "a.html", path: "/w/a.html", kind: "file" };
+  const w = mount(() => A);
+  const doc = w.frame.contentDocument as unknown as Record<string, unknown>;
+  const win = { scrollX: 0, scrollY: 40, innerWidth: 1200, innerHeight: 800 };
+  doc.defaultView = win;
+  doc.documentElement = { tagName: "HTML", style: { cursor: "" }, scrollWidth: 1200, scrollHeight: 3000 };
+  doc.getElementsByTagName = () => [doc.documentElement];
+  act(() => {
+    api!.store.add({ content: "on a" });
+  });
+  let out!: Awaited<ReturnType<AnnotationsApi["overviewForSend"]>>;
+  await act(async () => {
+    out = await api!.overviewForSend({
+      timeoutMs: 5_000,
+      strategies: {
+        native: async () => {
+          // The reader scrolls while the picture is being taken.
+          win.scrollY = 600;
+          return null;
+        },
+      },
+    });
+  });
+  expect(out.overview).not.toBeNull();
+  expect(out.viewSig).toBeUndefined();
   act(() => w.r.unmount());
 });
 

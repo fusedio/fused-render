@@ -250,6 +250,19 @@ describe("createNodeAtLookups — asked per note, patched when the answer lands"
     expect(h.asks).toHaveLength(0);
   });
 
+  test("a fresh note made before its canvas view is known asks once the view is there", () => {
+    const h = harness();
+    h.setWhere(null);
+    h.add(note());
+    expect(h.asks).toHaveLength(0);
+    h.setWhere({ page: PAGE, doc: {} as Document, frame: { clientLeft: 0, clientTop: 0 } as HTMLIFrameElement });
+    h.lookups.see(h.store.list());
+    expect(h.asks.map((a) => [a.x, a.y])).toEqual([[30, 40]]);
+    // …and once asked, not again at the same point.
+    h.lookups.see(h.store.list());
+    expect(h.asks).toHaveLength(1);
+  });
+
   test("the answer is dropped when the note went, was sent, or moved meanwhile", async () => {
     const h = harness(["never", "never", "never"]);
     h.add(note({ id: "gone" }));

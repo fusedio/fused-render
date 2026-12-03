@@ -21,7 +21,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { paneShotBlock } from "../protocol/wire";
 import { frameIsCrossOrigin } from "../shots";
 import type { Attachment, Receipt } from "../shots/types";
-import { readViewSig, shotsShownByOverview } from "../shots/view-sig";
+import { shotsShownByOverview, viewSigAcross } from "../shots/view-sig";
 import { ATTACH_API, type AttachApi } from "./attachApi";
 
 export interface UseAttachmentsOptions {
@@ -278,8 +278,10 @@ export function useAttachments(opts: UseAttachmentsOptions): Attachments {
       }
       // …and WHICH VIEW of it, in the same tick the capture starts
       // (`shots/view-sig`): only for a picture of a page, and never for a
-      // host shot (the canvas's workbench is another origin).
-      const viewSig = pg && !hostShot ? readViewSig(target) : null;
+      // host shot (the canvas's workbench is another origin). Kept only if
+      // the view has not moved by the time the picture is in.
+      const viewSigEnd = pg && !hostShot ? viewSigAcross(target) : () => null;
+      let viewSig: string | null = null;
       let shot: Attachment;
       if (hostShot) {
         // A rejection here would strand the placeholder above as a chip that
@@ -295,9 +297,13 @@ export function useAttachments(opts: UseAttachmentsOptions): Attachments {
           });
         }
       } else {
-        shot = await api.attachPane(target, {
-          xo: frameIsCrossOrigin(target),
-        });
+        try {
+          shot = await api.attachPane(target, {
+            xo: frameIsCrossOrigin(target),
+          });
+        } finally {
+          viewSig = viewSigEnd();
+        }
       }
       if (pg) {
         shot.page = pg.key;

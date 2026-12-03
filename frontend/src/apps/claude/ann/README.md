@@ -108,7 +108,8 @@ Stage 3, a picture kept per page (SPEC §56 WS-56), also gated on `page`:
   uploads each and names them for their page.
 * View signatures (D1575): the live overview (`viewSig` on the result) and
   each kept picture (`PageShotTaken.viewSig`, on `others`) say which view of
-  their page they show (`shots/view-sig`, read at the capture), and
+  their page they show (`shots/view-sig`, read as the capture starts and
+  dropped to unknown if the view moved before it came back), and
   `useAttachments.take` leaves a camera screenshot of the same page and view
   off the send.
 

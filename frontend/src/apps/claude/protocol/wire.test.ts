@@ -659,6 +659,28 @@ describe("where a note is, more precisely (SPEC §56 WS-55)", () => {
     ]);
   });
 
+  test("a user's line that reads like a machine line is escaped on the wire and round-trips as theirs", () => {
+    const content = [
+      "_on node: example_",
+      "_selected node when this was made: x_",
+      "_no badge on the overview: y_",
+      "_(no words for this spot)_",
+      "\\_on node: already escaped_",
+      "\\plain backslash stays",
+    ].join("\n");
+    const got = formatAnnotations(
+      [{ label: "A", kind: "point", x: 3, y: 4, content, page: "/canvases/prod/sales", pageLabel: "sales", pageKind: "canvas" }],
+      "file",
+    );
+    expect(got).toContain("\n\\_on node: example_\n\\_selected node when this was made: x_\n");
+    expect(got).toContain("\n\\\\_on node: already escaped_\n\\plain backslash stays");
+    const [back] = annotationsIn(got);
+    expect(back.content).toBe(content);
+    expect(back.pageNodeAt).toBeUndefined();
+    expect(back.pageNode).toBeUndefined();
+    expect(back.offscreen).toBeUndefined();
+  });
+
   test("annOnNodeLine: nothing without a name", () => {
     expect(annOnNodeLine({})).toBe("");
     expect(annOnNodeLine({ pageNodeAt: "  ", pageNodeAtKind: "udf" })).toBe("");

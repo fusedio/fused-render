@@ -14420,7 +14420,9 @@ has both.
   ("_on node: join_orders_", "_on folder: inputs (in folder raw)_"), and
   the block says that on a canvas the spot is in the picture, that a note
   names the node under its click when the canvas could tell, and that
-  otherwise the node under the click is not known (D1574). A block whose notes carry no page reads
+  otherwise the node under the click is not known (D1574); a line of the
+  user's own that would read as one of these italic lines is written with
+  one more leading backslash and read back as theirs. A block whose notes carry no page reads
   exactly as before. The chat never treats the page as its own pane: no
   app-state block, no console watch, and `has_pane` is what it would be with
   no page at all.
@@ -14462,9 +14464,11 @@ has both.
   is named for it. One message keeps one screenshot PER PAGE: a second press
   on the same page retakes it, a press on another page adds one. A page's
   screenshot is left off a message that carries that page's badged overview
-  of the same view (same page and view mode, same scroll, viewport and
-  document size, the mode bar's push aside; D1575); a view that cannot be
-  read (a canvas) keeps both, and a send that fails hands it back. *The
+  of the same view (same page and view mode, same scroll — inner scroll
+  boxes too — viewport and document size, the mode bar's push aside, and
+  not moved while either picture was taken; D1575); a view that cannot be
+  read (a canvas, a page holding a nested frame) keeps both, and a send that
+  fails hands it back. *The
   `<pane-shot>` block.* In this posture its description of each kind is the
   paged one (one overview per page, `name` says which page); everywhere else
   it is unchanged.

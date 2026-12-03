@@ -330,9 +330,36 @@ export function annStanza(c: AnnotationWire): string {
   if (node) lines.push(ANN_SELECTED_NODE_PREFIX + node + "_");
   if (c.offscreen) lines.push("_no badge on the overview: " + c.offscreen + "_");
   // A BLANK LINE inside the note is collapsed — a blank line is the stanza
-  // boundary (Bugbot, PR #783). Single newlines survive.
-  lines.push(c.content ? c.content.replace(/\n[ \t]*(\n[ \t]*)+/g, "\n").trim() : ANN_NO_WORDS);
+  // boundary (Bugbot, PR #783). Single newlines survive. A line of the user's
+  // that would read as one of our machine lines is escaped (`annSaidOut`).
+  lines.push(c.content ? annSaidOut(c.content.replace(/\n[ \t]*(\n[ \t]*)+/g, "\n").trim()) : ANN_NO_WORDS);
   return lines.join("\n");
+}
+
+/** One of OUR lines under a stanza's head, not the user's: the no-words
+ *  placeholder, the no-badge caveat, the selected node, the node under the
+ *  click. Both Python readers' `_ann_machine` are the same test. */
+function annMachineLine(line: string): boolean {
+  return (
+    line === ANN_NO_WORDS ||
+    ANN_STANZA_OFFSCREEN.test(line) ||
+    ANN_STANZA_NODE.test(line) ||
+    ANN_STANZA_ON_NODE.test(line)
+  );
+}
+
+/** THE USER'S WORDS, ESCAPED: a line that is a machine line once its leading
+ *  backslashes are dropped gets one more, so no reader takes it for ours;
+ *  `annSaidIn` takes exactly that one back off. */
+function annSaidOut(text: string): string {
+  return text
+    .split("\n")
+    .map((l) => (annMachineLine(l.trim().replace(/^\\+/, "")) ? l.replace(/^(\s*)/, "$1\\") : l))
+    .join("\n");
+}
+
+function annSaidIn(line: string): string {
+  return /^\\/.test(line) && annMachineLine(line.replace(/^\\+/, "")) ? line.slice(1) : line;
 }
 
 /** The sentence the block's header and every badged entry share: what the bold
@@ -558,7 +585,7 @@ export function annStanzaIn(para: string): AnnotationWire | null {
     // The two KNOWN machine lines only — a note that is one emphasised word is
     // still the user's word.
     if (line === ANN_NO_WORDS) continue;
-    said.push(line);
+    said.push(annSaidIn(line));
   }
   c.content = said.join("\n");
   return c;

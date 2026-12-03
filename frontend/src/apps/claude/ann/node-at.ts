@@ -211,9 +211,11 @@ export function createNodeAtLookups(opts: {
         const key = pointKey(n);
         const was = seen.get(n.id);
         if (was === key) continue;
-        seen.set(n.id, key);
         // First sight of a note that is not fresh: handed back, not made.
-        if (was === undefined && now() - (n.createdAt || 0) > NODE_AT_FRESH_MS) continue;
+        if (was === undefined && now() - (n.createdAt || 0) > NODE_AT_FRESH_MS) {
+          seen.set(n.id, key);
+          continue;
+        }
         if (w === undefined) {
           try {
             w = opts.where();
@@ -221,7 +223,9 @@ export function createNodeAtLookups(opts: {
             w = null;
           }
         }
+        // No canvas view of its page yet: not seen, so a later change asks.
         if (!w || w.page !== n.page) continue;
+        seen.set(n.id, key);
         const { doc, frame } = w;
         const id = n.id;
         let x = n.x;

@@ -168,11 +168,12 @@ export const REC_HEARD_NOTHING = "No speech was heard in that recording";
 /** …and what to do about it, the card's second line. */
 export const REC_HEARD_NOTHING_HINT = "Check that the microphone is on and allowed.";
 
-/** A transcript that carries no words anywhere: no timed word and no
- *  segment with text. */
+/** A transcript that carries no words anywhere: no word unit and no segment
+ *  with text. Blank units count as none — `flattenWords` copies a blank
+ *  segment into `words` as a unit of its own. */
 export function heardNoWords(transcript: Pick<Transcript, "words" | "segments">): boolean {
   return (
-    !(transcript.words || []).length &&
+    !(transcript.words || []).some((w) => !!(w.text || "").trim()) &&
     !(transcript.segments || []).some((s) => !!(s.text || "").trim())
   );
 }

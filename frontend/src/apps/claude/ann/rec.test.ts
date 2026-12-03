@@ -485,7 +485,7 @@ describe("end() (T:8132)", () => {
   // the transcription succeeds with no word anywhere, and the reader is TOLD,
   // the clicks staying pending exactly as above.
   test("a transcription with NO words at all says so, once; the clicks stay", async () => {
-    const w = makeWorld({}, { text: "", words: [], segments: [{ text: "  ", startSecond: 0 }] });
+    const w = makeWorld({}, { text: "", words: [{ text: "  ", start: 0 }], segments: [{ text: "  ", startSecond: 0 }] });
     await record(w);
     w.advance(1000);
     w.rec.mark({ kind: "element" });
@@ -527,7 +527,10 @@ describe("end() (T:8132)", () => {
     expect(heardNoWords({ words: [], segments: [] })).toBe(true);
     expect(heardNoWords({ words: [], segments: [{ text: " \n", startSecond: 0 }] })).toBe(true);
     expect(heardNoWords({ words: [], segments: [{ text: "hi", startSecond: 0 }] })).toBe(false);
-    expect(heardNoWords({ words: [{ word: "hi", startSecond: 0 }] as never, segments: [] })).toBe(false);
+    expect(heardNoWords({ words: [{ text: "hi", start: 0 }], segments: [] })).toBe(false);
+    // Production `words` are `flattenWords(segments)`: a blank segment arrives
+    // as a blank unit, and that is still no speech.
+    expect(heardNoWords({ words: [{ text: " ", start: 0 }], segments: [{ text: " ", startSecond: 0 }] })).toBe(true);
   });
 
   test("the statuses pass through Stopping… then Transcribing… (T:8181, 8243)", async () => {
