@@ -34,7 +34,8 @@ poll beats hooking every writer. ``kick`` runs it now (the preference switch).
 Only the packaged RELEASE app runs it (``available``): a branch build's bundle
 id carries a suffix and a dev server is not a bundle, and two writers would
 fight over one folder. ``FUSED_RENDER_SPOTLIGHT_APPS=1`` forces it on for a dev
-run (the bundles still open the installed release app). The preference
+run or a branch build (a branch build's launchers open that build; a dev
+server's open the installed release app). The preference
 ``spotlight_apps_enabled`` (default on) turned off removes every bundle.
 """
 from __future__ import annotations
@@ -84,9 +85,15 @@ def apps_root() -> str:
 
 
 def target_bundle_id() -> str:
-    """The bundle id a launcher opens: the release app's, never a branch
-    build's suffixed one."""
-    return _flavor.bundle_id()
+    """The bundle id a launcher opens: the release app's. Under the env
+    override in a branch build (``io.fused.render.<branch>``), that build's
+    own id, so the branch can be tried end to end before it ships."""
+    release = _flavor.bundle_id()
+    if os.environ.get("FUSED_RENDER_SPOTLIGHT_APPS") == "1":
+        running_id = _running_bundle_id()
+        if running_id and running_id.startswith(release + "."):
+            return running_id
+    return release
 
 
 def _running_bundle_id() -> str | None:
@@ -276,14 +283,20 @@ def _write_icns(src: str | None, dest: str) -> bool:
             with tempfile.TemporaryDirectory() as tmp:
                 iconset = os.path.join(tmp, "app.iconset")
                 os.mkdir(iconset)
+                import objc
+
                 for base in (16, 32, 128, 256, 512):
                     for scale in (1, 2):
-                        data = _render_tile(src, base * scale)
-                        if data is None:
-                            raise ValueError(f"cannot load {src}")
-                        suffix = "" if scale == 1 else "@2x"
-                        data.writeToFile_atomically_(
-                            os.path.join(iconset, f"icon_{base}x{base}{suffix}.png"), True)
+                        # The sync thread has no autorelease pool of its own:
+                        # without one per tile every bitmap leaks (~400 MB per
+                        # full pass over 71 apps, measured).
+                        with objc.autorelease_pool():
+                            data = _render_tile(src, base * scale)
+                            if data is None:
+                                raise ValueError(f"cannot load {src}")
+                            suffix = "" if scale == 1 else "@2x"
+                            data.writeToFile_atomically_(
+                                os.path.join(iconset, f"icon_{base}x{base}{suffix}.png"), True)
                 subprocess.run(["/usr/bin/iconutil", "-c", "icns", iconset, "-o", dest],
                                check=True, capture_output=True, timeout=30)
                 return True
@@ -299,6 +312,13 @@ def _write_icns(src: str | None, dest: str) -> bool:
 def _own_icns() -> str | None:
     """The icon of the app the launchers open (found through LaunchServices,
     so a dev run gets the installed app's), else this process's own."""
+    import objc
+
+    with objc.autorelease_pool():
+        return _own_icns_unpooled()
+
+
+def _own_icns_unpooled() -> str | None:
     try:
         from AppKit import NSWorkspace
         from Foundation import NSBundle
