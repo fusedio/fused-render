@@ -164,9 +164,23 @@ def _run_safe(root, *args, timeout=TIMEOUT_S):
     return _run(root, *SAFE_CONFIG, *args, timeout=timeout)
 
 
+def _no_git():
+    """True when the git `_git_bin()` would run is not a real one — on a Mac
+    without the Command Line Tools, the xcode-select shim. Compared, never
+    run: running it pops Apple's install dialog, once per call, and this
+    module's calls come from every app open. A real git `git_bin()` already
+    found answers False with no probe."""
+    from fused_render.shell import git_tools
+    return _git_bin() in (git_tools.SHIM, "git") and git_tools.missing()
+
+
 def _run(root, *args, timeout=TIMEOUT_S):
     """One bounded git call; `(returncode, stdout, stderr)`, or None when git
-    could not even be run (missing, timed out, OS-level spawn failure)."""
+    could not even be run (missing, timed out, OS-level spawn failure). No
+    real git is None WITHOUT a spawn (`_no_git`): the silent "could not run"
+    every background caller already treats as nothing to do."""
+    if _no_git():
+        return None
     if getattr(_contrib_ctx, "on", False) and args[:2] != SAFE_CONFIG[:2]:
         args = (*SAFE_CONFIG, *args)
     try:
@@ -828,6 +842,7 @@ _FAILURE_TITLES = {
     "rejected": "the push was rejected",
     "auth": "git could not authenticate",
     "git-failed": "git reported an error",
+    "no-git": "git isn't installed",
 }
 
 # A GitHub-link copy's rows (the engine records today's `dirty`/`diverged`/
@@ -905,11 +920,39 @@ def _record_failure(root, reason, *, action, command, output, push):
         "at": time.time(),
     }
     _follow_row(root, record)
+    fix = _failure_fix(root, reason)
+    if fix:
+        # The row's button (fused_render/fixes.py). A follow row keeps the
+        # plain no-git title: "the author's latest couldn't be brought in"
+        # hides the one cause the button fixes.
+        record["fix"] = fix
+        if reason == "no-git":
+            record["title"] = _FAILURE_TITLES["no-git"]
     with _sync_lock:
         for key in [k for k in _sync_failures if k[0] == root]:
             del _sync_failures[key]
         _sync_failures[(root, reason)] = record
     return record
+
+
+def _failure_fix(root, reason):
+    """The `fix` a failure row names (fused_render/fixes.py), or None. `auth`
+    only for a GitHub origin with gh KNOWN missing or signed out
+    (`github_setup.access_fix`): an ssh key GitHub refused, or a GitLab
+    remote, is not fixed by signing in to GitHub."""
+    from fused_render import fixes
+    if reason == "no-git":
+        return fixes.GIT
+    if reason != "auth":
+        return None
+    try:
+        origin = _out(_run(root, "remote", "get-url", "origin")).lower()
+        if "github.com" not in origin:
+            return None
+        from fused_render import github_setup
+        return github_setup.access_fix()
+    except Exception:  # noqa: BLE001 — a row without a button, never no row
+        return None
 
 
 def _follow_row(root, record):
@@ -1320,7 +1363,20 @@ def record_sync_failure(root, reason, *, action, push, message, command=""):
 
 def sync_repo(root, *, action, push):
     """Sync `root` under the process-wide slot (a bounded wait, never an
-    unbounded block behind someone else's fetch). Safe from any thread."""
+    unbounded block behind someone else's fetch). Safe from any thread.
+
+    No real git is its own failure (`no-git`, fix "git"), recorded before
+    anything spawns: every caller here is a click (Check now, Retry, Publish
+    now, Accept), and without this the click's first git call ran the
+    xcode-select shim and came back a silent skip — nothing happened, and
+    Apple's dialog opened again. App-open checks never get here without a
+    repo root, which needs git, so they stay silent."""
+    if _no_git():
+        from fused_render.shell import git_tools
+        failure = _record_failure(root, "no-git", action=action, command="",
+                                  output=git_tools.MISSING_MESSAGE, push=push)
+        return {"ok": False, "status": "failed", "failure": failure,
+                "message": git_tools.MISSING_MESSAGE}
     with _mutation_slot() as slot:
         if not slot:
             return {"ok": True, "status": "offline", "busy": True}

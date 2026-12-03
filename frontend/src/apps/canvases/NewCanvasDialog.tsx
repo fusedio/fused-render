@@ -18,6 +18,8 @@
 
 import { useRef, useState } from "react";
 import { Modal } from "@platform/ui/modal/Modal";
+import { FixButton } from "@platform/ui/FixButton";
+import { fixOf, type FixId } from "@platform/lib/fixes";
 import {
   generateCanvasName,
   sanitizeCanvasName,
@@ -53,6 +55,9 @@ export function NewCanvasDialog({
   // Kept apart from the rule error because only the rule error disables
   // Create: a failed create call leaves it on for a retry.
   const [submitError, setSubmitError] = useState<string | null>(null);
+  // The fix the create's refusal named (`fused-login` on a lapsed sign-in),
+  // shown only while the submit error itself is.
+  const [submitFix, setSubmitFix] = useState<FixId | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const name = draft.trim();
@@ -71,6 +76,7 @@ export function NewCanvasDialog({
       // the buttons for the frame before unmount would invite a second press.
     } catch (e) {
       setSubmitError((e as Error).message);
+      setSubmitFix(fixOf(e));
       setBusy(false);
     }
   };
@@ -141,6 +147,7 @@ export function NewCanvasDialog({
           {shown}
         </p>
       )}
+      {!ruleError && submitError && <FixButton fix={submitFix} />}
     </Modal>
   );
 }

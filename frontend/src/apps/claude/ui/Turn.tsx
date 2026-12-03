@@ -121,6 +121,10 @@ export interface TurnProps {
   /** The transcript draws this turn as the live one although it carries no
    *  `streaming` flag (an observed CLI run): SegmentView draws its LiveTail. */
   liveTail?: boolean;
+  /** An error row that is the log's LAST line with no trouble card under it
+   *  (a restored transcript): it draws the fix button itself. Otherwise the
+   *  card carries it, and an older row's cause may be long fixed. */
+  offerFix?: boolean;
 }
 
 /** MEMOIZED. Every 400 ms poll replaces `state.turns`, but a SETTLED turn's own
@@ -148,6 +152,7 @@ export const Turn = memo(function Turn({
   onBreakoutContext,
   cwd,
   liveTail,
+  offerFix,
 }: TurnProps) {
   const agent = useAgent();
   // An observed turn has no `streaming` flag, so the plan carries no `liveFrom`
@@ -342,7 +347,7 @@ export const Turn = memo(function Turn({
     // leaves anything it does not recognise as the single text node it was.
     return (
       <div className="turn error">
-        <TroubleMessage text={turn.text} />
+        <TroubleMessage text={turn.text} {...(offerFix ? { kind: turn.kind } : {})} />
       </div>
     );
   }

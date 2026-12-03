@@ -55,6 +55,7 @@ import { LanControl, LanRemoteControl } from "./lan";
 import { ConnectionsPointer } from "../Connections";
 import { ClaudeCliMissing } from "./claude";
 import {
+  GitHubControl,
   HuggingFaceControl,
   WorkbenchCustomControl,
   WorkbenchDefaultControl,
@@ -126,6 +127,7 @@ export const CONTROLS: Record<SettingId, ComponentType<PrefControlProps>> = {
   "workbench-unstable": WorkbenchUnstableControl,
   "workbench-staging": WorkbenchStagingControl,
   "workbench-default": WorkbenchDefaultControl,
+  github: GitHubControl,
   huggingface: HuggingFaceControl,
   "call-log": CallLogControl,
   "call-params": CallParamsControl,

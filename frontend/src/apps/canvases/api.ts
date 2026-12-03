@@ -122,6 +122,9 @@ export interface MirrorSummary {
   /** Whether a scheduled run would start, and why not. */
   eligible: boolean;
   skip_reason: MirrorSkipReason | null;
+  /** `fused-login` while `state` is `auth` (platform/lib/fixes); older
+   *  servers omit it. */
+  fix?: string | null;
 }
 
 /** canvas_layout.pending: clones the move to `<env>/user/<name>` could not

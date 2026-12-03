@@ -226,7 +226,7 @@ function renderOverviewFrame({ slug, dir, entry, snapshot, active }: TabCtx): Re
     // so this must not be an indefinite skeleton. `SnapshotError` gives
     // the user a real way out (retry, or back to Live) instead.
     if (snapshot.error) {
-      return <SnapshotError onRetry={snapshot.retry} />;
+      return <SnapshotError onRetry={snapshot.retry} fix={snapshot.errorFix} />;
     }
     return <SkeletonLines rows={2} label="Loading app" />;
   }

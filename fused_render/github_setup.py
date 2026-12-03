@@ -367,6 +367,25 @@ def cached_summary() -> Optional[dict]:
     return {**_public(cached), "stale": stale}
 
 
+def access_fix() -> Optional[str]:
+    """`fixes.GITHUB` when gh is KNOWN missing or signed out, else None — the
+    `fix` a "could not reach this repo" error carries (fused_render/fixes.py).
+    Never measures: the last snapshot at any age (`cached_summary`), and with
+    none, `resolve()`'s stat walk for "is gh there at all". gh present with
+    no snapshot is "could not tell", not "signed out": an auth failure there
+    is as likely an ssh key or a private repo as a sign-in, and a "Sign in to
+    GitHub" button for a user already signed in fixes nothing."""
+    from fused_render import fixes
+
+    snap = cached_summary()
+    if snap is None:
+        path, _source = resolve()
+        return fixes.GITHUB if not path or not executable(path) else None
+    if not snap.get("found") or not snap.get("signed_in"):
+        return fixes.GITHUB
+    return None
+
+
 def summary_refreshed() -> dict:
     """`summary()` after a forced re-measure. Returns the measurement it just
     took rather than re-reading through `summary()` — the same fix
@@ -765,7 +784,14 @@ def install_reset() -> None:
 
 
 class PublishError(RuntimeError):
-    """A refusal with a sentence the modal can show as-is."""
+    """A refusal with a sentence the modal can show as-is. `fix`: the screen
+    that fixes its cause (fused_render/fixes.py), when the cause is one."""
+
+    fix: Optional[str] = None
+
+    def __init__(self, message: str = "", *, fix: Optional[str] = None):
+        super().__init__(message)
+        self.fix = fix
 
 
 #: The job id in the shared registry — a `sys:` id, same convention as
@@ -1017,9 +1043,21 @@ def publish_start(root: str, name: str, visibility: str) -> dict:
     the honest answer to "publish again while a publish is running" is that
     one already is.
     """
+    from fused_render import fixes
+    from fused_render.shell import git_tools
+
     path, _source = resolve()
     if not path or not executable(path):
-        raise PublishError("there is no GitHub CLI on this machine to publish with")
+        raise PublishError("there is no GitHub CLI on this machine to publish with",
+                           fix=fixes.GITHUB)
+    # Before `_resolve_repo_root`: on a Mac without the Command Line Tools its
+    # `rev-parse` runs the xcode-select shim, fails, and the refusal read
+    # "<root> is not inside a git repository" — true of no repository, and
+    # the real cause (no git) was nowhere on screen.
+    try:
+        git_tools.require()
+    except git_tools.GitMissing as exc:
+        raise PublishError(str(exc), fix=fixes.GIT) from None
 
     real_root = _resolve_repo_root(root)
     if visibility not in _VISIBILITY_FLAGS:

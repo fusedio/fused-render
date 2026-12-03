@@ -2704,9 +2704,14 @@ def _claim(entry_id: str, now: datetime, session_id: str = "") -> dict | None:
     return claimed
 
 
-def _fail(entry: dict, reason: str) -> None:
-    """One send that did not happen: on the entry, on its job row, in the log."""
-    _update(entry["id"], state=ERROR, error=reason)
+def _fail(entry: dict, reason: str, fix: str | None = None) -> None:
+    """One send that did not happen: on the entry, on its job row, in the log.
+
+    `fix` (fused_render/fixes.py): the screen that fixes the cause — an agent
+    CLI that is not installed — read off the spawn's answer, never off the
+    sentence. Written every time (None included), so an entry that failed
+    for a fixable reason and then for another carries no stale button."""
+    _update(entry["id"], state=ERROR, error=reason, fix=fix)
     _report(entry["id"], title=_job_title(entry), kind="task", detail=entry["target"],
             state="error", message=reason)
     _emit(EVENT_FAILED, entry, reason)
@@ -3107,11 +3112,11 @@ def _send(entry: dict) -> None:
                 bot=str(entry.get("bot") or ""),
                 **attachments)
     except Exception as exc:  # noqa: BLE001 — the reason belongs on the entry
-        _fail(entry, f"failed to start session: {exc}")
+        _fail(entry, f"failed to start session: {exc}", getattr(exc, "fix", None))
         return
     run_id = res.get("run_id")
     if res.get("error") or not run_id:
-        _fail(entry, str(res.get("error") or "failed to start session"))
+        _fail(entry, str(res.get("error") or "failed to start session"), res.get("fix"))
         return
     # NO `tasks_watch.mark_running` HERE, and the reason is worth writing down
     # because the absence looks like an omission.

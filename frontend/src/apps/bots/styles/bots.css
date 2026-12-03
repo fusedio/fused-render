@@ -295,6 +295,7 @@ div.bots-page.lanim .bots header #add svg { width: 20px; height: 20px; }
 .bots-page .chromeinstall .ok { color: var(--text); }
 .bots-page .chromeinstall code { user-select: all; overflow-wrap: anywhere; }
 .bots-page .chromeinstall .out { margin: 0; padding: 6px 8px; max-width: 100%; max-height: 140px; overflow: auto; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; color: var(--muted); background: var(--raised); border-radius: 6px; }
+.bots-page .thread-fix { display: flex; margin: 8px 0; }
 
 /* ---- middle: chat. Bot bubbles hang left (capped by .msg max-width); the composer and your bubbles run full width. ---- */
 .bots-page .chat { display: flex; flex-direction: column; min-height: 0; background: var(--bg); --chatgut: 24px; }

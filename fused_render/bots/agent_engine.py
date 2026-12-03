@@ -73,7 +73,7 @@ import traceback
 from collections import deque
 from urllib.parse import quote
 
-from fused_render import _platform, permission_risk
+from fused_render import _platform, fixes, permission_risk
 from fused_render.bots import apptools, channels, claude_cli, paths, tools
 
 # The step cap (bot.MAX_STEPS / SUPER_MAX_STEPS, or the bot's own `max_steps`): --max-turns does not exist on this
@@ -704,6 +704,19 @@ def stop(bot) -> None:
 
 
 # ----------------------------------------------------------------- run ---
+def _login_fix(err: str) -> dict:
+    """`{"fix": "agent-login:claude"}` when a failed model call is Claude
+    signed out — agent.py's `_account_fix`, the same markers its sign-in
+    sentence keys on, so the thread's button and the chat's agree. Else {}."""
+    try:
+        from fused_render.claude_agent.agent import _account_fix
+
+        fix = _account_fix(err or "", "claude")
+    except Exception:  # noqa: BLE001 — a button, never a reason to fail the emit
+        return {}
+    return {"fix": fix} if fix else {}
+
+
 def _result_error(ev: dict) -> str:
     """A failed `result` event's own words: the result text, else its errors list, else the subtype."""
     return str(ev.get("result") or "").strip() or ", ".join(map(str, ev.get("errors") or [])) or str(ev.get("subtype") or "error")
@@ -861,7 +874,7 @@ def _drive(bot, sess: Turn, proc) -> tuple:
                 err = _result_error(ev)
                 if sess.resumed and strikes == 0 and sess.tool_uses == 0 and _RESUME_ERR.search(err):
                     raise ResumeLost(err[:300])
-                bot.emit("error", f"Model call failed: {err[:500]}")
+                bot.emit("error", f"Model call failed: {err[:500]}", **_login_fix(err))
                 pending = None
                 strikes += 1
                 if strikes >= 3 or _GIVE_UP.search(err):
@@ -950,7 +963,10 @@ def run(bot, task: str, label: str | None = None) -> None:
         bot.browser.start()
         bin_path = claude_cli.runnable()
         if not bin_path:
-            raise RuntimeError("the Claude Code CLI (`claude`) was not found; install it or pick a local model")
+            missing = RuntimeError("the Claude Code CLI (`claude`) was not found; install it or pick a local model")
+            # fixes.py: the thread's error row draws "Install Claude" (its Preferences row).
+            missing.fix = fixes.agent_install("claude")  # type: ignore[attr-defined]
+            raise missing
         if bot.stop_flag.is_set():
             bot.emit("system", "Stopped")
             _call(bot._routine_outcome, None, task, "stopped", "")
@@ -1070,7 +1086,9 @@ def run(bot, task: str, label: str | None = None) -> None:
             _call(bot._routine_outcome, None, task, "stopped", "")
             bot.set_status("idle")
         else:
-            bot.emit("error", f"{type(e).__name__}: {e}", trace=traceback.format_exc()[-1500:])
+            fix = getattr(e, "fix", None)
+            bot.emit("error", f"{type(e).__name__}: {e}", trace=traceback.format_exc()[-1500:],
+                     **({"fix": fix} if isinstance(fix, str) and fix else _login_fix(str(e))))
             bot.set_status("error", note=str(e)[:200])
             _call(bot._routine_outcome, None, task, "error", str(e))
     finally:

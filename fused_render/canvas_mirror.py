@@ -73,7 +73,7 @@ import time
 from fastapi import APIRouter, Body, Header
 from fastapi.responses import JSONResponse
 
-from fused_render import canvas_layout, canvas_marker, canvases
+from fused_render import canvas_layout, canvas_marker, canvases, fixes
 from fused_render.fusedcli import (
     CUSTOM_WORKBENCH_ENV,
     WORKBENCH_ENV_CHOICES,
@@ -404,6 +404,10 @@ def status(env: str) -> dict:
                    done=run.done, total=run.total, last_line=run.last_line)
     out.update(mirrored=last.mirrored(), root=_root(env), held=held,
                eligible=ok, skip_reason=why, layout=canvas_layout.pending(env))
+    # `auth` is set where the run's stderr/scopes were judged a lapsed
+    # sign-in, so the chip can offer the sign-in screen (fixes.py) beside
+    # its retry — retrying alone repeats the same refusal.
+    out["fix"] = fixes.FUSED_LOGIN if out["state"] == "auth" else None
     return out
 
 
@@ -411,7 +415,7 @@ def summary(env: str) -> dict:
     """The compact form `/api/canvases/status` carries per environment."""
     full = status(env)
     return {k: full[k] for k in ("state", "last_state", "done", "total", "finished_at",
-                                 "mirrored", "error", "eligible", "skip_reason")}
+                                 "mirrored", "error", "eligible", "skip_reason", "fix")}
 
 
 # -- one run -------------------------------------------------------------------
@@ -1099,4 +1103,5 @@ def api_canvases_mirror_run(body: dict = Body(...), x_fused: str | None = Header
     if bad is not None:
         return bad
     outcome = kick(env, "manual", force=True)
-    return {**outcome, "status": status(env)}
+    fix = fixes.FUSED_LOGIN if outcome.get("reason") == "signed_out" else None
+    return {**outcome, "fix": fix, "status": status(env)}

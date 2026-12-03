@@ -167,6 +167,8 @@ import { Label } from "@platform/shadcn/ui/label";
 import { RadioGroup, RadioGroupItem } from "@platform/shadcn/ui/radio-group";
 import { Skeleton } from "@platform/shadcn/ui/skeleton";
 import { Switch } from "@platform/shadcn/ui/switch";
+import { FixButton } from "@platform/ui/FixButton";
+import { fixOf } from "@platform/lib/fixes";
 
 const LOGIN_POLL_MS = 1500;
 // The guarded GETs (whoami runs a CLI child) carry the X-Fused header too —
@@ -461,6 +463,10 @@ export function SimpleShareCard({
   const [login, setLogin] = useState<LoginRecord | null>(null);
   const [publish, setPublish] = useState<SetupRecord | null>(null);
   const [err, setErr] = useState("");
+  // The fix a refusal named (platform/lib/fixes — no real git, gh missing or
+  // signed out), keyed by its sentence: any later setErr replaces the text,
+  // so the button never outlives the error it was for.
+  const [errFix, setErrFix] = useState<{ text: string; fix: string | null } | null>(null);
   const [doctorErr, setDoctorErr] = useState<string | null>(null);
   const [doctorOpen, setDoctorOpen] = useState(false);
   // The index refused the listing for its details (no description): the
@@ -636,6 +642,7 @@ export function SimpleShareCard({
       if (goneRef.current) return;
       const said = (e as Error).message;
       setErr(said);
+      setErrFix({ text: said, fix: fixOf(e) });
       const reason = (e as { body?: { reason?: unknown } }).body?.reason;
       setDoctorErr(typeof reason === "string" && opensDoctor(reason) ? said : null);
     } finally {
@@ -906,6 +913,11 @@ export function SimpleShareCard({
       <p className="m-0 text-[13px] leading-5 text-destructive" role="alert">
         {err}
       </p>
+      {errFix?.text === err && errFix.fix && (
+        <div>
+          <FixButton fix={errFix.fix} size="sm" />
+        </div>
+      )}
       {doctorErr !== null && err === doctorErr && (
         <div>
           <Button size="sm" variant="outline" onClick={() => setDoctorOpen(true)}>
@@ -1088,6 +1100,10 @@ export function GithubLadderCard({
   const [publish, setPublish] = useState<SetupRecord | null>(null);
   const [step, setStep] = useState<LadderStep>(null);
   const [err, setErr] = useState("");
+  // The fix a refusal named (platform/lib/fixes — no real git, gh missing or
+  // signed out), keyed by its sentence: any later setErr replaces the text,
+  // so the button never outlives the error it was for.
+  const [errFix, setErrFix] = useState<{ text: string; fix: string | null } | null>(null);
   // Put it on GitHub refused for something App Doctor fixes (409 reason
   // "doctor": sharing checks left, which a public repo needs clear; or
   // "app-id": the app has no fused-app-id yet — contrib.ts `opensDoctor`):
@@ -1308,6 +1324,7 @@ export function GithubLadderCard({
       if (goneRef.current) return;
       const said = (e as Error).message;
       setErr(said);
+      setErrFix({ text: said, fix: fixOf(e) });
       const reason = (e as { body?: { reason?: unknown } }).body?.reason;
       setDoctorErr(typeof reason === "string" && opensDoctor(reason) ? said : null);
     } finally {
@@ -1374,6 +1391,11 @@ export function GithubLadderCard({
       <p className="m-0 text-[13px] leading-5 text-destructive" role="alert">
         {err}
       </p>
+      {errFix?.text === err && errFix.fix && (
+        <div>
+          <FixButton fix={errFix.fix} size="sm" />
+        </div>
+      )}
       {doctorErr !== null && err === doctorErr && (
         <div>
           <Button size="sm" variant="outline" onClick={() => setDoctorOpen(true)}>

@@ -72,6 +72,7 @@ declare global {
   interface Window {
     _fusedFsChanged?: () => void;
     _fusedOpenTerminal?: (req: TerminalRequest) => void;
+    _fusedOpenShell?: (url: string) => boolean;
   }
 }
 
@@ -116,6 +117,14 @@ window._fusedFsChanged = () => {
 // drawer either: the runtime's climb goes on to the host's hook.
 if (!NO_SHELL_CHROME) {
   window._fusedOpenTerminal = (req) => openTerminal(req);
+  // The runPython overlay's fix button (runtime.js `noteOpenShell`): a page
+  // error that names its fix (platform/lib/fixes) opens the shell screen that
+  // fixes it. Only shell paths — a page must not steer the shell off-app.
+  window._fusedOpenShell = (url) => {
+    if (typeof url !== "string" || !url.startsWith("/") || url.startsWith("//")) return false;
+    void navigateUrl(url);
+    return true;
+  };
 }
 
 if (IS_EMBED) document.body.classList.add("embed");
@@ -256,6 +265,7 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
     root.render(
       <div className="trouble-page">
         <TroubleCard
+          fix={null}
           what="loading the app's configuration at startup (GET /api/config)"
           error={String(err.message || err)}
           facts={{ page: location.pathname + location.search }}

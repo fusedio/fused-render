@@ -21,6 +21,7 @@ from fused_render import netlog
 from fused_render import calls as shell_calls
 from fused_render import jobs as shell_jobs
 from fused_render.server.common import _require_fused, resolve_py, ws_origin_ok
+from fused_render import fixes
 from fused_render.executor import dumps_result, run_python
 from fused_render.server import git_status
 from fused_render.shell import prefs as shell_prefs
@@ -86,6 +87,9 @@ async def run_request(body: dict, call: dict | None) -> tuple[int, str]:
         # loop free (the endpoint is async now for the engine's sake).
         work = asyncio.to_thread(run_python, resolved, params)
     result = await work
+    # The fix a failure names (fused_render/fixes.py): the runPython
+    # overlay's one button — Full Disk Access for a script TCC refused.
+    fixes.annotate_run_error(result)
     # A script that ran may have written anything, anywhere — including
     # through the git template's stage/unstage/commit (templates/git/ops.py),
     # which runs on this same subprocess-per-call path and so cannot reach

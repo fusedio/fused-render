@@ -697,6 +697,21 @@ const ENTRIES = [
     description: "Notion, GitHub, Slack and other services whose tools your apps, bots and tasks can use.",
     keywords: "connector connectors connect connection oauth mcp sign in login api key notion github slack service tools",
   },
+  // The `github` fix's destination (platform/lib/fixes): a Community install
+  // of a private repo, a push, a publish that GitHub refused all link here.
+  // The same install + device-code sign-in the Community dialogs run
+  // (GitHubSignIn), given a home that is not in the middle of another task.
+  {
+    id: "github",
+    group: "integrations",
+    // A card in the Connectors grid beside Hugging Face (Preferences.tsx
+    // draws each of the section's own rows as one): the other account the
+    // app signs in to on the user's behalf.
+    section: CONNECTORS_SECTION,
+    label: "GitHub",
+    description: "The GitHub CLI and its sign-in, which installing private apps, publishing and sharing use. Signing in also lets git push over https.",
+    keywords: "github gh git cli sign in login account private repo push publish",
+  },
   {
     id: "huggingface",
     needs: "hf",

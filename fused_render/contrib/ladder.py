@@ -670,14 +670,23 @@ def publish_github(app_dir: str, name: str | None = None,
                      else os.path.basename(os.path.realpath(app_dir)))
     if not repo_name:
         raise PlainError(BAD_NAME, reason="invalid")
+    from fused_render import fixes
+    from fused_render.shell import git_tools
+
+    # No real git refuses FIRST: everything below (`_blocked`, `_make_root`,
+    # `_first_commit`, publish_start's rev-parse) spawns git, and on a Mac
+    # without the Command Line Tools that is the xcode-select shim — Apple's
+    # dialog per click, and a refusal naming some other cause.
+    if git_tools.missing():
+        raise PlainError(git_tools.MISSING_MESSAGE, reason="no-git", fix=fixes.GIT)
     if not _gh_installed():
-        raise PlainError(NO_GH, reason="no-gh")
+        raise PlainError(NO_GH, reason="no-gh", fix=fixes.GITHUB)
     try:
         ident = gh.identity(strict=True)
     except Exception:  # noqa: BLE001 — offline / rate-limited: not "signed out"
         raise PlainError(OFFLINE, reason="offline")
     if not ident or not ident.get("login"):
-        raise PlainError(SIGNED_OUT, reason="signed-out")
+        raise PlainError(SIGNED_OUT, reason="signed-out", fix=fixes.GITHUB)
     if github_setup.publish_running():
         raise PlainError(BUSY_PUBLISH, reason="busy")
     real = os.path.realpath(app_dir)
@@ -724,7 +733,7 @@ def publish_github(app_dir: str, name: str | None = None,
     try:
         record = github_setup.publish_start(root, repo_name, vis)
     except github_setup.PublishError as e:
-        raise PlainError(_sentence(str(e)), reason="refused")
+        raise PlainError(_sentence(str(e)), reason="refused", fix=e.fix)
     note_visibility(f"{ident['login']}/{repo_name}", vis)
     return record
 

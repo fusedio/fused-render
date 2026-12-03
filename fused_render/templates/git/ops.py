@@ -116,6 +116,10 @@ def _load_shared(name):
 # one copy, shared with log.py and the server's classify.py. Loaded EAGERLY —
 # a guard that failed to load must not read as "not guarded".
 contrib_guard = _load_shared("contrib_guard")
+# Which git is real — none when the only one is the xcode-select shim (a Mac
+# without the Command Line Tools). One copy with log.py, condition.py and the
+# bundle reader; `_git_bin` refuses on it before anything spawns.
+real_git = _load_shared("real_git")
 
 
 # ------------------------------------------------------------------- the bounds
@@ -243,9 +247,13 @@ MAX_CONTENT_BYTES = 2_000_000
 class _Refused(Exception):
     """A situation the view renders in place. Carries its own payload."""
 
-    def __init__(self, reason, message, with_output=False):
+    def __init__(self, reason, message, with_output=False, fix=None):
         super().__init__(message)
         self.payload = {"ok": False, "reason": reason, "message": message}
+        if fix:
+            # The screen that fixes the cause (fused_render/fixes.py); the
+            # page draws its button through `window._fusedFixAction(fix)`.
+            self.payload["fix"] = fix
         last = getattr(_LAST_RUN, "value", None)
         if with_output and last:
             # The failed git command and git's COMPLETE output (hints
@@ -284,11 +292,20 @@ _GIT_BIN = None
 
 def _git_bin():
     """An absolute path to git, resolved once. Bare name as a last resort so a
-    PATH-less environment still raises the FileNotFoundError callers expect."""
+    PATH-less environment still raises the FileNotFoundError callers expect.
+
+    On a Mac whose only git is the xcode-select shim (`real_git.resolve()`
+    None there) this REFUSES instead, before any spawn: running the shim pops
+    Apple's install dialog on every call and its stderr ("No developer tools
+    were found…") was the refusal the page showed. The refusal names its fix,
+    the "Install git" button. Not cached, so a git installed meanwhile is
+    found by the next call."""
     global _GIT_BIN
     if _GIT_BIN is None:
-        import shutil
-        _GIT_BIN = shutil.which("git") or "git"
+        found = real_git.resolve()
+        if found is None and sys.platform == "darwin":
+            raise _Refused("no-git", real_git.MISSING_MESSAGE, fix=real_git.FIX)
+        _GIT_BIN = found or "git"
     return _GIT_BIN
 
 

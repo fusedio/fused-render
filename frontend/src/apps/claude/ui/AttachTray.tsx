@@ -15,6 +15,7 @@
 // this message is about to carry and both come off with the same ✕ — one row
 // reading "what is attached" rather than two features that happen to be
 // neighbours (T:927-932). `shotchip` is only the entrance-animation hook.
+import { FixButton } from "@platform/ui/FixButton";
 import "../styles/composer.css";
 
 import type { Attachment } from "../shots/types";
@@ -161,6 +162,8 @@ function Chip({
           {words}
         </span>
       )}
+      {/* A refusal whose cause has a screen (Screen Recording): its button. */}
+      {!att.pending && !shot.view && att.fix ? <FixButton fix={att.fix} variant="ghost" /> : null}
       <button
         type="button"
         className="c-chip-x"

@@ -10,6 +10,9 @@
 // Google's: the REPEAT choices are derived from the picked date-time ("Weekly
 // on Monday" because the date IS a Monday), so recurrence needs no fields of
 // its own — only "Custom (cron)…" reveals one extra input.
+import { FixButton } from "@platform/ui/FixButton";
+import { fixOf } from "@platform/lib/fixes";
+import { troubleFix } from "@platform/lib/trouble";
 import { canonFsPath } from "@platform/lib/path-url";
 import {
   Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
@@ -2982,6 +2985,10 @@ export default function NewJobModal({
   }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The fix the save's refusal named (platform/lib/fixes) — `git` when the
+  // worktree could not be made for want of a real git. Shown only while
+  // `error` is the sentence it came with.
+  const [errorFix, setErrorFix] = useState<{ text: string; fix: string | null } | null>(null);
   const [picking, setPicking] = useState(false);
   // Leaving states: the panel stays mounted for its 180ms exit animation —
   // popping off while the card glided back read as a glitch (Akshil,
@@ -4315,7 +4322,8 @@ export default function NewJobModal({
           throw new Error("A worktree name is 1-64 letters, digits, dots, dashes or underscores");
         }
         const made = await resolveWorktree(wtBase, name);
-        if (isWorktreeError(made)) throw new Error(made.error);
+        // The refusal's `fix` rides the thrown error to the banner.
+        if (isWorktreeError(made)) throw Object.assign(new Error(made.error), { fix: (made as { fix?: unknown }).fix });
         runTarget = made.path;
       }
       // A drop the instant before Save must still make the task: wait out the
@@ -4444,6 +4452,7 @@ export default function NewJobModal({
       // The server's 400s are written for a human (bad path, bad cron, past
       // due time) — show them verbatim rather than translating.
       setError((e as Error).message);
+      setErrorFix({ text: (e as Error).message, fix: fixOf(e) });
       setBusy(false);
     }
   };
@@ -4722,6 +4731,10 @@ export default function NewJobModal({
   const [pendingSession, setPendingSession] = useState("");
   const [pendingDue, setPendingDue] = useState("");
   const [pendingError, setPendingError] = useState("");
+  // The fix the failed start named: the entry's own `fix` (schedule.py
+  // `_fail`, from the spawn — an agent CLI not installed), else the agent
+  // CLI's words read by the one sanctioned reader (trouble.ts troubleFix).
+  const [pendingFix, setPendingFix] = useState<string | null>(null);
   // Bumped by a Force start press: the poll below starts over at its quick pace.
   const [pendingKick, setPendingKick] = useState(0);
   useEffect(() => {
@@ -4746,6 +4759,7 @@ export default function NewJobModal({
         // for ever. Back is the way out.
         if (e && (e.state === "error" || e.state === "cancelled" || e.state === "missed")) {
           setPendingError(e.error || (e.state === "cancelled" ? "The task was cancelled before it started." : "The task didn't start."));
+          setPendingFix(fixOf(e) ?? (e.error ? troubleFix(e.error, e.backend) : null));
           return;
         }
         if (e?.due) setPendingDue(e.due);
@@ -5538,6 +5552,7 @@ export default function NewJobModal({
                 // it is the way to stop waiting.
                 : queuedLine(waitFacts) || "Starting the task…"}
           </p>
+          {pendingError && <FixButton fix={pendingFix} size="sm" />}
           {!pendingError && waitFacts && (pendingEntry || liveChat) ? (
             <ForceStartButton
               facts={waitFacts}
@@ -6146,7 +6161,7 @@ export default function NewJobModal({
                   : "Every run adds to the same chat."}
             </span>
           )}
-          {error && <ErrorBanner>{error}</ErrorBanner>}
+          {error && <ErrorBanner fix={errorFix?.text === error ? errorFix.fix : null}>{error}</ErrorBanner>}
         </div>
         {picking && (
           // Slides in BESIDE the card (position:fixed; the card shifts left

@@ -36,6 +36,8 @@ import {
   type HfAuth,
 } from "@platform/lib/api";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
+import { GitHubSignIn } from "@platform/ui/GitHubSignIn";
+import { getGithubStatus, type GithubStatus } from "@platform/lib/github-setup";
 import { Button } from "@platform/shadcn/ui/button";
 import { RowSwitch, SettingRow, SettingSelect, usePrefWrite, type PrefControlProps } from "./SettingRow";
 
@@ -537,6 +539,54 @@ export function WorkbenchDefaultControl({ prefs, onChange }: PrefControlProps) {
       }
     >
       {error && <ErrorBanner>{error}</ErrorBanner>}
+    </SettingRow>
+  );
+}
+
+// GitHub (server/routers/github.py): where the `github` fix lands
+// (platform/lib/fixes). Signed in → the account; otherwise the Community
+// dialogs' own GitHubSignIn step — install gh, then the device-code sign-in —
+// so this row adds no second implementation of either. Signing OUT is gh's
+// (`gh auth logout`); nothing in the app signs out of GitHub.
+export function GitHubControl() {
+  const [status, setStatus] = useState<GithubStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const read = useCallback(() => {
+    getGithubStatus()
+      .then((s) => {
+        setStatus(s);
+        setError(null);
+      })
+      .catch((e) => setError((e as Error).message));
+  }, []);
+  useEffect(read, [read]);
+
+  const signedIn = status?.found && status.signed_in;
+  return (
+    <SettingRow
+      id="github"
+      status={
+        !status ? (
+          error ? undefined : "Checking…"
+        ) : signedIn ? (
+          <span className="settings-dot settings-dot-ok">
+            Signed in{status.account ? <> as <b>{status.account}</b></> : null}
+          </span>
+        ) : status.found ? (
+          "The GitHub CLI is installed but not signed in."
+        ) : (
+          "The GitHub CLI isn't installed."
+        )
+      }
+    >
+      {error && <ErrorBanner>{error}</ErrorBanner>}
+      {status && !signedIn && (
+        <GitHubSignIn
+          recheck
+          prompt="Sign in to GitHub so installs of private apps, publishing and pushes can reach it."
+          onSignedIn={() => read()}
+        />
+      )}
     </SettingRow>
   );
 }

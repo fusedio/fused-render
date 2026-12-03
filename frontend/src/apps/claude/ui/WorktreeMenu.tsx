@@ -11,6 +11,8 @@
 // The popover is the pills' own (`PillSelect`: shadcn's Popover over Base UI)
 // rather than the ⋮'s dropdown, because one of its states is a text field and a
 // menu's typeahead would eat the keystrokes.
+import { FixButton } from "@platform/ui/FixButton";
+import { fixOf } from "@platform/lib/fixes";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GitBranch } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@platform/shadcn/ui/popover";
@@ -58,6 +60,9 @@ export interface WorktreeMenuBodyProps {
   running?: boolean;
   busy?: boolean;
   error?: string;
+  /** The fix `error` names (platform/lib/fixes) — `git` when there is no
+   *  real git — drawn as a button under it. */
+  errorFix?: string | null;
 }
 
 /**
@@ -76,6 +81,7 @@ export function WorktreeMenuBody({
   running,
   busy,
   error,
+  errorFix,
 }: WorktreeMenuBodyProps) {
   const current = rows.find((r) => r.current) ?? null;
   const fieldOk = creating !== null && validWorktreeName(creating.trim());
@@ -156,7 +162,12 @@ export function WorktreeMenuBody({
       {removable && running ? (
         <div className="chat-worktree-note">Stop the run before removing this worktree.</div>
       ) : null}
-      {error ? <div className="chat-worktree-note is-error">{error}</div> : null}
+      {error ? (
+        <div className="chat-worktree-note is-error">
+          {error}
+          <FixButton fix={errorFix} className="mt-1" />
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -173,10 +184,13 @@ export async function removeFlow(
     leave(): Promise<boolean>;
     remove(force: boolean): Promise<{ removed: string } | { error: string }>;
   },
-): Promise<{ stayed: true } | { removed: string } | { error: string; dirty: boolean }> {
+): Promise<{ stayed: true } | { removed: string } | { error: string; dirty: boolean; fix?: string }> {
   if (!(await deps.leave())) return { stayed: true };
   const out = await deps.remove(dirt !== "clean");
-  if (isWorktreeError(out)) return { error: out.error, dirty: isDirtyRefusal(out.error) };
+  if (isWorktreeError(out)) {
+    const fix = (out as { fix?: unknown }).fix;
+    return { error: out.error, dirty: isDirtyRefusal(out.error), ...(typeof fix === "string" ? { fix } : {}) };
+  }
   return out;
 }
 
@@ -270,7 +284,11 @@ export function useWorktreeMenu(
   /** A server refusal said "dirty": the next press forces. */
   const [refusedDirty, setRefusedDirty] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  // The error and the fix its refusal named, together: a later message can
+  // never inherit an earlier one's button.
+  const [errorState, setErrorState] = useState<{ text: string; fix: string | null }>({ text: "", fix: null });
+  const error = errorState.text;
+  const setError = useCallback((text: string, cause?: unknown) => setErrorState({ text, fix: fixOf(cause) }), []);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -316,7 +334,7 @@ export function useWorktreeMenu(
       try {
         const out = await createAndTarget(at, name);
         if (stale(at)) return;
-        if (isWorktreeError(out)) setError(out.error);
+        if (isWorktreeError(out)) setError(out.error, out);
         else go(out.path);
       } catch (err) {
         if (!stale(at)) setError(err instanceof Error ? err.message : String(err));
@@ -351,7 +369,7 @@ export function useWorktreeMenu(
       if (stale(at)) return;
       if ("stayed" in out) return;
       if ("error" in out) {
-        setError(out.error);
+        setError(out.error, out);
         // A dirty refusal keeps the confirm up, and the next press forces.
         if (out.dirty) setRefusedDirty(true);
         else setConfirming(false);
@@ -392,7 +410,7 @@ export function useWorktreeMenu(
       .then((out) => {
         if (stale(at)) return;
         if (isWorktreeError(out)) {
-          setError(out.error);
+          setError(out.error, out);
           setOpen(true);
         } else if (out.current) onOpenChange(true);
         else go(out.path);
@@ -426,6 +444,7 @@ export function useWorktreeMenu(
       running: !!running,
       busy,
       error,
+      errorFix: errorState.fix,
     } satisfies WorktreeMenuBodyProps,
   };
 }

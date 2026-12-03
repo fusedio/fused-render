@@ -5,6 +5,7 @@
 // browser for the copies themselves; they are for Claude to search.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronRight, CircleAlert, Loader2, TriangleAlert } from "lucide-react";
+import { FixButton } from "@platform/ui/FixButton";
 import {
   getMirrorStatus,
   runMirror,
@@ -40,7 +41,10 @@ interface Live {
 export function useReferenceMirror(
   env: WorkbenchEnv | null,
   status: CanvasesStatus | null,
-  onError: (message: string) => void,
+  /** `cause` is what the refusal came from (the run answer, the thrown
+   *  error), for the banner's fix button — a `signed_out` refusal names the
+   *  sign-in screen. */
+  onError: (message: string, cause?: unknown) => void,
 ) {
   const seed = (env && status?.envs?.[env]) || null;
   const [live, setLive] = useState<Live | null>(null);
@@ -104,10 +108,10 @@ export function useReferenceMirror(
       genRef.current += 1;
       setLive({ seed: sentSeed, mirror: answer.status, layout: answer.status.layout });
       const refusal = answer.started ? null : mirrorRunRefusal(answer.reason);
-      if (refusal) onError(refusal);
+      if (refusal) onError(refusal, answer);
     } catch (e) {
       if (envRef.current !== env) return;
-      onError(`Reference canvases could not be updated: ${(e as Error).message}`);
+      onError(`Reference canvases could not be updated: ${(e as Error).message}`, e);
     } finally {
       setStarting(false);
     }
@@ -153,17 +157,22 @@ export function MirrorChip({
       </span>
     );
   }
+  // The chip's press only retries; a lapsed sign-in (`auth`, whose status
+  // carries `fix`) would refuse again, so the sign-in screen sits beside it.
   return (
-    <button
-      type="button"
-      className={className}
-      title={chip.title}
-      aria-label={`${chip.text}. ${chip.title}`}
-      disabled={starting}
-      onClick={onRun}
-    >
-      {body}
-    </button>
+    <>
+      <button
+        type="button"
+        className={className}
+        title={chip.title}
+        aria-label={`${chip.text}. ${chip.title}`}
+        disabled={starting}
+        onClick={onRun}
+      >
+        {body}
+      </button>
+      {mirror?.state === "auth" && <FixButton fix={mirror.fix} />}
+    </>
   );
 }
 

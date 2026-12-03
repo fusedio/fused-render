@@ -3631,6 +3631,9 @@
         const err = new Error(data.error && data.error.message);
         err.type = data.error && data.error.type;
         err.traceback = data.error && data.error.traceback;
+        // The fix this error names (fused_render/fixes.py), for the overlay's
+        // button. Absent on almost every error — a page's own bug has none.
+        if (data.error && data.error.fix) err.fix = data.error.fix;
         err.stdout = data.stdout;
         throw err;
       }
@@ -4025,6 +4028,9 @@
         const err = new Error(data.error && data.error.message);
         err.type = data.error && data.error.type;
         err.traceback = data.error && data.error.traceback;
+        // The fix this error names (fused_render/fixes.py), for the overlay's
+        // button. Absent on almost every error — a page's own bug has none.
+        if (data.error && data.error.fix) err.fix = data.error.fix;
         err.stdout = data.stdout;
         throw err;
       }
@@ -4484,6 +4490,9 @@
       // load this call just started (SPEC AI-5). Carrying it through is what
       // lets a caller show that download rather than just reporting a failure.
       if (error && error.jobId) err.jobId = error.jobId;
+      // The screen that fixes the cause (fixes.py: an agent CLI missing or
+      // signed out) — the overlay's button, and a caller's own if it wants.
+      if (error && error.fix) err.fix = error.fix;
       // UNLIKE "model_loading", a "model_slot_conflict" is terminal — it is
       // never followed by a load that will eventually finish, so a caller
       // must not retry it the way it retries "model_loading".
@@ -7706,6 +7715,10 @@
   function udfError(code, message, extra) {
     const err = new Error(message || code);
     err.code = code;
+    // A run refused for a signed-out Fused account names its fix
+    // (fused_render/fixes.py), so an uncaught one gets the overlay's
+    // "Sign in to Fused" button rather than vanishing into the console.
+    if (code === "signed_out") err.fix = "fused-login";
     if (extra) {
       for (const k of Object.keys(extra)) {
         if (!(k in err) && k !== "type" && k !== "id") err[k] = extra[k];
@@ -8768,8 +8781,109 @@
     pre.style.cssText = "margin:0;white-space:pre-wrap;word-break:break-word;";
     pre.textContent = err.traceback || "";
     overlay.appendChild(title);
+    const action = overlayAction(err);
+    if (action) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = action.label;
+      btn.title = action.title;
+      btn.style.cssText = [
+        "font:600 13px system-ui,-apple-system,sans-serif", "color:#1a0000",
+        "background:#ffdede", "border:0", "border-radius:6px",
+        "padding:6px 12px", "margin:0 0 14px", "cursor:pointer",
+      ].join(";");
+      btn.addEventListener("click", action.run);
+      overlay.appendChild(btn);
+    }
     overlay.appendChild(pre);
     document.body.appendChild(overlay);
+  }
+
+  // The overlay's one button, for an error whose cause the app can fix
+  // (fused_render/fixes.py names it as `fix`; the shell's
+  // frontend/src/platform/lib/fixes.ts is the full map — KEEP IN SYNC BY HAND).
+  // It opens the SHELL screen that fixes it through the nearest ancestor's
+  // `_fusedOpenShell` hook (main.tsx; same climb as noteAskClaude), so a page
+  // with no shell around it (standalone /render, the hosted stub) shows no
+  // button rather than one that does nothing. Two fixes need no shell: Full
+  // Disk Access opens System Settings, and an environment install that failed
+  // or was cancelled is retried by reloading the page (the install starts
+  // again on the next runPython).
+  const FIX_LINKS = {
+    "git": ["Install git", "/onboarding?step=git"],
+    "github": ["Sign in to GitHub", "/preferences?s=github"],
+    "fused-login": ["Sign in to Fused", "/preferences?tab=integrations"],
+    "hf-login": ["Sign in to Hugging Face", "/preferences?s=huggingface"],
+    "registry": ["Repair template registry", "/templates"],
+    "screen-recording": ["Screen Recording settings", "/preferences?s=canvas-screenshots"],
+    "engine": ["Choose engine", "/ai-models/engines"],
+    "connect": ["Reconnect", "/preferences?s=connections"],
+    "agent-install": ["Install the agent", "/preferences?tab=ai"],
+    "agent-login": ["Sign in to the agent", "/preferences?tab=ai"],
+  };
+
+  function noteOpenShell(url) {
+    let t = window;
+    try {
+      for (;;) {
+        if (typeof t._fusedOpenShell === "function") { return !!t._fusedOpenShell(url); }
+        if (!t.parent || t.parent === t) break;
+        void t.parent.location.href; // throws when cross-origin — chain ends
+        t = t.parent;
+      }
+    } catch (e) {
+      /* hit a cross-origin ancestor; the same-origin chain is done */
+    }
+    return false;
+  }
+
+  function hasShell() {
+    let t = window;
+    try {
+      for (;;) {
+        if (typeof t._fusedOpenShell === "function") return true;
+        if (!t.parent || t.parent === t) return false;
+        void t.parent.location.href;
+        t = t.parent;
+      }
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // The same button for a built-in template that draws its own refusal (the
+  // git template's "git is not available"): `_fusedFixAction("git")` answers
+  // `{label, title, run}` or null — null when there is no fix or no shell to
+  // open it in. Internal plumbing, not on `fused` (see `_fusedAskClaude`).
+  window._fusedFixAction = (fix) => (typeof fix === "string" && fix ? overlayAction({ fix: fix }) : null);
+
+  function overlayAction(err) {
+    if ((err.type === "EnvInstallError" && !err.platformIncompatible) || err.type === "EnvInstallCancelled") {
+      return {
+        label: "Try again",
+        title: "Reloads the page; the environment install starts again.",
+        run: () => window.location.reload(),
+      };
+    }
+    const fix = typeof err.fix === "string" ? err.fix : "";
+    if (!fix) return null;
+    if (fix === "fda") {
+      return {
+        label: "Open Full Disk Access",
+        title: "Opens System Settings → Privacy & Security → Full Disk Access. Turn Fused Render on there, then reload.",
+        run: () => {
+          fetch("/api/fda/settings", { method: "POST", headers: { "X-Fused": "1", "Content-Type": "application/json" }, body: "{}" })
+            .catch(() => {});
+        },
+      };
+    }
+    const kind = fix.split(":")[0];
+    const arg = fix.slice(kind.length + 1);
+    const link = FIX_LINKS[kind];
+    if (!link || !hasShell()) return null;
+    let url = link[1];
+    if ((kind === "agent-install" || kind === "agent-login") && arg) url = "/preferences?s=agent-" + encodeURIComponent(arg);
+    return { label: link[0], title: "Opens the screen in Fused Render that fixes this.", run: () => noteOpenShell(url) };
   }
 
   // ---- page-error records (docs/CALL_LOG_DESIGN.md §9.2a) -------------------
@@ -8830,7 +8944,11 @@
       event.preventDefault();
       return;
     }
-    if (err && err.traceback) {
+    // A rejection that names its fix (a signed-out UDF run, …) is one the
+    // user can act on, so it gets the overlay too — with its button — even
+    // without a traceback; any other non-runPython rejection stays a console
+    // line plus a page-error record, as before.
+    if (err && (err.traceback || (typeof err.fix === "string" && overlayAction(err)))) {
       showOverlay(err);
       // A runPython failure the page didn't catch: the server already recorded
       // it against the /api/run call (with the real traceback), so recording it

@@ -23,6 +23,7 @@ import {
   type ReactNode,
 } from "react";
 import { notify } from "@platform/lib/notifications";
+import { fixOf, fixTarget } from "@platform/lib/fixes";
 import { Skeleton } from "@platform/shadcn/ui/skeleton";
 import { Modal } from "@platform/ui/modal/Modal";
 import ContextMenu, { type MenuEntry } from "@platform/ui/ContextMenu";
@@ -82,8 +83,15 @@ export function toastOk(msg: string): void {
   notify({ title: msg, tone: "info" });
 }
 
-export function toastErr(msg: string): void {
-  notify({ title: msg, tone: "error" });
+export function toastErr(msg: string, cause?: unknown): void {
+  // The failure's fix (platform/lib/fixes — the claude CLI not installed):
+  // the toast's own button opens the screen that fixes it.
+  const target = cause === undefined ? null : fixTarget(fixOf(cause));
+  notify({
+    title: msg,
+    tone: "error",
+    ...(target ? { action: { label: target.label, title: target.title, onClick: target.open } } : {}),
+  });
 }
 
 // Await a module call, reporting a transport failure as a toast and resolving
@@ -93,7 +101,7 @@ export async function guard<T>(p: Promise<T>): Promise<T | null> {
   try {
     return await p;
   } catch (e) {
-    toastErr((e as Error).message);
+    toastErr((e as Error).message, e);
     return null;
   }
 }

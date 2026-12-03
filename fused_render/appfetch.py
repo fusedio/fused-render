@@ -56,7 +56,15 @@ _USER_AGENT = f"fused-render/{__version__}"
 
 
 class FetchError(Exception):
-    """User-correctable failure; the message goes verbatim into the 400 body."""
+    """User-correctable failure; the message goes verbatim into the 400 body.
+    `fix` (fused_render/fixes.py): the screen that fixes its cause, carried
+    from the clone (no real git, gh signed out) into that body."""
+
+    fix: str | None = None
+
+    def __init__(self, message: str = "", *, fix: str | None = None):
+        super().__init__(message)
+        self.fix = fix
 
 
 class _SchemeGuard(urllib.request.HTTPRedirectHandler):
@@ -215,7 +223,7 @@ def download_github_app(url: str) -> str:
     try:
         clone_dir, commit, committed_at = appfile_git.clone(canonical, repo)
     except appfile_git.GitInstallError as exc:
-        raise FetchError(str(exc))
+        raise FetchError(str(exc), fix=exc.fix)
     try:
         entry = app_listing.app_entry(clone_dir)
     except OSError:

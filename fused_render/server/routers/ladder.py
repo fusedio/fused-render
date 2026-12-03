@@ -53,9 +53,12 @@ def api_contrib_ladder(dir: str = "", path: str = "",  # noqa: A002 — the cont
         return _refuse("failed", _GENERIC)
 
 
-def _conflict(message: str, reason: str | None) -> JSONResponse:
+def _conflict(message: str, reason: str | None, fix: str | None = None) -> JSONResponse:
+    # `fix` (fused_render/fixes.py): the Share sheet's button beside the
+    # sentence — no git, no gh, gh signed out.
     return JSONResponse({"ok": False, "error": message, "message": message,
-                         "reason": reason or "refused"}, status_code=409)
+                         "reason": reason or "refused", **({"fix": fix} if fix else {})},
+                        status_code=409)
 
 
 @router.post("/api/contrib/publish-github")
@@ -76,7 +79,7 @@ def api_contrib_publish_github(body: dict = Body(...),
     try:
         record = _ladder().publish_github(app_dir, name, visibility)
     except PlainError as e:
-        return _conflict(e.message, e.reason)
+        return _conflict(e.message, e.reason, getattr(e, "fix", None))
     except Exception:  # noqa: BLE001
         logger.exception("publish-github failed for %s", app_dir)
         return _conflict(_GENERIC, "failed")

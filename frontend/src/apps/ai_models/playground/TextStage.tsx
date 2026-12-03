@@ -22,6 +22,8 @@
 // no webcam here — a screenshot or a saved photo is the ordinary "what is
 // this" ask, and the picker alone covers it without a second capture UI to
 // keep in step with the image stage's own.
+import { FixButton } from "@platform/ui/FixButton";
+import { fixOf } from "@platform/lib/fixes";
 import { useEffect, useRef, useState } from "react";
 import { pickFile, rawUrl, type AiCatalogModel } from "@platform/lib/api";
 import {
@@ -187,6 +189,9 @@ export function TextStage({
   const [reply, setReply] = useState<Reply | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The fix the failure named (platform/lib/fixes), keyed to its message so a
+  // later error never inherits it.
+  const [errorFix, setErrorFix] = useState<{ text: string; fix: string | null } | null>(null);
   const [streaming, setStreaming] = useState(false);
   const { open: configOpen, toggle: toggleConfig, touched: configTouched } = useConfigOpen();
 
@@ -373,7 +378,10 @@ export function TextStage({
         seconds: result.providerMetadata?.local?.seconds ?? null,
       } : r));
     } catch (e) {
-      if ((e as Error).name !== "AbortError") setError((e as Error).message);
+      if ((e as Error).name !== "AbortError") {
+        setError((e as Error).message);
+        setErrorFix({ text: (e as Error).message, fix: fixOf(e) });
+      }
       // Keep what streamed before the stop — those tokens were real.
       setReply((r) => (r && (r.text || r.thinking) ? { ...r, pending: false } : null));
     } finally {
@@ -647,6 +655,7 @@ export function TextStage({
 
       {status && <p className="pg-status">{status}</p>}
       {error && <p className="pg-error">{error}</p>}
+      {error && errorFix?.text === error && <FixButton fix={errorFix.fix} />}
 
       {!(reply && shown) ? (
         <ResultSlot
