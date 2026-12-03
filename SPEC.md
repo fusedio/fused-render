@@ -13653,7 +13653,7 @@ nothing here exists and nothing changes.
   scans the templates) — and stays in the tab's URL while the mode is one of
   them; it leaves on a switch to a mode outside them and, once settled,
   whenever the mode shown is outside them (a pasted link). On an app's page
-  (one that offers `_render`, the file rendering itself) `view` is also the
+  (an `.html`/`.htm` file, which renders itself, `_render`) `view` is also the
   app's own `fused.params` state: it is never dropped once settled, stays
   across app ⇄ Code ⇄ Git, and goes only on a switch that crosses into or
   out of a mode that reads one (D1574). A `_mode` whose

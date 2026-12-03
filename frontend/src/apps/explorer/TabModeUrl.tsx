@@ -23,7 +23,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { replaceSearch } from "@platform/lib/router";
 import { useUrlVersion } from "@platform/lib/hooks";
 import { takeWorkspaceModeSwitch, WS_SWITCH_MODE_EVENT } from "@platform/lib/workspace-bridge";
-import { settledModeQuery } from "@apps/explorer/lib/frame-mode-url";
+import { isAppPath, settledModeQuery } from "@apps/explorer/lib/frame-mode-url";
 
 /** What the page did with an asked mode: switched (its flush may still
  *  refuse), will once its switch in flight or the mode's gate is done, or
@@ -75,7 +75,7 @@ export function TabModeUrl({ settled, known, active, defaultMode, onSwitch, ask 
   useEffect(() => runQueued(queued, switchRef));
   useLayoutEffect(() => {
     const modes = known.split(",");
-    const search = settledModeQuery(location.search, { inTab: true, settled, known: modes, active, defaultMode });
+    const search = settledModeQuery(location.search, { inTab: true, settled, known: modes, active, appPage: isAppPath(location.pathname) });
     if (search === null) return;
     const requested = new URLSearchParams(location.search).get("_mode");
     const next = location.pathname + (search ? "?" + search : "");

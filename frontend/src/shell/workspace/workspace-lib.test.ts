@@ -347,6 +347,13 @@ describe("a tab moving by itself (WS-46)", () => {
       });
     });
     test("an app's page: its own `view` stays across app ⇄ Code ⇄ Git, never into Reader (D1574)", () => {
+      // A canvas widget node (default `canvas_widget`) is an app's page too.
+      const W = "/explorer/view/Users/me/canvas/widget.html";
+      expect(planModeSwitch(["/home", W + "?view=x", W + "?_mode=git"], 2, W + "?_mode=code", "canvas_widget")).toEqual({
+        index: 1,
+        mode: "code",
+        navigate: W + "?view=x&_mode=code",
+      });
       const A = "/explorer/view/Users/me/app/index.html";
       expect(planModeSwitch(["/home", A + "?view=calendar", A + "?_mode=git"], 2, A + "?_mode=code", "_render")).toEqual({
         index: 1,
@@ -389,6 +396,8 @@ describe("a tab moving by itself (WS-46)", () => {
       const A = "/explorer/view/Users/me/app/index.html";
       expect(modeOnlyHop(A + "?_mode=code&view=calendar", A + "?view=open")).toBeNull();
       expect(modeOnlyHop(A + "?_mode=code&view=open", A + "?view=open")).toBe("");
+      // A built-in template's page keeps the in-place switch (D1551): `view` follows the mode.
+      expect(modeOnlyHop(F + "?_mode=reader&view=markdown", F + "?_mode=code&view=foo")).toBe("code");
     });
   });
   test("Git: a landing goes back to the listing it left beside a Git tab", () => {

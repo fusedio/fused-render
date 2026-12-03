@@ -21,41 +21,51 @@ export const VIEW_PARAM_MODES: readonly string[] = ["reader", "annotate", "struc
 /** The mode that renders the file ITSELF (PT-12): an app's own page. */
 export const RENDER_MODE = "_render";
 
+/** IS `path` AN APP'S PAGE — a file that renders itself (`_render`)? Every
+ *  `.html` / `.htm` file, the extensions the template registry offers
+ *  `_render` for (registry.json). Read off the path so the tab's page and the
+ *  host, which knows only its tabs' urls, agree on every page whatever mode
+ *  it is on or defaults to (a canvas widget node defaults to
+ *  `canvas_widget`). A query or hash on `path` is ignored. */
+export function isAppPath(path: string): boolean {
+  const cut = path.search(/[?#]/);
+  return /\.html?$/i.test(cut === -1 ? path : path.slice(0, cut));
+}
+
 const readsView = (mode: string) => VIEW_PARAM_MODES.includes(mode);
 
 /** Does a `view` stay in a SETTLED tab's URL with `mode` shown? Under a mode
- *  that reads one, yes. On an app's page (`appPage`: it renders itself,
- *  `_render`) always, whatever mode is shown: its query is the app's own
- *  `fused.params` state, and an app's `view=calendar` is no template's to
- *  drop — the app would snap back to its default view on every click
- *  (D1574). */
+ *  that reads one, yes. On an app's page (`isAppPath`) always, whatever mode
+ *  is shown: its query is the app's own `fused.params` state, and an app's
+ *  `view=calendar` is no template's to drop — the app would snap back to its
+ *  default view on every click (D1574). */
 export function keepsView(mode: string, appPage: boolean): boolean {
   return appPage || readsView(mode);
 }
 
-/** Does a mode switch from `left` to `next`, on a page whose default mode is
- *  `defaultMode`, keep the `view`? Off an app's page: only into a mode that
- *  reads one — it was the mode left's state (D1551). On an app's page `view`
- *  has two owners, the app's own `fused.params` and the templates that read
- *  one (Reader, Annotate are offered on every `.html`), so it stays while the
- *  switch stays on one side (app ⇄ Code ⇄ Git keep the app's view) and goes
- *  when it crosses: the app's `view=calendar` is no Reader view, and Reader's
- *  `view=_render` is no app's (D1574). */
-export function viewSurvivesSwitch(left: string, next: string, defaultMode: string): boolean {
-  const appPage = defaultMode === RENDER_MODE || left === RENDER_MODE || next === RENDER_MODE;
+/** Does a mode switch from `left` to `next` keep the `view`? Off an app's
+ *  page: only into a mode that reads one — it was the mode left's state
+ *  (D1551). On an app's page `view` has two owners, the app's own
+ *  `fused.params` and the templates that read one (Reader and Annotate are
+ *  offered on every `.html`), so it stays while the switch stays on one side
+ *  (app ⇄ Code ⇄ Git keep the app's view) and goes when it crosses: the app's
+ *  `view=calendar` is no Reader view, and Reader's `view=_render` is no
+ *  app's (D1574). */
+export function viewSurvivesSwitch(left: string, next: string, appPage: boolean): boolean {
   if (!appPage) return readsView(next);
   return readsView(left) === readsView(next);
 }
 
 /** The query (no leading `?`) a mode switch to `next` writes — `_mode` set,
  *  or deleted for the default (clean URLs). In a tab frame a `view` goes too
- *  when it was the mode left's state (`viewSurvivesSwitch`). */
-export function modeSwitchQuery(search: string, next: string, defaultMode: string, inFrame: boolean): string {
+ *  when it was the mode left's state (`viewSurvivesSwitch`; `appPage`:
+ *  `isAppPath` of the page). */
+export function modeSwitchQuery(search: string, next: string, defaultMode: string, inFrame: boolean, appPage: boolean): string {
   const params = new URLSearchParams(search);
   const left = params.get("_mode") || defaultMode;
   if (next === defaultMode) params.delete("_mode");
   else params.set("_mode", next);
-  if (inFrame && !viewSurvivesSwitch(left, next, defaultMode)) params.delete(VIEW_PARAM);
+  if (inFrame && !viewSurvivesSwitch(left, next, appPage)) params.delete(VIEW_PARAM);
   return params.toString();
 }
 
@@ -85,8 +95,7 @@ function segValue(seg: string): string {
  * the page does not offer dropped (an unknown mode, or Git once its gate said
  * no — `known` is every mode the page offers, `active` the one it shows) and
  * a `view` dropped when the mode shown reads none (a pasted link, a mode
- * switched some other way; never on an app's page — one that offers `_render`,
- * `keepsView`). Null when it already agrees — always outside a
+ * switched some other way; never on an app's page, `keepsView`). Null when it already agrees — always outside a
  * tab frame (`inTab` false: main keeps an unknown `_mode`), and always while
  * a gate is still being asked (`settled` false): a pending verdict may yet
  * offer the mode. Edited segment by segment, so every other param is kept
@@ -94,14 +103,14 @@ function segValue(seg: string): string {
  */
 export function settledModeQuery(
   search: string,
-  o: { inTab: boolean; settled: boolean; known: readonly string[]; active: string; defaultMode: string },
+  o: { inTab: boolean; settled: boolean; known: readonly string[]; active: string; appPage: boolean },
 ): string | null {
   if (!o.inTab || !o.settled) return null;
   const segs = search.replace(/^\?/, "").split("&").filter((s) => s.length > 0);
   const keep = segs.filter((s) => {
     const name = segName(s);
     if (name === "_mode") return o.known.includes(segValue(s));
-    if (name === VIEW_PARAM) return keepsView(o.active, o.defaultMode === RENDER_MODE || o.known.includes(RENDER_MODE));
+    if (name === VIEW_PARAM) return keepsView(o.active, o.appPage);
     return true;
   });
   return keep.length === segs.length ? null : keep.join("&");
