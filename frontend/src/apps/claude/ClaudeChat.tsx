@@ -7089,12 +7089,13 @@ function ChatBody(props: ChatBodyProps) {
         part="place"
       />
     ) : undefined;
-  // THE GIT MENU (shell/TaskGitMenu; Akshil, 2026-12-02): ONE icon after the
-  // folder tag — after the where-tag when the head shows one — in place of
-  // the worktree tag, the worktree hint, the PR tag and the place's git door.
-  // Its rows: the hint (and a dot on the icon while it is live), the branch
-  // and the worktree switcher (Claude's worktrees only, §7), the task's PRs,
-  // Open Git. Keyed on the chat's folder, as the worktree menu was.
+  // THE GIT MENU (shell/TaskGitMenu; Akshil, 2026-12-02 / 12-03): ONE split
+  // button after the folder tag — after the where-tag when the head shows
+  // one — in place of the worktree tag, the worktree hint, the PR tag and the
+  // place's git door. The icon opens Git in a new tab (a dot on it while the
+  // hint is live); the chevron's menu: the branch / worktree row (its
+  // switcher for Claude's worktrees only, §7), then the task's PRs. Keyed on
+  // the chat's folder, as the worktree menu was.
   const gitTask = showHead ? head.task : hostHead.task;
   const gitMenu = inChat ? (
     <TaskGitMenu
