@@ -23,13 +23,20 @@
 // Precedence: the pin, then `?env=`, then the remembered pick, then the
 // default. FUSED_RENDER_WORKBENCH_ENV pins it (`status.locked`): the dropdown
 // is disabled and the query ignored, since the server 423s any other env.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type DragEvent as ReactDragEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { keepQueryEmbed, navigateUrl, replaceSearch } from "@platform/lib/router";
 import { getViewState, setViewState } from "@platform/lib/viewstate";
 import { openInNewTab, workspaceHost } from "@platform/lib/workspace-bridge";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { Modal } from "@platform/ui/modal/Modal";
-import { Check, ChevronDown, Loader2, Plus, RefreshCw, Search, Workflow } from "lucide-react";
+import { Check, ChevronDown, Loader2, Plus, RefreshCw, Search, Upload, Workflow } from "lucide-react";
 import { timeAgo } from "@platform/lib/format";
 import { useRefreshOnPageReturn } from "@platform/lib/hooks";
 import { contractHome, useHome } from "@platform/lib/home-path";
@@ -44,6 +51,7 @@ import {
   cloneCanvas,
   createCanvas,
   deleteCanvas,
+  importCanvas,
   deleteFusedSettings,
   getCanvasesStatus,
   getCanvasFavourites,
@@ -186,6 +194,15 @@ export default function Canvases() {
   const searchRef = useRef<HTMLInputElement>(null);
   // The New canvas dialog is open (NewCanvasDialog owns its draft and errors).
   const [creating, setCreating] = useState(false);
+  // The canvas zip "Upload zip" picked: the same dialog, in upload mode.
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const uploadInputRef = useRef<HTMLInputElement>(null);
+  // A file dragged over the page: the page's on-screen box, which the drop
+  // overlay covers (fixed, so it stays put while the list scrolls). Null
+  // when nothing is being dragged. The counter rides out the enter/leave
+  // pairs every child fires.
+  const [dropRect, setDropRect] = useState<DOMRect | null>(null);
+  const dragDepthRef = useRef(0);
   // The account's favourite collection ids (the hosted home's star, same
   // control-plane list). Null until read — or when the read failed — and the
   // cards hide their star rather than show every canvas as unstarred.
@@ -778,6 +795,28 @@ export default function Canvases() {
     navigateUrl(canvasWorkspacePath(env, name));
   };
 
+  // Upload mode's Create: the zip becomes canvas `name` on the server, then
+  // the same clone → sync → open as a new canvas.
+  const onImport = async (name: string) => {
+    if (!env) throw new Error("No environment selected");
+    if (!uploadFile) throw new Error("No zip selected");
+    setError(null);
+    await importCanvas(env, name, uploadFile);
+    // From here the canvas exists: a retry from the dialog would import it
+    // again and hit "already exists". A failed open closes the dialog and
+    // leaves the canvas on the page to open from its card.
+    try {
+      await cloneCanvas(env, name);
+      await startSyncForOpen(env, name);
+    } catch (e) {
+      setUploadFile(null);
+      setError(`Uploaded ${name}, but it could not be opened: ${(e as Error).message}`);
+      void refresh();
+      return;
+    }
+    navigateUrl(canvasWorkspacePath(env, name));
+  };
+
   // Where this env's clones land, as the dialog prints it (`~/…`).
   const home = useHome();
   const canvasesDir = env ? status?.envs?.[env]?.canvases_dir ?? null : null;
@@ -852,8 +891,79 @@ export default function Canvases() {
     : [];
   const updated = timeAgo(updatedAt);
 
+  // Drag and drop a canvas zip anywhere on the page: same dialog as the
+  // Upload zip button, and only when that button would be live.
+  const canDropZip =
+    listing && !!status?.cli_found && existingNames !== null && !creating && !uploadFile;
+  // A drag in flight when dropping turns off (the listing reloads, a dialog
+  // opens) never sees its leave: start the next one from zero.
+  useEffect(() => {
+    if (!canDropZip) {
+      dragDepthRef.current = 0;
+      setDropRect(null);
+    }
+  }, [canDropZip]);
+  const isFileDrag = (e: ReactDragEvent) => Array.from(e.dataTransfer.types).includes("Files");
+  const endDrag = () => {
+    dragDepthRef.current = 0;
+    setDropRect(null);
+  };
+  const dropHandlers = canDropZip
+    ? {
+        onDragEnter: (e: ReactDragEvent<HTMLDivElement>) => {
+          if (!isFileDrag(e)) return;
+          e.preventDefault();
+          dragDepthRef.current += 1;
+          if (dragDepthRef.current === 1) setDropRect(e.currentTarget.getBoundingClientRect());
+        },
+        onDragOver: (e: ReactDragEvent) => {
+          if (!isFileDrag(e)) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "copy";
+        },
+        onDragLeave: (e: ReactDragEvent) => {
+          if (!isFileDrag(e)) return;
+          dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+          if (dragDepthRef.current === 0) setDropRect(null);
+        },
+        onDrop: (e: ReactDragEvent) => {
+          if (!isFileDrag(e)) return;
+          e.preventDefault();
+          endDrag();
+          const file = e.dataTransfer.files[0];
+          if (!file) return;
+          if (!/\.zip$/i.test(file.name)) {
+            setError(`${file.name} is not a .zip — drop a canvas zip to upload it`);
+            return;
+          }
+          setError(null);
+          setUploadFile(file);
+        },
+      }
+    : {};
+
   return (
-    <div className="canvases-page">
+    <div className="canvases-page" {...dropHandlers}>
+      {dropRect && canDropZip && (
+        <div
+          className="canvases-drop"
+          style={{
+            top: dropRect.top,
+            left: dropRect.left,
+            width: dropRect.width,
+            height: dropRect.height,
+          }}
+          aria-hidden
+        >
+          <div className="canvases-drop-panel">
+            <span className="canvases-drop-icon">
+              <Upload />
+            </span>
+            <span className="canvases-drop-title">Drop to upload a canvas</span>
+            <span className="canvases-drop-hint">A .zip exported from Fused Workbench</span>
+          </div>
+        </div>
+      )}
       {/* Zero-height and sticky, so the bar rides the top edge of the scroller
           without moving the page. */}
       {barBusy && (
@@ -921,6 +1031,20 @@ export default function Canvases() {
                 />
                 <kbd aria-hidden>/</kbd>
               </label>
+              {/* A canvas zip (an export, or a zipped canvas folder) as a
+                  new canvas: pick the file, then name it in the dialog.
+                  Quiet beside New canvas; dropping a zip on the page does
+                  the same. */}
+              <button
+                type="button"
+                className="canvases-upload"
+                onClick={() => uploadInputRef.current?.click()}
+                disabled={existingNames === null}
+                aria-label="Upload canvas .zip"
+                title="Upload a canvas .zip (or drop one on the page)"
+              >
+                <Upload aria-hidden />
+              </button>
               {/* Disabled until the listing loads: the dialog's suggestion
                   and duplicate rule need the names. */}
               <button
@@ -931,6 +1055,18 @@ export default function Canvases() {
                 <Plus className="canvases-new-icon" aria-hidden />
                 New canvas
               </button>
+              <input
+                ref={uploadInputRef}
+                type="file"
+                accept=".zip,application/zip"
+                hidden
+                onChange={(e) => {
+                  const file = e.target.files?.[0] ?? null;
+                  // Cleared so picking the same file again still fires.
+                  e.target.value = "";
+                  if (file) setUploadFile(file);
+                }}
+              />
             </div>
           )}
         </div>
@@ -1203,6 +1339,16 @@ export default function Canvases() {
           existingNames={existingNames}
           onCreate={onCreate}
           onClose={() => setCreating(false)}
+        />
+      )}
+      {uploadFile && env && (
+        <NewCanvasDialog
+          envLabel={ENV_NAMES[env].tag}
+          canvasesDir={canvasesDir ? contractHome(canvasesDir, home) : null}
+          existingNames={existingNames}
+          upload={uploadFile}
+          onCreate={onImport}
+          onClose={() => setUploadFile(null)}
         />
       )}
       {settingsOpen && (

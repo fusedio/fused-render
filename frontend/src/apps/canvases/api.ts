@@ -12,7 +12,7 @@
 // unstable share one `fused login` store, but custom has its own `[auth]`
 // (its deployment's tenant), so a caller about one canvas names its env and
 // one that means "this machine's login" (Settings, Share, sidebar) omits it.
-import { getJson, postJson } from "@platform/lib/api";
+import { getJson, httpError, postJson } from "@platform/lib/api";
 import { ownerFromError, type SyncLogEvent, type SyncOwner, type SyncState } from "./sync-state";
 
 export type { SyncLeg, SyncLogEvent, SyncOwner, SyncState } from "./sync-state";
@@ -435,6 +435,25 @@ export const setCanvasFavourite = (env: WorkbenchEnv, id: string, on: boolean) =
 
 export const createCanvas = (env: WorkbenchEnv, name: string) =>
   postJson<{ ok: boolean; name: string }>("/api/canvases/create", { name, env });
+
+/** Create canvas `name` from a canvas zip (POST /api/canvases/import,
+ *  multipart): unpacked, renamed to `name` and pushed, which validates it.
+ *  409 when the name is taken. The caller clones and opens it, as after
+ *  createCanvas. */
+export async function importCanvas(env: WorkbenchEnv, name: string, file: File) {
+  const form = new FormData();
+  form.append("file", file, file.name || "canvas.zip");
+  form.append("name", name);
+  form.append("env", env);
+  const res = await fetch("/api/canvases/import", {
+    method: "POST",
+    headers: { "X-Fused": "1" },
+    body: form,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw httpError(data, res.status);
+  return data as { ok: boolean; name: string };
+}
 
 /** Delete the canvas on the server AND this machine (the embed's "Delete
  *  canvas" hands the confirmed delete to the host): sync stopped, CLI
