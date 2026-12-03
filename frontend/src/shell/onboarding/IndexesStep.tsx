@@ -213,7 +213,7 @@ export function IndexesStep() {
     <StepFrame
       title={TITLE}
       lead={lead}
-      video="canvases"
+      video="remote"
       keys={canPress ? KEYS.go : [KEYS.go[1]]}
       onEnter={canPress ? primary : null}
     >

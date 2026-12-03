@@ -11,7 +11,7 @@
 export const ONBOARDING_MEDIA_BASE = `${import.meta.env.BASE_URL}onboarding`;
 
 /** Every clip there is. A step names one of these (StepFrame `video`). */
-export const VIDEO_NAMES = ["compose", "canvases", "canvas", "tasks", "community", "home", "play"] as const;
+export const VIDEO_NAMES = ["compose", "canvases", "canvas", "tasks", "community", "home", "play", "remote"] as const;
 export type VideoName = (typeof VIDEO_NAMES)[number];
 
 export function videoUrl(name: VideoName): string {
