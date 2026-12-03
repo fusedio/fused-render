@@ -7,9 +7,9 @@
 //
 //   * Fused hosted: "Sign in" → a waiting ring while the browser has the
 //     sign-in (Escape cancels) → "You're in" with the account and Continue.
-//   * "My company runs its own Fused" swaps the screen to the company
+//   * "Use my company's server" swaps the screen to the company
 //     deployment: first its settings (the existing settings.toml editor),
-//     then the same three states for that deployment. "Back to Fused hosted"
+//     then the same three states for that deployment. "Use Fused hosted"
 //     swaps back. Most people use Fused hosted and never see it; it opens by
 //     itself only for a machine that already points at a deployment and is
 //     not signed in to hosted.
@@ -51,6 +51,7 @@ import {
   ContinueButton,
   KEYS,
   PrimaryButton,
+  SecondaryButton,
   QuietButton,
   StepFrame,
   TextLink,
@@ -105,18 +106,18 @@ function WhoPending() {
   );
 }
 
-/** The button's row, and on its own line under it (14px, left on the
- *  button's edge) the switch to the other deployment — the owner's layout for
+/** The button's row, and on its own line under it (12px, left on the
+ *  button's edge) the switch to the other deployment, a grey second button — the owner's layout for
  *  this step, not the Actions row's link-beside-the-button rule. The line is
  *  held while the link is not there yet (`reserve`: the first status read is
  *  out, or the not-known-yet shape), so its arrival moves nothing. */
 function WithSwitch({ children, link, reserve }: { children: ReactNode; link: ReactNode; reserve: boolean }) {
   return (
-    <div className="flex flex-col items-start gap-3.5">
+    <div className="flex flex-col items-start gap-3">
       {children}
-      {/* The held line is a TextLink itself, so its box is the link's to
+      {/* The held line is the button itself, so its box is the button's to
           the pixel (`invisible`: unseen, unfocusable, unread). */}
-      {link ?? (reserve && <TextLink className="invisible">{"\u00a0"}</TextLink>)}
+      {link ?? (reserve && <SecondaryButton className="invisible" tabIndex={-1} aria-hidden>{"\u00a0"}</SecondaryButton>)}
     </div>
   );
 }
@@ -251,9 +252,9 @@ export function SignInStep() {
   // the cancel takes no environment, so two sign-ins must never overlap.
   const switchLink =
     !status || pinned || signIn.loggingIn ? null : view === "hosted" ? (
-      <TextLink onClick={() => setPicked("company")}>My company runs its own Fused</TextLink>
+      <SecondaryButton onClick={() => setPicked("company")}>Use my company's server</SecondaryButton>
     ) : (
-      <TextLink onClick={() => setPicked("hosted")}>Back to Fused hosted</TextLink>
+      <SecondaryButton onClick={() => setPicked("hosted")}>Use Fused hosted</SecondaryButton>
     );
   const settingsLink =
     view === "company" && configured && !signIn.loggingIn ? (

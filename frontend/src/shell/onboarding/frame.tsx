@@ -907,6 +907,23 @@ export function pressPrimary(): boolean {
   return !!el;
 }
 
+/** The screen's SECOND action, when it is a real alternative and not a way
+ *  out (Sign in's other deployment): a grey filled button, plainly a button,
+ *  never competing with the lime one. */
+export function SecondaryButton({ size = "default", className, ...props }: ButtonProps) {
+  return (
+    <Button
+      variant="ghost"
+      className={cn(
+        size === "sm" ? SMALL : BIG,
+        "bg-[color-mix(in_srgb,var(--ob-fg)_13%,transparent)] font-medium text-[var(--ob-fg)] hover:bg-[color-mix(in_srgb,var(--ob-fg)_20%,transparent)] hover:text-[var(--ob-fg)]",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
 /** A hairline ghost: Cancel, or Continue while the step's own action is the
  *  primary one. */
 export function QuietButton({ size = "default", className, ...props }: ButtonProps) {
