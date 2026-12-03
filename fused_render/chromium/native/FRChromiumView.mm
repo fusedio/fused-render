@@ -1154,7 +1154,11 @@ static void FRStillLayers(CALayer *layer, int depth, BOOL log) {
 // view survives it (the wait holds a strong reference and re-checks its
 // browser), and a close ends the wait at once.
 
-static const double kResizeWaitMs = 100;
+// Chrome's own bound (NativeWidgetNSWindowBridge's kUIPaintTimeout). At
+// 100 ms a heavy page (the shell's Home redraws a resize in 45–95 ms) timed
+// out every few dozen steps, and each timeout let the window commit ahead of
+// the content: a visible lurch.
+static const double kResizeWaitMs = 500;
 static const int kResizeMaxMisses = 2;
 
 static BOOL FREnvFlag(const char *name, BOOL fallback) {
