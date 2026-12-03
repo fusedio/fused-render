@@ -195,6 +195,16 @@ MISSING_MESSAGE = ("git isn't installed: macOS needs Apple's Command Line Tools 
                    "for it. Install them, then try again.")
 
 
+#: Off macOS there is no installer to point at: the plain fact, no button
+#: (`fixTarget("git")` is null there).
+MISSING_MESSAGE_OTHER = "git isn't installed. Install git, then try again."
+
+
+def missing_message() -> str:
+    """The sentence for "no real git" on THIS platform."""
+    return MISSING_MESSAGE if offered() else MISSING_MESSAGE_OTHER
+
+
 class GitMissing(RuntimeError):
     """No real git on this Mac. Raised BEFORE a spawn, so the shim never runs.
 
@@ -203,8 +213,8 @@ class GitMissing(RuntimeError):
 
     fix = "git"
 
-    def __init__(self, message: str = MISSING_MESSAGE):
-        super().__init__(message)
+    def __init__(self, message: str | None = None):
+        super().__init__(message or missing_message())
 
 
 def missing() -> bool:

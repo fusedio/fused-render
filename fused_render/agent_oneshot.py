@@ -224,8 +224,20 @@ def _bin(agent, backend: str) -> str:
     except OneShotError:
         raise
     except Exception as exc:  # noqa: BLE001 - the resolver's own "not found" text
-        raise OneShotError("ai_unavailable", str(exc),
-                           getattr(exc, "fix", None) or f"agent-install:{backend}") from exc
+        # Only the resolver's own "not found" names the install screen (it
+        # stamps `fix`, agent.py `_cli_missing`); any other failure has none.
+        raise OneShotError("ai_unavailable", str(exc), getattr(exc, "fix", None)) from exc
+
+
+def _spawn_missing_fix(exc: OSError, spec: "OneShot") -> str | None:
+    """`agent-install:<backend>` when the spawn failed because the CLI file
+    itself is gone. ENOENT also comes back for an installed CLI whose shebang
+    interpreter is missing (an npm `claude` with no `node`): reinstalling the
+    CLI is not that fix, so no button."""
+    if not isinstance(exc, FileNotFoundError):
+        return None
+    exe = spec.argv[0] if spec.argv else ""
+    return None if exe and os.path.exists(exe) else f"agent-install:{spec.backend}"
 
 
 def _failure_type(text: str, spec: "OneShot") -> tuple[str, str, str | None]:
@@ -725,8 +737,7 @@ def run_sync(spec: OneShot, timeout: float) -> str:
         except OSError as exc:
             raise OneShotError("ai_unavailable",
                                f"could not run the {spec.backend} CLI: {exc}",
-                               f"agent-install:{spec.backend}"
-                               if isinstance(exc, FileNotFoundError) else None) from exc
+                               _spawn_missing_fix(exc, spec)) from exc
         try:
             out, err = proc.communicate(input=spec.stdin, timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -756,8 +767,7 @@ async def run_async(spec: OneShot, timeout: float,
         except OSError as exc:
             raise OneShotError("ai_unavailable",
                                f"could not run the {spec.backend} CLI: {exc}",
-                               f"agent-install:{spec.backend}"
-                               if isinstance(exc, FileNotFoundError) else None) from exc
+                               _spawn_missing_fix(exc, spec)) from exc
         if on_spawn is not None:
             on_spawn(proc)
         try:

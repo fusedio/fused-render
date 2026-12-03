@@ -288,7 +288,7 @@ export function useShareFile(file: ShareableFile): ShareFileHookState {
               }
             } catch (uploadErr) {
               if (!goneRef.current) {
-                setErr((uploadErr as Error).message);
+                fail(uploadErr);
                 setBusy(null);
               }
             }

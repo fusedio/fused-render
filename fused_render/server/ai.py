@@ -2161,8 +2161,7 @@ async def _ai_relay(body: dict, session: "_AiSession | None" = None, page: str =
                 _report_remote(state="error", message=str(exc))
                 return _ai_failed(
                     model, "ai_unavailable",
-                    f"could not run the claude CLI: {exc}",
-                    fix="agent-install:claude" if isinstance(exc, FileNotFoundError) else None)
+                    f"could not run the claude CLI: {exc}")
             except _AiProcFailure as exc:
                 _report_remote(state="error", message=str(exc))
                 return _ai_failed(model, "ai_error", str(exc), fix=_claude_fix(str(exc)))
@@ -2266,9 +2265,7 @@ async def _ai_relay(body: dict, session: "_AiSession | None" = None, page: str =
                 _report_remote(state="error", message=str(exc))
                 yield json.dumps({"type": "done", "ok": False, "error": {
                     "type": "ai_unavailable",
-                    "message": f"could not run the claude CLI: {exc}",
-                    **_fix_field("agent-install:claude"
-                                 if isinstance(exc, FileNotFoundError) else None)}}) + "\n"
+                    "message": f"could not run the claude CLI: {exc}"}}) + "\n"
                 return
             except _AiProcFailure as exc:
                 ai_metrics.record_failure(model, "ai_error")

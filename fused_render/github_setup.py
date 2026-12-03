@@ -1001,7 +1001,10 @@ def _run_publish(path: str, root: str, name: str, visibility: str) -> None:
         # that tells the user what to try next.
         message = (res.stderr or res.stdout or "").strip() or (
             f"gh repo create exited with status {res.returncode}")
-        _set_publish(state="error", finished_at=time.time(), error=message)
+        # The Share sheet's button: only when gh is KNOWN signed out
+        # (`access_fix` never guesses from this stderr).
+        _set_publish(state="error", finished_at=time.time(), error=message,
+                     fix=access_fix())
         return
     url = ""
     for line in (res.stdout or "").splitlines():
@@ -1079,7 +1082,7 @@ def publish_start(root: str, name: str, visibility: str) -> dict:
             raise PublishError("a GitHub publish is already running")
         _publish_state.update(
             state="running", detail=f"Creating {repo_name}…", error=None,
-            started_at=time.time(), finished_at=None, root=real_root)
+            fix=None, started_at=time.time(), finished_at=None, root=real_root)
         claimed = dict(_publish_state)
     _report_publish(claimed)  # mirrored to the job registry outside the lock
 
@@ -1101,6 +1104,6 @@ def publish_start(root: str, name: str, visibility: str) -> dict:
 def publish_reset() -> None:
     """Test seam — the record is module state and suites share a module."""
     with _publish_lock:
-        _publish_state.update({"state": "idle", "detail": "", "error": None,
+        _publish_state.update({"state": "idle", "detail": "", "error": None, "fix": None,
                                "started_at": None, "finished_at": None,
                                "root": ""})

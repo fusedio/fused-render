@@ -8867,6 +8867,10 @@
     }
     const fix = typeof err.fix === "string" ? err.fix : "";
     if (!fix) return null;
+    // git install and Full Disk Access are macOS screens (fixes.ts guards the
+    // same two): elsewhere the error stands alone rather than lead to "n/a".
+    const mac = /Mac/i.test(navigator.platform || navigator.userAgent || "");
+    if ((fix === "git" || fix === "fda") && !mac) return null;
     if (fix === "fda") {
       return {
         label: "Open Full Disk Access",
@@ -8952,8 +8956,9 @@
       showOverlay(err);
       // A runPython failure the page didn't catch: the server already recorded
       // it against the /api/run call (with the real traceback), so recording it
-      // again here would double-count the same failure.
-      return;
+      // again here would double-count the same failure. A fix-only rejection
+      // (no traceback) was never recorded there: it still gets its record.
+      if (err.traceback) return;
     }
     reportPageError({
       type: (err && err.name) || "UnhandledRejection",

@@ -1374,9 +1374,9 @@ def sync_repo(root, *, action, push):
     if _no_git():
         from fused_render.shell import git_tools
         failure = _record_failure(root, "no-git", action=action, command="",
-                                  output=git_tools.MISSING_MESSAGE, push=push)
+                                  output=git_tools.missing_message(), push=push)
         return {"ok": False, "status": "failed", "failure": failure,
-                "message": git_tools.MISSING_MESSAGE}
+                "message": git_tools.missing_message()}
     with _mutation_slot() as slot:
         if not slot:
             return {"ok": True, "status": "offline", "busy": True}

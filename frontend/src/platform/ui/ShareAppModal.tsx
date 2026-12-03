@@ -630,7 +630,9 @@ export function SimpleShareCard({
         // not done, not failed — say so rather than start over on a repo
         // that may already exist.
         if (!d || recordRunning(d)) throw new Error("Still putting it online. Close Share and open it again in a moment.");
-        if (d.state === "error") throw new Error(publishErrorSentence(d.error, slugRepoName(name)));
+        if (d.state === "error") {
+          throw Object.assign(new Error(publishErrorSentence(d.error, slugRepoName(name))), { fix: d.fix ?? null });
+        }
         l = await settle();
         if (goneRef.current) return;
         if (!l || (l.rung ?? 1) < 2) {
@@ -1315,7 +1317,9 @@ export function GithubLadderCard({
       const done = recordRunning(rec) ? await watchPublish() : rec;
       if (!done || goneRef.current) return;
       if (done.state === "error") {
-        setErr(done.error || "Couldn't put it on GitHub.");
+        const said = done.error || "Couldn't put it on GitHub.";
+        setErr(said);
+        setErrFix({ text: said, fix: done.fix ?? null });
         return;
       }
       await settlePublish();

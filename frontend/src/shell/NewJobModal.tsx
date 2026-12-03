@@ -12,7 +12,6 @@
 // its own — only "Custom (cron)…" reveals one extra input.
 import { FixButton } from "@platform/ui/FixButton";
 import { fixOf } from "@platform/lib/fixes";
-import { troubleFix } from "@platform/lib/trouble";
 import { canonFsPath } from "@platform/lib/path-url";
 import {
   Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
@@ -4732,8 +4731,8 @@ export default function NewJobModal({
   const [pendingDue, setPendingDue] = useState("");
   const [pendingError, setPendingError] = useState("");
   // The fix the failed start named: the entry's own `fix` (schedule.py
-  // `_fail`, from the spawn — an agent CLI not installed), else the agent
-  // CLI's words read by the one sanctioned reader (trouble.ts troubleFix).
+  // `_fail`, from the spawn — an agent CLI not installed). Never read off the
+  // error's words: a task error naming a missing folder is not a missing CLI.
   const [pendingFix, setPendingFix] = useState<string | null>(null);
   // Bumped by a Force start press: the poll below starts over at its quick pace.
   const [pendingKick, setPendingKick] = useState(0);
@@ -4759,7 +4758,7 @@ export default function NewJobModal({
         // for ever. Back is the way out.
         if (e && (e.state === "error" || e.state === "cancelled" || e.state === "missed")) {
           setPendingError(e.error || (e.state === "cancelled" ? "The task was cancelled before it started." : "The task didn't start."));
-          setPendingFix(fixOf(e) ?? (e.error ? troubleFix(e.error, e.backend) : null));
+          setPendingFix(fixOf(e));
           return;
         }
         if (e?.due) setPendingDue(e.due);

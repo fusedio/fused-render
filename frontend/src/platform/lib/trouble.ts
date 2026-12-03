@@ -207,24 +207,6 @@ export function isClaudeTrouble(kind: TroubleKind): boolean {
   return kind !== "raw";
 }
 
-/** The fix (platform/lib/fixes) an agent CLI's failure names, read off
-    the CLI's OWN text — the one place a text read is sanctioned, because that
-    text is all a CLI gives us. Only where the server did not already set `fix`
-    at the raise site: a caller passes `fixOf(err) ?? troubleFix(msg, backend)`.
-    notfound → install, login → sign in; limit and raw have no screen that
-    fixes them, so no button. KEEP the ids in sync with fixes.py. */
-export function troubleFix(message: string, backend: string | null | undefined = "claude"): string | null {
-  const id = backend || "claude";
-  switch (troubleKind(message, id)) {
-    case "notfound":
-      return `agent-install:${id}`;
-    case "login":
-      return `agent-login:${id}`;
-    default:
-      return null;
-  }
-}
-
 export interface TroubleFacts {
   /** Where fused-render is installed — the first thing anyone asks. */
   install_root?: string;

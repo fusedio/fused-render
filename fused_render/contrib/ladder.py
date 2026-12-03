@@ -678,7 +678,7 @@ def publish_github(app_dir: str, name: str | None = None,
     # without the Command Line Tools that is the xcode-select shim — Apple's
     # dialog per click, and a refusal naming some other cause.
     if git_tools.missing():
-        raise PlainError(git_tools.MISSING_MESSAGE, reason="no-git", fix=fixes.GIT)
+        raise PlainError(git_tools.missing_message(), reason="no-git", fix=fixes.GIT)
     if not _gh_installed():
         raise PlainError(NO_GH, reason="no-gh", fix=fixes.GITHUB)
     try:
