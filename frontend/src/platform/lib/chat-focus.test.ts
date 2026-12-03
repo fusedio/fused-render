@@ -187,4 +187,14 @@ describe("focusIsElsewhere: a background focus never takes another box's keys", 
     doc.activeElement = { tagName: "DIV", isContentEditable: true };
     expect(focusIsElsewhere(own as unknown as Element)).toBe(true);
   });
+  it("a button in another dialog holds it; one in no dialog, or in own's, does not", () => {
+    const ownDialog = { contains: (el: unknown) => el === own };
+    const otherDialog = { contains: () => false };
+    doc.activeElement = { tagName: "BUTTON", closest: () => otherDialog };
+    expect(focusIsElsewhere(own as unknown as Element)).toBe(true);
+    doc.activeElement = { tagName: "BUTTON", closest: () => null };
+    expect(focusIsElsewhere(own as unknown as Element)).toBe(false);
+    doc.activeElement = { tagName: "BUTTON", closest: () => ownDialog };
+    expect(focusIsElsewhere(own as unknown as Element)).toBe(false);
+  });
 });

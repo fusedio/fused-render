@@ -1884,7 +1884,7 @@ function ChatBody(props: ChatBodyProps) {
       if (!touched.current || sharedRef.current.frontId() !== seat.id) return;
       // A run ending in the background must not pull the keyboard out of the
       // box, card or modal the reader is typing in now.
-      if (focusIsElsewhere(rootRef.current ?? boxRef.current)) return;
+      if (focusIsElsewhere(boxRef.current?.form ?? boxRef.current)) return;
       boxRef.current?.focus({ preventScroll: true });
     },
     // The agent saw none of it, so the pictures come back to the tray —

@@ -2593,10 +2593,12 @@ export function ComposerCard({
       // instead of racing it: the record ends up holding the follow-up, and the
       // sent sentence is never resurrected on the way there.
       autosaveRef.current.reset({ text: "", attachments: [] });
-      draftSyncer(draftKeyRef.current).markDeleted();
       // Other boxes on this page holding the chat (a kept seat, the card) empty
-      // now too, instead of keeping the sent words to file again later.
+      // now too, instead of keeping the sent words to file again later. Before
+      // `markDeleted`, which drops the page's cached words: a box mounting later
+      // reads the record (a draft another window types after this send).
       if (hasSessionRef.current) echoDraftText(draftKeyRef.current, "", echoToken);
+      draftSyncer(draftKeyRef.current).markDeleted();
       // …and the held key's unmount/swap save has nothing left to say about it.
       settledKey.current = draftKeyRef.current;
       // A FOLLOW-UP TYPED IN THE NEXT BREATH NEEDS A KEY OF ITS OWN: the host

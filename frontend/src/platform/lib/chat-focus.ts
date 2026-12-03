@@ -87,7 +87,7 @@ export function isEditableTarget(el: Element | null | undefined): boolean {
 }
 
 /**
- * THE READER IS TYPING SOMEWHERE ELSE: a box, a frame or a modal other than
+ * THE READER IS TYPING SOMEWHERE ELSE: a box, a frame or a dialog other than
  * `own` holds the keyboard. A focus that no press in `own` asked for (a
  * background run ending, a chat entering its conversation, words handed back)
  * must not take it — the keystrokes would land in the wrong composer.
@@ -98,7 +98,11 @@ export function focusIsElsewhere(own: Element | null | undefined): boolean {
   if (!active || active === doc.body || active === doc.documentElement) return false;
   if (own?.contains(active)) return false;
   if (isEditableTarget(active) || (active.tagName ?? "").toUpperCase() === "IFRAME") return true;
-  return anyModalOpen() && !own?.closest('[role="dialog"]');
+  // A dialog that is not `own`'s holds the keyboard (a confirm, another card).
+  // Not "any modal on the page": a pinned card being open elsewhere must not
+  // cost this chat a caret a press here asked for.
+  const dialog = (active as { closest?: (s: string) => Element | null }).closest?.('[role="dialog"]');
+  return !!dialog && !(own && dialog.contains(own));
 }
 
 /** The shell's bare-"/" handler. True when it took the key. */
