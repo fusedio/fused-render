@@ -387,11 +387,18 @@ def unbuilt_deps_reason(folder: str, interpreter: str) -> str | None:
     never blocks pre-emptively on an unbuilt venv -- but report this same
     reason if that attempt then fails), so the two paths describe the
     identical condition identically even though they act on it differently."""
-    if os.path.isfile(interpreter):
+    if _venv_ready(folder, interpreter):
         return None
     return (f"{os.path.basename(folder)} declares a project environment that "
             "is not built yet -- open the app once to install it, then try "
             "again")
+
+
+def _venv_ready(folder: str, interpreter: str) -> bool:
+    from fused_render import envinstall
+
+    return interpreter == sys.executable or (
+        os.path.isfile(interpreter) and envinstall.is_installed(folder))
 
 
 def bring_up_args(manifest: Manifest) -> tuple[str, str]:
@@ -461,7 +468,7 @@ def build_env_then_respawn(folder: str, start_if_stopped: bool = False,
         from fused_render import envinstall
 
         interpreter = interpreter_for(folder)
-        if interpreter == sys.executable or os.path.isfile(interpreter):
+        if _venv_ready(folder, interpreter):
             return None
         progress = envinstall.start(folder)
         with _env_watchers_lock:
@@ -545,7 +552,8 @@ def _move_onto_venv(folder: str, start_if_stopped: bool,
         if child.python == sys.executable:
             logger.info("background app %s: environment built, respawning on it",
                         folder)
-            engine_host.restart(engine_id, version=version, python=venv_python)
+            engine_host.restart(engine_id, failed=child, version=version,
+                                python=venv_python)
             if _quitting(shutdown_event):
                 engine_host.stop(engine_id)
         return
@@ -560,6 +568,36 @@ def _move_onto_venv(folder: str, start_if_stopped: bool,
             retry_post=manifest.retry_post)
         if _quitting(shutdown_event):
             engine_host.stop(engine_id)
+
+
+def hold_for_env(child) -> dict | None:
+    from fused_render import projectenv
+    from fused_render.engine import _needs_install_dict, app_satisfies
+    from fused_render.server import engine_host
+
+    venv_python = interpreter_for(child.folder)
+    if venv_python == sys.executable:
+        return None
+    if _venv_ready(child.folder, venv_python):
+        engine_host.restart(child.engine_id, failed=child,
+                            version=version_for(child.folder, venv_python),
+                            python=venv_python)
+        return None
+    if not projectenv.has_lock(child.folder) and app_satisfies(
+            projectenv.applicable_dependencies_of(child.folder)):
+        return None
+    held = _needs_install_dict(child.folder, abs_path=child.module)
+    held["needs_install"]["app"] = child.folder
+    return held
+
+
+def env_folder_for_main(folder: str, py: str) -> str | None:
+    manifest = load_manifest(folder)
+    if (manifest is None or not manifest.main
+            or os.path.realpath(manifest.main) != os.path.realpath(py)
+            or interpreter_for(manifest.folder) == sys.executable):
+        return None
+    return manifest.folder
 
 
 def resurrect_autostart(shutdown_event=None) -> None:
