@@ -368,7 +368,13 @@ def create(body=Body(None), x_fused: str | None = Header(None)):
     who = caller(body.get("run_id"))
     if body.get("app") not in (None, ""):
         app = body.get("app")
-        app_dir = app_of(os.path.abspath(os.path.expanduser(app))) if isinstance(app, str) else ""
+        app_dir = ""
+        if isinstance(app, str):
+            # A relative `app` is read against the task's folder, never the server's working folder.
+            named = os.path.expanduser(app)
+            if not os.path.isabs(named) and who["target"]:
+                named = os.path.join(who["target"], named)
+            app_dir = app_of(os.path.abspath(named)) if os.path.isabs(named) else ""
         if not app_dir:
             return _error("app must be an app folder: one whose entry page carries the fused-app meta.")
     else:
@@ -418,14 +424,18 @@ def create(body=Body(None), x_fused: str | None = Header(None)):
         return _error("This task's folder is not an app yet (no page in it carries the fused-app meta), so there is "
                       "no app for the expert to belong to. Write the app's entry page first, then call "
                       "expert_create again.", 409)
+    from fused_render.experts import owned
+
+    if owned._in_try_copy(app_dir):
+        # As the shell: a Try copy is someone else's app being tried, and its page is never edited to own an expert.
+        return _error(f"{app_name} is a Try copy of someone else's app, so it cannot own a new expert. Make the "
+                      "app your own first, then call expert_create again.", 403)
     try:
         spec = store.create(name, about, subject=subject or "",
                             skills={n: hm.skill_text(n, t, b) for n, t, b in skills},
                             backend=store.run_backend(store.BACKENDS[0]))
     except store.Invalid as exc:
         return _error(str(exc))
-    from fused_render.experts import owned
-
     try:
         owned.link(app_dir, spec.id)
     except Exception as exc:  # noqa: BLE001 - any failure of the link unmakes the expert (as routes.py's create)
