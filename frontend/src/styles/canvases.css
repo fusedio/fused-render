@@ -1127,3 +1127,13 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
 .as-icon.canvas-tile .as-icon-initials {
   text-shadow: none;
 }
+
+/* Upload mode: the picked zip, under the name field. */
+.canvas-new-dialog .canvas-new-source {
+  margin: 8px 0 0;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

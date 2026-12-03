@@ -15,6 +15,10 @@
 // "create" means (create → clone → start sync → navigate), so this file never
 // learns the sync handshake. Name rules are canvas-name.ts, shared with
 // RenameCanvasDialog.
+//
+// UPLOAD MODE (`upload`): the catalog's "Upload zip" opens the same dialog on
+// a picked canvas zip — the name suggested from the file, the file named under
+// the field, Upload for Create. The caller's onCreate imports instead.
 
 import { useRef, useState } from "react";
 import { Modal } from "@platform/ui/modal/Modal";
@@ -24,10 +28,23 @@ import {
   validateCanvasName,
 } from "./canvas-name";
 
+/** The name an uploaded zip suggests: its file name, sanitized, bumped
+ *  `_2`, `_3`… past taken names; the workbench's suggestion when the file
+ *  name holds nothing usable. */
+export function uploadCanvasName(fileName: string, existing: readonly string[]): string {
+  const base = sanitizeCanvasName(fileName.replace(/\.zip$/i, "")).slice(0, 120);
+  if (!base) return generateCanvasName(existing);
+  const taken = (n: string) => validateCanvasName(n, existing) !== null;
+  let candidate = base;
+  for (let i = 2; taken(candidate) && i < 1000; i++) candidate = `${base}_${i}`;
+  return candidate;
+}
+
 export function NewCanvasDialog({
   envLabel,
   canvasesDir,
   existingNames,
+  upload,
   onCreate,
   onClose,
 }: {
@@ -40,6 +57,8 @@ export function NewCanvasDialog({
    *  render, so a canvas that appears while the dialog is open (a poll,
    *  another session) is caught before Create, not by the server. */
   existingNames: readonly string[] | null;
+  /** The canvas zip being uploaded: upload mode (see the header). */
+  upload?: File;
   /** Creates, clones and opens `name`. Resolves once the page is moving to
    *  the new canvas; a rejection's message is shown under the field and the
    *  dialog stays open so the same name can be retried. */
@@ -48,7 +67,12 @@ export function NewCanvasDialog({
 }) {
   // The workbench's suggestion, once per open: Enter keeps it, typing
   // replaces it (the field selects on focus).
-  const [draft, setDraft] = useState(() => generateCanvasName(existingNames ?? []));
+  const [draft, setDraft] = useState(() =>
+    upload
+      ? uploadCanvasName(upload.name, existingNames ?? [])
+      : generateCanvasName(existingNames ?? []),
+  );
+  const title = upload ? "Upload canvas" : "New canvas";
   const [busy, setBusy] = useState(false);
   // Kept apart from the rule error because only the rule error disables
   // Create: a failed create call leaves it on for a retry.
@@ -77,13 +101,13 @@ export function NewCanvasDialog({
 
   return (
     <Modal
-      title="New canvas"
+      title={title}
       // The title is the field's label: one line names both the dialog
       // (`aria-labelledby` → titleId) and the input. No ✕ — Esc, the backdrop
       // and Cancel close it.
       head={({ titleId }) => (
         <label id={titleId} className="canvas-new-title" htmlFor="canvas-new-name">
-          New canvas
+          {title}
         </label>
       )}
       dialogClassName="canvas-new-dialog"
@@ -108,7 +132,7 @@ export function NewCanvasDialog({
             disabled={!canSubmit}
             onClick={() => void submit()}
           >
-            {busy ? "Creating…" : "Create"}
+            {upload ? (busy ? "Uploading…" : "Upload") : busy ? "Creating…" : "Create"}
           </button>
         </>
       }
@@ -136,6 +160,11 @@ export function NewCanvasDialog({
           }
         }}
       />
+      {upload && (
+        <p className="canvas-new-source" title={upload.name}>
+          From {upload.name}
+        </p>
+      )}
       {shown && (
         <p id="canvas-new-error" className="canvas-rename-error" role="alert">
           {shown}

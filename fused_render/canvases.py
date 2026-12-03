@@ -165,7 +165,16 @@ import zipfile
 import zlib
 from collections.abc import Callable, Iterable
 
-from fastapi import APIRouter, Body, Header, WebSocket, WebSocketDisconnect
+from fastapi import (
+    APIRouter,
+    Body,
+    File,
+    Form,
+    Header,
+    UploadFile,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.responses import JSONResponse, Response
 
 from fused_render import _canvas_saved, canvas_marker, canvas_snapshot, canvas_sync_state
@@ -3232,6 +3241,131 @@ def _seed_default_udf(env: str, name: str) -> None:
         if err is not None:
             logger.warning("canvas %s: starter UDF not seeded — push failed: %s",
                            key, err.body.decode("utf-8", "replace"))
+
+
+# The catalog's "Upload zip": a canvas export (`fused workbench canvas
+# export`/`pull`'s TOML zip, or a zipped clone folder) becomes a NEW canvas.
+# Caps sized for a canvas (source files and a TOML), still bounding a bomb.
+IMPORT_MAX_UPLOAD_BYTES = 100 * 1024 * 1024
+IMPORT_MAX_ENTRIES = 5000
+IMPORT_MAX_ENTRY_BYTES = 50 * 1024 * 1024
+IMPORT_MAX_TOTAL_BYTES = 200 * 1024 * 1024
+
+
+def _import_root(staging: str) -> str | None:
+    """The folder of an unpacked upload that holds `canvas.toml`: the top
+    level, or the one folder a zipped canvas folder unpacks to. None when
+    neither (zero or several candidate folders). Finder's `__MACOSX` and
+    dot-entries never count."""
+    if os.path.isfile(os.path.join(staging, "canvas.toml")):
+        return staging
+    dirs = [
+        d for d in os.listdir(staging)
+        if d != "__MACOSX" and not canvas_snapshot.ignored_dir(d)
+        and os.path.isdir(os.path.join(staging, d))
+    ]
+    if len(dirs) == 1 and os.path.isfile(os.path.join(staging, dirs[0], "canvas.toml")):
+        return os.path.join(staging, dirs[0])
+    return None
+
+
+def _import_ignore(directory: str, names: list[str]) -> list[str]:
+    """copytree filter: what a push must never ship from an uploaded folder —
+    a clone's sync leftovers (dot-dirs, IGNORED_DIRNAMES), its marker, and
+    Finder's `__MACOSX`."""
+    out = []
+    for n in names:
+        if n in ("__MACOSX", canvas_marker.MARKER_NAME):
+            out.append(n)
+        elif canvas_snapshot.ignored_dir(n) and os.path.isdir(os.path.join(directory, n)):
+            out.append(n)
+    return out
+
+
+@router.post("/api/canvases/import")
+def api_canvases_import(
+    file: UploadFile = File(...),
+    name: str = Form(default=""),
+    env: str = Form(default=""),
+    x_fused: str | None = Header(default=None),
+):
+    """Create canvas `name` from an uploaded canvas zip.
+
+    Unpacked through `zip_import`'s guards into a scratch `<tmp>/<name>`,
+    its canvas.toml renamed to `name`, then `fused workbench canvas push`
+    — which validates the folder and creates the canvas on a miss. A name
+    already in the account is refused (a push to it would REPLACE its UDFs),
+    judged on a fresh listing right before the push. The caller clones and
+    opens the canvas, exactly as after Create.
+
+    A plain `def`: the push can take PUSH_TIMEOUT, and an `async def` would
+    hold the event loop for it. The upload is read off `UploadFile.file`."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    if not _NAME_RE.fullmatch(name):
+        return _error("'name' must be a canvas name (letters, digits, underscore)")
+    env, bad = _require_env(env)
+    if bad is not None:
+        return bad
+    if not _logged_in(env):
+        return _error("not signed in to Fused — sign in first", 409)
+    data = file.file.read(IMPORT_MAX_UPLOAD_BYTES + 1)
+    if len(data) > IMPORT_MAX_UPLOAD_BYTES:
+        return _error(f"the zip is larger than {IMPORT_MAX_UPLOAD_BYTES // (1024 * 1024)} MB", 413)
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        return _error("the uploaded file is not a valid .zip")
+    from fused_render import zip_import
+
+    with tempfile.TemporaryDirectory(prefix="fused-canvas-import-") as scratch:
+        staging = os.path.join(scratch, "unpacked")
+        try:
+            zip_import.extract_to_staging(
+                zf,
+                staging,
+                max_entries=IMPORT_MAX_ENTRIES,
+                max_entry_bytes=IMPORT_MAX_ENTRY_BYTES,
+                max_total_bytes=IMPORT_MAX_TOTAL_BYTES,
+            )
+        except (zip_import.ZipRejected, zip_import.ZipTooLarge) as e:
+            return _error(str(e))
+        except (OSError, zipfile.BadZipFile) as e:
+            return _error(f"could not unpack the zip: {e}")
+        root = _import_root(staging)
+        if root is None:
+            return _error(
+                "not a canvas zip: no canvas.toml at its top level or in its one folder"
+            )
+        target = os.path.join(scratch, "canvas", name)
+        shutil.copytree(root, target, ignore=_import_ignore)
+        _patch_toml_name(target, None, name)
+
+        entries, err, _stale = _list_entries(env)
+        if err is not None:
+            return err
+        if any(e.get("name") == name for e in entries):
+            return _error(f"a canvas named {name!r} already exists — pick another name", 409)
+        _, err = _run_cli(
+            ["workbench", "canvas", "push", target, "--canvas", name], PUSH_TIMEOUT, env
+        )
+        _cli_cache_clear()
+        if err is not None:
+            # Validation fails before push creates anything; a failure after
+            # the create (the import call) would leave an empty canvas holding
+            # the name, so a retry reads "taken". It was absent a moment ago:
+            # remove it, best effort.
+            after, list_err, _ = _list_entries(env)
+            if list_err is None and any(e.get("name") == name for e in after):
+                _, del_err = _run_cli(["workbench", "canvas", "delete", name], LIST_TIMEOUT, env)
+                if del_err is not None:
+                    logger.warning("canvas %s: empty canvas left by a failed import",
+                                   _sync_key(env, name))
+                _cli_cache_clear()
+            return err
+    logger.info("canvas %s: imported from an uploaded zip", _sync_key(env, name))
+    return {"ok": True, "name": name}
 
 
 @router.post("/api/canvases/logout")
@@ -8410,11 +8544,12 @@ def _delete_held(env: str, name: str):
 _TOML_NAME_RE = re.compile(r'^name\s*=\s*"([A-Za-z0-9_]*)"[ \t]*$', re.M)
 
 
-def _patch_toml_name(clone: str, old: str, new: str) -> None:
+def _patch_toml_name(clone: str, old: str | None, new: str) -> None:
     """Best-effort: the clone's canvas.toml carries the canvas name as a
     top-level scalar (`name = "<old>"`, written by the CLI's pull) and every
     push ships it. Rewritten in the preamble only: a `name` under a table
-    is a node's, never the canvas's."""
+    is a node's, never the canvas's. `old=None` rewrites whatever name is
+    there (an uploaded zip names the canvas it was exported from)."""
     path = os.path.join(clone, "canvas.toml")
     try:
         with open(path, encoding="utf-8") as f:
@@ -8424,7 +8559,7 @@ def _patch_toml_name(clone: str, old: str, new: str) -> None:
     table = re.search(r"^\[", text, re.M)
     head_end = table.start() if table is not None else len(text)
     match = _TOML_NAME_RE.search(text, 0, head_end)
-    if match is None or match.group(1) != old:
+    if match is None or (old is not None and match.group(1) != old):
         return
     try:
         canvas_snapshot._write_atomic(
