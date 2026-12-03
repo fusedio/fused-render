@@ -35,14 +35,20 @@
 //     says the same thing to a reader who cannot see the dimming.
 import "../styles/chat.css";
 
+import { useCallback, useState } from "react";
+import { Check, ChevronDown } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@platform/shadcn/ui/popover";
+
 import {
   ANN_ARMED_TITLE,
   ANN_DONE_CHORD,
   COMMENT_SEAT_WHILE_RECORDING,
   COMMENT_SEAT_WHILE_SETTLING,
   seatsAria,
+  walkthroughOwns,
   type AnnMode,
 } from "../ann";
+import { useDismissOnWindow } from "./useDismissOnWindow";
 import {
   annIdleTitleFor,
   annotateLabelFor,
@@ -136,6 +142,137 @@ export interface AnnStripProps {
    * owns WHERE the seat is, `RecControls` owns what it says.
    */
   recSeat?: React.ReactNode;
+  /**
+   * ONE SEAT FOR COMMENT AND ANNOTATE (the task head's tools; Akshil,
+   * 2026-12-03: "these two should be combined into one icon button with a
+   * chevron to change between them"). The seat shows the reader's last pick
+   * (remembered), the chevron beside it opens a two-row menu, and picking a
+   * row starts that mode and makes it the seat. While a mode is on, the seat
+   * is that mode's (✓ Done / ■ stop) and the chevron rests. Absent: the two
+   * seats stand apart, as everywhere else.
+   */
+  combined?: boolean;
+  /** Start a walkthrough (the recorder's begin) — the menu's Annotate row.
+   *  Needed with `combined`; the seat's own press is `recSeat`'s. */
+  onAnnotate?(): void;
+  /** The mic can record here (the host's audio probe). False: the combined
+   *  seat never shows Annotate (its seat draws nothing) and the menu's row is
+   *  disabled. Defaults to true. */
+  annotateAvailable?: boolean;
+}
+
+export type AnnPick = "comment" | "annotate";
+const ANN_PICK_KEY = "fused-render.ann-pick";
+
+/** The reader's last pick in the combined seat, per browser (a convenience:
+ *  storage refused or empty reads as Comment). */
+export function readAnnPick(): AnnPick {
+  try {
+    return localStorage.getItem(ANN_PICK_KEY) === "annotate" ? "annotate" : "comment";
+  } catch {
+    return "comment";
+  }
+}
+function writeAnnPick(pick: AnnPick): void {
+  try {
+    localStorage.setItem(ANN_PICK_KEY, pick);
+  } catch {
+    /* a convenience only */
+  }
+}
+
+/** Which seat the combined control shows: while the READER is in a mode
+ *  (`armed`), that mode's seat — a walkthrough's stop / status, else the
+ *  Comment seat (a comment round, live or paused); out of every mode (an
+ *  Esc'd settle included, so a new comment round can start), the pick — and
+ *  Comment when the mic cannot record. Pure. */
+export function annSeatShown(mode: AnnMode, armed: boolean, pick: AnnPick, annotateAvailable = true): AnnPick {
+  if (armed) return walkthroughOwns(mode) ? "annotate" : "comment";
+  return annotateAvailable ? pick : "comment";
+}
+
+const BubbleGlyph = () => (
+  <svg viewBox="0 0 16 16" aria-hidden="true">
+    <path d="M13.5 2.5h-11a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h2.5v2.9l3.4-2.9h5.1a1 1 0 0 0 1-1v-7a1 1 0 0 0-1-1z" />
+  </svg>
+);
+const MicGlyph = () => (
+  <svg viewBox="0 0 16 16" aria-hidden="true">
+    <rect x="6" y="1.5" width="4" height="7.5" rx="2" />
+    <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0" />
+    <line x1="8" y1="12" x2="8" y2="14.5" />
+  </svg>
+);
+
+/** THE COMBINED SEAT'S CHEVRON AND MENU: Comment and Annotate, the pick
+ *  checked; a row starts its mode. */
+function AnnPickMenu({
+  pick,
+  disabled,
+  commentOk,
+  annotateOk,
+  onPick,
+}: {
+  pick: AnnPick;
+  disabled: boolean;
+  commentOk: boolean;
+  annotateOk: boolean;
+  onPick(pick: AnnPick): void;
+}) {
+  const [open, setOpen] = useState(false);
+  // A press inside the page's frame never reaches Base UI's outside-press:
+  // the window's blur closes the menu (TaskGitMenu's rule).
+  const close = useCallback(() => setOpen(false), []);
+  useDismissOnWindow(open, close);
+  const rows: Array<{ id: AnnPick; word: string; hint: string; ok: boolean; glyph: React.ReactNode }> = [
+    { id: "comment", word: "Comment", hint: "Click a spot and type", ok: commentOk, glyph: <BubbleGlyph /> },
+    { id: "annotate", word: "Annotate", hint: "Talk while you click", ok: annotateOk, glyph: <MicGlyph /> },
+  ];
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            className="c-annchev"
+            aria-label="Comment or annotate"
+            title="Comment or annotate"
+            disabled={disabled}
+          />
+        }
+      >
+        <ChevronDown aria-hidden="true" />
+      </PopoverTrigger>
+      <PopoverContent
+        side="bottom"
+        align="end"
+        sideOffset={6}
+        aria-label="Comment or annotate"
+        className="c-overlay chat-worktree-pop c-annpick-pop w-auto gap-0 rounded-[10px] bg-[var(--c-panel)] p-1 text-[var(--c-fg)] shadow-none ring-0"
+      >
+        {rows.map((r) => (
+          <button
+            key={r.id}
+            type="button"
+            className={"chat-worktree-row c-annpick-row" + (r.id === pick ? " is-picked" : "")}
+            aria-current={r.id === pick ? "true" : undefined}
+            disabled={!r.ok}
+            onClick={() => {
+              setOpen(false);
+              onPick(r.id);
+            }}
+          >
+            <span className="c-annpick-glyph">{r.glyph}</span>
+            <span className="c-annpick-words">
+              <span className="chat-worktree-name">{r.word}</span>
+              <span className="c-annpick-hint">{r.hint}</span>
+            </span>
+            {r.id === pick ? <Check className="c-annpick-check" size={13} aria-hidden="true" /> : null}
+          </button>
+        ))}
+      </PopoverContent>
+    </Popover>
+  );
 }
 
 /** T:8114 `#anncta.busy` — a stop or a discard is in flight: the class the
@@ -222,7 +359,15 @@ export function AnnStrip({
   armed: armedProp,
   onComment,
   recSeat,
+  combined = false,
+  onAnnotate,
+  annotateAvailable = true,
 }: AnnStripProps) {
+  const [pick, setPickState] = useState<AnnPick>(readAnnPick);
+  const setPick = useCallback((next: AnnPick) => {
+    setPickState(next);
+    writeAnnPick(next);
+  }, []);
   if (!shown || !capable) return null;
   const blocked = blockedProp || !!disabledWhy;
   // `annOn`, which is NOT `mode !== "off"` in one window: Esc during
@@ -264,6 +409,59 @@ export function AnnStrip({
               // away. Its armed twin is already an export; this one now is too.
               title: annIdleTitleFor(paneNoun),
             };
+  // Both glyphs and both words are in the markup and NEITHER SPARE IS
+  // EVER SHOWN — T:296 hides the check and "Done" with no `.on`
+  // override anywhere, because a seat whose glyph or label is swapped
+  // re-lays the row out on every transition (T:3992, T:7689), and this
+  // row is right-anchored beside the ⋮. The seat's SPOKEN name does
+  // change (`seat.label` above, T:7695 `annBtnName`); its drawing does
+  // not, and the accent fill is the mode's one visible signal. The
+  // spare nodes stay for T's own reason: baked-in markup the stylesheet
+  // picks from, never a JS glyph swap.
+  const commentSeatNode = commentShown ? (
+    <button
+      type="button"
+      className={"c-annbtn" + (armed ? " on" : "")}
+      aria-pressed={armed ? "true" : "false"}
+      aria-label={disabledWhy || seat.label}
+      aria-disabled={aria.comment || blocked ? "true" : "false"}
+      title={disabledWhy || seat.title}
+      disabled={!onComment || aria.comment || blocked}
+      onClick={onComment}
+    >
+      <svg className="c-cmt-bubble" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M13.5 2.5h-11a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h2.5v2.9l3.4-2.9h5.1a1 1 0 0 0 1-1v-7a1 1 0 0 0-1-1z" />
+      </svg>
+      <svg className="c-cmt-done" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M2.5 8.5l3.5 3.5 7-8" />
+      </svg>
+      <span className="c-lbl c-cmt-word">Comment</span>
+      <span className="c-lbl c-done-word">Done</span>
+    </button>
+  ) : null;
+  // THE COMBINED SEAT: the live mode's seat, else the pick, then the chevron.
+  // The chevron rests while a mode is on (its seat is the way out) and while
+  // the chat is blocked; each menu row follows its own seat's gate.
+  const shownSeat = annSeatShown(mode, armed, pick, annotateAvailable);
+  // The chevron rests while the READER is in a mode (its seat is the way
+  // out); an Esc'd settle leaves it free, as the separate seats are.
+  const busy = armed;
+  const combinedSeat = (
+    <span className="c-annsplit">
+      {shownSeat === "comment" ? commentSeatNode : recSeat}
+      <AnnPickMenu
+        pick={pick}
+        disabled={busy || blocked}
+        commentOk={!!onComment && commentShown && !aria.comment && !blocked}
+        annotateOk={!!onAnnotate && annotateAvailable && !aria.annotate && !blocked}
+        onPick={(next) => {
+          setPick(next);
+          if (next === "comment") onComment?.();
+          else onAnnotate?.();
+        }}
+      />
+    </span>
+  );
   return (
     <div className={ctaClass(mode)}>
       {cameraShown ? (
@@ -275,36 +473,11 @@ export function AnnStrip({
           onClick={onScreenshot}
         />
       ) : null}
-      {commentShown ? (
-      <button
-        type="button"
-        className={"c-annbtn" + (armed ? " on" : "")}
-        aria-pressed={armed ? "true" : "false"}
-        aria-label={disabledWhy || seat.label}
-        aria-disabled={aria.comment || blocked ? "true" : "false"}
-        title={disabledWhy || seat.title}
-        disabled={!onComment || aria.comment || blocked}
-        onClick={onComment}
-      >
-        {/* Both glyphs and both words are in the markup and NEITHER SPARE IS
-            EVER SHOWN — T:296 hides the check and "Done" with no `.on`
-            override anywhere, because a seat whose glyph or label is swapped
-            re-lays the row out on every transition (T:3992, T:7689), and this
-            row is right-anchored beside the ⋮. The seat's SPOKEN name does
-            change (`seat.label` above, T:7695 `annBtnName`); its drawing does
-            not, and the accent fill is the mode's one visible signal. The
-            spare nodes stay for T's own reason: baked-in markup the stylesheet
-            picks from, never a JS glyph swap. */}
-        <svg className="c-cmt-bubble" viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M13.5 2.5h-11a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h2.5v2.9l3.4-2.9h5.1a1 1 0 0 0 1-1v-7a1 1 0 0 0-1-1z" />
-        </svg>
-        <svg className="c-cmt-done" viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M2.5 8.5l3.5 3.5 7-8" />
-        </svg>
-        <span className="c-lbl c-cmt-word">Comment</span>
-        <span className="c-lbl c-done-word">Done</span>
-      </button>
-      ) : null}
+      {combined ? (
+        combinedSeat
+      ) : (
+        <>
+          {commentSeatNode}
       {recSeat ?? (
         // The shape a host without the recorder gets. The seat is in the row in
         // every state (Akshil, 2026-09-06), so it renders dead rather than
@@ -324,6 +497,8 @@ export function AnnStrip({
           </svg>
           <span className="c-lbl">Annotate</span>
         </button>
+      )}
+        </>
       )}
     </div>
   );
