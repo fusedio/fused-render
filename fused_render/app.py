@@ -96,6 +96,28 @@ def openurls_target_path(raw_url: str) -> str:
     return open_target_path(raw_url)
 
 
+def openurls_app_folder(raw_url: str) -> str | None:
+    """The ~/Fused/app app folder a `file://` open names, else None.
+
+    The Spotlight launcher bundles (spotlight_apps.py) run `open -b <our id>
+    <app folder>`, and LaunchServices delivers that folder HERE as a
+    `file:///…/` URL — not through `openFiles:` (measured 2026-12-03). Such a
+    folder opens as the app, not in the explorer. Never raises.
+    """
+    try:
+        from urllib.parse import unquote, urlsplit
+
+        parts = urlsplit(raw_url)
+        if parts.scheme != "file" or parts.netloc not in ("", "localhost"):
+            return None
+        from fused_render.spotlight_apps import app_folder_for
+
+        return app_folder_for(unquote(parts.path))
+    except Exception:  # noqa: BLE001 — an AppKit delegate must never raise
+        logger.debug("app-folder check failed for %s", raw_url, exc_info=True)
+        return None
+
+
 # ---- quit-time close of duckdb's default connection -------------------------
 
 
@@ -1952,6 +1974,8 @@ def main() -> None:
         "launcher": None,    # launcher_panel.LauncherController, after the windows
         "pill": None,        # recording_pill_panel.RecordingPillController
         "restored": [],      # relaunch placeholders [(url, window)] awaiting the server
+        "pending_apps": [],  # app folders opened before the server was ready
+        "open_app": None,    # `_open_app_native`, set once the windows exist
     }
 
     def _open_target(target: str, as_tab: bool = False) -> None:
@@ -1982,15 +2006,41 @@ def main() -> None:
     # application:openFiles:. rumps's delegate (rumps.rumps.NSApp, a pyobjc
     # NSObject subclass) doesn't implement it — adding the method to the class
     # is all that's needed; pyobjc registers the selector automatically.
+    def open_app_folder(fs_path: str) -> None:
+        # An app folder in ~/Fused/app: its own app window, as the launcher
+        # opens it — the Spotlight launcher bundles (spotlight_apps.py) send
+        # their folder, which arrives through openURLs (a file:// URL) or
+        # openFiles. Queued like a file view until the server is up.
+        hook = state["open_app"]
+        if state["ready"] and hook is not None:
+            from PyObjCTools import AppHelper
+
+            logger.info("opening app folder: %s", fs_path)
+            AppHelper.callAfter(hook, fs_path)
+        else:
+            logger.info("queuing app folder until server is ready: %s", fs_path)
+            state["pending_apps"].append(fs_path)
+
     def application_openFiles_(self, _app, filenames):
         # This is the "Right-Click open" path: Finder "Open with Fused Render".
         # Log the raw filenames the OS handed us — if a view later 500s, the
         # log ties the failing URL back to the file the user actually clicked.
-        names = [str(n) for n in filenames]
-        logger.info("Finder open-files event: %s", names)
-        state["docs"] = True
-        for name in names:
-            open_file_view(name)
+        # Never raises: an exception escaping an AppKit delegate method
+        # aborts the process silently.
+        try:
+            from fused_render.spotlight_apps import app_folder_for
+
+            names = [str(n) for n in filenames]
+            logger.info("Finder open-files event: %s", names)
+            state["docs"] = True
+            for name in names:
+                app_dir = app_folder_for(name)
+                if app_dir is not None:
+                    open_app_folder(app_dir)
+                else:
+                    open_file_view(name)
+        except Exception:
+            logger.exception("open-files event failed")
 
     rumps.rumps.NSApp.application_openFiles_ = application_openFiles_
 
@@ -2046,6 +2096,12 @@ def main() -> None:
                 # HERE: the bootstrap reopens the windows the predecessor
                 # recorded once the server is ready — relaunch_windows.py.)
                 logger.info("launch deep link: ensuring app/server only, no tab")
+                continue
+            app_dir = openurls_app_folder(raw)
+            if app_dir is not None:
+                # An app folder in ~/Fused/app (a Spotlight launcher bundle):
+                # the app's own window, not its folder in the explorer.
+                open_app_folder(app_dir)
                 continue
             try:
                 target = f"http://127.0.0.1:{port}" + openurls_target_path(raw)
@@ -2315,6 +2371,25 @@ def main() -> None:
         pending, state["pending"] = state["pending"], []
         for target in pending:
             _open_target(target)
+        pending_apps, state["pending_apps"] = state["pending_apps"], []
+        if pending_apps:
+            from PyObjCTools import AppHelper
+
+            from fused_render import window_policy
+        for app_dir in pending_apps:
+            if state["open_app"] is not None:
+                AppHelper.callAfter(state["open_app"], app_dir)
+            else:
+                _open_target(f"http://127.0.0.1:{port}" + window_policy.shell_path_for(app_dir))
+        # Fused apps in macOS Spotlight (spotlight_apps.py): one launcher
+        # bundle per ~/Fused/app app, synced in the background. The packaged
+        # release app only; never on the startup path.
+        try:
+            from fused_render import spotlight_apps
+
+            spotlight_apps.start()
+        except Exception:
+            logger.exception("spotlight launchers failed to start")
         # Windows `_kickoff` already reopened as placeholders: navigate them.
         restored = state.get("restored") or []
         if restored:
@@ -2552,6 +2627,10 @@ def main() -> None:
                     None, url.rstrip("/") + window_policy.shell_path_for(fs_path)):
                 return
             manager.focus_or_open_app(fs_path)
+
+        # A Spotlight launcher bundle's open (spotlight_apps.py): a window,
+        # never a host tab, like a launcher pick (D1571).
+        state["open_app"] = lambda fs_path: _open_app_native(fs_path, as_tab=False)
 
         def _open_bot_native(bid: str, as_tab: bool = True) -> None:
             """A bot picked in the launcher or clicked in the menu-bar Dock:

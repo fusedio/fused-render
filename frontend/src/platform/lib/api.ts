@@ -1796,6 +1796,9 @@ export interface Prefs {
   // `available` is false off macOS and under `fused-render serve`, where the
   // section is not rendered. OPTIONAL like `launcher`.
   native_windows?: { enabled: boolean; available: boolean };
+  /** Launcher bundles for macOS Spotlight (spotlight_apps.py); `available`
+   *  only in the packaged release Mac app. */
+  spotlight_apps?: { enabled: boolean; available: boolean };
   // Device features this machine lacks, each with the one-line reason
   // (fused_render/shell/prefs.py `_unavailable_features`). Absent key =
   // available. The Preferences rows tagged `needs` stay visible but disabled.
@@ -2222,6 +2225,10 @@ export function putLauncherRowModifier(modifier: string): Promise<Prefs> {
 
 export function putNativeWindowsEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { native_windows_enabled: enabled });
+}
+
+export function putSpotlightAppsEnabled(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { spotlight_apps_enabled: enabled });
 }
 
 export function putChromiumWindowsEnabled(enabled: boolean): Promise<Prefs> {

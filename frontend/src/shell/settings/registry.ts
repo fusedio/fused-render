@@ -185,6 +185,16 @@ const ENTRIES = [
     keywords: "browser tabs window desktop safari chrome",
   },
   {
+    id: "spotlight-apps",
+    group: "general",
+    section: "Windows & updates",
+    label: "Show apps in Spotlight",
+    description: "Open apps in ~/Fused/app from Spotlight (⌘Space), Launchpad and the Dock. A launcher for each app lives in ~/Applications/Fused Apps. Off removes them.",
+    keywords: "spotlight command space launchpad dock applications raycast alfred search",
+    macOnly: true,
+    available: ({ prefs }) => !!prefs.spotlight_apps?.available,
+  },
+  {
     // THE IN-APP SEARCH'S KEY (SPEC §57): every platform, unlike the launcher
     // rows below (the native panel is the Mac app's alone).
     id: "search-hotkey",
