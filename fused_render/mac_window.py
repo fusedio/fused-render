@@ -1662,6 +1662,23 @@ class WindowManager:
                 urls.append(u)
         return urls
 
+    def host_snapshot_urls(self) -> list[str]:
+        """`snapshot_urls`, workspace host windows only (tabs mode): what an
+        ordinary quit records for the next launch (app.py `_save_session`).
+        An app's run window or a popup is not a tab strip to bring back.
+        Main thread only."""
+        urls = []
+        for w in list(self._windows):
+            if w.ns is None or not w.workspace_host:
+                continue
+            try:
+                u = w.current_url()
+            except Exception:  # noqa: BLE001 — one dead window must not lose the rest
+                continue
+            if u:
+                urls.append(u)
+        return urls
+
     def save_frames(self) -> None:
         """Persist every window's frame now. A relaunch leaves its windows up
         and ends in `os._exit`, so no `close` runs `teardown` -> `save_frame`;

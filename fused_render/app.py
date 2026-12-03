@@ -1030,6 +1030,17 @@ RELAUNCH_WINDOWS_FILE = os.path.join(APP_SUPPORT_DIR, "relaunch-windows.json")
 # unrelated launch would be a surprise.
 RELAUNCH_SNAPSHOT_MAX_AGE_S = 2 * RELAUNCH_DEADLINE_S
 
+# Tabs mode's "continue where you left off": the workspace host windows open at
+# an ordinary quit, recorded just before they close (`_close_windows`) and
+# reopened by the next plain launch in place of the Home window. A host's URL
+# IS its whole strip (`_tabs`, `_pinned`, the active tab), and a host mounts
+# only its active tab's frame (WorkspaceHost TM-5), so every other tab comes
+# back in the strip and loads when first clicked. Same format and helpers as
+# RELAUNCH_WINDOWS_FILE, but no age limit — yesterday's tabs are the point —
+# and still one-shot (read deletes it), so a tab that crashes the app at boot
+# is not replayed on every launch after.
+LAST_SESSION_FILE = os.path.join(APP_SUPPORT_DIR, "last-session-windows.json")
+
 #: Fallback for where the menu-bar icon is seeded the first time the app
 #: launches, in points from the right edge of the screen (see the autosave-name
 #: block in main()). Used only when Control Center's own defaults hold no item
@@ -2135,10 +2146,48 @@ def main() -> None:
             from Foundation import NSThread
 
             if NSThread.isMainThread():
+                _save_session(manager)
                 manager.close_all()
                 manager.shutdown_engines()
         except Exception:
             logger.debug("closing windows on quit failed", exc_info=True)
+
+    def _save_session(manager) -> None:
+        """Record the open workspace host windows for the next launch
+        (LAST_SESSION_FILE). Once per quit: both quit entrances run
+        `_close_windows`, and the second would find no windows and erase
+        the first's record. No host open (tabs off, or every host window
+        closed before quitting) clears the file, so the next launch opens
+        Home as it always did. Main thread (asks WebKit for each URL)."""
+        if state.get("session_saved"):
+            return
+        state["session_saved"] = True
+        try:
+            targets = relaunch_windows.targets_from_urls(manager.host_snapshot_urls(), port)
+            logger.info("quit: recording %d tab window(s) for the next launch", len(targets))
+            relaunch_windows.write_snapshot(LAST_SESSION_FILE, targets)
+        except Exception:
+            logger.warning("could not record the open tabs for the next launch",
+                           exc_info=True)
+
+    def _restore_session() -> bool:
+        """Reopen the host windows the last quit recorded (`_save_session`),
+        each on its own URL — its whole tab strip, pins included; only the
+        active tab loads. Native windows with tabs mode on only; anything
+        else leaves the file for a later launch. True if anything opened."""
+        manager = state.get("windows")
+        if manager is None or not getattr(manager, "enabled", False):
+            return False
+        from fused_render.shell.prefs import workspace_tabs_enabled
+
+        if not workspace_tabs_enabled():
+            return False
+        paths = relaunch_windows.take_snapshot(LAST_SESSION_FILE, max_age_s=float("inf"))
+        for path in paths:
+            _open_target(f"http://127.0.0.1:{port}" + path)
+        if paths:
+            logger.info("launch: reopened %d tab window(s) from the last quit", len(paths))
+        return bool(paths)
 
     _appkit_terminate = make_appkit_terminate_hook(state, reply=_reply_to_appkit)
 
@@ -2283,9 +2332,13 @@ def main() -> None:
                 RELAUNCH_WINDOWS_FILE, max_age_s=RELAUNCH_SNAPSHOT_MAX_AGE_S):
             state["docs"] = True
             _open_target(f"http://127.0.0.1:{port}" + path)
-        # Home window only when this launch wasn't a document double-click.
+        # Home window only when this launch wasn't a document double-click —
+        # and, in tabs mode, the last quit's tab windows instead when it left
+        # any (`_restore_session`). A document / deep-link launch leaves
+        # them recorded: its page would race a host still booting.
         if not state["docs"] and not os.environ.get("FUSED_RENDER_NO_BROWSER"):
-            _open_target(url)
+            if not _restore_session():
+                _open_target(url)
 
     class FusedRenderStatusApp(rumps.App):
         def __init__(self):
