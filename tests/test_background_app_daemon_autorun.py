@@ -43,8 +43,8 @@ def _guard_source():
         source = f.read()
     flags = _slice(source, _FLAG_START, _FLAG_END)
     daemon = _slice(source, _DAEMON_START, _DAEMON_END)
-    should_install = _slice(source, "  function shouldInstall(", "\n  }\n")
-    return flags + "\n" + should_install + "\n" + daemon
+    settle = _slice(source, "  function shouldInstall(", "    return data.result;\n  }\n")
+    return flags + "\n" + settle + "\n" + daemon
 
 
 def _run(method, args_js, responses):
@@ -72,6 +72,8 @@ def _run(method, args_js, responses):
       function callHeaders(extra) {{ return Object.assign({{}}, extra || {{}}); }}
       const installs = [];
       function installEnv(need, py, own) {{ installs.push([need.key, py, own]); return Promise.resolve(); }}
+      const watched = [];
+      function watchPath(p) {{ watched.push(p); }}
       const routes = new Map([{routes_js}]);
       let calls = [];
       globalThis.fetch = (url, opts) => {{
@@ -89,8 +91,8 @@ def _run(method, args_js, responses):
     """
     call = f"""
       fused_daemon_{method}({args_js}).then(
-        (value) => console.log(JSON.stringify({{ok: true, value, calls, installs}})),
-        (err) => console.log(JSON.stringify({{ok: false, message: err.message, type: err.type, calls, installs}})),
+        (value) => console.log(JSON.stringify({{ok: true, value, calls, installs, watched}})),
+        (err) => console.log(JSON.stringify({{ok: false, message: err.message, type: err.type, calls, installs, watched}})),
       );
     """
     alias = f"const fused_daemon_{method} = daemon{'.' + method};"
@@ -298,7 +300,8 @@ def test_start_then_wrong_method_is_caught_from_starts_own_protocol():
 
 
 def test_run_installs_what_the_call_needs_then_runs_it_and_never_loops():
-    need = {"ok": False, "needs_install": {"key": "k", "py": "/apps/x/reader.py"},
+    need = {"ok": False, "needs_install": {"key": "k", "py": "/apps/x/reader.py",
+                                           "pyproject": "/apps/x/pyproject.toml"},
             "error": {"type": "EnvNotInstalled", "message": "not installed yet"}}
     status = {"ok": True, "json": {"engine_id": "e1", "running": True}}
     done = _run("run", "{}", {"/api/apps/background/status": status,
@@ -308,3 +311,4 @@ def test_run_installs_what_the_call_needs_then_runs_it_and_never_loops():
     assert (done["ok"], done["value"]) == (True, 3)
     assert (looped["ok"], looped["type"]) == (False, "EnvNotInstalled")
     assert done["installs"] == looped["installs"] == [["k", "/apps/x/reader.py", "/apps/x/index.html"]]
+    assert "/apps/x/pyproject.toml" in looped["watched"]

@@ -102,7 +102,7 @@ class FakeEnv:
 
     def start(self, project_dir, **kw):
         self.starts.append(project_dir)
-        return {"stage": "spawn", "pct": 1, "done": False, "error": None}
+        return {"key": "key", "stage": "spawn", "pct": 1, "done": False, "error": None}
 
     def progress(self, key):
         if self.error:
@@ -546,6 +546,8 @@ def _main_folder(tmp_path, dep):
 def test_a_fresh_main_app_waits_for_its_venv_instead_of_failing_on_the_fallback(
         client, tmp_path, monkeypatch):
     folder = _main_folder(tmp_path, "fr_first_run_dep")
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "outer"\nversion = "0"\ndependencies = ["outer_dep"]\n')
     eid = background_apps.engine_id_for(os.path.realpath(str(folder)))
     site = tmp_path / "venv-site"
     site.mkdir()
@@ -561,8 +563,13 @@ def test_a_fresh_main_app_waits_for_its_venv_instead_of_failing_on_the_fallback(
 
         first = call().json()
         assert first["error"]["type"] == "EnvNotInstalled", first
-        assert first["needs_install"]["py"] == str(folder / "compute.py")
+        need = first["needs_install"]
+        assert need["py"] == str(folder / "compute.py")
+        install = client.post("/api/env/install", headers=HDRS,
+                              json={"py": need["py"], "app": need["app"]})
+        assert install.json()["project"] == str(folder) == env.starts[-1]
 
+        engine_host._terminate(engine_host.current(eid))
         env.finish(f'#!/bin/sh\nPYTHONPATH="{site}" exec "{sys.executable}" "$@"\n')
         second = call().json()
         assert (second["ok"], second.get("result")) == (True, "from-venv"), second
@@ -572,7 +579,7 @@ def test_a_fresh_main_app_waits_for_its_venv_instead_of_failing_on_the_fallback(
         engine_host.stop(eid)
 
 
-def test_the_watcher_and_a_call_moving_the_worker_at_once_restart_it_once(
+def test_moving_onto_the_venv_restarts_once_and_never_keeps_a_fallback(
         tmp_path, monkeypatch):
     folder = _main_folder(tmp_path, "fr_dep")
     f = os.path.realpath(str(folder))
@@ -594,3 +601,9 @@ def test_the_watcher_and_a_call_moving_the_worker_at_once_restart_it_once(
     background_apps._move_onto_venv(f, start_if_stopped=False)
     assert background_apps.hold_for_env(fallback) is None
     assert [c.python for c in spawned] == [env.venv_python]
+
+    engine_host._children[eid] = engine_host.Child(
+        engine_id=eid, python=sys.executable, daemon=engine_host.DEFAULT_DAEMON,
+        cache="c", version="v1", pid=2, module=str(folder / "compute.py"), folder=f)
+    background_apps._move_onto_venv(f, start_if_stopped=False)
+    assert [c.python for c in spawned] == [env.venv_python] * 2

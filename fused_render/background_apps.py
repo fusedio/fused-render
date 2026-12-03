@@ -566,13 +566,28 @@ def _move_onto_venv(folder: str, start_if_stopped: bool,
 def hold_for_env(child) -> dict | None:
     from fused_render import envinstall
     from fused_render.engine import _needs_install_dict
+    from fused_render.server import engine_host
 
-    if interpreter_for(child.folder) == sys.executable:
+    venv_python = interpreter_for(child.folder)
+    if venv_python == sys.executable:
         return None
-    if envinstall.is_installed(child.folder):
-        _move_onto_venv(child.folder, start_if_stopped=False)
+    if envinstall.is_installed(child.folder) and os.path.isfile(venv_python):
+        engine_host.restart(child.engine_id, failed=child,
+                            version=version_for(child.folder, venv_python),
+                            python=venv_python)
         return None
-    return _needs_install_dict(child.folder, abs_path=child.module)
+    held = _needs_install_dict(child.folder, abs_path=child.module)
+    held["needs_install"]["app"] = child.folder
+    return held
+
+
+def env_folder_for_main(folder: str, py: str) -> str | None:
+    manifest = load_manifest(folder)
+    if (manifest is None or not manifest.main
+            or os.path.realpath(manifest.main) != os.path.realpath(py)
+            or interpreter_for(manifest.folder) == sys.executable):
+        return None
+    return manifest.folder
 
 
 def resurrect_autostart(shutdown_event=None) -> None:

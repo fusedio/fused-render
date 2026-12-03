@@ -5,7 +5,7 @@ declares packages that are not installed yet, instead of blocking on a download
 that cannot fit runPython's ~30s budget. These three endpoints are what the
 page shell's loader then drives: start it, watch it, stop it.
 
-The project is always re-derived from the .py on disk here, never taken from
+The project is always re-derived from the .py on disk here, never trusted from
 the request: the key the loader fills has to be the key the run then looks for,
 and one source for both is the only way that stays true.
 """
@@ -41,6 +41,10 @@ def _project_for(body: dict):
         )
     if not os.path.isfile(resolved):
         return None, _error(f"no such Python file: {resolved}")
+    if body.get("app"):
+        from fused_render import background_apps
+
+        return background_apps.env_folder_for_main(str(body["app"]), resolved), None
     from fused_render import projectenv
 
     return projectenv.project_env_for(resolved), None

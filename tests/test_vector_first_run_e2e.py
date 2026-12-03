@@ -21,8 +21,7 @@ FIELDS = {"type": "FeatureCollection", "features": [
      "geometry": {"type": "Polygon", "coordinates": [[[i, 0], [i + 1, 0], [i + 1, 1], [i, 0]]]}}
     for i in range(3)]}
 STATUS = ("() => { const s = document.getElementById('status');"
-          " return s ? [s.textContent, s.className, document.body.innerText.includes('Preparing')]"
-          " : ['', '', false]; }")
+          " return s ? [s.textContent, s.className] : ['', '']; }")
 
 
 def _until(fn, timeout):
@@ -63,10 +62,11 @@ def test_vector_first_open_on_a_fresh_home_installs_then_draws(tmp_path):
 
     try:
         _until(up, 60)
-        seen = []
+        seen, installs = [], []
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
             page = browser.new_page()
+            page.on("request", lambda r: installs.append(r.url) if "/api/env/install" in r.url else None)
             page.goto(origin + "/view" + quote(str(data)))
 
             def vector_frame():
@@ -82,7 +82,11 @@ def test_vector_first_open_on_a_fresh_home_installs_then_draws(tmp_path):
 
             _until(drawn, 900)
         assert seen[-1][0] == "features: 3"
-        assert any(s[2] for s in seen), "the install progress never showed"
+        assert installs, "the page never joined the install"
     finally:
-        server.kill()
-        server.wait(timeout=15)
+        server.terminate()
+        try:
+            server.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.wait(timeout=15)
