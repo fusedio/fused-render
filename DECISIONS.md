@@ -8822,3 +8822,8 @@ The "N% until auto-compact" line over the box is gone. The ring shows "N% left" 
 
 - **Decision (the owner's, Akshil, the day D1575 merged).** (1) "When from left sidebar don't replace the tab, always a new tab from recents": every Recent icon and every favourite on a host's rail opens a tab of its own, as the four page icons already did (`GlobalSidebar` `pageTab` → `openPage(href, { newTab: true })`); the host switches to the tab already on that page, so a second click never doubles it. (2) "In right rail the sidebar icon should be a toggle, it shouldn't go away": the panel button keeps the Tasks door's old seat whether the panel is open or closed (`drawsShowPanel` is true beside any panel) — closed it reads "Show the panel" and opens the active tab's Claude home, open it reads "Hide the panel", wears the open look (`aria-pressed`) and hides the panel (`RailPanel.hide`). (3) "In + new menu why are + new app and + canvas different color": the two "+" rows were muted and only the row under the pointer read bright; they wear the menu's own colour now, as Search does.
 - **Supersedes.** D1575 (8)'s "while the panel is closed" and its Recent / favourite click rule (the old sidebar rule: the active unpinned tab went there).
+
+## D1577: Tabs mode — the rail shows at most seven favourites (2026-12-03, rail-fav-cap)
+
+- **Decision (the owner's, Akshil).** "For bookmarks let's add a cap of 7": a host's left rail draws the first seven favourites (`sidebar-rail-lib` `railFavourites`, `RAIL_FAVS_MAX`) — the sidebar's order, out of their folders, a missing one left out before the cap — and the height fit still drops Recent first, then whole favourites. Every favourite stays in the + menu's Favourites list.
+- **Supersedes.** D1575 (4)'s "no cap".

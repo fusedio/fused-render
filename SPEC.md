@@ -13550,8 +13550,8 @@ nothing here exists and nothing changes.
   that never expands, top to bottom: the Fused mark (Home, where the Expand
   button stood; lit while Home is the page), Tasks, Bots, AI Models,
   Community, a separator, Recent (the desk's apps and canvases together, by
-  last open, as many whole icons as fit, at most 7), every favourite as an
-  icon, the setup ring, Settings. No Search and no "+" on it (⌘K and the +
+  last open, as many whole icons as fit, at most 7), the first seven
+  favourites as icons (D1577), the setup ring, Settings. No Search and no "+" on it (⌘K and the +
   menu). Highlights compare against the active tab's own
   URL.
 - **WS-13 The wizard is the whole window.** A hop to `/onboarding` is never a
