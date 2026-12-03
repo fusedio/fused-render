@@ -102,6 +102,9 @@ export const ANN_LAYER_CSS: string = [
   ".annbar.rec .tag { color: var(--error, #f26d6d); }",
   ".annbar .txt { min-width: 0; color: var(--fg, #ececf1); font-size: 13px; white-space: nowrap;"
   + " overflow: hidden; text-overflow: ellipsis; }",
+  ".annbar .dest { flex: 0 1 auto; min-width: 0; max-width: 24ch; color: var(--dim, #9a9fa9);"
+  + " font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
+  ".annbar.t0 .dest { display: none; }",
   ".annbar .slot { display: flex; align-items: center; flex-shrink: 0; }",
   ".annbar .slot:empty { display: none; }",
   ".annbar .done, .annbar.rec .stop { border: 1px solid var(--accent, #d97757); border-radius: 8px;"
@@ -204,9 +207,20 @@ export interface AnnLayerBindings {
 /** T:6499 `annInjectLayer` — the layer in the TARGET's own document, where the
  *  coordinate space is the one `rectOf` already works in and the pins scroll
  *  with the content for free. */
+/** The layer host's record of which instance claimed it last — set only when
+ *  the caller passes an `owner` (several instances that can share one frame:
+ *  the workspace panel's kept chats, SPEC §56 WS-55). Without one nobody
+ *  claims, and every removal is the old unconditional one. */
+interface LayerHost {
+  __fusedAnnLayerOwner?: object;
+}
+
 export function injectLayer(
   doc: Document | null,
   barHandlers: AnnBarHandlers,
+  /** The claiming instance (shared frames only): the host is marked as its,
+   *  so another instance's late `removeLayer(doc, itsOwner)` leaves it be. */
+  owner?: object,
 ): AnnLayerBindings | null {
   if (!doc || !doc.body) return null;
   let host = doc.querySelector("[" + ANN_LAYER_MARK + "]") as HTMLElement | null;
@@ -246,6 +260,7 @@ export function injectLayer(
   }
   const root = host.shadowRoot;
   if (!root) return null;
+  if (owner) (host as HTMLElement & LayerHost).__fusedAnnLayerOwner = owner;
   const bar = root.querySelector(".annbar") as HTMLElement | null;
   // A host we FOUND was built by an earlier mount, and the bar inside it still
   // reads that mount's Done / ■ / trash. Re-pointed on every resolve, the same
@@ -262,10 +277,19 @@ export function injectLayer(
 
 /** T:8794's removal, with the bar's ResizeObserver taken down first: our layer
  *  is a node in a document we do not own, and nothing over there survives us to
- *  clean it up. Idempotent — no host is the same outcome as one removed. */
-export function removeLayer(doc: Document | null): void {
+ *  clean it up. Idempotent — no host is the same outcome as one removed.
+ *
+ *  With `owner` (shared frames): only a host that instance claimed last comes
+ *  out — one another instance has since claimed is ITS layer, painted this
+ *  frame, and a late release must not blank it. Returns the host it removed,
+ *  so the caller can tell "I removed it" from "it was removed under me". */
+export function removeLayer(doc: Document | null, owner?: object): HTMLElement | null {
   const host = doc && (doc.querySelector("[" + ANN_LAYER_MARK + "]") as HTMLElement | null);
-  if (!host) return;
+  if (!host) return null;
+  if (owner) {
+    const claimed = (host as HTMLElement & LayerHost).__fusedAnnLayerOwner;
+    if (claimed && claimed !== owner) return null;
+  }
   const root = host.shadowRoot;
   disposeBarNode(root ? (root.querySelector(".annbar") as HTMLElement | null) : null);
   try {
@@ -273,6 +297,7 @@ export function removeLayer(doc: Document | null): void {
   } catch {
     /* the document went first */
   }
+  return host;
 }
 
 export interface XOLayerOptions {
@@ -434,6 +459,10 @@ export interface PinPaint {
   xo: boolean;
   resolve(c: Annotation, doc: Document | null): Element | null;
   onPinClick(c: Annotation, left: number, top: number): void;
+  /** Is this note a note of the page on screen (`ann/pages.noteOnPage`)? A
+   *  note of another page draws no pin here — its anchors mean nothing in this
+   *  document — and keeps its chip. Absent: every note is (one page). */
+  onPage?(c: Annotation): boolean;
 }
 
 /**
@@ -459,6 +488,9 @@ export function paintPins(p: PinPaint): void {
   const doc = p.doc;
   p.list.forEach((c, i) => {
     if (c.sent || (c.createdAt || 0) < p.roundStart) return;
+    // The letter stays the note's index in the WHOLE list (below), so a pin
+    // and its chip agree whichever pages the other notes are on.
+    if (p.onPage && !p.onPage(c)) return;
     const spot = pinSpotOf(c, doc, p.xo, p.resolve);
     if (!spot) return;
     const at = pinAt(spot.x, spot.y, host);

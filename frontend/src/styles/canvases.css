@@ -821,6 +821,58 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
 
 /* Custom environment with no settings.toml: the prompt that stands where the
    sign-in button would, and the editor modal it opens. */
+/* Signed out: the page's one job is the sign-in, so it gets an empty state
+   of its own (a dashed panel, centred) instead of a bare button under the
+   title. */
+.canvases-signin {
+  margin-top: 24px;
+  padding: 56px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+}
+
+.canvases-signin-icon {
+  width: 28px;
+  height: 28px;
+  color: var(--fg-muted);
+}
+
+.canvases-signin-icon.is-spinning {
+  animation: canvases-refreshing-spin 0.9s linear infinite;
+}
+
+.canvases-signin-title {
+  margin: 14px 0 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.canvases-signin-text {
+  margin: 6px 0 0;
+  max-width: 420px;
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.canvases-signin-actions {
+  margin-top: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.canvases-signin-actions .canvases-sub {
+  margin: 0;
+  flex-basis: 100%;
+}
+
 .canvases-settings-prompt {
   display: flex;
   align-items: center;
@@ -1057,4 +1109,21 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
     float: none;
     margin: 0 0 6px -6px;
   }
+}
+
+/* A canvas's initials tile (apps/canvases/tile.tsx CanvasTile): AppIcon drawn
+   soft — a pale wash of its hue with the letters in that hue — so a list of
+   canvases reads as canvases, not as loud app icons. The Home widget's icons
+   grid, the sidebar's Canvases rows and rail, and the tab strip all draw it. */
+.as-icon.canvas-tile {
+  background: color-mix(in srgb, var(--tint-hue) 16%, var(--bg));
+  color: color-mix(in srgb, var(--tint-hue) 80%, var(--fg));
+  box-shadow: none;
+  font-weight: 650;
+}
+.as-icon.canvas-tile::after {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint-hue) 28%, transparent);
+}
+.as-icon.canvas-tile .as-icon-initials {
+  text-shadow: none;
 }

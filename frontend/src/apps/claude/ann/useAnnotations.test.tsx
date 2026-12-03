@@ -16,13 +16,18 @@ import { installDomShim } from "@platform/lib/testDomShim";
 
 installDomShim();
 
-import { beforeEach, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { act, create } from "react-test-renderer";
 
-const { useAnnotations, seatsAria } = await import("./useAnnotations");
+const { useAnnotations, seatsAria, pictureOtherPages } = await import("./useAnnotations");
 const { createMemoryParamsStore } = await import("../params/store");
 const { isMac } = await import("@platform/lib/platform");
 import type { AnnotationsApi } from "./useAnnotations";
+import type { AnnPage } from "./types";
+const { ANN_OFFSCREEN_OTHER_PAGE, ANN_OFFSCREEN_PAGE_CAP } = await import("./types");
+import type { PageShot } from "./page-shots";
+import type { Annotation } from "./types";
+import type { CaptureResult } from "../shots/types";
 
 /** ONE body object shared by the fake document and its elements: `pathOf` walks
  *  `parentElement` until it reaches `doc.body`. */
@@ -200,20 +205,27 @@ function Probe(props: {
   /** `ok: false` is a composer that REFUSED the send — the round must then stay
    *  armed rather than disarming over notes nobody was handed. */
   autoSubmits: { n: number; ok?: boolean };
+  /** A chat with pages (SPEC §56 WS-55): the page on screen. */
+  page?: () => AnnPage | null;
+  /** The host's marked frame, when it moves (a tab switch); else `frame`. */
+  target?: () => HTMLIFrameElement | null;
+  /** The paint queue's frame; at once unless a test holds paints back. */
+  raf?: (cb: () => void) => void;
 }) {
   const [params] = [PARAMS];
   const ann = useAnnotations({
     params,
     hosted: false,
     noPane: false,
-    annotateTarget: () => props.frame,
+    annotateTarget: props.target ?? (() => props.frame),
+    ...(props.page ? { page: props.page } : {}),
     canSend: () => true,
     autoSubmit: () => {
       props.autoSubmits.n += 1;
       return props.autoSubmits.ok !== false;
     },
     document: props.ownDoc,
-    raf: (cb) => cb(),
+    raf: props.raf ?? ((cb) => cb()),
   });
   api = ann;
   ann.bindPop(props.pop);
@@ -227,15 +239,39 @@ beforeEach(() => {
   api = null;
 });
 
-function mount() {
+function mount(
+  page?: () => AnnPage | null,
+  owner?: ReturnType<typeof registry>,
+  target?: () => HTMLIFrameElement | null,
+  raf?: (cb: () => void) => void,
+) {
   const f = framed();
+  // The tab page's own document, which owns the target frame (SPEC §56 WS-55).
+  if (owner) {
+    (f.frame as unknown as { ownerDocument: unknown }).ownerDocument = {
+      addEventListener: (t: string, fn: (e: unknown) => void, cap?: unknown) => {
+        if (cap === true) owner.add(t, fn);
+      },
+      removeEventListener: (t: string, fn: (e: unknown) => void, cap?: unknown) => {
+        if (cap === true) owner.remove(t, fn);
+      },
+    };
+  }
   const o = ownDocument();
   const p = popNode(o.doc);
   const autoSubmits = { n: 0 };
   let r!: ReturnType<typeof create>;
   act(() => {
     r = create(
-      <Probe frame={f.frame} ownDoc={o.doc} pop={p.pop} autoSubmits={autoSubmits} />,
+      <Probe
+        frame={f.frame}
+        ownDoc={o.doc}
+        pop={p.pop}
+        autoSubmits={autoSubmits}
+        {...(page ? { page } : {})}
+        {...(target ? { target } : {})}
+        {...(raf ? { raf } : {})}
+      />,
     );
   });
   mounted.push(r);
@@ -871,6 +907,150 @@ test("a wordless mark waits for the walkthrough's words, whoever presses send", 
   expect(out.notes.map((n) => n.content)).toContain("and this bit here");
 });
 
+// ── pages (SPEC §56 WS-55) ──────────────────────────────────────────────────
+
+test("a chat with pages stamps each note and badges only the page on screen", async () => {
+  const A: AnnPage = { key: "/a", label: "a.html", path: "/w/a.html", kind: "file" };
+  const B: AnnPage = { key: "/b", label: "Home", path: null, kind: "page" };
+  let page: AnnPage | null = A;
+  const w = mount(() => page);
+  act(() => {
+    api!.store.add({ content: "on a" });
+  });
+  page = B;
+  act(() => {
+    api!.store.add({ content: "on b" });
+  });
+  expect(api!.store.list().map((n) => n.page)).toEqual(["/a", "/b"]);
+
+  // On B: B's note is the picture's; A's goes with no badge and says why.
+  let shots = 0;
+  const opts = {
+    timeoutMs: 5_000,
+    strategies: {
+      native: async () => {
+        shots += 1;
+        return null;
+      },
+    },
+  };
+  let out!: Awaited<ReturnType<AnnotationsApi["overviewForSend"]>>;
+  await act(async () => {
+    out = await api!.overviewForSend(opts);
+  });
+  const by = Object.fromEntries(out.notes.map((n) => [n.content, n]));
+  expect(by["on a"].offscreen).toBe(ANN_OFFSCREEN_OTHER_PAGE);
+  // No picture was kept of A (nothing has been captured here), so it goes as
+  // words, and the result names the page the overview is of (WS-56).
+  expect(out.others ?? []).toEqual([]);
+  expect(out.page?.key).toBe("/b");
+  expect(by["on b"].offscreen).not.toBe(ANN_OFFSCREEN_OTHER_PAGE);
+  // Letters by whole-list position, whichever page.
+  expect([by["on a"].label, by["on b"].label]).toEqual(["A", "B"]);
+  expect(shots).toBe(1);
+
+  // A page with none of the notes on it photographs nothing at all.
+  page = { key: "/c", label: "c", path: null, kind: "page" };
+  shots = 0;
+  await act(async () => {
+    out = await api!.overviewForSend(opts);
+  });
+  expect(out.overview).toBeNull();
+  expect(shots).toBe(0);
+  expect(out.notes.every((n) => n.offscreen === ANN_OFFSCREEN_OTHER_PAGE)).toBe(true);
+  // The page poll is a timer: stop it before the next test.
+  act(() => w.r.unmount());
+});
+
+test("chips of another page's notes carry that page's label", () => {
+  let page: AnnPage | null = { key: "/a", label: "a.html", path: null, kind: "file" };
+  const w = mount(() => page);
+  act(() => {
+    api!.store.add({ content: "x" });
+  });
+  expect(api!.chips[0].pageLabel).toBeUndefined();
+  page = { key: "/b", label: "b", path: null, kind: "page" };
+  // The paint is what re-reads the page; any repaint will do.
+  act(() => api!.render());
+  expect(api!.chips[0].pageLabel).toBe("a.html");
+  act(() => w.r.unmount());
+});
+
+test("`seePage` reads the page on screen at once: no paint, no poll", () => {
+  let page: AnnPage | null = { key: "/a", label: "a.html", path: null, kind: "file" };
+  const w = mount(() => page);
+  act(() => {
+    api!.store.add({ content: "x" });
+  });
+  page = { key: "/b", label: "b", path: null, kind: "page" };
+  act(() => api!.seePage());
+  expect(api!.chips[0].pageLabel).toBe("a.html");
+  act(() => w.r.unmount());
+});
+
+// ── Escape and ⌘↩ in the tab page's own document (SPEC §56 WS-55) ───────────
+
+test("foreign posture: Escape and ⌘↩ are heard on the target frame's OWNER document too", () => {
+  const owner = registry();
+  const w = mount(() => ({ key: "/a", label: "a", path: null, kind: "page" }), owner);
+  act(() => api!.render());
+  // ONE capture keydown there, however many paints.
+  act(() => api!.render());
+  expect(owner.listeners.map((l) => l.type)).toEqual(["keydown"]);
+  arm();
+  expect(api!.mode).toBe("comment");
+  let prevented = 0;
+  act(() => owner.fire("keydown", { key: "Escape", preventDefault: () => prevented++ }));
+  expect(prevented).toBe(1);
+  expect(api!.mode).toBe("off");
+
+  // ⌘↩ finishes an armed round from there.
+  arm();
+  act(() => {
+    api!.store.add({ content: "x" });
+    owner.fire("keydown", doneChord({ preventDefault: () => prevented++ }));
+  });
+  expect(prevented).toBe(2);
+  expect(w.autoSubmits.n).toBe(1);
+});
+
+test("an UNARMED press on the owner document is nobody's: no preventDefault", () => {
+  const owner = registry();
+  mount(() => ({ key: "/a", label: "a", path: null, kind: "page" }), owner);
+  act(() => api!.render());
+  let prevented = 0;
+  act(() => {
+    owner.fire("keydown", { key: "Escape", preventDefault: () => prevented++ });
+    owner.fire("keydown", doneChord({ preventDefault: () => prevented++ }));
+  });
+  expect(prevented).toBe(0);
+});
+
+test("the owner-document listener comes off on unmount", () => {
+  const owner = registry();
+  const w = mount(() => ({ key: "/a", label: "a", path: null, kind: "page" }), owner);
+  act(() => api!.render());
+  expect(owner.listeners).toHaveLength(1);
+  act(() => w.r.unmount());
+  expect(owner.listeners).toHaveLength(0);
+});
+
+test("without pages no owner-document listener is ever bound", () => {
+  const owner = registry();
+  mount(undefined, owner);
+  act(() => api!.render());
+  expect(owner.listeners).toHaveLength(0);
+});
+
+test("without pages nothing is stamped and no chip is captioned", () => {
+  mount();
+  act(() => {
+    api!.store.add({ content: "x" });
+  });
+  expect("page" in api!.store.list()[0]).toBe(false);
+  expect(api!.chips[0].pageLabel).toBeUndefined();
+});
+
 // ── the hosted teardown (P3-17, P3-31; PR3 review findings #1 and #5) ───────
 
 /** The hosted mount's own rig: `hosted: true`, a recorder whose two endings are
@@ -923,7 +1103,7 @@ function findDeep(node: Record<string, unknown>, sel: string): unknown {
   return null;
 }
 
-function hostedMount() {
+function hostedMount(opts: { page?: () => AnnPage | null; gone?: { value: boolean } } = {}) {
   const f = framed();
   // The hosted layer is injected into the APP's document, so that document has
   // to be able to build nodes — the split layout's own never asks.
@@ -970,7 +1150,8 @@ function hostedMount() {
       params: PARAMS,
       hosted: true,
       noPane: false,
-      annotateTarget: () => f.frame,
+      annotateTarget: () => (opts.gone?.value ? null : f.frame),
+      ...(opts.page ? { page: opts.page } : {}),
       canSend: () => true,
       autoSubmit: () => {
         autoSubmits.n += 1;
@@ -1087,4 +1268,447 @@ test("`pagehide` is the same teardown, and it is unbound with the mount", () => 
   act(() => w.views.fire("pagehide", {}));
   expect(w.rec.abandons).toBe(1);
   expect(w.rec.ends).toBe(0);
+});
+
+// ── the foreign posture: a page with nothing to mark PAUSES (SPEC §56 WS-55) ─
+
+const PAGE_A: AnnPage = { key: "/a", label: "a.html", path: "/w/a.html", kind: "file", mode: "Code" };
+const HOME: AnnPage = { key: "/home", label: "Home", path: null, kind: "page" };
+
+test("foreign posture: a walkthrough survives a page with nothing to mark, and resumes on the next", () => {
+  const gone = { value: false };
+  let page: AnnPage = PAGE_A;
+  const w = hostedMount({ page: () => page, gone });
+  act(() => api!.arm());
+  w.startMic();
+  act(() => api!.store.syncModeParam("2"));
+  // The reader switches to Home: no target.
+  gone.value = true;
+  page = HOME;
+  act(() => api!.target.poll());
+  expect(w.rec.ends).toBe(0);
+  expect(api!.machine.mode()).toBe("recording");
+  expect(api!.machine.armed()).toBe(true);
+  // …and back to a page with something to mark: the param says "2", which
+  // must not read as a reload mid-walkthrough.
+  gone.value = false;
+  page = PAGE_A;
+  act(() => api!.target.poll());
+  expect(w.rec.ends).toBe(0);
+  expect(api!.machine.mode()).toBe("recording");
+  // …and ARMED: `mode()` reads "recording" off a live mic alone, so a
+  // walkthrough whose clicks were switched off here would still pass above.
+  expect(api!.machine.armed()).toBe(true);
+  act(() => w.r.unmount());
+});
+
+test("…outside the posture the same leave still ends it", () => {
+  const gone = { value: false };
+  const w = hostedMount({ gone });
+  act(() => api!.arm());
+  w.startMic();
+  gone.value = true;
+  act(() => api!.target.poll());
+  expect(w.rec.ends).toBe(1);
+  act(() => w.r.unmount());
+});
+
+test("foreign posture: a typed round pauses on a page with nothing to mark and re-arms after", () => {
+  const gone = { value: false };
+  let page: AnnPage = PAGE_A;
+  const w = hostedMount({ page: () => page, gone });
+  act(() => api!.arm());
+  gone.value = true;
+  page = HOME;
+  act(() => api!.target.poll());
+  expect(api!.machine.armed()).toBe(false);
+  expect(PARAMS.get("annmode")).toBe("1");
+  gone.value = false;
+  page = PAGE_A;
+  act(() => api!.target.poll());
+  expect(api!.machine.armed()).toBe(true);
+  act(() => w.r.unmount());
+});
+
+test("foreign posture: a note keeps its page's kind, its file's view and a canvas's selected node", () => {
+  const canvas: AnnPage = { key: "/canvases/prod/s", label: "s", path: "/c/s", kind: "canvas", node: "load_orders" };
+  let page: AnnPage = PAGE_A;
+  const w = mount(() => page);
+  act(() => {
+    api!.store.add({ content: "in code" });
+  });
+  page = canvas;
+  act(() => {
+    api!.store.add({ content: "on the canvas" });
+  });
+  const [a, b] = api!.store.list();
+  expect([a.pageKind, a.pageMode, a.pageNode]).toEqual(["file", "Code", undefined]);
+  expect([b.pageKind, b.pageMode, b.pageNode]).toEqual(["canvas", undefined, "load_orders"]);
+  act(() => w.r.unmount());
+});
+
+test("foreign posture: a card opened on one page saves its note to THAT page, whatever is on screen at Enter", () => {
+  // A chip of another page is exempt from the card's outside-click close, so
+  // pressing one with a card open put page B on screen under a card whose
+  // anchor is page A's — and the note was stamped B (review, PR #2616).
+  let page: AnnPage = { key: "/a", label: "a.html", path: "/w/a.html", kind: "file", tab: "t1" };
+  const w = mount(() => page);
+  arm();
+  clickApp(w);
+  page = { key: "/b", label: "b.html", path: "/w/b.html", kind: "file", tab: "t2" };
+  w.ta.value = "make this blue";
+  act(() => api!.popHandlers.commit(w.ta.value));
+  const note = api!.annotations[0]!;
+  expect([note.page, note.pageLabel, note.pagePath, note.anchorId]).toEqual(["/a", "a.html", "/w/a.html", "send"]);
+  // The host's tab id is never stamped on a note.
+  expect("tab" in note).toBe(false);
+  act(() => w.r.unmount());
+});
+
+// ── review round 2 (PR #2616) ───────────────────────────────────────────────
+
+test("a send right after a tab switch photographs the NEW page's frame, not the last synced one", async () => {
+  // The page is the host's live answer; the frame was the target's last sync,
+  // up to a poll behind a switch — the old page's pixels under the new name.
+  const A: AnnPage = { key: "/a", label: "a.html", path: "/w/a.html", kind: "file" };
+  const B: AnnPage = { key: "/b", label: "b.html", path: "/w/b.html", kind: "file" };
+  const fb = framed();
+  let page: AnnPage = A;
+  let frame: HTMLIFrameElement | null = null;
+  // Paints wait for a frame that never comes here, as a browser's wait for
+  // the next one: the send's own store write must not be what syncs.
+  const w = mount(() => page, undefined, () => frame, () => {});
+  frame = w.frame;
+  act(() => api!.target.poll());
+  // A note of B's (made there earlier); its write repaints, on A.
+  act(() => {
+    api!.store.add({ content: "on b", page: "/b", pageLabel: "b.html" });
+  });
+  // The reader switches to B, and sends before any poll or paint has run.
+  page = B;
+  frame = fb.frame;
+  const seen: Array<HTMLIFrameElement | null> = [];
+  const opts = {
+    timeoutMs: 5_000,
+    strategies: {
+      native: async (f: HTMLIFrameElement | null) => {
+        seen.push(f);
+        return null;
+      },
+    },
+  };
+  let out!: Awaited<ReturnType<AnnotationsApi["overviewForSend"]>>;
+  await act(async () => {
+    out = await api!.overviewForSend(opts);
+  });
+  expect(seen).toEqual([fb.frame]);
+  expect(out.page?.key).toBe("/b");
+  act(() => w.r.unmount());
+});
+
+test("an edit made while the send's pictures are taken is kept, and a note removed meanwhile stays gone", async () => {
+  mount();
+  act(() => {
+    api!.store.add({ content: "make this blue" });
+    api!.store.add({ content: "and this" });
+  });
+  const [first, second] = api!.store.list();
+  const held = heldCapture();
+  let send!: Promise<Awaited<ReturnType<AnnotationsApi["overviewForSend"]>>>;
+  act(() => {
+    send = api!.overviewForSend(held.opts);
+  });
+  act(() => {
+    api!.store.edit(first!.id, "make this red");
+    api!.store.remove(second!.id);
+  });
+  held.release();
+  let out!: Awaited<typeof send>;
+  await act(async () => {
+    out = await send;
+  });
+  expect(api!.store.list().map((n) => n.content)).toEqual(["make this red"]);
+  expect(out.notes.map((n) => [n.content, n.label])).toEqual([["make this red", "A"]]);
+});
+
+test("`stow` hands back the unsent notes, empties the list, ends the round and writes no param", () => {
+  let page: AnnPage = PAGE_A;
+  const w = mount(() => page);
+  arm();
+  act(() => {
+    api!.store.add({ content: "on a" });
+  });
+  const written = PARAMS.get("annotations");
+  let stowed: Annotation[] = [];
+  act(() => {
+    stowed = api!.stow();
+  });
+  expect(stowed.map((n) => n.content)).toEqual(["on a"]);
+  expect(api!.annotations).toEqual([]);
+  expect(api!.chips).toEqual([]);
+  expect(api!.machine.armed()).toBe(false);
+  // Where the notes go is the caller's: the param is as it was.
+  expect(PARAMS.get("annotations")).toBe(written);
+  // The next chat's params carry its own notes: `reload` reads them.
+  PARAMS.set({ annotations: null });
+  act(() => api!.reload());
+  expect(api!.annotations).toEqual([]);
+  PARAMS.set({ annotations: written ?? null });
+  act(() => api!.reload());
+  expect(api!.annotations.map((n) => n.content)).toEqual(["on a"]);
+  page = PAGE_A;
+  act(() => w.r.unmount());
+});
+
+// ── SEVERAL CHATS, ONE FRAME (foreign posture: the panel's kept chats) ─────
+//
+// The workspace panel keeps chats mounted, one shown, the rest handed no page
+// and no target. Two hooks over ONE framed document, handed over the way the
+// panel does it: in one commit, the shown chat's poll and the hidden one's,
+// in either order.
+
+function sharedHosted() {
+  const f = framed();
+  const fd = f.doc as unknown as Record<string, unknown>;
+  const make = (tag: string) => {
+    const n = shadowElem(tag, f.doc);
+    const attrs = new Map<string, string>();
+    n.setAttribute = (k: string, v: string) => attrs.set(k, v);
+    n.hasAttribute = (k: string) => attrs.has(k);
+    n.attrs = attrs;
+    // `paintPins` clears by `innerHTML = ""`: the fake's children follow it.
+    Object.defineProperty(n, "innerHTML", {
+      get: () => "",
+      set: (v: string) => {
+        if (v === "") (n.children as unknown[]).length = 0;
+      },
+    });
+    const base = n.attachShadow as () => Record<string, unknown>;
+    n.attachShadow = () => {
+      const root = base();
+      root.ownerDocument = f.doc;
+      return root;
+    };
+    return n;
+  };
+  fd.createElement = make;
+  fd.defaultView = {
+    scrollX: 0,
+    scrollY: 0,
+    getComputedStyle: () => css(),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  } as unknown as Window;
+  const body = shadowElem("body", f.doc);
+  const kids = body.children as Record<string, unknown>[];
+  // A body whose `remove()` really detaches, so "is the layer still there"
+  // has an answer.
+  body.appendChild = (kid: Record<string, unknown>) => {
+    kids.push(kid);
+    kid.remove = () => {
+      const i = kids.indexOf(kid);
+      if (i !== -1) kids.splice(i, 1);
+    };
+  };
+  fd.body = body;
+  const margins: Array<string | null> = [];
+  fd.documentElement = {
+    clientWidth: 800,
+    clientHeight: 600,
+    style: {
+      setProperty: (_n: string, v: string) => margins.push(v),
+      removeProperty: () => margins.push(null),
+    },
+  };
+  const hosts = () => kids.filter((k) => (k.attrs as Map<string, string> | undefined)?.has("data-fused-annotate"));
+  fd.querySelector = (sel: string) => (sel.startsWith("[") ? (hosts()[0] ?? null) : findDeep(body, sel));
+
+  let shown: "A" | "B" = "A";
+  const apis: Record<string, AnnotationsApi> = {};
+  const seats: Record<
+    string,
+    { doc: Document; pop: ReturnType<typeof popNode>; params: ReturnType<typeof createMemoryParamsStore> }
+  > = {};
+  function Seat({ name }: { name: "A" | "B" }) {
+    const seat = seats[name]!;
+    const ann = useAnnotations({
+      params: seat.params,
+      hosted: true,
+      noPane: false,
+      annotateTarget: () => (shown === name ? f.frame : null),
+      page: () => (shown === name ? PAGE_A : null),
+      canSend: () => true,
+      autoSubmit: () => true,
+      document: seat.doc,
+      raf: (cb) => cb(),
+    });
+    apis[name] = ann;
+    ann.bindPop(seat.pop.pop);
+    return null;
+  }
+  for (const name of ["A", "B"] as const) {
+    const doc = ownDocument().doc;
+    seats[name] = { doc, pop: popNode(doc), params: createMemoryParamsStore() };
+  }
+  let r!: ReturnType<typeof create>;
+  act(() => {
+    r = create(
+      <>
+        <Seat name="A" />
+        <Seat name="B" />
+      </>,
+    );
+  });
+  mounted.push(r);
+  /** The panel's commit: the flip, then both polls in the given order. */
+  const show = (name: "A" | "B", order: Array<"A" | "B"> = ["A", "B"]) => {
+    act(() => {
+      shown = name;
+      for (const n of order) apis[n]!.target.poll();
+    });
+  };
+  const click = () =>
+    act(() => {
+      f.docs.fire("click", {
+        target: appButton(),
+        clientX: 120,
+        clientY: 90,
+        altKey: false,
+        preventDefault() {},
+        stopPropagation() {},
+      });
+    });
+  const opened = (name: "A" | "B") => seats[name]!.pop.pop.style.display === "block";
+  const types = () => f.docs.listeners.map((l) => l.type);
+  return { f, apis, seats, show, click, opened, margins, hosts, types, r };
+}
+
+const SEVEN_TYPES = ["keydown", "pointerdown", "mousedown", "keyup", "mousemove", "click", "scroll"];
+
+describe("foreign posture: kept chats hand the page over", () => {
+  test("A → B → A, Comment on each: a click opens the SHOWN chat's card (the reported repro)", () => {
+    const w = sharedHosted();
+    expect(w.types()).toEqual(SEVEN_TYPES);
+    // B arrives while A's flags are still on the frame: it has to adopt
+    // anyway (it used to paint a bar over a page still wired to A).
+    w.show("B");
+    act(() => w.apis.B!.arm());
+    expect(w.types()).toEqual(SEVEN_TYPES);
+    w.click();
+    expect(w.opened("B")).toBe(true);
+    expect(w.opened("A")).toBe(false);
+    act(() => w.apis.B!.rescueComposer());
+    w.show("A");
+    act(() => w.apis.A!.arm());
+    expect(w.apis.A!.machine.armed()).toBe(true);
+    expect(w.margins[w.margins.length - 1]).toBe("43px");
+    expect(w.types()).toEqual(SEVEN_TYPES);
+    expect(w.f.frames.listeners.map((l) => l.type)).toEqual(["load"]);
+    expect(w.hosts()).toHaveLength(1);
+    w.click();
+    expect(w.opened("A")).toBe(true);
+    expect(w.opened("B")).toBe(false);
+  });
+
+  test("whichever poll runs first, the shown chat's bar, margin and clicks survive the other's release", () => {
+    for (const order of [["A", "B"], ["B", "A"]] as Array<Array<"A" | "B">>) {
+      const w = sharedHosted();
+      // B is shown and armed, and A's release comes AFTER B's adoption (or before).
+      w.show("B", order);
+      act(() => w.apis.B!.arm());
+      w.show("B", order); // a second round of polls changes nothing
+      expect(w.hosts()).toHaveLength(1);
+      expect(w.margins[w.margins.length - 1]).toBe("43px");
+      expect(w.types()).toEqual(SEVEN_TYPES);
+      // A's late repaint (a hidden chat still renders) takes nothing of B's.
+      act(() => w.apis.A!.render());
+      expect(w.hosts()).toHaveLength(1);
+      expect(w.margins[w.margins.length - 1]).toBe("43px");
+      w.click();
+      expect(w.opened("B")).toBe(true);
+      expect(w.opened("A")).toBe(false);
+      act(() => w.r.unmount());
+      mounted.pop();
+    }
+  });
+
+  test("a paused round comes back on A with its pins; B leaves A's margin alone", () => {
+    const w = sharedHosted();
+    act(() => w.apis.A!.arm());
+    act(() => {
+      w.apis.A!.store.add({ content: "make this blue", anchorId: "send" });
+    });
+    w.show("B", ["B", "A"]);
+    // A's round PAUSES (annmode stays "1"); the page carries no margin, B
+    // being unarmed.
+    expect(w.apis.A!.machine.armed()).toBe(false);
+    expect(w.seats.A!.params.get("annmode")).toBe("1");
+    expect(w.margins[w.margins.length - 1]).toBeNull();
+    w.show("A", ["B", "A"]);
+    expect(w.apis.A!.machine.armed()).toBe(true);
+    expect(w.margins[w.margins.length - 1]).toBe("43px");
+    const host = w.hosts()[0] as { shadowRoot: Record<string, unknown> };
+    const pins = findDeep(host.shadowRoot, ".pins") as { children: unknown[]; style: Record<string, string> };
+    expect(pins.style.display).toBe("");
+    expect(pins.children).toHaveLength(1);
+    w.click();
+    expect(w.opened("A")).toBe(true);
+  });
+
+  test("when the chats go (the panel unmounts), the page is left clean", () => {
+    const w = sharedHosted();
+    w.show("B");
+    act(() => w.apis.B!.arm());
+    expect(w.margins[w.margins.length - 1]).toBe("43px");
+    act(() => w.r.update(<></>));
+    expect(w.types()).toEqual([]);
+    expect(w.hosts()).toHaveLength(0);
+    expect(w.margins[w.margins.length - 1]).toBeNull();
+    expect((w.f.doc as unknown as { __fusedAnnWired?: boolean }).__fusedAnnWired).toBe(false);
+    expect((w.f.frame as unknown as { __fusedAnnWatched?: boolean }).__fusedAnnWatched).toBe(false);
+  });
+});
+
+describe("pictureOtherPages — the kept pictures one message carries", () => {
+  const shot = (page: string): PageShot => ({
+    page,
+    pane: { canvas: {} as CanvasImageSource, width: 1, height: 1, blanks: [], styled: 0, incomplete: false, imagesMissing: 0 },
+    via: "native",
+    caveats: [],
+    spots: {},
+    letters: {},
+    at: 0,
+  });
+  const kept = (pages: string[]) => ({
+    get: (p: string) => (pages.includes(p) ? shot(p) : null),
+    lease: (p: string) => (pages.includes(p) ? { shot: shot(p), done: () => {} } : null),
+  });
+  const encode = async (): Promise<CaptureResult> => ({
+    blob: new Blob(["x"]),
+    width: 1,
+    height: 1,
+    notes: [],
+    via: "native",
+    incomplete: false,
+  });
+  const pages = ["p1", "p2", "p3", "p4"];
+  const elsewhere = new Map<string, Annotation[]>(
+    pages.map((p, i) => [p, [{ id: p, content: p, createdAt: 10 - i, page: p, label: "ABCD"[i] }]]),
+  );
+  const live = (blob: Blob | null) => ({
+    capture: { blob, width: 1, height: 1, notes: [], via: "native" as const, incomplete: false as const },
+    marks: {},
+  });
+
+  test("a live picture that came back with NO image leaves its seat to a kept one", async () => {
+    const out = await pictureOtherPages(elsewhere, kept(pages), live(null), encode);
+    expect(out.others.map((o) => o.page)).toEqual(pages);
+    expect(Object.values(out.marks)).not.toContain(ANN_OFFSCREEN_PAGE_CAP);
+  });
+
+  test("…and one with an image takes the first seat: the oldest page goes as words", async () => {
+    const out = await pictureOtherPages(elsewhere, kept(pages), live(new Blob(["y"])), encode);
+    expect(out.others.map((o) => o.page)).toEqual(["p1", "p2", "p3"]);
+    expect(out.marks.p4).toBe(ANN_OFFSCREEN_PAGE_CAP);
+  });
 });

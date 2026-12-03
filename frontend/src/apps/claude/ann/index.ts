@@ -7,6 +7,7 @@ export type {
   AnnKind,
   AnnLayout,
   AnnMode,
+  AnnPage,
   AnnRecorder,
   AnnTool,
   Annotation,
@@ -18,12 +19,16 @@ export {
   ANN_DONE_CHORD,
   ANN_LAYER_MARK,
   ANN_OFFSCREEN_DETACHED,
+  ANN_OFFSCREEN_OTHER_PAGE,
   ANN_OFFSCREEN_SCROLLED,
   ANN_TARGET_MARK,
   ANN_TARGET_POLL_MS,
   ANN_XO_SCROLL,
   NAV_LOCKED_REASON,
 } from "./types";
+
+export { chipPageLabel, noteOnPage, splitByPage } from "./pages";
+export { chatNotesKey, createChatNotesKeep, type ChatNotesKeep } from "./chat-notes";
 
 export {
   ANN_BAR_H,
@@ -145,7 +150,7 @@ export {
 } from "./AnnPopover";
 
 export { AnnPins, type AnnPinsProps } from "./AnnPins";
-export { AnnChips, chipsOf, type AnnChipItem, type AnnChipsProps } from "./AnnChips";
+export { AnnChips, chipsOf, type AnnChipItem, type AnnChipsProps, type AnnShowPage } from "./AnnChips";
 
 export {
   recClockText,

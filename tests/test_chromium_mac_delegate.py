@@ -80,15 +80,22 @@ def _action(url, main=True, target=True, download=False, flags=0, button=0):
         isDownload=lambda: download, modifierFlags=lambda: flags, buttonNumber=lambda: button)
 
 
-def _delegate(mac):
+def _delegate(mac, host=False):
     opened = []
     popups = []
     manager = types.SimpleNamespace(port=PORT, open=opened.append,
                                     open_chromium_popup=lambda u: popups.append(u) or
                                     types.SimpleNamespace(webview="popup-view"),
                                     _forget=lambda w: None, _touch=lambda w: None)
+    # `WindowManager.open_from` (mac_window): a tab of a host origin, else a
+    # window — here, recorded with the origin it was asked from.
+    manager.tabs = []
+    manager.open_from = lambda u, w: (manager.tabs if w.workspace_host else opened).append(u)
+    manager.send_to_host = lambda w, u: bool(w is not None and w.workspace_host) and (manager.tabs.append(u) or True)
+    manager.messages = []
+    manager.workspace_message = lambda w, body: manager.messages.append((w, body))
     window = types.SimpleNamespace(key="/a", view="embed", ns=None, followed=[],
-                                   loads=[], themes=[])
+                                   loads=[], themes=[], workspace_host=host)
     window.current_url = lambda: "http://127.0.0.1:1777/x"
     window.load = window.loads.append
     window.set_theme_pref = window.themes.append
@@ -153,6 +160,28 @@ def test_window_open_of_our_page_gets_a_popup_view(mac):
     assert popups == [url]
 
 
+def test_in_a_workspace_host_a_page_popup_is_a_tab_of_that_window(mac):
+    # Tabs mode (SPEC §56 WS-52): window.open / target=_blank / "Open Link in
+    # New Tab" of an in-app page — no popup view, a tab of this window.
+    d, manager, window, opened, popups = _delegate(mac, host=True)
+    url = f"http://127.0.0.1:{PORT}/explorer/view/p"
+    assert d.chromiumView_createViewForPopupWithURL_(None, _url(url)) is None
+    assert manager.tabs == [url] and popups == []
+    # Same-origin but no page (an OAuth start): still a real popup.
+    api = f"http://127.0.0.1:{PORT}/api/connect/x/start"
+    assert d.chromiumView_createViewForPopupWithURL_(None, _url(api)) == "popup-view"
+    assert popups == [api]
+
+
+def test_in_a_workspace_host_command_click_is_a_tab(mac):
+    d, manager, window, opened, _ = _delegate(mac, host=True)
+    url = f"http://127.0.0.1:{PORT}/tasks"
+    flags = sys.modules["AppKit"].NSEventModifierFlagCommand
+    assert d.chromiumView_decidePolicyForNavigationAction_(
+        None, _action(url, flags=flags)) == mac.POLICY_CANCEL
+    assert manager.tabs == [url] and opened == []
+
+
 def test_window_open_of_external_url_goes_to_the_browser_no_popup(mac):
     d, *_ = _delegate(mac)
     assert d.chromiumView_createViewForPopupWithURL_(None, _url("https://x.test/")) is None
@@ -208,6 +237,13 @@ def test_context_menu_items_follow_window_policy(mac):
     assert f(None, "WKMenuItemIdentifierCopy", None, None, None, "Copy") == "Copy"
 
 
+def test_context_menu_link_says_new_tab_in_a_workspace_host(mac):
+    d, *_ = _delegate(mac, host=True)
+    f = d.chromiumView_titleForContextMenuItem_linkURL_imageURL_mediaURL_proposedTitle_
+    page = _url(f"http://127.0.0.1:{PORT}/explorer/view/p")
+    assert f(None, "WKMenuItemIdentifierOpenLinkInNewWindow", page, None, None, "Open Link in New Window") == "Open Link in New Tab"
+
+
 # ---- bridge, crash, close, KVO -------------------------------------------------------
 
 def test_theme_message_reaches_the_window(mac):
@@ -216,6 +252,30 @@ def test_theme_message_reaches_the_window(mac):
     d.chromiumView_didReceiveScriptMessage_body_(None, "fusedTheme", "purple")
     d.chromiumView_didReceiveScriptMessage_body_(None, "other", "dark")
     assert window.themes == ["dark"]
+
+
+def test_workspace_message_reaches_the_manager(mac):
+    d, manager, window, *_ = _delegate(mac)
+    d.chromiumView_didReceiveScriptMessage_body_(None, window_policy.WORKSPACE_HANDLER_NAME, "host")
+    assert manager.messages == [(window, "host")]
+    assert window.themes == []
+
+
+def test_script_messages_reach_the_delegate_only_from_the_main_frame():
+    """The workspace flag (`fusedWorkspace`: host / page / open:) is the TOP
+    document's word: a tab's frame or an app page posting on it must never
+    clear a host window's flag or open a window. Chromium hands the delegate
+    no frame, so the framework drops a sub-frame's message itself — pinned
+    here against its source, as WebKit's bridge checks `isMainFrame`."""
+    import inspect
+    import pathlib
+
+    src = (pathlib.Path(inspect.getsourcefile(window_policy)).parent
+           / "chromium" / "native" / "FRChromiumView.mm").read_text()
+    at = src.index("message->GetName() != fused::kScriptMessage")
+    guard = src.index("if (!frame || !frame->IsMain()) return true;", at)
+    deliver = src.index("didReceiveScriptMessage:name body:body", at)
+    assert at < guard < deliver
 
 
 def test_renderer_crash_reloads_once(mac):

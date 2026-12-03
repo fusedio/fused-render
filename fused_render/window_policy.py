@@ -28,11 +28,12 @@ same decisions ran a year of `.fused` windows.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import threading
 import unicodedata
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 from fused_render._view_url_codec import (
     app_page_path,
@@ -288,6 +289,7 @@ def context_menu_item(
     image_url: str | None = None,
     link_url: str | None = None,
     media_url: str | None = None,
+    in_host: bool = False,
 ) -> tuple[str, str | None]:
     """What to do with one item of the right-click menu WebKit proposes:
     ``("keep", None)``, ``("drop", None)`` or ``("retitle", "<title>")``.
@@ -301,6 +303,10 @@ def context_menu_item(
     it, Copy Image and Download Image are still there. Every other item
     stays: Copy, Copy Image, Look Up, Share, Inspect Element and the
     downloads, which `mac_window` adopts the way it adopts link downloads.
+
+    ``in_host``: the window is a workspace host (tabs mode, SPEC §56 WS-52).
+    There the popup delegate opens a link to an in-app page as a TAB of the
+    window (`popup_route`), so the link item says "Open Link in New Tab".
     """
     entry = _OPEN_IN_NEW_WINDOW_ITEMS.get(identifier or "")
     if entry is None:
@@ -309,10 +315,151 @@ def context_menu_item(
     url = {"image": image_url, "link": link_url, "media": media_url}[which]
     kind = classify(url, port)
     if kind == "app":
+        if in_host and which == "link" and is_tab_page(url, port):
+            return ("retitle", OPEN_LINK_IN_NEW_TAB)
         return ("keep", None)
     if kind == "external":
         return ("retitle", browser_title)
     return ("drop", None)
+
+
+OPEN_LINK_IN_NEW_TAB = "Open Link in New Tab"
+
+
+# ---- tabs mode: new-window opens become tabs of a workspace host -------------
+#
+# SPEC §56 WS-52 (D1557). With `workspace_tabs_enabled` on, a window whose top
+# document is the workspace host (frontend shell/workspace) shows its pages as
+# tabs. Every native way of opening an in-app page "in a new window" opens a
+# tab of a host window instead; the frontend does the same for itself (WS-51),
+# so this is the second net under it and the door for the opens only the
+# native side sees (the launcher, the menu-bar Dock, Finder, the File menu).
+# Whether a window IS a host is what its page says at boot
+# (`workspace_message`): the flag is decided per page load, so the preference
+# alone cannot answer.
+
+#: The page → native channel (`window.webkit.messageHandlers.<name>`), and the
+#: event the native side dispatches on a host's top document (frontend
+#: platform/lib/workspace-bridge.ts WS_NATIVE_HANDLER / WS_NATIVE_OPEN_EVENT).
+WORKSPACE_HANDLER_NAME = "fusedWorkspace"
+WORKSPACE_OPEN_EVENT = "fused:ws-native-open"
+
+#: The shell's own pages (frontend shell/workspace/workspace-lib.ts
+#: SHELL_ROUTES / SHELL_ROUTE_PREFIXES; tests/test_window_policy_tabs.py pins
+#: the two lists together), plus ``/render`` (a page a tab holds, WS-8).
+SHELL_PAGES = frozenset({
+    "/", "/home", "/apps", "/tasks", "/preferences", "/templates", "/monitor",
+    "/marketplace", "/canvases", "/bots", "/ai-models", "/explorer",
+    "/claude-config", "/claude-md", "/skills", "/install", "/new-tab",
+})
+SHELL_PAGE_PREFIXES = (
+    "/apps/", "/canvases/", "/bots/", "/ai-models/", "/marketplace/",
+    "/explorer/view", "/explorer/embed",
+)
+
+
+def is_tab_page(url: str | None, port: int) -> bool:
+    """Is ``url`` an in-app PAGE the native side may open as a workspace tab?
+    One of this server's (`classify` "app"), a shell page or ``/render`` —
+    never ``/api/…`` (raw bytes, downloads, an OAuth start), a static file or
+    the setup wizard, and never an EMBED spelling (``/explorer/embed/…``,
+    ``embed=1``): an app's chrome-free run window keeps a window of its own,
+    as "Open in embed" and a ``.fused`` open always had."""
+    if classify(url, port) != "app":
+        return False
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    path = parts.path or "/"
+    if path.startswith("/explorer/embed"):
+        return False
+    if any(k == "embed" and v == "1" for k, v in parse_qsl(parts.query, keep_blank_values=True)):
+        return False
+    if path == "/render":
+        return True
+    return path in SHELL_PAGES or any(path.startswith(p) for p in SHELL_PAGE_PREFIXES)
+
+
+def new_window_route(url: str | None, port: int, *, in_host: bool) -> str:
+    """Where a ``"new_window"`` verdict (`navigation_action`: ⌘-click,
+    middle-click, ``target=_blank``) of a window goes: ``"tab"`` — a tab of
+    that same window, when it is a workspace host and ``url`` an in-app page
+    (`is_tab_page`) — else ``"window"``, a new window as before."""
+    return "tab" if in_host and is_tab_page(url, port) else "window"
+
+
+def popup_route(url: str | None, port: int, *, in_host: bool, sized: bool) -> str:
+    """Where a page's `window.open` goes — and ``target=_blank`` and the
+    context menu's "Open Link in New …" on an engine that sends those through
+    its popup delegate: ``"tab"`` (a tab of the opener's window), ``"popup"``
+    (a real popup window with a live opener), ``"external"`` (the default
+    browser) or ``"none"`` (nothing opens).
+
+    In a workspace host an in-app page opens as a tab — unless the opener
+    asked for a SIZED window (``width``/``height`` features, which only
+    WebKit reports): that is a popup the opener talks to, and it keeps its
+    live handle. A same-origin popup that is no page (``/api/…``, an OAuth
+    start) stays a popup everywhere."""
+    kind = classify(url, port)
+    if kind == "app":
+        if in_host and not sized and is_tab_page(url, port):
+            return "tab"
+        return "popup"
+    if kind == "external":
+        return "external"
+    return "none"
+
+
+def tab_path(url: str) -> str:
+    """``url``'s path+query+hash: what a host is told to open. Never its
+    origin — the window may have loaded the shell on another loopback
+    spelling (``localhost``) than the URL the native side built."""
+    parts = urlsplit(url)
+    return ((parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+            + (f"#{parts.fragment}" if parts.fragment else ""))
+
+
+def host_open_script(url: str | None) -> str:
+    """The JavaScript the native side evaluates on a host window's TOP
+    document: open ``url`` (an in-app page, `is_tab_page`) as a new tab of
+    it, or with None the new tab menu (what ⌘T does there). The host takes
+    the event at once — from boot on, before its layout has mounted (frontend
+    main.tsx) — and marks it handled. Unheard (that document is no host
+    after all), it hands the open back over `WORKSPACE_HANDLER_NAME` as
+    ``open:<path>`` (``open:`` for a new window on Home), and the native side
+    opens a window as before (`workspace_message`). Evaluated without asking
+    for a value: a Chromium window cannot return one."""
+    path = tab_path(url) if url else None
+    return (
+        "(function(u){"
+        "var e=new CustomEvent(%s,{detail:{url:u},cancelable:true});"
+        "if(window.dispatchEvent(e)){"
+        "try{window.webkit.messageHandlers.%s.postMessage('open:'+(u||''));}catch(x){}"
+        "}"
+        "})(%s);"
+    ) % (json.dumps(WORKSPACE_OPEN_EVENT), WORKSPACE_HANDLER_NAME, json.dumps(path))
+
+
+def workspace_message(body, port: int) -> tuple[str, str | None]:
+    """A message from a window's top document on `WORKSPACE_HANDLER_NAME`:
+    ``("host", None)`` — it is a workspace host; ``("page", None)`` — it is
+    not; ``("open", url)`` — a tab it was sent was not taken, so open ``url``
+    (None: Home) in a new window instead; ``("ignore", None)`` for anything
+    else, an ``open:`` naming no path of this server's included."""
+    if not isinstance(body, str):
+        return ("ignore", None)
+    if body in ("host", "page"):
+        return (body, None)
+    if body.startswith("open:"):
+        rest = body[len("open:"):]
+        if not rest:
+            return ("open", None)
+        if not rest.startswith("/") or rest.startswith("//") or "\\" in rest:
+            return ("ignore", None)
+        url = f"http://127.0.0.1:{port}{rest}"
+        return ("open", url) if classify(url, port) == "app" else ("ignore", None)
+    return ("ignore", None)
 
 
 def response_action(

@@ -35,6 +35,7 @@ import { drawOrder, type ChatSeats } from "./panel-chats";
 import { panelLayout, type RightView } from "./workspace-lib";
 import { ChatView } from "./panel/ChatView";
 import { ModeView } from "./panel/FrameViews";
+import type { AnnPage } from "@apps/claude";
 
 /** How far under the floor a drag shuts the panel (the canvas page's number). */
 const CLOSE_UNDER = 60;
@@ -63,6 +64,23 @@ export interface WorkspacePanelProps {
   onDragClose: () => Promise<boolean>;
   /** A link or door pressed in a view (classify, then left or right). */
   onNavigate: (url: string) => void;
+  /** The active tab's page, for the chat's Screenshot / Comment / Annotate
+   *  (SPEC §56 WS-55): its marked content frame and a description of it.
+   *  Stable getters reading the host's live tabs. */
+  annotateTarget: () => HTMLIFrameElement | null;
+  annotatePage: () => AnnPage | null;
+  /** A string that changes whenever the active tab or its page does, so the
+   *  chat looks at the page at once (WS-55; its own polls are the net). */
+  pageSignal: string;
+  /** The row above the active tab's frame, for the shown chat's mode bar on
+   *  a page with nothing to mark (WS-55). */
+  pageBarHost: HTMLElement | null;
+  /** A chip of another page's note was pressed: show that page (SPEC §56
+   *  WS-55). */
+  onShowPage: (page: { key: string; url: string | null }) => void;
+  /** A chat mount's unsent notes per page key, when they change, shown or
+   *  hidden; `{}` on unmount (workspace-lib `reportSeatNotes`). */
+  onPageNotes: (mount: string, counts: Record<string, number>) => void;
 }
 
 /** A kept chat's seat: shown, or hidden in place and inert. */
@@ -212,6 +230,12 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
                 events={p.chatEvents}
                 onHide={p.onHide}
                 onNavigate={p.onNavigate}
+                annotateTarget={p.annotateTarget}
+                annotatePage={p.annotatePage}
+                pageSignal={p.pageSignal}
+                pageBarHost={p.pageBarHost}
+                onShowPage={p.onShowPage}
+                onPageNotes={p.onPageNotes}
               />
             </Keep>
           );

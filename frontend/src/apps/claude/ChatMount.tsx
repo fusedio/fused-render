@@ -5,6 +5,7 @@
 // own URL.
 import { Component, lazy, Suspense, useEffect, useState, type MutableRefObject, type ReactNode } from "react";
 import type { CanvasShot } from "./shots/canvas-shot";
+import type { AnnPage } from "./ann/types";
 import { TroubleCard } from "@platform/ui/TroubleCard";
 import { ChatFramePlaceholder } from "./ChatPlaceholder";
 import type { ClaudeAsk } from "./ClaudeChat";
@@ -193,13 +194,14 @@ export interface ChatMountProps {
   /** With `headerInPeek`: host node for the slim header's right-hand seat. */
   headerExtra?: ReactNode;
   /**
-   * THE HOST'S HEAD HAS A SEAT FOR THE CHAT'S CHIPS (shell/TaskHead
-   * `chipsRef`): the worktree menu (or the hint chip naming where the work
-   * moved) and `headerExtra` are portaled into this node, and the chat draws
-   * no top bar of its own — the host's head is the one line. Null while the
-   * host's head has not mounted its seat yet.
+   * THE HOST'S HEAD HAS A SEAT FOR THE CHAT'S GIT MENU (shell/TaskHead
+   * `gitRef`, after its folder tag): the git menu (shell/TaskGitMenu — the
+   * branch and worktrees, the worktree hint, the task's PRs, Open Git) and
+   * `headerExtra` are portaled into this node, and the chat draws no top bar
+   * of its own — the host's head is the one line. Null while the host's head
+   * has not mounted its seat yet.
    */
-  headChipsHost?: HTMLElement | null;
+  headGitHost?: HTMLElement | null;
   /**
    * THE HOST'S HEAD HAS A SEAT FOR THE PAUSE WORD (shell/TaskHead
    * `statusRef`): "paused · resumes 4:00 AM" portals there, beside the task's
@@ -332,6 +334,22 @@ export interface ChatMountProps {
   focusRef?: MutableRefObject<HTMLTextAreaElement | null>;
   /** PR3's annotate target — the sibling workbench iframe (canvas). */
   annotateTarget?: () => HTMLIFrameElement | null;
+  /** THE FOREIGN-TARGET POSTURE (ClaudeChat `annotatePage`, SPEC §56 WS-55):
+   *  the workspace panel's chat, marking whatever page the active tab shows.
+   *  Its presence is the switch. */
+  annotatePage?: () => AnnPage | null;
+  /** With `annotatePage` (ClaudeChat `pageSignal`): changes whenever the
+   *  active tab or its page does. */
+  pageSignal?: string;
+  /** With `annotatePage` (ClaudeChat `onShowPage`): a chip of another page was
+   *  pressed — show that page. */
+  onShowPage?: (page: { key: string; url: string | null }) => void;
+  /** With `annotatePage` (ClaudeChat `onPageNotes`): the unsent notes per page
+   *  key, whenever they change; `{}` on unmount. */
+  onPageNotes?: (counts: Record<string, number>) => void;
+  /** With `annotatePage` (ClaudeChat `pageBarHost`): the host's row for the
+   *  mode bar on a page with nothing to mark. */
+  pageBarHost?: HTMLElement | null;
   /** Replaces `window.top.location` hops; defaults to `navigateUrl`. */
   onNavigate?: (url: string) => void;
   /** The chat's worktree was removed (ClaudeChat `onWorktreeRemoved`). */
@@ -353,6 +371,9 @@ export interface ChatMountProps {
   smallCard?: boolean;
   /** With `smallCard`: this chat is the one the card shows. */
   smallCardShown?: boolean;
+  /** The composer never folds (ComposerCard `alwaysOpen`): the workspace's
+   *  right panel. */
+  composerAlwaysOpen?: boolean;
   /** KEPT, HIDDEN behind another chat (ClaudeChat `seatHidden`): never the
    *  front seat on its shared chat. */
   seatHidden?: boolean;
@@ -399,7 +420,7 @@ export function ChatMount(props: ChatMountProps) {
         {...(props.noBack ? { noBack: true } : {})}
         {...(props.onSelectNode ? { onSelectNode: props.onSelectNode } : {})}
         {...(props.headerExtra ? { headerExtra: props.headerExtra } : {})}
-        {...(props.headChipsHost ? { headChipsHost: props.headChipsHost } : {})}
+        {...(props.headGitHost ? { headGitHost: props.headGitHost } : {})}
         {...(props.headStatusHost ? { headStatusHost: props.headStatusHost } : {})}
         {...(props.prChip ? { prChip: true } : {})}
         params={props.paramsStore ?? (props.paramsSource === "url" ? "url" : memory)}
@@ -436,10 +457,16 @@ export function ChatMount(props: ChatMountProps) {
         {...(props.onEscape ? { onEscape: props.onEscape } : {})}
         {...(props.focusRef ? { focusRef: props.focusRef } : {})}
         {...(props.annotateTarget ? { annotateTarget: props.annotateTarget } : {})}
+        {...(props.annotatePage ? { annotatePage: props.annotatePage } : {})}
+        {...(props.pageSignal !== undefined ? { pageSignal: props.pageSignal } : {})}
+        {...(props.onShowPage ? { onShowPage: props.onShowPage } : {})}
+        {...(props.onPageNotes ? { onPageNotes: props.onPageNotes } : {})}
+        {...(props.pageBarHost ? { pageBarHost: props.pageBarHost } : {})}
         {...(props.onNavigate ? { onNavigate: props.onNavigate } : {})}
         {...(props.onWorktreeRemoved ? { onWorktreeRemoved: props.onWorktreeRemoved } : {})}
         {...(props.recap ? { recap: true } : {})}
         {...(props.smallCard ? { smallCard: true, smallCardShown: !!props.smallCardShown } : {})}
+        {...(props.composerAlwaysOpen ? { composerAlwaysOpen: true } : {})}
         {...(props.seatHidden ? { seatHidden: true } : {})}
       />
      </Suspense>

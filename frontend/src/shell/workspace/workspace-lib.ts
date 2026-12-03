@@ -13,9 +13,12 @@
 
 import { rootedFsPath } from "@platform/lib/path-url";
 import { PENDING_KEY_PREFIX } from "@platform/lib/queue";
+import { isNewTabModClick } from "@platform/lib/new-tab-gesture";
 import { appPathFromPath } from "@shell/current-apps-lib";
-import type { RailPlace } from "@shell/claude-rail/claude-rail-lib";
-import type { WorkbenchEnv } from "@apps/canvases/api";
+import { nodeName, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
+import { modeTitle } from "@platform/lib/mode-name";
+import { canvasNameFromPath, type WorkbenchEnv } from "@apps/canvases/api";
+import type { AnnPage } from "@apps/claude/ann/types";
 import { isAbsoluteDir, isTasksUrl, tasksPageUrl, tasksSeedKey } from "@shell/tasks-tab-lib";
 import { BOTS_PREFIX, BOTS_TITLE_MARK, botHref, isBotId } from "@apps/bots/routes";
 import { VIEW_PARAM, VIEW_PARAM_MODES } from "@apps/explorer/lib/frame-mode-url";
@@ -27,6 +30,12 @@ export const HOME_URL = "/home";
 export const NEW_TAB_URL = "/new-tab";
 export const TABS_PARAM = "_tabs";
 export const RIGHT_PARAM = "_right";
+/** HOW MANY OF THE STRIP'S FIRST TABS ARE PINNED (Chrome's pinned tabs; owner,
+ *  2026-12-02). Pinned tabs are always the strip's first ones, so a count is
+ *  the whole of it. Absent: the strip as it always was — Home at 0, pinned —
+ *  so it is written only when the strip differs from that. Present, the list
+ *  is taken as it stands (Home may be unpinned, moved or closed). */
+export const PINNED_PARAM = "_pinned";
 
 // The active tab's slot in `_tabs`: a literal `.` (its url IS the host's own
 // location). Every real item is `encodeURIComponent(path+query)` and so starts
@@ -180,14 +189,31 @@ function isLayoutSentinel(path: string): boolean {
 }
 
 /** `samePage` without the Git half: the same path (and, where the query is
- *  the page, the same query), whatever mode an explorer view is in. */
-function samePath(a: string, b: string): boolean {
+ *  the page, the same query), whatever mode an explorer view is in. A PINNED
+ *  tab's own page is this: it switches its modes in place, Git too, and any
+ *  other page it is asked for opens in a new tab. */
+export function samePath(a: string, b: string): boolean {
   const pa = splitUrl(a);
   const pb = splitUrl(b);
   const norm = (p: string) => (p === "/" || p === "" ? HOME_URL : decodePath(p));
   if (norm(pa.path) !== norm(pb.path)) return false;
   if (!isSpaUrl(a) || isLayoutSentinel(pa.path)) return pa.query === pb.query;
   return true;
+}
+
+/**
+ * IS `url` STILL THE PINNED TAB'S OWN PAGE (`pinned`, where it stands)? Its
+ * query and its modes (Git too, `samePath`), the Bots page's every bot
+ * (`sameTab`), and a non-SPA app page's own params (the same app, `path=`):
+ * all stay in the pinned tab. Anything else is another page — it opens in a
+ * new tab, and the pinned one stays (WS-7).
+ */
+export function samePinnedPage(pinned: string, url: string): boolean {
+  if (samePath(pinned, url) || sameTab(pinned, url)) return true;
+  if (isSpaUrl(pinned) || isSpaUrl(url)) return false;
+  const a = splitUrl(pinned);
+  const b = splitUrl(url);
+  return a.path === b.path && new URLSearchParams(a.query).get("path") === new URLSearchParams(b.query).get("path");
 }
 
 /** Is `url` an explorer view in its Git mode (`_mode=git`, read decoded)? */
@@ -227,6 +253,70 @@ export function normalizeOpenUrl(raw: string, base: string): NormalizedUrl | nul
   } catch {
     return null;
   }
+}
+
+/**
+ * AN IN-APP PAGE A NEW TAB MAY HOLD (SPEC §56 WS-51): `raw` resolved against
+ * `base`, as the same-origin path+query+hash, when it is a page of this SPA
+ * (`isSpaUrl`, the embed spellings included — a tab holds those, WS-8) or a
+ * `/render` page; null for anything else — another origin, `/api/…` (raw
+ * bytes, downloads), the setup wizard, a static file, `javascript:`, `blob:`.
+ */
+export function tabPageUrl(raw: string, base: string): string | null {
+  const n = normalizeOpenUrl(raw, base);
+  if (!n || n.kind !== "same" || !n.url.startsWith("/")) return null;
+  const { path } = splitUrl(n.url);
+  return isSpaUrl(n.url) || path === "/render" ? n.url : null;
+}
+
+/** A click on a link, as `newTabClickUrl` reads it (plain data, so the rule
+ *  is testable without a DOM). */
+export interface NewTabClick {
+  /** "click" (primary, or a key's Enter) or "auxclick" (the middle button). */
+  type: string;
+  button: number;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+  defaultPrevented: boolean;
+  /** The platform's new-tab modifier is ⌘ (macOS), else Ctrl. */
+  isMac: boolean;
+  /** The anchor's `href` attribute as written (null: none). */
+  href: string | null;
+  /** The anchor's resolved `href` property. */
+  resolved: string;
+  /** The anchor's `target` attribute ("" when none). */
+  target: string;
+  /** The anchor carries `download`. */
+  download: boolean;
+}
+
+/**
+ * A LINK CLICK THAT MEANS "A NEW TAB" IN A WORKSPACE (SPEC §56 WS-51): the
+ * in-app page (`tabPageUrl`) it should open as a tab of the host, else null
+ * (the click is left alone). New-tab gestures: ⌘-click (Ctrl off macOS, with
+ * or without Shift), the middle button, and a plain click on a `_blank`
+ * link. Never: a click a component already took (`defaultPrevented`), Alt
+ * (a download in a browser), a `download` link, an in-page `#` link, or any
+ * link that is not an in-app page. `here` is the document's own path+query.
+ */
+export function newTabClickUrl(c: NewTabClick, base: string, here: string): string | null {
+  if (c.defaultPrevented || c.download || c.altKey || c.href === null) return null;
+  const attr = c.href.trim();
+  if (!attr || attr.startsWith("#") || /^javascript:/i.test(attr)) return null;
+  const plain = c.button === 0 && !c.metaKey && !c.ctrlKey && !c.shiftKey;
+  const gesture =
+    c.type === "auxclick"
+      ? c.button === 1
+      : c.type === "click" && (isNewTabModClick(c, c.isMac) || (plain && c.target.trim().toLowerCase() === "_blank"));
+  if (!gesture) return null;
+  const url = tabPageUrl(c.resolved, base);
+  if (url === null) return null;
+  // A link to a place on this very page is a scroll, not a page.
+  const { path, query, hash } = splitUrl(url);
+  if (hash && joinUrl({ path, query, hash: "" }) === stripHash(here)) return null;
+  return url;
 }
 
 /** A url's `_mode`, "" when it names none. */
@@ -289,7 +379,8 @@ export type OpenPlan =
  *     all of its pages (`sameTab`), another of its pages — another bot, its
  *     Apps — navigates it, while a bare `/bots` only switches (WS-50);
  *   - else Shift (`newTab`) → a new tab at the end;
- *   - else from Home → a new tab at the end (Home never leaves Home);
+ *   - else from a PINNED tab (`activePinned`; Home, by default) → a new tab
+ *     at the end (a pinned tab never leaves its page);
  *   - else the Tasks or the Bots page → a new tab at the end: each is a tab
  *     of its own, never the page the reader is on taken over (WS-49, WS-50;
  *     owner, 2026-12-01);
@@ -297,7 +388,7 @@ export type OpenPlan =
  * A folder's Git view and its listing are two pages (`samePage`): opening
  * one never shows, nor takes over, a tab on the other.
  */
-export function planOpen(urls: readonly string[], active: number, url: string, newTab = false): OpenPlan {
+export function planOpen(urls: readonly string[], active: number, url: string, newTab = false, activePinned = active === 0): OpenPlan {
   const hit = urls.findIndex((u) => sameTab(u, url));
   if (hit !== -1) {
     const { query, hash } = splitUrl(url);
@@ -306,7 +397,7 @@ export function planOpen(urls: readonly string[], active: number, url: string, n
     const navigate = ((query !== "" || hash !== "") && url !== urls[hit]) || reseed || rebot;
     return { kind: "activate", index: hit, navigate };
   }
-  if (newTab || active === 0 || ownTabKind(url)) return { kind: "append" };
+  if (newTab || activePinned || ownTabKind(url)) return { kind: "append" };
   return { kind: "navigateActive" };
 }
 
@@ -319,9 +410,16 @@ export function planOpen(urls: readonly string[], active: number, url: string, n
  * page. The host's Tasks form closes for a page hop only when this is true
  * of the tab that asked for it.
  */
-export function openMovesTab(urls: readonly string[], active: number, url: string, self: number, newTab = false): boolean {
+export function openMovesTab(
+  urls: readonly string[],
+  active: number,
+  url: string,
+  self: number,
+  newTab = false,
+  activePinned = active === 0,
+): boolean {
   if (self < 0 || self >= urls.length) return true;
-  const plan = planOpen(urls, active, url, newTab);
+  const plan = planOpen(urls, active, url, newTab, activePinned);
   if (plan.kind === "activate") return plan.index === self && plan.navigate;
   if (plan.kind === "navigateActive") return active === self;
   return false;
@@ -450,7 +548,7 @@ export function pageIsKept(url: string, kept: readonly string[]): boolean {
 /**
  * The tab to activate after closing index `closed` of `count`, as an index
  * into the strip AFTER the close: the right neighbour (it slides into the
- * slot), else the left. Home (0) is never closed, so the answer is ≥ 0.
+ * slot), else the left. The last tab never closes, so the answer is ≥ 0.
  */
 export function neighborAfterClose(closed: number, count: number): number {
   const left = count - 1;
@@ -478,12 +576,14 @@ export function encodeTabsParam(urls: readonly string[], active: number): string
  * `_tabs` and then `_right` appended last. `right` is opaque here — stage 1
  * only carries it through.
  */
-export function buildHostUrl(urls: readonly string[], active: number, right: string | null = null): string {
+export function buildHostUrl(urls: readonly string[], active: number, right: string | null = null, pinned?: number): string {
   const activeUrl = stripHash(urls[active] ?? urls[0] ?? HOME_URL);
   const tabs = encodeTabsParam(urls, active);
   const parts = splitUrl(hostCanSit(activeUrl) ? activeUrl : HOME_URL);
-  const segs = querySegments(withoutParams(parts.query, [TABS_PARAM, RIGHT_PARAM]));
+  const segs = querySegments(withoutParams(parts.query, [TABS_PARAM, RIGHT_PARAM, PINNED_PARAM]));
   if (tabs !== null) segs.push(TABS_PARAM + "=" + tabs);
+  // Written only when the strip is not the default one (`PINNED_PARAM`).
+  if (pinned !== undefined && !isDefaultPinning(urls, pinned)) segs.push(PINNED_PARAM + "=" + pinned);
   if (right !== null) segs.push(RIGHT_PARAM + "=" + right);
   return joinUrl({ path: parts.path || HOME_URL, query: segs.join("&"), hash: "" });
 }
@@ -492,6 +592,13 @@ export interface ParsedHost {
   tabs: string[];
   active: number;
   right: string | null;
+  /** How many of `tabs`' first ones are pinned (`PINNED_PARAM`). */
+  pinned: number;
+}
+
+/** The strip every host had before pinning: Home at 0, it alone pinned. */
+export function isDefaultPinning(urls: readonly string[], pinned: number): boolean {
+  return pinned === 1 && urls.length > 0 && isHomeUrl(urls[0]);
 }
 
 /**
@@ -507,7 +614,8 @@ export function parseHostUrl(url: string): ParsedHost {
   const parts = splitUrl(stripHash(url));
   const rawTabs = paramOf(parts.query, TABS_PARAM);
   const right = paramOf(parts.query, RIGHT_PARAM);
-  const own = joinUrl({ ...parts, query: withoutParams(parts.query, [TABS_PARAM, RIGHT_PARAM]) });
+  const rawPinned = paramOf(parts.query, PINNED_PARAM);
+  const own = joinUrl({ ...parts, query: withoutParams(parts.query, [TABS_PARAM, RIGHT_PARAM, PINNED_PARAM]) });
   let tabs: string[] = [];
   let active = -1;
   if (rawTabs === null) {
@@ -541,7 +649,19 @@ export function parseHostUrl(url: string): ParsedHost {
       active = 0;
     }
   }
-  // Home is tab 0, always.
+  // A STRIP THAT SAYS ITS PINS (`PINNED_PARAM`) is taken as it stands: Home
+  // may have been unpinned, moved or closed.
+  const said = rawPinned !== null && /^\d+$/.test(rawPinned) ? Number(rawPinned) : null;
+  if (said !== null && tabs.length > 0) {
+    tabs.forEach((u, i) => {
+      if (isHomeUrl(u)) {
+        const h = splitUrl(u);
+        if (h.path !== HOME_URL) tabs[i] = joinUrl({ ...h, path: HOME_URL });
+      }
+    });
+    return { tabs, active, right, pinned: Math.min(said, tabs.length) };
+  }
+  // …else the strip as it always was: Home is tab 0, pinned.
   const home = tabs.findIndex(isHomeUrl);
   if (home === -1) {
     tabs.unshift(HOME_URL);
@@ -555,7 +675,7 @@ export function parseHostUrl(url: string): ParsedHost {
   // `/` is the front door; Home's own spelling is `/home`.
   const h = splitUrl(tabs[0]);
   if (h.path !== HOME_URL) tabs[0] = joinUrl({ ...h, path: HOME_URL });
-  return { tabs, active, right };
+  return { tabs, active, right, pinned: 1 };
 }
 
 /** The active tab's own URL for a host URL: the host URL minus `_tabs` and
@@ -574,7 +694,7 @@ export function pageUrlOf(hostUrl: string): string {
       }
     }
   }
-  return joinUrl({ ...parts, query: withoutParams(parts.query, [TABS_PARAM, RIGHT_PARAM]) });
+  return joinUrl({ ...parts, query: withoutParams(parts.query, [TABS_PARAM, RIGHT_PARAM, PINNED_PARAM]) });
 }
 
 /** What kind of page a tab shows — the strip's icon for it. */
@@ -651,6 +771,13 @@ export function tabKindOf(url: string, place: RailPlace | null | undefined): Tab
   return guess;
 }
 
+/** The canvas a tab shows (`/canvases/<env>/<name>`), by name — what its
+ *  initials tile (apps/canvases CanvasTile) is drawn from — else null: any
+ *  other page, and the catalog, keep their kind's glyph. */
+export function tabCanvasName(url: string): string | null {
+  return canvasNameFromPath(splitUrl(url).path)?.name ?? null;
+}
+
 /** The page's own icon a tab of `kind` wears, or null for its kind's glyph:
  *  a Git view wears the Git glyph even where its folder is an app with an
  *  icon of its own (D1551). */
@@ -698,6 +825,277 @@ export function tabLabel(url: string, docTitle: string | null | undefined, brand
     return decodeURIComponent(last);
   } catch {
     return last;
+  }
+}
+
+// ---- the page the panel's chat marks (SPEC §56 WS-55) ----------------------
+
+/** The two params that change WHICH DOCUMENT an explorer page shows: its mode
+ *  (a file's preview and its Git view are two documents) and the git snapshot
+ *  it is pinned to. Every other param is the page's own state (a sort, a
+ *  scroll), not another document. */
+const PAGE_DOC_PARAMS = ["_mode", "_snapshot"] as const;
+
+/**
+ * THE IDENTITY OF "THE DOCUMENT A NOTE'S ANCHORS BELONG TO", read off a tab's
+ * url: its decoded path (`/` is Home), plus `_mode` and `_snapshot` — two modes
+ * of one file are two keys, a sort is not. Where the query IS the page (a
+ * non-SPA `/render?path=…`, the explorer's layout sentinels) the whole query
+ * counts, as it does for `samePage`.
+ *
+ * ONE `?` IN A KEY, AND IT STARTS THE QUERY: a name holding a `?` (or a `%`)
+ * keeps it percent-encoded, so a file NAMED `report.html?_mode=code` is not
+ * `report.html` in its Code view (review, PR #2616). Every other character is
+ * decoded, as before, so the keys of ordinary names did not change.
+ */
+export function annotatePageKey(url: string): string {
+  const { path, query } = splitUrl(url);
+  const p = path === "/" || path === "" ? HOME_URL : decodePath(path).replace(/[%?]/g, (c) => (c === "%" ? "%25" : "%3F"));
+  if (!isSpaUrl(url) || isLayoutSentinel(path)) return p + (query ? "?" + query : "");
+  const q = new URLSearchParams(query);
+  const kept = PAGE_DOC_PARAMS.flatMap((name) => {
+    const v = q.get(name);
+    return v ? [name + "=" + v] : [];
+  });
+  return p + (kept.length ? "?" + kept.join("&") : "");
+}
+
+/** THE PAGE A KEY IS, WHATEVER ITS VIEW: `annotatePageKey` without `_mode`
+ *  (`_snapshot` stays — a commit is another document). The chat's own
+ *  spelling of the rule is `ann/pages` `placeOf`; this module stays
+ *  import-free of the chat. */
+export function annotatePlaceKey(key: string): string {
+  const q = key.indexOf("?");
+  if (q === -1) return key;
+  const kept = key
+    .slice(q + 1)
+    .split("&")
+    .filter((kv) => kv !== "" && kv !== "_mode" && !kv.startsWith("_mode="));
+  return key.slice(0, q) + (kept.length ? "?" + kept.join("&") : "");
+}
+
+/**
+ * What the panel's chat is told about the page the active tab shows
+ * (`ClaudeChat.annotatePage`): its key, the strip's label, a path for the
+ * agent's benefit — what the page itself published (its file's path in
+ * `fileModes`, else its rail place: the file, the folder, a canvas's local
+ * clone folder) — and its kind. A file page also says which of its views is
+ * on screen (`mode`: the page's published mode, else the url's `_mode`, by
+ * its display name), and a canvas the node its workbench holds selected
+ * (`node`), so a note made in Code view and one made in the Preview, or one
+ * made with a node selected, can be told apart on the wire.
+ *
+ * `kind` "page" is a page with nothing to mark (Home, Settings, Tasks, a
+ * folder listing, a Git view…), which the chat calls a system page.
+ */
+export function annotatePageOf(
+  url: string,
+  label: string,
+  place: RailPlace | null,
+  published: { path?: string | null; mode?: string | null } | null,
+): AnnPage {
+  // The place settles what the url can only guess (`data.v2` is a folder),
+  // and a Git view is a page of its own (WS-25), with nothing to mark.
+  const tk = tabKindOf(url, place);
+  const kind: AnnPage["kind"] =
+    tk === "git"
+      ? "page"
+      : place?.kind === "canvas" || tk === "canvas"
+        ? "canvas"
+        : tk === "app" || (place?.kind === "folder" && place.word === "App")
+          ? "app"
+          : place?.kind === "file" || tk === "file"
+            ? "file"
+            : "page";
+  const placePath =
+    place?.kind === "file"
+      ? place.file
+      : place?.kind === "folder"
+        ? place.dir
+        : place?.kind === "canvas"
+          ? place.dir
+          : null;
+  // NO_PLACE's sentinel dir (`\u0000`) is not a path.
+  const path = published?.path || (placePath && placePath !== "\u0000" ? placePath : null);
+  const out: AnnPage = { key: annotatePageKey(url), label, path, kind, url };
+  if (kind === "file") {
+    const m = published?.mode || new URLSearchParams(splitUrl(url).query).get("_mode");
+    if (m) out.mode = modeTitle(m);
+  }
+  if (kind === "canvas" && place?.kind === "canvas" && place.file) out.node = nodeName(place.file);
+  return out;
+}
+
+/**
+ * THE OPEN TAB WHOSE PAGE IS `key`, or null (SPEC §56 WS-55): what a chip of
+ * another page's note switches to. `tabs` carry each tab's CURRENT address;
+ * the first in strip order wins, the active one first when two show the same
+ * page (so the chip never "switches" away from where it already is).
+ */
+export function findTabByPageKey(
+  tabs: Iterable<{ id: string; url: string }>,
+  key: string,
+  active?: string,
+): string | null {
+  let first: string | null = null;
+  for (const t of tabs) {
+    if (annotatePageKey(t.url) !== key) continue;
+    if (t.id === active) return t.id;
+    if (first === null) first = t.id;
+  }
+  return first;
+}
+
+/** THE OPEN TAB ON THE SAME PLACE AS `key` in another view (the file's Preview
+ *  while the note was made in its Code view), or null: the door switches that
+ *  tab's view rather than opening the file a second time. */
+export function findTabByPlace(
+  tabs: Iterable<{ id: string; url: string }>,
+  key: string,
+  active?: string,
+): string | null {
+  const place = annotatePlaceKey;
+  let first: string | null = null;
+  for (const t of tabs) {
+    if (place(annotatePageKey(t.url)) !== place(key)) continue;
+    if (t.id === active) return t.id;
+    if (first === null) first = t.id;
+  }
+  return first;
+}
+
+/** THE UNSENT NOTES EACH PANEL CHAT MOUNT REPORTED, by its mount id (SPEC §56
+ *  WS-55, D1568). Kept per mount, the hidden ones included, so a chat shown
+ *  again is counted at once with what it last said — its report deduplicates
+ *  on its own counts, and a report dropped while it was hidden never came
+ *  again. Only the SHOWN mount's feed the tabs (`shownSeatNotes`). */
+export type SeatNotes = Readonly<Record<string, Readonly<Record<string, number>>>>;
+
+/** `mount` reported `counts`: the same object when nothing changed; an empty
+ *  report (none left, or the mount gone) drops its entry. */
+export function reportSeatNotes(was: SeatNotes, mount: string, counts: Readonly<Record<string, number>>): SeatNotes {
+  const prev = was[mount];
+  const keys = Object.keys(counts).filter((k) => counts[k] > 0);
+  if (!keys.length) {
+    if (!prev) return was;
+    const next = { ...was };
+    delete next[mount];
+    return next;
+  }
+  if (prev) {
+    const pk = Object.keys(prev);
+    if (pk.length === keys.length && keys.every((k) => prev[k] === counts[k])) return was;
+  }
+  return { ...was, [mount]: Object.fromEntries(keys.map((k) => [k, counts[k]])) };
+}
+
+const NO_NOTES: Readonly<Record<string, number>> = {};
+
+/** The counts the tabs wear: the shown chat mount's alone (none while the
+ *  panel shows no chat). A chat kept hidden behind it is not the one a send
+ *  would carry them from. */
+export function shownSeatNotes(all: SeatNotes, shown: string | null): Readonly<Record<string, number>> {
+  return (shown && all[shown]) || NO_NOTES;
+}
+
+/** Tab id → how many unsent notes its page holds (SPEC §56 WS-55): each tab's
+ *  CURRENT address is keyed with `annotatePageKey` and looked up in the chat's
+ *  per-page counts. Two tabs on one page both show the count. Only positive
+ *  counts appear. */
+export function tabNoteCounts(
+  tabs: Iterable<{ id: string; url: string }>,
+  counts: Readonly<Record<string, number>>,
+): Map<string, number> {
+  // BY PLACE, not by view: a note made in a file's Code view is still a note
+  // on that tab while its Preview shows — a count that vanished on a view
+  // switch read as the note having gone.
+  const place = annotatePlaceKey;
+  const byPlace = new Map<string, number>();
+  for (const [key, n] of Object.entries(counts)) {
+    if (n > 0) byPlace.set(place(key), (byPlace.get(place(key)) ?? 0) + n);
+  }
+  const out = new Map<string, number>();
+  for (const t of tabs) {
+    const n = byPlace.get(place(annotatePageKey(t.url)));
+    if (n && n > 0) out.set(t.id, n);
+  }
+  return out;
+}
+
+/** The mark a page stamps on the content frame its notes point at
+ *  (`apps/claude/ann/types` `ANN_TARGET_MARK`, spelled here so this module
+ *  stays import-free of the chat). */
+const ANN_TARGET_SELECTOR = "iframe[data-fused-annotate-target]";
+
+interface TabFrameLike {
+  isConnected: boolean;
+  style: { visibility: string };
+  contentDocument: Document | null;
+}
+
+/** How the host hides every tab but the shown one (TM-5, WorkspaceHost): it
+ *  KEEPS ITS LAYOUT, so nothing inside it has a zero box to give it away. */
+export const FRAME_HIDDEN_STYLE = { visibility: "hidden", contentVisibility: "hidden", pointerEvents: "none" } as const;
+/** The one rule for "this tab frame is not hidden" (`FRAME_HIDDEN_STYLE`). */
+export const frameShown = (frame: { style: { visibility: string } }) => frame.style.visibility !== "hidden";
+
+/** The tab's frame while it is the one ON SCREEN — connected and not hidden
+ *  (`frameShown`) — else null. A hidden tab's page is never what the panel's
+ *  chat marks or photographs (WS-55). */
+export function shownTabFrame<F extends TabFrameLike>(frame: F | null | undefined): F | null {
+  if (!frame || !frame.isConnected || !frameShown(frame)) return null;
+  return frame;
+}
+
+/** Duck-typed: the element is the TAB's realm's, and tests hand in plain
+ *  objects. */
+interface BoxLike {
+  tagName?: string;
+  getClientRects?: () => { length: number };
+  getBoundingClientRect?: () => { width: number; height: number };
+}
+
+/** The element is laid out on screen with some size. Under a `display: none`
+ *  ancestor it has no client rects; a kept, hidden section's frame has a zero
+ *  box. An element that cannot say is taken at its word. */
+function isDisplayed(el: BoxLike): boolean {
+  try {
+    if (typeof el.getClientRects === "function" && el.getClientRects().length === 0) return false;
+    if (typeof el.getBoundingClientRect === "function") {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The content frame the shown tab's page marked for notes, or null: no tab,
+ *  a hidden one (its frames keep their boxes, so only `frameShown` on the
+ *  tab's own frame can tell), a document not readable (mid-navigation), nothing marked.
+ *  NEVER A FRAME THAT IS NOT ON SCREEN (review, PR #2616): a page that keeps a
+ *  marked frame mounted behind another of its sections (the app page's
+ *  Overview under Tasks or Files) would aim the chat's pins and camera at
+ *  pixels nobody can see — a marked frame with no box is passed over. */
+export function markedFrameIn(frame: TabFrameLike | null | undefined): HTMLIFrameElement | null {
+  const shown = shownTabFrame(frame);
+  if (!shown) return null;
+  try {
+    const doc = shown.contentDocument;
+    if (!doc) return null;
+    const all: ArrayLike<BoxLike | null> =
+      typeof doc.querySelectorAll === "function"
+        ? (doc.querySelectorAll(ANN_TARGET_SELECTOR) as unknown as ArrayLike<BoxLike>)
+        : [doc.querySelector(ANN_TARGET_SELECTOR) as unknown as BoxLike | null];
+    for (let i = 0; i < all.length; i++) {
+      const el = all[i];
+      // `tagName`, not `instanceof`: the element is the TAB's realm's.
+      if (el && el.tagName === "IFRAME" && isDisplayed(el)) return el as unknown as HTMLIFrameElement;
+    }
+    return null;
+  } catch {
+    return null;
   }
 }
 
@@ -1029,15 +1427,15 @@ export function adoptLegacyRight(parsed: ParsedHost): ParsedHost {
   const url = legacyRightUrl(parsed.right);
   if (url === null) return parsed;
   const tabs = parsed.tabs.slice();
-  const at = tabs.findIndex((u, i) => i > 0 && sameTab(u, url));
+  const at = tabs.findIndex((u) => !isHomeUrl(u) && sameTab(u, url));
   if (at === -1) {
     tabs.push(url);
-    return { tabs, active: tabs.length - 1, right: null };
+    return { tabs, active: tabs.length - 1, right: null, pinned: parsed.pinned };
   }
   // A bare `/bots` only shows the Bots tab, as an open of it does
   // (`planOpen`): the tab keeps the bot it is on.
   if (!(isBotsUrl(url) && botsPage(url) === BOTS_PREFIX && splitUrl(url).query === "")) tabs[at] = url;
-  return { tabs, active: at, right: null };
+  return { tabs, active: at, right: null, pinned: parsed.pinned };
 }
 
 /**
@@ -1051,17 +1449,23 @@ export function adoptLegacyRight(parsed: ParsedHost): ParsedHost {
 export function oneOwnTabEach(parsed: ParsedHost): ParsedHost & { kept: number[] } {
   const keepOf = new Map<OwnTabKind, number>();
   parsed.tabs.forEach((u, i) => {
-    const kind = i === 0 ? null : ownTabKind(u);
+    const kind = isHomeUrl(u) ? null : ownTabKind(u);
     if (!kind) return;
     if (!keepOf.has(kind) || i === parsed.active) keepOf.set(kind, i);
   });
   const kept: number[] = [];
   parsed.tabs.forEach((u, i) => {
-    const kind = i === 0 ? null : ownTabKind(u);
+    const kind = isHomeUrl(u) ? null : ownTabKind(u);
     if (!kind || keepOf.get(kind) === i) kept.push(i);
   });
   if (kept.length === parsed.tabs.length) return { ...parsed, kept };
-  return { tabs: kept.map((i) => parsed.tabs[i]), active: Math.max(0, kept.indexOf(parsed.active)), right: parsed.right, kept };
+  return {
+    tabs: kept.map((i) => parsed.tabs[i]),
+    active: Math.max(0, kept.indexOf(parsed.active)),
+    right: parsed.right,
+    pinned: kept.filter((i) => i < parsed.pinned).length,
+    kept,
+  };
 }
 
 /**

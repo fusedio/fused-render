@@ -58,6 +58,7 @@ import { EraseTaskModal } from "./EraseTaskModal";
 // THE SHARED TASK HEAD on the popup (design.md, "One task head, everywhere"),
 // behind its flag; off, the popup's head below is unchanged.
 import { TaskHead } from "./TaskHead";
+import { TaskGitMenu } from "./TaskGitMenu";
 import type { BreakoutControl } from "@apps/claude/ClaudeChat";
 import { Kebab } from "@apps/claude/ui/Kebab";
 import { AgentProvider } from "@apps/claude/ui/agent-context";
@@ -117,7 +118,6 @@ import { useMarginWheel } from "./useMarginWheel";
 import { useArchiveConfirm } from "@shell/archive-confirm";
 import { BulkBar, RowCheck, useBulkArchive, type BulkSelect } from "./TaskBulk";
 import { selectableTask } from "./task-selection";
-import { TaskPrChip } from "./TaskPrChip";
 
 /** What the page says when there is nothing to draw — the Board's own words,
  *  whatever the reason (no tasks, or a filter narrowed them away), because the
@@ -1035,8 +1035,8 @@ function TaskPeek({
   // the honest trigger: bumped once the transcript paints, it tells the Modal
   // to take the focus it could not take at mount.
   const [chatReady, setChatReady] = useState(0);
-  /** The shared head's chip seat (ChatMount `headChipsHost`). */
-  const [chipsHost, setChipsHost] = useState<HTMLElement | null>(null);
+  /** The shared head's git seat (ChatMount `headGitHost`). */
+  const [gitHost, setGitHost] = useState<HTMLElement | null>(null);
   /** …and its status seat, for the chat's pause word (ChatMount
    *  `headStatusHost`) — on no rung of the head's ladder. */
   const [statusHost, setStatusHost] = useState<HTMLElement | null>(null);
@@ -1185,8 +1185,10 @@ function TaskPeek({
             lead={{ kind: "close", label: "Close", onPress: close }}
             task={task}
             titleId={titleId}
-            chips={<TaskPrChip task={task} />}
-            chipsRef={setChipsHost}
+            gitRef={setGitHost}
+            // No chat to portal its menu here: the task's PRs still have a
+            // door (review, PR #2616).
+            git={chatHere || resolving ? undefined : <TaskGitMenu task={task} dir={null} />}
             statusRef={setStatusHost}
             // The ring's Archive closes the popup, as the ⋮'s; an Unarchive
             // re-reads and stays.
@@ -1317,8 +1319,8 @@ function TaskPeek({
           backend={task.backend}
           chatOnly
           peek
-          // The shared head seats the worktree pieces (`headChipsHost`).
-          headChipsHost={chipsHost}
+          // The shared head seats the chat's git menu (`headGitHost`).
+          headGitHost={gitHost}
           headStatusHost={statusHost}
           onBreakoutControl={setBreakoutCtl}
           paramsSource="memory"

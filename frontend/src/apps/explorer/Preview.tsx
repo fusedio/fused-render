@@ -57,7 +57,7 @@ import { dismissNotification, dismissPopup, notify } from "@platform/lib/notific
 import { syncRegistryToast, troubleReport } from "@platform/lib/trouble";
 import { templateModeIcon, modeTitle, KNOWN_SENTINEL_MODES } from "@apps/explorer/ModeSwitcher";
 import { embedSrc } from "@platform/lib/layout-codec";
-import { askInWorkspace, openInWorkspace, takeWorkspaceModeSwitch, useWorkspacePlace } from "@platform/lib/workspace-bridge";
+import { askInWorkspace, openInNewTab, openInWorkspace, takeWorkspaceModeSwitch, useWorkspacePlace } from "@platform/lib/workspace-bridge";
 import { flushedBeforeSwitch, modeSwitchQuery } from "@apps/explorer/lib/frame-mode-url";
 import { TabModeUrl, type ModeAskAnswer } from "@apps/explorer/TabModeUrl";
 import { nodeOfFile, nodePageShot, type NodeOfFile } from "@apps/explorer/lib/node-shot";
@@ -287,6 +287,12 @@ export function shareRow(args: {
   ];
 }
 
+// "Open in New Tab": a tab of the host in a workspace (§56 WS-51), else a
+// browser tab (a native window in the desktop app).
+function openNewTab(url: string): void {
+  if (!openInNewTab(url)) window.open(url, "_blank", "noopener");
+}
+
 // THE FILE MENU FOR A REMOTE LOCATION (`remoteUrl`, RemoteView.tsx): the file
 // on screen is the cache's local copy of an `s3://` object, and every verb of
 // the ordinary menu — rename, delete, duplicate, cut, reveal, share, open in
@@ -298,7 +304,7 @@ function remoteFileMenu(remoteUrl: string): MenuEntry[] {
       {
         label: "Open in New Tab",
         icon: MenuIcons.newTab,
-        onClick: () => window.open(urlForFsPath(remoteUrl), "_blank", "noopener"),
+        onClick: () => openNewTab(urlForFsPath(remoteUrl)),
       },
     ],
     copy: [
@@ -669,7 +675,7 @@ function usePreviewFileMenu(
       {
         label: "Open in New Tab",
         icon: MenuIcons.newTab,
-        onClick: () => window.open(urlForFsPath(fsPath), "_blank", "noopener"),
+        onClick: () => openNewTab(urlForFsPath(fsPath)),
       },
       // Absent where no TerminalDrawer is mounted to open (an embedded pane,
       // App.tsx) or on Windows, where the drawer's shell isn't offered.
@@ -765,7 +771,7 @@ function usePreviewFileMenu(
                   tone: "error",
                 })
               ),
-            onOpenInNewTab: () => window.open(urlForFsPath(crumb), "_blank", "noopener"),
+            onOpenInNewTab: () => openNewTab(urlForFsPath(crumb)),
           })
         : barMenuItems(),
     });
@@ -1014,6 +1020,13 @@ function TemplatePreview({
   // content modes, as in a pane. Stage 2's "open this chat on the right"
   // hooks in here.
   const splitCapable = !!actionsInTopbar && !stat.is_dir && !IS_EMBED && !IS_WS_FRAME && !NO_SIDE_PANE && !remoteUrl;
+  // …AND IN A WORKSPACE TAB the shown content frame is what the window's
+  // panel chat marks (SPEC §56 WS-55): the same single-file preview
+  // `splitCapable` describes, minus only the workspace-frame exclusion — there
+  // is no sidebar here, the HOST's panel reads the mark down through the tab.
+  // Never a Git view: that is a page of its own whose "content" is the Git
+  // UI, which the panel photographs like any other page but does not mark.
+  const tabAnnotatable = IN_TAB && !!actionsInTopbar && !stat.is_dir && !IS_EMBED && !NO_SIDE_PANE && !remoteUrl;
   const parts = partitionModes(offered);
 
   // --- the BORROWED companion `git`, and the parent's `mcp`, from this file's parent folder -
@@ -1392,6 +1405,7 @@ function TemplatePreview({
           newTask: { target: fsPath, waiting: null, on: null },
           fileModes: {
             path: fsPath,
+            mode: entry.mode,
             rev: snapshotSha ?? "",
             // Git is a mode of the tab's menu only — no rail door (WS-21).
             doors: contentModes
@@ -2714,8 +2728,22 @@ function TemplatePreview({
                      gate, the fallback card — no frame renders and the mark is
                      simply absent, which is exactly how the template is told
                      there is nothing to annotate. */
+                  /* In a workspace TAB (`tabAnnotatable`) the same mark, for the
+                     same contract, answers the window's panel chat instead
+                     (SPEC §56 WS-55) — nothing inside a tab reads it: no chat
+                     mounts in a tab (WS-25), `annotateTargetFrame` is read only
+                     by the sidebar and the node-shot responder, both gated on
+                     `splitCapable`, and the revision mark below keeps its own
+                     condition. In a tab the mark also waits out a view
+                     switch (`m === activeMode`): the chat names the page by
+                     the tab's url, whose `_mode` is the NEW view from the
+                     click on, while the held swap still shows the OLD view's
+                     frame — a note made in that window took the new view's
+                     identity with the old view's anchor (review, PR #2616).
+                     The panel's tools stay drawn, disabled, until the new
+                     frame is shown. */
                   data-fused-annotate-target={
-                    splitCapable && m === shown ? "" : undefined
+                    (splitCapable || (tabAnnotatable && m !== "git" && m === activeMode)) && m === shown ? "" : undefined
                   }
                   /* The REVISION capability, and a second mark rather than a
                      second reading of the one above: they are stamped under the

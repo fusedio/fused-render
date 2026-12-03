@@ -640,9 +640,9 @@ export const TOOLBAR_DROPS = [
   // ---- THE SEARCH GOES next, and before "+ New task" loses its words
   // (Akshil, 2026-09-14 — design.md, Polish batch 4). It is the widest seat on
   // the row by a distance (140px at its floor) and the one whose question the
-  // omnibox (⌘K) also answers, and "+ New task" is the only control here that
+  // palette (`/`) also answers, and "+ New task" is the only control here that
   // STARTS something. A RUNG THAT HIDES, not one that folds (Polish batch 5):
-  // a field pretending to be a button is not a control, ⌘K is a real search.
+  // a field pretending to be a button is not a control, `/` is a real search.
   ".schedule-tv-search",
   // ---- THE COG MOVES INTO AN OVERFLOW `…` (Unit 7). "Edit views" is a thing a
   // reader does once; it keeps a door (the `…` takes its seat and its auto
@@ -766,9 +766,13 @@ export const PEEK_HEAD_DROPS = [
  * icon + word buttons"). Its title is on row 2, so row 1 is the place, the
  * tags, a pane's tools and the facts — and what gives, cumulatively, is:
  *
- *   1. the tools' WORDS (Screenshot, Comment, Annotate become icon buttons);
+ *   1. the tools' WORDS (the seats' labels, and the panel chat's page tools
+ *      — Screenshot, Comment — which become icon buttons and are on no rung
+ *      themselves; 2026-12-02);
  *   2. the branch tag, whole (shown in full or not at all, 2026-11-19);
- *   3. the PR chip — the last tag to leave (2026-11-19);
+ *   3. the PR chip — the last tag to leave (2026-11-19). (2, 3: the task
+ *      head has neither since 2026-12-02 — both are its git menu's rows,
+ *      and the git icon is on no rung — so they fold nothing there now);
  *   4. the time;  5. the tools themselves;  6. the ↑↓ chevrons;
  *   7. the place and the where-tag are cut.
  *

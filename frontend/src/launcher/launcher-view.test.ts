@@ -1,0 +1,223 @@
+// The launcher's one view (SPEC §57), driven against a small fake DOM: the rows it draws, the keys, the three rules
+// both hosts get (no stale pick, the kept empty-query list, the combobox wiring), and the Bots gate.
+import { beforeEach, describe, expect, test } from "bun:test";
+import type { LauncherRow } from "./launcher-lib";
+import { mountLauncherView, resetLauncherViewForTests, type LauncherViewHost } from "./launcher-view";
+
+type Listener = (e: unknown) => void;
+class FakeEl {
+  children: FakeEl[] = [];
+  parent: FakeEl | null = null;
+  attrs: Record<string, string> = {};
+  listeners: Record<string, Listener[]> = {};
+  dataset: Record<string, string> = {};
+  style = { setProperty() {}, background: "" };
+  className = "";
+  id = "";
+  value = "";
+  type = "";
+  autocomplete = "";
+  spellcheck = true;
+  placeholder = "";
+  alt = "";
+  src = "";
+  draggable = true;
+  title = "";
+  html = "";
+  ownText = "";
+  focused = false;
+  scrollHeight = 0;
+  clientHeight = 0;
+  onerror: (() => void) | null = null;
+  constructor(public tagName: string, public ownerDocument: unknown) {}
+  get classList() {
+    const parts = () => this.className.split(/\s+/).filter(Boolean);
+    return {
+      add: (c: string) => { if (!parts().includes(c)) this.className = [...parts(), c].join(" "); },
+      remove: (c: string) => { this.className = parts().filter((p) => p !== c).join(" "); },
+      contains: (c: string) => parts().includes(c),
+    };
+  }
+  append(...n: FakeEl[]) { for (const c of n) this.appendChild(c); }
+  appendChild(c: FakeEl) { c.parent = this; this.children.push(c); return c; }
+  remove() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); }
+  set textContent(t: string) { this.children = []; this.ownText = t; }
+  get textContent(): string { return this.ownText + this.children.map((c) => c.textContent).join(""); }
+  set innerHTML(h: string) { this.children = []; this.html = h; }
+  setAttribute(k: string, v: string) { this.attrs[k] = v; }
+  getAttribute(k: string) { return this.attrs[k] ?? null; }
+  removeAttribute(k: string) { delete this.attrs[k]; }
+  addEventListener(t: string, f: Listener) { (this.listeners[t] ??= []).push(f); }
+  removeEventListener(t: string, f: Listener) { this.listeners[t] = (this.listeners[t] ?? []).filter((x) => x !== f); }
+  fire(t: string, e: Record<string, unknown> = {}) {
+    const ev = { target: this, preventDefault() {}, stopPropagation() {}, ...e };
+    for (let n: FakeEl | null = this; n; n = n.parent) for (const f of n.listeners[t] ?? []) f(ev);
+  }
+  focus() { this.focused = true; }
+  scrollIntoView() {}
+  closest(sel: string): FakeEl | null {
+    const cls = sel.replace(/^\./, "");
+    for (let n: FakeEl | null = this; n; n = n.parent) if (n.classList.contains(cls)) return n;
+    return null;
+  }
+  querySelector(sel: string): FakeEl | null {
+    const cls = sel.replace(/^\./, "");
+    for (const c of this.children) {
+      if (c.classList.contains(cls)) return c;
+      const d = c.querySelector(sel);
+      if (d) return d;
+    }
+    return null;
+  }
+  all(cls: string): FakeEl[] {
+    return this.children.flatMap((c) => [...(c.classList.contains(cls) ? [c] : []), ...c.all(cls)]);
+  }
+}
+const doc = { createElement: (t: string) => new FakeEl(t.toUpperCase(), doc) };
+
+const row = (o: Partial<LauncherRow>): LauncherRow => ({ kind: "app", path: "/Users/me/x", name: "x", ...o });
+const HOME = row({ home: true, kind: "home", path: "", url: "/", name: "Fused Render" });
+const BOTS = row({ home: true, kind: "bots", path: "", url: "/bots", name: "Fused Bot" });
+const A = row({ name: "Alpha", path: "/Users/me/Fused/alpha", url: "/apps/Users/me/Fused/alpha" });
+const B = row({ name: "Beta", path: "/Users/me/Fused/beta", url: "/apps/Users/me/Fused/beta" });
+
+// A fetch whose replies the test lands, by query.
+function fakeFetch() {
+  const waiting: { text: string; land: (apps: LauncherRow[]) => void }[] = [];
+  const f = ((url: string) => {
+    const text = decodeURIComponent(String(url).split("q=")[1] ?? "");
+    return new Promise((resolve) => {
+      waiting.push({ text, land: (apps) => resolve({ ok: true, json: async () => ({ apps, files: [] }) }) });
+    });
+  }) as unknown as typeof fetch;
+  return { f, waiting };
+}
+const settle = async () => {
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+};
+
+function mount(over: Partial<LauncherViewHost> = {}) {
+  const net = fakeFetch();
+  const root = new FakeEl("DIV", doc);
+  const picks: LauncherRow[] = [];
+  let closed = 0;
+  const view = mountLauncherView(root as unknown as HTMLElement, {
+    onPick: (r) => picks.push(r),
+    onClose: () => closed++,
+    images: { home: "home.png", bots: "bots.png" },
+    shortcut: new FakeEl("SPAN", doc) as unknown as HTMLElement,
+    mac: true,
+    fetch: net.f,
+    ...over,
+  });
+  const input = view.input as unknown as FakeEl;
+  const panel = view.panel as unknown as FakeEl;
+  const rows = () => panel.all("lv-row");
+  const key = (key: string, o: Record<string, unknown> = {}) =>
+    input.fire("keydown", { key, code: "", altKey: false, ctrlKey: false, shiftKey: false, metaKey: false, isComposing: false, ...o });
+  const type = (text: string) => {
+    input.value = text;
+    input.fire("input");
+  };
+  return { view, root, input, panel, rows, key, type, net, picks, closed: () => closed };
+}
+
+beforeEach(() => resetLauncherViewForTests());
+
+describe("the launcher view", () => {
+  test("draws the panel: the field as a combobox over the list, the foot with its shortcut slot", () => {
+    const m = mount();
+    expect(m.panel.className).toBe("lv-panel");
+    expect(m.input.getAttribute("role")).toBe("combobox");
+    const list = m.panel.querySelector(".lv-list")!;
+    expect(m.input.getAttribute("aria-controls")).toBe(list.id);
+    expect(m.panel.querySelector(".lv-shortcut")).not.toBeNull();
+  });
+
+  test("an opening with nothing kept: no rows, no empty-state copy, until the reply", async () => {
+    const m = mount();
+    m.view.shown();
+    expect(m.rows().length).toBe(0);
+    expect(m.panel.querySelector(".lv-empty")!.textContent).toBe("");
+    m.key("Enter");
+    expect(m.picks.length).toBe(0);
+    m.net.waiting[0].land([A, B, HOME, BOTS]);
+    await settle();
+    expect(m.rows().map((r) => r.querySelector(".lv-name")!.textContent)).toEqual(["Alpha", "Beta", "Fused Render", "Fused Bot"]);
+    expect(m.rows()[0].querySelector(".lv-hint")!.textContent).toBe("↩");
+    expect(m.rows()[1].querySelector(".lv-hint")!.textContent).toBe("⌥2");
+    expect(m.rows()[2].querySelector(".lv-hint")!.textContent).toBe("⌥0");
+    expect(m.input.getAttribute("aria-activedescendant")).toBe(m.rows()[0].id);
+    m.key("ArrowDown");
+    expect(m.rows()[1].classList.contains("lv-sel")).toBe(true);
+    expect(m.input.getAttribute("aria-activedescendant")).toBe(m.rows()[1].id);
+    m.key("Enter");
+    expect(m.picks).toEqual([B]);
+  });
+
+  test("a row opens only once it was answered for the text in the field", async () => {
+    const m = mount();
+    m.view.shown();
+    m.net.waiting[0].land([A, HOME]);
+    await settle();
+    m.type("be");
+    m.key("Enter");
+    m.key("Digit1", { code: "Digit1", altKey: true });
+    m.rows()[0].fire("click");
+    expect(m.picks).toEqual([]);
+    // +0 is always Home.
+    m.key("0", { code: "Digit0", altKey: true });
+    expect(m.picks).toEqual([HOME]);
+    m.net.waiting[1].land([B]);
+    await settle();
+    m.key("Enter");
+    expect(m.picks).toEqual([HOME, B]);
+  });
+
+  test("the kept empty-query list shows at once on the next opening, and Esc clears then closes", async () => {
+    const first = mount();
+    first.view.shown();
+    first.net.waiting[0].land([A, HOME]);
+    await settle();
+    first.view.destroy();
+    const m = mount();
+    m.view.shown();
+    expect(m.rows().length).toBe(2);
+    m.key("Enter");
+    expect(m.picks).toEqual([A]);
+    m.type("zz");
+    m.key("Escape");
+    expect(m.input.value).toBe("");
+    expect(m.rows().length).toBe(2); // the kept list, back at once
+    expect(m.closed()).toBe(0);
+    m.key("Escape");
+    expect(m.closed()).toBe(1);
+  });
+
+  test("the Bots row is left out where the host offers no Bots; a typed miss says so", async () => {
+    let bots = false;
+    const m = mount({ showBots: () => bots });
+    m.view.shown();
+    m.net.waiting[0].land([A, HOME, BOTS]);
+    await settle();
+    expect(m.rows().length).toBe(2);
+    bots = true;
+    m.view.refresh();
+    expect(m.rows().length).toBe(3);
+    m.type("nothing");
+    m.net.waiting[1].land([]);
+    await settle();
+    expect(m.panel.querySelector(".lv-empty")!.textContent).toContain("No app, bot or file matches");
+  });
+
+  test("the row modifier is the host's: words off a Mac", async () => {
+    const m = mount({ mac: false });
+    m.view.setRowModifier(["alt"], "⌥");
+    m.view.shown();
+    m.net.waiting[0].land([A, B]);
+    await settle();
+    expect(m.rows()[1].querySelector(".lv-hint")!.textContent).toBe("Alt+2");
+    m.key("2", { code: "Digit2", altKey: true });
+    expect(m.picks).toEqual([B]);
+  });
+});

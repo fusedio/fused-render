@@ -6,7 +6,7 @@ installDomShim();
 
 import { describe, expect, test } from "bun:test";
 
-const { isWired, wireTarget } = await import("./wire-target");
+const { isWired, ownsWiring, wireTarget } = await import("./wire-target");
 import type { AnnAnchor, AnnTool } from "./types";
 
 /** ONE body object shared by the fake document and the fake elements: `pathOf`
@@ -565,5 +565,28 @@ describe("the pointer's own default action is swallowed too (A11)", () => {
     r.fire("pointerdown", p.e, true);
     r.fire("mousedown", p.e, true);
     expect(p.seen).toEqual({ prevented: 0, stopped: 0 });
+  });
+});
+
+describe("a STALE teardown after another instance re-wired (shared frames)", () => {
+  test("it clears no guard and leaves the newer wiring's crosshair alone", () => {
+    const a = rig({ tool: "point" });
+    // B wires the same document: remove-before-add takes A's set off.
+    const b = deps({ ...a.state, tool: "point", opened: [], marked: [], markedPoints: [] });
+    const offB = wireTarget(a.doc, b.api);
+    expect(ownsWiring(a.doc, offB)).toBe(true);
+    expect(ownsWiring(a.doc, a.off)).toBe(false);
+    a.fire("mousemove", { target: child(), altKey: false });
+    expect(a.root.style.cursor).toBe("crosshair");
+    // A's late teardown (its chat was hidden after B took the page).
+    a.off();
+    expect(a.root.style.cursor).toBe("crosshair");
+    expect(isWired(a.doc)).toBe(true);
+    expect(a.listeners).toHaveLength(7);
+    // The owner's own teardown is the full one.
+    offB();
+    expect(a.root.style.cursor).toBe("");
+    expect(isWired(a.doc)).toBe(false);
+    expect(a.listeners).toHaveLength(0);
   });
 });

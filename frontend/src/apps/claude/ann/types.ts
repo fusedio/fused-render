@@ -112,6 +112,62 @@ export interface Annotation extends AnnAnchor {
    *  the overview existed may still carry them; `annApplyOverview` deletes them
    *  permanently (T:10256). Kept in the type so that deletion is typed. */
   shotNote?: string;
+  /** THE PAGE THIS NOTE WAS MADE ON (SPEC §56 WS-55), stamped at creation from
+   *  the host's `annotatePage()` — `AnnPage.key`. Only a chat whose target is a
+   *  page it does not own (the workspace panel's) has one; ABSENT means the
+   *  note belongs to whatever target there is, which is every note written
+   *  before this field and every note of every other layout. */
+  page?: string;
+  /** …and what that page was called (the tab's label) and where it is on disk,
+   *  so a chip and the wire can name it after the tab has gone. */
+  pageLabel?: string;
+  pagePath?: string;
+  /** …and the page's own in-app address (path + query), so a chip of this
+   *  note can SHOW that page again after the tab moved on (the host's
+   *  `onShowPage`). A UI fact: it never goes on the wire. */
+  pageUrl?: string;
+  /** …what kind of page it was (`AnnPage.kind`): the wire names a canvas as
+   *  one, with its local folder. */
+  pageKind?: AnnPage["kind"];
+  /** …which of a file's views was on screen ("Code", "Preview": `AnnPage.mode`),
+   *  so a note made in the Code view and one made in the Preview read apart. */
+  pageMode?: string;
+  /** …and on a canvas, the node its workbench held SELECTED when the note was
+   *  made (`AnnPage.node`) — not the node under the click, which a
+   *  cross-origin canvas cannot tell us. */
+  pageNode?: string;
+}
+
+/**
+ * A PAGE THE CHAT DOES NOT OWN, as the host describes it (the workspace's
+ * panel chat marking whatever the active tab shows — SPEC §56 WS-55). Plain
+ * data, read live off the host on every ask.
+ */
+export interface AnnPage {
+  /** Identity of "the document these anchors belong to": two pages, two keys;
+   *  the same page shown again, the same key. */
+  key: string;
+  /** What the tab strip calls it. */
+  label: string;
+  /** The file's or app folder's absolute path, or the canvas's name; null when
+   *  the page has not said. */
+  path: string | null;
+  /** "page": a page with nothing to mark (Home, Settings, Tasks, a folder
+   *  listing, a Git view) — a system page, where the page tools give way to
+   *  a warning while a round is on. */
+  kind: "file" | "app" | "canvas" | "page";
+  /** The tab's own in-app address (path + query), in the form the host's
+   *  `openPage` accepts; stamped on notes as `pageUrl`. */
+  url?: string;
+  /** A file page: the display name of the view on screen ("Code",
+   *  "Preview"); stamped on notes as `pageMode`. */
+  mode?: string;
+  /** A canvas: the node its workbench holds selected, by name; stamped on
+   *  notes as `pageNode`. */
+  node?: string;
+  /** The host's own id for the tab showing the page. Never stamped on a note:
+   *  it tells a tab switch from a view switch inside one tab. */
+  tab?: string;
 }
 
 /**
@@ -242,3 +298,31 @@ export const ANN_OFFSCREEN_DETACHED =
 /** T:10173, verbatim for the same reason. */
 export const ANN_OFFSCREEN_SCROLLED =
   "the spot was scrolled out of the visible pane when this " + "message was sent";
+
+/** A note made on ANOTHER page than the one on screen at send time (SPEC §56
+ *  WS-55): its page was not photographed, so no picture shows it. Printed
+ *  verbatim by the wire, after "no badge on the overview: ". */
+export const ANN_OFFSCREEN_OTHER_PAGE =
+  "its page was not the one on screen when this message was sent, so no " +
+  "picture shows it";
+
+/** A note made on a page AFTER that page's kept picture was taken (the tab was
+ *  switched before the retake), so the picture has no spot for it (WS-56). */
+export const ANN_OFFSCREEN_AFTER_PICTURE =
+  "it was made after its page's picture was taken, so that picture has no " +
+  "badge for it";
+
+/** Beyond `ANN_PAGE_PICTURES_MAX` pages in one message, the rest go as words. */
+export const ANN_OFFSCREEN_PAGE_CAP =
+  "this message already carries pictures of as many pages as it can, so no " +
+  "picture shows this one";
+
+/** How many pages one message carries a badged picture of: the page on screen
+ *  first, then the pages whose notes are newest. Each picture is an overview
+ *  plus its crops, under the same per-picture budget as ever. */
+export const ANN_PAGE_PICTURES_MAX = 4;
+
+/** How long a kept page picture's capture may take (`ann/page-shots`). Well
+ *  under the send's own budget: it is taken behind the reader's back, between
+ *  two notes, and one that is slow is simply not kept. */
+export const PAGE_SHOT_BUDGET_MS = 1800;

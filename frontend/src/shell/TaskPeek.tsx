@@ -100,7 +100,6 @@ import {
 import { useChatRecapEnabled } from "@apps/claude/feature-flag";
 import { getSidebarState, subscribeSidebarState } from "@platform/lib/sidebarstate";
 import { MISSING_FOLDER_TOAST, taskFolder } from "./useMissingFolders";
-import { TaskPrChip } from "./TaskPrChip";
 import {
   PEEK_ITEM_ATTR,
   PEEK_KEY_STEP,
@@ -136,6 +135,7 @@ import { breakoutOpener } from "@platform/lib/breakouts";
 // flag: with it on, this panel's head is `TaskHead` and its ⋮ is the chat's own
 // `Kebab`; with it off, the head below is the one this panel has always drawn.
 import { TaskHead } from "./TaskHead";
+import { TaskGitMenu } from "./TaskGitMenu";
 import { Kebab } from "@apps/claude/ui/Kebab";
 import { AgentProvider } from "@apps/claude/ui/agent-context";
 import { opensInSidePane, requestSideMaximized } from "@platform/lib/side-maximized-store";
@@ -672,9 +672,9 @@ export function TaskPeek({
     });
   }, [key, tasks]);
 
-  /** The shared head's chip seat, for the chat's worktree menu to portal into
-   *  (ChatMount `headChipsHost`). State, so the chat re-renders once it lands. */
-  const [chipsHost, setChipsHost] = useState<HTMLElement | null>(null);
+  /** The shared head's git seat, for the chat's git menu to portal into
+   *  (ChatMount `headGitHost`). State, so the chat re-renders once it lands. */
+  const [gitHost, setGitHost] = useState<HTMLElement | null>(null);
   /** …and its status seat, for the chat's pause word (ChatMount
    *  `headStatusHost`) — on no rung of the head's ladder. */
   const [statusHost, setStatusHost] = useState<HTMLElement | null>(null);
@@ -1307,9 +1307,11 @@ export function TaskPeek({
             twoLine
             star
             fitEnabled={key !== null}
-            chipsRef={setChipsHost}
+            gitRef={setGitHost}
+            // No chat to portal its menu here: the task's PRs still have a
+            // door (review, PR #2616).
+            git={chatHere || resolving || !task ? undefined : <TaskGitMenu task={task} dir={null} />}
             statusRef={setStatusHost}
-            chips={task ? <TaskPrChip task={task} /> : null}
             open={SHOW_PAGE_DOOR && page && task ? { href: page, label: pageDoorLabel(task), onOpen: () => openAsPage() } : null}
             kebab={task ? unifiedKebab(task) : null}
             // THE RING FILES IT (TaskFileSeat): an Archive advances along the
@@ -1467,9 +1469,9 @@ export function TaskPeek({
                 {...(anchor ? { msgAnchor: anchor } : {})}
                 chatOnly
                 peek
-                // The shared head seats the chat's worktree pieces itself
-                // (`headChipsHost`).
-                headChipsHost={chipsHost}
+                // The shared head seats the chat's git menu itself
+                // (`headGitHost`).
+                headGitHost={gitHost}
                 headStatusHost={statusHost}
                 paramsSource="memory"
                 // THE RECAP OPT-IN (ChatMount `recap`): the peek is the one chat

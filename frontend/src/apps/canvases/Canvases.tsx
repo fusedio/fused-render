@@ -26,11 +26,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepQueryEmbed, navigateUrl, replaceSearch } from "@platform/lib/router";
 import { getViewState, setViewState } from "@platform/lib/viewstate";
-import { workspaceHost } from "@platform/lib/workspace-bridge";
+import { openInNewTab, workspaceHost } from "@platform/lib/workspace-bridge";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { Modal } from "@platform/ui/modal/Modal";
-import { Check, ChevronDown, Loader2, Plus, RefreshCw, Search } from "lucide-react";
+import { Check, ChevronDown, Loader2, Plus, RefreshCw, Search, Workflow } from "lucide-react";
 import { timeAgo } from "@platform/lib/format";
+import { useRefreshOnPageReturn } from "@platform/lib/hooks";
 import { contractHome, useHome } from "@platform/lib/home-path";
 import { NewCanvasDialog } from "./NewCanvasDialog";
 import {
@@ -513,6 +514,13 @@ export default function Canvases() {
     void refresh();
   }, [refresh]);
 
+  // Back on this page — from another app, another browser tab, another
+  // workspace tab — re-read as on mount: a canvas made or deleted elsewhere
+  // (the workbench, a terminal, a teammate) shows up without the refresh
+  // button, and a sign-in finished elsewhere is picked up. The cards on
+  // screen stay up while the fresh list is fetched (`refresh`'s baseline).
+  useRefreshOnPageReturn(() => void refresh());
+
   // Custom picked with nothing to point it at: open the editor rather than
   // offer a "deployment" sign-in that, with FUSED_ENV unset and no settings
   // file, would be a hosted-prod sign-in under another name. Gated on the
@@ -638,7 +646,9 @@ export default function Canvases() {
   // page cannot open a canvas with no folder. If the window cannot be opened
   // after the clone's await (a popup policy that wants a fresh gesture), the
   // canvas opens here instead — the clone is done either way. `wsTab` (a
-  // workspace host's Shift, WS-45): a new tab of the host, not a window.
+  // workspace host's Shift, WS-45): a new tab of the host, not a window. In
+  // a workspace every other new-tab press (⌘, middle, the card's button) is a
+  // tab of the host too (WS-51), after the same clone.
   const onOpenInNewTab = async (canvas: CanvasEntry, wsTab = false) => {
     if (!env) return;
     const path = canvasWorkspacePath(env, canvas.name);
@@ -651,6 +661,7 @@ export default function Canvases() {
         host.openPage(path, { newTab: true });
         return true;
       }
+      if (openInNewTab(path)) return true;
       const w = window.open(path, "_blank");
       if (w) w.opener = null;
       else navigateUrl(path);
@@ -951,32 +962,37 @@ export default function Canvases() {
           </div>
         )}
         {status && status.cli_found && !status.logged_in && !customUnconfigured && (
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <button className="btn btn-primary" onClick={onLogin} disabled={loggingIn}>
-              {loggingIn
-                ? "Waiting for browser sign-in…"
-                : env === "custom"
-                  ? "Sign in to your Fused deployment"
-                  : "Sign in to Fused"}
-            </button>
-            {loggingIn && (
-              <>
-                <button className="btn" onClick={() => void onCancelLogin()}>
-                  Cancel
-                </button>
-                <span className="canvases-sub">
-                  Complete the sign-in in the browser window that just opened.
-                  {status.login_url && (
-                    <>
-                      {" "}No window?{" "}
-                      <a href={status.login_url} target="_blank" rel="noreferrer">
-                        Open the sign-in page
-                      </a>
-                      .
-                    </>
-                  )}
-                </span>
-              </>
+          <div className="canvases-signin">
+            {loggingIn ? (
+              <Loader2 className="canvases-signin-icon is-spinning" aria-hidden />
+            ) : (
+              <Workflow className="canvases-signin-icon" aria-hidden />
+            )}
+            <h2 className="canvases-signin-title">
+              {loggingIn ? "Waiting for browser sign-in…" : "Sign in to see your canvases"}
+            </h2>
+            {loggingIn && status.login_url && (
+              <p className="canvases-signin-text">
+                {(
+                  <>
+                    No window?{" "}
+                    <a href={status.login_url} target="_blank" rel="noreferrer">
+                      Open the sign-in page
+                    </a>
+                    .
+                  </>
+                )}
+              </p>
+            )}
+            <div className="canvases-signin-actions">
+            {loggingIn ? (
+              <button className="btn" onClick={() => void onCancelLogin()}>
+                Cancel
+              </button>
+            ) : (
+              <button className="btn btn-primary" onClick={onLogin}>
+                {env === "custom" ? "Sign in to your Fused deployment" : "Sign in to Fused"}
+              </button>
             )}
             {env === "custom" && !loggingIn && (
               deleteArmed ? (
@@ -1001,6 +1017,7 @@ export default function Canvases() {
                 </button>
               )
             )}
+            </div>
           </div>
         )}
         {status?.logged_in && env === null && !customUnconfigured && (

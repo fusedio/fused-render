@@ -25,6 +25,7 @@ import {
   isDescendant,
   armBookmark,
   disarmBookmark,
+  openFavouriteInNewTab,
   getArmedBookmark,
   getArmedBookmarkFor,
   setBookmarkIcon,
@@ -516,7 +517,13 @@ export default function BookmarksSection() {
 
   const onBookmarkNameClick = (e: React.MouseEvent<HTMLAnchorElement>, b: Bookmark) => {
     // Open the bookmark and arm it for tracking. href is kept for
-    // middle-click / copy-link, but a plain click routes in-shell.
+    // middle-click / copy-link, but a plain click routes in-shell. ⌘-click
+    // in a workspace: a new tab of the host, armed as Shift's is (§56 WS-29,
+    // WS-51).
+    if (openFavouriteInNewTab(e, b)) {
+      hideTooltip();
+      return;
+    }
     e.preventDefault();
     hideTooltip();
     armBookmark(b.id, b.url);

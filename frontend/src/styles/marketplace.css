@@ -3005,3 +3005,78 @@
   text-decoration: line-through;
   text-decoration-color: color-mix(in srgb, var(--fg-muted) 50%, transparent);
 }
+
+/* "Install as a copy…" (InstallCopyDialog): one field, NewCanvasDialog's
+   shape — the title is its label, the folder it lands in a footer tag. */
+.mp-copy-dialog {
+  border-radius: 12px;
+}
+
+.mp-copy-title {
+  display: block;
+  padding: 20px 20px 14px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.mp-copy-dialog .modal-body {
+  padding: 0 20px 16px;
+  gap: 0;
+}
+
+.mp-copy-dialog .mp-copy-input {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 15px;
+  padding: 10px 12px;
+  border-radius: 8px;
+}
+
+.mp-copy-dialog .mp-copy-input:focus {
+  border-color: var(--fg-muted);
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.18);
+}
+
+.mp-copy-dialog .mp-copy-input[aria-invalid="true"],
+.mp-copy-dialog .mp-copy-input[aria-invalid="true"]:focus {
+  border-color: var(--error);
+  box-shadow: none;
+}
+
+.mp-copy-error,
+.mp-copy-note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--fg-muted);
+}
+
+.mp-copy-error {
+  color: var(--error);
+}
+
+.mp-copy-dialog .modal-footer {
+  border-top: 0;
+  padding: 0 20px 20px;
+}
+
+.mp-copy-dialog .modal-footer .btn-secondary {
+  border-color: transparent;
+  color: var(--fg-muted);
+}
+
+.mp-copy-dialog .modal-footer .btn-secondary:hover:not(:disabled) {
+  color: var(--fg);
+}
+
+.mp-copy-dest {
+  margin-right: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  color: var(--fg-muted);
+  cursor: default;
+}

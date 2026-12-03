@@ -84,6 +84,12 @@
    `.shell-main-row`, made a box for good. Before reduced-motion.css, which
    stills its fades. */
 @import "./styles/workspace.css";
+/* After workspace.css: the in-app search (shell/search) is drawn over a host's
+   row too, and reuses deploy.css's modal-scrim-in / modal-dialog-in. Its panel
+   is the launcher view's (launcher-view.css, shared with the native panel's
+   page); inapp-search.css is the app's host around it. */
+@import "./styles/launcher-view.css";
+@import "./styles/inapp-search.css";
 @import "./styles/reduced-motion.css";
 @import "./styles/apps.css";
 /* After apps.css: the Marketplace (/marketplace) and the App-Store blocks it

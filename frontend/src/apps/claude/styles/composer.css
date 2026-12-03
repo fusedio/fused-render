@@ -2492,3 +2492,16 @@ select.c-pill {
   width: 14px;
   height: 14px;
 }
+
+/* ANOTHER PAGE'S NOTE: its chip leads with that page's name, small and dim,
+   inside the same door (ann/AnnChips). */
+.chat-root .c-annchip .c-annchip-page {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--c-dim);
+  font-size: calc(11px * var(--c-zoom, 1));
+}

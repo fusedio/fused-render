@@ -123,6 +123,14 @@ agent.py:      _HOST_FILES["codex"] = codex_host.py
   `acceptEdits` needs NO respawn (unlike Copilot): `_send`'s
   `set_permission_mode` control request is answered by the host after it
   stores the mode. `danger-full-access` is never sent.
+  **Managed requirements** (an enterprise workspace's requirements.toml/MDM)
+  can narrow the allowed policies — e.g. `[on-request]` only, which refused
+  every mode above. The handshake reads `configRequirements/read` first and
+  `_policy()` clamps each value down a ladder (`never → on-request →
+  untrusted`, `untrusted → on-request → never`, sandboxes swap, never
+  full-access); a refusal naming "not in the allowed set [...]" is parsed and
+  the `thread/start|resume` / `turn/start` retried once, clamped. A clamp
+  writes one `task_notification` row saying what the org overrode.
 - **D6** Host **serializes prompts**: a user row arriving mid-turn is HELD in
   `inbox/` and sent after the turn's `result` (Copilot D6 verbatim). Codex
   has `turn/steer`; not used in v1 (`mid_turn_messages = False`). `interrupt`

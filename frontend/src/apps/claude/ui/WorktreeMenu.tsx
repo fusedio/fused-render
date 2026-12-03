@@ -248,16 +248,23 @@ export interface WorktreeMenuProps {
   onReady?(isRepo: boolean): void;
 }
 
-export function WorktreeMenu({
-  file,
-  onSwitch,
-  request,
-  running,
-  onReady,
-  onRemoved,
-}: WorktreeMenuProps) {
-  const { list, refresh } = useWorktreeList(file, listWorktrees, onReady);
-  const [open, setOpen] = useState(false);
+/**
+ * THE MENU'S STATE AND ACTIONS, apart from where it is drawn: the worktree
+ * chip's own popover (`WorktreeMenu`, the legacy top bar and the landing) and
+ * the task head's git menu (shell/TaskGitMenu, Akshil 2026-12-02: the branch
+ * and the worktrees are its first rows) run the same listing, the same
+ * switch / create / remove and the same `/worktree` request (a bare one opens
+ * whichever menu holds the hook, through the caller's `setOpen`). The open
+ * state is the caller's. `lister` defaults to the server's listing; a caller
+ * with nothing to list passes one that answers no repo.
+ */
+export function useWorktreeMenu(
+  { file, onSwitch, request, running, onReady, onRemoved }: WorktreeMenuProps,
+  open: boolean,
+  setOpen: (open: boolean) => void,
+  lister: (file: string) => Promise<WorktreeList | { error: string }> = listWorktrees,
+) {
+  const { list, refresh } = useWorktreeList(file, lister, onReady);
   const [creating, setCreating] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   /** A server refusal said "dirty": the next press forces. */
@@ -276,8 +283,6 @@ export function WorktreeMenu({
   fileRef.current = file;
   const stale = (at: string) => !live.current || fileRef.current !== at;
 
-  const closeMenu = useCallback(() => setOpen(false), []);
-  useDismissOnWindow(open, closeMenu);
   const onOpenChange = useCallback(
     (next: boolean) => {
       setOpen(next);
@@ -290,7 +295,7 @@ export function WorktreeMenu({
         setError("");
       }
     },
-    [refresh],
+    [refresh, setOpen],
   );
 
   const go = useCallback(
@@ -300,7 +305,7 @@ export function WorktreeMenu({
       setConfirming(false);
       onSwitch(path);
     },
-    [onSwitch],
+    [onSwitch, setOpen],
   );
 
   const onCreate = useCallback(
@@ -400,8 +405,36 @@ export function WorktreeMenu({
       .finally(() => {
         if (!stale(at)) setBusy(false);
       });
-  }, [request, file, go, onOpenChange]);
+  }, [request, file, go, onOpenChange, setOpen]);
 
+  return {
+    list,
+    open,
+    onOpenChange,
+    body: {
+      rows,
+      onSwitch: go,
+      creating,
+      onCreating: (v: string | null) => {
+        setCreating(v);
+        setError("");
+      },
+      onCreate: (name: string) => void onCreate(name),
+      confirming,
+      ...(dirt ? { dirt } : {}),
+      onRemove: () => void onRemove(),
+      running: !!running,
+      busy,
+      error,
+    } satisfies WorktreeMenuBodyProps,
+  };
+}
+
+export function WorktreeMenu(props: WorktreeMenuProps) {
+  const [open, setOpen] = useState(false);
+  const { list, onOpenChange, body } = useWorktreeMenu(props, open, setOpen);
+  const closeMenu = useCallback(() => setOpen(false), []);
+  useDismissOnWindow(open, closeMenu);
   if (!list) return null;
   const label = triggerLabel(list);
   return (
@@ -427,22 +460,7 @@ export function WorktreeMenu({
           aria-label="Worktrees"
           className="c-overlay chat-worktree-pop w-auto gap-0 rounded-[10px] bg-[var(--c-panel)] p-1 text-[var(--c-fg)] shadow-none ring-0"
         >
-          <WorktreeMenuBody
-            rows={rows}
-            onSwitch={go}
-            creating={creating}
-            onCreating={(v) => {
-              setCreating(v);
-              setError("");
-            }}
-            onCreate={(name) => void onCreate(name)}
-            confirming={confirming}
-            {...(dirt ? { dirt } : {})}
-            onRemove={() => void onRemove()}
-            running={!!running}
-            busy={busy}
-            error={error}
-          />
+          <WorktreeMenuBody {...body} />
         </PopoverContent>
       </Popover>
     </div>

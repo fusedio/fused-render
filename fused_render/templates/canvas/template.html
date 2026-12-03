@@ -554,6 +554,19 @@
     } catch (e) { /* fall through */ }
     try { window.top.location.href = url; } catch (e) { location.href = url; }
   }
+  // A NEW TAB (SPEC §56 WS-51): in a workspace (tabs mode) the window's top
+  // document is the host, and an in-app page opens as one of its tabs; it
+  // says false for anything else, and with no host (tabs off, a plain page)
+  // the browser's tab — a native window in the desktop app — as before.
+  function openNewTab(url) {
+    try {
+      var ws = window.top._fusedWorkspace;
+      if (ws && typeof ws.openInNewTab === "function"
+          && ws.openInNewTab(new URL(url, location.href).href)) return true;
+    } catch (e) { /* cross-origin or no host */ }
+    window.open(url, "_blank", "noopener");
+    return false;
+  }
 
   // ---- colours (the workbench's color-utils.ts) ---------------------------
   // A 6- or 8-digit hex → {r, g, b, a}; anything else → null.
@@ -1216,7 +1229,7 @@
     if (e.target.closest && e.target.closest("a[href]")) return;
     var url = nodeFileUrl(n);
     if (!url) { select(elm, "node", n); return; }
-    if (e.metaKey || e.ctrlKey || e.shiftKey) { window.open(url, "_blank", "noopener"); return; }
+    if (e.metaKey || e.ctrlKey || e.shiftKey) { openNewTab(url); return; }
     navigateShell(url);
   }
 
@@ -1258,6 +1271,20 @@
     panel = el("div", "panel");
     panel.innerHTML = html;
     panel.querySelector(".p-close").addEventListener("click", clearPanel);
+    // A node's file links are `_blank`: a click (plain, modified or middle)
+    // opens the file as a tab of a workspace host (openNewTab); with no
+    // host the link does what it always did.
+    var onFileLink = function (e) {
+      var a = e.target.closest && e.target.closest(".p-files a[href]");
+      if (!a || e.altKey || (e.type === "auxclick" && e.button !== 1)
+          || (e.type === "click" && e.button !== 0)) return;
+      var ws = null;
+      try { ws = window.top._fusedWorkspace; } catch (err) { ws = null; }
+      if (!ws || typeof ws.openInNewTab !== "function" || !ws.openInNewTab(a.href)) return;
+      e.preventDefault();
+    };
+    panel.addEventListener("click", onFileLink);
+    panel.addEventListener("auxclick", onFileLink);
     stage.appendChild(panel);
   }
 

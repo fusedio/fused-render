@@ -14,6 +14,7 @@ import { useEffect, useState } from "react";
 
 import { statPath, type StatResult } from "@platform/lib/api";
 import { embedUrlForFsPath, navigateUrl, urlForFsPath } from "@platform/lib/router";
+import { openInNewTab } from "@platform/lib/workspace-bridge";
 import { Modal } from "@platform/ui/modal/Modal";
 
 import { paneOfferable, paneSrcFor } from "../pane/paneUrl";
@@ -90,7 +91,10 @@ export function FilePreviewModal({ path, onClose, stat = statPath }: FilePreview
           <button
             type="button"
             className="c-fp-btn"
-            onClick={() => window.open(tabSrc, "_blank", "noopener")}
+            onClick={() => {
+              // A tab of the host in a workspace (§56 WS-51).
+              if (!openInNewTab(tabSrc)) window.open(tabSrc, "_blank", "noopener");
+            }}
           >
             Open in new tab
           </button>

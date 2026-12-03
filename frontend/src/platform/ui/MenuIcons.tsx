@@ -26,6 +26,13 @@ const svgProps = {
 // One entry per menu action. Kept as ready-made elements (not components) so
 // callers just drop `MenuIcons.copy` into an item's `icon` slot.
 export const MenuIcons: Record<string, ReactNode> = {
+  // Close — a cross (a tab's Close).
+  close: (
+    <svg {...svgProps}>
+      <path d="M18 6 6 18" />
+      <path d="m6 6 12 12" />
+    </svg>
+  ),
   // Camera — a capture of what is on screen ("Set Current View as Preview").
   camera: (
     <svg {...svgProps}>

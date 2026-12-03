@@ -215,11 +215,12 @@
   font-size: 15px;
 }
 
-/* THE CHIPS — the chat's worktree pill (portaled in from the chat, ChatMount
-   `headChipsHost`) and the task's PR chip — the way the slim peek line drew
-   them (chat.css `.chat-peek-head .c-topbar`): one line. The ladder's FIRST
-   rung (Akshil, 2026-11-10): they are the first thing a narrow head gives up.
-   An empty seat takes no gap. */
+/* THE CHIPS — a host's own (the New task form's Folder and When pills). Until
+   2026-12-02 the chat's worktree pill and the task's PR chip stood here; they
+   are the git menu's rows now (TaskGitMenu, "THE GIT ICON" below), and the
+   rules for them that follow fold nothing in a task head. The ladder's FIRST
+   rung (Akshil, 2026-11-10): the first thing a narrow head gives up. An
+   empty seat takes no gap. */
 .task-head-chips {
   display: inline-flex;
   align-items: center;
@@ -844,17 +845,18 @@
    ANY MENU THE ROW OPENS HOLDS THE ACTS, not the ⋮'s alone (Akshil,
    2026-11-17: "when I go to the main dropdown it shifts stuff, and when it
    shifts it moves the dropdown, so it shifts back again"). The branch /
-   worktree chip's menu hangs from the chip; the pointer leaves the head to
+   worktree chip's menu hung from the chip; the pointer leaves the head to
    reach it, the head went back to the count and the time, and since the box
    wears the pair it shows (below) the chip slid by the difference — taking
    its menu with it, out from under the pointer, and back again. So an open
-   menu anywhere in the row's marks (`aria-expanded="true"`: the chip's, the
-   ⋮'s) keeps the head as the reader left it until the menu shuts. */
-.task-head:has(.task-head-marks [aria-expanded="true"]) .task-head-facts.has-acts > .task-head-facts-layer.is-a {
+   menu anywhere in the row's marks or its git seat (`aria-expanded="true"`:
+   the ⋮'s, the page tools' chevron, the git menu's icon — 2026-12-02) keeps
+   the head as the reader left it until the menu shuts. */
+.task-head:has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"]) .task-head-facts.has-acts > .task-head-facts-layer.is-a {
   opacity: 0;
   pointer-events: none;
 }
-.task-head:has(.task-head-marks [aria-expanded="true"]) .task-head-facts > .task-head-facts-layer.is-b {
+.task-head:has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"]) .task-head-facts > .task-head-facts-layer.is-b {
   opacity: 1;
   pointer-events: auto;
 }
@@ -896,13 +898,13 @@
   right: 0;
   transform: translateY(-50%);
 }
-.task-head:is(.is-hot, :hover, :has(.task-head-facts-layer.is-b :focus-visible), :has(.task-head-marks [aria-expanded="true"])) .task-head-facts.has-acts > .task-head-facts-layer.is-a {
+.task-head:is(.is-hot, :hover, :has(.task-head-facts-layer.is-b :focus-visible), :has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"])) .task-head-facts.has-acts > .task-head-facts-layer.is-a {
   position: absolute;
   right: 0;
   visibility: hidden;
   transition: none;
 }
-.task-head:is(.is-hot, :hover, :has(.task-head-facts-layer.is-b :focus-visible), :has(.task-head-marks [aria-expanded="true"])) .task-head-facts.has-acts > .task-head-facts-layer.is-b {
+.task-head:is(.is-hot, :hover, :has(.task-head-facts-layer.is-b :focus-visible), :has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"])) .task-head-facts.has-acts > .task-head-facts-layer.is-b {
   position: static;
   transform: none;
 }
@@ -1129,30 +1131,92 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* THE PLACE'S GIT (PlaceGitDoor; workspace panel only): an icon button right
-   after the place tag, at the pill's own height so row 1 keeps its height,
-   the crumb's 4px apart. It never gives width: the tag ellipsises first. */
-.task-head-place > .place-git-door {
+/* THE GIT ICON (TaskHead `git`, shell/TaskGitMenu; Akshil, 2026-12-02: "a
+   git icon on the top left corner next to the folder name tag … if we have a
+   secondary tag there, like index.html, the git icon should come after
+   that"): one icon button right after the last tag, at the pill's own height
+   so row 1 keeps its height, the crumb's 4px apart. It never gives width and
+   is on no rung of the ladder: the tags ellipsise first. A seat with no menu
+   in it (no repository, no PR, no worktree hint — or a host's seat the chat
+   has not filled) takes no room. */
+.task-head-git {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+.task-head-git:not(:has(> :not(.task-head-git-host))):not(:has(> .task-head-git-host > *)) {
+  display: none;
+}
+.task-head-git-host {
+  display: contents;
+}
+.task-head-crumb + .task-head-git {
+  margin-left: -6px;
+}
+.task-head .task-git-btn {
+  position: relative;
   width: 20px;
   height: 20px;
-  margin-left: 4px;
 }
-.task-head-place > .place-git-door svg {
+.task-head .task-git-btn svg {
   width: 14px;
   height: 14px;
+}
+/* An open menu keeps its icon lit, as the ⋮'s trigger. */
+.task-head .task-git-btn[aria-expanded="true"] {
+  background: var(--row-bg-hover);
+  color: var(--fg);
 }
 /* …wearing the rail Git door's one status dot (git-dock-lib `gitDoorDot`,
    the `.sidebar-rail-dot is-*` hues; D1551), sized to the head: 5px with the
    same 1px ring, on the 14px glyph's top-right corner and inside the 20px
-   button, so nothing clips it and the row keeps its height. */
-.task-head-place > .place-git-door {
-  position: relative;
-}
-.place-git-door > .sidebar-rail-dot {
+   button, so nothing clips it and the row keeps its height. THE WORKTREE
+   HINT outranks it (an alert: the work moved into another checkout), in the
+   warning hue, with its own caption. */
+.task-git-btn > .sidebar-rail-dot {
   top: 1px;
   right: 1px;
   width: 5px;
   height: 5px;
+}
+.task-git-btn > .sidebar-rail-dot.is-hint {
+  background: var(--warning);
+}
+/* The menu (portaled, the old worktree popover's surface): the hint and the
+   branch as captions with their glyph, the PRs as rows, Open Git last. */
+.task-git-list {
+  display: flex;
+  flex-direction: column;
+}
+.task-git-hint,
+.task-git-branch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.task-git-hint > svg,
+.task-git-branch > svg,
+.task-git-glyph {
+  flex: 0 0 auto;
+}
+.task-git-hint {
+  color: var(--warning);
+}
+.task-git-cap {
+  padding-bottom: 2px;
+}
+.task-git-pr {
+  text-decoration: none;
+}
+.task-git-pr .chat-worktree-branch {
+  flex: 1 1 auto;
+}
+.task-git-open .task-git-glyph {
+  display: inline-flex;
+}
+.task-git-open .task-git-glyph svg {
+  width: 13px;
+  height: 13px;
 }
 /* Row 2: the ring, the agent's mark, the number and the title, in the one
    line's own spacing. */
@@ -1400,10 +1464,16 @@
   padding: 0 6px;
   margin: 0;
 }
-.task-head.task-head.is-two-line .task-head-facts.is-split .task-head-kebab {
+/* …and the same ⋮ while the head is still PENDING (no task answered yet: no
+   facts, the ⋮ alone in the marks; `.is-pending`, TaskHead). It was the 28px icon there and jumped to
+   this 14px one ~50 ms later, when the task landed (owner, 2026-12-02:
+   switching tasks "has some UI that jumps"). */
+.task-head.task-head.is-two-line .task-head-facts.is-split .task-head-kebab,
+.task-head.task-head.is-two-line.is-pending .task-head-kebab {
   margin: 0 -2px 0 0;
 }
-.task-head.task-head.is-two-line .task-head-facts.is-split .task-head-kebab :is(.c-kebabbtn, button) {
+.task-head.task-head.is-two-line .task-head-facts.is-split .task-head-kebab :is(.c-kebabbtn, button),
+.task-head.task-head.is-two-line.is-pending .task-head-kebab :is(.c-kebabbtn, button) {
   width: 14px;
   height: 24px;
 }
@@ -1462,11 +1532,12 @@
 /* -- A RAIL WINDOW'S ACTS ON ROW 1, ITS FACTS ON ROW 2 (TaskHead `splitRows`;
    Akshil, 2026-11-22: "always show fav and open button on right on 1st row …
    msg count and time will be shown in right side of 2nd row") --------------
-     [pin]  folder › file ………………… [chips] ☆  Open  ⋮
-     status · id · title ……………………………… count · time
+     [pin]  folder › file [git] ………………… [tools]  Open  ⋮
+     status · id · title ……………………………… count · time↔☆
    The acts' layer stands at rest (the rules above hide it until the pointer
-   comes); nothing trades, so nothing slides. The facts close row 2 after the
-   title, which gives width first. */
+   comes); nothing in it trades, so nothing slides. The facts close row 2
+   after the title, which gives width first. The star left row 1 for the
+   time's slot (2026-12-02, below). */
 .task-head-facts.has-acts.is-split > .task-head-facts-layer.is-b {
   position: static;
   transform: none;
@@ -1479,4 +1550,98 @@
   gap: 12px;
   flex: 0 0 auto;
   margin-left: auto;
+}
+
+/* -- THE STAR SITS ON THE TIME (TaskHead `timeStarSlot`; Akshil, 2026-12-02:
+   "move the fav icon on top of the time in the second row on header hover.
+   No layout shifting — when we hover, instead of '56m ago' we show the star
+   icon … a universal header change") ---------------------------------------
+   Every two-line head (the side panel's chat, the Tasks page's panel, the
+   rail's windows A and B): row 2's time is an a/b slot — THE A/B SLOTS'
+   mechanics above (one grid cell as wide as the wider occupant, `a` faded
+   out and `b` in, touch showing `b`) — the time at rest, the star while the
+   head is pointed at or holds the keyboard, and while a menu of its row is
+   open (the hold, PR #2324). The count beside it and the title never move.
+   A starred task shows its time at rest too. */
+.task-head-starslot {
+  justify-items: end;
+}
+.task-head-starslot :is(.task-star, .claude-rail-peek-star) {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  border-radius: 5px;
+}
+/* ON THE HEAD, NOT THE CARD: a rail window (and a two-line panel) shows its
+   `b` items while the pointer is anywhere on the window (`.is-hot`), but the
+   star waits for the head itself, as the Archive does (above) — "on header
+   hover". The keyboard anywhere in the head, or an open menu of its row,
+   shows it too. A panel's slot with no time (a draft, a pending row) keeps
+   its star standing (the count slot's rule, "A SLOT WITH NO FACT"); a rail
+   window's no-time slot is an empty box until the head is pointed at. */
+@media (hover: hover) {
+  .task-head.task-head.is-hot:not(:hover):not(:has(:focus-visible)):not(:has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"])) .task-head-starslot.task-head-starslot:is(:has(> .task-head-slot-a), .is-window *) > .task-head-slot-b {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .task-head.task-head.task-head.is-hot:not(:hover):not(:has(:focus-visible)):not(:has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"])) .task-head-starslot.task-head-starslot > .task-head-slot-a {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+.task-head:is(:has(:focus-visible), :has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"])) .task-head-starslot:has(> .task-head-slot-b > :is(a, button, [role="button"])) > .task-head-slot-a {
+  opacity: 0;
+  pointer-events: none;
+}
+.task-head:is(:has(:focus-visible), :has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"])) .task-head-starslot > .task-head-slot-b {
+  opacity: 1;
+  pointer-events: auto;
+}
+.task-head:not(.is-window) .task-head-starslot:not(:has(> .task-head-slot-a)) > .task-head-slot-b {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* -- THE PAGE TOOLS IN ROW 1 (TaskHead `tools`; Akshil, 2026-12-02) ----------
+   The workspace panel chat's three seats — the chat's own `ui/AnnStrip`
+   (Screenshot · Comment · Annotate, its orange accent), right before the ⋮,
+   in a chat and on the home view. ON NO RUNG: "when less width we collapse
+   to icon only" — the words fold with the seats' (`is-seats-tight`, a
+   two-line panel's rung 1; any rung past 0 in one row), and the seats
+   themselves never leave the row. */
+.task-head-tools {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+.chat-root .task-head:is(.is-seats-tight, :not(.is-two-line):not([data-fit="0"])) .task-head-tools .c-anncta {
+  --c-annlbl: none;
+}
+.chat-root .task-head:is(.is-seats-tight, :not(.is-two-line):not([data-fit="0"])) .task-head-tools .c-anncta button {
+  width: var(--peek-icon-w, 28px);
+  padding: 0;
+  justify-content: center;
+}
+/* …and a settling walkthrough folded: the spinner where the mic stood, as
+   the seats' own (above); its tense is in the seat's title. */
+.chat-root .task-head:is(.is-seats-tight, :not(.is-two-line):not([data-fit="0"])) .task-head-tools .c-anncta.busy .c-annrec .c-annreclbl,
+.chat-root .task-head:is(.is-seats-tight, :not(.is-two-line):not([data-fit="0"])) .task-head-tools .c-anncta.busy .c-annrec .c-rec-mic {
+  display: none;
+}
+.chat-root .task-head:is(.is-seats-tight, :not(.is-two-line):not([data-fit="0"])) .task-head-tools .c-anncta.busy .c-annrec::before {
+  content: "";
+  box-sizing: border-box;
+  width: 13px;
+  height: 13px;
+  border: 1.5px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: task-head-seat-spin 0.8s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-root .task-head:is(.is-seats-tight, :not(.is-two-line):not([data-fit="0"])) .task-head-tools .c-anncta.busy .c-annrec::before {
+    animation: none;
+    border-style: dotted;
+    border-top-color: currentColor;
+  }
 }

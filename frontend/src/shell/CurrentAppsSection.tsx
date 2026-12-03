@@ -70,7 +70,7 @@ import {
   isWorkbenchEnv,
   type WorkbenchEnv,
 } from "@apps/canvases/api";
-import { CanvasGlyph } from "@apps/canvases/glyph";
+import { CanvasTile } from "@apps/canvases/tile";
 import { RenameCanvasDialog } from "@apps/canvases/RenameCanvasDialog";
 
 /** Which half of the desk a section draws (owner, 2026-10-20: "add all
@@ -417,10 +417,11 @@ function CurrentAppRow({
           The "+ New app" glyph deliberately lacks it, so a click there
           closes an open picker instead of leaving it under the modal. */}
       {app.canvas ? (
-        // A canvas wears the canvas glyph, fixed: its identity is the
-        // workbench's, not a file in the clone to pick an icon for.
+        // A canvas wears its initials tile (CanvasTile — the Home widget's
+        // and the tab strip's), fixed: its identity is the workbench's, not a
+        // file in the clone to pick an icon for.
         <span className="bookmark-glyph current-app-glyph canvas-row-glyph" aria-hidden="true">
-          <CanvasGlyph size={16} />
+          <CanvasTile name={app.canvas.name} size={16} />
         </span>
       ) : (
       <span
@@ -786,6 +787,19 @@ export default function CurrentAppsSection({ section = "projects" }: { section?:
       onHidden: refetch,
     });
   const menuItems = (app: CurrentApp): MenuEntry[] => canvases ? canvasMenuItems(app) : [
+    // In a workspace host, OPEN IN NEW TAB first: the project's page — what
+    // the row's click opens — in a new tab, as a canvas row's menu has it
+    // (§56 WS-42, WS-51).
+    ...(isWorkspaceHost()
+      ? [
+          {
+            label: "Open in new tab",
+            icon: MenuIcons.newTab,
+            disabled: !app.exists,
+            onClick: () => workspaceHost()?.openPage(appPageUrl(app.path), { newTab: true }),
+          },
+        ]
+      : []),
     {
       // The app's ENTRY PAGE in the explorer — the file view, crumb bar and
       // all — not the bare folder listing (owner, 2026-09-21: "open in

@@ -1446,6 +1446,9 @@ def _prefs_response() -> dict:
         # says whether the panel exists on this platform at all; the
         # Preferences section renders only then.
         "launcher": _launcher_state(),
+        # The in-app search's shortcut (SPEC §57; launcher.get_search_hotkey):
+        # every platform, an in-app key the pages match — nothing binds it.
+        "search": {"hotkey": _search_hotkey()},
     }
 
 
@@ -1491,6 +1494,12 @@ def _launcher_state() -> dict:
     from fused_render import launcher
 
     return launcher.settings()
+
+
+def _search_hotkey() -> str:
+    from fused_render import launcher
+
+    return launcher.get_search_hotkey()
 
 
 def _inference_engines_state() -> dict:
@@ -2081,6 +2090,18 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                 return JSONResponse({"error": f"'launcher_row_modifier': {exc}"}, status_code=400)
             prefs["launcher_row_modifier"] = value
             changed = launcher_changed = True
+        if "search_hotkey" in body:
+            # The in-app search's key (SPEC §57): canonicalised like the
+            # launcher's, refused whole when malformed or ⇧-only. Nothing to
+            # rebind — the pages hear the write on the prefs channel.
+            from fused_render import hotkey, launcher
+
+            try:
+                value = launcher.canonical_search_hotkey(body.get("search_hotkey"))
+            except hotkey.SpecError as exc:
+                return JSONResponse({"error": f"'search_hotkey': {exc}"}, status_code=400)
+            prefs["search_hotkey"] = value
+            changed = True
         agent_keys = tuple(AGENT_BACKEND_KEYS[b] for b in VALID_DEFAULT_BACKENDS)
         if any(k in body for k in (*agent_keys, "default_backend")):
             # THE SEVEN AGENT KEYS TOGETHER (D17, invariant 11): six switches
@@ -2152,8 +2173,8 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'calls_enabled', "
                           "'calls_params', 'calls_retention_days', "
                           "'claude_max_concurrent_sessions', "
-                          "'ai_idle_unload_minutes', 'workbench_env', 'workbench_envs_enabled', 'launcher_hotkey' and/or "
-                          "'launcher_row_modifier')"},
+                          "'ai_idle_unload_minutes', 'workbench_env', 'workbench_envs_enabled', 'launcher_hotkey', "
+                          "'launcher_row_modifier' and/or 'search_hotkey')"},
                 status_code=400,
             )
         _store(prefs)

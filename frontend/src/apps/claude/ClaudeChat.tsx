@@ -33,7 +33,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-import { IS_EMBED, confirmLeave, navigateUrl } from "@platform/lib/router";
+import { IS_EMBED, confirmLeave, navigateUrl, registerLeaveGuard } from "@platform/lib/router";
+import { takeNewTabClick } from "@platform/lib/workspace-bridge";
 import { registerChatComposer } from "@platform/lib/chat-focus";
 import { CHAT_ACTIVITY_KEY } from "@platform/lib/tasksChanged";
 import {
@@ -55,7 +56,7 @@ import { fetchHistory, sharedHistoryCache } from "./protocol/history";
 import type { BreakoutContext, BreakoutRequest, ChatController, SendOptions, StrandedLine, Turn, UserTurn } from "./protocol/controller-api";
 import type { PermissionMode, TaskRecord } from "./protocol/types";
 import { watchStreamTeardown, watchTopOrigin } from "./shots";
-import type { Attachment, Receipt } from "./shots/types";
+import type { Attachment, CaptureResult, Receipt } from "./shots/types";
 import { enhanceCodeBlocks } from "./protocol/markdown";
 import { createChatController } from "./protocol/run-controller";
 import { CHAT_SHARED_KEYS, acquireSharedChat, adoptKey, type HostSeat, type SharedChat } from "./protocol/chat-store";
@@ -68,6 +69,8 @@ import {
   barFit,
   AnnPins,
   AnnPopover,
+  chatNotesKey,
+  createChatNotesKeep,
   createRecorder,
   isDoneChord,
   isSendableNow,
@@ -76,12 +79,15 @@ import {
   recClockText,
   RecControls,
   transcribe,
+  ANN_MODE_PARAM,
   useAnnotations,
   walkthroughOwns,
   warmTranscriber,
   type AnnAnchor,
   type AnnBarHandlers,
+  type AnnMode,
   type AnnotationsApi,
+  type AnnPage,
   type AnnRecorder,
   type Annotation,
   type RecAnchor,
@@ -90,7 +96,7 @@ import {
 } from "./ann";
 import { captureAudio, captureSources } from "@platform/lib/capture-audio";
 import { terminalHintObject } from "@platform/lib/terminalFocus";
-import { breakoutContextIn, composeOutgoing, formatAnnotations, isInterruptMark, type AnnotationWire } from "./protocol/wire";
+import { annPageName, breakoutContextIn, composeOutgoing, formatAnnotations, isInterruptMark, type AnnotationWire } from "./protocol/wire";
 import { getStream, isNativeOff, noteSourcesProbe, shotsDir } from "./shots";
 import {
   AppPane,
@@ -174,12 +180,17 @@ import { planLocalCommand } from "./ui/local-commands";
 import { REMOTE_CONTROL_CONNECTING, RemoteControlConfirm, RemoteControlNote, useRemoteControl } from "./ui/RemoteControl";
 import { notify } from "@platform/lib/notifications";
 import { ScreenshotSeat } from "./ui/AnnStrip";
+import { LeaveChatModal } from "./ui/LeaveChatModal";
+import { createLeaveQuestion, leaveHeld, type LeaveHeld } from "./ui/leave-ask";
 import type { CanvasShot, CanvasShotWhat } from "./shots/canvas-shot";
 import { CanvasShotSeat } from "./ui/CanvasShotSeat";
 import { WorktreeMenu, paneChatUrl, type WorktreeRequest } from "./ui";
 import { isLanHost } from "@platform/lib/host";
 import { WorktreeHintChip, breakoutCwdFor, shownWorktreeHint } from "./ui/WorktreeHintChip";
-import { PlaceGitDoor, PlaceTags } from "@shell/claude-rail/PlaceTags";
+import { PlaceTags } from "@shell/claude-rail/PlaceTags";
+// THE HEAD'S GIT MENU (shell/TaskGitMenu; Akshil, 2026-12-02): the branch /
+// worktrees, the task's PRs and Open Git behind one icon, in every head.
+import { TaskGitMenu } from "@shell/TaskGitMenu";
 // THE ONE TASK HEAD (shell/TaskHead; design.md "One task head, everywhere"):
 // the strip and the identity line below are one head — the same one every
 // other task view draws.
@@ -301,9 +312,11 @@ export interface ClaudeChatProps {
   headerInPeek?: boolean;
   /** Host-supplied node for the slim header's right-hand seat (a PR chip). */
   headerExtra?: ReactNode;
-  /** The host head's chip seat (ChatMount `headChipsHost`): the worktree menu
-   *  or hint and `headerExtra` portal there, and no Topbar is drawn. */
-  headChipsHost?: HTMLElement | null;
+  /** The host head's git seat (ChatMount `headGitHost`, TaskHead `gitRef`):
+   *  the git menu (shell/TaskGitMenu — branch, worktrees, the hint, the
+   *  task's PRs, Open Git) and `headerExtra` portal there, and no Topbar is
+   *  drawn. */
+  headGitHost?: HTMLElement | null;
   /** The host head's status seat (ChatMount `headStatusHost`): the usage-limit
    *  word portals there instead of into the chips. */
   headStatusHost?: HTMLElement | null;
@@ -351,6 +364,45 @@ export interface ClaudeChatProps {
    * PR3 hangs the notes off the same getter.
    */
   annotateTarget?: () => HTMLIFrameElement | null;
+  /**
+   * THE FOREIGN-TARGET POSTURE (SPEC §56 WS-55) — and its PRESENCE is the
+   * switch. The workspace's panel chat marks whatever page the ACTIVE TAB
+   * shows, which is not this chat's pane and very often not even its file:
+   * any chat may mark any page. So with this given, `annotateTarget` feeds the
+   * annotation overlay and the camera ONLY — never `hostFrame`, the app-state
+   * block, the console watch or `has_pane` (each of which would file this chat
+   * under a page that is not its own and put `app_state` on its session for
+   * good) — every note is stamped with this page, and the three seats
+   * (`ui/AnnStrip`) move out of the chat's strip into the chat head's first
+   * row, before the ⋮ (TaskHead `tools`; Akshil, 2026-12-02) — disabled, never
+   * hidden, where the page cannot be acted on.
+   */
+  annotatePage?: () => AnnPage | null;
+  /**
+   * With `annotatePage`: a value that changes whenever the active tab or its
+   * page does, so the page and the annotation target are looked at at once
+   * (the chat's own polls are the net under it).
+   */
+  pageSignal?: string;
+  /**
+   * With `annotatePage`: the host's row above the active tab's frame. While a
+   * round is on and the page on screen has nothing to mark, the SHOWN chat
+   * portals the mode bar into it, with a warning in place of the instruction
+   * (SPEC §56 WS-55).
+   */
+  pageBarHost?: HTMLElement | null;
+  /**
+   * With `annotatePage`: a chip of ANOTHER page's note was pressed — show that
+   * page (the host switches to the tab on it, else opens `url`). Absent, such a
+   * chip is not a door and edits as any chip does.
+   */
+  onShowPage?: (page: { key: string; url: string | null }) => void;
+  /**
+   * With `annotatePage`: how many UNSENT notes each page key holds, called when
+   * the counts change (never per render) and with `{}` on unmount, so the host
+   * can mark the tabs that carry them.
+   */
+  onPageNotes?: (counts: Record<string, number>) => void;
   /** `_preview=1` — this mount is a thumbnail, so the pane's own render is too. */
   preview?: boolean;
   /** `_noann=1` — no Screenshot / Comment / Annotate seats and no narrow-view
@@ -460,6 +512,8 @@ export interface ClaudeChatProps {
   /** The rail cards' composer (ComposerCard `smallCard`). */
   smallCard?: boolean;
   smallCardShown?: boolean;
+  /** The composer never folds (ComposerCard `alwaysOpen`): the right panel. */
+  composerAlwaysOpen?: boolean;
   /**
    * `/tasks` (SPEC C-1): toggle the background-tasks panel. Optional — the
    * panel's host fills it; absent, the command is answered and does nothing.
@@ -468,6 +522,69 @@ export interface ClaudeChatProps {
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** What the foreign posture's page tools draw from (SPEC §56 WS-55). */
+interface ForeignSeen {
+  page: AnnPage | null;
+  /** The page has a marked content frame: the tools act on it. */
+  marked: boolean;
+  /** A page that can be marked has gone without a marked frame for
+   *  `TOOLS_WAIT_MS`: its tools' title says the view cannot be commented on,
+   *  not that it is loading. */
+  waitedOut: boolean;
+}
+const NO_FOREIGN: ForeignSeen = { page: null, marked: false, waitedOut: false };
+/** How long a page that can be marked may go without a marked content frame
+ *  before it is called a view with nothing to mark (the explorer's own swap
+ *  gives a frame 4 s to load). */
+const TOOLS_WAIT_MS = 4000;
+/** What the head's disabled seats and the host's bar say on a page with
+ *  nothing to mark (SPEC §56 WS-55). */
+const PAGE_CANT_MARK = "This page can't be commented on or captured";
+
+/** THE HOST'S MODE BAR (SPEC §56 WS-55): which face the bar above the tab
+ *  wears, or null for none — a live walkthrough's, or a paused comment
+ *  round's, while the page on screen has nothing to mark (a system page, or a
+ *  view that gave up loading). Never over a markable page: the injected bar
+ *  is there. Through a walkthrough's settle, none, as on the page. */
+export function hostBarMode(o: {
+  recLive: boolean;
+  paused: boolean;
+  markable: boolean;
+  page: { kind: string } | null;
+  waitedOut: boolean;
+}): AnnMode | null {
+  if (o.markable || !(o.recLive || o.paused)) return null;
+  if (o.page && o.page.kind !== "page" && !o.waitedOut) return null;
+  return o.recLive ? "recording" : "comment";
+}
+
+/** A page as the wire names it (`annPageName`): by its label and path, a
+ *  canvas as one, a file's view beside its path. */
+function pageWireName(pg: {
+  label?: string | null;
+  path?: string | null;
+  kind?: string | null;
+  mode?: string | null;
+}): string {
+  return annPageName({
+    ...(pg.label ? { pageLabel: pg.label } : {}),
+    ...(pg.path ? { pagePath: pg.path } : {}),
+    ...(pg.kind ? { pageKind: pg.kind } : {}),
+    ...(pg.mode ? { pageMode: pg.mode } : {}),
+  });
+}
+function sameForeignSeen(a: ForeignSeen, b: ForeignSeen): boolean {
+  if (a.marked !== b.marked || a.waitedOut !== b.waitedOut) return false;
+  if (!a.page || !b.page) return a.page === b.page;
+  return (
+    a.page.key === b.page.key &&
+    a.page.label === b.page.label &&
+    a.page.path === b.page.path &&
+    a.page.kind === b.page.kind &&
+    a.page.tab === b.page.tab
+  );
+}
 
 /** WHETHER A WORKTREE MENU IS MOUNTED for this target: any file or folder the
  *  pane has named — the menu then hides itself unless its list says repo. */
@@ -573,6 +690,11 @@ export function inFlightSizeForTests(): number {
  */
 let annForTests: AnnotationsApi | null = null;
 
+/** THE PAGE'S KEEP of the panel chats' unsent page notes (`ann/chat-notes`,
+ *  D1568): one for every mount, so a chat left in place on one mount and
+ *  reopened by a host door on a new one finds its notes (review, PR #2616). */
+const pageChatNotes = createChatNotesKeep();
+
 export function annotationsForTests(): AnnotationsApi | null {
   return annForTests;
 }
@@ -580,6 +702,9 @@ export function annotationsForTests(): AnnotationsApi | null {
 /** How many more times, and how far apart, the capture probe is asked after a
  *  failure (see `probeTry`). */
 const PROBE_RETRIES = 3;
+/** The machine's last answer on recording (`captureSources().audio`): true /
+ *  false, or null while none has come. Seeds the next mount's mic seat. */
+let lastAudioProbe: boolean | null = null;
 const PROBE_RETRY_MS = 4000;
 
 /**
@@ -721,6 +846,13 @@ interface OutboxPayload {
 }
 const NO_TAKEN: OutboxPayload["taken"] = { opts: {}, items: [] };
 
+/** The chat a send's page notes belong to: the pane epoch it was dispatched
+ *  in, and the key (`ann/chat-notes`) its notes are kept under once left. */
+interface NotesOwner {
+  epoch: number;
+  chat: string;
+}
+
 interface ChatBodyProps extends ClaudeChatProps {
   params: ParamsStore;
 }
@@ -860,7 +992,33 @@ function ChatBody(props: ChatBodyProps) {
   // across a document (`parent.document` throws cross-origin), and a chat must
   // never fail to send because a host's lookup did.
   const annotate = useRef(props.annotateTarget);
-  annotate.current = props.annotateTarget;
+  // NOT IN THE FOREIGN POSTURE (`annotatePage`): there the marked frame is a
+  // page this chat does not own, and nothing that reads the host's pane may
+  // see it — `hostFrame` answers null, so the app-state block, the console
+  // watch and `has_pane` stay exactly what they are without a target.
+  annotate.current = props.annotatePage ? undefined : props.annotateTarget;
+  // …while the overlay and the camera DO take it, through these, and only in
+  // that posture. Refs, read at call time: the host's getters read its live
+  // tabs, and a closure from an older render is still a correct reader.
+  const foreignRef = useRef({ target: props.annotateTarget, page: props.annotatePage });
+  foreignRef.current = { target: props.annotateTarget, page: props.annotatePage };
+  const foreign = !!props.annotatePage;
+  const foreignPage = useCallback((): AnnPage | null => {
+    try {
+      return foreignRef.current.page?.() ?? null;
+    } catch {
+      return null;
+    }
+  }, []);
+  const foreignFrame = useCallback((): HTMLIFrameElement | null => {
+    const f = foreignRef.current;
+    if (!f.page) return null;
+    try {
+      return f.target?.() ?? null;
+    } catch {
+      return null;
+    }
+  }, []);
   //
   // AND READABLE, OR IT IS NOT A PANE (Bugbot, PR #1061). The mark says "this
   // frame is the content the reader is looking at", not "its document is yours
@@ -1055,7 +1213,8 @@ function ChatBody(props: ChatBodyProps) {
   // The interval only exists where a host offered a getter at all: a cards tile,
   // a peek modal and the listing pane pass none, and a timer per mount on a
   // six-tile wall for a fact that can never become true is pure cost.
-  const hasHostTarget = !!props.annotateTarget;
+  // Never in the foreign posture (`annotatePage`): that target is not a pane.
+  const hasHostTarget = !!props.annotateTarget && !props.annotatePage;
   const [hostPane, setHostPane] = useState(false);
   useEffect(() => {
     if (!hasHostTarget) {
@@ -1076,6 +1235,73 @@ function ChatBody(props: ChatBodyProps) {
     const id = window.setInterval(look, HOST_PANE_POLL_MS);
     return () => window.clearInterval(id);
   }, [hasHostTarget, hostFrame, watcher]);
+
+  // THE FOREIGN POSTURE'S PAGE, as the strip's page tools draw it (SPEC §56
+  // WS-55): which page the active tab shows and whether it has a marked
+  // content frame (the tools act on it; without one, a system page, there are
+  // none). Polled on the same tick as `hostPane`, for the same reason — the
+  // active tab is a live fact no event brings here — and looked at at once
+  // when the host says the active tab or its page moved (`pageSignal`).
+  const [foreignSeen, setForeignSeen] = useState<ForeignSeen>(NO_FOREIGN);
+  /** The last page seen, and since when (ms) it has had no marked frame. */
+  const foreignLast = useRef<{ page: AnnPage | null; since: number | null }>({ page: null, since: null });
+  const foreignLook = useCallback(() => {
+    const got = foreignPage();
+    // A BEAT WITH NO PAGE (a tab's frame mid-swap) keeps the last one, so the
+    // tools do not blink out and back (owner, 2026-12-02: "it is glitchy").
+    const last = foreignLast.current;
+    const page = got ?? last.page;
+    const marked = !!got && !!foreignFrame();
+    const t = Date.now();
+    if (marked || !page) last.since = null;
+    else if (last.since === null || last.page?.key !== page.key) last.since = t;
+    last.page = page;
+    const next: ForeignSeen = { page, marked, waitedOut: last.since !== null && t - last.since >= TOOLS_WAIT_MS };
+    setForeignSeen((was) => (sameForeignSeen(was, next) ? was : next));
+  }, [foreignPage, foreignFrame]);
+  // A CHAT KEPT HIDDEN in the panel (panel-chats) is inert towards the page:
+  // no look at it, no page signal handled. Its target is
+  // told there is no page (ChatView), and the hand-over below releases it.
+  const foreignHidden = foreign && !!props.seatHidden;
+  useEffect(() => {
+    if (!foreign || foreignHidden) {
+      if (!foreign) {
+        foreignLast.current = { page: null, since: null };
+        setForeignSeen(NO_FOREIGN);
+      }
+      return;
+    }
+    foreignLook();
+    const id = window.setInterval(foreignLook, HOST_PANE_POLL_MS);
+    window.addEventListener("focus", foreignLook);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("focus", foreignLook);
+    };
+  }, [foreign, foreignHidden, foreignLook]);
+  // THE HAND-OVER, IN THE COMMIT THAT SHOWS OR HIDES THIS CHAT. The panel
+  // keeps several chats over one tab's frame: the one hidden releases what
+  // it put on the page and the one shown adopts it, both now — not on their
+  // own 750 ms polls, which left the page wired to the hidden chat (clicks
+  // dead under a painted bar) until both had run (`ann/target` `shared`).
+  useEffect(() => {
+    if (!foreign) return;
+    annRef.current?.target.poll();
+  }, [foreign, foreignHidden]);
+  const pageSignal = props.pageSignal;
+  useEffect(() => {
+    if (!foreign || foreignHidden || pageSignal === undefined) return;
+    // THE ANNOTATION TARGET TOO, AT ONCE. It finds a moved frame on its own
+    // 750 ms poll, and the tools wait on its answer (`ann.capable`): without
+    // this a switch from Home to a file drew the tools most of a second late,
+    // and an armed round's bar arrived on the new tab as late (owner,
+    // 2026-12-02: "it is glitchy").
+    annRef.current?.target.poll();
+    // …and the page itself, so a switch undone before the next look still
+    // counts against a kept picture being taken (`seePage`).
+    annRef.current?.seePage();
+    foreignLook();
+  }, [foreign, foreignHidden, pageSignal, foreignLook]);
 
   const hasPane = useRef(false);
   hasPane.current = (!pane.noPane && pane.status === "ready") || hostPane;
@@ -1581,6 +1807,8 @@ function ChatBody(props: ChatBodyProps) {
   /** `leaveForSession`, through a ref: the swap watcher below needs it and
    *  it is defined further down. */
   const leaveRef = useRef<() => void>(() => {});
+  /** …and the page notes of the chat it moves to (`enterNotes`). */
+  const enterRef = useRef<(sessionId: string) => void>(() => {});
   Object.assign(seat, {
     model: () => liveModel.current,
     effort: () => liveEffort.current,
@@ -1987,6 +2215,7 @@ function ChatBody(props: ChatBodyProps) {
           // there (`leaveForSession`).
           leaveRef.current();
           const next = swapShared(want, { session_id: want }, sharedFile.current);
+          enterRef.current(want);
           const ctl = next.controller;
           void (async () => {
             if (!sessionShown(ctl, want, runId)) {
@@ -2050,13 +2279,32 @@ function ChatBody(props: ChatBodyProps) {
     // `?_side=claude` layout, where the only app frame is the host's. T does not
     // have this seam because `appWindow()` reads off `annFrame` whichever of the
     // two it is (T:4865), and the camera reads `annFrame`.
-    frame: () => appFrame(),
+    // In the FOREIGN posture (SPEC §56 WS-55) the camera photographs the page
+    // the active tab shows instead — its marked content frame, and nothing on
+    // a page that has none — and never this chat's own (absent) pane.
+    frame: () => (foreignRef.current.page ? foreignFrame() : appFrame()),
     // What the shutter flashes over: that frame's own box, which is the offset
     // parent the pins and the highlight also live in (T:11233). The host's frame
     // is a node in THIS document (Preview.tsx renders both columns), so its
     // parent is a real box to flash over.
-    flashHost: () => appFrame()?.parentElement ?? null,
+    flashHost: () =>
+      (foreignRef.current.page ? foreignFrame() : appFrame())?.parentElement ?? null,
     paneNoun: pane.paneNoun,
+    // …and in that posture each picture is OF A PAGE: one seat per page, and
+    // the page's name on the picture (`useAttachments` `page`).
+    ...(props.annotatePage
+      ? {
+          page: () => {
+            const pg = foreignPage();
+            if (!pg) return null;
+            return {
+              key: pg.key,
+              label: pg.label,
+              name: "screenshot of " + pageWireName(pg),
+            };
+          },
+        }
+      : {}),
       // The canvas page's picture of its workbench, when there is one: the seat
     // asks the host rather than photographing a cross-origin frame.
     ...(props.canvasShot
@@ -2290,19 +2538,39 @@ function ChatBody(props: ChatBodyProps) {
     [recorder],
   );
 
+  // THE CHAT'S DESTINATION, for the mode bar's "→ <chat>" (foreign posture
+  // only, SPEC §56 WS-55): written where the header's task row is read, read
+  // live by the bar's paint.
+  const destTitle = useRef<string | null>(null);
   const ann = useAnnotations({
     params,
+    ...(props.annotatePage ? { destination: () => destTitle.current } : {}),
     // `chat_only=1`: the pane belongs to the host, so the overlay is INJECTED
     // into the marked frame's document rather than being a node of this one.
     hosted: chatOnly,
     noPane: pane.noPane,
     ...(props.annotateTarget ? { annotateTarget: props.annotateTarget } : {}),
+    // THE FOREIGN POSTURE's pages: every note stamped with the page it was
+    // made on, pins and badges only for the page on screen (SPEC §56 WS-55).
+    ...(props.annotatePage ? { page: foreignPage } : {}),
     // The ONE thing that genuinely has to live in the parent: the cross-origin
     // overlay stands over the frame's rect, and that rect is in the host's
     // layout. Same origin by construction — the host marked the frame for us —
     // and guarded anyway, because a `parent` we cannot read is the honest
     // "no XO overlay" answer rather than a throw at poll time.
+    //
+    // IN THE FOREIGN POSTURE the frame is not in our parent at all: it is in
+    // a TAB's document (the canvas workbench inside its tab), and our own
+    // `parent` is ourselves (the host's panel chat). The overlay stands in the
+    // document that OWNS the frame, which is the one its rect is measured in.
     parentDocument: () => {
+      if (foreignRef.current.page) {
+        try {
+          return foreignFrame()?.ownerDocument ?? null;
+        } catch {
+          return null;
+        }
+      }
       try {
         const win = typeof window === "undefined" ? null : window;
         if (!win || win.parent === win) return null;
@@ -2352,6 +2620,39 @@ function ChatBody(props: ChatBodyProps) {
     recMark: (anchor: AnnAnchor) => recorder.mark(anchor as RecAnchor),
     recMarkPoint: (cx, cy, win, nearPath) => recorder.markPoint(cx, cy, win, nearPath ?? null),
   });
+
+  // A CHIP OF ANOTHER PAGE'S DOOR and the per-page unsent counts (SPEC §56
+  // WS-55), both host callbacks read through refs so a host that re-renders
+  // with fresh closures never re-fires the count.
+  const hasShowPage = !!props.onShowPage;
+  const showPageRef = useRef(props.onShowPage);
+  showPageRef.current = props.onShowPage;
+  const showPage = useCallback((p: { key: string; url: string | null }) => showPageRef.current?.(p), []);
+  const pageNotesRef = useRef(props.onPageNotes);
+  pageNotesRef.current = props.onPageNotes;
+  const hasPageNotes = foreign && !!props.onPageNotes;
+  const lastPageNotes = useRef("{}");
+  const pendingNoteList = ann.annotations;
+  useEffect(() => {
+    if (!hasPageNotes) return;
+    const counts: Record<string, number> = {};
+    for (const n of pendingNoteList) {
+      if (n.sent || n.page === undefined) continue;
+      counts[n.page] = (counts[n.page] ?? 0) + 1;
+    }
+    const sig = JSON.stringify(counts);
+    if (sig === lastPageNotes.current) return;
+    lastPageNotes.current = sig;
+    pageNotesRef.current?.(counts);
+  }, [hasPageNotes, pendingNoteList]);
+  useEffect(() => {
+    if (!hasPageNotes) return;
+    return () => {
+      lastPageNotes.current = "{}";
+      pageNotesRef.current?.({});
+    };
+  }, [hasPageNotes]);
+
   annRef.current = ann;
   // `noAnnTools` PINS THE CHAT VIEW (useNarrowView `chatViewOnly`), so the
   // preview is never on screen and nothing can undo an armed mode: no seat,
@@ -2389,11 +2690,16 @@ function ChatBody(props: ChatBodyProps) {
    * prompt fire at arm time, where the user activation is
    * (`shots/noteSourcesProbe`).
    */
-  const [micShown, setMicShown] = useState(true);
+  // A LATER MOUNT STARTS FROM THE LAST ANSWER (`lastAudioProbe`): the probe
+  // is about the machine, not the chat, and a mic that appeared ~300 ms after
+  // every chat opened re-fitted the composer's pill row under the reader
+  // (owner, 2026-12-02: switching tasks "has some UI that jumps"). Each mount
+  // still asks, and a changed answer still lands.
+  const [micShown, setMicShown] = useState(() => lastAudioProbe !== false);
   // THE COMPOSER'S OWN MIC (dictation, `ui/MicButton`) reads the same probe,
   // on the Bots composer's stricter rule: the button exists only once the
   // machine has said it can record — never on a probe that has not answered.
-  const [dictate, setDictate] = useState(false);
+  const [dictate, setDictate] = useState(() => lastAudioProbe === true);
   // A PROBE THAT FAILED IS ASKED AGAIN (Bugbot, PR #2372): `dictate` only ever
   // turns on from an answer, so a chat that loaded before the capture route
   // was up would otherwise never draw the mic. Three more asks, a few seconds
@@ -2410,6 +2716,8 @@ function ChatBody(props: ChatBodyProps) {
         // true for the next mount as for this one. An unmount racing the probe
         // should not throw the answer away.
         noteSourcesProbe(sources);
+        const audioNow = sources.audio?.available;
+        lastAudioProbe = audioNow === true ? true : audioNow === false ? false : null;
         if (!live) return;
         const audio = sources.audio;
         setMicShown(audio?.available !== false);
@@ -2427,6 +2735,17 @@ function ChatBody(props: ChatBodyProps) {
         /* no answer is not a NO: the walkthrough's seat stays */
         if (live && probeTry < PROBE_RETRIES) {
           retry = window.setTimeout(() => setProbeTry((n) => n + 1), PROBE_RETRY_MS);
+        } else if (live) {
+          // Every ask of THIS mount failed. No answer is not a NO: the
+          // walkthrough's seat is back (a mount seeded hidden by an older
+          // "no" would otherwise keep it hidden), and a mic seeded from an
+          // older "yes" stays — the machine has said it can record, and
+          // dropping it mid-take would take its Stop away (CodeRabbit,
+          // #2629). The seed is spent either way. A mount already gone
+          // (unmount, a re-arm) clears nothing: a newer probe may have
+          // written that seed (Bugbot, #2629).
+          lastAudioProbe = null;
+          setMicShown(true);
         }
       });
     return () => {
@@ -3380,19 +3699,46 @@ function ChatBody(props: ChatBodyProps) {
   }> => {
     const a = annRef.current;
     if (!a) return { block: null, notes: [], pictures: [] };
-    const { notes, overview } = await a.overviewForSend();
+    const { notes, overview, page, others } = await a.overviewForSend();
     if (!notes.length) return { block: null, notes: [], pictures: [] };
     const pictures: Attachment[] = [];
-    if (overview) {
+    // A PICTURE OF A PAGE BESIDE THE CHAT SAYS WHICH PAGE (SPEC §56 WS-55/52):
+    // one message may carry an overview per page, and `name` is what ties the
+    // overview and each of its crops to the page they show.
+    const upload = async (
+      capture: CaptureResult,
+      of: { key: string; label: string | null; path: string | null; kind?: string | null; mode?: string | null } | null,
+    ): Promise<void> => {
       // A failed upload is a chip that says so, not a lost message: the same
       // degradation the capture itself already has (`attachOverview`). The
       // overview leads; each note's crop follows.
       const [shot, crops] = await Promise.all([
-        ATTACH_API.attachOverview(overview.capture).catch(() => null),
-        ATTACH_API.attachCrops(overview.capture).catch(() => [] as Attachment[]),
+        ATTACH_API.attachOverview(capture).catch(() => null),
+        ATTACH_API.attachCrops(capture).catch(() => [] as Attachment[]),
       ]);
+      if (of) {
+        const where = pageWireName(of);
+        if (shot) {
+          shot.page = of.key;
+          shot.name = "overview of " + where;
+        }
+        for (const c of crops) {
+          c.page = of.key;
+          c.name = (c.name || "crop around a note") + " on " + where;
+        }
+      }
       if (shot) pictures.push(shot);
       pictures.push(...crops);
+    };
+    if (overview) {
+      await upload(
+        overview.capture,
+        page ? { key: page.key, label: page.label, path: page.path, kind: page.kind, mode: page.mode ?? null } : null,
+      );
+    }
+    // The pages that were NOT on screen, each from the picture kept of it.
+    for (const o of others ?? []) {
+      await upload(o.capture, { key: o.page, label: o.label, path: o.path, kind: o.kind, mode: o.mode });
     }
     return {
       block: formatAnnotations(notes as AnnotationWire[], pane.noun),
@@ -3400,6 +3746,40 @@ function ChatBody(props: ChatBodyProps) {
       pictures,
     };
   }, [pane.noun]);
+  /** Each chat's unsent page notes while it is not on screen (`leaveNotes`):
+   *  the PAGE's keep, not this mount's (`pageChatNotes`). */
+  const chatNotes = pageChatNotes;
+  /** The key a chat's page notes are kept under (`ann/chat-notes`); a Claude
+   *  home's is its folder's. */
+  const notesKey = useCallback((sid: string, queued = "") => {
+    const k = chatNotesKey(sid, queued);
+    return k === "home" ? file + "\u0000home" : k;
+  }, [file]);
+  /** …the chat on screen's. */
+  const notesChat = useCallback(() => {
+    const cur = sharedRef.current;
+    const sid = cur.params.get("session_id") || cur.controller.getState().sessionId || "";
+    return notesKey(sid, params.get(QUEUED_PARAM) || "");
+  }, [params, notesKey]);
+  /** The chat a send takes its notes from: the pane epoch (a leave moves it)
+   *  and the key its notes are kept under once it is left. */
+  const notesOwner = useCallback((): NotesOwner => ({ epoch: paneEpoch.current, chat: notesChat() }), [notesChat]);
+  /**
+   * A SEND'S NOTES SETTLE IN THE CHAT THAT MADE THEM (review, PR #2616): spent
+   * (`sent`) or handed back unsent. Foreign posture: once that chat has been
+   * left and is not the one on screen again, in its kept notes — never in the
+   * list of whichever chat is shown now.
+   */
+  const settleNotes = useCallback(
+    (owner: NotesOwner, notes: readonly Annotation[], sent: boolean) => {
+      if (!notes.length) return;
+      if (foreign && paneEpoch.current !== owner.epoch && notesChat() !== owner.chat) {
+        chatNotes.settle(owner.chat, notes, sent);
+      } else if (sent) annRef.current?.markSent(notes);
+      else annRef.current?.unmarkSent(notes);
+    },
+    [foreign, notesChat, chatNotes],
+  );
 
   /**
    * BOTH SEND ROADS GO THROUGH HERE, and they MERGE rather than spread: T's wire
@@ -3415,11 +3795,14 @@ function ChatBody(props: ChatBodyProps) {
    */
   /** The parked line `dispatchSend` is currently sending, for `beginSend` and
    *  `refuseQueuedSend` — a ref rather than an argument so both keep the
-   *  call shape the send-window tests pin (`await beginSend(opts)`,
+   *  call shape the send-window tests pin (`await beginSend(opts, …)`,
    *  `refuseQueuedSend(text, err)`). Null for a live send. */
   const dispatchingParked = useRef<OutboxPayload | null>(null);
   const beginSend = useCallback(
-    async (opts: SendOptions): Promise<{ merged: SendOptions; done: (ok: boolean) => void }> => {
+    async (
+      opts: SendOptions,
+      from?: NotesOwner,
+    ): Promise<{ merged: SendOptions; done: (ok: boolean) => void }> => {
       // A PARKED LINE'S PICTURES were taken out of the tray when it was parked
       // (`dispatchSend`'s outbox road), so the tray is not read for it — it
       // belongs to the line being typed now — and neither is the notes round,
@@ -3429,12 +3812,22 @@ function ChatBody(props: ChatBodyProps) {
       // had not taken its own pictures yet, so this line reads it now.
       const parked = dispatchingParked.current;
       const pretaken = parked && !parked.takeLater ? parked.taken : undefined;
+      // THE CHAT THIS SEND WAS MADE IN (`from`, read when it was dispatched;
+      // foreign posture): left before the notes are taken, the ones on screen
+      // are the next chat's and none are taken; left WHILE they are taken, it
+      // stowed them unsent (`leaveNotes`), so this send goes without them and
+      // they stay that chat's — never sent and kept both (review, PR #2616).
+      const owner = from ?? notesOwner();
+      const left = () => foreign && paneEpoch.current !== owner.epoch;
+      const none = { block: null, notes: [] as Annotation[], pictures: [] as Attachment[] };
       // The notes FIRST, and awaited: their picture rides the same `<pane-shot>`
       // block the tray's own do, first in the list, so it has to be in hand
       // before the tray is emptied (T:16549).
-      const notes = pretaken
-        ? { block: null, notes: [] as Annotation[], pictures: [] }
-        : await takeAnnotations();
+      let notes = pretaken || left() ? none : await takeAnnotations();
+      if (notes.notes.length && left()) {
+        for (const pic of notes.pictures) ATTACH_API.revoke(pic);
+        notes = none;
+      }
       const mine = pretaken ?? takeAttachments(notes.pictures);
       // From here the tray is the NEXT line's: a line parked after this point
       // may snapshot it for itself (`dispatchSend`).
@@ -3477,8 +3870,10 @@ function ChatBody(props: ChatBodyProps) {
           // revoked rather than handed back — it is the page's own picture of a
           // pane that has since moved on, and a retried send takes a fresh one
           // (T:16698-16708).
+          // A chat left meanwhile gets them back in its kept notes, not the
+          // chat now shown (`settleNotes`).
           if (!ok) {
-            if (notes.notes.length) annRef.current?.unmarkSent(notes.notes);
+            settleNotes(owner, notes.notes, false);
             for (const pic of notes.pictures) ATTACH_API.revoke(pic);
           }
           // …then the tray's side, which judges landing by the ledger and not by
@@ -3500,7 +3895,7 @@ function ChatBody(props: ChatBodyProps) {
         },
       };
     },
-    [controller, takeAttachments, takeAnnotations],
+    [controller, takeAttachments, takeAnnotations, foreign, notesOwner, settleNotes],
   );
 
   /**
@@ -3790,6 +4185,8 @@ function ChatBody(props: ChatBodyProps) {
           // The epoch is read BEFORE the flag wait (Bugbot): a Back or Open
           // session during that await must count as leaving this send's chat.
           const epochAtSend = paneEpoch.current;
+          // …and the chat its page notes are taken from (`settleNotes`).
+          const notesFrom = notesOwner();
           await queueFlagReady();
           // THE PER-SEND CLAIM ADMIT MINTED, if it did — carried past the
           // `if (queueEnabled())` block below (`verdict` is scoped to it) and
@@ -3885,7 +4282,9 @@ function ChatBody(props: ChatBodyProps) {
             // `takeLater` line (parked before the in-flight send had taken its
             // own pictures) reads the tray here, as `beginSend` would for it.
             const parkedOwn = parked && !parked.takeLater;
-            const notes = parkedOwn
+            // A chat left since this send began has no notes on screen to give
+            // it: the ones there are the next chat's (foreign posture).
+            const notes = parkedOwn || (foreign && paneEpoch.current !== epochAtSend)
               ? { block: null, notes: [] as Annotation[], pictures: [] }
               : await takeAnnotations();
             const carried = parkedOwn
@@ -3997,7 +4396,10 @@ function ChatBody(props: ChatBodyProps) {
                 // The reader left this conversation while the admission was in
                 // flight. The entry is safely in the scheduler's line and the
                 // Tasks page lists it; nothing here may spend the NEW
-                // conversation's tray or write into its chat.
+                // conversation's tray or write into its chat. Its notes ARE on
+                // the entry, though: spent in the chat that made them, never
+                // to come back unsent there (`settleNotes`).
+                if (foreign) settleNotes(notesFrom, notes.notes, true);
                 putDownQueuedShot();
                 return;
               }
@@ -4070,7 +4472,7 @@ function ChatBody(props: ChatBodyProps) {
                 : undefined;
             putDownQueuedShot();
           }
-          const { merged, done } = await beginSend(opts);
+          const { merged, done } = await beginSend(opts, notesFrom);
           // A STOP LANDED WHILE THIS LINE WAS BEING TAKEN (Bugbot 4122227255):
           // the drain had lifted it out of the outbox and the controller did
           // not have it yet, so it sat on neither list the stop could retag —
@@ -4203,6 +4605,9 @@ function ChatBody(props: ChatBodyProps) {
       params,
       journalAdd,
       journalDrop,
+      foreign,
+      notesOwner,
+      settleNotes,
     ],
   );
 
@@ -4757,6 +5162,38 @@ function ChatBody(props: ChatBodyProps) {
    */
   const schedReset = useRef<() => void>(() => {});
   /**
+   * THE PAGE NOTES GO WITH THE CHAT THEY WERE MADE IN (SPEC §56 WS-55, D1568;
+   * review, PR #2616). Every hop below keeps this mount, its params store and
+   * its annotation store, and the notes live in that store's `annotations`
+   * param — so a Leave on ← Chats or a recent row left chat A's notes as the
+   * next chat's chips, tab counts and next send. Foreign posture only: a
+   * page's own pane marks its own page, whichever chat is on it.
+   */
+  const leaveNotes = useCallback(() => {
+    const a = annRef.current;
+    if (!foreign || !a) return;
+    chatNotes.leave(notesChat(), a.stow(), params);
+  }, [foreign, chatNotes, notesChat, params]);
+  const enterNotes = useCallback(
+    (sessionId: string) => {
+      const a = annRef.current;
+      if (!foreign || !a) return;
+      chatNotes.enter(notesKey(sessionId), params);
+      a.reload();
+    },
+    [foreign, chatNotes, params, notesKey],
+  );
+  // A CHAT LEFT IN PLACE ON ANOTHER MOUNT, REOPENED HERE (review, PR #2616):
+  // A's mount moved on to B, so a host door back to A mounts A anew — its
+  // notes are in the page's keep, and come back as they would in place.
+  useEffect(() => {
+    const a = annRef.current;
+    const key = notesChat();
+    if (!foreign || !a || !chatNotes.held().includes(key)) return;
+    chatNotes.enter(key, params);
+    a.reload();
+  }, [foreign, chatNotes, notesChat, params]);
+  /**
    * THE TWO HOPS THAT REPLACE WHAT IS ON SCREEN WITHOUT PUSHING A URL.
    *
    * Back to the landing and opening another session both swap the conversation
@@ -4775,6 +5212,9 @@ function ChatBody(props: ChatBodyProps) {
     // conversation that WAS on screen must not leak a card open in one the user
     // has never touched (ui/cardPolicy.ts).
     resetCardPolicy(cardPolicy);
+    // The page notes go with the chat being left, read before the swap moves
+    // the ids (`leaveNotes`).
+    leaveNotes();
     // WAS THERE A TURN IN FLIGHT? Asked before `newChat` empties the state that
     // knows. A queued send counts: its transcript write has not happened yet
     // either — and so does a send that is INSIDE the `sending` gate with no run
@@ -4853,12 +5293,14 @@ function ChatBody(props: ChatBodyProps) {
     // is being left; carried into the next one it would re-adopt the leader the
     // line above just forgot, on the first render after it.
     params.set({ [QUEUED_PARAM]: null }, { history: "replace" });
+    // The home's own notes, if this mount left it with some.
+    enterNotes("");
     // (#1124 also cleared a LANDING FILL and a CARET REQUEST here. Neither
     // exists on this branch: a draft row's press opens the Tasks card on its
     // own record rather than pouring the words into the landing's composer
     // (design-drafts-one-record.md §1), so there is no fill to strand and no
     // one-gesture focus counter to spend.)
-  }, [controller, swapShared, cardPolicy, leader, params]);
+  }, [controller, swapShared, cardPolicy, leader, params, leaveNotes, enterNotes]);
   const onBack = useCallback(() => {
     void confirmLeave().then((ok) => {
       if (ok) backNow();
@@ -4873,6 +5315,8 @@ function ChatBody(props: ChatBodyProps) {
    */
   const leaveForSession = useCallback(() => {
     resetCardPolicy(cardPolicy);
+    // The page notes first, while the store still names the chat being left.
+    leaveNotes();
     setEntered(true);
     // Same rule as Back: a hand-back belongs to the conversation it was typed
     // in, and this is a different one — and so do the queued chips, which sit
@@ -4891,8 +5335,9 @@ function ChatBody(props: ChatBodyProps) {
     // transcript until something else re-rendered (Bugbot, d9f041e11).
     leader.forget();
     params.set({ [QUEUED_PARAM]: null }, { history: "replace" });
-  }, [cardPolicy, leader, params]);
+  }, [cardPolicy, leader, params, leaveNotes]);
   leaveRef.current = leaveForSession;
+  enterRef.current = enterNotes;
   const openSessionNow = useCallback(
     (sessionId: string) => {
       leaveForSession();
@@ -4915,12 +5360,13 @@ function ChatBody(props: ChatBodyProps) {
               params.set({ run: null }, { history: "replace" });
               params.set({ session_id: sessionId });
             });
+      enterNotes(sessionId);
       // JOINED a chat another window has on screen (or is loading): nothing
       // to open. A failed restore there is retried (`sessionShown`).
       if (next !== cur && sessionShown(next.controller, sessionId)) return;
       void next.controller.openSession(sessionId, { backend: sessionSeed(sessionId)?.backend || "" });
     },
-    [swapShared, leaveForSession, params],
+    [swapShared, leaveForSession, params, enterNotes],
   );
   const onOpenSession = useCallback(
     (sessionId: string) => {
@@ -5924,6 +6370,188 @@ function ChatBody(props: ChatBodyProps) {
    * the DELETE the composer already fires on send.
    */
 
+  // THE PAGE TOOLS (SPEC §56 WS-55; Akshil, 2026-12-02): the foreign posture's
+  // Screenshot · Comment · Annotate are the chat's own three seats
+  // (`ui/AnnStrip`, its orange accent), drawn in the chat head's first row
+  // right before the ⋮ (TaskHead `tools`), on the home view and in a chat
+  // alike. NEVER HIDDEN: where the page on screen cannot be acted on — a
+  // system page (Home, Settings, Tasks, a listing, a Git view), a page still
+  // loading, a view with nothing to mark — all three are drawn DISABLED,
+  // titled with why. Words while row 1 has room, glyphs when it is tight
+  // (task-head.css, the head's ladder); never dropped.
+  const toolsPage = foreignSeen.page;
+  const toolsMarkable = foreignSeen.marked && ann.capable;
+  const toolsName = toolsPage?.label || "This page";
+  /** Why the seats cannot act on the page on screen; "" when they can. */
+  const toolsWhy = toolsMarkable
+    ? ""
+    : !toolsPage || toolsPage.kind === "page"
+      ? PAGE_CANT_MARK
+      : foreignSeen.waitedOut
+        ? "This view of " + toolsName + " can't be commented on or captured — switch to another view"
+        : toolsName + " is still loading";
+  const recLive = recSnap.state === "starting" || recSnap.state === "recording";
+  /**
+   * A ROUND IS ON, OR PAUSED: comment mode armed, a walkthrough recording, or
+   * a comment round paused on a page with nothing to mark — the target went,
+   * which disarmed it, and `annmode` still says "1" so the next markable page
+   * re-arms it (`ann/mode` `pausesWithoutTarget`). Read live (the param is not
+   * React state), for the leave question.
+   */
+  const roundOnNow = useCallback((): boolean => {
+    const a = annRef.current;
+    if (!a) return false;
+    const r = recorder.snapshot().state;
+    return a.machine.armed() || r === "starting" || r === "recording" || a.store.modeParam() === "1";
+  }, [recorder]);
+  // SUBSCRIBED (review, PR #2616): a paused round's ✓ Done and trash write
+  // only `annmode=0` — no mode transition to repaint on — so a one-off read
+  // here kept the bar, the armed face and the leave guard up until some
+  // unrelated render.
+  const annModeParam = useChatParam(params, ANN_MODE_PARAM);
+  const roundPaused = foreign && !ann.armed && annModeParam === "1" && !walkthroughOwns(ann.mode);
+  const roundOn = foreign && (ann.armed || recLive || annModeParam === "1");
+  const commentSeat = useRef(ann.onCommentSeat);
+  commentSeat.current = ann.onCommentSeat;
+  const annDone = useRef(ann.done);
+  annDone.current = ann.done;
+  /** The leave question's Done: finish the round as the bar would — ✓ Done
+   *  for a comment round (commit the open card, send, disarm; on a page with
+   *  nothing to mark, send and clear the stored armed state), ■ for a
+   *  walkthrough (stop, keep, transcribe, auto-send). A refused send keeps the
+   *  round, and the chat says why (`onSendRefused`). */
+  const finishRound = useCallback(async () => {
+    const r = recorder.snapshot().state;
+    if (r === "starting" || r === "recording") {
+      void recorder.end();
+      return;
+    }
+    await annDone.current();
+  }, [recorder]);
+  const pageToolsNode =
+    // Only the SHOWN chat draws its tools: a chat kept hidden behind it marks
+    // nothing (its host tells it there is no page), and its head is not on
+    // screen.
+    foreign && !props.noAnnTools && !props.seatHidden ? (
+      <AnnStrip
+        paneNoun={pane.paneNoun}
+        shown
+        mode={ann.mode}
+        // A comment round paused here (or for a frame not there yet) keeps
+        // the armed face on its disabled seat: the round is still on.
+        armed={ann.armed || (!!toolsWhy && roundPaused)}
+        capturing={attach.capturing}
+        shotFace={{ capturing: attach.capturing, saving: attach.saving }}
+        blocked={sched.blocked}
+        disabledWhy={toolsWhy}
+        onScreenshot={() => void attach.capture()}
+        onComment={() => {
+          // ESCAPE DURING A WALKTHROUGH'S SETTLE left the mode with its words
+          // still coming: a new comment round may start then (`seatsAria`),
+          // but the seat's door refuses any mode but off and comment, so the
+          // seat arms directly.
+          if (!ann.armed && walkthroughOwns(ann.mode)) ann.arm();
+          else commentSeat.current();
+        }}
+        recSeat={
+          <RecControls
+            rec={recSnap}
+            shown={micShown}
+            commentArmed={ann.mode === "comment"}
+            blocked={sched.blocked}
+            why={toolsWhy}
+            discardable={false}
+            onBegin={() => void recorder.begin()}
+            onEnd={() => void recorder.end()}
+            onDiscard={() => void recorder.discard()}
+          />
+        }
+      />
+    ) : null;
+  // THE MODE BAR ON A PAGE WITH NOTHING TO MARK (SPEC §56 WS-55; Akshil,
+  // 2026-12-02: "show it on every page we switch to … on system level show a
+  // warning"). While a round is on and the page on screen cannot take its
+  // clicks, the SHOWN chat draws the bar in the host's row above the tab's
+  // frame (`pageBarHost`): the same node and paint as the page's bar, the
+  // sentence swapped for a warning, its trash and ✓ Done (■ and the clock
+  // through a walkthrough) the page bar's own handlers. Never with an injected
+  // bar: that one stands only over a marked frame.
+  const hostMode = hostBarMode({
+    recLive,
+    paused: roundPaused,
+    markable: toolsMarkable,
+    page: toolsPage,
+    waitedOut: foreignSeen.waitedOut,
+  });
+  const hasUnsentNotes = ann.annotations.some((n) => !n.sent);
+
+  // LEAVING THIS CHAT ASKS, while it holds a round or unsent notes (SPEC §56
+  // WS-16, WS-55; owner's timelines, 2026-12-02). The host's doors that swap or
+  // close the panel's chat — a ring on the rail, the rail's +, the panel's
+  // hide, a drag shut, a link that opens another chat there — all ask the
+  // router's leave guard (`WorkspaceHost.openRightView` → `confirmLeave`), and
+  // until now nothing was registered: the notes and the tab badges vanished
+  // with no word. Registered only in the foreign posture and only while
+  // something is held, so every other surface asks exactly what it did. The
+  // chat's own doors (← Chats, a recent row) ask the same question; the nav
+  // lock already holds them through an armed round. The browser's Back is not
+  // a door the router can guard (router.ts `guarded`).
+  const [leaveAsk, setLeaveAsk] = useState<LeaveHeld | null>(null);
+  const [leaveQuestion] = useState(() => createLeaveQuestion(setLeaveAsk));
+  const leaveNow = useRef<() => LeaveHeld | null>(() => null);
+  leaveNow.current = () => {
+    const a = annRef.current;
+    if (!foreign || !a) return null;
+    const r = recorder.snapshot().state;
+    return leaveHeld(
+      a.store.pending().length,
+      roundOnNow(),
+      r === "starting" || r === "recording",
+    );
+  };
+  // Only the chat the panel SHOWS: one kept hidden behind it (panel-chats) is
+  // not the one a door would leave, and the router asks only the newest guard.
+  const seatHidden = !!props.seatHidden;
+  const leaveGuarded = foreign && !seatHidden && (roundOn || hasUnsentNotes);
+  useEffect(() => {
+    if (!leaveGuarded) return;
+    // Read LIVE at the knock: a round that ended a moment ago asks nothing.
+    return registerLeaveGuard(() => leaveQuestion.guard(leaveNow.current()));
+  }, [leaveGuarded, leaveQuestion]);
+  // A question left up when this chat goes or is hidden (the browser's Back
+  // took it): the door that asked does nothing.
+  useEffect(() => {
+    if (seatHidden && leaveQuestion.open()) leaveQuestion.answer(false);
+  }, [seatHidden, leaveQuestion]);
+  useEffect(() => () => leaveQuestion.answer(false), [leaveQuestion]);
+  // LEFT, BUT KEPT: the panel keeps a chat mounted behind the next one, so
+  // leaving is no unmount and the hosted teardown's keep-only stop never ran.
+  // A comment round pauses by itself (a hidden chat is told there is no page,
+  // and re-arms when shown); a LIVE walkthrough would keep recording a page
+  // nobody marks — it gets the teardown's own stop: kept, never transcribed or
+  // sent (`forceOff`).
+  useEffect(() => {
+    if (!foreign || !seatHidden) return;
+    const r = recorder.snapshot().state;
+    if (r === "starting" || r === "recording") annRef.current?.machine.forceOff();
+  }, [foreign, seatHidden, recorder]);
+  const leaveModal = leaveAsk ? (
+    <LeaveChatModal
+      held={leaveAsk}
+      onLeave={() => leaveQuestion.answer(true)}
+      // FINISH, AND STAY: the send is not synchronous (the card's commit, the
+      // page's picture, the upload), so the door is refused and the reader
+      // presses it again once the notes are away — then nothing is held and
+      // it simply goes. A refused send keeps the round and says why, as ✓ Done
+      // does.
+      onDone={() => {
+        leaveQuestion.answer(false);
+        void finishRound();
+      }}
+      onStay={() => leaveQuestion.answer(false)}
+    />
+  ) : null;
+
   const card = useMemo(
     () => ({
       file,
@@ -5959,6 +6587,7 @@ function ChatBody(props: ChatBodyProps) {
       // entered, which is `enterChat` exactly.
       autoFocus: props.autoFocus && inChat,
       ...(props.smallCard ? { smallCard: true, smallCardShown: !!props.smallCardShown } : {}),
+      ...(props.composerAlwaysOpen ? { alwaysOpen: true } : {}),
       columnRef,
       onNavigate,
       boxRef,
@@ -6043,7 +6672,12 @@ function ChatBody(props: ChatBodyProps) {
           {/* The SAME pill a screenshot's chip is, in the same row: both are
               things this message is about to carry and both come off with the
               same ✕ (T:927). The tray renders them first. */}
-          <AnnChips items={ann.chips} onEdit={ann.editNote} onRemove={ann.removeNote} />
+          <AnnChips
+            items={ann.chips}
+            onEdit={ann.editNote}
+            onRemove={ann.removeNote}
+            {...(foreign && hasShowPage ? { onShowPage: showPage } : {})}
+          />
         </AttachTray>
         </>
       ),
@@ -6102,7 +6736,7 @@ function ChatBody(props: ChatBodyProps) {
       blockedNote: agentOff ? (
         <>
           {agentLabel(state.backend)} is turned off in Preferences.{" "}
-          <a href={AGENT_PREFS_URL} onClick={(e) => { e.preventDefault(); onNavigate(AGENT_PREFS_URL); }}>
+          <a href={AGENT_PREFS_URL} onClick={(e) => { if (takeNewTabClick(e, AGENT_PREFS_URL)) return; e.preventDefault(); onNavigate(AGENT_PREFS_URL); }}>
             Turn it on
           </a>
         </>
@@ -6142,6 +6776,7 @@ function ChatBody(props: ChatBodyProps) {
       props.autoFocus,
       props.smallCard,
       props.smallCardShown,
+      props.composerAlwaysOpen,
       // The enter transition IS the focus trigger (see `autoFocus` above).
       inChat,
       onNavigate,
@@ -6186,6 +6821,9 @@ function ChatBody(props: ChatBodyProps) {
       sched.reason,
       slashCommands,
       onLocalCommand,
+      foreign,
+      hasShowPage,
+      showPage,
     ],
   );
   /**
@@ -6337,10 +6975,10 @@ function ChatBody(props: ChatBodyProps) {
    *  comeback's own POST rings), floored at five seconds. */
   // Only where the header is drawn, and only under the flag: the read is one
   // listing per hook instance, and a cards wall mounts a dozen.
-  // …or where a host's head seats it (`headChipsHost`): the paused word rides
-  // the chips there, as it rode the slim line.
+  // …or where a host's head seats it (`headGitHost`): the paused word rides
+  // the host's seat there, as it rode the slim line.
   const limitWord = useLimitWord(
-    queueOn && (showHead || !!props.headChipsHost || !!props.headStatusHost) ? taskKey : "",
+    queueOn && (showHead || !!props.headGitHost || !!props.headStatusHost) ? taskKey : "",
   );
   /**
    * THE LISTING'S ROW FOR THE CONVERSATION ON SCREEN, for the header
@@ -6367,7 +7005,38 @@ function ChatBody(props: ChatBodyProps) {
     inChat && showHead ? (state.sessionId ?? null) : null,
     file,
   );
+  // …AND THE ROW A HOST'S HEAD SHOWS, for the git menu's pull requests: the
+  // chat portals its git menu into the host's head (`headGitHost`), and only
+  // the chat that head names is handed that seat — one listing narrowed, not
+  // one per kept chat. Nothing else of the chat reads it.
+  const hostHead = useSessionTask(
+    inChat && !showHead && props.headGitHost ? (state.sessionId ?? null) : null,
+    file,
+  );
   breakoutTitle.current = head.task?.title || undefined;
+  // "New chat" until the chat has a session; then its task's title; nothing
+  // (no destination shown) for a session whose title is not read yet.
+  destTitle.current = state.sessionId ? head.task?.title || null : "New chat";
+  // Built AFTER `destTitle` is set for this render (review, PR #2616): read
+  // above it, the bar's "→ <chat>" named the chat before a swap.
+  const hostBar =
+    foreign && !props.seatHidden && props.pageBarHost && hostMode
+      ? createPortal(
+          <div className="c-tokens c-hostbar">
+            <AnnBar
+              handlers={annBarHandlers}
+              paint={{
+                mode: hostMode,
+                clock: annBarPaint.clock,
+                picker: null,
+                destination: destTitle.current,
+                warning: PAGE_CANT_MARK + ".",
+              }}
+            />
+          </div>,
+          props.pageBarHost,
+        )
+      : null;
   // The header's last seat: the task's PR chip when the host asked for it (the
   // chip draws nothing for a task that names no pull request), then the
   // host's own node.
@@ -6408,21 +7077,47 @@ function ChatBody(props: ChatBodyProps) {
       />
     ) : null;
   // A CHAT ON NO PAGE (`placeInHead`, the workspace's panel) names its place
-  // in the head's place seat, as a rail card does — and, right after it, the
-  // place's Git (PlaceGitDoor: its folder's Git view in a tab, §56 WS-25).
+  // in the head's place seat, as a rail card does. (Its Git is the head's git
+  // menu now, right after the tags — 2026-12-02.)
   const headPlace =
     props.placeInHead && placeTag && inChat && head.task ? (
-      <>
-        <PlaceTags
-          scope={railScope(head.task, ownPlace(head.task))}
-          at={ownPlace(head.task)}
-          pageRoot={props.pageRoot ?? null}
-          sessionId={head.task.session_id ?? null}
-          part="place"
-        />
-        <PlaceGitDoor at={ownPlace(head.task)} />
-      </>
+      <PlaceTags
+        scope={railScope(head.task, ownPlace(head.task))}
+        at={ownPlace(head.task)}
+        pageRoot={props.pageRoot ?? null}
+        sessionId={head.task.session_id ?? null}
+        part="place"
+      />
     ) : undefined;
+  // THE GIT MENU (shell/TaskGitMenu; Akshil, 2026-12-02): ONE icon after the
+  // folder tag — after the where-tag when the head shows one — in place of
+  // the worktree tag, the worktree hint, the PR tag and the place's git door.
+  // Its rows: the hint (and a dot on the icon while it is live), the branch
+  // and the worktree switcher (Claude's worktrees only, §7), the task's PRs,
+  // Open Git. Keyed on the chat's folder, as the worktree menu was.
+  const gitTask = showHead ? head.task : hostHead.task;
+  const gitMenu = inChat ? (
+    <TaskGitMenu
+      key={file ?? ""}
+      task={gitTask}
+      dir={chatWorkdir(file, pane.noun)}
+      worktree={
+        worktreeTarget && agentCaps.worktrees
+          ? {
+              file: file as string,
+              onSwitch: onWorktreeSwitch,
+              request: wtRequest,
+              running,
+              onReady: onWorktreeReady,
+              ...(props.onWorktreeRemoved ? { onRemoved: props.onWorktreeRemoved } : {}),
+            }
+          : null
+      }
+      hint={shownHint}
+    />
+  ) : null;
+  // THE SLIM LINE'S SEAT (the legacy Topbar, a peek that opts in): the task's
+  // PR chip when the host asked for it, then the host's own node.
   const headerExtra =
     props.prChip && head.task ? (
       <>
@@ -6735,12 +7430,10 @@ function ChatBody(props: ChatBodyProps) {
         ) : null}
       </span>
     ) : null;
-  // THE PR TAG STANDS WHOLE BESIDE A PANE'S TOOLS TOO (Akshil, 2026-11-19:
-  // "PR should have higher priority on visibility in all these views") —
-  // `headerExtra`, the same chip the slim line draws. It was folded behind
-  // one "+N" wherever a worktree tag was up (2026-11-17, "one tag then +x");
-  // the branch tag gives instead now — it is shown whole or not at all, and
-  // leaves before the PR tag does (TaskHead, row-fit `TASK_HEAD_PANEL_DROPS`).
+  // NO TAGS ON THE RIGHT (Akshil, 2026-12-02): the PR tag and the branch tag
+  // (2026-11-19's "PR first, then worktree" priority) are the git menu's rows
+  // now, behind its one icon on the left (`gitMenu`); only a host's own
+  // `headerExtra` keeps a chip seat.
   const unifiedHead = headUnified ? (
     <TaskHead
       className="c-task-head"
@@ -6776,15 +7469,10 @@ function ChatBody(props: ChatBodyProps) {
           : null)
       }
       {...(inChat && whereTag ? { where: whereTag } : {})}
-      chips={
-        inChat ? (
-          <>
-            {shownHint ? null : worktreeMenu}
-            <WorktreeHintChip hint={shownHint} currentPath={chatWorkdir(file, pane.noun) ?? undefined} />
-            {headerExtra}
-          </>
-        ) : null
-      }
+      chips={inChat && props.headerExtra ? props.headerExtra : null}
+      git={gitMenu}
+      // The page tools, right before the ⋮ — on the home view too.
+      tools={pageToolsNode}
       seats={
         <>
           <AnnStrip
@@ -6834,6 +7522,8 @@ function ChatBody(props: ChatBodyProps) {
    <CardPolicyProvider value={cardPolicy}>
    <FilePreviewProvider cwd={chatWorkdir(file, pane.noun)} enabled={inChat} sessionKey={state.sessionId}>
     <RemoteControlConfirm open={rc.asking} onGo={rc.start} onCancel={rc.cancel} />
+    {leaveModal}
+    {hostBar}
     <div
       ref={rootRef}
       onFocusCapture={markFront}
@@ -7084,17 +7774,16 @@ function ChatBody(props: ChatBodyProps) {
                     : null
                 }
               />
-            ) : props.headChipsHost || props.headStatusHost ? (
-              // THE HOST'S HEAD IS THE ONE LINE (ChatMount `headChipsHost`):
-              // the worktree pieces the slim line used to seat — the same
-              // menu-or-hint rule — and the host's extra, portaled into the
-              // host's chip seat, and no top bar of the chat's own.
+            ) : props.headGitHost || props.headStatusHost ? (
+              // THE HOST'S HEAD IS THE ONE LINE (ChatMount `headGitHost`):
+              // the git menu (branch and worktrees, the hint, the task's PRs,
+              // Open Git) and the host's extra, portaled into the host's git
+              // seat after its folder tag, and no top bar of the chat's own.
               <>
-                {props.headChipsHost
+                {props.headGitHost
                   ? createPortal(
                       <>
-                        {shownHint ? null : worktreeMenu}
-                        <WorktreeHintChip hint={shownHint} currentPath={chatWorkdir(file, pane.noun) ?? undefined} />
+                        {gitMenu}
                         {/* THE PLAN'S PAUSE, the slim line's own span — here only
                             when the host gave it no seat of its own (below). */}
                         {limitWord && !props.headStatusHost ? (
@@ -7104,7 +7793,7 @@ function ChatBody(props: ChatBodyProps) {
                         ) : null}
                         {props.headerExtra}
                       </>,
-                      props.headChipsHost,
+                      props.headGitHost,
                     )
                   : null}
                 {/* …AND IN ITS OWN SEAT when the host has one (ChatMount

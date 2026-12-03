@@ -43,7 +43,13 @@
 //   * a host's `subtitle` (the rail card's hover preview: the last reply)
 //     trails the title, muted, and gives way before it; the queue caption and
 //     the paused word after them. The head prints no reply of its own.
-//   * CHIPS (worktree, PR), host SEATS, and the ⋮ at the end.
+//   * host SEATS, the page TOOLS (the panel chat's camera and Comment), and
+//     the ⋮ at the end.
+//   * GIT (Akshil, 2026-12-02): ONE git icon right after the folder tag — or
+//     after the where-tag when the head shows one — that opens a menu of the
+//     branch / worktree, the task's PRs and "Open Git" (TaskGitMenu). The
+//     worktree tag, the PR tag and the place's git door it replaced are gone
+//     from every head. On no rung: it is one glyph.
 //
 // NEVER MOVED, NEVER HIDDEN: the lead, the folder, and the ⋮. (↗ Open stood
 // beside the ⋮ at every width from 2026-11-10; the 2026-11-15 ruling replaced
@@ -65,8 +71,15 @@
 // / favourite card, the Tasks card's chat, the New task card's chat, at every
 // width, not only when the ladder runs short:
 //
-//   [pin][←]  folder › file ………… [chips] COUNT · TIME  [⋮]
-//   status · ID SLOT · title ✎ · reply · [queue][status word]
+//   [pin][←]  folder › file [git] ………………… [tools] Open  [⋮]
+//   status · ID SLOT · title ✎ · reply · [queue][status word] … count TIME★
+//
+// THE STAR SITS ON THE TIME (Akshil, 2026-12-02: "move the fav icon on top of
+// the time in the second row on header hover … no layout shifting"): in every
+// two-line head the time is an a/b slot — the time at rest, the star while
+// the head is pointed at or holds the keyboard — in a box as wide as the
+// wider of the two. Row 1 keeps Open and the ⋮ where they were. (A one-row
+// head keeps its count ↔ star slot below.)
 //
 // Row 1 is where the task lives (the place, a chevron, where in it) and its
 // facts; row 2 is the task. The three slots trade as everywhere, and nothing
@@ -82,7 +95,7 @@
 // WHAT THE HOST OWNS. The ⋮ is the host's `<Kebab …/>` handed in whole, because
 // what it does on Archive and Delete (advance to the next task, go back to the
 // list, close the dialog) is the host's business; the head only seats it. The
-// same for `chips` and `seats`.
+// same for `chips`, `seats`, `tools` and `git`.
 import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronRight, ChevronUp, MessageSquare, X } from "lucide-react";
 import type { Task } from "@platform/lib/api";
@@ -177,13 +190,13 @@ export interface TaskHeadProps {
    *  corner reads `[pin] [←] [↑][↓]`; in the acts cluster, which no rung
    *  of the ladder folds. */
   pinNode?: ReactNode;
-  /** The favourite star, the count slot's `b` (default on). Off where the
-   *  favourites switch is off (the rail card's legacy rule): the count stays.
+  /** The favourite star (default on): the count slot's `b` on one row, the
+   *  TIME's `b` in a two-line head (Akshil, 2026-12-02). Off where the
+   *  favourites switch is off (the rail card's legacy rule): the fact stays.
    *  A `twoLine` host MUST say so: `TaskStar` draws nothing while the switch
-   *  is off, but its element still counts as an act, and a head that pairs
-   *  its facts would trade the count for nothing under the pointer. */
+   *  is off, but its element still counts as an act. */
   star?: boolean;
-  /** A host's own star control in the star's seat. */
+  /** A host's own star control in the star's seat (the same seat). */
   starNode?: ReactNode;
   /** A host's own filing button, the id slot's `b` in place of the head's
    *  `TaskFileSeat` (the rail card's Archive, which tells its rail). The name
@@ -244,13 +257,25 @@ export interface TaskHeadProps {
   where?: ReactNode;
   chips?: ReactNode;
   seats?: ReactNode;
+  /** THE PAGE TOOLS (the workspace panel chat's Screenshot · Comment ·
+   *  Annotate, apps/claude `ui/AnnStrip`; Akshil, 2026-12-02: "move the
+   *  screenshot / comment / annotate button to the top right of the chat, in
+   *  the 1st row of the header … next to the more button"). Row 1's right
+   *  end, immediately before the ⋮ (and Open). ON NO RUNG: its words fold to
+   *  glyphs with the seats' words (`is-seats-tight`, a one-row head's rung 1)
+   *  and the tools themselves never leave. */
+  tools?: ReactNode;
+  /** THE GIT MENU (shell/TaskGitMenu; Akshil, 2026-12-02): one icon in row
+   *  1's left group, after the folder tag — or after the where-tag when the
+   *  head shows one. On no rung. */
+  git?: ReactNode;
   /** The node the chat portals its usage-limit word into (ChatMount
    *  `headStatusHost`) — beside the identity, on no rung of the ladder:
    *  "paused · resumes 4:00 AM" is the one fact the ring cannot carry. */
   statusRef?: (el: HTMLElement | null) => void;
-  /** The node the chat portals its worktree menu into (ChatMount
-   *  `headChipsHost`) — a seat at the head of the chips. */
-  chipsRef?: (el: HTMLElement | null) => void;
+  /** The node the chat portals its git menu into (ChatMount `headGitHost`):
+   *  the `git` seat, for a host whose chat is mounted below the head. */
+  gitRef?: (el: HTMLElement | null) => void;
   /** WHAT BRINGS THE b ITEMS (Akshil, 2026-11-16). `"window"` — a card off
    *  the rail: the pointer anywhere on the card (or the keyboard inside it)
    *  shows them, except the Archive, which waits for the pointer on the
@@ -314,7 +339,9 @@ export function TaskHead({
   where,
   chips,
   seats,
-  chipsRef,
+  tools,
+  git,
+  gitRef,
   open = null,
   kebab = null,
   stacked = "auto",
@@ -516,6 +543,24 @@ export function TaskHead({
   const placeNode: ReactNode =
     place !== undefined ? place : who?.project ? <IdentityChip name={basename(who.project)} title={who.project} /> : null;
   const placeEl = placeNode ? <span className="task-head-place">{placeNode}</span> : null;
+  // THE GIT ICON'S SEAT (TaskGitMenu): the host's node, or the seat the
+  // chat portals its menu into (`gitRef`). It draws nothing while neither
+  // holds a menu (task-head.css `.task-head-git:empty`, and a host seat with
+  // nothing in it). After the place, before nothing else of row 1's left.
+  const gitEl =
+    git || gitRef ? (
+      <span className="task-head-git">
+        {gitRef ? <span className="task-head-git-host" ref={gitRef} /> : null}
+        {git}
+      </span>
+    ) : null;
+  // One row: the place and the git icon ride the marks half, folder first.
+  const placeAndGit = placeEl || gitEl ? (
+    <>
+      {placeEl}
+      {gitEl}
+    </>
+  ) : null;
 
   // THE MARKS HALF: status, agent mark, folder, id slot. Always on row 1.
   const marks = who ? (
@@ -529,7 +574,7 @@ export function TaskHead({
       className="task-head-marks-seat"
       iconPress
       // Two lines: the place stands on row 1, the ring goes down to row 2.
-      place={twoLine ? null : placeEl}
+      place={twoLine ? null : placeAndGit}
       idOverlay={idOverlay}
       // STACKED, THE NUMBER GOES DOWN WITH THE TITLE (Akshil, 2026-11-16):
       // row 2 reads "T012 title", and its Archive trades there.
@@ -683,25 +728,47 @@ export function TaskHead({
   // A RAIL WINDOW'S ACTS AND FACTS TAKE A ROW EACH (Akshil, 2026-11-22: "move
   // the message count and time to the 2nd row and always show fav and open
   // button on right on 1st row … msg count and time will be shown in right
-  // side of 2nd row"). Row 1 ends in star · Open · ⋮, standing at rest too;
-  // row 2 ends in count · time after the title. Nothing trades any more, so
+  // side of 2nd row"). Row 1 ends in Open · ⋮, standing at rest too (the
+  // star moved onto row 2's time, below); row 2 ends in count · time after
+  // the title. Nothing trades any more, so
   // nothing slides — with one act or none as well. Every two-line head: the
   // rail's windows, and the side panel and the Tasks page panel that wear
   // the same two lines (Akshil, 2026-11-22: "these look good").
   const splitRows = twoLine && !!who;
   const kebabInActs = splitRows && !!kebabEl;
+  // THE STAR SITS ON THE TIME (Akshil, 2026-12-02: "instead of '56m ago' we
+  // show the star icon … no layout shifting … a universal header change"):
+  // row 2's time is an a/b slot — the time at rest, the star (the same
+  // `TaskStar`, or the host's own `starNode`) while the head is pointed at or
+  // holds the keyboard — one grid cell, as wide as the wider of the two, so
+  // the count beside it and the title never move. A starred task shows its
+  // time at rest too. With favourites off (`star={false}`, no `starNode`) the
+  // time is a plain fact. A task with no time (a draft, a pending row) keeps
+  // the slot with its `b` alone: the count slot's rule for a missing count
+  // (task-head.css "A SLOT WITH NO FACT") — an empty box at rest in a rail
+  // window, the star standing in a panel.
+  const timeStarSlot =
+    starEl ? (
+      <span className="task-head-slot task-head-starslot">
+        {timeEl("task-head-slot-a")}
+        <span className="task-head-slot-b">{starEl}</span>
+      </span>
+    ) : (
+      timeEl("task-head-fact")
+    );
   const rowFacts =
-    splitRows && (countFact || whenFact) ? (
+    splitRows && (countFact || whenFact || starEl) ? (
       <span className="task-head-rowfacts">
         {countEl("task-head-fact")}
-        {timeEl("task-head-fact")}
+        {timeStarSlot}
       </span>
     ) : null;
+  // Row 1's acts: Open and the ⋮, standing (2026-11-22) — the star left them
+  // for row 2's time (2026-12-02).
   const actsBox =
-    splitRows && (hasActs || kebabEl) ? (
+    splitRows && (openLink || kebabEl) ? (
       <span className="task-head-facts has-acts is-split">
         <span className="task-head-facts-layer is-b">
-          {starEl}
           {openLink}
           {kebabEl}
         </span>
@@ -750,6 +817,9 @@ export function TaskHead({
         (stackedNow ? " is-stacked" : "") +
         (isWindow ? " is-window" : "") +
         (twoLine ? " is-two-line" : "") +
+        // Nobody has answered for the session yet (task-head.css: its ⋮
+        // already wears the loaded head's size).
+        (pending && !task ? " is-pending" : "") +
         (seatsTight ? " is-seats-tight" : "") +
         (hot ? " is-hot" : "") +
         (refiled ? " is-refiled" : "") +
@@ -823,16 +893,22 @@ export function TaskHead({
         ) : null}
         {twoLine ? (
           // WHERE IT LIVES, on row 1's left: `folder › file` (the place, then
-          // where in it), a chevron between when both stand.
-          placeEl || where ? (
-            <span className="task-head-crumb">
-              {placeEl}
-              {placeEl && where ? (
-                <ChevronRight className="task-head-crumb-sep" size={11} aria-hidden="true" data-fit-skip="" />
-              ) : null}
-              {where ? <span className="task-head-where">{where}</span> : null}
-            </span>
-          ) : null
+          // where in it), a chevron between when both stand — and the git
+          // icon right after the last tag (2026-12-02), outside the crumb so
+          // a crumb that gives width never cuts it; where there is no tag, it
+          // stands where the first would.
+          <>
+            {placeEl || where ? (
+              <span className="task-head-crumb">
+                {placeEl}
+                {placeEl && where ? (
+                  <ChevronRight className="task-head-crumb-sep" size={11} aria-hidden="true" data-fit-skip="" />
+                ) : null}
+                {where ? <span className="task-head-where">{where}</span> : null}
+              </span>
+            ) : null}
+            {gitEl}
+          </>
         ) : (
           marks
         )}
@@ -847,7 +923,7 @@ export function TaskHead({
           // (Two lines with no task: the crumb already holds the place.)
           who || twoLine ? null : (
             <>
-              {placeEl}
+              {placeAndGit}
               <span className="task-head-idle" aria-hidden />
             </>
           )
@@ -855,17 +931,14 @@ export function TaskHead({
           <>
             {identity ?? (who ? null : <span className="task-head-idle" aria-hidden />)}
             {trail}
-            {who ? null : placeEl}
+            {who ? null : placeAndGit}
           </>
         )}
         <div className="task-head-marks">
-          {chips || chipsRef ? (
-            // `c-tokens`: the chat's worktree pill and PR chip paint from the
-            // chat's `--c-*` palette, and this seat is outside `.chat-root`.
-            <span className="task-head-chips c-tokens">
-              {chipsRef ? <span className="task-head-chips-host" ref={chipsRef} /> : null}
-              {chips}
-            </span>
+          {chips ? (
+            // `c-tokens`: a host's chips paint from the chat's `--c-*`
+            // palette, and this seat is outside `.chat-root`.
+            <span className="task-head-chips c-tokens">{chips}</span>
           ) : null}
           {seats ? (
             <span className="task-head-seats" ref={seatsRef}>
@@ -873,6 +946,7 @@ export function TaskHead({
             </span>
           ) : null}
           {where && !twoLine ? <span className="task-head-where">{where}</span> : null}
+          {tools ? <span className="task-head-tools">{tools}</span> : null}
           {splitRows ? (
             actsBox
           ) : clustered ? (
