@@ -1,6 +1,6 @@
 ---
 name: fused-render-bots
-description: Use when a page lists the Bots on this Mac, sends one a message or an image, follows that task to its result, or needs to know why a send was refused — fused.bots. Not for fused.tasks (Claude Code sessions) or fused.ai (one model call).
+description: Use when a page lists the Bots on this Mac, sends one a message or an image, follows that task to its result, or needs to know why a send was refused — fused.bots. Also when an app should have its own expert (expert_create, fused.experts.mine, the fused-app-expert meta line, the packed expert-*.fusedexpert file). Not for fused.tasks (Claude Code sessions) or fused.ai (one model call).
 ---
 
 # fused.bots
@@ -57,7 +57,45 @@ An expert (the user's keeper of one subject, with its own memory and skills; lis
 - The message goes into the expert's own chat, headed as from your app, and runs with that chat's settings. `busy` (and a 409 `busy`) means that chat is mid-turn.
 - `t.events` are `user`, `note` (its progress text), `approval`, then `done` / `error` / `system`. Anything it asks the user, a question included, reads `blocked {kind: "approval"}` and is answered at the Mac: `t.send` adds an instruction, it never answers.
 - Files are saved where the expert can open them (images too); no image is pushed into the turn and events carry no `thumbUrl`.
-- `preset`, `model`, `effort`, `task`, `note`, `waitingOn` are empty on its row; `status` is `idle` or `running`.
+- `preset`, `model`, `effort`, `task`, `note`, `waitingOn` are empty on its row; `status` is `idle` or `running`; `owner` is `{app_id}` of the app that owns it, else null.
+
+## The app's own expert
+
+An app can own an expert: a keeper of the app's subject that the user chats with, that learns from use, and that travels with the app. Offer one when the app has knowledge worth keeping and asking about (a domain, a dataset, house rules), not for a one-screen tool. Ask the user first.
+
+From the session building the app (task tools, listed while Experts is on). Write the entry page (with `fused-app`) first: `expert_create` is refused in a folder that is not an app yet.
+
+- `expert_create {name, about, subject?, skills?: [{title, trigger, body}]}`: makes the expert on the user's default agent and makes it this app's own. The user approves a card every time. It writes `<meta name="fused-app-expert" content="<id>">` into the entry page head; never type that line by hand. Called again with the name of this app's expert, it revises about, subject and skills.
+- `expert_edit {expert, name?, about?, subject?}`, `expert_skill_save {expert, skill, trigger, body}`, `expert_skill_delete {expert, skill}`: this app's own expert only (any other is refused: send it `expert_note`). A working expert refuses with "X is working; try again when it is free". Memory is not yours to write: `expert_note` it.
+- Publishing packs it: export, share and publish (GitHub, Community) write `expert-<id>.fusedexpert` into the app folder (no memory; a secret hit means it is not packed, and the answer says why). Only the Mac where the expert was made packs it; a copy installed from the app never rewrites the file. A GitHub or Community publish commits it itself; after an export or share, commit it with the app. Installing or opening the app on another Mac installs the expert from it; an update replaces the skills it brought and keeps the ones the expert wrote there.
+
+In the page, `fused.experts` reaches only this app's declared experts. `mine(name?)` -> handle for the first declared (or the declared one with that name), or `null` when the app declares none; `list()` -> every declared one. A handle is `{state, declared, ...row, send, watch, stop, restore}`; `send` on a handle that is not `ready` rejects 409 with `.reason` = its state. Handle every state:
+
+```js
+// ready   = carries the expert's fused.bots row; send(text, {files}) -> BotTurn, as above
+// off     = Experts is switched off in Preferences
+// removed = the user deleted it here; restore() brings it back and resolves a fresh handle
+// pending = still installing; watch(fn) calls fn(freshHandle) every 1.5 s
+// missing = not on this Mac
+function draw(ex) {   // on load, after restore(), and from watch: never sends by itself
+  form.hidden = !ex || ex.state !== "ready";
+  btn.hidden = !ex || ex.state !== "removed";
+  if (!ex) out.textContent = "This app has no expert.";
+  else if (ex.state === "ready") form.onsubmit = async e => {
+    e.preventDefault();
+    try { out.textContent = (await (await ex.send(form.q.value)).done).text; }
+    catch (err) { out.textContent = err.reason === "busy" ? "It is busy; try again shortly." : err.message; }
+  };
+  else if (ex.state === "removed") { out.textContent = "You deleted this app's expert."; btn.onclick = () => ex.restore().then(draw); }
+  else if (ex.state === "pending") {
+    out.textContent = "Installing the app's expert…";
+    const off = ex.watch(h => { if (h.state !== "pending") { off(); draw(h); } });
+  }
+  else out.textContent = ex.state === "off" ? "Turn on Experts in Preferences to ask the app's expert."
+                                            : "The app's expert is not on this Mac.";
+}
+if (fused.env === "local") fused.experts.mine().then(draw);
+```
 
 ## What a message can and cannot answer
 

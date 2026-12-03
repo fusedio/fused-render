@@ -740,14 +740,70 @@ def _sync_answer(root, res: dict) -> dict:
     return {**st, "ok": st["state"] in ("published", "unpublished", "github-new")}
 
 
+#: The commit `pack_experts` makes: the app's own experts, packed for whoever
+#: installs the app from GitHub or the Community.
+PACK_MESSAGE = "Pack the app's experts"
+
+
+def pack_experts(root, *, app_dir=None, identity=None) -> dict | None:
+    """Pack the app's own experts (experts/owned.py, `appfile.pack_experts`)
+    into the app folder `app_dir` (default `root`; an app may be a subfolder
+    of its repository) and commit, in the repository whose top-level is
+    `root`, exactly the packed files, nothing else of the tree
+    (`replay.commit_edits_locked`), so the push that follows carries them:
+    a GitHub link and a Community listing install a COMMIT, never the
+    working tree. Every packed file that travels is committed, not only the
+    ones written now: an export, a share link or the app page's Pack may
+    have written it earlier and left it as an edit, and pack does not
+    rewrite an unchanged one. Answers pack's result plus ``committed`` (the
+    new HEAD, or None when there was nothing to commit, the slot was busy,
+    or git refused: a packed file the app's gitignore excludes never
+    commits). Never raises: an expert never blocks a publish."""
+    from fused_render import appfile
+
+    app_dir = app_dir or root
+    res = appfile.pack_experts(app_dir)
+    if not res or not (res.get("written") or res.get("included")):
+        return res
+    res = dict(res, committed=None)
+    try:
+        from fused_render.experts import owned
+
+        # Relative to the repository's top-level: what `git status`
+        # porcelain names and `git -C root add` takes.
+        real = os.path.realpath(root)
+        rels = []
+        travels = list(res.get("written") or []) + [
+            os.path.join(app_dir, owned.packed_name(r["id"])) for r in res.get("included") or []]
+        for p in dict.fromkeys(travels):
+            rel = os.path.relpath(os.path.realpath(p), real)
+            if not rel.startswith(".."):
+                rels.append(rel.replace(os.sep, "/"))
+        with replay.slot() as held:
+            if held and rels:
+                res["committed"] = replay.commit_edits_locked(
+                    root, rels, message=PACK_MESSAGE, identity=identity)
+    except Exception:  # noqa: BLE001 — the packed file stays as an edit; the publish goes on
+        logger.warning("ownsync: committing the packed experts of %s failed", root, exc_info=True)
+    if res.get("written") and not res.get("committed"):
+        # Committed nothing although it wrote: busy slot, git refusal or an
+        # ignore rule. The file stays an edit; the next publish tries again.
+        logger.info("ownsync: packed experts of %s left uncommitted", root)
+    return res
+
+
 def publish_now(root) -> dict:
     """Publish now: today's sync, pushing (never waits for Claude). Ends the
     hold — the person's go-ahead — and vouches for the GitHub version this
     copy holds now (`note_seen`), so an "unknown" rewind state does not
-    hold the same edits again."""
+    hold the same edits again. The app's own experts are packed and
+    committed first (`pack_experts`), so the push carries them; the answer
+    says which as ``experts``."""
     release_hold(root)
     note_seen(root)
-    return _sync_answer(root, gu.sync_repo(root, action=gu.PUBLISH_NOW, push=True))
+    experts = pack_experts(root, identity=_identity(cached=True))
+    return {**_sync_answer(root, gu.sync_repo(root, action=gu.PUBLISH_NOW, push=True)),
+            "experts": experts}
 
 
 def check_now(root) -> dict:

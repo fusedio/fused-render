@@ -1082,6 +1082,76 @@ def draft(root: str) -> dict:
 # -- sending ------------------------------------------------------------------------
 
 
+def _pack_experts(root: str, rec: dict) -> dict | None:
+    """Before the gate: the app's own experts (experts/owned.py) packed into
+    the app, committed (`ownsync.pack_experts`) and pushed, so the commit
+    the row names carries them. A listing installs a commit, so a packed
+    file left in the working tree would never reach anyone.
+
+    Only from a copy that is level with its GitHub tip before packing: on
+    the default branch, HEAD equal to GitHub's tip (nothing unpushed) and
+    no publishing hold (ownsync §16.12). Then exactly the pack commit is
+    pushed (`<commit>:refs/heads/<branch>`, a fast-forward of that tip),
+    and only when its parent is still that tip, so no other commit rides
+    along and no hold is released. Any other copy is not packed here at
+    all: the gate then speaks as it always did, and the user's own Publish
+    now packs (`ownsync.publish_now`). A push that fails leaves the pack
+    commit local, and the gate's "unpushed" sentence names the fix.
+
+    Answers pack's result with ``included`` narrowed to the packed files
+    the listed commit really carries (the rest move to ``refused``), None
+    when nothing was packed here. Never raises: an expert never blocks a
+    listing."""
+    try:
+        from fused_render import git_upstream as gu
+        from fused_render.contrib import ownsync, replay
+        from fused_render.experts import owned
+
+        if not owned.declared(root) or ownsync.hold_of(root):
+            return None
+        info = gh.repo(rec["repo"])
+        repo = info.get("full_name") or rec["repo"]
+        branch = info.get("default_branch") or "main"
+        tip = gh.branch_tip(repo, branch)
+        if not tip or _head(root) != tip or gu._current_branch(root) != branch:
+            return None
+        experts = ownsync.pack_experts(root, identity=ownsync._identity(cached=True))
+        new = (experts or {}).get("committed")
+        if new and _local_ref(root, f"{new}^") == tip:
+            with replay.slot() as held:
+                pushed = held and _ok(ownsync._publish_git(
+                    root, "push", "--", "origin", f"{new}:refs/heads/{branch}"))
+            if pushed:
+                ownsync.note_seen(root, new)
+            else:
+                logger.info("listing: the pack commit of %s was not pushed", root)
+        return _travelling(root, experts) if experts else experts
+    except Exception:  # noqa: BLE001
+        logger.warning("listing: packing the experts of %s failed", root, exc_info=True)
+        return None
+
+
+def _travelling(root: str, experts: dict) -> dict:
+    """`experts` with ``included`` narrowed to the packed files HEAD carries
+    exactly as they are on disk: one written but not committed (a busy slot,
+    an ignore rule) is not in the commit the row names, and says so."""
+    from fused_render.experts import owned
+
+    head = _head(root)
+    real = os.path.realpath(root)
+    included, refused = [], list(experts.get("refused") or [])
+    for r in experts.get("included") or []:
+        rel = os.path.relpath(os.path.realpath(os.path.join(root, owned.packed_name(r["id"]))), real)
+        rel = rel.replace(os.sep, "/")
+        if head and _has_path(root, head, rel) and _ok(_g(root, "diff", "--quiet", "HEAD", "--", rel)):
+            included.append(r)
+        else:
+            refused.append({"id": r["id"], "name": r.get("name") or r["id"], "stale": False,
+                            "why": "it is not in the version on GitHub yet; publish your changes to "
+                                   "GitHub, then publish again"})
+    return {**experts, "included": included, "refused": refused}
+
+
 def _gate_publish(root: str, rec: dict) -> tuple[str, str, str]:
     """The local tip pushed, then App Doctor clear → `(repo, branch, tip)`.
     Pushed first: Doctor's `git` row fails on an unpushed commit too, and
@@ -1238,11 +1308,12 @@ def publish(root: str, details: dict) -> dict:
         raise PlainError(f"{lo['name']} is already in the Community. Use Publish update to "
                          "send a new version.", reason="listed")
     _require_app_id(root)
+    experts = _pack_experts(root, rec)
     repo, branch, tip = _gate_publish(root, rec)
     row = build_row(root, rec, details, repo=repo, branch=branch, commit=tip)
     title = f"List {row['name']}"
-    return _send(root, me, row["slug"], row, kind="list", title=title,
-                 body=_body("list", row, row["name"], repo=repo), lo=lo)
+    return {**_send(root, me, row["slug"], row, kind="list", title=title,
+                    body=_body("list", row, row["name"], repo=repo), lo=lo), "experts": experts}
 
 
 def _resend_allowed(lo: dict) -> bool:
@@ -1265,6 +1336,7 @@ def publish_update(root: str) -> dict:
                            listed=bool(lo.get("row")))
     if old:
         raise PlainError(old, reason="old-slug")
+    experts = _pack_experts(root, rec)
     repo, branch, tip = _gate_publish(root, rec)
     current = pr.get("commit") if pr.get("state") == "open" and pr.get("row") else base.get(
         "commit")
@@ -1279,8 +1351,9 @@ def publish_update(root: str) -> dict:
     kind = "update" if lo.get("row") else "list"
     title = f"{'Update' if kind == 'update' else 'List'} {row['name']}"
     subjects = _subjects(root, approved, tip)
-    return _send(root, me, row["slug"], row, kind=kind, title=title,
-                 body=_body(kind, row, row["name"], repo=repo, subjects=subjects), lo=lo)
+    return {**_send(root, me, row["slug"], row, kind=kind, title=title,
+                    body=_body(kind, row, row["name"], repo=repo, subjects=subjects), lo=lo),
+            "experts": experts}
 
 
 def edit_listing(root: str, details: dict) -> dict:

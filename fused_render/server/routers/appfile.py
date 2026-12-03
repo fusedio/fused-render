@@ -57,16 +57,21 @@ def api_appfile_export(path: str = ""):
 
     A GET, deliberately: the trigger is browser navigation from the card menu,
     which cannot set headers. The file lands in a temp dir removed once the
-    response is sent. The one write to the folder itself is the app's FIRST
+    response is sent. Two writes reach the folder itself: the app's FIRST
     export stamping ``<meta name="fused-app-id">`` into its entry page
-    (`app_id.py`) — an identity the app then keeps for life, so the same
-    folder exported again produces a file with the same ``app_id``.
+    (`app_id.py`), an identity the app then keeps for life, so the same
+    folder exported again produces a file with the same ``app_id``; and the
+    packed files of the app's own experts (`appfile.pack_experts`), rewritten
+    only when their content changed.
     """
     if not path or not os.path.isabs(path):
         return _error("path must be an absolute app folder path")
     tmp_dir = tempfile.mkdtemp(prefix="fused-appfile-export-")
     file_name = appfile.default_file_name(path)
     out_path = os.path.join(tmp_dir, file_name)
+    # The app's own experts are packed into the folder first, so the walk
+    # below carries their files (experts/owned.py).
+    appfile.pack_experts(path)
     try:
         appfile.export_app_file(path, out_path)
     except appfile.AppFileError as exc:
@@ -119,7 +124,9 @@ async def api_appfile_export_with_preview(
 
     def _build() -> tuple[str, str]:
         # mkdtemp + the zip of the whole app folder + the error-path rmtree are
-        # all blocking disk work: off the event loop.
+        # all blocking disk work: off the event loop. The app's own experts
+        # are packed into the folder before the walk (experts/owned.py).
+        appfile.pack_experts(path)
         tmp_dir = tempfile.mkdtemp(prefix="fused-appfile-export-")
         out_path = os.path.join(tmp_dir, file_name)
         try:
@@ -231,6 +238,7 @@ async def api_appfile_export_to_disk(
     dest_dir = _export_destination_dir()
     file_name = _export_file_name(path, name)
     out_path = _unique_export_path(dest_dir, file_name)
+    experts = await asyncio.to_thread(appfile.pack_experts, path)
     try:
         appfile.export_app_file(path, out_path, preview_bytes=preview_bytes)
     except appfile.AppFileError as exc:
@@ -253,7 +261,7 @@ async def api_appfile_export_to_disk(
         origin="Export",
         server=True,
     )
-    return JSONResponse({"path": real_path})
+    return JSONResponse({"path": real_path, "experts": experts})
 
 
 @router.get("/api/appfile/preview")
@@ -299,13 +307,21 @@ def api_appfile_install_state(path: str = "", light: str = ""):
     README and member list. Read-only: one bounded manifest read, the
     workspace walk for the app id, and the hash of the installed copy's
     stamped files — skipped under ``light=1`` (a card thumbnail, D396).
-    Unguarded like the preview GET; it reports and touches nothing."""
+    Unguarded like the preview GET; it reports and touches nothing.
+
+    Not under ``light``: ``experts``, the app's own experts the file carries
+    and what installing would do with each (`appfile.packed_experts`; a bad
+    packed file is an ``{id, error}`` row). Read here and not in
+    `install_target`, which every install runs again."""
     if not path or not os.path.isabs(path):
         return _error("path must be an absolute .fused file path")
     try:
-        return appfile.install_target(path, light=light == "1")
+        target = appfile.install_target(path, light=light == "1")
     except appfile.AppFileError as exc:
         return _fixable_error(exc)
+    if light != "1":
+        target["experts"] = appfile.packed_experts(path)
+    return target
 
 
 @router.post("/api/appfile/install")

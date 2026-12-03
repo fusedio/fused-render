@@ -10,6 +10,13 @@
 //              its data again.
 //   linked   → the folder stays; only the link goes
 //   showcase → hidden from the hub; the showcase repo is left alone
+//
+// An app folder that owns experts (the preflight's `experts`, listed for kind
+// `folder` only: a link or a showcase app leaves the app on disk, and its
+// experts with it) asks once more: keep them as the user's own (the default;
+// they lose the app tie and nothing else) or remove them too (the experts' own
+// delete, with no tombstone). Sent as `remove_experts`, only when that choice
+// was shown, on the 501 "Delete forever" second click as well.
 import { useEffect, useRef, useState } from "react";
 import {
   getUninstallPreflight,
@@ -18,6 +25,7 @@ import {
   type UninstallPreflight,
 } from "@platform/lib/api";
 import { formatBytes } from "@platform/lib/sysmon";
+import { plainReason } from "@platform/lib/experts";
 import { notify } from "@platform/lib/notifications";
 import { announceCurrentAppsChanged } from "@platform/lib/tasksChanged";
 import { encodeFsPathSegments, navigateUrl } from "@platform/lib/router";
@@ -34,6 +42,7 @@ export function UninstallAppModal({ request }: { request: UninstallRequest }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [deleteData, setDeleteData] = useState(true);
+  const [removeExperts, setRemoveExperts] = useState(false);
   // Flipped when the server answers 501 (no bin for this path): the same
   // button becomes "Delete forever" and the sentence says so.
   const [hardDelete, setHardDelete] = useState(false);
@@ -69,10 +78,13 @@ export function UninstallAppModal({ request }: { request: UninstallRequest }) {
     if (!pre || busy) return;
     setBusy(true);
     setError(null);
+    // What was asked of the experts, as clicked (the toast below says what failed of THAT).
+    const removing = experts.length > 0 && removeExperts;
     try {
       const r = await uninstallApp(pre.path, {
         keep_data: pre.kind === "folder" && !deleteData,
         mode: hardDelete ? "delete" : "trash",
+        ...(experts.length ? { remove_experts: removing } : {}),
       });
       closeUninstallApp();
       announceCurrentAppsChanged();
@@ -89,6 +101,14 @@ export function UninstallAppModal({ request }: { request: UninstallRequest }) {
                   : `${pre.name} moved to Trash`,
         tone: "info",
       });
+      // The app is gone either way; an expert that could not be removed (or let go) says why.
+      for (const x of r.experts ?? []) {
+        if (!x.error) continue;
+        const who = x.name?.trim() || "An expert of this app";
+        const what = removing ? "could not be removed" : "could not be kept as your own";
+        const why = plainReason(x.error);
+        notify({ title: why ? `${who} ${what}: ${why}.` : `${who} ${what}.`, tone: "error" });
+      }
       // Standing on THIS app's page (/apps/<folder segments>, the same
       // encoding the app page uses — a Windows drive letter stays a
       // segment): it no longer exists, go to the hub. Another app's page is
@@ -109,6 +129,14 @@ export function UninstallAppModal({ request }: { request: UninstallRequest }) {
     }
   };
 
+  // The experts choice is a folder's alone (the server lists them for no other kind).
+  const experts = pre?.kind === "folder" ? (pre.experts ?? []) : [];
+  const expertNames = experts.map((e) => e.name).join(", ");
+  const one = experts.length === 1;
+  // What "Remove it too" loses, said before the click: the expert leaves the Bots page with its chats.
+  const expertCost = experts
+    .map((e) => `${e.name}: ${plural(e.memory_lines, "line")} of memory, ${plural(e.skills, "skill")}`)
+    .join("; ");
   const title = pre ? `${verb}: ${pre.name}` : `Uninstall ${app.name}`;
   const lines: string[] = [];
   if (pre) {
@@ -173,6 +201,32 @@ export function UninstallAppModal({ request }: { request: UninstallRequest }) {
             ? `Also delete the app's data (.fused: ${plural(pre.data_files, "file")}, ${formatBytes(pre.data_bytes)})`
             : "Also delete the app's data (.fused, empty)"}
         </label>
+      )}
+      {experts.length > 0 && (
+        <fieldset style={{ border: 0, padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 6 }}>
+          <legend style={{ padding: 0, marginBottom: 6 }}>
+            {one ? `This app has its own expert, ${expertNames}.` : `This app has its own experts: ${expertNames}.`}
+          </legend>
+          <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <input
+              type="radio"
+              name="uninstall-experts"
+              checked={!removeExperts}
+              onChange={() => setRemoveExperts(false)}
+            />
+            {one ? `Keep ${expertNames} as your own expert` : "Keep them as your own experts"}
+          </label>
+          <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <input
+              type="radio"
+              name="uninstall-experts"
+              checked={removeExperts}
+              onChange={() => setRemoveExperts(true)}
+            />
+            {one ? "Remove it too" : "Remove them too"}
+          </label>
+          {removeExperts && <p style={{ margin: 0 }}>{`${one ? "It goes" : "They go"} with the app, chats and all. ${expertCost}.`}</p>}
+        </fieldset>
       )}
       {error && (
         <p className="deploy-error" role="alert">

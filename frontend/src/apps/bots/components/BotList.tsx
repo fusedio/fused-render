@@ -68,7 +68,7 @@ export function Row({ b, S, onContextMenu, sel: selProp, onOpen }: RowProps) {
         {/* The name alone truncates (.nm); the pin and the badges never shrink, so a badge is never clipped. */}
         {b.pinned ? <span className="pin">📌</span> : null}<span className="nm">{b.name}</span>
         {b.kind === "super" ? <span className="super" title="Super Bot: Claude Code's own tools on this Mac">SUPER</span> : null}
-        {spec ? <span className="expert" title={`Expert: ${spec.about}`}>EXPERT</span> : null}
+        {spec ? <span className="expert" title={spec.app_name ? `Expert from ${spec.app_name}: ${spec.about}` : `Expert: ${spec.about}`}>EXPERT</span> : null}
         {glyph ? <span className={`rt ${glyph.warn ? "warn" : ""}`} title={glyph.title}>{MI.routines}</span> : null}
       </div>
       <div className="meta">
@@ -76,6 +76,8 @@ export function Row({ b, S, onContextMenu, sel: selProp, onOpen }: RowProps) {
         <span className="time" title={fmtWhen(ts)}>{fmtAgo(ts)}</span>
       </div>
       <div className="sub">
+        {/* An expert an app owns says which, quietly, before its last line. */}
+        {spec?.app_name ? <span className="from">from {spec.app_name}{msg ? " · " : ""}</span> : null}
         {ho ? `waiting on ${ho.target_name || "a bot"}` : msg || (<>
           {b.status === "idle" && b.task ? b.task : statusLabel(b)}
           {b.status !== "idle" && b.title ? " · " + b.title : ""}

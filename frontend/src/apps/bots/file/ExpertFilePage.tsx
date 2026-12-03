@@ -7,8 +7,11 @@
 // action POSTs the install, which makes a NEW expert (a taken name gets a number) or, when the probe found this
 // package's expert already here and the reader kept "Update it", updates that one in place; then opens it. The
 // file's skills and memory become what an agent reads, so they are listed before the button and memory has its
-// own tick. The first submit pins the choice (mode, memory): the radio and the tick lock, and a Retry after an
-// error re-sends exactly that.
+// own tick. An update replaces the skills the package brought (a skill of the same name written here included) and
+// keeps the ones written on this Mac, for an expert installed from a file by this version or later: only such an
+// install stamps which skills it brought (experts/expertfile.py), and the probe does not say whether this one did,
+// so the page words it as that condition rather than promising it. The first submit pins the choice (mode, memory):
+// the radio and the tick lock, and a Retry after an error re-sends exactly that.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Brain, FolderOpen, ShieldCheck } from "lucide-react";
 import {
@@ -223,7 +226,9 @@ export function ExpertFilePage({ path }: { path: string }) {
       key: "folder",
       icon: <FolderOpen size={16} strokeWidth={2} />,
       title: updating ? "Keeps its folder, chats and learning" : "Starts with no folder",
-      detail: updating ? "What it knows, its subject and its skills are replaced by the file's." : "The exporter's folder is not in the file; set one in its Settings.",
+      detail: updating
+        ? "What it knows, its subject and the skills it came with are replaced by the file's. If it was installed from a file by this version of Fused Render or later, skills written on this Mac are kept unless the file has one of the same name."
+        : "The exporter's folder is not in the file; set one in its Settings.",
       tone: "ok",
     },
     {
@@ -271,7 +276,7 @@ export function ExpertFilePage({ path }: { path: string }) {
             match.state === "same"
               ? "Already up to date."
               : match.state === "diverged"
-                ? "Edited here since it was installed; updating replaces those edits."
+                ? "Edited here since it was installed. Updating replaces the edits to what it knows and to the skills it came with. If it was installed from a file by this version of Fused Render or later, skills written on this Mac are kept."
                 : undefined,
         },
       ]}

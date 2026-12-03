@@ -518,6 +518,43 @@
  *         t.watch((ev) => ev.role === "note" && setStatus(ev.text));
  *         const r = await t.done;  // r.state === "done" ? r.text : t.blocked
  *     LOCAL ONLY — a hosted page has no bots; 403 while Bots is off in Preferences.
+ *   fused.experts.* -> the expert(s) THIS app owns (docs/experts.md, app-owned
+ *     experts): the entry page names each in a
+ *     `<meta name="fused-app-expert" content="<id>">` line, publishing packs
+ *     it into the app, and installing or opening the app puts it on this Mac.
+ *     Same contract as fused.bots (Promises, the server's sentence as the
+ *     Error with `.status`/`.error`).
+ *     mine(name?) -> ExpertHandle|null — no name: the first expert the app
+ *       declares; a name: the declared expert called that (case-insensitive).
+ *       null when the app declares none (or none has that name).
+ *     list() -> ExpertHandle[] — every expert the app declares, in order.
+ *     While Experts is off only the app's entry page knows what it declares
+ *       (its own meta lines; the server answers nothing then): there mine()
+ *       is an "off" handle for the first, null with a name (names are not
+ *       known while off) and null on a page that declares none.
+ *     ExpertHandle: {state, declared, ...row, error?, send(text, {files}),
+ *       watch(fn(handle)) -> unsubscribe, stop(), restore()}. `state` is
+ *       ready | off (Experts is switched off) | removed (the user deleted it
+ *       here) | missing (not on this Mac) | pending (still installing).
+ *       `declared` is the id the app names; a ready handle also carries the
+ *       expert's fused.bots row (id, name, description, busy, status...), one
+ *       not ready only its `name` (from the app's packed file, else null) and,
+ *       when the server knows why it is not here, `error` (a failed install).
+ *       send() returns the same BotTurn fused.bots.send does; on any other
+ *       state it rejects 409 with `.reason` = the state (a missing one's
+ *       message is its `error` when it has one). watch() calls fn with a fresh
+ *       handle on every poll (1.5 s; one read per poll for every watcher on
+ *       the page), never after its unsubscribe. stop() stops the turn that
+ *       same handle started with send() (a handle from watch or restore has
+ *       started none). restore() brings back a removed expert from the app's
+ *       packed copy and resolves the fresh handle. A page outside an app gets
+ *       a plain 400 from every call.
+ *         const ex = await fused.experts.mine();
+ *         if (ex && ex.state === "ready") {
+ *           const t = await ex.send("Which layer should this chart read?");
+ *           const r = await t.done;
+ *         } else if (ex && ex.state === "removed") showRestoreButton(() => ex.restore());
+ *     LOCAL ONLY — a hosted page has no experts.
  *   fused.connect.* -> Connections (SPEC-connect-oauth.md §4/§11): the services
  *     a person signed in to at Preferences → Integrations (Notion, GitHub,
  *     Slack...), and their tools, run on the server's side. The token never
@@ -7552,13 +7589,19 @@
     return Promise.resolve()
       .then(botsListing)
       .then((rows) => botsResolve(who, rows))
-      .then((bot) => botsReadFiles(opts).then((files) => ({ bot: bot, files: files })))
-      .then(({ bot, files }) =>
-        botsPost((bot.kind === "expert" ? "/api/experts/" : "/api/bots/") + encodeURIComponent(bot.id) + "/app_send", {
-          text: String(text || ""),
-          files: files,
-        }).then((d) => botTurn(bot.id, d.addr, d.vision, bot.kind === "expert")),
-      );
+      .then((bot) => botsSendTo(bot, text, opts));
+  }
+
+  // One roster row (a bot's or an expert's) given a message: the one start
+  // path, shared by fused.bots.send and an owned expert's handle.send.
+  function botsSendTo(bot, text, opts) {
+    const expert = bot.kind === "expert";
+    return botsReadFiles(opts).then((files) =>
+      botsPost((expert ? "/api/experts/" : "/api/bots/") + encodeURIComponent(bot.id) + "/app_send", {
+        text: String(text || ""),
+        files: files,
+      }).then((d) => botTurn(bot.id, d.addr, d.vision, expert)),
+    );
   }
 
   const bots = {
@@ -7566,6 +7609,199 @@
     get: botsGet,
     send: botsSend,
     watch: botsWatch,
+  };
+
+  // ------------------------------------------------------------ fused.experts
+  //
+  // fused.experts — the expert(s) THIS app owns (docs/experts.md, app-owned
+  // experts): the entry page names each by its declared id in a
+  // `<meta name="fused-app-expert">` line, and the server answers which
+  // expert on this Mac stands for each (GET /api/experts/owned, the app
+  // named from X-Fused-Page, never from the page). The declared id is the
+  // author's; on an installer's Mac the expert has an id of its own, so a
+  // handle keeps both: `declared` for restore, `id` for its turns. A ready
+  // handle talks through the fused.bots door (botsSendTo / botTurn), never
+  // a fork of it. While Experts is off the route is the unknown-path 404,
+  // which is read here as state "off".
+  const EXPERT_STATES = { ready: 1, off: 1, removed: 1, missing: 1, pending: 1 };
+  const EXPERT_NOT_READY = {
+    off: "Experts is switched off in Preferences on this Mac",
+    removed: "this app's expert was deleted on this Mac; restore() brings it back",
+    missing: "this app's expert is not on this Mac",
+    pending: "this app's expert is still being installed; try again in a moment",
+  };
+  // What a page outside an app hears instead of the server's word for it
+  // ("app: expected the app's absolute folder", "X-Fused-Page must name..."):
+  // the route names the app from the page's own path, and this page has none.
+  const EXPERT_NO_APP = "This page is not part of an app, so it has no expert of its own.";
+
+  function ownedNoApp(e) {
+    if (!ownQuery("path")) return taskError(400, EXPERT_NO_APP);
+    if (e && e.status === 400 && /X-Fused-Page|expected the app's absolute folder/.test(String(e.message || ""))) {
+      return taskError(400, EXPERT_NO_APP);
+    }
+    return e;
+  }
+
+  function ownedFetch(method, url, body) {
+    if (!ownQuery("path")) return Promise.reject(ownedNoApp(null));
+    return taskFetch(method, url, body).catch((e) => {
+      throw ownedNoApp(e);
+    });
+  }
+
+  function ownedDeclaredInPage() {
+    try {
+      return Array.from(document.querySelectorAll('meta[name="fused-app-expert"]'))
+        .map((m) => String(m.getAttribute("content") || "").trim())
+        .filter((s, i, all) => s && all.indexOf(s) === i);
+    } catch (e) {
+      return [];
+    }
+  }
+
+  // The rows, or null while Experts is off (the route 404s then).
+  function ownedListing() {
+    return ownedFetch("GET", "/api/experts/owned").then(
+      (d) => (Array.isArray(d && d.experts) ? d.experts : []),
+      (e) => {
+        if (e && e.status === 404) return null;
+        throw e;
+      },
+    );
+  }
+
+  // While Experts is off the server answers nothing, so the rows are this
+  // page's own meta lines (only the app's entry page carries them).
+  function ownedRowsOrOff() {
+    return ownedListing().then((rows) =>
+      rows !== null ? rows : ownedDeclaredInPage().map((id) => ({ declared: id, state: "off", expert: null })),
+    );
+  }
+
+  // Every expert handle's watch() rides ONE entry in the shared poll
+  // (botsTurns' `_poll`, as a turn does, not a roster watcher: those fire only
+  // after /api/bots/roster answers, which it does not while Bots is off or on
+  // a Mac-less server, and experts run there). Each tick makes one
+  // /api/experts/owned read for every watcher on the page, then hands each
+  // its row. A subscription is its own object, so unsubscribing and
+  // subscribing the same fn again stays two separate things.
+  const ownedSubs = new Set();
+  const ownedPoll = {
+    _poll: function () {
+      // The tick's snapshot: a watcher added during the read waits for the next tick.
+      const subs = Array.from(ownedSubs);
+      if (!subs.length) return Promise.resolve();
+      return ownedRowsOrOff().then((rows) => {
+        for (const sub of subs) {
+          // Checked right before each call: an earlier callback may have unsubscribed this one.
+          if (!sub.on) continue;
+          const next = rows.find((r) => r && r.declared === sub.declared);
+          try {
+            sub.fn(expertHandle(next || { declared: sub.declared, state: "missing", expert: null }));
+          } catch (e) {
+            console.error("[fused.experts] a watch callback threw:", e);
+          }
+        }
+      });
+    },
+  };
+
+  // A handle on one owned expert. `row` is the server's {declared, state,
+  // expert, name, error...}: a ready one spreads its roster row (id, name,
+  // description, busy...) onto the handle, so it reads like a fused.bots row.
+  function expertHandle(row) {
+    const state = EXPERT_STATES[row && row.state] ? row.state : "missing";
+    const ready = state === "ready" && row.expert && row.expert.id;
+    // `name` for one not here yet is its packed file's, so a page can say which expert is coming.
+    const h = Object.assign({}, ready ? row.expert : { name: (row && row.name) || null }, {
+      declared: (row && row.declared) || null,
+      state: ready ? "ready" : state === "ready" ? "missing" : state,
+    });
+    // Why one is not here (a failed install), when the server knows.
+    const why = !ready && row && typeof row.error === "string" && row.error.trim() ? row.error.trim() : null;
+    if (why) h.error = why;
+    let last = null; // the turn this handle last started
+    h.send = function (text, opts) {
+      if (!ready) {
+        const said =
+          (h.state === "missing" && why) || EXPERT_NOT_READY[h.state] || "this app's expert is not ready";
+        const err = taskError(409, said);
+        err.reason = h.state;
+        return Promise.reject(err);
+      }
+      return botsSendTo(Object.assign({}, row.expert, { kind: "expert" }), text, opts).then((t) => {
+        last = t;
+        return t;
+      });
+    };
+    // fn(handle) on every shared poll (1.5 s): the expert's state as the
+    // server reads it now (pending -> ready after an install, busy, removed).
+    // Never called after the unsubscribe returns, even with a read in flight.
+    h.watch = function (fn) {
+      if (typeof fn !== "function") throw new Error("expert.watch needs a function");
+      const sub = { declared: h.declared, fn: fn, on: true };
+      ownedSubs.add(sub);
+      botsTurns.add(ownedPoll);
+      botsSchedule(0);
+      return () => {
+        if (!sub.on) return;
+        sub.on = false;
+        ownedSubs.delete(sub);
+        if (!ownedSubs.size) botsTurns.delete(ownedPoll);
+        botsSchedule(BOTS_POLL_MS);
+      };
+    };
+    // Stops the turn THIS handle started with send(), if it is still going.
+    // A fresh handle (from watch, restore, mine) has started none.
+    h.stop = function () {
+      return last && last.state !== "done" && last.state !== "failed" && last.state !== "cancelled"
+        ? last.stop()
+        : Promise.resolve(undefined);
+    };
+    // Brings back an expert the user deleted on this Mac (state "removed"),
+    // then installs it again from the app's packed file. Only ever this app's.
+    h.restore = function () {
+      if (!h.declared) return Promise.reject(taskError(400, "this app names no expert to restore"));
+      return ownedFetch("POST", "/api/experts/owned/restore", { expert: h.declared })
+        .then((d) => (d && Array.isArray(d.experts) ? d.experts : ownedRowsOrOff()))
+        .then((rows) => {
+          const next = rows.find((r) => r && r.declared === h.declared);
+          return expertHandle(next || { declared: h.declared, state: "missing", expert: null });
+        });
+    };
+    return h;
+  }
+
+  function expertsList() {
+    return Promise.resolve().then(ownedRowsOrOff).then((rows) => rows.map(expertHandle));
+  }
+
+  // No name: the first expert the app declares. A name: the declared expert
+  // with that name (case-insensitive): its own here, else its packed file's.
+  // While Experts is off the server says nothing: the first id this page's
+  // own meta lines declare stands as an "off" handle, null when they declare
+  // none, and a name is null (names are not known while off).
+  function expertsMine(name) {
+    const named = !(name === undefined || name === null || name === "");
+    return Promise.resolve()
+      .then(ownedListing)
+      .then((rows) => {
+        if (rows === null) {
+          const ids = ownedDeclaredInPage();
+          return !named && ids.length ? expertHandle({ declared: ids[0], state: "off", expert: null }) : null;
+        }
+        if (!named) return rows.length ? expertHandle(rows[0]) : null;
+        const want = String(name).trim().toLowerCase();
+        const nameOf = (r) => String((r.expert && r.expert.name) || r.name || "").toLowerCase();
+        const hit = rows.find((r) => r && nameOf(r) === want);
+        return hit ? expertHandle(hit) : null;
+      });
+  }
+
+  const experts = {
+    mine: expertsMine,
+    list: expertsList,
   };
 
   // ------------------------------------------------------------ fused.connect
@@ -8718,6 +8954,7 @@
     fileIndex,
     tasks,
     bots,
+    experts,
     connect,
     s3,
     workbench,

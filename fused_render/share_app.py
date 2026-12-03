@@ -411,6 +411,9 @@ def api_share_publish(
     try:
         name = os.path.basename(os.path.abspath(path))
         out_path = os.path.join(tmp_dir, appfile.default_file_name(path))
+        # The app's own experts are packed into the folder first, so the
+        # shared file carries them (experts/owned.py); the answer says which.
+        experts = appfile.pack_experts(path)
         try:
             manifest = appfile.export_app_file(path, out_path, preview_bytes=preview_bytes)
         except appfile.AppFileError as exc:
@@ -455,7 +458,7 @@ def api_share_publish(
             "updated_at": now,
         }
         put_record(aid, record)
-        return {"ok": True, "shared": with_expiry(record)}
+        return {"ok": True, "shared": with_expiry(record), "experts": experts}
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
         lock.release()
