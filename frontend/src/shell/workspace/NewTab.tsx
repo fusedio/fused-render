@@ -20,7 +20,7 @@
 //     first one pre-selected, Enter on one switches.
 //   - With the box empty, one column under it: the SECTIONS BY KIND, laid out
 //     as the sidebar lists a kind (owner, 2026-11-30) — Projects ("+ New
-//     app", the sidebar's composer in the window's modal), Canvases ("+ New canvas",
+//     app", the sidebar's composer in the window's modal), Canvases ("+ Canvas",
 //     the catalog), Favourites and Recent files, three rows each; "See more"
 //     under the first three lists the whole kind in place (newtab-lib).
 //     A click or Enter opens here; Shift (WS-5) opens a new tab; ↑↓
