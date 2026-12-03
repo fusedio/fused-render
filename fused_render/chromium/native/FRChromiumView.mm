@@ -1063,6 +1063,65 @@ class FRClient : public CefClient,
     bv.frame = self.bounds;
     bv.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
   }
+  [self stillChromiumLayers];
+}
+
+// ---- no implicit animation on Chromium's layers ----
+//
+// An Alloy browser in a plain NSView draws through its own compositor, whose
+// output Chromium hangs under the web view's layer as bare CALayers
+// (ui::DisplayCALayerTree: a flipped container that autoresizes with the view,
+// holding the CALayerHost of the GPU process's content). A bare layer has no
+// view as its delegate, so Core Animation gives every bounds/position change
+// its implicit 0.25 s animation: each resize step the container glided to the
+// new size instead of snapping, and the page visibly chased the window edge,
+// over- and undershooting through a drag and still settling after the mouse
+// stopped. (In Chrome the page draws into the window's views compositor
+// instead, so this tree never exists there.) Every such layer gets a no-op
+// action for the geometry keys, re-applied on each layout because Chromium
+// swaps the CALayerHost when its CAContext changes.
+
+static BOOL FREnvFlag(const char *name, BOOL fallback);
+
+static NSDictionary<NSString *, id<CAAction>> *FRNoGeometryActions(void) {
+  static NSDictionary *actions = @{
+    @"bounds" : [NSNull null],
+    @"position" : [NSNull null],
+    @"frame" : [NSNull null],
+    @"anchorPoint" : [NSNull null],
+    @"transform" : [NSNull null],
+    @"sublayerTransform" : [NSNull null],
+    @"contents" : [NSNull null],
+    @"contentsScale" : [NSNull null],
+    @"sublayers" : [NSNull null],
+    @"onOrderIn" : [NSNull null],
+    @"onOrderOut" : [NSNull null],
+  };
+  return actions;
+}
+
+static void FRStillLayers(CALayer *layer, int depth, BOOL log) {
+  for (CALayer *sub in layer.sublayers) {
+    BOOL viewBacked = [sub.delegate isKindOfClass:[NSView class]];
+    if (log) {
+      NSLog(@"FRChromiumView layer %*s%@ %@ delegate=%@ autoresize=0x%x actions=%@", depth * 2, "",
+            NSStringFromClass([sub class]), NSStringFromRect(NSRectFromCGRect(sub.frame)),
+            sub.delegate ? NSStringFromClass([(NSObject *)sub.delegate class]) : @"nil",
+            sub.autoresizingMask, sub.actions ? @"set" : @"default");
+    }
+    // A view's own layer already answers NSNull through its view.
+    if (!viewBacked && sub.actions != FRNoGeometryActions()) sub.actions = FRNoGeometryActions();
+    if (depth < 8) FRStillLayers(sub, depth + 1, log);
+  }
+}
+
+- (void)stillChromiumLayers {
+  static BOOL loggedTree = NO;
+  // Logged once, during the first drag: by then the tree holds the content.
+  BOOL log = !loggedTree && _browser && self.inLiveResize &&
+             FREnvFlag("FUSED_RENDER_CHROMIUM_RESIZE_LOG", NO);
+  if (log) loggedTree = YES;
+  FRStillLayers(self.layer, 0, log);
 }
 
 - (void)setFrameSize:(NSSize)newSize {
