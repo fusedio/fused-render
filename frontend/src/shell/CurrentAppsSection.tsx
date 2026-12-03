@@ -667,6 +667,14 @@ export default function CurrentAppsSection({ section = "projects" }: { section?:
   const refetch = useCallback(() => setRefreshEpoch((n) => n + 1), []);
   const onSeen = useCallback(
     (path: string) => {
+      // NOT IN A WORKSPACE HOST (owner, 2026-12-03): there the host stamps
+      // the open itself (WorkspaceHost → newtab-rows `stampDeskOpen`) when a
+      // tab opens on an app or canvas, and never on a switch — a second stamp
+      // here, or one on switching to an unread app's tab, would reorder the
+      // rail's Recent (sidebar-rail-lib `recentAt`). A host draws only the
+      // rail, so this section is not on screen there anyway; this is the
+      // guarantee, not the mechanism.
+      if (isWorkspaceHost()) return;
       setClearedHere((s) => new Set(s).add(path));
       openCurrentApp(path).then(
         async (r) => {

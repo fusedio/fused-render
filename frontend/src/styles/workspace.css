@@ -189,8 +189,9 @@
 }
 
 /* THE + MENU (NewTabMenu, WS-44): the app's own menu surface
-   (.context-menu) on the shadcn menu's keyboard and submenus — four kinds,
-   each a row with its list behind it. */
+   (.context-menu) on the shadcn menu's keyboard and submenus — Search, the
+   "+" rows, then four kinds, each a row with its list behind it, the list
+   headed by its search field (.ws-newmenu-search, below). */
 .ws-newmenu {
   min-width: 200px;
   padding: 5px;
@@ -211,9 +212,7 @@
      it used to go the moment the pointer left its row, up to 160 ms before
      the next list came, and that gap was the blink;
    - the moment another list is up, or the whole menu goes, the one left is
-     gone (`.is-replaced`, NewTabMenu `subClass`): never two at once;
-   - a flyout of a list (Settings' Help) has no neighbour to hand over to:
-     it never lingers (`.no-linger`) and goes with its parent. */
+     gone (`.is-replaced`, NewTabMenu `subClass`): never two at once. */
 .ws-newmenu.ws-newmenu-sub {
   min-width: 260px;
   max-width: 380px;
@@ -225,8 +224,7 @@
   animation: ws-newmenu-linger 180ms linear both !important;
   pointer-events: none;
 }
-.ws-newmenu.ws-newmenu-sub.is-replaced,
-.ws-newmenu.ws-newmenu-sub.no-linger[data-closed] {
+.ws-newmenu.ws-newmenu-sub.is-replaced {
   animation: none !important;
   visibility: hidden;
 }
@@ -237,11 +235,6 @@
   to {
     opacity: 1;
   }
-}
-/* The Settings list is names only: no place pills to make room for. */
-.ws-newmenu.ws-newmenu-sub.ws-newmenu-settings,
-.ws-newmenu.ws-newmenu-settings .ws-newmenu-sub {
-  min-width: 200px;
 }
 /* A NARROW WINDOW: at 380px the list fitted on neither side of the menu and
    dropped under it, over the kinds it was opened from. Narrower, it stands
@@ -297,7 +290,8 @@
   color: var(--fg-muted);
   white-space: nowrap;
 }
-/* A kind's "+" row reads as quietly as the page's (.ws-newtab-add). */
+/* A "+" row (New app, Canvas) reads as quietly as the page's
+   (.ws-newtab-add). */
 .ws-newmenu .ws-newmenu-add {
   color: var(--fg-muted);
 }
@@ -311,6 +305,74 @@
   height: 1px;
   margin: 4px 6px;
   background: var(--border);
+}
+/* A KIND'S LIST AND ITS SEARCH FIELD (NewTabMenu `KindMenu`; owner,
+   2026-12-03): the field heads the list and STAYS while the rows under it
+   scroll — the popup is a column that does not scroll itself, the rows'
+   box (.ws-newmenu-list) does. The field reads as a row of the menu, its
+   glyph in the icon column, no box of its own; the field is the menu item
+   (an <input>), so the item's look (wash, padding) is taken off it. */
+.ws-newmenu.ws-newmenu-sub.ws-newmenu-searchable {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.ws-newmenu .ws-newmenu-search {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+  padding: 0 10px;
+  color: var(--fg-muted);
+}
+.ws-newmenu .ws-newmenu-search:focus-within {
+  color: var(--fg);
+}
+.ws-newmenu .ws-newmenu-search svg {
+  color: inherit;
+}
+.ws-newmenu .ws-newmenu-field,
+.ws-newmenu .ws-newmenu-field:focus,
+.ws-newmenu .ws-newmenu-field[data-highlighted] {
+  flex: 1 1 auto;
+  width: 0;
+  min-width: 0;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  color: var(--fg);
+  cursor: text;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.ws-newmenu .ws-newmenu-field::placeholder {
+  color: var(--fg-muted);
+  opacity: 1;
+}
+.ws-newmenu.ws-newmenu-searchable > .ws-newmenu-sep {
+  flex: 0 0 auto;
+}
+.ws-newmenu .ws-newmenu-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.ws-newmenu .ws-newmenu-empty {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 4px 10px;
+  font-size: 13px;
+  color: var(--fg-muted);
 }
 
 /* Beside an arrow the strip needs no gutter of its own on that side. */

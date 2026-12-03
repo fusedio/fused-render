@@ -57,6 +57,12 @@ export interface CurrentApp {
    *  Optional: only the new tab's page reads it (its lists are recents; the
    *  sidebar keeps the server's order). */
   at?: number | null;
+  /** The row's last OPEN alone (`opened_at`, current_apps `mark_opened`; 0 or
+   *  null for never) and when it was added — the tabs-mode rail's Recent
+   *  orders on these two and never on task activity (sidebar-rail-lib
+   *  `recentAt`). Optional for the same reason as `at`. */
+  openedAt?: number | null;
+  addedAt?: number | null;
 }
 
 /** Is `project` this app's folder or somewhere inside it — the scope test the
@@ -120,6 +126,8 @@ export function currentApps(
     unread: Boolean(e.unread) && !clearedHere.has(e.path),
     iconUrl: e.icon ? iconUrlFor(e.icon, e.icon_mtime) : null,
     at: lastUsed(e),
+    openedAt: e.opened_at ?? null,
+    addedAt: e.added_at ?? null,
   }));
 }
 

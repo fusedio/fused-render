@@ -162,10 +162,17 @@ describe("Bots are hidden where the server runs none (Windows)", () => {
     expect(botsAvailable(null)).toBe(true);
   });
 
-  it("the sidebar drops the poll there, and has no Bots row or rail item (the Claude rail carries the door)", () => {
+  it("the sidebar drops the poll there, and has no Bots row (the Claude rail carries the door) — its one Bots icon is the tabs-mode rail's, behind the + menu's gate", () => {
     expect(SIDEBAR).toContain("useBotsPulse(botsAvailable(config))");
     expect(SIDEBAR).not.toContain('id="bots-link"');
-    expect(SIDEBAR).not.toContain('key: "bots"');
+    // ONE `key: "bots"`, in the workspace host's rail (owner, 2026-12-03),
+    // gated as the + menu's Bots page row is (NewTabMenu `botsOn || expertsOn`).
+    expect(SIDEBAR.split('key: "bots"').length).toBe(2);
+    expect(SIDEBAR).toContain("...(botsOffered || expertsOn");
+    expect(SIDEBAR).toContain("const botsOffered = useBotsAvailable(true);");
+    expect(SIDEBAR).toContain("const expertsOn = useExpertsEnabled();");
+    // …and that list is the host's alone: outside one the rail is today's.
+    expect(SIDEBAR).toContain("const railItems: SidebarRailItem[] = workspace\n    ? tabsRail(");
   });
 
   it("the route redirects Home and the page never mounts — once Experts are KNOWN off", () => {
