@@ -11793,6 +11793,10 @@ and `retry_post` (whether a proxied POST to it is safely re-runnable).
   (D500), rather than blocking a POST for the minutes a venv build can take;
   start/restart then begin that build (`installing`/`install` in the response)
   and a watcher respawns the daemon on the venv once it exists (D1482);
+  a `main =` worker on that fallback never runs a call: the proxy answers
+  `/api/run`'s `needs_install` envelope until the venv is installed, then
+  moves the worker onto it before forwarding, and `fused.daemon.run()`
+  installs and retries exactly as `runPython` does (D1574);
   `POST /stop`
   kills the running daemon, also without touching autostart — if it's on,
   the startup hook (or a later `start`/`restart`) brings it back; if it's
