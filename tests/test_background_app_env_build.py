@@ -570,6 +570,8 @@ def test_a_fresh_main_app_waits_for_its_venv_instead_of_failing_on_the_fallback(
         assert install.json()["project"] == str(folder) == env.starts[-1]
 
         engine_host._terminate(engine_host.current(eid))
+        env.installed = True
+        assert call().json()["error"]["type"] == "EnvNotInstalled"
         env.finish(f'#!/bin/sh\nPYTHONPATH="{site}" exec "{sys.executable}" "$@"\n')
         second = call().json()
         assert (second["ok"], second.get("result")) == (True, "from-venv"), second
