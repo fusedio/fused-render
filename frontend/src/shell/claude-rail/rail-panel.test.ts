@@ -8,6 +8,7 @@ const panel = (over: Partial<RailPanel> = {}): RailPanel => ({
   openChat: () => true,
   openMode: () => {},
   openHome: () => {},
+  hide: () => {},
   ...over,
 });
 
@@ -72,13 +73,13 @@ describe("drawsTasksDoor — no Tasks door beside a workspace's panel at all (ow
   });
 });
 
-describe("drawsShowPanel — the show-panel button stands in the Tasks door's seat while the panel is closed", () => {
+describe("drawsShowPanel — the panel button stands in the Tasks door's seat, a toggle that never leaves it", () => {
   test("a page's rail has none: no panel to show", () => {
     expect(drawsShowPanel(undefined)).toBe(false);
   });
-  test("beside the closed panel it stands; beside the open one the panel's own Hide is the toggle", () => {
+  test("beside the panel it stands, closed AND open (owner, 2026-12-03: \"it shouldn't go away\")", () => {
     expect(drawsShowPanel(panel({ open: false }))).toBe(true);
-    expect(drawsShowPanel(panel())).toBe(false);
+    expect(drawsShowPanel(panel())).toBe(true);
   });
 });
 

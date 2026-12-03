@@ -13820,9 +13820,10 @@ nothing here exists and nothing changes.
   hover cards — a list ring, the mode doors and the + say their
   title only (the ring its title row); a click drives the panel. The panel
   only opens Claude's chats (and a mode): in a host the rail has no Tasks
-  door in either state (D1575; the Tasks page is the left rail's) — while
-  the panel is closed a "Show the panel" button sits in its seat and opens
-  the panel on the active tab's Claude home — and no Bots door in either state (WS-50), and a count item's press shows its card (WS-27).
+  door in either state (D1575; the Tasks page is the left rail's) — a panel
+  button keeps its seat in both states, a toggle (D1576): closed it reads
+  "Show the panel" and opens the panel on the active tab's Claude home, open
+  it reads "Hide the panel" and hides it — and no Bots door in either state (WS-50), and a count item's press shows its card (WS-27).
   The panel opening closes a hover's preview or a click preview; a PINNED
   window A card is never unpinned or hidden by the panel — it stays standing,
   pinned, while the panel opens and closes (stored pins come back on load

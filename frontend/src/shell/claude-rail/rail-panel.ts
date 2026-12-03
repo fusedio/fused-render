@@ -53,8 +53,12 @@ export interface RailPanel {
    *  to open there (the rail then does what it always did). */
   openChat(t: TaskPulseTask, row: Task | null): boolean;
   openMode(mode: string): void;
-  /** The +, and the show-panel button: the active tab's Claude home. */
+  /** The +, and the panel button while the panel is closed: the active
+   *  tab's Claude home. */
   openHome(): void;
+  /** The panel button while the panel is open: hide it (the panel's own
+   *  "Hide the panel"). */
+  hide(): void;
 }
 
 /** Does the panel show this task's chat? */
@@ -89,11 +93,12 @@ export function drawsTasksDoor(panel: RailPanel | undefined): boolean {
   return !panel;
 }
 
-/** IS THE SHOW-PANEL BUTTON DRAWN? Only beside a workspace's CLOSED panel:
- *  open, the panel's own "Hide the panel" is the toggle's other half; on a
- *  page there is no panel to show. */
+/** IS THE PANEL BUTTON DRAWN? Beside a workspace's panel ALWAYS, open or
+ *  closed: it is a TOGGLE that never leaves its seat (owner, 2026-12-03:
+ *  "sidebar icon should be a toggle, it shouldn't go away") — closed it shows
+ *  the panel, open it hides it. On a page there is no panel to show. */
 export function drawsShowPanel(panel: RailPanel | undefined): boolean {
-  return !!panel && !panel.open;
+  return !!panel;
 }
 
 /** IS THE BOTS DOOR DRAWN? On a page, wherever the app offers Bots (the

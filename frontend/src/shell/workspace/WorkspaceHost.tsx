@@ -2150,6 +2150,7 @@ export default function WorkspaceHost({
       if (m) void now.current.openRightView({ kind: "mode", mode, file: m.path, ...(m.rev ? { rev: m.rev } : {}) });
     },
     openHome: () => openHomeRef.current(),
+    hide: () => void now.current.openRightView(null),
   }).current;
 
   // THE PANEL'S STATE PICKS THE RAIL'S MODE (WS-41): open, the rail drives
@@ -2178,6 +2179,7 @@ export default function WorkspaceHost({
       openChat: doors.openChat,
       openMode: doors.openMode,
       openHome: doors.openHome,
+      hide: doors.hide,
     }),
     [panelOpen, showsJson, doors],
   );

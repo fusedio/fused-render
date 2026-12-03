@@ -314,10 +314,10 @@ describe("GlobalSidebar wires the tabs-mode rail in a workspace host only", () =
   });
 
   test("in a host the sidebar never stamps an open: the host does, once per tab open, never on a switch", () => {
-    // A Recent click is a plain navigation (a click on an open tab's app is a switch).
+    // A Recent click asks the host for a tab (a click on an open tab's app is a switch).
     const code = TABS.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
     expect(code).not.toMatch(/openCurrentApp|stampDeskOpen|stampOpen\(/);
-    expect(TABS).toContain("onClick: () => void navigateUrl(href),");
+    expect(TABS).not.toContain("onClick: () => void navigateUrl(href),");
     // The expanded section's open stamp (its click and its active-unread
     // effect both go through `onSeen`) is a no-op in a host; outside one it
     // stamps as ever.
@@ -332,7 +332,11 @@ describe("GlobalSidebar wires the tabs-mode rail in a workspace host only", () =
     for (const href of ['"/tasks"', '"/bots"', "AI_MODELS_HOME", "marketplaceHref"]) {
       expect(TABS).toContain(`onClick: pageTab(${href}),`);
     }
-    expect(TABS.split("onClick: pageTab(").length).toBe(5);
+    // …and every Recent icon and favourite too (owner, 2026-12-03: "from
+    // left sidebar don't replace the tab, always a new tab from recents").
+    expect(TABS).toContain("onClick: pageTab(href),");
+    expect(TABS).toContain("pageTab(b.url)();");
+    expect(TABS).not.toContain("void navigateUrl(b.url);");
   });
 
   test('"Project" appears nowhere on the tabs-mode rail', () => {
