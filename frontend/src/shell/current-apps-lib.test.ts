@@ -263,6 +263,16 @@ describe("the desk memo (first paint after a reload)", () => {
     expect(back[0].icon).toBeUndefined();
     expect(back[1].icon).toBe("\ud83d\ude00.png");
     for (const e of back) expect(() => encodeURIComponent(e.path + (e.icon ?? ""))).not.toThrow();
+    // …and through the road the first render takes (CodeRabbit, #2650): the
+    // restored rows become the sidebar's rows — icon addresses built — with
+    // nothing thrown, and the row that lost its icon has none to draw.
+    let rows: ReturnType<typeof currentApps> = [];
+    expect(() => {
+      rows = currentApps(back, []);
+    }).not.toThrow();
+    expect(rows.map((r) => r.path)).toEqual([A, B]);
+    expect(rows[0].iconUrl ?? null).toBeNull();
+    expect(typeof rows[1].iconUrl).toBe("string");
   });
 
   it("is bounded", () => {
