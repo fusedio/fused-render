@@ -4013,17 +4013,26 @@
     // after the idle reaper retires it) lives entirely in _daemonProxyPost
     // now — run() adds nothing on top of it besides its own protocol check
     // and the envelope unwrap `call()` deliberately leaves raw.
-    const ready = _daemonEngineId !== null ? Promise.resolve() : daemonStatus();
-    return ready.then(() => {
-      if (_daemonProtocol === "daemon") {
-        return Promise.reject(
-          _daemonWrongProtocolError("run", "daemon", "call", "path, body")
-        );
-      }
-      return _daemonProxyPost("/call", params || {});
-    }).then((data) => {
+    const post = () => {
+      const ready = _daemonEngineId !== null ? Promise.resolve() : daemonStatus();
+      return ready.then(() => {
+        if (_daemonProtocol === "daemon") {
+          return Promise.reject(
+            _daemonWrongProtocolError("run", "daemon", "call", "path, body")
+          );
+        }
+        return _daemonProxyPost("/call", params || {});
+      });
+    };
+    const installed = new Set();
+    const handle = (data) => {
       if (data && data.stdout) console.log("[python]", data.stdout);
       if (data && data.resolved_py) watchPath(data.resolved_py);
+      const need = data && data.needs_install;
+      if (shouldInstall(need, installed)) {
+        installed.add(need.key);
+        return installEnv(need, need.py, ownQuery("path")).then(post).then(handle);
+      }
       if (!data.ok) {
         const err = new Error(data.error && data.error.message);
         err.type = data.error && data.error.type;
@@ -4035,7 +4044,8 @@
         throw err;
       }
       return data.result;
-    });
+    };
+    return post().then(handle);
   }
 
   const daemon = {

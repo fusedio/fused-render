@@ -545,7 +545,8 @@ def _move_onto_venv(folder: str, start_if_stopped: bool,
         if child.python == sys.executable:
             logger.info("background app %s: environment built, respawning on it",
                         folder)
-            engine_host.restart(engine_id, version=version, python=venv_python)
+            engine_host.restart(engine_id, failed=child, version=version,
+                                python=venv_python)
             if _quitting(shutdown_event):
                 engine_host.stop(engine_id)
         return
@@ -560,6 +561,18 @@ def _move_onto_venv(folder: str, start_if_stopped: bool,
             retry_post=manifest.retry_post)
         if _quitting(shutdown_event):
             engine_host.stop(engine_id)
+
+
+def hold_for_env(child) -> dict | None:
+    from fused_render import envinstall
+    from fused_render.engine import _needs_install_dict
+
+    if interpreter_for(child.folder) == sys.executable:
+        return None
+    if envinstall.is_installed(child.folder):
+        _move_onto_venv(child.folder, start_if_stopped=False)
+        return None
+    return _needs_install_dict(child.folder, abs_path=child.module)
 
 
 def resurrect_autostart(shutdown_event=None) -> None:

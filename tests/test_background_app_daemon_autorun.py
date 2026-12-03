@@ -43,7 +43,8 @@ def _guard_source():
         source = f.read()
     flags = _slice(source, _FLAG_START, _FLAG_END)
     daemon = _slice(source, _DAEMON_START, _DAEMON_END)
-    return flags + "\n" + daemon
+    should_install = _slice(source, "  function shouldInstall(", "\n  }\n")
+    return flags + "\n" + should_install + "\n" + daemon
 
 
 def _run(method, args_js, responses):
@@ -69,6 +70,8 @@ def _run(method, args_js, responses):
         catch (e) {{ return null; }}
       }}
       function callHeaders(extra) {{ return Object.assign({{}}, extra || {{}}); }}
+      const installs = [];
+      function installEnv(need, py, own) {{ installs.push([need.key, py, own]); return Promise.resolve(); }}
       const routes = new Map([{routes_js}]);
       let calls = [];
       globalThis.fetch = (url, opts) => {{
@@ -80,14 +83,14 @@ def _run(method, args_js, responses):
         if (!match) return Promise.reject(new Error("no route for " + url));
         return Promise.resolve({{
           ok: match.ok,
-          json: () => Promise.resolve(match.json),
+          json: () => Promise.resolve(Array.isArray(match.json) ? match.json.shift() : match.json),
         }});
       }};
     """
     call = f"""
       fused_daemon_{method}({args_js}).then(
-        (value) => console.log(JSON.stringify({{ok: true, value, calls}})),
-        (err) => console.log(JSON.stringify({{ok: false, message: err.message, calls}})),
+        (value) => console.log(JSON.stringify({{ok: true, value, calls, installs}})),
+        (err) => console.log(JSON.stringify({{ok: false, message: err.message, type: err.type, calls, installs}})),
       );
     """
     alias = f"const fused_daemon_{method} = daemon{'.' + method};"
@@ -292,3 +295,16 @@ def test_start_then_wrong_method_is_caught_from_starts_own_protocol():
     assert not any("/api/apps/background/status" in u for u in result["calls"])
     # Refused before ever touching the proxy path.
     assert not any("/api/engines/" in u for u in result["calls"])
+
+
+def test_run_installs_what_the_call_needs_then_runs_it_and_never_loops():
+    need = {"ok": False, "needs_install": {"key": "k", "py": "/apps/x/reader.py"},
+            "error": {"type": "EnvNotInstalled", "message": "not installed yet"}}
+    status = {"ok": True, "json": {"engine_id": "e1", "running": True}}
+    done = _run("run", "{}", {"/api/apps/background/status": status,
+                              "/api/engines/e1/proxy/call": {"ok": True, "json": [need, {"ok": True, "result": 3}]}})
+    looped = _run("run", "{}", {"/api/apps/background/status": status,
+                                "/api/engines/e1/proxy/call": {"ok": True, "json": [need, need]}})
+    assert (done["ok"], done["value"]) == (True, 3)
+    assert (looped["ok"], looped["type"]) == (False, "EnvNotInstalled")
+    assert done["installs"] == looped["installs"] == [["k", "/apps/x/reader.py", "/apps/x/index.html"]]

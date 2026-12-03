@@ -12,8 +12,10 @@ X-Fused guard because they reach the child's executing side; proxied GETs are
 read-only and same-origin like every other read. Nothing here is template-aware:
 the engine_id and the proxied paths are opaque.
 """
+import asyncio
 import contextlib
 import json
+import sys
 
 from fastapi import APIRouter, Body, Header, Request
 from fastapi.responses import Response
@@ -156,6 +158,17 @@ async def api_engine_proxy(engine_id: str, path: str, request: Request,
             from fastapi.responses import JSONResponse
 
             return JSONResponse(blocked, status_code=423)
+    if (request.method == "POST" and child is not None and child.module
+            and child.folder and child.python == sys.executable):
+        from fused_render import background_apps
+
+        try:
+            held = await asyncio.to_thread(background_apps.hold_for_env, child)
+        except (engine_host.EngineError, OSError) as e:
+            return _error(str(e), status=502)
+        if held is not None:
+            return held
+        child = engine_host.current(engine_id)
     at_most_once = (request.method == "POST"
                     and child is not None and not child.retry_post)
     # A child with a bounded lifetime (idle_timeout_s > 0, e.g. a `main =`
