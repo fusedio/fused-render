@@ -383,7 +383,8 @@ def claude_cli(*args: str, timeout: int = 25) -> dict:
     if binary is None:
         return {"ok": False, "stdout": "",
                 "stderr": "claude CLI not found (looked on PATH and in "
-                          f"{', '.join(_CLAUDE_BIN_DIRS)})"}
+                          f"{', '.join(_CLAUDE_BIN_DIRS)})",
+                "fix": "agent-install:claude"}
     # Pass the augmented PATH through so the resolved `claude` can find its own node.
     env = {**os.environ, "PATH": path_env}
     try:
@@ -396,9 +397,17 @@ def claude_cli(*args: str, timeout: int = 25) -> dict:
             "stderr": res.stderr.strip(),
         }
     except FileNotFoundError:
-        return {"ok": False, "stdout": "", "stderr": "claude CLI not found on PATH"}
+        return {"ok": False, "stdout": "", "stderr": "claude CLI not found on PATH",
+                "fix": "agent-install:claude"}
     except subprocess.TimeoutExpired:
         return {"ok": False, "stdout": "", "stderr": f"claude {args[0]} timed out"}
+
+
+def fix_of(res: dict) -> dict:
+    """`{"fix": ...}` off a `claude_cli` result (the CLI not found names
+    `agent-install:claude`, fixes.py), for a route's error payload. Else {}."""
+    fix = res.get("fix") if isinstance(res, dict) else None
+    return {"fix": fix} if isinstance(fix, str) and fix else {}
 
 
 def claude_cli_detached(*args: str) -> dict:
@@ -411,7 +420,8 @@ def claude_cli_detached(*args: str) -> dict:
     binary = _resolve_claude(path_env)
     if binary is None:
         return {"ok": False, "error": "claude CLI not found (looked on PATH and in "
-                                      f"{', '.join(_CLAUDE_BIN_DIRS)})"}
+                                      f"{', '.join(_CLAUDE_BIN_DIRS)})",
+                "fix": "agent-install:claude"}
     env = {**os.environ, "PATH": path_env}
     subprocess.Popen(
         [binary, *args],

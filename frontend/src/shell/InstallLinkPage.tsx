@@ -30,6 +30,8 @@
 // nothing: the page hands over at once to the app's own Marketplace page,
 // `/marketplace/app/<slug>?via=link`, which installs the reviewed release
 // (and renders bare while the store is off).
+import { FixButton } from "@platform/ui/FixButton";
+import { fixOf } from "@platform/lib/fixes";
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Download, GitBranch, Link2 } from "lucide-react";
 
@@ -59,7 +61,7 @@ type Phase =
   | { state: "idle"; error: string }
   | { state: "running" }
   | { state: "opening"; file: string }
-  | { state: "failed"; error: string };
+  | { state: "failed"; error: string; fix?: string | null };
 
 /** The source the URL names, or the malformed-link error to show. */
 function readSource(search: string): { source: Source | null; error: string | null } {
@@ -178,7 +180,9 @@ function FetchLinkPage() {
         location.replace(embedUrlForFsPath(r.file));
       } catch (e) {
         if (!alive.current) return;
-        setPhase({ state: "failed", error: (e as Error).message || "download failed" });
+        // `fix` (platform/lib/fixes): the clone's cause when the server knows
+        // it — no real git, a private repo with gh signed out.
+        setPhase({ state: "failed", error: (e as Error).message || "download failed", fix: fixOf(e) });
       }
     })();
     // `attempt` is the Retry button; `source` is fixed for the page's life.
@@ -238,6 +242,7 @@ function FetchLinkPage() {
               {clock(seconds)}
             </span>
           )}
+          {phase.state === "failed" && <FixButton fix={phase.fix} size="sm" variant="default" />}
           {phase.state === "failed" && (
             <button type="button" className="install-link-btn primary" onClick={() => setAttempt((n) => n + 1)}>
               Try again

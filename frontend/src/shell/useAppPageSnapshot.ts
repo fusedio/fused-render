@@ -29,6 +29,7 @@
 // honest third state a caller can refuse to render against, the same
 // distinction Preview.tsx's own `snapshotPending`/`srcFor` already draw for
 // the explorer (`if (snapshotPending) return null`).
+import { fixOf } from "@platform/lib/fixes";
 import { useEffect, useState } from "react";
 import { getGitSnapshot } from "@platform/lib/api";
 import { replaceSearch } from "@platform/lib/router";
@@ -71,6 +72,10 @@ export interface AppPageSnapshotState {
    *  sha must not leave a stale error from a DIFFERENT sha's failure
    *  standing). */
   error: boolean;
+  /** The fix the failure named (platform/lib/fixes) — `git` when there is
+   *  no real git to read the commit with — or null. Meaningful only while
+   *  `error`. */
+  errorFix?: string | null;
   /** Ask the hook to re-attempt resolving the URL's current `sha`. A no-op
    *  while `sha` is null (nothing to retry). This is the user's actual
    *  escape from `error` besides picking a different commit in the version
@@ -91,6 +96,7 @@ export function useAppPageSnapshot(
   const [resolvedSnapshot, setResolvedSnapshot] =
     useState<ResolvedSnapshot | null>(null);
   const [error, setError] = useState(false);
+  const [errorFix, setErrorFix] = useState<string | null>(null);
   // Bumped by `retry()` — the effect's own extra re-run signal for "try the
   // SAME sha again", since neither `dir` nor `urlVersion` changes just
   // because a fetch failed transiently.
@@ -181,6 +187,7 @@ export function useAppPageSnapshot(
           // rewrite reads against) — it is a caller's cue to swap the
           // skeleton for an error + retry affordance instead.
           setError(true);
+          setErrorFix(fixOf(err));
           return;
         }
         // The URL write runs BEFORE the state write, deliberately: `sha`
@@ -222,6 +229,9 @@ export function useAppPageSnapshot(
     snap: resolved,
     pending: sha !== null && resolved === null,
     error,
+    // Only present while it means something, so the hook's settled shape
+    // is unchanged for every caller that never sees a fixable failure.
+    ...(error && errorFix ? { errorFix } : {}),
     retry: () => {
       if (sha) setRetryToken((t) => t + 1);
     },

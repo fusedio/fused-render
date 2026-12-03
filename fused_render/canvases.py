@@ -178,6 +178,7 @@ from fastapi import (
 from fastapi.responses import JSONResponse, Response
 
 from fused_render import _canvas_saved, canvas_marker, canvas_snapshot, canvas_sync_state
+from fused_render import fixes as _fixes
 from fused_render._platform import is_within
 from fused_render.fusedcli import (
     CUSTOM_WORKBENCH_ENV,
@@ -985,6 +986,13 @@ def _require_fused(x_fused: str | None) -> JSONResponse | None:
 
 def _error(message: str, status: int = 400) -> JSONResponse:
     return JSONResponse({"error": message}, status_code=status)
+
+
+def _signed_out(message: str = "not signed in to Fused — sign in first") -> JSONResponse:
+    """The 409 for "no `fused login` for this env". Carries `fix` (fixes.py)
+    because the cause is known HERE, so the Canvases page's error banners draw
+    a "Sign in to Fused" button instead of guessing from the words."""
+    return JSONResponse({"error": message, "fix": _fixes.FUSED_LOGIN}, status_code=409)
 
 
 def _busy(message: str) -> JSONResponse:
@@ -1796,7 +1804,7 @@ def api_canvases_whoami(env: str = "", x_fused: str | None = Header(default=None
     # which opens a tab nobody asked for and holds localhost:3000 for 30 s —
     # the port the Sign in button then finds taken (loopback_port.py).
     if not _logged_in(env):
-        return _error("not signed in to Fused — sign in first", 409)
+        return _signed_out()
     result = _whoami_result(env)
     if result[0] == "err":
         return _error(result[1], result[2])
@@ -2075,6 +2083,10 @@ def api_canvases_token(env: str = "", x_fused: str | None = Header(default=None)
         return bad
     token, problem, status = access_token(env)
     if token is None:
+        # 409 is access_token's one "not signed in" answer (every other
+        # failure is a 502), so it is the one that names the sign-in fix.
+        if status == 409:
+            return _signed_out(problem or "not signed in to Fused")
         return _error(problem or "could not read the fused access token", status)
     return {"access_token": token}
 
@@ -2949,7 +2961,7 @@ def api_canvases_list(
     if bad is not None:
         return bad
     if not _logged_in(env):
-        return _error("not signed in to Fused — sign in first", 409)
+        return _signed_out()
     canvases, err, stale = _list_entries(env, allow_stale=not fresh)
     if err is not None:
         return err
@@ -3010,7 +3022,7 @@ def api_canvases_previews(
     if bad is not None:
         return bad
     if not _logged_in(env):
-        return _error("not signed in to Fused — sign in first", 409)
+        return _signed_out()
     ids = body.get("ids")
     if not isinstance(ids, list):
         return _error("'ids' must be a list of collection ids")
@@ -3128,7 +3140,7 @@ def api_canvases_favourites(env: str = "", x_fused: str | None = Header(default=
     if bad is not None:
         return bad
     if not _logged_in(env):
-        return _error("not signed in to Fused — sign in first", 409)
+        return _signed_out()
     data, err = _run_favourites_shim(env, {"op": "get"})
     if err is not None:
         return err
@@ -3146,7 +3158,7 @@ def api_canvases_favourite(body: dict = Body(...), x_fused: str | None = Header(
     if bad is not None:
         return bad
     if not _logged_in(env):
-        return _error("not signed in to Fused — sign in first", 409)
+        return _signed_out()
     cid = body.get("id")
     if not isinstance(cid, str) or not _COLLECTION_ID_RE.fullmatch(cid):
         return _error("'id' must be a collection id")
@@ -3171,7 +3183,7 @@ def api_canvases_create(body: dict = Body(...), x_fused: str | None = Header(def
     if bad is not None:
         return bad
     if not _logged_in(env):
-        return _error("not signed in to Fused — sign in first", 409)
+        return _signed_out()
     proc, err = _run_cli(["workbench", "canvas", "create", name], LIST_TIMEOUT, env)
     if err is not None:
         return err
@@ -3441,7 +3453,7 @@ def api_canvases_clone(body: dict = Body(...), x_fused: str | None = Header(defa
     if bad is not None:
         return bad
     if not _logged_in(env):
-        return _error("not signed in to Fused — sign in first", 409)
+        return _signed_out()
     # Fetch/refresh the `workbench` skills, whose names the CLAUDE.md seeded
     # below uses (`workbench:canvas-toml` and friends), and publish the root for
     # the session in the right pane. A canvases path is the right moment for it:
@@ -8453,7 +8465,7 @@ def api_canvases_delete(body: dict = Body(...), x_fused: str | None = Header(def
     if bad is not None:
         return bad
     if not _logged_in(env):
-        return _error("not signed in to Fused — sign in first", 409)
+        return _signed_out()
     # No mirror run of ours writes `user/<name>` back between the server
     # delete and the folder's removal (canvas_mirror.hold).
     from fused_render import canvas_mirror
@@ -8495,7 +8507,9 @@ def _delete_held(env: str, name: str):
         return JSONResponse(
             {"error": f"canvas {_sync_key(env, name)!r} is synced by another fused-render "
                       f"(pid {owner['pid']}, port {owner['port']}); delete it from there",
-             "code": "owned", "owner": owner}, status_code=409)
+             "code": "owned", "owner": owner,
+             # The canvas page takes sync over (or quits the other instance).
+             "fix": f"canvas-owned:{env}/{name}"}, status_code=409)
     lock_since = (canvas_sync_state.read_lock(lock_path) or {}).get("since")
     key = (env, name)
     with _SYNC_LOCK:
@@ -8627,7 +8641,7 @@ def api_canvases_rename(body: dict = Body(...), x_fused: str | None = Header(def
     if new == name:
         return {"ok": True, "env": env, "name": name, "old_name": name}
     if not _logged_in(env):
-        return _error("not signed in to Fused — sign in first", 409)
+        return _signed_out()
     # The server rename and the folder move run with this process's mirror
     # run stopped: one in flight would see the canvas under its new name and
     # write `user/<new>` between the two (canvas_mirror.hold).
@@ -8712,7 +8726,9 @@ def _rename_held(env: str, name: str, new: str):
         return JSONResponse(
             {"error": f"canvas {_sync_key(env, name)!r} is synced by another fused-render "
                       f"(pid {owner['pid']}, port {owner['port']}); rename it from there",
-             "code": "owned", "owner": owner}, status_code=409)
+             "code": "owned", "owner": owner,
+             # The canvas page takes sync over (or quits the other instance).
+             "fix": f"canvas-owned:{env}/{name}"}, status_code=409)
     lock_since = (canvas_sync_state.read_lock(lock_path) or {}).get("since")
     # The NEW name's writer lock too, for the same span: the folder move makes
     # `canvas.toml` visible under the new path before the merge base,
@@ -9886,7 +9902,8 @@ def api_canvases_sync_push(body: dict = Body(...), x_fused: str | None = Header(
             return JSONResponse(
                 {"error": f"canvas {_sync_key(env, name)!r} is synced by another fused-render "
                           f"(pid {owner['pid']}, port {owner['port']})",
-                 "code": "owned", "owner": owner}, status_code=409)
+                 "code": "owned", "owner": owner,
+                 "fix": f"canvas-owned:{env}/{name}"}, status_code=409)
         return JSONResponse(
             {"error": f"canvas {_sync_key(env, name)!r} is not being synced (no watcher is running)",
              "code": "no_watcher"}, status_code=409)
@@ -10117,7 +10134,10 @@ def api_canvases_fix(body: dict = Body(...), x_fused: str | None = Header(defaul
             # a 400 the page can act on — not a "failed to start" 500.
             return JSONResponse(res, status_code=400)
         if res.get("error") or not res.get("run_id"):
-            return _error(str(res.get("error") or "failed to start Claude session"), 500)
+            body = {"error": str(res.get("error") or "failed to start Claude session")}
+            if res.get("fix"):
+                body["fix"] = res["fix"]
+            return JSONResponse(body, status_code=500)
         run_id = str(res["run_id"])
         manager.active_fix_run_id = run_id
 

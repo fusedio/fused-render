@@ -132,7 +132,7 @@ async def api_appfile_export_with_preview(
     try:
         tmp_dir, out_path = await asyncio.to_thread(_build)
     except appfile.AppFileError as exc:
-        return _error(str(exc))
+        return _fixable_error(exc)
     return FileResponse(
         out_path,
         media_type="application/octet-stream",
@@ -234,7 +234,7 @@ async def api_appfile_export_to_disk(
     try:
         appfile.export_app_file(path, out_path, preview_bytes=preview_bytes)
     except appfile.AppFileError as exc:
-        return _error(str(exc))
+        return _fixable_error(exc)
     real_path = canonical_fs_path(out_path)
     note_index_mutation(real_path)
     jobs.upsert(
@@ -268,7 +268,7 @@ def api_appfile_preview(path: str = ""):
     try:
         raw = appfile.read_preview(path)
     except appfile.AppFileError as exc:
-        return _error(str(exc))
+        return _fixable_error(exc)
     if raw is None:
         return _error("this app file has no preview image", status=404)
     return Response(raw, media_type="image/png",
@@ -284,7 +284,7 @@ def api_appfile_icon(path: str = ""):
     try:
         icon = appfile.read_icon(path)
     except appfile.AppFileError as exc:
-        return _error(str(exc))
+        return _fixable_error(exc)
     if icon is None:
         return _error("this app file has no icon", status=404)
     mime, raw = icon
@@ -305,7 +305,7 @@ def api_appfile_install_state(path: str = "", light: str = ""):
     try:
         return appfile.install_target(path, light=light == "1")
     except appfile.AppFileError as exc:
-        return _error(str(exc))
+        return _fixable_error(exc)
 
 
 @router.post("/api/appfile/install")
@@ -330,7 +330,7 @@ def api_appfile_install(body: dict = Body(...), x_fused: str | None = Header(def
     try:
         target = appfile.install_target(file)
     except appfile.AppFileError as exc:
-        return _error(str(exc))
+        return _fixable_error(exc)
     if target["needs_force"] and not force:
         return JSONResponse({"error": f"install state {target['state']!r} needs confirmation",
                              "target": target}, status_code=409)
@@ -341,7 +341,7 @@ def api_appfile_install(body: dict = Body(...), x_fused: str | None = Header(def
         # (a copy claimed the folder meanwhile): the same 409 as the probe's.
         return JSONResponse({"error": str(exc), "target": exc.target}, status_code=409)
     except appfile.AppFileError as exc:
-        return _error(str(exc))
+        return _fixable_error(exc)
     # The paged hub's snapshot is at most 20 s behind the disk; the one folder
     # it must never be behind on is the one just installed (the create path
     # and #1576's uninstall reset it the same way).
@@ -377,7 +377,7 @@ def api_appfile_install_copy(body: dict = Body(...), x_fused: str | None = Heade
     try:
         result = appfile.install_app_file_copy(file, name)
     except appfile.AppFileError as exc:
-        return _error(str(exc))
+        return _fixable_error(exc)
     from fused_render.server.routers import apps as apps_router
 
     apps_router._reset_snapshot()
@@ -413,5 +413,13 @@ def api_appfile_fetch(body: dict = Body(...), x_fused: str | None = Header(defau
         else:
             return _error("url must be an http:// or https:// link to a .fused file")
     except appfetch.FetchError as exc:
-        return _error(str(exc))
+        return _fixable_error(exc)
     return JSONResponse({"file": file.replace(os.sep, "/")})
+
+
+def _fixable_error(exc: Exception) -> JSONResponse:
+    """`_error`'s 400, plus the `fix` the error names (fused_render/fixes.py)
+    — a GitHub link on a Mac with no real git, a private repo with gh signed
+    out — for the install page's button."""
+    fix = getattr(exc, "fix", None)
+    return JSONResponse({"error": str(exc), **({"fix": fix} if fix else {})}, status_code=400)

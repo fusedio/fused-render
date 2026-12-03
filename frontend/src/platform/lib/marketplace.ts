@@ -226,6 +226,10 @@ export interface InstallJob {
    *  moves along, the old folder is hidden). */
   code?: "replace";
   replace_path?: string;
+  /** The screen that fixes the failure's cause (platform/lib/fixes): `git`
+   *  on a Mac with no real git, `github` for a private repo with gh signed
+   *  out. Set by the server where the cause is known. */
+  fix?: string;
 }
 
 // -- Fetchers ----------------------------------------------------------------

@@ -64,6 +64,7 @@ export class ShellErrorBoundary extends Component<
       <div className="trouble-page">
         {chunk ? (
           <TroubleCard
+            fix={null}
             what="loading part of the app"
             error={this.state.error}
             title="This page didn't load"
@@ -78,6 +79,7 @@ export class ShellErrorBoundary extends Component<
           />
         ) : (
           <TroubleCard
+            fix={null}
             what="drawing the app"
             error={shown}
             title="The app hit an error"

@@ -152,6 +152,8 @@
    who is not using them. Sits at the foot of the page, under the grid. */
 .canvases-foot {
   display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 20px 0 0;
 }
 /* The chip's own padding, taken back so its text starts on the grid's edge. */

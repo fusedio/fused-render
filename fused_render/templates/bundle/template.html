@@ -281,6 +281,20 @@
     mainEl.innerHTML =
       '<div class="empty"><strong>' + esc(headlineFor(data.reason)) + "</strong>" +
       esc(data.message || "") + "</div>";
+    // The cause's own fix (reader.py names it: no real git on this Mac),
+    // answered by the runtime — null without a shell to open its screen in.
+    const fix = data.fix && typeof window._fusedFixAction === "function"
+      ? window._fusedFixAction(data.fix) : null;
+    if (fix) {
+      const go = document.createElement("button");
+      go.type = "button";
+      go.textContent = fix.label;
+      go.title = fix.title;
+      go.style.marginTop = "10px";
+      go.addEventListener("click", fix.run);
+      mainEl.firstChild.appendChild(document.createElement("br"));
+      mainEl.firstChild.appendChild(go);
+    }
   }
   function headlineFor(reason) {
     switch (reason) {

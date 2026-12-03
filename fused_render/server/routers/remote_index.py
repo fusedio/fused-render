@@ -50,8 +50,11 @@ RANK_LIMIT = 200
 _NOT_READY = {"ready": False, "hits": [], "total": 0, "truncated": False}
 
 
-def _error(message: str, code: str, status: int) -> JSONResponse:
-    return JSONResponse({"error": message, "code": code}, status_code=status)
+def _error(message: str, code: str, status: int, fix: str | None = None) -> JSONResponse:
+    body = {"error": message, "code": code}
+    if fix:
+        body["fix"] = fix
+    return JSONResponse(body, status_code=status)
 
 
 def _rank(q: str, limit: int, ranked: bool, token, under: tuple | None = None) -> dict:
@@ -107,7 +110,7 @@ async def api_remote_index_rank(request: Request, q: str = Query(default=""),
         try:
             bucket, key, ix = _resolve(under)
         except RemoteError as e:
-            return _error(e.message, e.code, 400)
+            return _error(e.message, e.code, 400, e.fix)
         scope = (ix, key if (not key or key.endswith("/")) else key + "/")
     async with cancellable(request) as token:
         try:
@@ -256,7 +259,7 @@ async def api_remote_index_search(request: Request, q: str = Query(default=""),
         try:
             bucket, key, ix = _resolve(path)
         except RemoteError as e:
-            return _error(e.message, e.code, 400)
+            return _error(e.message, e.code, 400, e.fix)
         if len(cursor) > 4096:
             return _error("the listing cursor is not valid", "bad_url", 400)
         prefix = key if (not key or key.endswith("/")) else key + "/"

@@ -148,9 +148,16 @@ _GIT_BIN = None
 
 
 def _git_bin():
-    # One resolver for the whole process — see app_git._git_bin.
+    # One resolver for the whole process — see app_git._git_bin. Refuses
+    # BEFORE the spawn when there is no real git (a Mac without the Command
+    # Line Tools): the xcode-select shim would pop Apple's dialog per read and
+    # fail with its own stderr, and the FileNotFoundError branches below never
+    # fire there because the shim exists. The refusal names the `git` fix.
     from fused_render.shell import git_tools
-    return git_tools.git_bin()
+    try:
+        return git_tools.require()
+    except git_tools.GitMissing as exc:
+        raise _Refused(str(exc), status=502, fix=exc.fix) from None
 
 
 # `tar`'s own absolute path, resolved the same way and for the same reason as
@@ -174,10 +181,20 @@ class _Refused(Exception):
     """A refusal with the status the pane should see — same shape as
     `git_show.py`'s, so both routes fail the same way for the same caller."""
 
-    def __init__(self, message: str, status: int = 400):
+    def __init__(self, message: str, status: int = 400, fix: str | None = None):
         super().__init__(message)
         self.message = message
         self.status = status
+        #: The screen that fixes the cause (fused_render/fixes.py), on the body.
+        self.fix = fix
+
+
+def _refused(e: "_Refused"):
+    """`_error`'s body plus the refusal's `fix`, when it names one."""
+    if not e.fix:
+        return _error(e.message, status=e.status)
+    from fastapi.responses import JSONResponse
+    return JSONResponse({"error": e.message, "fix": e.fix}, status_code=e.status)
 
 
 class _PopenKwargs(TypedDict):
@@ -622,7 +639,7 @@ async def api_git_snapshot(path: str, sha: str):
     try:
         return await run_in_threadpool(extract_snapshot, path, sha)
     except _Refused as e:
-        return _error(e.message, status=e.status)
+        return _refused(e)
 
 
 @router.api_route("/api/git/app-folder", methods=["GET"])
@@ -641,7 +658,7 @@ async def api_git_app_folder(path: str):
         _repo_root, app_dir = await run_in_threadpool(_resolve_app_dir, path)
         return {"ok": True, "app_dir": app_dir}
     except _Refused as e:
-        return _error(e.message, status=e.status)
+        return _refused(e)
 
 
 @router.api_route("/api/git/commits", methods=["GET"])
@@ -649,4 +666,4 @@ async def api_git_commits(path: str, limit: int = 30):
     try:
         return await run_in_threadpool(list_commits, path, limit)
     except _Refused as e:
-        return _error(e.message, status=e.status)
+        return _refused(e)

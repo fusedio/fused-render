@@ -189,6 +189,66 @@ _resolved: str | None = None
 _fallback: str | None = None
 
 
+#: What every git site says when `require()` refuses. The `fix` beside it
+#: (fixes.GIT) is the button that opens the Tools step's Install row.
+MISSING_MESSAGE = ("git isn't installed: macOS needs Apple's Command Line Tools "
+                   "for it. Install them, then try again.")
+
+
+#: Off macOS there is no installer to point at: the plain fact, no button
+#: (`fixTarget("git")` is null there).
+MISSING_MESSAGE_OTHER = "git isn't installed. Install git, then try again."
+
+
+def missing_message() -> str:
+    """The sentence for "no real git" on THIS platform."""
+    return MISSING_MESSAGE if offered() else MISSING_MESSAGE_OTHER
+
+
+class GitMissing(RuntimeError):
+    """No real git on this Mac. Raised BEFORE a spawn, so the shim never runs.
+
+    `fix` is the id the frontend turns into the "Install git" button
+    (fused_render/fixes.py); callers that answer JSON put it on the payload."""
+
+    fix = "git"
+
+    def __init__(self, message: str | None = None):
+        super().__init__(message or missing_message())
+
+
+def missing() -> bool:
+    """True when the git `git_bin()` would run is not a real one.
+
+    On macOS that is the probe finding nothing AND the fallback landing on the
+    xcode-select shim (or on nothing at all): a git found on PATH somewhere
+    the probe does not walk (nix, a ~/bin) is real and passes. The shim is
+    compared, never run — running it is what opens Apple's dialog once per
+    attempt. Off macOS: no git anywhere on PATH. Cheap: the probe's 3 s memo
+    and `git_bin()`'s sticky answer."""
+    resolved = git_bin()
+    if offered():
+        return probe() is None and resolved in (SHIM, "git")
+    if resolved != "git":
+        return False
+    import shutil
+
+    return shutil.which("git") is None
+
+
+def require() -> str:
+    """`git_bin()`, or raise `GitMissing` before anything is spawned.
+
+    Every site that spawns git on the user's behalf and reports the failure
+    calls this first: on a Mac without the Command Line Tools the alternative
+    is the shim's own stderr ("xcode-select: note: No developer tools were
+    found, requesting install…") shown as the error, with Apple's dialog
+    opening again on each try and nothing the user can click."""
+    if missing():
+        raise GitMissing()
+    return git_bin()
+
+
 #: Shown beside the Install button as the other way in. Not run by the app.
 BREW_COMMAND = "brew install git"
 

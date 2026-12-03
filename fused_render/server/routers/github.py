@@ -15,6 +15,7 @@ that only renders while it matters.
 """
 from fastapi import APIRouter, Body, Header
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse
 
 from fused_render import github_setup
 from fused_render.server.common import _error, _require_fused
@@ -177,7 +178,10 @@ async def api_github_publish(body: dict = Body(...), x_fused: str | None = Heade
         # A refusal with a sentence the modal can show as-is — "this
         # repository already has a remote" is the whole value of the 409,
         # same as the install endpoint's own refusal.
-        return _error(str(e), status=409)
+        # `fix` (fused_render/fixes.py): no git, or no gh — the button
+        # beside the sentence that opens the screen fixing it.
+        return JSONResponse({"error": str(e), **({"fix": e.fix} if e.fix else {})},
+                            status_code=409)
 
 
 @router.get("/api/github/publish")

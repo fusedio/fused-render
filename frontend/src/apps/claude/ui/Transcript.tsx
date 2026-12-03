@@ -1239,6 +1239,7 @@ export const Transcript = memo(function Transcript({
                   turn={turn}
                   anchored={turn.role === "user" && !!flare && turn.uuid === flare}
                   {...(ti === state.turns.length - 1 && isLiveLastTurn(state.turns, state.status) ? { liveTail: true } : {})}
+                  {...(turn.role === "error" && ti === state.turns.length - 1 && !state.trouble ? { offerFix: true } : {})}
                   {...(tail && tail.turnKey === turn.key ? { tail } : {})}
                   {...(onShowSent ? { onShowSent } : {})}
                   {...(onPullPending ? { onPullPending } : {})}

@@ -158,12 +158,19 @@ function throwRequestPathError(
       error.held ?? false,
     );
   }
-  throw new Error(error?.message || `${fallback} (${status})`);
+  throw withFix(new Error(error?.message || `${fallback} (${status})`), error);
 }
 
 function frameError(error: unknown): Error {
   const e = error as { message?: string; type?: string } | null;
-  return new Error(e?.message || (typeof error === "string" ? error : "generation failed"));
+  return withFix(new Error(e?.message || (typeof error === "string" ? error : "generation failed")), error);
+}
+
+/** Carry the server's `fix` (platform/lib/fixes — a CLI missing or signed
+ *  out) on the thrown Error, where `fixOf` reads it for the stage's button. */
+function withFix(err: Error, body: unknown): Error {
+  const fix = (body as { fix?: unknown } | null | undefined)?.fix;
+  return typeof fix === "string" && fix ? Object.assign(err, { fix }) : err;
 }
 
 /** One streamed completion from `POST /api/ai`. Resolves with the terminal

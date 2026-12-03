@@ -48,15 +48,18 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 _STATUS = {"disabled": 403, "forbidden": 403, "bad_url": 400, "unsupported_bucket": 400,
+           "signed_out": 400,
            "not_found": 404, "not_public": 403, "network": 502, "index_not_ready": 503,
            "range_not_satisfiable": 416, "no_space": 507, "unknown_download": 404,
            "too_large": 413,
            "internal": 500}
 
 
-def _fail(code: str, message: str) -> JSONResponse:
-    return JSONResponse({"error": message, "code": code},
-                        status_code=_STATUS.get(code, 500))
+def _fail(code: str, message: str, fix: str | None = None) -> JSONResponse:
+    body = {"error": message, "code": code}
+    if fix:
+        body["fix"] = fix
+    return JSONResponse(body, status_code=_STATUS.get(code, 500))
 
 
 def _gate() -> JSONResponse | None:
@@ -91,7 +94,7 @@ def _handle(fn, *args) -> dict | JSONResponse:
     try:
         return fn(*args)
     except RemoteError as e:
-        return _fail(e.code, e.message)
+        return _fail(e.code, e.message, e.fix)
     except Exception:  # noqa: BLE001
         logger.exception("remote route failed")
         return _fail("internal", "something went wrong reading the remote location")

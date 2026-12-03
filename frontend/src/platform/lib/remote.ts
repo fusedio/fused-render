@@ -27,6 +27,9 @@ type RemoteErrorCode =
   | "not_public"
   | "network"
   | "unsupported_bucket"
+  // No Fused sign-in to look indexes up with (split from unsupported_bucket:
+  // this one has a fix, the sign-in screen).
+  | "signed_out"
   | "index_not_ready"
   | "no_space"
   | "unknown_download"
@@ -39,6 +42,7 @@ const KNOWN_CODES: ReadonlySet<string> = new Set([
   "not_public",
   "network",
   "unsupported_bucket",
+  "signed_out",
   "index_not_ready",
   "no_space",
   "unknown_download",

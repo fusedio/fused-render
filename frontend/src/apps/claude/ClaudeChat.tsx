@@ -2322,7 +2322,7 @@ function ChatBody(props: ChatBodyProps) {
                       ? "a picture of one UDF node's output as the workbench drew it, not of this chat's pane"
                       : "a picture of the canvas graph as the workbench drew it, not of this chat's pane",
                 }
-              : { blob: null, why: a.error };
+              : { blob: null, why: a.error, ...(a.fix ? { fix: a.fix } : {}) };
           },
         }
       : {}),

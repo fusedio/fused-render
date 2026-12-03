@@ -58,6 +58,7 @@ import { basename, dirname } from "@platform/lib/format";
 import { useDocumentTitle } from "@platform/lib/hooks";
 import { navReach } from "@platform/lib/nav-history";
 import { notify } from "@platform/lib/notifications";
+import { FixButton } from "@platform/ui/FixButton";
 import { IS_EMBED, IS_TOP_EMBED, navigateUrl, viewUrlForFsPath } from "@platform/lib/router";
 import { botHref } from "../routes";
 import { Face } from "../components/Face";
@@ -535,6 +536,10 @@ export function BotFilePage({ path }: { path: string }) {
                           </span>
                         )}
                       </span>
+                      {/* The row's own cause, fixed elsewhere (no real git,
+                          gh signed out — the server's `fix`): its Retry
+                          fails the same way until then. */}
+                      <FixButton error={res} className="shrink-0" />
                       <button
                         type="button"
                         className="as-link-btn shrink-0"

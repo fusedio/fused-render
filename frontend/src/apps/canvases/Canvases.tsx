@@ -35,6 +35,8 @@ import { keepQueryEmbed, navigateUrl, replaceSearch } from "@platform/lib/router
 import { getViewState, setViewState } from "@platform/lib/viewstate";
 import { openInNewTab, workspaceHost } from "@platform/lib/workspace-bridge";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
+import { FixButton } from "@platform/ui/FixButton";
+import { fixOf, type FixId } from "@platform/lib/fixes";
 import { Modal } from "@platform/ui/modal/Modal";
 import { Check, ChevronDown, Loader2, Plus, RefreshCw, Search, Upload, Workflow } from "lucide-react";
 import { timeAgo } from "@platform/lib/format";
@@ -185,7 +187,14 @@ export default function Canvases() {
   }, [canvases]);
   // Re-renders the "Updated 2m ago" stamp as it ages.
   const [, setAgeTick] = useState(0);
-  const [error, setError] = useState<string | null>(null);
+  // The banner's words, and the fix its cause named (platform/lib/fixes —
+  // `fix` on the server's 409, e.g. "not signed in to Fused" on a clone):
+  // kept together so a later plain-text error can never inherit a button.
+  const [errorState, setErrorState] = useState<{ text: string; fix: FixId | null } | null>(null);
+  const error = errorState?.text ?? null;
+  const setError = useCallback((text: string | null, cause?: unknown) => {
+    setErrorState(text === null ? null : { text, fix: fixOf(cause) });
+  }, []);
   const [busy, setBusy] = useState<string | null>(null); // canvas being opened
   const [loggingIn, setLoggingIn] = useState(false);
   const [query, setQuery] = useState("");
@@ -217,6 +226,9 @@ export default function Canvases() {
   const [deleteTarget, setDeleteTarget] = useState<CanvasEntry | null>(null);
   const [deleteCanvasBusy, setDeleteCanvasBusy] = useState(false);
   const [deleteCanvasErr, setDeleteCanvasErr] = useState("");
+  // The fix the delete's refusal named: `canvas-owned:…` (open the canvas,
+  // which takes sync over) or `fused-login`.
+  const [deleteCanvasFix, setDeleteCanvasFix] = useState<FixId | null>(null);
   const pollRef = useRef<number | null>(null);
   // creds_stamp at the moment login started: a re-login over a stale-but-
   // present store never flips logged_in, so completion = the stamp changing.
@@ -454,7 +466,7 @@ export default function Canvases() {
         setError(`Your Fused sign-in expired — sign in again. (${err.message})`);
         return;
       }
-      setError(err.message);
+      setError(err.message, err);
     }
   }, [fillPreviews, fillFavourites, noteFresh]);
 
@@ -484,7 +496,7 @@ export default function Canvases() {
         setError(`Your Fused sign-in expired — sign in again. (${err.message})`);
         return;
       }
-      setError(err.message);
+      setError(err.message, err);
     } finally {
       if (gen === envGenRef.current && seq === listSeqRef.current) {
         setRefreshing(false);
@@ -568,7 +580,7 @@ export default function Canvases() {
       setDeleteArmed(false);
       await refresh();
     } catch (e) {
-      setError((e as Error).message);
+      setError((e as Error).message, e);
     } finally {
       setDeleteBusy(false);
     }
@@ -623,7 +635,7 @@ export default function Canvases() {
       setLoggingIn(true);
     } catch (e) {
       if (gen !== envGenRef.current) return;
-      setError((e as Error).message);
+      setError((e as Error).message, e);
     }
   };
 
@@ -637,7 +649,7 @@ export default function Canvases() {
     try {
       await cancelLogin();
     } catch (e) {
-      setError((e as Error).message);
+      setError((e as Error).message, e);
     }
   };
 
@@ -653,7 +665,7 @@ export default function Canvases() {
       await startSyncForOpen(env, canvas.name);
       navigateUrl(canvasWorkspacePath(env, canvas.name));
     } catch (e) {
-      setError((e as Error).message);
+      setError((e as Error).message, e);
       setBusy(null);
     }
   };
@@ -703,7 +715,7 @@ export default function Canvases() {
       if (!openWindow()) return;
     } catch (e) {
       if (gen !== envGenRef.current) return;
-      setError((e as Error).message);
+      setError((e as Error).message, e);
     }
     setBusy(null);
   };
@@ -745,6 +757,7 @@ export default function Canvases() {
     if (!env || !deleteTarget || deleteCanvasBusy) return;
     setDeleteCanvasBusy(true);
     setDeleteCanvasErr("");
+    setDeleteCanvasFix(null);
     try {
       await deleteCanvas(env, deleteTarget.name);
       const gone = deleteTarget.name;
@@ -755,6 +768,7 @@ export default function Canvases() {
       // 409 `owned` (another fused-render process syncs the clone) and CLI
       // failures alike: the server's sentence, inside the dialog.
       setDeleteCanvasErr((e as Error).message);
+      setDeleteCanvasFix(fixOf(e));
     } finally {
       setDeleteCanvasBusy(false);
     }
@@ -1070,7 +1084,7 @@ export default function Canvases() {
             </div>
           )}
         </div>
-        {error && <ErrorBanner>{error}</ErrorBanner>}
+        {errorState && <ErrorBanner fix={errorState.fix}>{errorState.text}</ErrorBanner>}
         <LayoutNotice layout={referenceMirror.layout} />
         {status && !status.cli_found && (
           <p>
@@ -1326,9 +1340,10 @@ export default function Canvases() {
             <b>This is permanent and cannot be undone.</b>
           </p>
           {deleteCanvasErr && (
-            <p className="deploy-error" role="alert">
-              {deleteCanvasErr}
-            </p>
+            <div role="alert">
+              <p className="deploy-error">{deleteCanvasErr}</p>
+              <FixButton fix={deleteCanvasFix} />
+            </div>
           )}
         </Modal>
       )}

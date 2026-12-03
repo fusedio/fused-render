@@ -335,6 +335,10 @@ def test_tag_shadowing_a_branch_still_collides(repo):
 def test_branch_collision_case_folded_on_case_insensitive_platforms(repo, monkeypatch):
     _git(repo, "branch", "Feat")
     monkeypatch.setattr(wt.sys, "platform", "darwin")
+    # `sys` is the one module: faking darwin on Linux also makes git_tools
+    # walk the Command Line Tools paths and call /usr/bin/git the shim.
+    from fused_render.shell import git_tools
+    monkeypatch.setattr(git_tools, "missing", lambda: False)
     assert wt.create_worktree(repo, "feat")["branch"] == "feat-2"
 
 

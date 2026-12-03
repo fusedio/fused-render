@@ -2582,6 +2582,9 @@ def api_ai_speech(body: dict = Body(...), x_fused: str | None = Header(default=N
     except supervisor.ModelSlotConflict as e:
         return _conflict_error(e)
     except supervisor.SupervisorError as e:
+        fix = getattr(e, "fix", None)
+        if fix:
+            return JSONResponse({"error": str(e), "fix": fix}, status_code=409)
         return _error(str(e), status=409)
     if "refAudio" in fields:
         fields["refAudio"] = canonical_fs_path(fields["refAudio"])

@@ -1861,6 +1861,18 @@ def _model_row(raw: dict, cache_dir: str, dirs: dict[str, str],
     }
 
 
+#: `_get`'s 401/403 sentence, our own constant (not the Hub's text): a response
+#: carrying it also carries `fix: hf-login` (fixes.py) — `_hf_fix`.
+HUB_REFUSED = ("The Hub refused this request. A private or gated repo needs a token — "
+               "sign in to Hugging Face in Preferences → Integrations, or set HF_TOKEN.")
+
+
+def _hf_fix(error: str | None) -> dict:
+    """Only while no token is saved: with one, a refusal is a gated repo whose
+    terms are not accepted yet, which signing in again does not fix."""
+    return {"fix": "hf-login"} if error == HUB_REFUSED and not _token() else {}
+
+
 def _get(url: str) -> tuple[httpx.Response | None, str | None]:
     """One authenticated GET at the Hub: (response, error). Never raises — an
     unreachable Hub is a sentence on the page, not a 500 from this server.
@@ -1881,8 +1893,7 @@ def _get(url: str) -> tuple[httpx.Response | None, str | None]:
         # page, and all worth naming rather than spinning forever.
         return None, f"Could not reach {urlsplit(hub_endpoint()).netloc}: {e.__class__.__name__}"
     if response.status_code == 401 or response.status_code == 403:
-        return None, ("The Hub refused this request. A private or gated repo needs a token — "
-                      "sign in to Hugging Face in Preferences → Integrations, or set HF_TOKEN.")
+        return None, HUB_REFUSED
     if response.status_code == 429:
         return None, "The Hub is rate-limiting this machine. Try again in a minute."
     if response.status_code >= 400:
@@ -2766,7 +2777,7 @@ def api_hub_search(body: dict = Body(default={}), x_fused: str | None = Header(d
         rows, error = _fetch_query_tags(base_params, query_tags, extra_tags,
                                         sort_field, direction)
         if not rows and error:
-            return {"models": [], "error": error, "query": {
+            return {"models": [], "error": error, **_hf_fix(error), "query": {
                 "q": query, "task": task_filter, "sort": sort, "limit": count}}
         payload = {"raw": rows}
         _store(key, payload)
@@ -3097,13 +3108,15 @@ def api_hub_size(body: dict = Body(default={}), x_fused: str | None = Header(def
                 # Not a 5xx, and not cached: the request was fine, the far side
                 # was not, and the next card into view should find out for itself.
                 return {"id": model_id, "usedStorage": None, "fileSize": None,
-                        "fit": None, "speedEstimate": None, "error": error}
+                        "fit": None, "speedEstimate": None, "error": error,
+                        **_hf_fix(error)}
             payload = {"usedStorage": None, "fileSize": size}
         else:
             used, error = _fetch_used_storage(model_id)
             if error:
                 return {"id": model_id, "usedStorage": None, "fileSize": None,
-                        "fit": None, "speedEstimate": None, "error": error}
+                        "fit": None, "speedEstimate": None, "error": error,
+                        **_hf_fix(error)}
             payload = {"usedStorage": used, "fileSize": None}
         _store(key, payload)
 

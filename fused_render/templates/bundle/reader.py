@@ -52,8 +52,13 @@ _GIT_BIN = None
 def _git_bin():
     global _GIT_BIN
     if _GIT_BIN is None:
-        import shutil
-        _GIT_BIN = shutil.which("git") or "git"
+        # The git template's rule: the xcode-select shim alone is no git, and
+        # running it pops Apple's dialog per read — refuse first, naming the
+        # `git` fix the page turns into its button.
+        found = real_git.resolve()
+        if found is None and sys.platform == "darwin":
+            raise _Refused("no-git", real_git.MISSING_MESSAGE, fix=real_git.FIX)
+        _GIT_BIN = found or "git"
     return _GIT_BIN
 
 
@@ -65,6 +70,23 @@ if "__file__" not in globals():
     __file__ = os.path.join(sys.path[0], "reader.py")
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_shared(name):
+    """A stdlib-only module from templates/shared/, loaded by PATH (a template
+    may not import fused_render — the git templates' `_load_shared`)."""
+    import importlib.util
+
+    path = os.path.join(os.path.dirname(_HERE), "shared", name + ".py")
+    spec = importlib.util.spec_from_file_location("_bundle_" + name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# Which git is real — none when the only one is the xcode-select shim (a Mac
+# without the Command Line Tools); `_git_bin` refuses on it before any spawn.
+real_git = _load_shared("real_git")
 
 # Every git call is bounded. A bundle is a local file, so nothing here should
 # take seconds — but a corrupt pack can make git spin, and an unbounded
@@ -109,9 +131,13 @@ _LOG_FIELDS = ("sha", "short", "author", "date", "relative", "subject")
 class _Refused(Exception):
     """A situation the view renders as an empty state. Carries its own payload."""
 
-    def __init__(self, reason, message):
+    def __init__(self, reason, message, fix=None):
         super().__init__(message)
         self.payload = {"ok": False, "reason": reason, "message": message}
+        if fix:
+            # fused_render/fixes.py: the button the page draws through
+            # `window._fusedFixAction(fix)`.
+            self.payload["fix"] = fix
 
 
 # ------------------------------------------------------------------ invocation

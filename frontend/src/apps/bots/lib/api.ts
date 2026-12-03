@@ -44,6 +44,8 @@ export interface BotEvent {
   ts: number;
   role: Role;
   text: string;
+  /** error: the fix its cause names (platform/lib/fixes) — Claude missing or signed out. */
+  fix?: string;
   /** action: a short human one-liner (<= 160 chars). */
   result?: string;
   /** "<seq>.jpg" — load it through stepThumbUrl(botId, thumb). */

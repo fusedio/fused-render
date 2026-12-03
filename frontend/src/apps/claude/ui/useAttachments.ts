@@ -36,7 +36,7 @@ export interface UseAttachmentsOptions {
   /** The pane's picture comes from HERE instead of a capture of `frame()`:
    *  the canvas page's shot of its cross-origin workbench (`shots/canvas-shot`).
    *  Read at gesture time. */
-  paneShot?: (what?: string) => Promise<{ blob: Blob | null; why?: string; note?: string }>;
+  paneShot?: (what?: string) => Promise<{ blob: Blob | null; why?: string; note?: string; fix?: string }>;
   /** THE PAGE THE CAMERA PHOTOGRAPHS, for a chat whose pictures are of pages
    *  beside it and not of its own pane (SPEC §56 WS-55): read at gesture time.
    *  Its presence makes the pane seat ONE PER PAGE — a retake replaces that

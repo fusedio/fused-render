@@ -93,6 +93,9 @@ def _load_shared(name):
 # one copy, shared with ops.py and the server's classify.py. Loaded EAGERLY —
 # a guard that failed to load must not read as "not guarded".
 contrib_guard = _load_shared("contrib_guard")
+# Which git is real (ops.py's twin): none when the only one is the
+# xcode-select shim, which `_git_bin` refuses on before anything spawns.
+real_git = _load_shared("real_git")
 
 
 # ------------------------------------------------------------------- the bounds
@@ -297,9 +300,12 @@ _STATUS_LABELS = {
 class _Refused(Exception):
     """A situation the view renders as an empty state. Carries its own payload."""
 
-    def __init__(self, reason, message):
+    def __init__(self, reason, message, fix=None):
         super().__init__(message)
         self.payload = {"ok": False, "reason": reason, "message": message}
+        if fix:
+            # fused_render/fixes.py: the button `renderRefusal` draws.
+            self.payload["fix"] = fix
 
 
 # ------------------------------------------------------------------ invocation
@@ -327,8 +333,13 @@ def _git_bin():
     PATH-less environment still raises the FileNotFoundError callers expect."""
     global _GIT_BIN
     if _GIT_BIN is None:
-        import shutil
-        _GIT_BIN = shutil.which("git") or "git"
+        # ops.py's rule: on a Mac whose only git is the xcode-select shim,
+        # refuse BEFORE any spawn (the shim pops Apple's dialog per call and
+        # its stderr was the history pane's error), naming the `git` fix.
+        found = real_git.resolve()
+        if found is None and sys.platform == "darwin":
+            raise _Refused("no-git", real_git.MISSING_MESSAGE, fix=real_git.FIX)
+        _GIT_BIN = found or "git"
     return _GIT_BIN
 
 

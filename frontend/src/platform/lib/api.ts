@@ -2870,6 +2870,10 @@ export interface RegistryResult {
   builtin_registry: string; // path (back-compat)
   user_registry: string; // path (back-compat)
   error?: string | null;
+  // `error` split by file: only the user's registry.json has an in-app fix
+  // (repairTemplateRegistry); the packaged one heals on restart.
+  user_error?: string | null;
+  core_error?: string | null;
 }
 
 export function getTemplateRegistry(): Promise<RegistryResult> {
@@ -5834,6 +5838,8 @@ export interface HubSearchResult {
   query: { q: string; task: string; capability?: string; sort: string; limit: number };
   /** Present INSTEAD of results when the Hub could not be reached or refused. */
   error?: string;
+  /** `hf-login` when the Hub refused for want of a token (platform/lib/fixes). */
+  fix?: string;
   endpoint?: string;
   authenticated?: boolean;
   facets?: HubSearchFacets;

@@ -62,7 +62,17 @@ _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 
 
 class GitInstallError(Exception):
-    """User-reportable; the message goes verbatim to the page."""
+    """User-reportable; the message goes verbatim to the page. `fix` names
+    the screen that fixes the cause when it is one the app knows
+    (fused_render/fixes.py: no real git, gh missing or signed out) — set
+    HERE, where the cause is known, and carried by every re-wrap
+    (`InstallError`, `FetchError`, `AppFileError`) onto the payload."""
+
+    fix: str | None = None
+
+    def __init__(self, message: str = "", *, fix: str | None = None):
+        super().__init__(message)
+        self.fix = fix
 
 
 #: stderr fragments meaning "https auth did not happen": the cue to retry the
@@ -93,8 +103,19 @@ def _git(*args: str, cwd: str | None = None, timeout: int = TIMEOUT_S) -> subpro
     """One non-interactive git call. `close_fds=False` + an absolute git path
     keep CPython on posix_spawn (app_git's module docstring has the SIGSEGV
     story). A missing git raises GitInstallError naming the fix."""
+    from fused_render import fixes
     from fused_render.shell import git_tools
 
+    # Refused BEFORE the spawn on a Mac without the Command Line Tools: the
+    # xcode-select shim's stderr ("No developer tools were found, requesting
+    # install…") was the Community page's error, with Apple's dialog popping
+    # on every Retry and nothing to click. Every git call here comes through
+    # this one function, so the probe (`install_target`) never runs the shim
+    # either.
+    try:
+        git_tools.require()
+    except git_tools.GitMissing as exc:
+        raise GitInstallError(str(exc), fix=fixes.GIT) from None
     env = _env()
     cmd = [git_tools.git_bin()] + (["-C", cwd] if cwd else []) + list(args)
     try:
@@ -107,7 +128,8 @@ def _git(*args: str, cwd: str | None = None, timeout: int = TIMEOUT_S) -> subpro
                               close_fds=False)
     except FileNotFoundError:
         raise GitInstallError("git is required to install from a GitHub link; "
-                              "install it from the Tools step in onboarding")
+                              "install it from the Tools step in onboarding",
+                              fix=fixes.GIT)
     except subprocess.TimeoutExpired:
         raise GitInstallError("git took too long; check your connection and open the link again")
 
@@ -172,10 +194,17 @@ def clone(url: str, repo: str, *, commit: str | None = None) -> tuple[str, str, 
             ssh_url = "git@github.com:" + url.split("github.com/", 1)[1] + ".git"
             r = _git("clone", "-q", "--filter=blob:none", *pinned, "--", ssh_url, dest)
             if r.returncode != 0:
+                # "Sign in to GitHub" only when gh is KNOWN missing or signed
+                # out (`github_setup.access_fix`, no spawn): a typo'd or
+                # deleted repo fails the same way, and a button that signs an
+                # already signed-in user in again fixes nothing.
+                from fused_render import github_setup
+
                 raise GitInstallError(
                     f"could not clone {url}: it does not exist, or it is private and "
                     "your git has no access (sign in with `gh auth login`, or add an ssh "
-                    f"key to GitHub). https: {https_msg} — ssh: {_err(r)}")
+                    f"key to GitHub). https: {https_msg} — ssh: {_err(r)}",
+                    fix=github_setup.access_fix())
         _refuse_fused_branch(dest, url)
         if commit:
             _pin_clone(dest, url, commit)
