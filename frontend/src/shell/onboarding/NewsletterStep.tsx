@@ -1,7 +1,8 @@
 // The Updates step — an email for the Fused newsletter (new apps, what we
 // ship next). OPTIONAL and NOT A STAGE: it never enters the progress meter
 // (progress.ts counts STAGE_IDS only) and Skip walks past it like any step.
-// Solo frame: there is no product to show beside an email field.
+// Split frame like the rest: the right half draws the email it signs you up
+// for (NewsletterPreview), addressed to whatever is in the field.
 //
 // The server owns the send (shell/onboarding.py `_forward_newsletter`, where
 // the provider URL plugs in) and the record (`newsletter` in the snapshot),
@@ -11,12 +12,13 @@
 // Enter is Subscribe, wherever focus is: in the field it submits the FORM
 // (the wizard's own Enter stands aside while focus is in a field), anywhere
 // else the frame's `onEnter` sends the same. Focus starts in the field.
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 
 import { getNewsletter, subscribeNewsletter } from "@platform/lib/api";
 import { cn } from "@platform/lib/utils";
 
 import { Actions, ContinueButton, KEYS, PrimaryButton, SteadyLabel, StepFrame, TextLink, Tick, useWizard } from "./frame";
+import { NewsletterPreview } from "./NewsletterPreview";
 import { setProgress, useOnboardingState } from "./progress";
 
 // Same loose shape the server checks (onboarding.py _EMAIL_RE).
@@ -68,9 +70,14 @@ export function NewsletterStep() {
     send();
   };
 
+  // The right half's email, to the subscribed address or the one being typed
+  // (only once it looks like one). Memoized: StepFrame publishes it on change.
+  const to = done ? (subscribed?.email ?? "") : valid ? email.trim() : "";
+  const panel = useMemo(() => <NewsletterPreview to={to} />, [to]);
+
   if (done) {
     return (
-      <StepFrame title="Hear when new apps ship">
+      <StepFrame title="Hear when new apps ship" panel={panel}>
         <div className="flex min-w-0 items-center gap-3">
           <Tick />
           <span className="truncate">Subscribed as {subscribed?.email}</span>
@@ -85,6 +92,7 @@ export function NewsletterStep() {
   return (
     <StepFrame
       title="Hear when new apps ship"
+      panel={panel}
       // Subscribe's own rule: nothing while it is disabled.
       onEnter={valid && !sending ? send : null}
       keys={[
