@@ -917,8 +917,14 @@ def test_only_a_workspace_host_may_say_hello(env):
 def test_a_load_asked_before_the_view_exists_is_its_first_page(env):
     _hello(env)
     env.post(op="nav", id="w1", do="load", url="http://localhost:3000/")
-    env.sync({"id": "w1", "url": "https://example.com/"})
+    env.post(op="nav", id="w2", do="load", url="http://localhost:5173/")      # each view its own
+    env.sync({"id": "w1", "url": "https://example.com/"}, {"id": "w2", "rect": None})
     assert env.made[0].loads == ["http://localhost:3000/"]
+    assert env.made[1].loads == ["http://localhost:5173/"]
+    env.post(op="nav", id="w3", do="load", url="http://localhost:1/")
+    _hello(env)                                                                # a new document: forgotten
+    env.sync({"id": "w3", "url": "https://example.com/"})
+    assert env.made[2].loads == ["https://example.com/"]
 
 
 def test_a_press_is_good_for_one_download(env):

@@ -264,8 +264,10 @@ export class BrowserHostController implements WorkspaceBrowserApi {
   /** A web page as a tab: the tab already on exactly that url is shown, else
    *  a new one opens at the end. */
   open(url: string): void {
-    const u = String(url);
-    if (this.disposed || !isWebUrl(u)) return;
+    if (this.disposed || !isWebUrl(String(url))) return;
+    // Canonical, as a tab's own address reads back (`webUrlOf`): the same
+    // link pressed twice finds the tab it opened.
+    const u = new URL(String(url)).href;
     const hit = this.host.tabs().find((t) => webUrlOf(t.url) === u);
     if (hit) this.host.showTab(hit.id);
     else this.host.appendTab(browserPageUrl(u));

@@ -726,7 +726,9 @@ class BrowserViews:
             if msg["do"] == "load" and not bp.is_native_id(msg["id"]):
                 # Asked a frame before the sync that makes the view (a page
                 # that loads as it mounts): that address is its first page.
-                self._first_loads = {msg["id"]: msg["url"]}
+                if len(self._first_loads) >= 16:
+                    self._first_loads.clear()
+                self._first_loads[msg["id"]] = msg["url"]
             return
         do, view = msg["do"], entry.view
         if do == "load":
@@ -1226,3 +1228,4 @@ class BrowserViews:
         for vid in list(self._views):
             self._close(vid)
         self._pending_keys.clear()
+        self._first_loads.clear()

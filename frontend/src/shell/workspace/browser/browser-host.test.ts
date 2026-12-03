@@ -68,6 +68,14 @@ describe("opening a web page", () => {
     ctl.dispose();
   });
 
+  test("the same link in another spelling still finds its tab", () => {
+    const { ctl, calls } = harness([{ id: "t2", url: browserPageUrl("https://example.com") }]);
+    ctl.open("https://EXAMPLE.com");
+    ctl.open("https://example.com/");
+    expect(calls).toEqual(["show t2", "show t2"]);
+    ctl.dispose();
+  });
+
   test("a popup native made blank (no url yet) is still its own tab, adopting the view", () => {
     const { ctl, calls } = harness([]);
     ctl.onNative({ type: "open", url: null, view: "p5", from: "w1" });
