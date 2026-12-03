@@ -36,7 +36,8 @@ id carries a suffix and a dev server is not a bundle, and two writers would
 fight over one folder. ``FUSED_RENDER_SPOTLIGHT_APPS=1`` forces it on for a dev
 run or a branch build (a branch build's launchers open that build; a dev
 server's open the installed release app). The preference
-``spotlight_apps_enabled`` (default on) turned off removes every bundle.
+``spotlight_apps_enabled`` (an Experimental flag, default off) turned off
+removes every bundle.
 """
 from __future__ import annotations
 

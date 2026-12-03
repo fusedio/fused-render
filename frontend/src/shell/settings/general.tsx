@@ -103,8 +103,9 @@ export function NativeWindowsControl({ prefs, onChange }: PrefControlProps) {
 }
 
 // Spotlight launchers (spotlight_apps.py): one bundle per ~/Fused/app app in
-// ~/Applications/Fused Apps. On by default; off removes them. Only drawn in
-// the packaged release Mac app (`spotlight_apps.available`).
+// ~/Applications/Fused Apps. Experimental, off by default (opt-in); off
+// removes them. Only drawn in the packaged release Mac app
+// (`spotlight_apps.available`).
 export function SpotlightAppsControl({ prefs, onChange }: PrefControlProps) {
   return (
     <PrefToggleRow

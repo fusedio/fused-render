@@ -31,8 +31,8 @@ in a scaled iframe — opt-in, default off; see ``live_previews_enabled``),
 **monitor_enabled** (whether the process Monitor — status-bar System chip
 and /monitor page — is offered; opt-in, default off; see ``monitor_enabled``),
 **spotlight_apps_enabled** (whether the macOS app keeps a launcher bundle per
-``~/Fused/app`` app in ``~/Applications/Fused Apps`` for Spotlight — default
-ON, opt-out; see ``spotlight_apps_enabled``),
+``~/Fused/app`` app in ``~/Applications/Fused Apps`` for Spotlight —
+experimental, opt-in, default off; see ``spotlight_apps_enabled``),
 **marketplace_enabled** and **contrib_enabled** (legacy, no longer read: the
 Community and the GitHub contribution loop were opt-in switches until
 2026-10-29 and are always on now — ``marketplace_enabled()`` and
@@ -327,10 +327,11 @@ def native_windows_enabled() -> bool:
 def spotlight_apps_enabled() -> bool:
     """Whether the macOS app keeps one launcher bundle per app in
     ``~/Fused/app`` under ``~/Applications/Fused Apps``, so ⌘Space, Launchpad
-    and the Dock open Fused apps (spotlight_apps.py). Default ON (opt-out):
-    only a stored ``false`` turns it off, and off removes the bundles.
+    and the Dock open Fused apps (spotlight_apps.py). An Experimental flag,
+    default OFF (opt-in): only a stored ``true`` turns it on, and off removes
+    the bundles.
     """
-    return read_prefs().get("spotlight_apps_enabled") is not False
+    return read_prefs().get("spotlight_apps_enabled") is True
 
 
 def chromium_windows_enabled() -> bool:
@@ -1345,7 +1346,8 @@ def _prefs_response() -> dict:
         # the Preferences section stays hidden there.
         "native_windows": _native_windows_state(),
         # Whether Fused apps get launcher bundles for macOS Spotlight
-        # (default ON, opt-out); `available` only in the release Mac app.
+        # (experimental, opt-in, default off); `available` only in the
+        # release Mac app.
         "spotlight_apps": _spotlight_apps_state(),
         # The experimental Chromium engine for the macOS windows (opt-in):
         # `available` is "this process has native windows on macOS", and
