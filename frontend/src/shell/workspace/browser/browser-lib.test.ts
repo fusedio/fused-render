@@ -28,12 +28,14 @@ describe("the page's address", () => {
     const web = "https://example.com/a b?x=1&y=2#frag";
     const page = browserPageUrl(web);
     expect(page).toBe("/browser?url=" + encodeURIComponent(web));
-    expect(webUrlOf(page)).toBe(web);
-    expect(webUrlOf("http://127.0.0.1:1777" + page)).toBe(web);
+    // Read back canonical (the space as %20): what native will load.
+    const canon = "https://example.com/a%20b?x=1&y=2#frag";
+    expect(webUrlOf(page)).toBe(canon);
+    expect(webUrlOf("http://127.0.0.1:1777" + page)).toBe(canon);
     const adopted = browserPageUrl(web, "p4");
     expect(adopted).toBe(page + "&_v=p4");
     expect(adoptIdOf(adopted)).toBe("p4");
-    expect(webUrlOf(adopted)).toBe(web);
+    expect(webUrlOf(adopted)).toBe(canon);
     expect(adoptIdOf(page)).toBeNull();
   });
 
@@ -177,6 +179,9 @@ describe("holes", () => {
     const big = { x: 100, y: 100, width: 300, height: 300, r: 0 };
     const inner = { x: 120, y: 120, width: 10, height: 10, r: 0 };
     expect(finishHoles([inner, big, { ...big }], slot)).toEqual([big]);
+    // A rounded hole's corners are not part of it: a box there is kept.
+    const round = { ...big, r: 20 };
+    expect(finishHoles([{ x: 101, y: 101, width: 4, height: 4, r: 0 }, round], slot)).toHaveLength(2);
   });
 
   test("too many: the whole slot, so nothing of the app's is left covered", () => {
@@ -198,6 +203,9 @@ describe("holes", () => {
   });
 
   test("a rect as the protocol's tuple", () => {
-    expect(rectTuple({ x: 0.3, y: 48.24, width: 799.9, height: 600 })).toEqual([0.5, 48, 800, 600]);
+    // Rounded inward: never past the box it was cut to.
+    expect(rectTuple({ x: 0.3, y: 48.24, width: 799.9, height: 600 })).toEqual([0.5, 48.5, 799.5, 599.5]);
+    expect(rectTuple({ x: 1.375, y: 0, width: 1, height: 10 })).toEqual([1.5, 0, 0.5, 10]);
+    expect(rectTuple({ x: 232, y: 84, width: 1000, height: 734 })).toEqual([232, 84, 1000, 734]);
   });
 });

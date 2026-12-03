@@ -307,7 +307,7 @@ export default function BrowserPage() {
   // ⌘L (Ctrl+L off a Mac) anywhere in this page: the address field.
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.isComposing || e.repeat || e.shiftKey || e.altKey || !isMod(e) || e.key.toLowerCase() !== "l") return;
+      if (e.isComposing || e.repeat || e.shiftKey || e.altKey || !isMod(e) || (e.code !== "KeyL" && e.key.toLowerCase() !== "l")) return;
       e.preventDefault();
       e.stopPropagation();
       focusAddress();
@@ -342,6 +342,9 @@ export default function BrowserPage() {
     e.currentTarget.select();
   };
   const onFieldKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    // An input method's own Enter / Escape (confirming a composition) is
+    // not the reader submitting the address.
+    if (e.nativeEvent.isComposing) return;
     // The reader is at the field: it no longer needs holding there.
     wantsField.current = false;
     if (e.key === "Enter") {

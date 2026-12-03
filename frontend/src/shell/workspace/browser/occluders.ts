@@ -390,6 +390,10 @@ export function scanOcclusion(input: OcclusionInput): Occlusion {
   // is a catcher, which blocks rather than swallowing the page.
   const netHit = (hit: { box: Rect; r: number; painted: boolean }) => {
     if (!hit.painted && contains(hit.box, slot)) block = true;
+    // A box over the whole slot while a scrim is already recognised IS that
+    // scrim (the sample fell beside its dialog): the page is dimmed, not cut
+    // out whole.
+    else if (block && dim && contains(hit.box, slot)) return;
     else addHole(hit.box, hit.r);
   };
 

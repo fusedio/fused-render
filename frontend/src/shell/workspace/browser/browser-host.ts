@@ -162,7 +162,8 @@ export class BrowserHostController implements WorkspaceBrowserApi {
     // back by a web view that had the keyboard (`onKey`) — puts the keyboard
     // in the shown browser tab's address field. Any other tab: not ours.
     this.keyHandler = (e) => {
-      if (e.isComposing || e.repeat || e.shiftKey || e.altKey || !isMod(e) || e.key.toLowerCase() !== "l") return;
+      // By physical key too: ⌘L is ⌘L on a layout whose L types another letter.
+      if (e.isComposing || e.repeat || e.shiftKey || e.altKey || !isMod(e) || (e.code !== "KeyL" && e.key.toLowerCase() !== "l")) return;
       const shown = this.shownPort();
       if (!shown) return;
       try {
@@ -519,7 +520,10 @@ export class BrowserHostController implements WorkspaceBrowserApi {
       this.keyReturn = next;
       if (give && !typingIn(document.activeElement)) postBrowserNative({ op: "focus", id });
     }
-    return browserShown;
+    // A sync native did not take (the post failed) is still owed: the loop
+    // goes on until it lands, even with no browser tab shown — or a view
+    // could stay over the tab the reader switched to.
+    return browserShown || json !== this.last;
   }
 
   /** A page's slot (`slot`, its own viewport px) in host px, cut to its

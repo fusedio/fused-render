@@ -148,7 +148,7 @@ class _Entry:
     __slots__ = ("id", "clip", "view", "delegate", "dim", "mask", "frame", "holes",
                  "deadline", "last_state", "was_loading", "queued", "keeper",
                  "probed", "icon", "held", "touched", "menu_until", "free_download",
-                 "dialogs", "muted", "icon_budget")
+                 "dialogs", "muted", "icon_budget", "download_press")
 
     def __init__(self, vid, clip, view, delegate):
         self.id = vid
@@ -181,6 +181,7 @@ class _Entry:
         # Per address: one download nobody pressed for, the dialogs shown,
         # "no more dialogs from this page", the icon reports still taken.
         self.free_download = True
+        self.download_press = 0.0
         self.dialogs = 0
         self.muted = False
         self.icon_budget = ICON_REPORTS
@@ -483,6 +484,8 @@ class BrowserViews:
         self._pending_keys: dict[int, object] = {}
         self._key_seq = 0
         self._popup_seq = 0
+        # A `load` asked for a view the next sync will make.
+        self._first_loads: dict[str, str] = {}
         # A site's answers, by origin and kind, for as long as the window
         # lives — and the questions on their way to the reader.
         self._permissions: dict[tuple[str, str], bool] = {}
@@ -557,7 +560,8 @@ class BrowserViews:
                     # without its opener. The tab closes instead.
                     self._emit({"type": "close", "id": spec["id"]})
                     continue
-                entry = self._create(spec["id"], spec["url"])
+                entry = self._create(
+                    spec["id"], self._first_loads.pop(spec["id"], None) or spec["url"])
                 if entry is None:
                     continue
             # The host knows it now: no longer a popup waiting for its tab.
@@ -719,6 +723,10 @@ class BrowserViews:
     def _nav(self, msg: dict) -> None:
         entry = self._views.get(msg["id"])
         if entry is None:
+            if msg["do"] == "load" and not bp.is_native_id(msg["id"]):
+                # Asked a frame before the sync that makes the view (a page
+                # that loads as it mounts): that address is its first page.
+                self._first_loads = {msg["id"]: msg["url"]}
             return
         do, view = msg["do"], entry.view
         if do == "load":
@@ -782,15 +790,19 @@ class BrowserViews:
 
     # ---- what the views report ------------------------------------------------------
 
-    def _emit(self, detail: dict) -> None:
+    def _emit(self, detail: dict) -> bool:
+        """Hand ``detail`` to the host document. False when it could not be
+        handed over (the host's view is gone, the call raised)."""
         window = self.window
         host = window.webview if window is not None else None
         if host is None:
-            return
+            return False
         try:
             host.evaluateJavaScript_completionHandler_(bp.event_script(detail), None)
+            return True
         except Exception:  # noqa: BLE001 — the host document is going away
             logger.debug("browser event not delivered", exc_info=True)
+            return False
 
     def view_changed(self, vid: str) -> None:
         """KVO fired (several keys change in one turn of a navigation): one
@@ -855,9 +867,10 @@ class BrowserViews:
         title, icon and any failure are told again."""
         entry.last_state = None
         self.view_changed(entry.id)
-        icon, entry.icon = entry.icon, None
-        if icon:
-            self.view_icon(entry.id, icon)
+        if entry.icon:
+            # Already checked when the page reported it: told again as it
+            # is, not counted against the page's reports.
+            self._emit({"type": "icon", "id": entry.id, "href": entry.icon})
         held, entry.held = entry.held, None
         if held:
             self._emit(held)
@@ -920,8 +933,8 @@ class BrowserViews:
         if source is not None and not self._spend_press(source):
             logger.info("browser view %s: a tab without a press refused", source)
             return False
-        self._emit(bp.open_event(url, None, source))
-        return True
+        # Not handed over: the caller opens the link where it did before.
+        return self._emit(bp.open_event(url, None, source))
 
     def popup(self, source: str, url: str | None):
         """A web page's `window.open` / `target=_blank`: the view for it,
@@ -1021,7 +1034,11 @@ class BrowserViews:
         entry = self._views.get(vid)
         if entry is None:
             return False
-        if entry.touched > 0 and 0 <= time.monotonic() - entry.touched <= bp.DOWNLOAD_INPUT_S:
+        if (entry.touched > 0 and entry.touched != entry.download_press
+                and 0 <= time.monotonic() - entry.touched <= bp.DOWNLOAD_INPUT_S):
+            # One download per press (the press itself stays good for the
+            # tab it may open).
+            entry.download_press = entry.touched
             return True
         if entry.free_download:
             entry.free_download = False

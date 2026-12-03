@@ -913,3 +913,26 @@ def test_only_a_workspace_host_may_say_hello(env):
     env.sync({"id": "w2", "url": "https://example.com/"})
     assert len(env.made) == 1 and env.views.open_tab("https://x.example/") is False
 
+
+def test_a_load_asked_before_the_view_exists_is_its_first_page(env):
+    _hello(env)
+    env.post(op="nav", id="w1", do="load", url="http://localhost:3000/")
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    assert env.made[0].loads == ["http://localhost:3000/"]
+
+
+def test_a_press_is_good_for_one_download(env):
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    env.views._views["w1"].free_download = False
+    env.press("w1")
+    assert env.views.download_allowed("w1") is True
+    assert env.views.download_allowed("w1") is False
+    assert env.views.popup("w1", "https://ok.example/") is not None    # the press still opens its tab
+
+
+def test_a_tab_that_could_not_be_asked_for_is_not_claimed(env):
+    _hello(env)
+    env.window.webview = None
+    assert env.views.open_tab("https://github.com/x") is False
+

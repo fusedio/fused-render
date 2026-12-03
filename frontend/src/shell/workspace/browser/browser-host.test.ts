@@ -44,7 +44,13 @@ function harness(tabs: { id: string; url: string }[]) {
   return { ctl, calls, posted, port, frameWin, events };
 }
 
+// A loop harness still standing when its test ends (an assertion failed
+// before `done`): undone here, so the next test starts with the real rAF.
+let loopCleanup: (() => void) | null = null;
+
 afterEach(() => {
+  loopCleanup?.();
+  loopCleanup = null;
   delete win.parent;
   delete win.webkit;
   resetBrowserTabsForTests();
@@ -152,6 +158,7 @@ describe("a page and its view", () => {
   test("a port with a junk id is never taken", () => {
     const { ctl, port, frameWin, events } = harness([]);
     ctl.attach(frameWin, { ...port, id: "bad id" });
+    ctl.onNative({ type: "crash", id: "bad id" });
     ctl.onNative({ type: "crash", id: "w1" });
     expect(events).toEqual([]);
     ctl.dispose();
@@ -298,6 +305,11 @@ async function loopHarness(active: string) {
     focusAddress: () => {},
   });
   const lastSync = () => posted.filter((m) => m.op === "sync").pop()?.views ?? null;
+  const cleanup = () => {
+      ctl.dispose();
+      g.requestAnimationFrame = raf;
+  };
+  loopCleanup = cleanup;
   return {
     ctl,
     a,
@@ -309,8 +321,8 @@ async function loopHarness(active: string) {
       shown = id;
     },
     done: () => {
-      ctl.dispose();
-      g.requestAnimationFrame = raf;
+      if (loopCleanup === cleanup) loopCleanup = null;
+      cleanup();
     },
   };
 }

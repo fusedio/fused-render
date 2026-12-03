@@ -74,7 +74,14 @@ export function webUrlOf(tabUrl: string): string | null {
   }
   if (path !== BROWSER_PAGE) return null;
   const url = decoded(rawParam(query, WEB_URL_PARAM));
-  return isWebUrl(url) ? url : null;
+  if (!isWebUrl(url)) return null;
+  // Canonical (a space becomes %20): native loads only an address with no
+  // raw space or control character in it.
+  try {
+    return new URL(url).href;
+  } catch {
+    return null;
+  }
 }
 
 /** The view id a `/browser` tab url asks its page to adopt, or null. */
@@ -308,7 +315,9 @@ export function finishHoles(holes: readonly Hole[], slot: Rect): Hole[] {
     clipped.push(out);
   }
   const kept = clipped.filter(
-    (h, i) => !clipped.some((o, j) => j !== i && contains(o, h) && (!contains(h, o) || j < i)),
+    // Inside a ROUNDED hole's bounds is not inside its shape (its corners):
+    // only a square-cornered hole swallows what its box holds — or a twin.
+    (h, i) => !clipped.some((o, j) => j !== i && contains(o, h) && (contains(h, o) ? j < i && o.r <= h.r : o.r === 0)),
   );
   if (kept.length > MAX_HOLES) return [{ x: half(slot.x), y: half(slot.y), width: half(slot.width), height: half(slot.height), r: 0 }];
   return kept;
@@ -316,7 +325,13 @@ export function finishHoles(holes: readonly Hole[], slot: Rect): Hole[] {
 
 /** A rect as the protocol's `[x, y, w, h]`, rounded. */
 export function rectTuple(r: Rect): [number, number, number, number] {
-  return [half(r.x), half(r.y), half(r.width), half(r.height)];
+  // Rounded INWARD (the near edge up, the far edge down): the view never
+  // reaches past the box it was cut to by a fraction of a pixel.
+  const x = Math.ceil(r.x * 2) / 2;
+  const y = Math.ceil(r.y * 2) / 2;
+  const right = Math.floor((r.x + r.width) * 2) / 2;
+  const bottom = Math.floor((r.y + r.height) * 2) / 2;
+  return [x, y, Math.max(0, right - x), Math.max(0, bottom - y)];
 }
 
 /** A hole as the protocol's `[x, y, w, h, r]`. */

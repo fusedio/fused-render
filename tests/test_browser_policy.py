@@ -359,3 +359,12 @@ def test_a_press_in_a_hole_is_the_shells():
     assert bp.in_hole(holes, 0, 84)
     assert not bp.in_hole(holes, 600, 400) and not bp.in_hole(holes, 240, 84 + 180)
     assert not bp.in_hole([], 1, 1)
+
+
+def test_numbers_and_keys_that_would_raise_are_just_refused():
+    big = "9" * 400
+    assert bp.parse_message('{"op":"sync","dpr":%s,"views":[{"id":"w1","rect":[0,0,%s,10]}]}' % (big, big)) == {
+        "op": "sync", "dpr": None,
+        "views": [{"id": "w1", "url": None, "rect": None, "holes": [], "block": False, "dim": None}]}
+    assert bp.combo_of("\u0130", 1 << 20) is None      # one character, two once lower-cased
+

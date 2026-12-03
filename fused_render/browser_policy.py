@@ -115,7 +115,10 @@ def is_native_id(vid) -> bool:
 def _num(value) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    value = float(value)
+    try:
+        value = float(value)
+    except OverflowError:  # an integer too long for a float
+        return None
     return value if math.isfinite(value) and abs(value) < 1e7 else None
 
 
@@ -458,6 +461,8 @@ def combo_of(chars, flags) -> str | None:
     if not isinstance(chars, str) or len(chars) != 1:
         return None
     key = chars.lower()
+    if len(key) != 1:  # one character that lower-cases to two (`İ`)
+        return None
     code = ord(key)
     # Function and arrow keys arrive as private-use characters.
     if key.isspace() or code < 0x21 or code == 0x7F or 0xF700 <= code <= 0xF8FF:
