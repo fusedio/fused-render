@@ -70,8 +70,8 @@ export interface WsOpenTab {
   url: string;
   kind: string;
   icon: string | null;
-  /** The canvas it shows, by name (its initials tile), else null. */
-  canvas?: string | null;
+  /** The canvas it shows (its initials tile), else null. */
+  canvas?: { env: string; name: string } | null;
   home: boolean;
 }
 

@@ -694,7 +694,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     label: app.name,
     icon: (
       <span className="sidebar-rail-canvas-glyph" aria-hidden="true">
-        <CanvasTile name={app.canvas?.name ?? app.name} size={16} />
+        <CanvasTile name={app.canvas?.name ?? app.name} env={app.canvas?.env ?? ""} size={16} />
       </span>
     ),
     href: canvasRowHref(app) ?? appPageUrl(app.path),
@@ -882,7 +882,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
       leftItems.push({
         key: "canvas:" + app.path,
         title: app.name,
-        icon: <CanvasTile name={app.canvas?.name ?? app.name} size={16} />,
+        icon: <CanvasTile name={app.canvas?.name ?? app.name} env={app.canvas?.env ?? ""} size={16} />,
         show: canvasShow({ path: app.path, embedUrl: embedUrlForFsPath }),
         active: !!app.canvas && !!onCanvas && onCanvas.env === app.canvas.env && onCanvas.name === app.canvas.name,
         onOpen: openOr(href, () => railGo("canvases", href)),
