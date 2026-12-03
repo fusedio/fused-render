@@ -15,6 +15,7 @@ the engine_id and the proxied paths are opaque.
 import asyncio
 import contextlib
 import json
+import logging
 import sys
 
 from fastapi import APIRouter, Body, Header, Request
@@ -25,6 +26,7 @@ from fused_render.server.common import _error, _require_fused
 from fused_render.server.engine_forward import _forward
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 @router.post("/api/engines/{engine_id}/ensure")
@@ -164,8 +166,11 @@ async def api_engine_proxy(engine_id: str, path: str, request: Request,
 
         try:
             held = await asyncio.to_thread(background_apps.hold_for_env, child)
-        except (engine_host.EngineError, OSError) as e:
+        except engine_host.EngineError as e:
             return _error(str(e), status=502)
+        except Exception:
+            logger.exception("background app %s: env check failed, forwarding", child.folder)
+            held = None
         if held is not None:
             return held
         child = engine_host.current(engine_id)

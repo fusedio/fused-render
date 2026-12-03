@@ -557,6 +557,9 @@ def test_a_fresh_main_app_waits_for_its_venv_instead_of_failing_on_the_fallback(
                             json={"html": str(folder / "index.html")}, headers=HDRS)
         assert start.json()["installing"] is True
         assert engine_host.current(eid).python == sys.executable
+        with monkeypatch.context() as m:
+            m.setattr(background_apps, "hold_for_env", lambda c: 1 / 0)
+            assert call().json()["error"]["type"] == "ModuleNotFoundError"
 
         first = call().json()
         assert first["error"]["type"] == "EnvNotInstalled", first
