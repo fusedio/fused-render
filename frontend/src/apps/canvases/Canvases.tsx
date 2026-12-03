@@ -794,8 +794,18 @@ export default function Canvases() {
     if (!uploadFile) throw new Error("No zip selected");
     setError(null);
     await importCanvas(env, name, uploadFile);
-    await cloneCanvas(env, name);
-    await startSyncForOpen(env, name);
+    // From here the canvas exists: a retry from the dialog would import it
+    // again and hit "already exists". A failed open closes the dialog and
+    // leaves the canvas on the page to open from its card.
+    try {
+      await cloneCanvas(env, name);
+      await startSyncForOpen(env, name);
+    } catch (e) {
+      setUploadFile(null);
+      setError(`Uploaded ${name}, but it could not be opened: ${(e as Error).message}`);
+      void refresh();
+      return;
+    }
     navigateUrl(canvasWorkspacePath(env, name));
   };
 
