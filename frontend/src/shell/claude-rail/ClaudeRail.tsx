@@ -4893,12 +4893,15 @@ export function ClaudeRail({
           <button
             type="button"
             data-rail-door="show-panel"
-            className="sidebar-rail-btn claude-rail-item"
-            {...doorHint("Show the panel", false, "none")}
-            aria-label="Show the panel"
+            className={"sidebar-rail-btn claude-rail-item" + (panel.open ? " is-open" : "")}
+            {...doorHint(panel.open ? "Hide the panel" : "Show the panel", false, "none")}
+            aria-label={panel.open ? "Hide the panel" : "Show the panel"}
+            aria-pressed={panel.open}
             onClick={() => {
               hideHint();
-              panel.openHome();
+              // A TOGGLE that keeps its seat (owner, 2026-12-03).
+              if (panel.open) panel.hide();
+              else panel.openHome();
             }}
           >
             <PanelIcon side="right" />

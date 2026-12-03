@@ -872,8 +872,8 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     },
   ];
   // RECENT: apps and canvases in one list, last opened first (sidebar-rail-lib
-  // `railRecents`) — each icon the rail's app or canvas door. A click is a
-  // plain navigation and STAMPS NOTHING: the host stamps the row's open
+  // `railRecents`) — each icon the rail's app or canvas door. A click asks the
+  // host for a tab of its own (`pageTab`) and STAMPS NOTHING: the host stamps the row's open
   // itself when a tab opens on it (WorkspaceHost → newtab-rows
   // `stampDeskOpen`), and a click on one whose tab is already open is a
   // switch, which must not reorder the list. No unread dot, as on the rail
@@ -894,7 +894,10 @@ export default function GlobalSidebar({ config }: { config: Config }) {
       active: app.canvas
         ? !!hereCanvas && hereCanvas.env === app.canvas.env && hereCanvas.name === app.canvas.name
         : hereApp === app.path,
-      onClick: () => void navigateUrl(href),
+      // A tab of its own, never the reader's tab taken over (owner,
+      // 2026-12-03: "from left sidebar don't replace the tab, always a new
+      // tab from recents") — the host switches to the one already open.
+      onClick: pageTab(href),
       // A canvas keeps the expanded row's right-click menu, as on the rail
       // outside a host.
       ...(app.canvas
@@ -919,9 +922,10 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     href: b.url,
     active: b.url === here,
     // Armed, as the row's own click arms it (Update-bookmark tracking).
+    // …and a tab of its own, as Recent's icons (above).
     onClick: () => {
       armBookmark(b.id, b.url);
-      void navigateUrl(b.url);
+      pageTab(b.url)();
     },
   }));
   const tabsFoot: SidebarRailItem[] = [...(setupDoor ? [setupDoor] : []), prefsDoor];

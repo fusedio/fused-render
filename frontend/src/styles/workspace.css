@@ -290,14 +290,9 @@
   color: var(--fg-muted);
   white-space: nowrap;
 }
-/* A "+" row (New app, Canvas) reads as quietly as the page's
-   (.ws-newtab-add). */
-.ws-newmenu .ws-newmenu-add {
-  color: var(--fg-muted);
-}
-.ws-newmenu .ws-newmenu-add[data-highlighted] {
-  color: var(--fg);
-}
+/* A "+" row (New app, Canvas) wears the menu's own colour, as Search above
+   it does (owner, 2026-12-03: "why are + new app and + canvas different
+   color" — muted, the row under the pointer alone read bright). */
 .ws-newmenu-add .ws-newtab-ico {
   color: inherit;
 }
