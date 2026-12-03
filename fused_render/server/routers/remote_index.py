@@ -13,14 +13,22 @@ box treats those as one condition, so they answer 200 with `enabled: false` /
   end in "/" and its size/mtime are null. `under` (an `s3://` folder
   address) scopes the search to that folder's subtree — the S3 folder
   view, with the local folder search's query grammar and `mode`/`pattern`
-  in the answer; absent, the whole bucket (Home, the launcher). The query runs on a worker thread and is interrupted
+  in the answer; absent, the whole bucket (Home, the launcher), where
+  `<bucket>/<text>` into a bucket with no copy here answers `ready` with
+  no hits and `not_downloaded: [<index roots>]`. The query runs on a worker thread and is interrupted
   (duckdb `interrupt`) when the client disconnects, through the same
   `cancellable` / `CancelToken` machinery `/api/index/rank` uses; an
   abandoned request answers 499 to nobody.
+- POST /sync (X-Fused) `{"id"}?` → `{ok}`: a sync pass now; with an id,
+  that index is selected first. POST /select (X-Fused) `{"ids": [...]}` →
+  `{ok}`: the whole selection of indexes kept on this machine
+  (remote_buckets **Selection**). POST /remove (X-Fused) `{"id"}` → `{ok}`:
+  that index out of the selection and its local copy deleted.
 """
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 
 from fastapi import APIRouter, Header, Query, Request
@@ -126,6 +134,11 @@ async def api_remote_index_rank(request: Request, q: str = Query(default=""),
 # `{bucket, mode: "search"|"list", hits: [{url, is_dir, size, modified}],
 #   truncated, cursor}` — `modified` ISO-8601 UTC or null, folders size null.
 # In list mode `truncated` is "more pages follow" (cursor is not null).
+# Search mode adds `not_searched` (the `s3://` roots of indexes with no copy
+# on this machine) when there are any, so an empty answer is not read as
+# "no such file". `path` inside an index with no copy that no pass will fetch
+# (left out of the selection, or held), and `q` = `<bucket>/<text>` into a
+# bucket with no copy, are 409 `index_not_downloaded`, not a 503 to retry.
 
 #: Hits per call when `limit` is absent, and the most one call returns.
 SEARCH_LIMIT = 20
@@ -134,7 +147,16 @@ SEARCH_LIMIT_MAX = 200
 SUMMARY_TOP = 15
 
 
-def _not_ready() -> JSONResponse:
+def _not_ready(ix=None) -> JSONResponse:
+    """503 `index_not_ready`, or for an index with no copy here that no pass
+    will fetch (left out of the selection, or held for the onboarding
+    picker), 409 `index_not_downloaded`: "try again" would loop the agent."""
+    from fused_render import remote_buckets
+
+    if ix is not None and not remote_buckets.will_fetch(ix.id):
+        return _error(f"The index of {canonical_url(ix.bucket, ix.prefix)} is not downloaded "
+                      "on this machine (the user chose not to keep it).",
+                      "index_not_downloaded", 409)
     remote_index.retry_if_needed()
     message = "The S3 file index is still loading. Try again in a moment."
     try:
@@ -162,7 +184,7 @@ def _summary(ix, bucket: str, prefix: str) -> dict | JSONResponse:
     remote_index.retry_if_needed()
     out = remote_index.summary(ix, prefix, SUMMARY_TOP)
     if out is None:
-        return _not_ready()
+        return _not_ready(ix)
     if prefix and not out["files"] and remote_index.has_dir(ix, prefix) is False:
         return _error(f"{canonical_url(bucket, prefix)} does not exist", "not_found", 404)
     iso = remote_access.iso_utc
@@ -185,7 +207,7 @@ def _search_list(ix, bucket: str, prefix: str, cursor: str | None, limit: int,
     except ValueError:
         return _error("the listing cursor is not valid", "bad_url", 400)
     if page is None:
-        return _not_ready()
+        return _not_ready(ix)
     entries = page.get("entries") or []
     nxt = page.get("cursor") or None
     if not entries and not nxt and prefix and remote_index.has_dir(ix, prefix) is False:
@@ -262,21 +284,114 @@ async def api_remote_index_search(request: Request, q: str = Query(default=""),
             return _error("searching the S3 file index failed", "internal", 500)
     if not out.get("ready"):
         return await asyncio.to_thread(_not_ready)
-    return {"bucket": None, "mode": "search",
-            "hits": [_hit(h["url"], bool(h["is_dir"]), h.get("size"), h.get("mtime"))
-                     for h in out["hits"]],
-            "truncated": bool(out.get("truncated")), "cursor": None}
+    if out.get("not_downloaded") and not out["hits"]:
+        # `<bucket>/<text>` into a bucket with no copy here: say so rather
+        # than answer "nothing found" (or search the text everywhere else).
+        return _error(f"The index of {', '.join(out['not_downloaded'])} is not downloaded on "
+                      "this machine.", "index_not_downloaded", 409)
+    answer = {"bucket": None, "mode": "search",
+              "hits": [_hit(h["url"], bool(h["is_dir"]), h.get("size"), h.get("mtime"))
+                       for h in out["hits"]],
+              "truncated": bool(out.get("truncated")), "cursor": None}
+    missing = await asyncio.to_thread(_not_searched)
+    if missing:
+        answer["not_searched"] = missing
+    return answer
 
 
-@router.post("/api/remote-index/sync")
-def api_remote_index_sync(x_fused: str | None = Header(default=None)):
-    """Read the manifest and sync every index that moved, now ("refresh now")."""
+def _not_searched() -> list[str]:
+    """The roots of the indexes `rank` could not read (no copy here)."""
+    from fused_render import remote_buckets
+
+    return [canonical_url(ix.bucket, ix.prefix) for ix in remote_buckets.indexes()
+            if remote_index.open_store(ix) is None]
+
+
+async def _body(request: Request):
+    """The JSON body, or None when there is none; parsed by hand so a bad one
+    is the contract's 400 `bad_url`, not FastAPI's 422 (and a bodiless POST,
+    which is what /sync always was, stays valid). Raises ValueError."""
+    raw = await request.body()
+    if not raw.strip():
+        return None
+    try:
+        return json.loads(raw)
+    except (ValueError, RecursionError):
+        raise ValueError("the request body is not JSON") from None
+
+
+def _refused(x_fused: str | None) -> JSONResponse | None:
     if _require_fused(x_fused) is not None:
         return _error("missing or invalid X-Fused header", "forbidden", 403)
     if not canvases_enabled():
         return _error("the Fused integration is off — turn on Fused Workbench in Preferences",
                       "disabled", 403)
+    return None
+
+
+@router.post("/api/remote-index/sync")
+async def api_remote_index_sync(request: Request, x_fused: str | None = Header(default=None)):
+    """Read the manifest and sync every selected index that moved, now
+    ("refresh now"). Body `{"id"}` (optional) first makes sure that index is
+    selected (`remote_buckets.want`): the s3:// page's per-bucket sync."""
+    refused = _refused(x_fused)
+    if refused is not None:
+        return refused
     from fused_render import remote_buckets
 
-    remote_buckets.kick()
+    try:
+        body = await _body(request)
+    except ValueError:
+        body = False
+    if body is None or (isinstance(body, dict) and body.get("id") is None):
+        await asyncio.to_thread(remote_buckets.kick)
+        return {"ok": True}
+    ident = body.get("id") if isinstance(body, dict) else None
+    if not isinstance(ident, str) or not ident:
+        return _error('the request body must be empty or {"id": "<index id>"}', "bad_url", 400)
+    if not await asyncio.to_thread(remote_buckets.want, ident):
+        return _error(f"no index {ident!r} for this account", "not_found", 404)
+    return {"ok": True}
+
+
+@router.post("/api/remote-index/remove")
+async def api_remote_index_remove(request: Request, x_fused: str | None = Header(default=None)):
+    """Take one index off this machine (`{"id"}`): out of the selection, its
+    store deleted, a download of it in flight dropped (`remote_buckets.
+    remove`). `sync {"id"}` later downloads it again."""
+    refused = _refused(x_fused)
+    if refused is not None:
+        return refused
+    try:
+        body = await _body(request)
+    except ValueError:
+        body = None
+    ident = body.get("id") if isinstance(body, dict) else None
+    if not isinstance(ident, str) or not ident:
+        return _error('the request body must be {"id": "<index id>"}', "bad_url", 400)
+    from fused_render import remote_buckets
+
+    if not await asyncio.to_thread(remote_buckets.remove, ident):
+        return _error(f"no index {ident!r} for this account", "not_found", 404)
+    return {"ok": True}
+
+
+@router.post("/api/remote-index/select")
+async def api_remote_index_select(request: Request, x_fused: str | None = Header(default=None)):
+    """Store which indexes this machine keeps (`{"ids": [...]}`, the whole
+    selection; ids not in the manifest are dropped) and kick a pass. The
+    onboarding picker's Save, and what ends its hold."""
+    refused = _refused(x_fused)
+    if refused is not None:
+        return refused
+    try:
+        body = await _body(request)
+    except ValueError:
+        body = None
+    ids = body.get("ids") if isinstance(body, dict) else None
+    if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
+        return _error('the request body must be {"ids": ["<index id>", …]}', "bad_url", 400)
+    from fused_render import remote_buckets
+
+    await asyncio.to_thread(remote_buckets.select, ids)
     return {"ok": True}

@@ -132,7 +132,11 @@ def rank(q: str, limit: int, ranked: bool, token=None, under: tuple | None = Non
     whitespace wildcards, a leading "/"), and the answer carries its `mode`
     and `pattern` for highlighting.
 
-    Without `under` every index the account can read is searched, and the
+    Without `under` every index with a store on this machine is searched
+    (one with no copy that no pass will fetch, left out or held, is skipped;
+    with only such indexes the answer is ready with no hits, never "not
+    ready"; `<bucket>/<text>` into a bucket with no copy at all answers
+    ready with `not_downloaded`, its index roots), and the
     query is address-aware: a bucket's name (or part of it) offers that
     bucket as a hit, `s3://` lists the buckets, and `<bucket>/<text>` or
     `s3://<bucket>/<text>` searches `<text>` inside that bucket only. Each
@@ -148,9 +152,20 @@ def rank(q: str, limit: int, ranked: bool, token=None, under: tuple | None = Non
     from fused_render import remote_buckets
     from fused_render.index.query import search_ranked
 
-    stores = [(ix, o) for ix in remote_buckets.indexes() if (o := open_store(ix)) is not None]
-    if not stores:
+    # Buckets come from the MANIFEST (every index the account can read), so
+    # an index with no copy here still lists, still offers its bucket by
+    # name, and `<bucket>/<text>` still scopes to it; only text search needs
+    # a store. An index with no copy is "on its way" only when a pass would
+    # fetch it (`remote_buckets.wanted`); one left out, or held, is not on
+    # this machine and never reads as loading.
+    ixs = remote_buckets.indexes()
+    if not ixs:
         return empty
+    stores = [(ix, o) for ix in ixs if (o := open_store(ix)) is not None]
+    have = {ix.id for ix, _ in stores}
+    picked = remote_buckets.pick()
+    coming = {ix.id for ix in ixs if ix.id not in have
+              and remote_buckets.wanted(ix.id, picked, False)}
     text = (q or "").strip()
     low = text.lower()
     scheme = "s3://"
@@ -161,12 +176,18 @@ def rank(q: str, limit: int, ranked: bool, token=None, under: tuple | None = Non
         listing = not low
     elif len(low) >= 3 and scheme.startswith(low):
         listing, text, low = True, "", ""
-    buckets = list(dict.fromkeys(ix.bucket for ix, _ in stores))
+    buckets = list(dict.fromkeys(ix.bucket for ix in ixs))
     hits = []
     scoped = next((b for b in buckets if low.startswith(b + "/")), None)
     if scoped is not None:
         text = text[len(scoped) + 1:]
         stores = [(ix, o) for ix, o in stores if ix.bucket == scoped]
+        if not stores and text.strip():
+            if any(ix.bucket == scoped and ix.id in coming for ix in ixs):
+                return empty
+            return {"ready": True, "hits": [], "total": 0, "truncated": False,
+                    "not_downloaded": [canonical_url(ix.bucket, ix.prefix)
+                                       for ix in ixs if ix.bucket == scoped]}
     else:
         for b in buckets:
             if listing or (low and low in b):
@@ -175,6 +196,8 @@ def rank(q: str, limit: int, ranked: bool, token=None, under: tuple | None = Non
     hits = hits[:max(0, limit)]
     if not text.strip() or listing:
         return {"ready": True, "hits": hits, "total": len(hits), "truncated": False}
+    if not stores and coming:
+        return empty
     room = max(0, limit - len(hits))
     answers, truncated = [], False
     for ix, (cfg, root, _m) in stores:

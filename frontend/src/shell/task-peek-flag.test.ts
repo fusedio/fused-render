@@ -188,7 +188,8 @@ describe("the markup adds nothing when the feature is off", () => {
   it("keeps the nav epoch's ignore list empty", () => {
     // On main a traversal is judged on the whole URL; off, it still is.
     expect(APP).toContain("const NO_PAGE_PARAMS: readonly string[] = [];");
-    expect(APP).toContain("useNavEpoch(taskPeekOn ? PAGE_PARAMS : NO_PAGE_PARAMS)");
+    // (The setup wizard's route ignores its own `?step=` first, peek or no peek.)
+    expect(APP).toContain("useNavEpoch(onWizard ? ONBOARDING_PAGE_PARAMS : taskPeekOn ? PAGE_PARAMS : NO_PAGE_PARAMS)");
   });
 
   it("leaves the sidebar's collapse exactly as it was", () => {

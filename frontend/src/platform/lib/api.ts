@@ -423,6 +423,10 @@ export interface OnboardingState {
   // Third leg of the auto-show rule (shell/onboarding/state): a wizard that
   // has been opened is never auto-shown again. Optional: older server.
   opened_at?: number | null;
+  // Which first run this is — the answer to "Do you already use Fused Workbench?" (server TRACKS).
+  // Null until it is answered; a state from before the question reads
+  // `local`. Optional: an older server does not send it (treated as local).
+  track?: OnboardingTrack | null;
   // Per-step progress (the meter): what each step last reported about itself,
   // overruled server-side where the truth is cheap to see. Optional: an older
   // server does not send it. Rules live in shell/onboarding/progress.ts.
@@ -432,6 +436,10 @@ export interface OnboardingState {
   newsletter?: OnboardingNewsletter;
   version: number;
 }
+
+/** `local`: apps and AI on this machine. `workbench`: the desktop editor
+ *  for Fused Workbench. Both end on the Home step. */
+export type OnboardingTrack = "local" | "workbench";
 
 export interface OnboardingNewsletter {
   email: string | null;
@@ -492,6 +500,11 @@ export function getNewsletter(): Promise<OnboardingNewsletter & { suggested: str
     (400) or an unreachable provider (502); replies with the full snapshot. */
 export function subscribeNewsletter(email: string): Promise<OnboardingState> {
   return postJson<OnboardingState>("/api/onboarding/newsletter", { email });
+}
+
+/** The onboarding question's answer. Replies with the whole snapshot. */
+export function setOnboardingTrack(track: OnboardingTrack): Promise<OnboardingState> {
+  return postJson<OnboardingState>("/api/onboarding/track", { track });
 }
 
 export function setOnboardingStage(
@@ -744,15 +757,26 @@ export function getAgentHealth(backend: string): Promise<ClaudeHealth> {
   return getJson<ClaudeHealth>(agentRoute(backend, "health"));
 }
 
-export function refreshAgentHealth(backend: string): Promise<ClaudeHealth> {
-  return postJson<ClaudeHealth>(agentRoute(backend, "health/refresh"), {});
+/** `evenIfOff`: the first-run Agent step's opt-in past the D17 switch
+ *  (`{"even_if_off": true}`), accepted by refresh, install and login on the
+ *  non-Claude agents' routes; Claude's routes have no switch to skip and
+ *  ignore it. Every other caller leaves it off and gets today's 400. */
+export interface AgentSetupOpts {
+  evenIfOff?: boolean;
+}
+
+const offFlag = (opts?: AgentSetupOpts) => (opts?.evenIfOff ? { even_if_off: true } : {});
+
+export function refreshAgentHealth(backend: string, opts?: AgentSetupOpts): Promise<ClaudeHealth> {
+  return postJson<ClaudeHealth>(agentRoute(backend, "health/refresh"), offFlag(opts));
 }
 
 export function startAgentInstall(
   backend: string,
   action: "install" | "update" = "install",
+  opts?: AgentSetupOpts,
 ): Promise<ClaudeInstallStatus> {
-  return postJson<ClaudeInstallStatus>(agentRoute(backend, "install"), { action });
+  return postJson<ClaudeInstallStatus>(agentRoute(backend, "install"), { action, ...offFlag(opts) });
 }
 
 export function getAgentInstall(backend: string): Promise<ClaudeInstallStatus> {
@@ -761,10 +785,10 @@ export function getAgentInstall(backend: string): Promise<ClaudeInstallStatus> {
 
 export function startAgentLogin(
   backend: string,
-  opts?: { plaintext?: boolean },
+  opts?: { plaintext?: boolean } & AgentSetupOpts,
 ): Promise<ClaudeLoginStatus> {
   return postJson<ClaudeLoginStatus>(
-    agentRoute(backend, "login"), opts?.plaintext ? { plaintext: true } : {});
+    agentRoute(backend, "login"), { ...(opts?.plaintext ? { plaintext: true } : {}), ...offFlag(opts) });
 }
 
 export function getAgentLogin(backend: string): Promise<ClaudeLoginStatus> {

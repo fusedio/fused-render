@@ -116,12 +116,19 @@ def _ix(bucket: str, key: str):
     return ix
 
 
-def _not_ready(bucket: str = "S3") -> RemoteError:
-    """503 `index_not_ready`, after nudging a retry, saying why when known."""
+def _not_ready(bucket: str = "S3", ix=None) -> RemoteError:
+    """503 `index_not_ready`, after nudging a retry, saying why when known.
+    An index with no copy that no pass will fetch (`remote_buckets.
+    will_fetch`: left out, or held) is not loading at all: same code (the
+    explorer's retry is bounded), a message that says where to start it."""
     message = f"The {bucket} index is still loading. Try again in a moment."
     try:
-        from fused_render import remote_index
+        from fused_render import remote_buckets, remote_index
 
+        if ix is not None and not remote_buckets.will_fetch(ix.id):
+            return RemoteError("index_not_ready",
+                               f"The {bucket} index is not on this machine. "
+                               "Download it from the s3:// page.")
         remote_index.retry_if_needed()
         st = next((i for i in remote_index.status().get("indexes") or []
                    if i.get("bucket") == bucket), {})
@@ -192,7 +199,7 @@ def _stat(url) -> dict:
     if not key or key.endswith("/"):
         known = _index_answer("has_dir", ix, key)
         if known is None:
-            raise _not_ready(bucket)
+            raise _not_ready(bucket, ix)
         if not known:
             raise _missing(bucket, key)
         return _dir_payload(bucket, key)
@@ -205,7 +212,7 @@ def _stat(url) -> dict:
         info = remote_access.head(bucket, key)
     except RemoteError as e:
         if d is None and e.code == "not_found":
-            raise _not_ready(bucket) from None  # may be a folder the index cannot show yet
+            raise _not_ready(bucket, ix) from None  # may be a folder the index cannot show yet
         if d is True and e.code in ("not_found", "network"):
             return _dir_payload(bucket, key + "/")
         raise
@@ -227,7 +234,7 @@ def _list(url, cursor) -> dict:
     ix = _ix(bucket, prefix)
     page = _index_list(ix, prefix, cursor or None)
     if page is None:
-        raise _not_ready(bucket)
+        raise _not_ready(bucket, ix)
     raw = page.get("entries") or []
     next_cursor = page.get("cursor") or None
     if not raw and not next_cursor and prefix and _index_answer("has_dir", ix, prefix) is False:
@@ -250,12 +257,16 @@ def _buckets() -> dict:
             "error": st.get("error"), "env": st.get("env"),
             "rows": st.get("rows"), "bytes": st.get("bytes"),
             "store_bytes": st.get("store_bytes"), "checked_at": st.get("checked_at"),
+            "selection": st.get("selection") or "all", "held": bool(st.get("held")),
             "buckets": st.get("indexes") or []}
 
 
 @router.get("/api/remote/buckets")
 def api_remote_buckets():
-    """The indexes the signed-in account can read, each with its sync state."""
+    """The indexes the signed-in account can read, each with its sync state,
+    whether it is selected and its download size (`remote_buckets.status`);
+    top level `selection` ("all" | "custom") and `held`. Answers during the
+    hold too: the manifest is fetched, nothing downloaded."""
     return _gate() or _handle(_buckets)
 
 

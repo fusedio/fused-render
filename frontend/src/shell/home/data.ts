@@ -22,7 +22,7 @@ import {
   type WorkbenchEnv,
 } from "@apps/canvases/api";
 import { listDir, onPrefsWrittenElsewhere, type FsEntry } from "@platform/lib/api";
-import { remoteBuckets, remoteSyncNow, type RemoteBucketsResult } from "@platform/lib/remote";
+import { remoteBuckets, remoteRemoveIndex, remoteSyncNow, type RemoteBucketsResult } from "@platform/lib/remote";
 import type { AppsSort } from "./layout";
 import { MAX_ROW } from "./strip";
 import { isDraftTask, sortForList } from "../tasks-lib";
@@ -288,18 +288,27 @@ export const S3_BUCKETS_CHANGED_EVENT = "fused:s3-buckets-changed";
     server to have marked the buckets it is syncing. */
 const S3_REFRESH_RELOAD_MS = 1500;
 
-/** "Refresh now": ask the server to re-sync every index, then re-read the
-    list (every `useS3Buckets` hears it). Resolves once the re-read is asked
-    for; rejects with the server's error when the sync could not start. */
-export function refreshS3Buckets(): Promise<void> {
-  return remoteSyncNow().then(
-    () =>
-      new Promise<void>((resolve) =>
-        window.setTimeout(() => {
-          window.dispatchEvent(new Event(S3_BUCKETS_CHANGED_EVENT));
-          resolve();
-        }, S3_REFRESH_RELOAD_MS),
-      ),
+/** "Refresh now": ask the server to re-sync every selected index, then
+    re-read the list (every `useS3Buckets` hears it). With `id`, that index is
+    added to the selection first (a row's Sync on the S3 page). Resolves once
+    the re-read is asked for; rejects with the server's error when the sync
+    could not start. */
+export function refreshS3Buckets(id?: string): Promise<void> {
+  return remoteSyncNow(id).then(rereadS3BucketsSoon);
+}
+
+/** Remove one index from this computer (the S3 page's row Remove), then
+    re-read the list. Rejects with the server's error. */
+export function removeS3Index(id: string): Promise<void> {
+  return remoteRemoveIndex(id).then(rereadS3BucketsSoon);
+}
+
+function rereadS3BucketsSoon(): Promise<void> {
+  return new Promise<void>((resolve) =>
+    window.setTimeout(() => {
+      window.dispatchEvent(new Event(S3_BUCKETS_CHANGED_EVENT));
+      resolve();
+    }, S3_REFRESH_RELOAD_MS),
   );
 }
 
