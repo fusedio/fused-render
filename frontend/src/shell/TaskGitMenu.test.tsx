@@ -1,8 +1,9 @@
-// THE TASK HEAD'S GIT MENU (TaskGitMenu.tsx; Akshil, 2026-12-02): one git icon
-// after the folder tag for the branch / worktrees, the task's PRs and Open
-// Git — in place of the worktree tag, the worktree hint, the PR tag and the
-// place's git door. The icon is drawn closed (its popover's rows are
-// `TaskGitMenuBody`, drawn and pressed on their own: the popover portals).
+// THE TASK HEAD'S GIT MENU (TaskGitMenu.tsx; Akshil, 2026-12-02 / 12-03): a
+// split button after the folder tag — the git icon opens Git, the chevron a
+// menu of the branch / worktree row and the task's PRs — in place of the
+// worktree tag, the worktree hint, the PR tag and the place's git door. The
+// button is drawn closed (its popover's rows are `TaskGitMenuBody`, drawn and
+// pressed on their own: the popover portals).
 import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
 import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
@@ -91,13 +92,12 @@ function body(over: Partial<Parameters<typeof TaskGitMenuBody>[0]> = {}) {
   act(() => {
     r = create(
       createElement(TaskGitMenuBody, {
-        hint: null,
-        branch: "",
-        branchTitle: "",
+        label: "",
+        labelTitle: "",
         worktree: null,
+        view: "main",
+        onView: () => {},
         prs: [],
-        gitDir: null,
-        onOpenGit: () => {},
         ...over,
       }),
     );
@@ -111,6 +111,18 @@ const words = (n: ReactTestInstance | string): string =>
 const byCls = (r: ReactTestRenderer, c: string) =>
   r.root.findAll((n: ReactTestInstance) => typeof n.type === "string" && String(n.props.className ?? "").split(" ").includes(c));
 
+const wtBody = {
+  rows: [
+    { path: "/g/repo", target: "/g/repo", missing: false, name: "repo", branch: "main", dirty: false, maybeDirty: false, current: false, removable: false },
+    { path: "/g/repo-wt/feat", target: "/g/repo-wt/feat", missing: false, name: "feat", branch: "feat", dirty: false, maybeDirty: false, current: true, removable: true },
+  ],
+  onSwitch: () => {},
+  creating: null,
+  onCreating: () => {},
+  onCreate: () => {},
+  confirming: false,
+  onRemove: () => {},
+};
 describe("TaskGitMenuBody — the menu's rows, top to bottom", () => {
   // The PR rows ask GitHub for their state: that answer never comes here.
   const realFetch = globalThis.fetch;
@@ -120,44 +132,47 @@ describe("TaskGitMenuBody — the menu's rows, top to bottom", () => {
   afterEach(() => {
     (globalThis as { fetch: unknown }).fetch = realFetch;
   });
-  test("a branch only (an agent without worktrees): the branch, then Open Git", () => {
-    const got: string[] = [];
-    const r = body({ branch: "main", branchTitle: "/g/repo", gitDir: "/g/repo", onOpenGit: (d) => got.push(d) });
-    expect(byCls(r, "task-git-branch")).toHaveLength(1);
-    expect(text(r)).toContain("main");
+  test("a branch only (an agent without worktrees): the branch row with its glyph, words only, and nothing else", () => {
+    const r = body({ label: "main", labelTitle: "/g/repo" });
+    const head = byCls(r, "task-git-head");
+    expect(head).toHaveLength(1);
+    expect(head[0]!.type).toBe("div");
+    expect(head[0]!.props.title).toBe("/g/repo");
+    expect(words(head[0]!)).toBe("main");
     expect(byCls(r, "chat-worktree-list")).toHaveLength(0);
     expect(byCls(r, "task-git-pr")).toHaveLength(0);
-    const open = byCls(r, "task-git-open")[0]!;
-    expect(words(open)).toBe("Open Git");
-    act(() => open.props.onClick());
-    expect(got).toEqual(["/g/repo"]);
+    // No Open Git row any more: the icon is the door.
+    expect(text(r)).not.toContain("Open Git");
   });
 
-  test("a worktree: the branch, then the switcher's rows (every checkout, New worktree…)", () => {
+  test("a worktree: the branch row is a button; pressing it shows the old tag's switcher in place of the PRs", () => {
+    const views: string[] = [];
     const r = body({
-      branch: "feat",
-      gitDir: "/g/repo-wt/feat",
-      worktree: {
-        rows: [
-          { path: "/g/repo", target: "/g/repo", missing: false, name: "repo", branch: "main", dirty: false, maybeDirty: false, current: false, removable: false },
-          { path: "/g/repo-wt/feat", target: "/g/repo-wt/feat", missing: false, name: "feat", branch: "feat", dirty: false, maybeDirty: false, current: true, removable: true },
-        ],
-        onSwitch: () => {},
-        creating: null,
-        onCreating: () => {},
-        onCreate: () => {},
-        confirming: false,
-        onRemove: () => {},
-      },
+      label: "feat",
+      worktree: wtBody,
+      prs: [{ repo: "a/b", number: 12 }],
+      onView: (v) => views.push(v),
     });
-    const rows = byCls(r, "chat-worktree-row").map(words);
+    const head = byCls(r, "task-git-head")[0]!;
+    expect(head.type).toBe("button");
+    expect(head.props["aria-expanded"]).toBe("false");
+    expect(byCls(r, "chat-worktree-list")).toHaveLength(0);
+    expect(byCls(r, "task-git-pr")).toHaveLength(1);
+    act(() => head.props.onClick());
+    expect(views).toEqual(["worktrees"]);
+
+    const open = body({ label: "feat", worktree: wtBody, prs: [{ repo: "a/b", number: 12 }], view: "worktrees", onView: (v) => views.push(v) });
+    const rows = byCls(open, "chat-worktree-row").map(words);
     expect(rows.some((w) => w.includes("repomain"))).toBe(true);
     expect(rows.some((w) => w.includes("New worktree"))).toBe(true);
-    expect(byCls(r, "is-current")).toHaveLength(1);
-    // The branch comes first, Open Git last.
-    const all = text(r);
-    expect(all.indexOf("task-git-branch")).toBeLessThan(all.indexOf("chat-worktree-list"));
-    expect(all.indexOf("chat-worktree-list")).toBeLessThan(all.indexOf("task-git-open"));
+    expect(byCls(open, "is-current")).toHaveLength(1);
+    // The checkouts sit in their own capped list; New worktree… below it.
+    expect(byCls(open, "chat-worktree-rows")).toHaveLength(1);
+    expect(byCls(open, "task-git-pr")).toHaveLength(0);
+    const again = byCls(open, "task-git-head")[0]!;
+    expect(again.props["aria-expanded"]).toBe("true");
+    act(() => again.props.onClick());
+    expect(views).toEqual(["worktrees", "main"]);
   });
 
   test("the task's PRs: one row each, each a link to the PR on GitHub", () => {
@@ -171,9 +186,10 @@ describe("TaskGitMenuBody — the menu's rows, top to bottom", () => {
     expect(prs.map((n) => n.props.href)).toEqual(["https://github.com/a/b/pull/12", "https://github.com/a/b/pull/9"]);
     expect(prs.every((n) => n.props.target === "_blank")).toBe(true);
     expect(prs[0]!.props["aria-label"]).toBe("Open pull request a/b #12 on GitHub");
-    expect(byCls(r, "task-git-cap")).toHaveLength(1);
-    // No repository: no Open Git.
-    expect(byCls(r, "task-git-open")).toHaveLength(0);
+    // The number first, whole (the CSS never shrinks it), then the repo.
+    expect(words(byCls(r, "chat-worktree-name")[0]!)).toBe("#12");
+    // No branch row: no separator above the PRs.
+    expect(byCls(r, "chat-worktree-sep")).toHaveLength(0);
   });
 
   test("a PR GitHub has named shows its title, as the +N list does", async () => {
@@ -192,13 +208,9 @@ describe("TaskGitMenuBody — the menu's rows, top to bottom", () => {
     resetPrStatusForTests();
   });
 
-  test("a live worktree hint: the menu's FIRST row, with its caption", () => {
-    const r = body({ hint: hint(), branch: "main", gitDir: "/g/repo" });
-    const first = (r.toJSON() as unknown as { children: Array<{ props: { className: string; title?: string } }> }).children[0]!;
-    expect(first.props.className).toContain("task-git-hint");
-    expect(first.props.title).toContain("Path: /g/repo-wt/feat");
-    expect(text(r)).toContain("Work moved into worktree ");
-    expect(text(r)).toContain("feat");
+  test("a worktree hint is not a row: the icon's dot carries it", () => {
+    const r = body({ label: "main" });
+    expect(text(r)).not.toContain("Work moved into worktree");
   });
 });
 
@@ -263,10 +275,10 @@ describe("TaskGitMenu — the icon", () => {
         held.push(() => done((settled as (u: string) => Promise<unknown>)(url)));
       });
     const r = await mount({ task: task(), dir: "/g/asking" });
-    const seat = r.root.findByType("button");
+    const seat = r.root.findByProps({ className: "task-git-split" });
     expect(seat.props.style).toEqual({ visibility: "hidden" });
-    expect(seat.props.disabled).toBe(true);
     expect(seat.props["aria-hidden"]).toBe("true");
+    expect(r.root.findAllByType("button").every((b) => b.props.disabled && b.props.tabIndex === -1)).toBe(true);
     // The gate's "no" — every read it asked for, answered.
     for (let i = 0; i < 4 && held.length; i++) {
       await act(async () => held.splice(0).forEach((go) => go()));
@@ -279,16 +291,49 @@ describe("TaskGitMenu — the icon", () => {
     gate["/g/repo"] = true;
     rail["/g/repo"] = repo({ upstream: { ahead: 2, behind: 0 } });
     const r = await mount({ task: task(), dir: "/g/repo" });
-    const btn = r.root.findByType("button");
-    expect(String(btn.props.className)).toContain("task-git-btn");
-    expect(btn.props["aria-label"]).toBe("Git — on main · 0 ahead · 0 behind main · 2 to push");
+    const [btn, chev] = r.root.findAllByType("button");
+    expect(String(btn!.props.className)).toContain("task-git-btn");
+    expect(btn!.props["aria-label"]).toBe("Open Git — Git — on main · 0 ahead · 0 behind main · 2 to push");
+    // …and the chevron beside it, the menu's trigger.
+    expect(String(chev!.props.className)).toContain("task-git-chev");
     expect(dots(r).map((d) => d.props.className)).toEqual(["sidebar-rail-dot is-push"]);
     expect(railUrls.every((u) => u.includes("limit=1"))).toBe(true);
   });
 
-  test("PRs alone (no repository read): the icon still stands", async () => {
+  test("the icon opens the folder's Git in a new tab, without opening the menu", async () => {
+    gate["/g/repo"] = true;
+    rail["/g/repo"] = repo();
+    const opened: Open[] = [];
+    host = { openPage: (url, opts) => opened.push({ url, ...(opts ? { opts } : {}) }) };
+    const r = await mount({ task: task(), dir: "/g/repo" });
+    const btn = r.root.findAllByType("button")[0]!;
+    act(() => btn.props.onClick());
+    host = null;
+    expect(opened).toEqual([{ url: "/explorer/view/g/repo?_mode=git", opts: { newTab: true } }]);
+    expect(r.root.findAllByType("button")[1]!.props["aria-expanded"]).not.toBe(true);
+  });
+
+  test("PRs alone (no repository read): no Git page, so glyph and chevron are one trigger", async () => {
     const r = await mount({ task: task({ prs: [{ repo: "a/b", number: 12, url: "u" }] }), dir: null });
-    expect(r.root.findAllByType("button")).toHaveLength(1);
+    const btns = r.root.findAllByType("button");
+    expect(btns).toHaveLength(1);
+    expect(String(btns[0]!.props.className)).toContain("has-chev");
+  });
+
+  test("nothing to list (no branch known, no PR): no chevron, the icon alone opens Git", async () => {
+    gate["/g/repo"] = true;
+    rail["/g/repo"] = repo({ branch: "" });
+    const r = await mount({ task: task(), dir: "/g/repo" });
+    const btns = r.root.findAllByType("button");
+    expect(btns).toHaveLength(1);
+    expect(String(btns[0]!.props.className)).toContain("task-git-btn");
+    expect(String(btns[0]!.props.className)).not.toContain("has-chev");
+  });
+
+  test("a hint alone (no repository, no PR): its mark only, nothing to press", async () => {
+    const r = await mount({ task: task(), dir: null, hint: hint() });
+    expect(r.root.findAllByType("button")).toHaveLength(0);
+    expect(dots(r).map((d) => d.props.className)).toEqual(["sidebar-rail-dot is-hint"]);
   });
 
   test("a live worktree hint marks the icon with its dot and caption, over the push dot", async () => {
@@ -298,6 +343,6 @@ describe("TaskGitMenu — the icon", () => {
     const dot = dots(r);
     expect(dot.map((d) => d.props.className)).toEqual(["sidebar-rail-dot is-hint"]);
     expect(String(dot[0]!.props.title)).toContain("Branch: feat");
-    expect(r.root.findByType("button").props["aria-label"]).toContain("Work moved into worktree feat");
+    expect(r.root.findAllByType("button")[0]!.props["aria-label"]).toContain("Work moved into worktree feat");
   });
 });

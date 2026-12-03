@@ -60,6 +60,12 @@ export interface WorktreeMenuBodyProps {
   error?: string;
 }
 
+/** The current checkout's row, scrolled into the capped list's view (its
+ *  own list only: `block: "nearest"` leaves the page where it is). */
+function scrollIntoReach(el: HTMLElement | null) {
+  el?.scrollIntoView?.({ block: "nearest" });
+}
+
 /**
  * THE MENU'S CONTENTS, without the popover around them — so the rows, the
  * field and the confirm can be rendered and pressed in a test.
@@ -82,10 +88,16 @@ export function WorktreeMenuBody({
   const removable = !!current?.removable;
   return (
     <div className="chat-worktree-list" role="group" aria-label="Worktrees">
+      {/* MANY WORKTREES SCROLL (Akshil, 2026-12-03: "what would happen if we
+          have too many"): the checkouts sit in their own capped list, the
+          current one scrolled into view, and New worktree… / Remove stay
+          below it, always in reach. */}
+      <div className="chat-worktree-rows">
       {rows.map((row) => (
         <button
           key={row.path}
           type="button"
+          ref={row.current ? scrollIntoReach : undefined}
           className={"chat-worktree-row" + (row.current ? " is-current" : "")}
           aria-current={row.current ? "true" : undefined}
           title={row.path}
@@ -104,6 +116,7 @@ export function WorktreeMenuBody({
           ) : null}
         </button>
       ))}
+      </div>
       <div className="chat-worktree-sep" />
       {creating === null ? (
         <button
