@@ -1017,6 +1017,7 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
 
 .canvas-new-title {
   display: block;
+  margin: 0;
   padding: 20px 20px 14px;
   font-size: 15px;
   font-weight: 600;
@@ -1128,43 +1129,126 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   text-shadow: none;
 }
 
-/* Upload mode: the picked zip, under the name field. */
-.canvas-new-dialog .canvas-new-source {
-  margin: 8px 0 0;
-  overflow: hidden;
-  font-size: 12px;
+/* Upload mode: the picked zip as a chip above the name field. */
+.canvas-new-dialog .canvas-new-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 12%, transparent);
+  font-size: 13px;
+  color: var(--fg);
+}
+.canvas-new-file-icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
   color: var(--fg-muted);
+}
+.canvas-new-file-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.canvas-new-file-size {
+  flex: none;
+  font-size: 12px;
+  color: var(--fg-faint);
+  font-variant-numeric: tabular-nums;
+}
 
-/* Drag a canvas zip over the page: the page's box, dimmed, with one target
-   in the middle. Fixed to the box measured at drag start; pointer-events
-   off so the page underneath keeps receiving the drag events. */
+/* Upload a canvas zip: an icon beside New canvas, quiet like the search
+   (filled on hover, no box at rest), so the head keeps one real button. */
+.canvases-upload {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.canvases-upload:hover:not(:disabled) {
+  background: var(--bg-alt);
+  color: var(--fg);
+}
+.canvases-upload:focus-visible {
+  outline: 0;
+  box-shadow: 0 0 0 2px var(--fg-faint);
+}
+.canvases-upload:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.canvases-upload svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* A file dragged over the page: the page's box frosted over, one dashed
+   drop target inset from its edges. Neutral in both themes; fixed to the
+   box measured at drag start, pointer-events off so the page underneath
+   keeps receiving the drag events. */
 .canvases-drop {
   position: fixed;
   z-index: 50;
   display: flex;
+  padding: 16px;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+  animation: canvases-drop-in 120ms ease-out;
+}
+.canvases-drop-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 16px;
-  background: rgba(var(--accent-rgb), 0.08);
-  box-shadow: inset 0 0 0 2px var(--accent);
-  pointer-events: none;
-}
-.canvases-drop-card {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 14px 18px;
-  border-radius: 10px;
-  background: var(--bg);
-  box-shadow: 0 0 0 1px var(--border), 0 8px 24px rgba(0, 0, 0, 0.12);
-  font-size: 14px;
-  color: var(--fg);
+  gap: 6px;
+  border: 1.5px dashed var(--fg-faint);
+  border-radius: 14px;
+  text-align: center;
 }
 .canvases-drop-icon {
-  width: 18px;
-  height: 18px;
-  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 6px;
+  border-radius: 50%;
+  background: var(--bg-alt);
+  box-shadow: 0 0 0 1px var(--border);
+  color: var(--fg);
+}
+.canvases-drop-icon svg {
+  width: 20px;
+  height: 20px;
+}
+.canvases-drop-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.canvases-drop-hint {
+  font-size: 13px;
+  color: var(--fg-muted);
+}
+@keyframes canvases-drop-in {
+  from {
+    opacity: 0;
+  }
 }

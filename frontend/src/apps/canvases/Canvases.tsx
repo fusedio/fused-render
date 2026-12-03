@@ -937,9 +937,12 @@ export default function Canvases() {
           }}
           aria-hidden
         >
-          <div className="canvases-drop-card">
-            <Upload className="canvases-drop-icon" />
-            <span>Drop a canvas .zip to upload it</span>
+          <div className="canvases-drop-panel">
+            <span className="canvases-drop-icon">
+              <Upload />
+            </span>
+            <span className="canvases-drop-title">Drop to upload a canvas</span>
+            <span className="canvases-drop-hint">A .zip exported from Fused Workbench</span>
           </div>
         </div>
       )}
@@ -1010,6 +1013,20 @@ export default function Canvases() {
                 />
                 <kbd aria-hidden>/</kbd>
               </label>
+              {/* A canvas zip (an export, or a zipped canvas folder) as a
+                  new canvas: pick the file, then name it in the dialog.
+                  Quiet beside New canvas; dropping a zip on the page does
+                  the same. */}
+              <button
+                type="button"
+                className="canvases-upload"
+                onClick={() => uploadInputRef.current?.click()}
+                disabled={existingNames === null}
+                aria-label="Upload canvas .zip"
+                title="Upload a canvas .zip (or drop one on the page)"
+              >
+                <Upload aria-hidden />
+              </button>
               {/* Disabled until the listing loads: the dialog's suggestion
                   and duplicate rule need the names. */}
               <button
@@ -1019,17 +1036,6 @@ export default function Canvases() {
               >
                 <Plus className="canvases-new-icon" aria-hidden />
                 New canvas
-              </button>
-              {/* A canvas zip (an export, or a zipped canvas folder) as a
-                  new canvas: pick the file, then name it in the dialog. */}
-              <button
-                className="btn btn-secondary canvases-new"
-                onClick={() => uploadInputRef.current?.click()}
-                disabled={existingNames === null}
-                title="Upload a canvas .zip as a new canvas"
-              >
-                <Upload className="canvases-new-icon" aria-hidden />
-                Upload zip
               </button>
               <input
                 ref={uploadInputRef}

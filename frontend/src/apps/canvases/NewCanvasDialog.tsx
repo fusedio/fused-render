@@ -20,6 +20,7 @@
 // a picked canvas zip — the name suggested from the file, the file named under
 // the field, Upload for Create. The caller's onCreate imports instead.
 
+import { FileArchive } from "lucide-react";
 import { useRef, useState } from "react";
 import { Modal } from "@platform/ui/modal/Modal";
 import {
@@ -38,6 +39,12 @@ export function uploadCanvasName(fileName: string, existing: readonly string[]):
   let candidate = base;
   for (let i = 2; taken(candidate) && i < 1000; i++) candidate = `${base}_${i}`;
   return candidate;
+}
+
+function fileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 export function NewCanvasDialog({
@@ -105,11 +112,19 @@ export function NewCanvasDialog({
       // The title is the field's label: one line names both the dialog
       // (`aria-labelledby` → titleId) and the input. No ✕ — Esc, the backdrop
       // and Cancel close it.
-      head={({ titleId }) => (
-        <label id={titleId} className="canvas-new-title" htmlFor="canvas-new-name">
-          {title}
-        </label>
-      )}
+      head={({ titleId }) =>
+        upload ? (
+          // Upload mode: the title names the dialog, the file chip says what
+          // is uploaded, and the field is the name it gets (aria-label).
+          <h2 id={titleId} className="canvas-new-title">
+            {title}
+          </h2>
+        ) : (
+          <label id={titleId} className="canvas-new-title" htmlFor="canvas-new-name">
+            {title}
+          </label>
+        )
+      }
       dialogClassName="canvas-new-dialog"
       busy={busy}
       onClose={onClose}
@@ -137,8 +152,16 @@ export function NewCanvasDialog({
         </>
       }
     >
+      {upload && (
+        <div className="canvas-new-file" title={upload.name}>
+          <FileArchive className="canvas-new-file-icon" aria-hidden />
+          <span className="canvas-new-file-name">{upload.name}</span>
+          <span className="canvas-new-file-size">{fileSize(upload.size)}</span>
+        </div>
+      )}
       <input
         ref={inputRef}
+        aria-label={upload ? "Canvas name" : undefined}
         id="canvas-new-name"
         type="text"
         className="canvas-new-input"
@@ -160,11 +183,6 @@ export function NewCanvasDialog({
           }
         }}
       />
-      {upload && (
-        <p className="canvas-new-source" title={upload.name}>
-          From {upload.name}
-        </p>
-      )}
       {shown && (
         <p id="canvas-new-error" className="canvas-rename-error" role="alert">
           {shown}
