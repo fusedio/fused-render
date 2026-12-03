@@ -818,6 +818,7 @@ class FRClient : public CefClient,
   int _resizeMisses;
   NSArray *_fullscreenTransitionObservers;
   BOOL _fullscreenTransition;  // AppKit's full-screen animation is running
+  NSUInteger _fullscreenTransitionGen;  // which transition a fallback belongs to
   // RESIZE_LOG without the wait: the size change still unanswered, and when.
   NSSize _loggedSize;
   CFTimeInterval _loggedAt;
@@ -858,10 +859,12 @@ class FRClient : public CefClient,
         FRChromiumView *me = weakSelf;
         if (!me || note.object != me.window) return;
         me->_fullscreenTransition = YES;
-        // A transition that fails posts no Did… notification: never stay stuck.
+        // A transition that fails posts no Did… notification: never stay
+        // stuck. Only THIS transition's flag, though — a later one's stays.
+        NSUInteger gen = ++me->_fullscreenTransitionGen;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
           FRChromiumView *later = weakSelf;
-          if (later) later->_fullscreenTransition = NO;
+          if (later && later->_fullscreenTransitionGen == gen) later->_fullscreenTransition = NO;
         });
       }]];
     }

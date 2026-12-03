@@ -233,12 +233,17 @@ class PointerLockHandler : public CefV8Handler {
 // a windowed browser, so the main frame does: two animation frames after each
 // `resize` — the first runs before the new-size frame is drawn, the second
 // once it has gone to the compositor — it sends its size in device pixels.
-// Once at start too, so the view knows this document answers.
+// Once at start too, so the view knows this document answers. Only the
+// latest resize's report is sent: an older one still in flight would read
+// the NEWER size before that size has drawn and end the view's wait early.
 const char kResizeAckShim[] = R"JS((function (send) {
   'use strict';
+  var generation = 0;
   function report() {
+    var current = ++generation;
     requestAnimationFrame(function () {
       requestAnimationFrame(function () {
+        if (current !== generation) return;
         send(window.innerWidth, window.innerHeight, window.devicePixelRatio || 1);
       });
     });
