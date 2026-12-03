@@ -11,6 +11,7 @@ import { IS_EMBED, WS_ROLE, installNavSink, viewUrlForFsPath, type WsRole } from
 import { isMac, isMod } from "./platform";
 import { followSearchHotkey, installSearchKey, SEARCH_REREAD_EVENT, type SearchChord } from "./search-key";
 import { isNewTabModClick, type NewTabClickGesture } from "./new-tab-gesture";
+import { parseBrowserNativeEvent, type BrowserCommand, type BrowserNativeEvent } from "./browser-native";
 
 /** WHAT A PAGE IN A TAB TELLS THE HOST'S RAIL (SPEC §56 WS-20): the rail it
  *  used to draw, as PLAIN DATA — no element and no function crosses a frame;
@@ -73,6 +74,42 @@ export interface WsOpenTab {
   /** The canvas it shows, by name (its initials tile), else null. */
   canvas?: string | null;
   home: boolean;
+}
+
+/** A `/browser` page's handle on its web view (SPEC §58), handed to the host
+ *  by `browser.attach`. It lives in the page's realm: the host calls it, and
+ *  drops it the moment a call throws or its frame holds another document. */
+export interface BrowserPort {
+  /** The view's id (`[A-Za-z0-9_-]{1,40}`). */
+  id: string;
+  /** The web page the view is created on (null: an empty view). */
+  url: string | null;
+  /** True when native already made the view (the page adopted its id). */
+  adopt: boolean;
+  /** The slot, in the FRAME's viewport CSS px — or null while the page shows
+   *  one of its own states (a failed load, a crash): the view is hidden. */
+  rect(): { x: number; y: number; width: number; height: number } | null;
+  /** A native event about this view (`state`, `icon`, `fail`, `crash`,
+   *  `close`), plain data. */
+  onEvent(e: BrowserNativeEvent): void;
+  /** Focus and select the page's address field (⌘L in the host). */
+  focusAddress(): void;
+}
+
+/** The host's browser tabs (SPEC §58). Present ONLY where the feature is on
+ *  (a host, the flag, the native handler): a page feature-detects on it. */
+export interface WorkspaceBrowserApi {
+  /** A `/browser` page in tab frame `win` shows web view `port.id`. */
+  attach(win: Window, port: BrowserPort): void;
+  /** …and no longer (its unmount, its `pagehide`). */
+  detach(win: Window, id: string): void;
+  /** A command for that page's own view (attached views only). */
+  send(id: string, cmd: BrowserCommand): void;
+  /** A new browser tab on an http(s) url (a tab already on exactly that url
+   *  is shown instead). */
+  open(url: string): void;
+  /** Open an http(s) url in the default browser. */
+  external(url: string): void;
 }
 
 export interface WorkspaceHostApi {
@@ -177,6 +214,8 @@ export interface WorkspaceHostApi {
   /** The tab let its request go (the question is moot): the host's dialog
    *  goes, unanswered. */
   closeTasksDialog?(win: Window, id: string): void;
+  /** Browser tabs (SPEC §58), only where the feature is on. */
+  browser?: WorkspaceBrowserApi;
 }
 
 /** What the mounted host registers: the API, plus what only the host's own
@@ -188,6 +227,8 @@ export interface WorkspaceHostImpl extends WorkspaceHostApi {
   pageUrl(): string;
   /** The ACTIVE tab's own armed bookmark, as its document last said. */
   pageArm(): { id: string; url: string } | null;
+  /** A native browser event (`onBrowserNativeEvent`), feature on only. */
+  browserEvent?(e: BrowserNativeEvent): void;
 }
 
 let hostOn = false;
@@ -207,7 +248,7 @@ export function shouldHostWorkspace(config: { workspace_tabs_enabled?: boolean |
  *  global is a stable facade: the live implementation is registered by the
  *  host component while it is mounted (`registerWorkspaceImpl`), and while it
  *  is not (the setup wizard owns the window) a request is an ordinary hop. */
-export function bootWorkspaceHost(fallback: (url: string) => void): void {
+export function bootWorkspaceHost(fallback: (url: string) => void, opts?: { browser?: boolean }): void {
   hostOn = true;
   // Pages inside the frames keep their params to themselves: the host's URL
   // mirrors the ACTIVE tab, so it must be neither a place a frame writes its
@@ -242,6 +283,19 @@ export function bootWorkspaceHost(fallback: (url: string) => void): void {
     panelChat: () => impl?.panelChat?.() ?? null,
     tasksDialog: (win, req) => impl?.tasksDialog?.(win, req) ?? null,
     closeTasksDialog: (win, id) => impl?.closeTasksDialog?.(win, id),
+    // Browser tabs (SPEC §58) exist only where the feature is on: a page
+    // reads their absence as "not here".
+    ...(opts?.browser
+      ? {
+          browser: {
+            attach: (win: Window, port: BrowserPort) => impl?.browser?.attach(win, port),
+            detach: (win: Window, id: string) => impl?.browser?.detach(win, id),
+            send: (id: string, cmd: BrowserCommand) => impl?.browser?.send(id, cmd),
+            open: (url: string) => whenHostReady((api) => api.browser?.open(url)),
+            external: (url: string) => impl?.browser?.external(url),
+          },
+        }
+      : {}),
   };
 }
 
@@ -703,6 +757,15 @@ export function onNativeWorkspaceOpen(e: Event): void {
     if (url === null) api.newTab?.();
     else if (!api.openInNewTab?.(url)) api.openPage(url, { newTab: true });
   });
+}
+
+/** The host's `BROWSER_NATIVE_EVENT` listener (main.tsx, from boot on, feature
+ *  on only): an event that arrives while the layout mounts waits for it, as
+ *  a native open does — a `key` event must still be answered. */
+export function onBrowserNativeEvent(e: Event): void {
+  const detail = parseBrowserNativeEvent((e as CustomEvent<unknown>).detail);
+  if (!detail) return;
+  whenHostReady((api) => api.browserEvent?.(detail));
 }
 
 /** Tell the native window what its TOP document is (main.tsx, once the

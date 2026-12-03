@@ -351,6 +351,7 @@ SHELL_PAGES = frozenset({
     "/", "/home", "/apps", "/tasks", "/preferences", "/templates", "/monitor",
     "/marketplace", "/canvases", "/bots", "/ai-models", "/explorer",
     "/claude-config", "/claude-md", "/skills", "/install", "/new-tab",
+    "/browser",
 })
 SHELL_PAGE_PREFIXES = (
     "/apps/", "/canvases/", "/bots/", "/ai-models/", "/marketplace/",

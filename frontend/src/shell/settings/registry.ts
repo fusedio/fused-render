@@ -532,6 +532,18 @@ const ENTRIES = [
     child: true,
     parent: { id: "workspace-tabs", on: (prefs) => prefs.workspace_tabs?.enabled === true },
   },
+  {
+    id: "browser-tabs",
+    group: "features",
+    section: "Other",
+    label: "Browser tabs",
+    description:
+      "Web links open as tabs in the window instead of your default browser, and the + menu opens a web page. Desktop app only. The window reloads when you switch it.",
+    keywords: "browser web tab tabs url link links github localhost dev server chromium open site page",
+    macOnly: true,
+    child: true,
+    parent: { id: "workspace-tabs", on: (prefs) => prefs.workspace_tabs?.enabled === true },
+  },
   // EXPERTS (docs/experts.md): a kind of bot on the Bots page, and
   // the task tools and the breakout's "With". Off by default; off, nothing of
   // it exists.

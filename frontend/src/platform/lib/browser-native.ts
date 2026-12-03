@@ -1,0 +1,337 @@
+// BROWSER TABS, THE NATIVE SEAM (SPEC §58): in the macOS app's Chromium window,
+// with tabs on and `browser_tabs_enabled`, a web link opens as a tab of the
+// window — a `/browser?url=…` shell page whose "slot" the native side covers
+// with a real Chromium view. Only the window's TOP document (the workspace
+// host) talks to native: messages go out as one JSON string each on the
+// `fusedBrowser` handler, and native answers with `fused:browser-native`
+// events on that document. The page inside a tab reaches native only through
+// the host (workspace-bridge `browser`).
+//
+// No handler (a plain browser, the WebKit window, an older app) = the feature
+// does not exist: nothing here posts, and no caller branches on it.
+//
+// Platform layer and DOM-light: the message types, the combo spelling of a
+// key press and the one boot decision. The host's controller is
+// shell/workspace/browser/browser-host.ts.
+import { isMac } from "./platform";
+import { DEFAULT_SEARCH_HOTKEY, keyName, parseSearchSpec } from "./search-key";
+
+// The two names a Python test pins against the native half: one line each.
+export const BROWSER_NATIVE_HANDLER = "fusedBrowser";
+export const BROWSER_NATIVE_EVENT = "fused:browser-native";
+
+export const BROWSER_PROTOCOL_VERSION = 1;
+
+/** A view id: made by the page (or by native, for a popup it already made). */
+export const VIEW_ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
+export function isViewId(id: unknown): id is string {
+  return typeof id === "string" && VIEW_ID_RE.test(id);
+}
+
+/** `[x, y, width, height]` in HOST viewport CSS px. */
+export type BrowserRect = [number, number, number, number];
+/** A hole cut out of a view: a rect plus its corner radius. */
+export type BrowserHole = [number, number, number, number, number];
+/** A scrim's colour: r, g, b 0–255, a 0–1. */
+export type BrowserRgba = [number, number, number, number];
+
+export interface BrowserSyncView {
+  id: string;
+  /** Loaded only when this sync creates the view. */
+  url: string | null;
+  /** Null: the view is hidden (kept alive). */
+  rect: BrowserRect | null;
+  holes: BrowserHole[];
+  /** A modal scrim is up: the whole view ignores the pointer. */
+  block: boolean;
+  dim: BrowserRgba | null;
+}
+
+export type BrowserNavStep = "back" | "forward" | "reload" | "stop";
+
+/** Page → native, from the host document only. */
+export type BrowserNativeMessage =
+  | { op: "hello"; v: number; keys: string[] }
+  | { op: "bye" }
+  | { op: "sync"; dpr: number; views: BrowserSyncView[] }
+  | { op: "nav"; id: string; do: "load"; url: string }
+  | { op: "nav"; id: string; do: BrowserNavStep }
+  | { op: "focus"; id: string | null }
+  | { op: "external"; url: string }
+  | { op: "devtools"; id: string }
+  | { op: "key"; n: number; handled: boolean };
+
+/** What a `/browser` page asks of ITS view, through the host (the host adds
+ *  the id). */
+export type BrowserCommand =
+  | { op: "nav"; do: "load"; url: string }
+  | { op: "nav"; do: BrowserNavStep }
+  | { op: "focus" }
+  | { op: "devtools" };
+
+/** Native → page, dispatched on the host document. */
+export type BrowserNativeEvent =
+  | { type: "hello"; v: number }
+  | { type: "state"; id: string; url: string; title: string; loading: boolean; back: boolean; forward: boolean }
+  | { type: "icon"; id: string; href: string }
+  /** `url` null only with `view`: a popup opened blank that sets its own
+   *  location afterwards (a sign-in window). */
+  | { type: "open"; url: string | null; view: string | null; from: string | null }
+  | { type: "fail"; id: string; url: string; code: number; text: string }
+  | { type: "crash"; id: string }
+  | { type: "close"; id: string }
+  | { type: "key"; n: number; combo: string };
+
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+const bool = (v: unknown): boolean => v === true;
+const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+const idOrNull = (v: unknown): string | null => (isViewId(v) ? v : null);
+
+/** A native event's `detail`, copied into plain data this realm owns — or
+ *  null when it is not one this version knows (ignored, never thrown on). */
+export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | null {
+  if (!detail || typeof detail !== "object") return null;
+  const d = detail as Record<string, unknown>;
+  switch (d.type) {
+    case "hello":
+      return { type: "hello", v: num(d.v) };
+    case "state":
+      if (!isViewId(d.id)) return null;
+      return { type: "state", id: d.id, url: str(d.url), title: str(d.title), loading: bool(d.loading), back: bool(d.back), forward: bool(d.forward) };
+    case "icon":
+      return isViewId(d.id) ? { type: "icon", id: d.id, href: str(d.href) } : null;
+    case "open": {
+      const view = idOrNull(d.view);
+      const url = typeof d.url === "string" && d.url ? d.url : null;
+      // A page to open, or a view native already made (its page comes later).
+      return url || view ? { type: "open", url, view, from: idOrNull(d.from) } : null;
+    }
+    case "fail":
+      return isViewId(d.id) ? { type: "fail", id: d.id, url: str(d.url), code: num(d.code), text: str(d.text) } : null;
+    case "crash":
+    case "close":
+      return isViewId(d.id) ? { type: d.type, id: d.id } : null;
+    case "key":
+      return typeof d.n === "number" && typeof d.combo === "string" ? { type: "key", n: d.n, combo: d.combo } : null;
+    default:
+      return null;
+  }
+}
+
+interface NativePort {
+  postMessage(message: string): void;
+}
+
+/** The native handler, or null: only in the window's TOP document of an app
+ *  build that has the feature. */
+export function browserNativePort(): NativePort | null {
+  if (typeof window === "undefined") return null;
+  try {
+    if (window.parent !== window) return null;
+    const w = window as unknown as { webkit?: { messageHandlers?: Record<string, NativePort | undefined> } };
+    return w.webkit?.messageHandlers?.[BROWSER_NATIVE_HANDLER] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Post one message. False when there is no handler (or it threw). */
+export function postBrowserNative(msg: BrowserNativeMessage): boolean {
+  const port = browserNativePort();
+  if (!port) return false;
+  try {
+    port.postMessage(JSON.stringify(msg));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ---- the combo spelling: `meta+ctrl+alt+shift+<key>`, lower case ----------
+
+/** A key press as the protocol spells keys. */
+export interface KeyChord {
+  meta: boolean;
+  ctrl: boolean;
+  alt: boolean;
+  shift: boolean;
+  /** The protocol's key: a printable character (`t`, `1`, `[`) or a named
+   *  key in lower case (`enter`, `arrowleft`, `f5`). */
+  key: string;
+}
+
+export function comboOfChord(c: KeyChord): string {
+  return (c.meta ? "meta+" : "") + (c.ctrl ? "ctrl+" : "") + (c.alt ? "alt+" : "") + (c.shift ? "shift+" : "") + c.key.toLowerCase();
+}
+
+// `KeyboardEvent.code` / search-spec names of the punctuation keys, as the
+// character the protocol spells them with.
+const PUNCT: Record<string, string> = {
+  bracketleft: "[",
+  bracketright: "]",
+  minus: "-",
+  equal: "=",
+  semicolon: ";",
+  quote: "'",
+  backquote: "`",
+  backslash: "\\",
+  comma: ",",
+  period: ".",
+  slash: "/",
+};
+const CHAR_CODE: Record<string, string> = Object.fromEntries(Object.entries(PUNCT).map(([name, ch]) => [ch, name]));
+
+/** A key name (a `KeyboardEvent.code` with `Key`/`Digit` dropped, or a
+ *  search spec's) as the protocol's key. */
+function protocolKey(name: string): string {
+  const k = keyName(name);
+  return PUNCT[k] ?? (k === "return" ? "enter" : k);
+}
+
+/** A keydown as a combo, by PHYSICAL key where it has one (⌘T is ⌘T on any
+ *  layout); null for a modifier pressed alone. */
+export function comboOfKeyEvent(e: { key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }): string | null {
+  if (["Meta", "Control", "Alt", "Shift", "CapsLock", "Fn"].includes(e.key)) return null;
+  const key = e.code ? protocolKey(e.code) : (e.key || "").toLowerCase();
+  if (!key) return null;
+  return comboOfChord({ meta: e.metaKey, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, key });
+}
+
+/** The synthetic keydown a forwarded combo becomes in the host document:
+ *  cancelable and bubbling, so the document's own capture handlers (⌘T, ⌘W,
+ *  the search key) take it exactly as a real press. Null for a combo with no
+ *  key. */
+export function keyEventInitOfCombo(combo: string): KeyboardEventInit | null {
+  const parts = String(combo || "").toLowerCase().split("+");
+  // `+` itself would split into empty parts: the last non-empty is the key.
+  const key = parts.pop() ?? "";
+  if (!key) return null;
+  const mods = new Set(parts);
+  const shift = mods.has("shift");
+  let code: string;
+  let typed: string;
+  if (/^[a-z]$/.test(key)) {
+    code = "Key" + key.toUpperCase();
+    typed = shift ? key.toUpperCase() : key;
+  } else if (/^[0-9]$/.test(key)) {
+    code = "Digit" + key;
+    typed = key;
+  } else if (CHAR_CODE[key]) {
+    const name = CHAR_CODE[key];
+    code = name.charAt(0).toUpperCase() + name.slice(1).replace(/(left|right)$/, (m) => m.charAt(0).toUpperCase() + m.slice(1));
+    typed = key;
+  } else {
+    // A named key: `arrowleft` → `ArrowLeft`, `f5` → `F5`, `enter` → `Enter`.
+    const named = key.replace(/^arrow(.)/, (_, c: string) => "Arrow" + c.toUpperCase()).replace(/^page(.)/, (_, c: string) => "Page" + c.toUpperCase());
+    code = named.charAt(0).toUpperCase() + named.slice(1);
+    typed = key === "space" ? " " : code;
+  }
+  return {
+    key: typed,
+    code,
+    metaKey: mods.has("meta"),
+    ctrlKey: mods.has("ctrl"),
+    altKey: mods.has("alt"),
+    shiftKey: shift,
+    bubbles: true,
+    cancelable: true,
+  };
+}
+
+/** The in-app search's shortcut (a `hotkey.py` spec, `cmd` the platform's
+ *  primary key) as a combo; null when the spec is not usable. */
+export function comboOfSearchSpec(spec: string, mac: boolean = isMac): string | null {
+  const p = parseSearchSpec(spec);
+  if (!p) return null;
+  const cmd = p.mods.has("cmd");
+  return comboOfChord({
+    meta: mac && cmd,
+    ctrl: p.mods.has("ctrl") || (!mac && cmd),
+    alt: p.mods.has("alt"),
+    shift: p.mods.has("shift"),
+    key: protocolKey(p.key),
+  });
+}
+
+/** The keys a web view hands back to the host while it has the keyboard:
+ *  new tab, close tab, the address field, and the search's shortcut. */
+export function helloKeys(searchSpec: string | null | undefined, mac: boolean = isMac): string[] {
+  const keys = ["meta+t", "meta+w", "meta+l"];
+  const search = comboOfSearchSpec(searchSpec || DEFAULT_SEARCH_HOTKEY, mac) ?? comboOfSearchSpec(DEFAULT_SEARCH_HOTKEY, mac);
+  if (search && !keys.includes(search)) keys.push(search);
+  return keys;
+}
+
+// ---- the boot decision ------------------------------------------------------
+
+let active = false;
+let helloSent = false;
+const helloWaiters = new Set<() => void>();
+
+/** Is the feature on in THIS document (decided once at boot, main.tsx)? */
+export function browserTabsActive(): boolean {
+  return active;
+}
+
+/** Has the hello gone out? No sync may precede it: native's hello closes
+ *  any view an earlier document of the window left. */
+export function browserHelloSent(): boolean {
+  return helloSent;
+}
+
+/** Run `fn` once the hello has gone out (now, if it has). */
+export function whenBrowserHelloSent(fn: () => void): void {
+  if (helloSent) fn();
+  else helloWaiters.add(fn);
+}
+
+/** How long the hello waits for the stored search shortcut before it goes
+ *  with the default: the read is local, and links keep opening in the
+ *  default browser until the hello lands. */
+const HELLO_WAIT_MS = 1500;
+
+/**
+ * THE ONE BOOT DECISION (main.tsx, before the first render): `on` is
+ * "a workspace host, the flag on, and the handler here". On: the hello goes
+ * out once the stored search shortcut is read (`readSearchSpec`, bounded), with
+ * the keys a web view must hand back. Handler here but `on` false: a bye, so
+ * native turns link routing off and closes any view an earlier document left.
+ * No handler: nothing. A shortcut changed later reaches native on the next
+ * load: a second hello would close the open views.
+ */
+export function startBrowserTabs(on: boolean, readSearchSpec: () => Promise<string | null | undefined>): void {
+  if (!browserNativePort()) return;
+  if (!on) {
+    postBrowserNative({ op: "bye" });
+    return;
+  }
+  active = true;
+  let done = false;
+  const send = (spec: string | null | undefined) => {
+    if (done) return;
+    done = true;
+    postBrowserNative({ op: "hello", v: BROWSER_PROTOCOL_VERSION, keys: helloKeys(spec) });
+    helloSent = true;
+    const waiting = Array.from(helloWaiters);
+    helloWaiters.clear();
+    for (const fn of waiting) fn();
+  };
+  const timer = setTimeout(() => send(null), HELLO_WAIT_MS);
+  readSearchSpec().then(
+    (spec) => {
+      clearTimeout(timer);
+      send(spec);
+    },
+    () => {
+      clearTimeout(timer);
+      send(null);
+    },
+  );
+}
+
+/** Test seam. */
+export function resetBrowserTabsForTests(): void {
+  active = false;
+  helloSent = false;
+  helloWaiters.clear();
+}

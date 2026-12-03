@@ -1,0 +1,1211 @@
+"""Browser tabs (SPEC §58): the native web views of one window — macOS,
+Chromium windows only.
+
+`browser_policy.py` holds the protocol, the policy and the geometry; this
+module enacts them with AppKit. One `BrowserViews` per window that ever
+hosted a browser tab (`WindowManager.browser_message` builds it on the first
+message), holding one `FRChromiumView` per browser tab the window's host
+document asked for.
+
+HOW A VIEW SITS IN THE WINDOW. The window's content view is the shell's own
+web view. Each browser view is put in a plain box (`_BrowserClip`) that is a
+SUBVIEW of that content view, framed exactly over the tab page's empty slot
+(the host sends the rectangle in its own CSS pixels on every change). So the
+web page is drawn over the shell — which is the problem too: everything the
+shell paints over the tab area (a rail card, a menu, a tooltip, a modal)
+would be underneath. The host therefore sends HOLES with the rectangle: the
+box's layer is masked so the shell shows through each hole, and the box
+gives the pointer up there (`hitTest_`), so a press in a hole lands on the
+shell's own element exactly as if the web page were part of the document.
+A modal's scrim is drawn as a `dim` layer over the page instead, with the
+whole box out of the pointer's way (`block`).
+
+WHO HAS THE KEYBOARD. AppKit gives it to the view that was clicked, so a
+click in the page or in the shell just works. Everything else is asked for
+by the host (`focus`): the first responder Chromium takes keys on is the
+widget view deep inside an `FRChromiumView`, found by class name
+(`_key_view`). A view that lands in the window must not take the keyboard by
+itself (the framework makes itself first responder on arrival): the
+responder from before is put back.
+
+KEYS THE SHELL OWNS. While a web page has the keyboard, ⌘T / ⌘W / ⌘K / ⌘L
+would go to that page and then to the menu (⌘W: Close Window). A local event
+monitor takes the combos the host named in its `hello`, hands each to the
+host as a `key` event and performs the menu's default only when the host
+says it did not use it.
+
+macOS only; imported lazily, never at module level by anything that runs
+elsewhere. Every method runs on the main thread.
+"""
+from __future__ import annotations
+
+import logging
+import time
+import weakref
+
+import objc
+from AppKit import (
+    NSAlert,
+    NSAlertFirstButtonReturn,
+    NSApp,
+    NSEvent,
+    NSMakeRect,
+    NSObject,
+    NSTextField,
+    NSView,
+)
+from Foundation import NSKeyValueObservingOptionNew, NSURL, NSURLRequest
+
+from fused_render import browser_policy as bp
+from fused_render import window_policy
+
+logger = logging.getLogger(__name__)
+
+_KVO_KEYS = ("title", "URL", "canGoBack", "canGoForward", "isLoading")
+#: How long a view made for a web page's popup waits for the host to open
+#: its tab before it is closed again.
+ADOPT_TTL_S = 20.0
+#: How long a forwarded key waits for the host's answer before it is let go.
+KEY_ANSWER_S = 3.0
+#: Popups waiting for their tab at one time, and the number of views past
+#: which a page's popups are refused: a page opening tabs is a page opening
+#: browsers.
+MAX_WAITING_POPUPS = 4
+MAX_VIEWS_FOR_POPUPS = 48
+#: Icon reports taken from a page per address (the probe asks twice).
+ICON_REPORTS = 4
+
+# FRNavigationPolicy (chromium/native/FRChromiumView.h)
+_ALLOW, _CANCEL, _DOWNLOAD = 0, 1, 2
+# NSEvent types and masks the monitor reads: a key press, and every mouse
+# button going down.
+_KEY_DOWN, _RIGHT_DOWN = 10, 3
+_INPUT_MASK = (1 << 10) | (1 << 1) | (1 << 3) | (1 << 25)
+_WIDTH_HEIGHT_SIZABLE = 2 | 16
+_ABOVE = 1  # NSWindowAbove
+
+
+def _sig(signature: bytes):
+    """A delegate method with an explicit ObjC type signature (the framework
+    declares integer and BOOL returns; PyObjC would infer `id`)."""
+    def wrap(fn):
+        return objc.selector(fn, signature=signature)
+    return wrap
+
+
+def _url_string(url) -> str | None:
+    return str(url.absoluteString()) if url is not None else None
+
+
+class _BrowserClip(NSView):
+    """The box one web view sits in: framed over the tab page's slot, masked
+    where the shell paints over it, and out of the pointer's way there."""
+
+    def isFlipped(self):
+        return True
+
+    def hitTest_(self, point):
+        if getattr(self, "fr_block", False):
+            return None
+        holes = getattr(self, "fr_holes", None)
+        if holes:
+            local = self.convertPoint_fromView_(point, self.superview())
+            if bp.in_hole(holes, local.x, local.y):
+                return None
+        return objc.super(_BrowserClip, self).hitTest_(point)
+
+
+class _BrowserDim(NSView):
+    """A modal scrim's colour over the web page. Never takes the pointer."""
+
+    def hitTest_(self, point):
+        return None
+
+
+def _key_view(root, skip_boxes: bool = False):
+    """The view Chromium takes key events on inside ``root`` (an
+    `FRChromiumView`): its widget view, by class name — the framework's own
+    `focusBrowserView` stops one level short of it, where typed keys go
+    nowhere. ``skip_boxes``: do not look inside browser boxes (``root`` is
+    the window's own view, whose subviews they are)."""
+    stack = [root]
+    while stack:
+        view = stack.pop()
+        if skip_boxes and isinstance(view, _BrowserClip):
+            continue
+        try:
+            if str(view.className()) == "RenderWidgetHostViewCocoa":
+                return view
+            stack.extend(list(view.subviews() or ()))
+        except Exception:  # noqa: BLE001 — a view going away mid-walk
+            continue
+    return None
+
+
+class _Entry:
+    """One web view of a window."""
+
+    __slots__ = ("id", "clip", "view", "delegate", "dim", "mask", "frame", "holes",
+                 "deadline", "last_state", "was_loading", "queued", "keeper",
+                 "probed", "icon", "held", "touched", "menu_until", "free_download",
+                 "dialogs", "muted", "icon_budget")
+
+    def __init__(self, vid, clip, view, delegate):
+        self.id = vid
+        self.clip = clip
+        self.view = view
+        self.delegate = delegate
+        self.dim = None
+        self.mask = None
+        self.frame = None
+        self.holes: list = []
+        # Set while the view waits for the host to adopt it (a popup).
+        self.deadline: float | None = None
+        self.last_state: dict | None = None
+        self.was_loading = False
+        self.queued = False
+        # Who had the keyboard when this view was made, until the host asks
+        # for it or its first page has loaded (`_settle`).
+        self.keeper = None
+        # The address whose document was last asked for its icon, and the
+        # icon last told to the host.
+        self.probed: str | None = None
+        self.icon: str | None = None
+        # A failure or crash reported while no tab had adopted the view yet.
+        self.held: dict | None = None
+        # When the reader last pressed a key or a button in this page, and
+        # until when a right-click's menu may still open a tab
+        # (`browser_policy.activated`).
+        self.touched = 0.0
+        self.menu_until = 0.0
+        # Per address: one download nobody pressed for, the dialogs shown,
+        # "no more dialogs from this page", the icon reports still taken.
+        self.free_download = True
+        self.dialogs = 0
+        self.muted = False
+        self.icon_budget = ICON_REPORTS
+
+
+# ---- the delegate of one web view ----------------------------------------------------
+
+def _guarded(default):
+    """A delegate callback that never raises into Chromium: a Python
+    exception there becomes an Objective-C one unwinding through the
+    engine's C++. It logs and answers ``default`` (refuse, nothing, no)."""
+    def wrap(fn):
+        def call(self, *args):
+            try:
+                return fn(self, *args)
+            except Exception:  # noqa: BLE001
+                logger.exception("browser view callback %s failed", fn.__name__)
+                return default
+        call.__name__ = fn.__name__
+        return call
+    return wrap
+
+
+class _BrowserDelegate(NSObject):
+    """`FRChromiumViewDelegate` + the KVO observer of one web view. A web
+    page is not the app: nothing here consults the window's own policy
+    (`window_policy`) except for what a download or an un-showable response
+    means, which is the same everywhere."""
+
+    def initWithOwner_viewId_(self, owner, vid):
+        self = objc.super(_BrowserDelegate, self).init()
+        if self is None:
+            return None
+        self._owner = owner
+        self._id = vid
+        return self
+
+    # Plain Python helpers: without the decorator PyObjC reads a method name
+    # as a selector and counts its underscores as arguments.
+    @objc.python_method
+    def _window_delegate(self):
+        owner = self._owner
+        window = owner.window if owner is not None else None
+        return window.delegate if window is not None else None
+
+    # ---- navigation -------------------------------------------------------------
+
+    @_sig(b"q@:@@")
+    @_guarded(_CANCEL)
+    def chromiumView_decidePolicyForNavigationAction_(self, view, action):
+        from AppKit import NSEventModifierFlagCommand
+
+        owner = self._owner
+        if owner is None:
+            return _CANCEL
+        url = _url_string(action.URL())
+        verdict = bp.nav_action(
+            url,
+            is_main_frame=bool(action.isMainFrame()),
+            has_target_frame=bool(action.hasTargetFrame()),
+            wants_download=bool(action.isDownload()),
+            new_tab_modifier=bool(int(action.modifierFlags()) & NSEventModifierFlagCommand)
+            or int(action.buttonNumber()) == 2,
+            user_gesture=bool(action.isUserGesture()),
+        )
+        if verdict == "allow":
+            return _ALLOW
+        if verdict == "download":
+            return _DOWNLOAD
+        if verdict == "new_tab":
+            owner.open_tab(url, self._id)
+        elif verdict == "ask_external":
+            # The question is a modal panel: asked on the next turn of the
+            # run loop, never inside this callback (a modal loop under the
+            # engine's message pump freezes every window). The navigation is
+            # cancelled either way.
+            from PyObjCTools import AppHelper
+
+            AppHelper.callAfter(owner.ask_external, url)
+        else:
+            logger.info("browser view %s: navigation to %s refused", self._id,
+                        bp.scheme_of(url) or "?")
+        return _CANCEL
+
+    @_sig(b"q@:@@ZZ@")
+    @_guarded(_ALLOW)
+    def chromiumView_decidePolicyForResponseWithMIMEType_isMainFrame_canShow_contentDisposition_(
+            self, view, mime, is_main, can_show, disposition):
+        verdict = window_policy.response_action(
+            is_main_frame=bool(is_main), can_show_mime=bool(can_show),
+            content_disposition=str(disposition) if disposition else None)
+        return _DOWNLOAD if verdict == "download" else _ALLOW
+
+    @_sig(b"v@:@q@@")
+    @_guarded(None)
+    def chromiumView_didFailNavigationWithCode_URL_description_(self, view, code, url, desc):
+        owner = self._owner
+        if owner is not None:
+            owner.view_failed(self._id, int(code), _url_string(url), str(desc or ""))
+
+    @_sig(b"v@:@")
+    @_guarded(None)
+    def chromiumViewRenderProcessDidTerminate_(self, view):
+        owner = self._owner
+        if owner is not None:
+            owner.view_crashed(self._id)
+
+    # ---- popups ------------------------------------------------------------------
+
+    @_sig(b"@@:@@")
+    @_guarded(None)
+    def chromiumView_createViewForPopupWithURL_(self, view, url):
+        owner = self._owner
+        if owner is None:
+            return None
+        return owner.popup(self._id, _url_string(url))
+
+    @_sig(b"v@:@")
+    @_guarded(None)
+    def chromiumViewDidRequestClose_(self, view):
+        owner = self._owner
+        if owner is not None:
+            from PyObjCTools import AppHelper
+
+            AppHelper.callAfter(owner.view_wants_close, self._id)
+
+    # ---- downloads: the window's own, they land in ~/Downloads -------------------
+
+    @_sig(b"@@:@@@")
+    @_guarded(None)
+    def chromiumView_destinationForDownloadWithSuggestedFilename_URL_(self, view, suggested, url):
+        owner, d = self._owner, self._window_delegate()
+        if owner is None or d is None or not owner.download_allowed(self._id):
+            return None  # cancelled
+        return d.chromiumView_destinationForDownloadWithSuggestedFilename_URL_(view, suggested, url)
+
+    @_sig(b"v@:@@")
+    @_guarded(None)
+    def chromiumView_downloadDidFinish_(self, view, path):
+        d = self._window_delegate()
+        if d is not None:
+            d.chromiumView_downloadDidFinish_(view, path)
+
+    @_sig(b"v@:@@@")
+    @_guarded(None)
+    def chromiumView_downloadDidFail_error_(self, view, path, message):
+        d = self._window_delegate()
+        if d is not None:
+            d.chromiumView_downloadDidFail_error_(view, path, message)
+
+    # ---- dialogs: they say whose page is asking, and can be told to stop ----------
+    # (The framework calls these on a turn of their own, outside the engine's
+    # message pump, so a modal panel here is safe.)
+
+    @objc.python_method
+    def _dialog(self, view, text, cancel: bool = False, field=None):
+        """One page dialog as an NSAlert, or None when the page was told to
+        stop showing them. From a page's second dialog on, the panel offers
+        "Don't let this page show more dialogs": a page looping `alert()`
+        would otherwise hold every window of the app."""
+        owner = self._owner
+        if owner is None or not owner.dialog_allowed(self._id):
+            return None
+        host = bp.host_of(_url_string(view.URL()))
+        alert = NSAlert.alloc().init()
+        alert.setMessageText_(f"{host} says" if host else "This page says")
+        alert.setInformativeText_(str(text))
+        alert.addButtonWithTitle_("OK")
+        if cancel:
+            alert.addButtonWithTitle_("Cancel")
+        if field is not None:
+            alert.setAccessoryView_(field)
+            alert.window().setInitialFirstResponder_(field)
+        offer = owner.dialog_shown(self._id)
+        if offer:
+            alert.setShowsSuppressionButton_(True)
+            alert.suppressionButton().setTitle_("Don’t let this page show more dialogs")
+        answer = alert.runModal()
+        if offer and int(alert.suppressionButton().state()) == 1:
+            owner.mute_dialogs(self._id)
+        return answer
+
+    @_sig(b"v@:@@")
+    @_guarded(None)
+    def chromiumView_runJavaScriptAlert_(self, view, message):
+        self._dialog(view, message)
+
+    @_sig(b"Z@:@@")
+    @_guarded(False)
+    def chromiumView_runJavaScriptConfirm_(self, view, message):
+        return self._dialog(view, message, cancel=True) == NSAlertFirstButtonReturn
+
+    @_sig(b"@@:@@@")
+    @_guarded(None)
+    def chromiumView_runJavaScriptPrompt_defaultText_(self, view, prompt, default_text):
+        field = NSTextField.alloc().initWithFrame_(NSMakeRect(0, 0, 300, 24))
+        field.setStringValue_(str(default_text or ""))
+        if self._dialog(view, prompt, cancel=True, field=field) == NSAlertFirstButtonReturn:
+            return str(field.stringValue())
+        return None
+
+    @_sig(b"@@:@ZZ")
+    @_guarded(None)
+    def chromiumView_runOpenPanelAllowingMultiple_directories_(self, view, multiple, directories):
+        d = self._window_delegate()
+        if d is None:
+            return None
+        return d.chromiumView_runOpenPanelAllowingMultiple_directories_(view, multiple, directories)
+
+    @_sig(b"Z@:@@@")
+    @_guarded(False)
+    def chromiumView_allowPermission_forOrigin_(self, view, kind, origin):
+        owner = self._owner
+        if owner is None:
+            return False
+        return owner.allow_permission(str(kind or ""), _url_string(origin))
+
+    # ---- the right-click menu ---------------------------------------------------------
+
+    @_sig(b"@@:@@@@@@")
+    def chromiumView_titleForContextMenuItem_linkURL_imageURL_mediaURL_proposedTitle_(
+            self, view, identifier, link, image, media, title):
+        try:
+            return bp.context_menu_title(
+                str(identifier) if identifier else None, title,
+                link_url=_url_string(link), image_url=_url_string(image),
+                media_url=_url_string(media))
+        except Exception:  # noqa: BLE001 — never lose the whole menu to one item
+            logger.exception("browser context menu curation failed; keeping %s", identifier)
+            return title
+
+    # ---- the web page's own message: its icon, nothing else ----------------------------
+
+    @_sig(b"v@:@@@")
+    @_guarded(None)
+    def chromiumView_didReceiveScriptMessage_body_(self, view, name, body):
+        owner = self._owner
+        if owner is None or str(name) != bp.HANDLER_NAME:
+            return
+        href = bp.web_page_message(str(body) if isinstance(body, str) else None)
+        if href is not None:
+            owner.view_icon(self._id, href)
+
+    # ---- KVO: url, title, history and loading follow the page ---------------------------
+
+    def observeValueForKeyPath_ofObject_change_context_(self, key, obj, change, ctx):
+        owner = self._owner
+        if owner is not None:
+            owner.view_changed(self._id)
+
+
+# ---- keys the shell owns -----------------------------------------------------------------
+
+_monitor = None
+_owners: "weakref.WeakSet[BrowserViews]" = weakref.WeakSet()
+
+
+def _install_key_monitor() -> None:
+    """One local monitor for the process, installed with the first window
+    that turns browser tabs on. It TAKES only a key press that a
+    `BrowserViews` claims (`takes_key`): its window is key, a web view of
+    its has the keyboard, and the combo is one the host named. Every other
+    key press and every mouse button going down passes through untouched —
+    noted on its way (`note_input`): a press in a web page is what lets that
+    page open a tab or start a download."""
+    global _monitor
+    if _monitor is not None:
+        return
+
+    def handler(event):
+        try:
+            owners = list(_owners)
+            if int(event.type()) == _KEY_DOWN:
+                for owner in owners:
+                    if owner.takes_key(event):
+                        return None
+            for owner in owners:
+                owner.note_input(event)
+        except Exception:  # noqa: BLE001 — a press is never lost to this
+            logger.debug("browser input monitor failed", exc_info=True)
+        return event
+
+    _monitor = NSEvent.addLocalMonitorForEventsMatchingMask_handler_(_INPUT_MASK, handler)
+
+
+# ---- the views of one window ---------------------------------------------------------------
+
+class BrowserViews:
+    """The web views of one window's browser tabs, driven by its host
+    document's messages (`message`)."""
+
+    def __init__(self, manager, window) -> None:
+        self.manager = manager
+        self.window = window
+        #: The host said hello: views may exist, and the window's external
+        #: links open as tabs (`open_tab`).
+        self.enabled = False
+        self._views: dict[str, _Entry] = {}
+        self._keys: frozenset[str] = frozenset()
+        self._pending_keys: dict[int, object] = {}
+        self._key_seq = 0
+        self._popup_seq = 0
+        # A site's answers, by origin and kind, for as long as the window
+        # lives — and the questions on their way to the reader.
+        self._permissions: dict[tuple[str, str], bool] = {}
+        self._asking: set[tuple[str, str]] = set()
+        # A `focus` the host asked for that could not be given yet: the
+        # view's browser was not up, or it was not on screen (`_settle`).
+        self._focus_pending: str | None = None
+        _owners.add(self)
+
+    # ---- the host document's messages ----------------------------------------------
+
+    def message(self, body) -> None:
+        msg = bp.parse_message(str(body) if isinstance(body, str) else None)
+        if msg is None:
+            logger.debug("browser message dropped")
+            return
+        op = msg["op"]
+        if op == "hello" and not getattr(self.window, "workspace_host", False):
+            # Only a workspace host has browser tabs (its page says "host"
+            # before its hello): any other top document asking is refused,
+            # and loses what an earlier host of this window had.
+            logger.info("browser hello from a window that is no workspace host: refused")
+            op = "bye"
+        if op == "hello":
+            # A new host document: whatever an earlier one of this window
+            # showed is gone with it.
+            self.close_all()
+            self.enabled = True
+            self._keys = frozenset(msg["keys"])
+            _install_key_monitor()
+            self._emit({"type": "hello", "v": bp.PROTOCOL_VERSION})
+            return
+        if op == "bye":
+            self.close_all()
+            self.enabled = False
+            self._keys = frozenset()
+            return
+        if not self.enabled:
+            return
+        if op == "sync":
+            self._sync(msg)
+        elif op == "nav":
+            self._nav(msg)
+        elif op == "focus":
+            self._focus(msg["id"])
+        elif op == "external":
+            from fused_render.mac_window import _open_external
+
+            _open_external(msg["url"])
+        elif op == "devtools":
+            entry = self._views.get(msg["id"])
+            if entry is not None:
+                entry.view.showDevTools()
+        elif op == "key":
+            self._key_answer(msg["n"], msg["handled"])
+
+    def _sync(self, msg: dict) -> None:
+        window = self.window
+        host = window.webview if window is not None else None
+        if host is None or window.ns is None:
+            return
+        bounds = host.bounds()
+        factor = bp.scale_factor(msg["dpr"], window.ns.backingScaleFactor()) if msg["dpr"] else 1.0
+        wanted = set()
+        for spec in msg["views"]:
+            entry = self._views.get(spec["id"])
+            if entry is None:
+                if bp.is_native_id(spec["id"]):
+                    # A popup's view the host wants to adopt, and it is gone
+                    # (the popup closed itself before its tab was ready):
+                    # never made again — the page would load once more,
+                    # without its opener. The tab closes instead.
+                    self._emit({"type": "close", "id": spec["id"]})
+                    continue
+                entry = self._create(spec["id"], spec["url"])
+                if entry is None:
+                    continue
+            # The host knows it now: no longer a popup waiting for its tab.
+            adopted = entry.deadline is not None
+            entry.deadline = None
+            wanted.add(entry.id)
+            self._place(entry, spec, factor, bounds.size.width, bounds.size.height)
+            if adopted:
+                self._retell(entry)
+        now = time.monotonic()
+        for vid in [v for v in self._views if v not in wanted]:
+            deadline = self._views[vid].deadline
+            if deadline is None or deadline < now:
+                self._close(vid)
+        window.sync_nav_buttons()
+
+    def _create(self, vid: str, url: str | None) -> _Entry | None:
+        from fused_render.chromium import mac as chromium_mac
+
+        window = self.window
+        host, ns = window.webview, window.ns
+        try:
+            clip = _BrowserClip.alloc().initWithFrame_(NSMakeRect(0, 0, 16, 16))
+            clip.setWantsLayer_(True)
+            clip.setHidden_(True)
+            view = chromium_mac.make_view(clip.bounds())
+            view.setAutoresizingMask_(_WIDTH_HEIGHT_SIZABLE)
+            delegate = _BrowserDelegate.alloc().initWithOwner_viewId_(self, vid)
+            view.setDelegate_(delegate)
+            for key in _KVO_KEYS:
+                view.addObserver_forKeyPath_options_context_(
+                    delegate, key, NSKeyValueObservingOptionNew, None)
+            # The framework's view makes itself first responder as it lands
+            # in a window — and again when its browser comes up, a moment
+            # later. Who has the keyboard is the host's call (`focus`): the
+            # responder from before is put back now and then (`_settle`).
+            keeper = ns.firstResponder()
+            clip.addSubview_(view)
+            host.addSubview_(clip)
+            if keeper is not None and ns.firstResponder() is not keeper:
+                ns.makeFirstResponder_(keeper)
+        except Exception:  # noqa: BLE001 — a tab without its page, never a dead window
+            logger.exception("browser view %s failed to build", vid)
+            return None
+        entry = _Entry(vid, clip, view, delegate)
+        entry.keeper = keeper
+        self._views[vid] = entry
+        if url:
+            self._load(entry, url)
+        logger.info("browser view %s opened (%s)", vid, bp.host_of(url) or "blank")
+        return entry
+
+    def _load(self, entry: _Entry, url: str) -> None:
+        target = NSURL.URLWithString_(url)
+        if target is None:
+            self._emit(bp.fail_event(entry.id, url, 0, "The address is not valid"))
+            return
+        entry.view.loadRequest_(NSURLRequest.requestWithURL_(target))
+
+    def _place(self, entry: _Entry, spec: dict, factor: float, width: float, height: float) -> None:
+        clip = entry.clip
+        frame = bp.view_frame(spec["rect"], factor, width, height)
+        if frame is None:
+            self._hide(entry)
+            return
+        resized = entry.frame is None or entry.frame[2:] != frame[2:]
+        if entry.frame != frame:
+            clip.setFrame_(NSMakeRect(*frame))
+            entry.frame = frame
+        holes = bp.local_holes(frame, spec["holes"], factor)
+        if holes != entry.holes or resized:
+            entry.holes = holes
+            self._mask(entry)
+        clip.fr_holes = holes
+        clip.fr_block = bool(spec["block"])
+        self._dim(entry, spec["dim"])
+        if clip.isHidden():
+            clip.setHidden_(False)
+            self._settle(entry)
+
+    def _hide(self, entry: _Entry) -> None:
+        """Off screen (its tab is not the shown one, its page failed to
+        load, the host document is reloading). AppKit takes the keyboard
+        from a view it hides and gives it to nobody: every key would then
+        skip the shell — ⌘W would close the window, not the tab — so the
+        shell's own page takes it."""
+        clip = entry.clip
+        entry.frame = None
+        if clip.isHidden():
+            return
+        had_keyboard = self._holds_keyboard(entry)
+        clip.setHidden_(True)
+        if had_keyboard:
+            self._focus(None)
+
+    def _mask(self, entry: _Entry) -> None:
+        """Cut ``entry.holes`` out of the box's layer: one path, the box's
+        rectangle plus the UNION of the holes under the even-odd rule (holes
+        added one by one would paint the page back wherever two overlap)."""
+        import Quartz
+
+        layer = entry.clip.layer()
+        if layer is None:
+            return
+        Quartz.CATransaction.begin()
+        Quartz.CATransaction.setDisableActions_(True)
+        try:
+            if not entry.holes:
+                layer.setMask_(None)
+                entry.mask = None
+                return
+            _x, _y, width, height = entry.frame
+            path = Quartz.CGPathCreateMutable()
+            Quartz.CGPathAddRect(path, None, Quartz.CGRectMake(0, 0, width, height))
+            unite = getattr(Quartz, "CGPathCreateCopyByUnioningPath", None)
+            union = None
+            for x, y, w, h, r in entry.holes:
+                piece = Quartz.CGPathCreateWithRoundedRect(Quartz.CGRectMake(x, y, w, h), r, r, None)
+                if union is None:
+                    union = piece
+                elif unite is not None:
+                    union = unite(union, piece, False)
+                else:  # before macOS 13: no path algebra
+                    Quartz.CGPathAddPath(path, None, piece)
+            if union is not None:
+                Quartz.CGPathAddPath(path, None, union)
+            mask = entry.mask
+            if mask is None:
+                mask = entry.mask = Quartz.CAShapeLayer.layer()
+                mask.setFillRule_(Quartz.kCAFillRuleEvenOdd)
+            mask.setFrame_(Quartz.CGRectMake(0, 0, width, height))
+            mask.setPath_(path)
+            layer.setMask_(mask)
+        finally:
+            Quartz.CATransaction.commit()
+
+    def _dim(self, entry: _Entry, colour) -> None:
+        dim = entry.dim
+        if colour is None:
+            if dim is not None and not dim.isHidden():
+                dim.setHidden_(True)
+            return
+        import Quartz
+
+        if dim is None:
+            dim = entry.dim = _BrowserDim.alloc().initWithFrame_(entry.clip.bounds())
+            dim.setWantsLayer_(True)
+            dim.setAutoresizingMask_(_WIDTH_HEIGHT_SIZABLE)
+            entry.clip.addSubview_positioned_relativeTo_(dim, _ABOVE, None)
+        r, g, b, a = colour
+        Quartz.CATransaction.begin()
+        Quartz.CATransaction.setDisableActions_(True)
+        dim.layer().setBackgroundColor_(Quartz.CGColorCreateGenericRGB(r / 255, g / 255, b / 255, a))
+        Quartz.CATransaction.commit()
+        dim.setFrame_(entry.clip.bounds())
+        if dim.isHidden():
+            dim.setHidden_(False)
+
+    def _nav(self, msg: dict) -> None:
+        entry = self._views.get(msg["id"])
+        if entry is None:
+            return
+        do, view = msg["do"], entry.view
+        if do == "load":
+            self._load(entry, msg["url"])
+        elif do == "back":
+            view.goBack()
+        elif do == "forward":
+            view.goForward()
+        elif do == "reload":
+            view.reload()
+        elif do == "stop":
+            view.stopLoading()
+
+    def _focus(self, vid: str | None) -> None:
+        window = self.window
+        ns = window.ns if window is not None else None
+        self._focus_pending = None
+        if ns is None or window.webview is None:
+            return
+        if vid is None:
+            target = _key_view(window.webview, skip_boxes=True)
+        else:
+            entry = self._views.get(vid)
+            if entry is not None:
+                entry.keeper = None
+            target = (None if entry is None or entry.clip.isHidden()
+                      else _key_view(entry.view))
+            if target is None:
+                # Not made yet (a new tab's page asks for the keyboard a
+                # frame before its first `sync`), its browser not up yet (it
+                # comes a moment after the view), or not on screen: given
+                # when it is (`_settle`).
+                self._focus_pending = vid
+                return
+        if target is not None and ns.firstResponder() is not target:
+            ns.makeFirstResponder_(target)
+
+    def _settle(self, entry: _Entry) -> None:
+        """A view's browser came up, or the view came on screen: the
+        keyboard goes where the host last said. Asked for this view and not
+        given yet: given now. Not asked for, and the view took it by itself
+        (the framework does, when the browser is created): back to whoever
+        had it."""
+        if self._focus_pending == entry.id:
+            self._focus(entry.id)
+            return
+        keeper = entry.keeper
+        if keeper is None or not self._holds_keyboard(entry):
+            return
+        ns = self.window.ns if self.window is not None else None
+        if ns is None:
+            return
+        given = False
+        try:
+            if keeper is ns or (hasattr(keeper, "window") and keeper.window() is ns):
+                given = bool(ns.makeFirstResponder_(keeper))
+        except Exception:  # noqa: BLE001 — the old responder is gone
+            given = False
+        if not given:
+            self._focus(None)
+
+    # ---- what the views report ------------------------------------------------------
+
+    def _emit(self, detail: dict) -> None:
+        window = self.window
+        host = window.webview if window is not None else None
+        if host is None:
+            return
+        try:
+            host.evaluateJavaScript_completionHandler_(bp.event_script(detail), None)
+        except Exception:  # noqa: BLE001 — the host document is going away
+            logger.debug("browser event not delivered", exc_info=True)
+
+    def view_changed(self, vid: str) -> None:
+        """KVO fired (several keys change in one turn of a navigation): one
+        `state` event per run loop turn, and only when something differs."""
+        entry = self._views.get(vid)
+        if entry is None or entry.queued:
+            return
+        entry.queued = True
+        from PyObjCTools import AppHelper
+
+        AppHelper.callAfter(self._flush_state, vid)
+
+    def _flush_state(self, vid: str) -> None:
+        entry = self._views.get(vid)
+        if entry is None:
+            return
+        entry.queued = False
+        view = entry.view
+        try:
+            loading = bool(view.isLoading())
+            state = bp.state_event(
+                vid, _url_string(view.URL()), str(view.title() or ""), loading,
+                view.canGoBack(), view.canGoForward())
+        except Exception:  # noqa: BLE001 — the view is closing
+            return
+        if state != entry.last_state:
+            entry.last_state = state
+            self._emit(state)
+        self._settle(entry)
+        done = entry.was_loading and not loading
+        if done:
+            # A page has loaded: its browser is long up, so the keyboard is
+            # nobody's to put back any more.
+            entry.keeper = None
+        # Ask the page for its icon (`web_page_message`) when the view is on
+        # a new address — its document is the view's from then on — and once
+        # more when it has loaded (an icon a script set late).
+        url = state["url"]
+        if bp.is_web_url(url) and (done or url != entry.probed):
+            if url != entry.probed:
+                # Another address: its icon is told afresh even when it is
+                # the one the last page had (two hosts sharing one icon — the
+                # host's page drops a site's icon on leaving the site), and
+                # what is counted per page starts over.
+                entry.icon = None
+                entry.icon_budget = ICON_REPORTS
+                entry.free_download = True
+                entry.dialogs = 0
+                entry.muted = False
+            entry.probed = url
+            try:
+                view.evaluateJavaScript_completionHandler_(bp.FAVICON_SCRIPT, None)
+            except Exception:  # noqa: BLE001
+                logger.debug("icon probe failed", exc_info=True)
+        entry.was_loading = loading
+        if self.window is not None:
+            self.window.sync_nav_buttons()
+
+    def _retell(self, entry: _Entry) -> None:
+        """A tab's page just adopted this view (a popup): everything the
+        view reported before the page existed went to nobody, so its address,
+        title, icon and any failure are told again."""
+        entry.last_state = None
+        self.view_changed(entry.id)
+        icon, entry.icon = entry.icon, None
+        if icon:
+            self.view_icon(entry.id, icon)
+        held, entry.held = entry.held, None
+        if held:
+            self._emit(held)
+
+    def view_icon(self, vid: str, href: str) -> None:
+        """A page's word on where its icon is — a few per address (a page
+        cannot make the shell fetch a stream of addresses), and never one on
+        the app's own server (the shell would GET it as itself)."""
+        entry = self._views.get(vid)
+        if entry is None or entry.icon == href or entry.icon_budget <= 0:
+            return
+        if window_policy.classify(href, self.manager.port) == "app":
+            return
+        entry.icon_budget -= 1
+        entry.icon = href
+        self._emit({"type": "icon", "id": vid, "href": href})
+
+    def view_failed(self, vid: str, code: int, url: str | None, text: str) -> None:
+        entry = self._views.get(vid)
+        if entry is None or code == bp.ERR_ABORTED:
+            return
+        logger.info("browser view %s: load failed (%s %s)", vid, code, text)
+        self._tell(entry, bp.fail_event(vid, url, code, text))
+
+    def view_crashed(self, vid: str) -> None:
+        entry = self._views.get(vid)
+        if entry is not None:
+            logger.warning("browser view %s: renderer died", vid)
+            self._tell(entry, {"type": "crash", "id": vid})
+
+    def _tell(self, entry: _Entry, detail: dict) -> None:
+        """A failure or a crash: to the view's page — kept for it while the
+        view still waits for its tab (`_retell`)."""
+        if entry.deadline is not None:
+            entry.held = detail
+        else:
+            self._emit(detail)
+
+    def view_wants_close(self, vid: str) -> None:
+        """The page called `window.close()` (Chromium only lets a page close
+        a window a script opened), or a popup was abandoned before it
+        loaded: the host closes the tab; a view it never adopted goes now."""
+        entry = self._views.get(vid)
+        if entry is None:
+            return
+        if entry.deadline is not None:
+            self._close(vid)
+        self._emit({"type": "close", "id": vid})
+
+    # ---- new tabs asked for from the native side ---------------------------------------
+
+    def open_tab(self, url: str | None, source: str | None = None) -> bool:
+        """Open ``url`` as a new browser tab of this window: asked by the
+        app's own page (``source`` None — its links are the reader's), or by
+        web view ``source`` (a ⌘-click, a `target=_blank` link), which needs
+        a press of the reader's in that page first (`_spend_press`). False
+        when no tab is asked for: the caller does what it did before."""
+        if not self.enabled or not bp.is_web_url(url):
+            return False
+        if source is not None and not self._spend_press(source):
+            logger.info("browser view %s: a tab without a press refused", source)
+            return False
+        self._emit(bp.open_event(url, None, source))
+        return True
+
+    def popup(self, source: str, url: str | None):
+        """A web page's `window.open` / `target=_blank`: the view for it,
+        made now so the opener keeps its handle, and a tab asked of the host
+        (which adopts the view by its id); None for no popup — a scheme no
+        tab shows, a page nobody pressed anything in (the popup blocker this
+        engine does not have), or too many waiting already."""
+        if not self.enabled or bp.popup_action(url) != "tab":
+            return None
+        now = time.monotonic()
+        waiting = sum(1 for e in self._views.values()
+                      if e.deadline is not None and e.deadline >= now)
+        if waiting >= MAX_WAITING_POPUPS or len(self._views) >= MAX_VIEWS_FOR_POPUPS:
+            logger.info("browser view %s: popup refused (%s views, %s waiting)",
+                        source, len(self._views), waiting)
+            return None
+        if not self._spend_press(source):
+            logger.info("browser view %s: popup without a press refused", source)
+            return None
+        self._popup_seq += 1
+        vid = f"p{self._popup_seq}"
+        entry = self._create(vid, None)
+        if entry is None:
+            # No view could be made: a plain tab on the address instead.
+            if bp.is_web_url(url):
+                self._emit(bp.open_event(url, None, source))
+            return None
+        entry.deadline = now + ADOPT_TTL_S
+        from PyObjCTools import AppHelper
+
+        AppHelper.callLater(ADOPT_TTL_S + 1.0, self._reap, vid)
+        self._emit(bp.open_event(url, vid, source))
+        return entry.view
+
+    def _reap(self, vid: str) -> None:
+        entry = self._views.get(vid)
+        if entry is not None and entry.deadline is not None and entry.deadline < time.monotonic():
+            logger.info("browser view %s: no tab adopted it", vid)
+            self._close(vid)
+
+    # ---- the reader's presses -------------------------------------------------------------
+
+    def note_input(self, event) -> None:
+        """A key press or a mouse button going down, on its way to wherever
+        it goes (the monitor never keeps it): when it lands in a web view of
+        this window, that page may open one tab or start a download for a
+        moment (`browser_policy.activated`). A press in a hole is the
+        shell's, not the page's (`_BrowserClip.hitTest_`)."""
+        window = self.window
+        ns = window.ns if window is not None else None
+        if ns is None or not self._views:
+            return
+        target = event.window()
+        if target is None or target.windowNumber() != ns.windowNumber():
+            return
+        kind = int(event.type())
+        if kind == _KEY_DOWN:
+            entry = next((e for e in self._views.values() if self._holds_keyboard(e)), None)
+        else:
+            content = ns.contentView()
+            hit = content.hitTest_(event.locationInWindow()) if content is not None else None
+            entry = self._entry_of(hit)
+        if entry is None:
+            return
+        now = time.monotonic()
+        entry.touched = now
+        if kind == _RIGHT_DOWN:
+            entry.menu_until = now + bp.MENU_ACTIVATION_S
+
+    def _entry_of(self, view) -> _Entry | None:
+        """The web view of this window ``view`` is inside, or None."""
+        boxes = {id(e.clip): e for e in self._views.values()}
+        for _ in range(64):
+            if view is None or not hasattr(view, "superview"):
+                return None
+            if isinstance(view, _BrowserClip):
+                return boxes.get(id(view))
+            view = view.superview()
+        return None
+
+    def _spend_press(self, vid: str) -> bool:
+        """May web view ``vid`` open a tab now? Yes once per press of the
+        reader's in it: the press is spent."""
+        entry = self._views.get(vid)
+        if entry is None or not bp.activated(time.monotonic(), entry.touched, entry.menu_until):
+            return False
+        entry.touched = 0.0
+        entry.menu_until = 0.0
+        return True
+
+    def download_allowed(self, vid: str) -> bool:
+        """May web view ``vid`` save a file into ~/Downloads now? One the
+        reader pressed for, and one per page nobody pressed for (a link that
+        answers with a file after a redirect). The engine's own limiter on
+        repeated downloads is switched off for the app's pages
+        (FRCefApp.cc), so this is the one that stands for a web page."""
+        entry = self._views.get(vid)
+        if entry is None:
+            return False
+        if entry.touched > 0 and 0 <= time.monotonic() - entry.touched <= bp.DOWNLOAD_INPUT_S:
+            return True
+        if entry.free_download:
+            entry.free_download = False
+            return True
+        logger.info("browser view %s: a download nobody pressed for refused", vid)
+        return False
+
+    # ---- dialogs ------------------------------------------------------------------------
+
+    def dialog_allowed(self, vid: str) -> bool:
+        entry = self._views.get(vid)
+        return entry is not None and not entry.muted
+
+    def dialog_shown(self, vid: str) -> bool:
+        """Count a dialog of ``vid``'s page; True from its second on: the
+        panel then offers to stop them."""
+        entry = self._views.get(vid)
+        if entry is None:
+            return False
+        entry.dialogs += 1
+        return entry.dialogs >= 2
+
+    def mute_dialogs(self, vid: str) -> None:
+        entry = self._views.get(vid)
+        if entry is not None:
+            entry.muted = True
+            logger.info("browser view %s: dialogs stopped for this page", vid)
+
+    def ask_external(self, url: str | None) -> None:
+        """A link to another app's scheme, clicked in a web page: ask, then
+        hand it to LaunchServices. Called on a turn of its own (the delegate
+        defers it), never inside the engine's callback."""
+        scheme = bp.scheme_of(url)
+        if not url or not scheme:
+            return
+        alert = NSAlert.alloc().init()
+        alert.setMessageText_(f"Open this “{scheme}” link in another app?")
+        alert.setInformativeText_(url[:300])
+        alert.addButtonWithTitle_("Open")
+        alert.addButtonWithTitle_("Cancel")
+        if alert.runModal() == NSAlertFirstButtonReturn:
+            from fused_render.mac_window import _open_external
+
+            _open_external(url)
+
+    def allow_permission(self, kind: str, origin: str | None) -> bool:
+        """A web page's permission request, answered at once from what the
+        reader already said for that site (origin) and kind. Not said yet:
+        THIS request is refused and the reader is asked on the next turn of
+        the run loop — the engine wants its answer inside its own callback,
+        where a modal panel would freeze every window — so the answer
+        counts from the page's next try (the panel says so). The system's
+        own prompt still gates the camera and the microphone."""
+        question = bp.permission_prompt(kind, origin)
+        if question is None:
+            logger.info("%s permission request from %s -> deny", kind, bp.host_of(origin) or "?")
+            return False
+        key = (bp.origin_key(origin), kind)
+        if key in self._permissions:
+            return self._permissions[key]
+        if key not in self._asking:
+            self._asking.add(key)
+            from PyObjCTools import AppHelper
+
+            AppHelper.callAfter(self._ask_permission, key, question)
+        return False
+
+    def _ask_permission(self, key: tuple[str, str], question: str) -> None:
+        alert = NSAlert.alloc().init()
+        alert.setMessageText_(question)
+        alert.setInformativeText_("If you allow it, try again on the page.")
+        alert.addButtonWithTitle_("Allow")
+        alert.addButtonWithTitle_("Don’t Allow")
+        answer = alert.runModal() == NSAlertFirstButtonReturn
+        self._asking.discard(key)
+        self._permissions[key] = answer
+        logger.info("%s permission for %s -> %s", key[1], key[0], "grant" if answer else "deny")
+
+    # ---- keys --------------------------------------------------------------------------
+
+    def _holds_keyboard(self, only: "_Entry | None" = None) -> bool:
+        """Does a web view of this window (``only``: that one) have the
+        keyboard?"""
+        window = self.window
+        ns = window.ns if window is not None else None
+        if ns is None:
+            return False
+        boxes = {id(only.clip)} if only is not None else {id(e.clip) for e in self._views.values()}
+        view = ns.firstResponder()
+        for _ in range(64):
+            if view is None or not hasattr(view, "superview"):
+                return False
+            if isinstance(view, _BrowserClip):
+                return id(view) in boxes
+            view = view.superview()
+        return False
+
+    def takes_key(self, event) -> bool:
+        """A key-down the process is about to dispatch: True when this
+        window's host owns that combo and a web view has the keyboard — the
+        press is then the host's (`key` event), not the web page's."""
+        window = self.window
+        ns = window.ns if window is not None else None
+        if ns is None or not self.enabled or not self._keys:
+            return False
+        target = event.window()
+        if target is None or target.windowNumber() != ns.windowNumber():
+            return False
+        combo = bp.combo_of(event.charactersIgnoringModifiers(), event.modifierFlags())
+        if combo is None or combo not in self._keys or not self._holds_keyboard():
+            return False
+        if event.isARepeat():
+            return True  # held down: its first press was the one
+        self._key_seq += 1
+        n = self._key_seq
+        self._pending_keys[n] = event
+        self._emit({"type": "key", "n": n, "combo": combo})
+        from PyObjCTools import AppHelper
+
+        AppHelper.callLater(KEY_ANSWER_S, self._pending_keys.pop, n, None)
+        return True
+
+    def _key_answer(self, n: int, handled: bool) -> None:
+        """The host's answer to a forwarded key: it used it (nothing more to
+        do), or it did not — then the menu's own item for it runs, as it
+        would have had the web page let the press through (⌘W with one tab
+        left: Close Window). A host that never answers (busy for seconds)
+        gets no default: the press is let go — a late ⌘W must not close
+        the window while the host also closes the tab."""
+        event = self._pending_keys.pop(n, None)
+        if event is None or handled:
+            return
+        menu = NSApp.mainMenu()
+        if menu is not None:
+            menu.performKeyEquivalent_(event)
+
+    # ---- for the window's own chrome -----------------------------------------------------
+
+    def active(self):
+        """The web view on screen (the shown tab's), or None: what the
+        window's Reload / Back / Forward / Print / Copy URL act on."""
+        for entry in self._views.values():
+            if entry.deadline is None and not entry.clip.isHidden():
+                return entry.view
+        return None
+
+    # ---- closing ------------------------------------------------------------------------
+
+    def _close(self, vid: str) -> None:
+        entry = self._views.pop(vid, None)
+        if entry is None:
+            return
+        view, delegate = entry.view, entry.delegate
+        for key in _KVO_KEYS:
+            try:
+                view.removeObserver_forKeyPath_(delegate, key)
+            except Exception:  # noqa: BLE001 — already removed
+                pass
+        delegate._owner = None
+        had_keyboard = self._holds_keyboard(entry)
+        # OUT OF THE WINDOW FIRST. CEF's standard close of a browser sends
+        # `performClose:` to the window its view is in — right for a window's
+        # own view, and it would close the whole window under a tab's. A view
+        # in no window closes its browser alone (the same order the window's
+        # own teardown ends up in: detached, then destroyed).
+        try:
+            view.setDelegate_(None)
+            entry.clip.removeFromSuperview()
+        except Exception:  # noqa: BLE001 — still close its browser below
+            logger.debug("detaching browser view failed", exc_info=True)
+        try:
+            view.stopLoading()
+            # Closed explicitly (its renderer goes with it); dropping the
+            # view alone would leave the page running.
+            view.closeBrowser()
+        except Exception:  # noqa: BLE001
+            logger.debug("closing browser view failed", exc_info=True)
+        if had_keyboard:
+            # The keyboard went with it: the shell's own page takes it, not
+            # nobody.
+            self._focus(None)
+        logger.info("browser view %s closed", vid)
+
+    def close_all(self) -> None:
+        for vid in list(self._views):
+            self._close(vid)
+        self._pending_keys.clear()

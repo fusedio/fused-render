@@ -827,6 +827,10 @@ class _Window:
         # it says so, so a window still booting gets the old new-window
         # behaviour. Plain attribute: the server thread may read it.
         self.workspace_host = False
+        # The web views of this window's browser tabs (SPEC §58,
+        # `browser_views.BrowserViews`): built by the host document's first
+        # message, never for a WebKit window or a popup. Main thread only.
+        self.browser = None
         style = (NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
                  | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable)
         w, h = DEFAULT_SIZE
@@ -988,8 +992,26 @@ class _Window:
         back = getattr(self, "back_button", None)
         if back is None or self.webview is None:
             return
-        back.setEnabled_(bool(self.webview.canGoBack()))
-        self.forward_button.setEnabled_(bool(self.webview.canGoForward()))
+        # A browser tab on screen (SPEC §58): Back / Forward walk that web
+        # page's history first, then the window's own (`_MenuTarget.goBack_`).
+        web = self.shown_web_view()
+        back.setEnabled_(bool(self.webview.canGoBack())
+                         or (web is not None and bool(web.canGoBack())))
+        self.forward_button.setEnabled_(bool(self.webview.canGoForward())
+                                        or (web is not None and bool(web.canGoForward())))
+
+    def shown_web_view(self):
+        """The web view of the browser tab on screen (SPEC §58), or None:
+        what Reload, Back, Forward, Print, Copy URL and Open in Browser act
+        on while one is shown."""
+        browser = self.browser
+        if browser is None:
+            return None
+        try:
+            return browser.active()
+        except Exception:  # noqa: BLE001 — the window's chrome never dies of a tab
+            logger.debug("browser view lookup failed", exc_info=True)
+            return None
 
     def sync_edit_button(self) -> None:
         """Edit follows the page (URL KVO): enabled while the window runs an
@@ -1086,6 +1108,16 @@ class _Window:
         u = self.webview.URL()
         return str(u.absoluteString()) if u is not None else None
 
+    def page_url(self) -> str | None:
+        """The address of what the reader is looking at: the shown browser
+        tab's web page (SPEC §58), else the window's own URL."""
+        web = self.shown_web_view()
+        if web is not None:
+            u = web.URL()
+            if u is not None:
+                return str(u.absoluteString())
+        return self.current_url()
+
     def load(self, url: str) -> None:
         if self.webview is not None:
             self.webview.loadRequest_(NSURLRequest.requestWithURL_(_nsurl(url)))
@@ -1119,6 +1151,14 @@ class _Window:
             return
         self._torn = True
         self.save_frame()
+        if self.browser is not None:
+            # Each is a Chromium browser of its own: closed explicitly, or
+            # its page would run on after the window (SPEC §58).
+            try:
+                self.browser.close_all()
+            except Exception:  # noqa: BLE001 — the window still closes
+                logger.debug("closing browser views failed", exc_info=True)
+            self.browser = None
         for path in ("title", "URL", "canGoBack", "canGoForward"):
             try:
                 webview.removeObserver_forKeyPath_(delegate, path)
@@ -1239,17 +1279,28 @@ class _MenuTarget(NSObject):
                 # A tab of the front host window in tabs mode (`open_page`).
                 self._m.open_page(self._m.url_for_path(str(u.path())))
 
+    # A browser tab on screen (SPEC §58) is a page of its own inside the
+    # window: Reload, Print, Copy URL and Open in Browser mean THAT page, and
+    # Back / Forward walk its history before the window's.
     def reload_(self, _s):
         if (w := self._m.key()) is not None:
-            w.webview.reload()
+            (w.shown_web_view() or w.webview).reload()
 
     def goBack_(self, _s):
         if (w := self._m.key()) is not None:
-            w.webview.goBack()
+            web = w.shown_web_view()
+            if web is not None and web.canGoBack():
+                web.goBack()
+            else:
+                w.webview.goBack()
 
     def goForward_(self, _s):
         if (w := self._m.key()) is not None:
-            w.webview.goForward()
+            web = w.shown_web_view()
+            if web is not None and web.canGoForward():
+                web.goForward()
+            else:
+                w.webview.goForward()
 
     def goHome_(self, _s):
         if (w := self._m.key()) is not None:
@@ -1274,15 +1325,19 @@ class _MenuTarget(NSObject):
 
     def openInBrowser_(self, _s):
         w = self._m.key()
-        _open_external((w and w.current_url()) or self._m.home_url)
+        _open_external((w and w.page_url()) or self._m.home_url)
 
     def copyUrl_(self, _s):
         w = self._m.key()
-        url = (w and w.current_url()) or self._m.home_url
+        url = (w and w.page_url()) or self._m.home_url
         subprocess.run(["pbcopy"], input=url.encode(), check=False)
 
     def printDocument_(self, _s):
         if (w := self._m.key()) is None:
+            return
+        web = w.shown_web_view()
+        if web is not None:
+            web.printPage()
             return
         _run_print_panel(w, None)
 
@@ -1469,6 +1524,31 @@ class WindowManager:
             from PyObjCTools import AppHelper
 
             AppHelper.callAfter(self.open, url or self.home_url)
+
+    # ---- browser tabs: web pages as tabs of a host (SPEC §58) -----------------
+
+    def browser_message(self, win: "_Window", body) -> None:
+        """A message from ``win``'s top document on the browser channel
+        (`browser_policy.HANDLER_NAME`): its `BrowserViews` takes it, built
+        on the first one. Chromium windows only (the handler exists in no
+        other), and never a popup. Main thread."""
+        if win.engine != "chromium" or win._popup or win.webview is None:
+            return
+        if win.browser is None:
+            # Built by a workspace host's `hello` and by nothing else: a
+            # window that never has browser tabs carries nothing of them (its
+            # page's `bye` at boot is dropped here, unparsed by AppKit code),
+            # and no other top document — an app's own page in its run
+            # window — can turn them on.
+            from fused_render import browser_policy
+
+            msg = browser_policy.parse_message(body if isinstance(body, str) else None)
+            if msg is None or msg["op"] != "hello" or not win.workspace_host:
+                return
+            from fused_render.browser_views import BrowserViews
+
+            win.browser = BrowserViews(self, win)
+        win.browser.message(body)
 
     def host_window(self, prefer: "_Window | None" = None) -> "_Window | None":
         """The window a tab goes to: ``prefer`` when it is a live host, else

@@ -22,6 +22,10 @@
 // every platform. The `/new-tab` page is not a stand-in for it ("the new tab
 // thing is gone").
 //
+// BROWSER right under it where web pages open as tabs (SPEC §58; the feature
+// on, the desktop app's Chromium window): a blank browser tab, its address
+// field taking the keyboard. Nowhere else.
+//
 // The host's document draws it, over the tabs' frames, and it OUTLIVES ITS
 // LISTS: the frames record the files they open and the sidebar's rows stamp
 // the desk without a word to this component, so each opening reads the
@@ -58,6 +62,7 @@ import { tabHref } from "@apps/ai_models/routes";
 import { hydrateRecents } from "@apps/explorer/lib/recents";
 import { settingsMenuEntries, type PrefsMenuEntry } from "@shell/settings-menu";
 import { TabIcon } from "./TabStrip";
+import { BROWSER_URL } from "./workspace-lib";
 import {
   newTabMenu,
   newTabMenuPages,
@@ -95,6 +100,7 @@ const ITEM = "ws-newmenu-item";
 
 export default function NewTabMenu({
   home,
+  browser = false,
   open,
   onOpenChange,
   onOpenPage,
@@ -103,6 +109,8 @@ export default function NewTabMenu({
   returnFocus,
 }: {
   home: string;
+  /** Browser tabs are on (SPEC §58): a "Browser" row under Search. */
+  browser?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Open `href` in a new tab (the host's open rules). */
@@ -327,6 +335,20 @@ export default function NewTabMenu({
           <span className="ws-newmenu-name">Search</span>
           {searchKeys && <kbd className="ws-newmenu-kbd">{searchKeys}</kbd>}
         </DropdownMenuItem>
+        {browser && (
+          <DropdownMenuItem
+            className={ITEM}
+            onClick={() => {
+              picked.current = "page";
+              onOpenPage(BROWSER_URL);
+            }}
+          >
+            <span className="ws-newtab-ico" aria-hidden="true">
+              <TabIcon tab={{ kind: "web", icon: null, home: false }} />
+            </span>
+            <span className="ws-newmenu-name">Browser</span>
+          </DropdownMenuItem>
+        )}
         {pages.map(pageRow)}
         <DropdownMenuSeparator className="ws-newmenu-sep" />
         {kinds.map((k) =>

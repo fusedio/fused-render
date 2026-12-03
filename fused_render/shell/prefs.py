@@ -570,6 +570,15 @@ def rail_section_cap_enabled() -> bool:
     return read_prefs().get("rail_section_cap_enabled") is True
 
 
+def browser_tabs_enabled() -> bool:
+    """Whether web links open as BROWSER TABS of a workspace window (SPEC
+    §58) instead of the default browser — default off (opt-in). It only
+    does anything in the macOS app's Chromium windows with tabs on
+    (`workspace_tabs_enabled`); everywhere else links open as before.
+    Only a stored ``true`` turns it on."""
+    return read_prefs().get("browser_tabs_enabled") is True
+
+
 def workspace_tabs_enabled() -> bool:
     """Whether the window is a WORKSPACE (D1514, SPEC §56): pages open as
     tabs on the left, each a normal page in its own frame, with Home as the
@@ -1321,6 +1330,8 @@ def _prefs_response() -> dict:
         # A workspace rail's three slots a section and its count items
         # (`rail_section_cap_enabled`; off by default).
         "rail_section_cap": {"enabled": rail_section_cap_enabled()},
+        # Web links as browser tabs (`browser_tabs_enabled`; off by default).
+        "browser_tabs": {"enabled": browser_tabs_enabled()},
         # Stable AI Tasks titles (`task_summary_titles_enabled`).
         "task_summary_titles": {"enabled": task_summary_titles_enabled()},
         # Lean Claude sessions (`claude_strict_mcp_enabled`, default off).
@@ -1726,6 +1737,13 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                                     status_code=400)
             prefs["rail_section_cap_enabled"] = value
             changed = True
+        if "browser_tabs_enabled" in body:
+            value = body.get("browser_tabs_enabled")
+            if not isinstance(value, bool):
+                return JSONResponse({"error": "'browser_tabs_enabled' must be a boolean"},
+                                    status_code=400)
+            prefs["browser_tabs_enabled"] = value
+            changed = True
         if "task_summary_titles_enabled" in body:
             value = body.get("task_summary_titles_enabled")
             if not isinstance(value, bool):
@@ -2103,6 +2121,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'canvas_shot_slow_fallback_enabled', "
                           "'rail_extras_enabled', 'left_rail_peek_enabled', "
                           "'workspace_tabs_enabled', 'rail_section_cap_enabled', "
+                          "'browser_tabs_enabled', "
                           "'task_summary_titles_enabled', "
                           "'claude_strict_mcp_enabled', 'claude_default_permission', "
                           "'bots_autostage', 'bots_sounds', 'bots_clear_enabled', "

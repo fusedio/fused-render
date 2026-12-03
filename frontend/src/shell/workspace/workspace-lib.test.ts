@@ -56,7 +56,12 @@ import {
   wheelScroll,
   type RightView,
   pageIsKept,
+  BROWSER_URL,
+  isBrowserUrl,
+  samePath,
+  samePinnedPage,
 } from "./workspace-lib";
+import { browserPageUrl } from "./browser/browser-lib";
 
 const FILE = "/explorer/view/Users/me/a.html";
 const FOLDER = "/explorer/view/Users/me/dir";
@@ -1151,5 +1156,55 @@ describe("pinned tabs in the host URL (`_pinned`, owner 2026-12-02)", () => {
   test("an open from a pinned tab appends; from an unpinned one it navigates in place", () => {
     expect(planOpen([F, "/home"], 0, "/tasks2", false, true).kind).toBe("append");
     expect(planOpen(["/home", F], 0, "/explorer/view/b", false, false).kind).toBe("navigateActive");
+  });
+});
+
+describe("browser tabs (SPEC §58)", () => {
+  const A = browserPageUrl("https://a.com/x");
+  const A2 = browserPageUrl("https://a.com/y");
+  const B = browserPageUrl("https://b.org/");
+
+  test("a browser tab's page is a shell route of its own", () => {
+    expect(isSpaUrl(A)).toBe(true);
+    expect(isBrowserUrl(A)).toBe(true);
+    expect(isBrowserUrl(BROWSER_URL)).toBe(true);
+    expect(isBrowserUrl("/browserx")).toBe(false);
+    expect(isBrowserUrl(FILE)).toBe(false);
+  });
+
+  test("its query IS the page: two web pages are two pages, one is itself", () => {
+    expect(samePath(A, A)).toBe(true);
+    expect(samePage(A, A)).toBe(true);
+    expect(samePath(A, A2)).toBe(false);
+    expect(samePath(A, BROWSER_URL)).toBe(false);
+  });
+
+  test("a web page always opens a new tab: never the tab on screen, never another browser tab", () => {
+    expect(planOpen(["/home", FOLDER], 1, A)).toEqual({ kind: "append" });
+    expect(planOpen(["/home", A], 1, A)).toEqual({ kind: "append" });
+    expect(planOpen(["/home", A], 0, BROWSER_URL)).toEqual({ kind: "append" });
+  });
+
+  test("a tab going where another browser tab is never yields to it", () => {
+    expect(tabAlreadyOn(["/home", A, B], 2, A)).toBe(-1);
+    expect(tabAlreadyOn(["/home", A, FOLDER], 2, A)).toBe(-1);
+    // Every other page keeps its rule.
+    expect(tabAlreadyOn(["/home", FOLDER, A], 2, FOLDER)).toBe(1);
+  });
+
+  test("a pinned browser tab browses freely; a pinned page is still left for one", () => {
+    expect(samePinnedPage(A, B)).toBe(true);
+    expect(samePinnedPage(BROWSER_URL, A)).toBe(true);
+    expect(samePinnedPage("/home", A)).toBe(false);
+    expect(samePinnedPage(A, "/home")).toBe(false);
+  });
+
+  test("kind and label: the globe, the page's title, else its site, else Browser", () => {
+    expect(tabKind(A)).toBe("web");
+    expect(tabKind(BROWSER_URL)).toBe("web");
+    expect(tabLabel(A, "Example Domain – Fused", "Fused")).toBe("Example Domain");
+    expect(tabLabel(browserPageUrl("https://www.example.com/"), "", "Fused")).toBe("example.com");
+    expect(tabLabel(BROWSER_URL, "", "Fused")).toBe("Browser");
+    expect(tabLabel(BROWSER_URL, "Browser – Fused", "Fused")).toBe("Browser");
   });
 });
