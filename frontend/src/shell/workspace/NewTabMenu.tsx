@@ -2,7 +2,7 @@
 // page — instead of that, on click have a dropdown menu open, which has
 // canvases, projects, favourites, and recent files"): a menu under the +, not
 // a page in a tab. Four kinds, in the left sidebar's order, each a row with a
-// submenu behind it — the kind's "+" row where it has one (New canvas, New
+// submenu behind it — the kind's "+" row where it has one (Canvas, New
 // app), then every row it has (newtab-lib `newTabMenu`). Around them, the
 // pages the sidebar names (same day: "add home page, AI models page,
 // community page, settings page"): Home, AI Models and Community above as

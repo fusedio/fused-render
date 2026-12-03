@@ -81,11 +81,11 @@ describe("newTabSections", () => {
     ]);
   });
 
-  test("the + rows: New app is the composer (no page), New canvas the catalog; the other kinds have none", () => {
+  test("the + rows: New app is the composer (no page), Canvas the catalog; the other kinds have none", () => {
     const s = newTabSections(input({ favourites: [fav("1")], recents: [{ url: "/explorer/view/Users/me/n.md", fsPath: HOME + "/n.md", openedAt: "x" }] }));
     expect(s.map((x) => x.add)).toEqual([
       { key: addRowKey("projects"), label: "New app", href: null },
-      { key: addRowKey("canvases"), label: "New canvas", href: "/canvases" },
+      { key: addRowKey("canvases"), label: "Canvas", href: "/canvases" },
       null,
       null,
     ]);
@@ -292,7 +292,7 @@ describe("the + menu", () => {
     const menu = newTabMenu(input());
     expect(menu.map((k) => k.add)).toEqual([
       { label: "New app", href: null },
-      { label: "New canvas", href: "/canvases" },
+      { label: "Canvas", href: "/canvases" },
       null,
       null,
     ]);

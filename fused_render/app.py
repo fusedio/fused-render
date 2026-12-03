@@ -2472,12 +2472,13 @@ def main() -> None:
                 # A tab of the front host window in tabs mode (§56 WS-52).
                 manager.open_page(target)
 
-        def _open_app_native(fs_path: str) -> None:
+        def _open_app_native(fs_path: str, as_tab: bool = True) -> None:
             """An app picked in the launcher or clicked in the menu-bar Dock:
             its own run window, focused if already open — the path every
             native "open this app" goes through, so the per-app saved window
             frame (`window_policy.frame_autosave_name`) applies to all of
-            them. Main thread."""
+            them. ``as_tab`` False (the launcher) never hands it to a
+            workspace host: always that window. Main thread."""
             manager = state["windows"]
             # `enabled`, not just a manager: it outlives the preference
             # being switched off, and off must be the browser tab on the
@@ -2491,14 +2492,15 @@ def main() -> None:
             # this app forward or the window opens behind the caller.
             # Only these native doors give an app a window of its own; a
             # click inside the shell opens it in that same window. In tabs
-            # mode the app's PAGE (the address the launcher row carries) is
-            # a tab of the front host window instead (SPEC §56 WS-52).
+            # mode the app's PAGE is a tab of the front host window instead
+            # (SPEC §56 WS-52) — except from the launcher (as_tab False, D1571).
             NSApp.activateIgnoringOtherApps_(True)
-            if manager.send_to_host(None, url.rstrip("/") + window_policy.shell_path_for(fs_path)):
+            if as_tab and manager.send_to_host(
+                    None, url.rstrip("/") + window_policy.shell_path_for(fs_path)):
                 return
             manager.focus_or_open_app(fs_path)
 
-        def _open_bot_native(bid: str) -> None:
+        def _open_bot_native(bid: str, as_tab: bool = True) -> None:
             """A bot picked in the launcher or clicked in the menu-bar Dock:
             selected in a Bots window (`WindowManager.show_bot`) — the one
             door every native "open this bot" goes through, as apps go
@@ -2513,12 +2515,13 @@ def main() -> None:
             from AppKit import NSApp
 
             NSApp.activateIgnoringOtherApps_(True)
-            manager.show_bot(bid)
+            manager.show_bot(bid, as_tab=as_tab)
 
-        def _open_page_native(path: str) -> None:
+        def _open_page_native(path: str, as_tab: bool = True) -> None:
             """A shell PAGE picked in the launcher (the Bots page row, a
             canvas row's editor): a window already on it comes
-            forward, else one opens (`WindowManager.show_page`); a browser
+            forward, else one opens (`WindowManager.show_page`; ``as_tab``
+            False never makes it a tab of a host window); a browser
             tab with the windows off. Main thread."""
             manager = state["windows"]
             if manager is None or not manager.enabled:
@@ -2527,14 +2530,14 @@ def main() -> None:
             from AppKit import NSApp
 
             NSApp.activateIgnoringOtherApps_(True)
-            manager.show_page(path)
+            manager.show_page(path, as_tab=as_tab)
 
-        def _open_bots_native() -> None:
+        def _open_bots_native(as_tab: bool = True) -> None:
             """The launcher's Fused Bot row (launcher.BOTS_ROW): the Bots
             page itself, no bot picked."""
-            _open_page_native("/bots")
+            _open_page_native("/bots", as_tab=as_tab)
 
-        def _open_canvas_native(clone_dir: str) -> None:
+        def _open_canvas_native(clone_dir: str, as_tab: bool = True) -> None:
             """A cloned canvas picked in the launcher (`kind: "canvas"`, key
             = the clone dir): its PROJECT page (`launcher.canvas_page_for`),
             the sidebar's canvas-row door. A key that is no clone (the row
@@ -2543,7 +2546,7 @@ def main() -> None:
 
             path = launcher_mod.canvas_page_for(clone_dir)
             if path is not None:
-                _open_page_native(path)
+                _open_page_native(path, as_tab=as_tab)
 
         # The launcher (launcher_panel.py): a Spotlight-like panel on a
         # global shortcut (⌥Space by default) that opens any known app or,
@@ -2553,7 +2556,7 @@ def main() -> None:
         # address. A row opens through `open_row(kind, key)`: a bot to
         # `_open_bot_native`, a canvas to `_open_canvas_native` (its project
         # page), anything else to `_open_app_native`, the same doors the
-        # Dock uses. Guarded — no launcher is a lesser outcome than
+        # Dock uses — as windows, never host tabs (D1571). Guarded — no launcher is a lesser outcome than
         # no app; `state["launcher"]` then stays None, which is what the
         # ready path, the "Search …" menu key and /api/launcher's
         # `available` key off.
@@ -2565,21 +2568,24 @@ def main() -> None:
 
             def _open_from_launcher(kind: str, key: str) -> None:
                 # Main thread (the panel's script handler / a row hotkey).
+                # A pick opens in a WINDOW, never a tab of a workspace host
+                # — tabs mode included; the in-app ⌘K search is the one
+                # that opens tabs (SPEC §56 WS-52).
                 if kind == "bot":
-                    _open_bot_native(key)
+                    _open_bot_native(key, as_tab=False)
                 elif kind == "bots":
-                    _open_bots_native()
+                    _open_bots_native(as_tab=False)
                 elif kind == "canvas":
-                    _open_canvas_native(key)
+                    _open_canvas_native(key, as_tab=False)
                 elif kind == "s3":
                     # An S3 row: the explorer on its `s3://`
                     # address. Never `_open_app_native`, which reads its key
                     # as a local path.
                     page = launcher_mod.remote_page_for(key)
                     if page is not None:
-                        _open_page_native(page)
+                        _open_page_native(page, as_tab=False)
                 else:
-                    _open_app_native(key)
+                    _open_app_native(key, as_tab=False)
 
             def _home_from_launcher() -> None:
                 launcher_home_action(state, url, NSApp)
