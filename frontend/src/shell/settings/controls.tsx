@@ -11,6 +11,7 @@ import {
   SearchHotkeyControl,
   LauncherRowControl,
   NativeWindowsControl,
+  SpotlightAppsControl,
   ThemeControl,
 } from "./general";
 import {
@@ -77,6 +78,7 @@ export const CONTROLS: Record<SettingId, ComponentType<PrefControlProps>> = {
   appearance: AppearanceControl,
   theme: ThemeControl,
   "native-windows": NativeWindowsControl,
+  "spotlight-apps": SpotlightAppsControl,
   "search-hotkey": SearchHotkeyControl,
   "launcher-hotkey": LauncherHotkeyControl,
   "launcher-row": LauncherRowControl,

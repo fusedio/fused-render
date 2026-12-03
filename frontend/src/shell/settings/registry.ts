@@ -569,6 +569,16 @@ const ENTRIES = [
     macOnly: true,
     available: ({ prefs }) => !!prefs.chromium_windows?.available,
   },
+  {
+    id: "spotlight-apps",
+    group: "features",
+    section: "Other",
+    label: "Show apps in Spotlight",
+    description: "Open apps in ~/Fused/app from Spotlight (⌘Space), Launchpad and the Dock. A launcher for each app lives in ~/Applications/Fused Apps. Off removes them.",
+    keywords: "spotlight command space launchpad dock applications raycast alfred search",
+    macOnly: true,
+    available: ({ prefs }) => !!prefs.spotlight_apps?.available,
+  },
 
   // ── Phone access ─────────────────────────────────────────────────────────
   {
