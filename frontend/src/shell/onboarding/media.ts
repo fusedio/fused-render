@@ -1,5 +1,6 @@
 // The wizard's product videos: one short clip per step, recorded from the
-// app itself, each with a same-name `.jpg` poster (StepVideo plays them).
+// app itself, each a VP9 `.webm` with a same-name `.jpg` poster (StepVideo
+// plays them).
 //
 // ONE place says where they live, so moving them to a CDN later is this
 // constant and nothing else. They are committed in the frontend's
@@ -16,8 +17,13 @@ export const ONBOARDING_MEDIA_BASE = `${import.meta.env.BASE_URL}onboarding`;
 export const VIDEO_NAMES = ["compose", "canvases", "canvas", "tasks", "community", "home", "play", "remote"] as const;
 export type VideoName = (typeof VIDEO_NAMES)[number];
 
+// VP9 `.webm`, NOT H.264 `.mp4` (2026-12-03: the released app showed posters
+// only). The packaged mac app renders in its bundled Chromium engine, a CEF
+// binary distribution, and those are built WITHOUT proprietary codecs: every
+// H.264 clip failed to load there and StepVideo fell back to the poster.
+// VP9 is royalty-free and plays in CEF, browsers and WKWebView alike.
 export function videoUrl(name: VideoName): string {
-  return `${ONBOARDING_MEDIA_BASE}/${name}.mp4`;
+  return `${ONBOARDING_MEDIA_BASE}/${name}.webm`;
 }
 
 export function posterUrl(name: VideoName): string {
