@@ -43,8 +43,8 @@ def _guard_source():
         source = f.read()
     flags = _slice(source, _FLAG_START, _FLAG_END)
     daemon = _slice(source, _DAEMON_START, _DAEMON_END)
-    settle = _slice(source, "  function shouldInstall(", "    return data.result;\n  }\n")
-    return flags + "\n" + settle + "\n" + daemon
+    should_install = _slice(source, "  function shouldInstall(", "\n  }\n")
+    return flags + "\n" + should_install + "\n" + daemon
 
 
 def _run(method, args_js, responses):

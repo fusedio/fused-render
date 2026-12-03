@@ -8,7 +8,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from fused_render import background_apps, envinstall
+from fused_render import background_apps, engine, envinstall
 from fused_render.server import create_app, engine_host
 from fused_render.shell.storage import home_dir
 
@@ -109,12 +109,12 @@ class FakeEnv:
             return {"done": True, "error": self.error}
         return {"done": False, "error": None}
 
-    def finish(self, script=""):
+    def finish(self, script="", installed=True):
         os.makedirs(os.path.dirname(self.venv_python), exist_ok=True)
         with open(self.venv_python, "w", encoding="utf-8") as fh:
             fh.write(script)
         os.chmod(self.venv_python, 0o755)
-        self.installed = True
+        self.installed = installed
 
 
 # ---------------------------------------------------------- engine_host.restart
@@ -525,10 +525,6 @@ def test_validate_interpreter_accepts_the_folders_own_venv(tmp_path, monkeypatch
     engine_host._validate_interpreter(vpy, folder=str(folder))
 
 
-
-# ------------------------------------------- a main = worker's call waits for its venv
-
-
 def _main_folder(tmp_path, dep):
     folder = tmp_path / "mainapp"
     folder.mkdir()
@@ -555,6 +551,7 @@ def test_a_fresh_main_app_waits_for_its_venv_instead_of_failing_on_the_fallback(
     env = FakeEnv(monkeypatch, _venv_python(tmp_path))
     monkeypatch.setattr(envinstall, "script_python_ready", lambda: True)
     call = lambda: client.post(f"/api/engines/{eid}/proxy/call", json={}, headers=HDRS)
+    env.finish(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n', installed=False)
     try:
         start = client.post("/api/apps/background/start",
                             json={"html": str(folder / "index.html")}, headers=HDRS)
@@ -568,10 +565,11 @@ def test_a_fresh_main_app_waits_for_its_venv_instead_of_failing_on_the_fallback(
         install = client.post("/api/env/install", headers=HDRS,
                               json={"py": need["py"], "app": need["app"]})
         assert install.json()["project"] == str(folder) == env.starts[-1]
+        stale = client.post("/api/env/install", headers=HDRS,
+                            json={"py": need["py"], "app": str(tmp_path)})
+        assert stale.json()["project"] == str(tmp_path)
 
         engine_host._terminate(engine_host.current(eid))
-        env.installed = True
-        assert call().json()["error"]["type"] == "EnvNotInstalled"
         env.finish(f'#!/bin/sh\nPYTHONPATH="{site}" exec "{sys.executable}" "$@"\n')
         second = call().json()
         assert (second["ok"], second.get("result")) == (True, "from-venv"), second
@@ -581,25 +579,31 @@ def test_a_fresh_main_app_waits_for_its_venv_instead_of_failing_on_the_fallback(
         engine_host.stop(eid)
 
 
-def test_moving_onto_the_venv_restarts_once_and_never_keeps_a_fallback(
-        tmp_path, monkeypatch):
+def test_hold_for_env_forwards_holds_or_moves_the_worker_once(tmp_path, monkeypatch):
     folder = _main_folder(tmp_path, "fr_dep")
     f = os.path.realpath(str(folder))
     eid = background_apps.engine_id_for(f)
     env = FakeEnv(monkeypatch, _venv_python(tmp_path))
-    env.finish()
     fallback = engine_host.Child(
         engine_id=eid, python=sys.executable, daemon=engine_host.DEFAULT_DAEMON,
         cache="c", version="v1", pid=1, module=str(folder / "compute.py"), folder=f)
     monkeypatch.setitem(engine_host._children, eid, fallback)
     monkeypatch.setattr(engine_host, "current", lambda e: fallback)
-    for name in ("_alive", "_ping"):
-        monkeypatch.setattr(engine_host, name, lambda c: True)
+    monkeypatch.setattr(engine_host, "_alive", lambda c: True)
+    monkeypatch.setattr(engine_host, "_ping", lambda c: False)
     for name in ("_terminate", "_replay"):
         monkeypatch.setattr(engine_host, name, lambda c: None)
     spawned = []
     monkeypatch.setattr(engine_host, "_spawn", spawned.append)
+    monkeypatch.setattr(engine, "app_satisfies", lambda reqs: True)
 
+    assert background_apps.hold_for_env(fallback) is None
+    (folder / "uv.lock").write_text("")
+    env.installed = True
+    assert background_apps.hold_for_env(fallback)["error"]["type"] == "EnvNotInstalled"
+    assert spawned == []
+
+    env.finish()
     background_apps._move_onto_venv(f, start_if_stopped=False)
     assert background_apps.hold_for_env(fallback) is None
     assert [c.python for c in spawned] == [env.venv_python]

@@ -2656,57 +2656,6 @@
     return Boolean(need && need.key) && !installed.has(need.key);
   }
 
-  function settleRun(data, installed, pyPath, ownPath, retry) {
-    if (data.stdout) {
-      console.log("[python]", data.stdout);
-    }
-    // Watch the executed file for auto-reload, even on failure (LR-2): a
-    // broken py that gets fixed must still trigger a reload. Read before
-    // the ok check so it's recorded either way.
-    if (data.resolved_py) watchPath(data.resolved_py);
-    // Watch the project's MANIFEST too, so fixing a dependency reloads the page
-    // the same way fixing the .py does. Without it the only feedback for "I
-    // added the package it asked for" is the same error overlay, still up, with
-    // nothing saying a reload is needed. Server-supplied (engine.py puts it in
-    // `needs_install`) rather than joined client-side, because the project root
-    // is the server's answer and the path separator is the server's platform.
-    if (data.needs_install && data.needs_install.pyproject) {
-      watchPath(data.needs_install.pyproject);
-    }
-    // `IS_THUMBNAIL` already gates every `fused.daemon.*` call
-    // (`_daemonRejectPreview`, below) on the same principle — a picture of the
-    // page must not act like the page — and an install is the same case: a
-    // preview card boots the real `entry_html` in a sandboxed iframe purely to
-    // paint it (`AppPreviewCard.tsx`, hover included), and that boot must never
-    // reach `/api/env/install`, mount a row, or poll progress. Skipping
-    // `shouldInstall` here — rather than checking `IS_THUMBNAIL` inside it —
-    // means a preview's `needs_install` falls straight to the `!data.ok` branch
-    // below and rejects with the server's own verbatim message, the same
-    // rejection shape every other run failure already produces and every
-    // caller already catches. Nothing here starts a chain that could throw
-    // unhandled: `installEnv` (and everything downstream of it) is simply
-    // never called.
-    if (!IS_THUMBNAIL && shouldInstall(data.needs_install, installed)) {
-      installed.add(data.needs_install.key);
-      return installEnv(data.needs_install, pyPath, ownPath).then(retry);
-    }
-    // The open gate's 423 (a blocked Community copy): no `ok`, no `error`,
-    // just the block — said as its sentence, the same over the socket and
-    // the POST (the socket strips `status`, so the body is the signal).
-    if (data.blocked && data.ok === undefined) throw blockedError(data.blocked);
-    if (!data.ok) {
-      const err = new Error(data.error && data.error.message);
-      err.type = data.error && data.error.type;
-      err.traceback = data.error && data.error.traceback;
-      // The fix this error names (fused_render/fixes.py), for the overlay's
-      // button. Absent on almost every error — a page's own bug has none.
-      if (data.error && data.error.fix) err.fix = data.error.fix;
-      err.stdout = data.stdout;
-      throw err;
-    }
-    return data.result;
-  }
-
   // The backdrop, and the container every install's row is appended to. It owns
   // no title/detail/bar of its own — those belong to a row, since multiple
   // installs can run concurrently, each needing its own to describe.
@@ -4001,6 +3950,57 @@
       window.removeEventListener("focus", onFocus);
       stopTimer();
     };
+  }
+
+  function settleRun(data, installed, pyPath, ownPath, retry) {
+    if (data.stdout) {
+      console.log("[python]", data.stdout);
+    }
+    // Watch the executed file for auto-reload, even on failure (LR-2): a
+    // broken py that gets fixed must still trigger a reload. Read before
+    // the ok check so it's recorded either way.
+    if (data.resolved_py) watchPath(data.resolved_py);
+    // Watch the project's MANIFEST too, so fixing a dependency reloads the page
+    // the same way fixing the .py does. Without it the only feedback for "I
+    // added the package it asked for" is the same error overlay, still up, with
+    // nothing saying a reload is needed. Server-supplied (engine.py puts it in
+    // `needs_install`) rather than joined client-side, because the project root
+    // is the server's answer and the path separator is the server's platform.
+    if (data.needs_install && data.needs_install.pyproject) {
+      watchPath(data.needs_install.pyproject);
+    }
+    // `IS_THUMBNAIL` already gates every `fused.daemon.*` call
+    // (`_daemonRejectPreview`, above) on the same principle — a picture of the
+    // page must not act like the page — and an install is the same case: a
+    // preview card boots the real `entry_html` in a sandboxed iframe purely to
+    // paint it (`AppPreviewCard.tsx`, hover included), and that boot must never
+    // reach `/api/env/install`, mount a row, or poll progress. Skipping
+    // `shouldInstall` here — rather than checking `IS_THUMBNAIL` inside it —
+    // means a preview's `needs_install` falls straight to the `!data.ok` branch
+    // below and rejects with the server's own verbatim message, the same
+    // rejection shape every other run failure already produces and every
+    // caller already catches. Nothing here starts a chain that could throw
+    // unhandled: `installEnv` (and everything downstream of it) is simply
+    // never called.
+    if (!IS_THUMBNAIL && shouldInstall(data.needs_install, installed)) {
+      installed.add(data.needs_install.key);
+      return installEnv(data.needs_install, pyPath, ownPath).then(retry);
+    }
+    // The open gate's 423 (a blocked Community copy): no `ok`, no `error`,
+    // just the block — said as its sentence, the same over the socket and
+    // the POST (the socket strips `status`, so the body is the signal).
+    if (data.blocked && data.ok === undefined) throw blockedError(data.blocked);
+    if (!data.ok) {
+      const err = new Error(data.error && data.error.message);
+      err.type = data.error && data.error.type;
+      err.traceback = data.error && data.error.traceback;
+      // The fix this error names (fused_render/fixes.py), for the overlay's
+      // button. Absent on almost every error — a page's own bug has none.
+      if (data.error && data.error.fix) err.fix = data.error.fix;
+      err.stdout = data.stdout;
+      throw err;
+    }
+    return data.result;
   }
 
   // `run(params)` is the shipped-worker convenience over the same

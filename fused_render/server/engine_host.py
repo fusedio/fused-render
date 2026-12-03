@@ -839,9 +839,9 @@ def restart(engine_id: str, failed: Child | None = None,
     """Kill and respawn the child, replaying its reinit requests.
 
     `failed` is the child the caller's request died against: when another
-    request already replaced it (on `python`, when given), the fresh child is
-    returned as-is instead of being restarted again — a broken viewport fails a
-    whole burst of requests at once, and each of them calls here.
+    request already replaced it, the fresh child is returned as-is instead of
+    being restarted again — a broken viewport fails a whole burst of requests at
+    once, and each of them calls here.
 
     `version` overrides the respawned child's version digest; omitted (the
     default), the existing child's own `version` carries over unchanged, the
@@ -866,10 +866,9 @@ def restart(engine_id: str, failed: Child | None = None,
     registry is still empty.
     """
     def replaced(existing):
-        return (failed is not None and existing is not None
-                and existing is not failed
-                and (python is None or existing.python == python)
-                and _alive(existing) and _ping(existing))
+        if failed is None or existing is None or existing is failed or not _alive(existing):
+            return False
+        return existing.python == python if python is not None else _ping(existing)
 
     if replaced(existing := _children.get(engine_id)):
         return existing
