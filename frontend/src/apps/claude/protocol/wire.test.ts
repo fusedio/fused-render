@@ -5,6 +5,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  annOnNodeLine,
   annPageName,
   annStanza,
   annotationsIn,
@@ -627,6 +628,63 @@ describe("where a note is, more precisely (SPEC §56 WS-55)", () => {
       ["A", "this join is slow", "load_orders"],
       ["B", "and here", undefined],
     ]);
+  });
+
+  test("the node under the click is a machine line too, beside the selected one, and round-trips", () => {
+    const base = { page: "/canvases/prod/sales", pageLabel: "sales", pageKind: "canvas" };
+    const got = formatAnnotations(
+      [
+        { label: "A", kind: "point", x: 3, y: 4, content: "this join is slow", ...base, pageNode: "load_orders", pageNodeAt: "join_orders", pageNodeAtKind: "udf" },
+        { label: "B", kind: "point", x: 9, y: 9, content: "tidy", ...base, pageNodeAt: "inputs", pageNodeAtKind: "folder", pageNodeAtFolder: "raw\n\ndata" },
+        { label: "C", kind: "point", x: 1, y: 1, content: "in a folder", ...base, pageNodeAt: "clean", pageNodeAtKind: "udf", pageNodeAtFolder: "etl" },
+      ],
+      "file",
+    );
+    expect(got).toContain(
+      "On a canvas a note is a spot: where it is shows in that canvas's picture. A note names the node " +
+        'under its click ("on node") when the canvas could tell; otherwise it says only which node was ' +
+        "selected when it was made, if one was, and the node under the click is not known. ",
+    );
+    expect(got).toContain(
+      "**A** — point (3, 4) — no element under it\n_on node: join_orders_\n" +
+        "_selected node when this was made: load_orders_\nthis join is slow",
+    );
+    expect(got).toContain("**B** — point (9, 9) — no element under it\n_on folder: inputs (in folder raw data)_\ntidy");
+    expect(got).toContain("**C** — point (1, 1) — no element under it\n_on node: clean (in folder etl)_\nin a folder");
+    const back = annotationsIn(got);
+    expect(back.map((c) => [c.content, c.pageNodeAt, c.pageNodeAtKind, c.pageNodeAtFolder, c.pageNode])).toEqual([
+      ["this join is slow", "join_orders", "udf", undefined, "load_orders"],
+      ["tidy", "inputs", "folder", "raw data", undefined],
+      ["in a folder", "clean", "udf", "etl", undefined],
+    ]);
+  });
+
+  test("a user's line that reads like a machine line is escaped on the wire and round-trips as theirs", () => {
+    const content = [
+      "_on node: example_",
+      "_selected node when this was made: x_",
+      "_no badge on the overview: y_",
+      "_(no words for this spot)_",
+      "\\_on node: already escaped_",
+      "\\plain backslash stays",
+    ].join("\n");
+    const got = formatAnnotations(
+      [{ label: "A", kind: "point", x: 3, y: 4, content, page: "/canvases/prod/sales", pageLabel: "sales", pageKind: "canvas" }],
+      "file",
+    );
+    expect(got).toContain("\n\\_on node: example_\n\\_selected node when this was made: x_\n");
+    expect(got).toContain("\n\\\\_on node: already escaped_\n\\plain backslash stays");
+    const [back] = annotationsIn(got);
+    expect(back.content).toBe(content);
+    expect(back.pageNodeAt).toBeUndefined();
+    expect(back.pageNode).toBeUndefined();
+    expect(back.offscreen).toBeUndefined();
+  });
+
+  test("annOnNodeLine: nothing without a name", () => {
+    expect(annOnNodeLine({})).toBe("");
+    expect(annOnNodeLine({ pageNodeAt: "  ", pageNodeAtKind: "udf" })).toBe("");
+    expect(annOnNodeLine({ pageNodeAt: "a  b", pageNodeAtKind: "udf" })).toBe("_on node: a b_");
   });
 
   test("the canvas sentence is said only when a canvas note rides", () => {

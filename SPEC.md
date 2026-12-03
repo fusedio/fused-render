@@ -14314,7 +14314,7 @@ has both.
   shortcuts; the Tasks palette keeps `/`.
 
 - **WS-55 The panel's chat marks the page on the left** (D1563, D1566,
-  D1569, D1570).
+  D1569, D1570, D1574).
   Tabs mode only; off the flag, and on every other surface (a page's own
   Claude pane, rail cards, pinned windows, popovers, the Tasks peek, bots),
   nothing here applies — rail cards and pinned windows keep no page tools.
@@ -14399,7 +14399,8 @@ has both.
   (identity: the page's path plus its `_mode` and `_snapshot`; a `?` or `%`
   in a name stays encoded, so a name is never read as a view), and with it
   which of a file's views was on screen (Code, Preview…) and, on a canvas,
-  the node its workbench held selected. Pins are drawn only for the notes of
+  the node its workbench held selected, and the node under a point note's
+  click when the canvas can tell (D1574). Pins are drawn only for the notes of
   the page on screen; a note of another page keeps its chip, which leads
   with that page's label, and its letter is still its place in the whole
   list. A note written before this (no page) belongs to whatever page is on
@@ -14414,9 +14415,14 @@ has both.
   each run of notes when there are several; it says the page may be outside
   the chat's folder and never calls it "the left preview of this file". A
   canvas note's selected node is an italic line under its head ("_selected
-  node when this was made: load_orders_"), nothing when none was selected,
-  and the block says that on a canvas the spot is in the picture and the
-  node under the click is not known. A block whose notes carry no page reads
+  node when this was made: load_orders_"), nothing when none was selected;
+  the node under the click, when the canvas could tell, is another
+  ("_on node: join_orders_", "_on folder: inputs (in folder raw)_"), and
+  the block says that on a canvas the spot is in the picture, that a note
+  names the node under its click when the canvas could tell, and that
+  otherwise the node under the click is not known (D1574); a line of the
+  user's own that would read as one of these italic lines is written with
+  one more leading backslash and read back as theirs. A block whose notes carry no page reads
   exactly as before. The chat never treats the page as its own pane: no
   app-state block, no console watch, and `has_pane` is what it would be with
   no page at all.
@@ -14438,7 +14444,7 @@ has both.
   Only the chat the panel shows counts: a chat kept hidden behind it counts on
   no tab, and counts again the moment it is shown (D1568).
 
-- **WS-56 A picture kept per page** (D1565). Tabs mode only, in the panel's
+- **WS-56 A picture kept per page** (D1565, D1575). Tabs mode only, in the panel's
   chat. *Notes on several pages.* One message may carry notes made on
   several pages. The page on screen is photographed when the message goes,
   as before. Any other page is shown by a picture taken while its notes were
@@ -14456,7 +14462,13 @@ has both.
   earlier lettering (the badges burned in at send are always right).
   *The camera.* In the panel's chat a screenshot is of the page on screen and
   is named for it. One message keeps one screenshot PER PAGE: a second press
-  on the same page retakes it, a press on another page adds one. *The
+  on the same page retakes it, a press on another page adds one. A page's
+  screenshot is left off a message that carries that page's badged overview
+  of the same view (same page and view mode, same scroll — inner scroll
+  boxes too — viewport and document size, the mode bar's push aside, and
+  not moved while either picture was taken; D1575); a view that cannot be
+  read (a canvas, a page holding a nested frame) keeps both, and a send that
+  fails hands it back. *The
   `<pane-shot>` block.* In this posture its description of each kind is the
   paged one (one overview per page, `name` says which page); everywhere else
   it is unchanged.

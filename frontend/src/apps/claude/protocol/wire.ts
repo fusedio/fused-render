@@ -265,6 +265,11 @@ export interface AnnotationWire {
   pageKind?: string;
   pageMode?: string;
   pageNode?: string;
+  /** …and the node UNDER a canvas note's click when the canvas could tell
+   *  (`Annotation.pageNodeAt/pageNodeAtKind/pageNodeAtFolder`). */
+  pageNodeAt?: string;
+  pageNodeAtKind?: string;
+  pageNodeAtFolder?: string;
 }
 
 /** The italic line under a stanza's head that names the canvas node held
@@ -272,6 +277,20 @@ export interface AnnotationWire {
  *  the "no badge" one: every reader of the block skips it as the user's words
  *  (`annStanzaIn`, and both Python readers' `_ANN_SELECTED`). */
 export const ANN_SELECTED_NODE_PREFIX = "_selected node when this was made: ";
+
+/** The italic line naming the canvas node UNDER the note's click, when the
+ *  canvas could tell (D1574): `_on node: NAME_` for a UDF, `_on KIND: NAME_`
+ *  for another kind, ` (in folder FOLDER)` inside the italics when it has one.
+ *  A machine line like the selected-node one (`annStanzaIn`, and both Python
+ *  readers' `_ANN_ON_NODE`). */
+export function annOnNodeLine(c: Pick<AnnotationWire, "pageNodeAt" | "pageNodeAtKind" | "pageNodeAtFolder">): string {
+  const name = oneLine(c.pageNodeAt);
+  if (!name) return "";
+  const kind = oneLine(c.pageNodeAtKind);
+  const word = !kind || kind === "udf" ? "node" : kind;
+  const folder = oneLine(c.pageNodeAtFolder);
+  return "_on " + word + ": " + name + (folder ? " (in folder " + folder + ")" : "") + "_";
+}
 
 /** T:10296 — the placeholder for a stanza with no words. */
 export const ANN_NO_WORDS = "_(no words for this spot)_";
@@ -305,13 +324,42 @@ export function annStanza(c: AnnotationWire): string {
   let head = "**" + (c.label || "?") + "** — " + bits.join(" — ");
   if (typeof c.t === "number") head += "  · " + annClock(c.t);
   const lines = [head];
+  const at = annOnNodeLine(c);
+  if (at) lines.push(at);
   const node = oneLine(c.pageNode);
   if (node) lines.push(ANN_SELECTED_NODE_PREFIX + node + "_");
   if (c.offscreen) lines.push("_no badge on the overview: " + c.offscreen + "_");
   // A BLANK LINE inside the note is collapsed — a blank line is the stanza
-  // boundary (Bugbot, PR #783). Single newlines survive.
-  lines.push(c.content ? c.content.replace(/\n[ \t]*(\n[ \t]*)+/g, "\n").trim() : ANN_NO_WORDS);
+  // boundary (Bugbot, PR #783). Single newlines survive. A line of the user's
+  // that would read as one of our machine lines is escaped (`annSaidOut`).
+  lines.push(c.content ? annSaidOut(c.content.replace(/\n[ \t]*(\n[ \t]*)+/g, "\n").trim()) : ANN_NO_WORDS);
   return lines.join("\n");
+}
+
+/** One of OUR lines under a stanza's head, not the user's: the no-words
+ *  placeholder, the no-badge caveat, the selected node, the node under the
+ *  click. Both Python readers' `_ann_machine` are the same test. */
+function annMachineLine(line: string): boolean {
+  return (
+    line === ANN_NO_WORDS ||
+    ANN_STANZA_OFFSCREEN.test(line) ||
+    ANN_STANZA_NODE.test(line) ||
+    ANN_STANZA_ON_NODE.test(line)
+  );
+}
+
+/** THE USER'S WORDS, ESCAPED: a line that is a machine line once its leading
+ *  backslashes are dropped gets one more, so no reader takes it for ours;
+ *  `annSaidIn` takes exactly that one back off. */
+function annSaidOut(text: string): string {
+  return text
+    .split("\n")
+    .map((l) => (annMachineLine(l.trim().replace(/^\\+/, "")) ? l.replace(/^(\s*)/, "$1\\") : l))
+    .join("\n");
+}
+
+function annSaidIn(line: string): string {
+  return /^\\/.test(line) && annMachineLine(line.replace(/^\\+/, "")) ? line.slice(1) : line;
 }
 
 /** The sentence the block's header and every badged entry share: what the bold
@@ -330,12 +378,13 @@ const ANN_SPOKEN_SENTENCE =
   "mark, and the entries are already in the order they spoke them. ";
 
 /** What a note on a CANVAS can and cannot say: the workbench is another
- *  origin, so the click is a spot on its picture and nothing tells us which
- *  node it fell on — only the node the canvas held selected then. */
+ *  origin, so the click is a spot on its picture; the node under it is named
+ *  only when the canvas could tell (D1574), and otherwise only the node the
+ *  canvas held selected then. */
 const ANN_CANVAS_SENTENCE =
-  "On a canvas a note is only a spot: where it is shows in that canvas's picture, the " +
-  "node under the click is not known, and a note says which node was selected when it was " +
-  "made, if one was. ";
+  "On a canvas a note is a spot: where it is shows in that canvas's picture. A note names the " +
+  "node under its click (\"on node\") when the canvas could tell; otherwise it says only which " +
+  "node was selected when it was made, if one was, and the node under the click is not known. ";
 
 /** One line, whatever the tab's title held (a blank line is the stanza
  *  boundary, so a page name may never carry one). */
@@ -483,6 +532,7 @@ const ANN_STANZA_POINT = /^point \((-?\d+), (-?\d+)\)/;
 const ANN_STANZA_TAG = /^`<([a-zA-Z0-9-]+)>`$/;
 const ANN_STANZA_OFFSCREEN = /^_no badge on the overview: ([\s\S]+)_$/;
 const ANN_STANZA_NODE = /^_selected node when this was made: (.+)_$/;
+const ANN_STANZA_ON_NODE = /^_on ([A-Za-z][\w-]*): (.+?)(?: \(in folder (.+)\))?_$/;
 
 /** T:11139 `annStanzaIn` — one stanza back into a note, or `null` for the
  *  preamble paragraph (and for a stanza we did not write). */
@@ -524,10 +574,18 @@ export function annStanzaIn(para: string): AnnotationWire | null {
       c.pageNode = node[1];
       continue;
     }
+    // …and the node under the click (D1574): "node" is a UDF's word.
+    const on = ANN_STANZA_ON_NODE.exec(line);
+    if (on) {
+      c.pageNodeAt = on[2];
+      c.pageNodeAtKind = on[1] === "node" ? "udf" : on[1];
+      if (on[3]) c.pageNodeAtFolder = on[3];
+      continue;
+    }
     // The two KNOWN machine lines only — a note that is one emphasised word is
     // still the user's word.
     if (line === ANN_NO_WORDS) continue;
-    said.push(line);
+    said.push(annSaidIn(line));
   }
   c.content = said.join("\n");
   return c;

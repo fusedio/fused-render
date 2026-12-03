@@ -370,6 +370,121 @@ test("a send that never landed hands them back PREPENDED (T:16093, 16708)", asyn
   expect(tray.get().items.map((s) => s.name)).toEqual(["was-in-flight.csv", "typed-after.csv"]);
 });
 
+// ---- one picture per page per view (D1575) ---------------------------------
+
+/** A readable frame scrolled to `sy`: what the camera's view signature reads. */
+function viewFrame(sy: number): HTMLIFrameElement {
+  const root = { tagName: "HTML", style: {}, scrollLeft: 0, scrollTop: sy, scrollWidth: 1200, scrollHeight: 3000 };
+  return {
+    contentDocument: {
+      defaultView: { scrollX: 0, scrollY: sy, innerWidth: 1200, innerHeight: 800 },
+      documentElement: root,
+      scrollingElement: root,
+      getElementsByTagName: () => [root],
+    },
+  } as unknown as HTMLIFrameElement;
+}
+
+async function pagedShot(frame: HTMLIFrameElement, key = "/w/a.html", paged = true, over: Partial<AttachApi> = {}) {
+  const { api } = fakeApi(over);
+  const page = { key, label: "a.html", name: "screenshot of the page “a.html”" };
+  const tray = mountTray(api, frame, paged ? () => page : undefined);
+  await act(async () => {
+    await tray.get().capture();
+  });
+  return tray;
+}
+
+const overviewOf = (page: string, viewSig: string | undefined, view: string | null = "/shots/ov.png"): Attachment =>
+  att({ kind: "overview", view, page, ...(viewSig ? { viewSig } : {}) });
+
+test("the camera records which view of the page it took (never on the wire)", async () => {
+  const tray = await pagedShot(viewFrame(200));
+  const shot = tray.get().items.find((s) => s.kind === "pane")!;
+  expect(shot.viewSig).toBe("0,200,1200,800,1200,3000");
+  // A chat with no pages records nothing.
+  const plain = await pagedShot(viewFrame(200), "/w/a.html", false);
+  expect(plain.get().items.find((s) => s.kind === "pane")!.viewSig).toBeUndefined();
+});
+
+test("same page, same view as the overview: the screenshot is off the wire and the receipts, and a failed send hands it back", async () => {
+  const tray = await pagedShot(viewFrame(200));
+  const shot = tray.get().items.find((s) => s.kind === "pane")!;
+  const ov = overviewOf("/w/a.html", shot.viewSig);
+  let out: ReturnType<Attachments["take"]> | undefined;
+  act(() => {
+    out = tray.get().take([ov]);
+  });
+  expect(paneShotIn(out!.blocks[0]!).map((e) => e.kind)).toEqual(["overview"]);
+  expect(out!.receipts.map((r) => r.kind)).toEqual(["overview"]);
+  // Still the send's to give back: the tray empties as ever…
+  expect(tray.get().items).toHaveLength(0);
+  expect(out!.items.map((s) => s.id)).toEqual([shot.id]);
+  // …and a send that never landed puts it back, for the retry to decide again.
+  act(() => {
+    tray.get().giveBack(out!.items);
+  });
+  expect(tray.get().items.map((s) => s.id)).toEqual([shot.id]);
+});
+
+test("both kept: scrolled since, another view mode, a view that could not be read, a failed overview", async () => {
+  const cases: Array<[string, (sig: string) => Attachment]> = [
+    ["scrolled", () => overviewOf("/w/a.html", "0,900,1200,800,1200,3000")],
+    ["another mode", (sig) => overviewOf("/w/a.html?_mode=code", sig)],
+    ["unknown", () => overviewOf("/w/a.html", undefined)],
+    ["failed overview", (sig) => overviewOf("/w/a.html", sig, null)],
+  ];
+  for (const [, ov] of cases) {
+    const tray = await pagedShot(viewFrame(200));
+    const sig = tray.get().items[0]!.viewSig!;
+    let out: ReturnType<Attachments["take"]> | undefined;
+    act(() => {
+      out = tray.get().take([ov(sig)]);
+    });
+    expect(paneShotIn(out!.blocks[0]!).map((e) => e.kind)).toEqual(["overview", "pane"]);
+    expect(out!.receipts).toHaveLength(2);
+  }
+  // A cross-origin frame: no signature, so nothing to match.
+  const xo = await pagedShot({ contentDocument: null } as unknown as HTMLIFrameElement);
+  expect(xo.get().items[0]!.viewSig).toBeUndefined();
+});
+
+test("scrolled while the picture was being taken: no signature, so the screenshot is never left off", async () => {
+  const frame = viewFrame(200);
+  const win = frame.contentDocument!.defaultView as unknown as { scrollY: number };
+  const tray = await pagedShot(frame, "/w/a.html", true, {
+    attachPane: async () => {
+      win.scrollY = 900;
+      return att({ kind: "pane", seat: "pane", thumb: "blob:pane" });
+    },
+  });
+  // …even when the page is back at the view read as the capture started.
+  win.scrollY = 200;
+  const shot = tray.get().items.find((s) => s.kind === "pane")!;
+  expect(shot.viewSig).toBeUndefined();
+  let out: ReturnType<Attachments["take"]> | undefined;
+  act(() => {
+    out = tray.get().take([overviewOf("/w/a.html", "0,200,1200,800,1200,3000")]);
+  });
+  expect(paneShotIn(out!.blocks[0]!).map((e) => e.kind)).toEqual(["overview", "pane"]);
+});
+
+test("outside the paged posture nothing is left off, whatever the signatures say", async () => {
+  const { api } = fakeApi();
+  const tray = mountTray(api);
+  await act(async () => {
+    await tray.get().capture();
+  });
+  const shot = tray.get().items[0]!;
+  shot.page = "/w/a.html";
+  shot.viewSig = "1";
+  let out: ReturnType<Attachments["take"]> | undefined;
+  act(() => {
+    out = tray.get().take([overviewOf("/w/a.html", "1")]);
+  });
+  expect(paneShotIn(out!.blocks[0]!).map((e) => e.kind)).toEqual(["overview", "pane"]);
+});
+
 test("an empty tray puts nothing on the wire", () => {
   const { api } = fakeApi();
   const tray = mountTray(api);

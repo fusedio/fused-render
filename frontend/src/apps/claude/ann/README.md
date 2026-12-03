@@ -51,7 +51,14 @@ on there, the shown chat draws the mode bar in the host's row above the tab
 `useAnnotations({ page })` turns pages on: `store.add` stamps every new note
 with `page` / `pageLabel` / `pagePath` / `pageKind`, a file's view
 (`pageMode`, the view's display name) and a canvas's selected node
-(`pageNode`), and `ann/pages` answers "is this note
+(`pageNode`). A point note on a canvas also asks which node is UNDER its
+click (`node-at.ts`, D1574): `createNodeAtLookups` sees every store change,
+asks the canvas page (`fused-canvas-node-at`, relayed by CanvasWorkspace to
+the workbench) for a FRESH note on the canvas page on screen, or one whose
+point moved, and patches `pageNodeAt` / `pageNodeAtKind` /
+`pageNodeAtFolder` on when the answer lands (still there, unsent, same
+point); a page that never answers is not asked again until it reloads, and
+`overviewForSend` waits, bounded, for lookups still out. And `ann/pages` answers "is this note
 on the page on screen" for the pin paint, the chip editor's placement, the
 chips' page caption and the send's split (`splitByPage`: the page on screen
 is photographed, every other page's notes go with `ANN_OFFSCREEN_OTHER_PAGE`).
@@ -99,6 +106,12 @@ Stage 3, a picture kept per page (SPEC §56 WS-56), also gated on `page`:
   newest notes); a page with no kept picture keeps `ANN_OFFSCREEN_OTHER_PAGE`,
   one beyond the cap gets `ANN_OFFSCREEN_PAGE_CAP`. `ClaudeChat.takeAnnotations`
   uploads each and names them for their page.
+* View signatures (D1575): the live overview (`viewSig` on the result) and
+  each kept picture (`PageShotTaken.viewSig`, on `others`) say which view of
+  their page they show (`shots/view-sig`, read as the capture starts and
+  dropped to unknown if the view moved before it came back), and
+  `useAttachments.take` leaves a camera screenshot of the same page and view
+  off the send.
 
 The glitch round (D1567), still gated on `page`:
 

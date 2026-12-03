@@ -2032,6 +2032,22 @@ _ANN_OFFSCREEN = re.compile(r"^_no badge on the overview: .+_$", re.DOTALL)
 # The canvas node held selected when a note was made (SPEC §56 WS-55,
 # `protocol/wire.ts ANN_SELECTED_NODE_PREFIX`): a machine line, not the user's.
 _ANN_SELECTED = re.compile(r"^_selected node when this was made: .+_$")
+# …and the node UNDER the note's click when the canvas could tell (D1574,
+# `protocol/wire.ts annOnNodeLine`): `_on node: x_`, `_on folder: x_`.
+_ANN_ON_NODE = re.compile(r"^_on [A-Za-z][\w-]*: .+_$", re.ASCII)
+
+
+def _ann_machine(ln: str) -> bool:
+    """One of OUR lines under a stanza's head (`protocol/wire.ts annMachineLine`)."""
+    return (ln == _ANN_NO_WORDS or bool(_ANN_OFFSCREEN.match(ln))
+            or bool(_ANN_SELECTED.match(ln)) or bool(_ANN_ON_NODE.match(ln)))
+
+
+def _ann_said(ln: str) -> str:
+    """A user's line the writer escaped (`annSaidOut`: one more leading
+    backslash on a line that would read as ours), with that one taken off."""
+    return ln[1:] if ln.startswith("\\") and _ann_machine(ln.lstrip("\\")) else ln
+
 
 # The annotation notes as they were written BEFORE that tag existed: one opening
 # sentence, a paragraph of field notes for the model, and a fenced json payload.
@@ -2054,9 +2070,7 @@ def _ann_notes_md(block: str) -> str:
         lines = [ln.strip() for ln in para.strip().splitlines() if ln.strip()]
         if not lines or not _ANN_STANZA_HEAD.match(lines[0]):
             continue            # the preamble paragraph, or something we did not write
-        said = [ln for ln in lines[1:]
-                if ln != _ANN_NO_WORDS and not _ANN_OFFSCREEN.match(ln)
-                and not _ANN_SELECTED.match(ln)]
+        said = [_ann_said(ln) for ln in lines[1:] if not _ann_machine(ln)]
         if said:
             notes.append(" ".join(said))
     return " · ".join(notes)

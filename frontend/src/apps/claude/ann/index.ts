@@ -171,6 +171,8 @@ export {
   recClock,
   recIdleName,
   recSeatName,
+  REC_HEARD_NOTHING,
+  REC_HEARD_NOTHING_HINT,
   REC_MIN_SECONDS,
   REC_TICK_MS,
   type RecAnchor,

@@ -21,6 +21,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { paneShotBlock } from "../protocol/wire";
 import { frameIsCrossOrigin } from "../shots";
 import type { Attachment, Receipt } from "../shots/types";
+import { shotsShownByOverview, viewSigAcross } from "../shots/view-sig";
 import { ATTACH_API, type AttachApi } from "./attachApi";
 
 export interface UseAttachmentsOptions {
@@ -275,6 +276,12 @@ export function useAttachments(opts: UseAttachmentsOptions): Attachments {
           return next;
         });
       }
+      // …and WHICH VIEW of it, in the same tick the capture starts
+      // (`shots/view-sig`): only for a picture of a page, and never for a
+      // host shot (the canvas's workbench is another origin). Kept only if
+      // the view has not moved by the time the picture is in.
+      const viewSigEnd = pg && !hostShot ? viewSigAcross(target) : () => null;
+      let viewSig: string | null = null;
       let shot: Attachment;
       if (hostShot) {
         // A rejection here would strand the placeholder above as a chip that
@@ -290,14 +297,19 @@ export function useAttachments(opts: UseAttachmentsOptions): Attachments {
           });
         }
       } else {
-        shot = await api.attachPane(target, {
-          xo: frameIsCrossOrigin(target),
-        });
+        try {
+          shot = await api.attachPane(target, {
+            xo: frameIsCrossOrigin(target),
+          });
+        } finally {
+          viewSig = viewSigEnd();
+        }
       }
       if (pg) {
         shot.page = pg.key;
         shot.pageLabel = pg.label;
         shot.name = pg.name;
+        if (viewSig) shot.viewSig = viewSig;
       }
       if (!alive.current || epoch.current !== began) {
         // No chip will ever show it — the tray is gone, or was emptied for a
@@ -519,7 +531,12 @@ export function useAttachments(opts: UseAttachmentsOptions): Attachments {
       commit((prev) => prev.filter((s) => s.pending));
       // FIRST in the list: the overview is the picture the annotations block
       // tells the model to read (T:16549).
-      const sending = [...lead, ...mine];
+      // A PAGE'S SCREENSHOT OF THE VIEW ITS OVERVIEW SHOWS stays off this
+      // send (D1575, pictures of pages only): the badged overview is the same
+      // picture. Off the wire and the receipts only — it stays in `items`, so
+      // a send that fails hands it back and the retry decides again.
+      const shown = paged ? shotsShownByOverview(lead, mine) : null;
+      const sending = [...lead, ...(shown?.size ? mine.filter((s) => !shown.has(s.id)) : mine)];
       if (!sending.length) return { blocks: [], readDirs: [], receipts: [], items: [] };
       const block = paneShotBlock(api.toWire(sending), paneNoun, paged);
       return {

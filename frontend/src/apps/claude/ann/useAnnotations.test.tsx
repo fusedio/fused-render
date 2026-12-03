@@ -128,6 +128,8 @@ function css() {
  *  hook treat it as a document at all. */
 function ownDocument() {
   const own = registry();
+  /** The chat's WINDOW's listeners (`message`, for the canvas node ask). */
+  const view = registry();
   const root = elem("html");
   (root.style as Record<string, unknown>).setProperty = () => {};
   (root.style as Record<string, unknown>).removeProperty = () => {};
@@ -142,14 +144,15 @@ function ownDocument() {
     // and the two effects that want them degrade to doing nothing, which is the
     // documented answer for a host without them.
     defaultView: {
-      addEventListener: () => {},
-      removeEventListener: () => {},
+      location: { origin: "http://app.test" },
+      addEventListener: view.add,
+      removeEventListener: view.remove,
       // `barTheme` reads THIS document's palette to copy it onto a bar standing
       // in another one.
       getComputedStyle: () => css(),
     } as unknown as Window,
   };
-  return { doc: doc as unknown as Document, own };
+  return { doc: doc as unknown as Document, own, view };
 }
 
 /** The framed app: a document with a real listener registry, in a frame whose
@@ -211,11 +214,13 @@ function Probe(props: {
   target?: () => HTMLIFrameElement | null;
   /** The paint queue's frame; at once unless a test holds paints back. */
   raf?: (cb: () => void) => void;
+  /** `chat_only`: the target is the host's frame (a cross-origin one is XO). */
+  hosted?: boolean;
 }) {
   const [params] = [PARAMS];
   const ann = useAnnotations({
     params,
-    hosted: false,
+    hosted: props.hosted ?? false,
     noPane: false,
     annotateTarget: props.target ?? (() => props.frame),
     ...(props.page ? { page: props.page } : {}),
@@ -244,6 +249,7 @@ function mount(
   owner?: ReturnType<typeof registry>,
   target?: () => HTMLIFrameElement | null,
   raf?: (cb: () => void) => void,
+  hosted?: boolean,
 ) {
   const f = framed();
   // The tab page's own document, which owns the target frame (SPEC §56 WS-55).
@@ -271,6 +277,7 @@ function mount(
         {...(page ? { page } : {})}
         {...(target ? { target } : {})}
         {...(raf ? { raf } : {})}
+        {...(hosted ? { hosted } : {})}
       />,
     );
   });
@@ -959,6 +966,95 @@ test("a chat with pages stamps each note and badges only the page on screen", as
   expect(shots).toBe(0);
   expect(out.notes.every((n) => n.offscreen === ANN_OFFSCREEN_OTHER_PAGE)).toBe(true);
   // The page poll is a timer: stop it before the next test.
+  act(() => w.r.unmount());
+});
+
+test("a canvas note asks which node is under its click; a quick send waits for the answer (D1574)", async () => {
+  const CANVAS: AnnPage = { key: "/canvases/prod/sales", label: "sales", path: "/c/sales", kind: "canvas" };
+  // The canvas page: the window that owns the cross-origin workbench frame.
+  const asked: Array<{ type: string; req: number; x: number; y: number }> = [];
+  const pageWin = { postMessage: (d: { type: string; req: number; x: number; y: number }) => asked.push(d) };
+  const xo = {
+    tagName: "IFRAME",
+    contentDocument: null,
+    contentWindow: {},
+    clientLeft: 0,
+    clientTop: 0,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }),
+    ownerDocument: { defaultView: pageWin, addEventListener: () => {}, removeEventListener: () => {} },
+  } as unknown as HTMLIFrameElement;
+  const w = mount(() => CANVAS, undefined, () => xo, undefined, true);
+  expect(api!.target.xo()).toBe(true);
+  act(() => {
+    api!.store.add({ content: "slow", kind: "point", x: 30, y: 40 });
+  });
+  // Asked at once, the note already made (never held for the answer).
+  expect(api!.store.list()).toHaveLength(1);
+  expect(asked.map((a) => [a.type, a.x, a.y])).toEqual([["fused-canvas-node-at", 30, 40]]);
+  let out!: Awaited<ReturnType<AnnotationsApi["overviewForSend"]>>;
+  await act(async () => {
+    const sending = api!.overviewForSend({ timeoutMs: 5_000, strategies: { native: async () => null } });
+    // The answer lands while the send is out: the send carries it.
+    w.view.fire("message", {
+      origin: "http://app.test",
+      source: pageWin,
+      data: { type: "fused-canvas-node-at-done", req: asked[0].req, node: { name: "join_orders", kind: "udf" } },
+    });
+    out = await sending;
+  });
+  expect(out.notes[0]).toMatchObject({ content: "slow", pageNodeAt: "join_orders", pageNodeAtKind: "udf" });
+  // …and it persists with the note, in the param, like the other page fields.
+  expect(PARAMS.get("annotations")).toContain('"pageNodeAt":"join_orders"');
+  act(() => w.r.unmount());
+});
+
+test("the live overview says which view of its page it is of, read at the capture (D1575)", async () => {
+  const A: AnnPage = { key: "/a", label: "a.html", path: "/w/a.html", kind: "file" };
+  const w = mount(() => A);
+  const doc = w.frame.contentDocument as unknown as Record<string, unknown>;
+  doc.defaultView = { scrollX: 0, scrollY: 40, innerWidth: 1200, innerHeight: 800 };
+  doc.documentElement = { tagName: "HTML", style: { cursor: "" }, scrollWidth: 1200, scrollHeight: 3000 };
+  doc.getElementsByTagName = () => [doc.documentElement];
+  act(() => {
+    api!.store.add({ content: "on a" });
+  });
+  let out!: Awaited<ReturnType<AnnotationsApi["overviewForSend"]>>;
+  await act(async () => {
+    out = await api!.overviewForSend({ timeoutMs: 5_000, strategies: { native: async () => null } });
+  });
+  expect(out.overview).not.toBeNull();
+  expect(out.viewSig).toBe("0,40,1200,800,1200,3000");
+  act(() => w.r.unmount());
+});
+
+test("a view that moved while the overview was taken: no signature, so no screenshot is left off for it", async () => {
+  const A: AnnPage = { key: "/a", label: "a.html", path: "/w/a.html", kind: "file" };
+  const w = mount(() => A);
+  const doc = w.frame.contentDocument as unknown as Record<string, unknown>;
+  const win = { scrollX: 0, scrollY: 40, innerWidth: 1200, innerHeight: 800 };
+  doc.defaultView = win;
+  doc.documentElement = { tagName: "HTML", style: { cursor: "" }, scrollWidth: 1200, scrollHeight: 3000 };
+  doc.getElementsByTagName = () => [doc.documentElement];
+  act(() => {
+    api!.store.add({ content: "on a" });
+  });
+  let out!: Awaited<ReturnType<AnnotationsApi["overviewForSend"]>>;
+  await act(async () => {
+    out = await api!.overviewForSend({
+      timeoutMs: 5_000,
+      strategies: {
+        native: async () => {
+          // The reader scrolls while the picture is being taken.
+          win.scrollY = 600;
+          return null;
+        },
+      },
+    });
+  });
+  expect(out.overview).not.toBeNull();
+  expect(out.viewSig).toBeUndefined();
   act(() => w.r.unmount());
 });
 
@@ -1710,5 +1806,19 @@ describe("pictureOtherPages — the kept pictures one message carries", () => {
     const out = await pictureOtherPages(elsewhere, kept(pages), live(new Blob(["y"])), encode);
     expect(out.others.map((o) => o.page)).toEqual(["p1", "p2", "p3"]);
     expect(out.marks.p4).toBe(ANN_OFFSCREEN_PAGE_CAP);
+  });
+
+  test("each kept picture hands on the view it was taken of (D1575); none read is null", async () => {
+    const withSig = (pg: string[]) => ({
+      get: (p: string) => (pg.includes(p) ? { ...shot(p), viewSig: p === "p1" ? "0,10,1,1,1,1" : null } : null),
+      lease: (p: string) => (pg.includes(p) ? { shot: { ...shot(p), viewSig: p === "p1" ? "0,10,1,1,1,1" : null }, done: () => {} } : null),
+    });
+    const out = await pictureOtherPages(elsewhere, withSig(pages), live(null), encode);
+    expect(out.others.map((o) => [o.page, o.viewSig])).toEqual([
+      ["p1", "0,10,1,1,1,1"],
+      ["p2", null],
+      ["p3", null],
+      ["p4", null],
+    ]);
   });
 });
