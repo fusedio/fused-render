@@ -495,6 +495,12 @@
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
+  /* A LAYOUT ISLAND: the frames are positioned against this box and nothing
+     of theirs reaches outside it, and its own size is the column's leftover,
+     never its content's. Contained, a frame changing size (a hidden tab
+     catching up with the box, WorkspaceHost) is not a layout of the strip,
+     the panel and the rail around it. */
+  contain: strict;
 }
 
 .ws-frame {
@@ -586,8 +592,10 @@
 }
 
 /* A frame swallows a captured pointer stream: every frame in the row is
-   inert while the seam is dragged. */
-.ws-row:has(.ws-panel.is-dragging) iframe {
+   inert while the seam is dragged. A class WorkspacePanel sets on the row,
+   not a `:has(.ws-panel.is-dragging)`: that restyled everything in the row
+   (a chat's whole list, the rail) at each end of every drag. */
+.ws-row.is-seam-drag iframe {
   pointer-events: none;
 }
 

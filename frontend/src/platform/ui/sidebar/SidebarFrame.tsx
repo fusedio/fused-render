@@ -364,6 +364,21 @@ export function SidebarFrame({
     const t = setTimeout(() => setTucking(false), SIDEBAR_TUCK_MS);
     return () => clearTimeout(t);
   }, [sidebarCollapsed, tuckOnCollapse]);
+  // NO ENTRANCE AT BOOT (owner, 2026-12-03: "when I turn the flag on/off it
+  // flickers"). `sidebar-content-in` (styles/sidebar.css) fades in whichever
+  // subtree is newly mounted, which is what keeps the collapse/expand SWAP
+  // from reading as a pop — but the first mount of the document is a mount
+  // too, so every reload (the workspace switch reloads the window) showed an
+  // empty column, then the rows dimmed, then the rows: a fade nobody asked
+  // for, read as the window loading in stages. So the frame says `at-boot`
+  // until the reader's first collapse or expand, and the stylesheet skips the
+  // entrance under it. Cleared in the SAME render the swap happens in (a
+  // derived state, set during render), so the first real swap's new subtree
+  // fades exactly as before; a later toggle never sees the class again.
+  const [bootCollapsed] = useState(sidebarCollapsed);
+  const [swapped, setSwapped] = useState(false);
+  if (!swapped && sidebarCollapsed !== bootCollapsed) setSwapped(true);
+  const atBoot = !swapped && sidebarCollapsed === bootCollapsed;
   // True only while the handle is captured — used to suppress the collapse
   // transition and text selection mid-drag.
   const [resizing, setResizing] = useState(false);
@@ -526,7 +541,9 @@ export function SidebarFrame({
       <>
       <nav
         id="sidebar"
-        className={"sidebar-collapsed" + (resizing ? " sidebar-no-transition" : "")}
+        className={
+          "sidebar-collapsed" + (resizing ? " sidebar-no-transition" : "") + (atBoot ? " sidebar-at-boot" : "")
+        }
         {...(onRailEl ? { ref: onRailEl } : {})}
       >
         <button
@@ -598,6 +615,7 @@ export function SidebarFrame({
         [
           tucking ? "sidebar-collapsed sidebar-tucking" : "",
           resizing ? "sidebar-no-transition" : "",
+          atBoot ? "sidebar-at-boot" : "",
         ]
           .filter(Boolean)
           .join(" ") || undefined

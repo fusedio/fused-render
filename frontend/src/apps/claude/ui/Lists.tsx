@@ -10,7 +10,7 @@
 // The counts ARE the state: `null` means the read has not answered yet, which
 // is NOT the same as zero — a skeleton is drawn into Recent while the sessions
 // read is in flight, and it has to be on screen to be a skeleton of anything.
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import "../styles/home.css";
 import {
   Tabs,
@@ -21,6 +21,7 @@ import {
 import type { Task } from "@platform/lib/api";
 import { lastChatId, setLastChat, useLastChat } from "@platform/lib/last-chat";
 import { TaskRowItem } from "@shell/ScheduleTaskViews";
+import { REVEAL_SEED, nextStop, scrollerOf, useRowFold } from "@platform/lib/row-fold";
 import { isDraftTask, taskHref, taskListKeys, upcomingEditEntry } from "@shell/tasks-lib";
 import { useProjectQueueEnabled } from "../feature-flag";
 import type { Artifact } from "../protocol/artifacts";
@@ -47,6 +48,10 @@ export const LIST_LABELS: Record<ListName, string> = {
   artifacts: "Artifacts",
   snaps: "Claude snapshots",
 };
+
+/** A row's tab stop: the stretched link, or the row itself when it opens in
+ *  place (see `onRowKeys`). */
+const ROW_STOP = ".tasks-rowlink, .tasks-row[tabindex]";
 
 /** Content-shaped placeholder for the session list; the bars' widths are the
  *  template's (T:18227-18239). Drawn only when no row is already present — a
@@ -143,6 +148,14 @@ export function Lists({
     [memoKey],
   );
   const listRef = useRef<HTMLDivElement | null>(null);
+  // The same element as STATE, because the fold's observer has to be rebuilt
+  // when it is: the Recent panel unmounts under a tab switch and comes back as
+  // a new element over the same rows, and a ref changing tells no effect.
+  const [listEl, setListEl] = useState<HTMLDivElement | null>(null);
+  const attachList = useCallback((el: HTMLDivElement | null) => {
+    listRef.current = el;
+    setListEl(el);
+  }, []);
 
   const timeline = snaps?.timeline;
   const snapsFailed = !!snaps?.failed;
@@ -203,27 +216,38 @@ export function Lists({
   const queueOn = useProjectQueueEnabled();
   const rowKeys = useMemo(() => taskListKeys(recent ?? [], queueOn), [recent, queueOn]);
 
-  /** Up/Down walk the rows and Enter opens — a keyboard's copy of the pointer's
-   *  own reach down the list. */
-  const onRowKeys = useCallback((ev: React.KeyboardEvent<HTMLDivElement>) => {
-    if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
-    // THE TAB STOP, WHICH IS NOT ALWAYS THE ROW. A task row that has somewhere
-    // to go carries a stretched `<a>` and the row div is a plain container; a
-    // row that opens IN PLACE has no href and the div is the button
-    // (ScheduleTaskViews' own note on `.tasks-rowlink`). Exactly one of the two
-    // per row, so a document-order query over both is still the list's order —
-    // and it is the element `document.activeElement` can actually be.
-    const rows = Array.from(
-      ev.currentTarget.querySelectorAll<HTMLElement>(
-        ".tasks-rowlink, .tasks-row[tabindex]",
-      ),
-    );
-    const at = rows.indexOf(document.activeElement as HTMLElement);
-    if (at < 0 || rows.length < 2) return;
-    ev.preventDefault();
-    const step = ev.key === "ArrowDown" ? 1 : rows.length - 1;
-    rows[(at + step) % rows.length].focus();
-  }, []);
+  // ---- the fold --------------------------------------------------------------
+  // THE TASKS LIST'S FOLD, BORROWED WITH ITS ROWS (2026-12-03). Recent chats is
+  // not a short list — 281 rows for `~/Fused`, ~7,800 elements — and it sits
+  // inside `.c-home`, a `container-type: size` box, so with every row live any
+  // layout touch in the home (the composer growing a line, the panel edge
+  // dragged, a pill changing width) paid 25–50 ms of layout and 35–45 ms of
+  // style for rows off screen. Now a row outside the band around the viewport
+  // is the List's own placeholder (platform/lib/row-fold.ts carries the mechanism and
+  // why it is not `content-visibility`).
+  //
+  // ONLY PAST ONE SEED. A list no longer than `REVEAL_SEED` is drawn in full
+  // from the seed alone, so it gets no observer and no focus tracking at all
+  // and renders exactly as it did. The observer's root is the home's own
+  // scroller, found from the list (`scrollerOf`): this list is mounted by more
+  // than one host and none of them hands it a scroller.
+  //
+  // THE SEED STARTS AT THE TOP. The List centres its seed on the offset its
+  // scroll memory is about to restore; nothing restores the home's scroller,
+  // and the list sits below the composer card in it, so its first rows are
+  // the ones a first paint can show.
+  const foldOn = (recent?.length ?? 0) > REVEAL_SEED;
+  const fold = useRowFold(listRef, foldOn ? listEl : null, scrollerOf);
+  // A row the keyboard walked onto while it was still a placeholder: pinned
+  // open by the walk, and focused here once it is drawn — in the same commit,
+  // before paint, so the reader never sees the focus anywhere else.
+  const pendingFocus = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const key = pendingFocus.current;
+    if (key === null) return;
+    pendingFocus.current = null;
+    fold.nodeOf(key)?.querySelector<HTMLElement>(ROW_STOP)?.focus();
+  });
 
   /**
    * ONE ROW'S PRESS, and the split is the same one `RecentRow` made: a chat
@@ -382,8 +406,57 @@ export function Lists({
     };
   };
 
+  /** Up/Down walk the rows and Enter opens — a keyboard's copy of the pointer's
+   *  own reach down the list. */
+  const onRowKeys = (ev: React.KeyboardEvent<HTMLDivElement>) => {
+    if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
+    // THE TAB STOP, WHICH IS NOT ALWAYS THE ROW. A task row that has somewhere
+    // to go carries a stretched `<a>` and the row div is a plain container; a
+    // row that opens IN PLACE has no href and the div is the button
+    // (ScheduleTaskViews' own note on `.tasks-rowlink`). Exactly one of the two
+    // per row, and the walk only starts from one of them — focus on a control
+    // INSIDE a row (its Archive, its Run next) is that control's, as before.
+    const active = document.activeElement as HTMLElement | null;
+    if (!active?.matches(ROW_STOP) || !ev.currentTarget.contains(active)) return;
+    // FROM THE ROWS' DATA, NOT THE DRAWN TAB STOPS (the fold, above). This used
+    // to be a document-order query over the stops, which was the list's order
+    // only while every row was drawn; a placeholder has no stop, so the query
+    // walked straight past it — or wrapped — to the next row that happened to
+    // be in the band. The stops are the rows TaskNode gives one: an href (the
+    // stretched link) or a press (the row as button). An inert row has
+    // neither, and is passed by exactly as before.
+    const node = active.closest(".tasks-node");
+    const key = node ? fold.keyOf(node) : undefined;
+    const rows = recent ?? [];
+    const stops = rows.flatMap((task, ix) => {
+      const at = pressFor(task);
+      return at.href !== null || at.onPress ? [ix] : [];
+    });
+    const to = nextStop(stops, key === undefined ? -1 : rowKeys.indexOf(key), ev.key === "ArrowDown");
+    if (to === null) return;
+    ev.preventDefault();
+    const toKey = rowKeys[to];
+    if (toKey === undefined) return;
+    const stop = fold.nodeOf(toKey)?.querySelector<HTMLElement>(ROW_STOP);
+    if (stop) {
+      stop.focus();
+      return;
+    }
+    // A PLACEHOLDER: pin it open (the same pin focus would set) and let the
+    // layout effect above focus it once it is a row. `focus()` scrolls it into
+    // view, and the band follows the scroll.
+    pendingFocus.current = toKey;
+    fold.pin(toKey);
+  };
+
   const recentPanel = (
-    <div ref={listRef} onKeyDown={onRowKeys}>
+    <div
+      ref={attachList}
+      onKeyDown={onRowKeys}
+      // The fold's focus pin (row-fold.ts `focusedKey`) — only when there is a
+      // fold for it to pin against.
+      {...(foldOn ? { onFocus: fold.onFocus, onBlur: fold.onBlur } : {})}
+    >
       {recent === null ? (
         <RecentSkeleton />
       ) : (
@@ -392,12 +465,27 @@ export function Lists({
         // off it (styles/tasks.css), and without it the rows read as a column
         // of floating lines rather than as one list.
         <div className="tasks-list-frame">
-          {recent.map((task, ix) => (
+          {recent.map((task, ix) => {
+            const rowKey = rowKeys[ix] ?? task.key;
+            const isLast = last !== null && lastChatId(task) === last;
+            return (
             <TaskRowItem
               key={rowKeys[ix]}
               task={task}
               {...pick(task)}
-              selected={last !== null && lastChatId(task) === last}
+              selected={isLast}
+              // DRAWN IN FULL OR AS A PLACEHOLDER (the fold, above), with the
+              // List's own pins where this list has them: the row the
+              // keyboard is on (`fold.folds`) and the last-picked row, whose
+              // wash is this list's "where you were" and must not vanish
+              // under the reader. A borrowed row has no thread to expand and
+              // no peek, so those two pins of the List's have nothing to hold.
+              fold={{
+                folded: foldOn && !isLast && fold.folds(rowKey, ix, 0),
+                height: fold.heightOf(rowKey),
+                rowKey,
+                onNode: fold.onNode,
+              }}
               // RUN NEXT'S TWO HALVES (Akshil QA, 2026-09-16). The row's own
               // skip needs somewhere to put the claim it just made and a way to
               // ask for the truth; unwired, the press was a request with no
@@ -407,7 +495,8 @@ export function Lists({
               onQueued={noteQueueClaim}
               onReload={reloadRecentTasks}
             />
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

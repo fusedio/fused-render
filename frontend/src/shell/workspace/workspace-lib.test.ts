@@ -56,6 +56,10 @@ import {
   wheelScroll,
   type RightView,
   pageIsKept,
+  frameHeldAt,
+  framesToSync,
+  holdFrameSize,
+  releaseFrameSize,
 } from "./workspace-lib";
 
 const FILE = "/explorer/view/Users/me/a.html";
@@ -1151,5 +1155,45 @@ describe("pinned tabs in the host URL (`_pinned`, owner 2026-12-02)", () => {
   test("an open from a pinned tab appends; from an unpinned one it navigates in place", () => {
     expect(planOpen([F, "/home"], 0, "/tasks2", false, true).kind).toBe("append");
     expect(planOpen(["/home", F], 0, "/explorer/view/b", false, false).kind).toBe("navigateActive");
+  });
+});
+
+// A hidden tab holds its size (2026-12-03): the helpers WorkspaceHost pins
+// and releases frames with, and which frames a settled box brings along.
+describe("hidden frames hold their size", () => {
+  const frame = (width = "", height = "") => ({ style: { width, height } });
+
+  test("a held frame is pinned to the pixel size, a released one follows its box", () => {
+    const f = frame();
+    holdFrameSize(f, { w: 740, h: 512.5 });
+    expect(f.style).toEqual({ width: "740px", height: "512.5px" });
+    expect(frameHeldAt(f, { w: 740, h: 512.5 })).toBe(true);
+    expect(frameHeldAt(f, { w: 741, h: 512.5 })).toBe(false);
+    releaseFrameSize(f);
+    expect(f.style).toEqual({ width: "", height: "" });
+    expect(frameHeldAt(f, { w: 740, h: 512.5 })).toBe(false);
+  });
+
+  test("only hidden frames not already at the box's size follow it, in strip order", () => {
+    const size = { w: 800, h: 600 };
+    const frames = new Map([
+      ["a", frame("800px", "600px")], // already there
+      ["b", frame("700px", "600px")], // stale width
+      ["c", frame()], // the shown tab: follows the box by itself
+      ["d", frame("800px", "500px")], // stale height
+    ]);
+    // "e" has no frame yet (never shown): nothing to bring along.
+    expect(framesToSync(["a", "b", "c", "d", "e"], "c", frames, size)).toEqual(["b", "d"]);
+    // The strip's order, not the map's.
+    expect(framesToSync(["d", "b"], "c", frames, size)).toEqual(["d", "b"]);
+  });
+
+  test("nothing to do once every hidden frame is at the size", () => {
+    const size = { w: 800, h: 600 };
+    const frames = new Map([
+      ["a", frame("800px", "600px")],
+      ["b", frame()],
+    ]);
+    expect(framesToSync(["a", "b"], "b", frames, size)).toEqual([]);
   });
 });

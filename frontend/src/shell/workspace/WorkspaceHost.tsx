@@ -22,7 +22,7 @@
 //
 // State lives in a ref, because the bridge's `openPage` is synchronous and
 // reads it; a version counter is the re-render.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
   confirmLeave,
   installNavSink,
@@ -123,7 +123,13 @@ import {
   markedFrameIn,
   shownTabFrame,
   FRAME_HIDDEN_STYLE,
+  FRAME_HOLD_SETTLE_MS,
+  FRAME_HOLD_STEP_MS,
   frameShown,
+  framesToSync,
+  holdFrameSize,
+  releaseFrameSize,
+  type FrameSize,
   rightSession,
   sameRight,
   pageIsKept,
@@ -141,6 +147,12 @@ import {
   tabLabel,
   type RightView,
 } from "./workspace-lib";
+
+// THE RAIL, MEMOED (2026-12-03): the host re-renders for a tab's title, a
+// page's address, the + menu, a note count — none of them the rail's, and
+// the rail is the largest component in the window. Its props are stable
+// across those (`railDoors`, `panel` below).
+const Rail = memo(ClaudeRail);
 
 /** No page has said where its rail stands (Home, Tasks, …): no place, so
  *  nothing rides the list (FallbackRail's pair). */
@@ -1736,9 +1748,55 @@ export default function WorkspaceHost({
   // A hidden frame is INERT (`FRAME_HIDDEN_STYLE`): no keyboard focus can stay
   // in, or be sent into, a page that is not on screen — what `display:none`
   // gave for free. React 18 has no `inert` prop.
+  // …and A HIDDEN FRAME HOLDS ITS SIZE (workspace-lib `holdFrameSize`): the
+  // shown one follows the box; one hidden just now is pinned at the size the
+  // box has, which is the size it had — nothing in it moves.
+  const framesBox = useRef<HTMLDivElement | null>(null);
+  const hold = useRef({ size: null as FrameSize | null, settle: 0, step: 0 }).current;
   useLayoutEffect(() => {
-    for (const [id, el] of frames) el.toggleAttribute("inert", id !== st.active);
+    for (const [id, el] of frames) {
+      const hidden = id !== st.active;
+      el.toggleAttribute("inert", hidden);
+      if (!hidden) releaseFrameSize(el);
+      else if (!el.style.width && hold.size) holdFrameSize(el, hold.size);
+    }
   });
+  // The box's size, as it changes; the hidden frames follow once it has stood
+  // still, one at a time (each is a layout of a whole page). A change while
+  // they are following starts the wait again.
+  useLayoutEffect(() => {
+    const box = framesBox.current;
+    if (!box) return;
+    hold.size = { w: box.clientWidth, h: box.clientHeight };
+    if (typeof ResizeObserver === "undefined") return;
+    const follow = () => {
+      hold.step = 0;
+      const size = hold.size;
+      const live = S.current;
+      if (!size || !live) return;
+      const [next, ...rest] = framesToSync(live.order, live.active, frames, size);
+      if (!next) return;
+      const el = frames.get(next);
+      if (el) holdFrameSize(el, size);
+      if (rest.length) hold.step = window.setTimeout(follow, FRAME_HOLD_STEP_MS);
+    };
+    const ro = new ResizeObserver((entries) => {
+      const r = entries[entries.length - 1]?.contentRect;
+      if (!r) return;
+      if (hold.size && hold.size.w === r.width && hold.size.h === r.height) return;
+      hold.size = { w: r.width, h: r.height };
+      window.clearTimeout(hold.settle);
+      window.clearTimeout(hold.step);
+      hold.step = 0;
+      hold.settle = window.setTimeout(follow, FRAME_HOLD_SETTLE_MS);
+    });
+    ro.observe(box);
+    return () => {
+      ro.disconnect();
+      window.clearTimeout(hold.settle);
+      window.clearTimeout(hold.step);
+    };
+  }, []);
 
   // The sink, the bridge and the listeners exist exactly while this is mounted.
   useLayoutEffect(() => {
@@ -1853,7 +1911,7 @@ export default function WorkspaceHost({
     tabPages(),
     shownSeatNotes(seatNotes, parseRight(st.right)?.kind === "chat" ? R.chats.shown : null),
   );
-  const stripTabs = st.order.map((id) => {
+  const stripNow = st.order.map((id) => {
     const t = st.tabs.get(id)!;
     const kind = tabKindOf(t.url, t.place);
     const notes = noteCounts.get(id);
@@ -1871,13 +1929,21 @@ export default function WorkspaceHost({
       ...(notes ? { notes } : {}),
     };
   });
+  // THE SAME ARRAY WHILE THE STRIP SAYS THE SAME (2026-12-03): the host
+  // re-renders for much that is not the strip's (a place published, the
+  // panel's chat, a dialog), and a new array each time re-rendered every tab.
+  // Plain data, so its JSON is its identity.
+  const stripJson = JSON.stringify(stripNow);
+  const stripTabs = useMemo(() => JSON.parse(stripJson) as typeof stripNow, [stripJson]);
   // The window's own icon follows the shown page's, as it did before tabs.
   // …but not a Git view's (it wears the Git glyph, `tabIconOf`).
   const shownTab = st.tabs.get(st.active);
   useFavicon(shownTab ? tabIconOf(tabKindOf(shownTab.url, shownTab.place), shownTab.icon) : null);
 
   // ---- the right panel and the window's one rail (WS-16, WS-20, WS-21) ------
-  const view = parseRight(st.right);
+  // One object per `_right` string: the panel and the rail compare it.
+  const rightNow = st.right;
+  const view = useMemo(() => parseRight(rightNow), [rightNow]);
   // A chat view with no mount (the URL the window opened on): its first.
   if (view?.kind === "chat" && !R.chats.shown) seatsFor(view, "outside");
   const activePub = liveInfo(R.places.get(st.active), frames.get(st.active));
@@ -1957,43 +2023,120 @@ export default function WorkspaceHost({
     const file = railNewTask.target || config.fused_dir;
     if (file) void openRightView({ kind: "chat", file, query: "" });
   };
-  const panel: RailPanel = {
-    // THE PANEL'S STATE PICKS THE RAIL'S MODE (WS-41): open, the rail drives
-    // it and its hovers say the title only; closed, the rail reads what the
-    // panel shows and drives nothing — a click shows its card, held and
-    // pinnable as a favourite's, and the panel opens from a card's Open,
-    // which reaches this host like any hop.
-    open: !!view,
-    // THE + IS LIT ONLY FOR THE HOME IT WOULD OPEN: a chat's Back leaves the
-    // panel on ITS folder's home, which is not the active tab's — the + must
-    // not read as open there (its click then brings the active tab's).
-    shows: ((): RailPanelShows => {
+  // WHAT THE STRIP, THE PANEL AND THE RAIL CALL, UNDER ONE IDENTITY FOR LIFE
+  // (2026-12-03). The handlers above are made anew each render (they close
+  // over nothing stale that way); handed down as they are, they made every
+  // prop of TabStrip, WorkspacePanel and the rail new on every host render,
+  // so nothing below could skip one. These are made once and read the
+  // render's own through a ref — written here, before anything can call them.
+  const now = useRef({ activate, close, requestClose, setPinned, open, openHref, openRightView, showPage, selectInTab, pubModes });
+  now.current = { activate, close, requestClose, setPinned, open, openHref, openRightView, showPage, selectInTab, pubModes };
+  const doors = useRef({
+    onSelect: (id: string) => now.current.activate(id, "push"),
+    onClose: (id: string) => void now.current.requestClose(id, "Delete"),
+    onMenuClose: (id: string) => now.current.close(id),
+    onPin: (id: string, on: boolean) => now.current.setPinned(id, on),
+    onHide: () => void now.current.openRightView(null),
+    onDragClose: () => now.current.openRightView(null),
+    onNavigate: (url: string) => void now.current.openHref(url),
+    onShowPage: (p: { key: string; url: string | null }) => now.current.showPage(p),
+    onOpenChat: (href: string) => now.current.openHref(href),
+    onCardPinned: (on: boolean) => {
+      railCardPinned.current = on;
+    },
+    onSelectNode: (udfName: string | null) => now.current.selectInTab(udfName, null, false),
+    onTagSelect: (udfName: string | null, sessionId?: string | null) => now.current.selectInTab(udfName, sessionId, true),
+    openChat: (t: Parameters<RailPanel["openChat"]>[0], row: Parameters<RailPanel["openChat"]>[1]) => {
+      const merged = row ? { ...row, status: t.status } : t;
+      const file = taskChatTarget(merged);
+      if (!file) return false;
+      if (t.session_id) {
+        void now.current.openRightView({ kind: "chat", file, query: "session_id=" + encodeURIComponent(t.session_id) });
+        return true;
+      }
+      const queued = pendingEntryId(t.key);
+      if (queued && t.status === "queued") {
+        void now.current.openRightView({ kind: "chat", file, query: "queued=" + encodeURIComponent(queued) });
+        return true;
+      }
+      return false;
+    },
+    openMode: (mode: string) => {
+      const m = now.current.pubModes;
+      if (m) void now.current.openRightView({ kind: "mode", mode, file: m.path, ...(m.rev ? { rev: m.rev } : {}) });
+    },
+    openHome: () => openHomeRef.current(),
+  }).current;
+
+  // THE PANEL'S STATE PICKS THE RAIL'S MODE (WS-41): open, the rail drives
+  // it and its hovers say the title only; closed, the rail reads what the
+  // panel shows and drives nothing — a click shows its card, held and
+  // pinnable as a favourite's, and the panel opens from a card's Open,
+  // which reaches this host like any hop.
+  // THE + IS LIT ONLY FOR THE HOME IT WOULD OPEN: a chat's Back leaves the
+  // panel on ITS folder's home, which is not the active tab's — the + must
+  // not read as open there (its click then brings the active tab's).
+  const panelOpen = !!view;
+  const showsJson = JSON.stringify(
+    ((): RailPanelShows => {
       const shows = showsOf(view);
       const homeOf = railNewTask.target || config.fused_dir;
       return shows.kind === "home" && view?.kind === "chat" && view.file !== homeOf
         ? { kind: "chat", sessionId: null, queued: null }
         : shows;
     })(),
-    openChat: (t, row) => {
-      const merged = row ? { ...row, status: t.status } : t;
-      const file = taskChatTarget(merged);
-      if (!file) return false;
-      if (t.session_id) {
-        void openRightView({ kind: "chat", file, query: "session_id=" + encodeURIComponent(t.session_id) });
-        return true;
-      }
-      const queued = pendingEntryId(t.key);
-      if (queued && t.status === "queued") {
-        void openRightView({ kind: "chat", file, query: "queued=" + encodeURIComponent(queued) });
-        return true;
-      }
-      return false;
-    },
-    openMode: (mode) => {
-      if (pubModes) void openRightView({ kind: "mode", mode, file: pubModes.path, ...(pubModes.rev ? { rev: pubModes.rev } : {}) });
-    },
-    openHome: () => openHomeRef.current(),
-  };
+  );
+  // One object while it says the same (the rail is memoed on it).
+  const panel = useMemo(
+    (): RailPanel => ({
+      open: panelOpen,
+      shows: JSON.parse(showsJson) as RailPanelShows,
+      openChat: doors.openChat,
+      openMode: doors.openMode,
+      openHome: doors.openHome,
+    }),
+    [panelOpen, showsJson, doors],
+  );
+
+  // The strip's + and its menu: one element while the menu's state stands.
+  const home = config.home;
+  const plus = useMemo(
+    () => (
+      <NewTabMenu
+        home={home}
+        open={newMenu}
+        onOpenChange={setNewMenu}
+        onOpenPage={(href) => {
+          menuReturn.current = null;
+          now.current.open(href, { newTab: true });
+        }}
+        onNewApp={() => {
+          menuReturn.current = null;
+          setNewApp(true);
+        }}
+        onSearch={() => {
+          menuReturn.current = null;
+          openSearch();
+        }}
+        returnFocus={(toShownTab) => {
+          // The search's key closed it: the search has the keyboard.
+          if (menuToSearch.current) {
+            menuToSearch.current = false;
+            menuReturn.current = null;
+            return false;
+          }
+          // A page was picked, or the page was pressed: the tab on
+          // screen takes the keyboard — a new one, the one switched
+          // to, or the one already there (where nothing else would
+          // move the keys).
+          const frame = toShownTab ? (frames.get(st.active) ?? null) : menuReturn.current;
+          menuReturn.current = null;
+          return frame && frame.isConnected && frameShown(frame) ? frame : null;
+        }}
+      />
+    ),
+    [home, newMenu, frames, st],
+  );
 
   // Closed, it draws nothing (WorkspacePanel).
   const rightPanel = (
@@ -2003,14 +2146,14 @@ export default function WorkspaceHost({
       ask={R.ask}
       chatHost={chatHost.current}
       chatEvents={R.chatEvents}
-      onHide={() => void openRightView(null)}
-      onDragClose={() => openRightView(null)}
-      onNavigate={(url) => openHref(url)}
+      onHide={doors.onHide}
+      onDragClose={doors.onDragClose}
+      onNavigate={doors.onNavigate}
       annotateTarget={annGetters.current.target}
       annotatePage={annGetters.current.page}
       pageSignal={st.active + "\n" + (st.tabs.get(st.active)?.url ?? "")}
       pageBarHost={pageBar}
-      onShowPage={showPage}
+      onShowPage={doors.onShowPage}
       onPageNotes={onPageNotes}
     />
   );
@@ -2020,47 +2163,14 @@ export default function WorkspaceHost({
       <div className="ws-left">
         <TabStrip
           tabs={stripTabs}
-          onSelect={(id) => activate(id, "push")}
-          onClose={(id) => void requestClose(id, "Delete")}
-          onMenuClose={(id) => close(id)}
-          onPin={(id, on) => setPinned(id, on)}
-          plus={
-            <NewTabMenu
-              home={config.home}
-              open={newMenu}
-              onOpenChange={setNewMenu}
-              onOpenPage={(href) => {
-                menuReturn.current = null;
-                open(href, { newTab: true });
-              }}
-              onNewApp={() => {
-                menuReturn.current = null;
-                setNewApp(true);
-              }}
-              onSearch={() => {
-                menuReturn.current = null;
-                openSearch();
-              }}
-              returnFocus={(toShownTab) => {
-                // The search's key closed it: the search has the keyboard.
-                if (menuToSearch.current) {
-                  menuToSearch.current = false;
-                  menuReturn.current = null;
-                  return false;
-                }
-                // A page was picked, or the page was pressed: the tab on
-                // screen takes the keyboard — a new one, the one switched
-                // to, or the one already there (where nothing else would
-                // move the keys).
-                const frame = toShownTab ? (frames.get(st.active) ?? null) : menuReturn.current;
-                menuReturn.current = null;
-                return frame && frame.isConnected && frameShown(frame) ? frame : null;
-              }}
-            />
-          }
+          onSelect={doors.onSelect}
+          onClose={doors.onClose}
+          onMenuClose={doors.onMenuClose}
+          onPin={doors.onPin}
+          plus={plus}
         />
         <div className="ws-pagebar" ref={setPageBar} />
-        <div className="ws-frames">
+        <div className="ws-frames" ref={framesBox}>
           {/* MOUNT order, append/remove only (TM-5) — never strip order. */}
           {st.mounted.map((id) => {
             const live = st.tabs.get(id);
@@ -2094,23 +2204,16 @@ export default function WorkspaceHost({
       {/* THE WINDOW'S ONE RAIL (WS-20): fed by what the active tab's page
           published, its clicks the panel's (`panel`). No Git door (WS-21):
           Git is a page mode in the tab. */}
-      <ClaudeRail
+      <Rail
         place={railPlace}
         newTask={railNewTask}
         {...(railModes ? { fileModes: railModes } : {})}
         activeSessionId={rightSession(view)}
         onOpen={noop}
-        onOpenChat={(href) => openHref(href)}
+        onOpenChat={doors.onOpenChat}
         onPullStart={noPull}
-        onCardPinned={(on) => {
-          railCardPinned.current = on;
-        }}
-        {...(canvasSelect
-          ? {
-              onSelectNode: (udfName: string | null) => selectInTab(udfName, null, false),
-              onTagSelect: (udfName: string | null, sessionId?: string | null) => selectInTab(udfName, sessionId, true),
-            }
-          : {})}
+        onCardPinned={doors.onCardPinned}
+        {...(canvasSelect ? { onSelectNode: doors.onSelectNode, onTagSelect: doors.onTagSelect } : {})}
         panel={panel}
         otherPlaces={otherPlaces}
         sectionCap={config.rail_section_cap_enabled === true}

@@ -366,6 +366,7 @@ import {
   publishWindowBox,
 } from "./rail-move-store";
 import { railExtrasNow, useRailExtras, useRailExtrasAnswer } from "./rail-extras-flag";
+import { useTaskSpriteSettled } from "@shell/task-sprite";
 import { aPinTask, aPinTasks, pinOf, placeColumn } from "./rail-slots-lib";
 import { focusPin, freeSlot, pinSlot, registerPinFocus, syncSlots, useSlots, type Slot } from "./rail-slots-store";
 import { PIN_A_ID, pinDomId, usePinHasBox } from "./use-pin-box";
@@ -1131,7 +1132,18 @@ export function ClaudeRail({
   // the column, its scrollbar hidden like the favourites' (claude-rail.css
   // `.is-scroll`); the favourites keep their floor.
   const listRef = useRef<HTMLDivElement | null>(null);
-  const anyRing = allSeats.length > 0;
+  // THE RINGS PAINT ONCE, AS FACES (owner, 2026-12-03: "when I turn the flag
+  // on/off it flickers"): a face is a symbol of the task icon sprite, and on a
+  // reload the rings stood as bare unread dots until that file arrived, then
+  // turned into faces. So the list and the favourites are DRAWN only once the
+  // boot's sprite is in this document (shell/task-sprite.ts; bounded, so a
+  // slow read costs the old two steps, never the rings). Drawing only: every
+  // seat, mark and pin rule below reads the rows as ever — a hold that
+  // emptied the seats would read to them as every chat gone. Once settled it
+  // stays settled for the document. The bots' faces are not held: they are
+  // drawn here, not from the sprite.
+  const facesReady = useTaskSpriteSettled();
+  const anyRing = allSeats.length > 0 && facesReady;
   const baseSeats = allSeats;
   // THE LIST'S EDGES (owner, 2026-11-05: "subtle indicators showing this is
   // not the top and this is not the bottom"): whether there is more above
@@ -1145,6 +1157,7 @@ export function ClaudeRail({
     const down = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
     setListEdges((e) => (e.up === up && e.down === down ? e : { up, down }));
   }, []);
+  // On `anyRing` too: the list's box mounts with it (held for the faces).
   useLayoutEffect(() => {
     measureEdges();
     const el = listRef.current;
@@ -1152,7 +1165,7 @@ export function ClaudeRail({
     const ro = new ResizeObserver(measureEdges);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [measureEdges, baseSeats]);
+  }, [measureEdges, baseSeats, anyRing]);
 
   // THE DOTS A PRESS CLEARED (header; claude-rail-lib `ReadMark`): held
   // while the pulse still reports what the press saw, spent the moment it
@@ -4020,7 +4033,9 @@ export function ClaudeRail({
       else if (r.top < b.top) el.scrollTop -= b.top - r.top + 2;
     }
     measureEdges();
-  }, [place, activeList, measureEdges]);
+    // `anyRing`: a list that mounts after `activeList` was known (held for
+    // the faces) still scrolls its active ring in.
+  }, [place, activeList, measureEdges, anyRing]);
 
   // THE PIN ON THE DOOR OF A PINNED WINDOW (owner, 2026-11-18: "when we pin
   // we should show a pin icon topleft of the task ring in rail, smaller
@@ -5078,7 +5093,7 @@ export function ClaudeRail({
             the foot, and the favourites to the rail's foot — where their
             card anchors. */}
         <div ref={roomRef} className="claude-rail-room" aria-hidden="true" />
-        {favs.length > 0 && (
+        {favs.length > 0 && facesReady && (
           // THE FAVOURITES, LAST (owner, 2026-11-03: "favourite should be
           // below git"): past their own hairline, one ring per starred chat
           // from anywhere — the chat the shell's favourite card stands
@@ -5109,7 +5124,7 @@ export function ClaudeRail({
           // its door. The red dot is the Bots row's (GlobalSidebar): the bot
           // waits on the reader; the green one, news past their mark.
           <>
-            {(favs.length > 0 || !favouritesOnly) && (
+            {((favs.length > 0 && facesReady) || !favouritesOnly) && (
               <span className="sidebar-rail-sep is-tight is-over-faces" aria-hidden="true" />
             )}
             <div className="claude-rail-bots" role="list" aria-label="Pinned bots">

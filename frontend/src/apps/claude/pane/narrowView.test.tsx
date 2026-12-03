@@ -61,17 +61,23 @@ afterEach(() => {
 
 /** A `.chat-root` stand-in with a settable width and a working
  *  `ResizeObserver` registry — the suite has no DOM, and the observer is the
- *  whole subject. */
-function fakeBox(width: number) {
-  const subs = new Set<() => void>();
+ *  whole subject. The observer reports a border-box entry, as a browser's
+ *  does; `bare` makes it call back with none (an engine without
+ *  `borderBoxSize`), and `rects` counts the reads that measured. */
+function fakeBox(width: number, opts: { bare?: boolean } = {}) {
+  const subs = new Set<(entries?: unknown[]) => void>();
   let w = width;
+  let rects = 0;
   const el = {
-    getBoundingClientRect: () => ({ width: w }),
+    getBoundingClientRect: () => {
+      rects += 1;
+      return { width: w };
+    },
   } as unknown as HTMLElement;
   const G = globalThis as Record<string, unknown>;
   const real = G.ResizeObserver;
   G.ResizeObserver = class {
-    constructor(private cb: () => void) {}
+    constructor(private cb: (entries?: unknown[]) => void) {}
     observe() {
       subs.add(this.cb);
     }
@@ -85,9 +91,13 @@ function fakeBox(width: number) {
   });
   return {
     ref: { current: el },
+    rects: () => rects,
     resize(next: number) {
       w = next;
-      for (const cb of [...subs]) cb();
+      const entries = opts.bare
+        ? undefined
+        : [{ target: el, borderBoxSize: [{ inlineSize: next, blockSize: 0 }] }];
+      for (const cb of [...subs]) cb(entries);
     },
   };
 }
@@ -254,6 +264,25 @@ test("a wide chat box is not narrow, and a resize of the BOX crosses", () => {
 
   act(() => box.resize(1200));
   expect(hook.get().narrow).toBe(false);
+});
+
+test("a resize takes the width from the observer's entry — the mount read is the only measurement", () => {
+  const box = fakeBox(1000);
+  const hook = mountWithBox(fakeParams().store, box);
+  expect(box.rects()).toBe(1);
+  act(() => box.resize(500));
+  act(() => box.resize(1200));
+  act(() => box.resize(790));
+  expect(hook.get().narrow).toBe(true);
+  expect(box.rects()).toBe(1);
+});
+
+test("an observer with no border box in its entry still measures the rect", () => {
+  const box = fakeBox(1000, { bare: true });
+  const hook = mountWithBox(fakeParams().store, box);
+  act(() => box.resize(500));
+  expect(hook.get().narrow).toBe(true);
+  expect(box.rects()).toBe(2);
 });
 
 test("exactly 800 is narrow; 801 is not", () => {

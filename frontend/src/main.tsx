@@ -29,6 +29,7 @@ import { hydrateUiState } from "@platform/lib/hydrate-ui-state";
 import { installChatZoom } from "@platform/lib/chat-zoom";
 import { hydrateRecents } from "@apps/explorer/lib/recents";
 import { hydrateNotificationsState } from "@shell/notifications-seen-store";
+import { loadTaskSprite } from "@shell/task-sprite";
 import { notifyBookmarksChanged } from "@platform/lib/hooks";
 import { displayName, seedFlavor } from "@platform/lib/flavor";
 import { openTerminal, type TerminalRequest } from "@platform/lib/terminalDockStore";
@@ -149,6 +150,14 @@ const CONFIG_TIMEOUT_MS = 20_000;
 // They skip the notifications state — no embed draws the panel, and every
 // preview card on Home is an embed, so that would be one wasted request each.
 const uiState = hydrateUiState(NO_SHELL_CHROME ? [] : [hydrateNotificationsState]);
+
+// The task faces' sprite, asked for NOW — before the config answers and the
+// first render mounts a workspace's tab frames, whose loads would otherwise
+// take every connection ahead of it — and inlined into this document, so the
+// Claude rail paints its rings as faces in one step (shell/task-sprite.ts).
+// The top document only: a tab frame or an embed reads the file as before,
+// or asks itself when it draws a rail of its own.
+if (!NO_SHELL_CHROME) loadTaskSprite();
 
 // A workspace frame's own hops that are not its to make (Home stays Home, the
 // wizard is the whole window) go to the host instead (workspace-bridge).

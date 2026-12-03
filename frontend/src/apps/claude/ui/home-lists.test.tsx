@@ -1571,3 +1571,47 @@ test("A/B ROW: a Recent chats row's Archive stands over the id, not the ring", a
     }
   }
 });
+
+test("THE FOLD: Recent past one seed draws its tail as placeholders, last pick pinned", async () => {
+  // The home's Recent list borrows the Tasks List's fold (platform/lib/row-fold.ts).
+  // No IntersectionObserver reports here, so the band is the seed's range —
+  // which is exactly the first paint a browser shows before its first report.
+  const { REVEAL_SEED } = await import("@platform/lib/row-fold");
+  const { lastChatId, setLastChat } = await import("@platform/lib/last-chat");
+  const many = (n: number) => Array.from({ length: n }, (_, i) => chat(`s${i}`));
+  act(() => setLastChat("none"));
+  try {
+    // ONE SEED OR LESS: every row drawn in full, as before the fold.
+    const short = mount(
+      <Lists file="/repo/x.py" recent={many(REVEAL_SEED)} artifacts={[]} onOpen={() => {}} />,
+    );
+    expect(all(short.toJSON() as Json, "is-folded").length).toBe(0);
+    expect(all(short.toJSON() as Json, "tasks-row").length).toBe(REVEAL_SEED);
+
+    // PAST IT: every row still a `.tasks-node` in order, the tail placeholders
+    // holding their titles (find-in-page), and the last-picked row drawn in
+    // full wherever it sits.
+    const rows = many(REVEAL_SEED + 5);
+    act(() => setLastChat(lastChatId(rows[REVEAL_SEED + 2]!)));
+    const long = mount(
+      <Lists file="/repo/x.py" recent={rows} artifacts={[]} onOpen={() => {}} />,
+    );
+    const json = long.toJSON() as Json;
+    expect(all(json, "tasks-node").length).toBe(REVEAL_SEED + 5);
+    const folded = all(json, "is-folded");
+    expect(folded.length).toBe(4);
+    for (const node of folded) expect(text(node)).toBe("hello");
+    expect(all(json, "tasks-row").length).toBe(REVEAL_SEED + 1);
+    expect(all(json, "is-selected").length).toBe(1);
+    // And the press of a drawn row still reaches the host through the fold's
+    // stable handle.
+    const opened: string[] = [];
+    const pressed = mount(
+      <Lists file="/repo/x.py" recent={rows} artifacts={[]} onOpen={(id) => opened.push(id)} />,
+    );
+    act(() => (taskRows(pressed)[3]!.props as { onClick(): void }).onClick());
+    expect(opened).toEqual(["s3"]);
+  } finally {
+    act(() => setLastChat("none"));
+  }
+});

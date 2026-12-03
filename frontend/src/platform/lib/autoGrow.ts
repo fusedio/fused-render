@@ -18,6 +18,85 @@ import { CHAT_ZOOM_EVENT } from "@platform/lib/chat-zoom";
  *  is dead. */
 export const COMPOSER_MAX_LINES = 10;
 
+/** Everything in the box's computed style that decides where its text wraps
+ *  and how tall a line is — what a height measured at one width depends on
+ *  besides the width itself. Joined, so "the same" is one string compare. */
+export function wrapStyleKey(style: CSSStyleDeclaration, rows: number): string {
+  return [
+    style.fontFamily,
+    style.fontSize,
+    style.fontWeight,
+    style.fontStyle,
+    style.fontStretch,
+    style.lineHeight,
+    style.letterSpacing,
+    style.wordSpacing,
+    style.whiteSpace,
+    style.overflowWrap,
+    style.wordBreak,
+    style.tabSize,
+    style.textIndent,
+    style.textTransform,
+    style.boxSizing,
+    style.overflowY,
+    style.paddingTop,
+    style.paddingRight,
+    style.paddingBottom,
+    style.paddingLeft,
+    style.borderTopWidth,
+    style.borderRightWidth,
+    style.borderBottomWidth,
+    style.borderLeftWidth,
+    style.minHeight,
+    style.maxHeight,
+    rows,
+  ].join("|");
+}
+
+/** What the last real grow saw, kept so a later WIDTH change can be proven
+ *  not to move the height without measuring again. */
+export interface GrowFit {
+  value: string;
+  placeholder: string;
+  /** `wrapStyleKey` at that grow. */
+  style: string;
+  /** `offsetWidth` at that grow: the border box, snapped to a whole pixel. */
+  width: number;
+  /** The text did not overflow the box's own `height: auto` (its rows /
+   *  min-height) — `scrollHeight <= clientHeight` there. */
+  settled: boolean;
+}
+
+/**
+ * A width change the last grow PROVES changes nothing, so `grow()` — a
+ * forced style + layout pass with the box collapsed to `height: auto`, then a
+ * second one for the new height — can be skipped.
+ *
+ * The proof is about widening only. Wrapping is monotone in width: the same
+ * text in a box at least as wide breaks into at most as many lines (the
+ * placeholder too, whatever an engine does with it). And `height: auto` on a
+ * textarea is its rows / min-height, which is not a function of width. So if
+ * the text did NOT overflow that auto height at the last grow, it cannot at a
+ * wider box either, and the height `grow` would write — `min(scrollHeight,
+ * cap)` with `scrollHeight` floored at that same auto height — is the one it
+ * wrote. Every input to that argument is compared: the text, the
+ * placeholder, and the computed style that sets fonts, line height, padding,
+ * border and rows. A narrower box, or anything that differs, measures.
+ *
+ * `width` is an `offsetWidth`, snapped to a whole pixel — less than 1px from
+ * the true border box — so the new width has to clear it by a full pixel
+ * before it is known to be no narrower.
+ */
+export function canSkipRegrow(
+  fit: GrowFit | null,
+  now: { value: string; placeholder: string; width: number; style: () => string },
+): boolean {
+  if (!fit || !fit.settled) return false;
+  if (now.value !== fit.value || now.placeholder !== fit.placeholder) return false;
+  if (!(now.width >= fit.width + 1)) return false;
+  return now.style() === fit.style;
+}
+
 /** A composer textarea that grows with its own text, so a Shift+Enter newline
  *  is visible and a wrapped prompt is read whole rather than through a
  *  scroller. Hand it the value the textarea is showing; it returns the ref to
@@ -48,6 +127,7 @@ export const COMPOSER_MAX_LINES = 10;
  *  sheets. Revisit when Safari and Firefox ship it. */
 export function useAutoGrow(value: string, maxLines = COMPOSER_MAX_LINES) {
   const ref = useRef<HTMLTextAreaElement | null>(null);
+  const fitRef = useRef<GrowFit | null>(null);
   const grow = useCallback(() => {
     const box = ref.current;
     if (!box) return;
@@ -86,8 +166,18 @@ export function useAutoGrow(value: string, maxLines = COMPOSER_MAX_LINES) {
     if (parent) parent.style.minHeight = parent.getBoundingClientRect().height + "px";
     try {
       box.style.height = "auto";
-      box.style.height =
-        Math.min(box.scrollHeight, Math.round(line * maxLines + chrome)) + "px";
+      const content = box.scrollHeight;
+      // Read while the layout `scrollHeight` just forced is still clean, so
+      // none of these costs a pass of its own: what a later width change
+      // compares against (`canSkipRegrow`).
+      fitRef.current = {
+        value: box.value,
+        placeholder: box.placeholder,
+        style: wrapStyleKey(style, box.rows),
+        width: box.offsetWidth,
+        settled: content <= box.clientHeight,
+      };
+      box.style.height = Math.min(content, Math.round(line * maxLines + chrome)) + "px";
     } finally {
       if (parent) parent.style.minHeight = held;
     }
@@ -95,17 +185,57 @@ export function useAutoGrow(value: string, maxLines = COMPOSER_MAX_LINES) {
   // Layout effect, not effect: this runs between React writing the value and
   // the browser painting, so the box is never on screen at the wrong height.
   useLayoutEffect(grow, [grow, value]);
+  // THE WIDTH COMES FROM THE ENTRY, not from `box.clientWidth`: a read in the
+  // callback is a forced layout whenever anything earlier in the frame wrote,
+  // and dragging a panel's edge delivers one of these per pointer move. The
+  // border box is compared rather than the content box so a padding change
+  // alone (the folded card's) is still not a "width change", as it was not
+  // with `clientWidth`. And a change `canSkipRegrow` proves harmless — a
+  // one-line draft, or an empty box, getting wider — skips the measurement.
+  // An engine with no `borderBoxSize` (or a test that calls back bare) takes
+  // the old road: `clientWidth`, and always a grow on a change.
   useEffect(() => {
     const box = ref.current;
     if (!box || typeof ResizeObserver === "undefined") return;
-    let last = box.clientWidth;
-    const observer = new ResizeObserver(() => {
-      if (box.clientWidth === last) return;
-      last = box.clientWidth;
+    let last: number | undefined;
+    const observer = new ResizeObserver((entries?: ResizeObserverEntry[]) => {
+      const size = entries?.[entries.length - 1]?.borderBoxSize?.[0];
+      const width = size ? size.inlineSize : box.clientWidth;
+      if (width === last) return;
+      const first = last === undefined;
+      last = width;
+      // THE FIRST REPORT is the observer saying hello, not a resize. The old
+      // hook swallowed it by comparing against a `clientWidth` taken when it
+      // subscribed; this compares the snapped border box against the one the
+      // last grow saw — the same whole-pixel test, against the width the
+      // height on screen was actually measured at. Once per mount.
+      if (first && fitRef.current && box.offsetWidth === fitRef.current.width) return;
+      if (
+        size &&
+        canSkipRegrow(fitRef.current, {
+          value: box.value,
+          placeholder: box.placeholder,
+          width,
+          style: () => wrapStyleKey(getComputedStyle(box), box.rows),
+        })
+      ) {
+        return;
+      }
       grow();
     });
     observer.observe(box);
-    return () => observer.disconnect();
+    // A web font landing re-shapes the same text in the same computed style,
+    // which `wrapStyleKey` cannot see: forget the proof, so the next width
+    // change measures (no grow here — the old hook did not grow on it either).
+    const fonts = box.ownerDocument?.fonts;
+    const forget = () => {
+      fitRef.current = null;
+    };
+    fonts?.addEventListener?.("loadingdone", forget);
+    return () => {
+      observer.disconnect();
+      fonts?.removeEventListener?.("loadingdone", forget);
+    };
   }, [grow]);
   // The chat text zoom changes the box's line height without touching its
   // width, so the observer above never hears it: re-fit on the zoom's event.
