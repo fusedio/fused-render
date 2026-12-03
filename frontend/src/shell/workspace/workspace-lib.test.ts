@@ -346,6 +346,19 @@ describe("a tab moving by itself (WS-46)", () => {
         navigate: F + "?view=layout&_mode=structure",
       });
     });
+    test("an app's page: its own `view` stays across app ⇄ Code ⇄ Git, never into Reader (D1574)", () => {
+      const A = "/explorer/view/Users/me/app/index.html";
+      expect(planModeSwitch(["/home", A + "?view=calendar", A + "?_mode=git"], 2, A + "?_mode=code", "_render")).toEqual({
+        index: 1,
+        mode: "code",
+        navigate: A + "?view=calendar&_mode=code",
+      });
+      expect(planModeSwitch(["/home", A + "?view=calendar", A + "?_mode=git"], 2, A + "?_mode=reader", "_render")).toEqual({
+        index: 1,
+        mode: "reader",
+        navigate: A + "?_mode=reader",
+      });
+    });
     test("the default spelled or not is one mode", () => {
       expect(planModeSwitch(["/home", F + "?_mode=markdown", FGIT], 2, F, "markdown")).toEqual({ index: 1, mode: null, navigate: null });
       expect(planModeSwitch(["/home", F, FGIT], 2, F + "?_mode=markdown", "markdown")).toEqual({ index: 1, mode: null, navigate: null });
@@ -371,6 +384,11 @@ describe("a tab moving by itself (WS-46)", () => {
       expect(modeOnlyHop(F + "?_mode=code", F + "?_mode=code#x")).toBeNull();
       expect(modeOnlyHop(F, F + "?_mode=git")).toBeNull();
       expect(modeOnlyHop(F, "/explorer/view/Users/me/other.md?_mode=code")).toBeNull();
+    });
+    test("a hop naming a `view` of its own (an app's state) is an ordinary open, so it lands", () => {
+      const A = "/explorer/view/Users/me/app/index.html";
+      expect(modeOnlyHop(A + "?_mode=code&view=calendar", A + "?view=open")).toBeNull();
+      expect(modeOnlyHop(A + "?_mode=code&view=open", A + "?view=open")).toBe("");
     });
   });
   test("Git: a landing goes back to the listing it left beside a Git tab", () => {

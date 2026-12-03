@@ -21,7 +21,7 @@ import { canvasNameFromPath, type WorkbenchEnv } from "@apps/canvases/api";
 import type { AnnPage } from "@apps/claude/ann/types";
 import { isAbsoluteDir, isTasksUrl, tasksPageUrl, tasksSeedKey } from "@shell/tasks-tab-lib";
 import { BOTS_PREFIX, BOTS_TITLE_MARK, botHref, isBotId } from "@apps/bots/routes";
-import { keepsView, VIEW_PARAM } from "@apps/explorer/lib/frame-mode-url";
+import { VIEW_PARAM, viewSurvivesSwitch } from "@apps/explorer/lib/frame-mode-url";
 
 export const HOME_URL = "/home";
 /** A NEW TAB's page (SPEC §56 WS-44): a search, until something is picked in
@@ -444,12 +444,13 @@ export function tabAlreadyOn(urls: readonly string[], self: number, url: string)
 }
 
 /** `url` with its `_mode` made `mode`'s ("" drops it) — `shown`, the mode
- *  that puts it on — and its `view` dropped unless that mode reads one
- *  (`keepsView`, lib/frame-mode-url's rule: an app's own always stays).
- *  Every other segment is kept byte for byte. */
+ *  that puts it on — and its `view` dropped when it was the mode left's
+ *  state (`viewSurvivesSwitch`, lib/frame-mode-url's rule: an app's own
+ *  `view` stays across app ⇄ Code ⇄ Git). Every other segment is kept byte
+ *  for byte. */
 function withModeOf(url: string, mode: string, shown: string, defaultMode: string): string {
   const parts = splitUrl(url);
-  const keepView = keepsView(shown, defaultMode);
+  const keepView = viewSurvivesSwitch(modeOf(url) || defaultMode, shown, defaultMode);
   const segs = querySegments(parts.query).filter((s) => {
     const { name } = readSegment(s);
     return name !== "_mode" && (keepView || name !== VIEW_PARAM);
@@ -492,8 +493,9 @@ export function planModeSwitch(
  * Markdown): the mode it asks for ("" — the page's default), so the host
  * switches that tab by its page's own switch (its edits flushed first)
  * rather than by a navigation. Null when the two differ in anything else
- * (`view` aside: it follows the mode) or ask for the same mode — an
- * ordinary open then.
+ * (`view` aside: it follows the mode — unless the hop names a `view` of its
+ * own, an app's state on its page, D1574) or ask for the same mode — an
+ * ordinary open then, which carries the hop's url.
  */
 export function modeOnlyHop(other: string, url: string): string | null {
   if (!samePage(other, url)) return null;
@@ -509,6 +511,8 @@ export function modeOnlyHop(other: string, url: string): string | null {
       .sort()
       .join("&");
   if (rest(a.query) !== rest(b.query)) return null;
+  const view = (q: string) => new URLSearchParams(q).get(VIEW_PARAM);
+  if (view(b.query) !== null && view(b.query) !== view(a.query)) return null;
   const want = modeOf(url);
   return want === modeOf(other) ? null : want;
 }

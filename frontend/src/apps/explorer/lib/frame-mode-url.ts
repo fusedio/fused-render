@@ -21,24 +21,41 @@ export const VIEW_PARAM_MODES: readonly string[] = ["reader", "annotate", "struc
 /** The mode that renders the file ITSELF (PT-12): an app's own page. */
 export const RENDER_MODE = "_render";
 
-/** Does a `view` stay in a tab's URL with `mode` shown, on a page whose
- *  default mode is `defaultMode`? Under a mode that reads one, yes. And on a
- *  page that renders ITSELF (an app, `_render`) always, whatever mode is
- *  shown: its query is the app's own `fused.params` state, and an app's
- *  `view=calendar` is no template's to drop (the app would snap back to its
- *  default view on every click). */
-export function keepsView(mode: string, defaultMode: string): boolean {
-  return defaultMode === RENDER_MODE || VIEW_PARAM_MODES.includes(mode);
+const readsView = (mode: string) => VIEW_PARAM_MODES.includes(mode);
+
+/** Does a `view` stay in a SETTLED tab's URL with `mode` shown? Under a mode
+ *  that reads one, yes. On an app's page (`appPage`: it renders itself,
+ *  `_render`) always, whatever mode is shown: its query is the app's own
+ *  `fused.params` state, and an app's `view=calendar` is no template's to
+ *  drop — the app would snap back to its default view on every click
+ *  (D1574). */
+export function keepsView(mode: string, appPage: boolean): boolean {
+  return appPage || readsView(mode);
+}
+
+/** Does a mode switch from `left` to `next`, on a page whose default mode is
+ *  `defaultMode`, keep the `view`? Off an app's page: only into a mode that
+ *  reads one — it was the mode left's state (D1551). On an app's page `view`
+ *  has two owners, the app's own `fused.params` and the templates that read
+ *  one (Reader, Annotate are offered on every `.html`), so it stays while the
+ *  switch stays on one side (app ⇄ Code ⇄ Git keep the app's view) and goes
+ *  when it crosses: the app's `view=calendar` is no Reader view, and Reader's
+ *  `view=_render` is no app's (D1574). */
+export function viewSurvivesSwitch(left: string, next: string, defaultMode: string): boolean {
+  const appPage = defaultMode === RENDER_MODE || left === RENDER_MODE || next === RENDER_MODE;
+  if (!appPage) return readsView(next);
+  return readsView(left) === readsView(next);
 }
 
 /** The query (no leading `?`) a mode switch to `next` writes — `_mode` set,
  *  or deleted for the default (clean URLs). In a tab frame a `view` goes too
- *  when `next` reads none (`keepsView`): it was the mode left's state. */
+ *  when it was the mode left's state (`viewSurvivesSwitch`). */
 export function modeSwitchQuery(search: string, next: string, defaultMode: string, inFrame: boolean): string {
   const params = new URLSearchParams(search);
+  const left = params.get("_mode") || defaultMode;
   if (next === defaultMode) params.delete("_mode");
   else params.set("_mode", next);
-  if (inFrame && !keepsView(next, defaultMode)) params.delete(VIEW_PARAM);
+  if (inFrame && !viewSurvivesSwitch(left, next, defaultMode)) params.delete(VIEW_PARAM);
   return params.toString();
 }
 
@@ -68,7 +85,8 @@ function segValue(seg: string): string {
  * the page does not offer dropped (an unknown mode, or Git once its gate said
  * no — `known` is every mode the page offers, `active` the one it shows) and
  * a `view` dropped when the mode shown reads none (a pasted link, a mode
- * switched some other way; never on a page that renders itself, `keepsView`). Null when it already agrees — always outside a
+ * switched some other way; never on an app's page — one that offers `_render`,
+ * `keepsView`). Null when it already agrees — always outside a
  * tab frame (`inTab` false: main keeps an unknown `_mode`), and always while
  * a gate is still being asked (`settled` false): a pending verdict may yet
  * offer the mode. Edited segment by segment, so every other param is kept
@@ -83,7 +101,7 @@ export function settledModeQuery(
   const keep = segs.filter((s) => {
     const name = segName(s);
     if (name === "_mode") return o.known.includes(segValue(s));
-    if (name === VIEW_PARAM) return keepsView(o.active, o.defaultMode);
+    if (name === VIEW_PARAM) return keepsView(o.active, o.defaultMode === RENDER_MODE || o.known.includes(RENDER_MODE));
     return true;
   });
   return keep.length === segs.length ? null : keep.join("&");

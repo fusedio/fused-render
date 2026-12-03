@@ -39,9 +39,23 @@ describe("modeSwitchQuery", () => {
     // Kept into a mode that reads one (Reader writes its own over a stray).
     expect(modeSwitchQuery("?_mode=structure&view=layout", "log_studio", "code", true)).toBe("_mode=log_studio&view=layout");
   });
-  test("an app's own `view` (a page that renders itself) survives every switch", () => {
+  test("an app's own `view` stays across app ⇄ Code ⇄ Git (D1574)", () => {
     expect(modeSwitchQuery("?view=calendar", "code", "_render", true)).toBe("view=calendar&_mode=code");
     expect(modeSwitchQuery("?_mode=code&view=calendar", "_render", "_render", true)).toBe("view=calendar");
+    expect(modeSwitchQuery("?_mode=code&view=calendar", "git", "_render", true)).toBe("_mode=git&view=calendar");
+  });
+  test("…and never crosses into Reader / Annotate, nor back: app → Reader → app leaks nothing", () => {
+    // Into Reader: the app's `view=calendar` is no Reader view.
+    expect(modeSwitchQuery("?view=calendar&date=1", "reader", "_render", true)).toBe("date=1&_mode=reader");
+    // Reader wrote its own `view` (its fallback picks `_render`); back to the app it goes.
+    expect(modeSwitchQuery("?date=1&_mode=reader&view=_render", "_render", "_render", true)).toBe("date=1");
+    expect(modeSwitchQuery("?_mode=annotate&view=code", "code", "_render", true)).toBe("_mode=code");
+    // Reader ⇄ Annotate both read one: kept, as D1551.
+    expect(modeSwitchQuery("?_mode=reader&view=code", "annotate", "_render", true)).toBe("_mode=annotate&view=code");
+  });
+  test("an app page whose default is another mode (a canvas widget node): `_render` still owns `view`", () => {
+    expect(modeSwitchQuery("?_mode=_render&view=x", "code", "canvas_widget", true)).toBe("_mode=code&view=x");
+    expect(modeSwitchQuery("?_mode=_render&view=x", "reader", "canvas_widget", true)).toBe("_mode=reader");
   });
 });
 
@@ -82,6 +96,9 @@ describe("settledModeQuery", () => {
     expect(settledModeQuery("?_mode=code&view=calendar", { ...app, active: "code" })).toBeNull();
     // Its unknown `_mode` still goes; the app's `view` stays.
     expect(settledModeQuery("?_mode=bogus&view=calendar", app)).toBe("view=calendar");
+     // A page that offers `_render` without it being the default (a canvas widget node).
+    const widget = { ...app, known: ["canvas_widget", "_render", "code"], defaultMode: "canvas_widget" };
+    expect(settledModeQuery("?_mode=_render&view=x", widget)).toBeNull();
   });
 });
 

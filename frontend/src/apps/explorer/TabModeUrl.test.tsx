@@ -89,6 +89,17 @@ describe("the URL once settled", () => {
     expect(md.wrote).toEqual(["/explorer/view/p/notes.md"]);
     act(() => md.r.unmount());
   });
+  test("an app's own `view` stays, in its own mode and in Code (D1574)", () => {
+    const app = { known: "_render,code,reader", active: "_render", defaultMode: "_render" };
+    at("?view=calendar&date=2026-12-04");
+    const a = mount(app);
+    expect(a.wrote).toEqual([]);
+    act(() => a.r.unmount());
+    at("?_mode=code&view=calendar");
+    const c = mount({ ...app, active: "code" });
+    expect(c.wrote).toEqual([]);
+    act(() => c.r.unmount());
+  });
 });
 
 describe("the host's ask to switch this tab's mode", () => {
