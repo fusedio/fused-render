@@ -15,11 +15,14 @@
 //   leave      as soon as the move is running (and the layout write is in),
 //              the wizard's own exit: history collapsed, /home. The shell
 //              and Home load UNDER the flying window
-//   lift       when the window lands the cover fades off the page
-//              (FADE_MS), after at most a short hold (HOLD_MS) for a Home
-//              that is not quite there. The preview was laid out at the
-//              page's own box, so the fade is of the same tiles in the same
-//              places; a light app changes theme here, once.
+//   reveal     once the shell is mounted, the rest of the wizard's copy
+//              fades off it (REVEAL_MS) WHILE the window flies: the sidebar
+//              and rails come up around it. The page itself stays unseen
+//              until the window lands on it
+//   land       the window fades over the page (LAND_MS), after at most a
+//              short hold (HOLD_MS) for a Home that is not quite there. The
+//              preview was laid out at the page's own box, so the fade is
+//              of the same tiles in the same places.
 //
 // Web Animations, not CSS: the wizard's reduced-motion block (`animation:
 // none !important`) would cut a CSS version short, while here reduced motion
@@ -34,6 +37,12 @@ const HOME_PATH = "/home";
 const COLUMN_MS = 220;
 const MOVE_MS = 520;
 const FADE_MS = 240;
+/** The wizard fading off the shell, during the move. */
+const REVEAL_MS = 280;
+/** The landed window fading over the page it has become. */
+const LAND_MS = 160;
+/** The most the reveal waits for the shell to mount. */
+const SHELL_MS = 400;
 const WRITE_DEADLINE_MS = 600;
 /** The most the landed picture is held for Home, per wait. */
 const HOLD_MS = 250;
@@ -109,6 +118,7 @@ async function run(saved: Promise<unknown>, leave: Leave): Promise<void> {
     const right = copy.querySelector<HTMLElement>(".ob-right");
     const frame = cWin?.querySelector<HTMLElement>(".ob-home-live-frame") ?? null;
     let flight: Animation | null = null;
+    let stage: HTMLElement | null = null;
     if (!reduced && cWin && right && frame && frame.offsetWidth > 0) {
       const fr = frame.getBoundingClientRect();
       const s = frame.offsetWidth / fr.width;
@@ -135,13 +145,31 @@ async function run(saved: Promise<unknown>, leave: Leave): Promise<void> {
       }
       // The right half clips to itself and sits under the column: neither,
       // while its window crosses the whole wizard.
-      Object.assign(right.style, { overflow: "visible", zIndex: "5" });
-      Object.assign(cWin.style, { transformOrigin: "0 0", willChange: "transform" });
+      // The window flies in a layer of its own (an empty copy of the
+      // wizard's root, for its palette and rules), over the rest of the
+      // copy: the rest fades off the app while the window is still flying.
+      stage = root.cloneNode(false) as HTMLElement;
+      stage.removeAttribute("id");
+      stage.setAttribute("inert", "");
+      Object.assign(stage.style, { position: "fixed", inset: "0", background: "transparent", pointerEvents: "none" });
+      Object.assign(cWin.style, {
+        position: "fixed",
+        left: `${winRect.left}px`,
+        top: `${winRect.top}px`,
+        width: `${winRect.width}px`,
+        height: `${winRect.height}px`,
+        margin: "0",
+        transformOrigin: "0 0",
+        willChange: "transform",
+      });
+      stage.append(cWin);
+      h.el.append(stage);
       frame.style.willChange = "transform";
+      copy.style.willChange = "opacity";
       if (column) column.style.willChange = "transform, opacity";
       // The window's own dressing (corners, hairline, shadow, the fade at
       // its foot) goes as it leaves (onboarding.css `data-ob-flying`).
-      copy.setAttribute("data-ob-flying", "");
+      stage.setAttribute("data-ob-flying", "");
       await frames(1);
       const timing = { duration: MOVE_MS, easing: "linear", fill: "forwards" as const };
       flight = h.play(cWin, winFrames, timing);
@@ -166,6 +194,19 @@ async function run(saved: Promise<unknown>, leave: Leave): Promise<void> {
     if (!left || h.gone) return; // a guard kept the step: it is live again (finally)
     h.watchRoute();
 
+    // THE APP COMES UP AROUND THE FLYING WINDOW, not after it: as soon as
+    // the shell is there, the rest of the wizard fades off it (the sidebar
+    // and the rails appear while the window is still growing). The page
+    // itself is held unseen until the window lands on it — it must not show
+    // in its final place with the window still on its way there.
+    let hold: Animation | null = null;
+    if (stage) {
+      const page = await h.until(() => document.querySelector<HTMLElement>("#content > .files-home"), SHELL_MS);
+      if (h.gone) return;
+      if (page) hold = h.play(page, [{ opacity: 0 }, { opacity: 0 }], { duration: WATCHDOG_MS, fill: "forwards" });
+      h.play(copy, [{ opacity: 1 }, { opacity: 0 }], { duration: REVEAL_MS, easing: "ease-out", fill: "forwards" });
+    }
+
     await flight?.finished.catch(() => undefined);
     if (h.gone) return;
     // Landed. Home is usually there already; it gets a moment more, never
@@ -176,7 +217,10 @@ async function run(saved: Promise<unknown>, leave: Leave): Promise<void> {
     await frames(1);
     if (h.gone || h.skipped) return;
 
-    await h.play(h.el, [{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, easing: "ease-out", fill: "forwards" }).finished.catch(() => undefined);
+    // The window sits on the page's own pixels: the page shows, and what is
+    // left of the cover fades over it.
+    hold?.cancel();
+    await h.play(h.el, [{ opacity: 1 }, { opacity: 0 }], { duration: stage ? LAND_MS : FADE_MS, easing: "ease-out", fill: "forwards" }).finished.catch(() => undefined);
   } finally {
     h.remove();
     if (!left && root.isConnected) root.removeAttribute("inert");
