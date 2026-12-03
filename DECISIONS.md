@@ -8827,3 +8827,8 @@ The "N% until auto-compact" line over the box is gone. The ring shows "N% left" 
 
 - **Decision (the owner's, Akshil).** "For bookmarks let's add a cap of 7": a host's left rail draws the first seven favourites (`sidebar-rail-lib` `railFavourites`, `RAIL_FAVS_MAX`) — the sidebar's order, out of their folders, a missing one left out before the cap — and the height fit still drops Recent first, then whole favourites. Every favourite stays in the + menu's Favourites list.
 - **Supersedes.** D1575 (4)'s "no cap".
+
+## D1578: Tabs mode — Recent and the favourites shrink at the same rate; a favourite's rail icon, clicked on its own page, picks its icon (2026-12-03, rail-fit-fav-icon)
+
+- **Decision (the owner's, Akshil).** (1) "When we shrink, the recents and the bookmarks should have 50% height, basically both should shrink at same rate": the height fit gives up one icon at a time from whichever list shows more, a tie being Recent's to pay (`sidebar-rail-lib` `fitTabsRail`), so each list has half of the room, the two are never more than one icon apart once both have given, and a list shorter than its half leaves the rest to the other. Whole icons only, no scroll, as before. (2) "When I am on a bookmarked page and I click on the bookmark icon again give me icon selector": on a host's rail a favourite whose page is the one on screen opens its icon picker on click instead of navigating to where it already is — the expanded row's glyph picker (`platform/ui/IconPicker`, Emoji tab; `setBookmarkIcon`), standing beside the rail level with the icon; a second click closes it. Any other favourite opens its tab as before.
+- **Supersedes.** D1575 (3)'s and D1577's "Recent shrinks first, then favourites".
