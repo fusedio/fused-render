@@ -3,7 +3,6 @@
     "duckdb",
     "structure",
     "vector",
-    "h3",
     "claude",
     "geometry_editor"
   ],
@@ -419,12 +418,14 @@
   ],
   ".tif": [
     "geotiff",
+    "vector",
     "pyramid",
     "map",
     "claude"
   ],
   ".tiff": [
     "geotiff",
+    "vector",
     "pyramid",
     "map",
     "claude"
