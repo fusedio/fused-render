@@ -1153,4 +1153,14 @@ describe("one chat's words across the boxes on a page (onDraftText)", () => {
     expect(heard).toHaveLength(2);
     expect(localDraftText("sess-echo")).toBe("");
   });
+  test("a sent draft is not handed to a box that mounts later (markDeleted / seedText clear the echo)", async () => {
+    const { echoDraftText, localDraftText } = await import("@platform/lib/drafts");
+    const box = {};
+    echoDraftText("sess-sent", "the sent message", box);
+    draftSyncer("sess-sent").markDeleted();
+    expect(localDraftText("sess-sent")).toBeUndefined();
+    echoDraftText("sess-fed", "older words", box);
+    draftSyncer("sess-fed").seedText("from the other window");
+    expect(localDraftText("sess-fed")).toBeUndefined();
+  });
 });

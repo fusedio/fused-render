@@ -1,6 +1,6 @@
 """Tabs mode in the macOS windows (mac_window.py, SPEC §56 WS-52, D1557): which
 window is a workspace host, how a new-window open of an in-app page becomes a
-tab of it, and File → New Window turning into New Tab. The decisions are
+tab of it, and File → New Window staying a window (D1574). The decisions are
 window_policy's (test_window_policy_tabs.py); this pins the manager's enacting
 of them against stand-in windows."""
 import sys
@@ -133,20 +133,11 @@ def test_an_unheard_tab_hands_back_a_window_and_drops_the_flag(monkeypatch):
     assert m.opened[-1] == APP + "/"
 
 
-def test_file_new_window_is_the_hosts_new_tab_menu(monkeypatch):
+def test_file_new_window_opens_a_window_even_with_a_host(monkeypatch):
     mw = _mw()
     monkeypatch.setattr(mw, "NSApp", types.SimpleNamespace(activateIgnoringOtherApps_=lambda f: None))
     host = _win(host=True)
     m = _manager(mw, host)
     target = mw._MenuTarget.alloc().initWithManager_(m)
     target.newWindow_(None)
-    assert m.opened == [] and host.scripts and host.scripts[0].endswith("})(null);")
-    item = types.SimpleNamespace(title=None, action=lambda: "newWindow:")
-    item.setTitle_ = lambda t: setattr(item, "title", t)
-    assert target.validateMenuItem_(item) is True
-    assert item.title == "New Tab"
-    host.workspace_host = False
-    target.validateMenuItem_(item)
-    assert item.title == "New Window"
-    target.newWindow_(None)
-    assert m.opened == [APP + "/"]
+    assert m.opened == [APP + "/"] and not host.scripts

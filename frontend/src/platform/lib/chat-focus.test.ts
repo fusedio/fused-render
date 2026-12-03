@@ -8,6 +8,7 @@ import {
   OPEN_CHAT_EVENT,
   armFocusOnRegister,
   focusAnyChatComposer,
+  focusIsElsewhere,
   handleSlashKey,
   isEditableTarget,
   registerChatComposer,
@@ -164,5 +165,26 @@ describe("handleSlashKey", () => {
     } finally {
       releaseOverlay();
     }
+  });
+});
+
+describe("focusIsElsewhere: a background focus never takes another box's keys", () => {
+  const own = { contains: (el: unknown) => el === inside, closest: () => null };
+  const inside = { tagName: "TEXTAREA" };
+  it("nothing focused, or focus inside its own chat: free to take", () => {
+    doc.activeElement = null;
+    expect(focusIsElsewhere(own as unknown as Element)).toBe(false);
+    doc.activeElement = inside;
+    expect(focusIsElsewhere(own as unknown as Element)).toBe(false);
+    doc.activeElement = { tagName: "BUTTON" };
+    expect(focusIsElsewhere(own as unknown as Element)).toBe(false);
+  });
+  it("another box, field or frame holds the keyboard: leave it", () => {
+    for (const tagName of ["TEXTAREA", "INPUT", "IFRAME"]) {
+      doc.activeElement = { tagName };
+      expect(focusIsElsewhere(own as unknown as Element)).toBe(true);
+    }
+    doc.activeElement = { tagName: "DIV", isContentEditable: true };
+    expect(focusIsElsewhere(own as unknown as Element)).toBe(true);
   });
 });

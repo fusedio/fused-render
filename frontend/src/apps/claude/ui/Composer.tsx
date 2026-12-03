@@ -34,6 +34,7 @@ import {
   type DraftAttachment,
   type TaskDraftForm,
 } from "@platform/lib/drafts";
+import { focusIsElsewhere } from "@platform/lib/chat-focus";
 import { enterIsNewline } from "@platform/lib/host";
 import { notify } from "@platform/lib/notifications";
 import { onDraftChange } from "@shell/tasksPulse";
@@ -2251,8 +2252,17 @@ export function ComposerCard({
   // runs when the composer itself mounts, whenever that is, which is the only
   // moment at which "focus the composer" is a thing that can be done.
   // `preventScroll`: focus inside a scrolled log must not jump it (D348).
+  // A LATER flip to true (a queued or scheduled chat entering its
+  // conversation in the background) is not a press here: it leaves the
+  // keyboard where the reader is typing. The mount itself always takes it.
+  const autoFocusRan = useRef(false);
   useEffect(() => {
-    if (autoFocus) boxRef.current?.focus({ preventScroll: true });
+    const later = autoFocusRan.current;
+    autoFocusRan.current = true;
+    if (!autoFocus) return;
+    const box = boxRef.current;
+    if (later && focusIsElsewhere(box?.form ?? box)) return;
+    box?.focus({ preventScroll: true });
   }, [autoFocus, boxRef]);
 
   /**
@@ -2277,6 +2287,8 @@ export function ComposerCard({
       if (!live) return;
       const box = boxRef.current;
       if (!box) return;
+      // A draft landing late must not take the keyboard from another box.
+      if (focusIsElsewhere(box.form ?? box)) return;
       const doc = (box as { ownerDocument?: Document }).ownerDocument
         ?? (typeof document === "undefined" ? undefined : document);
       if (doc?.activeElement !== box) box.focus({ preventScroll: true });
@@ -2341,7 +2353,9 @@ export function ComposerCard({
     // A single newline, and only when there is something to join to: a press
     // must never eat words the reader is still typing.
     setText((prev) => (prev.trim() ? prev.replace(/\s*$/, "\n") + back : back));
-    boxRef.current?.focus({ preventScroll: true });
+    // The words always come back; the caret only when nobody is typing elsewhere.
+    const box = boxRef.current;
+    if (!focusIsElsewhere(box?.form ?? box)) box?.focus({ preventScroll: true });
     grow();
   }, [restore, boxRef, grow]);
 
@@ -2580,6 +2594,9 @@ export function ComposerCard({
       // sent sentence is never resurrected on the way there.
       autosaveRef.current.reset({ text: "", attachments: [] });
       draftSyncer(draftKeyRef.current).markDeleted();
+      // Other boxes on this page holding the chat (a kept seat, the card) empty
+      // now too, instead of keeping the sent words to file again later.
+      if (hasSessionRef.current) echoDraftText(draftKeyRef.current, "", echoToken);
       // …and the held key's unmount/swap save has nothing left to say about it.
       settledKey.current = draftKeyRef.current;
       // A FOLLOW-UP TYPED IN THE NEXT BREATH NEEDS A KEY OF ITS OWN: the host

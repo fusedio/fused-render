@@ -86,6 +86,21 @@ export function isEditableTarget(el: Element | null | undefined): boolean {
   return !!(el as HTMLElement).isContentEditable;
 }
 
+/**
+ * THE READER IS TYPING SOMEWHERE ELSE: a box, a frame or a modal other than
+ * `own` holds the keyboard. A focus that no press in `own` asked for (a
+ * background run ending, a chat entering its conversation, words handed back)
+ * must not take it — the keystrokes would land in the wrong composer.
+ */
+export function focusIsElsewhere(own: Element | null | undefined): boolean {
+  const doc = own?.ownerDocument ?? (typeof document === "undefined" ? undefined : document);
+  const active = doc?.activeElement;
+  if (!active || active === doc.body || active === doc.documentElement) return false;
+  if (own?.contains(active)) return false;
+  if (isEditableTarget(active) || (active.tagName ?? "").toUpperCase() === "IFRAME") return true;
+  return anyModalOpen() && !own?.closest('[role="dialog"]');
+}
+
 /** The shell's bare-"/" handler. True when it took the key. */
 export function handleSlashKey(e: KeyboardEvent): boolean {
   if (e.key !== "/") return false;

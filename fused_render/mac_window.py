@@ -1209,24 +1209,11 @@ class _MenuTarget(NSObject):
         return self
 
     def newWindow_(self, _s):
-        # Also the Dock menu's item, where the app may be inactive. In tabs
-        # mode a NEW TAB of the front host window: its + menu, as ⌘T there
-        # (SPEC §56 WS-52); with no host, a new window as before.
+        # Also the Dock menu's item, where the app may be inactive. Always a
+        # new window, tabs mode or not (D1574): a new tab is ⌘T, the host's
+        # + menu (WS-44).
         NSApp.activateIgnoringOtherApps_(True)
-        if self._m.send_to_host(None, None):
-            return
         self._m.open(self._m.home_url)
-
-    def validateMenuItem_(self, item):
-        # File → New Window and the Dock menu's say "New Tab" while there
-        # is a host window for the tab (`newWindow_`). Every item stays
-        # enabled, as before this method existed.
-        try:
-            if item.action() == b"newWindow:" or str(item.action()) == "newWindow:":
-                item.setTitle_("New Tab" if self._m.host_window() is not None else "New Window")
-        except Exception:  # noqa: BLE001 — a label is never worth a dead menu
-            logger.debug("menu validation failed", exc_info=True)
-        return True
 
     def openDocument_(self, _s):
         panel = NSOpenPanel.openPanel()
