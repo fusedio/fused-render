@@ -4,6 +4,8 @@
 // that holds that slot changes face. Glyphs live in /task-icons.svg
 // (frontend/public), one <symbol id="ti-<name>"> each: Microsoft Fluent
 // Emoji, high-contrast variant, MIT.
+import { TASK_ICON_SPRITE, taskSpriteInline } from "./task-sprite";
+
 export const TASK_ICON_NAMES: readonly string[] = Object.freeze([
   "ant",
   "baby-chick",
@@ -315,10 +317,9 @@ export function taskIconName(slot: number | null | undefined): string | null {
   return TASK_ICON_NAMES[slot];
 }
 
-// The sprite sits in frontend/public, so Vite copies it next to the shell
-// bundle: under `base` (/static/shell-dist/ packaged, the dev server's root
-// in dev) — the same resolution the favicon uses (platform/lib/hooks.ts).
-export const TASK_ICON_SPRITE = `${import.meta.env.BASE_URL}task-icons.svg`;
+// The sprite's URL, and its copy inlined into the document at boot, live in
+// task-sprite.ts (the reload's one-paint rings).
+export { TASK_ICON_SPRITE };
 
 /** WHETHER A FACE IS DRAWN in place of the ring (2026-11-16): a slot the
  *  set knows. The one rule StatusIcon draws by and TaskIconPick offers
@@ -327,8 +328,11 @@ export function taskFaceShown(slot: number | null | undefined): boolean {
   return taskIconName(slot) !== null;
 }
 
-/** `<use href>` target for a slot, or null. */
+/** `<use href>` target for a slot, or null: the symbol in this document once
+ *  the boot has inlined the sprite (task-sprite.ts — it draws in the ring's
+ *  own paint), else in the sprite file. */
 export function taskIconHref(slot: number | null | undefined): string | null {
   const name = taskIconName(slot);
-  return name ? `${TASK_ICON_SPRITE}#ti-${name}` : null;
+  if (!name) return null;
+  return taskSpriteInline() ? `#ti-${name}` : `${TASK_ICON_SPRITE}#ti-${name}`;
 }

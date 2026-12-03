@@ -1153,70 +1153,118 @@
 .task-head-crumb + .task-head-git {
   margin-left: -6px;
 }
+/* THE SPLIT BUTTON (Akshil, 2026-12-03): the git glyph opens Git, the
+   chevron beside it opens the menu — one pill's worth, each half its own
+   hover, the chevron lit while its menu is open. No repository (PRs alone):
+   glyph and chevron are one trigger. */
+.task-git-split {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
 .task-head .task-git-btn {
   position: relative;
   width: 20px;
   height: 20px;
 }
+.task-head .task-git-btn.has-chev {
+  width: auto;
+  gap: 1px;
+  padding: 0 2px 0 3px;
+}
 .task-head .task-git-btn svg {
   width: 14px;
   height: 14px;
 }
-/* An open menu keeps its icon lit, as the ⋮'s trigger. */
-.task-head .task-git-btn[aria-expanded="true"] {
+.task-head .task-git-chev {
+  width: 14px;
+  height: 20px;
+  margin-left: -1px;
+}
+.task-head .task-git-chev svg,
+.task-head .task-git-btn.has-chev > svg:last-child {
+  width: 12px;
+  height: 12px;
+}
+/* An open menu keeps its trigger lit, as the ⋮'s. */
+.task-head :is(.task-git-btn, .task-git-chev)[aria-expanded="true"] {
   background: var(--row-bg-hover);
   color: var(--fg);
 }
-/* …wearing the rail Git door's one status dot (git-dock-lib `gitDoorDot`,
-   the `.sidebar-rail-dot is-*` hues; D1551), sized to the head: 5px with the
-   same 1px ring, on the 14px glyph's top-right corner and inside the 20px
-   button, so nothing clips it and the row keeps its height. THE WORKTREE
-   HINT outranks it (an alert: the work moved into another checkout), in the
-   warning hue, with its own caption. */
+/* …the glyph wearing the rail Git door's one status dot (git-dock-lib
+   `gitDoorDot`, the `.sidebar-rail-dot is-*` hues; D1551), sized to the head:
+   5px with the same 1px ring, on the 14px glyph's top-right corner and inside
+   the 20px button, so nothing clips it and the row keeps its height. THE
+   WORKTREE HINT outranks it (an alert: the work moved into another
+   checkout), in the warning hue, with its own caption. */
 .task-git-btn > .sidebar-rail-dot {
   top: 1px;
   right: 1px;
   width: 5px;
   height: 5px;
 }
+.task-git-btn.has-chev > .sidebar-rail-dot {
+  right: auto;
+  left: 13px;
+}
 .task-git-btn > .sidebar-rail-dot.is-hint {
   background: var(--warning);
 }
-/* The menu (portaled, the old worktree popover's surface): the hint and the
-   branch as captions with their glyph, the PRs as rows, Open Git last. */
+/* The menu (portaled, the old worktree popover's surface): the branch /
+   worktree row first, the PRs below it. Never taller than the room below. */
+.task-git-pop {
+  /* One width for both faces, so pressing the branch row never moves the
+     popover sideways. */
+  width: min(320px, calc(100vw - 24px));
+  max-height: min(70vh, var(--available-height, 70vh));
+  overflow-y: auto;
+}
 .task-git-list {
   display: flex;
   flex-direction: column;
 }
-.task-git-hint,
-.task-git-branch {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.task-git-hint > svg,
-.task-git-branch > svg,
 .task-git-glyph {
   flex: 0 0 auto;
+  color: var(--c-dim);
 }
-.task-git-hint {
-  color: var(--warning);
+.task-git-head .chat-worktree-name {
+  flex: 1 1 auto;
 }
-.task-git-cap {
-  padding-bottom: 2px;
+.task-git-head.is-static,
+.task-git-head.is-static:hover {
+  cursor: default;
+  background: none;
+}
+.task-git-head-chev {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--c-faint);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.task-git-head.is-open .task-git-head-chev {
+  transform: rotate(90deg);
+}
+/* The PRs: eight rows, then they scroll. */
+.task-git-prs {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(30px * 8 * var(--c-zoom, 1));
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .task-git-pr {
   text-decoration: none;
 }
+/* THE NUMBER IS THE POINT (Akshil, 2026-12-03: "pr number which is
+   essential … not even visible"): it never shrinks; the repo and title
+   give way first. */
+.task-git-pr .chat-worktree-name {
+  flex: 0 0 auto;
+  overflow: visible;
+  font-variant-numeric: tabular-nums;
+}
 .task-git-pr .chat-worktree-branch {
   flex: 1 1 auto;
-}
-.task-git-open .task-git-glyph {
-  display: inline-flex;
-}
-.task-git-open .task-git-glyph svg {
-  width: 13px;
-  height: 13px;
 }
 /* Row 2: the ring, the agent's mark, the number and the title, in the one
    line's own spacing. */

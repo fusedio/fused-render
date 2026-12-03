@@ -6,8 +6,10 @@ anything that spawns or writes carries the guard.
 **A disabled Copilot is never spawned (D17).** With the Preferences switch
 off, the health read answers the cached snapshot or null and never measures,
 and every POST but `login/cancel` answers 400 with `registry.disabled_error`'s
-body. The Preferences row only mounts with the switch on, so no UI meets the
-400.
+body — unless it is a health/refresh, install or login sent
+`{"even_if_off": true}`, the first-run Agent step's way to set an agent up
+before it is switched on (`_gate`). The Preferences row only mounts with
+the switch on, so no UI meets the 400.
 """
 import logging
 
@@ -24,12 +26,21 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-def _gate(x_fused: str | None):
+def _gate(x_fused: str | None, body: dict | None = None):
     """The X-Fused guard, then the D17 switch — the response to answer
-    instead, or None to go ahead."""
+    instead, or None to go ahead.
+
+    `{"even_if_off": true}` in the body skips the switch (never the guard):
+    the first-run Agent step detects, installs and signs in an agent BEFORE
+    anyone turns it on (COPILOT D17: onboarding is not gated), and only a
+    READY agent is switched on. Accepted by exactly the routes that step
+    needs — health/refresh, install, login; cancel and the status reads are
+    ungated already."""
     guard = _require_fused(x_fused)
     if guard is not None:
         return guard
+    if isinstance(body, dict) and body.get("even_if_off") is True:
+        return None
     if not registry.is_enabled("copilot"):
         return JSONResponse(registry.disabled_error("copilot"), status_code=400)
     return None
@@ -46,9 +57,15 @@ async def api_copilot_health():
 
 
 @router.post("/api/copilot/health/refresh")
-async def api_copilot_health_refresh(x_fused: str | None = Header(default=None)):
-    """Re-probe now, ignoring the cache — "Check again". Guarded: it spawns."""
-    gate = _gate(x_fused)
+async def api_copilot_health_refresh(body: dict = Body(default=None),
+                                 x_fused: str | None = Header(default=None)):
+    """Re-probe now, ignoring the cache — "Check again". Guarded: it spawns.
+
+    `{"even_if_off": true}` measures with the switch off too: the first-run
+    Agent step must say whether an agent is installed before anyone turns it
+    on (`_gate`). Explicit, POST-only and guarded, so the GET above and every
+    config read still never spawn."""
+    gate = _gate(x_fused, body)
     if gate is not None:
         return gate
     return await run_in_threadpool(copilot_health.summary_refreshed)
@@ -58,7 +75,7 @@ async def api_copilot_health_refresh(x_fused: str | None = Header(default=None))
 async def api_copilot_install(body: dict = Body(default=None),
                               x_fused: str | None = Header(default=None)):
     """Run the install script, or `copilot update`, in the background."""
-    gate = _gate(x_fused)
+    gate = _gate(x_fused, body)
     if gate is not None:
         return gate
     from fused_render import copilot_install
@@ -110,7 +127,7 @@ async def api_copilot_login(body: dict | None = Body(default=None),
 
     `{"plaintext": true}` is the person's yes to keeping the token in a plain
     file, offered only after a sign-in ended with `needs: "plaintext"`."""
-    gate = _gate(x_fused)
+    gate = _gate(x_fused, body)
     if gate is not None:
         return gate
     from fused_render import copilot_login

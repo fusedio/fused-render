@@ -1,4 +1,4 @@
-// The canvas node under a note's click (D1571): the chat's ask, the canvas
+// The canvas node under a note's click (D1574): the chat's ask, the canvas
 // page's relay, and the per-note lookups — driven with fake windows, since a
 // real cross-document postMessage is not something a unit test can stage.
 import { describe, expect, test } from "bun:test";

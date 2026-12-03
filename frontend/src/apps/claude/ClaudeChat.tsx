@@ -2324,7 +2324,7 @@ function ChatBody(props: ChatBodyProps) {
                       ? "a picture of one UDF node's output as the workbench drew it, not of this chat's pane"
                       : "a picture of the canvas graph as the workbench drew it, not of this chat's pane",
                 }
-              : { blob: null, why: a.error };
+              : { blob: null, why: a.error, ...(a.fix ? { fix: a.fix } : {}) };
           },
         }
       : {}),
@@ -3739,7 +3739,7 @@ function ChatBody(props: ChatBodyProps) {
           shot.page = of.key;
           shot.name = "overview of " + where;
           // Which view it shows: a camera screenshot of the same view rides
-          // no more (`useAttachments` `take`, D1572).
+          // no more (`useAttachments` `take`, D1575).
           if (of.viewSig) shot.viewSig = of.viewSig;
         }
         for (const c of crops) {
@@ -7111,12 +7111,13 @@ function ChatBody(props: ChatBodyProps) {
         part="place"
       />
     ) : undefined;
-  // THE GIT MENU (shell/TaskGitMenu; Akshil, 2026-12-02): ONE icon after the
-  // folder tag — after the where-tag when the head shows one — in place of
-  // the worktree tag, the worktree hint, the PR tag and the place's git door.
-  // Its rows: the hint (and a dot on the icon while it is live), the branch
-  // and the worktree switcher (Claude's worktrees only, §7), the task's PRs,
-  // Open Git. Keyed on the chat's folder, as the worktree menu was.
+  // THE GIT MENU (shell/TaskGitMenu; Akshil, 2026-12-02 / 12-03): ONE split
+  // button after the folder tag — after the where-tag when the head shows
+  // one — in place of the worktree tag, the worktree hint, the PR tag and the
+  // place's git door. The icon opens Git in a new tab (a dot on it while the
+  // hint is live); the chevron's menu: the branch / worktree row (its
+  // switcher for Claude's worktrees only, §7), then the task's PRs. Keyed on
+  // the chat's folder, as the worktree menu was.
   const gitTask = showHead ? head.task : hostHead.task;
   const gitMenu = inChat ? (
     <TaskGitMenu

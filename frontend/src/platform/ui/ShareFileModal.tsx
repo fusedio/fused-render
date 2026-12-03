@@ -47,6 +47,8 @@ import {
 } from "lucide-react";
 import { copyToClipboard } from "@platform/lib/clipboard";
 import { basename, dirname } from "@platform/lib/format";
+import { fixOf, type FixId } from "@platform/lib/fixes";
+import { FixButton } from "@platform/ui/FixButton";
 import {
   cancelUpload,
   closeShareFile,
@@ -132,6 +134,9 @@ export interface ShareFileHookState {
   shared: SharedFileRecord | null;
   busy: Busy;
   err: string;
+  /** The fix `err`'s cause named (platform/lib/fixes) — `not_logged_in` →
+   *  "Sign in to Fused" — or null. */
+  errFix: FixId | null;
   upload: UploadStatus | null;
   confirmStop: boolean;
   copied: boolean;
@@ -150,6 +155,14 @@ export function useShareFile(file: ShareableFile): ShareFileHookState {
   const [shared, setShared] = useState<SharedFileRecord | null>(null);
   const [busy, setBusy] = useState<Busy>(null);
   const [err, setErr] = useState("");
+  // The fix a thrown error named, keyed by its text: any later setErr
+  // replaces the text, so the button never outlives the error it was for.
+  const [errCause, setErrCause] = useState<{ text: string; fix: FixId | null } | null>(null);
+  const fail = useCallback((e: unknown) => {
+    const text = (e as Error).message;
+    setErr(text);
+    setErrCause({ text, fix: fixOf(e) });
+  }, []);
   const [copied, setCopied] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
   const [upload, setUpload] = useState<UploadStatus | null>(null);
@@ -165,10 +178,10 @@ export function useShareFile(file: ShareableFile): ShareFileHookState {
       }
       return s;
     } catch (e) {
-      if (!goneRef.current) setErr((e as Error).message);
+      if (!goneRef.current) fail(e);
       return null;
     }
-  }, [file.path]);
+  }, [file.path, fail]);
 
   useEffect(() => {
     goneRef.current = false;
@@ -196,12 +209,12 @@ export function useShareFile(file: ShareableFile): ShareFileHookState {
         setBusy(null);
       } catch (e) {
         if (goneRef.current) return;
-        setErr((e as Error).message);
+        fail(e);
         setBusy(null);
         setUpload(null);
       }
     },
-    [file.path],
+    [file.path, fail],
   );
 
   const pollUpload = useCallback(
@@ -275,18 +288,18 @@ export function useShareFile(file: ShareableFile): ShareFileHookState {
               }
             } catch (uploadErr) {
               if (!goneRef.current) {
-                setErr((uploadErr as Error).message);
+                fail(uploadErr);
                 setBusy(null);
               }
             }
             return;
           }
-          setErr(error.message);
+          fail(error);
           setBusy(null);
         }
       })();
     },
-    [busy, file.path, finishPublish, pollUpload],
+    [busy, file.path, finishPublish, pollUpload, fail],
   );
 
   const cancelUploadNow = useCallback(() => {
@@ -312,12 +325,12 @@ export function useShareFile(file: ShareableFile): ShareFileHookState {
         if (goneRef.current) return;
         setShared(null);
       } catch (e) {
-        if (!goneRef.current) setErr((e as Error).message);
+        if (!goneRef.current) fail(e);
       } finally {
         if (!goneRef.current) setBusy(null);
       }
     })();
-  }, [busy, file.path]);
+  }, [busy, file.path, fail]);
 
   const copyLink = useCallback(() => {
     if (!shared?.url) return;
@@ -343,6 +356,7 @@ export function useShareFile(file: ShareableFile): ShareFileHookState {
     shared,
     busy,
     err,
+    errFix: errCause?.text === err ? errCause.fix : null,
     upload,
     confirmStop,
     copied,
@@ -376,7 +390,7 @@ export function ShareFileModal({
 }) {
   const { file } = request;
   const state = useShareFile(file);
-  const { phase, status, shared, busy, err, upload, confirmStop, copied } = state;
+  const { phase, status, shared, busy, err, errFix, upload, confirmStop, copied } = state;
   const working = busy !== null;
   const dir = dirname(file.path);
 
@@ -605,6 +619,7 @@ export function ShareFileModal({
                 {err}
               </p>
             )}
+            {err && errFix && <FixButton fix={errFix} className="self-start" />}
           </div>
           <AlertDialog open={confirmStop} onOpenChange={(open) => !open && state.cancelStopRequest()}>
             <AlertDialogContent>

@@ -279,7 +279,7 @@ export interface AnnotationWire {
 export const ANN_SELECTED_NODE_PREFIX = "_selected node when this was made: ";
 
 /** The italic line naming the canvas node UNDER the note's click, when the
- *  canvas could tell (D1571): `_on node: NAME_` for a UDF, `_on KIND: NAME_`
+ *  canvas could tell (D1574): `_on node: NAME_` for a UDF, `_on KIND: NAME_`
  *  for another kind, ` (in folder FOLDER)` inside the italics when it has one.
  *  A machine line like the selected-node one (`annStanzaIn`, and both Python
  *  readers' `_ANN_ON_NODE`). */
@@ -352,7 +352,7 @@ const ANN_SPOKEN_SENTENCE =
 
 /** What a note on a CANVAS can and cannot say: the workbench is another
  *  origin, so the click is a spot on its picture; the node under it is named
- *  only when the canvas could tell (D1571), and otherwise only the node the
+ *  only when the canvas could tell (D1574), and otherwise only the node the
  *  canvas held selected then. */
 const ANN_CANVAS_SENTENCE =
   "On a canvas a note is a spot: where it is shows in that canvas's picture. A note names the " +
@@ -547,7 +547,7 @@ export function annStanzaIn(para: string): AnnotationWire | null {
       c.pageNode = node[1];
       continue;
     }
-    // …and the node under the click (D1571): "node" is a UDF's word.
+    // …and the node under the click (D1574): "node" is a UDF's word.
     const on = ANN_STANZA_ON_NODE.exec(line);
     if (on) {
       c.pageNodeAt = on[2];

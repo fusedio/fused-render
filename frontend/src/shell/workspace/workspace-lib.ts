@@ -1039,6 +1039,72 @@ export const FRAME_HIDDEN_STYLE = { visibility: "hidden", contentVisibility: "hi
 /** The one rule for "this tab frame is not hidden" (`FRAME_HIDDEN_STYLE`). */
 export const frameShown = (frame: { style: { visibility: string } }) => frame.style.visibility !== "hidden";
 
+// A HIDDEN TAB HOLDS ITS SIZE (2026-12-03). Every kept frame is as big as the
+// tabs' box (`.ws-frame`, 100% of `.ws-frames`), so every change of that box —
+// the window resized, the panel's seam dragged, the panel opened, the sidebar
+// folded — was a new viewport for EVERY tab's page at once: a style and
+// layout pass in each, on each frame of the gesture, all on this window's one
+// main thread (measured: nine tabs, ~50 ms a resize step, the Tasks tab alone
+// 25). `content-visibility` skips a hidden frame's paint, not that. So a
+// hidden frame is pinned to the pixel size it had (`holdFrameSize`); only the
+// shown one follows the box live. Once the box has stood still for
+// FRAME_HOLD_SETTLE_MS the hidden ones are brought to its size one at a time
+// (`framesToSync`, FRAME_HOLD_STEP_MS apart), so a tab shown later is already
+// laid out at the size it is shown at; one shown sooner follows the box from
+// that frame on (WorkspaceHost), as it always did.
+export interface FrameSize {
+  w: number;
+  h: number;
+}
+export const FRAME_HOLD_SETTLE_MS = 200;
+export const FRAME_HOLD_STEP_MS = 40;
+
+interface SizedFrame {
+  style: { width: string; height: string };
+}
+
+// The size each frame was last pinned to, by frame. Kept here and not read
+// back off `style.width`: a fractional size (a zoomed window) is written as
+// one string and serialised by the browser as another, and a compare of the
+// two said "not there yet" for ever — the same frame re-pinned every step,
+// the ones after it never reached (CodeRabbit, #2650).
+const heldSizes = new WeakMap<object, FrameSize>();
+
+/** Pin `frame` to `size`, whatever its box does. */
+export function holdFrameSize(frame: SizedFrame, size: FrameSize): void {
+  frame.style.width = size.w + "px";
+  frame.style.height = size.h + "px";
+  heldSizes.set(frame, { w: size.w, h: size.h });
+}
+
+/** Let `frame` follow its box again (the stylesheet's 100%). */
+export function releaseFrameSize(frame: SizedFrame): void {
+  heldSizes.delete(frame);
+  if (frame.style.width) frame.style.width = "";
+  if (frame.style.height) frame.style.height = "";
+}
+
+/** Is `frame` pinned to exactly `size`? */
+export function frameHeldAt(frame: SizedFrame, size: FrameSize): boolean {
+  const held = heldSizes.get(frame);
+  return !!held && frame.style.width !== "" && held.w === size.w && held.h === size.h;
+}
+
+/** The hidden frames to bring to `size`, in strip order: each tab in `order`
+ *  that is not `active`, has a frame, and is not already at that size. */
+export function framesToSync<F extends SizedFrame>(
+  order: readonly string[],
+  active: string,
+  frames: { get(id: string): F | undefined },
+  size: FrameSize,
+): string[] {
+  return order.filter((id) => {
+    if (id === active) return false;
+    const f = frames.get(id);
+    return !!f && !frameHeldAt(f, size);
+  });
+}
+
 /** The tab's frame while it is the one ON SCREEN — connected and not hidden
  *  (`frameShown`) — else null. A hidden tab's page is never what the panel's
  *  chat marks or photographs (WS-55). */

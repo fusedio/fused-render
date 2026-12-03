@@ -1,6 +1,6 @@
 import { ListTodo } from "lucide-react";
 import { TASK_ACTION_LABELS, openInTasksHref } from "@platform/lib/task-actions";
-import { isWorkspaceHost } from "@platform/lib/workspace-bridge";
+import { workspaceHost } from "@platform/lib/workspace-bridge";
 
 /** The ⋮ row "Open in Tasks" (a `KebabExtraItem`'s shape), or null when it
  *  does not apply — see `openInTasksHref`. `onOpen` is the host's own way of
@@ -11,14 +11,16 @@ export function openInTasksItem(opts: {
   pathname?: string;
   onOpen: (href: string) => void;
 }): { label: string; icon: React.ReactNode; onClick: () => void } | null {
+  // NOT IN A WORKSPACE (owner, 2026-12-03: "also the Open in Tasks option in
+  // the more-options dropdown" — gone, tabs mode only): the Tasks page is a
+  // tab of its own there, one click away on the strip, and the row was one
+  // more line in every chat's and card's menu. The host's own document (the
+  // panel's chat, the rail's cards) and each tab's frame alike.
+  if (workspaceHost()) return null;
   const href = openInTasksHref({
     on: opts.on,
     taskKey: opts.taskKey,
-    // A WORKSPACE HOST draws no page of its own: its location mirrors the
-    // active tab, so a Tasks tab on screen would hide the row from the
-    // panel's chat and the rail's cards, which are never on the Tasks page
-    // (SPEC §56 WS-49).
-    pathname: opts.pathname ?? (typeof location === "undefined" || isWorkspaceHost() ? "" : location.pathname),
+    pathname: opts.pathname ?? (typeof location === "undefined" ? "" : location.pathname),
   });
   if (!href) return null;
   return {

@@ -324,7 +324,7 @@ def test_the_selected_node_line_is_not_a_note(agent):
     assert agent._ann_notes(CANVAS_ANNOTATIONS) == "this join is slow"
 
 
-# …and the node UNDER the click when the canvas could tell (D1571): another
+# …and the node UNDER the click when the canvas could tell (D1574): another
 # italic machine line, for a UDF and for another kind with its folder.
 CANVAS_ON_NODE_ANNOTATIONS = (
     "<annotations>\nThe user annotated 2 things on the canvas “sales”, which "

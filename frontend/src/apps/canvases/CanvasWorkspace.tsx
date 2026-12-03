@@ -187,7 +187,7 @@
 // this way: after a snapshot lands the server re-reads disk as what the
 // frame holds, so the diff is empty.
 //
-// The node under a point (D1571): a note made on the annotation overlay over
+// The node under a point (D1574): a note made on the annotation overlay over
 // this frame asks which node its spot fell on, x/y in the frame's CSS px —
 //   parent → { type: "fused-embed-node-at", req, x, y }
 //   iframe → { type: "fused-embed-node-at-done", req, node }   node is
@@ -241,6 +241,8 @@ import { TAB_VISIBILITY_EVENT, isTabHidden, pauseWhileHidden, type HiddenGated }
 import { chatUrl } from "@platform/lib/queue";
 import { IS_WS_FRAME, WS_ROLE, NAV_EVENT, confirmLeave, embedUrlForFsPath, navigateUrl, spaLinkProps, viewUrlForFsPath } from "@platform/lib/router";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
+import { fixOf, type FixId } from "@platform/lib/fixes";
+import { FixButton } from "@platform/ui/FixButton";
 import { CanvasGhost } from "./CanvasGhost";
 import { ghostFile, ghostSrc } from "./canvas-ghost";
 import {
@@ -795,6 +797,10 @@ export default function CanvasWorkspace({
   const [dragging, setDragging] = useState(false);
   const rowRef = useRef<HTMLDivElement | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The fix the banner's error named (platform/lib/fixes), keyed by its text:
+  // only the token read sets one (409 "not signed in" → `fused-login`), and
+  // any other setError replaces the text, so the button cannot outlive it.
+  const [errorFix, setErrorFix] = useState<{ text: string; fix: FixId | null } | null>(null);
   // The frame's canvas title asked for a rename (`fused-embed-canvas-rename`).
   const [renameOpen, setRenameOpen] = useState(false);
   // A "Fix with Claude" run in flight: the editor iframe attaches to it via
@@ -821,6 +827,9 @@ export default function CanvasWorkspace({
   );
   const [fixBusy, setFixBusy] = useState(false);
   const [fixError, setFixError] = useState<string | null>(null);
+  // The fix the spawn refusal named (Claude missing / signed out) — set with
+  // `fixError`, so it never outlives its message.
+  const [fixErrorFix, setFixErrorFix] = useState<FixId | null>(null);
   // The failed-push detail panel under the strip: shut by default (the strip
   // already says why in one line and wears an "N errors" pill; the pill folds
   // it open and shut).
@@ -947,7 +956,7 @@ export default function CanvasWorkspace({
       win.postMessage({ type: "fused-embed-capture", req, what: "rects", udfName }, origin);
     });
   }, []);
-  // THE NODE UNDER A POINT (SPEC §56 WS-55, D1571), for a note made on the
+  // THE NODE UNDER A POINT (SPEC §56 WS-55, D1574), for a note made on the
   // annotation overlay over this frame: x, y in the frame's own CSS px. Only
   // asked of a workbench whose hello says `nodeAt: true` (an older build never
   // answers), never from a hidden tab, null after NODE_AT_WAIT_MS
@@ -1082,7 +1091,13 @@ export default function CanvasWorkspace({
           const blob = await nativeCanvasShot(frameRef.current, by, { crop: whole });
           if (blob) return { ok: true, blob, framing: "whole-frame" };
         }
-        return { ok: false, error: nativeShotRefusal({ permissionMissing: await screenRecordingMissing(), app: bundleName() }) };
+        // Both sentences end on the Settings switch, and the grant is one row
+        // over from it: the chip's button opens that section.
+        return {
+          ok: false,
+          error: nativeShotRefusal({ permissionMissing: await screenRecordingMissing(), app: bundleName() }),
+          fix: "screen-recording",
+        };
       }
       // A HIDDEN page, for the agent: the stale still BEFORE the embed road,
       // whose draw in a hidden document mostly runs out its 45 s first.
@@ -1738,6 +1753,7 @@ export default function CanvasWorkspace({
       sendAiModels();
     } catch (e) {
       setError((e as Error).message);
+      setErrorFix({ text: (e as Error).message, fix: fixOf(e) });
     }
   }, [env, workbenchBase, sendAiModels]);
 
@@ -2735,7 +2751,7 @@ export default function CanvasWorkspace({
         // a build from before the question existed.
         const abilities = (event.data as { capture?: unknown }).capture;
         rectsSilentRef.current = !(Array.isArray(abilities) && abilities.includes("rects"));
-        // …and whether it answers "which node is at this point" (D1571).
+        // …and whether it answers "which node is at this point" (D1574).
         nodeAtRef.current?.hello(event.data);
         const waiters = frameUpWaitersRef.current;
         frameUpWaitersRef.current = [];
@@ -3490,6 +3506,7 @@ export default function CanvasWorkspace({
   const onFix = async () => {
     setFixBusy(true);
     setFixError(null);
+    setFixErrorFix(null);
     try {
       const { run_id } = await fixWithClaude(env, name);
       // THE READER LEFT WHILE THE REQUEST WAS OUT (CodeRabbit, PR #2242): the
@@ -3542,6 +3559,7 @@ export default function CanvasWorkspace({
       }
     } catch (e) {
       setFixError((e as Error).message);
+      setFixErrorFix(fixOf(e));
     } finally {
       setFixBusy(false);
     }
@@ -3582,7 +3600,7 @@ export default function CanvasWorkspace({
   // banner.
   const chrome = (
     <>
-      {error && <ErrorBanner>{error}</ErrorBanner>}
+      {error && <ErrorBanner fix={errorFix?.text === error ? errorFix.fix : null}>{error}</ErrorBanner>}
       {startError && !error && (
         <ErrorBanner>{`Could not start syncing this canvas (retrying): ${startError}`}</ErrorBanner>
       )}
@@ -3685,6 +3703,7 @@ export default function CanvasWorkspace({
                   : "Fix with Claude"}
             </button>}
             {fixError && <span style={{ color: "rgb(200,60,60)" }}>{fixError}</span>}
+            {fixError && <FixButton fix={fixErrorFix} />}
             <span style={{ flex: 1 }} />
             <button
               className="btn"

@@ -98,7 +98,14 @@ _COPY_CHUNK = 1024 * 1024
 
 class ContainerError(Exception):
     """A malformed, oversized or unsafe container. The message is fit to
-    show a user."""
+    show a user. `fix` (fused_render/fixes.py): set only for a file made by a
+    NEWER fused-render, which an update fixes."""
+
+    fix: str | None = None
+
+    def __init__(self, message: str = "", *, fix: str | None = None):
+        super().__init__(message)
+        self.fix = fix
 
 
 def is_container(path: str) -> bool:
@@ -242,9 +249,11 @@ def _read_raw_index(path: str, noun: str) -> tuple[dict, int, int]:
             if magic != MAGIC:
                 raise ContainerError(f"not a {noun} (bad magic)")
             if version != VERSION:
+                # This app is what is too old: the `update` fix
+                # (fused_render/fixes.py) rides every re-wrap to the page.
                 raise ContainerError(
                     f"unsupported .fused format version {version} — "
-                    "update fused-render to open this file")
+                    "update fused-render to open this file", fix="update")
             if isize > MAX_INDEX_BYTES or icsize > MAX_INDEX_BYTES:
                 raise ContainerError(
                     f"file index is too large (> {MAX_INDEX_BYTES} bytes) — not a {noun}")

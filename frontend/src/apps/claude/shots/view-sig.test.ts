@@ -1,4 +1,4 @@
-// Which view a picture is of (D1572): the signature read off a frame's
+// Which view a picture is of (D1575): the signature read off a frame's
 // document, and the one rule that leaves a page's camera screenshot off a send
 // whose overview shows the same view.
 import { describe, expect, test } from "bun:test";

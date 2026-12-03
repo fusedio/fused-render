@@ -203,7 +203,7 @@ export async function attachPane(
  *  `note` as its caveat. A refusal (`blob: null`) is a chip too, with `why` as
  *  the sentence, so a canvas that would not answer is still on the record. */
 export async function attachPaneFromBlob(
-  shot: { blob: Blob | null; why?: string; note?: string },
+  shot: { blob: Blob | null; why?: string; note?: string; fix?: string },
 ): Promise<Attachment> {
   const dir = beginShotsDir();
   if (!shot.blob) {
@@ -218,6 +218,7 @@ export async function attachPaneFromBlob(
     // workbench that was still loading, or a node that was not there, is
     // named on the chip and not only in the hover.
     att.why = why;
+    if (shot.fix) att.fix = shot.fix;
     return att;
   }
   let width = 0;

@@ -969,7 +969,7 @@ test("a chat with pages stamps each note and badges only the page on screen", as
   act(() => w.r.unmount());
 });
 
-test("a canvas note asks which node is under its click; a quick send waits for the answer (D1571)", async () => {
+test("a canvas note asks which node is under its click; a quick send waits for the answer (D1574)", async () => {
   const CANVAS: AnnPage = { key: "/canvases/prod/sales", label: "sales", path: "/c/sales", kind: "canvas" };
   // The canvas page: the window that owns the cross-origin workbench frame.
   const asked: Array<{ type: string; req: number; x: number; y: number }> = [];
@@ -1010,7 +1010,7 @@ test("a canvas note asks which node is under its click; a quick send waits for t
   act(() => w.r.unmount());
 });
 
-test("the live overview says which view of its page it is of, read at the capture (D1572)", async () => {
+test("the live overview says which view of its page it is of, read at the capture (D1575)", async () => {
   const A: AnnPage = { key: "/a", label: "a.html", path: "/w/a.html", kind: "file" };
   const w = mount(() => A);
   const doc = w.frame.contentDocument as unknown as Record<string, unknown>;
@@ -1778,7 +1778,7 @@ describe("pictureOtherPages — the kept pictures one message carries", () => {
     expect(out.marks.p4).toBe(ANN_OFFSCREEN_PAGE_CAP);
   });
 
-  test("each kept picture hands on the view it was taken of (D1572); none read is null", async () => {
+  test("each kept picture hands on the view it was taken of (D1575); none read is null", async () => {
     const withSig = (pg: string[]) => ({
       get: (p: string) => (pg.includes(p) ? { ...shot(p), viewSig: p === "p1" ? "0,10,1,1,1,1" : null } : null),
       lease: (p: string) => (pg.includes(p) ? { shot: { ...shot(p), viewSig: p === "p1" ? "0,10,1,1,1,1" : null }, done: () => {} } : null),

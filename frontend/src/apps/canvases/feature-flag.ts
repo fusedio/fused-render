@@ -26,10 +26,38 @@ import { useEffect, useState } from "react";
 import { getPrefsShared } from "@platform/lib/api";
 import { publishCanvasesFlag } from "@platform/lib/canvases-flag";
 
-/** The last answer, or `null` while nobody has asked yet. Null renders as OFF:
- *  the flag defaults off, so hiding until the answer lands never flashes an
- *  entry the reader turned off, whereas assuming on would. */
-let enabled: boolean | null = null;
+/** THE LAST ANSWER, REMEMBERED ACROSS A RELOAD (owner, 2026-12-03: "when I
+ *  turn the flag on/off it flickers"): the read lands after the first paint,
+ *  so on every reload — the workspace switch reloads the window — the sidebar
+ *  drew without its Canvases section and then inserted it ~450 ms later,
+ *  pushing Favourites down. The last answer is kept in localStorage and is
+ *  the first render's; the read corrects it. Only the boolean is kept — the
+ *  bots' doors keep theirs the same way (platform/lib/bots-available
+ *  `memoRead`). */
+const MEMO_KEY = "fused-render:canvases-enabled";
+function memoRead(): boolean | null {
+  try {
+    const v = localStorage.getItem(MEMO_KEY);
+    return v === "1" ? true : v === "0" ? false : null;
+  } catch {
+    return null; // no storage: no first guess
+  }
+}
+function memoWrite(v: boolean): void {
+  try {
+    localStorage.setItem(MEMO_KEY, v ? "1" : "0");
+  } catch {
+    /* no storage: nothing remembered */
+  }
+}
+
+/** The last answer — this document's, else the memo's — or `null` while
+ *  nobody has answered here or before. Null renders as OFF: the flag defaults
+ *  off, so hiding until the answer lands never flashes an entry the reader
+ *  turned off, whereas assuming on would. (A remembered ON that another
+ *  window has since turned off shows until the read lands: the memo is a
+ *  guess, as the bots' is.) */
+let enabled: boolean | null = memoRead();
 /** The in-flight read, shared — the sidebar remounts on every navigation (App
  *  keys it on the nav epoch), and a fresh GET per trip is waste when the value
  *  cannot change without this module being told. */
@@ -44,8 +72,14 @@ let generation = 0;
 const listeners = new Set<(v: boolean) => void>();
 
 function set(next: boolean) {
-  if (enabled === next) return;
+  // Remembered even when unchanged: an answer equal to the memo's guess is
+  // already written, and a first answer with no memo is what writes it.
+  if (enabled === next) {
+    memoWrite(next);
+    return;
+  }
   enabled = next;
+  memoWrite(next);
   for (const listener of listeners) listener(next);
 }
 

@@ -1,4 +1,4 @@
-// THE CANVAS NODE UNDER A NOTE'S CLICK (SPEC §56 WS-55, D1571).
+// THE CANVAS NODE UNDER A NOTE'S CLICK (SPEC §56 WS-55, D1574).
 //
 // A canvas page frames the workbench CROSS-ORIGIN, so a note on it is a spot
 // on an overlay and nothing here can see which node the spot fell on. The

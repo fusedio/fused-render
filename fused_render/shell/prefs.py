@@ -30,6 +30,9 @@ Export action — opt-in, default off; see ``app_sharing_enabled``),
 in a scaled iframe — opt-in, default off; see ``live_previews_enabled``),
 **monitor_enabled** (whether the process Monitor — status-bar System chip
 and /monitor page — is offered; opt-in, default off; see ``monitor_enabled``),
+**spotlight_apps_enabled** (whether the macOS app keeps a launcher bundle per
+``~/Fused/app`` app in ``~/Applications/Fused Apps`` for Spotlight —
+experimental, opt-in, default off; see ``spotlight_apps_enabled``),
 **marketplace_enabled** and **contrib_enabled** (legacy, no longer read: the
 Community and the GitHub contribution loop were opt-in switches until
 2026-10-29 and are always on now — ``marketplace_enabled()`` and
@@ -48,6 +51,9 @@ desktop app, OFF for browser/CLI installs and dev runs; see
 by the Chromium engine the app ships instead of WKWebView — default ON,
 ``false`` opts out; see ``chromium_windows_enabled`` and
 `fused_render.chromium`),
+**remote_index_selected** (which S3 bucket indexes are kept on this machine,
+per Workbench environment and account; absent = all; written by the
+remote-index routes, not by this router — see ``REMOTE_INDEX_SELECTED_KEY``),
 and the **execution engine** for /api/run:
 
   * ``"fused"`` (default, D204) — the fused local compute backend (engine.py):
@@ -316,6 +322,16 @@ def native_windows_enabled() -> bool:
     `window_policy.native_hooks["apply"]` on a PUT.
     """
     return read_prefs().get("native_windows_enabled") is not False
+
+
+def spotlight_apps_enabled() -> bool:
+    """Whether the macOS app keeps one launcher bundle per app in
+    ``~/Fused/app`` under ``~/Applications/Fused Apps``, so ⌘Space, Launchpad
+    and the Dock open Fused apps (spotlight_apps.py). An Experimental flag,
+    default OFF (opt-in): only a stored ``true`` turns it on, and off removes
+    the bundles.
+    """
+    return read_prefs().get("spotlight_apps_enabled") is True
 
 
 def chromium_windows_enabled() -> bool:
@@ -643,6 +659,59 @@ def pinned_tasks() -> list[str]:
     if not isinstance(value, list):
         return []
     return list(dict.fromkeys(t for t in value if isinstance(t, str) and t))[:MAX_PINNED_TASKS]
+
+
+# ---- S3 bucket indexes kept on this machine (remote_buckets) -----------------
+#
+# `remote_index_selected`: which of the account's bucket indexes the sync
+# downloads and keeps current, PER SCOPE: `{"<env>/<account tag>": [ids]}`
+# (`remote_buckets.scope_key`). Index ids belong to one Workbench environment
+# and account, so a pick made signed in as one must not decide what another
+# downloads. A scope with no entry = every index in its manifest, which is
+# what every install did before the choice existed (or the onboarding hold,
+# remote_buckets `held`); a list = only those ids; `[]` = none. Any other
+# stored shape (a plain list from an early build of this) reads as unset.
+# Written by its own routes (`POST /api/remote-index/select`, `/sync {id}`),
+# not by PUT /api/prefs, and not served on `/api/prefs`: the s3:// page and
+# the wizard read it per bucket off `GET /api/remote/buckets`.
+
+REMOTE_INDEX_SELECTED_KEY = "remote_index_selected"
+MAX_REMOTE_INDEX_SELECTED = 1000
+
+
+def _clean_ids(value) -> list[str] | None:
+    if not isinstance(value, list):
+        return None
+    return list(dict.fromkeys(v for v in value if isinstance(v, str) and v))[:MAX_REMOTE_INDEX_SELECTED]
+
+
+def remote_index_selected(scope: str) -> list[str] | None:
+    """The chosen index ids for `scope`, in order, or None for "all" (no
+    entry, or not a list). Never raises."""
+    value = read_prefs().get(REMOTE_INDEX_SELECTED_KEY)
+    return _clean_ids(value.get(scope)) if isinstance(value, dict) else None
+
+
+def edit_remote_index_selected(scope: str, fn) -> list[str] | None:
+    """Read-modify-write `scope`'s selection under `_PREFS_LOCK`: `fn(current)`
+    gets what `remote_index_selected` reads (None = all) and returns the new
+    list, or None to leave the stored value alone. Other scopes' entries are
+    kept as they are. Two picks landing in the same tick (the wizard's Save,
+    a "sync this one" from the s3:// page) each see the other's write instead
+    of erasing it. Answers the selection as it stands afterwards."""
+    with _PREFS_LOCK:
+        current = remote_index_selected(scope)
+        new = fn(current)
+        if new is None:
+            return current
+        new = _clean_ids(new) or []
+        prefs = read_prefs()
+        stored = prefs.get(REMOTE_INDEX_SELECTED_KEY)
+        stored = dict(stored) if isinstance(stored, dict) else {}
+        stored[scope] = new
+        prefs[REMOTE_INDEX_SELECTED_KEY] = stored
+        _store(prefs)
+        return new
 
 
 def claude_strict_mcp_enabled() -> bool:
@@ -1276,6 +1345,10 @@ def _prefs_response() -> dict:
         # `fused-render serve` or another platform has no windows to offer, so
         # the Preferences section stays hidden there.
         "native_windows": _native_windows_state(),
+        # Whether Fused apps get launcher bundles for macOS Spotlight
+        # (experimental, opt-in, default off); `available` only in the
+        # release Mac app.
+        "spotlight_apps": _spotlight_apps_state(),
         # The experimental Chromium engine for the macOS windows (opt-in):
         # `available` is "this process has native windows on macOS", and
         # `engine` is the download state the page shows next to the toggle.
@@ -1432,6 +1505,14 @@ def _native_windows_state() -> dict:
     # default `lambda: True` keeps that platform's behavior exactly as before.
     available = "apply" in hooks and hooks.get("usable", lambda: True)()
     return {"enabled": native_windows_enabled(), "available": available}
+
+
+def _spotlight_apps_state() -> dict:
+    """`available`: this process owns the bundles (the packaged release app
+    on macOS, spotlight_apps.available) — the Settings row shows only then."""
+    from fused_render import spotlight_apps
+
+    return {"enabled": spotlight_apps_enabled(), "available": spotlight_apps.running()}
 
 
 def _launcher_state() -> dict:
@@ -1649,6 +1730,18 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                     {"error": "the window host refused the native-windows preference; try again"},
                     status_code=409,
                 )
+            changed = True
+        if "spotlight_apps_enabled" in body:
+            value = body.get("spotlight_apps_enabled")
+            if not isinstance(value, bool):
+                return JSONResponse({"error": "'spotlight_apps_enabled' must be a boolean"},
+                                    status_code=400)
+            prefs["spotlight_apps_enabled"] = value
+            # Stored before the kick: the sync thread reads the preference.
+            _store(prefs)
+            from fused_render import spotlight_apps
+
+            spotlight_apps.kick()
             changed = True
         if "chromium_windows_enabled" in body:
             value = body.get("chromium_windows_enabled")

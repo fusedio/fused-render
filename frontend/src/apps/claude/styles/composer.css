@@ -2286,6 +2286,16 @@ select.c-pill {
 .chat-worktree-row.is-danger {
   color: var(--c-error);
 }
+/* The checkouts' own list, capped at eight rows and scrolling past them, so
+   a repository with dozens of worktrees keeps New worktree… / Remove in
+   reach and the popover on the screen. */
+.chat-worktree-rows {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(30px * 8 * var(--c-zoom, 1));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 .chat-worktree-name {
   min-width: 0;
   overflow: hidden;

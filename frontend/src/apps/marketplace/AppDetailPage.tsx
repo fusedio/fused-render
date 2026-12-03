@@ -58,6 +58,7 @@ import {
   type CatalogSnapshot,
   type MarketRelease,
 } from "@platform/lib/marketplace";
+import { FixButton } from "@platform/ui/FixButton";
 import { AppActionPill, CategoryGlyph, EmptyState, MarketCard, compactCount, openDetail, remixOf } from "./shared";
 import { onInstallStarted, replaceInstall } from "./install-flow";
 import { trustItemsFor } from "./trust";
@@ -251,6 +252,14 @@ export function AppDetailPage({ slug, snap, bare = false }: { slug: string; snap
     note = (
       <span className="is-error">
         {action.error}
+        {/* The cause's own fix (no real git, gh signed out): Retry alone
+            fails the same way until it is fixed. */}
+        {job?.fix && (
+          <>
+            {" "}
+            <FixButton fix={job.fix} className="as-note-cta" />
+          </>
+        )}
         {replacePath && (
           <>
             {" "}
@@ -271,7 +280,12 @@ export function AppDetailPage({ slug, snap, bare = false }: { slug: string; snap
   } else if (action.kind === "get") {
     note = app.size_bytes ? `${formatSize(app.size_bytes)} · Free` : "Free";
   } else if (action.kind === "incompatible") {
-    note = <span className="is-warn">Needs Fused Render {app.min_fused_render ?? "newer"}</span>;
+    // This app is the thing that is too old, and an update fixes that.
+    note = (
+      <span className="is-warn">
+        Needs Fused Render {app.min_fused_render ?? "newer"} <FixButton fix="update" className="as-note-cta" />
+      </span>
+    );
   }
 
   const author = app.author?.github ? (

@@ -276,7 +276,7 @@ export default function AppFiles({
       <div className="app-files">
         <section className="app-files-view">
           <div className="app-files-stage">
-            <SnapshotError onRetry={snapshot.retry} />
+            <SnapshotError onRetry={snapshot.retry} fix={snapshot.errorFix} />
           </div>
         </section>
       </div>

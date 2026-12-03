@@ -43,6 +43,7 @@
 // STAGED-PROMPT store this row writes into is explorer/lib territory, which
 // only shell-side code reaches.
 import { isBackendOff, useAgentBackends } from "@platform/lib/agent-backends";
+import { fixTarget } from "@platform/lib/fixes";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { shortTaskId } from "@platform/lib/task-id";
@@ -357,13 +358,28 @@ export function SyncFailureRowView({
   // below the status; a one-action reason simply has no second line.
   // "Fix with Claude" goes with the Claude switch (D17).
   useAgentBackends();
-  const [first, second] = syncFailureActions(failure.reason)
+  const actions = syncFailureActions(failure.reason)
     .filter((a) => a.id !== "fix" || !isBackendOff("claude"))
     .map((a) => ({
     label: a.id === "retry" && busy ? "Retrying…" : a.label,
     onClick: handlers[a.id],
     disabled: a.id === "retry" && busy,
   }));
+  // The cause's own fix (the server's `fix`: Install git, Sign in to GitHub)
+  // leads, standing in for the git view's generic "Sign in" when it names
+  // one — retrying before it is fixed fails the same way.
+  const target = fixTarget(failure.fix);
+  const fixAction = target && {
+    label: target.label,
+    onClick: () => {
+      target.open();
+      onOpen?.();
+    },
+    disabled: false,
+  };
+  const [first, second] = fixAction
+    ? [fixAction, ...actions.filter((a) => a.onClick !== openGit || failure.reason !== "auth")]
+    : actions;
   return (
     <NotificationCard
       className="dl-row-attention"

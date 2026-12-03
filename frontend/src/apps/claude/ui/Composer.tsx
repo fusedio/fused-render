@@ -51,10 +51,14 @@ import type { Attachment } from "../shots/types";
 import {
   fitFlags,
   fitSelect,
-  measureRowNeed,
-  pickRowFit,
+  pickRowFitCached,
+  readRow,
+  rowNeed,
+  settledFit,
   type RowFit,
+  type RowNeeds,
 } from "./fit";
+import { CHAT_ZOOM_EVENT } from "@platform/lib/chat-zoom";
 import { MODEL_LABELS, PERMISSION_SHORT } from "./composer-defaults";
 import { ContextMeter } from "./ContextMeter";
 import { contextInput } from "./context-window";
@@ -146,8 +150,13 @@ const SIDE_PANE_MAX = 480;
 /** Stamp one candidate onto the row and refit its pills, so the next
  *  measurement prices THAT candidate (T:12327-12344). Stage 2 is a DOM write
  *  and not a class: what shortens is the selected option's text, which is the
- *  only thing an appearance:none select paints. */
-function applyFit(row: HTMLElement, fit: RowFit): void {
+ *  only thing an appearance:none select paints.
+ *
+ *  `side` is decided by the caller from the width it already holds, rather
+ *  than read here off `row.clientWidth`: this runs once per candidate, after
+ *  that candidate's class writes, so a read here was one more forced layout
+ *  per rung, for a number the class toggles do not move. */
+function applyFit(row: HTMLElement, fit: RowFit, side: boolean): void {
   const flags = fitFlags(fit);
   row.classList.toggle("is-compact", flags.compact);
   row.classList.toggle("is-tight", flags.tight);
@@ -162,7 +171,7 @@ function applyFit(row: HTMLElement, fit: RowFit): void {
   // A genuinely narrow pane (the ~420px side pane): the background chip drops
   // its word and reads "● 4". Width-keyed, NOT a ladder rung — at normal
   // widths the word stays however full the pills make the row.
-  row.classList.toggle("is-side", row.clientWidth > 0 && row.clientWidth < SIDE_PANE_MAX);
+  row.classList.toggle("is-side", side);
   for (const select of Array.from(
     row.querySelectorAll<HTMLSelectElement>("select.c-perm-sel"),
   )) {
@@ -183,15 +192,59 @@ function applyFit(row: HTMLElement, fit: RowFit): void {
   }
 }
 
+/** How far a ResizeObserver width may sit from the `clientWidth` the ladder
+ *  decides on. `clientWidth` is the layout's width snapped to a whole pixel,
+ *  so the two are always less than this apart (see `settledFit`). */
+const FIT_SLACK_PX = 1;
+
+/** The attributes whose flips can move a seat's width without touching the
+ *  row's text: the stylesheet's own hooks (`.is-*` classes, `[hidden]`) and
+ *  the theme. Not `style` — the panel being dragged writes its width inline
+ *  on an ancestor on every move, and that is exactly the change the cache is
+ *  for. */
+const FIT_ATTRS = ["class", "hidden", "data-theme"];
+
+/** What the row's selects are showing. A select's value is a PROPERTY, so a
+ *  pick that is not in the caller's `revision` (the agent pill) leaves no
+ *  mutation record — but it re-hugs that pill (`fitSelect`), so it is part of
+ *  what the cached needs are a fact about. Property reads, no layout. */
+function selectValues(row: HTMLElement): string {
+  let out = "";
+  for (const select of Array.from(row.querySelectorAll("select"))) out += `${select.value}\u0000`;
+  return out;
+}
+
 /**
- * The verdict, recomputed from scratch on every pass — so widening undoes
- * itself with no state to get stale.
+ * The verdict, as the ladder has always decided it — and measured only when
+ * the row's CONTENT moved.
+ *
+ * A rung's need is what the row asks for on one line with that rung applied:
+ * a sum of seat widths, which is a fact about the seats and not about the box.
+ * So each content state measures each rung it is asked about once (the old
+ * apply-then-measure walk, one forced style + layout pass per rung) and keeps
+ * the answer; a width change is then a comparison against those numbers, with
+ * no DOM write and no read. Dragging a side panel's edge used to re-walk the
+ * ladder on every pointer move — a forced style + layout pass of the whole
+ * host document per rung asked, measured at ~75 ms a frame in the workspace
+ * window — for verdicts that came out the same.
+ *
+ * WHAT DROPS THE CACHE is everything that can move a seat without moving the
+ * box: `revision` (a new effect, a new cache), the row's own text and children
+ * (the MutationObserver below, as before), a stylesheet hook flipping on the
+ * row, inside it or on any ancestor (`FIT_ATTRS`), a select showing another
+ * value (`selectValues`), the chat text zoom, and a web font arriving. Those
+ * last few never re-ran the ladder before either — they were picked up by the
+ * next resize — so they only mark the cache stale and leave the re-measure to
+ * that same next resize.
  *
  * ONE ResizeObserver, and it watches the COLUMN rather than the row: what these
- * verdicts write changes the composer's HEIGHT, so an observer on the row would
- * be re-triggered by its own answer (T:12448-12454). `revision` stands in for
- * T's MutationObserver on the class/`hidden` flips a long way from this row —
- * in React those arrive as a re-render, so the caller bumps it instead.
+ * verdicts write changes the composer's HEIGHT, so an observer reacting to the
+ * row would be re-triggered by its own answer (T:12448-12454). The row is
+ * observed too, but only READ from — its entry is the row's width without a
+ * forced layout — and a row-only resize decides nothing, exactly as before,
+ * when nobody watched it. `revision` stands in for T's MutationObserver on the
+ * class/`hidden` flips a long way from this row — in React those arrive as a
+ * re-render, so the caller bumps it instead.
  */
 export function useRowFit(
   rowRef: React.RefObject<HTMLElement | null>,
@@ -204,18 +257,66 @@ export function useRowFit(
   useLayoutEffect(() => {
     const row = rowRef.current;
     if (!row) return;
+    // The needs, per `is-side`: the chip's word goes in a side pane, so a rung
+    // measured with the class on is a different number from the same rung
+    // without it.
+    let needs: { side: RowNeeds; wide: RowNeeds } = { side: {}, wide: {} };
+    let stale = false;
+    let selects = selectValues(row);
+    /** What is on the row right now, as the last run left it. */
+    let applied: { fit: RowFit; side: boolean } | null = null;
+    /** The row's horizontal padding, from the last measurement: the
+     *  ResizeObserver hands over the CONTENT box, and `clientWidth` — the
+     *  ladder's box — is content plus padding. */
+    let pad: number | null = null;
+    /** The row's content width, from its own ResizeObserver entries. */
+    let rowContent: number | null = null;
+
     const run = () => {
       const box = row.clientWidth;
       if (!box) return; // the other view's composer: no box, nothing to decide
-      const verdict = pickRowFit(box, (candidate) => {
-        applyFit(row, candidate);
-        return measureRowNeed(row);
+      const side = box < SIDE_PANE_MAX;
+      const shown = selectValues(row);
+      if (stale || shown !== selects) {
+        needs = { side: {}, wide: {} };
+        stale = false;
+        selects = shown;
+      }
+      let measured = false;
+      const verdict = pickRowFitCached(box, side ? needs.side : needs.wide, (candidate) => {
+        measured = true;
+        applyFit(row, candidate, side);
+        const read = readRow(row);
+        pad = read.box.paddingLeft + read.box.paddingRight;
+        return rowNeed(read.box, read.seats);
       });
-      applyFit(row, verdict);
+      // A walk that measured left the row on its last candidate, and a new
+      // verdict (or side) is a new stamp; anything else is already on the row.
+      if (measured || applied?.fit !== verdict || applied.side !== side) {
+        applyFit(row, verdict, side);
+        applied = { fit: verdict, side };
+      }
       if (current.current !== verdict) {
         current.current = verdict;
         setFit(verdict);
       }
+    };
+    /** True when the column moved and the cached needs PROVE the row's verdict
+     *  and side are what is already applied — so the run would write nothing.
+     *  Anything it cannot prove (stale cache, an unmeasured rung, a width
+     *  within a pixel of a threshold) goes to the run, which reads the real
+     *  `clientWidth` as it always did. */
+    const unchanged = (): boolean => {
+      if (stale || applied === null || pad === null || rowContent === null) return false;
+      // NOT LAID OUT (display:none reports a zero box): the run would read a
+      // zero `clientWidth` and return without a decision.
+      if (rowContent === 0) return true;
+      if (selectValues(row) !== selects) return false;
+      const box = rowContent + pad;
+      if (Math.abs(box - SIDE_PANE_MAX) <= FIT_SLACK_PX) return false;
+      const side = box < SIDE_PANE_MAX;
+      if (side !== applied.side) return false;
+      return settledFit(box, FIT_SLACK_PX, side ? needs.side : needs.wide) === applied.fit;
     };
     run();
     if (typeof ResizeObserver === "undefined" && typeof MutationObserver === "undefined") return;
@@ -242,20 +343,66 @@ export function useRowFit(
               mutationObserver?.takeRecords();
             }, 0) as unknown as number);
     };
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
-    observer?.observe(columnRef?.current ?? row.parentElement ?? row);
+    const column = columnRef?.current ?? row.parentElement ?? row;
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver((entries?: ResizeObserverEntry[]) => {
+            // No entries (an engine or a test that calls back bare): nothing
+            // to decide from, so the run decides, as it always did.
+            if (!entries?.length) {
+              schedule();
+              return;
+            }
+            let columnMoved = false;
+            for (const entry of entries) {
+              if (entry.target === row) rowContent = entry.contentRect.width;
+              if (entry.target === column) columnMoved = true;
+            }
+            if (columnMoved && !unchanged()) schedule();
+          });
+    observer?.observe(column);
+    if (column !== row) observer?.observe(row);
     // SEATS WHOSE WIDTH CHANGES INSIDE THE ROW (the background chip arriving or
     // counting, the meter's "N% left" label) never resize the column nor touch
-    // `revision`, so the row's own content is watched too. `applyFit` rewrites
-    // option text in the row, so each run drops its own records (`takeRecords`)
-    // and cannot loop; class toggles are attributes, which are not observed.
+    // `revision`, so the row's own content is watched too, and re-runs the
+    // ladder as it always has. `applyFit` rewrites option text and toggles
+    // classes in the row, so each run drops its own records (`takeRecords`):
+    // our own writes neither loop nor invalidate what they just measured.
+    // An ATTRIBUTE flip (`FIT_ATTRS`, here or on an ancestor) only marks the
+    // cache stale: it never re-ran the ladder, and still does not.
     const mutationObserver =
-      typeof MutationObserver === "undefined" ? null : new MutationObserver(schedule);
-    mutationObserver?.observe(row, { childList: true, subtree: true, characterData: true });
+      typeof MutationObserver === "undefined"
+        ? null
+        : new MutationObserver((records) => {
+            stale = true;
+            if (records.some((record) => record.type !== "attributes")) schedule();
+          });
+    mutationObserver?.observe(row, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: FIT_ATTRS,
+    });
+    for (let el = row.parentElement; el; el = el.parentElement) {
+      mutationObserver?.observe(el, { attributes: true, attributeFilter: FIT_ATTRS });
+    }
+    // Two changes that move a seat with no record at all. The composer's chrome
+    // is pinned to `--c-zoom: 1` today, but the zoom is the one font change
+    // this app makes on purpose, and a dropped cache costs one re-measure.
+    const drop = () => {
+      stale = true;
+    };
+    if (typeof window !== "undefined") window.addEventListener(CHAT_ZOOM_EVENT, drop);
+    const fonts = row.ownerDocument?.fonts;
+    fonts?.addEventListener?.("loadingdone", drop);
     return () => {
       if (frame !== null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame);
       observer?.disconnect();
       mutationObserver?.disconnect();
+      if (typeof window !== "undefined") window.removeEventListener(CHAT_ZOOM_EVENT, drop);
+      fonts?.removeEventListener?.("loadingdone", drop);
     };
   }, [rowRef, columnRef, revision]);
 

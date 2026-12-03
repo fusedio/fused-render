@@ -194,7 +194,7 @@ function newTabRows(input: NewTabInput): Record<NewTabSectionId, NewTabRow[]> {
 /** The "+" row a kind is headed by, where it has one. */
 const KIND_ADD: Record<NewTabSectionId, { label: string; href: string | null } | null> = {
   projects: { label: "New app", href: null },
-  canvases: { label: "New canvas", href: NEW_TAB_CANVASES_PAGE },
+  canvases: { label: "Canvas", href: NEW_TAB_CANVASES_PAGE },
   favourites: null,
   recent: null,
 };

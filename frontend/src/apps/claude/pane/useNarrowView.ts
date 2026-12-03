@@ -208,8 +208,9 @@ export function useNarrowView(opts: UseNarrowViewOptions): NarrowViewState {
      *  for the disarm below. A mount that is ALREADY narrow is not a reader
      *  crossing the breakpoint. */
     let first = true;
-    const read = (): void => {
-      const w = el.getBoundingClientRect().width;
+    /** `w` is handed in by the observer when its entry carries the border
+     *  box; the mount read (and an engine without `borderBoxSize`) measures. */
+    const read = (w = el.getBoundingClientRect().width): void => {
       // NOT LAID OUT YET is not "narrow": a zero width during a mount would
       // otherwise collapse the layout for a frame and then uncollapse it. It is
       // not a first read either — nothing was measured — so `first` stands.
@@ -233,7 +234,20 @@ export function useNarrowView(opts: UseNarrowViewOptions): NarrowViewState {
       setNarrow(next);
     };
     read();
-    const ro = new ResizeObserver(read);
+    // THE WIDTH FROM THE ENTRY, not a fresh `getBoundingClientRect`: a read in
+    // the callback is a forced layout of the whole document whenever anything
+    // earlier in the frame wrote, and a panel being dragged delivers one of
+    // these per pointer move — all to compare against one number. The BORDER
+    // box, because that is what the rect measured: `.chat-root` has no border
+    // or padding today, but a border box stays the same number if it grows
+    // one. The two part only under a CSS transform (an opening card's scale),
+    // which the rect includes and the entry does not; the entry's is the
+    // layout width, the one the breakpoint is about.
+    const ro = new ResizeObserver((entries?: ResizeObserverEntry[]) => {
+      const size = entries?.[entries.length - 1]?.borderBoxSize?.[0];
+      if (size) read(size.inlineSize);
+      else read();
+    });
     ro.observe(el);
     return () => ro.disconnect();
     // `opts.boxRef` is a stable ref object from its owner; the callbacks it

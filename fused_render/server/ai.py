@@ -183,14 +183,34 @@ def _local_unavailable_reason() -> str | None:
     return registry.unavailable_reason(registry.TEXT_GENERATION)
 
 
-def _ai_error(type_: str, message: str, status: int = 502) -> JSONResponse:
-    return JSONResponse(
-        {"ok": False, "error": {"type": type_, "message": message}},
-        status_code=status,
-    )
+def _ai_error(type_: str, message: str, status: int = 502,
+              fix: str | None = None) -> JSONResponse:
+    err = {"type": type_, "message": message}
+    if fix:
+        # fixes.py: the cause is known here (CLI missing, signed out), so the
+        # page's error draws the button to the screen that fixes it.
+        err["fix"] = fix
+    return JSONResponse({"ok": False, "error": err}, status_code=status)
 
 
-def _ai_failed(model: str, type_: str, message: str, status: int = 502):
+def _claude_fix(error: str) -> str | None:
+    """`agent-login:claude` when a Claude-tier failure is the CLI signed out —
+    agent.py `_account_fix`, the same markers the chat's sign-in sentence keys
+    on. None otherwise (a limit, a crash: no screen fixes those)."""
+    try:
+        from fused_render.claude_agent.agent import _account_fix
+
+        return _account_fix(error or "", "claude") or None
+    except Exception:  # noqa: BLE001 — a button, never a reason to fail the reply
+        return None
+
+
+def _fix_field(fix: str | None) -> dict:
+    return {"fix": fix} if fix else {}
+
+
+def _ai_failed(model: str, type_: str, message: str, status: int = 502,
+               fix: str | None = None):
     """An error response that is also COUNTED (AI-12): a call that reached for a
     model and got nothing back.
 
@@ -202,7 +222,7 @@ def _ai_failed(model: str, type_: str, message: str, status: int = 502):
     something else as well.
     """
     ai_metrics.record_failure(model, type_)
-    return _ai_error(type_, message, status=status)
+    return _ai_error(type_, message, status=status, fix=fix)
 
 
 def _claude_seconds(data: dict) -> float | None:
@@ -1882,7 +1902,7 @@ async def _ai_relay(body: dict, session: "_AiSession | None" = None, page: str =
         return _ai_failed(
             model, "ai_unavailable",
             "claude binary not found on PATH; install Claude Code or set "
-            f"{_AI_BIN_ENV} to its location")
+            f"{_AI_BIN_ENV} to its location", fix="agent-install:claude")
 
     # A tools run (D1460) gets an instance OF ITS OWN: the bridge in its
     # `--mcp-config` is this turn's (the roster is fixed at spawn, and it
@@ -2144,7 +2164,7 @@ async def _ai_relay(body: dict, session: "_AiSession | None" = None, page: str =
                     f"could not run the claude CLI: {exc}")
             except _AiProcFailure as exc:
                 _report_remote(state="error", message=str(exc))
-                return _ai_failed(model, "ai_error", str(exc))
+                return _ai_failed(model, "ai_error", str(exc), fix=_claude_fix(str(exc)))
             payload, err = _ai_result_payload(data, model)
             if payload is not None:
                 # Merged HERE rather than passed in: the payload builder keeps
@@ -2154,7 +2174,7 @@ async def _ai_relay(body: dict, session: "_AiSession | None" = None, page: str =
                 _usage_internal = payload.pop("_usage", None)
             if err is not None:
                 _report_remote(state="error", message=err)
-                return _ai_failed(model, "ai_error", err)
+                return _ai_failed(model, "ai_error", err, fix=_claude_fix(err))
             # Under the RESOLVED id, not the alias the caller sent: "opus" and
             # "claude-opus-5" are one model and must not be two rows in the
             # breakdown. `_ai_result_payload` already did that resolution.
@@ -2251,7 +2271,8 @@ async def _ai_relay(body: dict, session: "_AiSession | None" = None, page: str =
                 ai_metrics.record_failure(model, "ai_error")
                 _report_remote(state="error", message=str(exc))
                 yield json.dumps({"type": "done", "ok": False, "error": {
-                    "type": "ai_error", "message": str(exc)}}) + "\n"
+                    "type": "ai_error", "message": str(exc),
+                    **_fix_field(_claude_fix(str(exc)))}}) + "\n"
                 return
             payload, err = _ai_result_payload(data, model)
             if payload is not None:
@@ -2264,7 +2285,8 @@ async def _ai_relay(body: dict, session: "_AiSession | None" = None, page: str =
                 ai_metrics.record_failure(model, "ai_error")
                 _report_remote(state="error", message=err)
                 yield json.dumps({"type": "done", "ok": False, "error": {
-                    "type": "ai_error", "message": err}}) + "\n"
+                    "type": "ai_error", "message": err,
+                    **_fix_field(_claude_fix(err))}}) + "\n"
                 return
             ai_metrics.record(payload["response"]["modelId"], _usage_internal,
                               _claude_seconds(data))
@@ -2407,7 +2429,8 @@ async def _agent_relay(backend: str, model: str | None, prompt: str, system_prom
             None, tools_mcp)
     except agent_oneshot.OneShotError as exc:
         return _ai_failed(model or backend, exc.type_, str(exc),
-                          status=409 if exc.type_ == "ai_unavailable" else 502)
+                          status=409 if exc.type_ == "ai_unavailable" else 502,
+                          fix=exc.fix)
     model = spec.model
     if spec.effort_dropped:
         warnings.append(_unsupported("effort", backend, spec.effort_dropped))
@@ -2469,7 +2492,8 @@ async def _agent_relay(backend: str, model: str | None, prompt: str, system_prom
         except agent_oneshot.OneShotError as exc:
             tick(state="error", done=None, total=None, message=str(exc))
             return _ai_failed(model, exc.type_, str(exc),
-                              status=504 if exc.type_ == "timeout" else 502)
+                              status=504 if exc.type_ == "timeout" else 502,
+                              fix=exc.fix)
         settle(text, finish)
         return JSONResponse({"ok": True, "result": frame(text, finish)})
 
@@ -2501,7 +2525,8 @@ async def _agent_relay(backend: str, model: str | None, prompt: str, system_prom
                 ai_metrics.record_failure(model, exc.type_)
                 tick(state="error", done=None, total=None, message=str(exc))
                 yield json.dumps({"type": "done", "ok": False, "error": {
-                    "type": exc.type_, "message": str(exc)}}) + "\n"
+                    "type": exc.type_, "message": str(exc),
+                    **({"fix": exc.fix} if exc.fix else {})}}) + "\n"
                 return
             reported = True
             settle(text, finish)

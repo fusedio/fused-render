@@ -2032,7 +2032,7 @@ _ANN_OFFSCREEN = re.compile(r"^_no badge on the overview: .+_$", re.DOTALL)
 # The canvas node held selected when a note was made (SPEC §56 WS-55,
 # `protocol/wire.ts ANN_SELECTED_NODE_PREFIX`): a machine line, not the user's.
 _ANN_SELECTED = re.compile(r"^_selected node when this was made: .+_$")
-# …and the node UNDER the note's click when the canvas could tell (D1571,
+# …and the node UNDER the note's click when the canvas could tell (D1574,
 # `protocol/wire.ts annOnNodeLine`): `_on node: x_`, `_on folder: x_`.
 _ANN_ON_NODE = re.compile(r"^_on [A-Za-z][\w-]*: .+_$")
 

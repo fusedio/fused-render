@@ -252,7 +252,7 @@ export interface AnnotationsApi {
      *  WS-56), lettered now from the bitmap taken while its notes were made. */
     others?: PageOverview[];
     /** Which view of `page` the overview is of (`shots/view-sig`), read at
-     *  its capture; absent when it could not be read (D1572). */
+     *  its capture; absent when it could not be read (D1575). */
     viewSig?: string;
   }>;
   markSent(notes: readonly Annotation[]): void;
@@ -1142,7 +1142,7 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
           stage: layerRef.current.stage as { clientWidth: number; clientHeight: number } | null,
           resolve: (c, d) => store.resolve(c, d),
         });
-        // …and which view of the page, from that same instant (D1572).
+        // …and which view of the page, from that same instant (D1575).
         const viewSig = readViewSig(frame);
         shotHold.current += 1;
         try {
@@ -1490,7 +1490,7 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
           const doc = t?.doc() ?? null;
           const xo = t?.xo() ?? false;
           const stage = layerRef.current.stage as { clientWidth: number; clientHeight: number } | null;
-          // Which view, in this same tick (D1572): a page's camera screenshot
+          // Which view, in this same tick (D1575): a page's camera screenshot
           // of the same view is left off this send.
           if (pg.paged) liveSig = readViewSig(frame);
           moved = pg.paged && (pageNow()?.key ?? null) !== pg.current;

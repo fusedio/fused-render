@@ -44,6 +44,7 @@ import {
   sourceFits,
   swapSource,
   type HomeLayout,
+  type PresetId,
 } from "./layout";
 import { isWebUrl, normalizeWebUrl, pageTitle } from "./appPicker";
 
@@ -730,7 +731,7 @@ test("matchPreset: each preset matches itself, custom is null", () => {
 
 test("Canvas preset: three rows of half-width tiles under search, flagged for the Canvases switch", () => {
   expect(PRESETS.find((p) => p.id === "canvas")!.canvases).toBe(true);
-  expect(PRESETS.filter((p) => p.canvases).map((p) => p.id)).toEqual(["canvas"]);
+  expect(PRESETS.filter((p) => p.canvases).map((p) => p.id)).toEqual(["canvasfocus", "canvasmid", "canvas"]);
   expect(presetLayout("canvas").widgets.map((w) => [w.source, w.x, w.y, w.format, dimsOf(w)])).toEqual([
     ["search", 0, 0, "bar", { cols: 8, rows: 1 }],
     ["canvases", 0, 1, "icons", { cols: 4, rows: 4 }],
@@ -740,6 +741,44 @@ test("Canvas preset: three rows of half-width tiles under search, flagged for th
     ["bots", 0, 9, "list", { cols: 4, rows: 4 }],
     ["tasks", 4, 9, "list", { cols: 4, rows: 4 }],
   ]);
+});
+
+test("Studio is Builder's five tiles unchanged plus sessions and recents below", () => {
+  const shape = (id: PresetId) => presetLayout(id).widgets.map((w) => [w.source, w.x, w.y, w.format, dimsOf(w)]);
+  expect(shape("studio")).toEqual([
+    ...shape("builder"),
+    ["sessions", 0, 9, "list", { cols: 4, rows: 4 }],
+    ["recents", 4, 9, "cards", { cols: 4, rows: 4 }],
+  ]);
+});
+
+test("Canvas focus and Canvas essentials: canvases under search, flagged for the Canvases switch", () => {
+  const shape = (id: PresetId) => presetLayout(id).widgets.map((w) => [w.source, w.x, w.y, w.format, dimsOf(w)]);
+  expect(shape("canvasfocus")).toEqual([
+    ["search", 0, 0, "bar", { cols: 8, rows: 1 }],
+    ["canvases", 0, 1, "icons", { cols: 8, rows: 4 }],
+  ]);
+  expect(shape("canvasmid")).toEqual([
+    ["search", 0, 0, "bar", { cols: 8, rows: 1 }],
+    ["canvases", 0, 1, "icons", { cols: 4, rows: 4 }],
+    ["s3", 4, 1, "list", { cols: 4, rows: 4 }],
+    ["tasks", 0, 5, "list", { cols: 4, rows: 4 }],
+    ["apps", 4, 5, "icons", { cols: 4, rows: 4 }],
+  ]);
+});
+
+test("presets survive the wire: JSON round trip, normalize, match", () => {
+  for (const id of IDS) {
+    const wire = JSON.parse(JSON.stringify(presetLayout(id, { folderId: "f1" })));
+    expect(matchPreset(normalizeLayout(wire))).toBe(id);
+  }
+});
+
+test("presetLayout with an idPrefix: stable ids, same shape", () => {
+  const l = presetLayout("canvasmid", { idPrefix: "onboarding" });
+  expect(l.widgets.map((w) => w.id)).toEqual(["onboarding-search", "onboarding-canvases", "onboarding-s3", "onboarding-tasks", "onboarding-apps"]);
+  expect(matchPreset(l)).toBe("canvasmid");
+  expect(presetLayout("canvasmid").widgets[0].id).not.toBe("onboarding-search");
 });
 
 test("sourceFits: search", () => {

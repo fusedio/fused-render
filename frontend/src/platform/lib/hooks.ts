@@ -17,6 +17,7 @@ import { NAV_EVENT } from "@platform/lib/router";
 import { displayName } from "@platform/lib/flavor";
 import { createCloseDeferrer } from "@platform/lib/exit-animation";
 import { navReach, subscribeNavReach, type NavReach } from "@platform/lib/nav-history";
+import { TAB_VISIBILITY_EVENT, isPageHidden } from "@platform/lib/pause-while-hidden";
 import {
   getSidebarState,
   subscribeSidebarState,
@@ -177,6 +178,56 @@ export function useRefreshOnReturn(cb: () => void): void {
       document.removeEventListener("visibilitychange", refresh);
     };
   }, []);
+}
+
+// `useRefreshOnReturn` for a PAGE that may be a workspace tab: also runs `cb`
+// when the workspace shows this tab again (`fused:tab-visibility` — the frame's
+// document never hears a tab switch on its own) and when the TOP window gets
+// the focus back (back from another app with the focus left in the host's
+// chrome — the tab strip, the panel — which fires no `focus` in this frame).
+// Never while the page is hidden, window or tab: the tab's own "shown" event
+// is the catch-up. Coalesced like `useRefreshOnReturn`, and floored at
+// `minGapMs` (counted from mount) so a burst of app switches does not stack
+// fetches. Does NOT fire on mount.
+export function useRefreshOnPageReturn(cb: () => void, minGapMs = 5_000): void {
+  const ref = useRef(cb);
+  ref.current = cb;
+  useEffect(() => {
+    let queued = false;
+    let last = Date.now();
+    const refresh = () => {
+      if (queued || isPageHidden()) return;
+      queued = true;
+      window.setTimeout(() => {
+        queued = false;
+        if (isPageHidden() || Date.now() - last < minGapMs) return;
+        last = Date.now();
+        ref.current();
+      }, 0);
+    };
+    let top: Window | null = null;
+    try {
+      if (window.top && window.top !== window) {
+        window.top.addEventListener("focus", refresh);
+        top = window.top;
+      }
+    } catch {
+      top = null; // cross-origin top: our own window's events still cover us
+    }
+    window.addEventListener("focus", refresh);
+    window.addEventListener(TAB_VISIBILITY_EVENT, refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener(TAB_VISIBILITY_EVENT, refresh);
+      document.removeEventListener("visibilitychange", refresh);
+      try {
+        top?.removeEventListener("focus", refresh);
+      } catch {
+        /* the host went away */
+      }
+    };
+  }, [minGapMs]);
 }
 
 // Exit animation for an overlay whose CALLER owns the unmount (every dialog is

@@ -27,6 +27,9 @@ type RemoteErrorCode =
   | "not_public"
   | "network"
   | "unsupported_bucket"
+  // No Fused sign-in to look indexes up with (split from unsupported_bucket:
+  // this one has a fix, the sign-in screen).
+  | "signed_out"
   | "index_not_ready"
   | "no_space"
   | "unknown_download"
@@ -39,6 +42,7 @@ const KNOWN_CODES: ReadonlySet<string> = new Set([
   "not_public",
   "network",
   "unsupported_bucket",
+  "signed_out",
   "index_not_ready",
   "no_space",
   "unknown_download",
@@ -284,15 +288,31 @@ export interface RemoteBucket {
   synced_at: number | null;
   checked_at?: number | null;
   error: string | null;
+  /** Kept on this computer: the selection (prefs `remote_index_selected`)
+   *  names it, or there is no selection ("all"). An unselected index is
+   *  never downloaded or updated; a copy it already has stays on disk.
+   *  Absent from an older server: read as true. */
+  selected?: boolean;
+  /** What its first download costs: the size of the server's snapshot file
+   *  and the files it lists. Null while the index has no snapshot yet
+   *  (still being indexed); absent from an older server. */
+  download_bytes?: number | null;
+  download_rows?: number | null;
 }
 
 /** Public indexes first (the server's order). Signed out: `signed_in` false
  *  and no buckets. `error` is a sync problem that is not one bucket's. The
  *  totals (`rows`, `bytes`, `store_bytes`) sum the ready indexes; `env` is
  *  the Fused environment the indexes come from; `checked_at` is the last
- *  check for changes (epoch seconds). */
+ *  check for changes (epoch seconds). `selection` is "all" until a list of
+ *  indexes has been picked (the setup wizard, a row's Sync), "custom" after;
+ *  `held` is true while a Workbench first run has not picked yet, when the
+ *  server reads which indexes exist and downloads nothing. Both absent from
+ *  an older server ("all", not held). */
 export interface RemoteBucketsResult {
   signed_in: boolean;
+  selection?: "all" | "custom";
+  held?: boolean;
   state?: "absent" | "fetching" | "ready" | "error";
   error: string | null;
   env?: string | null;
@@ -370,7 +390,24 @@ export function remoteBuckets(opts: { signal?: AbortSignal } = {}): Promise<Remo
 }
 
 /** "Refresh now": the server re-reads which indexes exist and syncs every
- *  one that moved, in the background. Resolves as soon as that is started. */
-export function remoteSyncNow(): Promise<{ ok: boolean }> {
-  return wrap(postJson<{ ok: boolean }>("/api/remote-index/sync", {}));
+ *  selected one that moved, in the background. With `id`, that index is
+ *  added to the selection first (a no-op while the selection is "all"), so
+ *  an index not on this computer starts its first download. Resolves as soon
+ *  as that is started. */
+export function remoteSyncNow(id?: string): Promise<{ ok: boolean }> {
+  return wrap(postJson<{ ok: boolean }>("/api/remote-index/sync", id ? { id } : {}));
+}
+
+/** Drop one index from this computer: it leaves the selection (so it is
+ *  never downloaded or updated again until it is synced) and its local copy
+ *  is deleted. Resolves once that is done. */
+export function remoteRemoveIndex(id: string): Promise<{ ok: boolean }> {
+  return wrap(postJson<{ ok: boolean }>("/api/remote-index/remove", { id }));
+}
+
+/** Write the whole selection: only these indexes are downloaded and kept up
+ *  to date (unknown ids are dropped server-side; an empty list keeps none).
+ *  Copies already on disk stay. Starts a sync. */
+export function remoteSelectIndexes(ids: string[]): Promise<{ ok: boolean }> {
+  return wrap(postJson<{ ok: boolean }>("/api/remote-index/select", { ids }));
 }

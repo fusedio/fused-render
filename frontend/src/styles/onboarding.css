@@ -1,0 +1,511 @@
+/* The setup wizard's frame (shell/onboarding/frame.tsx) — only what Tailwind
+   classes cannot say cleanly. Layout lives in the components.
+
+   Every colour here is a `var()` of the wizard's own palette, which frame.tsx
+   pins as an inline style on the wizard root (WIZARD_PALETTE): the surface is
+   near-black in both themes, and a literal in this file would fail the
+   no-literals rule (tests/test_theme.py). */
+
+/* The control column is a SIZE container: StepFrame places the title at a
+   `cqh` share of the wizard's height, the same on every step and in every
+   state. The section's height comes from the frame (a stretched flex item),
+   never from its content, so size containment changes nothing else. */
+.onboarding .ob-column {
+  container-type: size;
+}
+
+/* The step body (StepFrame) is exactly as tall as its room. Its children keep
+   their own height, so nothing is squeezed (a line with `overflow: hidden`
+   would otherwise shrink to nothing, its flex minimum being 0) ... */
+.onboarding .ob-body > * {
+  flex-shrink: 0;
+}
+
+/* ... except a list marked `scroll` (Rows): it gives way and scrolls, so the
+   title and the Actions row stay in view in a short window. Matched without
+   `>`: a list may sit in a `display: contents` wrapper (IndexesStep). */
+.onboarding .ob-scroll {
+  flex-shrink: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* Every list (Rows), scrolling or not: rows bleed 14px left so their text
+   lines up with the title, and the box holds 2px of room around them for a
+   focus ring (2px, outside the row) that a scroller would otherwise clip,
+   given back by the margin. One rule for both kinds, so every list's box and
+   every list's rows sit at the same edges, the rows 20px from their
+   neighbours, on every step. */
+.onboarding .ob-rows {
+  padding: 2px;
+  margin: -2px calc(-0.875rem - 2px);
+}
+
+/* The right half: a faint lime-tinted glow from the top right corner. One
+   element for every split step (frame.tsx RightPanel); a solo step fades it
+   out (and back in), hidden once faded so nothing behind the column can be
+   reached. */
+.onboarding .ob-right {
+  background: radial-gradient(70% 80% at 85% 10%, var(--ob-glow) 0%, var(--ob-panel) 60%);
+  transition:
+    opacity 250ms ease,
+    visibility 0s;
+}
+
+.onboarding .ob-right[data-off] {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 250ms ease,
+    visibility 0s linear 250ms;
+}
+
+/* The product clip's window: wider than its half, so it bleeds off the
+   window's right edge; rounded and hairlined on the left only. Its box is
+   set here, from the right half's size alone: the clip and its poster are
+   cropped INTO it (`object-fit: cover`), so a poster, a clip whose metadata
+   just landed, a failed load or another step's clip all paint the same box. */
+.onboarding .ob-window {
+  position: relative;
+  flex: none;
+  width: 112%;
+  height: min(74%, 680px);
+  border-radius: 16px 0 0 16px;
+  background: var(--ob-window);
+  box-shadow:
+    0 24px 70px rgba(var(--ob-shadow-rgb), 0.6),
+    0 0 0 1px var(--ob-window-line);
+  overflow: hidden;
+}
+
+/* The clip layer's own media only: the Home step's real preview has images
+   of its own (icons, thumbs) inside the same window. */
+.onboarding .ob-layer > video,
+.onboarding .ob-layer > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: left top;
+}
+
+/* One clip per layer (StepVideo): invisible until it has a frame, then faded
+   in over the last. Opaque, so a layer with nothing to show still covers the
+   clip it replaces. */
+.onboarding .ob-layer {
+  position: absolute;
+  inset: 0;
+  background: var(--ob-window);
+  opacity: 0;
+  transition: opacity 350ms ease;
+}
+
+.onboarding .ob-layer[data-shown] {
+  opacity: 1;
+}
+
+/* ---- The Home step's preview (HomeSketch.tsx) -----------------------------
+   Drawn in the clips' own window (`.ob-window`: same box, same place). Every
+   row's layout is a layer over it, top edges together, the selected one
+   shown, so a new pick crossfades without moving anything. It fades in when
+   the panel switches to it from a clip. Sizes are in `--u` (`.ob-home-grid`),
+   so it scales with the window as one picture. Unit rows are ~0.4 of a unit
+   column, the real Home's proportion. */
+.onboarding .ob-home-stage {
+  animation: ob-fade 350ms ease-out backwards;
+}
+
+.onboarding .ob-home-layer {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 350ms ease;
+}
+
+.onboarding .ob-home-layer[data-shown] {
+  opacity: 1;
+}
+
+/* The drawing sits in the part of the window that is on screen: the window
+   is 112% of its half, so the right 12/112 of it is past the edge. `--u` is
+   one hundredth of the drawing's width: the visible width, or less when the
+   tallest layout (78.8 units) would not fit the window's height. */
+.onboarding .ob-home {
+  position: absolute;
+  inset: 0;
+  padding: 3.5% 14.2% 3.5% 3.5%;
+  container-type: size;
+}
+
+.onboarding .ob-home-grid {
+  --u: min(1cqw, calc(100cqh / 78.8));
+  display: grid;
+  width: calc(100 * var(--u));
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-auto-rows: calc(4.4 * var(--u));
+  gap: calc(1.8 * var(--u));
+}
+
+/* A saved Home taller than the tallest preset (HomeSketch MAX_ROWS: 13 rows
+   of 4.4u, 12 gaps of 1.8u) stops there and fades out. The mask reads
+   alpha only, so any opaque colour will do. */
+.onboarding .ob-home-grid[data-clipped] {
+  max-height: calc(78.8 * var(--u));
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, var(--ob-fg) 75%, transparent);
+}
+
+.onboarding .ob-home-tile {
+  display: flex;
+  flex-direction: column;
+  gap: calc(1.3 * var(--u));
+  min-width: 0;
+  overflow: hidden;
+  padding: calc(1.6 * var(--u)) calc(2 * var(--u));
+  border-radius: calc(1.6 * var(--u));
+  background: var(--ob-tile);
+  box-shadow: inset 0 0 0 1px var(--ob-line);
+}
+
+.onboarding .ob-home-tile > b {
+  overflow: hidden;
+  font-size: calc(2.3 * var(--u));
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--ob-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.onboarding .ob-home-tile[data-src="search"] {
+  flex-direction: row;
+  align-items: center;
+  padding: 0 calc(2.6 * var(--u));
+  border-radius: 99px;
+}
+
+.onboarding .ob-home-tile[data-src="search"] > b {
+  font-weight: 400;
+  color: var(--ob-faint);
+}
+
+/* The build box: lime-edged, its headline over a composer with a send dot. */
+.onboarding .ob-home-tile[data-src="build"] {
+  align-items: center;
+  justify-content: center;
+  gap: calc(2 * var(--u));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, var(--ob-line));
+}
+
+.onboarding .ob-home-tile[data-src="build"] > b {
+  font-size: calc(2.9 * var(--u));
+  color: var(--ob-fg);
+}
+
+.onboarding .ob-home-send {
+  position: relative;
+  flex: none;
+  width: min(72%, calc(62 * var(--u)));
+  height: calc(6.4 * var(--u));
+  border-radius: calc(1.4 * var(--u));
+  background: var(--ob-window);
+  box-shadow: inset 0 0 0 1px var(--ob-line);
+}
+
+.onboarding .ob-home-send::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: calc(1.2 * var(--u));
+  width: calc(3.6 * var(--u));
+  height: calc(3.6 * var(--u));
+  border-radius: 50%;
+  background: var(--accent);
+  transform: translateY(-50%);
+}
+
+.onboarding .ob-home-bar {
+  flex: none;
+  height: calc(1.4 * var(--u));
+  border-radius: 99px;
+  background: var(--ob-line);
+}
+
+.onboarding .ob-home-icons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(1.6 * var(--u));
+  min-height: 0;
+  overflow: hidden;
+}
+
+.onboarding .ob-home-icons > i {
+  width: calc(5.2 * var(--u));
+  height: calc(5.2 * var(--u));
+  border-radius: calc(1.4 * var(--u));
+  background: var(--ob-line);
+}
+
+.onboarding .ob-home-cols {
+  display: flex;
+  flex: 1;
+  gap: calc(1.4 * var(--u));
+  min-height: 0;
+}
+
+.onboarding .ob-home-cols > i {
+  flex: 1;
+  border-radius: calc(1 * var(--u));
+  background: color-mix(in srgb, var(--ob-line) 60%, transparent);
+}
+
+.onboarding .ob-home-num {
+  flex: none;
+  width: calc(6 * var(--u));
+  height: calc(4.4 * var(--u));
+  border-radius: calc(0.8 * var(--u));
+  background: var(--ob-line);
+}
+
+/* The real Home over the drawing (HomeLive.tsx): Home's own markup at a
+   desktop width, scaled (inline transform) to the window's on-screen width,
+   top-left anchored like the clips. Opaque, in the app's dark palette (pinned
+   inline), so it covers the drawing from its first paint (hidden only until
+   it has measured the window, before that paint). No fade of its own: it
+   arrives with the stage's, and a pick swaps it in place. A layout taller
+   than the window runs off its bottom edge and fades there. Never
+   interactive. */
+.onboarding .ob-home-live {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--bg);
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+.onboarding .ob-home-live[data-shown] {
+  visibility: visible;
+}
+
+/* The fade: the window's bottom edge, into the layer's own opaque
+   background, never through to the drawing under it. On the layer and not
+   on the frame: the frame is the Home page's height, which runs past the
+   window's. */
+.onboarding .ob-home-live::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, transparent 86%, var(--bg));
+  pointer-events: none;
+}
+
+/* The app body's type, not the wizard's 15px/1.4. */
+.onboarding .ob-home-live-frame {
+  transform-origin: 0 0;
+  font-size: 14px;
+  line-height: normal;
+  color: var(--fg);
+}
+
+/* Clipped by the window, never scrolled. Its gutters are the page's own
+   (the same media query, the same viewport): the picture is the page. */
+.onboarding .ob-home-live .files-home {
+  overflow: hidden;
+}
+
+/* A row's thumbnail: one fixed box, the layout fitted into it. */
+.onboarding .ob-home-thumb {
+  display: block;
+  flex: none;
+  width: 52px;
+  height: 36px;
+}
+
+.onboarding .ob-home-thumb-frame {
+  fill: var(--ob-window);
+  stroke: var(--ob-line);
+  stroke-width: 1;
+}
+
+.onboarding .ob-home-thumb rect[data-src] {
+  fill: var(--ob-faint);
+  transition: fill 140ms ease-out;
+}
+
+.onboarding .ob-home-thumb rect[data-src="build"] {
+  fill: color-mix(in srgb, var(--accent) 35%, var(--ob-faint));
+}
+
+.onboarding .ob-home-thumb[data-on] rect[data-src] {
+  fill: color-mix(in srgb, var(--ob-muted) 75%, var(--ob-faint));
+}
+
+.onboarding .ob-home-thumb[data-on] rect[data-src="build"] {
+  fill: color-mix(in srgb, var(--accent) 70%, var(--ob-faint));
+}
+
+/* ---- Finish into Home (handoff.ts) ----------------------------------------
+   A body-level cover of static copies: the wizard as it was, and the window
+   (G) that grows into the Home page. Every motion is a script animation;
+   the copies' own CSS ones are off, so nothing in them replays on insertion
+   (the wizard's fade-in, a step's entrance, the preview's fade). */
+/* While the window flies (handoff.ts), what makes it a window goes: its
+   corners, hairline and shadow, and the fade at the preview's foot. */
+.onboarding[data-ob-flying] .ob-window {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.onboarding .ob-home-live::after {
+  transition: opacity 300ms ease-out;
+}
+
+.onboarding[data-ob-flying] .ob-home-live::after {
+  opacity: 0;
+}
+
+.ob-handoff {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  cursor: default;
+}
+
+.ob-handoff,
+.ob-handoff * {
+  animation: none !important;
+  transition: none !important;
+}
+
+.ob-handoff > .ob-handoff-wizard {
+  position: absolute;
+  inset: 0;
+}
+
+/* ---- Motion ---------------------------------------------------------------
+   Quiet and quick, no bounce: opacity and transform only (colours on hover),
+   never anything that moves the layout, and none of it under reduced motion
+   (the block at the end). */
+
+/* The wizard opening: the surface fades in once. The root outlives every
+   step, so this never replays on a step change. */
+.onboarding {
+  animation: ob-fade 200ms ease-out backwards;
+}
+
+/* A STEP'S ENTRANCE (frame.tsx StepFrame): the body's blocks (title, lead,
+   lists, actions) rise 8px into place, 35ms apart, from the fifth on
+   together. Held only while `data-ob-enter` is on (the first 450ms of the
+   step), so a block that arrives later in the step does not play it.
+   `backwards` and a `from`-only keyframe: before its delay a block is at the
+   start, after its run it is simply itself — nothing is left half
+   transparent or transformed, whatever is pressed meanwhile. A display:
+   contents wrapper (IndexesStep) has no box to fade, so its
+   children take its turn. Going Back they settle from 8px above. */
+.onboarding .ob-body[data-ob-enter] > :not(.contents, .ob-fade-in),
+.onboarding .ob-body[data-ob-enter] > .contents > :not(.ob-fade-in) {
+  animation: ob-enter 240ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  animation-delay: calc(var(--ob-i, 0) * 35ms);
+}
+
+.onboarding .ob-body[data-ob-enter="back"] {
+  --ob-rise: -8px;
+}
+
+.onboarding .ob-body > :nth-child(2) {
+  --ob-i: 1;
+}
+.onboarding .ob-body > :nth-child(3) {
+  --ob-i: 2;
+}
+.onboarding .ob-body > :nth-child(4) {
+  --ob-i: 3;
+}
+.onboarding .ob-body > :nth-child(n + 5) {
+  --ob-i: 4;
+}
+
+@keyframes ob-enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--ob-rise, 8px));
+  }
+}
+
+/* Content that replaces its placeholder fades in where the placeholder was
+   (frame.tsx useLoadedFade); its height is the placeholder's. */
+.onboarding .ob-fade-in {
+  animation: ob-fade 150ms ease-out backwards;
+}
+
+@keyframes ob-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The progress segments: a segment reached fills from the left. */
+.onboarding .ob-seg-fill {
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.onboarding .ob-seg-fill[data-on] {
+  transform: none;
+}
+
+/* A radio's dot or a checkbox's tick arriving. */
+.onboarding .ob-mark {
+  animation: ob-mark 120ms ease-out backwards;
+}
+
+@keyframes ob-mark {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+
+/* Waiting: a hairline ring with one lime arc turning on it. */
+.onboarding .ob-ring {
+  position: relative;
+  display: block;
+  flex: none;
+  border-radius: 50%;
+  border: 3px solid var(--ob-line);
+}
+
+.onboarding .ob-ring::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 3px solid transparent;
+  border-top-color: var(--accent);
+  animation: ob-spin 1.1s linear infinite;
+}
+
+@keyframes ob-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Still, not stopped half-way: reduced-motion.css collapses every animation
+   to one 0.01ms run, which would leave the arc wherever it landed.
+
+   And NOTHING ELSE MOVES. reduced-motion.css shortens durations but leaves an
+   `animation-delay` alone, so the staggered entrance would still hide a block
+   for its delay; every animation and transition in the wizard is off. */
+@media (prefers-reduced-motion: reduce) {
+  .onboarding,
+  .onboarding *,
+  .onboarding *::before,
+  .onboarding *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -81,6 +81,16 @@
   }
 }
 
+/* …but not the document's FIRST mount (SidebarFrame `atBoot`, until the
+   reader's first collapse or expand): that is a reload, not a swap, and the
+   fade made every reload read as the sidebar arriving in stages — an empty
+   column, then dimmed rows, then the rows. A section inserted later at boot
+   (none should be: the desk and the Canvases switch paint from their memos)
+   lands as it is, too. */
+#sidebar.sidebar-at-boot > * {
+  animation: none;
+}
+
 /* Drag handle riding the sidebar's right border. Fixed-positioned (the
    component sets `left` inline) so the sidebar's own overflow-y scroll can't
    clip or move it; a 6px hit area around the 1px border line.

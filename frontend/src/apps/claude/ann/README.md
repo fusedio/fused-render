@@ -52,7 +52,7 @@ on there, the shown chat draws the mode bar in the host's row above the tab
 with `page` / `pageLabel` / `pagePath` / `pageKind`, a file's view
 (`pageMode`, the view's display name) and a canvas's selected node
 (`pageNode`). A point note on a canvas also asks which node is UNDER its
-click (`node-at.ts`, D1571): `createNodeAtLookups` sees every store change,
+click (`node-at.ts`, D1574): `createNodeAtLookups` sees every store change,
 asks the canvas page (`fused-canvas-node-at`, relayed by CanvasWorkspace to
 the workbench) for a FRESH note on the canvas page on screen, or one whose
 point moved, and patches `pageNodeAt` / `pageNodeAtKind` /
@@ -106,7 +106,7 @@ Stage 3, a picture kept per page (SPEC §56 WS-56), also gated on `page`:
   newest notes); a page with no kept picture keeps `ANN_OFFSCREEN_OTHER_PAGE`,
   one beyond the cap gets `ANN_OFFSCREEN_PAGE_CAP`. `ClaudeChat.takeAnnotations`
   uploads each and names them for their page.
-* View signatures (D1572): the live overview (`viewSig` on the result) and
+* View signatures (D1575): the live overview (`viewSig` on the result) and
   each kept picture (`PageShotTaken.viewSig`, on `others`) say which view of
   their page they show (`shots/view-sig`, read at the capture), and
   `useAttachments.take` leaves a camera screenshot of the same page and view

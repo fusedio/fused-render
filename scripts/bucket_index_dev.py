@@ -5,7 +5,8 @@
 before the Fused server routes exist. Folder format (DevGateway's contract):
 
     <dir>/manifest.json      {"indexes": [{id, bucket, prefix, is_public, region,
-                                           version, oldest_version, objects}]}
+                                           version, oldest_version, objects,
+                                           snapshot: {version, rows, bytes}}]}
     <dir>/<id>/live.parquet  key VARCHAR, size BIGINT,
                              last_modified TIMESTAMP WITH TIME ZONE,
                              ver BIGINT, deleted BOOLEAN
@@ -127,9 +128,15 @@ def counts(con, root: str, ident: str, version: int) -> tuple[int, int, int, int
 
 
 def finish(con, root: str, rows: list[dict], entry: dict) -> tuple[int, int]:
-    """Refresh `objects` and write the manifest (always after the parquet)."""
+    """Refresh `objects` and `snapshot` and write the manifest (always after
+    the parquet). `snapshot` is the server manifest's `{version, rows,
+    bytes}`, what the onboarding picker shows as an index's download size:
+    `bytes` is live.parquet's own size, the nearest stand-in here for the
+    snapshot file the server would hand out."""
     live, dead, _, _ = counts(con, root, entry["id"], entry["version"])
     entry["objects"] = live
+    entry["snapshot"] = {"version": entry["version"], "rows": live,
+                         "bytes": os.path.getsize(live_path(root, entry["id"]))}
     save(root, rows)
     return live, dead
 

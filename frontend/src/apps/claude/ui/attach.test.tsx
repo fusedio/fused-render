@@ -370,7 +370,7 @@ test("a send that never landed hands them back PREPENDED (T:16093, 16708)", asyn
   expect(tray.get().items.map((s) => s.name)).toEqual(["was-in-flight.csv", "typed-after.csv"]);
 });
 
-// ---- one picture per page per view (D1572) ---------------------------------
+// ---- one picture per page per view (D1575) ---------------------------------
 
 /** A readable frame scrolled to `sy`: what the camera's view signature reads. */
 function viewFrame(sy: number): HTMLIFrameElement {

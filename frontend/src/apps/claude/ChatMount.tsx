@@ -115,6 +115,7 @@ export class ChatChunkBoundary extends Component<
       >
         {chunk ? (
           <TroubleCard
+            fix={null}
             what="loading the chat"
             error={this.state.error}
             title="The chat didn't load"
@@ -128,6 +129,7 @@ export class ChatChunkBoundary extends Component<
           />
         ) : (
           <TroubleCard
+            fix={null}
             what="using the chat"
             error={this.state.error || "the chat failed to render"}
             title="The chat hit an error"

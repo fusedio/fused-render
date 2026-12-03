@@ -829,6 +829,21 @@ def _windows_registry_path() -> list:
         return []
 
 
+def _cli_missing(backend: str, message: str) -> FileNotFoundError:
+    """The "<x> CLI not found" raise, carrying `fix` — the id of the screen
+    that installs it (`fused_render/fixes.py` `agent_install`; spelled out
+    here because this module may not import the package — KEEP IN SYNC).
+    Set HERE because this is the one place the cause is known: every reader
+    (`_start`'s dict, the router's error object, `claude_spawn`, the bots
+    engine, `agent_oneshot`) reads `getattr(exc, "fix", None)` rather than
+    matching the sentence. An attribute, not a subclass: this file is loaded
+    twice (package + by path), so class identity is not a test anyone can
+    trust; `__dict__` also survives a pickle, the class would not."""
+    exc = FileNotFoundError(message)
+    exc.fix = f"agent-install:{backend}"
+    return exc
+
+
 def _claude_bin() -> str:
     """Path to the claude executable to run.
 
@@ -851,7 +866,8 @@ def _claude_bin() -> str:
         return measured
     # claude_spawn.py recognizes this failure by the "claude CLI not found"
     # substring — keep the two in step if the wording changes.
-    raise FileNotFoundError(
+    raise _cli_missing(
+        "claude",
         "claude CLI not found — install Claude Code, put `claude` on the PATH "
         "of the environment that launched fused-render, or set "
         "FUSED_RENDER_CLAUDE_BIN to its full path. Also looked in: "
@@ -878,7 +894,8 @@ def _copilot_bin() -> str:
     measured = _health_bin("copilot")
     if measured:
         return measured
-    raise FileNotFoundError(
+    raise _cli_missing(
+        "copilot",
         "copilot CLI not found — install GitHub Copilot CLI, put `copilot` on "
         "the PATH of the environment that launched fused-render, or set "
         "FUSED_RENDER_COPILOT_BIN to its full path. Also looked in: "
@@ -904,7 +921,8 @@ def _codex_bin() -> str:
     measured = _health_bin("codex")
     if measured:
         return measured
-    raise FileNotFoundError(
+    raise _cli_missing(
+        "codex",
         "codex CLI not found — install with `npm install -g @openai/codex`, "
         "put `codex` on the PATH of the environment that launched "
         "fused-render, or set FUSED_RENDER_CODEX_BIN to its full path. Also "
@@ -930,7 +948,8 @@ def _gemini_bin() -> str:
     measured = _health_bin("gemini")
     if measured:
         return measured
-    raise FileNotFoundError(
+    raise _cli_missing(
+        "gemini",
         "gemini CLI not found — install with `npm install -g @google/gemini-cli`, "
         "put `gemini` on the PATH of the environment that launched "
         "fused-render, or set FUSED_RENDER_GEMINI_BIN to its full path. Also "
@@ -956,7 +975,8 @@ def _opencode_bin() -> str:
     measured = _health_bin("opencode")
     if measured:
         return measured
-    raise FileNotFoundError(
+    raise _cli_missing(
+        "opencode",
         "opencode CLI not found — install with `npm install -g opencode-ai`, "
         "put `opencode` on the PATH of the environment that launched "
         "fused-render, or set FUSED_RENDER_OPENCODE_BIN to its full path. Also "
@@ -984,7 +1004,8 @@ def _cursor_bin() -> str:
     measured = _health_bin("cursor")
     if measured:
         return measured
-    raise FileNotFoundError(
+    raise _cli_missing(
+        "cursor",
         "cursor-agent CLI not found — install with "
         "`curl https://cursor.com/install -fsS | bash`, put `cursor-agent` on "
         "the PATH of the environment that launched fused-render, or set "
@@ -4541,7 +4562,7 @@ _ANN_OFFSCREEN = re.compile(r"^_no badge on the overview: .+_$", re.DOTALL)
 # The canvas node held selected when a note was made (SPEC §56 WS-55,
 # `protocol/wire.ts ANN_SELECTED_NODE_PREFIX`): a machine line, not the user's.
 _ANN_SELECTED = re.compile(r"^_selected node when this was made: .+_$")
-# …and the node UNDER the note's click when the canvas could tell (D1571,
+# …and the node UNDER the note's click when the canvas could tell (D1574,
 # `protocol/wire.ts annOnNodeLine`): `_on node: x_`, `_on folder: x_`.
 _ANN_ON_NODE = re.compile(r"^_on [A-Za-z][\w-]*: .+_$")
 
@@ -7695,7 +7716,12 @@ def _start(file: str, message: str, session_id: str, model: str,
             argv = build_argv(run_dir, pane, cli_mode, session_id, model,
                               effort, list(extra_read_dirs or []), file)
         except (FileNotFoundError, OSError) as exc:
-            return {"error": str(exc), "backend": backend}
+            # `fix` only off the binary resolver's own raise (`_cli_missing`):
+            # this except also catches the plugin dir / mcp.json writes, whose
+            # OSError no install would fix.
+            fix = getattr(exc, "fix", None)
+            return {"error": str(exc), "backend": backend,
+                    **({"fix": fix} if fix else {})}
 
     # `mode` is the mode this process was SPAWNED with, and it is recorded
     # because nothing else can reconstruct it: the picker's URL param is what
@@ -10174,6 +10200,21 @@ def _overload_error(error: str, info) -> str:
 # (-login, -notfound, -limit) so the page opens the matching panel rather
 # than always showing the login fix.
 GUIDE_URL = "https://render.fused.io/#troubleshooting"
+
+
+def _account_fix(error: str, backend: str = "") -> str:
+    """The `fix` id (fixes.py `agent_login`, spelled out: no package import
+    here) for an error `_account_error` rewrites as SIGNED OUT, else "".
+    The same markers on the same raw CLI text, so the button and the sentence
+    can never disagree. A limit has no screen that fixes it: no id."""
+    if not error:
+        return ""
+    if backend not in BACKENDS:
+        backend = DEFAULT_BACKEND
+    low = error.lower()
+    if any(m in low for m in _ACCOUNT_ERROR_MARKERS.get(backend, ())):
+        return f"agent-login:{backend}"
+    return ""
 
 
 def _account_error(error: str, backend: str = "") -> str:
@@ -13712,6 +13753,10 @@ def _poll(run_id: str, file: str = "", app_reads: bool = False,
         error = "Stopped before the first reply."
 
     rewritten = _overload_error(error, gave_up or retry)
+    # The sign-in button rides beside the sentence (`fix`), read off the RAW
+    # text before the rewrite and only when the overload story did not win —
+    # the same precedence the sentence itself follows.
+    error_fix = "" if rewritten != error else _account_fix(error, backend)
     error = rewritten if rewritten != error else _account_error(error, backend)
 
     # Approvals, after `done` is final. A card the user never answered is only
@@ -13896,6 +13941,7 @@ def _poll(run_id: str, file: str = "", app_reads: bool = False,
             "out_size": out_size,
             "turn_started_at": turn_started_at,
             "session_id": new_session, "error": error, "backend": backend,
+            **({"fix": error_fix} if error_fix and error else {}),
             # The session this run RESUMED ("" for a fresh chat and for a
             # fork, exactly as meta holds it). `session_id` above is the
             # run's OWN id and is "" until the CLI speaks on a backend that
@@ -15611,6 +15657,11 @@ def _history(file: str, session_id: str, app_reads: bool = False,
                             # usage limit reads with the same help line
                             # whether it is live or restored.
                             "text": _account_error(message, backend)}
+                # …and the same sign-in button the live row draws (`_poll`'s
+                # `fix`), so a restored signed-out row is not a dead end.
+                login_fix = _account_fix(message, backend)
+                if login_fix:
+                    err_turn["fix"] = login_fix
                 # The transcript's own copy of the plan window (`quotaLimits`,
                 # camelCase, only on the failed row) — so a restored limit
                 # card can still say when the window resets.

@@ -37,7 +37,7 @@ export interface UseAttachmentsOptions {
   /** The pane's picture comes from HERE instead of a capture of `frame()`:
    *  the canvas page's shot of its cross-origin workbench (`shots/canvas-shot`).
    *  Read at gesture time. */
-  paneShot?: (what?: string) => Promise<{ blob: Blob | null; why?: string; note?: string }>;
+  paneShot?: (what?: string) => Promise<{ blob: Blob | null; why?: string; note?: string; fix?: string }>;
   /** THE PAGE THE CAMERA PHOTOGRAPHS, for a chat whose pictures are of pages
    *  beside it and not of its own pane (SPEC §56 WS-55): read at gesture time.
    *  Its presence makes the pane seat ONE PER PAGE — a retake replaces that
@@ -526,7 +526,7 @@ export function useAttachments(opts: UseAttachmentsOptions): Attachments {
       // FIRST in the list: the overview is the picture the annotations block
       // tells the model to read (T:16549).
       // A PAGE'S SCREENSHOT OF THE VIEW ITS OVERVIEW SHOWS stays off this
-      // send (D1572, pictures of pages only): the badged overview is the same
+      // send (D1575, pictures of pages only): the badged overview is the same
       // picture. Off the wire and the receipts only — it stays in `items`, so
       // a send that fails hands it back and the retry decides again.
       const shown = paged ? shotsShownByOverview(lead, mine) : null;

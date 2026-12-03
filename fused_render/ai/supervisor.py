@@ -3781,9 +3781,12 @@ def _refuse_speech_engine_mismatch(model: str, serving: registry.Runner) -> None
     usable = [runner for runner in claimers if runner.available().ok]
     if usable:
         names = " or ".join(dict.fromkeys(runner.label for runner in usable))
-        raise SupervisorError(
+        mismatch = SupervisorError(
             f"{model} is read by the {names} speech engine, not {serving.label}; "
             f"choose the {names} speech engine on the Engines tab")
+        # fixes.py `engine`: the Engines tab is the screen that fixes it.
+        mismatch.fix = "engine:speech"  # type: ignore[attr-defined]
+        raise mismatch
     names = " or ".join(dict.fromkeys(runner.label for runner in claimers))
     reasons = "; ".join(dict.fromkeys(
         runner.available().reason for runner in claimers if runner.available().reason))

@@ -263,7 +263,7 @@ export default function AppApi({
           leaves `effectiveDir` null forever (the same as an ordinary
           in-flight resolve, so `load` never leaves "loading" either way) —
           this must not be an indefinite skeleton with no way out. */}
-      {snapshot.error && <SnapshotError onRetry={snapshot.retry} />}
+      {snapshot.error && <SnapshotError onRetry={snapshot.retry} fix={snapshot.errorFix} />}
       {!snapshot.error && load.kind === "loading" && (
         <SkeletonLines rows={3} label="Reading Python files" />
       )}

@@ -24,6 +24,7 @@ import {
   type ClaudeHealth,
   type ClaudeInstallStatus,
   type ClaudeLoginStatus,
+  type AgentSetupOpts,
 } from "./api";
 import type { ClaudeIssue } from "./claude-health";
 import { useTerminalDockOpen } from "./terminalDockStore";
@@ -108,7 +109,14 @@ export function useClaudeSetup(watching: boolean): ClaudeSetup {
  * `doctor` is a Claude-only repair; `agentIssues` never offers it for another
  * agent, so it is not generalised here. `link-path` is, for Codex, Gemini, OpenCode and Cursor.
  */
-export function useAgentSetup(backend: string, watching: boolean): ClaudeSetup {
+/**
+ * @param opts.evenIfOff The first-run Agent step's opt-in: its forced
+ *   re-checks, installs and sign-ins carry `even_if_off` (api.ts
+ *   `AgentSetupOpts`), so it can set up an agent whose switch is still off
+ *   without turning it on. Off for every other caller.
+ */
+export function useAgentSetup(backend: string, watching: boolean, opts?: AgentSetupOpts): ClaudeSetup {
+  const evenIfOff = !!opts?.evenIfOff;
   const [health, setHealth] = useState<ClaudeHealth | null>(cached.get(backend) ?? null);
   const [loaded, setLoaded] = useState(cached.has(backend));
   const [busy, setBusy] = useState(false);
@@ -135,7 +143,7 @@ export function useAgentSetup(backend: string, watching: boolean): ClaudeSetup {
   const load = useCallback((force: boolean) => {
     lastCheck.current = Date.now();
     if (force) setBusy(true);
-    (force ? refreshAgentHealth(backend) : getAgentHealth(backend)).then(
+    (force ? refreshAgentHealth(backend, { evenIfOff }) : getAgentHealth(backend)).then(
       (h) => {
         cached.set(backend, h);
         setHealth(h);
@@ -156,7 +164,7 @@ export function useAgentSetup(backend: string, watching: boolean): ClaudeSetup {
         setBusy(false);
       },
     );
-  }, [backend]);
+  }, [backend, evenIfOff]);
 
   useEffect(() => {
     load(false);
@@ -234,7 +242,7 @@ export function useAgentSetup(backend: string, watching: boolean): ClaudeSetup {
       // `busy`), and call the child off once the answer is yes.
       ticks += 1;
       if (ticks % LOGIN_HEALTH_EVERY === 0) {
-        refreshAgentHealth(backend).then(
+        refreshAgentHealth(backend, { evenIfOff }).then(
           (h) => {
             if (!alive || h.signed_in !== true) return;
             cached.set(backend, h);
@@ -264,7 +272,7 @@ export function useAgentSetup(backend: string, watching: boolean): ClaudeSetup {
       alive = false;
       window.clearInterval(timer);
     };
-  }, [login?.in_flight, load, backend]);
+  }, [login?.in_flight, load, backend, evenIfOff]);
 
   const act = useCallback((issue: ClaudeIssue, opts?: { plaintext?: boolean }) => {
     if (!issue.action) return;
@@ -309,7 +317,7 @@ export function useAgentSetup(backend: string, watching: boolean): ClaudeSetup {
       return;
     }
     if (issue.action.kind === "login") {
-      startAgentLogin(backend, opts).then(
+      startAgentLogin(backend, { ...opts, evenIfOff }).then(
         (rec) => {
           done();
           setLogin(rec);
@@ -322,7 +330,7 @@ export function useAgentSetup(backend: string, watching: boolean): ClaudeSetup {
       );
       return;
     }
-    startAgentInstall(backend, issue.action.kind).then(
+    startAgentInstall(backend, issue.action.kind, { evenIfOff }).then(
       (rec) => {
         done();
         setInstall(rec);
@@ -334,7 +342,7 @@ export function useAgentSetup(backend: string, watching: boolean): ClaudeSetup {
         setActionError(String(e?.message || e));
       },
     );
-  }, [backend]);
+  }, [backend, evenIfOff]);
 
   // Calling off a sign-in. The server settles the record before answering, so
   // what comes back is already not in flight and the poll stops on its own.

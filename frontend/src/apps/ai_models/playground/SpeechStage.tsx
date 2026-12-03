@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { FixButton } from "@platform/ui/FixButton";
+import { fixOf } from "@platform/lib/fixes";
 import { cancelJob, type Job } from "@platform/lib/jobs";
 import { pickFile, rawUrl, type AiCatalogModel } from "@platform/lib/api";
 import { startSpeech, startTranscribe, watchJob, type SpeechRequest, type SpeechStarted } from "./client";
@@ -108,6 +110,9 @@ export function SpeechStage({ model, entry, transcribeModel }: {
   const { open: configOpen, toggle: toggleConfig, touched: configTouched } = useConfigOpen();
   const [run, setRun] = useState<Run | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The fix the failure named (platform/lib/fixes), keyed to its message so a
+  // later error never inherits it.
+  const [errorFix, setErrorFix] = useState<{ text: string; fix: string | null } | null>(null);
   const [picking, setPicking] = useState(false);
   const [starting, setStarting] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
@@ -243,7 +248,10 @@ export function SpeechStage({ model, entry, transcribeModel }: {
         setRun(null);
       }
     } catch (e) {
-      if (aliveRef.current) setError((e as Error).message);
+      if (aliveRef.current) {
+        setError((e as Error).message);
+        setErrorFix({ text: (e as Error).message, fix: fixOf(e) });
+      }
     } finally {
       if (aliveRef.current) setStarting(false);
     }
@@ -406,6 +414,7 @@ export function SpeechStage({ model, entry, transcribeModel }: {
         }} />}
 
         {error && <p className="pg-error">{error}</p>}
+        {error && errorFix?.text === error && <FixButton fix={errorFix.fix} />}
 
         {run && (
           <div className="pg-answer-block">

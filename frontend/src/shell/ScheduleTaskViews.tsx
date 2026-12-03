@@ -199,6 +199,7 @@ import { runAgent } from "@apps/claude/protocol/agent";
 // takes its filter type, its empty value and its filter function from the same
 // module it takes the views from.
 import { useRowFit } from "./row-fit";
+import { seedStart, useRowFold } from "@platform/lib/row-fold";
 import { TaskIconPick } from "./TaskIconPick";
 import {
   PEEK_OPEN_CLASS,
@@ -298,21 +299,8 @@ function observeResize(el: Element, cb: () => void): () => void {
   };
 }
 
-/** How many rows the first paint draws in full before the observer has said
- *  which are in view — a screen and a half of closed rows, starting a little
- *  above where the restored scroll offset lands (`REVEAL_SEED_ABOVE`). The
- *  rest paint as placeholders and are revealed by the observer's first
- *  report, which lands before the next frame. */
-const REVEAL_SEED = 40;
-const REVEAL_SEED_ABOVE = 8;
-/** A closed row's height before any has been measured, for turning the
- *  restored scroll offset into a row index. An estimate, used once: the
- *  observer's first report replaces it. */
-const REVEAL_ROW_GUESS_PX = 38;
-/** How far past the viewport a row is still drawn in full: two viewports each
- *  way, so a wheel fling of ordinary speed never shows a placeholder and a
- *  row the reader is about to reach is already there. */
-const REVEAL_MARGIN = "200% 0px";
+// The fold's band — the seed, the margin, the observer — lives in
+// `platform/lib/row-fold.ts`, shared with the Claude home's Recent chats.
 
 
 // ---- icons -------------------------------------------------------------------
@@ -2642,7 +2630,7 @@ export function TaskList({
       // once, but reading the section off the node is the answer that cannot
       // disagree with it (CodeRabbit, #1855); the deepest key is the fallback
       // for a row not drawn yet.
-      const row = elsByKey.current.get(rowKeys[arrived] ?? "");
+      const row = fold.nodeOf(rowKeys[arrived] ?? "");
       const section = (row instanceof HTMLElement ? row.closest<HTMLElement>(".tasks-group") : null)
         ?? listRef.current
           ?.querySelector(`#tasks-group-${groupBy}-${deepest}`)
@@ -2824,128 +2812,16 @@ export function TaskList({
   const fit = useRowFit(listRef, peekOn, floored, tasks);
 
   // ---- the fold --------------------------------------------------------------
-  // WHICH ROWS ARE DRAWN IN FULL (2026-10-05, macOS 14 native windows). Every
-  // `.tasks-node` stays in the DOM in the list's order — the peek walk, the
-  // end-row corner rules, the hairlines, scroll memory and the row-fit sample
-  // all read the list as a DOM and none of them has to change — but a node
-  // outside the band around the viewport renders one placeholder of its last
-  // measured height instead of its row. A hover on this page is a style pass
-  // over everything mounted, and on Safari 17's engine 700 full rows cost
-  // 125 ms per pointer move; ~60 full rows and 640 one-element placeholders
-  // cost a tenth of that. `content-visibility: auto` would do this in one CSS
-  // line on engines that have it, and Safari 17 is not one of them (and its
-  // paint containment clips the count tooltip that hangs below the last ring).
-  //
-  // The band is one IntersectionObserver rooted on the scroller, two viewports
-  // each way (REVEAL_MARGIN). Before it has reported once, the first
-  // REVEAL_SEED rows are the band, so the first paint is a screen and a half
-  // of real rows and not a frame of placeholders.
-  // KEYED BY THE ROW'S REACT KEY, NOT `task.key` (Bugbot, #1384): `rowKeys`
-  // stays on the task's number through the `pending:<entry>` → session-id
-  // handoff so the row does not remount, and a fold keyed on the name would
-  // have folded that row for a frame at the exact moment `taskListKeys` was
-  // added to stop it blinking.
-  const [revealed, setRevealed] = useState<ReadonlySet<string>>(() => new Set());
-  const observed = useRef(false);
-  // The registry both the observer and the focus tracking read: which node
-  // element is which task, and back.
-  const nodesByEl = useRef(new Map<Element, string>());
-  const elsByKey = useRef(new Map<string, Element>());
-  // What a folded node is sized to: the height its row had when it left the
-  // band (`clientHeight`, so the hairline the stylesheet adds between nodes is
-  // not counted twice), or the closed-row height read off the first closed row
-  // seen, for a row that has never been drawn. Measured, never typed: the row
-  // is a flex line centred on the ring slot, so its height is the tallest
-  // child's, not line-height plus padding — and Safari has no scroll anchoring
-  // to hide a two-pixel guess when rows above the viewport reveal.
-  const heights = useRef(new Map<string, number>());
-  const closedHeight = useRef<number | null>(null);
-  const io = useRef<IntersectionObserver | null>(null);
-  // THE ROW THE KEYBOARD IS ON, pinned open: a focused row that folded would
-  // blur to the document and the next Tab would start from the top of the
-  // page. Set from the scroller's own focus events, so no row has to report.
-  const [focusedKey, setFocusedKey] = useState<string | null>(null);
-
-  const onNode = useCallback((key: string, el: HTMLDivElement | null) => {
-    const prev = elsByKey.current.get(key);
-    if (prev && prev !== el) {
-      nodesByEl.current.delete(prev);
-      io.current?.unobserve(prev);
-    }
-    if (el) {
-      nodesByEl.current.set(el, key);
-      elsByKey.current.set(key, el);
-      io.current?.observe(el);
-    } else {
-      elsByKey.current.delete(key);
-    }
-  }, []);
-
-  useEffect(() => {
-    const root = listRef.current;
-    if (!root || typeof IntersectionObserver === "undefined") return;
-    const obs = new IntersectionObserver(
-      (entries) => {
-        // THE FIRST REPORT ALWAYS RENDERS (Bugbot, #1384): `observed` is a
-        // ref, so flipping it is invisible to React, and a report that
-        // happens to match the set already held would bail out of
-        // `setRevealed` and leave the seed paint on screen for good. A fresh
-        // Set the first time, whatever it holds.
-        const first = !observed.current;
-        observed.current = true;
-        const came: string[] = [];
-        const went: string[] = [];
-        for (const entry of entries) {
-          const el = entry.target as HTMLElement;
-          const key = nodesByEl.current.get(el);
-          if (!key) continue;
-          const full = !el.classList.contains("is-folded");
-          if (entry.isIntersecting) {
-            came.push(key);
-            // A closed row in full — its row and nothing under it — is the
-            // closed-row height every never-drawn placeholder is sized to.
-            if (closedHeight.current === null && full && el.childElementCount === 1) {
-              closedHeight.current = el.clientHeight;
-            }
-          } else {
-            if (full) heights.current.set(key, el.clientHeight);
-            went.push(key);
-          }
-        }
-        if (!first && !came.length && !went.length) return;
-        setRevealed((cur) => {
-          let next: Set<string> | null = first ? new Set(cur) : null;
-          for (const key of came) {
-            if (cur.has(key)) continue;
-            next ??= new Set(cur);
-            next.add(key);
-          }
-          for (const key of went) {
-            if (!cur.has(key)) continue;
-            next ??= new Set(cur);
-            next.delete(key);
-          }
-          return next ?? cur;
-        });
-      },
-      { root, rootMargin: REVEAL_MARGIN },
-    );
-    io.current = obs;
-    for (const el of nodesByEl.current.keys()) obs.observe(el);
-    return () => {
-      obs.disconnect();
-      io.current = null;
-      // The scroller is going; when it comes back (a stale empty, see
-      // `staleEmptied`, or a filter that emptied and refilled) the seed
-      // applies again until the new observer speaks — re-centred on the
-      // offset the restore will pay, and over a cleared set, so the new
-      // observer's report is news and not a repeat (Bugbot, #1384).
-      observed.current = false;
-      setRevealed(new Set());
-    };
-    // The scroller mounts with the first rows and unmounts with the last
-    // (`hasRows`, declared below this hook), and the observer follows it.
-  }, [tasks.length > 0]);
+  // WHICH ROWS ARE DRAWN IN FULL (2026-10-05, macOS 14 native windows): every
+  // `.tasks-node` stays in the DOM in order, and a node outside the band around
+  // the viewport renders one placeholder of its last measured height instead of
+  // its row. The band, its seed, the measurements and the focus pin are
+  // `useRowFold`'s (platform/lib/row-fold.ts, which carries the whole note), shared
+  // with the Claude home's Recent chats since 2026-12-03. This list is its own
+  // scroller, so the observer is rooted on `listRef` itself, and it is rebuilt
+  // as the scroller mounts with the first rows and unmounts with the last
+  // (`hasRows`, declared below this hook).
+  const fold = useRowFold(listRef, tasks.length > 0);
   // The offset still owed to the reader, or null once it has been paid (or given
   // up on). Rows grow as their fetched threads land, so the wanted offset is
   // often past the end of the list for the first few frames; it is re-applied
@@ -3131,9 +3007,7 @@ export function TaskList({
     owed.current
     ?? settled.current
     ?? (staleEmptied.current ? memory.current.scroll || 0 : 0);
-  const seedFrom = observed.current
-    ? 0
-    : Math.max(0, Math.floor(seedScroll / REVEAL_ROW_GUESS_PX) - REVEAL_SEED_ABOVE);
+  const seedFrom = fold.observed ? 0 : seedStart(seedScroll);
 
   if (!hasRows) {
     return (
@@ -3154,19 +3028,16 @@ export function TaskList({
         // thread's, and a row restored open from memory was never measured),
         // the peeked and selected rows (the halo and the "where you were"
         // wash must not vanish under the reader), and the row the keyboard
-        // is on.
+        // is on (that last pin is `fold.folds`' own).
         folded={
-          (observed.current
-            ? !revealed.has(rowKeys[ix] ?? task.key)
-            : ix < seedFrom || ix >= seedFrom + REVEAL_SEED)
+          fold.folds(rowKeys[ix] ?? task.key, ix, seedFrom)
           && !expanded.has(task.key)
           && peeked !== task.key
           && selected !== task.key
-          && focusedKey !== (rowKeys[ix] ?? task.key)
         }
-        height={heights.current.get(rowKeys[ix] ?? task.key) ?? closedHeight.current}
+        height={fold.heightOf(rowKeys[ix] ?? task.key)}
         rowKey={rowKeys[ix] ?? task.key}
-        onNode={onNode}
+        onNode={fold.onNode}
         task={task}
         home={home}
         // The PR view's `#N` chip takes the folder chip's slot (see PrNumChip).
@@ -3225,16 +3096,11 @@ export function TaskList({
         // would mean the first floored frame had no number yet.
         style={peekOn ? ({ "--tasks-row-need": `${fit.need}px` } as React.CSSProperties) : undefined}
         onScroll={onScroll}
-        // The fold's focus pin (see `focusedKey`): which node the focus is in,
-        // resolved through the registry, and cleared when focus leaves the list.
-        onFocus={(e) => {
-          const node = (e.target as HTMLElement).closest(".tasks-node");
-          setFocusedKey(node ? nodesByEl.current.get(node) ?? null : null);
-        }}
-        onBlur={(e) => {
-          const to = e.relatedTarget as Node | null;
-          if (!to || !listRef.current?.contains(to)) setFocusedKey(null);
-        }}
+        // The fold's focus pin (row-fold.ts `focusedKey`): which node the
+        // focus is in, resolved through the registry, and cleared when focus
+        // leaves the list.
+        onFocus={fold.onFocus}
+        onBlur={fold.onBlur}
       >
       {/* THE SCROLLER ABOVE IS THE BORDERED BOX, and this frame is the plain
           wrapper inside it (styles/tasks.css): the bar runs down the inside of
@@ -3307,6 +3173,7 @@ export function TaskRowItem({
   onQueued,
   onReload,
   selected = false,
+  fold,
 }: {
   task: Task;
   /** For the marks that spell a path with `~` (the file mark's caption). */
@@ -3337,29 +3204,62 @@ export function TaskRowItem({
   /** The chat the reader last picked (platform/lib/last-chat): the Tasks
    *  page's own "the one I just read" wash (`.is-selected`). */
   selected?: boolean;
+  /**
+   * THE FOLD, FOR A BORROWED LIST LONG ENOUGH TO NEED ONE (2026-12-03). The
+   * Claude home's Recent chats is not short — 281 rows for `~/Fused` — so it
+   * folds the way the List does (platform/lib/row-fold.ts): the host owns the band
+   * and says per row whether it is in it, and this row becomes the List's
+   * own `TaskRow`, placeholder and all. Absent, the row is `TaskNode` bare,
+   * which is right for a list that is genuinely short (the Home tab's Tasks
+   * widget).
+   */
+  fold?: {
+    folded: boolean;
+    height: number | null;
+    rowKey: string;
+    onNode: (key: string, el: HTMLDivElement | null) => void;
+  };
 }) {
+  // ONE PRESS FOR THE LIFE OF A FOLDING ROW. A host builds `onPress` fresh on
+  // every render (Lists' `pick`), and a folding list re-renders on every band
+  // change while the reader scrolls — so handed straight through, the press
+  // was the one prop that broke `TaskRow`'s memo and re-drew every row in the
+  // band per observer report. The latest press is held instead and called
+  // through one stable function; whether there IS a press (which is what makes
+  // the row inert or not) is still read off `onPress` itself.
+  const pressRef = useRef(onPress);
+  pressRef.current = onPress;
+  const press = useCallback(() => pressRef.current?.(), []);
+  const node: TaskNodeProps = {
+    task,
+    home,
+    showProject: false,
+    folderMissing: false,
+    open: false,
+    selected,
+    onSelect: NO_OP,
+    onToggle: NO_OP,
+    loading: false,
+    onRetry: NO_OP,
+    read: NO_READ,
+    onRead: NO_OP,
+    onReadAll: NO_OP,
+    onUnreadAll: NO_OP,
+    onSettleAll: NO_OP,
+    variant: "chat",
+    chatHref: href,
+    ...(onPress ? { onChatPress: fold ? press : onPress } : {}),
+    ...(onQueued ? { onQueued } : {}),
+    ...(onReload ? { onReload } : {}),
+  };
+  if (!fold) return <TaskNode {...node} />;
   return (
-    <TaskNode
-      task={task}
-      home={home}
-      showProject={false}
-      folderMissing={false}
-      open={false}
-      selected={selected}
-      onSelect={NO_OP}
-      onToggle={NO_OP}
-      loading={false}
-      onRetry={NO_OP}
-      read={NO_READ}
-      onRead={NO_OP}
-      onReadAll={NO_OP}
-      onUnreadAll={NO_OP}
-      onSettleAll={NO_OP}
-      variant="chat"
-      chatHref={href}
-      {...(onPress ? { onChatPress: onPress } : {})}
-      {...(onQueued ? { onQueued } : {})}
-      {...(onReload ? { onReload } : {})}
+    <TaskRow
+      {...node}
+      folded={fold.folded}
+      height={fold.height}
+      rowKey={fold.rowKey}
+      onNode={fold.onNode}
     />
   );
 }
@@ -3380,8 +3280,10 @@ type TaskNodeProps = Parameters<typeof TaskNode>[0];
  * first element, and a placeholder that paid for all of that would be half a
  * row. The row's transient state (a note under it, a confirm) goes with the
  * row when it folds; the rows that can be mid-gesture are pinned and never
- * fold. `TaskRowItem` above spends `TaskNode` bare — a borrowed list is short
- * and has no scroller of its own to observe.
+ * fold. `TaskRowItem` above is this row too when its host hands it a `fold`
+ * (the Claude home's Recent chats, whose scroller is the home's and not its
+ * own — row-fold.ts `scrollerOf`), and `TaskNode` bare when it does not: a
+ * borrowed list is not always short any more, but the Home tab's widget is.
  */
 const TaskRow = memo(function TaskRow({
   folded,

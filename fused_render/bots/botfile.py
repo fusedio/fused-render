@@ -689,7 +689,10 @@ def _install_marketplace(slug: str) -> dict:
         time.sleep(1.0)
         job = (mkt.list_jobs().get("jobs") or {}).get(slug) or job
     if job.get("state") == "error":
-        return {"ok": False, "state": "error", "error": job.get("error") or job.get("message") or "install failed"}
+        # The job's `fix` (no real git, gh signed out — fused_render/fixes.py)
+        # rides along to the row's button.
+        return {"ok": False, "state": "error", "error": job.get("error") or job.get("message") or "install failed",
+                **({"fix": job["fix"]} if job.get("fix") else {})}
     copy = _market_copy(slug)
     return {"ok": True, "state": "installed", "path": job.get("path") or (copy or {}).get("path")}
 
@@ -719,8 +722,10 @@ def _install_github(row: dict) -> dict:
     try:
         staged = appfetch.download_github_app(url)
     except (appfetch.FetchError, appfile_git.GitInstallError, appfile.AppFileError, OSError) as e:
+        fix = getattr(e, "fix", None)  # no real git / gh signed out: the row's button
         return {"ok": False, "state": "error",
-                "error": f"could not clone {repo} from GitHub: {e or e.__class__.__name__}"}
+                "error": f"could not clone {repo} from GitHub: {e or e.__class__.__name__}",
+                **({"fix": fix} if fix else {})}
     # OSError/ValueError too: appfile_git.install's post-place steps (git config, record writes) must fail this
     # row, never escape _install_apps and fail the whole POST before the bot exists.
     try:
@@ -735,7 +740,9 @@ def _install_github(row: dict) -> dict:
         st = e.target["state"]
         return {"ok": False, "state": st, "error": "skipped: " + _BUNDLED_REASON.get(st, f"state {st!r} needs confirmation")}
     except (appfile.AppFileError, OSError, ValueError) as e:
-        return {"ok": False, "state": t["state"], "error": f"could not install {repo} from GitHub: {e}"}
+        fix = getattr(e, "fix", None)
+        return {"ok": False, "state": t["state"], "error": f"could not install {repo} from GitHub: {e}",
+                **({"fix": fix} if fix else {})}
     return {"ok": True, "state": done.get("action") or "installed", "path": done["path"]}
 
 

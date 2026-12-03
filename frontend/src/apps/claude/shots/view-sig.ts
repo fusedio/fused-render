@@ -1,4 +1,4 @@
-// WHICH VIEW A PICTURE IS OF (SPEC §56 WS-56, D1572): a page's camera
+// WHICH VIEW A PICTURE IS OF (SPEC §56 WS-56, D1575): a page's camera
 // screenshot and the badged overview of its notes, taken of the same page in
 // the same view, are the same picture twice — and one message sends only the
 // badged one. "The same view" is read off the captured frame's document at the
