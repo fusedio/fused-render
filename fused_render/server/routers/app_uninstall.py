@@ -24,12 +24,16 @@ drops the hub snapshot so the card is gone on the next fetch.
 
 The app's own experts (experts/owned.py) live in the experts root, not in the
 folder, so no kind removes them by itself. Only kind `folder` lets them go:
-its folder really goes, so the preflight lists them and the request's
-`remove_experts` decides: false (the default) keeps each as the user's own
-expert, true deletes them (`owned.forget_app`), once the folder is gone (a
-refused or failed uninstall leaves them as they were). A `linked` or
-`showcase` uninstall leaves the folder where it is, still naming its
-experts, so the preflight lists none and nothing is forgotten.
+its folder really goes, so the preflight lists the experts whose home is THAT
+folder (`owned.homed_in`) and the request's `remove_experts` decides: false
+(the default) keeps each as the user's own expert, true deletes them
+(`owned.forget_app`), once the folder is gone (a refused or failed uninstall
+leaves them as they were). An expert of the same app id at home in another
+folder (a linked folder, a hand copy) is never touched. A folder already gone
+at uninstall time (a retry after a crash) still frees the experts recorded as
+at home there. A `linked` or `showcase` uninstall leaves the folder where it
+is, still naming its experts, so the preflight lists none and nothing is
+forgotten.
 """
 from __future__ import annotations
 
@@ -143,18 +147,18 @@ def _app_id_for(path: str) -> str | None:
     return aid
 
 
-def _owned_experts(app_id: str | None) -> list[dict]:
-    """`[{id, name, memory_lines, skills}]` for the experts the app owns —
-    what "Remove it too" would delete. Never raises: an experts layer that
-    fails lists none, and the uninstall then leaves them alone."""
-    if not app_id:
-        return []
+def _owned_experts(path: str, app_id: str | None) -> list[dict]:
+    """`[{id, name, memory_lines, skills}]` for the experts whose home is
+    the folder `path` (`owned.homed_in`: by their record when the folder is
+    already gone, `app_id` then None) — exactly what the uninstall acts on.
+    Never raises: an experts layer that fails lists none, and the uninstall
+    then leaves them alone."""
     try:
         from fused_render.experts import owned
 
-        experts = owned.owned_by(app_id)
+        experts = owned.homed_in(path, app_id)
     except Exception:  # noqa: BLE001 — the dialog's numbers never fail the preflight
-        logger.warning("owned experts: could not list the experts of %s", app_id, exc_info=True)
+        logger.warning("owned experts: could not list the experts of %s", path, exc_info=True)
         return []
     rows = []
     for s in experts:
@@ -169,9 +173,7 @@ def _preflight_experts(path: str, kind: str) -> list[dict]:
     them)."""
     if kind != KIND_FOLDER:
         return []
-    aid = _app_id_for(path)
-    rows = _owned_experts(aid)
-    return [] if rows and _shared_id(path, aid) else rows
+    return _owned_experts(path, _app_id_for(path))
 
 
 def _memory_lines(home: str) -> int:
@@ -190,31 +192,27 @@ def _skill_count(home: str) -> int:
         return 0
 
 
-def _shared_id(path: str, app_id: str | None) -> bool:
-    """Whether another workspace folder still declares `app_id` (a hand copy
-    of this app): its experts are that copy's too, so this uninstall leaves
-    them alone and the dialog offers no choice about them."""
-    if not app_id:
-        return False
-    try:
-        from fused_render import appfile
-
-        return appfile.workspace_app_with_id(app_id, ignore=path) is not None
-    except Exception:  # noqa: BLE001 — unknown reads as shared: never delete on a guess
-        logger.warning("owned experts: could not look for other copies of %s", app_id, exc_info=True)
-        return True
-
-
-def _forget_experts(path: str, app_id: str | None, remove: bool) -> list[dict]:
-    """`owned.forget_app` once the app is gone. Never raises."""
-    if not app_id or _shared_id(path, app_id):
-        return []
+def _adopt_experts(path: str) -> None:
+    """Before the folder goes: record it as the home of every expert it
+    would adopt (`owned.adopt_homes`), so `_forget_experts` finds them by
+    their record once it is gone. Never raises."""
     try:
         from fused_render.experts import owned
 
-        return owned.forget_app(app_id, remove=remove)
+        owned.adopt_homes(path)
+    except Exception:  # noqa: BLE001
+        logger.warning("owned experts: could not record the homes in %s", path, exc_info=True)
+
+
+def _forget_experts(path: str, app_id: str | None, remove: bool) -> list[dict]:
+    """`owned.forget_app` for the experts at home in `path`, once the app is
+    gone. Never raises."""
+    try:
+        from fused_render.experts import owned
+
+        return owned.forget_app(app_id, remove=remove, app_dir=path)
     except Exception:  # noqa: BLE001 — the app is already uninstalled; its experts stay as they were
-        logger.warning("owned experts: could not forget the experts of %s", app_id, exc_info=True)
+        logger.warning("owned experts: could not forget the experts of %s", path, exc_info=True)
         return []
 
 
@@ -359,6 +357,7 @@ def api_uninstall(body: dict = Body(...), x_fused: str | None = Header(default=N
     result: dict = {"ok": True, "path": folder, "kind": kind, "keep_data": keep_data,
                     "removed_files": False, "data_kept_at": None}
     if kind == KIND_FOLDER and exists:
+        _adopt_experts(path)
         if keep_data:
             try:
                 result["removed_entries"] = _strip_app_files(path)
@@ -388,10 +387,12 @@ def api_uninstall(body: dict = Body(...), x_fused: str | None = Header(default=N
         app_hidden.hide(path)
     result.update(desk_router._archive_folder(folder))
     result["pruned"] = app_state_remove.prune_stores(path)
-    # Only when the folder really went: a linked or showcase folder stays and
-    # still names its experts, so forgetting them would only orphan them.
+    # Only when the folder really went (or was already gone: a retry after a
+    # crash still frees the experts at home there): a linked or showcase
+    # folder stays and still names its experts, so forgetting them would only
+    # orphan them.
     result["experts"] = (_forget_experts(path, app_id, remove_experts)
-                         if kind == KIND_FOLDER and result["removed_files"] else [])
+                         if kind == KIND_FOLDER and (result["removed_files"] or not exists) else [])
     apps_router._reset_snapshot()
     logger.info("uninstalled %s (%s, keep_data=%s)", folder, kind, keep_data)
     return result

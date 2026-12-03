@@ -477,7 +477,7 @@ def apply_experts_later(app_dir: str) -> None:
         logger.warning("owned experts: apply after install failed for %s", app_dir, exc_info=True)
 
 
-def packed_experts(fused_path: str, manifest: dict | None = None) -> list[dict]:
+def packed_experts(fused_path: str, manifest: dict | None = None, target_dir: str | None = None) -> list[dict]:
     """The install page's ``experts`` block: one row per expert the file's
     entry page names AND carries as its packed file (the first
     `owned.MAX_APPLIED` of those, as apply takes), read straight out of the
@@ -490,9 +490,13 @@ def packed_experts(fused_path: str, manifest: dict | None = None) -> list[dict]:
     expert of this app's yet), ``update`` (this app's expert is here and the
     file differs from what it last applied), ``same`` (it was applied
     already), ``source`` (this Mac is where the expert lives; the file is not
-    applied over it), ``removed`` (the user deleted the app's expert; the
-    file does not bring it back), ``off`` (Experts are switched off). Taken
-    from this app's OWN expert (`owned.local`), never from lineage alone."""
+    applied over it), ``removed`` (the user deleted the app's expert, or its
+    source here; the file does not bring it back), ``elsewhere`` (this app's
+    expert is here at home in another folder of the app, ``target_dir`` being
+    where the install lands: apply there leaves it alone; ``provider`` names
+    that folder), ``off`` (Experts are switched off). Taken from this app's
+    OWN expert (`owned.local`), never from lineage alone, and from its home
+    as apply reads it (`owned.home_of`)."""
     try:
         manifest = manifest or read_manifest(fused_path)
         if manifest.get("fused_app_file") != container.VERSION:
@@ -508,13 +512,14 @@ def packed_experts(fused_path: str, manifest: dict | None = None) -> list[dict]:
         if not ids:
             return []
         app_id = app_id_of(manifest)
-        return [_probe_packed(fused_path, manifest, owned, app_id, d) for d in ids]
+        return [_probe_packed(fused_path, manifest, owned, app_id, d, target_dir) for d in ids]
     except Exception:  # noqa: BLE001 — a display block never fails the install page
         logger.warning("owned experts: could not read the experts in %s", fused_path, exc_info=True)
         return []
 
 
-def _probe_packed(fused_path: str, manifest: dict, owned, app_id: str | None, d: str) -> dict:
+def _probe_packed(fused_path: str, manifest: dict, owned, app_id: str | None, d: str,
+                  target_dir: str | None = None) -> dict:
     from fused_render.experts import expertfile
 
     scratch = tempfile.mkdtemp(prefix="fused-appfile-expert-")
@@ -534,13 +539,17 @@ def _probe_packed(fused_path: str, manifest: dict, owned, app_id: str | None, d:
             return {**row, "state": "off"}
         s = owned.local(app_id, d) if app_id else None
         if s is None:
-            state = "removed" if app_id and owned._tombstoned_for(d, app_id) else "new"
-        elif s.id == d:
-            state = "source"
-        else:
-            applied = expertfile._origin(s.home).get("applied_sha")
-            state = "same" if applied == hashlib.sha256(raw).hexdigest() else "update"
-        return {**row, "state": state}
+            gone = app_id and (owned._tombstoned_for(d, app_id) or owned._source_was_here(d, app_id))
+            return {**row, "state": "removed" if gone else "new"}
+        if s.id == d:
+            return {**row, "state": "source"}
+        # Apply's own rule (`owned._claim`): it touches the expert only from its home, or adopts the folder the
+        # install lands in when it has none (that folder names it once installed).
+        home = owned.home_of(s)
+        if home is not None and not owned._same_folder(home, target_dir):
+            return {**row, "state": "elsewhere", "provider": os.path.basename(home.rstrip("/\\"))}
+        applied = expertfile._origin(s.home).get("applied_sha")
+        return {**row, "state": "same" if applied == hashlib.sha256(raw).hexdigest() else "update"}
     except Exception as exc:  # noqa: BLE001 — one bad packed file is its own row, never the page's error
         logger.info("owned experts: packed %s in %s unreadable: %s", d, fused_path, exc)
         return {"id": d, "error": str(exc) or type(exc).__name__}

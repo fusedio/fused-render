@@ -3,8 +3,8 @@
 // here offers Restore while the app still carries its packed file; one still installing or not on this Mac says so
 // (with the server's reason when it has one). "New expert for this app" and "Use an expert you have" are the app's
 // owner's alone (`owner`: a reader's or trier's copy must not get its tracked entry page edited). "Pack expert"
-// writes the packed file a publish would, offered while a ready expert's original lives on this Mac (`source`), the
-// only kind pack rewrites. In the header, never on the Overview tab (owner rule), and a direct `> button` of
+// writes the packed file a publish would, offered to the owner while a ready expert's original lives on this Mac and
+// this folder is its home (`source`): the only place pack writes. In the header, never on the Overview tab (owner rule), and a direct `> button` of
 // `.app-page-actions` so it takes the header's 36px size and folds to its icon with Share and Open
 // (app-page-fit.ts). Nothing is drawn or fetched while Experts is switched off; the user's own experts (for "Use an
 // expert you have") are read each time the menu opens, never on the page's mount.
@@ -121,7 +121,8 @@ export function AppExpertsControl({ dir, name, owner }: { dir: string; name: str
   if (!on) return null;
 
   const ready = (rows ?? []).filter((r) => r.state === "ready" && r.expert);
-  const canPack = ready.some((r) => r.source);
+  // The server refuses any other folder too; it is never offered there.
+  const canPack = owner && ready.some((r) => r.source);
   const label =
     rows && rows.length === 1 && ready.length === 1
       ? ready[0].expert!.name

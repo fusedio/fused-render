@@ -60,9 +60,8 @@ def _created(home: str) -> float:
     return getattr(st, "st_birthtime", None) or st.st_mtime
 
 
-# The app that owns an expert, for its row's "from <App>" line: found by the expert's folder when that is the app
-# (the author's side, `owned.link`), else by one walk of the workspace, kept for a short while since the Bots page
-# polls the list.
+# The app that owns an expert, for its row's "from <App>" line: its home folder (`owned.home_of`), else by one walk
+# of the workspace, kept for a short while since the Bots page polls the list.
 _PLACES_TTL_S = 30.0
 _PLACES: dict = {"at": 0.0, "map": None, "root": None}
 _PLACES_LOCK = threading.Lock()
@@ -95,10 +94,11 @@ def _app_place(s: store.Expert, cache: dict) -> dict:
     """`{app_name, app_dir}` of the installed app that owns `s`, both None when it owns none or none is found."""
     if not s.app:
         return {"app_name": None, "app_dir": None}
-    if s.app not in cache:
-        where = s.folder if s.folder and owned.app_id_of(s.folder) == s.app else None
-        cache[s.app] = where or _workspace_apps_by_id().get(s.app)
-    where = cache[s.app]
+    where = owned.home_of(s)
+    if where is None:
+        if s.app not in cache:
+            cache[s.app] = _workspace_apps_by_id().get(s.app)
+        where = cache[s.app]
     return {"app_name": os.path.basename(where.rstrip(os.sep)) if where else None, "app_dir": where}
 
 

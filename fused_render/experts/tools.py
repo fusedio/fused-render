@@ -175,7 +175,8 @@ def _app_id(app_dir: str) -> str:
 
 def task_context(file: str) -> dict:
     """What agent.py's `_record_experts` writes beside the roster for a task in `file`: the enclosing app (`app`,
-    "" for none) and the names of the experts it owns (`mine`). Never raises."""
+    "" for none) and the names of the experts a task there may change (`mine`, `_owns`: the app's own experts
+    whose home is this folder). Never raises."""
     target = file if os.path.isdir(file or "") else os.path.dirname(file or "")
     app_dir = app_of(target)
     mine: list[str] = []
@@ -184,16 +185,25 @@ def task_context(file: str) -> dict:
         try:
             from fused_render.experts import owned
 
-            mine = sorted(s.name for s in owned.owned_by(app_id))
+            mine = sorted(s.name for s in owned.owned_by(app_id) if owned.belongs(s, app_dir))
         except Exception:  # noqa: BLE001
             mine = []
     return {"app": app_dir, "mine": mine}
 
 
 def _owns(spec, app_dir: str) -> bool:
-    """Whether `spec` belongs to the app at `app_dir`. Both ids must be there: no owner never matches no app."""
+    """Whether `spec` belongs to the app at `app_dir`: the same app id (both there: no owner never matches no app)
+    AND `app_dir` is its home folder, or the folder that would adopt it (`owned.belongs`), so a task in a Try copy,
+    a Community copy or a hand copy of the app never changes the expert of the folder it came from."""
     app_id = _app_id(app_dir)
-    return bool(app_id) and bool(spec.app) and spec.app == app_id
+    if not (app_id and spec.app and spec.app == app_id):
+        return False
+    try:
+        from fused_render.experts import owned
+
+        return owned.belongs(spec, app_dir)
+    except Exception:  # noqa: BLE001 — cannot tell: no reach
+        return False
 
 
 def _not_yours(spec) -> str:
@@ -381,14 +391,24 @@ def create(body=Body(None), x_fused: str | None = Header(None)):
                 why = _skill_refusal(old.home, s_name)
                 if why:
                     raise ValueError(why)
-            old = _write_settings(old, fields, subject)
-            for s_name, trigger, text in skills:
-                _save_skill(old.home, s_name, trigger, text)
         except ValueError as exc:
             return _error(str(exc))
-        # Only the skills it wrote: a pathspec naming nothing tracked or present fails the whole commit.
-        history.commit(old.home, "Revised by a task", [paths.MANIFEST, "CLAUDE.md"]
-                       + [os.path.join(".claude", "skills", n) for n, _, _ in skills])
+        # The skills first, then the settings, and whatever was written is committed even when a write fails part
+        # way: a revise never leaves a half-written expert with uncommitted files.
+        written: list[str] = []
+        try:
+            for s_name, trigger, text in skills:
+                _save_skill(old.home, s_name, trigger, text)
+                written.append(os.path.join(".claude", "skills", s_name))
+            written += [paths.MANIFEST, "CLAUDE.md"]  # both are always there: a failure between them commits either
+            old = _write_settings(old, fields, subject)
+        except (ValueError, OSError) as exc:
+            # Only the skills it wrote: a pathspec naming nothing tracked or present fails the whole commit.
+            history.commit(old.home, "Revised by a task (part of it)", written or [paths.MANIFEST])
+            if isinstance(exc, ValueError):
+                return _error(str(exc))
+            return _error(_write_failed(old, "revise", exc, written), 500)
+        history.commit(old.home, "Revised by a task", written)
         _point(old, who)
         return {"text": f"Revised the {old.name} expert of {app_name}." + _skills_said(skills) + " " + _usable(old)}
 
@@ -420,6 +440,13 @@ def create(body=Body(None), x_fused: str | None = Header(None)):
                     f"now names it, and publishing the app carries it." + _skills_said(skills) + " " + _usable(spec)}
 
 
+def _write_failed(spec, what: str, exc: OSError, written: list | None = None) -> str:
+    """The plain sentence for a write that failed part way (a full disk, a file the user locked)."""
+    why = " ".join(str(getattr(exc, "strerror", None) or exc or type(exc).__name__).split()).rstrip(".")
+    kept = (" What was written before that is saved." if written else "")
+    return f"Could not {what} the {spec.name} expert: {why}.{kept} Try again once that is fixed."
+
+
 def _skills_said(skills: list) -> str:
     return f" Skills written: {', '.join(n for n, _, _ in skills)}." if skills else ""
 
@@ -446,6 +473,10 @@ def edit(body=Body(None), x_fused: str | None = Header(None)):
         spec = _write_settings(spec, fields, subject)
     except ValueError as exc:
         return _error(str(exc))
+    except OSError as exc:
+        # The manifest may be written and the charter not: what was written is committed, not left half done.
+        history.commit(spec.home, "Edited by a task (part of it)", [paths.MANIFEST, "CLAUDE.md"])
+        return _error(_write_failed(spec, "edit", exc, [paths.MANIFEST]), 500)
     history.commit(spec.home, "Edited by a task", [paths.MANIFEST, "CLAUDE.md"])
     _point(spec, who)
     renamed = f" It is now called {spec.name}." if spec.name != was else ""
@@ -469,6 +500,11 @@ def skill_save(body=Body(None), x_fused: str | None = Header(None)):
         _save_skill(spec.home, s_name, trigger, text)
     except ValueError as exc:
         return _error(str(exc))
+    except OSError as exc:
+        if os.path.isfile(hm.skill_path(spec.home, s_name)):
+            history.commit(spec.home, f"Skill {s_name} saved by a task (part of it)",
+                           [os.path.join(".claude", "skills", s_name)])
+        return _error(_write_failed(spec, f"save the skill {s_name} of", exc), 500)
     history.commit(spec.home, f"Skill {s_name} saved by a task", [os.path.join(".claude", "skills", s_name)])
     _point(spec, who)
     return {"text": f"{'Replaced' if existed else 'Added'} the skill {s_name} of the {spec.name} expert."}

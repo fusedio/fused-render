@@ -1082,6 +1082,14 @@ def draft(root: str) -> dict:
 # -- sending ------------------------------------------------------------------------
 
 
+#: Why an expert packed for a listing is not in it: its commit did not reach GitHub.
+PACK_NOT_PUSHED = ("it could not be pushed to GitHub; publish your changes to GitHub, then "
+                   "publish again")
+#: Why a packed expert is not in the commit a listing names.
+PACK_NOT_LISTED = ("it is not in the version on GitHub yet; publish your changes to GitHub, "
+                   "then publish again")
+
+
 def _pack_experts(root: str, rec: dict) -> dict | None:
     """Before the gate: the app's own experts (experts/owned.py) packed into
     the app, committed (`ownsync.pack_experts`) and pushed, so the commit
@@ -1090,24 +1098,33 @@ def _pack_experts(root: str, rec: dict) -> dict | None:
 
     Only from a copy that is level with its GitHub tip before packing: on
     the default branch, HEAD equal to GitHub's tip (nothing unpushed) and
-    no publishing hold (ownsync §16.12). Then exactly the pack commit is
-    pushed (`<commit>:refs/heads/<branch>`, a fast-forward of that tip),
-    and only when its parent is still that tip, so no other commit rides
-    along and no hold is released. Any other copy is not packed here at
-    all: the gate then speaks as it always did, and the user's own Publish
-    now packs (`ownsync.publish_now`). A push that fails leaves the pack
-    commit local, and the gate's "unpushed" sentence names the fix.
+    no publishing hold (ownsync §16.12). Any other copy is not packed here
+    at all: the gate then speaks as it always did, and the user's own
+    Publish now packs (`ownsync.publish_now`). The pack, its commit and its
+    push run under one hold of the sync slot (none free: nothing is packed),
+    and exactly the pack commit is pushed (`<commit>:refs/heads/<branch>`, a
+    fast-forward of that tip), only while its parent is still that tip, so
+    no other commit rides along and no hold is released.
 
-    Answers pack's result with ``included`` narrowed to the packed files
-    the listed commit really carries (the rest move to ``refused``), None
-    when nothing was packed here. Never raises: an expert never blocks a
-    listing."""
+    A push that does not succeed (a protected branch, offline, the parent
+    no longer the tip) never leaves the copy unlistable: the pack commit is
+    undone (`_unpack_commit`: HEAD back to the tip, the packed files back
+    to what they were before packing), so `_gate_publish` sees exactly what
+    it would have without experts, and those experts are `refused` ("it
+    could not be pushed to GitHub"). A packed file written but not
+    committed (git refused) is put back the same way (`_put_back`).
+
+    Answers pack's result narrowed to the packed files the listed commit
+    really carries (`ownsync.carried_experts`; the rest move to
+    ``refused``), None when nothing was packed here. Never raises: an
+    expert never blocks a listing."""
     try:
         from fused_render import git_upstream as gu
         from fused_render.contrib import ownsync, replay
         from fused_render.experts import owned
 
-        if not owned.declared(root) or ownsync.hold_of(root):
+        ids = owned.declared(root)
+        if not ids or ownsync.hold_of(root):
             return None
         info = gh.repo(rec["repo"])
         repo = info.get("full_name") or rec["repo"]
@@ -1115,41 +1132,95 @@ def _pack_experts(root: str, rec: dict) -> dict | None:
         tip = gh.branch_tip(repo, branch)
         if not tip or _head(root) != tip or gu._current_branch(root) != branch:
             return None
-        experts = ownsync.pack_experts(root, identity=ownsync._identity(cached=True))
-        new = (experts or {}).get("committed")
-        if new and _local_ref(root, f"{new}^") == tip:
-            with replay.slot() as held:
-                pushed = held and _ok(ownsync._publish_git(
+        identity = ownsync._identity(cached=True)
+        unpushed: set[str] = set()
+        why = PACK_NOT_LISTED
+        with replay.slot() as held:
+            if not held or _head(root) != tip:
+                return None
+            before = _packed_before(root, ids)
+            experts = ownsync.pack_experts(root, identity=identity)  # the slot nests: one hold throughout
+            new = (experts or {}).get("committed")
+            if experts and experts.get("written") and not new:
+                # Written but not committed (git refused, an ignore rule): an edit left in the tree would stop
+                # the gate (App Doctor's git row), so the files go back to what they were before packing.
+                names = {os.path.basename(p) for p in experts["written"]}
+                _put_back(root, [n for n in names if n in before], before)
+                unpushed = {i for i in ids if owned.packed_name(i) in names}
+            elif new:
+                pushed = _local_ref(root, f"{new}^") == tip and _ok(ownsync._publish_git(
                     root, "push", "--", "origin", f"{new}:refs/heads/{branch}"))
-            if pushed:
-                ownsync.note_seen(root, new)
-            else:
-                logger.info("listing: the pack commit of %s was not pushed", root)
-        return _travelling(root, experts) if experts else experts
+                if pushed:
+                    ownsync.note_seen(root, new)
+                else:
+                    logger.info("listing: the pack commit of %s was not pushed; undoing it", root)
+                    names = _unpack_commit(root, new, before)
+                    unpushed = {i for i in ids if owned.packed_name(i) in names}
+                    why = PACK_NOT_PUSHED
+        if not experts:
+            return experts
+        return ownsync.carried_experts(root, experts, why=why, refuse=unpushed)
     except Exception:  # noqa: BLE001
         logger.warning("listing: packing the experts of %s failed", root, exc_info=True)
         return None
 
 
-def _travelling(root: str, experts: dict) -> dict:
-    """`experts` with ``included`` narrowed to the packed files HEAD carries
-    exactly as they are on disk: one written but not committed (a busy slot,
-    an ignore rule) is not in the commit the row names, and says so."""
+def _packed_before(root: str, ids: list[str]) -> dict[str, bytes | None]:
+    """Each declared expert's packed file in `root` as it is before packing
+    (its bytes, None when there is none): what `_unpack_commit` puts back."""
     from fused_render.experts import owned
 
-    head = _head(root)
-    real = os.path.realpath(root)
-    included, refused = [], list(experts.get("refused") or [])
-    for r in experts.get("included") or []:
-        rel = os.path.relpath(os.path.realpath(os.path.join(root, owned.packed_name(r["id"]))), real)
-        rel = rel.replace(os.sep, "/")
-        if head and _has_path(root, head, rel) and _ok(_g(root, "diff", "--quiet", "HEAD", "--", rel)):
-            included.append(r)
-        else:
-            refused.append({"id": r["id"], "name": r.get("name") or r["id"], "stale": False,
-                            "why": "it is not in the version on GitHub yet; publish your changes to "
-                                   "GitHub, then publish again"})
-    return {**experts, "included": included, "refused": refused}
+    out: dict[str, bytes | None] = {}
+    for d in ids:
+        path = os.path.join(root, owned.packed_name(d))
+        try:
+            with open(path, "rb") as fh:
+                out[owned.packed_name(d)] = fh.read(owned.PACKED_MAX_BYTES + 1)
+        except OSError:
+            out[owned.packed_name(d)] = None
+    return out
+
+
+def _unpack_commit(root: str, new: str, before: dict[str, bytes | None]) -> set[str]:
+    """Undo the pack commit `new` that did not reach GitHub (caller holds the
+    slot): HEAD back to its parent (the tip the copy was level with), the
+    commit's files out of the index, and each packed file back to what it was
+    before packing (`before`, by name; one that was not there is removed), so
+    the copy reads exactly as it did before the pack. Only while HEAD is
+    still `new`. Answers the names of the packed files the commit held
+    (empty when nothing was undone)."""
+    from fused_render.contrib import replay
+
+    if _head(root) != new:
+        return set()
+    parent = _local_ref(root, f"{new}^")
+    listed = _out(_g(root, "diff-tree", "--no-commit-id", "--name-only", "-r", "-z", new))
+    paths = [p for p in listed.split("\0") if p]
+    if not parent or not paths or not replay.ok(replay.git(root, "reset", "-q", "--soft", parent)):
+        logger.warning("listing: the pack commit %s in %s could not be undone", new, root)
+        return set()
+    if not replay.ok(replay.git(root, "--literal-pathspecs", "reset", "-q", "--", *paths)):
+        logger.warning("listing: the packed files of %s stay staged", root)
+    _put_back(root, [p for p in paths if os.path.basename(p) in before], before)
+    return {os.path.basename(p) for p in paths}
+
+
+def _put_back(root: str, rels: list[str], before: dict[str, bytes | None]) -> None:
+    """Each packed file at `rels` (relative to `root`) back to what it was
+    before packing (`before`, by name): its bytes, or removed when it was not
+    there. Never raises."""
+    for rel in rels:
+        name = os.path.basename(rel)
+        path = os.path.join(root, *rel.split("/"))
+        try:
+            if before.get(name) is None:
+                if os.path.lexists(path) and not os.path.isdir(path):
+                    os.unlink(path)
+            else:
+                with open(path, "wb") as fh:
+                    fh.write(before[name])
+        except OSError:
+            logger.warning("listing: %s not put back as it was", path, exc_info=True)
 
 
 def _gate_publish(root: str, rec: dict) -> tuple[str, str, str]:

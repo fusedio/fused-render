@@ -11,20 +11,30 @@ the app. Identity:
   that app AND whose id or recorded lineage (`.expert/origin.json` `expert_id`) is the declared id. Another expert
   of the same lineage here is the user's or another app's, and is never touched or claimed.
 - The **source Mac** for a declared id is the one where `local()` IS the declared id. There the live expert always
-  wins: a packed file is never applied onto it, and only there does `pack` write it into the app.
+  wins: a packed file is never applied onto it.
+- **The home folder.** Every owned expert records the one app folder it belongs to (`.expert/origin.json`
+  `app_dir`, a realpath; `applied_from` is an earlier build's name for it, read as a fallback): `link` records it on
+  the author's Mac, `apply` on a Mac that installed it. `home_of` and `is_home` are the only way anything asks which
+  folder that is, and every operation keys on them: `pack` writes only from the home, `apply` updates only from it,
+  a deleted source leaves its home (`unship_deleted`), an uninstall forgets only the experts whose home it is
+  (`forget_app`), the install page probes against it, and a task reaches only the expert of its own folder
+  (`belongs`). A recorded folder that is gone, or that no longer names the app id and the expert, is no home; the
+  next folder that names them and calls `link`, `apply` or `pack` adopts it (a moved app). An expert with no record
+  adopts the first such caller; a source falls back once to its `folder` when that folder is its app. A Try copy
+  never adopts.
 - `apply` records the sha of the packed file it last applied (`origin.json` `applied_sha`), so opening an app whose
-  file has not changed costs one hash, and the folder it applied it from (`applied_from`, a realpath). That folder
-  is the expert's one provider: another folder with the same app id and declared id never updates it, until the
-  provider no longer exists or no longer names the expert (then the next folder to apply adopts it).
+  file has not changed costs one hash.
 - At most `MAX_APPLIED` declared experts that have a packed file are applied per app, in page order; the install
   page discloses the same set (`appfile.packed_experts`).
-- **Tombstones** (`<experts root>/.state/owned.json`, `{"deleted": {<id>: [{"app", "at"}]}}`): deleting an expert
-  an app owns (`store.delete`) records its ids against that app (one entry per app: a forked copy of an app carries
-  the same declared id under another app id, and deleting its expert must not lift the original's tombstone), so the app's packed file does not install it again
-  on the next open. Both its own id and its lineage are recorded, since either may be what the app declares. A
-  tombstone counts only for that app and only while it has no expert for the id; `restore`, `forget_app` (the
-  app's uninstall) and a fresh `link` clear it. Deleting the SOURCE also takes it out of its app (`unship_deleted`),
-  so a deleted expert stops travelling with the app.
+- **Tombstones** (`<experts root>/.state/owned.json`, `{"deleted": {<id>: [{"app", "at", "dir", "source"}]}}`):
+  deleting an expert an app owns (`store.delete`) records its ids against that app and its home (one entry per app:
+  a forked copy of an app carries the same declared id under another app id, and deleting its expert must not lift
+  the original's tombstone), so the app's packed file does not install it again on the next open. Both its own id
+  and its lineage are recorded, since either may be what the app declares. A tombstone counts only for that app and
+  only while it has no expert for the id; `restore` lifts it, and `forget_app` (the uninstall of its home), a fresh
+  `link` and `unlink` clear it. Deleting the SOURCE also takes it out of its home (`unship_deleted`), so a deleted
+  expert stops travelling with the app, and its row keeps `source: true` after a restore lifts it: a packed file
+  left in that app never installs a copy over the author's own lineage on this Mac.
 
 Every write of an app's expert for one declared id (`link`, `apply`, `pack`) holds that id's lock, so two apps
 opened at once, or an install racing an open, never install twice.
@@ -55,6 +65,12 @@ PACKED_MAX_BYTES = 8 * 1024 * 1024
 #: page discloses for a `.fused` (`appfile.packed_experts`): one number, so the page names exactly what installs.
 MAX_APPLIED = 8
 TOMBSTONES = "owned.json"
+#: The key in an expert's `origin.json` naming its home app folder, and the name an earlier build wrote.
+HOME_KEY = "app_dir"
+_OLD_HOME_KEY = "applied_from"
+#: How long deleting a source waits for its id's lock (and the page lock) before it leaves the meta line: the
+#: packed file goes either way, and a delete never stalls on a pack or a link.
+UNSHIP_WAIT_S = 0.5
 
 # The tag that names us, then `content` out of THAT tag (app_id's two steps). The name must END there:
 # `fused-app-experts` is not this tag.
@@ -127,8 +143,11 @@ def applied_ids(ids: list[str], has_packed) -> list[str]:
 
 
 # The last apply error per (realpath app folder, declared id): what `resolve` says instead of `pending` when the
-# packed file is there but did not install. Process memory only: the next apply (an open) records it again.
-_ERRORS: dict[tuple[str, str], str] = {}
+# packed file is there but did not install (`error`, a sentence). An install that made a new expert and had to
+# take it back also records the packed file's sha (`sha`) and its own words (`raw`): that file is not tried again
+# until it changes or the user restores, so a failure that repeats never makes and trashes a new home on every
+# open. Process memory only: the next apply (an open) records it again.
+_ERRORS: dict[tuple[str, str], dict] = {}
 _ERRORS_LOCK = threading.Lock()
 
 
@@ -138,15 +157,29 @@ def _err_key(app_dir: str, declared_id: str) -> tuple[str, str]:
 
 def _error_of(app_dir: str, declared_id: str) -> str | None:
     with _ERRORS_LOCK:
-        return _ERRORS.get(_err_key(app_dir, declared_id))
+        rec = _ERRORS.get(_err_key(app_dir, declared_id))
+    return rec["error"] if rec else None
 
 
-def _error_set(app_dir: str, declared_id: str, error: str | None) -> None:
+def _failed(app_dir: str, declared_id: str) -> dict | None:
+    """`{sha, raw}` of the packed file whose install was taken back in `app_dir`, else None."""
+    with _ERRORS_LOCK:
+        rec = _ERRORS.get(_err_key(app_dir, declared_id))
+    return {"sha": rec["sha"], "raw": rec["raw"]} if rec and rec.get("sha") else None
+
+
+def _error_set(app_dir: str, declared_id: str, error: str | None, *, sha: str | None = None,
+               raw: str | None = None) -> None:
     with _ERRORS_LOCK:
         if error:
-            _ERRORS[_err_key(app_dir, declared_id)] = error
+            _ERRORS[_err_key(app_dir, declared_id)] = {"error": error, "sha": sha, "raw": raw}
         else:
             _ERRORS.pop(_err_key(app_dir, declared_id), None)
+
+
+#: Why a packed file is not installed on the Mac where its source was made and then deleted (a restored row).
+SOURCE_DELETED = ("This expert was made on this Mac and deleted here, so the app's packed file does not bring it "
+                  "back as a copy.")
 
 
 def _sentence(text: str) -> str:
@@ -292,13 +325,160 @@ def owned_by(app_id: str) -> list[store.Expert]:
     return [s for s in store.all() if app_id and s.app == app_id]
 
 
+# ---------------------------------------------------------- the home folder ---
+def _same_folder(a: str | None, b: str | None) -> bool:
+    """Whether `a` and `b` name one folder: `os.path.samefile` when both exist (macOS spells one folder with other
+    cases, and `/var` is `/private/var`), else their normcased realpaths. Never raw string equality."""
+    if not a or not b:
+        return False
+    try:
+        if os.path.exists(a) and os.path.exists(b):
+            return os.path.samefile(a, b)
+    except OSError:
+        pass
+    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+
+def _recorded(origin: dict) -> str | None:
+    """The home folder an `origin.json` names (`app_dir`, else the older `applied_from`), unchecked."""
+    for key in (HOME_KEY, _OLD_HOME_KEY):
+        v = origin.get(key)
+        if isinstance(v, str) and v:
+            return v
+    return None
+
+
+def _copy(origin: dict) -> bool:
+    """An installed copy, not a source: apply records the sha of the packed file a copy came from, and never
+    applies onto a source (`link` drops the sha when an expert becomes one)."""
+    return bool(origin.get("applied_sha"))
+
+
+def _declares(folder: str | None, s: store.Expert) -> bool:
+    """`folder` is an app with `s`'s app id whose page names `s` (its own id, or the lineage it was installed
+    from). Never raises: an unreadable folder declares nothing."""
+    try:
+        if not folder or not s.app or not os.path.isdir(folder) or app_id_of(folder) != s.app:
+            return False
+        names = declared(folder)
+        lineage = _lineage(s)
+        return s.id in names or (lineage is not None and lineage in names)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _home(s: store.Expert) -> tuple[str | None, dict]:
+    """`(home, origin)`: the folder `s` belongs to, None when it has none, and its origin read once."""
+    origin = expertfile._origin(s.home) if s.app else {}
+    if not s.app:
+        return None, origin
+    rec = _recorded(origin)
+    if rec is not None:
+        return (rec if _declares(rec, s) else None), origin
+    # No record (an expert from before the record): a source's folder, when that folder is its app.
+    if s.folder and not _copy(origin) and _declares(s.folder, s):
+        return s.folder, origin
+    return None, origin
+
+
+def home_of(s: store.Expert) -> str | None:
+    """The app folder `s` belongs to: the one it recorded while that folder still names its app id and the expert,
+    else (no record) a source's `folder` when that is its app; None when it has no home (not an app's, or its home
+    is gone or no longer names it)."""
+    return _home(s)[0]
+
+
+def is_home(s: store.Expert, app_dir: str) -> bool:
+    """Whether `app_dir` is `s`'s home folder (`home_of`, compared by `_same_folder`)."""
+    h = home_of(s)
+    return h is not None and _same_folder(h, app_dir)
+
+
+def belongs(s: store.Expert, app_dir: str) -> bool:
+    """Whether `s` is the app at `app_dir`'s to act on: `app_dir` is its home, or it has none and `app_dir` would
+    adopt it (the folder names it and is not a Try copy). Read-only: what `_claim` would answer, without the write."""
+    h = home_of(s)
+    if h is not None:
+        return _same_folder(h, app_dir)
+    return _declares(app_dir, s) and not _in_try_copy(app_dir)
+
+
+def _record_home(s: store.Expert, app_dir: str, *, source: bool = False) -> None:
+    """Record `app_dir` as `s`'s home (`app_dir`, the older key dropped). `source`: `s` is its app's original now,
+    so a sha recorded while it was an installed copy goes. Raises OSError."""
+    origin = expertfile._origin(s.home)
+    origin.pop(_OLD_HOME_KEY, None)
+    if source:
+        origin.pop("applied_sha", None)
+    origin[HOME_KEY] = os.path.realpath(app_dir)
+    hm.write_json(expertfile._origin_path(s.home), origin)
+
+
+def _claim(s: store.Expert, app_dir: str) -> bool:
+    """`is_home(s, app_dir)`, adopting `app_dir` when `s` has no home and the folder may adopt it (`belongs`). The
+    caller holds the declared id's lock. Writes only when the record changes. Raises OSError."""
+    h, origin = _home(s)
+    if h is not None:
+        if not _same_folder(h, app_dir):
+            return False
+        if not origin.get(HOME_KEY):
+            _record_home(s, h)  # the older key, or a source's folder: recorded under the one key from now on
+        return True
+    if not _declares(app_dir, s) or _in_try_copy(app_dir):
+        return False
+    _record_home(s, app_dir)
+    log.info("owned experts: %s adopted by %s", s.id, app_dir)
+    return True
+
+
+def _declared_of(s: store.Expert) -> str:
+    """The id `s`'s app declares it under: its lineage for an installed copy, else its own id."""
+    lineage = _lineage(s)
+    return lineage if lineage and _copy(expertfile._origin(s.home)) else s.id
+
+
+def homed_in(app_dir: str, app_id: str | None = None) -> list[store.Expert]:
+    """The experts whose home is the app folder `app_dir` (of app `app_id` when given): what uninstalling it acts
+    on. While the folder is an app: those it is home to or would adopt (`belongs`). Once it is gone, or only a
+    husk is left: those whose recorded folder (or, with no record, a source's `folder`) is `app_dir`."""
+    live = _entry(_norm(app_dir)) is not None
+    out = []
+    for s in store.all():
+        if not s.app or (app_id and s.app != app_id):
+            continue
+        if live:
+            if belongs(s, app_dir):
+                out.append(s)
+            continue
+        origin = expertfile._origin(s.home)
+        rec = _recorded(origin) or (s.folder if not _copy(origin) else None)
+        if _same_folder(rec, app_dir):
+            out.append(s)
+    return out
+
+
+def adopt_homes(app_dir: str) -> None:
+    """Record `app_dir` as the home of every expert it would adopt (`homed_in` while it is an app), before an
+    uninstall removes it, so `forget_app` finds them by their record once it is gone. Never raises."""
+    try:
+        for s in homed_in(app_dir):
+            try:
+                with _lock(_declared_of(s)):
+                    _claim(s, app_dir)
+            except Exception:  # noqa: BLE001
+                log.warning("owned experts: %s not adopted by %s", s.id, app_dir, exc_info=True)
+    except Exception:  # noqa: BLE001
+        log.warning("owned experts: homes in %s not recorded", app_dir, exc_info=True)
+
+
 # -------------------------------------------------------------- tombstones ---
 def _tomb_path() -> str:
     return os.path.join(paths.state_root(), TOMBSTONES)
 
 
 def _tombs() -> dict[str, list[dict]]:
-    """`{id: [{app, at}]}`; an entry of the one-app shape (`{app, at}`) reads as a list of one."""
+    """`{id: [{app, at, dir?, source?, lifted?}]}`; an entry of the one-app shape (`{app, at}`) reads as a list of
+    one. A `lifted` row is a restored source's: no tombstone any more, only the record that the source lived here."""
     d = hm.read_json(_tomb_path(), None)
     deleted = d.get("deleted") if isinstance(d, dict) else None
     out: dict[str, list[dict]] = {}
@@ -314,26 +494,36 @@ def _tombs_write(deleted: dict) -> None:
     hm.write_json(_tomb_path(), {"deleted": deleted})
 
 
-def remember_deleted(s: store.Expert) -> None:
+def remember_deleted(s: store.Expert) -> str | None:
     """Record that the user deleted `s`, an expert an app owns (`store.delete` calls this before the home moves),
-    under its own id and its lineage: whichever the app declares, its packed file must not bring it back. Never
-    raises: the delete goes on, and at worst the expert comes back on the app's next open."""
+    under its own id and its lineage: whichever the app declares, its packed file must not bring it back. Each row
+    names the expert's home (`dir`), and the row of a source's own id says so (`source`). Answers the home a
+    deleted SOURCE leaves (`unship_deleted` takes it out there after the move), else None. Never raises: the delete
+    goes on, and at worst the expert comes back on the app's next open."""
     if not s.app:
-        return
+        return None
+    home = None
     try:
+        home, origin = _home(s)
+        source = (s.id in declared(home)) if home else not _copy(origin)
         keys = {s.id, _lineage(s)} - {None}
         with _TOMB_LOCK:
             deleted = _tombs()
             for k in keys:
-                deleted[k] = [r for r in deleted.get(k, []) if r["app"] != s.app] + [
-                    {"app": s.app, "at": int(time.time())}]
+                row = {"app": s.app, "at": int(time.time()), "dir": os.path.realpath(home) if home else None}
+                if source and k == s.id:
+                    row["source"] = True
+                deleted[k] = [r for r in deleted.get(k, []) if r["app"] != s.app] + [row]
             _tombs_write(deleted)
+        return home if source else None
     except Exception:  # noqa: BLE001
         log.warning("owned experts: tombstone for %s not recorded", s.id, exc_info=True)
+        return None
 
 
-def _tomb_clear(ids, app: str | None = None) -> None:
-    """Drop the tombstones of `ids` (only `app`'s when given). Never raises."""
+def _tomb_clear(ids, app: str | None = None, *, lift: bool = False) -> None:
+    """Drop the tombstones of `ids` (only `app`'s when given). `lift` (a restore): a source's row stays, lifted,
+    as the record that the source lived here. Never raises."""
     try:
         with _TOMB_LOCK:
             deleted = _tombs()
@@ -342,8 +532,13 @@ def _tomb_clear(ids, app: str | None = None) -> None:
                 rows = deleted.get(k)
                 if not rows:
                     continue
-                kept = [r for r in rows if app is not None and r["app"] != app]
-                if len(kept) != len(rows):
+                kept = []
+                for r in rows:
+                    if app is not None and r["app"] != app:
+                        kept.append(r)
+                    elif lift and r.get("source"):
+                        kept.append({**r, "lifted": True})
+                if kept != rows:
                     changed = True
                     if kept:
                         deleted[k] = kept
@@ -356,20 +551,27 @@ def _tomb_clear(ids, app: str | None = None) -> None:
 
 
 def _tombstoned_for(declared_id: str, app: str | None) -> bool:
-    return bool(app) and any(r["app"] == app for r in _tombs().get(declared_id, []))
+    return bool(app) and any(r["app"] == app and not r.get("lifted") for r in _tombs().get(declared_id, []))
+
+
+def _source_was_here(declared_id: str, app: str | None) -> bool:
+    """The user deleted the SOURCE of `app`'s expert `declared_id` on this Mac (a row with `source`, lifted or
+    not): a packed file of it never installs a copy here."""
+    return bool(app) and any(r["app"] == app and r.get("source") for r in _tombs().get(declared_id, []))
 
 
 def tombstoned(declared_id: str) -> bool:
     """Some app's tombstone names `declared_id` (apply and resolve ask per app: `_tombstoned_for`)."""
-    return bool(_tombs().get(declared_id))
+    return any(not r.get("lifted") for r in _tombs().get(declared_id, []))
 
 
 # -------------------------------------------------------------- the author ---
 def link(app_dir: str, expert_id: str) -> dict:
     """Make `expert_id` the app's own: the app gets an id if it has none (`app_id.ensure`), its entry page a meta
-    line naming the expert (none added when the page already names it), the expert `.app` and, when it has no
-    folder, `folder` = the app. Idempotent. Raises Refused: no such expert, not an app, the page cannot take the
-    line, or the expert already belongs to another app. Answers `{ok, declared, app, app_dir, expert: {id, name}}`."""
+    line naming the expert (none added when the page already names it), the expert `.app`, its home = this folder
+    (`_record_home`) and, when it has no folder, `folder` = the app (a folder it has stays). Idempotent. Raises
+    Refused: no such expert, not an app, the page cannot take the line, the expert already belongs to another app,
+    or another folder of this app is still its home. Answers `{ok, declared, app, app_dir, expert: {id, name}}`."""
     from fused_render import app_id as app_identity
 
     app_dir = _norm(app_dir)
@@ -395,6 +597,10 @@ def link(app_dir: str, expert_id: str) -> dict:
         if d not in names and len(names) >= MAX_APPLIED:
             # One more would never reach anyone: apply takes the first MAX_APPLIED.
             raise Refused(f"An app can own at most {MAX_APPLIED} experts")
+        home = home_of(s) if s.app == app else None
+        if home is not None and not _same_folder(home, app_dir):
+            raise Refused(f"{s.name} already belongs to another copy of this app, in {home}. "
+                          "Change it from there")
         inserted = _insert(entry, d)
         try:
             with _lock(d):
@@ -405,6 +611,7 @@ def link(app_dir: str, expert_id: str) -> dict:
                     fields["folder"] = app_dir
                 if fields:
                     s = store.update(s.id, **fields)
+                _record_home(s, app_dir, source=d == s.id)
         except Exception:
             if inserted:
                 try:
@@ -418,18 +625,28 @@ def link(app_dir: str, expert_id: str) -> dict:
 
 def unlink(app_dir: str, declared_id: str) -> None:
     """The app no longer owns the expert: its meta line and its packed file go, and the expert, when this Mac has
-    it, keeps everything but `.app` (it becomes the user's own). Raises Refused when the page cannot be written."""
+    it, keeps everything but `.app` and its home (it becomes the user's own). Raises Refused when the page cannot
+    be written."""
     _valid(declared_id)
     app_dir = _norm(app_dir)
     entry = _entry(app_dir)
     app = app_id_of(app_dir)
+    # Only from its home (or a folder that would adopt it), asked while the page still names it: unlinking a copy
+    # of the app takes the line and the file out of that copy, and the expert stays its home's.
+    was = local(app, declared_id) if app else None
+    mine = was.id if was is not None and belongs(was, app_dir) else None
     if entry:
         with _PAGE_LOCK:
             _remove(entry, declared_id)
     with _lock(declared_id):
         s = local(app, declared_id) if app else None
-        if s is not None:
+        if s is not None and s.id == mine:
             store.update(s.id, app="")
+            origin = expertfile._origin(s.home)
+            if _recorded(origin) is not None:
+                for key in (HOME_KEY, _OLD_HOME_KEY):
+                    origin.pop(key, None)
+                hm.write_json(expertfile._origin_path(s.home), origin)
         packed = _packed_path(app_dir, declared_id)
         if os.path.lexists(packed) and not os.path.isdir(packed):
             os.unlink(packed)
@@ -438,32 +655,48 @@ def unlink(app_dir: str, declared_id: str) -> None:
         _tomb_clear({declared_id}, app)
 
 
-def unship_deleted(s: store.Expert) -> None:
-    """The user deleted `s`, the SOURCE of an app's expert (`store.delete`, after its home moved): its app stops
-    carrying it. The app is the expert's `folder`, and only when that folder is the app `s.app` names and its page
-    names `s.id` itself (an installed copy's folder never declares its own id). Its meta line and packed file go;
-    the tombstone `remember_deleted` wrote stays. Never raises: the delete is done whatever this does."""
+def _unlink_packed(app_dir: str, declared_id: str) -> None:
+    """Remove the packed file of `declared_id` from `app_dir`. Never raises."""
     try:
-        folder = s.folder
-        if not s.app or not folder or not os.path.isdir(folder):
-            return
-        if app_id_of(folder) != s.app or s.id not in declared(folder):
-            return
-        entry = _entry(_norm(folder))
-        if entry:
-            with _PAGE_LOCK:
-                _remove(entry, s.id)
-        # The id's lock, bounded: a pack of this id finds no expert now and writes nothing.
+        packed = _packed_path(app_dir, declared_id)
+        if os.path.lexists(packed) and not os.path.isdir(packed):
+            os.unlink(packed)
+    except Exception:  # noqa: BLE001
+        log.warning("owned experts: packed file of %s left in %s", declared_id, app_dir, exc_info=True)
+
+
+def unship_deleted(s: store.Expert, home: str | None) -> None:
+    """The user deleted `s`, the SOURCE of an app's expert (`store.delete`, after its home moved): its app stops
+    carrying it. `home` is the expert's home folder, read before the move (`remember_deleted`; None: nothing to
+    do). The packed file goes first, whatever happens to the meta line. The meta line goes only when the id's lock
+    and the page lock are free within `UNSHIP_WAIT_S`: a delete never stalls on a pack or a link. A line left
+    behind names an id with no packed file and a tombstone, which `resolve` reads as `removed` with `packed`
+    false (the app no longer carries it). Never raises: the delete is done whatever this does."""
+    if not home or not s.app:
+        return
+    try:
+        folder = _norm(home)
+        _unlink_packed(folder, s.id)
         lock = _lock(s.id)
-        if lock.acquire(timeout=10):
+        if not lock.acquire(timeout=UNSHIP_WAIT_S):
+            log.warning("owned experts: meta line of deleted %s left in %s (busy)", s.id, folder)
+        else:
             try:
-                packed = _packed_path(_norm(folder), s.id)
-                if os.path.lexists(packed) and not os.path.isdir(packed):
-                    os.unlink(packed)
+                # A pack that held the lock may have written the file again meanwhile; none can from now on, since
+                # the expert is gone.
+                _unlink_packed(folder, s.id)
+                entry = _entry(folder)
+                if entry and _PAGE_LOCK.acquire(timeout=UNSHIP_WAIT_S):
+                    try:
+                        _remove(entry, s.id)
+                    except Refused:
+                        log.warning("owned experts: meta line of deleted %s left in %s", s.id, folder, exc_info=True)
+                    finally:
+                        _PAGE_LOCK.release()
+                elif entry:
+                    log.warning("owned experts: meta line of deleted %s left in %s (busy)", s.id, folder)
             finally:
                 lock.release()
-        else:
-            log.warning("owned experts: packed file of deleted %s left in %s (busy)", s.id, folder)
         _error_set(folder, s.id, None)
         log.info("owned experts: deleted source %s taken out of %s", s.id, folder)
     except Exception:  # noqa: BLE001
@@ -515,11 +748,11 @@ def resolve(app_dir: str) -> list[dict]:
     `state`: `off` (experts switched off), `ready` (this Mac has the app's expert; `expert` is its `fused.bots`
     roster row), `removed` (the user deleted it), `pending` (not here yet, and the app carries a readable packed
     file of that expert that apply has not failed on: the next apply installs it), `missing` (anything else).
-    `source`: this Mac's expert IS the declared id (the author's; only there does `pack` write it). `packed`: the
-    app folder holds a readable packed file whose lineage is the declared id. `error`: why a `missing` row with a
-    file is not `pending`, a plain sentence (the last apply's failure, a file of another expert, an unreadable
-    file, a place past `MAX_APPLIED`, a Try copy), else None. `name` is the expert's, else the packed file's, else
-    None."""
+    `source`: this Mac's expert IS the declared id (the author's) AND this folder is its home or would adopt it
+    (`belongs`): the only place `pack` writes it. `packed`: the app folder holds a readable packed file whose
+    lineage is the declared id. `error`: why a `missing` row with a file is not `pending`, a plain sentence (the
+    source was deleted on this Mac, the last apply's failure, a file of another expert, an unreadable file, a place
+    past `MAX_APPLIED`, a Try copy), else None. `name` is the expert's, else the packed file's, else None."""
     from fused_render.experts import appdoor
 
     app_dir = _norm(app_dir)
@@ -538,7 +771,7 @@ def resolve(app_dir: str) -> list[dict]:
         packed = idx is not None and expertfile._package_id(idx) == d
         row = {"declared": d, "state": "missing", "expert": None,
                "name": _summary(idx)["name"] if packed else None,
-               "source": s is not None and s.id == d, "packed": packed, "error": None}
+               "source": s is not None and s.id == d and belongs(s, app_dir), "packed": packed, "error": None}
         if not on:
             rows.append({**row, "state": "off", "name": s.name if s else row["name"]})
             continue
@@ -555,6 +788,8 @@ def resolve(app_dir: str) -> list[dict]:
             error = "The app's packed expert file cannot be read."
         elif packed and not app:
             error = "The app has no fused-app-id, so its expert cannot be installed."
+        elif packed and _source_was_here(d, app):
+            error = SOURCE_DELETED
         elif packed and d not in active:
             error = f"The app names more than {MAX_APPLIED} experts; only the first {MAX_APPLIED} are installed."
         elif packed:
@@ -596,7 +831,9 @@ def _refusal(app_dir: str, d: str, name: str, why: str) -> dict:
 
 def pack(app_dir: str) -> dict:
     """Write each declared expert whose SOURCE is this Mac into the app as its packed file, before the app leaves
-    (export, publish, share). Source: `local()` is the declared id itself. An installed copy never packs (a
+    (export, publish, share). Source: `local()` is the declared id itself. Only from the expert's home folder
+    (`_claim`, which adopts a folder that names it when its home is gone): a Try copy, a Community copy or a hand
+    copy of the author's own app never gets a file written while the home stands. An installed copy never packs (a
     recipient's Export must not rewrite the author's file from their copy), and a declared id with no source here
     leaves its file alone. The file is rewritten only when its content differs (`package.write_to`), never carries
     memory, and names the declared id as its lineage. An expert that fails the export's checks (`_why_not`) is
@@ -619,7 +856,7 @@ def pack(app_dir: str) -> dict:
             try:
                 with _lock(d):
                     s = local(app, d)
-                    if s is None or s.id != d:
+                    if s is None or s.id != d or not _claim(s, app_dir):
                         continue
                     why = _why_not(s.id)
                     if why:
@@ -646,15 +883,6 @@ def _row(d: str, state: str, **more) -> dict:
     return {"declared": d, "state": state, **more}
 
 
-def _provides(folder: str, app: str, d: str) -> bool:
-    """Whether `folder` is still an app with id `app` whose page names `d`: the folder an expert was applied from
-    stays its one provider while this holds."""
-    try:
-        return os.path.isdir(folder) and app_id_of(folder) == app and d in declared(folder)
-    except Exception:  # noqa: BLE001 - unreadable: it provides nothing
-        return False
-
-
 def _apply_one(app_dir: str, app: str, d: str) -> dict:
     path = _packed_path(app_dir, d)
     here = os.path.realpath(app_dir)
@@ -662,12 +890,15 @@ def _apply_one(app_dir: str, app: str, d: str) -> dict:
         # Every check is made under the lock: a second caller for the same id finds what the first one did.
         s = local(app, d)
         if s is not None and s.id == d:
-            return _row(d, "ready", id=s.id)  # the source Mac: the live expert wins
-        origin = expertfile._origin(s.home) if s is not None else {}
-        frm = origin.get("applied_from")
-        if s is not None and isinstance(frm, str) and frm and frm != here and _provides(frm, app, d):
-            # Another folder of this app provides it: a copy of the app (or any folder claiming its id and the
-            # declared id) never updates it from here.
+            # The source Mac: the live expert wins. A source with no home is adopted here (a moved app).
+            try:
+                _claim(s, app_dir)
+            except OSError:
+                log.warning("owned experts: home of %s not recorded", s.id, exc_info=True)
+            return _row(d, "ready", id=s.id)
+        if s is not None and not _claim(s, app_dir):
+            # Another folder is its home: a copy of the app (or any folder claiming its id and the declared id)
+            # never updates it from here.
             return _row(d, "ready", id=s.id)
         try:
             st = os.lstat(path)
@@ -675,6 +906,8 @@ def _apply_one(app_dir: str, app: str, d: str) -> dict:
             return _row(d, "ready", id=s.id) if s else _row(d, "missing")
         if s is None and _tombstoned_for(d, app):
             return _row(d, "removed")
+        if s is None and _source_was_here(d, app):
+            return _row(d, "missing", error="it was made on this Mac and deleted here")
         if not stat.S_ISREG(st.st_mode) or st.st_size > PACKED_MAX_BYTES:
             return _row(d, "missing" if s is None else "ready",
                         error="the packed expert file is not a regular file of a sane size")
@@ -684,10 +917,12 @@ def _apply_one(app_dir: str, app: str, d: str) -> dict:
             with open(path, "rb") as f:
                 raw = f.read(PACKED_MAX_BYTES + 1)
             sha = hashlib.sha256(raw).hexdigest()
-            if s is not None and origin.get("applied_sha") == sha:
-                if frm != here:
-                    expertfile._origin_set(s.home, applied_from=here)  # adopted: this folder provides it now
+            if s is not None and expertfile._origin(s.home).get("applied_sha") == sha:
                 return _row(d, "ready", id=s.id)
+            failed = _failed(app_dir, d) if s is None else None
+            if failed and failed["sha"] == sha:
+                # This very file's install was taken back before: not again until it changes or the user restores.
+                return _row(d, "missing", error=failed["raw"], _sha=sha)
             copy = os.path.join(scratch, os.path.basename(path))
             with open(copy, "wb") as f:
                 f.write(raw)
@@ -704,7 +939,7 @@ def _apply_one(app_dir: str, app: str, d: str) -> dict:
                 expertfile.install(copy, memory=False, mode="update", target=s.id, force=False)
             except expertfile.Busy:
                 return _row(d, "pending", id=s.id)  # the next open tries again; a turn is never stopped for it
-            expertfile._origin_set(s.home, applied_sha=sha, applied_from=here)
+            expertfile._origin_set(s.home, applied_sha=sha)
             return _row(d, "ready", id=s.id, updated=True)
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
@@ -712,14 +947,16 @@ def _apply_one(app_dir: str, app: str, d: str) -> dict:
 
 def _install_new(copy: str, app: str, d: str, sha: str, here: str) -> dict:
     """A new expert from the app's packed file, owned by the app from its first manifest, on the user's default
-    agent, provided by the folder `here`. If what makes it findable again (`.app`, its lineage, `applied_sha`) did
-    not land, it is removed: an expert `local()` cannot find would be installed again on every open."""
+    agent, at home in the folder `here`. If what makes it findable again (`.app`, its lineage, `applied_sha`) did
+    not land, it is removed: an expert `local()` cannot find would be installed again on every open. That rollback
+    remembers the file's sha (`_sha`, kept by `apply` in the error record), so the same file is not installed and
+    taken back again on the next open."""
     res = expertfile.install(copy, memory=True, mode="new", default_agent=True, app=app)
     new = store.get(res["id"])
     try:
         if new is None:
             raise OSError("the new expert is not there")
-        expertfile._origin_set(new.home, applied_sha=sha, applied_from=here)
+        expertfile._origin_set(new.home, applied_sha=sha, **{HOME_KEY: here})
         found = local(app, d)
         if found is None or found.id != new.id:
             raise OSError("the new expert's lineage was not recorded")
@@ -727,7 +964,7 @@ def _install_new(copy: str, app: str, d: str, sha: str, here: str) -> dict:
         log.warning("owned experts: install of %s rolled back", d, exc_info=True)
         if new is not None:
             store.delete(new.id, tombstone=False)
-        return _row(d, "missing", error=str(e))  # `_sentence` says what failed
+        return _row(d, "missing", error=str(e), _sha=sha)  # `_sentence` says what failed
     log.info("owned experts: %s installed as %s for app %s", d, new.id, app)
     return _row(d, "ready", id=new.id, installed=True)
 
@@ -735,12 +972,13 @@ def _install_new(copy: str, app: str, d: str, sha: str, here: str) -> dict:
 def apply(app_dir: str) -> list[dict]:
     """Bring this Mac's experts for the app in line with the packed files it carries: install the ones it has
     none for, update the ones whose file changed since it was applied. Per declared id with a packed file (the
-    first `MAX_APPLIED` of them): switched off, the source Mac, or tombstoned: nothing. No `local()`: a new expert
-    (`expertfile.install`, the package's memory if any, the user's default agent), owned by the app and provided
-    by this folder (`applied_from`). `local()` found and provided by another folder that still names it: nothing.
-    Else (this folder provides it, or adopts it): the file's sha is the one last applied, nothing; else an update
-    of THAT expert (`force=False`: a busy expert is `pending` and the next open tries again). A packed file whose
-    lineage is not the declared id is refused (`error`).
+    first `MAX_APPLIED` of them): switched off, or tombstoned: nothing. The source Mac: nothing but the adoption of
+    a source with no home. No `local()`: a new expert (`expertfile.install`, the package's memory if any, the
+    user's default agent), owned by the app and at home in this folder (`app_dir`); not on a Mac where the user
+    deleted that expert's source, and not again for a file whose install was taken back. `local()` found: only when
+    this folder is its home, or adopts it (`_claim`), is it touched: the file's sha is the one last applied,
+    nothing; else an update of THAT expert (`force=False`: a busy expert is `pending` and the next open tries
+    again). A packed file whose lineage is not the declared id is refused (`error`).
 
     Rows `{declared, state, id?, installed?, updated?, error?}`; each row's error (or none) is remembered for
     `resolve`. Never raises."""
@@ -767,7 +1005,9 @@ def apply(app_dir: str) -> list[dict]:
                 except Exception as e:  # noqa: BLE001 - one expert's failure never fails the app's open or install
                     log.warning("owned experts: could not apply %s in %s", d, app_dir, exc_info=True)
                     row = _row(d, "missing", error=str(e) or type(e).__name__)
-            _error_set(app_dir, d, _sentence(row["error"]) if row.get("error") else None)
+            sha = row.pop("_sha", None)
+            _error_set(app_dir, d, _sentence(row["error"]) if row.get("error") else None,
+                       sha=sha, raw=row.get("error") if sha else None)
             rows.append(row)
     except Exception:  # noqa: BLE001
         log.warning("owned experts: apply failed for %s", app_dir, exc_info=True)
@@ -807,27 +1047,36 @@ def _later(key: str) -> None:
 
 
 def restore(app_dir: str, declared_id: str) -> dict:
-    """Bring back an expert the user deleted: clear the app's tombstone for it, then `apply`. Only an id the app
-    declares (Refused otherwise). Answers its `resolve` row."""
+    """Bring back an expert the user deleted: lift the app's tombstone for it, then `apply`. Only an id the app
+    declares (Refused otherwise). Answers its `resolve` row. When the deleted expert was the SOURCE (its tombstone
+    row says `source`), nothing is applied: a copy is never installed over the author's own lineage on this Mac,
+    and the row says so (`SOURCE_DELETED`)."""
     app_dir = _norm(app_dir)
     if declared_id not in declared(app_dir):
         raise Refused("This app does not name that expert")
     app = app_id_of(app_dir)
+    source = bool(app) and _source_was_here(declared_id, app)
     if app:
-        _tomb_clear({declared_id}, app)
+        _tomb_clear({declared_id}, app, lift=True)
     _error_set(app_dir, declared_id, None)
-    apply(app_dir)
+    if not source:
+        apply(app_dir)
     return next((r for r in resolve(app_dir) if r["declared"] == declared_id),
                 {"declared": declared_id, "state": "missing", "expert": None, "name": None, "source": False,
                  "packed": False, "error": None})
 
 
-def forget_app(app_id: str, *, remove: bool) -> list[dict]:
-    """The app is uninstalled: each expert it owns is deleted (`remove`, with no tombstone: nothing is left to
-    bring it back) or kept as the user's own (`.app` cleared). The app's tombstones go either way, so installing
+def forget_app(app_id: str | None, *, remove: bool, app_dir: str | None = None) -> list[dict]:
+    """The app is uninstalled: each expert whose home is its folder `app_dir` (`homed_in`: by the record once the
+    folder is gone, so an uninstall that finds it already gone, or a retry, still finds them) is deleted
+    (`remove`, with no tombstone: nothing is left to bring it back) or kept as the user's own (`.app` cleared). An
+    expert of the same app id at home in another folder (a linked folder, a hand copy) is left alone. `app_id` may
+    be None when the folder is gone and its id cannot be read. With no `app_dir`, every expert the app owns. The
+    tombstones of that folder (and an older row that names no folder, of that app) go either way, so installing
     the app again later brings its experts again. `[{id, name, removed, error?}]`."""
     rows = []
-    for s in owned_by(app_id):
+    experts = owned_by(app_id) if app_dir is None else homed_in(app_dir, app_id)
+    for s in experts:
         try:
             if remove:
                 store.delete(s.id, tombstone=False)
@@ -837,14 +1086,23 @@ def forget_app(app_id: str, *, remove: bool) -> list[dict]:
         except Exception as e:  # noqa: BLE001 - one expert must not stop the uninstall
             log.warning("owned experts: could not forget %s", s.id, exc_info=True)
             rows.append({"id": s.id, "name": s.name, "removed": False, "error": str(e) or type(e).__name__})
-    if app_id:
+
+    def gone(r: dict) -> bool:
+        if app_dir is None:
+            return r["app"] == app_id
+        folder = r.get("dir")
+        if isinstance(folder, str) and folder:
+            return _same_folder(folder, app_dir) and (not app_id or r["app"] == app_id)
+        return bool(app_id) and r["app"] == app_id
+
+    if app_id or app_dir:
         try:
             with _TOMB_LOCK:
                 deleted = _tombs()
-                kept = {k: [r for r in rows if r["app"] != app_id] for k, rows in deleted.items()}
-                kept = {k: rows for k, rows in kept.items() if rows}
+                kept = {k: [r for r in tombs if not gone(r)] for k, tombs in deleted.items()}
+                kept = {k: tombs for k, tombs in kept.items() if tombs}
                 if kept != deleted:
                     _tombs_write(kept)
         except Exception:  # noqa: BLE001
-            log.warning("owned experts: tombstones of %s not cleared", app_id, exc_info=True)
+            log.warning("owned experts: tombstones of %s not cleared", app_id or app_dir, exc_info=True)
     return rows

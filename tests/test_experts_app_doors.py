@@ -290,3 +290,56 @@ def test_a_listing_never_packs_or_pushes_a_copy_with_unpushed_commits(tmp_path, 
     assert listing._pack_experts(app, {"repo": "me/demo"}) is None
     assert git("rev-parse", "main", cwd=bare) == origin_tip  # nothing pushed: the gate speaks as before
     assert not os.path.exists(os.path.join(app, owned.packed_name(d)))  # and nothing packed
+
+
+def test_uninstalling_a_workspace_copy_leaves_a_linked_folder_s_experts_alone(tmp_path):
+    """Item 5: the experts of a linked folder (their home) with the same app id are not the copy's to forget."""
+    import shutil
+
+    from fused_render.server.routers import app_uninstall
+
+    app, d = authored(tmp_path)  # outside the workspace: a linked folder, the expert's home
+    aid = owned.app_id_of(app)
+    copy = tmp_path / "ws" / "app" / "demo"
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(app, copy)
+    assert owned.app_id_of(str(copy)) == aid and owned.declared(str(copy)) == [d]
+    pre = app_uninstall.api_uninstall_preflight(path=str(copy))
+    assert pre["kind"] == "folder" and pre["experts"] == []
+    out = app_uninstall.api_uninstall({"path": str(copy), "remove_experts": True, "mode": "delete"}, x_fused="1")
+    assert out["removed_files"] and out["experts"] == []
+    assert store.get(d).app == aid and owned.is_home(store.get(d), app)
+
+
+@pytest.mark.parametrize("remove", [False, True])
+def test_uninstalling_a_folder_already_gone_frees_its_experts(tmp_path, remove):
+    """Item 5: a retry after a crash (the folder went, the experts did not) still honours the choice."""
+    import shutil
+
+    from fused_render.server.routers import app_uninstall
+
+    app, d = _in_workspace(tmp_path, "app")
+    owned.link(app, d)  # the moved app adopts its expert
+    shutil.rmtree(app)
+    pre = app_uninstall.api_uninstall_preflight(path=app)
+    assert pre["exists"] is False and pre["experts"] == [{"id": d, "name": "Canvas", "memory_lines": 0,
+                                                          "skills": 1}]
+    out = app_uninstall.api_uninstall({"path": app, "remove_experts": remove, "mode": "delete"}, x_fused="1")
+    assert out["experts"] == [{"id": d, "name": "Canvas", "removed": remove}]
+    assert (store.get(d) is None) if remove else (store.get(d).app == "")
+
+
+def test_the_install_page_says_when_another_copy_provides_the_expert(tmp_path):
+    """Item 6: the probe reads the home as apply does: `elsewhere` when another folder of the app is its home."""
+    app, d = authored(tmp_path)
+    out, _ = exported(app, tmp_path)
+    store.delete(d, tombstone=False)  # "another Mac"
+    mine = owned.apply(app)[0]["id"]  # this folder installed it: its home
+    other = str(tmp_path / "elsewhere")
+    rows = appfile.packed_experts(out, target_dir=other)
+    assert [(r["state"], r.get("provider")) for r in rows] == [("elsewhere", "demo")]
+    assert appfile.packed_experts(out, target_dir=app)[0]["state"] == "same"
+    from fused_render.server.routers import appfile as route
+
+    assert route.api_appfile_install_state(path=out)["experts"][0]["state"] == "elsewhere"  # lands in app/
+    assert owned.is_home(store.get(mine), app)

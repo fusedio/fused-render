@@ -206,13 +206,17 @@ APP_ID = "a1b2c3d4e5f6a7b8"
 
 @pytest.fixture
 def app(monkeypatch, tmp_path, used):
-    """The run's target is in the app `budget` (id APP_ID); `owned.link` stamps `.app` as slice A's does."""
+    """The run's target is in the app `budget` (id APP_ID); `owned.link` stamps `.app`, names the expert in the
+    page and records the app as its home, as the real one does."""
     from fused_render.experts import owned, store, tools
 
     app_dir = str(tmp_path / "budget")
     os.makedirs(app_dir)
+    with open(os.path.join(app_dir, "index.html"), "w") as fh:
+        fh.write('<html><head><meta name="fused-app"><title>B</title></head><body></body></html>')
     monkeypatch.setattr(tools, "app_of", lambda target: app_dir if target and target.startswith(str(tmp_path)) else "")
-    monkeypatch.setattr(owned, "app_id_of", lambda d: APP_ID if d == app_dir else None)
+    monkeypatch.setattr(owned, "app_id_of", lambda d: APP_ID if d and os.path.realpath(d) == os.path.realpath(app_dir)
+                        else None)
     links = []
 
     def link(d, spec_id):
@@ -221,6 +225,8 @@ def app(monkeypatch, tmp_path, used):
         s.app = APP_ID
         from fused_render.experts import home as hm, paths
         hm.write_json(os.path.join(s.home, paths.MANIFEST), s.manifest())
+        owned._insert(os.path.join(d, "index.html"), spec_id)
+        owned._record_home(s, d, source=True)
         return {}
     monkeypatch.setattr(owned, "link", link)
     monkeypatch.setattr(owned, "owned_by", lambda app_id: [s for s in store.all() if s.app == app_id])
@@ -356,6 +362,57 @@ def test_create_and_edit_with_a_real_app_folder(client, monkeypatch, tmp_path, w
     assert _post(client, "edit", {"run_id": "run1", "expert": "Budget", "about": "Bills"})[0] == 200
     assert store.get(spec.id).about == "Bills"
     assert _post(client, "edit", {"run_id": "run1", "expert": "Canvas", "about": "x"})[0] == 403
+
+
+@needs_git
+def test_a_task_in_a_copy_of_the_app_cannot_change_its_expert(client, monkeypatch, tmp_path):
+    """Reach is the expert's home folder, not the app id: a hand, Try or Community copy of the app (same id, same
+    page) neither edits the expert nor is told it may."""
+    import shutil
+
+    from fused_render.experts import owned, store, tools, update
+
+    app_dir, copy = tmp_path / "ws" / "budget", tmp_path / "ws" / "budget copy"
+    app_dir.mkdir(parents=True)
+    (app_dir / "index.html").write_text('<html><head><meta name="fused-app"><title>B</title></head><body></body></html>')
+    target = {"dir": str(app_dir)}
+    monkeypatch.setattr(tools, "caller", lambda run_id: {"run_id": run_id, "session_id": "s", "backend": "claude",
+                                                         "target": target["dir"]})
+    monkeypatch.setattr(update, "point", lambda *a: None)
+    assert _post(client, "create", {"run_id": "run1", "name": "Budget", "about": "Budgets"})[0] == 200
+    spec = store.find("Budget")
+    shutil.copytree(app_dir, copy)
+    assert owned.app_id_of(str(copy)) == spec.app and owned.declared(str(copy)) == [spec.id]
+    target["dir"] = str(copy)
+    for name, extra in (("edit", {"about": "x"}), ("skill_save", {"skill": "s", "trigger": "t", "body": "b"})):
+        status, body = _post(client, name, {"run_id": "run1", "expert": "Budget", **extra})
+        assert status == 403 and "expert_note" in body["error"]
+    assert _post(client, "create", {"run_id": "run1", "name": "Budget", "about": "x"})[0] == 409
+    assert store.get(spec.id).about == "Budgets"
+    assert tools.task_context(str(copy))["mine"] == [] and tools.task_context(str(app_dir))["mine"] == ["Budget"]
+
+
+@needs_git
+def test_a_revise_that_fails_part_way_commits_what_it_wrote(client, app, monkeypatch):
+    from fused_render.experts import home as hm, store
+
+    assert _post(client, "create", {"run_id": "run1", "name": "Budget", "about": "Budgets"})[0] == 200
+    spec = store.find("Budget")
+    before = int(_commits(spec.home))
+    real = hm.write_json
+
+    def full(path, data):
+        if path.endswith("expert.json"):
+            raise OSError(28, "No space left on device")
+        return real(path, data)
+    monkeypatch.setattr(hm, "write_json", full)
+    status, body = _post(client, "create", {"run_id": "run1", "name": "Budget", "about": "Changed",
+                                            "skills": [{"title": "bills", "trigger": "Bills", "body": "B."}]})
+    assert status == 500 and body["error"].startswith("Could not revise the Budget expert: No space left on device.")
+    assert int(_commits(spec.home)) == before + 1  # the skill it wrote is committed, not left half done
+    status, body = _post(client, "edit", {"run_id": "run1", "expert": "Budget", "about": "x"})
+    assert status == 500 and body["error"].startswith("Could not edit the Budget expert")
+    assert store.get(spec.id).about == "Budgets" and [s["name"] for s in hm.skills(spec.home)] == ["bills"]
 
 
 def test_a_create_naming_another_app_never_revises_that_app_s_expert(client, app, monkeypatch, tmp_path):

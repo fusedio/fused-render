@@ -320,7 +320,7 @@ def api_appfile_install_state(path: str = "", light: str = ""):
     except appfile.AppFileError as exc:
         return _fixable_error(exc)
     if light != "1":
-        target["experts"] = appfile.packed_experts(path)
+        target["experts"] = appfile.packed_experts(path, target_dir=target.get("path"))
     return target
 
 

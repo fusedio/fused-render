@@ -7686,26 +7686,42 @@
   // /api/experts/owned read for every watcher on the page, then hands each
   // its row. A subscription is its own object, so unsubscribing and
   // subscribing the same fn again stays two separate things.
+  // A failed read never rejects `_poll`: the tick is shared with fused.bots
+  // turns, and a failing /api/experts/owned must not back them off. A page
+  // outside an app (the no-app refusal, which no later read changes) drops
+  // every watch after that one failed read instead of polling forever.
   const ownedSubs = new Set();
   const ownedPoll = {
     _poll: function () {
       // The tick's snapshot: a watcher added during the read waits for the next tick.
       const subs = Array.from(ownedSubs);
       if (!subs.length) return Promise.resolve();
-      return ownedRowsOrOff().then((rows) => {
-        for (const sub of subs) {
-          // Checked right before each call: an earlier callback may have unsubscribed this one.
-          if (!sub.on) continue;
-          const next = rows.find((r) => r && r.declared === sub.declared);
-          try {
-            sub.fn(expertHandle(next || { declared: sub.declared, state: "missing", expert: null }));
-          } catch (e) {
-            console.error("[fused.experts] a watch callback threw:", e);
+      return ownedRowsOrOff().then(
+        (rows) => ownedDeliver(subs, rows),
+        (e) => {
+          if (e && e.status === 400 && e.message === EXPERT_NO_APP) {
+            for (const sub of ownedSubs) sub.on = false;
+            ownedSubs.clear();
+            botsTurns.delete(ownedPoll);
+            console.warn("[fused.experts] watch() stopped: " + EXPERT_NO_APP);
           }
-        }
-      });
+        },
+      );
     },
   };
+
+  function ownedDeliver(subs, rows) {
+    for (const sub of subs) {
+      // Checked right before each call: an earlier callback may have unsubscribed this one.
+      if (!sub.on) continue;
+      const next = rows.find((r) => r && r.declared === sub.declared);
+      try {
+        sub.fn(expertHandle(next || { declared: sub.declared, state: "missing", expert: null }));
+      } catch (e) {
+        console.error("[fused.experts] a watch callback threw:", e);
+      }
+    }
+  }
 
   // A handle on one owned expert. `row` is the server's {declared, state,
   // expert, name, error...}: a ready one spreads its roster row (id, name,

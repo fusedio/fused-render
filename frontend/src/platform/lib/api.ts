@@ -3082,8 +3082,11 @@ export interface AppFileExpert {
   name?: string;
   about?: string;
   skills?: number;
-  /** What installing does with it here (appfile.packed_experts): new | update | same | source | removed | off. */
+  /** What installing does with it here (appfile.packed_experts): new | update | same | source | removed |
+   *  elsewhere (another copy of this app on this Mac is its home) | off. */
   state?: string;
+  /** For `elsewhere`: the name of the app folder that provides it. */
+  provider?: string;
   error?: string;
 }
 

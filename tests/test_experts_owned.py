@@ -161,6 +161,36 @@ def test_an_installed_copy_never_packs(tmp_path):
     assert owned.apply(app) == [{"declared": d, "state": "ready", "id": mine.id}]  # nothing reads as an update
 
 
+def test_pack_from_a_second_folder_of_the_app_writes_nothing(tmp_path):
+    """Item 1: a hand copy (or a Try or Community copy) of the author's own app is not the expert's home."""
+    app, aid, d, src = authored(tmp_path, "draw")
+    copy = make_app(tmp_path, "copy", open(os.path.join(app, "index.html")).read())
+    assert owned.app_id_of(copy) == aid and owned.declared(copy) == [d]
+    assert owned.pack(copy) == {"written": [], "included": [], "refused": []}
+    assert not os.path.exists(os.path.join(copy, owned.packed_name(d)))
+    assert [(r["state"], r["source"]) for r in owned.resolve(copy)] == [("ready", False)]
+    assert [(r["state"], r["source"]) for r in owned.resolve(app)] == [("ready", True)]
+    with pytest.raises(owned.Refused, match="another copy of this app"):
+        owned.link(copy, d)
+    owned.unlink(copy, d)  # from a copy: the line leaves the copy, the expert stays its home's
+    assert owned.declared(copy) == [] and owned.declared(app) == [d] and store.get(d).app == aid
+    assert owned.is_home(store.get(d), app)
+    copy2 = make_app(tmp_path, "copy2", open(os.path.join(app, "index.html")).read())
+    # The home gone (the app moved): the copy names the expert, so it adopts it and packs from then on.
+    shutil.rmtree(app)
+    assert owned.pack(copy2)["written"] == [os.path.join(copy2, owned.packed_name(d))]
+    assert owned.is_home(store.get(d), copy2)
+
+
+def test_a_link_records_the_home_and_keeps_a_folder_it_has(tmp_path):
+    app = make_app(tmp_path)
+    s = store.create("Canvas", "Fused canvases", str(tmp_path))
+    owned.link(app, s.id)
+    s = store.get(s.id)
+    assert s.folder == str(tmp_path) and owned.home_of(s) == os.path.realpath(app)
+    assert expertfile._origin(s.home)["app_dir"] == os.path.realpath(app)
+
+
 def test_a_refusal_says_when_an_earlier_version_still_travels(tmp_path):
     app, aid, d, src = authored(tmp_path, "draw")
     skill(src, "keys", "token = ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8")
@@ -254,20 +284,21 @@ def draw_text(s):
     return open(os.path.join(s.home, ".claude", "skills", "draw", "SKILL.md")).read()
 
 
-def test_one_folder_provides_an_installed_expert(tmp_path):
+def test_one_folder_is_the_home_of_an_installed_expert(tmp_path):
     """Item 2: another folder with the same app id and declared id never updates it."""
     app, copy, aid, d = _two_folders(tmp_path)
     mine = store.get(owned.apply(app)[0]["id"])
-    assert expertfile._origin(mine.home)["applied_from"] == os.path.realpath(app)
+    assert expertfile._origin(mine.home)["app_dir"] == os.path.realpath(app)
+    assert owned.is_home(mine, app) and not owned.is_home(mine, copy) and owned.home_of(mine) == os.path.realpath(app)
     assert owned.apply(copy) == [{"declared": d, "state": "ready", "id": mine.id}]
     assert "Version two." not in draw_text(store.get(mine.id))
-    assert expertfile._origin(mine.home)["applied_from"] == os.path.realpath(app)
+    assert expertfile._origin(mine.home)["app_dir"] == os.path.realpath(app)
     assert owned.apply(app) == [{"declared": d, "state": "ready", "id": mine.id}]  # no flip back and forth
     assert len(lineage(d)) == 1
 
 
 @pytest.mark.parametrize("gone", ["deleted", "undeclared"])
-def test_a_folder_adopts_the_expert_when_its_provider_is_gone(tmp_path, gone):
+def test_a_folder_adopts_the_expert_when_its_home_is_gone(tmp_path, gone):
     app, copy, aid, d = _two_folders(tmp_path)
     mine = store.get(owned.apply(app)[0]["id"])
     if gone == "deleted":
@@ -276,19 +307,42 @@ def test_a_folder_adopts_the_expert_when_its_provider_is_gone(tmp_path, gone):
         assert owned._remove(os.path.join(app, "index.html"), d)
     assert owned.apply(copy) == [{"declared": d, "state": "ready", "id": mine.id, "updated": True}]
     assert "Version two." in draw_text(store.get(mine.id))
-    assert expertfile._origin(mine.home)["applied_from"] == os.path.realpath(copy)
+    assert expertfile._origin(mine.home)["app_dir"] == os.path.realpath(copy)
 
 
-def test_an_expert_with_no_provider_recorded_adopts_the_first_caller(tmp_path):
+def test_an_expert_with_no_home_recorded_adopts_the_first_caller(tmp_path):
     app, copy, aid, d = _two_folders(tmp_path)
     mine = store.get(owned.apply(app)[0]["id"])
     origin = expertfile._origin(mine.home)
-    origin.pop("applied_from")
+    origin.pop("app_dir")
     with open(expertfile._origin_path(mine.home), "w") as f:
         json.dump(origin, f)
+    assert owned.home_of(mine) is None
     assert owned.apply(copy)[0].get("updated") is True
-    assert expertfile._origin(mine.home)["applied_from"] == os.path.realpath(copy)
-    assert owned.apply(app) == [{"declared": d, "state": "ready", "id": mine.id}]  # the copy provides it now
+    assert expertfile._origin(mine.home)["app_dir"] == os.path.realpath(copy)
+    assert owned.apply(app) == [{"declared": d, "state": "ready", "id": mine.id}]  # the copy is its home now
+
+
+def test_the_older_key_is_read_and_rewritten_as_the_one_key(tmp_path):
+    app, copy, aid, d = _two_folders(tmp_path)
+    mine = store.get(owned.apply(app)[0]["id"])
+    origin = expertfile._origin(mine.home)
+    origin["applied_from"] = origin.pop("app_dir")
+    with open(expertfile._origin_path(mine.home), "w") as f:
+        json.dump(origin, f)
+    assert owned.is_home(mine, app) and owned.apply(copy) == [{"declared": d, "state": "ready", "id": mine.id}]
+    owned.apply(app)
+    origin = expertfile._origin(mine.home)
+    assert origin["app_dir"] == os.path.realpath(app) and "applied_from" not in origin
+
+
+def test_is_home_compares_folders_not_spellings(tmp_path):
+    app, aid, d, src = authored(tmp_path)
+    assert owned.is_home(src, app) and owned.is_home(src, os.path.realpath(app))
+    assert owned.is_home(src, app + os.sep + ".")
+    link = tmp_path / "alias"
+    os.symlink(app, link)
+    assert owned.is_home(src, str(link)) and not owned.is_home(src, str(tmp_path))
 
 
 def test_the_source_mac_is_never_applied_onto(tmp_path):
@@ -364,12 +418,46 @@ def test_deleting_the_source_takes_it_out_of_its_app(tmp_path):
     assert owned.app_id_of(app) == aid  # only the expert's own line went
 
 
-def test_deleting_a_source_whose_folder_is_not_its_app_leaves_the_app_alone(tmp_path):
+def test_deleting_a_source_whose_folder_points_elsewhere_still_unships_from_its_home(tmp_path):
     app, aid, d, src = authored(tmp_path)
-    store.update(d, folder=str(tmp_path))  # the folder is not the app: it cannot be found
+    store.update(d, folder=str(tmp_path))  # `folder` is not the app: the recorded home is what counts
+    copy = make_app(tmp_path, "copy", open(os.path.join(app, "index.html")).read())
+    shutil.copy(os.path.join(app, owned.packed_name(d)), copy)
     store.delete(d)
-    assert owned.declared(app) == [d] and os.path.isfile(os.path.join(app, owned.packed_name(d)))
-    assert [r["state"] for r in owned.resolve(app)] == ["removed"]
+    assert owned.declared(app) == [] and not os.path.exists(os.path.join(app, owned.packed_name(d)))
+    # A hand copy of the app is not the expert's home: it keeps what it has.
+    assert owned.declared(copy) == [d] and os.path.isfile(os.path.join(copy, owned.packed_name(d)))
+
+
+def test_a_busy_id_never_stalls_the_delete_and_the_app_reads_removed(tmp_path, monkeypatch):
+    """The packed file goes whatever happens to the meta line; a line left names a removed expert with no file."""
+    app, aid, d, src = authored(tmp_path)
+    monkeypatch.setattr(owned, "UNSHIP_WAIT_S", 0)
+    lock = owned._lock(d)
+    lock.acquire()
+    try:
+        store.delete(d)
+    finally:
+        lock.release()
+    assert owned.declared(app) == [d] and not os.path.exists(os.path.join(app, owned.packed_name(d)))
+    assert [(r["state"], r["packed"]) for r in owned.resolve(app)] == [("removed", False)]
+
+
+def test_restore_after_a_source_delete_installs_no_copy(tmp_path, monkeypatch):
+    """Item 4: a packed file left in the app (the meta line stayed, the file came back) never installs a copy over
+    the author's own lineage on the Mac the source lived on, even after Restore."""
+    app, aid, d, src = authored(tmp_path)
+    packed = open(os.path.join(app, owned.packed_name(d)), "rb").read()
+    monkeypatch.setattr(owned, "UNSHIP_WAIT_S", 0)
+    with owned._lock(d):
+        store.delete(d)
+    with open(os.path.join(app, owned.packed_name(d)), "wb") as f:
+        f.write(packed)  # a `git checkout` put it back
+    assert owned.apply(app) == [{"declared": d, "state": "removed"}]
+    row = owned.restore(app, d)
+    assert (row["state"], row["packed"], row["error"]) == ("missing", True, owned.SOURCE_DELETED)
+    assert not owned.tombstoned(d) and lineage(d) == [] and store.all() == []
+    assert owned.apply(app)[0]["state"] == "missing" and store.all() == []
 
 
 def test_a_tombstone_counts_only_for_its_app(tmp_path):
@@ -435,6 +523,30 @@ def test_a_failed_apply_is_missing_with_its_error_never_pending_forever(tmp_path
     assert owned.resolve(app)[0]["state"] == "ready"
     store.delete(installed, tombstone=False)
     assert [(r["state"], r["error"]) for r in owned.resolve(app)] == [("pending", None)]  # the success cleared it
+
+
+def test_an_install_taken_back_is_not_retried_for_the_same_file(tmp_path, monkeypatch):
+    """Item 12: a failure that repeats makes one home (then trashed), not one per open, until the file changes or
+    the user restores."""
+    app, aid, d, src = authored(tmp_path)
+    store.delete(d, tombstone=False)
+    made = []
+    real_set = expertfile._origin_set
+
+    def broken(home, **fields):
+        if "applied_sha" in fields:
+            made.append(home)
+            raise OSError("the disk is full")
+        return real_set(home, **fields)
+    monkeypatch.setattr(expertfile, "_origin_set", broken)
+    for _ in range(3):
+        rows = owned.apply(app)
+        assert rows == [{"declared": d, "state": "missing", "error": "the disk is full"}]
+    assert len(made) == 1 and store.all() == []
+    assert owned.resolve(app)[0]["error"] == "The app's expert could not be installed: the disk is full."
+    monkeypatch.setattr(expertfile, "_origin_set", real_set)
+    assert owned.apply(app)[0]["state"] == "missing" and store.all() == []  # still the same file
+    assert owned.restore(app, d)["state"] == "ready" and len(made) == 1
 
 
 def test_a_packed_file_of_another_expert_reads_missing_with_a_sentence(tmp_path):

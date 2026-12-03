@@ -295,7 +295,8 @@ what they return is reference material. **Automatic guidance in a folder** is on
 whose `folder` holds the task's target (`store.for_folder`): "This task works in a folder the <name> expert
 helps with. Before anything else call expert_pull with expert "<name>"." It is an instruction to the model;
 nothing fetches the guidance for it. **The app being built** (`experts.on` also records `app`, the app folder
-enclosing the target, and `mine`, the names of the experts it owns: `tools.task_context`): when the app owns
+enclosing the target, and `mine`, the names of the experts a task there may change, the same set Reach allows:
+`tools.task_context`): when the app owns
 experts, one more sentence names them and says the edit tools change them on the user's request, and that
 every other expert is reached by a note or a breakout. When it owns none, the sentence says `expert_create`
 makes one for this app when the user asks, headed "the user has no experts yet" when there are none at all. A
@@ -332,12 +333,19 @@ from the next spawn on.
 - **The same name again.** A create naming an expert this app already owns revises its about, subject and
   skills (one commit, "Revised by a task"). Every skill is checked before anything is written (an existing
   entry of that name must be a real skill folder whose `SKILL.md` is not a link), so a refusal leaves the
-  expert as it was. The manifest is read again just before it is written, so a field another writer changed
-  meanwhile (`owned.link` setting `app`, the dialog) is kept; the edit tool writes the same way. An expert of that name that is not this app's is a 409 that says to
-  pick another name or send a note.
+  expert as it was. The skills are written before the settings. The manifest is read again just before it is
+  written, so a field another writer changed meanwhile (`owned.link` setting `app`, the dialog) is kept; the edit
+  tool writes the same way. An expert of that name that is not this app's is a 409 that says to pick another
+  name or send a note.
+- **A write that fails part way** (an `OSError`: a full disk, a locked file) in a revise, an edit or a skill save
+  commits what it wrote ("… (part of it)") and answers 500 with a sentence: "Could not revise the <name> expert:
+  <why>. What was written before that is saved. Try again once that is fixed." No expert is left half written
+  with uncommitted files.
 - **Reach.** The edit tools act only on an expert whose `app` is the id of the app enclosing the run's target
-  (no id on either side never matches). Any other expert is a 403 whose sentence points to `expert_note` or a
-  breakout.
+  (no id on either side never matches) AND whose home folder is that app folder, or that the folder would adopt
+  (`owned.belongs`, §19). A task in a Try copy, a Community copy or a hand copy of the app (same id, same page)
+  never changes the expert of the folder it came from. Any other expert is a 403 whose sentence points to
+  `expert_note` or a breakout.
 - **Unattended runs.** A plain task has no unattended form. An expert's learning run
   (`FUSED_EXPERT_UNATTENDED`) never lists these tools; should one call them, the permission server refuses
   (`EXPERT_UNATTENDED`).
@@ -925,7 +933,7 @@ file; **Install expert** makes a new expert and opens it. Nothing is installed b
 - **Already here** (the `.fusedbot` contract, docs/bots.md §17). The package's lineage is its index's
   `origin.expert_id`; an install records it with a digest in the home's private `.expert/origin.json`
   (`{expert_id, public_sha, exported_at, skills}`, `skills` the names of the skills the package carried; an
-  owned install adds `applied_sha` and `applied_from`, §19). The probe's `expert` block is `{state, existing: {id, name, face},
+  owned install adds `applied_sha` and `app_dir`, §19). The probe's `expert` block is `{state, existing: {id, name, face},
   edited_here}`: the match is the expert with that id, else the first by name installed from that lineage
   (`_find_match`). `_digest` covers what an update replaces (about, face, subject, each skill file's hash; not
   the name, agent or folder). On an installed expert it counts only the skills named in the stamp, so a skill
@@ -1043,34 +1051,50 @@ makes and edits the expert through the task tools (§4).
   alone never picks one. A declared id and a packed file are app content, so untrusted: an expert of the user's
   own, or another app's, that shares the lineage is never touched or claimed. The **source Mac** for a declared
   id is the one where the app's expert is the declared id itself. There the live expert always wins: no packed
-  file is applied onto it. Only there does pack write the packed file.
-- **The provider.** An installed app's expert records the realpath of the app folder it was last applied from
-  (`.expert/origin.json` `applied_from`). That folder is its one provider: apply from any other folder with the
-  same app id and declared id leaves it alone. When the provider folder no longer exists, or no longer names
-  that app id and expert, the next folder to apply adopts it (`applied_from` is rewritten). An expert with no
-  `applied_from` yet adopts the first folder that applies.
+  file is applied onto it.
+- **The home folder.** One Mac can hold several folders with the same app id: the author's app, a Try copy, a
+  Community copy, a hand copy. Every owned expert belongs to exactly one of them, its home, recorded as a
+  realpath in `.expert/origin.json` `app_dir` (`owned.HOME_KEY`; `applied_from`, an earlier build's name, is
+  read as a fallback and dropped on the next write). Link records it on the author's Mac, apply on a Mac that
+  installed the expert. `owned.home_of(s)` answers the home, and `owned.is_home(s, app_dir)` compares it with a
+  folder by `os.path.samefile` (by normcased realpaths when one side does not exist), never by string. These two
+  are the only way anything asks which folder an expert belongs to: pack, apply, the delete of a source, the
+  uninstall, the install page's probe, the task tools' reach and the app's name on the Bots page all key on
+  them.
+- **No home, and adoption.** A recorded folder that no longer exists, or that no longer names the expert's app id
+  and the expert (its own id or its lineage), is no home. Neither is anything for an expert with no record,
+  except that a source falls back once to its `folder` when that folder is its app. The next folder that names
+  the app id and the expert and calls link, apply or pack adopts it, and the record says so from then on: this
+  is how a moved app keeps its expert. A Try copy never adopts. `owned.belongs(s, app_dir)` is the read-only
+  form (the home, or the folder that would adopt it).
 - **The cap.** At most 8 declared experts that have a packed file are applied per app (`owned.MAX_APPLIED`,
   `owned.applied_ids`): the ids are filtered to those with a packed file first, in page order, then capped.
   Link refuses a ninth meta line ("An app can own at most 8 experts").
 
 **Link** (`owned.link(app_dir, expert_id)`, the author's side: the `expert_create` tool and the app page's Add
 expert). It makes sure the app has an id (`app_id.ensure`), inserts the meta line once (after the page's last
-expert line, else after its `fused-app-id` tag), sets `app`, sets the expert's `folder` to the app folder when it
-has none, and clears the tombstones of the id. The declared id is the expert's own id, or, for an expert this app
-already owns that was installed here from its packed file, the lineage the page already names. Refused
-(`owned.Refused`, whose sentence is the answer): a folder with no entry page, no such expert, an expert another
-app owns, an app that already has a different expert for that id, an app that already names 8 experts, or a
-head too full to take the line without
-pushing the `fused-app` marker or the app id out of the scanned bytes. A failed stamp takes the inserted line
-out again. Link is the only thing that sets `folder`. **Unlink** (`owned.unlink(app_dir, declared)`) removes
-the meta line and the packed file, clears `app` on the app's expert, which stays as the user's own, and clears
-the app's tombstone of the id and its recorded apply error.
+expert line, else after its `fused-app-id` tag), sets `app`, records the folder as the expert's home, sets the
+expert's `folder` to the app folder when it has none (a `folder` it has stays), and clears the tombstones of the
+id. The declared id is the expert's own id, or, for an expert this app already owns that was installed here from
+its packed file, the lineage the page already names. Linking as the source drops an `applied_sha` the expert
+kept from an earlier life as an installed copy. Refused (`owned.Refused`, whose sentence is the answer): a
+folder with no entry page, no such expert, an expert another app owns, an app that already has a different
+expert for that id, an app that already names 8 experts, a second folder of the same app while the expert's home
+still stands ("<name> already belongs to another copy of this app, in <home>. Change it from there"), or a head
+too full to take the line without pushing the `fused-app` marker or the app id out of the scanned bytes. A
+failed stamp takes the inserted line out again. Link is the only thing that sets `folder`. **Unlink**
+(`owned.unlink(app_dir, declared)`) removes the meta line and the packed file, and, from the expert's home (or a
+folder that would adopt it), clears `app` and the home record on the app's expert, which stays as the user's
+own. From any other folder of the app the expert stays its home's. It clears the app's tombstone of the id and
+its recorded apply error.
 
 **Pack** (`owned.pack(app_dir)`) writes each declared expert into its packed file, under that id's lock. It
-writes only where the app's expert is the declared id itself (the source). An installed copy never packs, for
-anyone: a `.fused` recipient reads as the app's owner, and their Export would otherwise rewrite the author's
-file from their copy and make the next update of the app read as diverged. Anywhere else the file already in
-the app is left alone. With Experts switched off, or an app with no id, nothing is written.
+writes only where the app's expert is the declared id itself (the source) AND `app_dir` is its home, adopting
+the folder when the expert has none. So Export, Share or Pack from a Try copy, a Community copy or a hand copy of
+the author's own app writes nothing there while the home stands. An installed copy never packs, for anyone: a
+`.fused` recipient reads as the app's owner, and their Export would otherwise rewrite the author's file from
+their copy and make the next update of the app read as diverged. Anywhere else the file already in the app is
+left alone. With Experts switched off, or an app with no id, nothing is written.
 
 - The package is §17's export without memory (`package.write_to(id, path, memory=False, origin_id=declared)`),
   so its lineage is always the declared id.
@@ -1094,14 +1118,25 @@ the app is left alone. With Experts switched off, or an app with no id, nothing 
   packs the folder the page has open, the app, and commits from the repository's top-level when the app is a
   subfolder of it). A file the app's gitignore excludes, or a busy slot, leaves it uncommitted (`committed`
   None).
+- Publish now packs only when the sync it runs would push: on the default branch, not a detached HEAD, no git
+  operation in flight, a remote branch to push to (`ownsync._publish_refused`, `git_upstream._sync_plain`'s own
+  checks). Otherwise nothing is packed or committed, so no pack commit is left stranded on a branch. Its
+  `experts` answer, like the listing's, is narrowed to what HEAD carries as it is on disk
+  (`ownsync.carried_experts`): `written` keeps only those files, and an `included` row whose file is not there
+  moves to `refused` ("it was not saved with this version of the app; publish again"). So the dialog never says
+  "Includes the expert X." for a commit that failed.
 - A Community listing packs only from a copy that is level with its GitHub tip before packing: on the default
-  branch, HEAD equal to GitHub's tip, and no publishing hold. It then pushes exactly the pack commit
+  branch, HEAD equal to GitHub's tip, and no publishing hold. The pack, its commit and its push run under one
+  hold of the sync slot (none free: nothing is packed). It pushes exactly the pack commit
   (`<commit>:refs/heads/<branch>`, a fast-forward of that tip) and only when the commit's parent is still that
   tip, so no other commit rides along and no hold is released. Any other copy is not packed there: the gate
-  speaks as it did before ("Publish your changes to GitHub first"), and Publish now packs. A push that fails
-  leaves the pack commit local, and the gate's sentence names the fix. The listing's `experts` keeps in
-  `included` only the packed files the listed commit carries as they are on disk; any other moves to `refused`
-  ("it is not in the version on GitHub yet").
+  speaks as it did before ("Publish your changes to GitHub first"), and Publish now packs. A push that does not
+  succeed (a protected branch, offline, the parent no longer the tip) never leaves the copy unlistable: the pack
+  commit is undone (`listing._unpack_commit`: HEAD back to its parent, the commit's files unstaged, each packed
+  file put back as it was before packing), so the gate and App Doctor see exactly what they would have without
+  experts, and the listing goes out at the tip. Those experts are `refused` ("it could not be pushed to GitHub;
+  …"). A packed file written but not committed (git refused it) is put back the same way. The listing's `experts` keeps in `included` only the packed files the listed commit carries as they are on
+  disk; any other moves to `refused` ("it is not in the version on GitHub yet").
   `export_app_file` itself never packs: it also builds the `.fused` of a staged clone about to be installed,
   where a written file would land as an edit. The JSON answers carry pack's result as `experts` (export to
   disk, share, publish, listing; a download's body is the file, so it carries none), and the export and share dialogs
@@ -1112,25 +1147,30 @@ the app is left alone. With Experts switched off, or an app with no id, nothing 
 **Apply** (`owned.apply(app_dir)`) is the only installer of an app's expert. With Experts switched off every
 row is `off`, and an app with no id is a `missing` row with an error. For each declared id, under its lock:
 
-1. The source Mac: nothing (`ready`).
-2. The app's expert is here and another folder still provides it (`applied_from`, see The provider): nothing
-   (`ready`, no write, no commit).
+1. The source Mac: nothing (`ready`) but the adoption of a source with no home.
+2. The app's expert is here and this folder is not its home and cannot adopt it (another folder is its home):
+   nothing (`ready`, no write, no commit).
 3. No packed file: `ready` when the app's expert is here, else `missing`.
 4. No app's expert here and the id tombstoned for this app: nothing (`removed`).
-5. The file is read once (a regular file of at most 8 MiB) and hashed; the bytes hashed are the bytes installed.
-   The app's expert is here and its `applied_sha` equals the hash: nothing but the adoption (`applied_from` set
-   to this folder when it was another).
-6. The file's index `origin.expert_id` must be the declared id, else the row carries an `error` and nothing is
+5. No app's expert here and the user deleted its SOURCE on this Mac (a tombstone row with `source`, lifted by a
+   restore or not): nothing is installed (`missing`), so a copy never lands over the author's own lineage.
+6. The file is read once (a regular file of at most 8 MiB) and hashed; the bytes hashed are the bytes installed.
+   The app's expert is here and its `applied_sha` equals the hash: nothing.
+7. No app's expert here and an earlier install of this same file was taken back (step 9's rollback; the sha is
+   kept with the error): nothing (`missing`, the same error) until the file changes or the user restores, so a
+   failure that repeats makes one home, not one per open.
+8. The file's index `origin.expert_id` must be the declared id, else the row carries an `error` and nothing is
    installed.
-7. No app's expert here: `expertfile.install` in mode `new` with `default_agent=True` and `app`, so it runs on
+9. No app's expert here: `expertfile.install` in mode `new` with `default_agent=True` and `app`, so it runs on
    the user's default agent with that agent's default model and effort, never the package's, and is owned from
-   its first manifest; then `applied_sha` and `applied_from` are recorded. If `local()` then cannot find it, it is deleted again
-   (`tombstone=False`), since an expert `local()` cannot find would be installed again on every open. Another
-   expert that shares the lineage stays as it is; the app gets its own.
-8. Else `expertfile.install` in mode `update` with that expert as `target` and no `force` (§17: the skills the
-   package brought are replaced, skills written here stay, memory stays). A busy expert (`expertfile.Busy`)
-   makes the row `pending`, retried at the next apply; apply never stops a turn. Then `applied_sha` and
-   `applied_from` are recorded.
+   its first manifest; then `applied_sha` and the home (`app_dir`, this folder) are recorded. If that fails or
+   `local()` then cannot find it, it is deleted again (`tombstone=False`), since an expert `local()` cannot find
+   would be installed again on every open. Another expert that shares the lineage stays as it is; the app gets
+   its own.
+10. Else `expertfile.install` in mode `update` with that expert as `target` and no `force` (§17: the skills the
+    package brought are replaced, skills written here stay, memory stays). A busy expert (`expertfile.Busy`)
+    makes the row `pending`, retried at the next apply; apply never stops a turn. Then `applied_sha` is
+    recorded.
 
 Only the first 8 declared ids with a packed file get these steps (The cap); one past the cap is `ready` when
 the app's expert is already here, else `missing` with an error. Rows are `{declared, state, id?, installed?,
@@ -1145,55 +1185,78 @@ when no `expert-*.fusedexpert` file is there: after a `.fused` install or update
 (`appfile_git`, every way out of `_install` that moved the copy, and the contribution engine's Bring in), a
 Marketplace install, and on every app open (`record_app_open` › `apps._apply_owned_experts`), which catches every
 other door: a `git pull` in a terminal, a hand copy, a starter, a bundle. An unchanged file costs one hash. A Try
-copy (under `contrib/trycopy.try_root()`) never applies: the user's own copy of that app, with the same id, is
-the one that provides the expert.
+copy (under `contrib/trycopy.try_root()`) never applies and never adopts: the user's own copy of that app, with
+the same id, is the expert's home.
 
-**Tombstones** (`<root>/.state/owned.json`, `{"deleted": {"<id>": {"app", "at"}}}`). `store.delete` calls
-`owned.remember_deleted` before the home moves when the deleted expert has `app` set, and records both its own
-id and its lineage, since either may be what the app declares. A tombstone counts only for its app and only
-while that app has no expert for the id. `tombstone=False` skips it for the two deletes that must not leave
-one: the app's uninstall and the rollback of an install that went wrong. When the deleted expert is the
-source of its app (its `folder` is the app `app` names and that app's page names the expert's own id),
-`store.delete` also takes it out of the app after the home has moved (`owned.unship_deleted`): the meta line
-and the packed file go, the tombstone stays, so a deleted expert stops travelling with the app. That step never
-raises out of the delete. `owned.restore(app_dir, declared)`
-(refused for an id the app does not declare) clears the app's tombstone and the id's recorded apply error,
-applies, and answers the id's resolve row. A fresh link of that id clears it, and so does the app's uninstall.
+**Tombstones** (`<root>/.state/owned.json`, `{"deleted": {"<id>": [{"app", "at", "dir", "source"?,
+"lifted"?}]}}`). `store.delete` calls `owned.remember_deleted` before the home moves when the deleted expert has
+`app` set, and records both its own id and its lineage, since either may be what the app declares. Each row names
+the expert's home (`dir`, null when it had none), and the row of a source's own id carries `source: true`. A
+tombstone counts only for its app and only while that app has no expert for the id. `tombstone=False` skips it
+for the two deletes that must not leave one: the app's uninstall and the rollback of an install that went
+wrong.
+
+When the deleted expert is the source of its app (its home names the expert's own id), `remember_deleted`
+answers that home, read before the move, and `store.delete` takes the expert out of it after the move
+(`owned.unship_deleted(s, home)`). Its `folder` plays no part. The packed file goes first, whatever happens to
+the meta line. The meta line goes only when the id's lock and the page lock are free within
+`owned.UNSHIP_WAIT_S` (0.5 s), so a delete never stalls on a pack or a link. A meta line left behind names an id
+with no packed file and a tombstone, which resolve reads as `removed` with `packed` false, and the app page says
+the app no longer carries it. The tombstone stays, so a deleted expert stops travelling with the app. That step
+never raises out of the delete.
+
+`owned.restore(app_dir, declared)` (refused for an id the app does not declare) lifts the app's tombstone and
+clears the id's recorded apply error, applies, and answers the id's resolve row. For a source's tombstone it
+applies nothing: the row stays, marked `lifted`, as the record that the source lived on this Mac, and apply
+never installs a packed file of it here (Apply, step 5). Resolve then answers `missing` with the error "This
+expert was made on this Mac and deleted here, so the app's packed file does not bring it back as a copy." A
+fresh link of that id clears the rows of the app, and so do unlink and the uninstall of the app's home.
 
 **Resolve** (`owned.resolve(app_dir)`, `GET /api/experts/owned`): one row per declared id, `{declared, state,
 expert, name, source, packed, error}`. `expert` is the app's expert's roster row (`appdoor.row`, §18) when it is
 `ready`; `name` is the expert's, else the packed file's, else null; `source` is true when the app's expert here
-is the declared id itself; `packed` is true when the app folder holds a readable packed file whose lineage is
-the declared id; `error` is a plain sentence on a `missing` row that has a file, else null:
+is the declared id itself and this folder is its home or would adopt it (`owned.belongs`), the only place pack
+writes; `packed` is true when the app folder holds a readable packed file whose lineage is the declared id;
+`error` is a plain sentence on a `missing` row that has a file, else null:
 
     ready      the app's expert is here
     off        Experts is switched off
     removed    the user deleted it here (a tombstone for this app)
     pending    no expert yet, `packed` is true and apply has not failed on it (the next apply installs it)
     missing    anything else: no packed file, or one that cannot be installed, with `error` saying why (the
-               last apply's failure, a file of another expert, an unreadable file, an app with no id, a place
-               past the cap, a Try copy, which never applies)
+               source was deleted on this Mac, the last apply's failure, a file of another expert, an
+               unreadable file, an app with no id, a place past the cap, a Try copy, which never applies)
 
 A row is never `pending` for good: an apply that fails makes it `missing` with that failure as its `error`.
 
 **Uninstall** (`server/routers/app_uninstall.py`). Only an uninstall of kind `folder` touches the app's
 experts, since only there does the folder go. A `linked` or `showcase` uninstall leaves the folder in place,
 still naming its experts, so its preflight lists none and nothing is forgotten. For kind `folder` the preflight
-lists `owned.owned_by(app_id)` as `experts: [{id, name, memory_lines, skills}]`, and the dialog offers to keep each as the user's own (the default) or
-remove it too, sent as `remove_experts`. `owned.forget_app(app_id, remove=)` answers `[{id, name, removed,
-error?}]`: remove deletes each expert (`store.delete`, without a tombstone); keep clears `app`. Either way the
-app's tombstones are cleared, so installing the app again brings its experts again. It runs only once the
-folder is gone (a refused or failed uninstall leaves them as they were), and not while another workspace folder
-still declares the same app id (`appfile.workspace_app_with_id`, a hand copy): the experts are that app's too.
+lists the experts whose home is THAT folder (`owned.homed_in(path, app_id)`: while it is an app, those it is home
+to or would adopt; once it is gone or only a husk is left, those whose recorded home is that path) as `experts:
+[{id, name, memory_lines, skills}]`, and the dialog offers to keep each as the user's own (the default) or remove
+it too, sent as `remove_experts`. Just before the folder goes, it is recorded as the home of every expert it
+would adopt (`owned.adopt_homes`). `owned.forget_app(app_id, remove=, app_dir=path)` then acts on exactly the
+experts the preflight listed, by their record, and answers `[{id, name, removed, error?}]`: remove deletes each
+expert (`store.delete`, without a tombstone); keep clears `app`. An expert of the same app id at home in another
+folder (a linked folder, a hand copy) is never touched. Either way the tombstones of that folder (and an older row
+that names no folder, of that app) are cleared, so installing the app again brings its experts again. It runs
+only once the folder is gone (a refused or failed uninstall leaves them as they were). A folder already gone at
+uninstall time (a retry after a crash, `exists` false, its app id unknown) still frees the experts recorded as at
+home there and honours the choice, so no expert stays owned by a gone app.
 
 **Installing a `.fused`.** The install page's target (`GET /api/appfile/install`) carries `experts: [{id, name,
 about, skills, state}]` (`appfile.packed_experts`) for exactly the set apply installs: the experts the file's
-entry page names that the file carries as a packed member, the first 8 of those (`owned.applied_ids`), each read from its member (bounded) and probed (`expertfile.probe`). `state` is what installing would
-do here: `new`, `update`, `same` (applied already), `source` (this Mac is the source), `removed` (a tombstone)
-or `off`. A packed file that cannot be read, or that names another lineage, is an `{id, error}` row and never
-blocks the app's install. While Experts is on, the page's trust card names each (`marketplace/trust.tsx`): "Adds an expert: <name>", with
-what it knows and its number of skills, or "Brings an expert that could not be read" (the app installs without
-it).
+entry page names that the file carries as a packed member, the first 8 of those (`owned.applied_ids`), each
+read from its member (bounded) and probed (`expertfile.probe`). `state` is what installing would do here,
+read as apply reads it against the folder the install lands in (`target_dir`, the target's `path`): `new`,
+`update`, `same` (applied already), `source` (this Mac is the source), `removed` (a tombstone, or a source deleted
+here), `elsewhere` (the app's expert is at home in another folder of this app on this Mac, so apply in the
+landing folder leaves it alone; `provider` is that folder's name) or `off`. A packed file that cannot be read, or
+that names another lineage, is an `{id, error}` row and never blocks the app's install. While Experts is on, the
+page's trust card names each (`marketplace/trust.tsx`): "Adds an expert: <name>", with what it knows and its
+number of skills, "Its expert is provided by another copy of this app: <provider>" for `elsewhere`, or "Brings an
+expert that could not be read" (the app installs without it).
 
 **The page API** (`fused.experts`, `static/runtime.js`; docs/bots.md §13 is the `fused.bots` side):
 
@@ -1230,10 +1293,10 @@ no longer carries it), one installing or not on this Mac says so (with the row's
 restore that does not end `ready` says why in a toast. "New expert for this app" (name and what it knows) and
 "Use an expert you have" are the owner's alone (`ownsApp`: a reader's or trier's copy must not get its tracked
 entry page edited); the user's experts behind the second are read each time the menu opens. Pack expert shows
-while a ready expert's original is on this Mac (`source`, the only kind pack rewrites) and says what it wrote,
-what it refused, or that the expert is already packed. Nothing is drawn or fetched while Experts is off. The Bots
-page shows "from <App>" on an owned expert (§11), from the row's `app_name`:
-the expert's `folder` when that is the owning app, else the workspace app with that id (one walk, kept 30 s).
+to the owner while a ready expert's original is on this Mac and this folder is its home (`source`, the only
+place pack writes) and says what it wrote, what it refused, or that the expert is already packed. Nothing is
+drawn or fetched while Experts is off. The Bots page shows "from <App>" on an owned expert (§11), from the row's
+`app_name`: the expert's home folder (`owned.home_of`), else the workspace app with that id (one walk, kept 30 s).
 
 **Edges.**
 
@@ -1252,14 +1315,18 @@ the expert's `folder` when that is the owning app, else the workspace app with t
     The author moves to another Mac          there the app's expert is an installed copy, which never packs;
                                              the file in the app stays as the source last packed it
     A contributor or installer packs         the file in the app is left alone
-    Two folders carry the same app           the one that applied it first provides it; the other never
-                                             updates it until the provider is gone or stops naming it
-    The author deletes the source            its meta line and packed file leave the app; a tombstone stays
+    Two folders carry the same app           the expert's home (linked or applied first) is the one folder
+                                             that packs, updates, edits from a task or uninstalls it; the
+                                             other never does until the home is gone or stops naming it
+    The app folder is moved                  the next link, apply or pack from the new place adopts it
+    The author deletes the source            its packed file and meta line leave its home; a tombstone stays,
+                                             and a packed file left behind never installs a copy here
     The packed file names another lineage    the row carries an `error`; nothing is installed
     The source Mac opens its own app         apply skips: the live expert wins
     Experts is switched off                  apply skips; the page reads `off`
-    The app is uninstalled                   keep (the default: it becomes the user's own) or remove (no tombstone);
-                                             a linked or showcase uninstall leaves its experts alone
+    The app is uninstalled                   the experts at home there: keep (the default: it becomes the
+                                             user's own) or remove (no tombstone); a linked or showcase
+                                             uninstall leaves its experts alone
     A Try copy is opened                     no apply
     The expert is unlinked                   the meta line and the packed file go, `app` is cleared; the
                                              expert stays as the user's own

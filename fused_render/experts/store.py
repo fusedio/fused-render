@@ -267,17 +267,20 @@ def delete(spec_id: str, *, tombstone: bool = True) -> None:
     """End every session in the home, then move it to `<root>/.state/trash/<id>-<ts>/` (recoverable by hand).
 
     An expert an app owns leaves a tombstone (`owned.remember_deleted`), so the app's packed file does not
-    install it again on the next open, and when it is the app's SOURCE (the author's), the app stops carrying it
-    (`owned.unship_deleted`). `tombstone=False` is for the deletes that must not: an app's uninstall
-    (`owned.forget_app`) and the rollback of an install that went wrong."""
+    install it again on the next open, and when it is the app's SOURCE (the author's), its home folder stops
+    carrying it (`owned.unship_deleted`, given the home `owned.remember_deleted` read before the move).
+    `tombstone=False` is for the deletes that must not: an app's uninstall (`owned.forget_app`) and the rollback of
+    an install that went wrong."""
     s = get(spec_id)
     if s is None:
         raise KeyError(spec_id)
     owned = None
+    home = None
     if tombstone and s.app:
         from fused_render.experts import owned
 
-        owned.remember_deleted(s)  # before the home moves: it reads the home's lineage
+        # Before the home moves: it reads the home's lineage and the app folder it belongs to (its origin.json).
+        home = owned.remember_deleted(s)
     from fused_render.claude_agent import agent_module
 
     agent = agent_module()
@@ -293,4 +296,4 @@ def delete(spec_id: str, *, tombstone: bool = True) -> None:
     if owned is not None:
         # After the move: a pack racing this finds no expert and writes nothing. The source of an app's expert
         # stops travelling with the app (its meta line and packed file go); never raises.
-        owned.unship_deleted(s)
+        owned.unship_deleted(s, home)

@@ -135,13 +135,17 @@ export function trustItemsForFile(file: {
             ? `Its expert lives on this Mac: ${e.name}`
             : e.state === "removed"
               ? `Its expert stays deleted: ${e.name}`
-              : `Adds an expert: ${e.name}`;
+              : e.state === "elsewhere"
+                ? `Its expert is provided by another copy of this app: ${e.provider || e.name}`
+                : `Adds an expert: ${e.name}`;
     const detail =
       e.state === "update"
         ? `${what}. The skills it came with are replaced; skills written on this Mac stay.`
         : e.state === "removed"
           ? `${what}. You deleted it here; restore it from the app page if you want it back.`
-          : what;
+          : e.state === "elsewhere"
+            ? `${e.name}: ${what}. Installing this copy leaves it as that copy has it.`
+            : what;
     items.push({ key, icon, title, detail });
   });
   return items;
