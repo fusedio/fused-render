@@ -2,23 +2,13 @@
 # `vector_reader.py`, `browse.py` and `convert_parquet.py` are all runPython
 # entrypoints in their own right.
 #
-# geopandas, shapely and pyogrio are the reason this folder declares anything at
-# all — the geo stack left `[bundled]` (D276) and this template reads .shp/.gpkg/
-# .geojson/.fgb through exactly it. pyogrio is named rather than inherited from
-# geopandas: `vector_reader.py` and `convert_parquet.py` both import it directly
-# for `pyogrio.list_layers`, and a declaration that leans on someone else's
-# dependency edge breaks the day that edge moves.
-#
-# numpy and pandas ARE still on the app's interpreter and are declared anyway
-# because this declaration is the COMPLETE list (D172) — the venv holds exactly
-# what is written here, so an undeclared import is simply absent.
-#
-# pyarrow reads GeoParquet in `vector_reader.py` and backs geopandas'
-# `gdf.to_parquet(...)` in `convert_parquet.py`, an optional backend geopandas
-# does not require.
+# The geo stack left `[bundled]` (D276): geopandas, shapely and pyogrio read the
+# OGR formats, pyarrow reads Parquet, h3 turns cell ids into hexagons and
+# rasterio reads rasters. This declaration is the COMPLETE list (D172) — the
+# venv holds exactly what is written here, so an undeclared import is absent.
 [project]
 name = "fused-render-template-vector"
-version = "0.1.0"
+version = "0.2.0"
 requires-python = ">=3.12"
 dependencies = [
     "geopandas",
@@ -28,15 +18,27 @@ dependencies = [
     "numpy",
     "pandas",
     "truststore",
+    "h3>=4",
+    "rasterio",
+    "rasterio<1.4.4; sys_platform == 'darwin' and platform_machine == 'x86_64'",
 ]
 
 # Not a distribution — this folder is a set of scripts, not something to build
 # and install. Without this uv would try to build the "project" itself and fail.
 [tool.uv]
 package = false
+no-build = true
+required-version = ">=0.12.17"
+required-environments = [
+    "sys_platform == 'darwin' and platform_machine == 'arm64' and platform_release == '23.0.0'",
+    "sys_platform == 'darwin' and platform_machine == 'x86_64' and platform_release == '23.0.0' and python_full_version < '3.14'",
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "sys_platform == 'linux' and platform_machine == 'aarch64'",
+    "sys_platform == 'win32' and platform_machine == 'AMD64'",
+]
 
 [tool.fused-render.app]
 main = "vector_reader.py"
 
 [tool.fused-render.template]
-stream = [".geojson", ".shp", ".kml", ".kmz", ".gpx", ".gpkg", ".fgb", ".parquet"]
+stream = [".geojson", ".shp", ".kml", ".kmz", ".gpx", ".gpkg", ".fgb", ".parquet", ".tif", ".tiff"]
