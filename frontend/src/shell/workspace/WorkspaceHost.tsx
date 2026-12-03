@@ -45,7 +45,6 @@ import {
   type WsPublishedPlace,
 } from "@platform/lib/workspace-bridge";
 import type { WsRole } from "@platform/lib/router";
-import { embedSrc } from "@platform/lib/layout-codec";
 import { focusAnyChatComposer } from "@platform/lib/chat-focus";
 import { pendingEntryId } from "@platform/lib/queue";
 import type { Task, TaskPulseTask } from "@platform/lib/api";
@@ -69,7 +68,6 @@ import type { RailPanel, RailPanelShows } from "@shell/claude-rail/rail-panel";
 import type { AnnPage } from "@apps/claude";
 import { readListing, readTasksRows, subscribeListing } from "@shell/tasksPulse";
 import { taskChatTarget } from "@shell/tasks-lib";
-import { templateModeIcon } from "@apps/explorer/ModeSwitcher";
 import { WorkspacePanel } from "./WorkspacePanel";
 import type { PanelParamsHost } from "./panel-params";
 import { heldQuery, holdQuery, NO_SEATS, stepSeats, type ChatSeats, type SeatHow } from "./panel-chats";
@@ -1992,19 +1990,11 @@ export default function WorkspaceHost({
   }, [urlPlace]);
   const railNewTask = (activePub?.newTask as NewTaskSeed | undefined) ?? urlTask;
   const pubModes = activePub?.fileModes ?? null;
-  const railModes = useMemo(() => {
-    if (!pubModes) return undefined;
-    const path = pubModes.path;
-    return {
-      path,
-      rev: pubModes.rev,
-      // Icons rebuilt here: only data crossed the frame (WS-20).
-      doors: pubModes.doors.map((d) => ({ mode: d.mode, title: d.title, icon: templateModeIcon({ mode: d.mode, path: null, icon: d.icon }) })),
-      src: (m: string) => pubModes.srcs[m] ?? embedSrc(path, "?_mode=" + encodeURIComponent(m)),
-      // The revision the tab shows rides along (`_snapshot`, WS-14).
-      onOpen: (m: string) => void live.current.openRightView({ kind: "mode", mode: m, file: path, ...(pubModes.rev ? { rev: pubModes.rev } : {}) }),
-    };
-  }, [pubModes]);
+  // NO MODE DOORS ON THE RAIL (owner, 2026-12-03: "the icon modes from the
+  // right rail, we don't need it any more"): a file's modes are the page's
+  // own switcher in its tab (WS-25), so the rail is handed no `fileModes`
+  // here. What the page published (`pubModes`) still describes it to the
+  // panel's chat (`annotatePageOf`) and to a mode view opened by a link.
   // A canvas tab's node chip and place tags select INSIDE that tab.
   const canvasSelect = !!activePub?.canvasSelect;
   const selectInTab = (udfName: string | null, sessionId: string | null | undefined, tag: boolean) => {
@@ -2207,7 +2197,6 @@ export default function WorkspaceHost({
       <Rail
         place={railPlace}
         newTask={railNewTask}
-        {...(railModes ? { fileModes: railModes } : {})}
         activeSessionId={rightSession(view)}
         onOpen={noop}
         onOpenChat={doors.onOpenChat}
