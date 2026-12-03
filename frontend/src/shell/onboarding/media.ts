@@ -2,9 +2,11 @@
 // app itself, each with a same-name `.jpg` poster (StepVideo plays them).
 //
 // ONE place says where they live, so moving them to a CDN later is this
-// constant and nothing else. Today they are served from the frontend's
-// `public/onboarding/` folder (local dev only, gitignored), so a 404 is the
-// normal case outside a dev checkout and StepVideo is built to survive it.
+// constant and nothing else. They are committed in the frontend's
+// `public/onboarding/` folder, which vite copies into shell-dist, so the
+// wheel and the DMG ship them and the wizard plays them offline. (They were
+// gitignored at first, and a release build had none: every panel was empty.)
+// StepVideo still survives a 404.
 // Under the shell's own static base (vite `base`, /static/shell-dist/): the
 // files are `frontend/public/onboarding/*`, and a bare `/onboarding/...` is
 // the wizard's own route, which answers 404 for a file.

@@ -53,7 +53,7 @@ builds still validate and are still served) but no track counts it; a stored
 upgrade's meter does not drop (`_observe`).
 
 `track` is the fifth (2026-12-01): WHICH first run this is. The wizard's
-third screen, after the Agent and Disk Access steps every user has, asks "Do you already use
+second screen, after the Agent step every user has, asks "Do you already use
 Fused Workbench?" — No, I'm new here (`local`) / Yes (`workbench`) — and the
 answer picks the steps that follow, the stages the meter counts and what
 "done" means (`TRACK_STAGES`). Agent goes first (2026-12-02) so a newcomer
@@ -131,17 +131,17 @@ STEPS = ("about", "agent", "claude", "git", "chrome", "fda", "models", "app", "s
 #: THE TRACKS, and the stages each one's meter counts (frontend progress.ts
 #: TRACK_STAGES is the same table), in wizard order: `agent` first on both (a
 #: coding agent is what each track's last step needs, and it is the one step
-#: every user has), then `fda` (owner, 2026-12-02: Disk Access is asked of
-#: every user, before the question), then `about`, the question, then the
-#: track's own. Workbench leaves out git (canvas sync never calls it), Chrome
+#: every user has), then `about`, the question, then the track's own, then
+#: `fda` (owner, 2026-12-03: Disk Access is asked of every user, as the step
+#: before Home; it sat before the question until then). Workbench leaves out git (canvas sync never calls it), Chrome
 #: (bots only) and Models (UDFs do not run on them): none stands between
 #: that user and their canvases. They are not lost to that user: each has its own page (AI Models,
 #: Preferences, the Home strip that asks for Disk Access on a refused
 #: folder), and answering the question the other way walks them.
 TRACKS = ("local", "workbench")
 TRACK_STAGES = {
-    "local": ("agent", "fda", "about", "git", "chrome", "models"),
-    "workbench": ("agent", "fda", "about", "signin", "indexes"),
+    "local": ("agent", "about", "git", "chrome", "models", "fda"),
+    "workbench": ("agent", "about", "signin", "indexes", "fda"),
 }
 
 #: Stage statuses. `n/a` = the machine has no such step; it is not counted.
