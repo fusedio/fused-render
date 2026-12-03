@@ -31,6 +31,7 @@ import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { Modal } from "@platform/ui/modal/Modal";
 import { Check, ChevronDown, Loader2, Plus, RefreshCw, Search, Workflow } from "lucide-react";
 import { timeAgo } from "@platform/lib/format";
+import { useRefreshOnPageReturn } from "@platform/lib/hooks";
 import { contractHome, useHome } from "@platform/lib/home-path";
 import { NewCanvasDialog } from "./NewCanvasDialog";
 import {
@@ -512,6 +513,13 @@ export default function Canvases() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // Back on this page — from another app, another browser tab, another
+  // workspace tab — re-read as on mount: a canvas made or deleted elsewhere
+  // (the workbench, a terminal, a teammate) shows up without the refresh
+  // button, and a sign-in finished elsewhere is picked up. The cards on
+  // screen stay up while the fresh list is fetched (`refresh`'s baseline).
+  useRefreshOnPageReturn(() => void refresh());
 
   // Custom picked with nothing to point it at: open the editor rather than
   // offer a "deployment" sign-in that, with FUSED_ENV unset and no settings
