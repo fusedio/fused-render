@@ -19,6 +19,9 @@
 
 static FRChromiumEngine *g_engine = nil;
 static NSString *g_lastError = nil;
+// pumpUntil:timeoutMilliseconds: is sleeping on the wake semaphore: only
+// then does a schedule request signal it (outside a wait nothing drains it).
+static std::atomic<bool> g_pumpWaiting{false};
 
 // ---- NSApp as a CefAppProtocol ----------------------------------------------
 //
@@ -159,7 +162,7 @@ static const int64_t kMaxTimerDelayMs = 1000 / 30;
   engine->_app = new fused::FRCefApp([weakEngine, wake](int64_t delayMs) {
     // A main thread blocked in pumpUntil: never reaches the main queue:
     // wake it directly.
-    dispatch_semaphore_signal(wake);
+    if (g_pumpWaiting.load(std::memory_order_acquire)) dispatch_semaphore_signal(wake);
     // "Called from any thread": hop to the main queue before touching state.
     dispatch_async(dispatch_get_main_queue(), ^{
       [weakEngine scheduleWorkAfterMilliseconds:delayMs];
@@ -282,8 +285,9 @@ static const int64_t kMaxTimerDelayMs = 1000 / 30;
 - (BOOL)pumpUntil:(BOOL (^)(void))done timeoutMilliseconds:(double)timeoutMs {
   if (_pumpActive || _shutDown) return NO;
   [self cancelTimer];
+  g_pumpWaiting.store(true, std::memory_order_release);
   while (dispatch_semaphore_wait(_wake, DISPATCH_TIME_NOW) == 0) {
-  }  // stale wake-ups: one run below covers them
+  }  // the last wait's leftovers (a few at most): one run below covers them
   const CFTimeInterval deadline = CACurrentMediaTime() + timeoutMs / 1000.0;
   BOOL ok = NO;
   while (YES) {
@@ -291,7 +295,10 @@ static const int64_t kMaxTimerDelayMs = 1000 / 30;
     _pumpReentrancyDetected = NO;
     CefDoMessageLoopWork();
     _pumpActive = NO;
-    if (_shutDown) return NO;
+    if (_shutDown) {
+      g_pumpWaiting.store(false, std::memory_order_release);
+      return NO;
+    }
     if (done()) {
       ok = YES;
       break;
@@ -303,6 +310,7 @@ static const int64_t kMaxTimerDelayMs = 1000 / 30;
     CFTimeInterval nap = MIN(left, 0.004);
     dispatch_semaphore_wait(_wake, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(nap * NSEC_PER_SEC)));
   }
+  g_pumpWaiting.store(false, std::memory_order_release);
   // Back to the run-loop pump; the main-queue blocks queued meanwhile just
   // run it again.
   if (!_pumpTimer) [self setTimerMilliseconds:1];
