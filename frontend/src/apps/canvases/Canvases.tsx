@@ -23,7 +23,14 @@
 // Precedence: the pin, then `?env=`, then the remembered pick, then the
 // default. FUSED_RENDER_WORKBENCH_ENV pins it (`status.locked`): the dropdown
 // is disabled and the query ignored, since the server 423s any other env.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type DragEvent as ReactDragEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { keepQueryEmbed, navigateUrl, replaceSearch } from "@platform/lib/router";
 import { getViewState, setViewState } from "@platform/lib/viewstate";
 import { openInNewTab, workspaceHost } from "@platform/lib/workspace-bridge";
@@ -189,6 +196,12 @@ export default function Canvases() {
   // The canvas zip "Upload zip" picked: the same dialog, in upload mode.
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
+  // A file dragged over the page: the page's on-screen box, which the drop
+  // overlay covers (fixed, so it stays put while the list scrolls). Null
+  // when nothing is being dragged. The counter rides out the enter/leave
+  // pairs every child fires.
+  const [dropRect, setDropRect] = useState<DOMRect | null>(null);
+  const dragDepthRef = useRef(0);
   // The account's favourite collection ids (the hosted home's star, same
   // control-plane list). Null until read — or when the read failed — and the
   // cards hide their star rather than show every canvas as unstarred.
@@ -860,8 +873,76 @@ export default function Canvases() {
     : [];
   const updated = timeAgo(updatedAt);
 
+  // Drag and drop a canvas zip anywhere on the page: same dialog as the
+  // Upload zip button, and only when that button would be live.
+  const canDropZip =
+    listing && !!status?.cli_found && existingNames !== null && !creating && !uploadFile;
+  // A drag in flight when dropping turns off (the listing reloads, a dialog
+  // opens) never sees its leave: start the next one from zero.
+  useEffect(() => {
+    if (!canDropZip) {
+      dragDepthRef.current = 0;
+      setDropRect(null);
+    }
+  }, [canDropZip]);
+  const isFileDrag = (e: ReactDragEvent) => Array.from(e.dataTransfer.types).includes("Files");
+  const endDrag = () => {
+    dragDepthRef.current = 0;
+    setDropRect(null);
+  };
+  const dropHandlers = canDropZip
+    ? {
+        onDragEnter: (e: ReactDragEvent<HTMLDivElement>) => {
+          if (!isFileDrag(e)) return;
+          e.preventDefault();
+          dragDepthRef.current += 1;
+          if (dragDepthRef.current === 1) setDropRect(e.currentTarget.getBoundingClientRect());
+        },
+        onDragOver: (e: ReactDragEvent) => {
+          if (!isFileDrag(e)) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "copy";
+        },
+        onDragLeave: (e: ReactDragEvent) => {
+          if (!isFileDrag(e)) return;
+          dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+          if (dragDepthRef.current === 0) setDropRect(null);
+        },
+        onDrop: (e: ReactDragEvent) => {
+          if (!isFileDrag(e)) return;
+          e.preventDefault();
+          endDrag();
+          const file = e.dataTransfer.files[0];
+          if (!file) return;
+          if (!/\.zip$/i.test(file.name)) {
+            setError(`${file.name} is not a .zip — drop a canvas zip to upload it`);
+            return;
+          }
+          setError(null);
+          setUploadFile(file);
+        },
+      }
+    : {};
+
   return (
-    <div className="canvases-page">
+    <div className="canvases-page" {...dropHandlers}>
+      {dropRect && canDropZip && (
+        <div
+          className="canvases-drop"
+          style={{
+            top: dropRect.top,
+            left: dropRect.left,
+            width: dropRect.width,
+            height: dropRect.height,
+          }}
+          aria-hidden
+        >
+          <div className="canvases-drop-card">
+            <Upload className="canvases-drop-icon" />
+            <span>Drop a canvas .zip to upload it</span>
+          </div>
+        </div>
+      )}
       {/* Zero-height and sticky, so the bar rides the top edge of the scroller
           without moving the page. */}
       {barBusy && (
