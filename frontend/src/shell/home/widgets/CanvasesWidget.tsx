@@ -14,12 +14,12 @@ export const CANVASES_SEE_ALL = "/canvases";
 
 /** The canvas's mark: its preview image when it has one; otherwise, in the
  *  icons grid, its initials tile (CanvasTile — the sidebar's and the tab
- *  strip's too, hue hashed from the name) so a grid of canvases is not a grid
- *  of one glyph. A list row keeps the glyph — the name sits right beside it. */
-function canvasIcon(c: CanvasEntry, tiles: boolean) {
+ *  strip's too, hue from its environment) so a grid of canvases is not a
+ *  grid of one glyph. A list row keeps the glyph — the name sits right beside it. */
+function canvasIcon(env: WorkbenchEnv, c: CanvasEntry, tiles: boolean) {
   if (c.preview_url) return <img src={c.preview_url} alt="" className="hw-canvas-thumb" />;
   return tiles ? (
-    <CanvasTile name={c.name} size={48} />
+    <CanvasTile name={c.name} env={env} size={48} />
   ) : (
     <CanvasGlyph size={18} />
   );
@@ -33,7 +33,7 @@ export function canvasItem(env: WorkbenchEnv, c: CanvasEntry, tiles = false): Wi
     key: c.id ?? c.name,
     name: c.name.replace(/_/g, " "),
     sub: sub || undefined,
-    icon: canvasIcon(c, tiles),
+    icon: canvasIcon(env, c, tiles),
     href: canvasWorkspacePath(env, c.name),
   };
 }

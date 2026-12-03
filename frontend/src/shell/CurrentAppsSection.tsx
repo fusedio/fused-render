@@ -421,7 +421,7 @@ function CurrentAppRow({
         // and the tab strip's), fixed: its identity is the workbench's, not a
         // file in the clone to pick an icon for.
         <span className="bookmark-glyph current-app-glyph canvas-row-glyph" aria-hidden="true">
-          <CanvasTile name={app.canvas.name} size={16} />
+          <CanvasTile name={app.canvas.name} env={app.canvas.env} size={16} />
         </span>
       ) : (
       <span

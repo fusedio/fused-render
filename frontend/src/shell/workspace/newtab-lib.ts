@@ -7,7 +7,7 @@
 // router or the stores (a bookmark's fs path, a canvas's environment label,
 // a row's href) and hands in plain values.
 
-import { tabCanvasName, tabKindOf, type TabKind } from "./workspace-lib";
+import { tabCanvas, tabKindOf, type TabKind } from "./workspace-lib";
 
 /** At most this many rows per section; the rest are behind its "See more"
  *  (owner, 2026-11-30: three, as the sidebar lists a kind — was five). */
@@ -15,8 +15,8 @@ export const NEW_TAB_SECTION_MAX = 3;
 
 /** A row's glyph: the strip's kind icon (an app's own icon file when it has
  *  one), or a favourite's own emoji. */
-/** `canvas`: the canvas a canvas row opens, by name — its initials tile. */
-export type NewTabIcon = { kind: TabKind; src: string | null; canvas?: string | null } | { emoji: string };
+/** `canvas`: the canvas a canvas row opens — its initials tile. */
+export type NewTabIcon = { kind: TabKind; src: string | null; canvas?: { env: string; name: string } | null } | { emoji: string };
 
 export interface NewTabRow {
   /** Unique on the page: the section's id, then the item's own key. */
@@ -165,7 +165,7 @@ function newTabRows(input: NewTabInput): Record<NewTabSectionId, NewTabRow[]> {
           location: d.canvas?.envLabel ?? "",
           href: d.href,
           at: d.at,
-          icon: { kind: "canvas", src: null, canvas: tabCanvasName(d.href) },
+          icon: { kind: "canvas", src: null, canvas: tabCanvas(d.href) },
           deskPath: d.path,
         }))
     : [];

@@ -1115,7 +1115,24 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
 /* A canvas's initials tile (apps/canvases/tile.tsx CanvasTile): AppIcon drawn
    soft — a pale wash of its hue with the letters in that hue — so a list of
    canvases reads as canvases, not as loud app icons. The Home widget's icons
-   grid, the sidebar's Canvases rows and rail, and the tab strip all draw it. */
+   grid, the sidebar's Canvases rows and rail, and the tab strip all draw it.
+   Its hue is its environment's, never the name's hash (AppIcon's as-tint-N,
+   which these two-class rules outrank); an unknown env stays neutral. */
+.as-icon.canvas-tile {
+  --tint-hue: var(--app-icon-default);
+}
+.as-icon.canvas-env-prod {
+  --tint-hue: var(--app-icon-blue);
+}
+.as-icon.canvas-env-custom {
+  --tint-hue: var(--app-icon-green);
+}
+.as-icon.canvas-env-unstable {
+  --tint-hue: var(--app-icon-orange);
+}
+.as-icon.canvas-env-staging {
+  --tint-hue: var(--app-icon-purple);
+}
 .as-icon.canvas-tile {
   background: color-mix(in srgb, var(--tint-hue) 16%, var(--bg));
   color: color-mix(in srgb, var(--tint-hue) 80%, var(--fg));

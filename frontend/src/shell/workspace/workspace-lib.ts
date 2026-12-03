@@ -771,11 +771,11 @@ export function tabKindOf(url: string, place: RailPlace | null | undefined): Tab
   return guess;
 }
 
-/** The canvas a tab shows (`/canvases/<env>/<name>`), by name — what its
- *  initials tile (apps/canvases CanvasTile) is drawn from — else null: any
- *  other page, and the catalog, keep their kind's glyph. */
-export function tabCanvasName(url: string): string | null {
-  return canvasNameFromPath(splitUrl(url).path)?.name ?? null;
+/** The canvas a tab shows (`/canvases/<env>/<name>`) — what its initials
+ *  tile (apps/canvases CanvasTile: name's letters, env's hue) is drawn from —
+ *  else null: any other page, and the catalog, keep their kind's glyph. */
+export function tabCanvas(url: string): { env: WorkbenchEnv; name: string } | null {
+  return canvasNameFromPath(splitUrl(url).path);
 }
 
 /** The page's own icon a tab of `kind` wears, or null for its kind's glyph:

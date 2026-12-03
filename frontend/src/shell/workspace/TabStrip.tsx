@@ -85,9 +85,9 @@ export interface StripTab {
   kind: TabKind;
   // The page's OWN icon (an app's), or null: the kind's glyph then.
   icon: string | null;
-  // The canvas a canvas tab shows, by name: it wears that canvas's initials
+  // The canvas a canvas tab shows: it wears that canvas's initials
   // tile (the sidebar's and the Home widget's), not the kind's glyph.
-  canvas?: string | null;
+  canvas?: { env: string; name: string } | null;
   active: boolean;
   /** The page is Home (its house icon). */
   home: boolean;
@@ -113,7 +113,7 @@ export function TabIcon({ tab }: { tab: Pick<StripTab, "kind" | "icon" | "home" 
   if (!tab.home && tab.kind === "canvas" && tab.canvas)
     return (
       <span className="ws-tab-icon">
-        <CanvasTile name={tab.canvas} size={14} />
+        <CanvasTile name={tab.canvas.name} env={tab.canvas.env} size={14} />
       </span>
     );
   if (tab.home || !tab.icon || broken === tab.icon) return <>{KIND_ICON[tab.home ? "home" : tab.kind]}</>;
