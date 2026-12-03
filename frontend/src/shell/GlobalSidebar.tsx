@@ -1,22 +1,31 @@
 // THE sidebar — one for the whole app, on every route. Replaces the old pair
 // (ShellSidebar app-switcher on shell routes, ExplorerSidebar on fs routes):
-// primary nav on top (Home / Tasks / AI Models, plus Canvases once the feature
-// is turned on in Preferences AND this machine is signed in to Fused), the
-// explorer's Bookmarks below it, and a
-// single Settings trigger pinned to the bottom that opens a menu holding
-// everything else (Config for now, plus Templates /
-// Preferences).
+// primary nav on top (Home, Search, AI Models, Community), the desk's
+// Projects and (with the feature on) Canvases sections, the explorer's
+// Bookmarks below them, and a single Settings trigger pinned to the bottom
+// that opens a menu holding everything else (Config, Templates,
+// Preferences, …).
+//
+// IN A WORKSPACE HOST (tabs mode, owner 2026-12-03) it is ALWAYS the rail —
+// never expanded (platform/lib/sidebarstate, SidebarFrame `railOnly`): the
+// Fused mark (Home) on top, then Tasks, Bots, AI Models, Community, a
+// hairline, RECENT (apps and canvases in one list, last opened first) and
+// every favourite above the setup ring and Settings, fitted to the window's
+// height with no scroll (shell/sidebar-rail-lib `fitTabsRail`).
 //
 // Lives in the shell layer on purpose: it composes both platform chrome
 // (SidebarFrame) and explorer-owned sections (Bookmarks), which only
 // the shell is allowed to import together (scripts/check-boundaries.mjs).
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { Search, Store } from "lucide-react";
 import { SidebarFrame, NavItem } from "@platform/ui/sidebar/SidebarFrame";
 import { setSidebarSectionOpen } from "@platform/ui/sidebar/sidebar-accordion";
 import type { SidebarRailItem } from "@platform/ui/sidebar/SidebarFrame";
 import { SidebarDoorContext, type SidebarDoorLookup } from "@platform/ui/sidebar/sidebar-doors";
 import { botsAvailable, rawUrl, type Config } from "@platform/lib/api";
+import { useBotsAvailable } from "@platform/lib/bots-available";
+import { useExpertsEnabled } from "@platform/lib/experts-flag";
+import { FusedMark } from "@platform/ui/FusedMark";
 import { openSearch, useSearchOpen } from "@shell/search/search-store";
 import { embedUrlForFsPath, navigateUrl, viewUrlForFsPath } from "@platform/lib/router";
 import { currentPageUrl, isWorkspaceHost, workspaceHost } from "@platform/lib/workspace-bridge";
@@ -36,20 +45,35 @@ import {
 import {
   armBookmark,
   allBookmarks,
+  isBookmarkMissing,
   loadBookmarks,
   pinnedBookmarks,
+  type Bookmark,
 } from "@platform/lib/bookmarks";
 import { AppStar } from "@platform/ui/AppStar";
 import { isRasterIconUrl, useThemedIconSrc } from "@platform/lib/app-icon-src";
 import { appPageUrl, appPathFromPath, type CurrentApp } from "@shell/current-apps-lib";
-import { railExtras } from "@shell/sidebar-rail-lib";
+import {
+  botsRailDot,
+  fitTabsRail,
+  railExtras,
+  railFavourites,
+  railRecents,
+  refitTabsRail,
+  tabsRail,
+  tasksRailDot,
+} from "@shell/sidebar-rail-lib";
+import { BOTS_ICON, TASKS_ICON } from "@shell/nav-icons";
+import { pulseTitle } from "@shell/tasks-lib";
+import { isBotsPath } from "@apps/bots/routes";
+import { hostOnHome } from "@shell/workspace/workspace-lib";
 import { displayName } from "@platform/lib/flavor";
 import { useTaskPeekEnabled } from "@shell/task-peek-flag";
 import { useCanvasesFeature } from "@apps/canvases/feature-flag";
 import { useAiRuntime } from "@apps/ai_models/lib/aiRuntime";
 import { isAiModelsPath, tabHref } from "@apps/ai_models/routes";
 import { markTasksSeen, useTasksPulse } from "@shell/tasksPulse";
-import { useBotsPulse } from "@platform/lib/botsPulse";
+import { botsPulseTitle, useBotsPulse } from "@platform/lib/botsPulse";
 import { marketplacePulseTitle, useMarketplacePulse } from "@platform/lib/marketplacePulse";
 import { formatSize } from "@platform/lib/format";
 import BookmarksSection from "@apps/explorer/sidebar/BookmarksSection";
@@ -481,11 +505,11 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // highlighting both the row and the thing you opened read as two selections.
   const pathname = location.pathname;
   const homeActive = pathname === "/home";
-  // A WORKSPACE HOST (D1514) draws no Home row: Home is the fixed first tab,
-  // and the brand row above still takes you there. A SEARCH ROW stands in its
-  // place (below): the window's in-app search (SPEC §57), on every platform,
-  // lit while it is up. Outside a host the Search row stands under Home (the
-  // Home row keeps the Home card; Search has none).
+  // A WORKSPACE HOST (D1514) draws no Home row and no Search row: it draws
+  // only the rail, whose head — the Fused mark — is Home (owner, 2026-12-03;
+  // the tabs-mode rail below). Outside a host the Search row stands under
+  // Home (the window's in-app search, SPEC §57; the Home row keeps the Home
+  // card, Search has none).
   const workspace = isWorkspaceHost();
   const homeRow = !workspace;
   const searchOpen = useSearchOpen();
@@ -529,8 +553,8 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   const marketplaceDot =
     marketplacePulse.updates > 0 ? <span className="sidebar-rail-dot is-update" title={marketplaceTip} /> : undefined;
   // THE FRONT DOOR: Home. Same answer as App.tsx's "/" redirect, so clicking
-  // the title lands where "/" lands. Bots is a row of its own, right under
-  // Home (owner's call 2026-10-13: Home → Bots → Tasks → AI Models).
+  // the title lands where "/" lands — and, in a workspace host, the rail's
+  // Fused mark (below), which activates the Home tab.
   const frontDoor = "/home";
 
   // WHAT THE TASKS ENTRY KNOWS: what is running, and what finished with
@@ -559,10 +583,15 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   }, [tasksActive, pulse]);
   // THE TASKS AND BOTS DOORS ARE THE CLAUDE RAIL'S (owner, 2026-11-07): its
   // Tasks door and + at the top, its Bots door at the foot (ClaudeRail). This
-  // column has no Tasks or Bots row at either width. The pulses still run
-  // (the Tasks visit stamp above; the rail's dots read the same stores).
-  // No poll where the server runs no bots (Windows).
-  useBotsPulse(botsAvailable(config));
+  // column has no Tasks or Bots row at either width — EXCEPT in a workspace
+  // host, whose rail opens each one's tab (owner, 2026-12-03; below). The
+  // pulses run either way (the Tasks visit stamp above; the dots read the
+  // same stores). No poll where the server runs no bots (Windows).
+  const botsPulse = useBotsPulse(botsAvailable(config));
+  // The tabs-mode Bots icon's gate: the + menu's (NewTabMenu `botsOn ||
+  // expertsOn`) — the server's bots, or the experts without them (Windows).
+  const botsOffered = useBotsAvailable(true);
+  const expertsOn = useExpertsEnabled();
 
   // Everything that is not primary nav lives in the bottom menu: the settings
   // pages and the Help flyout (shell/settings-menu, shared with the tab
@@ -734,7 +763,194 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     },
   }));
 
-  const railItems: SidebarRailItem[] = [
+  // The rail's foot, in both modes: the setup meter (same gate and same
+  // place as the expanded row) and Settings. Where the push and hairline go
+  // is each mode's own (below).
+  const setupDoor: SidebarRailItem | null = setupMeter
+    ? {
+        key: "setup",
+        label: setupMeter.title,
+        icon: <SetupProgressRing percent={setupMeter.percent} />,
+        href: ONBOARDING_PATH,
+      }
+    : null;
+  const prefsDoor: SidebarRailItem = {
+    key: "preferences",
+    label: "Preferences",
+    icon: PREFERENCES_ICON,
+    href: "/preferences",
+    active: prefsActive,
+    // Same Settings popover as the expanded row, not a straight nav — the
+    // collapsed rail otherwise has no way to reach Templates/etc.
+    onClick: (e) => togglePrefsMenu(e.currentTarget),
+    // The expanded footer carries the UpdateCard; the collapsed rail has no
+    // room for it, so the same moments show as a dot.
+    badge: updateDot,
+  };
+
+  // ---- THE TABS-MODE RAIL (a workspace host; owner, 2026-12-03) -----------
+  //
+  // "We cannot expand the sidebar, it will always be left rail. Instead of
+  // expand icon on top left we have fused icon which is now our pinned home."
+  // Top to bottom: the Fused mark (Home, the frame's head), Tasks, Bots, AI
+  // Models, Community, a hairline, RECENT, the favourites, the setup ring and
+  // Settings. No Search and no "+" doors (the tab strip's + menu has both).
+  // Each icon lights while its page is the host's ACTIVE TAB (`here`).
+  const herePath = here.split(/[?#]/, 1)[0];
+  const hereApp = appPathFromPath(herePath);
+  const hereCanvas = canvasNameFromPath(herePath);
+  const tasksHere = herePath === "/tasks";
+  // The Claude rail's own doors' dots and words (sidebar-rail-lib).
+  const railDot = (cls: string | null) =>
+    cls ? <span className={"sidebar-rail-dot " + cls} aria-hidden="true" /> : undefined;
+  const tasksTip = pulseTitle(pulse);
+  const botsTip = botsPulseTitle(botsPulse);
+  const railHead: SidebarRailItem = {
+    key: "home",
+    label: "Home",
+    icon: (
+      <span className="sidebar-rail-logo" aria-hidden="true">
+        <FusedMark size={20} />
+      </span>
+    ),
+    href: frontDoor,
+    // Home is the page on screen — including a host sitting on /home while
+    // a /render tab shows (workspace-lib `hostOnHome`). A plain navigation
+    // to /home shows the Home tab (the host's open rules).
+    active: hostOnHome(location.pathname + location.search),
+  };
+  // The four page icons open their page as the + menu's page rows did (they
+  // moved here from that menu): a TAB OF ITS OWN — the host opens one or
+  // switches to the one already open (workspace-lib `planOpen` with
+  // `newTab`), and never takes over the tab the reader is on. A plain
+  // navigation would: from a Bots tab, AI Models would replace Bots.
+  const pageTab = (href: string) => () => {
+    const host = workspaceHost();
+    if (host) host.openPage(href, { newTab: true });
+    else navigateUrl(href);
+  };
+  const tabsTop: SidebarRailItem[] = [
+    {
+      key: "tasks",
+      label: tasksTip ? `Tasks — ${tasksTip}` : "Tasks",
+      icon: TASKS_ICON,
+      href: "/tasks",
+      onClick: pageTab("/tasks"),
+      active: tasksHere,
+      badge: railDot(tasksRailDot(pulse, tasksHere)),
+    },
+    ...(botsOffered || expertsOn
+      ? [
+          {
+            key: "bots",
+            label: botsTip ? `Bots — ${botsTip}` : "Bots",
+            icon: BOTS_ICON,
+            href: "/bots",
+      onClick: pageTab("/bots"),
+            active: isBotsPath(herePath),
+            badge: railDot(botsRailDot(botsPulse)),
+          },
+        ]
+      : []),
+    {
+      key: "ai-models",
+      label: "AI Models",
+      icon: AI_MODELS_ICON,
+      href: AI_MODELS_HOME,
+      onClick: pageTab(AI_MODELS_HOME),
+      active: isAiModelsPath(herePath),
+      badge: residentDot,
+    },
+    {
+      key: "marketplace",
+      label: marketplaceTip ? `Community — ${marketplaceTip}` : "Community",
+      icon: MARKETPLACE_ICON,
+      href: marketplaceHref,
+      onClick: pageTab(marketplaceHref),
+      active: herePath === "/marketplace" || herePath.startsWith("/marketplace/"),
+      badge: marketplaceDot,
+    },
+  ];
+  // RECENT: apps and canvases in one list, last opened first (sidebar-rail-lib
+  // `railRecents`) — each icon the rail's app or canvas door. A click is a
+  // plain navigation and STAMPS NOTHING: the host stamps the row's open
+  // itself when a tab opens on it (WorkspaceHost → newtab-rows
+  // `stampDeskOpen`), and a click on one whose tab is already open is a
+  // switch, which must not reorder the list. No unread dot, as on the rail
+  // outside a host: with no stamp on a switch nothing here could clear it.
+  const tabsRecents: SidebarRailItem[] = railRecents(desk, canvasesInNav).map((app) => {
+    const href = (app.canvas && canvasRowHref(app)) || appPageUrl(app.path);
+    return {
+      key: (app.canvas ? "canvas:" : "app:") + app.path,
+      label: app.name,
+      icon: app.canvas ? (
+        <span className="sidebar-rail-canvas-glyph" aria-hidden="true">
+          <CanvasTile name={app.canvas.name} size={16} />
+        </span>
+      ) : (
+        <RailAppIcon app={app} />
+      ),
+      href,
+      active: app.canvas
+        ? !!hereCanvas && hereCanvas.env === app.canvas.env && hereCanvas.name === app.canvas.name
+        : hereApp === app.path,
+      onClick: () => void navigateUrl(href),
+      // A canvas keeps the expanded row's right-click menu, as on the rail
+      // outside a host.
+      ...(app.canvas
+        ? {
+            onContextMenu: (e: ReactMouseEvent<HTMLElement>) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setRailCanvasMenu({ x: e.clientX, y: e.clientY, app });
+            },
+          }
+        : {}),
+    };
+  });
+  // FAVOURITES: ALL of them, pinned or not ("we remove pin behaviour in
+  // bookmark favourites and show all of them, as icons"), out of their
+  // folders in the sidebar's order, a missing one left out — the + menu's
+  // list (sidebar-rail-lib `railFavourites`).
+  const tabsFavs: SidebarRailItem[] = railFavourites(allBookmarks(), isBookmarkMissing).map((b: Bookmark) => ({
+    key: "pin:" + b.id,
+    label: b.name,
+    icon: <span className={"sidebar-rail-bm-glyph" + (b.icon ? " custom-icon" : "")}>{b.icon ?? "★"}</span>,
+    href: b.url,
+    active: b.url === here,
+    // Armed, as the row's own click arms it (Update-bookmark tracking).
+    onClick: () => {
+      armBookmark(b.id, b.url);
+      void navigateUrl(b.url);
+    },
+  }));
+  const tabsFoot: SidebarRailItem[] = [...(setupDoor ? [setupDoor] : []), prefsDoor];
+  // THE HEIGHT FIT: the frame measures its item column (`onRailSpace`) and
+  // Recent gives up icons first, then the favourites — whole icons, no
+  // scroll (sidebar-rail-lib `fitTabsRail`). Measured before the first paint,
+  // so no icon shows and then goes.
+  //
+  // A RESIZE RE-RENDERS THIS SIDEBAR ONLY WHEN THE FIT CHANGES (D1572): the
+  // height changes every frame of a window drag, the fit about every 32px.
+  // So the latest height lives in a ref (read here, always exact), and the
+  // frame's callback asks for a render only when the fit it gives differs
+  // from the one on screen (`refitTabsRail`) — every other frame costs one
+  // sum and no render.
+  const tabsParts = { top: tabsTop, recents: tabsRecents, favs: tabsFavs, foot: tabsFoot };
+  const railPx = useRef<number | null>(null);
+  const tabsFit = fitTabsRail(tabsParts, railPx.current);
+  const railShown = useRef({ parts: tabsParts, fit: tabsFit });
+  railShown.current = { parts: tabsParts, fit: tabsFit };
+  const [, setRailRefit] = useState(0);
+  const onRailSpace = useCallback((px: number) => {
+    railPx.current = px;
+    const { parts, fit } = railShown.current;
+    if (refitTabsRail(fit, parts, px)) setRailRefit((n) => n + 1);
+  }, []);
+
+  const railItems: SidebarRailItem[] = workspace
+    ? tabsRail(tabsParts, tabsFit.recents, tabsFit.favs)
+    : [
     // Same gate and same order as the expanded rows below.
     ...(homeRow ? [{ key: "home", label: "Home", icon: HOME_ICON, href: "/home", active: homeActive }] : []),
     ...(searchRow
@@ -767,13 +983,10 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     // Same gate and same place as the expanded row: the rail is the whole
     // sidebar when collapsed, and a meter that vanished on collapse would read
     // as setup being done.
-    ...(setupMeter
+    ...(setupDoor
       ? [
           {
-            key: "setup",
-            label: setupMeter.title,
-            icon: <SetupProgressRing percent={setupMeter.percent} />,
-            href: ONBOARDING_PATH,
+            ...setupDoor,
             // The favourites already pushed the bottom cluster down; under
             // them the expanded footer's hairline stands in for the push.
             pinBottom: !railPins.length,
@@ -782,19 +995,9 @@ export default function GlobalSidebar({ config }: { config: Config }) {
         ]
       : []),
     {
-      key: "preferences",
-      label: "Preferences",
-      icon: PREFERENCES_ICON,
-      href: "/preferences",
+      ...prefsDoor,
       pinBottom: !setupMeter && !railPins.length,
       dividerBefore: !setupMeter && railPins.length > 0,
-      active: prefsActive,
-      // Same Settings popover as the expanded row, not a straight nav — the
-      // collapsed rail otherwise has no way to reach Templates/etc.
-      onClick: (e) => togglePrefsMenu(e.currentTarget),
-      // The expanded footer carries the UpdateCard; the collapsed rail has no
-      // room for it, so the same moments show as a dot.
-      badge: updateDot,
     },
   ];
 
@@ -974,6 +1177,9 @@ export default function GlobalSidebar({ config }: { config: Config }) {
         rail={rail}
         tuckOnCollapse={taskPeekOn}
         onRailEl={leftPeekOn ? setLeftRail : undefined}
+        railOnly={workspace}
+        railHead={workspace ? railHead : undefined}
+        onRailSpace={workspace ? onRailSpace : undefined}
       >
         <div className="sidebar-section sidebar-group">
           {homeRow && <NavItem href="/home" id="home-link" label="Home" icon={HOME_ICON} active={homeActive} doorKey="home" />}

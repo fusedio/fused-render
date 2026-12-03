@@ -19,12 +19,21 @@
 //
 // THE PANEL ONLY OPENS CLAUDE'S CHATS (owner, 2026-12-01; WS-49, WS-50): the
 // Tasks and the Bots page are tabs on the left, so there is no Tasks or Bots
-// view to drive. The Tasks door stands only while the panel is closed
-// (`drawsTasksDoor`), its card the door's as on a page; a count item never
-// drives the panel either — its press shows its card, whose Open opens the
-// Tasks tab. The Bots door is not drawn at all (`drawsBotsDoor`), and its
-// card with it; the pinned bots at the foot keep their faces and cards, and
-// their Open opens the Bots tab on that bot.
+// view to drive. Neither door is drawn beside the panel, open or closed
+// (`drawsTasksDoor`, `drawsBotsDoor`; owner, 2026-12-03: "remove the tasks
+// from right side" — Tasks and Bots are icons on the LEFT rail now). A count
+// item never drives the panel — its press shows the Tasks card, level with
+// the item, whose Open opens the Tasks tab; the pinned bots at the foot keep
+// their faces and cards, and their Open opens the Bots tab on that bot.
+//
+// THE SHOW-PANEL BUTTON IN THE TASKS DOOR'S SEAT (owner, 2026-12-03: "instead
+// show the expand sidebar icon, to expand the sidebar"): while the panel is
+// closed the rail's top seat is the panel glyph (platform/ui/PanelIcon, the
+// right half filled), "Show the panel" — the other half of the panel's own
+// "Hide the panel" (shell/workspace/panel/FrameViews). Exactly one of the two
+// is on screen (`drawsShowPanel`). Its press opens the panel on its home
+// (`openHome`: the active tab's Claude home — what the driven + and a new
+// tab's "new chat" open); it is a plain button, no card.
 import type { Task, TaskPulseTask } from "@platform/lib/api";
 
 /** What the panel shows, as the rail needs to know it: the item that shows
@@ -44,7 +53,7 @@ export interface RailPanel {
    *  to open there (the rail then does what it always did). */
   openChat(t: TaskPulseTask, row: Task | null): boolean;
   openMode(mode: string): void;
-  /** The +: the active tab's Claude home. */
+  /** The +, and the show-panel button: the active tab's Claude home. */
   openHome(): void;
 }
 
@@ -73,12 +82,18 @@ export function doorLook(o: { driven: boolean; shown: boolean; card: string }): 
 }
 
 /** IS THE TASKS DOOR DRAWN? On a page, always; beside a workspace's panel
- *  only while the panel is closed (owner, 2026-12-01: "keep the Tasks icon
- *  only while the right panel is closed, so its window A can show"). Open,
- *  the panel shows Claude's chats only, and the rail has nothing of Tasks to
- *  drive. */
+ *  never, whatever the panel does (owner, 2026-12-03: "remove the tasks from
+ *  right side") — the Tasks page is a tab on the left; its seat is the
+ *  show-panel button's (`drawsShowPanel`). */
 export function drawsTasksDoor(panel: RailPanel | undefined): boolean {
-  return !panel?.open;
+  return !panel;
+}
+
+/** IS THE SHOW-PANEL BUTTON DRAWN? Only beside a workspace's CLOSED panel:
+ *  open, the panel's own "Hide the panel" is the toggle's other half; on a
+ *  page there is no panel to show. */
+export function drawsShowPanel(panel: RailPanel | undefined): boolean {
+  return !!panel && !panel.open;
 }
 
 /** IS THE BOTS DOOR DRAWN? On a page, wherever the app offers Bots (the

@@ -364,6 +364,32 @@ a.sidebar-rail-btn {
   flex: 1 1 auto;
 }
 
+/* RAIL ONLY — a workspace host's sidebar (SidebarFrame `railOnly`, owner
+   2026-12-03: "it will always be left rail"). No scroll anywhere: the shell
+   hands the column only as many icons as fit its measured height
+   (sidebar-rail-lib `fitTabsRail`), and this clip is the net under that sum,
+   whole icons or nothing showing past the bottom edge. The column is the
+   rail's full width (not shrink-to-fit around a 28px icon) so the clip never
+   cuts a focus ring or a dot at the sides; 3px under the last icon for its
+   ring, given back by the margin. */
+#sidebar.sidebar-rail-only {
+  overflow: hidden;
+}
+#sidebar.sidebar-rail-only .sidebar-rail-items {
+  width: 100%;
+  overflow: hidden;
+  padding-bottom: 3px;
+  margin-bottom: -3px;
+}
+
+/* The Fused mark on the rail's head (GlobalSidebar, a workspace host's Home):
+   the brand row's own mark and colour (`.sidebar-brand .logo`), at its 20px. */
+.sidebar-rail-logo {
+  display: flex;
+  align-items: center;
+  color: var(--accent);
+}
+
 /* Phones: give the whole width to the rendered view.
  *
  * The handle goes with it, and has to be named separately now that it is a

@@ -1,6 +1,6 @@
 // The rail beside a workspace's panel (rail-panel.ts; SPEC §56 WS-21, WS-41).
 import { describe, expect, test } from "bun:test";
-import { doorLook, panelShowsTask, railDrives, drawsBotsDoor, drawsTasksDoor, type RailPanel } from "./rail-panel";
+import { doorLook, panelShowsTask, railDrives, drawsBotsDoor, drawsShowPanel, drawsTasksDoor, type RailPanel } from "./rail-panel";
 
 const panel = (over: Partial<RailPanel> = {}): RailPanel => ({
   shows: { kind: "none" },
@@ -61,16 +61,24 @@ describe("panelShowsTask", () => {
   });
 });
 
-describe("drawsTasksDoor — the Tasks door stands only while the panel is closed (WS-49)", () => {
+describe("drawsTasksDoor — no Tasks door beside a workspace's panel at all (owner, 2026-12-03)", () => {
   test("a page's rail always has it", () => {
     expect(drawsTasksDoor(undefined)).toBe(true);
   });
-  test("beside a closed panel it stands, its card the door's", () => {
-    expect(drawsTasksDoor(panel({ open: false }))).toBe(true);
-  });
-  test("beside the open panel there is none: the panel shows Claude's chats only", () => {
+  test("beside the panel, open or closed, there is none: Tasks is an icon on the left", () => {
+    expect(drawsTasksDoor(panel({ open: false }))).toBe(false);
     expect(drawsTasksDoor(panel())).toBe(false);
     expect(drawsTasksDoor(panel({ shows: { kind: "chat", sessionId: "s1", queued: null } }))).toBe(false);
+  });
+});
+
+describe("drawsShowPanel — the show-panel button stands in the Tasks door's seat while the panel is closed", () => {
+  test("a page's rail has none: no panel to show", () => {
+    expect(drawsShowPanel(undefined)).toBe(false);
+  });
+  test("beside the closed panel it stands; beside the open one the panel's own Hide is the toggle", () => {
+    expect(drawsShowPanel(panel({ open: false }))).toBe(true);
+    expect(drawsShowPanel(panel())).toBe(false);
   });
 });
 

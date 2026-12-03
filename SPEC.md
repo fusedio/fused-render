@@ -13455,7 +13455,10 @@ nothing here exists and nothing changes.
   the window's. The host marks each frame element `data-ws-role`
   (`home` | `tab`; `panel` for the panel's mode frame) before setting its `src`; a page reads
   its role once at load (`router.ts WS_ROLE`).
-- **WS-3 Tabs.** Home opens pinned, first (WS-53). Every tab shows an icon — the
+- **WS-3 Tabs.** Home is the host's tab 0, pinned, and is not drawn in the
+  strip: the left rail's Fused mark is Home (WS-12, D1575); while Home is the
+  page no tab of the strip is the shown one, and with every tab closed the
+  strip is just its +. Every tab shows an icon — the
   page's own (an app's) when it sets one, else its kind's (folder, file, app,
   canvas, AI Models, Community, settings; the left sidebar's drawing where it
   has one; a Git view, `_mode=git`, the Git glyph — even over an app's own
@@ -13463,7 +13466,7 @@ nothing here exists and nothing changes.
   its title without the brand suffix, and a close that takes no seat: it
   shows under the pointer (or the keyboard's ring) floating over the title's
   end, which fades out beneath it, so a tab never changes width under the
-  pointer. A pinned tab, and the last tab, have no close. A tab is exactly as
+  pointer. A pinned tab has no close; the last tab has one (D1575). A tab is exactly as
   wide as its icon and whole title, up to 320px (an ellipsis past it), and
   never shrinks (D1558, D1559); past the strip's room it scrolls sideways with
   no bar, its edges fading where tabs lie beyond them, and the shown tab is
@@ -13471,7 +13474,9 @@ nothing here exists and nothing changes.
   its ends while the pointer is on the bar — taking no room, gone at an end
   with nothing more to show — and walks it most of a stripful a press; an
   up-down turn of the mouse wheel over the strip scrolls it sideways too. The strip is one tab stop: the arrows, Home and End walk it, Enter or
-  Space shows the focused tab, Delete closes it (WS-6). A tab's frame mounts the first time it is
+  Space shows the focused tab, Delete closes it (WS-6); while Home is the
+  page the first tab is the stop, and a close that empties the strip hands
+  the keyboard to Home's frame. A tab's frame mounts the first time it is
   shown and is kept alive hidden after — still laid out at the stack's size,
   not painted, not hit, inert, its rendering and animation frames paused
   (`visibility` + `content-visibility: hidden`, never `display: none`, PT-15a),
@@ -13493,13 +13498,16 @@ nothing here exists and nothing changes.
   "Open in new tab" on an in-app page open a new tab too (WS-51, D1557). "That
   page": the same path, its query and hash aside — but an explorer view's
   Git mode is a page of its own (WS-25).
-- **WS-6 Closing.** Any tab but the last closes — by its ×, Delete on the
-  focused strip, or ⌘W (Ctrl+W) wherever the keyboard is in the window; a
-  pinned tab only on a second ask within 2.5 s, the first saying so. With one
-  tab, ⌘W is the window's own Close. Closing the active tab shows its right
-  neighbour, else its left.
-- **WS-7 A pinned tab stays on its page.** A pinned tab's frame (Home's, by
-  default) never leaves its page: a hop from it to any other page opens that
+- **WS-6 Closing** (D1575). Every tab of the strip closes, the last one too
+  — by its ×, Delete on the focused strip, its menu's Close, or ⌘W (Ctrl+W)
+  wherever the keyboard is in the window; a pinned tab only on a second ask
+  within 2.5 s, the first saying so. Home never closes. Closing the active
+  tab shows its right neighbour, else its left — Home when it was the last.
+  ⌘W while Home is the page does nothing while the strip has tabs (one press
+  must not close the window and every tab with it); with Home the only tab,
+  ⌘W is the window's own Close.
+- **WS-7 A pinned tab stays on its page.** A pinned tab's frame (Home's
+  always) never leaves its page: a hop from it to any other page opens that
   page as a new tab, as does an open while it is the shown tab; a query or
   mode change on its own page stays in it, as do the Bots page's other bots
   and a `/render` app's own params. A pinned frame found on another page
@@ -13509,10 +13517,16 @@ nothing here exists and nothing changes.
   the active one `.`) and an opaque `_right=` carried through. Home alone
   carries no `_tabs`. An active tab the host may not sit on (a `/render` page,
   an embed spelling) keeps the host on `/home` and is named `!<encoded>`.
-  `_pinned=<n>` says how many of the first tabs are pinned, written only when
-  the strip is not Home at 0 pinned alone; without it, a list without Home
-  gets it at 0, pinned, so turning the flag on while on a file gives Home and
-  that file, the file active. Reload restores every tab and its pin.
+  `_pinned=<n>` says how many of the first tabs are pinned, Home included,
+  written only when a tab besides Home is pinned. A list without Home gets it
+  at 0, pinned, with or without `_pinned`, so turning the flag on while on a
+  file gives Home and that file, the file active; an older URL that had Home
+  unpinned, moved or closed keeps every other tab and its pins (D1575).
+  Reload restores every tab and its pin. A window opened on an app or a
+  canvas by a bare deep link (no `_tabs`; a plain navigation, not a reload or
+  Back / Forward — the ⌥Space launcher's pick, a pasted URL) stamps it opened
+  once; a tab opening on, or moving to, another app or canvas stamps it too,
+  never a switch, a close, a reload or Back / Forward (D1575).
 - **WS-9 History.** Every open, switch and close is a host history entry
   carrying `{wsActive, wsIds, wsTitles, wsPlaces}`; location syncs replace.
   Back / Forward undo and redo every step: on a traversal the strip becomes
@@ -13528,8 +13542,13 @@ nothing here exists and nothing changes.
   file views, the app page and the canvas page draw no Claude/Git side pane
   and no Claude rail, and take the full width. The host stands the window's
   one rail (WS-20).
-- **WS-12 The sidebar.** No Home row in a host (Search takes its place); the
-  brand row activates Home. Highlights compare against the active tab's own
+- **WS-12 The sidebar** (D1575). In a host the left sidebar is a fixed rail
+  that never expands, top to bottom: the Fused mark (Home, where the Expand
+  button stood; lit while Home is the page), Tasks, Bots, AI Models,
+  Community, a separator, Recent (the desk's apps and canvases together, by
+  last open, as many whole icons as fit, at most 7), every favourite as an
+  icon, the setup ring, Settings. No Search and no "+" on it (⌘K and the +
+  menu). Highlights compare against the active tab's own
   URL.
 - **WS-13 The wizard is the whole window.** A hop to `/onboarding` is never a
   tab: the host shows the wizard in place of its tabs, and leaving it brings
@@ -13686,7 +13705,7 @@ nothing here exists and nothing changes.
   door's own rules (hover previews the Tasks card, a press pins it) and it
   never drives the panel (owner, 2026-12-01): beside the open panel its
   hover says its name only (WS-41) and its press still shows the card,
-  standing level with the count item (there is no Tasks door then) —
+  standing level with the count item (a host's rail has no Tasks door, D1575) —
   SEEDED: the Project view, filtered to the section's folders (the active
   tab's one; every other tab's folder or canvas folder). The seed is
   temporary: the reader's saved view and filters are never written, the
@@ -13729,7 +13748,9 @@ nothing here exists and nothing changes.
   favourite: its url equals the tab's) opens no card on hover or
   ArrowRight and keeps its active look and tooltip; a click on it opens
   what is already shown.
-- **WS-31 Search.** In a host the Search row is first, collapsed and
+- **WS-31 Search.** (In a host the rail has no Search, D1575: the in-app
+  search is ⌘K and the + menu's Search row. What follows is the sidebar
+  outside a host and before D1575.) In a host the Search row was first, collapsed and
   expanded, on every platform (outside a host it stands under the Home row,
   which keeps the Home card, and has no card of its own; §57 IS-6). Hover: the Home
   card, the home folder's listing with a file search in its head. Click: the
@@ -13794,8 +13815,10 @@ nothing here exists and nothing changes.
   2026-11-29). The right sidebar (the panel) OPEN: the rail drives it (WS-21), and window A has no
   hover cards — a list ring, the mode doors and the + say their
   title only (the ring its title row); a click drives the panel. The panel
-  only opens Claude's chats (and a mode): there is no Tasks door
-  beside it (WS-49), and no Bots door in either state (WS-50), and a count item's press shows its card (WS-27).
+  only opens Claude's chats (and a mode): in a host the rail has no Tasks
+  door in either state (D1575; the Tasks page is the left rail's) — while
+  the panel is closed a "Show the panel" button sits in its seat and opens
+  the panel on the active tab's Claude home — and no Bots door in either state (WS-50), and a count item's press shows its card (WS-27).
   The panel opening closes a hover's preview or a click preview; a PINNED
   window A card is never unpinned or hidden by the panel — it stays standing,
   pinned, while the panel opens and closes (stored pins come back on load
@@ -13867,34 +13890,22 @@ nothing here exists and nothing changes.
   right end beside the ›, never scrolled away. A click, or ⌘T with the
   keyboard anywhere in the window (the host or any of its frames), opens a
   MENU under the + (owner, 2026-12-01; D1550), not a tab. Top to bottom:
-  Search, the sidebar's Search row, on every platform: it opens the
+  Search, on every platform: it opens the
   window's in-app search (§57, D1556), and the row's right end wears its
   shortcut as Settings › Keyboard has it (⌘K; Ctrl+K off a Mac). The
   `/new-tab` page is never its stand-in (owner: "the new tab thing is
-  gone"). Then
-  Home, Tasks (the strip's own Tasks icon; the Tasks tab, else a new one,
-  WS-49), Bots (the strip's Bots icon; the Bots tab, else a new one, WS-50;
-  only where the app offers Bots — the server's bots, or the experts), AI
-  Models and Community (plain rows, the sidebar's own doors and
-  icons); a hairline; Projects, Canvases (only where the Canvases section
-  is on), Favourites, Recent files — the left sidebar's order — each an
-  icon, its name and a ›, with
-  a submenu behind it; a hairline; Settings, whose submenu is the sidebar's
-  own Settings menu, entry for entry and from the same list
-  (`shell/settings-menu`): Templates, Canvases (where the section is on),
-  Skills, Claude Code, Integrations, Preferences, a hairline, and Help with
-  its flyout (Setup wizard, the tours). A settings page opens in a tab like
-  any pick; a tour runs in place and the wizard takes the window, as from
-  the sidebar. A
-  submenu is the kind's "+" row where it has one (Projects: "New app", the
-  sidebar's composer in the window's modal; Canvases: "Canvas", the
-  Canvases page), a hairline, then every row of the kind in the page's
+  gone"). Then "+ New app" (the sidebar's composer in the window's modal)
+  and "+ Canvas" (the Canvases page); a hairline; Apps, Canvases (only where
+  the Canvases section is on), Recent files, Favourites, each an icon, its
+  name and a ›, with a submenu behind it (D1575). No page rows (Home, Tasks,
+  Bots, AI Models and Community are the rail's) and no Settings. A
+  submenu's first row is a search field that filters that list, then every
+  row of the kind in the page's
   order below — icon, name, its place as a pill — uncapped, scrolling past
   420px. A kind with nothing behind it keeps its place, dimmed. A pick opens
-  in a NEW TAB by the open rules (a page already in a tab is switched to,
-  so Home is always the Home tab);
-  a project or canvas is stamped opened and a favourite is armed, as the
-  sidebar's rows do. Every opening reads the recents and the desk again.
+  in a NEW TAB by the open rules (a page already in a tab is switched to);
+  an app or canvas is stamped opened by the host's open (WS-8) and a
+  favourite is armed, as the sidebar's rows do. Every opening reads the recents and the desk again.
   Moving down the kinds reads as ONE list that shifts and changes its rows
   (owner, 2026-12-01): no list fades or zooms, and the one being left stays
   on screen until the next stands (it goes at once then, and with the menu),
@@ -14227,12 +14238,12 @@ nothing here exists and nothing changes.
   Linux app's WebKitGTK windows.
 - **WS-53 Pinned tabs** (D1559; owner, 2026-12-02, Chrome's pinned tabs).
   Right-click a tab: the app's context menu (the left sidebar's) with Pin, or
-  Unpin, and Close (any tab but the last; a pinned one at once). Pinned tabs are
+  Unpin, and Close (any tab, the last too; a pinned one at once). Pinned tabs are
   the strip's first ones, each its icon alone at 36px, its name its tooltip,
   no close (WS-6); a tab pinned joins the end of that group, one unpinned
-  goes to the start of the rest. Home opens pinned and may be unpinned like
-  any tab — then it is an ordinary tab: it closes, it moves, it navigates in
-  place. Pins are kept in the URL (WS-8) and survive a reload; Back and
+  goes to the start of the rest. Home is tab 0, always pinned and never
+  drawn (D1575, superseding "Home may be unpinned"): it never unpins, closes
+  or moves, and no tab is pinned before it. Pins are kept in the URL (WS-8) and survive a reload; Back and
   Forward never pin or unpin (a tab the traversal keeps keeps its pin).
 
 ## 57. In-App Search — The Launcher, Inside The Window (D1556)
