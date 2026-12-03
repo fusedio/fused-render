@@ -250,6 +250,21 @@ describe("the desk memo (first paint after a reload)", () => {
     expect(parseDeskMemo(raw)[0].name).toBe("a");
   });
 
+  it("keeps nothing a URL cannot carry (a lone surrogate would throw in the first render)", () => {
+    const raw = JSON.stringify([
+      { ...entry(A), icon: "\ud800" },
+      { ...entry("/bad/\ud800"), icon: "icon.png" },
+      { ...entry(B), icon: "\ud83d\ude00.png" },
+    ]);
+    const back = parseDeskMemo(raw);
+    // The first row stands without its icon, the second goes whole, and a
+    // real pair (an emoji) is an ordinary name.
+    expect(back.map((e) => e.path)).toEqual([A, B]);
+    expect(back[0].icon).toBeUndefined();
+    expect(back[1].icon).toBe("\ud83d\ude00.png");
+    for (const e of back) expect(() => encodeURIComponent(e.path + (e.icon ?? ""))).not.toThrow();
+  });
+
   it("is bounded", () => {
     const many = Array.from({ length: DESK_MEMO_MAX + 5 }, (_, i) => entry(`/x/${i}`));
     expect(parseDeskMemo(deskMemoText(many))).toHaveLength(DESK_MEMO_MAX);

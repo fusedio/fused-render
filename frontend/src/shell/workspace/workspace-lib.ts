@@ -1063,21 +1063,31 @@ interface SizedFrame {
   style: { width: string; height: string };
 }
 
+// The size each frame was last pinned to, by frame. Kept here and not read
+// back off `style.width`: a fractional size (a zoomed window) is written as
+// one string and serialised by the browser as another, and a compare of the
+// two said "not there yet" for ever — the same frame re-pinned every step,
+// the ones after it never reached (CodeRabbit, #2650).
+const heldSizes = new WeakMap<object, FrameSize>();
+
 /** Pin `frame` to `size`, whatever its box does. */
 export function holdFrameSize(frame: SizedFrame, size: FrameSize): void {
   frame.style.width = size.w + "px";
   frame.style.height = size.h + "px";
+  heldSizes.set(frame, { w: size.w, h: size.h });
 }
 
 /** Let `frame` follow its box again (the stylesheet's 100%). */
 export function releaseFrameSize(frame: SizedFrame): void {
+  heldSizes.delete(frame);
   if (frame.style.width) frame.style.width = "";
   if (frame.style.height) frame.style.height = "";
 }
 
 /** Is `frame` pinned to exactly `size`? */
 export function frameHeldAt(frame: SizedFrame, size: FrameSize): boolean {
-  return frame.style.width === size.w + "px" && frame.style.height === size.h + "px";
+  const held = heldSizes.get(frame);
+  return !!held && frame.style.width !== "" && held.w === size.w && held.h === size.h;
 }
 
 /** The hidden frames to bring to `size`, in strip order: each tab in `order`

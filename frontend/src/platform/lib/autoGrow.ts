@@ -175,7 +175,10 @@ export function useAutoGrow(value: string, maxLines = COMPOSER_MAX_LINES) {
         placeholder: box.placeholder,
         style: wrapStyleKey(style, box.rows),
         width: box.offsetWidth,
-        settled: content <= box.clientHeight,
+        // A box with no layout (its host is `display: none` — a hidden pane)
+        // measures 0 and "fits": never a proof, or the 0px written below
+        // would stand once it is shown wider (CodeRabbit, #2650).
+        settled: box.clientHeight > 0 && content <= box.clientHeight,
       };
       box.style.height = Math.min(content, Math.round(line * maxLines + chrome)) + "px";
     } finally {

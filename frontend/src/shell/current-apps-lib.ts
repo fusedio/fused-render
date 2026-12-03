@@ -283,6 +283,15 @@ export const DESK_MEMO_KEY = "fused-render:current-apps-memo";
 export const DESK_MEMO_MAX = 500;
 
 const isStr = (v: unknown): v is string => typeof v === "string";
+/** Can `encodeURIComponent` carry it? (It throws on a lone surrogate.) */
+const encodable = (v: string): boolean => {
+  try {
+    encodeURIComponent(v);
+    return true;
+  } catch {
+    return false;
+  }
+};
 const isNumOrNull = (v: unknown): v is number | null => v === null || (typeof v === "number" && Number.isFinite(v));
 
 /** One remembered row, or null when it is not a row this section can draw.
@@ -290,7 +299,7 @@ const isNumOrNull = (v: unknown): v is number | null => v === null || (typeof v 
 function memoEntry(v: unknown): CurrentAppEntry | null {
   if (!v || typeof v !== "object") return null;
   const o = v as Record<string, unknown>;
-  if (!isStr(o.path) || o.path === "" || !isStr(o.name)) return null;
+  if (!isStr(o.path) || o.path === "" || !encodable(o.path) || !isStr(o.name)) return null;
   if (o.kind !== "workspace" && o.kind !== "linked") return null;
   if (!(o.entry === null || isStr(o.entry)) || typeof o.exists !== "boolean") return null;
   const out: CurrentAppEntry = {
@@ -301,7 +310,10 @@ function memoEntry(v: unknown): CurrentAppEntry | null {
     exists: o.exists,
     added_at: isNumOrNull(o.added_at) ? o.added_at : null,
   };
-  if (o.icon === null || isStr(o.icon)) out.icon = o.icon;
+  // …and only an icon a URL can carry: the row's icon address is built with
+  // `encodeURIComponent`, which THROWS on a lone surrogate — in the first
+  // render, where no storage catch reaches (CodeRabbit, #2650).
+  if (o.icon === null || (isStr(o.icon) && encodable(o.icon))) out.icon = o.icon;
   if (isNumOrNull(o.icon_mtime)) out.icon_mtime = o.icon_mtime;
   if (isNumOrNull(o.opened_at)) out.opened_at = o.opened_at;
   if (typeof o.active_at === "number" && Number.isFinite(o.active_at)) out.active_at = o.active_at;

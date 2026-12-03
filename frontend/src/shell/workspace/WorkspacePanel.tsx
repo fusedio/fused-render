@@ -165,19 +165,30 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
     row.classList.add("is-seam-drag");
     // What a cancelled drag-close puts back.
     const startW = getPanelWidth();
-    // THE GEOMETRY IS READ ONCE (2026-12-03). The panel grows leftward: its
-    // right edge (the rail's left) and the row's left stand still for the
-    // whole drag. Read per move, each read came right after the last move's
-    // width write and so forced a layout of the whole document — the tabs'
-    // frames and the chat with it — before the frame's own.
-    const right = box.getBoundingClientRect().right;
+    // THE GEOMETRY IS READ ONCE (2026-12-03), NOT PER MOVE. The panel grows
+    // leftward: its right edge (the rail's left) and the row's left stand
+    // still while the seam is dragged. Read per move, each read came right
+    // after the last move's width write and so forced a layout of the whole
+    // document — the tabs' frames and the chat with it — before the frame's
+    // own. Read again only if the ROW itself changes under the drag (the
+    // window resized, the sidebar folded by a key): an observer's callback
+    // runs on a clean layout, so that read forces nothing (CodeRabbit, #2650).
+    let right = 0;
     // The room the row leaves it: everything but the tabs' floor and what
     // stands right of the panel (the rail).
-    const room = right - row.getBoundingClientRect().left - LEFT_MIN_W;
+    let room = 0;
     // Past the floor the panel can actually have: CSS holds it under
     // PANEL_MIN_W when the row is short, and a widening drag there is not
     // a close.
-    const floor = Math.min(PANEL_MIN_W, Math.max(0, room));
+    let floor = 0;
+    const measure = () => {
+      right = box.getBoundingClientRect().right;
+      room = right - row.getBoundingClientRect().left - LEFT_MIN_W;
+      floor = Math.min(PANEL_MIN_W, Math.max(0, room));
+    };
+    measure();
+    const rowWatch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    rowWatch?.observe(row);
     let last: number | null = null;
     // ONE WIDTH A FRAME: a move only notes where the pointer is; the width is
     // written once in the next frame, at the latest position. A width write
@@ -206,6 +217,7 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
       dragStop.current = null;
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
+      rowWatch?.disconnect();
       row.classList.remove("is-seam-drag");
       seam.removeEventListener("pointermove", onMove);
       seam.removeEventListener("pointerup", end);

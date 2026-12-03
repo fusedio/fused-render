@@ -2561,6 +2561,10 @@ export function ClaudeRail({
         return;
       }
       if (!tasksPulseLoaded() && rows.length === 0) return;
+      // The list's rings mount with the faces (`facesReady`), and a card
+      // pressed open with no ring to stand on is closed for good (RailPeek
+      // `onNoRoom`): wait for them (CodeRabbit, #2650).
+      if (!facesReady) return;
       aRestored.current = true;
       if (pinnedTaskLands({ inList: baseSeats.some((x) => x.pulse.key === pin.key) }) === "ring") {
         intent.press(pin.key);
@@ -2592,7 +2596,7 @@ export function ClaudeRail({
       door.intent().press(door.key);
       door.store.setHeld(true);
     }
-  }, [rows, baseSeats, intent, tasksCard, botsCard, gitCard, modeCardsNow, modeDoors, bootFallback]);
+  }, [rows, baseSeats, intent, tasksCard, botsCard, gitCard, modeCardsNow, modeDoors, bootFallback, facesReady]);
   /** FREE PINS: one pinned door's card (or the + card) back on its door —
    *  held, at its own pin's box. True once done (or nothing to do), false
    *  while its card is not ready. */

@@ -259,7 +259,14 @@ export function useRowFold(
         observed.current = true;
         const came: string[] = [];
         const went: string[] = [];
-        for (const entry of entries) {
+        // THE LAST WORD PER ROW (CodeRabbit, #2650): the observer queues every
+        // crossing, so a row that left and came back before this ran is in
+        // the batch twice — and read entry by entry it was both "came" and
+        // "went", which folds a row that is on screen. Its final entry is
+        // where it is now.
+        const last = new Map<Element, IntersectionObserverEntry>();
+        for (const entry of entries) last.set(entry.target, entry);
+        for (const entry of last.values()) {
           const el = entry.target as HTMLElement;
           const key = nodesByEl.current.get(el);
           if (!key) continue;

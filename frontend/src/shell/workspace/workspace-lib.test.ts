@@ -1161,7 +1161,12 @@ describe("pinned tabs in the host URL (`_pinned`, owner 2026-12-02)", () => {
 // A hidden tab holds its size (2026-12-03): the helpers WorkspaceHost pins
 // and releases frames with, and which frames a settled box brings along.
 describe("hidden frames hold their size", () => {
-  const frame = (width = "", height = "") => ({ style: { width, height } });
+  const frame = () => ({ style: { width: "", height: "" } });
+  const heldAt = (w: number, h: number) => {
+    const f = frame();
+    holdFrameSize(f, { w, h });
+    return f;
+  };
 
   test("a held frame is pinned to the pixel size, a released one follows its box", () => {
     const f = frame();
@@ -1174,13 +1179,22 @@ describe("hidden frames hold their size", () => {
     expect(frameHeldAt(f, { w: 740, h: 512.5 })).toBe(false);
   });
 
+  test("a fractional size is held whatever the browser makes of the string", () => {
+    const f = frame();
+    holdFrameSize(f, { w: 739.515625, h: 842 });
+    // The style reads back as the browser serialised it, not as written.
+    f.style.width = "739.516px";
+    expect(frameHeldAt(f, { w: 739.515625, h: 842 })).toBe(true);
+    expect(framesToSync(["a"], "z", new Map([["a", f]]), { w: 739.515625, h: 842 })).toEqual([]);
+  });
+
   test("only hidden frames not already at the box's size follow it, in strip order", () => {
     const size = { w: 800, h: 600 };
     const frames = new Map([
-      ["a", frame("800px", "600px")], // already there
-      ["b", frame("700px", "600px")], // stale width
+      ["a", heldAt(800, 600)], // already there
+      ["b", heldAt(700, 600)], // stale width
       ["c", frame()], // the shown tab: follows the box by itself
-      ["d", frame("800px", "500px")], // stale height
+      ["d", heldAt(800, 500)], // stale height
     ]);
     // "e" has no frame yet (never shown): nothing to bring along.
     expect(framesToSync(["a", "b", "c", "d", "e"], "c", frames, size)).toEqual(["b", "d"]);
@@ -1191,7 +1205,7 @@ describe("hidden frames hold their size", () => {
   test("nothing to do once every hidden frame is at the size", () => {
     const size = { w: 800, h: 600 };
     const frames = new Map([
-      ["a", frame("800px", "600px")],
+      ["a", heldAt(800, 600)],
       ["b", frame()],
     ]);
     expect(framesToSync(["a", "b"], "b", frames, size)).toEqual([]);
