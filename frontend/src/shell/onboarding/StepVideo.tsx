@@ -7,8 +7,7 @@
 //
 // Three ways it degrades, quietly:
 //   * prefers-reduced-motion → the poster, never the clip;
-//   * the clip fails to load (the files are dev-only today, media.ts) → the
-//     poster;
+//   * the clip fails to load (media.ts) → the poster;
 //   * the poster fails too → nothing but the empty panel. Never a
 //     broken-media icon.
 //
@@ -20,7 +19,7 @@
 // empty <video> and no poster-then-clip swap is ever on screen. The <video>
 // carries no `poster`: the poster would show until playback starts and then
 // pop to the clip's first frame. A layer with nothing at all to show (clip
-// and poster both 404, the normal case outside a dev checkout) still
+// and poster both 404) still
 // "arrives": its opaque background fades in, so the old clip fades out to
 // the empty panel rather than staying.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
