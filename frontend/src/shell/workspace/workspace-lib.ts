@@ -21,7 +21,7 @@ import { canvasNameFromPath, type WorkbenchEnv } from "@apps/canvases/api";
 import type { AnnPage } from "@apps/claude/ann/types";
 import { isAbsoluteDir, isTasksUrl, tasksPageUrl, tasksSeedKey } from "@shell/tasks-tab-lib";
 import { BOTS_PREFIX, BOTS_TITLE_MARK, botHref, isBotId } from "@apps/bots/routes";
-import { VIEW_PARAM, VIEW_PARAM_MODES } from "@apps/explorer/lib/frame-mode-url";
+import { keepsView, VIEW_PARAM } from "@apps/explorer/lib/frame-mode-url";
 
 export const HOME_URL = "/home";
 /** A NEW TAB's page (SPEC §56 WS-44): a search, until something is picked in
@@ -445,11 +445,11 @@ export function tabAlreadyOn(urls: readonly string[], self: number, url: string)
 
 /** `url` with its `_mode` made `mode`'s ("" drops it) — `shown`, the mode
  *  that puts it on — and its `view` dropped unless that mode reads one
- *  (VIEW_PARAM_MODES, lib/frame-mode-url's rule). Every other segment is
- *  kept byte for byte. */
-function withModeOf(url: string, mode: string, shown: string): string {
+ *  (`keepsView`, lib/frame-mode-url's rule: an app's own always stays).
+ *  Every other segment is kept byte for byte. */
+function withModeOf(url: string, mode: string, shown: string, defaultMode: string): string {
   const parts = splitUrl(url);
-  const keepView = VIEW_PARAM_MODES.includes(shown);
+  const keepView = keepsView(shown, defaultMode);
   const segs = querySegments(parts.query).filter((s) => {
     const { name } = readSegment(s);
     return name !== "_mode" && (keepView || name !== VIEW_PARAM);
@@ -483,7 +483,7 @@ export function planModeSwitch(
   const want = modeOf(url);
   const same = (want || defaultMode) === (modeOf(urls[index]) || defaultMode);
   if (same) return { index, mode: null, navigate: null };
-  return { index, mode: want || defaultMode, navigate: withModeOf(urls[index], want, want || defaultMode) };
+  return { index, mode: want || defaultMode, navigate: withModeOf(urls[index], want, want || defaultMode, defaultMode) };
 }
 
 /**

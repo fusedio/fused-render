@@ -4,7 +4,8 @@
 //
 //  - Once nothing is still being asked, a `_mode` the page does not offer (an
 //    unknown one, a Git whose gate said no) and a `view` the mode shown reads
-//    none of (lib/frame-mode-url) leave the tab's URL — a replace in the
+//    none of (lib/frame-mode-url `keepsView`: an app's own `view` stays)
+//    leave the tab's URL — a replace in the
 //    layout phase, so the fallback and its URL land in one paint (the host's
 //    strip and mirror hear it as any replace). Never while a gate is out (the
 //    pending placeholder holds the body), never on a failed probe (that is no
@@ -74,7 +75,7 @@ export function TabModeUrl({ settled, known, active, defaultMode, onSwitch, ask 
   useEffect(() => runQueued(queued, switchRef));
   useLayoutEffect(() => {
     const modes = known.split(",");
-    const search = settledModeQuery(location.search, { inTab: true, settled, known: modes, active });
+    const search = settledModeQuery(location.search, { inTab: true, settled, known: modes, active, defaultMode });
     if (search === null) return;
     const requested = new URLSearchParams(location.search).get("_mode");
     const next = location.pathname + (search ? "?" + search : "");

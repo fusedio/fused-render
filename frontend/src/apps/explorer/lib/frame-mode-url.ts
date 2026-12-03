@@ -18,14 +18,27 @@ export const VIEW_PARAM = "view";
  *  list cannot drift. */
 export const VIEW_PARAM_MODES: readonly string[] = ["reader", "annotate", "structure", "log_studio"];
 
+/** The mode that renders the file ITSELF (PT-12): an app's own page. */
+export const RENDER_MODE = "_render";
+
+/** Does a `view` stay in a tab's URL with `mode` shown, on a page whose
+ *  default mode is `defaultMode`? Under a mode that reads one, yes. And on a
+ *  page that renders ITSELF (an app, `_render`) always, whatever mode is
+ *  shown: its query is the app's own `fused.params` state, and an app's
+ *  `view=calendar` is no template's to drop (the app would snap back to its
+ *  default view on every click). */
+export function keepsView(mode: string, defaultMode: string): boolean {
+  return defaultMode === RENDER_MODE || VIEW_PARAM_MODES.includes(mode);
+}
+
 /** The query (no leading `?`) a mode switch to `next` writes — `_mode` set,
  *  or deleted for the default (clean URLs). In a tab frame a `view` goes too
- *  when `next` reads none: it was the mode left's state. */
+ *  when `next` reads none (`keepsView`): it was the mode left's state. */
 export function modeSwitchQuery(search: string, next: string, defaultMode: string, inFrame: boolean): string {
   const params = new URLSearchParams(search);
   if (next === defaultMode) params.delete("_mode");
   else params.set("_mode", next);
-  if (inFrame && !VIEW_PARAM_MODES.includes(next)) params.delete(VIEW_PARAM);
+  if (inFrame && !keepsView(next, defaultMode)) params.delete(VIEW_PARAM);
   return params.toString();
 }
 
@@ -55,7 +68,7 @@ function segValue(seg: string): string {
  * the page does not offer dropped (an unknown mode, or Git once its gate said
  * no — `known` is every mode the page offers, `active` the one it shows) and
  * a `view` dropped when the mode shown reads none (a pasted link, a mode
- * switched some other way). Null when it already agrees — always outside a
+ * switched some other way; never on a page that renders itself, `keepsView`). Null when it already agrees — always outside a
  * tab frame (`inTab` false: main keeps an unknown `_mode`), and always while
  * a gate is still being asked (`settled` false): a pending verdict may yet
  * offer the mode. Edited segment by segment, so every other param is kept
@@ -63,14 +76,14 @@ function segValue(seg: string): string {
  */
 export function settledModeQuery(
   search: string,
-  o: { inTab: boolean; settled: boolean; known: readonly string[]; active: string },
+  o: { inTab: boolean; settled: boolean; known: readonly string[]; active: string; defaultMode: string },
 ): string | null {
   if (!o.inTab || !o.settled) return null;
   const segs = search.replace(/^\?/, "").split("&").filter((s) => s.length > 0);
   const keep = segs.filter((s) => {
     const name = segName(s);
     if (name === "_mode") return o.known.includes(segValue(s));
-    if (name === VIEW_PARAM) return VIEW_PARAM_MODES.includes(o.active);
+    if (name === VIEW_PARAM) return keepsView(o.active, o.defaultMode);
     return true;
   });
   return keep.length === segs.length ? null : keep.join("&");

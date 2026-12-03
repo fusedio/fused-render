@@ -39,17 +39,21 @@ describe("modeSwitchQuery", () => {
     // Kept into a mode that reads one (Reader writes its own over a stray).
     expect(modeSwitchQuery("?_mode=structure&view=layout", "log_studio", "code", true)).toBe("_mode=log_studio&view=layout");
   });
+  test("an app's own `view` (a page that renders itself) survives every switch", () => {
+    expect(modeSwitchQuery("?view=calendar", "code", "_render", true)).toBe("view=calendar&_mode=code");
+    expect(modeSwitchQuery("?_mode=code&view=calendar", "_render", "_render", true)).toBe("view=calendar");
+  });
 });
 
 describe("settledModeQuery", () => {
-  const file = { inTab: true, settled: true, known: ["markdown", "code", "reader", "git"], active: "markdown" };
+  const file = { inTab: true, settled: true, known: ["markdown", "code", "reader", "git"], active: "markdown", defaultMode: "markdown" };
   test("an unknown `_mode` goes once settled", () => {
     expect(settledModeQuery("?_mode=bogus&sort=a", file)).toBe("sort=a");
-    expect(settledModeQuery("?_mode=bogus", { inTab: true, settled: true, known: ["_listing"], active: "_listing" })).toBe("");
+    expect(settledModeQuery("?_mode=bogus", { inTab: true, settled: true, known: ["_listing"], active: "_listing", defaultMode: "_listing" })).toBe("");
   });
   test("Git once its gate said no (not in `known`)", () => {
-    expect(settledModeQuery("?_mode=git", { inTab: true, settled: true, known: ["markdown", "code"], active: "markdown" })).toBe("");
-    expect(settledModeQuery("?_mode=git", { inTab: true, settled: true, known: ["_listing"], active: "_listing" })).toBe("");
+    expect(settledModeQuery("?_mode=git", { inTab: true, settled: true, known: ["markdown", "code"], active: "markdown", defaultMode: "markdown" })).toBe("");
+    expect(settledModeQuery("?_mode=git", { inTab: true, settled: true, known: ["_listing"], active: "_listing", defaultMode: "_listing" })).toBe("");
   });
   test("never outside a tab frame: main keeps an unknown `_mode`", () => {
     expect(settledModeQuery("?_mode=bogus&view=markdown", { ...file, inTab: false })).toBeNull();
@@ -70,6 +74,14 @@ describe("settledModeQuery", () => {
     expect(settledModeQuery("?_mode=log_studio&view=patterns", { ...file, known: ["log_studio"], active: "log_studio" })).toBeNull();
     // A stale `_mode` and a stray `view` in one step.
     expect(settledModeQuery("?_mode=git&view=markdown&x=1", { ...file, known: ["markdown"] })).toBe("x=1");
+  });
+  test("an app's own `view` stays in every mode (its `fused.params` state)", () => {
+    const app = { inTab: true, settled: true, known: ["_render", "code", "git"], active: "_render", defaultMode: "_render" };
+    expect(settledModeQuery("?view=calendar", app)).toBeNull();
+    expect(settledModeQuery("?view=open&date=2026-12-04", app)).toBeNull();
+    expect(settledModeQuery("?_mode=code&view=calendar", { ...app, active: "code" })).toBeNull();
+    // Its unknown `_mode` still goes; the app's `view` stays.
+    expect(settledModeQuery("?_mode=bogus&view=calendar", app)).toBe("view=calendar");
   });
 });
 
