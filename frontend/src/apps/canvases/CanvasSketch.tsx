@@ -328,9 +328,36 @@ function drawWorld(sketch: Sketch, uid: string, zoom: number, shimmer: boolean) 
     // The title above the box (not on a note), cut to the box's width.
     const showTitle = kind !== "n" && title && textOk(S.barFont);
     const chars = Math.max(4, Math.floor(bw / (S.barFont * 0.5)));
+    // `sk-n` / `sk-hl` / `--sk-o`: the card's node hover (canvases.css) —
+    // the node grows a touch and its outline fades in. Elsewhere (the
+    // ghost) the outline stays at opacity 0. Not a note: one is often a
+    // backdrop under other nodes (or has no body at all), so it is left to
+    // the card's link.
+    const o = flags & 1 ? 0.8 : 0.9;
+    const hoverable = kind !== "n";
     return (
-      <g key={`n${i}`} opacity={flags & 1 ? 0.8 : 0.9}>
+      <g
+        key={`n${i}`}
+        className={hoverable ? "sk-n" : undefined}
+        opacity={o}
+        style={hoverable ? ({ "--sk-o": o } as React.CSSProperties) : undefined}
+      >
         {body}
+        {hoverable && (
+          <rect
+            className="sk-hl"
+            x={bx}
+            y={by}
+            width={bw}
+            height={bh}
+            rx={4}
+            fill="none"
+            stroke="rgba(255, 255, 255, 0.75)"
+            strokeWidth={1}
+            vectorEffect="non-scaling-stroke"
+            opacity={0}
+          />
+        )}
         {showTitle && (
           <text
             x={bx}
@@ -413,8 +440,8 @@ export const CARD_DOT_GAP = 10;
 export const CARD_DOT_COLOR = "#2a2c31";
 
 /** Memoised: the card re-renders on its own hover (title marquee, count),
- *  and that must not walk the whole drawing. The card's hover zoom is CSS
- *  (`.canvas-card-sketch`, canvases.css). */
+ *  and that must not walk the whole drawing. The card's hover zoom and a
+ *  node's hover are CSS (`.canvas-card-sketch`, canvases.css). */
 export const CanvasSketch = memo(function CanvasSketch({ sketch }: { sketch: Sketch }) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const cam = useMemo(() => sketchCardCamera(sketch), [sketch]);

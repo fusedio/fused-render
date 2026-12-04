@@ -518,7 +518,8 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   /* THE HOVER IS COMPOSITOR-ONLY: every property it changes is a transform
      or an opacity on a layer of its own (`will-change`), so a hover is no
      JS, no layout and no repaint — the card, its drawing and its text are
-     rasterised once and only moved or faded. */
+     rasterised once and only moved or faded. (The one exception: a node's
+     hover inside the drawing, below — it repaints that drawing.) */
   will-change: transform;
   transition: transform 0.15s ease;
 }
@@ -569,10 +570,10 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   outline-offset: 2px;
 }
 
-/* Over the card's link (z 1), so its actions take the pointer; everywhere
-   else it falls through to the link. Its paint containment makes it a
-   stacking context: without this z-index the actions' own z-index stays
-   inside it and the link covers them. */
+/* Over the card's link (z 1), so its actions and the drawing's nodes take
+   the pointer; everywhere else it falls through to the link. Its paint
+   containment makes it a stacking context: without this z-index the actions'
+   own z-index stays inside it and the link covers them. */
 .canvas-card-thumb {
   position: relative;
   z-index: 2;
@@ -650,10 +651,57 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   transform: scale(1.04);
 }
 
+/* The drawing's link (CanvasCard): the drawing's box, a click on a node. */
+.canvas-card-sketch-link {
+  position: absolute;
+  inset: 0;
+  display: block;
+  cursor: pointer;
+}
+
+.canvas-card.is-inert .canvas-card-sketch-link {
+  cursor: default;
+}
+
+/* A node's hover, all CSS: the node under the pointer grows a touch and its
+   outline fades in, the rest step back. Only nodes take the pointer (notes,
+   edges, folders and pills inherit the thumb's none), so the drawing is `:hover`
+   only while a node is. SVG children get no layers of their own: the move
+   repaints this one drawing for its 0.18 s — no JS, no layout. A grown node
+   stays at its own depth (SVG has no z-index), hence the small step. */
+@media (hover: hover) {
+  .canvas-card:not(.is-inert) .canvas-card-sketch .sk-n {
+    pointer-events: all;
+    opacity: var(--sk-o);
+    transform-box: fill-box;
+    transform-origin: center;
+    transition: transform 0.18s ease, opacity 0.18s ease;
+  }
+
+  .canvas-card-sketch .sk-hl {
+    transition: opacity 0.18s ease;
+  }
+
+  .canvas-card:not(.is-inert) .canvas-card-sketch:hover .sk-n:not(:hover) {
+    opacity: calc(var(--sk-o) * 0.55);
+  }
+
+  .canvas-card:not(.is-inert) .canvas-card-sketch .sk-n:hover {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+
+  .canvas-card:not(.is-inert) .canvas-card-sketch .sk-n:hover .sk-hl {
+    opacity: 1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .canvas-card,
   .canvas-card::after,
-  .canvas-card-sketch {
+  .canvas-card-sketch,
+  .canvas-card:not(.is-inert) .canvas-card-sketch .sk-n,
+  .canvas-card-sketch .sk-hl {
     transition: none;
   }
 }
