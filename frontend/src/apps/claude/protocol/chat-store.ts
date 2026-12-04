@@ -513,6 +513,10 @@ export function acquireSharedChat(opts: AcquireOpts): SharedChat {
       // Orphaned lines nobody took stay in the journal (sessionStorage): the
       // next window on this chat re-sends them once nothing holds them.
       for (const l of orphans.splice(0)) if (l.clientId) releaseLine(l.clientId, orphanHolder);
+      // A line a seat still held when the chat went (its POST pending, no seat
+      // left to hear a refusal) is nobody's now: release it, only if that seat
+      // is still the holder (a transferred line is not touched).
+      for (const [cid, rec] of byClientId) releaseLine(cid, rec.seat);
       records.clear();
       bySendId.clear();
       byClientId.clear();

@@ -2853,5 +2853,7 @@ test("queue-drops: a line parked in a window that closes is sent, or at least no
     (c) => (c.action === "send" || c.action === "start") && String(c.params.message ?? "").includes("parked line"),
   );
   // FAILS on origin/main: never sent, and B still shows it queued.
-  expect(sentIt || !stripB().includes("parked line")).toBe(true);
+  // A queue row going away is not recovery: it was sent, or its words are in
+  // the remaining window's box.
+  expect(sentIt || boxValue(b.r).includes("parked line")).toBe(true);
 }, 20000);

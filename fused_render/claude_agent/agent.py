@@ -9228,6 +9228,11 @@ def _send(run_id: str, message: str, read_dirs: str = "", model: str = "",
     if not _join_pending_stop(run_dir, timeout=_SEND_JOIN_WAIT_SEC):
         return _send_refused(run_id, "stop in progress — try again in a moment")
     host = _host_json_when_started(run_dir)
+    # A STOP THAT ARRIVED DURING THAT WAIT is a startup stop: this message,
+    # written now, would be the turn its deferred interrupt ends (or be dropped
+    # unreported). Refused, so the page hands the words back to the box.
+    if host is not None and not _join_pending_stop(run_dir, timeout=0):
+        return _send_refused(run_id, "stop in progress — try again in a moment")
     if host is None:
         try:
             out_size = os.path.getsize(os.path.join(run_dir, "out.jsonl"))

@@ -1691,7 +1691,7 @@ function ChatBody(props: ChatBodyProps) {
     // THE DOOR IS OPEN — the next line waiting takes it, in the order typed.
     drainRef.current();
   }, []);
-  const [stranded, setStranded] = useState<{ text: string; seq: number } | null>(null);
+  const [stranded, setStranded] = useState<{ text: string; seq: number; landing?: true } | null>(null);
   const strandSeq = useRef(0);
   /** The controller, reachable from `strand` — which the controller's own
    *  `onStranded` calls, so it cannot close over the value directly. Assigned
@@ -1714,12 +1714,12 @@ function ChatBody(props: ChatBodyProps) {
   useEffect(() => {
     if (stranded) strandShown.current = stranded.seq;
   }, [stranded]);
-  const strand = useCallback((text: string) => {
+  const strand = useCallback((text: string, landing = false) => {
     if (!text) return;
     setStranded((prev) => {
       const pending = prev && prev.seq > strandShown.current ? prev.text + "\n" : "";
       strandSeq.current = Math.max(strandSeq.current, prev?.seq ?? 0) + 1;
-      return { text: pending + text, seq: strandSeq.current };
+      return { text: pending + text, seq: strandSeq.current, ...(landing ? { landing: true as const } : {}) };
     });
   }, []);
   /**
@@ -1746,6 +1746,8 @@ function ChatBody(props: ChatBodyProps) {
    * nothing lets them go when the status leaves `stopping`.
    */
   const stopBuffer = useRef<string[]>([]);
+  /** This window pressed Stop and the cancel answer has not been applied yet. */
+  const stopPending = useRef(false);
   const flushStopBuffer = useCallback(() => {
     for (const t of stopBuffer.current.splice(0)) strand(t);
   }, [strand]);
@@ -2058,7 +2060,7 @@ function ChatBody(props: ChatBodyProps) {
     [bind, releaseOne],
   );
   /** `handOffOutbox`, through a ref: the cleanup above runs before it is defined. */
-  const handOffRef = useRef<(from: SharedChat) => void>(() => {});
+  const handOffRef = useRef<(from: SharedChat, closing?: boolean) => void>(() => {});
   /** A release the cleanup below scheduled and a re-run may take back. */
   const pendingRelease = useRef<SharedChat[] | null>(null);
   useEffect(() => {
@@ -2082,7 +2084,7 @@ function ChatBody(props: ChatBodyProps) {
       // WHAT THIS WINDOW PARKED IS THE CHAT'S (queue-drops, 2026-12-04):
       // another window on it takes the lines, or they wait on the chat for the
       // next one — never a grey "queued" row nobody will send.
-      handOffRef.current(sharedRef.current);
+      handOffRef.current(sharedRef.current, true);
       bound.current?.undo();
       bound.current = null;
       // NOT a dispose: the registry keeps the loop for any other mount on this
@@ -4668,7 +4670,7 @@ function ChatBody(props: ChatBodyProps) {
   // A stop over with nothing handed back by the CLI: the outbox's words go to
   // the box now (`stopBuffer`).
   useEffect(() => {
-    if (state.status !== "stopping" && stopBuffer.current.length) flushStopBuffer();
+    if (state.status !== "stopping" && !stopPending.current && stopBuffer.current.length) flushStopBuffer();
   }, [state.status, flushStopBuffer]);
   // A SESSION ID THAT ARRIVES AFTER THE LINE WAS SENT (a brand-new chat's first
   // turn): the lines kept under the run (`run:<id>`) or in memory only are
@@ -4781,7 +4783,7 @@ function ChatBody(props: ChatBodyProps) {
    * are the reader's files and come back as chips, exactly as a refused send's
    * do.
    */
-  const emptyOutbox = useCallback(() => {
+  const emptyOutbox = useCallback((toLanding = false) => {
     const items = outboxRef.current.flatMap((e) => e.payload.taken.items);
     if (items.length) attachBack.current?.(items);
     // Whatever is still here (the chat being left had nobody to take it, and
@@ -4789,7 +4791,7 @@ function ChatBody(props: ChatBodyProps) {
     for (const e of outboxRef.current) {
       if (e.payload.opts.clientId) journalDrop(e.payload.opts.clientId);
       if (e.payload.bubble) controllerRef.current?.dropOptimisticUser(e.payload.bubble);
-      strand(e.text);
+      strand(e.text, toLanding);
     }
     setOutbox([]);
   }, [setOutbox, journalDrop, strand]);
@@ -4803,12 +4805,15 @@ function ChatBody(props: ChatBodyProps) {
    * holding them.
    */
   const handOffOutbox = useCallback(
-    (from: SharedChat) => {
+    (from: SharedChat, closing = false) => {
       const lines = outboxRef.current.filter((e) => !e.notSent);
       if (!lines.length) return;
       // A private chat with no session keeps no stored copy: nothing to wait
       // in, so its lines stay here and `emptyOutbox` puts them in the box.
-      if (!from.key && !from.seats().some((x) => x.id !== seat.id)) {
+      // A WINDOW THAT CLOSES (`closing`) never runs `emptyOutbox`: its lines
+      // wait on the chat (orphans) instead of dying with the component, even
+      // for a private chat; the chat keeps them while its run opens a session.
+      if (!closing && !from.key && !from.seats().some((x) => x.id !== seat.id)) {
         // THIS WINDOW MAY BE CLOSING (unmount runs no `emptyOutbox`): a holder
         // that stays set would make the chat's next window skip these lines as
         // "held by a live window" and never send the stored copy.
@@ -5170,8 +5175,15 @@ function ChatBody(props: ChatBodyProps) {
   // a line parked in another window would otherwise drain the moment the run
   // went idle and start the turn the reader just stopped (CodeRabbit, PR #2219).
   const onStop = useCallback(() => {
-    void sharedRef.current.stop();
-  }, []);
+    // THIS WINDOW'S STOP IS ANSWERED WHEN `stop()` SETTLES (the cancel answer
+    // applied, or it failed): the buffered words follow the lines the CLI
+    // handed back, never ahead of them, whatever the status did meanwhile.
+    stopPending.current = true;
+    void sharedRef.current.stop().finally(() => {
+      stopPending.current = false;
+      if (controllerRef.current?.getState().status !== "stopping") flushStopBuffer();
+    });
+  }, [flushStopBuffer]);
   /**
    * CTRL+X WITH AN EMPTY BOX (or a click on the queued bubble): send the lines
    * that are waiting NOW, the way a typed Ctrl+X does — never Stop, which ends
@@ -5297,8 +5309,10 @@ function ChatBody(props: ChatBodyProps) {
     stopBuffer.current.length = 0;
     // …AND THE OUTBOX. Its bubbles sit in the transcript being emptied, and a
     // parked line belongs to the conversation it was typed into. Its pictures
-    // come back to the tray (`emptyOutbox`).
-    emptyOutbox();
+    // come back to the tray (`emptyOutbox`). Back's words land in the LANDING's
+    // composer (`stranded.landing`): `entered` is already false, and a chat's
+    // restore would not be passed.
+    emptyOutbox(true);
     // …AND SO DO THE QUEUED CHIPS AND THE LEADER THEY NAME. Both are memories of
     // the messages that were ON SCREEN: the chips sit under a transcript that is
     // being emptied, and the leader would file the next chat's first line under
@@ -6794,7 +6808,7 @@ function ChatBody(props: ChatBodyProps) {
       // ONLY INSIDE A CONVERSATION. `card` is spread into `Home`'s composer as
       // well as the chat's, and a hand-back is about the turn that was running
       // — the landing has none.
-      ...(stranded && entered ? { restore: stranded } : {}),
+      ...(stranded && (stranded.landing ? !entered : entered) ? { restore: stranded } : {}),
       ...(props.extraParams ? { noSchedule: true } : {}),
       ...(props.settingsFixed ? { settingsFixed: true } : {}),
     }),

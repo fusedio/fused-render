@@ -592,8 +592,11 @@ export function createChatController(deps: ControllerDeps): ChatController {
     landed: boolean;
     opts: SendOptions;
     handedBack: boolean;
+    /** The hand-over order of the line (`followOrder`). */
+    order?: number;
   }[] = [];
   let queuedSeq = 0;
+  let followOrder = 0;
   const publishQueued = () =>
     emit({ queued: queued.map((q) => q.typed || q.wire), queuedKeys: queued.map((q) => q.bubble) });
   /** Every entry, gone, published once. The run is over: the CLI has either
@@ -3194,6 +3197,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     // THE SLOT, RESERVED NOW, IN THE ORDER THE LINES WERE HANDED OVER
     // (`sendTail`): composing runs in parallel, posting does not.
     const prevSlot = sendTail;
+    const order = ++followOrder;
     let freeSlot!: () => void;
     sendTail = new Promise<void>((resolve) => {
       freeSlot = resolve;
@@ -3201,7 +3205,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     /** Set when the line has to open a fresh turn instead (`sendMessage`, after the slot is free). */
     let reopen: { key: string } | null = null;
     try {
-      reopen = await followUpBody(text, opts, gen, blocks, prevSlot);
+      reopen = await followUpBody(text, opts, gen, blocks, prevSlot, order);
     } finally {
       freeSlot();
     }
@@ -3225,6 +3229,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     gen: number,
     blocks: string[],
     prevSlot: Promise<void>,
+    order: number,
   ): Promise<{ key: string } | null> {
     // Every send carries the app state, a follow-up included: T calls
     // `appStatePush()` from `sendFollowUp` too (T:16101), and a message typed
@@ -3257,8 +3262,13 @@ export function createChatController(deps: ControllerDeps): ChatController {
       // The pictures ride here so a STOP can give them back.
       opts,
       handedBack: false,
+      order,
     };
-    queued.push(entry);
+    // IN THE ORDER THE LINES WERE HANDED OVER, not the order their composing
+    // finished: a Stop gives them back from this list.
+    let at = queued.length;
+    while (at > 0 && (queued[at - 1]!.order ?? 0) > order) at--;
+    queued.splice(at, 0, entry);
     publishQueued();
 
     const drop = () => {
@@ -3309,6 +3319,12 @@ export function createChatController(deps: ControllerDeps): ChatController {
     // `activeRun` is set the moment pollLoop is entered, but `start` can still
     // be in flight when a follow-up is typed — wait rather than drop.
     let runId = await waitRun();
+    // THE READER MAY HAVE LEFT DURING THE WAIT (a Back, then a new message that
+    // started another run): `activeRun` is then the NEW conversation's.
+    if (logGen !== gen || disposed) {
+      giveBack();
+      return null;
+    }
     if (!runId) {
       if (logGen !== gen || disposed) {
         giveBack();
@@ -3321,6 +3337,10 @@ export function createChatController(deps: ControllerDeps): ChatController {
         return { key: bubble.key };
       }
       runId = await waitRun(true);
+      if (logGen !== gen || disposed) {
+        giveBack();
+        return null;
+      }
       if (!runId) {
         if (logGen === gen) {
           giveBack();
@@ -5013,13 +5033,14 @@ export function createChatController(deps: ControllerDeps): ChatController {
       // write — this refresh used to store the empty answer and blank the
       // conversation in silence.
       if (landDeleted(res)) return;
-      const turns = keepOwnedUserTurns(historyToTurns(res));
+      const fromFile = historyToTurns(res);
+      const turns = keepOwnedUserTurns(fromFile);
       // AN EMPTY FILE UNDER A LIVE RUN DOES NOT BLANK THE SCREEN, nor get
       // cached: the rows on screen are then the run's own (a prompt the CLI
       // has not persisted yet, a stop's note — see the stop repair in
       // `resumeAttach`); the file catches up within the run. A session that
       // is genuinely gone is `landDeleted` above, not this.
-      if (!turns.length && state.turns.length && res.live_run) return;
+      if (!fromFile.length && state.turns.length && res.live_run) return;
       deps.historyCache?.set(FILE || "", sessionId, res);
       // NOTHING IS RECORDED IN `shownRuns` HERE: a `history` row is text plus a
       // transcript `uuid` (`HistoryUserTurn`) and carries no run id, so a
