@@ -13698,7 +13698,7 @@ nothing here exists and nothing changes.
   stood above the active tab's faded rest). A ring's hover row says the
   chat's own folder or canvas before its title, as the task head's place
   pill (on every rail). CAPPED SECTIONS (Akshil,
-  2026-11-30; always on in a host since D1581, its switch "Rail: capped
+  2026-11-30; always on in a host since D1582, its switch "Rail: capped
   task sections" and `rail_section_cap_enabled` removed): each of the two
   sections draws at most SIX slots — up to six
   tasks as they are; with more, the first five and a COUNT ITEM for the
@@ -13734,7 +13734,7 @@ nothing here exists and nothing changes.
   file — the file in its parent. A published place wins. A faded ring's
   card names its own place; its click opens its chat in the panel and
   never switches the tab. A switch starts the list at its top.
-- **WS-28 No left cards (D1581).** The left sidebar's hover cards ("Left
+- **WS-28 No left cards (D1582).** The left sidebar's hover cards ("Left
   sidebar preview", off for everybody since 2026-11-30) are removed: an
   entry has its tooltip and its click, nothing else. WS-39 and WS-42's
   card rules went with them.
@@ -13785,14 +13785,14 @@ nothing here exists and nothing changes.
   one, and a hop the tab's leave guard refuses takes its arm with it. The
   host holds no arm of its own: each tab tells it what it follows, and a
   favourite's row is marked (active, changed `*`) from the tab on screen.
-- **WS-39 (removed, D1581).** Left cards kept their clicks; there are no
+- **WS-39 (removed, D1582).** Left cards kept their clicks; there are no
   left cards (WS-28).
 - **WS-40 No Back in the panel.** A chat in the panel has no back arrow: its
   × hides the panel, and the rail's + shows the folder's chats; the list it
   was opened from, when it was the Tasks tab, is still on the left. The +
   card has no pin beside the panel, by button or by a drag of its head.
 - **WS-42 Canvas labels and menus.** (Its Shift rules for left cards went
-  with the cards, D1581.) A canvas
+  with the cards, D1582.) A canvas
   tab's label drops the page title's "Canvas: " (its glyph says it). A canvas's right-click menu is the same on its collapsed icon as
   on its expanded row, and its first entry, Open, opens the canvas on
   this page; in a host the second, "Open in new tab", opens it in a new tab;

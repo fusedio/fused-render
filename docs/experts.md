@@ -19,7 +19,7 @@ Three things reach it: the user, in its main chat (§3); tasks, through three to
 code's "update"), a background session once a day or on Learn now, that folds what waits in its inbox (notes, and
 pointers to the tasks, breakouts and chats that involved it) into memory and skills (§5, §6).
 
-**No switch.** Experts are always on (D1581; the "Expert bots" switch, `experts_enabled` and the env
+**No switch.** Experts are always on (D1582; the "Expert bots" switch, `experts_enabled` and the env
 `FUSED_RENDER_EXPERTS` are gone, and a stored value is ignored). Breakout is always on with them (the "Breakout
 side chats" switch and `breakout_enabled` are gone too): an expert's breakout is the plain one. Once the root
 folder exists, an expert's sessions never list as tasks (`tasks._expert_session`, `paths.hidden_from_tasks`).
@@ -732,7 +732,7 @@ Experts were called specialists until 2026-11-23. `experts/migrate.py` (`run_onc
   `state.json` and the inbox pointer files are repointed. A main or earlier chat that did not come across is dropped
   from `state.json`, so the page shows no chat it cannot open.
 - prefs.json is not touched: the old `specialists_enabled` and `experts_enabled` keys mean nothing since the
-  switch went (D1581) and are left where they are.
+  switch went (D1582) and are left where they are.
 
 The stamp `<home>/experts_migration.json` is written even when there was nothing to move, so the delete can never
 run later against experts in use; the moved root also carries `.state/migrated-from-specialists`, which stops a
