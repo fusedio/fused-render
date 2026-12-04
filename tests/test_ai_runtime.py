@@ -2450,7 +2450,10 @@ def test_every_suggestion_list_offers_between_two_and_five_models():
     # added the two mixture-of-experts rows (Gemma 4 26B-A4B, LFM2.5 24B-A2B)
     # and retired only one row per list (DECISIONS.md, "Catalog refresh,
     # October 2026" — a deliberate loosening the owner can revert by cutting
-    # a row and putting this back to 6).
+    # a row and putting this back to 6). EIGHT for `mlx-text` alone since
+    # D1587 added Qwen4 35B-A3B (its first-week MLX builds need mlx-vlm 0.8.3,
+    # and no GGUF row came with it) without retiring a row; the owner can
+    # revert by cutting one and putting `mlx-text` back to 7.
     #
     # ONE row, for `sherpa-tts` only: its worker maps a voice NAME to a speaker
     # id through `formats.KOKORO_VOICES`, which is the v1.1 table
@@ -2458,7 +2461,7 @@ def test_every_suggestion_list_offers_between_two_and_five_models():
     # voices in another order; the int8 file is not `model.onnx`) would speak
     # the wrong voice or fail the layout claim, so there is no honest second row.
     for code, entries in catalog.SUGGESTIONS.items():
-        cap = 7 if code in ("mlx-text", "llamacpp-text") else 5
+        cap = {"mlx-text": 8, "llamacpp-text": 7}.get(code, 5)
         floor = 1 if code == "sherpa-tts" else 2
         assert floor <= len(entries) <= cap, (
             f"{code} suggests {len(entries)} models "
@@ -2552,10 +2555,13 @@ def test_the_catalog_follows_the_runner_that_would_actually_load(monkeypatch, tm
     # The namespace set is a PROXY for "these are MLX conversions", and it
     # grows: `prism-ml/` is here for the Bonsai row, because no
     # `mlx-community/` conversion of it exists, and `LiquidAI/` for the LFM2.5
-    # 24B-A2B row, which Liquid publishes itself. What the assertion is really
-    # pinning is the Linux half above — that the two lists are disjoint — so
-    # a new publisher belongs here rather than being a reason to weaken it.
-    assert all(m["id"].startswith(("mlx-community/", "prism-ml/", "LiquidAI/"))
+    # 24B-A2B row, which Liquid publishes itself, and `nace-ai/` for Qwen4
+    # 35B-A3B, the one build that keeps its n-gram table on disk (D1587). What
+    # the assertion is really pinning is the Linux half above — that the two
+    # lists are disjoint — so a new publisher belongs here rather than being a
+    # reason to weaken it.
+    assert all(m["id"].startswith(("mlx-community/", "prism-ml/", "LiquidAI/",
+                                   "nace-ai/"))
                for m in text["models"])
 
 

@@ -429,11 +429,12 @@ SUGGESTIONS: dict[str, list[dict]] = {
                     "about a 3B's speed, but its 17GB of weights want a 32GB "
                     "machine.",
         },
-        # LAST, and the only entry here that is not a 16GB-machine model. It
-        # lands at the bottom on size alone now, which happens to agree with
-        # where its memory cost belongs: 20.7GB of weights resident is a 32GB Mac,
-        # and the note says so instead of leaving someone to find out after the
-        # download. Its 35B-A3B MoE sibling is omitted for the reason D310 gives
+        # Last but one since D1587 put Qwen4 35B-A3B below it (a larger
+        # download, though a similar memory cost). It lands here on size alone,
+        # which happens to agree with where its memory cost belongs: 20.7GB of
+        # weights resident is a 32GB Mac, and the note says so instead of
+        # leaving someone to find out after the download. Its own Qwen3.x
+        # 35B-A3B MoE sibling (not the Qwen4 row below) is omitted for the reason D310 gives
         # about mflux — 24.7GB resident on a 34GB machine already several GB
         # into swap is not something to suggest on one machine's evidence.
         # **Load-gated 2026-10-22** on mlx-vlm 0.7.9 (the floor of the runner's
@@ -453,8 +454,59 @@ SUGGESTIONS: dict[str, list[dict]] = {
             "context": 32768,
             "tool_family": "qwen",
             "tools": True,
-            "note": "The best answers here, and it needs 32GB — on a 16GB "
-                    "machine this swaps rather than runs.",
+            "note": "The strongest dense model here, and it needs 32GB — on "
+                    "a 16GB machine this swaps rather than runs.",
+        },
+        # Qwen4-35B-A3B (Qwen, Apache-2.0, released 2026-12-03): the eighth row
+        # (D1587), and the first entry whose DOWNLOAD and MEMORY part ways by
+        # design. Beyond its 35B trunk (~3B active) the checkpoint carries a
+        # 20B-parameter n-gram embedding table — a lookup the model reads a
+        # handful of rows of per token — so every MLX build is 24-65GB to
+        # fetch. This one ships that table (4-bit, group 32) as `ple.safetensors`
+        # plus a `ple_manifest.json` that mlx-vlm's `qwen4_exp` memory-maps
+        # and reads row by row (`text_config.ple_storage`), so it never sits
+        # in memory: measured 22.02GB resident (lazy load through `load`, the
+        # call `worker.py` makes) against 28.7-63.4GB for every other build
+        # that loads. Routed experts are 4-bit g64, every other linear layer
+        # 8-bit g64, the vision tower bf16 (0.89GB of the 22.02).
+        #
+        # **Why this publisher.** Every mlx-community, unsloth and Xylolabs
+        # conversion was laid out for an unmerged mlx-lm PR (#2140/#2141) and
+        # fails mlx-vlm 0.8.3's `load` (unknown `model.*` keys, or a vision
+        # `patch_embed` sanitize error); the mlx-vlm-native Chungulus and
+        # `oQ*` builds load but ship Qwen's remote-code tiktoken tokenizer
+        # (`tokenization_qwen4.py`: tiktoken + xgrammar, which this runner does
+        # not install) and keep the table resident. All 36 builds measured
+        # 2026-12-04; Hub byte sum 35.35GB, ungated.
+        #
+        # **`resident_gb` is the declared rung (`fit.py`)**, because `size_gb`
+        # overstates memory by the 13GB table that stays on disk: 22.02GB of
+        # resident weights + ~0.8GB KV/state at the 32K context below (10
+        # sparse-attention layers x 2 KV heads x 256 dims bf16, the indexer's
+        # 128-dim key, 30 DeltaNet states) + `fit.RUNTIME_OVERHEAD_BYTES`.
+        #
+        # **Loadable by the mechanism, not by a load**, like the LFM2.5 row
+        # above: MLX does not install off Apple Silicon. Checked off-Mac:
+        # `mlx_vlm.load(lazy=True)` on a stand-in holding the real config,
+        # tokenizer and safetensors headers (sparse weight bytes) builds
+        # `qwen4_exp.Model` with no missing or unexpected parameter, and the
+        # chat template takes `enable_thinking` as the worker passes it.
+        # Someone on a 32GB+ Mac should load it and answer a turn once.
+        {
+            "id": "nace-ai/Qwen4-35B-A3B-MLX-4bit",
+            "useCases": ["reasoning", "writing", "coding"],
+            "params": "35B (~3B active)",
+            "quantization": "MLX 4-bit (mixed)",
+            "label": "Qwen4 35B-A3B (MLX 4-bit)",
+            "nickname": "Qwen 4",
+            "size_gb": 35.4,
+            "resident_gb": 23.3,
+            "context": 32768,
+            "tool_family": "qwen",
+            "tools": True,
+            "note": "The newest Qwen: 35B of knowledge at about a 3B's speed, "
+                    "and its 13GB n-gram table is read from disk, so it runs "
+                    "in about 23GB despite a 35GB download.",
         },
     ],
     # llama.cpp / GGUF (SPEC AI-11, D411) — opt-in, and the only runner here
