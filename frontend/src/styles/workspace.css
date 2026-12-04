@@ -38,6 +38,9 @@
   /* The air over the tabs (`.ws-strip`); a tab's label is lifted by as much
      (+ its top border and the rule) so it centres on the header line. */
   --ws-strip-gap: 4px;
+  /* A tab's top corners, and the radius of the active tab's flare where it
+     curves out into the strip's line (`.ws-tab.is-active::before`). */
+  --ws-tab-r: 7px;
   /* RECESSED (owner, 2026-12-04: "the header part should be tab black, the
      tab is not prominent enough"): the strip is a step darker than the page
      (black over --bg: 55% in dark, 7% in light) so the active tab, the page's
@@ -77,7 +80,10 @@
   /* No right gutter: the + stands right beside the last tab (the tabs' own
      2px gap); behind an inactive tab's hidden × seat that gutter left the +
      floating. */
-  padding: var(--ws-strip-gap) 0 0 8px;
+  /* The right end keeps the flare's width (`--ws-tab-r`) so the last tab's
+     flare lies inside the strip and never makes it scroll; the + takes the
+     same back (`.ws-strip-new`), so it still stands 2px from the tab. */
+  padding: var(--ws-strip-gap) var(--ws-tab-r) 0 8px;
   /* Many tabs scroll sideways (a tab never shrinks), never with a bar: the
      arrows, the wheel and the keyboard walk it (TabStrip). */
   overflow-x: auto;
@@ -195,9 +201,10 @@
   opacity: 1;
   pointer-events: auto;
 }
-/* THE + (WS-44): right beside the last tab (the tabs' own 2px gap). */
+/* THE + (WS-44): right beside the last tab (the tabs' own 2px gap), over
+   the strip's flare gutter (`.ws-strip` padding-right). */
 .ws-strip-new {
-  margin-left: 2px;
+  margin-left: calc(2px - var(--ws-tab-r));
 }
 /* Lit while its menu is up, as a rail door is beside its window. */
 .ws-strip-new.is-open {
@@ -387,10 +394,12 @@
   color: var(--fg-muted);
 }
 
-/* Beside an arrow the strip needs no gutter of its own on that side. */
+/* Beside an arrow the strip needs no gutter of its own on that side — only
+   the flare's, so the first and last tab's flares are not clipped at the
+   scroll's ends. */
 .ws-strip-bar.is-over > .ws-strip {
-  padding-left: 0;
-  padding-right: 0;
+  padding-left: var(--ws-tab-r);
+  padding-right: var(--ws-tab-r);
 }
 
 /* FITS ITS NAME (owner, 2026-12-02: "just have fit name thing and a max width
@@ -416,7 +425,7 @@
   padding: 0 10px calc(var(--ws-strip-gap) + 2px);
   border: 1px solid transparent;
   border-bottom: none;
-  border-radius: 7px 7px 0 0;
+  border-radius: var(--ws-tab-r) var(--ws-tab-r) 0 0;
   color: var(--fg-muted);
   font-size: 12.5px;
   cursor: default;
@@ -451,6 +460,44 @@
   color: var(--fg);
   background: var(--chrome-toolbar-bg);
   border-color: var(--chrome-rule);
+}
+/* CHROME'S FLARE (owner, 2026-12-04: "below tabs there is sharp corner, chrome
+   has more rounder transition"): at each bottom corner the active tab curves
+   OUT into the strip's line, a concave quarter circle of the tab's own top
+   radius. Each is a `--ws-tab-r` square outside the tab, filled with the
+   tab's colour beyond a circle centred on its far top corner; the ring of
+   that circle is the tab's side border (`--chrome-rule`) turning into the
+   strip's line, so the outline runs unbroken from the strip, up the tab,
+   over and down again. The square's inner column lies on the tab's border
+   (`left/right: -r` from the padding box), so the curve starts on it. Above
+   its neighbours (z-index) — the flare reaches over the 2px gap onto them,
+   as Chrome's does; the strip keeps the flare's room at its ends. */
+.ws-strip > .ws-tab.is-active {
+  z-index: 1;
+}
+.ws-strip > .ws-tab.is-active::before,
+.ws-strip > .ws-tab.is-active::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: var(--ws-tab-r);
+  height: var(--ws-tab-r);
+  pointer-events: none;
+  /* The ring is `--chrome-rule` laid on the strip's ground, opaque: the
+     translucent rule straight over the tab's border and the strip's line
+     doubled them where they meet; opaque, it IS that line. Inside the circle
+     the flare is clear, so a hovered neighbour's wash shows through. */
+  --flare-rule: color-mix(in srgb, var(--fg) 22%, var(--ws-strip-bg));
+  --flare: transparent calc(var(--ws-tab-r) - 1.5px), var(--flare-rule) calc(var(--ws-tab-r) - 1px),
+    var(--flare-rule) var(--ws-tab-r), var(--chrome-toolbar-bg) calc(var(--ws-tab-r) + 0.5px);
+}
+.ws-strip > .ws-tab.is-active::before {
+  left: calc(-1 * var(--ws-tab-r));
+  background: radial-gradient(circle at 0 0, var(--flare));
+}
+.ws-strip > .ws-tab.is-active::after {
+  right: calc(-1 * var(--ws-tab-r));
+  background: radial-gradient(circle at 100% 0, var(--flare));
 }
 
 /* The sidebar's own ring (sidebar.css .sidebar-rail-btn), drawn inside: the

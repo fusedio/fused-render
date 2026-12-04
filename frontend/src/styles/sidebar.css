@@ -235,6 +235,13 @@ a.sidebar-rail-btn {
   background: rgba(var(--tint), 0.08);
   color: var(--fg);
 }
+/* …NOR A CURRENT-PLACE FILL (owner, 2026-12-04: "when home is active what is
+   this weird highlight?"): the Fused mark is the rail's head, not one of its
+   doors, so Home being the active tab lights nothing on it — as the right
+   rail's panel toggle has none. Its keyboard ring stays. */
+#sidebar.sidebar-rail-only > .sidebar-rail-btn.active {
+  background: none;
+}
 
 .sidebar-rail-btn:focus-visible {
   outline: 2px solid var(--accent);
