@@ -863,6 +863,12 @@ test("a comeback due FIRST does not open a box a calendar message shuts", async 
   expect(h.state().reason).not.toContain("usage limit");
   expect(h.state().blockers.map((e) => e.id)).toEqual(["a"]);
   expect(h.state().comebackBooked).toBe(true);
+  // Stop speaks about the entry on screen, never the hidden comeback (Bugbot).
+  await act(async () => {
+    h.state().onStop();
+  });
+  await h.poll();
+  expect(h.cancels).toEqual(["a"]);
 });
 
 test("after the turn the comeback stays held until the schedule is re-read", async () => {
@@ -887,6 +893,23 @@ test("…and a turn that hit the limit again shows the pause once it is re-read"
   await h.poll();
   expect(h.state().blocked).toBe(true);
   expect(h.state().blockers.map((e) => e.id)).toEqual(["cb"]);
+});
+
+test("a turn the SCHEDULER runs (the chat never adopted it) holds the comeback too", async () => {
+  // Retry now inside the limit turn's liveness window is run by the
+  // scheduler, not this chat: only the conversation's own row says so.
+  const comeback = pending("cb", "2026-09-09T14:00:00+00:00", { title: CONTINUE_TITLE });
+  const h = await mount([comeback], "s1", [], false);
+  expect(h.state().blocked).toBe(true);
+  await h.feed([{ key: "s1", status: "in_progress" } as SchedTask]);
+  expect(h.state().blocked).toBe(false);
+  expect(h.state().blockers).toEqual([]);
+  // The reply landed and the server retired the comeback.
+  h.serve([]);
+  await h.feed([{ key: "s1", status: "done" } as SchedTask]);
+  await h.poll();
+  expect(h.state().blocked).toBe(false);
+  expect(h.state().comebackBooked).toBe(false);
 });
 
 test("a calendar message still shuts the box while a turn runs", async () => {
