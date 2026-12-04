@@ -354,7 +354,21 @@ export function ownTabKind(url: string): OwnTabKind | null {
  *  (WS-50): `/bots/x` and `/bots/apps` are the Bots tab's two addresses, not
  *  two tabs. */
 export function sameTab(a: string, b: string): boolean {
-  return samePage(a, b) || (isBotsUrl(a) && isBotsUrl(b));
+  if (samePage(a, b) || (isBotsUrl(a) && isBotsUrl(b))) return true;
+  const k = singletonPage(a);
+  return k !== null && k === singletonPage(b);
+}
+
+/** The settings pages and the shell sections that are ONE TAB each whatever
+ *  their query or sub-path (owner, 2026-12-04: "why do I duplicate
+ *  preferences tab" — a page that writes its own section into its address,
+ *  Preferences' `?s=`, stopped matching the menu's bare entry): the key the
+ *  tab is matched on, else null. */
+const SINGLETON_PATHS = ["/preferences", "/claude-config", "/skills", "/templates"];
+function singletonPage(url: string): string | null {
+  const path = decodePath(splitUrl(url).path).replace(/\/+$/, "");
+  if (SINGLETON_PATHS.includes(path)) return path;
+  return sectionOf(path);
 }
 
 /** Which of the Bots page's pages `url` names: its decoded path without a
@@ -363,68 +377,152 @@ function botsPage(url: string): string {
   return decodePath(splitUrl(url).path).replace(/\/+$/, "") || BOTS_PREFIX;
 }
 
-/** What an open does (SPEC §56 WS-5). */
-export type OpenPlan =
-  | { kind: "activate"; index: number; navigate: boolean }
-  | { kind: "append" }
-  | { kind: "navigateActive" };
+/** What an open does (SPEC §56 WS-5, D1585). An open never takes over the
+ *  tab on screen: it shows a tab that already holds the page, or adds one. */
+export type OpenPlan = { kind: "activate"; index: number; navigate: boolean } | { kind: "append" };
+
+/** Is `url` a canvas editor page (`/canvases/<env>/<name>`)? */
+function isCanvasPage(url: string): boolean {
+  return canvasNameFromPath(splitUrl(url).path) !== null;
+}
 
 /**
- * The open rules, for a strip of tab `urls` (Home at 0) with `active` shown:
- *   - a tab already on that page → activate it (never two tabs on one page),
- *     and navigate it too when the request carries its own query or hash and
- *     differs from where the tab is (a bookmark's saved params must apply);
- *     a bare url only switches, so the tab keeps its state — but for the
- *     Tasks page, whose SEED is the address's (`?seed=`, a count item's),
- *     a request naming another seed or none navigates it: the Tasks door
- *     opens the page unseeded (WS-27); and for the Bots page, ONE tab for
- *     all of its pages (`sameTab`), another of its pages — another bot, its
- *     Apps — navigates it, while a bare `/bots` only switches (WS-50);
- *   - else Shift (`newTab`) → a new tab at the end;
- *   - else from a PINNED tab (`activePinned`; Home, by default) → a new tab
- *     at the end (a pinned tab never leaves its page);
- *   - else the Tasks or the Bots page → a new tab at the end: each is a tab
- *     of its own, never the page the reader is on taken over (WS-49, WS-50;
- *     owner, 2026-12-01);
- *   - else → the active tab goes there.
- * A folder's Git view and its listing are two pages (`samePage`): opening
- * one never shows, nor takes over, a tab on the other.
+ * THE PAGES ONE TAB HOLDS WHATEVER ITS ADDRESS SAYS (D1585): Home (tab 0,
+ * pinned, WS-7), the Tasks page and the Bots page (a tab of their own each,
+ * WS-49, WS-50) and a canvas (one canvas, one frame: two frames on one canvas
+ * would both write its clone, WS-46). An open of one of these finds its tab by
+ * PAGE (`sameTab`); every other page by its exact address (`sameUrl`).
  */
-export function planOpen(urls: readonly string[], active: number, url: string, newTab = false, activePinned = active === 0): OpenPlan {
-  const hit = urls.findIndex((u) => sameTab(u, url));
-  if (hit !== -1) {
-    const { query, hash } = splitUrl(url);
-    const reseed = isTasksUrl(url) && tasksSeedKey(url) !== tasksSeedKey(urls[hit]);
-    const rebot = isBotsUrl(url) && botsPage(url) !== BOTS_PREFIX && botsPage(url) !== botsPage(urls[hit]);
-    const navigate = ((query !== "" || hash !== "") && url !== urls[hit]) || reseed || rebot;
-    return { kind: "activate", index: hit, navigate };
+function oneTabPerPage(url: string): boolean {
+  return isHomeUrl(url) || ownTabKind(url) !== null || isCanvasPage(url) || singletonPage(url) !== null;
+}
+
+/**
+ * TWO TAB ADDRESSES ARE THE SAME (D1585, the owner's "exact URL match"): the
+ * path decoded segment by segment as the router reads it, `/` the same as
+ * `/home`, and the query byte for byte — the hash aside (a tab's url never
+ * holds one, `stripHash`). `/x` and `/x?sort=name` are two addresses.
+ */
+export function sameUrl(a: string, b: string): boolean {
+  const pa = splitUrl(a);
+  const pb = splitUrl(b);
+  const norm = (p: string) => (p === "/" || p === "" ? HOME_URL : decodePath(p));
+  return norm(pa.path) === norm(pb.path) && pa.query === pb.query;
+}
+
+/** Does showing the tab on `url`'s page (at `at`) also navigate it? When the
+ *  request carries its own query or hash and differs from where the tab is
+ *  (a deep link's params must apply); a bare url only switches — but for the
+ *  Tasks page, whose seed is its address, a request naming another seed or
+ *  none navigates it (WS-27), and for the Bots page another of its pages
+ *  (another bot, its Apps) does, while a bare `/bots` only switches (WS-50). */
+export function showNavigates(at: string, url: string): boolean {
+  const { query, hash } = splitUrl(url);
+  const reseed = isTasksUrl(url) && tasksSeedKey(url) !== tasksSeedKey(at);
+  const rebot = isBotsUrl(url) && botsPage(url) !== BOTS_PREFIX && botsPage(url) !== botsPage(at);
+  // AI Models / the Community are one tab across their sub-pages: an open
+  // naming another sub-page (`/ai-models/playground`, `/marketplace/app/x`)
+  // moves the tab there, as a query would.
+  const subPath = (u: string) => decodePath(splitUrl(u).path).replace(/\/+$/, "");
+  const resection = sectionOf(subPath(url)) !== null && subPath(url) !== subPath(at);
+  return ((query !== "" || hash !== "") && url !== at) || reseed || rebot || resection;
+}
+
+/**
+ * The open rules (SPEC §56 WS-5, D1585: "every open … should be new tab,
+ * unless it is already open in which case we show that as active tab"), for
+ * a strip of tab `urls` (Home at 0). Every open the host makes is a CROSS-PAGE
+ * one (a sidebar row, a favourite, a Settings-menu entry, a notification, a
+ * search pick, a tab's hop to another page — `hopStaysInTab` keeps a page's
+ * own hops out of here):
+ *   - Home, the Tasks page, the Bots page, a canvas, the settings pages
+ *     (Preferences, Claude Code, Skills, Templates) and the AI Models and
+ *     Community sections (`oneTabPerPage`): the
+ *     tab already on that page is shown, and navigated when `showNavigates`;
+ *     none → a new tab at the end;
+ *   - any other page: the tab on EXACTLY that address (`sameUrl`) is shown —
+ *     navigated only to apply a hash the request carries; none → a new tab at
+ *     the end, even when another tab shows the same path with other params.
+ * The tab on screen is never taken over, so nothing there is left and its
+ * leave guard is never asked.
+ */
+export function planOpen(urls: readonly string[], url: string): OpenPlan {
+  if (oneTabPerPage(url)) {
+    const hit = urls.findIndex((u) => sameTab(u, url));
+    return hit === -1 ? { kind: "append" } : { kind: "activate", index: hit, navigate: showNavigates(urls[hit], url) };
   }
-  if (newTab || activePinned || ownTabKind(url)) return { kind: "append" };
-  return { kind: "navigateActive" };
+  const hit = urls.findIndex((u) => sameUrl(u, url));
+  return hit === -1 ? { kind: "append" } : { kind: "activate", index: hit, navigate: splitUrl(url).hash !== "" };
 }
 
 /**
  * DOES AN OPEN MOVE TAB `self` (SPEC §56 WS-49)? True when the open rules
- * (`planOpen`) navigate that tab — it is the tab shown and the page goes
- * there, or the page is its own and the request navigates it (Open in Tasks'
- * `?peek=` at the Tasks tab) — and when `self` is no tab of the strip (-1).
- * False when the open only shows or appends ANOTHER tab: the tab stays on its
- * page. The host's Tasks form closes for a page hop only when this is true
- * of the tab that asked for it.
+ * (`planOpen`) navigate that tab — the page is its own and the request
+ * navigates it (Open in Tasks' `?peek=` at the Tasks tab) — and when `self` is
+ * no tab of the strip (-1). False when the open only shows or appends ANOTHER
+ * tab: the tab stays on its page. The host's Tasks form closes for a page hop
+ * only when this is true of the tab that asked for it.
  */
-export function openMovesTab(
-  urls: readonly string[],
-  active: number,
-  url: string,
-  self: number,
-  newTab = false,
-  activePinned = active === 0,
-): boolean {
+export function openMovesTab(urls: readonly string[], url: string, self: number): boolean {
   if (self < 0 || self >= urls.length) return true;
-  const plan = planOpen(urls, active, url, newTab, activePinned);
-  if (plan.kind === "activate") return plan.index === self && plan.navigate;
-  if (plan.kind === "navigateActive") return active === self;
-  return false;
+  const plan = planOpen(urls, url);
+  return plan.kind === "activate" && plan.index === self && plan.navigate;
+}
+
+/** The section of the shell whose sub-paths are one page's own tabs — AI
+ *  Models (`/ai-models/<tab>`) and the Community (`/marketplace`, its
+ *  `/installed` and `/app/<slug>`) — else null. */
+function sectionOf(path: string): string | null {
+  for (const s of ["/ai-models", "/marketplace"]) if (path === s || path.startsWith(s + "/")) return s;
+  return null;
+}
+
+/** The explorer's spelling `path` is under (`/explorer/view` or
+ *  `/explorer/embed`), else null. */
+function explorerOf(path: string): string | null {
+  for (const s of [EXPLORER_VIEW, "/explorer/embed"]) if (path === s || path.startsWith(s + "/")) return s;
+  return null;
+}
+
+/** What a page's hop says about itself (router.ts `NavCall`'s opts): the
+ *  target is a folder (`isDir`, the listing row's / crumb's hint; absent when
+ *  the caller does not know) and the hop replaces the page's own history
+ *  entry (`replace`). */
+export interface HopHint {
+  isDir?: boolean;
+  replace?: boolean;
+}
+
+/**
+ * DOES A HOP A TAB'S OWN PAGE MAKES STAY IN THAT TAB (D1585; Chrome's in-site
+ * navigation)? `from` is where the tab stands, `to` where the hop goes.
+ * In-page — the tab goes there itself:
+ *   - its own page (`samePinnedPage`): a query, a hash, a mode (Listing ⇄
+ *     Git too), a `view`, a Preferences section, a Claude Code tab, the Bots
+ *     page's other bots and pages, a `/render` app's own params;
+ *   - a section's own tabs: AI Models' tabs, the Community's pages;
+ *   - in the explorer, a FOLDER: a subfolder, a crumb, the parent, a folder
+ *     search's landing — from a folder or a file alike; also a hop whose kind
+ *     the caller does not know (a path typed into the path box);
+ *   - a hop that replaces its own history entry (`replace`: a page moving
+ *     itself — a deleted canvas to its catalog, a renamed one, a redirect);
+ *   - any hop from the old `/new-tab` page, which IS the new tab (WS-44).
+ * Everything else is CROSS-PAGE (an app, a canvas, another settings page, a
+ * FILE opened from a listing, a link to another page) and opens by the open
+ * rules — a new tab, or the tab already on that address.
+ * A PINNED tab (`pinned`; Home always) keeps only its own page (WS-7): even a
+ * folder or a section's other tab is a new tab from it.
+ */
+export function hopStaysInTab(from: string, to: string, hint?: HopHint, pinned = false): boolean {
+  if (samePinnedPage(from, to)) return true;
+  if (pinned) return false;
+  if (hint?.replace === true || isNewTabUrl(from)) return true;
+  const a = decodePath(splitUrl(from).path);
+  const b = decodePath(splitUrl(to).path);
+  const section = sectionOf(a);
+  if (section !== null && section === sectionOf(b)) return true;
+  const explorer = explorerOf(a);
+  return explorer !== null && explorer === explorerOf(b) && hint?.isDir !== false;
 }
 
 /**
@@ -562,7 +660,7 @@ export function pageIsKept(url: string, kept: readonly string[]): boolean {
  * The tab to activate after closing index `closed` of `count`, as an index
  * into the strip AFTER the close: the right neighbour (it slides into the
  * slot), else the left. Home (0) never closes, so the answer is ≥ 0 — and
- * closing the last tab of the strip lands on Home.
+ * closing the last tab after Home lands on Home.
  */
 export function neighborAfterClose(closed: number, count: number): number {
   const left = count - 1;
@@ -623,9 +721,10 @@ export function isDefaultPinning(urls: readonly string[], pinned: number): boole
 
 /**
  * Parse a host `pathname+search` back into the strip. HOME IS TAB 0, PINNED,
- * ALWAYS (owner, 2026-12-03: Home left the strip — the Fused icon on the left
- * sidebar is Home, "like one pinned tab"; the host keeps it as its hidden tab
- * 0). A list that does not start with Home gets it (moved to the front, or
+ * ALWAYS (owner, 2026-12-03: the Fused icon on the left sidebar is Home, "like
+ * one pinned tab"; owner, 2026-12-04: Home is drawn again, the strip's first
+ * tab, fixed — superseding "Home left the strip"). A list that does not start
+ * with Home gets it (moved to the front, or
  * prepended), so a window turned into a host while on a file is `[Home, file]`
  * with the file active; a second Home is dropped (the active one is kept). An
  * old URL's `_pinned` (Home unpinned, moved or closed) keeps the tabs it
@@ -1629,7 +1728,7 @@ export function oneOwnTabEach(parsed: ParsedHost): ParsedHost & { kept: number[]
  */
 export function legacyBotsDestination(live: string, adopted: string): string | null {
   if (!isBotsUrl(adopted) || !isBotsUrl(live)) return null;
-  const plan = planOpen([HOME_URL, live], 0, adopted);
+  const plan = planOpen([HOME_URL, live], adopted);
   return plan.kind === "activate" && plan.navigate ? adopted : null;
 }
 
@@ -1816,38 +1915,43 @@ export function reloadPendingArms(list: readonly PendingArm[]): PendingArm[] {
 }
 
 
-// ---- the tab strip's overflow (TabStrip) ---------------------------------------
+// ---- the tab strip (TabStrip) ---------------------------------------------------
 
-/** THE STRIP'S ARROWS: none while every tab fits; while it overflows, both —
- *  each lit only while tabs lie beyond its edge. `regained` is the width the
- *  strip gets back once the arrows go (theirs, less the gutters it then
- *  wears; 0 while none stand): measured with them up, tabs that would fit
- *  without them must not keep them. */
-export function stripOverflow(
-  scrollWidth: number,
-  clientWidth: number,
-  moreLeft: boolean,
-  moreRight: boolean,
-  regained = 0,
-): { left: boolean; right: boolean } | null {
-  if (scrollWidth <= clientWidth + Math.max(0, regained) + 1) return null;
-  return { left: moreLeft, right: moreRight };
+/** A tab's content box (px, its padding and border aside) at or under which
+ *  its label is hidden once it no longer fits: the tab is its icon alone. */
+export const TAB_LABEL_MIN = 40;
+/** Chrome's own cutoff (`Tab::kMinimumContentsWidthForCloseButtons = 68`,
+ *  chrome/browser/ui/views/tabs/tab.h: "when the content's width of the tab
+ *  shrinks to below this size we should hide the close button on inactive
+ *  tabs. Any smaller and they're too easy to hit on accident"): an INACTIVE
+ *  tab SHRUNK until its content box is narrower than this shows no × under
+ *  the pointer (owner, 2026-12-04: "when tabs are too small … when chrome
+ *  has cutoff of the 'x' we have same cutoff"). The shown tab keeps its × at
+ *  any width, as Chrome's does. */
+export const TAB_CLOSE_MIN = 68;
+
+/** WHAT A TAB SHOWS AT ITS WIDTH (TabStrip marks the tab with it; the rules
+ *  are workspace.css's). `content`: the tab's content box (px); `clipped`:
+ *  its label does not fit in it — the bar is full and the tab shrunk (or its
+ *  name is past the cap). Both marks are a SHRUNK tab's only: a short name
+ *  standing whole in its own small tab keeps its label and its × under the
+ *  pointer, as before (owner: "cross icon only show up when we hover over
+ *  the tab, like it did before"). `iconOnly`: the label goes. `tight`: too
+ *  narrow for an inactive tab's × (Chrome's cutoff). */
+export function tabFit(content: number, clipped: boolean): { iconOnly: boolean; tight: boolean } {
+  return { iconOnly: clipped && content <= TAB_LABEL_MIN, tight: clipped && content < TAB_CLOSE_MIN };
 }
 
-/** How far one press of an arrow walks: most of a stripful, never less than
- *  a tab's width. */
-export function stripPage(clientWidth: number): number {
-  return Math.max(160, Math.round(clientWidth * 0.75));
-}
-
-/** WHAT A WHEEL TURN SCROLLS THE STRIP BY (px; 0: not ours). Only a turn that
- *  is mostly up-down, and only while the strip overflows: a sideways swipe is
- *  the browser's own scroll, and with nothing to scroll the turn is the
- *  page's. `deltaMode` 1 is lines, 2 pages (a classic mouse wheel). */
-export function wheelScroll(deltaX: number, deltaY: number, deltaMode: number, overflows: boolean): number {
-  if (!overflows || deltaY === 0 || Math.abs(deltaY) <= Math.abs(deltaX)) return 0;
-  const unit = deltaMode === 1 ? 32 : deltaMode === 2 ? 240 : 1;
-  return deltaY * unit;
+/** The tabs a TAB SEARCH query names (the strip's chevron, TabSearch; owner,
+ *  2026-12-04), in strip order: every word of the query in the tab's label
+ *  (what the strip shows), case aside. An empty query names every tab. */
+export function searchTabs<T extends { label: string }>(tabs: readonly T[], query: string): T[] {
+  const words = query.trim().toLowerCase().split(/\s+/).filter((w) => w.length > 0);
+  if (!words.length) return tabs.slice();
+  return tabs.filter((t) => {
+    const label = t.label.toLowerCase();
+    return words.every((w) => label.includes(w));
+  });
 }
 
 // ---- a new tab's "Switch to tab" rows (NewTab, WS-44) -------------------------
@@ -1856,11 +1960,9 @@ export function wheelScroll(deltaX: number, deltaY: number, deltaMode: number, o
  *  query in the tab's label (what the strip shows), case aside. Not another
  *  new tab (nothing to switch to there); an empty query names none. */
 export function matchOpenTabs<T extends { label: string; url: string }>(tabs: readonly T[], query: string): T[] {
-  const words = query.trim().toLowerCase().split(/\s+/).filter((w) => w.length > 0);
-  if (!words.length) return [];
-  return tabs.filter((t) => {
-    if (isNewTabUrl(t.url)) return false;
-    const label = t.label.toLowerCase();
-    return words.every((w) => label.includes(w));
-  });
+  if (!query.trim()) return [];
+  return searchTabs(
+    tabs.filter((t) => !isNewTabUrl(t.url)),
+    query,
+  );
 }

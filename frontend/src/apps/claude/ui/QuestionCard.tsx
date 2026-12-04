@@ -13,7 +13,7 @@
 // adds (D407). The typed text rides a SEPARATE `custom` record rather than
 // being smuggled in as a label, so `answers` stays strictly "a string the
 // request itself offered".
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "@platform/shadcn/ui/button";
 import { Checkbox } from "@platform/shadcn/ui/checkbox";
@@ -28,7 +28,13 @@ import { OTHER_MAX_H, questionModel, questionOptions } from "../protocol/summari
 import type { PermissionRow, Question, QuestionOption } from "../protocol/types";
 import { unansweredCardText, unansweredReasonOf } from "../protocol/unanswered";
 import { CollapsiblePre } from "./CollapsiblePre";
-import { clearQuestionDraft, readQuestionDraft, writeQuestionDraft } from "./questionDrafts";
+import {
+  clearQuestionDraft,
+  registerQuestionAdvance,
+  setQuestionBusy,
+  useQuestionDraft,
+  type QuestionDraft,
+} from "./questionDrafts";
 /** THE QUEUE'S LATCH, shared with the approval card rather than re-derived here
  *  (project queue, prefs `queue.enabled`). A question goes through the very same
  *  door — `answerQuestion` calls the controller's one `decide`, which posts to
@@ -144,47 +150,45 @@ export function QuestionCard({ row, onAnswer, onDismiss }: QuestionCardProps) {
   // `questions` array changes length (T rebuilds the card per id) left these
   // short, and `picked[i]` came back undefined for the questions past the end.
   const agent = useAgent();
-  /** THE ANSWER SO FAR OUTLIVES THE CARD (questionDrafts.ts, in memory). Walking to
-   *  another task and back unmounts the chat, and every pick, typed line and
-   *  skip used to go with it — the reader answered the whole card again
-   *  (Akshil, 2026-11-26). Read once, at mount; the effect below writes back. */
-  const [saved] = useState(() => readQuestionDraft(row.id, questions.length));
-  const [picked, setPicked] = useState<string[][]>(
-    () => saved?.picked ?? questions.map(() => []),
-  );
-  const [otherOpen, setOtherOpen] = useState<boolean[]>(
-    () => saved?.otherOpen ?? questions.map(() => false),
-  );
-  const [otherText, setOtherText] = useState<string[]>(
-    () => saved?.otherText ?? questions.map(() => ""),
-  );
+  /** THE ANSWER SO FAR OUTLIVES THE CARD, AND THE COMPOSER SHARES IT
+   *  (questionDrafts.ts, in memory). Walking to another task and back unmounts
+   *  the chat, and every pick, typed line and skip used to go with it — the
+   *  reader answered the whole card again (Akshil, 2026-11-26). Since D1583 the
+   *  record is the card's state itself, not a copy: the composer under the card
+   *  types the active question's own answer into it (T3 Code's
+   *  `onChangeActivePendingUserInputCustomAnswer`), and the card repaints.
+   *  Keyed by the request; a row with no id (a test's) keeps a key of its own. */
+  const localKey = useId();
+  const draftKey = row.id || "local" + localKey;
+  const [draft, updateDraft] = useQuestionDraft(draftKey, questions.length);
+  const { picked, otherOpen, otherText, skipped, active } = draft;
+  /** One field of the record, written the way `useState`'s setter is called. */
+  const field =
+    <K extends "picked" | "otherOpen" | "otherText" | "skipped">(k: K) =>
+    (next: QuestionDraft[K] | ((prev: QuestionDraft[K]) => QuestionDraft[K])) =>
+      updateDraft((d) => ({
+        ...d,
+        [k]: typeof next === "function" ? (next as (p: QuestionDraft[K]) => QuestionDraft[K])(d[k]) : next,
+      }));
+  const setPicked = field("picked");
+  const setOtherOpen = field("otherOpen");
+  const setOtherText = field("otherText");
   /** SKIPPED, per question (R2-5). A question the reader has decided not to
    *  answer, which is a THIRD state — not "answered" and not "still to do" —
    *  and the only one of the three the wire can express directly: agent.py's
    *  `_answers_from` documents an omitted question as allowed ("the CLI reads
    *  it as unanswered, which is true"), so a skip sends no key for it rather
    *  than a placeholder string the model would read as an answer. */
-  const [skipped, setSkipped] = useState<boolean[]>(
-    () => saved?.skipped ?? questions.map(() => false),
-  );
+  const setSkipped = field("skipped");
   /** Which question the tab bar is showing (#20). Index, not the question text:
    *  a model-authored question is arbitrary bytes and two of them can be equal. */
-  const [active, setActive] = useState(() => saved?.active ?? 0);
+  const setActive = (to: number) => updateDraft((d) => ({ ...d, active: to }));
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [sent, setSent] = useState(false);
   const [threw, setThrew] = useState("");
   const [invalid, setInvalid] = useState("");
   const fields = useRef<Array<HTMLTextAreaElement | null>>([]);
   const otherBtns = useRef<Array<HTMLButtonElement | null>>([]);
-  const sizedFor = useRef(questions.length);
-  if (sizedFor.current !== questions.length) {
-    sizedFor.current = questions.length;
-    setPicked(questions.map(() => []));
-    setOtherOpen(questions.map(() => false));
-    setOtherText(questions.map(() => ""));
-    setSkipped(questions.map(() => false));
-    setActive(0);
-  }
 
   // LATCHED BY THE HELD FLAG TOO, not only by a landed verdict — the same rule
   // the approval card takes (`answerHeld`). The click that made the answer says
@@ -199,26 +203,19 @@ export function QuestionCard({ row, onAnswer, onDismiss }: QuestionCardProps) {
   const sendError = row.sendError || (threw ? "Could not send that: " + threw : "");
   const posting = sent && !sendError && !resolved;
 
-  // Write the draft back on every change, and drop it once a verdict has
-  // landed. A HELD answer (queued, not yet seen by the model) keeps it — a
-  // queued click sets `decision` too (`resolveLocally`), so `held` is checked
-  // first: if the queue drops that answer the card comes back with its picks.
+  // Drop the draft once a verdict has landed. A HELD answer (queued, not yet
+  // seen by the model) keeps it — a queued click sets `decision` too
+  // (`resolveLocally`), so `held` is checked first: if the queue drops that
+  // answer the card comes back with its picks.
   useEffect(() => {
-    if (row.decision && !held) {
-      clearQuestionDraft(row.id);
-      return;
-    }
-    if (resolved) return;
-    if (!answerable) return;
-    writeQuestionDraft(row.id, {
-      n: questions.length,
-      picked,
-      otherOpen,
-      otherText,
-      skipped,
-      active,
-    });
-  }, [row.id, row.decision, held, resolved, answerable, questions.length, picked, otherOpen, otherText, skipped, active]);
+    if (row.decision && !held) clearQuestionDraft(draftKey);
+  }, [draftKey, row.decision, held]);
+  // "sending…" is the composer's too: T3 locks its box while the answer is
+  // Submitting (`activePendingIsResponding`).
+  useEffect(() => {
+    setQuestionBusy(draftKey, posting);
+    return () => setQuestionBusy(draftKey, false);
+  }, [draftKey, posting]);
 
   const typedOf = (i: number) => (otherOpen[i] ? (otherText[i] || "").trim() : "");
   const labelsOf = (i: number) => {
@@ -349,6 +346,29 @@ export function QuestionCard({ row, onAnswer, onDismiss }: QuestionCardProps) {
     if (next < 0) submit();
     else setActive(next);
   }
+
+  /** ENTER IN THE COMPOSER (D1583, T3 Code's `onAdvanceActivePendingUserInput`):
+   *  exactly this card's primary button — Next, or Send answer on the last
+   *  question — and a no-op wherever the button is off (nothing chosen or typed
+   *  for this question yet: T3's `canAdvance`). A blank composer line therefore
+   *  goes with the option already picked. A one-shot card has no button: its
+   *  typed answer is sent as its own Enter sends it, and a blank line waits. */
+  function composerAdvance() {
+    if (!answerable || resolved || posting) return;
+    if (oneShot) {
+      const value = otherOpen[0] ? (otherText[0] || "").trim() : "";
+      if (value) void sendOne(questions[0], value, true);
+      return;
+    }
+    if (tabbed && !settledAt(active) && !allSettled) return;
+    advanceOrSend();
+  }
+  const composerAdvanceRef = useRef(composerAdvance);
+  composerAdvanceRef.current = composerAdvance;
+  useEffect(() => {
+    if (!row.id) return;
+    return registerQuestionAdvance(row.id, () => composerAdvanceRef.current());
+  }, [row.id]);
 
   const chosen = resolved
     ? Object.values(row.answers ?? {}).filter((v): v is string => typeof v === "string")
@@ -736,8 +756,11 @@ export function QuestionCard({ row, onAnswer, onDismiss }: QuestionCardProps) {
                   reload, or another tab — knows an answer was MADE and not what
                   it was (`answers` rides on the click, and this document never
                   made one). Printing the line anyway rendered every question as
-                  "◦ Skipped", which is a different answer and a wrong one. */}
-              {resolved && row.decision ? (
+                  "◦ Skipped", which is a different answer and a wrong one.
+                  Only an ANSWERED card ("allow") pairs answers with questions:
+                  a stopped, timed-out or refused one already says so in its
+                  status line, and a "Skipped" under every question repeated it. */}
+              {resolved && row.decision === "allow" ? (
                 <ResolvedAnswer answer={row.answers?.[q.question]} />
               ) : null}
               {resolved ? null : oneShot || multi ? (

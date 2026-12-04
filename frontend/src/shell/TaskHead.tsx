@@ -77,9 +77,11 @@
 // THE STAR SITS ON THE TIME (Akshil, 2026-12-02: "move the fav icon on top of
 // the time in the second row on header hover … no layout shifting"): in every
 // two-line head the time is an a/b slot — the time at rest, the star while
-// the head is pointed at or holds the keyboard — in a box as wide as the
-// wider of the two. Row 1 keeps Open and the ⋮ where they were. (A one-row
-// head keeps its count ↔ star slot below.)
+// the WINDOW is pointed at or holds the keyboard (owner, 2026-12-04: "hover
+// over the whole window or when window is in focus", no longer the head
+// alone; `hot` below) — in a box as wide as the wider of the two. Row 1
+// keeps Open and the ⋮ where they were. (A one-row head keeps its count ↔
+// star slot below.)
 //
 // Row 1 is where the task lives (the place, a chevron, where in it) and its
 // facts; row 2 is the task. The three slots trade as everywhere, and nothing

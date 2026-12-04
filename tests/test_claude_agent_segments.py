@@ -920,6 +920,34 @@ def test_live_task_notification_carries_ids_and_source(agent, tmp_path):
         ("a1", "toolu_7", "task")
 
 
+def test_a_background_subagents_own_jobs_draw_no_notice(agent, tmp_path):
+    """A background subagent's shells land top-level in out.jsonl; only their
+    `task_started` says `owned_by_subagent`. Each finished one used to draw a
+    main-chat notice, dozens of them under one subagent card."""
+    owned = _wake_row(summary="Poll runs")
+    owned.update(task_id="b1", tool_use_id="toolu_sub")
+    mine = _wake_row()
+    mine.update(task_id="b2", tool_use_id="toolu_main")
+    data = _poll_rows(agent, tmp_path, [
+        {"type": "system", "subtype": "task_started", "task_id": "b1",
+         "tool_use_id": "toolu_sub", "owned_by_subagent": True},
+        owned,
+        {"type": "system", "subtype": "task_started", "task_id": "b2",
+         "tool_use_id": "toolu_main"},
+        mine,
+    ])
+    assert [s.get("task_id") for s in data["segments"]] == ["b2"]
+
+
+def test_a_subagent_job_started_before_the_rows_draws_no_notice(agent):
+    """The poll window can begin after the job's `task_started`: the run-wide
+    owned ids (`_subagent_task_ids`) name it instead."""
+    row = _wake_row(summary="Poll runs")
+    row.update(task_id="b1")
+    assert agent._segments_from_rows([row], sub_jobs=frozenset({"b1"})) == []
+    assert [s["kind"] for s in agent._segments_from_rows([row])] == ["notice"]
+
+
 # ----- run-end wakes: peer messages, scheduled wake-ups, silent wakes, `wake`
 
 _PEER_BODY = "SECRET-PEER-BODY please summarise the findings"

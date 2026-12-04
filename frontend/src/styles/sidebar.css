@@ -185,10 +185,12 @@ body:has(.sidebar-resize-handle.resizing) {
   align-items: center;
   /* The rail's dividers (.sidebar-rail-sep, where it is argued). */
   --rail-sep: color-mix(in srgb, var(--fg) 22%, transparent);
-  /* Puts the expand control's centre on 24px — the line the sidebar header,
-     #breadcrumb and the app header all stand on — so the control keeps its
-     position across collapse and expand, on every route. */
-  padding-top: 10px;
+  /* Puts the expand control (a host's Fused mark) on the header line every
+     column stands on (base.css `--chrome-head-pad`, D1584) — the brand row's,
+     #breadcrumb's, the strip's — so it keeps its position across collapse
+     and expand, on every route; the top divider below it is that line's
+     rule (`.sidebar-rail-items`). */
+  padding-top: var(--chrome-head-pad);
   padding-bottom: 10px;
 }
 
@@ -220,10 +222,25 @@ a.sidebar-rail-btn {
   color: var(--fg);
 }
 
+/* THE RAIL'S HEAD HAS NO HOVER WASH (owner, 2026-12-04: "why do we have this
+   kind of hover effect on expand sidebar right rail and on the fused icon, no
+   need for that"): a host's Fused mark, like the right rail's panel toggle,
+   shows only its cursor and its keyboard ring. */
+#sidebar.sidebar-rail-only > .sidebar-rail-btn:hover {
+  background: none;
+}
+
 /* Same current-place treatment as .sidebar-item.active, on the icon alone. */
 .sidebar-rail-btn.active {
   background: rgba(var(--tint), 0.08);
   color: var(--fg);
+}
+/* …NOR A CURRENT-PLACE FILL (owner, 2026-12-04: "when home is active what is
+   this weird highlight?"): the Fused mark is the rail's head, not one of its
+   doors, so Home being the active tab lights nothing on it — as the right
+   rail's panel toggle has none. Its keyboard ring stays. */
+#sidebar.sidebar-rail-only > .sidebar-rail-btn.active {
+  background: none;
 }
 
 .sidebar-rail-btn:focus-visible {
@@ -241,7 +258,10 @@ a.sidebar-rail-btn {
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  margin-top: 8px;
+  /* As much air under the top control as above it, so this divider is the
+     header line's rule (D1584): at y 47 beside #breadcrumb's, at y 42 under
+     a host's strip. */
+  margin-top: var(--chrome-head-pad);
   padding-top: 8px;
   border-top: 1px solid var(--rail-sep);
   flex: 1 1 auto;
@@ -249,7 +269,7 @@ a.sidebar-rail-btn {
 }
 
 /* The rail's scrolling middle (SidebarRailItem.scrolls — the shell's project
-   and pinned-bookmark doors): on a short window THIS box scrolls (no bar, the
+   and favourite doors): on a short window THIS box scrolls (no bar, the
    rail is 44px wide) and the nav icons above and the pinBottom cluster below
    stay put. Shrinks to nothing before anything else does. */
 .sidebar-rail-scroll {
@@ -305,35 +325,22 @@ a.sidebar-rail-btn {
   font-size: 14px;
   line-height: 1;
 }
-
-/* The rail's tooltip (SidebarFrame `railTip`): the Tasks page's `[data-tip]`
-   look (schedule.css), beside the icon instead of under it, and fixed so the
-   scrolling middle cannot clip it. Quick: 120ms, not the native title's
-   second. */
-.sidebar-rail-tip {
-  position: fixed;
-  transform: translateY(-50%);
-  z-index: 30;
-  padding: 3px 7px;
-  font-size: 11px;
-  line-height: 1.3;
-  font-weight: 500;
-  white-space: nowrap;
-  color: var(--fg);
-  background: var(--bg-popover);
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  box-shadow: 0 2px 8px var(--shadow-sm);
-  pointer-events: none;
-  animation: sidebar-rail-tip-in 0.1s ease 0.12s backwards;
+/* THE FAVOURITES' "MORE" LIST (shell/RailFavsMenu; owner, 2026-12-04): the
+   + menu's surface and rows (.ws-newmenu, workspace.css) beside the rail. As
+   tall as the room above the button's bottom allows, at most 420px (the +
+   menu's lists' height), the rows scrolling inside; a long name ellipsizes
+   (.ws-newmenu-name) at the + menu's lists' width. */
+.ws-newmenu.sidebar-favs-menu {
+  min-width: 200px;
+  max-width: 280px;
+  max-height: min(var(--available-height), 420px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
-@keyframes sidebar-rail-tip-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
+/* The page on screen: its row reads heavier, in the row's own colour (no
+   wash — that is the pointer's and the keys'). */
+.sidebar-favs-menu .ws-newmenu-item[aria-current="page"] {
+  font-weight: 600;
 }
 
 /* Group boundary inside the rail — stands in for the expanded sidebar's
@@ -389,6 +396,14 @@ a.sidebar-rail-btn {
   align-items: center;
   color: var(--accent);
 }
+/* The mark fills its 28px seat (owner, 2026-12-04: "fused logo seems a bit
+   small"): its strokes cover ~60% of the 233 viewBox, so the 20px box drew a
+   12px glyph beside the right rail's 16px toggle; 28px draws ~17px, the same
+   as that toggle's. */
+.sidebar-rail-logo svg {
+  width: 28px;
+  height: 28px;
+}
 
 /* Phones: give the whole width to the rendered view.
  *
@@ -408,7 +423,12 @@ a.sidebar-rail-btn {
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 14px 16px;
+  /* The header line's band, rule included (D1584): its rule on #breadcrumb's
+     and the side pane's, not a pixel under them. */
+  flex: 0 0 auto;
+  height: var(--chrome-head-h);
+  box-sizing: border-box;
+  padding: 0 16px;
   font-size: 13.5px;
   font-weight: 650;
   letter-spacing: 0.01em;
@@ -910,8 +930,7 @@ button.sidebar-prefs-trigger {
    The section's max-height follows via useSectionContentCap's ResizeObserver on
    the body, so the sibling sections take the room frame by frame. Bookmarks'
    1px row rhythm lives on the inner box (it used to be the body's gap: a gap
-   between the head and a 0fr fold would be a stray 1px under a folded heading)
-   and its pinned block folds the same way inside the sticky head. */
+   between the head and a 0fr fold would be a stray 1px under a folded heading). */
 .sidebar-fold {
   display: grid;
   grid-template-rows: 1fr;
@@ -929,8 +948,7 @@ button.sidebar-prefs-trigger {
   flex-direction: column;
   gap: 1px;
 }
-/* The tree's fold only (the pinned block's, inside the head, keeps its own
-   1px margin): the 1px the body's gap used to put between head and tree. A
+/* The tree's fold: the 1px the body's gap used to put between head and tree. A
    margin on the first row, not padding on the inner box — padding survives
    the 0fr row (a folded Favourites stood 1px taller than its heading). */
 .sidebar-bookmarks > .sidebar-section-body > .sidebar-fold > .sidebar-fold-inner > :first-child {
@@ -948,8 +966,9 @@ button.sidebar-prefs-trigger {
    above the heading — the seam is the section's margin instead (above), and
    the heading keeps only its own 6px top padding, symmetric with its bottom.
    The box-shadow paints over the flex gap below the heading for the same
-   reason. Bookmarks pins its heading AND its pinned rows as one block
-   (.sidebar-bookmarks-head), so the pins stay put while the tree scrolls. */
+   reason. Bookmarks pins its heading through its own head block
+   (.sidebar-bookmarks-head), which held the pinned bookmarks too until there
+   were none (owner, 2026-12-04). */
 .sidebar-current-apps .sidebar-section-body > .sidebar-heading,
 .sidebar-bookmarks-head {
   position: sticky;
@@ -964,22 +983,10 @@ button.sidebar-prefs-trigger {
 .sidebar-bookmarks-head > .sidebar-heading {
   padding-top: 6px;
 }
-/* flow-root: the pinned block's bottom margin stays INSIDE the opaque sticky
-   box instead of collapsing out of it (rows would show through the gap). */
+/* flow-root: a margin inside stays INSIDE the opaque sticky box instead of
+   collapsing out of it (rows would show through the gap). */
 .sidebar-bookmarks-head {
   display: flow-root;
-}
-
-/* Pinned bookmarks: the head of the tree, outside its scroll. Same row metrics
-   and 1px rhythm as the tree (1px under the heading); a hairline with 4px
-   either side closes the block off from it. Not rendered with no pins. */
-.sidebar-pinned {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  margin: 1px 0 4px;
-  padding-bottom: 4px;
-  border-bottom: 1px solid var(--border);
 }
 
 /* A collapsed section is just its heading, so the heading's bottom padding is
@@ -1284,16 +1291,6 @@ a.bookmark-name::after {
 .bookmark-row:hover .bookmark-actions {
   visibility: visible;
   opacity: 1;
-}
-
-/* The pin button carries an svg, not a text glyph — centre it in the cluster's
-   stretched height like ✎/✕ sit on their line. */
-.bookmark-actions .pin-btn {
-  display: inline-flex;
-  align-items: center;
-}
-.bookmark-actions .pin-btn svg {
-  display: block;
 }
 
 /* Bookmark hover card (params preview) */

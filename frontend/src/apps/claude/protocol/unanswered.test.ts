@@ -136,5 +136,9 @@ describe("shared helpers", () => {
     expect(unansweredReasonOf({ decision: "deny" })).toBeNull();
     expect(unansweredCardText("expired", "answered")).toBe("◦ Unanswered — the reply ended before you answered");
     expect(unansweredCardText("abandoned", "decided")).toBe("◦ Unanswered — the run moved on before you decided");
+    // Stop while the card was open (D1583): its own words, never "✗ Denied".
+    expect(unansweredReasonOf({ decision: "deny", reason: "cancelled" })).toBe("cancelled");
+    expect(unansweredCardText("cancelled", "answered")).toBe("◦ Stopped before you answered");
+    expect(unansweredCardText("cancelled", "decided")).toBe("◦ Stopped before you decided");
   });
 });

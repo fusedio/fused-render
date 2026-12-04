@@ -5,8 +5,9 @@
 //
 //   - a 10px-padded plate with a hairline border that brightens on hover, lifts
 //     2px and casts a shadow;
-//   - a 16:9 thumb: the uploaded preview, else a minimap of the canvas
-//     drawn from its local canvas.toml (clone or mirror copy) (CanvasSketch), else one dark map tile
+//   - a 16:9 thumb: the uploaded preview, else the canvas drawn as the
+//     canvas page draws it, from its local canvas.toml (clone or mirror
+//     copy) (CanvasSketch; an older-format sketch counts as none), else one dark map tile
 //     per UDF in the grid shape the count rounds up into, else "No UDFs
 //     present in the canvas";
 //   - overlay actions, each fading in on hover: share link + favourite star top
@@ -17,11 +18,17 @@
 //     count beside it on hover only;
 //   - a spinner scrim while the canvas is being cloned to open.
 //
+// `readOnly` draws a team or public canvas (the page's Team and Public tabs):
+// the same card without delete, star or open-in-new-tab, one "Make a copy"
+// hover action in their place, and every open path (click, modified click,
+// Enter, the action) is `onOpen` — which copies the canvas into the account
+// and opens the copy, as the hosted home's click on such a card does.
+//
 // The whole card is a link (an anchor under the actions): a plain click opens
 // in place, a modified click opens a new window — for a canvas not cloned yet
 // the new-window path clones first, since its workspace page cannot open a
 // canvas that has no folder.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import previewTile from "@assets/canvas-preview-tile.png";
 import { Loader2 } from "lucide-react";
 import { isNewTabShift } from "@platform/lib/workspace-bridge";
@@ -80,6 +87,23 @@ const IconDelete = () => (
     <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
   </svg>
 );
+// lucide's Copy, sized like the glyphs above.
+const IconCopy = () => (
+  <svg
+    viewBox="0 0 24 24"
+    width="12"
+    height="12"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden
+  >
+    <rect x="9" y="9" width="12" height="12" rx="2" />
+    <path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" />
+  </svg>
+);
 const IconNewTab = () => (
   <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden>
     <path d="M3 1v12h12v-12h-12zM14 12h-10v-10h10v10zM2 14v-10.5l-1-1v12.5h12.5l-1-1h-10.5z" />
@@ -90,7 +114,9 @@ const IconNewTab = () => (
 // Names this short never marquee (the client's MARQUEE_MAX_CHARS_WITHOUT_ANIMATION).
 const MARQUEE_MIN_CHARS = 22;
 const MARQUEE_PX_PER_SEC = 45;
-const MARQUEE_PAUSE_SEC = 1;
+// The two slides take this share of a round; the rest is the pause at the
+// start (the `canvas-card-marquee` keyframes, canvases.css).
+const MARQUEE_SLIDE_SHARE = 0.84;
 
 let measureCtx: CanvasRenderingContext2D | null = null;
 
@@ -116,27 +142,30 @@ function middleTruncate(text: string, width: number, font: string): string {
   return text.slice(0, head) + "…" + text.slice(text.length - (lo - head));
 }
 
-function prefersReducedMotion(): boolean {
-  return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-}
-
-/** The title line: middle-truncated at rest; on hover, a name that overflows
- *  (and is long enough to be worth it) slides to its end and back at a
- *  constant speed, pausing a second per round — the client's
- *  BackAndForthMarqueeText. */
-function MarqueeTitle({ text, active }: { text: string; active: boolean }) {
+/** The title line: middle-truncated at rest; on the card's hover, a name
+ *  that overflows (and is long enough to be worth it) slides to its end and
+ *  back at a constant speed, pausing per round — the client's
+ *  BackAndForthMarqueeText — with the UDF count faded in at its right.
+ *
+ *  The hover itself runs no JS: both copies of the name and the count are
+ *  always in the page, and CSS `:hover` only fades them (opacity) and runs
+ *  the slide (transform). What the slide needs (how far, how long) is
+ *  measured here at mount and on a resize, never per hover. */
+function CardTitle({ text, count }: { text: string; count: string }) {
   const boxRef = useRef<HTMLSpanElement>(null);
   const runRef = useRef<HTMLSpanElement>(null);
+  const countRef = useRef<HTMLSpanElement>(null);
   const [shown, setShown] = useState(text);
   const [overflow, setOverflow] = useState(0);
+  const [countW, setCountW] = useState(0);
 
   const measure = useCallback(() => {
     const box = boxRef.current;
     const run = runRef.current;
     if (!box || !run) return;
-    const full = run.scrollWidth;
     const width = box.clientWidth;
-    setOverflow(Math.max(0, Math.ceil(full - width)));
+    setOverflow(Math.max(0, Math.ceil(run.scrollWidth - width)));
+    setCountW(countRef.current?.offsetWidth ?? 0);
     const cs = getComputedStyle(box);
     setShown(middleTruncate(text, width, `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`));
   }, [text]);
@@ -148,37 +177,35 @@ function MarqueeTitle({ text, active }: { text: string; active: boolean }) {
     const ro = new ResizeObserver(measure);
     ro.observe(box);
     return () => ro.disconnect();
-  }, [measure]);
+  }, [measure, count]);
 
-  const marquee =
-    active && overflow > 0 && text.length >= MARQUEE_MIN_CHARS && !prefersReducedMotion();
-
-  useEffect(() => {
-    const run = runRef.current;
-    if (!marquee || !run) return;
-    const leg = overflow / MARQUEE_PX_PER_SEC;
-    const cycle = 2 * leg + MARQUEE_PAUSE_SEC;
-    const anim = run.animate(
-      [
-        { transform: "translateX(0)", offset: 0 },
-        { transform: `translateX(-${overflow}px)`, offset: leg / cycle },
-        { transform: "translateX(0)", offset: (2 * leg) / cycle },
-        { transform: "translateX(0)", offset: 1 },
-      ],
-      { duration: cycle * 1000, iterations: Infinity, easing: "linear" },
-    );
-    return () => anim.cancel();
-  }, [marquee, overflow]);
+  const long = overflow > 0 && text.length >= MARQUEE_MIN_CHARS;
+  // On hover the count covers the line's right end: slide past it too.
+  const shift = overflow + (long ? countW : 0);
+  const cycle = (2 * shift) / MARQUEE_PX_PER_SEC / MARQUEE_SLIDE_SHARE;
+  const style = long
+    ? ({ "--marquee-shift": `-${shift}px`, "--marquee-cycle": `${cycle.toFixed(2)}s` } as React.CSSProperties)
+    : undefined;
 
   return (
-    <span ref={boxRef} className="canvas-card-name" title={overflow > 0 && !marquee ? text : undefined}>
-      {/* The full run is always mounted (it is what overflow is measured on);
-          at rest it hides behind the middle-truncated copy. */}
-      <span ref={runRef} className={"canvas-card-name-run" + (marquee ? "" : " is-measure")}>
-        {text}
+    <>
+      <span
+        ref={boxRef}
+        className={"canvas-card-name" + (long ? " is-long" : "")}
+        style={style}
+        title={overflow > 0 && !long ? text : undefined}
+      >
+        {/* The full run: what overflow is measured on, and what slides on
+            hover. At rest the middle-truncated copy stands in. */}
+        <span ref={runRef} className="canvas-card-name-run" aria-hidden>
+          {text}
+        </span>
+        <span className="canvas-card-name-fit">{shown}</span>
       </span>
-      {!marquee && <span className="canvas-card-name-fit">{shown}</span>}
-    </span>
+      <span ref={countRef} className="canvas-card-count">
+        {count}
+      </span>
+    </>
   );
 }
 
@@ -210,13 +237,18 @@ export interface CanvasCardProps {
   /** `<workbench origin>/canvas/<token>`, or null when there is no share token. */
   shareUrl: string | null;
   onOpen: () => void;
-  onOpenInNewTab: () => void;
+  /** A team or public canvas: no delete, star or new tab; "Make a copy"
+   *  instead, and every open path is `onOpen` (copy, then open the copy). */
+  readOnly?: boolean;
+  /** What the loading scrim says under its spinner ("Copying…"). */
+  loadingLabel?: string | null;
+  onOpenInNewTab?: () => void;
   /** In a workspace host (SPEC §56 WS-45): open in a new TAB of the host —
    *  Shift+click, Shift+Enter and the "Open canvas in new tab" button. Left
    *  out (no host), those take `onOpenInNewTab` as before. */
   onOpenInWorkspaceTab?: () => void;
-  onDelete: () => void;
-  onToggleFavourite: () => void;
+  onDelete?: () => void;
+  onToggleFavourite?: () => void;
 }
 
 export function CanvasCard({
@@ -229,12 +261,13 @@ export function CanvasCard({
   isFavourite,
   shareUrl,
   onOpen,
+  readOnly = false,
+  loadingLabel = null,
   onOpenInNewTab,
   onOpenInWorkspaceTab,
   onDelete,
   onToggleFavourite,
 }: CanvasCardProps) {
-  const [hovered, setHovered] = useState(false);
   const [brokenThumb, setBrokenThumb] = useState<string | null>(null);
   const title = canvasDisplayName(canvas.name);
   // The clone's own *.py count wins when we have one (it sees local edits not
@@ -244,23 +277,67 @@ export function CanvasCard({
   const udfCount = nUdfs ?? 0;
   const tiles = nUdfs === null ? 1 : Math.min(nUdfs, TILE_CAP);
   const inert = loading || disabled;
+  // Only a cloned canvas of the account's own gets a real href (see the
+  // anchor); everything else opens through this page's JS.
+  const linked = canvas.cloned && !readOnly;
+  // A read-only card has one open path: every modified open is a plain one.
+  const openNewTab = readOnly ? onOpen : (onOpenInNewTab ?? onOpen);
 
-  const stop = (fn: () => void) => (e: React.MouseEvent) => {
+  // Both anchors' open (the card's overlay link and the drawing's, see the
+  // thumb): the same rule for a plain, modified and middle click.
+  const onLinkClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (inert) {
+      e.preventDefault();
+      return;
+    }
+    const modified = e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0;
+    // Shift alone in a workspace host: a new tab of the host (WS-45),
+    // not a browser window. Cmd/Ctrl/middle stay the browser's.
+    if (readOnly) {
+      e.preventDefault();
+      onOpen();
+      return;
+    }
+    if (onOpenInWorkspaceTab && isNewTabShift(e)) {
+      e.preventDefault();
+      onOpenInWorkspaceTab();
+      return;
+    }
+    if (modified) {
+      // A cloned canvas's workspace opens as-is: let the browser (or
+      // the native shell's new-window policy; in a workspace the host's
+      // link rule, a tab — §56 WS-51) take the link. An uncloned one
+      // (no href) is cloned first.
+      if (!linked) {
+        e.preventDefault();
+        openNewTab();
+      }
+      return;
+    }
+    e.preventDefault();
+    onOpen();
+  };
+  // Middle click never reaches onClick; same rule as a modified click.
+  const onLinkAuxClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (e.button !== 1) return;
+    if (inert || !linked) e.preventDefault();
+    if (!inert && !linked) openNewTab();
+  };
+
+  const stop = (fn?: () => void) => (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!inert) fn();
+    if (!inert) fn?.();
   };
 
   return (
     <div
-      className={
-        "canvas-card" +
-        (hovered ? " is-hovered" : "") +
-        (inert ? " is-inert" : "") +
-        (isNew ? " is-new" : "")
-      }
-      onMouseOver={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+      // The whole hover — lift, ring, actions, title slide, count, drawing
+      // zoom — is CSS `:hover` on compositor-only properties (canvases.css):
+      // no JS, no layout and no repaint per hover. A drawing's node hover is
+      // CSS too, but repaints that one drawing while it moves (SVG children
+      // get no layers of their own).
+      className={"canvas-card" + (inert ? " is-inert" : "") + (isNew ? " is-new" : "")}
     >
       {isNew && <span className="canvas-card-new">New</span>}
       <a
@@ -271,50 +348,20 @@ export function CanvasCard({
         // uncloned canvas's workspace cannot open — it has no folder yet.
         // The uncloned card stays a keyboard-reachable link (role + tabIndex
         // + Enter) whose every open path clones first.
-        href={canvas.cloned ? href : undefined}
-        role={canvas.cloned ? undefined : "link"}
-        tabIndex={canvas.cloned ? undefined : 0}
+        href={linked ? href : undefined}
+        role={linked ? undefined : "link"}
+        tabIndex={linked ? undefined : 0}
         onKeyDown={(e) => {
-          if (canvas.cloned || e.key !== "Enter" || inert) return;
+          if (linked || e.key !== "Enter" || inert) return;
           e.preventDefault();
-          if (onOpenInWorkspaceTab && isNewTabShift(e)) onOpenInWorkspaceTab();
-          else if (e.metaKey || e.ctrlKey || e.shiftKey) onOpenInNewTab();
+          if (readOnly) onOpen();
+          else if (onOpenInWorkspaceTab && isNewTabShift(e)) onOpenInWorkspaceTab();
+          else if (e.metaKey || e.ctrlKey || e.shiftKey) openNewTab();
           else onOpen();
         }}
-        aria-label={`Open ${title}`}
-        onClick={(e) => {
-          if (inert) {
-            e.preventDefault();
-            return;
-          }
-          const modified = e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0;
-          // Shift alone in a workspace host: a new tab of the host (WS-45),
-          // not a browser window. Cmd/Ctrl/middle stay the browser's.
-          if (onOpenInWorkspaceTab && isNewTabShift(e)) {
-            e.preventDefault();
-            onOpenInWorkspaceTab();
-            return;
-          }
-          if (modified) {
-            // A cloned canvas's workspace opens as-is: let the browser (or
-            // the native shell's new-window policy; in a workspace the host's
-            // link rule, a tab — §56 WS-51) take the link. An uncloned one
-            // (no href) is cloned first.
-            if (!canvas.cloned) {
-              e.preventDefault();
-              onOpenInNewTab();
-            }
-            return;
-          }
-          e.preventDefault();
-          onOpen();
-        }}
-        // Middle click never reaches onClick; same rule as a modified click.
-        onAuxClick={(e) => {
-          if (e.button !== 1) return;
-          if (inert || !canvas.cloned) e.preventDefault();
-          if (!inert && !canvas.cloned) onOpenInNewTab();
-        }}
+        aria-label={readOnly ? `Make a copy of ${title}` : `Open ${title}`}
+        onClick={onLinkClick}
+        onAuxClick={onLinkAuxClick}
       />
       <div className="canvas-card-thumb">
         {thumb && thumb !== brokenThumb ? (
@@ -325,8 +372,22 @@ export function CanvasCard({
             loading="lazy"
             onError={() => setBrokenThumb(thumb)}
           />
-        ) : canvas.sketch ? (
-          <CanvasSketch sketch={canvas.sketch} />
+        ) : canvas.sketch?.v === 2 ? (
+          // The drawing's own link, over the card's: its nodes take the
+          // pointer (their hover is CSS, canvases.css) and a click on one is
+          // a real click on this link — new tab, context menu, drag — with
+          // the card link's rule. Off the nodes the pointer falls through to
+          // the card link. Not focusable: the card link is the one stop.
+          <a
+            className="canvas-card-sketch-link"
+            href={linked ? href : undefined}
+            tabIndex={-1}
+            aria-hidden
+            onClick={onLinkClick}
+            onAuxClick={onLinkAuxClick}
+          >
+            <CanvasSketch sketch={canvas.sketch} />
+          </a>
         ) : tiles > 0 ? (
           <span className="canvas-card-tiles" style={tileLayout(tiles)}>
             {Array.from({ length: tiles }, (_, i) => (
@@ -336,7 +397,7 @@ export function CanvasCard({
         ) : (
           <span className="canvas-card-noshot">No UDFs present in the canvas</span>
         )}
-        {(isFavourite !== undefined || shareUrl) && (
+        {((isFavourite !== undefined && !readOnly) || shareUrl) && (
           <span className="canvas-card-actions is-top">
             {shareUrl && (
               <button
@@ -349,7 +410,7 @@ export function CanvasCard({
                 <IconLink />
               </button>
             )}
-            {isFavourite !== undefined && (
+            {isFavourite !== undefined && !readOnly && (
               <button
                 type="button"
                 className={
@@ -367,37 +428,51 @@ export function CanvasCard({
           </span>
         )}
         <span className="canvas-card-actions is-bottom">
-          <button
-            type="button"
-            className="canvas-card-action is-hover-only"
-            title="Delete canvas"
-            aria-label="Delete canvas"
-            onClick={stop(onDelete)}
-          >
-            <IconDelete />
-          </button>
-          <button
-            type="button"
-            className="canvas-card-action is-hover-only"
-            title="Open canvas in new tab"
-            aria-label="Open canvas in new tab"
-            onClick={stop(onOpenInWorkspaceTab ?? onOpenInNewTab)}
-          >
-            <IconNewTab />
-          </button>
+          {readOnly ? (
+            <button
+              type="button"
+              className="canvas-card-action is-hover-only is-labelled"
+              title="Copy this canvas into your account and open it"
+              onClick={stop(onOpen)}
+            >
+              <IconCopy />
+              Make a copy
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="canvas-card-action is-hover-only"
+                title="Delete canvas"
+                aria-label="Delete canvas"
+                onClick={stop(onDelete)}
+              >
+                <IconDelete />
+              </button>
+              <button
+                type="button"
+                className="canvas-card-action is-hover-only"
+                title="Open canvas in new tab"
+                aria-label="Open canvas in new tab"
+                onClick={stop(onOpenInWorkspaceTab ?? openNewTab)}
+              >
+                <IconNewTab />
+              </button>
+            </>
+          )}
         </span>
       </div>
       <div className="canvas-card-body">
-        <MarqueeTitle text={title} active={hovered} />
-        {hovered && (
-          <span className="canvas-card-count">
-            {udfCount} UDF{udfCount === 1 ? "" : "s"}
-          </span>
-        )}
+        <CardTitle text={title} count={`${udfCount} UDF${udfCount === 1 ? "" : "s"}`} />
       </div>
       {loading && (
-        <div className="canvas-card-scrim" aria-busy="true" aria-label="Opening canvas">
+        <div
+          className="canvas-card-scrim"
+          aria-busy="true"
+          aria-label={loadingLabel ?? "Opening canvas"}
+        >
           <Loader2 className="canvas-card-spinner" aria-hidden />
+          {loadingLabel && <span className="canvas-card-scrim-label">{loadingLabel}</span>}
         </div>
       )}
     </div>

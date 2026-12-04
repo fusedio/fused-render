@@ -78,3 +78,18 @@ describe("rail clearance", () => {
     expect(b).toContain("padding-left: max(20px, calc(40px - max(0px, (100% - 720px) / 2)));");
   });
 });
+
+describe("the inline mark beside a reply that opens with a list", () => {
+  // Akshil, 2026-12-04: the floated disc sat on the first bullet. A float
+  // moves line boxes, not a list's markers or a quote's rule, so the first
+  // block stands beside it as its own formatting context.
+  test("a first-block list or quote is a flow root, for both seats of the mark", () => {
+    const sel =
+      ".chat-root .turn.assistant .dot.is-inline + .seg-text > :is(ul, ol, blockquote):first-child,\n" +
+      ".chat-root .turn.assistant .dot.is-inline + .seg-block > .seg-text > :is(ul, ol, blockquote):first-child {";
+    expect(transcript).toContain(sel);
+    expect(block(transcript, sel)).toContain("display: flow-root;");
+    // Not `overflow`: an item's own content is never clipped.
+    expect(block(transcript, sel)).not.toContain("overflow");
+  });
+});

@@ -262,7 +262,17 @@ export function canvasNameFromPath(
 /** The catalog listing `env`. The dropdown's state lives in the URL query —
  *  browser storage holds no facts (D1386) — so a back link lands on the
  *  environment the canvas came from. */
-export const catalogPath = (env: WorkbenchEnv) => `/canvases?env=${env}`;
+export const catalogPath = (env: WorkbenchEnv, tab: CanvasScope = "self") =>
+  `/canvases?env=${env}${tab === "self" ? "" : `&tab=${tab}`}`;
+
+/** Whose canvases a listing holds: the account's own, its team's, or the
+ *  public catalog — the hosted workbench home's three sections. Team and
+ *  public ones are read-only on the page; a click copies one in
+ *  (copyCanvas). */
+export type CanvasScope = "self" | "team" | "public";
+
+export const isCanvasScope = (value: unknown): value is CanvasScope =>
+  value === "self" || value === "team" || value === "public";
 
 /** The canvas EDITOR page (`/canvases/<env>/<name>`: the workbench beside
  *  the Claude chat, sync, the edit workflow), optionally on one NODE with
@@ -355,16 +365,22 @@ export interface CanvasEntry {
   sketch?: CanvasSketch | null;
 }
 
-/** u UDF · m map · c chart · i input · w other visual (app, media, widget) · n note. */
-export type SketchKind = "u" | "m" | "c" | "i" | "w" | "n";
+/** u UDF · w widget · h HTML app · n note (the canvas page's node kinds). */
+export type SketchKind = "u" | "w" | "h" | "n";
 
-/** Canvas coordinates as canvas.toml has them, folder children already made
- *  absolute. A node's last field is its folder's index in `folders`, or -1. */
+/** A cloned canvas's layout as the canvas page (templates/canvas) reads it
+ *  (server canvas_sketch, `v` 2): canvas units, folder children already
+ *  absolute, `z` the page's stacking level.
+ *  node: ax, ay, w, h, kind, z, colour (a note's textBoxColor, else a
+ *  widget's widgetBackgroundColor; "" = default), flags (1 hidden, 2 note
+ *  gradient off), title.
+ *  folder: ax, ay, w, h, folderColor ("" = default), z, folderName.
+ *  edge: two ends, each a node index or -(folder index + 1). */
 export interface CanvasSketch {
-  nodes: [number, number, number, number, SketchKind, number][];
+  v: 2;
+  nodes: [number, number, number, number, SketchKind, number, string, number, string][];
+  folders: [number, number, number, number, string, number, string][];
   edges: [number, number][];
-  /** x, y, width, height, #rrggbb */
-  folders: [number, number, number, number, string][];
 }
 
 /** The watcher's status as sync/start and sync/pull answer it, cut to what
@@ -424,9 +440,11 @@ export function loginOutcome(startedAt: number | null, now = Date.now()): string
  *  on-disk baseline of the last listing (when there is one) in milliseconds, flagged
  *  `stale: true` — the caller then asks again with `fresh` for the real one
  *  (a ~3s control-plane round trip on a large account). */
-export const listCanvases = (env: WorkbenchEnv, fresh = false) =>
+export const listCanvases = (env: WorkbenchEnv, fresh = false, scope: CanvasScope = "self") =>
   getJson<{ canvases: CanvasEntry[]; stale: boolean }>(
-    `/api/canvases/list?env=${env}${fresh ? "&fresh=1" : ""}`,
+    `/api/canvases/list?env=${env}${fresh ? "&fresh=1" : ""}${
+      scope === "self" ? "" : `&scope=${scope}`
+    }`,
     GUARD,
   );
 
@@ -473,6 +491,13 @@ export async function importCanvas(env: WorkbenchEnv, name: string, file: File) 
   if (!res.ok) throw httpError(data, res.status);
   return data as { ok: boolean; name: string };
 }
+
+/** Copy a team or public canvas (collection `id`) into the account as
+ *  canvas `name` (POST /api/canvases/copy): exported fresh by id, then
+ *  pushed like an upload. 409 when the name is taken. The caller clones and
+ *  opens it, as after createCanvas. */
+export const copyCanvas = (env: WorkbenchEnv, id: string, name: string) =>
+  postJson<{ ok: boolean; name: string }>("/api/canvases/copy", { env, id, name });
 
 /** Delete the canvas on the server AND this machine (the embed's "Delete
  *  canvas" hands the confirmed delete to the host): sync stopped, CLI

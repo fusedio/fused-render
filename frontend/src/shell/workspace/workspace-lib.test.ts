@@ -40,6 +40,8 @@ import {
   placeOfUrl,
   openMovesTab,
   planOpen,
+  hopStaysInTab,
+  sameUrl,
   reloadPendingArms,
   rightSession,
   sameRight,
@@ -49,8 +51,10 @@ import {
   settlePendingArm,
   splitArrival,
   gitSideAsMode,
-  stripOverflow,
-  stripPage,
+  tabFit,
+  TAB_CLOSE_MIN,
+  TAB_LABEL_MIN,
+  searchTabs,
   tabAlreadyOn,
   planModeSwitch,
   modeOnlyHop,
@@ -58,7 +62,6 @@ import {
   tabKind,
   tabKindOf,
   tabLabel,
-  wheelScroll,
   type RightView,
   pageIsKept,
   frameHeldAt,
@@ -101,106 +104,164 @@ describe("openMovesTab (the host's Tasks form and a page hop, WS-49)", () => {
   const COMMUNITY = "/community";
   const tabs = ["/home", "/tasks", COMMUNITY];
   test("a hop that only shows another open tab leaves the asking Tasks tab on its page", () => {
-    expect(openMovesTab(tabs, 1, COMMUNITY, 1)).toBe(false);
-    expect(openMovesTab(tabs, 1, "/home", 1)).toBe(false);
+    expect(openMovesTab(tabs, COMMUNITY, 1)).toBe(false);
+    expect(openMovesTab(tabs, "/home", 1)).toBe(false);
   });
-  test("…nor does one that appends a new tab", () => {
-    expect(openMovesTab(tabs, 1, FILE, 1, true)).toBe(false);
-    expect(openMovesTab(["/home", FOLDER], 1, "/tasks", 1)).toBe(false);
+  test("…nor does one that appends a new tab — every other page now does (D1585)", () => {
+    expect(openMovesTab(tabs, FILE, 1)).toBe(false);
+    expect(openMovesTab(["/home", FOLDER], "/tasks", 1)).toBe(false);
   });
   test("a hop that navigates the asking tab moves it", () => {
-    // The Tasks tab shown, a page no tab holds: it goes there.
-    expect(openMovesTab(tabs, 1, FILE, 1)).toBe(true);
     // Open in Tasks: the Tasks tab navigated to its `?peek=`.
-    expect(openMovesTab(tabs, 2, "/tasks?peek=k1", 1)).toBe(true);
+    expect(openMovesTab(tabs, "/tasks?peek=k1", 1)).toBe(true);
     // An app page's scoped Tasks asked: Open in Tasks shows the Tasks tab, the app page stays.
-    expect(openMovesTab(["/home", FOLDER, "/tasks"], 1, "/tasks?peek=k1", 1)).toBe(false);
-  });
-  test("the active tab navigated is not the asking one when another asked", () => {
-    expect(openMovesTab(tabs, 2, FILE, 1)).toBe(false);
+    expect(openMovesTab(["/home", FOLDER, "/tasks"], "/tasks?peek=k1", 1)).toBe(false);
   });
   test("an asking tab no longer in the strip: the form goes, as before", () => {
-    expect(openMovesTab(tabs, 2, COMMUNITY, -1)).toBe(true);
+    expect(openMovesTab(tabs, COMMUNITY, -1)).toBe(true);
   });
 });
 
-describe("planOpen", () => {
+describe("planOpen (D1585: a new tab, or the tab on exactly that address)", () => {
   const tabs = ["/home", FOLDER, "/tasks"];
-  test("a page already open is activated, never opened twice", () => {
-    expect(planOpen(tabs, 2, FOLDER)).toEqual({ kind: "activate", index: 1, navigate: false });
-    expect(planOpen(tabs, 1, "/home", true)).toEqual({ kind: "activate", index: 0, navigate: false });
-    expect(planOpen(tabs, 1, "/")).toEqual({ kind: "activate", index: 0, navigate: false });
+  test("a page already open at that very address is activated, never opened twice", () => {
+    expect(planOpen(tabs, FOLDER)).toEqual({ kind: "activate", index: 1, navigate: false });
+    expect(planOpen(tabs, "/home")).toEqual({ kind: "activate", index: 0, navigate: false });
+    expect(planOpen(tabs, "/")).toEqual({ kind: "activate", index: 0, navigate: false });
+    // The path read as the router reads it.
+    expect(planOpen(["/home", "/explorer/view/a%20b"], "/explorer/view/a b")).toEqual({ kind: "activate", index: 1, navigate: false });
   });
-  test("a request with its own params navigates the tab it activates", () => {
-    expect(planOpen(tabs, 0, FOLDER + "?sort=name")).toEqual({ kind: "activate", index: 1, navigate: true });
-    expect(planOpen(tabs, 0, FOLDER + "#top")).toEqual({ kind: "activate", index: 1, navigate: true });
+  test("every other page is a NEW tab — never the tab on screen taken over", () => {
+    expect(planOpen(tabs, FILE)).toEqual({ kind: "append" });
+    expect(planOpen(["/home", FILE], "/preferences")).toEqual({ kind: "append" });
+    expect(planOpen(["/home", "/preferences"], "/skills")).toEqual({ kind: "append" });
   });
-  test("…but not when the tab is already exactly there", () => {
-    const t = ["/home", FOLDER + "?sort=name"];
-    expect(planOpen(t, 0, FOLDER + "?sort=name")).toEqual({ kind: "activate", index: 1, navigate: false });
+  test("the same path with other params is another address: a new tab", () => {
+    expect(planOpen(tabs, FOLDER + "?sort=name")).toEqual({ kind: "append" });
+    expect(planOpen(["/home", FOLDER + "?sort=name"], FOLDER)).toEqual({ kind: "append" });
+    expect(planOpen(["/home", FOLDER + "?sort=name"], FOLDER + "?sort=name")).toEqual({ kind: "activate", index: 1, navigate: false });
   });
-  test("Shift opens a new tab at the end", () => {
-    expect(planOpen(tabs, 2, FILE, true)).toEqual({ kind: "append" });
+  test("a hash is no part of the address, but the tab shown goes to it", () => {
+    expect(planOpen(tabs, FOLDER + "#top")).toEqual({ kind: "activate", index: 1, navigate: true });
   });
-  test("from Home, a new tab; from any other tab, that tab goes there", () => {
-    expect(planOpen(tabs, 0, FILE)).toEqual({ kind: "append" });
-    expect(planOpen(tabs, 2, FILE)).toEqual({ kind: "navigateActive" });
-  });
-  test("a folder's Git view and its listing are two pages (the chat head's Git)", () => {
+  test("a folder's Git view and its listing are two addresses (the chat head's Git)", () => {
     const git = FOLDER + "?_mode=git";
-    // The folder's listing is not its Git view: a new tab, the listing kept.
-    expect(planOpen(tabs, 2, git, true)).toEqual({ kind: "append" });
-    // A tab on its Git view is shown.
-    expect(planOpen(["/home", FOLDER, git], 1, git, true)).toEqual({ kind: "activate", index: 2, navigate: false });
-    expect(planOpen(["/home", git + "&sort=name"], 0, git, true)).toEqual({ kind: "activate", index: 1, navigate: true });
+    expect(planOpen(tabs, git)).toEqual({ kind: "append" });
+    expect(planOpen(["/home", FOLDER, git], git)).toEqual({ kind: "activate", index: 2, navigate: false });
+    expect(planOpen(["/home", git, FILE], FOLDER)).toEqual({ kind: "append" });
+    expect(planOpen(["/home", git, FOLDER], FOLDER)).toEqual({ kind: "activate", index: 2, navigate: false });
   });
-  test("a crumb / sidebar / row open of the folder never lands on its Git tab", () => {
-    const git = FOLDER + "?_mode=git";
-    // With only the Git tab: the active tab goes to the listing (Home: a new tab).
-    expect(planOpen(["/home", git, FILE], 2, FOLDER)).toEqual({ kind: "navigateActive" });
-    expect(planOpen(["/home", git], 0, FOLDER)).toEqual({ kind: "append" });
-    // With both: the listing tab is shown.
-    expect(planOpen(["/home", git, FOLDER], 1, FOLDER)).toEqual({ kind: "activate", index: 2, navigate: false });
-    expect(planOpen(["/home", git, FOLDER], 1, FOLDER + "?sort=name")).toEqual({ kind: "activate", index: 2, navigate: true });
+  test("Home is tab 0 whatever its address, its own query delivered (WS-7)", () => {
+    expect(planOpen(["/home", FOLDER], "/home?q=x")).toEqual({ kind: "activate", index: 0, navigate: true });
+  });
+  test("a canvas is one tab whatever its query (one canvas, one frame, WS-46)", () => {
+    const C = "/canvases/prod/my_canvas";
+    expect(planOpen(["/home", C], C)).toEqual({ kind: "activate", index: 1, navigate: false });
+    expect(planOpen(["/home", C], C + "?node=udf_1&focus=node")).toEqual({ kind: "activate", index: 1, navigate: true });
+    expect(planOpen(["/home", C + "?node=a"], C)).toEqual({ kind: "activate", index: 1, navigate: false });
+    expect(planOpen(["/home", C], "/canvases/prod/other")).toEqual({ kind: "append" });
+    // The catalog is no canvas: by its address.
+    expect(planOpen(["/home", "/canvases?env=prod"], "/canvases")).toEqual({ kind: "append" });
   });
   test("the Tasks page is a tab of its own: the Tasks tab, else a new one, never the tab on screen (WS-49)", () => {
-    expect(planOpen(["/home", FOLDER], 1, "/tasks")).toEqual({ kind: "append" });
-    expect(planOpen(["/home", FOLDER], 1, "/tasks?peek=k1")).toEqual({ kind: "append" });
-    expect(planOpen(["/home", FOLDER, "/tasks?view=board"], 1, "/tasks")).toEqual({ kind: "activate", index: 2, navigate: false });
+    expect(planOpen(["/home", FOLDER], "/tasks")).toEqual({ kind: "append" });
+    expect(planOpen(["/home", FOLDER], "/tasks?peek=k1")).toEqual({ kind: "append" });
+    expect(planOpen(["/home", FOLDER, "/tasks?view=board"], "/tasks")).toEqual({ kind: "activate", index: 2, navigate: false });
     // Its own query is delivered to it (Open in Tasks, a deep link).
-    expect(planOpen(["/home", FOLDER, "/tasks"], 1, "/tasks?peek=k1")).toEqual({ kind: "activate", index: 2, navigate: true });
-    expect(planOpen(["/home", "/tasks"], 1, "/tasks?new=1")).toEqual({ kind: "activate", index: 1, navigate: true });
+    expect(planOpen(["/home", FOLDER, "/tasks"], "/tasks?peek=k1")).toEqual({ kind: "activate", index: 2, navigate: true });
+    expect(planOpen(["/home", "/tasks"], "/tasks?new=1")).toEqual({ kind: "activate", index: 1, navigate: true });
   });
   test("a seed is the Tasks tab's address: another seed, or none, navigates it", () => {
     const seeded = "/tasks?seed=%2Fa";
-    expect(planOpen(["/home", seeded], 0, "/tasks")).toEqual({ kind: "activate", index: 1, navigate: true });
-    expect(planOpen(["/home", seeded], 0, "/tasks?seed=%2Fb")).toEqual({ kind: "activate", index: 1, navigate: true });
-    expect(planOpen(["/home", seeded], 0, seeded)).toEqual({ kind: "activate", index: 1, navigate: false });
-    expect(planOpen(["/home", "/tasks?view=board"], 0, "/tasks")).toEqual({ kind: "activate", index: 1, navigate: false });
+    expect(planOpen(["/home", seeded], "/tasks")).toEqual({ kind: "activate", index: 1, navigate: true });
+    expect(planOpen(["/home", seeded], "/tasks?seed=%2Fb")).toEqual({ kind: "activate", index: 1, navigate: true });
+    expect(planOpen(["/home", seeded], seeded)).toEqual({ kind: "activate", index: 1, navigate: false });
+    expect(planOpen(["/home", "/tasks?view=board"], "/tasks")).toEqual({ kind: "activate", index: 1, navigate: false });
   });
   test("the Bots page is ONE tab of its own: never the tab on screen, any of its pages shows it (WS-50)", () => {
-    expect(planOpen(["/home", FOLDER], 1, "/bots")).toEqual({ kind: "append" });
-    expect(planOpen(["/home", FOLDER], 1, "/bots/b1")).toEqual({ kind: "append" });
-    expect(planOpen(["/home", FOLDER], 0, "/bots/apps")).toEqual({ kind: "append" });
+    expect(planOpen(["/home", FOLDER], "/bots")).toEqual({ kind: "append" });
+    expect(planOpen(["/home", FOLDER], "/bots/b1")).toEqual({ kind: "append" });
+    expect(planOpen(["/home", FOLDER], "/bots/apps")).toEqual({ kind: "append" });
     // A Bots tab on any of its pages is the one shown.
-    expect(planOpen(["/home", "/bots/b1", FOLDER], 2, "/bots/b1")).toEqual({ kind: "activate", index: 1, navigate: false });
-    expect(planOpen(["/home", FOLDER, "/bots/apps"], 1, "/bots/b2")).toEqual({ kind: "activate", index: 2, navigate: true });
+    expect(planOpen(["/home", "/bots/b1", FOLDER], "/bots/b1")).toEqual({ kind: "activate", index: 1, navigate: false });
+    expect(planOpen(["/home", FOLDER, "/bots/apps"], "/bots/b2")).toEqual({ kind: "activate", index: 2, navigate: true });
   });
   test("a bot's card Open: the same bot only switches, another bot navigates (owner, 2026-12-01)", () => {
     const tabs = ["/home", FOLDER, "/bots/b1"];
-    expect(planOpen(tabs, 1, "/bots/b1")).toEqual({ kind: "activate", index: 2, navigate: false });
-    expect(planOpen(["/home", "/bots/b1?x=1"], 0, "/bots/b1")).toEqual({ kind: "activate", index: 1, navigate: false });
-    expect(planOpen(tabs, 1, "/bots/b2")).toEqual({ kind: "activate", index: 2, navigate: true });
-    expect(planOpen(tabs, 1, "/bots/b%202")).toEqual({ kind: "activate", index: 2, navigate: true });
+    expect(planOpen(tabs, "/bots/b1")).toEqual({ kind: "activate", index: 2, navigate: false });
+    expect(planOpen(["/home", "/bots/b1?x=1"], "/bots/b1")).toEqual({ kind: "activate", index: 1, navigate: false });
+    expect(planOpen(tabs, "/bots/b2")).toEqual({ kind: "activate", index: 2, navigate: true });
+    expect(planOpen(tabs, "/bots/b%202")).toEqual({ kind: "activate", index: 2, navigate: true });
   });
   test("a trailing slash names the same page of Bots", () => {
-    expect(planOpen(["/home", "/bots/b1"], 0, "/bots/b1/")).toEqual({ kind: "activate", index: 1, navigate: false });
-    expect(planOpen(["/home", "/bots/b1/"], 0, "/bots/b1")).toEqual({ kind: "activate", index: 1, navigate: false });
-    expect(planOpen(["/home", "/bots/b1"], 0, "/bots/")).toEqual({ kind: "activate", index: 1, navigate: false });
+    expect(planOpen(["/home", "/bots/b1"], "/bots/b1/")).toEqual({ kind: "activate", index: 1, navigate: false });
+    expect(planOpen(["/home", "/bots/b1/"], "/bots/b1")).toEqual({ kind: "activate", index: 1, navigate: false });
+    expect(planOpen(["/home", "/bots/b1"], "/bots/")).toEqual({ kind: "activate", index: 1, navigate: false });
   });
   test("a bare /bots (the + menu's row) only switches; its own query is delivered", () => {
-    expect(planOpen(["/home", "/bots/b1"], 0, "/bots")).toEqual({ kind: "activate", index: 1, navigate: false });
-    expect(planOpen(["/home", "/bots/b1"], 0, "/bots?new=1")).toEqual({ kind: "activate", index: 1, navigate: true });
+    expect(planOpen(["/home", "/bots/b1"], "/bots")).toEqual({ kind: "activate", index: 1, navigate: false });
+    expect(planOpen(["/home", "/bots/b1"], "/bots?new=1")).toEqual({ kind: "activate", index: 1, navigate: true });
+  });
+});
+
+describe("hopStaysInTab: a page's own hops stay in its tab, another page is a new tab (D1585)", () => {
+  const DIR = "/explorer/view/Users/me/proj";
+  test("its own page: a param, a mode (Git too), a view, a section of Preferences, a Claude Code tab", () => {
+    expect(hopStaysInTab(DIR, DIR + "?sort=name")).toBe(true);
+    expect(hopStaysInTab(DIR, DIR + "?_mode=git")).toBe(true);
+    expect(hopStaysInTab(DIR + "?_mode=git", DIR)).toBe(true);
+    expect(hopStaysInTab(FILE, FILE + "?_mode=code")).toBe(true);
+    expect(hopStaysInTab("/apps/Users/me/a", "/apps/Users/me/a?view=x")).toBe(true);
+    expect(hopStaysInTab("/preferences", "/preferences?tab=integrations")).toBe(true);
+    expect(hopStaysInTab("/claude-config", "/claude-config?tab=mcp")).toBe(true);
+    expect(hopStaysInTab("/render?path=/a/index.html", "/render?path=/a/index.html&x=1")).toBe(true);
+  });
+  test("the Bots page's pages, AI Models' tabs and the Community's pages are one page each", () => {
+    expect(hopStaysInTab("/bots/b1", "/bots/apps")).toBe(true);
+    expect(hopStaysInTab("/ai-models/local", "/ai-models/engines")).toBe(true);
+    expect(hopStaysInTab("/marketplace", "/marketplace/app/x")).toBe(true);
+    expect(hopStaysInTab("/ai-models/local", "/marketplace")).toBe(false);
+  });
+  test("in the explorer a folder (a subfolder, a crumb, the parent) stays; a FILE is another page", () => {
+    expect(hopStaysInTab(DIR, DIR + "/sub", { isDir: true })).toBe(true);
+    expect(hopStaysInTab(DIR + "/sub", DIR, { isDir: true })).toBe(true);
+    expect(hopStaysInTab(DIR + "/a.md", DIR, { isDir: true })).toBe(true);
+    expect(hopStaysInTab(DIR, DIR + "/a.md", { isDir: false })).toBe(false);
+    expect(hopStaysInTab(DIR + "/a.md", DIR + "/b.md", { isDir: false })).toBe(false);
+    // A typed path (its kind unknown) is the path box's: it stays.
+    expect(hopStaysInTab(DIR, "/explorer/view/tmp")).toBe(true);
+  });
+  test("another page: an app, a canvas, another settings page, the explorer from elsewhere", () => {
+    expect(hopStaysInTab("/canvases", "/canvases/prod/c1")).toBe(false);
+    expect(hopStaysInTab("/canvases/prod/c1", "/canvases/prod/c2")).toBe(false);
+    expect(hopStaysInTab("/claude-config", "/skills")).toBe(false);
+    expect(hopStaysInTab("/apps/Users/me/a", DIR, { isDir: true })).toBe(false);
+    expect(hopStaysInTab("/apps/Users/me/a", "/apps/Users/me/b")).toBe(false);
+    expect(hopStaysInTab(DIR, "/apps/Users/me/proj")).toBe(false);
+    expect(hopStaysInTab(DIR, "/render?path=/a/index.html")).toBe(false);
+    expect(hopStaysInTab("/render?path=/a/index.html", "/render?path=/b/index.html")).toBe(false);
+  });
+  test("a hop replacing its own entry (a deleted canvas's catalog), and the old /new-tab page's pick, stay", () => {
+    expect(hopStaysInTab("/canvases/prod/c1", "/canvases?env=prod", { replace: true })).toBe(true);
+    expect(hopStaysInTab(NEW_TAB_URL, FILE, { isDir: false })).toBe(true);
+  });
+  test("a pinned tab (Home) keeps only its own page", () => {
+    expect(hopStaysInTab("/home", "/home?q=x", undefined, true)).toBe(true);
+    expect(hopStaysInTab(DIR, DIR + "/sub", { isDir: true }, true)).toBe(false);
+    expect(hopStaysInTab(DIR, DIR + "?_mode=git", undefined, true)).toBe(true);
+    // AI Models is one tab across its sub-pages: its own hop stays.
+    expect(hopStaysInTab("/ai-models/local", "/ai-models/engines", undefined, true)).toBe(true);
+    expect(hopStaysInTab("/bots/b1", "/bots/b2", undefined, true)).toBe(true);
+  });
+});
+
+describe("sameUrl", () => {
+  test("path decoded, `/` is Home, query byte for byte, hash aside", () => {
+    expect(sameUrl("/", "/home")).toBe(true);
+    expect(sameUrl("/explorer/view/a%3Bb", "/explorer/view/a;b")).toBe(true);
+    expect(sameUrl(FOLDER, FOLDER + "#x")).toBe(true);
+    expect(sameUrl(FOLDER, FOLDER + "?a=1")).toBe(false);
+    expect(sameUrl(FOLDER + "?a=1&b=2", FOLDER + "?b=2&a=1")).toBe(false);
   });
 });
 
@@ -1001,40 +1062,42 @@ describe("an arm waiting on its hop (WS-38)", () => {
   });
 });
 
-describe("the tab strip when tabs overflow", () => {
-  test("no arrows while every tab fits", () => {
-    expect(stripOverflow(800, 800, false, false)).toBeNull();
-    expect(stripOverflow(800.6, 800, false, false)).toBeNull();
+// THE STRIP IS CHROME'S (owner, 2026-12-04): no scroll; a tab fits its name
+// and shrinks with the others when the bar is full. What it shows at a width:
+describe("the tab strip: what a tab shows at its width", () => {
+  test("Chrome's cutoff: a shrunk inactive tab's × needs 68px of content", () => {
+    expect(TAB_CLOSE_MIN).toBe(68);
+    expect(tabFit(68, true).tight).toBe(false);
+    expect(tabFit(67.9, true).tight).toBe(true);
+    // A short name standing whole in its own small tab is not a shrunk tab:
+    // its × shows under the pointer as it always did.
+    expect(tabFit(30, false)).toEqual({ iconOnly: false, tight: false });
   });
-  test("measured with the arrows up: tabs that fit once they go keep no arrows", () => {
-    // 48px comes back (two arrows, less the strip's gutters).
-    expect(stripOverflow(840, 800, false, true, 48)).toBeNull();
-    expect(stripOverflow(848, 800, false, true, 48)).toBeNull();
-    expect(stripOverflow(850, 800, false, true, 48)).toEqual({ left: false, right: true });
-    expect(stripOverflow(840, 800, false, true, -5)).toEqual({ left: false, right: true });
+  test("the label goes only when it is cut AND the tab is down to its icon", () => {
+    expect(TAB_LABEL_MIN).toBe(40);
+    expect(tabFit(40, true).iconOnly).toBe(true);
+    expect(tabFit(40.5, true).iconOnly).toBe(false);
+    // A short name that fits keeps showing, however narrow its tab.
+    expect(tabFit(20, false).iconOnly).toBe(false);
+    expect(tabFit(200, true)).toEqual({ iconOnly: false, tight: false });
   });
-  test("both arrows while it overflows, each lit only where tabs lie beyond its edge", () => {
-    expect(stripOverflow(1400, 800, false, true)).toEqual({ left: false, right: true });
-    expect(stripOverflow(1400, 800, true, true)).toEqual({ left: true, right: true });
-    expect(stripOverflow(1400, 800, true, false)).toEqual({ left: true, right: false });
+});
+
+describe("tab search (the strip's chevron)", () => {
+  const T = [
+    { id: "h", label: "Home" },
+    { id: "a", label: "Sales map" },
+    { id: "b", label: "New tab" },
+    { id: "c", label: "sales Report" },
+  ];
+  test("an empty query lists every tab, in strip order, new tabs and Home included", () => {
+    expect(searchTabs(T, "").map((t) => t.id)).toEqual(["h", "a", "b", "c"]);
+    expect(searchTabs(T, "   ").map((t) => t.id)).toEqual(["h", "a", "b", "c"]);
   });
-  test("an arrow walks most of a stripful, never less than a tab", () => {
-    expect(stripPage(800)).toBe(600);
-    expect(stripPage(120)).toBe(160);
-  });
-  test("an up-down wheel turn scrolls the strip sideways, only while it overflows", () => {
-    expect(wheelScroll(0, 53, 0, true)).toBe(53);
-    expect(wheelScroll(0, -53, 0, true)).toBe(-53);
-    expect(wheelScroll(0, 53, 0, false)).toBe(0);
-  });
-  test("a sideways swipe is the browser's own scroll", () => {
-    expect(wheelScroll(40, 3, 0, true)).toBe(0);
-    expect(wheelScroll(40, 40, 0, true)).toBe(0);
-    expect(wheelScroll(12, 0, 0, true)).toBe(0);
-  });
-  test("a classic wheel reports lines or pages", () => {
-    expect(wheelScroll(0, 3, 1, true)).toBe(96);
-    expect(wheelScroll(0, 1, 2, true)).toBe(240);
+  test("every word of the query in the label, case aside", () => {
+    expect(searchTabs(T, "SALES").map((t) => t.id)).toEqual(["a", "c"]);
+    expect(searchTabs(T, "rep sal").map((t) => t.id)).toEqual(["c"]);
+    expect(searchTabs(T, "zzz")).toEqual([]);
   });
 });
 
@@ -1090,7 +1153,7 @@ describe("a new tab (WS-44)", () => {
     expect(parseHostUrl(url)).toEqual({ tabs: urls, active: 3, right: null, pinned: 1 });
   });
   test("an open of the page itself would switch to one, so the + does not go through the open rules", () => {
-    expect(planOpen(["/home", NEW_TAB_URL], 1, NEW_TAB_URL, true)).toEqual({ kind: "activate", index: 1, navigate: false });
+    expect(planOpen(["/home", NEW_TAB_URL], NEW_TAB_URL)).toEqual({ kind: "activate", index: 1, navigate: false });
   });
 });
 
@@ -1189,8 +1252,9 @@ describe("pinned tabs in the host URL (`_pinned`, owner 2026-12-02)", () => {
   });
 });
 
-// HOME LEFT THE STRIP (owner, 2026-12-03): the left sidebar's Fused icon is
-// Home; the host keeps it as tab 0, pinned, never closed, moved or unpinned.
+// HOME IS TAB 0 (owner, 2026-12-03): the left sidebar's Fused icon is Home;
+// the host keeps it as tab 0, pinned, never closed, moved or unpinned — and
+// draws it as the strip's first tab, fixed (owner, 2026-12-04).
 describe("Home is tab 0, pinned, always", () => {
   const F = "/explorer/view/a";
   test("an old URL with Home unpinned (`_pinned=0`) reads back with Home pinned", () => {
@@ -1237,8 +1301,8 @@ describe("Home is tab 0, pinned, always", () => {
     expect(hostOnHome("/home?_tabs=%2Fhome,!" + encodeURIComponent("/render?path=/a.html"))).toBe(false);
   });
   test("an open of Home shows tab 0; from Home any other page is a new tab", () => {
-    expect(planOpen(["/home", F], 1, "/home")).toEqual({ kind: "activate", index: 0, navigate: false });
-    expect(planOpen(["/home", F], 0, "/tasks2", false, true).kind).toBe("append");
+    expect(planOpen(["/home", F], "/home")).toEqual({ kind: "activate", index: 0, navigate: false });
+    expect(planOpen(["/home", F], "/tasks2").kind).toBe("append");
   });
 });
 
@@ -1247,9 +1311,9 @@ describe("pinned tabs, the open rules", () => {
   test("a page's own URL never carries `_pinned`", () => {
     expect(pageUrlOf(buildHostUrl(["/home", F], 1, null, 2))).toBe(F);
   });
-  test("an open from a pinned tab appends; from an unpinned one it navigates in place", () => {
-    expect(planOpen(["/home", F], 1, "/tasks2", false, true).kind).toBe("append");
-    expect(planOpen(["/home", F], 1, "/explorer/view/b", false, false).kind).toBe("navigateActive");
+  test("an open from any tab, pinned or not, appends (D1585)", () => {
+    expect(planOpen(["/home", F], "/tasks2").kind).toBe("append");
+    expect(planOpen(["/home", F], "/explorer/view/b").kind).toBe("append");
   });
 });
 
@@ -1386,5 +1450,25 @@ describe("a window opened on an app or a canvas stamps it once (bootOpenStamp)",
     expect(bootOpenStamp("/", "navigate", desk)).toBeNull();
     expect(bootOpenStamp("/tasks", "navigate", desk)).toBeNull();
     expect(bootOpenStamp(FOLDER, "navigate", desk)).toBeNull();
+  });
+});
+
+describe("one tab per settings page and section (owner, 2026-12-04)", () => {
+  test("a settings page whose own section moved its address is still its tab", () => {
+    const urls = ["/home", "/preferences?s=claude"];
+    expect(planOpen(urls, "/preferences")).toEqual({ kind: "activate", index: 1, navigate: false });
+    expect(planOpen(urls, "/preferences?tab=integrations")).toEqual({ kind: "activate", index: 1, navigate: true });
+  });
+  test("Claude Code, Skills and Templates are one tab each", () => {
+    const urls = ["/home", "/claude-config?tab=mcp", "/skills?skill=x", "/templates?t=lib"];
+    expect(planOpen(urls, "/claude-config")).toEqual({ kind: "activate", index: 1, navigate: false });
+    expect(planOpen(urls, "/skills")).toEqual({ kind: "activate", index: 2, navigate: false });
+    expect(planOpen(urls, "/templates")).toEqual({ kind: "activate", index: 3, navigate: false });
+  });
+  test("AI Models and the Community are one tab each across their sub-pages", () => {
+    const urls = ["/home", "/ai-models/local", "/marketplace/installed"];
+    expect(planOpen(urls, "/ai-models/playground")).toEqual({ kind: "activate", index: 1, navigate: true });
+    expect(planOpen(urls, "/ai-models/local")).toEqual({ kind: "activate", index: 1, navigate: false });
+    expect(planOpen(urls, "/marketplace/app/x")).toEqual({ kind: "activate", index: 2, navigate: true });
   });
 });

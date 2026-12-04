@@ -36,6 +36,9 @@ RESULT = {"type": "result", "subtype": "success", "session_id": "s1",
     # `completed` frame lands right after the `result` that answered the line.
     {"type": "command_lifecycle", "command_uuid": "u-1", "state": "completed",
      "uuid": "row-1", "session_id": "s1"},
+    # A background subagent's permission ping (CLI 2.1.3xx, 2026-12-04).
+    {"type": "system", "subtype": "permission_check_status",
+     "tool_use_id": "toolu_x", "agent_id": "a1", "status": "checking"},
 ])
 def test_turn_state_closes_on_bookkeeping_after_result(tmp_path, trailer):
     run_dir = tmp_path / "run"
@@ -146,3 +149,59 @@ def test_poll_reports_done_with_command_lifecycle_after_result(tmp_path, monkeyp
     assert out["error"] == ""
     turn_open, _pending = agent._turn_state(str(run_dir))
     assert turn_open is False
+
+
+# A BACKGROUND AGENT STARTED IN AN EARLIER RUN keeps talking after this run's
+# `result` (Akshil, 2026-12-04, T771: a Retry-now turn continued an agent over
+# SendMessage; its rows carry `parent_tool_use_id` and its permission pings
+# `agent_id`). None of that is the main thread opening a turn, so the poll
+# must say `done` — or the scheduled entry never gets its verdict and the
+# task reads In Progress for good.
+SUBAGENT_AFTER_RESULT = (
+    {"type": "assistant", "parent_tool_use_id": "toolu_bg",
+     "message": {"content": [{"type": "thinking", "thinking": ""}]}},
+    {"type": "system", "subtype": "permission_check_status",
+     "tool_use_id": "toolu_y", "agent_id": "a1", "status": "checking"},
+    {"type": "user", "parent_tool_use_id": "toolu_bg",
+     "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_y",
+                              "content": "ok"}]}},
+)
+
+
+def test_poll_reports_done_while_a_background_agent_writes_after_result(
+        tmp_path, monkeypatch):
+    monkeypatch.setattr(agent, "RUNS", str(tmp_path))
+    run_id = "20261204-000000-abcdef"
+    run_dir = tmp_path / run_id
+    run_dir.mkdir()
+    (run_dir / "meta.json").write_text(json.dumps(
+        {"file": str(tmp_path), "message": "hi", "resumed_from": "",
+         "mode": "prompt", "session_id": "s1"}))
+    (run_dir / "out.jsonl").write_text(_rows(
+        {"type": "system", "subtype": "init", "session_id": "s1"},
+        {"type": "assistant", "message": {"content": [{"type": "text", "text": "all done"}]}},
+        RESULT, *SUBAGENT_AFTER_RESULT))
+    monkeypatch.setattr(agent, "_alive", lambda _run_dir: True)
+    out = agent._poll(run_id, str(tmp_path))
+    assert out["done"] is True
+    assert out["error"] == ""
+    turn_open, _pending = agent._turn_state(str(run_dir))
+    assert turn_open is False
+
+
+def test_poll_still_reopens_when_the_main_thread_wakes_after_a_subagent(
+        tmp_path, monkeypatch):
+    monkeypatch.setattr(agent, "RUNS", str(tmp_path))
+    run_id = "20261204-000001-abcdef"
+    run_dir = tmp_path / run_id
+    run_dir.mkdir()
+    (run_dir / "meta.json").write_text(json.dumps(
+        {"file": str(tmp_path), "message": "hi", "resumed_from": "",
+         "mode": "prompt", "session_id": "s1"}))
+    (run_dir / "out.jsonl").write_text(_rows(
+        {"type": "system", "subtype": "init", "session_id": "s1"},
+        {"type": "assistant", "message": {"content": [{"type": "text", "text": "all done"}]}},
+        RESULT, *SUBAGENT_AFTER_RESULT,
+        {"type": "assistant", "message": {"content": [{"type": "text", "text": "the agent finished"}]}}))
+    monkeypatch.setattr(agent, "_alive", lambda _run_dir: True)
+    assert agent._poll(run_id, str(tmp_path))["done"] is False

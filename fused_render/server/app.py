@@ -16,6 +16,7 @@ missing).
 """
 
 import asyncio
+import inspect
 import json
 import os
 import threading
@@ -417,6 +418,19 @@ def _handler_name(handler) -> str:
     return getattr(handler, "__name__", None) or repr(handler)
 
 
+# FastAPI >= 0.165 wraps every request in its own OpenTelemetry layer, on by
+# default. fused-render is a local app with no exporter, and that layer has
+# already broken every request once (FastAPI 0.165 calls a `get_logger`
+# signature opentelemetry-api 1.46 removed: TypeError on each request, so the
+# server starts but answers nothing). Turn it off where the option exists;
+# older FastAPI has neither the layer nor the keyword.
+_NO_NATIVE_TELEMETRY = (
+    {"telemetry": {"tracing": False, "metrics": False, "logs": False}}
+    if "telemetry" in inspect.signature(FastAPI.__init__).parameters
+    else {}
+)
+
+
 def create_app(start_dir: str, lean: bool = False) -> FastAPI:
     """Build the FastAPI app. ``lean=True`` (``fused-render open``) wires every
     router so requests still work, but skips every BACKGROUND and WARM-UP
@@ -502,7 +516,8 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
         return func
 
     app = FastAPI(title="fused-render",
-                  lifespan=_lifespan(startup_handlers, shutdown_handlers))
+                  lifespan=_lifespan(startup_handlers, shutdown_handlers),
+                  **_NO_NATIVE_TELEMETRY)
     # Exposed so the registry is inspectable — `on_event` kept its own on
     # `app.router.on_startup`/`on_shutdown`, and losing that would mean the
     # ORDER these run in, which is the contract, could only be checked by
