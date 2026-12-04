@@ -1,5 +1,10 @@
 """Print the account's canvases (lite collections) as JSON on stdout.
 
+`--whose self|team|public` picks whose: the account's own (the default), its
+team's, or the public catalog — the hosted workbench home's Recents, Team and
+Public views. A team listing the account may not read (no team: the control
+plane answers 403) prints an empty list, as the hosted page treats it.
+
 Run as ``[sys.executable, _fused_canvases_list.py]`` by canvases.py (same
 in-interpreter spawn pattern as _fused_token.py). Richer than the CLI's
 `canvas list` (which prints bare names): each entry carries the collection id,
@@ -69,9 +74,29 @@ def _code_udf_count(collection: dict) -> int | None:
     return count
 
 
+_SCOPES = ("self", "team", "public")
+
+
+def _whose(argv: list[str]) -> str:
+    if "--whose" in argv:
+        i = argv.index("--whose")
+        if i + 1 < len(argv) and argv[i + 1] in _SCOPES:
+            return argv[i + 1]
+        raise SystemExit(f"--whose takes one of {', '.join(_SCOPES)}")
+    return "self"
+
+
 def main() -> None:
+    whose = _whose(sys.argv[1:])
     api = get_api()
-    collections = api.list_collections(whose="self", lite=True)
+    try:
+        collections = api.list_collections(whose=whose, lite=True)
+    except Exception as e:  # noqa: BLE001 — only the no-team 403 is swallowed
+        response = getattr(e, "response", None)
+        if whose == "team" and getattr(response, "status_code", None) == 403:
+            json.dump([], sys.stdout)
+            return
+        raise
     out = []
     for collection in collections:
         if not isinstance(collection, dict):
