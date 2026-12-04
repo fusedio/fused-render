@@ -517,7 +517,7 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   transform: translateY(0);
 }
 
-.canvas-card.is-hovered:not(.is-inert) {
+.canvas-card:hover:not(.is-inert) {
   border-color: var(--fg);
   transform: translateY(-2px);
   box-shadow: 0 4px 16px var(--shadow-sm);
@@ -550,6 +550,9 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
 .canvas-card-thumb {
   position: relative;
   aspect-ratio: 16 / 9;
+  /* The drawing's hover springs rewrite its transforms every frame: keep
+     that layout and paint inside the thumb, not the whole grid. */
+  contain: layout paint;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -695,7 +698,7 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
 /* Focus anywhere in the card shows them too: `visibility: hidden` takes a
    button out of the tab order, so a keyboard user tabbing onto the card's
    link must already see (and be able to reach) its actions. */
-.canvas-card.is-hovered:not(.is-inert) .canvas-card-action.is-hover-only,
+.canvas-card:hover:not(.is-inert) .canvas-card-action.is-hover-only,
 .canvas-card:focus-within:not(.is-inert) .canvas-card-action.is-hover-only {
   opacity: 1;
   visibility: visible;

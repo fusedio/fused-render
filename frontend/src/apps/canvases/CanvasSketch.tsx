@@ -20,7 +20,7 @@
 // Text the page draws inside boxes (note prose, a node's stand-in) is
 // sub-pixel at card size and left out; a title or folder name is drawn when
 // its font would be at least 3 px.
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { CanvasSketch as Sketch } from "./api";
 
 export const SKETCH_W = 320;
@@ -239,6 +239,26 @@ export function SketchWorld({
   /** A node drawn over every other (the hovered one), or -1. */
   top?: number;
 }) {
+  // Everything drawn depends on the sketch alone: built once per sketch, so a
+  // hover (`top`) only re-stacks the same elements and React skips them all.
+  const drawn = useMemo(() => drawWorld(sketch, uid, zoom, shimmer, lift), [sketch, uid, zoom, shimmer, lift]);
+  const items = [...drawn.items];
+  if (top >= 0) {
+    const at = items.findIndex((it) => it.node === top);
+    if (at !== -1) items.push(items.splice(at, 1)[0]);
+  }
+  return (
+    <>
+      {drawn.defs}
+      {items.map((it) => it.el)}
+      {drawn.tags}
+    </>
+  );
+}
+
+type WorldItem = { z: number; el: React.ReactNode; node?: number };
+
+function drawWorld(sketch: Sketch, uid: string, zoom: number, shimmer: boolean, lift: boolean) {
   const { nodes, folders, edges } = sketch;
   const z = zoom;
   const S = sizes(z);
@@ -337,7 +357,10 @@ export function SketchWorld({
             rx={6}
             fill="#000"
             opacity={0}
-            filter={`url(#${uid}-blur)`}
+            // The blur goes on only while this shadow shows (useNodeHover):
+            // a filter per node on every card is painted on every repaint of
+            // the grid, opacity 0 or not.
+            data-sk-filter={`url(#${uid}-blur)`}
           />
         )}
         {body}
@@ -374,7 +397,6 @@ export function SketchWorld({
 
   // Stacking: the page's `z`, edges on level 1; the page's DOM order
   // (edges, folders, nodes) breaks a tie.
-  type Item = { z: number; el: React.ReactNode };
   const edgeEls = edges.map(([a, b], i) => {
     const d = edgePath(rectOf(a), rectOf(b));
     return (
@@ -391,10 +413,10 @@ export function SketchWorld({
       </g>
     );
   });
-  const items: Item[] = [
+  const items: WorldItem[] = [
     { z: 1, el: <g key="edges">{edgeEls}</g> },
     ...folders.map((f, i) => ({ z: f[5], el: folderEl(f, i) })),
-    ...nodes.map((n, i) => ({ z: i === top ? Infinity : n[5], el: nodeEl(n, i) })),
+    ...nodes.map((n, i) => ({ z: n[5], el: nodeEl(n, i), node: i })),
   ];
   items.sort((p, q) => p.z - q.z);
 
@@ -429,19 +451,14 @@ export function SketchWorld({
     );
   });
 
-  return (
-    <>
-      {lift && (
-        <defs>
-          <filter id={`${uid}-blur`} x="-30%" y="-30%" width="160%" height="160%">
-            <feGaussianBlur stdDeviation={5 / z} />
-          </filter>
-        </defs>
-      )}
-      {items.map((it) => it.el)}
-      {tags}
-    </>
-  );
+  const defs = lift ? (
+    <defs>
+      <filter id={`${uid}-blur`} x="-30%" y="-30%" width="160%" height="160%">
+        <feGaussianBlur stdDeviation={5 / z} />
+      </filter>
+    </defs>
+  ) : null;
+  return { defs, items, tags };
 }
 
 // The card's hover: the node under the pointer lifts (grows LIFT, a light
@@ -477,7 +494,7 @@ function useNodeHover(
     const anim: NodeAnim[] = nodes.map(() => ({ s: 1, vs: 0, h: 0, vh: 0, o: 1, vo: 0 }));
     const parts = nodes.map((_, i) => {
       const mv = svg.querySelector<SVGGElement>(`[data-sk-node="${i}"] > .sk-mv`);
-      return { mv, sh: mv?.querySelector(".sk-sh") ?? null, hi: mv?.querySelector(".sk-hi") ?? null };
+      return { mv, sh: mv?.querySelector(".sk-sh") ?? null, hi: mv?.querySelector(".sk-hi") ?? null, blurred: false };
     });
     const edgePaths = edges.map((_, i) => [...svg.querySelectorAll(`[data-sk-edge="${i}"] > path`)]);
     let hover = -1;
@@ -515,6 +532,14 @@ function useNodeHover(
         p.mv.setAttribute("transform", `translate(${cx} ${cy}) scale(${a.s}) translate(${-cx} ${-cy})`);
         p.mv.style.opacity = String(a.o);
         const hl = clamp(a.h, 0, 1);
+        if (p.sh) {
+          const blur = hl > 0.01;
+          if (blur !== p.blurred) {
+            p.blurred = blur;
+            if (blur) p.sh.setAttribute("filter", p.sh.getAttribute("data-sk-filter") ?? "");
+            else p.sh.removeAttribute("filter");
+          }
+        }
         p.sh?.setAttribute("opacity", String(0.55 * hl));
         p.hi?.setAttribute("opacity", String(hl));
       });
@@ -540,10 +565,17 @@ function useNodeHover(
       kick();
     };
 
+    // The thumb's box, read once per visit: reading it on every move, right
+    // after the springs wrote their transforms, forced a layout of the whole
+    // grid per pointer event.
+    let box: DOMRect | null = null;
+    const onEnter = () => {
+      box = null;
+    };
     const onMove = (e: Event) => {
       const ev = e as PointerEvent;
       if (ev.pointerType === "touch") return;
-      const r = svg.getBoundingClientRect();
+      const r = (box ??= svg.getBoundingClientRect());
       const vx = ((ev.clientX - r.left) / r.width) * W;
       const vy = ((ev.clientY - r.top) / r.height) * H;
       if (vx < 0 || vy < 0 || vx > W || vy > H) return setHover(-1);
@@ -557,15 +589,23 @@ function useNodeHover(
       });
       setHover(best);
     };
-    const onLeave = () => setHover(-1);
+    const onLeave = () => {
+      box = null;
+      setHover(-1);
+    };
+    host.addEventListener("pointerenter", onEnter);
     host.addEventListener("pointermove", onMove);
     host.addEventListener("pointerleave", onLeave);
+    // A scroll under a resting pointer moves the thumb.
+    window.addEventListener("scroll", onEnter, { capture: true, passive: true });
     // A re-run (the listing's poll hands a new sketch) starts at rest: draw
     // that once, so a lift left on the DOM by the last run is put back.
     kick();
     return () => {
+      host.removeEventListener("pointerenter", onEnter);
       host.removeEventListener("pointermove", onMove);
       host.removeEventListener("pointerleave", onLeave);
+      window.removeEventListener("scroll", onEnter, { capture: true });
       cancelAnimationFrame(raf);
     };
   }, [svgRef, sketch, z, tx, ty, setTop]);
@@ -577,7 +617,9 @@ function useNodeHover(
 export const CARD_DOT_GAP = 10;
 export const CARD_DOT_COLOR = "#2a2c31";
 
-export function CanvasSketch({ sketch }: { sketch: Sketch }) {
+/** Memoised: the card re-renders on its own hover (title marquee, count),
+ *  and that must not walk the whole drawing. */
+export const CanvasSketch = memo(function CanvasSketch({ sketch }: { sketch: Sketch }) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const cam = useMemo(() => sketchCardCamera(sketch), [sketch]);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -598,4 +640,4 @@ export function CanvasSketch({ sketch }: { sketch: Sketch }) {
       </g>
     </svg>
   );
-}
+});

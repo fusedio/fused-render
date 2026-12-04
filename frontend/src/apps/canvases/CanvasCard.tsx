@@ -289,13 +289,11 @@ export function CanvasCard({
 
   return (
     <div
-      className={
-        "canvas-card" +
-        (hovered ? " is-hovered" : "") +
-        (inert ? " is-inert" : "") +
-        (isNew ? " is-new" : "")
-      }
-      onMouseOver={() => setHovered(true)}
+      // The lift and the hover actions are CSS `:hover` (canvases.css): they
+      // follow the pointer at once, whatever the page's JS is doing. This
+      // state only drives the title marquee and the UDF count.
+      className={"canvas-card" + (inert ? " is-inert" : "") + (isNew ? " is-new" : "")}
+      onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
       {isNew && <span className="canvas-card-new">New</span>}
