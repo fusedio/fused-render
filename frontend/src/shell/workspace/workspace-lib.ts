@@ -660,7 +660,7 @@ export function pageIsKept(url: string, kept: readonly string[]): boolean {
  * The tab to activate after closing index `closed` of `count`, as an index
  * into the strip AFTER the close: the right neighbour (it slides into the
  * slot), else the left. Home (0) never closes, so the answer is ≥ 0 — and
- * closing the last tab of the strip lands on Home.
+ * closing the last tab after Home lands on Home.
  */
 export function neighborAfterClose(closed: number, count: number): number {
   const left = count - 1;
@@ -721,9 +721,10 @@ export function isDefaultPinning(urls: readonly string[], pinned: number): boole
 
 /**
  * Parse a host `pathname+search` back into the strip. HOME IS TAB 0, PINNED,
- * ALWAYS (owner, 2026-12-03: Home left the strip — the Fused icon on the left
- * sidebar is Home, "like one pinned tab"; the host keeps it as its hidden tab
- * 0). A list that does not start with Home gets it (moved to the front, or
+ * ALWAYS (owner, 2026-12-03: the Fused icon on the left sidebar is Home, "like
+ * one pinned tab"; owner, 2026-12-04: Home is drawn again, the strip's first
+ * tab, fixed — superseding "Home left the strip"). A list that does not start
+ * with Home gets it (moved to the front, or
  * prepended), so a window turned into a host while on a file is `[Home, file]`
  * with the file active; a second Home is dropped (the active one is kept). An
  * old URL's `_pinned` (Home unpinned, moved or closed) keeps the tabs it
@@ -1914,38 +1915,43 @@ export function reloadPendingArms(list: readonly PendingArm[]): PendingArm[] {
 }
 
 
-// ---- the tab strip's overflow (TabStrip) ---------------------------------------
+// ---- the tab strip (TabStrip) ---------------------------------------------------
 
-/** THE STRIP'S ARROWS: none while every tab fits; while it overflows, both —
- *  each lit only while tabs lie beyond its edge. `regained` is the width the
- *  strip gets back once the arrows go (theirs, less the gutters it then
- *  wears; 0 while none stand): measured with them up, tabs that would fit
- *  without them must not keep them. */
-export function stripOverflow(
-  scrollWidth: number,
-  clientWidth: number,
-  moreLeft: boolean,
-  moreRight: boolean,
-  regained = 0,
-): { left: boolean; right: boolean } | null {
-  if (scrollWidth <= clientWidth + Math.max(0, regained) + 1) return null;
-  return { left: moreLeft, right: moreRight };
+/** A tab's content box (px, its padding and border aside) at or under which
+ *  its label is hidden once it no longer fits: the tab is its icon alone. */
+export const TAB_LABEL_MIN = 40;
+/** Chrome's own cutoff (`Tab::kMinimumContentsWidthForCloseButtons = 68`,
+ *  chrome/browser/ui/views/tabs/tab.h: "when the content's width of the tab
+ *  shrinks to below this size we should hide the close button on inactive
+ *  tabs. Any smaller and they're too easy to hit on accident"): an INACTIVE
+ *  tab SHRUNK until its content box is narrower than this shows no × under
+ *  the pointer (owner, 2026-12-04: "when tabs are too small … when chrome
+ *  has cutoff of the 'x' we have same cutoff"). The shown tab keeps its × at
+ *  any width, as Chrome's does. */
+export const TAB_CLOSE_MIN = 68;
+
+/** WHAT A TAB SHOWS AT ITS WIDTH (TabStrip marks the tab with it; the rules
+ *  are workspace.css's). `content`: the tab's content box (px); `clipped`:
+ *  its label does not fit in it — the bar is full and the tab shrunk (or its
+ *  name is past the cap). Both marks are a SHRUNK tab's only: a short name
+ *  standing whole in its own small tab keeps its label and its × under the
+ *  pointer, as before (owner: "cross icon only show up when we hover over
+ *  the tab, like it did before"). `iconOnly`: the label goes. `tight`: too
+ *  narrow for an inactive tab's × (Chrome's cutoff). */
+export function tabFit(content: number, clipped: boolean): { iconOnly: boolean; tight: boolean } {
+  return { iconOnly: clipped && content <= TAB_LABEL_MIN, tight: clipped && content < TAB_CLOSE_MIN };
 }
 
-/** How far one press of an arrow walks: most of a stripful, never less than
- *  a tab's width. */
-export function stripPage(clientWidth: number): number {
-  return Math.max(160, Math.round(clientWidth * 0.75));
-}
-
-/** WHAT A WHEEL TURN SCROLLS THE STRIP BY (px; 0: not ours). Only a turn that
- *  is mostly up-down, and only while the strip overflows: a sideways swipe is
- *  the browser's own scroll, and with nothing to scroll the turn is the
- *  page's. `deltaMode` 1 is lines, 2 pages (a classic mouse wheel). */
-export function wheelScroll(deltaX: number, deltaY: number, deltaMode: number, overflows: boolean): number {
-  if (!overflows || deltaY === 0 || Math.abs(deltaY) <= Math.abs(deltaX)) return 0;
-  const unit = deltaMode === 1 ? 32 : deltaMode === 2 ? 240 : 1;
-  return deltaY * unit;
+/** The tabs a TAB SEARCH query names (the strip's chevron, TabSearch; owner,
+ *  2026-12-04), in strip order: every word of the query in the tab's label
+ *  (what the strip shows), case aside. An empty query names every tab. */
+export function searchTabs<T extends { label: string }>(tabs: readonly T[], query: string): T[] {
+  const words = query.trim().toLowerCase().split(/\s+/).filter((w) => w.length > 0);
+  if (!words.length) return tabs.slice();
+  return tabs.filter((t) => {
+    const label = t.label.toLowerCase();
+    return words.every((w) => label.includes(w));
+  });
 }
 
 // ---- a new tab's "Switch to tab" rows (NewTab, WS-44) -------------------------
@@ -1954,11 +1960,9 @@ export function wheelScroll(deltaX: number, deltaY: number, deltaMode: number, o
  *  query in the tab's label (what the strip shows), case aside. Not another
  *  new tab (nothing to switch to there); an empty query names none. */
 export function matchOpenTabs<T extends { label: string; url: string }>(tabs: readonly T[], query: string): T[] {
-  const words = query.trim().toLowerCase().split(/\s+/).filter((w) => w.length > 0);
-  if (!words.length) return [];
-  return tabs.filter((t) => {
-    if (isNewTabUrl(t.url)) return false;
-    const label = t.label.toLowerCase();
-    return words.every((w) => label.includes(w));
-  });
+  if (!query.trim()) return [];
+  return searchTabs(
+    tabs.filter((t) => !isNewTabUrl(t.url)),
+    query,
+  );
 }

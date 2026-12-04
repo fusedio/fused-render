@@ -79,6 +79,10 @@ export interface SidebarRailItem {
   /** A right-click menu of the icon's own (the shell's canvas doors: the
       expanded row's menu). The door's own right-click runs first. */
   onContextMenu?: (e: React.MouseEvent<HTMLElement>) => void;
+  /** Set (open or not) on an ACTION icon whose click opens a menu of the
+      owner's (the shell's favourites "more" button): the button says it has
+      one (`aria-haspopup`) and whether it is up (`aria-expanded`). */
+  menuOpen?: boolean;
 }
 
 /** The rail's items as runs of equal `scrolls`, in order — a scrolling run
@@ -142,6 +146,7 @@ function renderRailItem(item: SidebarRailItem, bare = false) {
           type="button"
           className={"sidebar-rail-btn" + (item.active ? " active" : "")}
           aria-label={item.label}
+          {...(item.menuOpen === undefined ? {} : { "aria-haspopup": "menu" as const, "aria-expanded": item.menuOpen })}
           {...hintProps}
           {...sidebarDoorProps(door)}
           {...(item.onContextMenu ? { onContextMenu: railMenu } : {})}

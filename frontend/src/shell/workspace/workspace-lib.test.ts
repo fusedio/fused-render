@@ -51,8 +51,10 @@ import {
   settlePendingArm,
   splitArrival,
   gitSideAsMode,
-  stripOverflow,
-  stripPage,
+  tabFit,
+  TAB_CLOSE_MIN,
+  TAB_LABEL_MIN,
+  searchTabs,
   tabAlreadyOn,
   planModeSwitch,
   modeOnlyHop,
@@ -60,7 +62,6 @@ import {
   tabKind,
   tabKindOf,
   tabLabel,
-  wheelScroll,
   type RightView,
   pageIsKept,
   frameHeldAt,
@@ -1061,40 +1062,42 @@ describe("an arm waiting on its hop (WS-38)", () => {
   });
 });
 
-describe("the tab strip when tabs overflow", () => {
-  test("no arrows while every tab fits", () => {
-    expect(stripOverflow(800, 800, false, false)).toBeNull();
-    expect(stripOverflow(800.6, 800, false, false)).toBeNull();
+// THE STRIP IS CHROME'S (owner, 2026-12-04): no scroll; a tab fits its name
+// and shrinks with the others when the bar is full. What it shows at a width:
+describe("the tab strip: what a tab shows at its width", () => {
+  test("Chrome's cutoff: a shrunk inactive tab's × needs 68px of content", () => {
+    expect(TAB_CLOSE_MIN).toBe(68);
+    expect(tabFit(68, true).tight).toBe(false);
+    expect(tabFit(67.9, true).tight).toBe(true);
+    // A short name standing whole in its own small tab is not a shrunk tab:
+    // its × shows under the pointer as it always did.
+    expect(tabFit(30, false)).toEqual({ iconOnly: false, tight: false });
   });
-  test("measured with the arrows up: tabs that fit once they go keep no arrows", () => {
-    // 48px comes back (two arrows, less the strip's gutters).
-    expect(stripOverflow(840, 800, false, true, 48)).toBeNull();
-    expect(stripOverflow(848, 800, false, true, 48)).toBeNull();
-    expect(stripOverflow(850, 800, false, true, 48)).toEqual({ left: false, right: true });
-    expect(stripOverflow(840, 800, false, true, -5)).toEqual({ left: false, right: true });
+  test("the label goes only when it is cut AND the tab is down to its icon", () => {
+    expect(TAB_LABEL_MIN).toBe(40);
+    expect(tabFit(40, true).iconOnly).toBe(true);
+    expect(tabFit(40.5, true).iconOnly).toBe(false);
+    // A short name that fits keeps showing, however narrow its tab.
+    expect(tabFit(20, false).iconOnly).toBe(false);
+    expect(tabFit(200, true)).toEqual({ iconOnly: false, tight: false });
   });
-  test("both arrows while it overflows, each lit only where tabs lie beyond its edge", () => {
-    expect(stripOverflow(1400, 800, false, true)).toEqual({ left: false, right: true });
-    expect(stripOverflow(1400, 800, true, true)).toEqual({ left: true, right: true });
-    expect(stripOverflow(1400, 800, true, false)).toEqual({ left: true, right: false });
+});
+
+describe("tab search (the strip's chevron)", () => {
+  const T = [
+    { id: "h", label: "Home" },
+    { id: "a", label: "Sales map" },
+    { id: "b", label: "New tab" },
+    { id: "c", label: "sales Report" },
+  ];
+  test("an empty query lists every tab, in strip order, new tabs and Home included", () => {
+    expect(searchTabs(T, "").map((t) => t.id)).toEqual(["h", "a", "b", "c"]);
+    expect(searchTabs(T, "   ").map((t) => t.id)).toEqual(["h", "a", "b", "c"]);
   });
-  test("an arrow walks most of a stripful, never less than a tab", () => {
-    expect(stripPage(800)).toBe(600);
-    expect(stripPage(120)).toBe(160);
-  });
-  test("an up-down wheel turn scrolls the strip sideways, only while it overflows", () => {
-    expect(wheelScroll(0, 53, 0, true)).toBe(53);
-    expect(wheelScroll(0, -53, 0, true)).toBe(-53);
-    expect(wheelScroll(0, 53, 0, false)).toBe(0);
-  });
-  test("a sideways swipe is the browser's own scroll", () => {
-    expect(wheelScroll(40, 3, 0, true)).toBe(0);
-    expect(wheelScroll(40, 40, 0, true)).toBe(0);
-    expect(wheelScroll(12, 0, 0, true)).toBe(0);
-  });
-  test("a classic wheel reports lines or pages", () => {
-    expect(wheelScroll(0, 3, 1, true)).toBe(96);
-    expect(wheelScroll(0, 1, 2, true)).toBe(240);
+  test("every word of the query in the label, case aside", () => {
+    expect(searchTabs(T, "SALES").map((t) => t.id)).toEqual(["a", "c"]);
+    expect(searchTabs(T, "rep sal").map((t) => t.id)).toEqual(["c"]);
+    expect(searchTabs(T, "zzz")).toEqual([]);
   });
 });
 
@@ -1249,8 +1252,9 @@ describe("pinned tabs in the host URL (`_pinned`, owner 2026-12-02)", () => {
   });
 });
 
-// HOME LEFT THE STRIP (owner, 2026-12-03): the left sidebar's Fused icon is
-// Home; the host keeps it as tab 0, pinned, never closed, moved or unpinned.
+// HOME IS TAB 0 (owner, 2026-12-03): the left sidebar's Fused icon is Home;
+// the host keeps it as tab 0, pinned, never closed, moved or unpinned — and
+// draws it as the strip's first tab, fixed (owner, 2026-12-04).
 describe("Home is tab 0, pinned, always", () => {
   const F = "/explorer/view/a";
   test("an old URL with Home unpinned (`_pinned=0`) reads back with Home pinned", () => {

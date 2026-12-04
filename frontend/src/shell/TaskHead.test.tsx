@@ -1144,11 +1144,14 @@ test("one-row heads are left as they were: the count slot's star, the time slot'
   expect(slot(r, "task-head-timeslot")!.b.map(cls)).toEqual(["task-head-open"]);
 });
 
-test("the star waits for the head itself (or the keyboard, or an open menu of its row), and a panel's no-time star stands", async () => {
+test("the star comes with the window (pointer anywhere on it, or the keyboard in it), not only the head; a panel's no-time star stands", async () => {
   const css = (await Bun.file(new URL("../styles/task-head.css", import.meta.url)).text()).replace(/\s+/g, " ");
-  const away = '.is-hot:not(:hover):not(:has(:focus-visible)):not(:has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"]))';
-  expect(css).toContain(`.task-head.task-head${away} .task-head-starslot.task-head-starslot:is(:has(> .task-head-slot-a), .is-window *) > .task-head-slot-b { opacity: 0;`);
-  expect(css).toContain(`.task-head.task-head.task-head${away} .task-head-starslot.task-head-starslot > .task-head-slot-a { opacity: 1;`);
+  // Owner, 2026-12-04: no rule holds the star back while the window is hot
+  // and the pointer is off the head — the a/b slots' own `.is-hot` rule
+  // shows it with the other acts.
+  expect(css).not.toContain(".is-hot:not(:hover):not(:has(:focus-visible)):not(:has(:is(.task-head-marks, .task-head-git)");
+  expect(css).not.toMatch(/\.is-hot:not\(:hover\)[^{]*\.task-head-starslot/);
+  expect(css).toContain(".task-head:is(.is-hot, :hover, :has(.task-head-slot-b :focus-visible)) .task-head-slot > .task-head-slot-b { opacity: 1;");
   expect(css).toContain(
     '.task-head:is(:has(:focus-visible), :has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"])) .task-head-starslot > .task-head-slot-b { opacity: 1;',
   );

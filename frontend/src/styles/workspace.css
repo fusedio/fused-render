@@ -25,8 +25,7 @@
   flex-direction: column;
 }
 
-/* THE BAR: the strip (in its wrap, which holds the arrows over its ends) and
-   the +. */
+/* THE BAR: the chevron (tab search), the strip, the +. */
 .ws-strip-bar {
   flex: 0 0 auto;
   display: flex;
@@ -58,65 +57,37 @@
   --ws-strip-bg: color-mix(in srgb, #000 7%, var(--bg));
 }
 
-/* The strip and the two arrows that float over its ends. As wide as its
-   tabs, no wider — the + stands right after the last one — and shrinks to
-   the bar's room (the strip then scrolls) when they do not fit. */
-.ws-strip-wrap {
-  position: relative;
+/* THE STRIP IS CHROME'S TAB BAR, "AS IS" (owner, 2026-12-04; supersedes
+   2026-11-29's "scroll + arrows"): it NEVER SCROLLS. As wide as its tabs, no
+   wider — the + stands right after the last one — and shrinks to the bar's
+   room once they do not fit, its tabs shrinking with it (`.ws-strip >
+   .ws-tab`). Past their floor it clips; the chevron's tab search reaches
+   every tab. */
+.ws-strip {
   flex: 0 1 auto;
   min-width: 0;
   display: flex;
-}
-
-.ws-strip {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
   align-items: stretch;
-  /* Packed from the left, each tab as wide as its label — never distributed
-     across the strip (owner, 2026-10-14: tabs sat ~400px apart). */
+  /* Packed from the left — never distributed across the strip (owner,
+     2026-10-14: tabs sat ~400px apart). */
   justify-content: flex-start;
   gap: 2px;
-  /* No right gutter: the + stands right beside the last tab (the tabs' own
-     2px gap); behind an inactive tab's hidden × seat that gutter left the +
-     floating. */
-  /* The right end keeps the flare's width (`--ws-tab-r`) so the last tab's
-     flare lies inside the strip and never makes it scroll; the + takes the
-     same back (`.ws-strip-new`), so it still stands 2px from the tab. */
+  /* Each end keeps the active tab's flare (`--ws-tab-r`, outside the tab's
+     box) inside the strip's clip: the first tab's on the left (8px), the
+     last one's on the right; the + takes the right one back
+     (`.ws-strip-new`), so it still stands 2px from the tab. */
   padding: var(--ws-strip-gap) var(--ws-tab-r) 0 8px;
-  /* Many tabs scroll sideways (a tab never shrinks), never with a bar: the
-     arrows, the wheel and the keyboard walk it (TabStrip). */
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
+  /* CLIP, not hidden: a hidden box can still be scrolled — a focus, a find
+     in page — and nothing here would ever scroll it back. */
+  overflow: hidden;
+  overflow: clip;
   user-select: none;
   -webkit-user-select: none;
 }
 
-.ws-strip::-webkit-scrollbar {
-  display: none;
-}
-
-/* More tabs beyond an edge: that edge fades (TabStrip marks the two sides).
-   A mask, so it fades whatever is under it in either theme. */
-.ws-strip[data-more-left] {
-  -webkit-mask-image: linear-gradient(to right, transparent 0, black 28px);
-  mask-image: linear-gradient(to right, transparent 0, black 28px);
-}
-.ws-strip[data-more-right] {
-  -webkit-mask-image: linear-gradient(to left, transparent 0, black 28px);
-  mask-image: linear-gradient(to left, transparent 0, black 28px);
-}
-.ws-strip[data-more-left][data-more-right] {
-  -webkit-mask-image: linear-gradient(to right, transparent 0, black 28px, black calc(100% - 28px), transparent 100%);
-  mask-image: linear-gradient(to right, transparent 0, black 28px, black calc(100% - 28px), transparent 100%);
-}
-
-/* THE ARROWS (owner, 2026-11-29: "scroll + arrows"): one at each end of the
-   strip while it overflows; the one with nothing more to show is dimmed.
-   A 24px button on the header line (D1584) the tabs' labels stand on: 2px
-   under where a 28px control's top would be. */
-.ws-strip-arrow,
+/* THE CHEVRON AND THE +: a 24px button on the header line (D1584) the
+   tabs' labels stand on, 2px under where a 28px control's top would be. */
+.ws-strip-search,
 .ws-strip-new {
   flex: 0 0 auto;
   display: inline-flex;
@@ -133,73 +104,15 @@
   cursor: pointer;
   transition: background-color var(--dur-fast) var(--ease-out);
 }
-.ws-strip-arrow:hover:not(:disabled),
+.ws-strip-search:hover,
 .ws-strip-new:hover {
   color: var(--fg);
   background: rgba(var(--tint), 0.1);
 }
-/* OVER THE STRIP'S ENDS (owner, 2026-12-02: "they show up on hover at ends
-   and overlayed on the ends, and vanish when at one of the ends"): the same
-   button, floated over the faded edge, shown only while the pointer is on
-   the bar; the one with nothing more to show is gone. They take no room. */
-.ws-strip-arrow {
-  position: absolute;
-  top: calc(var(--chrome-head-pad) + 2px);
-  margin: 0;
-  z-index: 1;
-  opacity: 0;
-  pointer-events: none;
-  transition:
-    opacity var(--dur-fast) var(--ease-out),
-    background-color var(--dur-fast) var(--ease-out);
-}
-.ws-strip-arrow.is-left {
-  left: 2px;
-}
-.ws-strip-arrow.is-right {
-  right: 2px;
-}
-.ws-strip-arrow:disabled {
-  display: none;
-}
-/* A grey that fades into the strip behind it (owner, 2026-12-02: "add fading
-   bg grey"), the bar's own fill, so the tab under the arrow does not read
-   through it. Behind the glyph (z -1 in the button's own stacking context);
-   the hover wash is drawn above it (`::after`), not as the button's own
-   background, which the fade would cover. */
-.ws-strip-arrow::before,
-.ws-strip-arrow::after {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  pointer-events: none;
-}
-.ws-strip-arrow::before {
-  /* The bar's top down to its line: the button is centred on the band above
-     the line, so as much again below it. */
-  top: calc(-2px - var(--chrome-head-pad));
-  bottom: calc(-2px - var(--chrome-head-pad));
-  width: 52px;
-}
-.ws-strip-arrow.is-left::before {
-  left: -2px;
-  background: linear-gradient(to right, var(--ws-strip-bg) 55%, transparent);
-}
-.ws-strip-arrow.is-right::before {
-  right: -2px;
-  background: linear-gradient(to left, var(--ws-strip-bg) 55%, transparent);
-}
-.ws-strip-arrow:hover:not(:disabled) {
-  background: none;
-}
-.ws-strip-arrow:hover::after {
-  inset: 0;
-  border-radius: 6px;
-  background: rgba(var(--tint), 0.1);
-}
-.ws-strip-bar:hover .ws-strip-arrow {
-  opacity: 1;
-  pointer-events: auto;
+/* THE CHEVRON (TabSearch; owner, 2026-12-04): the bar's first thing; the
+   strip's own left gutter (8px, the first tab's flare) is the air after it. */
+.ws-strip-search {
+  margin-right: 0;
 }
 /* THE + (WS-44): right beside the last tab (the tabs' own 2px gap), over
    the strip's flare gutter (`.ws-strip` padding-right). */
@@ -207,6 +120,7 @@
   margin-left: calc(2px - var(--ws-tab-r));
 }
 /* Lit while its menu is up, as a rail door is beside its window. */
+.ws-strip-search.is-open,
 .ws-strip-new.is-open {
   color: var(--fg);
   background: rgba(var(--tint), 0.1);
@@ -394,31 +308,99 @@
   color: var(--fg-muted);
 }
 
-/* Beside an arrow the strip needs no gutter of its own on that side — only
-   the flare's, so the first and last tab's flares are not clipped at the
-   scroll's ends. */
-.ws-strip-bar.is-over > .ws-strip {
-  padding-left: var(--ws-tab-r);
-  padding-right: var(--ws-tab-r);
+/* THE TAB SEARCH (TabSearch, the strip's chevron; owner, 2026-12-04): the +
+   menu's surface and rows, a popover of its own — the search field heading
+   it, every open tab under it in a list that scrolls while the field stays. */
+.ws-newmenu.ws-tabsearch {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  width: auto;
+  min-width: 260px;
+  max-width: 380px;
+  max-height: min(var(--available-height), 420px);
+  overflow: hidden;
+}
+.ws-newmenu .ws-tabsearch-row {
+  display: flex;
+  align-items: center;
+  outline: none;
+}
+/* The keyboard's row and the pointer's are one look (the pointer moves the
+   keyboard's), the menu's grey wash. */
+.ws-newmenu .ws-tabsearch-row.is-sel {
+  background: rgba(var(--tint), 0.08);
+}
+.ws-newmenu .ws-tabsearch-row .ws-newmenu-name {
+  flex: 1 1 auto;
+}
+/* The tab on screen: the menus' check, muted (the row's svg colour). */
+.ws-tabsearch-on {
+  flex: 0 0 auto;
+}
+/* A row's ×: the strip's (`.ws-tab-close`), at the row's right end, shown on
+   the keyboard's or the pointer's row. Always shown with no hover to show it
+   by. */
+.ws-tabsearch-close {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-right: -4px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+  visibility: hidden;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+.ws-tabsearch-row:hover .ws-tabsearch-close,
+.ws-tabsearch-row.is-sel .ws-tabsearch-close {
+  visibility: visible;
+}
+@media (hover: none) {
+  .ws-tabsearch-close {
+    visibility: visible;
+  }
+}
+.ws-newmenu .ws-tabsearch-close:hover {
+  background: rgba(var(--tint), 0.1);
+}
+.ws-newmenu .ws-tabsearch-close:hover svg {
+  color: var(--fg);
 }
 
-/* FITS ITS NAME (owner, 2026-12-02: "just have fit name thing and a max width
-   that's it"): the tab is its icon and its whole label — no floor padding a
-   short name out, no shrinking when the strip runs out of room (it scrolls
-   instead, so opening the right panel moves no tab). Only a very long name
-   stops, at 320px, with an ellipsis. The × takes no seat: it floats over the
-   label's end (`.ws-tab-close`). Scoped under the strip so no element-level
-   rule elsewhere can out-rank it. */
+/* FITS ITS NAME, SHRINKS WHEN THE BAR IS FULL (owner, 2026-12-04: "max width
+   of tab should be length of tab icon + word" — said on seeing equal 240px
+   tabs, which this replaces; 2026-12-02's "just have fit name thing and a max
+   width" stands, and what Chrome's tab bar adds is that nothing scrolls): a
+   tab is its icon and its whole label, 320px at most (an ellipsis past it,
+   the label's own cap); when the strip runs out of room the tabs share it
+   EQUALLY, as Chrome's do — a zero basis that grows, stopped at each tab's
+   own name (`max-width: max-content`), so the widest give way first and a
+   short name keeps showing whole; shrinking each by its share of its own
+   width left one long name at 313px beside a row of bare icons. The label
+   ellipsizes. An inactive tab may
+   shrink to 28px, its icon alone (`[data-icon-only]` below); the shown one
+   never below 56px, its icon and its ×. Closed by a ×, the rest are held at
+   the width each had (an inline `max-width`, TabStrip) until the pointer
+   leaves the bar. The × takes no seat: it floats over the label's end
+   (`.ws-tab-close`). Scoped under the strip so no element-level rule
+   elsewhere can out-rank it. NOT a size container: its width has to follow
+   its label, so what it shows at a width is marked on it by TabStrip
+   (`markFit`). */
 .ws-strip > .ws-tab {
   position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  flex: 0 0 auto;
-  width: auto;
+  flex: 1 1 0;
+  min-width: 28px;
+  max-width: max-content;
   margin: 0;
-  min-width: 0;
-  max-width: 320px;
   /* Lifted off the strip's line by the air over the tab, its 1px top border
      and the 1px rule, so the icon and the label centre on the header line
      (D1584) while the tab's box still runs down over the rule. */
@@ -434,17 +416,62 @@
     background-color var(--dur-fast) var(--ease-out),
     color var(--dur-fast) var(--ease-out);
 }
+/* The shown tab's floor: its icon, and its × still within reach. */
+.ws-strip > .ws-tab.is-active {
+  min-width: 56px;
+}
 
 /* PINNED (owner, 2026-12-02, Chrome's): its icon alone, a fixed tab at the
-   strip's start; the name is its tooltip. No ×, so no seat. */
+   strip's start, never shrinking; the name is its tooltip. No ×, so no
+   seat. Home is the first of them (owner, 2026-12-04). */
 .ws-strip > .ws-tab.is-pinned {
+  flex: 0 0 auto;
   width: 36px;
+  min-width: 36px;
   max-width: 36px;
   padding-inline: 0;
   justify-content: center;
 }
 .ws-tab.is-pinned .ws-tab-label {
   display: none;
+}
+
+/* DOWN TO ITS ICON (owner, 2026-12-04, Chrome's; TabStrip `markFit`,
+   workspace-lib `tabFit`): a tab shrunk to 62px or less (40px inside its
+   padding and border) whose label no longer fits drops the label. HIDDEN,
+   NOT REMOVED (`visibility`): the label keeps giving the tab its natural
+   width, so the tab grows back when the room returns. An inactive tab is then
+   its icon alone, centred — MOVED, NOT RE-FLOWED (`position: relative`; a
+   percentage `left` is of the tab's content box: its middle, less half the
+   icon): a margin would count in the tab's own `max-content`, its cap, and
+   the mark would change the width it was read from (review, 2026-12-04).
+   The shown one keeps its icon where it was and its × at the right. */
+.ws-tab[data-icon-only] > .ws-tab-label {
+  visibility: hidden;
+}
+.ws-tab[data-icon-only]:not(.is-active):not(.is-pinned) > .ws-tab-icon {
+  position: relative;
+  left: calc(50% - 7px);
+}
+.ws-tab[data-icon-only]:not(.is-active):not(.is-pinned) > .ws-tab-notes {
+  /* On the centred icon's corner, as `.ws-tab-notes` sets it on the icon at
+     the left: 4px past its right edge. */
+  left: calc(50% + 11px);
+}
+/* CHROME'S CUTOFF FOR THE × (owner, 2026-12-04: "when chrome has cutoff of
+   the 'x' we have same cutoff"; workspace-lib `TAB_CLOSE_MIN`, Chrome's
+   `Tab::kMinimumContentsWidthForCloseButtons`): an INACTIVE tab shrunk to
+   less than 68px of content shows no × under the pointer — too easy to hit
+   by accident — and its name does not fade for one. (A short name's own
+   small tab is not shrunk: its × shows as ever.) The shown tab keeps its ×
+   at any width, as Chrome's does; Delete, the tab's menu and the tab search
+   close a narrow one. */
+.ws-tab[data-tight]:not(.is-active) > .ws-tab-close {
+  display: none;
+}
+.ws-tab.is-closable[data-tight]:not(.is-active):is(:hover, :focus-visible) > .ws-tab-label {
+  -webkit-mask-image: none;
+  mask-image: none;
 }
 
 .ws-tab:hover {
@@ -549,8 +576,11 @@
 }
 
 .ws-tab-label {
-  /* Shrinks (ellipsis at the cap), never grows: the tab is the label. */
+  /* Shrinks (an ellipsis: at the cap, or when the bar is full), never grows:
+     the tab is the label. THE CAP: a 320px tab, less its icon, the gap, its
+     padding and its border. */
   flex: 0 1 auto;
+  max-width: 278px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

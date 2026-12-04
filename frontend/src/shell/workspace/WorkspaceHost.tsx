@@ -2,10 +2,10 @@
 // window's page column becomes a strip of tabs over a stack of frames, one per
 // tab, each a NORMAL page of this shell (its own page chrome, none of the
 // window's — router.ts NO_SHELL_CHROME). Home is tab 0, pinned, and never
-// closes, moves or unpins — and it is not drawn in the strip (owner,
-// 2026-12-03): the Fused icon on the left sidebar is Home, its frame shows in
-// the page area like any tab's, and every tab of the strip closes, the last
-// one too (that lands on Home). The explorer's Tab mode
+// closes, moves or unpins: the strip's first tab, fixed (owner, 2026-12-04;
+// it was not drawn from 2026-12-03, D1575), and the Fused icon on the left
+// sidebar too. Every other tab closes, the last one too (that lands on
+// Home). The explorer's Tab mode
 // (apps/explorer/Tabs.tsx) is the precedent, and its frame rules hold here by
 // name:
 //
@@ -1125,8 +1125,8 @@ export default function WorkspaceHost({
 
   const close = (id: string) => {
     const idx = st.order.indexOf(id);
-    // Home (tab 0) never closes; every tab of the strip does, the last one
-    // too — Home is then the page (owner, 2026-12-03: "home will always be
+    // Home (tab 0) never closes; every other tab does, the last one too —
+    // Home is then the page (owner, 2026-12-03: "home will always be
     // there").
     if (idx <= 0) return;
     const wasActive = id === st.active;
@@ -1141,8 +1141,8 @@ export default function WorkspaceHost({
   // A CLOSE ASKED FOR (a ×, Delete on the strip, ⌘W): an unpinned tab goes; a
   // PINNED one only on a second ask within PINNED_CLOSE_MS (owner, 2026-12-02:
   // "by double pressing ⌘W"), the first saying so; Home never (`closeAsk`).
-  // True when the ask was this strip's to answer: on Home while the strip
-  // has tabs it is answered and does nothing — one ⌘W must not close the
+  // True when the ask was this strip's to answer: on Home while other tabs
+  // stand it is answered and does nothing — one ⌘W must not close the
   // window and every tab with it — and only on Home alone is it false, so
   // ⌘W falls through to the window's own Close.
   // `keyName`: what to press again — ⌘W, or Delete on the strip.
@@ -1825,10 +1825,10 @@ export default function WorkspaceHost({
   // The rail's own word on its pinned cards (ClaudeRail `onCardPinned`), for
   // the canvas tab that would otherwise take the focus on a hover (WS-47).
   const railCardPinned = useRef(false);
-  // A CLOSE FROM THE STRIP THAT LEFT IT EMPTY (`doors.onClose`): the tab that
-  // had the keyboard is gone with the strip's last tab, so the shown frame
-  // (Home) takes it — the element and its page, as the + menu hands it back —
-  // rather than <body>.
+  // A CLOSE FROM THE STRIP THAT LEFT HOME ALONE (`doors.onClose`): the tab
+  // that had the keyboard is gone with the last tab after Home, so the shown
+  // frame (Home) takes it — the element and its page, as the + menu hands it
+  // back — rather than <body>.
   const focusFrameAfterClose = useRef(false);
   useEffect(() => {
     if (!focusFrameAfterClose.current) return;
@@ -2029,22 +2029,25 @@ export default function WorkspaceHost({
     tabPages(),
     shownSeatNotes(seatNotes, parseRight(st.right)?.kind === "chat" ? R.chats.shown : null),
   );
-  // HOME IS NOT DRAWN (owner, 2026-12-03): tab 0 is the sidebar's Fused
-  // icon. While it is the page, no tab of the strip is the active one.
-  const stripNow = st.order.slice(1).map((id) => {
+  // HOME IS DRAWN, THE STRIP'S FIRST TAB (owner, 2026-12-04; supersedes
+  // 2026-12-03's "Home is not drawn"): tab 0, its house icon alone, "Home",
+  // fixed — no ×, no menu (TabStrip `home`). While it is the page it is the
+  // active tab.
+  const stripNow = st.order.map((id, i) => {
     const t = st.tabs.get(id)!;
     const kind = tabKindOf(t.url, t.place);
     const notes = noteCounts.get(id);
     return {
       id,
-      label: labelOf(t),
+      label: i === 0 ? "Home" : labelOf(t),
       kind,
       icon: tabIconOf(kind, t.icon),
       canvas: tabCanvasName(t.url),
       active: id === st.active,
-      home: isHomeUrl(t.url),
+      home: i === 0,
       pinned: t.pinned,
-      // No × on a pinned tab (owner, 2026-12-02); the last one has one.
+      // No × on a pinned tab (owner, 2026-12-02), Home's among them; the last
+      // other tab has one.
       closable: !t.pinned,
       ...(notes ? { notes } : {}),
     };
@@ -2147,7 +2150,8 @@ export default function WorkspaceHost({
     onSelect: (id: string) => now.current.activate(id, "push"),
     onClose: (id: string) => {
       now.current.requestClose(id, "Delete");
-      // Its last tab closed: the keyboard goes to the shown frame (Home).
+      // The last tab after Home closed: the keyboard goes to the shown frame
+      // (Home).
       if (st.order.length <= 1) focusFrameAfterClose.current = true;
     },
     onMenuClose: (id: string) => now.current.close(id),
@@ -2273,6 +2277,7 @@ export default function WorkspaceHost({
       pageBarHost={pageBar}
       onShowPage={doors.onShowPage}
       onPageNotes={onPageNotes}
+      pageRoot={railRoot}
     />
   );
 
