@@ -31,7 +31,13 @@
   flex: 0 0 auto;
   display: flex;
   align-items: stretch;
-  height: 36px;
+  /* The header line's band, rule included (base.css `--chrome-head-h`,
+     D1584): the line under the strip is the one under the panel's head and
+     the left rail's top divider. */
+  height: var(--chrome-head-h);
+  /* The air over the tabs (`.ws-strip`); a tab's label is lifted by as much
+     (+ its top border and the rule) so it centres on the header line. */
+  --ws-strip-gap: 4px;
   background: var(--bg-alt);
   /* The line under the strip is an INSET shadow, not a border: a shadow
      paints beneath the children, so the active tab's own background covers
@@ -61,7 +67,7 @@
   /* No right gutter: the + stands right beside the last tab (the tabs' own
      2px gap); behind an inactive tab's hidden × seat that gutter left the +
      floating. */
-  padding: 4px 0 0 8px;
+  padding: var(--ws-strip-gap) 0 0 8px;
   /* Many tabs scroll sideways (a tab never shrinks), never with a bar: the
      arrows, the wheel and the keyboard walk it (TabStrip). */
   overflow-x: auto;
@@ -92,9 +98,8 @@
 
 /* THE ARROWS (owner, 2026-11-29: "scroll + arrows"): one at each end of the
    strip while it overflows; the one with nothing more to show is dimmed.
-   The strip's tabs span y 4-36 of the 36px bar (padding-top 4px), so a 24px
-   button needs an 8px top margin to sit on the tabs' centre line; 6px left
-   it 2px high. */
+   A 24px button on the header line (D1584) the tabs' labels stand on: 2px
+   under where a 28px control's top would be. */
 .ws-strip-arrow,
 .ws-strip-new {
   flex: 0 0 auto;
@@ -103,7 +108,7 @@
   justify-content: center;
   width: 24px;
   height: 24px;
-  margin: 8px 4px 0;
+  margin: calc(var(--chrome-head-pad) + 2px) 4px 0;
   padding: 0;
   border: none;
   border-radius: 6px;
@@ -123,7 +128,7 @@
    the bar; the one with nothing more to show is gone. They take no room. */
 .ws-strip-arrow {
   position: absolute;
-  top: 8px;
+  top: calc(var(--chrome-head-pad) + 2px);
   margin: 0;
   z-index: 1;
   opacity: 0;
@@ -154,8 +159,10 @@
   pointer-events: none;
 }
 .ws-strip-arrow::before {
-  top: -8px;
-  bottom: -3px;
+  /* The bar's top down to its line: the button is centred on the band above
+     the line, so as much again below it. */
+  top: calc(-2px - var(--chrome-head-pad));
+  bottom: calc(-2px - var(--chrome-head-pad));
   width: 52px;
 }
 .ws-strip-arrow.is-left::before {
@@ -393,7 +400,10 @@
   margin: 0;
   min-width: 0;
   max-width: 320px;
-  padding: 0 10px;
+  /* Lifted off the strip's line by the air over the tab, its 1px top border
+     and the 1px rule, so the icon and the label centre on the header line
+     (D1584) while the tab's box still runs down over the rule. */
+  padding: 0 10px calc(var(--ws-strip-gap) + 2px);
   border: 1px solid transparent;
   border-bottom: none;
   border-radius: 7px 7px 0 0;
@@ -411,7 +421,7 @@
 .ws-strip > .ws-tab.is-pinned {
   width: 36px;
   max-width: 36px;
-  padding: 0;
+  padding-inline: 0;
   justify-content: center;
 }
 .ws-tab.is-pinned .ws-tab-label {
@@ -456,7 +466,9 @@
    ring of the tab's own fill keeps it off the glyph beneath. */
 .ws-tab-notes {
   position: absolute;
-  top: calc(50% - 12px);
+  /* Half the label's lift (`.ws-tab` padding-bottom) above the box's middle:
+     the icon's centre. */
+  top: calc(50% - 12px - (var(--ws-strip-gap) + 2px) / 2);
   left: 28px;
   transform: translateX(-100%);
   min-width: 12px;
@@ -492,7 +504,8 @@
    it comes or goes. */
 .ws-tab-close {
   position: absolute;
-  top: 50%;
+  /* On the label's centre line, not the lifted box's middle. */
+  top: calc(50% - (var(--ws-strip-gap) + 2px) / 2);
   right: 5px;
   transform: translateY(-50%);
   display: inline-flex;
@@ -593,6 +606,11 @@
   display: flex;
   flex-direction: row;
   background: var(--bg);
+  /* Its one-line heads (the chat's landing, the views' `.ws-panel-slimhead`)
+     are the header line's band above its rule (base.css, D1584), not the
+     Tasks row's 44: their rule falls on the strip's, and their controls on
+     the rails' first doors. The two-line task head keeps its own rows. */
+  --task-head-h: calc(var(--chrome-head-h) - 1px);
 }
 
 .ws-panel-col {

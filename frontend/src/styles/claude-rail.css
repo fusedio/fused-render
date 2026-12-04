@@ -17,7 +17,10 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 10px 0;
+  /* The first door (a host's panel toggle) on the header line every column
+     stands on (base.css `--chrome-head-pad`, D1584); it stood 10px down, 3px
+     under the panel's head beside it in a tabs host. */
+  padding: var(--chrome-head-pad) 0 10px;
   box-sizing: border-box;
   border-left: 1px solid var(--border);
   background: var(--bg);

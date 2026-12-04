@@ -185,10 +185,12 @@ body:has(.sidebar-resize-handle.resizing) {
   align-items: center;
   /* The rail's dividers (.sidebar-rail-sep, where it is argued). */
   --rail-sep: color-mix(in srgb, var(--fg) 22%, transparent);
-  /* Puts the expand control's centre on 24px — the line the sidebar header,
-     #breadcrumb and the app header all stand on — so the control keeps its
-     position across collapse and expand, on every route. */
-  padding-top: 10px;
+  /* Puts the expand control (a host's Fused mark) on the header line every
+     column stands on (base.css `--chrome-head-pad`, D1584) — the brand row's,
+     #breadcrumb's, the strip's — so it keeps its position across collapse
+     and expand, on every route; the top divider below it is that line's
+     rule (`.sidebar-rail-items`). */
+  padding-top: var(--chrome-head-pad);
   padding-bottom: 10px;
 }
 
@@ -241,7 +243,10 @@ a.sidebar-rail-btn {
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  margin-top: 8px;
+  /* As much air under the top control as above it, so this divider is the
+     header line's rule (D1584): at y 47 beside #breadcrumb's, at y 42 under
+     a host's strip. */
+  margin-top: var(--chrome-head-pad);
   padding-top: 8px;
   border-top: 1px solid var(--rail-sep);
   flex: 1 1 auto;
@@ -408,7 +413,12 @@ a.sidebar-rail-btn {
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 14px 16px;
+  /* The header line's band, rule included (D1584): its rule on #breadcrumb's
+     and the side pane's, not a pixel under them. */
+  flex: 0 0 auto;
+  height: var(--chrome-head-h);
+  box-sizing: border-box;
+  padding: 0 16px;
   font-size: 13.5px;
   font-weight: 650;
   letter-spacing: 0.01em;
