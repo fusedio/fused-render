@@ -8230,7 +8230,13 @@ _NOT_A_TURN_ROW = frozenset({"control_response", "rate_limit_event",
 #: same "In progress on open" symptom as a stopped job's note.
 _BOOKKEEPING_SYSTEM_ROWS = frozenset({
     "task_summary", "post_turn_summary", "task_progress", "task_updated",
-    "background_tasks_changed", "commands_changed"})
+    "background_tasks_changed", "commands_changed",
+    # A permission check's progress ping (CLI 2.1.3xx), written for the main
+    # thread mid-turn AND for a background subagent after the turn's
+    # `result` (then with `agent_id`, no `parent_tool_use_id`) — a status,
+    # never a turn opening (Akshil, 2026-12-04: it held a finished retry
+    # "running" for as long as the agent worked).
+    "permission_check_status"})
 # THE CLI'S OWN PREAMBLE TO A TURN, not the turn itself. Claude Code 2.1.29x
 # writes `system/init` and `system/status` (and the SessionStart hook pair on
 # a fresh process) the moment it picks an input off stdin — BEFORE the
@@ -13364,7 +13370,14 @@ def _poll(run_id: str, file: str = "", app_reads: bool = False,
         # except the rows that are not the run speaking at all
         # (`_NOT_A_TURN_ROW`), and the preamble of the turn a pending send is
         # about to open (`_turn_preamble_row`, gated on `echo_outstanding`).
-        if t != "result" and not _subagent_job_row(row, sub_jobs) \
+        # A SUBAGENT'S OWN ROWS (`parent_tool_use_id`) never reopen the main
+        # turn either, exactly as `_turn_state_fold` reads them (Akshil,
+        # 2026-12-04: a background agent started in an EARLIER run and
+        # continued over SendMessage kept writing after the retry's `result`,
+        # so this poll never said `done`, the scheduled entry never got its
+        # turn verdict and the task sat on In Progress for good).
+        if t != "result" and not row.get("parent_tool_use_id") \
+                and not _subagent_job_row(row, sub_jobs) \
                 and not _not_a_turn_row(row) \
                 and not (echo_outstanding and _turn_preamble_row(row)):
             idle = False

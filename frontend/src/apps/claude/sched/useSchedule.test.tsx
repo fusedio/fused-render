@@ -19,6 +19,8 @@ import type { SchedEntry, SchedTask } from "./scheduled";
 import type { ChatController } from "../protocol/controller-api";
 
 const { useSchedule } = await import("./useSchedule");
+const { COMEBACK_PLACEHOLDER } = await import("./scheduled");
+const { CONTINUE_TITLE } = await import("../protocol/quota");
 // The caption builder itself, so "the header's row carries the link's fields" is
 // asserted as the sentence a reader actually gets rather than as a field name.
 const { queueCaption } = await import("@platform/lib/queue");
@@ -163,8 +165,9 @@ async function mount(
   };
 
   let out: State | null = null;
-  function Probe(props: { sessionId: string; leaderId: string }) {
+  function Probe(props: { sessionId: string; leaderId: string; running?: boolean }) {
     out = useSchedule({
+      running: !!props.running,
       controller,
       file: "/w/app",
       sessionId: props.sessionId,
@@ -186,6 +189,7 @@ async function mount(
   let renderer!: ReactTestRenderer;
   let session_ = session;
   let leader_ = leader;
+  let running_ = false;
   await act(async () => {
     renderer = create(createElement(Probe, { sessionId: session_, leaderId: leader_ }));
   });
@@ -200,7 +204,13 @@ async function mount(
       session_ = id;
       if (leaderId !== undefined) leader_ = leaderId;
       await act(async () => {
-        renderer.update(createElement(Probe, { sessionId: session_, leaderId: leader_ }));
+        renderer.update(createElement(Probe, { sessionId: session_, leaderId: leader_, running: running_ }));
+      });
+    },
+    async setRunning(on: boolean) {
+      running_ = on;
+      await act(async () => {
+        renderer.update(createElement(Probe, { sessionId: session_, leaderId: leader_, running: running_ }));
       });
     },
     async poll() {
@@ -819,6 +829,33 @@ test("flag OFF, the block is main's byte for byte", async () => {
   expect(h.state().blockers.map((e) => e.id)).toEqual(["a"]);
   expect(h.state().blocked).toBe(true);
   expect(h.state().schedDisabled).toBe(true);
+});
+
+// ── a running chat is not paused on the limit (2026-12-04) ──────────────────
+
+test("a comeback steps aside while a turn runs, and is back when it stops", async () => {
+  // Retry now runs a turn with the comeback still booked: the chat must not
+  // say "Paused on your usage limit" over the turn that is answering.
+  const comeback = pending("cb", "2026-09-09T14:00:00+00:00", { title: CONTINUE_TITLE });
+  const h = await mount([comeback], "s1", [], false);
+  expect(h.state().blocked).toBe(true);
+  expect(h.state().placeholder).toBe(COMEBACK_PLACEHOLDER);
+  await h.setRunning(true);
+  expect(h.state().blocked).toBe(false);
+  expect(h.state().schedDisabled).toBe(false);
+  expect(h.state().reason).toBe("");
+  expect(h.state().blockers).toEqual([]);
+  // The turn hit the limit again: the comeback is the chat's state once more.
+  await h.setRunning(false);
+  expect(h.state().blocked).toBe(true);
+  expect(h.state().blockers.map((e) => e.id)).toEqual(["cb"]);
+});
+
+test("a calendar message still shuts the box while a turn runs", async () => {
+  const h = await mount([pending("a", "2026-09-09T14:00:00+00:00")], "s1", [], false);
+  await h.setRunning(true);
+  expect(h.state().blocked).toBe(true);
+  expect(h.state().blockers.map((e) => e.id)).toEqual(["a"]);
 });
 
 test("refresh() asks the schedule NOW, rather than at the end of the lap", async () => {

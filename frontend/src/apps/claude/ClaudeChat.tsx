@@ -5872,6 +5872,7 @@ function ChatBody(props: ChatBodyProps) {
   const sched = useSchedule({
     controller,
     file,
+    running: state.status === "running" || state.status === "starting" || state.status === "stopping",
     sessionId: state.sessionId ?? "",
     leaderId,
     inChat,

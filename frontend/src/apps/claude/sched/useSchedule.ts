@@ -75,6 +75,18 @@ export interface UseScheduleOptions {
    */
   isFront?: () => boolean;
   /**
+   * A TURN IS RUNNING IN THIS CHAT RIGHT NOW (the controller's own status).
+   * Only one thing reads it: the usage-limit comeback. Retry now (or the
+   * limit resetting early) runs a turn while the comeback stays booked until
+   * a reply retires it, and the chat used to draw "Paused on your usage
+   * limit", "Upcoming 20:11" and a shut "Paused until your usage limit
+   * resets…" box over the very turn that was answering (Akshil, 2026-12-04).
+   * A running chat is not paused: the comeback is held out of the block, the
+   * banner and the reason until the turn ends — and if that turn hits the
+   * limit again, it is back the moment the chat stops running.
+   */
+  running?: boolean;
+  /**
    * THE PROJECT QUEUE'S SWITCH (prefs `queue.enabled`), injectable so a suite
    * can drive both sides of it without touching a process-global. Omitted, it
    * is the same subscribed pref every chat embed already pays one `/api/prefs`
@@ -980,19 +992,28 @@ export function useSchedule(opts: UseScheduleOptions): ScheduleState {
     })();
   }, [next, armedId, watcher, api]);
 
-  const locked = !blocked && !!navLocked;
-  const reason = blocked ? schedBlockReason(blockAbout) : locked ? NAV_LOCKED_REASON : "";
+  // A RUNNING CHAT IS NOT PAUSED ON THE LIMIT (`running` above). Only the
+  // comeback steps aside: a calendar message the reader scheduled still shuts
+  // the box while a turn runs, exactly as before.
+  const comebackHeld = !!opts.running && schedIsComeback(blockAbout);
+  const shut = blocked && !comebackHeld;
+  const shownBlockers = useMemo(
+    () => (opts.running ? blockers.filter((e) => !schedIsComeback(e)) : blockers),
+    [blockers, opts.running],
+  );
+  const locked = !shut && !!navLocked;
+  const reason = shut ? schedBlockReason(blockAbout) : locked ? NAV_LOCKED_REASON : "";
 
   return {
-    blockers,
+    blockers: shownBlockers,
     waitingHere,
     allRows,
-    blocked,
+    blocked: shut,
     pendingIds,
     ranSessions,
     reason,
     placeholder: schedIsComeback(blockAbout) ? COMEBACK_PLACEHOLDER : BLOCKED_PLACEHOLDER,
-    schedDisabled: blocked || locked,
+    schedDisabled: shut || locked,
     rec,
     row: liveRow,
     recGen: recRow.gen,
