@@ -159,6 +159,11 @@ export interface AnnStripProps {
    *  seat never shows Annotate (its seat draws nothing) and the menu's row is
    *  disabled. Defaults to true. */
   annotateAvailable?: boolean;
+  /** The recorder would take a new start now (its state is "off": not
+   *  starting, cancelling, stopping or transcribing). False: the menu's
+   *  Annotate row is disabled, so a pick never lands on an inert seat
+   *  (Bugbot / CodeRabbit, PR #2669). Defaults to true. */
+  annotateReady?: boolean;
 }
 
 export type AnnPick = "comment" | "annotate";
@@ -362,6 +367,7 @@ export function AnnStrip({
   combined = false,
   onAnnotate,
   annotateAvailable = true,
+  annotateReady = true,
 }: AnnStripProps) {
   const [pick, setPickState] = useState<AnnPick>(readAnnPick);
   const setPick = useCallback((next: AnnPick) => {
@@ -453,7 +459,7 @@ export function AnnStrip({
         pick={pick}
         disabled={busy || blocked}
         commentOk={!!onComment && commentShown && !aria.comment && !blocked}
-        annotateOk={!!onAnnotate && annotateAvailable && !aria.annotate && !blocked}
+        annotateOk={!!onAnnotate && annotateAvailable && annotateReady && !aria.annotate && !blocked}
         onPick={(next) => {
           setPick(next);
           if (next === "comment") onComment?.();

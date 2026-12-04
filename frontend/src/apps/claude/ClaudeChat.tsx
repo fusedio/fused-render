@@ -6450,6 +6450,7 @@ function ChatBody(props: ChatBodyProps) {
         combined
         onAnnotate={() => void recorder.begin()}
         annotateAvailable={micShown}
+        annotateReady={recSnap.state === "off"}
         onComment={() => {
           // ESCAPE DURING A WALKTHROUGH'S SETTLE left the mode with its words
           // still coming: a new comment round may start then (`seatsAria`),
@@ -6461,7 +6462,10 @@ function ChatBody(props: ChatBodyProps) {
         recSeat={
           <RecControls
             rec={recSnap}
-            shown={micShown}
+            // A walkthrough under way keeps its seat even if the mic probe
+            // flips to unavailable: in the combined head seat it is the only
+            // way to stop (Bugbot, PR #2669).
+            shown={micShown || recSnap.state !== "off"}
             commentArmed={ann.mode === "comment"}
             blocked={sched.blocked}
             why={toolsWhy}

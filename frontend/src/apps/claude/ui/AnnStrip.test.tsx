@@ -288,3 +288,16 @@ test("combined: ONE of Comment / Annotate is drawn, with a chevron beside it; ap
   const chev = nodes(armed.toJSON(), "button").find((p) => String(p.className ?? "").includes("c-annchev"))!;
   expect(chev.disabled).toBe(true);
 });
+
+test("combined: the Annotate row waits for the recorder (annotateReady) and for a mic", () => {
+  const rec = <button type="button" className="c-annrec" aria-label="Annotate" />;
+  const base = { paneNoun: "preview" as const, shown: true, capturing: false, onScreenshot: () => {}, onComment: () => {}, recSeat: rec, combined: true, onAnnotate: () => {} };
+  // The rows live in the closed popover, so read the menu's props instead.
+  const menuOk = (el: ReturnType<typeof mount>) => {
+    const menu = el.root.findAll((n) => typeof n.type === "function" && n.type.name === "AnnPickMenu")[0]!;
+    return menu.props.annotateOk as boolean;
+  };
+  expect(menuOk(mount(<AnnStrip {...base} />))).toBe(true);
+  expect(menuOk(mount(<AnnStrip {...base} annotateReady={false} />))).toBe(false);
+  expect(menuOk(mount(<AnnStrip {...base} annotateAvailable={false} />))).toBe(false);
+});
