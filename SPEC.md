@@ -9217,7 +9217,9 @@ an AI Models page that could say what was on disk but not what was *running*.
   `mlx-text` AND `hub_cache.has_vision_tower` finds a `vision_config`/
   `image_token_id` in the cached checkpoint's own `config.json` — read off
   disk, with no model load involved, so an attach button never draws ahead of
-  a request that would 400. **False on every other capability rather than True
+  a request that would 400. A trellis-coded checkpoint
+  (`formats.is_trellis_checkpoint`, D1588) answers False whatever its config
+  declares: it ships no vision weights. **False on every other capability rather than True
   by vacancy**: the engine table is an exception list, so a text runner
   "refuses nothing" and a flag read off that answer alone would have every
   chat model in the payload claiming it takes a photo, and a llama.cpp GGUF

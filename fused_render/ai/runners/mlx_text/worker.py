@@ -246,7 +246,25 @@ def load(model_id, path):
     # resident at 3.937GB against mlx-lm's 3.270GB — even though a text-only
     # chat never touches it. `lazy=True` defers EVERY array, vision and
     # language both, until something actually reads it.
-    model, processor = mlx_load(path, lazy=True)
+    if formats.is_trellis_checkpoint(config):
+        # A trellis-coded checkpoint (D1588): mlx-vlm builds the architecture,
+        # `qwen4_s` decodes and swaps in the layers mlx-vlm cannot read, and
+        # the pair that comes back is the same `(model, processor)` with the
+        # language tower lazy, so everything below runs unchanged. Imported
+        # here, not at the top, because it imports `mlx` at module scope and
+        # this file must not (see `_mlx_load`).
+        import qwen4_s
+
+        model, processor = qwen4_s.load(path, log=lambda m: print(m, file=sys.stderr))
+        # The checkpoint ships no vision weights: mlx-vlm builds the tower
+        # empty. Dropping the config's tower markers before `config` is
+        # stashed is what makes `generate`'s existing text-only refusal
+        # ("has no vision tower") answer an image, rather than a tower of
+        # random weights describing it.
+        config = {k: v for k, v in config.items()
+                  if k not in ("vision_config", "image_token_id")}
+    else:
+        model, processor = mlx_load(path, lazy=True)
 
     # …but "defer everything" is one array too many. Left fully lazy, the
     # LANGUAGE tower's own weights are not forced into memory until the first

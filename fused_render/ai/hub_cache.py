@@ -1621,6 +1621,11 @@ def has_vision_tower(repo_id: str) -> bool:
     config = _read_json(os.path.join(snapshot_dir, "config.json"))
     if not config:
         return False
+    # A trellis-coded checkpoint (D1588) keeps Qwen4's `vision_config` but
+    # ships no vision weights, and its loader builds the tower empty: an
+    # attach button would only ever draw a refusal.
+    if formats.is_trellis_checkpoint(config):
+        return False
     return _VISION_CONFIG in config or "image_token_id" in config
 
 

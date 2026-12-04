@@ -679,6 +679,27 @@ _TASK_HEAD_SUFFIXES = (
 )
 
 
+#: A trellis-coded checkpoint (`runners/trellis.py`, D1588): its
+#: `quantization_config` names the method or the format.
+TRELLIS_QUANT_METHOD = "qwen4_s"
+TRELLIS_FORMAT = "qwen4-s-trellis-v1"
+
+
+def is_trellis_checkpoint(config: dict) -> bool:
+    """Does this `config.json` declare trellis-coded weights (at the top level
+    or under `text_config`)? Only `mlx_text`'s `qwen4_s` loader reads them, and
+    such a checkpoint ships no vision weights whatever its config declares
+    (`hub_cache.has_vision_tower` asks this)."""
+    for section in (config, config.get("text_config")):
+        if not isinstance(section, dict):
+            continue
+        qc = section.get("quantization_config")
+        if isinstance(qc, dict) and (qc.get("quant_method") == TRELLIS_QUANT_METHOD
+                                     or qc.get("format") == TRELLIS_FORMAT):
+            return True
+    return False
+
+
 def has_task_head(config: dict) -> bool:
     """Does this config declare an architecture with a task head on it?
 

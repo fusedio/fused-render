@@ -61,6 +61,10 @@ dependencies = [
     # <13: Pillow 13.0.0 does not import on Python 3.12 (see mflux_image).
     "pillow>=12.3,<13",
     "jinja2",
+    # Imported directly by `runners/trellis.py` and `qwen4_s.py` (D1588).
+    # mlx-vlm pulls it in today, but a dependency this runner imports by name
+    # is declared by name (how `numpy` once went missing from `onnx_embed`).
+    "numpy>=1.26,<3",
     "huggingface_hub",
     "psutil",
 ]
