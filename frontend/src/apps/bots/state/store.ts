@@ -12,7 +12,6 @@ import { isLanHost } from "@platform/lib/host";
 import { api, apiHooks, isWorkspaceBusy, markBotSeen, type Bot, type BotEvent, type Face, type ImessageState, type SlowCall, type StatusReply, type UsageSummary, ApiError } from "../lib/api";
 import { readBotsMissing } from "@platform/lib/bots-available";
 import { listExperts, type Expert } from "@platform/lib/experts";
-import { readExpertsFlag, expertsEnabledNow } from "@platform/lib/experts-flag";
 import { SEEN_KEY, newMarkFor, parseSeenMap, unreadOf, unviewedOf } from "../lib/unread";
 import { landingBot } from "../lib/landing";
 import { botHasUnread } from "@platform/lib/botsPulse";
@@ -569,8 +568,7 @@ export const setBuildsChip = (patch: Partial<BuildsChip>): void => commit({ buil
 // The page lists experts (docs/experts.md) as rows of their own kind: read from /api/experts at most
 // every EXPERTS_MS and right after an expert action, on the page and for the rail's Bots card (the quiet feed), never on
 // the phone. The bots backend
-// does not know them. With the switch off nothing is asked; the first poll waits for the switch, so a fresh load of
-// /bots/<expert> finds its row.
+// does not know them.
 const EXPERTS_MS = 10_000;
 let specRows: Bot[] = [], specAt = 0;
 const asBot = (s: Expert): Bot => ({
@@ -579,8 +577,6 @@ const asBot = (s: Expert): Bot => ({
 });
 async function expertBots(): Promise<Bot[]> {
   if (isLanHost()) return [];
-  await readExpertsFlag();
-  if (!expertsEnabledNow()) { specAt = 0; return []; }
   if (Date.now() - specAt < EXPERTS_MS) return specRows;
   specAt = Date.now();
   // A failed refresh keeps the rows it had: emptying them would also throw the user out of an open expert chat.
@@ -626,9 +622,8 @@ export async function pollOnce(): Promise<void> {
     const botsOff = page && await readBotsMissing();
     const [r, spec] = await Promise.all([
       botsOff ? NO_BOTS : api.status({ cursors: S.cursors, shot_for: page ? S.sel || "" : "", fast: page && S.fast }),
-      // Off the page too, for the rail's Bots card (it lists them and opens their chats, BotChat) — once the shell
-      // knows the switch is on (the rail reads it): this poll never starts the prefs read itself off the page.
-      page || expertsEnabledNow() ? expertBots() : [],
+      // Off the page too, for the rail's Bots card (it lists them and opens their chats, BotChat).
+      expertBots(),
     ]);
     // What landing picks from: the bots, or with none on this server the experts (on a Mac an expert is never
     // landed on by itself, as before).

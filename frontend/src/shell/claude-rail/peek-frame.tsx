@@ -1,7 +1,4 @@
-// A RAIL CARD THAT SHOWS A PAGE IN A FRAME — the mode cards (ModePeek) and
-// the left sidebar's cards (shell/left-rail LeftPeek). Lifted out of ModePeek
-// (owner, 2026-11-27: the left cards are framed pages too) so the two cannot
-// drift; ModePeek's behaviour is unchanged.
+// A RAIL CARD THAT SHOWS A PAGE IN A FRAME — the mode cards (ModePeek).
 //
 // THE FRAME STANDS BEHIND A PARAM BOUNDARY (`PeekFrame`): a page's
 // `fused.params.set` climbs to the topmost same-origin window and writes ITS
@@ -13,19 +10,10 @@
 //
 // THE FRAME IS ANOTHER DOCUMENT, so the chassis' rules are restated for it
 // (`usePeekFrameRules`):
-//   - a press inside it pins a hover's preview (`pinOnBlur`: the window's
-//     blur with the focus on our frame is the only word of it) — the mode
-//     cards; the left cards SHIELD their frame while a preview instead (it
-//     takes no pointer until a press inside the card made it temp), so a
-//     press there is the card's own;
+//   - a press inside it pins a hover's preview (the window's blur with the
+//     focus on our frame is the only word of it);
 //   - a temp card goes when the focus moves on into a frame that is not ours
-//     (no second blur comes for that) — and, `frameBlurCloses` (the left
-//     cards, which no ClaudeRail watches), when a press lands in any frame
-//     outside the card (rail-pin-lib `frameBlurCloses`: a temp card goes, a
-//     held one stays; a frame in a full modal is that modal's);
-//   - `reclaimFocus` (the left cards): a preview's frame that takes the
-//     keyboard on its own (a page focusing its box on load) hands it back —
-//     nobody pressed in it, the shield saw to that.
+//     (no second blur comes for that).
 import { useEffect, useLayoutEffect, useRef, type MutableRefObject } from "react";
 import type { DoorCardStore } from "./door-card-store";
 import { inFullModal } from "./rail-pin-lib";
@@ -42,15 +30,11 @@ export function PeekFrame({
   title,
   frameRef,
   onLoad,
-  noSide = false,
 }: {
   src: string;
   title: string;
   frameRef: MutableRefObject<HTMLIFrameElement | null>;
   onLoad: (inner: HTMLIFrameElement) => void;
-  /** The page never shows a side pane, whatever it hops to (router
-   *  `NO_SIDE_PANE`): the boundary wears `_fusedNoSidePane`. */
-  noSide?: boolean;
 }) {
   const onLoadRef = useRef(onLoad);
   onLoadRef.current = onLoad;
@@ -66,7 +50,6 @@ export function PeekFrame({
       // blank document for another on load builds twice otherwise).
       if (inner && inner.ownerDocument === d && inner.isConnected) return;
       w._fusedParamBoundary = true;
-      if (noSide) (w as Window & { _fusedNoSidePane?: boolean })._fusedNoSidePane = true;
       d.documentElement.style.cssText = "height:100%;color-scheme:" + getComputedStyle(outer).colorScheme;
       d.body.style.cssText = "margin:0;height:100%;overflow:hidden;background:transparent";
       const el = d.createElement("iframe");
@@ -92,19 +75,11 @@ export function usePeekFrameRules(o: {
   frameRef: MutableRefObject<HTMLIFrameElement | null>;
   up: boolean;
   temp: boolean;
-  /** A blur onto our frame is a press inside: it pins a preview. */
-  pinOnBlur: boolean;
-  /** A preview's frame that takes the keyboard on its own hands it back. */
-  reclaimFocus?: boolean;
-  /** A press into a frame outside the card closes a temp card (the window's
-   *  blur onto it) — ClaudeRail's own rule for its cards, for a card no
-   *  ClaudeRail watches. */
-  frameBlurCloses?: boolean;
 }): void {
-  const { store, frameRef, up, temp, pinOnBlur, reclaimFocus = false, frameBlurCloses = false } = o;
+  const { store, frameRef, up, temp } = o;
   // A PRESS INSIDE THE FRAME PINS A PREVIEW (header).
   useEffect(() => {
-    if (!up || !pinOnBlur) return;
+    if (!up) return;
     let tick = 0;
     const onBlur = () => {
       window.clearTimeout(tick);
@@ -121,56 +96,7 @@ export function usePeekFrameRules(o: {
       window.clearTimeout(tick);
       window.removeEventListener("blur", onBlur);
     };
-  }, [up, store, pinOnBlur, frameRef]);
-  // …OR, SHIELDED, A PREVIEW NEVER TAKES THE KEYBOARD ON ITS OWN (header).
-  useEffect(() => {
-    if (!up || !reclaimFocus) return;
-    // The page's own focus, kept up to date while the preview stands — the
-    // element the reader was on when the frame took the keyboard, not the
-    // one they were on when the card opened (CodeRabbit on #2495).
-    let was = document.activeElement;
-    const onFocusIn = (e: FocusEvent) => {
-      const t = e.target;
-      if (t instanceof Element && t !== frameRef.current && !(frameRef.current && t.contains(frameRef.current))) was = t;
-    };
-    document.addEventListener("focusin", onFocusIn, true);
-    let tick = 0;
-    const onBlur = () => {
-      window.clearTimeout(tick);
-      tick = window.setTimeout(() => {
-        const f = frameRef.current;
-        if (!f || document.activeElement !== f || store.state().pinned) return;
-        if (was instanceof HTMLElement && was !== document.body && was.isConnected && !f.contains(was)) was.focus({ preventScroll: true });
-        else f.blur();
-      }, 0);
-    };
-    window.addEventListener("blur", onBlur);
-    return () => {
-      window.clearTimeout(tick);
-      window.removeEventListener("blur", onBlur);
-      document.removeEventListener("focusin", onFocusIn, true);
-    };
-  }, [up, store, reclaimFocus, frameRef]);
-  // …A PRESS INTO A FRAME OUTSIDE THE CARD CLOSES A TEMP ONE (header).
-  useEffect(() => {
-    if (!temp || !frameBlurCloses) return;
-    let tick = 0;
-    const onBlur = () => {
-      window.clearTimeout(tick);
-      tick = window.setTimeout(() => {
-        const a = document.activeElement;
-        if (!(a instanceof HTMLIFrameElement) || inFullModal(a)) return;
-        const s = store.state();
-        if (!s.up || !s.pinned || s.held || document.getElementById(store.id)?.contains(a)) return;
-        store.close();
-      }, 0);
-    };
-    window.addEventListener("blur", onBlur);
-    return () => {
-      window.clearTimeout(tick);
-      window.removeEventListener("blur", onBlur);
-    };
-  }, [temp, store, frameBlurCloses]);
+  }, [up, store, frameRef]);
   // …AND A TEMP CARD GOES WHEN THE FOCUS MOVES INTO ANOTHER FRAME (header).
   useEffect(() => {
     if (!temp) return;

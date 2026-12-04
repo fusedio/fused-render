@@ -97,19 +97,15 @@ import {
   favOpen,
   favOpenedAtMs,
   favPinId,
-  favPinned,
   hasFavPin,
   lastChatId,
   setFavOpen,
-  setFavPinned,
   setLastFav,
   useAPins,
   useFavOpen,
-  useFavPinned,
   useFavPins,
 } from "@platform/lib/last-chat";
 import { aPinTasks } from "./rail-slots-lib";
-import { useRailExtras } from "./rail-extras-flag";
 import { freezeFromDock } from "./rail-move-store";
 import { pinSlot, registerPinFocus, syncSlots, useSlots, type Slot } from "./rail-slots-store";
 import { PIN_B_ID, pinDomId, usePinHasBox } from "./use-pin-box";
@@ -176,20 +172,17 @@ const noop = () => {};
 const FAV_COMPOSER_WAIT_MS = 2500;
 
 /** THE FAVOURITE'S WINDOW, ONE CARD PER SLOT (rail-slots-store "THE SLOTS OF
- *  A CHAT WINDOW"): with free pins on, the free slot and one slot per pinned
- *  favourite — as many as the reader pinned (owner, 2026-11-24) — each keyed
- *  by its slot's id, so a pin's press never remounts the card it pins. The
- *  slots follow this window's pins (`favPins`): a reload, a pin made in the
- *  node chat's frame. Off, the one card is all there is, as it always was. */
+ *  A CHAT WINDOW"): the free slot and one slot per pinned favourite — as many
+ *  as the reader pinned (owner, 2026-11-24) — each keyed by its slot's id, so
+ *  a pin's press never remounts the card it pins. The slots follow this
+ *  window's pins (`favPins`): a reload, a pin made in the node chat's frame. */
 const FREE_X: Slot = { id: "x", pin: null, closing: false };
 export function FavouritePeekSlots() {
-  const freePins = useRailExtras();
   const slots = useSlots("fav");
   const keys = useFavPins();
   useLayoutEffect(() => {
-    if (freePins) syncSlots("fav", keys);
-  }, [freePins, keys]);
-  if (!freePins) return <FavouritePeek key="x" slot={FREE_X} />;
+    syncSlots("fav", keys);
+  }, [keys]);
   return (
     <>
       {slots.map((s) => (
@@ -210,37 +203,29 @@ export function FavouritePeek({ slot = FREE_X }: { slot?: Slot } = {}) {
   }, []);
   const { rail, page, pendingFocus } = useFavPeekState();
   // HOVER / TEMP / PIN (rail-pin-lib): the open card is TEMP until its pin
-  // (or a double-click on its ring) pins it — this window's pin mark
-  // (last-chat `favPinned`) naming the open key.
+  // (or a double-click on its ring) pins it.
   const openKey = useFavOpen();
-  const pinnedKey = useFavPinned();
   // FREE PINS (rail-slots-lib): the favourite's window is slots — its
   // non-pin and one per pin (below) — so a pin's key and the open key are
   // different chats.
-  const freePins = useRailExtras();
   // ONE SLOT, BY ROLE (rail-slots-store): the FREE slot is this card as it
   // always was — the open key, the hover, every rule below; a pinned slot
   // shows ITS pinned favourite (`slot.pin`) and nothing else, and none of the
   // non-pin's rules run in it. The pin's press hands the free slot the pin,
   // so the card the reader pinned is this very card, never remounted.
-  const isFree = !freePins || slot.pin === null;
+  const isFree = slot.pin === null;
   const pinRole = !isFree;
   const slotKey = pinRole ? slot.pin : null;
   const pinId = slotKey !== null ? favPinId(slotKey) : null;
   const cardId = pinRole ? pinDomId(PIN_B_ID, slot.id) : FAV_PEEK_ID;
   const isFreeRef = useRef(isFree);
   isFreeRef.current = isFree;
-  // A pin mark on a key no longer open (closed, or another favourite took
-  // the window: a swap is temp, the pin is per card) goes.
-  useEffect(() => {
-    if (!freePins && pinnedKey !== null && pinnedKey !== openKey) setFavPinned(null);
-  }, [freePins, pinnedKey, openKey]);
-  // …and never one chat in both (a hand-over or a restore that opened a
+  // Never one chat in both (a hand-over or a restore that opened a
   // pinned key): its pinned window has it — this section's, or section A's
   // (a starred chat pinned off the list).
   const favKeys = useFavPins();
   const aWords = useAPins();
-  const pinnedHere = freePins && isFree && openKey !== null && (favKeys.includes(openKey) || aPinTasks(aWords).includes(openKey));
+  const pinnedHere = isFree && openKey !== null && (favKeys.includes(openKey) || aPinTasks(aWords).includes(openKey));
   useEffect(() => {
     if (pinnedHere && openKey !== null) clearFavOpen(openKey);
   }, [pinnedHere, openKey]);
@@ -543,26 +528,16 @@ export function FavouritePeek({ slot = FREE_X }: { slot?: Slot } = {}) {
     }
     const key = favOpen() ?? hoverRow?.key ?? null;
     if (!key) return;
-    // FREE PINS: the pin's press freezes the window where it stands, and this
+    // The pin's press freezes the window where it stands, and this
     // slot TAKES THE PIN (rail-slots-store) — this card, as it is, becomes one
     // more of window B's pinned windows (every other pin stays: many pins,
     // 2026-11-24), and a fresh slot is the non-pin from here on.
-    if (freePins) {
-      freezeFromDock("b", favPinId(key));
-      dismissFavHover();
-      pinSlot("fav", slot.id, key);
-      addFavPin(key);
-      clearFavOpen(key);
-      return;
-    }
-    if (favPinned() === key) {
-      setFavPinned(null);
-      return;
-    }
-    if (favOpen() !== key) setFavOpen(key);
+    freezeFromDock("b", favPinId(key));
     dismissFavHover();
-    setFavPinned(key);
-  }, [hoverRow, freePins, pinRole, slotKey, slot.id]);
+    pinSlot("fav", slot.id, key);
+    addFavPin(key);
+    clearFavOpen(key);
+  }, [hoverRow, pinRole, slotKey, slot.id]);
   // A PAGE HOP KEEPS ONLY A PINNED CARD (rail-pin-lib `hopKeeps`): the open
   // favourite that was already open before the URL's path changed, and is not
   // pinned, closes. A key opened BY the hop (the where-chip's hand-over, its
@@ -649,7 +624,7 @@ export function FavouritePeek({ slot = FREE_X }: { slot?: Slot } = {}) {
       held={!hovering}
       onHeld={noop}
       pinned={false}
-      pinCtl={{ pinned: pinRole || (!freePins && !hovering && !!open && pinnedKey === open.key), onToggle: togglePin }}
+      pinCtl={{ pinned: pinRole, onToggle: togglePin }}
     />
   );
 }

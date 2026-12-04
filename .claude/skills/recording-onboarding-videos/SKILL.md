@@ -53,7 +53,7 @@ Then set the prefs. **Every experimental flag on except Spotlight** (owner, 2026
 
 ```bash
 H='-H X-Fused:1 -H Content-Type:application/json'
-curl -s $H -X PUT $ORIGIN/api/prefs -d '{"rail_extras_enabled":true,"workspace_tabs_enabled":true,"rail_section_cap_enabled":true,"experts_enabled":true,"chromium_windows_enabled":true,"spotlight_apps_enabled":false,"canvases_enabled":true,"workbench_env":"unstable","indexing_enabled":true}'
+curl -s $H -X PUT $ORIGIN/api/prefs -d '{"workspace_tabs_enabled":true,"chromium_windows_enabled":true,"spotlight_apps_enabled":false,"canvases_enabled":true,"workbench_env":"unstable","indexing_enabled":true}'
 curl -s $H -X POST $ORIGIN/api/onboarding/complete     # Home renders instead of the wizard
 curl -s $H -X POST $ORIGIN/api/canvases/clone -d '{"name":"H3_LiDAR_Manhattan","env":"prod"}'
 ```

@@ -19,12 +19,10 @@
 //     the door a plain link to its page (`doorAction`);
 //   - the keyboard into the card (`registerFocus` / `focusCard`): an Enter on
 //     the door pins the card, and the keyboard should land in it.
-import { aPinned, addAPin, dropAPin, setAPinned } from "@platform/lib/last-chat";
+import { addAPin, dropAPin } from "@platform/lib/last-chat";
 import { useSyncExternalStore } from "react";
 import { PeekIntent, type Timers } from "./rail-peek-lib";
 import { railPace } from "./rail-zone";
-import type { HoverPace } from "./rail-zone-lib";
-import { railExtrasNow } from "./rail-extras-flag";
 
 export interface DoorCardState {
   /** Up: a hover's preview or pinned. */
@@ -33,8 +31,7 @@ export interface DoorCardState {
   pinned: boolean;
   /** HELD by its pin (rail-pin-lib): a press
    *  outside, a press into a frame and a page hop leave it up. With `pinned`
-   *  and not `held` it is TEMP. Dropped with the card. Never set with the
-   *  switch off. */
+   *  and not `held` it is TEMP. Dropped with the card. */
   held: boolean;
   /** Bumped on every opening (closed → up), never on a pin. */
   seq: number;
@@ -61,8 +58,8 @@ export interface DoorCardStore {
   readonly key: string;
   /** The card's DOM id — what the door's `aria-controls` names. */
   readonly id: string;
-  /** Its word among section A's pins (`aPinned`), when it has one — with free
-   *  pins also its pin's id: its box, its stacking (rail-move-store). */
+  /** Its word among section A's pins, when it has one — also its pin's id:
+   *  its box, its stacking (rail-move-store). */
   readonly pinWord: string | null;
   /** The shell's one intent machine for the card. The door reports its
    *  pointer and presses to it; the card its own pointer, focus and presses. */
@@ -105,19 +102,13 @@ export interface DoorCardStore {
   resetForTests(timers?: Timers): void;
 }
 
-/** `pinWord`: what window A's mark says while this card is pinned (`aPinned`,
- *  rail-pin-lib `aPinWord`) — written here, where the hold is, so a close
+/** `pinWord`: this card's word among window A's pins while it is pinned
+ *  (rail-pin-lib `aPinWord`) — written here, where the hold is, so a close
  *  from anywhere (the card's own Open, a rail that is gone) lets the mark go.
  *  FREE PINS (rail-slots-lib "MANY PINS", 2026-11-24): the mark is a list,
  *  and this card's word joins it and leaves it on its own — no other pin is
- *  touched. Off, the word is the window's one mark, as ever.
- *
- *  `opts.pace`: whose cold and hot zones the hover waits on (rail-zone-lib) —
- *  the Claude rail's (`railPace`) unless given; the collapsed left sidebar's
- *  cards wait on their own zone (shell/left-rail left-rail-zone). A store
- *  with no `pinWord` (the left sidebar's) writes no window A mark at all. */
-export function createDoorCardStore(key: string, id: string, pinWord?: string, opts: { pace?: HoverPace } = {}): DoorCardStore {
-  const pace = opts.pace ?? railPace;
+ *  touched. A store with no `pinWord` writes no window A mark at all. */
+export function createDoorCardStore(key: string, id: string, pinWord?: string): DoorCardStore {
   let state: DoorCardState = { up: false, pinned: false, held: false, seq: 0, ready: false };
   const press = { inside: false };
   const subs = new Set<() => void>();
@@ -144,11 +135,8 @@ export function createDoorCardStore(key: string, id: string, pinWord?: string, o
     const wasHeld = state.held;
     state = next;
     if (pinWord && wasHeld !== next.held) {
-      if (railExtrasNow()) {
-        if (next.held) addAPin(pinWord);
-        else dropAPin(pinWord);
-      } else if (next.held) setAPinned(pinWord);
-      else if (aPinned() === pinWord) setAPinned(null);
+      if (next.held) addAPin(pinWord);
+      else dropAPin(pinWord);
     }
     for (const fn of [...subs]) fn();
   }
@@ -183,7 +171,7 @@ export function createDoorCardStore(key: string, id: string, pinWord?: string, o
             warm: () => {},
           },
           testTimers,
-          pace,
+          railPace,
         );
       }
       return intent;

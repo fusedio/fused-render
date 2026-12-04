@@ -88,8 +88,7 @@ import {
   wishSize,
   type MoveEdge,
 } from "./rail-move-lib";
-import { magnetBox, usePusher, useWindowBox, windowPos } from "./rail-move-store";
-import { useRailExtras } from "./rail-extras-flag";
+import { magnetBox, usePusher, useWindowBox } from "./rail-move-store";
 import { drawnBox, useCardMove, useRailResizing } from "./useCardMove";
 import {
   FAV_HEIGHT,
@@ -225,9 +224,6 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
   const cardRef = useRef<HTMLDivElement | null>(null);
   // FREE PINS (rail-slots-lib): pinned, the card is frozen at the box its own
   // pin's id holds (`pinId`; many pins, 2026-11-24); not pinned, it pushes the pins it would cover.
-  const freePins = useRailExtras();
-  const freePinsRef = useRef(false);
-  freePinsRef.current = freePins;
   // A PINNED WINDOW MOVES (rail-move-lib; owner, 2026-11-17): this card is
   // window B's, as the favourite's is. Pinned and dragged by its head, it
   // FLOATS at the window's position — kept through a swap to a favourite.
@@ -279,7 +275,7 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
     // FLOATING: at the window's position, its size, inside the viewport;
     // never "no room" (rail-move-lib).
     const at = floatingRef.current ? move.at() : null;
-    if (at) return floatPlacement(at, (freePinsRef.current ? move.size() : null) ?? wishSize(wish()), viewportOf(window));
+    if (at) return floatPlacement(at, move.size() ?? wishSize(wish()), viewportOf(window));
     if (!anchorOf(key) || !railEl || !row) return null;
     const rail = railEl.getBoundingClientRect();
     railLeft.current = rail.left;
@@ -327,7 +323,7 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
     const otherBox = magnetBox("a", floating, { self: move.key, box });
     // FREE PINS: a docked card's neighbour is window A's non-pin, which never
     // floats.
-    const magnet = dockedBAxes({ floating, aFloats: !freePins && windowPos("a") !== null, mine: box, other: otherBox });
+    const magnet = dockedBAxes({ floating, mine: box, other: otherBox });
     dragStart.current = {
       x: e.clientX,
       y: e.clientY,
@@ -401,7 +397,7 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
     if (start && start.el.hasPointerCapture?.(start.pointerId)) start.el.releasePointerCapture(start.pointerId);
     // A FREE PIN'S RESIZE IS THE PIN'S ALONE (rail-slots-lib): the window's
     // frozen box, never the shared size.
-    if (start?.floating && freePinsRef.current) {
+    if (start?.floating) {
       if (
         save &&
         lastBox &&
@@ -413,10 +409,6 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
         move.commitBox(lastBox);
       return;
     }
-    // A FLOATING card's left or top grip moved its corner: the window stands
-    // there now (rail-move-lib).
-    if (save && start?.floating && lastBox && (lastBox.left !== start.box.left || lastBox.top !== start.box.top))
-      move.setPos({ left: lastBox.left, top: lastBox.top });
     if (!save || !start || !lastBox || !shownKey || (lastBox.width === start.box.width && lastBox.height === start.box.height)) return;
     // Only a dimension the drag changed, and only past the grips' minimums
     // (RailPeek `endDrag`); the other keeps what was remembered.
@@ -470,9 +462,9 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
     [],
   );
   // Its live box for window A's head drag (rail-move-store `windowBox`).
-  useWindowBox("b", visible ? box : null, freePins && move.floating ? move.key : null);
+  useWindowBox("b", visible ? box : null, move.floating ? move.key : null);
   // A clicked-open non-pin pushes the pins it covers (rail-slots-lib).
-  usePusher("b", freePins && visible && !move.floating && pinned ? box : null);
+  usePusher("b", visible && !move.floating && pinned ? box : null);
   const dragKey = useRef<string | null>(null);
   useEffect(() => {
     if (dragStart.current && (!gripsOn || dragKey.current !== shownKey)) endDrag(false);
@@ -648,7 +640,7 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
   // the window's position through a placement effect, a render or two behind;
   // the position itself (`move.pos`, pushed and all) is in hand now. The size
   // is the box's. Not while this card's own grip is held: the grip moves it.
-  const drawn = freePins && move.floating && !resizing ? drawnBox(box, move.pos) : box;
+  const drawn = move.floating && !resizing ? drawnBox(box, move.pos) : box;
   return createPortal(
     <>
       {bridge && (
@@ -668,12 +660,11 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
         aria-label={view ? `${name} — chat` : "Bot chat"}
         // A free pin stands in the pins' own stacking (useCardMove `z`).
         style={drawn ? { left: drawn.left, top: drawn.top, width: drawn.width, height: drawn.height, ...(move.z !== null ? { zIndex: move.z } : {}) } : undefined}
-        {...(freePins && pinId ? { "data-pin-id": pinId } : {})}
+        {...(pinId ? { "data-pin-id": pinId } : {})}
         onPointerEnter={onPointerEnter}
         onPointerLeave={onPointerLeave}
         onPointerDownCapture={onPressInsideCapture}
         onPointerDown={move.onPointerDown}
-        onDoubleClick={move.onDoubleClick}
         onFocusCapture={onFocusCapture}
         onBlurCapture={onBlurCapture}
         onKeyDown={onKeyDown}

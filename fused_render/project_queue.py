@@ -197,7 +197,7 @@ def queue_key(project: str) -> str:
     if not isinstance(project, str) or not project or not os.path.isabs(project):
         return ""
     # An expert's home has no queue: its main chat and breakouts run side by side (docs/experts.md).
-    if sp_paths.flag_on_and_inside(project):
+    if sp_paths.inside_a_home(project):
         return ""
     cached = _KEY_CACHE.get(project)
     if cached is not None:

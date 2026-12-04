@@ -51,7 +51,6 @@ ALLOWED = {
     "shell/TaskWorkspace.tsx": "display",           # group collapse state (per viewer)
     "shell/TerminalDrawer.tsx": "cache",            # pty ids re-checked against GET /api/terminal
     "shell/UpdateCard.tsx": "tab",
-    "shell/claude-rail/rail-extras-flag.ts": "cache",  # flag's last prefs answer, re-read
     "shell/workspace/WorkspaceHost.tsx": "cache",   # the desk's last rows (CurrentAppsSection's memo), read to name a canvas's row for the open stamp; GET /api/current-apps is the truth
     "shell/notifications-seen-store.ts": "import",
     "shell/task-peek-store.ts": "display",          # peek width + per-tab autocollapse marker

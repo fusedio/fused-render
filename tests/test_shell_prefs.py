@@ -1513,19 +1513,6 @@ def test_a_resident_model_the_switch_does_not_affect_is_LEFT_ALONE(
 # -- native chat flag (default ON since 2026-09-17) ----------------------------
 
 
-# -- task side peek: always on since 2026-09-20 ------------------------------
-
-
-def test_task_peek_is_always_on_and_ignores_a_stored_false(tmp_path, monkeypatch):
-    # The switch is gone from Preferences. A prefs.json an older build wrote
-    # with the peek OFF must not strand the reader on the navigate-away path.
-    client, home = _client(tmp_path, monkeypatch)
-    home.mkdir(parents=True, exist_ok=True)
-    (home / "prefs.json").write_text(json.dumps({"task_peek_enabled": False}), encoding="utf-8")
-    assert client.get("/api/prefs").json()["task_peek"]["enabled"] is True
-    assert prefs_mod.task_peek_enabled() is True
-
-
 def test_put_no_longer_accepts_the_removed_task_switches(tmp_path, monkeypatch):
     # `task_peek_enabled` and `task_card_last_message` were both Preferences
     # switches until 2026-09-20; a PUT naming only one of them is a PUT naming
@@ -1550,23 +1537,6 @@ def test_the_native_chat_switch_is_gone(tmp_path, monkeypatch):
         "/api/prefs", json={"native_chat_enabled": False}, headers=FUSED).status_code == 400
     assert not (home / "prefs.json").exists()
     assert "chat" not in client.get("/api/prefs").json()
-
-
-# -- project (app page) task peek: always on -------------------------------------
-
-
-def test_project_peek_is_always_on_and_the_put_no_longer_takes_it(tmp_path, monkeypatch):
-    client, home = _client(tmp_path, monkeypatch)
-    assert client.get("/api/prefs").json()["task_peek"] == {"enabled": True, "project": True}
-    # A stored value from the flagged build is ignored…
-    home.mkdir(parents=True, exist_ok=True)
-    (home / "prefs.json").write_text(json.dumps({"project_peek_enabled": False}), encoding="utf-8")
-    assert client.get("/api/prefs").json()["task_peek"]["project"] is True
-    assert prefs_mod.project_peek_enabled() is True
-    # …and the key is no longer a preference the PUT knows.
-    assert client.put(
-        "/api/prefs", json={"project_peek_enabled": False}, headers=FUSED,
-    ).status_code == 400
 
 
 # -- task notify terminal sessions flag ----------------------------------------
@@ -1665,24 +1635,6 @@ def test_chat_recap_defaults_on_toggles_and_rejects_junk(tmp_path, monkeypatch):
     assert prefs_mod.chat_recap_enabled() is True
 
 
-def test_breakout_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
-    # Experts are on by default (2026-12-03) and turn Breakout on with them:
-    # held off here, this is the Breakout switch alone.
-    monkeypatch.setenv("FUSED_RENDER_EXPERTS", "0")
-    client, home = _client(tmp_path, monkeypatch)
-    assert client.get("/api/prefs").json()["breakout"] == {"enabled": False}
-    body = client.put("/api/prefs", json={"breakout_enabled": True},
-                      headers=FUSED).json()
-    assert body["breakout"]["enabled"] is True
-    stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
-    assert stored["breakout_enabled"] is True
-    assert prefs_mod.breakout_enabled() is True
-    bad = client.put("/api/prefs", json={"breakout_enabled": "yes"},
-                     headers=FUSED)
-    assert bad.status_code == 400
-    assert "breakout_enabled" in bad.json()["error"]
-
-
 def test_canvas_shot_slow_fallback_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
     """The slow in-canvas screenshot fallback (Settings › Canvas screenshots):
     same opt-in idiom — only a stored `true` is on, the PUT takes booleans."""
@@ -1701,46 +1653,6 @@ def test_canvas_shot_slow_fallback_defaults_off_toggles_and_rejects_junk(tmp_pat
     (home / "prefs.json").write_text(json.dumps({"canvas_shot_slow_fallback_enabled": 1}),
                                      encoding="utf-8")
     assert prefs_mod.canvas_shot_slow_fallback_enabled() is False
-
-
-def test_rail_extras_defaults_on_toggles_and_rejects_junk(tmp_path, monkeypatch):
-    """The rail's extras (mode doors, free pins): one switch, on by default
-    (owner, 2026-12-03) — only a stored `false` is off."""
-    client, home = _client(tmp_path, monkeypatch)
-    assert client.get("/api/prefs").json()["rail_extras"] == {"enabled": True}
-    body = client.put("/api/prefs", json={"rail_extras_enabled": True},
-                      headers=FUSED).json()
-    assert body["rail_extras"]["enabled"] is True
-    stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
-    assert stored["rail_extras_enabled"] is True
-    assert prefs_mod.rail_extras_enabled() is True
-    bad = client.put("/api/prefs", json={"rail_extras_enabled": "yes"},
-                     headers=FUSED)
-    assert bad.status_code == 400
-    assert "rail_extras_enabled" in bad.json()["error"]
-    (home / "prefs.json").write_text(json.dumps({"rail_extras_enabled": False}),
-                                     encoding="utf-8")
-    assert prefs_mod.rail_extras_enabled() is False
-
-
-def test_left_rail_peek_is_off_for_everybody(tmp_path, monkeypatch):
-    """Left sidebar preview is turned off and hidden (owner, 2026-11-30): a
-    stored `true` — left from when it was a switch — is ignored, and the
-    payload says off. The PUT key is kept (still type-checked) but cannot
-    turn it on."""
-    client, home = _client(tmp_path, monkeypatch)
-    home.mkdir(parents=True, exist_ok=True)
-    (home / "prefs.json").write_text(json.dumps({"left_rail_peek_enabled": True}),
-                                     encoding="utf-8")
-    assert prefs_mod.left_rail_peek_enabled() is False
-    assert client.get("/api/prefs").json()["left_rail_peek"] == {"enabled": False}
-    body = client.put("/api/prefs", json={"left_rail_peek_enabled": True},
-                      headers=FUSED).json()
-    assert body["left_rail_peek"]["enabled"] is False
-    bad = client.put("/api/prefs", json={"left_rail_peek_enabled": "yes"},
-                     headers=FUSED)
-    assert bad.status_code == 400
-    assert "left_rail_peek_enabled" in bad.json()["error"]
 
 
 def test_workspace_tabs_defaults_on_toggles_and_rejects_junk(tmp_path, monkeypatch):
@@ -1770,45 +1682,38 @@ def test_workspace_tabs_defaults_on_toggles_and_rejects_junk(tmp_path, monkeypat
     assert client.get("/api/config").json()["workspace_tabs_enabled"] is False
 
 
-def test_rail_section_cap_defaults_on_toggles_and_rejects_junk(tmp_path, monkeypatch):
-    """A workspace rail's three slots a section: on by default with the tabs
-    flag (owner, 2026-12-03) — only a stored `false` is off — and /api/config
-    carries it with the tabs flag."""
-    client, home = _client(tmp_path, monkeypatch)
-    assert client.get("/api/prefs").json()["rail_section_cap"] == {"enabled": True}
-    body = client.put("/api/prefs", json={"rail_section_cap_enabled": True},
-                      headers=FUSED).json()
-    assert body["rail_section_cap"]["enabled"] is True
-    stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
-    assert stored["rail_section_cap_enabled"] is True
-    assert prefs_mod.rail_section_cap_enabled() is True
-    assert client.get("/api/config").json()["rail_section_cap_enabled"] is True
-    bad = client.put("/api/prefs", json={"rail_section_cap_enabled": "yes"},
-                     headers=FUSED)
-    assert bad.status_code == 400
-    assert "rail_section_cap_enabled" in bad.json()["error"]
-    (home / "prefs.json").write_text(json.dumps({"rail_section_cap_enabled": False}),
-                                     encoding="utf-8")
-    assert prefs_mod.rail_section_cap_enabled() is False
-
-
-def test_retired_rail_extras_and_task_icons_switches_are_ignored(tmp_path, monkeypatch):
-    """Task icons are always on, and the three rail switches folded into
-    `rail_extras_enabled` (no migration): their old keys left in prefs.json
-    are ignored — Rail extras keeps its own default (on) — the payload no
-    longer names them, and a PUT of one alone names nothing known."""
+def test_retired_rail_task_and_experts_switches_are_ignored(tmp_path, monkeypatch):
+    """Switches that are always on now (task icons, the rail's extras and the
+    three rail switches folded into them, the rail section cap, the task and
+    project peeks, Experts, Breakout) or gone with their feature (the left
+    sidebar preview): their old keys left in prefs.json are ignored, the
+    payloads no longer name them, a PUT of one alone names nothing known, and
+    one riding along with a known key is skipped."""
     client, home = _client(tmp_path, monkeypatch)
     retired = {"rail_mode_doors_enabled": True, "rail_expand_enabled": True,
-               "rail_free_pins_enabled": True, "task_icons_enabled": False}
+               "rail_free_pins_enabled": True, "task_icons_enabled": False,
+               "rail_extras_enabled": False, "rail_section_cap_enabled": False,
+               "left_rail_peek_enabled": True, "task_peek_enabled": False,
+               "project_peek_enabled": False, "experts_enabled": False,
+               "breakout_enabled": False}
     home.mkdir(parents=True, exist_ok=True)
     (home / "prefs.json").write_text(json.dumps(retired), encoding="utf-8")
     got = client.get("/api/prefs")
     assert got.status_code == 200
-    for name in ("rail_mode_doors", "rail_expand", "rail_free_pins", "task_icons"):
+    for name in ("rail_mode_doors", "rail_expand", "rail_free_pins", "task_icons",
+                 "rail_extras", "rail_section_cap", "left_rail_peek", "task_peek",
+                 "experts", "breakout"):
         assert name not in got.json()
-    assert got.json()["rail_extras"] == {"enabled": True}
+    assert "rail_section_cap_enabled" not in client.get("/api/config").json()
     for key in retired:
-        assert client.put("/api/prefs", json={key: True}, headers=FUSED).status_code == 400
+        bad = client.put("/api/prefs", json={key: True}, headers=FUSED)
+        assert bad.status_code == 400
+        assert "no known preference" in bad.json()["error"] and key not in bad.json()["error"]
+    ok = client.put("/api/prefs", json={"chat_recap_enabled": False, "experts_enabled": True},
+                    headers=FUSED)
+    assert ok.status_code == 200
+    stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
+    assert stored["experts_enabled"] is False and stored["chat_recap_enabled"] is False
 
 
 def test_retired_rail_and_task_head_switches_are_ignored(tmp_path, monkeypatch):

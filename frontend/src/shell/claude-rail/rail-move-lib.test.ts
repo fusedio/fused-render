@@ -11,7 +11,6 @@ import {
   clampPos,
   floatPlacement,
   floatResize,
-  headDocks,
   headPress,
   isDockEdge,
   isFloating,
@@ -89,13 +88,6 @@ describe("what a head press grabs", () => {
     expect(headPress(at("button"), RAIL_HEAD_SELECTOR)).toBe("none");
     expect(headPress(null, RAIL_HEAD_SELECTOR)).toBe("none");
     expect(headPress(at(POPOVER_HEAD_SELECTOR), POPOVER_HEAD_SELECTOR)).toBe("head");
-  });
-  test("a double-click docks on the bare head, not on a control nor on a title that renames on it", () => {
-    expect(headDocks(at(RAIL_HEAD_SELECTOR), RAIL_HEAD_SELECTOR)).toBe(true);
-    expect(headDocks(at(RAIL_HEAD_SELECTOR, "button"), RAIL_HEAD_SELECTOR)).toBe(false);
-    expect(headDocks(at(RAIL_HEAD_SELECTOR, ".task-side-peek-title"), RAIL_HEAD_SELECTOR)).toBe(false);
-    expect(headDocks(at(".claude-rail-peek-body"), RAIL_HEAD_SELECTOR)).toBe(false);
-    expect(headDocks(null, RAIL_HEAD_SELECTOR)).toBe(false);
   });
 });
 
@@ -440,17 +432,16 @@ describe("snapResize: a resize's magnet on the edge its grip holds (owner, 2026-
 
 describe("dockedBAxes: where a docked window A holds still for window B's resize", () => {
   const mine = { left: 600, top: 500, width: 400, height: 300 };
-  test("window A floating, or this card floating: both axes", () => {
-    expect(dockedBAxes({ floating: false, aFloats: true, mine, other: null })).toEqual({ x: true, y: true });
-    expect(dockedBAxes({ floating: true, aFloats: false, mine, other: null })).toEqual({ x: true, y: true });
+  test("this card floating: both axes", () => {
+    expect(dockedBAxes({ floating: true, mine, other: null })).toEqual({ x: true, y: true });
   });
   test("both docked, stacked in the rail's column (right edges level): the x axis alone", () => {
     const above = { left: 520, top: 40, width: 480, height: 400 };
-    expect(dockedBAxes({ floating: false, aFloats: false, mine, other: above })).toEqual({ x: true, y: false });
+    expect(dockedBAxes({ floating: false, mine, other: above })).toEqual({ x: true, y: false });
   });
   test("both docked, window A beside this card, or no window A: none", () => {
     const beside = { left: 180, top: 40, width: 412, height: 400 };
-    expect(dockedBAxes({ floating: false, aFloats: false, mine, other: beside })).toBeNull();
-    expect(dockedBAxes({ floating: false, aFloats: false, mine, other: null })).toBeNull();
+    expect(dockedBAxes({ floating: false, mine, other: beside })).toBeNull();
+    expect(dockedBAxes({ floating: false, mine, other: null })).toBeNull();
   });
 });

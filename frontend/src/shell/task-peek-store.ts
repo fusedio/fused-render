@@ -1756,10 +1756,9 @@ function peekHost(): boolean {
  * it adds anything of the feature's to its own markup.
  *
  * False means the page renders exactly as it did before the feature existed:
- * no walk attribute, no halo, no quick door, no measured-fit attributes. That
- * is the flag's contract (`task-peek-flag.ts`, `task_peek_enabled`), and
- * reading it here rather than re-reading the pref in four places is what keeps
- * "off" from meaning four slightly different things.
+ * no walk attribute, no halo, no quick door, no measured-fit attributes; and
+ * reading it here rather than in four places is what keeps "off" from meaning
+ * four slightly different things.
  */
 export function usePeekHost(): boolean {
   const card = useContext(CardPeekContext);

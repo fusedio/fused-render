@@ -5,7 +5,7 @@ import os
 
 import pytest
 
-from _experts_conftest import *  # noqa: F401,F403 — the experts fixtures (workspace, flag)
+from _experts_conftest import *  # noqa: F401,F403 — the experts fixtures (workspace, git identity)
 from _experts_conftest import make_expert, needs_git
 
 
@@ -115,16 +115,19 @@ def test_another_app_home_on_the_same_workspace_never_deletes_migrated_experts(o
     assert os.path.isdir(os.path.join(old_home["old_root"], "made-by-an-old-build"))
 
 
-def test_a_switch_left_by_the_removed_expert_bots_is_dropped(old_home, monkeypatch):
+def test_old_switches_left_in_prefs_are_not_touched(old_home):
+    """Experts have no switch any more: the migration moves folders and writes nothing to prefs.json."""
     from fused_render.experts import migrate
     from fused_render.shell import prefs
 
-    monkeypatch.delenv("FUSED_RENDER_EXPERTS", raising=False)
-    prefs.write_pref("experts_enabled", True)
+    prefs.write_pref("specialists_enabled", False)
+    prefs.write_pref("experts_enabled", False)
+    before = prefs.read_prefs()
 
     migrate.run_once()
 
-    assert "experts_enabled" not in prefs.read_prefs()
+    assert prefs.read_prefs() == before
+    assert os.path.isdir(os.path.join(old_home["new_root"], old_home["name"]))
 
 
 def test_with_no_old_root_the_experts_are_left_alone_now_and_later(old_home):
@@ -137,20 +140,6 @@ def test_with_no_old_root_the_experts_are_left_alone_now_and_later(old_home):
     os.makedirs(old_home["old_root"])
     migrate.run_once()
     assert os.path.isdir(os.path.join(old_home["new_root"], old_home["name"]))
-
-
-def test_the_stored_switch_moves_to_the_new_key(old_home, monkeypatch):
-    from fused_render.experts import migrate
-    from fused_render.shell import prefs
-
-    monkeypatch.delenv("FUSED_RENDER_EXPERTS", raising=False)
-    prefs.write_pref("specialists_enabled", True)
-    prefs.write_pref("experts_enabled", False)
-
-    migrate.run_once()
-
-    data = prefs.read_prefs()
-    assert data.get("experts_enabled") is True and "specialists_enabled" not in data
 
 
 @needs_git

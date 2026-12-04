@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { getJson } from "./api";
 import { listExperts, type Expert } from "./experts";
-import { expertsEnabledNow, readExpertsFlag } from "./experts-flag";
 
 // What the sidebar's Bots entry says about the page behind it — the pure half,
 // so the derivation is testable without a DOM or a poll (the shape
@@ -275,13 +274,11 @@ export function botsRowsNow(): BotPulseRow[] {
 
 /** THE EXPERTS, BESIDE THE BOTS (owner, 2026-11-25: "experts should have the
  *  same privilege as the bots"): the bots backend does not know them, so
- *  each self-poll reads `/api/experts` too while the switch is on. A failed
+ *  each self-poll reads `/api/experts` too. A failed
  *  read keeps the expert rows it had, so a pinned expert's ring does not
  *  blink off the rail. */
 async function expertRows(prev: readonly BotPulseRow[]): Promise<BotPulseRow[]> {
   try {
-    await readExpertsFlag();
-    if (!expertsEnabledNow()) return [];
     return (await listExperts()).map(expertPulseRow);
   } catch {
     return prev.filter((b) => b.expert);

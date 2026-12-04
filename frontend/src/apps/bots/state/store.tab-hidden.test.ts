@@ -27,8 +27,14 @@ const bot = (id: string, seq: number) => ({
   events: [{ seq, ts: 10, role: "done", text: "hello" }],
 });
 function answer(bots: unknown[]): void {
-  (globalThis as { fetch: unknown }).fetch = () =>
-    Promise.resolve(new Response(JSON.stringify({ ts: 1, usage: null, imessage: null, bots }), { status: 200, headers: { "Content-Type": "application/json" } }));
+  (globalThis as { fetch: unknown }).fetch = (url: string | URL) =>
+    Promise.resolve(
+      new Response(
+        // The poll reads the experts too (docs/experts.md): none here.
+        JSON.stringify(String(url).startsWith("/api/experts") ? [] : { ts: 1, usage: null, imessage: null, bots }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
 }
 
 beforeEach(() => {

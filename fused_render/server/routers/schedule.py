@@ -210,15 +210,11 @@ EXPERT_HOME = "This folder is an expert's home; open it from the Bots page."
 
 
 def expert_home_refusal(resolved: str):
-    """A 400 for a NEW TASK whose target is inside the experts root, with the flag on (agent._start refuses
-    such a start with the same sentence; refusing here, before anything is stored, leaves no broken row). A
-    string test first, so any other target costs no prefs read; with the flag off nothing changes."""
+    """A 400 for a NEW TASK whose target is inside the experts root (agent._start refuses such a start with the
+    same sentence; refusing here, before anything is stored, leaves no broken row). A pure string test."""
     try:
         from fused_render.experts import paths as sp_paths  # noqa: PLC0415
         if not sp_paths.is_inside_root(resolved):
-            return None
-        from fused_render.experts import flag as sp_flag  # noqa: PLC0415
-        if not sp_flag.on():
             return None
     except Exception:  # noqa: BLE001 — cannot tell: the start's own refusal still stands
         return None

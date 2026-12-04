@@ -1,9 +1,5 @@
 // WHERE EACH RAIL WINDOW FLOATS, LIVE (rail-move-lib header; owner,
-// 2026-11-17). With free pins off: one position per WINDOW ("a" | "b"),
-// shared by every card of it — a swap inside window A (a ring, another ring,
-// the Tasks door, the + card) keeps it, because every one of them reads it
-// here; its stored half is the window's mark beside its pin (platform/lib
-// last-chat `windowPosMark`).
+// 2026-11-17).
 //
 // FREE PINS (rail-slots-lib; owner, 2026-11-24: "we should allow multiple
 // pins"): everything a PIN has is its own, kept under the pin's id (last-chat
@@ -18,22 +14,12 @@
 // once, on release.
 //
 // …and which window was pressed last, for the stacking (rail-move-lib
-// `raised`); with free pins also the PINS' order, last pressed on top
+// `raised`); also the PINS' order, last pressed on top
 // (`pinOrder`, `pinZ`).
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
-import {
-  pinIdSection,
-  pinPosIds,
-  pinPosRaw,
-  setPinPosRaw,
-  setWindowPosMark,
-  subscribePinPos,
-  subscribeWindowPosMark,
-  windowPosMark,
-} from "@platform/lib/last-chat";
+import { pinIdSection, pinPosIds, pinPosRaw, setPinPosRaw, subscribePinPos } from "@platform/lib/last-chat";
 import { clampPos, serialisePos, viewportOf, type Pos, type RailWindow, type Size } from "./rail-move-lib";
 import type { Box } from "./rail-peek-lib";
-import { railExtrasNow, subscribeRailExtras } from "./rail-extras-flag";
 import { parsePinMark, pushedPins, serialisePinBox, type PinAt, type PinMark, type PushedPos } from "./rail-slots-lib";
 
 /** A window ("a" | "b"), or a free pin's id (header). */
@@ -53,12 +39,13 @@ function notify(): void {
   for (const fn of [...subs]) fn();
 }
 
+/** A pin's stored box. A window ("a" | "b") is its section's non-pin, which
+ *  never floats: it has none. */
 function rawOf(key: MoveKey): string | null {
-  return isWin(key) ? windowPosMark(key) : pinPosRaw(key);
+  return isWin(key) ? null : pinPosRaw(key);
 }
 function writeRaw(key: MoveKey, raw: string | null): void {
-  if (isWin(key)) setWindowPosMark(key, raw);
-  else setPinPosRaw(key, raw);
+  if (!isWin(key)) setPinPosRaw(key, raw);
 }
 
 /** The parsed mark, kept per raw string so a re-read hands back the same
@@ -135,20 +122,20 @@ function pushedFor(key: MoveKey, mark: PinMark): PushedPos {
 }
 
 /** Where `key` floats now — the drag on now, else the stored mark (a pin
- *  drawn clear of a non-pin standing over it, free pins on) — or null while
+ *  drawn clear of a non-pin standing over it) — or null while
  *  it is docked (a window) or has no box (a pin). */
 export function windowPos(key: MoveKey): PushedPos | null {
   const drag = live.get(key);
   if (drag) return drag;
   const mark = stored(key);
   if (!mark) return null;
-  if (!railExtrasNow() || pushers.size === 0 || isWin(key)) return mark.pos;
+  if (pushers.size === 0 || isWin(key)) return mark.pos;
   return pushedFor(key, mark);
 }
 
 /** A FREE PIN'S FROZEN SIZE (rail-slots-lib "A PIN IS FROZEN WHERE IT
- *  STOOD"), or null: free pins off, no box, or a mark from before the switch
- *  — the chassis then draws the size it always drew. */
+ *  STOOD"), or null: no box, or a mark with no size — the chassis then draws
+ *  the size it always drew. */
 export function windowSize(key: MoveKey): Size | null {
   const size = frozenSize(key);
   // A PIN PUSHED UP AND CUT SHORT (rail-slots-lib `pushedPos` "UP FIRST") is
@@ -165,7 +152,7 @@ export function windowSize(key: MoveKey): Size | null {
 }
 /** The size a pin's mark holds — what a move or a freeze writes back. */
 function frozenSize(key: MoveKey): Size | null {
-  return railExtrasNow() ? (stored(key)?.size ?? null) : null;
+  return stored(key)?.size ?? null;
 }
 const cutSize = new Map<MoveKey, Size>();
 
@@ -185,17 +172,6 @@ export function commitWindowPos(key: MoveKey, pos: Pos | null): void {
   // A free pin's frozen size rides on in the mark through a move.
   const size = pos ? frozenSize(key) : null;
   writeRaw(key, pos && size ? serialisePinBox({ ...pos, ...size }) : serialisePos(pos));
-  notify();
-}
-
-/** A PIN'S MARK WITH A POSITION AND NO SIZE gets one (use-pin-box): a window
- *  pinned and dragged before the switch came on kept only where it stood, and
- *  drew at the shared non-pin size — which a non-pin's resize then changed
- *  under it. The position stays; a mark that has a size is left alone. */
-export function sizeWindowMark(key: MoveKey, size: Size): void {
-  const mark = stored(key);
-  if (!mark || mark.size) return;
-  writeRaw(key, serialisePinBox({ ...mark.pos, ...size }));
   notify();
 }
 
@@ -266,25 +242,11 @@ export function freezeFromDock(win: RailWindow, pinId: MoveKey): boolean {
   return true;
 }
 
-/** FREEZE FROM THE WINDOW'S OWN MARK (the switch turning on over a card held
- *  the old way): the box the window floated at becomes the pin's. */
-export function adoptWindowBox(win: RailWindow, pinId: MoveKey): boolean {
-  const raw = windowPosMark(win);
-  if (raw === null || rawOf(pinId) !== null) return false;
-  writeRaw(pinId, raw);
-  notify();
-  return true;
-}
-
 export function subscribeWindowPos(fn: () => void): () => void {
   subs.add(fn);
-  const offA = subscribeWindowPosMark("a", fn);
-  const offB = subscribeWindowPosMark("b", fn);
   const offPins = subscribePinPos(fn);
   return () => {
     subs.delete(fn);
-    offA();
-    offB();
     offPins();
   };
 }
@@ -302,7 +264,7 @@ function raisePin(pinId: MoveKey): void {
 /** A press inside one of `win`'s cards: it is the one on top — and, when the
  *  card is a free pin (`pinId`), that pin over every other pin. */
 export function noteFrontWindow(win: RailWindow, pinId: MoveKey | null = null): void {
-  if (pinId !== null && railExtrasNow() && !isWin(pinId)) raisePin(pinId);
+  if (pinId !== null && !isWin(pinId)) raisePin(pinId);
   if (front === win) return;
   front = win;
   notify();
@@ -333,10 +295,8 @@ export function pinZ(pinId: MoveKey): number {
   return Math.max(PIN_Z_FLOOR, PIN_Z_TOP - rank);
 }
 
-/** Is any of section `win`'s pins floating (free pins), or — off — window
- *  `win` itself? */
+/** Is any of section `win`'s pins floating? */
 export function sectionFloats(win: RailWindow): boolean {
-  if (!railExtrasNow()) return windowPos(win) !== null;
   return pinKeys().some((k) => pinIdSection(k) === win);
 }
 
@@ -350,9 +310,9 @@ export function sectionFloats(win: RailWindow): boolean {
  *  not feed. */
 const boxes = new Map<string, { win: RailWindow; box: Box; pin: MoveKey | null }>();
 
-/** `pin`: the card is a FREE PIN (rail-slots-lib), by its id — with free pins
- *  on a section has its non-pin and any number of pins at once, and they are
- *  told apart here. Off, no card says it. */
+/** `pin`: the card is a FREE PIN (rail-slots-lib), by its id — a section has
+ *  its non-pin and any number of pins at once, and they are told apart
+ *  here. */
 export function publishWindowBox(win: RailWindow, owner: string, box: Box | null, pin: MoveKey | null = null): void {
   const was = boxes.get(owner);
   boxes.delete(owner);
@@ -362,7 +322,7 @@ export function publishWindowBox(win: RailWindow, owner: string, box: Box | null
   // changes where the pin is drawn, and its readers must hear of it
   // (CodeRabbit on #2349: it stayed covered until something else moved).
   // The same publication again says nothing.
-  if (!railExtrasNow() || pushers.size === 0) return;
+  if (pushers.size === 0) return;
   const size = (e: { box: Box; pin: MoveKey | null } | undefined) => (e && e.pin ? `${e.pin}:${e.box.width}x${e.box.height}` : "");
   if (size(was) === size(box ? { box, pin } : undefined)) return;
   const key = pin ?? was?.pin ?? null;
@@ -371,8 +331,7 @@ export function publishWindowBox(win: RailWindow, owner: string, box: Box | null
 }
 
 /** Window `win`'s card up now (the newest publisher, should two overlap for
- *  a fade), or null — free pins off, where a window has the one card. A pin
- *  before a non-pin, as ever. */
+ *  a fade), or null. A pin before a non-pin, as ever. */
 export function windowBox(win: RailWindow): Box | null {
   let pin: Box | null = null;
   let dock: Box | null = null;
@@ -392,13 +351,11 @@ function gapBetween(a: Box, b: Box): number {
 }
 
 /** THE CARD A MAGNET REACHES FOR (useCardMove's head drag, every chassis'
- *  grips): free pins off, the other window's one card. On, a FLOATING card (a
- *  pin) lines up with the NEAREST other pin to it, any section ("guides
+ *  grips): a FLOATING card (a pin) lines up with the NEAREST other pin to it, any section ("guides
  *  between the pinned windows"; owner, 2026-11-24, many pins) — `near`: the
  *  card's own key and its box now; a docked one (a non-pin) with the other
  *  section's non-pin, the card it shares the rail's column with. */
 export function magnetBox(other: RailWindow, floating: boolean, near?: { self: MoveKey | null; box: Box | null }): Box | null {
-  if (!railExtrasNow()) return windowBox(other);
   if (!floating) return dockBox(other);
   const self = near?.self ?? null;
   const mine = near?.box ?? null;
@@ -475,7 +432,7 @@ export function publishPusher(win: RailWindow, owner: string, box: Box | null): 
 
 /** A NON-PIN CARD THAT PUSHES (rail-slots-lib): `box` while it is a
  *  clicked-open non-pin beside the rail, null otherwise — a hover's preview,
- *  a pinned card, a closed one, or free pins off; withdrawn on unmount. */
+ *  a pinned card or a closed one; withdrawn on unmount. */
 export function usePusher(win: RailWindow, box: Box | null): void {
   const owner = useRef<string | null>(null);
   if (owner.current === null) owner.current = `push-${++boxSeq}`;
@@ -492,10 +449,6 @@ export function usePusher(win: RailWindow, box: Box | null): void {
   useEffect(() => () => publishPusher(win, id, null), [win, id]);
 }
 
-// The switch going on or off re-reads every position: a pin is pushed, and
-// its frozen size read, only with free pins on.
-subscribeRailExtras(notify);
-
 /** Test seam. */
 export function resetRailMoveForTests(): void {
   live.clear();
@@ -505,8 +458,6 @@ export function resetRailMoveForTests(): void {
   pushers.clear();
   pushVersion += 1;
   solved = null;
-  setWindowPosMark("a", null);
-  setWindowPosMark("b", null);
   for (const k of pinPosIds()) setPinPosRaw(k, null);
   notify();
 }

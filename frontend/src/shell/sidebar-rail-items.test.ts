@@ -23,6 +23,7 @@ import {
   railStackPx,
   recentAt,
   refitTabsRail,
+  shiftClickBookmark,
   tabsRail,
   tasksRailDot,
   type RailSlot,
@@ -275,6 +276,31 @@ describe("refitTabsRail — a resize re-renders only when the fit changes", () =
     const shown = fitTabsRail(before, 10_000);
     // The desk grew: at the same height the fit is a new one.
     expect(refitTabsRail(shown, parts(5, 2), 10_000)).toEqual({ recents: 5, favs: 2 });
+  });
+});
+
+describe("shiftClickBookmark: the favourite a Shift+click landed on", () => {
+  type El = { sel: string[]; parent: El | null; attrs?: Record<string, string> };
+  const el = (sel: string[], parent: El | null = null, attrs: Record<string, string> = {}): El => ({ sel, parent, attrs });
+  const dom = (e: El) => ({
+    closest(s: string): unknown {
+      for (let at: El | null = e; at; at = at.parent) if (s.split(",").some((one) => at!.sel.includes(one.trim()))) return dom(at);
+      return null;
+    },
+    getAttribute: (n: string) => e.attrs?.[n] ?? null,
+  });
+  const pins = [{ id: "b1", url: "/explorer/view/a" }];
+  test("a Favourites row's id; a rail icon by its address", () => {
+    const row = el([".bookmark-row[data-id]"], null, { "data-id": "b9" });
+    expect(shiftClickBookmark(dom(el(["a[href]"], row, { href: "/explorer/view/z" })), pins)).toEqual({ id: "b9", url: "/explorer/view/z" });
+    const icon = el([".sidebar-rail-btn"], null, { href: "/explorer/view/a" });
+    expect(shiftClickBookmark(dom(icon), pins)).toEqual({ id: "b1", url: "/explorer/view/a" });
+  });
+  test("nothing for another entry, or an address off this server", () => {
+    expect(shiftClickBookmark(dom(el([".sidebar-rail-btn"], null, { href: "/marketplace" })), pins)).toBeNull();
+    expect(shiftClickBookmark(dom(el(["a"], null, { href: "/explorer/view/a" })), pins)).toBeNull();
+    const row = el([".bookmark-row[data-id]"], null, { "data-id": "b9" });
+    expect(shiftClickBookmark(dom(el(["a[href]"], row, { href: "https://x.org" })), pins)).toBeNull();
   });
 });
 

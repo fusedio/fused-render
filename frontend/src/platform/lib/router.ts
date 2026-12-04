@@ -177,7 +177,7 @@ const boot: { pathname: string; search: string } =
 // task UI. Same fixed-at-load contract as the prefix — the pages that honour it
 // carry it across their own replaceState writes (Scheduled's `?view=`, the peek
 // store's `?peek=`), so a refresh stays embedded.
-export const EMBED_PARAM = "embed";
+const EMBED_PARAM = "embed";
 
 // The query spelling alone — a framed shell route (`/tasks?embed=1`), never an
 // explorer pane/tab. Lets such a route keep its outbound explorer links on the
@@ -246,7 +246,7 @@ function isWorkspaceHostWin(win: Window): boolean {
 // LivePreview), and the flag GET /render takes to skip open recording (D301).
 // One name end to end: the card marks the embed shell, the shell forwards it
 // onto every /render URL it builds (Preview.tsx), the server skips the record.
-export const PREVIEW_PARAM = "_preview";
+const PREVIEW_PARAM = "_preview";
 
 // A same-origin ancestor frame carrying the thumbnail stamp. Inheritance is
 // the point: a PREVIEWED page may itself embed other apps (the tutorial
@@ -420,26 +420,6 @@ export function isPanelPath(pathname: string): boolean {
 // Read ONCE at module init, like the two above, and for a stronger reason than
 // theirs: a document cannot be re-parented into or out of a frame, so the fact
 // physically cannot change without a fresh load of this document.
-// A FRAME THAT NEVER SHOWS A SIDE PANE (owner, 2026-11-29: "in this small
-// popup window when i navigate through folder, the claude sidebar should never
-// pop up"): the page framed in a left sidebar card (shell/left-rail LeftPeek),
-// whose param boundary (claude-rail/peek-frame `PeekFrame` `noSide`) wears
-// `_fusedNoSidePane`. A mark on an ANCESTOR window, not a URL param — the
-// card's `_side=off` is dropped by the first hop inside the frame (navigate()
-// starts a fresh query). Read once: a document cannot be re-parented.
-export const NO_SIDE_PANE = (function inNoSideFrame(): boolean {
-  try {
-    let win: Window = window;
-    while (win !== win.parent) {
-      win = win.parent;
-      if ((win as Window & { _fusedNoSidePane?: boolean })._fusedNoSidePane === true) return true;
-    }
-  } catch {
-    // Cross-origin ancestor: not our card.
-  }
-  return false;
-})();
-
 export const IS_PANEL_PANE = (function inPanelHost(): boolean {
   try {
     let win: Window = window;

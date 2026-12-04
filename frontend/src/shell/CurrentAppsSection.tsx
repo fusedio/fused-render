@@ -34,7 +34,6 @@ import {
 } from "@platform/lib/api";
 import { setSidebarSectionOpen, useSidebarSectionOpen } from "@platform/ui/sidebar/sidebar-accordion";
 import SectionFold from "@platform/ui/sidebar/SectionFold";
-import { sidebarDoorProps, useSidebarDoor } from "@platform/ui/sidebar/sidebar-doors";
 import { applyIconPick } from "@platform/lib/app-icon";
 import { AppStar } from "@platform/ui/AppStar";
 import IconPicker, { type IconPick } from "@platform/ui/IconPicker";
@@ -425,9 +424,6 @@ function CurrentAppRow({
       onRemoved();
     }
   };
-  // SIDEBAR PREVIEWS (shell/left-rail): the row's hover card, when the
-  // sidebar's owner offers one — the collapsed rail icon's own card.
-  const door = useSidebarDoor((app.canvas ? "canvas:" : "app:") + app.path);
   const tip =
     app.path +
     (app.canvas && isWorkbenchEnv(app.canvas.env) ? " — " + ENV_NAMES[app.canvas.env].label : "") +
@@ -444,10 +440,8 @@ function CurrentAppRow({
         (app.running ? " is-running" : "") +
         (app.unread && !app.running ? " is-unread" : "")
       }
-      title={door?.quietTip ? undefined : tip}
-      {...sidebarDoorProps(door)}
+      title={tip}
       onContextMenu={(e) => {
-        door?.onContextMenu?.(e);
         // The memo's guess has no verbs yet (section `provisional`) — and no
         // native menu over it either.
         if (provisional) {
@@ -959,8 +953,6 @@ export default function CurrentAppsSection({ section = "projects" }: { section?:
   // modal (D489). The section ALWAYS renders: a door to "make one" is exactly
   // what an empty desk wants.
   const [composing, setComposing] = useState(false);
-  // The "+" row's hover card (Left sidebar preview): the hub, or the catalog.
-  const newDoor = useSidebarDoor(canvases ? "new-canvas" : "new-app");
   // "+ Canvas" goes to the catalog; Shift in a workspace host opens it in a
   // NEW TAB (SPEC §56 WS-45) — the row is no link, so the host's Shift rule
   // for sidebar links never sees it. No host: the same page, as before.
@@ -1022,11 +1014,9 @@ export default function CurrentAppsSection({ section = "projects" }: { section?:
             className="bookmark-row current-app-row current-app-new"
             role="button"
             tabIndex={0}
-            title={newDoor?.quietTip ? undefined : "New app"}
-            {...sidebarDoorProps(newDoor)}
+            title="New app"
             onClick={() => setComposing(true)}
             onKeyDown={(e) => {
-              newDoor?.onKeyDown?.(e);
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
                 setComposing(true);
@@ -1047,11 +1037,9 @@ export default function CurrentAppsSection({ section = "projects" }: { section?:
             className="bookmark-row current-app-row current-app-new"
             role="button"
             tabIndex={0}
-            title={newDoor?.quietTip ? undefined : "Open or create a canvas"}
-            {...sidebarDoorProps(newDoor)}
+            title="Open or create a canvas"
             onClick={(e) => openCanvases(e)}
             onKeyDown={(e) => {
-              newDoor?.onKeyDown?.(e);
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
                 openCanvases(e);
@@ -1148,8 +1136,7 @@ export default function CurrentAppsSection({ section = "projects" }: { section?:
 }
 
 /** The New-app composer's two parts — the optional name field and the
- *  composer — with the state between them, for the modal (`NewAppModal`) and
- *  the sidebar's "+ New app" hover card (`NewAppInline`). */
+ *  composer — with the state between them, for the modal (`NewAppModal`). */
 function useNewAppCompose(onCreated: () => void): { nameInput: React.ReactNode; composer: React.ReactNode } {
   const [name, setName] = useState("");
   const [nameNeeded, setNameNeeded] = useState(false);
@@ -1229,18 +1216,5 @@ export function NewAppModal({ onClose }: { onClose: () => void }) {
     >
       {composer}
     </Modal>
-  );
-}
-
-/** The same composer with no dialog around it: the sidebar's "+ New app"
- *  hover card (shell/left-rail LeftPeek; owner, 2026-11-27: "for + app only
- *  show the modal type UI"). */
-export function NewAppInline({ onCreated }: { onCreated: () => void }) {
-  const { nameInput, composer } = useNewAppCompose(onCreated);
-  return (
-    <div className="current-apps-compose current-apps-compose-inline">
-      <div className="current-apps-compose-inline-name">{nameInput}</div>
-      {composer}
-    </div>
   );
 }

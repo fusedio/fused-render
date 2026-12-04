@@ -127,7 +127,6 @@ import SnapshotError from "./SnapshotError";
 import { useAppPageSnapshot, type AppPageSnapshotState } from "./useAppPageSnapshot";
 import { TaskPeekFrame } from "./TaskPeekFrame";
 import { APP_PAGE_FIT_LABEL, useAppHeadFit, useAppTabbarFit } from "./app-page-fit";
-import { useTaskPeekEnabled } from "./task-peek-flag";
 import { CLAUDE_TAB, GIT_TAB, useAppPagePaneTab, type PaneTab } from "./useAppPagePaneTab";
 import type { DirMode } from "@apps/explorer/lib/dir-mode";
 import { SideCloseButton, SideTabs } from "@apps/explorer/SideChrome";
@@ -698,16 +697,14 @@ export default function AppPage({
   // THE SIDE PEEK, HOSTED BY THIS PAGE (2026-09-20 — the same panel `/tasks`
   // has, TaskPeekFrame.tsx): the frame is this WHOLE page, header and tab
   // strip included, so the panel runs the full height of the content area
-  // exactly as it does there. Only the Tasks tab can open one, and only while
-  // the feature is on; any other tab (and the flag's first null frames) leaves
-  // the page bare.
+  // exactly as it does there. Only the Tasks tab can open one; any other tab
+  // leaves the page bare.
   // THE HEADER AND THE TAB STRIP FOLD TO ICONS when the room runs out
   // (shell/app-page-fit.ts): measured, never a breakpoint. `data-fit` is how
   // many rungs have had to go; the stylesheet hides the words by it.
   const [headFit, headRef] = useAppHeadFit();
   const [tabbarFit, tabbarRef] = useAppTabbarFit();
-  const peekOn = useTaskPeekEnabled();
-  const peekable = peekOn === true && tab === "tasks";
+  const peekable = tab === "tasks";
 
   // ---- THE CLAUDE PANE AND ITS RAIL ------------------------------------------
   //

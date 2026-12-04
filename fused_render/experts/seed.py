@@ -1,7 +1,7 @@
 """The shipped experts (`shipped/<key>/`: `expert.json`, `subject.md` and `skills/*.md`).
 
-Each is installed once, while Experts and Canvases are both on: their subjects are canvases and the bucket the
-S3 tools read, which the Canvases switch gates. `<root>/.state/seeded.json` lists the keys installed, so one the
+Each is installed once, while Canvases is on: their subjects are canvases and the bucket the S3 tools read,
+which the Canvases switch gates. `<root>/.state/seeded.json` lists the keys installed, so one the
 user deletes stays deleted and one shipped later is still installed; one whose name the user already gave an
 expert of their own is marked done and not installed. Its skills are the files in `skills/` (`# Title`, then a
 `trigger:` line) turned into Claude Code skills whose description is the title and the trigger words. `"folder":
@@ -29,7 +29,7 @@ def seed() -> None:
     from fused_render import canvases
     from fused_render.shell import prefs
 
-    if not (prefs.experts_enabled() and prefs.canvases_enabled()):
+    if not prefs.canvases_enabled():
         return
     marker = os.path.join(paths.state_root(), "seeded.json")
     done = hm.read_json(marker, [])

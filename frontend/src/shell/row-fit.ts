@@ -529,10 +529,9 @@ export function useRowFit(
     readRef.current = () => {};
   };
   useLayoutEffect(() => {
-    // OFF MEANS NOTHING IS OBSERVED. The ladder arrived with the side peek and
-    // it is part of what the flag turns off, so with the feature down there is
-    // no ResizeObserver, no MutationObserver and no `data-fit` — the list is
-    // the list this page has always rendered (shell/task-peek-flag.ts).
+    // OFF MEANS NOTHING IS OBSERVED. The ladder arrived with the side peek,
+    // so with no peek hosted there is no ResizeObserver, no MutationObserver
+    // and no `data-fit` — the list is the list this page has always rendered.
     const el = enabled ? ref.current : null;
     if (!el) {
       unbind();
@@ -1081,14 +1080,10 @@ export function useStripFit(
   return [enabled ? level : 0, setEl];
 }
 
-export function useToolbarFit(enabled = true): [ToolbarFit, (el: HTMLElement | null) => void] {
-  const [level, setEl] = useStripFit(TOOLBAR_DROPS, enabled);
+export function useToolbarFit(): [ToolbarFit, (el: HTMLElement | null) => void] {
+  const [level, setEl] = useStripFit(TOOLBAR_DROPS);
   // An object, because the caller reads `.level` and a bare number would make
   // every call site of this hook change when the shape next grows.
-  const fit = useMemo<ToolbarFit>(() => (enabled ? { level } : OFF_FIT), [enabled, level]);
+  const fit = useMemo<ToolbarFit>(() => ({ level }), [level]);
   return [fit, setEl];
 }
-
-/** The verdict a disabled toolbar reports: nothing folded. A module constant so
- *  the identity is stable across renders. */
-const OFF_FIT: ToolbarFit = { level: 0 };

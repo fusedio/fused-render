@@ -9,7 +9,6 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 
 const { pollOnce, getState, setState } = await import("./store");
 const { setBotsRoot } = await import("../lib/root");
-const { publishExpertsEnabled, resetExpertsFlagForTests } = await import("@platform/lib/experts-flag");
 const { setBotsAvailableForTests } = await import("@platform/lib/bots-available");
 
 const realFetch = globalThis.fetch;
@@ -27,7 +26,6 @@ beforeEach(() => { calls.length = 0; });
 afterAll(() => {
   setBotsRoot(null);
   setBotsAvailableForTests(null);
-  resetExpertsFlagForTests();
   setState({ bots: [], sel: null, events: {}, cursors: {}, seen: {}, banner: { show: false, text: "" } });
   (globalThis as { fetch: unknown }).fetch = realFetch;
 });
@@ -36,7 +34,6 @@ describe("the experts-only Bots page (no bots on this server)", () => {
   test("the page lists the experts alone, never asks /api/bots, and shows no error", async () => {
     setBotsAvailableForTests(false);
     setBotsRoot({ isConnected: true } as HTMLElement);
-    publishExpertsEnabled(true);
     setState({ bots: [], sel: null });
     await pollOnce();
     expect(getState().bots.map((b) => b.id)).toEqual(["canvas"]);

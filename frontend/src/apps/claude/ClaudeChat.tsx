@@ -213,7 +213,6 @@ import {
   queueFlagReady,
   useProjectQueueEnabled,
   useChatRecapEnabled,
-  useBreakoutEnabled,
 } from "./feature-flag";
 import { WaitingCard, WaitingRow } from "./ui/Waiting";
 import { copyToTaskShots } from "./ui/taskShots";
@@ -1539,9 +1538,6 @@ function ChatBody(props: ChatBodyProps) {
   // flag owns outright: the waiting rows, and the composer's own follow-up note,
   // which the flag takes away (see the Composer's `queueOn`).
   const queueOn = useProjectQueueEnabled();
-  // Breakout is an opt-in beta: off, neither the composer button nor the
-  // per-turn "Breakout from here" renders.
-  const breakoutOn = useBreakoutEnabled();
   /**
    * THE PAGE OUTBOX (ui/outbox.ts) — lines typed while the latch above was
    * shut.
@@ -7228,7 +7224,7 @@ function ChatBody(props: ChatBodyProps) {
   // The same gate the bar's old button had: the kebab item and the right-click
   // on a message both start a breakout under it.
   const breakoutGate = !!(
-    breakoutOn && props.onBreakout && inChat && chatBackend === "claude" && state.sessionId && file
+    props.onBreakout && inChat && chatBackend === "claude" && state.sessionId && file
   );
   gateRef.current = breakoutGate;
   const togglePickingRef = useRef(togglePicking);
@@ -7833,7 +7829,7 @@ function ChatBody(props: ChatBodyProps) {
               {...(debugSent ? { onShowSent: setSent } : {})}
               onPullPending={onPullPending}
               {...(chatBackend === "claude" && !running && !props.breakout ? { onFork } : {})}
-              {...(chatBackend === "claude" && breakoutOn && props.onBreakout && pickProp ? { pick: pickProp } : {})}
+              {...(chatBackend === "claude" && props.onBreakout && pickProp ? { pick: pickProp } : {})}
               {...(breakoutGate ? { onBreakoutContext: onContextTurn } : {})}
               onOpenShot={openShot}
               paneNoun={pane.paneNoun}

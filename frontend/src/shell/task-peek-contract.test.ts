@@ -1,5 +1,6 @@
-// THE FLAG'S CONTRACT: with `task_peek_enabled` off, the Tasks page is the page
-// it was before any of this existed.
+// THE PEEK'S CONTRACT: where no side peek is hosted (a list with no host, a
+// toolbar with no fit), the Tasks page is the page it was before any of this
+// existed.
 //
 // That is a claim about ABSENCE, and absence is the one thing a feature's own
 // tests never check — every other suite here exercises the peek with the peek
@@ -29,9 +30,7 @@ const CARDS = read("TaskCards.tsx");
 const CALENDAR = read("ScheduleCalendar.tsx");
 const PAGE = read("Scheduled.tsx");
 const FRAME = read("TaskPeekFrame.tsx");
-const APP = read("App.tsx");
 const FIT = read("row-fit.ts");
-const FLAG = read("task-peek-flag.ts");
 const STORE = read("task-peek-store.ts");
 const SCHEDULE_CSS = read("../styles/schedule.css");
 const PEEK_CSS = read("../styles/task-peek.css");
@@ -57,7 +56,7 @@ beforeEach(() => {
   store.resetPeekStoreForTests();
 });
 
-describe("the store, with the feature off", () => {
+describe("the store, with no host", () => {
   it("refuses to open — which is what sends every view back to navigating", () => {
     // `performOpen` reads exactly this answer: false means "do what you always
     // did", and what it always did is `navigateUrl(intent.href)`.
@@ -86,35 +85,7 @@ describe("the store, with the feature off", () => {
   });
 });
 
-describe("the flag module", () => {
-  it("is the native chat's idiom, down to the tri-state", () => {
-    expect(FLAG).toContain("export function useTaskPeekFlag(): boolean | null");
-    expect(FLAG).toContain("export function useTaskPeekEnabled(): boolean");
-    expect(FLAG).toContain("export function publishTaskPeekEnabled");
-    expect(FLAG).toContain("export function resetTaskPeekFlagForTests");
-    // One shared read, a generation guard, and a bounded retry — the three
-    // things that make two mounts cost one GET.
-    expect(FLAG).toContain("let reading: Promise<void> | null = null;");
-    expect(FLAG).toContain("let generation = 0;");
-    expect(FLAG).toContain(".catch(() => getPrefs())");
-  });
-
-  it("reads the pref as ON unless a stored false says otherwise", () => {
-    // The panel is default ON (shell/prefs.py `task_peek_enabled`, 2026-09-17),
-    // so a server that predates the switch — which sends no `task_peek` at all —
-    // must read as ON, the same answer the pref itself would give.
-    expect(FLAG).toContain("p.task_peek?.enabled !== false");
-    expect(FLAG).not.toContain("p.task_peek?.enabled === true");
-  });
-
-  it("settles a failed read on the default rather than leaving it unknown", () => {
-    // `null` sticking would be a page that never decides which behaviour it has,
-    // and the boolean it settles on is the pref's own default (now `true`).
-    expect(FLAG).toContain("if (generation === departed) set(true);");
-  });
-});
-
-describe("the markup adds nothing when the feature is off", () => {
+describe("the markup adds nothing where no peek is hosted", () => {
   it("stamps the walk's attributes only behind the guard, in all four views", () => {
     for (const src of [VIEWS, CARDS, CALENDAR]) {
       // Every spread is conditional, and none is left bare. The attributes come
@@ -154,7 +125,6 @@ describe("the markup adds nothing when the feature is off", () => {
     expect(VIEWS).toContain('{...(peekOn ? { "data-fit": fit.level } : {})}');
     // …and the floor's own number is written on the same condition.
     expect(VIEWS).toContain('style={peekOn ? ({ "--tasks-row-need"');
-    expect(PAGE).toContain('{...(peekOn ? { "data-fit": toolbar.level } : {})}');
   });
 
   it("attaches no observers at all — the hooks return before they measure", () => {
@@ -164,38 +134,28 @@ describe("the markup adds nothing when the feature is off", () => {
     expect(FIT).toContain("if (!enabled || !el) return;");
     expect(FIT).toContain("return enabled ? fit : NO_FIT;");
     expect(FIT).toContain("return [enabled ? level : 0, setEl];");
-    // …and the toolbar's wrapper still answers the stable OFF verdict, so a
-    // disabled page does not get a fresh object every render either.
-    expect(FIT).toContain("(enabled ? { level } : OFF_FIT)");
   });
 
-  it("mounts no panel: the host is the flag, on /tasks and on the app page's Tasks tab alike", () => {
+  it("mounts a panel on /tasks and on the app page's Tasks tab alike", () => {
     // Since 2026-09-20 the scope no longer disarms the peek — the app page's
-    // Tasks tab hosts the same panel (TaskPeekFrame.tsx) — so the flag is the
-    // whole gate on the Tasks page, and the app page adds its own tab test.
+    // Tasks tab hosts the same panel (TaskPeekFrame.tsx) — and the app page
+    // adds its own tab test.
     // …except in the rail's Tasks card (TasksPeek, `inCard`; owner,
     // 2026-11-07), which hosts no side peek of its own.
     // …nor the Tasks tab of a workspace or the host's dialog copy of the
     // page (SPEC §56 WS-49): the window's right panel is their peek.
-    expect(PAGE).toContain("const peekable = peekFlag && !inCard && !wsTab && !dialog;");
+    expect(PAGE).toContain("const peekable = !inCard && !wsTab && !dialog;");
     expect(PAGE).toContain("if (!peekable) return page;");
     expect(FRAME).toContain('<div className="peek-shell">');
     // …and the OFF shells share no name with the peek's host, so no rule reaches them.
     expect(FRAME).toContain('<div ref={frameRef} className="peek-shell-frame">');
-    expect(read("AppPage.tsx")).toContain('const peekable = peekOn === true && tab === "tasks";');
+    expect(read("AppPage.tsx")).toContain('const peekable = tab === "tasks";');
   });
 
-  it("keeps the nav epoch's ignore list empty", () => {
-    // On main a traversal is judged on the whole URL; off, it still is.
-    expect(APP).toContain("const NO_PAGE_PARAMS: readonly string[] = [];");
-    // (The setup wizard's route ignores its own `?step=` first, peek or no peek.)
-    expect(APP).toContain("useNavEpoch(onWizard ? ONBOARDING_PAGE_PARAMS : taskPeekOn ? PAGE_PARAMS : NO_PAGE_PARAMS)");
-  });
-
-  it("leaves the sidebar's collapse exactly as it was", () => {
+  it("tucks the sidebar on collapse (the peek's motion)", () => {
     expect(SIDEBAR).toContain("const collapsing = tuckOnCollapse && sidebarCollapsed");
     expect(SIDEBAR).toContain("tuckOnCollapse?: boolean;");
-    expect(read("GlobalSidebar.tsx")).toContain("tuckOnCollapse={taskPeekOn}");
+    expect(read("GlobalSidebar.tsx")).toContain("        tuckOnCollapse\n");
   });
 });
 

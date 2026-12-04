@@ -22,9 +22,6 @@ import {
 } from "@platform/lib/sidebarstate";
 import { reopenWidth, resizeWidth } from "@platform/lib/panel-drag";
 import { useSidebarState } from "@platform/lib/hooks";
-import { activateHow, sidebarDoorProps, useSidebarDoor, type SidebarRailDoor } from "./sidebar-doors";
-
-export type { SidebarRailDoor } from "./sidebar-doors";
 
 /** One icon on the collapsed rail, and it is always a DESTINATION: click
     navigates there and the rail STAYS collapsed — only the chevron expands.
@@ -69,14 +66,8 @@ export interface SidebarRailItem {
       shell's Tasks dot). Drawn inside the button, which is the positioned
       ancestor it resolves against; the frame never says what it means. */
   badge?: React.ReactNode;
-  /** A HOVER CARD BEHIND THE ICON (the shell's "Left sidebar preview",
-      shell/left-rail): the owner's pointer, focus and key handlers and
-      attributes for the icon, run beside the frame's own. The frame stays
-      ignorant of what the card is; left out, the icon is exactly what it
-      always was. */
-  door?: SidebarRailDoor;
   /** A right-click menu of the icon's own (the shell's canvas doors: the
-      expanded row's menu). The door's own right-click runs first. */
+      expanded row's menu). */
   onContextMenu?: (e: React.MouseEvent<HTMLElement>) => void;
 }
 
@@ -116,22 +107,17 @@ function renderRailLead(item: SidebarRailItem) {
 
 /** `bare`: the lead was already drawn outside this item's scroll box. */
 function renderRailItem(item: SidebarRailItem, tip: RailTip, bare = false) {
-  const door = item.door;
-  // The tooltip, unless the icon's card speaks for it (`quietTip`).
   const showTip = (el: HTMLElement) => {
-    if (!door?.quietTip) tip.show(item.label, el);
+    tip.show(item.label, el);
   };
   const onFocus = (e: React.FocusEvent<HTMLElement>) => {
     showTip(e.currentTarget);
-    door?.onFocus?.(e);
   };
-  const onBlur = (e: React.FocusEvent<HTMLElement>) => {
+  const onBlur = () => {
     tip.hide();
-    door?.onBlur?.(e);
   };
   const railMenu = (e: React.MouseEvent<HTMLElement>) => {
     tip.hide();
-    door?.onContextMenu?.(e);
     item.onContextMenu?.(e);
   };
   return (
@@ -142,7 +128,6 @@ function renderRailItem(item: SidebarRailItem, tip: RailTip, bare = false) {
           type="button"
           className={"sidebar-rail-btn" + (item.active ? " active" : "")}
           aria-label={item.label}
-          {...sidebarDoorProps(door)}
           {...(item.onContextMenu ? { onContextMenu: railMenu } : {})}
           onMouseEnter={(e) => showTip(e.currentTarget)}
           onMouseLeave={tip.hide}
@@ -150,8 +135,6 @@ function renderRailItem(item: SidebarRailItem, tip: RailTip, bare = false) {
           onBlur={onBlur}
           onClick={(e) => {
             tip.hide();
-            // The door took the click (its card came up instead).
-            if (door?.onActivate?.(activateHow(e)) === true) return;
             item.onClick?.(e);
           }}
         >
@@ -166,7 +149,6 @@ function renderRailItem(item: SidebarRailItem, tip: RailTip, bare = false) {
             ((item.active ?? location.pathname === item.href) ? " active" : "")
           }
           aria-label={item.label}
-          {...sidebarDoorProps(door)}
           {...(item.onContextMenu ? { onContextMenu: railMenu } : {})}
           onMouseEnter={(e) => showTip(e.currentTarget)}
           onMouseLeave={tip.hide}
@@ -177,7 +159,6 @@ function renderRailItem(item: SidebarRailItem, tip: RailTip, bare = false) {
             // ⌘-click in a workspace: a new tab of the host (§56 WS-51).
             if (takeNewTabClick(e, item.href!)) return;
             e.preventDefault();
-            if (door?.onActivate?.(activateHow(e)) === true) return;
             if (item.onClick) item.onClick(e);
             else navigateUrl(item.href!);
           }}
@@ -207,11 +188,6 @@ export interface SidebarFrameProps {
    * may not read a shell pref, so the shell's own sidebar hands the answer down.
    */
   tuckOnCollapse?: boolean;
-  /** The sidebar's element (`nav#sidebar`, collapsed to its rail or
-      expanded — one node in both states) as it comes and goes. The shell's
-      hover cards stand beside it (shell/left-rail). Pass a STABLE function:
-      a new one each render is called with null and the element again. */
-  onRailEl?: (el: HTMLElement | null) => void;
   /** RAIL ONLY (the shell's workspace host, owner 2026-12-03: "we cannot
       expand the sidebar, it will always be left rail"): the rail whatever
       the saved collapsed state says, with no expand control, no seam to drag
@@ -241,11 +217,7 @@ export function NavItem({
   active,
   title,
   onClick,
-  doorKey,
 }: {
-  /** The row's key among the sidebar's hover cards (sidebar-doors): the
-      owner's hooks for it, if it offers any. */
-  doorKey?: string;
   /** Left out, the row is an ACTION: a native <button> running `onClick`. */
   href?: string;
   label: string;
@@ -270,8 +242,7 @@ export function NavItem({
       it renders a <button>. */
   onClick?: () => void;
 }) {
-  const door = useSidebarDoor(doorKey);
-  const tip = door?.quietTip ? undefined : title || undefined;
+  const tip = title || undefined;
   if (href === undefined) {
     return (
       <button
@@ -279,9 +250,7 @@ export function NavItem({
         id={id}
         title={tip}
         className={"sidebar-item" + (active ? " active" : "")}
-        {...sidebarDoorProps(door)}
-        onClick={(e) => {
-          if (door?.onActivate?.(activateHow(e)) === true) return;
+        onClick={() => {
           onClick?.();
         }}
       >
@@ -300,12 +269,10 @@ export function NavItem({
       id={id}
       title={tip}
       className={"sidebar-item" + ((active ?? location.pathname === href) ? " active" : "")}
-      {...sidebarDoorProps(door)}
       onClick={(e) => {
         // ⌘-click in a workspace: a new tab of the host (§56 WS-51).
         if (takeNewTabClick(e, href)) return;
         e.preventDefault();
-        if (door?.onActivate?.(activateHow(e)) === true) return;
         if (onClick) onClick();
         else navigateUrl(href);
       }}
@@ -330,7 +297,6 @@ export function SidebarFrame({
   rail,
   children,
   tuckOnCollapse = false,
-  onRailEl,
   railOnly = false,
   railHead,
   onRailSpace,
@@ -608,7 +574,6 @@ export function SidebarFrame({
           (resizing ? " sidebar-no-transition" : "") +
           (atBoot ? " sidebar-at-boot" : "")
         }
-        {...(onRailEl ? { ref: onRailEl } : {})}
       >
         {railOnly ? (
           // Rail only: no expand control — the owner's head item (the shell's
@@ -681,7 +646,6 @@ export function SidebarFrame({
         it would outrank the class and the panel would not narrow at all. */}
     <nav
       id="sidebar"
-      {...(onRailEl ? { ref: onRailEl } : {})}
       className={
         [
           tucking ? "sidebar-collapsed sidebar-tucking" : "",

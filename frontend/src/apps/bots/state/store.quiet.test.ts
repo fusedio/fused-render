@@ -17,7 +17,9 @@ const calls: string[] = [];
 function answer(body: unknown): void {
   (globalThis as { fetch: unknown }).fetch = (url: string | URL) => {
     calls.push(String(url));
-    return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } }));
+    // The experts (the rail's Bots card lists them too): none here.
+    const reply = String(url).startsWith("/api/experts") ? [] : body;
+    return Promise.resolve(new Response(JSON.stringify(reply), { status: 200, headers: { "Content-Type": "application/json" } }));
   };
 }
 
@@ -54,14 +56,17 @@ describe("the bots store off the page", () => {
     expect(botsMounted()).toBe(false);
     answer(reply);
     await pollOnce();
-    expect(getState().bots.map((b) => b.id)).toEqual(["b1"]);
+    // The bots (the experts' rows, cached for a while, may ride beside them).
+    expect(getState().bots.filter((b) => b.kind !== "expert").map((b) => b.id)).toEqual(["b1"]);
     expect(eventsOf("b1").map((e) => e.seq)).toEqual([1, 2]);
     // The page would land the bare door on the one bot; off it, nothing is
-    // selected and nothing but the poll itself was asked of the worker.
+    // selected and nothing but the poll itself (and the experts' list) was
+    // asked of the worker.
     expect(getState().sel).toBeNull();
-    expect(calls).toHaveLength(1);
-    expect(calls[0]).toContain("/api/bots?");
-    expect(calls[0]).toContain("shot_for=&fast=0");
+    const worker = calls.filter((c) => !c.startsWith("/api/experts"));
+    expect(worker).toHaveLength(1);
+    expect(worker[0]).toContain("/api/bots?");
+    expect(worker[0]).toContain("shot_for=&fast=0");
   });
 
   test("the quiet feed is held by its readers and released by the last", async () => {

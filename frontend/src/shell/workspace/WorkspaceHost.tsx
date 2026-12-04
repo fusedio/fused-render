@@ -2301,7 +2301,7 @@ export default function WorkspaceHost({
         {...(canvasSelect ? { onSelectNode: doors.onSelectNode, onTagSelect: doors.onTagSelect } : {})}
         panel={panel}
         otherPlaces={otherPlaces}
-        sectionCap={config.rail_section_cap_enabled === true}
+        sectionCap
       />
       {newApp && <NewAppModal onClose={() => setNewApp(false)} />}
       {/* THE WINDOW'S IN-APP SEARCH (SPEC §57): drawn here, over every tab,

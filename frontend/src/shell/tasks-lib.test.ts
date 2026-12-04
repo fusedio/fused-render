@@ -8258,9 +8258,9 @@ describe("what the List remembers between visits", () => {
     expect(LIST).toContain("new Set(memory.current.expanded)");
     // The list's own scroller, not the window's — which is also why this cannot
     // fight the chat's msg-anchor scroll on the other page.
-    // `data-fit` rides a conditional spread — it exists only while the side
-    // peek's flag is on (shell/task-peek-flag.ts), so an opted-out page renders
-    // the scroller exactly as it always did.
+    // `data-fit` rides a conditional spread — it exists only while a side
+    // peek is hosted (`usePeekHost`), so a list with none renders the
+    // scroller exactly as it always did.
     expect(LIST).toContain('<div\n        className={"tasks-list" + (groups ? " is-grouped" : "")}\n        ref={listRef}');
     expect(LIST).toContain('{...(peekOn ? { "data-fit": fit.level } : {})}');
     expect(LIST).toContain("onScroll={onScroll}");

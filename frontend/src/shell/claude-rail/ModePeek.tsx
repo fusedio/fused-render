@@ -115,7 +115,7 @@ function ModeCard({ mode }: { mode: string }) {
   // THE FRAME'S RULES (peek-frame): a press inside it pins a preview; a temp
   // card goes when the focus moves on into another frame.
   const temp = up && pinned && !held;
-  usePeekFrameRules({ store, frameRef, up, temp, pinOnBlur: true });
+  usePeekFrameRules({ store, frameRef, up, temp });
 
   const onOpen = facts?.onOpen;
   const noRoom = useCallback(() => onOpen?.(mode), [onOpen, mode]);

@@ -165,9 +165,8 @@ function sidebarStamp(): number {
  *  favourite's card) coming and going with no resize: the store's viewport
  *  ends at the host's right edge (task-peek-store `viewportWidth`).
  *
- *  `enabled` is the flag's, and it reaches all the way down to the listener: a
- *  reader who has opted out of the side peek is not paying for a resize handler
- *  on the Tasks page (shell/task-peek-flag.ts). */
+ *  `enabled` reaches all the way down to the listener: a page that hosts no
+ *  peek pays for no resize handler. */
 function useViewportWidth(enabled: boolean): number {
   const [w, setW] = useState(() => (typeof window === "undefined" ? 0 : window.innerWidth));
   useEffect(() => {

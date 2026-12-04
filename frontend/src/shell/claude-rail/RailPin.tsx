@@ -13,8 +13,7 @@
 //     tick for React's capture phase to say whether the press came from the
 //     card's own tree (a menu or picker portaled out of it).
 import { useCallback, useEffect, useRef, type Ref } from "react";
-import { pinWords, pressVerdict, viewPress, type PressTarget, type PressWhere } from "./rail-pin-lib";
-import { useRailExtras } from "./rail-extras-flag";
+import { pressVerdict, viewPress, type PressTarget, type PressWhere } from "./rail-pin-lib";
 import { pinHint } from "./rail-slots-lib";
 
 /** The pin glyph (owner, 2026-11-02: "BsFillPinAngleFill use this"; and
@@ -73,9 +72,8 @@ export function RailPinButton({
   // non-pin card, "Close" on a pin — with no cap a pin's press replaces
   // nothing, so the caption names nothing it would close and no pinned
   // window wears a red border for it (until 2026-11-24 they did).
-  const freePins = useRailExtras();
-  const words = freePins ? pinHint({ pinned }) : pinWords(pinned);
-  const closes = freePins && pinned;
+  const words = pinHint({ pinned });
+  const closes = pinned;
   const setRefs = useCallback(
     (el: HTMLButtonElement | null) => {
       if (typeof btnRef === "function") btnRef(el);
@@ -124,12 +122,6 @@ export function useTempOutside(o: {
   cardSelectors: readonly string[];
   ownSelectors: readonly string[];
   close: () => void;
-  /** Another view's reading of a press (the left sidebar's cards,
-   *  shell/left-rail): the classifier `pressVerdict` unless given. */
-  classify?: typeof pressVerdict;
-  /** The view's own "a press started in one of its windows" flag
-   *  (rail-pin-lib `viewPress`, the Claude rail's, unless given). */
-  viewFlag?: PressFlag;
 }): void {
   const now = useRef(o);
   now.current = o;
@@ -143,9 +135,8 @@ export function useTempOutside(o: {
       const at = now.current;
       // The DOM's half now (the target may leave the page before the tick);
       // React's half — a press from the card's own tree — at the tick.
-      const classify = at.classify ?? pressVerdict;
-      const view = at.viewFlag ?? viewPress;
-      const dom: PressWhere = classify(el, {
+      const view = viewPress;
+      const dom: PressWhere = pressVerdict(el, {
         pressedInside: false,
         cardSelectors: at.cardSelectors,
         ownSelectors: at.ownSelectors,

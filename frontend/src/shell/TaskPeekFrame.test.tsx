@@ -190,7 +190,7 @@ describe("the two hosts", () => {
     // (The rail's Tasks card, `inCard`, is the one Scheduled that hosts none.)
     // …nor the Tasks tab of a workspace or the host's dialog copy of the
     // page (SPEC §56 WS-49): the window's right panel is their peek.
-    expect(PAGE).toContain("const peekable = peekFlag && !inCard && !wsTab && !dialog;");
+    expect(PAGE).toContain("const peekable = !inCard && !wsTab && !dialog;");
     expect(PAGE).not.toContain("!scope && peekOn");
     expect(PAGE).toContain("const slot = useTaskPeekSlot();");
     expect(PAGE).toContain("{slot ? createPortal(panel, slot) : null}");
@@ -205,7 +205,7 @@ describe("the two hosts", () => {
   });
 
   it("the app page frames the WHOLE page, only on the Tasks tab, only with the flag", () => {
-    expect(APP).toContain('const peekable = peekOn === true && tab === "tasks";');
+    expect(APP).toContain('const peekable = tab === "tasks";');
     // The wrap encloses `.app-page` — header, tab strip and panels alike.
     // Indented deeper again since the git peek rework (2026-09-22):
     // TaskPeekFrame now nests inside `.app-page-frame-slot`, itself inside

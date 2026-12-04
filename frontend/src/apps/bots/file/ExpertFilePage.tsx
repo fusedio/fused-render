@@ -103,8 +103,7 @@ export function ExpertFilePage({ path }: { path: string }) {
       })
       .catch((e: Error & { status?: number }) => {
         if (!live) return;
-        // Experts switched off: every /api/experts route answers the unknown-path 404.
-        setError(e.status === 404 ? "Experts are switched off. Turn them on in Preferences, then open this file again." : e.message || "Couldn't read this expert package");
+        setError(e.message || "Couldn't read this expert package");
       });
     return () => {
       live = false;

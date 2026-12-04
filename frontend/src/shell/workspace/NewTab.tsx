@@ -10,8 +10,8 @@
 // (`/new-tab`), so whatever is picked loads IN THIS TAB, in place of the
 // search, and the tab's own Back comes back to it.
 //
-//   - The box is the Home card's file search (FilesSearch in its card posture,
-//     LeftPeek `CardSearch`): the same ranking, keys and rows, its results
+//   - The box is Home's file search (FilesSearch in its card posture,
+//     `resultsHost`): the same ranking, keys and rows, its results
 //     laid out below the page's own rows. A result opens here.
 //   - While a query is typed, the open tabs whose label it names are listed
 //     above the results with "Switch to tab": picking one shows that tab and

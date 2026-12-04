@@ -79,11 +79,6 @@ export function useSlots(group: SlotGroup): readonly Slot[] {
   );
 }
 
-/** The id of the slot that is the group's non-pin now. */
-export function freeSlot(group: SlotGroup): string {
-  return groups[group].find((s) => s.pin === null)?.id ?? "x";
-}
-
 /** THE PIN'S PRESS: slot `id` — the free one — shows `pin` from now on, and
  *  a fresh free slot is made after it. A slot that is not free, or a pin some
  *  other open slot shows already, changes nothing. */
@@ -99,7 +94,7 @@ export function pinSlot(group: SlotGroup, id: string, pin: string): void {
 
 /** THE SLOTS FOLLOW THE MARKS (`pins`: what the group's marks pin now, in
  *  their order): a pin with no open slot gets one (a reload, a pin made in
- *  another document of the window, the switch coming on) — a slot fading out
+ *  another document of the window) — a slot fading out
  *  on that very pin comes back rather than a second one; a slot whose pin is
  *  gone fades out (`closing`) and is dropped SLOT_FADE_MS later. The free
  *  slot is never touched. */

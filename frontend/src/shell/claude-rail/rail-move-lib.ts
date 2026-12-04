@@ -14,10 +14,9 @@
 // for a few pixels of travel (`MOVE_THRESHOLD_PX`), so a plain click or a
 // double-click on the head never moves it.
 //
-// THE POSITION IS THE WINDOW'S (owner, 2026-11-17), not the task's or the
-// card's: another ring or door of the same window swaps what it shows and
-// keeps the floating position. Kept beside the pin marks (platform/lib
-// last-chat `windowPosMark`) for exactly as long as the pin.
+// THE POSITION IS THE PIN'S (free pins, rail-slots-lib; owner, 2026-11-24):
+// each pin keeps its own box beside the pin marks (platform/lib last-chat
+// `pinPosRaw`, rail-move-store) for exactly as long as the pin.
 //
 // Everything here needs no DOM, so each rule is proved on its own
 // (rail-move-lib.test.ts).
@@ -89,10 +88,6 @@ export function serialisePos(pos: Pos | null): string | null {
 export const MOVE_CONTROL_SELECTOR =
   'button, a, input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="menu"], [role="menuitem"]';
 
-/** A title whose own double-click renames it (TaskPeekWho, RailPeek's old
- *  head): that double-click is the rename's, not the dock's. */
-export const OWN_DBLCLICK_SELECTOR = ".task-side-peek-title, .claude-rail-peek-title";
-
 /** WHAT GRABS: THE HEAD'S FIRST ROW ONLY (owner, 2026-11-17: "instead of whole
  *  header draggable now the colored part 1st of the header is draggable for
  *  pinned chats") — the row a pinned window draws on the hover row's ground
@@ -119,12 +114,6 @@ export interface MoveTarget {
 export function headPress(el: MoveTarget | null, headSelector: string): "head" | "control" | "none" {
   if (!el || !el.closest(headSelector)) return "none";
   return el.closest(MOVE_CONTROL_SELECTOR) ? "control" : "head";
-}
-
-/** A double-click on the head that DOCKS a floating window: on the head's
- *  grab area, and not on a title whose double-click renames it. */
-export function headDocks(el: MoveTarget | null, headSelector: string): boolean {
-  return !!el && headPress(el, headSelector) === "head" && !el.closest(OWN_DBLCLICK_SELECTOR);
 }
 
 /** FLOATING: the window is pinned (held) and has a position. A hover or temp
@@ -400,15 +389,15 @@ export const BOTH_AXES: ResizeAxes = { x: true, y: true };
  *  card, BotPeek). Window A, docked, stands clear of window B's box and
  *  re-places itself as window B is resized — so its lines are only lines to
  *  stand on where they hold still:
- *    - window A FLOATS (or this card does): both axes — nothing moves it;
+ *    - this card FLOATS: both axes — nothing moves window A against it;
  *    - both docked, STACKED in the rail's column (right edges level): the x
  *      axis — window A keeps its left edge, its right edge and its middle
  *      whatever window B's width, while its top and bottom give way to
  *      window B's height;
  *    - both docked, window A BESIDE window B: none — its right edge follows
  *      window B's left one, and the magnet would chase it. */
-export function dockedBAxes(o: { floating: boolean; aFloats: boolean; mine: Box; other: Box | null }): ResizeAxes | null {
-  if (o.floating || o.aFloats) return BOTH_AXES;
+export function dockedBAxes(o: { floating: boolean; mine: Box; other: Box | null }): ResizeAxes | null {
+  if (o.floating) return BOTH_AXES;
   if (!o.other) return null;
   const level = Math.abs(o.other.left + o.other.width - (o.mine.left + o.mine.width)) <= 2;
   return level ? { x: true, y: false } : null;

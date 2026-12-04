@@ -1,14 +1,14 @@
-// THE TWO THINGS THAT ONLY BREAK WHEN THE FLAG ARRIVES LATE.
+// THE TWO THINGS THAT ONLY BREAK WHEN THE HOST ARRIVES LATE.
 //
-// `task_peek_enabled` is read asynchronously, so a page paints once with the
-// feature off and again with it on. Both bugs below are invisible in either
+// The peek's host arms in a layout effect (`useTaskPeekHost`), so a page
+// paints once with it off and again with it on. Both bugs below are invisible in either
 // steady state and appear only on that flip — which is every real load.
 //
 //   * A HOOK BEHIND THE FLAG. `usePeekHost()` starts false and turns true in a
 //     layout effect; a `usePeekedKey()` call behind that condition is a hook
 //     that APPEARS between two renders, and React throws outright.
-//   * A STALE ROUTE MARK. `useNavEpoch`'s ignore list gains `peek` when the
-//     pref lands, but the mark it compares a Back against was recorded before
+//   * A STALE ROUTE MARK. `useNavEpoch`'s ignore list gains `peek` late,
+//     but the mark it compares a Back against was recorded before
 //     that — so a traversal that only dropped `?peek=` looked like a different
 //     route and remounted the page.
 //

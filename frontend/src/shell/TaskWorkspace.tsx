@@ -273,7 +273,6 @@ function WorkspaceCard({
   task,
   selected,
   peeked,
-  peekOn,
   ports,
   reasons,
   holdRows,
@@ -295,7 +294,6 @@ function WorkspaceCard({
   bulk: BulkSelect;
   selected: boolean;
   peeked: boolean;
-  peekOn: boolean;
   ports: number[];
   /** The full hold list; the card prints the visible part and "clear" on none. */
   reasons: string[];
@@ -363,7 +361,7 @@ function WorkspaceCard({
       data-needs-you={needsYou(task) ? "1" : undefined}
       data-unread={task.unread > 0 ? "1" : undefined}
       aria-selected={selected}
-      {...(peekOn ? peekItemProps(task.key, peekOpenable(task)) : {})}
+      {...peekItemProps(task.key, peekOpenable(task))}
       onClick={(e) => {
         // A PRESS FROM A PORTAL IS NOT THE CARD'S (Bugbot, PR #2300): the a/b
         // ring's icon picker is portalled to the body and React bubbles its
@@ -505,7 +503,6 @@ export function TaskWorkspace({
   resetKey = "",
   allTasks,
   emptyLabel,
-  peekOn,
   onReload,
   onNewTask,
   onOpenDraft,
@@ -519,7 +516,6 @@ export function TaskWorkspace({
   /** Every task, archived included: the palette's corpus. */
   allTasks: Task[];
   emptyLabel: string;
-  peekOn: boolean;
   onReload: () => void;
   onNewTask: () => void;
   /** A draft row's press: reopens the New task form it was saved from (the
@@ -730,10 +726,10 @@ export function TaskWorkspace({
       return;
     }
     if (!peekOpenable(task)) return;
-    if (peekOn && openPeek(task.key)) return;
+    if (openPeek(task.key)) return;
     const intent = openThreadIntent(task);
     if (intent) navigateUrl(intent.href);
-  }, [peekOn, onOpenDraft]);
+  }, [onOpenDraft]);
 
   const archiveAsk = useArchiveConfirm();
   const doClose = useCallback(
@@ -782,12 +778,12 @@ export function TaskWorkspace({
           onReload();
           if (thenOpen) {
             setSelected(key);
-            if (peekOn) openPeek(key);
+            openPeek(key);
           }
         })
         .catch((e: Error) => notify({ title: e.message || "Could not reopen the task", tone: "error" }));
     },
-    [onReload, peekOn],
+    [onReload],
   );
 
   useEffect(() => {
@@ -815,7 +811,7 @@ export function TaskWorkspace({
           e.preventDefault();
           const to = moveSelection(st.rows, st.selected, action === "next" ? 1 : -1);
           setSelected(to);
-          if (to && st.peekedKey !== null && peekOn) openPeek(to);
+          if (to && st.peekedKey !== null) openPeek(to);
           return;
         }
         case "open":
@@ -892,7 +888,7 @@ export function TaskWorkspace({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, close, onNewTask, peekOn, togglePin]);
+  }, [open, close, onNewTask, togglePin]);
 
   useEffect(() => {
     if (!selected) return;
@@ -943,7 +939,6 @@ export function TaskWorkspace({
                     task={t}
                     selected={selected === t.key}
                     peeked={peekedKey === t.key}
-                    peekOn={peekOn}
                     ports={ports[t.key] ?? []}
                     reasons={reasons}
                     holdRows={holds[t.key] ?? []}

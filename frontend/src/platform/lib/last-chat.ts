@@ -248,28 +248,17 @@ export function useFavOpen(): string | null {
 }
 
 // MANY PINS (claude-rail rail-slots-lib "FREE PINS"; owner, 2026-11-24: "we
-// should allow multiple pins", cap "No cap"): with Rail extras on, each of
-// the three pin marks below is a LIST — every list task, door and + card
-// pinned in section A, every favourite and every bot pinned in section B —
-// kept under the same sessionStorage key as the one word it was. One item is
-// stored as that bare word, exactly as before (a value the earlier build
-// wrote reads as a one-item list, and with the switch off nothing else is
-// ever written); two or more as a JSON array of strings.
-//
-// Each list keeps two faces: the SCALAR one the rules of rail-pin-lib have
-// always read with the switch off (`aPinned`, `setAPinned` — the last item;
-// a set replaces the whole list), and the LIST one free pins read (`aPins`,
-// `addAPin`, `dropAPin`, `hasAPin`, `useAPins`). With at most one item the
-// two say the same thing.
+// should allow multiple pins", cap "No cap"): each of the three pin marks
+// below is a LIST — every list task, door and + card pinned in section A,
+// every favourite and every bot pinned in section B — read and written one
+// pin at a time (`aPins`, `addAPin`, `dropAPin`, `hasAPin`, `useAPins`, and
+// the same for favourites and bots). One item is stored as the bare word,
+// two or more as a JSON array of strings; either reads back as the list.
 interface ListMark {
   /** The items, oldest first — the same array while the stored value has not
    *  changed (`useSyncExternalStore` compares snapshots by identity). */
   list(): readonly string[];
-  /** The newest item, or null (the scalar face). */
-  last(): string | null;
   has(item: string): boolean;
-  /** Replace the whole list with `item` (or empty it: `null`). */
-  set(item: string | null): void;
   add(item: string): void;
   drop(item: string): void;
   subscribe(fn: () => void): () => void;
@@ -318,12 +307,7 @@ function listMark(store: MarkStore): ListMark {
   const write = (next: readonly string[]) => store.set(serialisePinList(next));
   return {
     list,
-    last: () => {
-      const l = list();
-      return l.length > 0 ? l[l.length - 1]! : null;
-    },
     has: (item) => list().includes(item),
-    set: (item) => write(item === null ? NO_ITEMS : [item]),
     add: (item) => {
       const l = list();
       if (!l.includes(item)) write([...l, item]);
@@ -337,28 +321,12 @@ function listMark(store: MarkStore): ListMark {
   };
 }
 
-// THE OPEN FAVOURITE'S PIN (claude-rail rail-pin-lib; owner, 2026-11-16):
-// which favourite's card the reader PINNED
-// in this window (the pin icon, a double-click on its ring) — the open card is
-// pinned while this names the open key, TEMP otherwise. sessionStorage
-// `fused-render:fav-pinned`, so a reload brings back only a pinned card
-// (FavouritePeek). FREE PINS: every pinned favourite (header "MANY PINS").
+// THE FAVOURITES' PINS (claude-rail rail-pin-lib; owner, 2026-11-16): every
+// favourite whose card the reader PINNED in this window (the pin icon, a
+// double-click on its ring), by task key (header "MANY PINS").
+// sessionStorage `fused-render:fav-pinned`, so a reload brings back only the
+// pinned cards (FavouritePeek).
 const favPinnedMark = listMark(markStore("fused-render:fav-pinned"));
-
-/** The favourite whose card is pinned in THIS window, by task key (the
- *  newest, with free pins). */
-export function favPinned(): string | null {
-  return favPinnedMark.last();
-}
-
-/** Pin `key`'s favourite card in this window, or let the pin go (`null`).
- *  Replaces every pin (the switch-off rule: one pinned favourite). */
-export function setFavPinned(key: string | null): void {
-  const was = favPinnedMark.list();
-  favPinnedMark.set(key);
-  for (const k of was) if (k !== key) settlePinPos(favPinId(k));
-  if (key === null) settlePos("b");
-}
 
 /** FREE PINS: every favourite pinned in this window, oldest first. */
 export function favPins(): readonly string[] {
@@ -376,41 +344,17 @@ export function dropFavPin(key: string): void {
   if (!favPinnedMark.has(key)) return;
   favPinnedMark.drop(key);
   settlePinPos(favPinId(key));
-  settlePos("b");
 }
 export function useFavPins(): readonly string[] {
   return useSyncExternalStore(favPinnedMark.subscribe, favPinnedMark.list, favPinnedMark.list);
 }
 
-// WINDOW A'S PIN (claude-rail rail-pin-lib; owner, 2026-11-16: "when we pin we
-// are pinning the window rather than the task"): what the pinned window A
-// shows in this window — `task:<key>`, `plus`, `tasks`, `bots`, `git`
-// (`aPinWord`) — or nothing while it is not pinned. sessionStorage
-// `fused-render:a-pinned`, so the pin outlives the rail that held it: a page
-// hop, a page with no rail, a reload (ClaudeRail's restore).
-// FREE PINS: every pinned section A card, each by its word (header "MANY
-// PINS").
+// SECTION A'S PINS (claude-rail rail-pin-lib, rail-slots-lib): every pinned
+// section A card in this window, each by its word — `task:<key>`, `plus`,
+// `tasks`, `bots`, `git`, `mode:<m>` (`aPinWord`; header "MANY PINS").
+// sessionStorage `fused-render:a-pinned`, so a pin outlives the rail that
+// held it: a page hop, a page with no rail, a reload.
 const aPinnedMark = listMark(markStore("fused-render:a-pinned"));
-
-/** What the pinned window A shows in THIS window, or null (the newest pin,
- *  with free pins). */
-export function aPinned(): string | null {
-  return aPinnedMark.last();
-}
-
-/** Pin window A on `word`, or let the pin go (`null`). Replaces every pin
- *  (the switch-off rule: one pinned window A). */
-export function setAPinned(word: string | null): void {
-  const was = aPinnedMark.list();
-  aPinnedMark.set(word);
-  for (const w of was) if (w !== word) settlePinPos(w);
-  if (word === null) settlePos("a");
-}
-
-/** What the pinned window A shows, live. */
-export function useAPinned(): string | null {
-  return useSyncExternalStore(aPinnedMark.subscribe, aPinnedMark.last, aPinnedMark.last);
-}
 
 /** FREE PINS: every section A pin's word, oldest first. */
 export function aPins(): readonly string[] {
@@ -428,7 +372,6 @@ export function dropAPin(word: string): void {
   if (!aPinnedMark.has(word)) return;
   aPinnedMark.drop(word);
   settlePinPos(word);
-  settlePos("a");
 }
 export function useAPins(): readonly string[] {
   return useSyncExternalStore(aPinnedMark.subscribe, aPinnedMark.list, aPinnedMark.list);
@@ -439,45 +382,18 @@ export function onFavPinnedStorage(e: Pick<StorageEvent, "key" | "storageArea">)
   favPinnedMark.onStorage(e);
 }
 
-/** The pinned favourite, live. */
-export function useFavPinned(): string | null {
-  return useSyncExternalStore(favPinnedMark.subscribe, favPinnedMark.last, favPinnedMark.last);
-}
-
-// THE OPEN BOT CARD IS PER WINDOW TOO (owner, 2026-11-08: "bots open in
+// THE PINNED BOT CARDS ARE PER WINDOW TOO (owner, 2026-11-08: "bots open in
 // window B close when I switch view, which is wrong — tasks open in window B
 // don't; they should only close on a switch to a task or another bot, or the
-// ×"): which pinned bot's card (ClaudeRail's BotPeek) is up in THIS window,
-// by bot id — sessionStorage `fused-render:bot-open`, the favourite's rule.
-// The rail is a page's (AppPage, FallbackRail) and remounts with the page,
-// where the favourite's card is the shell's; the mark is what lets the next
-// rail pick the card back up. A bot ring's press (pin) sets it, the ×, a
-// favourite opening or another bot's press clears or replaces it.
-// FREE PINS: every pinned bot (header "MANY PINS").
+// ×"): every bot whose card is pinned in THIS window, by bot id —
+// sessionStorage `fused-render:bot-open`, the favourite's rule (header "MANY
+// PINS"). The shell's pinned host (BotCardHost) reads it, so a page's view
+// switch or a reload picks the cards back up.
 const botOpenMark = listMark(markStore("fused-render:bot-open"));
 
-/** The bot whose card is pinned in THIS window, by id (the newest, with
- *  free pins). */
-export function botOpen(): string | null {
-  return botOpenMark.last();
-}
-
-/** Pin `id`'s bot card in this window, or let it go (`null`). Replaces every
- *  pin (the switch-off rule). */
-export function setBotOpen(id: string | null): void {
-  const was = botOpenMark.list();
-  botOpenMark.set(id);
-  for (const b of was) if (b !== id) settlePinPos(botPinId(b));
-  if (id === null) settlePos("b");
-}
-
-/** `onLastChatStorage`, for the open bot. */
+/** `onLastChatStorage`, for the pinned bots. */
 export function onBotOpenStorage(e: Pick<StorageEvent, "key" | "storageArea">): void {
   botOpenMark.onStorage(e);
-}
-
-export function useBotOpen(): string | null {
-  return useSyncExternalStore(botOpenMark.subscribe, botOpenMark.last, () => null);
 }
 
 /** FREE PINS: every bot pinned in this window, oldest first. */
@@ -494,14 +410,13 @@ export function dropBotPin(id: string): void {
   if (!botOpenMark.has(id)) return;
   botOpenMark.drop(id);
   settlePinPos(botPinId(id));
-  settlePos("b");
 }
 export function useBotPins(): readonly string[] {
   return useSyncExternalStore(botOpenMark.subscribe, botOpenMark.list, () => NO_ITEMS);
 }
 
 // A PIN'S ID (free pins): what its position, its stacking and its keyboard
-// are kept under. Section A's is its word as `aPinned` spells it (`task:<key>`,
+// are kept under. Section A's is its word as `aPins` spells it (`task:<key>`,
 // `plus`, `tasks`, `bots`, `git`, `mode:<m>`); section B's says which list it
 // is in — `fav:<key>`, `bot:<id>`. No word of section A starts so.
 export function favPinId(key: string): string {
@@ -525,66 +440,14 @@ export function pinnedIds(): string[] {
   return [...aPinnedMark.list(), ...favPinnedMark.list().map(favPinId), ...botOpenMark.list().map(botPinId)];
 }
 
-// WHERE A PINNED WINDOW FLOATS (claude-rail rail-move-lib; owner, 2026-11-17:
-// a pinned window A or B dragged by its head stays where it was put): one
-// position per window, JSON `{left, top}` — sessionStorage
-// `fused-render:a-pos` and `fused-render:fav-pos` (window B: the favourite's
-// card and the bot's card alike), beside the pins they belong to. It lives
-// EXACTLY AS LONG AS THE PIN: a page hop and a reload keep it with the pin, and
-// the pin going clears it.
-//
-// THE PIN GOING, NOT ITS MARK BLINKING: a swap inside a pinned window (a door
-// to a ring, a favourite to a bot) can clear the old card's mark a moment
-// before the new card writes its own — the pin is the window's and never went.
-// So the position is cleared only once the window's marks are STILL all empty
-// after that moment (`settlePos`, the next task).
-const aPosMark = markStore("fused-render:a-pos");
-const favPosMark = markStore("fused-render:fav-pos");
-const posMark = (win: "a" | "b"): MarkStore => (win === "a" ? aPosMark : favPosMark);
-/** Is the window pinned on any card right now (its marks)? */
-function windowPinnedNow(win: "a" | "b"): boolean {
-  return win === "a" ? aPinnedMark.list().length > 0 : favPinnedMark.list().length > 0 || botOpenMark.list().length > 0;
-}
-const settleTimers: Record<"a" | "b", ReturnType<typeof setTimeout> | null> = { a: null, b: null };
-function settlePos(win: "a" | "b"): void {
-  if (settleTimers[win] !== null || typeof setTimeout === "undefined") return;
-  settleTimers[win] = setTimeout(() => {
-    settleTimers[win] = null;
-    if (!windowPinnedNow(win)) posMark(win).set(null);
-  }, 0);
-}
-
-/** Window `win`'s stored position, as stored (rail-move-lib `parsePos` reads
- *  it), or null while it is docked. */
-export function windowPosMark(win: "a" | "b"): string | null {
-  return posMark(win).get();
-}
-
-/** Float window `win` at a stored position (rail-move-lib `serialisePos`), or
- *  dock it (`null`). */
-export function setWindowPosMark(win: "a" | "b", raw: string | null): void {
-  posMark(win).set(raw);
-}
-
-/** `subscribeLastChat`, for a window's position. */
-export function subscribeWindowPosMark(win: "a" | "b", fn: () => void): () => void {
-  return posMark(win).subscribe(fn);
-}
-
-/** `onLastChatStorage`, for the windows' positions. */
-export function onWindowPosStorage(e: Pick<StorageEvent, "key" | "storageArea">): void {
-  aPosMark.onStorage(e);
-  favPosMark.onStorage(e);
-  pinPosMark.onStorage(e);
-}
-
 // WHERE EACH FREE PIN FLOATS (claude-rail rail-slots-lib; owner, 2026-11-24:
 // many pins, each "its own frozen position AND size"): one box per PIN, not
 // per window — sessionStorage `fused-render:pin-pos`, a JSON object from pin
 // id (above) to the box's stored form (claude-rail rail-slots-lib
 // `serialisePinBox`, read back by `parsePinMark`). It lives exactly as long as
-// its pin: a pin let go has its box cleared a moment later (`settlePinPos`,
-// the window position's rule above), so the card fading out still reads it.
+// its pin: a pin let go has its box cleared a moment later (`settlePinPos`),
+// so the card fading out still reads it — and a swap that drops a pin's mark
+// a moment before it is written again keeps the box.
 const pinPosMark = markStore("fused-render:pin-pos");
 let pinPosRawSeen: string | null = null;
 let pinPosMap: Readonly<Record<string, string>> = Object.freeze({});
@@ -632,6 +495,11 @@ export function subscribePinPos(fn: () => void): () => void {
   return pinPosMark.subscribe(fn);
 }
 
+/** `onLastChatStorage`, for the pins' boxes. */
+export function onWindowPosStorage(e: Pick<StorageEvent, "key" | "storageArea">): void {
+  pinPosMark.onStorage(e);
+}
+
 const pinSettles = new Set<string>();
 function settlePinPos(id: string): void {
   if (typeof setTimeout === "undefined") {
@@ -646,24 +514,6 @@ function settlePinPos(id: string): void {
   }, 0);
 }
 
-// A position the window's storage kept with no pin beside it (the pin went in
-// a document that closed before its clear ran): docked.
-if (aPosMark.get() !== null && !windowPinnedNow("a")) aPosMark.set(null);
-if (favPosMark.get() !== null && !windowPinnedNow("b")) favPosMark.set(null);
-// …and a pin's box the same way.
+// A pin's box the window's storage kept with no pin beside it (the pin went
+// in a document that closed before its clear ran): cleared.
 for (const id of pinPosIds()) if (!isPinnedId(id)) setPinPosRaw(id, null);
-// A WINDOW'S BOX FROM THE EARLIER BUILD (one pin per section, its box kept
-// under the window's mark): the section's one pin adopts it as its own, so a
-// reload into this build finds the pin where it stood. The window's mark is
-// left as it is — the switch-off rules still read it.
-adoptLegacyWindowBoxes();
-/** The adoption above (exported: the test seam that proves it). */
-export function adoptLegacyWindowBoxes(): void {
-  adoptWindowPos("a", aPinnedMark.list());
-  adoptWindowPos("b", [...favPinnedMark.list().map(favPinId), ...botOpenMark.list().map(botPinId)]);
-}
-function adoptWindowPos(win: "a" | "b", ids: readonly string[]): void {
-  const raw = posMark(win).get();
-  if (raw === null || ids.length !== 1 || pinPosRaw(ids[0]!) !== null) return;
-  setPinPosRaw(ids[0]!, raw);
-}

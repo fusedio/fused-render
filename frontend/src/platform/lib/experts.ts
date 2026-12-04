@@ -4,7 +4,6 @@
 import { useEffect, useState } from "react";
 import { getJson } from "./api";
 import { useAgentBackends } from "./agent-backends";
-import { useExpertsEnabled } from "./experts-flag";
 
 export interface Expert {
   id: string;
@@ -50,17 +49,15 @@ export function useExpertAgent(backend: string | null | undefined): string {
 
 export const listExperts = () => getJson<Expert[]>("/api/experts");
 
-/** The experts, read once per mount while the flag is on; empty when off. */
+/** The experts, read once per mount. */
 export function useExperts(): Expert[] {
-  const on = useExpertsEnabled();
   const [rows, setRows] = useState<Expert[]>([]);
   useEffect(() => {
-    if (!on) return setRows([]);
     let live = true;
     listExperts().then((r) => live && setRows(r), () => {});
     return () => {
       live = false;
     };
-  }, [on]);
+  }, []);
   return rows;
 }

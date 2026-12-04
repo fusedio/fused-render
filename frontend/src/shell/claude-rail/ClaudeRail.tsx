@@ -238,7 +238,6 @@ import {
 import { Plus } from "lucide-react";
 import { getSchedule, markWholeTaskRead, type Task, type TaskPulseTask } from "@platform/lib/api";
 import { useBotsAvailable } from "@platform/lib/bots-available";
-import { useExpertsEnabled } from "@platform/lib/experts-flag";
 import type { ScreenPlace } from "@platform/lib/screen-context";
 import {
   onDraftChange,
@@ -272,11 +271,8 @@ import {
   clearFavOpen,
   favOpen,
   favOpenedAtMs,
-  favPinned,
-  aPinned,
   aPins,
   addAPin,
-  botOpen,
   botPinId,
   dropAPin,
   favPinId,
@@ -285,16 +281,12 @@ import {
   hasBotPin,
   hasFavPin,
   lastChatId,
-  setAPinned,
-  setBotOpen,
   setFavOpen,
-  setFavPinned,
   setLastChat,
   setLastFav,
   useAPins,
   useBotPins,
   useFavOpen,
-  useFavPinned,
   useFavPins,
   useLastChat,
 } from "@platform/lib/last-chat";
@@ -352,7 +344,6 @@ import {
   pulseFace,
   rowOf,
   statusWords,
-  placeClear,
   bottomClear,
   type Box,
 } from "./rail-peek-lib";
@@ -360,22 +351,18 @@ import { publishWindowABox, setSnapGuides } from "./card-snap";
 import { isPopoverEdge, popoverDrag } from "@platform/ui/modal/popover-place";
 import { FLOAT_GRIPS, POPOVER_HEAD_SELECTOR, floatPlacement, floatResize, railPressWindow, snapResize, viewportOf } from "./rail-move-lib";
 import {
-  adoptWindowBox,
   freezeFromDock,
   magnetBox,
   noteFrontWindow,
   publishPusher,
   publishWindowBox,
 } from "./rail-move-store";
-import { railExtrasNow, useRailExtras, useRailExtrasAnswer } from "./rail-extras-flag";
 import { useTaskSpriteSettled } from "@shell/task-sprite";
 import { aPinTask, aPinTasks, pinOf, placeColumn } from "./rail-slots-lib";
-import { focusPin, freeSlot, pinSlot, registerPinFocus, syncSlots, useSlots, type Slot } from "./rail-slots-store";
+import { focusPin, pinSlot, registerPinFocus, syncSlots, useSlots, type Slot } from "./rail-slots-store";
 import { PIN_A_ID, pinDomId, usePinHasBox } from "./use-pin-box";
 import { publishListCards, useListHosted, withdrawListCards } from "./rail-list-host-store";
 
-/** With free pins off the list's card has the one slot it always had. */
-const ONE_SLOT: readonly Slot[] = [{ id: "x", pin: null, closing: false }];
 /** THE PASSING FALLBACK RAIL (ClaudeRail "A PIN GOES WITH ITS RING"): the path
  *  a page's own rail last stood on — the path the document loaded on until
  *  one has. The shell's fallback rail standing on that same path is the gap
@@ -385,7 +372,7 @@ let pageRailPath = typeof location !== "undefined" ? location.pathname : "";
 const pinNoop = () => {};
 const pinNoRing = () => null;
 import { setRailResizing, useCardMove } from "./useCardMove";
-import { RAIL_BRIDGE_SELECTOR, aPinWord, cardMode, doorSelector, inFullModal, inRailView, pinnedTaskLands, readAPin, ringClick, ringSelector, viewPress, type APin } from "./rail-pin-lib";
+import { BRIDGE_SELECTOR, aPinWord, cardMode, doorSelector, inFullModal, inRailView, readAPin, ringClick, ringSelector, viewPress, type APin } from "./rail-pin-lib";
 import { PinAngle, RailPinButton, useTempOutside, type PressFlag } from "./RailPin";
 import {
   dismissFavHover,
@@ -897,7 +884,7 @@ export function ClaudeRail({
    *  with its own window A card (ModePeek, mode-peek-store) that draws the
    *  file in that mode — an item of its own, as the Git door is. `doors` is the page's mode menu less the active
    *  entry; `src` the frame for a mode; `onOpen` the menu's own switch.
-   *  Only with Rail extras on (`rail_extras_enabled`), and only a file page hands it. */
+   *  Only a file page hands it. */
   fileModes?: {
     path: string;
     doors: RailModeDoor[];
@@ -961,12 +948,12 @@ export function ClaudeRail({
    *  (claude-rail-lib `railRows`). The caller hands a stable array while
    *  nothing changed: the seats derive from it. */
   otherPlaces?: readonly RailPlace[];
-  /** CAPPED SECTIONS (flag `rail_section_cap_enabled`, "Rail: capped task
-   *  sections"; owner, 2026-11-30): a workspace's list is capped per
+  /** CAPPED SECTIONS (owner, 2026-11-30): a workspace's list is capped per
    *  section, three to six slots as the rail's height allows, each ending in
    *  a count item past that many tasks (`sectionSlots`, `capSections`), and
-   *  every door says its name in the rings' row. Off or absent: the
-   *  workspace rail of before — every task of every tab. */
+   *  every door says its name in the rings' row. The workspace host always
+   *  passes it; absent (a page's own rail, the shell's fallback rail): every
+   *  task. */
   sectionCap?: boolean;
 }) {
   const rows = useTasksPulseRows();
@@ -1047,14 +1034,11 @@ export function ClaudeRail({
   // HOVER / TEMP / PIN (rail-pin-lib; owner, 2026-11-16): a press makes a
   // card TEMP — one press outside closes it — and only its pin icon or a
   // double-click on its ring PINS it (held).
-  // FREE PINS (rail-slots-lib header; Rail extras, `rail_extras_enabled`): the pin is
+  // FREE PINS (rail-slots-lib header): the pin is
   // the TASK'S. A chat window is then a list of slots (rail-slots-store) —
   // its non-pin, which this rail's rings drive, and any number of pins
   // (owner, 2026-11-24), each frozen where it stood; a door's card and the +
   // pin where they are — and a ring's click never swaps what a pin shows.
-  const freePins = useRailExtras();
-  const freePinsRef = useRef(freePins);
-  freePinsRef.current = freePins;
   /** FREE PINS (many pins, 2026-11-24): every section A pin's word, every
    *  pinned favourite's key, every pinned bot's id (last-chat `aPins`,
    *  `favPins`, `botPins`). */
@@ -1313,8 +1297,8 @@ export function ClaudeRail({
   useLayoutEffect(() => {
     if (!heldKey) return;
     if (baseSeats.some((s) => s.pulse.key === heldKey)) return;
-    // (With the pin too — rail-pin-lib `pinnedTaskLands`; owner, 2026-11-16:
-    // a pinned window whose task this view does not list "we just close".)
+    // (With the pin too — owner, 2026-11-16: a pinned window whose task
+    // this view does not list "we just close".)
     setHeld(false);
     intent.dismiss();
   }, [heldKey, baseSeats, intent]);
@@ -1480,11 +1464,7 @@ export function ClaudeRail({
   // functions are read through a ref (they are new on every render).
   const fileModesRef = useRef(fileModes);
   fileModesRef.current = fileModes;
-  // Behind Rail extras (`rail_extras_enabled`, rail-extras-flag):
-  // off, no door is drawn and nothing is published, so no card stands.
-  const modeDoorsAnswer = useRailExtrasAnswer();
-  const modeDoorsOn = modeDoorsAnswer === true;
-  const modeDoors = modeDoorsOn && fileModes ? fileModes.doors : NO_MODE_DOORS;
+  const modeDoors = fileModes ? fileModes.doors : NO_MODE_DOORS;
   const modeSig =
     modeDoors.length > 0 ? [fileModes?.path, fileModes?.rev ?? "", ...modeDoors.map((d) => d.mode)].join("\n") : "";
   useLayoutEffect(() => {
@@ -1650,10 +1630,10 @@ export function ClaudeRail({
   // mounts a pinned chat too (one chat, one composer) — a list task's, nor a
   // favourite's pinned in section B.
   const aSlots = useSlots("a");
-  const pinKeysA = useMemo(() => (freePins ? aPinTasks(aWords) : []), [freePins, aWords]);
+  const pinKeysA = useMemo(() => aPinTasks(aWords), [aWords]);
   useLayoutEffect(() => {
-    if (freePins) syncSlots("a", pinKeysA);
-  }, [freePins, pinKeysA]);
+    syncSlots("a", pinKeysA);
+  }, [pinKeysA]);
   const pinSeatOf = (key: string): RailRow | null => {
     const seat = seats.find((x) => x.pulse.key === key);
     if (seat) return seat;
@@ -1673,7 +1653,7 @@ export function ClaudeRail({
       if (!t || t.status === "archived") dropAPin(aPinWord({ kind: "task", key }));
     }
   }, [pinKeysA, rows]);
-  const pinnedKeysAll = useMemo(() => new Set(freePins ? [...pinKeysA, ...favPinKeys] : []), [freePins, pinKeysA, favPinKeys]);
+  const pinnedKeysAll = useMemo(() => new Set([...pinKeysA, ...favPinKeys]), [pinKeysA, favPinKeys]);
   const freeSeat = peekSeat && pinnedKeysAll.has(peekSeat.pulse.key) ? null : peekSeat;
   const freeKept = useMemo(
     () => (pinnedKeysAll.size > 0 ? keptSeats.filter((x) => !pinnedKeysAll.has(x.pulse.key)) : keptSeats),
@@ -1718,7 +1698,7 @@ export function ClaudeRail({
     const onDown = (e: PointerEvent) => {
       const t = e.target as Node | null;
       const el = t instanceof Element ? t : null;
-      if (el?.closest(RAIL_BRIDGE_SELECTOR)) return;
+      if (el?.closest(BRIDGE_SELECTOR)) return;
       // A held card is not closed by any press outside it (header).
       if (heldRef.current) return;
       if (pinned) {
@@ -1854,11 +1834,8 @@ export function ClaudeRail({
   const setBotHeld = setBotCardHeld;
   const botHeldRef = useRef(false);
   botHeldRef.current = botHeld;
-  // THE PIN IS THE WINDOW'S (rail-pin-lib header): is window B — a
-  // favourite's card or a bot's — pinned right now? Read at a click.
-  // FREE PINS: never — the pin is the task's, and a click opens the non-pin.
-  const windowBPinned = (): boolean =>
-    !freePinsRef.current && (botHeldRef.current || (favOpen() !== null && favPinned() === favOpen()));
+  // FREE PINS: window B is never "pinned" at a click — the pin is the
+  // task's, and a click opens the non-pin.
   const botIntent = botCardIntent();
   // This rail's own rings, for the keyboard's way back; the store has them
   // too, by id, for whichever rail drew them last.
@@ -1920,7 +1897,7 @@ export function ClaudeRail({
     const onDown = (e: PointerEvent) => {
       const t = e.target as Node | null;
       const el = t instanceof Element ? t : null;
-      if (el?.closest(RAIL_BRIDGE_SELECTOR)) return;
+      if (el?.closest(BRIDGE_SELECTOR)) return;
       if (botHeldRef.current) return;
       if (botPinned) {
         // With the pin, the rail and its windows are the view (the list
@@ -2015,7 +1992,7 @@ export function ClaudeRail({
   const pressBotRing = (id: string, href: string) => {
     // FREE PINS (rail-slots-lib `slotClick` "raise"): a pinned bot's ring
     // brings ITS pinned window to the front, the keyboard into it.
-    if (freePinsRef.current && hasBotPin(id)) {
+    if (hasBotPin(id)) {
       hideHint();
       noteFrontWindow("b", botPinId(id));
       focusPin(botPinId(id));
@@ -2025,7 +2002,7 @@ export function ClaudeRail({
     // card is open does nothing — a ring opens, it is not a toggle (owner,
     // 2026-11-17); anything else opens the card temp.
     const own = botKey === id;
-    const act = ringClick({ mode: cardMode({ up: own, pinned: botPinned, held: botHeld }), own, windowPinned: windowBPinned() });
+    const act = ringClick({ mode: cardMode({ up: own, pinned: botPinned, held: botHeld }), own });
     if (act === "keep" || act === "close") {
       hideHint();
       if (act === "close") {
@@ -2040,7 +2017,6 @@ export function ClaudeRail({
     });
     takeWindowB();
     botIntent.press(id);
-    if (act === "pin") setBotHeld(true);
     hideHint();
     focusBotComposerSoon(id);
   };
@@ -2065,16 +2041,13 @@ export function ClaudeRail({
       e.preventDefault();
       // FREE PINS: the pinned bot's ring raises its pinned window (the
       // press's rule, `pressBotRing`) — never a second card on the same chat.
-      if (freePinsRef.current && hasBotPin(id)) {
+      if (hasBotPin(id)) {
         noteFrontWindow("b", botPinId(id));
         focusPin(botPinId(id));
         return;
       }
-      // The pin is the window's: the keyboard's swap keeps a pinned window B.
-      const keep = windowBPinned();
       takeWindowB();
       botIntent.showNow(id, true);
-      if (keep) setBotHeld(true);
       cardFocusSoon(BOT_PEEK_ID, () => !!botCardHandle()?.focusChat());
     } else if (e.key === "Escape" && botIntent.current && !botHeldRef.current) {
       e.preventDefault();
@@ -2125,11 +2098,10 @@ export function ClaudeRail({
   // read together, since the doors come and go with the file.
   const modeCardsNow = useModeCards();
   const anyModeCard = (f: (c: DoorCardState) => boolean): boolean => modeCardsNow.modes.some((m) => f(modeCardsNow.of(m)));
-  const modeUpAny = anyModeCard((c) => c.up);
   const modePinnedAny = anyModeCard((c) => c.up && c.pinned);
   // …one that a hover's preview would stand over (FREE PINS: a held card is
   // the section's pin, and silences nothing).
-  const modeNonPinPinned = anyModeCard((c) => c.up && c.pinned && !(freePins && c.held));
+  const modeNonPinPinned = anyModeCard((c) => c.up && c.pinned && !c.held);
   const pinnedUp = pinned && peekKey !== null;
   const botPinnedUp = botPinned && botKey !== null;
   const popPinnedUp = !!card?.pop && !!card.pinned;
@@ -2137,9 +2109,8 @@ export function ClaudeRail({
   const botsHeldUp = botsCard.up && botsCard.pinned;
   const gitHeldUp = gitCard.up && gitCard.pinned;
   const modeHeldUp = modePinnedAny;
-  // …AND, WITH THE PIN (rail-pin-lib `frameBlurCloses`), A TEMP FAVOURITE'S
-  // CARD: a press into the frame is outside it; a pinned one ignores it.
-  const favPinnedKey = useFavPinned();
+  // …AND A TEMP FAVOURITE'S CARD: a press into the frame (the canvas or app
+  // iframe, heard as the window's blur) is outside it; a pinned one ignores it.
   // (Free pins: the open favourite is never one of the pinned ones.)
   const favTempKey = openFavKey !== null && !favPinKeys.includes(openFavKey) ? openFavKey : null;
   const anyPinned = pinnedUp || botPinnedUp || popPinnedUp || tasksHeldUp || botsHeldUp || gitHeldUp || modeHeldUp || favTempKey !== null;
@@ -2164,8 +2135,7 @@ export function ClaudeRail({
         if (inFullModal(a)) return;
         if (pinnedNow.current.task && !heldRef.current && !document.getElementById(PEEK_ID)?.contains(a)) intent.dismiss();
         if (pinnedNow.current.bot && !botHeldRef.current && !document.getElementById(BOT_PEEK_ID)?.contains(a)) botIntent.dismiss();
-        // WITH THE PIN (rail-pin-lib `frameBlurCloses`): only a TEMP card
-        // goes; a pinned one ignores the frame.
+        // Only a TEMP card goes; a pinned one ignores the frame.
         if (pinnedNow.current.tasks && !tasksCardStore.state().held && !document.getElementById(TASKS_PEEK_ID)?.contains(a)) closeTasksCard();
         if (pinnedNow.current.bots && !botsCardStore.state().held && !document.getElementById(BOTS_PEEK_ID)?.contains(a)) closeBotsCard();
         if (pinnedNow.current.git && !gitCardStore.state().held && !document.getElementById(GIT_PEEK_ID)?.contains(a)) closeGitCard();
@@ -2206,12 +2176,9 @@ export function ClaudeRail({
       e.preventDefault();
       // FREE PINS: a pinned task's ring raises its pinned window.
       if (raisePinOf(t.key)) return;
-      const keep = windowBPinned();
       dismissFavHover();
       requestFavFocus(t.key);
       openFavourite(t, href);
-      // The pin is the window's: the keyboard's swap keeps a pinned window B.
-      if (keep) setFavPinned(t.key);
     } else if (e.key === "Escape") {
       dismissFavHover();
       // With the pin, a TEMP favourite's card goes on Escape too (one rule:
@@ -2391,27 +2358,16 @@ export function ClaudeRail({
   };
   const openPlusPinnedRef = useRef(openPlusPinned);
   openPlusPinnedRef.current = openPlusPinned;
-  // WINDOW A'S MARK (last-chat `aPinned`): what the pinned window shows, kept
+  // SECTION A'S PINS (last-chat `aPins`): every pinned card's word, kept
   // past this rail — a page hop, a page with no rail, a reload. The Tasks,
   // Bots and Git cards write theirs where their hold is (door-card-store);
-  // here, the list's card and the +'s. A card letting go (the unpin, the
-  // pane, its task gone) clears only a mark that still names it — a swap has
-  // rewritten it already. This rail going clears nothing.
+  // here, the list's card and the +'s. This rail going clears nothing.
   const listWord = held && peekKey ? aPinWord({ kind: "task", key: peekKey }) : null;
-  const listWordSeen = useRef<string | null>(null);
   useEffect(() => {
-    const was = listWordSeen.current;
-    listWordSeen.current = listWord;
-    // FREE PINS: the mark is a LIST of pins, and `setAPinned` replaces all of
-    // it — a card still held the old way as the switch comes on adds its word
-    // and wipes no other pin (Bugbot on #2450).
-    if (listWord) {
-      if (freePinsRef.current) addAPin(listWord);
-      else setAPinned(listWord);
-    }
-    // FREE PINS: this card never holds the mark — a mark it wrote before the
-    // switch came on is the shell's pinned window's now (below), and stays.
-    else if (was && !freePinsRef.current && aPinned() === was) setAPinned(null);
+    // FREE PINS: the mark is a LIST of pins — a card still held the old way
+    // adds its word and wipes no other pin (Bugbot on #2450). This card never
+    // clears the mark: it is the shell's pinned window's (below), and stays.
+    if (listWord) addAPin(listWord);
   }, [listWord]);
   const popUp = !!card?.pop;
   // THE + CARD'S RESIZE GUIDES GO WITH THE CARD (reviewer, 2026-11-18): the
@@ -2431,16 +2387,6 @@ export function ClaudeRail({
   }, [popUp, clearPopGuides]);
   useEffect(() => clearPopGuides, [clearPopGuides]);
   const popHeld = popUp && !!card?.held;
-  // LET GO: this + card was held and no longer is (its unpin). It stands
-  // beside the rail again at once — `popPlace` must not read it as a card
-  // that is about to be held (Bugbot on #2329: the unpinned + card stayed
-  // where it floated, the window's mark and position going a tick after the
-  // placement had been asked).
-  const popHeldOnce = useRef<{ seq: number | null; held: boolean }>({ seq: null, held: false });
-  const popSeqNow = card?.pop ? card.seq : null;
-  if (popHeldOnce.current.seq !== popSeqNow) popHeldOnce.current = { seq: popSeqNow, held: false };
-  if (popHeld) popHeldOnce.current.held = true;
-  const popLetGo = popHeldOnce.current.held && !popHeld;
   // THE + CARD MOVES WHEN PINNED (rail-move-lib; owner, 2026-11-17): it is
   // window A's, and floats at window A's position — the one the list's card
   // and the door cards read too, so a swap between them keeps it. The drag
@@ -2478,14 +2424,8 @@ export function ClaudeRail({
     popHeldSeen.current = popHeld;
     // FREE PINS: the + card's word joins section A's pins, and leaves them,
     // on its own (many pins, 2026-11-24).
-    if (freePinsRef.current) {
-      if (popHeld) addAPin(PLUS_PIN);
-      else if (was && popUp) dropAPin(PLUS_PIN);
-      return;
-    }
-    if (popHeld) setAPinned(aPinWord({ kind: "plus" }));
-    // Unpinned with the card still up; its close says so itself (`onClose`).
-    else if (was && popUp && aPinned() === aPinWord({ kind: "plus" })) setAPinned(null);
+    if (popHeld) addAPin(PLUS_PIN);
+    else if (was && popUp) dropAPin(PLUS_PIN);
   }, [popHeld, popUp]);
   // …AND THE PINNED WINDOW COMES BACK (owner, 2026-11-16): on a rail that
   // mounts with the mark set and nothing of window A up — the next page's
@@ -2531,74 +2471,14 @@ export function ClaudeRail({
     // comes back on its own door, each once — a pinned list task's window is
     // its slot's (`ListSlotCard`), and needs nothing from here. A card whose
     // door is not ready yet is waited for; the rest stand meanwhile.
-    if (freePinsRef.current) {
-      let waiting = false;
-      for (const word of aPins()) {
-        const pin = readAPin(word);
-        if (!pin || pin.kind === "task" || aRestoredWords.current.has(word)) continue;
-        if (restorePinnedDoor(pin)) aRestoredWords.current.add(word);
-        else waiting = true;
-      }
-      if (!waiting) aRestored.current = true;
-      return;
+    let waiting = false;
+    for (const word of aPins()) {
+      const pin = readAPin(word);
+      if (!pin || pin.kind === "task" || aRestoredWords.current.has(word)) continue;
+      if (restorePinnedDoor(pin)) aRestoredWords.current.add(word);
+      else waiting = true;
     }
-    const pin = readAPin(aPinned());
-    // A BOTS CARD PINNED BEFORE THE DOOR LEFT A WORKSPACE'S RAIL
-    // (`drawsBotsDoor`, WS-50): no door, no card — the mark goes, whatever
-    // else is up, as the free pins' orphan rule lets it go (`pinDoorGone`).
-    // Left standing it would read as a pinned window A (the + card's
-    // `aPinned() !== null`).
-    if (pin?.kind === "bots" && !drawsBotsDoor(panel)) {
-      aRestored.current = true;
-      setAPinned(null);
-      return;
-    }
-    if (!pin || intent.current !== null || cardRef.current || tasksCard.up || botsCard.up || gitCard.up || modeUpAny) {
-      aRestored.current = true;
-      return;
-    }
-    if (pin.kind === "task") {
-      // FREE PINS: a pinned task's window is the pinned slot's (below).
-      if (freePinsRef.current) {
-        aRestored.current = true;
-        return;
-      }
-      if (!tasksPulseLoaded() && rows.length === 0) return;
-      // The list's rings mount with the faces (`facesReady`), and a card
-      // pressed open with no ring to stand on is closed for good (RailPeek
-      // `onNoRoom`): wait for them (CodeRabbit, #2650).
-      if (!facesReady) return;
-      aRestored.current = true;
-      if (pinnedTaskLands({ inList: baseSeats.some((x) => x.pulse.key === pin.key) }) === "ring") {
-        intent.press(pin.key);
-        setHeld(true);
-      } else setAPinned(null);
-    } else if (pin.kind === "plus") {
-      aRestored.current = true;
-      openPlusPinnedRef.current();
-    } else if (pin.kind === "mode") {
-      // A mode's card comes back where this page has that mode's door; no
-      // such door, and the orphan rule below lets the mark go.
-      if (!modeDoors.some((d) => d.mode === pin.mode) || !modeCardsNow.of(pin.mode).ready) return;
-      aRestored.current = true;
-      const store = modeCardStore(pin.mode);
-      setModeCardRail(pin.mode, railRef.current);
-      store.intent().press(store.key);
-      store.setHeld(true);
-    } else {
-      const door =
-        pin.kind === "tasks"
-          ? { card: tasksCard, intent: tasksCardIntent, store: tasksCardStore, key: TASKS_CARD_KEY }
-          : pin.kind === "bots"
-            ? { card: botsCard, intent: botsCardIntent, store: botsCardStore, key: BOTS_CARD_KEY }
-            : { card: gitCard, intent: gitCardIntent, store: gitCardStore, key: GIT_CARD_KEY };
-      // Its card is not mounted yet (or has no room): wait for it.
-      if (!door.card.ready) return;
-      aRestored.current = true;
-      if (pin.kind === "git") setGitCardRail(railRef.current);
-      door.intent().press(door.key);
-      door.store.setHeld(true);
-    }
+    if (!waiting) aRestored.current = true;
   }, [rows, baseSeats, intent, tasksCard, botsCard, gitCard, modeCardsNow, modeDoors, bootFallback, facesReady]);
   /** FREE PINS: one pinned door's card (or the + card) back on its door —
    *  held, at its own pin's box. True once done (or nothing to do), false
@@ -2671,10 +2551,8 @@ export function ClaudeRail({
       ? gitDoorKnown && gitRepo === null
       : mode !== null
         ? // A mode's card: its door is that mode's, on a file page that has
-          // it — judged once the doors' own switch has answered (a first
-          // load reads it as off until then, and a saved pin must not go
-          // for that; CodeRabbit on #2396).
-          modeDoorsAnswer !== null && !modeDoors.some((d) => d.mode === mode)
+          // it.
+          !modeDoors.some((d) => d.mode === mode)
         : door === "bots"
           ? // …and beside a workspace's panel there is no Bots door at all
             // (WS-50): a Bots card pinned before goes at once, as the Git
@@ -2683,7 +2561,7 @@ export function ClaudeRail({
           : false;
   };
   const pinOrphansA =
-    freePins && !bootFallback && (tasksPulseLoaded() || rows.length > 0)
+    !bootFallback && (tasksPulseLoaded() || rows.length > 0)
       ? aWords.filter((w) => {
           const key = aPinTask(w);
           return key !== null ? !seats.some((x) => x.pulse.key === key) : pinDoorGone(w);
@@ -2721,26 +2599,26 @@ export function ClaudeRail({
   // the list's card and the Tasks card alone. Window B — a favourite's hover
   // or open card, a bot's card — is the other section's: the popover neither
   // closes it nor is closed by it (the Tasks card's rule, below); it keeps
-  // CLEAR of it instead (`popPlace`, rail-peek-lib `placeClear`). Until
+  // CLEAR of it instead (`popPlace`, rail-slots-lib `placeColumn`). Until
   // 2026-11-08 a + hover put window B's clicked card down, and a favourite's
   // hover put the pinned popover down.
   // FREE PINS — THE ONE-CARD RULE IS THE NON-PINS' (rail-slots-lib): a card
   // HELD by its pin is the section's pinned window, and no other card coming
   // puts it down — a ring's click, a door's, the + open the non-pin beside
   // it. These are the rule's closes, a held card left out.
-  const popIsPin = (): boolean => freePinsRef.current && !!cardRef.current?.pop && !!cardRef.current.held;
+  const popIsPin = (): boolean => !!cardRef.current?.pop && !!cardRef.current.held;
   const yieldTasks = (): void => {
-    if (!(freePinsRef.current && tasksCardStore.state().held)) closeTasksCard();
+    if (!tasksCardStore.state().held) closeTasksCard();
   };
   const yieldBots = (): void => {
-    if (!(freePinsRef.current && botsCardStore.state().held)) closeBotsCard();
+    if (!botsCardStore.state().held) closeBotsCard();
   };
   const yieldGit = (): void => {
-    if (!(freePinsRef.current && gitCardStore.state().held)) closeGitCard();
+    if (!gitCardStore.state().held) closeGitCard();
   };
   // …every mode card but `except` (the one that just came).
   const yieldMode = (except?: string): void => {
-    closeModeCards((m, c) => m === except || (freePinsRef.current && c.held));
+    closeModeCards((m, c) => m === except || c.held);
   };
   const popSeq = card?.pop ? card.seq : null;
   useEffect(() => {
@@ -2921,82 +2799,12 @@ export function ClaudeRail({
   const gitHeldNow = gitCard.up && gitCard.held;
   const modeHeldKey = modeCardsNow.modes.filter((m) => modeCardsNow.of(m).up && modeCardsNow.of(m).held).join("|");
   useEffect(() => {
-    if (!freePins) return;
     if (tasksHeldNow && !hasAPin("tasks")) closeTasksCard();
     if (botsHeldNow && !hasAPin("bots")) closeBotsCard();
     if (gitHeldNow && !hasAPin("git")) closeGitCard();
     closeModeCards((m, c) => c.held && !hasAPin(modeKey(m)));
     if (popHeld && !hasAPin(PLUS_PIN)) setCardCloseSignal((n) => n + 1);
-  }, [freePins, aWords, tasksHeldNow, botsHeldNow, gitHeldNow, modeHeldKey, popHeld]);
-  // …AND THE SWITCH TURNED ON OVER A CARD HELD THE OLD WAY (the list's, the
-  // bot's): its mark is a pinned task's or bot's now, and the shell's pinned
-  // window draws it — this rail's card, the non-pin, lets go, or the chat
-  // would stand twice.
-  // A card held where it DOCKED has no position of its own yet: frozen where
-  // it stands first, so the pinned window has a box to draw at; one that
-  // floated hands its window's box to its pin (rail-move-store
-  // `adoptWindowBox`).
-  // …AND TURNED OFF OVER FREE PINS: the shell's pinned windows are gone, and
-  // a mark that names a task or a bot with no held card of this rail behind it
-  // would say "window pinned" to the rules of rail-pin-lib with nothing up
-  // (the + card floated at the old pin's spot). The marks go — and of the
-  // door cards held as pins, the newest stays the window's one pin, the rest
-  // close (with the switch off a window has one).
-  const freeWas = useRef(freePins);
-  useEffect(() => {
-    const was = freeWas.current;
-    freeWas.current = freePins;
-    if (!freePins) {
-      if (!was) return;
-      const doors = aPins().filter((w) => readAPin(w) !== null && readAPin(w)?.kind !== "task");
-      const keep = doors.length > 0 ? doors[doors.length - 1]! : null;
-      if (aPins().length > 1 || (readAPin(aPinned())?.kind === "task" && !heldRef.current)) setAPinned(keep);
-      for (const door of doors) {
-        if (door === keep) continue;
-        if (door === "tasks") closeTasksCard();
-        else if (door === "bots") closeBotsCard();
-        else if (door === "git") closeGitCard();
-        else if (modeOfKey(door) !== null) closeModeCard(modeOfKey(door) as string);
-        else if (door === PLUS_PIN) setCardCloseSignal((n) => n + 1);
-      }
-      // A CHAT'S PIN DOES NOT CARRY OVER, one or many (Bugbot on #2450 asked
-      // for the newest to stay, as a door's does): a pinned bot or favourite
-      // has no card of this rail held behind it, and with the switch off a
-      // pin is a held card — one pinned favourite already went here
-      // (FavouritePeek: its key is no longer the open one), one pinned bot
-      // on the line below. Several go the same way.
-      if (botOpen() !== null && !botHeldRef.current) setBotOpen(null);
-      if (favPins().length > 1) setFavPinned(null);
-      return;
-    }
-    // A rail mounting with the switch already on: nothing turned (a reload's
-    // old boxes are adopted where the marks are read, platform/lib last-chat).
-    if (was) return;
-    // The card on screen KEEPS its place and its chat: its slot takes the
-    // pin's role (rail-slots-store), and the machine's card — the non-pin, a
-    // fresh slot's now — is put down.
-    const word = aPinned();
-    const key = aPinTask(word);
-    if (heldRef.current && word !== null && key !== null) {
-      if (!adoptWindowBox("a", word)) freezeFromDock("a", word);
-      pinSlot("a", freeSlot("a"), key);
-      setHeld(false);
-      intent.dismiss();
-    } else if (word !== null && key === null) {
-      // A door card or the + held the old way: its window's box is its pin's.
-      adoptWindowBox("a", word);
-    }
-    const bot = botOpen();
-    if (botHeldRef.current && bot !== null) {
-      if (!adoptWindowBox("b", botPinId(bot))) freezeFromDock("b", botPinId(bot));
-      pinSlot("bot", freeSlot("bot"), bot);
-      setBotHeld(false);
-      botIntent.dismiss();
-    }
-    const fav = favPinned();
-    if (fav !== null) adoptWindowBox("b", favPinId(fav));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [freePins]);
+  }, [aWords, tasksHeldNow, botsHeldNow, gitHeldNow, modeHeldKey, popHeld]);
   // ANOTHER WINDOW A CARD PINNED (the Tasks card by its door, the list card
   // by a ring) while a + or draft hover's read is still out: that preview
   // must not open over it when its delay runs out (plus-pop-lib
@@ -3134,8 +2942,7 @@ export function ClaudeRail({
   // one is open — never a pin (tasks.css). A hover's own preview is not a
   // window "open": with nothing pinned or clicked, hovers preview as before.
   const railQuiet =
-    freePins &&
-    (aWords.length > 0 ||
+    aWords.length > 0 ||
       favPinKeys.length > 0 ||
       botPinIds.length > 0 ||
       (pinned && peekKey !== null) ||
@@ -3145,7 +2952,7 @@ export function ClaudeRail({
       (gitCard.up && gitCard.pinned) ||
       modePinnedAny ||
       openFavKey !== null ||
-      (botPinned && botKey !== null));
+      (botPinned && botKey !== null);
   // BESIDE THE OPEN PANEL (WS-41) window A has no hover cards: a ring or a
   // door says its title only (Akshil, 2026-11-29), its click drives the panel.
   const aHovers = () =>
@@ -3155,10 +2962,10 @@ export function ClaudeRail({
       listPinned: pinned && peekKey !== null,
       // FREE PINS: a HELD card is the section's pin, not the non-pin a
       // hover's preview would stand over — it silences nothing.
-      popPinned: !!card?.pop && !!card.pinned && !(freePins && !!card.held),
-      tasksPinned: tasksCard.up && tasksCard.pinned && !(freePins && tasksCard.held),
-      botsPinned: botsCard.up && botsCard.pinned && !(freePins && botsCard.held),
-      gitPinned: gitCard.up && gitCard.pinned && !(freePins && gitCard.held),
+      popPinned: !!card?.pop && !!card.pinned && !card.held,
+      tasksPinned: tasksCard.up && tasksCard.pinned && !tasksCard.held,
+      botsPinned: botsCard.up && botsCard.pinned && !botsCard.held,
+      gitPinned: gitCard.up && gitCard.pinned && !gitCard.held,
       modePinned: modeNonPinPinned,
       modalCard: !!card && !card.pop,
     });
@@ -3208,29 +3015,22 @@ export function ClaudeRail({
   // (`favBox`): above it when there is room, beside it otherwise.
   const popPlace = useCallback(
     (want: { width: number; height: number }) => {
-      // FLOATING (rail-move-lib): at window A's position, inside the viewport.
-      // …from its FIRST placement: opened by a swap inside the pinned window,
-      // the card is up a render before it is held, and placed beside the rail
-      // for that render it slid across the page to where the window floats
-      // (owner, 2026-11-17: "window jumps"). The window is pinned while its
-      // mark stands, whichever card the mark still names.
-      // …but not a card that was held and LET GO (its unpin): docked.
+      // FLOATING (rail-move-lib): at its pin's position, inside the viewport.
       // FREE PINS: only its OWN pin floats it — the section's other pins
       // stand beside it — and at the size its pin froze.
-      const floatAt =
-        popMove.floating || (!freePins && !popLetGo && aPinned() !== null) ? popMove.at() : null;
-      if (floatAt) return floatPlacement(floatAt, (freePins ? popMove.size() : null) ?? want, viewportOf(window));
+      const floatAt = popMove.floating ? popMove.at() : null;
+      if (floatAt) return floatPlacement(floatAt, popMove.size() ?? want, viewportOf(window));
       const rail = railRef.current;
       const row = rail && rowOf(rail);
       const door = cardRef.current?.door;
       const anchor = door && door !== PLUS_DOOR ? draftCardBox() : plusRef.current?.getBoundingClientRect();
       if (!rail || !row || !anchor) return null;
-      return (freePins ? placeColumn : placeClear)(anchor, rail.getBoundingClientRect(), row.getBoundingClientRect(), favBox, {
+      return placeColumn(anchor, rail.getBoundingClientRect(), row.getBoundingClientRect(), favBox, {
         width: want.width,
         maxHeight: want.height,
       });
     },
-    [favBox, draftCardBox, popMove.floating, popLetGo, freePins],
+    [favBox, draftCardBox, popMove.floating],
   );
   // A DRAFT'S RING IS A POPOVER DOOR (owner, 2026-11-07: a draft "behaves
   // exactly like the +"): its hover previews the New task popover on its
@@ -3247,19 +3047,8 @@ export function ClaudeRail({
     draftDoors.current.set(row.key, { row, href });
     plusIntent.enterPlus(row.key);
   };
-  // THE PIN IS THE WINDOW'S (rail-pin-lib header; owner, 2026-11-16): is
-  // window A — whichever card it shows — pinned right now? Read at a click:
-  // a door of a pinned window swaps what it shows and the window stays
-  // pinned (`ringClick`'s `windowPinned`).
-  // FREE PINS: never — the pin is the task's, and a click opens the non-pin.
-  const windowAPinned = (): boolean =>
-    !freePinsRef.current &&
-    (heldRef.current ||
-      !!cardRef.current?.held ||
-      tasksCardStore.state().held ||
-      botsCardStore.state().held ||
-      gitCardStore.state().held ||
-      modeCards().modes.some((m) => modeCards().of(m).held));
+  // FREE PINS: window A is never "pinned" at a click (`ringClick`'s
+  // `windowPinned`) — the pin is the task's, and a click opens the non-pin.
   // A POPOVER DOOR'S CLICK WITH THE PIN (rail-pin-lib `ringClick`; the + and a
   // draft's ring): the door of an open card does nothing — a door opens, it
   // is not a toggle, and no double-click pins (owner, 2026-11-17) —, anything
@@ -3275,11 +3064,11 @@ export function ClaudeRail({
       // door swaps what the pinned card shows and it STAYS pinned, where it
       // is (CodeRabbit on #2349: the swap came up temp, and the pin was
       // silently let go). The one place the window's old rule still holds.
-      windowPinned: windowAPinned() || (freePinsRef.current && !!c?.pop && !!c.held),
+      windowPinned: !!c?.pop && !!c.held,
     });
     if (act === "keep") {
       // FREE PINS: the door of the pinned + card raises it over the pins.
-      if (freePinsRef.current && own && !!c?.held) noteFrontWindow("a", PLUS_PIN);
+      if (own && !!c?.held) noteFrontWindow("a", PLUS_PIN);
       return;
     }
     if (act === "close") {
@@ -3427,9 +3216,9 @@ export function ClaudeRail({
   // (`openFavourite`), which lands a round trip later: hence the ref.
   /** FREE PINS: `key` is pinned — ITS window comes to the front and takes
    *  the keyboard, in whichever section it was pinned. False when it is not
-   *  pinned (or free pins are off). */
+   *  pinned. */
   const raisePinOf = (key: string): boolean => {
-    const win = freePinsRef.current ? pinOf(key, { aWords: aPins(), favKeys: favPins() }) : null;
+    const win = pinOf(key, { aWords: aPins(), favKeys: favPins() });
     if (!win) return false;
     const pinId = win === "a" ? aPinWord({ kind: "task", key }) : favPinId(key);
     hideHint();
@@ -3473,13 +3262,11 @@ export function ClaudeRail({
       }
       // WITH THE PIN (rail-pin-lib `ringClick`): the ring of a TEMP card
       // closes it (owner, 2026-11-19); the ring of a pinned card does
-      // nothing; anything else opens the card temp — or pinned, in a pinned
-      // window (the pin is the window's). No double-click pins.
+      // nothing; anything else opens the card temp. No double-click pins.
       const own = pinNow.current.peekKey === t.key;
       const act = ringClick({
         mode: cardMode({ up: own, pinned: pinNow.current.pinned, held: heldRef.current }),
         own,
-        windowPinned: windowAPinned(),
       });
       if (act === "keep" || act === "close") {
         hideHint();
@@ -3489,7 +3276,7 @@ export function ClaudeRail({
         }
         return;
       }
-      setHeld(act === "pin");
+      setHeld(false);
       pressedHref.current = href;
       requestAnimationFrame(() => {
         pressedHref.current = null;
@@ -3566,17 +3353,14 @@ export function ClaudeRail({
   // red waits on the reader, yellow runs, green is news not yet seen (the
   // Tasks one suppressed while the Tasks page is the one on screen).
   const tasksPulse = useTasksPulse();
-  // The Bots door where the server offers Bots (`botsOffered`, above) — and
-  // where the experts are on without them (Windows: the Bots page still
-  // opens there, for the experts alone; docs/experts.md). The pulse
-  // reads `/api/bots*`, so it follows the bots themselves.
-  const expertsOn = useExpertsEnabled();
-  const botsDoor = botsOffered || expertsOn;
+  // The Bots door always: where the server offers no Bots (Windows) the Bots
+  // page still opens, for the experts alone (docs/experts.md). The pulse
+  // reads `/api/bots*`, so it follows the bots themselves (`botsOffered`).
   // …NEVER BESIDE A WORKSPACE'S PANEL (rail-panel `drawsBotsDoor`; owner,
   // 2026-12-01: "on the right rail remove the bots icon"): the Bots page is a
   // tab on the left there, and the door's card goes with the door (App mounts
   // no BotsPeek in a host). The pinned bots at the foot stay.
-  const botsDoorDrawn = botsDoor && drawsBotsDoor(panel);
+  const botsDoorDrawn = drawsBotsDoor(panel);
   const botsPulse = useBotsPulse(botsOffered);
   // THE DOORS WEAR THEIR WINDOW'S OPEN STATE (owner, 2026-11-09: "show
   // highlight only when the window is open, so we know this one made it
@@ -3593,49 +3377,6 @@ export function ClaudeRail({
   const here = typeof location === "undefined" ? "" : location.pathname;
   const tasksHere = here === "/tasks";
   const botsHere = isBotsPath(here);
-  // THE BOT CARD COMES BACK WITH THE RAIL (owner, 2026-11-08: "bots open in
-  // window B close when I switch view, which is wrong — tasks open in window
-  // B don't; a bot's card should only close on a switch to a task or another
-  // bot, or its ×"): the favourite's card is the shell's and stands through
-  // a page's view switch; this rail is the page's and remounts with it. The
-  // window's mark (last-chat `botOpen`) names the pinned bot; once the pulse
-  // lists it, the card is pinned again — unless a favourite's card holds
-  // window B, or the reader landed on the Bots page (the ring is the door
-  // there): then the mark goes. Once per mount, after the pulse's first
-  // answer.
-  const botRestored = useRef(false);
-  useEffect(() => {
-    if (botRestored.current || botNoRoom) return;
-    // FREE PINS: the mark is a PINNED bot's, and the bot window's pinned
-    // slot draws it (BotCardHost) — nothing for this rail to restore.
-    if (freePinsRef.current) {
-      botRestored.current = true;
-      return;
-    }
-    // The shell's card is up already (a view switch, not a reload): nothing
-    // to restore.
-    if (botIntent.current !== null) {
-      botRestored.current = true;
-      return;
-    }
-    const id = botOpen();
-    if (!id) {
-      botRestored.current = true;
-      return;
-    }
-    if (!bots.some((b) => b.id === id)) return;
-    botRestored.current = true;
-    // A favourite's card holds window B: the mark goes. (The Bots page is
-    // no reason — its rings open the card too; CodeRabbit on #2201.)
-    if (openFavKey) {
-      setBotOpen(null);
-      return;
-    }
-    botIntent.press(id);
-    // WITH THE PIN the mark is a pinned card's only (bot-card-store): it
-    // comes back pinned.
-    setBotHeld(true);
-  }, [botNoRoom, bots, openFavKey, botIntent]);
   const tasksDot =
     tasksPulse.attention + tasksPulse.blocked > 0
       ? "is-attention"
@@ -3725,14 +3466,10 @@ export function ClaudeRail({
     else if (act === "close" && tasksCard.held) {
       // FREE PINS (rail-slots-lib "A CARD IS PINNED AT MOST ONCE"): the door of
       // a pinned card RAISES it, the keyboard into it.
-      if (freePins) raiseDoorPin("tasks", focusTasksCard);
+      raiseDoorPin("tasks", focusTasksCard);
       return;
     }
-    else if (act === "pin" && windowAPinned()) {
-      // A click that opens it in a pinned window A: the pin is the window's.
-      tasksCardIntent().press(TASKS_CARD_KEY);
-      tasksCardStore.setHeld(true);
-    } else if (act === "close") closeTasksCard();
+    else if (act === "close") closeTasksCard();
     else {
       tasksCardIntent().press(TASKS_CARD_KEY);
       // An Enter on the door (`detail` 0: no pointer) takes the keyboard into
@@ -3825,15 +3562,14 @@ export function ClaudeRail({
       // card swaps to this one where it stands. Pinned on this one: the
       // Tasks door's own toggle — a temp card closes, a held one is raised.
       if (!mine || st.held) {
-        if (st.held && freePins) raiseDoorPin("tasks", focusTasksCard);
+        if (st.held) raiseDoorPin("tasks", focusTasksCard);
         return;
       }
       closeTasksCard();
       return;
     }
     tasksCardIntent().press(TASKS_CARD_KEY);
-    if (windowAPinned()) tasksCardStore.setHeld(true);
-    else if (e.detail === 0) cardFocusSoon(TASKS_PEEK_ID, focusTasksCard);
+    if (e.detail === 0) cardFocusSoon(TASKS_PEEK_ID, focusTasksCard);
   };
   /** ONE COUNT ITEM, in its section's last slot. */
   const moreOf = (section: RailSection, hidden: number) => {
@@ -3902,14 +3638,10 @@ export function ClaudeRail({
     if (act === "navigate") void navigateUrl("/bots");
     // With the pin the door toggles a temp card, ignores a held one (the Tasks door).
     else if (act === "close" && botsCard.held) {
-      if (freePins) raiseDoorPin("bots", focusBotsCard);
+      raiseDoorPin("bots", focusBotsCard);
       return;
     }
-    else if (act === "pin" && windowAPinned()) {
-      // A click that opens it in a pinned window A: the pin is the window's.
-      botsCardIntent().press(BOTS_CARD_KEY);
-      botsCardStore.setHeld(true);
-    } else if (act === "close") closeBotsCard();
+    else if (act === "close") closeBotsCard();
     else {
       botsCardIntent().press(BOTS_CARD_KEY);
       if (e.detail === 0) cardFocusSoon(BOTS_PEEK_ID, focusBotsCard);
@@ -3936,14 +3668,10 @@ export function ClaudeRail({
     if (act === "open") openGitRef.current?.();
     // With the pin the door toggles a temp card, ignores a held one (the Tasks door).
     else if (act === "close" && gitCard.held) {
-      if (freePins) raiseDoorPin("git", focusGitCard);
+      raiseDoorPin("git", focusGitCard);
       return;
     }
-    else if (act === "pin" && windowAPinned()) {
-      setGitCardRail(railRef.current);
-      gitCardIntent().press(GIT_CARD_KEY);
-      gitCardStore.setHeld(true);
-    } else if (act === "close") closeGitCard();
+    else if (act === "close") closeGitCard();
     else {
       // This rail opens it (an explorer split's two rails, two repositories).
       setGitCardRail(railRef.current);
@@ -3983,15 +3711,10 @@ export function ClaudeRail({
     if (act === "open") fileModesRef.current?.onOpen(mode);
     // With the pin the door toggles a temp card, ignores a held one (the Tasks door).
     else if (act === "close" && c.held) {
-      if (freePins) raiseDoorPin(modeKey(mode), () => store.focusCard());
+      raiseDoorPin(modeKey(mode), () => store.focusCard());
       return;
     }
-    else if (act === "pin" && windowAPinned()) {
-      // A click that opens it in a pinned window A: the pin is the window's.
-      setModeCardRail(mode, railRef.current);
-      store.intent().press(store.key);
-      store.setHeld(true);
-    } else if (act === "close") store.close();
+    else if (act === "close") store.close();
     else {
       // This rail opens it (an explorer split's two rails, two files).
       setModeCardRail(mode, railRef.current);
@@ -4076,7 +3799,7 @@ export function ClaudeRail({
   // css, it should be consistent"): beside the open panel, and wherever a
   // door has no card to show, it said its name in the app's small tooltip
   // while the ring beside it said its row. One panel for every item now —
-  // with the count items' flag (`sectionCap`), the change it came with.
+  // with the count items (`sectionCap`), the change it came with.
   const doorHint = (words: string, cardIsCaption: boolean, win: "a" | "b" | "none" = "a") => ({
     "data-hint": cardIsCaption ? "" : words,
     "data-hint-side": "left",
@@ -4127,10 +3850,10 @@ export function ClaudeRail({
                 // Window A held by the + popover or the Tasks card: the list's
                 // rings say their title (`aHovers` shows them no card).
                 windowAHeld:
-                  (!!card?.pop && !!card.pinned && !(freePins && !!card.held)) ||
-                  (tasksCard.up && tasksCard.pinned && !(freePins && tasksCard.held)) ||
-                  (botsCard.up && botsCard.pinned && !(freePins && botsCard.held)) ||
-                  (gitCard.up && gitCard.pinned && !(freePins && gitCard.held)) ||
+                  (!!card?.pop && !!card.pinned && !card.held) ||
+                  (tasksCard.up && tasksCard.pinned && !tasksCard.held) ||
+                  (botsCard.up && botsCard.pinned && !botsCard.held) ||
+                  (gitCard.up && gitCard.pinned && !gitCard.held) ||
                   modeNonPinPinned,
               });
               // The rings' own captions step aside for the card: a hover
@@ -4148,7 +3871,7 @@ export function ClaudeRail({
               // — its chat stands in its pinned window already (one chat, one
               // composer) — and says its title, the plain caption: its click
               // replaces no window, so no row and nothing dimmed.
-              const pinnedRing = freePins && pinOf(t.key, { aWords, favKeys: favPinKeys }) !== null;
+              const pinnedRing = pinOf(t.key, { aWords, favKeys: favPinKeys }) !== null;
               // …AND WITH ANY WINDOW OPEN (`railQuiet`) no other ring previews:
               // it says its row, the title alone. Not the ring of the non-pin
               // that is open — its window is its caption, as ever.
@@ -4262,7 +3985,7 @@ export function ClaudeRail({
                         ...(peeked ? { "aria-controls": foot ? FAV_PEEK_ID : PEEK_ID } : {}),
                         onKeyDown: foot ? onFavRingKey(t, href) : onRingKey(t.key),
                       }
-                    : freePins && !foot && wears.hovers && !driven
+                    : !foot && wears.hovers && !driven
                       ? {
                           // FREE PINS: a list ring that previews nothing — a
                           // window is open (`railQuiet`), or its own task is
@@ -4367,7 +4090,6 @@ export function ClaudeRail({
                       const act = ringClick({
                         mode: favRing ? (hasFavPin(t.key) ? "pinned" : "temp") : "closed",
                         own: favRing,
-                        windowPinned: windowBPinned(),
                       });
                       if (act === "close") {
                         clearFavOpen(t.key);
@@ -4376,7 +4098,6 @@ export function ClaudeRail({
                       if (act === "keep") return;
                       requestFavFocus(t.key);
                       openFavourite(t, href);
-                      if (act === "pin") setFavPinned(t.key);
                       return;
                     }
                     // DRIVING THE WORKSPACE'S PANEL (WS-21) a list ring's
@@ -4420,13 +4141,8 @@ export function ClaudeRail({
                     // FREE PINS: the pin is the task's — every ring of a
                     // pinned task wears it, in the list and in the favourites
                     // ("pin shown in task ring for pin tasks").
-                    freePins && !popDoor
-                      ? pinOf(t.key, { aWords, favKeys: favPinKeys }) !== null
-                      : foot
-                        ? favRing && favPinnedKey === t.key
-                        : popDoor
-                          ? popHeld && card?.door === t.key
-                          : peeked && held,
+                    // (A draft's ring — never in the foot — wears its + card's.)
+                    !popDoor ? pinOf(t.key, { aWords, favKeys: favPinKeys }) !== null : popHeld && card?.door === t.key,
                   )}
                   </>
                 </a>
@@ -4445,7 +4161,7 @@ export function ClaudeRail({
   plusPinRef.current = () => {
     // FREE PINS: a pinned card's seat is its × — it closes
     // (the chassis' way: its draft autosave, its fade).
-    if (freePinsRef.current && cardRef.current?.pop && cardRef.current.held) {
+    if (cardRef.current?.pop && cardRef.current.held) {
       setCardCloseSignal((n) => n + 1);
       return;
     }
@@ -4453,7 +4169,7 @@ export function ClaudeRail({
     // FREE PINS: the pin's press freezes the card where it stands, and its
     // word joins section A's pins at once — every other pin stays (many
     // pins, 2026-11-24).
-    if (freePinsRef.current && cardRef.current?.pop && !cardRef.current.held) {
+    if (cardRef.current?.pop && !cardRef.current.held) {
       freezeFromDock("a", PLUS_PIN);
       addAPin(PLUS_PIN);
     }
@@ -4492,10 +4208,7 @@ export function ClaudeRail({
           setCard(null);
           // The card's own close (not a rail going under it): a pinned +
           // lets the window's mark go.
-          if (card.pop && card.held) {
-            if (freePinsRef.current) dropAPin(PLUS_PIN);
-            else if (aPinned() === aPinWord({ kind: "plus" })) setAPinned(null);
-          }
+          if (card.pop && card.held) dropAPin(PLUS_PIN);
           if (card.pop) plusIntent.closed();
           // A preview nobody touched left nothing behind: the reader's
           // first act inside it pins it (plus-pop-lib.ts).
@@ -4541,7 +4254,7 @@ export function ClaudeRail({
                 // WINDOW A'S SIZE (owner, 2026-11-07): the remembered
                 // `canvasRailPeek`, else 420×640 — clamped inside the window
                 // by the chassis, the form scrolling inside it.
-                size: (freePins && popMove.floating ? popMove.size() : null) ?? railCardSize(getUiLayout().canvasRailPeek ?? null),
+                size: (popMove.floating ? popMove.size() : null) ?? railCardSize(getUiLayout().canvasRailPeek ?? null),
                 // …AND RESIZED LIKE IT (`savePopSize`): the grips on a
                 // pinned card only — a hover's preview is not a thing to
                 // drag. WITH THE PIN (design.md row 21): hover, temp and
@@ -4578,12 +4291,7 @@ export function ClaudeRail({
                       onResize: (size, changed, box) => {
                         // A FREE PIN'S RESIZE IS THE PIN'S ALONE: the
                         // window's frozen box, never the shared size.
-                        if (railExtrasNow()) {
-                          popMove.commitBox({ left: box.left, top: box.top, width: size.width, height: size.height });
-                          return;
-                        }
-                        popMove.setPos({ left: box.left, top: box.top });
-                        savePopSize(size, changed);
+                        popMove.commitBox({ left: box.left, top: box.top, width: size.width, height: size.height });
                       },
                     }
                   : {
@@ -4629,7 +4337,6 @@ export function ClaudeRail({
                 move: {
                   className: popMove.className,
                   onPointerDown: popMove.onPointerDown,
-                  onDoubleClick: popMove.onDoubleClick,
                   // A free pin stands in the pins' own stacking.
                   zIndex: popMove.z,
                 },
@@ -4639,15 +4346,11 @@ export function ClaudeRail({
                 // while it floats (window B then places itself alone) —
                 // and its live box for window B's head drag, docked or
                 // floating (rail-move-store).
-                onBox: freePins
-                  ? popMove.floating
-                    ? publishPlusPinBox
-                    : card.pinned
-                      ? publishPlusDockPush
-                      : publishPlusDockQuiet
-                  : popMove.floating
-                    ? publishPlusLiveBox
-                    : publishPlusBoxes,
+                onBox: popMove.floating
+                  ? publishPlusPinBox
+                  : card.pinned
+                    ? publishPlusDockPush
+                    : publishPlusDockQuiet,
                 // Per rail (a hop re-places the card beside the new rail).
                 placeKey: popPlaceKey,
                 // The row reshaping (the sidebar collapsing) re-places it.
@@ -4727,7 +4430,6 @@ export function ClaudeRail({
             // now — the hop may unmount this rail before it renders again.
             // FREE PINS: this card is the non-pin — a task the mark names is
             // a pinned window's, and this card's door lets nothing of it go.
-            if (!freePinsRef.current && readAPin(aPinned())?.kind === "task") setAPinned(null);
             dismissToRing();
           },
           onNoRoom,
@@ -4758,26 +4460,17 @@ export function ClaudeRail({
               // the section's pinned windows (every other pin stays: many
               // pins, 2026-11-24); the machine's card, the non-pin, is a
               // fresh slot's from here on and is put down.
-              if (freePinsRef.current) {
-                const word = aPinWord({ kind: "task", key });
-                freezeFromDock("a", word);
-                pinSlot("a", slot.id, key);
-                addAPin(word);
-                setHeld(false);
-                intent.dismiss();
-                return;
-              }
-              if (heldRef.current) {
-                setHeld(false);
-                return;
-              }
-              if (!intent.isPinned) intent.press(key);
-              setHeld(true);
+              const word = aPinWord({ kind: "task", key });
+              freezeFromDock("a", word);
+              pinSlot("a", slot.id, key);
+              addAPin(word);
+              setHeld(false);
+              intent.dismiss();
             },
           },
   });
-  const listCards = (freePins ? aSlots : ONE_SLOT).map((slot) => {
-    const isFree = !freePins || slot.pin === null;
+  const listCards = aSlots.map((slot) => {
+    const isFree = slot.pin === null;
     return {
       id: slot.id,
       pin: isFree ? null : slot.pin,
@@ -4787,7 +4480,7 @@ export function ClaudeRail({
         ) : null,
     };
   });
-  const listHosted = useListHosted() && freePins;
+  const listHosted = useListHosted();
   useLayoutEffect(() => {
     if (!listHosted) return;
     publishListCards(railToken.current, listCards);
@@ -5185,7 +4878,7 @@ export function ClaudeRail({
                   card &&
                   openFavKey === null &&
                   !(botPinned && botKey !== null && botKey !== b.id) &&
-                  !(freePins && botPinIds.includes(b.id)) &&
+                  !botPinIds.includes(b.id) &&
                   // …nor any face with a window open (`railQuiet`), bar the
                   // one whose own card that is.
                   !(railQuiet && !(botPinned && botKey === b.id));
@@ -5218,7 +4911,7 @@ export function ClaudeRail({
                       // The rings' row whenever the face says its name
                       // (2026-11-30: one tooltip style on the rail).
                       {...((railQuiet || sectionCap) && !hovers
-                        ? { "data-hint-row": "", "data-hint-window": freePins && botPinIds.includes(b.id) ? "none" : "b" }
+                        ? { "data-hint-row": "", "data-hint-window": botPinIds.includes(b.id) ? "none" : "b" }
                         : {})}
                       {...(card
                         ? {
@@ -5233,7 +4926,7 @@ export function ClaudeRail({
                             onPointerLeave: () => botIntent.leaveRing("pointer"),
                             onBlur: () => botIntent.leaveRing("focus"),
                           }
-                        : freePins && botPinIds.includes(b.id)
+                        : botPinIds.includes(b.id)
                           ? {
                               // …and keeps its ArrowLeft with no room for a
                               // card (`onBotRingKey` raises it).
@@ -5255,7 +4948,7 @@ export function ClaudeRail({
                         // window whatever room the row leaves (`pressBotRing`
                         // — CodeRabbit on #2349): it floats, and "no room for
                         // a card" is the non-pin's question.
-                        if (!card && !(freePins && botPinIds.includes(b.id))) {
+                        if (!card && !botPinIds.includes(b.id)) {
                           hideHint();
                           void navigateUrl(href);
                           return;
@@ -5272,7 +4965,7 @@ export function ClaudeRail({
                         ) : unread ? (
                           <span className="sidebar-rail-dot is-unread" aria-hidden="true" />
                         ) : null}
-                        {pinMark(freePins ? botPinIds.includes(b.id) : peeked && botHeld)}
+                        {pinMark(botPinIds.includes(b.id))}
                       </>
                     </a>
                   </div>
@@ -5283,7 +4976,7 @@ export function ClaudeRail({
         )}
       </div>
       {/* The list's chat card (built above, `listCards`): drawn here unless
-          the shell's host draws it (free pins; rail-list-host-store). */}
+          the shell's host draws it (rail-list-host-store). */}
       {!listHosted && listCards.map((c) => c.node)}
       {!hosted && card && renderCard(card)}
     </aside>

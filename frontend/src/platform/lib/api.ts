@@ -48,9 +48,6 @@ export interface Config {
   // `workspace_tabs_enabled` pref)? Here, not only in Prefs, because the shell
   // decides before its first render. Absent (older server) reads as off.
   workspace_tabs_enabled?: boolean;
-  // In a workspace: does the rail cap each section at three slots, the third
-  // a count item (`rail_section_cap_enabled`)? Absent reads as off.
-  rail_section_cap_enabled?: boolean;
   // Self-update state (fused_render/update/mac.py) — present only when the
   // packaged mac app started the update manager; absent on dev servers and
   // the Linux package (it updates through its supervisor).
@@ -1656,31 +1653,13 @@ export interface Prefs {
   // The in-chat recap fold (`chat_recap_enabled`, shell/prefs.py; DEFAULT ON).
   // Optional: absent (an older server) reads as on, like the server's default.
   chat_recap?: { enabled: boolean };
-  // Breakout side chats (`breakout_enabled`, shell/prefs.py; opt-in, off by
-  // default). Optional like `queue`: absent reads as off.
-  breakout?: { enabled: boolean };
-  // Experts (`experts_enabled`, shell/prefs.py; docs/experts.md).
-  // Experimental, off by default. Optional like `breakout`: absent reads as off.
-  experts?: { enabled: boolean };
   // The slow in-canvas screenshot fallback on a Mac
   // (`canvas_shot_slow_fallback_enabled`, shell/prefs.py; off by default).
   // Optional: absent (older server) reads as off.
   canvas_shot?: { slow_fallback: boolean };
-  // Rail extras (`rail_extras_enabled`, shell/prefs.py; off by default): a
-  // file's other views as doors above Git, and free
-  // pinned rail windows (exact place and size, a second window for the rest).
-  // Optional: absent (older server) reads as off.
-  rail_extras?: { enabled: boolean };
-  // Left sidebar preview (`left_rail_peek_enabled`, shell/prefs.py; off by
-  // default): the collapsed left sidebar's icons preview their page in a
-  // hover card (shell/left-rail). Optional: absent (older server) reads as off.
-  left_rail_peek?: { enabled: boolean };
   // Tabs and side panel (`workspace_tabs_enabled`, shell/prefs.py; off by
   // default, D1514). Optional: absent (older server) reads as off.
   workspace_tabs?: { enabled: boolean };
-  // Rail: three tasks a section (`rail_section_cap_enabled`, shell/prefs.py;
-  // off by default). Optional: absent (older server) reads as off.
-  rail_section_cap?: { enabled: boolean };
   // Stable AI titles: Tasks rows titled only by the stable `title` (`task_summary_titles_enabled`,
   // shell/prefs.py; off by default). Optional: absent reads as off.
   task_summary_titles?: { enabled: boolean };
@@ -1707,24 +1686,11 @@ export interface Prefs {
   /** Task keys pinned to the top of the Tasks page's Detailed view
    *  (shell/prefs.py `pinned_tasks`). */
   pinned_tasks?: string[];
-  /** Whether a task on the Tasks page opens in a side panel beside the list
-   *  instead of navigating away (shell/prefs.py `task_peek_enabled`) — always
-   *  `true` since 2026-09-20; the Preferences switch is gone. Optional because
-   *  a server that predates the field sends nothing — which reads as ON too. */
-  task_peek?: {
-    enabled: boolean;
-    /** …and the APP PAGE's Tasks tab does the same — always `true` since
-     *  2026-09-21 (shell/prefs.py `project_peek_enabled`); the flag and its
-     *  Preferences switch are gone. Optional: a server that predates the
-     *  field sends nothing, and nothing reads as on too. */
-    project?: boolean;
-  };
   /** Whether a finished-task notification fires for a session that entered
    *  from an interactive terminal, rather than only one started through
    *  fused-render's own Claude template (shell/prefs.py
-   *  `task_notify_terminal_sessions`, default off). Optional for the same
-   *  reason `task_peek` is: a server that predates the switch sends nothing,
-   *  and nothing reads as off — the default this branch fixed a bug by
+   *  `task_notify_terminal_sessions`, default off). Optional: a server that
+   *  predates the switch sends nothing, and nothing reads as off — the default this branch fixed a bug by
    *  choosing. See `Task.entrypoint`'s own doc comment for why this can only
    *  ever be a best-effort filter, never an exact one. */
   task_notify?: { terminal_sessions: boolean };
@@ -2288,32 +2254,12 @@ export function putChatRecapEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { chat_recap_enabled: enabled });
 }
 
-export function putBreakoutEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { breakout_enabled: enabled });
-}
-
-export function putExpertsEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { experts_enabled: enabled });
-}
-
 export function putCanvasShotSlowFallbackEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { canvas_shot_slow_fallback_enabled: enabled });
 }
 
-export function putRailExtrasEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { rail_extras_enabled: enabled });
-}
-
-export function putLeftRailPeekEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { left_rail_peek_enabled: enabled });
-}
-
 export function putWorkspaceTabsEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { workspace_tabs_enabled: enabled });
-}
-
-export function putRailSectionCapEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { rail_section_cap_enabled: enabled });
 }
 
 /** One PUT per Bots page-wide switch (`Prefs.bots`). */

@@ -332,17 +332,7 @@ def modules(monkeypatch, tmp_path):
         SPEC, kind=key.split(":")[1], home=file)
     for name, mod in (("paths", paths), ("store", store), ("launch", launch)):
         monkeypatch.setitem(sys.modules, "fused_render.experts." + name, mod)
-    monkeypatch.setenv("FUSED_RENDER_EXPERTS", "1")
     return types.SimpleNamespace(root=root, home=os.path.join(root, "canvas"), launch=launch, store=store)
-
-
-def test_flag_off_starts_record_nothing_and_refuse_expert_keys(agent, start, modules, monkeypatch, tmp_path):
-    monkeypatch.setenv("FUSED_RENDER_EXPERTS", "0")
-    out, run_dir = start(str(tmp_path / "proj"))
-    assert "error" not in out
-    assert not {"experts.on", "expert.json"} & set(os.listdir(run_dir))
-    assert start(modules.home, expert="canvas:main")[0]["reason"] == "experts_disabled"
-    assert "error" not in start(modules.home)[0]  # a home is an ordinary folder with the flag off
 
 
 def test_a_task_records_the_root_and_its_folders_experts(agent, start, modules, tmp_path):
@@ -422,13 +412,6 @@ def test_launch_refusals_pass_through(agent, start, modules):
     modules.launch.spec = lambda key, file: {"error": "That expert no longer exists", "reason": "no_expert"}
     assert start(modules.home, expert="gone:main")[0] == {"error": "That expert no longer exists",
                                                              "reason": "no_expert"}
-
-
-def test_breakout_is_on_with_experts(agent, monkeypatch):
-    monkeypatch.setenv("FUSED_RENDER_EXPERTS", "1")
-    assert agent._breakout_pref()
-    monkeypatch.setenv("FUSED_RENDER_EXPERTS", "0")
-    assert not agent._breakout_pref()
 
 
 def test_main_passes_main_and_breakout_keys_but_never_an_update(agent, monkeypatch):

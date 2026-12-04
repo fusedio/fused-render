@@ -3,9 +3,8 @@
 // pin's frozen box, the push and the way back, the pins' stacking, and which
 // card a magnet reaches for — and the slots of a chat window.
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { dropFavPin, setAPinned, setFavPinned } from "@platform/lib/last-chat";
+import { aPins, addAPin, addFavPin, dropAPin, dropFavPin, favPins } from "@platform/lib/last-chat";
 import { botsPulseAnswered, botsRowsNow, publishBots, resetBotsPulseForTests } from "@platform/lib/botsPulse";
-import { resetRailExtrasFlagForTests, setRailExtrasForTests } from "./rail-extras-flag";
 import {
   commitWindowBox,
   commitWindowPos,
@@ -18,7 +17,6 @@ import {
   publishPusher,
   publishWindowBox,
   resetRailMoveForTests,
-  sizeWindowMark,
   subscribeWindowPos,
   setLiveWindowPos,
   windowBox,
@@ -47,7 +45,6 @@ import {
 import {
   SLOT_FADE_MS,
   focusPin,
-  freeSlot,
   pinSlot,
   registerPinFocus,
   resetRailSlotsForTests,
@@ -378,25 +375,23 @@ describe("pinning replaces nothing (many pins, 2026-11-24)", () => {
   });
 });
 
-describe("the position store, free pins on", () => {
+describe("the position store", () => {
   // Section A's pin and section B's, by their pins' ids (last-chat).
   const A = "task:k1";
   const B = "fav:f1";
   beforeEach(() => {
     resetRailMoveForTests();
     resetRailSlotsForTests();
-    setRailExtrasForTests(true);
-    setAPinned(A);
-    setFavPinned("f1");
+    addAPin(A);
+    addFavPin("f1");
   });
   afterEach(async () => {
-    setAPinned(null);
-    setFavPinned(null);
-    // The marks' own settle (last-chat `settlePos`, a 0ms timer) runs here,
+    for (const w of aPins()) dropAPin(w);
+    for (const k of favPins()) dropFavPin(k);
+    // The marks' own settle (last-chat `settlePinPos`, a 0ms timer) runs here,
     // not in whatever suite comes next in this process.
     await new Promise((r) => setTimeout(r, 0));
     resetRailMoveForTests();
-    resetRailExtrasFlagForTests();
   });
 
   it("the pin's press freezes the non-pin card's box: position and size, under the pin's own id", () => {
@@ -585,18 +580,6 @@ describe("the position store, free pins on", () => {
     publishPusher("b", "fav", null);
     expect(windowPos(B)).toEqual({ left: 1012, top: 440 });
   });
-  it("a pin with a position and no size gets one, once; a sized mark is left alone", () => {
-    commitWindowPos(A, { left: 300, top: 80 });
-    expect(windowSize(A)).toBeNull();
-    sizeWindowMark(A, { width: 420, height: 640 });
-    expect(windowPos(A)).toEqual({ left: 300, top: 80 });
-    expect(windowSize(A)).toEqual({ width: 420, height: 640 });
-    sizeWindowMark(A, { width: 500, height: 500 });
-    expect(windowSize(A)).toEqual({ width: 420, height: 640 });
-    // No pin, nothing to size.
-    sizeWindowMark(B, { width: 380, height: 520 });
-    expect(windowPos(B)).toBeNull();
-  });
   it("a size-less pin's card box arriving after the non-pin is heard: the pin is pushed then", () => {
     commitWindowPos(A, { left: 992, top: 80 });
     publishPusher("a", "list", box(972, 60, 420, 640));
@@ -619,17 +602,6 @@ describe("the position store, free pins on", () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(windowPos(B)).toBeNull();
     expect(windowPos(A)).toEqual({ left: 972, top: 60 });
-  });
-  it("off, nothing is pushed and no size is read: one position per window", () => {
-    setRailExtrasForTests(false);
-    commitWindowBox("a", box(972, 60, 420, 640));
-    publishPusher("a", "list", box(972, 60, 420, 640));
-    expect(windowPos("a")).toEqual({ left: 972, top: 60 });
-    expect(windowSize("a")).toBeNull();
-    publishWindowBox("a", "pin", box(1, 1, 400, 500), A);
-    publishWindowBox("a", "list", box(972, 60, 420, 640));
-    // The one card a window has, whoever published last.
-    expect(magnetBox("a", true)).toEqual(box(1, 1, 400, 500));
   });
 });
 
@@ -674,6 +646,8 @@ describe("the list card's slots in the shell's host", () => {
 describe("the slots of a chat window (many pins, 2026-11-24)", () => {
   beforeEach(() => resetRailSlotsForTests());
   const pins = (g: "a" | "fav" | "bot") => slotsNow(g).map((s) => [s.id, s.pin, s.closing]);
+  /** The id of the group's free slot (its non-pin). */
+  const freeSlot = (g: "a" | "fav" | "bot") => slotsNow(g).find((s) => s.pin === null)?.id ?? "x";
   it("the pin's press hands the free slot the pin and makes a fresh free slot — no other slot changes", () => {
     expect(freeSlot("a")).toBe("x");
     pinSlot("a", "x", "k1");

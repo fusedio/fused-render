@@ -1083,8 +1083,7 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   background: var(--accent);
 }
 
-/* A NARROW CATALOG (the sidebar's "+ Canvas" card, shell/left-rail: this page
-   in a frame ~360–420px wide — and any window that narrow): the head wraps,
+/* A NARROW CATALOG (any window ~360–420px wide): the head wraps,
    its controls take their own line, the search shrinks, one card per line. */
 @media (max-width: 520px) {
   .canvases-inner {

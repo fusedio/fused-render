@@ -2,7 +2,7 @@
 // store PER MODE — its own card, pin and mark — read together for the rail's
 // rules, and the rail's facts by rail.
 import { beforeEach, describe, expect, it } from "bun:test";
-import { aPinned, setAPinned } from "@platform/lib/last-chat";
+import { aPins, dropAPin } from "@platform/lib/last-chat";
 import { PEEK_CLOSE_MS, PEEK_OPEN_MS, type Timers } from "./rail-peek-lib";
 import {
   closeModeCard,
@@ -63,7 +63,7 @@ let clock: Clock;
 beforeEach(() => {
   clock = new Clock();
   resetModeCardsForTests(clock);
-  setAPinned(null);
+  for (const w of aPins()) dropAPin(w);
 });
 
 describe("modeKey", () => {
@@ -136,15 +136,15 @@ describe("a card per mode", () => {
     const reader = modeCardStore("reader");
     code.intent().press(code.key);
     code.setHeld(true);
-    expect(aPinned()).toBe("mode:code");
-    // Another mode's card pinned takes the mark; the first one going leaves it.
+    expect(aPins()).toEqual(["mode:code"]);
+    // Another mode's card pinned joins the pins; the first one going leaves it.
     reader.intent().press(reader.key);
     reader.setHeld(true);
-    expect(aPinned()).toBe("mode:reader");
+    expect(aPins()).toEqual(["mode:code", "mode:reader"]);
     closeModeCard("code");
-    expect(aPinned()).toBe("mode:reader");
+    expect(aPins()).toEqual(["mode:reader"]);
     closeModeCard("reader");
-    expect(aPinned()).toBeNull();
+    expect(aPins()).toEqual([]);
   });
 
   it("closeModeCards closes every card up that is not asked to stand", () => {

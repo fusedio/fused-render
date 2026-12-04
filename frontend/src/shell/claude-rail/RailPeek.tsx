@@ -180,7 +180,6 @@ import {
   onHop,
   clampAnchor,
   favLike,
-  placeClear,
   pulseFace,
   rowOf,
   starMarkStep,
@@ -209,9 +208,8 @@ import {
   type MoveEdge,
   type RailWindow,
 } from "./rail-move-lib";
-import { magnetBox, usePusher, useWindowBox, windowPos } from "./rail-move-store";
+import { magnetBox, usePusher, useWindowBox } from "./rail-move-store";
 import { drawnBox, useCardMove, useRailResizing } from "./useCardMove";
-import { useRailExtras } from "./rail-extras-flag";
 import { placeColumn } from "./rail-slots-lib";
 
 /** Where a card's dragged size is kept in the ui-layout document: the
@@ -422,8 +420,8 @@ export interface RailPeekProps {
    *  and stands on the rail's bottom again on release. */
   resizeKey?: "canvasRailFav";
   /** Another card's box to keep clear of (the favourite's card, at the
-   *  rail's foot; rail-peek-lib `placeClear`: above it, else to its left,
-   *  else over it as the last resort). */
+   *  rail's foot; rail-slots-lib `placeColumn`: above it, else over it as
+   *  the last resort). */
   avoid?: Box | null;
   /** An UNSTAR shuts this card (the favourite's own card: its record is
    *  gone). The rail's card leaves it false — it lets go on the star
@@ -557,9 +555,6 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
   // FROZEN — its size and position are its own pin's box (`pinId`), not the shared
   // remembered size — and a non-pin shares the rail's column and pushes the
   // pins it would cover.
-  const freePins = useRailExtras();
-  const freePinsRef = useRef(false);
-  freePinsRef.current = freePins;
   // A PINNED WINDOW MOVES (rail-move-lib; owner, 2026-11-17): the list's card
   // is window A's, the favourite's (`resizeKey`) window B's. Pinned and
   // dragged, it FLOATS: placed at the window's position, not beside the rail.
@@ -646,7 +641,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
   const wishFor = (key: string): PeekWish => {
     // A FREE PIN'S SIZE IS ITS OWN (rail-slots-lib "A PIN IS FROZEN"): what
     // its mark froze, whatever the shared sizes say now.
-    if (freePinsRef.current && floatingRef.current) {
+    if (floatingRef.current) {
       const frozen = move.size();
       if (frozen) return { ...(size ?? {}), width: frozen.width, maxHeight: frozen.height };
     }
@@ -682,15 +677,15 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
     if (!anchor || !railEl || !row) return null;
     const rail = railEl.getBoundingClientRect();
     railLeft.current = rail.left;
-    // Clear of the other card (`avoid`): above it, else beside it, else —
-    // a window too small for either — over it (rail-peek-lib `placeClear`).
+    // Clear of the other card (`avoid`): above it, else — a column too short
+    // for that — over it (rail-slots-lib `placeColumn`, below).
     // A list ring scrolled past the list's box anchors at the box's edge
     // (rail-peek-lib `clampAnchor`), never above or below it.
     const scroller = anchor.closest(".claude-rail-chats");
     const at = clampAnchor(anchor.getBoundingClientRect(), scroller ? scroller.getBoundingClientRect() : null);
     // FREE PINS: the two sections' non-pins share the rail's ONE column —
     // above the other, never beside it (rail-slots-lib `placeColumn`).
-    return (freePinsRef.current ? placeColumn : placeClear)(at, rail, row.getBoundingClientRect(), avoid, wishFor(key));
+    return placeColumn(at, rail, row.getBoundingClientRect(), avoid, wishFor(key));
   };
   // THE CORNER AND EDGE DRAG (header). `resizing` names the held grip while
   // a drag is on: the card drops its glide transitions and the placement
@@ -752,7 +747,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
         ? BOTH_AXES
         : // FREE PINS: a docked window B card's neighbour is window A's NON-PIN,
           // which never floats — only window A's pin does.
-          dockedBAxes({ floating, aFloats: !freePins && windowPos("a") !== null, mine: box, other: otherBox });
+          dockedBAxes({ floating, mine: box, other: otherBox });
     dragStart.current = {
       x: e.clientX,
       y: e.clientY,
@@ -849,7 +844,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
     // A FREE PIN'S RESIZE IS THE PIN'S ALONE (rail-slots-lib): the box as the
     // drag left it is the window's frozen box now — never the shared size the
     // non-pins take.
-    if (start?.floating && freePinsRef.current) {
+    if (start?.floating) {
       if (
         save &&
         last &&
@@ -858,10 +853,6 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
         move.commitBox(last);
       return;
     }
-    // A FLOATING card's left or top grip moved its corner: the window stands
-    // there now (rail-move-lib).
-    if (save && start?.floating && last && (last.left !== start.box.left || last.top !== start.box.top))
-      move.setPos({ left: last.left, top: last.top });
     // A press that never moved saves nothing — not the default size, not a
     // size the row clamped (reviewer).
     if (!save || !start || !last || !shownKey || (last.width === start.box.width && last.height === start.box.height)) return;
@@ -902,11 +893,11 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
   const visible = on && box !== null && shownKey !== null;
   // Its live box, docked or floating, for the other window's head drag to
   // snap to (rail-move-store `windowBox`).
-  useWindowBox(moveWin, visible ? box : null, freePins && move.floating ? move.key : null);
+  useWindowBox(moveWin, visible ? box : null, move.floating ? move.key : null);
   // A CLICKED-OPEN NON-PIN PUSHES THE PINS IT COVERS (rail-slots-lib): open
   // by a press (`pinned`, the list's; `held`, the favourite's), beside the
   // rail. A hover's preview pushes nothing.
-  usePusher(moveWin, freePins && visible && !move.floating && (pinned || held) ? box : null);
+  usePusher(moveWin, visible && !move.floating && (pinned || held) ? box : null);
   // OPEN, SO READ (task-open-read `useHoldOpenTask`): a chat the reader
   // pressed open here — pinned or held, not a passing hover — is a chat on
   // screen; what lands in it while it shows is read, and raises no notice.
@@ -1538,7 +1529,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
   // the window's position through a placement effect, a render or two behind;
   // the position itself (`move.pos`, pushed and all) is in hand now. The size
   // is the box's. Not while this card's own grip is held: the grip moves it.
-  const drawn = freePins && move.floating && !resizing ? drawnBox(box, move.pos) : box;
+  const drawn = move.floating && !resizing ? drawnBox(box, move.pos) : box;
   return createPortal(
     <>
     {bridge && (
@@ -1564,8 +1555,8 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
       role="dialog"
       // Which window the card is, and — a free pin — which pin (many pins:
       // no two pinned cards share an id stem's meaning any more).
-      {...(freePins ? { "data-rail-win": moveWin } : {})}
-      {...(freePins && pinId ? { "data-pin-id": pinId } : {})}
+      data-rail-win={moveWin}
+      {...(pinId ? { "data-pin-id": pinId } : {})}
       // Ours: never makes the canvas screenshot refuse (canvas-shot-native).
       data-shot-own=""
       aria-label={head ? `${head.label} — preview` : "Chat preview"}
@@ -1585,7 +1576,6 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
       onPointerLeave={onPointerLeave}
       onPointerDownCapture={onPressInsideCapture}
       onPointerDown={move.onPointerDown}
-      onDoubleClick={move.onDoubleClick}
       onFocusCapture={onFocusCapture}
       onBlurCapture={onBlurCapture}
       onInputCapture={onTyped}

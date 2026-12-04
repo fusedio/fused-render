@@ -125,26 +125,22 @@ describe("installRailZone", () => {
   });
 });
 
-describe("createRailZoneWatch: a zone per rail (the left sidebar's own, shell/left-rail)", () => {
+describe("createRailZoneWatch: a zone per selector, each with its own heat", () => {
   it("each watch reads its own selector and its own heat", () => {
     const left = createRailZoneWatch("#left");
     left.setClockForTests(() => now);
     const doc = fakeDoc();
     offs.push(installRailZone(doc), left.install(doc));
     const leftEl = { closest: (s: string) => (s === "#left" ? {} : null) } as unknown as EventTarget;
-    // Into the left sidebar: its zone is entered, the Claude rail's is not.
+    // Into the other zone: it is entered, the Claude rail's is not.
     doc.fire("pointerover", { target: leftEl });
     expect(left.zoneForTests().isInside).toBe(true);
     expect(railZoneForTests().isInside).toBe(false);
     left.pace.shown();
     expect(left.pace.openMs(150)).toBe(RAIL_HOT_OPEN_MS);
-    // The Claude rail stays cold: a left card heats nothing there.
+    // The Claude rail stays cold: the other zone heats nothing there.
     doc.fire("pointerover", { target: el(true) });
     expect(railPace.openMs(150)).toBe(RAIL_COLD_OPEN_MS);
     left.resetForTests();
-  });
-  it("the Claude rail's zone is not the left sidebar's cards", () => {
-    expect(RAIL_ZONE_SELECTOR).toContain(".claude-rail-peek:not(.is-left)");
-    expect(RAIL_ZONE_SELECTOR).toContain(".claude-rail-peek-bridge:not(.is-left)");
   });
 });
