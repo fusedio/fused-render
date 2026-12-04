@@ -6989,9 +6989,14 @@ function ChatBody(props: ChatBodyProps) {
   // listing per hook instance, and a cards wall mounts a dozen.
   // …or where a host's head seats it (`headGitHost`): the paused word rides
   // the host's seat there, as it rode the slim line.
-  const limitWord = useLimitWord(
+  const limitWordRead = useLimitWord(
     queueOn && (showHead || !!props.headGitHost || !!props.headStatusHost) ? taskKey : "",
   );
+  // NOT WHILE THIS CHAT IS RUNNING. The word is re-read only when something
+  // announces a change, and a chat that continues by itself (a background job
+  // waking it, Retry now) announces nothing at its first row — so the header
+  // kept saying "paused · resumes 8:30 PM" over a reply that was streaming.
+  const limitWord = running ? "" : limitWordRead;
   /**
    * THE LISTING'S ROW FOR THE CONVERSATION ON SCREEN, for the header
    * (`ui/Topbar.tsx` draws the task side peek's identity block from it).

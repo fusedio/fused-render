@@ -10302,7 +10302,8 @@ def _account_error(error: str, backend: str = "") -> str:
         return ("Claude Code isn't logged in. Sign in from Preferences → "
                 "Agents (or run `claude auth login` in a terminal), then "
                 "start a new chat here. Help: %s-login (%s)" % (GUIDE_URL, error))
-    if any(m in low for m in _LIMIT_ERROR_MARKERS.get(backend, ())):
+    if (any(m in low for m in _LIMIT_ERROR_MARKERS.get(backend, ()))
+            or (backend == "claude" and _HIT_LIMIT_RE.search(low))):
         if backend == "copilot":
             return ("Your GitHub Copilot plan's request budget was reached. "
                     "Wait for it to reset, or upgrade the plan, then try again. "
@@ -10328,12 +10329,22 @@ def _account_error(error: str, backend: str = "") -> str:
     return error
 
 
+# THE CLI NAMES THE WINDOW IT HIT, and the name changes: "You've hit your
+# session limit" became "You've hit your 5-hour limit" (CLI 2.1.3xx), and the
+# same sentence is built for the weekly and per-model windows ("You've hit
+# your ${name}"). Matching the two old names alone filed every new one under
+# "Something went wrong". So the SENTENCE is matched, whatever it names — a
+# name with a period in it ("Sonnet 4.5 limit") included.
+_HIT_LIMIT_RE = re.compile(r"hit your\b[^\n]{0,40}?\blimit")
+
+
 def _is_limit_error(text: str) -> bool:
-    """Whether an error line is the plan's usage limit — the same substrings
+    """Whether an error line is the plan's usage limit — the same words
     `_account_error` rewrites on, so the two can never disagree about which
     failures are "a clock" rather than "a break"."""
     low = (text or "").lower()
-    return "usage limit" in low or "session limit" in low
+    return ("usage limit" in low or "session limit" in low
+            or bool(_HIT_LIMIT_RE.search(low)))
 
 
 def _is_limit_turn(turn: dict) -> bool:
@@ -10859,6 +10870,13 @@ def _segments_from_rows(rows: list, shape: tuple = (),
                 # break their texts concatenate mid-word ("orange.After").
                 pending_sep = any_text
         elif t == "assistant" and isinstance(content, list):
+            # THE CLI'S OWN FAILURE SENTENCE IS NOT A REPLY. A live stream
+            # carries the usage limit as an assistant row too ("You've hit
+            # your 5-hour limit"), marked `is_api_error_message`; `_poll`
+            # reports it as `error`. Read as prose it printed the limit as
+            # the model's answer in any window that streamed no text.
+            if _is_api_error_stream_row(row):
+                continue
             # Thinking BEFORE text, because that is the order a real message
             # carries them (thinking, then text, then tool_use) and segments are
             # an ordered record. Read only when no thinking delta carried text:
@@ -12798,6 +12816,15 @@ def _is_api_error_row(row: dict) -> bool:
     return isinstance(row, dict) and row.get("isApiErrorMessage") is True
 
 
+def _is_api_error_stream_row(row: dict) -> bool:
+    """`_is_api_error_row` for a row off the LIVE stream as well: `out.jsonl`
+    spells the same flag `is_api_error_message` (snake case) where the
+    transcript writes `isApiErrorMessage`. `is True` for the same reason."""
+    return isinstance(row, dict) and (
+        row.get("is_api_error_message") is True
+        or row.get("isApiErrorMessage") is True)
+
+
 def _absorbed_turn_breaks(rows: list, app_reads: bool = False,
                           sub_jobs: frozenset | None = None) -> list:
     """Where a reply ENDED inside this row window because a follow-up had been
@@ -13434,6 +13461,22 @@ def _poll(run_id: str, file: str = "", app_reads: bool = False,
             elif sub == "hook_response":
                 hooks_open.pop(row.get("hook_id"), None)
         elif t == "assistant":
+            # THE API ANSWERED AFTER THE FAILED `result`, so that failure is
+            # over. One poll window can hold a turn the usage limit ended AND
+            # the turn a background job woke afterwards (a wake has no user
+            # echo, so the cursor never moves past the first `result`): the
+            # old `error` stayed set to the end of the window, and the page
+            # dropped the woken reply and printed the limit a second time.
+            # Only this conversation's own real reply clears it — not the
+            # CLI's failure sentence, not a subagent's row.
+            if (error and saw_result and not row.get("parent_tool_use_id")
+                    and not _is_api_error_stream_row(row)):
+                error = ""
+                gave_up = None
+                # …and the reply now in flight has no `result` of its own
+                # yet: a process that dies before writing one is an abnormal
+                # exit, not a clean turn closed by the FAILED result above.
+                saw_result = False
             skills += _skill_calls(row)
             # THE WINDOW AS OF THIS MESSAGE. Same filter and same shape as the
             # transcript walk uses (`_context_usage`), because it is the same

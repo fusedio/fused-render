@@ -53,6 +53,13 @@ test("a sign-in problem with no subject is not assumed to be Claude's", () => {
 test("a usage limit is its own case, because nothing is broken", () => {
   expect(troubleKind("Usage limit reached — resets at 4pm")).toBe("limit");
   expect(troubleKind("session limit exceeded")).toBe("limit");
+  // The CLI names the window it hit, and renamed it (2.1.3xx).
+  expect(troubleKind("You've hit your 5-hour limit · resets 8:30pm (America/New_York)")).toBe("limit");
+  expect(troubleKind("You've hit your weekly limit · resets Tue 3:11pm")).toBe("limit");
+  expect(troubleKind("You've hit your Sonnet 4.5 limit · resets 3pm")).toBe("limit");
+  // Only the CLI's own sentence: another product's limit is not Claude's plan.
+  expect(troubleKind("Upload failed: you've hit your file size limit")).toBe("raw");
+  expect(troubleKind("You've hit your file size limit")).toBe("raw");
 });
 
 test("a failure SHAPE about something else is not about Claude", () => {

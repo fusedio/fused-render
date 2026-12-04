@@ -5,6 +5,7 @@ import {
   clockText,
   continueDue,
   continueNote,
+  isPlanLimitText,
   limitExplain,
   limitHit,
   untilText,
@@ -93,5 +94,22 @@ describe("continueNote", () => {
     expect(continueNote(q())).toBe(
       "Usage limit reached · continuing automatically at " + clockText(RESET),
     );
+  });
+});
+
+describe("isPlanLimitText", () => {
+  test("the CLI's sentence is the plan limit whatever window it names", () => {
+    // CLI 2.1.3xx reworded "session limit" to "5-hour limit"; the two old
+    // names alone filed the new one under "Something went wrong".
+    expect(isPlanLimitText("You've hit your session limit · resets 12:30am")).toBe(true);
+    expect(isPlanLimitText("You've hit your 5-hour limit · resets 8:30pm (America/New_York)")).toBe(true);
+    expect(isPlanLimitText("You've hit your weekly limit · resets Tue 3:11pm")).toBe(true);
+    expect(isPlanLimitText("You've hit your Sonnet 4.5 limit · resets 3pm")).toBe(true);
+    expect(isPlanLimitText("Claude usage limit reached")).toBe(true);
+  });
+
+  test("a 429 on the API is a break, not the plan's clock", () => {
+    expect(isPlanLimitText("API Error: 429 rate limit exceeded")).toBe(false);
+    expect(isPlanLimitText("")).toBe(false);
   });
 });

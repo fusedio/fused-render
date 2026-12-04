@@ -141,14 +141,16 @@ def _tool_call(offset):
                                      "name": "Bash", "input": {}}]}}
 
 
-def _limit(offset, resets_in=3600.0):
+def _limit(offset, resets_in=3600.0,
+           text="You've hit your session limit · resets 7:20pm", window=True):
     """The row Claude Code writes when the plan's window is spent, with the
     window it reported (`quotaLimits`)."""
-    row = _reply("You've hit your session limit · resets 7:20pm", offset)
+    row = _reply(text, offset)
     row["isApiErrorMessage"] = True
     row["apiErrorStatus"] = 429
-    row["quotaLimits"] = {"status": "rejected", "rateLimitType": "five_hour",
-                          "resetsAt": int(time.time() + resets_in)}
+    if window:
+        row["quotaLimits"] = {"status": "rejected", "rateLimitType": "five_hour",
+                              "resetsAt": int(time.time() + resets_in)}
     return row
 
 
@@ -260,6 +262,21 @@ def test_1_a_limit_hit_is_blocked_with_the_row_showing(client, projects_dir,
     _assert_agrees(agent, records, row)
     # The comeback is untouched by the listing: nothing has answered since.
     assert [e["id"] for e in _pending_comebacks()] == [comeback["id"]]
+
+
+def test_1b_the_renamed_window_reads_as_the_limit_by_its_words(
+        client, projects_dir, target, agent):
+    """CLI 2.1.3xx says "5-hour limit". Without the window beside it the row
+    is told from a break by its words alone, and the old two names missed."""
+    records = [_user("wire up the chart", -900),
+               _limit(-890, text="You've hit your 5-hour limit · resets 8:30pm "
+                                 "(America/New_York)", window=False)]
+    _write(projects_dir, records)
+
+    row = _row(client)
+    assert row["status"] == "blocked"
+    assert row["blocked_reason"] == "usage_limit"
+    _assert_agrees(agent, records, row)
 
 
 # ------------------------------------------------- (2) retry, account switched

@@ -61,10 +61,12 @@ def _event(status="allowed", resets_at=1789066800, kind="five_hour", **extra):
             "uuid": "u", "session_id": "s"}
 
 
-def _limit_hit(resets_at=1789066800):
+SESSION_LIMIT = "You've hit your session limit · resets 12:30am (Asia/Calcutta)"
+
+
+def _limit_hit(resets_at=1789066800, text=SESSION_LIMIT):
     """The three rows a headless run writes when the plan window is spent
     (captured from run 20260910-195317-f9d26d)."""
-    text = "You've hit your session limit · resets 12:30am (Asia/Calcutta)"
     return [
         _event("rejected", resets_at,
                unifiedWindows={"five_hour": {"utilization": 1,
@@ -125,6 +127,81 @@ def test_a_limit_hit_reports_rejected_beside_the_error(agent, run_dir):
     assert data["quota"]["status"] == "rejected"
     assert data["quota"]["resets_at"] == 1789066800
     assert data["quota"]["windows"]["five_hour"]["utilization"] == 1
+
+
+@pytest.mark.parametrize("text", [
+    # CLI 2.1.322, verbatim: the window is named, and "session" became "5-hour".
+    "You've hit your 5-hour limit · resets 8:30pm (America/New_York)",
+    "You've hit your weekly limit · resets Tue 3:11pm",
+    # A per-model window: the name carries a period.
+    "You've hit your Sonnet 4.5 limit · resets 3pm",
+])
+def test_the_limit_is_the_limit_whatever_window_the_cli_names(agent, run_dir, text):
+    """The two old names alone left the new sentence unrewritten, and every
+    reader downstream filed it under "Something went wrong"."""
+    data = _poll(agent, run_dir, _limit_hit(text=text), alive=False)
+    assert "usage limit was reached" in data["error"]
+    assert text in data["error"]
+    assert agent._is_limit_error(text)
+    assert not agent._is_limit_error("API Error: 429 rate limit exceeded")
+
+
+def _reply_row(text, **extra):
+    return {"type": "assistant", "session_id": "s", "parent_tool_use_id": None,
+            "message": {"role": "assistant", "model": "claude-fable-5-2",
+                        "content": [{"type": "text", "text": text}]}, **extra}
+
+
+def test_a_reply_after_the_failed_result_ends_the_failure(agent, run_dir):
+    """A background job wakes the model once the window reopens. The wake has
+    no user echo, so one poll window holds the turn the limit ended AND the
+    woken reply: `error` used to stay set to the end of it, and the page
+    dropped the reply and printed the limit a second time."""
+    rows = _limit_hit() + [
+        _reply_row("The data is complete."),
+        {"type": "result", "subtype": "success", "is_error": False,
+         "result": "The data is complete.", "session_id": "s"}]
+    data = _poll(agent, run_dir, rows)
+    assert data["done"] is True
+    assert data["error"] == ""
+    # …and the CLI's own failure sentence is not part of the reply.
+    said = " ".join(seg.get("text", "") for seg in data["segments"])
+    assert "The data is complete." in said
+    assert "session limit" not in said
+
+
+def test_a_main_thread_reply_with_an_empty_parent_ends_the_failure_too(agent, run_dir):
+    """`""` is the main thread as much as `None` is (the stream writes both)."""
+    rows = _limit_hit() + [
+        _reply_row("The data is complete.", parent_tool_use_id=""),
+        {"type": "result", "subtype": "success", "is_error": False,
+         "result": "The data is complete.", "session_id": "s"}]
+    assert _poll(agent, run_dir, rows)["error"] == ""
+
+
+def test_a_woken_reply_that_dies_is_not_a_clean_turn(agent, run_dir):
+    """The reply after the failed result has no `result` of its own yet: a
+    process gone before writing one is an abnormal exit, and the FAILED result
+    above it must not close the turn as if it had finished."""
+    data = _poll(agent, run_dir, _limit_hit() + [_reply_row("The data is")],
+                 alive=False)
+    assert data["done"] is True
+    assert "exited" in data["error"]
+    assert "usage limit" not in data["error"]
+
+
+@pytest.mark.parametrize("after", [
+    # An empty wake: the CLI closes a turn in which nothing was asked.
+    [{"type": "result", "subtype": "success", "is_error": False, "result": "",
+      "session_id": "s"}],
+    # A subagent's row is not this conversation answering.
+    [_reply_row("still going", parent_tool_use_id="toolu_1")],
+    # The limit again: the CLI's sentence is not a reply.
+    [_reply_row(SESSION_LIMIT, is_api_error_message=True)],
+])
+def test_only_a_real_reply_ends_the_failure(agent, run_dir, after):
+    data = _poll(agent, run_dir, _limit_hit() + after)
+    assert "usage limit was reached" in data["error"]
 
 
 def test_an_unreadable_event_is_ignored(agent, run_dir):

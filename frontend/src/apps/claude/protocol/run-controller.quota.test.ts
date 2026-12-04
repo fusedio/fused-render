@@ -587,3 +587,136 @@ describe("a tool-only reply", () => {
     expect(listed).toBe(0);
   });
 });
+
+describe("the CLI's newer wording, and a chat that continues by itself", () => {
+  const FIVE_HOUR = "You've hit your 5-hour limit · resets 8:30pm (America/New_York)";
+
+  test("the card is the limit card on a rejected window, whatever the sentence names", async () => {
+    // "5-hour limit" matched neither old name, so the card read "Something
+    // went wrong" over a chat that was only waiting for a clock.
+    const c = make(
+      {
+        start: () => ({ run_id: "r1" }),
+        poll: () => poll({ done: true, error: FIVE_HOUR, quota: rejected() }),
+      },
+      () => Promise.resolve({ entry: { id: "e1" } }),
+    );
+    await c.sendMessage("build the map");
+    await flush();
+    const state = c.getState();
+    expect(state.trouble?.kind).toBe("limit");
+    expect(state.turns.find((t) => t.role === "error")).toMatchObject({ kind: "limit" });
+  });
+
+  test("a reply with no new message above it retires the limit row, its card and the comeback", async () => {
+    // A background job wakes the model once the window reopens: the same run
+    // streams a reply and nobody typed anything. "Above the last user bubble"
+    // never became true, so the row, the card and the booked comeback all
+    // outlived the answer that proved the limit over.
+    let woke = false;
+    let polls = 0;
+    const cancelled: string[] = [];
+    const c = make(
+      {
+        start: () => ({ run_id: "r1" }),
+        poll: () =>
+          woke
+            ? poll({ done: polls++ > 0, text: "The data is complete." })
+            : poll({ done: true, error: FIVE_HOUR, quota: rejected() }),
+      },
+      () => Promise.resolve({ entry: { id: "e1" } }),
+      (id) => {
+        cancelled.push(id);
+        return Promise.resolve({});
+      },
+      () =>
+        Promise.resolve({
+          entries: [{ id: "e1", session_id: "s1", message: CONTINUE_PROMPT, state: "pending" }],
+        }),
+    );
+    await c.sendMessage("build the map");
+    await flush();
+    expect(c.getState().turns.map((t) => t.role)).toEqual(["user", "error", "note"]);
+    woke = true;
+    await c.resumeRun("r1");
+    await flush();
+    const state = c.getState();
+    expect(state.turns.map((t) => t.role)).toEqual(["user", "note", "assistant"]);
+    expect(state.trouble).toBeNull();
+    expect(cancelled).toEqual(["e1"]);
+  });
+
+  test("a re-attach that strips the limit row still retires its card and comeback", async () => {
+    // The woken poll names the run's first message, so the re-attach matches
+    // the user line and strips the rows under it — the limit row included —
+    // before it re-streams. The card has no row left above the reply; it and
+    // the comeback go all the same.
+    let woke = false;
+    let polls = 0;
+    const cancelled: string[] = [];
+    const c = make(
+      {
+        start: () => ({ run_id: "r1" }),
+        poll: () =>
+          woke
+            ? poll({ done: polls++ > 0, message: "build the map", text: "The data is complete." })
+            : poll({ done: true, error: FIVE_HOUR, quota: rejected() }),
+      },
+      () => Promise.resolve({ entry: { id: "e1" } }),
+      (id) => {
+        cancelled.push(id);
+        return Promise.resolve({});
+      },
+      () =>
+        Promise.resolve({
+          entries: [{ id: "e1", session_id: "s1", message: CONTINUE_PROMPT, state: "pending" }],
+        }),
+    );
+    await c.sendMessage("build the map");
+    await flush();
+    woke = true;
+    await c.resumeRun("r1");
+    await flush();
+    const state = c.getState();
+    expect(state.turns.filter((t) => t.role === "error").length).toBe(0);
+    expect(state.turns.some((t) => t.role === "assistant")).toBe(true);
+    expect(state.trouble).toBeNull();
+    expect(cancelled).toEqual(["e1"]);
+  });
+
+  test("the same run hitting the limit again after it continued gets its own card and comeback", async () => {
+    // A session host keeps ONE run id across turns: the limit, a reply, the
+    // limit again. The once-per-run guard is for a repeated end of ONE
+    // episode; left armed past the retire, the second hit had no card and no
+    // comeback at all.
+    let turn = 0;
+    const posted: unknown[] = [];
+    const c = make(
+      {
+        start: () => {
+          turn++;
+          return { run_id: "r1" };
+        },
+        poll: () =>
+          turn === 2
+            ? poll({ done: true, text: "The data is complete." })
+            : poll({ done: true, error: FIVE_HOUR, quota: rejected() }),
+      },
+      (body) => {
+        posted.push(body);
+        return Promise.resolve({ entry: { id: "e" + posted.length } });
+      },
+      () => Promise.resolve({}),
+    );
+    await c.sendMessage("build the map");
+    await flush();
+    await c.sendMessage("try again");
+    await flush();
+    expect(c.getState().trouble).toBeNull();
+    await c.sendMessage("and the rest");
+    await flush();
+    expect(posted.length).toBe(2);
+    expect(c.getState().trouble?.kind).toBe("limit");
+    expect(c.getState().turns.filter((t) => t.role === "error").length).toBe(1);
+  });
+});
