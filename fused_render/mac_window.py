@@ -158,23 +158,30 @@ USER_AGENT_MARKER = f"FusedRender/{__version__}"
 # so the window chrome and the page read as one surface. Keep in step with it.
 MIN_TITLEBAR_BUTTON_W = 22  # pt; chevrons and other slim symbols pad out to this
 TITLEBAR_BG = {"dark": (0x13, 0x14, 0x17), "light": (0xFF, 0xFF, 0xFF)}
+# In a workspace host (tabs mode) the band under the titlebar is the tab strip,
+# not the page: `--ws-strip-bg` (frontend/src/styles/workspace.css) = black
+# mixed over `--bg` by this much, so the titlebar and the strip read as one.
+TITLEBAR_STRIP_BLACK = {"dark": 0.55, "light": 0.07}
 # Name of the WKScriptMessageHandler the shell posts its theme preference to.
 THEME_HANDLER_NAME = "fusedTheme"
 THEME_PREFS = ("system", "light", "dark")
 
 
-def _titlebar_color(dark: bool):
-    r, g, b = TITLEBAR_BG["dark" if dark else "light"]
+def _titlebar_color(dark: bool, strip: bool = False):
+    mode = "dark" if dark else "light"
+    keep = 1.0 - TITLEBAR_STRIP_BLACK[mode] if strip else 1.0
+    r, g, b = (v * keep for v in TITLEBAR_BG[mode])
     return NSColor.colorWithSRGBRed_green_blue_alpha_(r / 255, g / 255, b / 255, 1.0)
 
 
-def _dynamic_titlebar_color():
+def _dynamic_titlebar_color(strip: bool = False):
     """A colour that re-resolves per the window's effective appearance, so an
-    OS flip under the System preference needs no callback from us."""
+    OS flip under the System preference needs no callback from us. ``strip``:
+    the tab strip's colour (a workspace host) instead of the page's."""
     def provider(appearance):
         name = appearance.bestMatchFromAppearancesWithNames_(
             [NSAppearanceNameAqua, NSAppearanceNameDarkAqua])
-        return _titlebar_color(name == NSAppearanceNameDarkAqua)
+        return _titlebar_color(name == NSAppearanceNameDarkAqua, strip)
     return NSColor.colorWithName_dynamicProvider_(None, provider)
 
 
@@ -887,6 +894,13 @@ class _Window:
             else:
                 self.webview.loadRequest_(NSURLRequest.requestWithURL_(_nsurl(url)))
 
+    def set_workspace_host(self, on: bool) -> None:
+        """Mark this window a workspace host (tabs mode) or not; the titlebar
+        takes the tab strip's colour while it is one. Main thread only."""
+        self.workspace_host = on
+        if self.ns is not None:
+            self.ns.setBackgroundColor_(_dynamic_titlebar_color(strip=on))
+
     def set_theme_pref(self, pref: str) -> None:
         """Apply the shell's light/dark/system preference to the window
         appearance (nil = follow the OS). Main thread only."""
@@ -1448,11 +1462,11 @@ class WindowManager:
         verdict, url = window_policy.workspace_message(
             str(body) if body is not None else None, self.port)
         if verdict == "host":
-            win.workspace_host = True
+            win.set_workspace_host(True)
         elif verdict == "page":
-            win.workspace_host = False
+            win.set_workspace_host(False)
         elif verdict == "open":
-            win.workspace_host = False
+            win.set_workspace_host(False)
             from PyObjCTools import AppHelper
 
             AppHelper.callAfter(self.open, url or self.home_url)
