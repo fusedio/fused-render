@@ -177,7 +177,7 @@ from fastapi import (
 )
 from fastapi.responses import JSONResponse, Response
 
-from fused_render import _canvas_saved, canvas_marker, canvas_snapshot, canvas_sync_state
+from fused_render import _canvas_saved, canvas_marker, canvas_sketch, canvas_snapshot, canvas_sync_state
 from fused_render import fixes as _fixes
 from fused_render._platform import is_within
 from fused_render.fusedcli import (
@@ -2996,6 +2996,11 @@ def api_canvases_list(
                         mtime = st.st_mtime
         canvas["n_udfs"] = n_udfs
         canvas["mtime"] = mtime
+        # The card's minimap, from the clone's canvas.toml (canvas_sketch).
+        # Null when not cloned: the lite listing carries no layout.
+        canvas["sketch"] = (
+            canvas_sketch.sketch(_canvas_dir(env, canvas["name"])) if is_cloned else None
+        )
     return {"canvases": canvases, "stale": stale}
 
 
