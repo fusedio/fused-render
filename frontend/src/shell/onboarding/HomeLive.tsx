@@ -35,6 +35,7 @@ import { SlidersHorizontal } from "lucide-react";
 import { useSidebarState } from "@platform/lib/hooks";
 import { NO_SHELL_CHROME } from "@platform/lib/router";
 import { SIDEBAR_RAIL_WIDTH, type SidebarState } from "@platform/lib/sidebarstate";
+import { isWorkspaceHost } from "@platform/lib/workspace-bridge";
 import { hasFocusPosture, sortByPosition, type HomeLayout } from "@shell/home/layout";
 import type { HomeLayoutApi } from "@shell/home/useHomeLayout";
 import { WidgetGrid } from "@shell/home/WidgetGrid";
@@ -44,6 +45,10 @@ import { useWizard } from "./frame";
 /** The Claude rail at Home's right edge (claude-rail.css `.claude-rail`):
  *  the shell's FallbackRail stands on every page without a rail of its own. */
 const RAIL_W = 48;
+/** A WORKSPACE HOST (tabs mode, D1514, on by default since 2026-12-03)
+ *  draws Home as a tab: under the tab strip (workspace.css `.ws-strip-bar`),
+ *  right of the left icon rail (SIDEBAR_RAIL_WIDTH), in a frame of its own. */
+const WS_STRIP_H = 36;
 /** `.ob-window` is 112% of its half: this share of it is on screen. */
 const ON_SCREEN = 100 / 112;
 
@@ -104,21 +109,24 @@ function darkPalette(): CSSProperties {
 }
 
 /** The Home page's box in this window: the window less the sidebar (its
- *  live width, or its rail while collapsed), the Claude rail, and the status
- *  bar (`--status-bar-h`). The handoff measures the real one and checks it
- *  against this (handoff.ts). */
+ *  live width, or its rail while collapsed; a workspace host has only the
+ *  rail), the Claude rail, the status bar (`--status-bar-h`) and, in a
+ *  workspace host, the tab strip. The handoff lands on it (handoff.ts). */
 function homeBox(sidebar: SidebarState): { width: number; height: number } {
   if (NO_SHELL_CHROME) return { width: window.innerWidth, height: window.innerHeight };
   const bar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--status-bar-h")) || 0;
-  const side = sidebar.collapsed ? SIDEBAR_RAIL_WIDTH : sidebar.width;
-  return { width: Math.max(1, window.innerWidth - side - RAIL_W), height: Math.max(1, window.innerHeight - bar) };
+  const ws = isWorkspaceHost();
+  const side = ws || sidebar.collapsed ? SIDEBAR_RAIL_WIDTH : sidebar.width;
+  const strip = ws ? WS_STRIP_H : 0;
+  return { width: Math.max(1, window.innerWidth - side - RAIL_W), height: Math.max(1, window.innerHeight - bar - strip) };
 }
 
 /** Where the Home page's box (`width` wide) sits in this window: after the
- *  sidebar, before the Claude rail, from the top. Where the Finish move
- *  lands the preview (handoff.ts). */
+ *  sidebar, before the Claude rail, from the top (under the tab strip in a
+ *  workspace host). Where the Finish move lands the preview (handoff.ts). */
 export function homeRect(width: number): { left: number; top: number } {
-  return { left: NO_SHELL_CHROME ? 0 : Math.max(0, window.innerWidth - RAIL_W - width), top: 0 };
+  if (NO_SHELL_CHROME) return { left: 0, top: 0 };
+  return { left: Math.max(0, window.innerWidth - RAIL_W - width), top: isWorkspaceHost() ? WS_STRIP_H : 0 };
 }
 
 /** Every tile's id is its source and its place among that source's tiles

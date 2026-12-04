@@ -30,8 +30,8 @@ def _client():
 def test_no_track_counts_a_first_app_or_canvas():
     for track, stages in onboarding.TRACK_STAGES.items():
         assert "app" not in stages and "canvas" not in stages, track
-    assert onboarding.TRACK_STAGES["local"] == ("agent", "fda", "about", "git", "chrome", "models")
-    assert onboarding.TRACK_STAGES["workbench"] == ("agent", "fda", "about", "signin", "indexes")
+    assert onboarding.TRACK_STAGES["local"] == ("agent", "about", "git", "chrome", "models", "fda")
+    assert onboarding.TRACK_STAGES["workbench"] == ("agent", "about", "signin", "indexes", "fda")
 
 
 def test_stored_legacy_records_are_still_served(home):

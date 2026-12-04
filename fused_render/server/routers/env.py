@@ -43,6 +43,12 @@ def _project_for(body: dict):
         return None, _error(f"no such Python file: {resolved}")
     from fused_render import projectenv
 
+    if body.get("app"):
+        from fused_render import background_apps
+
+        folder = background_apps.env_folder_for_main(str(body["app"]), resolved)
+        if folder:
+            return folder, None
     return projectenv.project_env_for(resolved), None
 
 

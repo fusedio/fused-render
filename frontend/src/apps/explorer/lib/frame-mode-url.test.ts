@@ -49,7 +49,7 @@ describe("modeSwitchQuery", () => {
     // Kept into a mode that reads one (Reader writes its own over a stray).
     expect(modeSwitchQuery("?_mode=structure&view=layout", "log_studio", "code", true, false)).toBe("_mode=log_studio&view=layout");
   });
-  test("an app's own `view` stays across app ⇄ Code ⇄ Git (D1574)", () => {
+  test("an app's own `view` stays across app ⇄ Code ⇄ Git (D1579)", () => {
     expect(modeSwitchQuery("?view=calendar", "code", "_render", true, true)).toBe("view=calendar&_mode=code");
     expect(modeSwitchQuery("?_mode=code&view=calendar", "_render", "_render", true, true)).toBe("view=calendar");
     expect(modeSwitchQuery("?_mode=code&view=calendar", "git", "_render", true, true)).toBe("_mode=git&view=calendar");

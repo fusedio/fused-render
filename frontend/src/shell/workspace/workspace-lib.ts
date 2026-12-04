@@ -32,9 +32,11 @@ export const TABS_PARAM = "_tabs";
 export const RIGHT_PARAM = "_right";
 /** HOW MANY OF THE STRIP'S FIRST TABS ARE PINNED (Chrome's pinned tabs; owner,
  *  2026-12-02). Pinned tabs are always the strip's first ones, so a count is
- *  the whole of it. Absent: the strip as it always was — Home at 0, pinned —
- *  so it is written only when the strip differs from that. Present, the list
- *  is taken as it stands (Home may be unpinned, moved or closed). */
+ *  the whole of it — HOME INCLUDED: it is tab 0, always pinned (owner,
+ *  2026-12-03). Absent: Home alone is pinned, so it is written only when
+ *  another tab is pinned too. A URL from before that rule (Home unpinned,
+ *  moved or closed) reads back with Home at 0, the tabs it had pinned still
+ *  pinned (`parseHostUrl`). */
 export const PINNED_PARAM = "_pinned";
 
 // The active tab's slot in `_tabs`: a literal `.` (its url IS the host's own
@@ -494,7 +496,7 @@ export function planModeSwitch(
  * switches that tab by its page's own switch (its edits flushed first)
  * rather than by a navigation. Null when the two differ in anything else
  * (`view` aside: it follows the mode — except on an app's page, where a hop
- * naming a `view` of its own asks for the app's state, D1574) or ask for the
+ * naming a `view` of its own asks for the app's state, D1579) or ask for the
  * same mode — an ordinary open then, which carries the hop's url.
  */
 export function modeOnlyHop(other: string, url: string): string | null {
@@ -552,7 +554,8 @@ export function pageIsKept(url: string, kept: readonly string[]): boolean {
 /**
  * The tab to activate after closing index `closed` of `count`, as an index
  * into the strip AFTER the close: the right neighbour (it slides into the
- * slot), else the left. The last tab never closes, so the answer is ≥ 0.
+ * slot), else the left. Home (0) never closes, so the answer is ≥ 0 — and
+ * closing the last tab of the strip lands on Home.
  */
 export function neighborAfterClose(closed: number, count: number): number {
   const left = count - 1;
@@ -596,20 +599,30 @@ export interface ParsedHost {
   tabs: string[];
   active: number;
   right: string | null;
-  /** How many of `tabs`' first ones are pinned (`PINNED_PARAM`). */
+  /** How many of `tabs`' first ones are pinned (`PINNED_PARAM`), Home
+   *  included: always ≥ 1. */
   pinned: number;
+  /** The URL listed its tabs in another order, or more or fewer of them
+   *  (Home moved to the front, prepended, or a second Home dropped): the
+   *  entry's per-tab arrays (ids, titles, places, `wsActive`) do not line up
+   *  with `tabs` and must not be read by index. */
+  reordered?: true;
 }
 
-/** The strip every host had before pinning: Home at 0, it alone pinned. */
+/** Only Home is pinned: the strip `PINNED_PARAM` is left out for. */
 export function isDefaultPinning(urls: readonly string[], pinned: number): boolean {
   return pinned === 1 && urls.length > 0 && isHomeUrl(urls[0]);
 }
 
 /**
- * Parse a host `pathname+search` back into the strip. Always answers with Home
- * at 0: a list that does not start with Home gets it (moved to the front, or
+ * Parse a host `pathname+search` back into the strip. HOME IS TAB 0, PINNED,
+ * ALWAYS (owner, 2026-12-03: Home left the strip — the Fused icon on the left
+ * sidebar is Home, "like one pinned tab"; the host keeps it as its hidden tab
+ * 0). A list that does not start with Home gets it (moved to the front, or
  * prepended), so a window turned into a host while on a file is `[Home, file]`
- * with the file active. Malformed input degrades instead of throwing: an
+ * with the file active; a second Home is dropped (the active one is kept). An
+ * old URL's `_pinned` (Home unpinned, moved or closed) keeps the tabs it
+ * pinned pinned, after Home. Malformed input degrades instead of throwing: an
  * undecodable or foreign item is dropped; a list with no active slot puts the
  * location itself in as the active tab; a second active slot is ignored (`.`)
  * or read as an ordinary tab (`!`).
@@ -653,33 +666,94 @@ export function parseHostUrl(url: string): ParsedHost {
       active = 0;
     }
   }
-  // A STRIP THAT SAYS ITS PINS (`PINNED_PARAM`) is taken as it stands: Home
-  // may have been unpinned, moved or closed.
-  const said = rawPinned !== null && /^\d+$/.test(rawPinned) ? Number(rawPinned) : null;
-  if (said !== null && tabs.length > 0) {
-    tabs.forEach((u, i) => {
-      if (isHomeUrl(u)) {
-        const h = splitUrl(u);
-        if (h.path !== HOME_URL) tabs[i] = joinUrl({ ...h, path: HOME_URL });
-      }
-    });
-    return { tabs, active, right, pinned: Math.min(said, tabs.length) };
-  }
-  // …else the strip as it always was: Home is tab 0, pinned.
-  const home = tabs.findIndex(isHomeUrl);
-  if (home === -1) {
-    tabs.unshift(HOME_URL);
-    active += 1;
-  } else if (home > 0) {
-    const [h] = tabs.splice(home, 1);
-    tabs.unshift(h);
-    if (active === home) active = 0;
-    else if (active < home) active += 1;
-  }
+  // The pins the URL says: its first `said` tabs (absent — Home alone).
+  const said = rawPinned !== null && /^\d+$/.test(rawPinned) ? Number(rawPinned) : 0;
+  const activeIsHome = isHomeUrl(tabs[active]);
+  const homeAt = activeIsHome ? active : tabs.findIndex(isHomeUrl);
+  // Every other tab, in the URL's order: the pinned ones stay the first.
+  const rest = tabs.flatMap((u, i) => (isHomeUrl(u) ? [] : [i]));
   // `/` is the front door; Home's own spelling is `/home`.
-  const h = splitUrl(tabs[0]);
-  if (h.path !== HOME_URL) tabs[0] = joinUrl({ ...h, path: HOME_URL });
-  return { tabs, active, right, pinned: 1 };
+  const home = homeAt === -1 ? splitUrl(HOME_URL) : splitUrl(tabs[homeAt]);
+  const out: ParsedHost = {
+    tabs: [joinUrl({ ...home, path: HOME_URL }), ...rest.map((i) => tabs[i])],
+    active: activeIsHome ? 0 : 1 + rest.indexOf(active),
+    right,
+    pinned: 1 + rest.filter((i) => i < said).length,
+  };
+  if (homeAt !== 0 || rest.length !== tabs.length - 1) out.reordered = true;
+  return out;
+}
+
+/** A desk row as `deskOpenStamp` reads it (the current-apps table's). */
+export interface DeskRowRef {
+  path: string;
+  canvas?: { env: string; name: string } | null;
+}
+
+/**
+ * THE DESK ROW A TAB'S MOVE FROM `prev` TO `next` OPENS, to stamp it (owner,
+ * 2026-12-03: "recently opened" is the last OPEN — "not switching, not closing
+ * tabs"): `next`'s app (`/apps/<path>`, its folder) or canvas editor
+ * (`/canvases/<env>/<name>`, the `desk` row that is that canvas's clone),
+ * when `prev` was not already on it; else null. `prev` null: a tab new on
+ * `next`. A move inside one app (another `_tab`, a param) opens nothing. An
+ * app that is not on the desk is the server's to ignore; a canvas with no row
+ * has no path to name. `desk` is read only for a canvas.
+ */
+export function deskOpenStamp(prev: string | null, next: string, desk: () => readonly DeskRowRef[]): string | null {
+  const rowOf = (url: string): string | null => {
+    const { path } = splitUrl(url);
+    const app = appPathFromPath(path);
+    if (app !== null) return "app:" + app;
+    const c = canvasNameFromPath(path);
+    return c ? "canvas:" + c.env + "/" + c.name : null;
+  };
+  const key = rowOf(next);
+  if (key === null || (prev !== null && rowOf(prev) === key)) return null;
+  if (key.startsWith("app:")) return key.slice(4);
+  const c = canvasNameFromPath(splitUrl(next).path);
+  return desk().find((r) => r.canvas && c && r.canvas.env === c.env && r.canvas.name === c.name)?.path ?? null;
+}
+
+/**
+ * A LOAD THAT ONLY REPLAYS A PAGE: a frame (or the window) whose navigation
+ * entry's `type` (`performance.getEntriesByType("navigation")[0].type`) says
+ * Back / Forward or a reload. Such a load is never an open (`deskOpenStamp`).
+ * Anything else — "navigate", "prerender", or no entry to read — is not.
+ */
+export function navReplay(type: unknown): boolean {
+  return type === "back_forward" || type === "reload";
+}
+
+/**
+ * A WINDOW OPENED ON AN APP OR A CANVAS (the ⌥Space launcher's pick, a pasted
+ * `/apps/<path>`) opens it: the desk row to stamp at boot, else null. Only a
+ * BARE deep link — no `_tabs` (a window with any tab but Home always writes
+ * it, `encodeTabsParam`, so a restore or a reload of a strip never is one) —
+ * loaded by a plain navigation (`navType` "navigate": not a reload, not Back
+ * / Forward, nothing unreadable).
+ */
+export function bootOpenStamp(hostUrl: string, navType: unknown, desk: () => readonly DeskRowRef[]): string | null {
+  if (navType !== "navigate") return null;
+  if (paramOf(splitUrl(stripHash(hostUrl)).query, TABS_PARAM) !== null) return null;
+  const { tabs, active } = parseHostUrl(hostUrl);
+  return deskOpenStamp(null, tabs[active], desk);
+}
+
+/** What a close ASKED FOR (⌘W, the strip's Delete) does to the tab at
+ *  `index` of `count`: "close" any tab of the strip; on Home (0), "hold" —
+ *  nothing happens, but the ask is answered, so ⌘W does not reach the
+ *  window's own Close while tabs stand (owner, 2026-12-03) — and "window"
+ *  only when Home is the only tab: the window's own Close, as before. */
+export function closeAsk(index: number, count: number): "close" | "hold" | "window" {
+  if (index > 0) return "close";
+  return index === 0 && count > 1 ? "hold" : "window";
+}
+
+/** Does the host at `hostUrl` show Home — the page the left sidebar's Fused
+ *  icon stands for (owner, 2026-12-03)? Outside a host: is it Home. */
+export function hostOnHome(hostUrl: string): boolean {
+  return isHomeUrl(pageUrlOf(hostUrl));
 }
 
 /** The active tab's own URL for a host URL: the host URL minus `_tabs` and

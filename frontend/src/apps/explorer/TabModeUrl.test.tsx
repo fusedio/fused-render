@@ -89,7 +89,7 @@ describe("the URL once settled", () => {
     expect(md.wrote).toEqual(["/explorer/view/p/notes.md"]);
     act(() => md.r.unmount());
   });
-  test("an app's own `view` stays, in its own mode and in Code (D1574)", () => {
+  test("an app's own `view` stays, in its own mode and in Code (D1579)", () => {
     const app = { known: "_render,code,reader", active: "_render", defaultMode: "_render" };
     const atApp = (search: string) => {
       (globalThis as { location: unknown }).location = { ...realLocation, pathname: "/explorer/view/p/app/index.html", search };

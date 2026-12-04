@@ -38,7 +38,7 @@ const readsView = (mode: string) => VIEW_PARAM_MODES.includes(mode);
  *  that reads one, yes. On an app's page (`isAppPath`) always, whatever mode
  *  is shown: its query is the app's own `fused.params` state, and an app's
  *  `view=calendar` is no template's to drop — the app would snap back to its
- *  default view on every click (D1574). */
+ *  default view on every click (D1579). */
 export function keepsView(mode: string, appPage: boolean): boolean {
   return appPage || readsView(mode);
 }
@@ -50,7 +50,7 @@ export function keepsView(mode: string, appPage: boolean): boolean {
  *  offered on every `.html`), so it stays while the switch stays on one side
  *  (app ⇄ Code ⇄ Git keep the app's view) and goes when it crosses: the app's
  *  `view=calendar` is no Reader view, and Reader's `view=_render` is no
- *  app's (D1574). */
+ *  app's (D1579). */
 export function viewSurvivesSwitch(left: string, next: string, appPage: boolean): boolean {
   if (!appPage) return readsView(next);
   return readsView(left) === readsView(next);

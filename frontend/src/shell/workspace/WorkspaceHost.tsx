@@ -1,9 +1,13 @@
 // THE WORKSPACE HOST (D1514, SPEC §56; flag `workspace_tabs_enabled`): the
 // window's page column becomes a strip of tabs over a stack of frames, one per
 // tab, each a NORMAL page of this shell (its own page chrome, none of the
-// window's — router.ts NO_SHELL_CHROME). Home is tab 0 and never closes. The
-// explorer's Tab mode (apps/explorer/Tabs.tsx) is the precedent, and its frame
-// rules hold here by name:
+// window's — router.ts NO_SHELL_CHROME). Home is tab 0, pinned, and never
+// closes, moves or unpins — and it is not drawn in the strip (owner,
+// 2026-12-03): the Fused icon on the left sidebar is Home, its frame shows in
+// the page area like any tab's, and every tab of the strip closes, the last
+// one too (that lands on Home). The explorer's Tab mode
+// (apps/explorer/Tabs.tsx) is the precedent, and its frame rules hold here by
+// name:
 //
 //   TM-3  the host is a param boundary — and opaque (runtime.js) — marked at
 //         boot (workspace-bridge), before any frame exists.
@@ -78,12 +82,19 @@ import { takeArmedHandoff, type ArmedBookmark } from "@platform/lib/bookmarks";
 import { dismissPopup, notify } from "@platform/lib/notifications";
 import { ONBOARDING_PATH } from "@shell/onboarding/state";
 import TabStrip from "./TabStrip";
+import { stampDeskOpen } from "./newtab-rows";
+import { DESK_MEMO_KEY, parseDeskMemo } from "@shell/current-apps-lib";
 import {
   adoptLegacyRight,
   legacyBotsDestination,
   oneOwnTabEach,
   buildHostUrl,
   classifyNav,
+  deskOpenStamp,
+  bootOpenStamp,
+  closeAsk,
+  navReplay,
+  type DeskRowRef,
   gitSideAsMode,
   encodeRight,
   HOME_URL,
@@ -251,6 +262,16 @@ function makeTab(url: string, id?: string, title?: string, place?: RailPlace | n
   return { id: id ?? mintId(), url: stripHash(url), docTitle: title ?? "", icon: null, src: url, place: place ?? null, pinned };
 }
 
+/** The desk as the sidebar last fetched it (its first-paint memo,
+ *  current-apps-lib): what names a canvas's row for `deskOpenStamp`. */
+function readDesk(): DeskRowRef[] {
+  try {
+    return parseDeskMemo(localStorage.getItem(DESK_MEMO_KEY));
+  } catch {
+    return [];
+  }
+}
+
 /** A pinned tab asks for a second close within this long (⌘W, Delete) — as
  *  long as the notice that says so stands (notifications JOB_POPUP_VISIBLE_MS). */
 const PINNED_CLOSE_MS = 2500;
@@ -351,9 +372,12 @@ export default function WorkspaceHost({
     const raw = parseHostUrl(location.pathname + location.search);
     const one = oneOwnTabEach(raw);
     const parsed = adoptLegacyRight(one);
-    const rawIds = stateIds(history.state as HistoryWsState | null, raw.tabs.length);
-    const rawTitles = stateTitles(history.state as HistoryWsState | null, raw.tabs.length);
-    const rawPlaces = statePlaces(history.state as HistoryWsState | null, raw.tabs.length);
+    // An old URL whose Home was not tab 0 (`reordered`): its entry's arrays
+    // name other tabs at each index, so none is read.
+    const entry = raw.reordered ? null : (history.state as HistoryWsState | null);
+    const rawIds = stateIds(entry, raw.tabs.length);
+    const rawTitles = stateTitles(entry, raw.tabs.length);
+    const rawPlaces = statePlaces(entry, raw.tabs.length);
     const ids = rawIds && one.kept.map((i) => rawIds[i]);
     const titles = rawTitles && one.kept.map((i) => rawTitles[i]);
     const places = rawPlaces && one.kept.map((i) => rawPlaces[i]);
@@ -551,7 +575,10 @@ export default function WorkspaceHost({
   // The tab a traversal just landed on another tab's page (`readTab`): its
   // own popstate rule below must not show it.
   const popYielded = useRef<string | null>(null);
-  const readTab = (id: string, traversed = false) => {
+  // `replayed`: the location came by Back / Forward or a reload, whether as a
+  // popstate (`traversed`) or a whole-document load (`navReplay`) — never an
+  // open (`stampOpen`).
+  const readTab = (id: string, traversed = false, replayed = traversed) => {
     const t = st.tabs.get(id);
     const iframe = frames.get(id);
     if (!t || !iframe) return;
@@ -607,6 +634,10 @@ export default function WorkspaceHost({
     if (loc) {
       // Another page: the place the last one published is not this one's.
       if (pathOfUrl(loc) !== pathOfUrl(t.url)) t.place = null;
+      // The tab went to another app or canvas by itself (a link in its page,
+      // a hop the host handed its router): that is an open. Back / Forward
+      // inside the tab is not.
+      if (!replayed) stampOpen(t.url, loc);
       t.url = loc;
     }
     // A location: the arms that rode a whole-document load here are spent,
@@ -837,7 +868,15 @@ export default function WorkspaceHost({
     } catch {
       /* frame went away under us */
     }
-    readTab(id);
+    // A WHOLE-DOCUMENT Back / Forward or reload in the frame replays a page:
+    // read as any load, but never stamped as an open. Unreadable: a load.
+    let navType: unknown;
+    try {
+      navType = (win?.performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type;
+    } catch {
+      navType = undefined;
+    }
+    readTab(id, false, navReplay(navType));
   };
 
   // ---- tab ops ------------------------------------------------------------
@@ -855,7 +894,18 @@ export default function WorkspaceHost({
     rerender();
   };
 
+  // AN APP OR A CANVAS OPENED IN A TAB is stamped on the desk, once (owner,
+  // 2026-12-03: "recently opened" is the last OPEN — "not switching, not
+  // closing tabs"): a new tab on it (`addTab`) or a tab moving onto it
+  // (`readTab`, `navigateTab`). Showing a tab, closing one, a reload and
+  // Back / Forward never stamp.
+  const stampOpen = (prev: string | null, url: string) => {
+    const path = deskOpenStamp(prev, url, readDesk);
+    if (path) stampDeskOpen(path);
+  };
+
   const addTab = (url: string): Tab => {
+    stampOpen(null, url);
     const t = makeTab(url);
     st.tabs.set(t.id, t);
     st.order = [...st.order, t.id];
@@ -899,7 +949,10 @@ export default function WorkspaceHost({
       iframe.classList.remove("is-loaded");
       iframe.src = url;
     } else {
-      // Not mounted yet: replace the tab outright so it mounts on the url.
+      // Not mounted yet: replace the tab outright so it mounts on the url —
+      // an open of that app or canvas, as a move of a loaded tab is
+      // (`readTab`).
+      stampOpen(t.url, url);
       st.tabs.set(id, makeTab(url, t.id, t.docTitle, t.place, t.pinned));
       rerender();
     }
@@ -1070,8 +1123,10 @@ export default function WorkspaceHost({
 
   const close = (id: string) => {
     const idx = st.order.indexOf(id);
-    // The last tab never closes (owner, 2026-12-02): the window is never empty.
-    if (idx < 0 || st.order.length <= 1) return;
+    // Home (tab 0) never closes; every tab of the strip does, the last one
+    // too — Home is then the page (owner, 2026-12-03: "home will always be
+    // there").
+    if (idx <= 0) return;
     const wasActive = id === st.active;
     const nextIdx = neighborAfterClose(idx, st.order.length);
     st.order = st.order.filter((x) => x !== id);
@@ -1083,12 +1138,17 @@ export default function WorkspaceHost({
 
   // A CLOSE ASKED FOR (a ×, Delete on the strip, ⌘W): an unpinned tab goes; a
   // PINNED one only on a second ask within PINNED_CLOSE_MS (owner, 2026-12-02:
-  // "by double pressing ⌘W"), the first saying so; the last tab never. True
-  // when the ask was this strip's to answer.
+  // "by double pressing ⌘W"), the first saying so; Home never (`closeAsk`).
+  // True when the ask was this strip's to answer: on Home while the strip
+  // has tabs it is answered and does nothing — one ⌘W must not close the
+  // window and every tab with it — and only on Home alone is it false, so
+  // ⌘W falls through to the window's own Close.
   // `keyName`: what to press again — ⌘W, or Delete on the strip.
   const requestClose = (id: string, keyName: string = MOD_KEY): boolean => {
     const t = st.tabs.get(id);
-    if (!t || st.order.length <= 1) return false;
+    if (!t) return false;
+    const ask = closeAsk(st.order.indexOf(id), st.order.length);
+    if (ask !== "close") return ask === "hold";
     if (!t.pinned) {
       close(id);
       return true;
@@ -1111,7 +1171,8 @@ export default function WorkspaceHost({
   // history step — Back never pins or unpins (the traversal keeps live pins).
   const setPinned = (id: string, on: boolean) => {
     const t = st.tabs.get(id);
-    if (!t || t.pinned === on) return;
+    // Home stays tab 0, pinned: nothing is pinned before it.
+    if (!t || t.pinned === on || st.order.indexOf(id) <= 0) return;
     const rest = st.order.filter((x) => x !== id);
     const pins = rest.filter((x) => st.tabs.get(x)?.pinned).length;
     t.pinned = on;
@@ -1527,7 +1588,8 @@ export default function WorkspaceHost({
     R.rightGen += 1;
     R.ask = null;
     R.chatEvents.dispatchEvent(new Event("popstate"));
-    const state = history.state as HistoryWsState | null;
+    // (Not read by index when the entry's URL listed Home elsewhere: `reordered`.)
+    const state = base.reordered ? null : (history.state as HistoryWsState | null);
     // Ids are an optimisation: an entry whose ids name none of the live tabs
     // matches by page instead, or every tab would come back beside itself.
     const stamped = stateIds(state, base.tabs.length);
@@ -1727,9 +1789,21 @@ export default function WorkspaceHost({
   // After a switch the shown frame takes focus, so the keyboard is in the page
   // the reader chose, not left on the strip or in a hidden frame.
   const focusPending = useRef(false);
+  const bootStamped = useRef(false);
   // The rail's own word on its pinned cards (ClaudeRail `onCardPinned`), for
   // the canvas tab that would otherwise take the focus on a hover (WS-47).
   const railCardPinned = useRef(false);
+  // A CLOSE FROM THE STRIP THAT LEFT IT EMPTY (`doors.onClose`): the tab that
+  // had the keyboard is gone with the strip's last tab, so the shown frame
+  // (Home) takes it — the element and its page, as the + menu hands it back —
+  // rather than <body>.
+  const focusFrameAfterClose = useRef(false);
+  useEffect(() => {
+    if (!focusFrameAfterClose.current) return;
+    focusFrameAfterClose.current = false;
+    focusPending.current = false;
+    focusShownTab();
+  });
   useEffect(() => {
     if (!focusPending.current) return;
     focusPending.current = false;
@@ -1891,6 +1965,20 @@ export default function WorkspaceHost({
       live.current.open(n.url, { newTab: true });
     };
     document.addEventListener("click", onClick, true);
+    // A WINDOW OPENED ON AN APP OR A CANVAS opens it (`bootOpenStamp`): read
+    // off the boot URL before the first mirror writes `_tabs` into it, once
+    // for the document (a remount finds `_tabs` there, and the guard).
+    if (!bootStamped.current) {
+      bootStamped.current = true;
+      let navType: unknown;
+      try {
+        navType = (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type;
+      } catch {
+        navType = undefined;
+      }
+      const path = bootOpenStamp(location.pathname + location.search, navType, readDesk);
+      if (path) stampDeskOpen(path);
+    }
     // The first mirror: the canonical spelling, with ids in the entry so Back
     // into it matches tabs by id.
     replaceMirror();
@@ -1909,7 +1997,9 @@ export default function WorkspaceHost({
     tabPages(),
     shownSeatNotes(seatNotes, parseRight(st.right)?.kind === "chat" ? R.chats.shown : null),
   );
-  const stripNow = st.order.map((id) => {
+  // HOME IS NOT DRAWN (owner, 2026-12-03): tab 0 is the sidebar's Fused
+  // icon. While it is the page, no tab of the strip is the active one.
+  const stripNow = st.order.slice(1).map((id) => {
     const t = st.tabs.get(id)!;
     const kind = tabKindOf(t.url, t.place);
     const notes = noteCounts.get(id);
@@ -1922,8 +2012,8 @@ export default function WorkspaceHost({
       active: id === st.active,
       home: isHomeUrl(t.url),
       pinned: t.pinned,
-      // No × on a pinned tab, nor on the last one (owner, 2026-12-02).
-      closable: !t.pinned && st.order.length > 1,
+      // No × on a pinned tab (owner, 2026-12-02); the last one has one.
+      closable: !t.pinned,
       ...(notes ? { notes } : {}),
     };
   });
@@ -2023,7 +2113,11 @@ export default function WorkspaceHost({
   now.current = { activate, close, requestClose, setPinned, open, openHref, openRightView, showPage, selectInTab, pubModes };
   const doors = useRef({
     onSelect: (id: string) => now.current.activate(id, "push"),
-    onClose: (id: string) => void now.current.requestClose(id, "Delete"),
+    onClose: (id: string) => {
+      now.current.requestClose(id, "Delete");
+      // Its last tab closed: the keyboard goes to the shown frame (Home).
+      if (st.order.length <= 1) focusFrameAfterClose.current = true;
+    },
     onMenuClose: (id: string) => now.current.close(id),
     onPin: (id: string, on: boolean) => now.current.setPinned(id, on),
     onHide: () => void now.current.openRightView(null),
@@ -2056,6 +2150,7 @@ export default function WorkspaceHost({
       if (m) void now.current.openRightView({ kind: "mode", mode, file: m.path, ...(m.rev ? { rev: m.rev } : {}) });
     },
     openHome: () => openHomeRef.current(),
+    hide: () => void now.current.openRightView(null),
   }).current;
 
   // THE PANEL'S STATE PICKS THE RAIL'S MODE (WS-41): open, the rail drives
@@ -2084,6 +2179,7 @@ export default function WorkspaceHost({
       openChat: doors.openChat,
       openMode: doors.openMode,
       openHome: doors.openHome,
+      hide: doors.hide,
     }),
     [panelOpen, showsJson, doors],
   );
