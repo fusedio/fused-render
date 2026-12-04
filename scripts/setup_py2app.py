@@ -132,15 +132,16 @@ NEVER_FORCE_AS_PACKAGE = {"mpl_toolkits", "PyObjCTools", "google", "__pycache__"
 ALREADY_IN_INCLUDES = {"_duckdb", "_cffi_backend"}
 
 # Packages copied into the bundle by build_dmg.sh AFTER py2app runs, instead of
-# being forced through `packages`. Currently empty; the mechanism stays for any
-# PEP 420 namespace package (no `__init__.py`) that py2app's package bootstrap
+# being forced through `packages`: any PEP 420 namespace package (no
+# `__init__.py`) that py2app's package bootstrap
 # cannot resolve, whether named plainly or by dotted subpackage
 # (`collect_packagedirs()` in build_app.py maps `get_bootstrap()` over every
 # `packages` entry, and `imp.find_module("google")`-style lookups raise for
 # namespace parents). `tests/test_bundle_contents.py` rejects dotted entries.
 # build_dmg.sh copies each entry in as a plain directory, no modulegraph
-# involvement.
-STAGED_PACKAGES = []
+# involvement. `opentelemetry` (opentelemetry-api) is one: FastAPI >= 0.165
+# imports it at module scope, and pyproject declares it for its version cap.
+STAGED_PACKAGES = ["opentelemetry"]
 
 
 def _norm_dist(name):
