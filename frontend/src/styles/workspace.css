@@ -421,12 +421,17 @@
 }
 /* FULL: the strip takes all the room the bar has (the + ends at the bar's
    right end) and its unpinned tabs divide it equally — a zero basis, one
-   grow, so a short name's tab is as wide as a long one's. */
+   grow, so a short name's tab is as wide as a long one's. Never past the
+   320px a tab may be: the label's cap does not hold a growing tab, and on
+   the way back to its names' widths (`stripFull`'s spare pixels) a bar of
+   few, long-named tabs would hand one a share over it (CodeRabbit on
+   #2699). */
 .ws-strip.is-full {
   flex: 1 1 auto;
 }
 .ws-strip.is-full > .ws-tab:not(.is-pinned) {
   flex: 1 1 0;
+  max-width: 320px;
 }
 /* The shown tab's floor: its icon, and its × still within reach. */
 .ws-strip > .ws-tab.is-active {

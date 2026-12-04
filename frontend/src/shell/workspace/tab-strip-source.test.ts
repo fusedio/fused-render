@@ -43,6 +43,8 @@ describe("a tab fits its name and shrinks when the bar is full", () => {
     // Full: the strip takes the bar's room and the tabs divide it equally.
     expect(rule(".ws-strip.is-full")).toContain("flex: 1 1 auto;");
     expect(rule(".ws-strip.is-full > .ws-tab:not(.is-pinned)")).toContain("flex: 1 1 0;");
+    // …and no share is ever wider than the 320px a tab may be.
+    expect(rule(".ws-strip.is-full > .ws-tab:not(.is-pinned)")).toContain("max-width: 320px;");
     expect(STRIP).toContain('className={"ws-strip" + (full ? " is-full" : "")}');
     // 320px at most: the label's cap (320 less icon, gap, padding, border).
     expect(rule(".ws-tab-label")).toContain("max-width: 278px;");
