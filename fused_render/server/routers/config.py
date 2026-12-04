@@ -110,6 +110,8 @@ def api_config(
         # …and, in one, does its rail cap each section at three slots with a
         # count item (owner, 2026-11-30)? Read with the flag above, once.
         "rail_section_cap_enabled": shell_prefs.rail_section_cap_enabled(),
+        # …and do web links open as browser tabs (SPEC §58)? Same read.
+        "browser_tabs_enabled": shell_prefs.browser_tabs_enabled(),
     }
     # Self-update state (update/mac.py, update/linux.py) — present only when
     # this platform started an in-app manager (mac, or Linux running from an

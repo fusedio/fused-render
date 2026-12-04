@@ -81,6 +81,9 @@ def shell_explorer(path: str = "", shell_path: str = Depends(get_shell_path)):
 # WS-44): the search a tab opened by the strip's + shows. A reload of a host
 # whose active tab is one is a GET here; outside a tab the client sends it Home.
 @router.get("/new-tab")
+# A browser tab's page (frontend shell/workspace/browser, SPEC §58):
+# `?url=<web page>`. A reload of a host whose active tab is one is a GET here.
+@router.get("/browser")
 # Canvases (legacy-workbench local development): the listing page and the
 # per-canvas workspace (/canvases/<env>/<name>, served below).
 @router.get("/canvases")

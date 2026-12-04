@@ -1,0 +1,211 @@
+// Browser tabs' pure half (SPEC §58): the page's address codec, what the address
+// field loads, what it shows, and the holes' geometry.
+import { describe, expect, test } from "bun:test";
+import {
+  adoptIdOf,
+  browserPageUrl,
+  displayUrl,
+  failReason,
+  fieldAddress,
+  finishHoles,
+  frameFocusTarget,
+  hostOf,
+  intersect,
+  MAX_HOLES,
+  normalizeAddress,
+  rectTuple,
+  slotInHost,
+  webUrlOf,
+} from "./browser-lib";
+import { BROWSER_URL } from "../workspace-lib";
+
+describe("the page's address", () => {
+  test("is workspace-lib's browser page", () => {
+    expect(browserPageUrl(null)).toBe(BROWSER_URL);
+  });
+
+  test("round trip: the web url, encoded whole, and an adopted view", () => {
+    const web = "https://example.com/a b?x=1&y=2#frag";
+    const page = browserPageUrl(web);
+    expect(page).toBe("/browser?url=" + encodeURIComponent(web));
+    // Read back canonical (the space as %20): what native will load.
+    const canon = "https://example.com/a%20b?x=1&y=2#frag";
+    expect(webUrlOf(page)).toBe(canon);
+    expect(webUrlOf("http://127.0.0.1:1777" + page)).toBe(canon);
+    const adopted = browserPageUrl(web, "p4");
+    expect(adopted).toBe(page + "&_v=p4");
+    expect(adoptIdOf(adopted)).toBe("p4");
+    expect(webUrlOf(adopted)).toBe(canon);
+    expect(adoptIdOf(page)).toBeNull();
+  });
+
+  test("only an http(s) web url survives; another page names none", () => {
+    expect(webUrlOf("/browser")).toBeNull();
+    expect(webUrlOf("/browser?url=" + encodeURIComponent("javascript:alert(1)"))).toBeNull();
+    expect(webUrlOf("/browser?url=" + encodeURIComponent("file:///etc/passwd"))).toBeNull();
+    expect(webUrlOf("/browser?url=%E0%A4%A")).toBeNull();
+    expect(webUrlOf("/home?url=" + encodeURIComponent("https://a.com/"))).toBeNull();
+  });
+
+  test("a junk view id is never written nor read", () => {
+    expect(browserPageUrl("https://a.com/", "bad id")).toBe("/browser?url=" + encodeURIComponent("https://a.com/"));
+    expect(adoptIdOf("/browser?_v=bad%20id")).toBeNull();
+  });
+});
+
+describe("normalizeAddress", () => {
+  const search = (q: string) => "https://www.google.com/search?q=" + encodeURIComponent(q);
+
+  test("a full http(s) url stays", () => {
+    expect(normalizeAddress("https://example.com/a?b=1")).toBe("https://example.com/a?b=1");
+    expect(normalizeAddress("  http://example.com  ")).toBe("http://example.com/");
+  });
+
+  test("a local address over http", () => {
+    expect(normalizeAddress("localhost")).toBe("http://localhost/");
+    expect(normalizeAddress("localhost:3000/x")).toBe("http://localhost:3000/x");
+    expect(normalizeAddress("127.0.0.1")).toBe("http://127.0.0.1/");
+    expect(normalizeAddress("192.168.1.20:8080/a")).toBe("http://192.168.1.20:8080/a");
+    expect(normalizeAddress("[::1]:3000")).toBe("http://[::1]:3000/");
+    // A bare host with a port: a dev server on the local network.
+    expect(normalizeAddress("devbox:8080")).toBe("http://devbox:8080/");
+    expect(normalizeAddress("my-mac:5173/app?x=1")).toBe("http://my-mac:5173/app?x=1");
+  });
+
+  test("a dotted name with no space over https", () => {
+    expect(normalizeAddress("example.com")).toBe("https://example.com/");
+    expect(normalizeAddress("example.com/path?q=1")).toBe("https://example.com/path?q=1");
+    expect(normalizeAddress("example.com:8443/x")).toBe("https://example.com:8443/x");
+  });
+
+  test("another scheme is never loaded: it is searched for", () => {
+    for (const t of ["javascript:alert(1)", "file:///etc/passwd", "data:text/html,hi", "about:blank", "mailto:a@b.co", "chrome://settings"]) {
+      expect(normalizeAddress(t)).toBe(search(t));
+    }
+  });
+
+  test("other text is a search; empty is nothing", () => {
+    expect(normalizeAddress("cats")).toBe(search("cats"));
+    expect(normalizeAddress("what is example.com")).toBe(search("what is example.com"));
+    expect(normalizeAddress("999.1.1.1")).toBe(search("999.1.1.1"));
+    expect(normalizeAddress("   ")).toBeNull();
+  });
+});
+
+describe("what the field and the tab say", () => {
+  test("displayUrl drops a lone trailing slash only", () => {
+    expect(displayUrl("https://example.com/")).toBe("https://example.com");
+    expect(displayUrl("https://example.com/a/")).toBe("https://example.com/a/");
+    expect(displayUrl("https://example.com/?q=1")).toBe("https://example.com/?q=1");
+    expect(displayUrl(null)).toBe("");
+  });
+
+  test("displayUrl never shows a user:password@ (it would read as another site)", () => {
+    expect(displayUrl("https://www.paypal.com@evil.example/")).toBe("https://evil.example");
+    expect(displayUrl("https://u:p@evil.example/a?b=1")).toBe("https://evil.example/a?b=1");
+    expect(displayUrl("http://user@localhost:3000/x/")).toBe("http://localhost:3000/x/");
+  });
+
+  test("fieldAddress: where the view really is, never the last web address", () => {
+    expect(fieldAddress("https://accounts.example/", true)).toBe("https://accounts.example");
+    // The popup was sent off the site: the field says so.
+    expect(fieldAddress("about:blank", true)).toBe("about:blank");
+    expect(fieldAddress("blob:https://evil.example/5f0c", true)).toBe("blob:https://evil.example/5f0c");
+    expect(fieldAddress("data:text/html,hi", true)).toBe("data:text/html,hi");
+    // Nothing heard yet, or a popup still blank from its birth.
+    expect(fieldAddress(null, false)).toBe("");
+    expect(fieldAddress("", true)).toBe("");
+    expect(fieldAddress("about:blank", false)).toBe("");
+  });
+
+  test("hostOf names the site", () => {
+    expect(hostOf("https://www.example.com/a")).toBe("example.com");
+    expect(hostOf("http://localhost:3000/")).toBe("localhost");
+    expect(hostOf("nope")).toBeNull();
+    expect(hostOf(null)).toBeNull();
+  });
+
+  test("failReason says it plainly", () => {
+    expect(failReason(-105, "ERR_NAME_NOT_RESOLVED")).toBe("The address could not be found");
+    expect(failReason(-137, "")).toBe("The address could not be found");
+    expect(failReason(-102, "")).toBe("The site refused the connection");
+    expect(failReason(-106, "")).toBe("No internet connection");
+    expect(failReason(-118, "")).toBe("The site took too long to respond");
+    expect(failReason(-7, "")).toBe("The site took too long to respond");
+    expect(failReason(-200, "ERR_CERT_COMMON_NAME_INVALID")).toBe("ERR_CERT_COMMON_NAME_INVALID");
+  });
+});
+
+describe("frameFocusTarget", () => {
+  const AT_REST = { pressing: false, addressing: false, wantsField: false, fieldActive: false, restActive: true, viewShown: true };
+
+  test("handed back with nothing of the page's focused: the web view", () => {
+    expect(frameFocusTarget(AT_REST)).toBe("view");
+  });
+
+  test("a blank tab holds its field whoever focuses the frame, until it has it", () => {
+    expect(frameFocusTarget({ ...AT_REST, wantsField: true, viewShown: false })).toBe("field");
+    expect(frameFocusTarget({ ...AT_REST, wantsField: true, viewShown: false, fieldActive: true, restActive: false })).toBe("none");
+  });
+
+  test("a press on the bar, the page focusing its field, or a control of its own focused: nothing", () => {
+    expect(frameFocusTarget({ ...AT_REST, pressing: true })).toBe("none");
+    expect(frameFocusTarget({ ...AT_REST, addressing: true })).toBe("none");
+    expect(frameFocusTarget({ ...AT_REST, restActive: false })).toBe("none");
+    expect(frameFocusTarget({ ...AT_REST, fieldActive: true, restActive: false })).toBe("none");
+  });
+
+  test("no view on screen (a failed page, a blank one the reader left): nothing", () => {
+    expect(frameFocusTarget({ ...AT_REST, viewShown: false })).toBe("none");
+  });
+});
+
+describe("holes", () => {
+  const slot = { x: 0, y: 48, width: 800, height: 600 };
+
+  test("intersect", () => {
+    expect(intersect(slot, { x: 790, y: 40, width: 20, height: 20 })).toEqual({ x: 790, y: 48, width: 10, height: 12 });
+    expect(intersect(slot, { x: 900, y: 40, width: 20, height: 20 })).toBeNull();
+  });
+
+  test("clipped to the slot, rounded to the half pixel, the radius kept only while whole", () => {
+    expect(finishHoles([{ x: 10.26, y: 60.74, width: 100.1, height: 40, r: 8.2 }], slot)).toEqual([{ x: 10.5, y: 60.5, width: 100, height: 40, r: 8 }]);
+    // Sticking out of the slot: sent whole, radius and all (native cuts it).
+    expect(finishHoles([{ x: 700, y: 20, width: 200, height: 100, r: 8 }], slot)).toEqual([{ x: 700, y: 20, width: 200, height: 100, r: 8 }]);
+    expect(finishHoles([{ x: 900, y: 0, width: 10, height: 10, r: 0 }], slot)).toEqual([]);
+  });
+
+  test("a hole inside another goes; two equal ones are one", () => {
+    const big = { x: 100, y: 100, width: 300, height: 300, r: 0 };
+    const inner = { x: 120, y: 120, width: 10, height: 10, r: 0 };
+    expect(finishHoles([inner, big, { ...big }], slot)).toEqual([big]);
+    // A rounded hole's corners are not part of it: a box there is kept.
+    const round = { ...big, r: 20 };
+    expect(finishHoles([{ x: 101, y: 101, width: 4, height: 4, r: 0 }, round], slot)).toHaveLength(2);
+  });
+
+  test("too many: the whole slot, so nothing of the app's is left covered", () => {
+    const many = Array.from({ length: MAX_HOLES + 1 }, (_, i) => ({ x: i * 20, y: 50, width: 10, height: 10, r: 0 }));
+    expect(finishHoles(many, slot)).toEqual([{ ...slot, r: 0 }]);
+    expect(finishHoles(many.slice(0, MAX_HOLES), slot)).toHaveLength(MAX_HOLES);
+  });
+
+  test("slotInHost: the slot moved into host px and cut to its frame and container", () => {
+    const frame = { x: 0, y: 40, width: 800, height: 600 };
+    const container = { x: 0, y: 40, width: 800, height: 560 };
+    expect(slotInHost({ x: 0, y: 36, width: 800, height: 400 }, { x: 0, y: 40 }, [frame, container])).toEqual({ x: 0, y: 76, width: 800, height: 400 });
+    // A page reporting a slot bigger than its frame (or up over the strip).
+    expect(slotInHost({ x: -50, y: -40, width: 2000, height: 2000 }, { x: 0, y: 40 }, [frame])).toEqual(frame);
+    // A frame briefly taller than its container.
+    expect(slotInHost({ x: 0, y: 0, width: 800, height: 600 }, { x: 0, y: 40 }, [frame, container])).toEqual(container);
+    // Nothing of it inside: hidden.
+    expect(slotInHost({ x: 900, y: 0, width: 10, height: 10 }, { x: 0, y: 40 }, [frame])).toBeNull();
+  });
+
+  test("a rect as the protocol's tuple", () => {
+    // Rounded inward: never past the box it was cut to.
+    expect(rectTuple({ x: 0.3, y: 48.24, width: 799.9, height: 600 })).toEqual([0.5, 48.5, 799.5, 599.5]);
+    expect(rectTuple({ x: 1.375, y: 0, width: 1, height: 10 })).toEqual([1.5, 0, 0.5, 10]);
+    expect(rectTuple({ x: 232, y: 84, width: 1000, height: 734 })).toEqual([232, 84, 1000, 734]);
+  });
+});

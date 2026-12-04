@@ -82,6 +82,8 @@ import { takeArmedHandoff, type ArmedBookmark } from "@platform/lib/bookmarks";
 import { dismissPopup, notify } from "@platform/lib/notifications";
 import { ONBOARDING_PATH } from "@shell/onboarding/state";
 import TabStrip from "./TabStrip";
+import { browserTabsActive } from "@platform/lib/browser-native";
+import { BrowserHostController } from "./browser/browser-host";
 import { stampDeskOpen } from "./newtab-rows";
 import { DESK_MEMO_KEY, parseDeskMemo } from "@shell/current-apps-lib";
 import {
@@ -892,6 +894,8 @@ export default function WorkspaceHost({
     syncTitle();
     if (changed) focusPending.current = true;
     rerender();
+    // The one place the shown tab changes: a browser tab coming on screen syncs next frame.
+    browserCtl.current?.poke();
   };
 
   // AN APP OR A CANVAS OPENED IN A TAB is stamped on the desk, once (owner,
@@ -911,6 +915,12 @@ export default function WorkspaceHost({
     st.order = [...st.order, t.id];
     return t;
   };
+
+  // BROWSER TABS (SPEC §58), only where the feature is on: the controller that
+  // keeps the window's native web views in step with these tabs. Made and
+  // dropped with the bridge below.
+  const browserCtl = useRef<BrowserHostController | null>(null);
+  const appendTab = (url: string) => activate(addTab(url).id, "push");
 
   // Navigate a tab. When the tab's current page is one of this SPA's (it has a
   // router to hear it), the hop is handed to that router — the original call
@@ -968,7 +978,9 @@ export default function WorkspaceHost({
     const n = normalizeOpenUrl(raw, location.href);
     if (!n) return;
     if (n.kind === "foreign") {
-      window.open(n.href, "_blank", "noopener");
+      // Browser tabs on (SPEC §58): a web page opens as a tab of this window.
+      if (browserCtl.current) browserCtl.current.open(n.href);
+      else window.open(n.href, "_blank", "noopener");
       return;
     }
     // `_side=git` is the page's Git mode in a tab (WS-25), read here once for
@@ -1743,8 +1755,8 @@ export default function WorkspaceHost({
 
   // Handlers close over `st` and stable maps but are re-created per render, so
   // the effects below read them through a ref.
-  const live = useRef({ onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog });
-  live.current = { onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog };
+  const live = useRef({ onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, activate, appendTab });
+  live.current = { onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, activate, appendTab };
   // The rail's + (and a new tab's new chat), set where its target is known.
   const openHomeRef = useRef<() => void>(noop);
   // A new tab's "+ New app" (WS-44): the sidebar's composer modal, drawn by
@@ -1872,7 +1884,21 @@ export default function WorkspaceHost({
 
   // The sink, the bridge and the listeners exist exactly while this is mounted.
   useLayoutEffect(() => {
+    const browser = browserTabsActive()
+      ? new BrowserHostController({
+          // Live tabs only: a closed tab's frame kept for what it owes is none.
+          frames: () => Array.from(frames).filter(([id]) => st.tabs.has(id)),
+          activeTab: () => st.active,
+          frameShown,
+          tabs: () => st.order.map((id) => ({ id, url: st.tabs.get(id)?.url ?? "" })),
+          showTab: (id) => live.current.activate(id, "push"),
+          appendTab: (url) => live.current.appendTab(url),
+          closeTab: (id) => live.current.close(id),
+        })
+      : null;
+    browserCtl.current = browser;
     registerWorkspaceImpl({
+      ...(browser ? { browser, browserEvent: (e) => browser.onNative(e) } : {}),
       openPage: (url, opts) => live.current.open(String(url), { newTab: opts?.newTab }),
       openHref: (url, opts) => live.current.openHref(String(url), { newTab: opts?.newTab }),
       openInNewTab: (url) => live.current.openInNewTab(String(url)),
@@ -1985,6 +2011,8 @@ export default function WorkspaceHost({
     syncTitle();
     return () => {
       registerWorkspaceImpl(null);
+      browser?.dispose();
+      browserCtl.current = null;
       installNavSink(null);
       delete window._fusedClaudeAsk;
       window.removeEventListener("popstate", onPop);
@@ -2190,6 +2218,7 @@ export default function WorkspaceHost({
     () => (
       <NewTabMenu
         home={home}
+        browser={browserTabsActive()}
         open={newMenu}
         onOpenChange={setNewMenu}
         onOpenPage={(href) => {

@@ -13,6 +13,7 @@ import {
   installWorkspaceCloseTabKey,
   installWorkspaceNewTabKey,
   installWorkspaceSearchKey,
+  onBrowserNativeEvent,
   onNativeWorkspaceOpen,
   onWorkspaceBookmarks,
   openPageWhenReady,
@@ -21,7 +22,8 @@ import {
 } from "@platform/lib/workspace-bridge";
 import { ONBOARDING_PATH } from "@shell/onboarding/state";
 import { installNetTiming, shellPageIdentity } from "@platform/lib/netTiming";
-import { clearListPrefetch, getConfig } from "@platform/lib/api";
+import { clearListPrefetch, getConfig, getPrefsShared } from "@platform/lib/api";
+import { BROWSER_NATIVE_EVENT, browserNativePort, startBrowserTabs } from "@platform/lib/browser-native";
 import { pauseWhileHidden } from "@platform/lib/pause-while-hidden";
 import { notifyFsChanged } from "@apps/explorer/listing/fsChangeBus";
 import { hydrateBookmarks, refreshBookmarks } from "@platform/lib/bookmarks";
@@ -186,8 +188,11 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
     // While no host layout is mounted (the setup wizard owns the window) a
     // page request is an ordinary hop.
     const hosting = shouldHostWorkspace(config);
+    // BROWSER TABS (SPEC §58): a host, the flag, and the desktop app's handler
+    // — decided once, here, as hosting is. Off anywhere, nothing changes.
+    const browserTabs = hosting && config.browser_tabs_enabled === true && browserNativePort() !== null;
     if (hosting) {
-      bootWorkspaceHost((url) => void navigateUrl(url));
+      bootWorkspaceHost((url) => void navigateUrl(url), { browser: browserTabs });
       // THE NATIVE BOT TILE (SPEC §56 WS-50) lands in this, the window's top
       // document, which has no Bots page to hear it: taken here, before the
       // first render, so the native side never rewrites the host's address
@@ -197,9 +202,17 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
       // …and every native new-window open the native side turns into a tab
       // of this window (§56 WS-52), the same way.
       window.addEventListener(WS_NATIVE_OPEN_EVENT, onNativeWorkspaceOpen);
+      // …and native's word on the web views, from boot on: one that arrives
+      // while the layout mounts waits for it.
+      if (browserTabs) window.addEventListener(BROWSER_NATIVE_EVENT, onBrowserNativeEvent);
     }
     // The native window learns whether its top document is a host (§56 WS-52).
     announceWorkspaceRole(hosting);
+    // …and then, in that order (native takes a hello only from a window whose
+    // page said it is a host), whether this window's links open as tabs: a
+    // hello with the keys a web view hands back (the search's own once read),
+    // else a bye.
+    startBrowserTabs(browserTabs, () => getPrefsShared().then((p) => p.search?.hotkey));
     // ⌘T: a new tab, from the host or any of its frames (none outside one).
     installWorkspaceNewTabKey();
     // ⌘K (Settings › Keyboard): the window's in-app search, the same way

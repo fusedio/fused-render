@@ -156,6 +156,7 @@ const Scheduled = lazy(() => import("@shell/Scheduled"));
 const ClaudeConfig = lazy(() => import("@shell/ClaudeConfig"));
 const SkillsPage = lazy(() => import("@shell/Skills"));
 const MonitorPage = lazy(() => import("@shell/monitor/MonitorPage"));
+const BrowserPage = lazy(() => import("@shell/workspace/browser/BrowserPage"));
 const MarketplacePage = lazy(() =>
   import("@apps/marketplace").then((m) => ({ default: m.MarketplacePage })),
 );
@@ -922,6 +923,9 @@ export default function App({ config }: { config: Config }) {
   const isExplorerHome = pathname === "/explorer";
   // A workspace tab's new-tab page (shell/workspace/NewTab, WS-44).
   const isNewTab = pathname === "/new-tab";
+  // A browser tab's page (shell/workspace/browser, SPEC §58): a web page in a
+  // native view over its slot; outside a window that has them, a notice.
+  const isBrowser = pathname === "/browser";
   // The app's front door: search hero + the three recency strips.
   const isHome = pathname === "/home";
   // A fresh page from either home starts on the default companion: drop the
@@ -977,6 +981,7 @@ export default function App({ config }: { config: Config }) {
     appPagePath !== null ||
     isExplorerHome ||
     isNewTab ||
+    isBrowser ||
     isHome ||
     isCanvases ||
     isBots ||
@@ -1042,6 +1047,10 @@ export default function App({ config }: { config: Config }) {
                           ? "File Explorer"
                           : isNewTab
                           ? "New tab"
+                          : isBrowser
+                          ? // The page names itself after the web page (else
+                            // its site, else "Browser"): it follows the view.
+                            undefined
                           : isCanvases
                               ? "Workbench Canvases"
                               : isBots
@@ -1336,6 +1345,16 @@ export default function App({ config }: { config: Config }) {
       <div id="content" key={epoch}>
         <NewTab key={epoch} config={config} />
       </div>
+    );
+  } else if (isBrowser) {
+    // A browser tab's page: its own bar and the slot a web view covers. Not
+    // keyed on `epoch`: its address follows the view (a replace per page),
+    // and a Back over it moves the view, never remounts it (the view would
+    // reload).
+    main = (
+      <Suspense fallback={<RouteFallback />}>
+        <BrowserPage />
+      </Suspense>
     );
   } else if (isInstallLink) {
     // A deep link's download page — keyed on epoch so a re-navigation with

@@ -21,7 +21,7 @@
 // away. What it opens is the host's (`plus`: NewTabMenu, the menu of kinds;
 // owner, 2026-12-01); the strip only seats it.
 import { cloneElement, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { AppWindow, Bot, ChevronLeft, ChevronRight, FileText, Folder, ListTodo, Search, Settings, Store, X } from "lucide-react";
+import { AppWindow, Bot, ChevronLeft, ChevronRight, FileText, Folder, Globe, ListTodo, Search, Settings, Store, X } from "lucide-react";
 import ContextMenu from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
 import { PinAngle } from "@shell/claude-rail/RailPin";
@@ -78,6 +78,8 @@ const KIND_ICON: Record<TabKind, ReactNode> = {
   // A Git view (`_mode=git`, WS-25): the rail and the head's Git glyph, at
   // the strip's size.
   git: cloneElement(GIT_ICON, { width: 14, height: 14, className: "ws-tab-icon" }),
+  // A browser tab (SPEC §58) before its site's own icon arrives.
+  web: <Globe {...LUCIDE} />,
   page: <FileText {...LUCIDE} />,
 };
 
@@ -120,7 +122,7 @@ export function TabIcon({ tab }: { tab: Pick<StripTab, "kind" | "icon" | "home" 
     );
   if (tab.home || !tab.icon || broken === tab.icon) return <>{KIND_ICON[tab.home ? "home" : tab.kind]}</>;
   const src = tab.icon;
-  return <img src={src} alt="" aria-hidden="true" className="ws-tab-icon" onError={() => setBroken(src)} />;
+  return <img src={src} alt="" aria-hidden="true" referrerPolicy="no-referrer" className="ws-tab-icon" onError={() => setBroken(src)} />;
 }
 
 // MEMO (2026-12-03): the host re-renders for much that is not the strip's,

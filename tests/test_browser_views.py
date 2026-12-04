@@ -1,0 +1,944 @@
+"""Browser tabs (SPEC §58), the AppKit half (fused_render/browser_views.py):
+what `BrowserViews` does with the host document's messages and with what its
+web views report. The module needs `objc`/`AppKit`/`Quartz` and the Chromium
+framework; here they are stand-ins, so the rules are pinned on every OS — the
+real thing is exercised in a window by hand."""
+import importlib
+import json
+import sys
+import types
+
+import pytest
+
+from fused_render import browser_policy as bp
+
+PORT = 1777
+CMD = 1 << 20
+
+
+class _Size:
+    def __init__(self, w, h):
+        self.width, self.height = w, h
+
+
+class _Rect:
+    def __init__(self, x, y, w, h):
+        self.x, self.y, self.size = x, y, _Size(w, h)
+
+    def tuple(self):
+        return (self.x, self.y, self.size.width, self.size.height)
+
+
+class _Layer:
+    def __init__(self):
+        self.mask = "unset"
+        self.background = None
+
+    def setMask_(self, mask):
+        self.mask = mask
+
+    def setBackgroundColor_(self, colour):
+        self.background = colour
+
+
+class _View:
+    """NSView stand-in: a frame, a hidden flag, a place in a tree."""
+
+    name = "NSView"
+
+    def __init__(self):
+        self.frame = _Rect(0, 0, 0, 0)
+        self.hidden = False
+        self.subs = []
+        self.parent = None
+        self.win = None
+        self._layer = _Layer()
+
+    @classmethod
+    def alloc(cls):
+        return cls()
+
+    def initWithFrame_(self, rect):
+        self.frame = rect
+        return self
+
+    def className(self):
+        return self.name
+
+    def bounds(self):
+        return _Rect(0, 0, self.frame.size.width, self.frame.size.height)
+
+    def setFrame_(self, rect):
+        self.frame = rect
+
+    def setHidden_(self, hidden):
+        self.hidden = bool(hidden)
+
+    def isHidden(self):
+        return self.hidden
+
+    def setWantsLayer_(self, _on):
+        pass
+
+    def setAutoresizingMask_(self, _mask):
+        pass
+
+    def layer(self):
+        return self._layer
+
+    def subviews(self):
+        return list(self.subs)
+
+    def superview(self):
+        return self.parent
+
+    def window(self):
+        node = self
+        while node is not None:
+            if node.win is not None:
+                return node.win
+            node = node.parent
+        return None
+
+    def addSubview_(self, view):
+        view.parent = self
+        self.subs.append(view)
+
+    def addSubview_positioned_relativeTo_(self, view, _place, _other):
+        self.addSubview_(view)
+
+    def removeFromSuperview(self):
+        if self.parent is not None:
+            self.parent.subs.remove(self)
+            self.parent = None
+
+    def convertPoint_fromView_(self, point, _view):
+        return types.SimpleNamespace(x=point.x - self.frame.x, y=point.y - self.frame.y)
+
+    def hitTest_(self, point):
+        return self
+
+
+class _Widget(_View):
+    name = "RenderWidgetHostViewCocoa"
+
+
+class _Web(_View):
+    """FRChromiumView stand-in. Its widget view (what takes keys) appears
+    when its browser comes up: `up()`."""
+
+    name = "FRChromiumView"
+
+    def __init__(self):
+        super().__init__()
+        self.loads, self.scripts, self.calls, self.observed = [], [], [], set()
+        self.delegate = None
+        self.url, self.title_, self.loading, self.back, self.fwd = None, "", False, False, False
+        self.closed_in_window = None
+
+    def up(self):
+        self.addSubview_(_Widget())
+
+    def setDelegate_(self, d):
+        self.delegate = d
+
+    def addObserver_forKeyPath_options_context_(self, _obs, key, _opts, _ctx):
+        self.observed.add(key)
+
+    def removeObserver_forKeyPath_(self, _obs, key):
+        self.observed.discard(key)
+
+    def loadRequest_(self, request):
+        self.loads.append(request)
+
+    def evaluateJavaScript_completionHandler_(self, script, _done):
+        self.scripts.append(script)
+
+    def URL(self):
+        return None if self.url is None else types.SimpleNamespace(absoluteString=lambda: self.url)
+
+    def title(self):
+        return self.title_
+
+    def isLoading(self):
+        return self.loading
+
+    def canGoBack(self):
+        return self.back
+
+    def canGoForward(self):
+        return self.fwd
+
+    def closeBrowser(self):
+        self.closed_in_window = self.window() is not None
+        self.calls.append("closeBrowser")
+
+    def __getattr__(self, name):
+        if name in ("goBack", "goForward", "reload", "stopLoading", "showDevTools"):
+            return lambda: self.calls.append(name)
+        raise AttributeError(name)
+
+
+class _NSWindow:
+    def __init__(self):
+        self.responder = None
+
+    def firstResponder(self):
+        return self.responder
+
+    def makeFirstResponder_(self, view):
+        self.responder = view
+        return True
+
+    def backingScaleFactor(self):
+        return 2.0
+
+    def windowNumber(self):
+        return 7
+
+    def contentView(self):
+        return self.content
+
+
+@pytest.fixture
+def env(monkeypatch):
+    """`fused_render.browser_views` imported against stand-in AppKit."""
+    objc = types.ModuleType("objc")
+    objc.selector = lambda fn, selector=None, signature=None: fn
+    objc.python_method = lambda fn: fn
+    objc.super = super
+
+    class NSObject:
+        @classmethod
+        def alloc(cls):
+            return cls()
+
+        def init(self):
+            return self
+
+    alerts = types.SimpleNamespace(shown=[], offered=[], answer=1000, tick_stop=False)
+
+    class NSAlert:
+        @classmethod
+        def alloc(cls):
+            return cls()
+
+        def init(self):
+            self.text = ""
+            return self
+
+        def setMessageText_(self, text):
+            self.text = text
+
+        def setInformativeText_(self, _text):
+            pass
+
+        def addButtonWithTitle_(self, _title):
+            pass
+
+        def setAccessoryView_(self, _view):
+            pass
+
+        def window(self):
+            return types.SimpleNamespace(setInitialFirstResponder_=lambda v: None)
+
+        def setShowsSuppressionButton_(self, on):
+            self.offers_stop = bool(on)
+
+        def suppressionButton(self):
+            return types.SimpleNamespace(setTitle_=lambda t: None,
+                                         state=lambda: 1 if alerts.tick_stop else 0)
+
+        def runModal(self):
+            alerts.shown.append(self.text)
+            alerts.offered.append(getattr(self, "offers_stop", False))
+            return alerts.answer
+
+    menu = types.SimpleNamespace(performed=[])
+    menu.performKeyEquivalent_ = menu.performed.append
+    monitors = []
+    appkit = types.ModuleType("AppKit")
+    appkit.NSObject, appkit.NSView, appkit.NSAlert = NSObject, _View, NSAlert
+    appkit.NSAlertFirstButtonReturn = 1000
+    appkit.NSEventModifierFlagCommand = CMD
+    appkit.NSApp = types.SimpleNamespace(mainMenu=lambda: menu)
+    appkit.NSEvent = types.SimpleNamespace(
+        addLocalMonitorForEventsMatchingMask_handler_=lambda mask, handler: monitors.append(handler) or "monitor")
+    appkit.NSMakeRect = _Rect
+    appkit.NSTextField = types.SimpleNamespace(alloc=lambda: types.SimpleNamespace(
+        initWithFrame_=lambda r: types.SimpleNamespace(setStringValue_=lambda v: None,
+                                                       stringValue=lambda: "typed")))
+    foundation = types.ModuleType("Foundation")
+    foundation.NSKeyValueObservingOptionNew = 1
+    foundation.NSURL = types.SimpleNamespace(URLWithString_=lambda s: s)
+    foundation.NSURLRequest = types.SimpleNamespace(requestWithURL_=lambda u: u)
+
+    quartz = types.ModuleType("Quartz")
+    quartz.CATransaction = types.SimpleNamespace(
+        begin=lambda: None, commit=lambda: None, setDisableActions_=lambda on: None)
+    quartz.CGRectMake = lambda x, y, w, h: (x, y, w, h)
+    quartz.CGPathCreateMutable = lambda: []
+    quartz.CGPathAddRect = lambda path, _t, rect: path.append(("rect", rect))
+    quartz.CGPathAddPath = lambda path, _t, other: path.append(("path", other))
+    quartz.CGPathCreateWithRoundedRect = lambda rect, rx, ry, _t: ("hole", rect, rx)
+    quartz.CGPathCreateCopyByUnioningPath = lambda a, b, _eo: ("union", a, b)
+    quartz.kCAFillRuleEvenOdd = "even-odd"
+    quartz.CGColorCreateGenericRGB = lambda r, g, b, a: (r, g, b, a)
+
+    class Shape:
+        @classmethod
+        def layer(cls):
+            return cls()
+
+        def __init__(self):
+            self.path = None
+
+        def setFillRule_(self, rule):
+            self.rule = rule
+
+        def setFrame_(self, frame):
+            self.frame = frame
+
+        def setPath_(self, path):
+            self.path = path
+
+    quartz.CAShapeLayer = Shape
+
+    queue = types.SimpleNamespace(soon=[], later=[])
+    helper = types.ModuleType("PyObjCTools.AppHelper")
+    helper.callAfter = lambda fn, *a: queue.soon.append((fn, a))
+    helper.callLater = lambda delay, fn, *a: queue.later.append((delay, fn, a))
+    tools = types.ModuleType("PyObjCTools")
+    tools.AppHelper = helper
+
+    made = []
+    cmac = types.ModuleType("fused_render.chromium.mac")
+    cmac.make_view = lambda frame: made.append(_Web().initWithFrame_(frame)) or made[-1]
+    mw = types.ModuleType("fused_render.mac_window")
+    mw.opened_external = []
+    mw._open_external = mw.opened_external.append
+
+    for name, mod in (("objc", objc), ("AppKit", appkit), ("Foundation", foundation),
+                      ("Quartz", quartz), ("PyObjCTools", tools),
+                      ("PyObjCTools.AppHelper", helper), ("fused_render.chromium.mac", cmac),
+                      ("fused_render.mac_window", mw)):
+        monkeypatch.setitem(sys.modules, name, mod)
+    import fused_render.chromium as pkg
+
+    monkeypatch.setattr(pkg, "mac", cmac, raising=False)
+    monkeypatch.delitem(sys.modules, "fused_render.browser_views", raising=False)
+    import fused_render.browser_views as bv
+
+    bv = importlib.reload(bv)
+    monkeypatch.setitem(sys.modules, "fused_render.browser_views", bv)
+
+    ns = _NSWindow()
+    host = _View().initWithFrame_(_Rect(0, 0, 1280, 840))
+    host.win = ns
+    ns.content = host
+    host.scripts = []
+    host.evaluateJavaScript_completionHandler_ = lambda script, _done: host.scripts.append(script)
+    host_widget = _Widget()
+    host.addSubview_(host_widget)
+    window_delegate = types.SimpleNamespace()
+    window = types.SimpleNamespace(ns=ns, webview=host, delegate=window_delegate, synced=0,
+                                   workspace_host=True)
+    window.sync_nav_buttons = lambda: setattr(window, "synced", window.synced + 1)
+    manager = types.SimpleNamespace(port=PORT)
+    views = bv.BrowserViews(manager, window)
+
+    def events(kind=None):
+        out = []
+        for script in host.scripts:
+            payload = script[script.index("{detail:") + len("{detail:"):-len("}));")]
+            detail = json.loads(payload)
+            if kind is None or detail["type"] == kind:
+                out.append(detail)
+        return out
+
+    def flush():
+        while queue.soon:
+            fn, args = queue.soon.pop(0)
+            fn(*args)
+
+    def post(**msg):
+        views.message(json.dumps(msg))
+
+    def sync(*specs):
+        post(op="sync", dpr=2, views=[dict({"rect": [200, 36, 800, 600], "holes": [],
+                                            "block": False, "dim": None, "url": None}, **s)
+                                      for s in specs])
+
+    def press(vid, kind=1):
+        """The reader presses a mouse button (1 left, 3 right) in web view `vid`."""
+        entry = views._views[vid]
+        host.hitTest_ = lambda point: entry.view
+        take = monitors[0]
+        event = types.SimpleNamespace(
+            type=lambda: kind, window=lambda: types.SimpleNamespace(windowNumber=lambda: 7),
+            locationInWindow=lambda: types.SimpleNamespace(x=600, y=400))
+        assert take(event) is event           # never kept from where it was going
+
+    return types.SimpleNamespace(
+        press=press,
+        bv=bv, views=views, window=window, ns=ns, host=host, host_widget=host_widget,
+        made=made, events=events, flush=flush, post=post, sync=sync, queue=queue,
+        alerts=alerts, menu=menu, monitors=monitors, mw=mw, monkeypatch=monkeypatch)
+
+
+def _hello(env, keys=("meta+t", "meta+w")):
+    env.post(op="hello", v=1, keys=list(keys))
+
+
+# ---- hello / bye ----------------------------------------------------------------
+
+def test_nothing_happens_before_hello(env):
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    env.post(op="external", url="https://example.com/")
+    assert env.made == [] and env.mw.opened_external == [] and env.views.open_tab("https://x.example/") is False
+
+
+def test_hello_turns_the_window_on_and_answers(env):
+    _hello(env)
+    assert env.views.enabled and env.events() == [{"type": "hello", "v": bp.PROTOCOL_VERSION}]
+    assert len(env.monitors) == 1
+    _hello(env)  # a reload: one monitor for the process, ever
+    assert len(env.monitors) == 1
+
+
+def test_a_new_host_document_starts_from_no_views(env):
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    web = env.made[0]
+    _hello(env)
+    assert "closeBrowser" in web.calls and env.views.active() is None
+    env.post(op="bye")
+    assert env.views.enabled is False and env.views.open_tab("https://x.example/") is False
+
+
+# ---- sync -----------------------------------------------------------------------
+
+def test_sync_makes_places_hides_and_closes(env):
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://github.com/login"})
+    web = env.made[0]
+    box = web.superview()
+    assert web.loads == ["https://github.com/login"] and box.superview() is env.host
+    assert box.frame.tuple() == (200, 36, 800, 600) and not box.isHidden()
+    assert web.observed == {"title", "URL", "canGoBack", "canGoForward", "isLoading"}
+    assert env.views.active() is web
+
+    # The same view again: moved, never loaded twice (the url is the create's).
+    env.sync({"id": "w1", "url": "https://other.example/", "rect": [300, 36, 700, 600]})
+    assert len(env.made) == 1 and web.loads == ["https://github.com/login"]
+    assert box.frame.tuple() == (300, 36, 700, 600)
+
+    env.sync({"id": "w1", "rect": None})          # its tab is not the shown one
+    assert box.isHidden() and env.views.active() is None and "closeBrowser" not in web.calls
+
+    env.sync()                                    # its tab closed
+    assert "closeBrowser" in web.calls and web.observed == set() and web.delegate is None
+
+
+def test_a_view_leaves_the_window_before_its_browser_closes(env):
+    """CEF's standard close sends performClose: to the window its view is in:
+    closed while still inside, a tab's view would take the whole window."""
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    env.sync()
+    assert env.made[0].closed_in_window is False
+
+
+def test_holes_mask_the_box_and_give_up_the_pointer(env):
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/",
+              "holes": [[180, 120, 260, 180, 12], [420, 30, 200, 240, 8]]})
+    box = env.made[0].superview()
+    mask = box.layer().mask
+    assert mask.rule == "even-odd"
+    # One path: the box, then the UNION of the holes (two overlapping holes
+    # added one by one would paint the page back where they overlap).
+    assert mask.path[0] == ("rect", (0, 0, 800, 600))
+    assert mask.path[1] == ("path", ("union", ("hole", (-20, 84, 260, 180), 12), ("hole", (220, -6, 200, 240), 8)))
+    at = lambda x, y: box.hitTest_(types.SimpleNamespace(x=x, y=y))  # noqa: E731 — window coords
+    assert at(250, 200) is None            # on the card
+    assert at(900, 500) is box             # on the page
+
+    env.sync({"id": "w1", "block": True, "dim": [0, 0, 0, 0.5]})    # a modal's scrim
+    assert at(900, 500) is None and box.layer().mask is None
+    dim = [v for v in box.subviews() if isinstance(v, env.bv._BrowserDim)][0]
+    assert not dim.isHidden() and dim.layer().background == (0, 0, 0, 0.5)
+    env.sync({"id": "w1"})
+    assert dim.isHidden() and at(900, 500) is box
+
+
+def test_nav_and_the_other_ops(env):
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    web = env.made[0]
+    for do in ("back", "forward", "reload", "stop"):
+        env.post(op="nav", id="w1", do=do)
+    env.post(op="nav", id="w1", do="load", url="http://localhost:3000/")
+    env.post(op="nav", id="nope", do="reload")
+    env.post(op="nav", id="w1", do="load", url="file:///etc/passwd")
+    assert web.calls == ["goBack", "goForward", "reload", "stopLoading"]
+    assert web.loads == ["https://example.com/", "http://localhost:3000/"]
+    env.post(op="devtools", id="w1")
+    env.post(op="external", url="https://example.org/")
+    env.post(op="external", url="fused-render://relaunch")
+    assert web.calls[-1] == "showDevTools" and env.mw.opened_external == ["https://example.org/"]
+
+
+# ---- what a view reports ---------------------------------------------------------
+
+def test_state_is_sent_once_per_turn_and_only_when_it_changes(env):
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    web = env.made[0]
+    web.url, web.title_, web.loading = "https://example.com/", "Example", True
+    for _ in range(4):                      # four KVO keys in one turn
+        env.views.view_changed("w1")
+    env.flush()
+    assert env.events("state") == [{"type": "state", "id": "w1", "url": "https://example.com/",
+                                    "title": "Example", "loading": True, "back": False, "forward": False}]
+    # The page is asked for its icon as soon as the view is on its address,
+    # not when its last image has arrived.
+    assert web.scripts == [bp.FAVICON_SCRIPT]
+    env.views.view_changed("w1")
+    env.flush()
+    assert len(env.events("state")) == 1 and len(web.scripts) == 1    # nothing changed
+    web.loading = False
+    env.views.view_changed("w1")
+    env.flush()
+    assert len(env.events("state")) == 2 and len(web.scripts) == 2    # …and once more, loaded
+    web.url, web.loading = "https://example.com/next", True
+    env.views.view_changed("w1")
+    env.flush()
+    assert len(web.scripts) == 3
+
+
+def test_a_web_page_can_only_report_its_icon(env):
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    web, d = env.made[0], env.made[0].delegate
+    for _ in range(2):      # told twice (the two probes), sent on once
+        d.chromiumView_didReceiveScriptMessage_body_(web, bp.HANDLER_NAME, json.dumps({"favicon": "https://example.com/i.png"}))
+    assert env.events("icon") == [{"type": "icon", "id": "w1", "href": "https://example.com/i.png"}]
+    before = len(env.host.scripts)
+    for name, body in ((bp.HANDLER_NAME, json.dumps({"op": "bye"})),
+                       (bp.HANDLER_NAME, json.dumps({"op": "external", "url": "https://evil.example/"})),
+                       ("fusedWorkspace", "open:/home"), ("fusedTheme", "dark"),
+                       (bp.HANDLER_NAME, {"favicon": "https://example.com/i.png"})):
+        d.chromiumView_didReceiveScriptMessage_body_(web, name, body)
+    assert len(env.host.scripts) == before and env.views.enabled and env.mw.opened_external == []
+
+
+def test_failures_crashes_and_closes_reach_the_host(env):
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    env.views.view_failed("w1", bp.ERR_ABORTED, "https://example.com/", "ERR_ABORTED")
+    env.views.view_failed("w1", -105, "https://nope.example/", "ERR_NAME_NOT_RESOLVED")
+    env.views.view_crashed("w1")
+    env.views.view_wants_close("w1")
+    assert [e["type"] for e in env.events()[1:]] == ["fail", "crash", "close"]
+    assert env.events("fail")[0]["code"] == -105
+
+
+def _action(url, main=True, target=True, download=False, flags=0, button=0, gesture=True):
+    return types.SimpleNamespace(
+        URL=lambda: types.SimpleNamespace(absoluteString=lambda: url), isMainFrame=lambda: main,
+        hasTargetFrame=lambda: target, isDownload=lambda: download, modifierFlags=lambda: flags,
+        buttonNumber=lambda: button, isUserGesture=lambda: gesture)
+
+
+def test_a_web_views_navigations(env):
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    web, d = env.made[0], env.made[0].delegate
+    decide = lambda *a, **k: d.chromiumView_decidePolicyForNavigationAction_(web, _action(*a, **k))  # noqa: E731
+    assert decide("https://github.com/") == 0                       # allow
+    assert decide("https://x.example/a.zip", download=True) == 2    # download
+    assert decide("file:///etc/passwd") == 1                        # refused
+    env.press("w1")
+    assert decide("https://example.org/", flags=CMD) == 1           # ⌘-click: a tab instead
+    assert env.events("open") == [{"type": "open", "url": "https://example.org/", "view": None, "from": "w1"}]
+    # The question for another app's link is asked on a turn of its own,
+    # never inside the engine's callback.
+    env.alerts.answer = 1001                                        # Cancel
+    assert decide("mailto:a@b.c") == 1 and env.alerts.shown == []
+    env.flush()
+    assert len(env.alerts.shown) == 1 and env.mw.opened_external == []
+    env.alerts.answer = 1000                                        # Open
+    assert decide("mailto:a@b.c") == 1
+    env.flush()
+    assert env.mw.opened_external == ["mailto:a@b.c"] and len(env.alerts.shown) == 2
+
+
+# ---- popups ----------------------------------------------------------------------
+
+def test_a_popup_gets_its_view_at_once_and_a_tab_adopts_it(env):
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    opener = env.made[0].delegate
+    env.press("w1")
+    view = opener.chromiumView_createViewForPopupWithURL_(
+        env.made[0], types.SimpleNamespace(absoluteString=lambda: "https://accounts.example/oauth"))
+    assert view is env.made[1] and view.loads == []          # the engine loads it, with its opener
+    assert view.superview().isHidden()
+    assert env.events("open") == [{"type": "open", "url": "https://accounts.example/oauth",
+                                   "view": "p1", "from": "w1"}]
+    # A sync that does not name it yet does not close it…
+    env.sync({"id": "w1"})
+    assert "closeBrowser" not in view.calls
+    # …the tab's page adopts it by id…
+    env.sync({"id": "w1", "rect": None}, {"id": "p1"})
+    assert not view.superview().isHidden() and env.views.active() is view
+    # …and from then on it lives and dies like any other view.
+    env.sync({"id": "w1"})
+    assert "closeBrowser" in view.calls
+
+
+def test_a_page_opens_a_tab_only_after_a_press_and_once_per_press(env):
+    """The engine has no popup blocker and its popup door no "user gesture"
+    flag: a page calling window.open from a timer would open browsers
+    without end."""
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    assert env.views.popup("w1", "https://ads.example/1") is None       # nobody pressed anything
+    assert env.views.open_tab("https://ads.example/2", "w1") is False
+    env.press("w1")
+    assert env.views.popup("w1", "https://ok.example/") is not None
+    assert env.views.popup("w1", "https://ads.example/3") is None       # the press is spent
+    env.press("w1", kind=3)                                              # a right-click: its menu's item
+    assert env.views.open_tab("https://ok.example/link", "w1") is True
+    assert env.views.open_tab("https://ads.example/4", "w1") is False
+    assert [e["url"] for e in env.events("open")] == ["https://ok.example/", "https://ok.example/link"]
+    # The app's own links need no press: they are the reader's.
+    assert env.views.open_tab("https://github.com/x") is True
+
+
+def test_popups_waiting_for_a_tab_are_few(env):
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    made = 0
+    for i in range(env.bv.MAX_WAITING_POPUPS + 3):
+        env.press("w1")
+        made += env.views.popup("w1", f"https://x.example/{i}") is not None
+    assert made == env.bv.MAX_WAITING_POPUPS
+
+
+def test_a_popup_that_is_gone_is_never_made_again(env):
+    """It closed itself before its tab was ready: a sync naming it must not
+    load the page again without its opener. The tab is told to close."""
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    env.press("w1")
+    view = env.views.popup("w1", "https://accounts.example/oauth")
+    env.views.view_wants_close("p1")                      # window.close() at once
+    assert "closeBrowser" in view.calls
+    before = len(env.made)
+    env.sync({"id": "w1"}, {"id": "p1", "url": "https://accounts.example/oauth"})
+    assert len(env.made) == before
+    assert env.events("close") == [{"type": "close", "id": "p1"}, {"type": "close", "id": "p1"}]
+
+
+def test_a_popup_nobody_adopts_is_closed(env):
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    clock = [1000.0]
+    env.monkeypatch.setattr(env.bv.time, "monotonic", lambda: clock[0])
+    env.press("w1")
+    view = env.views.popup("w1", "https://ads.example/")
+    clock[0] += env.bv.ADOPT_TTL_S + 5
+    for _delay, fn, args in env.queue.later:
+        fn(*args)
+    assert "closeBrowser" in view.calls
+    env.press("w1")
+    assert env.views.popup("w1", "javascript:alert(1)") is None
+
+
+# ---- keys ------------------------------------------------------------------------
+
+def _key(env, chars, flags=CMD, repeat=False, number=7):
+    return types.SimpleNamespace(
+        type=lambda: 10,   # NSEventTypeKeyDown
+        window=lambda: types.SimpleNamespace(windowNumber=lambda: number),
+        charactersIgnoringModifiers=lambda: chars, modifierFlags=lambda: flags,
+        isARepeat=lambda: repeat)
+
+
+def test_the_hosts_keys_are_taken_only_from_a_web_view(env):
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    web = env.made[0]
+    web.up()
+    take = env.monitors[0]
+    env.ns.responder = env.host_widget                       # the shell has the keyboard
+    assert take(_key(env, "t")) is not None                  # → the press goes on as ever
+    env.ns.responder = web.subviews()[0]                     # the web page has it
+    assert take(_key(env, "t")) is None                      # → taken
+    assert env.events("key") == [{"type": "key", "n": 1, "combo": "meta+t"}]
+    assert take(_key(env, "c")) is not None                  # not a combo the host named
+    assert take(_key(env, "t", flags=0)) is not None         # a plain letter
+    assert take(_key(env, "t", number=9)) is not None        # another window's press
+    assert take(_key(env, "t", repeat=True)) is None and len(env.events("key")) == 1
+
+
+def test_an_unused_key_falls_to_the_menu_and_an_unanswered_one_is_let_go(env):
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    web = env.made[0]
+    web.up()
+    env.ns.responder = web.subviews()[0]
+    take = env.monitors[0]
+    used, unused, silent = _key(env, "t"), _key(env, "w"), _key(env, "w")
+    take(used), take(unused), take(silent)
+    env.post(op="key", n=1, handled=True)
+    env.post(op="key", n=2, handled=False)                   # ⌘W with one tab left
+    assert env.menu.performed == [unused]
+    # The host never answered n=3 (busy for seconds): no default — a late ⌘W
+    # must not close the window while the host also closes the tab.
+    for _delay, fn, args in env.queue.later:
+        fn(*args)
+    assert env.menu.performed == [unused] and env.views._pending_keys == {}
+
+
+# ---- the keyboard ------------------------------------------------------------------
+
+def test_focus_waits_for_the_views_browser(env):
+    _hello(env)
+    env.ns.responder = env.host_widget
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    web = env.made[0]
+    env.post(op="focus", id="w1")                            # asked before the browser is up
+    assert env.ns.responder is env.host_widget
+    web.up()
+    env.views.view_changed("w1")
+    env.flush()
+    assert env.ns.responder is web.subviews()[0]
+    env.post(op="focus", id=None)
+    assert env.ns.responder is env.host_widget
+
+
+def test_a_view_that_takes_the_keyboard_by_itself_gives_it_back(env):
+    _hello(env)
+    env.ns.responder = env.host_widget
+    env.sync({"id": "w1", "url": "https://example.com/", "rect": None})   # a tab in the background
+    web = env.made[0]
+    web.up()
+    env.ns.responder = web.subviews()[0]                     # the framework's own doing
+    env.views.view_changed("w1")
+    env.flush()
+    assert env.ns.responder is env.host_widget
+
+
+def test_closing_the_view_with_the_keyboard_hands_it_to_the_shell(env):
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    web = env.made[0]
+    web.up()
+    env.post(op="focus", id="w1")
+    assert env.ns.responder is web.subviews()[0]
+    env.sync()
+    assert env.ns.responder is env.host_widget
+
+
+# ---- prompts -----------------------------------------------------------------------
+
+def test_a_permission_is_asked_outside_the_engines_callback_and_remembered_per_origin(env):
+    _hello(env)
+    allow = env.views.allow_permission
+    # The engine wants its answer inside its callback, where a modal panel
+    # would freeze every window: this request is refused, the reader is
+    # asked on the next turn, and the answer counts from the next request.
+    assert allow("camera", "https://meet.example.com/") is False
+    assert allow("camera", "https://meet.example.com/room") is False
+    assert env.alerts.shown == []
+    env.flush()
+    assert env.alerts.shown == ["meet.example.com wants to use your camera or record your screen"]
+    assert allow("camera", "https://meet.example.com/") is True
+    # Another origin of the same host is another site.
+    assert allow("camera", "http://meet.example.com/") is False
+    env.alerts.answer = 1001
+    env.flush()
+    assert allow("camera", "http://meet.example.com/") is False
+    assert allow("notifications", "https://meet.example.com/") is False     # never asked
+    env.flush()
+    assert len(env.alerts.shown) == 2
+
+
+def test_a_download_needs_a_press_or_is_the_pages_one_free_one(env):
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    web, d = env.made[0], env.made[0].delegate
+    env.window.delegate.chromiumView_destinationForDownloadWithSuggestedFilename_URL_ = \
+        lambda view, name, url: "/Users/x/Downloads/" + name
+    save = lambda: d.chromiumView_destinationForDownloadWithSuggestedFilename_URL_(web, "a.zip", None)  # noqa: E731
+    assert save() == "/Users/x/Downloads/a.zip"     # one per page nobody pressed for
+    assert save() is None and save() is None        # …and no more
+    env.press("w1")
+    assert save() == "/Users/x/Downloads/a.zip"     # pressed for
+    web.url, web.loading = "https://example.com/next", True
+    env.views.view_changed("w1")
+    env.flush()
+    clock = env.bv.time.monotonic() + 60
+    env.monkeypatch.setattr(env.bv.time, "monotonic", lambda: clock)
+    assert save() is not None and save() is None    # a new page: its one again
+
+
+def test_a_page_can_be_told_to_stop_its_dialogs(env):
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    web, d = env.made[0], env.made[0].delegate
+    web.url = "https://example.com/"
+    d.chromiumView_runJavaScriptAlert_(web, "one")
+    assert env.alerts.shown == ["example.com says"] and env.alerts.offered == [False]
+    env.alerts.tick_stop = True                     # the second offers to stop them; the reader ticks it
+    assert d.chromiumView_runJavaScriptConfirm_(web, "two") is True
+    assert env.alerts.offered == [False, True]
+    d.chromiumView_runJavaScriptAlert_(web, "three")
+    assert d.chromiumView_runJavaScriptConfirm_(web, "four") is False
+    assert d.chromiumView_runJavaScriptPrompt_defaultText_(web, "five", "") is None
+    assert len(env.alerts.shown) == 2               # nothing more was shown
+    # Another page of the view may speak again.
+    env.alerts.tick_stop = False
+    web.url, web.loading = "https://example.com/other", True
+    env.views.view_changed("w1")
+    env.flush()
+    d.chromiumView_runJavaScriptAlert_(web, "six")
+    assert len(env.alerts.shown) == 3
+
+
+def test_a_page_cannot_flood_the_shell_with_icons_nor_point_it_at_the_app(env):
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    web, d = env.made[0], env.made[0].delegate
+    post = lambda href: d.chromiumView_didReceiveScriptMessage_body_(  # noqa: E731
+        web, bp.HANDLER_NAME, json.dumps({"favicon": href}))
+    post(f"http://127.0.0.1:{PORT}/api/fs/raw?path=/etc/hosts")          # the app's own server
+    post(f"http://localhost:{PORT}/favicon.ico")
+    assert env.events("icon") == []
+    for i in range(env.bv.ICON_REPORTS + 6):
+        post(f"https://example.com/i{i}.png")
+    assert len(env.events("icon")) == env.bv.ICON_REPORTS
+
+
+def test_a_callback_that_raises_answers_no(env):
+    """A Python exception inside a delegate callback would unwind through
+    the engine's C++ as an Objective-C exception."""
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    web, d = env.made[0], env.made[0].delegate
+
+    def boom(*a, **k):
+        raise RuntimeError("boom")
+
+    env.views.popup = boom
+    env.views.allow_permission = boom
+    env.views.view_failed = boom
+    env.views.download_allowed = boom
+    assert d.chromiumView_createViewForPopupWithURL_(web, None) is None
+    assert d.chromiumView_allowPermission_forOrigin_(web, "camera", None) is False
+    assert d.chromiumView_didFailNavigationWithCode_URL_description_(web, -105, None, "x") is None
+    assert d.chromiumView_destinationForDownloadWithSuggestedFilename_URL_(web, "a", None) is None
+    broken = types.SimpleNamespace(URL=boom)
+    assert d.chromiumView_decidePolicyForNavigationAction_(web, broken) == 1      # cancelled
+
+
+def test_focus_asked_before_the_view_exists_is_given_when_it_does(env):
+    """A new tab's page asks for the keyboard as it mounts — a frame before
+    the sync that makes its view."""
+    _hello(env)
+    env.ns.responder = env.host_widget
+    env.post(op="focus", id="w1")
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    web = env.made[0]
+    assert env.ns.responder is env.host_widget
+    web.up()
+    env.views.view_changed("w1")
+    env.flush()
+    assert env.ns.responder is web.subviews()[0]
+
+
+def test_hiding_the_view_with_the_keyboard_hands_it_to_the_shell(env):
+    """AppKit gives a hidden view's keyboard to nobody: ⌘W would then close
+    the window instead of the tab (a page that failed to load hides its
+    view while it had the keyboard)."""
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    web = env.made[0]
+    web.up()
+    env.post(op="focus", id="w1")
+    assert env.ns.responder is web.subviews()[0]
+    env.sync({"id": "w1", "rect": None})
+    assert env.ns.responder is env.host_widget
+    # A view that did not have it changes nothing.
+    env.sync({"id": "w1"})
+    env.sync({"id": "w1", "rect": None})
+    assert env.ns.responder is env.host_widget
+
+
+def test_an_adopted_popup_is_told_again_what_it_reported_before_its_tab_existed(env):
+    """A popup's view loads at once; its tab's page mounts a moment later.
+    The address, title, icon and a failure reported in between went to
+    nobody."""
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    env.press("w1")
+    view = env.views.popup("w1", "https://accounts.example/oauth")
+    view.url, view.title_ = "https://accounts.example/oauth", "Sign in"
+    env.views.view_changed("p1")
+    env.flush()
+    env.views.view_icon("p1", "https://accounts.example/i.png")
+    env.views.view_failed("p1", -105, "https://accounts.example/oauth", "ERR_NAME_NOT_RESOLVED")
+    assert env.events("fail") == []                       # nobody to tell yet
+    before = len(env.host.scripts)
+    env.sync({"id": "w1", "rect": None}, {"id": "p1"})    # the tab's page adopts it
+    env.flush()
+    told = [e for e in env.events()[-(len(env.host.scripts) - before):]]
+    assert {"type": "state", "id": "p1", "url": "https://accounts.example/oauth", "title": "Sign in",
+            "loading": False, "back": False, "forward": False} in told
+    assert {"type": "icon", "id": "p1", "href": "https://accounts.example/i.png"} in told
+    assert [e["code"] for e in told if e["type"] == "fail"] == [-105]
+
+
+def test_only_a_workspace_host_may_say_hello(env):
+    """An app's own page as a window's top document is no host: its hello
+    turns nothing on, and ends what an earlier host of that window had."""
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    env.window.workspace_host = False
+    _hello(env)
+    assert env.views.enabled is False and "closeBrowser" in env.made[0].calls
+    env.sync({"id": "w2", "url": "https://example.com/"})
+    assert len(env.made) == 1 and env.views.open_tab("https://x.example/") is False
+
+
+def test_a_load_asked_before_the_view_exists_is_its_first_page(env):
+    _hello(env)
+    env.post(op="nav", id="w1", do="load", url="http://localhost:3000/")
+    env.post(op="nav", id="w2", do="load", url="http://localhost:5173/")      # each view its own
+    env.sync({"id": "w1", "url": "https://example.com/"}, {"id": "w2", "rect": None})
+    assert env.made[0].loads == ["http://localhost:3000/"]
+    assert env.made[1].loads == ["http://localhost:5173/"]
+    env.post(op="nav", id="w3", do="load", url="http://localhost:1/")
+    _hello(env)                                                                # a new document: forgotten
+    env.sync({"id": "w3", "url": "https://example.com/"})
+    assert env.made[2].loads == ["https://example.com/"]
+
+
+def test_a_press_is_good_for_one_download(env):
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    env.views._views["w1"].free_download = False
+    env.press("w1")
+    assert env.views.download_allowed("w1") is True
+    assert env.views.download_allowed("w1") is False
+    assert env.views.popup("w1", "https://ok.example/") is not None    # the press still opens its tab
+
+
+def test_a_tab_that_could_not_be_asked_for_is_not_claimed(env):
+    _hello(env)
+    env.window.webview = None
+    assert env.views.open_tab("https://github.com/x") is False
+

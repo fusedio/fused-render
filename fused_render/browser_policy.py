@@ -1,0 +1,546 @@
+"""Browser tabs (SPEC §58): the pure half of the native side.
+
+With tabs on (SPEC §56) and the ``browser_tabs_enabled`` preference, a
+workspace host window of the macOS app shows WEB PAGES as tabs. A browser tab
+is an ordinary tab frame on the shell page ``/browser?url=…``; that page draws
+a toolbar and an empty box, and the native side lays a second Chromium view
+exactly over the box (`browser_views.py`). An iframe cannot do this job: most
+sites refuse to be framed, and a framed site never gets its sign-in cookies.
+
+This module holds everything about that which needs no AppKit, so it runs
+under pytest on every platform:
+
+- the page ↔ native PROTOCOL: what the host document may ask for
+  (`parse_message`) and how the native side answers (`event_script`);
+- the POLICY of a web view: which navigations it may make (`nav_action`),
+  which right-click items it keeps (`context_menu_title`), what a permission
+  prompt says (`permission_prompt`);
+- the GEOMETRY: the host sends rectangles in its own CSS pixels, the view
+  wants points in its window (`view_frame`, `local_holes`).
+
+WHO IS TRUSTED. Only the window's own top document — the shell — may drive
+views, and only over `HANDLER_NAME` (the framework drops a script message
+from any other frame). A web page shown in a view is never trusted: the same
+handler name exists in its JavaScript world too (the engine installs the
+shims in every page), so its messages reach `web_page_message`, which reads
+exactly one thing, the address of the page's icon. Every string that comes
+back from a web page (URL, title, icon) is data: length-capped here and
+JSON-encoded on its way into the host document.
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+from urllib.parse import urlsplit
+
+#: `window.webkit.messageHandlers.<name>` — the page → native channel — and
+#: the event the native side dispatches on the host's top document (frontend
+#: platform/lib/browser-native.ts; tests/test_browser_policy.py pins both).
+HANDLER_NAME = "fusedBrowser"
+NATIVE_EVENT = "fused:browser-native"
+PROTOCOL_VERSION = 1
+
+MAX_BODY = 256 * 1024
+MAX_URL = 16 * 1024
+MAX_TITLE = 512
+MAX_VIEWS = 256
+MAX_HOLES = 64
+MAX_KEYS = 32
+
+_ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+#: Ids the NATIVE side makes (a popup's view, `p1`, `p2` …). The host only
+#: ever adopts one that still exists: a `sync` naming one that is gone (the
+#: popup closed before its tab was ready) makes no view.
+_NATIVE_ID = re.compile(r"^p[0-9]{1,12}$")
+_NAV = ("load", "back", "forward", "reload", "stop")
+
+
+# ---- urls ---------------------------------------------------------------------
+
+def is_web_url(url) -> bool:
+    """An http(s) URL with a host, short enough and free of control
+    characters: the only thing a view is ever asked to load and the only
+    thing handed to the default browser."""
+    if not isinstance(url, str) or not url or len(url) > MAX_URL:
+        return False
+    if any(ord(c) <= 0x20 or ord(c) == 0x7F for c in url):
+        return False
+    try:
+        parts = urlsplit(url)
+        return parts.scheme.lower() in ("http", "https") and bool(parts.hostname)
+    except ValueError:
+        return False
+
+
+def scheme_of(url) -> str:
+    if not isinstance(url, str):
+        return ""
+    try:
+        return (urlsplit(url).scheme or "").lower()
+    except ValueError:
+        return ""
+
+
+def host_of(url) -> str:
+    """The host a prompt names ("github.com wants to …"), "" when unknown."""
+    if not isinstance(url, str):
+        return ""
+    try:
+        return (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def origin_key(url) -> str:
+    """The origin an answer is remembered for: scheme, host and port
+    (`http://localhost:3000` and `http://localhost:5173` are two sites),
+    "" when ``url`` is no web address."""
+    if not is_web_url(url):
+        return ""
+    try:
+        parts = urlsplit(url)
+        port = parts.port or (443 if parts.scheme.lower() == "https" else 80)
+        return f"{parts.scheme.lower()}://{(parts.hostname or '').lower()}:{port}"
+    except ValueError:
+        return ""
+
+
+def is_native_id(vid) -> bool:
+    return isinstance(vid, str) and bool(_NATIVE_ID.match(vid))
+
+
+# ---- page → native --------------------------------------------------------------
+
+def _num(value) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        value = float(value)
+    except OverflowError:  # an integer too long for a float
+        return None
+    return value if math.isfinite(value) and abs(value) < 1e7 else None
+
+
+def _rect(raw) -> tuple[float, float, float, float] | None:
+    if not isinstance(raw, (list, tuple)) or len(raw) != 4:
+        return None
+    vals = [_num(v) for v in raw]
+    if any(v is None for v in vals):
+        return None
+    x, y, w, h = vals
+    return (x, y, w, h) if w >= 1 and h >= 1 else None
+
+
+def _hole(raw) -> tuple[float, float, float, float, float] | None:
+    if not isinstance(raw, (list, tuple)) or len(raw) not in (4, 5):
+        return None
+    vals = [_num(v) for v in raw]
+    if any(v is None for v in vals):
+        return None
+    x, y, w, h = vals[:4]
+    r = vals[4] if len(vals) == 5 else 0.0
+    if w <= 0 or h <= 0:
+        return None
+    return (x, y, w, h, max(0.0, r))
+
+
+def _dim(raw) -> tuple[float, float, float, float] | None:
+    if not isinstance(raw, (list, tuple)) or len(raw) != 4:
+        return None
+    vals = [_num(v) for v in raw]
+    if any(v is None for v in vals):
+        return None
+    r, g, b, a = vals
+    if a <= 0:
+        return None
+    clamp = lambda v: min(255.0, max(0.0, v))  # noqa: E731
+    return (clamp(r), clamp(g), clamp(b), min(1.0, a))
+
+
+def _view(raw) -> dict | None:
+    if not isinstance(raw, dict):
+        return None
+    vid = raw.get("id")
+    if not isinstance(vid, str) or not _ID.match(vid):
+        return None
+    url = raw.get("url")
+    holes = raw.get("holes")
+    parsed = [h for h in (_hole(x) for x in holes[:MAX_HOLES * 2])
+              if h is not None] if isinstance(holes, list) else []
+    return {
+        "id": vid,
+        # Anything but an http(s) address makes an EMPTY view: a page is never
+        # loaded from a `javascript:`, `file:` or `data:` url.
+        "url": url if is_web_url(url) else None,
+        "rect": _rect(raw.get("rect")),
+        "holes": parsed[:MAX_HOLES],
+        # More holes than the cap: the host's own UI must never end up under
+        # the web page, so the view takes no pointer at all rather than a
+        # partial list.
+        "block": raw.get("block") is True or len(parsed) > MAX_HOLES,
+        "dim": _dim(raw.get("dim")),
+    }
+
+
+def parse_message(body) -> dict | None:
+    """One message of the host document on `HANDLER_NAME`, validated and
+    normalized — or None for anything malformed, which is dropped whole.
+
+    ``hello`` (this document is a workspace host with browser tabs on, with
+    the key combos it wants back, `combo_of`), ``bye`` (it is not), ``sync``
+    (every view it wants and where), ``nav``, ``focus``, ``external``,
+    ``devtools`` and ``key`` (its answer to a forwarded key press)."""
+    if not isinstance(body, str) or len(body) > MAX_BODY:
+        return None
+    try:
+        msg = json.loads(body)
+    except ValueError:
+        return None
+    if not isinstance(msg, dict):
+        return None
+    op = msg.get("op")
+    if op == "hello":
+        keys = msg.get("keys")
+        keys = [k for k in keys if forwardable(k)] if isinstance(keys, list) else []
+        return {"op": "hello", "keys": tuple(keys[:MAX_KEYS])}
+    if op == "bye":
+        return {"op": "bye"}
+    if op == "sync":
+        views = msg.get("views")
+        if not isinstance(views, list):
+            return None
+        out, seen = [], set()
+        for raw in views[:MAX_VIEWS]:
+            view = _view(raw)
+            if view is None or view["id"] in seen:
+                continue
+            seen.add(view["id"])
+            out.append(view)
+        dpr = _num(msg.get("dpr"))
+        return {"op": "sync", "dpr": dpr if dpr and dpr > 0 else None, "views": out}
+    if op == "nav":
+        vid, do = msg.get("id"), msg.get("do")
+        if not isinstance(vid, str) or not _ID.match(vid) or do not in _NAV:
+            return None
+        url = msg.get("url")
+        if do == "load" and not is_web_url(url):
+            return None
+        return {"op": "nav", "id": vid, "do": do, "url": url if do == "load" else None}
+    if op == "focus":
+        vid = msg.get("id")
+        if vid is not None and (not isinstance(vid, str) or not _ID.match(vid)):
+            return None
+        return {"op": "focus", "id": vid}
+    if op == "external":
+        url = msg.get("url")
+        return {"op": "external", "url": url} if is_web_url(url) else None
+    if op == "devtools":
+        vid = msg.get("id")
+        if not isinstance(vid, str) or not _ID.match(vid):
+            return None
+        return {"op": "devtools", "id": vid}
+    if op == "key":
+        n = msg.get("n")
+        if isinstance(n, bool) or not isinstance(n, int):
+            return None
+        return {"op": "key", "n": n, "handled": msg.get("handled") is True}
+    return None
+
+
+# ---- native → page ----------------------------------------------------------------
+
+def event_script(detail: dict) -> str:
+    """The JavaScript that hands ``detail`` to the host's top document as a
+    `NATIVE_EVENT`. ``json.dumps`` escapes every non-ASCII character and
+    every quote, so a web page's title or URL cannot break out of the
+    literal; the host reads the result as data."""
+    return "window.dispatchEvent(new CustomEvent(%s,{detail:%s}));" % (
+        json.dumps(NATIVE_EVENT), json.dumps(detail))
+
+
+def _text(value, limit: int) -> str:
+    return value[:limit] if isinstance(value, str) else ""
+
+
+def state_event(vid: str, url, title, loading, back, forward) -> dict:
+    return {"type": "state", "id": vid, "url": _text(url, MAX_URL),
+            "title": _text(title, MAX_TITLE), "loading": bool(loading),
+            "back": bool(back), "forward": bool(forward)}
+
+
+def open_event(url, view: str | None, source: str | None) -> dict:
+    """Open a NEW browser tab: on ``url`` (None only with a ``view``: a popup
+    that starts blank), in the native view ``view`` when one was already made
+    for it, asked for by web view ``source`` (None: by the app's own page)."""
+    return {"type": "open", "url": url if is_web_url(url) else None, "view": view, "from": source}
+
+
+def fail_event(vid: str, url, code, text) -> dict:
+    return {"type": "fail", "id": vid, "url": _text(url, MAX_URL),
+            "code": int(code) if isinstance(code, (int, float)) else 0,
+            "text": _text(text, 200)}
+
+
+#: Chromium's "the load was aborted" (a second navigation overtook it, a
+#: download took the response, Stop was pressed): never an error to show.
+ERR_ABORTED = -3
+
+
+# ---- what a web view may do ------------------------------------------------------------
+
+#: Schemes a web view shows itself.
+_SHOWN = frozenset({"http", "https"})
+#: …and those a page may still move ITSELF to: its own blank or generated
+#: document.
+_OWN = frozenset({"about", "blob"})
+#: Never followed, never handed to another app: local files, script URLs,
+#: inline documents and the engine's own pages.
+_REFUSED = frozenset({"file", "javascript", "data", "chrome", "chrome-untrusted", "devtools",
+                      "view-source", "ws", "wss", "ftp", "filesystem", "chrome-extension"})
+
+
+def nav_action(
+    url,
+    *,
+    is_main_frame: bool,
+    has_target_frame: bool,
+    wants_download: bool,
+    new_tab_modifier: bool,
+    user_gesture: bool,
+) -> str:
+    """What a web view does with a navigation Chromium asks about:
+    ``"allow"``, ``"download"``, ``"new_tab"`` (a new browser tab; the
+    navigation itself is cancelled), ``"ask_external"`` (another app's link —
+    `mailto:`, `vscode:` — after the reader says yes) or ``"cancel"``.
+
+    A download wins, as in the app's own windows. A navigation aimed at no
+    frame (`target=_blank`) and a ⌘-click or middle-click open a tab. The
+    page's own frames are Chromium's business. The page itself may go to any
+    web address — the app's own included, as from any browser — and to its
+    own blank or blob document; a link to another app's scheme asks first,
+    and only on a click (a page cannot launch an app by itself)."""
+    if wants_download:
+        return "download"
+    if not has_target_frame or (is_main_frame and new_tab_modifier):
+        return "new_tab" if is_web_url(url) else "cancel"
+    if not is_main_frame:
+        return "allow"
+    scheme = scheme_of(url)
+    if scheme in _SHOWN:
+        return "allow" if is_web_url(url) else "cancel"
+    if scheme in _OWN:
+        return "allow"
+    if not scheme or scheme in _REFUSED:
+        return "cancel"
+    return "ask_external" if user_gesture else "cancel"
+
+
+def popup_action(url) -> str:
+    """A web page's `window.open` / `target=_blank` / "Open Link in New Tab":
+    ``"tab"`` — a new browser tab, in a view made at once so the opener keeps
+    its handle (a sign-in popup talks to the page that opened it) — or
+    ``"none"``. A popup with no address yet (`window.open()` then
+    `location = …`) is a tab too; one aimed at a scheme no view shows is
+    nothing."""
+    scheme = scheme_of(url)
+    if not url or scheme in _OWN:
+        return "tab"
+    return "tab" if is_web_url(url) else "none"
+
+
+#: The right-click items that open a URL "in a new window" (WebKit's
+#: identifiers, which the Chromium framework translates its own commands to),
+#: by which URL they act on and what they say in a browser tab.
+_NEW_WINDOW_ITEMS = {
+    "WKMenuItemIdentifierOpenLinkInNewWindow": ("link", "Open Link in New Tab"),
+    "WKMenuItemIdentifierOpenImageInNewWindow": ("image", "Open Image in New Tab"),
+    "WKMenuItemIdentifierOpenMediaInNewWindow": ("media", "Open Media in New Tab"),
+}
+
+
+def context_menu_title(identifier, title, *, link_url=None, image_url=None, media_url=None):
+    """The title of one right-click item in a web view, or None to drop it.
+    The "Open … in New Window" items open a browser TAB here (the popup path,
+    `popup_action`), so they say so — and vanish for a URL no tab can show."""
+    entry = _NEW_WINDOW_ITEMS.get(identifier or "")
+    if entry is None:
+        return title
+    which, new_title = entry
+    url = {"link": link_url, "image": image_url, "media": media_url}[which]
+    return new_title if is_web_url(url) else None
+
+
+#: What a permission prompt says, by the framework's permission kind. A kind
+#: not listed here is refused without asking. The framework reports a screen
+#: or system-sound capture under the camera's and the microphone's kinds
+#: (FRChromiumView.mm `OnRequestMediaAccessPermission`), so the words name
+#: both: a yes to one is a yes to the other.
+_PERMISSION_WORDS = {
+    "camera": "use your camera or record your screen",
+    "microphone": "use your microphone or record this Mac’s sound",
+    "geolocation": "know your location",
+    "clipboard": "read your clipboard",
+}
+
+
+def permission_prompt(kind, origin) -> str | None:
+    """The question for a web page's permission request, or None when the
+    request is refused outright (an unknown kind, an origin that is no web
+    address)."""
+    words = _PERMISSION_WORDS.get(kind if isinstance(kind, str) else "")
+    host = host_of(origin)
+    if not words or not host or not origin_key(origin):
+        return None
+    return f"{host} wants to {words}"
+
+
+# ---- a reader's press, standing in for Chromium's "user gesture" ---------------------
+
+#: How long a press in a web page lets that page open ONE tab (Chromium's
+#: transient activation), and how long a right-click does (its menu may stay
+#: up a while before "Open Link in New Tab" is picked).
+ACTIVATION_S = 5.0
+MENU_ACTIVATION_S = 120.0
+#: How long after a press a download counts as asked for.
+DOWNLOAD_INPUT_S = 10.0
+
+
+def activated(now: float, touched: float, menu_until: float) -> bool:
+    """May a page open a tab now? Only shortly after the reader pressed a
+    key or a button in it. The framework's popup door carries no "user
+    gesture" flag, and Chromium embedded this way has no popup blocker of
+    its own: without this a page opens tabs — each a browser of its own —
+    from a timer, without end."""
+    return (touched > 0 and 0 <= now - touched <= ACTIVATION_S) or now <= menu_until
+
+
+# ---- the web page's own message -----------------------------------------------------------
+
+#: Run in a web page as soon as it is the view's document: it reports its
+#: icon over the one handler name the engine gives every page — once its
+#: `<head>` is read, not when the last image has arrived (a page with a slow
+#: resource "loads" for a long time and would wear the globe meanwhile).
+FAVICON_SCRIPT = (
+    "(function(){function p(){try{"
+    "var l=document.querySelector('link[rel~=\"icon\"]');"
+    "var h=l&&l.href?l.href:(/^https?:$/.test(location.protocol)?location.origin+'/favicon.ico':'');"
+    "if(h)window.webkit.messageHandlers.%s.postMessage(JSON.stringify({favicon:h}));"
+    "}catch(e){}}"
+    "if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',p,{once:true});"
+    "else p();})();" % HANDLER_NAME
+)
+
+
+def web_page_message(body) -> str | None:
+    """A message a WEB PAGE posted on `HANDLER_NAME` (untrusted): the http(s)
+    address of its icon, or None. Nothing else is ever read from it."""
+    if not isinstance(body, str) or len(body) > 4096:
+        return None
+    try:
+        msg = json.loads(body)
+    except ValueError:
+        return None
+    if not isinstance(msg, dict):
+        return None
+    href = msg.get("favicon")
+    return href if is_web_url(href) and len(href) <= 2048 else None
+
+
+# ---- keys ------------------------------------------------------------------------------------
+
+# NSEvent modifier flags, in the protocol's spelling order.
+_MODIFIERS = ((1 << 20, "meta"), (1 << 18, "ctrl"), (1 << 19, "alt"), (1 << 17, "shift"))
+
+
+def combo_of(chars, flags) -> str | None:
+    """The protocol's spelling of a key press (`meta+shift+t`) from an
+    NSEvent's ``charactersIgnoringModifiers`` and ``modifierFlags``, or None
+    for a press that is never forwarded: one with neither ⌘ nor Control, or
+    no single printable key."""
+    if not isinstance(chars, str) or len(chars) != 1:
+        return None
+    key = chars.lower()
+    if len(key) != 1:  # one character that lower-cases to two (`İ`)
+        return None
+    code = ord(key)
+    # Function and arrow keys arrive as private-use characters.
+    if key.isspace() or code < 0x21 or code == 0x7F or 0xF700 <= code <= 0xF8FF:
+        return None
+    try:
+        flags = int(flags)
+    except (TypeError, ValueError):
+        return None
+    mods = [name for bit, name in _MODIFIERS if flags & bit]
+    if "meta" not in mods and "ctrl" not in mods:
+        return None
+    return "+".join(mods + [key])
+
+
+def forwardable(combo) -> bool:
+    """May the host ask for ``combo`` back? Only one `combo_of` can spell:
+    the modifiers in its order, ⌘ or Control among them, then ONE printable
+    key. The web page keeps every plain key and every shortcut the host did
+    not name."""
+    if not isinstance(combo, str):
+        return False
+    rest, mods = combo, []
+    for _bit, name in _MODIFIERS:
+        prefix = name + "+"
+        if rest.startswith(prefix) and len(rest) > len(prefix):
+            rest = rest[len(prefix):]
+            mods.append(name)
+    if "meta" not in mods and "ctrl" not in mods:
+        return False
+    return len(rest) == 1 and combo_of(rest, 1 << 20) is not None and rest == rest.lower()
+
+
+# ---- geometry -----------------------------------------------------------------------------------
+
+def scale_factor(dpr, backing) -> float:
+    """Points per CSS pixel of the host document: 1 unless the page is
+    zoomed (its `devicePixelRatio` over the window's backing scale)."""
+    try:
+        factor = float(dpr) / float(backing)
+    except (TypeError, ValueError, ZeroDivisionError):
+        return 1.0
+    return factor if math.isfinite(factor) and 0.2 <= factor <= 5.0 else 1.0
+
+
+def view_frame(rect, factor: float, bounds_w: float, bounds_h: float):
+    """The frame of a view's box in its window's (flipped) content view, in
+    points: ``rect`` (host CSS px) scaled and cut to the content view. None
+    when nothing of it is inside."""
+    if rect is None:
+        return None
+    x, y, w, h = (v * factor for v in rect)
+    x0, y0 = max(0.0, x), max(0.0, y)
+    x1, y1 = min(float(bounds_w), x + w), min(float(bounds_h), y + h)
+    if x1 - x0 < 1 or y1 - y0 < 1:
+        return None
+    return (round(x0, 2), round(y0, 2), round(x1 - x0, 2), round(y1 - y0, 2))
+
+
+def local_holes(frame, holes, factor: float) -> list[tuple[float, float, float, float, float]]:
+    """``holes`` (host CSS px, with a corner radius) in the coordinates of the
+    box at ``frame``. Each stays WHOLE, even where it sticks out of the box:
+    the mask rounds the corners that are inside and cuts straight where the
+    hole leaves (a menu hanging in from the bar above keeps its rounded
+    bottom corners). A hole with nothing inside the box is dropped."""
+    if frame is None:
+        return []
+    fx, fy, fw, fh = frame
+    out = []
+    for x, y, w, h, r in holes:
+        x, y, w, h, r = x * factor - fx, y * factor - fy, w * factor, h * factor, r * factor
+        if min(fw, x + w) - max(0.0, x) < 0.5 or min(fh, y + h) - max(0.0, y) < 0.5:
+            continue
+        out.append((round(x, 2), round(y, 2), round(w, 2), round(h, 2),
+                    round(max(0.0, min(r, w / 2, h / 2)), 2)))
+    return out
+
+
+def in_hole(holes, x: float, y: float) -> bool:
+    """Is the point (box coordinates) inside one of ``holes``? The corner
+    radius is ignored: a press on a card's rounded corner is the card's."""
+    return any(hx <= x < hx + w and hy <= y < hy + h for hx, hy, w, h, _r in holes)

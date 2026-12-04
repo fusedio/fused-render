@@ -41,6 +41,10 @@
 //     the parent's keys are as before.
 // Each opening of a list starts it unfiltered.
 //
+// "+ BROWSER" closes the "+" rows where web pages open as tabs (SPEC §58; the
+// feature on, the desktop app's Chromium window): a blank browser tab, its
+// address field taking the keyboard. Nowhere else.
+//
 // The host's document draws it, over the tabs' frames, and it OUTLIVES ITS
 // LISTS: the frames record the files they open and the sidebar's rows stamp
 // the desk without a word to this component, so each opening reads the
@@ -74,6 +78,7 @@ import {
 import type { MenuRootActions } from "@base-ui/react/menu";
 import { hydrateRecents } from "@apps/explorer/lib/recents";
 import { TabIcon } from "./TabStrip";
+import { BROWSER_URL } from "./workspace-lib";
 import { filterNewTabRows, newTabMenu, type NewTabMenuKind, type NewTabRow, type NewTabSectionId } from "./newtab-lib";
 import { RowIcon, useNewTabInput } from "./newtab-rows";
 
@@ -332,6 +337,7 @@ function KindMenu({
 
 export default function NewTabMenu({
   home,
+  browser = false,
   open,
   onOpenChange,
   onOpenPage,
@@ -340,6 +346,8 @@ export default function NewTabMenu({
   returnFocus,
 }: {
   home: string;
+  /** Browser tabs are on (SPEC §58): a "Browser" row after the "+" rows. */
+  browser?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Open `href` in a new tab (the host's open rules). */
@@ -493,6 +501,20 @@ export default function NewTabMenu({
             <span className="ws-newmenu-name">{a.label}</span>
           </DropdownMenuItem>
         ))}
+        {browser && (
+          <DropdownMenuItem
+            className={ITEM + " ws-newmenu-add"}
+            onClick={() => {
+              picked.current = "page";
+              onOpenPage(BROWSER_URL);
+            }}
+          >
+            <span className="ws-newtab-ico ws-newtab-plus" aria-hidden="true">
+              +
+            </span>
+            <span className="ws-newmenu-name">Browser</span>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator className="ws-newmenu-sep" />
         {kinds.map((k) =>
           // Nothing behind it: the row keeps its place, dimmed.

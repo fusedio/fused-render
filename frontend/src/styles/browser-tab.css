@@ -1,0 +1,132 @@
+/* ---- A browser tab's page (shell/workspace/browser/BrowserPage.tsx, §58) --
+   The bar is `#breadcrumb` (explorer.css): every tab's page wears one bar, of
+   one height and colour. Inside it: the nav buttons (the bar's own ghost
+   `.bar-ctl` squares), the address field in the bordered path box's look
+   (WS-48, `.listing-search-input`), and "Open in default browser". Under it
+   the SLOT, which a native web view covers; what is drawn in it shows only
+   while no view does. */
+
+#breadcrumb.browser-bar {
+  position: relative;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.browser-nav {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  /* The bar pads 16px; a ghost square's glyph sits 6px inside it. */
+  margin-left: -6px;
+}
+
+#breadcrumb.browser-bar > .bar-ctl:last-of-type {
+  margin-right: -6px;
+}
+
+.browser-address {
+  flex: 1 1 auto;
+  min-width: 120px;
+  height: 30px;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 13px;
+  color: var(--fg);
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0 10px;
+  text-overflow: ellipsis;
+}
+
+.browser-address::placeholder {
+  color: var(--fg-muted);
+}
+
+/* The path box's focus: a muted brighten, not the accent. */
+.browser-address:focus {
+  outline: none;
+  border-color: var(--fg-muted);
+}
+
+/* Loading: a thin sweep on the bar's bottom edge — over its border, never
+   into the slot (a web view covers that). */
+.browser-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.browser-progress::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 30%;
+  background: var(--accent);
+  animation: browser-progress-sweep 1.1s var(--ease-out) infinite;
+}
+
+@keyframes browser-progress-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
+/* Still: the whole edge, faint — "loading", with no motion. */
+@media (prefers-reduced-motion: reduce) {
+  .browser-progress::before {
+    animation: none !important;
+    width: 100%;
+    opacity: 0.5;
+  }
+}
+
+.browser-content {
+  position: relative;
+}
+
+.browser-slot {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  outline: none;
+}
+
+.browser-note {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: 420px;
+  padding: 24px;
+  text-align: center;
+}
+
+.browser-note-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.browser-note-line {
+  font-size: 13px;
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
+
+.browser-note .btn {
+  margin-top: 8px;
+}

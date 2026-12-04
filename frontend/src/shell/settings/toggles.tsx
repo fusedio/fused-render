@@ -13,6 +13,7 @@ import {
   putLeftRailPeekEnabled,
   putWorkspaceTabsEnabled,
   putRailSectionCapEnabled,
+  putBrowserTabsEnabled,
   putGitAutoSyncEnabled,
   putLivePreviewsEnabled,
   putMonitorEnabled,
@@ -357,6 +358,26 @@ export function RailSectionCapControl({ prefs, onChange }: PrefControlProps) {
       id="rail-section-cap"
       checked={prefs.rail_section_cap?.enabled === true}
       put={putRailSectionCapEnabled}
+      after={() => {
+        try {
+          (window.top ?? window).location.reload();
+        } catch {
+          window.location.reload();
+        }
+      }}
+      onChange={onChange}
+    />
+  );
+}
+
+// BROWSER TABS (SPEC §58): read from /api/config with the tabs flag, once —
+// so a saved change reloads the top window, as its parent's does.
+export function BrowserTabsControl({ prefs, onChange }: PrefControlProps) {
+  return (
+    <PrefToggleRow
+      id="browser-tabs"
+      checked={prefs.browser_tabs?.enabled === true}
+      put={putBrowserTabsEnabled}
       after={() => {
         try {
           (window.top ?? window).location.reload();

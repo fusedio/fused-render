@@ -639,7 +639,7 @@ const page = await fused.runPython("./reader.py",
 
 ## 12. macOS Distribution (DMG) — M3
 
-Distribute as a DMG containing a menu-bar app. On macOS the UI lives in the app's own windows — `NSWindow` + `WKWebView` on the in-process server (`fused_render/mac_window.py`, decisions in `window_policy.py`): one shell window at launch, and a new window for what would have been a new tab (`target=_blank`, `window.open`, ⌘-click, a Finder open, a deep link) — with tabs on (§56), a tab of a host window instead (WS-52). External links go to the default browser; "Open in Browser" (title bar, View menu, popover) still hands the current page to it. Linux stays browser-based. Should the window manager fail to build, every surface falls back to a browser tab.
+Distribute as a DMG containing a menu-bar app. On macOS the UI lives in the app's own windows — `NSWindow` + `WKWebView` on the in-process server (`fused_render/mac_window.py`, decisions in `window_policy.py`): one shell window at launch, and a new window for what would have been a new tab (`target=_blank`, `window.open`, ⌘-click, a Finder open, a deep link) — with tabs on (§56), a tab of a host window instead (WS-52). External links go to the default browser — with browser tabs on (§58), a tab of the host window they were pressed in; "Open in Browser" (title bar, View menu, popover) still hands the current page to it. Linux stays browser-based. Should the window manager fail to build, every surface falls back to a browser tab.
 
 - **DM-1** **DECIDED (v2, D33):** the `.app` is built by **py2app** from a framework-build python (Homebrew `python@3.12`, bootstrapped by the build script). py2app ships a real re-invokable interpreter in-bundle (`Contents/MacOS/python`) — `sys.executable` subprocess executor works unchanged — and its compiled stub gives proper LaunchServices/AppKit process identity (the earlier hand-rolled bash-shim caused flaky NSStatusItem behavior under Finder launches).
 - **DM-2** **DECIDED:** user `runPython` code executes on the **bundled interpreter only**. `[bundled]` is the dev-install list and the Linux shipping list; on macOS py2app **copies** only what `scripts/setup_py2app.py` names — which now DERIVES that list from the installed distributions and excludes nothing, so both platforms ship the whole extra (D176). `BUNDLED_EXCLUDED` is empty but stays as the mechanism: a `[bundled]` distribution the bundle does not carry must be named there with its measured cost, never merely absent. "Is this dependency available?" therefore has one answer today, and `tests/test_bundle_contents.py` is what keeps it that way — the templates that genuinely need an install declare dependencies **outside** `[bundled]` (`pyproj`, `imagecodecs`, `py360convert`, `pypandoc-binary`, and since D276 the geo/PDF stacks named below), which is what exercises the install loader on a shipped build. **The extra is a size budget, not a wish list (D276).** It ships preinstalled: numpy, pandas, pyarrow, duckdb, pillow, openpyxl, requests, httpx, msgpack, python-pptx, drain3, botocore, google-auth, the `fused` engine + the core `dependencies`. It deliberately does NOT ship polars (197.0 MB, imported by nothing in the product), scipy (70.3 MB), matplotlib (25.0 MB), pymupdf + pikepdf (68.9 MB) or the geo stack geopandas/rasterio/rio-tiler/shapely/zarr and their exclusive transitives (180.1 MB) — 541.9 MB removed, taking the installed set from 954.3 MB to 412.4 MB (D276 states the measurement method; absolutes are only comparable against it, deltas against anything). Those live in the `pyproject.toml` of each template that imports them (`map`, `vector`, `geometry_editor`, `pdf_studio`) or in the venv a daemon manages itself (`geotiff`, `netcdf`, `zarr_aoi`, `pyramid`, D174), and are installed on first render through PY-18 — `map`'s environment resolves to 472.8 MB on that same measure, since a declaration is the complete list (D172) and it additionally carries duckdb + requests for the user-supplied Python targets `worker.py` executes in-process. **The unit of that decision is the FOLDER, not the wheel** (PY-16): `fpdf2` stays in the extra at a measured 14.1 MB precisely because moving it would have put all of `excel` and `slides` behind a project venv, gating every `.xlsx`/`.csv`/`.pptx` on a first-render install of packages the app already ships. **The built-in executor cannot honour any of this** — it owns no venv machinery (D174) — so `executor.explain_missing_module` replaces a bare `ModuleNotFoundError` with one naming the folder, its manifest, the missing distributions and both fixes, whenever the failed import resolves to something that folder declares. At FAILURE time, never before the run: a pre-flight refusal keyed on the folder's state breaks every stdlib-only entry point in a folder that declares one heavy optional dependency (`geotiff`'s `ensure()`, `model_card`'s `inspect_model.py`, `pano`, `docs`, `latex`), and an AST pre-scan would refuse the lazy imports that make `pdf_studio`'s `health` action answerable while its venv builds. That obligation is enforced in both directions: a template may not declare what the bundle already ships (`test_a_declaration_is_needed_for_what_the_MACOS_BUNDLE_lacks`) and MUST declare what it does not (`test_a_template_declares_whatever_the_app_does_not_ship`), and a documented library list may not promise a library the app lacks (`test_the_documented_library_list_only_promises_what_ships`, over `skills/fused-render-authoring/SKILL.md` — the Learn page's own table was the second copy that test pinned until the learn content left the app, D419). Removing from the extra rather than excluding from the bundle is the deliberate choice: `BUNDLED_EXCLUDED` would have shrunk macOS alone and left Linux carrying what the extra still promised — D176's defect in the other direction. py2app note: these are force-copied via `packages` — the executor imports them only in child processes, so import tracing can't see them. **The standard library ships WHOLE** (D305): py2app freezes only the stdlib its modulegraph reaches from `app_entry.py`, and that subset is inherited by every environment built on the bundled interpreter (PY-18) — a DMG shipped without `filecmp`, and an MLX load died inside transformers with a message about the model. `setup_py2app.STDLIB_EXCLUDED` names the few omissions with reasons (tkinter and turtle, idlelib, turtledemo, ensurepip, lib2to3, antigravity, this), and `build_dmg.sh` §4b-ter fails the build when either the bundled interpreter OR a venv built on it cannot import what that list says ships. This holds under the fused engine too: a script whose folder declares no `pyproject.toml` runs on that same interpreter (PY-17), and only a folder that declares one gets an environment of its own (PY-16/PY-18).
@@ -13899,8 +13899,9 @@ nothing here exists and nothing changes.
   window's in-app search (§57, D1556), and the row's right end wears its
   shortcut as Settings › Keyboard has it (⌘K; Ctrl+K off a Mac). The
   `/new-tab` page is never its stand-in (owner: "the new tab thing is
-  gone"). Then "+ New app" (the sidebar's composer in the window's modal)
-  and "+ Canvas" (the Canvases page); a hairline; Apps, Canvases (only where
+  gone"). Then "+ New app" (the sidebar's composer in the window's modal),
+  "+ Canvas" (the Canvases page) and, only where web pages open as tabs (§58,
+  BT-2), "+ Browser" (a blank browser tab); a hairline; Apps, Canvases (only where
   the Canvases section is on), Recent files, Favourites, each an icon, its
   name and a ›, with a submenu behind it (D1575). No page rows (Home, Tasks,
   Bots, AI Models and Community are the rail's) and no Settings. A
@@ -14476,3 +14477,109 @@ has both.
   `<pane-shot>` block.* In this posture its description of each kind is the
   paged one (one overview per page, `name` says which page); everywhere else
   it is unchanged.
+
+## 58. Browser Tabs — Web Pages As Tabs Of The Window (D1578)
+
+In the macOS app, with tabs on (§56), a web page can be a tab of the window:
+a dev server, a pull request, a doc. Off by default (`browser_tabs_enabled`;
+Settings › Experimental › "Browser tabs", a row drawn only while "Tabs and
+side panel" is on; the window reloads on the switch). It exists only in a
+Chromium window of the desktop app with both switches on: a plain browser, a
+WebKit window, a window with tabs off and Linux are exactly as before — their
+external links go to the default browser (§12), and nothing of this section
+is drawn.
+
+- **BT-1 What a browser tab is.** An ordinary tab (WS-3) whose frame holds
+  the shell page `/browser?url=<the web address>` (`shell/workspace/browser/
+  BrowserPage`; blank: `/browser`). The page draws the bar every tab's page
+  draws and an empty box under it (the slot); the native side lays a second
+  Chromium view exactly over the slot (`fused_render/browser_views.py`, its
+  rules in `browser_policy.py`). Not an iframe: most sites refuse to be
+  framed, and a framed site never gets its sign-in cookies. The view is a
+  real browser page; it shares the app's Chromium profile, so a sign-in
+  (GitHub) is kept across restarts.
+- **BT-2 What opens one.** (a) Every external http(s) link pressed anywhere in
+  the window — a chat's link, a PR or branch tag, a markdown file's, a
+  `window.open` — where it used to leave for the default browser: the host's
+  open rule, and under it the native window's own link policy, so a plain
+  anchor in any frame is caught too. (b) The + menu's **+ Browser** row
+  (WS-44), the last of its "+" rows: a blank tab with the keyboard in its
+  address field. (c)
+  A web page's own new-tab opens: `target=_blank`, `window.open`, ⌘-click,
+  middle click, the right-click menu's "Open Link in New Tab" — one per press
+  of the reader's in that page (a key or a mouse button, within 5 s; a
+  right-click's menu within 2 minutes): a page opening windows from a timer
+  opens none. A link from the app to an address a browser tab is already on
+  shows that tab; a web page's own opens are always a new tab. A deep link
+  (`fused-render://…`, `mailto:`) is never one.
+- **BT-3 The bar.** Back, Forward, Reload (Stop while loading), the address
+  field, "Open in default browser". The field shows where the page really is
+  — a page moved to `about:blank` or a `blob:` address shows that, never the
+  address it had before, and a `user:password@` part is left out; a press
+  selects it all; ↩ goes there (a dotted name gets `https://`; a
+  loopback address, an IP or a bare host with a port `http://`; anything that
+  is no address a web search) and gives the keyboard to the page; Esc puts the address back. ⌘L puts the keyboard in it
+  from anywhere in the tab, the web page included. A thin line under the bar
+  runs while the page loads (still, under reduced motion).
+- **BT-4 The tab.** Its label is the page's title (the site's host before a
+  title arrives), its icon the site's own (a globe until it arrives, asked of
+  the page as soon as its head is read). Its address in the host URL follows
+  the page (`_tabs`), so a reload or a restart brings each browser tab back
+  on the page it was on — loaded when the tab is first shown, as every tab
+  is. Browser tabs are never matched to one another: two may show one site,
+  one going where another stands never hands over to it (WS-46 does not
+  apply), and a web page never takes over the tab on screen; a pinned one
+  browses freely (WS-7).
+- **BT-5 The window's own chrome follows the page on screen.** With a browser
+  tab shown, Reload (⌘R), Print (⌘P), Copy URL and Open in Browser (⌘⇧L)
+  mean the web page; Back / Forward (⌘[ ⌘], the title bar's chevrons) walk
+  the page's history first and the window's own after it.
+- **BT-6 The app's own UI stays on top.** The view is native, above the
+  window's web contents, so every frame the host reports what it paints over
+  the slot — a rail card, a menu, a tooltip, a toast, the narrow window's
+  panel, the sidebar's resize handle, the page's own tooltip — and the view
+  is cut out there (a hole per box, its corner radius kept): the app's
+  element shows through and takes the pointer, the web page stays live around
+  it. A modal's scrim dims the page with its own colour and the whole page
+  gives the pointer up, so a press on the dimmed page closes the modal as it
+  does anywhere else. Past 32 boxes the whole page gives way: the app's UI is
+  never under a web page.
+- **BT-7 Keys.** A click gives the keyboard to what was clicked. While the
+  web page has it, the shell's own combos — ⌘T, ⌘W, ⌘L and the search key
+  (§57) — are taken before the page sees them and act as pressed in the
+  shell; one the shell does not use falls to the menu (⌘W with one tab left
+  closes the window, WS-6). Every other key is the page's. What such a key
+  opened (the + menu, the search) closed with nothing picked, the keyboard
+  goes back to the web page it was taken from. A view that goes off screen
+  with the keyboard (its tab switched away, its page failed) hands it to the
+  shell, never to nobody.
+- **BT-8 A page that does not load.** The slot says so in plain words with
+  the way out next to it: "Can't open this page" + the site and the reason +
+  Try again; a page whose process died: "This page stopped working" + Reload.
+  Where the page has no native half (a `/browser` address opened in a plain
+  browser, or with the switch off): "This web page can't be shown in a tab
+  here." + Open in browser.
+- **BT-9 What a web page may do.** Browse the web; open tabs (BT-2 c) with a
+  live opener — a sign-in popup talks to the page that opened it, and a tab a
+  script opened closes when the script closes it; download into ~/Downloads
+  (as the app's own) what the reader pressed for, plus one file per page
+  nobody pressed for; show `alert` / `confirm` / `prompt` under its host's
+  name, the second one on a page offering "Don't let this page show more
+  dialogs"; pick files. Camera, microphone, location and clipboard read are
+  asked of the reader once per site (scheme, host and port) and kind, for as
+  long as the window lives: the request that raised the question is refused
+  and the answer counts from the page's next try (the engine wants its
+  answer at once, and a panel inside its callback would freeze every
+  window); the camera's question names screen recording too, and the
+  microphone's the Mac's sound, since the engine reports them as one.
+  Notifications are refused. A link to another app (`mailto:`, `vscode:`)
+  asks first, and only on a click. It never reaches a local file, a
+  `javascript:` or `data:` address, or the engine's own pages.
+- **BT-10 What a web page may not reach.** The app. Only the window's own top
+  document drives views (one message channel, `fusedBrowser`, main frame
+  only); a web page's messages on that channel are read for one thing, the
+  address of its icon, and its title, address and icon are carried into the
+  shell as data, never as markup or script.
+- **BT-11 Not built.** Find in page, zoom, a history or bookmarks of web
+  pages, passkeys (the engine has no entitlement for them), an element's full
+  screen beyond the tab's own area, browser tabs in a WebKit window.
