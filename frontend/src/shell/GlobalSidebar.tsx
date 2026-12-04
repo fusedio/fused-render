@@ -349,9 +349,9 @@ function PreferencesPopover({
   const [openSub, setOpenSub] = useState<string | null>(null);
 
   // Picking anything — top level or inside the flyout — closes the WHOLE menu.
-  // A settings page (Skills, Claude Code, Integrations, Preferences) opens as
+  // A settings page (Templates, Skills, Claude Code, Integrations, Preferences) opens as
   // the window's modal (D1582), the focus going back to the trigger when it
-  // closes; Templates and Canvases are pages. Shift+click never gets here
+  // closes. Shift+click never gets here
   // (PrefsRow leaves it to the browser, a workspace makes it a tab).
   const pick = (entry: PrefsMenuEntry) => {
     onClose();
@@ -536,7 +536,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // invisible, and the only door to setting it up was the settings menu. Now
   // the Canvases section appears with the switch; its "+ Canvas" row opens the
   // catalog, which explains a CLI-missing / signed-out state itself and is
-  // where sign-in happens. The menu entry below takes the same single gate.
+  // where sign-in happens.
   const canvasesEnabled = useCanvasesFeature();
   const canvasesInNav = canvasesEnabled;
   // The Community (apps/marketplace): a row after AI Models. Always on since
@@ -604,15 +604,12 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // Everything that is not primary nav lives in the bottom menu: the settings
   // pages and the Help flyout (shell/settings-menu, shared with the tab
   // strip's + menu so the two lists are one).
-  const menuEntries = settingsMenuEntries(canvasesEnabled);
+  const menuEntries = settingsMenuEntries();
 
   // The trigger (and its rail icon) is the only sidebar chrome that can show
   // "you are on one of the menu's pages" — highlight it on any of them.
-  // ...except a page primary nav is ALSO showing: the Tasks note above rejects
-  // lighting a row and the Preferences trigger over one destination, and
-  // Canvases is listed in both places whenever it is in the primary nav. With
-  // the feature off it is in NEITHER, so a deep link to /canvases lights
-  // nothing here — the entry is not in the list to be matched.
+  // Canvases is not in the menu (it is the sidebar's section and a route), so
+  // a deep link to /canvases lights nothing here.
   const prefsActive = menuEntries.some(
     (e) => e !== "separator" && e.href === pathname
   );

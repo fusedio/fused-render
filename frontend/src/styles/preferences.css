@@ -2434,6 +2434,19 @@
   inset: 0;
 }
 
+.settings-modal .settings-modal-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--fg-muted);
+}
+
+.settings-modal .settings-modal-failed p {
+  margin: 0;
+}
+
 /* The page inside the modal (settings-modal `installSettingsFrame` marks its
    <html>): the dialog's head names it, so its own title goes, and a header
    left with nothing in it (Skills' editor and draft views) goes too. */
@@ -2445,6 +2458,22 @@ html.settings-modal-frame .settings-header:not(:has(.settings-search)) {
   display: none;
 }
 
-html.settings-modal-frame .settings-page {
+html.settings-modal-frame .settings-page,
+html.settings-modal-frame .templates-page {
   padding-top: 16px;
+  /* The page's scrollbar comes and goes with each section's length; its room
+     is kept either way, so the column never shifts when a section is switched. */
+  scrollbar-gutter: stable;
+}
+
+/* Templates takes the same column as every other settings page in the dialog
+   (not its 880px window column), so switching pages never moves the content. */
+html.settings-modal-frame .templates-page {
+  max-width: none;
+  margin: 0;
+}
+
+/* Templates names itself in the dialog's head too. */
+html.settings-modal-frame .templates-header h1 {
+  display: none;
 }

@@ -1,16 +1,23 @@
 import { afterEach, expect, test } from "bun:test";
 
 import {
+  cancelAfterClose,
+  closeSettingsModalThen,
   frameHoldsEscape,
   getSettingsModal,
   hideSettingsModal,
   isSettingsModalHref,
   leaveAfterFrameGuard,
+  isSettingsModalClosing,
   leaveSettingsModal,
+  markSettingsModalClosing,
+  onSettingsFrameReady,
   openSettingsModal,
   requestSettingsModalClose,
   settingsEscapeAction,
   settingsFrameHop,
+  settingsFrameKey,
+  signalSettingsFrameReady,
   settingsFrameSrc,
   settingsPathOf,
   showSettingsModal,
@@ -24,13 +31,13 @@ afterEach(() => {
   delete (window as Window)._fusedSettingsModal;
 });
 
-test("the settings pages are the modal's; galleries, help and other pages are not", () => {
-  for (const href of ["/preferences", "/preferences?tab=integrations", "/skills?skill=x", "/claude-config?tab=mcp"]) {
+test("the settings pages are the modal's; Canvases, help and other pages are not", () => {
+  for (const href of ["/preferences", "/preferences?tab=integrations", "/skills?skill=x", "/claude-config?tab=mcp", "/templates", "/templates?tab=library"]) {
     expect(isSettingsModalHref(href)).toBe(true);
   }
   // A legacy spelling of one maps first (router rewriteLegacyUrl).
   expect(isSettingsModalHref("/claude-code")).toBe(true);
-  for (const href of ["/templates", "/canvases", "/onboarding", "/tasks", "/preferencesx", "//preferences", "", "preferences"]) {
+  for (const href of ["/templates/x", "/canvases", "/onboarding", "/tasks", "/preferencesx", "//preferences", "", "preferences"]) {
     expect(isSettingsModalHref(href)).toBe(false);
   }
   expect(isSettingsModalHref(null)).toBe(false);
@@ -52,6 +59,7 @@ test("withoutEmbed gives the page back as a window shows it", () => {
 test("the head names the page the frame is on", () => {
   expect(settingsPathOf("/claude-config?tab=mcp&embed=1")).toBe("/claude-config");
   expect(settingsPathOf("/skills")).toBe("/skills");
+  expect(settingsPathOf("/templates?tab=library&embed=1")).toBe("/templates");
   expect(settingsPathOf("/canvases")).toBeNull();
 });
 
@@ -64,6 +72,8 @@ test("a hop inside the frame: settings pages stay in it, replacing; anything els
   expect(settingsFrameHop("/skills?embed=1", { fn: "navigateUrl", url: "/skills?embed=1" })).toBe("reissue");
   // Anywhere else closes the modal and runs in the window.
   expect(settingsFrameHop("/canvases", { fn: "navigateUrl", url: "/canvases" })).toBe("leave");
+  // Templates' "Open" on a file is a file navigation: the window's.
+  expect(settingsFrameHop("/tmp/a.py", { fn: "navigate", fsPath: "/tmp/a.py" } as never)).toBe("leave");
   expect(settingsFrameHop("/onboarding", { fn: "navigateUrl", url: "/onboarding" })).toBe("leave");
   expect(settingsFrameHop("/explorer/view/Users/me", { fn: "navigate", fsPath: "/Users/me", opts: { isDir: true } })).toBe("leave");
 });
@@ -123,7 +133,14 @@ test("the store: open, a second open is a new frame, close asks, hide ends it", 
 
 test("the door: a settings page goes to this window's modal, focus first on the opener", () => {
   const opened: string[] = [];
-  const api: SettingsModalApi = { open: (h) => opened.push(h), close: () => {}, leave: () => {} };
+  const api: SettingsModalApi = {
+    open: (h) => opened.push(h),
+    close: () => {},
+    leave: () => {},
+    ready: () => {},
+    forwardKey: () => {},
+    prefsChanged: () => {},
+  };
   window._fusedSettingsModal = api;
   let focused = false;
   const from = { focus: () => (focused = true) } as unknown as HTMLElement;
@@ -131,7 +148,7 @@ test("the door: a settings page goes to this window's modal, focus first on the 
   expect(opened).toEqual(["/preferences?tab=integrations"]);
   expect(focused).toBe(true);
   // Not a settings page: the caller navigates as before.
-  expect(openSettingsModal("/templates")).toBe(false);
+  expect(openSettingsModal("/canvases")).toBe(false);
   expect(opened.length).toBe(1);
 });
 
@@ -177,4 +194,74 @@ test("a throwing frame guard is a yes; a throwing window hop leaves the modal up
   });
   expect(ok).toBe(false);
   expect(closed).toBe(false);
+});
+
+const press = (o: Partial<{ key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; repeat: boolean }>) => ({
+  key: "", code: "", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...o,
+});
+
+test("keys in the frame: the window's chords are the modal's to hand on", () => {
+  // The test platform is not a Mac, so the primary modifier is Ctrl there.
+  const mod = navigator.platform.toLowerCase().includes("mac") ? { metaKey: true } : { ctrlKey: true };
+  expect(settingsFrameKey(press({ key: "w", code: "KeyW", ...mod }), "cmd+k")).toBe("close");
+  expect(settingsFrameKey(press({ key: "t", code: "KeyT", ...mod }), "cmd+k")).toBe("newtab");
+  expect(settingsFrameKey(press({ key: "k", code: "KeyK", ...mod }), "cmd+k")).toBe("search");
+  // The stored shortcut, rebound.
+  expect(settingsFrameKey(press({ key: "k", code: "KeyK", ...mod }), "cmd+j")).toBeNull();
+  expect(settingsFrameKey(press({ key: "j", code: "KeyJ", ...mod }), "cmd+j")).toBe("search");
+  // Plain letters, shifted chords and a held key are not for the window.
+  expect(settingsFrameKey(press({ key: "w", code: "KeyW" }), "cmd+k")).toBeNull();
+  expect(settingsFrameKey(press({ key: "w", code: "KeyW", shiftKey: true, ...mod }), "cmd+k")).toBeNull();
+  expect(settingsFrameKey(press({ key: "w", code: "KeyW", repeat: true, ...mod }), "cmd+k")).toBeNull();
+});
+
+test("an open that lands during the exit is a new dialog; the old close is not the new one's", () => {
+  showSettingsModal("/preferences");
+  const first = getSettingsModal()!;
+  expect(isSettingsModalClosing()).toBe(false);
+  // Opened while one is merely up: same dialog, new frame.
+  showSettingsModal("/skills");
+  expect(getSettingsModal()!.epoch).toBe(first.epoch);
+  // Its close agreed, the exit running: the next open is a new epoch.
+  markSettingsModalClosing();
+  expect(isSettingsModalClosing()).toBe(true);
+  showSettingsModal("/templates");
+  expect(getSettingsModal()!.epoch).toBe(first.epoch + 1);
+  expect(isSettingsModalClosing()).toBe(false);
+});
+
+test("close-then runs after the modal is gone, and not when the close was refused", async () => {
+  const ran: string[] = [];
+  showSettingsModal("/preferences");
+  closeSettingsModalThen(() => ran.push("a"));
+  expect(getSettingsModal()!.closeSignal).toBe(1);
+  expect(ran).toEqual([]);
+  hideSettingsModal();
+  await new Promise((r) => setTimeout(r, 120));
+  expect(ran).toEqual(["a"]);
+
+  showSettingsModal("/preferences");
+  closeSettingsModalThen(() => ran.push("b"));
+  cancelAfterClose();
+  hideSettingsModal();
+  await new Promise((r) => setTimeout(r, 120));
+  expect(ran).toEqual(["a"]);
+
+  // A new open drops one still waiting.
+  showSettingsModal("/preferences");
+  closeSettingsModalThen(() => ran.push("c"));
+  showSettingsModal("/skills");
+  hideSettingsModal();
+  await new Promise((r) => setTimeout(r, 120));
+  expect(ran).toEqual(["a"]);
+});
+
+test("the frame's ready signal reaches whoever waits, with the window it came from", () => {
+  const heard: Window[] = [];
+  const off = onSettingsFrameReady((w) => heard.push(w));
+  const w = {} as Window;
+  signalSettingsFrameReady(w);
+  off();
+  signalSettingsFrameReady({} as Window);
+  expect(heard).toEqual([w]);
 });

@@ -1,11 +1,10 @@
 // THE SETTINGS PAGES AS A MODAL (D1582; owner, 2026-12-04: "when opening any
 // of setting options like preferences, it should not be a new tab but rather
 // a modal like older versions. then when the user press escape it should
-// close"). The Settings menu's Skills, Claude Code, Integrations and
-// Preferences open over the window instead of as a page or a tab; Templates and
-// Canvases stay destinations (galleries that go somewhere), the Help flyout is
-// unchanged, and a direct URL or any other link to these pages is still the
-// page.
+// close"). The Settings menu's Templates, Skills, Claude Code, Integrations and
+// Preferences open over the window instead of as a page or a tab; the Help
+// flyout is unchanged, and a direct URL or any other link to these pages is
+// still the page.
 //
 // THE PAGE RUNS IN A FRAME (`<path>?embed=1`), not in the top document: these
 // pages keep their state in their own URL (`?tab=`, `?s=`, `?skill=`,
@@ -25,6 +24,9 @@
 //     closes it unless something inside spent it;
 //   - the pure decisions both use, exported for their tests.
 import { anyModalOpen } from "@platform/ui/modal/esc-stack";
+import { isMod } from "@platform/lib/platform";
+import { chordMatches, chordOf, followSearchHotkey, searchHotkey, type SearchChord } from "@platform/lib/search-key";
+import { onPrefsWrittenElsewhere } from "@platform/lib/api";
 import {
   EMBED_PARAM,
   confirmLeave,
@@ -37,7 +39,7 @@ import {
 } from "@platform/lib/router";
 
 /** The pages the Settings menu opens as the modal. */
-export const SETTINGS_MODAL_PATHS: ReadonlySet<string> = new Set(["/preferences", "/skills", "/claude-config"]);
+export const SETTINGS_MODAL_PATHS: ReadonlySet<string> = new Set(["/preferences", "/skills", "/claude-config", "/templates"]);
 
 function splitUrl(url: string): { path: string; query: string; hash: string } {
   const h = url.indexOf("#");
@@ -142,6 +144,13 @@ export interface SettingsModalApi {
   /** Make `call` in the window, and close the modal only once the hop is
    *  going to happen (the window's own leave guard may refuse it). */
   leave: (call: NavCall) => void;
+  /** The framed page has painted (`from`: its window): the spinner goes. */
+  ready: (from: Window) => void;
+  /** A key the frame cannot act on itself (the window's search, a new tab):
+   *  close the modal, then press it in the window. */
+  forwardKey: (kind: "search" | "newtab", chord: SearchChord) => void;
+  /** Prefs were written in the frame: the window behind re-reads them now. */
+  prefsChanged: () => void;
 }
 
 declare global {
@@ -175,6 +184,26 @@ export async function leaveAfterFrameGuard(go: () => void, ask: () => Promise<bo
   return ok;
 }
 
+/** What a key press in the frame is to the window around it: the frame holds
+ *  the keyboard, so the window's own hooks never hear it (a tab's ⌘W would fall
+ *  through to the native Close, ⌘K / ⌘T to nothing).
+ *   - `close`: ⌘W shuts the modal, as Escape does;
+ *   - `search` / `newtab`: ⌘K (the stored shortcut) and ⌘T — the modal closes and
+ *     the window takes the press.  */
+export function settingsFrameKey(
+  e: { key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; isComposing?: boolean; repeat?: boolean },
+  searchSpec: string,
+): "close" | "search" | "newtab" | null {
+  if (e.isComposing || e.repeat) return null;
+  if (isMod(e) && !e.shiftKey && !e.altKey) {
+    const k = e.key.toLowerCase();
+    if (k === "w") return "close";
+    if (k === "t") return "newtab";
+  }
+  if (chordMatches(chordOf(e), searchSpec)) return "search";
+  return null;
+}
+
 /** The framed page's rules (main.tsx, every document; a no-op outside the
  *  modal). `teardown` unmounts this document's React root. */
 export function installSettingsFrame(teardown?: () => void): void {
@@ -182,6 +211,49 @@ export function installSettingsFrame(teardown?: () => void): void {
   document.documentElement.classList.add("settings-modal-frame");
   if (teardown) window._fusedSettingsFrameTeardown = teardown;
   window._fusedSettingsFrameConfirmLeave = confirmLeave;
+  // THE SPINNER GOES WHEN THE PAGE HAS PAINTED, not when the frame's document
+  // has loaded: the app draws only after /api/config answers.
+  const root = document.getElementById("root");
+  const markReady = () => {
+    try {
+      apiOf(window.parent)?.ready(window);
+    } catch {
+      /* window gone */
+    }
+  };
+  if (root?.firstElementChild) markReady();
+  else if (root && typeof MutationObserver === "function") {
+    const watch = new MutationObserver(() => {
+      if (!root.firstElementChild) return;
+      watch.disconnect();
+      requestAnimationFrame(markReady);
+    });
+    watch.observe(root, { childList: true });
+  }
+  // Prefs written here reach the window behind at once, not on its next focus.
+  onPrefsWrittenElsewhere(() => {
+    try {
+      apiOf(window.parent)?.prefsChanged();
+    } catch {
+      /* window gone */
+    }
+  });
+  // ⌘W / ⌘K / ⌘T: the frame has the keyboard (settingsFrameKey).
+  followSearchHotkey();
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      const kind = settingsFrameKey(e, searchHotkey());
+      if (!kind) return;
+      const api = apiOf(window.parent);
+      if (!api) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (kind === "close") api.close();
+      else api.forwardKey(kind, chordOf(e));
+    },
+    true,
+  );
   installNavSink((href, call) => {
     const hop = settingsFrameHop(href, call);
     if (hop === "local") return false;
@@ -236,6 +308,9 @@ export interface SettingsModalState {
   seq: number;
   /** Bumped to close it the chassis' way (Modal `closeSignal`). */
   closeSignal: number;
+  /** Bumped when an open arrives while the last one is closing: a new dialog,
+   *  so the old one's pending close can never take the new frame with it. */
+  epoch: number;
 }
 
 let state: SettingsModalState | null = null;
@@ -262,7 +337,48 @@ export function subscribeSettingsModal(fn: () => void): () => void {
  *  signal carries over: a modal already up must not read a change in it as a
  *  close. */
 export function showSettingsModal(href: string): void {
-  emit({ href, seq: ++seq, closeSignal: state?.closeSignal ?? 0 });
+  const epoch = (state?.epoch ?? 0) + (closing ? 1 : 0);
+  closing = false;
+  afterClose = null;
+  emit({ href, seq: ++seq, closeSignal: state?.closeSignal ?? 0, epoch });
+}
+
+// The close the modal has agreed to (its guards said yes; the exit is running).
+let closing = false;
+// What to do once it has closed (a key the frame handed the window).
+let afterClose: (() => void) | null = null;
+
+/** The modal's exit has begun: a later open is a new dialog, not this one. */
+export function markSettingsModalClosing(): void {
+  closing = true;
+}
+
+export function isSettingsModalClosing(): boolean {
+  return closing;
+}
+
+/** Close it, then run `fn` once it is gone. A refusal (`cancelAfterClose`) drops it. */
+export function closeSettingsModalThen(fn: () => void): void {
+  afterClose = fn;
+  requestSettingsModalClose();
+}
+
+export function cancelAfterClose(): void {
+  afterClose = null;
+}
+
+const readySubs = new Set<(from: Window) => void>();
+
+/** The framed page painted (the window's `ready` door). */
+export function signalSettingsFrameReady(from: Window): void {
+  for (const fn of readySubs) fn(from);
+}
+
+export function onSettingsFrameReady(fn: (from: Window) => void): () => void {
+  readySubs.add(fn);
+  return () => {
+    readySubs.delete(fn);
+  };
 }
 
 /** Ask the open modal to close the chassis' way. */
@@ -272,7 +388,13 @@ export function requestSettingsModalClose(): void {
 
 /** Gone (the modal's own close has run). */
 export function hideSettingsModal(): void {
-  if (state) emit(null);
+  closing = false;
+  if (!state) return;
+  emit(null);
+  const then = afterClose;
+  afterClose = null;
+  // After React has taken the dialog (and its overlay lock) down.
+  if (then) setTimeout(then, 60);
 }
 
 /** Run a hop the framed page handed out, in THIS window; true when it went

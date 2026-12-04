@@ -28,9 +28,10 @@ describe("the sidebar's Canvases entry", () => {
     // canvases and its "+ Canvas" row opens the catalog). Anchored on the
     // `label:` form because the bare word also appears as a route, a CSS
     // class and a component name.
-    const named = (SIDEBAR + SETTINGS_MENU).match(/label(?::|=)\s*"Canvases"/g) ?? [];
-    expect(named.length).toBe(1);
-    expect(SIDEBAR).toMatch(/const menuEntries = settingsMenuEntries\(canvasesEnabled\);/);
+    // Not in the Settings menu any more (owner, 2026-12-04): the section and
+    // the route are the ways in.
+    expect(SETTINGS_MENU).not.toMatch(/href: "\/canvases"/);
+    expect(SIDEBAR).toMatch(/const menuEntries = settingsMenuEntries\(\);/);
     // Nav says the short name — it sits under Home/Tasks, where "Workbench" was
     // the longest label in the rail for the least product meaning. The PAGE
     // carries the qualified name instead, so the destination still says which
@@ -55,19 +56,13 @@ describe("the sidebar's Canvases entry", () => {
     expect(SIDEBAR).not.toMatch(/key: "canvases"/);
   });
 
-  it("hides BOTH entry points when the feature is off, without touching the routes", () => {
+  it("hides the entry point when the feature is off, without touching the routes", () => {
     // The preference is over the entry points, not the pages: /canvases and
     // /canvases/<env>/<name> keep answering a deep link or a bookmark exactly as they
     // do signed out, so the flag never strands an open workspace. Nothing in
     // App.tsx's routing consults it.
     expect(APP).not.toMatch(/canvasesEnabled|useCanvasesFeature/);
     expect(APP).toMatch(/const isCanvases = pathname === "\/canvases"/);
-    // The menu entry is gated on the feature too — it has always been ungated
-    // on sign-in (the page explains a signed-out state itself), and since
-    // 2026-10-22 the section is gated the same way.
-    expect(SETTINGS_MENU).toMatch(
-      /\.\.\.\(canvasesEnabled\s*\n?\s*\?\s*\n?\s*\[\{ href: "\/canvases", label: "Canvases"/
-    );
   });
 
   it("reads the feature flag from prefs, one fetch plus a publish", () => {
@@ -91,12 +86,11 @@ describe("the sidebar's Canvases entry", () => {
     expect(FLAG).toMatch(/useState\(enabled === true\)/);
   });
 
-  it("keeps the menu entry, which lights the Preferences trigger on the catalog", () => {
-    // The menu still lists the destination by name; with no primary row to
-    // clash with, the trigger lights on /canvases like any other menu page.
-    expect(SETTINGS_MENU).toMatch(/\{ href: "\/canvases", label: "Canvases"/);
+  it("is not in the Settings menu, so nothing lights the Preferences trigger on the catalog", () => {
+    expect(SETTINGS_MENU).not.toMatch(/label: "Canvases"/);
     expect(SIDEBAR).not.toMatch(/canvasesActive/);
   });
+
 
   it("reads the flag through the standalone module, not the app barrel", () => {
     // index.ts re-exports Canvases/CanvasWorkspace: importing the flag through
