@@ -691,7 +691,10 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: var(--task-head-h, 44px);
+  /* The row PLUS its rule: border-box, so the 1px rule is counted here, as
+     `.task-head` counts it outside its row — the two heads' rules then fall on
+     one y (the strip's, D1584) and a switch between views does not jump. */
+  min-height: calc(var(--task-head-h, 44px) + 1px);
   padding: 0 10px;
   border-bottom: 1px solid var(--border);
   box-sizing: border-box;
