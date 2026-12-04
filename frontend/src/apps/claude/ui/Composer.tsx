@@ -412,6 +412,25 @@ export function useRowFit(
 
 // ---- the card both composers are ------------------------------------------
 
+/**
+ * THE BOX WHILE A QUESTION IS OPEN (D1583, T3 Code's composer): it edits the
+ * ACTIVE question's own typed answer instead of the chat's draft, which stays
+ * kept, untouched, behind it.
+ */
+export interface ComposerAnswer {
+  /** The active question's typed answer — what the box shows. */
+  text: string;
+  /** T3's placeholder for it (`composerCardPlaceholder`). */
+  placeholder: string;
+  /** The answer is on its way ("sending…"): the box is locked, as T3's is. */
+  disabled: boolean;
+  /** A keystroke (or dictation) changed the answer. */
+  onText(value: string): void;
+  /** Enter / Send: the card's primary action — the next question, or the card
+   *  sent from the last one (T3 `onAdvanceActivePendingUserInput`). */
+  onAdvance(): void;
+}
+
 export interface ComposerCardProps {
   variant: "chat" | "home";
   /** The background-tasks chip (chat variant only), seated beside the ring. */
@@ -578,6 +597,11 @@ export interface ComposerCardProps {
   /** The chat box's placeholder while a card is open (D1583,
    *  `composerCardPlaceholder`): what a line typed now does to that card. */
   cardPlaceholder?: string;
+  /** A question owns the box (`ComposerAnswer`); unset: the chat's draft. */
+  answer?: ComposerAnswer | null;
+  /** The box's typing, caret and sends, for the typing guard
+   *  (`composerTypingGuard.ts`): a card that lands mid-sentence is held. */
+  onBoxActivity?: (what: "type" | "focus" | "blur" | "send") => void;
   /** No When pill — the box only ever sends now (an expert's chat). */
   noSchedule?: boolean;
   /** The model and effort pills say the pair but take no pick: the host fixes it (an expert's settings). */
@@ -837,6 +861,8 @@ export function ComposerCard({
   autoFocus,
   placeholder,
   cardPlaceholder,
+  answer: answerProp = null,
+  onBoxActivity,
   noSchedule = false,
   settingsFixed = false,
   restore,
@@ -871,11 +897,18 @@ export function ComposerCard({
   // the one fork this file has, and every rule below hangs off it (see "THE
   // DRAFT, AND THE TWO BOXES THAT KEEP ONE DIFFERENTLY").
   const [text, setText] = useState("");
+  /** A question owns the box (D1583): only the chat box, and never while a
+   *  breakout pick or a schedule block has it. */
+  const answer = variant === "chat" && !pickSubmit && !blocked ? answerProp : null;
+  const answerRef = useRef(answer);
+  answerRef.current = answer;
+  /** What the box shows: the question's answer, else the chat's draft. */
+  const shown = answer ? answer.text : text;
   /** This box, on the draft echo channel (`echoDraftText`). */
   const [echoToken] = useState(() => ({}));
   const restoreAttachments = useRef(onRestoreAttachments);
   restoreAttachments.current = onRestoreAttachments;
-  const { ref: boxRef, grow } = useAutoGrow(text);
+  const { ref: boxRef, grow } = useAutoGrow(shown);
 
   /**
    * IDLE UNLESS THE READER IS IN IT (Akshil, 2026-09-16: "on load when not
@@ -2162,10 +2195,16 @@ export function ComposerCard({
       const from = box ? (box.selectionStart ?? held.length) : held.length;
       const to = box ? (box.selectionEnd ?? from) : from;
       const next = insertAt(held, from, to, words);
+      caretAfter.current = next.caret;
+      // A question owns the box: the words are its answer (T3's dictation
+      // writes where the box writes).
+      if (answerRef.current) {
+        answerRef.current.onText(next.value);
+        return;
+      }
       spent.current = null;
       typedRef.current = true;
       histIdx.current = null;
-      caretAfter.current = next.caret;
       setText(next.value);
     },
     [boxRef],
@@ -2179,7 +2218,7 @@ export function ComposerCard({
     } catch {
       /* a box that is not in a document refuses the call */
     }
-  }, [text, boxRef]);
+  }, [shown, boxRef]);
   const mic = useDictation({
     requester: "shell:chat-composer",
     onText: onDictated,
@@ -2402,7 +2441,7 @@ export function ComposerCard({
     [menuAll, menuQ],
   );
   const menuOpen =
-    menuQ !== null && menuRows.length > 0 && menuDismissed !== text && !blocked && !hopping;
+    menuQ !== null && menuRows.length > 0 && menuDismissed !== text && !blocked && !hopping && !answer;
   const menuActive = Math.min(menuIdx, Math.max(0, menuRows.length - 1));
   /** The words go, the tray stays: what a local command leaves behind — the
    *  same as the reader deleting the line by hand, latched like a send so a
@@ -2479,6 +2518,7 @@ export function ComposerCard({
     // way to a card; sending them here spends them twice, and the hop behind it
     // is left writing a message that has been said (Bugbot 4034977395).
     if (hoppingRef.current) return false;
+    onBoxActivity?.("send");
     // NO REFUSAL FOR A SEND IN FLIGHT. This door (`sendBusy`, once a ref) used to
     // return false here — silently, the words left in the box — and a fast
     // second Enter was eaten, then glued onto the third (multi-send QA
@@ -2656,6 +2696,7 @@ export function ComposerCard({
     scheduleBox,
     navLocked,
     navLockedReason,
+    onBoxActivity,
   ]);
   useEffect(() => {
     if (!pickStartRef) return;
@@ -2678,6 +2719,19 @@ export function ComposerCard({
 
   const onKeyDown = useCallback(
     (ev: React.KeyboardEvent<HTMLTextAreaElement>) => {
+      // A QUESTION OWNS THE BOX (D1583): Enter is the card's primary action —
+      // the next question, or the card sent from the last one (T3's composer
+      // sends every submit there). Shift+Enter is a newline, as are the phone's
+      // Enter and an IME's commit. No history walk, no queued pull, no send-now
+      // or hold chord: the box is not holding a message.
+      if (answerRef.current) {
+        if (ev.key !== "Enter" || ev.shiftKey) return;
+        if (enterIsNewline() && !ev.ctrlKey && !ev.metaKey) return;
+        if (ev.nativeEvent?.isComposing || ev.keyCode === 229) return;
+        ev.preventDefault();
+        answerRef.current.onAdvance();
+        return;
+      }
       // THE COMMAND MENU HAS THE ARROWS, ENTER, TAB AND ESC WHILE IT IS OPEN
       // (`menuKey`); every other key is the box's.
       // NOT MID-COMPOSITION: an IME's Enter/arrows pick its own candidates.
@@ -2827,9 +2881,9 @@ export function ComposerCard({
   // a streaming turn never loses its exit (Bugbot 4035295068).
   const scheduleArmed = scheduling && !pickSubmit;
   const stopFace = running && !pickSubmit
-    && !((enterIsNewline() || (scheduleArmed && !hopping)) && !!text.trim());
+    && !((enterIsNewline() || (scheduleArmed && !hopping && !answer)) && !!shown.trim());
   /** Send will schedule: the button wears the clock (`.c-send.is-schedule`). */
-  const scheduleFace = scheduleArmed && !stopFace;
+  const scheduleFace = scheduleArmed && !stopFace && !answer;
   const focusBox = useCallback(
     () => boxRef.current?.focus({ preventScroll: true }),
     [boxRef],
@@ -2912,6 +2966,12 @@ export function ComposerCard({
             onStop();
             return;
           }
+          // The button's other face while a question owns the box: the card's
+          // primary action, as Enter is.
+          if (answerRef.current) {
+            answerRef.current.onAdvance();
+            return;
+          }
           submit();
         }}
       >
@@ -2976,7 +3036,9 @@ export function ComposerCard({
           // label does for the pills.
           return (
             <div className="c-composer-idle-end">
-              {onAttachFiles ? (
+              {/* No clip while a question owns the box (T3: an answer here
+                  cannot carry files, so its attach action is not offered). */}
+              {onAttachFiles && !answer ? (
                 <AttachButton
                   onFiles={onAttachFiles}
                   className="c-attach-idle"
@@ -3028,7 +3090,9 @@ export function ComposerCard({
           ref={boxRef}
           rows={variant === "home" ? 2 : 1}
           placeholder={
-            blocked && blockedPlaceholder
+            answer && !(micLive && mic.busy)
+              ? answer.placeholder
+              : blocked && blockedPlaceholder
               ? blockedPlaceholder
               : micLive && mic.busy
                 ? // What the transcription is doing, where the words will land.
@@ -3052,15 +3116,25 @@ export function ComposerCard({
           data-gramm="false"
           data-gramm_editor="false"
           data-enable-grammarly="false"
-          disabled={blocked}
+          disabled={blocked || !!answer?.disabled}
           // READ-ONLY, NOT DISABLED, while a hop is out: the words are still the
           // reader's to see and to copy, and `disabled` would take the caret out
           // of the box mid-gesture. `[readonly]` wears the same dim as
           // `:disabled` (styles/composer.css).
           readOnly={hopping}
-          value={text}
+          value={shown}
           onChange={(ev) => {
             const value = ev.currentTarget.value;
+            // A QUESTION OWNS THE BOX: the keystroke is its answer, and the
+            // chat's draft behind it is left exactly as it was (T3's
+            // `onChangeActivePendingUserInputCustomAnswer`).
+            if (answerRef.current) {
+              answerRef.current.onText(value);
+              if (!smallCard) setWithin(true);
+              grow();
+              return;
+            }
+            onBoxActivity?.("type");
             // A KEYSTROKE IS NEVER THE STALE RENDER (`spent`). The reader
             // retyping the very sentence they just saved is a NEW set of words,
             // and a latch left standing would read the render that paints them
@@ -3103,9 +3177,11 @@ export function ComposerCard({
           // typing in, and never over one somebody is.
           onFocus={() => {
             focusedRef.current = true;
+            onBoxActivity?.("focus");
           }}
           onBlur={() => {
             focusedRef.current = false;
+            onBoxActivity?.("blur");
             // The menu belongs to the box: leaving it closes the menu.
             if (menuOpen) {
               setHelpOpen(false);
@@ -3219,7 +3295,7 @@ export function ComposerCard({
           {/* THE PAPERCLIP, first of the draft's own group (attach, schedule,
               send) — what goes in the message, then how it leaves. Off when
               the box itself is (the schedule block, a comment round). */}
-          {onAttachFiles ? (
+          {onAttachFiles && !answer ? (
             <AttachButton
               onFiles={onAttachFiles}
               disabled={(variant === "chat" && !!blocked) || !!navLocked}
@@ -3247,7 +3323,7 @@ export function ComposerCard({
             className={scheduleFace ? "c-send is-schedule" : "c-send"}
             type="submit"
             // A TIME PICKED MAKES THE PRESS A SCHEDULE, and the button says so.
-            aria-label={pickSubmit ? "Start breakout" : stopFace ? "Stop" : scheduling ? SCHEDULE_SEND_LABEL : "Send"}
+            aria-label={pickSubmit ? "Start breakout" : stopFace ? "Stop" : scheduleFace ? SCHEDULE_SEND_LABEL : "Send"}
             // AND THE SHUTTER WINDOW SAYS SO TOO (Bugbot, PR #1074). With the
       // `disabled` attribute gone (T:4187), the `title` is the one place to
       // say what the window IS — `sendBusy` can run to SECONDS on a large
@@ -3260,7 +3336,7 @@ export function ComposerCard({
           ? "Start breakout"
           : running && scheduleFace
           ? SCHEDULE_SEND_LABEL
-          : running && (onSendNow || onSendHeld) && text.trim()
+          : running && (onSendNow || onSendHeld) && text.trim() && !answer
           ? SEND_NOW_TITLE
           : running
           ? // T:4187's own string, not the shorter one this shipped with

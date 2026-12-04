@@ -1031,4 +1031,24 @@ describe("an open card never takes the composer away (D1583)", () => {
     // A line the card takes is an answer: no send-now interrupt follows it.
     expect(CHAT).toContain("if (!rcSay && !cardRouteFor(text)) sendNowOwed.current = true;");
   });
+
+  it("an open question owns the box: it shows that question's answer, and Enter is the card's (T3)", () => {
+    // The chat hands the box the active question (not while Remote Control
+    // speaks for it), and the typing guard hears the box.
+    expect(CHAT).toContain("answer={rcLive ? null : boxAnswer}");
+    expect(CHAT).toContain("onBoxActivity={typingGuard.onActivity}");
+    expect(CHAT).toContain("onAdvance: () => void advanceQuestion(boxQuestionId)");
+    // The box shows the answer, not the chat's draft, which is left untouched.
+    expect(COMPOSER).toContain("value={shown}");
+    const change = COMPOSER.slice(COMPOSER.indexOf("value={shown}"));
+    expect(change.indexOf("answerRef.current.onText(value);")).toBeLessThan(change.indexOf("setText(value);"));
+    // Enter goes to the card before any of the box's own keys (history, the
+    // send-now and hold chords, the send).
+    const keys = COMPOSER.slice(COMPOSER.indexOf("const onKeyDown = useCallback("));
+    expect(keys.indexOf("answerRef.current.onAdvance();")).toBeGreaterThan(-1);
+    expect(keys.indexOf("answerRef.current.onAdvance();")).toBeLessThan(keys.indexOf("menuOpen && !ev.nativeEvent?.isComposing"));
+    // The button's send face too; Stop stays Stop.
+    const form = COMPOSER.slice(COMPOSER.indexOf("if (stopFace) {\n            onStop();"));
+    expect(form.indexOf("answerRef.current.onAdvance();")).toBeLessThan(form.indexOf("submit();"));
+  });
 });

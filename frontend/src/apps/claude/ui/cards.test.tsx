@@ -16,7 +16,8 @@ import { OpenCanvasCard } from "./OpenCanvasCard";
 import { PermCard } from "./PermCard";
 import { PlanCard } from "./PlanCard";
 import { QuestionCard, tabTitle } from "./QuestionCard";
-import { resetQuestionDraftsForTests } from "./questionDrafts";
+import { withAnswerText } from "./composerCard";
+import { advanceQuestion, resetQuestionDraftsForTests, updateQuestionDraft } from "./questionDrafts";
 import type { PermissionRow } from "../protocol/types";
 
 const mounted: Array<ReturnType<typeof create>> = [];
@@ -1174,4 +1175,78 @@ test("on the phone the open-canvas ask offers only Not now", () => {
   } finally {
     doc.documentElement = had;
   }
+});
+
+/* ── THE COMPOSER ANSWERS THE CARD (D1583, T3 Code) ─────────────────────────
+   The box under an open question edits the active question's own typed answer
+   (the card's Other, in the shared draft), and its Enter is the card's primary
+   button. Driven here exactly as ClaudeChat drives it: `updateQuestionDraft`
+   with `withAnswerText` for a keystroke, `advanceQuestion` for Enter. */
+const typeInBox = (value: string) =>
+  act(() => updateQuestionDraft("req-1", 2, (d) => withAnswerText(d, d.active, value)));
+const enterInBox = async () => {
+  await act(async () => {
+    advanceQuestion("req-1");
+  });
+};
+
+test("a line typed in the composer is the active question's Other: picks give way, Enter moves on, the last Enter sends", async () => {
+  const sent: unknown[] = [];
+  const r = mount(
+    <QuestionCard
+      row={row({ tool: ASK, input: twoQ })}
+      onAnswer={async (...args) => {
+        sent.push(args);
+      }}
+      onDismiss={() => {}}
+    />,
+  );
+  act(() => {
+    instances(r, Checkbox)[0].props.onCheckedChange(true);
+  });
+  typeInBox("my own");
+  // The card repaints from the same record: Other is open with the words, and
+  // the tick the words replaced is gone (T3's custom answer stands in for the
+  // whole selection).
+  expect((withClass(r, "qtype")[0].props as Props).value).toBe("my own");
+  expect(instances(r, Checkbox)[0].props.checked).toBe(false);
+  // Enter: Next — no answer goes yet.
+  await enterInBox();
+  expect(sent).toEqual([]);
+  expect(activeTab(r)).toBe(1);
+  // A BLANK Enter on a question with nothing chosen does nothing (T3's
+  // canAdvance); with an option picked it goes with that option.
+  await enterInBox();
+  expect(sent).toEqual([]);
+  act(() => {
+    instances(r, RadioGroup)[0].props.onValueChange("0");
+  });
+  await enterInBox();
+  expect(sent).toEqual([["req-1", { "A?": ["my own"], "B?": ["b1"] }, { "A?": "my own" }]]);
+});
+
+test("a one-question card: the composer's line is sent as its typed answer, a blank one waits", async () => {
+  const sent: unknown[] = [];
+  const r = mount(
+    <QuestionCard
+      row={row({ tool: ASK, input: oneQ })}
+      onAnswer={async (...args) => {
+        sent.push(args);
+      }}
+      onDismiss={() => {}}
+    />,
+  );
+  const n = oneQ.questions.length;
+  await act(async () => {
+    advanceQuestion("req-1");
+  });
+  expect(sent).toEqual([]);
+  act(() => updateQuestionDraft("req-1", n, (d) => withAnswerText(d, d.active, "mine")));
+  // The one-shot card's Other box opens on the words.
+  expect((withClass(r, "qtype")[0].props as Props).value).toBe("mine");
+  await act(async () => {
+    advanceQuestion("req-1");
+  });
+  const q = oneQ.questions[0].question;
+  expect(sent).toEqual([["req-1", { [q]: ["mine"] }, { [q]: "mine" }]]);
 });

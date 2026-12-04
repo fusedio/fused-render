@@ -1,161 +1,215 @@
-// THE COMPOSER WHILE A CARD IS OPEN (D1583, Akshil 2026-12-04).
+// THE COMPOSER WHILE A CARD IS OPEN (D1583, Akshil 2026-12-04: "do what t3
+// does exactly, for question cards").
 //
 // The composer never goes away: Stop stays reachable the whole time a run is
-// live, blocked on a card included. What it does with a line typed while a card
-// is open is decided here, after T3 Code's composer:
+// live, blocked on a card included. What the box does while a card is open is
+// T3 Code's (`ChatComposer.tsx`, `usePendingThreadRequests.ts`,
+// `useComposerSend.ts`, `pendingUserInput.ts`):
 //
-//  - a QUESTION: the line is the "Other" answer to the question on screen (the
-//    card's active tab). The rest of a multi-question card goes with whatever
-//    the reader already chose on it; a question left untouched is sent as
-//    skipped — exactly what the card's own Send answer sends for a skip.
-//  - a PLAN: "Keep planning" with the line as its note — the note the card's
-//    own box sends, which the backend folds into the deny the model reads.
-//  - an APPROVAL (and a question this window cannot answer): deny the request,
-//    then send the line as an ordinary message — the backend carries no free
-//    text on a plain deny, so the redirect is the next message.
+//  - a QUESTION owns the box. The box shows and edits the ACTIVE question's own
+//    typed answer (the card's "Other", kept in `questionDrafts`) — not the
+//    chat's draft, which is kept apart, untouched, and comes back when the card
+//    is gone. Switching question shows that question's answer. Enter is the
+//    card's primary button (Next / Send answer): the next question, the whole
+//    card from the last one, and a blank line goes with the option picked.
+//    The OLDEST open question, as T3 answers `pendingUserInputs[0]`.
+//  - an APPROVAL (and a question this window cannot read): a send declines
+//    every approval on screen, then goes on as an ordinary message (T3's
+//    `declinePendingApprovals`, then the steer).
+//  - a PLAN first in line is T3's approval that takes FEEDBACK
+//    (`supportsFeedback`): the line goes back as the plan's note ("Keep
+//    planning" with it) and is not sent on its own; with pictures or notes in
+//    the tray it is refused, words kept ("Send approval feedback without
+//    attachments or added context.").
+//  - a card that ARRIVES WHILE YOU TYPE is held from the box (T3's typing
+//    guard, `composerTypingGuard.ts`): the line being written was not written
+//    about it.
 //
-// React-free: ClaudeChat reads the rows and the card's kept draft, asks
-// `composerCardRoute`, and hands the answer to `runComposerCardRoute`.
+// React-free: ClaudeChat reads the rows, asks these, and carries a route out
+// with `runComposerCardRoute`.
 import type { ChatController } from "../protocol/controller-api";
 import { ANSWERABLE_TOOL, PLAN_NOTE_LIMIT, PLAN_TOOL, questionModel } from "../protocol/summaries";
 import type { PermissionRow } from "../protocol/types";
 import type { QuestionDraft } from "./questionDrafts";
 import { openCardRows } from "./WaitingBar";
 
-/** The card a composer line is about: the NEWEST open one (the one drawn last,
- *  right above the composer), skipping an answer the project queue is holding
- *  — that card is answered, and a second answer would be thrown away by
- *  first-writer-wins in agent.py. */
-export function composerCard(rows: PermissionRow[]): PermissionRow | null {
-  const open = openCardRows(rows).filter((r) => r.held !== true && r.queuedAhead === undefined);
-  return open[open.length - 1] ?? null;
+/** The open cards the composer can see, oldest first: not one whose answer the
+ *  project queue is holding (it is answered, and a second answer would be
+ *  thrown away by first-writer-wins in agent.py), nor one the typing guard is
+ *  holding back (`held`). */
+export function composerCards(rows: PermissionRow[], held?: ReadonlySet<string>): PermissionRow[] {
+  return openCardRows(rows).filter(
+    (r) => r.held !== true && r.queuedAhead === undefined && !held?.has(r.id),
+  );
 }
 
-/** The composer's placeholder while `row` is open (T3's wording, ours where
- *  the behaviour differs). */
-export function composerCardPlaceholder(row: PermissionRow | null, agent: string): string | null {
-  if (!row) return null;
-  if (row.tool === ANSWERABLE_TOOL) {
-    return questionModel(row.input).answerable
-      ? "Type your own answer, or pick an option above"
-      : `Send a message to dismiss this question and redirect ${agent}`;
-  }
-  if (row.tool === PLAN_TOOL) return "Type a note to keep planning, or approve the plan above";
-  return `Send a message to deny and redirect ${agent}`;
+const answerableQuestion = (r: PermissionRow) => r.tool === ANSWERABLE_TOOL && questionModel(r.input).answerable;
+
+/** The question that owns the box: the OLDEST open one this window can answer
+ *  (T3 `pendingUserInputs[0]`), or null. */
+export function composerQuestion(rows: PermissionRow[], held?: ReadonlySet<string>): PermissionRow | null {
+  return composerCards(rows, held).find(answerableQuestion) ?? null;
 }
 
-export type ComposerCardRoute =
-  /** `answerQuestion(id, answers, custom)`; the line is not sent on its own.
-   *  `attachments`: the tray holds pictures or notes — they go out as the
-   *  message that follows the answer (words-free: the line already answered). */
-  | {
-      kind: "answer";
-      id: string;
-      answers: Record<string, string[]>;
-      custom: Record<string, string>;
-      attachments: boolean;
-    }
-  /** `decidePlan(id, "deny", undefined, note)`; the line is not sent on its own. */
-  | { kind: "plan"; id: string; note: string }
-  /** Deny `id` (a plan: plain Keep planning), THEN send the line as usual. */
-  | { kind: "decline"; id: string; card: "permission" | "plan" | "question" };
+/** The approvals a send declines: every other open card, oldest first (an
+ *  unreadable question is dismissed the same way). */
+export function composerApprovals(rows: PermissionRow[], held?: ReadonlySet<string>): PermissionRow[] {
+  return composerCards(rows, held).filter((r) => !answerableQuestion(r));
+}
 
 /**
- * What a composer send does to the open card, or null when it is an ordinary
- * send: no card open, no words (pictures alone are a message, not an answer),
- * or a slash command (`isCommand`) — `/compact` is never anybody's answer.
- *
- * `draft` is the question card's kept state (`readQuestionDraft`), null when
- * the reader has not touched the card. `hasAttachments`: the tray holds
- * pictures or notes, which only a message can carry — a plan then goes back
- * with no note and the line follows as a message, and a question's answer is
- * followed by the pictures as a message of their own, so nothing is dropped and
- * the tray never stays armed for whatever is sent next.
+ * The box's placeholder while a card is open, T3's own strings
+ * (`ChatComposer.tsx`): a question — the line that says a blank Enter takes
+ * the picked option; a plan first in line — the feedback line; any other
+ * approval — the decline-and-redirect line. Null: no card, the chat's own
+ * placeholder. T3's other two question lines never apply here: a question with
+ * no options is not one this window can answer (`questionModel`), so "Type
+ * your answer" has nothing to label, and every question offers its "Other"
+ * row, so "Choose an option above" (no typed answer allowed) neither.
  */
-export function composerCardRoute(
-  row: PermissionRow | null,
-  text: string,
-  opts: { draft: QuestionDraft | null; hasAttachments: boolean; isCommand: boolean },
-): ComposerCardRoute | null {
-  const line = text.trim();
-  if (!row || !line || opts.isCommand) return null;
-  if (row.tool === PLAN_TOOL) {
-    return line.length <= PLAN_NOTE_LIMIT && !opts.hasAttachments
-      ? { kind: "plan", id: row.id, note: line }
-      : { kind: "decline", id: row.id, card: "plan" };
-  }
-  if (row.tool !== ANSWERABLE_TOOL) return { kind: "decline", id: row.id, card: "permission" };
-  const { questions, answerable } = questionModel(row.input);
-  if (!answerable) return { kind: "decline", id: row.id, card: "question" };
-  const d = opts.draft && opts.draft.n === questions.length ? opts.draft : null;
-  const active = Math.min(Math.max(0, d?.active ?? 0), questions.length - 1);
-  const answers: Record<string, string[]> = {};
-  const custom: Record<string, string> = {};
-  questions.forEach((q, i) => {
-    const picked = d?.picked[i] ?? [];
-    if (i === active) {
-      // THE LINE IS THIS QUESTION'S "Other". A single choice is one answer, so
-      // it replaces a pick (the card's Other is a sibling radio); a multi
-      // choice keeps its ticks and adds the line last, as the card's Other
-      // tick does (the backend matches the typed text in that position).
-      answers[q.question] = q.multiSelect ? [...picked, line] : [line];
-      custom[q.question] = line;
-      return;
-    }
-    const own = d?.otherOpen[i] ? (d.otherText[i] || "").trim() : "";
-    const labels = own ? [...picked, own] : picked;
-    // Untouched or skipped: no key, which the CLI reads as unanswered — the
-    // card's own Skip sends exactly this.
-    if (!labels.length) return;
-    answers[q.question] = labels;
-    if (own) custom[q.question] = own;
-  });
-  return { kind: "answer", id: row.id, answers, custom, attachments: opts.hasAttachments };
+export function composerCardPlaceholder(rows: PermissionRow[], held?: ReadonlySet<string>): string | null {
+  if (composerQuestion(rows, held)) return "Type your own answer, or leave this blank to use the selected option";
+  const first = composerApprovals(rows, held)[0];
+  if (!first) return null;
+  return first.tool === PLAN_TOOL
+    ? "Send feedback to decline this request"
+    : "Send a message to decline and redirect the agent";
 }
 
-/** What carrying a route out needs: the controller's three card doors and its
- *  state, the chat's `strand` (words back to the box), and the caller's own
+/* ── THE ACTIVE QUESTION'S TYPED ANSWER ─────────────────────────────────────
+   T3 keeps one `customAnswer` per question; here it is the card's "Other" row
+   (its open flag and its text), so the box and the card's own field are one
+   answer seen twice. */
+
+/** What the box shows for question `i`: its typed answer, or "" when its Other
+ *  row is closed (an option is picked instead). */
+export function answerTextOf(d: QuestionDraft, i: number): string {
+  return d.otherOpen[i] ? (d.otherText[i] ?? "") : "";
+}
+
+/**
+ * The box typed `value` as question `i`'s answer (T3
+ * `setPendingUserInputCustomAnswer`): words REPLACE the picks — the Other row
+ * opens with them and the options untick, a multi choice's ticks included,
+ * since T3's custom answer stands in for the whole selection. Emptying the
+ * line leaves the question with nothing chosen, as T3's does; it does not
+ * bring back a pick the words replaced.
+ */
+export function withAnswerText(d: QuestionDraft, i: number, value: string): QuestionDraft {
+  const set = <T>(list: T[], v: T): T[] => {
+    const next = list.slice();
+    next[i] = v;
+    return next;
+  };
+  const words = value.trim().length > 0;
+  return {
+    ...d,
+    otherText: set(d.otherText, value),
+    otherOpen: words ? set(d.otherOpen, true) : d.otherOpen,
+    picked: words ? set(d.picked, []) : d.picked,
+    // An answer typed for a skipped question un-skips it, as a pick does.
+    skipped: words ? set(d.skipped, false) : d.skipped,
+  };
+}
+
+/* ── A SEND WHILE AN APPROVAL OR PLAN IS OPEN ───────────────────────────── */
+
+export type ComposerCardRoute =
+  /** A plan first in line: `decidePlan(id, "deny", undefined, note)`; the line
+   *  is not sent on its own (T3 `sendApprovalFeedback`). */
+  | { kind: "feedback"; id: string; note: string }
+  /** Feedback with pictures or notes staged: refused, the words kept. */
+  | { kind: "refuse"; message: string }
+  /** Decline every card in `ids` (a plan: plain Keep planning), THEN send the
+   *  line as usual (T3 `declinePendingApprovals`, then the steer). */
+  | { kind: "decline"; ids: Array<{ id: string; card: "permission" | "plan" | "question" }> };
+
+export const FEEDBACK_REFUSED = "Send approval feedback without attachments or added context.";
+
+/**
+ * What a composer send does to the open approvals, or null when it is an
+ * ordinary send: no approval open, nothing to send, or a slash command
+ * (`isCommand`) — `/compact` is never anybody's answer. While a question owns
+ * the box nothing is routed here: the box is answering it.
+ */
+export function composerCardRoute(
+  rows: PermissionRow[],
+  text: string,
+  opts: { hasAttachments: boolean; isCommand: boolean; held?: ReadonlySet<string> },
+): ComposerCardRoute | null {
+  const line = text.trim();
+  if ((!line && !opts.hasAttachments) || opts.isCommand) return null;
+  if (composerQuestion(rows, opts.held)) return null;
+  const shown = composerApprovals(rows, opts.held);
+  const first = shown[0];
+  if (!first) return null;
+  // T3: the FIRST approval shown takes the line as feedback when it can —
+  // here, a plan whose note fits what agent.py carries. Past that limit the
+  // note could not go, so the plan is declined and the line follows instead.
+  if (first.tool === PLAN_TOOL && line.length <= PLAN_NOTE_LIMIT) {
+    if (opts.hasAttachments || !line) return { kind: "refuse", message: FEEDBACK_REFUSED };
+    return { kind: "feedback", id: first.id, note: line };
+  }
+  return {
+    kind: "decline",
+    ids: shown.map((r) => ({
+      id: r.id,
+      card: r.tool === PLAN_TOOL ? "plan" : r.tool === ANSWERABLE_TOOL ? "question" : "permission",
+    })),
+  };
+}
+
+/** What carrying a route out needs: the controller's card doors and its state,
+ *  the chat's `strand` (words back to the box), a notice, and the caller's own
  *  send for a line that goes on as a message. */
 export interface ComposerCardDeps {
-  controller: Pick<ChatController, "answerQuestion" | "decidePlan" | "decidePermission" | "lastPostLanded" | "getState">;
+  controller: Pick<ChatController, "decidePlan" | "decidePermission" | "lastPostLanded" | "getState">;
   strand: (text: string) => void;
+  notice: (message: string) => void;
   /** `followUp`: the run looks live, so the line goes into it; false once the
    *  run is idle and the line starts a new turn. The status is read right after
    *  the decide and `decide` never moves it (only a poll does), so a deny that
    *  ended the run still reads live here: the caller must send a follow-up that
    *  opens a fresh turn when the run is gone (`SendOptions.orStart`), which is
-   *  what keeps the line from being lost either way.
-   *  `attachmentsOnly`: send the tray with no words (the line was an answer). */
-  send: (followUp: boolean, attachmentsOnly?: boolean) => void;
+   *  what keeps the line from being lost either way. */
+  send: (followUp: boolean) => void;
 }
 
 /**
- * Carry `route` out. The card's own doors, nothing new on the wire: an answer
- * is `answerQuestion` exactly as the card's Send answer posts it, a plan note
- * is the card's "Keep planning" with its note, a decline is the card's Deny /
- * Dismiss (`deny`, once) and then the line as an ordinary message.
+ * Carry `route` out through the cards' own doors, nothing new on the wire: a
+ * plan's feedback is its "Keep planning" with the note, a decline is each
+ * card's Deny / Dismiss (`deny`, once) and then the line as an ordinary
+ * message.
  *
  * A CARD THIS POST DID NOT SETTLE (the decide failed and the controller wrote
- * `sendError` on the row, or another answer won first-writer-wins) gets the words handed back to
- * the box — never lost, and never sent past a run that is still blocked.
+ * `sendError` on the row, or another answer won first-writer-wins) gets the
+ * words handed back to the box — never lost, and never sent past a run that is
+ * still blocked (T3 keeps the draft: "Send again when it's ready").
  */
 export async function runComposerCardRoute(
   route: ComposerCardRoute,
   text: string,
-  { controller, strand, send }: ComposerCardDeps,
+  { controller, strand, notice, send }: ComposerCardDeps,
 ): Promise<void> {
-  if (route.kind === "answer") await controller.answerQuestion(route.id, route.answers, route.custom);
-  else if (route.kind === "plan") await controller.decidePlan(route.id, "deny", undefined, route.note);
-  else if (route.card === "plan") await controller.decidePlan(route.id, "deny");
-  else await controller.decidePermission(route.id, "deny", "once");
-  // THIS post's own verdict, not "the row has a decision": a click or an
-  // earlier answer that won the race leaves a decision on the row too, and the
-  // line the box already gave up is not what landed.
-  if (!controller.lastPostLanded(route.id)) {
+  if (route.kind === "refuse") {
     strand(text);
+    notice(route.message);
     return;
   }
-  const followUp = controller.getState().status !== "idle";
-  if (route.kind === "decline") send(followUp);
-  else if (route.kind === "answer" && route.attachments) send(followUp, true);
+  if (route.kind === "feedback") {
+    await controller.decidePlan(route.id, "deny", undefined, route.note);
+    if (!controller.lastPostLanded(route.id)) strand(text);
+    return;
+  }
+  for (const { id, card } of route.ids) {
+    if (card === "plan") await controller.decidePlan(id, "deny");
+    else await controller.decidePermission(id, "deny", "once");
+    // THIS post's own verdict, not "the row has a decision": a click or an
+    // earlier answer that won the race leaves a decision on the row too.
+    if (!controller.lastPostLanded(id)) {
+      strand(text);
+      return;
+    }
+  }
+  send(controller.getState().status !== "idle");
 }

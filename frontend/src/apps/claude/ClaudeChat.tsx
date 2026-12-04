@@ -167,9 +167,19 @@ import {
   AgentProvider,
 } from "./ui";
 import { WaitingBar, waitingKind } from "./ui/WaitingBar";
-import { composerCard, composerCardPlaceholder, composerCardRoute, runComposerCardRoute } from "./ui/composerCard";
-import { readQuestionDraft } from "./ui/questionDrafts";
-import { ANSWERABLE_TOOL, questionModel } from "./protocol/summaries";
+import {
+  answerTextOf,
+  composerCardPlaceholder,
+  composerCardRoute,
+  composerCards,
+  composerQuestion,
+  runComposerCardRoute,
+  withAnswerText,
+} from "./ui/composerCard";
+import { useComposerTypingGuard } from "./ui/composerTypingGuard";
+import { advanceQuestion, useQuestionBusy, useQuestionDraft } from "./ui/questionDrafts";
+import type { ComposerAnswer } from "./ui/Composer";
+import { questionModel } from "./protocol/summaries";
 import { BreakoutSelectionBar } from "./ui/BreakoutSelectionBar";
 import { EXPERT_BREAKOUT_TOOL } from "./experts/tool-labels";
 import { pickDefault, pickPlan } from "./ui/TurnPick";
@@ -3390,7 +3400,38 @@ function ChatBody(props: ChatBodyProps) {
   // line typed there does to the card; the waiting bar above it is only a jump,
   // shown while the card is outside the transcript's scrollport.
   const waitKind = waitingKind(state.permissions);
-  const cardPlaceholder = composerCardPlaceholder(composerCard(state.permissions), agentLabel(chatBackend));
+  // A CARD THAT LANDS MID-SENTENCE IS HELD FROM THE BOX (T3's typing guard):
+  // the line being written was not written about it.
+  const typingGuard = useComposerTypingGuard(
+    `${file}:${state.sessionId ?? ""}`,
+    composerCards(state.permissions).map((r) => r.id),
+  );
+  const guardHeld = useRef(typingGuard.held);
+  guardHeld.current = typingGuard.held;
+  // A QUESTION OWNS THE BOX (D1583, T3 Code): the composer edits the active
+  // question's own answer — the card's "Other", in the shared draft — and its
+  // Enter is the card's primary action. The chat's draft is kept behind it.
+  const boxQuestion = inChat ? composerQuestion(state.permissions, typingGuard.held) : null;
+  const boxQuestionId = boxQuestion?.id ?? "";
+  const boxQuestionN = boxQuestion ? questionModel(boxQuestion.input).questions.length : 0;
+  const [boxDraft, updateBoxDraft] = useQuestionDraft(boxQuestionId, boxQuestionN);
+  const boxBusy = useQuestionBusy(boxQuestionId);
+  const cardPlaceholder = inChat
+    ? composerCardPlaceholder(state.permissions, typingGuard.held)
+    : null;
+  const boxAnswer = useMemo<ComposerAnswer | null>(
+    () =>
+      boxQuestionId
+        ? {
+            text: answerTextOf(boxDraft, boxDraft.active),
+            placeholder: cardPlaceholder ?? "",
+            disabled: boxBusy,
+            onText: (value: string) => updateBoxDraft((d) => withAnswerText(d, d.active, value)),
+            onAdvance: () => void advanceQuestion(boxQuestionId),
+          }
+        : null,
+    [boxQuestionId, boxDraft, cardPlaceholder, boxBusy, updateBoxDraft],
+  );
   const [openCardVisible, setOpenCardVisible] = useState(true);
   const jumpToCard = useRef<(() => void) | null>(null);
   useEffect(() => {
@@ -5065,26 +5106,23 @@ function ChatBody(props: ChatBodyProps) {
   );
   const rcConnecting = rc.view.state === "starting";
   /**
-   * A LINE TYPED WHILE A CARD IS OPEN (D1583, Akshil 2026-12-04, after T3
-   * Code): the composer stays, and what it sends goes to the card first —
-   * `composerCardRoute` says how (an "Other" answer, a plan note, or a deny
-   * with the line sent on as a message). Null: an ordinary send. Read at the
-   * moment of the send, off the controller, so every surface of this chat
-   * (pane, popover, rail card, panel) routes the same line the same way.
+   * A LINE SENT WHILE AN APPROVAL OR PLAN IS OPEN (D1583, after T3 Code's
+   * `useComposerSend`): `composerCardRoute` says what it does — a plan first in
+   * line takes it as its feedback, any other approval is declined (all of them
+   * on screen) and the line goes on as a message. A question never comes here:
+   * it owns the box, and Enter there is the card's (`boxAnswer`). Null: an
+   * ordinary send. Read at the moment of the send, off the controller, so
+   * every surface of this chat (pane, popover, rail card, panel) routes the
+   * same line the same way; a card the typing guard holds is not on screen to
+   * the box, and is left alone.
    */
   const cardRouteFor = useCallback(
     (text: string) => {
       if (!inChat) return null;
-      const row = composerCard(controller.getState().permissions);
-      if (!row) return null;
-      const draft =
-        row.tool === ANSWERABLE_TOOL
-          ? readQuestionDraft(row.id, questionModel(row.input).questions.length)
-          : null;
-      return composerCardRoute(row, text, {
-        draft,
+      return composerCardRoute(controller.getState().permissions, text, {
         hasAttachments: attach.items.length > 0 || ann.hasSendable(),
         isCommand: !!classifyCommand(text.trim()),
+        held: guardHeld.current,
       });
     },
     [inChat, controller, attach.items.length, ann],
@@ -5096,13 +5134,14 @@ function ChatBody(props: ChatBodyProps) {
     (text: string, opts: SendOptions): boolean => {
       const route = cardRouteFor(text);
       if (!route) return false;
-      const send = (followUp: boolean, attachmentsOnly?: boolean) =>
+      const send = (followUp: boolean) =>
         // `orStart`: the status the route read is the one from before the
         // decide (only a poll moves it), so the run may have ended on this very
-        // answer — the line then opens a fresh turn instead of coming back "no
+        // deny — the line then opens a fresh turn instead of coming back "no
         // run to attach", and nothing typed is lost either way.
-        dispatchSend(attachmentsOnly ? "" : text, followUp ? { ...opts, orStart: true } : opts, followUp);
-      void runComposerCardRoute(route, text, { controller, strand, send });
+        dispatchSend(text, followUp ? { ...opts, orStart: true } : opts, followUp);
+      const notice = (title: string) => notify({ title, tone: "error" });
+      void runComposerCardRoute(route, text, { controller, strand, notice, send });
       return true;
     },
     [cardRouteFor, controller, strand, dispatchSend],
@@ -8027,9 +8066,11 @@ function ChatBody(props: ChatBodyProps) {
               ready={!state.historyLoading && !state.adopting}
             />
             {/* THE COMPOSER NEVER STEPS ASIDE FOR A CARD (D1583): Stop stays
-                reachable while the run is blocked on one, and a line typed here
-                answers or declines it (`toOpenCard`). What is left of the old
-                waiting bar is its jump, and only while the card is off screen. */}
+                reachable while the run is blocked on one; an open question owns
+                the box (`boxAnswer`), and a line sent over an approval or plan
+                declines it or is its feedback (`toOpenCard`). What is left of
+                the old waiting bar is its jump, only while the card is off
+                screen. */}
             {!compact && waitKind && !openCardVisible ? (
               <WaitingBar
                 kind={waitKind}
@@ -8042,6 +8083,8 @@ function ChatBody(props: ChatBodyProps) {
               <Composer
                 {...card}
                 {...(cardPlaceholder ? { cardPlaceholder } : {})}
+                answer={rcLive ? null : boxAnswer}
+                onBoxActivity={typingGuard.onActivity}
                 {...(agentCaps.bg_tasks && stripTasks.length
                   ? {
                       tasksChip: (
