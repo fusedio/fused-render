@@ -70,15 +70,19 @@ def _widget_kind(path: str) -> str:
     return "w"
 
 
-def _kind(folder: str, files: set[str], name: str) -> str:
+def _kind(folder: str, files: set[str], name: str, node: dict) -> str:
+    # The canvas reader's rule (templates/canvas/reader.py `kind_of`): the
+    # node's own file decides, in .py, .json, .html, .md order; a node with no
+    # file is a note when it carries note styling, else a UDF. Never the name:
+    # `note_taker` can be a UDF.
     if f"{name}.py" in files:
         return "u"
-    if f"{name}.md" in files or name.startswith("note_"):
-        return "n"
-    if f"{name}.html" in files:
-        return "w"
     if f"{name}.json" in files:
         return _widget_kind(os.path.join(folder, f"{name}.json"))
+    if f"{name}.html" in files:
+        return "w"
+    if f"{name}.md" in files or isinstance(node.get("textBoxColor"), str):
+        return "n"
     return "u"
 
 
@@ -137,7 +141,7 @@ def _build(folder: str) -> dict | None:
         nodes.append([
             ox + round(_num(n.get("x"))), oy + round(_num(n.get("y"))),
             round(_num(n.get("width"), 400)), round(_num(n.get("height"), 300)),
-            _kind(folder, files, name), fi,
+            _kind(folder, files, name, n), fi,
         ])
         if len(nodes) >= MAX_NODES:
             break
@@ -169,7 +173,13 @@ def sketch(folder: str) -> dict | None:
         hit = _cache.get(folder)
     if hit is not None and hit[0] == key:
         return hit[1]
-    result = _build(folder)
+    try:
+        result = _build(folder)
+    except Exception:
+        # A canvas.toml this does not expect (a NaN or inf coordinate, an
+        # edge that is not a pair of names, ...) costs that card its minimap,
+        # never the whole catalog listing.
+        result = None
     with _lock:
         _cache[folder] = (key, result)
     return result
