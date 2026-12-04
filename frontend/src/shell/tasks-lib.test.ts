@@ -7505,11 +7505,51 @@ describe("lane order", () => {
     expect(keys(groupByColumn(upcoming), "upcoming")).toEqual([
       "soon", "later", "timeless", "empty",
     ]);
+    // A settled lane's "no usable time" is no clock at ALL — a row with no run
+    // in its window is ordered by the time it prints (the test below).
     const done = [
-      laned("nothing", "done", []),
+      { ...laned("nothing", "done", []), last_active: 0 },
       laned("ran", "done", [ran("2026-08-16T10:00:00")]),
     ];
     expect(keys(groupByColumn(done), "done")).toEqual(["ran", "nothing"]);
+  });
+
+  it("orders a settled row with no run in its window by the time it prints", () => {
+    // Akshil, 2026-11-29: a session that had just finished sat at the very bottom
+    // of the List. Its window held three called-off usage-limit comebacks, so it
+    // had no last run to sort by — and it was sent behind rows two months old.
+    const called = (iso: string) => msg({ state: "cancelled", at: SEC(iso), ran_at: 0 });
+    const NOW = Date.parse("2026-08-16T12:00:00");
+    const rows = [
+      laned("old", "done", [ran("2026-06-16T10:00:00")]),
+      // The window is all comebacks; the session's own clock is five minutes ago.
+      task({ key: "comebacks", status: "done", message_count: 9,
+             messages: [called("2026-08-16T15:00:00"), called("2026-08-16T14:00:00"),
+                        called("2026-08-16T14:00:00")],
+             last_active: SEC("2026-08-16T11:55:00") }),
+      // A session whose only prompt is a slash command: an empty window.
+      task({ key: "slash", status: "done", messages: [], message_count: 0,
+             last_active: SEC("2026-08-16T11:00:00") }),
+      // Nothing behind it in the window, a run still ahead: never at the bottom.
+      task({ key: "ahead", status: "done", messages: [], message_count: 4,
+             next_run: SEC("2026-08-16T14:00:00"), next_run_entry: "e1",
+             last_active: SEC("2026-08-16T14:00:00") }),
+      laned("recent", "done", [ran("2026-08-16T11:30:00")]),
+      // No clock of any kind: still the last row.
+      task({ key: "none", status: "done", messages: [], message_count: 0, last_active: 0 }),
+    ];
+    expect(sortLane(rows, "done", NOW).map((t) => t.key))
+      .toEqual(["ahead", "comebacks", "recent", "slash", "old", "none"]);
+    // …and each sits where the time it prints says it should.
+    expect(taskWhen(rows[1], NOW).text).toBe("5m ago");
+    expect(taskWhen(rows[3], NOW).text).toBe("in 2h");
+    // Upcoming keeps the old rule: a row with nothing pending cannot claim a
+    // place among runs that are due.
+    expect(sortLane([
+      task({ key: "timeless", status: "upcoming", messages: [], message_count: 0,
+             last_active: SEC("2026-08-16T11:55:00") }),
+      laned("soon", "upcoming", [due("2026-08-16T12:10:00")]),
+    ], "upcoming", NOW).map((t) => t.key)).toEqual(["soon", "timeless"]);
   });
 
   it("never mutates the list it was handed", () => {

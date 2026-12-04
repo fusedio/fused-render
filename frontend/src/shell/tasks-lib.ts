@@ -4084,6 +4084,19 @@ export function taskWhenFor(task: Task, now: number = Date.now(), sortBy: TaskSo
  *    slot that means something. Among themselves those cards keep the server's
  *    order, by rule 1.
  *
+ *    …IN A SETTLED LANE (Done, Blocked), "NO USABLE TIME" MEANS NO CLOCK AT ALL
+ *    (Akshil, 2026-11-29: a session that had just finished sat at the very
+ *    bottom of the List and took a long search to find). The last run is read
+ *    off a three-message window, and a window can hold no run without the task
+ *    being old: three called-off usage-limit comebacks fill it, a session whose
+ *    only prompt is a slash command leaves it empty, and a repeat still to come
+ *    is a time ahead rather than behind. Each of those rows PRINTS a time
+ *    (`taskWhen`: the other run, then `last_active`), so it is ordered by the
+ *    time it prints (`printedTime`) — a row reading "5m ago", or "in 2h", is
+ *    never under one reading "2mo ago". Only the em-dash row still goes last.
+ *    NOT the lanes in flight: `last_active` climbs on every write of a running
+ *    session, and a card ordered by it would trade places between polls.
+ *
  * And one rule that is about WHAT the lane is for rather than about the poll:
  *
  * 3. PAST DUE COMES FIRST, on the lane that asks for it (LaneSort.overdueFirst).
@@ -4100,6 +4113,13 @@ export function taskWhenFor(task: Task, now: number = Date.now(), sortBy: TaskSo
  * now sends what the order promised. Against an older server the window is the
  * fallback and the old bound is what remains: late, never early.
  */
+/** The time a row with no last run in its window still PRINTS — `taskWhen`'s own
+ *  fallbacks, in its order: the run ahead, then the session's clock. Null for the
+ *  row that prints the em dash. sortLane, rule 2. */
+function printedTime(task: Task): number | null {
+  return nextRunAt(task) ?? (task.last_active || null);
+}
+
 export function sortLane(
   tasks: Task[],
   lane: BoardColumn,
@@ -4128,9 +4148,10 @@ export function sortLane(
     );
     return rows.map((r) => r.task);
   }
-  const { dir, overdueFirst } = LANE_SORTS[lane];
+  const { dir, overdueFirst, key } = LANE_SORTS[lane];
   const rows = tasks.map((task, index) => {
-    const when = laneTime(task, lane);
+    const settled = key === "last-run" && !inFlight(lane);
+    const when = laneTime(task, lane) ?? (settled ? printedTime(task) : null);
     return { task, index, when, late: overdueFirst === true && isPastDue(when, now) };
   });
   rows.sort((a, b) => {

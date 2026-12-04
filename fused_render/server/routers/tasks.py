@@ -3971,6 +3971,14 @@ def _live(path: str | None, now: float,
 # --------------------------------------------------------------- the endpoints
 
 
+# The message states that mean it WILL NEVER RUN: called off, or an occurrence
+# that was passed over. Its due time is a fact about a plan nobody holds any
+# more, so the row's clock (`last_active`, in `_row`) does not read it. `missed`
+# is deliberately not here — it was due and did not happen, which is an event,
+# and its due time is in the past by definition.
+_NEVER_RUNS = (schedule.CANCELLED, "skipped")
+
+
 def _next_run(entries: list[dict]) -> tuple[float, str, bool]:
     """When this task NEXT runs, WHICH entry that run is, and whether it REPEATS
     — `(0.0, "", False)` for a task with nothing pending.
@@ -4638,7 +4646,20 @@ def _row(task: dict, number: str, triage: dict, read: dict, now: float,
     # message scheduled for tomorrow belongs near the top where it can be seen
     # BEFORE it fires. So the row's `last_active` keeps the due time — only the
     # pin's clock stops at what has happened.
-    surfaced = max(active, (newest["at"] or 0.0) if newest is not None else 0.0)
+    #
+    # …BUT ONLY A MESSAGE THAT CAN STILL HAPPEN, OR DID (Akshil, 2026-11-29: a
+    # finished session read "in 2h" and sat at the bottom of the List). A
+    # cancelled message will never fire, so its due time dates nothing — and the
+    # usage-limit comeback makes that an everyday row: the chat books "Continue
+    # after usage limit" at the reset, the reader carries on before it, and the
+    # comeback is called off with its due time still hours ahead. Read off the
+    # newest message whatever its state, that row claimed a future it does not
+    # have. So the due time comes from the newest message that is not dead —
+    # looked for in the whole thread, because three superseded comebacks are
+    # enough to fill the tail.
+    dated = next((m for m in reversed(merged)
+                  if m["state"] not in _NEVER_RUNS), None)
+    surfaced = max(active, (dated["at"] or 0.0) if dated is not None else 0.0)
     if not surfaced and task["entries"]:
         surfaced = _entry_at(task["entries"][-1])
     prs = _row_prs(task["session_id"], rec, settings)
