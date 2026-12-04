@@ -35,13 +35,15 @@ describe("the strip never scrolls", () => {
 });
 
 describe("a tab fits its name and shrinks when the bar is full", () => {
-  test("icon + name, 320px at most, an equal share when the bar is full; not a size container", () => {
+  test("icon + name, 320px at most; every tab one width once the bar is full; not a size container", () => {
     const tab = rule(".ws-strip > .ws-tab");
-    // An equal share of the bar, never more than its own name: the widest
-    // give way first.
-    expect(tab).toContain("flex: 1 1 0;");
+    // With room: its own name's width, never shrunk.
+    expect(tab).toContain("flex: 0 0 auto;");
     expect(tab).toContain("min-width: 28px;");
-    expect(tab).toContain("max-width: max-content;");
+    // Full: the strip takes the bar's room and the tabs divide it equally.
+    expect(rule(".ws-strip.is-full")).toContain("flex: 1 1 auto;");
+    expect(rule(".ws-strip.is-full > .ws-tab:not(.is-pinned)")).toContain("flex: 1 1 0;");
+    expect(STRIP).toContain('className={"ws-strip" + (full ? " is-full" : "")}');
     // 320px at most: the label's cap (320 less icon, gap, padding, border).
     expect(rule(".ws-tab-label")).toContain("max-width: 278px;");
     // A size container's width cannot follow its label.

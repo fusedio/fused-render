@@ -13476,14 +13476,17 @@ nothing here exists and nothing changes.
   IS CHROME'S TAB BAR (D1586, superseding "scroll + arrows" and "never
   shrinks"): it never scrolls — no arrows, no fades, no wheel. A tab is
   exactly as wide as its icon and whole title, up to 320px (an ellipsis past
-  it); when the tabs no longer fit they share the bar equally, each stopped
-  at its own title's width, so the widest give way first: an inactive tab
-  down to its icon alone (28px at least), the shown one never under 56px;
-  past that the strip clips, and the tab search still reaches every tab. A
-  tab shrunk to 40px of content or less hides its label; a shrunk INACTIVE
-  tab with under 68px of content shows no close under the pointer (Chrome's
-  cutoff) — the shown tab always has its close, and a short title standing
-  whole in its own small tab keeps it. Closed by its ×, a tab leaves the
+  it), while they all fit; the moment they do not, the bar is FULL and every
+  unpinned tab is the same width, the room divided by them — a short title's
+  tab as wide as a long one's (D1587, superseding D1586's "each stopped at
+  its own title's width"): an inactive tab down to its icon alone (28px at
+  least), the shown one never under 56px; past that the strip clips, and the
+  tab search still reaches every tab. The bar comes back from full only once
+  the titles fit with a pixel a tab to spare. A tab whose label is cut and
+  that has 40px of content or less hides its label; in a full bar an
+  INACTIVE tab with under 68px of content shows no close under the pointer
+  (Chrome's cutoff) — the shown tab always has its close, and with room in
+  the bar a short title's own small tab keeps it. Closed by its ×, a tab leaves the
   others at the width each had until the pointer leaves the bar (or a tab
   opens, the window resizes, the keyboard closes one), so the next × comes to
   rest under the pointer. TAB SEARCH: the chevron opens a popup under it — a
@@ -13591,7 +13594,9 @@ nothing here exists and nothing changes.
   that never expands, top to bottom: the Fused mark (Home, where the Expand
   button stood; lit while Home is the page), Tasks, Bots, AI Models,
   Community, a separator, Recent (the desk's apps and canvases together, by
-  last open, as many whole icons as fit, at most 7), the first seven
+  last open, as many whole icons as fit, at most 7 — and when an OPENED one
+  is not drawn, the last Recent seat is a "…" button, "All recent", whose
+  menu lists the opened ones, last opened first; D1587), the first seven
   favourites as icons (D1577) — and when not every favourite is drawn (more
   than seven, or the height fit dropped some) the last favourite seat is a
   "…" button, "All favourites", whose menu beside the rail lists every

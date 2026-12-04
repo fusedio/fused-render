@@ -50,9 +50,11 @@ export function railExtras({
 // Settings. No "+" doors, no Search, no scroll box: on a short window Recent
 // gives up icons first (down to none), then the favourites are clipped,
 // whole icons only (`fitTabsRail`) — and when not every favourite is drawn,
-// the last seat is a "more" button (`railFavsShown`).
+// the last seat is a "more" button (`railFavsShown`); Recent has one too,
+// when an app or canvas the reader OPENED is not drawn (`railRecentsShown`).
 
-/** At most this many Recent icons, whatever the height. */
+/** At most this many Recent seats, whatever the height — on overflow the
+ *  last is the more button (`railRecentsShown`). */
 export const RAIL_RECENTS_MAX = 7;
 
 /** When a desk row was last OPENED, for Recent's order: `opened_at`, else —
@@ -64,19 +66,75 @@ export function recentAt(a: Pick<CurrentApp, "openedAt" | "addedAt">): number {
   return opened > 0 ? opened : (a.addedAt ?? 0);
 }
 
-/** Recent: the desk's apps and (with the feature on) canvases, mixed, last
- *  opened first, capped. A row that was NEVER opened sorts after every opened
+/** A desk row the reader has OPENED (`opened_at` set) — what Recent's more
+ *  list holds (owner, 2026-12-04: only the opened ones). */
+export function recentOpened(a: Pick<CurrentApp, "openedAt">): boolean {
+  return (a.openedAt ?? 0) > 0;
+}
+
+/** Recent, whole: the desk's apps and (with the feature on) canvases, mixed,
+ *  last opened first. A row that was NEVER opened sorts after every opened
  *  one (newest added first): the desk also gains rows by itself — a task that
  *  ran in a folder puts it there (`current_apps.observe`) — and such a row
  *  must not outrank what the user actually opened. Stable, so equal clocks
- *  keep the server's order. */
-export function railRecents(desk: readonly CurrentApp[], canvases: boolean): CurrentApp[] {
+ *  keep the server's order. Uncapped: the rail's cap is in seats
+ *  (`railRecentSeats`), and the opened head of this list is the more
+ *  button's (`railRecentsListed`). */
+export function railRecentsAll(desk: readonly CurrentApp[], canvases: boolean): CurrentApp[] {
   return desk
     .filter((a) => canvases || a.canvas === null)
-    .map((a, i) => ({ a, i, opened: (a.openedAt ?? 0) > 0, at: recentAt(a) }))
+    .map((a, i) => ({ a, i, opened: recentOpened(a), at: recentAt(a) }))
     .sort((x, y) => Number(y.opened) - Number(x.opened) || y.at - x.at || x.i - y.i)
-    .slice(0, RAIL_RECENTS_MAX)
     .map((x) => x.a);
+}
+
+/** Recent as the rail's seven seats see it: `railRecentsAll`, capped. */
+export function railRecents(desk: readonly CurrentApp[], canvases: boolean): CurrentApp[] {
+  return railRecentsAll(desk, canvases).slice(0, RAIL_RECENTS_MAX);
+}
+
+/** Recent's more list (owner, 2026-12-04: "on left rail we have recent apps,
+ *  capped to 7, can we have a ... there as well, there it lists all recents
+ *  opened"): the OPENED head of `railRecentsAll` — every app and canvas the
+ *  reader opened, last opened first; a row never opened is left out. */
+export function railRecentsListed(all: readonly CurrentApp[]): CurrentApp[] {
+  const n = all.findIndex((a) => !recentOpened(a));
+  return n === -1 ? all.slice() : all.slice(0, n);
+}
+
+/** The seats Recent asks the height fit for: one per row, at most seven. */
+export function railRecentSeats(count: number): number {
+  return Math.min(Math.max(0, count), RAIL_RECENTS_MAX);
+}
+
+/** ONE RULE FOR A GROUP'S MORE BUTTON, Recent's and the favourites': `items`
+ *  in `seats` seats (at most `max`), of which the first `listed` are the
+ *  ones its more list holds. While every listed one is drawn, the first
+ *  `seats` items and no more button — a hidden item past them is no
+ *  overflow; else the first `seats − 1` and `more` LAST, in the seat of the
+ *  one it stands for, so the group is never taller than the fit allowed. No
+ *  seat, nothing (not even more). Without `more` (none offered) an overflow
+ *  just clips. */
+export function railGroupShown<T>(
+  items: readonly T[],
+  more: T | undefined,
+  seats: number,
+  listed: number,
+  max: number,
+): T[] {
+  const n = Math.min(Math.max(0, seats), max);
+  if (listed <= n || more === undefined) return items.slice(0, n);
+  return n === 0 ? [] : [...items.slice(0, n - 1), more];
+}
+
+/** What Recent draws in `seats` seats (owner, 2026-12-04: the "…" "only on
+ *  overflow", as the favourites'): the more button only while an OPENED row
+ *  (`opened`, the head of `recents`, `railRecentsListed`) is not drawn — so
+ *  its first `seats − 1` icons are all opened ones; with every opened row
+ *  drawn, the seats left are filled with never-opened rows as before, and a
+ *  never-opened row that does not fit is no overflow. */
+export function railRecentsShown<T>(recents: readonly T[], more: T | undefined, seats: number, opened: number): T[] {
+  return railGroupShown(recents, more, seats, opened, RAIL_RECENTS_MAX);
 }
 
 /** At most seven favourite SEATS on the tabs-mode rail (D1577, owner,
@@ -108,9 +166,8 @@ export function railFavSeats(count: number): number {
  *  more); never a more when everything is shown. Without `more` (none
  *  offered) an overflow just clips. */
 export function railFavsShown<T>(favs: readonly T[], more: T | undefined, seats: number): T[] {
-  const n = Math.min(Math.max(0, seats), RAIL_FAVS_MAX);
-  if (favs.length <= n || more === undefined) return favs.slice(0, n);
-  return n === 0 ? [] : [...favs.slice(0, n - 1), more];
+  // Every favourite is in its more list.
+  return railGroupShown(favs, more, seats, favs.length, RAIL_FAVS_MAX);
 }
 
 // THE RAIL'S GEOMETRY, as sidebar.css draws it — restated so the fit is plain
@@ -147,54 +204,73 @@ export function railStackPx(items: readonly RailSlot[]): number {
   return px + Math.max(0, children - 1) * RAIL_GAP_PX;
 }
 
-/** The tabs-mode rail with `r` Recent icons and `f` favourite seats, its
- *  groups' hairlines and the bottom push set: the first Recent icon starts
+/** The tabs-mode rail with `r` Recent seats and `f` favourite seats, its
+ *  groups' hairlines and the bottom push set: the first Recent seat starts
  *  the section under Community; the first favourite is pushed to the bottom
  *  behind a hairline; under favourites the foot (setup ring, Settings) takes
  *  a hairline, with none it takes the push — the old pinned favourites'
- *  rules exactly. `favs` is every favourite (`railFavourites`), `more` the
- *  more button the seats end in on overflow (`railFavsShown`). */
+ *  rules exactly. `recents` is the whole of Recent (`railRecentsAll`), its
+ *  first `recentsOpened` the opened ones (all of them when left out), and
+ *  `recentsMore` the button its seats end in on overflow
+ *  (`railRecentsShown`) — so it closes the Recent group, above the
+ *  favourites' hairline; `favs` is every favourite (`railFavourites`),
+ *  `favsMore` theirs (`railFavsShown`). */
 export function tabsRail<T extends RailSlot>(
   {
     top,
     recents,
+    recentsOpened,
+    recentsMore,
     favs,
-    more,
+    favsMore,
     foot,
-  }: { top: readonly T[]; recents: readonly T[]; favs: readonly T[]; more?: T; foot: readonly T[] },
+  }: {
+    top: readonly T[];
+    recents: readonly T[];
+    recentsOpened?: number;
+    recentsMore?: T;
+    favs: readonly T[];
+    favsMore?: T;
+    foot: readonly T[];
+  },
   r: number,
   f: number,
 ): T[] {
-  const rs = recents.slice(0, Math.max(0, r)).map((it, i) => (i === 0 ? { ...it, dividerBefore: true } : it));
-  const fs = railFavsShown(favs, more, f).map((it, i) =>
+  const rs = railRecentsShown(recents, recentsMore, r, recentsOpened ?? recents.length).map((it, i) =>
+    i === 0 ? { ...it, dividerBefore: true } : it,
+  );
+  const fs = railFavsShown(favs, favsMore, f).map((it, i) =>
     i === 0 ? { ...it, dividerBefore: true, pinBottom: true } : it,
   );
   const ft = foot.map((it, i) => (i === 0 ? { ...it, pinBottom: fs.length === 0, dividerBefore: fs.length > 0 } : it));
   return [...top, ...rs, ...fs, ...ft];
 }
 
-/** How many Recent icons and favourite seats fit `space` px (the rail's
+/** How many Recent and favourite seats fit `space` px (the rail's
  *  item column, measured): the two lists SHRINK AT THE SAME RATE, each to half of
  *  the room (owner, 2026-12-03: "the recents and the bookmarks should have
  *  50% height, basically both should shrink at same rate") — the list
  *  showing MORE icons gives one up, a tie is Recent's to pay, so the two are
  *  never more than one apart once both have given, and a list shorter than
  *  its half leaves the rest to the other. Whole icons only, never a scroll.
- *  A seat is an icon or the more button, the same 28px, so the more button
- *  changes no sum (owner, 2026-12-04). A `space` of null (not measured yet)
+ *  A seat is an icon or a more button, the same 28px, so the more buttons
+ *  change no sum (owner, 2026-12-04). A `space` of null (not measured yet)
  *  fits every seat. */
 export type RailFit = { recents: number; favs: number };
 export type RailParts = {
   top: readonly RailSlot[];
   recents: readonly RailSlot[];
+  recentsOpened?: number;
+  recentsMore?: RailSlot;
   favs: readonly RailSlot[];
-  more?: RailSlot;
+  favsMore?: RailSlot;
   foot: readonly RailSlot[];
 };
 
 export function fitTabsRail(parts: RailParts, space: number | null): RailFit {
-  let r = parts.recents.length;
-  // Seats, not favourites: past seven the group is six and the more button.
+  // Seats, not rows: past seven a group is at most seven, its more button
+  // in the last when an item of its list is left out.
+  let r = railRecentSeats(parts.recents.length);
   let f = railFavSeats(parts.favs.length);
   if (space === null) return { recents: r, favs: f };
   const fits = () => railStackPx(tabsRail(parts, r, f)) <= space;

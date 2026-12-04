@@ -12,7 +12,8 @@
 // hairline, RECENT (apps and canvases in one list, last opened first) and
 // the first seven favourites above the setup ring and Settings, fitted to the window's
 // height with no scroll (shell/sidebar-rail-lib `fitTabsRail`) — the last of
-// them a "more" button when not every favourite is drawn (RailFavsMenu).
+// them a "more" button when not every favourite is drawn, and Recent's last
+// one when not every app or canvas opened is (RailListMenu).
 //
 // Lives in the shell layer on purpose: it composes both platform chrome
 // (SidebarFrame) and explorer-owned sections (Bookmarks), which only
@@ -60,12 +61,14 @@ import {
   fitTabsRail,
   railExtras,
   railFavourites,
-  railRecents,
+  RAIL_RECENTS_MAX,
+  railRecentsAll,
+  railRecentsListed,
   refitTabsRail,
   tabsRail,
   tasksRailDot,
 } from "@shell/sidebar-rail-lib";
-import RailFavsMenu, { RAIL_FAVS_MORE_LABEL } from "@shell/RailFavsMenu";
+import RailListMenu, { RAIL_FAVS_MORE_LABEL, RAIL_RECENTS_MORE_LABEL, type RailListRow } from "@shell/RailListMenu";
 import { BOTS_ICON, TASKS_ICON } from "@shell/nav-icons";
 import { pulseTitle } from "@shell/tasks-lib";
 import { isBotsPath } from "@apps/bots/routes";
@@ -149,10 +152,13 @@ const AI_MODELS_ICON = (
 // search over the apps, bots and files, SPEC §57).
 const SEARCH_ICON = <Search size={16} strokeWidth={2} aria-hidden="true" />;
 const MARKETPLACE_ICON = <Store size={16} strokeWidth={1.9} aria-hidden="true" />;
-// The favourites' "more" (lucide MoreHorizontal), the tabs-mode rail's last
-// favourite seat on overflow (RailFavsMenu).
+// A group's "more" (lucide MoreHorizontal), the tabs-mode rail's last
+// favourite or Recent seat on overflow (RailListMenu).
 const MORE_ICON = <MoreHorizontal size={16} strokeWidth={2} aria-hidden="true" />;
 const FAVS_MORE_KEY = "favs-more";
+const RECENTS_MORE_KEY = "recents-more";
+type RailMenuKind = "favs" | "recents";
+const RAIL_MENU_KEY: Record<RailMenuKind, string> = { favs: FAVS_MORE_KEY, recents: RECENTS_MORE_KEY };
 
 // The bottom Settings trigger (a NavItem-shaped row in the expanded sidebar,
 // an icon on the collapsed rail) and its pop-up menu. Split in two because the
@@ -732,11 +738,19 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // The icon picker of the favourite whose rail icon was clicked while its
   // page is the one on screen (the tabs-mode rail, below).
   const [railIconPick, setRailIconPick] = useState<{ id: string; top: number; left: number } | null>(null);
-  // The favourites' more list (the tabs-mode rail, below): up or not, and the
-  // button it stands by — kept while it closes, for its exit.
-  const [favsMenuOpen, setFavsMenuOpen] = useState(false);
-  const [favsMenuAnchor, setFavsMenuAnchor] = useState<HTMLElement | null>(null);
-  const closeFavsMenu = useCallback(() => setFavsMenuOpen(false), []);
+  // The tabs-mode rail's more lists (below; RailListMenu), one at a time:
+  // whose list and the button it stands by — kept while it closes, for its
+  // exit — and whether it is up.
+  const [railMenu, setRailMenu] = useState<{ kind: RailMenuKind; anchor: HTMLElement } | null>(null);
+  const [railMenuOpen, setRailMenuOpen] = useState(false);
+  const closeRailMenu = useCallback(() => setRailMenuOpen(false), []);
+  const menuUp = (kind: RailMenuKind) => railMenuOpen && railMenu?.kind === kind;
+  // A more button's press: its list beside it, the icon picker down.
+  const openRailMenu = (kind: RailMenuKind) => (e: ReactMouseEvent<HTMLElement>) => {
+    setRailIconPick(null);
+    setRailMenu({ kind, anchor: e.currentTarget });
+    setRailMenuOpen(true);
+  };
   const pickRailIcon = (emoji: string | null) => {
     const target = railIconPick;
     if (!target) return;
@@ -900,14 +914,29 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     },
   ];
   // RECENT: apps and canvases in one list, last opened first (sidebar-rail-lib
-  // `railRecents`) — each icon the rail's app or canvas door. A click asks the
+  // `railRecentsAll`) — each icon the rail's app or canvas door. A click asks the
   // host for a tab of its own (`pageTab`) and STAMPS NOTHING: the host stamps the row's open
   // itself when a tab opens on it (WorkspaceHost → newtab-rows
   // `stampDeskOpen`), and a click on one whose tab is already open is a
   // switch, which must not reorder the list. No unread dot, as on the rail
   // outside a host: with no stamp on a switch nothing here could clear it.
-  const tabsRecents: SidebarRailItem[] = railRecents(desk, canvasesInNav).map((app) => {
-    const href = (app.canvas && canvasRowHref(app)) || appPageUrl(app.path);
+  // AT MOST SEVEN SEATS; WHEN AN APP OR CANVAS THE READER OPENED IS NOT DRAWN
+  // (past seven, or the height fit took some), the last seat is the "more"
+  // button (owner, 2026-12-04: "on left rail we have recent apps, capped to
+  // 7, can we have a ... there as well, there it lists all recents opened" —
+  // only on overflow, and only the opened ones), which opens that list
+  // (RailListMenu) — the arithmetic is sidebar-rail-lib `railRecentsShown`.
+  const recentsAll = railRecentsAll(desk, canvasesInNav);
+  const recentsListed = railRecentsListed(recentsAll);
+  const recentHref = (app: CurrentApp) => (app.canvas && canvasRowHref(app)) || appPageUrl(app.path);
+  const recentHere = (app: CurrentApp) =>
+    app.canvas
+      ? !!hereCanvas && hereCanvas.env === app.canvas.env && hereCanvas.name === app.canvas.name
+      : hereApp === app.path;
+  // The rail's seven seats' worth, no more: the rest are never drawn (the
+  // more button's list is `recentsListed`, built when its menu is up).
+  const tabsRecents: SidebarRailItem[] = recentsAll.slice(0, RAIL_RECENTS_MAX).map((app) => {
+    const href = recentHref(app);
     return {
       key: (app.canvas ? "canvas:" : "app:") + app.path,
       label: app.name,
@@ -919,9 +948,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
         <RailAppIcon app={app} />
       ),
       href,
-      active: app.canvas
-        ? !!hereCanvas && hereCanvas.env === app.canvas.env && hereCanvas.name === app.canvas.name
-        : hereApp === app.path,
+      active: recentHere(app),
       // A tab of its own, never the reader's tab taken over (owner,
       // 2026-12-03: "from left sidebar don't replace the tab, always a new
       // tab from recents") — the host switches to the one already open.
@@ -946,7 +973,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // left out — the + menu's list (sidebar-rail-lib `railFavourites`). WHEN
   // NOT EVERY ONE IS DRAWN (past seven, or the height fit took some), the
   // last seat is the "more" button (owner, 2026-12-04: "only on overflow",
-  // like Chrome's »), which opens the whole list (RailFavsMenu) — the
+  // like Chrome's »), which opens the whole list (RailListMenu) — the
   // arithmetic is sidebar-rail-lib `railFavsShown`.
   const tabsFavs: SidebarRailItem[] = favourites.map((b: Bookmark) => ({
     key: "pin:" + b.id,
@@ -973,21 +1000,20 @@ export default function GlobalSidebar({ config }: { config: Config }) {
       pageTab(b.url)();
     },
   }));
-  const tabsFavsMore: SidebarRailItem = {
-    key: FAVS_MORE_KEY,
-    label: RAIL_FAVS_MORE_LABEL,
+  // The two more buttons: each lit while its list is up, as the strip's + is
+  // beside its menu; an action, no page — the list stands by the pressed
+  // button (its backdrop takes the next press, so this never runs while a
+  // list is up, and the other button's never either: one list at a time).
+  const moreDoor = (kind: RailMenuKind, label: string): SidebarRailItem => ({
+    key: RAIL_MENU_KEY[kind],
+    label,
     icon: MORE_ICON,
-    // Lit while its list is up, as the strip's + is beside its menu.
-    active: favsMenuOpen,
-    menuOpen: favsMenuOpen,
-    // An action, no page: the list stands by the pressed button (its
-    // backdrop takes the next press, so this never runs while it is up).
-    onClick: (e: ReactMouseEvent<HTMLElement>) => {
-      setRailIconPick(null);
-      setFavsMenuAnchor(e.currentTarget);
-      setFavsMenuOpen(true);
-    },
-  };
+    active: menuUp(kind),
+    menuOpen: menuUp(kind),
+    onClick: openRailMenu(kind),
+  });
+  const tabsRecentsMore = moreDoor("recents", RAIL_RECENTS_MORE_LABEL);
+  const tabsFavsMore = moreDoor("favs", RAIL_FAVS_MORE_LABEL);
   const tabsFoot: SidebarRailItem[] = [...(setupDoor ? [setupDoor] : []), prefsDoor];
   // THE HEIGHT FIT: the frame measures its item column (`onRailSpace`) and
   // Recent and the favourites give up icons at the same rate — whole icons, no
@@ -1000,7 +1026,15 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // frame's callback asks for a render only when the fit it gives differs
   // from the one on screen (`refitTabsRail`) — every other frame costs one
   // sum and no render.
-  const tabsParts = { top: tabsTop, recents: tabsRecents, favs: tabsFavs, more: tabsFavsMore, foot: tabsFoot };
+  const tabsParts = {
+    top: tabsTop,
+    recents: tabsRecents,
+    recentsOpened: recentsListed.length,
+    recentsMore: tabsRecentsMore,
+    favs: tabsFavs,
+    favsMore: tabsFavsMore,
+    foot: tabsFoot,
+  };
   const railPx = useRef<number | null>(null);
   const tabsFit = fitTabsRail(tabsParts, railPx.current);
   const railShown = useRef({ parts: tabsParts, fit: tabsFit });
@@ -1205,17 +1239,58 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     window.addEventListener("click", onClick, true);
     return () => window.removeEventListener("click", onClick, true);
   }, [workspace]);
-  // The Settings menu or the favourites' more list open: no card over it,
-  // and a preview goes.
+  // The Settings menu or a more list open: no card over it, and a preview
+  // goes.
   useEffect(() => {
-    if (leftPeekOn) setLeftPeekBlocked(prefsPos !== null || favsMenuOpen);
-  }, [leftPeekOn, prefsPos, favsMenuOpen]);
-  // The more button gone from the rail (the window grew, a favourite was
-  // removed): its list goes with it rather than stand by nothing.
-  const favsMoreShown = railItems.some((it) => it.key === FAVS_MORE_KEY);
+    if (leftPeekOn) setLeftPeekBlocked(prefsPos !== null || railMenuOpen);
+  }, [leftPeekOn, prefsPos, railMenuOpen]);
+  // The open list's more button gone from the rail (the window grew, a
+  // favourite was removed, an app opened in its place): its list goes with
+  // it rather than stand by nothing.
+  const railMenuShown = !!railMenu && railItems.some((it) => it.key === RAIL_MENU_KEY[railMenu.kind]);
   useEffect(() => {
-    if (!favsMoreShown) setFavsMenuOpen(false);
-  }, [favsMoreShown]);
+    if (!railMenuShown) setRailMenuOpen(false);
+  }, [railMenuShown]);
+  // The open list's rows (RailListMenu): a favourite does what its rail icon
+  // does for a page not on screen (armed, a tab of its own) and, on screen,
+  // only closes the list; an opened app or canvas does what its Recent icon
+  // does (`pageTab`: its own tab, or the one already on it), and wears the
+  // rail's own icon for it, at the list's size.
+  const railMenuRows: RailListRow[] =
+    railMenu?.kind === "favs"
+      ? favourites.map((b) => ({
+          key: b.id,
+          icon: (
+            <span className="ws-newtab-ico" aria-hidden="true">
+              <span className="ws-newtab-emoji">{b.icon ?? "★"}</span>
+            </span>
+          ),
+          name: b.name,
+          current: b.url === here,
+          ...(b.url === here
+            ? {}
+            : {
+                onPick: () => {
+                  setRailIconPick(null);
+                  armBookmark(b.id, b.url);
+                  pageTab(b.url)();
+                },
+              }),
+        }))
+      : railMenu?.kind === "recents"
+        ? recentsListed.map((app) => ({
+            // The rail icon's own key: an app and a canvas may share a path.
+            key: (app.canvas ? "canvas:" : "app:") + app.path,
+            icon: (
+              <span className="ws-newtab-ico sidebar-list-ico" aria-hidden="true">
+                {app.canvas ? <CanvasTile name={app.canvas.name} size={16} /> : <RailAppIcon app={app} />}
+              </span>
+            ),
+            name: app.name,
+            current: recentHere(app),
+            onPick: pageTab(recentHref(app)),
+          }))
+        : [];
   // Re-read the cards' state (ready, up) for the icons' attributes.
   useLeftPeek();
   const rail: SidebarRailItem[] = leftPeekOn
@@ -1244,18 +1319,12 @@ export default function GlobalSidebar({ config }: { config: Config }) {
         />
       )}
       {workspace && (
-        <RailFavsMenu
-          anchor={favsMenuAnchor}
-          open={favsMenuOpen && favsMoreShown}
-          favourites={favourites}
-          here={here}
-          // What the favourite's rail icon does for a page not on screen.
-          onOpen={(b) => {
-            setRailIconPick(null);
-            armBookmark(b.id, b.url);
-            pageTab(b.url)();
-          }}
-          onClose={closeFavsMenu}
+        <RailListMenu
+          anchor={railMenu?.anchor ?? null}
+          open={railMenuOpen && railMenuShown}
+          label={railMenu?.kind === "recents" ? RAIL_RECENTS_MORE_LABEL : RAIL_FAVS_MORE_LABEL}
+          rows={railMenuRows}
+          onClose={closeRailMenu}
         />
       )}
       {railCanvasMenu && (

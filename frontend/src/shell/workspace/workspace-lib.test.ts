@@ -52,6 +52,7 @@ import {
   splitArrival,
   gitSideAsMode,
   tabFit,
+  stripFull,
   TAB_CLOSE_MIN,
   TAB_LABEL_MIN,
   searchTabs,
@@ -1062,24 +1063,46 @@ describe("an arm waiting on its hop (WS-38)", () => {
   });
 });
 
-// THE STRIP IS CHROME'S (owner, 2026-12-04): no scroll; a tab fits its name
-// and shrinks with the others when the bar is full. What it shows at a width:
+// THE STRIP IS CHROME'S (owner, 2026-12-04): no scroll. While there is room a
+// tab fits its name; the moment the names do not fit, every tab is the same
+// width ("if we have less than that, like 300px, then we give each 100px").
+describe("the tab strip: full or not", () => {
+  test("names that fit are left alone; names that do not make the bar full", () => {
+    // His example: 200 + 100 + 80 = 380.
+    expect(stripFull(false, 380, 380, 3)).toBe(false);
+    expect(stripFull(false, 380, 500, 3)).toBe(false);
+    expect(stripFull(false, 380, 300, 3)).toBe(true);
+    // A rounding is not an overflow.
+    expect(stripFull(false, 380.4, 380, 3)).toBe(false);
+    expect(stripFull(false, 381, 380, 3)).toBe(true);
+  });
+  test("a full bar comes back only with a pixel a tab to spare", () => {
+    expect(stripFull(true, 380, 380, 3)).toBe(true);
+    expect(stripFull(true, 380, 382, 3)).toBe(true);
+    expect(stripFull(true, 380, 383, 3)).toBe(false);
+    expect(stripFull(true, 380, 600, 3)).toBe(false);
+  });
+});
+
 describe("the tab strip: what a tab shows at its width", () => {
-  test("Chrome's cutoff: a shrunk inactive tab's × needs 68px of content", () => {
+  test("Chrome's cutoff, in a full bar: an inactive tab's × needs 68px of content", () => {
     expect(TAB_CLOSE_MIN).toBe(68);
-    expect(tabFit(68, true).tight).toBe(false);
-    expect(tabFit(67.9, true).tight).toBe(true);
-    // A short name standing whole in its own small tab is not a shrunk tab:
-    // its × shows under the pointer as it always did.
-    expect(tabFit(30, false)).toEqual({ iconOnly: false, tight: false });
+    expect(tabFit(68, true, true).tight).toBe(false);
+    expect(tabFit(67.9, true, true).tight).toBe(true);
+    // By width alone there, as Chrome's: a short name in a narrow share too.
+    expect(tabFit(50, false, true).tight).toBe(true);
+    // With room in the bar a short name's own small tab is not shrunk: its ×
+    // shows under the pointer as it always did.
+    expect(tabFit(30, false, false)).toEqual({ iconOnly: false, tight: false });
   });
   test("the label goes only when it is cut AND the tab is down to its icon", () => {
     expect(TAB_LABEL_MIN).toBe(40);
-    expect(tabFit(40, true).iconOnly).toBe(true);
-    expect(tabFit(40.5, true).iconOnly).toBe(false);
-    // A short name that fits keeps showing, however narrow its tab.
-    expect(tabFit(20, false).iconOnly).toBe(false);
-    expect(tabFit(200, true)).toEqual({ iconOnly: false, tight: false });
+    expect(tabFit(40, true, true).iconOnly).toBe(true);
+    expect(tabFit(40.5, true, true).iconOnly).toBe(false);
+    // A short name that fits keeps showing, however narrow its share.
+    expect(tabFit(20, false, true).iconOnly).toBe(false);
+    // A name past the cap, in a bar with room: cut, but nowhere near its icon.
+    expect(tabFit(298, true, false)).toEqual({ iconOnly: false, tight: false });
   });
 });
 
