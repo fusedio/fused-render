@@ -1462,3 +1462,57 @@ def test_changes_waits_for_the_snapshot_and_names_the_client_generation_when_it_
         answer = client.get(f"/api/tasks/changes?since={since}&wait=0").json()
         assert answer["generation"] == since + 1
         assert [r["key"] for r in answer["rows"]] == [SID]
+
+
+def test_changes_answers_the_window_a_lagging_snapshot_can_speak_for(
+        builder, claude_home, monkeypatch):
+    """Akshil, 2026-12-04: with sessions writing every second and a build that
+    takes seconds, the snapshot is always one build behind the watcher. The
+    fast lane used to answer "nothing yet" every time and the Tasks tab sat on
+    a stale status until its 20 s floor read. A snapshot past the client's
+    generation answers the keys it covers, stamped with its own generation."""
+    monkeypatch.setattr(tasks_mod, "SNAPSHOT_CATCHUP_SEC", 0.2)
+    allow = threading.Semaphore(0)
+    entered = threading.Event()
+    real = tasks_mod._build_task_rows
+
+    def gated(only=None):
+        entered.set()  # the build has read its generation already
+        allow.acquire(timeout=5)
+        return real(only)
+    with TestClient(create_app(str(claude_home))) as client:
+        since = client.get("/api/tasks").json()["generation"]
+        # Gated only now: the app's own startup warm has built with the real one.
+        _wait_for(lambda: not tasks_mod._building)
+        monkeypatch.setattr(tasks_mod, "_build_task_rows", gated)
+        tasks_watch.notify({SID})               # since+1: the builder starts on it
+        assert entered.wait(5)
+        _transcript(claude_home, SID2)
+        tasks_watch.notify({SID2})              # since+2: lands mid-build
+        allow.release()                         # ONE build finishes, at since+1
+        _wait_for(lambda: tasks_mod._snapshot.generation == since + 1)
+        answer = client.get(f"/api/tasks/changes?since={since}&wait=0").json()
+        assert answer["generation"] == since + 1
+        assert [r["key"] for r in answer["rows"]] == [SID]
+        assert answer["gone"] == []             # SID2 is not "gone", only not yet covered
+        # A snapshot no newer than the client is still "nothing yet".
+        again = client.get(f"/api/tasks/changes?since={since + 1}&wait=0").json()
+        assert again == {"generation": since + 1, "rows": [], "gone": [],
+                         "drafts": {"changed": [], "gone": []}}
+        allow.release()                         # the next build reaches since+2
+        _wait_for(lambda: tasks_mod._snapshot.generation >= since + 2)
+        rest = client.get(f"/api/tasks/changes?since={since + 1}&wait=0").json()
+        assert rest["generation"] == since + 2
+        assert [r["key"] for r in rest["rows"]] == [SID2]
+
+
+def test_keys_between_names_only_the_window_asked_for():
+    tasks_watch.reset()
+    base = tasks_watch.generation()
+    tasks_watch.notify({"a"})
+    tasks_watch.notify({"b"})
+    tasks_watch.notify({"c"})
+    assert tasks_watch.keys_between(base, base + 2) == {"a", "b"}
+    assert tasks_watch.keys_between(base + 2, base + 2) == frozenset()
+    tasks_watch.notify_all()
+    assert tasks_watch.keys_between(base, base + 4) is None
