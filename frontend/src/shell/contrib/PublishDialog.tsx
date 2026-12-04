@@ -39,6 +39,8 @@ import {
   type ListingCategory,
   type ListingDetails,
 } from "@platform/lib/contrib";
+import { packedExpertLines, type PackedExperts } from "@platform/lib/experts";
+import { notify } from "@platform/lib/notifications";
 import { Button } from "@platform/shadcn/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@platform/shadcn/ui/field";
 import { Input } from "@platform/shadcn/ui/input";
@@ -172,6 +174,9 @@ export function PublishDialog({
       return;
     }
     const m = (r.result as { message?: unknown } | null)?.message;
+    // The app's own experts went with the listing (or one did not, and why).
+    const said = packedExpertLines((r.result as { experts?: PackedExperts | null } | null)?.experts);
+    if (said.length) notify({ title: said.join(" "), tone: "info" });
     onPublished(typeof m === "string" ? m : null);
     onClose();
   };

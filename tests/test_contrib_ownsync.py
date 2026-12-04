@@ -878,3 +878,50 @@ def test_back_to_back_publishes_read_as_one_line(env):
     _commit(env.lap, "e.txt", "e\n", "third edit")
     assert _sync(env.lap)["pushed"] is True
     assert _activity(env.lap)[0]["text"] == "Published 1 edit to GitHub: “third edit”."
+
+
+# ------------------------------------------------------ the app's own experts
+
+
+def _fake_pack(monkeypatch):
+    """`appfile.pack_experts` writing one packed file into the app, as owned.pack would; the calls it got."""
+    from fused_render import appfile
+    from fused_render.experts import owned
+
+    calls = []
+
+    def pack(app_dir):
+        calls.append(app_dir)
+        path = os.path.join(app_dir, owned.packed_name("x"))
+        with open(path, "w") as f:
+            f.write("packed\n")
+        return {"written": [path], "included": [{"id": "x", "name": "X", "skills": 0}], "refused": []}
+    monkeypatch.setattr(appfile, "pack_experts", pack)
+    return calls
+
+
+def test_publish_now_off_the_main_branch_packs_and_commits_nothing(env, monkeypatch):
+    """Item 10: the sync would refuse this copy, so no pack commit is left stranded on the branch."""
+    calls = _fake_pack(monkeypatch)
+    git(env.lap, "checkout", "-q", "-b", "feature")
+    head = _head(env.lap)
+    out = ownsync.publish_now(env.lap)
+    assert calls == [] and out["experts"] is None and _head(env.lap) == head
+    git(env.lap, "checkout", "-q", "--detach")
+    assert ownsync.publish_now(env.lap)["experts"] is None and calls == [] and _head(env.lap) == head
+
+
+def test_publish_now_says_only_what_it_committed(env, monkeypatch):
+    calls = _fake_pack(monkeypatch)
+    monkeypatch.setattr(replay, "commit_edits_locked", lambda *a, **k: None)  # git refused the commit
+    out = ownsync.publish_now(env.lap)
+    assert calls == [env.lap]
+    assert out["experts"]["written"] == [] and out["experts"]["included"] == []
+    assert [(r["id"], r["why"]) for r in out["experts"]["refused"]] == [("x", ownsync.NOT_COMMITTED)]
+
+
+def test_publish_now_carries_the_packed_expert_it_committed(env, monkeypatch):
+    calls = _fake_pack(monkeypatch)
+    out = ownsync.publish_now(env.lap)
+    assert calls == [env.lap] and out["ok"] and _remote(env) == _head(env.lap)
+    assert [r["id"] for r in out["experts"]["included"]] == ["x"] and len(out["experts"]["written"]) == 1

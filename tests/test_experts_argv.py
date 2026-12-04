@@ -2,7 +2,8 @@
 
 With no `experts.on` / `expert.json` in the run dir (the flag off) the argv and mcp.json are exactly
 main's. A task run gets pull and note, read rules for memory and skills, an ask rule for the breakout tool and the
-folder's "call expert_pull first" sentence; an expert's own chat gets its launch spec. The `claude` CLI is
+folder's "call expert_pull first" sentence (an ask rule for create too, and the app's own expert or the create hint
+when its target is in an app); an expert's own chat gets its launch spec. The `claude` CLI is
 never run.
 """
 import importlib.util
@@ -81,6 +82,30 @@ def test_a_task_s_prompt_names_the_experts_and_its_folder_s_one(agent, rd):
     (rd / "experts.on").write_text(json.dumps(dict(TASK, here=["Canvas"])))
     assert _after(_argv(agent, rd), "--append-system-prompt").endswith(
         'Before anything else call expert_pull with expert "Canvas".')
+
+
+def test_a_task_in_an_app_hears_of_its_own_expert_or_of_expert_create(agent, rd):
+    """`app`/`mine` (experts/tools.py `task_context`): the edits for the app's own expert, else the create hint,
+    which a task outside an app never gets. The folder sentences stay last."""
+    app = dict(TASK, app="/ws/local/budget", here=["Canvas"])
+    (rd / "experts.on").write_text(json.dumps(dict(app, mine=["Budget"])))
+    prompt = _after(_argv(agent, rd), "--append-system-prompt")
+    assert "the app budget, whose own expert is Budget: when the user asks, change it with expert_edit" in prompt
+    assert "expert_create" not in prompt and prompt.endswith('call expert_pull with expert "Canvas".')
+    (rd / "experts.on").write_text(json.dumps(app))
+    prompt = _after(_argv(agent, rd), "--append-system-prompt")
+    assert "expert_create makes it for this app" in prompt and "no experts yet" not in prompt
+    (rd / "experts.on").write_text(json.dumps(dict(app, all=[], here=[])))
+    prompt = _after(_argv(agent, rd), "--append-system-prompt")
+    assert "EXPERTS: the user has no experts yet. This task works in the app budget" in prompt
+    assert "expert_pull" not in prompt
+    (rd / "experts.on").write_text(json.dumps(dict(TASK, all=[])))  # no experts, no app: no paragraph at all
+    on = _argv(agent, rd)
+    assert "EXPERTS" not in _after(on, "--append-system-prompt")
+    # The tools are there all the same, create asking every time beside the breakout.
+    assert _settings(on)["permissions"]["ask"] == [BREAKOUT_TOOL, "mcp__fused_render__expert_create"]
+    assert "mcp__fused_render__expert_pull" in _after(on, "--allowed-tools")
+    assert "expert_edit" not in _after(on, "--allowed-tools")  # the edits take the ordinary card
 
 
 def test_task_tools_need_an_origin(agent, rd, monkeypatch):
@@ -326,22 +351,31 @@ def modules(monkeypatch, tmp_path):
     store = types.ModuleType("store")
     store.all = lambda: [types.SimpleNamespace(name="Canvas", about="Fused canvases")]
     store.for_folder = lambda p: ["Canvas"] if p == str(tmp_path / "proj") else []
+    tools = types.ModuleType("tools")
+    tools.task_context = lambda p: {"app": "", "mine": []}
     launch = types.ModuleType("launch")
     launch.calls = []
     launch.spec = lambda key, file: launch.calls.append((key, file)) or dict(
         SPEC, kind=key.split(":")[1], home=file)
-    for name, mod in (("paths", paths), ("store", store), ("launch", launch)):
+    for name, mod in (("paths", paths), ("store", store), ("tools", tools), ("launch", launch)):
         monkeypatch.setitem(sys.modules, "fused_render.experts." + name, mod)
-    return types.SimpleNamespace(root=root, home=os.path.join(root, "canvas"), launch=launch, store=store)
+    return types.SimpleNamespace(root=root, home=os.path.join(root, "canvas"), launch=launch, store=store,
+                                 tools=tools)
 
 
 def test_a_task_records_the_root_and_its_folders_experts(agent, start, modules, tmp_path):
     _, run_dir = start(str(tmp_path / "proj"))
     assert json.load(open(os.path.join(run_dir, "experts.on"))) == {
-        "root": modules.root, "all": [["Canvas", "Fused canvases"]], "here": ["Canvas"]}
+        "root": modules.root, "all": [["Canvas", "Fused canvases"]], "here": ["Canvas"], "app": "", "mine": []}
+    # No expert yet: the tools are there all the same, so a task can make the app's first one.
     modules.store.all = lambda: []
+    modules.tools.task_context = lambda p: {"app": "/ws/local/budget", "mine": []}
     _, run_dir = start(str(tmp_path / "proj"))
-    assert not os.path.exists(os.path.join(run_dir, "experts.on"))
+    assert json.load(open(os.path.join(run_dir, "experts.on")))["all"] == []
+    assert json.load(open(os.path.join(run_dir, "experts.on")))["app"] == "/ws/local/budget"
+    modules.tools.task_context = lambda p: 1 / 0  # a failing look-up costs the app facts, never the tools
+    _, run_dir = start(str(tmp_path / "proj"))
+    assert json.load(open(os.path.join(run_dir, "experts.on")))["app"] == ''
 
 
 def test_a_plain_start_in_a_home_is_refused(agent, start, modules):

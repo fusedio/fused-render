@@ -349,6 +349,22 @@ export interface CanvasEntry {
    *  button opens `<workbench origin>/canvas/<token>`. Optional: a disk
    *  baseline written before the field existed lacks it. */
   share_token?: string | null;
+  /** The canvas layout for the card's minimap (server canvas_sketch), from a
+   *  live clone or the mirror's reference copy; null when neither is on disk
+   *  (the lite listing carries no layout). Optional: older servers omit it. */
+  sketch?: CanvasSketch | null;
+}
+
+/** u UDF · m map · c chart · i input · w other visual (app, media, widget) · n note. */
+export type SketchKind = "u" | "m" | "c" | "i" | "w" | "n";
+
+/** Canvas coordinates as canvas.toml has them, folder children already made
+ *  absolute. A node's last field is its folder's index in `folders`, or -1. */
+export interface CanvasSketch {
+  nodes: [number, number, number, number, SketchKind, number][];
+  edges: [number, number][];
+  /** x, y, width, height, #rrggbb */
+  folders: [number, number, number, number, string][];
 }
 
 /** The watcher's status as sync/start and sync/pull answer it, cut to what

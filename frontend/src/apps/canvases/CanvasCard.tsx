@@ -5,8 +5,10 @@
 //
 //   - a 10px-padded plate with a hairline border that brightens on hover, lifts
 //     2px and casts a shadow;
-//   - a 16:9 thumb: the uploaded preview, else one dark map tile per UDF in the
-//     grid shape the count rounds up into, else "No UDFs present in the canvas";
+//   - a 16:9 thumb: the uploaded preview, else a minimap of the canvas
+//     drawn from its local canvas.toml (clone or mirror copy) (CanvasSketch), else one dark map tile
+//     per UDF in the grid shape the count rounds up into, else "No UDFs
+//     present in the canvas";
 //   - overlay actions, each fading in on hover: share link + favourite star top
 //     right (the star stays up while starred), delete + open-in-new-tab bottom
 //     right;
@@ -24,6 +26,7 @@ import previewTile from "@assets/canvas-preview-tile.png";
 import { Loader2 } from "lucide-react";
 import { isNewTabShift } from "@platform/lib/workspace-bridge";
 import type { CanvasEntry } from "./api";
+import { CanvasSketch } from "./CanvasSketch";
 
 const TILE_CAP = 16;
 
@@ -322,6 +325,8 @@ export function CanvasCard({
             loading="lazy"
             onError={() => setBrokenThumb(thumb)}
           />
+        ) : canvas.sketch ? (
+          <CanvasSketch sketch={canvas.sketch} />
         ) : tiles > 0 ? (
           <span className="canvas-card-tiles" style={tileLayout(tiles)}>
             {Array.from({ length: tiles }, (_, i) => (

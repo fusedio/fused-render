@@ -605,6 +605,30 @@ def wait(since: int, timeout: float = MAX_WAIT_SEC) -> tuple[int, frozenset | No
         return _generation, _keys_since(since)
 
 
+def keys_between(since: int, upto: int) -> frozenset | None:
+    """The union of every key changed in generations ``since+1 .. upto`` —
+    the window a snapshot built at `upto` can speak for — or None when the
+    ring cannot answer it (too old, or a `notify_all` inside it).
+
+    For `/api/tasks/changes` when its snapshot is BEHIND the watcher but
+    ahead of the client (routers/tasks.py `_changes_answer`): the answer is
+    then the rows of this narrower window, stamped `upto`, and the keys that
+    moved after it are asked about again from there."""
+    if upto <= since:
+        return frozenset()
+    with _cond:
+        if _changed and _changed[0][0] > since + 1:
+            return None
+        keys: set[str] = set()
+        for gen, changed in _changed:
+            if gen <= since or gen > upto:
+                continue
+            if changed is None:
+                return None
+            keys |= changed
+        return frozenset(keys)
+
+
 def _keys_since(since: int) -> frozenset | None:
     """The union of every key changed in generations ``since+1 .. now``, or
     None when the window is not one the ring can answer. The caller holds

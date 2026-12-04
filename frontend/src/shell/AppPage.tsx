@@ -103,6 +103,7 @@ import { applyIconPick } from "@platform/lib/app-icon";
 import { notify } from "@platform/lib/notifications";
 import { CURRENT_APPS_CHANGED_EVENT } from "@platform/lib/tasksChanged";
 import { AppDoctorPanel } from "@platform/ui/AppDoctorModal";
+import { AppExpertsControl } from "./AppExpertsControl";
 import { AppDoctorStatusDot } from "@platform/ui/AppDoctorStatusDot";
 import { useAppDoctorChecks } from "@platform/ui/useAppDoctorChecks";
 import { Button } from "@platform/shadcn/ui/button";
@@ -969,6 +970,8 @@ export default function AppPage({
             </div>
             {entry && (
               <div className="app-page-actions">
+                {/* The app's own expert(s): nothing while Experts is off. Adding one is the owner's alone. */}
+                <AppExpertsControl key={dir} dir={dir} name={slug} owner={ownsApp(role.role)} />
                 {/* ONE button: Share (the sheet behind it holds both the public
                     link and the .fused download) with the flag on, plain Export
                     with it off — see the `handleShare` comment above. Disabled

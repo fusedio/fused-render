@@ -26,6 +26,7 @@ When free to start on either side, write the `.html` first. User sees layout + c
 - `fused-app` = ONLY thing making folder an app. No marker → never in /apps, never registered.
 - `fused-api-version`: copy N from `fused_render/app_starter/index.html`. Missing tag = version 0. Migration → `fused-render-api-migration`.
 - `fused-app-id` (optional, `content="<kebab name>-<8 hex>"`): app's stable identity, written at app creation (older apps: on first `.fused` export) by `fused_render/app_id.py`, same id across every later export = "update of this app". Never write, edit or copy it by hand.
+- `fused-app-expert` (`content="<expert id>"`, one per expert): the app's own expert. Written by the `expert_create` task tool or the app page's Add expert; never by hand. Publishing packs it as `expert-<id>.fusedexpert` beside the entry page: commit it, it is how the expert travels → `fused-render-bots`.
 - Optional `icon.svg` (or `icon.png`, lower priority, clipped to rounded square) beside entry page = sidebar glyph + card mark + favicon → `fused-render-app-icon`.
 
 ## Python side: `main()`
@@ -125,6 +126,7 @@ Auto-created at app root. Convention, no helper API — build paths off `os.path
 | `fused.trackJob(spec)` | Report long work to download manager; never rejects → `fused-render-jobs`. |
 | `fused.tasks.*` | List/create/follow up/cancel/watch the app's Claude tasks (headless, returns a handle); `ui()` gives an iframe URL of the shell's Tasks page → `fused-render-tasks`. |
 | `fused.bots.*` | See the Bots on this Mac (Super Bot and the experts included) and give one a message with images; the turn handle follows that task to its result → `fused-render-bots`. |
+| `fused.experts.mine(name?)` / `.list()` | The app's own expert(s): `mine()` is null when the app declares none; a `ready` handle sends like `fused.bots`; also `off`, `removed` (`restore()`), `pending`, `missing`; handle each. Making one (`expert_create`, when to offer) → `fused-render-bots`. |
 | `fused.daemon.*` | Folder's warm worker / resident daemon → `fused-render-background-apps`. |
 | `fused.terminal.open({cwd}?)` / `.run(command, {cwd}?)` | Opens the shell's terminal drawer, optionally `cd`'d into `cwd` and/or running `command`. Rejects (Error) with no shell host (standalone/embed page, hosted export). |
 | `fused.env` | `"local"` vs `"hosted"` (exported). |
