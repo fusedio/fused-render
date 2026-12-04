@@ -56,7 +56,7 @@ import { syncRegistryToast, troubleReport } from "@platform/lib/trouble";
 import { templateModeIcon, modeTitle, KNOWN_SENTINEL_MODES } from "@apps/explorer/ModeSwitcher";
 import { embedSrc } from "@platform/lib/layout-codec";
 import { askInWorkspace, openInNewTab, openInWorkspace, takeWorkspaceModeSwitch, useWorkspacePlace } from "@platform/lib/workspace-bridge";
-import { flushedBeforeSwitch, modeSwitchQuery } from "@apps/explorer/lib/frame-mode-url";
+import { flushedBeforeSwitch, isAppPath, modeSwitchQuery } from "@apps/explorer/lib/frame-mode-url";
 import { TabModeUrl, type ModeAskAnswer } from "@apps/explorer/TabModeUrl";
 import {
   isModePending,
@@ -1350,7 +1350,7 @@ function TemplatePreview({
     // that tab, and this one stays exactly as it is — asked before anything
     // here moves (no spinner, no flash of the other mode).
     if (IN_TAB) {
-      const search = modeSwitchQuery(location.search, next, defaultEntry.mode, true);
+      const search = modeSwitchQuery(location.search, next, defaultEntry.mode, true, isAppPath(location.pathname));
       if (takeWorkspaceModeSwitch(location.pathname + (search ? "?" + search : ""), defaultEntry.mode)) return;
     }
     switching.current = true;
@@ -1400,13 +1400,13 @@ function TemplatePreview({
     // …and, in a tab, asked again: another tab may have come onto that page
     // while the flush ran (WS-46).
     if (IN_TAB) {
-      const after = modeSwitchQuery(location.search, next, defaultEntry.mode, true);
+      const after = modeSwitchQuery(location.search, next, defaultEntry.mode, true, isAppPath(location.pathname));
       if (takeWorkspaceModeSwitch(location.pathname + (after ? "?" + after : ""), defaultEntry.mode)) return;
     }
     // Selecting the default mode DELETES _mode (clean URLs); any other mode
     // sets it. In a tab frame the mode left's `view` goes too (Reader's,
     // lib/frame-mode-url).
-    const search = modeSwitchQuery(location.search, next, defaultEntry.mode, IN_TAB);
+    const search = modeSwitchQuery(location.search, next, defaultEntry.mode, IN_TAB, isAppPath(location.pathname));
     replaceSearch(location.pathname + (search ? "?" + search : ""));
     setModeState(next);
   };

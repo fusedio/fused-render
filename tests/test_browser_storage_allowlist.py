@@ -63,6 +63,7 @@ ALLOWED = {
     "apps/claude/ClaudeChat.tsx": "signal",
     "apps/claude/feature-flag.ts": "signal",
     "apps/claude/protocol/run-controller.ts": "tab",
+    "apps/claude/ui/AnnStrip.tsx": "display",       # the Comment/Annotate seat's last pick (per viewer; refused or empty reads as Comment)
     "apps/claude/ui/debug-sent.ts": "dev",
     "apps/claude/ui/outbox.ts": "tab",              # queued lines survive a reload of this tab
     "apps/claude/ui/useRecentTasks.ts": "tab",

@@ -172,7 +172,7 @@ describe("railStackPx / fitTabsRail — the height fit", () => {
     expect(fitTabsRail(p, null)).toEqual({ recents: 7, favs: 12 });
   });
 
-  test("short: Recent gives up icons first, the favourites untouched", () => {
+  test("short, Recent the longer list: it alone gives up icons until the two are level", () => {
     const p = parts(7, 3);
     const full = railStackPx(tabsRail(p, 7, 3));
     // Two icons' worth (32px each) short of everything.
@@ -180,11 +180,23 @@ describe("railStackPx / fitTabsRail — the height fit", () => {
     expect(railStackPx(tabsRail(p, 5, 3))).toBeLessThanOrEqual(full - 60);
   });
 
-  test("shorter: Recent down to none (its hairline gone with it), then the favourites clipped — whole icons only", () => {
+  test("the two lists shrink at the SAME RATE, half the room each (owner, 2026-12-03): one icon in turn, Recent first on a tie", () => {
+    const p = parts(7, 7);
+    const at = (r: number, f: number) => railStackPx(tabsRail(p, r, f));
+    expect(fitTabsRail(p, at(7, 7))).toEqual({ recents: 7, favs: 7 });
+    expect(fitTabsRail(p, at(7, 7) - 1)).toEqual({ recents: 6, favs: 7 });
+    expect(fitTabsRail(p, at(6, 7) - 1)).toEqual({ recents: 6, favs: 6 });
+    expect(fitTabsRail(p, at(6, 6) - 1)).toEqual({ recents: 5, favs: 6 });
+    expect(fitTabsRail(p, at(3, 3))).toEqual({ recents: 3, favs: 3 });
+    expect(fitTabsRail(p, at(1, 1) - 1)).toEqual({ recents: 0, favs: 1 });
+    // A list shorter than its half leaves the rest to the other.
+    const q = parts(7, 2);
+    expect(fitTabsRail(q, railStackPx(tabsRail(q, 4, 2)))).toEqual({ recents: 4, favs: 2 });
+    expect(fitTabsRail(q, railStackPx(tabsRail(q, 2, 2)) - 1)).toEqual({ recents: 1, favs: 2 });
+  });
+
+  test("shortest: both down to none (Recent's hairline gone with its last icon) — whole icons only", () => {
     const p = parts(7, 3);
-    const noRecent = railStackPx(tabsRail(p, 0, 3));
-    expect(fitTabsRail(p, noRecent)).toEqual({ recents: 0, favs: 3 });
-    expect(fitTabsRail(p, noRecent - 1)).toEqual({ recents: 0, favs: 2 });
     const bare = railStackPx(tabsRail(p, 0, 0));
     expect(fitTabsRail(p, bare)).toEqual({ recents: 0, favs: 0 });
     // Even less room than the fixed icons: nothing more to give, nothing scrolls.
@@ -197,8 +209,10 @@ describe("railStackPx / fitTabsRail — the height fit", () => {
       const { recents, favs } = fitTabsRail(p, space);
       const used = railStackPx(tabsRail(p, recents, favs));
       if (recents + favs > 0) expect(used).toBeLessThanOrEqual(space);
-      // …and one more icon would not have fit (Recent before favourites).
-      if (favs < 9) expect(recents).toBe(0);
+      // …level once both have given: a favourite goes only while they are
+      // the longer list, a Recent icon only while Recent is not the shorter.
+      if (favs < 9) expect(favs).toBeGreaterThanOrEqual(recents);
+      if (recents < 7) expect(favs).toBeLessThanOrEqual(recents + 1);
     }
   });
 });
