@@ -1,6 +1,8 @@
-"""The three task tools: the server's routes (`/api/experts/tools/*`), the notes they write, and the
-permission server's side (schemas, the unattended update's refusal, sends never answered by "Always approve")."""
+"""The task tools: the server's routes (`/api/experts/tools/*`), the notes they write, the app's own expert (create,
+edit, skills; reach, busy, one commit each), and the permission server's side (schemas, the unattended update's
+refusal, sends never answered by "Always approve", the cards it raises itself)."""
 from _experts_conftest import *  # noqa: F401,F403
+from _experts_conftest import needs_git
 import importlib.util
 import json
 import os
@@ -196,3 +198,276 @@ def test_under_no_approve_the_breakout_raises_its_own_card(monkeypatch, tmp_path
     answers.append({"decision": "deny", "reason": "timeout"})
     assert call()["content"][0]["text"] == ps.EXPERT_BREAKOUT_DECLINED and len(seen) == 3
     assert len(os.listdir(tmp_path / "perm")) == 3  # a third card, beside the two above
+
+
+# ------------------------------------------------------------ the app's own expert ---
+APP_ID = "a1b2c3d4e5f6a7b8"
+
+
+@pytest.fixture
+def app(monkeypatch, tmp_path, used):
+    """The run's target is in the app `budget` (id APP_ID); `owned.link` stamps `.app`, names the expert in the
+    page and records the app as its home, as the real one does."""
+    from fused_render.experts import owned, store, tools
+
+    app_dir = str(tmp_path / "budget")
+    os.makedirs(app_dir)
+    with open(os.path.join(app_dir, "index.html"), "w") as fh:
+        fh.write('<html><head><meta name="fused-app"><title>B</title></head><body></body></html>')
+    monkeypatch.setattr(tools, "app_of", lambda target: app_dir if target and target.startswith(str(tmp_path)) else "")
+    monkeypatch.setattr(owned, "app_id_of", lambda d: APP_ID if d and os.path.realpath(d) == os.path.realpath(app_dir)
+                        else None)
+    links = []
+
+    def link(d, spec_id):
+        links.append((d, spec_id))
+        s = store.get(spec_id)
+        s.app = APP_ID
+        from fused_render.experts import home as hm, paths
+        hm.write_json(os.path.join(s.home, paths.MANIFEST), s.manifest())
+        owned._insert(os.path.join(d, "index.html"), spec_id)
+        owned._record_home(s, d, source=True)
+        return {}
+    monkeypatch.setattr(owned, "link", link)
+    monkeypatch.setattr(owned, "owned_by", lambda app_id: [s for s in store.all() if s.app == app_id])
+    from fused_render.experts import expertfile
+    monkeypatch.setattr(expertfile, "_busy", lambda s: False)
+    return type("App", (), {"dir": app_dir, "links": links})
+
+
+def _commits(home):
+    import subprocess
+    return subprocess.run(["git", "-C", home, "rev-list", "--count", "HEAD"], capture_output=True,
+                          text=True).stdout.strip()
+
+
+@needs_git
+def test_create_makes_the_app_s_own_expert_and_a_second_create_revises_it(client, app):
+    from fused_render.experts import home as hm, store
+
+    status, body = _post(client, "create", {"run_id": "run1", "name": "Budget", "about": "Household budgets",
+                                            "subject": "Envelopes and categories.",
+                                            "skills": [{"title": "Monthly close", "trigger": "Closing a month",
+                                                        "body": "Steps."}]})
+    assert status == 200, body
+    spec = store.find("Budget")
+    assert app.links == [(app.dir, spec.id)] and spec.app == APP_ID
+    assert "Budget" in body["text"] and "expert_note" in body["text"] and "expert_edit" in body["text"]
+    assert [s["name"] for s in hm.skills(spec.home)] == ["monthly-close"]
+    assert "Envelopes and categories." in hm.read_text(os.path.join(spec.home, "CLAUDE.md"))
+    before = _commits(spec.home)
+    status, body = _post(client, "create", {"run_id": "run1", "name": "budget", "about": "Budgets and bills",
+                                            "skills": [{"title": "bills", "trigger": "Paying bills", "body": "B."}]})
+    assert status == 200 and body["text"].startswith("Revised the Budget expert")
+    spec = store.get(spec.id)
+    assert spec.about == "Budgets and bills" and int(_commits(spec.home)) == int(before) + 1
+    assert "Envelopes and categories." in hm.read_text(os.path.join(spec.home, "CLAUDE.md"))  # subject kept
+    assert [s["name"] for s in hm.skills(spec.home)] == ["bills", "monthly-close"]
+
+
+def test_create_outside_an_app_is_refused_and_makes_nothing(client, app, monkeypatch):
+    from fused_render.experts import store, tools
+
+    monkeypatch.setattr(tools, "app_of", lambda target: "")
+    status, body = _post(client, "create", {"run_id": "run1", "name": "Loose", "about": "Things"})
+    assert status == 409 and "entry page first" in str(body) and app.links == []
+    # Nothing was made, so the same call once the app exists does not meet its own name as taken.
+    assert store.find("Loose") is None
+
+
+def test_the_edit_tools_refuse_an_expert_the_app_does_not_own(client, app, canvas):
+    from fused_render.experts import store
+
+    for name, extra in (("edit", {"about": "x"}), ("skill_save", {"skill": "s", "trigger": "t", "body": "b"}),
+                        ("skill_delete", {"skill": "sync"})):
+        status, body = _post(client, name, {"run_id": "run1", "expert": "Canvas", **extra})
+        assert status == 403 and "expert_note" in body["error"] and "breakout" in body["error"]
+    assert store.get(canvas.id).about == "Fused canvases" and os.path.isdir(
+        os.path.join(canvas.home, ".claude", "skills", "sync"))
+
+
+def test_a_busy_expert_is_never_edited(client, app, monkeypatch):
+    from fused_render.experts import expertfile, store
+
+    _post(client, "create", {"run_id": "run1", "name": "Budget", "about": "Budgets"})
+    monkeypatch.setattr(expertfile, "_busy", lambda s: True)
+    status, body = _post(client, "edit", {"run_id": "run1", "expert": "Budget", "about": "x"})
+    assert status == 409 and body["error"] == "Budget is working; try again when it is free."
+    assert _post(client, "create", {"run_id": "run1", "name": "Budget", "about": "x"})[0] == 409
+    assert store.find("Budget").about == "Budgets"
+
+
+def test_create_asks_every_time_and_the_edits_take_the_ordinary_card(approve):
+    assert approve("mcp__fused_render__expert_create")["message"] == "parked"
+    assert approve("mcp__fused_render__expert_edit")["behavior"] == "allow"  # "Always approve" answers it
+
+
+def test_the_create_card_names_the_app_and_the_allow_carries_it(monkeypatch, tmp_path):
+    ps = _ps()
+    monkeypatch.setenv("FUSED_RENDER_EXPERT_ORIGIN", "http://o")
+    monkeypatch.setattr(ps, "PERM_DIR", str(tmp_path / "run7" / "perm"))
+    (tmp_path / "run7" / "perm").mkdir(parents=True)
+    monkeypatch.setattr(ps, "_post_card_raised", lambda req_id: None)
+    monkeypatch.setattr(ps, "_await_approval", lambda req_id, key: {"decision": "allow", "scope": "once"})
+    seen = []
+    monkeypatch.setattr(ps, "_server_http", lambda origin, method, path, body, timeout=0: (
+        seen.append((path, body)) or (200, {"app": "/ws/local/budget"})))
+    out = json.loads(ps._handle_approve({"tool_name": "mcp__fused_render__expert_create",
+                                         "input": {"name": "Budget", "about": "b"}})["content"][0]["text"])
+    assert seen == [("/api/experts/tools/where", {"run_id": "run7"})]
+    assert out["updatedInput"] == {"name": "Budget", "about": "b", "app": "/ws/local/budget"}
+    (req,) = [f for f in os.listdir(tmp_path / "run7" / "perm") if f.endswith(".req.json")]
+    assert json.load(open(tmp_path / "run7" / "perm" / req))["input"]["app"] == "/ws/local/budget"
+
+
+@pytest.mark.parametrize("tool", ["expert_create", "expert_edit", "expert_skill_save", "expert_skill_delete"])
+def test_under_no_approve_the_server_raises_their_card(monkeypatch, tmp_path, tool):
+    ps = _ps()
+    monkeypatch.setenv("FUSED_RENDER_EXPERT_ORIGIN", "http://o")
+    monkeypatch.setattr(ps, "PERM_DIR", str(tmp_path))
+    monkeypatch.setattr(ps, "NO_APPROVE", True)
+    monkeypatch.setenv(ps.EXPERT_CARD_ENV, "server")
+    monkeypatch.setattr(ps, "_post_card_raised", lambda req_id: None)
+    monkeypatch.setattr(ps, "_await_approval", lambda req_id, key: {"decision": "deny", "reason": "timeout"})
+    seen = []
+    monkeypatch.setattr(ps, "_server_http", lambda origin, method, path, body, timeout=0: (
+        seen.append(path) or (200, {"text": "done", "app": ""})))
+    out = ps._dispatch("tools/call", {"name": tool, "arguments": {"expert": "Budget", "name": "Budget"}})
+    assert out["content"][0]["text"] in (ps.EXPERT_CREATE_DECLINED, ps.EXPERT_EDIT_DECLINED)
+    assert not [p for p in seen if not p.endswith("/where")]  # nothing ran
+    (req,) = [f for f in os.listdir(tmp_path) if f.endswith(".req.json")]
+    assert json.load(open(tmp_path / req))["tool"] == "mcp__fused_render__" + tool
+    monkeypatch.setenv("FUSED_EXPERT_UNATTENDED", "1")
+    assert ps._dispatch("tools/call", {"name": tool, "arguments": {}})["isError"]
+
+
+@needs_git
+@pytest.mark.parametrize("where", ["ws/local/budget", "elsewhere/budget"])
+def test_create_and_edit_with_a_real_app_folder(client, monkeypatch, tmp_path, where, canvas):
+    """Nothing mocked between the tools and `owned`: the entry page gets its meta line, the expert its owner, an
+    edit passes reach on the real ids, and an expert the app does not own is still refused. An app outside the
+    workspace and the registry counts too (the run's own folder, as `_page_scope` falls back)."""
+    from fused_render.experts import owned, store, tools, update
+
+    app_dir = tmp_path / where
+    app_dir.mkdir(parents=True)
+    (app_dir / "index.html").write_text('<html><head><meta name="fused-app"><title>B</title></head><body></body></html>')
+    monkeypatch.setattr(tools, "caller", lambda run_id: {"run_id": run_id, "session_id": "s", "backend": "claude",
+                                                         "target": str(app_dir)})
+    monkeypatch.setattr(update, "point", lambda *a: None)
+    status, body = _post(client, "create", {"run_id": "run1", "name": "Budget", "about": "Budgets"})
+    assert status == 200 and "own expert of the app budget" in body["text"], body
+    spec = store.find("Budget")
+    assert spec.app and spec.app == owned.app_id_of(str(app_dir)) and owned.declared(str(app_dir)) == [spec.id]
+    assert _post(client, "edit", {"run_id": "run1", "expert": "Budget", "about": "Bills"})[0] == 200
+    assert store.get(spec.id).about == "Bills"
+    assert _post(client, "edit", {"run_id": "run1", "expert": "Canvas", "about": "x"})[0] == 403
+
+
+@needs_git
+def test_a_task_in_a_copy_of_the_app_cannot_change_its_expert(client, monkeypatch, tmp_path):
+    """Reach is the expert's home folder, not the app id: a hand, Try or Community copy of the app (same id, same
+    page) neither edits the expert nor is told it may."""
+    import shutil
+
+    from fused_render.experts import owned, store, tools, update
+
+    app_dir, copy = tmp_path / "ws" / "budget", tmp_path / "ws" / "budget copy"
+    app_dir.mkdir(parents=True)
+    (app_dir / "index.html").write_text('<html><head><meta name="fused-app"><title>B</title></head><body></body></html>')
+    target = {"dir": str(app_dir)}
+    monkeypatch.setattr(tools, "caller", lambda run_id: {"run_id": run_id, "session_id": "s", "backend": "claude",
+                                                         "target": target["dir"]})
+    monkeypatch.setattr(update, "point", lambda *a: None)
+    assert _post(client, "create", {"run_id": "run1", "name": "Budget", "about": "Budgets"})[0] == 200
+    spec = store.find("Budget")
+    shutil.copytree(app_dir, copy)
+    assert owned.app_id_of(str(copy)) == spec.app and owned.declared(str(copy)) == [spec.id]
+    target["dir"] = str(copy)
+    for name, extra in (("edit", {"about": "x"}), ("skill_save", {"skill": "s", "trigger": "t", "body": "b"})):
+        status, body = _post(client, name, {"run_id": "run1", "expert": "Budget", **extra})
+        assert status == 403 and "expert_note" in body["error"]
+    assert _post(client, "create", {"run_id": "run1", "name": "Budget", "about": "x"})[0] == 409
+    assert store.get(spec.id).about == "Budgets"
+    assert tools.task_context(str(copy))["mine"] == [] and tools.task_context(str(app_dir))["mine"] == ["Budget"]
+
+
+@needs_git
+def test_a_revise_that_fails_part_way_commits_what_it_wrote(client, app, monkeypatch):
+    from fused_render.experts import home as hm, store
+
+    assert _post(client, "create", {"run_id": "run1", "name": "Budget", "about": "Budgets"})[0] == 200
+    spec = store.find("Budget")
+    before = int(_commits(spec.home))
+    real = hm.write_json
+
+    def full(path, data):
+        if path.endswith("expert.json"):
+            raise OSError(28, "No space left on device")
+        return real(path, data)
+    monkeypatch.setattr(hm, "write_json", full)
+    status, body = _post(client, "create", {"run_id": "run1", "name": "Budget", "about": "Changed",
+                                            "skills": [{"title": "bills", "trigger": "Bills", "body": "B."}]})
+    assert status == 500 and body["error"].startswith("Could not revise the Budget expert: No space left on device.")
+    assert int(_commits(spec.home)) == before + 1  # the skill it wrote is committed, not left half done
+    status, body = _post(client, "edit", {"run_id": "run1", "expert": "Budget", "about": "x"})
+    assert status == 500 and body["error"].startswith("Could not edit the Budget expert")
+    assert store.get(spec.id).about == "Budgets" and [s["name"] for s in hm.skills(spec.home)] == ["bills"]
+
+
+def test_a_create_naming_another_app_never_revises_that_app_s_expert(client, app, monkeypatch, tmp_path):
+    """Reach is the app the run works in: `app` naming another app's folder does not open its expert."""
+    from fused_render.experts import home as hm, owned, paths, store, tools
+
+    other = str(tmp_path / "other")
+    os.makedirs(other)
+    monkeypatch.setattr(tools, "app_of", lambda t: other if t == other else app.dir if t else "")
+    monkeypatch.setattr(owned, "app_id_of", lambda d: "f" * 16 if d == other else APP_ID if d == app.dir else None)
+    theirs = store.create("Ledger", "Their ledger")
+    theirs.app = "f" * 16
+    hm.write_json(os.path.join(theirs.home, paths.MANIFEST), theirs.manifest())
+    status, body = _post(client, "create", {"run_id": "run1", "name": "Ledger", "about": "Mine now", "app": other})
+    assert status == 409 and store.get(theirs.id).about == "Their ledger"
+
+
+def test_a_failed_link_of_any_kind_unmakes_the_expert(client, app, monkeypatch):
+    from fused_render.experts import owned, store
+
+    def boom(d, spec_id):
+        raise RuntimeError("the page is locked")
+    monkeypatch.setattr(owned, "link", boom)
+    status, body = _post(client, "create", {"run_id": "run1", "name": "Budget", "about": "Budgets"})
+    assert status == 409 and "the page is locked" in body["error"] and store.find("Budget") is None
+
+
+@needs_git
+def test_a_revise_checks_every_skill_before_writing_anything(client, app):
+    from fused_render.experts import home as hm, store
+
+    assert _post(client, "create", {"run_id": "run1", "name": "Budget", "about": "Budgets"})[0] == 200
+    spec = store.find("Budget")
+    os.makedirs(os.path.join(spec.home, ".claude", "skills"), exist_ok=True)
+    with open(os.path.join(spec.home, ".claude", "skills", "bills"), "w") as fh:
+        fh.write("a file where a skill folder would be")
+    status, body = _post(client, "create", {"run_id": "run1", "name": "Budget", "about": "Changed",
+                                            "skills": [{"title": "notes", "trigger": "Notes", "body": "N."},
+                                                       {"title": "bills", "trigger": "Bills", "body": "B."}]})
+    assert status == 400 and "bills" in body["error"]
+    assert store.get(spec.id).about == "Budgets" and hm.skills(spec.home) == []  # nothing written, not "notes"
+
+
+def test_write_settings_keeps_a_field_another_writer_changed(app):
+    from fused_render.experts import home as hm, paths, store, tools
+
+    spec = store.create("Budget", "Budgets")
+    stale = store.get(spec.id)
+    on_disk = store.get(spec.id)
+    on_disk.app = APP_ID  # `owned.link` stamped it meanwhile
+    hm.write_json(os.path.join(on_disk.home, paths.MANIFEST), on_disk.manifest())
+    fresh = tools._write_settings(stale, {"about": "Bills"}, None)
+    got = store.get(spec.id)
+    assert (got.app, got.about) == (APP_ID, "Bills") and (fresh.app, fresh.about) == (APP_ID, "Bills")
+    store.delete(spec.id, tombstone=False)
+    with pytest.raises(ValueError):
+        tools._write_settings(stale, {"about": "x"}, None)
+    assert not os.path.exists(stale.home)  # no ghost home written

@@ -22,7 +22,7 @@ def test_create_lays_out_an_ordinary_claude_code_project():
     assert os.path.isdir(os.path.join(h, "inbox")) and os.path.isdir(os.path.join(h, ".claude", "skills"))
     assert json.load(open(os.path.join(h, "expert.json"))) == {
         "id": s.id, "name": "Canvas", "about": "Fused canvases", "folder": "", "face": None, "backend": "claude",
-        "model": "sonnet", "effort": "medium"}
+        "model": "sonnet", "effort": "medium", "app": ""}
     log = subprocess.run(["git", "-C", h, "log", "--format=%s"], capture_output=True, text=True).stdout
     assert log.split() == ["Created"]
 

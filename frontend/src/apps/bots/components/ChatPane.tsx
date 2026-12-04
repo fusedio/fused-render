@@ -39,7 +39,9 @@ export function ChatPane() {
   const spec = b?.expert, specClear = useRef<(() => void) | null>(null);
 
   // Subtitle only while something is happening; an idle bot is just its name. An expert's chat shows its own.
-  const sub = !b || b.status === "idle" || spec ? "" : (b.status === "running" && b.note ? b.note : statusLabel(b)) + (b.title ? " · " + b.title : "");
+  // An expert an app owns says which (its own experts say nothing).
+  const sub = spec ? (spec.app_name ? `from ${spec.app_name}` : "")
+    : !b || b.status === "idle" ? "" : (b.status === "running" && b.note ? b.note : statusLabel(b)) + (b.title ? " · " + b.title : "");
   // Something to clear (lib/commands canClear, shared with the composer's /clear): an idle bot whose newest shown
   // message is not already a Clear context marker.
   const clear = canClear(b, b ? eventsOf(b.id) : []), clearable = clear.ok;

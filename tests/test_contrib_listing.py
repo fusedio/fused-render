@@ -311,6 +311,78 @@ def test_unpushed_tip_is_refused_and_publish_now_offered(w):
     assert decided["actions"][0]["id"] == "publish-now"
 
 
+def _with_expert(w, monkeypatch):
+    """The app names an expert of its own (experts/owned.py), committed and pushed: a copy level with GitHub."""
+    from fused_render.experts import owned, paths, store
+
+    monkeypatch.setenv("FUSED_RENDER_EXPERTS", "1")
+    for var in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
+        monkeypatch.setenv(var, "test")
+    for var in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
+        monkeypatch.setenv(var, "test@example.invalid")
+    paths._reset()
+    monkeypatch.setattr(store, "live_runs", lambda home: [])
+    s = store.create("Sines", "Sine waves")
+    owned.link(w.app, s.id)
+    git(w.app, "commit", "-q", "-am", "Name the expert")
+    git(w.app, "push", "-q", "origin", "HEAD:main")
+    return s
+
+
+def test_a_level_copy_whose_pack_push_fails_still_lists(w, monkeypatch):
+    """Item 9: a pack commit that cannot be pushed (a protected branch) is undone: HEAD is back at GitHub's tip,
+    the tree as it was before packing, the listing goes out at that tip, and the expert is refused."""
+    from fused_render.contrib import listing, ownsync
+    from fused_render.experts import owned
+
+    s = _with_expert(w, monkeypatch)
+    tip = w.fake.tip(REPO)
+    real = ownsync._publish_git
+
+    def refused(root, *args):
+        if args[:1] == ("push",):
+            return (1, b"", b"remote: protected branch hook declined")
+        return real(root, *args)
+    monkeypatch.setattr(ownsync, "_publish_git", refused)
+    out = listing.publish(w.app, _details())
+    assert out["ok"] and git(w.app, "rev-parse", "HEAD") == tip == w.fake.tip(REPO)
+    assert git(w.app, "status", "--porcelain") == ""
+    assert not os.path.exists(os.path.join(w.app, owned.packed_name(s.id)))
+    _pr, row = _row_at_head(w, out["pr"]["number"])
+    assert row["commit"] == tip
+    experts = out["experts"]
+    assert experts["written"] == [] and experts["included"] == []
+    assert [(r["id"], r["stale"]) for r in experts["refused"]] == [(s.id, False)]
+    assert experts["refused"][0]["why"].startswith("it could not be pushed to GitHub")
+
+
+def test_a_pack_that_cannot_be_committed_still_lists(w, monkeypatch):
+    from fused_render.contrib import listing, replay
+    from fused_render.experts import owned
+
+    s = _with_expert(w, monkeypatch)
+    tip = w.fake.tip(REPO)
+    monkeypatch.setattr(replay, "commit_edits_locked", lambda *a, **k: None)  # git refused the commit
+    out = listing.publish(w.app, _details())
+    assert out["ok"] and git(w.app, "rev-parse", "HEAD") == tip and git(w.app, "status", "--porcelain") == ""
+    assert not os.path.exists(os.path.join(w.app, owned.packed_name(s.id)))
+    assert out["experts"]["written"] == [] and out["experts"]["included"] == []
+    assert [r["id"] for r in out["experts"]["refused"]] == [s.id]
+
+
+def test_a_level_copy_lists_with_its_packed_expert(w, monkeypatch):
+    from fused_render.contrib import listing
+    from fused_render.experts import owned
+
+    s = _with_expert(w, monkeypatch)
+    tip = w.fake.tip(REPO)
+    out = listing.publish(w.app, _details())
+    head = git(w.app, "rev-parse", "HEAD")
+    assert out["ok"] and head != tip and git(w.app, "rev-parse", "HEAD^") == tip and w.fake.tip(REPO) == head
+    assert [r["id"] for r in out["experts"]["included"]] == [s.id]
+    assert out["experts"]["written"] == [os.path.join(w.app, owned.packed_name(s.id))]
+
+
 def test_doctor_gate_refuses_a_publish(w):
     from fused_render.contrib import actions_listing, listing
     from fused_render.contrib.jobs import PlainError

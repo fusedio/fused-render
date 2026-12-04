@@ -8,13 +8,14 @@ from __future__ import annotations
 
 import functools
 import os
+import threading
 import time
 
 from fastapi import APIRouter, Body, Header, Query
 from fastapi.responses import JSONResponse
 
 from fused_render.server.common import _error, _require_fused
-from fused_render.experts import appdoor, chat, history, launch, notes, services, show, store, tasks, update
+from fused_render.experts import appdoor, chat, history, launch, notes, owned, services, show, store, tasks, update
 from fused_render.bots import tasktools
 from fused_render.experts import home as hm
 
@@ -59,7 +60,49 @@ def _created(home: str) -> float:
     return getattr(st, "st_birthtime", None) or st.st_mtime
 
 
-def _row(s: store.Expert) -> dict:
+# The app that owns an expert, for its row's "from <App>" line: its home folder (`owned.home_of`), else by one walk
+# of the workspace, kept for a short while since the Bots page polls the list.
+_PLACES_TTL_S = 30.0
+_PLACES: dict = {"at": 0.0, "map": None, "root": None}
+_PLACES_LOCK = threading.Lock()
+
+
+def _workspace_apps_by_id() -> dict[str, str]:
+    from fused_render import app_hidden, app_listing
+    from fused_render import app_id as app_identity
+    from fused_render.shell.seed import fused_dir
+
+    root = fused_dir()  # kept per root: the workspace can move (FUSED_RENDER_DIR, tests)
+    with _PLACES_LOCK:
+        if _PLACES["map"] is not None and _PLACES["root"] == root and \
+                time.monotonic() - _PLACES["at"] < _PLACES_TTL_S:
+            return _PLACES["map"]
+    found: dict[str, str] = {}
+    try:
+        for r in app_hidden.drop_hidden(app_listing.discover_workspace_apps(root)):
+            aid = app_identity.app_id(r["entry_html"]) if r.get("entry_html") else None
+            if aid and aid not in found:
+                found[aid] = r["path"]
+    except Exception:  # noqa: BLE001 - an unwalkable workspace names no app
+        found = {}
+    with _PLACES_LOCK:
+        _PLACES.update(at=time.monotonic(), map=found, root=root)
+    return found
+
+
+def _app_place(s: store.Expert, cache: dict) -> dict:
+    """`{app_name, app_dir}` of the installed app that owns `s`, both None when it owns none or none is found."""
+    if not s.app:
+        return {"app_name": None, "app_dir": None}
+    where = owned.home_of(s)
+    if where is None:
+        if s.app not in cache:
+            cache[s.app] = _workspace_apps_by_id().get(s.app)
+        where = cache[s.app]
+    return {"app_name": os.path.basename(where.rstrip(os.sep)) if where else None, "app_dir": where}
+
+
+def _row(s: store.Expert, places: dict | None = None) -> dict:
     st = chat.load(s.home)
     # After Clear, the folded chat's last message keeps the row's place.
     last = chat.last(s.home, st["main"] or (st["folded"][-1]["session_id"] if st["folded"] else ""))
@@ -69,13 +112,15 @@ def _row(s: store.Expert) -> dict:
             # opened the Learning tab.
             "updating": update.learning(s.home), "last_update": st["last_update"] or None,
             "new": st["last_update"] > st["seen"],
-            "pinned": bool(st.get("pinned"))}  # at the top of the Bots list (chat.set_pinned)
+            "pinned": bool(st.get("pinned")),  # at the top of the Bots list (chat.set_pinned)
+            **_app_place(s, {} if places is None else places)}
 
 
 @router.get(P)
 @_handled
 def experts_list():
-    return [_row(store.settle_backend(s)) for s in store.all()]
+    places: dict = {}  # one lookup per owning app per request
+    return [_row(store.settle_backend(s), places) for s in store.all()]
 
 
 @router.post(P)
@@ -89,6 +134,113 @@ def experts_create(body: dict = Body(...), x_fused: str | None = Header(default=
     pick = {k: str(f[k]) for k in ("model", "effort") if k in f}
     return _row(store.create(str(f.get("name") or ""), str(f.get("about") or ""), str(f.get("folder") or ""),
                              f.get("face"), backend=backend, **pick))
+
+
+# ------------------------------------------------------- experts an app owns ---
+# The shell's app page names the app by its folder (`app`); a page names none: its app is the one the
+# X-Fused-Page header resolves to (`routers/tasks._page_scope`, the bots' door's rule), and with that header only
+# the reads and `restore` answer, for that app alone. Declared before the `/{spec_id}/…` routes.
+def _owned_app(app, x_fused_page) -> tuple[str, bool]:
+    """`(app folder, from a page)`. Raises ValueError."""
+    if x_fused_page:
+        from fused_render.server.routers.tasks import _page_scope  # lazy: that router imports half the server
+
+        _page, app_dir, _entry = _page_scope(x_fused_page)
+        if not app_dir:
+            raise ValueError("X-Fused-Page must name the calling page by its absolute path")
+        return app_dir, True
+    app = os.path.expanduser(str(app or "").strip())
+    if not app or not os.path.isabs(app):
+        raise ValueError("app: expected the app's absolute folder")
+    app = os.path.normpath(app)
+    if not os.path.isdir(app):
+        raise ValueError(f"{app} is not a folder")
+    return app, False
+
+
+def _shell_only(body, x_fused, x_fused_page):
+    """The app folder of a shell-only write, else the refusal to answer. Raises ValueError."""
+    if guard := _require_fused(x_fused):
+        return None, guard
+    if x_fused_page:
+        return None, _error("only the Fused Render app can change which experts an app owns", 403)
+    body = body if isinstance(body, dict) else {}
+    return _owned_app(body.get("app"), None)[0], None
+
+
+@router.get(P + "/owned")
+@_handled
+def experts_owned(app: str = Query(default=""), x_fused_page: str | None = Header(default=None)):
+    """`{experts: owned.resolve}` for the calling page's app, or `?app=` for the shell."""
+    app_dir, _page = _owned_app(app, x_fused_page)
+    return {"experts": owned.resolve(app_dir)}
+
+
+@router.post(P + "/owned/link")
+@_handled
+def experts_owned_link(body: dict = Body(...), x_fused: str | None = Header(default=None),
+                       x_fused_page: str | None = Header(default=None)):
+    """`{app, expert}`: make an existing expert the app's own."""
+    app_dir, refused = _shell_only(body, x_fused, x_fused_page)
+    if refused:
+        return refused
+    return {**owned.link(app_dir, str(body.get("expert") or "")), "experts": owned.resolve(app_dir)}
+
+
+@router.post(P + "/owned/create")
+@_handled
+def experts_owned_create(body: dict = Body(...), x_fused: str | None = Header(default=None),
+                         x_fused_page: str | None = Header(default=None)):
+    """`{app, name, about}`: a new expert, made the app's own. A link that is refused takes the new expert back."""
+    app_dir, refused = _shell_only(body, x_fused, x_fused_page)
+    if refused:
+        return refused
+    if not owned._entry(app_dir):
+        raise ValueError(f"{app_dir} is not an app")
+    s = store.create(str(body.get("name") or ""), str(body.get("about") or ""))
+    try:
+        linked = owned.link(app_dir, s.id)
+    except Exception:
+        store.delete(s.id, tombstone=False)
+        raise
+    return {**linked, "experts": owned.resolve(app_dir)}
+
+
+@router.post(P + "/owned/unlink")
+@_handled
+def experts_owned_unlink(body: dict = Body(...), x_fused: str | None = Header(default=None),
+                         x_fused_page: str | None = Header(default=None)):
+    """`{app, expert}` (`expert` the declared id): the app no longer owns it; the expert stays, as the user's own."""
+    app_dir, refused = _shell_only(body, x_fused, x_fused_page)
+    if refused:
+        return refused
+    owned.unlink(app_dir, str(body.get("expert") or ""))
+    return {"ok": True, "experts": owned.resolve(app_dir)}
+
+
+@router.post(P + "/owned/pack")
+@_handled
+def experts_owned_pack(body: dict = Body(...), x_fused: str | None = Header(default=None),
+                       x_fused_page: str | None = Header(default=None)):
+    """`{app}`: write the app's packed expert files now (`owned.pack`: `{written, included, refused}`)."""
+    app_dir, refused = _shell_only(body, x_fused, x_fused_page)
+    if refused:
+        return refused
+    return owned.pack(app_dir)
+
+
+@router.post(P + "/owned/restore")
+@_handled
+def experts_owned_restore(body: dict = Body(default=None), x_fused: str | None = Header(default=None),
+                          x_fused_page: str | None = Header(default=None)):
+    """`{expert}` (the declared id), plus `{app}` from the shell: bring back an expert the user deleted. From a page
+    only its own app's (`app` in the body is then ignored)."""
+    if guard := _require_fused(x_fused):
+        return guard
+    body = body if isinstance(body, dict) else {}
+    app_dir, _page = _owned_app(body.get("app"), x_fused_page)
+    row = owned.restore(app_dir, str(body.get("expert") or ""))
+    return {"ok": True, "expert": row, "experts": owned.resolve(app_dir)}
 
 
 @router.patch(P + "/{spec_id}")

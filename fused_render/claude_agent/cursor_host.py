@@ -153,9 +153,12 @@ _INPUT_KEYS = {"execute": ("command", "cmd"),
                "read": ("file_path", "path", "filePath", "file"),
                "fetch": ("url",), "search": ("pattern", "query", "searchTerm")}
 _MCP_SERVER = "fused_render"
-#: A task's breakout offer (permission_server `EXPERT_BREAKOUT`), whose card
-#: the permission server raises itself for this host (`server_asks`).
-_EXPERT_BREAKOUT = "mcp__fused_render__expert_breakout"
+#: A task's expert tools whose card the permission server raises itself for
+#: this host (`server_asks`, permission_server `_EXPERT_CARDED`): the
+#: breakout offer, a new expert for the app, and the three edits of the
+#: app's own expert.
+_EXPERT_CARDED = tuple("mcp__fused_render__expert_" + t for t in (
+    "breakout", "create", "edit", "skill_save", "skill_delete"))
 #: How Cursor titles an MCP call's permission card: `<server>: <tool>`.
 _MCP_TITLE = re.compile(r"^(?P<server>[A-Za-z0-9_.-]+): (?P<tool>[A-Za-z0-9_.-]+)$")
 #: fused's own pane-server tools (permission_server.py).
@@ -878,7 +881,8 @@ class _Host:
         # through (D4); its MCP servers' tools are respelled to Claude's
         # names (`_map_tool`'s `servers`), as the pane tool already is; and
         # the tools its spec says ask every time (`ask`: a new canvas, a new
-        # task), like a task's `expert_breakout` (agent.py `_EXPERTS_FILE`),
+        # task), like a task's breakout, create and edits (agent.py
+        # `_EXPERTS_FILE`),
         # get their card from the SERVER whatever the mode (experts/launch.py
         # `ask_card`, permission_server `_handle_expert`), so Cursor's own
         # card for such a call is answered allow here without a card: one
@@ -887,7 +891,7 @@ class _Host:
         self.unattended = bool((spec.get("policy_env") or {}).get("FUSED_EXPERT_UNATTENDED"))
         self.server_asks = frozenset(
             [str(t) for t in (spec.get("ask") or []) if isinstance(t, str)]
-            + ([_EXPERT_BREAKOUT] if os.path.exists(os.path.join(self.run_dir, "experts.on")) else []))
+            + (list(_EXPERT_CARDED) if os.path.exists(os.path.join(self.run_dir, "experts.on")) else []))
         self.mcp_servers = tuple(sorted(
             (_read_json(os.path.join(self.run_dir, "mcp.json")) or {}).get("mcpServers") or {},
             key=len, reverse=True))
