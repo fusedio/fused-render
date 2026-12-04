@@ -569,8 +569,14 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   outline-offset: 2px;
 }
 
+/* Over the card's link (z 1), so its actions take the pointer; everywhere
+   else it falls through to the link. Its paint containment makes it a
+   stacking context: without this z-index the actions' own z-index stays
+   inside it and the link covers them. */
 .canvas-card-thumb {
   position: relative;
+  z-index: 2;
+  pointer-events: none;
   aspect-ratio: 16 / 9;
   /* Clips the drawing's hover zoom to the thumb's own corners. */
   border-radius: 4px;
@@ -687,6 +693,7 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
 /* baseui's mini secondary button, as the hosted card overrides it: a frosted
    plate of the page colour that inverts on hover. */
 .canvas-card-action {
+  pointer-events: auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
