@@ -515,12 +515,34 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   background: var(--bg-alt);
   color: var(--fg);
   transform: translateY(0);
+  /* THE HOVER IS COMPOSITOR-ONLY: every property it changes is a transform
+     or an opacity on a layer of its own (`will-change`), so a hover is no
+     JS, no layout and no repaint — the card, its drawing and its text are
+     rasterised once and only moved or faded. */
+  will-change: transform;
+  transition: transform 0.15s ease;
 }
 
-.canvas-card.is-hovered:not(.is-inert) {
-  border-color: var(--fg);
-  transform: translateY(-2px);
+/* The hover's ring and shadow, faded in over the resting border. */
+.canvas-card::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border: 1px solid var(--fg);
+  border-radius: 10px;
   box-shadow: 0 4px 16px var(--shadow-sm);
+  opacity: 0;
+  pointer-events: none;
+  will-change: opacity;
+  transition: opacity 0.15s ease;
+}
+
+.canvas-card:hover:not(.is-inert) {
+  transform: translateY(-2px);
+}
+
+.canvas-card:hover:not(.is-inert)::after {
+  opacity: 1;
 }
 
 .canvas-card.is-inert {
@@ -550,6 +572,9 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
 .canvas-card-thumb {
   position: relative;
   aspect-ratio: 16 / 9;
+  /* Clips the drawing's hover zoom to the thumb's own corners. */
+  border-radius: 4px;
+  contain: layout paint;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -609,6 +634,22 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   display: block;
   border-radius: 4px;
   background: var(--canvas-sketch-bg);
+  /* The card's hover: the drawing zooms in a touch. Its own layer from the
+     start, so the zoom never re-rasterises the SVG. */
+  will-change: transform;
+  transition: transform 0.25s ease;
+}
+
+.canvas-card:hover:not(.is-inert) .canvas-card-sketch {
+  transform: scale(1.04);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas-card,
+  .canvas-card::after,
+  .canvas-card-sketch {
+    transition: none;
+  }
 }
 
 /* Only a canvas with zero UDFs lands here — there is nothing to tile. */
@@ -695,18 +736,16 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
 /* Focus anywhere in the card shows them too: `visibility: hidden` takes a
    button out of the tab order, so a keyboard user tabbing onto the card's
    link must already see (and be able to reach) its actions. */
-.canvas-card.is-hovered:not(.is-inert) .canvas-card-action.is-hover-only,
+.canvas-card:hover:not(.is-inert) .canvas-card-action.is-hover-only,
 .canvas-card:focus-within:not(.is-inert) .canvas-card-action.is-hover-only {
   opacity: 1;
   visibility: visible;
 }
 
-/* Title left, UDF count right (hover only). */
+/* Title across the line; the UDF count fades in over its right end on hover
+   (CardTitle). Nothing here moves on a hover: the count is always laid out. */
 .canvas-card-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: 12px;
-  align-items: center;
+  position: relative;
   min-width: 0;
 }
 
@@ -722,25 +761,78 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   color: var(--fg);
 }
 
-.canvas-card-name-run {
-  display: inline-block;
-  white-space: nowrap;
+.canvas-card-name-fit {
+  display: block;
+  overflow: hidden;
 }
 
-/* Measured, never seen: the middle-truncated copy below stands in at rest. */
-.canvas-card-name-run.is-measure {
+/* The full name: measured always, seen only while a long one slides. */
+.canvas-card-name-run {
   position: absolute;
   left: 0;
   top: 0;
-  visibility: hidden;
+  display: inline-block;
+  white-space: nowrap;
+  opacity: 0;
   pointer-events: none;
 }
 
+.canvas-card-name.is-long .canvas-card-name-run,
+.canvas-card-name.is-long .canvas-card-name-fit {
+  will-change: opacity, transform;
+}
+
+.canvas-card:hover:not(.is-inert) .canvas-card-name.is-long .canvas-card-name-run {
+  opacity: 1;
+  animation: canvas-card-marquee var(--marquee-cycle, 6s) linear infinite;
+}
+
+.canvas-card:hover:not(.is-inert) .canvas-card-name.is-long .canvas-card-name-fit {
+  opacity: 0;
+}
+
+/* A pause at the start, then to the end and back (CardTitle's
+   MARQUEE_SLIDE_SHARE is the 84 %). */
+@keyframes canvas-card-marquee {
+  0%,
+  16% {
+    transform: translateX(0);
+  }
+  58% {
+    transform: translateX(var(--marquee-shift, 0));
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+
 .canvas-card-count {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding-left: 16px;
   font-size: 12px;
-  line-height: 16px;
+  line-height: 20px;
   white-space: nowrap;
   color: var(--fg-faint);
+  background: linear-gradient(to right, transparent, var(--bg-alt) 12px);
+  opacity: 0;
+  pointer-events: none;
+  will-change: opacity;
+}
+
+.canvas-card:hover:not(.is-inert) .canvas-card-count {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas-card:hover .canvas-card-name.is-long .canvas-card-name-run {
+    opacity: 0;
+    animation: none;
+  }
+  .canvas-card:hover .canvas-card-name.is-long .canvas-card-name-fit {
+    opacity: 1;
+  }
 }
 
 /* The last list check added this canvas: an accent border, a ring that fades,

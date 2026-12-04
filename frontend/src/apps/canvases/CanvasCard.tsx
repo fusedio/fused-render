@@ -28,7 +28,7 @@
 // in place, a modified click opens a new window — for a canvas not cloned yet
 // the new-window path clones first, since its workspace page cannot open a
 // canvas that has no folder.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import previewTile from "@assets/canvas-preview-tile.png";
 import { Loader2 } from "lucide-react";
 import { isNewTabShift } from "@platform/lib/workspace-bridge";
@@ -114,7 +114,9 @@ const IconNewTab = () => (
 // Names this short never marquee (the client's MARQUEE_MAX_CHARS_WITHOUT_ANIMATION).
 const MARQUEE_MIN_CHARS = 22;
 const MARQUEE_PX_PER_SEC = 45;
-const MARQUEE_PAUSE_SEC = 1;
+// The two slides take this share of a round; the rest is the pause at the
+// start (the `canvas-card-marquee` keyframes, canvases.css).
+const MARQUEE_SLIDE_SHARE = 0.84;
 
 let measureCtx: CanvasRenderingContext2D | null = null;
 
@@ -140,27 +142,30 @@ function middleTruncate(text: string, width: number, font: string): string {
   return text.slice(0, head) + "…" + text.slice(text.length - (lo - head));
 }
 
-function prefersReducedMotion(): boolean {
-  return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-}
-
-/** The title line: middle-truncated at rest; on hover, a name that overflows
- *  (and is long enough to be worth it) slides to its end and back at a
- *  constant speed, pausing a second per round — the client's
- *  BackAndForthMarqueeText. */
-function MarqueeTitle({ text, active }: { text: string; active: boolean }) {
+/** The title line: middle-truncated at rest; on the card's hover, a name
+ *  that overflows (and is long enough to be worth it) slides to its end and
+ *  back at a constant speed, pausing per round — the client's
+ *  BackAndForthMarqueeText — with the UDF count faded in at its right.
+ *
+ *  The hover itself runs no JS: both copies of the name and the count are
+ *  always in the page, and CSS `:hover` only fades them (opacity) and runs
+ *  the slide (transform). What the slide needs (how far, how long) is
+ *  measured here at mount and on a resize, never per hover. */
+function CardTitle({ text, count }: { text: string; count: string }) {
   const boxRef = useRef<HTMLSpanElement>(null);
   const runRef = useRef<HTMLSpanElement>(null);
+  const countRef = useRef<HTMLSpanElement>(null);
   const [shown, setShown] = useState(text);
   const [overflow, setOverflow] = useState(0);
+  const [countW, setCountW] = useState(0);
 
   const measure = useCallback(() => {
     const box = boxRef.current;
     const run = runRef.current;
     if (!box || !run) return;
-    const full = run.scrollWidth;
     const width = box.clientWidth;
-    setOverflow(Math.max(0, Math.ceil(full - width)));
+    setOverflow(Math.max(0, Math.ceil(run.scrollWidth - width)));
+    setCountW(countRef.current?.offsetWidth ?? 0);
     const cs = getComputedStyle(box);
     setShown(middleTruncate(text, width, `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`));
   }, [text]);
@@ -172,37 +177,35 @@ function MarqueeTitle({ text, active }: { text: string; active: boolean }) {
     const ro = new ResizeObserver(measure);
     ro.observe(box);
     return () => ro.disconnect();
-  }, [measure]);
+  }, [measure, count]);
 
-  const marquee =
-    active && overflow > 0 && text.length >= MARQUEE_MIN_CHARS && !prefersReducedMotion();
-
-  useEffect(() => {
-    const run = runRef.current;
-    if (!marquee || !run) return;
-    const leg = overflow / MARQUEE_PX_PER_SEC;
-    const cycle = 2 * leg + MARQUEE_PAUSE_SEC;
-    const anim = run.animate(
-      [
-        { transform: "translateX(0)", offset: 0 },
-        { transform: `translateX(-${overflow}px)`, offset: leg / cycle },
-        { transform: "translateX(0)", offset: (2 * leg) / cycle },
-        { transform: "translateX(0)", offset: 1 },
-      ],
-      { duration: cycle * 1000, iterations: Infinity, easing: "linear" },
-    );
-    return () => anim.cancel();
-  }, [marquee, overflow]);
+  const long = overflow > 0 && text.length >= MARQUEE_MIN_CHARS;
+  // On hover the count covers the line's right end: slide past it too.
+  const shift = overflow + (long ? countW : 0);
+  const cycle = (2 * shift) / MARQUEE_PX_PER_SEC / MARQUEE_SLIDE_SHARE;
+  const style = long
+    ? ({ "--marquee-shift": `-${shift}px`, "--marquee-cycle": `${cycle.toFixed(2)}s` } as React.CSSProperties)
+    : undefined;
 
   return (
-    <span ref={boxRef} className="canvas-card-name" title={overflow > 0 && !marquee ? text : undefined}>
-      {/* The full run is always mounted (it is what overflow is measured on);
-          at rest it hides behind the middle-truncated copy. */}
-      <span ref={runRef} className={"canvas-card-name-run" + (marquee ? "" : " is-measure")}>
-        {text}
+    <>
+      <span
+        ref={boxRef}
+        className={"canvas-card-name" + (long ? " is-long" : "")}
+        style={style}
+        title={overflow > 0 && !long ? text : undefined}
+      >
+        {/* The full run: what overflow is measured on, and what slides on
+            hover. At rest the middle-truncated copy stands in. */}
+        <span ref={runRef} className="canvas-card-name-run" aria-hidden>
+          {text}
+        </span>
+        <span className="canvas-card-name-fit">{shown}</span>
       </span>
-      {!marquee && <span className="canvas-card-name-fit">{shown}</span>}
-    </span>
+      <span ref={countRef} className="canvas-card-count">
+        {count}
+      </span>
+    </>
   );
 }
 
@@ -265,7 +268,6 @@ export function CanvasCard({
   onDelete,
   onToggleFavourite,
 }: CanvasCardProps) {
-  const [hovered, setHovered] = useState(false);
   const [brokenThumb, setBrokenThumb] = useState<string | null>(null);
   const title = canvasDisplayName(canvas.name);
   // The clone's own *.py count wins when we have one (it sees local edits not
@@ -289,14 +291,10 @@ export function CanvasCard({
 
   return (
     <div
-      className={
-        "canvas-card" +
-        (hovered ? " is-hovered" : "") +
-        (inert ? " is-inert" : "") +
-        (isNew ? " is-new" : "")
-      }
-      onMouseOver={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+      // The whole hover — lift, ring, actions, title slide, count, drawing
+      // zoom — is CSS `:hover` on compositor-only properties (canvases.css):
+      // no JS, no layout and no repaint per hover.
+      className={"canvas-card" + (inert ? " is-inert" : "") + (isNew ? " is-new" : "")}
     >
       {isNew && <span className="canvas-card-new">New</span>}
       <a
@@ -444,12 +442,7 @@ export function CanvasCard({
         </span>
       </div>
       <div className="canvas-card-body">
-        <MarqueeTitle text={title} active={hovered} />
-        {hovered && (
-          <span className="canvas-card-count">
-            {udfCount} UDF{udfCount === 1 ? "" : "s"}
-          </span>
-        )}
+        <CardTitle text={title} count={`${udfCount} UDF${udfCount === 1 ? "" : "s"}`} />
       </div>
       {loading && (
         <div

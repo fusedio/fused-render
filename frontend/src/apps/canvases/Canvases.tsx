@@ -777,6 +777,18 @@ export default function Canvases() {
     }
   };
 
+  // Open a canvas page. Off a workspace this page navigates away; in tabs
+  // mode the host opens it in a new tab, or shows the tab already on that
+  // canvas (D1585), and THIS page stays — so every open path must put its
+  // busy state back. True when this page is still here after the hop (also
+  // when its leave guard refused it).
+  const goToCanvas = async (name: string): Promise<boolean> => {
+    if (!env) return false;
+    const from = window.location.pathname;
+    await navigateUrl(canvasWorkspacePath(env, name));
+    return window.location.pathname === from;
+  };
+
   const onOpen = async (canvas: CanvasEntry) => {
     if (!env) return;
     setBusy(canvas.name);
@@ -787,11 +799,16 @@ export default function Canvases() {
       // watcher hasn't pushed yet (e.g. after a server restart).
       if (!canvas.cloned) await cloneCanvas(env, canvas.name);
       await startSyncForOpen(env, canvas.name);
-      navigateUrl(canvasWorkspacePath(env, canvas.name));
+      if (!(await goToCanvas(canvas.name))) return;
+      if (!canvas.cloned) {
+        setCanvases((prev) =>
+          prev ? prev.map((c) => (c.name === canvas.name ? { ...c, cloned: true } : c)) : prev,
+        );
+      }
     } catch (e) {
       setError((e as Error).message, e);
-      setBusy(null);
     }
+    setBusy(null);
   };
 
   // The card's "Open canvas in new tab": a cloned canvas's workspace opens
@@ -930,7 +947,9 @@ export default function Canvases() {
       void refresh();
       return;
     }
-    navigateUrl(canvasWorkspacePath(env, name));
+    if (!(await goToCanvas(name))) return;
+    setCopying(null);
+    void refresh();
   };
 
   // The clash dialog's Open existing: the account's own canvas, opened as
@@ -942,7 +961,7 @@ export default function Canvases() {
     try {
       if (!existing.cloned) await cloneCanvas(env, existing.name);
       await startSyncForOpen(env, existing.name);
-      navigateUrl(canvasWorkspacePath(env, existing.name));
+      if (await goToCanvas(existing.name)) setCopying(null);
     } catch (e) {
       setCopying(null);
       setError((e as Error).message, e);
@@ -1013,7 +1032,9 @@ export default function Canvases() {
     await createCanvas(env, name);
     await cloneCanvas(env, name);
     await startSyncForOpen(env, name);
-    navigateUrl(canvasWorkspacePath(env, name));
+    if (!(await goToCanvas(name))) return;
+    setCreating(false);
+    void refresh();
   };
 
   // Upload mode's Create: the zip becomes canvas `name` on the server, then
@@ -1035,7 +1056,9 @@ export default function Canvases() {
       void refresh();
       return;
     }
-    navigateUrl(canvasWorkspacePath(env, name));
+    if (!(await goToCanvas(name))) return;
+    setUploadFile(null);
+    void refresh();
   };
 
   // Where this env's clones land, as the dialog prints it (`~/…`).
