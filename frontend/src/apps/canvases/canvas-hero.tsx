@@ -177,10 +177,11 @@ export function canvasHeroFor(name: string): boolean {
 }
 
 /** Lift `thumb`'s sketch into the hero and grow it to the canvas frame.
- *  Returns a cancel (an open that failed: the hero fades out). */
-export function launchCanvasHero(opts: { thumb: HTMLElement; sketch: Sketch; name: string }) {
+ *  Returns a cancel (an open that failed: the hero fades out). `onDone`:
+ *  the hero is gone, for whatever reason. */
+export function launchCanvasHero(opts: { thumb: HTMLElement; sketch: Sketch; name: string; onDone?: () => void }) {
   active?.cancel();
-  const { thumb, sketch, name } = opts;
+  const { thumb, sketch, name, onDone } = opts;
   const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
   const host = document.createElement("div");
@@ -316,10 +317,15 @@ export function launchCanvasHero(opts: { thumb: HTMLElement; sketch: Sketch; nam
   // The canvas page mounted: its frame box is the real target.
   let pendingBox: Box | null = null;
   let retargetRaf = 0;
+  // A retarget is easing the hero to the real box: it does not cover that
+  // box yet (the cover stays, the hero does not leave).
+  let retargeting = false;
   const retarget = (to: Box) => {
     pendingBox = null;
     cancelAnimationFrame(retargetRaf);
+    retargeting = false;
     if (sameBox(to, box)) return;
+    retargeting = true;
     const fromBox = box;
     const toCam = ghostCam(to);
     const t0 = performance.now();
@@ -331,7 +337,7 @@ export function launchCanvasHero(opts: { thumb: HTMLElement; sketch: Sketch; nam
       toCam.z,
     );
     const step = (now: number) => {
-      const p = Math.min(1, (now - t0) / RETARGET_MS);
+      const p = reduce ? 1 : Math.min(1, (now - t0) / RETARGET_MS);
       const e = ease(p);
       const b: Box = {
         left: lerp(fromBox.left, to.left, e),
@@ -342,7 +348,10 @@ export function launchCanvasHero(opts: { thumb: HTMLElement; sketch: Sketch; nam
       place(b);
       setFrame(b, p < 1 ? ghostCam(b) : toCam, 1, 1, 1);
       if (p < 1) retargetRaf = requestAnimationFrame(step);
-      else render(to, toCam.z);
+      else {
+        render(to, toCam.z);
+        retargeting = false;
+      }
     };
     retargetRaf = requestAnimationFrame(step);
   };
@@ -355,7 +364,12 @@ export function launchCanvasHero(opts: { thumb: HTMLElement; sketch: Sketch; nam
     watchRaf = requestAnimationFrame(watch);
     if (done) return;
     const el = document.querySelector(`[${FRAME_BOX_ATTR}]`);
-    if (!el) return;
+    // The canvas page came and went (its Back before it was ready): there
+    // is nothing left to stand in for.
+    if (!el) {
+      if (mounted) leave("gone");
+      return;
+    }
     const b = boxOf(el);
     if (b.width < 10 || b.height < 10) return;
     if (!mounted) {
@@ -364,11 +378,13 @@ export function launchCanvasHero(opts: { thumb: HTMLElement; sketch: Sketch; nam
       mounted = true;
       rememberBox(b);
       backdrop.style.pointerEvents = "none";
-      backdrop.animate([{ opacity: backdrop.style.opacity }, { opacity: 0 }], {
-        duration: 120,
-        easing: "ease-out",
-        fill: "forwards",
-      });
+      if (reduce) backdrop.style.opacity = "0";
+      else
+        backdrop.animate([{ opacity: backdrop.style.opacity }, { opacity: 0 }], {
+          duration: 120,
+          easing: "ease-out",
+          fill: "forwards",
+        });
     }
     if (!lifted) {
       cover.style.display = "block";
@@ -377,14 +393,15 @@ export function launchCanvasHero(opts: { thumb: HTMLElement; sketch: Sketch; nam
       cover.style.width = `${b.width}px`;
       cover.style.height = `${b.height}px`;
     }
-    // The cover goes once the hero covers the whole frame box.
-    if (grown && !lifted) {
-      lifted = true;
-      cover.remove();
-    }
     if (!sameBox(b, box)) {
       if (grown) retarget(b);
       else pendingBox = b;
+    }
+    // The cover goes once the hero covers the whole frame box: grown, and
+    // at that box (not still easing to it).
+    if (grown && !retargeting && !pendingBox && sameBox(b, box) && !lifted) {
+      lifted = true;
+      cover.remove();
     }
   };
   watchRaf = requestAnimationFrame(watch);
@@ -404,14 +421,17 @@ export function launchCanvasHero(opts: { thumb: HTMLElement; sketch: Sketch; nam
       host.remove();
       if (thumb.isConnected) thumb.style.visibility = thumbVis;
       if (active?.cancel === cancel) active = null;
+      onDone?.();
     };
     const run = () => {
       if (reduce) return finish();
       host.animate([{ opacity: 1 }, { opacity: 0 }], { duration: LEAVE_MS, easing: "ease-out", fill: "forwards" })
         .finished.then(finish, finish);
     };
-    // Never leave mid-grow: the swap would show a jump.
-    const wait = () => (grown ? requestAnimationFrame(() => requestAnimationFrame(run)) : requestAnimationFrame(wait));
+    // Never leave mid-grow or mid-retarget: the swap would show a jump.
+    // (A page gone has nothing to swap with: go now.)
+    const ready = () => why === "gone" || (grown && !retargeting);
+    const wait = () => (ready() ? requestAnimationFrame(() => requestAnimationFrame(run)) : requestAnimationFrame(wait));
     wait();
   };
 

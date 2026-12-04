@@ -283,12 +283,15 @@ export function CanvasCard({
   const linked = canvas.cloned && !readOnly;
   // A plain open of a drawn card grows the drawing into the canvas page
   // (canvas-hero.tsx), which then stands for the wait: no spinner scrim
-  // while it does. An open that fails (busy drops) brings the scrim back.
+  // while it does. An open that fails (busy drops) or outlasts the hero
+  // brings the scrim back. Only a card showing its drawing (no preview
+  // image) grows: the hero lifts what the card shows.
   const thumbRef = useRef<HTMLDivElement>(null);
   const [heroing, setHeroing] = useState(false);
   useEffect(() => {
     if (!loading) setHeroing(false);
   }, [loading]);
+  const showsImage = !!thumb && thumb !== brokenThumb;
   // A read-only card has one open path: every modified open is a plain one.
   const openNewTab = readOnly ? onOpen : (onOpenInNewTab ?? onOpen);
 
@@ -324,8 +327,13 @@ export function CanvasCard({
       return;
     }
     e.preventDefault();
-    if (linked && canvas.sketch?.v === 2 && thumbRef.current) {
-      launchCanvasHero({ thumb: thumbRef.current, sketch: canvas.sketch, name: canvas.name });
+    if (linked && !showsImage && canvas.sketch?.v === 2 && thumbRef.current) {
+      launchCanvasHero({
+        thumb: thumbRef.current,
+        sketch: canvas.sketch,
+        name: canvas.name,
+        onDone: () => setHeroing(false),
+      });
       setHeroing(true);
     }
     onOpen();
@@ -377,7 +385,7 @@ export function CanvasCard({
         onAuxClick={onLinkAuxClick}
       />
       <div className="canvas-card-thumb" ref={thumbRef}>
-        {thumb && thumb !== brokenThumb ? (
+        {showsImage ? (
           <img
             className="canvas-card-img"
             src={thumb}
