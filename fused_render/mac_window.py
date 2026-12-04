@@ -1725,9 +1725,13 @@ class WindowManager:
             f"http://127.0.0.1:{self.port}" + window_policy.app_window_path(fs_path))
 
     def edit(self, win: _Window) -> _Window | None:
-        """The Edit button: ``win`` itself switches to the explorer view of
-        what it runs (owner's call — no second window). The URL observer
-        then re-keys it as a ``view`` window, which disables Edit.
+        """The Edit button (and ⌘⇧E). Tabs mode with a host window open: the
+        explorer view of what ``win`` runs opens as a tab of the front host
+        window (`send_to_host`) and ``win`` stays as it is — switching ``win``
+        itself would leave two tabbed windows side by side (owner,
+        2026-12-04). Otherwise ``win`` itself switches to that explorer view
+        (owner's call — no second window). The URL observer then re-keys it
+        as a ``view`` window, which disables Edit.
 
         The window also changes HANDS for its frame: the app's size and place
         are saved where they are, and the window takes the explorer's own
@@ -1738,6 +1742,8 @@ class WindowManager:
         if path is None:
             return None
         url = f"http://127.0.0.1:{self.port}" + path
+        if self.send_to_host(None, url):
+            return self.host_window()
         self.hand_frame(win, window_policy.frame_autosave_name(window_policy.window_key_of(url), "view"))
         win.load(url)
         return win
