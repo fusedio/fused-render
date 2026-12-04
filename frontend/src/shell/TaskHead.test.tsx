@@ -687,8 +687,8 @@ test("a panel or a pane that asks wears the rail window's two lines, keeping its
   const css = await Bun.file(new URL("../styles/task-head.css", import.meta.url)).text();
   expect(css).toMatch(/\.task-head\.is-two-line:not\(\.is-window\) \.task-head-crumb \{\s*flex: 0 0 auto;/);
   expect(css).toMatch(/\.task-head\.is-two-line:not\(\.is-window\)\[data-fit="7"\] \.task-head-crumb > :is\(\.task-head-place, \.task-head-where\) \{\s*flex: 0 1 auto;\s*max-width: 96px;/);
-  // The tools' words go first (a class, not a rung of `data-fit`).
-  expect(css).toMatch(/\.task-head\.is-seats-tight \.task-head-seats \.c-anncta \{\s*--c-annlbl: none;/);
+  // The seats' words are gone at every width (Akshil, 2026-12-03: icons only).
+  expect(css).toMatch(/\.task-head \.task-head-seats \.c-anncta \{\s*--c-annlbl: none;/);
 });
 
 test("the paired facts box is as wide as the pair it shows; the other pair is out of flow (2026-11-17)", async () => {
@@ -1175,11 +1175,9 @@ test("the page tools sit in row 1 right before the ⋮ (and Open), on the home v
   expect(homeMarks.map((k) => cls(k).split(" ")[0])).toEqual(["task-head-tools", "task-head-kebab"]);
 });
 
-test("the tools (the chat's AnnStrip) fold to glyphs on the ladder's first rung and are never dropped by it", async () => {
+test("the tools (the chat's AnnStrip) are glyphs only at every width and are never dropped by the ladder", async () => {
   const css = await Bun.file(new URL("../styles/task-head.css", import.meta.url)).text();
-  expect(css).toContain(
-    '.chat-root .task-head:is(.is-seats-tight, :not(.is-two-line):not([data-fit="0"])) .task-head-tools .c-anncta {\n  --c-annlbl: none;',
-  );
+  expect(css).toContain(".chat-root .task-head .task-head-tools .c-anncta {\n  --c-annlbl: none;");
   for (const rule of css.split("}")) {
     if (!/display:\s*none/.test(rule)) continue;
     expect(rule).not.toMatch(/\.task-head-tools\s*(,|\{)/);
@@ -1253,8 +1251,8 @@ test("a two-line panel folds in its own order: the tools' words, then the tags, 
   // it and the mic and shows a spinner, so no words spill out of the icon.
   const css = await Bun.file(new URL("../styles/task-head.css", import.meta.url)).text();
   expect(css).toContain(
-    ".chat-root .task-head.is-seats-tight .task-head-seats .c-anncta.busy .c-annrec .c-annreclbl,\n" +
-      ".chat-root .task-head.is-seats-tight .task-head-seats .c-anncta.busy .c-annrec .c-rec-mic {\n  display: none;",
+    ".chat-root .task-head .task-head-seats .c-anncta.busy .c-annrec .c-annreclbl,\n" +
+      ".chat-root .task-head .task-head-seats .c-anncta.busy .c-annrec .c-rec-mic {\n  display: none;",
   );
   expect(css).toContain(".c-anncta.busy .c-annrec::before {");
   // Wide: nothing folded, no class.

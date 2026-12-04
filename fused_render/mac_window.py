@@ -1209,24 +1209,11 @@ class _MenuTarget(NSObject):
         return self
 
     def newWindow_(self, _s):
-        # Also the Dock menu's item, where the app may be inactive. In tabs
-        # mode a NEW TAB of the front host window: its + menu, as ⌘T there
-        # (SPEC §56 WS-52); with no host, a new window as before.
+        # Also the Dock menu's item, where the app may be inactive. Always a
+        # new window, tabs mode or not (D1580): a new tab is ⌘T, the host's
+        # + menu (WS-44).
         NSApp.activateIgnoringOtherApps_(True)
-        if self._m.send_to_host(None, None):
-            return
         self._m.open(self._m.home_url)
-
-    def validateMenuItem_(self, item):
-        # File → New Window and the Dock menu's say "New Tab" while there
-        # is a host window for the tab (`newWindow_`). Every item stays
-        # enabled, as before this method existed.
-        try:
-            if item.action() == b"newWindow:" or str(item.action()) == "newWindow:":
-                item.setTitle_("New Tab" if self._m.host_window() is not None else "New Window")
-        except Exception:  # noqa: BLE001 — a label is never worth a dead menu
-            logger.debug("menu validation failed", exc_info=True)
-        return True
 
     def openDocument_(self, _s):
         panel = NSOpenPanel.openPanel()
@@ -1483,9 +1470,10 @@ class WindowManager:
     def send_to_host(self, prefer: "_Window | None", url: str | None) -> bool:
         """Open ``url`` as a new tab of a host window — ``prefer``'s own
         when given (a window's own new-window open stays in that window),
-        else the front host's — or, with None, that window's new tab menu.
-        Brings the window forward. False when there is no such host, or
-        ``url`` is no in-app page (`window_policy.is_tab_page`): the caller
+        else the front host's — or, with None, that window's new tab menu
+        (no native caller since D1580: ⌘N opens a window). Brings the
+        window forward. False when there is no such host, or ``url`` is no
+        in-app page (`window_policy.is_tab_page`): the caller
         does what it did before. Main thread."""
         if url is not None and not window_policy.is_tab_page(url, self.port):
             return False

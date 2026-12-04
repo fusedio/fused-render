@@ -440,6 +440,149 @@
   animation: ob-fade 150ms ease-out backwards;
 }
 
+/* ---- The Updates step's preview (NewsletterPreview.tsx) --------------------
+   One drawn email in the clips' window, in the window's visible part (the
+   same insets as `.ob-home`). `--u` is a hundredth of that width, or less
+   when the card's ~70 units of height would not fit. */
+.onboarding .ob-mail {
+  --u: min(1cqw, calc(100cqh / 70));
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding: 3.5% 14.2% 3.5% 3.5%;
+  container-type: size;
+}
+
+.onboarding .ob-mail-card {
+  display: flex;
+  flex-direction: column;
+  width: calc(100 * var(--u));
+  padding: calc(4.4 * var(--u));
+  border-radius: calc(2 * var(--u));
+  background: var(--ob-tile);
+  box-shadow: inset 0 0 0 1px var(--ob-line);
+}
+
+.onboarding .ob-mail-from {
+  display: flex;
+  align-items: center;
+  gap: calc(2 * var(--u));
+}
+
+.onboarding .ob-mail-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: calc(5.6 * var(--u));
+  height: calc(5.6 * var(--u));
+  border-radius: calc(1.4 * var(--u));
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: calc(2.8 * var(--u));
+  font-weight: 700;
+}
+
+.onboarding .ob-mail-who,
+.onboarding .ob-mail-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: calc(0.4 * var(--u));
+}
+
+.onboarding .ob-mail-who > b {
+  font-size: calc(2.6 * var(--u));
+  font-weight: 600;
+  color: var(--ob-fg);
+}
+
+.onboarding .ob-mail-who > span {
+  overflow: hidden;
+  font-size: calc(2.2 * var(--u));
+  color: var(--ob-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.onboarding .ob-mail-subject {
+  margin-top: calc(4.4 * var(--u));
+  font-size: calc(4.4 * var(--u));
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: var(--ob-fg);
+}
+
+.onboarding .ob-mail-lead {
+  margin-top: calc(1.2 * var(--u));
+  font-size: calc(2.4 * var(--u));
+  color: var(--ob-muted);
+}
+
+.onboarding .ob-mail-apps {
+  display: flex;
+  flex-direction: column;
+  gap: calc(1.6 * var(--u));
+  margin: calc(3.6 * var(--u)) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.onboarding .ob-mail-apps > li {
+  display: flex;
+  align-items: center;
+  gap: calc(2.4 * var(--u));
+  padding: calc(2 * var(--u)) calc(2.4 * var(--u));
+  border-radius: calc(1.6 * var(--u));
+  background: var(--ob-window);
+  box-shadow: inset 0 0 0 1px var(--ob-line);
+}
+
+.onboarding .ob-mail-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: calc(6 * var(--u));
+  height: calc(6 * var(--u));
+  border-radius: calc(1.4 * var(--u));
+  background: var(--ob-surface);
+  box-shadow: inset 0 0 0 1px var(--ob-line);
+  color: var(--accent);
+}
+
+.onboarding .ob-mail-icon > svg {
+  width: calc(3 * var(--u));
+  height: calc(3 * var(--u));
+}
+
+.onboarding .ob-mail-text {
+  flex: 1;
+}
+
+.onboarding .ob-mail-text > b {
+  font-size: calc(2.5 * var(--u));
+  font-weight: 500;
+  color: var(--ob-fg);
+}
+
+.onboarding .ob-mail-text > span {
+  overflow: hidden;
+  font-size: calc(2.1 * var(--u));
+  color: var(--ob-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.onboarding .ob-mail-install {
+  flex: none;
+  padding: calc(0.9 * var(--u)) calc(2 * var(--u));
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--ob-window-line);
+  font-size: calc(2 * var(--u));
+  color: var(--ob-fg);
+}
+
 @keyframes ob-fade {
   from {
     opacity: 0;

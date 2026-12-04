@@ -1,6 +1,7 @@
 // The wizard's product videos: one short clip per step, recorded from the
 // app itself, each a VP9 `.webm` and an H.264 `.mp4` (`videoUrl` picks one)
-// with a same-name `.jpg` poster (StepVideo plays them).
+// with a same-name `.jpg` poster (StepVideo plays them). To record them
+// again: .claude/skills/recording-onboarding-videos.
 //
 // ONE place says where they live, so moving them to a CDN later is this
 // constant and nothing else. They are committed in the frontend's

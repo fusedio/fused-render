@@ -354,6 +354,26 @@ describe("a tab moving by itself (WS-46)", () => {
         navigate: F + "?view=layout&_mode=structure",
       });
     });
+    test("an app's page: its own `view` stays across app ⇄ Code ⇄ Git, never into Reader (D1579)", () => {
+      // A canvas widget node (default `canvas_widget`) is an app's page too.
+      const W = "/explorer/view/Users/me/canvas/widget.html";
+      expect(planModeSwitch(["/home", W + "?view=x", W + "?_mode=git"], 2, W + "?_mode=code", "canvas_widget")).toEqual({
+        index: 1,
+        mode: "code",
+        navigate: W + "?view=x&_mode=code",
+      });
+      const A = "/explorer/view/Users/me/app/index.html";
+      expect(planModeSwitch(["/home", A + "?view=calendar", A + "?_mode=git"], 2, A + "?_mode=code", "_render")).toEqual({
+        index: 1,
+        mode: "code",
+        navigate: A + "?view=calendar&_mode=code",
+      });
+      expect(planModeSwitch(["/home", A + "?view=calendar", A + "?_mode=git"], 2, A + "?_mode=reader", "_render")).toEqual({
+        index: 1,
+        mode: "reader",
+        navigate: A + "?_mode=reader",
+      });
+    });
     test("the default spelled or not is one mode", () => {
       expect(planModeSwitch(["/home", F + "?_mode=markdown", FGIT], 2, F, "markdown")).toEqual({ index: 1, mode: null, navigate: null });
       expect(planModeSwitch(["/home", F, FGIT], 2, F + "?_mode=markdown", "markdown")).toEqual({ index: 1, mode: null, navigate: null });
@@ -379,6 +399,15 @@ describe("a tab moving by itself (WS-46)", () => {
       expect(modeOnlyHop(F + "?_mode=code", F + "?_mode=code#x")).toBeNull();
       expect(modeOnlyHop(F, F + "?_mode=git")).toBeNull();
       expect(modeOnlyHop(F, "/explorer/view/Users/me/other.md?_mode=code")).toBeNull();
+    });
+    test("a hop naming a `view` of its own (an app's state) is an ordinary open, so it lands", () => {
+      const A = "/explorer/view/Users/me/app/index.html";
+      expect(modeOnlyHop(A + "?_mode=code&view=calendar", A + "?view=open")).toBeNull();
+      expect(modeOnlyHop(A + "?_mode=code&view=open", A + "?view=open")).toBe("");
+      // Same `view` value, but the switch crosses Reader: it would drop it, so an ordinary open (CodeRabbit on #2654).
+      expect(modeOnlyHop(A + "?_mode=reader&view=code", A + "?view=code")).toBeNull();
+      // A built-in template's page keeps the in-place switch (D1551): `view` follows the mode.
+      expect(modeOnlyHop(F + "?_mode=reader&view=markdown", F + "?_mode=code&view=foo")).toBe("code");
     });
   });
   test("Git: a landing goes back to the listing it left beside a Git tab", () => {
