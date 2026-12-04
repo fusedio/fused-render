@@ -734,6 +734,70 @@
 .chat-root .c-anncta .c-lbl {
   display: var(--c-annlbl, inline);
 }
+/* THE COMBINED COMMENT / ANNOTATE SEAT (AnnStrip `combined`; Akshil,
+   2026-12-03): the pick's seat and its chevron as one bordered control — the
+   seat squares its right corners, the chevron its left, one hairline between. */
+.chat-root .c-anncta .c-annsplit {
+  display: inline-flex;
+  align-items: center;
+}
+.chat-root .c-anncta .c-annsplit > button:first-child,
+.chat-root .c-anncta .c-annsplit > :first-child button {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.chat-root .c-anncta .c-annsplit > .c-annchev {
+  width: 16px;
+  padding: 0;
+  justify-content: center;
+  border-left-width: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.chat-root .c-anncta .c-annsplit > .c-annchev svg {
+  width: 12px;
+  height: 12px;
+}
+.chat-root .c-anncta .c-annsplit > .c-annchev[aria-expanded="true"] {
+  color: var(--c-fg);
+  background: var(--c-surface);
+}
+/* Its menu (portaled): two rows, glyph · word over hint · check. */
+.c-annpick-pop {
+  min-width: 220px;
+}
+.c-annpick-row .c-annpick-glyph {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--c-dim);
+}
+.c-annpick-row .c-annpick-glyph svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.c-annpick-row .c-annpick-words {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.c-annpick-row .c-annpick-hint {
+  color: var(--c-dim);
+  font-size: calc(11px * var(--c-zoom, 1));
+}
+.c-annpick-row .c-annpick-check {
+  flex: 0 0 auto;
+  color: var(--c-accent);
+}
+.c-annpick-row:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 /* NO ICON-ONLY PADDING OVERRIDE. T:203-213 gives `#anncta button` `padding: 0
    10px; height: 26px` and has no `.tight` counterpart at all: legacy's seats
    measure 36×26 with the words folded away, the group 124px at x=206, where a
