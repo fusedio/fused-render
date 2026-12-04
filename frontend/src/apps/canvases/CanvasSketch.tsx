@@ -1,29 +1,19 @@
 // A cloned canvas drawn as a calm minimap on its catalog card: every node at
 // its true place and size (from canvas.toml, via the listing's `sketch`),
-// coloured by type, folders as a soft tint in the colour their author picked,
+// all in one grey, folders as a soft tint in the colour their author picked,
 // edges as faint right-to-left curves under the nodes, on the canvas's dot
 // grid.
 //
 // What it leaves out is deliberate — an earlier, fuller version read as noise
 // at card size: sticky notes (prose, not data; they are drawn only when a
 // canvas has nothing else), folder borders and names, node outlines and title
-// strips. App, media and other widgets share one slate so the palette stays
-// at five colours.
+// strips, and per-type node colours — only folders carry colour.
 import { useId } from "react";
-import type { CanvasSketch as Sketch, SketchKind } from "./api";
+import type { CanvasSketch as Sketch } from "./api";
 
 const W = 320;
 const H = 180;
 const PAD = 12;
-
-const KIND_VAR: Record<SketchKind, string> = {
-  u: "var(--canvas-sketch-udf)",
-  m: "var(--canvas-sketch-map)",
-  c: "var(--canvas-sketch-chart)",
-  i: "var(--canvas-sketch-input)",
-  w: "var(--canvas-sketch-other)",
-  n: "var(--canvas-sketch-note)",
-};
 
 type Box = { x: number; y: number; w: number; h: number };
 
@@ -53,9 +43,9 @@ export function CanvasSketch({ sketch }: { sketch: Sketch }) {
   const Y = (v: number) => v * s + oy;
 
   // Projected node rects; a floor keeps a tiny node visible.
-  const rect = new Map<number, { X: number; Y: number; W: number; H: number; k: SketchKind }>();
+  const rect = new Map<number, { X: number; Y: number; W: number; H: number }>();
   for (const n of nodes) {
-    rect.set(n.i, { X: X(n.x), Y: Y(n.y), W: Math.max(4, n.w * s), H: Math.max(3, n.h * s), k: n.k });
+    rect.set(n.i, { X: X(n.x), Y: Y(n.y), W: Math.max(4, n.w * s), H: Math.max(3, n.h * s) });
   }
 
   return (
@@ -119,8 +109,7 @@ export function CanvasSketch({ sketch }: { sketch: Sketch }) {
               width={f1(w)}
               height={f1(h)}
               rx={f1(Math.min(3, w / 4, h / 4))}
-              fill={KIND_VAR[n.k]}
-              fillOpacity={0.9}
+              fill="var(--canvas-sketch-node)"
               stroke="var(--canvas-sketch-bg)"
               strokeWidth={1.2}
               paintOrder="stroke"
