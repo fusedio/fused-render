@@ -87,6 +87,11 @@ describe("a question: the line is the Other answer to the question on screen", (
       id: "q1",
       answers: { "Which?": ["my own"] },
       custom: { "Which?": "my own" },
+      attachments: false,
+    });
+    expect(composerCardRoute(ask({ question: "Which?" }), "x", { ...plain, hasAttachments: true })).toMatchObject({
+      kind: "answer",
+      attachments: true,
     });
   });
 
@@ -121,6 +126,7 @@ describe("a question: the line is the Other answer to the question on screen", (
       id: "q1",
       answers: { "One?": ["B"], "Two?": ["for two"], "Four?": ["typed on the card"] },
       custom: { "Two?": "for two", "Four?": "typed on the card" },
+      attachments: false,
     });
   });
 
@@ -171,11 +177,13 @@ describe("an ordinary send", () => {
 });
 
 describe("carrying a route out", () => {
-  function rig(settle: Partial<PermissionRow> | null, status: ChatState["status"] = "running") {
+  function rig(settle: Partial<PermissionRow> | null, status: ChatState["status"] = "running", landsOwn = true) {
     const calls: unknown[][] = [];
     const strands: string[] = [];
-    const sends: boolean[] = [];
+    const sends: (boolean | "tray")[] = [];
     const rows: PermissionRow[] = [row({ id: "p1" })];
+    // `settle` null = the post failed; otherwise it is what LANDED, which may
+    // be someone else's decision (`landsOwn: false`, the race a click wins).
     const land = async (...args: unknown[]) => {
       calls.push(args);
       if (settle) rows[0] = { ...rows[0], ...settle };
@@ -185,10 +193,11 @@ describe("carrying a route out", () => {
         answerQuestion: (...a: unknown[]) => land("answer", ...a),
         decidePlan: (...a: unknown[]) => land("plan", ...a),
         decidePermission: (...a: unknown[]) => land("permission", ...a),
+        lastPostLanded: () => !!settle && landsOwn,
         getState: () => ({ permissions: rows, status }) as unknown as ChatState,
       },
       strand: (t: string) => strands.push(t),
-      send: (followUp: boolean) => sends.push(followUp),
+      send: (followUp: boolean, attachmentsOnly?: boolean) => sends.push(attachmentsOnly ? "tray" : followUp),
     };
     return { calls, strands, sends, deps };
   }
@@ -197,7 +206,7 @@ describe("carrying a route out", () => {
 
   test("an answer posts through answerQuestion and sends nothing else", async () => {
     const r = rig({ decision: "allow" });
-    await run({ kind: "answer", id: "p1", answers: { "Q?": ["words"] }, custom: { "Q?": "words" } }, r);
+    await run({ kind: "answer", id: "p1", answers: { "Q?": ["words"] }, custom: { "Q?": "words" }, attachments: false }, r);
     expect(r.calls).toEqual([["answer", "p1", { "Q?": ["words"] }, { "Q?": "words" }]]);
     expect(r.sends).toEqual([]);
     expect(r.strands).toEqual([]);
@@ -227,7 +236,25 @@ describe("carrying a route out", () => {
     expect(r.strands).toEqual(["words"]);
     expect(r.sends).toEqual([]);
     const q = rig(null);
-    await run({ kind: "answer", id: "p1", answers: {}, custom: {} }, q);
+    await run({ kind: "answer", id: "p1", answers: {}, custom: {}, attachments: false }, q);
     expect(q.strands).toEqual(["words"]);
+  });
+
+  test("a decision that is not this post's (a click won the race) hands the words back", async () => {
+    const r = rig({ decision: "allow" }, "running", false);
+    await run({ kind: "decline", id: "p1", card: "permission" }, r);
+    expect(r.strands).toEqual(["words"]);
+    expect(r.sends).toEqual([]);
+    const q = rig({ decision: "allow" }, "running", false);
+    await run({ kind: "answer", id: "p1", answers: { "Q?": ["words"] }, custom: {}, attachments: true }, q);
+    expect(q.strands).toEqual(["words"]);
+    expect(q.sends).toEqual([]);
+  });
+
+  test("a question answered with pictures staged sends the tray as the next message", async () => {
+    const r = rig({ decision: "allow" });
+    await run({ kind: "answer", id: "p1", answers: { "Q?": ["words"] }, custom: {}, attachments: true }, r);
+    expect(r.calls).toHaveLength(1);
+    expect(r.sends).toEqual(["tray"]);
   });
 });

@@ -5093,18 +5093,24 @@ function ChatBody(props: ChatBodyProps) {
    *  card took the line, and the caller sends nothing itself; `send` is the
    *  caller's own road, for a decline whose line goes on as a message. */
   const toOpenCard = useCallback(
-    (text: string, send: (followUp: boolean) => void): boolean => {
+    (text: string, opts: SendOptions): boolean => {
       const route = cardRouteFor(text);
       if (!route) return false;
+      const send = (followUp: boolean, attachmentsOnly?: boolean) =>
+        // `orStart`: the status the route read is the one from before the
+        // decide (only a poll moves it), so the run may have ended on this very
+        // answer — the line then opens a fresh turn instead of coming back "no
+        // run to attach", and nothing typed is lost either way.
+        dispatchSend(attachmentsOnly ? "" : text, followUp ? { ...opts, orStart: true } : opts, followUp);
       void runComposerCardRoute(route, text, { controller, strand, send });
       return true;
     },
-    [cardRouteFor, controller, strand],
+    [cardRouteFor, controller, strand, dispatchSend],
   );
   const onSend = useCallback(
     (text: string, opts: SendOptions) => {
       if (rcSay) return rcSay(text);
-      if (toOpenCard(text, (followUp) => dispatchSend(text, opts, followUp))) return;
+      if (toOpenCard(text, opts)) return;
       // OPTIMISTIC, and synchronously BEFORE the dispatch — exactly where T puts
       // it (`enterChat()` in the landing form's own `onsubmit`, T:17935, one line
       // ahead of its `sendMessage(message)`). `inChat` is `entered ||
@@ -5127,7 +5133,7 @@ function ChatBody(props: ChatBodyProps) {
     (text: string) => {
       if (rcSay) return rcSay(text);
       const opts = { model: defaults.model, effort: defaults.effort, permission: defaults.permission };
-      if (toOpenCard(text, (followUp) => dispatchSend(text, opts, followUp))) return;
+      if (toOpenCard(text, opts)) return;
       dispatchSend(text, opts, true);
     },
     [dispatchSend, defaults.model, defaults.effort, defaults.permission, rcSay, toOpenCard],

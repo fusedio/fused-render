@@ -1022,11 +1022,11 @@ describe("an open card never takes the composer away (D1583)", () => {
   it("routes a send, a follow-up and a send-now to the open card first", () => {
     const onSend = CHAT.slice(CHAT.indexOf("const onSend = useCallback("));
     expect(onSend.slice(0, onSend.indexOf("dispatchSend(text, opts, false)"))).toContain(
-      "if (toOpenCard(text, (followUp) => dispatchSend(text, opts, followUp))) return;",
+      "if (toOpenCard(text, opts)) return;",
     );
     const onFollowUp = CHAT.slice(CHAT.indexOf("const onFollowUp = useCallback("));
     expect(onFollowUp.slice(0, onFollowUp.indexOf("dispatchSend(text, opts, true)"))).toContain(
-      "if (toOpenCard(text, (followUp) => dispatchSend(text, opts, followUp))) return;",
+      "if (toOpenCard(text, opts)) return;",
     );
     // A line the card takes is an answer: no send-now interrupt follows it.
     expect(CHAT).toContain("if (!rcSay && !cardRouteFor(text)) sendNowOwed.current = true;");

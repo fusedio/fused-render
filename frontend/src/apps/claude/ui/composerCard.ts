@@ -45,8 +45,16 @@ export function composerCardPlaceholder(row: PermissionRow | null, agent: string
 }
 
 export type ComposerCardRoute =
-  /** `answerQuestion(id, answers, custom)`; the line is not sent on its own. */
-  | { kind: "answer"; id: string; answers: Record<string, string[]>; custom: Record<string, string> }
+  /** `answerQuestion(id, answers, custom)`; the line is not sent on its own.
+   *  `attachments`: the tray holds pictures or notes — they go out as the
+   *  message that follows the answer (words-free: the line already answered). */
+  | {
+      kind: "answer";
+      id: string;
+      answers: Record<string, string[]>;
+      custom: Record<string, string>;
+      attachments: boolean;
+    }
   /** `decidePlan(id, "deny", undefined, note)`; the line is not sent on its own. */
   | { kind: "plan"; id: string; note: string }
   /** Deny `id` (a plan: plain Keep planning), THEN send the line as usual. */
@@ -60,7 +68,9 @@ export type ComposerCardRoute =
  * `draft` is the question card's kept state (`readQuestionDraft`), null when
  * the reader has not touched the card. `hasAttachments`: the tray holds
  * pictures or notes, which only a message can carry — a plan then goes back
- * with no note and the line follows as a message, so nothing is dropped.
+ * with no note and the line follows as a message, and a question's answer is
+ * followed by the pictures as a message of their own, so nothing is dropped and
+ * the tray never stays armed for whatever is sent next.
  */
 export function composerCardRoute(
   row: PermissionRow | null,
@@ -100,18 +110,23 @@ export function composerCardRoute(
     answers[q.question] = labels;
     if (own) custom[q.question] = own;
   });
-  return { kind: "answer", id: row.id, answers, custom };
+  return { kind: "answer", id: row.id, answers, custom, attachments: opts.hasAttachments };
 }
 
 /** What carrying a route out needs: the controller's three card doors and its
  *  state, the chat's `strand` (words back to the box), and the caller's own
  *  send for a line that goes on as a message. */
 export interface ComposerCardDeps {
-  controller: Pick<ChatController, "answerQuestion" | "decidePlan" | "decidePermission" | "getState">;
+  controller: Pick<ChatController, "answerQuestion" | "decidePlan" | "decidePermission" | "lastPostLanded" | "getState">;
   strand: (text: string) => void;
-  /** `followUp`: the run is still live, so the line goes into it; false once
-   *  the deny ended the turn and the line starts a new one. */
-  send: (followUp: boolean) => void;
+  /** `followUp`: the run looks live, so the line goes into it; false once the
+   *  run is idle and the line starts a new turn. The status is read right after
+   *  the decide and `decide` never moves it (only a poll does), so a deny that
+   *  ended the run still reads live here: the caller must send a follow-up that
+   *  opens a fresh turn when the run is gone (`SendOptions.orStart`), which is
+   *  what keeps the line from being lost either way.
+   *  `attachmentsOnly`: send the tray with no words (the line was an answer). */
+  send: (followUp: boolean, attachmentsOnly?: boolean) => void;
 }
 
 /**
@@ -120,8 +135,8 @@ export interface ComposerCardDeps {
  * is the card's "Keep planning" with its note, a decline is the card's Deny /
  * Dismiss (`deny`, once) and then the line as an ordinary message.
  *
- * A CARD THE POST DID NOT SETTLE (the decide failed; the controller wrote
- * `sendError` on the row and the card shows it) gets the words handed back to
+ * A CARD THIS POST DID NOT SETTLE (the decide failed and the controller wrote
+ * `sendError` on the row, or another answer won first-writer-wins) gets the words handed back to
  * the box — never lost, and never sent past a run that is still blocked.
  */
 export async function runComposerCardRoute(
@@ -133,10 +148,14 @@ export async function runComposerCardRoute(
   else if (route.kind === "plan") await controller.decidePlan(route.id, "deny", undefined, route.note);
   else if (route.card === "plan") await controller.decidePlan(route.id, "deny");
   else await controller.decidePermission(route.id, "deny", "once");
-  const st = controller.getState();
-  if (!st.permissions.find((p) => p.id === route.id)?.decision) {
+  // THIS post's own verdict, not "the row has a decision": a click or an
+  // earlier answer that won the race leaves a decision on the row too, and the
+  // line the box already gave up is not what landed.
+  if (!controller.lastPostLanded(route.id)) {
     strand(text);
     return;
   }
-  if (route.kind === "decline") send(st.status !== "idle");
+  const followUp = controller.getState().status !== "idle";
+  if (route.kind === "decline") send(followUp);
+  else if (route.kind === "answer" && route.attachments) send(followUp, true);
 }

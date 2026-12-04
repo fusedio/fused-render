@@ -3744,6 +3744,34 @@ export function createChatController(deps: ControllerDeps): ChatController {
     }
   };
 
+  /** THIS POST's own verdict, for callers that must tell their decision from
+   *  another one's (the composer: a line typed over a card is only the answer
+   *  if it is the answer that LANDED). `decide` answers what agent.py kept on
+   *  disk — first writer wins — so a click or an earlier answer that got there
+   *  first comes back as a different `decision` / `answers`. A decision the
+   *  project queue HELD (null, with the row latched and `queuedAhead` set) is
+   *  ours; a failed post (null, `sendError` on the row) is not. */
+  const postLanded = (
+    res: DecideResponse | null,
+    id: string,
+    decision: Decision,
+    answers?: Record<string, string>,
+  ): void => {
+    let own: boolean;
+    if (!res) own = permCards.get(id)?.queuedAhead !== undefined;
+    else if (!("decision" in res) || res.decision !== decision) own = false;
+    else if (!answers) own = true;
+    else {
+      const kept = res.answers || {};
+      const keys = Object.keys(answers);
+      own = keys.length === Object.keys(kept).length && keys.every((k) => kept[k] === answers[k]);
+    }
+    postsLanded.set(id, own);
+  };
+  /** `postLanded`'s answer, by card id: the latest door call on that card. */
+  const postsLanded = new Map<string, boolean>();
+  const lastPostLanded = (id: string): boolean => postsLanded.get(id) === true;
+
   async function decidePermission(
     id: string,
     decision: Decision,
@@ -3766,6 +3794,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
       setParam({ permission: res.mode }, "replace");
       setPermissionMode(res.mode);
     }
+    postLanded(res, id, decision);
   }
 
   async function answerQuestion(
@@ -3784,7 +3813,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     const wire: Record<string, string> = Object.fromEntries(
       Object.entries(answers).map(([q, picked]) => [q, picked.join(", ")]),
     );
-    await decide(
+    const res = await decide(
       {
         decision: "allow",
         scope: "once",
@@ -3794,6 +3823,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
       id,
       wire,
     );
+    postLanded(res, id, "allow", wire);
   }
 
   async function decidePlan(id: string, decision: Decision, mode?: SwitchableMode, note = ""): Promise<void> {
@@ -3819,6 +3849,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
       // still thinks it is mid-plan and withholds the escalation (T:14548-14580).
       setPermissionMode(landed);
     }
+    postLanded(res, id, decision);
   }
 
   function dismissCard(id: string): void {
@@ -5148,6 +5179,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     decidePermission,
     answerQuestion,
     decidePlan,
+    lastPostLanded,
     dismissCard,
     answerAppState,
     openSession,
