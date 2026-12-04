@@ -446,20 +446,25 @@ def workspace_message(body, port: int) -> tuple[str, str | None]:
     """A message from a window's top document on `WORKSPACE_HANDLER_NAME`:
     ``("host", None)`` — it is a workspace host; ``("page", None)`` — it is
     not; ``("open", url)`` — a tab it was sent was not taken, so open ``url``
-    (None: Home) in a new window instead; ``("ignore", None)`` for anything
-    else, an ``open:`` naming no path of this server's included."""
+    (None: Home) in a new window instead; ``("tab", url)`` — a top-level
+    embed leaving for a page (a ``.fused`` install page's "Open in explorer",
+    a bot file's "Open bot"): a tab of the front host window, else that same
+    window loads it; ``("ignore", None)`` for anything else, an ``open:`` or
+    ``tab:`` naming no path of this server's included."""
     if not isinstance(body, str):
         return ("ignore", None)
     if body in ("host", "page"):
         return (body, None)
-    if body.startswith("open:"):
-        rest = body[len("open:"):]
+    for verb in ("open", "tab"):
+        if not body.startswith(verb + ":"):
+            continue
+        rest = body[len(verb) + 1:]
         if not rest:
-            return ("open", None)
+            return ("open", None) if verb == "open" else ("ignore", None)
         if not rest.startswith("/") or rest.startswith("//") or "\\" in rest:
             return ("ignore", None)
         url = f"http://127.0.0.1:{port}{rest}"
-        return ("open", url) if classify(url, port) == "app" else ("ignore", None)
+        return (verb, url) if classify(url, port) == "app" else ("ignore", None)
     return ("ignore", None)
 
 

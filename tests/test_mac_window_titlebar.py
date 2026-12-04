@@ -46,6 +46,22 @@ def test_dynamic_color_resolves_per_appearance():
         assert _rgb(color) == expect
 
 
+def test_strip_color_matches_the_tab_strip_token():
+    css = read_repo_file("frontend/src/styles/workspace.css")
+    mw = _mw()
+    from AppKit import NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua
+
+    for mode, sel in (("dark", ":root {"), ("light", ':root[data-theme="light"] {')):
+        block = css[css.index(sel + "\n  --ws-strip-bg"):]
+        pct = int(re.search(r"--ws-strip-bg: color-mix\(in srgb, #000 (\d+)%", block).group(1))
+        assert mw.TITLEBAR_STRIP_BLACK[mode] == pct / 100
+    color = mw._dynamic_titlebar_color(strip=True)
+    for name, expect in ((NSAppearanceNameDarkAqua, (9, 9, 10)),
+                         (NSAppearanceNameAqua, (237, 237, 237))):
+        NSAppearance.setCurrentAppearance_(NSAppearance.appearanceNamed_(name))
+        assert _rgb(color) == expect
+
+
 def test_appearance_for_pref():
     mw = _mw()
     from AppKit import NSAppearanceNameAqua, NSAppearanceNameDarkAqua

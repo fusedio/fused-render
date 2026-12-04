@@ -27,6 +27,7 @@ def _win(host=False):
     w.webview = types.SimpleNamespace(
         evaluateJavaScript_completionHandler_=lambda js, done: w.scripts.append(js))
     w.show = lambda: setattr(w, "shown", w.shown + 1)
+    w.set_workspace_host = lambda on: setattr(w, "workspace_host", on)
     return w
 
 
