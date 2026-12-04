@@ -56,6 +56,15 @@ describe("SidebarFrame", () => {
     expect(getSidebarState()).toEqual({ width: 240, collapsed: false });
   });
 
+  test("an icon's tooltip is the right rail's hint (platform/lib/hints), opening to its right", () => {
+    const root = draw({});
+    const tasks = root.root.find((n) => n.type === "a" && n.props["aria-label"] === "Tasks");
+    expect(tasks.props["data-hint"]).toBe("Tasks");
+    expect(tasks.props["data-hint-side"]).toBe("right");
+    expect(tasks.props["data-hint-title"]).toBe("Tasks");
+    expect(root.root.findAll((n) => n.props.className === "sidebar-rail-tip")).toHaveLength(0);
+  });
+
   test("the item column's content height reaches the owner before paint, padding left out", () => {
     const prevStyle = g.getComputedStyle;
     g.getComputedStyle = () => ({ paddingTop: "8px", paddingBottom: "3px" });

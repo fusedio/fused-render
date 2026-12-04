@@ -8198,7 +8198,13 @@ _NOT_A_TURN_ROW = frozenset({"control_response", "rate_limit_event",
 #: same "In progress on open" symptom as a stopped job's note.
 _BOOKKEEPING_SYSTEM_ROWS = frozenset({
     "task_summary", "post_turn_summary", "task_progress", "task_updated",
-    "background_tasks_changed", "commands_changed"})
+    "background_tasks_changed", "commands_changed",
+    # A permission check's progress ping (CLI 2.1.3xx), written for the main
+    # thread mid-turn AND for a background subagent after the turn's
+    # `result` (then with `agent_id`, no `parent_tool_use_id`) — a status,
+    # never a turn opening (Akshil, 2026-12-04: it held a finished retry
+    # "running" for as long as the agent worked).
+    "permission_check_status"})
 # THE CLI'S OWN PREAMBLE TO A TURN, not the turn itself. Claude Code 2.1.29x
 # writes `system/init` and `system/status` (and the SessionStart hook pair on
 # a fresh process) the moment it picks an input off stdin — BEFORE the
@@ -10605,7 +10611,8 @@ def _wake_notice(row: dict) -> dict | None:
 def _segments_from_rows(rows: list, shape: tuple = (),
                         app_reads: bool = False,
                         task_links: dict | None = None,
-                        _nested: bool = False) -> list:
+                        _nested: bool = False,
+                        sub_jobs: frozenset | None = None) -> list:
     """The ordered transcript of a reply: text, thinking and tool segments.
 
     ONE reader with TWO callers — `_poll` over the live `out.jsonl` and
@@ -10669,8 +10676,16 @@ def _segments_from_rows(rows: list, shape: tuple = (),
     segments to a prefix of the list (`_seam` leaves orphans out of its
     count). `task_links` (`tool_use_id -> task_id`, from the task registry)
     stamps `task_id` on the tool segments it names, children included.
+
+    A BACKGROUND SUBAGENT'S OWN JOBS are not this conversation's: their
+    `task_started` / `task_notification` rows land top-level in `out.jsonl`,
+    but the CLI never wakes the main model for them and the persisted
+    transcript has no trace of them. They draw nothing (`_subagent_job_row`).
+    `sub_jobs` names the ones started before these rows (`_subagent_task_ids`);
+    a job started inside them is picked up from its own `task_started`.
     """
     groups = {}
+    owned = set(sub_jobs or ())
     if not _nested:
         rows, groups = _subagent_groups(rows)
     links = task_links or {}
@@ -10781,6 +10796,8 @@ def _segments_from_rows(rows: list, shape: tuple = (),
 
     for row in rows:
         if not isinstance(row, dict):
+            continue
+        if _subagent_job_row(row, owned):
             continue
         # RUN-END WAKES THAT ARE NOT TASK NOTIFICATIONS. A peer message
         # (subagent hand-back, SendMessage, `<agent-message>`) or a scheduled
@@ -12813,7 +12830,8 @@ def _absorbed_turn_breaks(rows: list, app_reads: bool = False,
     outstanding = 0
     # The window's own copy of the owned ids: a job started before the window
     # has its notification inside it.
-    sub_jobs = set(sub_jobs or ())
+    owned = frozenset(sub_jobs or ())
+    sub_jobs = set(owned)
     # Whether a `result` has closed a reply since the last echo — the exact
     # test `_read_current_turn`'s cursor makes, and for the same reason: an echo
     # WITH one before it is a genuinely new turn (the cursor is about to advance
@@ -12846,7 +12864,7 @@ def _absorbed_turn_breaks(rows: list, app_reads: bool = False,
                 # seam — and one of the outstanding follow-ups is now the
                 # message the NEXT span answers.
                 outstanding -= 1
-                _seam(breaks, rows, i + 1, shape, app_reads)
+                _seam(breaks, rows, i + 1, shape, app_reads, owned)
                 last_result = None
             else:
                 # Not a seam YET. It becomes one if a new user turn shows up
@@ -12897,7 +12915,7 @@ def _absorbed_turn_breaks(rows: list, app_reads: bool = False,
                 # branch exists for (a follow-up the CLI drained straight after
                 # the reply's `result`) has no wake in it by construction.
                 if last_result is not None and quiet_since_result:
-                    _seam(breaks, rows, i, shape, app_reads)
+                    _seam(breaks, rows, i, shape, app_reads, owned)
                     last_result = None
                 quiet_since_result = False
             else:
@@ -12911,7 +12929,7 @@ def _absorbed_turn_breaks(rows: list, app_reads: bool = False,
 
 
 def _seam(breaks: list, rows: list, end: int, shape: tuple,
-          app_reads: bool = False) -> None:
+          app_reads: bool = False, sub_jobs: frozenset | None = None) -> None:
     """Record a seam at `rows[:end]`, as payload offsets.
 
     `end` is EXCLUSIVE, and the two callers pass different things for good
@@ -12925,7 +12943,8 @@ def _seam(breaks: list, rows: list, end: int, shape: tuple,
     through `_segments_from_rows` with the WINDOW's own gates (`shape`) — so
     they are indices into the exact lists `_poll` returns. See
     `_segments_from_rows`'s note on why the gates travel."""
-    prefix = _segments_from_rows(rows[:end], shape, app_reads)
+    prefix = _segments_from_rows(rows[:end], shape, app_reads,
+                                 sub_jobs=sub_jobs)
     breaks.append({
         # Orphaned subagent groups sit at the END of the window's list (see
         # `_segments_from_rows`), never between replies, so they are not
@@ -13332,7 +13351,14 @@ def _poll(run_id: str, file: str = "", app_reads: bool = False,
         # except the rows that are not the run speaking at all
         # (`_NOT_A_TURN_ROW`), and the preamble of the turn a pending send is
         # about to open (`_turn_preamble_row`, gated on `echo_outstanding`).
-        if t != "result" and not _subagent_job_row(row, sub_jobs) \
+        # A SUBAGENT'S OWN ROWS (`parent_tool_use_id`) never reopen the main
+        # turn either, exactly as `_turn_state_fold` reads them (Akshil,
+        # 2026-12-04: a background agent started in an EARLIER run and
+        # continued over SendMessage kept writing after the retry's `result`,
+        # so this poll never said `done`, the scheduled entry never got its
+        # turn verdict and the task sat on In Progress for good).
+        if t != "result" and not row.get("parent_tool_use_id") \
+                and not _subagent_job_row(row, sub_jobs) \
                 and not _not_a_turn_row(row) \
                 and not (echo_outstanding and _turn_preamble_row(row)):
             idle = False
@@ -15327,7 +15353,8 @@ def _steered_prompt(row: dict) -> tuple | None:
 
 def _poll_segments(parsed: list, run_dir: str, app_reads: bool, bg_tasks) -> list:
     segments = _segments_from_rows(parsed, app_reads=app_reads,
-                                   task_links=_task_links(bg_tasks))
+                                   task_links=_task_links(bg_tasks),
+                                   sub_jobs=_subagent_task_ids(run_dir))
     _annotate_waits(segments, _chat_waits_load(_run_chat_id(run_dir)))
     _annotate_allowed(segments, _run_chat_id(run_dir))
     return segments

@@ -1647,6 +1647,9 @@ export function createChatController(deps: ControllerDeps): ChatController {
     a.parkedIn === b.parkedIn &&
     a.sendError === b.sendError &&
     a.runId === b.runId &&
+    // WHY a deny nobody clicked: a stop's "cancelled" reads differently on the
+    // card from a timeout or the reader's own Deny.
+    (a.reason || "") === (b.reason || "") &&
     // The queue's own latch (types.ts `held`). A card restored by a reload is
     // UNANSWERED until this arrives, so the poll that brings it has to republish
     // even though every other field reads exactly the same.
@@ -1713,6 +1716,29 @@ export function createChatController(deps: ControllerDeps): ChatController {
     if (!prev) return;
     permCards.set(id, { ...prev, sendError: "Could not send that: " + message });
     publishPermissions();
+  };
+
+  /** Every still-open card of `runId`, settled as agent.py's Stop settles it:
+   *  a deny nobody clicked, reason "cancelled" (`unansweredCardText`'s
+   *  "◦ Stopped before you …"). A held answer is left alone — it carries a
+   *  decision already, and the queue owns its delivery. */
+  const cancelOpenCards = (runId: string) => {
+    let changed = false;
+    for (const [id, prev] of permCards) {
+      if (prev.decision || prev.held || prev.queuedAhead !== undefined) continue;
+      if ((prev.runId || "") !== runId) continue;
+      const next: PermissionRow = {
+        ...prev,
+        decision: "deny",
+        reason: "cancelled",
+        placement: "parked",
+        parkedIn: prev.parkedIn ?? activeTurnKey,
+      };
+      delete next.sendError;
+      permCards.set(id, next);
+      changed = true;
+    }
+    if (changed) publishPermissions();
   };
 
   const resolveLocally = (
@@ -3595,6 +3621,13 @@ export function createChatController(deps: ControllerDeps): ChatController {
       if (cleared || stranded.length) publishQueued();
       if (stranded.length) deps.onStranded?.(stranded);
       for (const entry of toReturn) returnSend(entry.typed, entry.opts);
+      // A CARD OPEN ON THE STOPPED RUN SETTLES WITH IT (D1583). The stop's
+      // `cancel` has already written a deny with reason "cancelled" for every
+      // unanswered request (agent.py `_deny_pending`); this paints that same
+      // verdict now rather than waiting for a poll that may never come (the
+      // loop can end on this very stop), so no card is left asking — and no
+      // "Waiting for your answer" — after the run it belongs to is gone.
+      cancelOpenCards(runId as string);
     } catch (err) {
       // The kill never reached the backend, so the run is still going and the
       // loop is still streaming it. Take the claim back: leaving it set would
@@ -3711,6 +3744,34 @@ export function createChatController(deps: ControllerDeps): ChatController {
     }
   };
 
+  /** THIS POST's own verdict, for callers that must tell their decision from
+   *  another one's (the composer: a line typed over a card is only the answer
+   *  if it is the answer that LANDED). `decide` answers what agent.py kept on
+   *  disk — first writer wins — so a click or an earlier answer that got there
+   *  first comes back as a different `decision` / `answers`. A decision the
+   *  project queue HELD (null, with the row latched and `queuedAhead` set) is
+   *  ours; a failed post (null, `sendError` on the row) is not. */
+  const postLanded = (
+    res: DecideResponse | null,
+    id: string,
+    decision: Decision,
+    answers?: Record<string, string>,
+  ): void => {
+    let own: boolean;
+    if (!res) own = permCards.get(id)?.queuedAhead !== undefined;
+    else if (!("decision" in res) || res.decision !== decision) own = false;
+    else if (!answers) own = true;
+    else {
+      const kept = res.answers || {};
+      const keys = Object.keys(answers);
+      own = keys.length === Object.keys(kept).length && keys.every((k) => kept[k] === answers[k]);
+    }
+    postsLanded.set(id, own);
+  };
+  /** `postLanded`'s answer, by card id: the latest door call on that card. */
+  const postsLanded = new Map<string, boolean>();
+  const lastPostLanded = (id: string): boolean => postsLanded.get(id) === true;
+
   async function decidePermission(
     id: string,
     decision: Decision,
@@ -3733,6 +3794,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
       setParam({ permission: res.mode }, "replace");
       setPermissionMode(res.mode);
     }
+    postLanded(res, id, decision);
   }
 
   async function answerQuestion(
@@ -3751,7 +3813,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     const wire: Record<string, string> = Object.fromEntries(
       Object.entries(answers).map(([q, picked]) => [q, picked.join(", ")]),
     );
-    await decide(
+    const res = await decide(
       {
         decision: "allow",
         scope: "once",
@@ -3761,6 +3823,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
       id,
       wire,
     );
+    postLanded(res, id, "allow", wire);
   }
 
   async function decidePlan(id: string, decision: Decision, mode?: SwitchableMode, note = ""): Promise<void> {
@@ -3786,6 +3849,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
       // still thinks it is mid-plan and withholds the escalation (T:14548-14580).
       setPermissionMode(landed);
     }
+    postLanded(res, id, decision);
   }
 
   function dismissCard(id: string): void {
@@ -5115,6 +5179,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     decidePermission,
     answerQuestion,
     decidePlan,
+    lastPostLanded,
     dismissCard,
     answerAppState,
     openSession,

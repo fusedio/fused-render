@@ -26,9 +26,10 @@ export interface Bookmark {
   url: string;
   created_at: number;
   icon?: string; // single emoji; absent -> default ★ glyph
-  // Top-level only (folders and nested rows never pin). Pinned rows are always
-  // the HEAD of the top-level array, so pin order is just array order.
-  pinned?: boolean;
+  // No `pinned` any more (owner, 2026-12-04: "keep bookmark, remove pins"):
+  // the pinned head is ordinary bookmarks at the top of the list, and an old
+  // payload's key is dropped on read (`normalizeTree`; the server's GET and
+  // PUT drop it too, fused_render/shell/bookmarks.py).
   type?: undefined; // discriminant vs BookmarkFolder
 }
 
@@ -93,17 +94,42 @@ function enqueue<T>(op: () => Promise<T>): Promise<T> {
   return run;
 }
 
-// Urls saved before the /explorer prefix rename ("/view/...", "/embed/...")
-// normalized to their current shape. In-memory only, applied to every tree
-// that arrives from the server — the shell compares bookmark urls against
-// location by string equality (active-row highlight, breadcrumb star, and the
-// armed pathname check that otherwise PERMANENTLY disarms on first open), so
-// a stale prefix breaks all three. Disk self-heals for free: the next
-// mutation commits the normalized cache.
-function normalizeUrls(items: BookmarkItem[]): BookmarkItem[] {
-  return items.map((it) =>
-    isFolder(it) ? { ...it, children: normalizeUrls(it.children) } : { ...it, url: rewriteLegacyUrl(it.url) }
-  );
+/** Is `url` Home — the app's front door, `/home`, or `/` (App.tsx sends it
+ *  there)? The path before any query or hash, compared whole: the
+ *  workspace's own reading (shell/workspace/workspace-lib `isHomeUrl`, which
+ *  platform may not import) and the server's (`_is_home_url`,
+ *  fused_render/shell/bookmarks.py). Home cannot be bookmarked (owner,
+ *  2026-12-04: "you can't bookmark home"). */
+export function isHomeBookmarkUrl(url: string): boolean {
+  const path = url.split(/[?#]/, 1)[0];
+  return path === "/home" || path === "/" || path === "";
+}
+
+// Every tree that arrives from the server, made current. In-memory only;
+// disk self-heals for free: the next mutation commits the normalized cache.
+//   - Urls saved before the /explorer prefix rename ("/view/...",
+//     "/embed/...") take their current shape — the shell compares bookmark
+//     urls against location by string equality (active-row highlight,
+//     breadcrumb star, and the armed pathname check that otherwise
+//     PERMANENTLY disarms on first open), so a stale prefix breaks all three.
+//   - A `pinned` key is dropped: there are no pinned bookmarks (owner,
+//     2026-12-04), and the row stays where it is.
+//   - A Home bookmark is left out, at any depth (its folder stays): the
+//     server drops the plain ones, this catches a legacy url that only
+//     rewrites to Home here (`/mounts` → `/`).
+function normalizeTree(items: BookmarkItem[]): BookmarkItem[] {
+  const out: BookmarkItem[] = [];
+  for (const it of items) {
+    if (isFolder(it)) {
+      out.push({ ...it, children: normalizeTree(it.children) });
+      continue;
+    }
+    const url = rewriteLegacyUrl(it.url);
+    if (isHomeBookmarkUrl(url)) continue;
+    const { pinned: _retired, ...rest } = it as Bookmark & { pinned?: unknown };
+    out.push({ ...rest, url });
+  }
+  return out;
 }
 
 // Load the cache from the server once at boot (idempotent; enqueued so it wins
@@ -113,7 +139,7 @@ export function hydrateBookmarks(): Promise<void> {
     if (hydrated) return;
     try {
       const { exists, bookmarks, missing } = await getBookmarks();
-      cache = exists ? normalizeUrls(bookmarks as BookmarkItem[]) : [];
+      cache = exists ? normalizeTree(bookmarks as BookmarkItem[]) : [];
       missingIds = new Set(missing);
       hydrated = true;
     } catch (e) {
@@ -143,7 +169,7 @@ export function refreshBookmarks(): Promise<boolean> {
       // Same normalization as hydrate — the poll would otherwise resurrect
       // legacy urls right after hydrate cleaned them (tree-changed compare is
       // against the normalized cache).
-      const next = normalizeUrls(bookmarks as BookmarkItem[]);
+      const next = normalizeTree(bookmarks as BookmarkItem[]);
       const nextMissing = new Set(missing);
       const treeChanged = JSON.stringify(next) !== JSON.stringify(cache);
       const missingChanged =
@@ -272,31 +298,21 @@ function mutate(transform: (items: BookmarkItem[]) => BookmarkItem[] | null): Pr
   });
 }
 
-// --- pinned head ---------------------------------------------------------------
-// Pinned bookmarks (stored data: nothing pins or unpins any more, a tree
-// written before the rail still carries its pins) are the head of the
-// top-level array. Read by the flag rather than by position, so a hand-edited
-// file with a pin out of place is still counted.
-
-const isPinned = (item: BookmarkItem): boolean => !isFolder(item) && item.pinned === true;
-
-// Index just past the last pinned top-level item — where the unpinned list
-// starts. Equal to the pinned count on a well-formed tree.
-function pinnedHeadEnd(items: BookmarkItem[]): number {
-  for (let i = items.length - 1; i >= 0; i--) if (isPinned(items[i])) return i + 1;
-  return 0;
-}
-
 export async function addBookmark(name: string, url: string): Promise<void> {
+  // HOME CANNOT BE BOOKMARKED (owner, 2026-12-04: "you can't bookmark home"):
+  // refused here, no write — the breadcrumb's star is not drawn there either
+  // (Breadcrumb `BookmarkStar`), and the server drops any it is sent.
+  if (isHomeBookmarkUrl(url)) return;
   const item: Bookmark = { id: crypto.randomUUID(), name, url, created_at: Date.now() };
   await mutate((items) => {
     item.name = uniqueNameIn(items, name); // dedupe against the same snapshot we push into
     // NEWEST FIRST (Akshil, 2026-10-04): the bookmark just made is the one the
     // reader is about to use, so it opens the list rather than closing it —
     // appended, it sat under every folder and older row, below the fold on a
-    // tree of any size. "The list" is the UNPINNED one: it lands right after
-    // the pinned head, never above a pin. Everything else keeps its order.
-    items.splice(pinnedHeadEnd(items), 0, item);
+    // tree of any size. ON TOP OF EVERYTHING (owner, 2026-12-04, with the
+    // pins gone): index 0 of the top-level list, above folders too — it
+    // landed after the pinned head before. Everything else keeps its order.
+    items.unshift(item);
     return items;
   });
 }

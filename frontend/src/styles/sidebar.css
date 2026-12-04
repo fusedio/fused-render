@@ -19,9 +19,10 @@
   align-items: center;
   /* The rail's dividers (.sidebar-rail-sep, where it is argued). */
   --rail-sep: color-mix(in srgb, var(--fg) 22%, transparent);
-  /* Puts the head's centre on 24px — the line #breadcrumb and the app
-     header stand on. */
-  padding-top: 10px;
+  /* Puts the head (the Fused mark) on the header line every column stands
+     on (base.css `--chrome-head-pad`, D1584) — #breadcrumb's, the strip's;
+     the top divider below it is that line's rule (`.sidebar-rail-items`). */
+  padding-top: var(--chrome-head-pad);
   padding-bottom: 10px;
 }
 
@@ -52,10 +53,25 @@ a.sidebar-rail-btn {
   color: var(--fg);
 }
 
+/* THE RAIL'S HEAD HAS NO HOVER WASH (owner, 2026-12-04: "why do we have this
+   kind of hover effect on expand sidebar right rail and on the fused icon, no
+   need for that"): the Fused mark, like the right rail's panel toggle, shows
+   only its cursor and its keyboard ring. */
+#sidebar.sidebar-rail-only > .sidebar-rail-btn:hover {
+  background: none;
+}
+
 /* The current place: the hover wash, held. */
 .sidebar-rail-btn.active {
   background: rgba(var(--tint), 0.08);
   color: var(--fg);
+}
+/* …NOR A CURRENT-PLACE FILL (owner, 2026-12-04: "when home is active what is
+   this weird highlight?"): the Fused mark is the rail's head, not one of its
+   doors, so Home being the active tab lights nothing on it — as the right
+   rail's panel toggle has none. Its keyboard ring stays. */
+#sidebar.sidebar-rail-only > .sidebar-rail-btn.active {
+  background: none;
 }
 
 .sidebar-rail-btn:focus-visible {
@@ -73,7 +89,10 @@ a.sidebar-rail-btn {
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  margin-top: 8px;
+  /* As much air under the top control as above it, so this divider is the
+     header line's rule (D1584): at y 47 beside #breadcrumb's, at y 42 under
+     a host's strip. */
+  margin-top: var(--chrome-head-pad);
   padding-top: 8px;
   border-top: 1px solid var(--rail-sep);
   flex: 1 1 auto;
@@ -106,35 +125,22 @@ a.sidebar-rail-btn {
 .sidebar-rail-bm-glyph.custom-icon {
   font-size: 19px;
 }
-
-/* The rail's tooltip (SidebarFrame `railTip`): the Tasks page's `[data-tip]`
-   look (schedule.css), beside the icon instead of under it, and fixed so
-   nothing in the rail can clip it. Quick: 120ms, not the native title's
-   second. */
-.sidebar-rail-tip {
-  position: fixed;
-  transform: translateY(-50%);
-  z-index: 30;
-  padding: 3px 7px;
-  font-size: 11px;
-  line-height: 1.3;
-  font-weight: 500;
-  white-space: nowrap;
-  color: var(--fg);
-  background: var(--bg-popover);
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  box-shadow: 0 2px 8px var(--shadow-sm);
-  pointer-events: none;
-  animation: sidebar-rail-tip-in 0.1s ease 0.12s backwards;
+/* THE FAVOURITES' "MORE" LIST (shell/RailFavsMenu; owner, 2026-12-04): the
+   + menu's surface and rows (.ws-newmenu, workspace.css) beside the rail. As
+   tall as the room above the button's bottom allows, at most 420px (the +
+   menu's lists' height), the rows scrolling inside; a long name ellipsizes
+   (.ws-newmenu-name) at the + menu's lists' width. */
+.ws-newmenu.sidebar-favs-menu {
+  min-width: 200px;
+  max-width: 280px;
+  max-height: min(var(--available-height), 420px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
-@keyframes sidebar-rail-tip-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
+/* The page on screen: its row reads heavier, in the row's own colour (no
+   wash — that is the pointer's and the keys'). */
+.sidebar-favs-menu .ws-newmenu-item[aria-current="page"] {
+  font-weight: 600;
 }
 
 /* Group boundary inside the rail. Its own colour, not --border: against
@@ -183,6 +189,14 @@ a.sidebar-rail-btn {
   display: flex;
   align-items: center;
   color: var(--accent);
+}
+/* The mark fills its 28px seat (owner, 2026-12-04: "fused logo seems a bit
+   small"): its strokes cover ~60% of the 233 viewBox, so the 20px box drew a
+   12px glyph beside the right rail's 16px toggle; 28px draws ~17px, the same
+   as that toggle's. */
+.sidebar-rail-logo svg {
+  width: 28px;
+  height: 28px;
 }
 
 /* Phones: give the whole width to the rendered view. */

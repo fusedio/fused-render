@@ -224,6 +224,12 @@ export const WS_ROLE: WsRole | null = (function wsRole(): WsRole | null {
   }
 })();
 export const IS_WS_FRAME = WS_ROLE !== null;
+// A page in a tab (Home included) of a workspace host carries `ws-framed` on
+// <html>: CSS reads it to give the row under the strip the active tab's colour
+// (base.css `--chrome-toolbar-bg`). Not the panel: it has its own heads.
+if (WS_ROLE === "tab" && typeof document !== "undefined") {
+  document.documentElement.classList.add("ws-framed");
+}
 
 // THE TOP DOCUMENT OF ITS WINDOW? A shell page loaded in a frame that is
 // neither an embed nor a workspace frame (nothing in the app frames one; a

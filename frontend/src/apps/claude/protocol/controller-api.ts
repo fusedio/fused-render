@@ -628,6 +628,12 @@ export interface ChatController {
   /** Plan card (T:14476 buildPlanCard). `note` ADDED: the free text beside
    *  "Keep planning", <= PLAN_NOTE_LIMIT (2000) chars (T:14601, D146). */
   decidePlan(id: string, decision: Decision, mode?: SwitchableMode, note?: string): Promise<void>;
+  /** Did the LATEST `decidePermission` / `answerQuestion` / `decidePlan` on card
+   *  `id` land as THIS post's own decision — not a failed post, not another
+   *  click or answer that got there first (first-writer-wins on disk)? Read it
+   *  right after awaiting the door; the composer uses it to tell an answer that
+   *  landed from a line it must hand back to the box. */
+  lastPostLanded(id: string): boolean;
   /** Dismiss without deciding (T:14118 dismiss). */
   dismissCard(id: string): void;
 

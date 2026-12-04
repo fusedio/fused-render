@@ -158,23 +158,30 @@ USER_AGENT_MARKER = f"FusedRender/{__version__}"
 # so the window chrome and the page read as one surface. Keep in step with it.
 MIN_TITLEBAR_BUTTON_W = 22  # pt; chevrons and other slim symbols pad out to this
 TITLEBAR_BG = {"dark": (0x13, 0x14, 0x17), "light": (0xFF, 0xFF, 0xFF)}
+# In a workspace host (tabs mode) the band under the titlebar is the tab strip,
+# not the page: `--ws-strip-bg` (frontend/src/styles/workspace.css) = black
+# mixed over `--bg` by this much, so the titlebar and the strip read as one.
+TITLEBAR_STRIP_BLACK = {"dark": 0.55, "light": 0.07}
 # Name of the WKScriptMessageHandler the shell posts its theme preference to.
 THEME_HANDLER_NAME = "fusedTheme"
 THEME_PREFS = ("system", "light", "dark")
 
 
-def _titlebar_color(dark: bool):
-    r, g, b = TITLEBAR_BG["dark" if dark else "light"]
+def _titlebar_color(dark: bool, strip: bool = False):
+    mode = "dark" if dark else "light"
+    keep = 1.0 - TITLEBAR_STRIP_BLACK[mode] if strip else 1.0
+    r, g, b = (v * keep for v in TITLEBAR_BG[mode])
     return NSColor.colorWithSRGBRed_green_blue_alpha_(r / 255, g / 255, b / 255, 1.0)
 
 
-def _dynamic_titlebar_color():
+def _dynamic_titlebar_color(strip: bool = False):
     """A colour that re-resolves per the window's effective appearance, so an
-    OS flip under the System preference needs no callback from us."""
+    OS flip under the System preference needs no callback from us. ``strip``:
+    the tab strip's colour (a workspace host) instead of the page's."""
     def provider(appearance):
         name = appearance.bestMatchFromAppearancesWithNames_(
             [NSAppearanceNameAqua, NSAppearanceNameDarkAqua])
-        return _titlebar_color(name == NSAppearanceNameDarkAqua)
+        return _titlebar_color(name == NSAppearanceNameDarkAqua, strip)
     return NSColor.colorWithName_dynamicProvider_(None, provider)
 
 
@@ -887,6 +894,13 @@ class _Window:
             else:
                 self.webview.loadRequest_(NSURLRequest.requestWithURL_(_nsurl(url)))
 
+    def set_workspace_host(self, on: bool) -> None:
+        """Mark this window a workspace host (tabs mode) or not; the titlebar
+        takes the tab strip's colour while it is one. Main thread only."""
+        self.workspace_host = on
+        if self.ns is not None:
+            self.ns.setBackgroundColor_(_dynamic_titlebar_color(strip=on))
+
     def set_theme_pref(self, pref: str) -> None:
         """Apply the shell's light/dark/system preference to the window
         appearance (nil = follow the OS). Main thread only."""
@@ -1448,14 +1462,18 @@ class WindowManager:
         verdict, url = window_policy.workspace_message(
             str(body) if body is not None else None, self.port)
         if verdict == "host":
-            win.workspace_host = True
+            win.set_workspace_host(True)
         elif verdict == "page":
-            win.workspace_host = False
+            win.set_workspace_host(False)
         elif verdict == "open":
-            win.workspace_host = False
+            win.set_workspace_host(False)
             from PyObjCTools import AppHelper
 
             AppHelper.callAfter(self.open, url or self.home_url)
+        elif verdict == "tab" and url:
+            from PyObjCTools import AppHelper
+
+            AppHelper.callAfter(self.leave_to, win, url)
 
     def host_window(self, prefer: "_Window | None" = None) -> "_Window | None":
         """The window a tab goes to: ``prefer`` when it is a live host, else
@@ -1725,9 +1743,13 @@ class WindowManager:
             f"http://127.0.0.1:{self.port}" + window_policy.app_window_path(fs_path))
 
     def edit(self, win: _Window) -> _Window | None:
-        """The Edit button: ``win`` itself switches to the explorer view of
-        what it runs (owner's call — no second window). The URL observer
-        then re-keys it as a ``view`` window, which disables Edit.
+        """The Edit button (and ⌘⇧E). Tabs mode with a host window open: the
+        explorer view of what ``win`` runs opens as a tab of the front host
+        window (`send_to_host`) and ``win`` stays as it is — switching ``win``
+        itself would leave two tabbed windows side by side (owner,
+        2026-12-04). Otherwise ``win`` itself switches to that explorer view
+        (owner's call — no second window). The URL observer then re-keys it
+        as a ``view`` window, which disables Edit.
 
         The window also changes HANDS for its frame: the app's size and place
         are saved where they are, and the window takes the explorer's own
@@ -1737,8 +1759,23 @@ class WindowManager:
         path = win.edit_path()
         if path is None:
             return None
-        url = f"http://127.0.0.1:{self.port}" + path
-        self.hand_frame(win, window_policy.frame_autosave_name(window_policy.window_key_of(url), "view"))
+        return self.leave_to(win, f"http://127.0.0.1:{self.port}" + path)
+
+    def leave_to(self, win: _Window, url: str) -> _Window | None:
+        """``win`` (an app's run window, a top-level embed) leaves for the
+        page ``url``: a tab of the front host window when there is one
+        (`send_to_host`), ``win`` left as it is; else ``win`` itself loads
+        it, taking over the frame saved for that page (`hand_frame`). The
+        Edit button and a top-level embed's own "Open in explorer" / "Open
+        bot" (`window_policy.workspace_message` ``tab:``). Main thread."""
+        if self.send_to_host(None, url):
+            return self.host_window()
+        if win.ns is None or win.webview is None:
+            return None
+        key = window_policy.window_key_of(url)
+        if key:  # a keyless page (/bots/<id>) keeps the frame it has
+            self.hand_frame(win, window_policy.frame_autosave_name(
+                key, window_policy.window_view_of(url)))
         win.load(url)
         return win
 

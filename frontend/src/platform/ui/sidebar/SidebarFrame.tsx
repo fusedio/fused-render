@@ -2,10 +2,10 @@
 // expand the sidebar, it will always be left rail"). Owns NO items — the
 // shell's sidebar hands it its icons (`rail`) and its head (`railHead`, the
 // Fused mark), so the platform stays ignorant of what they mean.
-import React, { useLayoutEffect, useRef, useState } from "react";
+import React, { useLayoutEffect, useRef } from "react";
+import { hideHint } from "@platform/lib/hints";
 import { navigateUrl } from "@platform/lib/router";
 import { takeNewTabClick } from "@platform/lib/workspace-bridge";
-import { SIDEBAR_RAIL_WIDTH } from "@platform/lib/sidebarstate";
 
 /** One icon on the rail, and it is always a DESTINATION or an action: click
     navigates there (or runs `onClick`). The frame stays ignorant of what the
@@ -17,8 +17,10 @@ export interface SidebarRailItem {
   icon: React.ReactNode;
   /** Navigate here on click. Highlights as active on exact pathname match
       unless `active` says otherwise. Still set even when `onClick` overrides
-      the click, so middle-click/copy-link keeps working. */
-  href: string;
+      the click, so middle-click/copy-link keeps working. Left out, the item
+      is an ACTION (the favourites' "more" button): a native <button> running
+      `onClick`, no link semantics. */
+  href?: string;
   /** Overrides the click instead of navigating to `href` — for a rail icon
       that opens a menu (e.g. Settings) rather than going straight to a page.
       Receives the anchor so the caller can anchor a popover off its rect. */
@@ -39,29 +41,28 @@ export interface SidebarRailItem {
   badge?: React.ReactNode;
   /** A right-click menu of the icon's own (the shell's canvas doors). */
   onContextMenu?: (e: React.MouseEvent<HTMLElement>) => void;
+  /** Set (open or not) on an ACTION icon whose click opens a menu of the
+      owner's (the shell's favourites "more" button): the button says it has
+      one (`aria-haspopup`) and whether it is up (`aria-expanded`). */
+  menuOpen?: boolean;
 }
 
-/** The rail's own tooltip (`.sidebar-rail-tip`): the label beside the icon,
-    fixed-positioned so nothing in the rail can clip it, and
-    quick — the native `title` takes a second to appear, and a column of
-    unlabelled icons is exactly where that second is felt. */
-interface RailTip {
-  show: (label: string, el: HTMLElement) => void;
-  hide: () => void;
-}
-
-function renderRailItem(item: SidebarRailItem, tip: RailTip) {
-  const showTip = (el: HTMLElement) => {
-    tip.show(item.label, el);
-  };
-  const onFocus = (e: React.FocusEvent<HTMLElement>) => {
-    showTip(e.currentTarget);
-  };
-  const onBlur = () => {
-    tip.hide();
+function renderRailItem(item: SidebarRailItem) {
+  // THE RIGHT RAIL'S TOOLTIP (owner, 2026-12-04: "left rail tooltip don't
+  // match right rail tooltip, follow right rail tooltip"): the app's instant
+  // hint (platform/lib/hints), beside the icon — to its right, as the right
+  // rail's opens to its left. The right rail's door says its name in the task
+  // rings' row panel (`data-hint-row`, ClaudeRail `doorHint`), a window dimmed
+  // by none: the same panel here.
+  const hintProps = {
+    "data-hint": item.label,
+    "data-hint-side": "right",
+    "data-hint-row": "",
+    "data-hint-title": item.label,
+    "data-hint-window": "none",
   };
   const railMenu = (e: React.MouseEvent<HTMLElement>) => {
-    tip.hide();
+    hideHint();
     item.onContextMenu?.(e);
   };
   return (
@@ -69,30 +70,45 @@ function renderRailItem(item: SidebarRailItem, tip: RailTip) {
       {/* The push and hairline the item asks for above itself. */}
       {item.pinBottom && <span className="sidebar-rail-flex" aria-hidden="true" />}
       {item.dividerBefore && <span className="sidebar-rail-sep" aria-hidden="true" />}
-      <a
-        href={item.href}
-        className={
-          "sidebar-rail-btn" +
-          ((item.active ?? location.pathname === item.href) ? " active" : "")
-        }
-        aria-label={item.label}
-        {...(item.onContextMenu ? { onContextMenu: railMenu } : {})}
-        onMouseEnter={(e) => showTip(e.currentTarget)}
-        onMouseLeave={tip.hide}
-        onFocus={onFocus}
-        onBlur={onBlur}
-        onClick={(e) => {
-          tip.hide();
-          // ⌘-click in a workspace: a new tab of the host (§56 WS-51).
-          if (takeNewTabClick(e, item.href)) return;
-          e.preventDefault();
-          if (item.onClick) item.onClick(e);
-          else navigateUrl(item.href);
-        }}
-      >
-        {item.icon}
-        {item.badge}
-      </a>
+      {item.href === undefined ? (
+        <button
+          type="button"
+          className={"sidebar-rail-btn" + (item.active ? " active" : "")}
+          aria-label={item.label}
+          {...(item.menuOpen === undefined ? {} : { "aria-haspopup": "menu" as const, "aria-expanded": item.menuOpen })}
+          {...hintProps}
+          {...(item.onContextMenu ? { onContextMenu: railMenu } : {})}
+          onClick={(e) => {
+            hideHint();
+            item.onClick?.(e);
+          }}
+        >
+          {item.icon}
+          {item.badge}
+        </button>
+      ) : (
+        <a
+          href={item.href}
+          className={
+            "sidebar-rail-btn" +
+            ((item.active ?? location.pathname === item.href) ? " active" : "")
+          }
+          aria-label={item.label}
+          {...hintProps}
+          {...(item.onContextMenu ? { onContextMenu: railMenu } : {})}
+          onClick={(e) => {
+            hideHint();
+            // ⌘-click in a workspace: a new tab of the host (§56 WS-51).
+            if (takeNewTabClick(e, item.href!)) return;
+            e.preventDefault();
+            if (item.onClick) item.onClick(e);
+            else navigateUrl(item.href!);
+          }}
+        >
+          {item.icon}
+          {item.badge}
+        </a>
+      )}
     </React.Fragment>
   );
 }
@@ -112,8 +128,6 @@ export interface SidebarFrameProps {
 }
 
 export function SidebarFrame({ rail, railHead, onRailSpace }: SidebarFrameProps) {
-  // The rail's tooltip: which label, at which y (the icon's centre).
-  const [railTip, setRailTip] = useState<{ label: string; y: number } | null>(null);
   // THE ITEM COLUMN'S HEIGHT, for an owner that fits its icons to it
   // (`onRailSpace`). The column is `flex: 1 1 auto; min-height: 0` in the
   // nav's column (styles/sidebar.css), so its height is the room left under
@@ -152,14 +166,6 @@ export function SidebarFrame({ rail, railHead, onRailSpace }: SidebarFrameProps)
     ro?.observe(el);
     return () => ro?.disconnect();
   }, [measuresRail, railShown]);
-  const tip: RailTip = {
-    show: (label, el) => {
-      const r = el.getBoundingClientRect();
-      setRailTip({ label, y: r.top + r.height / 2 });
-    },
-    hide: () => setRailTip(null),
-  };
-
   // An icon RAIL pinned to the same 24px line the app bars stand on: the
   // owner's head item (the shell's Fused mark, Home) on top, then the
   // owner's destination icons (SidebarRailItem). The #sidebar node, so the
@@ -167,22 +173,13 @@ export function SidebarFrame({ rail, railHead, onRailSpace }: SidebarFrameProps)
   return (
     <>
       <nav id="sidebar" className="sidebar-collapsed sidebar-rail-only">
-        {renderRailItem(railHead, tip)}
+        {renderRailItem(railHead)}
         {rail.length > 0 && (
           <div className="sidebar-rail-items" ref={railItemsRef}>
-            {rail.map((item) => renderRailItem(item, tip))}
+            {rail.map((item) => renderRailItem(item))}
           </div>
         )}
       </nav>
-      {railTip && (
-        <div
-          className="sidebar-rail-tip"
-          role="tooltip"
-          style={{ top: railTip.y, left: SIDEBAR_RAIL_WIDTH + 8 }}
-        >
-          {railTip.label}
-        </div>
-      )}
     </>
   );
 }

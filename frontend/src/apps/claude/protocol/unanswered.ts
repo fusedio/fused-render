@@ -32,17 +32,25 @@ const PHRASE: Record<UnansweredReason, string> = {
   abandoned: "the run moved on",
 };
 
+/** A card's reasons: the transcript's three, plus `cancelled` — the reader
+ *  pressed Stop while the card was open (agent.py `_deny_pending(…,
+ *  "cancelled")`). That one leaves no marker in the transcript (a cancelled
+ *  turn is not a notice), so it is a card's word only. */
+export type CardUnansweredReason = UnansweredReason | "cancelled";
+
 /** The reason a settled card row was never answered by a person, or null when it
  *  was (an allow) or a person refused it. `expired` is its own decision; the
  *  others ride on a deny's `reason`. */
-export function unansweredReasonOf(row: { decision?: string; reason?: string }): UnansweredReason | null {
+export function unansweredReasonOf(row: { decision?: string; reason?: string }): CardUnansweredReason | null {
   if (row.decision === "expired") return "expired";
-  return row.reason === "timeout" || row.reason === "abandoned" ? row.reason : null;
+  return row.reason === "timeout" || row.reason === "abandoned" || row.reason === "cancelled" ? row.reason : null;
 }
 
 /** A settled card's status line for an unanswered ask: "◦ Unanswered — timed out
- *  before you decided". `verb` is what the card asked of the reader. */
-export function unansweredCardText(reason: UnansweredReason, verb: "decided" | "answered"): string {
+ *  before you decided", or "◦ Stopped before you answered" after a Stop.
+ *  `verb` is what the card asked of the reader. */
+export function unansweredCardText(reason: CardUnansweredReason, verb: "decided" | "answered"): string {
+  if (reason === "cancelled") return `◦ Stopped before you ${verb}`;
   return `◦ Unanswered — ${PHRASE[reason]} before you ${verb}`;
 }
 

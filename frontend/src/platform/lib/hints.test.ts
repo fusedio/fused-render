@@ -261,7 +261,16 @@ describe("the task's row in one line (a rail ring's hover, 2026-11-16)", () => {
     expect(row).not.toContain("data-hint-width");
     expect(SRC).not.toContain("liveWidth");
     // All it says is the room: the panel never runs past the column's edge.
-    expect(row).toContain("const room = rowEdge(el) - 8 - EDGE;");
+    expect(row).toContain(": rowEdge(el) - 8 - EDGE;");
+    // …measured on the side it opens to: the left rail's icons open RIGHT,
+    // so their room is the viewport right of the icon (2026-12-04: a 120px
+    // room there folded "fm_tile_error_oldnew_82259" mid-word).
+    expect(row).toContain('anchoredSide(el) === "right"');
+    expect(row).toContain("window.innerWidth - el.getBoundingClientRect().right - 8 - EDGE");
+    // A row with no place and no facts is a name: one line, up to that room.
+    expect(row).toContain('p.classList.toggle("is-name", !place && !count && !when);');
+    expect(fn("hideHint")).toContain('panel.classList.remove("is-name");');
+    expect(TASKS_CSS).toContain(".hint-panel.is-row.is-name {");
     expect(row).toContain('p.style.setProperty("--hint-row-room", `${Math.max(120, Math.round(room))}px`);');
     // …and the mark goes with the row.
     expect(fn("show")).toContain('p.style.removeProperty("--hint-row-room");');
