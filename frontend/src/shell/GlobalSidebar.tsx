@@ -1191,6 +1191,10 @@ export default function GlobalSidebar({ config }: { config: Config }) {
         <IconPicker
           anchor={railIconPick}
           tabs={["emoji"]}
+          // A favourite's rail icon is the toggle: its own click decides, so a
+          // second click closes rather than the mousedown closing and the
+          // click reopening.
+          toggleSelector=".sidebar-rail-btn:has(.sidebar-rail-bm-glyph)"
           onPick={(pick) => pickRailIcon(pick.kind === "emoji" ? pick.emoji : null)}
           onRemove={() => pickRailIcon(null)}
           onClose={() => setRailIconPick(null)}
