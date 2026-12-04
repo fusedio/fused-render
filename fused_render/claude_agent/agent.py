@@ -9123,6 +9123,10 @@ _send_log = logging.getLogger("fused_render.claude_agent.send")
 #: How long a follow-up waits for a run that is still STARTING to write its
 #: `host.json` (`_host_json_when_started`).
 _SEND_START_WAIT_SEC = 10.0
+#: Once the CLI has written rows, how much longer `_host_json_when_started`
+#: waits for a `host.json` that has not appeared (it is written right after
+#: the spawn; a reaped host's is gone for good).
+_SEND_STARTED_GRACE_SEC = 1.5
 
 
 def _host_json_when_started(run_dir: str, timeout: "float | None" = None) -> "dict | None":
@@ -9140,6 +9144,7 @@ def _host_json_when_started(run_dir: str, timeout: "float | None" = None) -> "di
     """
     path = os.path.join(run_dir, "host.json")
     deadline = time.monotonic() + (_SEND_START_WAIT_SEC if timeout is None else timeout)
+    started_at = 0.0
     while True:
         try:
             with open(path, encoding="utf-8") as fh:
@@ -9153,8 +9158,16 @@ def _host_json_when_started(run_dir: str, timeout: "float | None" = None) -> "di
         except OSError:
             # Not created yet: the host has not even opened it.
             started = False
-        if started or not _alive(run_dir) or time.monotonic() >= deadline:
+        if not _alive(run_dir) or time.monotonic() >= deadline:
             return None
+        if started:
+            # The CLI writes its first rows the moment it is spawned, a few
+            # ms BEFORE the host writes `host.json`; a host that already
+            # ran and removed it (reap) never writes it again. Give the
+            # first case a short grace, the second answers within it.
+            started_at = started_at or time.monotonic()
+            if time.monotonic() - started_at >= _SEND_STARTED_GRACE_SEC:
+                return None
         time.sleep(0.05)
 
 

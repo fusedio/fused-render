@@ -205,6 +205,8 @@ export const DEFAULT_PERMISSION: PermissionMode = "prompt";
  *  publish a run id, rather than dropping the message. */
 export const FOLLOWUP_WAIT_TRIES = 15;
 export const FOLLOWUP_WAIT_MS = 200;
+/** Extra laps a follow-up follows a turn that is still opening (200 ms each, ~60 s). */
+export const FOLLOWUP_OPEN_WAIT_TRIES = 300;
 /** A Stop whose run has not ended this long after the `cancel` answered goes
  *  back to `running`: lines typed meanwhile park on `stopping`, and a status
  *  that never leaves it would hold them for good (queue-drops, 2026-12-04). */
@@ -3280,9 +3282,15 @@ export function createChatController(deps: ControllerDeps): ChatController {
     };
     /** The run is gone: open a fresh turn on this bubble, unless one is already
      *  opening (`sending`) — then follow it in. */
-    const waitRun = async (): Promise<string | null> => {
+    const waitRun = async (whileOpening = false): Promise<string | null> => {
       let id = activeRun;
       for (let tries = 0; !id && tries < FOLLOWUP_WAIT_TRIES; tries++) {
+        await sleep(FOLLOWUP_WAIT_MS);
+        id = activeRun;
+      }
+      // A TURN STILL OPENING (`sending`: its app-state read, its `start`) is
+      // not "no run": follow it for as long as it is genuinely opening, bounded.
+      for (let tries = 0; whileOpening && !id && sending && tries < FOLLOWUP_OPEN_WAIT_TRIES; tries++) {
         await sleep(FOLLOWUP_WAIT_MS);
         id = activeRun;
       }
@@ -3312,7 +3320,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
         drop();
         return { key: bubble.key };
       }
-      runId = await waitRun();
+      runId = await waitRun(true);
       if (!runId) {
         if (logGen === gen) {
           giveBack();

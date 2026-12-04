@@ -1735,6 +1735,9 @@ function ChatBody(props: ChatBodyProps) {
    *  answers, and the next parked line drains behind it). Set at dispatch,
    *  deleted in its `finally`. */
   const parkedBySendId = useRef<Map<string, OutboxPayload>>(new Map());
+  /** The chat a send was typed in (`paneEpoch` at dispatch), by send id: a hand-back that
+   *  arrives after Back or a session switch belongs to that chat, not the one now mounted. */
+  const sendEpoch = useRef<Map<string, number>>(new Map());
   /**
    * A STOP'S WORDS, IN TYPED ORDER. The outbox parks its lines the moment Stop
    * is pressed (`stopOutbox`), but the lines the CLI held were typed BEFORE
@@ -1894,8 +1897,12 @@ function ChatBody(props: ChatBodyProps) {
       // put this send's words there (`postedForSend`): only the pictures now.
       const sid = sendId || "";
       if (text) {
+        // A reader who has since left that chat (Back, another session) is not
+        // handed its words in the next one: Back's own rule, words go with the
+        // conversation they were typed in.
+        const left = sid && sendEpoch.current.has(sid) && sendEpoch.current.get(sid) !== paneEpoch.current;
         if (sid && postedForSend.current.has(sid)) postedForSend.current.delete(sid);
-        else strand(text);
+        else if (!left) strand(text);
       }
       // T:16068 — THE ROLL-BACK SIGNAL, and it NAMES ITS SEND (Bugbot, PR #1074).
       if (sid) returnedSends.current.add(sid);
@@ -4086,6 +4093,7 @@ function ChatBody(props: ChatBodyProps) {
       // windows each counting `s1`, `s2`… would hand one's returned pictures
       // to the other (CodeRabbit, PR #2219).
       const sendId = `${seat.id}:s${++sendSeq.current}`;
+      sendEpoch.current.set(sendId, paneEpoch.current);
       sendHolder.current = sendId;
       // A WORDLESS send (notes or pictures alone) posts no optimistic row: its
       // bubble is the markers `stripBlocks` builds out of the composed wire,
@@ -4524,6 +4532,7 @@ function ChatBody(props: ChatBodyProps) {
           if (dispatchingParked.current === parked) dispatchingParked.current = null;
           if (parked?.entryId) dispatching.current.delete(parked.entryId);
           parkedBySendId.current.delete(sendId);
+          sendEpoch.current.delete(sendId);
           if (counted) followUpsInFlight.current--;
           releaseSend(sendId);
           // THE TURN THIS SEND OPENED IS OVER and the controller's own gate is
@@ -4799,7 +4808,16 @@ function ChatBody(props: ChatBodyProps) {
       if (!lines.length) return;
       // A private chat with no session keeps no stored copy: nothing to wait
       // in, so its lines stay here and `emptyOutbox` puts them in the box.
-      if (!from.key && !from.seats().some((x) => x.id !== seat.id)) return;
+      if (!from.key && !from.seats().some((x) => x.id !== seat.id)) {
+        // THIS WINDOW MAY BE CLOSING (unmount runs no `emptyOutbox`): a holder
+        // that stays set would make the chat's next window skip these lines as
+        // "held by a live window" and never send the stored copy.
+        for (const e of lines) {
+          const id = e.payload.opts.clientId;
+          if (id) releaseLine(id, seat.id);
+        }
+        return;
+      }
       const handed: OutboxHandoff[] = lines.map((e) => {
         const id = e.payload.opts.clientId;
         if (id) journalForget(id);
@@ -5276,6 +5294,7 @@ function ChatBody(props: ChatBodyProps) {
     // (`Composer`'s `delivered`) restarts on the Home/chat remount, so every
     // Back appended them again.
     setStranded(null);
+    stopBuffer.current.length = 0;
     // …AND THE OUTBOX. Its bubbles sit in the transcript being emptied, and a
     // parked line belongs to the conversation it was typed into. Its pictures
     // come back to the tray (`emptyOutbox`).
@@ -5335,6 +5354,7 @@ function ChatBody(props: ChatBodyProps) {
     // in, and this is a different one — and so do the queued chips, which sit
     // under a transcript that is about to be replaced.
     setStranded(null);
+    stopBuffer.current.length = 0;
     // THE LINES PARKED HERE GO WITH THE CHAT BEING LEFT (`handOffOutbox`), and
     // coming back to it re-reads what it left in the journal.
     handOffOutbox(sharedRef.current);

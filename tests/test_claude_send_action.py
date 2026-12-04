@@ -319,3 +319,33 @@ def test_a_send_into_a_host_that_already_ran_and_left_is_refused_at_once(agent):
     res = agent._send(run_id, "after the reap")
     assert res == {"error": "no live session"}
     assert time.monotonic() - started < 2.0
+
+
+def test_a_send_waits_for_host_json_after_the_cli_already_wrote_rows(agent):
+    """The CLI writes its first rows at spawn, before the host writes
+    `host.json`: rows in out.jsonl alone must not read as "ran and left"."""
+    import threading
+
+    run_id = "20261204-000002-abcdef"
+    run_dir = os.path.join(agent.RUNS, run_id)
+    os.makedirs(os.path.join(run_dir, "inbox"))
+    with open(os.path.join(run_dir, "out.jsonl"), "w") as fh:
+        fh.write('{"type": "system", "subtype": "init"}\n')
+    with open(os.path.join(run_dir, "pid"), "w") as fh:
+        fh.write(str(os.getpid()))
+    with open(os.path.join(run_dir, "meta.json"), "w") as fh:
+        json.dump({"backend": "claude"}, fh)
+
+    def host_arrives():
+        time.sleep(0.3)
+        with open(os.path.join(run_dir, "host.json"), "w") as fh:
+            json.dump({"pid": os.getpid(), "session_id": "s", "model": "", "effort": "",
+                       "read_dirs": [], "mode": "default"}, fh)
+
+    t = threading.Thread(target=host_arrives)
+    t.start()
+    try:
+        res = agent._send(run_id, "typed while the CLI is already talking")
+    finally:
+        t.join()
+    assert res.get("sent") is True, res
