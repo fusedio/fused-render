@@ -167,6 +167,10 @@ export interface ModalProps {
   // the next one actually closes (RowEditorModal). Arming is cleared by
   // interacting with the form again, not by a timeout.
   dirty?: boolean;
+  // Asked once the busy/dirty guards have said close, before the exit runs: a
+  // caller whose body holds its own unsent work (a framed page's leave guard)
+  // answers here. false keeps the modal as it is; a throw is a yes.
+  beforeClose?: () => boolean | Promise<boolean>;
   // Extra class on the dialog for per-modal width/padding tweaks
   // (e.g. "templates-editor", "templates-import").
   dialogClassName?: string;
@@ -368,6 +372,7 @@ export function Modal({
   initialFocus,
   focusSignal = 0,
   dirty = false,
+  beforeClose,
   dialogClassName,
   closeTitle,
   plainBody = false,
@@ -549,8 +554,20 @@ export function Modal({
       setConfirmClose(true);
       return;
     }
-    requestClose();
-  }, [busy, dirty, confirmClose, requestClose]);
+    if (!beforeClose) {
+      requestClose();
+      return;
+    }
+    void (async () => {
+      let ok = true;
+      try {
+        ok = await beforeClose();
+      } catch {
+        ok = true;
+      }
+      if (ok) requestClose();
+    })();
+  }, [busy, dirty, confirmClose, requestClose, beforeClose]);
 
   // Esc is handled at the document level (bubble phase), not on the dialog
   // subtree — so it keeps working even if focus momentarily escapes to <body>.

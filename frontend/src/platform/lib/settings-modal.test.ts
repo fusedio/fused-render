@@ -5,6 +5,8 @@ import {
   getSettingsModal,
   hideSettingsModal,
   isSettingsModalHref,
+  leaveAfterFrameGuard,
+  leaveSettingsModal,
   openSettingsModal,
   requestSettingsModalClose,
   settingsEscapeAction,
@@ -135,4 +137,44 @@ test("the door: a settings page goes to this window's modal, focus first on the 
 
 test("the door with no modal anywhere answers false, so the caller navigates", () => {
   expect(openSettingsModal("/preferences")).toBe(false);
+});
+
+test("a hop out asks the frame's guard first, then the window's; the modal closes only when it went", async () => {
+  const log: string[] = [];
+  const call = { fn: "navigateUrl", url: "/canvases" } as never;
+  const run = (ok: boolean) => async () => {
+    log.push("window-guard");
+    return ok;
+  };
+  const close = () => log.push("close");
+  const handOver = () => void leaveSettingsModal(call, close, run(true)).then(() => log.push("hop-done"));
+
+  // Frame refuses: nothing reaches the window, the modal stays.
+  expect(await leaveAfterFrameGuard(handOver, async () => false)).toBe(false);
+  expect(log).toEqual([]);
+
+  // Frame agrees, window refuses: the window was asked, the modal stays.
+  const refused = () => leaveSettingsModal(call, close, run(false));
+  expect(await leaveAfterFrameGuard(() => void refused(), async () => true)).toBe(true);
+  await refused();
+  expect(log.filter((l) => l === "close")).toEqual([]);
+  log.length = 0;
+
+  // Both agree: frame, then window, then close.
+  expect(await leaveSettingsModal(call, close, run(true))).toBe(true);
+  expect(log).toEqual(["window-guard", "close"]);
+});
+
+test("a throwing frame guard is a yes; a throwing window hop leaves the modal up", async () => {
+  let went = false;
+  await leaveAfterFrameGuard(() => (went = true), async () => {
+    throw new Error("broken");
+  });
+  expect(went).toBe(true);
+  let closed = false;
+  const ok = await leaveSettingsModal({ fn: "navigateUrl", url: "/x" } as never, () => (closed = true), async () => {
+    throw new Error("x");
+  });
+  expect(ok).toBe(false);
+  expect(closed).toBe(false);
 });

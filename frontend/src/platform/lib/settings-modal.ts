@@ -27,9 +27,10 @@
 import { anyModalOpen } from "@platform/ui/modal/esc-stack";
 import {
   EMBED_PARAM,
+  confirmLeave,
   installNavSink,
   keepQueryEmbed,
-  navigate,
+  navigateAsk,
   navigateUrl,
   rewriteLegacyUrl,
   type NavCall,
@@ -138,7 +139,8 @@ export interface SettingsModalApi {
   open: (href: string) => void;
   /** Close it the modal's own way (the ✕'s: the exit animation). */
   close: () => void;
-  /** Close it and make `call` in the window. */
+  /** Make `call` in the window, and close the modal only once the hop is
+   *  going to happen (the window's own leave guard may refuse it). */
   leave: (call: NavCall) => void;
 }
 
@@ -148,6 +150,8 @@ declare global {
     /** In the framed page: unmount it, so its pages' cleanups run as a hop
      *  away would have run them (a Skills draft stops its task). */
     _fusedSettingsFrameTeardown?: () => void;
+    /** In the framed page: may it be left? Its own leave guard's answer. */
+    _fusedSettingsFrameConfirmLeave?: () => Promise<boolean>;
   }
 }
 
@@ -159,12 +163,25 @@ function apiOf(win: Window | null | undefined): SettingsModalApi | null {
   }
 }
 
+/** Ask the frame's own leave guard; `go` only on a yes. */
+export async function leaveAfterFrameGuard(go: () => void, ask: () => Promise<boolean> = confirmLeave): Promise<boolean> {
+  let ok = true;
+  try {
+    ok = await ask();
+  } catch {
+    ok = true;
+  }
+  if (ok) go();
+  return ok;
+}
+
 /** The framed page's rules (main.tsx, every document; a no-op outside the
  *  modal). `teardown` unmounts this document's React root. */
 export function installSettingsFrame(teardown?: () => void): void {
   if (!IS_SETTINGS_FRAME || typeof window === "undefined") return;
   document.documentElement.classList.add("settings-modal-frame");
   if (teardown) window._fusedSettingsFrameTeardown = teardown;
+  window._fusedSettingsFrameConfirmLeave = confirmLeave;
   installNavSink((href, call) => {
     const hop = settingsFrameHop(href, call);
     if (hop === "local") return false;
@@ -175,7 +192,10 @@ export function installSettingsFrame(teardown?: () => void): void {
     }
     const api = apiOf(window.parent);
     if (!api) return false;
-    api.leave(call);
+    // THE FRAME'S OWN LEAVE GUARD FIRST (this sink runs before `guarded`, so
+    // nothing else asks it): a refusal leaves the modal and its page as they
+    // were. Then the window's guard, in `api.leave`.
+    void leaveAfterFrameGuard(() => api.leave(call));
     return true;
   });
   // Held is read in the CAPTURE phase, before a menu's own handler closes it;
@@ -201,6 +221,7 @@ export function installSettingsFrame(teardown?: () => void): void {
       const api = apiOf(window.parent);
       if (!api) return;
       e.preventDefault();
+      // The close asks the frame's guard itself (the modal's `beforeClose`).
       api.close();
     }
   });
@@ -254,10 +275,28 @@ export function hideSettingsModal(): void {
   if (state) emit(null);
 }
 
-/** Run a hop the framed page handed out, in THIS window. */
-export function runLeftHop(call: NavCall): void {
-  if (call.fn === "navigate") navigate(call.fsPath, call.opts);
-  else void navigateUrl(call.url, call.opts);
+/** Run a hop the framed page handed out, in THIS window; true when it went
+ *  (false: this window's leave guard refused it). */
+export function runLeftHop(call: NavCall): Promise<boolean> {
+  return call.fn === "navigate" ? navigateAsk(call.fsPath, call.opts) : navigateUrl(call.url, call.opts);
+}
+
+/** THE WINDOW'S SIDE OF A HOP OUT: make the hop (asking this window's leave
+ *  guard) and only when it went, `close` the modal — so a refusal leaves the
+ *  modal and the framed page exactly as they were. */
+export async function leaveSettingsModal(
+  call: NavCall,
+  close: () => void,
+  run: (c: NavCall) => Promise<boolean> = runLeftHop,
+): Promise<boolean> {
+  let ok = false;
+  try {
+    ok = await run(call);
+  } catch {
+    ok = false;
+  }
+  if (ok) close();
+  return ok;
 }
 
 /**

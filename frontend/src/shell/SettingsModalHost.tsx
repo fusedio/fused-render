@@ -17,8 +17,8 @@ import { acquireOverlay, releaseOverlay } from "@platform/lib/ui-overlay";
 import {
   getSettingsModal,
   hideSettingsModal,
+  leaveSettingsModal,
   requestSettingsModalClose,
-  runLeftHop,
   settingsFrameSrc,
   settingsPathOf,
   showSettingsModal,
@@ -49,6 +49,17 @@ function teardown(frame: HTMLIFrameElement | null): void {
   }
 }
 
+/** The framed page's own leave guard (an unsent draft) answers before the modal
+ *  closes by ✕, backdrop or Escape. No guard, or a frame gone: yes. */
+async function frameMayClose(frame: HTMLIFrameElement | null): Promise<boolean> {
+  try {
+    const ask = frame?.contentWindow?._fusedSettingsFrameConfirmLeave;
+    return ask ? await ask() : true;
+  } catch {
+    return true;
+  }
+}
+
 export default function SettingsModalHost() {
   const state = useSyncExternalStore(subscribeSettingsModal, getSettingsModal, getSettingsModal);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
@@ -58,13 +69,15 @@ export default function SettingsModalHost() {
     window._fusedSettingsModal = {
       open: showSettingsModal,
       close: requestSettingsModalClose,
-      // A hop out of the modal: the page goes, then the window makes the hop.
+      // A hop out of the modal (the frame's own guard already said yes): the
+      // window makes the hop, asking ITS guard; the page goes only if it went.
       // Next turn — the call arrives from inside the frame's own handler.
       leave: (call) =>
         setTimeout(() => {
-          teardown(frameRef.current);
-          hideSettingsModal();
-          runLeftHop(call);
+          void leaveSettingsModal(call, () => {
+            teardown(frameRef.current);
+            hideSettingsModal();
+          });
         }, 0),
     };
     return () => {
@@ -107,6 +120,7 @@ function SettingsModal({
         hideSettingsModal();
       }}
       closeSignal={state.closeSignal}
+      beforeClose={() => frameMayClose(frameRef.current)}
       dialogClassName="settings-modal"
       plainBody
     >
