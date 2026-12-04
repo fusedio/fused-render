@@ -193,9 +193,11 @@ const NAME_MAX = 128;
 /** The hosted home's copy name: `<name>_copy`, else `<name>_copy_1`, `_2`, …
  *  — the first not in the account (`own`, lower-cased: the server refuses a
  *  near-miss in case too). */
+/** A hosted name outside that rule (a dash, a space) keeps its shape in it. */
+const copyBase = (name: string) => name.replace(/[^A-Za-z0-9_]/g, "_");
+
 function copyName(name: string, own: Set<string>): string {
-  // A hosted name outside the rule (a dash, a space) keeps its shape in it.
-  const base = name.replace(/[^A-Za-z0-9_]/g, "_");
+  const base = copyBase(name);
   for (let i = 0; ; i++) {
     const suffix = i === 0 ? "_copy" : `_copy_${i}`;
     const candidate = base.slice(0, NAME_MAX - suffix.length) + suffix;
@@ -877,8 +879,8 @@ export default function Canvases() {
   const onCopy = (scope: OtherScope, canvas: CanvasEntry) => {
     if (!env || !canvas.id || canvases === null || busy !== null || copying !== null) return;
     const own = new Map(canvases.map((c) => [c.name.toLowerCase(), c]));
-    const existing =
-      own.get(`${canvas.name}_copy`.toLowerCase()) ?? own.get(canvas.name.toLowerCase());
+    const base = copyBase(canvas.name).toLowerCase();
+    const existing = own.get(`${base}_copy`) ?? own.get(base);
     if (existing) {
       setClash({ scope, canvas, existing });
       return;
@@ -889,11 +891,25 @@ export default function Canvases() {
   const runCopy = async (scope: OtherScope, canvas: CanvasEntry) => {
     if (!env || !canvas.id || canvases === null) return;
     const key = otherKey(scope, canvas);
-    const name = copyName(canvas.name, new Set(canvases.map((c) => c.name.toLowerCase())));
+    const id = canvas.id;
+    const freeName = (list: CanvasEntry[]) =>
+      copyName(canvas.name, new Set(list.map((c) => c.name.toLowerCase())));
+    let name = freeName(canvases);
     setError(null);
     setCopying({ key, step: "Copying…" });
     try {
-      await copyCanvas(env, canvas.id, name);
+      try {
+        await copyCanvas(env, id, name);
+      } catch (e) {
+        // 409: the name is taken after all — the list on screen was the disk
+        // baseline, or a canvas appeared since. Pick again from a fresh list,
+        // once.
+        if ((e as { status?: number }).status !== 409) throw e;
+        const { canvases: fresh } = await listCanvases(env, true);
+        setCanvases(fresh);
+        name = freeName(fresh);
+        await copyCanvas(env, id, name);
+      }
     } catch (e) {
       setCopying(null);
       setError(`Could not copy ${canvasDisplayName(canvas.name)}: ${(e as Error).message}`, e);

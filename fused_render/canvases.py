@@ -897,14 +897,17 @@ def _creds_sig(env: str | None = None) -> tuple | None:
     return (st.st_mtime_ns, st.st_size)
 
 
-def _cli_cache_clear() -> None:
+def _cli_cache_clear(own_only: bool = False) -> None:
     """Drop the memory cache and the on-disk listing baselines with it — see
-    `_listing_cache_write`."""
+    `_listing_cache_write`. `own_only`: a change to the account's own
+    canvases (create, copy, delete, rename) keeps the team and public
+    baselines, which the page revalidates behind anyway; dropping them would
+    make the Team and Public tabs pop in late after every such change."""
     global _cli_cache_gen
     with _CLI_CACHE_LOCK:
         _cli_cache.clear()
         _cli_cache_gen += 1
-    _listing_cache_clear()
+    _listing_cache_clear(("self",) if own_only else LIST_SCOPES)
 
 
 def _fresh(result):
@@ -2803,11 +2806,11 @@ def _listing_cache_read(env: str, scope: str = "self") -> list | None:
     return entries
 
 
-def _listing_cache_clear() -> None:
-    """Drop every env's baseline: prod and unstable share one credentials
-    store, so a sign-out of one is a sign-out of both."""
+def _listing_cache_clear(scopes: tuple[str, ...] = LIST_SCOPES) -> None:
+    """Drop every env's baseline (of `scopes`): prod and unstable share one
+    credentials store, so a sign-out of one is a sign-out of both."""
     for env in WORKBENCH_ENV_CHOICES:
-        for scope in LIST_SCOPES:
+        for scope in scopes:
             try:
                 os.remove(_listing_cache_path(env, scope))
             except OSError:
@@ -3227,7 +3230,7 @@ def api_canvases_create(body: dict = Body(...), x_fused: str | None = Header(def
     proc, err = _run_cli(["workbench", "canvas", "create", name], LIST_TIMEOUT, env)
     if err is not None:
         return err
-    _cli_cache_clear()
+    _cli_cache_clear(own_only=True)
     try:
         _seed_default_udf(env, name)
     except Exception as e:  # noqa: BLE001 — best effort, see _seed_default_udf
@@ -3380,7 +3383,7 @@ def _create_from_zip(zf: zipfile.ZipFile, name: str, env: str, origin: str,
         _, err = _run_cli(
             ["workbench", "canvas", "push", target, "--canvas", name], PUSH_TIMEOUT, env
         )
-        _cli_cache_clear()
+        _cli_cache_clear(own_only=True)
         if err is not None:
             # Validation fails before push creates anything; a failure after
             # the create (the import call) would leave an empty canvas holding
@@ -3396,7 +3399,7 @@ def _create_from_zip(zf: zipfile.ZipFile, name: str, env: str, origin: str,
                 if del_err is not None:
                     logger.warning("canvas %s: empty canvas left by a failed import",
                                    _sync_key(env, name))
-                _cli_cache_clear()
+                _cli_cache_clear(own_only=True)
             return err
     logger.info("canvas %s: created from %s", _sync_key(env, name), origin)
     return {"ok": True, "name": name}
@@ -8620,7 +8623,7 @@ def _delete_held(env: str, name: str):
             # second wait, the user retries.
             return _error(f"canvas {name!r} is still syncing; retry the delete shortly", 409)
         _proc, err = _run_cli(["workbench", "canvas", "delete", name], LIST_TIMEOUT, env)
-        _cli_cache_clear()
+        _cli_cache_clear(own_only=True)
         if err is not None:
             return err  # the page's self-heal re-arms sync/start once this lifts
         removed_local = False
@@ -8871,7 +8874,7 @@ def _rename_held(env: str, name: str, new: str):
                                   "shortly", 409)
                 flight_locks.append(lk)
         _proc, err = _run_cli(["workbench", "canvas", "rename", name, new], LIST_TIMEOUT, env)
-        _cli_cache_clear()
+        _cli_cache_clear(own_only=True)
         if err is not None:
             return err  # nothing local moved; the page's self-heal re-arms sync/start
         if has_clone:
@@ -8895,7 +8898,7 @@ def _rename_held(env: str, name: str, new: str):
             except OSError as exc:
                 _rb, rb_err = _run_cli(["workbench", "canvas", "rename", new, name],
                                        LIST_TIMEOUT, env)
-                _cli_cache_clear()
+                _cli_cache_clear(own_only=True)
                 if rb_err is None:
                     return _error(f"could not rename the canvas folder ({exc}); "
                                   f"the canvas keeps its name {name!r}", 500)
