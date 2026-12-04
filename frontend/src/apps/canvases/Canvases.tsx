@@ -423,6 +423,9 @@ export default function Canvases() {
         void fillPreviews(env, list);
       };
       const checking = (on: boolean) => setOthersChecking((prev) => ({ ...prev, [scope]: on }));
+      // As `refresh`: the read this one supersedes may have set the hint and
+      // can no longer clear it, and this one may never reach its fresh half.
+      checking(false);
       try {
         let stale = true;
         if (!fresh) {
@@ -1124,7 +1127,8 @@ export default function Canvases() {
         landed.removed > 0 ? `${landed.removed} removed` : "",
       ].filter(Boolean)
     : [];
-  const updated = timeAgo(updatedAt);
+  // The age of the account's own list: not said on a Team or Public tab.
+  const updated = otherTab ? null : timeAgo(updatedAt);
 
   // Drag and drop a canvas zip anywhere on the page: same dialog as the
   // Upload zip button, and only when that button would be live.
