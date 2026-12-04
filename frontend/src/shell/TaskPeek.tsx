@@ -138,7 +138,6 @@ import { TaskHead } from "./TaskHead";
 import { TaskGitMenu } from "./TaskGitMenu";
 import { Kebab } from "@apps/claude/ui/Kebab";
 import { AgentProvider } from "@apps/claude/ui/agent-context";
-import { opensInSidePane, requestSideMaximized } from "@platform/lib/side-maximized-store";
 
 /** How long an EMPTY task list is given to turn out to be a list that has not
  *  arrived yet, before a `?peek=` naming nothing is treated as naming nothing
@@ -1141,8 +1140,7 @@ export function TaskPeek({
    * Tasks card gives it, so the panel's menu reads exactly as every other task
    * menu does (design.md: "⋮ is always Kebab"). What is this panel's own rides
    * in `extraItems`: the folded Open door, and the door greyed with why when
-   * the folder is gone. Full screen is the hop to the page, then the Claude
-   * panel filling the window — new here (Decisions, 4).
+   * the folder is gone.
    *
    * A TASK WITH NO SESSION (a message not sent yet) has no `Kebab` — there is
    * nothing for it to read — and keeps this panel's own menu, so Delete of a
@@ -1168,7 +1166,6 @@ export function TaskPeek({
       );
     }
     const sid = t.session_id;
-    const fsHref = gone ? null : taskHref(t);
     const column = taskColumn(t);
     return (
       <AgentProvider backend={t.backend ?? ""}>
@@ -1194,23 +1191,6 @@ export function TaskPeek({
             onReload?.();
             if (getPeekState().key === t.key) advancePast(t.key, lastOrderWithKey.current);
           }}
-          // Not on the phone page: there is no side pane to fill, and the
-          // hop landed on the Apps grid.
-          {...(fsHref && opensInSidePane(fsHref) && !isLanHost()
-            ? {
-                fullScreen: {
-                  on: false,
-                  onToggle: () => {
-                    // The request is keyed to the page the side-pane chat
-                    // mounts on, so it is made once the hop has landed.
-                    closePeek({ push: false });
-                    void navigateUrl(fsHref).then((went) => {
-                      if (went !== false) requestSideMaximized(sid);
-                    });
-                  },
-                },
-              }
-            : {})}
           {...(breakoutCtl?.available
             ? { breakout: { picking: breakoutCtl.picking, onToggle: breakoutCtl.toggle } }
             : {})}

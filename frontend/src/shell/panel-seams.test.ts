@@ -1,11 +1,10 @@
-// The draggable seams in the shell — middle pane | side column (the sidebar
-// is a fixed rail with no seam) — and the two rules they share:
+// The draggable seam in the shell — page | the window's right panel (the
+// sidebar is a fixed rail with no seam) — and the two rules it keeps:
 //
-//   1. WHAT LIGHTS UP IS THE HAIRLINE, NOT THE HIT BOX. Every seam is a 1px line
-//      with a 5-6px invisible target around it, and each of them used to
-//      paint that whole target on hover: the line appeared to grow five- or
-//      six-fold under the cursor (Akshil, 2026-09-10 — the seams read "a bit
-//      thick").
+//   1. WHAT LIGHTS UP IS THE HAIRLINE, NOT THE HIT BOX. The seam is a 1px line
+//      with a 5px invisible target around it, and it used to paint that whole
+//      target on hover: the line appeared to grow five-fold under the cursor
+//      (Akshil, 2026-09-10 — the seams read "a bit thick").
 //   2. THE SIDE COLUMN'S SEAM IS DRAWN FROM OUTSIDE THE COLUMN. It used to be a
 //      pseudo-element inside it, and the native chat — `position: relative` boxes
 //      with an opaque ground — painted straight over it, so the flag-on path had
@@ -26,14 +25,13 @@ const STYLES = join(import.meta.dir, "../styles");
 const read = (name: string) => readFileSync(join(STYLES, name), "utf8");
 
 const SIDEBAR_CSS = read("sidebar.css");
-const EXPLORER_CSS = read("explorer.css");
 const PREVIEW_CSS = read("preview.css");
 
 /** A rule's declarations, comments stripped — the headstones in this repo name
  *  the properties they no longer set, and a substring search finds those. */
 function block(css: string, selector: string): string {
-  // Anchored at a line start, or `.listing-pane-slot::before {` would match the
-  // tail of the `:has()` hover rule that names the same pseudo earlier in the file.
+  // Anchored at a line start, so a rule is never matched by the tail of a
+  // longer selector that ends the same way.
   const at = css.indexOf("\n" + selector + " {");
   expect(at).toBeGreaterThan(-1);
   const open = at + 1 + selector.length + 2;
@@ -46,38 +44,20 @@ describe("a draggable seam lights up its hairline, not its hit area", () => {
     expect(SIDEBAR_CSS).not.toContain(".sidebar-resize-handle");
   });
 
-  it("recolours the listing's one seam rather than stacking a second on it", () => {
-    // The slot's pseudo already IS the seam (and already carries the z-index
-    // that lifts it over the sticky table header); a second line from the
-    // unpositioned divider would need its own context and rank. One line, two
-    // colours.
-    expect(EXPLORER_CSS).toContain(".listing-split:has(.listing-divider:hover) .listing-pane-slot::before");
-    expect(EXPLORER_CSS).toContain(".listing-split:has(.listing-divider.dragging) .listing-pane-slot::before");
-    expect(EXPLORER_CSS).not.toContain(".listing-divider:hover,\n.listing-divider.dragging {");
-    expect(block(EXPLORER_CSS, ".listing-divider")).not.toContain("background: var(--seam-hot)");
-  });
-
-  it("keeps the side column's divider and reopen strip 1px on hover", () => {
+  it("keeps the side column's divider 1px on hover", () => {
     expect(block(PREVIEW_CSS, ".preview-side-divider:hover::before,\n.preview-side-divider.dragging::before"))
       .toContain("background: var(--seam-hot)");
-    expect(block(PREVIEW_CSS, ".preview-side-reopen::after")).toContain("width: 1px");
-    expect(block(PREVIEW_CSS, ".preview-side-reopen:hover::after")).toContain("background: var(--seam-hot)");
-    // Neither hit box paints any more.
+    // The hit box does not paint any more.
     expect(PREVIEW_CSS).not.toContain(".preview-side-divider:hover,\n.preview-side-divider.dragging {");
-    expect(PREVIEW_CSS).not.toContain(".preview-side-reopen:hover::before {");
   });
 });
 
 describe("a seam's glow is bounded and eases with its colour", () => {
   const RULES: Array<[string, string]> = [
-    [EXPLORER_CSS, ".listing-split:has(.listing-divider:hover) .listing-pane-slot::before,\n.listing-split:has(.listing-divider.dragging) .listing-pane-slot::before"],
     [PREVIEW_CSS, ".preview-side-divider:hover::before,\n.preview-side-divider.dragging::before"],
-    [PREVIEW_CSS, ".preview-side-reopen:hover::after"],
   ];
   const LINES: Array<[string, string]> = [
-    [EXPLORER_CSS, ".listing-pane-slot::before"],
     [PREVIEW_CSS, ".preview-side-divider::before"],
-    [PREVIEW_CSS, ".preview-side-reopen::after"],
   ];
 
   it("blurs no wider than 3px on every seam", () => {
@@ -106,8 +86,8 @@ describe("the seam's hot colour is a token, tuned per theme", () => {
     expect(light).toMatch(/--seam-hot: color-mix\(in srgb, var\(--accent\) \d+%, var\(--bg-alt\)\);/);
   });
   it("is what every seam lights up in — no seam reaches for --accent directly", () => {
-    for (const css of [SIDEBAR_CSS, EXPLORER_CSS, PREVIEW_CSS]) {
-      const rules = css.match(/\n\.[^{]*(resize-handle|listing-divider|preview-side-divider|preview-side-reopen)[^{]*\{[^}]*\}/g) ?? [];
+    for (const css of [SIDEBAR_CSS, PREVIEW_CSS]) {
+      const rules = css.match(/\n\.[^{]*(resize-handle|preview-side-divider)[^{]*\{[^}]*\}/g) ?? [];
       for (const rule of rules) {
         const body = rule.replace(/\/\*[\s\S]*?\*\//g, "");
         expect(body).not.toContain("background: var(--accent)");

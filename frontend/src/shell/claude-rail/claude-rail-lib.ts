@@ -1063,38 +1063,6 @@ export function ringPress(o: { noRoom: boolean }): "card" | "door" {
   return o.noRoom ? "door" : "card";
 }
 
-/** THE PANE COLLAPSING RESTORES NOTHING OF WINDOW A (owner, 2026-11-06:
- *  "if I click Open from a normal task and close the sidebar it pops the
- *  window up again — this shouldn't be the case; we already show the
- *  highlight by last selected, that should be enough"): the list's card
- *  comes back on no chat; the list's `.is-last` ring says where the pane
- *  was. The one thing the collapse gives back is WINDOW B — the favourite
- *  whose Open door expanded the pane (fav-peek-store `takeFavRestore`,
- *  FavouritePeek). */
-
-/** The params that name the pane chat's conversation on a page's URL: a
- *  session, a queued entry, the backend it runs on (shell/useAppPageClaudePane `chatDoorOnApp`)
- *  — and the run in flight. `run` is the id the controller writes while a turn
- *  streams (`setRunParam`), and a "home" that kept it booted straight back into
- *  the running conversation (`resumeRun` at boot): the + beside a running
- *  task's pane re-mounted the same chat, caret re-typing from the first
- *  letter, instead of going home (Akshil, 2026-11-08 recording). */
-export const CHAT_PARAMS = ["session_id", "queued", "backend", "run"] as const;
-
-/**
- * THE PANE'S HOME, READ OFF A PAGE'S URL (the rail's + beside the open pane,
- * ClaudeRail `onNewChat`): `href` with the chat's conversation params
- * dropped — the URL-backed pane chat (`paramsSource="url"`) boots on its
- * Recent chats page and new-chat composer there. Null when `href` names no
- * conversation: the pane is home already, nothing to remount.
- */
-export function paneHomeHref(href: string): string | null {
-  const url = new URL(href, "http://x");
-  if (!CHAT_PARAMS.some((k) => url.searchParams.has(k))) return null;
-  for (const k of CHAT_PARAMS) url.searchParams.delete(k);
-  return url.pathname + url.search + url.hash;
-}
-
 /** AFTER A CLICK, ONLY A CLICK CHANGES WINDOW A (owner, 2026-11-08: "when
  *  clicked on a task, hovering on other items should not make [the window]
  *  be in hover mode … drafts and + and tasks icon change the window of hover,
@@ -1114,16 +1082,10 @@ export function windowAHovers(o: {
   popPinned: boolean;
   /** The Tasks card is up and pinned. */
   tasksPinned: boolean;
-  /** The Bots card is up and pinned (2026-11-09: the Bots door's own card). */
-  botsPinned: boolean;
-  /** The Git card is up and pinned (2026-11-10: the Git door's own card). */
-  gitPinned: boolean;
-  /** The mode card is up and pinned (2026-11-20: the mode doors' card). */
-  modePinned?: boolean;
   /** A draft's modal card (not the popover) is up. */
   modalCard: boolean;
 }): boolean {
-  return !o.listPinned && !o.popPinned && !o.tasksPinned && !o.botsPinned && !o.gitPinned && !o.modePinned && !o.modalCard;
+  return !o.listPinned && !o.popPinned && !o.tasksPinned && !o.modalCard;
 }
 
 /** A pointer that arrives on a rail door with a button held is a drag passing

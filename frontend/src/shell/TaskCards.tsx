@@ -71,7 +71,6 @@ import {
 } from "@platform/shadcn/ui/dropdown-menu";
 import { RUN_BLOCKED_HINT, TASK_ACTION_LABELS, blockedActionLabel } from "@platform/lib/task-actions";
 import { TASK_ICON_TRASH } from "@platform/ui/TaskActionIcons";
-import { opensInSidePane, requestSideMaximized } from "@platform/lib/side-maximized-store";
 import {
   CARD_PAGE,
   basename,
@@ -1222,20 +1221,6 @@ function TaskPeek({
                     onReload?.();
                     onClose();
                   }}
-                  {...(!gone && taskHref(task) && opensInSidePane(taskHref(task)!) ? {
-                    fullScreen: {
-                      on: false,
-                      onToggle: () => {
-                        const href = taskHref(task);
-                        const sid = task.session_id;
-                        if (!href || !sid) return;
-                        onClose();
-                        void navigateUrl(href).then((went) => {
-                          if (went !== false) requestSideMaximized(sid);
-                        });
-                      },
-                    },
-                  } : {})}
                   // BREAKOUT, from the chat's own report (TasksPeek's route).
                   {...(breakoutCtl?.available ? {
                     breakout: { picking: breakoutCtl.picking, onToggle: breakoutCtl.toggle },

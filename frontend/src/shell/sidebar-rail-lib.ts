@@ -148,10 +148,9 @@ export function refitTabsRail(shown: RailFit, parts: RailParts, space: number): 
   return next.recents === shown.recents && next.favs === shown.favs ? null : next;
 }
 
-// THE TASKS AND BOTS ICONS' DOTS (`.sidebar-rail-dot`), the Claude rail's own
-// doors' rules (ClaudeRail `tasksDot` / `botsDot`): red waits on the reader,
-// yellow runs, green is news not yet seen — the Tasks one suppressed while
-// the Tasks page is the one on screen. Null: no dot.
+// THE TASKS AND BOTS ICONS' DOTS (`.sidebar-rail-dot`): red waits on the
+// reader, yellow runs, green is news not yet seen — the Tasks one suppressed
+// while the Tasks page is the one on screen. Null: no dot.
 export type RailDot = "is-attention" | "is-running" | "is-unread";
 
 export function tasksRailDot(

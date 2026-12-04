@@ -89,13 +89,10 @@ export function FileSearchField({ active, fsPath, folder = false }: FileSearchFi
 
   // The claim itself: this file's bar behaves like a claimed folder's (the
   // field replaces the path's click-to-edit, the star moves inside its
-  // border) without relocating anything — no slot, so the bar stays exactly
-  // where it always rendered (Preview.tsx has no split column for it to move
-  // into; that layout change is a folder-only concern, D-something in
-  // folder-chrome.ts).
+  // border); see folder-chrome.ts.
   useLayoutEffect(() => {
     if (!active) return;
-    return claimFolderChrome(null);
+    return claimFolderChrome();
   }, [active]);
 
   // The gate this box answers is exactly Decision 4's (useListingSearch):

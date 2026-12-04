@@ -269,17 +269,12 @@
     visibility 0s linear var(--dur-med);
 }
 
-/* ---- a right-hand side column's seam, header and frame -------------------
-   Born as the file preview's `_side` sidebar (gone); still the app page's
-   Claude pane (shell/AppPage.tsx) and the workspace's right panel
-   (shell/workspace/WorkspacePanel.tsx) wear these.
+/* ---- a right-hand side column's seam --------------------------------------
+   The workspace's right panel (shell/workspace/WorkspacePanel.tsx) wears it.
 
-   The divider is the listing's in size and gesture (.listing-divider): a 5px
-   transparent strip with negative margins so the handle overhangs both
-   neighbours. Two draggable seams in one app must not feel like two different
-   controls. Where the two now part company — this one is POSITIONED and draws
-   the seam itself; the listing's recolours the pane slot's — is written out
-   below. */
+   The divider is a 5px transparent strip with negative margins so the handle
+   overhangs both neighbours. It is POSITIONED and draws the seam itself, as
+   written out below. */
 .preview-side-divider {
   flex: 0 0 5px;
   cursor: col-resize;
@@ -327,7 +322,7 @@
    ACCENT ON HOVER/DRAG, and only on this 1px (Akshil, 2026-09-10 — the seams
    read "a bit thick"). The rule used to paint the divider's whole 5px hit box,
    so the seam ballooned from a hairline to a 5px accent bar under the cursor.
-   One line, two colours — the same arrangement .listing-divider now has. */
+   One line, two colours. */
 .preview-side-divider::before {
   content: "";
   position: absolute;
@@ -348,170 +343,6 @@
   /* A breath of glow, so a 1px line stays findable without becoming a second,
      wider one — 3px, the same figure as the other seams (sidebar.css says why). */
   box-shadow: 0 0 3px color-mix(in srgb, var(--seam-hot) 35%, transparent);
-}
-
-/* ---- the seam a SHUT sidebar leaves behind (SideChrome's SideReopenEdge) ----
-   Drag the split's right edge and the column comes back. Zero-width in the flex
-   row — it must cost the layout nothing, since it is present on every file that
-   merely COULD have a companion — with the hit strip hung off its right edge as
-   a ::before. Hit-testing a pseudo-element dispatches to its host, so the host's
-   onPointerDown is what catches it. */
-.preview-side-reopen {
-  flex: 0 0 0;
-  align-self: stretch;
-  position: relative;
-  z-index: 3;
-}
-
-.preview-side-reopen::before {
-  content: "";
-  position: absolute;
-  /* Starts BELOW the crumb bar: the bar's own trailing controls (the mode
-     switcher, and this column's opener) end at this same right edge, and a strip
-     over them would eat the outer pixels of their hit area for a gesture nobody
-     has begun yet. The seam belongs beside the content it resizes. */
-  top: var(--topbar-h);
-  bottom: 0;
-  right: 0;
-  /* The 6px of .sidebar-resize-handle rather than the divider's 5px: an edge with
-     no column behind it has only its own width to be found by. */
-  width: 6px;
-  cursor: col-resize;
-  /* Capture is taken on documentElement, but the browser still claims a touch
-     drag as a pan before the first pointermove without this. */
-  touch-action: none;
-}
-
-/* The same announcement every other draggable seam makes on hover
-   (.sidebar-resize-handle, .listing-divider, .preview-side-divider): a 1px
-   accent line, drawn on a SECOND pseudo because ::before above is the 6px hit
-   strip and painting it was what made the seam read thick (Akshil,
-   2026-09-10). This edge has no hairline at rest — there is no column behind it
-   yet — so the line is the whole of the hover state, at the right edge where
-   the column will come back from. */
-.preview-side-reopen::after {
-  content: "";
-  position: absolute;
-  top: var(--topbar-h);
-  bottom: 0;
-  right: 0;
-  width: 1px;
-  background: transparent;
-  pointer-events: none;
-  transition:
-    background var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur-fast) var(--ease-out);
-}
-
-.preview-side-reopen:hover::after {
-  background: var(--seam-hot);
-  box-shadow: 0 0 3px color-mix(in srgb, var(--seam-hot) 35%, transparent);
-}
-
-/* WHILE A REOPEN DRAG RUNS. On the root element and not on the strip, because
-   the strip is unmounted the instant the column opens and the drag continues
-   past that (SideChrome's SideReopenEdge) — a `:has()` rule keyed to the strip
-   would switch off halfway through the gesture, taking the stable cursor and the
-   iframe guard with it. */
-html.side-reopening {
-  cursor: col-resize;
-}
-
-html.side-reopening body {
-  user-select: none;
-}
-
-html.side-reopening iframe {
-  pointer-events: none;
-}
-
-/* Centre the chat for reading: the header row and the Git iframe stay full
-   width. */
-.listing-pane-slot.maximized .chat-root .chat-log,
-.listing-pane-slot.maximized .c-composer-chat {
-  max-width: 880px;
-  width: 100%;
-  margin-inline: auto;
-}
-/* Full screen is ONE top row: the header drops its close button for an empty
-   .side-header-lead, and the chat's `.c-anntools` ("← Chats", the ⋮) is portaled
-   into it. In there the row is a bare flex item: no border, fill, padding or own
-   height, so the header does not grow. */
-.side-header-lead {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  height: 100%;
-  background: none;
-}
-.side-header-lead .c-anntools,
-.chat-root .side-header-lead .c-anntools {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0;
-  height: auto;
-  min-height: 0;
-  border: 0;
-  background: none;
-}
-/* The Screenshot / Comment / Annotate row acts on the file preview, which full
-   screen hides. Scoped by ancestor so a chat in another host keeps it. */
-.listing-pane-slot.maximized .c-anncta {
-  display: none;
-}
-
-/* THE SEAM IS THE DIVIDER'S (2026-09-10), see .preview-side-divider::before.
-   It was drawn here — `.preview-side::before`, a hairline inside the column —
-   and the native chat's own `position: relative` boxes painted over it, so the
-   flag-on path had no left border at all (Akshil: "the right side panel border
-   with new native beta chat is missing border on left like other panels have").
-   A line owned by the element that also owns the drag is one thing to reason
-   about: at z-index 3 it outranks anything the column paints from a
-   z-index:auto box, which is what the chat's grounds are, and the one sticky
-   card the chat pins at 2.
-
-   It is still a single continuous hairline, header row included, for the reason
-   the listing pane writes out (.listing-pane-slot::before): a seam that stops at
-   the header leaves its top segment a different colour from the run below it,
-   and the line reads broken. */
-
-/* The column's own top strip, and it must match the crumb bar across the seam
-   the way the listing pane's header does (.pane-header, explorer.css): same
-   --topbar-h, same vertical padding, same hairline. The two are one bar across
-   the window, split by the divider.
-
-   Two items, at opposite ends: the close button leads, on the seam the column
-   collapses toward, and the mode control is packed to the far end the way the crumb
-   bar's own controls are. That far end is `.side-header-tail` (explorer.css), the
-   ONE auto margin the two side-column headers share — so the right-hand end holds
-   whatever renders there without needing a rule of its own, and the strip cannot be
-   thrown off by what does or does not render at its left end. The explicit `height`
-   is what stands the bar up; same dependency, same reason, as .pane-header. */
-.preview-side-header {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 8px;
-  padding: var(--topbar-pad-y) 10px;
-  height: var(--topbar-h);
-  box-sizing: border-box;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-alt);
-}
-
-/* Fills what the header leaves. flex, not height:100%, so the header can't push
-   it past the column's bottom edge (same as .listing-pane .pane-frame). */
-.preview-side-frame {
-  flex: 1 1 auto;
-  min-height: 0;
-  width: 100%;
-  height: auto;
-  border: 0;
-  display: block;
-  background: var(--bg);
 }
 
 .metadata-card {
@@ -665,16 +496,9 @@ html.side-reopening iframe {
 
 /* Embed mode (/embed/<path>): content only — all shell chrome hidden.
    Views still render breadcrumb/header into the DOM; hiding here keeps
-   view modules embed-unaware.
-
-   The companion column's reopen strip is named alongside the chrome it
-   belongs to: it is all that is left of a column that is shut, unreachable
-   through the column's own selector, and would otherwise survive as a bare
-   col-resize strip down the edge of an embed that has no shell to resize. */
+   view modules embed-unaware. */
 body.embed #sidebar,
 body.embed #breadcrumb,
-body.embed .preview-side-reopen,
-body.embed .claude-rail,
 body.embed .preview-header {
   display: none;
 }

@@ -1,6 +1,5 @@
 // The shell's per-machine LAYOUT document — sidebar width and fold, the two
-// sidebar section folds, the explorer companion pane's shut / width / full
-// screen, per-folder listing sort, the Tasks page's view / calendar range /
+// sidebar section folds, per-folder listing sort, the Tasks page's view / calendar range /
 // board lanes / group folds, and the New task form's recent folders — persisted
 // server-side at ~/.fused-render/ui_layout.json via GET/PUT /api/ui-layout
 // (shell/ui_layout.py). Pure data layer: no DOM beyond a guarded localStorage
@@ -30,7 +29,7 @@
 // last-write-wins (home_layout.py's posture), and this module is loaded by
 // every shell window AND every embed iframe (each preview card on Home is one).
 // A naive "PUT my cache" from a document hydrated a minute ago would put back
-// that minute-old copy of every field it did not touch — one pane's side-width
+// that minute-old copy of every field it did not touch — one window's sidebar
 // drag reverting another window's folder sort. So a flush is read-modify-write:
 // GET the current document, replay this document's not-yet-persisted patch
 // FUNCTIONS onto it, PUT the result. Which is why a patch is a function and why
@@ -137,16 +136,6 @@ export function sanitizeUiLayout(raw: unknown): UiLayoutDoc {
   if (typeof src.currentAppsCollapsed === "boolean") out.currentAppsCollapsed = src.currentAppsCollapsed;
   if (typeof src.canvasesCollapsed === "boolean") out.canvasesCollapsed = src.canvasesCollapsed;
 
-  const es = src.explorerSide;
-  if (isObj(es)) {
-    const side: NonNullable<UiLayoutDoc["explorerSide"]> = {};
-    if (typeof es.hidden === "boolean") side.hidden = es.hidden;
-    if (es.width === null) side.width = null;
-    else if (isNum(es.width) && es.width >= 0) side.width = Math.round(es.width);
-    if (typeof es.maximized === "boolean") side.maximized = es.maximized;
-    if (Object.keys(side).length) out.explorerSide = side;
-  }
-
   if (isObj(src.viewState)) {
     const entries = Object.entries(src.viewState).filter(
       ([k, v]) =>
@@ -204,10 +193,6 @@ const withTasks = (d: UiLayoutDoc, t: NonNullable<UiLayoutDoc["tasks"]>): UiLayo
   ...d,
   tasks: { ...d.tasks, ...t },
 });
-const withSide = (d: UiLayoutDoc, s: NonNullable<UiLayoutDoc["explorerSide"]>): UiLayoutDoc => ({
-  ...d,
-  explorerSide: { ...d.explorerSide, ...s },
-});
 
 /**
  * Every retired localStorage key → how its stored string lands in the document.
@@ -218,7 +203,6 @@ const withSide = (d: UiLayoutDoc, s: NonNullable<UiLayoutDoc["explorerSide"]>): 
  *   sidebar                 platform/lib/sidebarstate.ts
  *   bookmarks-collapsed     platform/ui/sidebar/sidebar-accordion.ts (was BookmarksSection.tsx)
  *   current-apps-collapsed  platform/ui/sidebar/sidebar-accordion.ts (was CurrentAppsSection.tsx)
- *   explorer-side-*         apps/explorer/lib/side-{hidden-,}store.ts, platform/lib/side-maximized-store.ts
  *   viewstate               platform/lib/viewstate.ts
  *   scheduled-view          shell/Scheduled.tsx
  *   scheduled-cal-range     shell/ScheduleCalendar.tsx, shell/TasksSkeleton.tsx
@@ -248,22 +232,6 @@ const LEGACY: ReadonlyArray<{ key: string; apply: (raw: string, d: UiLayoutDoc) 
   {
     key: "fused-render:current-apps-collapsed",
     apply: (raw, d) => (d.currentAppsCollapsed !== undefined ? d : { ...d, currentAppsCollapsed: raw === "1" }),
-  },
-  {
-    key: "fused-render:explorer-side-hidden",
-    apply: (raw, d) => (d.explorerSide?.hidden !== undefined ? d : withSide(d, { hidden: raw === "1" })),
-  },
-  {
-    key: "fused-render:explorer-side-width",
-    apply: (raw, d) => {
-      const px = Number(raw);
-      if (d.explorerSide?.width !== undefined || raw === "" || !Number.isFinite(px)) return d;
-      return withSide(d, { width: Math.max(0, Math.round(px)) });
-    },
-  },
-  {
-    key: "fused-render:explorer-side-maximized",
-    apply: (raw, d) => (d.explorerSide?.maximized !== undefined ? d : withSide(d, { maximized: raw === "1" })),
   },
   {
     key: "fused-render:viewstate",

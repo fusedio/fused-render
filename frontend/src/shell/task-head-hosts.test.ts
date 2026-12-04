@@ -133,7 +133,7 @@ test("the New task card's FORM: the chassis' own head pieces on the shared head,
 test("the chat's own head (ClaudeChat): one shared head wherever the chat draws its own", () => {
   const src = readFileSync(join(import.meta.dir, "../apps/claude/ClaudeChat.tsx"), "utf8");
   expect(src).toContain("const headUnified = !compact && !peek;");
-  expect(src).toContain("{unifiedHead ? inLead(unifiedHead) : !compact && !peek && !mergedHeadRow ? inLead(");
+  expect(src).toContain("{unifiedHead ? unifiedHead : !compact && !peek && !mergedHeadRow ? (");
   expect(src).toContain("{headUnified ? null : showHead ? (");
 });
 

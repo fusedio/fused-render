@@ -2286,7 +2286,6 @@ export interface UiLayoutDoc {
   currentAppsCollapsed?: boolean;
   /** The sidebar's Canvases section fold (the desk's canvas half). */
   canvasesCollapsed?: boolean;
-  explorerSide?: { hidden?: boolean; width?: number | null; maximized?: boolean };
   /** canonical fs path → "?sort=..&order=.." (platform/lib/viewstate.ts). */
   viewState?: Record<string, string>;
   tasks?: {

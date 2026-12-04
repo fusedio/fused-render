@@ -187,42 +187,6 @@
 .claude-rail > .sidebar-rail-btn:hover::after {
   background: rgba(var(--tint), 0.08);
 }
-/* The rail's inner edge (ClaudeRail `.claude-rail-seam`): pulled left, it opens
-   the pane. 6px of hit area straddling the rail's border, and the app's seam
-   hairline on hover — the explorer's reopen edge (.preview-side-reopen). */
-.claude-rail-seam {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -3px;
-  width: 6px;
-  cursor: col-resize;
-  z-index: 3;
-}
-.claude-rail-seam::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 2px;
-  width: 1px;
-  background: transparent;
-  pointer-events: none;
-  transition:
-    background var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur-fast) var(--ease-out);
-}
-/* Focused from the keyboard (its Enter opens the pane): the hover's hairline,
-   no ring. */
-.claude-rail-seam:focus-visible {
-  outline: none;
-}
-.claude-rail-seam:hover::after,
-.claude-rail-seam:focus-visible::after {
-  background: var(--seam-hot);
-  box-shadow: 0 0 3px color-mix(in srgb, var(--seam-hot) 35%, transparent);
-}
-
 /* The rail's chats (ClaudeRail `.claude-rail-chats`): one status ring per chat,
    in the List view's order, under the New task seat, in the sidebar's
    scrolling middle (.sidebar-rail-scroll). The ring is the Tasks page's own
@@ -396,23 +360,6 @@
 }
 .claude-rail-favs::-webkit-scrollbar {
   display: none;
-}
-/* …and the Git section is what gives way to that floor: with favourites
-   drawn it shrinks and clips its last seats, rather than the favourites
-   falling under the clip. Its shrink is a token beside the favourites'
-   own, so it gives nothing until they stand on their floor (`min-height`
-   freezes them there, and the flex algorithm hands the rest to this). The
-   3px inside the clip is the seats' focus-outline room. */
-.claude-rail.has-favs .claude-rail-git {
-  flex: 0 0.000001 auto;
-  min-height: 0;
-  width: 100%;
-  overflow: hidden;
-  padding: 3px 0;
-  margin: -3px 0;
-}
-.claude-rail.has-favs .claude-rail-git > * {
-  flex-shrink: 0;
 }
 .claude-rail .sidebar-rail-sep.is-tight {
   /* The same 4px as the left rail's dividers (sidebar.css
@@ -1665,48 +1612,6 @@ a.claude-rail-peek-scope:focus-visible {
   font-size: 11px;
 }
 
-/* THE GIT SECTION (ClaudeRail `git`): under the chats, past the left rail's
-   separator, the repository the page sits in — Check for updates, the
-   branch, the last three commits. The same 28px seats as the rings; the
-   check's "behind" dot is the sidebar's own unread dot (sidebar.css
-   `.sidebar-rail-dot`). Never scrolls: five seats at most. A commit or
-   branch seat with no git panel to open (`onOpenGit` absent) is a label —
-   its hint still says what it is. */
-.claude-rail-git {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  flex: 0 0 auto;
-}
-/* A seat that is a label (ClaudeRail `is-label`, `aria-disabled`): no door
-   behind it, so no hand cursor and no hover wash — but it still takes the
-   pointer, because its hint is where its words are. */
-.claude-rail-git .sidebar-rail-btn.is-label {
-  cursor: default;
-}
-.claude-rail-git .sidebar-rail-btn.is-label:hover {
-  background: transparent;
-  color: inherit;
-}
-.claude-rail-git-check:disabled {
-  cursor: default;
-}
-/* The check seat turns while a fetch is out. */
-.claude-rail-git-check.is-checking svg {
-  animation: claude-rail-git-spin 0.9s linear infinite;
-}
-@keyframes claude-rail-git-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .claude-rail-git-check.is-checking svg {
-    animation: none;
-    opacity: 0.6;
-  }
-}
-
 /* THE BREAKOUT CARD (shell/breakout/BreakoutCards.tsx): a research-only side
    chat floating bottom-right, one per open breakout, stacked by an inline
    offset. The card chrome is `.claude-rail-peek-card`; this is only the fixed
@@ -1865,36 +1770,11 @@ a.claude-rail-peek-scope:focus-visible {
   gap: 8px;
 }
 
-/* THE GIT DOOR (ClaudeRail; owner, 2026-11-10): one nav-door seat under the
-   rings, past its hairline — the nav doors' wash and open states
-   (`.claude-rail-nav` above), on a column of its own. */
-.claude-rail-git-door {
-  width: 100%;
-}
-/* …with no rings its hairline is the items column's first child: the
+/* A hairline that is the items column's first child: the
    column's own 2px of wash padding (`.has-nav .sidebar-rail-items`) comes
    off its margin, so it stands 8px under the + as above the door (the
    #2213 rule: 8px each side). */
 .claude-rail.has-nav .sidebar-rail-items > .sidebar-rail-sep.is-tight:first-child {
   margin-top: 2px;
-}
-
-/* THE MODE DOORS (ClaudeRail; owner, 2026-11-20): the file's other modes,
-   one nav-door seat each, above the Git door and in its group. The glyph is
-   the mode menu's own (`.mode-icon-mask`), at the nav doors' size. */
-.claude-rail-mode-doors {
-  width: 100%;
-}
-.claude-rail-mode-glyph {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-}
-.claude-rail-mode-glyph > * {
-  width: 16px;
-  height: 16px;
-  flex: none;
 }
 

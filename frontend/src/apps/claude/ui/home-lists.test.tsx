@@ -1519,16 +1519,15 @@ test("every host draws the Upcoming lane; no host can filter it out", () => {
   );
   expect(taskRows(shown).length).toBe(3);
 
-  // The prop is GONE rather than merely unset by these hosts: the two explorer
-  // panels and the two components between them carry no trace of it, so a
-  // future embed cannot re-acquire the cut by copying a neighbour.
+  // The prop is GONE rather than merely unset by these hosts: the explorer's
+  // page and the components between carry no trace of it, so a future embed
+  // cannot re-acquire the cut by copying a neighbour.
   for (const f of [
     "../ChatMount.tsx",
     "../ClaudeChat.tsx",
     "./Home.tsx",
     "./Lists.tsx",
     "../../explorer/Preview.tsx",
-    "../../explorer/ListingPreviewPane.tsx",
   ]) {
     expect(readFileSync(new URL(f, import.meta.url), "utf8")).not.toContain(
       "hideUpcoming",

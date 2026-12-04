@@ -2,25 +2,14 @@
 // underneath it has the merged field (a folder's Listing, or a plain file's
 // FileSearchField).
 //
-// Over a FOLDER the bar is wrong in two different ways. Its layout zone offers
-// to tear the window in half at the moment the view is already a split (list +
-// preview pane), which is the one place a second one buys nothing; and the
-// `···` sits at the far end of a bar whose other end is the path, three
-// hundred pixels from the search box that is the folder's actual control. So a
-// folder view CLAIMS the bar: the splits go away and the `···` re-renders
-// inside the listing's search row, next to the thing it acts on (Listing.tsx).
-// A plain FILE claims the bar too (FileSearchField.tsx), for the same reason
-// the star and the click-to-edit path give way to the field's own copies —
-// but claims no slot: a file has no split column for the bar to move into, so
-// it stays exactly where it always rendered, spanning the shell's full width.
-//
-// The claim can also carry a SLOT — a node inside the listing's left column
-// that the whole bar portals into (Breadcrumb.tsx `BreadcrumbBar`). That is
-// what makes the preview pane full height: with the bar confined to the left
-// column, the pane's own header is the topmost thing on the right and the pane
-// runs from the top of the window to the bottom. Only a folder's own claim
-// carries one; a file's claim (and a folder rendered inside a panel pane,
-// which never claims at all) leaves it null.
+// Over a FOLDER the bar's `···` sits at the far end of a bar whose other end
+// is the path, three hundred pixels from the search box that is the folder's
+// actual control. So a folder view CLAIMS the bar: the splits go away and the
+// `···` re-renders inside the listing's search row, next to the thing it acts
+// on (Listing.tsx). A plain FILE claims the bar too (FileSearchField.tsx), for
+// the same reason the star and the click-to-edit path give way to the field's
+// own copies. The bar itself never moves: it stays where it always rendered,
+// spanning the shell's full width.
 //
 // A module store rather than a prop because the two components are SIBLINGS —
 // App renders <Breadcrumb> above <Listing>/<Preview>, and which of those the
@@ -36,7 +25,7 @@
 // a swap that is the incoming view, whichever order the commit runs in. Claims
 // are idempotent per caller (each returns its own release, called at most once
 // by the effect that made it).
-type Claim = { slot: HTMLElement | null };
+type Claim = Record<string, never>;
 
 let claims: Claim[] = [];
 const subscribers = new Set<() => void>();
@@ -45,11 +34,8 @@ function notify(): void {
   for (const fn of subscribers) fn();
 }
 
-// `slot` is the node in the listing's left column the crumb bar portals into.
-// Optional: a caller that only wants the zone hidden (or a test) can claim
-// without one, and the bar then stays where it is.
-export function claimFolderChrome(slot: HTMLElement | null = null): () => void {
-  const claim: Claim = { slot };
+export function claimFolderChrome(): () => void {
+  const claim: Claim = {};
   claims.push(claim);
   notify();
   let released = false;
@@ -64,13 +50,6 @@ export function claimFolderChrome(slot: HTMLElement | null = null): () => void {
 
 export function folderChromeClaimed(): boolean {
   return claims.length > 0;
-}
-
-// The newest claim's slot, or null when nothing is claimed (or the claim came
-// without one). Identity-stable, so it is safe as a useSyncExternalStore
-// snapshot.
-export function folderChromeSlot(): HTMLElement | null {
-  return claims.length > 0 ? claims[claims.length - 1].slot : null;
 }
 
 export function subscribeFolderChrome(fn: () => void): () => void {

@@ -49,17 +49,6 @@ describe("useSnapshotForFolder", () => {
   const originalFetch = globalThis.fetch;
   const originalLocation = (globalThis as Record<string, unknown>).location;
   const originalHistory = (globalThis as Record<string, unknown>).history;
-  // Three tests below stub `document` with a `querySelector`-only object
-  // (no `activeElement`) and used to `delete` it again at the end of their
-  // own test body — safe only as long as that test never throws first. An
-  // assertion failure above the `delete` line left the stub behind for
-  // every OTHER file bun runs afterward in the same process: `bun test`
-  // shares one `globalThis`, and `testDomShim.ts`'s `installDomShim()` is
-  // `??=`-guarded, so a later suite's own shim call becomes a no-op against
-  // this leftover stub — see JobPopupCard.test.tsx's iframe-blur test, which
-  // narrows on exactly the `activeElement` member this stub lacks. Restored
-  // unconditionally here instead, the same way fetch/location/history are.
-  const originalDocument = (globalThis as Record<string, unknown>).document;
   let requested: string[] = [];
 
   beforeEach(() => {
@@ -107,7 +96,6 @@ describe("useSnapshotForFolder", () => {
     globalThis.fetch = originalFetch;
     (globalThis as Record<string, unknown>).location = originalLocation;
     (globalThis as Record<string, unknown>).history = originalHistory;
-    (globalThis as Record<string, unknown>).document = originalDocument;
   });
 
   it("resolves _snapshot off the URL on mount", async () => {
@@ -268,77 +256,15 @@ describe("useSnapshotForFolder", () => {
   );
 
   it(
-    "FINDING 3 (round 3): backToLive tells the git sidebar via " +
-      "_fusedSnapshotCleared, not just Preview.tsx's own back-to-live",
-    async () => {
-      curLoc().search = "?_snapshot=abc1234";
-      let notified = false;
-      (globalThis as Record<string, unknown>).document = {
-        querySelector: (sel: string) =>
-          sel === ".preview-side-frame"
-            ? { contentWindow: { _fusedSnapshotCleared: () => (notified = true) } }
-            : null,
-      };
-      const box = renderHook(useSnapshotForFolder, "/w/myapp", 0);
-      await flush();
-      expect(box.current().resolvedSnapshot?.sha).toBe("abc1234");
-
-      await flush(() => box.current().backToLive());
-
-      expect(notified).toBe(true);
-      box.unmount();
-    }
-  );
-
-  it(
-    "FINDING 3 (round 3): a 404 that clears the shared snapshot also tells " +
-      "the git sidebar",
-    async () => {
-      curLoc().search = "?_snapshot=deadbee0";
-      let notified = false;
-      (globalThis as Record<string, unknown>).document = {
-        querySelector: (sel: string) =>
-          sel === ".preview-side-frame"
-            ? { contentWindow: { _fusedSnapshotCleared: () => (notified = true) } }
-            : null,
-      };
-      const box = renderHook(useSnapshotForFolder, "/w/myapp", 0);
-      // Unconditional flushes (not gated on `resolvedSnapshot !== null`,
-      // unlike the pre-existing "resolve failure" test above): this hook's
-      // local `resolvedSnapshot` starts out null AND ends null on a 404, so
-      // a condition of `!== null` would exit the loop on iteration zero
-      // without ever giving the fetch/catch chain a single tick to run.
-      for (let i = 0; i < 8; i++) {
-        await flush();
-      }
-      expect(box.current().resolvedSnapshot).toBe(null);
-      expect(notified).toBe(true);
-      box.unmount();
-    }
-  );
-
-  it(
     "ROUND 4: a URL that drops _snapshot outright (back/forward) clears " +
-      "the shared singleton AND tells the git sidebar, not just this " +
-      "hook's own local state",
+      "the shared singleton, not just this hook's own local state",
     async () => {
-      // Regression for round 4's inventory: the `!isSha(raw)` branch used
-      // to call `setResolvedSnapshot(null)` directly — no URL write (fine,
-      // the URL here already lacks the param) and, critically, no sidebar
-      // hop, leaving Checkout armed in the sidebar for a version this
-      // folder no longer shows on screen. `clearShellSnapshot` is the one
-      // place that hop lives; this branch must go through it like every
-      // other clear path.
+      // The `!isSha(raw)` branch goes through `clearShellSnapshot` like
+      // every other clear path (no URL write: the URL here already lacks
+      // the param).
       const { setResolvedSnapshot: setSingleton, getResolvedSnapshot } =
         await import("@platform/lib/snapshot-param");
       curLoc().search = "?_snapshot=abc1234";
-      let notified = false;
-      (globalThis as Record<string, unknown>).document = {
-        querySelector: (sel: string) =>
-          sel === ".preview-side-frame"
-            ? { contentWindow: { _fusedSnapshotCleared: () => (notified = true) } }
-            : null,
-      };
       const box = renderHook(useSnapshotForFolder, "/w/myapp", 0);
       await flush();
       expect(box.current().resolvedSnapshot?.sha).toBe("abc1234");
@@ -353,7 +279,6 @@ describe("useSnapshotForFolder", () => {
 
       expect(box.current().resolvedSnapshot).toBe(null);
       expect(getResolvedSnapshot()).toBe(null);
-      expect(notified).toBe(true);
       box.unmount();
       setSingleton(null);
     }

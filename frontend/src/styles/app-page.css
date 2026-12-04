@@ -6,13 +6,10 @@
 
    After schedule.css / tasks.css in the barrel: the nested Tasks page is drawn
    by those, and this file adds only the frame around it. */
-/* THE PAGE-LEVEL SPLIT (shell/AppPage.tsx): `.app-page-left` (the frame slot,
-   which holds the page and the Tasks tab's own side peek) and the right-hand
-   pane — ONE column with a Claude | Git tab strip (useAppPagePaneTab.ts) — or
-   its rail (AppPage.tsx "THE CLAUDE PANE AND ITS RAIL"). Git used to be a
-   second column of its own here (AppPageGitPeek.tsx, gone 2026-11-25).
-   `.app-page-left`'s `overflow: hidden` keeps the Tasks peek's parked box
-   from growing a page scrollbar, as `.tasks-peek-host` does. */
+/* THE PAGE'S OUTER BOX (shell/AppPage.tsx): `.app-page-left` holds the frame
+   slot — the page and the Tasks tab's own side peek. Its `overflow: hidden`
+   keeps the Tasks peek's parked box from growing a page scrollbar, as
+   `.tasks-peek-host` does. */
 .app-page-split {
   flex: 1 1 auto;
   min-width: 0;
@@ -29,75 +26,7 @@
   overflow: hidden;
 }
 
-/* THE CLAUDE PANE (AppPage.tsx, useAppPageClaudePane.ts): the explorer
-   sidebar's seam, then the chat, at the width the hook gives it. The chat's
-   floor is the explorer sidebar's (MIN_W, apps/explorer/lib/side-width.ts);
-   on a row too narrow for both floors the pane yields the rest, so the app
-   never collapses to nothing (`.app-page-frame-slot`'s own floor). With the
-   Claude rail standing past the open pane (favourites on, ClaudeRail
-   `paneOpen`) the rail's 48px comes off that rest too, so the app keeps its
-   320px whatever stands at the window's edge. */
-.app-page-claude {
-  flex: 0 0 auto;
-  min-width: min(380px, calc(100% - 320px));
-  max-width: calc(100% - 320px);
-  min-height: 0;
-  display: flex;
-  flex-direction: row;
-  background: var(--bg);
-}
-.app-page-claude:has(~ .claude-rail:not([hidden])) {
-  min-width: min(380px, calc(100% - 320px - var(--claude-rail-w, 48px)));
-  max-width: calc(100% - 320px - var(--claude-rail-w, 48px));
-}
-
-.app-page-claude-chat {
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-/* THE SLIDE (platform/lib/pane-presence.ts; owner, 2026-11-05): the left
-   sidebar's glide, mirrored. The column's width runs 0 ↔ its own over
-   `--dur-panel` while the chat inside keeps its full width, right-aligned, so
-   it slides in from the window's edge instead of being squeezed. Clipped only
-   while it moves: at rest the seam's hit area overhangs the column. */
-.app-page-claude.is-entering,
-.app-page-claude.is-leaving {
-  overflow: hidden;
-  justify-content: flex-end;
-}
-.app-page-claude.is-entering > .app-page-claude-chat,
-.app-page-claude.is-leaving > .app-page-claude-chat {
-  flex: 0 0 auto;
-  width: var(--pane-w);
-}
-.app-page-claude.is-entering {
-  animation: side-pane-in var(--dur-panel) var(--ease-out);
-}
-.app-page-claude.is-leaving {
-  animation: side-pane-out var(--dur-panel) var(--ease-out) forwards;
-  pointer-events: none;
-}
-@keyframes side-pane-in {
-  from {
-    width: 0;
-    min-width: 0;
-    opacity: 0;
-  }
-}
-@keyframes side-pane-out {
-  to {
-    width: 0;
-    min-width: 0;
-    opacity: 0;
-  }
-}
-
-/* The app's own share of the row. A floor, so a wide pane can never crush
-   the app to nothing (the pane's own `max-width` leaves it this much). */
+/* The app's own share of the row, with a floor. */
 .app-page-frame-slot {
   flex: 1 1 auto;
   min-width: 320px;
@@ -107,22 +36,13 @@
 
 .app-page {
   flex: 1 1 auto;
-  /* Was never needed while this element was the only child of #content; as a
-     flex ITEM in the row above it is, or a wide tab body would push the
-     pane off the window instead of scrolling inside its own. */
+  /* A flex ITEM in the row above: a wide tab body scrolls inside its own
+     box instead of widening the row. */
   min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
   background: var(--bg);
-}
-
-/* Both sides of the pane's seam are inert for the drag's duration — the Git
-   tab's document and the Overview's frame are iframes and would otherwise
-   swallow the captured pointer stream. The explorer states the same rule over
-   `.stat-split` (preview.css). */
-.app-page-split.is-dragging iframe {
-  pointer-events: none;
 }
 
 .app-page-head {

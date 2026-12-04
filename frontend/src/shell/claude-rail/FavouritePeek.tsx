@@ -39,12 +39,9 @@
 // ITS OPEN DOOR (owner, 2026-11-06: "if I have a fav window and I click
 // Open, the sidebar should expand and show me the chat, and close the fav
 // window; if the sidebar is expanded it should open the chat, whatever
-// chat it is in; and when I close that sidebar it should open the fav
-// popup again"): Open goes through the page rail's own door (fav-peek-store
-// `railDoor` — the page's pane door, which expands the pane and puts the
-// chat in it, in place of whatever it showed), closes this card, and leaves
-// the key for the pane's collapse to give back (`setFavRestore`; ClaudeRail
-// opens it again on the turn from open to shut). A rail with no room for
+// chat it is in"): Open goes through the rail's own door (fav-peek-store
+// `railDoor`, the host's: the chat in the right panel, in place of whatever
+// it showed) and closes this card. A rail with no room for
 // it (a window shrunk to nothing) hides it until the window, the rail or the
 // row it stands in changes shape, or the next rail stands.
 //
@@ -87,7 +84,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { type Task, type TaskPulseTask } from "@platform/lib/api";
 import { navigateUrl } from "@platform/lib/router";
 import { useUrlVersion } from "@platform/lib/hooks";
-import { opensOnThisPage } from "@shell/useAppPageClaudePane";
+import { opensOnThisPage } from "@shell/open-on-page";
 import { readListing, readTasksRows, refreshListing, subscribeListing, tasksPulseLoaded, useTasksPulseRows } from "@shell/tasksPulse";
 import {
   addFavPin,
@@ -118,7 +115,6 @@ import {
   publishFavBoxFor,
   railDoor,
   railHere,
-  setFavRestore,
   takeFavFocus,
   useBotCard,
   useFavHoverKey,
@@ -304,11 +300,6 @@ export function FavouritePeek({ slot = FREE_X }: { slot?: Slot } = {}) {
   // or another rail standing.
   useEffect(() => {
     if (open) dismissFavHover();
-  }, [open]);
-  // A card that opens is the window moving on: a restore left by an earlier
-  // door is forgotten (header). The door itself sets it AFTER closing.
-  useEffect(() => {
-    if (open) setFavRestore(null);
   }, [open]);
   useEffect(() => {
     dismissFavHover();
@@ -499,7 +490,6 @@ export function FavouritePeek({ slot = FREE_X }: { slot?: Slot } = {}) {
         void Promise.resolve(went).then((ok) => {
           if (ok === false) return;
           clearFavOpen(key);
-          setFavRestore(key);
         });
       }
       return went;

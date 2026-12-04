@@ -1,72 +1,20 @@
 // THE one way any surface in this shell drops `_snapshot`: clears the shared
-// resolved-snapshot singleton (platform/lib/snapshot-param.ts), writes the
-// URL, and tells the git sidebar so its own "previewing" banner and
-// Checkout/Revert controls do not outlive the pane they describe.
+// resolved-snapshot singleton (platform/lib/snapshot-param.ts) and writes the
+// URL.
 //
-// Extracted because THREE call sites used to each hand-roll this clear, and
-// only ONE of them (Preview.tsx's own `backToLive`) remembered the sidebar
-// hop (code review, round 3, findings 2 and 3):
-//
-//   * Preview.tsx's `backToLive` — the content pane's own banner button.
-//     Had the hop.
-//   * Preview.tsx's resolve effect, on a confirmed 404 for THIS pane whose
-//     sha no other pane holds — cleared the singleton/URL by hand, with no
-//     hop. That is the bug findings 2 was filed against: the pane silently
-//     drops to live while the sidebar still shows an ARMED, DESTRUCTIVE
-//     Checkout for a version nothing on screen shows any more.
-//   * Listing.tsx's own "back to live", which goes through
-//     `useSnapshotForFolder.ts`'s OWN `backToLive` — a second, independent
-//     hand-rolled copy, also with no hop, despite Preview.tsx's own comment
-//     CLAIMING this case was covered (finding 3).
-//
-// One function, every clear path calls it, is what makes a FOURTH clear path
-// (a future one) hard to get wrong the same way again — there is nothing
-// left to duplicate.
+// Extracted because THREE call sites used to each hand-roll this clear
+// (Preview.tsx's `backToLive`, its resolve effect's 404 branch, and
+// `useSnapshotForFolder.ts`'s own `backToLive`), and they drifted (code
+// review, round 3, findings 2 and 3). One function, every clear path calls
+// it, is what makes a FOURTH clear path (a future one) hard to get wrong the
+// same way again — there is nothing left to duplicate.
 import { replaceSearch } from "@platform/lib/router";
 import { setResolvedSnapshot } from "@platform/lib/snapshot-param";
 import { writeQueryParam } from "./preview-side";
 
-// The DOM idiom this hop already uses elsewhere in this shell
-// (`_fusedFsChanged`, `_fusedAskClaude`/`noteAskClaude`): a plain global
-// called directly on a same-origin iframe's own `contentWindow`, not a
-// `postMessage` — see Preview.tsx's own former comment on why (both ends are
-// meant to fail safe).
-//
-// Failure modes this must survive, none of them this function's problem to
-// solve any further than surviving them:
-//   * no sidebar mounted at all (`document.querySelector` finds nothing);
-//   * a sidebar mounted but showing something other than `git`
-//     (`_fusedSnapshotCleared` absent on that template);
-//   * an older build of the git template with no such export.
-//   * (finding 7) a side frame that is ever cross-origin or sandboxed —
-//     `.contentWindow` on such a frame is still truthy, but reading a
-//     property off it throws `SecurityError` rather than returning
-//     `undefined`. Latent today (every side frame this shell ever mounts is
-//     same-origin) but the comment this replaces asserted "both ends fail
-//     safe" without actually guarding against it, so a future cross-origin
-//     frame would have thrown, uncaught, from inside a caller that had
-//     already written the URL — aborting the rest of that caller's own
-//     cleanup. Guarded here, once, rather than at every call site.
-function notifySidebarSnapshotCleared(): void {
-  try {
-    const sideFrame = document.querySelector<HTMLIFrameElement>(
-      ".preview-side-frame"
-    );
-    const clear =
-      sideFrame?.contentWindow &&
-      (sideFrame.contentWindow as unknown as {
-        _fusedSnapshotCleared?: () => void;
-      })._fusedSnapshotCleared;
-    if (typeof clear === "function") clear();
-  } catch {
-    // Cross-origin/sandboxed frame, or some other access failure: nothing
-    // this function can tell the sidebar in that case either.
-  }
-}
-
-/** Clear `_snapshot` for the whole shell: the singleton, the URL, and the
- *  git sidebar's own idea of what is previewed. Callers still own their OWN
- *  local mirror of the singleton (Preview.tsx's `resolvedSnapshotState`,
+/** Clear `_snapshot` for the whole shell: the singleton and the URL.
+ *  Callers still own their OWN local mirror of the singleton (Preview.tsx's
+ *  `resolvedSnapshotState`,
  *  `useSnapshotForFolder`'s local state) — this does not know about those,
  *  the same reason `setResolvedSnapshot` alone never re-renders anything
  *  (see snapshot-param.ts's own comment). Call this, then clear the local
@@ -91,9 +39,9 @@ function notifySidebarSnapshotCleared(): void {
  *  whether `_snapshot` is present) is the robust guard: it also covers a
  *  caller some day asking this to drop a DIFFERENT already-absent param, or
  *  `_snapshot` being present but already stripped by an intervening write.
- *  The singleton clear and the sidebar hop are cheap and side-effect-free
- *  the second time, so they still run unconditionally — only the write
- *  that can trigger the loop is guarded. */
+ *  The singleton clear is cheap and side-effect-free the second time, so it
+ *  still runs unconditionally — only the write that can trigger the loop is
+ *  guarded. */
 export function clearShellSnapshot(): void {
   setResolvedSnapshot(null);
   const search = writeQueryParam(
@@ -105,5 +53,4 @@ export function clearShellSnapshot(): void {
   if (nextUrl !== location.pathname + location.search) {
     replaceSearch(nextUrl);
   }
-  notifySidebarSnapshotCleared();
 }

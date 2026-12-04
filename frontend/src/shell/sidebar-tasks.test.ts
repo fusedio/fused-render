@@ -28,12 +28,13 @@ import {
   tasksPulse,
 } from "./tasks-lib";
 import type { TasksSeen } from "./tasks-lib";
+import { tasksRailDot } from "./sidebar-rail-lib";
 
 const SHELL = new URL(".", import.meta.url).pathname;
 const SIDEBAR = readFileSync(join(SHELL, "GlobalSidebar.tsx"), "utf8");
-// THE TASKS DOOR IS THE CLAUDE RAIL'S (owner, 2026-11-07): its dot is the one
-// the sidebar's Tasks row wore, read from the same pulse.
-const RAIL = readFileSync(join(SHELL, "claude-rail/ClaudeRail.tsx"), "utf8");
+/** A pulse with nothing to say, for the Tasks icon's dot (sidebar-rail-lib
+ *  `tasksRailDot`, what GlobalSidebar draws). */
+const QUIET = { attention: 0, blocked: 0, running: 0, unseen: 0 };
 const STORE = readFileSync(join(SHELL, "tasksPulse.ts"), "utf8");
 const SCHEDULED = readFileSync(join(SHELL, "Scheduled.tsx"), "utf8");
 const SIDEBAR_CSS = readFileSync(join(SHELL, "../styles/sidebar.css"), "utf8");
@@ -128,13 +129,11 @@ describe("the sidebar's tasks pulse", () => {
     // HUE says it at both widths; the pulsing dot tried first stays out, because
     // the rail is the one place on screen a reader cannot look away from and
     // nothing there may blink.
-    expect(RAIL).toContain("tasksPulse.attention + tasksPulse.blocked > 0");
-    expect(RAIL).toContain('"is-attention"');
+    expect(tasksRailDot({ ...QUIET, attention: 1 }, false)).toBe("is-attention");
+    expect(tasksRailDot({ ...QUIET, blocked: 1 }, false)).toBe("is-attention");
     // Red OUTRANKS yellow, which outranks green: still ONE dot, and the state
     // that will not resolve on its own is the one it shows.
-    expect(RAIL.indexOf("tasksPulse.attention + tasksPulse.blocked > 0")).toBeLessThan(
-      RAIL.indexOf("tasksPulse.running > 0"),
-    );
+    expect(tasksRailDot({ ...QUIET, blocked: 1, running: 2, unseen: 1 }, false)).toBe("is-attention");
     // The Blocked ring's own token — `needs_attention` is DRAWN in Blocked
     // (schedule-lib.laneOf), so it wears Blocked's colour here too rather than a
     // second red minted for the rail.
@@ -372,8 +371,9 @@ describe("one poll behind both readers", () => {
     // stamp needs a poll to land, and a dot flashing beside the open page and
     // then clearing itself is worse than no dot. The CHIP is untouched by the
     // visit on purpose (see the pulse tests above).
-    expect(RAIL).toContain("!tasksHere && tasksPulse.unseen > 0");
-    expect(RAIL).not.toContain("tasksHere && tasksPulse.doneUnread");
+    expect(tasksRailDot({ ...QUIET, unseen: 1 }, false)).toBe("is-unread");
+    expect(tasksRailDot({ ...QUIET, unseen: 1 }, true)).toBeNull();
+    expect(SIDEBAR).toContain("tasksRailDot(pulse, tasksHere)");
     // The seen map is the SERVER's (D1386): written through POST
     // /api/tasks/seen, carried back on the pulse, and adopted from it. The old
     // localStorage row is only ever READ, once, by the import — never written.
@@ -448,11 +448,10 @@ describe("one nav dot, worn by two rows", () => {
   it("draws ONE dot on the icon, yellow winning over green", () => {
     // One dot: two in a corner is not a state this can draw, and "something is
     // running" is the fact that outranks "something is ready".
-    expect(RAIL).toContain('"is-running"');
-    expect(RAIL).toContain('"is-unread"');
-    expect(RAIL.indexOf("tasksPulse.running > 0")).toBeLessThan(RAIL.indexOf("tasksPulse.unseen > 0"));
+    expect(tasksRailDot({ ...QUIET, running: 1, unseen: 1 }, false)).toBe("is-running");
     // Nothing at all when there is nothing to say.
-    expect(RAIL).toContain("{tasksDot && <span className={`sidebar-rail-dot ${tasksDot}`}");
+    expect(tasksRailDot(QUIET, false)).toBeNull();
+    expect(SIDEBAR).toContain('cls ? <span className={"sidebar-rail-dot " + cls} aria-hidden="true" /> : undefined');
     // Positioned against the rail button, which is what makes an absolutely
     // placed dot land on the glyph instead of resolving against the viewport (the
     // bug account.css records for the Settings dot).

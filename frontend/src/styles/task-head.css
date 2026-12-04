@@ -617,22 +617,6 @@
 .chat-root.narrow.view-preview .c-task-head .task-head-lead.is-back {
   display: none;
 }
-/* FULL SCREEN portals the whole head into the pane header's
-   `.side-header-lead` (preview.css), as it did the strip: there it is a bare
-   flex item — no border, no padding, no height of its own — so the header
-   does not grow. */
-.side-header-lead .task-head {
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-  padding: 0;
-  border-bottom: 0;
-  background: none;
-}
-.side-header-lead .task-head-row {
-  min-height: 0;
-}
-
 /* -- the rail's hover / favourite card (shell/claude-rail RailPeek) ----------
    The old head's box stays as a wrapper that lays out as NOTHING, so its
    Escape handler still reaches the shared head inside. The card's count and

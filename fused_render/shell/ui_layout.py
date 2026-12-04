@@ -1,10 +1,10 @@
 """GET/PUT /api/ui-layout — the shell's durable layout at ~/.fused-render/ui_layout.json.
 
 The layout the user arranges and would miss across a relaunch: the sidebar's
-width and collapse, the Bookmarks / Current apps section collapses, the
-explorer side panel (hidden / width / maximized), each folder's last view
-query (`viewState`, path → "?view=…"), the Tasks page's view, calendar range,
-board lanes and collapsed groups, and the recently picked paths.
+width and collapse, the Bookmarks / Current apps section collapses, each
+folder's last view query (`viewState`, path → "?view=…"), the Tasks page's
+view, calendar range, board lanes and collapsed groups, and the recently
+picked paths.
 
 All of it used to sit in localStorage. D1386 moved it here: localStorage is
 per ORIGIN, and the desktop app walks ports 1777..1787 then an ephemeral one
@@ -55,7 +55,10 @@ CHAT_TEXT_SCALES = (0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2)
 # Keys an OLDER bundle's whole-document PUT never names: carried forward from
 # the stored document rather than dropped (see put_ui_layout).
 # (`rail`, the expandable right rail's width, is gone with it — owner,
-# 2026-11-30: a stored one is dropped like any unknown key.)
+# 2026-11-30: a stored one is dropped like any unknown key. So is
+# `explorerSide`, the pages' side pane's hidden / width / maximized, gone with
+# the pane, 2026-12-04: a stored one, or an older window's PUT naming it, is
+# accepted and the key dropped.)
 CARRIED_KEYS = (*RAIL_CARD_KEYS, "chatTextScale", "chatSeen", "workspace")
 # The task chat's "seen" mark (apps/claude/ui/chatSeen.ts): session id → where
 # the reader last sat at the end of it (`k:d:r`, a position in the log). The bots'
@@ -130,21 +133,6 @@ def _clean(doc) -> dict:
         if key in doc:
             _check(isinstance(doc[key], bool))
             out[key] = doc[key]
-    if "explorerSide" in doc:
-        es = doc["explorerSide"]
-        _check(isinstance(es, dict))
-        side: dict = {}
-        for key in ("hidden", "maximized"):
-            if key in es:
-                _check(isinstance(es[key], bool))
-                side[key] = es[key]
-        if "width" in es:
-            w = es["width"]
-            # null is a real value — "no width chosen, use the default" —
-            # and round-trips as null rather than being dropped.
-            _check(w is None or (_is_int(w) and w >= 0))
-            side["width"] = w
-        out["explorerSide"] = side
     if "viewState" in doc:
         vs = doc["viewState"]
         _check(isinstance(vs, dict) and len(vs) <= MAX_VIEW_STATE)

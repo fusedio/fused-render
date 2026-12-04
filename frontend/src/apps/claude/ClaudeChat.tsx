@@ -28,7 +28,6 @@ import {
   useState,
   useSyncExternalStore,
   type MutableRefObject,
-  type ReactElement,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
@@ -115,13 +114,6 @@ import {
   type PaneSrcFlags,
   type TargetNoun,
 } from "./pane";
-import {
-  setSideMaximized,
-  subscribeSideMaximizedRequest,
-  takeSideMaximizedRequest,
-  useSideMaximized,
-} from "@platform/lib/side-maximized-store";
-import { TASK_ICON_EXIT_FULL_SCREEN } from "@platform/ui/TaskActionIcons";
 import {
   AnnStrip,
   ArtStrip,
@@ -351,7 +343,6 @@ export interface ClaudeChatProps {
   /** The model and effort pills are shown but not for picking (`ChatMount.settingsFixed`). */
   settingsFixed?: boolean;
   initialSessionId?: string;
-  initialRunId?: string;
   initialAsk?: ClaudeAsk;
   /** `!IS_PREVIEW && !_nofocus`. */
   autoFocus: boolean;
@@ -461,11 +452,6 @@ export interface ClaudeChatProps {
   screenNote?: () => string;
   /** `/clear` calls this instead of going back to Chats. */
   onClear?: () => void;
-  /** `_noopen=1` — this mount must not record the app it frames as OPENED
-   *  (D622, the listing pane). Unlike `preview` it is not display-only: the
-   *  pane is fully interactive, so it carries the no-open stamp WITHOUT the
-   *  thumbnail one that would disable `fused.daemon.*` for the framed app. */
-  noOpen?: boolean;
   /** Replaces `window.top.location` hops (T:12029, 17054, 18222). */
   onNavigate?: (url: string) => void;
   /** The chat's worktree was removed from its menu. Absent, the chat hops to
@@ -893,7 +879,6 @@ function sharedSeed(params: ParamsStore, props: ClaudeChatProps): ParamsSnapshot
     if (v) seed[k] = v;
   }
   if (props.initialSessionId && !seed.session_id) seed.session_id = props.initialSessionId;
-  if (props.initialRunId && !seed.run) seed.run = props.initialRunId;
   if (props.initialAsk) {
     delete seed.session_id;
     delete seed.run;
@@ -1094,12 +1079,8 @@ function ChatBody(props: ChatBodyProps) {
   // user opening the app — the shell pairs the two flags for the same reason
   // (Preview.tsx `thumbFlags`, D348).
   const flags = useMemo<PaneSrcFlags>(
-    () => ({
-      ...(props.preview ? { preview: true, noFocus: true } : {}),
-      // D622: fully interactive, but not the user opening the app.
-      ...(props.noOpen ? { noOpen: true } : {}),
-    }),
-    [props.preview, props.noOpen],
+    () => (props.preview ? { preview: true, noFocus: true } : {}),
+    [props.preview],
   );
   const noPaneFlag = useRef(false);
   /**
@@ -1151,36 +1132,6 @@ function ChatBody(props: ChatBodyProps) {
     onArriveChat: () => annRef.current?.arriveNarrowChat(),
     onRemeasure: () => annRef.current?.remeasure(),
   });
-  // Full screen hides the file preview, and the Screenshot / Comment / Annotate
-  // row (hidden by CSS then) acts on it, so entering full screen disarms the
-  // mode the same way arriving in the narrow chat view does. `arriveNarrowChat`
-  // only turns the armed mode off; it does not touch a recording. Gated on the
-  // chat living in a side pane: the store is global, other hosts are unaffected.
-  const sideMaximized = useSideMaximized();
-  useEffect(() => {
-    if (!sideMaximized) return;
-    if (!rootRef.current?.closest(".preview-side, .listing-pane-slot")) return;
-    annRef.current?.arriveNarrowChat();
-  }, [sideMaximized]);
-  // Full screen merges the pane's header and this chat's `.c-anntools` row into
-  // ONE top row: the host's header renders an empty `.side-header-lead` where its
-  // close button was, and the row is portaled into it. State set from an effect,
-  // so the first render (and every non-maximized one) keeps the row in place.
-  const [leadHost, setLeadHost] = useState<HTMLElement | null>(null);
-  useEffect(() => {
-    if (!sideMaximized) {
-      setLeadHost(null);
-      return;
-    }
-    const host = rootRef.current?.closest(".preview-side, .listing-pane-slot");
-    setLeadHost((host?.querySelector(".side-header-lead") as HTMLElement | null) ?? null);
-  }, [sideMaximized]);
-  // In a side pane, the ⋮ carries the pane's Full screen toggle.
-  const [inSidePane, setInSidePane] = useState(false);
-  useEffect(() => {
-    setInSidePane(!!rootRef.current?.closest(".preview-side, .listing-pane-slot"));
-  }, []);
-  const inLead = (row: ReactElement) => (leadHost ? createPortal(row, leadHost) : row);
   // The noun the app-state block reads (see `paneNounRef`'s own note). Written
   // on every render rather than in an effect: the watcher pulls it lazily at
   // BLOCK time, so what matters is that the ref is current whenever a send
@@ -2948,8 +2899,7 @@ function ChatBody(props: ChatBodyProps) {
         params.get(QUEUED_PARAM) ||
         params.get("run") ||
         askRef.current ||
-        props.initialSessionId ||
-        props.initialRunId
+        props.initialSessionId
       ),
   );
   const inChat = entered || !!state.sessionId;
@@ -3030,7 +2980,6 @@ function ChatBody(props: ChatBodyProps) {
     if (props.initialSessionId && !params.get("session_id")) {
       seed.session_id = props.initialSessionId;
     }
-    if (props.initialRunId && !params.get("run")) seed.run = props.initialRunId;
     // Bare `set`: at boot no gesture has happened, so the store takes the
     // coalesced replace path for it anyway (params/store.ts `sawGesture`) —
     // which is right, since this describes the state the page loaded IN.
@@ -7176,7 +7125,7 @@ function ChatBody(props: ChatBodyProps) {
           aria-disabled={ann.locked ? "true" : "false"}
           onClick={onBack}
         >
-          ←<span className="c-back-word"> Chats</span>
+          ← Chats
         </button>
   );
   // A canvas chat whose strip draws no seats — the node pane (`noAnnTools`),
@@ -7264,51 +7213,6 @@ function ChatBody(props: ChatBodyProps) {
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [picking]);
-  // A FULL SCREEN ASKED FOR BY A RAIL CARD (side-maximized-store): taken here,
-  // once this chat is mounted in a side pane on that session — after the new
-  // page's pane has settled its tab, so its "not the chat tab" guard cannot
-  // undo it. A frame later for the same reason: the pane's own effects run
-  // after this child's. A TAKEN request is spent, so its frame is not
-  // cancelled with this instance: the store is the window's, and the pane on
-  // that session that replaces this one (the hop's remount) is the one it fills.
-  const paneSessionId = state.sessionId ?? "";
-  useEffect(() => {
-    if (!inSidePane || !paneSessionId) return;
-    const take = () => {
-      if (!takeSideMaximizedRequest(paneSessionId)) return;
-      // …unless the pane closed in that frame: a closed pane dropped full
-      // screen on purpose, and the flag must not come back for its reopen.
-      requestAnimationFrame(() => {
-        if (document.querySelector(".preview-side .chat-root, .listing-pane-slot .chat-root")) {
-          setSideMaximized(true);
-        }
-      });
-    };
-    take();
-    return subscribeSideMaximizedRequest(take);
-  }, [inSidePane, paneSessionId]);
-  // The ⋮'s seat in three pieces — the canvas camera, the exit-full-screen
-  // button and the menu itself — because the shared head seats the first two
-  // with the host's tools and the menu at the row's end (`unifiedHead`).
-  const exitFsBtn = (
-    <>
-      {/* EXIT FULL SCREEN, ON THE BAR (Akshil, 2026-11-09: "in full screen on
-          top left have a exit fullscreen button outside kebab menu"): the
-          menu's item stays, this is the one-press way back beside it. Only
-          while this side pane is full screen. */}
-      {inSidePane && sideMaximized ? (
-        <button
-          type="button"
-          className="c-kebabbtn c-exitfs"
-          aria-label="Exit full screen"
-          title="Exit full screen"
-          onClick={() => setSideMaximized(false)}
-        >
-          {TASK_ICON_EXIT_FULL_SCREEN}
-        </button>
-      ) : null}
-    </>
-  );
   const kebabMenu = (
       <Kebab
         {...(breakoutGate ? { breakout: { picking, onToggle: togglePicking } } : {})}
@@ -7355,17 +7259,11 @@ function ChatBody(props: ChatBodyProps) {
         // resume and nothing finished to put away. Delete stays: calling
         // the message off is exactly what a reader wants here.
         queued={queuedChat}
-        fullScreen={
-          inSidePane
-            ? { on: sideMaximized, onToggle: () => setSideMaximized(!sideMaximized) }
-            : undefined
-        }
       />
   );
   const kebabEl = (
     <>
       {canvasShotSeat}
-      {exitFsBtn}
       {kebabMenu}
     </>
   );
@@ -7374,14 +7272,13 @@ function ChatBody(props: ChatBodyProps) {
    * as ONE row, in every task view's order —
    *
    *   [× hide pane][← Back to chats] │ ring ★ TASK-nnn title [queue][paused]
-   *   [place] │ [worktree · PR][seats: picker · toggle · camera · exit-fs][⋮]
+   *   [place] │ [worktree · PR][seats: picker · toggle · camera][⋮]
    *
    * The lead is the hide-pane × on the landing (when the host gives one) and
    * ← in a chat; a pane that has no other close keeps its × BEFORE the ← there.
    * The identity is the full block — ring, star, number — in the explorer's
-   * pane too (`bare` is the old head's). Every seat is the node the strip
-   * draws, under the strip's own conditions; full screen portals the whole
-   * head into the pane header's `.side-header-lead`, as it did the strip.
+   * pane too. Every seat is the node the strip draws, under the strip's
+   * own conditions.
    */
   const hidePaneBtn = props.onHidePane ? (
     <button
@@ -7462,9 +7359,8 @@ function ChatBody(props: ChatBodyProps) {
             : null
       }
       task={inChat ? head.task : null}
-      // Two lines, the rail window's layout (Akshil, 2026-11-17) — but one row
-      // in full screen, where the head is a seat inside the pane's own header.
-      twoLine={inChat && !leadHost}
+      // Two lines, the rail window's layout (Akshil, 2026-11-17).
+      twoLine={inChat}
       star
       {...(fallbackTitle ? { title: fallbackTitle } : {})}
       pending={inChat && head.pending && !headLine}
@@ -7513,7 +7409,6 @@ function ChatBody(props: ChatBodyProps) {
           ) : null}
           {narrowView.narrow && !props.noAnnTools ? <ViewToggle narrowView={narrowView} /> : null}
           {canvasShotSeat}
-          {exitFsBtn}
         </>
       }
       kebab={kebabMenu}
@@ -7601,7 +7496,7 @@ function ChatBody(props: ChatBodyProps) {
         onDragLeave={onDragLeave}
         onDrop={onDrop}
       >
-        {unifiedHead ? inLead(unifiedHead) : !compact && !peek && !mergedHeadRow ? inLead(
+        {unifiedHead ? unifiedHead : !compact && !peek && !mergedHeadRow ? (
           // ONE HEADER ROW, WHICH IS WHAT T HAS (T:3934-4010, P2-1). `#anntools`
           // is a real layout row above both views and it carries FIVE things:
           // `← Chats` at its left end, then the picker, the three preview seats,
@@ -7736,7 +7631,6 @@ function ChatBody(props: ChatBodyProps) {
             {headUnified ? null : showHead ? (
               <Topbar
                 slim={peek}
-                {...(inSidePane ? { bare: true } : {})}
                 {...(mergedHeadRow
                   ? { lead: backBtn, tail: kebabEl, noProject: true }
                   : {})}

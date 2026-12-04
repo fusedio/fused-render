@@ -35,16 +35,13 @@
 // (`rewritePathAgainst`), never a shared singleton. This picker stays
 // read-only and page-wide — it is not what the git column below is for.
 //
-// GIT lives in the right-hand pane, as the Claude pane's second tab (owner,
-// 2026-11-25: one column with a Claude | Git strip, the explorer sidebar's
-// own SideTabs — see useAppPagePaneTab.ts): the folder's `git` template, the
-// WHOLE template with its ordinary write actions (stage, commit, branches,
-// push/pull), beside the app rather than in place of it. It used to be a slim
-// peek of its own (AppPageGitPeek.tsx) standing beside the Claude pane as a
-// second column. This page is NOT read-only about git; it is read-only about
-// the VERSION PICKER'S past commits, which is a different thing. There is
-// still no Git tab in the PAGE'S strip above: that would take the app off the
-// screen to reach the working tree.
+// NO PANE OF ITS OWN: Claude lives in the window's right panel and Git is the
+// folder's own page mode (`?_mode=git` on its explorer view) — App Doctor's
+// "Open in git" asks the window for that (`openGit` below). This page is NOT
+// read-only about git; it is read-only about the VERSION PICKER'S past
+// commits, which is a different thing. There is no Git tab in the PAGE'S
+// strip above: that would take the app off the screen to reach the working
+// tree.
 //
 // Opened from the sidebar's "Current apps" rows and NOWHERE ELSE (owner's
 // brief): the hub's cards and the explorer keep opening the entry page as they
@@ -79,7 +76,7 @@ import { useFavicon, useUrlVersion } from "@platform/lib/hooks";
 import { isRasterIconUrl, useThemedIconSrc } from "@platform/lib/app-icon-src";
 import { isOverlayOpen } from "@platform/lib/ui-overlay";
 import { openInWorkspace, useWorkspacePlace } from "@platform/lib/workspace-bridge";
-import { IS_WS_FRAME, WS_ROLE, confirmLeave, navigateUrl, replaceSearch, spaLinkProps, urlForFsPath, viewUrlForFsPath } from "@platform/lib/router";
+import { IS_WS_FRAME, WS_ROLE, navigateUrl, replaceSearch, spaLinkProps, urlForFsPath, viewUrlForFsPath } from "@platform/lib/router";
 import { snapshotFrameSrc } from "@platform/lib/snapshot-param";
 import {
   AppWindow,
@@ -127,18 +124,6 @@ import SnapshotError from "./SnapshotError";
 import { useAppPageSnapshot, type AppPageSnapshotState } from "./useAppPageSnapshot";
 import { TaskPeekFrame } from "./TaskPeekFrame";
 import { APP_PAGE_FIT_LABEL, useAppHeadFit, useAppTabbarFit } from "./app-page-fit";
-import { CLAUDE_TAB, GIT_TAB, useAppPagePaneTab, type PaneTab } from "./useAppPagePaneTab";
-import type { DirMode } from "@apps/explorer/lib/dir-mode";
-import { SideCloseButton, SideTabs } from "@apps/explorer/SideChrome";
-import { templateModeIcon } from "@apps/explorer/ModeSwitcher";
-import { unavailableReason } from "@platform/lib/mode-visibility";
-import { ClaudeMark } from "@platform/ui/ClaudeMark";
-import { GIT_ICON } from "./nav-icons";
-import { chatDoorOnApp, useAppPageClaudePane } from "./useAppPageClaudePane";
-import { ClaudeRail, paneHomeHref } from "./claude-rail/ClaudeRail";
-import { CHAT_PARAMS, placeRoot } from "./claude-rail/claude-rail-lib";
-import { usePanePresence } from "@platform/lib/pane-presence";
-import { ChatMount } from "@apps/claude";
 import { peekSearch } from "./task-peek-store";
 import {
   ownsApp,
@@ -156,7 +141,6 @@ import { SourcePanel } from "./contrib/SourcePanel";
 import { BlockedNotice, BlockedStrip } from "./contrib/BlockedStrip";
 import { CommunityLine, CommunityTab, communityBadge, communityLine } from "./contrib/CommunityTab";
 import { authorOf } from "./contrib/words";
-import { breakoutOpener } from "@platform/lib/breakouts";
 
 // ---- the tabs, as ONE registry -----------------------------------------------
 //
@@ -185,9 +169,10 @@ type TabCtx = {
    *  view's resolution by the time a caller reads it — there is no such
    *  singleton here at all, deliberately). */
   snapshot: AppPageSnapshotState;
-  /** Opens the right-hand pane on its Git tab (useAppPagePaneTab.ts). Only
-   *  the Doctor tab takes it, for its "Open in git" row. */
-  openGit: () => void;
+  /** Opens this folder's Git view in the window (a tab's page mode). Only
+   *  the Doctor tab takes it, for its "Open in git" row; undefined outside a
+   *  workspace, where the row navigates to the Git view itself. */
+  openGit: (() => void) | undefined;
   /** The folder's GitHub contribution-loop state (platform/lib/contrib.ts
    *  `useAppContrib`) — read once by this page and handed to the Overview
    *  (its block strip and one-line pointer) and the Community tab. */
@@ -253,8 +238,7 @@ function renderOverviewFrame({ slug, dir, entry, snapshot, active }: TabCtx): Re
         title={`App: ${slug}`}
         // IN A WORKSPACE TAB the running app is what the window's panel chat
         // marks (SPEC §56 WS-55): the host reads this mark down through the
-        // tab. Off a tab the page's own Claude pane finds this frame by its
-        // class (`annotateTarget` below), so nothing changes there.
+        // tab.
         // ONLY WHILE THE OVERVIEW IS THE SECTION SHOWN: the panel stays
         // mounted behind Tasks, Files and API (`keepMounted`), and a mark on
         // a hidden frame aimed the chat at pixels nobody could see (review,
@@ -706,128 +690,17 @@ export default function AppPage({
   const [tabbarFit, tabbarRef] = useAppTabbarFit();
   const peekable = tab === "tasks";
 
-  // ---- THE CLAUDE PANE AND ITS RAIL ------------------------------------------
-  //
-  // The canvas page's right pane, on this page (owner, 2026-11-01: "replicate
-  // that same behaviour in explorer and app view — exact same behaviour"):
-  // the chat on this app folder — the one the explorer's `_side=claude`
-  // sidebar opens on the folder — beside the WHOLE page, header and tabs
-  // included, so it stands whatever tab is up. Open by default; its Hide is
-  // the pane header's close (SideChrome's SideCloseButton), its seam drags and
-  // shuts past the floor, and while it is shut THE CLAUDE RAIL takes the edge
-  // (shell/claude-rail): the way back in, a + that opens the New task card on
-  // this app, and one ring per chat on this app in the List's order — the
-  // same rail the canvas page and the explorer draw. Open/shut rides the URL
-  // as `side=off`; the width is the explorer sidebar's shared one
-  // (useAppPageClaudePane.ts has the argument for each).
-  //
-  // ONE COLUMN, TWO TABS (owner, 2026-11-25): the pane wears the explorer
-  // sidebar's header — its close at the left, a Claude | Git strip at the
-  // right (SideChrome's SideTabs) — and Git is the folder's `git` template in
-  // the same column, not a second column beside it. useAppPagePaneTab.ts has
-  // the tab state and the probe.
-  const claudeSplitRef = useRef<HTMLDivElement | null>(null);
-  const claude = useAppPageClaudePane(claudeSplitRef);
-  // IN A WORKSPACE FRAME (D1514) the page draws no pane and no rail: Claude
-  // lives in the window's right panel (specified by later clauses), and the
-  // app takes the whole width. `claude.open` — the URL's `side` and the
-  // shared flag — is left as the reader set it; only what is drawn reads
-  // this. Stage 2's "open this chat on the right" hooks in here.
-  const paneHere = !IS_WS_FRAME;
-  // Held mounted through its exit so the pane slides like the left sidebar.
-  const pane = usePanePresence(paneHere && claude.open);
-  const paneTab = useAppPagePaneTab(dir, pane.mounted);
-  // Leaving the Claude tab unmounts the chat, so words typed into it get the
-  // composer's own leave guard first — the explorer's `setSide` asks the same.
-  const switchTab = (next: PaneTab, go: () => void) => {
-    if (!pane.mounted || paneTab.tab !== CLAUDE_TAB || next === CLAUDE_TAB) go();
-    else void confirmLeave().then((ok) => ok && go());
-  };
-  // App Doctor's "Open in git" row and the rail's Git card: the pane, on Git.
-  // IN A WORKSPACE TAB: this folder's Git view, a page mode on the left (the
-  // host reads `_side=git` as `_mode=git`, §56 WS-25).
-  const openGit = () =>
-    IS_WS_FRAME
-      ? void openInWorkspace(viewUrlForFsPath(dir, "?_side=git"))
-      : switchTab(GIT_TAB, () => {
-          paneTab.showTab(GIT_TAB);
-          claude.show();
-        });
-  const gitShown = paneTab.tab === GIT_TAB;
-  const gitAbsent =
-    !paneTab.gitMode.pending && paneTab.gitMode.entry === null && !paneTab.gitMode.failed;
-  // Each tab wears its template's own icon (the explorer strip's), and the
-  // same mark drawn inline until the folder's stat has answered.
-  const tabIcon = (m: DirMode, fallback: ReactNode): ReactNode => {
-    const e = m.bound ?? m.entry;
-    return e?.icon ? templateModeIcon(e) : fallback;
-  };
-  const paneTabs = [
-    { mode: CLAUDE_TAB, icon: tabIcon(paneTab.claudeMode, <ClaudeMark />) },
-    {
-      mode: GIT_TAB,
-      icon: tabIcon(paneTab.gitMode, GIT_ICON),
-      pending: paneTab.gitMode.pending,
-      ...(gitAbsent ? { disabledReason: unavailableReason(GIT_TAB) } : {}),
-    },
-  ];
-  // A ring's door (ClaudeRail `onOpenChat`, the card's Open, the chat's own
-  // Recent-list hops) is this app's explorer URL with the chat's session
-  // (`taskHref`): ON THIS PAGE, that chat opens in THIS pane — the page is
-  // the app, the pane is its Claude, and leaving for the explorer to see a
-  // chat that belongs here would be the hop the canvas page's rail refuses
-  // too. The session (and a queued entry's `queued`, a chosen backend) is
-  // carried onto this page's URL — the chat reads its params there
-  // (`paramsSource="url"`) — and the chat remounts on it (`claudeSeq`). A
-  // door that is not a chat on this app (a draft's New task card, another
-  // folder's chat) navigates as it says.
-  const [claudeSeq, setClaudeSeq] = useState(0);
-  // Answers whether the hop went (the leave guard may refuse): the favourite
-  // card's Open closes its card only then (FavouritePeek, Bugbot on #2154).
-  const openChatHere = (href: string): Promise<boolean> => {
-    const door = chatDoorOnApp(href, dir);
-    if (!door) return navigateUrl(href);
-    return openChatDoor(door);
-  };
-  const openChatDoor = (door: { params: Record<string, string> }): Promise<boolean> => {
-    // THE COMPOSER'S OWN LEAVE GUARD FIRST (platform/lib/router
-    // `confirmLeave`, what `navigateUrl` asks): a remount is a leave for the
-    // chat on screen, and words typed into it must not go without a word —
-    // the explorer's ring press and the canvas page's both go through
-    // `navigateUrl`, which asks.
-    return confirmLeave().then((ok) => {
-      if (!ok) return false;
-      const next = new URL(location.href);
-      // Every conversation param goes unless the door names it — `run`
-      // included: the pane's home kept the streaming turn's `run` and booted
-      // back into it (claude-rail-lib `CHAT_PARAMS`).
-      for (const k of CHAT_PARAMS) {
-        const v = door.params[k];
-        if (v) next.searchParams.set(k, v);
-        else next.searchParams.delete(k);
-      }
-      next.searchParams.delete("side");
-      if (next.href !== location.href) replaceSearch(next.pathname + next.search + next.hash);
-      setClaudeSeq((n) => n + 1);
-      // A chat door shows the chat, whichever tab the pane was on.
-      paneTab.showTab(CLAUDE_TAB);
-      claude.show();
-      return true;
-    });
-  };
-  // THE RAIL'S + BESIDE THE OPEN PANE (ClaudeRail `onNewChat`): the pane's
-  // home — the chat with no session, remounted behind the same leave guard;
-  // already there, it stays as it is (the rail focuses its composer).
-  const openPaneHome = () => {
-    if (paneHomeHref(location.href) === null) {
-      paneTab.showTab(CLAUDE_TAB);
-      claude.show();
-    } else openChatDoor({ params: {} });
-  };
-  // Where the rail stands (claude-rail-lib `RailPlace`): this app's folder.
+  // App Doctor's "Open in git" row. IN A WORKSPACE TAB: this folder's Git
+  // view, a page mode on the left (§56 WS-25). Anywhere else (an embed
+  // window) the page has no window to ask: the row navigates to the Git view
+  // itself (AppDoctorModal's own fallback).
+  const openGit = IS_WS_FRAME
+    ? () => void openInWorkspace(viewUrlForFsPath(dir, "?_mode=git"))
+    : undefined;
+  // Where the window's rail stands (claude-rail-lib `RailPlace`): this app's
+  // folder. IN A WORKSPACE TAB the window's one rail stands beside the page
+  // (SPEC §56 WS-20): this app says what that rail shows, as data.
   const railPlace = useMemo(() => ({ kind: "folder" as const, dir, word: "App" }), [dir]);
-  // IN A WORKSPACE TAB the window's one rail stands instead (SPEC §56 WS-20):
-  // this app says what its rail would show, as data.
   useWorkspacePlace(
     IS_WS_FRAME ? { place: railPlace, newTask: { target: dir, waiting: null, on: null }, fileModes: null } : null,
     // Over a folder listing its Files tab may mount: the app speaks.
@@ -902,16 +775,10 @@ export default function AppPage({
   };
 
   return (
-    // The page-level split: the page (with the Tasks tab's own side peek
-    // inside `.app-page-frame-slot`), then the right-hand pane or its rail.
-    <div
-      className={"app-page-split" + (claude.dragging ? " is-dragging" : "")}
-      ref={claudeSplitRef}
-    >
-      <div
-        // Everything but the right-hand pane.
-        className="app-page-left"
-      >
+    // The page (with the Tasks tab's own side peek inside
+    // `.app-page-frame-slot`).
+    <div className="app-page-split">
+      <div className="app-page-left">
       <div className="app-page-frame-slot">
         <TaskPeekFrame peekable={peekable}>
           <div className="app-page">
@@ -1205,102 +1072,6 @@ export default function AppPage({
         </TaskPeekFrame>
       </div>
       </div>
-      {pane.mounted && (
-        <div
-          className={"app-page-claude" + (pane.phase === "open" ? "" : " is-" + pane.phase)}
-          style={{ width: claude.width, ["--pane-w" as string]: claude.width + "px" }}
-          // Leaving: still mounted for the slide, but nothing in it may take
-          // focus or input (a focused composer would still submit).
-          {...(pane.phase === "leaving" ? { inert: true } : {})}
-        >
-          <div
-            // The explorer's seam, reused as-is (preview.css): one hairline
-            // that lights on hover and drag like every draggable seam here.
-            className={"preview-side-divider" + (claude.dragging ? " dragging" : "")}
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="Drag to resize the Claude panel"
-            title="Drag to resize"
-            onPointerDown={claude.onSeamPointerDown}
-          />
-          <div className="app-page-claude-chat">
-            {/* The explorer sidebar's header, as-is (preview.css
-                `.preview-side-header`): the way out at the seam end, the
-                Claude | Git strip at the far end. */}
-            <div className="preview-side-header">
-              <SideCloseButton what={gitShown ? "Git" : "Claude"} onClick={claude.hide} />
-              <div className="side-header-tail">
-                <SideTabs
-                  tabs={paneTabs}
-                  active={paneTab.tab}
-                  onSelect={(m) => switchTab(m as PaneTab, () => paneTab.selectTab(m as PaneTab))}
-                />
-              </div>
-            </div>
-            {gitShown ? (
-              paneTab.gitMode.pending || paneTab.gitSrc === null ? (
-                <div className="preview-resolving">
-                  {paneTab.gitMode.failed ? (
-                    "Could not check this folder for git. Close this panel and open it again to retry."
-                  ) : (
-                    <>
-                      <span className="mode-icon-spinner" />
-                      Checking if this view applies…
-                    </>
-                  )}
-                </div>
-              ) : (
-                <iframe
-                  key={paneTab.gitSrc}
-                  className="preview-side-frame"
-                  src={paneTab.gitSrc}
-                  title="Git"
-                />
-              )
-            ) : (
-            <ChatMount
-              onBreakout={breakoutOpener()}
-              // Remounted on a ring's door (`openChatHere`): the session is
-              // read off the URL at boot.
-              key={claudeSeq}
-              file={dir}
-              pageRoot={placeRoot({ kind: "folder", dir, word: "App" })}
-              chatOnly
-              paramsSource="url"
-              prChip
-              recap
-              // The app in the Overview frame is what the chat reads app
-              // state from and points its notes at (the explorer's sidebar
-              // hands its content frame over the same way).
-              annotateTarget={() => document.querySelector<HTMLIFrameElement>(".app-page-frame")}
-              onNavigate={openChatHere}
-            />
-            )}
-          </div>
-        </div>
-      )}
-      {paneHere && (
-        // Past the pane, at the window's right edge (`paneOpen`); the same
-        // slot either way, so the pane opening does not remount the rail.
-        <ClaudeRail
-          paneOpen={claude.open}
-          place={railPlace}
-          // The + makes a task ON THE FOLDER — what the pane's own composer
-          // (`ChatMount file={dir}`) makes one on, so the two doors agree
-          // whatever the entry probe has answered yet; the Tasks door routes
-          // by the row's own `entry` either way (tasks-lib `taskHref`).
-          newTask={{ target: dir, waiting: null, on: null }}
-          // The rail's Git section: this folder's repository; its door is
-          // the page's own git peek (App Doctor's "Open in git" opens the
-          // same one).
-          git={{ path: dir, onOpenGit: openGit }}
-          activeSessionId={new URLSearchParams(location.search).get("session_id")}
-          onOpen={claude.show}
-          onOpenChat={openChatHere}
-          onNewChat={openPaneHome}
-          onPullStart={claude.onRailPull}
-        />
-      )}
     </div>
   );
 }

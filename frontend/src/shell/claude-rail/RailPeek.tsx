@@ -133,7 +133,6 @@ import { ChatMount, draftHref } from "@apps/claude";
 import { breakoutOpener } from "@platform/lib/breakouts";
 import { Kebab, type KebabExtraItem } from "@apps/claude/ui/Kebab";
 import type { BreakoutControl } from "@apps/claude/ClaudeChat";
-import { opensInSidePane, requestSideMaximized } from "@platform/lib/side-maximized-store";
 import { AgentProvider } from "@apps/claude/ui/agent-context";
 import { timeAgo } from "@platform/lib/format";
 import { chatDraftKey, peekDraftSyncer } from "@platform/lib/drafts";
@@ -192,7 +191,6 @@ import {
 } from "./rail-peek-lib";
 import { publishWindowABox, setSnapGuide, setSnapGuides, windowABox } from "./card-snap";
 import { RailPinButton } from "./RailPin";
-import { isWorkspaceHost } from "@platform/lib/workspace-bridge";
 import {
   FLOAT_GRIPS,
   RAIL_HEAD_SELECTOR,
@@ -1492,26 +1490,6 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
         queued={taskColumn(head.t) === "queued"}
         onErased={onFiled}
         onArchived={onFiled}
-        // FULL SCREEN: the Open door, then the Claude panel
-        // filling the window (side-maximized-store).
-        // Not in a workspace: no pane there to fill (SPEC §56).
-        {...(head.href && head.t.session_id && opensInSidePane(head.href) && !isWorkspaceHost() ? {
-          fullScreen: {
-            on: false,
-            onToggle: () => {
-              // A request the side-pane chat takes once it is
-              // mounted there (side-maximized-store) — made only
-              // once the hop went, so a refused leave never
-              // maximizes the pane it stayed on.
-              const sid = head.t.session_id;
-              void Promise.resolve(onOpenChat(head.href!)).then((went) => {
-                if (went !== false) requestSideMaximized(sid);
-              });
-              onHeld(false);
-              onDismiss("door");
-            },
-          },
-        } : {})}
         {...(breakoutCtls[head.t.key]?.available ? {
           breakout: {
             picking: breakoutCtls[head.t.key]!.picking,

@@ -124,10 +124,7 @@ export const PEEK_AUTOCOLLAPSE_KEY = "tasks.peek.autocollapsed";
 export const PEEK_WIDTH_KEY = "tasks.peek.width";
 
 /**
- * THE PEEK'S MINIMUM, and it is the Explorer Claude pane's — literally, now:
- * one constant (platform/lib/pane-metrics.ts) for the two panes that are the
- * same chat in the same shell, so a reader who has learned how narrow one goes
- * has learned the other.
+ * THE PEEK'S MINIMUM (platform/lib/pane-metrics.ts carries the derivation).
  *
  * WHAT THE NUMBER IS ABOUT has changed twice. It was 564 with a ⅔ ceiling until
  * 2026-09-14; both went, the ceiling because the middle pane now has a floor of

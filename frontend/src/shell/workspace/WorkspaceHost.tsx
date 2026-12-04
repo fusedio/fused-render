@@ -168,7 +168,6 @@ const Rail = memo(ClaudeRail);
 const NO_PLACE: RailPlace = { kind: "folder", dir: "\u0000" };
 const NO_TASK: NewTaskSeed = { target: null, waiting: null, on: null };
 const noop = () => {};
-const noPull = () => {};
 
 /** What a tab's page last published for the rail (plain data, cloned out of
  *  the frame's realm), and the DOCUMENT that said it — not its Window: a
@@ -2294,14 +2293,11 @@ export default function WorkspaceHost({
         place={railPlace}
         newTask={railNewTask}
         activeSessionId={rightSession(view)}
-        onOpen={noop}
         onOpenChat={doors.onOpenChat}
-        onPullStart={noPull}
         onCardPinned={doors.onCardPinned}
         {...(canvasSelect ? { onSelectNode: doors.onSelectNode, onTagSelect: doors.onTagSelect } : {})}
         panel={panel}
         otherPlaces={otherPlaces}
-        sectionCap
       />
       {newApp && <NewAppModal onClose={() => setNewApp(false)} />}
       {/* THE WINDOW'S IN-APP SEARCH (SPEC §57): drawn here, over every tab,
