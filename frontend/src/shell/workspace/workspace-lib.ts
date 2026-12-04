@@ -496,8 +496,9 @@ export function planModeSwitch(
  * switches that tab by its page's own switch (its edits flushed first)
  * rather than by a navigation. Null when the two differ in anything else
  * (`view` aside: it follows the mode — except on an app's page, where a hop
- * naming a `view` of its own asks for the app's state, D1579) or ask for the
- * same mode — an ordinary open then, which carries the hop's url.
+ * naming a `view` asks for that view, so one the switch would not keep is an
+ * ordinary open, D1579) or ask for the same mode — an ordinary open then,
+ * which carries the hop's url.
  */
 export function modeOnlyHop(other: string, url: string): string | null {
   if (!samePage(other, url)) return null;
@@ -514,8 +515,14 @@ export function modeOnlyHop(other: string, url: string): string | null {
       .join("&");
   if (rest(a.query) !== rest(b.query)) return null;
   const view = (q: string) => new URLSearchParams(q).get(VIEW_PARAM);
-  if (isAppPath(b.path) && view(b.query) !== null && view(b.query) !== view(a.query)) return null;
   const want = modeOf(url);
+  // On an app's page a hop naming a `view` asks for that exact view: a
+  // mode-only switch would keep the other tab's own, or drop it when the
+  // switch crosses Reader / Annotate (`viewSurvivesSwitch`; "" is the page's
+  // default, which on an app's page reads none).
+  if (isAppPath(b.path) && view(b.query) !== null) {
+    if (view(b.query) !== view(a.query) || !viewSurvivesSwitch(modeOf(other), want, true)) return null;
+  }
   return want === modeOf(other) ? null : want;
 }
 

@@ -404,6 +404,8 @@ describe("a tab moving by itself (WS-46)", () => {
       const A = "/explorer/view/Users/me/app/index.html";
       expect(modeOnlyHop(A + "?_mode=code&view=calendar", A + "?view=open")).toBeNull();
       expect(modeOnlyHop(A + "?_mode=code&view=open", A + "?view=open")).toBe("");
+      // Same `view` value, but the switch crosses Reader: it would drop it, so an ordinary open (CodeRabbit on #2654).
+      expect(modeOnlyHop(A + "?_mode=reader&view=code", A + "?view=code")).toBeNull();
       // A built-in template's page keeps the in-place switch (D1551): `view` follows the mode.
       expect(modeOnlyHop(F + "?_mode=reader&view=markdown", F + "?_mode=code&view=foo")).toBe("code");
     });
