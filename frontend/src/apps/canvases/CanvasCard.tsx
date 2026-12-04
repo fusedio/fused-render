@@ -283,6 +283,47 @@ export function CanvasCard({
   // A read-only card has one open path: every modified open is a plain one.
   const openNewTab = readOnly ? onOpen : (onOpenInNewTab ?? onOpen);
 
+  // Both anchors' open (the card's overlay link and the drawing's, see the
+  // thumb): the same rule for a plain, modified and middle click.
+  const onLinkClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (inert) {
+      e.preventDefault();
+      return;
+    }
+    const modified = e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0;
+    // Shift alone in a workspace host: a new tab of the host (WS-45),
+    // not a browser window. Cmd/Ctrl/middle stay the browser's.
+    if (readOnly) {
+      e.preventDefault();
+      onOpen();
+      return;
+    }
+    if (onOpenInWorkspaceTab && isNewTabShift(e)) {
+      e.preventDefault();
+      onOpenInWorkspaceTab();
+      return;
+    }
+    if (modified) {
+      // A cloned canvas's workspace opens as-is: let the browser (or
+      // the native shell's new-window policy; in a workspace the host's
+      // link rule, a tab — §56 WS-51) take the link. An uncloned one
+      // (no href) is cloned first.
+      if (!linked) {
+        e.preventDefault();
+        openNewTab();
+      }
+      return;
+    }
+    e.preventDefault();
+    onOpen();
+  };
+  // Middle click never reaches onClick; same rule as a modified click.
+  const onLinkAuxClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (e.button !== 1) return;
+    if (inert || !linked) e.preventDefault();
+    if (!inert && !linked) openNewTab();
+  };
+
   const stop = (fn?: () => void) => (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -293,7 +334,9 @@ export function CanvasCard({
     <div
       // The whole hover — lift, ring, actions, title slide, count, drawing
       // zoom — is CSS `:hover` on compositor-only properties (canvases.css):
-      // no JS, no layout and no repaint per hover.
+      // no JS, no layout and no repaint per hover. A drawing's node hover is
+      // CSS too, but repaints that one drawing while it moves (SVG children
+      // get no layers of their own).
       className={"canvas-card" + (inert ? " is-inert" : "") + (isNew ? " is-new" : "")}
     >
       {isNew && <span className="canvas-card-new">New</span>}
@@ -317,44 +360,8 @@ export function CanvasCard({
           else onOpen();
         }}
         aria-label={readOnly ? `Make a copy of ${title}` : `Open ${title}`}
-        onClick={(e) => {
-          if (inert) {
-            e.preventDefault();
-            return;
-          }
-          const modified = e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0;
-          // Shift alone in a workspace host: a new tab of the host (WS-45),
-          // not a browser window. Cmd/Ctrl/middle stay the browser's.
-          if (readOnly) {
-            e.preventDefault();
-            onOpen();
-            return;
-          }
-          if (onOpenInWorkspaceTab && isNewTabShift(e)) {
-            e.preventDefault();
-            onOpenInWorkspaceTab();
-            return;
-          }
-          if (modified) {
-            // A cloned canvas's workspace opens as-is: let the browser (or
-            // the native shell's new-window policy; in a workspace the host's
-            // link rule, a tab — §56 WS-51) take the link. An uncloned one
-            // (no href) is cloned first.
-            if (!linked) {
-              e.preventDefault();
-              openNewTab();
-            }
-            return;
-          }
-          e.preventDefault();
-          onOpen();
-        }}
-        // Middle click never reaches onClick; same rule as a modified click.
-        onAuxClick={(e) => {
-          if (e.button !== 1) return;
-          if (inert || !linked) e.preventDefault();
-          if (!inert && !linked) openNewTab();
-        }}
+        onClick={onLinkClick}
+        onAuxClick={onLinkAuxClick}
       />
       <div className="canvas-card-thumb">
         {thumb && thumb !== brokenThumb ? (
@@ -366,7 +373,21 @@ export function CanvasCard({
             onError={() => setBrokenThumb(thumb)}
           />
         ) : canvas.sketch?.v === 2 ? (
-          <CanvasSketch sketch={canvas.sketch} />
+          // The drawing's own link, over the card's: its nodes take the
+          // pointer (their hover is CSS, canvases.css) and a click on one is
+          // a real click on this link — new tab, context menu, drag — with
+          // the card link's rule. Off the nodes the pointer falls through to
+          // the card link. Not focusable: the card link is the one stop.
+          <a
+            className="canvas-card-sketch-link"
+            href={linked ? href : undefined}
+            tabIndex={-1}
+            aria-hidden
+            onClick={onLinkClick}
+            onAuxClick={onLinkAuxClick}
+          >
+            <CanvasSketch sketch={canvas.sketch} />
+          </a>
         ) : tiles > 0 ? (
           <span className="canvas-card-tiles" style={tileLayout(tiles)}>
             {Array.from({ length: tiles }, (_, i) => (
