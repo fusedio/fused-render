@@ -446,17 +446,10 @@
   --search-dot-shine: rgba(255, 255, 255, 0.55);
   --search-dot-shine-0: rgba(255, 255, 255, 0);
   --search-dot-shadow: rgba(0, 0, 0, 0.4);
-  /* A cloned canvas's minimap (canvases.css .canvas-card-sketch): the
-     canvas's own dark ground in BOTH themes, so the light palette repeats it. */
+  /* A cloned canvas's drawing (canvases.css .canvas-card-sketch): the
+     canvas page's dark ground in BOTH themes, so the light palette repeats
+     it. The colours inside are the canvas page's own (CanvasSketch.tsx). */
   --canvas-sketch-bg: #141414;
-  --canvas-sketch-dot: #2a2c31;
-  --canvas-sketch-edge: #a3a9b5;
-  --canvas-sketch-udf: #3b82f6;
-  --canvas-sketch-map: #16a34a;
-  --canvas-sketch-chart: #f59e0b;
-  --canvas-sketch-input: #8b5cf6;
-  --canvas-sketch-other: #94a3b8;
-  --canvas-sketch-note: #eab308;
 }
 
 :root[data-theme="light"] {
@@ -692,17 +685,10 @@
   --search-dot-shine: rgba(255, 255, 255, 0.55);
   --search-dot-shine-0: rgba(255, 255, 255, 0);
   --search-dot-shadow: rgba(0, 0, 0, 0.4);
-  /* A cloned canvas's minimap (canvases.css .canvas-card-sketch): the
-     canvas's own dark ground in BOTH themes, so the light palette repeats it. */
+  /* A cloned canvas's drawing (canvases.css .canvas-card-sketch): the
+     canvas page's dark ground in BOTH themes, so the light palette repeats
+     it. The colours inside are the canvas page's own (CanvasSketch.tsx). */
   --canvas-sketch-bg: #141414;
-  --canvas-sketch-dot: #2a2c31;
-  --canvas-sketch-edge: #a3a9b5;
-  --canvas-sketch-udf: #3b82f6;
-  --canvas-sketch-map: #16a34a;
-  --canvas-sketch-chart: #f59e0b;
-  --canvas-sketch-input: #8b5cf6;
-  --canvas-sketch-other: #94a3b8;
-  --canvas-sketch-note: #eab308;
 }
 
 /* -- METRICS, NOT COLOURS ----------------------------------------------------

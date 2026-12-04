@@ -588,9 +588,19 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   border-radius: 4px;
 }
 
-/* A cloned canvas's minimap (CanvasSketch): the canvas's own dark ground and
-   dot grid in both themes, five node colours, edges in a light neutral — the
-   `--canvas-sketch-*` tokens, in both palettes (tokens.css). */
+/* The workbench's typeface, as the canvas page ships it (no network): the
+   card's canvas drawing (CanvasSketch) sets its titles and folder names in it. */
+@font-face {
+  font-family: "Canvas Work Sans";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/template-assets/work-sans-latin-var.woff2") format("woff2");
+}
+
+/* A cloned canvas drawn as the canvas page draws it (CanvasSketch): the
+   page's dark ground in both themes (`--canvas-sketch-bg`, in both palettes
+   in tokens.css); every colour inside comes from the page's own rules. */
 .canvas-card-sketch {
   position: absolute;
   inset: 0;
