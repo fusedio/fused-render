@@ -420,7 +420,12 @@ export function showNavigates(at: string, url: string): boolean {
   const { query, hash } = splitUrl(url);
   const reseed = isTasksUrl(url) && tasksSeedKey(url) !== tasksSeedKey(at);
   const rebot = isBotsUrl(url) && botsPage(url) !== BOTS_PREFIX && botsPage(url) !== botsPage(at);
-  return ((query !== "" || hash !== "") && url !== at) || reseed || rebot;
+  // AI Models / the Community are one tab across their sub-pages: an open
+  // naming another sub-page (`/ai-models/playground`, `/marketplace/app/x`)
+  // moves the tab there, as a query would.
+  const subPath = (u: string) => decodePath(splitUrl(u).path).replace(/\/+$/, "");
+  const resection = sectionOf(subPath(url)) !== null && subPath(url) !== subPath(at);
+  return ((query !== "" || hash !== "") && url !== at) || reseed || rebot || resection;
 }
 
 /**

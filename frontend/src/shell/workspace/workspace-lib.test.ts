@@ -1463,7 +1463,8 @@ describe("one tab per settings page and section (owner, 2026-12-04)", () => {
   });
   test("AI Models and the Community are one tab each across their sub-pages", () => {
     const urls = ["/home", "/ai-models/local", "/marketplace/installed"];
-    expect(planOpen(urls, "/ai-models/playground").kind).toBe("activate");
-    expect(planOpen(urls, "/marketplace").kind).toBe("activate");
+    expect(planOpen(urls, "/ai-models/playground")).toEqual({ kind: "activate", index: 1, navigate: true });
+    expect(planOpen(urls, "/ai-models/local")).toEqual({ kind: "activate", index: 1, navigate: false });
+    expect(planOpen(urls, "/marketplace/app/x")).toEqual({ kind: "activate", index: 2, navigate: true });
   });
 });
