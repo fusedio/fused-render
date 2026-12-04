@@ -7,7 +7,7 @@
 // marked there — before any frame exists — so a frame's module-init reads
 // (router.ts WS_ROLE's climbs, the runtime's params climb) always see it.
 import { useEffect, useRef, useState } from "react";
-import { IS_EMBED, WS_ROLE, installNavSink, viewUrlForFsPath, type WsRole } from "./router";
+import { IS_EMBED, IS_NATIVE_WINDOW, WS_ROLE, installNavSink, viewUrlForFsPath, type WsRole } from "./router";
 import { isMac, isMod } from "./platform";
 import { followSearchHotkey, installSearchKey, SEARCH_REREAD_EVENT, type SearchChord } from "./search-key";
 import { isNewTabModClick, type NewTabClickGesture } from "./new-tab-gesture";
@@ -724,6 +724,33 @@ export function announceWorkspaceRole(host: boolean): void {
   } catch {
     /* not the desktop app */
   }
+}
+
+/** A TOP-LEVEL EMBED LEAVES FOR A PAGE (a `.fused` install page's "Open in
+ *  explorer", a bot file's "Open bot"): the embed prefix is fixed per
+ *  document, so the page is a new document. In one of the desktop app's
+ *  windows the native side decides where (`tab:` on `WS_NATIVE_HANDLER`): a
+ *  tab of the front host window when there is one — this window stays as it
+ *  is, rather than turning into a second tabbed window — else this window
+ *  loads it, as the Edit button does. Anywhere else (a browser tab) this
+ *  document loads it. `href` is a same-origin path. */
+export function leaveTopEmbed(href: string): void {
+  if (IS_NATIVE_WINDOW) {
+    try {
+      const w = window as unknown as {
+        webkit?: { messageHandlers?: Record<string, { postMessage(m: string): void } | undefined> };
+      };
+      const handler = w.webkit?.messageHandlers?.[WS_NATIVE_HANDLER];
+      if (handler) {
+        const u = new URL(href, location.href);
+        handler.postMessage("tab:" + u.pathname + u.search + u.hash);
+        return;
+      }
+    } catch {
+      /* no native channel: load it here */
+    }
+  }
+  location.assign(href);
 }
 
 /** Test seam: forget the host mark `bootWorkspaceHost` set. */
