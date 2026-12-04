@@ -494,7 +494,9 @@ function useNodeHover(
     const anim: NodeAnim[] = nodes.map(() => ({ s: 1, vs: 0, h: 0, vh: 0, o: 1, vo: 0 }));
     const parts = nodes.map((_, i) => {
       const mv = svg.querySelector<SVGGElement>(`[data-sk-node="${i}"] > .sk-mv`);
-      return { mv, sh: mv?.querySelector(".sk-sh") ?? null, hi: mv?.querySelector(".sk-hi") ?? null, blurred: false };
+      const sh = mv?.querySelector(".sk-sh") ?? null;
+      // A re-run (a new sketch) may find a blur the last run left on.
+      return { mv, sh, hi: mv?.querySelector(".sk-hi") ?? null, blurred: !!sh?.hasAttribute("filter") };
     });
     const edgePaths = edges.map((_, i) => [...svg.querySelectorAll(`[data-sk-edge="${i}"] > path`)]);
     let hover = -1;
