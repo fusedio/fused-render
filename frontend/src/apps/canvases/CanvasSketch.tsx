@@ -4,8 +4,8 @@
 // thumb. Everything here is the page's own rule, read off its stylesheet and
 // script, so a card and the opened canvas look alike:
 //
-//   - the #141414 ground with React Flow's two backgrounds: dots every 50
-//     canvas units (white 15%) and lines every 500 (white 10%);
+//   - the #141414 ground, with a fixed dot grid (not the page's zoom-led
+//     backgrounds: at card zoom their lines crowd the sketch);
 //   - folders filled with their folderColor (default #9370DB40) and a 1.5
 //     border 15% more opaque, radius 8, their name on a pill above;
 //   - a node as a frame at 90% opacity (80% when hidden) around a body 2
@@ -20,17 +20,19 @@
 // Text the page draws inside boxes (note prose, a node's stand-in) is
 // sub-pixel at card size and left out; a title or folder name is drawn when
 // its font would be at least 3 px.
-import { useId } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { CanvasSketch as Sketch } from "./api";
 
-const W = 320;
-const H = 180;
+export const SKETCH_W = 320;
+const W = SKETCH_W;
+export const SKETCH_H = 180;
+const H = SKETCH_H;
 const MAX_ZOOM = 2; // the page's clamp: a small canvas is not blown up
 const NODE_TEXT_ZOOM_CAP = 0.7;
 const MIN_TEXT_PX = 3;
 const FOLDER_DEFAULT_COLOR = "#9370DB40";
 const NOTE_DEFAULT_COLOR = "#FFF9C4";
-const FONT = '"Canvas Work Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+export const SKETCH_FONT = '"Canvas Work Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 // A note's border, per card colour (the page's NOTE_BORDER).
 const NOTE_BORDER: Record<string, string> = {
   "#FFF9C4": "#F9A825", "#FCE4EC": "#F06292", "#E3F2FD": "#42A5F5",
@@ -116,30 +118,129 @@ function sizes(z: number) {
   };
 }
 
-// React Flow's getViewportForBounds with the page's 0.1 fit padding.
-function fit(minX: number, minY: number, maxX: number, maxY: number) {
-  const px2 = Math.floor((W - W / 1.1) * 0.5) * 2;
-  const py2 = Math.floor((H - H / 1.1) * 0.5) * 2;
-  const z = Math.min((W - px2) / Math.max(1, maxX - minX), (H - py2) / Math.max(1, maxY - minY), MAX_ZOOM);
-  return { z, tx: W / 2 - ((minX + maxX) / 2) * z, ty: H / 2 - ((minY + maxY) / 2) * z };
+// React Flow's getViewportForBounds with the page's 0.1 fit padding, on a
+// `w` x `h` view, the zoom kept in [minZoom, MAX_ZOOM].
+function fitIn(w: number, h: number, minX: number, minY: number, maxX: number, maxY: number, minZoom = 0) {
+  const px2 = Math.floor((w - w / 1.1) * 0.5) * 2;
+  const py2 = Math.floor((h - h / 1.1) * 0.5) * 2;
+  const z = Math.max(
+    minZoom,
+    Math.min((w - px2) / Math.max(1, maxX - minX), (h - py2) / Math.max(1, maxY - minY), MAX_ZOOM),
+  );
+  return { z, tx: w / 2 - ((minX + maxX) / 2) * z, ty: h / 2 - ((minY + maxY) / 2) * z };
 }
 
-export function CanvasSketch({ sketch }: { sketch: Sketch }) {
-  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const { nodes, folders, edges } = sketch;
+export type SketchCamera = { z: number; tx: number; ty: number };
 
-  const boxes = [...nodes, ...folders];
-  const minX = Math.min(...boxes.map((b) => b[0]));
-  const minY = Math.min(...boxes.map((b) => b[1]));
-  const maxX = Math.max(...boxes.map((b) => b[0] + b[2]));
-  const maxY = Math.max(...boxes.map((b) => b[1] + b[3]));
-  // Fit once, then again with room for the folder pills above their boxes.
-  let cam = fit(minX, minY, maxX, maxY);
-  if (folders.length) {
-    const top = Math.min(minY, ...folders.map((f) => f[1] - 2 - sizes(cam.z).tagHeight));
-    cam = fit(minX, top, maxX, maxY);
+function boundsOf(sketch: Sketch) {
+  const boxes = [...sketch.nodes, ...sketch.folders];
+  return {
+    minX: Math.min(...boxes.map((b) => b[0])),
+    minY: Math.min(...boxes.map((b) => b[1])),
+    maxX: Math.max(...boxes.map((b) => b[0] + b[2])),
+    maxY: Math.max(...boxes.map((b) => b[1] + b[3])),
+  };
+}
+
+/** The card's camera, in its 320 x 180 viewBox: fit once, then again with
+ *  room for the folder pills above their boxes. */
+export function sketchCardCamera(sketch: Sketch): SketchCamera {
+  const { minX, minY, maxX, maxY } = boundsOf(sketch);
+  let cam = fitIn(W, H, minX, minY, maxX, maxY);
+  if (sketch.folders.length) {
+    const top = Math.min(minY, ...sketch.folders.map((f) => f[1] - 2 - sizes(cam.z).tagHeight));
+    cam = fitIn(W, H, minX, top, maxX, maxY);
   }
-  const { z, tx, ty } = cam;
+  return cam;
+}
+
+/** The camera the canvas page's ghost opens with on a `w` x `h` stage (its
+ *  fitCam: the boxes' bounds, padding 0.1, zoom in [0.1, 2]). */
+export function sketchGhostCamera(sketch: Sketch, w: number, h: number): SketchCamera {
+  const { minX, minY, maxX, maxY } = boundsOf(sketch);
+  return fitIn(w || 1, h || 1, minX, minY, maxX, maxY, 0.1);
+}
+
+/** The two backgrounds' numbers for a camera, in screen units. */
+export function gridFor(cam: SketchCamera) {
+  const gap = 50 * cam.z || 1;
+  const lineGap = 500 * cam.z || 1;
+  return {
+    dx: cam.tx % gap,
+    dy: cam.ty % gap,
+    gap,
+    dotR: (8 * cam.z) / 2,
+    dotOff: 1 + gap / 2,
+    lx: cam.tx % lineGap,
+    ly: cam.ty % lineGap,
+    lineGap,
+    lineOff: 1 + lineGap / 2,
+  };
+}
+
+/** Defs the drawing refers to: the arrowhead, a note's gradient and (ghost)
+ *  the body shimmer. */
+export function SketchDefs({ uid, shimmer = false }: { uid: string; shimmer?: boolean }) {
+  return (
+    <>
+      <marker
+        id={`${uid}-a`}
+        viewBox="0 0 10 10"
+        refX={9}
+        refY={5}
+        markerUnits="strokeWidth"
+        markerWidth={6}
+        markerHeight={6}
+        orient="auto"
+      >
+        <path d="M 0 0 L 10 5 L 0 10 z" fill="#AFAFAF" stroke="#141414" strokeWidth={1} strokeLinejoin="round" />
+      </marker>
+      <linearGradient id={`${uid}-g`} x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stopColor="#ffffff" stopOpacity={0.4} />
+        <stop offset="1" stopColor="#000000" stopOpacity={0.02} />
+      </linearGradient>
+      {shimmer && (
+        // The ghost's `background: linear-gradient(100deg, #1f1f1f 30%,
+        // #2a2a2a 50%, #1f1f1f 70%)` at 300% width, its position running
+        // 100% -> 0 over 1.4 s: the gradient line spans three box widths and
+        // slides from -2 to 0 box widths.
+        <linearGradient id={`${uid}-s`} x1="-2" y1="0" x2="1" y2="0.18">
+          <stop offset="0.3" stopColor="#1f1f1f" />
+          <stop offset="0.5" stopColor="#2a2a2a" />
+          <stop offset="0.7" stopColor="#1f1f1f" />
+          <animate attributeName="x1" values="-2;0" dur="1.4s" repeatCount="indefinite" />
+          <animate attributeName="x2" values="1;3" dur="1.4s" repeatCount="indefinite" />
+        </linearGradient>
+      )}
+    </>
+  );
+}
+
+/** Everything drawn in canvas units (put it under the camera's transform):
+ *  edges, folders and nodes stacked by `z`, then the folder pills. `zoom`
+ *  sets the zoom-led sizes. `shimmer`: each non-note body also gets the
+ *  ghost's shimmer over its own fill, at the opacity of the CSS variable
+ *  `--sketch-shimmer` (1 when unset). */
+export function SketchWorld({
+  sketch,
+  uid,
+  zoom,
+  shimmer = false,
+  lift = false,
+  top = -1,
+}: {
+  sketch: Sketch;
+  uid: string;
+  zoom: number;
+  shimmer?: boolean;
+  /** Draw each node's hover lift (a shadow under, a light edge over), both
+   *  hidden until CanvasSketch's hover shows them. */
+  lift?: boolean;
+  /** A node drawn over every other (the hovered one), or -1. */
+  top?: number;
+}) {
+  const { nodes, folders, edges } = sketch;
+  const z = zoom;
   const S = sizes(z);
   const textOk = (font: number) => font * z >= MIN_TEXT_PX;
 
@@ -147,13 +248,6 @@ export function CanvasSketch({ sketch }: { sketch: Sketch }) {
     const b = ref >= 0 ? nodes[ref] : folders[-ref - 1];
     return { x: b[0], y: b[1], width: b[2], height: b[3] };
   };
-
-  const gap = 50 * z || 1;
-  const dotR = (8 * z) / 2;
-  const dotOff = 1 + gap / 2;
-  const lineGap = 500 * z || 1;
-  const lineOff = 1 + lineGap / 2;
-
   const folderEl = (f: Sketch["folders"][number], i: number) => {
     const raw = f[4].trim() || FOLDER_DEFAULT_COLOR;
     if (raw === "transparent") return null;
@@ -209,14 +303,58 @@ export function CanvasSketch({ sketch }: { sketch: Sketch }) {
         const p = parseHex(wbg);
         fill = wbg === "transparent" ? "none" : p ? rgba(p, p.a) : "#2e2e2e";
       }
-      body = <rect x={bx} y={by} width={bw} height={bh} rx={4} fill={fill} />;
+      body = (
+        <>
+          <rect x={bx} y={by} width={bw} height={bh} rx={4} fill={fill} />
+          {shimmer && (
+            <rect
+              x={bx}
+              y={by}
+              width={bw}
+              height={bh}
+              rx={4}
+              fill={`url(#${uid}-s)`}
+              style={{ opacity: "var(--sketch-shimmer, 1)" }}
+            />
+          )}
+        </>
+      );
     }
     // The title above the box (not on a note), cut to the box's width.
     const showTitle = kind !== "n" && title && textOk(S.barFont);
     const chars = Math.max(4, Math.floor(bw / (S.barFont * 0.5)));
+    // `sk-mv` is what the hover scales and dims (CanvasSketch).
     return (
-      <g key={`n${i}`} opacity={flags & 1 ? 0.8 : 0.9}>
+      <g key={`n${i}`} data-sk-node={i} opacity={flags & 1 ? 0.8 : 0.9}>
+        <g className="sk-mv">
+        {lift && (
+          <rect
+            className="sk-sh"
+            x={bx}
+            y={by + 6 / z}
+            width={bw}
+            height={bh}
+            rx={6}
+            fill="#000"
+            opacity={0}
+            filter={`url(#${uid}-blur)`}
+          />
+        )}
         {body}
+        {lift && (
+          <rect
+            className="sk-hi"
+            x={bx - 1 / z}
+            y={by - 1 / z}
+            width={bw + 2 / z}
+            height={bh + 2 / z}
+            rx={5}
+            fill="rgba(255, 255, 255, 0.04)"
+            stroke="rgba(255, 255, 255, 0.32)"
+            strokeWidth={1 / z}
+            opacity={0}
+          />
+        )}
         {showTitle && (
           <text
             x={bx}
@@ -229,6 +367,7 @@ export function CanvasSketch({ sketch }: { sketch: Sketch }) {
             {title.length > chars ? title.slice(0, chars - 1) + "…" : title}
           </text>
         )}
+        </g>
       </g>
     );
   };
@@ -239,7 +378,7 @@ export function CanvasSketch({ sketch }: { sketch: Sketch }) {
   const edgeEls = edges.map(([a, b], i) => {
     const d = edgePath(rectOf(a), rectOf(b));
     return (
-      <g key={`e${i}`}>
+      <g key={`e${i}`} data-sk-edge={i}>
         <path d={d} fill="none" stroke="#141414" strokeWidth={S.outline} opacity={0.8} />
         <path
           d={d}
@@ -255,7 +394,7 @@ export function CanvasSketch({ sketch }: { sketch: Sketch }) {
   const items: Item[] = [
     { z: 1, el: <g key="edges">{edgeEls}</g> },
     ...folders.map((f, i) => ({ z: f[5], el: folderEl(f, i) })),
-    ...nodes.map((n, i) => ({ z: n[5], el: nodeEl(n, i) })),
+    ...nodes.map((n, i) => ({ z: i === top ? Infinity : n[5], el: nodeEl(n, i) })),
   ];
   items.sort((p, q) => p.z - q.z);
 
@@ -291,57 +430,171 @@ export function CanvasSketch({ sketch }: { sketch: Sketch }) {
   });
 
   return (
-    <svg className="canvas-card-sketch" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid meet" aria-hidden>
+    <>
+      {lift && (
+        <defs>
+          <filter id={`${uid}-blur`} x="-30%" y="-30%" width="160%" height="160%">
+            <feGaussianBlur stdDeviation={5 / z} />
+          </filter>
+        </defs>
+      )}
+      {items.map((it) => it.el)}
+      {tags}
+    </>
+  );
+}
+
+// The card's hover: the node under the pointer lifts (grows LIFT, a light
+// edge and a soft shadow, drawn over the rest) and every other node steps
+// back by DIM. Springs, run only while something moves.
+const LIFT = 0.07;
+const DIM = 0.15;
+const SPRING_K = 260;
+const SPRING_C = 2 * Math.sqrt(SPRING_K) * 0.82;
+type NodeAnim = { s: number; vs: number; h: number; vh: number; o: number; vo: number };
+
+function spring(a: NodeAnim, key: "s" | "h" | "o", target: number, dt: number, k: number, c: number): boolean {
+  const vk = key === "s" ? "vs" : key === "h" ? "vh" : "vo";
+  a[vk] += (k * (target - a[key]) - c * a[vk]) * dt;
+  a[key] += a[vk] * dt;
+  return Math.abs(target - a[key]) + Math.abs(a[vk]) > 1e-3;
+}
+
+function useNodeHover(
+  svgRef: React.RefObject<SVGSVGElement | null>,
+  sketch: Sketch,
+  cam: SketchCamera,
+  setTop: (i: number) => void,
+) {
+  const { z, tx, ty } = cam;
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    // The card's link lies over the thumb: listen on the card.
+    const host: Element = svg.closest(".canvas-card") ?? svg;
+    const { nodes, folders, edges } = sketch;
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const anim: NodeAnim[] = nodes.map(() => ({ s: 1, vs: 0, h: 0, vh: 0, o: 1, vo: 0 }));
+    const parts = nodes.map((_, i) => {
+      const mv = svg.querySelector<SVGGElement>(`[data-sk-node="${i}"] > .sk-mv`);
+      return { mv, sh: mv?.querySelector(".sk-sh") ?? null, hi: mv?.querySelector(".sk-hi") ?? null };
+    });
+    const edgePaths = edges.map((_, i) => [...svg.querySelectorAll(`[data-sk-edge="${i}"] > path`)]);
+    let hover = -1;
+    let raf = 0;
+    let last = 0;
+
+    const rectOf = (ref: number): Rect => {
+      if (ref < 0) {
+        const f = folders[-ref - 1];
+        return { x: f[0], y: f[1], width: f[2], height: f[3] };
+      }
+      const [x, y, w, h] = nodes[ref];
+      const k = anim[ref].s;
+      return { x: x + (w - w * k) / 2, y: y + (h - h * k) / 2, width: w * k, height: h * k };
+    };
+
+    const frame = (now: number) => {
+      const dt = Math.min(0.033, last ? (now - last) / 1000 : 0.016);
+      last = now;
+      let moving = false;
+      nodes.forEach(([x, y, w, h], i) => {
+        const a = anim[i];
+        const on = i === hover;
+        const ts = on ? 1 + LIFT : 1, th = on ? 1 : 0, to = hover >= 0 && !on ? 1 - DIM : 1;
+        if (reduce) {
+          a.s = ts; a.h = th; a.o = to; a.vs = a.vh = a.vo = 0;
+        } else {
+          moving = spring(a, "s", ts, dt, SPRING_K * 1.3, SPRING_C * 1.1) || moving;
+          moving = spring(a, "h", th, dt, SPRING_K, SPRING_C) || moving;
+          moving = spring(a, "o", to, dt, SPRING_K, SPRING_C) || moving;
+        }
+        const p = parts[i];
+        if (!p.mv) return;
+        const cx = x + w / 2, cy = y + h / 2;
+        p.mv.setAttribute("transform", `translate(${cx} ${cy}) scale(${a.s}) translate(${-cx} ${-cy})`);
+        p.mv.style.opacity = String(a.o);
+        const hl = clamp(a.h, 0, 1);
+        p.sh?.setAttribute("opacity", String(0.55 * hl));
+        p.hi?.setAttribute("opacity", String(hl));
+      });
+      edges.forEach(([a, b], i) => {
+        const d = edgePath(rectOf(a), rectOf(b));
+        edgePaths[i].forEach((path) => path.setAttribute("d", d));
+      });
+      if (moving) {
+        raf = requestAnimationFrame(frame);
+      } else {
+        raf = 0;
+        last = 0;
+        if (hover < 0) setTop(-1);
+      }
+    };
+    const kick = () => {
+      if (!raf) raf = requestAnimationFrame(frame);
+    };
+    const setHover = (i: number) => {
+      if (i === hover) return;
+      hover = i;
+      if (i >= 0) setTop(i);
+      kick();
+    };
+
+    const onMove = (e: Event) => {
+      const ev = e as PointerEvent;
+      if (ev.pointerType === "touch") return;
+      const r = svg.getBoundingClientRect();
+      const vx = ((ev.clientX - r.left) / r.width) * W;
+      const vy = ((ev.clientY - r.top) / r.height) * H;
+      if (vx < 0 || vy < 0 || vx > W || vy > H) return setHover(-1);
+      const px = (vx - tx) / z, py = (vy - ty) / z, slop = 3 / z;
+      let best = -1, bestZ = -Infinity;
+      nodes.forEach(([x, y, w, h, , nz], i) => {
+        if (px >= x - slop && px <= x + w + slop && py >= y - slop && py <= y + h + slop && nz >= bestZ) {
+          best = i;
+          bestZ = nz;
+        }
+      });
+      setHover(best);
+    };
+    const onLeave = () => setHover(-1);
+    host.addEventListener("pointermove", onMove);
+    host.addEventListener("pointerleave", onLeave);
+    // A re-run (the listing's poll hands a new sketch) starts at rest: draw
+    // that once, so a lift left on the DOM by the last run is put back.
+    kick();
+    return () => {
+      host.removeEventListener("pointermove", onMove);
+      host.removeEventListener("pointerleave", onLeave);
+      cancelAnimationFrame(raf);
+    };
+  }, [svgRef, sketch, z, tx, ty, setTop]);
+}
+
+// The card's ground: a calm dot grid fixed to the thumb (every 10 viewBox
+// units), not the page's backgrounds — those follow the zoom, and at card
+// zoom their 500-unit lines crowd the sketch.
+export const CARD_DOT_GAP = 10;
+export const CARD_DOT_COLOR = "#2a2c31";
+
+export function CanvasSketch({ sketch }: { sketch: Sketch }) {
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const cam = useMemo(() => sketchCardCamera(sketch), [sketch]);
+  const svgRef = useRef<SVGSVGElement>(null);
+  // The hovered node, drawn over the rest until its lift has settled back.
+  const [top, setTop] = useState(-1);
+  useNodeHover(svgRef, sketch, cam, setTop);
+  return (
+    <svg ref={svgRef} className="canvas-card-sketch" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid meet" aria-hidden>
       <defs>
-        <pattern
-          id={`${uid}-d`}
-          patternUnits="userSpaceOnUse"
-          x={tx % gap}
-          y={ty % gap}
-          width={gap}
-          height={gap}
-          patternTransform={`translate(-${dotOff},-${dotOff})`}
-        >
-          <circle cx={dotR} cy={dotR} r={dotR} fill="rgba(255,255,255,0.15)" />
+        <pattern id={`${uid}-d`} width={CARD_DOT_GAP} height={CARD_DOT_GAP} patternUnits="userSpaceOnUse">
+          <circle cx="1" cy="1" r="0.8" fill={CARD_DOT_COLOR} />
         </pattern>
-        <pattern
-          id={`${uid}-l`}
-          patternUnits="userSpaceOnUse"
-          x={tx % lineGap}
-          y={ty % lineGap}
-          width={lineGap}
-          height={lineGap}
-          patternTransform={`translate(-${lineOff},-${lineOff})`}
-        >
-          <path
-            d={`M${lineGap / 2} 0 V${lineGap} M0 ${lineGap / 2} H${lineGap}`}
-            stroke="rgba(255,255,255,0.10)"
-            strokeWidth={1}
-            fill="none"
-          />
-        </pattern>
-        <marker
-          id={`${uid}-a`}
-          viewBox="0 0 10 10"
-          refX={9}
-          refY={5}
-          markerUnits="strokeWidth"
-          markerWidth={6}
-          markerHeight={6}
-          orient="auto"
-        >
-          <path d="M 0 0 L 10 5 L 0 10 z" fill="#AFAFAF" stroke="#141414" strokeWidth={1} strokeLinejoin="round" />
-        </marker>
-        <linearGradient id={`${uid}-g`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#ffffff" stopOpacity={0.4} />
-          <stop offset="1" stopColor="#000000" stopOpacity={0.02} />
-        </linearGradient>
+        <SketchDefs uid={uid} />
       </defs>
       <rect width={W} height={H} fill={`url(#${uid}-d)`} />
-      <rect width={W} height={H} fill={`url(#${uid}-l)`} />
-      <g transform={`translate(${tx} ${ty}) scale(${z})`} fontFamily={FONT}>
-        {items.map((it) => it.el)}
-        {tags}
+      <g transform={`translate(${cam.tx} ${cam.ty}) scale(${cam.z})`} fontFamily={SKETCH_FONT}>
+        <SketchWorld sketch={sketch} uid={uid} zoom={cam.z} lift top={top} />
       </g>
     </svg>
   );
