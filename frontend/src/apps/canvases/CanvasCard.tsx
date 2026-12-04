@@ -28,7 +28,7 @@
 // in place, a modified click opens a new window — for a canvas not cloned yet
 // the new-window path clones first, since its workspace page cannot open a
 // canvas that has no folder.
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import previewTile from "@assets/canvas-preview-tile.png";
 import { Loader2 } from "lucide-react";
 import { isNewTabShift } from "@platform/lib/workspace-bridge";

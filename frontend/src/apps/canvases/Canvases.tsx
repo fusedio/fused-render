@@ -82,7 +82,7 @@ import {
   type WorkbenchEnv,
 } from "./api";
 import { CanvasCard, CanvasCardSkeleton, canvasDisplayName } from "./CanvasCard";
-import { cancelCanvasHero } from "./canvas-hero";
+import { canvasHeroFor, cancelCanvasHero } from "./canvas-hero";
 import { FusedSettingsModal } from "./FusedSettingsModal";
 import { LayoutNotice, MirrorChip, useReferenceMirror } from "./MirrorStatus";
 
@@ -782,11 +782,12 @@ export default function Canvases() {
   // mode the host opens it in a new tab, or shows the tab already on that
   // canvas (D1585), and THIS page stays — so every open path must put its
   // busy state back. True when this page is still here after the hop (also
-  // when its leave guard refused it).
-  const goToCanvas = async (name: string): Promise<boolean> => {
+  // when its leave guard refused it). `stay`: the open stays in this tab
+  // (the card's open transition, router `navigateUrl`).
+  const goToCanvas = async (name: string, stay = false): Promise<boolean> => {
     if (!env) return false;
     const from = window.location.pathname;
-    await navigateUrl(canvasWorkspacePath(env, name));
+    await navigateUrl(canvasWorkspacePath(env, name), stay ? { stay: true } : undefined);
     return window.location.pathname === from;
   };
 
@@ -800,7 +801,14 @@ export default function Canvases() {
       // watcher hasn't pushed yet (e.g. after a server restart).
       if (!canvas.cloned) await cloneCanvas(env, canvas.name);
       await startSyncForOpen(env, canvas.name);
-      if (!(await goToCanvas(canvas.name))) return;
+      // The card's open transition (canvas-hero.tsx) grows the card into the
+      // canvas in THIS tab, so in a workspace its open stays here instead of
+      // being a new tab (D1585's one exception, `stay`). When the canvas is
+      // already another tab's, that tab is shown and this page stays: the
+      // hero goes and the card is usable again.
+      const hero = canvasHeroFor(canvas.name);
+      if (!(await goToCanvas(canvas.name, hero))) return;
+      if (hero) cancelCanvasHero();
       if (!canvas.cloned) {
         setCanvases((prev) =>
           prev ? prev.map((c) => (c.name === canvas.name ? { ...c, cloned: true } : c)) : prev,

@@ -162,11 +162,18 @@ function HeroArt({ sketch, name, box, zoom }: { sketch: Sketch; name: string; bo
   );
 }
 
-let active: { cancel: () => void } | null = null;
+let active: { cancel: () => void; name: string; up: () => boolean } | null = null;
 
-/** Drop the hero, if one is up (an open that failed). */
+/** Drop the hero, if one is up (an open that failed, or one that went to
+ *  another tab). */
 export function cancelCanvasHero() {
   active?.cancel();
+}
+
+/** A hero is growing into (or standing for) canvas `name`: its open should
+ *  stay in this tab (router `navigateUrl` `stay`), where the hero is. */
+export function canvasHeroFor(name: string): boolean {
+  return active !== null && active.name === name && active.up();
 }
 
 /** Lift `thumb`'s sketch into the hero and grow it to the canvas frame.
@@ -422,6 +429,6 @@ export function launchCanvasHero(opts: { thumb: HTMLElement; sketch: Sketch; nam
   const timer = window.setTimeout(() => leave("timeout"), TIMEOUT_MS);
 
   const cancel = () => leave("cancel");
-  active = { cancel };
+  active = { cancel, name, up: () => !done };
   return cancel;
 }
