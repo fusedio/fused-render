@@ -111,10 +111,10 @@ export interface EntryActionsMenuProps {
   onOpenMcp: () => void;
   // G1 (FIXES-round-3.md): App Doctor's "Open in git" row, handed straight
   // through to `AppDoctorModal` — see that component's own doc comment. Each
-  // caller (Listing.tsx, Preview.tsx) knows its OWN `_side`/pane-side writer;
-  // this hook has no sidebar of its own to open, so it neither builds this
-  // nor defaults it. `undefined` on a surface with none (a snapshot/panel
-  // pane), where the row falls back to navigating instead.
+  // caller (Listing.tsx, Preview.tsx) knows its OWN page's Git view; this hook
+  // has none to show, so it neither builds this nor defaults it. `undefined`
+  // on a surface with none (a snapshot/panel pane), where the row falls back
+  // to navigating instead.
   onOpenGit?: () => void;
 }
 

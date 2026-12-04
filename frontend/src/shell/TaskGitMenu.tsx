@@ -10,8 +10,8 @@
 // tag with its "+N" (platform/ui TaskPrChip) and the place's git glyph door
 // (claude-rail PlaceTags, D1551). Akshil, 2026-12-03:
 //
-//   - THE GIT ICON opens the folder's Git view: a new tab in a workspace (the
-//     door's own rule, §56 WS-25), else the Git side pane (`?_side=git`). It
+//   - THE GIT ICON opens the folder's Git view (`?_mode=git`): a new tab in a
+//     workspace (the door's own rule, §56 WS-25), else this window's page. It
 //     wears the door's push / pull dot, or the worktree hint's (an alert: the
 //     work moved into another checkout), which outranks it.
 //   - THE CHEVRON beside it opens the worktree switcher — the old tag's
@@ -112,15 +112,16 @@ export function taskGitBranch(list: WorktreeList | null, railBranch: string | nu
   return (list?.branch_current || railBranch || "").trim();
 }
 
-/** "Open Git": the folder's Git view — a tab by the workspace's open rules
- *  (§56 WS-25), else the Git side pane, as the repo-updates dock opens it. */
+/** "Open Git": the folder in its Git mode — a tab by the workspace's open
+ *  rules (§56 WS-25); in a window that is no workspace's frame (a chat in an
+ *  embed window) that window goes there, as the repo-updates dock's row. */
 export function openGitFor(dir: string): void {
   const ws = workspaceHost();
   if (ws) {
     ws.openPage(viewUrlForFsPath(dir, "?_mode=git"), { newTab: true });
     return;
   }
-  void navigateUrl(urlForFsPath(dir, "?_side=git"), { isDir: true });
+  void navigateUrl(urlForFsPath(dir, "?_mode=git"), { isDir: true });
 }
 
 /** ↑ / ↓ walk the rows (buttons and links); a text field keeps its arrows. */

@@ -1430,21 +1430,22 @@ export default function WorkspaceHost({
     return takeModeSwitchOf(modeHost, win, n.url, defaultMode, how);
   };
 
-  // A TAB BOOTING ON A COMPANION PANE (WS-25, workspace-lib `splitArrival`).
+  // A TAB BOOTING ON A CHAT DOOR (WS-25, workspace-lib `splitArrival`).
   const adoptArrival = (win: Window, url: string): string | null => {
     const shown = frames.get(st.active)?.contentWindow === win;
+    const { keep, right } = splitArrival(url);
     // A CANVAS PAGE NAMING A SESSION stays a canvas tab (the page is real) and
     // shows that task's chat on the right too (WS-34) — once the listing has
-    // the task, which a booting window may not yet.
+    // the task, which a booting window may not yet. The tab keeps the canvas
+    // without the session.
     const place = classifyNav(url);
     if (place.side === "session") {
       if (shown && st.right === null) adoptSession(place.sessionId, st.active);
-      return null;
+      return keep;
     }
-    const { keep, right } = splitArrival(url);
-    // No pane — but a `_side=git` is kept as the page's Git mode.
+    // No chat — but a `_side=git` is kept as the page's Git mode.
     if (!right) return keep === url ? null : keep;
-    // An explicit `_right` (a reload) wins over a tab's old pane.
+    // An explicit `_right` (a reload) wins over a tab's old door.
     if (shown && st.right === null) void openRightView(right, "replace");
     return keep;
   };

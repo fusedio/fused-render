@@ -257,14 +257,15 @@ describe("useTaskStatusNotify", () => {
   });
 });
 
-// A task you have open is never news (Workspace scope, exception 1): the full
-// chat page names its conversation as `session_id`, and a visible window on it
-// raises no notice for that task's transitions.
+// A task you have open is never news (Workspace scope, exception 1): a page
+// whose chat keeps its params in the URL (a window on a file's Claude mode)
+// names its conversation as `session_id`, and a visible window on it raises no
+// notice for that task's transitions.
 describe("useTaskStatusNotify on an open task", () => {
   test("no notice for the task whose chat page this window is showing", async () => {
     const loc = globalThis.location as unknown as { search: string };
     const before = loc.search;
-    loc.search = "?_side=claude&session_id=s9";
+    loc.search = "?_mode=claude&session_id=s9";
     const h = mountHook();
     await flush();
     await publish([task({ key: "s9", session_id: "s9", status: "in_progress" })]);

@@ -1501,7 +1501,7 @@ test("EVERY press seeds the header's identity — the hop as much as the in-plac
 // "drafts: one record", §6 — #1168 reverted) --------------------------------
 //
 // A draft is a task row with a TASK number on it, and a reader who opens the
-// explorer's `?_side=claude` sidebar to talk about the file on screen is the
+// chat beside the file on screen to talk about it is the
 // reader most likely to have left half a sentence in that very folder's
 // composer. Hiding the lane there hid the one row they could act on and made
 // the panel disagree with List, Board and Cards about what exists. So there is

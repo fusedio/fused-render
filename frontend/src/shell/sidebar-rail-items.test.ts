@@ -310,6 +310,9 @@ describe("GlobalSidebar draws the rail and nothing else", () => {
     expect(TABS).not.toContain("scrolls: true");
     // Every favourite, not the pinned ones.
     expect(TABS).toContain("railFavourites(allBookmarks(), isBookmarkMissing)");
+    // …each on its PAGE: one saved on a chat pane opens no chat (href, arm and
+    // open all read the mapped url).
+    expect(TABS).toContain("onTheirPages(railFavourites(allBookmarks(), isBookmarkMissing))");
     expect(TABS).not.toContain("pinnedBookmarks");
   });
 

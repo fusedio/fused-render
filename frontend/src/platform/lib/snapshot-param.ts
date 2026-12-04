@@ -90,9 +90,7 @@ export function getSnapshotAppDir(): string | null {
 // Whether `toPath` sits inside `fromAppDir` — the same folder, or anywhere
 // under it. `fromAppDir` is null whenever nothing has resolved a snapshot's
 // app folder yet (including "there is no `_snapshot` right now"), and null
-// NEVER carries: a fact that has not resolved is not carried on a guess, the
-// same "never invented where absent" posture `_side`'s carry rule takes for
-// an unknown provenance (see router.ts's navHintIsDir comment).
+// NEVER carries: a fact that has not resolved is not carried on a guess.
 export function carries(fromAppDir: string | null, toPath: string): boolean {
   if (!fromAppDir || !toPath) return false;
   if (toPath === fromAppDir) return true;
