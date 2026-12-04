@@ -325,12 +325,12 @@ a.sidebar-rail-btn {
   font-size: 14px;
   line-height: 1;
 }
-/* THE FAVOURITES' "MORE" LIST (shell/RailFavsMenu; owner, 2026-12-04): the
-   + menu's surface and rows (.ws-newmenu, workspace.css) beside the rail. As
-   tall as the room above the button's bottom allows, at most 420px (the +
-   menu's lists' height), the rows scrolling inside; a long name ellipsizes
-   (.ws-newmenu-name) at the + menu's lists' width. */
-.ws-newmenu.sidebar-favs-menu {
+/* THE RAIL'S "MORE" LISTS, the favourites' and Recent's (shell/RailListMenu;
+   owner, 2026-12-04): the + menu's surface and rows (.ws-newmenu,
+   workspace.css) beside the rail. As tall as the window allows, at most
+   420px (the + menu's lists' height), the rows scrolling inside; a long name
+   ellipsizes (.ws-newmenu-name) at the + menu's lists' width. */
+.ws-newmenu.sidebar-list-menu {
   min-width: 200px;
   max-width: 280px;
   max-height: min(var(--available-height), 420px);
@@ -339,8 +339,19 @@ a.sidebar-rail-btn {
 }
 /* The page on screen: its row reads heavier, in the row's own colour (no
    wash — that is the pointer's and the keys'). */
-.sidebar-favs-menu .ws-newmenu-item[aria-current="page"] {
+.sidebar-list-menu .ws-newmenu-item[aria-current="page"] {
   font-weight: 600;
+}
+/* A Recent row's icon: the rail's own (the app's icon, the canvas tile) at
+   16px in the row's slot — the rail's 24px does not fit a 28px row. */
+.sidebar-list-menu .sidebar-list-ico {
+  width: 16px;
+  height: 16px;
+}
+.sidebar-list-menu .sidebar-list-ico .sidebar-rail-app-icon {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
 }
 
 /* Group boundary inside the rail — stands in for the expanded sidebar's
