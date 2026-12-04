@@ -39,17 +39,17 @@ function draw(rail: Item[], onRailEl?: (el: HTMLElement | null) => void): ReactT
 
 const icon = (root: ReactTestRenderer, label: string): ReactTestInstance =>
   root.root.find((n) => (n.type === "a" || n.type === "button") && n.props["aria-label"] === label);
-const tips = (root: ReactTestRenderer) => root.root.findAll((n) => n.type === "div" && n.props.className === "sidebar-rail-tip");
 
 describe("SidebarFrame rail icons", () => {
   test("no door: the icon's props are the ones it always had", () => {
     const root = draw([{ key: "home", label: "Home", icon: null, href: "/home" }]);
     const a = icon(root, "Home");
     expect(Object.keys(a.props).sort()).toEqual(
-      ["aria-label", "children", "className", "href", "onBlur", "onClick", "onFocus", "onMouseEnter", "onMouseLeave"].sort(),
+      ["aria-label", "children", "className", "data-hint", "data-hint-row", "data-hint-side", "data-hint-title", "data-hint-window", "href", "onBlur", "onClick", "onFocus"].sort(),
     );
-    act(() => a.props.onMouseEnter({ currentTarget: target }));
-    expect(tips(root)).toHaveLength(1);
+    // The right rail's tooltip (platform/lib/hints), opening to the right.
+    expect(a.props["data-hint"]).toBe("Home");
+    expect(a.props["data-hint-side"]).toBe("right");
   });
 
   test("a door: its attributes and handlers ride on the icon; the click runs it first; quietTip keeps the tooltip away", () => {
@@ -79,8 +79,7 @@ describe("SidebarFrame rail icons", () => {
     a.props.onPointerLeave({});
     a.props.onKeyDown({});
     act(() => a.props.onFocus({ currentTarget: target }));
-    act(() => a.props.onMouseEnter({ currentTarget: target }));
-    expect(tips(root)).toHaveLength(0);
+    expect(a.props["data-hint"]).toBe("");
     act(() => a.props.onClick({ preventDefault() {} }));
     expect(seen).toEqual(["enter", "leave", "key", "focus", "activate", "click"]);
   });

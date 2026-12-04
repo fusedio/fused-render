@@ -536,10 +536,20 @@ button.tasks-caret,
   padding: 9px 12px;
   font-size: 13px;
   font-weight: 400;
-  /* The name wraps, never clamps: a long one takes a second line. */
+  /* The name wraps, never clamps: a long one takes a second line — at a
+     space, never inside a word (owner, 2026-12-04: "it should not break words
+     or phrases"); only a single word wider than the whole room breaks. */
   white-space: normal;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   border-radius: 8px;
+}
+/* A NAME, NOT A TASK (hints.ts `is-name`: a rail door's or a left rail icon's
+   row, no place and no facts; owner, 2026-12-04: "let it be one line, unless
+   it is multi line, like for tasks"): one line as wide as its words, up to
+   the room beside the rail (`--hint-row-room`, measured on the side it opens
+   to) — not the task's 90ch measure. */
+.hint-panel.is-row.is-name {
+  max-width: var(--hint-row-room, 80vw);
 }
 /* …AND THE RAIL'S WINDOWS STEP BACK UNDER A SCRIM WHILE THE ROW IS UP (Akshil,
    2026-11-17, after trying window opacity, content dimming, a blur and six
