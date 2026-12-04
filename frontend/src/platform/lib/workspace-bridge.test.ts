@@ -8,7 +8,7 @@ import { installDomShim } from "./testDomShim";
 // workspace-bridge imports router.ts, which reads `location` at module scope.
 installDomShim();
 
-const { isNewTabShift, newTabHost, takeWorkspaceModeSwitch, workspaceHost } = await import("./workspace-bridge");
+const { hopHintOf, isNewTabShift, newTabHost, takeWorkspaceModeSwitch, workspaceHost } = await import("./workspace-bridge");
 type WorkspaceHostApi = import("./workspace-bridge").WorkspaceHostApi;
 
 const NONE = { shiftKey: false, metaKey: false, ctrlKey: false, altKey: false };
@@ -133,5 +133,21 @@ describe("takeWorkspaceModeSwitch", () => {
     expect(takeWorkspaceModeSwitch("/explorer/view/a", "_listing", "settle")).toBe(false);
     expect(asked).toEqual([]);
     delete (window as unknown as { _fusedWorkspace?: WorkspaceHostApi })._fusedWorkspace;
+  });
+});
+
+describe("hopHintOf (what a frame's hop tells the host's in-page rule, §56 D1585)", () => {
+  test("a listing row's or a crumb's folder hint, and a file's", () => {
+    expect(hopHintOf({ fn: "navigate", fsPath: "/a", opts: { isDir: true } })).toEqual({ isDir: true });
+    expect(hopHintOf({ fn: "navigate", fsPath: "/a/b.md", opts: { isDir: false } })).toEqual({ isDir: false });
+    expect(hopHintOf({ fn: "navigateUrl", url: "/x", opts: { isDir: true } })).toEqual({ isDir: true });
+  });
+  test("a hop that replaces its own entry says so", () => {
+    expect(hopHintOf({ fn: "navigateUrl", url: "/canvases?env=prod", opts: { replace: true } })).toEqual({ replace: true });
+  });
+  test("a call that says nothing (a typed path), or none at all, hints nothing", () => {
+    expect(hopHintOf({ fn: "navigate", fsPath: "/a" })).toEqual({});
+    expect(hopHintOf({ fn: "navigateUrl", url: "/x", opts: { replace: false } })).toEqual({});
+    expect(hopHintOf(undefined)).toEqual({});
   });
 });
