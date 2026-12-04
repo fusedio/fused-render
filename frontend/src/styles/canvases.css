@@ -121,7 +121,7 @@
 
 /* Your canvases / Team / Public (apps/canvases/Canvases.tsx): the App page's
    line tabs — muted labels, the open one in the foreground over a 2px
-   underline sitting on the row's hairline, a faint count beside each. Drawn
+   underline sitting on the row's hairline. Drawn
    only when Team or Public holds a canvas; the caption then sits closer. */
 .canvases-tabs {
   display: flex;
@@ -167,13 +167,6 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
   border-radius: 4px;
-}
-
-.canvases-tab-count {
-  color: var(--fg-faint);
-  font-size: 12px;
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
 }
 
 .canvases-tabs ~ .canvases-caption {

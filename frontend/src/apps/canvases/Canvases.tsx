@@ -1320,24 +1320,22 @@ export default function Canvases() {
               (e.currentTarget.querySelector(`[data-tab="${next}"]`) as HTMLElement | null)?.focus();
             }}
           >
-            {tabsShown.map((t) => {
-              const list = t === "self" ? canvases : others[t];
-              return (
-                <button
-                  key={t}
-                  type="button"
-                  role="tab"
-                  data-tab={t}
-                  className="canvases-tab"
-                  aria-selected={t === shownTab}
-                  tabIndex={t === shownTab ? 0 : -1}
-                  onClick={() => onPickTab(t)}
-                >
-                  {TAB_LABELS[t]}
-                  {list && <small className="canvases-tab-count">{list.length}</small>}
-                </button>
-              );
-            })}
+            {/* No counts on the tabs: the caption under them already says
+                how many the open tab holds. */}
+            {tabsShown.map((t) => (
+              <button
+                key={t}
+                type="button"
+                role="tab"
+                data-tab={t}
+                className="canvases-tab"
+                aria-selected={t === shownTab}
+                tabIndex={t === shownTab ? 0 : -1}
+                onClick={() => onPickTab(t)}
+              >
+                {TAB_LABELS[t]}
+              </button>
+            ))}
           </div>
         )}
         {errorState && <ErrorBanner fix={errorState.fix}>{errorState.text}</ErrorBanner>}
