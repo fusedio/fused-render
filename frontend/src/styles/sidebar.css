@@ -222,28 +222,12 @@ a.sidebar-rail-btn {
   color: var(--fg);
 }
 
-/* THE RAIL'S HEAD HOVERS LIKE THE RIGHT RAIL'S (owner, 2026-12-04: "make
-   those two buttons somewhat consistent"): a host's Fused mark takes the
-   panel toggle's wash box — 2px past its 28px seat, 9px to the rail's edges,
-   8px corners, under the glyph (claude-rail.css `.claude-rail-nav
-   .sidebar-rail-btn::after`) — instead of the plain 28px square. */
-#sidebar.sidebar-rail-only > .sidebar-rail-btn {
-  isolation: isolate;
-}
-#sidebar.sidebar-rail-only > .sidebar-rail-btn::after {
-  content: "";
-  position: absolute;
-  inset: -2px -9px;
-  border-radius: 8px;
-  z-index: -1;
-}
-#sidebar.sidebar-rail-only > .sidebar-rail-btn:hover,
-#sidebar.sidebar-rail-only > .sidebar-rail-btn.active {
+/* THE RAIL'S HEAD HAS NO HOVER WASH (owner, 2026-12-04: "why do we have this
+   kind of hover effect on expand sidebar right rail and on the fused icon, no
+   need for that"): a host's Fused mark, like the right rail's panel toggle,
+   shows only its cursor and its keyboard ring. */
+#sidebar.sidebar-rail-only > .sidebar-rail-btn:hover {
   background: none;
-}
-#sidebar.sidebar-rail-only > .sidebar-rail-btn:hover::after,
-#sidebar.sidebar-rail-only > .sidebar-rail-btn.active::after {
-  background: rgba(var(--tint), 0.08);
 }
 
 /* Same current-place treatment as .sidebar-item.active, on the icon alone. */
@@ -333,36 +317,6 @@ a.sidebar-rail-btn {
 .sidebar-rail-new-glyph {
   font-size: 14px;
   line-height: 1;
-}
-
-/* The rail's tooltip (SidebarFrame `railTip`): the Tasks page's `[data-tip]`
-   look (schedule.css), beside the icon instead of under it, and fixed so the
-   scrolling middle cannot clip it. Quick: 120ms, not the native title's
-   second. */
-.sidebar-rail-tip {
-  position: fixed;
-  transform: translateY(-50%);
-  z-index: 30;
-  padding: 3px 7px;
-  font-size: 11px;
-  line-height: 1.3;
-  font-weight: 500;
-  white-space: nowrap;
-  color: var(--fg);
-  background: var(--bg-popover);
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  box-shadow: 0 2px 8px var(--shadow-sm);
-  pointer-events: none;
-  animation: sidebar-rail-tip-in 0.1s ease 0.12s backwards;
-}
-@keyframes sidebar-rail-tip-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
 }
 
 /* Group boundary inside the rail — stands in for the expanded sidebar's

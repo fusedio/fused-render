@@ -177,11 +177,11 @@
 }
 .ws-strip-arrow.is-left::before {
   left: -2px;
-  background: linear-gradient(to right, var(--bg-alt) 55%, transparent);
+  background: linear-gradient(to right, var(--ws-strip-bg) 55%, transparent);
 }
 .ws-strip-arrow.is-right::before {
   right: -2px;
-  background: linear-gradient(to left, var(--bg-alt) 55%, transparent);
+  background: linear-gradient(to left, var(--ws-strip-bg) 55%, transparent);
 }
 .ws-strip-arrow:hover:not(:disabled) {
   background: none;
@@ -443,11 +443,13 @@
   background: rgba(var(--tint), 0.05);
 }
 
-/* The active tab joins the page below it: the page's own background, over
-   the strip's bottom line. */
+/* The active tab joins the page below it, as Chrome's does: the colour of the
+   row under the strip (base.css `--chrome-toolbar-bg`), over the strip's bottom
+   line. The inactive tabs have no fill of their own (the strip's), a hover
+   wash. */
 .ws-tab.is-active {
   color: var(--fg);
-  background: var(--bg);
+  background: var(--chrome-toolbar-bg);
   border-color: var(--chrome-rule);
 }
 

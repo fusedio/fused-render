@@ -162,8 +162,9 @@ function sizeOnce(p: HTMLDivElement): void {
  *  hundreds of pixels left of the ring it described. Here it stands just left
  *  of the element, centred on it vertically and kept inside the viewport, and
  *  it does not follow the pointer within the element. */
-function anchoredSide(el: Element | null): "left" | null {
-  return el?.getAttribute("data-hint-side") === "left" ? "left" : null;
+function anchoredSide(el: Element | null): "left" | "right" | null {
+  const side = el?.getAttribute("data-hint-side");
+  return side === "left" || side === "right" ? side : null;
 }
 function placeBeside(el: Element): void {
   const p = ensurePanel();
@@ -178,7 +179,10 @@ function placeBeside(el: Element): void {
     window.innerHeight - EDGE - h,
     Math.max(EDGE, r.top + r.height / 2 - h / 2),
   );
-  p.style.left = `${Math.round(left)}px`;
+  // `data-hint-side="right"` (the left rail's icons) mirrors it: 8px right of
+  // the element, the same placement from the other side.
+  const x = anchoredSide(el) === "right" ? Math.min(window.innerWidth - EDGE - w, r.right + 8) : left;
+  p.style.left = `${Math.round(x)}px`;
   p.style.top = `${Math.round(top)}px`;
 }
 

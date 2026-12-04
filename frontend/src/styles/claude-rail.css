@@ -224,8 +224,13 @@
   box-shadow: none;
   color: var(--fg);
 }
-.claude-rail > .sidebar-rail-btn:hover::after {
-  background: rgba(var(--tint), 0.08);
+/* NO HOVER WASH on the rail's head controls (owner, 2026-12-04: "why do we
+   have this kind of hover effect on expand sidebar right rail … no need for
+   that"): the expand button and a host's panel toggle show only the cursor and
+   the keyboard ring. */
+.claude-rail > .sidebar-rail-btn:hover::after,
+.claude-rail-nav > [data-rail-door="show-panel"]:hover::after {
+  background: none;
 }
 /* The rail's inner edge (ClaudeRail `.claude-rail-seam`): pulled left, it opens
    the pane. 6px of hit area straddling the rail's border, and the app's seam

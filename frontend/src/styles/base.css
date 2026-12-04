@@ -58,6 +58,20 @@
   --chrome-rule: color-mix(in srgb, var(--fg) 22%, transparent);
 }
 
+/* THE ROW UNDER THE STRIP (owner, 2026-12-04: "make the active tab the same as
+   what's under it … if the header is consistent it would be easier to make it
+   look like Chrome"): ONE colour for the first band of every tab page, and the
+   fill of the active tab, so the tab flows into the page like Chrome's tab into
+   its toolbar. It is the page's own background (`--bg`): that is what every
+   tab page's first band already is (Home, Tasks, Bots, AI Models, Templates,
+   Settings, Apps, an app page, Canvases, Marketplace, Monitor, New tab, the
+   file views' render frames); only the explorer's `#breadcrumb` (folders, and
+   the bar above every file view) was a step lighter (`--bg-alt`) and takes it
+   in a tab frame (`html.ws-framed`, explorer.css). */
+:root {
+  --chrome-toolbar-bg: var(--bg);
+}
+
 /* ---- A window nobody can see stops its CSS loops ------------------------- */
 /* The Chromium engine keeps covered windows rendering
    (`disable-backgrounding-occluded-windows`, chromium/native/FRCefApp.cc — so
