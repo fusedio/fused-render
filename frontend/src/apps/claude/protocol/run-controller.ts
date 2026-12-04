@@ -205,6 +205,10 @@ export const DEFAULT_PERMISSION: PermissionMode = "prompt";
  *  publish a run id, rather than dropping the message. */
 export const FOLLOWUP_WAIT_TRIES = 15;
 export const FOLLOWUP_WAIT_MS = 200;
+/** A Stop whose run has not ended this long after the `cancel` answered goes
+ *  back to `running`: lines typed meanwhile park on `stopping`, and a status
+ *  that never leaves it would hold them for good (queue-drops, 2026-12-04). */
+export const STOP_SETTLE_MS = 15_000;
 /** T:15733 — polls a request may see an empty snapshot before the page answers
  *  with the explicit "no app" sentence instead (~2 s at 400 ms). */
 export const APP_STATE_NULL_POLLS = 5;
@@ -365,6 +369,14 @@ export function createChatController(deps: ControllerDeps): ChatController {
 
   // ---- ownership seats (T:16187-16201) ------------------------------------
   let sending = false;
+  /**
+   * ONE FOLLOW-UP `send` ON THE WIRE AT A TIME, IN TYPED ORDER (queue-drops,
+   * 2026-12-04). Each follow-up reserves its place the moment it is handed
+   * over and waits for the one before it before posting: they compose their
+   * app state in parallel, and an upload that finished faster used to let a
+   * later line reach the inbox first.
+   */
+  let sendTail: Promise<void> = Promise.resolve();
   let sendSeq = 0;
   let allowSeq = 0;
   let loopSeq = 0;
@@ -3177,46 +3189,70 @@ export function createChatController(deps: ControllerDeps): ChatController {
       returnSend(text, opts, true);
       return;
     }
+    // THE SLOT, RESERVED NOW, IN THE ORDER THE LINES WERE HANDED OVER
+    // (`sendTail`): composing runs in parallel, posting does not.
+    const prevSlot = sendTail;
+    let freeSlot!: () => void;
+    sendTail = new Promise<void>((resolve) => {
+      freeSlot = resolve;
+    });
+    /** Set when the line has to open a fresh turn instead (`sendMessage`, after the slot is free). */
+    let reopen: { key: string } | null = null;
+    try {
+      reopen = await followUpBody(text, opts, gen, blocks, prevSlot);
+    } finally {
+      freeSlot();
+    }
+    if (reopen) {
+      // A LATE FOLLOW-UP OPENS A FRESH TURN, SAME BUBBLE (queue-drops,
+      // 2026-12-04): the run it was typed into ended (or its host was reaped)
+      // before it got there, and the words were typed to be said either way.
+      // `sendMessage` adopts the row this follow-up already put up. Called
+      // with the slot free, and `sending` is set synchronously inside it, so
+      // the next line in the slot sees the turn opening and follows it in.
+      const { orStart: _o, ...rest } = opts;
+      await sendMessage(text, { ...rest, optimisticKey: reopen.key });
+    }
+  }
+
+  /** `sendFollowUp`'s body, inside its slot. Answers `{ key }` when the line
+   *  must open a new turn on that bubble instead. */
+  async function followUpBody(
+    text: string,
+    opts: SendOptions,
+    gen: number,
+    blocks: string[],
+    prevSlot: Promise<void>,
+  ): Promise<{ key: string } | null> {
     // Every send carries the app state, a follow-up included: T calls
     // `appStatePush()` from `sendFollowUp` too (T:16101), and a message typed
     // three tool calls into a turn is describing a pane that has moved since
     // the opening one.
     const live = await appStateBlock();
     const hintParam = await terminalHintParam();
-    // THE READER MAY HAVE LEFT DURING THAT AWAIT. `newChat` (Back) cleared the
-    // transcript and the queue while the app-state block was being built, and a
-    // bubble posted now would land in the LANDING — a conversation this text
-    // was never typed into — with nothing downstream willing to take it back
-    // (every failure road below is guarded on `logGen === gen` for exactly
-    // this reason). Nothing to hand back either: Back strands the composer's
-    // own text by its own rule (ClaudeChat `onBack`). Same for a dispose.
-    if (logGen !== gen || disposed) return;
-    // THROUGH `composeBlocks`, never appended: the tray's `<pane-shot>` is
-    // already in `blocks`, and `[...blocks, live]` put the state AFTER the
-    // pictures — §D's reading order is state → pane-shot → annotations → text.
-    // `composeBlocks` ranks `<live-app-state>` first wherever it arrives from
-    // (Bugbot, PR #1064).
+    // THE READER MAY HAVE LEFT DURING THAT AWAIT (a Back, a dispose). The
+    // words go back rather than vanish: nothing on screen holds them any more
+    // (queue-drops, 2026-12-04).
+    if (logGen !== gen || disposed) {
+      returnSend(text, opts, true);
+      return null;
+    }
+    // THROUGH `composeBlocks`, never appended: §D's reading order is
+    // state → pane-shot → annotations → text (Bugbot, PR #1064).
     const outgoing = composeOutgoing(text, composeBlocks(blocks, live ? [live] : []));
-    // The follow-up's bubble goes up immediately; the `followupSeq` bump that
-    // tells a streaming pollLoop to start a NEW bubble after it happens only
-    // once the INBOX has taken it. Bumping here left a failed send with a
-    // counter pollLoop read as a landed follow-up, and the reply split around
-    // the gap where the rolled-back row had been (Bugbot, PR #996).
+    // The follow-up's bubble goes up immediately; the `followupSeq` bump
+    // happens only once the INBOX has taken it (Bugbot, PR #996).
     const spoken = text || stripBlocks(outgoing);
-    const bubble = addUser(spoken, outgoing, opts.attachments, !!live, opts.optimisticKey);
-    // KEYED BY A SEQ, not by the text: two identical follow-ups ("again") used
-    // to collapse into one entry, and the first ack cleared both — so the second
-    // one's hint left the composer while the message was still in flight.
+    const bubble = addUser(spoken, outgoing, opts.attachments, !!live, opts.optimisticKey, opts.clientId);
+    // KEYED BY A SEQ, not by the text: two identical follow-ups are two entries.
     const entry = {
       seq: ++queuedSeq,
       wire: outgoing,
       typed: text,
       bubble: bubble.key,
-      // Flipped below, when the inbox confirms — see `queued`'s own note and
-      // `stopRun`'s handback rule.
+      // Flipped below, when the inbox confirms — see `queued` and `stopRun`.
       landed: false,
-      // The pictures ride here so a STOP can give them back; `giveBack` reads
-      // the same `opts` off its closure.
+      // The pictures ride here so a STOP can give them back.
       opts,
       handedBack: false,
     };
@@ -3228,72 +3264,64 @@ export function createChatController(deps: ControllerDeps): ChatController {
       if (i >= 0) queued.splice(i, 1);
       publishQueued();
     };
+    /**
+     * EVERY FAILURE HANDS THE WORDS BACK TO THE BOX, REFUSED (queue-drops,
+     * 2026-12-04): the bubble goes (this send never happened), and a return
+     * without `refused` used to give back only the pictures — the typed line
+     * was in no bubble, no queue and no box. ONCE: a Stop that already handed
+     * this entry back owns the outcome.
+     */
     const giveBack = () => {
       dropTurn(bubble.key);
       drop();
-      // The same road sendMessage takes for a run that never launched: the
-      // usual way a follow-up fails is the session having already ended, and
-      // the pictures the user attached deliberately are owed back (T:16080-16093).
-      //
-      // ONCE, THOUGH: a Stop landing on an unconfirmed send already handed these
-      // very pictures back, and this POST is only now settling behind it. A
-      // second hand-back would re-add the same chips (or, for a host that keys
-      // by the receipt array, be silently dropped) — either way the entry says
-      // it is done.
       if (entry.handedBack) return;
       entry.handedBack = true;
-      returnSend(text, opts);
+      returnSend(text, opts, true);
+    };
+    /** The run is gone: open a fresh turn on this bubble, unless one is already
+     *  opening (`sending`) — then follow it in. */
+    const waitRun = async (): Promise<string | null> => {
+      let id = activeRun;
+      for (let tries = 0; !id && tries < FOLLOWUP_WAIT_TRIES; tries++) {
+        await sleep(FOLLOWUP_WAIT_MS);
+        id = activeRun;
+      }
+      return id;
     };
 
-    // `activeRun` is set synchronously the moment pollLoop is entered, but
-    // sendMessage's own `start` round-trip can still be in flight when a
-    // follow-up is typed at that exact moment. Wait rather than drop: the CLI is
-    // the only place text can wait now (T:16128-16137).
-    let runId = activeRun;
-    for (let tries = 0; !runId && tries < FOLLOWUP_WAIT_TRIES; tries++) {
-      await sleep(FOLLOWUP_WAIT_MS);
-      runId = activeRun;
+    // In typed order: the line before this one has posted (or given up).
+    await prevSlot;
+    if (logGen !== gen || disposed) {
+      if (!entry.handedBack) giveBack();
+      return null;
     }
+    // A Stop pressed while this waited took it back already.
+    if (entry.handedBack) return null;
+
+    // `activeRun` is set the moment pollLoop is entered, but `start` can still
+    // be in flight when a follow-up is typed — wait rather than drop.
+    let runId = await waitRun();
     if (!runId) {
-      // A PARKED LINE OPENS A FRESH TURN INSTEAD (`SendOptions.orStart`): the
-      // run it was parked behind ended before the drain got here, and the
-      // words were typed to be said either way. Same bubble — `sendMessage`
-      // adopts the row this follow-up already adopted — and the queue entry
-      // goes, because the line is no longer waiting behind anything.
-      if (opts.orStart && logGen === gen && !disposed) {
-        // SERIALIZED (Bugbot 4122227219): two parked lines can sit here
-        // together — a follow-up into a live run opens the latch at once — and
-        // if both took this road the second would hit `sendMessage`'s `sending`
-        // gate and be REFUSED, the very "third message swallowed" this queue
-        // exists to end. So only the first opens the turn; a later one waits
-        // for that turn to have a run and follows it in, in order.
-        if (!sending) {
-          drop();
-          const { orStart: _o, ...rest } = opts;
-          await sendMessage(text, { ...rest, optimisticKey: bubble.key });
-          return;
-        }
-        for (let tries = 0; !runId && tries < FOLLOWUP_WAIT_TRIES; tries++) {
-          await sleep(FOLLOWUP_WAIT_MS);
-          runId = activeRun;
-        }
+      if (logGen !== gen || disposed) {
+        giveBack();
+        return null;
       }
+      // NO RUN TO JOIN: open one, or follow the one already opening in
+      // (Bugbot 4122227219: two lines must not both call `sendMessage`).
+      if (!sending) {
+        drop();
+        return { key: bubble.key };
+      }
+      runId = await waitRun();
       if (!runId) {
-        // GUARDED LIKE THE RESPAWN ROAD BELOW (`logGen === gen`, :1443). This road
-        // has slept up to FOLLOWUP_WAIT_TRIES × FOLLOWUP_WAIT_MS, which is ample
-        // room for a Back (or an `openOtherSession`) to land — and an unguarded
-        // handback posts the red trouble card and re-injects the text into
-        // whatever transcript is now current: the landing, or a different
-        // conversation entirely. A stale failure stays quiet; `newChat` has
-        // already cleared the queue and the bubble it would give back
-        // (QA, PR #1061).
         if (logGen === gen) {
           giveBack();
           addError("Could not send: no run to attach this message to.");
         }
-        return;
+        return null;
       }
     }
+    if (entry.handedBack) return null;
     try {
       const res = (await run(
         "send",
@@ -3308,21 +3336,15 @@ export function createChatController(deps: ControllerDeps): ChatController {
           permission_mode: opts.permission || curPermission(),
           ...(deps.breakout ? { breakout: "resume" } : {}),
           ...(deps.extraStartParams ?? {}),
-          // THE ADMITTED CLAIM, if admission minted one (Bugbot, PR #1194):
-          // proof this send is the one already counted, so the server gate
-          // only looks rather than claiming a second time.
           ...(opts.queueClaim ? { queue_claim: opts.queueClaim } : {}),
           ...(opts.clientId ? { client_uuid: opts.clientId } : {}),
-          // The words as typed, when the composed wire differs from them: the server keeps them for a Stop.
           ...(text && text !== outgoing ? { typed: text } : {}),
         },
       )) as SendResponse;
       if (res && "respawn" in res && res.respawn) {
         // The live session cannot honor this message as-is (a new attachment
-        // directory, a changed effort) and has already ended itself.
-        // sendMessage's live-host branch falls through to `start` for exactly
-        // this response; do the same rather than report a generic send failure
-        // for a message that was never actually rejected (T:16155-16177).
+        // directory, a changed effort) and has already ended itself: resend it
+        // through `start` (T:16155-16177).
         const sessionId = deps.params.get("session_id") || "";
         const startedRes = (await run(
           "start",
@@ -3339,103 +3361,72 @@ export function createChatController(deps: ControllerDeps): ChatController {
             permission_mode: opts.permission || curPermission(),
             has_pane: hasPane(),
             read_dirs: JSON.stringify(opts.readDirs || []),
-            // THE ADMITTED CLAIM, if admission minted one (Bugbot, PR #1194):
-            // proof this send is the one already counted, so the server gate
-            // only looks rather than claiming a second time.
             ...(opts.queueClaim ? { queue_claim: opts.queueClaim } : {}),
             ...(opts.clientId ? { client_uuid: opts.clientId } : {}),
-            // The words as typed, when the composed wire differs from them: the server keeps them for a Stop.
             ...(text && text !== outgoing ? { typed: text } : {}),
           },
         )) as StartResponse;
         const failed = (startedRes as { error?: string }).error;
         if (failed) throw new Error(failed);
         const fresh = (startedRes as { run_id: string }).run_id;
-        // Same `start`, same response, same reason as `sendMessage`'s road: a
-        // respawn re-spawns the session, and its id is answered here.
         const named = (startedRes as { session_id?: string }).session_id;
         if (named && logGen === gen) noteSessionId(String(named), 0, spoken);
-        // A respawn re-sent this text as the OPENING message of a fresh run, so
-        // it is not a follow-up waiting behind anything any more — it is the
-        // turn now in flight. Drop the entry (the bubble stays: it is that
-        // turn's own bubble).
+        // The opening message of a fresh run now: not queued behind anything.
         drop();
         delivered(opts);
         if (logGen === gen) {
           setRunParam(fresh);
           void pollLoop(fresh, gen, { prompt: spoken });
         }
-        return;
+        return null;
       }
       if (!res || !("sent" in res) || !res.sent) {
-        // Same guard, same reason as the `!runId` road above.
-        //
-        // ONLY A GONE HOST IS "ENDED". `_send` also refuses a follow-up into a
-        // session that is still running — a stop in flight, Remote Control
-        // driving the chat, a mode the backend cannot take — and calling
-        // those "ended" under a reply that is visibly still streaming sends
-        // the reader looking for a crash that never happened. Those say the
-        // server's own words.
-        if (logGen === gen) {
-          giveBack();
-          const why = res && "error" in res ? String(res.error || "") : "";
-          addError(
-            !why || why === "no such run" || why === "no live session"
-              ? "Could not send: the session ended before this reached it."
-              : "Could not send: " + why,
-          );
+        if (logGen !== gen) return null;
+        const why = res && "error" in res ? String(res.error || "") : "";
+        // ONLY A GONE HOST IS "ENDED" — and a gone host is no reason to lose
+        // the line: it opens a fresh turn on the same bubble, exactly like a
+        // line that found no run at all (queue-drops, 2026-12-04). `_send`'s
+        // other refusals (a stop in flight, Remote Control, a mode the backend
+        // cannot take) hand the words back with the server's own reason.
+        const gone = !why || why === "no such run" || why === "no live session";
+        if (gone && !disposed && !entry.handedBack && !sending) {
+          drop();
+          return { key: bubble.key };
         }
-        return;
+        giveBack();
+        addError(gone ? "Could not send: the session ended before this reached it." : "Could not send: " + why);
+        return null;
       }
-      // A follow-up landed as its own bubble above — bump so a pollLoop
-      // streaming into an OLDER bubble knows to start a NEW one after it. HERE,
-      // after the inbox took it (T:16179-16184).
-      //
-      // The queue entry is deliberately left standing: the inbox taking the
-      // bytes is not the model reading them (see `queued`).
-      //
-      // MARKED LANDED in the same breath as the bump, because they are one
-      // fact: the inbox has the message, so a stop from here on cannot claim
-      // the CLI never received it (`stopRun`).
+      // The inbox took it: bump so a pollLoop streaming into an OLDER bubble
+      // starts a NEW one after it (T:16179-16184). The entry stays: the inbox
+      // taking the bytes is not the model reading them (see `queued`).
       entry.landed = true;
       delivered(opts);
       followupSeq++;
     } catch (err) {
-      // A 504 MAY STILL LAND (`SEND_TIMEOUT_PROBES`), so it does not hand the
-      // words back for a second send that would say them twice. A run still
-      // live is taken as having it: the bubble and the queue entry stay, and
-      // the bump below splits the streaming reply around it, exactly as for a
-      // confirmed send. `landed` stays false — nothing CONFIRMED the inbox has
-      // it, which is what `stopRun`'s hand-back rule reads.
-      //
-      // WITH A SESSION TO ASK ABOUT. Without one there is no witness that the
-      // message arrived (the loop still running proves nothing about it), so
-      // that Timeout falls to the ordinary hand-back below, like a `NotRun`.
+      // A 504 MAY STILL LAND (`SEND_TIMEOUT_PROBES`): a run still live is
+      // taken as having it. Without a session there is no witness, so it falls
+      // to the ordinary hand-back below.
       const followSession = deps.params.get("session_id") || "";
       if (isTimeout(err) && followSession) {
         const alive = await liveAfterSendTimeout(followSession, runId);
-        if (logGen !== gen) return;
-        // A Stop pressed during the probes already handed this entry back
-        // (`stopRun`): it owns the outcome, and a Timeout card now would be
-        // news about a message the reader has already been given back.
-        if (entry.handedBack) return;
+        if (logGen !== gen) return null;
+        if (entry.handedBack) return null;
         if (alive) {
           delivered(opts);
           followupSeq++;
-          return;
+          return null;
         }
         giveBack();
         reportTrouble(troubleFromError(err, curBackend()));
-        return;
+        return null;
       }
-      // Same guard, same reason as the two roads above: a `send` that rejects
-      // after the reader has left must not repaint a transcript it no longer
-      // describes.
       if (logGen === gen) {
         giveBack();
         addError("Could not send: " + (err instanceof Error ? err.message : String(err)));
       }
     }
+    return null;
   }
 
   // ---- stop (T:15901-15926) ----------------------------------------------
@@ -3594,6 +3585,17 @@ export function createChatController(deps: ControllerDeps): ChatController {
       queued.length = 0;
       if (cleared || stranded.length) publishQueued();
       if (stranded.length) deps.onStranded?.(stranded);
+      // A STOP THAT NEVER LANDS does not hold the chat in `stopping` for good
+      // (queue-drops): lines typed meanwhile park on that status.
+      if (typeof setTimeout === "function") {
+        setTimeout(() => {
+          if (!disposed && activeRun === runId && activeSeat === seat && state.status === "stopping") {
+            // …and Stop can be pressed again.
+            if (stoppedSeat === seat) stoppedSeat = 0;
+            emit({ status: "running" });
+          }
+        }, STOP_SETTLE_MS);
+      }
       for (const entry of toReturn) returnSend(entry.typed, entry.opts);
     } catch (err) {
       // The kill never reached the backend, so the run is still going and the
@@ -4955,6 +4957,30 @@ export function createChatController(deps: ControllerDeps): ChatController {
           { file: FILE || "", session_id: sessionId, native: "1", queue: queueEnabled() ? "1" : "0" },
         ) as Promise<HistoryResponse & { error?: string }>);
 
+  /**
+   * A HISTORY READ REPLACES THE TRANSCRIPT, BUT NOT THE LINES STILL IN FLIGHT
+   * (queue-drops, 2026-12-04). A user row that is parked, held, being sent or
+   * queued in the CLI is in no file yet, and wiping it left a line its owner
+   * still meant to send nowhere on screen. Such rows ride over the read, at
+   * the end, until the transcript has them (their `clientId` among its uuids)
+   * or their owner drops them (adopted, handed back).
+   */
+  function keepOwnedUserTurns(fresh: Turn[]): Turn[] {
+    const owned = new Set(queued.map((q) => q.bubble));
+    const landed = new Set<string>();
+    for (const t of fresh) {
+      const u = (t as { uuid?: string }).uuid;
+      if (u) landed.add(u);
+    }
+    const keep = state.turns.filter(
+      (t) =>
+        t.role === "user"
+        && (!!(t as UserTurn).pending || owned.has(t.key))
+        && !((t as UserTurn).clientId && landed.has((t as UserTurn).clientId as string)),
+    );
+    return keep.length ? [...fresh, ...keep] : fresh;
+  }
+
   async function refreshHistory(sessionId: string): Promise<void> {
     if (disposed || !sessionId) return;
     if (activeRun || sending) return;
@@ -4979,7 +5005,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
       // write — this refresh used to store the empty answer and blank the
       // conversation in silence.
       if (landDeleted(res)) return;
-      const turns = historyToTurns(res);
+      const turns = keepOwnedUserTurns(historyToTurns(res));
       // AN EMPTY FILE UNDER A LIVE RUN DOES NOT BLANK THE SCREEN, nor get
       // cached: the rows on screen are then the run's own (a prompt the CLI
       // has not persisted yet, a stop's note — see the stop repair in

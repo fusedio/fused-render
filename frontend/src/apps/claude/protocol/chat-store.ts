@@ -64,6 +64,9 @@ export interface HostSeat {
    *  controller yet (its outbox), as the pressing seat does. */
   onStopping?(): void;
   onStranded(lines: StrandedLine[]): void;
+  /** Optional: take over lines another window on this chat parked and did
+   *  not send before it closed or left (`SharedChat.handOffOutbox`). */
+  adoptOutbox?(entries: readonly unknown[]): void;
   onSendDelivered(clientId: string): void;
   onSendReturned(info: SendReturnedInfo): void;
   onArtifactsTick(): void;
@@ -114,6 +117,14 @@ export interface SharedChat {
   setHidden(id: string): void;
   /** Stop, for every window: each seat's `onStopping`, then the controller's `stopRun`. */
   stop(): Promise<void>;
+  /**
+   * A window is closing or leaving this chat with lines it parked and has not
+   * sent: they are the CHAT's, not the window's (queue-drops, 2026-12-04).
+   * Another seat takes them (the front one, else the newest); with none they
+   * wait here and the next seat to attach takes them. Answers whether a seat
+   * took them now.
+   */
+  handOffOutbox(fromId: string, lines: readonly OutboxHandoff[]): boolean;
   /** Disposed (released past its grace, or `release({ now })`): acquire again. */
   isDisposed(): boolean;
   /** Read-only snapshot of the attached seats, in attach order (newest last). */
@@ -126,6 +137,33 @@ export interface SharedChat {
   /** Fires on attach / detach / setFront (and dispose). `seats()` keeps its identity between
    *  changes, so it is a valid `useSyncExternalStore` snapshot. */
   onSeatsChange(cb: () => void): () => void;
+}
+
+/** One parked line on its way from a closing window to another
+ *  (`SharedChat.handOffOutbox`): the window's own entry, opaque here, and the
+ *  journal id the registry below keeps track of. */
+export interface OutboxHandoff {
+  clientId?: string;
+  entry: unknown;
+}
+
+/**
+ * WHICH LIVE HOLDER HAS EACH JOURNALLED LINE, by client id — a seat id, or a
+ * chat holding orphans. Module state, one per document, like the registry: a
+ * window that mounts on a chat re-sends the lines a previous page left in
+ * sessionStorage (ClaudeChat's reload re-send), and must never re-send one
+ * another live window still holds — that is a second copy of the same line.
+ */
+const lineHolders = new Map<string, string>();
+export function holdLine(id: string, holder: string): void {
+  if (id) lineHolders.set(id, holder);
+}
+export function releaseLine(id: string, holder?: string): void {
+  if (!id) return;
+  if (holder === undefined || lineHolders.get(id) === holder) lineHolders.delete(id);
+}
+export function lineHolder(id: string): string | undefined {
+  return lineHolders.get(id);
 }
 
 /** Registry key: one chat per SESSION, whatever file a mount names it by. The
@@ -249,6 +287,28 @@ export function acquireSharedChat(opts: AcquireOpts): SharedChat {
   };
   /** Bound sends in flight, newest last; the newest is the "current sender" reads go to. */
   const inFlight: Array<{ id: string }> = [];
+  /** Lines a closing window handed over with no seat to take them yet. */
+  const orphans: OutboxHandoff[] = [];
+  const orphanHolder = `chat:${Math.random().toString(36).slice(2)}`;
+  /** A seat that can take parked lines, other than `except`: the front seat,
+   *  else the newest shown one, else the newest at all. */
+  const adopterFor = (except: string): HostSeat | null => {
+    const can = (s: HostSeat | null | undefined): s is HostSeat => !!s && s.id !== except && !!s.adoptOutbox;
+    const f = frontSeat();
+    if (can(f)) return f;
+    let shown: HostSeat | null = null;
+    let any: HostSeat | null = null;
+    for (const s of seats.values()) {
+      if (!can(s)) continue;
+      any = s;
+      if (!isHidden(s)) shown = s;
+    }
+    return shown ?? any;
+  };
+  const giveLines = (to: HostSeat, lines: readonly OutboxHandoff[]) => {
+    for (const l of lines) if (l.clientId) holdLine(l.clientId, to.id);
+    to.adoptOutbox?.(lines.map((l) => l.entry));
+  };
   let disposed = false;
   const seatListeners = new Set<() => void>();
   let seatsSnapshot: readonly HostSeat[] = [];
@@ -450,6 +510,9 @@ export function acquireSharedChat(opts: AcquireOpts): SharedChat {
       if (entry.regKey !== null && registry.get(entry.regKey) === entry)
         registry.delete(entry.regKey);
       // Seats are kept: a bound send after dispose hands its words back to them.
+      // Orphaned lines nobody took stay in the journal (sessionStorage): the
+      // next window on this chat re-sends them once nothing holds them.
+      for (const l of orphans.splice(0)) if (l.clientId) releaseLine(l.clientId, orphanHolder);
       records.clear();
       bySendId.clear();
       byClientId.clear();
@@ -476,6 +539,14 @@ export function acquireSharedChat(opts: AcquireOpts): SharedChat {
       // A KEPT, HIDDEN seat arriving never takes front from a shown one.
       if (!isHidden(s) || front === null || !seats.has(front)) front = isHidden(s) ? newestShownId() : id;
       seatsChanged();
+      // LINES A CLOSED WINDOW LEFT ARE THIS SEAT'S NOW — after the mount has
+      // finished attaching (its drain is wired in a later effect).
+      if (orphans.length && s.adoptOutbox) {
+        timers.set(() => {
+          if (disposed || seats.get(id) !== s || !orphans.length) return;
+          giveLines(s, orphans.splice(0));
+        }, 0);
+      }
       let attached = true;
       return () => {
         if (!attached) return;
@@ -517,6 +588,20 @@ export function acquireSharedChat(opts: AcquireOpts): SharedChat {
         // A seat that failed to park its outbox never keeps the run going.
       }
       return controller.stopRun();
+    },
+    handOffOutbox(fromId, lines) {
+      if (!lines.length) return true;
+      if (disposed) return false;
+      const to = adopterFor(fromId);
+      if (to) {
+        giveLines(to, lines);
+        return true;
+      }
+      for (const l of lines) {
+        if (l.clientId) holdLine(l.clientId, orphanHolder);
+        orphans.push(l);
+      }
+      return false;
     },
     frontId: () => (disposed ? null : front),
     isDisposed: () => disposed,
