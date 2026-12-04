@@ -36,6 +36,7 @@ import {
 import { SetupProgressRing, SetupProgressRow, useSetupMeter } from "@shell/onboarding/SetupProgress";
 import {
   useBookmarksVersion,
+  notifyBookmarksChanged,
   useSidebarState,
   useUrlVersion,
 } from "@platform/lib/hooks";
@@ -45,8 +46,10 @@ import {
   isBookmarkMissing,
   loadBookmarks,
   pinnedBookmarks,
+  setBookmarkIcon,
   type Bookmark,
 } from "@platform/lib/bookmarks";
+import IconPicker from "@platform/ui/IconPicker";
 import { AppStar } from "@platform/ui/AppStar";
 import { isRasterIconUrl, useThemedIconSrc } from "@platform/lib/app-icon-src";
 import { appPageUrl, appPathFromPath, type CurrentApp } from "@shell/current-apps-lib";
@@ -660,6 +663,14 @@ export default function GlobalSidebar({ config }: { config: Config }) {
       ]
     : [];
   const [railCanvasMenu, setRailCanvasMenu] = useState<{ x: number; y: number; app: CurrentApp } | null>(null);
+  // The icon picker of the favourite whose rail icon was clicked while its
+  // page is the one on screen (the tabs-mode rail, below).
+  const [railIconPick, setRailIconPick] = useState<{ id: string; top: number; left: number } | null>(null);
+  const pickRailIcon = (emoji: string | null) => {
+    const target = railIconPick;
+    if (!target) return;
+    void setBookmarkIcon(target.id, emoji).then(() => notifyBookmarksChanged());
+  };
   const railCanvases: SidebarRailItem[] = extras.canvases.map((app) => ({
     key: "canvas:" + app.path,
     label: app.name,
@@ -864,14 +875,26 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     active: b.url === here,
     // Armed, as the row's own click arms it (Update-bookmark tracking).
     // …and a tab of its own, as Recent's icons (above).
-    onClick: () => {
+    //
+    // ALREADY ON ITS PAGE, a click picks its ICON instead (owner, 2026-12-03:
+    // "when I am on a bookmarked page and I click on the bookmark icon again
+    // give me icon selector") — the expanded row's glyph click, which the
+    // rail never had; a second click closes it. The picker stands beside the
+    // rail, level with the icon (it draws 20px under its anchor).
+    onClick: (e: ReactMouseEvent<HTMLElement>) => {
+      if (b.url === here) {
+        const rect = e.currentTarget.getBoundingClientRect();
+        setRailIconPick((cur) => (cur?.id === b.id ? null : { id: b.id, top: rect.top - 20, left: rect.right + 8 }));
+        return;
+      }
+      setRailIconPick(null);
       armBookmark(b.id, b.url);
       pageTab(b.url)();
     },
   }));
   const tabsFoot: SidebarRailItem[] = [...(setupDoor ? [setupDoor] : []), prefsDoor];
   // THE HEIGHT FIT: the frame measures its item column (`onRailSpace`) and
-  // Recent gives up icons first, then the favourites — whole icons, no
+  // Recent and the favourites give up icons at the same rate — whole icons, no
   // scroll (sidebar-rail-lib `fitTabsRail`). Measured before the first paint,
   // so no icon shows and then goes.
   //
@@ -965,6 +988,21 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   return (
     <>
       {railComposing && <NewAppModal onClose={() => setRailComposing(false)} />}
+      {railIconPick && (
+        // A bookmark stores one emoji (bookmarks.ts): the Emoji tab only, as
+        // the expanded row's picker (BookmarksSection).
+        <IconPicker
+          anchor={railIconPick}
+          tabs={["emoji"]}
+          // A favourite's rail icon is the toggle: its own click decides, so a
+          // second click closes rather than the mousedown closing and the
+          // click reopening.
+          toggleSelector=".sidebar-rail-btn:has(.sidebar-rail-bm-glyph)"
+          onPick={(pick) => pickRailIcon(pick.kind === "emoji" ? pick.emoji : null)}
+          onRemove={() => pickRailIcon(null)}
+          onClose={() => setRailIconPick(null)}
+        />
+      )}
       {railCanvasMenu && (
         <CanvasRowMenu
           key={railCanvasMenu.app.path + "@" + railCanvasMenu.x + "," + railCanvasMenu.y}
