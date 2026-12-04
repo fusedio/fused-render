@@ -103,16 +103,16 @@ export type Track = OnboardingTrack;
 /** Each track's stages, in wizard order (server TRACK_STAGES — the reasons
  *  for what Workbench leaves out are there). `agent` first: it is the one
  *  step every user has, so a newcomer starts on something concrete. Then
- *  `fda` (owner, 2026-12-02: Disk Access is asked of every user, before the
- *  question), `about`, the question, and the track's own steps. */
+ *  `about`, the question, the track's own steps, and `fda` last (owner,
+ *  2026-12-03: Disk Access is asked of every user, as the step before Home). */
 export const TRACK_STAGES: Record<Track, readonly StageId[]> = {
-  local: ["agent", "fda", "about", "git", "chrome", "models"],
-  workbench: ["agent", "fda", "about", "signin", "indexes"],
+  local: ["agent", "about", "git", "chrome", "models", "fda"],
+  workbench: ["agent", "about", "signin", "indexes", "fda"],
 };
 
 /** The steps before the question, in order: all a user can reach until it
  *  is answered (nav.ts `openingStep`, OnboardingWizard `goTo`). */
-export const BEFORE_QUESTION: readonly StageId[] = ["agent", "fda"];
+export const BEFORE_QUESTION: readonly StageId[] = ["agent"];
 
 /** The track a state is on, or null while no answer has been picked. A
  *  server from before the tracks sends no field at all: that wizard was the
@@ -439,7 +439,7 @@ export function startConfirmed(state: OnboardingState | null | undefined): boole
 
 /** The first stage still to do, in wizard order, counting the question's
  *  confirmation (`startConfirmed`). Unanswered: the steps before the question
- *  still to do (Agent, then Disk Access unless `n/a`), then the question — except that a pick
+ *  still to do (Agent), then the question — except that a pick
  *  already made (a row clicked, not confirmed) reopens on the question
  *  itself, where the user left off. Answered: `firstOpenStage`. Null =
  *  nothing left. */

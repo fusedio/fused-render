@@ -12,6 +12,7 @@ import {
   patchUiLayout,
   subscribeUiLayout,
 } from "./ui-layout";
+import { isWorkspaceHost } from "./workspace-bridge";
 
 // The document's own bounds (ui-layout.ts, mirrored by the server's validator).
 export const SIDEBAR_MIN_WIDTH = SIDEBAR_WIDTH_MIN;
@@ -67,9 +68,29 @@ let current: SidebarState | null = null;
 let seeded: SidebarState | null = null;
 const listeners = new Set<() => void>();
 
-export function getSidebarState(): SidebarState {
+// A WORKSPACE HOST'S SIDEBAR IS ALWAYS THE RAIL (owner, 2026-12-03: "we
+// cannot expand the sidebar, it will always be left rail"). Read as collapsed
+// here, once, so every reader — the frame, the task peek's make-room sums,
+// Home's preview box — sees the rail's 48px and none of them can expand it:
+// `setSidebarState` below is a no-op in a host. The SAVED state is never
+// touched, so with the tabs flag off the window finds the sidebar exactly as
+// the reader left it. A window is a host or not for its whole life
+// (workspace-bridge), marked before the first render, so this never flips
+// under a mounted reader.
+let railView: { from: SidebarState; view: SidebarState } | null = null;
+
+function live(): SidebarState {
   if (current === null) current = seeded = loadSidebarState();
   return current;
+}
+
+export function getSidebarState(): SidebarState {
+  const s = live();
+  if (!isWorkspaceHost() || s.collapsed) return s;
+  // One object per underlying state: `useSyncExternalStore` compares by
+  // identity, and a fresh object each read would loop.
+  if (railView?.from !== s) railView = { from: s, view: { ...s, collapsed: true } };
+  return railView.view;
 }
 
 subscribeUiLayout(() => {
@@ -87,6 +108,9 @@ export function setSidebarState(
   next: SidebarState | ((s: SidebarState) => SidebarState),
   persist = true
 ): void {
+  // A host's sidebar does not move (`getSidebarState`): no expand, no seam
+  // drag, no task-peek auto-collapse — and nothing written.
+  if (isWorkspaceHost()) return;
   const prev = getSidebarState();
   const value = typeof next === "function" ? next(prev) : next;
   if (value === prev) return;

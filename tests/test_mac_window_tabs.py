@@ -1,6 +1,6 @@
 """Tabs mode in the macOS windows (mac_window.py, SPEC §56 WS-52, D1557): which
 window is a workspace host, how a new-window open of an in-app page becomes a
-tab of it, and File → New Window staying a window (D1574). The decisions are
+tab of it, and File → New Window staying a window (D1580). The decisions are
 window_policy's (test_window_policy_tabs.py); this pins the manager's enacting
 of them against stand-in windows."""
 import sys

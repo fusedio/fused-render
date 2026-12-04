@@ -133,9 +133,10 @@ export interface WorkspaceHostApi {
    *  True when it did (false: no host layout is mounted — the setup
    *  wizard owns the window — so ⌘T falls through). */
   newTab?(): boolean;
-  /** ⌘W: close the shown tab — a pinned one on a second press, the last one
-   *  never. True when the strip took the press (false: one tab left, or no
-   *  host layout — ⌘W falls through to the window's own Close). */
+  /** ⌘W: close the shown tab — a pinned one on a second press, Home never.
+   *  True when the strip took the press, on Home too while tabs stand (it
+   *  does nothing then); false on Home alone, or with no host layout — ⌘W
+   *  falls through to the window's own Close. */
   closeShownTab?(): boolean;
   /** THE IN-APP SEARCH'S KEY (SPEC §57), pressed in a frame or the host's own
    *  chrome: `chord` is the press as plain data, `blocked` whether the asking
@@ -399,9 +400,11 @@ export function installWorkspaceNewTabKey(): void {
 
 /** ⌘W CLOSES THE SHOWN TAB (owner, 2026-12-02; Chrome's) wherever the keyboard
  *  is in a workspace — the host's chrome or any frame, each listening for
- *  itself, in capture, as ⌘T does. A pinned tab asks for a second press; with
- *  one tab left (or no host layout) the chord falls through untouched, to the
- *  window's own Close. Nothing outside a workspace. */
+ *  itself, in capture, as ⌘T does. A pinned tab asks for a second press; on
+ *  Home (it never closes) the press is swallowed while the strip has tabs,
+ *  and only on Home alone, or with no host layout, does the chord fall
+ *  through untouched, to the window's own Close. Nothing outside a
+ *  workspace. */
 export function installWorkspaceCloseTabKey(): void {
   if (typeof document === "undefined" || (!hostOn && WS_ROLE === null)) return;
   document.addEventListener(

@@ -518,12 +518,13 @@ def chat_recap_enabled() -> bool:
 
 
 def experts_enabled() -> bool:
-    """Whether Experts are on (default off — experimental). Env `FUSED_RENDER_EXPERTS` "1"/"0" wins
-    both ways; else only a stored `true` is on. Off, no Bots rows, no routes, no task tools, no timers."""
+    """Whether Experts are on. DEFAULT ON (owner, 2026-12-03: "turn these flags on by default"). Env
+    `FUSED_RENDER_EXPERTS` "1"/"0" wins both ways; else only a stored `false` is off. Off, no Bots rows,
+    no routes, no task tools, no timers."""
     env = os.environ.get("FUSED_RENDER_EXPERTS")
     if env in ("1", "0"):
         return env == "1"
-    return read_prefs().get("experts_enabled") is True
+    return read_prefs().get("experts_enabled") is not False
 
 
 def breakout_enabled() -> bool:
@@ -552,12 +553,13 @@ def rail_extras_enabled() -> bool:
     views (the mode menu's entries, the active one left out) as doors above
     Git, each previewing the file that way in a rail card; and FREE PINS — a
     pinned rail window keeps its exact place and size and the rail's column
-    goes to a second, non-pinned window (up to four windows). Default off.
-    Same idiom as `canvas_shot_slow_fallback_enabled`: only a stored `true`
-    is on. The three switches it replaced (file views on the rail, the
+    goes to a second, non-pinned window (up to four windows). DEFAULT ON
+    (owner, 2026-12-03: "turn these flags on by default … it is stable
+    enough"): only a stored `false` is off, the `is not False` idiom of
+    `chat_recap_enabled`. The three switches it replaced (file views on the rail, the
     expandable rail, free rail pins) are ignored if still on disk.
     """
-    return read_prefs().get("rail_extras_enabled") is True
+    return read_prefs().get("rail_extras_enabled") is not False
 
 
 def left_rail_peek_enabled() -> bool:
@@ -565,8 +567,8 @@ def left_rail_peek_enabled() -> bool:
     hover card (owner, 2026-11-27: "Left sidebar preview"): Home, Search, AI
     Models, Community, each project, canvas and favourite get the Claude
     rail's window A card — hover to preview, a press inside keeps it, its pin
-    holds it — while a click on the icon still navigates. Default off. Same
-    idiom as `rail_extras_enabled`: only a stored `true` is on.
+    holds it — while a click on the icon still navigates. Default off: only a
+    stored `true` was on.
 
     TURNED OFF AND HIDDEN (owner, 2026-11-30): off for everybody — a stored
     `true` is ignored and Settings no longer draws its row. The code and the
@@ -581,18 +583,22 @@ def rail_section_cap_enabled() -> bool:
     opens the Tasks page on that section's projects (owner, 2026-11-30;
     SPEC §56 WS-27). Only means something with `workspace_tabs_enabled`, and
     is read with it through /api/config, so flipping it reloads the window.
-    Default off; only a stored `true` is on.
+    DEFAULT ON (owner, 2026-12-03, with `workspace_tabs_enabled`): only a
+    stored `false` is off.
     """
-    return read_prefs().get("rail_section_cap_enabled") is True
+    return read_prefs().get("rail_section_cap_enabled") is not False
 
 
 def workspace_tabs_enabled() -> bool:
     """Whether the window is a WORKSPACE (D1514, SPEC §56): pages open as
-    tabs on the left, each a normal page in its own frame, with Home as the
-    fixed first tab. Read by the shell once per load through /api/config, so
-    flipping it reloads the window. Default off; only a stored `true` is on.
+    tabs on the left, each a normal page in its own frame; Home is the Fused
+    icon on the left. Read by the shell once per load through /api/config, so
+    flipping it reloads the window. DEFAULT ON (owner, 2026-12-03: "turn
+    these flags on by default for the user … it is stable enough"): only a
+    stored `false` is off, so an install that never touched the switch gets
+    the workspace and one that turned it off keeps its choice.
     """
-    return read_prefs().get("workspace_tabs_enabled") is True
+    return read_prefs().get("workspace_tabs_enabled") is not False
 
 
 def task_summary_titles_enabled() -> bool:
@@ -1377,22 +1383,22 @@ def _prefs_response() -> dict:
         "chat_recap": {"enabled": chat_recap_enabled()},
         # Breakout side chats (opt-in beta, `breakout_enabled`).
         "breakout": {"enabled": breakout_enabled()},
-        # Experts (experimental, `experts_enabled`; env can force it).
+        # Experts (`experts_enabled`, on by default; env can force it).
         "experts": {"enabled": experts_enabled()},
         # The slow in-canvas screenshot fallback on a Mac
         # (`canvas_shot_slow_fallback_enabled`; off by default).
         "canvas_shot": {"slow_fallback": canvas_shot_slow_fallback_enabled()},
         # The rail's extras — mode doors, free pins
-        # (`rail_extras_enabled`; off by default).
+        # (`rail_extras_enabled`; on by default).
         "rail_extras": {"enabled": rail_extras_enabled()},
         # The collapsed left sidebar's hover previews
         # (`left_rail_peek_enabled`; off by default).
         "left_rail_peek": {"enabled": left_rail_peek_enabled()},
         # Tabs on the left, one panel on the right
-        # (`workspace_tabs_enabled`; off by default).
+        # (`workspace_tabs_enabled`; on by default).
         "workspace_tabs": {"enabled": workspace_tabs_enabled()},
         # A workspace rail's three slots a section and its count items
-        # (`rail_section_cap_enabled`; off by default).
+        # (`rail_section_cap_enabled`; on by default).
         "rail_section_cap": {"enabled": rail_section_cap_enabled()},
         # Stable AI Tasks titles (`task_summary_titles_enabled`).
         "task_summary_titles": {"enabled": task_summary_titles_enabled()},

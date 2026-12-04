@@ -1,0 +1,8 @@
+{
+  "name": "onboarding-recorder",
+  "private": true,
+  "description": "Playwright driver for the onboarding clips; npm install here, run with system Chrome (channel 'chrome').",
+  "dependencies": {
+    "playwright-core": "1.56"
+  }
+}

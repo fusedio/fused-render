@@ -1,7 +1,7 @@
 // WHAT A NEW TAB LISTS, the React half shared by its two faces — the strip's
 // + menu (NewTabMenu, the host's document) and the `/new-tab` page (NewTab, a
 // tab's document): the stores read into newtab-lib's plain input, a row's
-// glyph, and the desk stamp an opened project or canvas leaves.
+// glyph, and the desk stamp an opened app or canvas leaves (the host's).
 import { openCurrentApp } from "@platform/lib/api";
 import { useThemedIconSrc } from "@platform/lib/app-icon-src";
 import { allBookmarks, isBookmarkMissing } from "@platform/lib/bookmarks";
@@ -57,12 +57,13 @@ export function useNewTabInput(home: string, deskNonce = 0): NewTabInput {
   };
 }
 
-/** A project or canvas opened from a new tab's list is opened on the desk
- *  too, as the sidebar's row does it: the stamp is what orders these lists
- *  (and it clears the row's unread dot). Every sidebar hears it: the other
- *  documents' by the storage nudge, THIS document's by the event — the +
- *  menu is drawn in the host, beside the sidebar, where a storage write is
- *  never heard. */
+/** An app or canvas opened in a tab is opened on the desk too, as the
+ *  sidebar's row does it: the stamp is what orders these lists (and it
+ *  clears the row's unread dot). The host stamps every such open itself
+ *  (WorkspaceHost, workspace-lib `deskOpenStamp`) — the + menu and the
+ *  `/new-tab` page no longer do. Every sidebar hears it: the other
+ *  documents' by the storage nudge, THIS document's by the event — the host
+ *  is beside the sidebar, where a storage write is never heard. */
 export function stampDeskOpen(deskPath: string): void {
   void openCurrentApp(deskPath).then(
     (r) => {

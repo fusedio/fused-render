@@ -15,12 +15,14 @@
 // The same 48px column the global sidebar collapses to, in the same vocabulary
 // (sidebar.css: .sidebar-rail-btn, .sidebar-rail-items, .sidebar-rail-scroll),
 // so the two edges of the window read as one idea. Top to bottom:
-//   - the panel glyph (platform/ui/PanelIcon) — the way back IN. Its other
-//     half, the Hide, is the first seat of the chat's own top row while the
-//     pane is up (ClaudeChat `onHidePane`): exactly one of the two is on
-//     screen at any moment, the explorer sidebar's own rule (SideChrome.tsx)
-//     — so beside the open pane the rail draws no glyph (and no pull seam:
-//     the pane's own seam resizes it).
+//   - THE NAV DOORS: Bots, Tasks and the + (below), where a panel glyph
+//     once stood. On a page there is no glyph: the way back into the shut
+//     pane is the pull seam, and the + (the Show button went with the nav
+//     doors). Beside a workspace's panel (rail-panel.ts) there is no Bots or
+//     Tasks door; while that panel is CLOSED the Tasks door's seat is the
+//     panel glyph (platform/ui/PanelIcon, right half), "Show the panel" — the
+//     other half of the panel's own "Hide the panel": exactly one of the two
+//     is on screen (rail-panel `drawsShowPanel`).
 //   - NEW TASK, at the head of the list (owner, 2026-10-28: "the + icon
 //     should be at the top of the list and it should show a new task modal
 //     when we click it, instead of opening the sidebar"). It opens the Tasks
@@ -486,7 +488,8 @@ import {
   useModeCards,
   type RailModeDoor,
 } from "./mode-peek-store";
-import { doorLook, drawsBotsDoor, drawsTasksDoor, panelShowsTask, railDrives, type RailPanel } from "./rail-panel";
+import { doorLook, drawsBotsDoor, drawsShowPanel, drawsTasksDoor, panelShowsTask, railDrives, type RailPanel } from "./rail-panel";
+import PanelIcon from "@platform/ui/PanelIcon";
 import type { DoorCardState } from "./door-card-store";
 
 /** No mode doors (a stable empty list). */
@@ -1102,7 +1105,7 @@ export function ClaudeRail({
   const [card, setCard] = usePlusCard<Card>();
   const cardRef = useRef(card);
   cardRef.current = card;
-  // THE PANEL GLYPH AND THE PULL SEAM: only while the pane is shut, and
+  // THE PULL SEAM: only while the pane is shut, and
   // never on the shell's fallback (no pane to show).
   // …nor beside a workspace's panel: it has its own seam and hide (WS-21).
   const chrome = !paneOpen && !favouritesOnly && !panel;
@@ -3652,12 +3655,14 @@ export function ClaudeRail({
   // door is the plain link to /tasks it was (tasks-peek-store
   // `tasksDoorAction`). The rail registers the door so the card stands level
   // with it.
-  // BESIDE A WORKSPACE'S OPEN PANEL THERE IS NO TASKS DOOR (rail-panel
-  // `drawsTasksDoor`; owner, 2026-12-01): the panel shows Claude's chats only.
-  // A card pinned on it stays where it stood (DoorCard keeps a held card's
-  // box while its door is gone), and comes back level with the door when the
-  // panel closes.
+  // BESIDE A WORKSPACE'S PANEL THERE IS NO TASKS DOOR, open or closed
+  // (rail-panel `drawsTasksDoor`; owner, 2026-12-03: "remove the tasks from
+  // right side"): the Tasks page is a tab on the left, and the door's seat is
+  // the show-panel button's (`showPanelDrawn`). A card pinned on a count item
+  // stays where it stood (DoorCard keeps a held card's box while its door is
+  // gone).
   const tasksDoorDrawn = drawsTasksDoor(panel);
+  const showPanelDrawn = drawsShowPanel(panel);
   const tasksDoorRef = useRef<HTMLAnchorElement | null>(null);
   // …and while it is not drawn, the count item last pressed stands in for it
   // (`pressMore`), until the door is back or this rail goes.
@@ -3800,7 +3805,7 @@ export function ClaudeRail({
   };
   const pressMore = (e: ReactMouseEvent<HTMLButtonElement>, seed: TasksSeed | null) => {
     hideHint();
-    // NO TASKS DOOR BESIDE THE OPEN PANEL (`tasksDoorDrawn`): the card stands
+    // NO TASKS DOOR BESIDE THE PANEL (`tasksDoorDrawn`): the card stands
     // level with the count item pressed instead — the item is its door. A
     // HELD card keeps where it stands (only its content swaps, below).
     if (!tasksDoorDrawn && !(tasksCardStore.state().up && tasksCardStore.state().held)) {
@@ -4837,8 +4842,10 @@ export function ClaudeRail({
         />
       )}
       {/* THE NAV DOORS' TOP: Bots, Tasks and the +, in
-          that order, where the panel glyph stood — on every rail, always; no
-          hairline between them (owner, 2026-11-08). */}
+          that order, where the panel glyph stood — on every page rail,
+          always; no hairline between them (owner, 2026-11-08). Beside a
+          workspace's panel: the show-panel button (closed panel only) and
+          the + (rail-panel.ts). */}
       <div className="claude-rail-nav">
         {/* THE BOTS DOOR (owner, 2026-11-08: "search, bots, tasks, +"): the
             Bots page, the left sidebar's row moved here; its pinned bots
@@ -4876,6 +4883,29 @@ export function ClaudeRail({
               {pinMark(botsUp && botsCard.held)}
             </>
           </a>
+        )}
+        {/* THE SHOW-PANEL BUTTON (rail-panel `drawsShowPanel`; owner,
+            2026-12-03: "instead show the expand sidebar icon, to expand the
+            sidebar"): the Tasks door's seat, beside the workspace's CLOSED
+            panel. A plain button — no card, no preview: its press opens the
+            panel on its home (`openHome`, the active tab's Claude home). */}
+        {showPanelDrawn && panel && (
+          <button
+            type="button"
+            data-rail-door="show-panel"
+            className={"sidebar-rail-btn claude-rail-item" + (panel.open ? " is-open" : "")}
+            {...doorHint(panel.open ? "Hide the panel" : "Show the panel", false, "none")}
+            aria-label={panel.open ? "Hide the panel" : "Show the panel"}
+            aria-pressed={panel.open}
+            onClick={() => {
+              hideHint();
+              // A TOGGLE that keeps its seat (owner, 2026-12-03).
+              if (panel.open) panel.hide();
+              else panel.openHome();
+            }}
+          >
+            <PanelIcon side="right" />
+          </button>
         )}
         {tasksDoorDrawn && <a
           ref={tasksDoorRef}

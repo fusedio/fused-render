@@ -1210,7 +1210,7 @@ class _MenuTarget(NSObject):
 
     def newWindow_(self, _s):
         # Also the Dock menu's item, where the app may be inactive. Always a
-        # new window, tabs mode or not (D1574): a new tab is ⌘T, the host's
+        # new window, tabs mode or not (D1580): a new tab is ⌘T, the host's
         # + menu (WS-44).
         NSApp.activateIgnoringOtherApps_(True)
         self._m.open(self._m.home_url)
@@ -1471,7 +1471,7 @@ class WindowManager:
         """Open ``url`` as a new tab of a host window — ``prefer``'s own
         when given (a window's own new-window open stays in that window),
         else the front host's — or, with None, that window's new tab menu
-        (no native caller since D1574: ⌘N opens a window). Brings the window forward. False when there is no such host, or
+        (no native caller since D1580: ⌘N opens a window). Brings the window forward. False when there is no such host, or
         ``url`` is no in-app page (`window_policy.is_tab_page`): the caller
         does what it did before. Main thread."""
         if url is not None and not window_policy.is_tab_page(url, self.port):

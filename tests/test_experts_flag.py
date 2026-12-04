@@ -47,7 +47,7 @@ def test_flag_env_and_pref(app_home, monkeypatch):
     assert not flag.on() and not prefs.experts_enabled()
     monkeypatch.delenv("FUSED_RENDER_EXPERTS")
     assert flag.on() and prefs.experts_enabled()
-    prefs.write_pref("experts_enabled", "yes")  # only a stored true is on
+    prefs.write_pref("experts_enabled", False)  # default on: only a stored false is off
     assert not flag.on() and not prefs.experts_enabled()
 
 
@@ -86,7 +86,7 @@ def test_prefs_get_and_put(client, monkeypatch):
     monkeypatch.setattr(scheduler, "stop", lambda: calls.append("stop"))
     monkeypatch.delenv("FUSED_RENDER_EXPERTS")
     st, body = _call(client, "GET", "/api/prefs")
-    assert st == 200 and json.loads(body)["experts"] == {"enabled": False}
+    assert st == 200 and json.loads(body)["experts"] == {"enabled": True}  # on by default
     r = urllib.request.Request(client.base + "/api/prefs", data=json.dumps({"experts_enabled": True}).encode(),
                                method="PUT", headers={"Content-Type": "application/json", "X-Fused": "1"})
     with urllib.request.urlopen(r) as resp:
