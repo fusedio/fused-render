@@ -533,6 +533,20 @@
 .chat-root .turn.assistant .seg-block:has(> .dot.is-inline) > :is(pre, .codeblock, .card) {
   overflow: hidden;
 }
+/* A REPLY THAT OPENS WITH A LIST OR A QUOTE (Akshil, 2026-12-04: "overlap
+   between claude icon and point"): a list's markers and a quote's rule stand in
+   the block's own left edge, which a float does not push — only the line boxes
+   move — so the disc sat on the first bullet (or number, or rule). The first
+   block of the text the mark leads is its own formatting context then: the
+   whole list stands beside the disc, its markers in one column, and the next
+   block is back at the column edge. `flow-root`, not `overflow`: nothing in
+   an item is clipped. (The mark is always the text's previous sibling — the
+   body's first child before the first text block, or SegmentView's
+   `inlineLead` inside it.) */
+.chat-root .turn.assistant .dot.is-inline + .seg-text > :is(ul, ol, blockquote):first-child,
+.chat-root .turn.assistant .dot.is-inline + .seg-block > .seg-text > :is(ul, ol, blockquote):first-child {
+  display: flow-root;
+}
 /* THE FOLDED EXCHANGE: one muted line, ellipsized; the whole line reopens it. */
 .chat-root .turn.assistant .turn-collapsed {
   display: block;
