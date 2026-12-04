@@ -550,8 +550,8 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
 .canvas-card-thumb {
   position: relative;
   aspect-ratio: 16 / 9;
-  /* The drawing's hover springs rewrite its transforms every frame: keep
-     that layout and paint inside the thumb, not the whole grid. */
+  /* Clips the drawing's hover zoom to the thumb's own corners. */
+  border-radius: 4px;
   contain: layout paint;
   display: flex;
   align-items: center;
@@ -612,6 +612,19 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   display: block;
   border-radius: 4px;
   background: var(--canvas-sketch-bg);
+  /* The card's hover: the drawing zooms in a touch. A transform only — the
+     compositor runs it, the SVG is never re-painted. */
+  transition: transform 0.25s ease;
+}
+
+.canvas-card:hover:not(.is-inert) .canvas-card-sketch {
+  transform: scale(1.04);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas-card-sketch {
+    transition: none;
+  }
 }
 
 /* Only a canvas with zero UDFs lands here — there is nothing to tile. */
