@@ -589,17 +589,9 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
 }
 
 /* A cloned canvas's minimap (CanvasSketch): the canvas's own dark ground and
-   dot grid in both themes, five node colours, edges in a light neutral. */
+   dot grid in both themes, five node colours, edges in a light neutral — the
+   `--canvas-sketch-*` tokens, in both palettes (tokens.css). */
 .canvas-card-sketch {
-  --canvas-sketch-bg: #141414;
-  --canvas-sketch-dot: #2a2c31;
-  --canvas-sketch-edge: #a3a9b5;
-  --canvas-sketch-udf: #3b82f6;
-  --canvas-sketch-map: #16a34a;
-  --canvas-sketch-chart: #f59e0b;
-  --canvas-sketch-input: #8b5cf6;
-  --canvas-sketch-other: #94a3b8;
-  --canvas-sketch-note: #eab308;
   position: absolute;
   inset: 0;
   width: 100%;
