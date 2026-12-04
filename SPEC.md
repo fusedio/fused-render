@@ -14231,8 +14231,9 @@ nothing here exists and nothing changes.
   (an OAuth start) stay real popups with their opener. The menu-bar Dock's
   tiles (an app — its app page, not its run window —, a bot), Window → Tasks, a Finder or deep-link
   open while the app runs, File → Open…, a menu-bar surface's new window and
-  an app window's title-bar Edit (folder) button — which then leaves the app
-  window as it is instead of switching it to the explorer —
+  the title-bar Edit (folder) button — which then leaves an app's run window
+  as it is instead of switching it to the explorer, and in a host window on
+  an app page adds the explorer tab beside it —
   open a tab of the front host window (the key one, else the last used) and
   bring it forward. The native ⌥Space launcher's picks never do (D1571): an
   app opens its own run window, a page / canvas / S3 row / the Bots row a
