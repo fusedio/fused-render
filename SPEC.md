@@ -13675,7 +13675,11 @@ nothing here exists and nothing changes.
   Reader, Annotate, Structure and Log Studio, every one that does (a test
   scans the templates) — and stays in the tab's URL while the mode is one of
   them; it leaves on a switch to a mode outside them and, once settled,
-  whenever the mode shown is outside them (a pasted link). A `_mode` whose
+  whenever the mode shown is outside them (a pasted link). On an app's page
+  (an `.html`/`.htm` file, which renders itself, `_render`) `view` is also the
+  app's own `fused.params` state: it is never dropped once settled, stays
+  across app ⇄ Code ⇄ Git, and goes only on a switch that crosses into or
+  out of a mode that reads one (D1579). A `_mode` whose
   drop would land the tab on a page another tab shows named no page of its
   own: that tab is shown (when this one was) and this one closes, as WS-46
   puts back a tab that stood on none.
