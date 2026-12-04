@@ -6902,7 +6902,8 @@ def _changes_answer(since: int, gen: int, keys, scope_dir: str) -> dict:
     # them `gen` would make the client skip it for good.
     wanted = set(keys) | set(rekeyed.values())
     rows, have = _narrowed(wanted, at_least=gen)
-    if have < gen:
+    lagging = have < gen
+    if lagging:
         # …BUT A SNAPSHOT PAST THE CLIENT IS NEWS, even one behind the watcher
         # (Akshil, 2026-12-04: a task continued after the usage limit kept its
         # red ring and "Retry now" on the Tasks tab for most of a minute while
@@ -6919,8 +6920,13 @@ def _changes_answer(since: int, gen: int, keys, scope_dir: str) -> dict:
         if part is None:
             return {"generation": since, "rows": [], "gone": [],
                     "drafts": {"changed": [], "gone": []}}
+        # The SAME translation the rows were narrowed with, cut to the
+        # window — never a second `_rekeyed_pendings`: a session stamped on a
+        # pending entry since the first one would name a row the narrowed
+        # list does not hold, and the pending key would go out `gone` with
+        # nothing to replace it (Bugbot, PR #2679).
         gen, keys = have, part
-        rekeyed = _rekeyed_pendings(keys)
+        rekeyed = {key: to for key, to in rekeyed.items() if key in keys}
         wanted = set(keys) | set(rekeyed.values())
         rows = [row for row in rows if row.get("key") in wanted]
     listed = {row["key"] for row in rows}
@@ -6931,6 +6937,11 @@ def _changes_answer(since: int, gen: int, keys, scope_dir: str) -> dict:
     # pending row leaves exactly as the session row arrives. What was broken
     # was the naked `gone` with no row behind it.
     gone = {key for key in keys if key not in listed}
+    # A rung pending key whose re-keyed row this snapshot does not hold yet
+    # is not gone — it is a swap a later answer completes (Bugbot, PR #2679).
+    # Lagging answers only: a caught-up snapshot keeps the old rule exactly.
+    if lagging:
+        gone -= {key for key, to in rekeyed.items() if to not in listed}
     # A pending message that has just RUN is now filed under its session id
     # (§5): the watcher names the session, the session is listed, and the
     # `pending:<entry>` row the client still shows is nobody's key. Name it
