@@ -2994,11 +2994,25 @@ def api_canvases_list(
         canvases, err, stale = _list_entries(env, allow_stale=not fresh, scope=scope)
         if err is not None:
             return err
+        # The card's minimap from the reference copy `fused canvas mirror`
+        # keeps under `<env>/<scope>/<name>` (D1476), as an own canvas's
+        # comes from its clone. Only when that folder's marker names this
+        # canvas: two team canvases can share a name, and the copy on disk is
+        # then one of them.
+        scope_dir = os.path.join(canvases_root(env), scope)
         shown = []
         for canvas in canvases:
-            if canvas.get("name") == "default":
+            name = canvas.get("name")
+            if name == "default":
                 continue
-            shown.append({**canvas, "cloned": False, "n_udfs": None, "mtime": None})
+            sketch = None
+            if isinstance(name, str) and _NAME_RE.fullmatch(name):
+                folder = os.path.join(scope_dir, name)
+                marker = canvas_marker.read(folder)
+                if marker is not None and marker.id and marker.id == canvas.get("id"):
+                    sketch = canvas_sketch.sketch(folder)
+            shown.append({**canvas, "cloned": False, "n_udfs": None, "mtime": None,
+                          "sketch": sketch})
         return {"canvases": shown, "stale": stale}
     canvases, err, stale = _list_entries(env, allow_stale=not fresh)
     if err is not None:
