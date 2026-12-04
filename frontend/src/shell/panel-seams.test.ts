@@ -1,8 +1,8 @@
-// The three draggable seams in the shell — sidebar | middle pane | side column —
-// and the two rules they now share:
+// The draggable seams in the shell — middle pane | side column (the sidebar
+// is a fixed rail with no seam) — and the two rules they share:
 //
 //   1. WHAT LIGHTS UP IS THE HAIRLINE, NOT THE HIT BOX. Every seam is a 1px line
-//      with a 5-6px invisible target around it, and each of the three used to
+//      with a 5-6px invisible target around it, and each of them used to
 //      paint that whole target on hover: the line appeared to grow five- or
 //      six-fold under the cursor (Akshil, 2026-09-10 — the seams read "a bit
 //      thick").
@@ -13,8 +13,8 @@
 //
 // Both are CSS-only facts about paint order, which no render test can see, so
 // they are asserted against the stylesheets themselves. Under shell/ rather
-// than apps/explorer/ because the sidebar seam is shell chrome and the file
-// reads sidebar.css alongside the explorer's two sheets.
+// than apps/explorer/ because the file also holds the shell sidebar to having
+// no seam (sidebar.css).
 //
 // The glow that rides the accent eases with it and is bounded at 3px: at 4px
 // the lit band measured ~9px, wider than the wash this replaced.
@@ -42,18 +42,8 @@ function block(css: string, selector: string): string {
 }
 
 describe("a draggable seam lights up its hairline, not its hit area", () => {
-  it("leaves the sidebar handle's own 6px box transparent, always", () => {
-    // The handle is the target for the pointer; #sidebar's border-right is the
-    // line. The accent goes on a 1px pseudo parked over that border (2px in,
-    // because SidebarFrame places the handle at `sidebarWidth - 3`).
-    expect(block(SIDEBAR_CSS, ".sidebar-resize-handle:hover::after,\n.sidebar-resize-handle.resizing::after"))
-      .toContain("background: var(--seam-hot)");
-    const line = block(SIDEBAR_CSS, ".sidebar-resize-handle::after");
-    expect(line).toContain("width: 1px");
-    expect(line).toContain("left: 2px");
-    expect(line).toContain("pointer-events: none");
-    // The old rule, which painted the whole hit box: it must not come back.
-    expect(SIDEBAR_CSS).not.toContain(".sidebar-resize-handle:hover,\n.sidebar-resize-handle.resizing {");
+  it("gives the sidebar no seam: it is a fixed rail, never resized", () => {
+    expect(SIDEBAR_CSS).not.toContain(".sidebar-resize-handle");
   });
 
   it("recolours the listing's one seam rather than stacking a second on it", () => {
@@ -80,13 +70,11 @@ describe("a draggable seam lights up its hairline, not its hit area", () => {
 
 describe("a seam's glow is bounded and eases with its colour", () => {
   const RULES: Array<[string, string]> = [
-    [SIDEBAR_CSS, ".sidebar-resize-handle:hover::after,\n.sidebar-resize-handle.resizing::after"],
     [EXPLORER_CSS, ".listing-split:has(.listing-divider:hover) .listing-pane-slot::before,\n.listing-split:has(.listing-divider.dragging) .listing-pane-slot::before"],
     [PREVIEW_CSS, ".preview-side-divider:hover::before,\n.preview-side-divider.dragging::before"],
     [PREVIEW_CSS, ".preview-side-reopen:hover::after"],
   ];
   const LINES: Array<[string, string]> = [
-    [SIDEBAR_CSS, ".sidebar-resize-handle::after"],
     [EXPLORER_CSS, ".listing-pane-slot::before"],
     [PREVIEW_CSS, ".preview-side-divider::before"],
     [PREVIEW_CSS, ".preview-side-reopen::after"],
@@ -152,16 +140,12 @@ describe("the side column's left border survives what the column frames", () => 
     expect(PREVIEW_CSS).not.toContain(".preview-side::before {");
   });
 
-  it("outranks the column's own grounds AND its pinned card, without isolating the column", () => {
+  it("outranks the column's own grounds AND its pinned card", () => {
     // z-index 3: above every z-index:auto positioned box the column paints
     // (`.chat-root`, `.c-chat`, whose opaque ground was the bug) and above the
     // z-index 2 boxes inside the chat (the open card used to be a sticky pin at
     // 2; it is plain flow now), which at a tie would win on tree order.
     // Still under the chat's transient popovers (4, 5), which should pass over.
     expect(block(PREVIEW_CSS, ".preview-side-divider")).toContain("z-index: 3");
-    // And `isolation: isolate` on the column is deliberately NOT the fix: it
-    // would scope `#annpop.sidebar`'s z-index 40 to the column, and the column
-    // (auto → 0) then loses to the middle pane's shown frame at z-index 1.
-    expect(block(PREVIEW_CSS, ".preview-side")).not.toContain("isolation");
   });
 });

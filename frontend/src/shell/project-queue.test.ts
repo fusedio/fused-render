@@ -18,11 +18,9 @@ const PAGE = readFileSync(join(SHELL, "Scheduled.tsx"), "utf8");
 const PREFS = readFileSync(join(SHELL, "settings/toggles.tsx"), "utf8");
 const REGISTRY = readFileSync(join(SHELL, "settings/registry.ts"), "utf8");
 const CONTROLS = readFileSync(join(SHELL, "settings/controls.tsx"), "utf8");
-const APPS = readFileSync(join(SHELL, "CurrentAppsSection.tsx"), "utf8");
 const LIB = readFileSync(join(SHELL, "tasks-lib.ts"), "utf8");
 const TASKS_CSS = readFileSync(join(SHELL, "../styles/tasks.css"), "utf8");
 const SCHEDULE_CSS = readFileSync(join(SHELL, "../styles/schedule.css"), "utf8");
-const SIDEBAR_CSS = readFileSync(join(SHELL, "../styles/sidebar.css"), "utf8");
 const TOKENS_CSS = readFileSync(join(SHELL, "../styles/tokens.css"), "utf8");
 /** The chat's own half of the queue's skin — an app stylesheet, read from the
  *  shell's suite because the COLOUR is one decision for the whole app and this
@@ -504,22 +502,3 @@ describe("the page holds the optimistic claims, not the view", () => {
   });
 });
 
-describe("the sidebar", () => {
-  it("says '· 2 queued' in words, and keeps its one dot for running", () => {
-    // The row already spends its one dot slot on running-or-unread, and what a
-    // reader wants from a queue is the NUMBER, which a dot cannot say. The WORD
-    // is "queued" — the status word, said the same way in the count
-    // (tasks-lib.queuedLabel, Akshil 2026-09-21).
-    expect(APPS).toContain('<span className="current-app-queued">{"· " + queuedLabel(app.queued)}</span>');
-    expect(APPS).toContain("{app.queued > 0 && (");
-    expect(APPS).toContain("rows.filter((r) => isQueued(r)).map((r) => r.project");
-    expect(css(SIDEBAR_CSS)).toContain(".current-app-queued {");
-    // …and it gives way before the app's NAME does — identity outranks state.
-    const rule = css(SIDEBAR_CSS).slice(
-      css(SIDEBAR_CSS).indexOf(".current-app-queued {"),
-      css(SIDEBAR_CSS).indexOf("}", css(SIDEBAR_CSS).indexOf(".current-app-queued {")),
-    );
-    expect(rule).toContain("min-width: 0");
-    expect(rule).toContain("text-overflow: ellipsis");
-  });
-});

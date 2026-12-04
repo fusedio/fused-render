@@ -6,7 +6,6 @@
 // run on: window A's timings, a press pins, the door's toggle or the ×
 // closes — and with no card to stand (`ready` false) the door's press opens
 // the page's Git panel instead (it has no page of its own to link to).
-import { useSyncExternalStore } from "react";
 import type { Timers } from "./rail-peek-lib";
 import { createDoorCardStore, type DoorCardState } from "./door-card-store";
 
@@ -58,18 +57,6 @@ export function forgetGitCardRail(rail: HTMLElement): void {
   setOpener(null);
 }
 export const gitCardRail = (): HTMLElement | null => opener;
-export function useGitCardRail(): HTMLElement | null {
-  return useSyncExternalStore(
-    (fn) => {
-      openerSubs.add(fn);
-      return () => {
-        openerSubs.delete(fn);
-      };
-    },
-    gitCardRail,
-    gitCardRail,
-  );
-}
 
 /** WHAT A PRESS ON THE GIT DOOR DOES: a button, not a link, so a modified
  *  press is a plain one (no tab to open). No card to stand: the page's Git

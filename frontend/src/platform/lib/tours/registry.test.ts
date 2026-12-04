@@ -2,9 +2,7 @@ import { describe, expect, it } from "bun:test";
 import type { DriveStep } from "driver.js";
 import {
   TOURS,
-  autoStartTourFor,
   presentSteps,
-  seenKey,
   tourById,
   type FlowStep,
 } from "@platform/lib/tours/registry";
@@ -66,34 +64,25 @@ describe("registry", () => {
     expect(tourById("home")?.title).toBe("Home");
     expect(tourById("nope")).toBeNull();
   });
-
-  it("namespaces seen keys under v2, never the old single key", () => {
-    expect(seenKey("home")).toBe("fused.tour.v2.home");
-  });
 });
 
-describe("autoStartTourFor", () => {
+describe("matches", () => {
+  const about = (pathname: string) => TOURS.find((t) => t.matches(pathname))?.id ?? null;
+
   it("matches each surface on its own route", () => {
-    expect(autoStartTourFor("/home")?.id).toBe("home");
-    expect(autoStartTourFor("/tasks")?.id).toBe("tasks");
-    expect(autoStartTourFor("/ai-models")?.id).toBe("ai");
-    expect(autoStartTourFor("/ai-models/benchmark")?.id).toBe("ai");
+    expect(about("/home")).toBe("home");
+    expect(about("/tasks")).toBe("tasks");
+    expect(about("/ai-models")).toBe("ai");
+    expect(about("/ai-models/benchmark")).toBe("ai");
+    expect(about("/explorer/view/tmp")).toBe("explorer");
   });
 
   it("matches nothing on a route no tour is about", () => {
-    expect(autoStartTourFor("/")).toBeNull();
-    expect(autoStartTourFor("/apps")).toBeNull();
-    expect(autoStartTourFor("/preferences")).toBeNull();
+    expect(about("/")).toBeNull();
+    expect(about("/apps")).toBeNull();
+    expect(about("/preferences")).toBeNull();
     // A near-miss must not match: the AI tour is about the page's own tabs.
-    expect(autoStartTourFor("/ai-models-something")).toBeNull();
-  });
-
-  it("never auto-fires the explorer tour, on its own route or any other", () => {
-    expect(autoStartTourFor("/explorer")).toBeNull();
-    expect(autoStartTourFor("/explorer/view/tmp")).toBeNull();
-    // …while the tour itself still knows which route it is about, so the
-    // replay menu's steps are found there.
-    expect(tourById("explorer")?.matches("/explorer/view/tmp")).toBe(true);
+    expect(about("/ai-models-something")).toBeNull();
   });
 });
 

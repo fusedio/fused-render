@@ -47,11 +47,6 @@ def preview() -> str:
 
 
 @pytest.fixture(scope="module")
-def preview_sidebar() -> str:
-    return _read("PreviewSidebar.tsx")
-
-
-@pytest.fixture(scope="module")
 def listing() -> str:
     return _read("Listing.tsx")
 
@@ -63,11 +58,10 @@ def listing_pane() -> str:
 
 # ------------------------------------------------------------- no more push
 
-def test_the_push_mechanism_is_gone_from_every_surface(preview, preview_sidebar,
-                                                         listing, listing_pane):
+def test_the_push_mechanism_is_gone_from_every_surface(preview, listing, listing_pane):
     """No `_fused_ask` query param, and no caching module resurrected in its
     place, on either surface."""
-    for label, src in [("Preview.tsx", preview), ("PreviewSidebar.tsx", preview_sidebar),
+    for label, src in [("Preview.tsx", preview),
                         ("Listing.tsx", listing), ("ListingPreviewPane.tsx", listing_pane)]:
         # The literal QUOTED param form, not the bare word: these files' own
         # comments record the round-1 shape in prose (the repo's convention),
@@ -135,7 +129,7 @@ def test_previews_cross_navigation_pull_stands_down_for_the_folder_peek(preview)
     # three this test originally pinned — a re-stage while this surface
     # never left `fsPath` changes none of the other three, and without it
     # the effect would never re-run. See pending-claude-ask.ts's own header.
-    fn = fn[:fn.index("}, [fsPath, claudeAskRoute, suppressForListing, askVersion]);") + 1]
+    fn = fn[:fn.index("}, [fsPath, claudeAskReady, suppressForListing, askVersion]);") + 1]
     assert "if (suppressForListing) return;" in fn
 
 
@@ -179,7 +173,7 @@ def test_preview_abandons_a_still_pending_ask_on_file_navigation(preview):
     `paneKey`), so without an explicit clear the ref would sit there until an
     UNRELATED later file's claude sidebar opened and pulled someone else's
     error. round 3 additionally makes the STORE itself conditional on
-    `claudeAskRoute` (never store for a target that is not ready), so this
+    `claudeAskReady` (never store for a target that is not ready), so this
     clear is now a backstop for the narrower race — a navigation landing
     between confirming readiness and the switch completing — rather than the
     only guard."""
@@ -191,13 +185,13 @@ def test_preview_abandons_a_still_pending_ask_on_file_navigation(preview):
 def test_preview_never_stores_a_seed_it_has_not_confirmed_can_be_shown(preview):
     """review #804 round 3 finding 3, closed at the source: the action stored
     in `claudeAskActionRef` returns `false` (and stores nothing) when
-    `claudeAskRoute` is `null` — the honest "not ready anywhere, right now"
-    answer `resolveClaudeAskRoute` (lib/claude-ask.ts) computes from this
-    render's OWN gate state, checked before any store or switch happens."""
+    `claudeAskReady` is false — the honest "not ready, right now" answer
+    `claudeEntryReady` (lib/claude-ask.ts) computes from this render's OWN
+    gate state, checked before any store or switch happens."""
     action = preview[preview.index("claudeAskActionRef.current = (text: string) => {"):]
     action = action[:action.index("\n    };")]
-    assert "if (claudeAskRoute === null) return false;" in action
-    assert action.index("if (claudeAskRoute === null) return false;") < action.index("claudeSeedRef.current = text;")
+    assert "if (!claudeAskReady) return false;" in action
+    assert action.index("if (!claudeAskReady) return false;") < action.index("claudeSeedRef.current = text;")
 
 
 def test_a_delivered_ask_remounts_the_chat_and_nothing_else(preview, listing):
@@ -208,7 +202,6 @@ def test_a_delivered_ask_remounts_the_chat_and_nothing_else(preview, listing):
     assert ("m === CHAT_MODE ? `claude:${askDelivery ? askDelivery.seq : 0}` : m;"
             in preview)
     assert "key={claudeMountKey(m)}" in preview          # the content pane
-    assert "key={claudeMountKey(CHAT_MODE)}" in preview  # the sidebar mount
     assert "claudeFrameKey" not in preview
     assert "`${paneKey(paneSide, fsPath)}:${askDelivery ? askDelivery.seq : 0}`" in listing
 
@@ -250,18 +243,16 @@ def test_listing_pane_no_longer_takes_a_seed_prop(listing_pane):
 
 def test_preview_falls_back_to_the_content_mode_switch_with_no_sidebar(preview):
     """review #804 round 3 finding 1: a repo folder opened at `?_mode=git`
-    renders the git template as Preview's MAIN BODY, where `splitCapable` is
-    false (`stat.is_dir` is true) — no sidebar exists, and the pre-fix hook
-    installed nothing at all there, a real regression against main (where
-    `adviseOnError` worked standalone). `resolveClaudeAskRoute` routes to the
-    ordinary content-mode switch (`setMode`) in exactly that case."""
-    assert "import { takeClaudeAsk, claudeEntryReady, resolveClaudeAskRoute }" in preview
+    renders the git template as Preview's MAIN BODY — no side column exists,
+    and the pre-fix hook installed nothing at all there, a real regression
+    against main (where `adviseOnError` worked standalone). The ask goes to
+    the ordinary content-mode switch (`setMode`)."""
+    assert "import { takeClaudeAsk, claudeEntryReady }" in preview
     action = preview[preview.index("claudeAskActionRef.current = (text: string) => {"):]
     action = action[:action.index("\n    };")]
-    assert 'if (claudeAskRoute === "side") {' in action
-    assert "setSide(\"claude\");" in action
-    assert "void setMode(\"claude\");" in action
-    assert "const claudeAskRoute = resolveClaudeAskRoute({" in preview
+    assert 'void setMode("claude");' in action
+    assert "setSide(" not in action
+    assert "const claudeAskReady = claudeEntryReady(" in preview
 
 
 def test_preview_suppresses_its_own_hook_while_hosting_the_folder_peek(preview):

@@ -1,7 +1,6 @@
-// The file-explorer walkthrough — replay only (`autoStart: false`). It was the
-// whole first-run tour once; the three surface tours own that moment now, and
-// this is what is left of it: four controls a plain folder view always has,
-// walked left to right along its own crumb bar and then across to the pane.
+// The file-explorer walkthrough. It was the whole first-run tour once; this is
+// what is left of it: four controls a plain folder view always has, walked left
+// to right along its own crumb bar and then across to the pane.
 //
 // Every step is one short phrase. A replay is read in a second or skipped, so
 // the copy names the control's job with a concrete verb and stops there — the
@@ -36,7 +35,6 @@ export const explorerTour: Tour = {
     const { viewUrlForFsPath } = await import("@platform/lib/router");
     return viewUrlForFsPath((await getConfig()).home);
   },
-  autoStart: false,
   steps: () => [
     // The bar's own box, not `.crumbs` inside it: over a folder the bar portals
     // into the listing's column (listing/folder-chrome.ts) and carries the

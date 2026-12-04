@@ -17,8 +17,8 @@
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  /* Just under the path bar (a tab's sits at about 43–72px; a plain window's
-     higher), in every window size. */
+  /* Just under the path bar (a tab's sits at about 43–72px), in every window
+     size. */
   padding: 48px 16px 16px;
   box-sizing: border-box;
   background: var(--scrim);

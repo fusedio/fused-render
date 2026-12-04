@@ -26,7 +26,6 @@ import {
 import {
   CanvasesControl,
   CanvasesEmbedProxyControl,
-  WorkspaceTabsControl,
   GitSyncControl,
   LivePreviewsControl,
   MonitorControl,
@@ -107,7 +106,6 @@ export const CONTROLS: Record<SettingId, ComponentType<PrefControlProps>> = {
   "rebuild-index": RebuildIndexControl,
   canvases: CanvasesControl,
   "canvases-embed-proxy": CanvasesEmbedProxyControl,
-  "workspace-tabs": WorkspaceTabsControl,
   monitor: MonitorControl,
   reader: ReaderControl,
   "chromium-windows": ChromiumWindowsControl,

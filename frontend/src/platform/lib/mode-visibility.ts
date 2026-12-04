@@ -184,38 +184,6 @@ export function partitionModes(entries: TemplateEntry[]): {
   };
 }
 
-// The sidebar switcher's order: SIDEBAR_MODES', not the registry's.
-//
-// The registry ranks views for a FILE TYPE — which of `.png`'s viewers should
-// open first — and that is a genuinely different question from how the companions
-// rank against each other, which is the same answer for every file: the chat, then
-// the working tree, then the app's MCP tools. It also has to be a rule here
-// because the list is ASSEMBLED rather than read: `git` and `mcp` are borrowed
-// from the parent folder (see above) and appended, so leaving the order to the
-// input would rank them by where the assembly happened to put them rather than
-// by what they are.
-//
-// Stable within a rank, so an unknown companion (a user registry binding one of
-// its own into this half) keeps its relative position at the end rather than
-// being reshuffled.
-export function orderSidebarModes(entries: TemplateEntry[]): TemplateEntry[] {
-  const rank = (mode: string) => {
-    const i = (SIDEBAR_MODES as readonly string[]).indexOf(mode);
-    return i === -1 ? SIDEBAR_MODES.length : i;
-  };
-  return [...entries].sort((a, b) => rank(a.mode) - rank(b.mode));
-}
-
-// Which sidebar mode a bare "open the sidebar" lands on: SIDEBAR_MODES order,
-// not the registry's, because this is a preference between the companions (the
-// chat first — it is the one users open the sidebar FOR) rather than a ranking of
-// views for a file type. Falls through to whatever IS on offer so a file whose
-// only companion is one nothing here ranks still opens something.
-export function defaultSidebarMode(sidebar: TemplateEntry[]): string | null {
-  for (const mode of SIDEBAR_MODES) if (sidebar.some((e) => e.mode === mode)) return mode;
-  return sidebar[0]?.mode ?? null;
-}
-
 // Order-preserving filter — the registry's own ranking is the menu order.
 export function visibleModes(
   entries: TemplateEntry[],

@@ -8,10 +8,7 @@ import { readFileSync } from "node:fs";
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
 
-for (const [name, rel] of [
-  ["PreviewSidebar", "./PreviewSidebar.tsx"],
-  ["ListingPreviewPane", "./ListingPreviewPane.tsx"],
-] as const) {
+for (const [name, rel] of [["ListingPreviewPane", "./ListingPreviewPane.tsx"]] as const) {
   test(`${name}: close button only when not maximized, lead slot only when maximized`, () => {
     const src = read(rel);
     const m = src.match(

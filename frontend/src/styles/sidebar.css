@@ -1,193 +1,26 @@
-/* Sidebar — the 232px basis is only the pre-hydration default; the component
-   overrides flex-basis/width inline from persisted state (drag to resize). */
+/* The sidebar — always the icon rail (SidebarFrame): its 48px and its
+   column are `#sidebar.sidebar-collapsed` below. */
 #sidebar {
-  flex: 0 0 232px;
-  width: 232px;
   display: flex;
   flex-direction: column;
   background: var(--bg-alt);
   border-right: 1px solid var(--border);
   overflow-y: auto;
-  /* Collapsing squeezes the rows before the subtree swaps; without this the
-     squeeze pops a horizontal scrollbar for the length of the animation. */
   overflow-x: hidden;
-  /* Collapse/expand glides instead of jumping 232px → 10px. Suppressed during a
-     resize drag (below): a transition there would make the edge chase the
-     cursor. */
-  transition:
-    flex-basis var(--dur-panel) var(--ease-out),
-    width var(--dur-panel) var(--ease-out);
 }
 
-/* Set while the resize handle is captured (Sidebar.tsx `resizing`). */
-#sidebar.sidebar-no-transition {
-  transition: none;
-}
-
-/* THE TUCK — the 200ms a collapsing sidebar spends still holding its expanded
-   contents (SidebarFrame `tucking`).
- *
- * Without it the collapse was a CLIP: the rail subtree swapped in on the frame
- * the flag flipped, and `overflow-x: hidden` above simply cut the panel down to
- * 44px over the next 200ms. The width transition was animating a box with
- * nothing moving inside it, which reads as the window eating the panel rather
- * than as the panel leaving.
- *
- * Now the expanded children stay for exactly that long and go with the box:
- * `opacity 1 → 0` and a slide to the LEFT, a little further than the rail's own
- * 44px so nothing is still visible in the strip when the swap happens, plus the
- * small downward drift that keeps it from reading as a pure horizontal wipe.
- * The 250/59 pair is Notion's, measured
- * (.claude-design/task-side-peek/notion-side-peek-notes.md §10).
- *
- * `pointer-events: none` because these rows are on their way out — a click
- * landing on a nav item mid-tuck would navigate somewhere the reader is
- * watching disappear. `prefers-reduced-motion` collapses the durations through
- * the blanket rule in styles/reduced-motion.css, so the tuck simply happens at
- * once there; the component's 200ms hold is then a hold over nothing visible,
- * which is correct rather than merely harmless. */
-#sidebar.sidebar-tucking {
-  overflow: hidden;
-}
-
-#sidebar.sidebar-tucking > * {
-  /* Beats `sidebar-content-in` above, which is an ENTRANCE and would otherwise
-     replay on these very children as the box around them re-renders. */
-  animation: none;
-  /* Held at the width the panel HAD (the component hands it over inline), or
-     the rows would be squeezed by the narrowing box — which is the clip this
-     exists to replace. */
-  width: var(--sidebar-tuck-w, 232px);
-  max-width: none;
-  opacity: 0;
-  transform: translate(calc(20px - var(--sidebar-tuck-w, 232px)), 59px);
-  pointer-events: none;
-  transition:
-    opacity var(--dur-slow) var(--ease-out),
-    transform var(--dur-slow) var(--ease-out);
-}
-
-/* The collapsed strip and the expanded rows are two different subtrees, swapped
-   at the animation boundary; fading whichever one is newly mounted keeps that
-   swap from reading as a pop. Only replays on a real subtree swap — React reuses
-   these children across ordinary re-renders. */
-#sidebar > * {
-  animation: sidebar-content-in var(--dur-panel) var(--ease-out);
-}
-
-@keyframes sidebar-content-in {
-  from {
-    opacity: 0;
-  }
-}
-
-/* …but not the document's FIRST mount (SidebarFrame `atBoot`, until the
-   reader's first collapse or expand): that is a reload, not a swap, and the
-   fade made every reload read as the sidebar arriving in stages — an empty
-   column, then dimmed rows, then the rows. A section inserted later at boot
-   (none should be: the desk and the Canvases switch paint from their memos)
-   lands as it is, too. */
-#sidebar.sidebar-at-boot > * {
-  animation: none;
-}
-
-/* Drag handle riding the sidebar's right border. Fixed-positioned (the
-   component sets `left` inline) so the sidebar's own overflow-y scroll can't
-   clip or move it; a 6px hit area around the 1px border line.
- *
- * ON THE COLLAPSED RAIL TOO, at its 44px edge — the drag reads both ways, so the
- * gesture that shut the sidebar is the gesture that brings it back. It is also
- * why the element is rendered as a SIBLING of #sidebar rather than a child
- * (SidebarFrame): the rail and the expanded sidebar are different subtrees, and
- * a handle inside each would be unmounted mid-drag at the exact moment the pull
- * crosses its threshold — which is capture lost, and a gesture that dies on
- * success. */
-.sidebar-resize-handle {
-  position: fixed;
-  top: 0;
-  width: 6px;
-  height: 100vh;
-  cursor: col-resize;
-  /* Touch input: without this the browser claims the drag as a pan/scroll
-     and fires pointercancel mid-resize, despite pointer capture. */
-  touch-action: none;
-  z-index: 10;
-}
-
-/* WHAT LIGHTS UP IS THE HAIRLINE, NOT THE HIT BOX (Akshil, 2026-09-10: the
-   seams read "a bit thick"). The 6px above is a target for the pointer, and
-   painting the whole of it turned a 1px seam into a 6px accent wash the moment
-   the cursor crossed it — the divider appeared to grow six-fold on hover, which
-   is the thickness that was being complained about. So the handle draws a 1px
-   line of its own, parked exactly over #sidebar's border-right (the component
-   places the handle at `sidebarWidth - 3`, so that border is 2px in), and only
-   that line takes the accent. The hit area itself never paints.
-
-   Same treatment, same offsets in kind, on every other seam in the app
-   (.listing-divider, .preview-side-divider, .preview-side-reopen). */
-.sidebar-resize-handle::after {
-  content: "";
-  position: absolute;
-  left: 2px;
-  top: 0;
-  bottom: 0;
-  width: 1px;
-  background: transparent;
-  /* Inert to the pointer like the other three hairlines — the host is the drag
-     target and a pseudo would only ever dispatch to it anyway. */
-  pointer-events: none;
-  transition:
-    background var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur-fast) var(--ease-out);
-}
-
-.sidebar-resize-handle:hover::after,
-.sidebar-resize-handle.resizing::after {
-  background: var(--seam-hot);
-  /* A breath of glow, so a 1px line is still findable on a dark panel edge.
-     3px, not more: at 4px the lit band was ~9px wide — wider than the 6px wash
-     this replaces, which would have re-thickened the seam it set out to thin.
-     The glow eases with the colour (both in the transition above) so it does
-     not snap in ahead of the line. */
-  box-shadow: 0 0 3px color-mix(in srgb, var(--seam-hot) 35%, transparent);
-}
-
-/* While a drag is captured, keep the cursor stable and text unselected
-   everywhere the pointer sweeps. */
-body:has(.sidebar-resize-handle.resizing) {
-  cursor: col-resize;
-  user-select: none;
-}
-
-/* Collapse toggle in the brand row, pushed to the right edge. An X (owner,
-   2026-11-05) in the SAME 28px chassis and hover wash as the collapsed rail's
-   expand button (`.sidebar-rail-btn`), so the two halves of one toggle feel
-   alike under the pointer. The negative block margin keeps the brand row's
-   height what the old 20px button made it; -1px right keeps the glyph's x. */
-.sidebar-collapse-btn {
-  margin: -4px -1px -4px auto;
-}
-
-/* Collapsed sidebar = an icon rail: the reopen control on top (the SAME one
-   on every route — an explorer-only topbar button briefly competed with it,
-   so which control you reached for depended on where you were), then the
-   owner's section icons (SidebarRailItem). 48px holds a centred column of the
-   28px controls the bars use, self-contained — no tab protruding over
-   #content like the old 20px strip needed. 48 and not 44 (owner, 2026-10-08:
-   "keep the icon almost the same position when open and close"): a 28px
-   button centred in 48 puts its glyph's centre on x=24, which is where the
-   expanded Projects and Favourites glyphs sit (8 + 4 + 12; the nav rows' are
-   2px further in). In 44 the rail's column stood 2–4px left of every expanded
-   icon, so each collapse nudged the whole column sideways. */
+/* An icon rail: the owner's head item on top (the shell's Fused mark, Home),
+   then its icons (SidebarRailItem). 48px holds a centred column of the 28px
+   controls the bars use (owner, 2026-10-08: 48 and not 44 — a 28px button
+   centred in 48 puts its glyph's centre on x=24). */
 #sidebar.sidebar-collapsed {
   flex: 0 0 48px;
   width: 48px;
   align-items: center;
   /* The rail's dividers (.sidebar-rail-sep, where it is argued). */
   --rail-sep: color-mix(in srgb, var(--fg) 22%, transparent);
-  /* Puts the expand control's centre on 24px — the line the sidebar header,
-     #breadcrumb and the app header all stand on — so the control keeps its
-     position across collapse and expand, on every route. */
+  /* Puts the head's centre on 24px — the line #breadcrumb and the app
+     header stand on. */
   padding-top: 10px;
   padding-bottom: 10px;
 }
@@ -209,8 +42,7 @@ body:has(.sidebar-resize-handle.resizing) {
   cursor: pointer;
 }
 
-/* Rail items come in two dialects (SidebarRailItem): <button> for "expand to
-   this section", <a> for "navigate there, stay collapsed" — one look. */
+/* Rail items are links: navigate there (SidebarRailItem). */
 a.sidebar-rail-btn {
   text-decoration: none;
 }
@@ -220,7 +52,7 @@ a.sidebar-rail-btn {
   color: var(--fg);
 }
 
-/* Same current-place treatment as .sidebar-item.active, on the icon alone. */
+/* The current place: the hover wash, held. */
 .sidebar-rail-btn.active {
   background: rgba(var(--tint), 0.08);
   color: var(--fg);
@@ -232,10 +64,10 @@ a.sidebar-rail-btn {
   color: var(--fg);
 }
 
-/* Section icons sit apart from the expand control: a hairline divider says
-   "these are the sidebar's contents, that is its chrome". flex: 1 so a
-   pinBottom cluster (the shell's settings icons) can push to the bottom edge,
-   mirroring the expanded sidebar's layout. */
+/* The icons sit apart from the head: a hairline divider says "these are the
+   sidebar's contents, that is its chrome". flex: 1 so a pinBottom cluster
+   (the favourites, or the setup ring and Settings) can push to the bottom
+   edge. */
 .sidebar-rail-items {
   display: flex;
   flex-direction: column;
@@ -248,34 +80,9 @@ a.sidebar-rail-btn {
   min-height: 0;
 }
 
-/* The rail's scrolling middle (SidebarRailItem.scrolls — the shell's project
-   and pinned-bookmark doors): on a short window THIS box scrolls (no bar, the
-   rail is 44px wide) and the nav icons above and the pinBottom cluster below
-   stay put. Shrinks to nothing before anything else does. */
-.sidebar-rail-scroll {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  width: 100%;
-  flex: 0 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  scrollbar-width: none;
-  /* Room for a focus ring on the clipped edges: 2px outline + 1px offset. */
-  padding: 3px 0;
-  margin: -3px 0;
-}
-.sidebar-rail-scroll::-webkit-scrollbar {
-  display: none;
-}
-
-/* Rail doors into the Projects, Canvases and Favourites sections (GlobalSidebar). THE
-   EXPANDED ROW'S SIZES, exactly (.current-app-icon, .bookmark-glyph below):
-   24px svg, 22px raster, 15px glyph / 19px custom emoji. They were 16/14 —
-   the nav icons' size — so every app icon shrank by a third on collapse and
-   grew back on expand (owner, 2026-10-08: "make the icon size the same when
-   open and close"). The nav icons ARE 16px at both widths and stay so. */
+/* Recent's app and canvas icons and the favourites (GlobalSidebar): 24px
+   svg, 22px raster, 15px glyph / 19px custom emoji (owner, 2026-10-08). The
+   nav icons are 16px. */
 .sidebar-rail-app-icon {
   width: 24px;
   height: 24px;
@@ -287,7 +94,7 @@ a.sidebar-rail-btn {
   width: 22px;
   height: 22px;
 }
-/* The Canvases section's row tile (CanvasTile, 24px — the app icons' size above), on the rail. */
+/* A canvas's tile (CanvasTile, 24px — the app icons' size above). */
 .sidebar-rail-canvas-glyph {
   display: flex;
   line-height: 1;
@@ -299,16 +106,10 @@ a.sidebar-rail-btn {
 .sidebar-rail-bm-glyph.custom-icon {
   font-size: 19px;
 }
-/* The Projects section's "+ New app" row, on the rail: the row's own glyph
-   (.current-app-new .current-app-glyph), 14px. */
-.sidebar-rail-new-glyph {
-  font-size: 14px;
-  line-height: 1;
-}
 
 /* The rail's tooltip (SidebarFrame `railTip`): the Tasks page's `[data-tip]`
-   look (schedule.css), beside the icon instead of under it, and fixed so the
-   scrolling middle cannot clip it. Quick: 120ms, not the native title's
+   look (schedule.css), beside the icon instead of under it, and fixed so
+   nothing in the rail can clip it. Quick: 120ms, not the native title's
    second. */
 .sidebar-rail-tip {
   position: fixed;
@@ -336,25 +137,20 @@ a.sidebar-rail-btn {
   }
 }
 
-/* Group boundary inside the rail — stands in for the expanded sidebar's
-   uppercase headings. Its own colour, not --border: against --bg-alt the
-   panel border is ~1.3:1 and the line vanished (owner, 2026-10-08: "the
-   separator doesn't have enough contrast"). The foreground at 22% lands
-   ~2.2:1 in both themes — a rule you can see, still quieter than any glyph
-   beside it. The rail's top divider (.sidebar-rail-items) wears the same. */
+/* Group boundary inside the rail. Its own colour, not --border: against
+   --bg-alt the panel border is ~1.3:1 and the line vanished (owner,
+   2026-10-08: "the separator doesn't have enough contrast"). The foreground
+   at 22% lands ~2.2:1 in both themes — a rule you can see, still quieter than
+   any glyph beside it. The rail's top divider (.sidebar-rail-items) wears the
+   same. */
 .sidebar-rail-sep {
   width: 28px;
   height: 1px;
   flex-shrink: 0;
-  /* 24px each side, not 4: the margin + heading it stands in for are ~48px
-     tall (20 + 28), so the rail's "+" and app icons land on the same y the
-     expanded "+ New app" and app rows hold (measured: 218/250/282 against
-     218/248/278). HALVED to 12 (owner, 2026-11-05): the section seams on
-     the collapsed rail read too loose. 4 (owner, 2026-11-09: "the separator
-     between expand sidebar and home is perfect spacing — use it everywhere"):
-     4 + the column's 4px gap = the top divider's 8px each side. The Claude
-     rail's dividers (claude-rail.css `.is-tight`, `.claude-rail-node-sep`)
-     wear the same. */
+  /* 4px (owner, 2026-11-09: the top divider's spacing, "use it
+     everywhere"): 4 + the column's 4px gap = the top divider's 8px each side.
+     The Claude rail's dividers (claude-rail.css `.is-tight`,
+     `.claude-rail-node-sep`) wear the same. */
   margin: 4px 0;
   background: var(--rail-sep);
 }
@@ -364,14 +160,13 @@ a.sidebar-rail-btn {
   flex: 1 1 auto;
 }
 
-/* RAIL ONLY — a workspace host's sidebar (SidebarFrame `railOnly`, owner
-   2026-12-03: "it will always be left rail"). No scroll anywhere: the shell
-   hands the column only as many icons as fit its measured height
-   (sidebar-rail-lib `fitTabsRail`), and this clip is the net under that sum,
-   whole icons or nothing showing past the bottom edge. The column is the
-   rail's full width (not shrink-to-fit around a 28px icon) so the clip never
-   cuts a focus ring or a dot at the sides; 3px under the last icon for its
-   ring, given back by the margin. */
+/* RAIL ONLY (SidebarFrame; owner 2026-12-03: "it will always be left
+   rail"). No scroll anywhere: the shell hands the column only as many icons
+   as fit its measured height (sidebar-rail-lib `fitTabsRail`), and this clip
+   is the net under that sum, whole icons or nothing showing past the bottom
+   edge. The column is the rail's full width (not shrink-to-fit around a 28px
+   icon) so the clip never cuts a focus ring or a dot at the sides; 3px under
+   the last icon for its ring, given back by the margin. */
 #sidebar.sidebar-rail-only {
   overflow: hidden;
 }
@@ -382,112 +177,22 @@ a.sidebar-rail-btn {
   margin-bottom: -3px;
 }
 
-/* The Fused mark on the rail's head (GlobalSidebar, a workspace host's Home):
-   the brand row's own mark and colour (`.sidebar-brand .logo`), at its 20px. */
+/* The Fused mark on the rail's head (GlobalSidebar: Home), in the accent at
+   its 20px. */
 .sidebar-rail-logo {
   display: flex;
   align-items: center;
   color: var(--accent);
 }
 
-/* Phones: give the whole width to the rendered view.
- *
- * The handle goes with it, and has to be named separately now that it is a
- * SIBLING of #sidebar rather than a child (SidebarFrame — see the handle's own
- * rule above for why it moved out). Left behind, it would be a 6px col-resize
- * strip floating down the left edge of a phone layout, resizing a sidebar that
- * is not on screen. */
+/* Phones: give the whole width to the rendered view. */
 @media (max-width: 700px) {
-  #sidebar,
-  .sidebar-resize-handle {
+  #sidebar {
     display: none;
   }
 }
 
-.sidebar-brand {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 14px 16px;
-  font-size: 13.5px;
-  font-weight: 650;
-  letter-spacing: 0.01em;
-  border-bottom: 1px solid var(--border);
-}
-
-/* Logo + name as one Home link: inherits the brand row's type, no underline;
-   min-width: 0 so brand-title's ellipsis keeps working inside the link. */
-.sidebar-brand .brand-home-link {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-  color: inherit;
-  text-decoration: none;
-}
-
-.sidebar-brand .brand-home-link:hover .brand-title {
-  color: var(--accent-soft);
-}
-
-.sidebar-brand .logo {
-  color: var(--accent);
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-}
-
-/* Title truncates when the sidebar is dragged narrow (min 180px) so the
-   brand row never overflows; logo and collapse button keep their size. */
-.sidebar-brand .brand-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* The version chip, on the Settings row's trailing edge (shell/GlobalSidebar):
-   a small outlined pill, quiet on purpose — it is a fact about the install, not
-   a control, so it must not out-shout the row it rides on. Background is a tint
-   wash rather than --bg-alt (the recipe .fh-index-chip uses), because the
-   sidebar IS --bg-alt and the chip would be an invisible ring on its own color.
-   Monospace + tabular figures so the pill doesn't change width when a digit
-   does. */
-.version-chip {
-  display: inline-flex;
-  align-items: center;
-  padding: 0 6px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: rgba(var(--tint), 0.05);
-  font-family: ui-monospace, Menlo, Consolas, monospace;
-  font-size: 9.5px;
-  line-height: 14px;
-  letter-spacing: 0.01em;
-  font-variant-numeric: tabular-nums;
-  color: var(--fg-muted);
-  white-space: nowrap;
-}
-
-.sidebar-section {
-  padding: 8px;
-}
-
-/* Consecutive heading groups in the shell's app-switcher (shell/ShellSidebar):
-   the group above already ends in its own 8px padding, so drop the next one's —
-   the heading's own top padding is the separation. Scoped to this class rather
-   than `.sidebar-section + .sidebar-section` so the explorer's bookmark/recents
-   stack (which sets its own spacing) is untouched. */
-.sidebar-group + .sidebar-group {
-  padding-top: 0;
-}
-
-/* The nav group's bottom seam is the Projects section's margin (see
-   .sidebar-current-apps); padding here would double it. */
-.sidebar-group {
-  padding-bottom: 0;
-}
-
+/* A nav row (shell/onboarding/SetupProgress `SetupProgressRow`). */
 .sidebar-item {
   display: flex;
   align-items: center;
@@ -498,24 +203,7 @@ a.sidebar-rail-btn {
   text-decoration: none;
   cursor: pointer;
   font-size: 13.5px;
-  /* The expand glide lays these rows out at every width between the rail's
-     44px and the settled one; a label allowed to wrap ("AI Models") spends
-     those frames as two lines — a phantom extra row that flashes in and out
-     of the nav. Never wrap: mid-glide the text clips at the sidebar's edge
-     (overflow-x: hidden above) instead of reflowing. */
   white-space: nowrap;
-}
-
-/* An ACTION row (NavItem without `href`, the Search row): a native button
-   wearing the link rows' look — the UA's border, fill, font and centring off.
-   Below `.sidebar-item:hover/.active` in specificity, so those still paint. */
-button.sidebar-item {
-  width: 100%;
-  border: none;
-  background: none;
-  font-family: inherit;
-  line-height: inherit;
-  text-align: left;
 }
 
 .sidebar-item:hover,
@@ -525,25 +213,12 @@ button.sidebar-item {
 
 .sidebar-item .icon {
   opacity: 0.85;
-  /* Anchors a dot the row wears ON its glyph (NavItem's `extra` — the Tasks
-     pulse dot). Without a positioned ancestor an absolutely-placed dot resolves
-     against the viewport and overflows the page by its own offset, which costs a
-     scrollbar in each axis — the bug account.css records for the Settings dot,
-     and the same reason .sidebar-rail-btn is relative.
-
-     POSITION ONLY — no `display` alongside it. `.sidebar-item` is a flex
-     container, so this span is a flex item and already blockified: its box is the
-     16px glyph exactly (measured — the span and the svg share one rect), which is
-     what the dot's -2px/-3px corner offsets are measured from. */
   position: relative;
 }
 
 /* -- The trailing slot on a nav row -------------------------------------------
-   Whatever the row has to say about the page behind it (SidebarFrame.NavItem's
-   `trailing`): the Tasks entry's "N running" and its unread count. ONE auto
-   margin, so the group parks at the row's end and the label keeps its place at
-   the start — a second one anywhere in this row would split the free space and
-   leave the group floating in the middle. */
+   ONE auto margin, so the group parks at the row's end and the label keeps
+   its place at the start. */
 .sidebar-item-trail {
   display: flex;
   align-items: center;
@@ -554,15 +229,9 @@ button.sidebar-item {
   flex: 0 0 auto;
 }
 
-/* -- The count chip, once ------------------------------------------------------
-   The bookmark FOLDER's nested count is where this shape was settled (a folder
-   row says "7" at its trailing edge), and the Tasks row's unread count is the
-   same kind of fact about a different container — so it is the same element,
-   not a lookalike. The skin lives here and both wear it; `.folder-count` keeps
-   only what is peculiar to a folder row (it is absolutely positioned over the
-   hover actions and fades for them, which a nav row has none of). A second
-   hand-tuned 10.5px pill is exactly how two counts in one sidebar end up half a
-   pixel and one shade apart. */
+/* -- The count chip -----------------------------------------------------------
+   A small muted pill; the Schedule's Beta tag (shell/Scheduled) wears it
+   with `.sidebar-beta-chip` below. */
 .sidebar-count-chip {
   font-size: 10.5px;
   line-height: 1;
@@ -584,143 +253,21 @@ button.sidebar-item {
   background: rgba(var(--accent-rgb), 0.12);
 }
 
-/* -- "N running" ---------------------------------------------------------------
-   The In Progress hue (--status-progress: the status ring's own yellow, so the
-   sidebar and the page name the state in one colour), with the ink SHIMMERING
-   while the work does — the same "something is happening that I am not driving"
-   a thinking indicator states. It is the one animation in this sidebar, and it
-   is load-bearing: it is what separates "2 running" as a live readout from "2
-   running" as a number that might be stale.
-
-   Drawn as a moving highlight through the text itself (background-clip: text)
-   rather than as a sweeping overlay, because the element is 60px of small type
-   with nothing behind it to sweep across.
-
-   THE WORDS NEVER FADE (Akshil, 2026-08-18: the label must stay readable the
-   whole way through). The first cut swept toward `--bg`, so the band travelling
-   across the text took each letter down to a whisper of the page colour as it
-   passed — a blink, not a shimmer, and for a third of the cycle the readout was
-   barely there. The travelling band is BRIGHTER than the resting ink now, never
-   dimmer: every stop is the full status hue or the status hue mixed toward
-   `--fg`, which raises contrast against the sidebar in BOTH themes (dark `--fg`
-   over the light theme's amber, light `--fg` over the dark theme's yellow). The
-   floor of the animation is therefore the flat, fully readable label the
-   reduced-motion arm below draws, and the motion only ever adds to it.
-
-   AND IT NEVER DISAPPEARS EITHER (Akshil, screenshot, 2026-08-18: the label
-   animated in and out). Not a fade and not a mount — a hole in the PAINT. With
-   `background-clip: text` the glyphs are a window onto the background and
-   `-webkit-text-fill-color: transparent` means there is no ink of their own
-   behind it, so anywhere the background does not reach, the letters are simply
-   not drawn. Two ways that was happening, and both are fixed here:
-
-     * THE SWEEP RAN OFF THE BOX. `no-repeat` plus a travel from 150% to -150%
-       put the whole gradient outside the element for most of the cycle, which
-       blanked the label and then brought it back — read, correctly, as the text
-       animating in and out. The travel now stays inside 100% → 0% (with a
-       300%-wide image, every position in that range still covers the box) and
-       the fill repeats, so there is no reachable frame with bare box in it.
-     * THE GLYPHS OVERFLOWED IT. At `line-height: 1` the background box is
-       shorter than the type it is clipped to, so the descender of the "g" in
-       "running" fell outside the paint and came out chipped. The box is given
-       room to hold the whole glyph — leading plus a hair of vertical padding —
-       rather than the text being trimmed to fit it.
-
-   Both are why the two rules below are load-bearing rather than cosmetic: no
-   part of the cycle may leave any part of a letter unpainted. */
-.sidebar-running {
-  font-size: 10.5px;
-  /* The CLIP BOX, not just the text's spacing: ascenders and descenders have to
-     fall inside the painted area or they are not drawn at all. */
-  line-height: 1.6;
-  padding: 1px 1px;
-  color: var(--status-progress);
-  background-image: linear-gradient(
-    100deg,
-    var(--status-progress) 30%,
-    color-mix(in srgb, var(--status-progress) 65%, var(--fg)) 50%,
-    var(--status-progress) 70%
-  );
-  background-size: 300% 100%;
-  /* Belt to the in-range keyframes' braces: even a rounding error at the ends of
-     the travel tiles the fill rather than exposing an unpainted letter. The
-     gradient's first and last stops are the same hue, so a tile boundary is
-     invisible. */
-  background-repeat: repeat;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation: sidebar-running-shimmer 2.2s linear infinite;
-  white-space: nowrap;
-}
-
-/* The waiting count wears the Blocked red instead of the running yellow — the
-   same token as the dot beside it and the ring on the row it points at. Same
-   shimmer, different ink; nothing else about the label changes. */
-.sidebar-running.is-attention {
-  color: var(--status-failed);
-  background-image: linear-gradient(
-    100deg,
-    var(--status-failed) 30%,
-    color-mix(in srgb, var(--status-failed) 65%, var(--fg)) 50%,
-    var(--status-failed) 70%
-  );
-}
-
-/* ONE property animates, and it is the position of the highlight — never
-   opacity, never the fill, never anything that could take a letter away. The
-   range is 100% → 0%: with a background 300% the width of the box, both ends (and
-   everything between) still paint every pixel of it, so the label is fully
-   visible at every frame and only the bright band moves. */
-@keyframes sidebar-running-shimmer {
-  from {
-    background-position: 100% 0;
-  }
-  to {
-    background-position: 0% 0;
-  }
-}
-
-/* The blanket reduced-motion rule (reduced-motion.css) collapses the duration
-   and runs the sweep ONCE, which would park the gradient wherever 0.01ms leaves
-   it — a readout whose ink depends on where an animation stopped. So the whole
-   gradient is dropped instead and the text is the flat status hue: the same
-   fully-readable label the moving version rests on, stated statically. */
-@media (prefers-reduced-motion: reduce) {
-  .sidebar-running {
-    animation: none;
-    background-image: none;
-    -webkit-text-fill-color: var(--status-progress);
-  }
-
-  /* AND THE WAITING LABEL KEEPS ITS OWN HUE HERE TOO (bugbot, PR #984). The rule
-     above names `-webkit-text-fill-color`, which OUTRANKS `color` on the text it
-     paints — so `.sidebar-running.is-attention`'s red `color` was overruled by a
-     yellow fill and the one label that says somebody is being waited on came out
-     the same colour as "3 running". A reader who has asked for less motion is
-     not asking for less meaning; both variants have to state their hue in the
-     property that actually paints. */
-  .sidebar-running.is-attention {
-    -webkit-text-fill-color: var(--status-failed);
-  }
-}
-
 /* -- The nav dot ---------------------------------------------------------------
-   One 7px dot in the icon's top-right corner, worn in BOTH sidebar modes (the
-   class keeps its `rail` name because that is where it started).
+   One 7px dot in the icon's top-right corner, worn by the rail's icons and
+   the Claude rail's doors.
 
-   THE ONLY DOT IN THIS SIDEBAR, since 2026-08-24. It was "the Tasks entry's dot"
-   and the AI Models row wore a different class that looked almost like it —
-   which is the state Akshil reported: two nav dots, two positions, two sizes. A
-   dot on a nav icon means "there is something behind this", so there is one
-   class that draws it and a modifier per fact (below). The border-hole trick is
-   what makes the mark read as sitting ON the glyph rather than merging with it.
+   THE ONLY NAV DOT, since 2026-08-24. It was "the Tasks entry's dot" and the
+   AI Models row wore a different class that looked almost like it — which is
+   the state Akshil reported: two nav dots, two positions, two sizes. A dot on
+   a nav icon means "there is something behind this", so there is one class
+   that draws it and a modifier per fact (below). The border-hole trick is
+   what makes the mark read as sitting ON the glyph rather than merging with
+   it.
 
-   The offsets below are the RAIL's: positioned against the 28px button, not the
-   16px glyph, because the icon has no box of its own there (the rail renders the
-   owner's svg directly) and 4px in from the button's corner IS the glyph's
-   corner. The expanded row, whose .icon span IS the glyph's box, re-places it
-   just below. */
+   The offsets are positioned against the 28px button, not the 16px glyph,
+   because the icon has no box of its own there (the rail renders the owner's
+   svg directly) and 4px in from the button's corner IS the glyph's corner. */
 .sidebar-rail-btn {
   position: relative;
 }
@@ -734,15 +281,6 @@ button.sidebar-item {
   border-radius: 50%;
   border: 1px solid var(--bg);
   box-sizing: content-box;
-}
-
-/* On the expanded row the anchor is the glyph itself, so the same dot needs the
-   Settings dot's offsets — hanging just off the top-right corner rather than
-   inset from a button that is not there. */
-.sidebar-item .icon > .sidebar-rail-dot {
-  top: -2px;
-  right: -3px;
-  border-color: var(--bg-alt);
 }
 
 /* The Tasks states, in the status ring's own hues (schedule.css): red for a run
@@ -775,35 +313,25 @@ button.sidebar-item {
   background: var(--status-progress);
 }
 
-/* AND THE AI MODELS ROW'S, which is another row's fact in the same vocabulary
-   (2026-08-24): a model is resident, and holds memory while nobody is looking.
-   It wore `.account-signedin-dot` until then — 7px like this one, and that was
-   the end of the resemblance, so on the rail it floated off the button's corner
-   instead of sitting on the glyph. See GlobalSidebar for the two reasons why.
+/* AND THE AI MODELS ICON'S, which is another icon's fact in the same
+   vocabulary (2026-08-24): a model is resident, and holds memory while nobody
+   is looking. It wore `.account-signedin-dot` until then — 7px like this one,
+   and that was the end of the resemblance, so on the rail it floated off the
+   button's corner instead of sitting on the glyph. See GlobalSidebar for the
+   two reasons why.
 
    It keeps `--success-bright`, the hue it already had and the one the Loaded
    badge on the cards themselves wears, rather than joining `is-unread`'s
    `--status-done`: those are two different claims — work nobody has read, versus
-   memory being held — and the rows are far enough apart that the shared SHAPE is
-   what had to match. Same class, same box, same corner, same ring. */
+   memory being held — and the icons are far enough apart that the shared SHAPE
+   is what had to match. Same class, same box, same corner, same ring. */
 .sidebar-rail-dot.is-resident {
   background: var(--success-bright);
 }
 
-/* Bottom Preferences trigger (GlobalSidebar): a <button> wearing the
-   .sidebar-item look — resets the UA button chrome so it sits in the list
-   like the <a> rows above it. */
-button.sidebar-prefs-trigger {
-  width: 100%;
-  background: none;
-  border: none;
-  font: inherit;
-  text-align: left;
-  font-size: 13.5px;
-}
-
-/* The pop-up it opens: the shared .context-menu chassis, pinned by its
-   bottom edge just above the trigger (inline style), growing upward. */
+/* The Settings pop-up (GlobalSidebar): the shared .context-menu chassis,
+   pinned by its bottom edge just above the Settings icon (inline style),
+   growing upward. */
 .sidebar-prefs-menu {
   min-width: 180px;
 }
@@ -829,524 +357,17 @@ button.sidebar-prefs-trigger {
   min-width: 150px;
 }
 
-/* There is no `.sidebar-prefs-menu .account-signedin-dot` rule any more
-   (2026-08-24). It un-absolute-positioned that dot for the one place it appeared
-   in flow — a menu entry rather than an icon corner — and no element in this
-   sidebar wears that class since the AI Models dot moved onto
-   `.sidebar-rail-dot` above. The base class still lives in account.css for its
-   own surface; this override was the sidebar's and had nothing left to match. */
-
-.sidebar-heading {
-  padding: 10px 10px 6px;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--fg-muted);
-}
-
-/* Projects and Bookmarks share the sidebar's free height. Both are `1 1 0`
-   flex items, so with rows to spare on both sides they take equal halves, each
-   its own scroll container. The half is a ceiling, not a floor: the section's
-   inline max-height is its content height, written by useSectionContentCap
-   (platform/ui/sidebar) from the always-mounted .sidebar-section-body wrapper
-   — a section with fewer rows than its half freezes at its content and flexbox
-   hands the remainder to the other; a collapsed section is just its heading.
-   (`max-height: fit-content` would say the same in CSS but is not Baseline in
-   the block axis.) min-height is the heading's height, from the same hook, so a
-   very short window never squeezes the toggle away. `flex-basis: 0`, not auto:
-   an auto basis would shrink the two in proportion to their content, and the
-   one with more rows would lose more. The section's own padding moves onto the
-   wrapper so the sticky heading pins to the section's content-box top with no
-   uncovered strip above it.
-
-   The seam ABOVE each section is a margin on the section, not padding inside
-   it (owner, 2026-09-21: the three gaps — nav→Projects, Projects→Bookmarks —
-   must read the same whether a section is expanded, collapsed, or overflowing).
-   Padding inside a scroll container is not a seam: when the rows overflow it
-   scrolls away with them and the gap shrinks to the next heading's own top
-   padding; and a collapsed section ends in its heading's bottom padding, not a
-   row's, so the gap grew by the difference. Margin sits outside the scroll box
-   and survives both. The wrapper keeps NO bottom padding for the same reason;
-   the last box inside each section ends 3px short of the section's edge (a
-   .bookmark-row's bottom padding, or the collapsed heading's — see
-   .recents-heading.collapsed), the nav group above ends 7px short (its last
-   .sidebar-item's), so the margin after the nav group is 4px less than the
-   margin after a section, and every seam lands on one number:
-   7 + 8 + 6 = 3 + 12 + 6 = 21px from the last box's text to the heading text
-   (33px — 20 / 24 — until 2026-10-21, when the owner asked for the sections
-   to sit tighter). Keyed on WHAT PRECEDES the section, not on which section
-   it is: since Canvases sits between Projects and Favourites, "Favourites
-   gets the bigger margin" would leave the Projects→Canvases seam 4px short
-   (owner, 2026-10-21: "spacing is uneven"). */
-.sidebar-current-apps,
-.sidebar-bookmarks {
-  flex: 1 1 0;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 0;
-}
-.sidebar-current-apps,
-.sidebar-bookmarks {
-  margin-top: 12px;
-}
-.sidebar-group + .sidebar-current-apps,
-.sidebar-group + .sidebar-bookmarks {
-  margin-top: 8px;
-}
-.sidebar-current-apps > .sidebar-section-body,
-.sidebar-bookmarks > .sidebar-section-body {
-  padding: 0 8px;
-}
-.sidebar-bookmarks > .sidebar-section-body {
-  display: flex;
-  flex-direction: column;
-}
-
-/* The fold (platform/ui/sidebar/SectionFold): a one-row grid whose row goes
-   1fr ↔ 0fr, so the rows' height animates with nothing measured. The inner box
-   must be allowed to shrink (min-height: 0) and must clip (overflow: hidden) or
-   the rows would paint past a 0fr row. Rows stay mounted while folded (inert).
-   The section's max-height follows via useSectionContentCap's ResizeObserver on
-   the body, so the sibling sections take the room frame by frame. Bookmarks'
-   1px row rhythm lives on the inner box (it used to be the body's gap: a gap
-   between the head and a 0fr fold would be a stray 1px under a folded heading)
-   and its pinned block folds the same way inside the sticky head. */
-.sidebar-fold {
-  display: grid;
-  grid-template-rows: 1fr;
-  transition: grid-template-rows 180ms ease;
-}
-.sidebar-fold.collapsed {
-  grid-template-rows: 0fr;
-}
-.sidebar-fold-inner {
-  min-height: 0;
-  overflow: hidden;
-}
-.sidebar-bookmarks .sidebar-fold-inner {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-/* The tree's fold only (the pinned block's, inside the head, keeps its own
-   1px margin): the 1px the body's gap used to put between head and tree. A
-   margin on the first row, not padding on the inner box — padding survives
-   the 0fr row (a folded Favourites stood 1px taller than its heading). */
-.sidebar-bookmarks > .sidebar-section-body > .sidebar-fold > .sidebar-fold-inner > :first-child {
-  margin-top: 1px;
-}
-@media (prefers-reduced-motion: reduce) {
-  .sidebar-fold {
-    transition: none;
-  }
-}
-
-/* Each section is its own scroll container, so the heading must pin itself or
-   it rides out of view with the rows. Sticky pins to the content box, so any
-   padding on the container would be an uncovered strip the rows scroll through
-   above the heading — the seam is the section's margin instead (above), and
-   the heading keeps only its own 6px top padding, symmetric with its bottom.
-   The box-shadow paints over the flex gap below the heading for the same
-   reason. Bookmarks pins its heading AND its pinned rows as one block
-   (.sidebar-bookmarks-head), so the pins stay put while the tree scrolls. */
-.sidebar-current-apps .sidebar-section-body > .sidebar-heading,
-.sidebar-bookmarks-head {
-  position: sticky;
-  top: 0;
-  background: var(--bg-alt);
-  /* Above the rows' own stacking contexts (.bookmark-glyph/.bookmark-badge
-     are position:relative + z-index:1, and later in the DOM). */
-  z-index: 2;
-  box-shadow: 0 1px 0 var(--bg-alt);
-}
-.sidebar-current-apps .sidebar-section-body > .sidebar-heading,
-.sidebar-bookmarks-head > .sidebar-heading {
-  padding-top: 6px;
-}
-/* flow-root: the pinned block's bottom margin stays INSIDE the opaque sticky
-   box instead of collapsing out of it (rows would show through the gap). */
-.sidebar-bookmarks-head {
-  display: flow-root;
-}
-
-/* Pinned bookmarks: the head of the tree, outside its scroll. Same row metrics
-   and 1px rhythm as the tree (1px under the heading); a hairline with 4px
-   either side closes the block off from it. Not rendered with no pins. */
-.sidebar-pinned {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  margin: 1px 0 4px;
-  padding-bottom: 4px;
-  border-bottom: 1px solid var(--border);
-}
-
-/* A collapsed section is just its heading, so the heading's bottom padding is
-   what the section ends in. 3px, a .bookmark-row's, so the seam below reads the
-   same as when rows are showing (see .sidebar-current-apps' margin note). */
-.sidebar-current-apps .sidebar-section-body > .sidebar-heading.collapsed,
-.sidebar-bookmarks-head > .sidebar-heading.collapsed {
-  padding-bottom: 3px;
-}
-
-.sidebar-empty {
-  padding: 6px 10px;
-  color: var(--fg-muted);
-  font-size: 12px;
-}
-
-/* Recents (SPEC §29): sits between the bookmark tree and the pinned footer.
-   Rows reuse .bookmark-row/.bookmark-name/.bookmark-glyph for identical
-   metrics; heading click toggles the fold. */
-.sidebar-recents {
-  flex: 0 0 auto;
-  /* The bookmarks section above already ends in its own 8px padding — start
-     at 0 so the two sections sit one section-gap apart, not two. */
-  padding-top: 0;
-}
-
-/* A foldable section heading (Projects, Bookmarks). Since 2026-08-26 it is set
-   in title case rather than the small-caps of the other headings, and the
-   label is followed by a chevron that says "this folds": pointing down when
-   open, right when collapsed. The count pill still rides the collapsed state. */
-.recents-heading {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  user-select: none;
-  text-transform: none;
-  letter-spacing: 0;
-  font-size: 12px;
-}
-
-.sidebar-heading-chevron {
-  flex: 0 0 auto;
-  width: 6px;
-  height: 6px;
-  margin: 0 1px 1px 2px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: rotate(45deg);
-  transition: transform 120ms ease;
-  opacity: 0.8;
-}
-
-.recents-heading.collapsed .sidebar-heading-chevron {
-  transform: rotate(-45deg);
-  margin-bottom: 0;
-}
-
-/* Keyboard position: Up/Down walk the Projects + Bookmarks rows
-   (shell/sidebarArrowNav.ts) and land focus on the row's link, so the row
-   shows where the cursor is. `:has()` lifts the ring onto the row itself. */
-.bookmark-row:has(> a.bookmark-name:focus-visible) {
-  outline: 1.5px solid var(--accent, currentColor);
-  outline-offset: -1.5px;
-}
-.bookmark-row > a.bookmark-name:focus-visible {
-  outline: none;
-}
-
-/* The collapsed count sits at the row's far end, clear of the label+chevron. */
-.recents-heading > .sidebar-count-chip {
-  margin-left: auto;
-}
-
-/* The heading's collapsed count. No skin of its own since 2026-08-18: it wears
-   `.sidebar-count-chip` (above) alongside this class, which now exists only to
-   name the element. The three counts in this sidebar — a folder's children, a
-   collapsed section's leaves, the Tasks entry's unread — are one shape stated
-   once. */
-
-.recent-row {
-  text-decoration: none;
-}
-
-.recent-row .recent-glyph {
-  /* The glyph slot is inert here (bookmarks use it as the icon-picker
-     button); it keeps .bookmark-glyph's 24px box so names align. */
-  cursor: inherit;
-}
-
-.bookmark-row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  /* 3px/4px, not 6px/10px (owner, 2026-09-20): the 24px glyph slot below
-     sets the row's height (3 + 24 + 3 = 30, what 6 + 17.5 + 6 gave before),
-     and the icon is what grew — the row did not. */
-  padding: 3px 10px 3px 4px;
-  border-radius: 8px;
-  cursor: pointer;
-  /* Opaque equivalent of this row's background, for the hover actions' fade
-     mask (see .bookmark-actions). Kept in sync with the state rules below. */
-  --row-bg: var(--bg-alt);
-}
-
-.bookmark-row:hover {
-  background: rgba(var(--tint), 0.06);
-  --row-bg: var(--row-bg-hover); /* bg-alt composited with the white 0.06 hover layer */
-}
-
-.bookmark-row.active {
-  background: rgba(var(--accent-rgb), 0.13);
-  --row-bg: var(--row-bg-active); /* bg-alt composited with the accent 0.13 active layer */
-}
-
-.bookmark-row.active .bookmark-name {
-  color: var(--accent);
-}
-
-/* 24px square slot, shared by Bookmarks, folders, Recents and the Projects
-   rows so the four name columns start at one x (4 + 24 + 7 = 35). */
-.bookmark-glyph {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--fg-muted);
-  font-size: 15px;
-  line-height: 1;
-  cursor: pointer;
-  width: 24px;
-  height: 24px;
-  text-align: center;
-  position: relative;
-  z-index: 1;
-}
-
-/* Custom emoji icons render at natural color, filling the slot the way an
-   app's icon.svg does next door. */
-.bookmark-glyph.custom-icon {
-  font-size: 19px;
-}
-
-.bookmark-row.active .bookmark-glyph {
-  color: var(--accent);
-}
-
-/* Missing-file flag (target confirmed gone from disk, server GET-time check):
-   the name keeps its normal color; a small warning glyph sits between the
-   name and the (hover-only) action buttons — always visible, unlike the
-   actions, so a broken bookmark reads at a glance without hovering. */
+/* Missing-file flag on a bookmark card (apps/explorer/BookmarkCards): a
+   small warning glyph, always visible, so a broken bookmark reads at a
+   glance. Its own stacking context so it receives the hover/title it
+   needs. */
 .bookmark-missing-badge {
   flex: 0 0 auto;
   color: var(--error);
   font-size: 11px;
   cursor: help;
-  /* a.bookmark-name::after stretches over the whole row (see below); without
-     its own stacking context this badge would sit under that overlay and
-     never receive the hover/title it needs — same reason .bookmark-glyph
-     carries position+z-index. */
   position: relative;
   z-index: 1;
-}
-
-.bookmark-row.dragging {
-  opacity: 0.4;
-}
-
-.bookmark-row.drag-above {
-  box-shadow: 0 -2px 0 0 var(--accent);
-}
-
-.bookmark-row.drag-below {
-  box-shadow: 0 2px 0 0 var(--accent);
-}
-
-/* `drag-into` is a bookmark being dropped INTO this folder (tree reorder);
-   `drop-into` is FILES being dropped into the folder this bookmark points at.
-   Two gestures, one promise, so one ring — and `drop-into` is now the same
-   class the listing's own rows wear, since both are painted from the same
-   verdict by the same code (listing/row-drag.ts). */
-.bookmark-row.drag-into,
-.bookmark-row.drop-into {
-  box-shadow: inset 0 0 0 2px var(--accent);
-}
-
-/* Files dragged out of the listing onto a bookmark that is NOT a folder (or
-   whose target we couldn't stat). The refused cursor is painted by the drag
-   itself (explorer.css's body.fs-drag-refused) — this only says which row said
-   no. */
-.bookmark-row.drop-reject {
-  background: rgba(var(--error-rgb), 0.1);
-}
-
-/* Folder rows: folder icon (aligned with the bookmark stars) + semibold name
-   + child-count pill pinned far right. Icon and name toggle the fold; the
-   count pill swaps out for the rename/delete actions on hover. */
-.folder-row {
-  position: relative;
-}
-
-.folder-glyph {
-  display: flex;
-  cursor: pointer;
-}
-
-.folder-row .folder-name {
-  font-weight: 600;
-  cursor: pointer;
-}
-
-/* The chip's SKIN is `.sidebar-count-chip`, which this element wears as well
-   (one count shape for the whole sidebar — see that rule). What is left here is
-   only what is peculiar to a folder row. */
-.folder-count {
-  /* Overlays the always-reserved (but invisible until hover) actions area,
-     so it sits at the row's far right without shifting the name. */
-  position: absolute;
-  right: 10px;
-  top: 50%;
-  transform: translateY(-50%);
-  /* Hidden on hover so the action buttons can take the slot. Faded rather than
-     `display: none`d: the count and the buttons overlay the same spot, so this
-     one has to disappear — but a display flip can't ease, which made the
-     handover the sharpest pop in the sidebar. pointer-events go with the fade so
-     the invisible chip can't eat clicks meant for the buttons. */
-  opacity: 1;
-  transition: opacity var(--dur-fast) var(--ease-out);
-}
-
-.folder-row:hover .folder-count {
-  opacity: 0;
-  pointer-events: none;
-}
-
-/* Indent rail: children sit inside a wrapper whose left border draws the
-   tree line, aligned under the folder icon. */
-.folder-children {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  margin-left: 20px;
-  padding-left: 5px;
-  border-left: 1px solid rgba(var(--tint), 0.13);
-}
-
-.child-row {
-  padding-left: 8px;
-}
-
-.bookmark-name {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--fg);
-  text-decoration: none;
-  font-size: 13px;
-}
-
-/* Stretched-link pattern: the anchor's ::after covers the whole row so the
-   entire .bookmark-row hover affordance is also clickable (cmd-click,
-   middle-click included), not just the name text. Scoped to `a.bookmark-name`
-   so folder rows — which reuse .bookmark-name on a plain span and already
-   have their own row-level click handler — aren't affected. */
-a.bookmark-name::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-}
-
-.bookmark-actions {
-  /* Absolutely positioned (out of the flex flow) so the name occupies the full
-     row width by default instead of permanently reserving space for the icons.
-     On hover the buttons overlay the name's right end; a gradient the color of
-     the row fades the underlying text out beneath them so it stays readable and
-     nothing reflows. Same overlay trick as .folder-count. */
-  position: absolute;
-  right: 6px;
-  top: 50%;
-  transform: translateY(-50%);
-  display: flex;
-  /* Revealed on hover. `visibility` alone stepped straight to visible, so the
-     cluster popped in; opacity carries the fade while visibility stays in the
-     transition list on purpose — it holds `visible` for the whole fade-out and
-     only flips at the end, which keeps the buttons out of the tab order and
-     click-inert while hidden (exactly what visibility bought us before). An
-     opacity-only reveal would have made every row's buttons a tab stop. */
-  visibility: hidden;
-  opacity: 0;
-  transition:
-    opacity var(--dur-fast) var(--ease-out),
-    visibility var(--dur-fast) var(--ease-out);
-  gap: 2px;
-  z-index: 1;
-  padding-left: 26px;
-  background: linear-gradient(to right, transparent, var(--row-bg) 26px);
-}
-
-.bookmark-row:hover .bookmark-actions {
-  visibility: visible;
-  opacity: 1;
-}
-
-/* The pin button carries an svg, not a text glyph — centre it in the cluster's
-   stretched height like ✎/✕ sit on their line. */
-.bookmark-actions .pin-btn {
-  display: inline-flex;
-  align-items: center;
-}
-.bookmark-actions .pin-btn svg {
-  display: block;
-}
-
-/* Bookmark hover card (params preview) */
-#bookmark-tooltip {
-  position: fixed;
-  z-index: 1000;
-  min-width: 200px;
-  max-width: 340px;
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  box-shadow: 0 8px 24px var(--shadow-lg);
-  padding: 10px 12px;
-  font-size: 12px;
-  pointer-events: none;
-  display: none;
-}
-
-#bookmark-tooltip .tip-path {
-  color: var(--fg);
-  font-weight: 600;
-  word-break: break-all;
-  font-family: ui-monospace, Menlo, Consolas, monospace;
-  font-size: 11.5px;
-}
-
-#bookmark-tooltip .tip-params {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 3px 10px;
-  margin-top: 8px;
-}
-
-#bookmark-tooltip .tip-key {
-  color: var(--fg-muted);
-  font-family: ui-monospace, Menlo, Consolas, monospace;
-}
-
-#bookmark-tooltip .tip-val {
-  color: var(--fg);
-  word-break: break-all;
-  font-family: ui-monospace, Menlo, Consolas, monospace;
-}
-
-#bookmark-tooltip .tip-none {
-  color: var(--fg-muted);
-  font-style: italic;
-  margin-top: 6px;
-}
-
-#bookmark-tooltip .tip-missing {
-  color: var(--error);
-  margin-top: 6px;
 }
 
 .icon-btn {
@@ -1365,8 +386,8 @@ a.bookmark-name::after {
   background: var(--bg);
 }
 
-/* A disabled action (e.g. the Projects archive button while its request is in
-   flight): greyed, inert, but still hoverable so its title shows. */
+/* A disabled action: greyed, inert, but still hoverable so its title
+   shows. */
 .icon-btn:disabled {
   opacity: 0.4;
   cursor: default;
@@ -1375,18 +396,6 @@ a.bookmark-name::after {
 .icon-btn:disabled:hover {
   color: var(--fg-muted);
   background: none;
-}
-
-.bookmark-rename-input {
-  flex: 1 1 auto;
-  min-width: 0;
-  font: inherit;
-  font-size: 13px;
-  background: var(--bg);
-  color: var(--fg);
-  border: 1px solid var(--accent);
-  border-radius: 4px;
-  padding: 2px 6px;
 }
 
 /* -- Copyable command plate --------------------------------------------------
@@ -1446,108 +455,6 @@ a.bookmark-name::after {
   filter: brightness(1.06);
 }
 
-/* Projects (D487, "Current apps" until 2026-08-26): the apps on the desk, above
-   Bookmarks. Rows reuse .bookmark-row/.bookmark-name/.bookmark-actions for
-   identical metrics; the hover cross archives every task under the app. Sizing
-   (equal share with Bookmarks, own scroll, content-capped) is the shared rule
-   beside .sidebar-bookmarks above. */
-
-/* The Projects row shares .bookmark-row's 24px slot and 3px/4px padding;
-   nothing to add here. */
-/* The app's own icon.svg or icon.png, filling the 24px slot edge to edge —
-   the author's shape AND colours, untouched (owner, 2026-08-27), but cover
-   not contain (owner, 2026-09-20): the file bleeds to the slot and the slot
-   rounds the corners, so a square-plated picker icon and a photo-like png
-   get one silhouette. A wide or tall svg loses its edges rather than
-   letterboxing. */
-.current-app-icon {
-  display: block;
-  width: 24px;
-  height: 24px;
-  object-fit: cover;
-  border-radius: 4px;
-}
-
-/* A png (is-raster, CurrentAppsSection) sits 2px smaller inside the same
-   24px slot (owner tuned live, 2026-09-20): 1px of air each side so a
-   photo-like file edge-to-edge does not read heavier than the svg glyphs
-   around it. Margin, not a smaller slot, so the row's geometry does not
-   move. */
-.current-app-icon.is-raster {
-  width: 22px;
-  height: 22px;
-  margin: 1px;
-}
-
-/* The running dot sits after the name, in flow: the name gives up its
-   stretch so the dot hugs the text instead of drifting to the row's end
-   (under the hover-only actions). */
-.current-app-row.is-running .bookmark-name,
-.current-app-row.is-unread .bookmark-name {
-  flex: 0 1 auto;
-}
-
-.current-app-running,
-.current-app-unread {
-  position: static;
-  flex: 0 0 auto;
-  margin-left: 6px;
-}
-
-/* "· 2 queued" — tasks under this folder waiting on the run in it (the project
-   queue). WORDS, not a third dot: the row already spends its one dot slot on
-   running-or-unread, and what a reader wants from a queue is the number, which a
-   dot cannot say. It SHRINKS before the name does not — the name is the row's
-   identity and this is its state — so the count ellipsises in a narrow sidebar
-   rather than pushing the name out. No width and no breakpoint: the rail has one
-   width and the expanded sidebar is resizable, and the only honest rule is
-   "give way when there is no room". */
-.current-app-queued {
-  flex: 0 1 auto;
-  min-width: 0;
-  margin-left: 6px;
-  font-size: 11px;
-  color: var(--fg-muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.current-app-archive:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-/* An app whose folder is gone stays on the desk until the user removes it
-   (the table never prunes itself); it reads as faded so the row says so. */
-.current-app-row.is-missing .bookmark-name {
-  opacity: 0.55;
-  text-decoration: line-through;
-}
-
-/* The "+ New app" row (D489) opens the list: a row in the desk's own metrics,
-   muted so it reads as a door rather than another app, full colour on hover. */
-.current-app-new {
-  color: var(--fg-muted);
-  cursor: pointer;
-  user-select: none;
-}
-
-.current-app-new .bookmark-name {
-  color: inherit;
-}
-
-.current-app-new .current-app-glyph {
-  font-size: 14px;
-  line-height: 1;
-}
-
-.current-app-new:hover,
-.current-app-new:focus-visible {
-  color: var(--fg);
-}
-
 /* The composer, in the modal: the hero's bottom margin was spacing under a
    masthead and is dead space inside a dialog body. */
 .current-apps-compose .home-composer-wrap {
@@ -1604,10 +511,10 @@ a.bookmark-name::after {
 }
 
 /* -- The setup meter (shell/onboarding/SetupProgress) --------------------------
-   A `.sidebar-item` row above Settings: ring glyph, "Setup", then a thin bar
-   and the number in the trailing slot. The fill is the accent — this is the
-   one row in the sidebar that is an invitation rather than a destination, and
-   the wizard's own yellow says so. The rail shows the ring alone. */
+   The ring the rail shows above Settings, filling with the accent — this is
+   the one icon that is an invitation rather than a destination, and the
+   wizard's own yellow says so. The bar and the number are the meter's row
+   (`SetupProgressRow`); the bar is reused by the remote view's progress. */
 .setup-progress-bar {
   position: relative;
   width: 44px;
@@ -1647,10 +554,11 @@ a.bookmark-name::after {
 
 
 /* -- The update card (shell/UpdateCard) ---------------------------------------
-   Sits directly above the Settings row, ahead of the setup progress row. Loud
-   on purpose: an accent-tinted card with a real button. The busy variant drops
-   to neutral, the error variant takes the error tint. --on-accent is the token
-   for text on an accent fill, so the button holds in both themes. */
+   Loud on purpose: an accent-tinted card with a real button. The busy variant
+   drops to neutral, the error variant takes the error tint. --on-accent is the
+   token for text on an accent fill, so the button holds in both themes. Its
+   button, bar and spinner are the updates dock's too (shell/UpdatesDock). The
+   rail shows an update waiting as `.sidebar-rail-dot.is-update` on Settings. */
 .update-card {
   display: flex;
   flex-direction: column;

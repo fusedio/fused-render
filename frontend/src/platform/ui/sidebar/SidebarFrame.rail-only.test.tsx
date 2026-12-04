@@ -1,16 +1,15 @@
-// A RAIL-ONLY frame (`railOnly`, a workspace host's sidebar — owner,
-// 2026-12-03: "we cannot expand the sidebar, it will always be left rail"):
-// the rail whatever the saved state says, the owner's head item where the
-// expand control stood, no seam, the item column measured for the owner —
-// and, in a host, the shared store reads collapsed and refuses every move
-// without touching what is saved.
+// THE RAIL-ONLY frame (the sidebar — owner, 2026-12-03: "we cannot expand
+// the sidebar, it will always be left rail"): the rail whatever the saved
+// state says, the owner's head item on top, no expand control, no seam, the
+// item column measured for the owner — and, in a host, the shared store reads
+// collapsed and refuses every move without touching what is saved.
 import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 const { SidebarFrame } = await import("./SidebarFrame");
-const { getSidebarState, setSidebarState, toggleSidebarCollapsed } = await import("@platform/lib/sidebarstate");
+const { getSidebarState, setSidebarState } = await import("@platform/lib/sidebarstate");
 const { bootWorkspaceHost, resetWorkspaceHostForTests } = await import("@platform/lib/workspace-bridge");
 type Item = import("./SidebarFrame").SidebarRailItem;
 
@@ -30,14 +29,11 @@ afterEach(() => {
 const head: Item = { key: "home", label: "Home", icon: null, href: "/home", active: true };
 const rail: Item[] = [{ key: "tasks", label: "Tasks", icon: null, href: "/tasks" }];
 
-function draw(props: { railOnly?: boolean; onRailSpace?: (px: number) => void }): ReactTestRenderer {
+function draw(props: { onRailSpace?: (px: number) => void }): ReactTestRenderer {
   act(() => {
-    r = create(
-      <SidebarFrame title="Render" rail={rail} railHead={head} {...props}>
-        <div className="expanded-body" />
-      </SidebarFrame>,
-      { createNodeMock: () => ({ clientHeight: 500, closest: () => null }) },
-    );
+    r = create(<SidebarFrame rail={rail} railHead={head} {...props} />, {
+      createNodeMock: () => ({ clientHeight: 500, closest: () => null }),
+    });
   });
   return r!;
 }
@@ -45,21 +41,13 @@ function draw(props: { railOnly?: boolean; onRailSpace?: (px: number) => void })
 const labels = (root: ReactTestRenderer) =>
   root.root.findAll((n) => (n.type === "a" || n.type === "button") && typeof n.props["aria-label"] === "string").map((n) => n.props["aria-label"]);
 
-describe("SidebarFrame railOnly", () => {
-  test("off: an expanded sidebar stays expanded (today's frame)", () => {
+describe("SidebarFrame", () => {
+  test("the rail with the head on top — no expand control, no seam, an expanded saved state ignored", () => {
     const root = draw({});
-    expect(root.root.findAll((n) => n.props.className === "expanded-body")).toHaveLength(1);
-    expect(labels(root)).toContain("Collapse sidebar");
-  });
-
-  test("on: the rail with the head in the expand control's place — no expand, no seam, no expanded body", () => {
-    const root = draw({ railOnly: true });
     const nav = root.root.find((n) => n.type === "nav");
-    expect(nav.props.className).toContain("sidebar-collapsed");
-    expect(nav.props.className).toContain("sidebar-rail-only");
+    expect(nav.props.className).toBe("sidebar-collapsed sidebar-rail-only");
     expect(labels(root)).toEqual(["Home", "Tasks"]);
     expect(root.root.findAll((n) => n.props.role === "separator")).toHaveLength(0);
-    expect(root.root.findAll((n) => n.props.className === "expanded-body")).toHaveLength(0);
     // The head is a real link, lit as the owner says.
     const home = root.root.find((n) => n.type === "a" && n.props["aria-label"] === "Home");
     expect(home.props.href).toBe("/home");
@@ -68,19 +56,19 @@ describe("SidebarFrame railOnly", () => {
     expect(getSidebarState()).toEqual({ width: 240, collapsed: false });
   });
 
-  test("on: the item column's content height reaches the owner before paint, padding left out", () => {
+  test("the item column's content height reaches the owner before paint, padding left out", () => {
     const prevStyle = g.getComputedStyle;
     g.getComputedStyle = () => ({ paddingTop: "8px", paddingBottom: "3px" });
     try {
       const seen: number[] = [];
-      draw({ railOnly: true, onRailSpace: (px) => seen.push(px) });
+      draw({ onRailSpace: (px) => seen.push(px) });
       expect(seen[0]).toBe(489);
     } finally {
       g.getComputedStyle = prevStyle;
     }
   });
 
-  test("on a resize: the observer's content box, and only a whole-pixel change reaches the owner", () => {
+  test("a resize: the observer's content box, and only a whole-pixel change reaches the owner", () => {
     const prevStyle = g.getComputedStyle;
     const prevRO = g.ResizeObserver;
     let fire: ((entries: { contentRect: { height: number } }[]) => void) | null = null;
@@ -98,7 +86,7 @@ describe("SidebarFrame railOnly", () => {
     };
     try {
       const seen: number[] = [];
-      draw({ railOnly: true, onRailSpace: (px) => seen.push(px) });
+      draw({ onRailSpace: (px) => seen.push(px) });
       // The observer's first call (same box) says nothing new.
       fire!([{ contentRect: { height: 489 } }]);
       fire!([{ contentRect: { height: 489.6 } }]);
@@ -125,7 +113,6 @@ describe("sidebarstate in a workspace host", () => {
     expect(a).toEqual({ width: 300, collapsed: true });
     // Stable identity for useSyncExternalStore.
     expect(getSidebarState()).toBe(a);
-    toggleSidebarCollapsed();
     setSidebarState({ width: 400, collapsed: false });
     expect(getSidebarState()).toEqual({ width: 300, collapsed: true });
     // Out of the host the reader's own state is back, as it was.

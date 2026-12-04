@@ -164,7 +164,7 @@ import {
 const Rail = memo(ClaudeRail);
 
 /** No page has said where its rail stands (Home, Tasks, …): no place, so
- *  nothing rides the list (FallbackRail's pair). */
+ *  nothing rides the list. */
 const NO_PLACE: RailPlace = { kind: "folder", dir: "\u0000" };
 const NO_TASK: NewTaskSeed = { target: null, waiting: null, on: null };
 const noop = () => {};

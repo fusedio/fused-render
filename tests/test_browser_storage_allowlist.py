@@ -28,7 +28,6 @@ _SRC = os.path.join(_ROOT, "frontend", "src")
 ALLOWED = {
     # ---- platform ---------------------------------------------------------
     "platform/lib/agent-backends.ts": "signal",
-    "platform/lib/bookmarks.ts": "tab",            # armed bookmark (sessionStorage)
     "platform/lib/bots-available.ts": "cache",     # last "server offers Bots" answer, re-read on boot
     "platform/lib/botsPulse.ts": "cache",          # pinned bot rows until the next poll lands
     "platform/lib/claude-defaults.ts": "signal",
@@ -38,7 +37,6 @@ ALLOWED = {
     "platform/lib/presence.ts": "signal",
     "platform/lib/restart-store.ts": "signal",
     "platform/lib/theme.ts": "display",
-    "platform/lib/tours/index.ts": "display",       # one-shot tour seen (per viewer)
     "platform/lib/ui-layout.ts": "import",
     "platform/ui/IconPicker.tsx": "display",        # picker recents / colour (per viewer)
     "platform/ui/ServerStatusBanner.tsx": "dev",

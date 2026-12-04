@@ -12,7 +12,7 @@ export function openInTasksItem(opts: {
   onOpen: (href: string) => void;
 }): { label: string; icon: React.ReactNode; onClick: () => void } | null {
   // NOT IN A WORKSPACE (owner, 2026-12-03: "also the Open in Tasks option in
-  // the more-options dropdown" — gone, tabs mode only): the Tasks page is a
+  // the more-options dropdown" — gone in a workspace): the Tasks page is a
   // tab of its own there, one click away on the strip, and the row was one
   // more line in every chat's and card's menu. The host's own document (the
   // panel's chat, the rail's cards) and each tab's frame alike.

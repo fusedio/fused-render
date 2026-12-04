@@ -50,7 +50,6 @@ import { navigateUrl } from "@platform/lib/router";
 import { ChatMount } from "@apps/claude";
 import { Kebab } from "@apps/claude/ui/Kebab";
 import type { BreakoutControl } from "@apps/claude/ClaudeChat";
-import { opensInSidePane, requestSideMaximized } from "@platform/lib/side-maximized-store";
 import { AgentProvider } from "@apps/claude/ui/agent-context";
 import { readListing, subscribeListing, useTasksPulseRows } from "@shell/tasksPulse";
 import { cardTitleLine, pageDoorLabel, taskChatTarget, taskColumn, taskHref } from "@shell/tasks-lib";
@@ -69,7 +68,6 @@ import {
 import { useAutoReadOpenTasks, useDocumentVisible } from "@shell/task-open-read";
 import { DoorCard } from "./DoorCard";
 import { RailPinButton } from "./RailPin";
-import { isWorkspaceHost } from "@platform/lib/workspace-bridge";
 import { setTasksCardSeed, tasksCardStore, tasksSeedUrl, useTasksCard, useTasksCardSeed } from "./tasks-peek-store";
 
 // The page's own chunk (App.tsx lazy-loads the same module): not the shell's
@@ -235,7 +233,7 @@ export function TasksPeek() {
       href="/tasks"
       className="claude-rail-tasks-peek"
       // Pinned, it stands while the open panel takes its door away (WS-49).
-      standsWithoutDoor={isWorkspaceHost()}
+      standsWithoutDoor
       ariaLabel={chat ? `${title} — chat` : "Tasks"}
       subOpen={!!chat}
       onClaim={claim}
@@ -282,19 +280,6 @@ export function TasksPeek() {
                     {...openInTasksProps(
                       openInTasksItem({ on: true, taskKey: task.key, onOpen: (href) => void api.openPage(href) }),
                     )}
-                    {...(taskHref(task) && opensInSidePane(taskHref(task)!) && !isWorkspaceHost() ? {
-                      fullScreen: {
-                        on: false,
-                        onToggle: () => {
-                          const href = taskHref(task);
-                          if (!href) return;
-                          const sid = task.session_id;
-                          void api.openPage(href).then((went) => {
-                            if (went !== false) requestSideMaximized(sid);
-                          });
-                        },
-                      },
-                    } : {})}
                     {...(breakoutCtl?.available ? {
                       breakout: { picking: breakoutCtl.picking, onToggle: breakoutCtl.toggle },
                     } : {})}

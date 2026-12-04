@@ -523,10 +523,11 @@ export function setBookmarkIcon(id: string, icon: string | null): Promise<void> 
   });
 }
 
-// Armed-bookmark tracking on sessionStorage. Records the bookmark being
-// "followed" so the shell can offer to update its saved url when the current
-// params diverge. `url` is the SAVED bookmark url at arm/update time.
-const ARMED_KEY = "fused.armedBookmark";
+// Armed-bookmark tracking. Records the bookmark being "followed" so the shell
+// can offer to update its saved url when the current params diverge. `url` is
+// the SAVED bookmark url at arm/update time. Only a workspace's documents hold
+// one — a tab frame its own, the host a handoff (below); an embed or the phone
+// page has no favourites row to follow one from, so it never holds one.
 
 export interface ArmedBookmark {
   id: string;
@@ -569,16 +570,7 @@ export function armBookmark(id: string, url: string): void {
     notifyArmedChanged();
     return;
   }
-  if (isWorkspaceHost()) {
-    handoff = { id, url };
-    return;
-  }
-  try {
-    sessionStorage.setItem(ARMED_KEY, JSON.stringify({ id, url }));
-  } catch (e) {
-    console.error("[fused] failed to arm bookmark:", e);
-  }
-  notifyArmedChanged();
+  if (isWorkspaceHost()) handoff = { id, url };
 }
 
 /** A FAVOURITE'S ⌘-CLICK IN A WORKSPACE (SPEC §56 WS-29, WS-51): its page as
@@ -608,18 +600,10 @@ export function disarmBookmark(): void {
     notifyArmedChanged();
     return;
   }
-  if (isWorkspaceHost()) {
-    // The tab that follows the bookmark lets go itself (its Breadcrumb, once
-    // it hears of the change): here only an arm no open has taken yet.
-    handoff = null;
-    return;
-  }
-  try {
-    sessionStorage.removeItem(ARMED_KEY);
-  } catch (e) {
-    console.error("[fused] failed to disarm bookmark:", e);
-  }
-  notifyArmedChanged();
+  // In the host the tab that follows the bookmark lets go itself (its
+  // Breadcrumb, once it hears of the change): here only an arm no open has
+  // taken yet.
+  if (isWorkspaceHost()) handoff = null;
 }
 
 // True when two query strings carry the same decoded `_layout` and the same
@@ -660,15 +644,5 @@ export function getArmedBookmark(): ArmedBookmark | null {
   if (IS_WS_FRAME) return frameArmed;
   // The host's chrome asks about the page on screen: the active tab's own.
   if (isWorkspaceHost()) return currentPageArm();
-  try {
-    const raw = sessionStorage.getItem(ARMED_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed.id === "string" && typeof parsed.url === "string") {
-      return parsed;
-    }
-    return null;
-  } catch {
-    return null; // corrupt JSON -> treat as not armed
-  }
+  return null;
 }

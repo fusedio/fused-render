@@ -88,12 +88,6 @@
 // the pane is on Recent). While the rail stands the document carries its width
 // (`railUp`, `--claude-rail-w`) and the notification column and the shadcn
 // menus keep off it (platform/lib/rail-gutter).
-// ON A PAGE WITH NO RAIL (owner, 2026-11-05: home, Bots, Tasks, AI Models,
-// Community, Preferences…): the shell's FALLBACK (FallbackRail, App.tsx), this
-// rail with `favouritesOnly` — no place, no list, no Git, no glyph, but the +:
-// the + (New task, on the default Fused folder) and the favourites. It stands only while no page rail
-// is mounted (fav-peek-store `registerPageRail`, claude-rail-lib
-// `fallbackRailUp`): every page rail counts itself from its layout phase.
 //
 // A SELECTED NODE SORTS THE RAIL (owner, 2026-11-10; it narrowed it from
 // 2026-10-29): every chat on the canvas stays, the node's first, then a
@@ -363,12 +357,6 @@ import { focusPin, pinSlot, registerPinFocus, syncSlots, useSlots, type Slot } f
 import { PIN_A_ID, pinDomId, usePinHasBox } from "./use-pin-box";
 import { publishListCards, useListHosted, withdrawListCards } from "./rail-list-host-store";
 
-/** THE PASSING FALLBACK RAIL (ClaudeRail "A PIN GOES WITH ITS RING"): the path
- *  a page's own rail last stood on — the path the document loaded on until
- *  one has. The shell's fallback rail standing on that same path is the gap
- *  between two of the page's rails (a load; the page swapping its rail as
- *  its pane opens), not another view. */
-let pageRailPath = typeof location !== "undefined" ? location.pathname : "";
 const pinNoop = () => {};
 const pinNoRing = () => null;
 import { setRailResizing, useCardMove } from "./useCardMove";
@@ -379,7 +367,6 @@ import {
   favHoverIntent,
   favPress,
   focusRail,
-  registerPageRail,
   registerRail,
   confirmFavRestore,
   requestFavFocus,
@@ -856,7 +843,6 @@ export function ClaudeRail({
   onCardPinned,
   paneOpen = false,
   onNewChat,
-  favouritesOnly = false,
   panel,
   otherPlaces,
   sectionCap = false,
@@ -932,10 +918,6 @@ export function ClaudeRail({
    *  pane is open (claude-rail-lib `plusDoor`); the rail then puts the
    *  keyboard in that composer. Absent: the + opens the New task card. */
   onNewChat?: () => void;
-  /** THE SHELL'S FALLBACK RAIL (FallbackRail; header, "ON A PAGE WITH NO
-   *  RAIL"): no place of its own — no list, no +, no Git, no panel glyph;
-   *  only the favourites, and hidden while there are none. */
-  favouritesOnly?: boolean;
   /** THE WORKSPACE'S RIGHT PANEL (rail-panel.ts; SPEC §56 WS-21): a click on
    *  a list ring, a door or the + opens it there instead of window A, and
    *  window A shows no card, its rings and doors only their title. Absent:
@@ -952,8 +934,7 @@ export function ClaudeRail({
    *  section, three to six slots as the rail's height allows, each ending in
    *  a count item past that many tasks (`sectionSlots`, `capSections`), and
    *  every door says its name in the rings' row. The workspace host always
-   *  passes it; absent (a page's own rail, the shell's fallback rail): every
-   *  task. */
+   *  passes it; absent (a page's own rail): every task. */
   sectionCap?: boolean;
 }) {
   const rows = useTasksPulseRows();
@@ -1081,24 +1062,21 @@ export function ClaudeRail({
   // THE LIST: the place's chats, starred or blocked or not (owner,
   // 2026-11-05: a favourite's ring stands in both sections).
   const allSeats = useMemo(
-    () => (favouritesOnly ? [] : railRows(rows, full, seatPlace, Date.now(), seatOthers)),
-    [rows, full, seatPlace, seatOthers, favouritesOnly],
+    () => railRows(rows, full, seatPlace, Date.now(), seatOthers),
+    [rows, full, seatPlace, seatOthers],
   );
   // THE CARD'S STATE IS THE SHELL'S (plus-card-store): a pinned card
   // outlives this rail's page, as the Tasks card does.
   const [card, setCard] = usePlusCard<Card>();
   const cardRef = useRef(card);
   cardRef.current = card;
-  // THE PULL SEAM: only while the pane is shut, and
-  // never on the shell's fallback (no pane to show).
-  // …nor beside a workspace's panel: it has its own seam and hide (WS-21).
-  const chrome = !paneOpen && !favouritesOnly && !panel;
+  // THE PULL SEAM: only while the pane is shut — never beside a
+  // workspace's panel: it has its own seam and hide (WS-21).
+  const chrome = !paneOpen && !panel;
   // THE RAIL'S NAV DOORS (owner, 2026-11-07): Tasks and the + at the top, in
   // place of the panel glyph, and Bots at the foot — the left sidebar has no
   // Tasks or Bots rows (GlobalSidebar). They are on every rail, always: the
-  // rail stands whatever it holds and whatever the pane does (the shell's
-  // fallback stands on every page without a page rail, claude-rail-lib
-  // `fallbackRailUp`).
+  // rail stands whatever it holds and whatever the pane does.
   // THE GIT SECTION BECOMES A DOOR with the nav doors (owner, 2026-11-10:
   // "move Git to a door on the rail, under the task rings"): the rail reads
   // the page's repository, draws the Git door (below the rings, past a
@@ -1404,12 +1382,8 @@ export function ClaudeRail({
         }
       : null;
   const hereOf = useCallback(() => hereRef.current, []);
-  // A PAGE'S RAIL COUNTS while mounted, shown or not (fav-peek-store
-  // `registerPageRail`): the shell's fallback stands only while none does.
-  // In the layout phase, so a hop's swap lands before it paints.
-  useLayoutEffect(() => (favouritesOnly ? undefined : registerPageRail()), [favouritesOnly]);
-  // In the layout phase too: the fallback and a page's rail swap places in
-  // one commit (header), and the favourite's card must never see neither.
+  // In the layout phase: a hop swaps one page's rail for the next in one
+  // commit, and the favourite's card must never see neither.
   useLayoutEffect(() => {
     const el = railRef.current;
     // …and its chat door, for the favourite card's Open (fav-peek-store
@@ -1515,9 +1489,8 @@ export function ClaudeRail({
   }, [canvasName, canvasEnv, placeDir, placePath, placeWord, pageNode]);
   useLayoutEffect(() => {
     const el = railRef.current;
-    // The fallback stands on no page (header): no place for a chip to name.
-    if (el) setRailPage(el, favouritesOnly ? null : { root, node: pageNode, place: screenPlace });
-  }, [root, pageNode, favouritesOnly, screenPlace]);
+    if (el) setRailPage(el, { root, node: pageNode, place: screenPlace });
+  }, [root, pageNode, screenPlace]);
   // ONE CHAT, ONE MOUNT: this rail's card lets go of the chat the
   // favourite's card is taking — on a favourite ring's press
   // (`openFavourite`), when this card's own star is pressed on (`onStarred`,
@@ -2434,14 +2407,7 @@ export function ClaudeRail({
   // window is gone, the pin with it ("we just close the window if it is not
   // in the next view"); the + card, the Tasks / Bots / Git card on its door. Once per
   // mount, after the pulse's first answer (an empty list before it says
-  // nothing about which chats this view has). Not the shell's fallback rail
-  // standing in for a beat on the path a page rail last stood on
-  // (`bootFallback`, below): it has no list, and the page rail that follows
-  // owns the restore.
-  useLayoutEffect(() => {
-    if (!favouritesOnly && typeof location !== "undefined") pageRailPath = location.pathname;
-  });
-  const bootFallback = favouritesOnly && typeof location !== "undefined" && location.pathname === pageRailPath;
+  // nothing about which chats this view has).
   const aRestored = useRef(false);
   const aRestoredWords = useRef(new Set<string>());
   // THE PANEL OPENS, THE CLICK PREVIEWS GO (WS-41): beside the open panel
@@ -2466,7 +2432,7 @@ export function ClaudeRail({
     }
   }, [driven, intent, modeDoors]);
   useEffect(() => {
-    if (aRestored.current || bootFallback) return;
+    if (aRestored.current) return;
     // FREE PINS (many pins, 2026-11-24): EVERY pinned door card and the + card
     // comes back on its own door, each once — a pinned list task's window is
     // its slot's (`ListSlotCard`), and needs nothing from here. A card whose
@@ -2479,7 +2445,7 @@ export function ClaudeRail({
       else waiting = true;
     }
     if (!waiting) aRestored.current = true;
-  }, [rows, baseSeats, intent, tasksCard, botsCard, gitCard, modeCardsNow, modeDoors, bootFallback, facesReady]);
+  }, [rows, baseSeats, intent, tasksCard, botsCard, gitCard, modeCardsNow, modeDoors, facesReady]);
   /** FREE PINS: one pinned door's card (or the + card) back on its door —
    *  held, at its own pin's box. True once done (or nothing to do), false
    *  while its card is not ready. */
@@ -2533,14 +2499,8 @@ export function ClaudeRail({
   //
   // AT ONCE, with no wait (owner, 2026-11-19, of a build that held the
   // verdict for a moment: "don't add deliberate wait because you think we need
-  // it"). What a wait stood in for is said outright instead: the shell's
-  // fallback rail (FallbackRail — favourites only, no list) stands in for a
-  // beat whenever the page has no rail of its own up — on every document
-  // load, and while the page swaps its rail as its pane opens — and THAT
-  // passing rail has no say (`bootFallback`: the fallback, on the very path a
-  // page rail last stood on). On another path it is the view's own rail, and
-  // it has. The list is judged once the pulse answered, the Git door once
-  // its repo did.
+  // it"). The list is judged once the pulse answered, the Git door once its
+  // repo did.
   // EACH PIN ON ITS OWN (many pins, 2026-11-24): the pins whose ring or door
   // this rail lacks go; every other pin stays.
   // The Git door is there once the repo answered (`undefined`: not yet).
@@ -2561,7 +2521,7 @@ export function ClaudeRail({
           : false;
   };
   const pinOrphansA =
-    !bootFallback && (tasksPulseLoaded() || rows.length > 0)
+    tasksPulseLoaded() || rows.length > 0
       ? aWords.filter((w) => {
           const key = aPinTask(w);
           return key !== null ? !seats.some((x) => x.pulse.key === key) : pinDoorGone(w);
@@ -4407,7 +4367,7 @@ export function ClaudeRail({
     railEl: railRef.current,
     place,
     here: hereOf,
-    pageRoot: favouritesOnly ? null : root,
+    pageRoot: root,
     onReload: refreshListing,
     openChat,
   };
@@ -4435,7 +4395,7 @@ export function ClaudeRail({
           onNoRoom,
           onOpenChat: openChat,
           here: hereOf,
-          pageRoot: favouritesOnly ? null : root,
+          pageRoot: root,
           onChipLeave,
           held,
           onHeld: setHeld,
@@ -4500,8 +4460,7 @@ export function ClaudeRail({
       className={
         "claude-rail" +
         (favs.length + bots.length > 0 ? " has-favs" : "") +
-        " is-scroll has-nav" +
-        (favouritesOnly ? " is-fallback" : "")
+        " is-scroll has-nav"
       }
       aria-label="Claude"
       onPointerMove={(e) => {
@@ -4829,9 +4788,7 @@ export function ClaudeRail({
           // card. THE BLOCKED STAND AT ITS HEAD (owner, 2026-11-05), as list
           // rings: window A's hover, no star.
           <>
-            {/* The fallback's favourites are all it draws: nothing above to
-                part them from. */}
-            {!favouritesOnly && <span className="sidebar-rail-sep is-tight" aria-hidden="true" />}
+            <span className="sidebar-rail-sep is-tight" aria-hidden="true" />
             <div
               className="claude-rail-favs"
               role="list"
@@ -4851,9 +4808,7 @@ export function ClaudeRail({
           // its door. The red dot is the Bots row's (GlobalSidebar): the bot
           // waits on the reader; the green one, news past their mark.
           <>
-            {((favs.length > 0 && facesReady) || !favouritesOnly) && (
-              <span className="sidebar-rail-sep is-tight is-over-faces" aria-hidden="true" />
-            )}
+            <span className="sidebar-rail-sep is-tight is-over-faces" aria-hidden="true" />
             <div className="claude-rail-bots" role="list" aria-label="Pinned bots">
               {bots.map((b) => {
                 const name = b.name || b.id;

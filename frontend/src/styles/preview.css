@@ -269,19 +269,10 @@
     visibility 0s linear var(--dur-med);
 }
 
-/* ---- the preview SIDEBAR (`_side`) ---------------------------------------
-   A file preview's right-hand column: the companion modes (`claude`,
-   `git`) beside the content pane instead of in place of it
-   (apps/explorer/PreviewSidebar.tsx).
-
-   PAGE-LEVEL, and that is the layout: both items below are flex children of
-   `.stat-split` (explorer.css), the row that holds this view's whole left column
-   — crumb bar AND content — as its other child. So the divider runs the full
-   height of the window, the crumb bar stops at it, and this column's header row
-   is the top of the window on its side. Rendered here by a portal from Preview
-   into StatView's slot (preview-side-slot.ts), which also means nothing above
-   `.preview-body` is restructured when the sidebar opens — the content iframe is
-   never re-parented, and so never reloaded.
+/* ---- a right-hand side column's seam, header and frame -------------------
+   Born as the file preview's `_side` sidebar (gone); still the app page's
+   Claude pane (shell/AppPage.tsx) and the workspace's right panel
+   (shell/workspace/WorkspacePanel.tsx) wear these.
 
    The divider is the listing's in size and gesture (.listing-divider): a 5px
    transparent strip with negative margins so the handle overhangs both
@@ -359,12 +350,6 @@
   box-shadow: 0 0 3px color-mix(in srgb, var(--seam-hot) 35%, transparent);
 }
 
-/* An iframe is a separate document and would swallow the captured pointer
-   stream — inert BOTH sides for the drag's duration. */
-.stat-split:has(.preview-side-divider.dragging) iframe {
-  pointer-events: none;
-}
-
 /* ---- the seam a SHUT sidebar leaves behind (SideChrome's SideReopenEdge) ----
    Drag the split's right edge and the column comes back. Zero-width in the flex
    row — it must cost the layout nothing, since it is present on every file that
@@ -440,100 +425,9 @@ html.side-reopening iframe {
   pointer-events: none;
 }
 
-/* The column, full height of the window. Its flex-basis is set inline in pixels
-   (PreviewSidebar): a sidebar's job is to hold a chat composer and a message
-   column legibly, which is a width, not a share of the window — hence px here
-   where the listing's pane is a fraction. The min-width is the same floor the
-   drag clamps to, and backstops a window resize that narrows the row under an
-   already-sized column.
-   `position: relative` used to anchor the column's own seam; the seam moved to
-   the divider (below) and nothing in this file positions against the column any
-   more. Kept anyway: what the column frames (the chat, a template) may, and
-   taking a containing block away from content this file does not own is not a
-   change to make from here. */
-.preview-side {
-  flex: 0 0 auto;
-  min-width: 380px;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-alt);
-  position: relative;
-}
-
-/* THE SLIDE (platform/lib/pane-presence; owner, 2026-11-05): the app page's
-   pane's (app-page.css), on this column — its basis runs 0 ↔ its own while
-   the contents keep their full width, pinned right, so the column slides in
-   from the window's edge. */
-.preview-side.is-entering,
-.preview-side.is-leaving {
-  overflow: hidden;
-}
-.preview-side.is-entering > *,
-.preview-side.is-leaving > * {
-  flex-shrink: 0;
-  width: var(--pane-w);
-  align-self: flex-end;
-}
-.preview-side.is-entering {
-  animation: preview-side-in var(--dur-panel) var(--ease-out);
-}
-.preview-side.is-leaving {
-  animation: preview-side-out var(--dur-panel) var(--ease-out) forwards;
-  pointer-events: none;
-}
-/* A reopen drag drives the inline basis itself: no entrance animation under it. */
-html.side-reopening .preview-side.is-entering {
-  animation: none;
-}
-@keyframes preview-side-in {
-  from {
-    flex-basis: 0;
-    min-width: 0;
-    opacity: 0;
-  }
-}
-@keyframes preview-side-out {
-  to {
-    flex-basis: 0;
-    min-width: 0;
-    opacity: 0;
-  }
-}
-
-/* FULL SCREEN (lib/side-maximized-store; toggled from the chat's ⋮ menu).
-   The column is lifted over the whole viewport instead of being remounted, so
-   the chat keeps its state and .stat-main stays mounted underneath. No ancestor
-   up to #root sets transform, filter, contain or will-change (#content only
-   animates opacity), so `fixed` resolves against the viewport. The folder
-   listing's pane gets the same treatment on its slot
-   (.listing-pane-slot.maximized, explorer.css).
-
-   The box covers the whole viewport, app sidebar included. The status bar
-   stays visible on top of it: where `#main` has a `.status-bar`, the rule
-   below pads the content up by `--status-bar-h`, and notifications.css lifts
-   the bar above this overlay while it is maximized. z-index 950 sits below
-   every modal overlay (deploy.css 1000, the chat's file-preview and
-   screenshot overlays 1100), so a dialog opened from inside it still covers
-   it. */
-.preview-side.maximized {
-  position: fixed;
-  inset: 0;
-  z-index: 950;
-  flex-basis: auto !important;
-  width: auto;
-  min-width: 0;
-  max-width: none;
-  background: var(--bg-alt);
-}
-#main:has(> .status-bar) .preview-side.maximized {
-  padding-bottom: var(--status-bar-h);
-}
 /* Centre the chat for reading: the header row and the Git iframe stay full
    width. */
-.preview-side.maximized .chat-root .chat-log,
 .listing-pane-slot.maximized .chat-root .chat-log,
-.preview-side.maximized .c-composer-chat,
 .listing-pane-slot.maximized .c-composer-chat {
   max-width: 880px;
   width: 100%;
@@ -564,24 +458,9 @@ html.side-reopening .preview-side.is-entering {
 }
 /* The Screenshot / Comment / Annotate row acts on the file preview, which full
    screen hides. Scoped by ancestor so a chat in another host keeps it. */
-.preview-side.maximized .c-anncta,
 .listing-pane-slot.maximized .c-anncta {
   display: none;
 }
-
-/* NO `isolation: isolate` HERE, considered and rejected (2026-09-10). A stacking
-   context keeps the geometry of the chat's `position: fixed` overlays — that is
-   not what it changes. What it changes is RANK: `#annpop.sidebar` (ann.css,
-   z-index 40, fixed, spanning nearly the window in the narrow layout) would have
-   its 40 scoped to this column, and the column as a whole — z-index auto, so 0
-   in .stat-split — would then lose to the middle pane's shown frame
-   (`.preview-frames iframe.is-shown`, z-index 1 further up this file). The
-   popover would paint behind the pane it is meant to cover. The seam does not
-   need isolation: it is drawn from the divider at z-index 3, above every
-   z-index:auto box inside this column (`.chat-root`, `.c-chat`) — the boxes
-   whose opaque ground was covering the old pseudo — and above the pinned tail
-   card at 2. A transient popover passing over a 1px line is not the bug that was
-   reported. */
 
 /* THE SEAM IS THE DIVIDER'S (2026-09-10), see .preview-side-divider::before.
    It was drawn here — `.preview-side::before`, a hairline inside the column —
@@ -788,13 +667,11 @@ html.side-reopening .preview-side.is-entering {
    Views still render breadcrumb/header into the DOM; hiding here keeps
    view modules embed-unaware.
 
-   The two SEAMS are named alongside the chrome they belong to, and neither is
-   reachable through its panel's own selector: the sidebar's handle is a sibling
-   of #sidebar (SidebarFrame), and the companion column's reopen strip is all
-   that is left of a column that is shut. Both would otherwise survive as bare
-   col-resize strips down the edges of an embed that has no shell to resize. */
+   The companion column's reopen strip is named alongside the chrome it
+   belongs to: it is all that is left of a column that is shut, unreachable
+   through the column's own selector, and would otherwise survive as a bare
+   col-resize strip down the edge of an embed that has no shell to resize. */
 body.embed #sidebar,
-body.embed .sidebar-resize-handle,
 body.embed #breadcrumb,
 body.embed .preview-side-reopen,
 body.embed .claude-rail,

@@ -1,23 +1,17 @@
-// railExtras (sidebar-rail-lib.ts): the collapsed rail's app, canvas and
-// pinned-bookmark groups — caps, order, the split and the gates. And the
-// tabs-mode rail's (a workspace host): Recent's order and cap, every
-// favourite, the dots, and the height fit.
+// The sidebar's rail (sidebar-rail-lib.ts, GlobalSidebar): Recent's order and
+// cap, the favourites, the dots, and the height fit.
 import { describe, expect, test } from "bun:test";
 import type { Bookmark } from "@platform/lib/bookmarks";
 import type { CurrentApp } from "@shell/current-apps-lib";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  RAIL_APPS_MAX,
-  RAIL_CANVASES_MAX,
   RAIL_GAP_PX,
   RAIL_ICON_PX,
-  RAIL_PINS_MAX,
   RAIL_RECENTS_MAX,
   RAIL_SEP_PX,
   botsRailDot,
   fitTabsRail,
-  railExtras,
   railFavourites,
   railRecents,
   railStackPx,
@@ -59,39 +53,7 @@ const pin = (n: number): Bookmark => ({
 
 const range = (n: number): number[] => Array.from({ length: n }, (_, i) => i);
 
-describe("railExtras", () => {
-  test("caps apps, canvases and pins at 7 each, keeping the head of each list in order", () => {
-    // Seven of each (owner, 2026-11-09: was 5 / 5 / 3).
-    const desk = [...range(9).map(app), ...range(9).map(canvas)];
-    const out = railExtras({ desk, pins: range(9).map(pin), canvases: true });
-    expect(RAIL_APPS_MAX).toBe(7);
-    expect(RAIL_CANVASES_MAX).toBe(7);
-    expect(RAIL_PINS_MAX).toBe(7);
-    expect(out.apps.map((a) => a.name)).toEqual(range(7).map((i) => `app${i}`));
-    expect(out.canvases.map((a) => a.name)).toEqual(range(7).map((i) => `canvas${i}`));
-    expect(out.pins.map((b) => b.id)).toEqual(range(7).map((i) => `b${i}`));
-  });
-
-  test("splits an interleaved desk on `canvas`, each half in its own order", () => {
-    const out = railExtras({
-      desk: [canvas(2), app(2), app(1), canvas(1)],
-      pins: [],
-      canvases: true,
-    });
-    expect(out.apps.map((a) => a.name)).toEqual(["app2", "app1"]);
-    expect(out.canvases.map((a) => a.name)).toEqual(["canvas2", "canvas1"]);
-    expect(out.pins).toEqual([]);
-  });
-
-  test("the Canvases gate off drops the canvases group only", () => {
-    const out = railExtras({ desk: [app(1), canvas(1)], pins: [pin(1)], canvases: false });
-    expect(out.apps.map((a) => a.name)).toEqual(["app1"]);
-    expect(out.canvases).toEqual([]);
-    expect(out.pins.map((b) => b.id)).toEqual(["b1"]);
-  });
-});
-
-// ---- the tabs-mode rail (owner, 2026-12-03) ---------------------------------
+// ---- the rail (owner, 2026-12-03) -------------------------------------------
 
 const opened = (a: CurrentApp, openedAt: number | null, addedAt: number | null = 1, activeAt = 0): CurrentApp => ({
   ...a,
@@ -290,34 +252,34 @@ describe("shiftClickBookmark: the favourite a Shift+click landed on", () => {
     getAttribute: (n: string) => e.attrs?.[n] ?? null,
   });
   const pins = [{ id: "b1", url: "/explorer/view/a" }];
-  test("a Favourites row's id; a rail icon by its address", () => {
-    const row = el([".bookmark-row[data-id]"], null, { "data-id": "b9" });
-    expect(shiftClickBookmark(dom(el(["a[href]"], row, { href: "/explorer/view/z" })), pins)).toEqual({ id: "b9", url: "/explorer/view/z" });
+  test("a rail icon by its address", () => {
     const icon = el([".sidebar-rail-btn"], null, { href: "/explorer/view/a" });
     expect(shiftClickBookmark(dom(icon), pins)).toEqual({ id: "b1", url: "/explorer/view/a" });
   });
-  test("nothing for another entry, or an address off this server", () => {
+  test("nothing for another entry, an address off this server, or a link off the rail", () => {
     expect(shiftClickBookmark(dom(el([".sidebar-rail-btn"], null, { href: "/marketplace" })), pins)).toBeNull();
     expect(shiftClickBookmark(dom(el(["a"], null, { href: "/explorer/view/a" })), pins)).toBeNull();
+    expect(shiftClickBookmark(dom(el([".sidebar-rail-btn"], null, { href: "https://x.org" })), pins)).toBeNull();
+    // A row carrying a bookmark id (the old expanded Favourites) is not the rail.
     const row = el([".bookmark-row[data-id]"], null, { "data-id": "b9" });
-    expect(shiftClickBookmark(dom(el(["a[href]"], row, { href: "https://x.org" })), pins)).toBeNull();
+    expect(shiftClickBookmark(dom(el(["a[href]"], row, { href: "/explorer/view/a" })), pins)).toBeNull();
   });
 });
 
-describe("GlobalSidebar wires the tabs-mode rail in a workspace host only", () => {
+describe("GlobalSidebar draws the rail and nothing else", () => {
   const SIDEBAR = readFileSync(join(import.meta.dir, "GlobalSidebar.tsx"), "utf8");
-  // The tabs-mode block: from its header to the frame.
-  const TABS = SIDEBAR.slice(SIDEBAR.indexOf("// ---- THE TABS-MODE RAIL"), SIDEBAR.indexOf("const railItems: SidebarRailItem[]"));
+  // The rail's block: from its header to the frame.
+  const TABS = SIDEBAR.slice(SIDEBAR.indexOf("// ---- THE RAIL (owner"), SIDEBAR.indexOf("const railItems = tabsRail("));
 
-  test("the host gets the fitted tabs rail and a rail-only frame; anywhere else today's rail", () => {
-    expect(SIDEBAR).toContain("const railItems: SidebarRailItem[] = workspace\n    ? tabsRail(tabsParts, tabsFit.recents, tabsFit.favs)");
-    expect(SIDEBAR).toContain("railOnly={workspace}");
-    expect(SIDEBAR).toContain("onRailSpace={workspace ? onRailSpace : undefined}");
+  test("the fitted rail in a rail-only frame; no expanded sidebar, no second rail", () => {
+    expect(TABS.length).toBeGreaterThan(0);
+    expect(SIDEBAR).toContain("const railItems = tabsRail(tabsParts, tabsFit.recents, tabsFit.favs);");
+    expect(SIDEBAR).toContain("<SidebarFrame rail={railItems} railHead={railHead} onRailSpace={onRailSpace} />");
     // A resize renders the sidebar again only when the fit on screen changes.
     expect(SIDEBAR).toContain("const tabsFit = fitTabsRail(tabsParts, railPx.current);");
     expect(SIDEBAR).toContain("if (refitTabsRail(fit, parts, px)) setRailRefit((n) => n + 1);");
-    // Today's rail keeps its caps and pins-only favourites.
-    expect(SIDEBAR).toContain("pins: pinnedBookmarks(loadBookmarks()),");
+    // Nothing of the expanded sidebar or the rail outside a host is left.
+    expect(SIDEBAR).not.toMatch(/isWorkspaceHost|NavItem|BookmarksSection|<CurrentAppsSection|pinnedBookmarks|railExtras/);
   });
 
   test("order: Tasks, Bots, AI Models, Community; the Fused mark is Home; no Search and no + doors", () => {
@@ -346,13 +308,9 @@ describe("GlobalSidebar wires the tabs-mode rail in a workspace host only", () =
     const code = TABS.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
     expect(code).not.toMatch(/openCurrentApp|stampDeskOpen|stampOpen\(/);
     expect(TABS).not.toContain("onClick: () => void navigateUrl(href),");
-    // The expanded section's open stamp (its click and its active-unread
-    // effect both go through `onSeen`) is a no-op in a host; outside one it
-    // stamps as ever.
+    // …and the desk's module stamps nothing either: no `openCurrentApp`.
     const SECTION = readFileSync(join(import.meta.dir, "CurrentAppsSection.tsx"), "utf8");
-    const onSeen = SECTION.slice(SECTION.indexOf("const onSeen = useCallback("));
-    expect(onSeen.indexOf("if (isWorkspaceHost()) return;")).toBeGreaterThan(-1);
-    expect(onSeen.indexOf("if (isWorkspaceHost()) return;")).toBeLessThan(onSeen.indexOf("openCurrentApp(path)"));
+    expect(SECTION).not.toContain("openCurrentApp");
   });
 
   test("the four page icons open a tab of their own (open or switch), never take over the reader's tab", () => {
@@ -367,7 +325,7 @@ describe("GlobalSidebar wires the tabs-mode rail in a workspace host only", () =
     expect(TABS).not.toContain("void navigateUrl(b.url);");
   });
 
-  test('"Project" appears nowhere on the tabs-mode rail', () => {
+  test('"Project" appears nowhere on the rail', () => {
     // Comments aside, the block's strings say "app".
     const strings = TABS.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
     expect(strings).not.toMatch(/project/i);

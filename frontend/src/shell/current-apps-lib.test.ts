@@ -83,20 +83,6 @@ describe("CurrentAppsSection's half of the order", () => {
     }
   });
 
-  it("keeps the cross: the row's ✕ hides the app and archives its tasks", () => {
-    expect(SECTION).toContain("current-app-archive");
-    expect(SECTION).toContain("await removeCurrentApp(app.path);");
-  });
-
-  it("keeps the fold in the ui-layout doc, not in localStorage", () => {
-    // The accordion store (platform/ui/sidebar/sidebar-accordion.ts) owns the
-    // doc's `currentAppsCollapsed` flag; the section only asks it.
-    expect(SECTION).toContain('const collapsed = !useSidebarSectionOpen(sectionKey);');
-    expect(SECTION).toContain("setSidebarSectionOpen(sectionKey, collapsed)");
-    // The old key's import is ui-layout.ts's, with the rest of the layout.
-    expect(SECTION).not.toContain("fused-render:current-apps-collapsed");
-  });
-
   it("reads the desk from its own endpoint, not from the pulse", () => {
     expect(SECTION).toContain("getCurrentApps()");
     expect(SECTION).toContain("removeCurrentApp(app.path)");
@@ -175,24 +161,6 @@ describe("app page codec", () => {
     expect(APP_PAGE_TABS).not.toContain("proposals");
     expect(appPageTabFromSearch("?_tab=community")).toBe("community");
     expect(appPageTabFromSearch("?_tab=proposals")).toBe("community");
-  });
-});
-
-// bugbot, PR #969: Current Apps read a project as live off `status ===
-// "in_progress"` alone, while tasksPulse already counts a needs_attention row
-// (a run parked on a card) as running too — the Tasks rail could say work was
-// in flight while the same project's Current Apps row sat idle. Source-text
-// checked, like the order describe above, since the reading lives
-// inline in the component rather than in a pure export.
-describe("CurrentAppsSection's running projects", () => {
-  const SECTION = readFileSync(
-    new URL("./CurrentAppsSection.tsx", import.meta.url),
-    "utf8",
-  );
-
-  it("counts needs_attention as live, via the same inFlight helper tasks-lib uses", () => {
-    expect(SECTION).toContain("inFlight(statusColumn(r.status))");
-    expect(SECTION).not.toContain('r.status === "in_progress"');
   });
 });
 

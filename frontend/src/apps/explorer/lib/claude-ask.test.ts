@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   claudeEntryReady,
-  resolveClaudeAskRoute,
   takeClaudeAsk,
 } from "@apps/explorer/lib/claude-ask";
 
@@ -57,39 +56,5 @@ describe("claudeEntryReady", () => {
 
   test("an entry for a different mode is not ready", () => {
     expect(claudeEntryReady({ mode: "git" }, false)).toBe(false);
-  });
-});
-
-describe("resolveClaudeAskRoute", () => {
-  test("splitCapable + sideReady -> the sidebar", () => {
-    expect(resolveClaudeAskRoute({ splitCapable: true, sideReady: true, contentReady: false }))
-      .toBe("side");
-  });
-
-  test("splitCapable but the sidebar isn't ready -> nowhere, even if content claims readiness", () => {
-    // `contentReady` is irrelevant on a splitCapable surface — there is no
-    // content-mode route there, only the split.
-    expect(resolveClaudeAskRoute({ splitCapable: true, sideReady: false, contentReady: true }))
-      .toBeNull();
-  });
-
-  test("not splitCapable + contentReady -> the content pane's own mode switch", () => {
-    // review #804 round 3 finding 1: a directory opened at `?_mode=git` has
-    // no sidebar (`splitCapable` is false for any directory), but claude is
-    // still reachable as an ordinary content mode.
-    expect(resolveClaudeAskRoute({ splitCapable: false, sideReady: false, contentReady: true }))
-      .toBe("content");
-  });
-
-  test("not splitCapable and content isn't ready either -> nowhere", () => {
-    expect(resolveClaudeAskRoute({ splitCapable: false, sideReady: true, contentReady: false }))
-      .toBeNull();
-  });
-
-  test("ready nowhere at all -> null, the honest answer finding 4 requires", () => {
-    expect(resolveClaudeAskRoute({ splitCapable: false, sideReady: false, contentReady: false }))
-      .toBeNull();
-    expect(resolveClaudeAskRoute({ splitCapable: true, sideReady: false, contentReady: false }))
-      .toBeNull();
   });
 });

@@ -190,7 +190,7 @@
    reaches the window's bottom edge. While one is up, the bar sits above it;
    960 stays below the modal overlays (1000, 1100), and the bar's `.dl-panel`
    (2001) still opens above everything. */
-#main:has(.preview-side.maximized, .listing-pane-slot.maximized) > .status-bar {
+#main:has(.listing-pane-slot.maximized) > .status-bar {
   z-index: 960;
 }
 

@@ -6,11 +6,11 @@
 // the path bar, the open / close store, where a pick goes, where the keyboard goes back to, the overlay lock and
 // modal token, and the Mac app's hold on the launcher's system-wide shortcuts.
 //
-// ONE PER WINDOW, drawn by the document that owns the window's chrome: a workspace host (WorkspaceHost — a modal
-// inside a tab's frame would cover only the tab) or a plain shell window (App). Whether it is up is the document's
-// search store (./search-store); the mount site says what a pick does (`onPick`: a tab by the host's open rules,
-// or this window's navigation) and where the keyboard goes after one (`afterPick`). Closed with nothing picked,
-// the keyboard goes back to what had it when the search opened (`fallbackFocus` when that is gone).
+// ONE PER WINDOW, drawn by the document that owns the window's chrome: the workspace host (WorkspaceHost — a modal
+// inside a tab's frame would cover only the tab). Whether it is up is the document's search store
+// (./search-store); the mount site says what a pick does (`onPick`: a tab by the host's open rules) and where
+// the keyboard goes after one (`afterPick`). Closed with nothing picked, the keyboard goes back to what had it
+// when the search opened (`fallbackFocus` when that is gone).
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { getPrefsShared } from "@platform/lib/api";
 import { holdLauncherShortcuts, launcherHolderId } from "@platform/lib/launcher-hold";

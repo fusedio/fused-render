@@ -37,7 +37,6 @@ import {
   sectionProjects,
   railScope,
   readMark,
-  fallbackRailUp,
   paneHomeHref,
   plusDoor,
   ringPress,
@@ -1001,17 +1000,6 @@ describe("chipPlace / chipDoor (the where-chip's door)", () => {
   });
 });
 
-
-// ---- THE SHELL'S FALLBACK RAIL (owner, 2026-11-05) -------------------------
-describe("fallbackRailUp", () => {
-  it("no page rail mounted: the fallback is up", () => {
-    expect(fallbackRailUp({ pageRails: 0 })).toBe(true);
-  });
-  it("a page rail mounted: never both", () => {
-    expect(fallbackRailUp({ pageRails: 1 })).toBe(false);
-    expect(fallbackRailUp({ pageRails: 2 })).toBe(false);
-  });
-});
 
 // ---- THE + AND A RING'S PRESS BY THE PANE (owner, 2026-11-05) --------------
 describe("plusDoor", () => {

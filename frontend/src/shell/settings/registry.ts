@@ -471,18 +471,6 @@ const ENTRIES = [
     description: "Re-index picks up changes. Full scan starts over. Delete removes the index; search walks folders until the next scan.",
     keywords: "reindex rescan delete rebuild reset full scan",
   },
-
-  // ── Experimental flags ─────────────────────────────────────────────────────────────
-  // WORKSPACE (D1514): pages as tabs on the left, one panel on the right.
-  // Read once per window load, so the switch reloads the window.
-  {
-    id: "workspace-tabs",
-    group: "features",
-    section: "Other",
-    label: "Tabs and side panel",
-    description: "Pages open as tabs on the left, Home is the Fused icon on the left, and Tasks and Bots are tabs too. Claude's chats open in one panel on the right. The window reloads when you switch it.",
-    keywords: "tabs tab strip workspace panel side right left pages split window",
-  },
   {
     id: "monitor",
     group: "general",
@@ -499,6 +487,7 @@ const ENTRIES = [
     description: "Reads text files and PDFs aloud.",
     keywords: "read aloud speech tts listen accessibility pdf voice",
   },
+  // ── Experimental flags ─────────────────────────────────────────────────────────────
   {
     id: "chromium-windows",
     group: "features",

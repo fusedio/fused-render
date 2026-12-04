@@ -1052,7 +1052,7 @@ RELAUNCH_WINDOWS_FILE = os.path.join(APP_SUPPORT_DIR, "relaunch-windows.json")
 # unrelated launch would be a surprise.
 RELAUNCH_SNAPSHOT_MAX_AGE_S = 2 * RELAUNCH_DEADLINE_S
 
-# Tabs mode's "continue where you left off": the workspace host windows open at
+# "Continue where you left off": the workspace host windows open at
 # an ordinary quit, recorded just before they close (`_close_windows`) and
 # reopened by the next plain launch in place of the Home window. A host's URL
 # IS its whole strip (`_tabs`, `_pinned`, the active tab), and a host mounts
@@ -1981,7 +1981,7 @@ def main() -> None:
     def _open_target(target: str, as_tab: bool = False) -> None:
         """Show ``target`` in a NEW window of this app (mac_window.py) — or,
         ``as_tab``, as a tab of the front workspace host window when there is
-        one (tabs mode, SPEC §56 WS-52; `WindowManager.open_page`). Callable
+        one (SPEC §56 WS-52; `WindowManager.open_page`). Callable
         from any thread. A browser tab only if the window manager failed to
         build — the app is never left without a surface."""
         manager = state["windows"]
@@ -2229,14 +2229,10 @@ def main() -> None:
     def _restore_session() -> bool:
         """Reopen the host windows the last quit recorded (`_save_session`),
         each on its own URL — its whole tab strip, pins included; only the
-        active tab loads. Native windows with tabs mode on only; anything
-        else leaves the file for a later launch. True if anything opened."""
+        active tab loads. Native windows only; anything else leaves the
+        file for a later launch. True if anything opened."""
         manager = state.get("windows")
         if manager is None or not getattr(manager, "enabled", False):
-            return False
-        from fused_render.shell.prefs import workspace_tabs_enabled
-
-        if not workspace_tabs_enabled():
             return False
         paths = relaunch_windows.take_snapshot(LAST_SESSION_FILE, max_age_s=float("inf"))
         for path in paths:
@@ -2408,8 +2404,8 @@ def main() -> None:
             state["docs"] = True
             _open_target(f"http://127.0.0.1:{port}" + path)
         # Home window only when this launch wasn't a document double-click —
-        # and, in tabs mode, the last quit's tab windows instead when it left
-        # any (`_restore_session`). A document / deep-link launch leaves
+        # and the last quit's tab windows instead when it left any
+        # (`_restore_session`). A document / deep-link launch leaves
         # them recorded: its page would race a host still booting.
         if not state["docs"] and not os.environ.get("FUSED_RENDER_NO_BROWSER"):
             if not _restore_session():
@@ -2597,7 +2593,7 @@ def main() -> None:
             if manager is None or window_policy.classify(target, port) != "app":
                 webbrowser.open(target)
             else:
-                # A tab of the front host window in tabs mode (§56 WS-52).
+                # A tab of the front host window (§56 WS-52).
                 manager.open_page(target)
 
         def _open_app_native(fs_path: str, as_tab: bool = True) -> None:
@@ -2700,9 +2696,9 @@ def main() -> None:
 
             def _open_from_launcher(kind: str, key: str) -> None:
                 # Main thread (the panel's script handler / a row hotkey).
-                # A pick opens in a WINDOW, never a tab of a workspace host
-                # — tabs mode included; the in-app ⌘K search is the one
-                # that opens tabs (SPEC §56 WS-52).
+                # A pick opens in a WINDOW, never a tab of a workspace host;
+                # the in-app ⌘K search is the one that opens tabs (SPEC §56
+                # WS-52).
                 if kind == "bot":
                     _open_bot_native(key, as_tab=False)
                 elif kind == "bots":

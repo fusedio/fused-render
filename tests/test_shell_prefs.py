@@ -1655,56 +1655,32 @@ def test_canvas_shot_slow_fallback_defaults_off_toggles_and_rejects_junk(tmp_pat
     assert prefs_mod.canvas_shot_slow_fallback_enabled() is False
 
 
-def test_workspace_tabs_defaults_on_toggles_and_rejects_junk(tmp_path, monkeypatch):
-    """Tabs and side panel (D1514): on by default (owner, 2026-12-03) — only
-    a stored `false` is off, in /api/prefs and in /api/config (the shell reads
-    it there, before its first render)."""
-    client, home = _client(tmp_path, monkeypatch)
-    assert client.get("/api/prefs").json()["workspace_tabs"] == {"enabled": True}
-    assert client.get("/api/config").json()["workspace_tabs_enabled"] is True
-    body = client.put("/api/prefs", json={"workspace_tabs_enabled": True},
-                      headers=FUSED).json()
-    assert body["workspace_tabs"]["enabled"] is True
-    stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
-    assert stored["workspace_tabs_enabled"] is True
-    assert prefs_mod.workspace_tabs_enabled() is True
-    assert client.get("/api/config").json()["workspace_tabs_enabled"] is True
-    off = client.put("/api/prefs", json={"workspace_tabs_enabled": False},
-                     headers=FUSED).json()
-    assert off["workspace_tabs"]["enabled"] is False
-    bad = client.put("/api/prefs", json={"workspace_tabs_enabled": "yes"},
-                     headers=FUSED)
-    assert bad.status_code == 400
-    assert "workspace_tabs_enabled" in bad.json()["error"]
-    (home / "prefs.json").write_text(json.dumps({"workspace_tabs_enabled": False}),
-                                     encoding="utf-8")
-    assert prefs_mod.workspace_tabs_enabled() is False
-    assert client.get("/api/config").json()["workspace_tabs_enabled"] is False
-
-
 def test_retired_rail_task_and_experts_switches_are_ignored(tmp_path, monkeypatch):
     """Switches that are always on now (task icons, the rail's extras and the
     three rail switches folded into them, the rail section cap, the task and
     project peeks, Experts, Breakout) or gone with their feature (the left
-    sidebar preview): their old keys left in prefs.json are ignored, the
-    payloads no longer name them, a PUT of one alone names nothing known, and
-    one riding along with a known key is skipped."""
+    sidebar preview), and tabs mode, the only mode now: their old keys left
+    in prefs.json are ignored, the payloads no longer name them, a PUT of one
+    alone names nothing known, and one riding along with a known key is
+    skipped."""
     client, home = _client(tmp_path, monkeypatch)
     retired = {"rail_mode_doors_enabled": True, "rail_expand_enabled": True,
                "rail_free_pins_enabled": True, "task_icons_enabled": False,
                "rail_extras_enabled": False, "rail_section_cap_enabled": False,
                "left_rail_peek_enabled": True, "task_peek_enabled": False,
                "project_peek_enabled": False, "experts_enabled": False,
-               "breakout_enabled": False}
+               "breakout_enabled": False, "workspace_tabs_enabled": False}
     home.mkdir(parents=True, exist_ok=True)
     (home / "prefs.json").write_text(json.dumps(retired), encoding="utf-8")
     got = client.get("/api/prefs")
     assert got.status_code == 200
     for name in ("rail_mode_doors", "rail_expand", "rail_free_pins", "task_icons",
                  "rail_extras", "rail_section_cap", "left_rail_peek", "task_peek",
-                 "experts", "breakout"):
+                 "experts", "breakout", "workspace_tabs"):
         assert name not in got.json()
-    assert "rail_section_cap_enabled" not in client.get("/api/config").json()
+    config = client.get("/api/config").json()
+    assert "rail_section_cap_enabled" not in config
+    assert "workspace_tabs_enabled" not in config
     for key in retired:
         bad = client.put("/api/prefs", json={key: True}, headers=FUSED)
         assert bad.status_code == 400

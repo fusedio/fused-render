@@ -7,8 +7,6 @@ import {
   isModePending,
   isSidebarMode,
   partitionModes,
-  orderSidebarModes,
-  defaultSidebarMode,
   defaultMode,
   effectiveActive,
   isModeVisible,
@@ -92,15 +90,9 @@ describe("partitionModes", () => {
 
   // `git` is the FOLDER-BOUND companion: bound to "/" alone, so no file's own
   // template list can contain it, and borrowed from the parent folder instead.
-  // `mcp` used to follow it here and is a dialog now (McpDialog); an unknown
-  // mode in the input lands after the ranked ones.
+  // `mcp` used to follow it here and is a dialog now (McpDialog).
   it("ranks the companions chat, working tree", () => {
     expect(SIDEBAR_MODES).toEqual(["claude", "git"]);
-    expect(names(orderSidebarModes([t("mcp"), git, claude]))).toEqual([
-      "claude",
-      "git",
-      "mcp",
-    ]);
   });
 
   it("names a reason for every companion it ranks", () => {
@@ -115,8 +107,7 @@ describe("partitionModes", () => {
   // `git` is on SIDEBAR_MODES but never in a FILE's own template list: the
   // registry keeps it on the universal "/" directory key and its gate refuses a
   // file, so a file's partition can only ever see one if a user registry rebinds
-  // it. The file sidebar's own git entry is BORROWED from the parent folder and
-  // appended (lib/dir-mode), which is why `orderSidebarModes` exists.
+  // it.
   it("does not invent a git entry for a file that has none", () => {
     const { content, sidebar } = partitionModes([image, claude]);
     expect(names(content)).toEqual(["image"]);
@@ -128,46 +119,6 @@ describe("partitionModes", () => {
     const { content, sidebar } = partitionModes([image, git, claude]);
     expect(names(content)).toEqual(["image"]);
     expect(names(sidebar)).toEqual(["git", "claude"]);
-  });
-
-  it("defaults the sidebar to the chat, whatever the registry's order was", () => {
-    // The registry ranks views for a FILE TYPE; this is a preference between the
-    // companions, so SIDEBAR_MODES order wins over the list's.
-    expect(defaultSidebarMode([git, claude])).toBe("claude");
-    expect(defaultSidebarMode([git])).toBe("git");
-    // An unranked companion (a user registry's own) still opens something.
-    expect(defaultSidebarMode([t("my_notes")])).toBe("my_notes");
-    expect(defaultSidebarMode([])).toBe(null);
-  });
-});
-
-// The switcher's order is Claude / Git for every file, because the list is
-// ASSEMBLED (git arrives from the parent folder and is appended) rather than
-// read off one registry key.
-describe("orderSidebarModes", () => {
-  it("puts the companions in SIDEBAR_MODES order, not the input's", () => {
-    // The shape the file sidebar actually builds: the file's own companions in
-    // registry order, then the borrowed git appended at the end — and the
-    // reverse, which is the case the rank exists for.
-    expect(names(orderSidebarModes([claude, git]))).toEqual(["claude", "git"]);
-    expect(names(orderSidebarModes([git, claude]))).toEqual(["claude", "git"]);
-  });
-
-  it("leaves an unknown companion at the end, in the order it came", () => {
-    const mine = t("my_notes");
-    const yours = t("your_notes");
-    expect(names(orderSidebarModes([mine, git, yours, claude]))).toEqual([
-      "claude",
-      "git",
-      "my_notes",
-      "your_notes",
-    ]);
-  });
-
-  it("does not mutate its input", () => {
-    const input = [git, claude];
-    orderSidebarModes(input);
-    expect(names(input)).toEqual(["git", "claude"]);
   });
 });
 

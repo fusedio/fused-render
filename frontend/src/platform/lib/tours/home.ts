@@ -8,15 +8,6 @@ export const homeTour: Tour = {
   id: "home",
   title: "Home",
   matches: (pathname) => pathname === "/home",
-  // Hold the auto-start until the apps strip has SETTLED — a real card or its
-  // empty state on screen. "No skeletons" alone is not settled: before the
-  // section mounts at all the check is vacuously true, and firing then runs the
-  // tour without its card step and marks it seen — skipping "Open an app"
-  // forever. The caller retries.
-  readyWhen: () =>
-    !!document.querySelector(
-      "#home-sec-apps .app-pcard:not(.home-skel-card), #home-sec-apps .fh-empty"
-    ),
   startPath: "/home",
   steps: () => [
     {

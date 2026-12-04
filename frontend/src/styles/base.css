@@ -49,7 +49,6 @@
    border, and this is purely what makes that repaint ease instead of snap. Their
    own rules keep owning the colours. */
 .sidebar-item,
-.bookmark-row,
 .icon-btn,
 #breadcrumb .path-crumb,
 .star-btn,

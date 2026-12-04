@@ -44,10 +44,6 @@ export interface Config {
   // always true off Windows, and on Windows only with pywinpty installed (the
   // `[cli]` extra). Absent from an older server: treated as available.
   terminal_available?: boolean;
-  // Is this window a workspace (tabs on the left, D1514; the
-  // `workspace_tabs_enabled` pref)? Here, not only in Prefs, because the shell
-  // decides before its first render. Absent (older server) reads as off.
-  workspace_tabs_enabled?: boolean;
   // Self-update state (fused_render/update/mac.py) — present only when the
   // packaged mac app started the update manager; absent on dev servers and
   // the Linux package (it updates through its supervisor).
@@ -1657,9 +1653,6 @@ export interface Prefs {
   // (`canvas_shot_slow_fallback_enabled`, shell/prefs.py; off by default).
   // Optional: absent (older server) reads as off.
   canvas_shot?: { slow_fallback: boolean };
-  // Tabs and side panel (`workspace_tabs_enabled`, shell/prefs.py; off by
-  // default, D1514). Optional: absent (older server) reads as off.
-  workspace_tabs?: { enabled: boolean };
   // Stable AI titles: Tasks rows titled only by the stable `title` (`task_summary_titles_enabled`,
   // shell/prefs.py; off by default). Optional: absent reads as off.
   task_summary_titles?: { enabled: boolean };
@@ -2256,10 +2249,6 @@ export function putChatRecapEnabled(enabled: boolean): Promise<Prefs> {
 
 export function putCanvasShotSlowFallbackEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { canvas_shot_slow_fallback_enabled: enabled });
-}
-
-export function putWorkspaceTabsEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { workspace_tabs_enabled: enabled });
 }
 
 /** One PUT per Bots page-wide switch (`Prefs.bots`). */
