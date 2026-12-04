@@ -381,6 +381,8 @@ def create(body=Body(None), x_fused: str | None = Header(None)):
         app_dir = app_of(who["target"])
     app_name = os.path.basename(app_dir.rstrip(os.sep)) if app_dir else ""
 
+    from fused_render.experts import owned
+
     old = store.find(name)
     if old is not None:
         # The same name again: a revision of the app's own expert, never a reach into anyone else's. Reach is the
@@ -388,6 +390,10 @@ def create(body=Body(None), x_fused: str | None = Header(None)):
         if not _owns(old, app_of(who["target"])):
             return _error(f"An expert named {old.name} already exists and is not this app's own. Pick another name, "
                           "or send it a note with expert_note.", 409)
+        if not owned._same_folder(app_dir, app_of(who["target"])):
+            # The card named another app: the revision would change this app's expert under that app's name.
+            return _error(f"{old.name} is the expert of the app this task works in, not of {app_name}. Leave "
+                          "`app` out to revise it, or pick another name for a new expert there.", 409)
         if _busy(old):
             return _error(_busy_text(old), 409)
         try:
@@ -424,8 +430,6 @@ def create(body=Body(None), x_fused: str | None = Header(None)):
         return _error("This task's folder is not an app yet (no page in it carries the fused-app meta), so there is "
                       "no app for the expert to belong to. Write the app's entry page first, then call "
                       "expert_create again.", 409)
-    from fused_render.experts import owned
-
     if owned._in_try_copy(app_dir):
         # As the shell: a Try copy is someone else's app being tried, and its page is never edited to own an expert.
         return _error(f"{app_name} is a Try copy of someone else's app, so it cannot own a new expert. Make the "

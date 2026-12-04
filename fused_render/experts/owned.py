@@ -986,7 +986,8 @@ def apply(app_dir: str) -> list[dict]:
     try:
         app_dir = _norm(app_dir)
         ids = declared(app_dir)
-        if not ids:
+        if not ids or _in_try_copy(app_dir):
+            # A Try copy never applies, whoever asks (an open, an install, a restore).
             return rows
         if not _on():
             return [_row(d, "off") for d in ids]
