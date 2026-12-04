@@ -1470,6 +1470,10 @@ class WindowManager:
             from PyObjCTools import AppHelper
 
             AppHelper.callAfter(self.open, url or self.home_url)
+        elif verdict == "tab" and url:
+            from PyObjCTools import AppHelper
+
+            AppHelper.callAfter(self.leave_to, win, url)
 
     def host_window(self, prefer: "_Window | None" = None) -> "_Window | None":
         """The window a tab goes to: ``prefer`` when it is a live host, else
@@ -1739,9 +1743,13 @@ class WindowManager:
             f"http://127.0.0.1:{self.port}" + window_policy.app_window_path(fs_path))
 
     def edit(self, win: _Window) -> _Window | None:
-        """The Edit button: ``win`` itself switches to the explorer view of
-        what it runs (owner's call — no second window). The URL observer
-        then re-keys it as a ``view`` window, which disables Edit.
+        """The Edit button (and ⌘⇧E). Tabs mode with a host window open: the
+        explorer view of what ``win`` runs opens as a tab of the front host
+        window (`send_to_host`) and ``win`` stays as it is — switching ``win``
+        itself would leave two tabbed windows side by side (owner,
+        2026-12-04). Otherwise ``win`` itself switches to that explorer view
+        (owner's call — no second window). The URL observer then re-keys it
+        as a ``view`` window, which disables Edit.
 
         The window also changes HANDS for its frame: the app's size and place
         are saved where they are, and the window takes the explorer's own
@@ -1751,8 +1759,23 @@ class WindowManager:
         path = win.edit_path()
         if path is None:
             return None
-        url = f"http://127.0.0.1:{self.port}" + path
-        self.hand_frame(win, window_policy.frame_autosave_name(window_policy.window_key_of(url), "view"))
+        return self.leave_to(win, f"http://127.0.0.1:{self.port}" + path)
+
+    def leave_to(self, win: _Window, url: str) -> _Window | None:
+        """``win`` (an app's run window, a top-level embed) leaves for the
+        page ``url``: a tab of the front host window when there is one
+        (`send_to_host`), ``win`` left as it is; else ``win`` itself loads
+        it, taking over the frame saved for that page (`hand_frame`). The
+        Edit button and a top-level embed's own "Open in explorer" / "Open
+        bot" (`window_policy.workspace_message` ``tab:``). Main thread."""
+        if self.send_to_host(None, url):
+            return self.host_window()
+        if win.ns is None or win.webview is None:
+            return None
+        key = window_policy.window_key_of(url)
+        if key:  # a keyless page (/bots/<id>) keeps the frame it has
+            self.hand_frame(win, window_policy.frame_autosave_name(
+                key, window_policy.window_view_of(url)))
         win.load(url)
         return win
 

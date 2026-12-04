@@ -60,6 +60,7 @@ import { navReach } from "@platform/lib/nav-history";
 import { notify } from "@platform/lib/notifications";
 import { FixButton } from "@platform/ui/FixButton";
 import { IS_EMBED, IS_TOP_EMBED, navigateUrl, viewUrlForFsPath } from "@platform/lib/router";
+import { leaveTopEmbed } from "@platform/lib/workspace-bridge";
 import { botHref } from "../routes";
 import { Face } from "../components/Face";
 import {
@@ -140,7 +141,7 @@ const FAILED: Record<string, string> = {
 
 function openBot(id: string) {
   const href = botHref(id);
-  if (IS_TOP_EMBED) location.assign(href);
+  if (IS_TOP_EMBED) leaveTopEmbed(href);
   else if (IS_EMBED) {
     try {
       (window.top ?? window).location.assign(href);
