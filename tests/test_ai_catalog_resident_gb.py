@@ -30,11 +30,18 @@ skipped by accident.
 from fused_render.ai import catalog, fit
 
 
-def _entry(model_id: str) -> dict:
-    for entry in catalog.SUGGESTIONS["ltx-video"]:
+#: The one single-stage row with a resident figure below its download (D1587):
+#: its 13GB n-gram table ships as a manifest mlx-vlm memory-maps and reads row
+#: by row, so it is downloaded but never resident. `size_gb` is not the true
+#: resident footprint here, which is the bar this file sets.
+QWEN4 = "nace-ai/Qwen4-35B-A3B-MLX-4bit"
+
+
+def _entry(model_id: str, capability: str = "ltx-video") -> dict:
+    for entry in catalog.SUGGESTIONS[capability]:
         if entry["id"] == model_id:
             return entry
-    raise AssertionError(f"{model_id!r} not found in the ltx-video suggestions")
+    raise AssertionError(f"{model_id!r} not found in the {capability} suggestions")
 
 
 def test_the_int4_tier_declares_the_larger_single_stage_not_the_download_sum():
@@ -67,7 +74,8 @@ def test_no_single_stage_pipeline_entry_declares_a_resident_gb():
     plausible-looking number by habit."""
     for capability_entries in catalog.SUGGESTIONS.values():
         for entry in capability_entries:
-            if entry["id"] in ("dgrauet/ltx-2.3-mlx-q4", "dgrauet/ltx-2.3-mlx-q8"):
+            if entry["id"] in ("dgrauet/ltx-2.3-mlx-q4", "dgrauet/ltx-2.3-mlx-q8",
+                               QWEN4):
                 continue
             assert "resident_gb" not in entry, (
                 f"{entry['id']!r} declares a resident_gb with no documented "
@@ -86,3 +94,13 @@ def test_the_declared_rung_actually_reads_the_seeded_value():
         "text-to-video", entry["id"], entry.get("size_gb"), entry.get("resident_gb"))
     assert basis == "declared"
     assert footprint == entry["resident_gb"] * fit.GB_BYTES
+
+
+def test_qwen4_declares_its_resident_weights_not_the_on_disk_ngram_table():
+    entry = _entry(QWEN4, "mlx-text")
+    # 22.02GB of weights mlx-vlm 0.8.3 keeps resident (measured on a lazy
+    # load) + ~0.8GB KV/state at 32K context + fit's 0.5GB runtime overhead;
+    # the 35.4GB download includes the ~13GB table that stays on disk.
+    assert entry["resident_gb"] == 23.3
+    assert entry["size_gb"] == 35.4
+    assert entry["resident_gb"] < entry["size_gb"]

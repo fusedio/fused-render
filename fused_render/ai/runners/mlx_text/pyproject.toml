@@ -35,12 +35,18 @@
 # at length: no lockfile is committed beside these manifests and `uv sync` runs
 # bare, so an unbounded line re-resolves from PyPI on every new venv key — which
 # is how an mlx minor bump once reached users' machines with no commit behind
-# it. `>=0.7.9,<0.8` because mlx-vlm is pre-1.0, where a minor is the breaking
+# it. `>=0.8.3,<0.9` because mlx-vlm is pre-1.0, where a minor is the breaking
 # one, and because it is the package that pins `mlx` for this runner. The floor
-# moved from 0.6.15 once every import `worker.py` makes was probed on 0.7.9
-# (`load`, `utils.get_model_and_args`/`load_config`, `stream_generate`,
+# moved from 0.6.15 to 0.7.9 once every import `worker.py` makes was probed on
+# 0.7.9 (`load`, `utils.get_model_and_args`/`load_config`, `stream_generate`,
 # `sample_utils.make_sampler`, `prompt_utils.apply_chat_template`,
-# `PromptCacheState`); `mlx_embed` carries the same floor.
+# `PromptCacheState`), and to 0.8.3 (D1587) because that is the first release
+# that reads Qwen4's `qwen4_moe` (`nace-ai/Qwen4-35B-A3B-MLX-4bit` in the
+# catalog). The same imports and keywords were re-probed on 0.8.3 off-Mac, on
+# Linux's CPU build of mlx (`load(path, lazy=)`, `stream_generate(image=,
+# max_tokens=, sampler=, prompt_cache_state=)`, `make_sampler(temp=, top_p=)`,
+# `apply_chat_template(num_images=, enable_thinking=)`,
+# `apc.media_safe_prefix_min`); `mlx_embed` carries the same floor.
 #
 # tqdm used to be here, for a `tqdm_class` shim that reported hf's progress bars
 # to the download manager. It is gone with the shim (AI-5b): that hook only
@@ -51,7 +57,7 @@ name = "fused-render-runner-mlx-text"
 version = "0.1.0"
 requires-python = ">=3.10"
 dependencies = [
-    "mlx-vlm>=0.7.9,<0.8",
+    "mlx-vlm>=0.8.3,<0.9",
     # <13: Pillow 13.0.0 does not import on Python 3.12 (see mflux_image).
     "pillow>=12.3,<13",
     "jinja2",
