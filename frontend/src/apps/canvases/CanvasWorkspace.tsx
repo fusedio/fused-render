@@ -3594,8 +3594,10 @@ export default function CanvasWorkspace({
         onToggle={() => {
           if (sync || owned) setDrawerOpen((o) => !o);
         }}
-        // Back to the environment this canvas lives in, not the default.
-        onBack={() => navigateUrl(catalogPath(env))}
+        // Back to the environment this canvas lives in, not the default. In
+        // tabs mode it stays in this tab (or shows the tab already on that
+        // listing), the way the card's open came in: back, not a new tab.
+        onBack={() => navigateUrl(catalogPath(env), { stay: true })}
         workbenchUrl={workbenchUrl}
         explorerLink={dir ? spaLinkProps(dir, { isDir: true }) : null}
         pushErrors={
