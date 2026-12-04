@@ -26,6 +26,27 @@
   background: var(--bg);
   --rail-sep: color-mix(in srgb, var(--fg) 22%, transparent);
 }
+/* THE HEADER RULE UNDER THE TOGGLE (owner, 2026-12-04: "a line below the logo
+   on the left, on the right no line"): a host's panel toggle (ClaudeRail
+   `show-panel`) is this rail's head, as the Fused mark is the left rail's, and
+   the same rule falls under it — the rail's full inner width, the left rail's
+   divider's colour and thickness (base.css `--chrome-rule`, sidebar.css
+   `.sidebar-rail-items`), on the header line's y (D1584). The doors below
+   start as far under it as the left rail's do (8px under the rule). */
+.claude-rail:has(> .claude-rail-nav > [data-rail-door="show-panel"])::before {
+  content: "";
+  position: absolute;
+  top: calc(var(--chrome-head-h) - 1px);
+  left: 1px;
+  right: 0;
+  height: 1px;
+  background: var(--chrome-rule);
+  pointer-events: none;
+}
+.claude-rail-nav > [data-rail-door="show-panel"] {
+  /* 8px under the rule less the nav's 4px gap. */
+  margin-bottom: calc(var(--chrome-head-pad) + 8px - 4px);
+}
 /* THE RAIL REACHES THE WINDOW'S BOTTOM (owner, 2026-11-05: "like the left
    sidebar, it goes all the way to the bottom"): the rail is laid out above
    the status bar — the page's row ends where the bar begins — so its column

@@ -38,11 +38,21 @@
   /* The air over the tabs (`.ws-strip`); a tab's label is lifted by as much
      (+ its top border and the rule) so it centres on the header line. */
   --ws-strip-gap: 4px;
-  background: var(--bg-alt);
+  /* RECESSED (owner, 2026-12-04: "the header part should be tab black, the
+     tab is not prominent enough"): the strip is a step darker than the page
+     (black over --bg: 55% in dark, 7% in light) so the active tab, the page's
+     own colour, stands out of it. */
+  background: var(--ws-strip-bg);
   /* The line under the strip is an INSET shadow, not a border: a shadow
      paints beneath the children, so the active tab's own background covers
      it where the tab joins the page — a border would show through. */
-  box-shadow: inset 0 -1px 0 var(--border);
+  box-shadow: inset 0 -1px 0 var(--chrome-rule);
+}
+:root {
+  --ws-strip-bg: color-mix(in srgb, #000 55%, var(--bg));
+}
+:root[data-theme="light"] {
+  --ws-strip-bg: color-mix(in srgb, #000 7%, var(--bg));
 }
 
 /* The strip and the two arrows that float over its ends. As wide as its
@@ -438,7 +448,7 @@
 .ws-tab.is-active {
   color: var(--fg);
   background: var(--bg);
-  border-color: var(--border);
+  border-color: var(--chrome-rule);
 }
 
 /* The sidebar's own ring (sidebar.css .sidebar-rail-btn), drawn inside: the
@@ -682,6 +692,13 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
+}
+
+/* The panel's heads' rule is the header line's colour (base.css
+   `--chrome-rule`, D1584), the strip's and the rails'. */
+.ws-panel .task-head,
+.ws-panel .ws-panel-slimhead {
+  border-bottom-color: var(--chrome-rule);
 }
 
 /* The views' heads: the task head's own height and paddings, so a switch

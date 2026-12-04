@@ -222,6 +222,30 @@ a.sidebar-rail-btn {
   color: var(--fg);
 }
 
+/* THE RAIL'S HEAD HOVERS LIKE THE RIGHT RAIL'S (owner, 2026-12-04: "make
+   those two buttons somewhat consistent"): a host's Fused mark takes the
+   panel toggle's wash box — 2px past its 28px seat, 9px to the rail's edges,
+   8px corners, under the glyph (claude-rail.css `.claude-rail-nav
+   .sidebar-rail-btn::after`) — instead of the plain 28px square. */
+#sidebar.sidebar-rail-only > .sidebar-rail-btn {
+  isolation: isolate;
+}
+#sidebar.sidebar-rail-only > .sidebar-rail-btn::after {
+  content: "";
+  position: absolute;
+  inset: -2px -9px;
+  border-radius: 8px;
+  z-index: -1;
+}
+#sidebar.sidebar-rail-only > .sidebar-rail-btn:hover,
+#sidebar.sidebar-rail-only > .sidebar-rail-btn.active {
+  background: none;
+}
+#sidebar.sidebar-rail-only > .sidebar-rail-btn:hover::after,
+#sidebar.sidebar-rail-only > .sidebar-rail-btn.active::after {
+  background: rgba(var(--tint), 0.08);
+}
+
 /* Same current-place treatment as .sidebar-item.active, on the icon alone. */
 .sidebar-rail-btn.active {
   background: rgba(var(--tint), 0.08);
@@ -393,6 +417,14 @@ a.sidebar-rail-btn {
   display: flex;
   align-items: center;
   color: var(--accent);
+}
+/* The mark fills its 28px seat (owner, 2026-12-04: "fused logo seems a bit
+   small"): its strokes cover ~60% of the 233 viewBox, so the 20px box drew a
+   12px glyph beside the right rail's 16px toggle; 28px draws ~17px, the same
+   as that toggle's. */
+.sidebar-rail-logo svg {
+  width: 28px;
+  height: 28px;
 }
 
 /* Phones: give the whole width to the rendered view.

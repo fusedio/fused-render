@@ -49,6 +49,15 @@
   --chrome-head-h: 43px;
 }
 
+/* THE HEADER RULE'S COLOUR (owner, 2026-12-04: "the line is separator
+   consistent"): the rails' divider colour (sidebar.css `--rail-sep`, the
+   foreground at 22%: ~2.2:1 in both themes) is the colour of the header line
+   all the way across a tabs host — left rail, strip, panel, right rail — and
+   of the active tab's outline, one line from edge to edge. */
+:root {
+  --chrome-rule: color-mix(in srgb, var(--fg) 22%, transparent);
+}
+
 /* ---- A window nobody can see stops its CSS loops ------------------------- */
 /* The Chromium engine keeps covered windows rendering
    (`disable-backgrounding-occluded-windows`, chromium/native/FRCefApp.cc — so
