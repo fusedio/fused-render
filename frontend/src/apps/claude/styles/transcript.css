@@ -2319,19 +2319,21 @@
 .chat-root .seg-notice.is-agent > button.seg-notice-row:hover {
   background: color-mix(in srgb, var(--c-accent) 20%, transparent);
 }
-.chat-root .seg-notice-word {
+/* The status word and clock match the tool row's .row-meta / .row-stamp, so a
+   subagent notice and a "Ran …" row stacked together read at one size. */
+.chat-root .seg-notice-word,
+.chat-root .seg-notice-time {
   flex: none;
   white-space: nowrap;
+  font-size: calc(12px * var(--c-zoom, 1));
+  font-variant-numeric: tabular-nums;
+  color: var(--c-faint);
 }
 .chat-root .seg-notice-word.is-error {
   color: var(--c-error, currentColor);
 }
 .chat-root .seg-notice-time {
-  margin-left: auto;
-  flex: none;
-  white-space: nowrap;
-  font-size: 0.85em;
-  color: var(--c-faint);
+  margin-left: 4px;
 }
 .chat-root .seg-notice.is-open > .seg-notice-row > .row-chev {
   transform: rotate(90deg);
