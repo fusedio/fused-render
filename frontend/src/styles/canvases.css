@@ -595,7 +595,7 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   --canvas-sketch-bg: #141414;
   --canvas-sketch-dot: #2a2c31;
   --canvas-sketch-edge: #a3a9b5;
-  --canvas-sketch-node: #787f8c;
+  --canvas-sketch-node: #4a4f58;
   position: absolute;
   inset: 0;
   width: 100%;
