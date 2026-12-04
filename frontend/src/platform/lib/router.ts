@@ -224,6 +224,12 @@ export const WS_ROLE: WsRole | null = (function wsRole(): WsRole | null {
   }
 })();
 export const IS_WS_FRAME = WS_ROLE !== null;
+// A page in a tab (or Home) of a workspace host carries `ws-framed` on <html>:
+// CSS reads it to give the row under the strip the active tab's colour
+// (base.css `--chrome-toolbar-bg`). Not the panel: it has its own heads.
+if ((WS_ROLE === "tab" || WS_ROLE === "home") && typeof document !== "undefined") {
+  document.documentElement.classList.add("ws-framed");
+}
 
 // NO SHELL CHROME HERE: no sidebar, status bar, terminal drawer, fallback rail,
 // card hosts or notifiers. An embed draws none (its host owns them), and

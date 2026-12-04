@@ -32,7 +32,7 @@ export interface SidebarRailDoor {
   onActivate?: (how?: { keyboard: boolean; modified: boolean }) => unknown;
   /** Extra attributes on the entry (`data-*`, `aria-*`). */
   attrs?: Record<string, string | boolean | undefined>;
-  /** The card speaks for the entry: no tooltip (`.sidebar-rail-tip`, a
+  /** The card speaks for the entry: no tooltip (the rail's `data-hint`, a
       row's `title`, a bookmark's hover tip); the accessible name stays. */
   quietTip?: boolean;
 }

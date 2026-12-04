@@ -8,6 +8,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import PanelIcon from "@platform/ui/PanelIcon";
 import { PANE_SLIDE_MS } from "@platform/lib/pane-presence";
 import { FusedMark } from "@platform/ui/FusedMark";
+import { hideHint } from "@platform/lib/hints";
 import { navigateUrl } from "@platform/lib/router";
 import { takeNewTabClick } from "@platform/lib/workspace-bridge";
 import {
@@ -95,15 +96,6 @@ export function railRuns(
   return runs;
 }
 
-/** The rail's own tooltip (`.sidebar-rail-tip`): the label beside the icon,
-    fixed-positioned so the scrolling middle's overflow box cannot clip it, and
-    quick — the native `title` takes a second to appear, and a column of
-    unlabelled icons is exactly where that second is felt. */
-interface RailTip {
-  show: (label: string, el: HTMLElement) => void;
-  hide: () => void;
-}
-
 /** The push and hairline an item asks for above itself. */
 function renderRailLead(item: SidebarRailItem) {
   return (
@@ -115,22 +107,30 @@ function renderRailLead(item: SidebarRailItem) {
 }
 
 /** `bare`: the lead was already drawn outside this item's scroll box. */
-function renderRailItem(item: SidebarRailItem, tip: RailTip, bare = false) {
+function renderRailItem(item: SidebarRailItem, bare = false) {
   const door = item.door;
-  // The tooltip, unless the icon's card speaks for it (`quietTip`).
-  const showTip = (el: HTMLElement) => {
-    if (!door?.quietTip) tip.show(item.label, el);
+  // THE RIGHT RAIL'S TOOLTIP (owner, 2026-12-04: "left rail tooltip don't
+  // match right rail tooltip, follow right rail tooltip"): the app's instant
+  // hint (platform/lib/hints), beside the icon — to its right, as the right
+  // rail's opens to its left. An EMPTY hint is the opt-out when the icon's
+  // card speaks for it (`quietTip`). The right rail's door says its name in
+  // the task rings' row panel (`data-hint-row`, ClaudeRail `doorHint`), a
+  // window dimmed by none: the same panel here.
+  const hintProps = {
+    "data-hint": door?.quietTip ? "" : item.label,
+    "data-hint-side": "right",
+    ...(door?.quietTip
+      ? {}
+      : { "data-hint-row": "", "data-hint-title": item.label, "data-hint-window": "none" }),
   };
   const onFocus = (e: React.FocusEvent<HTMLElement>) => {
-    showTip(e.currentTarget);
     door?.onFocus?.(e);
   };
   const onBlur = (e: React.FocusEvent<HTMLElement>) => {
-    tip.hide();
     door?.onBlur?.(e);
   };
   const railMenu = (e: React.MouseEvent<HTMLElement>) => {
-    tip.hide();
+    hideHint();
     door?.onContextMenu?.(e);
     item.onContextMenu?.(e);
   };
@@ -142,14 +142,13 @@ function renderRailItem(item: SidebarRailItem, tip: RailTip, bare = false) {
           type="button"
           className={"sidebar-rail-btn" + (item.active ? " active" : "")}
           aria-label={item.label}
+          {...hintProps}
           {...sidebarDoorProps(door)}
           {...(item.onContextMenu ? { onContextMenu: railMenu } : {})}
-          onMouseEnter={(e) => showTip(e.currentTarget)}
-          onMouseLeave={tip.hide}
           onFocus={onFocus}
           onBlur={onBlur}
           onClick={(e) => {
-            tip.hide();
+            hideHint();
             // The door took the click (its card came up instead).
             if (door?.onActivate?.(activateHow(e)) === true) return;
             item.onClick?.(e);
@@ -166,14 +165,13 @@ function renderRailItem(item: SidebarRailItem, tip: RailTip, bare = false) {
             ((item.active ?? location.pathname === item.href) ? " active" : "")
           }
           aria-label={item.label}
+          {...hintProps}
           {...sidebarDoorProps(door)}
           {...(item.onContextMenu ? { onContextMenu: railMenu } : {})}
-          onMouseEnter={(e) => showTip(e.currentTarget)}
-          onMouseLeave={tip.hide}
           onFocus={onFocus}
           onBlur={onBlur}
           onClick={(e) => {
-            tip.hide();
+            hideHint();
             // ⌘-click in a workspace: a new tab of the host (§56 WS-51).
             if (takeNewTabClick(e, item.href!)) return;
             e.preventDefault();
@@ -405,11 +403,9 @@ export function SidebarFrame({
   // True only while the handle is captured — used to suppress the collapse
   // transition and text selection mid-drag.
   const [resizing, setResizing] = useState(false);
-  // The collapsed rail's tooltip: which label, at which y (the icon's centre).
-  const [railTip, setRailTip] = useState<{ label: string; y: number } | null>(null);
-  // Mouseleave/blur never fire for an item that unmounts under the pointer or
-  // a rail that expands by shortcut: drop the tip on every collapse toggle.
-  useEffect(() => setRailTip(null), [sidebarCollapsed]);
+  // A rail that expands by shortcut never fires mouseleave: drop the hint on
+  // every collapse toggle.
+  useEffect(() => hideHint(), [sidebarCollapsed]);
   // THE ITEM COLUMN'S HEIGHT, for an owner that fits its icons to it
   // (`onRailSpace`). The column is `flex: 1 1 auto; min-height: 0` in the
   // nav's column (styles/sidebar.css), so its height is the room left under
@@ -448,13 +444,6 @@ export function SidebarFrame({
     ro?.observe(el);
     return () => ro?.disconnect();
   }, [measuresRail, railShown]);
-  const tip: RailTip = {
-    show: (label, el) => {
-      const r = el.getBoundingClientRect();
-      setRailTip({ label, y: r.top + r.height / 2 });
-    },
-    hide: () => setRailTip(null),
-  };
   // `fromCollapsed` fixes which RULE the whole gesture is read by — the seam of an
   // open panel (`resizeWidth`) or the edge of a shut one (`reopenWidth`) — decided
   // once at pointerdown rather than re-decided from the live collapsed flag on
@@ -613,7 +602,7 @@ export function SidebarFrame({
         {railOnly ? (
           // Rail only: no expand control — the owner's head item (the shell's
           // Fused mark, Home) stands on its line instead.
-          railHead && renderRailItem(railHead, tip)
+          railHead && renderRailItem(railHead)
         ) : (
           <button
             type="button"
@@ -638,14 +627,14 @@ export function SidebarFrame({
                 // shrink-only scroll box would grow nothing.
                 <React.Fragment key={run.items[0].key}>
                   {run.items[0].pinBottom && renderRailLead(run.items[0])}
-                  <div className="sidebar-rail-scroll" onScroll={tip.hide}>
+                  <div className="sidebar-rail-scroll" onScroll={hideHint}>
                     {run.items.map((item, i) =>
-                      renderRailItem(item, tip, i === 0 && !!item.pinBottom)
+                      renderRailItem(item, i === 0 && !!item.pinBottom)
                     )}
                   </div>
                 </React.Fragment>
               ) : (
-                run.items.map((item) => renderRailItem(item, tip))
+                run.items.map((item) => renderRailItem(item))
               )
             )}
           </div>
@@ -653,18 +642,6 @@ export function SidebarFrame({
       </nav>
       {/* No seam on a rail-only sidebar: there is nothing to pull it out to. */}
       {!railOnly && handle}
-      {/* AFTER the handle, never before it: a conditional sibling ahead of it
-          would shift the handle's slot and React would remount the node that
-          holds pointer capture across a collapse (Bugbot, #1479). */}
-      {railTip && (
-        <div
-          className="sidebar-rail-tip"
-          role="tooltip"
-          style={{ top: railTip.y, left: SIDEBAR_RAIL_WIDTH + 8 }}
-        >
-          {railTip.label}
-        </div>
-      )}
       </>
     );
   }

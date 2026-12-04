@@ -599,8 +599,8 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
 }
 
 /* A cloned canvas drawn as the canvas page draws it (CanvasSketch): the
-   page's dark ground in both themes; every colour inside comes from the
-   page's own rules. */
+   page's dark ground in both themes (`--canvas-sketch-bg`, in both palettes
+   in tokens.css); every colour inside comes from the page's own rules. */
 .canvas-card-sketch {
   position: absolute;
   inset: 0;
@@ -608,7 +608,7 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   height: 100%;
   display: block;
   border-radius: 4px;
-  background: #141414;
+  background: var(--canvas-sketch-bg);
 }
 
 /* Only a canvas with zero UDFs lands here — there is nothing to tile. */

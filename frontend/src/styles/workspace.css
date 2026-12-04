@@ -31,12 +31,31 @@
   flex: 0 0 auto;
   display: flex;
   align-items: stretch;
-  height: 36px;
-  background: var(--bg-alt);
+  /* The header line's band, rule included (base.css `--chrome-head-h`,
+     D1584): the line under the strip is the one under the panel's head and
+     the left rail's top divider. */
+  height: var(--chrome-head-h);
+  /* The air over the tabs (`.ws-strip`); a tab's label is lifted by as much
+     (+ its top border and the rule) so it centres on the header line. */
+  --ws-strip-gap: 4px;
+  /* A tab's top corners, and the radius of the active tab's flare where it
+     curves out into the strip's line (`.ws-tab.is-active::before`). */
+  --ws-tab-r: 7px;
+  /* RECESSED (owner, 2026-12-04: "the header part should be tab black, the
+     tab is not prominent enough"): the strip is a step darker than the page
+     (black over --bg: 55% in dark, 7% in light) so the active tab, the page's
+     own colour, stands out of it. */
+  background: var(--ws-strip-bg);
   /* The line under the strip is an INSET shadow, not a border: a shadow
      paints beneath the children, so the active tab's own background covers
      it where the tab joins the page — a border would show through. */
-  box-shadow: inset 0 -1px 0 var(--border);
+  box-shadow: inset 0 -1px 0 var(--chrome-rule);
+}
+:root {
+  --ws-strip-bg: color-mix(in srgb, #000 55%, var(--bg));
+}
+:root[data-theme="light"] {
+  --ws-strip-bg: color-mix(in srgb, #000 7%, var(--bg));
 }
 
 /* The strip and the two arrows that float over its ends. As wide as its
@@ -61,7 +80,10 @@
   /* No right gutter: the + stands right beside the last tab (the tabs' own
      2px gap); behind an inactive tab's hidden × seat that gutter left the +
      floating. */
-  padding: 4px 0 0 8px;
+  /* The right end keeps the flare's width (`--ws-tab-r`) so the last tab's
+     flare lies inside the strip and never makes it scroll; the + takes the
+     same back (`.ws-strip-new`), so it still stands 2px from the tab. */
+  padding: var(--ws-strip-gap) var(--ws-tab-r) 0 8px;
   /* Many tabs scroll sideways (a tab never shrinks), never with a bar: the
      arrows, the wheel and the keyboard walk it (TabStrip). */
   overflow-x: auto;
@@ -92,9 +114,8 @@
 
 /* THE ARROWS (owner, 2026-11-29: "scroll + arrows"): one at each end of the
    strip while it overflows; the one with nothing more to show is dimmed.
-   The strip's tabs span y 4-36 of the 36px bar (padding-top 4px), so a 24px
-   button needs an 8px top margin to sit on the tabs' centre line; 6px left
-   it 2px high. */
+   A 24px button on the header line (D1584) the tabs' labels stand on: 2px
+   under where a 28px control's top would be. */
 .ws-strip-arrow,
 .ws-strip-new {
   flex: 0 0 auto;
@@ -103,7 +124,7 @@
   justify-content: center;
   width: 24px;
   height: 24px;
-  margin: 8px 4px 0;
+  margin: calc(var(--chrome-head-pad) + 2px) 4px 0;
   padding: 0;
   border: none;
   border-radius: 6px;
@@ -123,7 +144,7 @@
    the bar; the one with nothing more to show is gone. They take no room. */
 .ws-strip-arrow {
   position: absolute;
-  top: 8px;
+  top: calc(var(--chrome-head-pad) + 2px);
   margin: 0;
   z-index: 1;
   opacity: 0;
@@ -154,17 +175,19 @@
   pointer-events: none;
 }
 .ws-strip-arrow::before {
-  top: -8px;
-  bottom: -3px;
+  /* The bar's top down to its line: the button is centred on the band above
+     the line, so as much again below it. */
+  top: calc(-2px - var(--chrome-head-pad));
+  bottom: calc(-2px - var(--chrome-head-pad));
   width: 52px;
 }
 .ws-strip-arrow.is-left::before {
   left: -2px;
-  background: linear-gradient(to right, var(--bg-alt) 55%, transparent);
+  background: linear-gradient(to right, var(--ws-strip-bg) 55%, transparent);
 }
 .ws-strip-arrow.is-right::before {
   right: -2px;
-  background: linear-gradient(to left, var(--bg-alt) 55%, transparent);
+  background: linear-gradient(to left, var(--ws-strip-bg) 55%, transparent);
 }
 .ws-strip-arrow:hover:not(:disabled) {
   background: none;
@@ -178,9 +201,10 @@
   opacity: 1;
   pointer-events: auto;
 }
-/* THE + (WS-44): right beside the last tab (the tabs' own 2px gap). */
+/* THE + (WS-44): right beside the last tab (the tabs' own 2px gap), over
+   the strip's flare gutter (`.ws-strip` padding-right). */
 .ws-strip-new {
-  margin-left: 2px;
+  margin-left: calc(2px - var(--ws-tab-r));
 }
 /* Lit while its menu is up, as a rail door is beside its window. */
 .ws-strip-new.is-open {
@@ -370,10 +394,12 @@
   color: var(--fg-muted);
 }
 
-/* Beside an arrow the strip needs no gutter of its own on that side. */
+/* Beside an arrow the strip needs no gutter of its own on that side — only
+   the flare's, so the first and last tab's flares are not clipped at the
+   scroll's ends. */
 .ws-strip-bar.is-over > .ws-strip {
-  padding-left: 0;
-  padding-right: 0;
+  padding-left: var(--ws-tab-r);
+  padding-right: var(--ws-tab-r);
 }
 
 /* FITS ITS NAME (owner, 2026-12-02: "just have fit name thing and a max width
@@ -393,10 +419,13 @@
   margin: 0;
   min-width: 0;
   max-width: 320px;
-  padding: 0 10px;
+  /* Lifted off the strip's line by the air over the tab, its 1px top border
+     and the 1px rule, so the icon and the label centre on the header line
+     (D1584) while the tab's box still runs down over the rule. */
+  padding: 0 10px calc(var(--ws-strip-gap) + 2px);
   border: 1px solid transparent;
   border-bottom: none;
-  border-radius: 7px 7px 0 0;
+  border-radius: var(--ws-tab-r) var(--ws-tab-r) 0 0;
   color: var(--fg-muted);
   font-size: 12.5px;
   cursor: default;
@@ -411,7 +440,7 @@
 .ws-strip > .ws-tab.is-pinned {
   width: 36px;
   max-width: 36px;
-  padding: 0;
+  padding-inline: 0;
   justify-content: center;
 }
 .ws-tab.is-pinned .ws-tab-label {
@@ -423,12 +452,52 @@
   background: rgba(var(--tint), 0.05);
 }
 
-/* The active tab joins the page below it: the page's own background, over
-   the strip's bottom line. */
+/* The active tab joins the page below it, as Chrome's does: the colour of the
+   row under the strip (base.css `--chrome-toolbar-bg`), over the strip's bottom
+   line. The inactive tabs have no fill of their own (the strip's), a hover
+   wash. */
 .ws-tab.is-active {
   color: var(--fg);
-  background: var(--bg);
-  border-color: var(--border);
+  background: var(--chrome-toolbar-bg);
+  border-color: var(--chrome-rule);
+}
+/* CHROME'S FLARE (owner, 2026-12-04: "below tabs there is sharp corner, chrome
+   has more rounder transition"): at each bottom corner the active tab curves
+   OUT into the strip's line, a concave quarter circle of the tab's own top
+   radius. Each is a `--ws-tab-r` square outside the tab, filled with the
+   tab's colour beyond a circle centred on its far top corner; the ring of
+   that circle is the tab's side border (`--chrome-rule`) turning into the
+   strip's line, so the outline runs unbroken from the strip, up the tab,
+   over and down again. The square's inner column lies on the tab's border
+   (`left/right: -r` from the padding box), so the curve starts on it. Above
+   its neighbours (z-index) — the flare reaches over the 2px gap onto them,
+   as Chrome's does; the strip keeps the flare's room at its ends. */
+.ws-strip > .ws-tab.is-active {
+  z-index: 1;
+}
+.ws-strip > .ws-tab.is-active::before,
+.ws-strip > .ws-tab.is-active::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: var(--ws-tab-r);
+  height: var(--ws-tab-r);
+  pointer-events: none;
+  /* The ring is `--chrome-rule` laid on the strip's ground, opaque: the
+     translucent rule straight over the tab's border and the strip's line
+     doubled them where they meet; opaque, it IS that line. Inside the circle
+     the flare is clear, so a hovered neighbour's wash shows through. */
+  --flare-rule: color-mix(in srgb, var(--fg) 22%, var(--ws-strip-bg));
+  --flare: transparent calc(var(--ws-tab-r) - 1.5px), var(--flare-rule) calc(var(--ws-tab-r) - 1px),
+    var(--flare-rule) var(--ws-tab-r), var(--chrome-toolbar-bg) calc(var(--ws-tab-r) + 0.5px);
+}
+.ws-strip > .ws-tab.is-active::before {
+  left: calc(-1 * var(--ws-tab-r));
+  background: radial-gradient(circle at 0 0, var(--flare));
+}
+.ws-strip > .ws-tab.is-active::after {
+  right: calc(-1 * var(--ws-tab-r));
+  background: radial-gradient(circle at 100% 0, var(--flare));
 }
 
 /* The sidebar's own ring (sidebar.css .sidebar-rail-btn), drawn inside: the
@@ -456,7 +525,9 @@
    ring of the tab's own fill keeps it off the glyph beneath. */
 .ws-tab-notes {
   position: absolute;
-  top: calc(50% - 12px);
+  /* Half the label's lift (`.ws-tab` padding-bottom) above the box's middle:
+     the icon's centre. */
+  top: calc(50% - 12px - (var(--ws-strip-gap) + 2px) / 2);
   left: 28px;
   transform: translateX(-100%);
   min-width: 12px;
@@ -492,7 +563,8 @@
    it comes or goes. */
 .ws-tab-close {
   position: absolute;
-  top: 50%;
+  /* On the label's centre line, not the lifted box's middle. */
+  top: calc(50% - (var(--ws-strip-gap) + 2px) / 2);
   right: 5px;
   transform: translateY(-50%);
   display: inline-flex;
@@ -593,6 +665,11 @@
   display: flex;
   flex-direction: row;
   background: var(--bg);
+  /* Its one-line heads (the chat's landing, the views' `.ws-panel-slimhead`)
+     are the header line's band above its rule (base.css, D1584), not the
+     Tasks row's 44: their rule falls on the strip's, and their controls on
+     the rails' first doors. The two-line task head keeps its own rows. */
+  --task-head-h: calc(var(--chrome-head-h) - 1px);
 }
 
 .ws-panel-col {
@@ -666,6 +743,13 @@
   flex-direction: column;
 }
 
+/* The panel's heads' rule is the header line's colour (base.css
+   `--chrome-rule`, D1584), the strip's and the rails'. */
+.ws-panel .task-head,
+.ws-panel .ws-panel-slimhead {
+  border-bottom-color: var(--chrome-rule);
+}
+
 /* The views' heads: the task head's own height and paddings, so a switch
    between views does not jump. */
 .ws-panel-slimhead {
@@ -673,7 +757,10 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: var(--task-head-h, 44px);
+  /* The row PLUS its rule: border-box, so the 1px rule is counted here, as
+     `.task-head` counts it outside its row — the two heads' rules then fall on
+     one y (the strip's, D1584) and a switch between views does not jump. */
+  min-height: calc(var(--task-head-h, 44px) + 1px);
   padding: 0 10px;
   border-bottom: 1px solid var(--border);
   box-sizing: border-box;
