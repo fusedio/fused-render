@@ -8827,3 +8827,8 @@ The "N% until auto-compact" line over the box is gone. The ring shows "N% left" 
 
 - **Decision (the owner's, Akshil).** "For bookmarks let's add a cap of 7": a host's left rail draws the first seven favourites (`sidebar-rail-lib` `railFavourites`, `RAIL_FAVS_MAX`) — the sidebar's order, out of their folders, a missing one left out before the cap — and the height fit still drops Recent first, then whole favourites. Every favourite stays in the + menu's Favourites list.
 - **Supersedes.** D1575 (4)'s "no cap".
+
+## D1580: ⌘N opens a new window in tabs mode too (2026-12-03, composer-focus-drafts)
+
+- **Decision (the owner's, Akshil).** "Give me cmd + N to make new window, right now it maps to cmd + T action, but I want cmd + N to give me new window." File → New Window (⌘N) and the Dock menu's "New Window" open a new Home window whether or not a tabs host window is open, and always read "New Window" (`mac_window._MenuTarget.newWindow_`; the menu validator that retitled them "New Tab" is gone). ⌘T stays the host's + menu.
+- **Supersedes.** D1557's "File → New Window reads New Tab and opens the host's + menu while a host window is open" (SPEC §56 WS-52, DM-5).
