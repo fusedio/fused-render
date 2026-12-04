@@ -31,6 +31,12 @@ dependencies = [
     # Adding a line here is a cost every `open` user pays on first install.
     # The bar is "the embed page or `/api/run` cannot work without it".
     "fastapi>=0.110",
+    # FastAPI >= 0.165 depends on opentelemetry-api with no ceiling and calls
+    # `get_logger(name, version, provider, schema_url=...)`, which 1.46 dropped:
+    # every request through a FastAPI app raised TypeError. server/app.py turns
+    # FastAPI's telemetry off; this ceiling covers every other FastAPI app
+    # (tests, routers mounted alone). Lift it once FastAPI ships the fix.
+    "opentelemetry-api<1.46",
     "uvicorn>=0.29",
     # /api/fs/events is a WebSocket (D74); plain uvicorn has no WS protocol
     # implementation, so the ws library is a hard dependency.
