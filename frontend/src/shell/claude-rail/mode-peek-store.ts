@@ -5,8 +5,8 @@
 //
 // A file page's mode menu (Preview / Code / Reader …) says how the file is
 // drawn. Each OTHER mode is a door on the rail, above the Git door; its
-// window A card (ModePeek, mounted in the shell beside GitPeek) shows the
-// file in that mode.
+// window A card showed the file in that mode (its component is gone:
+// nothing mounts a mode card).
 //
 // EACH MODE DOOR IS AN ITEM OF ITS OWN, EXACTLY AS THE GIT DOOR IS (owner,
 // 2026-11-20: "why is pin behaviour different in modes and in git — keep it

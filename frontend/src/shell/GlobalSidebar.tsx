@@ -62,9 +62,8 @@ import { formatSize } from "@platform/lib/format";
 import { CanvasRowMenu, canvasRowHref, useDeskAppsOrdered } from "@shell/CurrentAppsSection";
 import { canvasNameFromPath } from "@apps/canvases/api";
 import { CanvasTile } from "@apps/canvases/tile";
-import { updateCardActive } from "@shell/UpdateCard";
 import { useRestartFlow } from "@platform/lib/restart-store";
-import { useUpdateStatus } from "@platform/lib/update-status";
+import { updateWaiting, useUpdateStatus } from "@platform/lib/update-status";
 
 // The Bots and Tasks glyphs live in shell/nav-icons.tsx (the Claude rail
 // wears them too).
@@ -356,11 +355,11 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // its icon; and it is border-box against the other's `content-box`, so its 1px
   // ring ate the dot down to 5px of fill beside a 7px neighbour. One dot
   // vocabulary in this sidebar, one class that draws it.
-  // An update waiting (shell/UpdateCard `updateCardActive`): a dot on Settings.
+  // An update waiting (update-status `updateWaiting`): a dot on Settings.
   const updateStatus = useUpdateStatus();
   const restartFlow = useRestartFlow();
-  const updateDot = updateCardActive(updateStatus, restartFlow.stage) ? (
-    <span className="sidebar-rail-dot is-update" title="Update available. Open the sidebar to act on it" />
+  const updateDot = updateWaiting(updateStatus, restartFlow.stage) ? (
+    <span className="sidebar-rail-dot is-update" title="Update available. Act on it from the Updates chip in the status bar" />
   ) : undefined;
 
   const residentDot = residentModels.length ? (

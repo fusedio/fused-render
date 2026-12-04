@@ -30,8 +30,6 @@ const app = (n: number): CurrentApp => ({
   kind: "workspace",
   canvas: null,
   exists: true,
-  running: false,
-  queued: 0,
   unread: false,
   iconUrl: null,
 });

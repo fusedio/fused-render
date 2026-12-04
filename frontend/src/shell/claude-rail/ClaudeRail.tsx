@@ -12,8 +12,8 @@
 // seat and the card's node chip select in the workbench) are the `canvas`
 // place's alone and are said so.
 //
-// The same 48px column the global sidebar collapses to, in the same vocabulary
-// (sidebar.css: .sidebar-rail-btn, .sidebar-rail-items, .sidebar-rail-scroll),
+// The same 48px column as the global sidebar's rail, in the same vocabulary
+// (sidebar.css: .sidebar-rail-btn, .sidebar-rail-items),
 // so the two edges of the window read as one idea. Top to bottom:
 //   - THE NAV DOORS: Bots, Tasks and the + (below), where a panel glyph
 //     once stood. On a page there is no glyph: the way back into the shut
@@ -862,12 +862,12 @@ export function ClaudeRail({
    *  one). `onOpenGit` is the branch's and the commits' door: the page's git
    *  panel (the explorer's git companion, the app page's git peek).
    *  Since 2026-11-10 (owner) the section is one Git door
-   *  under the rings whose window A card (GitPeek) holds all of it. */
+   *  under the rings whose window A card holds all of it. */
   git?: { path: string; onOpenGit?: () => void };
   /** THE FILE'S OTHER MODES (owner, 2026-11-20: "above the Git icon add all
    *  the mode icons except the active one, in the same order; on hover we
    *  show preview window A"): one door per entry, above the Git door, each
-   *  with its own window A card (ModePeek, mode-peek-store) that draws the
+   *  with its own window A card (mode-peek-store) that draws the
    *  file in that mode — an item of its own, as the Git door is. `doors` is the page's mode menu less the active
    *  entry; `src` the frame for a mode; `onOpen` the menu's own switch.
    *  Only a file page hands it. */
@@ -1081,7 +1081,7 @@ export function ClaudeRail({
   // "move Git to a door on the rail, under the task rings"): the rail reads
   // the page's repository, draws the Git door (below the rings, past a
   // hairline) and hands the facts, with the page's Git panel door, to the
-  // shell's Git card (rail-git-store.ts, keyed by this rail; GitPeek).
+  // shell's Git card (rail-git-store.ts, keyed by this rail).
   const openGitRef = useRef(git?.onOpenGit);
   openGitRef.current = git?.onOpenGit;
   const gitOn = !!git;
@@ -2061,13 +2061,13 @@ export function ClaudeRail({
   // keeps its place).
   const tasksCard = useTasksCard();
   // …AND THE BOTS CARD'S (2026-11-09): the Bots door's own window A card
-  // (BotsPeek, bots-peek-store), the Tasks card's twin in every rule below.
+  // (bots-peek-store), the Tasks card's twin in every rule below.
   const botsCard = useBotsCard();
-  // …AND THE GIT CARD'S (2026-11-10): the Git door's window A card (GitPeek,
-  // git-peek-store), the Bots card's twin in every rule below.
+  // …AND THE GIT CARD'S (2026-11-10): the Git door's window A card
+  // (git-peek-store), the Bots card's twin in every rule below.
   const gitCard = useGitCard();
   // …AND THE MODE CARDS' (2026-11-20): each mode door's own window A card
-  // (ModePeek, mode-peek-store) is the Git card's twin in every rule below —
+  // (mode-peek-store) is the Git card's twin in every rule below —
   // read together, since the doors come and go with the file.
   const modeCardsNow = useModeCards();
   const anyModeCard = (f: (c: DoorCardState) => boolean): boolean => modeCardsNow.modes.some((m) => f(modeCardsNow.of(m)));
@@ -3319,7 +3319,7 @@ export function ClaudeRail({
   // …NEVER BESIDE A WORKSPACE'S PANEL (rail-panel `drawsBotsDoor`; owner,
   // 2026-12-01: "on the right rail remove the bots icon"): the Bots page is a
   // tab on the left there, and the door's card goes with the door (App mounts
-  // no BotsPeek in a host). The pinned bots at the foot stay.
+  // no Bots card). The pinned bots at the foot stay.
   const botsDoorDrawn = drawsBotsDoor(panel);
   const botsPulse = useBotsPulse(botsOffered);
   // THE DOORS WEAR THEIR WINDOW'S OPEN STATE (owner, 2026-11-09: "show
@@ -3327,7 +3327,7 @@ export function ClaudeRail({
   // open — for +, Tasks, Bots and Search as well"): `.is-open` while the
   // door's window stands (a hover's preview), `.is-pinned` beside it once a
   // press holds it — the list rings' own two steps (claude-rail.css). The
-  // Bots door's window is its card (BotsPeek), as the Tasks door's. (Search
+  // Bots door's window is its card, as the Tasks door's. (Search
   // moved to the left sidebar under Home — owner, 2026-11-26.)
   const doorOpen = (up: boolean, pinnedUp: boolean) => (up ? " is-open" + (pinnedUp ? " is-pinned" : "") : "");
   // …AND, BESIDE THE WORKSPACE'S PANEL, THE VIEW IT SHOWS (rail-panel.ts
@@ -3573,7 +3573,7 @@ export function ClaudeRail({
       </div>
     );
   };
-  // THE BOTS DOOR OPENS THE BOTS CARD (BotsPeek; owner, 2026-11-09), the
+  // THE BOTS DOOR OPENS THE BOTS CARD (owner, 2026-11-09), the
   // Tasks door's rules to the letter: a hover previews, a press pins, a
   // press while pinned closes; a modified press is the link's, and with no
   // card to show the door is the plain link to /bots (bots-peek-store
@@ -3607,7 +3607,7 @@ export function ClaudeRail({
       if (e.detail === 0) cardFocusSoon(BOTS_PEEK_ID, focusBotsCard);
     }
   };
-  // THE GIT DOOR OPENS THE GIT CARD (GitPeek; owner, 2026-11-10), the Bots
+  // THE GIT DOOR OPENS THE GIT CARD (owner, 2026-11-10), the Bots
   // door's rules to the letter: a hover previews, a press pins, a press
   // while pinned closes. A button, not a link — no page of its own: with no
   // card to show (none mounted, no room) the press opens the page's Git
@@ -3639,7 +3639,7 @@ export function ClaudeRail({
       if (e.detail === 0) cardFocusSoon(GIT_PEEK_ID, focusGitCard);
     }
   };
-  // THE MODE DOORS OPEN THEIR MODE'S CARD (ModePeek; owner, 2026-11-20), the
+  // THE MODE DOORS OPEN THEIR MODE'S CARD (owner, 2026-11-20), the
   // Git door's rules to the letter, a door and a card per mode: a hover
   // previews, a press pins, a press while pinned closes. A button, not a
   // link: with no card to show (none mounted, no room) the press is the
@@ -4730,7 +4730,7 @@ export function ClaudeRail({
         {gitRepo && (
           // THE GIT DOOR (owner, 2026-11-10): under the rings, past a hairline
           // always drawn while it stands (it parts Git from the nav doors when
-          // there are no rings), one seat — the Git card's door (GitPeek),
+          // there are no rings), one seat — the Git card's door,
           // wearing one status dot (git-dock-lib `gitDoorDot`).
           // Under the mode doors it is in their group: their hairline is the
           // group's, and it draws none of its own.

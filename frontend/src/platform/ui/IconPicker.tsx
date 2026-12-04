@@ -87,7 +87,7 @@ interface IconPickerProps {
    *  one of them is left to the host's click handler (the toggle), everything
    *  else closes. Each host must scope it to its own glyphs: two sections
    *  sharing a loose selector leave each other's pickers open (Bugbot,
-   *  2026-08-31). Defaults to the Bookmarks section's glyphs. */
+   *  2026-08-31). Without one, every outside mousedown closes. */
   toggleSelector?: string;
   /** Which tabs to offer. Bookmarks store a single emoji string and can't take
    *  an svg, so they pass ["emoji"]; the Projects rows take both. */
@@ -378,7 +378,7 @@ export default function IconPicker({
   onPick,
   onRemove,
   onClose,
-  toggleSelector = ".bookmark-glyph:not(.folder-glyph):not(.current-app-glyph)",
+  toggleSelector,
   tabs = ["icon", "emoji"],
   set,
 }: IconPickerProps) {
@@ -442,7 +442,7 @@ export default function IconPicker({
       // host's click handler decide (closing here would make it reopen the
       // picker immediately after). Anything else — another section's glyphs
       // included — closes.
-      if (target.closest(toggleSelector)) return;
+      if (toggleSelector && target.closest(toggleSelector)) return;
       onClose();
     };
     // Capture phase + stopPropagation so Escape closes only the picker — a

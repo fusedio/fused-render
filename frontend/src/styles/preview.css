@@ -373,8 +373,8 @@
   top: var(--topbar-h);
   bottom: 0;
   right: 0;
-  /* The 6px of .sidebar-resize-handle rather than the divider's 5px: an edge with
-     no column behind it has only its own width to be found by. */
+  /* 6px rather than the divider's 5px: an edge with no column behind it has
+     only its own width to be found by. */
   width: 6px;
   cursor: col-resize;
   /* Capture is taken on documentElement, but the browser still claims a touch
@@ -383,7 +383,7 @@
 }
 
 /* The same announcement every other draggable seam makes on hover
-   (.sidebar-resize-handle, .listing-divider, .preview-side-divider): a 1px
+   (.listing-divider, .preview-side-divider): a 1px
    accent line, drawn on a SECOND pseudo because ::before above is the 6px hit
    strip and painting it was what made the seam read thick (Akshil,
    2026-09-10). This edge has no hairline at rest — there is no column behind it

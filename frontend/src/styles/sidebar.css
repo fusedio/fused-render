@@ -192,43 +192,6 @@ a.sidebar-rail-btn {
   }
 }
 
-/* A nav row (shell/onboarding/SetupProgress `SetupProgressRow`). */
-.sidebar-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 7px 10px;
-  border-radius: 8px;
-  color: var(--fg);
-  text-decoration: none;
-  cursor: pointer;
-  font-size: 13.5px;
-  white-space: nowrap;
-}
-
-.sidebar-item:hover,
-.sidebar-item.active {
-  background: rgba(var(--tint), 0.06);
-}
-
-.sidebar-item .icon {
-  opacity: 0.85;
-  position: relative;
-}
-
-/* -- The trailing slot on a nav row -------------------------------------------
-   ONE auto margin, so the group parks at the row's end and the label keeps
-   its place at the start. */
-.sidebar-item-trail {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-  /* The row's `gap: 10px` already stands between the label and this; without
-     shrink-0 a long label would squeeze the count instead of ellipsising. */
-  flex: 0 0 auto;
-}
-
 /* -- The count chip -----------------------------------------------------------
    A small muted pill; the Schedule's Beta tag (shell/Scheduled) wears it
    with `.sidebar-beta-chip` below. */
@@ -355,19 +318,6 @@ a.sidebar-rail-btn {
   /* Narrower than the parent: the flyout holds four short titles, and the
      parent's 180px floor would leave them swimming. */
   min-width: 150px;
-}
-
-/* Missing-file flag on a bookmark card (apps/explorer/BookmarkCards): a
-   small warning glyph, always visible, so a broken bookmark reads at a
-   glance. Its own stacking context so it receives the hover/title it
-   needs. */
-.bookmark-missing-badge {
-  flex: 0 0 auto;
-  color: var(--error);
-  font-size: 11px;
-  cursor: help;
-  position: relative;
-  z-index: 1;
 }
 
 .icon-btn {
@@ -513,8 +463,8 @@ a.sidebar-rail-btn {
 /* -- The setup meter (shell/onboarding/SetupProgress) --------------------------
    The ring the rail shows above Settings, filling with the accent — this is
    the one icon that is an invitation rather than a destination, and the
-   wizard's own yellow says so. The bar and the number are the meter's row
-   (`SetupProgressRow`); the bar is reused by the remote view's progress. */
+   wizard's own yellow says so. The bar is the remote view's progress
+   (apps/explorer/RemoteView). */
 .setup-progress-bar {
   position: relative;
   width: 44px;
@@ -532,14 +482,6 @@ a.sidebar-rail-btn {
   transition: width 400ms ease;
 }
 
-.setup-progress-pct {
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: var(--fg-muted);
-  min-width: 3ch;
-  text-align: right;
-}
-
 .setup-ring-fill {
   color: var(--accent);
   transition: stroke-dasharray 400ms ease;
@@ -553,46 +495,10 @@ a.sidebar-rail-btn {
 }
 
 
-/* -- The update card (shell/UpdateCard) ---------------------------------------
-   Loud on purpose: an accent-tinted card with a real button. The busy variant
-   drops to neutral, the error variant takes the error tint. --on-accent is the
-   token for text on an accent fill, so the button holds in both themes. Its
-   button, bar and spinner are the updates dock's too (shell/UpdatesDock). The
+/* -- The Updates popover's parts (shell/UpdatesDock) ---------------------------
+   The accent button, the indeterminate bar and the spinner. --on-accent is the
+   token for text on an accent fill, so the button holds in both themes. The
    rail shows an update waiting as `.sidebar-rail-dot.is-update` on Settings. */
-.update-card {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 0 0 6px;
-  padding: 10px;
-  border: 1px solid rgba(var(--accent-rgb), 0.4);
-  border-radius: 8px;
-  background: rgba(var(--accent-rgb), 0.07);
-}
-
-.update-card.is-error {
-  border-color: rgba(var(--error-rgb), 0.4);
-  background: rgba(var(--error-rgb), 0.07);
-}
-
-.update-card.is-busy {
-  border-color: var(--border);
-  background: rgba(var(--tint), 0.03);
-}
-
-.update-card-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.update-card-detail {
-  font-size: 11.5px;
-  color: var(--fg-muted);
-}
-
 .update-card-actions {
   display: flex;
   align-items: center;
@@ -616,24 +522,7 @@ a.sidebar-rail-btn {
   filter: brightness(1.1);
 }
 
-.update-card-ghost {
-  margin: 0;
-  padding: 3px 4px;
-  border: 0;
-  background: none;
-  color: var(--fg-muted);
-  font: inherit;
-  font-size: 11.5px;
-  cursor: pointer;
-}
-
-.update-card-ghost:hover {
-  color: var(--fg);
-}
-
-.update-card-btn:focus-visible,
-.update-card-ghost:focus-visible,
-.update-card-compact:focus-visible {
+.update-card-btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -673,39 +562,6 @@ a.sidebar-rail-btn {
   to {
     transform: rotate(360deg);
   }
-}
-
-/* The collapsed form after "Later": one row, same slot, still clickable. */
-.update-card-compact {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  margin: 0 0 6px;
-  padding: 7px 10px;
-  border: 1px solid rgba(var(--accent-rgb), 0.4);
-  border-radius: 8px;
-  background: rgba(var(--accent-rgb), 0.07);
-  color: var(--fg);
-  font: inherit;
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.update-card-compact:hover {
-  background: rgba(var(--accent-rgb), 0.12);
-}
-
-.update-card-compact b {
-  font-weight: 600;
-}
-
-.update-card-ver {
-  margin-left: auto;
-  color: var(--fg-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
 }
 
 .sidebar-rail-dot.is-update {

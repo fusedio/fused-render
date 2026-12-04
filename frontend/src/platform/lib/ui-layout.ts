@@ -1,5 +1,5 @@
-// The shell's per-machine LAYOUT document — sidebar width and fold, the two
-// sidebar section folds, the explorer companion pane's shut / width / full
+// The shell's per-machine LAYOUT document — sidebar width and fold, the
+// explorer companion pane's shut / width / full
 // screen, per-folder listing sort, the Tasks page's view / calendar range /
 // board lanes / group folds, and the New task form's recent folders — persisted
 // server-side at ~/.fused-render/ui_layout.json via GET/PUT /api/ui-layout
@@ -133,9 +133,6 @@ export function sanitizeUiLayout(raw: unknown): UiLayoutDoc {
   if (isObj(ws) && isNum(ws.rightWidth)) {
     out.workspace = { rightWidth: clampInt(ws.rightWidth, WS_PANEL_WIDTH_MIN, WS_PANEL_WIDTH_MAX) };
   }
-  if (typeof src.bookmarksCollapsed === "boolean") out.bookmarksCollapsed = src.bookmarksCollapsed;
-  if (typeof src.currentAppsCollapsed === "boolean") out.currentAppsCollapsed = src.currentAppsCollapsed;
-  if (typeof src.canvasesCollapsed === "boolean") out.canvasesCollapsed = src.canvasesCollapsed;
 
   const es = src.explorerSide;
   if (isObj(es)) {
@@ -216,8 +213,6 @@ const withSide = (d: UiLayoutDoc, s: NonNullable<UiLayoutDoc["explorerSide"]>): 
  * Shape-only parsing; `sanitizeUiLayout` and the owning store's read path do
  * the rest. The owners, for whoever greps an old key:
  *   sidebar                 platform/lib/sidebarstate.ts
- *   bookmarks-collapsed     platform/ui/sidebar/sidebar-accordion.ts (was BookmarksSection.tsx)
- *   current-apps-collapsed  platform/ui/sidebar/sidebar-accordion.ts (was CurrentAppsSection.tsx)
  *   explorer-side-*         apps/explorer/lib/side-{hidden-,}store.ts, platform/lib/side-maximized-store.ts
  *   viewstate               platform/lib/viewstate.ts
  *   scheduled-view          shell/Scheduled.tsx
@@ -240,14 +235,6 @@ const LEGACY: ReadonlyArray<{ key: string; apply: (raw: string, d: UiLayoutDoc) 
         },
       };
     },
-  },
-  {
-    key: "fused-render:bookmarks-collapsed",
-    apply: (raw, d) => (d.bookmarksCollapsed !== undefined ? d : { ...d, bookmarksCollapsed: raw === "1" }),
-  },
-  {
-    key: "fused-render:current-apps-collapsed",
-    apply: (raw, d) => (d.currentAppsCollapsed !== undefined ? d : { ...d, currentAppsCollapsed: raw === "1" }),
   },
   {
     key: "fused-render:explorer-side-hidden",

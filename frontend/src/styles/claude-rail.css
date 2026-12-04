@@ -224,8 +224,7 @@
 }
 
 /* The rail's chats (ClaudeRail `.claude-rail-chats`): one status ring per chat,
-   in the List view's order, under the New task seat, in the sidebar's
-   scrolling middle (.sidebar-rail-scroll). The ring is the Tasks page's own
+   in the List view's order, under the New task seat. The ring is the Tasks page's own
    (schedule.css `.schedule-ring`), centred in the 28px seat; the seat's hover
    wash and `.active` are the sidebar's. */
 .claude-rail-chats {
@@ -371,8 +370,8 @@
    A SHORT RAIL WITH MANY STARS: the list above gives up its rings first —
    this block's shrink is a token beside the list's, so the flex algorithm
    takes the list down to nothing before it touches this — and then this
-   block shrinks too and SCROLLS inside the rail, its scrollbar hidden like
-   the sidebar's own scrolling middle (.sidebar-rail-scroll). ITS FLOOR is
+   block shrinks too and SCROLLS inside the rail, its scrollbar hidden. ITS
+   FLOOR is
    three rings (fewer stars: all of them — ClaudeRail sets `--fav-floor`),
    and the Git section gives way BEFORE it (below: it shrinks and clips),
    so on a short rail the floor still fits above the items' clip and every

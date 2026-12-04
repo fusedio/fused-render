@@ -139,13 +139,12 @@ describe("interactive steps", () => {
 describe("home tour", () => {
   const steps = tourById("home")?.steps() ?? [];
 
-  it("walks the search box, the strips as one region, a card, then bookmarks", () => {
+  it("walks the search box, the strips as one region, then a card", () => {
     expect(steps.map((s) => s.element)).toEqual([
       "#home-sec-search",
       ".home-strips",
       // Real cards only — the loading skeletons wear .app-pcard too.
       "#home-sec-apps .app-pcard:not(.home-skel-card)",
-      ".sidebar-bookmarks .sidebar-heading",
     ]);
   });
 });

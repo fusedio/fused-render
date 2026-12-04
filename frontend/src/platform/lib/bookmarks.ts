@@ -15,7 +15,6 @@ import {
   currentPageArm,
   isWorkspaceHost,
   WS_ARM_BOOKMARK_EVENT,
-  takeNewTabClick,
 } from "@platform/lib/workspace-bridge";
 import { notifyArmedChanged } from "@platform/lib/hooks";
 import { splitShellSearch } from "@platform/lib/layout-codec";
@@ -195,22 +194,6 @@ function removeById(items: BookmarkItem[], id: string): BookmarkItem | undefined
   return undefined;
 }
 
-// The children array a move should insert into: the tree root for parentId
-// null, else the named folder's children (undefined if it no longer exists).
-function containerOf(items: BookmarkItem[], parentId: string | null): BookmarkItem[] | undefined {
-  if (parentId === null) return items;
-  const dest = findById(items, parentId);
-  return dest && isFolder(dest) ? dest.children : undefined;
-}
-
-// True when `id` lives anywhere inside folder `ancestorId`'s subtree. Used as
-// the cycle guard for folder moves (a folder must never become its own
-// descendant) and exported for drag-over feedback in the sidebar.
-export function isDescendant(items: BookmarkItem[], ancestorId: string, id: string): boolean {
-  const ancestor = findById(items, ancestorId);
-  return !!ancestor && isFolder(ancestor) && !!findById(ancestor.children, id);
-}
-
 // Flatten to bookmarks only (no folders), all depths, in display order.
 export function allBookmarks(): Bookmark[] {
   const out: Bookmark[] = [];
@@ -290,81 +273,18 @@ function mutate(transform: (items: BookmarkItem[]) => BookmarkItem[] | null): Pr
 }
 
 // --- pinned head ---------------------------------------------------------------
-// Pinned bookmarks are the head of the top-level array, so the sidebar's
-// non-scrolling pinned block and the tree below it are one ordered list split
-// at a point. Both readers below go by the flag rather than by position, so a
-// hand-edited file with a pin out of place still renders every pin once.
+// Pinned bookmarks (stored data: nothing pins or unpins any more, a tree
+// written before the rail still carries its pins) are the head of the
+// top-level array. Read by the flag rather than by position, so a hand-edited
+// file with a pin out of place is still counted.
 
 const isPinned = (item: BookmarkItem): boolean => !isFolder(item) && item.pinned === true;
-
-export function pinnedBookmarks(items: BookmarkItem[]): Bookmark[] {
-  return items.filter((it): it is Bookmark => isPinned(it));
-}
-
-export function unpinnedItems(items: BookmarkItem[]): BookmarkItem[] {
-  return items.filter((it) => !isPinned(it));
-}
 
 // Index just past the last pinned top-level item — where the unpinned list
 // starts. Equal to the pinned count on a well-formed tree.
 function pinnedHeadEnd(items: BookmarkItem[]): number {
   for (let i = items.length - 1; i >= 0; i--) if (isPinned(items[i])) return i + 1;
   return 0;
-}
-
-// Pin (true) or unpin (false) a TOP-LEVEL bookmark. Pin moves it to the end of
-// the pinned head; unpin moves it to the top of the unpinned list — the same
-// slot, seen from either side. A nested bookmark, a folder, or a no-op
-// (already in that state) writes nothing.
-function setPinned(id: string, pinned: boolean): Promise<void> {
-  return mutate((items) => {
-    const at = items.findIndex((it) => it.id === id);
-    const target = items[at];
-    if (!target || isFolder(target) || isPinned(target) === pinned) return null;
-    items.splice(at, 1);
-    if (pinned) target.pinned = true;
-    else delete target.pinned;
-    items.splice(pinnedHeadEnd(items), 0, target);
-    return items;
-  });
-}
-
-export function pinBookmark(id: string): Promise<void> {
-  return setPinned(id, true);
-}
-
-export function unpinBookmark(id: string): Promise<void> {
-  return setPinned(id, false);
-}
-
-// Reorder INSIDE the pinned head: `id` lands just above or below `targetId`.
-// Both must be pinned top-level bookmarks; anything else writes nothing (the
-// sidebar only offers this drag between pinned rows, this is the backstop).
-export function movePinned(id: string, targetId: string, below: boolean): Promise<void> {
-  return mutate((items) => {
-    if (id === targetId) return null;
-    const from = items.findIndex((it) => it.id === id);
-    const moved = items[from];
-    const target = items.find((it) => it.id === targetId);
-    if (!moved || !target || !isPinned(moved) || !isPinned(target)) return null;
-    items.splice(from, 1);
-    const to = items.findIndex((it) => it.id === targetId) + (below ? 1 : 0);
-    items.splice(to, 0, moved);
-    return items;
-  });
-}
-
-// Id of the bookmark most recently added in this shell, for the sidebar to
-// scroll the new row into view (a new bookmark lands at the TOP of the
-// unpinned top-level list, which is above the fold once the reader has
-// scrolled the section). Consume-once via takeLastAddedBookmarkId so an unrelated later
-// re-render can't scroll again.
-let lastAddedId: string | null = null;
-
-export function takeLastAddedBookmarkId(): string | null {
-  const id = lastAddedId;
-  lastAddedId = null;
-  return id;
 }
 
 export async function addBookmark(name: string, url: string): Promise<void> {
@@ -379,126 +299,12 @@ export async function addBookmark(name: string, url: string): Promise<void> {
     items.splice(pinnedHeadEnd(items), 0, item);
     return items;
   });
-  // Only after the write commits — a failed PUT rejects above and leaves no
-  // row to scroll to.
-  lastAddedId = item.id;
 }
 
 export function deleteBookmark(id: string): Promise<void> {
   return mutate((items) => {
     removeById(items, id);
     return prune(items);
-  });
-}
-
-// Remove a folder (and its whole subtree) entirely, wherever it nests.
-export function deleteFolder(id: string): Promise<void> {
-  return mutate((items) => {
-    removeById(items, id);
-    return prune(items); // removal may leave an emptied ancestor behind
-  });
-}
-
-// Rename a bookmark or a folder, at any depth.
-export function renameBookmark(id: string, name: string): Promise<void> {
-  return mutate((items) => {
-    const target = findById(items, id);
-    if (!target) return null; // nothing to change -> no write
-    // Folders keep their own namespace; bookmark names auto-suffix on clash.
-    target.name = isFolder(target) ? name : uniqueNameIn(items, name, id);
-    return items;
-  });
-}
-
-// Move an item (bookmark or folder) to a new position. parentId null = top
-// level; otherwise the id of the destination folder, at any depth. targetIndex
-// is the index in the destination array AFTER the moved item is removed; the
-// caller is responsible for that convention.
-export function moveItem(
-  id: string,
-  parentId: string | null,
-  targetIndex: number
-): Promise<void> {
-  return mutate((items) => {
-    // Cycle guard: a folder dropped onto itself or anywhere inside its own
-    // subtree would orphan the whole branch — abort before removal.
-    if (parentId !== null) {
-      const moved = findById(items, id);
-      if (moved && isFolder(moved) && (parentId === id || isDescendant(items, id, parentId))) {
-        return null;
-      }
-    }
-
-    // Pinned rows don't drag (the sidebar gives them no drag handlers); this
-    // is the backstop, so a pin never lands in a folder or mid-list.
-    const moved = removeById(items, id);
-    if (!moved || isPinned(moved)) return null;
-
-    // Destination resolved AFTER removal so a vanished folder (or one that
-    // lived inside the moved subtree) bails without saving — nothing is lost.
-    const dest = containerOf(items, parentId);
-    if (!dest) return null;
-    // Nothing unpinned may land inside the pinned head: clamp to just past it.
-    const at = parentId === null ? Math.max(targetIndex, pinnedHeadEnd(dest)) : targetIndex;
-    dest.splice(at, 0, moved);
-    return prune(items);
-  });
-}
-
-// The children array that directly holds item `id` (the tree root counts).
-// Distinct from containerOf, which resolves a folder id to ITS children.
-function arrayHolding(items: BookmarkItem[], id: string): BookmarkItem[] | undefined {
-  if (items.some((it) => it.id === id)) return items;
-  for (const item of items) {
-    if (!isFolder(item)) continue;
-    const hit = arrayHolding(item.children, id);
-    if (hit) return hit;
-  }
-  return undefined;
-}
-
-// Replace bookmark targetId (at any depth) with a new folder containing
-// [target, dragged], preserving the target's slot in its own parent. Returns
-// the folder id (or null if either lookup fails). draggedId is removed from
-// wherever it lives, then the folder is created.
-export function createFolderWith(
-  targetId: string,
-  draggedId: string
-): Promise<string | null> {
-  return enqueue(async () => {
-    const items = clone(cache);
-    const target = findById(items, targetId);
-    // A pin never folds into a folder (pins are top-level only).
-    if (!target || isFolder(target) || isPinned(target)) return null;
-
-    // Remove dragged from wherever it lives — top level or any nested folder.
-    const dragged = removeById(items, draggedId);
-    if (!dragged || isFolder(dragged) || isPinned(dragged)) return null; // combine is bookmarks-only
-
-    // Re-find the containing array AFTER removal: if dragged shared the
-    // target's parent and sat earlier, the target's index has shifted.
-    const siblings = arrayHolding(items, targetId);
-    if (!siblings) return null;
-    const at = siblings.findIndex((it) => it.id === targetId);
-    const folder: BookmarkFolder = {
-      id: crypto.randomUUID(),
-      type: "folder",
-      name: "New folder",
-      collapsed: false,
-      children: [target, dragged],
-    };
-    siblings.splice(at, 1, folder);
-    await commit(prune(items));
-    return folder.id;
-  });
-}
-
-export function toggleFolder(id: string): Promise<void> {
-  return mutate((items) => {
-    const folder = findById(items, id);
-    if (!folder || !isFolder(folder)) return null;
-    folder.collapsed = !folder.collapsed;
-    return items;
   });
 }
 
@@ -573,26 +379,6 @@ export function armBookmark(id: string, url: string): void {
   if (isWorkspaceHost()) handoff = { id, url };
 }
 
-/** A FAVOURITE'S ⌘-CLICK IN A WORKSPACE (SPEC §56 WS-29, WS-51): its page as
- *  a new tab of the host — from the host's sidebar or from a favourites list
- *  in a tab frame alike (`takeNewTabClick` reaches the top's host). True when
- *  it opened so (the click is taken); false for any other click and outside a
- *  workspace, and the row opens it here as before. In the HOST the bookmark
- *  is armed first, so the open carries it to the new tab as Shift's does
- *  (`takeArmedHandoff`); an arm the open did not take is let go. A tab frame
- *  arms nothing: the page opens in another tab, not in this document. */
-export function openFavouriteInNewTab(
-  e: Parameters<typeof takeNewTabClick>[0],
-  b: { id: string; url: string },
-  mac?: boolean,
-): boolean {
-  const inHost = isWorkspaceHost();
-  if (inHost) armBookmark(b.id, b.url);
-  if (takeNewTabClick(e, b.url, mac)) return true;
-  if (inHost) takeArmedHandoff();
-  return false;
-}
-
 export function disarmBookmark(): void {
   if (IS_WS_FRAME) {
     frameArmed = null;
@@ -626,18 +412,6 @@ export function splitBookmarkUrl(url: string): { pathname: string; search: strin
   return qIdx === -1
     ? { pathname: url, search: "" }
     : { pathname: url.slice(0, qIdx), search: url.slice(qIdx) };
-}
-
-// The armed bookmark, gated on the current page: null when nothing is armed
-// OR the armed url's pathname differs from `pathname`. Sidebar highlighting
-// reads through this so a stale armed entry (page changed, Breadcrumb's
-// disarm effect not yet run — or never run, on routes without CrumbActions)
-// can't keep the old row lit or block the exact-url fallback. Read-only: the
-// permanent disarm on page change stays Breadcrumb's job.
-export function getArmedBookmarkFor(pathname: string): ArmedBookmark | null {
-  const armed = getArmedBookmark();
-  if (!armed || splitBookmarkUrl(armed.url).pathname !== pathname) return null;
-  return armed;
 }
 
 export function getArmedBookmark(): ArmedBookmark | null {

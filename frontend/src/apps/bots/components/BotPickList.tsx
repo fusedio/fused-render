@@ -1,4 +1,4 @@
-// THE BOTS, AS A LIST TO PICK FROM (shell/claude-rail BotsPeek; owner,
+// THE BOTS, AS A LIST TO PICK FROM (written for the rail's Bots card; owner,
 // 2026-11-09: "a popover window A which first shows bots, and on click shows
 // its chats"): the Bots page's left column — its search, its rows (BotList
 // `Row`: face and status dot, name, SUPER tag, time, last line, the unread
@@ -32,7 +32,7 @@ export interface BotPickListProps {
   /** A row's press. */
   onPick: (id: string) => void;
   /** The rows as drawn, top to bottom (the shown, then the hidden while open), whenever that changes — the card's
-   *  prev/next walk (BotsPeek). A reorder with the same count (a waiting bot opened drops back) reports too
+   *  prev/next walk. A reorder with the same count (a waiting bot opened drops back) reports too
    *  (Bugbot on #2206). */
   onOrder?: (ids: string[]) => void;
 }

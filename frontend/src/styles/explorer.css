@@ -1189,9 +1189,8 @@
   touch-action: none;
 }
 
-/* Accent on hover/drag — the same affordance as the left sidebar's resize
-   handle (.sidebar-resize-handle, sidebar.css): every draggable seam in the
-   app lights up the same way.
+/* Accent on hover/drag: every draggable seam in the app lights up the same
+   way.
 
    A 1px LINE and not the 5px box (Akshil, 2026-09-10). The rule used to paint
    the divider's whole hit area, so the seam jumped from a hairline to a 5px
@@ -3339,7 +3338,7 @@ table.listing-table .icon {
    shell — folder brightest, generic file dimmest. Only html leans toward the
    accent yellow: those files launch as apps, so they get to stand out. The
    SVG is a block so it has no inline-baseline gap; the parent .icon span lives
-   in a flex row (td.name / .sidebar-item) that vertically centres it. */
+   in a flex row (td.name) that vertically centres it. */
 .file-icon {
   display: block;
   width: 16px;

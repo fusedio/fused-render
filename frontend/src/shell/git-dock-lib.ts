@@ -1,6 +1,5 @@
-// The Git door's words and dots (ClaudeRail's Git door, claude-rail GitPeek),
-// pure — what the flag-off rail's Git section says in its hints, said once
-// here so the door, its card and the old section cannot drift.
+// The Git door's words and dots (ClaudeRail's Git door), pure — said once
+// here so the door and its hints cannot drift.
 import type { RailGitRepo } from "@platform/lib/api";
 
 /** THE CHECK'S DOT, always on while it has something to say (owner,

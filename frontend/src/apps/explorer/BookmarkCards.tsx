@@ -1,13 +1,11 @@
-// Rich bookmark cards for the /explorer homepage. A bookmark on a FILE shows
-// the file itself, rendered live in a scaled, display-only embed iframe (the
-// same trick as the /apps AppPreviewCard). A bookmark on a FOLDER shows a
+// Rich preview cards for the /explorer homepage and Home's strips. A FILE card
+// shows the file itself, rendered live in a scaled, display-only embed iframe
+// (the same trick as the /apps AppPreviewCard). A FOLDER card shows a
 // "stack": the folder's first entries as fanned chips that spread on hover,
 // with its best file child's view peeking out underneath — an authored
-// `preview.png` as an image if there is one, else a live embed. A stat on the
-// bookmark's target decides which body the card gets; saved layout sentinels
-// (/_tab, /_panel) skip the stat and embed the whole saved view. Every iframe
-// carries a pointer-events shield, so a click anywhere on the card opens the
-// bookmark exactly like the sidebar row would.
+// `preview.png` as an image if there is one, else a live embed. Every iframe
+// carries a pointer-events shield, so a click anywhere on the card opens its
+// target.
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import {
@@ -18,8 +16,7 @@ import {
   VIEW_PREFIX,
 } from "@platform/lib/router";
 import { thumbFrame } from "@platform/lib/thumb-frame";
-import { listDir, rawUrl, statPath } from "@platform/lib/api";
-import { isRemoteLocation } from "@platform/lib/remote";
+import { listDir, rawUrl } from "@platform/lib/api";
 import type { FsEntry } from "@platform/lib/api";
 import { basename } from "@platform/lib/format";
 import { bestPeekFile, foldProbePick, isPreviewImage, peekRank } from "@apps/explorer/lib/folder-peek";
@@ -27,9 +24,7 @@ import type { ProbePick } from "@apps/explorer/lib/folder-peek";
 import { iconForEntry } from "@platform/ui/FileIcons";
 import logoMarkDark from "@assets/logo-black-bg-transparent.png";
 import logoMarkLight from "@assets/logo-white-bg-transparent.png";
-import { armBookmark, isBookmarkMissing, splitBookmarkUrl } from "@platform/lib/bookmarks";
-import type { Bookmark } from "@platform/lib/bookmarks";
-import { bookmarkFsPath } from "@apps/explorer/sidebar/BookmarksSection";
+import { splitBookmarkUrl } from "@platform/lib/bookmarks";
 import { useNearViewport, usePreviewStart } from "@platform/lib/preview-start";
 import { useLivePreviewsFeature } from "@platform/lib/live-previews-flag";
 import { ThumbPlaceholder } from "@platform/ui/ThumbPlaceholder";
@@ -43,8 +38,8 @@ const MAX_CHIPS = 3;
 
 // A view url (bookmark or recent) re-prefixed onto the chrome-free embed
 // route so it can render inside a card thumbnail. The bare legacy "/view/"
-// prefix still converts (urls recorded before the /explorer rename, same
-// rule as bookmarkFsPath); layout sentinels (_tab/_panel) embed fine as-is.
+// prefix still converts (urls recorded before the /explorer rename); layout
+// sentinels (_tab/_panel) embed fine as-is.
 export function embedUrlForBookmark(url: string): string {
   const { pathname, search } = splitBookmarkUrl(url);
   const prefix = [VIEW_PREFIX, "/view/"].find((p) => pathname.startsWith(p));
@@ -363,117 +358,8 @@ function FolderStack({ path }: { path: string }) {
   );
 }
 
-// Card shell: header row (icon tile + name over path) above the body. An
-// anchor so middle-click / Cmd-click open a new tab (same as LaunchCard).
-function CardShell({
-  b,
-  icon,
-  isDir,
-  children,
-}: {
-  b: Bookmark;
-  icon: ReactNode;
-  isDir: boolean | null;
-  children: ReactNode;
-}) {
-  const fsPath = bookmarkFsPath(b.url);
-  return (
-    <a
-      className="fhb-card"
-      href={b.url}
-      title={fsPath}
-      onClick={(e) => {
-        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
-          return;
-        e.preventDefault();
-        // Open AND arm, like the sidebar row — the breadcrumb's
-        // Update-bookmark tracking should work no matter where the
-        // bookmark was opened from.
-        armBookmark(b.id, b.url);
-        navigateUrl(b.url, isDir === true ? { isDir: true } : undefined);
-      }}
-    >
-      <span className="fhb-card-head">
-        <span className="fh-card-icon" aria-hidden="true">
-          {icon}
-        </span>
-        <span className="fh-card-text">
-          <span className="fh-card-name">{b.name}</span>
-          <span className="fh-card-path">{fsPath}</span>
-        </span>
-        {isBookmarkMissing(b.id) && (
-          <span className="bookmark-missing-badge" title={`File not found: ${fsPath}`}>
-            ⚠
-          </span>
-        )}
-      </span>
-      {children}
-    </a>
-  );
-}
-
-const STAR_ICON = (
-  <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-    <path d="M8 1.6l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.4l-3.8 2 .7-4.3-3.1-3 4.3-.6L8 1.6z" />
-  </svg>
-);
-
-export function BookmarkPreviewCard({ b }: { b: Bookmark }) {
-  const fsPath = bookmarkFsPath(b.url);
-  // A saved layout (/_tab, /_panel — exact sentinel segments, not any
-  // _-prefixed folder like _site) is never a directory — skip the stat.
-  // An `s3://` bookmark is no local path either: no /api/fs/stat for it (the
-  // card shows the file body, whose embed renders RemoteView).
-  const sentinel = fsPath === "/_tab" || fsPath === "/_panel" || isRemoteLocation(fsPath);
-  const missing = isBookmarkMissing(b.id);
-  const [isDir, setIsDir] = useState<boolean | null>(sentinel ? false : null);
-  useEffect(() => {
-    // Reset before the stat lands, so a card re-pointed at a new target
-    // doesn't keep showing the previous target's body while the new stat
-    // is in flight.
-    setIsDir(sentinel ? false : null);
-    if (sentinel || missing) return;
-    let alive = true;
-    statPath(fsPath).then(
-      (s) => alive && setIsDir(s.is_dir),
-      // A failed stat (target gone, mount down) falls back to the file body;
-      // the embed route shows its own error state inside the thumbnail.
-      () => alive && setIsDir(false),
-    );
-    return () => {
-      alive = false;
-    };
-  }, [fsPath, sentinel, missing]);
-
-  const icon = b.icon ? (
-    <span className="fh-card-emoji">{b.icon}</span>
-  ) : isDir === null ? (
-    STAR_ICON
-  ) : (
-    iconForEntry(basename(fsPath), isDir)
-  );
-
-  return (
-    <CardShell b={b} icon={icon} isDir={isDir}>
-      {missing ? (
-        <span className="fhb-note">File not found — the target was moved or deleted</span>
-      ) : isDir === null ? (
-        // Stat in flight: hold the body's box so the grid doesn't reflow.
-        <span className="fhb-note" aria-hidden="true" />
-      ) : isDir ? (
-        <FolderStack path={fsPath} />
-      ) : (
-        <span className="fhb-thumb">
-          <LivePreview src={embedUrlForBookmark(b.url)} />
-        </span>
-      )}
-    </CardShell>
-  );
-}
-
-// A recent file, in the same card shell as a bookmark — header row (icon +
-// name over path) over a live preview thumbnail. Simpler than
-// BookmarkPreviewCard: recents are never recorded for a directory
+// A recent file's card — header row (icon + name over path) over a live
+// preview thumbnail. Recents are never recorded for a directory
 // (useRecentsTracking opts folders out) and the server's GET already drops
 // entries whose file is gone, so there's no isDir stat and no missing state
 // to branch on.
@@ -514,9 +400,9 @@ export function RecentPreviewCard({
   );
 }
 
-// A plain folder, in the same card shell as a bookmark — header (icon + name
-// over path) over the same folder "stack" preview a directory bookmark gets
-// (FolderStack, above). Clicking opens the folder itself in the Explorer.
+// A plain folder's card — header (icon + name over path) over the folder
+// "stack" preview (FolderStack, above). Clicking opens the folder itself in
+// the Explorer.
 //
 // Deliberately knows nothing about WHY the folder is being listed: the homepage's
 // Artifacts tab points it at Claude Code project folders and its Repos tab at

@@ -1,7 +1,8 @@
 // THE GIT CARD OFF THE RAIL'S GIT DOOR (owner, 2026-11-10: "move Git from the
 // status bar to a door on the rail — window A, exactly the Tasks/Bots door
-// rules"). The card is the shell's (GitPeek, mounted once beside BotsPeek);
-// the door is every rail's own (ClaudeRail's Git door, under the rings).
+// rules"). The card's component is gone (nothing mounts a Git card: Git is a
+// page mode); the door is every rail's own (ClaudeRail's Git door, under the
+// rings).
 // door-card-store's store on its own key, the one the Tasks and Bots cards
 // run on: window A's timings, a press pins, the door's toggle or the ×
 // closes — and with no card to stand (`ready` false) the door's press opens
@@ -36,8 +37,8 @@ export const resetGitCardForTests = (timers?: Timers): void => {
 // THE RAIL THAT OPENED IT (owner, 2026-11-10: an explorer split is two rails
 // on two repositories — the card stands beside, and shows the repository
 // of, the rail whose door was hovered or pressed, not the top rail). Set by
-// the door on its pointer's arrival and its press; GitPeek hands it to the
-// chassis (DoorCard `rail`). That rail unmounting forgets it: a preview goes
+// the door on its pointer's arrival and its press, for the card's chassis
+// (DoorCard `rail`). That rail unmounting forgets it: a preview goes
 // with it, a pinned card follows the reader to the top rail (the hop rule).
 let opener: HTMLElement | null = null;
 const openerSubs = new Set<() => void>();

@@ -44,8 +44,8 @@ const SVG = {
 const LUCIDE = { size: 14, strokeWidth: 2, "aria-hidden": true, className: "ws-tab-icon" } as const;
 
 // ONE ICON PER KIND OF PAGE, and where the left sidebar has an entry for that
-// page it is the sidebar's own drawing (GlobalSidebar HOME_ICON,
-// AI_MODELS_ICON, MARKETPLACE_ICON, CANVASES_ICON): a page reads the same in
+// page it is the sidebar's own drawing (GlobalSidebar AI_MODELS_ICON,
+// MARKETPLACE_ICON; settings-menu CANVASES_ICON): a page reads the same in
 // the strip as in the list it was opened from.
 const KIND_ICON: Record<TabKind, ReactNode> = {
   home: (

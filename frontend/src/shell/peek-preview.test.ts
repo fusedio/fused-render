@@ -44,9 +44,7 @@ const app = (path: string, over: Record<string, unknown> = {}) => ({
   kind: "workspace" as const,
   canvas: null,
   exists: true,
-  running: false,
   unread: false,
-  queued: 0,
   iconUrl: null,
   ...over,
 });

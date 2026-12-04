@@ -18,11 +18,6 @@ import { displayName } from "@platform/lib/flavor";
 import { createCloseDeferrer } from "@platform/lib/exit-animation";
 import { navReach, subscribeNavReach, type NavReach } from "@platform/lib/nav-history";
 import { TAB_VISIBILITY_EVENT, isPageHidden } from "@platform/lib/pause-while-hidden";
-import {
-  getSidebarState,
-  subscribeSidebarState,
-  type SidebarState,
-} from "@platform/lib/sidebarstate";
 
 export function useEventCounter(events: readonly string[]): number {
   const [n, setN] = useState(0);
@@ -324,12 +319,6 @@ export function useFavicon(href: string | null): void {
     setFaviconHref(href);
     return () => setFaviconHref(DEFAULT_FAVICON);
   }, [href]);
-}
-
-// Live sidebar chrome state (platform/lib/sidebarstate) — collapsed flag and
-// dragged width, shared so every owner of the frame agrees on the layout.
-export function useSidebarState(): SidebarState {
-  return useSyncExternalStore(subscribeSidebarState, getSidebarState, getSidebarState);
 }
 
 // Whether Back / Forward have anywhere to go (platform/lib/nav-history). Not

@@ -34,8 +34,8 @@ const EMPTY: BotEvent[] = [];
 export interface RowProps {
   b: Bot;
   S: BotsState;
-  /** Right-click, at the pointer (the page's BotMenu). Absent — the rail's Bots card (shell/claude-rail BotsPeek),
-   *  which mounts no menu — and the row has no context menu. */
+  /** Right-click, at the pointer (the page's BotMenu). Absent — a list that mounts no menu (BotPickList) —
+   *  and the row has no context menu. */
   onContextMenu?: BotListProps["onContextMenu"];
   /** Drawn as the selected row. Default: the store's selection (the page); the card passes its own open chat. */
   sel?: boolean;

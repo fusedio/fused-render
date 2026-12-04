@@ -48,7 +48,6 @@
    selectors already has hover/active rules that repaint background, text or
    border, and this is purely what makes that repaint ease instead of snap. Their
    own rules keep owning the colours. */
-.sidebar-item,
 .icon-btn,
 #breadcrumb .path-crumb,
 .star-btn,

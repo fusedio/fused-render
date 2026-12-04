@@ -232,10 +232,6 @@ interface Live {
 
 let live: Live | null = null;
 
-export function isRowDragActive(): boolean {
-  return live !== null && live.active;
-}
-
 // Start tracking a press that the arbiter has ruled a move-drag. Nothing is
 // visible yet — a press that never travels the slop is a click and must cost
 // nothing at all.
