@@ -59,6 +59,9 @@ export interface ChatViewProps {
   /** With `annotatePage`: the host's row for the mode bar (ClaudeChat
    *  `pageBarHost`). */
   pageBarHost?: HTMLElement | null;
+  /** The ACTIVE TAB's place (claude-rail-lib `placeRoot`), or null: the
+   *  head's tag that names it is drawn as the rail's windows draw theirs. */
+  pageRoot?: string | null;
 }
 
 // MEMO (2026-12-03): the panel re-renders on every frame of a seam drag (its
@@ -84,6 +87,7 @@ export const ChatView = memo(function ChatView({
   onShowPage,
   onPageNotes,
   pageBarHost,
+  pageRoot,
 }: ChatViewProps) {
   // One store per mount (the host's key remounts this): built in a lazy
   // initializer so a discarded render binds nothing (params/store's header).
@@ -150,8 +154,15 @@ export const ChatView = memo(function ChatView({
         paramsSource="url"
         paramsStore={store}
         onHidePane={onHide}
-        // Place tags are links here: no page around this chat to select in.
-        pageRoot={null}
+        // Place tags are links here: no page around this chat to select in
+        // (no `onSelectNode`). THE ACTIVE TAB'S PLACE (owner, 2026-12-04:
+        // "in floating window, pinned windows, if the active tab is same
+        // folder / canvas name we change bg of that … let's do that for
+        // expanded sidebar as well"): the tag naming the place the tab on
+        // the left stands on wears the rail windows' look for it — the
+        // outline alone, no fill, no door (claude-rail-lib `placeTags`
+        // `own`) — and every other tag stays a filled link.
+        pageRoot={pageRoot ?? null}
         // …and the place itself, not only where in it: no page stands for it.
         placeInHead
         // No ← (owner, 2026-11-28): the × alone, and the rail's + for the

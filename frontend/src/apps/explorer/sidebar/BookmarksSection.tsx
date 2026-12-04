@@ -19,7 +19,6 @@ import {
   deleteFolder,
   renameBookmark,
   moveItem,
-  movePinned,
   createFolderWith,
   toggleFolder,
   isDescendant,
@@ -33,10 +32,6 @@ import {
   splitBookmarkUrl,
   isBookmarkMissing,
   takeLastAddedBookmarkId,
-  pinBookmark,
-  unpinBookmark,
-  pinnedBookmarks,
-  unpinnedItems,
 } from "@platform/lib/bookmarks";
 import { isRowDragActive } from "@apps/explorer/listing/row-drag";
 import IconPicker, { type IconPick } from "@platform/ui/IconPicker";
@@ -98,27 +93,6 @@ const FOLDER_ICON = (
     <path d="M1.5 4A1.5 1.5 0 0 1 3 2.5h3.1c.4 0 .78.16 1.06.44l.8.8c.1.1.22.16.35.16H13A1.5 1.5 0 0 1 14.5 5.4V12A1.5 1.5 0 0 1 13 13.5H3A1.5 1.5 0 0 1 1.5 12V4z" />
   </svg>
 );
-
-// Pin action glyph (lucide `pin`'s outline), filled on a pinned row's Unpin —
-// an svg because the ✎/✕ text glyphs have no pin among them.
-function PinIcon({ filled }: { filled: boolean }) {
-  return (
-    <svg
-      width="12"
-      height="12"
-      viewBox="0 0 24 24"
-      fill={filled ? "currentColor" : "none"}
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M12 17v5" />
-      <path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z" />
-    </svg>
-  );
-}
 
 // Hover card content: target fs path + saved params. The saved search is
 // split via splitShellSearch so the literal `&` inside the `_layout=(...)`
@@ -231,20 +205,17 @@ interface BookmarkRowProps {
   // The folder a FILE dragged out of the listing may land in — null for a
   // bookmark that doesn't point at the filesystem at all.
   fsDropPath?: string | null;
-  pinned?: boolean;
-  // Top-level rows only — a nested bookmark can't pin, so it gets no button.
-  onTogglePin?: (e: React.MouseEvent<HTMLButtonElement>) => void;
 }
 
 // Template for a bookmark row (top-level or, with child=true, inside a folder).
-function BookmarkRow({ b, child, parentId, active, dirty, missing, isRenaming, onNameClick, onRename, onDelete, onCommitRename, onCancelRename, onGlyphClick, onMouseEnter, onMouseLeave, registerRef, dragProps, fsDropPath, pinned, onTogglePin }: BookmarkRowProps) {
+function BookmarkRow({ b, child, parentId, active, dirty, missing, isRenaming, onNameClick, onRename, onDelete, onCommitRename, onCancelRename, onGlyphClick, onMouseEnter, onMouseLeave, registerRef, dragProps, fsDropPath }: BookmarkRowProps) {
   // The sidebar owner's hover card for this bookmark, if it offers one (the
   // shell's "Left sidebar preview", platform sidebar-doors): its hooks ride on the
   // row, and while the card can stand this section's own hover tip stays away.
   const door = useSidebarDoor("pin:" + b.id);
   return (
     <div
-      className={"bookmark-row" + (child ? " child-row" : "") + (pinned ? " pinned" : "") + (active ? " active" : "") + (missing ? " missing" : "")}
+      className={"bookmark-row" + (child ? " child-row" : "") + (active ? " active" : "") + (missing ? " missing" : "")}
       data-id={b.id}
       data-parent={child ? parentId : undefined}
       /* A drop target for entries dragged out of the listing. No
@@ -308,11 +279,6 @@ function BookmarkRow({ b, child, parentId, active, dirty, missing, isRenaming, o
           destroy the row being named. Commit or Escape first. */}
       {!isRenaming && (
         <span className="bookmark-actions">
-          {onTogglePin && (
-            <button className="icon-btn pin-btn" title={pinned ? "Unpin" : "Pin"} onClick={onTogglePin}>
-              <PinIcon filled={!!pinned} />
-            </button>
-          )}
           <button className="icon-btn rename-btn" title="Rename" onClick={onRename}>
             ✎
           </button>
@@ -415,9 +381,10 @@ export default function BookmarksSection() {
   const sectionRef = useRef<HTMLDivElement>(null);
   useSectionContentCap(sectionRef);
   // The hook floors the section at its direct `.sidebar-heading`, which now
-  // sits inside the sticky head — floor it at the whole head (heading + pins)
-  // instead, so a short window squeezes the tree, never a pin. The same height
-  // is the scroll padding, so scrollIntoView never parks a row under the head.
+  // sits inside the sticky head — floor it at the whole head instead (it held
+  // the pinned rows too until there were none, owner 2026-12-04), so a short
+  // window squeezes the tree, never the heading. The same height is the
+  // scroll padding, so scrollIntoView never parks a row under the head.
   const headRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const section = sectionRef.current;
@@ -450,11 +417,8 @@ export default function BookmarksSection() {
   // imperative classList toggling below).
   const draggedIdRef = useRef<string | null>(null);
   const draggedIsFolderRef = useRef(false);
-  // A pinned row's drag reorders the pinned head only (movePinned): the tree
-  // rows refuse it, and pinned rows refuse any other drag.
-  const draggedIsPinnedRef = useRef(false);
 
-  // A new bookmark opens the unpinned list (lib/bookmarks `addBookmark`), and
+  // A new bookmark opens the list (lib/bookmarks `addBookmark`), and
   // the section may be scrolled past it — so scroll it into view once the row
   // has rendered. Keyed off the bookmark-store version (the same signal that
   // rendered the row), and the id is consumed once by the store, so unrelated
@@ -479,9 +443,6 @@ export default function BookmarksSection() {
   }, [bookmarksVersion, sectionCollapsed]);
 
   const items = loadBookmarks(); // top-level items: bookmarks and folders
-  // Pinned head (non-scrolling block) and the tree below it.
-  const pins = pinnedBookmarks(items);
-  const treeItems = unpinnedItems(items);
   // Folders at every depth, keyed by id — drop handlers resolve their
   // immediate-parent children arrays through this map.
   const folderById = new Map<string, BookmarkFolder>();
@@ -577,13 +538,6 @@ export default function BookmarksSection() {
       await setBookmarkIcon(target.id, pick && pick.kind === "emoji" ? pick.emoji : null);
       notifyBookmarksChanged();
     }
-  };
-
-  const onTogglePin = async (e: React.MouseEvent<HTMLButtonElement>, b: Bookmark) => {
-    e.preventDefault();
-    hideTooltip();
-    await (b.pinned ? unpinBookmark(b.id) : pinBookmark(b.id));
-    notifyBookmarksChanged();
   };
 
   const commitRename = async (id: string, value: string, fallbackName: string) => {
@@ -760,13 +714,12 @@ export default function BookmarksSection() {
   // pointer-driven and clears its own highlight from whatever it painted, on
   // every path out including Escape (listing/row-drag.ts).
   useEffect(() => {
-    // Refs too: a row that unmounted mid-drag (unpinned elsewhere, store
-    // refresh) never fires its own dragend, and a stale dragged id would let
-    // a later outside drag (a file, text) pass the pinned/tree checks.
+    // Refs too: a row that unmounted mid-drag (store refresh) never fires its
+    // own dragend, and a stale dragged id would let a later outside drag (a
+    // file, text) pass the tree checks.
     const onEnd = () => {
       draggedIdRef.current = null;
       draggedIsFolderRef.current = false;
-      draggedIsPinnedRef.current = false;
       clearDragClasses();
     };
     document.addEventListener("dragend", onEnd);
@@ -787,7 +740,6 @@ export default function BookmarksSection() {
     }
     draggedIdRef.current = id;
     draggedIsFolderRef.current = rowIsFolder;
-    draggedIsPinnedRef.current = false;
     row.classList.add("dragging");
     hideTooltip();
     e.dataTransfer.effectAllowed = "move";
@@ -805,7 +757,6 @@ export default function BookmarksSection() {
     rowIsFolder: boolean
   ) => {
     if (draggedIdRef.current === null || draggedIdRef.current === id) return;
-    if (draggedIsPinnedRef.current) return; // pins reorder among pins only
     const row = e.currentTarget;
     if (overOwnSubtree(id)) {
       // No zone classes either — the whole subtree is a dead drop target.
@@ -832,7 +783,6 @@ export default function BookmarksSection() {
     rowIsChild: boolean
   ) => {
     if (draggedIdRef.current === null || draggedIdRef.current === id) return;
-    if (draggedIsPinnedRef.current) return;
     if (overOwnSubtree(id)) return; // moveItem's cycle guard is the backstop
     const draggedId = draggedIdRef.current;
     const row = e.currentTarget;
@@ -885,42 +835,8 @@ export default function BookmarksSection() {
     // Fires even on Escape-cancelled drags — the universal cleanup.
     draggedIdRef.current = null;
     draggedIsFolderRef.current = false;
-    draggedIsPinnedRef.current = false;
     clearDragClasses();
   };
-
-  // --- the pinned head's own drag: pins reorder among pins -------------------
-  // Above/below only (no "into": pins never combine or nest), and only a
-  // pinned drag is accepted — a tree row dragged up here gets no affordance.
-  const pinnedDragProps = (id: string): DragProps => ({
-    onDragStart: (e) => {
-      onRowDragStart(e, id, false);
-      if (draggedIdRef.current === id) draggedIsPinnedRef.current = true;
-    },
-    onDragOver: (e) => {
-      if (!draggedIsPinnedRef.current || draggedIdRef.current === id) return;
-      const row = e.currentTarget;
-      const rect = row.getBoundingClientRect();
-      const below = e.clientY - rect.top > rect.height / 2;
-      e.preventDefault();
-      e.dataTransfer.dropEffect = "move";
-      row.classList.toggle("drag-above", !below);
-      row.classList.toggle("drag-below", below);
-    },
-    onDragLeave: onRowDragLeave,
-    onDrop: async (e) => {
-      const draggedId = draggedIdRef.current;
-      if (!draggedIsPinnedRef.current || draggedId === null || draggedId === id) return;
-      e.preventDefault();
-      const rect = e.currentTarget.getBoundingClientRect();
-      const below = e.clientY - rect.top > rect.height / 2;
-      draggedIdRef.current = null;
-      draggedIsPinnedRef.current = false;
-      await movePinned(draggedId, id, below);
-      notifyBookmarksChanged();
-    },
-    onDragEnd: onRowDragEnd,
-  });
 
   // Reordering the tree only. Where a FILE drag may land is not a handler at
   // all any more — it is `data-fs-drop-path` on the row (see BookmarkRow).
@@ -1019,41 +935,15 @@ export default function BookmarksSection() {
           onGlyphClick={(e) => onBookmarkGlyphClick(e, it.id)}
           dragProps={dragProps(it.id, false, child)}
           fsDropPath={bookmarkDropPath(it.url)}
-          onTogglePin={child ? undefined : (e) => onTogglePin(e, it)}
         />
       );
     });
 
-  // A pinned row: the same BookmarkRow, dragging only among its fellow pins.
-  const renderPinned = (b: Bookmark): React.ReactNode => (
-    <BookmarkRow
-      key={b.id}
-      b={b}
-      pinned
-      dragProps={pinnedDragProps(b.id)}
-      active={rowActive(b)}
-      dirty={rowDirty(b)}
-      missing={isBookmarkMissing(b.id)}
-      isRenaming={renamingId === b.id}
-      registerRef={registerRow(b.id)}
-      onNameClick={(e) => onBookmarkNameClick(e, b)}
-      onRename={(e) => onRenameBookmark(e, b.id)}
-      onDelete={(e) => onDeleteBookmark(e, b.id)}
-      onCommitRename={(value) => commitRename(b.id, value, b.name)}
-      onCancelRename={cancelRename}
-      onMouseEnter={(e) => onRowMouseEnter(e, b)}
-      onMouseLeave={hideTooltip}
-      onGlyphClick={(e) => onBookmarkGlyphClick(e, b.id)}
-      fsDropPath={bookmarkDropPath(b.url)}
-      onTogglePin={(e) => onTogglePin(e, b)}
-    />
-  );
-
   return (
     <div className="sidebar-section sidebar-bookmarks" ref={sectionRef}>
       <div className={SECTION_BODY_CLASS}>
-        {/* Heading + pinned rows stick together at the top of the section's
-            scroll box; only the tree below scrolls. */}
+        {/* The heading sticks at the top of the section's scroll box; only
+            the tree below scrolls. */}
         <div className="sidebar-bookmarks-head" ref={headRef}>
           <div
             className={"sidebar-heading recents-heading" + (sectionCollapsed ? " collapsed" : "")}
@@ -1069,17 +959,12 @@ export default function BookmarksSection() {
               <span className="sidebar-count-chip recents-count">{countBookmarks(items)}</span>
             )}
           </div>
-          {pins.length > 0 && (
-            <SectionFold open={!sectionCollapsed}>
-              <div className="sidebar-pinned">{pins.map(renderPinned)}</div>
-            </SectionFold>
-          )}
         </div>
         <SectionFold open={!sectionCollapsed}>
           {items.length === 0 ? (
             <div className="sidebar-empty">No favourites yet</div>
           ) : (
-            renderItems(treeItems, null)
+            renderItems(items, null)
           )}
         </SectionFold>
       </div>

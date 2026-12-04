@@ -81,6 +81,10 @@ export interface WorkspacePanelProps {
   /** A chat mount's unsent notes per page key, when they change, shown or
    *  hidden; `{}` on unmount (workspace-lib `reportSeatNotes`). */
   onPageNotes: (mount: string, counts: Record<string, number>) => void;
+  /** The active tab's place (claude-rail-lib `placeRoot` of the rail's
+   *  place), or null: a chat head's tag naming it reads as the rail windows'
+   *  does (ChatView `pageRoot`; owner, 2026-12-04). */
+  pageRoot: string | null;
 }
 
 /** A kept chat's seat: shown, or hidden in place and inert. */
@@ -301,6 +305,7 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
                 pageBarHost={p.pageBarHost}
                 onShowPage={p.onShowPage}
                 onPageNotes={p.onPageNotes}
+                pageRoot={p.pageRoot}
               />
             </Keep>
           );

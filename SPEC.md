@@ -13459,10 +13459,12 @@ nothing here exists and nothing changes.
   the window's. The host marks each frame element `data-ws-role`
   (`home` | `tab`; `panel` for the panel's mode frame) before setting its `src`; a page reads
   its role once at load (`router.ts WS_ROLE`).
-- **WS-3 Tabs.** Home is the host's tab 0, pinned, and is not drawn in the
-  strip: the left rail's Fused mark is Home (WS-12, D1575); while Home is the
-  page no tab of the strip is the shown one, and with every tab closed the
-  strip is just its +. Every tab shows an icon — the
+- **WS-3 Tabs.** Home is the host's tab 0, pinned, and the strip's first
+  tab, fixed (D1586, superseding D1575's "not drawn"): its house icon alone
+  at 36px before every pinned tab, "Home" its name, no close and no menu,
+  never closed, pinned, unpinned or moved; the left rail's Fused mark is
+  Home too (WS-12). While Home is the page it is the shown tab. The bar's
+  first thing, left of Home, is a chevron — tab search (below). Every tab shows an icon — the
   page's own (an app's) when it sets one, else its kind's (folder, file, app,
   canvas, AI Models, Community, settings; the left sidebar's drawing where it
   has one; a Git view, `_mode=git`, the Git glyph — even over an app's own
@@ -13470,17 +13472,30 @@ nothing here exists and nothing changes.
   its title without the brand suffix, and a close that takes no seat: it
   shows under the pointer (or the keyboard's ring) floating over the title's
   end, which fades out beneath it, so a tab never changes width under the
-  pointer. A pinned tab has no close; the last tab has one (D1575). A tab is exactly as
-  wide as its icon and whole title, up to 320px (an ellipsis past it), and
-  never shrinks (D1558, D1559); past the strip's room it scrolls sideways with
-  no bar, its edges fading where tabs lie beyond them, and the shown tab is
-  always scrolled into view. While it overflows, an arrow floats over each of
-  its ends while the pointer is on the bar — taking no room, gone at an end
-  with nothing more to show — and walks it most of a stripful a press; an
-  up-down turn of the mouse wheel over the strip scrolls it sideways too. The strip is one tab stop: the arrows, Home and End walk it, Enter or
-  Space shows the focused tab, Delete closes it (WS-6); while Home is the
-  page the first tab is the stop, and a close that empties the strip hands
-  the keyboard to Home's frame. A tab's frame mounts the first time it is
+  pointer. A pinned tab has no close; the last tab has one (D1575). THE STRIP
+  IS CHROME'S TAB BAR (D1586, superseding "scroll + arrows" and "never
+  shrinks"): it never scrolls — no arrows, no fades, no wheel. A tab is
+  exactly as wide as its icon and whole title, up to 320px (an ellipsis past
+  it); when the tabs no longer fit they share the bar equally, each stopped
+  at its own title's width, so the widest give way first: an inactive tab
+  down to its icon alone (28px at least), the shown one never under 56px;
+  past that the strip clips, and the tab search still reaches every tab. A
+  tab shrunk to 40px of content or less hides its label; a shrunk INACTIVE
+  tab with under 68px of content shows no close under the pointer (Chrome's
+  cutoff) — the shown tab always has its close, and a short title standing
+  whole in its own small tab keeps it. Closed by its ×, a tab leaves the
+  others at the width each had until the pointer leaves the bar (or a tab
+  opens, the window resizes, the keyboard closes one), so the next × comes to
+  rest under the pointer. TAB SEARCH: the chevron opens a popup under it — a
+  search field, then every open tab in strip order (Home and the pinned ones
+  too), the shown one marked; typing narrows the list by every word of the
+  query in the title ("No tabs match" when none), ↑/↓ walk it from the field,
+  a row's click or Enter shows that tab and closes the popup, a row's ×
+  closes that tab by the strip's own close (WS-6; none on Home's row), Esc
+  or the chevron's second click closes it and the keyboard returns to the
+  chevron. The strip is one tab stop: the arrows, Home and End walk it, Enter or
+  Space shows the focused tab, Delete closes it (WS-6; nothing on Home), and
+  a close that leaves only Home hands the keyboard to Home's frame. A tab's frame mounts the first time it is
   shown and is kept alive hidden after — still laid out at the stack's size,
   not painted, not hit, inert, its rendering and animation frames paused
   (`visibility` + `content-visibility: hidden`, never `display: none`, PT-15a),
@@ -13577,7 +13592,14 @@ nothing here exists and nothing changes.
   button stood; lit while Home is the page), Tasks, Bots, AI Models,
   Community, a separator, Recent (the desk's apps and canvases together, by
   last open, as many whole icons as fit, at most 7), the first seven
-  favourites as icons (D1577), the setup ring, Settings. No Search and no "+" on it (⌘K and the +
+  favourites as icons (D1577) — and when not every favourite is drawn (more
+  than seven, or the height fit dropped some) the last favourite seat is a
+  "…" button, "All favourites", whose menu beside the rail lists every
+  favourite in order, the current page's marked, a row opening its page as
+  the icon does (D1586) — the setup ring, Settings. There are no pinned
+  bookmarks and no bookmark of Home (D1586): a stored `pinned` is dropped and
+  the row kept in place, a Home bookmark is removed, a new bookmark lands on
+  top of the list. No Search and no "+" on it (⌘K and the +
   menu). Highlights compare against the active tab's own
   URL.
 - **WS-13 The wizard is the whole window.** A hop to `/onboarding` is never a
@@ -13626,7 +13648,9 @@ nothing here exists and nothing changes.
 - **WS-18 The chat view.** One chat in the page pane's posture (chat only, PR
   chip, recap, hide in its head, place tags as links) — its head names the
   place itself too (the project, the canvas), as a rail card's does, since
-  no page stands for it. Its params are
+  no page stands for it; the tag naming the place the ACTIVE TAB stands on is
+  the rail windows' own-place tag (the outline alone, no fill, no door;
+  D1586), every other a filled link. Its params are
   `_right`'s query, kept by the page URL store's own rules (a push after a
   gesture, the throttle, Back). It is remounted when its file changes or its
   query changes from outside it (a ring, Back), never on its own writes. Its
@@ -13921,8 +13945,8 @@ nothing here exists and nothing changes.
   in a panel, under the pointer in a window). One-row heads keep the count ↔
   star and time ↔ Open slots.
 - **WS-44 New tab (D1516).** A + stands right after the last tab (icon
-  only, "New tab (⌘T)"); while the strip overflows it stays at the bar's
-  right end beside the ›, never scrolled away. A click, or ⌘T with the
+  only, "New tab (⌘T)"); once the tabs fill the bar it stands at the bar's
+  right end, never clipped (D1586). A click, or ⌘T with the
   keyboard anywhere in the window (the host or any of its frames), opens a
   MENU under the + (owner, 2026-12-01; D1550), not a tab. Top to bottom:
   Search, on every platform: it opens the
@@ -14286,9 +14310,9 @@ nothing here exists and nothing changes.
   Unpin, and Close (any tab, the last too; a pinned one at once). Pinned tabs are
   the strip's first ones, each its icon alone at 36px, its name its tooltip,
   no close (WS-6); a tab pinned joins the end of that group, one unpinned
-  goes to the start of the rest. Home is tab 0, always pinned and never
-  drawn (D1575, superseding "Home may be unpinned"): it never unpins, closes
-  or moves, and no tab is pinned before it. Pins are kept in the URL (WS-8) and survive a reload; Back and
+  goes to the start of the rest. Home is tab 0, always pinned, drawn first
+  (D1586) and fixed (D1575, superseding "Home may be unpinned"): it has no
+  menu, never unpins, closes or moves, and no tab is pinned before it. Pins are kept in the URL (WS-8) and survive a reload; Back and
   Forward never pin or unpin (a tab the traversal keeps keeps its pin).
 
 ## 57. In-App Search — The Launcher, Inside The Window (D1556)

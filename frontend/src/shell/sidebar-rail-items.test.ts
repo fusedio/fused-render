@@ -1,7 +1,7 @@
 // railExtras (sidebar-rail-lib.ts): the collapsed rail's app, canvas and
-// pinned-bookmark groups — caps, order, the split and the gates. And the
+// favourite groups — caps, order, the split and the gates. And the
 // tabs-mode rail's (a workspace host): Recent's order and cap, every
-// favourite, the dots, and the height fit.
+// favourite, the more button on overflow, the dots, and the height fit.
 import { describe, expect, test } from "bun:test";
 import type { Bookmark } from "@platform/lib/bookmarks";
 import type { CurrentApp } from "@shell/current-apps-lib";
@@ -10,15 +10,17 @@ import { join } from "node:path";
 import {
   RAIL_APPS_MAX,
   RAIL_CANVASES_MAX,
+  RAIL_FAVS_MAX,
   RAIL_GAP_PX,
   RAIL_ICON_PX,
-  RAIL_PINS_MAX,
   RAIL_RECENTS_MAX,
   RAIL_SEP_PX,
   botsRailDot,
   fitTabsRail,
   railExtras,
+  railFavSeats,
   railFavourites,
+  railFavsShown,
   railRecents,
   railStackPx,
   recentAt,
@@ -48,45 +50,45 @@ const canvas = (n: number): CurrentApp => ({
   canvas: { env: "prod", name: `canvas${n}` },
 });
 
-const pin = (n: number): Bookmark => ({
+const fav = (n: number): Bookmark => ({
   id: `b${n}`,
   name: `b${n}`,
   url: `/explorer/view/b${n}`,
   created_at: 0,
-  pinned: true,
 });
 
 const range = (n: number): number[] => Array.from({ length: n }, (_, i) => i);
 
 describe("railExtras", () => {
-  test("caps apps, canvases and pins at 7 each, keeping the head of each list in order", () => {
-    // Seven of each (owner, 2026-11-09: was 5 / 5 / 3).
+  test("caps apps, canvases and favourites at 7 each, keeping the head of each list in order", () => {
+    // Seven of each (owner, 2026-11-09: was 5 / 5 / 3); the favourites are
+    // the first seven since the pins went (owner, 2026-12-04), no more button.
     const desk = [...range(9).map(app), ...range(9).map(canvas)];
-    const out = railExtras({ desk, pins: range(9).map(pin), canvases: true });
+    const out = railExtras({ desk, favourites: range(9).map(fav), canvases: true });
     expect(RAIL_APPS_MAX).toBe(7);
     expect(RAIL_CANVASES_MAX).toBe(7);
-    expect(RAIL_PINS_MAX).toBe(7);
+    expect(RAIL_FAVS_MAX).toBe(7);
     expect(out.apps.map((a) => a.name)).toEqual(range(7).map((i) => `app${i}`));
     expect(out.canvases.map((a) => a.name)).toEqual(range(7).map((i) => `canvas${i}`));
-    expect(out.pins.map((b) => b.id)).toEqual(range(7).map((i) => `b${i}`));
+    expect(out.favourites.map((b) => b.id)).toEqual(range(7).map((i) => `b${i}`));
   });
 
   test("splits an interleaved desk on `canvas`, each half in its own order", () => {
     const out = railExtras({
       desk: [canvas(2), app(2), app(1), canvas(1)],
-      pins: [],
+      favourites: [],
       canvases: true,
     });
     expect(out.apps.map((a) => a.name)).toEqual(["app2", "app1"]);
     expect(out.canvases.map((a) => a.name)).toEqual(["canvas2", "canvas1"]);
-    expect(out.pins).toEqual([]);
+    expect(out.favourites).toEqual([]);
   });
 
   test("the Canvases gate off drops the canvases group only", () => {
-    const out = railExtras({ desk: [app(1), canvas(1)], pins: [pin(1)], canvases: false });
+    const out = railExtras({ desk: [app(1), canvas(1)], favourites: [fav(1)], canvases: false });
     expect(out.apps.map((a) => a.name)).toEqual(["app1"]);
     expect(out.canvases).toEqual([]);
-    expect(out.pins.map((b) => b.id)).toEqual(["b1"]);
+    expect(out.favourites.map((b) => b.id)).toEqual(["b1"]);
   });
 });
 
@@ -132,13 +134,43 @@ describe("railRecents", () => {
   });
 });
 
-describe("railFavourites", () => {
-  test("the first SEVEN favourites — pinned or not — in the sidebar's order; a missing one is left out and costs no seat", () => {
-    const all = range(12).map((i) => ({ ...pin(i), pinned: i < 2 }));
+describe("railFavourites / railFavSeats / railFavsShown — the favourites and the more button", () => {
+  test("every favourite in the sidebar's order, uncapped; a missing one is left out and costs no seat", () => {
+    const all = range(12).map(fav);
     const out = railFavourites(all, (id) => id === "b3");
-    expect(out.map((b) => b.id)).toEqual(["b0", "b1", "b2", "b4", "b5", "b6", "b7"]);
-    // Fewer than seven: all of them.
-    expect(railFavourites(all.slice(0, 4), () => false).map((b) => b.id)).toEqual(["b0", "b1", "b2", "b3"]);
+    expect(out.map((b) => b.id)).toEqual(["b0", "b1", "b2", ...range(8).map((i) => `b${i + 4}`)]);
+  });
+
+  test("seats: one per favourite, at most seven (D1577's cap)", () => {
+    expect(railFavSeats(0)).toBe(0);
+    expect(railFavSeats(4)).toBe(4);
+    expect(railFavSeats(7)).toBe(7);
+    expect(railFavSeats(12)).toBe(7);
+  });
+
+  const M = "more";
+  const favs = (n: number) => range(n).map((i) => `f${i}`);
+  test("everything fits: every icon, never a more", () => {
+    expect(railFavsShown(favs(4), M, 4)).toEqual(favs(4));
+    expect(railFavsShown(favs(7), M, 7)).toEqual(favs(7));
+    expect(railFavsShown([], M, 0)).toEqual([]);
+  });
+
+  test("past the cap: six icons and more, last", () => {
+    expect(railFavsShown(favs(8), M, 7)).toEqual([...favs(6), M]);
+    expect(railFavsShown(favs(30), M, 7)).toEqual([...favs(6), M]);
+    // Seats past the cap are never drawn.
+    expect(railFavsShown(favs(30), M, 9)).toEqual([...favs(6), M]);
+  });
+
+  test("the height fit left k seats for more favourites than k: k−1 icons and more; k = 0: nothing", () => {
+    expect(railFavsShown(favs(5), M, 3)).toEqual(["f0", "f1", M]);
+    expect(railFavsShown(favs(5), M, 1)).toEqual([M]);
+    expect(railFavsShown(favs(5), M, 0)).toEqual([]);
+  });
+
+  test("no more offered: an overflow just clips", () => {
+    expect(railFavsShown(favs(9), undefined, 7)).toEqual(favs(7));
   });
 });
 
@@ -161,11 +193,13 @@ describe("the Tasks and Bots dots (the Claude rail's doors' rules)", () => {
 
 type Slot = RailSlot & { key: string };
 const slots = (prefix: string, n: number): Slot[] => range(n).map((i) => ({ key: `${prefix}${i}` }));
-// Tasks, Bots, AI Models, Community / setup ring, Settings.
+// Tasks, Bots, AI Models, Community / setup ring, Settings — and the
+// favourites' more button.
 const parts = (r: number, f: number) => ({
   top: slots("top", 4),
   recents: slots("r", r),
   favs: slots("f", f),
+  more: { key: "more" } as Slot,
   foot: slots("foot", 2),
 });
 
@@ -180,6 +214,17 @@ describe("tabsRail", () => {
   test("no favourites: the foot takes the push and no hairline (today's pinned-favourites rule)", () => {
     const out = tabsRail(parts(1, 0), 1, 0);
     expect(out.find((s) => s.key === "foot0")).toMatchObject({ pinBottom: true, dividerBefore: false });
+  });
+
+  test("overflow: the more button takes the last favourite seat, and it is the group's last item", () => {
+    const out = tabsRail(parts(1, 9), 1, 7);
+    expect(out.map((s) => s.key)).toEqual(["top0", "top1", "top2", "top3", "r0", ...range(6).map((i) => `f${i}`), "more", "foot0", "foot1"]);
+    // Squeezed to one seat: the more button alone, pushed to the bottom behind the hairline.
+    const one = tabsRail(parts(0, 9), 0, 1);
+    expect(one.find((s) => s.key === "more")).toMatchObject({ dividerBefore: true, pinBottom: true });
+    expect(one.some((s) => /^f\d/.test(s.key))).toBe(false);
+    // Everything shown: no more button.
+    expect(tabsRail(parts(1, 3), 1, 3).some((s) => s.key === "more")).toBe(false);
   });
 
   test("no Recent: no dangling hairline under Community", () => {
@@ -202,11 +247,27 @@ describe("railStackPx / fitTabsRail — the height fit", () => {
     expect(railStackPx([{}, { dividerBefore: true, pinBottom: true }])).toBe(28 + 4 + 4 + 9 + 4 + 28);
   });
 
-  test("everything fits: all 7 Recent and every favourite", () => {
+  test("everything fits: all 7 Recent and every favourite seat — seven at most, the more button in the last", () => {
     const p = parts(7, 12);
-    expect(fitTabsRail(p, 10_000)).toEqual({ recents: 7, favs: 12 });
-    // Not measured yet: everything (the layout effect corrects it before paint).
-    expect(fitTabsRail(p, null)).toEqual({ recents: 7, favs: 12 });
+    expect(fitTabsRail(p, 10_000)).toEqual({ recents: 7, favs: 7 });
+    // Not measured yet: every seat (the layout effect corrects it before paint).
+    expect(fitTabsRail(p, null)).toEqual({ recents: 7, favs: 7 });
+    expect(tabsRail(p, 7, 7).filter((s) => /^(f\d|more$)/.test(s.key)).map((s) => s.key)).toEqual([
+      ...range(6).map((i) => `f${i}`),
+      "more",
+    ]);
+    const few = parts(7, 4);
+    expect(fitTabsRail(few, 10_000)).toEqual({ recents: 7, favs: 4 });
+  });
+
+  test("the more button is a seat like an icon: the same height, so the fit's sums are unchanged", () => {
+    const p = parts(7, 12);
+    const noMore = { ...p, more: undefined };
+    for (let f = 0; f <= 7; f++) expect(railStackPx(tabsRail(p, 3, f))).toBe(railStackPx(tabsRail(noMore, 3, f)));
+    // Squeezed: Recent and the favourite SEATS still shrink at the same rate, a tie Recent's to pay.
+    expect(fitTabsRail(p, railStackPx(tabsRail(p, 7, 7)) - 1)).toEqual({ recents: 6, favs: 7 });
+    expect(fitTabsRail(p, railStackPx(tabsRail(p, 6, 7)) - 1)).toEqual({ recents: 6, favs: 6 });
+    expect(fitTabsRail(p, railStackPx(tabsRail(p, 3, 3)))).toEqual({ recents: 3, favs: 3 });
   });
 
   test("short, Recent the longer list: it alone gives up icons until the two are level", () => {
@@ -246,10 +307,14 @@ describe("railStackPx / fitTabsRail — the height fit", () => {
       const { recents, favs } = fitTabsRail(p, space);
       const used = railStackPx(tabsRail(p, recents, favs));
       if (recents + favs > 0) expect(used).toBeLessThanOrEqual(space);
-      // …level once both have given: a favourite goes only while they are
-      // the longer list, a Recent icon only while Recent is not the shorter.
-      if (favs < 9) expect(favs).toBeGreaterThanOrEqual(recents);
+      // …level once both have given: a favourite seat goes only while they
+      // are the longer list, a Recent icon only while Recent is not the shorter.
+      if (favs < 7) expect(favs).toBeGreaterThanOrEqual(recents);
       if (recents < 7) expect(favs).toBeLessThanOrEqual(recents + 1);
+      // Nine favourites never fit in seven seats: the more button is always the last one drawn.
+      const drawn = tabsRail(p, recents, favs).filter((s) => /^(f\d|more$)/.test(s.key));
+      expect(drawn).toHaveLength(favs);
+      if (favs > 0) expect(drawn[drawn.length - 1].key).toBe("more");
     }
   });
 });
@@ -304,8 +369,11 @@ describe("GlobalSidebar wires the tabs-mode rail in a workspace host only", () =
     // A resize renders the sidebar again only when the fit on screen changes.
     expect(SIDEBAR).toContain("const tabsFit = fitTabsRail(tabsParts, railPx.current);");
     expect(SIDEBAR).toContain("if (refitTabsRail(fit, parts, px)) setRailRefit((n) => n + 1);");
-    // Today's rail keeps its caps and pins-only favourites.
-    expect(SIDEBAR).toContain("pins: pinnedBookmarks(loadBookmarks()),");
+    // Today's rail keeps its caps; its favourites are the first seven, in the
+    // pins' old seat (no pins since owner, 2026-12-04).
+    expect(SIDEBAR).toContain("const favourites = railFavourites(allBookmarks(), isBookmarkMissing);");
+    expect(SIDEBAR).toContain("    favourites,\n    canvases: canvasesInNav,");
+    expect(SIDEBAR).not.toContain("pinnedBookmarks");
   });
 
   test("order: Tasks, Bots, AI Models, Community; the Fused mark is Home; no Search and no + doors", () => {
@@ -320,9 +388,10 @@ describe("GlobalSidebar wires the tabs-mode rail in a workspace host only", () =
     expect(TABS).not.toContain('key: "new-app"');
     expect(TABS).not.toContain('key: "new-canvas"');
     expect(TABS).not.toContain("scrolls: true");
-    // Every favourite, not the pinned ones.
-    expect(TABS).toContain("railFavourites(allBookmarks(), isBookmarkMissing)");
-    expect(TABS).not.toContain("pinnedBookmarks");
+    // Every favourite (no pins), and the more button the seats end in on overflow.
+    expect(TABS).toContain("const tabsFavs: SidebarRailItem[] = favourites.map(");
+    expect(TABS).toContain("favs: tabsFavs, more: tabsFavsMore,");
+    expect(TABS).toContain("label: RAIL_FAVS_MORE_LABEL,");
   });
 
   test("the Fused mark lights on Home as the host reads it (hostOnHome), a /render tab on a /home host included", () => {
@@ -353,6 +422,25 @@ describe("GlobalSidebar wires the tabs-mode rail in a workspace host only", () =
     expect(TABS).toContain("onClick: pageTab(href),");
     expect(TABS).toContain("pageTab(b.url)();");
     expect(TABS).not.toContain("void navigateUrl(b.url);");
+  });
+
+  test("the more button opens the whole list beside the rail; a row does what the favourite's icon does", () => {
+    expect(TABS).toContain("key: FAVS_MORE_KEY,");
+    expect(TABS).toContain("menuOpen: favsMenuOpen,");
+    // The list: a host only, every favourite, closed with its button gone.
+    const MENU_USE = SIDEBAR.slice(SIDEBAR.indexOf("<RailFavsMenu"), SIDEBAR.indexOf("onClose={closeFavsMenu}"));
+    expect(SIDEBAR).toContain("{workspace && (\n        <RailFavsMenu");
+    expect(MENU_USE).toContain("open={favsMenuOpen && favsMoreShown}");
+    expect(MENU_USE).toContain("favourites={favourites}");
+    expect(MENU_USE).toContain("armBookmark(b.id, b.url);\n            pageTab(b.url)();");
+    const MENU = readFileSync(join(import.meta.dir, "RailFavsMenu.tsx"), "utf8");
+    expect(MENU).toContain('export const RAIL_FAVS_MORE_LABEL = "All favourites";');
+    // Right of the button, its bottom level with the button's.
+    expect(MENU).toContain('side="right"\n        align="end"');
+    expect(MENU).toContain('aria-current={current ? "page" : undefined}');
+    expect(MENU).toContain('{b.icon ?? "★"}');
+    // The page on screen: the row only closes the list.
+    expect(MENU).toMatch(/if \(current\) \{\s*how\.current = "here";\s*return;\s*\}/);
   });
 
   test('"Project" appears nowhere on the tabs-mode rail', () => {
