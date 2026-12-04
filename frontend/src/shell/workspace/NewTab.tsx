@@ -20,7 +20,7 @@
 //     first one pre-selected, Enter on one switches.
 //   - With the box empty, one column under it: the SECTIONS BY KIND, laid out
 //     as the sidebar lists a kind (owner, 2026-11-30) — Projects ("+ New
-//     app", the sidebar's composer in the window's modal), Canvases ("+ New canvas",
+//     app", the sidebar's composer in the window's modal), Canvases ("+ Canvas",
 //     the catalog), Favourites and Recent files, three rows each; "See more"
 //     under the first three lists the whole kind in place (newtab-lib).
 //     A click or Enter opens here; Shift (WS-5) opens a new tab; ↑↓
@@ -49,7 +49,7 @@ import {
   type NewTabSection,
   type NewTabSectionId,
 } from "./newtab-lib";
-import { RowIcon, stampDeskOpen, useNewTabInput } from "./newtab-rows";
+import { RowIcon, useNewTabInput } from "./newtab-rows";
 
 /** A plain click stays here (an in-tab hop); a modified one is the browser's. */
 function plainClick(e: MouseEvent): boolean {
@@ -163,9 +163,10 @@ export default function NewTab({ config }: { config: Config }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per press, after its rows are drawn
   }, [landOn]);
 
-  /** Open `href` here, or (Shift: WS-5) in a new tab of the host. */
-  const go = (href: string, newTab: boolean, bookmark?: { id: string; url: string }, deskPath?: string) => {
-    if (deskPath) stampDeskOpen(deskPath);
+  /** Open `href` here, or (Shift: WS-5) in a new tab of the host. An app or
+   *  canvas opened is stamped on the desk by the host, which sees every open
+   *  (WorkspaceHost, workspace-lib `deskOpenStamp`), not here. */
+  const go = (href: string, newTab: boolean, bookmark?: { id: string; url: string }) => {
     if (newTab && host) {
       // The arm stays with the tab that follows it (WS-38); this document is
       // not that tab, so a Shift-opened favourite is opened unarmed.
@@ -176,11 +177,11 @@ export default function NewTab({ config }: { config: Config }) {
     void navigateUrl(href);
   };
   const gesture = (e: OpenGesture) => newTabHost(e, host) !== null;
-  const onLinkClick = (e: MouseEvent, href: string, bookmark?: { id: string; url: string }, deskPath?: string) => {
+  const onLinkClick = (e: MouseEvent, href: string, bookmark?: { id: string; url: string }) => {
     const newTab = gesture(e);
     if (!newTab && !plainClick(e)) return; // Cmd/Ctrl/middle: the browser's
     e.preventDefault();
-    go(href, newTab, bookmark, deskPath);
+    go(href, newTab, bookmark);
   };
   const itemProps = (key: string, open: (newTab: boolean) => void) => ({
     ref: reg(key),
@@ -206,8 +207,8 @@ export default function NewTab({ config }: { config: Config }) {
       href={r.href}
       className="ws-newtab-row ws-newtab-item"
       title={r.location ? `${r.name} — ${r.location}` : r.name}
-      {...itemProps(r.key, (newTab) => go(r.href, newTab, r.bookmark, r.deskPath))}
-      onClick={(e) => onLinkClick(e, r.href, r.bookmark, r.deskPath)}
+      {...itemProps(r.key, (newTab) => go(r.href, newTab, r.bookmark))}
+      onClick={(e) => onLinkClick(e, r.href, r.bookmark)}
     >
       <RowIcon icon={r.icon} />
       <span className="ws-newtab-name">{r.name}</span>

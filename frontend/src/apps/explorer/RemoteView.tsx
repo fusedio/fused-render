@@ -29,6 +29,7 @@
 // only a streaming template's iframe receives the `s3://` address.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@platform/shadcn/ui/button";
+import { FixButton } from "@platform/ui/FixButton";
 import { canonFsPath } from "@platform/lib/path-url";
 import { IS_PREVIEW, navHintIsDir, navigate, navigateUrl } from "@platform/lib/router";
 import { basename, formatSize } from "@platform/lib/format";
@@ -163,13 +164,20 @@ export function RemoteErrorBody({ error, onRetry }: { error: RemoteApiError; onR
       detail = error.message;
       break;
     case "unsupported_bucket": {
-      // The server says why: signed out, or no index in this bucket for the
-      // account. The buckets that DO open are offered instead.
+      // No index in this bucket for the account (the server's sentence says
+      // so). The buckets that DO open are offered instead.
       title = "This bucket is not available";
       detail = error.message;
       buckets = true;
       break;
     }
+    case "signed_out":
+      // Split from unsupported_bucket server-side so this one can carry its
+      // fix: the sign-in screen (fixes.ts maps the code).
+      title = "This bucket is not available";
+      detail = error.message;
+      action = <FixButton error={error} size="sm" />;
+      break;
     case "index_not_ready":
       title = "This bucket's index is still loading";
       detail = error.message || "Folders appear once it has loaded.";
@@ -443,6 +451,7 @@ function RemoteDownload({
         <p className="m-0 font-medium">{stat.name}</p>
         <p className="m-0 pt-1 text-sm text-muted-foreground">{message}</p>
         <div className="flex gap-2 pt-3">
+          {phase.kind === "failed" && <FixButton error={phase.error} size="sm" />}
           <Button size="sm" onClick={start}>
             Retry
           </Button>

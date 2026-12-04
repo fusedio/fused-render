@@ -81,6 +81,16 @@
   }
 }
 
+/* …but not the document's FIRST mount (SidebarFrame `atBoot`, until the
+   reader's first collapse or expand): that is a reload, not a swap, and the
+   fade made every reload read as the sidebar arriving in stages — an empty
+   column, then dimmed rows, then the rows. A section inserted later at boot
+   (none should be: the desk and the Canvases switch paint from their memos)
+   lands as it is, too. */
+#sidebar.sidebar-at-boot > * {
+  animation: none;
+}
+
 /* Drag handle riding the sidebar's right border. Fixed-positioned (the
    component sets `left` inline) so the sidebar's own overflow-y scroll can't
    clip or move it; a 6px hit area around the 1px border line.
@@ -277,7 +287,7 @@ a.sidebar-rail-btn {
   width: 22px;
   height: 22px;
 }
-/* The Canvases section's row glyph (CanvasGlyph, 16px), on the rail. */
+/* The Canvases section's row tile (CanvasTile, 24px — the app icons' size above), on the rail. */
 .sidebar-rail-canvas-glyph {
   display: flex;
   line-height: 1;
@@ -352,6 +362,32 @@ a.sidebar-rail-btn {
 /* The flexible gap before a pinBottom cluster. */
 .sidebar-rail-flex {
   flex: 1 1 auto;
+}
+
+/* RAIL ONLY — a workspace host's sidebar (SidebarFrame `railOnly`, owner
+   2026-12-03: "it will always be left rail"). No scroll anywhere: the shell
+   hands the column only as many icons as fit its measured height
+   (sidebar-rail-lib `fitTabsRail`), and this clip is the net under that sum,
+   whole icons or nothing showing past the bottom edge. The column is the
+   rail's full width (not shrink-to-fit around a 28px icon) so the clip never
+   cuts a focus ring or a dot at the sides; 3px under the last icon for its
+   ring, given back by the margin. */
+#sidebar.sidebar-rail-only {
+  overflow: hidden;
+}
+#sidebar.sidebar-rail-only .sidebar-rail-items {
+  width: 100%;
+  overflow: hidden;
+  padding-bottom: 3px;
+  margin-bottom: -3px;
+}
+
+/* The Fused mark on the rail's head (GlobalSidebar, a workspace host's Home):
+   the brand row's own mark and colour (`.sidebar-brand .logo`), at its 20px. */
+.sidebar-rail-logo {
+  display: flex;
+  align-items: center;
+  color: var(--accent);
 }
 
 /* Phones: give the whole width to the rendered view.

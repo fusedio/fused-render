@@ -87,6 +87,7 @@ import { ShareBotHost } from "@shell/ShareBotHost";
 import OnboardingWizard from "@shell/onboarding/OnboardingWizard";
 import { ONBOARDING_PATH, shouldAutoShow } from "@shell/onboarding/state";
 import { onboardingUrl } from "@shell/onboarding/progress";
+import { STEP_PARAM as ONBOARDING_STEP_PARAM } from "@shell/onboarding/nav";
 import StatusBar from "@platform/ui/StatusBar";
 import ModelsDock from "@shell/ModelsDock";
 import SystemDock from "@shell/SystemDock";
@@ -173,6 +174,11 @@ const PAGE_PARAMS: readonly string[] = [PEEK_PARAM];
  *  pushes a same-path entry today, so the two lists behave identically in
  *  practice — but "in practice" is not the flag's contract. */
 const NO_PAGE_PARAMS: readonly string[] = [];
+/** On the setup wizard's route, its `?step=`: each step the wizard moves to
+ *  is a pushed entry so browser Back walks the steps, and the wizard follows
+ *  a Back/Forward between them itself (OnboardingWizard). Judged on the whole
+ *  URL, such a Back remounted the wizard (and recorded a dismiss). */
+const ONBOARDING_PAGE_PARAMS: readonly string[] = [ONBOARDING_STEP_PARAM];
 /** `/tasks?project=<abs app dir>` — the framed Tasks view an app page builds
  *  (`/tasks?embed=1&project=…`) narrowed to that folder, exactly as AppPage's
  *  own Tasks tab scopes it. Read per render: every URL write on the page
@@ -617,7 +623,8 @@ export default function App({ config }: { config: Config }) {
   // out of an open peek remounted the whole Tasks page to close a panel, which
   // is how a reader lost their search text, their filters, their expanded rows
   // and their scroll position by pressing Back once.
-  const epoch = useNavEpoch(taskPeekOn ? PAGE_PARAMS : NO_PAGE_PARAMS);
+  const onWizard = location.pathname === ONBOARDING_PATH;
+  const epoch = useNavEpoch(onWizard ? ONBOARDING_PAGE_PARAMS : taskPeekOn ? PAGE_PARAMS : NO_PAGE_PARAMS);
 
   // TERMINAL JOBS, ON THEIR WAY FROM Activity TO Notifications (D586,
   // broadened by D662 to every terminal state — done/error/cancelled, not
@@ -837,14 +844,14 @@ export default function App({ config }: { config: Config }) {
   // leaving the wizard must not bounce back in. Same render-time rewrite as
   // "/" above; the flag the rule reads is the server's, so a completed or
   // dismissed wizard stays gone across ports and browsers. The URL names the
-  // server's stored step, so a restart mid-wizard resumes where it was.
+  // first step still to do (progress.ts onboardingUrl).
   if (
     !NO_SHELL_CHROME &&
     !autoShowDecided &&
     location.pathname === "/home" &&
     shouldAutoShow(config)
   ) {
-    history.replaceState(null, "", onboardingUrl(config.onboarding?.stages));
+    history.replaceState(null, "", onboardingUrl(config.onboarding));
   }
   autoShowDecided = true;
   // The AI Models page names each of its five tabs in the path now, and the
@@ -1404,8 +1411,8 @@ export default function App({ config }: { config: Config }) {
 
   // The setup wizard (shell/onboarding) is the whole window: no sidebar, no
   // status bar, no docks — a pre-app surface, which is why it is not one more
-  // `main` branch above. Keyed on the epoch like every route, so reopening it
-  // from Help starts at step 1.
+  // `main` branch above. Keyed on the epoch like every route, so every
+  // reopen mounts it fresh and works out its step again (nav.ts openingStep).
   if (pathname === ONBOARDING_PATH && !IS_EMBED) {
     return (
       <div id="app">

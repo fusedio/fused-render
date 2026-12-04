@@ -17,11 +17,12 @@ function PopoverContent({
   alignOffset = 0,
   side = "bottom",
   sideOffset = 4,
+  anchor,
   ...props
 }: PopoverPrimitive.Popup.Props &
   Pick<
     PopoverPrimitive.Positioner.Props,
-    "align" | "alignOffset" | "side" | "sideOffset"
+    "align" | "alignOffset" | "side" | "sideOffset" | "anchor"
   >) {
   return (
     <PopoverPrimitive.Portal>
@@ -33,6 +34,7 @@ function PopoverContent({
         alignOffset={alignOffset}
         side={side}
         sideOffset={sideOffset}
+        {...(anchor ? { anchor } : {})}
         // ABOVE THE APP'S MODAL. The chassis (`platform/ui/modal`) sits at
         // z-index 1000 (`styles/deploy.css`) and the screenshot viewer opened
         // from inside one at 1100; a popover anchored to a control INSIDE a modal

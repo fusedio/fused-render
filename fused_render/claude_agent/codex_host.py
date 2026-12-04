@@ -76,6 +76,7 @@ import importlib.util
 import itertools
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -138,6 +139,30 @@ _MODE_POLICY = {"prompt": ("untrusted", "read-only"),
                 "auto": ("never", "workspace-write")}
 _SANDBOX_POLICY = {"read-only": {"type": "readOnly"},
                    "workspace-write": {"type": "workspaceWrite"}}
+# Managed requirements (an enterprise workspace's requirements.toml / MDM) can
+# narrow the approval policies and sandbox modes Codex accepts; a value outside
+# the set refuses `thread/start` / `turn/start` outright ("invalid value for
+# `approval_policy`: `Never` is not in the allowed set [OnRequest]"). When the
+# mode's own value is not allowed, the first allowed one down its ladder is
+# sent instead. `danger-full-access` is on no ladder: never sent.
+_APPROVAL_LADDER = {"never": ("never", "on-request", "untrusted"),
+                    "untrusted": ("untrusted", "on-request", "never")}
+_SANDBOX_LADDER = {"read-only": ("read-only", "workspace-write"),
+                   "workspace-write": ("workspace-write", "read-only")}
+# The Rust variant names the refusal message spells (Debug formatting) → the
+# wire spellings `_MODE_POLICY` uses. Read only when the up-front
+# `configRequirements/read` did not already say (an older server, a key it
+# does not report).
+_REFUSAL_NAMES = {"approval_policy": {"Never": "never", "OnRequest": "on-request",
+                                      "UnlessTrusted": "untrusted",
+                                      "Untrusted": "untrusted"},
+                  "sandbox_mode": {"ReadOnly": "read-only",
+                                   "WorkspaceWrite": "workspace-write",
+                                   "DangerFullAccess": "danger-full-access"}}
+_REFUSAL_RE = re.compile(
+    r"invalid value for\W+(approval_policy|sandbox_mode)\W.*?"
+    r"not in the allowed set \[([^\]]*)\]", re.S)
+_REQUIREMENTS_SECONDS = 10.0
 # D4: the server→client requests this host answers with a card, and which
 # card `kind` each is. Every other server request is refused -32601.
 _APPROVAL_KINDS = {"item/commandExecution/requestApproval": "command",
@@ -275,6 +300,23 @@ def _fused_mode(cli_mode) -> str:
     for Codex (§2 D5) before it gets here, and the narrowest policy is the
     right answer to a spelling this host does not know."""
     return cli_mode if cli_mode in ("acceptEdits", "auto") else "prompt"
+
+
+def _clamp(value: str, ladder: tuple, allowed) -> str:
+    """`value` when `allowed` is None (unrestricted) or holds it, else the
+    first of `ladder` that `allowed` holds, else `value` unchanged."""
+    if allowed is None or value in allowed:
+        return value
+    return next((v for v in ladder if v in allowed), value)
+
+
+def _string_set(values):
+    """A requirements list's plain-string entries as a frozenset, or None
+    (no list, or only shapes this host never sends — a granular policy)."""
+    if not isinstance(values, list):
+        return None
+    got = frozenset(v for v in values if isinstance(v, str))
+    return got or None
 
 
 # ------------------------------------------------------- telling the queue
@@ -667,6 +709,13 @@ class _Host:
         self.model = str(req.get("model") or "")
         self.effort = str(req.get("effort") or "")
         self.mode = _fused_mode(req.get("cli_mode"))
+        # Managed requirements' allowed sets (None = unrestricted): from
+        # `configRequirements/read` at handshake, or learned from a refusal.
+        self.allowed_approvals = None
+        self.allowed_sandboxes = None
+        self.policy_noted = None      # the clamped pair a notice row last named
+        self.turn_text_sent = ""      # this turn's prompt, for a clamped retry
+        self.turn_retried = False
         # THE SESSION — Codex's thread id. A resume names it; a fresh chat has
         # none until `thread/start` answers (Codex MINTS it, D2), so it is set
         # in `handshake` and nothing keyed on it is written before.
@@ -822,8 +871,75 @@ class _Host:
         self.notice_pending = True
 
     def _policy(self) -> tuple:
-        """(approvalPolicy, sandbox string) for the stored mode (D5)."""
-        return _MODE_POLICY[self.mode]
+        """(approvalPolicy, sandbox string) for the stored mode (D5), clamped
+        to what managed requirements allow: the first allowed value down the
+        mode's ladder. A set nothing on the ladder is in leaves the mode's own
+        value — the server's refusal then says why, in its own words."""
+        policy, sandbox = _MODE_POLICY[self.mode]
+        return (_clamp(policy, _APPROVAL_LADDER[policy], self.allowed_approvals),
+                _clamp(sandbox, _SANDBOX_LADDER[sandbox], self.allowed_sandboxes))
+
+    def _read_requirements(self) -> None:
+        """`configRequirements/read` → the allowed approval policies and
+        sandbox modes, before anything sends one. An older server (unknown
+        method), a slow one or `requirements: null` leaves both unrestricted."""
+        rpc = self.peer.request("configRequirements/read", None)
+        if not rpc.done.wait(_REQUIREMENTS_SECONDS) or rpc.error is not None:
+            return
+        result = rpc.result if isinstance(rpc.result, dict) else {}
+        req = result.get("requirements")
+        if not isinstance(req, dict):
+            return
+        approvals = _string_set(req.get("allowedApprovalPolicies"))
+        sandboxes = _string_set(req.get("allowedSandboxModes"))
+        with self.lock:
+            if approvals:
+                self.allowed_approvals = approvals
+            if sandboxes:
+                self.allowed_sandboxes = sandboxes
+
+    def _learn_refusal(self, text: str) -> bool:
+        """A refusal naming an allowed set ("... `approval_policy`: `Never`
+        is not in the allowed set [OnRequest] ...") narrows the host's
+        allowed set. True when that changes what `_policy` sends — a retry is
+        then worth making."""
+        m = _REFUSAL_RE.search(text or "")
+        if not m:
+            return False
+        names = _REFUSAL_NAMES[m.group(1)]
+        allowed = frozenset(names[n.strip()] for n in m.group(2).split(",")
+                            if n.strip() in names)
+        if not allowed:
+            return False
+        with self.lock:
+            before = self._policy()
+            if m.group(1) == "approval_policy":
+                self.allowed_approvals = allowed
+            else:
+                self.allowed_sandboxes = allowed
+            return self._policy() != before
+
+    def _note_policy(self) -> None:
+        """One notice row (both files) when the org's requirements change what
+        the chosen mode sends — so an Auto that still asks, or an Ask that
+        cannot write, is explained once, not discovered. Again only when the
+        clamped pair changes (a mode switch). Caller holds the lock."""
+        want = _MODE_POLICY[self.mode]
+        got = self._policy()
+        if got == want or got == self.policy_noted:
+            return
+        self.policy_noted = got
+        parts = []
+        if got[0] != want[0]:
+            parts.append("approvals %s instead of %s" % (got[0], want[0]))
+        if got[1] != want[1]:
+            parts.append("sandbox %s instead of %s" % (got[1], want[1]))
+        row = {"type": "system", "subtype": "task_notification",
+               "summary": "Your organization's Codex policy overrides this mode: "
+                          + ", ".join(parts),
+               "backend": BACKEND, "model": self.model}
+        self._emit_out(dict(row))
+        self._emit_tx(dict(row, isMeta=False, isSidechain=False))
 
     # ------------------------------------------------------------- the turn
 
@@ -866,16 +982,25 @@ class _Host:
                 "role": "user", "content": [{"type": "text", "text": text}]},
                 "entrypoint": "sdk-cli", "isMeta": False, "isSidechain": False})
             self._write_registry("busy")
-            policy, sandbox = self._policy()
-            params = {"threadId": self.sid,
-                      "input": [{"type": "text", "text": text}],
-                      "approvalPolicy": policy,
-                      "sandboxPolicy": dict(_SANDBOX_POLICY[sandbox])}
-            if self.model:
-                params["model"] = self.model
-            if self.effort:
-                params["effort"] = self.effort
+            self.turn_text_sent = text
+            self.turn_retried = False
+            self._note_policy()
+            params = self._turn_params()
         self.peer.request("turn/start", params, on_done=self._on_turn_started)
+
+    def _turn_params(self) -> dict:
+        """`turn/start`'s params for this turn's prompt and the host's CURRENT
+        model, effort and (clamped) policy pair. Caller holds the lock."""
+        policy, sandbox = self._policy()
+        params = {"threadId": self.sid,
+                  "input": [{"type": "text", "text": self.turn_text_sent}],
+                  "approvalPolicy": policy,
+                  "sandboxPolicy": dict(_SANDBOX_POLICY[sandbox])}
+        if self.model:
+            params["model"] = self.model
+        if self.effort:
+            params["effort"] = self.effort
+        return params
 
     def _on_turn_started(self, rpc: _Rpc) -> None:
         """The `turn/start` reply: the turn's id (`turn.id`), which is all a
@@ -892,6 +1017,21 @@ class _Host:
             data = rpc.error.get("data")
             if data:
                 text += " — " + (data if isinstance(data, str) else json.dumps(data))
+            # Refused for a policy the org's requirements do not allow (and
+            # the up-front read did not report): learn the set, clamp, and
+            # send the same turn once more. No turn began, so nothing to undo.
+            params = None
+            if self._learn_refusal(text):
+                with self.lock:
+                    if self.turn_open and not self.turn_retried \
+                            and not self.interrupt_wanted:
+                        self.turn_retried = True
+                        self._note_policy()
+                        params = self._turn_params()
+            if params is not None:
+                self.peer.request("turn/start", params,
+                                  on_done=self._on_turn_started)
+                return
             self._end_turn("failed", text)
             return
         turn = rpc.result.get("turn") if isinstance(rpc.result, dict) else None
@@ -1751,21 +1891,28 @@ class _Host:
         if not rpc.done.wait(_HANDSHAKE_SECONDS) or rpc.error is not None:
             return self._handshake_failed("initialize", rpc)
         self.peer.notify("initialized")
-        policy, sandbox = self._policy()
-        params = {"cwd": self.cwd, "approvalPolicy": policy, "sandbox": sandbox}
+        self._read_requirements()
         instructions = self._developer_instructions()
-        if instructions:
-            params["developerInstructions"] = instructions
-        if self.resume:
-            params["threadId"] = self.sid
-            step = "thread/resume"
-        else:
-            if self.model:
+        step = "thread/resume" if self.resume else "thread/start"
+        for attempt in (0, 1):
+            policy, sandbox = self._policy()
+            params = {"cwd": self.cwd, "approvalPolicy": policy, "sandbox": sandbox}
+            if instructions:
+                params["developerInstructions"] = instructions
+            if self.resume:
+                params["threadId"] = self.sid
+            elif self.model:
                 params["model"] = self.model
-            step = "thread/start"
-        rpc = self.peer.request(step, params)
-        if not rpc.done.wait(_HANDSHAKE_SECONDS) or rpc.error is not None:
-            return self._handshake_failed(step, rpc)
+            rpc = self.peer.request(step, params)
+            if not rpc.done.wait(_HANDSHAKE_SECONDS):
+                return self._handshake_failed(step, rpc)
+            if rpc.error is None:
+                break
+            # A policy refusal the requirements read did not foresee: learn
+            # the allowed set from the message and ask once more, clamped.
+            if attempt or not self._learn_refusal(
+                    str(rpc.error.get("message") or "")):
+                return self._handshake_failed(step, rpc)
         reply = rpc.result if isinstance(rpc.result, dict) else {}
         thread = reply.get("thread") if isinstance(reply.get("thread"), dict) else {}
         if not self.model:

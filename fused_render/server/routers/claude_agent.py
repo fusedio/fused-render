@@ -218,9 +218,13 @@ def _run_backend(agent, run_id: str) -> str:
 
 
 def _error_obj(exc: BaseException) -> dict:
-    """`/api/run`'s error object for an exception a handler raised."""
+    """`/api/run`'s error object for an exception a handler raised — plus the
+    `fix` the raise site stamped on it (agent.py `_cli_missing`: a CLI that is
+    not installed), which the chat's trouble card turns into its button."""
+    fix = getattr(exc, "fix", None)
     return {"type": type(exc).__name__, "message": str(exc),
-            "traceback": traceback.format_exc()}
+            "traceback": traceback.format_exc(),
+            **({"fix": fix} if isinstance(fix, str) and fix else {})}
 
 
 def _envelope_of(fut) -> dict:
@@ -231,9 +235,11 @@ def _envelope_of(fut) -> dict:
                                        "message": "the call never ran"}}
     exc = fut.exception()
     if exc is not None:
+        fix = getattr(exc, "fix", None)
         return {"ok": False, "error": {
             "type": type(exc).__name__, "message": str(exc),
-            "traceback": "".join(traceback.format_exception(exc))}}
+            "traceback": "".join(traceback.format_exception(exc)),
+            **({"fix": fix} if isinstance(fix, str) and fix else {})}}
     return {"ok": True, "result": fut.result()}
 
 

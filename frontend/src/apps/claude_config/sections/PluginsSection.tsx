@@ -137,7 +137,7 @@ export default function PluginsSection({ filter = "", title, blurb }: HeadedSect
       if (!res.ok) throw new Error(res.error || "Toggle failed");
       toastOk(next ? "Enabled" : "Disabled");
     } catch (e) {
-      toastErr((e as Error).message);
+      toastErr((e as Error).message, e);
       setFlipped((f) => {
         const rest = { ...f };
         delete rest[p.id];
@@ -151,9 +151,9 @@ export default function PluginsSection({ filter = "", title, blurb }: HeadedSect
     try {
       const res = await cc.plugins.update(p.id);
       if (res.ok) toastOk("Updated");
-      else toastErr(res.error || "Update failed");
+      else toastErr(res.error || "Update failed", res);
     } catch (e) {
-      toastErr((e as Error).message);
+      toastErr((e as Error).message, e);
     } finally {
       setBusy(null);
     }
@@ -173,7 +173,7 @@ export default function PluginsSection({ filter = "", title, blurb }: HeadedSect
     try {
       const res = await cc.plugins.uninstall(p.id);
       if (!res.ok) {
-        toastErr(res.error || "Uninstall failed");
+        toastErr(res.error || "Uninstall failed", res);
         return;
       }
       toastOk(`Uninstalled ${p.name}`);
@@ -181,7 +181,7 @@ export default function PluginsSection({ filter = "", title, blurb }: HeadedSect
       reload();
       loadAvail();
     } catch (e) {
-      toastErr((e as Error).message);
+      toastErr((e as Error).message, e);
     } finally {
       setBusy(null);
     }
@@ -192,7 +192,7 @@ export default function PluginsSection({ filter = "", title, blurb }: HeadedSect
     try {
       const res = await cc.plugins.install(p.id);
       if (!res.ok) {
-        toastErr(res.error || "Install failed");
+        toastErr(res.error || "Install failed", res);
         return;
       }
       toastOk(`Installed ${p.name}`);
@@ -200,7 +200,7 @@ export default function PluginsSection({ filter = "", title, blurb }: HeadedSect
       reload();
       loadAvail();
     } catch (e) {
-      toastErr((e as Error).message);
+      toastErr((e as Error).message, e);
     } finally {
       setBusy(null);
     }
@@ -227,7 +227,7 @@ export default function PluginsSection({ filter = "", title, blurb }: HeadedSect
     try {
       const res = await cc.marketplaces.add(n, mktKind, v);
       if (!res.ok) {
-        toastErr(res.error || "Add failed");
+        toastErr(res.error || "Add failed", res);
         return;
       }
       toastOk("Added");
@@ -236,7 +236,7 @@ export default function PluginsSection({ filter = "", title, blurb }: HeadedSect
       setAddingMkt(false);
       reloadMkt();
     } catch (e) {
-      toastErr((e as Error).message);
+      toastErr((e as Error).message, e);
     } finally {
       setMktBusy(false);
     }
@@ -269,7 +269,7 @@ export default function PluginsSection({ filter = "", title, blurb }: HeadedSect
     try {
       const res = await cc.marketplaces.remove(mktName);
       if (!res.ok) {
-        toastErr(res.error || "Remove failed");
+        toastErr(res.error || "Remove failed", res);
         return;
       }
       toastOk("Removed");
@@ -280,7 +280,7 @@ export default function PluginsSection({ filter = "", title, blurb }: HeadedSect
       reload();
       if (avail) loadAvail();
     } catch (e) {
-      toastErr((e as Error).message);
+      toastErr((e as Error).message, e);
     }
   };
 

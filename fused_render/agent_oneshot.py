@@ -139,9 +139,12 @@ class OneShotError(Exception):
     `ai_unavailable` (no binary, signed out), `ai_error` (the CLI failed or
     answered nothing usable), `timeout`."""
 
-    def __init__(self, type_: str, message: str):
+    def __init__(self, type_: str, message: str, fix: str | None = None):
         super().__init__(message)
         self.type_ = type_
+        #: fixes.py id when the cause is known (CLI missing / signed out):
+        #: `/api/ai` puts it on the error payload for the page's button.
+        self.fix = fix or None
 
 
 @dataclass
@@ -221,23 +224,37 @@ def _bin(agent, backend: str) -> str:
     except OneShotError:
         raise
     except Exception as exc:  # noqa: BLE001 - the resolver's own "not found" text
-        raise OneShotError("ai_unavailable", str(exc)) from exc
+        # Only the resolver's own "not found" names the install screen (it
+        # stamps `fix`, agent.py `_cli_missing`); any other failure has none.
+        raise OneShotError("ai_unavailable", str(exc), getattr(exc, "fix", None)) from exc
 
 
-def _failure_type(text: str, spec: "OneShot") -> tuple[str, str]:
+def _spawn_missing_fix(exc: OSError, spec: "OneShot") -> str | None:
+    """`agent-install:<backend>` when the spawn failed because the CLI file
+    itself is gone. ENOENT also comes back for an installed CLI whose shebang
+    interpreter is missing (an npm `claude` with no `node`): reinstalling the
+    CLI is not that fix, so no button."""
+    if not isinstance(exc, FileNotFoundError):
+        return None
+    exe = spec.argv[0] if spec.argv else ""
+    return None if exe and os.path.exists(exe) else f"agent-install:{spec.backend}"
+
+
+def _failure_type(text: str, spec: "OneShot") -> tuple[str, str, str | None]:
     """Type a non-zero exit from what the CLI said: signed out / no access
     reads as `ai_unavailable`, a limit as `ai_error` with the CLI's line,
     anything else `ai_error` with the last non-empty line."""
     low = (text or "").lower()
     for marker in spec.account_markers:
         if marker in low:
-            return "ai_unavailable", f"{spec.backend} is signed out or has no access: {_last_line(text)}"
+            return ("ai_unavailable", f"{spec.backend} is signed out or has no access: {_last_line(text)}",
+                    f"agent-login:{spec.backend}")
     for marker in spec.limit_markers:
         if marker in low:
-            return "ai_error", f"{spec.backend} usage limit: {_last_line(text)}"
+            return "ai_error", f"{spec.backend} usage limit: {_last_line(text)}", None
     line = _last_line(text)
     return "ai_error", (f"{spec.backend} CLI failed: {line}" if line
-                        else f"{spec.backend} CLI failed with no output")
+                        else f"{spec.backend} CLI failed with no output"), None
 
 
 def _last_line(text: str) -> str:
@@ -719,7 +736,8 @@ def run_sync(spec: OneShot, timeout: float) -> str:
                 **claude_health.SUBPROCESS_KWARGS)
         except OSError as exc:
             raise OneShotError("ai_unavailable",
-                               f"could not run the {spec.backend} CLI: {exc}") from exc
+                               f"could not run the {spec.backend} CLI: {exc}",
+                               _spawn_missing_fix(exc, spec)) from exc
         try:
             out, err = proc.communicate(input=spec.stdin, timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -748,7 +766,8 @@ async def run_async(spec: OneShot, timeout: float,
                 **ASYNC_SUBPROCESS_KWARGS)
         except OSError as exc:
             raise OneShotError("ai_unavailable",
-                               f"could not run the {spec.backend} CLI: {exc}") from exc
+                               f"could not run the {spec.backend} CLI: {exc}",
+                               _spawn_missing_fix(exc, spec)) from exc
         if on_spawn is not None:
             on_spawn(proc)
         try:

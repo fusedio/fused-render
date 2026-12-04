@@ -89,7 +89,13 @@ def _child_env() -> dict:
 
 
 class _Refusal(Exception):
-    """A one-line reason a public function answers `{"error": ...}` with."""
+    """A one-line reason a public function answers `{"error": ...}` with.
+    `fix` (fused_render/fixes.py): the screen that fixes its cause, answered
+    beside it as `{"error", "fix"}` — today only "no real git"."""
+
+    def __init__(self, message: str = "", *, fix: str | None = None):
+        super().__init__(message)
+        self.fix = fix
 
 
 def _deadline() -> float:
@@ -108,19 +114,30 @@ def _git(root: str, *args: str, timeout: float = QUICK_S,
     a `_Refusal` when there is no git or `deadline` (monotonic) has passed;
     the public functions catch both.
     """
+    from fused_render import fixes
+    from fused_render.shell import git_tools
+
     if deadline is not None:
         timeout = min(timeout, deadline - time.monotonic())
         if timeout <= 0.05:
             raise _Refusal("git ran out of time")
+    # `git_tools`, not `shutil.which`: on a Mac without the Command Line
+    # Tools `which` finds the xcode-select shim, whose run pops Apple's
+    # install dialog and whose stderr became the menu's error. Refused before
+    # the spawn instead, naming the fix.
+    try:
+        git_tools.require()
+    except git_tools.GitMissing as exc:
+        raise _Refusal(str(exc), fix=fixes.GIT) from None
     try:
         proc = subprocess.run(
-            [shutil.which("git") or "git", "--no-pager", *_CONFIG, "-C", root,
+            [git_tools.git_bin(), "--no-pager", *_CONFIG, "-C", root,
              *args],
             capture_output=True, timeout=timeout, check=False,
             stdin=subprocess.DEVNULL, env=_child_env(),
             close_fds=False)
     except FileNotFoundError:
-        raise _Refusal("git is not installed") from None
+        raise _Refusal("git is not installed", fix=fixes.GIT) from None
     return (proc.returncode, proc.stdout.decode("utf-8", "replace"),
             proc.stderr.decode("utf-8", "replace"))
 
@@ -142,7 +159,7 @@ def _guarded(fn):
         try:
             return fn(*args, **kwargs)
         except _Refusal as exc:
-            return {"error": str(exc)}
+            return {"error": str(exc), **({"fix": exc.fix} if exc.fix else {})}
         except subprocess.TimeoutExpired as exc:
             return {"error": f"git took longer than {exc.timeout:g} s"}
         except Exception as exc:  # noqa: BLE001 — the module never raises

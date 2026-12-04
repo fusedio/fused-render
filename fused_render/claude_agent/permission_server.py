@@ -1609,8 +1609,12 @@ _S3_HINTS = {
     "disabled": "S3 files cannot be read until the user turns it on; tell them, "
                 "and do not try to reach the files another way.",
     "index_not_ready": "Wait a few seconds and call the tool again.",
+    "index_not_downloaded": "Calling again will not help: tell the user they can "
+                            "download this bucket's index from the s3:// page.",
     "unsupported_bucket": "fused-render does not serve that bucket; search with "
                           "s3_search to see what is available.",
+    "signed_out": "The user is not signed in to Fused, so no bucket can be "
+                  "listed; ask them to sign in (Preferences → Integrations).",
     "not_found": "Check the path with s3_search (`path` lists a folder).",
     "range_not_satisfiable": "The offset is outside the object; check its size.",
     "network": "S3 could not be reached just now; try again shortly.",

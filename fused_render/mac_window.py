@@ -29,7 +29,7 @@ What the browser used to do for a page, the delegates here do instead
 - `target=_blank`, `window.open`, ⌘-click / middle-click on an app link →
   a NEW WINDOW — or, from a workspace host (tabs mode, SPEC §56 WS-52), a
   TAB of that window for an in-app page (`window_policy.new_window_route` /
-  `popup_route`); the launcher, the menu-bar Dock, Finder and the File menu
+  `popup_route`); the menu-bar Dock, Finder and the File menu
   open theirs as a tab of the front host window too (`open_page`).
 - an external http(s) link → the DEFAULT BROWSER, never a window of ours.
 - `<a download>`, `Content-Disposition: attachment`, un-showable MIME types →
@@ -1632,13 +1632,14 @@ class WindowManager:
         the front, else one opens. Main thread."""
         self.show_page("/tasks")
 
-    def show_page(self, path: str) -> None:
+    def show_page(self, path: str, as_tab: bool = True) -> None:
         """A window already on this shell page comes to the front, else one
-        opens on it. Main thread."""
+        opens on it. ``as_tab`` False (the launcher) skips the host tab.
+        Main thread."""
         url = f"http://127.0.0.1:{self.port}{path}"
         # Tabs mode: the page by the host's open rules (its tab, else a new
         # one) in the front host window (SPEC §56 WS-52).
-        if self.send_to_host(None, url):
+        if as_tab and self.send_to_host(None, url):
             return
         for w in reversed(self._windows):
             current = w.current_url() or ""
@@ -1673,7 +1674,7 @@ class WindowManager:
         else:
             win.show()
 
-    def show_bot(self, bid: str) -> None:
+    def show_bot(self, bid: str, as_tab: bool = True) -> None:
         """The menu-bar Dock's bot tiles: select bot ``bid`` in a Bots-page
         window. An open one (the key/front one if several) is told in place
         through the page's ``fused:bots-open`` event (apps/bots/state/store.ts
@@ -1694,7 +1695,9 @@ class WindowManager:
         address is its shown tab's: it hears the event at boot (main.tsx)
         and opens its Bots tab on the bot, so the rewrite never runs there.
         A host holding a Bots tab it is not showing is picked too, when no
-        window shows the Bots page. Main thread."""
+        window shows the Bots page. ``as_tab`` False (the launcher) skips
+        both tab doors: a window showing the Bots page, else a new window.
+        Main thread."""
         import json
 
         from fused_render import dock
@@ -1705,14 +1708,14 @@ class WindowManager:
         # …else a tabs-mode window holding a Bots tab it is not showing
         # (`_host_has_bots_tab`): its top document is the workspace host,
         # which takes the event itself and shows that tab on the bot.
-        if not bots:
+        if not bots and as_tab:
             bots = [w for w in self._windows if w.ns is not None
                     and _host_has_bots_tab(w.current_url() or "")]
         win = self._pick(bots)
         if win is None:
             # …else, in tabs mode, a host window opens its Bots tab on the
             # bot (SPEC §56 WS-52); else a window.
-            if not self.send_to_host(None, f"http://127.0.0.1:{self.port}{view}"):
+            if not (as_tab and self.send_to_host(None, f"http://127.0.0.1:{self.port}{view}")):
                 self.open(f"http://127.0.0.1:{self.port}{view}")
             return
         win.webview.evaluateJavaScript_completionHandler_(
@@ -1734,6 +1737,23 @@ class WindowManager:
         frames come back by themselves, each window's autosave name is its key."""
         urls = []
         for w in list(self._windows):
+            try:
+                u = w.current_url()
+            except Exception:  # noqa: BLE001 — one dead window must not lose the rest
+                continue
+            if u:
+                urls.append(u)
+        return urls
+
+    def host_snapshot_urls(self) -> list[str]:
+        """`snapshot_urls`, workspace host windows only (tabs mode): what an
+        ordinary quit records for the next launch (app.py `_save_session`).
+        An app's run window or a popup is not a tab strip to bring back.
+        Main thread only."""
+        urls = []
+        for w in list(self._windows):
+            if w.ns is None or not w.workspace_host:
+                continue
             try:
                 u = w.current_url()
             except Exception:  # noqa: BLE001 — one dead window must not lose the rest

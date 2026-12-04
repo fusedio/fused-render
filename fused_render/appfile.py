@@ -117,7 +117,15 @@ _SKIP_FILES = frozenset({"CLAUDE.md"})
 
 class AppFileError(Exception):
     """User-correctable failure exporting or opening a ``.fused`` file; the
-    message goes verbatim into the route's 400 body."""
+    message goes verbatim into the route's 400 body. `fix`
+    (fused_render/fixes.py): the screen that fixes its cause when it is one
+    the app knows — a GitHub-link install with no real git."""
+
+    fix: str | None = None
+
+    def __init__(self, message: str = "", *, fix: str | None = None):
+        super().__init__(message)
+        self.fix = fix
 
 
 class InstallNeedsConfirm(AppFileError):
@@ -403,7 +411,7 @@ def export_app_file(app_dir: str, out_path: str,
                 index.update(extra)
             manifest = container.write(tmp, index, payload)
         except container.ContainerError as exc:
-            raise AppFileError(str(exc))
+            raise AppFileError(str(exc), fix=exc.fix)
         os.replace(tmp, out_path)
     finally:
         if os.path.exists(tmp):
@@ -484,7 +492,7 @@ def read_manifest(fused_path: str) -> dict:
                 max_total_bytes=MAX_OPEN_TOTAL_BYTES,
             )
         except container.ContainerError as exc:
-            raise AppFileError(str(exc))
+            raise AppFileError(str(exc), fix=exc.fix)
         entry = index.get("entry")
         if _entry_problem(entry):
             raise AppFileError(f"invalid entry path in manifest: {entry!r}")
@@ -533,7 +541,7 @@ def read_preview(fused_path: str) -> bytes | None:
             raw = container.read_member(
                 fused_path, manifest, app_listing.PREVIEW_IMAGE_NAME, MAX_PREVIEW_BYTES)
         except container.ContainerError as exc:
-            raise AppFileError(str(exc))
+            raise AppFileError(str(exc), fix=exc.fix)
         if raw is None or len(raw) > MAX_PREVIEW_BYTES or not raw.startswith(_PNG_MAGIC):
             return None
         return raw
@@ -921,7 +929,7 @@ def read_readme(fused_path: str, manifest: dict | None = None) -> str | None:
     try:
         raw = container.read_member(fused_path, manifest, rel, MAX_README_BYTES)
     except container.ContainerError as exc:
-        raise AppFileError(str(exc))
+        raise AppFileError(str(exc), fix=exc.fix)
     if raw is None:
         return None
     return raw[:MAX_README_BYTES].decode("utf-8", "replace")
@@ -939,7 +947,7 @@ def read_icon(fused_path: str, manifest: dict | None = None) -> tuple[str, bytes
     try:
         raw = container.read_member(fused_path, manifest, rel, MAX_ICON_BYTES)
     except container.ContainerError as exc:
-        raise AppFileError(str(exc))
+        raise AppFileError(str(exc), fix=exc.fix)
     if raw is None or len(raw) > MAX_ICON_BYTES:
         return None
     mime = "image/svg+xml" if rel.lower().endswith(".svg") else "image/png"
@@ -1218,7 +1226,7 @@ def _extract_payload(fused_path: str, manifest: dict, staging: str) -> str:
         try:
             container.extract(fused_path, manifest, payload)
         except container.ContainerError as exc:
-            raise AppFileError(str(exc))
+            raise AppFileError(str(exc), fix=exc.fix)
     else:
         try:
             with zipfile.ZipFile(fused_path) as zf:
@@ -1302,7 +1310,7 @@ def install_app_file(fused_path: str, *, force: bool = False) -> dict:
         try:
             done = appfile_git.install(fused_path, target, read_manifest(fused_path), force=force)
         except appfile_git.GitInstallError as exc:
-            raise AppFileError(str(exc))
+            raise AppFileError(str(exc), fix=exc.fix)
         return {**install_target(fused_path, light=True), **done}
     if state == STATE_CLASH:
         raise AppFileError(

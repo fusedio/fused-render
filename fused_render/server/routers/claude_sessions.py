@@ -1462,6 +1462,27 @@ def api_claude_session_triage(patch: TriagePatch):
     return {"ok": True, "session_id": session_id, "status": patch.status}
 
 
+def _write_triage_file(triage_path: str, triage: dict) -> None:
+    """Replace `triage.json` in one step. Called under `triage.json.lock`.
+
+    ATOMIC BECAUSE THE READERS DO NOT LOCK. Every Tasks listing reads this file
+    bare (`_load_state`), and a read that lands mid-write — the old
+    truncate-then-dump — failed to parse and read as `{}`: nothing filed.
+    For that one build every archived task came back, and every one whose
+    folder is gone was filed AGAIN by the auto-file pass (`write_triage` per
+    row, each a fresh rewrite of the whole file), which made the next bare
+    read more likely to land mid-write. On a machine with ~1500 filings and a
+    few servers sharing the state dir that ran without end: the file was
+    rewritten several times a second, archived cards flickered back, and the
+    listing spent its time re-filing instead of showing new tasks. Same fix
+    `tasks_store._update` already makes: a tmp file beside it, then
+    `os.replace`."""
+    tmp = triage_path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(triage, f, indent=2, ensure_ascii=False)
+    os.replace(tmp, triage_path)
+
+
 def write_triage(session_id: str, status: str) -> None:
     """The write itself, without the HTTP around it — so a second router can
     file a session away without going back out through its own server. The
@@ -1481,8 +1502,7 @@ def write_triage(session_id: str, status: str) -> None:
         rec["status"] = status
         rec["at"] = str(datetime.now(timezone.utc).timestamp())
         triage[session_id] = rec
-        with open(triage_path, "w", encoding="utf-8") as f:
-            json.dump(triage, f, indent=2, ensure_ascii=False)
+        _write_triage_file(triage_path, triage)
 
 
 def clear_triage(session_id: str) -> bool:
@@ -1517,8 +1537,7 @@ def clear_triage(session_id: str) -> bool:
         rec.pop("status", None)
         rec.pop("at", None)
         triage[session_id] = rec
-        with open(triage_path, "w", encoding="utf-8") as f:
-            json.dump(triage, f, indent=2, ensure_ascii=False)
+        _write_triage_file(triage_path, triage)
     return True
 
 
@@ -1544,6 +1563,5 @@ def forget_triage(session_id: str) -> bool:
         if session_id not in triage:
             return False
         triage.pop(session_id, None)
-        with open(triage_path, "w", encoding="utf-8") as f:
-            json.dump(triage, f, indent=2, ensure_ascii=False)
+        _write_triage_file(triage_path, triage)
     return True

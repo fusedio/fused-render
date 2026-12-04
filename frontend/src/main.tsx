@@ -31,6 +31,7 @@ import { hydrateUiState } from "@platform/lib/hydrate-ui-state";
 import { installChatZoom } from "@platform/lib/chat-zoom";
 import { hydrateRecents } from "@apps/explorer/lib/recents";
 import { hydrateNotificationsState } from "@shell/notifications-seen-store";
+import { loadTaskSprite } from "@shell/task-sprite";
 import { notifyBookmarksChanged } from "@platform/lib/hooks";
 import { displayName, seedFlavor } from "@platform/lib/flavor";
 import { openTerminal, type TerminalRequest } from "@platform/lib/terminalDockStore";
@@ -74,6 +75,7 @@ declare global {
   interface Window {
     _fusedFsChanged?: () => void;
     _fusedOpenTerminal?: (req: TerminalRequest) => void;
+    _fusedOpenShell?: (url: string) => boolean;
   }
 }
 
@@ -118,6 +120,14 @@ window._fusedFsChanged = () => {
 // drawer either: the runtime's climb goes on to the host's hook.
 if (!NO_SHELL_CHROME) {
   window._fusedOpenTerminal = (req) => openTerminal(req);
+  // The runPython overlay's fix button (runtime.js `noteOpenShell`): a page
+  // error that names its fix (platform/lib/fixes) opens the shell screen that
+  // fixes it. Only shell paths — a page must not steer the shell off-app.
+  window._fusedOpenShell = (url) => {
+    if (typeof url !== "string" || !url.startsWith("/") || url.startsWith("//")) return false;
+    void navigateUrl(url);
+    return true;
+  };
 }
 
 if (IS_EMBED) document.body.classList.add("embed");
@@ -151,6 +161,14 @@ const CONFIG_TIMEOUT_MS = 20_000;
 // They skip the notifications state — no embed draws the panel, and every
 // preview card on Home is an embed, so that would be one wasted request each.
 const uiState = hydrateUiState(NO_SHELL_CHROME ? [] : [hydrateNotificationsState]);
+
+// The task faces' sprite, asked for NOW — before the config answers and the
+// first render mounts a workspace's tab frames, whose loads would otherwise
+// take every connection ahead of it — and inlined into this document, so the
+// Claude rail paints its rings as faces in one step (shell/task-sprite.ts).
+// The top document only: a tab frame or an embed reads the file as before,
+// or asks itself when it draws a rail of its own.
+if (!NO_SHELL_CHROME) loadTaskSprite();
 
 // A workspace frame's own hops that are not its to make (Home stays Home, the
 // wizard is the whole window) go to the host instead (workspace-bridge).
@@ -269,6 +287,7 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
     root.render(
       <div className="trouble-page">
         <TroubleCard
+          fix={null}
           what="loading the app's configuration at startup (GET /api/config)"
           error={String(err.message || err)}
           facts={{ page: location.pathname + location.search }}

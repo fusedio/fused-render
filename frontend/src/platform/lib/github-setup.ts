@@ -37,6 +37,8 @@ export interface SetupRecord {
   finished_at: number | null;
   /** Publish only: the repo root it publishes. */
   root?: string;
+  /** A failed publish's fix (platform/lib/fixes) — gh known signed out. */
+  fix?: string | null;
 }
 
 /** The sign-in record (`github_login._record`) — NOT shaped like the other

@@ -10,6 +10,7 @@ import {
   putLauncherHotkey,
   putLauncherRowModifier,
   putNativeWindowsEnabled,
+  putSpotlightAppsEnabled,
   putSearchHotkey,
   onPrefsWrittenElsewhere,
   prefsSuperseded,
@@ -96,6 +97,21 @@ export function NativeWindowsControl({ prefs, onChange }: PrefControlProps) {
       id="native-windows"
       checked={!!prefs.native_windows?.enabled}
       put={putNativeWindowsEnabled}
+      onChange={onChange}
+    />
+  );
+}
+
+// Spotlight launchers (spotlight_apps.py): one bundle per ~/Fused/app app in
+// ~/Applications/Fused Apps. Experimental, off by default (opt-in); off
+// removes them. Only drawn in the packaged release Mac app
+// (`spotlight_apps.available`).
+export function SpotlightAppsControl({ prefs, onChange }: PrefControlProps) {
+  return (
+    <PrefToggleRow
+      id="spotlight-apps"
+      checked={!!prefs.spotlight_apps?.enabled}
+      put={putSpotlightAppsEnabled}
       onChange={onChange}
     />
   );

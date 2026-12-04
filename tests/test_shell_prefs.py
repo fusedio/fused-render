@@ -1666,6 +1666,9 @@ def test_chat_recap_defaults_on_toggles_and_rejects_junk(tmp_path, monkeypatch):
 
 
 def test_breakout_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
+    # Experts are on by default (2026-12-03) and turn Breakout on with them:
+    # held off here, this is the Breakout switch alone.
+    monkeypatch.setenv("FUSED_RENDER_EXPERTS", "0")
     client, home = _client(tmp_path, monkeypatch)
     assert client.get("/api/prefs").json()["breakout"] == {"enabled": False}
     body = client.put("/api/prefs", json={"breakout_enabled": True},
@@ -1700,11 +1703,11 @@ def test_canvas_shot_slow_fallback_defaults_off_toggles_and_rejects_junk(tmp_pat
     assert prefs_mod.canvas_shot_slow_fallback_enabled() is False
 
 
-def test_rail_extras_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
-    """The rail's extras (mode doors, free pins): one
-    switch, same opt-in idiom — only a stored `true` is on."""
+def test_rail_extras_defaults_on_toggles_and_rejects_junk(tmp_path, monkeypatch):
+    """The rail's extras (mode doors, free pins): one switch, on by default
+    (owner, 2026-12-03) — only a stored `false` is off."""
     client, home = _client(tmp_path, monkeypatch)
-    assert client.get("/api/prefs").json()["rail_extras"] == {"enabled": False}
+    assert client.get("/api/prefs").json()["rail_extras"] == {"enabled": True}
     body = client.put("/api/prefs", json={"rail_extras_enabled": True},
                       headers=FUSED).json()
     assert body["rail_extras"]["enabled"] is True
@@ -1715,7 +1718,7 @@ def test_rail_extras_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch
                      headers=FUSED)
     assert bad.status_code == 400
     assert "rail_extras_enabled" in bad.json()["error"]
-    (home / "prefs.json").write_text(json.dumps({"rail_extras_enabled": 1}),
+    (home / "prefs.json").write_text(json.dumps({"rail_extras_enabled": False}),
                                      encoding="utf-8")
     assert prefs_mod.rail_extras_enabled() is False
 
@@ -1740,12 +1743,13 @@ def test_left_rail_peek_is_off_for_everybody(tmp_path, monkeypatch):
     assert "left_rail_peek_enabled" in bad.json()["error"]
 
 
-def test_workspace_tabs_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
-    """Tabs and side panel (D1514): only a stored `true` is on, in /api/prefs
-    and in /api/config (the shell reads it there, before its first render)."""
+def test_workspace_tabs_defaults_on_toggles_and_rejects_junk(tmp_path, monkeypatch):
+    """Tabs and side panel (D1514): on by default (owner, 2026-12-03) — only
+    a stored `false` is off, in /api/prefs and in /api/config (the shell reads
+    it there, before its first render)."""
     client, home = _client(tmp_path, monkeypatch)
-    assert client.get("/api/prefs").json()["workspace_tabs"] == {"enabled": False}
-    assert client.get("/api/config").json()["workspace_tabs_enabled"] is False
+    assert client.get("/api/prefs").json()["workspace_tabs"] == {"enabled": True}
+    assert client.get("/api/config").json()["workspace_tabs_enabled"] is True
     body = client.put("/api/prefs", json={"workspace_tabs_enabled": True},
                       headers=FUSED).json()
     assert body["workspace_tabs"]["enabled"] is True
@@ -1760,17 +1764,18 @@ def test_workspace_tabs_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypa
                      headers=FUSED)
     assert bad.status_code == 400
     assert "workspace_tabs_enabled" in bad.json()["error"]
-    (home / "prefs.json").write_text(json.dumps({"workspace_tabs_enabled": 1}),
+    (home / "prefs.json").write_text(json.dumps({"workspace_tabs_enabled": False}),
                                      encoding="utf-8")
     assert prefs_mod.workspace_tabs_enabled() is False
     assert client.get("/api/config").json()["workspace_tabs_enabled"] is False
 
 
-def test_rail_section_cap_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
-    """A workspace rail's three slots a section: same opt-in idiom — only a
-    stored `true` is on — and /api/config carries it with the tabs flag."""
+def test_rail_section_cap_defaults_on_toggles_and_rejects_junk(tmp_path, monkeypatch):
+    """A workspace rail's three slots a section: on by default with the tabs
+    flag (owner, 2026-12-03) — only a stored `false` is off — and /api/config
+    carries it with the tabs flag."""
     client, home = _client(tmp_path, monkeypatch)
-    assert client.get("/api/prefs").json()["rail_section_cap"] == {"enabled": False}
+    assert client.get("/api/prefs").json()["rail_section_cap"] == {"enabled": True}
     body = client.put("/api/prefs", json={"rail_section_cap_enabled": True},
                       headers=FUSED).json()
     assert body["rail_section_cap"]["enabled"] is True
@@ -1782,7 +1787,7 @@ def test_rail_section_cap_defaults_off_toggles_and_rejects_junk(tmp_path, monkey
                      headers=FUSED)
     assert bad.status_code == 400
     assert "rail_section_cap_enabled" in bad.json()["error"]
-    (home / "prefs.json").write_text(json.dumps({"rail_section_cap_enabled": 1}),
+    (home / "prefs.json").write_text(json.dumps({"rail_section_cap_enabled": False}),
                                      encoding="utf-8")
     assert prefs_mod.rail_section_cap_enabled() is False
 
@@ -1811,7 +1816,7 @@ def test_browser_tabs_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatc
 def test_retired_rail_extras_and_task_icons_switches_are_ignored(tmp_path, monkeypatch):
     """Task icons are always on, and the three rail switches folded into
     `rail_extras_enabled` (no migration): their old keys left in prefs.json
-    are ignored — even `true` does not turn Rail extras on — the payload no
+    are ignored — Rail extras keeps its own default (on) — the payload no
     longer names them, and a PUT of one alone names nothing known."""
     client, home = _client(tmp_path, monkeypatch)
     retired = {"rail_mode_doors_enabled": True, "rail_expand_enabled": True,
@@ -1822,7 +1827,7 @@ def test_retired_rail_extras_and_task_icons_switches_are_ignored(tmp_path, monke
     assert got.status_code == 200
     for name in ("rail_mode_doors", "rail_expand", "rail_free_pins", "task_icons"):
         assert name not in got.json()
-    assert got.json()["rail_extras"] == {"enabled": False}
+    assert got.json()["rail_extras"] == {"enabled": True}
     for key in retired:
         assert client.put("/api/prefs", json={key: True}, headers=FUSED).status_code == 400
 

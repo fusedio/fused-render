@@ -13,6 +13,8 @@
 // carries the installation it happened in — which is the fact every diagnosis
 // needs and the one nobody can look up for themselves.
 import { useState } from "react";
+import { FixButton } from "./FixButton";
+import type { FixId } from "@platform/lib/fixes";
 
 import {
   CLAUDE_INSTALL_COMMAND,
@@ -214,6 +216,7 @@ export function TroubleCard({
   kind: kindProp,
   backend,
   quoteError = true,
+  fix: fixProp,
   children,
 }: {
   /** What the app was doing, in the user's terms — goes in the report. */
@@ -266,10 +269,19 @@ export function TroubleCard({
    *  surface already shows the same text right above passes false: the report
    *  behind "Copy the details" still carries it in full. */
   quoteError?: boolean;
+  /** The button to the screen that fixes the cause (platform/lib/fixes).
+   *  Absent: derived from the kind — the agent's Preferences row installs a
+   *  missing CLI and signs a signed-out one in. `null`: none (a caller that
+   *  draws its own, like the chat's terminal Sign in). */
+  fix?: FixId | null;
   /** Extra actions belonging to the calling surface (e.g. "Fix this"). */
   children?: React.ReactNode;
 }) {
   const kind = kindProp ?? troubleKind(error, backend);
+  const fix = fixProp !== undefined
+    ? fixProp
+    : kind === "notfound" ? `agent-install:${backend || "claude"}`
+      : kind === "login" ? `agent-login:${backend || "claude"}` : null;
   const fallback = (backend ? SAID_BY_AGENT[backend]?.[kind] : undefined) ?? SAID[kind] ?? SAID.raw;
   // With the message printed elsewhere (`quoteError` off) it sits above the
   // card, not below it.
@@ -316,6 +328,7 @@ export function TroubleCard({
           >
             How to fix this ↗
           </a>
+          <FixButton fix={fix} />
           {children}
         </div>
       </div>
@@ -359,6 +372,8 @@ export function TroubleCard({
       )}
 
       <div className="trouble-actions">
+        {/* THE FIX ITSELF leads when the app has a screen for it. */}
+        <FixButton fix={fix} />
         {/* FIRST, and labelled for what it is FOR rather than what it does:
             this is the one action that helps whether the user fixes it
             themselves or asks someone else. */}

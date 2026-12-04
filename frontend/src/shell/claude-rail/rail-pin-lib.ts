@@ -218,7 +218,8 @@ export function outsideCloses(mode: CardMode, where: PressWhere): boolean {
 
 /** The data attribute every rail door carries, for the classifier's "own
  *  door" (ClaudeRail): `tasks`, `bots`, `git`, `plus`, `mode` (a mode door,
- *  which also says its mode: `data-rail-mode`). */
+ *  which also says its mode: `data-rail-mode`), and `show-panel` (beside a
+ *  workspace's closed panel; it has no card, so it is no card's own door). */
 export const RAIL_DOOR_ATTR = "data-rail-door";
 export function doorSelector(door: string): string {
   return `[${RAIL_DOOR_ATTR}="${door}"]`;

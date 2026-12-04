@@ -96,6 +96,28 @@ def openurls_target_path(raw_url: str) -> str:
     return open_target_path(raw_url)
 
 
+def openurls_app_folder(raw_url: str) -> str | None:
+    """The ~/Fused/app app folder a `file://` open names, else None.
+
+    The Spotlight launcher bundles (spotlight_apps.py) run `open -b <our id>
+    <app folder>`, and LaunchServices delivers that folder HERE as a
+    `file:///…/` URL — not through `openFiles:` (measured 2026-12-03). Such a
+    folder opens as the app, not in the explorer. Never raises.
+    """
+    try:
+        from urllib.parse import unquote, urlsplit
+
+        parts = urlsplit(raw_url)
+        if parts.scheme != "file" or parts.netloc not in ("", "localhost"):
+            return None
+        from fused_render.spotlight_apps import app_folder_for
+
+        return app_folder_for(unquote(parts.path))
+    except Exception:  # noqa: BLE001 — an AppKit delegate must never raise
+        logger.debug("app-folder check failed for %s", raw_url, exc_info=True)
+        return None
+
+
 # ---- quit-time close of duckdb's default connection -------------------------
 
 
@@ -1030,6 +1052,17 @@ RELAUNCH_WINDOWS_FILE = os.path.join(APP_SUPPORT_DIR, "relaunch-windows.json")
 # unrelated launch would be a surprise.
 RELAUNCH_SNAPSHOT_MAX_AGE_S = 2 * RELAUNCH_DEADLINE_S
 
+# Tabs mode's "continue where you left off": the workspace host windows open at
+# an ordinary quit, recorded just before they close (`_close_windows`) and
+# reopened by the next plain launch in place of the Home window. A host's URL
+# IS its whole strip (`_tabs`, `_pinned`, the active tab), and a host mounts
+# only its active tab's frame (WorkspaceHost TM-5), so every other tab comes
+# back in the strip and loads when first clicked. Same format and helpers as
+# RELAUNCH_WINDOWS_FILE, but no age limit — yesterday's tabs are the point —
+# and still one-shot (read deletes it), so a tab that crashes the app at boot
+# is not replayed on every launch after.
+LAST_SESSION_FILE = os.path.join(APP_SUPPORT_DIR, "last-session-windows.json")
+
 #: Fallback for where the menu-bar icon is seeded the first time the app
 #: launches, in points from the right edge of the screen (see the autosave-name
 #: block in main()). Used only when Control Center's own defaults hold no item
@@ -1941,6 +1974,8 @@ def main() -> None:
         "launcher": None,    # launcher_panel.LauncherController, after the windows
         "pill": None,        # recording_pill_panel.RecordingPillController
         "restored": [],      # relaunch placeholders [(url, window)] awaiting the server
+        "pending_apps": [],  # app folders opened before the server was ready
+        "open_app": None,    # `_open_app_native`, set once the windows exist
     }
 
     def _open_target(target: str, as_tab: bool = False) -> None:
@@ -1971,15 +2006,41 @@ def main() -> None:
     # application:openFiles:. rumps's delegate (rumps.rumps.NSApp, a pyobjc
     # NSObject subclass) doesn't implement it — adding the method to the class
     # is all that's needed; pyobjc registers the selector automatically.
+    def open_app_folder(fs_path: str) -> None:
+        # An app folder in ~/Fused/app: its own app window, as the launcher
+        # opens it — the Spotlight launcher bundles (spotlight_apps.py) send
+        # their folder, which arrives through openURLs (a file:// URL) or
+        # openFiles. Queued like a file view until the server is up.
+        hook = state["open_app"]
+        if state["ready"] and hook is not None:
+            from PyObjCTools import AppHelper
+
+            logger.info("opening app folder: %s", fs_path)
+            AppHelper.callAfter(hook, fs_path)
+        else:
+            logger.info("queuing app folder until server is ready: %s", fs_path)
+            state["pending_apps"].append(fs_path)
+
     def application_openFiles_(self, _app, filenames):
         # This is the "Right-Click open" path: Finder "Open with Fused Render".
         # Log the raw filenames the OS handed us — if a view later 500s, the
         # log ties the failing URL back to the file the user actually clicked.
-        names = [str(n) for n in filenames]
-        logger.info("Finder open-files event: %s", names)
-        state["docs"] = True
-        for name in names:
-            open_file_view(name)
+        # Never raises: an exception escaping an AppKit delegate method
+        # aborts the process silently.
+        try:
+            from fused_render.spotlight_apps import app_folder_for
+
+            names = [str(n) for n in filenames]
+            logger.info("Finder open-files event: %s", names)
+            state["docs"] = True
+            for name in names:
+                app_dir = app_folder_for(name)
+                if app_dir is not None:
+                    open_app_folder(app_dir)
+                else:
+                    open_file_view(name)
+        except Exception:
+            logger.exception("open-files event failed")
 
     rumps.rumps.NSApp.application_openFiles_ = application_openFiles_
 
@@ -2035,6 +2096,12 @@ def main() -> None:
                 # HERE: the bootstrap reopens the windows the predecessor
                 # recorded once the server is ready — relaunch_windows.py.)
                 logger.info("launch deep link: ensuring app/server only, no tab")
+                continue
+            app_dir = openurls_app_folder(raw)
+            if app_dir is not None:
+                # An app folder in ~/Fused/app (a Spotlight launcher bundle):
+                # the app's own window, not its folder in the explorer.
+                open_app_folder(app_dir)
                 continue
             try:
                 target = f"http://127.0.0.1:{port}" + openurls_target_path(raw)
@@ -2135,10 +2202,48 @@ def main() -> None:
             from Foundation import NSThread
 
             if NSThread.isMainThread():
+                _save_session(manager)
                 manager.close_all()
                 manager.shutdown_engines()
         except Exception:
             logger.debug("closing windows on quit failed", exc_info=True)
+
+    def _save_session(manager) -> None:
+        """Record the open workspace host windows for the next launch
+        (LAST_SESSION_FILE). Once per quit: both quit entrances run
+        `_close_windows`, and the second would find no windows and erase
+        the first's record. No host open (tabs off, or every host window
+        closed before quitting) clears the file, so the next launch opens
+        Home as it always did. Main thread (asks WebKit for each URL)."""
+        if state.get("session_saved"):
+            return
+        state["session_saved"] = True
+        try:
+            targets = relaunch_windows.targets_from_urls(manager.host_snapshot_urls(), port)
+            logger.info("quit: recording %d tab window(s) for the next launch", len(targets))
+            relaunch_windows.write_snapshot(LAST_SESSION_FILE, targets)
+        except Exception:
+            logger.warning("could not record the open tabs for the next launch",
+                           exc_info=True)
+
+    def _restore_session() -> bool:
+        """Reopen the host windows the last quit recorded (`_save_session`),
+        each on its own URL — its whole tab strip, pins included; only the
+        active tab loads. Native windows with tabs mode on only; anything
+        else leaves the file for a later launch. True if anything opened."""
+        manager = state.get("windows")
+        if manager is None or not getattr(manager, "enabled", False):
+            return False
+        from fused_render.shell.prefs import workspace_tabs_enabled
+
+        if not workspace_tabs_enabled():
+            return False
+        paths = relaunch_windows.take_snapshot(LAST_SESSION_FILE, max_age_s=float("inf"))
+        for path in paths:
+            _open_target(f"http://127.0.0.1:{port}" + path)
+        if paths:
+            logger.info("launch: reopened %d tab window(s) from the last quit", len(paths))
+        return bool(paths)
 
     _appkit_terminate = make_appkit_terminate_hook(state, reply=_reply_to_appkit)
 
@@ -2266,6 +2371,25 @@ def main() -> None:
         pending, state["pending"] = state["pending"], []
         for target in pending:
             _open_target(target)
+        pending_apps, state["pending_apps"] = state["pending_apps"], []
+        if pending_apps:
+            from PyObjCTools import AppHelper
+
+            from fused_render import window_policy
+        for app_dir in pending_apps:
+            if state["open_app"] is not None:
+                AppHelper.callAfter(state["open_app"], app_dir)
+            else:
+                _open_target(f"http://127.0.0.1:{port}" + window_policy.shell_path_for(app_dir))
+        # Fused apps in macOS Spotlight (spotlight_apps.py): one launcher
+        # bundle per ~/Fused/app app, synced in the background. The packaged
+        # release app only; never on the startup path.
+        try:
+            from fused_render import spotlight_apps
+
+            spotlight_apps.start()
+        except Exception:
+            logger.exception("spotlight launchers failed to start")
         # Windows `_kickoff` already reopened as placeholders: navigate them.
         restored = state.get("restored") or []
         if restored:
@@ -2283,9 +2407,13 @@ def main() -> None:
                 RELAUNCH_WINDOWS_FILE, max_age_s=RELAUNCH_SNAPSHOT_MAX_AGE_S):
             state["docs"] = True
             _open_target(f"http://127.0.0.1:{port}" + path)
-        # Home window only when this launch wasn't a document double-click.
+        # Home window only when this launch wasn't a document double-click —
+        # and, in tabs mode, the last quit's tab windows instead when it left
+        # any (`_restore_session`). A document / deep-link launch leaves
+        # them recorded: its page would race a host still booting.
         if not state["docs"] and not os.environ.get("FUSED_RENDER_NO_BROWSER"):
-            _open_target(url)
+            if not _restore_session():
+                _open_target(url)
 
     class FusedRenderStatusApp(rumps.App):
         def __init__(self):
@@ -2472,12 +2600,13 @@ def main() -> None:
                 # A tab of the front host window in tabs mode (§56 WS-52).
                 manager.open_page(target)
 
-        def _open_app_native(fs_path: str) -> None:
+        def _open_app_native(fs_path: str, as_tab: bool = True) -> None:
             """An app picked in the launcher or clicked in the menu-bar Dock:
             its own run window, focused if already open — the path every
             native "open this app" goes through, so the per-app saved window
             frame (`window_policy.frame_autosave_name`) applies to all of
-            them. Main thread."""
+            them. ``as_tab`` False (the launcher) never hands it to a
+            workspace host: always that window. Main thread."""
             manager = state["windows"]
             # `enabled`, not just a manager: it outlives the preference
             # being switched off, and off must be the browser tab on the
@@ -2491,14 +2620,19 @@ def main() -> None:
             # this app forward or the window opens behind the caller.
             # Only these native doors give an app a window of its own; a
             # click inside the shell opens it in that same window. In tabs
-            # mode the app's PAGE (the address the launcher row carries) is
-            # a tab of the front host window instead (SPEC §56 WS-52).
+            # mode the app's PAGE is a tab of the front host window instead
+            # (SPEC §56 WS-52) — except from the launcher (as_tab False, D1571).
             NSApp.activateIgnoringOtherApps_(True)
-            if manager.send_to_host(None, url.rstrip("/") + window_policy.shell_path_for(fs_path)):
+            if as_tab and manager.send_to_host(
+                    None, url.rstrip("/") + window_policy.shell_path_for(fs_path)):
                 return
             manager.focus_or_open_app(fs_path)
 
-        def _open_bot_native(bid: str) -> None:
+        # A Spotlight launcher bundle's open (spotlight_apps.py): a window,
+        # never a host tab, like a launcher pick (D1571).
+        state["open_app"] = lambda fs_path: _open_app_native(fs_path, as_tab=False)
+
+        def _open_bot_native(bid: str, as_tab: bool = True) -> None:
             """A bot picked in the launcher or clicked in the menu-bar Dock:
             selected in a Bots window (`WindowManager.show_bot`) — the one
             door every native "open this bot" goes through, as apps go
@@ -2513,12 +2647,13 @@ def main() -> None:
             from AppKit import NSApp
 
             NSApp.activateIgnoringOtherApps_(True)
-            manager.show_bot(bid)
+            manager.show_bot(bid, as_tab=as_tab)
 
-        def _open_page_native(path: str) -> None:
+        def _open_page_native(path: str, as_tab: bool = True) -> None:
             """A shell PAGE picked in the launcher (the Bots page row, a
             canvas row's editor): a window already on it comes
-            forward, else one opens (`WindowManager.show_page`); a browser
+            forward, else one opens (`WindowManager.show_page`; ``as_tab``
+            False never makes it a tab of a host window); a browser
             tab with the windows off. Main thread."""
             manager = state["windows"]
             if manager is None or not manager.enabled:
@@ -2527,14 +2662,14 @@ def main() -> None:
             from AppKit import NSApp
 
             NSApp.activateIgnoringOtherApps_(True)
-            manager.show_page(path)
+            manager.show_page(path, as_tab=as_tab)
 
-        def _open_bots_native() -> None:
+        def _open_bots_native(as_tab: bool = True) -> None:
             """The launcher's Fused Bot row (launcher.BOTS_ROW): the Bots
             page itself, no bot picked."""
-            _open_page_native("/bots")
+            _open_page_native("/bots", as_tab=as_tab)
 
-        def _open_canvas_native(clone_dir: str) -> None:
+        def _open_canvas_native(clone_dir: str, as_tab: bool = True) -> None:
             """A cloned canvas picked in the launcher (`kind: "canvas"`, key
             = the clone dir): its PROJECT page (`launcher.canvas_page_for`),
             the sidebar's canvas-row door. A key that is no clone (the row
@@ -2543,7 +2678,7 @@ def main() -> None:
 
             path = launcher_mod.canvas_page_for(clone_dir)
             if path is not None:
-                _open_page_native(path)
+                _open_page_native(path, as_tab=as_tab)
 
         # The launcher (launcher_panel.py): a Spotlight-like panel on a
         # global shortcut (⌥Space by default) that opens any known app or,
@@ -2553,7 +2688,7 @@ def main() -> None:
         # address. A row opens through `open_row(kind, key)`: a bot to
         # `_open_bot_native`, a canvas to `_open_canvas_native` (its project
         # page), anything else to `_open_app_native`, the same doors the
-        # Dock uses. Guarded — no launcher is a lesser outcome than
+        # Dock uses — as windows, never host tabs (D1571). Guarded — no launcher is a lesser outcome than
         # no app; `state["launcher"]` then stays None, which is what the
         # ready path, the "Search …" menu key and /api/launcher's
         # `available` key off.
@@ -2565,21 +2700,24 @@ def main() -> None:
 
             def _open_from_launcher(kind: str, key: str) -> None:
                 # Main thread (the panel's script handler / a row hotkey).
+                # A pick opens in a WINDOW, never a tab of a workspace host
+                # — tabs mode included; the in-app ⌘K search is the one
+                # that opens tabs (SPEC §56 WS-52).
                 if kind == "bot":
-                    _open_bot_native(key)
+                    _open_bot_native(key, as_tab=False)
                 elif kind == "bots":
-                    _open_bots_native()
+                    _open_bots_native(as_tab=False)
                 elif kind == "canvas":
-                    _open_canvas_native(key)
+                    _open_canvas_native(key, as_tab=False)
                 elif kind == "s3":
                     # An S3 row: the explorer on its `s3://`
                     # address. Never `_open_app_native`, which reads its key
                     # as a local path.
                     page = launcher_mod.remote_page_for(key)
                     if page is not None:
-                        _open_page_native(page)
+                        _open_page_native(page, as_tab=False)
                 else:
-                    _open_app_native(key)
+                    _open_app_native(key, as_tab=False)
 
             def _home_from_launcher() -> None:
                 launcher_home_action(state, url, NSApp)

@@ -1,7 +1,9 @@
 // A NEW TAB'S PAGE, the pure half (SPEC §56 WS-44, D1516; NewTab.tsx is the
 // React half): what the page draws while its box is EMPTY — the sections by
-// kind (Projects, Canvases, Favourites, Recent files), each one's "+" row,
-// rows and "See more", and the one keyboard order they are walked in.
+// kind (Apps, Canvases, Favourites, Recent files), each one's "+" row,
+// rows and "See more", and the one keyboard order they are walked in. And
+// the strip's + menu (NewTabMenu) over the same rows: its shape
+// (`newTabMenu`) and its submenus' search (`filterNewTabRows`).
 //
 // DOM-FREE AT IMPORT, so bun can test it: the caller resolves what needs the
 // router or the stores (a bookmark's fs path, a canvas's environment label,
@@ -32,10 +34,6 @@ export interface NewTabRow {
   icon: NewTabIcon;
   /** A favourite: armed before it opens, as the sidebar's row arms it. */
   bookmark?: { id: string; url: string };
-  /** A project or canvas: its folder, told to the desk as opened when the
-   *  row opens (as the sidebar's row does), which is what keeps this list a
-   *  list of recents. */
-  deskPath?: string;
 }
 
 export type NewTabSectionId = "projects" | "canvases" | "favourites" | "recent";
@@ -154,7 +152,6 @@ function newTabRows(input: NewTabInput): Record<NewTabSectionId, NewTabRow[]> {
       href: d.href,
       at: d.at,
       icon: { kind: "app", src: d.iconUrl },
-      deskPath: d.path,
     }));
   const canvases: NewTabRow[] = input.canvasesOn
     ? byUse
@@ -166,7 +163,6 @@ function newTabRows(input: NewTabInput): Record<NewTabSectionId, NewTabRow[]> {
           href: d.href,
           at: d.at,
           icon: { kind: "canvas", src: null, canvas: tabCanvasName(d.href) },
-          deskPath: d.path,
         }))
     : [];
   const favourites: NewTabRow[] = input.favourites
@@ -194,78 +190,96 @@ function newTabRows(input: NewTabInput): Record<NewTabSectionId, NewTabRow[]> {
 /** The "+" row a kind is headed by, where it has one. */
 const KIND_ADD: Record<NewTabSectionId, { label: string; href: string | null } | null> = {
   projects: { label: "New app", href: null },
-  canvases: { label: "New canvas", href: NEW_TAB_CANVASES_PAGE },
+  canvases: { label: "Canvas", href: NEW_TAB_CANVASES_PAGE },
   favourites: null,
   recent: null,
 };
 
+/** A kind's title, in the + menu and as the page's section heading. The
+ *  word "Projects" is gone from both (owner, 2026-12-03: "we remove the word
+ *  project"): an app folder is an app. */
 const KIND_TITLE: Record<NewTabSectionId, string> = {
-  projects: "Projects",
+  projects: "Apps",
   canvases: "Canvases",
   favourites: "Favourites",
   recent: "Recent files",
 };
 
-/** One entry of the strip's + menu (NewTabMenu): a kind, and behind it —
- *  its submenu — the kind's "+" row and every row it has. */
+/** One "+" row of the strip's + menu: a page to open (`href`), or — `href`
+ *  null — the New app composer, in the window's modal. */
+export interface NewTabMenuAdd {
+  key: string;
+  label: string;
+  href: string | null;
+}
+
+/** One kind of the strip's + menu (NewTabMenu): a row, and behind it — its
+ *  submenu — a search field over every row the kind has. */
 export interface NewTabMenuKind {
   id: NewTabSectionId;
   title: string;
-  add: { label: string; href: string | null } | null;
+  /** The submenu's search field's placeholder and name ("Search apps"). */
+  search: string;
   rows: NewTabRow[];
 }
 
-/** THE + MENU (owner, 2026-12-01: "on click have a dropdown menu open, which
- *  has canvases, projects, favourites, and recent files"), in the left
- *  sidebar's order (owner, 2026-12-01: "projects should be above canvas"):
- *  Projects, Canvases, Favourites, Recent files. Canvases is left out where the feature is off; the others
- *  always stand — a kind with nothing behind it (no "+" row, no rows) is
- *  drawn dimmed by the menu, so the four keep their places. Nothing is
- *  capped: a submenu scrolls. */
-export function newTabMenu(input: NewTabInput): NewTabMenuKind[] {
+/** THE + MENU's shape below its Search row. */
+export interface NewTabMenuShape {
+  /** The "+" rows, right under Search: New app, then Canvas where the
+   *  feature is on. */
+  adds: NewTabMenuAdd[];
+  /** The kinds, each a row with a submenu. */
+  kinds: NewTabMenuKind[];
+}
+
+/** THE + MENU (owner, 2026-12-03: "in the + dropdown in tabbar we keep
+ *  search, projects nested menu, canvas nested menu and recent files nested
+ *  menu and favourites nested menu, remove all other options"): under Search
+ *  (the React half's), the kinds' "+" rows at the top level — "+ New app",
+ *  "+ Canvas" ("shifted right below search"; no longer inside their
+ *  submenus) — then the kinds in his order: Apps, Canvases, Recent files,
+ *  Favourites. The pages (Home, Tasks, Bots, AI Models, Community) and
+ *  Settings are not in it: they live on the left rail. Canvases (its kind and
+ *  its "+" row) is left out where the feature is off; the others always
+ *  stand — a kind with no rows is drawn dimmed by the menu, so the kinds keep
+ *  their places. Nothing is capped: a submenu scrolls, and its search field
+ *  (`filterNewTabRows`) narrows it. */
+export function newTabMenu(input: NewTabInput): NewTabMenuShape {
   const rows = newTabRows(input);
-  const order: NewTabSectionId[] = ["projects", "canvases", "favourites", "recent"];
-  return order
-    .filter((id) => id !== "canvases" || input.canvasesOn)
-    .map((id) => ({ id, title: KIND_TITLE[id], add: KIND_ADD[id], rows: rows[id] }));
+  const order: NewTabSectionId[] = ["projects", "canvases", "recent", "favourites"];
+  const on = (id: NewTabSectionId) => id !== "canvases" || input.canvasesOn;
+  const adds: NewTabMenuAdd[] = [];
+  for (const id of order) {
+    const add = KIND_ADD[id];
+    if (add && on(id)) adds.push({ key: addRowKey(id), ...add });
+  }
+  return {
+    adds,
+    kinds: order.filter(on).map((id) => ({
+      id,
+      title: KIND_TITLE[id],
+      search: "Search " + KIND_TITLE[id].toLowerCase(),
+      rows: rows[id],
+    })),
+  };
 }
 
-/** A page the + menu names outright: one row, no submenu. */
-export interface NewTabMenuPage {
-  key: string;
-  title: string;
-  href: string;
-  kind: TabKind;
-}
-
-/** THE MENU'S PAGES (owner, 2026-12-01: "let's add home page, AI models
- *  page, community page, settings page in the dropdown"), where the sidebar
- *  has them: Home, Tasks, Bots, AI Models and Community above the kinds.
- *  Settings, at the foot, is the sidebar's own Settings menu
- *  (shell/settings-menu), drawn by the React half. `aiModelsHref` is the
- *  sidebar's own AI Models door (its route module is not this file's to
- *  import); `bots`, whether the app offers Bots here at all — the gate the
- *  rail's Bots door stood behind (the server's bots, or the experts). */
-export function newTabMenuPages(aiModelsHref: string, o: { bots: boolean }): NewTabMenuPage[] {
-  return [
-    { key: "page:home", title: "Home", href: "/home", kind: "home" },
-    // The Tasks page, a tab of its own (owner, 2026-12-01; WS-49): the
-    // Tasks tab when one stands, else a new one.
-    { key: "page:tasks", title: "Tasks", href: "/tasks", kind: "tasks" },
-    // …and the Bots page, the same (owner, 2026-12-01; WS-50): its door
-    // left the rail for this row.
-    ...(o.bots ? [{ key: "page:bots", title: "Bots", href: "/bots", kind: "bots" as const }] : []),
-    { key: "page:models", title: "AI Models", href: aiModelsHref, kind: "models" },
-    { key: "page:community", title: "Community", href: "/marketplace", kind: "community" },
-  ];
+/** A submenu's search (NewTabMenu): the rows whose name — or place, the dim
+ *  text after it (a folder, a canvas's environment) — holds `query`, case
+ *  aside, in the list's own order. A blank query (spaces only) keeps every
+ *  row. */
+export function filterNewTabRows(rows: readonly NewTabRow[], query: string): NewTabRow[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [...rows];
+  return rows.filter((r) => r.name.toLowerCase().includes(q) || r.location.toLowerCase().includes(q));
 }
 
 /** The page's sections, in their fixed order, each holding at most
- *  NEW_TAB_SECTION_MAX rows. Projects is always drawn, and Canvases wherever
+ *  NEW_TAB_SECTION_MAX rows. Apps is always drawn, and Canvases wherever
  *  the feature is on — each is headed by its "+" row, the door an empty kind
  *  wants; Favourites and Recent files are left out when they have no rows.
  *  A section named in `expanded` (its "See more" was pressed) holds every
- *  row it has, in the same order: Projects and Canvases last used first,
+ *  row it has, in the same order: Apps and Canvases last used first,
  *  Favourites in the sidebar's. Recent files has no "See more". */
 export function newTabSections(input: NewTabInput, expanded: ReadonlySet<NewTabSectionId> = new Set()): NewTabSection[] {
   const { projects, canvases, favourites, recent } = newTabRows(input);

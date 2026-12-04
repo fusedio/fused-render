@@ -27,6 +27,7 @@ import { ApprovalCard } from "./ApprovalCard";
 import { HandBackRow, HandoverNote } from "./HandoverCard";
 import { SetupLines } from "./SetupLines";
 import { ChromeInstall } from "./ChromeInstall";
+import { FixButton } from "@platform/ui/FixButton";
 import { endsOnNoBrowser } from "../lib/setup";
 
 const EMPTY: BotEvent[] = [];
@@ -830,6 +831,11 @@ export function Thread({ b, threadRef, searchQ, onSearchCount, onReact, onReply,
     if (b.control && hoSeq == null) content.push(<HandoverNote key="handover" b={b} />);
     // The task could not start for want of a browser: inside WSL the fix is a button, right under the error.
     if (endsOnNoBrowser(evs)) content.push(<ChromeInstall key="chromeinstall" after="Send your message again." />);
+    // …and when it failed for want of Claude (missing, signed out), the button to the screen that fixes that.
+    const lastEv = evs[evs.length - 1];
+    if (lastEv?.role === "error" && lastEv.fix) {
+      content.push(<div key="fixbutton" className="thread-fix"><FixButton fix={lastEv.fix} /></div>);
+    }
   }
 
   return (

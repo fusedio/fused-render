@@ -91,6 +91,34 @@ def test_a_native_door_opens_in_the_front_host_else_a_window():
     assert m.host_window() is None
 
 
+def test_a_launcher_pick_skips_the_host_and_opens_a_window():
+    # D1571: the ⌥Space launcher passes as_tab=False — a window, never a tab
+    # of the front host; the default (the Dock, Window → Tasks) keeps the tab.
+    mw = _mw()
+    host = _win(host=True)
+    host.current_url = lambda: APP + "/"
+    m = _manager(mw, host)
+    m.show_page = mw.WindowManager.show_page.__get__(m)
+    m.show_page("/tasks", as_tab=False)
+    assert m.opened == [APP + "/tasks"] and host.scripts == []
+    m.show_page("/tasks")
+    assert m.opened == [APP + "/tasks"] and len(host.scripts) == 1
+
+
+def test_a_launcher_bot_pick_skips_a_hosts_bots_tab(monkeypatch):
+    mw = _mw()
+    host = _win(host=True)
+    host.current_url = lambda: APP + "/"
+    m = _manager(mw, host)
+    m.show_bot = mw.WindowManager.show_bot.__get__(m)
+    monkeypatch.setattr(mw, "_host_has_bots_tab", lambda _url: True)
+    m.show_bot("b1", as_tab=False)
+    assert len(m.opened) == 1 and m.opened[0].startswith(APP + "/bots")
+    assert host.scripts == []
+    m.show_bot("b1")
+    assert len(m.opened) == 1 and len(host.scripts) == 1
+
+
 def test_an_unheard_tab_hands_back_a_window_and_drops_the_flag(monkeypatch):
     mw = _mw()
     from PyObjCTools import AppHelper

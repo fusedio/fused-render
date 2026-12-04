@@ -3,6 +3,8 @@
 #import "FRChromiumView.h"
 #import "FRChromiumInternal.h"
 
+#import <QuartzCore/QuartzCore.h>
+
 #include <map>
 #include <string>
 #include <vector>
@@ -106,6 +108,8 @@ enum FRMenuCommand {
 - (void)requestPointerLockForFrame:(CefRefPtr<CefFrame>)frame;
 - (void)releasePointerLockForFrame:(CefRefPtr<CefFrame>)frame;
 - (void)endPointerLock;
+- (void)resizeAckWidth:(double)w height:(double)h scale:(double)dpr;
+- (void)resetResizeAck;
 @end
 
 // A DevTools window CEF opens for Inspect Element: its own top-level window,
@@ -169,6 +173,12 @@ class FRClient : public CefClient,
       } else {
         [view_ releasePointerLockForFrame:frame];
       }
+      return true;
+    }
+    if (message->GetName() == fused::kResizeAck) {
+      if (!frame || !frame->IsMain()) return true;
+      CefRefPtr<CefListValue> a = message->GetArgumentList();
+      [view_ resizeAckWidth:a->GetDouble(0) height:a->GetDouble(1) scale:a->GetDouble(2)];
       return true;
     }
     if (message->GetName() != fused::kScriptMessage) return false;
@@ -281,6 +291,8 @@ class FRClient : public CefClient,
                    TransitionType transition_type) override {
     // A new document in the frame that held the pointer lock: the lock ends.
     [view_ releasePointerLockForFrame:frame];
+    // A new main document must answer resizes itself before the view waits on it.
+    if (frame->IsMain()) [view_ resetResizeAck];
   }
 
   void OnLoadEnd(CefRefPtr<CefBrowser> browser,
@@ -368,6 +380,7 @@ class FRClient : public CefClient,
                                  int error_code,
                                  const CefString &error_string) override {
     [view_ endPointerLock];
+    [view_ resetResizeAck];
     id<FRChromiumViewDelegate> d = delegate();
     if ([d respondsToSelector:@selector(chromiumViewRenderProcessDidTerminate:)]) {
       [d chromiumViewRenderProcessDidTerminate:view_];
@@ -797,6 +810,18 @@ class FRClient : public CefClient,
   NSArray *_lockObservers;
   CGFloat _lockDX, _lockDY;  // movement not yet sent
   BOOL _lockFlushQueued;
+  // Live-resize sync (see "live resize" below): the page's last report in
+  // device pixels, whether this document reports at all, and this drag's
+  // consecutive timeouts.
+  double _ackPixelWidth, _ackPixelHeight, _ackScale;
+  BOOL _ackArmed;
+  int _resizeMisses;
+  NSArray *_fullscreenTransitionObservers;
+  BOOL _fullscreenTransition;  // AppKit's full-screen animation is running
+  NSUInteger _fullscreenTransitionGen;  // which transition a fallback belongs to
+  // RESIZE_LOG without the wait: the size change still unanswered, and when.
+  NSSize _loggedSize;
+  CFTimeInterval _loggedAt;
 }
 
 @synthesize URL = _URL;
@@ -824,6 +849,34 @@ class FRClient : public CefClient,
         me->_browser->GetHost()->ExitFullscreen(true);
       }
     }];
+    // AppKit's full-screen animation resizes the window in live resize too:
+    // no waiting there (Chromium's own sync skips it as well, crbug 875707).
+    NSMutableArray *transition = [NSMutableArray array];
+    for (NSString *name in @[ NSWindowWillEnterFullScreenNotification,
+                              NSWindowWillExitFullScreenNotification ]) {
+      [transition addObject:[[NSNotificationCenter defaultCenter]
+          addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *note) {
+        FRChromiumView *me = weakSelf;
+        if (!me || note.object != me.window) return;
+        me->_fullscreenTransition = YES;
+        // A transition that fails posts no Did… notification: never stay
+        // stuck. Only THIS transition's flag, though — a later one's stays.
+        NSUInteger gen = ++me->_fullscreenTransitionGen;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+          FRChromiumView *later = weakSelf;
+          if (later && later->_fullscreenTransitionGen == gen) later->_fullscreenTransition = NO;
+        });
+      }]];
+    }
+    for (NSString *name in @[ NSWindowDidEnterFullScreenNotification,
+                              NSWindowDidExitFullScreenNotification ]) {
+      [transition addObject:[[NSNotificationCenter defaultCenter]
+          addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *note) {
+        FRChromiumView *me = weakSelf;
+        if (me && note.object == me.window) me->_fullscreenTransition = NO;
+      }]];
+    }
+    _fullscreenTransitionObservers = transition;
     // The window going out of sight (covered, minimised, another Space) or
     // back: the page pauses its CSS loops meanwhile (syncOcclusion).
     _occlusionObserver = [[NSNotificationCenter defaultCenter]
@@ -842,6 +895,7 @@ class FRClient : public CefClient,
   [self endPointerLock];
   if (_fullscreenObserver) [[NSNotificationCenter defaultCenter] removeObserver:_fullscreenObserver];
   if (_occlusionObserver) [[NSNotificationCenter defaultCenter] removeObserver:_occlusionObserver];
+  for (id o in _fullscreenTransitionObservers) [[NSNotificationCenter defaultCenter] removeObserver:o];
   [_engine unregisterView:self];
 }
 
@@ -1012,12 +1066,192 @@ class FRClient : public CefClient,
     bv.frame = self.bounds;
     bv.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
   }
+  [self stillChromiumLayers];
+}
+
+// ---- no implicit animation on Chromium's layers ----
+//
+// An Alloy browser in a plain NSView draws through its own compositor, whose
+// output Chromium hangs under the web view's layer as bare CALayers
+// (ui::DisplayCALayerTree: a flipped container that autoresizes with the view,
+// holding the CALayerHost of the GPU process's content). A bare layer has no
+// view as its delegate, so Core Animation gives every bounds/position change
+// its implicit 0.25 s animation: each resize step the container glided to the
+// new size instead of snapping, and the page visibly chased the window edge,
+// over- and undershooting through a drag and still settling after the mouse
+// stopped. (In Chrome the page draws into the window's views compositor
+// instead, so this tree never exists there.) Every such layer gets a no-op
+// action for the geometry keys, re-applied on each layout because Chromium
+// swaps the CALayerHost when its CAContext changes.
+
+static BOOL FREnvFlag(const char *name, BOOL fallback);
+
+static NSDictionary<NSString *, id<CAAction>> *FRNoGeometryActions(void) {
+  static NSDictionary *actions = @{
+    @"bounds" : [NSNull null],
+    @"position" : [NSNull null],
+    @"frame" : [NSNull null],
+    @"anchorPoint" : [NSNull null],
+    @"transform" : [NSNull null],
+    @"sublayerTransform" : [NSNull null],
+    @"contents" : [NSNull null],
+    @"contentsScale" : [NSNull null],
+    @"sublayers" : [NSNull null],
+    @"onOrderIn" : [NSNull null],
+    @"onOrderOut" : [NSNull null],
+  };
+  return actions;
+}
+
+static void FRStillLayers(CALayer *layer, int depth, BOOL log) {
+  for (CALayer *sub in layer.sublayers) {
+    BOOL viewBacked = [sub.delegate isKindOfClass:[NSView class]];
+    if (log) {
+      NSLog(@"FRChromiumView layer %*s%@ %@ delegate=%@ autoresize=0x%x actions=%@", depth * 2, "",
+            NSStringFromClass([sub class]), NSStringFromRect(NSRectFromCGRect(sub.frame)),
+            sub.delegate ? NSStringFromClass([(NSObject *)sub.delegate class]) : @"nil",
+            sub.autoresizingMask, sub.actions ? @"set" : @"default");
+    }
+    // A view's own layer already answers NSNull through its view.
+    if (!viewBacked && sub.actions != FRNoGeometryActions()) sub.actions = FRNoGeometryActions();
+    if (depth < 8) FRStillLayers(sub, depth + 1, log);
+  }
+}
+
+- (void)stillChromiumLayers {
+  static BOOL loggedTree = NO;
+  // Logged once, during the first drag: by then the tree holds the content.
+  BOOL log = !loggedTree && _browser && self.inLiveResize &&
+             FREnvFlag("FUSED_RENDER_CHROMIUM_RESIZE_LOG", NO);
+  if (log) loggedTree = YES;
+  FRStillLayers(self.layer, 0, log);
 }
 
 - (void)setFrameSize:(NSSize)newSize {
+  NSSize oldSize = self.frame.size;
   [super setFrameSize:newSize];
   [self layoutBrowserView];
   if (_browser) _browser->GetHost()->NotifyMoveOrResizeStarted();
+  if (!NSEqualSizes(oldSize, newSize)) [self waitForFrameAtSize:newSize];
+}
+
+// ---- live resize ----
+//
+// The window's new frame commits at the end of this run-loop turn; the page's
+// frame at the new size arrives from the renderer and GPU processes some
+// frames later, so the content trailed the window edge through a whole drag,
+// over the view's background. Chrome's windows (and WKWebView) hold the
+// window's commit until the content has caught up; a browser in a plain
+// NSView gets nothing of the kind from CEF (FRChromiumEngine pumpUntil:). So
+// while the user drags the window's edge, each size change waits here,
+// running CEF, for the page's report that it has drawn at that size
+// (kResizeAck, FRCefApp.cc) — bounded, and only for a document that has
+// reported before. A page too slow to answer twice running is left to catch
+// up on its own for the rest of the drag: the drag must never stall.
+// FUSED_RENDER_CHROMIUM_RESIZE_SYNC=0 turns the wait off;
+// FUSED_RENDER_CHROMIUM_RESIZE_LOG=1 logs each wait (with the wait off, how
+// long the page took to draw each size anyway).
+//
+// The pump runs whatever CEF has queued, inside setFrameSize: — a delegate
+// callback included (a JS alert's modal, a page closing its window). The
+// view survives it (the wait holds a strong reference and re-checks its
+// browser), and a close ends the wait at once.
+
+// Chrome's own bound (NativeWidgetNSWindowBridge's kUIPaintTimeout). At
+// 100 ms a heavy page (the shell's Home redraws a resize in 45–95 ms) timed
+// out every few dozen steps, and each timeout let the window commit ahead of
+// the content: a visible lurch.
+static const double kResizeWaitMs = 500;
+static const int kResizeMaxMisses = 2;
+
+static BOOL FREnvFlag(const char *name, BOOL fallback) {
+  const char *v = getenv(name);
+  if (!v || !*v) return fallback;
+  return !(strcmp(v, "0") == 0 || strcasecmp(v, "false") == 0 || strcasecmp(v, "off") == 0);
+}
+
+static BOOL FRResizeLog(void) {
+  static BOOL log = FREnvFlag("FUSED_RENDER_CHROMIUM_RESIZE_LOG", NO);
+  return log;
+}
+
+- (void)resizeAckWidth:(double)w height:(double)h scale:(double)dpr {
+  if (FRResizeLog() && !_ackArmed) {
+    NSLog(@"FRChromiumView resize ack armed: page reports %.0fx%.0f @%.2fx", w, h, dpr);
+  }
+  _ackPixelWidth = w * dpr;
+  _ackPixelHeight = h * dpr;
+  _ackScale = dpr;
+  _ackArmed = YES;
+  // With the wait off, how long the page took anyway: the baseline.
+  if (_loggedAt > 0 && self.window &&
+      [self pageMatchesSize:_loggedSize backing:self.window.backingScaleFactor ?: 1]) {
+    NSLog(@"FRChromiumView resize %.0fx%.0f: drawn after %.1f ms (no wait)",
+          _loggedSize.width, _loggedSize.height, (CACurrentMediaTime() - _loggedAt) * 1000.0);
+    _loggedAt = 0;
+  }
+}
+
+- (void)resetResizeAck {
+  _ackArmed = NO;
+}
+
+- (void)viewWillStartLiveResize {
+  [super viewWillStartLiveResize];
+  _resizeMisses = 0;
+}
+
+- (void)viewDidEndLiveResize {
+  [super viewDidEndLiveResize];
+  _resizeMisses = 0;
+}
+
+/// Has the page reported a frame at this view size? Device pixels, so page
+/// zoom cancels out; the slack covers innerWidth's rounding at that zoom.
+- (BOOL)pageMatchesSize:(NSSize)size backing:(CGFloat)backing {
+  double slack = ceil(MAX(_ackScale, backing)) + 1;
+  return fabs(_ackPixelWidth - size.width * backing) <= slack &&
+         fabs(_ackPixelHeight - size.height * backing) <= slack;
+}
+
+- (void)waitForFrameAtSize:(NSSize)size {
+  static BOOL enabled = FREnvFlag("FUSED_RENDER_CHROMIUM_RESIZE_SYNC", YES);
+  BOOL log = FRResizeLog();
+  if (!_browser || !self.inLiveResize || _fullscreenTransition) return;
+  if (!enabled) {
+    if (log) {
+      _loggedSize = size;
+      _loggedAt = CACurrentMediaTime();
+    }
+    return;
+  }
+  if (!_ackArmed) {
+    if (log) NSLog(@"FRChromiumView resize %.0fx%.0f: page not armed, no wait", size.width, size.height);
+    return;
+  }
+  if (_resizeMisses >= kResizeMaxMisses) return;
+  NSWindow *window = self.window;
+  if (!window.visible || [self windowOccluded] || self.isHiddenOrHasHiddenAncestor) return;
+  if (size.width < 1 || size.height < 1) return;
+  if (_engine.isPumping) return;  // a resize from inside CEF's own work: never nest
+  CGFloat backing = window.backingScaleFactor ?: 1;
+  if ([self pageMatchesSize:size backing:backing]) return;
+  // The pump below can run anything CEF has queued, a close included: keep
+  // this view alive through it and re-check what it reads.
+  FRChromiumView *me = self;
+  CFTimeInterval start = CACurrentMediaTime();
+  BOOL ok = [_engine pumpUntil:^BOOL {
+    return !me->_browser || !me->_ackArmed || [me pageMatchesSize:size backing:backing];
+  } timeoutMilliseconds:kResizeWaitMs];
+  if (ok) {
+    _resizeMisses = 0;
+  } else {
+    _resizeMisses++;
+  }
+  if (log) {
+    NSLog(@"FRChromiumView resize %.0fx%.0f: %s after %.1f ms", size.width, size.height,
+          ok ? "drawn" : "timed out", (CACurrentMediaTime() - start) * 1000.0);
+  }
 }
 
 - (void)viewDidMoveToWindow {

@@ -752,16 +752,19 @@ export function reflowToColumns(layout: HomeLayout, cols: number): Map<string, R
 
 // ---- Presets and tile swap -------------------------------------------------
 
-export type PresetId = "legacy" | "builder" | "mission" | "files" | "focus" | "canvas";
+export type PresetId = "legacy" | "builder" | "studio" | "mission" | "files" | "focus" | "canvasfocus" | "canvasmid" | "canvas";
 
 /** `canvases`: the preset places CANVASES_SOURCES tiles, so the layout bar
     offers it only with the Canvases switch on. */
 export const PRESETS: { id: PresetId; name: string; blurb: string; canvases?: true }[] = [
   { id: "legacy", name: "Legacy", blurb: "Search, then your apps, sessions and recent files." },
   { id: "builder", name: "Builder", blurb: "A big prompt box with your bots beside it." },
+  { id: "studio", name: "Studio", blurb: "Builder, then your Claude sessions and recent files." },
   { id: "mission", name: "Mission control", blurb: "Tasks board first, bots and the index at a glance." },
   { id: "files", name: "Files", blurb: "Search and recent files lead; bookmarks beside them." },
   { id: "focus", name: "Focus", blurb: "Just search and the build box." },
+  { id: "canvasfocus", name: "Canvas focus", blurb: "Search and one wide row of canvases.", canvases: true },
+  { id: "canvasmid", name: "Canvas essentials", blurb: "Canvases beside your S3 files, then tasks and apps.", canvases: true },
   { id: "canvas", name: "Canvas", blurb: "Canvases and community apps first, then your files, bots and tasks.", canvases: true },
 ];
 
@@ -804,6 +807,13 @@ function presetRows(id: PresetId, folderId?: string): PresetRow[] {
         { source: "apps", x: 0, y: 5, size: "2x2", format: "icons" },
         { source: "tasks", x: 4, y: 5, size: "2x2", format: "list" },
       ];
+    case "studio":
+      // Builder's five tiles as they are, and a row of what was worked on.
+      return [
+        ...presetRows("builder"),
+        { source: "sessions", x: 0, y: 9, size: "2x2", format: "list" },
+        { source: "recents", x: 4, y: 9, size: "2x2", format: "cards" },
+      ];
     case "mission":
       return [
         { source: "search", x: 0, y: 0, size: "4x1" },
@@ -829,6 +839,19 @@ function presetRows(id: PresetId, folderId?: string): PresetRow[] {
         { source: "search", x: 0, y: 0, size: "4x1" },
         { source: "build", x: 0, y: 1, size: "4x1" },
       ];
+    case "canvasfocus":
+      return [
+        { source: "search", x: 0, y: 0, size: "4x1" },
+        { source: "canvases", x: 0, y: 1, size: "4x1", format: "icons", custom: { cols: 8, rows: 4 } },
+      ];
+    case "canvasmid":
+      return [
+        { source: "search", x: 0, y: 0, size: "4x1" },
+        { source: "canvases", x: 0, y: 1, size: "2x2", format: "icons" },
+        { source: "s3", x: 4, y: 1, size: "2x2", format: "list" },
+        { source: "tasks", x: 0, y: 5, size: "2x2", format: "list" },
+        { source: "apps", x: 4, y: 5, size: "2x2", format: "icons" },
+      ];
     case "canvas":
       return [
         { source: "search", x: 0, y: 0, size: "4x1" },
@@ -842,10 +865,12 @@ function presetRows(id: PresetId, folderId?: string): PresetRow[] {
   }
 }
 
-/** A preset as a plain layout document with fresh ids. Files shows a bookmark
+/** A preset as a plain layout document with fresh ids, or stable
+    `<idPrefix>-<source>` ids (DEFAULT_LAYOUT's are `default-`), which mark a
+    layout written for the user rather than picked. Files shows a bookmark
     folder when it is given one, else bots in that slot. */
-export function presetLayout(id: PresetId, opts: { folderId?: string } = {}): HomeLayout {
-  const widgets = presetRows(id, opts.folderId).map((r) => widgetFromRow(r));
+export function presetLayout(id: PresetId, opts: { folderId?: string; idPrefix?: string } = {}): HomeLayout {
+  const widgets = presetRows(id, opts.folderId).map((r) => widgetFromRow(r, opts.idPrefix ? `${opts.idPrefix}-${r.source}` : undefined));
   return { version: LAYOUT_VERSION, widgets: sortByPosition(widgets) };
 }
 

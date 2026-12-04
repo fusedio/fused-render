@@ -94,6 +94,42 @@ describe("remoteSync", () => {
     expect(s.retry).toBe(false);
   });
 
+  test("an index left out of the selection is not on this computer, and offers Sync, not Retry", () => {
+    const s = remoteSync(row({ selected: false, state: "absent", version: null, rows: 0 }));
+    expect(s).toEqual({
+      kind: "unselected",
+      label: "Not on this computer",
+      detail: "",
+      counts: false,
+      open: false,
+      retry: false,
+      sync: true,
+    });
+  });
+
+  test("left out wins over being indexed and over behind, so Sync is always offered", () => {
+    expect(remoteSync(row({ selected: false, state: "absent", crawled: false })).kind).toBe("unselected");
+    expect(remoteSync(row({ selected: false, state: "error", error: "network down" })).kind).toBe("unselected");
+  });
+
+  test("a copy left out after it was downloaded still opens, but is not kept up to date", () => {
+    const s = remoteSync(row({ selected: false, version: 3, server_version: 9 }));
+    expect(s.kind).toBe("unselected");
+    expect(s.label).toBe("Not kept up to date");
+    expect(s.open).toBe(true);
+    expect(s.counts).toBe(true);
+    expect(s.sync).toBe(true);
+  });
+
+  test("a Sync in flight reads as syncing, not as left out", () => {
+    expect(remoteSync(row({ selected: false, syncing: true, state: "absent" })).kind).toBe("syncing");
+  });
+
+  test("selected true or absent (an older server) changes nothing", () => {
+    expect(remoteSync(row({ selected: true })).kind).toBe("current");
+    expect(remoteSync(row({ selected: undefined })).kind).toBe("current");
+  });
+
   test("a server older than the version fields reads as up to date when ready", () => {
     const s = remoteSync(row({ server_version: undefined, crawled: undefined }));
     expect(s.kind).toBe("current");

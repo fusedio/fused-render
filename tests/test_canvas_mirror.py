@@ -138,7 +138,7 @@ def test_the_status_has_the_shape_the_page_reads(harness):
     assert set(status) == {
         "env", "state", "last_state", "trigger", "started_at", "finished_at", "done",
         "total", "last_line", "counts", "scopes", "error", "live_orphans", "mirrored",
-        "root", "held", "eligible", "skip_reason", "layout"}
+        "root", "held", "eligible", "skip_reason", "layout", "fix"}
     assert status["layout"] == {"deferred": {}, "conflicts": {}, "blocked": "", "error": ""}
     assert status["state"] == "idle" and status["finished_at"] is None
     assert status["counts"] == {k: 0 for k in canvas_mirror.COUNT_KEYS}
@@ -147,7 +147,7 @@ def test_the_status_has_the_shape_the_page_reads(harness):
     assert status["eligible"] is True and status["skip_reason"] is None
     assert set(canvas_mirror.summary(ENV)) == {
         "state", "last_state", "done", "total", "finished_at", "mirrored", "error",
-        "eligible", "skip_reason"}
+        "eligible", "skip_reason", "fix"}
     # Reading the status creates nothing and runs nothing.
     assert not harness.base.exists() and _mirror_calls(harness) == []
 

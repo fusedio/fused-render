@@ -165,10 +165,20 @@ import zipfile
 import zlib
 from collections.abc import Callable, Iterable
 
-from fastapi import APIRouter, Body, Header, WebSocket, WebSocketDisconnect
+from fastapi import (
+    APIRouter,
+    Body,
+    File,
+    Form,
+    Header,
+    UploadFile,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.responses import JSONResponse, Response
 
 from fused_render import _canvas_saved, canvas_marker, canvas_snapshot, canvas_sync_state
+from fused_render import fixes as _fixes
 from fused_render._platform import is_within
 from fused_render.fusedcli import (
     CUSTOM_WORKBENCH_ENV,
@@ -976,6 +986,13 @@ def _require_fused(x_fused: str | None) -> JSONResponse | None:
 
 def _error(message: str, status: int = 400) -> JSONResponse:
     return JSONResponse({"error": message}, status_code=status)
+
+
+def _signed_out(message: str = "not signed in to Fused — sign in first") -> JSONResponse:
+    """The 409 for "no `fused login` for this env". Carries `fix` (fixes.py)
+    because the cause is known HERE, so the Canvases page's error banners draw
+    a "Sign in to Fused" button instead of guessing from the words."""
+    return JSONResponse({"error": message, "fix": _fixes.FUSED_LOGIN}, status_code=409)
 
 
 def _busy(message: str) -> JSONResponse:
@@ -1787,7 +1804,7 @@ def api_canvases_whoami(env: str = "", x_fused: str | None = Header(default=None
     # which opens a tab nobody asked for and holds localhost:3000 for 30 s —
     # the port the Sign in button then finds taken (loopback_port.py).
     if not _logged_in(env):
-        return _error("not signed in to Fused — sign in first", 409)
+        return _signed_out()
     result = _whoami_result(env)
     if result[0] == "err":
         return _error(result[1], result[2])
@@ -2066,6 +2083,10 @@ def api_canvases_token(env: str = "", x_fused: str | None = Header(default=None)
         return bad
     token, problem, status = access_token(env)
     if token is None:
+        # 409 is access_token's one "not signed in" answer (every other
+        # failure is a 502), so it is the one that names the sign-in fix.
+        if status == 409:
+            return _signed_out(problem or "not signed in to Fused")
         return _error(problem or "could not read the fused access token", status)
     return {"access_token": token}
 
@@ -2940,7 +2961,7 @@ def api_canvases_list(
     if bad is not None:
         return bad
     if not _logged_in(env):
-        return _error("not signed in to Fused — sign in first", 409)
+        return _signed_out()
     canvases, err, stale = _list_entries(env, allow_stale=not fresh)
     if err is not None:
         return err
@@ -3001,7 +3022,7 @@ def api_canvases_previews(
     if bad is not None:
         return bad
     if not _logged_in(env):
-        return _error("not signed in to Fused — sign in first", 409)
+        return _signed_out()
     ids = body.get("ids")
     if not isinstance(ids, list):
         return _error("'ids' must be a list of collection ids")
@@ -3119,7 +3140,7 @@ def api_canvases_favourites(env: str = "", x_fused: str | None = Header(default=
     if bad is not None:
         return bad
     if not _logged_in(env):
-        return _error("not signed in to Fused — sign in first", 409)
+        return _signed_out()
     data, err = _run_favourites_shim(env, {"op": "get"})
     if err is not None:
         return err
@@ -3137,7 +3158,7 @@ def api_canvases_favourite(body: dict = Body(...), x_fused: str | None = Header(
     if bad is not None:
         return bad
     if not _logged_in(env):
-        return _error("not signed in to Fused — sign in first", 409)
+        return _signed_out()
     cid = body.get("id")
     if not isinstance(cid, str) or not _COLLECTION_ID_RE.fullmatch(cid):
         return _error("'id' must be a collection id")
@@ -3162,7 +3183,7 @@ def api_canvases_create(body: dict = Body(...), x_fused: str | None = Header(def
     if bad is not None:
         return bad
     if not _logged_in(env):
-        return _error("not signed in to Fused — sign in first", 409)
+        return _signed_out()
     proc, err = _run_cli(["workbench", "canvas", "create", name], LIST_TIMEOUT, env)
     if err is not None:
         return err
@@ -3234,6 +3255,138 @@ def _seed_default_udf(env: str, name: str) -> None:
                            key, err.body.decode("utf-8", "replace"))
 
 
+# The catalog's "Upload zip": a canvas export (`fused workbench canvas
+# export`/`pull`'s TOML zip, or a zipped clone folder) becomes a NEW canvas.
+# Caps sized for a canvas (source files and a TOML), still bounding a bomb.
+IMPORT_MAX_UPLOAD_BYTES = 100 * 1024 * 1024
+IMPORT_MAX_ENTRIES = 5000
+IMPORT_MAX_ENTRY_BYTES = 50 * 1024 * 1024
+IMPORT_MAX_TOTAL_BYTES = 200 * 1024 * 1024
+
+
+def _import_root(staging: str) -> str | None:
+    """The folder of an unpacked upload that holds `canvas.toml`: the top
+    level, or the one folder a zipped canvas folder unpacks to. None when
+    neither (zero or several candidate folders). Finder's `__MACOSX` and
+    dot-entries never count."""
+    if os.path.isfile(os.path.join(staging, "canvas.toml")):
+        return staging
+    dirs = [
+        d for d in os.listdir(staging)
+        if d != "__MACOSX" and not canvas_snapshot.ignored_dir(d)
+        and os.path.isdir(os.path.join(staging, d))
+    ]
+    if len(dirs) == 1 and os.path.isfile(os.path.join(staging, dirs[0], "canvas.toml")):
+        return os.path.join(staging, dirs[0])
+    return None
+
+
+def _import_ignore(directory: str, names: list[str]) -> list[str]:
+    """copytree filter: what a push must never ship from an uploaded folder —
+    a clone's sync leftovers (dot-dirs, IGNORED_DIRNAMES), its marker, and
+    Finder's `__MACOSX`."""
+    out = []
+    for n in names:
+        if n in ("__MACOSX", canvas_marker.MARKER_NAME):
+            out.append(n)
+        elif canvas_snapshot.ignored_dir(n) and os.path.isdir(os.path.join(directory, n)):
+            out.append(n)
+    return out
+
+
+@router.post("/api/canvases/import")
+def api_canvases_import(
+    file: UploadFile = File(...),
+    name: str = Form(default=""),
+    env: str = Form(default=""),
+    x_fused: str | None = Header(default=None),
+):
+    """Create canvas `name` from an uploaded canvas zip.
+
+    Unpacked through `zip_import`'s guards into a scratch `<tmp>/<name>`,
+    its canvas.toml renamed to `name`, then `fused workbench canvas push`
+    — which validates the folder and creates the canvas on a miss. A name
+    already in the account is refused (a push to it would REPLACE its UDFs),
+    judged on a fresh listing right before the push. The caller clones and
+    opens the canvas, exactly as after Create.
+
+    A plain `def`: the push can take PUSH_TIMEOUT, and an `async def` would
+    hold the event loop for it. The upload is read off `UploadFile.file`."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    if not _NAME_RE.fullmatch(name):
+        return _error("'name' must be a canvas name (letters, digits, underscore)")
+    env, bad = _require_env(env)
+    if bad is not None:
+        return bad
+    if not _logged_in(env):
+        return _error("not signed in to Fused — sign in first", 409)
+    data = file.file.read(IMPORT_MAX_UPLOAD_BYTES + 1)
+    if len(data) > IMPORT_MAX_UPLOAD_BYTES:
+        return _error(f"the zip is larger than {IMPORT_MAX_UPLOAD_BYTES // (1024 * 1024)} MB", 413)
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        return _error("the uploaded file is not a valid .zip")
+    from fused_render import zip_import
+
+    with tempfile.TemporaryDirectory(prefix="fused-canvas-import-") as scratch:
+        staging = os.path.join(scratch, "unpacked")
+        try:
+            zip_import.extract_to_staging(
+                zf,
+                staging,
+                max_entries=IMPORT_MAX_ENTRIES,
+                max_entry_bytes=IMPORT_MAX_ENTRY_BYTES,
+                max_total_bytes=IMPORT_MAX_TOTAL_BYTES,
+            )
+        except (zip_import.ZipRejected, zip_import.ZipTooLarge) as e:
+            return _error(str(e))
+        except (OSError, zipfile.BadZipFile) as e:
+            return _error(f"could not unpack the zip: {e}")
+        root = _import_root(staging)
+        if root is None:
+            return _error(
+                "not a canvas zip: no canvas.toml at its top level or in its one folder"
+            )
+        target = os.path.join(scratch, "canvas", name)
+        shutil.copytree(root, target, ignore=_import_ignore)
+        _patch_toml_name(target, None, name)
+
+        entries, err, _stale = _list_entries(env)
+        if err is not None:
+            return err
+        # Case-insensitive, like the dialog's rule: the server's by-name
+        # lookup is what push resolves against, and a near-miss is refused
+        # rather than risk replacing a canvas's UDFs.
+        if any(str(e.get("name", "")).lower() == name.lower() for e in entries):
+            return _error(f"a canvas named {name!r} already exists — pick another name", 409)
+        _, err = _run_cli(
+            ["workbench", "canvas", "push", target, "--canvas", name], PUSH_TIMEOUT, env
+        )
+        _cli_cache_clear()
+        if err is not None:
+            # Validation fails before push creates anything; a failure after
+            # the create (the import call) would leave an empty canvas holding
+            # the name, so a retry reads "taken". It was absent a moment ago:
+            # remove it, best effort.
+            # By id, so it can only hit the canvas that just appeared.
+            after, list_err, _ = _list_entries(env)
+            made = [e.get("id") for e in after or [] if e.get("name") == name and e.get("id")]
+            if list_err is None and len(made) == 1:
+                _, del_err = _run_cli(
+                    ["workbench", "canvas", "delete", made[0], "--id"], LIST_TIMEOUT, env
+                )
+                if del_err is not None:
+                    logger.warning("canvas %s: empty canvas left by a failed import",
+                                   _sync_key(env, name))
+                _cli_cache_clear()
+            return err
+    logger.info("canvas %s: imported from an uploaded zip", _sync_key(env, name))
+    return {"ok": True, "name": name}
+
+
 @router.post("/api/canvases/logout")
 def api_canvases_logout(env: str = "", x_fused: str | None = Header(default=None)):
     guard = _require_fused(x_fused)
@@ -3300,7 +3453,7 @@ def api_canvases_clone(body: dict = Body(...), x_fused: str | None = Header(defa
     if bad is not None:
         return bad
     if not _logged_in(env):
-        return _error("not signed in to Fused — sign in first", 409)
+        return _signed_out()
     # Fetch/refresh the `workbench` skills, whose names the CLAUDE.md seeded
     # below uses (`workbench:canvas-toml` and friends), and publish the root for
     # the session in the right pane. A canvases path is the right moment for it:
@@ -8312,7 +8465,7 @@ def api_canvases_delete(body: dict = Body(...), x_fused: str | None = Header(def
     if bad is not None:
         return bad
     if not _logged_in(env):
-        return _error("not signed in to Fused — sign in first", 409)
+        return _signed_out()
     # No mirror run of ours writes `user/<name>` back between the server
     # delete and the folder's removal (canvas_mirror.hold).
     from fused_render import canvas_mirror
@@ -8354,7 +8507,9 @@ def _delete_held(env: str, name: str):
         return JSONResponse(
             {"error": f"canvas {_sync_key(env, name)!r} is synced by another fused-render "
                       f"(pid {owner['pid']}, port {owner['port']}); delete it from there",
-             "code": "owned", "owner": owner}, status_code=409)
+             "code": "owned", "owner": owner,
+             # The canvas page takes sync over (or quits the other instance).
+             "fix": f"canvas-owned:{env}/{name}"}, status_code=409)
     lock_since = (canvas_sync_state.read_lock(lock_path) or {}).get("since")
     key = (env, name)
     with _SYNC_LOCK:
@@ -8410,11 +8565,12 @@ def _delete_held(env: str, name: str):
 _TOML_NAME_RE = re.compile(r'^name\s*=\s*"([A-Za-z0-9_]*)"[ \t]*$', re.M)
 
 
-def _patch_toml_name(clone: str, old: str, new: str) -> None:
+def _patch_toml_name(clone: str, old: str | None, new: str) -> None:
     """Best-effort: the clone's canvas.toml carries the canvas name as a
     top-level scalar (`name = "<old>"`, written by the CLI's pull) and every
     push ships it. Rewritten in the preamble only: a `name` under a table
-    is a node's, never the canvas's."""
+    is a node's, never the canvas's. `old=None` rewrites whatever name is
+    there (an uploaded zip names the canvas it was exported from)."""
     path = os.path.join(clone, "canvas.toml")
     try:
         with open(path, encoding="utf-8") as f:
@@ -8424,7 +8580,7 @@ def _patch_toml_name(clone: str, old: str, new: str) -> None:
     table = re.search(r"^\[", text, re.M)
     head_end = table.start() if table is not None else len(text)
     match = _TOML_NAME_RE.search(text, 0, head_end)
-    if match is None or match.group(1) != old:
+    if match is None or (old is not None and match.group(1) != old):
         return
     try:
         canvas_snapshot._write_atomic(
@@ -8485,7 +8641,7 @@ def api_canvases_rename(body: dict = Body(...), x_fused: str | None = Header(def
     if new == name:
         return {"ok": True, "env": env, "name": name, "old_name": name}
     if not _logged_in(env):
-        return _error("not signed in to Fused — sign in first", 409)
+        return _signed_out()
     # The server rename and the folder move run with this process's mirror
     # run stopped: one in flight would see the canvas under its new name and
     # write `user/<new>` between the two (canvas_mirror.hold).
@@ -8570,7 +8726,9 @@ def _rename_held(env: str, name: str, new: str):
         return JSONResponse(
             {"error": f"canvas {_sync_key(env, name)!r} is synced by another fused-render "
                       f"(pid {owner['pid']}, port {owner['port']}); rename it from there",
-             "code": "owned", "owner": owner}, status_code=409)
+             "code": "owned", "owner": owner,
+             # The canvas page takes sync over (or quits the other instance).
+             "fix": f"canvas-owned:{env}/{name}"}, status_code=409)
     lock_since = (canvas_sync_state.read_lock(lock_path) or {}).get("since")
     # The NEW name's writer lock too, for the same span: the folder move makes
     # `canvas.toml` visible under the new path before the merge base,
@@ -9744,7 +9902,8 @@ def api_canvases_sync_push(body: dict = Body(...), x_fused: str | None = Header(
             return JSONResponse(
                 {"error": f"canvas {_sync_key(env, name)!r} is synced by another fused-render "
                           f"(pid {owner['pid']}, port {owner['port']})",
-                 "code": "owned", "owner": owner}, status_code=409)
+                 "code": "owned", "owner": owner,
+                 "fix": f"canvas-owned:{env}/{name}"}, status_code=409)
         return JSONResponse(
             {"error": f"canvas {_sync_key(env, name)!r} is not being synced (no watcher is running)",
              "code": "no_watcher"}, status_code=409)
@@ -9975,7 +10134,10 @@ def api_canvases_fix(body: dict = Body(...), x_fused: str | None = Header(defaul
             # a 400 the page can act on — not a "failed to start" 500.
             return JSONResponse(res, status_code=400)
         if res.get("error") or not res.get("run_id"):
-            return _error(str(res.get("error") or "failed to start Claude session"), 500)
+            body = {"error": str(res.get("error") or "failed to start Claude session")}
+            if res.get("fix"):
+                body["fix"] = res["fix"]
+            return JSONResponse(body, status_code=500)
         run_id = str(res["run_id"])
         manager.active_fix_run_id = run_id
 

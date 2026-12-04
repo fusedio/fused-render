@@ -392,7 +392,7 @@ export function stripText(state: MergedSyncState, now: number): string {
 
 /** The body of a sync/start 409 that means "another process owns this
  *  clone", or null for any other failure (a 409 "not signed in" carries no
- *  code). Read flat (`{error, code, owner}`, the server's `_error` shape) and
+ *  code — only `fix: "fused-login"`, which FixButton reads). Read flat (`{error, code, owner}`, the server's `_error` shape) and
  *  tolerated under FastAPI's `detail`. */
 export function ownerFromError(e: unknown): SyncOwner | null {
   if (!e || typeof e !== "object") return null;

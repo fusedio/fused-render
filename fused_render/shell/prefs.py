@@ -30,6 +30,9 @@ Export action — opt-in, default off; see ``app_sharing_enabled``),
 in a scaled iframe — opt-in, default off; see ``live_previews_enabled``),
 **monitor_enabled** (whether the process Monitor — status-bar System chip
 and /monitor page — is offered; opt-in, default off; see ``monitor_enabled``),
+**spotlight_apps_enabled** (whether the macOS app keeps a launcher bundle per
+``~/Fused/app`` app in ``~/Applications/Fused Apps`` for Spotlight —
+experimental, opt-in, default off; see ``spotlight_apps_enabled``),
 **marketplace_enabled** and **contrib_enabled** (legacy, no longer read: the
 Community and the GitHub contribution loop were opt-in switches until
 2026-10-29 and are always on now — ``marketplace_enabled()`` and
@@ -48,6 +51,9 @@ desktop app, OFF for browser/CLI installs and dev runs; see
 by the Chromium engine the app ships instead of WKWebView — default ON,
 ``false`` opts out; see ``chromium_windows_enabled`` and
 `fused_render.chromium`),
+**remote_index_selected** (which S3 bucket indexes are kept on this machine,
+per Workbench environment and account; absent = all; written by the
+remote-index routes, not by this router — see ``REMOTE_INDEX_SELECTED_KEY``),
 and the **execution engine** for /api/run:
 
   * ``"fused"`` (default, D204) — the fused local compute backend (engine.py):
@@ -318,6 +324,16 @@ def native_windows_enabled() -> bool:
     return read_prefs().get("native_windows_enabled") is not False
 
 
+def spotlight_apps_enabled() -> bool:
+    """Whether the macOS app keeps one launcher bundle per app in
+    ``~/Fused/app`` under ``~/Applications/Fused Apps``, so ⌘Space, Launchpad
+    and the Dock open Fused apps (spotlight_apps.py). An Experimental flag,
+    default OFF (opt-in): only a stored ``true`` turns it on, and off removes
+    the bundles.
+    """
+    return read_prefs().get("spotlight_apps_enabled") is True
+
+
 def chromium_windows_enabled() -> bool:
     """Whether a NEW macOS app window is hosted by the Chromium (CEF) engine
     instead of WKWebView. Default ON (D1415: the app ships the engine); an
@@ -502,12 +518,13 @@ def chat_recap_enabled() -> bool:
 
 
 def experts_enabled() -> bool:
-    """Whether Experts are on (default off — experimental). Env `FUSED_RENDER_EXPERTS` "1"/"0" wins
-    both ways; else only a stored `true` is on. Off, no Bots rows, no routes, no task tools, no timers."""
+    """Whether Experts are on. DEFAULT ON (owner, 2026-12-03: "turn these flags on by default"). Env
+    `FUSED_RENDER_EXPERTS` "1"/"0" wins both ways; else only a stored `false` is off. Off, no Bots rows,
+    no routes, no task tools, no timers."""
     env = os.environ.get("FUSED_RENDER_EXPERTS")
     if env in ("1", "0"):
         return env == "1"
-    return read_prefs().get("experts_enabled") is True
+    return read_prefs().get("experts_enabled") is not False
 
 
 def breakout_enabled() -> bool:
@@ -536,12 +553,13 @@ def rail_extras_enabled() -> bool:
     views (the mode menu's entries, the active one left out) as doors above
     Git, each previewing the file that way in a rail card; and FREE PINS — a
     pinned rail window keeps its exact place and size and the rail's column
-    goes to a second, non-pinned window (up to four windows). Default off.
-    Same idiom as `canvas_shot_slow_fallback_enabled`: only a stored `true`
-    is on. The three switches it replaced (file views on the rail, the
+    goes to a second, non-pinned window (up to four windows). DEFAULT ON
+    (owner, 2026-12-03: "turn these flags on by default … it is stable
+    enough"): only a stored `false` is off, the `is not False` idiom of
+    `chat_recap_enabled`. The three switches it replaced (file views on the rail, the
     expandable rail, free rail pins) are ignored if still on disk.
     """
-    return read_prefs().get("rail_extras_enabled") is True
+    return read_prefs().get("rail_extras_enabled") is not False
 
 
 def left_rail_peek_enabled() -> bool:
@@ -549,8 +567,8 @@ def left_rail_peek_enabled() -> bool:
     hover card (owner, 2026-11-27: "Left sidebar preview"): Home, Search, AI
     Models, Community, each project, canvas and favourite get the Claude
     rail's window A card — hover to preview, a press inside keeps it, its pin
-    holds it — while a click on the icon still navigates. Default off. Same
-    idiom as `rail_extras_enabled`: only a stored `true` is on.
+    holds it — while a click on the icon still navigates. Default off: only a
+    stored `true` was on.
 
     TURNED OFF AND HIDDEN (owner, 2026-11-30): off for everybody — a stored
     `true` is ignored and Settings no longer draws its row. The code and the
@@ -565,9 +583,10 @@ def rail_section_cap_enabled() -> bool:
     opens the Tasks page on that section's projects (owner, 2026-11-30;
     SPEC §56 WS-27). Only means something with `workspace_tabs_enabled`, and
     is read with it through /api/config, so flipping it reloads the window.
-    Default off; only a stored `true` is on.
+    DEFAULT ON (owner, 2026-12-03, with `workspace_tabs_enabled`): only a
+    stored `false` is off.
     """
-    return read_prefs().get("rail_section_cap_enabled") is True
+    return read_prefs().get("rail_section_cap_enabled") is not False
 
 
 def browser_tabs_enabled() -> bool:
@@ -581,11 +600,14 @@ def browser_tabs_enabled() -> bool:
 
 def workspace_tabs_enabled() -> bool:
     """Whether the window is a WORKSPACE (D1514, SPEC §56): pages open as
-    tabs on the left, each a normal page in its own frame, with Home as the
-    fixed first tab. Read by the shell once per load through /api/config, so
-    flipping it reloads the window. Default off; only a stored `true` is on.
+    tabs on the left, each a normal page in its own frame; Home is the Fused
+    icon on the left. Read by the shell once per load through /api/config, so
+    flipping it reloads the window. DEFAULT ON (owner, 2026-12-03: "turn
+    these flags on by default for the user … it is stable enough"): only a
+    stored `false` is off, so an install that never touched the switch gets
+    the workspace and one that turned it off keeps its choice.
     """
-    return read_prefs().get("workspace_tabs_enabled") is True
+    return read_prefs().get("workspace_tabs_enabled") is not False
 
 
 def task_summary_titles_enabled() -> bool:
@@ -652,6 +674,59 @@ def pinned_tasks() -> list[str]:
     if not isinstance(value, list):
         return []
     return list(dict.fromkeys(t for t in value if isinstance(t, str) and t))[:MAX_PINNED_TASKS]
+
+
+# ---- S3 bucket indexes kept on this machine (remote_buckets) -----------------
+#
+# `remote_index_selected`: which of the account's bucket indexes the sync
+# downloads and keeps current, PER SCOPE: `{"<env>/<account tag>": [ids]}`
+# (`remote_buckets.scope_key`). Index ids belong to one Workbench environment
+# and account, so a pick made signed in as one must not decide what another
+# downloads. A scope with no entry = every index in its manifest, which is
+# what every install did before the choice existed (or the onboarding hold,
+# remote_buckets `held`); a list = only those ids; `[]` = none. Any other
+# stored shape (a plain list from an early build of this) reads as unset.
+# Written by its own routes (`POST /api/remote-index/select`, `/sync {id}`),
+# not by PUT /api/prefs, and not served on `/api/prefs`: the s3:// page and
+# the wizard read it per bucket off `GET /api/remote/buckets`.
+
+REMOTE_INDEX_SELECTED_KEY = "remote_index_selected"
+MAX_REMOTE_INDEX_SELECTED = 1000
+
+
+def _clean_ids(value) -> list[str] | None:
+    if not isinstance(value, list):
+        return None
+    return list(dict.fromkeys(v for v in value if isinstance(v, str) and v))[:MAX_REMOTE_INDEX_SELECTED]
+
+
+def remote_index_selected(scope: str) -> list[str] | None:
+    """The chosen index ids for `scope`, in order, or None for "all" (no
+    entry, or not a list). Never raises."""
+    value = read_prefs().get(REMOTE_INDEX_SELECTED_KEY)
+    return _clean_ids(value.get(scope)) if isinstance(value, dict) else None
+
+
+def edit_remote_index_selected(scope: str, fn) -> list[str] | None:
+    """Read-modify-write `scope`'s selection under `_PREFS_LOCK`: `fn(current)`
+    gets what `remote_index_selected` reads (None = all) and returns the new
+    list, or None to leave the stored value alone. Other scopes' entries are
+    kept as they are. Two picks landing in the same tick (the wizard's Save,
+    a "sync this one" from the s3:// page) each see the other's write instead
+    of erasing it. Answers the selection as it stands afterwards."""
+    with _PREFS_LOCK:
+        current = remote_index_selected(scope)
+        new = fn(current)
+        if new is None:
+            return current
+        new = _clean_ids(new) or []
+        prefs = read_prefs()
+        stored = prefs.get(REMOTE_INDEX_SELECTED_KEY)
+        stored = dict(stored) if isinstance(stored, dict) else {}
+        stored[scope] = new
+        prefs[REMOTE_INDEX_SELECTED_KEY] = stored
+        _store(prefs)
+        return new
 
 
 def claude_strict_mcp_enabled() -> bool:
@@ -1285,6 +1360,10 @@ def _prefs_response() -> dict:
         # `fused-render serve` or another platform has no windows to offer, so
         # the Preferences section stays hidden there.
         "native_windows": _native_windows_state(),
+        # Whether Fused apps get launcher bundles for macOS Spotlight
+        # (experimental, opt-in, default off); `available` only in the
+        # release Mac app.
+        "spotlight_apps": _spotlight_apps_state(),
         # The experimental Chromium engine for the macOS windows (opt-in):
         # `available` is "this process has native windows on macOS", and
         # `engine` is the download state the page shows next to the toggle.
@@ -1313,22 +1392,22 @@ def _prefs_response() -> dict:
         "chat_recap": {"enabled": chat_recap_enabled()},
         # Breakout side chats (opt-in beta, `breakout_enabled`).
         "breakout": {"enabled": breakout_enabled()},
-        # Experts (experimental, `experts_enabled`; env can force it).
+        # Experts (`experts_enabled`, on by default; env can force it).
         "experts": {"enabled": experts_enabled()},
         # The slow in-canvas screenshot fallback on a Mac
         # (`canvas_shot_slow_fallback_enabled`; off by default).
         "canvas_shot": {"slow_fallback": canvas_shot_slow_fallback_enabled()},
         # The rail's extras — mode doors, free pins
-        # (`rail_extras_enabled`; off by default).
+        # (`rail_extras_enabled`; on by default).
         "rail_extras": {"enabled": rail_extras_enabled()},
         # The collapsed left sidebar's hover previews
         # (`left_rail_peek_enabled`; off by default).
         "left_rail_peek": {"enabled": left_rail_peek_enabled()},
         # Tabs on the left, one panel on the right
-        # (`workspace_tabs_enabled`; off by default).
+        # (`workspace_tabs_enabled`; on by default).
         "workspace_tabs": {"enabled": workspace_tabs_enabled()},
         # A workspace rail's three slots a section and its count items
-        # (`rail_section_cap_enabled`; off by default).
+        # (`rail_section_cap_enabled`; on by default).
         "rail_section_cap": {"enabled": rail_section_cap_enabled()},
         # Web links as browser tabs (`browser_tabs_enabled`; off by default).
         "browser_tabs": {"enabled": browser_tabs_enabled()},
@@ -1443,6 +1522,14 @@ def _native_windows_state() -> dict:
     # default `lambda: True` keeps that platform's behavior exactly as before.
     available = "apply" in hooks and hooks.get("usable", lambda: True)()
     return {"enabled": native_windows_enabled(), "available": available}
+
+
+def _spotlight_apps_state() -> dict:
+    """`available`: this process owns the bundles (the packaged release app
+    on macOS, spotlight_apps.available) — the Settings row shows only then."""
+    from fused_render import spotlight_apps
+
+    return {"enabled": spotlight_apps_enabled(), "available": spotlight_apps.running()}
 
 
 def _launcher_state() -> dict:
@@ -1660,6 +1747,18 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                     {"error": "the window host refused the native-windows preference; try again"},
                     status_code=409,
                 )
+            changed = True
+        if "spotlight_apps_enabled" in body:
+            value = body.get("spotlight_apps_enabled")
+            if not isinstance(value, bool):
+                return JSONResponse({"error": "'spotlight_apps_enabled' must be a boolean"},
+                                    status_code=400)
+            prefs["spotlight_apps_enabled"] = value
+            # Stored before the kick: the sync thread reads the preference.
+            _store(prefs)
+            from fused_render import spotlight_apps
+
+            spotlight_apps.kick()
             changed = True
         if "chromium_windows_enabled" in body:
             value = body.get("chromium_windows_enabled")

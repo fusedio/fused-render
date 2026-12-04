@@ -865,16 +865,18 @@ def restart(engine_id: str, failed: Child | None = None,
     retried mid-replay waits on the spawn lock rather than seeing a child whose
     registry is still empty.
     """
-    existing = _children.get(engine_id)
-    if (failed is not None and existing is not None and existing is not failed
-            and _alive(existing) and _ping(existing)):
+    def replaced(existing):
+        if failed is None or existing is None or existing is failed or not _alive(existing):
+            return False
+        return existing.python == python if python is not None else _ping(existing)
+
+    if replaced(existing := _children.get(engine_id)):
         return existing
     with _spawn_lock:
         existing = _children.get(engine_id)
         if existing is None:
             raise EngineError(f"the {engine_id} engine has never been started")
-        if (failed is not None and existing is not failed
-                and _alive(existing) and _ping(existing)):
+        if replaced(existing):
             return existing
         if python is not None:
             _validate_interpreter(python, existing.folder)

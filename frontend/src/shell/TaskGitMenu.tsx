@@ -4,40 +4,39 @@
 // listed below, and a way to open the git panel … universal header changes
 // reflected everywhere").
 //
-// ONE ICON, THREE TAGS' WORTH. It replaces, in every task head (shell/TaskHead
-// `git`), the worktree tag and its menu (apps/claude `ui/WorktreeMenu`), the
-// worktree hint chip (`ui/WorktreeHintChip`), the PR tag with its "+N"
-// (platform/ui TaskPrChip) and the place's git glyph door (claude-rail
-// PlaceTags, D1551). Their information lives in the menu, top to bottom:
+// THREE BUTTONS, THREE TAGS' WORTH. They replace, in every task head
+// (shell/TaskHead `git`), the worktree tag and its menu (apps/claude
+// `ui/WorktreeMenu`), the worktree hint chip (`ui/WorktreeHintChip`), the PR
+// tag with its "+N" (platform/ui TaskPrChip) and the place's git glyph door
+// (claude-rail PlaceTags, D1551). Akshil, 2026-12-03:
 //
-//   1. the worktree hint, when the model moved its work into another
-//      checkout — an ALERT, so it also marks the icon with a dot (title);
-//   2. the branch the chat is on, then — for an agent with worktrees
-//      (`agentCaps.worktrees`) — the worktree switcher itself: every
-//      checkout, New worktree…, Remove (the same rows, actions and gating as
-//      the old menu, `useWorktreeMenu`);
-//   3. the task's pull requests, one row each (repo #number, its GitHub
-//      state once known), each opening the PR on GitHub as the tag did;
-//   4. "Open Git": the folder's Git view — a tab in a workspace (the door's
-//      own rule, §56 WS-25), else the Git side pane (`?_side=git`).
+//   - THE GIT ICON opens the folder's Git view: a new tab in a workspace (the
+//     door's own rule, §56 WS-25), else the Git side pane (`?_side=git`). It
+//     wears the door's push / pull dot, or the worktree hint's (an alert: the
+//     work moved into another checkout), which outranks it.
+//   - THE CHEVRON beside it opens the worktree switcher — the old tag's
+//     popover: every checkout (current first in bold, a capped, scrolling
+//     list), New worktree…, Remove. Only for an agent with worktrees
+//     (`agentCaps.worktrees`); a bare `/worktree` opens it.
+//   - THE PR BUTTON after them: the newest PR's glyph and #number; pressing
+//     it lists every PR the task opened (#number never truncated, then
+//     repo · title, its GitHub state), each opening the PR on GitHub.
 //
-// NO ICON AT ALL for a chat in no repository with no PRs and no worktree
-// hint. The icon keeps the door's push / pull dot (`placeGitFace`, D1551)
-// while no hint outranks it.
+// NOTHING AT ALL for a chat in no repository with no PRs and no hint.
 //
-// A POPOVER, NOT A MENU ROLE: the worktree section holds a text field (New
+// POPOVERS, NOT MENU ROLES: the switcher holds a text field (New
 // worktree…), and a menu's typeahead would eat its keystrokes — the reason
 // the old worktree menu was a popover too. The rows are buttons and links in
-// the tab order, and ↑ / ↓ walk them. Its trigger wears `aria-expanded`, so
-// an open menu holds the head as the reader left it (task-head.css, the open
-// menu hold, PR #2324).
+// the tab order, and ↑ / ↓ walk them. The triggers wear `aria-expanded`, so
+// an open popover holds the head as the reader left it (task-head.css, the
+// open menu hold, PR #2324).
 //
 // LIVES IN shell (it reads the explorer's Git gate, the rail's git read and
 // the shell's glyph), opened to apps/claude by name in
 // scripts/check-boundaries.mjs: the chat draws it in its own head and portals
 // it into a host's (ChatMount `headGitHost`).
-import { useCallback, useState, type KeyboardEvent } from "react";
-import { GitBranch, GitPullRequest } from "lucide-react";
+import { useCallback, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { ChevronDown } from "lucide-react";
 import type { Task } from "@platform/lib/api";
 import { navigateUrl, urlForFsPath, viewUrlForFsPath } from "@platform/lib/router";
 import { workspaceHost } from "@platform/lib/workspace-bridge";
@@ -48,13 +47,12 @@ import { useDirMode } from "@apps/explorer/lib/dir-mode";
 import {
   WorktreeMenuBody,
   useWorktreeMenu,
-  type WorktreeMenuBodyProps,
   type WorktreeMenuProps,
 } from "@apps/claude/ui/WorktreeMenu";
 import { useDismissOnWindow } from "@apps/claude/ui/useDismissOnWindow";
 import { worktreeHintWords } from "@apps/claude/ui/WorktreeHintChip";
 import type { WorktreeHint } from "@apps/claude/protocol/types";
-import type { WorktreeList } from "@apps/claude/protocol/worktrees";
+import { triggerLabel, type WorktreeList } from "@apps/claude/protocol/worktrees";
 import "@platform/ui/task-pr-dot.css";
 import { GIT_ICON } from "./nav-icons";
 import { useRailGit } from "./claude-rail/rail-git";
@@ -64,7 +62,7 @@ export interface TaskGitMenuProps {
   /** The task whose pull requests the menu lists (null: none known yet). */
   task: Task | null;
   /** The folder the chat works in: the repository's place, the branch's and
-   *  "Open Git"'s. Null: no folder (no repo rows, no Open Git). */
+   *  the icon's Git page. Null: no folder (no branch row, no Git page). */
   dir: string | null;
   /** The worktree switcher, for an agent that has worktrees: the old
    *  worktree menu's own props (the chat's file, its switch, `/worktree`'s
@@ -74,6 +72,12 @@ export interface TaskGitMenuProps {
    *  the work moved into another checkout. */
   hint?: WorktreeHint | null;
 }
+
+/** THE WORKTREE CHEVRON beside the git icon (Akshil, 2026-12-03: hidden for
+ *  a while, then "add back the chevron to change the worktree, bring that
+ *  functionality as is back"). Off, the switcher stays mounted behind it, so
+ *  a bare `/worktree` still opens it under the git icon. */
+export const SHOW_WORKTREE_CHEVRON = true;
 
 /** One commit is the least the rail read takes: the icon draws counts. */
 const HEAD_GIT_COMMITS = 1;
@@ -137,7 +141,7 @@ function walkRows(e: KeyboardEvent<HTMLDivElement>) {
 /** The pull requests, one row each. Mounted only while the menu is open, so
  *  GitHub is asked about their state only when somebody looks (PrPopList's
  *  rule). */
-function PrRows({ refs }: { refs: PrRef[] }) {
+export function TaskPrRows({ refs }: { refs: PrRef[] }) {
   const statuses = usePrStatuses(refs.map(prKey));
   return (
     <>
@@ -156,13 +160,15 @@ function PrRows({ refs }: { refs: PrRef[] }) {
             title={title ? `${title}\n${href ?? ""}` : href}
             aria-label={`Open pull request ${r.repo} #${r.number} on GitHub` + (state ? ` (${state})` : "")}
           >
-            <GitPullRequest className="task-git-glyph" size={13} aria-hidden="true" />
+            {/* The state dot leads, then the number, as on the PR button
+                (Akshil, 2026-12-03: "follow status and PR number, remove the
+                icon"). Grey until GitHub answers. */}
+            <span className="task-pr-dot" data-status={state ?? undefined} title={state ?? undefined} aria-hidden="true" />
             <span className="chat-worktree-name">#{r.number}</span>
             <span className="chat-worktree-branch">
               {r.repo}
               {title ? ` · ${title}` : ""}
             </span>
-            {state ? <span className="task-pr-dot" data-status={state} title={state} /> : null}
           </a>
         );
       })}
@@ -170,63 +176,50 @@ function PrRows({ refs }: { refs: PrRef[] }) {
   );
 }
 
-export interface TaskGitMenuBodyProps {
-  hint: WorktreeHint | null;
-  /** The branch the chat is on ("" when not known). */
-  branch: string;
-  /** Its caption: the checkout's path. */
-  branchTitle: string;
-  /** The worktree switcher's rows and actions, or null (no worktrees). */
-  worktree: WorktreeMenuBodyProps | null;
-  prs: PrRef[];
-  /** The repository's folder, or null: no Open Git. */
-  gitDir: string | null;
-  onOpenGit(dir: string): void;
-}
-
-/** THE MENU'S ROWS, without the popover around them — so they can be drawn
- *  and pressed in a test (`WorktreeMenuBody`'s reason). */
-export function TaskGitMenuBody({ hint, branch, branchTitle, worktree, prs, gitDir, onOpenGit }: TaskGitMenuBodyProps) {
-  const hintWords = hint ? worktreeHintWords(hint) : null;
+/** THE TASK'S PULL REQUESTS, beside the git button (Akshil, 2026-12-03):
+ *  the newest PR's GitHub state (the list's own dot, where the PR glyph
+ *  stood: "show the PR stats instead of the PR icon") and its number, then
+ *  the count of the others in a small pill (his pick over a bare "+N", which
+ *  read as stray text), so the button reads as one that opens something.
+ *  Pressing it lists every PR the task opened, each a link to GitHub. No
+ *  PR: nothing. */
+export function TaskPrButton({ prs, anchor }: { prs: PrRef[]; anchor?: RefObject<HTMLElement | null> }) {
+  const [open, setOpen] = useState(false);
+  const closeMenu = useCallback(() => setOpen(false), []);
+  useDismissOnWindow(open, closeMenu);
+  const head = prs[0];
+  const headKey = head ? prKey(head) : null;
+  const state = usePrStatuses(headKey ? [headKey] : [])[headKey ?? ""] ?? null;
+  if (!head) return null;
+  const more = prs.length - 1;
+  const words =
+    `Pull request ${head.repo} #${head.number}` +
+    (state ? ` (${state})` : "") +
+    (more > 0 ? ` and ${more} more` : "");
   return (
-    <div className="task-git-list" onKeyDown={walkRows}>
-      {hintWords ? (
-        // THE ALERT FIRST: the work is in another checkout.
-        <div className="chat-worktree-note task-git-hint" role="note" title={hintWords.title}>
-          <GitBranch size={12} aria-hidden="true" />
-          <span>
-            Work moved into worktree <b>{hintWords.name || "elsewhere"}</b>
-          </span>
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={<button type="button" className="task-head-btn task-git-prbtn" aria-label={words} data-hint={words} />}
+      >
+        <span className="task-pr-dot" data-status={state ?? undefined} aria-hidden="true" />
+        <span className="task-git-prnum">#{head.number}</span>
+        {more > 0 ? <span className="task-git-prmore">{more}</span> : null}
+      </PopoverTrigger>
+      <PopoverContent
+        side="bottom"
+        align="start"
+        sideOffset={6}
+        {...(anchor ? { anchor } : {})}
+        aria-label="Pull requests"
+        className="c-overlay chat-worktree-pop task-git-pop w-auto gap-0 rounded-[10px] bg-[var(--c-panel)] p-1 text-[var(--c-fg)] shadow-none ring-0"
+      >
+        <div className="task-git-list" onKeyDown={walkRows}>
+          <div className="task-git-prs" role="group" aria-label="Pull requests">
+            <TaskPrRows refs={prs} />
+          </div>
         </div>
-      ) : null}
-      {branch ? (
-        <div className="chat-worktree-note task-git-branch" title={branchTitle || undefined}>
-          <GitBranch size={12} aria-hidden="true" />
-          <span>
-            On <b>{branch}</b>
-          </span>
-        </div>
-      ) : null}
-      {worktree ? <WorktreeMenuBody {...worktree} /> : null}
-      {prs.length ? (
-        <>
-          {hintWords || branch || worktree ? <div className="chat-worktree-sep" /> : null}
-          <div className="chat-worktree-note task-git-cap">Pull requests</div>
-          <PrRows refs={prs} />
-        </>
-      ) : null}
-      {gitDir ? (
-        <>
-          <div className="chat-worktree-sep" />
-          <button type="button" className="chat-worktree-row task-git-open" onClick={() => onOpenGit(gitDir)}>
-            <span className="task-git-glyph" aria-hidden="true">
-              {GIT_ICON}
-            </span>
-            Open Git
-          </button>
-        </>
-      ) : null}
-    </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -236,83 +229,140 @@ export function TaskGitMenu({ task, dir, worktree, hint }: TaskGitMenuProps) {
   // or the worktree listing's answer.
   const gate = useDirMode(dir, "git");
   const repo = !!dir && !gate.pending && !!gate.entry;
+  // Has the worktree listing answered yet (either way)? Until it has, the
+  // chevron's seat is held, so it does not push the PR button when it lands.
+  const [listed, setListed] = useState(false);
+  const onReadyOuter = worktree?.onReady;
+  const onReady = useCallback(
+    (isRepo: boolean) => {
+      setListed(true);
+      onReadyOuter?.(isRepo);
+    },
+    [onReadyOuter],
+  );
   const wt = useWorktreeMenu(
-    worktree ?? { file: "", onSwitch: NO_SWITCH },
+    worktree ? { ...worktree, onReady } : { file: "", onSwitch: NO_SWITCH },
     open,
     setOpen,
     worktree ? undefined : NO_LIST,
   );
   // The rail's read (branch, push / pull counts) only once the gate said yes.
   const rail = useRailGit(repo ? dir : null, HEAD_GIT_COMMITS).repo;
+  const splitRef = useRef<HTMLSpanElement | null>(null);
   const closeMenu = useCallback(() => setOpen(false), []);
   useDismissOnWindow(open, closeMenu);
   const prs = task ? prRefsOf(task).filter((r) => r.repo) : [];
   const shownHint = hint ?? null;
+  // THE SEATS ARE HELD while their answers are out (review, PR #2616): the
+  // icon's while the gate is still asking about a folder that may be a
+  // repository, the chevron's while the worktree listing has not answered —
+  // the same boxes, unseen and inert, so row 1 (and the PR button after
+  // them) does not shift when an answer lands. A "no" gives the seat back.
+  const iconHeld = !!dir && gate.pending;
+  const chevHeld = SHOW_WORKTREE_CHEVRON && !!worktree && !wt.list && !listed && (iconHeld || repo);
+  const held = (cls: string, child: ReactNode) => (
+    <button type="button" className={"task-head-btn " + cls} style={{ visibility: "hidden" }} disabled tabIndex={-1} aria-hidden="true">
+      {child}
+    </button>
+  );
   if (!taskGitShown({ repo, worktrees: !!wt.list, prs: prs.length, hint: !!shownHint })) {
-    // THE SEAT IS HELD while the gate is still asking about a folder that may
-    // be a repository (review, PR #2616): the same box, unseen and inert, so
-    // row 1 does not shift when the answer lands. A "no" gives it back.
-    return dir && gate.pending ? (
-      <button
-        type="button"
-        className="task-head-btn task-git-btn"
-        style={{ visibility: "hidden" }}
-        disabled
-        tabIndex={-1}
-        aria-hidden="true"
-      >
-        {GIT_ICON}
-      </button>
+    return iconHeld ? (
+      <span className="task-git-split" aria-hidden="true">
+        {held("task-git-btn", GIT_ICON)}
+        {chevHeld ? held("task-git-chev", <ChevronDown size={12} />) : null}
+      </span>
     ) : null;
   }
   const door = placeGitFace(rail);
   const face = taskGitFace({ hint: shownHint, repoTitle: repo || wt.list ? door.title : "Git", repoDot: door.dot });
-  const branch = taskGitBranch(wt.list, rail?.branch);
   const hintWords = shownHint ? worktreeHintWords(shownHint) : null;
-  const gitDir = repo ? dir : null;
-  return (
-    <Popover open={open} onOpenChange={wt.onOpenChange}>
-      <PopoverTrigger
-        render={
-          <button
-            type="button"
-            className="task-head-btn task-git-btn"
-            aria-label={face.title}
-            data-hint={face.title}
-          />
-        }
-      >
-        {GIT_ICON}
-        {face.dot ? (
-          <span
-            className={`sidebar-rail-dot is-${face.dot}`}
-            {...(face.dot === "hint" && hintWords ? { title: hintWords.title } : { "aria-hidden": true })}
-          />
-        ) : null}
-      </PopoverTrigger>
-      <PopoverContent
-        side="bottom"
-        align="start"
-        sideOffset={6}
-        aria-label="Git"
-        className="c-overlay chat-worktree-pop task-git-pop w-auto gap-0 rounded-[10px] bg-[var(--c-panel)] p-1 text-[var(--c-fg)] shadow-none ring-0"
-      >
-        <TaskGitMenuBody
-          hint={shownHint}
-          branch={branch}
-          branchTitle={wt.list?.current || dir || ""}
-          worktree={wt.list ? wt.body : null}
-          prs={prs}
-          gitDir={gitDir}
-          onOpenGit={(at) => {
-            // Through `onOpenChange`, so a Remove confirmation is forgotten
-            // too when the door is refused and the chat stays.
-            wt.onOpenChange(false);
-            openGitFor(at);
-          }}
+  // NOT A REPOSITORY, BUT THE WORK MOVED INTO ONE (Akshil, 2026-12-03: "I
+  // cannot open the git tab even when I click the git icon"): a chat opened on
+  // a plain folder whose agent works in a worktree elsewhere wears the hint,
+  // and the icon opens THAT checkout's Git. A hint about a removed worktree
+  // (`via: "exit"`) has no checkout left to open.
+  const hintDir = shownHint && shownHint.via !== "exit" && shownHint.path ? shownHint.path : null;
+  const gitDir = repo ? dir : hintDir;
+  const glyph = (
+    <>
+      {GIT_ICON}
+      {face.dot ? (
+        <span
+          className={`sidebar-rail-dot is-${face.dot}`}
+          {...(face.dot === "hint" && hintWords ? { title: hintWords.title } : { "aria-hidden": true })}
         />
-      </PopoverContent>
-    </Popover>
+      ) : null}
+    </>
+  );
+  // THE ICON OPENS GIT (Akshil, 2026-12-03): the folder's Git view in a new
+  // tab, as the place's git door did. No repository: no Git page, so the
+  // glyph is only the worktree hint's mark (when there is one).
+  const icon = gitDir ? (
+    <button
+      type="button"
+      className="task-head-btn task-git-btn"
+      aria-label={"Open Git — " + face.title}
+      data-hint={face.title}
+      onClick={() => {
+        setOpen(false);
+        openGitFor(gitDir);
+      }}
+    >
+      {glyph}
+    </button>
+  ) : shownHint ? (
+    <span className="task-head-btn task-git-btn" role="img" aria-label={face.title} data-hint={face.title}>
+      {glyph}
+    </span>
+  ) : iconHeld ? (
+    held("task-git-btn", GIT_ICON)
+  ) : null;
+  // THE CHEVRON IS THE WORKTREE SWITCHER (Akshil, 2026-12-03: the PRs moved
+  // to their own button, so the chevron holds the branch and the worktrees
+  // only — the old worktree tag's popover, current checkout first). An agent
+  // without worktrees has nothing to switch: no chevron.
+  const label = wt.list ? triggerLabel(wt.list) : "";
+  return (
+    <>
+      {icon || wt.list || chevHeld ? (
+        <span className="task-git-split" ref={splitRef}>
+          {icon}
+          {chevHeld ? held("task-git-chev", <ChevronDown size={12} />) : null}
+          {wt.list ? (
+            <Popover open={open} onOpenChange={wt.onOpenChange}>
+              <PopoverTrigger
+                render={
+                  <button
+                    type="button"
+                    className={"task-head-btn task-git-chev" + (icon ? "" : " is-alone")}
+                    hidden={!SHOW_WORKTREE_CHEVRON}
+                    aria-label={"Worktree: " + label}
+                    data-hint={"Worktree: " + label}
+                  />
+                }
+              >
+                <ChevronDown size={12} aria-hidden="true" />
+              </PopoverTrigger>
+              <PopoverContent
+                side="bottom"
+                align="start"
+                sideOffset={6}
+                anchor={splitRef}
+                aria-label="Worktrees"
+                className="c-overlay chat-worktree-pop task-git-pop w-auto gap-0 rounded-[10px] bg-[var(--c-panel)] p-1 text-[var(--c-fg)] shadow-none ring-0"
+              >
+                <div className="task-git-list" onKeyDown={walkRows}>
+                  <WorktreeMenuBody {...wt.body} />
+                </div>
+              </PopoverContent>
+            </Popover>
+          ) : null}
+        </span>
+      ) : null}
+      {/* Its list opens under the git group, as the switcher's does, so it
+          stays in the panel instead of hanging off the PR button's end. */}
+      <TaskPrButton prs={prs} {...(icon || wt.list || chevHeld ? { anchor: splitRef } : {})} />
+    </>
   );
 }
 

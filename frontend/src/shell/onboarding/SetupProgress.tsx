@@ -12,7 +12,7 @@ import { useState } from "react";
 import { navigateUrl } from "@platform/lib/router";
 import type { Config } from "@platform/lib/api";
 
-import { meterVisible, onboardingUrl, progressPercent, seedProgress, useOnboardingState } from "./progress";
+import { meterVisible, onboardingUrl, seedProgress, trackPercent, useOnboardingState } from "./progress";
 
 export interface SetupMeter {
   percent: number;
@@ -28,12 +28,12 @@ export function useSetupMeter(config: Config): SetupMeter | null {
   useState(() => seedProgress(config)); // once, before the first subscriber
   const state = useOnboardingState();
   if (!meterVisible(state)) return null;
-  const p = progressPercent(state?.stages);
+  const p = trackPercent(state);
   const half = p.partial > 0 ? `, ${p.partial} partly` : "";
   return {
     percent: p.percent,
     title: `Setup ${p.percent}% — ${p.complete} of ${p.counted} steps done${half}. Open the setup wizard.`,
-    href: onboardingUrl(state?.stages),
+    href: onboardingUrl(state),
   };
 }
 

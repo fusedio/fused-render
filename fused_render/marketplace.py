@@ -228,7 +228,20 @@ class SourceError(Exception):
 
 class InstallError(Exception):
     """An install/update/switch failed or cannot start; the message is shown
-    on the job (or the bot's result) verbatim."""
+    on the job (or the bot's result) verbatim. `fix` (fused_render/fixes.py)
+    names the screen that fixes the cause when the raise site knows it — no
+    real git, gh missing or signed out — and lands on the job as `fix`
+    (`fields`), where the Community page draws its button."""
+
+    fix: str | None = None
+
+    def __init__(self, message: str = "", *, fix: str | None = None):
+        super().__init__(message)
+        self.fix = fix
+
+    def fields(self) -> dict:
+        """What the failed job carries beyond `error`/`message`."""
+        return {"fix": self.fix} if self.fix else {}
 
 
 class ReplaceNeeded(InstallError):
@@ -244,7 +257,8 @@ class ReplaceNeeded(InstallError):
         self.path = path
 
     def fields(self) -> dict:
-        return {"code": "replace", "replace_path": self.path.replace(os.sep, "/")}
+        return {**super().fields(), "code": "replace",
+                "replace_path": self.path.replace(os.sep, "/")}
 
 
 # ---------------------------------------------------------------------------
@@ -1952,7 +1966,7 @@ def install_app(slug: str, row: dict, report=lambda **kw: None, *,
     try:
         clone_dir, commit, committed_at = appfile_git.clone(url, repo.split("/", 1)[1], commit=commit)
     except appfile_git.GitInstallError as exc:
-        raise InstallError(str(exc))
+        raise InstallError(str(exc), fix=exc.fix)
     report(progress=0.6)
     built = None
     try:
@@ -2028,7 +2042,7 @@ def install_app(slug: str, row: dict, report=lambda **kw: None, *,
             appfile_git.install(built, target, manifest, force=False, kind="marketplace", market=market,
                                 carry_from=overwrite)
         except (appfile_git.GitInstallError, appfile.AppFileError) as exc:
-            raise InstallError(str(exc))
+            raise InstallError(str(exc), fix=getattr(exc, "fix", None))
         dest = os.path.normpath(target["path"])
     except OSError as exc:
         raise InstallError(f"could not install the app ({exc.strerror or exc})")
@@ -2153,8 +2167,7 @@ def _run_job(slug: str, row: dict, plan: dict) -> None:
         _update_job(slug, state="done", step="done", progress=1.0, bytes_done=total,
                     path=result["path"].replace(os.sep, "/"), message=message)
     except InstallError as exc:
-        extra = exc.fields() if isinstance(exc, ReplaceNeeded) else {}
-        _update_job(slug, state="error", error=str(exc), message=str(exc), **extra)
+        _update_job(slug, state="error", error=str(exc), message=str(exc), **exc.fields())
     except Exception as exc:  # noqa: BLE001 — a job must always finish
         logger.exception("marketplace: %s of %s crashed", plan.get("action"), slug)
         msg = f"{plan.get('action') or 'install'} failed ({exc.__class__.__name__}: {exc})"

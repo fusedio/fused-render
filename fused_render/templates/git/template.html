@@ -4166,6 +4166,16 @@ function renderRefusal(payload) {
   };
   const box = emptyState(titles[payload.reason] || "Nothing to show",
                          payload.message || "There is no git history for this path.");
+  /* The cause's own fix (ops.py names it: no real git on this Mac) — the
+     runtime's `_fusedFixAction` answers the button, or null when there is no
+     shell around this page to open the fix's screen in. */
+  const fix = payload.fix && typeof window._fusedFixAction === "function"
+    ? window._fusedFixAction(payload.fix) : null;
+  if (fix) {
+    const go = el("button", { className: "btn", type: "button", title: fix.title }, fix.label);
+    go.addEventListener("click", fix.run);
+    box.append(go);
+  }
   if (payload.retry) {
     const again = el("button", { className: "btn retry", type: "button" }, "Try again");
     again.addEventListener("click", () => {

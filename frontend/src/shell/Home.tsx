@@ -82,10 +82,9 @@ export default function Home({ config }: { config: Config }) {
           <div className="home-strips">
             {/* Above the grid: renders nothing at all once there is nothing
                 to say. Hidden while a search is live for the same reason the
-                grid is: the search result IS the page then. No Claude Code
-                card here any more — that step of setup is optional
-                (onboarding/progress OPTIONAL_STAGES), and an optional step
-                does not get a nag on the front door. */}
+                grid is: the search result IS the page then. No coding-agent
+                card here: setting one up is the setup wizard's Agent step
+                (and Preferences), not a nag on the front door. */}
             {searching ? null : <FdaStrip />}
             {searching ? null : edit ? (
               <div className="hw-editbar">

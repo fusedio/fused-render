@@ -136,13 +136,20 @@ def spawn_helper(target: str, prompt: str, permission_mode: str,
                                    **({"isolate_mcp": True} if isolate_mcp else {}),
                                    **({"expert": expert} if expert else {}))
     except FileNotFoundError as exc:
+        # `fix` rides beside the sentence (agent.py `_cli_missing` stamps it on
+        # the raise): the scheduler's `_fail` and the canvas fix route hand it
+        # to their pages as the "Install Claude Code" button. The substring
+        # below picks only the WORDING; the button never reads them.
+        fix = getattr(exc, "fix", None)
+        said = {"fix": fix} if isinstance(fix, str) and fix else {}
         if "claude CLI not found" in str(exc):
             return {"error":
                     "Claude Code isn't installed (or couldn't be found). "
                     "Install it, check that `claude` runs in a terminal, then "
                     "try again. Help: "
-                    "https://render.fused.io/#troubleshooting-notfound"}
-        return {"error": "session start failed: " + (str(exc).splitlines() or ["unknown"])[-1]}
+                    "https://render.fused.io/#troubleshooting-notfound", **said}
+        return {"error": "session start failed: " + (str(exc).splitlines() or ["unknown"])[-1],
+                **said}
     except Exception as exc:  # noqa: BLE001 — same contract as the old helper's stderr tail
         tail = str(exc).splitlines()
         return {"error": "session start failed: " + (tail[-1] if tail else type(exc).__name__)}

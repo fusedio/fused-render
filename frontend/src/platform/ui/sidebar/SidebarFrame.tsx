@@ -212,6 +212,21 @@ export interface SidebarFrameProps {
       hover cards stand beside it (shell/left-rail). Pass a STABLE function:
       a new one each render is called with null and the element again. */
   onRailEl?: (el: HTMLElement | null) => void;
+  /** RAIL ONLY (the shell's workspace host, owner 2026-12-03: "we cannot
+      expand the sidebar, it will always be left rail"): the rail whatever
+      the saved collapsed state says, with no expand control, no seam to drag
+      and no tuck; `railHead` stands where the expand control stood, and the
+      item column never scrolls — its owner fits it (`onRailSpace`) and
+      anything past the bottom edge is clipped. */
+  railOnly?: boolean;
+  /** The rail's top item in `railOnly` (the shell's Fused mark: Home), on
+      the expand control's line, above the item column's hairline. */
+  railHead?: SidebarRailItem;
+  /** The height (px) the rail's item column has to fill — its content box,
+      measured before paint and again on every resize (only when the whole
+      pixel changes) — so a `railOnly` owner can hand it only as many icons
+      as fit. Called per frame of a resize drag: keep it cheap. */
+  onRailSpace?: (px: number) => void;
 }
 
 // A plain sidebar nav row: highlights on exact pathname match, navigates
@@ -316,13 +331,20 @@ export function SidebarFrame({
   children,
   tuckOnCollapse = false,
   onRailEl,
+  railOnly = false,
+  railHead,
+  onRailSpace,
 }: SidebarFrameProps) {
   // Sidebar chrome: draggable width + collapsed flag, persisted once per
   // gesture (drag end / toggle), not per mousemove. The state lives in the
   // shared store (platform/lib/sidebarstate) rather than here so that a
   // remount — every sub-app composes its own frame — inherits the live layout
   // instead of re-reading the persisted one.
-  const { width: sidebarWidth, collapsed: sidebarCollapsed } = useSidebarState();
+  const { width: sidebarWidth, collapsed: savedCollapsed } = useSidebarState();
+  // Rail only: collapsed whatever is saved (the store reads a host's as
+  // collapsed too — platform/lib/sidebarstate — this is the frame's own
+  // guarantee of the same).
+  const sidebarCollapsed = railOnly || savedCollapsed;
   // THE TUCK. Collapsing used to CLIP: the rail and the expanded panel are two
   // different subtrees (see the collapsed branch below), swapped the instant
   // the flag flips, so the 200ms the nav spends narrowing to 48px showed the
@@ -354,7 +376,8 @@ export function SidebarFrame({
   // expanded and the collapse would begin a frame behind the side peek that
   // asked for it.
   useLayoutEffect(() => {
-    const collapsing = tuckOnCollapse && sidebarCollapsed && !wasCollapsed.current;
+    // (A rail-only frame never collapses: it is born collapsed.)
+    const collapsing = tuckOnCollapse && sidebarCollapsed && !wasCollapsed.current && !railOnly;
     wasCollapsed.current = sidebarCollapsed;
     if (!collapsing) {
       setTucking(false);
@@ -363,7 +386,22 @@ export function SidebarFrame({
     setTucking(true);
     const t = setTimeout(() => setTucking(false), SIDEBAR_TUCK_MS);
     return () => clearTimeout(t);
-  }, [sidebarCollapsed, tuckOnCollapse]);
+  }, [sidebarCollapsed, tuckOnCollapse, railOnly]);
+  // NO ENTRANCE AT BOOT (owner, 2026-12-03: "when I turn the flag on/off it
+  // flickers"). `sidebar-content-in` (styles/sidebar.css) fades in whichever
+  // subtree is newly mounted, which is what keeps the collapse/expand SWAP
+  // from reading as a pop — but the first mount of the document is a mount
+  // too, so every reload (the workspace switch reloads the window) showed an
+  // empty column, then the rows dimmed, then the rows: a fade nobody asked
+  // for, read as the window loading in stages. So the frame says `at-boot`
+  // until the reader's first collapse or expand, and the stylesheet skips the
+  // entrance under it. Cleared in the SAME render the swap happens in (a
+  // derived state, set during render), so the first real swap's new subtree
+  // fades exactly as before; a later toggle never sees the class again.
+  const [bootCollapsed] = useState(sidebarCollapsed);
+  const [swapped, setSwapped] = useState(false);
+  if (!swapped && sidebarCollapsed !== bootCollapsed) setSwapped(true);
+  const atBoot = !swapped && sidebarCollapsed === bootCollapsed;
   // True only while the handle is captured — used to suppress the collapse
   // transition and text selection mid-drag.
   const [resizing, setResizing] = useState(false);
@@ -372,6 +410,44 @@ export function SidebarFrame({
   // Mouseleave/blur never fire for an item that unmounts under the pointer or
   // a rail that expands by shortcut: drop the tip on every collapse toggle.
   useEffect(() => setRailTip(null), [sidebarCollapsed]);
+  // THE ITEM COLUMN'S HEIGHT, for an owner that fits its icons to it
+  // (`onRailSpace`). The column is `flex: 1 1 auto; min-height: 0` in the
+  // nav's column (styles/sidebar.css), so its height is the room left under
+  // the head whatever it holds — measuring it never depends on the icons the
+  // answer chooses, so it cannot feed back. A LAYOUT effect: the owner's
+  // re-render lands before the first paint (no icons that appear and then
+  // go), and the observer follows every resize after it.
+  const railItemsRef = useRef<HTMLDivElement | null>(null);
+  const onRailSpaceRef = useRef(onRailSpace);
+  onRailSpaceRef.current = onRailSpace;
+  const measuresRail = !!onRailSpace;
+  const railShown = sidebarCollapsed && !!rail && rail.length > 0;
+  useLayoutEffect(() => {
+    const el = railItemsRef.current;
+    if (!measuresRail || !railShown || !el) return;
+    // CHEAP PER FRAME (a window-resize drag fires this every frame): the
+    // observer's own content box — no style read, no forced layout — and
+    // the owner hears only a whole-pixel change. The first read, before
+    // paint, takes the padding off by hand (it is the content box too).
+    let last = -1;
+    const report = (h: number) => {
+      const px = Math.max(0, Math.floor(h));
+      if (px === last) return;
+      last = px;
+      onRailSpaceRef.current?.(px);
+    };
+    const cs = getComputedStyle(el);
+    report(el.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0));
+    const ro =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver((entries) => {
+            const box = entries[entries.length - 1]?.contentRect;
+            if (box) report(box.height);
+          });
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, [measuresRail, railShown]);
   const tip: RailTip = {
     show: (label, el) => {
       const r = el.getBoundingClientRect();
@@ -526,24 +602,35 @@ export function SidebarFrame({
       <>
       <nav
         id="sidebar"
-        className={"sidebar-collapsed" + (resizing ? " sidebar-no-transition" : "")}
+        className={
+          "sidebar-collapsed" +
+          (railOnly ? " sidebar-rail-only" : "") +
+          (resizing ? " sidebar-no-transition" : "") +
+          (atBoot ? " sidebar-at-boot" : "")
+        }
         {...(onRailEl ? { ref: onRailEl } : {})}
       >
-        <button
-          type="button"
-          className="sidebar-rail-btn sidebar-rail-expand"
-          aria-label="Expand sidebar"
-          title="Expand sidebar"
-          onClick={toggleSidebarCollapsed}
-        >
-          {/* The SAME glyph the collapse button wears, not a mirrored one: this
-              is one panel with one toggle, and the icon names the panel rather
-              than the direction of travel (platform/ui/PanelIcon). Which state
-              you are in is legible from the sidebar being there or not. */}
-          <PanelIcon side="left" />
-        </button>
+        {railOnly ? (
+          // Rail only: no expand control — the owner's head item (the shell's
+          // Fused mark, Home) stands on its line instead.
+          railHead && renderRailItem(railHead, tip)
+        ) : (
+          <button
+            type="button"
+            className="sidebar-rail-btn sidebar-rail-expand"
+            aria-label="Expand sidebar"
+            title="Expand sidebar"
+            onClick={toggleSidebarCollapsed}
+          >
+            {/* The SAME glyph the collapse button wears, not a mirrored one: this
+                is one panel with one toggle, and the icon names the panel rather
+                than the direction of travel (platform/ui/PanelIcon). Which state
+                you are in is legible from the sidebar being there or not. */}
+            <PanelIcon side="left" />
+          </button>
+        )}
         {rail && rail.length > 0 && (
-          <div className="sidebar-rail-items">
+          <div className="sidebar-rail-items" ref={railItemsRef}>
             {railRuns(rail).map((run) =>
               run.scrolls ? (
                 // A bottom-pinned scroll run (the favourite doors) draws its
@@ -564,7 +651,8 @@ export function SidebarFrame({
           </div>
         )}
       </nav>
-      {handle}
+      {/* No seam on a rail-only sidebar: there is nothing to pull it out to. */}
+      {!railOnly && handle}
       {/* AFTER the handle, never before it: a conditional sibling ahead of it
           would shift the handle's slot and React would remount the node that
           holds pointer capture across a collapse (Bugbot, #1479). */}
@@ -598,6 +686,7 @@ export function SidebarFrame({
         [
           tucking ? "sidebar-collapsed sidebar-tucking" : "",
           resizing ? "sidebar-no-transition" : "",
+          atBoot ? "sidebar-at-boot" : "",
         ]
           .filter(Boolean)
           .join(" ") || undefined

@@ -60,7 +60,7 @@ _TIMEOUT_S = 30.0
 
 class S3Error(RuntimeError):
     """A sign request the server refused or could not answer. `code` is the
-    route's code (disabled | bad_url | unsupported_bucket | forbidden |
+    route's code (disabled | bad_url | unsupported_bucket | signed_out | forbidden |
     unreachable | …) so a caller can fall back — e.g. to the download path
     when the integration is off."""
 

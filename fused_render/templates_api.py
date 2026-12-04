@@ -38,7 +38,7 @@ from fastapi import APIRouter, Body, File, Header, Query, UploadFile
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from fused_render._platform import is_within
-from fused_render import zip_import
+from fused_render import fixes, zip_import
 from fused_render.index.ignore import SHARED_IGNORE_DIRS
 from fused_render.server import templates as _server_templates
 from fused_render.shell import storage
@@ -80,6 +80,17 @@ def _require_fused(x_fused: str | None) -> JSONResponse | None:
 
 def _error(message: str, status: int = 400) -> JSONResponse:
     return JSONResponse({"error": message}, status_code=status)
+
+
+def _corrupt_registry(err: str) -> JSONResponse:
+    """The refusal to rewrite a user registry that will not parse. Names the
+    `registry` fix (fixes.py): the Templates page repairs the file, so the
+    editors' banners link there instead of only saying "move it aside"."""
+    return JSONResponse(
+        {"error": f"refusing to overwrite the user registry: {err}. Move "
+                  f"{_server_templates.USER_REGISTRY} aside and retry.",
+         "fix": fixes.REGISTRY},
+        status_code=400)
 
 
 def _key_kind(key) -> str:
@@ -224,6 +235,11 @@ def _registry_payload() -> dict:
         "builtin_registry": _server_templates.BUILTIN_REGISTRY,
         "user_registry": _server_templates.USER_REGISTRY,
         "error": builtin_err or user_err,
+        # The two apart, as /registry/for-path keeps them: only the USER file
+        # has an in-app repair (POST /registry/repair), which the Templates
+        # page offers — the `registry` fix's destination (fixes.py).
+        "user_error": user_err,
+        "core_error": builtin_err,
     }
 
 
@@ -426,10 +442,7 @@ def api_put_registry(body: dict = Body(...), x_fused: str | None = Header(defaul
     # whole-file rewrite would otherwise drop every other binding).
     reg, err = _server_templates._load_registry(_server_templates.USER_REGISTRY, "registry.json")
     if err:
-        return _error(
-            f"refusing to overwrite the user registry: {err}. Move "
-            f"{_server_templates.USER_REGISTRY} aside and retry.",
-        )
+        return _corrupt_registry(err)
     reg = reg if isinstance(reg, dict) else {}
     _apply_binding(reg, key, value)
     storage.write_json(_server_templates.USER_REGISTRY, reg)
@@ -519,10 +532,7 @@ def api_reset_registry(body: dict = Body(...), x_fused: str | None = Header(defa
 
     reg, err = _server_templates._load_registry(_server_templates.USER_REGISTRY, "registry.json")
     if err:
-        return _error(
-            f"refusing to overwrite the user registry: {err}. Move "
-            f"{_server_templates.USER_REGISTRY} aside and retry.",
-        )
+        return _corrupt_registry(err)
     reg = reg if isinstance(reg, dict) else {}
     removed = False
     for k in list(reg):
@@ -681,10 +691,7 @@ def api_delete_template(body: dict = Body(...), x_fused: str | None = Header(def
         # can fix the registry and retry the whole gesture.
         _, err = _server_templates._load_registry(_server_templates.USER_REGISTRY, "registry.json")
         if err:
-            return _error(
-                f"refusing to overwrite the user registry: {err}. Move "
-                f"{_server_templates.USER_REGISTRY} aside and retry.",
-            )
+            return _corrupt_registry(err)
 
     shutil.rmtree(folder)
     if not clean_registry:
@@ -942,10 +949,7 @@ def api_commit_import(
         # other binding) BEFORE moving anything — same posture as PUT.
         user_reg, reg_err = _server_templates._load_registry(_server_templates.USER_REGISTRY, "registry.json")
         if reg_err:
-            return _error(
-                f"refusing to overwrite the user registry: {reg_err}. Move "
-                f"{_server_templates.USER_REGISTRY} aside and retry.",
-            )
+            return _corrupt_registry(reg_err)
         user_reg = user_reg if isinstance(user_reg, dict) else {}
 
     os.makedirs(_server_templates.USER_TEMPLATES_DIR, exist_ok=True)
@@ -1133,10 +1137,7 @@ def api_new_template(body: dict = Body(...), x_fused: str | None = Header(defaul
     if keys:
         reg, err = _server_templates._load_registry(_server_templates.USER_REGISTRY, "registry.json")
         if err:
-            return _error(
-                f"refusing to overwrite the user registry: {err}. Move "
-                f"{_server_templates.USER_REGISTRY} aside and retry.",
-            )
+            return _corrupt_registry(err)
         reg = reg if isinstance(reg, dict) else {}
 
     os.makedirs(_server_templates.USER_TEMPLATES_DIR, exist_ok=True)

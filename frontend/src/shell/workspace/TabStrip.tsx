@@ -1,6 +1,8 @@
-// The workspace's tab strip (WorkspaceHost): Home first — its icon and name,
-// no close, never moved — then one tab per page, each its page's icon, its
-// label and a ×. Presentational: what activating or closing means for history,
+// The workspace's tab strip (WorkspaceHost): one tab per page, each its page's
+// icon, its label and a ×. HOME IS NOT HERE (owner, 2026-12-03): it is the
+// left sidebar's Fused icon, so every tab drawn closes, the last one too, and
+// while Home is the page none is active (the strip may be empty — just the
+// +). Presentational: what activating or closing means for history,
 // the URL and the frames is the host's; this only reports gestures.
 //
 // MORE TABS THAN FIT (owner, 2026-11-29, "scroll + arrows"): the tabs keep
@@ -18,7 +20,7 @@
 // overflows, pinned beside the › at the bar's right end, never scrolled
 // away. What it opens is the host's (`plus`: NewTabMenu, the menu of kinds;
 // owner, 2026-12-01); the strip only seats it.
-import { cloneElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { cloneElement, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { AppWindow, Bot, ChevronLeft, ChevronRight, FileText, Folder, Globe, ListTodo, Search, Settings, Store, X } from "lucide-react";
 import ContextMenu from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
@@ -98,7 +100,7 @@ export interface StripTab {
   notes?: number;
   /** Pinned: the left group, its icon alone, no ×. */
   pinned: boolean;
-  /** A × is drawn: unpinned, and not the last tab. */
+  /** A × is drawn: unpinned. */
   closable: boolean;
 }
 
@@ -123,7 +125,12 @@ export function TabIcon({ tab }: { tab: Pick<StripTab, "kind" | "icon" | "home" 
   return <img src={src} alt="" aria-hidden="true" referrerPolicy="no-referrer" className="ws-tab-icon" onError={() => setBroken(src)} />;
 }
 
-export default function TabStrip({
+// MEMO (2026-12-03): the host re-renders for much that is not the strip's,
+// and hands this the same `tabs`, callbacks and `plus` while the strip says
+// the same (WorkspaceHost `stripTabs`, `doors`, `plus`).
+export default memo(TabStrip);
+
+function TabStrip({
   tabs,
   onSelect,
   onClose,
@@ -134,9 +141,9 @@ export default function TabStrip({
   tabs: StripTab[];
   onSelect: (id: string) => void;
   /** A × press, or Delete on the focused tab: the host decides (a pinned tab
-   *  asks twice, the last tab never closes). */
+   *  asks twice). */
   onClose: (id: string) => void;
-  /** The menu's Close: the tab goes, pinned or not (never the last). */
+  /** The menu's Close: the tab goes, pinned or not. */
   onMenuClose: (id: string) => void;
   /** The menu's Pin (true) / Unpin (false). */
   onPin: (id: string, pinned: boolean) => void;
@@ -149,6 +156,9 @@ export default function TabStrip({
   // own ContextMenu. `kbd`: opened from the keyboard, which gets the tab back.
   const [menu, setMenu] = useState<{ tab: StripTab; x: number; y: number; kbd?: boolean } | null>(null);
   const activeId = tabs.find((t) => t.active)?.id ?? null;
+  // The strip's one tab stop: the shown tab — or, while Home is the page
+  // (no tab here is), the first one.
+  const stopId = activeId ?? tabs[0]?.id ?? null;
 
   // MORE TABS THAN FIT: the strip scrolls sideways with no bar. Its edges
   // fade where tabs lie beyond them (workspace.css reads the two attributes),
@@ -290,7 +300,7 @@ export default function TabStrip({
           }}
           role="tab"
           aria-selected={t.active}
-          tabIndex={t.active ? 0 : -1}
+          tabIndex={t.id === stopId ? 0 : -1}
           title={t.notes ? t.label + " — " + notesPhrase(t.notes) : t.label}
           aria-label={t.notes ? t.label + ", " + notesPhrase(t.notes) : undefined}
           className={
@@ -359,8 +369,6 @@ export default function TabStrip({
             {
               label: "Close",
               icon: MenuIcons.close,
-              disabled: tabs.length <= 1,
-              ...(tabs.length <= 1 ? { title: "The last tab stays open" } : {}),
               onClick: () => onMenuClose(menu.tab.id),
             },
           ]}

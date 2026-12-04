@@ -8,7 +8,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from fused_render import background_apps, envinstall
+from fused_render import background_apps, engine, envinstall
 from fused_render.server import create_app, engine_host
 from fused_render.shell.storage import home_dir
 
@@ -102,17 +102,19 @@ class FakeEnv:
 
     def start(self, project_dir, **kw):
         self.starts.append(project_dir)
-        return {"stage": "spawn", "pct": 1, "done": False, "error": None}
+        return {"key": "key", "stage": "spawn", "pct": 1, "done": False, "error": None}
 
     def progress(self, key):
         if self.error:
             return {"done": True, "error": self.error}
         return {"done": False, "error": None}
 
-    def finish(self):
+    def finish(self, script="", installed=True):
         os.makedirs(os.path.dirname(self.venv_python), exist_ok=True)
-        open(self.venv_python, "w").close()
-        self.installed = True
+        with open(self.venv_python, "w", encoding="utf-8") as fh:
+            fh.write(script)
+        os.chmod(self.venv_python, 0o755)
+        self.installed = installed
 
 
 # ---------------------------------------------------------- engine_host.restart
@@ -521,3 +523,96 @@ def test_validate_interpreter_accepts_the_folders_own_venv(tmp_path, monkeypatch
     with pytest.raises(engine_host.EngineError):
         engine_host._validate_interpreter(vpy, folder=str(tmp_path / "other"))
     engine_host._validate_interpreter(vpy, folder=str(folder))
+
+
+def _main_folder(tmp_path, dep):
+    folder = tmp_path / "mainapp"
+    folder.mkdir()
+    (folder / "pyproject.toml").write_text(
+        f'[project]\nname = "mainapp"\nversion = "0"\ndependencies = ["{dep}"]\n\n'
+        '[tool.fused-render.app]\nmain = "compute.py"\n')
+    (folder / "compute.py").write_text(
+        f"import {dep}\n\n\ndef main():\n    return {dep}.VALUE\n")
+    (folder / "index.html").write_text("<html></html>")
+    return folder
+
+
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="the stand-in venv interpreter is a shell script")
+def test_a_fresh_main_app_waits_for_its_venv_instead_of_failing_on_the_fallback(
+        client, tmp_path, monkeypatch):
+    folder = _main_folder(tmp_path, "fr_first_run_dep")
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "outer"\nversion = "0"\ndependencies = ["outer_dep"]\n')
+    eid = background_apps.engine_id_for(os.path.realpath(str(folder)))
+    site = tmp_path / "venv-site"
+    site.mkdir()
+    (site / "fr_first_run_dep.py").write_text("VALUE = 'from-venv'\n")
+    env = FakeEnv(monkeypatch, _venv_python(tmp_path))
+    monkeypatch.setattr(envinstall, "script_python_ready", lambda: True)
+    call = lambda: client.post(f"/api/engines/{eid}/proxy/call", json={}, headers=HDRS)
+    env.finish(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n', installed=False)
+    try:
+        start = client.post("/api/apps/background/start",
+                            json={"html": str(folder / "index.html")}, headers=HDRS)
+        assert start.json()["installing"] is True
+        assert engine_host.current(eid).python == sys.executable
+        with monkeypatch.context() as m:
+            m.setattr(background_apps, "hold_for_env", lambda c: 1 / 0)
+            assert call().json()["error"]["type"] == "ModuleNotFoundError"
+
+        first = call().json()
+        assert first["error"]["type"] == "EnvNotInstalled", first
+        need = first["needs_install"]
+        assert need["py"] == str(folder / "compute.py")
+        install = client.post("/api/env/install", headers=HDRS,
+                              json={"py": need["py"], "app": need["app"]})
+        assert install.json()["project"] == str(folder) == env.starts[-1]
+        stale = client.post("/api/env/install", headers=HDRS,
+                            json={"py": need["py"], "app": str(tmp_path)})
+        assert stale.json()["project"] == str(tmp_path)
+
+        engine_host._terminate(engine_host.current(eid))
+        env.finish(f'#!/bin/sh\nPYTHONPATH="{site}" exec "{sys.executable}" "$@"\n')
+        second = call().json()
+        assert (second["ok"], second.get("result")) == (True, "from-venv"), second
+        assert engine_host.current(eid).python == env.venv_python
+    finally:
+        env.error = "test done"
+        engine_host.stop(eid)
+
+
+def test_hold_for_env_forwards_holds_or_moves_the_worker_once(tmp_path, monkeypatch):
+    folder = _main_folder(tmp_path, "fr_dep")
+    f = os.path.realpath(str(folder))
+    eid = background_apps.engine_id_for(f)
+    env = FakeEnv(monkeypatch, _venv_python(tmp_path))
+    fallback = engine_host.Child(
+        engine_id=eid, python=sys.executable, daemon=engine_host.DEFAULT_DAEMON,
+        cache="c", version="v1", pid=1, module=str(folder / "compute.py"), folder=f)
+    monkeypatch.setitem(engine_host._children, eid, fallback)
+    monkeypatch.setattr(engine_host, "current", lambda e: fallback)
+    monkeypatch.setattr(engine_host, "_alive", lambda c: True)
+    monkeypatch.setattr(engine_host, "_ping", lambda c: False)
+    for name in ("_terminate", "_replay"):
+        monkeypatch.setattr(engine_host, name, lambda c: None)
+    spawned = []
+    monkeypatch.setattr(engine_host, "_spawn", spawned.append)
+    monkeypatch.setattr(engine, "app_satisfies", lambda reqs: True)
+
+    assert background_apps.hold_for_env(fallback) is None
+    (folder / "uv.lock").write_text("")
+    env.installed = True
+    assert background_apps.hold_for_env(fallback)["error"]["type"] == "EnvNotInstalled"
+    assert spawned == []
+
+    env.finish()
+    background_apps._move_onto_venv(f, start_if_stopped=False)
+    assert background_apps.hold_for_env(fallback) is None
+    assert [c.python for c in spawned] == [env.venv_python]
+
+    engine_host._children[eid] = engine_host.Child(
+        engine_id=eid, python=sys.executable, daemon=engine_host.DEFAULT_DAEMON,
+        cache="c", version="v1", pid=2, module=str(folder / "compute.py"), folder=f)
+    background_apps._move_onto_venv(f, start_if_stopped=False)
+    assert [c.python for c in spawned] == [env.venv_python] * 2

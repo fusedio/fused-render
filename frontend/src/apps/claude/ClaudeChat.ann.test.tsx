@@ -2684,7 +2684,7 @@ function toolSeats(r: Chat) {
     tools.findAll(
       (n) => typeof n.type === "string" && String((n.props as { className?: string }).className ?? "").split(" ").includes(cls),
     )[0];
-  return { camera: pick("c-viewshot"), comment: pick("c-annbtn"), mic: pick("c-annrec") };
+  return { camera: pick("c-viewshot"), comment: pick("c-annbtn"), mic: pick("c-annrec"), chev: pick("c-annchev") };
 }
 
 test("the panel's chat draws its three seats on every page — DISABLED on a system page, never hidden — and a switch mid-round asks nothing", async () => {
@@ -2713,13 +2713,15 @@ test("the panel's chat draws its three seats on every page — DISABLED on a sys
   await settle(HOST_PANE_POLL_MS + 50);
   await settle(800);
   const off = toolSeats(r)!;
-  for (const seat of [off.camera, off.comment, off.mic]) {
+  // The head's Comment / Annotate are ONE seat with a chevron (AnnStrip
+  // `combined`, Akshil 2026-12-03): the armed Comment seat, then the chevron.
+  for (const seat of [off.camera, off.comment, off.chev]) {
     expect(seat).toBeDefined();
     expect(seat!.props.disabled).toBe(true);
   }
+  expect(off.mic).toBeUndefined();
   expect(off.comment!.props.title).toBe("This page can't be commented on or captured");
   expect(off.camera!.props.title).toBe("This page can't be commented on or captured");
-  expect(off.mic!.props.title).toBe("This page can't be commented on or captured");
   // The paused round keeps the armed face on its disabled seat.
   expect(String(off.comment!.props.className).split(" ")).toContain("on");
   // No question: the round simply follows, paused.

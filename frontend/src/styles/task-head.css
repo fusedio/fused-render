@@ -1153,6 +1153,15 @@
 .task-head-crumb + .task-head-git {
   margin-left: -6px;
 }
+/* THE GIT BUTTONS (Akshil, 2026-12-03): the git glyph opens Git, the
+   chevron beside it opens the worktree switcher — one pill's worth, each half
+   its own hover — then the PR button: the newest PR's glyph and number. A
+   trigger stays lit while its popover is open. */
+.task-git-split {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
 .task-head .task-git-btn {
   position: relative;
   width: 20px;
@@ -1162,17 +1171,73 @@
   width: 14px;
   height: 14px;
 }
-/* An open menu keeps its icon lit, as the ⋮'s trigger. */
-.task-head .task-git-btn[aria-expanded="true"] {
+.task-head .task-git-chev {
+  width: 14px;
+  height: 20px;
+  margin-left: -1px;
+}
+.task-head .task-git-chev.is-alone {
+  margin-left: 0;
+}
+/* Hidden for now (TaskGitMenu `SHOW_WORKTREE_CHEVRON`): the switcher it
+   opens stays mounted for `/worktree`. */
+.task-head .task-git-chev[hidden] {
+  display: none;
+}
+.task-head .task-git-chev svg {
+  width: 12px;
+  height: 12px;
+}
+.task-head .task-git-prbtn {
+  width: auto;
+  height: 20px;
+  gap: 3px;
+  padding: 0 5px 0 4px;
+  margin-left: 2px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* The newest PR's state dot (the list's own, task-pr-dot.css) where the PR
+   glyph stood, then its number, then the others' count in a small pill —
+   the cue that the button opens a list. */
+.task-head .task-git-prbtn .task-pr-dot {
+  width: 7px;
+  height: 7px;
+  margin-right: 1px;
+}
+.task-head .task-git-prbtn .task-git-prmore {
+  min-width: 16px;
+  height: 15px;
+  margin-left: 3px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--row-bg-hover);
+  color: var(--fg-muted);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+.task-head .task-git-prbtn:hover .task-git-prmore,
+.task-head .task-git-prbtn[aria-expanded="true"] .task-git-prmore {
+  background: var(--border);
+  color: var(--fg);
+}
+.task-head :is(.task-git-btn, .task-git-chev, .task-git-prbtn)[aria-expanded="true"] {
   background: var(--row-bg-hover);
   color: var(--fg);
 }
-/* …wearing the rail Git door's one status dot (git-dock-lib `gitDoorDot`,
-   the `.sidebar-rail-dot is-*` hues; D1551), sized to the head: 5px with the
-   same 1px ring, on the 14px glyph's top-right corner and inside the 20px
-   button, so nothing clips it and the row keeps its height. THE WORKTREE
-   HINT outranks it (an alert: the work moved into another checkout), in the
-   warning hue, with its own caption. */
+/* …the glyph wearing the rail Git door's one status dot (git-dock-lib
+   `gitDoorDot`, the `.sidebar-rail-dot is-*` hues; D1551), sized to the head:
+   5px with the same 1px ring, on the 14px glyph's top-right corner and inside
+   the 20px button, so nothing clips it and the row keeps its height. THE
+   WORKTREE HINT outranks it (an alert: the work moved into another
+   checkout), in the warning hue, with its own caption. */
 .task-git-btn > .sidebar-rail-dot {
   top: 1px;
   right: 1px;
@@ -1182,41 +1247,45 @@
 .task-git-btn > .sidebar-rail-dot.is-hint {
   background: var(--warning);
 }
-/* The menu (portaled, the old worktree popover's surface): the hint and the
-   branch as captions with their glyph, the PRs as rows, Open Git last. */
+/* The popovers (portaled, the old worktree popover's surface): one width,
+   never taller than the room below. */
+.task-git-pop {
+  width: min(320px, calc(100vw - 24px));
+  max-height: min(70vh, var(--available-height, 70vh));
+  overflow-y: auto;
+}
 .task-git-list {
   display: flex;
   flex-direction: column;
 }
-.task-git-hint,
-.task-git-branch {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.task-git-hint > svg,
-.task-git-branch > svg,
 .task-git-glyph {
   flex: 0 0 auto;
+  color: var(--c-dim);
 }
-.task-git-hint {
-  color: var(--warning);
-}
-.task-git-cap {
-  padding-bottom: 2px;
+/* The PRs: eight rows, then they scroll. */
+.task-git-prs {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(30px * 8 * var(--c-zoom, 1));
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .task-git-pr {
   text-decoration: none;
 }
+.task-git-pr .task-pr-dot {
+  width: 7px;
+  height: 7px;
+  margin: 0 3px 0 2px;
+}
+/* THE NUMBER IS THE POINT: it never shrinks; the repo and title give way. */
+.task-git-pr .chat-worktree-name {
+  flex: 0 0 auto;
+  overflow: visible;
+  font-variant-numeric: tabular-nums;
+}
 .task-git-pr .chat-worktree-branch {
   flex: 1 1 auto;
-}
-.task-git-open .task-git-glyph {
-  display: inline-flex;
-}
-.task-git-open .task-git-glyph svg {
-  width: 13px;
-  height: 13px;
 }
 /* Row 2: the ring, the agent's mark, the number and the title, in the one
    line's own spacing. */
@@ -1267,18 +1336,16 @@
   flex: 0 0 auto;
 }
 
-/* ROW 1'S FOLD ORDER IN A PANEL (row-fit `TASK_HEAD_PANEL_DROPS`; Akshil,
-   2026-11-17: "when we used to shrink the sidebar we gave icon button instead
-   of icon + word buttons … first expand PR tags and WT tags, then if space
-   expand these icon + word buttons"). The tools' WORDS go first — Screenshot,
-   Comment, Annotate become icon buttons, square like the ⋮ — and only then
-   the tags, the time, and the tools themselves. */
-.chat-root .task-head.is-seats-tight .task-head-seats .c-anncta,
-.task-head.is-seats-tight .task-head-seats .c-anncta {
+/* SCREENSHOT, COMMENT, ANNOTATE ARE ICONS ONLY (Akshil, 2026-12-03: "make
+   screenshot, comment and annotate icons only"), at every width, square like
+   the ⋮; each seat's name stays in its title and aria-label. (Before, the
+   words folded only on a panel's rung 1, `is-seats-tight`.) */
+.chat-root .task-head .task-head-seats .c-anncta,
+.task-head .task-head-seats .c-anncta {
   --c-annlbl: none;
 }
-.chat-root .task-head.is-seats-tight .task-head-seats .c-anncta button,
-.task-head.is-seats-tight .task-head-seats .c-anncta button {
+.chat-root .task-head .task-head-seats .c-anncta button,
+.task-head .task-head-seats .c-anncta button {
   width: var(--peek-icon-w);
   padding: 0;
   justify-content: center;
@@ -1338,11 +1405,11 @@
    in the 28px seat it spilled over the Comment button and the count. Folded,
    the seat shows a spinner where the mic stood and no words; the seat's own
    title already says which tense it is in (ann/rec.ts `recSeatName`). */
-.chat-root .task-head.is-seats-tight .task-head-seats .c-anncta.busy .c-annrec .c-annreclbl,
-.chat-root .task-head.is-seats-tight .task-head-seats .c-anncta.busy .c-annrec .c-rec-mic {
+.chat-root .task-head .task-head-seats .c-anncta.busy .c-annrec .c-annreclbl,
+.chat-root .task-head .task-head-seats .c-anncta.busy .c-annrec .c-rec-mic {
   display: none;
 }
-.chat-root .task-head.is-seats-tight .task-head-seats .c-anncta.busy .c-annrec::before {
+.chat-root .task-head .task-head-seats .c-anncta.busy .c-annrec::before {
   content: "";
   box-sizing: border-box;
   width: 13px;
@@ -1359,7 +1426,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   /* No turning: a dotted ring still reads as "working". */
-  .chat-root .task-head.is-seats-tight .task-head-seats .c-anncta.busy .c-annrec::before {
+  .chat-root .task-head .task-head-seats .c-anncta.busy .c-annrec::before {
     animation: none;
     border-style: dotted;
     border-top-color: currentColor;
@@ -1605,30 +1672,32 @@
 /* -- THE PAGE TOOLS IN ROW 1 (TaskHead `tools`; Akshil, 2026-12-02) ----------
    The workspace panel chat's three seats — the chat's own `ui/AnnStrip`
    (Screenshot · Comment · Annotate, its orange accent), right before the ⋮,
-   in a chat and on the home view. ON NO RUNG: "when less width we collapse
-   to icon only" — the words fold with the seats' (`is-seats-tight`, a
-   two-line panel's rung 1; any rung past 0 in one row), and the seats
-   themselves never leave the row. */
+   in a chat and on the home view. ON NO RUNG, and icons only at every
+   width (Akshil, 2026-12-03); the seats never leave the row. */
 .task-head-tools {
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
 }
-.chat-root .task-head:is(.is-seats-tight, :not(.is-two-line):not([data-fit="0"])) .task-head-tools .c-anncta {
+.chat-root .task-head .task-head-tools .c-anncta {
   --c-annlbl: none;
 }
-.chat-root .task-head:is(.is-seats-tight, :not(.is-two-line):not([data-fit="0"])) .task-head-tools .c-anncta button {
+.chat-root .task-head .task-head-tools .c-anncta button {
   width: var(--peek-icon-w, 28px);
   padding: 0;
   justify-content: center;
 }
+/* …the combined Comment / Annotate seat's chevron is the narrow half. */
+.chat-root .task-head .task-head-tools .c-anncta .c-annsplit > .c-annchev {
+  width: 16px;
+}
 /* …and a settling walkthrough folded: the spinner where the mic stood, as
    the seats' own (above); its tense is in the seat's title. */
-.chat-root .task-head:is(.is-seats-tight, :not(.is-two-line):not([data-fit="0"])) .task-head-tools .c-anncta.busy .c-annrec .c-annreclbl,
-.chat-root .task-head:is(.is-seats-tight, :not(.is-two-line):not([data-fit="0"])) .task-head-tools .c-anncta.busy .c-annrec .c-rec-mic {
+.chat-root .task-head .task-head-tools .c-anncta.busy .c-annrec .c-annreclbl,
+.chat-root .task-head .task-head-tools .c-anncta.busy .c-annrec .c-rec-mic {
   display: none;
 }
-.chat-root .task-head:is(.is-seats-tight, :not(.is-two-line):not([data-fit="0"])) .task-head-tools .c-anncta.busy .c-annrec::before {
+.chat-root .task-head .task-head-tools .c-anncta.busy .c-annrec::before {
   content: "";
   box-sizing: border-box;
   width: 13px;
@@ -1639,7 +1708,7 @@
   animation: task-head-seat-spin 0.8s linear infinite;
 }
 @media (prefers-reduced-motion: reduce) {
-  .chat-root .task-head:is(.is-seats-tight, :not(.is-two-line):not([data-fit="0"])) .task-head-tools .c-anncta.busy .c-annrec::before {
+  .chat-root .task-head .task-head-tools .c-anncta.busy .c-annrec::before {
     animation: none;
     border-style: dotted;
     border-top-color: currentColor;

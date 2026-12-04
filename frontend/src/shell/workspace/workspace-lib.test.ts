@@ -31,6 +31,11 @@ import {
   normalizeOpenUrl,
   pageUrlOf,
   parseHostUrl,
+  hostOnHome,
+  deskOpenStamp,
+  bootOpenStamp,
+  closeAsk,
+  navReplay,
   parseRight,
   placeOfUrl,
   openMovesTab,
@@ -60,6 +65,10 @@ import {
   isBrowserUrl,
   samePath,
   samePinnedPage,
+  frameHeldAt,
+  framesToSync,
+  holdFrameSize,
+  releaseFrameSize,
 } from "./workspace-lib";
 import { browserPageUrl } from "./browser/browser-lib";
 
@@ -266,7 +275,10 @@ describe("neighborAfterClose", () => {
     expect(neighborAfterClose(1, 4)).toBe(1);
     // close c (3), the last → b (2).
     expect(neighborAfterClose(3, 4)).toBe(2);
-    // [Home, a] close a → Home.
+    // [Home, a] close a — the last tab of the strip → Home.
+    expect(neighborAfterClose(1, 2)).toBe(0);
+    // [Home, a, b] close b → a; then a → Home.
+    expect(neighborAfterClose(2, 3)).toBe(1);
     expect(neighborAfterClose(1, 2)).toBe(0);
   });
 });
@@ -462,19 +474,24 @@ describe("host URL codec", () => {
     expect(buildHostUrl(["/home"], 0, "x")).toBe("/home?_right=x");
     expect(pageUrlOf(url)).toBe("/tasks");
   });
-  test("a list without Home gets it at 0", () => {
-    expect(parseHostUrl(FILE)).toEqual({ tabs: ["/home", FILE], active: 1, right: null, pinned: 1 });
+  test("a list without Home gets it at 0 (its entry's per-tab arrays then do not line up)", () => {
+    expect(parseHostUrl(FILE)).toEqual({ tabs: ["/home", FILE], active: 1, right: null, pinned: 1, reordered: true });
     expect(parseHostUrl("/")).toEqual({ tabs: ["/home"], active: 0, right: null, pinned: 1 });
     expect(parseHostUrl(FILE + "?_tabs=" + encodeURIComponent("/tasks") + ",.,%2Fhome")).toEqual({
       tabs: ["/home", "/tasks", FILE],
       active: 2,
       right: null,
       pinned: 1,
+      reordered: true,
     });
   });
   test("junk degrades: foreign items dropped, a missing active slot is the location", () => {
     const url = "/tasks?_tabs=" + encodeURIComponent("https://evil.example/") + ",%E0%A4%A,%2Fhome";
-    expect(parseHostUrl(url)).toEqual({ tabs: ["/home", "/tasks"], active: 1, right: null, pinned: 1 });
+    expect(parseHostUrl(url)).toEqual({ tabs: ["/home", "/tasks"], active: 1, right: null, pinned: 1, reordered: true });
+  });
+  test("one Home: a second is dropped, the active one kept, `/` spelled `/home`", () => {
+    const url = "/?_tabs=%2Fhome%3Fa%3D1," + encodeURIComponent(FILE) + ",.";
+    expect(parseHostUrl(url)).toEqual({ tabs: ["/home", FILE], active: 0, right: null, pinned: 1, reordered: true });
   });
 });
 
@@ -680,7 +697,7 @@ describe("a host booting on Tasks or Bots keeps the tab (WS-49, WS-50)", () => {
   test("a deep link is its own tab, shown; nothing goes to the panel", () => {
     for (const u of ["/tasks?peek=k1", "/bots/x"]) {
       const parsed = parseHostUrl(u);
-      expect(parsed).toEqual({ tabs: ["/home", u], active: 1, right: null, pinned: 1 });
+      expect(parsed).toEqual({ tabs: ["/home", u], active: 1, right: null, pinned: 1, reordered: true });
       expect(adoptLegacyRight(parsed)).toBe(parsed);
     }
   });
@@ -1138,24 +1155,213 @@ describe("pinned tabs in the host URL (`_pinned`, owner 2026-12-02)", () => {
     expect(url).not.toContain("_pinned");
     expect(parseHostUrl(url).pinned).toBe(1);
   });
-  test("any other pinning is written, and read back with the list as it stands", () => {
-    const unpinnedHome = buildHostUrl(["/home", F], 1, null, 0);
-    expect(unpinnedHome).toContain("_pinned=0");
-    expect(parseHostUrl(unpinnedHome)).toEqual({ tabs: ["/home", F], active: 1, right: null, pinned: 0 });
+  test("more pins are written, and read back as they were", () => {
     const two = buildHostUrl(["/home", F, "/tasks"], 2, null, 2);
-    expect(parseHostUrl(two).pinned).toBe(2);
+    expect(two).toContain("_pinned=2");
+    expect(parseHostUrl(two)).toEqual({ tabs: ["/home", F, "/tasks"], active: 2, right: null, pinned: 2 });
+    // …and round trip: what it reads back builds the same URL.
+    const p = parseHostUrl(two);
+    expect(buildHostUrl(p.tabs, p.active, p.right, p.pinned)).toBe(two);
   });
-  test("a strip that says its pins is not given Home back (it was closed)", () => {
-    const url = buildHostUrl([F], 0, null, 0);
-    expect(url).toContain("_pinned=0");
-    expect(parseHostUrl(url)).toEqual({ tabs: [F], active: 0, right: null, pinned: 0 });
+});
+
+// HOME LEFT THE STRIP (owner, 2026-12-03): the left sidebar's Fused icon is
+// Home; the host keeps it as tab 0, pinned, never closed, moved or unpinned.
+describe("Home is tab 0, pinned, always", () => {
+  const F = "/explorer/view/a";
+  test("an old URL with Home unpinned (`_pinned=0`) reads back with Home pinned", () => {
+    expect(parseHostUrl(F + "?_tabs=%2Fhome,.&_pinned=0")).toEqual({ tabs: ["/home", F], active: 1, right: null, pinned: 1 });
   });
+  test("an old URL with Home closed gets Home back at 0; no tab is lost", () => {
+    expect(parseHostUrl(F + "?_pinned=0")).toEqual({ tabs: ["/home", F], active: 1, right: null, pinned: 1, reordered: true });
+    expect(parseHostUrl(F + "?_tabs=.,%2Ftasks&_pinned=1")).toEqual({
+      tabs: ["/home", F, "/tasks"],
+      active: 1,
+      right: null,
+      // F was pinned: it still is, after Home.
+      pinned: 2,
+      reordered: true,
+    });
+  });
+  test("an old URL with Home moved behind a pinned tab: Home first, that tab still pinned", () => {
+    const url = F + "?_tabs=.,%2Fhome,%2Ftasks&_pinned=2";
+    expect(parseHostUrl(url)).toEqual({ tabs: ["/home", F, "/tasks"], active: 1, right: null, pinned: 2, reordered: true });
+    // Home unpinned and moved last: nothing else pinned.
+    expect(parseHostUrl(F + "?_tabs=.,%2Ftasks,%2Fhome&_pinned=0")).toEqual({
+      tabs: ["/home", F, "/tasks"],
+      active: 1,
+      right: null,
+      pinned: 1,
+      reordered: true,
+    });
+  });
+  test("a normalised old URL round-trips from then on", () => {
+    const p = parseHostUrl(F + "?_tabs=.,%2Fhome,%2Ftasks&_pinned=2");
+    const url = buildHostUrl(p.tabs, p.active, p.right, p.pinned);
+    expect(url).toBe(F + "?_tabs=%2Fhome,.,%2Ftasks&_pinned=2");
+    expect(parseHostUrl(url)).toEqual({ ...p, reordered: undefined });
+  });
+  test("a `_pinned` past the list's end pins every tab, Home among them", () => {
+    expect(parseHostUrl(F + "?_tabs=%2Fhome,.&_pinned=9").pinned).toBe(2);
+  });
+  test("the host shows Home (the sidebar's Fused icon lit) only when Home is the page", () => {
+    expect(hostOnHome("/home")).toBe(true);
+    expect(hostOnHome("/")).toBe(true);
+    expect(hostOnHome("/home?_tabs=.,%2Ftasks")).toBe(true);
+    expect(hostOnHome("/tasks?_tabs=%2Fhome,.")).toBe(false);
+    // A non-SPA page sits the host on Home's path; it is not Home.
+    expect(hostOnHome("/home?_tabs=%2Fhome,!" + encodeURIComponent("/render?path=/a.html"))).toBe(false);
+  });
+  test("an open of Home shows tab 0; from Home any other page is a new tab", () => {
+    expect(planOpen(["/home", F], 1, "/home")).toEqual({ kind: "activate", index: 0, navigate: false });
+    expect(planOpen(["/home", F], 0, "/tasks2", false, true).kind).toBe("append");
+  });
+});
+
+describe("pinned tabs, the open rules", () => {
+  const F = "/explorer/view/a";
   test("a page's own URL never carries `_pinned`", () => {
-    expect(pageUrlOf(buildHostUrl(["/home", F], 1, null, 0))).toBe(F);
+    expect(pageUrlOf(buildHostUrl(["/home", F], 1, null, 2))).toBe(F);
   });
   test("an open from a pinned tab appends; from an unpinned one it navigates in place", () => {
-    expect(planOpen([F, "/home"], 0, "/tasks2", false, true).kind).toBe("append");
-    expect(planOpen(["/home", F], 0, "/explorer/view/b", false, false).kind).toBe("navigateActive");
+    expect(planOpen(["/home", F], 1, "/tasks2", false, true).kind).toBe("append");
+    expect(planOpen(["/home", F], 1, "/explorer/view/b", false, false).kind).toBe("navigateActive");
+  });
+});
+
+// A hidden tab holds its size (2026-12-03): the helpers WorkspaceHost pins
+// and releases frames with, and which frames a settled box brings along.
+describe("hidden frames hold their size", () => {
+  const frame = () => ({ style: { width: "", height: "" } });
+  const heldAt = (w: number, h: number) => {
+    const f = frame();
+    holdFrameSize(f, { w, h });
+    return f;
+  };
+
+  test("a held frame is pinned to the pixel size, a released one follows its box", () => {
+    const f = frame();
+    holdFrameSize(f, { w: 740, h: 512.5 });
+    expect(f.style).toEqual({ width: "740px", height: "512.5px" });
+    expect(frameHeldAt(f, { w: 740, h: 512.5 })).toBe(true);
+    expect(frameHeldAt(f, { w: 741, h: 512.5 })).toBe(false);
+    releaseFrameSize(f);
+    expect(f.style).toEqual({ width: "", height: "" });
+    expect(frameHeldAt(f, { w: 740, h: 512.5 })).toBe(false);
+  });
+
+  test("a fractional size is held whatever the browser makes of the string", () => {
+    const f = frame();
+    holdFrameSize(f, { w: 739.515625, h: 842 });
+    // The style reads back as the browser serialised it, not as written.
+    f.style.width = "739.516px";
+    expect(frameHeldAt(f, { w: 739.515625, h: 842 })).toBe(true);
+    expect(framesToSync(["a"], "z", new Map([["a", f]]), { w: 739.515625, h: 842 })).toEqual([]);
+  });
+
+  test("only hidden frames not already at the box's size follow it, in strip order", () => {
+    const size = { w: 800, h: 600 };
+    const frames = new Map([
+      ["a", heldAt(800, 600)], // already there
+      ["b", heldAt(700, 600)], // stale width
+      ["c", frame()], // the shown tab: follows the box by itself
+      ["d", heldAt(800, 500)], // stale height
+    ]);
+    // "e" has no frame yet (never shown): nothing to bring along.
+    expect(framesToSync(["a", "b", "c", "d", "e"], "c", frames, size)).toEqual(["b", "d"]);
+    // The strip's order, not the map's.
+    expect(framesToSync(["d", "b"], "c", frames, size)).toEqual(["d", "b"]);
+  });
+
+  test("nothing to do once every hidden frame is at the size", () => {
+    const size = { w: 800, h: 600 };
+    const frames = new Map([
+      ["a", heldAt(800, 600)],
+      ["b", frame()],
+    ]);
+    expect(framesToSync(["a", "b"], "b", frames, size)).toEqual([]);
+  });
+});
+
+// "RECENTLY OPENED" IS THE LAST OPEN (owner, 2026-12-03): what a tab's move
+// stamps on the desk — never a switch, a close or a move inside one app.
+describe("deskOpenStamp", () => {
+  const desk = () => [
+    { path: "/Users/me/Fused/canvas/prod/user/demo", canvas: { env: "prod", name: "demo" } },
+    { path: "/Users/me/app", canvas: null },
+  ];
+  const never = () => {
+    throw new Error("the desk is read only for a canvas");
+  };
+  test("a new tab on an app or a canvas stamps its row", () => {
+    expect(deskOpenStamp(null, "/apps/Users/me/app", never)).toBe("/Users/me/app");
+    expect(deskOpenStamp(null, "/canvases/prod/demo?node=x", desk)).toBe("/Users/me/Fused/canvas/prod/user/demo");
+  });
+  test("a tab moving onto another app or canvas stamps it", () => {
+    expect(deskOpenStamp(FOLDER, "/apps/Users/me/app?_tab=files", never)).toBe("/Users/me/app");
+    expect(deskOpenStamp("/apps/Users/me/other", "/apps/Users/me/app", never)).toBe("/Users/me/app");
+    expect(deskOpenStamp("/apps/Users/me/app", "/canvases/prod/demo", desk)).toBe("/Users/me/Fused/canvas/prod/user/demo");
+  });
+  test("a move inside the same app or canvas stamps nothing", () => {
+    expect(deskOpenStamp("/apps/Users/me/app", "/apps/Users/me/app?_tab=tasks", never)).toBeNull();
+    expect(deskOpenStamp("/canvases/prod/demo", "/canvases/prod/demo?node=y", never)).toBeNull();
+  });
+  test("no app or canvas, or a canvas with no row: nothing", () => {
+    expect(deskOpenStamp(null, FOLDER, never)).toBeNull();
+    expect(deskOpenStamp(null, "/home", never)).toBeNull();
+    expect(deskOpenStamp(null, "/canvases", never)).toBeNull();
+    expect(deskOpenStamp(null, "/canvases/staging/other", desk)).toBeNull();
+  });
+});
+
+describe("a close asked for (⌘W, Delete on the strip)", () => {
+  test("any tab of the strip closes, the last one too", () => {
+    expect(closeAsk(1, 2)).toBe("close");
+    expect(closeAsk(3, 4)).toBe("close");
+  });
+  test("on Home with tabs standing it is answered and does nothing — the window stays", () => {
+    expect(closeAsk(0, 2)).toBe("hold");
+    expect(closeAsk(0, 6)).toBe("hold");
+  });
+  test("only on Home alone is it the window's own Close", () => {
+    expect(closeAsk(0, 1)).toBe("window");
+    expect(closeAsk(-1, 3)).toBe("window");
+  });
+});
+
+describe("a load that only replays a page is never an open", () => {
+  test("Back / Forward and a reload replay; a navigation, or nothing readable, does not", () => {
+    expect(navReplay("back_forward")).toBe(true);
+    expect(navReplay("reload")).toBe(true);
+    expect(navReplay("navigate")).toBe(false);
+    expect(navReplay("prerender")).toBe(false);
+    expect(navReplay(undefined)).toBe(false);
+  });
+});
+
+describe("a window opened on an app or a canvas stamps it once (bootOpenStamp)", () => {
+  const APP = "/apps/Users/me/app";
+  const desk = () => [{ path: "/Users/me/Fused/canvas/prod/user/demo", canvas: { env: "prod", name: "demo" } }];
+  test("a bare deep link, freshly navigated, stamps its app or canvas", () => {
+    expect(bootOpenStamp(APP, "navigate", desk)).toBe("/Users/me/app");
+    expect(bootOpenStamp(APP + "?_tab=files", "navigate", desk)).toBe("/Users/me/app");
+    expect(bootOpenStamp("/canvases/prod/demo", "navigate", desk)).toBe("/Users/me/Fused/canvas/prod/user/demo");
+  });
+  test("a reload, Back / Forward or an unreadable navigation does not", () => {
+    expect(bootOpenStamp(APP, "reload", desk)).toBeNull();
+    expect(bootOpenStamp(APP, "back_forward", desk)).toBeNull();
+    expect(bootOpenStamp(APP, undefined, desk)).toBeNull();
+  });
+  test("a restored strip (`_tabs`) does not — and a window on Home and the app always writes it", () => {
+    const url = buildHostUrl(["/home", APP], 1);
+    expect(url).toContain("_tabs=");
+    expect(bootOpenStamp(url, "navigate", desk)).toBeNull();
+  });
+  test("Home, Tasks or a folder is no app", () => {
+    expect(bootOpenStamp("/home", "navigate", desk)).toBeNull();
+    expect(bootOpenStamp("/", "navigate", desk)).toBeNull();
+    expect(bootOpenStamp("/tasks", "navigate", desk)).toBeNull();
+    expect(bootOpenStamp(FOLDER, "navigate", desk)).toBeNull();
   });
 });
 

@@ -16,7 +16,7 @@
 // composer's draft is written now (RailPeek "LEAVING A CHAT SAVES ITS
 // DRAFT"). Showing it again is the arrival a new mount's `autoFocus` was:
 // the composer takes the keyboard.
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { ChatMount, type AnnPage } from "@apps/claude";
 import { breakoutOpener } from "@platform/lib/breakouts";
 import { chatDraftKey, peekDraftSyncer } from "@platform/lib/drafts";
@@ -61,7 +61,13 @@ export interface ChatViewProps {
   pageBarHost?: HTMLElement | null;
 }
 
-export function ChatView({
+// MEMO (2026-12-03): the panel re-renders on every frame of a seam drag (its
+// width is its own state) and on every host re-render (a tab's title, a
+// published place); a chat's props move on neither, and an un-memoed mount
+// re-rendered ChatMount — the composer, the transcript's shell — each time,
+// for every kept seat. The host hands stable callbacks (WorkspaceHost
+// `panelDoors`) so this holds.
+export const ChatView = memo(function ChatView({
   file,
   sessionId,
   queued,
@@ -180,4 +186,4 @@ export function ChatView({
       />
     </div>
   );
-}
+});

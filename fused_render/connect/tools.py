@@ -42,6 +42,7 @@ from dataclasses import asdict, dataclass
 
 import httpx
 
+from fused_render import fixes
 from fused_render.connect import manager, registry
 from fused_render.connect.mcp_client import (
     McpAuthError,
@@ -336,7 +337,7 @@ def call_tool(key: str, name: str, args: dict) -> dict:
         return _fail(f"no connected service called {key!r}", error="unknown_provider")
     if not _connected(key):
         return _fail(f"{p.name} is not connected. Connect it in Preferences > Integrations.",
-                     error="not_connected")
+                     error="not_connected", fix=fixes.connect(key))
     args = args if isinstance(args, dict) else {}
     try:
         mod = _native_module(p)
@@ -380,7 +381,7 @@ def call_tool(key: str, name: str, args: dict) -> dict:
         text = json.dumps(out, ensure_ascii=False, default=str)
         return _result([{"type": "text", "text": text}], False)
     except (_Reconnect, manager.NotConnected):
-        return _fail(reconnect, error="reconnect")
+        return _fail(reconnect, error="reconnect", fix=fixes.connect(key))
     except McpScopeError as e:
         scope = f" ({e.scope})" if e.scope else ""
         return _fail(f"{p.name} did not grant the permission this tool needs{scope}. "

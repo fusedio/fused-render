@@ -102,5 +102,8 @@
 @import "./styles/scrollbars.css";
 /* The Workspace view (shell/TaskWorkspace.tsx): its own rows, not the List's. */
 @import "./styles/task-workspace.css";
+/* The setup wizard's frame (shell/onboarding/frame.tsx): a pre-app surface
+   that shares no rule with anything above, so its place is just "after". */
+@import "./styles/onboarding.css";
 /* The PR status dot, shared with the chat header (platform/ui/TaskPrChip.tsx imports it too). */
 @import "./platform/ui/task-pr-dot.css";

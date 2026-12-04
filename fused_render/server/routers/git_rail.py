@@ -55,7 +55,7 @@ from starlette.concurrency import run_in_threadpool
 
 from fused_render import executor
 from fused_render import git_upstream as gu
-from fused_render.server.common import _error, _require_fused
+from fused_render.server.common import _require_fused
 from fused_render.server.routers import git_snapshot as gs
 
 router = APIRouter()
@@ -212,7 +212,7 @@ async def api_git_rail(path: str, limit: int | None = None):
     try:
         return await run_in_threadpool(lambda: rail_status(path, limit=limit))
     except gs._Refused as e:
-        return _error(e.message, status=e.status)
+        return gs._refused(e)
 
 
 @router.post("/api/git/rail/check")
@@ -222,7 +222,7 @@ async def api_git_rail_check(body: _CheckBody, x_fused: str | None = Header(defa
     try:
         return await run_in_threadpool(rail_check, body.path, body.limit)
     except gs._Refused as e:
-        return _error(e.message, status=e.status)
+        return gs._refused(e)
 
 
 @router.post("/api/git/rail/sync")
@@ -232,4 +232,4 @@ async def api_git_rail_sync(body: _SyncBody, x_fused: str | None = Header(defaul
     try:
         return await run_in_threadpool(rail_sync, body.path, body.op, body.limit)
     except gs._Refused as e:
-        return _error(e.message, status=e.status)
+        return gs._refused(e)

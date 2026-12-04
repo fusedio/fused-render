@@ -43,7 +43,7 @@ export type CanvasShotAnswer =
        *  hidden window may show an older state). */
       note?: string;
     }
-  | { ok: false; error: string; refusal?: boolean };
+  | { ok: false; error: string; refusal?: boolean; /** platform/lib/fixes id. */ fix?: string };
 export interface CanvasShot {
   /** `udf` names the node for `what: "udf"`; omitted, the host uses the node
    *  this chat is on (the agent's `canvas_screenshot` tool may name any).
@@ -92,6 +92,7 @@ export function requestCanvasShotFromParent(
         finish({
           ok: false,
           error: typeof data.error === "string" ? data.error : "the canvas sent no picture",
+          ...(typeof data.fix === "string" && data.fix ? { fix: data.fix } : {}),
         });
       }
     };
