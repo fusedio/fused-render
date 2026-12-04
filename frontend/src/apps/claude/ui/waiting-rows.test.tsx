@@ -1003,7 +1003,32 @@ describe("a follow-up the live run is still holding", () => {
     const strip = CHAT.indexOf("<QueuedStrip");
     expect(strip).toBeGreaterThan(-1);
     expect(strip).toBeGreaterThan(CHAT.indexOf("trailing={"));
-    expect(strip).toBeLessThan(CHAT.indexOf("<ComposerGate"));
+    expect(strip).toBeLessThan(CHAT.indexOf("<WaitingBar"));
     expect(CHAT).toContain("state={transcriptState}");
+  });
+});
+
+describe("an open card never takes the composer away (D1583)", () => {
+  it("draws the composer whatever is open; the waiting bar is only a jump, above it", () => {
+    expect(CHAT).not.toContain("ComposerGate");
+    const bar = CHAT.indexOf("{!compact && waitKind && !openCardVisible ? (");
+    expect(bar).toBeGreaterThan(-1);
+    expect(bar).toBeLessThan(CHAT.indexOf("<Composer\n"));
+    // The box says what a line typed now does to the card.
+    expect(CHAT).toContain("{...(cardPlaceholder ? { cardPlaceholder } : {})}");
+    expect(COMPOSER).toContain(": cardPlaceholder || chatPlaceholderFor(agentWord)");
+  });
+
+  it("routes a send, a follow-up and a send-now to the open card first", () => {
+    const onSend = CHAT.slice(CHAT.indexOf("const onSend = useCallback("));
+    expect(onSend.slice(0, onSend.indexOf("dispatchSend(text, opts, false)"))).toContain(
+      "if (toOpenCard(text, (followUp) => dispatchSend(text, opts, followUp))) return;",
+    );
+    const onFollowUp = CHAT.slice(CHAT.indexOf("const onFollowUp = useCallback("));
+    expect(onFollowUp.slice(0, onFollowUp.indexOf("dispatchSend(text, opts, true)"))).toContain(
+      "if (toOpenCard(text, (followUp) => dispatchSend(text, opts, followUp))) return;",
+    );
+    // A line the card takes is an answer: no send-now interrupt follows it.
+    expect(CHAT).toContain("if (!rcSay && !cardRouteFor(text)) sendNowOwed.current = true;");
   });
 });

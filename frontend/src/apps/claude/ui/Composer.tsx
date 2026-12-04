@@ -575,6 +575,9 @@ export interface ComposerCardProps {
   /** The landing card's kind-dependent placeholder (`homePlaceholderFor`,
    *  T:5392). Unset keeps the markup's own kind-free wording. */
   placeholder?: string;
+  /** The chat box's placeholder while a card is open (D1583,
+   *  `composerCardPlaceholder`): what a line typed now does to that card. */
+  cardPlaceholder?: string;
   /** No When pill — the box only ever sends now (an expert's chat). */
   noSchedule?: boolean;
   /** The model and effort pills say the pair but take no pick: the host fixes it (an expert's settings). */
@@ -833,6 +836,7 @@ export function ComposerCard({
   navLockedReason,
   autoFocus,
   placeholder,
+  cardPlaceholder,
   noSchedule = false,
   settingsFixed = false,
   restore,
@@ -3036,7 +3040,7 @@ export function ComposerCard({
                   // it ("Ask Claude about this project…"); the markup's own
                   // kind-free wording stands until then (T:5392).
                   placeholder || homePlaceholderForAgent(agentWord)
-                : chatPlaceholderFor(agentWord)
+                : cardPlaceholder || chatPlaceholderFor(agentWord)
           }
           spellCheck={false}
           // AND GRAMMARLY OFF, all three spellings, exactly as T:4156-4157 and

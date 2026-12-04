@@ -736,8 +736,11 @@ export function QuestionCard({ row, onAnswer, onDismiss }: QuestionCardProps) {
                   reload, or another tab — knows an answer was MADE and not what
                   it was (`answers` rides on the click, and this document never
                   made one). Printing the line anyway rendered every question as
-                  "◦ Skipped", which is a different answer and a wrong one. */}
-              {resolved && row.decision ? (
+                  "◦ Skipped", which is a different answer and a wrong one.
+                  Only an ANSWERED card ("allow") pairs answers with questions:
+                  a stopped, timed-out or refused one already says so in its
+                  status line, and a "Skipped" under every question repeated it. */}
+              {resolved && row.decision === "allow" ? (
                 <ResolvedAnswer answer={row.answers?.[q.question]} />
               ) : null}
               {resolved ? null : oneShot || multi ? (

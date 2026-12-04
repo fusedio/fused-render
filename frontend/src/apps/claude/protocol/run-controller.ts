@@ -1647,6 +1647,9 @@ export function createChatController(deps: ControllerDeps): ChatController {
     a.parkedIn === b.parkedIn &&
     a.sendError === b.sendError &&
     a.runId === b.runId &&
+    // WHY a deny nobody clicked: a stop's "cancelled" reads differently on the
+    // card from a timeout or the reader's own Deny.
+    (a.reason || "") === (b.reason || "") &&
     // The queue's own latch (types.ts `held`). A card restored by a reload is
     // UNANSWERED until this arrives, so the poll that brings it has to republish
     // even though every other field reads exactly the same.
@@ -1713,6 +1716,29 @@ export function createChatController(deps: ControllerDeps): ChatController {
     if (!prev) return;
     permCards.set(id, { ...prev, sendError: "Could not send that: " + message });
     publishPermissions();
+  };
+
+  /** Every still-open card of `runId`, settled as agent.py's Stop settles it:
+   *  a deny nobody clicked, reason "cancelled" (`unansweredCardText`'s
+   *  "◦ Stopped before you …"). A held answer is left alone — it carries a
+   *  decision already, and the queue owns its delivery. */
+  const cancelOpenCards = (runId: string) => {
+    let changed = false;
+    for (const [id, prev] of permCards) {
+      if (prev.decision || prev.held || prev.queuedAhead !== undefined) continue;
+      if ((prev.runId || "") !== runId) continue;
+      const next: PermissionRow = {
+        ...prev,
+        decision: "deny",
+        reason: "cancelled",
+        placement: "parked",
+        parkedIn: prev.parkedIn ?? activeTurnKey,
+      };
+      delete next.sendError;
+      permCards.set(id, next);
+      changed = true;
+    }
+    if (changed) publishPermissions();
   };
 
   const resolveLocally = (
@@ -3595,6 +3621,13 @@ export function createChatController(deps: ControllerDeps): ChatController {
       if (cleared || stranded.length) publishQueued();
       if (stranded.length) deps.onStranded?.(stranded);
       for (const entry of toReturn) returnSend(entry.typed, entry.opts);
+      // A CARD OPEN ON THE STOPPED RUN SETTLES WITH IT (D1583). The stop's
+      // `cancel` has already written a deny with reason "cancelled" for every
+      // unanswered request (agent.py `_deny_pending`); this paints that same
+      // verdict now rather than waiting for a poll that may never come (the
+      // loop can end on this very stop), so no card is left asking — and no
+      // "Waiting for your answer" — after the run it belongs to is gone.
+      cancelOpenCards(runId as string);
     } catch (err) {
       // The kill never reached the backend, so the run is still going and the
       // loop is still streaming it. Take the claim back: leaving it set would

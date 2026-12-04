@@ -313,6 +313,8 @@ test("a resolved PermCard is a receipt: past tense, no controls, the landed verd
     [{ decision: "expired" }, "◦ Unanswered — the reply ended before you decided"],
     [{ decision: "deny", reason: "abandoned" }, "◦ Unanswered — the run moved on before you decided"],
     [{ decision: "deny", reason: "timeout" }, "◦ Unanswered — timed out before you decided"],
+    // Stop pressed while it was open (D1583): not a refusal the reader made.
+    [{ decision: "deny", reason: "cancelled" }, "◦ Stopped before you decided"],
     [{ decision: "deny" }, "✗ Denied"],
   ];
   for (const [over, said] of cases) {
@@ -332,6 +334,17 @@ test("a timed-out question and plan read as unanswered, not refused", () => {
     <PlanCard row={row({ tool: PLAN, input: { plan: "# p" }, decision: "deny", reason: "timeout" })} onDecide={noop} />,
   );
   expect(textOf(withClass(p, "perm-status")[0])).toBe("◦ Unanswered — timed out before you decided");
+});
+
+test("a question and plan open when Stop was pressed read as stopped, not refused (D1583)", () => {
+  const q = mount(
+    <QuestionCard row={row({ tool: "AskUserQuestion", input: oneQ, decision: "deny", reason: "cancelled" })} onAnswer={noop} onDismiss={() => {}} />,
+  );
+  expect(textOf(withClass(q, "perm-status")[0])).toBe("◦ Stopped before you answered");
+  const p = mount(
+    <PlanCard row={row({ tool: PLAN, input: { plan: "# p" }, decision: "deny", reason: "cancelled" })} onDecide={noop} />,
+  );
+  expect(textOf(withClass(p, "perm-status")[0])).toBe("◦ Stopped before you decided");
 });
 
 test("a held answer latches the card, from the click AND from the server", () => {
