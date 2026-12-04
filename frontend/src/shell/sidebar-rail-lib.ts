@@ -142,9 +142,13 @@ export function tabsRail<T extends RailSlot>(
 }
 
 /** How many Recent and favourite icons fit `space` px (the rail's item
- *  column, measured): Recent gives up icons first, down to none, then the
- *  favourites — whole icons only, never a scroll. A `space` of null (not
- *  measured yet) fits everything. */
+ *  column, measured): the two lists SHRINK AT THE SAME RATE, each to half of
+ *  the room (owner, 2026-12-03: "the recents and the bookmarks should have
+ *  50% height, basically both should shrink at same rate") — the list
+ *  showing MORE icons gives one up, a tie is Recent's to pay, so the two are
+ *  never more than one apart once both have given, and a list shorter than
+ *  its half leaves the rest to the other. Whole icons only, never a scroll.
+ *  A `space` of null (not measured yet) fits everything. */
 export type RailFit = { recents: number; favs: number };
 export type RailParts = {
   top: readonly RailSlot[];
@@ -158,8 +162,10 @@ export function fitTabsRail(parts: RailParts, space: number | null): RailFit {
   let f = parts.favs.length;
   if (space === null) return { recents: r, favs: f };
   const fits = () => railStackPx(tabsRail(parts, r, f)) <= space;
-  while (r > 0 && !fits()) r--;
-  while (f > 0 && !fits()) f--;
+  while (r + f > 0 && !fits()) {
+    if (r >= f) r--;
+    else f--;
+  }
   return { recents: r, favs: f };
 }
 
