@@ -2158,7 +2158,12 @@ def access_token(env: str) -> tuple[str | None, str | None, int]:
 # -- listing and cloning -----------------------------------------------------------
 
 
-def _shim_list_command(cli) -> list[str] | None:
+# Whose canvases a listing is of: the account's own, its team's, or the public
+# catalog (the hosted workbench home's Recents, Team and Public views).
+LIST_SCOPES = ("self", "team", "public")
+
+
+def _shim_list_command(cli, scope: str = "self") -> list[str] | None:
     """argv for the in-interpreter list shim, or None when the CLI is an
     external binary we can't drive as Python (fall back to `canvas list`)."""
     if cli.external:
@@ -2166,7 +2171,7 @@ def _shim_list_command(cli) -> list[str] | None:
     shim = os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "_fused_canvases_list.py"
     )
-    return [sys.executable, shim]
+    return [sys.executable, shim] + ([] if scope == "self" else ["--whose", scope])
 
 
 # The shim pays the fused import cost and one list call. Preview signing is
@@ -2700,8 +2705,10 @@ def _listing_cache_dir() -> str:
     return os.path.join(base, "cache")
 
 
-def _listing_cache_path(env: str) -> str:
-    return os.path.join(_listing_cache_dir(), f"canvases-listing-{env}.json")
+def _listing_cache_path(env: str, scope: str = "self") -> str:
+    # The account's own listing keeps its original file name.
+    suffix = "" if scope == "self" else f"-{scope}"
+    return os.path.join(_listing_cache_dir(), f"canvases-listing-{env}{suffix}.json")
 
 
 def _listing_account(env: str) -> str | None:
@@ -2740,9 +2747,9 @@ def _listing_deployment(env: str) -> list[str]:
     return urls
 
 
-def _listing_cache_write(env: str, entries: list) -> None:
+def _listing_cache_write(env: str, entries: list, scope: str = "self") -> None:
     """Best effort: a cache that cannot be written is a cache that misses."""
-    path = _listing_cache_path(env)
+    path = _listing_cache_path(env, scope)
     record = {
         "version": _LISTING_CACHE_VERSION,
         "env": env,
@@ -2768,11 +2775,11 @@ def _listing_cache_write(env: str, entries: list) -> None:
             pass
 
 
-def _listing_cache_read(env: str) -> list | None:
-    """The stored listing for `env`, or None when absent, malformed, from
-    another deployment, or past `_LISTING_CACHE_MAX_AGE_S`."""
+def _listing_cache_read(env: str, scope: str = "self") -> list | None:
+    """The stored listing for `env` (and `scope`), or None when absent,
+    malformed, from another deployment, or past `_LISTING_CACHE_MAX_AGE_S`."""
     try:
-        with open(_listing_cache_path(env), encoding="utf-8") as f:
+        with open(_listing_cache_path(env, scope), encoding="utf-8") as f:
             record = json.load(f)
     except (OSError, ValueError):
         return None
@@ -2800,14 +2807,16 @@ def _listing_cache_clear() -> None:
     """Drop every env's baseline: prod and unstable share one credentials
     store, so a sign-out of one is a sign-out of both."""
     for env in WORKBENCH_ENV_CHOICES:
-        try:
-            os.remove(_listing_cache_path(env))
-        except OSError:
-            pass
+        for scope in LIST_SCOPES:
+            try:
+                os.remove(_listing_cache_path(env, scope))
+            except OSError:
+                pass
 
 
-def _list_entries(env: str, allow_stale: bool = False):
-    """`(entries, error, stale)` for `env`'s account.
+def _list_entries(env: str, allow_stale: bool = False, scope: str = "self"):
+    """`(entries, error, stale)` for `env`'s account (`scope`: its own
+    canvases, its team's, or the public catalog — LIST_SCOPES).
 
     `allow_stale`: hand back the disk baseline (stale=True) when there is one
     instead of calling the control plane; the caller is expected to ask again
@@ -2815,12 +2824,14 @@ def _list_entries(env: str, allow_stale: bool = False):
     there answered `stale: false`, so the page never revalidated and a canvas
     made elsewhere stayed hidden for the TTL."""
     if allow_stale:
-        stale = _listing_cache_read(env)
+        stale = _listing_cache_read(env) if scope == "self" else _listing_cache_read(env, scope)
         if stale is not None:
             return stale, None, True
     with _CLI_CACHE_LOCK:
         gen = _cli_cache_gen
-    entries, err = _list_entries_uncached(env)
+    entries, err = (
+        _list_entries_uncached(env) if scope == "self" else _list_entries_uncached(env, scope)
+    )
     if err is not None:
         return None, err, False
     # A login, logout or mutation that landed while the control plane was
@@ -2829,13 +2840,13 @@ def _list_entries(env: str, allow_stale: bool = False):
     with _CLI_CACHE_LOCK:
         current = _cli_cache_gen
     if gen == current:
-        _listing_cache_write(env, entries)
+        _listing_cache_write(env, entries, scope)
     return entries, None, False
 
 
-def _list_entries_uncached(env: str):
+def _list_entries_uncached(env: str, scope: str = "self"):
     """(entries, error) for `env`'s account: each entry is {name, id,
-    preview_url, n_code_udfs, updated_at}.
+    preview_url, n_code_udfs, updated_at}. `scope` as in `_list_entries`.
 
     Preferred path is the in-interpreter shim (ids, last_updated, and resolved
     preview image URLs — the CLI's `canvas list` prints bare names only); an
@@ -2845,7 +2856,7 @@ def _list_entries_uncached(env: str):
     cli = fused_cli()
     if cli is None:
         return None, _no_cli_error()
-    shim_cmd = _shim_list_command(cli)
+    shim_cmd = _shim_list_command(cli) if scope == "self" else _shim_list_command(cli, scope)
     if shim_cmd is not None:
         try:
             proc = subprocess.run(
@@ -2910,6 +2921,11 @@ def _list_entries_uncached(env: str):
                         }
                     )
         return entries, None
+    if scope != "self":
+        # `canvas list` prints the account's own names only; an external CLI
+        # has no team or public listing to fall back to. Empty, not an error:
+        # the page then simply offers no Team or Public tab.
+        return [], None
     proc, err = _run_cli(["workbench", "--format", "json", "canvas", "list"], LIST_TIMEOUT, env)
     if err is not None:
         return None, err
@@ -2945,11 +2961,18 @@ def _list_entries_uncached(env: str):
 
 @router.get("/api/canvases/list")
 def api_canvases_list(
-    env: str = "", fresh: int = 0, x_fused: str | None = Header(default=None)
+    env: str = "", fresh: int = 0, scope: str = "self",
+    x_fused: str | None = Header(default=None),
 ):
     # EXECUTES a control-plane call — guarded like whoami. `env` picks the
     # account listed AND the folder `cloned` is judged against: a prod clone
     # of `alpha` says nothing about unstable's `alpha`.
+    #
+    # `scope` (LIST_SCOPES): the account's own canvases, or its team's / the
+    # public catalog for the page's Team and Public tabs. Those are read-only
+    # there — a click copies one into the account (api_canvases_copy) — so
+    # they carry no clone state, and `default` (every account's scratch
+    # canvas) is left out, as the hosted home leaves it out.
     #
     # Without `fresh`, a memory miss answers from the disk baseline flagged
     # `stale: true` (see `_list_entries`); the page then asks again with
@@ -2962,6 +2985,18 @@ def api_canvases_list(
         return bad
     if not _logged_in(env):
         return _signed_out()
+    if scope not in LIST_SCOPES:
+        return _error(f"'scope' must be one of {', '.join(LIST_SCOPES)}")
+    if scope != "self":
+        canvases, err, stale = _list_entries(env, allow_stale=not fresh, scope=scope)
+        if err is not None:
+            return err
+        shown = []
+        for canvas in canvases:
+            if canvas.get("name") == "default":
+                continue
+            shown.append({**canvas, "cloned": False, "n_udfs": None, "mtime": None})
+        return {"canvases": shown, "stale": stale}
     canvases, err, stale = _list_entries(env, allow_stale=not fresh)
     if err is not None:
         return err
@@ -3299,44 +3334,19 @@ def _import_ignore(directory: str, names: list[str]) -> list[str]:
     return out
 
 
-@router.post("/api/canvases/import")
-def api_canvases_import(
-    file: UploadFile = File(...),
-    name: str = Form(default=""),
-    env: str = Form(default=""),
-    x_fused: str | None = Header(default=None),
-):
-    """Create canvas `name` from an uploaded canvas zip.
-
-    Unpacked through `zip_import`'s guards into a scratch `<tmp>/<name>`,
-    its canvas.toml renamed to `name`, then `fused workbench canvas push`
-    — which validates the folder and creates the canvas on a miss. A name
-    already in the account is refused (a push to it would REPLACE its UDFs),
-    judged on a fresh listing right before the push. The caller clones and
-    opens the canvas, exactly as after Create.
-
-    A plain `def`: the push can take PUSH_TIMEOUT, and an `async def` would
-    hold the event loop for it. The upload is read off `UploadFile.file`."""
-    guard = _require_fused(x_fused)
-    if guard is not None:
-        return guard
-    if not _NAME_RE.fullmatch(name):
-        return _error("'name' must be a canvas name (letters, digits, underscore)")
-    env, bad = _require_env(env)
-    if bad is not None:
-        return bad
-    if not _logged_in(env):
-        return _error("not signed in to Fused — sign in first", 409)
-    data = file.file.read(IMPORT_MAX_UPLOAD_BYTES + 1)
-    if len(data) > IMPORT_MAX_UPLOAD_BYTES:
-        return _error(f"the zip is larger than {IMPORT_MAX_UPLOAD_BYTES // (1024 * 1024)} MB", 413)
-    try:
-        zf = zipfile.ZipFile(io.BytesIO(data))
-    except zipfile.BadZipFile:
-        return _error("the uploaded file is not a valid .zip")
+def _create_from_zip(zf: zipfile.ZipFile, name: str, env: str, origin: str,
+                     scratch_prefix: str = "fused-canvas-import-"):
+    """Create canvas `name` in `env`'s account from canvas zip `zf`: unpacked
+    through `zip_import`'s guards, its canvas.toml renamed to `name`, then
+    `fused workbench canvas push` (which validates the folder and creates the
+    canvas on a miss). A name already in the account is refused (a push to it
+    would REPLACE its UDFs), judged on a fresh listing right before the push.
+    `origin` says where the zip came from, for the log. The upload
+    (api_canvases_import) and the team/public copy (api_canvases_copy) share
+    it; their caller clones and opens the canvas, exactly as after Create."""
     from fused_render import zip_import
 
-    with tempfile.TemporaryDirectory(prefix="fused-canvas-import-") as scratch:
+    with tempfile.TemporaryDirectory(prefix=scratch_prefix) as scratch:
         staging = os.path.join(scratch, "unpacked")
         try:
             zip_import.extract_to_staging(
@@ -3388,8 +3398,91 @@ def api_canvases_import(
                                    _sync_key(env, name))
                 _cli_cache_clear()
             return err
-    logger.info("canvas %s: imported from an uploaded zip", _sync_key(env, name))
+    logger.info("canvas %s: created from %s", _sync_key(env, name), origin)
     return {"ok": True, "name": name}
+
+
+@router.post("/api/canvases/import")
+def api_canvases_import(
+    file: UploadFile = File(...),
+    name: str = Form(default=""),
+    env: str = Form(default=""),
+    x_fused: str | None = Header(default=None),
+):
+    """Create canvas `name` from an uploaded canvas zip (`_create_from_zip`).
+
+    A plain `def`: the push can take PUSH_TIMEOUT, and an `async def` would
+    hold the event loop for it. The upload is read off `UploadFile.file`."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    if not _NAME_RE.fullmatch(name):
+        return _error("'name' must be a canvas name (letters, digits, underscore)")
+    env, bad = _require_env(env)
+    if bad is not None:
+        return bad
+    if not _logged_in(env):
+        return _error("not signed in to Fused — sign in first", 409)
+    data = file.file.read(IMPORT_MAX_UPLOAD_BYTES + 1)
+    if len(data) > IMPORT_MAX_UPLOAD_BYTES:
+        return _error(f"the zip is larger than {IMPORT_MAX_UPLOAD_BYTES // (1024 * 1024)} MB", 413)
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        return _error("the uploaded file is not a valid .zip")
+    return _create_from_zip(zf, name, env, "an uploaded zip")
+
+
+# Exporting a canvas is one control-plane download, like a pull.
+COPY_EXPORT_TIMEOUT = PULL_TIMEOUT
+_COLLECTION_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,128}")
+
+
+@router.post("/api/canvases/copy")
+def api_canvases_copy(body: dict = Body(...), x_fused: str | None = Header(default=None)):
+    """Copy a canvas the account can read (a team or public one: the page's
+    Team and Public tabs) into the account as canvas `name` — the hosted
+    workbench home's click on a team or public card, which makes
+    `<name>_copy` and opens it. The client picks the name and asks first on
+    a clash (open the copy already made, or make another); a name already in
+    the account is refused here, as it is for an upload.
+
+    Exported fresh by collection id (`canvas export --id`, the control plane's
+    TOML zip), never taken from the reference mirror, which can be a timer
+    interval old; then the upload's own path (`_create_from_zip`). The export
+    carries no share token, so the copy starts unshared. The caller clones and
+    opens it."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    name = body.get("name")
+    if not isinstance(name, str) or not _NAME_RE.fullmatch(name):
+        return _error("'name' must be a canvas name (letters, digits, underscore)")
+    source = body.get("id")
+    if not isinstance(source, str) or not _COLLECTION_ID_RE.fullmatch(source):
+        return _error("'id' must be a canvas id")
+    env, bad = _require_env(body.get("env"))
+    if bad is not None:
+        return bad
+    if not _logged_in(env):
+        return _error("not signed in to Fused — sign in first", 409)
+    with tempfile.TemporaryDirectory(prefix="fused-canvas-copy-") as scratch:
+        bundle = os.path.join(scratch, "canvas.zip")
+        _, err = _run_cli(
+            ["workbench", "canvas", "export", source, "--id", "--output", bundle],
+            COPY_EXPORT_TIMEOUT,
+            env,
+        )
+        if err is not None:
+            return err
+        try:
+            zf = zipfile.ZipFile(bundle)
+        except (OSError, zipfile.BadZipFile):
+            return _error("the exported canvas is not a valid zip", 502)
+        with zf:
+            return _create_from_zip(
+                zf, name, env, f"canvas {source}", scratch_prefix="fused-canvas-copy-"
+            )
 
 
 @router.post("/api/canvases/logout")

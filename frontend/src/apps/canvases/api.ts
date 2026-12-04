@@ -262,7 +262,17 @@ export function canvasNameFromPath(
 /** The catalog listing `env`. The dropdown's state lives in the URL query —
  *  browser storage holds no facts (D1386) — so a back link lands on the
  *  environment the canvas came from. */
-export const catalogPath = (env: WorkbenchEnv) => `/canvases?env=${env}`;
+export const catalogPath = (env: WorkbenchEnv, tab: CanvasScope = "self") =>
+  `/canvases?env=${env}${tab === "self" ? "" : `&tab=${tab}`}`;
+
+/** Whose canvases a listing holds: the account's own, its team's, or the
+ *  public catalog — the hosted workbench home's three sections. Team and
+ *  public ones are read-only on the page; a click copies one in
+ *  (copyCanvas). */
+export type CanvasScope = "self" | "team" | "public";
+
+export const isCanvasScope = (value: unknown): value is CanvasScope =>
+  value === "self" || value === "team" || value === "public";
 
 /** The canvas EDITOR page (`/canvases/<env>/<name>`: the workbench beside
  *  the Claude chat, sync, the edit workflow), optionally on one NODE with
@@ -424,9 +434,11 @@ export function loginOutcome(startedAt: number | null, now = Date.now()): string
  *  on-disk baseline of the last listing (when there is one) in milliseconds, flagged
  *  `stale: true` — the caller then asks again with `fresh` for the real one
  *  (a ~3s control-plane round trip on a large account). */
-export const listCanvases = (env: WorkbenchEnv, fresh = false) =>
+export const listCanvases = (env: WorkbenchEnv, fresh = false, scope: CanvasScope = "self") =>
   getJson<{ canvases: CanvasEntry[]; stale: boolean }>(
-    `/api/canvases/list?env=${env}${fresh ? "&fresh=1" : ""}`,
+    `/api/canvases/list?env=${env}${fresh ? "&fresh=1" : ""}${
+      scope === "self" ? "" : `&scope=${scope}`
+    }`,
     GUARD,
   );
 
@@ -473,6 +485,13 @@ export async function importCanvas(env: WorkbenchEnv, name: string, file: File) 
   if (!res.ok) throw httpError(data, res.status);
   return data as { ok: boolean; name: string };
 }
+
+/** Copy a team or public canvas (collection `id`) into the account as
+ *  canvas `name` (POST /api/canvases/copy): exported fresh by id, then
+ *  pushed like an upload. 409 when the name is taken. The caller clones and
+ *  opens it, as after createCanvas. */
+export const copyCanvas = (env: WorkbenchEnv, id: string, name: string) =>
+  postJson<{ ok: boolean; name: string }>("/api/canvases/copy", { env, id, name });
 
 /** Delete the canvas on the server AND this machine (the embed's "Delete
  *  canvas" hands the confirmed delete to the host): sync stopped, CLI

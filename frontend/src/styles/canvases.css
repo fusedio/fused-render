@@ -118,6 +118,67 @@
   min-height: 28px;
   margin: 28px 0 12px;
 }
+
+/* Your canvases / Team / Public (apps/canvases/Canvases.tsx): the App page's
+   line tabs — muted labels, the open one in the foreground over a 2px
+   underline sitting on the row's hairline, a faint count beside each. Drawn
+   only when Team or Public holds a canvas; the caption then sits closer. */
+.canvases-tabs {
+  display: flex;
+  gap: 18px;
+  margin-top: 22px;
+  border-bottom: 1px solid var(--border);
+}
+
+.canvases-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 1px 10px;
+  border: none;
+  background: none;
+  color: color-mix(in srgb, var(--fg) 60%, transparent);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  cursor: pointer;
+  transition: color 0.15s;
+}
+
+.canvases-tab:hover,
+.canvases-tab[aria-selected="true"] {
+  color: var(--fg);
+}
+
+.canvases-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--fg);
+}
+
+.canvases-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.canvases-tab-count {
+  color: var(--fg-faint);
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.canvases-tabs ~ .canvases-caption {
+  margin-top: 16px;
+}
 .canvases-status {
   display: flex;
   align-items: center;
@@ -617,6 +678,11 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   color: var(--fg-muted);
 }
 
+/* "Make a copy" on a team or public card: glyph and words. */
+.canvas-card-action.is-labelled {
+  gap: 5px;
+}
+
 .canvas-card-action.is-starred {
   color: var(--accent);
 }
@@ -779,9 +845,21 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-direction: column;
+  gap: 8px;
   border-radius: 8px;
   background: color-mix(in srgb, var(--bg) 55%, transparent);
   cursor: wait;
+}
+
+/* What the scrim is doing, under the spinner ("Copying…", "Opening …"). */
+.canvas-card-scrim-label {
+  max-width: calc(100% - 24px);
+  overflow: hidden;
+  color: var(--fg);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .canvas-card-spinner {
@@ -1126,6 +1204,10 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   }
   .canvases-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .canvases-tabs {
+    gap: 14px;
+    margin-top: 16px;
   }
   /* The reference-canvases chip on a line of its own: floated, it squeezed
      the subtitle into a two-word column beside it. */
