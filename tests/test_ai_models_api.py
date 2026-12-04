@@ -2314,6 +2314,18 @@ def test_has_vision_tower_is_false_for_a_plain_text_checkpoint(hub):
     assert ai_models_mod.has_vision_tower("org/chat") is False
 
 
+def test_has_vision_tower_is_false_for_a_trellis_checkpoint(hub):
+    """D1588: Mirai's Qwen4 S keeps Qwen4's `vision_config` and ships no
+    vision weights; the loader builds the tower empty, so no attach button."""
+    repo = _repo(hub, "models--org--s", snapshots={"c1": {}}, refs={"main": "c1"})
+    _snapshot_file(repo, "c1", "config.json", json.dumps({
+        "model_type": "qwen4_exp", "image_token_id": 248056, "vision_config": {"depth": 4},
+        "quantization_config": {"quant_method": "qwen4_s",
+                                "format": "qwen4-s-trellis-v1"}}))
+
+    assert ai_models_mod.has_vision_tower("org/s") is False
+
+
 def test_has_vision_tower_reads_the_optiq_sidecar_checkpoints_config_too(hub):
     """**The gotcha, verified by hand:** `Qwen3.5-*-OptiQ` keeps its vision
     tower in a SIDE-CAR `optiq/optiq_vision.safetensors`, not in
