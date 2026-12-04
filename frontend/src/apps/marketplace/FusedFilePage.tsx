@@ -140,8 +140,12 @@ function useProbe(path: string) {
   const reload = useCallback(() => setTick((t) => t + 1), []);
   const replace = useCallback(
     (p: AppFileProbe) => {
-      probeCache.set(path, p);
-      setProbe(p);
+      // Only the GET probe reads the app's packed experts (`experts`); an install's answer or its 409's fresh
+      // probe does not, so the rows the reader saw stay until the next read.
+      const prev = probeCache.get(path);
+      const next = p.experts === undefined && prev?.experts ? { ...p, experts: prev.experts } : p;
+      probeCache.set(path, next);
+      setProbe(next);
     },
     [path],
   );

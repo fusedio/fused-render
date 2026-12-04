@@ -22,6 +22,7 @@ import { getJson, postJson } from "@platform/lib/api";
 import type { SetupRecord } from "@platform/lib/github-setup";
 import { pauseWhileHidden } from "@platform/lib/pause-while-hidden";
 import { useContribFlags, type ContribFlags } from "@platform/lib/contrib-flags";
+import { packedExpertLines, type PackedExperts } from "@platform/lib/experts";
 
 export type { ContribFlags };
 
@@ -644,15 +645,24 @@ export const runListingAction = (
   });
 
 /** A success toast's text: the server's own `message` when the answer (or a
- *  job's result) carries one, else the page's sentence. */
+ *  job's result) carries one, else the page's sentence. A publish that packed
+ *  the app's own experts (`experts`, experts/owned.py `pack`) adds which went
+ *  and which did not. */
 export function okMessage(answer: unknown, fallback: string): string {
+  let said = fallback;
+  let experts: PackedExperts | null | undefined;
   if (answer && typeof answer === "object") {
-    const a = answer as { message?: unknown; result?: { message?: unknown } | null };
-    if (typeof a.message === "string" && a.message.trim()) return a.message;
+    const a = answer as {
+      message?: unknown;
+      experts?: PackedExperts | null;
+      result?: { message?: unknown; experts?: PackedExperts | null } | null;
+    };
     const m = a.result?.message;
-    if (typeof m === "string" && m.trim()) return m;
+    if (typeof a.message === "string" && a.message.trim()) said = a.message;
+    else if (typeof m === "string" && m.trim()) said = m;
+    experts = a.experts ?? a.result?.experts;
   }
-  return fallback;
+  return [said, ...packedExpertLines(experts)].filter(Boolean).join(" ");
 }
 
 /** The signal of a controller that aborts when the calling component

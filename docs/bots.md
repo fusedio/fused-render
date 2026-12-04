@@ -2220,7 +2220,21 @@ Experts switch is on; `_expert_rows`), which this backend does not otherwise
 know. The runtime sends to one through `/api/experts/<id>/app_send`,
 `app_events` and `app_stop` (`botTurn`'s `base`), which answer the same shapes
 and event roles: the message is a turn of the expert's main chat. All of it is
-docs/experts.md §18.
+docs/experts.md §18. An expert row carries `owner`: `{app_id}` of the app that
+owns it, else null.
+
+**`fused.experts`** is the app's own experts (docs/experts.md §19): the ones its
+entry page names in `<meta name="fused-app-expert">` lines.
+`fused.experts.mine(name?)` answers a handle for the first declared expert (or
+the declared one with that name, or null) and `fused.experts.list()` one per
+declared expert, both read from `GET /api/experts/owned` (the app taken from
+`X-Fused-Page`, as here). A handle is `{state, declared, ...row, send, watch,
+stop, restore}` with `state` `ready` | `off` | `removed` | `pending` |
+`missing`. A `ready` handle spreads the expert's roster row and sends through
+the same start path as `fused.bots.send` (`botsSendTo`), so its turns are this
+section's; `send` on any other state rejects 409 with `.reason` the state.
+`watch` rides `botsTick`. `restore()` brings back an expert the user deleted,
+for the page's own app only.
 
 **Withheld:** pause, resume, take-over, goto, tabs, settings, delete, clone,
 routines, skills, bot creation, an embedded chat. `stop` stops only the app's

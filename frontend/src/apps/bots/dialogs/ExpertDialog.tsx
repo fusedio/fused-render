@@ -97,7 +97,10 @@ export function ExpertDialog({ s, onClose, onBack }: ExpertDialogProps) {
       <DialogContent showCloseButton={false} className={cn(DIALOG_CLASS, DIALOG_SIZE)}>
         <DialogHeader className={HEADER_CLASS}>
           <DialogTitle>{s ? `${s.name} settings` : "New expert"}</DialogTitle>
-          <DialogDescription>An expert knows one subject, remembers what you teach it in its chat, and helps your tasks with it.</DialogDescription>
+          <DialogDescription>
+            An expert knows one subject, remembers what you teach it in its chat, and helps your tasks with it.
+            {s?.app_name ? ` This one is from ${s.app_name}.` : ""}
+          </DialogDescription>
         </DialogHeader>
         <div className={cn("flex min-h-0 flex-1 px-6 pb-5", s ? "gap-6" : "gap-8")}>
           {s ? (

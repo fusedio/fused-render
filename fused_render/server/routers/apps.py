@@ -1071,6 +1071,39 @@ def api_app_recents():
     return {"entries": entries}
 
 
+def _apply_owned_experts(path: str) -> None:
+    """The open is the catch-all door for an app's own experts
+    (experts/owned.py): an app that arrived by a terminal `git pull`, a hand
+    copy, a starter or a bundle gets the experts it carries here. One
+    directory listing when it carries none (`appfile.apply_experts_later`);
+    the apply itself runs off the request and compares one hash when nothing
+    changed. Ahead of the workspace/registered fork, like `.fused/`: a linked
+    folder is an app too.
+
+    Never in a Try copy (contrib/trycopy.py): a scratch clone of an app the
+    user already has, thrown away on accept or decline, must not install or
+    update anything outside itself. Its own copy (same app id) is the one
+    that provides the expert."""
+    try:
+        from fused_render import appfile
+        from fused_render.contrib import trycopy
+
+        if _is_inside(path, trycopy.try_root()):
+            return
+        appfile.apply_experts_later(path)
+    except Exception:  # noqa: BLE001 — an expert never fails the open
+        logger.warning("owned experts: apply on open failed for %s", path, exc_info=True)
+
+
+def _is_inside(path: str, root: str) -> bool:
+    try:
+        p = os.path.normcase(os.path.realpath(path))
+        r = os.path.normcase(os.path.realpath(root))
+    except OSError:
+        return False
+    return p == r or p.startswith(r.rstrip(os.sep) + os.sep)
+
+
 def record_app_open(path: str, title: str | None = None) -> bool:
     """Record that the app folder at absolute `path` was just opened.
 
@@ -1103,6 +1136,7 @@ def record_app_open(path: str, title: str | None = None) -> bool:
     try:
         if app_listing.app_entry(path) is not None:
             app_fused_dir.ensure(path)
+            _apply_owned_experts(path)
     except OSError:
         pass  # unreadable dir — the recency question below answers itself
 
