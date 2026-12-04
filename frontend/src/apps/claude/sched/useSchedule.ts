@@ -253,6 +253,9 @@ export interface ScheduleState {
    *  reader's own line, already admitted into this conversation's own order, and
    *  it never shuts anything. */
   blocked: boolean;
+  /** The usage-limit comeback is booked for this chat, even while a running
+   *  turn holds it out of `blockers`/`blocked`. */
+  comebackBooked: boolean;
   /** Why, in one sentence, for the banner AND for the disabled button's tooltip
    *  and spoken name. `""` when nothing is off. */
   reason: string;
@@ -875,6 +878,50 @@ export function useSchedule(opts: UseScheduleOptions): ScheduleState {
    *  a banner about the wrong message. */
   const blockAbout = queueOn ? (calendarHere[0] ?? null) : next;
 
+  // ── a running chat is not paused on the limit (Akshil, 2026-12-04) ──────
+  //
+  // Retry now (or the limit resetting early) runs a turn while the comeback
+  // stays booked until a reply retires it, and the chat drew "Paused on your
+  // usage limit", the comeback's Upcoming row and a shut "Paused until…" box
+  // over the very turn that was answering. While a turn runs — and until the
+  // schedule has been re-read after it (`settling`), because the server
+  // retires the comeback on the reply and a stale copy would flash the pause
+  // back for a whole lap — the comeback is HELD OUT of the block, the banner,
+  // the reason and the placeholder. Every other waiting message still decides
+  // exactly as before: a calendar message shuts the box while a turn runs.
+  const running = !!opts.running;
+  /** The comeback is booked, held or not — for the chat's own reading of its
+   *  limit card (`comebackBanner`, `comebackPending`), which must not change
+   *  just because a turn is running. */
+  const comebackBooked = schedIsComeback(blockers[0]);
+  const anyComeback = blockers.some((e) => schedIsComeback(e));
+  const [settling, setSettling] = useState(false);
+  const wasRunning = useRef(running);
+  useEffect(() => {
+    const was = wasRunning.current;
+    wasRunning.current = running;
+    // ONLY WITH A COMEBACK BOOKED: every other turn end costs no extra
+    // schedule read (the mount/replacement read count is a contract —
+    // ClaudeChat.boot "THE SCHEDULE RESET WAITS FOR A TRANSCRIPT REPLACEMENT").
+    if (!was || running || !anyComeback) return;
+    setSettling(true);
+    void watcher.tick().finally(() => setSettling(false));
+  }, [running, watcher, anyComeback]);
+  const holding = running || settling;
+  /** The block as the reader sees it: the comeback out of it while held. */
+  const shownBlockers = useMemo(
+    () => (holding ? blockers.filter((e) => !schedIsComeback(e)) : blockers),
+    [blockers, holding],
+  );
+  /** The entry the block is ABOUT once a held comeback steps aside — the
+   *  first waiting entry that is not one. */
+  const heldAbout = holding
+    ? ((queueOn ? calendarHere : waitingHere).find((e) => !schedIsComeback(e)) ?? null)
+    : blockAbout;
+  const shut = holding ? blocked && !!heldAbout : blocked;
+  /** A card the chat actually DRAWS, for the bottom-pin below. */
+  const cardShown = hasCard && !(holding && waitingHere.every((e) => schedIsComeback(e)));
+
   // ── the layout-shift correction (T:17198-17213) ───────────────────────────
   //
   // The card sits directly above the composer, so the one thing it must never
@@ -886,9 +933,9 @@ export function useSchedule(opts: UseScheduleOptions): ScheduleState {
   // is nothing to correct.
   const wasBlocked = useRef(false);
   useEffect(() => {
-    if (hasCard && !wasBlocked.current) followBottom?.();
-    wasBlocked.current = hasCard;
-  }, [hasCard, followBottom]);
+    if (cardShown && !wasBlocked.current) followBottom?.();
+    wasBlocked.current = cardShown;
+  }, [cardShown, followBottom]);
 
   // ── the way back out of an armed stop (T:17353-17377) ─────────────────────
   //
@@ -992,17 +1039,8 @@ export function useSchedule(opts: UseScheduleOptions): ScheduleState {
     })();
   }, [next, armedId, watcher, api]);
 
-  // A RUNNING CHAT IS NOT PAUSED ON THE LIMIT (`running` above). Only the
-  // comeback steps aside: a calendar message the reader scheduled still shuts
-  // the box while a turn runs, exactly as before.
-  const comebackHeld = !!opts.running && schedIsComeback(blockAbout);
-  const shut = blocked && !comebackHeld;
-  const shownBlockers = useMemo(
-    () => (opts.running ? blockers.filter((e) => !schedIsComeback(e)) : blockers),
-    [blockers, opts.running],
-  );
   const locked = !shut && !!navLocked;
-  const reason = shut ? schedBlockReason(blockAbout) : locked ? NAV_LOCKED_REASON : "";
+  const reason = shut ? schedBlockReason(heldAbout) : locked ? NAV_LOCKED_REASON : "";
 
   return {
     blockers: shownBlockers,
@@ -1012,7 +1050,8 @@ export function useSchedule(opts: UseScheduleOptions): ScheduleState {
     pendingIds,
     ranSessions,
     reason,
-    placeholder: schedIsComeback(blockAbout) ? COMEBACK_PLACEHOLDER : BLOCKED_PLACEHOLDER,
+    placeholder: schedIsComeback(heldAbout) ? COMEBACK_PLACEHOLDER : BLOCKED_PLACEHOLDER,
+    comebackBooked,
     schedDisabled: shut || locked,
     rec,
     row: liveRow,

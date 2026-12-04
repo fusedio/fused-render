@@ -77,6 +77,8 @@ interface Harness {
   setSession(id: string, leaderId?: string): Promise<void>;
   /** Run the poll's interval callback and flush it. */
   poll(): Promise<void>;
+  /** Re-render with the chat's turn running (or not). */
+  setRunning(on: boolean): Promise<void>;
   /** What `/api/schedule` answers next. */
   serve(entries: Entry[]): void;
   /** Wedge `/api/schedule` open, so the confirming tick a cancel fires in its
@@ -847,6 +849,42 @@ test("a comeback steps aside while a turn runs, and is back when it stops", asyn
   expect(h.state().blockers).toEqual([]);
   // The turn hit the limit again: the comeback is the chat's state once more.
   await h.setRunning(false);
+  expect(h.state().blocked).toBe(true);
+  expect(h.state().blockers.map((e) => e.id)).toEqual(["cb"]);
+});
+
+test("a comeback due FIRST does not open a box a calendar message shuts", async () => {
+  const comeback = pending("cb", "2026-09-09T13:00:00+00:00", { title: CONTINUE_TITLE });
+  const cal = pending("a", "2026-09-09T14:00:00+00:00");
+  const h = await mount([comeback, cal], "s1", [], false);
+  await h.setRunning(true);
+  expect(h.state().blocked).toBe(true);
+  expect(h.state().placeholder).not.toBe(COMEBACK_PLACEHOLDER);
+  expect(h.state().reason).not.toContain("usage limit");
+  expect(h.state().blockers.map((e) => e.id)).toEqual(["a"]);
+  expect(h.state().comebackBooked).toBe(true);
+});
+
+test("after the turn the comeback stays held until the schedule is re-read", async () => {
+  // The server retires the comeback on the reply; the chat's copy must not
+  // flash "Paused" back for a lap before it hears so.
+  const comeback = pending("cb", "2026-09-09T14:00:00+00:00", { title: CONTINUE_TITLE });
+  const h = await mount([comeback], "s1", [], false);
+  await h.setRunning(true);
+  // The re-read is still out: the stale copy holds the comeback, held anyway.
+  h.holdSchedule();
+  await h.setRunning(false);
+  expect(h.state().blocked).toBe(false);
+  expect(h.state().blockers).toEqual([]);
+  expect(h.state().placeholder).not.toBe(COMEBACK_PLACEHOLDER);
+});
+
+test("…and a turn that hit the limit again shows the pause once it is re-read", async () => {
+  const comeback = pending("cb", "2026-09-09T14:00:00+00:00", { title: CONTINUE_TITLE });
+  const h = await mount([comeback], "s1", [], false);
+  await h.setRunning(true);
+  await h.setRunning(false);
+  await h.poll();
   expect(h.state().blocked).toBe(true);
   expect(h.state().blockers.map((e) => e.id)).toEqual(["cb"]);
 });

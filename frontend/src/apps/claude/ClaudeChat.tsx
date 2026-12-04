@@ -220,7 +220,6 @@ import { copyToTaskShots } from "./ui/taskShots";
 import type { DraftAttachment } from "@platform/lib/drafts";
 import { troubleFromError } from "./protocol/trouble";
 import { useSchedule } from "./sched/useSchedule";
-import { schedIsComeback } from "./sched/scheduled";
 import type { QueueFacts } from "@platform/lib/queue";
 import { PENDING_KEY_PREFIX, QUEUED_PARAM } from "@platform/lib/queue";
 import {
@@ -5872,7 +5871,7 @@ function ChatBody(props: ChatBodyProps) {
   const sched = useSchedule({
     controller,
     file,
-    running: state.status === "running" || state.status === "starting" || state.status === "stopping",
+    running,
     sessionId: state.sessionId ?? "",
     leaderId,
     inChat,
@@ -6092,7 +6091,7 @@ function ChatBody(props: ChatBodyProps) {
   /** The banner over the composer is showing the usage-limit comeback — the
    *  Retry now seat. Without it (cancelled, never booked) the limit card in
    *  the log carries the press instead, so it is on screen exactly once. */
-  const comebackBanner = schedIsComeback(sched.blockers[0]);
+  const comebackBanner = sched.comebackBooked;
   const limitRetryLive = useRef(false);
   const retryLimitNow = useCallback(async () => {
     const sid = state.sessionId;
@@ -7834,8 +7833,10 @@ function ChatBody(props: ChatBodyProps) {
               jumpRef={jumpToCard}
               cwd={chatWorkdir(file, pane.noun)}
               state={transcriptState}
-              comebackPending={sched.blocked}
-              {...(state.sessionId && !comebackBanner ? { onLimitRetry: () => void retryLimitNow() } : {})}
+              comebackPending={sched.blocked || sched.comebackBooked}
+              /* No second Retry now on the limit card over a turn that is
+                 already running (the retry itself, usually). */
+              {...(state.sessionId && !comebackBanner && !running ? { onLimitRetry: () => void retryLimitNow() } : {})}
               limitRetrying={limitRetrying}
               actions={actions}
               liveMode={state.permissionMode}
