@@ -79,7 +79,7 @@ import { useFavicon, useUrlVersion } from "@platform/lib/hooks";
 import { isRasterIconUrl, useThemedIconSrc } from "@platform/lib/app-icon-src";
 import { isOverlayOpen } from "@platform/lib/ui-overlay";
 import { openInWorkspace, useWorkspacePlace } from "@platform/lib/workspace-bridge";
-import { IS_WS_FRAME, confirmLeave, navigateUrl, replaceSearch, spaLinkProps, urlForFsPath, viewUrlForFsPath } from "@platform/lib/router";
+import { IS_WS_FRAME, WS_ROLE, confirmLeave, navigateUrl, replaceSearch, spaLinkProps, urlForFsPath, viewUrlForFsPath } from "@platform/lib/router";
 import { snapshotFrameSrc } from "@platform/lib/snapshot-param";
 import {
   AppWindow,
@@ -103,6 +103,7 @@ import { applyIconPick } from "@platform/lib/app-icon";
 import { notify } from "@platform/lib/notifications";
 import { CURRENT_APPS_CHANGED_EVENT } from "@platform/lib/tasksChanged";
 import { AppDoctorPanel } from "@platform/ui/AppDoctorModal";
+import { AppExpertsControl } from "./AppExpertsControl";
 import { AppDoctorStatusDot } from "@platform/ui/AppDoctorStatusDot";
 import { useAppDoctorChecks } from "@platform/ui/useAppDoctorChecks";
 import { Button } from "@platform/shadcn/ui/button";
@@ -219,14 +220,14 @@ type TabDef = {
 // The Overview's frame — the app itself, or the reason it cannot be shown.
 // Out of TAB_DEFS so the Overview's render can stack the contribution card
 // above it (see that entry's comment for the `snapshotFrameSrc` story).
-function renderOverviewFrame({ slug, dir, entry, snapshot }: TabCtx): ReactNode {
+function renderOverviewFrame({ slug, dir, entry, snapshot, active }: TabCtx): ReactNode {
   if (snapshot.pending) {
     // `error` (finding 1, second round): a transient resolve failure
     // stays `pending` forever — nothing re-runs the resolve on its own —
     // so this must not be an indefinite skeleton. `SnapshotError` gives
     // the user a real way out (retry, or back to Live) instead.
     if (snapshot.error) {
-      return <SnapshotError onRetry={snapshot.retry} />;
+      return <SnapshotError onRetry={snapshot.retry} fix={snapshot.errorFix} />;
     }
     return <SkeletonLines rows={2} label="Loading app" />;
   }
@@ -252,6 +253,15 @@ function renderOverviewFrame({ slug, dir, entry, snapshot }: TabCtx): ReactNode 
         className="app-page-frame"
         src={frameSrc}
         title={`App: ${slug}`}
+        // IN A WORKSPACE TAB the running app is what the window's panel chat
+        // marks (SPEC §56 WS-55): the host reads this mark down through the
+        // tab. Off a tab the page's own Claude pane finds this frame by its
+        // class (`annotateTarget` below), so nothing changes there.
+        // ONLY WHILE THE OVERVIEW IS THE SECTION SHOWN: the panel stays
+        // mounted behind Tasks, Files and API (`keepMounted`), and a mark on
+        // a hidden frame aimed the chat at pixels nobody could see (review,
+        // PR #2616).
+        data-fused-annotate-target={WS_ROLE === "tab" && active ? "" : undefined}
       />
     </div>
   ) : entryPath ? (
@@ -963,6 +973,8 @@ export default function AppPage({
             </div>
             {entry && (
               <div className="app-page-actions">
+                {/* The app's own expert(s): nothing while Experts is off. Adding one is the owner's alone. */}
+                <AppExpertsControl key={dir} dir={dir} name={slug} owner={ownsApp(role.role)} />
                 {/* ONE button: Share (the sheet behind it holds both the public
                     link and the .fused download) with the flag on, plain Export
                     with it off — see the `handleShare` comment above. Disabled

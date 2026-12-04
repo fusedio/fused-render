@@ -41,12 +41,15 @@ KEEP_AFTER_END_S = 3600.0
 
 class PlainError(Exception):
     """Raised by a job function to fail with a user-readable sentence, and
-    optionally a `reason` code for the page to branch on."""
+    optionally a `reason` code for the page to branch on, and a `fix` — the
+    screen that fixes its cause (fused_render/fixes.py), when it is one."""
 
-    def __init__(self, message: str, reason: str | None = None):
+    def __init__(self, message: str, reason: str | None = None, *,
+                 fix: str | None = None):
         super().__init__(message)
         self.message = message
         self.reason = reason
+        self.fix = fix
 
 
 _lock = threading.Lock()

@@ -942,11 +942,18 @@ def _handle_approve(args: dict) -> dict:
                       "message": "Nobody is here to approve this; it is refused."})
     # An expert breakout asks every time: it is how the user opens one, so
     # the chat's "Always approve" never answers for it.
-    # Nor for an expert's new canvas or new task: each one is the user's to approve.
-    if (tool_name not in (EXPERT_BREAKOUT, EXPERT_CANVAS_CREATE, EXPERT_TASK_START)
+    # Nor for an expert's new canvas or new task, or a task's new expert:
+    # each one is the user's to approve.
+    if (tool_name not in (EXPERT_BREAKOUT, EXPERT_CREATE, EXPERT_CANVAS_CREATE,
+                          EXPERT_TASK_START)
             and _chat_allows(tool_name, tool_input)):
         return _text(_permission_result(tool_name, tool_input,
                                         {"decision": "allow", "scope": "once"}))
+    if tool_name == EXPERT_CREATE:
+        # The card names the app the expert will belong to, and the allow
+        # hands the CLI that same input (`updatedInput`), so what runs is
+        # what the user approved.
+        tool_input = _create_input(tool_input)
 
     req_id = _request_id()
     _write_atomic(os.path.join(PERM_DIR, req_id + ".req.json"), {
@@ -1609,8 +1616,12 @@ _S3_HINTS = {
     "disabled": "S3 files cannot be read until the user turns it on; tell them, "
                 "and do not try to reach the files another way.",
     "index_not_ready": "Wait a few seconds and call the tool again.",
+    "index_not_downloaded": "Calling again will not help: tell the user they can "
+                            "download this bucket's index from the s3:// page.",
     "unsupported_bucket": "fused-render does not serve that bucket; search with "
                           "s3_search to see what is available.",
+    "signed_out": "The user is not signed in to Fused, so no bucket can be "
+                  "listed; ask them to sign in (Preferences → Integrations).",
     "not_found": "Check the path with s3_search (`path` lists a folder).",
     "range_not_satisfiable": "The offset is outside the object; check its size.",
     "network": "S3 could not be reached just now; try again shortly.",
@@ -2247,12 +2258,21 @@ S3_SCHEMAS = [
 #
 # The expert task tools, answered by the server's
 # `/api/experts/tools/<tool>`. Listed only when agent.py stamped
-# `FUSED_RENDER_EXPERT_ORIGIN` (a task run while at least one expert
-# exists). `expert_breakout` has an ask rule, so the user's card comes
-# before it ever runs.
+# `FUSED_RENDER_EXPERT_ORIGIN` (a task run while Experts is on).
+# `expert_breakout` and `expert_create` have an ask rule, so the user's card
+# comes before either ever runs; the three tools that change an app's own
+# expert ask through the ordinary card.
 
-EXPERT_TOOLS = ("expert_pull", "expert_note", "expert_breakout")
+EXPERT_TOOLS = ("expert_pull", "expert_note", "expert_breakout", "expert_create",
+                "expert_edit", "expert_skill_save", "expert_skill_delete")
 EXPERT_BREAKOUT = "mcp__fused_render__expert_breakout"
+#: A new expert for the app the task builds: asks every time, like a breakout.
+EXPERT_CREATE = "mcp__fused_render__expert_create"
+#: The tools whose card this server raises itself when the host asks nothing
+#: (`_server_card`): the two that ask every time and the three edits, which
+#: would otherwise run with no card at all there.
+_EXPERT_CARDED = ("expert_breakout", "expert_create", "expert_edit",
+                  "expert_skill_save", "expert_skill_delete")
 # An expert's own `canvas_create` (experts/show.py), on its session's
 # `expert_canvas` server: it makes a canvas on the user's Fused account.
 EXPERT_CANVAS_CREATE = "mcp__expert_canvas__canvas_create"
@@ -2277,6 +2297,16 @@ def _plain(text: str) -> dict:
 #: What the model reads when the breakout card was denied, or nobody answered.
 EXPERT_BREAKOUT_DECLINED = ("The user did not open a breakout; carry on with the "
                             "problem yourself.")
+#: The same for a new expert, and for a change to one.
+EXPERT_CREATE_DECLINED = ("The user did not allow a new expert; nothing was "
+                          "created. Carry on without it.")
+EXPERT_EDIT_DECLINED = ("The user did not allow this change; the expert is as "
+                        "it was.")
+#: An expert's unattended learning run (`FUSED_EXPERT_UNATTENDED`) never has
+#: these tools (a run has a launch spec or the task tools, never both); this
+#: is the refusal should one ever reach them.
+EXPERT_UNATTENDED = ("Nobody is here to approve this; it is refused. Say so "
+                     "in your answer, and the user can ask for it in a chat.")
 
 
 def _host_allows_all() -> bool:
@@ -2309,24 +2339,47 @@ def _server_card() -> bool:
     return NO_APPROVE and (os.environ.get(EXPERT_CARD_ENV) == "server" or _host_allows_all())
 
 
+def _create_input(args: dict) -> dict:
+    """A create's input with the app it links to filled in (`/where`: the
+    app enclosing the run's target) when the model named none, so the card
+    names the app and the call that runs is the one the user saw. Unchanged
+    when the server cannot say."""
+    if args.get("app") or not _expert_origin():
+        return args
+    try:
+        status, payload = _server_http(_expert_origin(), "POST", "/api/experts/tools/where",
+                                       {"run_id": _run_id()}, timeout=5)
+    except OSError:
+        return args
+    app = payload.get("app") if status == 200 and isinstance(payload, dict) else ""
+    return dict(args, app=app) if isinstance(app, str) and app else args
+
+
 def _handle_expert(name: str, args: dict) -> dict:
-    if name == "expert_breakout" and _server_card():
-        # On Claude the breakout's ask rule raised the user's card before this
-        # call (`_handle_approve`); a host that answers permissions itself
+    if name in _EXPERT_CARDED and os.environ.get("FUSED_EXPERT_UNATTENDED"):
+        return _error_result(EXPERT_UNATTENDED)
+    if name in _EXPERT_CARDED and _server_card():
+        # On Claude the breakout's and create's ask rules (and the ordinary
+        # card for an edit) asked the user before this call
+        # (`_handle_approve`); a host that answers permissions itself
         # (`--no-approve`: Copilot, Cursor) has no ask rule, so the card is
         # raised HERE, the same file the page draws as any card, and the
-        # offer goes to the server only on an allow. Copilot outside Auto
+        # call goes to the server only on an allow. Copilot outside Auto
         # asked for this very call through the host's own card
         # (`_host_allows_all`), and a second card would ask twice; Cursor's
-        # host answers its card for this call itself (`EXPERT_CARD_ENV`).
+        # host answers its card for these calls itself (`EXPERT_CARD_ENV`).
+        if name == "expert_create":
+            args = _create_input(args)
         req_id = _request_id()
         _write_atomic(os.path.join(PERM_DIR, req_id + ".req.json"), {
-            "id": req_id, "tool": EXPERT_BREAKOUT, "input": dict(args),
+            "id": req_id, "tool": "mcp__%s__%s" % (SERVER_NAME, name), "input": dict(args),
             "tool_use_id": "", "created_at": time.time()})
         key = _register_inflight(req_id)
         _post_card_raised(req_id)
         if _await_approval(req_id, key).get("decision") != "allow":
-            return _plain(EXPERT_BREAKOUT_DECLINED)
+            return _plain(EXPERT_BREAKOUT_DECLINED if name == "expert_breakout"
+                          else EXPERT_CREATE_DECLINED if name == "expert_create"
+                          else EXPERT_EDIT_DECLINED)
     try:
         status, payload = _server_http(_expert_origin(), "POST",
                                        "/api/experts/tools/" + name.split("_", 1)[1],
@@ -2361,6 +2414,55 @@ EXPERT_SCHEMAS = [
          "reason": {"type": "string", "maxLength": 300,
                     "description": "One sentence the user sees: why this expert, why now."}},
          "required": ["expert", "reason"], "additionalProperties": False}},
+    {"name": "expert_create",
+     "description": ("Make an expert of the app this task builds, when the user "
+                     "asks for one: it knows the app's subject and is the app's "
+                     "own (the app's entry page names it, and publishing the app "
+                     "carries it). The user approves it. Write the app's entry "
+                     "page (with its fused-app meta) first; outside an app it "
+                     "is refused. Calling it again with the name of the "
+                     "app's own expert revises its about, subject and skills."),
+     "inputSchema": {"type": "object", "properties": {
+         "name": {"type": "string", "maxLength": 80, "description": "The expert's name, e.g. \"Budget\"."},
+         "about": {"type": "string", "maxLength": 300,
+                   "description": "What it knows, in one line (its subject)."},
+         "subject": {"type": "string", "maxLength": 8000,
+                     "description": "Optional. A longer account of its subject, for its charter."},
+         "skills": {"type": "array", "maxItems": 20, "description": "Optional. Skills to start with.",
+                    "items": {"type": "object", "properties": {
+                        "title": {"type": "string", "description": "Short name; becomes the skill's folder name."},
+                        "trigger": {"type": "string", "maxLength": 1024,
+                                    "description": "When to use the skill."},
+                        "body": {"type": "string", "description": "The skill's instructions, in markdown."}},
+                        "required": ["title", "trigger", "body"], "additionalProperties": False}},
+         "app": {"type": "string",
+                 "description": "Optional. The app folder; left out, the app this task works in."}},
+         "required": ["name", "about"], "additionalProperties": False}},
+    {"name": "expert_edit",
+     "description": ("Change the name, about line or subject of this app's own "
+                     "expert. Only the app's own expert; any other takes a note."),
+     "inputSchema": {"type": "object", "properties": {
+         "expert": _EXPERT_ARG,
+         "name": {"type": "string", "maxLength": 80, "description": "Optional. A new name."},
+         "about": {"type": "string", "maxLength": 300, "description": "Optional. A new about line."},
+         "subject": {"type": "string", "maxLength": 8000,
+                     "description": "Optional. The new subject section (replaces it; \"\" clears it)."}},
+         "required": ["expert"], "additionalProperties": False}},
+    {"name": "expert_skill_save",
+     "description": ("Add a skill to this app's own expert, or replace the one "
+                     "with that name."),
+     "inputSchema": {"type": "object", "properties": {
+         "expert": _EXPERT_ARG,
+         "skill": {"type": "string", "description": "The skill's name (lowercase words and dashes)."},
+         "trigger": {"type": "string", "maxLength": 1024, "description": "When to use the skill."},
+         "body": {"type": "string", "description": "The skill's instructions, in markdown."}},
+         "required": ["expert", "skill", "trigger", "body"], "additionalProperties": False}},
+    {"name": "expert_skill_delete",
+     "description": "Remove one skill of this app's own expert.",
+     "inputSchema": {"type": "object", "properties": {
+         "expert": _EXPERT_ARG,
+         "skill": {"type": "string", "description": "The skill's name."}},
+         "required": ["expert", "skill"], "additionalProperties": False}},
 ]
 
 

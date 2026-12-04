@@ -362,7 +362,8 @@ def test_initialized_precedes_every_other_request(start):
     init_reply = next(e for e in log if (e.get("sent") or {}).get("id") == 1
                       and "userAgent" in (e["sent"].get("result") or {}))
     assert inbound[1]["t"] > init_reply["t"]
-    assert [m for m in s.methods_seen()][:3] == ["initialize", "initialized",
+    assert [m for m in s.methods_seen()][:4] == ["initialize", "initialized",
+                                                 "configRequirements/read",
                                                  "thread/start"]
     assert not [e for e in log if "early" in e]
 

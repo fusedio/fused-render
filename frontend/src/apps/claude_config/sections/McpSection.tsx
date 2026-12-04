@@ -114,7 +114,7 @@ export default function McpSection({ filter = "", title, blurb }: HeadedSectionP
     try {
       const res = editing ? await cc.mcp.edit(n, spec) : await cc.mcp.add(n, spec);
       if (!res.ok) {
-        toastErr(cliError(res, editing ? "Edit failed" : "Add failed"));
+        toastErr(cliError(res, editing ? "Edit failed" : "Add failed"), res);
         return;
       }
       toastOk(`${editing ? "Updated" : "Added"} ${n}`);
@@ -124,7 +124,7 @@ export default function McpSection({ filter = "", title, blurb }: HeadedSectionP
       setEditing(null);
       reload();
     } catch (e) {
-      toastErr((e as Error).message);
+      toastErr((e as Error).message, e);
     } finally {
       setBusy(false);
     }
@@ -134,7 +134,7 @@ export default function McpSection({ filter = "", title, blurb }: HeadedSectionP
     const res = await guard(cc.mcp.spec(server.name));
     if (!res) return;
     if (!res.ok) {
-      toastErr(res.error || "Could not read the server definition");
+      toastErr(res.error || "Could not read the server definition", res);
       return;
     }
     setName(server.name);
@@ -147,7 +147,7 @@ export default function McpSection({ filter = "", title, blurb }: HeadedSectionP
     const res = await guard(cc.mcp.login(server.name));
     if (!res) return;
     if (!res.ok) {
-      toastErr(res.error || "Could not launch login");
+      toastErr(res.error || "Could not launch login", res);
       return;
     }
     await ask<boolean>({
@@ -162,7 +162,7 @@ export default function McpSection({ filter = "", title, blurb }: HeadedSectionP
     const res = await guard(cc.mcp.logout(server.name));
     if (!res) return;
     if (!res.ok) {
-      toastErr(cliError(res, "Logout failed"));
+      toastErr(cliError(res, "Logout failed"), res);
       return;
     }
     toastOk(`Logged out ${server.name}`);
@@ -182,7 +182,7 @@ export default function McpSection({ filter = "", title, blurb }: HeadedSectionP
     const res = await guard(cc.mcp.remove(server.name));
     if (!res) return;
     if (!res.ok) {
-      toastErr(cliError(res, "Remove failed"));
+      toastErr(cliError(res, "Remove failed"), res);
       return;
     }
     toastOk(`Removed ${server.name}`);

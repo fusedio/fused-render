@@ -1,4 +1,4 @@
-// The Workspace's search-and-resume palette (⌘K and `/`): every task, open or
+// The Workspace's search-and-resume palette (`/`; ⌘K is the in-app search's, SPEC §57): every task, open or
 // closed, by title or T-number. Enter on an open task opens it; Enter on a
 // closed one brings it back first, then opens it. The ordering (open tasks
 // before closed ones) and the match rule are `searchTasks`.

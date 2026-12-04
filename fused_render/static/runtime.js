@@ -518,6 +518,43 @@
  *         t.watch((ev) => ev.role === "note" && setStatus(ev.text));
  *         const r = await t.done;  // r.state === "done" ? r.text : t.blocked
  *     LOCAL ONLY — a hosted page has no bots; 403 while Bots is off in Preferences.
+ *   fused.experts.* -> the expert(s) THIS app owns (docs/experts.md, app-owned
+ *     experts): the entry page names each in a
+ *     `<meta name="fused-app-expert" content="<id>">` line, publishing packs
+ *     it into the app, and installing or opening the app puts it on this Mac.
+ *     Same contract as fused.bots (Promises, the server's sentence as the
+ *     Error with `.status`/`.error`).
+ *     mine(name?) -> ExpertHandle|null — no name: the first expert the app
+ *       declares; a name: the declared expert called that (case-insensitive).
+ *       null when the app declares none (or none has that name).
+ *     list() -> ExpertHandle[] — every expert the app declares, in order.
+ *     While Experts is off only the app's entry page knows what it declares
+ *       (its own meta lines; the server answers nothing then): there mine()
+ *       is an "off" handle for the first, null with a name (names are not
+ *       known while off) and null on a page that declares none.
+ *     ExpertHandle: {state, declared, ...row, error?, send(text, {files}),
+ *       watch(fn(handle)) -> unsubscribe, stop(), restore()}. `state` is
+ *       ready | off (Experts is switched off) | removed (the user deleted it
+ *       here) | missing (not on this Mac) | pending (still installing).
+ *       `declared` is the id the app names; a ready handle also carries the
+ *       expert's fused.bots row (id, name, description, busy, status...), one
+ *       not ready only its `name` (from the app's packed file, else null) and,
+ *       when the server knows why it is not here, `error` (a failed install).
+ *       send() returns the same BotTurn fused.bots.send does; on any other
+ *       state it rejects 409 with `.reason` = the state (a missing one's
+ *       message is its `error` when it has one). watch() calls fn with a fresh
+ *       handle on every poll (1.5 s; one read per poll for every watcher on
+ *       the page), never after its unsubscribe. stop() stops the turn that
+ *       same handle started with send() (a handle from watch or restore has
+ *       started none). restore() brings back a removed expert from the app's
+ *       packed copy and resolves the fresh handle. A page outside an app gets
+ *       a plain 400 from every call.
+ *         const ex = await fused.experts.mine();
+ *         if (ex && ex.state === "ready") {
+ *           const t = await ex.send("Which layer should this chart read?");
+ *           const r = await t.done;
+ *         } else if (ex && ex.state === "removed") showRestoreButton(() => ex.restore());
+ *     LOCAL ONLY — a hosted page has no experts.
  *   fused.connect.* -> Connections (SPEC-connect-oauth.md §4/§11): the services
  *     a person signed in to at Preferences → Integrations (Notion, GitHub,
  *     Slack...), and their tools, run on the server's side. The token never
@@ -3140,7 +3177,9 @@
     // the same row, the same `activeKey` handling and the same cancel
     // handler, rather than a parallel copy of all three.
     const tryInstall = (allowBuild) =>
-      envPost("/api/env/install", { py: pyPath, html: ownPath, allow_build: allowBuild })
+      envPost("/api/env/install", {
+        py: pyPath, html: ownPath, app: need.app, allow_build: allowBuild,
+      })
         .then(({ res, data }) => {
           if (!res.ok) throw new Error((data && data.error) || "HTTP " + res.status);
           // The installer's key wins over the pre-flight's from here on (see
@@ -3587,55 +3626,10 @@
     //
     // The set is created per call, not per page — see `shouldInstall` for the
     // three ways a page-scoped one failed the healthy multi-script path.
-    const handle = (data, installed) => {
-      if (data.stdout) {
-        console.log("[python]", data.stdout);
-      }
-      // Watch the executed file for auto-reload, even on failure (LR-2): a
-      // broken py that gets fixed must still trigger a reload. Read before
-      // the ok check so it's recorded either way.
-      if (data.resolved_py) watchPath(data.resolved_py);
-      // Watch the project's MANIFEST too, so fixing a dependency reloads the page
-      // the same way fixing the .py does. Without it the only feedback for "I
-      // added the package it asked for" is the same error overlay, still up, with
-      // nothing saying a reload is needed. Server-supplied (engine.py puts it in
-      // `needs_install`) rather than joined client-side, because the project root
-      // is the server's answer and the path separator is the server's platform.
-      if (data.needs_install && data.needs_install.pyproject) {
-        watchPath(data.needs_install.pyproject);
-      }
-      // `IS_THUMBNAIL` already gates every `fused.daemon.*` call
-      // (`_daemonRejectPreview`, above) on the same principle — a picture of the
-      // page must not act like the page — and an install is the same case: a
-      // preview card boots the real `entry_html` in a sandboxed iframe purely to
-      // paint it (`AppPreviewCard.tsx`, hover included), and that boot must never
-      // reach `/api/env/install`, mount a row, or poll progress. Skipping
-      // `shouldInstall` here — rather than checking `IS_THUMBNAIL` inside it —
-      // means a preview's `needs_install` falls straight to the `!data.ok` branch
-      // below and rejects with the server's own verbatim message, the same
-      // rejection shape every other run failure already produces and every
-      // caller already catches. Nothing here starts a chain that could throw
-      // unhandled: `installEnv` (and everything downstream of it) is simply
-      // never called.
-      if (!IS_THUMBNAIL && shouldInstall(data.needs_install, installed)) {
-        installed.add(data.needs_install.key);
-        return installEnv(data.needs_install, pyPath, ownPath).then(() =>
-          attempt().then((next) => handle(next, installed))
-        );
-      }
-      // The open gate's 423 (a blocked Community copy): no `ok`, no `error`,
-      // just the block — said as its sentence, the same over the socket and
-      // the POST (the socket strips `status`, so the body is the signal).
-      if (data.blocked && data.ok === undefined) throw blockedError(data.blocked);
-      if (!data.ok) {
-        const err = new Error(data.error && data.error.message);
-        err.type = data.error && data.error.type;
-        err.traceback = data.error && data.error.traceback;
-        err.stdout = data.stdout;
-        throw err;
-      }
-      return data.result;
-    };
+    const handle = (data, installed) =>
+      settleRun(data, installed, pyPath, ownPath, () =>
+        attempt().then((next) => handle(next, installed))
+      );
 
     return attempt()
       .then((data) => handle(data, new Set()))
@@ -3995,6 +3989,57 @@
     };
   }
 
+  function settleRun(data, installed, pyPath, ownPath, retry) {
+    if (data.stdout) {
+      console.log("[python]", data.stdout);
+    }
+    // Watch the executed file for auto-reload, even on failure (LR-2): a
+    // broken py that gets fixed must still trigger a reload. Read before
+    // the ok check so it's recorded either way.
+    if (data.resolved_py) watchPath(data.resolved_py);
+    // Watch the project's MANIFEST too, so fixing a dependency reloads the page
+    // the same way fixing the .py does. Without it the only feedback for "I
+    // added the package it asked for" is the same error overlay, still up, with
+    // nothing saying a reload is needed. Server-supplied (engine.py puts it in
+    // `needs_install`) rather than joined client-side, because the project root
+    // is the server's answer and the path separator is the server's platform.
+    if (data.needs_install && data.needs_install.pyproject) {
+      watchPath(data.needs_install.pyproject);
+    }
+    // `IS_THUMBNAIL` already gates every `fused.daemon.*` call
+    // (`_daemonRejectPreview`, above) on the same principle — a picture of the
+    // page must not act like the page — and an install is the same case: a
+    // preview card boots the real `entry_html` in a sandboxed iframe purely to
+    // paint it (`AppPreviewCard.tsx`, hover included), and that boot must never
+    // reach `/api/env/install`, mount a row, or poll progress. Skipping
+    // `shouldInstall` here — rather than checking `IS_THUMBNAIL` inside it —
+    // means a preview's `needs_install` falls straight to the `!data.ok` branch
+    // below and rejects with the server's own verbatim message, the same
+    // rejection shape every other run failure already produces and every
+    // caller already catches. Nothing here starts a chain that could throw
+    // unhandled: `installEnv` (and everything downstream of it) is simply
+    // never called.
+    if (!IS_THUMBNAIL && shouldInstall(data.needs_install, installed)) {
+      installed.add(data.needs_install.key);
+      return installEnv(data.needs_install, pyPath, ownPath).then(retry);
+    }
+    // The open gate's 423 (a blocked Community copy): no `ok`, no `error`,
+    // just the block — said as its sentence, the same over the socket and
+    // the POST (the socket strips `status`, so the body is the signal).
+    if (data.blocked && data.ok === undefined) throw blockedError(data.blocked);
+    if (!data.ok) {
+      const err = new Error(data.error && data.error.message);
+      err.type = data.error && data.error.type;
+      err.traceback = data.error && data.error.traceback;
+      // The fix this error names (fused_render/fixes.py), for the overlay's
+      // button. Absent on almost every error — a page's own bug has none.
+      if (data.error && data.error.fix) err.fix = data.error.fix;
+      err.stdout = data.stdout;
+      throw err;
+    }
+    return data.result;
+  }
+
   // `run(params)` is the shipped-worker convenience over the same
   // `_daemonProxyPost` mechanics `call()` uses: a `main =` daemon speaks
   // exactly one route, POST /call with the raw params object as the body,
@@ -4010,26 +4055,22 @@
     // after the idle reaper retires it) lives entirely in _daemonProxyPost
     // now — run() adds nothing on top of it besides its own protocol check
     // and the envelope unwrap `call()` deliberately leaves raw.
-    const ready = _daemonEngineId !== null ? Promise.resolve() : daemonStatus();
-    return ready.then(() => {
-      if (_daemonProtocol === "daemon") {
-        return Promise.reject(
-          _daemonWrongProtocolError("run", "daemon", "call", "path, body")
-        );
-      }
-      return _daemonProxyPost("/call", params || {});
-    }).then((data) => {
-      if (data && data.stdout) console.log("[python]", data.stdout);
-      if (data && data.resolved_py) watchPath(data.resolved_py);
-      if (!data.ok) {
-        const err = new Error(data.error && data.error.message);
-        err.type = data.error && data.error.type;
-        err.traceback = data.error && data.error.traceback;
-        err.stdout = data.stdout;
-        throw err;
-      }
-      return data.result;
-    });
+    const post = () => {
+      const ready = _daemonEngineId !== null ? Promise.resolve() : daemonStatus();
+      return ready.then(() => {
+        if (_daemonProtocol === "daemon") {
+          return Promise.reject(
+            _daemonWrongProtocolError("run", "daemon", "call", "path, body")
+          );
+        }
+        return _daemonProxyPost("/call", params || {});
+      });
+    };
+    const installed = new Set();
+    const handle = (data) =>
+      settleRun(data, installed, data.needs_install && data.needs_install.py,
+        ownQuery("path"), () => post().then(handle));
+    return post().then(handle);
   }
 
   const daemon = {
@@ -4484,6 +4525,9 @@
       // load this call just started (SPEC AI-5). Carrying it through is what
       // lets a caller show that download rather than just reporting a failure.
       if (error && error.jobId) err.jobId = error.jobId;
+      // The screen that fixes the cause (fixes.py: an agent CLI missing or
+      // signed out) — the overlay's button, and a caller's own if it wants.
+      if (error && error.fix) err.fix = error.fix;
       // UNLIKE "model_loading", a "model_slot_conflict" is terminal — it is
       // never followed by a load that will eventually finish, so a caller
       // must not retry it the way it retries "model_loading".
@@ -7545,13 +7589,19 @@
     return Promise.resolve()
       .then(botsListing)
       .then((rows) => botsResolve(who, rows))
-      .then((bot) => botsReadFiles(opts).then((files) => ({ bot: bot, files: files })))
-      .then(({ bot, files }) =>
-        botsPost((bot.kind === "expert" ? "/api/experts/" : "/api/bots/") + encodeURIComponent(bot.id) + "/app_send", {
-          text: String(text || ""),
-          files: files,
-        }).then((d) => botTurn(bot.id, d.addr, d.vision, bot.kind === "expert")),
-      );
+      .then((bot) => botsSendTo(bot, text, opts));
+  }
+
+  // One roster row (a bot's or an expert's) given a message: the one start
+  // path, shared by fused.bots.send and an owned expert's handle.send.
+  function botsSendTo(bot, text, opts) {
+    const expert = bot.kind === "expert";
+    return botsReadFiles(opts).then((files) =>
+      botsPost((expert ? "/api/experts/" : "/api/bots/") + encodeURIComponent(bot.id) + "/app_send", {
+        text: String(text || ""),
+        files: files,
+      }).then((d) => botTurn(bot.id, d.addr, d.vision, expert)),
+    );
   }
 
   const bots = {
@@ -7559,6 +7609,215 @@
     get: botsGet,
     send: botsSend,
     watch: botsWatch,
+  };
+
+  // ------------------------------------------------------------ fused.experts
+  //
+  // fused.experts — the expert(s) THIS app owns (docs/experts.md, app-owned
+  // experts): the entry page names each by its declared id in a
+  // `<meta name="fused-app-expert">` line, and the server answers which
+  // expert on this Mac stands for each (GET /api/experts/owned, the app
+  // named from X-Fused-Page, never from the page). The declared id is the
+  // author's; on an installer's Mac the expert has an id of its own, so a
+  // handle keeps both: `declared` for restore, `id` for its turns. A ready
+  // handle talks through the fused.bots door (botsSendTo / botTurn), never
+  // a fork of it. While Experts is off the route is the unknown-path 404,
+  // which is read here as state "off".
+  const EXPERT_STATES = { ready: 1, off: 1, removed: 1, missing: 1, pending: 1 };
+  const EXPERT_NOT_READY = {
+    off: "Experts is switched off in Preferences on this Mac",
+    removed: "this app's expert was deleted on this Mac; restore() brings it back",
+    missing: "this app's expert is not on this Mac",
+    pending: "this app's expert is still being installed; try again in a moment",
+  };
+  // What a page outside an app hears instead of the server's word for it
+  // ("app: expected the app's absolute folder", "X-Fused-Page must name..."):
+  // the route names the app from the page's own path, and this page has none.
+  const EXPERT_NO_APP = "This page is not part of an app, so it has no expert of its own.";
+
+  function ownedNoApp(e) {
+    if (!ownQuery("path")) return taskError(400, EXPERT_NO_APP);
+    if (e && e.status === 400 && /X-Fused-Page|expected the app's absolute folder/.test(String(e.message || ""))) {
+      return taskError(400, EXPERT_NO_APP);
+    }
+    return e;
+  }
+
+  function ownedFetch(method, url, body) {
+    if (!ownQuery("path")) return Promise.reject(ownedNoApp(null));
+    return taskFetch(method, url, body).catch((e) => {
+      throw ownedNoApp(e);
+    });
+  }
+
+  function ownedDeclaredInPage() {
+    try {
+      return Array.from(document.querySelectorAll('meta[name="fused-app-expert"]'))
+        .map((m) => String(m.getAttribute("content") || "").trim())
+        .filter((s, i, all) => s && all.indexOf(s) === i);
+    } catch (e) {
+      return [];
+    }
+  }
+
+  // The rows, or null while Experts is off (the route 404s then).
+  function ownedListing() {
+    return ownedFetch("GET", "/api/experts/owned").then(
+      (d) => (Array.isArray(d && d.experts) ? d.experts : []),
+      (e) => {
+        if (e && e.status === 404) return null;
+        throw e;
+      },
+    );
+  }
+
+  // While Experts is off the server answers nothing, so the rows are this
+  // page's own meta lines (only the app's entry page carries them).
+  function ownedRowsOrOff() {
+    return ownedListing().then((rows) =>
+      rows !== null ? rows : ownedDeclaredInPage().map((id) => ({ declared: id, state: "off", expert: null })),
+    );
+  }
+
+  // Every expert handle's watch() rides ONE entry in the shared poll
+  // (botsTurns' `_poll`, as a turn does, not a roster watcher: those fire only
+  // after /api/bots/roster answers, which it does not while Bots is off or on
+  // a Mac-less server, and experts run there). Each tick makes one
+  // /api/experts/owned read for every watcher on the page, then hands each
+  // its row. A subscription is its own object, so unsubscribing and
+  // subscribing the same fn again stays two separate things.
+  // A failed read never rejects `_poll`: the tick is shared with fused.bots
+  // turns, and a failing /api/experts/owned must not back them off. A page
+  // outside an app (the no-app refusal, which no later read changes) drops
+  // every watch after that one failed read instead of polling forever.
+  const ownedSubs = new Set();
+  const ownedPoll = {
+    _poll: function () {
+      // The tick's snapshot: a watcher added during the read waits for the next tick.
+      const subs = Array.from(ownedSubs);
+      if (!subs.length) return Promise.resolve();
+      return ownedRowsOrOff().then(
+        (rows) => ownedDeliver(subs, rows),
+        (e) => {
+          if (e && e.status === 400 && e.message === EXPERT_NO_APP) {
+            for (const sub of ownedSubs) sub.on = false;
+            ownedSubs.clear();
+            botsTurns.delete(ownedPoll);
+            console.warn("[fused.experts] watch() stopped: " + EXPERT_NO_APP);
+          }
+        },
+      );
+    },
+  };
+
+  function ownedDeliver(subs, rows) {
+    for (const sub of subs) {
+      // Checked right before each call: an earlier callback may have unsubscribed this one.
+      if (!sub.on) continue;
+      const next = rows.find((r) => r && r.declared === sub.declared);
+      try {
+        sub.fn(expertHandle(next || { declared: sub.declared, state: "missing", expert: null }));
+      } catch (e) {
+        console.error("[fused.experts] a watch callback threw:", e);
+      }
+    }
+  }
+
+  // A handle on one owned expert. `row` is the server's {declared, state,
+  // expert, name, error...}: a ready one spreads its roster row (id, name,
+  // description, busy...) onto the handle, so it reads like a fused.bots row.
+  function expertHandle(row) {
+    const state = EXPERT_STATES[row && row.state] ? row.state : "missing";
+    const ready = state === "ready" && row.expert && row.expert.id;
+    // `name` for one not here yet is its packed file's, so a page can say which expert is coming.
+    const h = Object.assign({}, ready ? row.expert : { name: (row && row.name) || null }, {
+      declared: (row && row.declared) || null,
+      state: ready ? "ready" : state === "ready" ? "missing" : state,
+    });
+    // Why one is not here (a failed install), when the server knows.
+    const why = !ready && row && typeof row.error === "string" && row.error.trim() ? row.error.trim() : null;
+    if (why) h.error = why;
+    let last = null; // the turn this handle last started
+    h.send = function (text, opts) {
+      if (!ready) {
+        const said =
+          (h.state === "missing" && why) || EXPERT_NOT_READY[h.state] || "this app's expert is not ready";
+        const err = taskError(409, said);
+        err.reason = h.state;
+        return Promise.reject(err);
+      }
+      return botsSendTo(Object.assign({}, row.expert, { kind: "expert" }), text, opts).then((t) => {
+        last = t;
+        return t;
+      });
+    };
+    // fn(handle) on every shared poll (1.5 s): the expert's state as the
+    // server reads it now (pending -> ready after an install, busy, removed).
+    // Never called after the unsubscribe returns, even with a read in flight.
+    h.watch = function (fn) {
+      if (typeof fn !== "function") throw new Error("expert.watch needs a function");
+      const sub = { declared: h.declared, fn: fn, on: true };
+      ownedSubs.add(sub);
+      botsTurns.add(ownedPoll);
+      botsSchedule(0);
+      return () => {
+        if (!sub.on) return;
+        sub.on = false;
+        ownedSubs.delete(sub);
+        if (!ownedSubs.size) botsTurns.delete(ownedPoll);
+        botsSchedule(BOTS_POLL_MS);
+      };
+    };
+    // Stops the turn THIS handle started with send(), if it is still going.
+    // A fresh handle (from watch, restore, mine) has started none.
+    h.stop = function () {
+      return last && last.state !== "done" && last.state !== "failed" && last.state !== "cancelled"
+        ? last.stop()
+        : Promise.resolve(undefined);
+    };
+    // Brings back an expert the user deleted on this Mac (state "removed"),
+    // then installs it again from the app's packed file. Only ever this app's.
+    h.restore = function () {
+      if (!h.declared) return Promise.reject(taskError(400, "this app names no expert to restore"));
+      return ownedFetch("POST", "/api/experts/owned/restore", { expert: h.declared })
+        .then((d) => (d && Array.isArray(d.experts) ? d.experts : ownedRowsOrOff()))
+        .then((rows) => {
+          const next = rows.find((r) => r && r.declared === h.declared);
+          return expertHandle(next || { declared: h.declared, state: "missing", expert: null });
+        });
+    };
+    return h;
+  }
+
+  function expertsList() {
+    return Promise.resolve().then(ownedRowsOrOff).then((rows) => rows.map(expertHandle));
+  }
+
+  // No name: the first expert the app declares. A name: the declared expert
+  // with that name (case-insensitive): its own here, else its packed file's.
+  // While Experts is off the server says nothing: the first id this page's
+  // own meta lines declare stands as an "off" handle, null when they declare
+  // none, and a name is null (names are not known while off).
+  function expertsMine(name) {
+    const named = !(name === undefined || name === null || name === "");
+    return Promise.resolve()
+      .then(ownedListing)
+      .then((rows) => {
+        if (rows === null) {
+          const ids = ownedDeclaredInPage();
+          return !named && ids.length ? expertHandle({ declared: ids[0], state: "off", expert: null }) : null;
+        }
+        if (!named) return rows.length ? expertHandle(rows[0]) : null;
+        const want = String(name).trim().toLowerCase();
+        const nameOf = (r) => String((r.expert && r.expert.name) || r.name || "").toLowerCase();
+        const hit = rows.find((r) => r && nameOf(r) === want);
+        return hit ? expertHandle(hit) : null;
+      });
+  }
+
+  const experts = {
+    mine: expertsMine,
+    list: expertsList,
   };
 
   // ------------------------------------------------------------ fused.connect
@@ -7706,6 +7965,10 @@
   function udfError(code, message, extra) {
     const err = new Error(message || code);
     err.code = code;
+    // A run refused for a signed-out Fused account names its fix
+    // (fused_render/fixes.py), so an uncaught one gets the overlay's
+    // "Sign in to Fused" button rather than vanishing into the console.
+    if (code === "signed_out") err.fix = "fused-login";
     if (extra) {
       for (const k of Object.keys(extra)) {
         if (!(k in err) && k !== "type" && k !== "id") err[k] = extra[k];
@@ -8707,6 +8970,7 @@
     fileIndex,
     tasks,
     bots,
+    experts,
     connect,
     s3,
     workbench,
@@ -8768,8 +9032,113 @@
     pre.style.cssText = "margin:0;white-space:pre-wrap;word-break:break-word;";
     pre.textContent = err.traceback || "";
     overlay.appendChild(title);
+    const action = overlayAction(err);
+    if (action) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = action.label;
+      btn.title = action.title;
+      btn.style.cssText = [
+        "font:600 13px system-ui,-apple-system,sans-serif", "color:#1a0000",
+        "background:#ffdede", "border:0", "border-radius:6px",
+        "padding:6px 12px", "margin:0 0 14px", "cursor:pointer",
+      ].join(";");
+      btn.addEventListener("click", action.run);
+      overlay.appendChild(btn);
+    }
     overlay.appendChild(pre);
     document.body.appendChild(overlay);
+  }
+
+  // The overlay's one button, for an error whose cause the app can fix
+  // (fused_render/fixes.py names it as `fix`; the shell's
+  // frontend/src/platform/lib/fixes.ts is the full map — KEEP IN SYNC BY HAND).
+  // It opens the SHELL screen that fixes it through the nearest ancestor's
+  // `_fusedOpenShell` hook (main.tsx; same climb as noteAskClaude), so a page
+  // with no shell around it (standalone /render, the hosted stub) shows no
+  // button rather than one that does nothing. Two fixes need no shell: Full
+  // Disk Access opens System Settings, and an environment install that failed
+  // or was cancelled is retried by reloading the page (the install starts
+  // again on the next runPython).
+  const FIX_LINKS = {
+    "git": ["Install git", "/onboarding?step=git"],
+    "github": ["Sign in to GitHub", "/preferences?s=github"],
+    "fused-login": ["Sign in to Fused", "/preferences?tab=integrations"],
+    "hf-login": ["Sign in to Hugging Face", "/preferences?s=huggingface"],
+    "registry": ["Repair template registry", "/templates"],
+    "screen-recording": ["Screen Recording settings", "/preferences?s=canvas-screenshots"],
+    "engine": ["Choose engine", "/ai-models/engines"],
+    "connect": ["Reconnect", "/preferences?s=connections"],
+    "agent-install": ["Install the agent", "/preferences?tab=ai"],
+    "agent-login": ["Sign in to the agent", "/preferences?tab=ai"],
+  };
+
+  function noteOpenShell(url) {
+    let t = window;
+    try {
+      for (;;) {
+        if (typeof t._fusedOpenShell === "function") { return !!t._fusedOpenShell(url); }
+        if (!t.parent || t.parent === t) break;
+        void t.parent.location.href; // throws when cross-origin — chain ends
+        t = t.parent;
+      }
+    } catch (e) {
+      /* hit a cross-origin ancestor; the same-origin chain is done */
+    }
+    return false;
+  }
+
+  function hasShell() {
+    let t = window;
+    try {
+      for (;;) {
+        if (typeof t._fusedOpenShell === "function") return true;
+        if (!t.parent || t.parent === t) return false;
+        void t.parent.location.href;
+        t = t.parent;
+      }
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // The same button for a built-in template that draws its own refusal (the
+  // git template's "git is not available"): `_fusedFixAction("git")` answers
+  // `{label, title, run}` or null — null when there is no fix or no shell to
+  // open it in. Internal plumbing, not on `fused` (see `_fusedAskClaude`).
+  window._fusedFixAction = (fix) => (typeof fix === "string" && fix ? overlayAction({ fix: fix }) : null);
+
+  function overlayAction(err) {
+    if ((err.type === "EnvInstallError" && !err.platformIncompatible) || err.type === "EnvInstallCancelled") {
+      return {
+        label: "Try again",
+        title: "Reloads the page; the environment install starts again.",
+        run: () => window.location.reload(),
+      };
+    }
+    const fix = typeof err.fix === "string" ? err.fix : "";
+    if (!fix) return null;
+    // git install and Full Disk Access are macOS screens (fixes.ts guards the
+    // same two): elsewhere the error stands alone rather than lead to "n/a".
+    const mac = /Mac/i.test(navigator.platform || navigator.userAgent || "");
+    if ((fix === "git" || fix === "fda") && !mac) return null;
+    if (fix === "fda") {
+      return {
+        label: "Open Full Disk Access",
+        title: "Opens System Settings → Privacy & Security → Full Disk Access. Turn Fused Render on there, then reload.",
+        run: () => {
+          fetch("/api/fda/settings", { method: "POST", headers: { "X-Fused": "1", "Content-Type": "application/json" }, body: "{}" })
+            .catch(() => {});
+        },
+      };
+    }
+    const kind = fix.split(":")[0];
+    const arg = fix.slice(kind.length + 1);
+    const link = FIX_LINKS[kind];
+    if (!link || !hasShell()) return null;
+    let url = link[1];
+    if ((kind === "agent-install" || kind === "agent-login") && arg) url = "/preferences?s=agent-" + encodeURIComponent(arg);
+    return { label: link[0], title: "Opens the screen in Fused Render that fixes this.", run: () => noteOpenShell(url) };
   }
 
   // ---- page-error records (docs/CALL_LOG_DESIGN.md §9.2a) -------------------
@@ -8830,12 +9199,17 @@
       event.preventDefault();
       return;
     }
-    if (err && err.traceback) {
+    // A rejection that names its fix (a signed-out UDF run, …) is one the
+    // user can act on, so it gets the overlay too — with its button — even
+    // without a traceback; any other non-runPython rejection stays a console
+    // line plus a page-error record, as before.
+    if (err && (err.traceback || (typeof err.fix === "string" && overlayAction(err)))) {
       showOverlay(err);
       // A runPython failure the page didn't catch: the server already recorded
       // it against the /api/run call (with the real traceback), so recording it
-      // again here would double-count the same failure.
-      return;
+      // again here would double-count the same failure. A fix-only rejection
+      // (no traceback) was never recorded there: it still gets its record.
+      if (err.traceback) return;
     }
     reportPageError({
       type: (err && err.name) || "UnhandledRejection",

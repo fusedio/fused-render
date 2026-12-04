@@ -4,12 +4,19 @@
 import type { ReactNode } from "react";
 import { Sparkles } from "lucide-react";
 import { Button } from "@platform/shadcn/ui/button";
+import { FixButton } from "./FixButton";
+import { fixOf, fixTarget, type FixId } from "@platform/lib/fixes";
 
 export function ErrorBanner({
   children,
   onExplain,
+  fix,
 }: {
   children: ReactNode;
+  /** The fix this error names (platform/lib/fixes) — an id, or the error /
+      response body that carries one. Draws the button that opens the screen
+      fixing the cause; nothing when there is none. */
+  fix?: FixId | unknown;
   // A "Explain with AI" action (SPEC-doctor-git-ai-errors.md Part A) —
   // opt-in, because this component has no idea what kind of error its
   // children describe. A call site passes this for a system/runtime error
@@ -22,15 +29,20 @@ export function ErrorBanner({
   onExplain?: () => void;
 }) {
   if (children == null || children === false) return null;
+  const fixId = typeof fix === "string" ? fix : fixOf(fix);
+  const hasFix = fixTarget(fixId) !== null;
   return (
     <div className="error-banner deploy-error" role="alert">
       {children}
-      {onExplain && (
+      {(onExplain || hasFix) && (
         <div className="flex gap-2 pt-2">
-          <Button size="xs" variant="ghost" onClick={onExplain}>
-            <Sparkles data-icon="inline-start" />
-            Explain with AI
-          </Button>
+          {hasFix && <FixButton fix={fixId} />}
+          {onExplain && (
+            <Button size="xs" variant="ghost" onClick={onExplain}>
+              <Sparkles data-icon="inline-start" />
+              Explain with AI
+            </Button>
+          )}
         </div>
       )}
     </div>

@@ -16,6 +16,24 @@
 // rail has no pane to pull (no seam). A PINNED window A card stays pinned
 // and standing whatever the panel does; the panel opening closes only a
 // hover's preview or a click preview (ClaudeRail `wasDriven`).
+//
+// THE PANEL ONLY OPENS CLAUDE'S CHATS (owner, 2026-12-01; WS-49, WS-50): the
+// Tasks and the Bots page are tabs on the left, so there is no Tasks or Bots
+// view to drive. Neither door is drawn beside the panel, open or closed
+// (`drawsTasksDoor`, `drawsBotsDoor`; owner, 2026-12-03: "remove the tasks
+// from right side" — Tasks and Bots are icons on the LEFT rail now). A count
+// item never drives the panel — its press shows the Tasks card, level with
+// the item, whose Open opens the Tasks tab; the pinned bots at the foot keep
+// their faces and cards, and their Open opens the Bots tab on that bot.
+//
+// THE SHOW-PANEL BUTTON IN THE TASKS DOOR'S SEAT (owner, 2026-12-03: "instead
+// show the expand sidebar icon, to expand the sidebar"): while the panel is
+// closed the rail's top seat is the panel glyph (platform/ui/PanelIcon, the
+// right half filled), "Show the panel" — the other half of the panel's own
+// "Hide the panel" (shell/workspace/panel/FrameViews). Exactly one of the two
+// is on screen (`drawsShowPanel`). Its press opens the panel on its home
+// (`openHome`: the active tab's Claude home — what the driven + and a new
+// tab's "new chat" open); it is a plain button, no card.
 import type { Task, TaskPulseTask } from "@platform/lib/api";
 
 /** What the panel shows, as the rail needs to know it: the item that shows
@@ -23,10 +41,6 @@ import type { Task, TaskPulseTask } from "@platform/lib/api";
  *  nothing. */
 export type RailPanelShows =
   | { kind: "none" }
-  /** `projects`: the seeded Tasks a count item opened (tasks-peek-store
-   *  `TasksSeed`) — that item's view, not the Tasks door's. */
-  | { kind: "tasks"; projects?: readonly string[]; peek?: boolean }
-  | { kind: "bots" }
   | { kind: "mode"; mode: string }
   | { kind: "home" }
   | { kind: "chat"; sessionId: string | null; queued: string | null };
@@ -38,13 +52,13 @@ export interface RailPanel {
   /** A list ring's click: that task's chat. False when the task has no chat
    *  to open there (the rail then does what it always did). */
   openChat(t: TaskPulseTask, row: Task | null): boolean;
-  /** The Tasks door — or, with `projects`, a count item: the Tasks page on
-   *  its Project view, filtered to those folders. */
-  openTasks(projects?: readonly string[]): void;
-  openBots(): void;
   openMode(mode: string): void;
-  /** The +: the active tab's Claude home. */
+  /** The +, and the panel button while the panel is closed: the active
+   *  tab's Claude home. */
   openHome(): void;
+  /** The panel button while the panel is open: hide it (the panel's own
+   *  "Hide the panel"). */
+  hide(): void;
 }
 
 /** Does the panel show this task's chat? */
@@ -71,19 +85,27 @@ export function doorLook(o: { driven: boolean; shown: boolean; card: string }): 
   return o.card || (o.shown ? " is-open" : "");
 }
 
-/** Does the panel show the Tasks page seeded with exactly these folders (a
- *  count item's view)? With none asked for: the unseeded page, the Tasks
- *  door's own. */
-export function panelShowsTasks(shows: RailPanelShows, projects?: readonly string[]): boolean {
-  if (shows.kind !== "tasks") return false;
-  const a = shows.projects ?? [];
-  const b = projects ?? [];
-  return a.length === b.length && a.every((p, i) => p === b[i]);
+/** IS THE TASKS DOOR DRAWN? On a page, always; beside a workspace's panel
+ *  never, whatever the panel does (owner, 2026-12-03: "remove the tasks from
+ *  right side") — the Tasks page is a tab on the left; its seat is the
+ *  show-panel button's (`drawsShowPanel`). */
+export function drawsTasksDoor(panel: RailPanel | undefined): boolean {
+  return !panel;
 }
 
-/** Does the panel's Tasks view have a task's chat open (`peek`)? Then a
- *  press on the door already lit for it is not "the same view again": it
- *  takes the panel back to the list (owner, 2026-11-30). */
-export function panelPeeksTask(shows: RailPanelShows): boolean {
-  return shows.kind === "tasks" && !!shows.peek;
+/** IS THE PANEL BUTTON DRAWN? Beside a workspace's panel ALWAYS, open or
+ *  closed: it is a TOGGLE that never leaves its seat (owner, 2026-12-03:
+ *  "sidebar icon should be a toggle, it shouldn't go away") — closed it shows
+ *  the panel, open it hides it. On a page there is no panel to show. */
+export function drawsShowPanel(panel: RailPanel | undefined): boolean {
+  return !!panel;
+}
+
+/** IS THE BOTS DOOR DRAWN? On a page, wherever the app offers Bots (the
+ *  rail's own gate); beside a workspace's panel never, whatever the panel
+ *  does (owner, 2026-12-01: "on the right rail remove the bots icon") — the
+ *  Bots page is a tab on the left, opened from the + menu, a pinned bot's
+ *  card or any link to it. */
+export function drawsBotsDoor(panel: RailPanel | undefined): boolean {
+  return !panel;
 }

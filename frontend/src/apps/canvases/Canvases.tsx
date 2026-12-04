@@ -23,14 +23,34 @@
 // Precedence: the pin, then `?env=`, then the remembered pick, then the
 // default. FUSED_RENDER_WORKBENCH_ENV pins it (`status.locked`): the dropdown
 // is disabled and the query ignored, since the server 423s any other env.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+//
+// Team and Public (the hosted workbench home's other two sections): line tabs
+// under the head, in `?tab=`, listing the team's canvases and the public
+// catalog through the same listing (`scope=`). Each is loaded in the
+// background once the account's own list is up, and a tab whose list is empty
+// is not drawn (no tab row at all when both are). Their cards are read-only:
+// a click copies the canvas into the account as `<name>_copy` (the hosted
+// rule: `_copy`, `_copy_1`, …) and opens the copy, asking first when
+// `<name>` or `<name>_copy` is already there (Open existing / Create new
+// copy), as the hosted home does.
+import {
+  type DragEvent as ReactDragEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { keepQueryEmbed, navigateUrl, replaceSearch } from "@platform/lib/router";
 import { getViewState, setViewState } from "@platform/lib/viewstate";
-import { workspaceHost } from "@platform/lib/workspace-bridge";
+import { openInNewTab, workspaceHost } from "@platform/lib/workspace-bridge";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
+import { FixButton } from "@platform/ui/FixButton";
+import { fixOf, type FixId } from "@platform/lib/fixes";
 import { Modal } from "@platform/ui/modal/Modal";
-import { Check, ChevronDown, Loader2, Plus, RefreshCw, Search } from "lucide-react";
+import { Check, ChevronDown, Loader2, Plus, RefreshCw, Search, Upload, Workflow } from "lucide-react";
 import { timeAgo } from "@platform/lib/format";
+import { useRefreshOnPageReturn } from "@platform/lib/hooks";
 import { contractHome, useHome } from "@platform/lib/home-path";
 import { NewCanvasDialog } from "./NewCanvasDialog";
 import {
@@ -41,8 +61,10 @@ import {
   catalogPath,
   cancelLogin,
   cloneCanvas,
+  copyCanvas,
   createCanvas,
   deleteCanvas,
+  importCanvas,
   deleteFusedSettings,
   getCanvasesStatus,
   getCanvasFavourites,
@@ -52,8 +74,10 @@ import {
   startLogin,
   startSync,
   isWorkbenchEnv,
+  isCanvasScope,
   setCanvasFavourite,
   type CanvasEntry,
+  type CanvasScope,
   type CanvasesStatus,
   type WorkbenchEnv,
 } from "./api";
@@ -148,6 +172,42 @@ function useHeldBusy(busy: boolean, holdMs: number = BUSY_HOLD_MS): boolean {
   return shown;
 }
 
+/** The `?tab=` the URL carries; anything else is the account's own. */
+function tabFromQuery(): CanvasScope {
+  const v = new URLSearchParams(location.search).get("tab");
+  return isCanvasScope(v) ? v : "self";
+}
+
+/** The tabs other than the account's own: read-only lists a click copies from. */
+type OtherScope = Exclude<CanvasScope, "self">;
+const OTHER_SCOPES: OtherScope[] = ["team", "public"];
+const TAB_LABELS: Record<CanvasScope, string> = {
+  self: "Your canvases",
+  team: "Team",
+  public: "Public",
+};
+
+// The server's canvas-name rule (`_NAME_RE`): a copy's name stays inside it.
+const NAME_MAX = 128;
+
+/** The hosted home's copy name: `<name>_copy`, else `<name>_copy_1`, `_2`, …
+ *  — the first not in the account (`own`, lower-cased: the server refuses a
+ *  near-miss in case too). */
+/** A hosted name outside that rule (a dash, a space) keeps its shape in it. */
+const copyBase = (name: string) => name.replace(/[^A-Za-z0-9_]/g, "_");
+
+function copyName(name: string, own: Set<string>): string {
+  const base = copyBase(name);
+  for (let i = 0; ; i++) {
+    const suffix = i === 0 ? "_copy" : `_copy_${i}`;
+    const candidate = base.slice(0, NAME_MAX - suffix.length) + suffix;
+    if (!own.has(candidate.toLowerCase())) return candidate;
+  }
+}
+
+/** A team or public card's identity across lists and the copy in flight. */
+const otherKey = (scope: OtherScope, c: CanvasEntry) => `${scope}:${c.id ?? c.name}`;
+
 /** The grid's order: the caption's Sort menu. */
 type CanvasSort = "edited" | "name" | "udfs";
 
@@ -176,15 +236,57 @@ export default function Canvases() {
   }, [canvases]);
   // Re-renders the "Updated 2m ago" stamp as it ages.
   const [, setAgeTick] = useState(0);
-  const [error, setError] = useState<string | null>(null);
+  // The banner's words, and the fix its cause named (platform/lib/fixes —
+  // `fix` on the server's 409, e.g. "not signed in to Fused" on a clone):
+  // kept together so a later plain-text error can never inherit a button.
+  const [errorState, setErrorState] = useState<{ text: string; fix: FixId | null } | null>(null);
+  const error = errorState?.text ?? null;
+  const setError = useCallback((text: string | null, cause?: unknown) => {
+    setErrorState(text === null ? null : { text, fix: fixOf(cause) });
+  }, []);
   const [busy, setBusy] = useState<string | null>(null); // canvas being opened
   const [loggingIn, setLoggingIn] = useState(false);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<CanvasSort>("edited");
+  // The open tab (`?tab=`). One whose list turns out empty falls back to the
+  // account's own (`shownTab`), since its tab is not drawn.
+  const [tab, setTab] = useState<CanvasScope>(tabFromQuery);
+  // The team's and the public catalog's canvases: null until listed. A failed
+  // read lands as [] — the tab is hidden, not a banner over the page.
+  const [others, setOthers] = useState<Record<OtherScope, CanvasEntry[] | null>>({
+    team: null,
+    public: null,
+  });
+  // A fresh read of that list is out (the caption's "Checking…").
+  const [othersChecking, setOthersChecking] = useState<Record<OtherScope, boolean>>({
+    team: false,
+    public: false,
+  });
+  // Per-scope request sequence, as listSeqRef: only the latest read lands.
+  const otherSeqRef = useRef<Record<OtherScope, number>>({ team: 0, public: 0 });
+  // The team/public card being copied (otherKey) and the step its scrim
+  // names: "Copying…", then "Opening <name>…".
+  const [copying, setCopying] = useState<{ key: string; step: string } | null>(null);
+  // The clash dialog: a copy of `canvas` would land beside `existing`, the
+  // account's own `<name>` or `<name>_copy`.
+  const [clash, setClash] = useState<{
+    scope: OtherScope;
+    canvas: CanvasEntry;
+    existing: CanvasEntry;
+  } | null>(null);
   // `/` focuses it, as in the workbench and most list pages.
   const searchRef = useRef<HTMLInputElement>(null);
   // The New canvas dialog is open (NewCanvasDialog owns its draft and errors).
   const [creating, setCreating] = useState(false);
+  // The canvas zip "Upload zip" picked: the same dialog, in upload mode.
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const uploadInputRef = useRef<HTMLInputElement>(null);
+  // A file dragged over the page: the page's on-screen box, which the drop
+  // overlay covers (fixed, so it stays put while the list scrolls). Null
+  // when nothing is being dragged. The counter rides out the enter/leave
+  // pairs every child fires.
+  const [dropRect, setDropRect] = useState<DOMRect | null>(null);
+  const dragDepthRef = useRef(0);
   // The account's favourite collection ids (the hosted home's star, same
   // control-plane list). Null until read — or when the read failed — and the
   // cards hide their star rather than show every canvas as unstarred.
@@ -199,6 +301,9 @@ export default function Canvases() {
   const [deleteTarget, setDeleteTarget] = useState<CanvasEntry | null>(null);
   const [deleteCanvasBusy, setDeleteCanvasBusy] = useState(false);
   const [deleteCanvasErr, setDeleteCanvasErr] = useState("");
+  // The fix the delete's refusal named: `canvas-owned:…` (open the canvas,
+  // which takes sync over) or `fused-login`.
+  const [deleteCanvasFix, setDeleteCanvasFix] = useState<FixId | null>(null);
   const pollRef = useRef<number | null>(null);
   // creds_stamp at the moment login started: a re-login over a stale-but-
   // present store never flips logged_in, so completion = the stamp changing.
@@ -303,6 +408,50 @@ export default function Canvases() {
     }
   }, []);
 
+  // The team's or the public catalog's canvases, beside the account's own and
+  // never in front of them: the disk baseline first, then the fresh list when
+  // that was stale (refresh's own stale-while-revalidate). `fresh`: the
+  // caption's refresh button on that tab — straight to the control plane, and
+  // a failure is said, where a background read's just hides the tab.
+  const loadOther = useCallback(
+    async (env: WorkbenchEnv, scope: OtherScope, fresh = false) => {
+      const gen = envGenRef.current;
+      const seq = ++otherSeqRef.current[scope];
+      const current = () => gen === envGenRef.current && seq === otherSeqRef.current[scope];
+      const land = (list: CanvasEntry[]) => {
+        setOthers((prev) => ({ ...prev, [scope]: list }));
+        void fillPreviews(env, list);
+      };
+      const checking = (on: boolean) => setOthersChecking((prev) => ({ ...prev, [scope]: on }));
+      // As `refresh`: the read this one supersedes may have set the hint and
+      // can no longer clear it, and this one may never reach its fresh half.
+      checking(false);
+      try {
+        let stale = true;
+        if (!fresh) {
+          const first = await listCanvases(env, false, scope);
+          if (!current()) return;
+          land(first.canvases);
+          stale = first.stale;
+        }
+        if (!stale) return;
+        checking(true);
+        try {
+          const second = await listCanvases(env, true, scope);
+          if (!current()) return;
+          land(second.canvases);
+        } finally {
+          if (current()) checking(false);
+        }
+      } catch (e) {
+        if (!current()) return;
+        if (fresh) setError((e as Error).message, e);
+        else setOthers((prev) => ({ ...prev, [scope]: prev[scope] ?? [] }));
+      }
+    },
+    [fillPreviews, setError],
+  );
+
   // A fresh listing landed: stamp it, and say what it changed against the
   // list it replaced (`prev` null = nothing was on screen to compare).
   const noteFresh = useCallback((prev: CanvasEntry[] | null, next: CanvasEntry[]) => {
@@ -404,6 +553,7 @@ export default function Canvases() {
         // the thumbs (and stars) pop in when their batches land.
         void fillPreviews(env, canvases);
         void fillFavourites(env);
+        for (const scope of OTHER_SCOPES) void loadOther(env, scope);
         if (!stale) noteFresh(null, canvases);
         if (stale) {
           // The baseline painted; now the real list (stale-while-revalidate,
@@ -436,9 +586,9 @@ export default function Canvases() {
         setError(`Your Fused sign-in expired — sign in again. (${err.message})`);
         return;
       }
-      setError(err.message);
+      setError(err.message, err);
     }
-  }, [fillPreviews, fillFavourites, noteFresh]);
+  }, [fillPreviews, fillFavourites, loadOther, noteFresh]);
 
   // The header's refresh button: straight to the control plane (`fresh`),
   // the cards on screen stay live under the spinner. Takes a list sequence
@@ -466,7 +616,7 @@ export default function Canvases() {
         setError(`Your Fused sign-in expired — sign in again. (${err.message})`);
         return;
       }
-      setError(err.message);
+      setError(err.message, err);
     } finally {
       if (gen === envGenRef.current && seq === listSeqRef.current) {
         setRefreshing(false);
@@ -484,7 +634,7 @@ export default function Canvases() {
     setPicked(next);
     fromMemoryRef.current = null;
     // A framed catalog (`?embed=1`, the sidebar's + Canvas card) keeps saying so.
-    replaceSearch(keepQueryEmbed(catalogPath(next)));
+    replaceSearch(keepQueryEmbed(catalogPath(next, tab)));
     // Remembered as this page's view, NOT written as the default: that is
     // Preferences' Default environment row's alone.
     if (status && !status.locked) rememberPick(next, status.workbench_env);
@@ -496,6 +646,10 @@ export default function Canvases() {
     setPreviews({});
     previewsAskedRef.current = new Set();
     setFavourites(null);
+    // The team and public lists are the old env's too.
+    setOthers({ team: null, public: null });
+    setOthersChecking({ team: false, public: false });
+    setClash(null);
     setError(null);
     // So does the New canvas dialog: its suggestion and its duplicate verdict
     // were judged against the old env's listing.
@@ -512,6 +666,13 @@ export default function Canvases() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // Back on this page — from another app, another browser tab, another
+  // workspace tab — re-read as on mount: a canvas made or deleted elsewhere
+  // (the workbench, a terminal, a teammate) shows up without the refresh
+  // button, and a sign-in finished elsewhere is picked up. The cards on
+  // screen stay up while the fresh list is fetched (`refresh`'s baseline).
+  useRefreshOnPageReturn(() => void refresh());
 
   // Custom picked with nothing to point it at: open the editor rather than
   // offer a "deployment" sign-in that, with FUSED_ENV unset and no settings
@@ -543,7 +704,7 @@ export default function Canvases() {
       setDeleteArmed(false);
       await refresh();
     } catch (e) {
-      setError((e as Error).message);
+      setError((e as Error).message, e);
     } finally {
       setDeleteBusy(false);
     }
@@ -598,7 +759,7 @@ export default function Canvases() {
       setLoggingIn(true);
     } catch (e) {
       if (gen !== envGenRef.current) return;
-      setError((e as Error).message);
+      setError((e as Error).message, e);
     }
   };
 
@@ -612,7 +773,7 @@ export default function Canvases() {
     try {
       await cancelLogin();
     } catch (e) {
-      setError((e as Error).message);
+      setError((e as Error).message, e);
     }
   };
 
@@ -628,7 +789,7 @@ export default function Canvases() {
       await startSyncForOpen(env, canvas.name);
       navigateUrl(canvasWorkspacePath(env, canvas.name));
     } catch (e) {
-      setError((e as Error).message);
+      setError((e as Error).message, e);
       setBusy(null);
     }
   };
@@ -638,7 +799,9 @@ export default function Canvases() {
   // page cannot open a canvas with no folder. If the window cannot be opened
   // after the clone's await (a popup policy that wants a fresh gesture), the
   // canvas opens here instead — the clone is done either way. `wsTab` (a
-  // workspace host's Shift, WS-45): a new tab of the host, not a window.
+  // workspace host's Shift, WS-45): a new tab of the host, not a window. In
+  // a workspace every other new-tab press (⌘, middle, the card's button) is a
+  // tab of the host too (WS-51), after the same clone.
   const onOpenInNewTab = async (canvas: CanvasEntry, wsTab = false) => {
     if (!env) return;
     const path = canvasWorkspacePath(env, canvas.name);
@@ -651,6 +814,7 @@ export default function Canvases() {
         host.openPage(path, { newTab: true });
         return true;
       }
+      if (openInNewTab(path)) return true;
       const w = window.open(path, "_blank");
       if (w) w.opener = null;
       else navigateUrl(path);
@@ -675,7 +839,7 @@ export default function Canvases() {
       if (!openWindow()) return;
     } catch (e) {
       if (gen !== envGenRef.current) return;
-      setError((e as Error).message);
+      setError((e as Error).message, e);
     }
     setBusy(null);
   };
@@ -711,12 +875,96 @@ export default function Canvases() {
     }
   };
 
+  // A team or public card's click: copy it in and open the copy — unless the
+  // account already has `<name>_copy` (or `<name>`), which asks first. Judged
+  // against the account's own list on screen; the server re-checks the name
+  // on a fresh one before it pushes.
+  const onCopy = (scope: OtherScope, canvas: CanvasEntry) => {
+    if (!env || !canvas.id || canvases === null || busy !== null || copying !== null) return;
+    const own = new Map(canvases.map((c) => [c.name.toLowerCase(), c]));
+    const base = copyBase(canvas.name).toLowerCase();
+    const existing = own.get(`${base}_copy`) ?? own.get(base);
+    if (existing) {
+      setClash({ scope, canvas, existing });
+      return;
+    }
+    void runCopy(scope, canvas);
+  };
+
+  const runCopy = async (scope: OtherScope, canvas: CanvasEntry) => {
+    if (!env || !canvas.id || canvases === null) return;
+    const key = otherKey(scope, canvas);
+    const id = canvas.id;
+    const freeName = (list: CanvasEntry[]) =>
+      copyName(canvas.name, new Set(list.map((c) => c.name.toLowerCase())));
+    let name = freeName(canvases);
+    setError(null);
+    setCopying({ key, step: "Copying…" });
+    try {
+      try {
+        await copyCanvas(env, id, name);
+      } catch (e) {
+        // 409: the name is taken after all — the list on screen was the disk
+        // baseline, or a canvas appeared since. Pick again from a fresh list,
+        // once.
+        if ((e as { status?: number }).status !== 409) throw e;
+        const { canvases: fresh } = await listCanvases(env, true);
+        setCanvases(fresh);
+        name = freeName(fresh);
+        await copyCanvas(env, id, name);
+      }
+    } catch (e) {
+      setCopying(null);
+      setError(`Could not copy ${canvasDisplayName(canvas.name)}: ${(e as Error).message}`, e);
+      return;
+    }
+    // From here the copy exists: a failed open leaves it on the Your canvases
+    // tab, to open from its card.
+    setCopying({ key, step: `Opening ${canvasDisplayName(name)}…` });
+    try {
+      await cloneCanvas(env, name);
+      await startSyncForOpen(env, name);
+    } catch (e) {
+      setCopying(null);
+      setError(`Copied to ${name}, but it could not be opened: ${(e as Error).message}`, e);
+      void refresh();
+      return;
+    }
+    navigateUrl(canvasWorkspacePath(env, name));
+  };
+
+  // The clash dialog's Open existing: the account's own canvas, opened as
+  // its card would open it, with the team/public card's scrim saying so.
+  const onOpenExisting = async (scope: OtherScope, canvas: CanvasEntry, existing: CanvasEntry) => {
+    if (!env) return;
+    setError(null);
+    setCopying({ key: otherKey(scope, canvas), step: `Opening ${canvasDisplayName(existing.name)}…` });
+    try {
+      if (!existing.cloned) await cloneCanvas(env, existing.name);
+      await startSyncForOpen(env, existing.name);
+      navigateUrl(canvasWorkspacePath(env, existing.name));
+    } catch (e) {
+      setCopying(null);
+      setError((e as Error).message, e);
+    }
+  };
+
+  // The tab row: the query names the tab (no history entry, like the env
+  // pick); the search starts over, since it was typed against another list.
+  const onPickTab = (next: CanvasScope) => {
+    if (!env) return;
+    setTab(next);
+    setQuery("");
+    replaceSearch(keepQueryEmbed(catalogPath(env, next)));
+  };
+
   // The confirmed delete: server AND this machine (the clone folder goes too).
   // The server drops its listing cache, so the re-list is the truth.
   const onConfirmDelete = async () => {
     if (!env || !deleteTarget || deleteCanvasBusy) return;
     setDeleteCanvasBusy(true);
     setDeleteCanvasErr("");
+    setDeleteCanvasFix(null);
     try {
       await deleteCanvas(env, deleteTarget.name);
       const gone = deleteTarget.name;
@@ -727,6 +975,7 @@ export default function Canvases() {
       // 409 `owned` (another fused-render process syncs the clone) and CLI
       // failures alike: the server's sentence, inside the dialog.
       setDeleteCanvasErr((e as Error).message);
+      setDeleteCanvasFix(fixOf(e));
     } finally {
       setDeleteCanvasBusy(false);
     }
@@ -767,12 +1016,49 @@ export default function Canvases() {
     navigateUrl(canvasWorkspacePath(env, name));
   };
 
+  // Upload mode's Create: the zip becomes canvas `name` on the server, then
+  // the same clone → sync → open as a new canvas.
+  const onImport = async (name: string) => {
+    if (!env) throw new Error("No environment selected");
+    if (!uploadFile) throw new Error("No zip selected");
+    setError(null);
+    await importCanvas(env, name, uploadFile);
+    // From here the canvas exists: a retry from the dialog would import it
+    // again and hit "already exists". A failed open closes the dialog and
+    // leaves the canvas on the page to open from its card.
+    try {
+      await cloneCanvas(env, name);
+      await startSyncForOpen(env, name);
+    } catch (e) {
+      setUploadFile(null);
+      setError(`Uploaded ${name}, but it could not be opened: ${(e as Error).message}`);
+      void refresh();
+      return;
+    }
+    navigateUrl(canvasWorkspacePath(env, name));
+  };
+
   // Where this env's clones land, as the dialog prints it (`~/…`).
   const home = useHome();
   const canvasesDir = env ? status?.envs?.[env]?.canvases_dir ?? null : null;
 
+  // The tab on show: the one picked, unless its list came back empty — then
+  // its tab is not drawn and the account's own stand in. While its list is
+  // still on its way it stays (the caption says it is loading).
+  const shownTab: CanvasScope = tab === "self" || others[tab]?.length !== 0 ? tab : "self";
+  const otherTab: OtherScope | null = shownTab === "self" ? null : shownTab;
+  const shownList = otherTab ? others[otherTab] : canvases;
+  const shownChecking = otherTab ? othersChecking[otherTab] : refreshing;
+  // The tabs drawn: Your canvases, and Team / Public when they hold any (or
+  // are the one on show, still loading). No row at all with neither.
+  const tabsShown: CanvasScope[] = [
+    "self",
+    ...OTHER_SCOPES.filter((s) => (others[s]?.length ?? 0) > 0 || (s === shownTab && others[s] === null)),
+  ];
+
   const filtered = useMemo(() => {
-    if (canvases === null) return null;
+    if (shownList === null) return null;
+    const canvases = shownList;
     // Cards print names with spaces for underscores: match in that form, so a
     // query typed from the title ("map query") and one typed from the folder
     // name ("map_query") both find the canvas.
@@ -805,7 +1091,7 @@ export default function Canvases() {
           : byModified,
     );
     return shown;
-  }, [canvases, query, sort]);
+  }, [shownList, query, sort]);
 
   // `/` anywhere on the page (not while typing elsewhere) jumps to search.
   // Only while the field is on screen: a workspace keeps hidden tabs mounted.
@@ -831,18 +1117,92 @@ export default function Canvases() {
   // The disk baseline answers in a few ms: skeletons only for a wait worth
   // drawing, and no hold, so real cards are never kept back.
   const coldShown = useHeldBusy(cold, 0) && cold;
-  const checking = useHeldBusy(refreshing);
-  const barBusy = useHeldBusy(refreshing || cold);
-  const changes = landed
+  const checking = useHeldBusy(shownChecking);
+  const barBusy = useHeldBusy(shownChecking || cold);
+  // What the caption counts: "canvases", "team canvases", "public canvases".
+  const noun = (n: number) => `${otherTab ? `${otherTab} ` : ""}${n === 1 ? "canvas" : "canvases"}`;
+  const changes = landed && !otherTab
     ? [
         landed.added.size > 0 ? `${landed.added.size} new` : "",
         landed.removed > 0 ? `${landed.removed} removed` : "",
       ].filter(Boolean)
     : [];
-  const updated = timeAgo(updatedAt);
+  // The age of the account's own list: not said on a Team or Public tab.
+  const updated = otherTab ? null : timeAgo(updatedAt);
+
+  // Drag and drop a canvas zip anywhere on the page: same dialog as the
+  // Upload zip button, and only when that button would be live.
+  const canDropZip =
+    listing && !!status?.cli_found && existingNames !== null && !creating && !uploadFile;
+  // A drag in flight when dropping turns off (the listing reloads, a dialog
+  // opens) never sees its leave: start the next one from zero.
+  useEffect(() => {
+    if (!canDropZip) {
+      dragDepthRef.current = 0;
+      setDropRect(null);
+    }
+  }, [canDropZip]);
+  const isFileDrag = (e: ReactDragEvent) => Array.from(e.dataTransfer.types).includes("Files");
+  const endDrag = () => {
+    dragDepthRef.current = 0;
+    setDropRect(null);
+  };
+  const dropHandlers = canDropZip
+    ? {
+        onDragEnter: (e: ReactDragEvent<HTMLDivElement>) => {
+          if (!isFileDrag(e)) return;
+          e.preventDefault();
+          dragDepthRef.current += 1;
+          if (dragDepthRef.current === 1) setDropRect(e.currentTarget.getBoundingClientRect());
+        },
+        onDragOver: (e: ReactDragEvent) => {
+          if (!isFileDrag(e)) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "copy";
+        },
+        onDragLeave: (e: ReactDragEvent) => {
+          if (!isFileDrag(e)) return;
+          dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+          if (dragDepthRef.current === 0) setDropRect(null);
+        },
+        onDrop: (e: ReactDragEvent) => {
+          if (!isFileDrag(e)) return;
+          e.preventDefault();
+          endDrag();
+          const file = e.dataTransfer.files[0];
+          if (!file) return;
+          if (!/\.zip$/i.test(file.name)) {
+            setError(`${file.name} is not a .zip — drop a canvas zip to upload it`);
+            return;
+          }
+          setError(null);
+          setUploadFile(file);
+        },
+      }
+    : {};
 
   return (
-    <div className="canvases-page">
+    <div className="canvases-page" {...dropHandlers}>
+      {dropRect && canDropZip && (
+        <div
+          className="canvases-drop"
+          style={{
+            top: dropRect.top,
+            left: dropRect.left,
+            width: dropRect.width,
+            height: dropRect.height,
+          }}
+          aria-hidden
+        >
+          <div className="canvases-drop-panel">
+            <span className="canvases-drop-icon">
+              <Upload />
+            </span>
+            <span className="canvases-drop-title">Drop to upload a canvas</span>
+            <span className="canvases-drop-hint">A .zip exported from Fused Workbench</span>
+          </div>
+        </div>
+      )}
       {/* Zero-height and sticky, so the bar rides the top edge of the scroller
           without moving the page. */}
       {barBusy && (
@@ -871,7 +1231,7 @@ export default function Canvases() {
                 className="canvases-env-select"
                 aria-label="Environment"
                 value={env}
-                disabled={status.locked || busy !== null}
+                disabled={status.locked || busy !== null || copying !== null}
                 onChange={(e) => {
                   const v = e.target.value;
                   if (isWorkbenchEnv(v)) onPickEnv(v);
@@ -910,6 +1270,20 @@ export default function Canvases() {
                 />
                 <kbd aria-hidden>/</kbd>
               </label>
+              {/* A canvas zip (an export, or a zipped canvas folder) as a
+                  new canvas: pick the file, then name it in the dialog.
+                  Quiet beside New canvas; dropping a zip on the page does
+                  the same. */}
+              <button
+                type="button"
+                className="canvases-upload"
+                onClick={() => uploadInputRef.current?.click()}
+                disabled={existingNames === null}
+                aria-label="Upload canvas .zip"
+                title="Upload a canvas .zip (or drop one on the page)"
+              >
+                <Upload aria-hidden />
+              </button>
               {/* Disabled until the listing loads: the dialog's suggestion
                   and duplicate rule need the names. */}
               <button
@@ -920,10 +1294,55 @@ export default function Canvases() {
                 <Plus className="canvases-new-icon" aria-hidden />
                 New canvas
               </button>
+              <input
+                ref={uploadInputRef}
+                type="file"
+                accept=".zip,application/zip"
+                hidden
+                onChange={(e) => {
+                  const file = e.target.files?.[0] ?? null;
+                  // Cleared so picking the same file again still fires.
+                  e.target.value = "";
+                  if (file) setUploadFile(file);
+                }}
+              />
             </div>
           )}
         </div>
-        {error && <ErrorBanner>{error}</ErrorBanner>}
+        {listing && tabsShown.length > 1 && (
+          <div
+            className="canvases-tabs"
+            role="tablist"
+            aria-label="Whose canvases"
+            onKeyDown={(e) => {
+              if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+              const at = tabsShown.indexOf(shownTab);
+              const next =
+                tabsShown[(at + (e.key === "ArrowRight" ? 1 : -1) + tabsShown.length) % tabsShown.length];
+              e.preventDefault();
+              onPickTab(next);
+              (e.currentTarget.querySelector(`[data-tab="${next}"]`) as HTMLElement | null)?.focus();
+            }}
+          >
+            {/* No counts on the tabs: the caption under them already says
+                how many the open tab holds. */}
+            {tabsShown.map((t) => (
+              <button
+                key={t}
+                type="button"
+                role="tab"
+                data-tab={t}
+                className="canvases-tab"
+                aria-selected={t === shownTab}
+                tabIndex={t === shownTab ? 0 : -1}
+                onClick={() => onPickTab(t)}
+              >
+                {TAB_LABELS[t]}
+              </button>
+            ))}
+          </div>
+        )}
+        {errorState && <ErrorBanner fix={errorState.fix}>{errorState.text}</ErrorBanner>}
         <LayoutNotice layout={referenceMirror.layout} />
         {status && !status.cli_found && (
           <p>
@@ -951,32 +1370,37 @@ export default function Canvases() {
           </div>
         )}
         {status && status.cli_found && !status.logged_in && !customUnconfigured && (
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <button className="btn btn-primary" onClick={onLogin} disabled={loggingIn}>
-              {loggingIn
-                ? "Waiting for browser sign-in…"
-                : env === "custom"
-                  ? "Sign in to your Fused deployment"
-                  : "Sign in to Fused"}
-            </button>
-            {loggingIn && (
-              <>
-                <button className="btn" onClick={() => void onCancelLogin()}>
-                  Cancel
-                </button>
-                <span className="canvases-sub">
-                  Complete the sign-in in the browser window that just opened.
-                  {status.login_url && (
-                    <>
-                      {" "}No window?{" "}
-                      <a href={status.login_url} target="_blank" rel="noreferrer">
-                        Open the sign-in page
-                      </a>
-                      .
-                    </>
-                  )}
-                </span>
-              </>
+          <div className="canvases-signin">
+            {loggingIn ? (
+              <Loader2 className="canvases-signin-icon is-spinning" aria-hidden />
+            ) : (
+              <Workflow className="canvases-signin-icon" aria-hidden />
+            )}
+            <h2 className="canvases-signin-title">
+              {loggingIn ? "Waiting for browser sign-in…" : "Sign in to see your canvases"}
+            </h2>
+            {loggingIn && status.login_url && (
+              <p className="canvases-signin-text">
+                {(
+                  <>
+                    No window?{" "}
+                    <a href={status.login_url} target="_blank" rel="noreferrer">
+                      Open the sign-in page
+                    </a>
+                    .
+                  </>
+                )}
+              </p>
+            )}
+            <div className="canvases-signin-actions">
+            {loggingIn ? (
+              <button className="btn" onClick={() => void onCancelLogin()}>
+                Cancel
+              </button>
+            ) : (
+              <button className="btn btn-primary" onClick={onLogin}>
+                {env === "custom" ? "Sign in to your Fused deployment" : "Sign in to Fused"}
+              </button>
             )}
             {env === "custom" && !loggingIn && (
               deleteArmed ? (
@@ -1001,6 +1425,7 @@ export default function Canvases() {
                 </button>
               )
             )}
+            </div>
           </div>
         )}
         {status?.logged_in && env === null && !customUnconfigured && (
@@ -1014,21 +1439,21 @@ export default function Canvases() {
             stands (loading, checking, what the check changed, else the count
             with the refetch beside it and its age in the tooltip), and the
             sort on the right. */}
-        {listing && (cold ? coldShown : canvases !== null) && (
+        {listing && (cold ? coldShown : shownList !== null) && (
           <div className="canvases-caption">
             <p
               className={
                 "canvases-status" +
-                (cold || checking ? " is-checking" : landed ? " is-landed" : "")
+                (cold || checking ? " is-checking" : landed && !otherTab ? " is-landed" : "")
               }
               // A live region only while it has news: the count at rest is
               // not something to read out.
-              role={cold || checking || landed ? "status" : undefined}
+              role={cold || checking || (landed && !otherTab) ? "status" : undefined}
             >
               {cold ? (
                 <>
                   <Loader2 className="canvases-status-icon is-spinning" aria-hidden />
-                  Loading your canvases from Fused…
+                  Loading {otherTab ?? "your"} canvases from Fused…
                 </>
               ) : checking ? (
                 <>
@@ -1037,11 +1462,11 @@ export default function Canvases() {
                 </>
               ) : (
                 <>
-                  {landed && <Check className="canvases-status-icon" aria-hidden />}
+                  {landed && !otherTab && <Check className="canvases-status-icon" aria-hidden />}
                   {[
                     query.trim() && filtered
-                      ? `${filtered.length} of ${canvases?.length ?? 0} canvases`
-                      : `${canvases?.length ?? 0} ${canvases?.length === 1 ? "canvas" : "canvases"}`,
+                      ? `${filtered.length} of ${shownList?.length ?? 0} ${noun(shownList?.length ?? 0)}`
+                      : `${shownList?.length ?? 0} ${noun(shownList?.length ?? 0)}`,
                     changes.join(", "),
                   ]
                     .filter(Boolean)
@@ -1053,7 +1478,9 @@ export default function Canvases() {
                     className="canvases-refresh"
                     aria-label={updated ? `Refresh the list, updated ${updated}` : "Refresh the list"}
                     title={updated ? `Updated ${updated}` : "Refresh the list"}
-                    onClick={() => void onRevalidate()}
+                    onClick={() =>
+                      void (otherTab && env ? loadOther(env, otherTab, true) : onRevalidate())
+                    }
                   >
                     <RefreshCw className="canvases-refresh-icon" aria-hidden />
                   </button>
@@ -1083,14 +1510,42 @@ export default function Canvases() {
         )}
         {status?.logged_in && env && !customUnconfigured && filtered !== null && filtered.length === 0 && (
           <p className="canvases-empty">
-            {query
-              ? "No canvases match your search."
+            {query || otherTab
+              ? `No ${noun(2)} match your search.`
               : `No canvases in ${ENV_NAMES[env].label} yet. A canvas you create here is a folder${
                   canvasesDir ? ` in ${contractHome(canvasesDir, home)}` : ""
                 }: edit its files with Claude Code and every save syncs to your Fused workbench.`}
           </p>
         )}
-        {status?.logged_in && env && !customUnconfigured && filtered !== null && filtered.length > 0 && (
+        {status?.logged_in && env && !customUnconfigured && otherTab && filtered !== null && filtered.length > 0 && (
+          <div className="canvases-grid">
+            {filtered.map((canvas) => {
+              const key = otherKey(otherTab, canvas);
+              return (
+                <CanvasCard
+                  key={key}
+                  canvas={canvas}
+                  href=""
+                  readOnly
+                  thumb={
+                    canvas.preview_url ?? (canvas.id ? previews[canvas.id] : undefined) ?? null
+                  }
+                  loading={copying?.key === key}
+                  loadingLabel={copying?.key === key ? copying.step : null}
+                  disabled={(busy !== null || copying !== null || canvases === null) && copying?.key !== key}
+                  isFavourite={undefined}
+                  shareUrl={
+                    canvas.share_token && shareOrigin
+                      ? `${shareOrigin}/canvas/${encodeURIComponent(canvas.share_token)}`
+                      : null
+                  }
+                  onOpen={() => onCopy(otherTab, canvas)}
+                />
+              );
+            })}
+          </div>
+        )}
+        {status?.logged_in && env && !customUnconfigured && !otherTab && filtered !== null && filtered.length > 0 && (
           <div className="canvases-grid">
             {filtered.map((canvas) => (
               <CanvasCard
@@ -1103,7 +1558,7 @@ export default function Canvases() {
                   canvas.preview_url ?? (canvas.id ? previews[canvas.id] : undefined) ?? null
                 }
                 loading={busy === canvas.name}
-                disabled={busy !== null && busy !== canvas.name}
+                disabled={(busy !== null && busy !== canvas.name) || copying !== null}
                 isNew={landed?.added.has(canvas.name) ?? false}
                 isFavourite={
                   canvas.id && favourites !== null ? favourites.has(canvas.id) : undefined
@@ -1137,6 +1592,47 @@ export default function Canvases() {
           </div>
         )}
       </div>
+      {clash && (
+        <Modal
+          title="Open existing or create new copy"
+          onClose={() => setClash(null)}
+          footer={
+            <>
+              <button type="button" className="btn btn-secondary" onClick={() => setClash(null)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  const { scope, canvas, existing } = clash;
+                  setClash(null);
+                  void onOpenExisting(scope, canvas, existing);
+                }}
+              >
+                Open existing
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  const { scope, canvas } = clash;
+                  setClash(null);
+                  void runCopy(scope, canvas);
+                }}
+              >
+                Create new copy
+              </button>
+            </>
+          }
+        >
+          <p>
+            You already have a canvas called <b>{clash.existing.name}</b>. Open it, or make a new
+            copy called{" "}
+            <b>{copyName(clash.canvas.name, new Set((canvases ?? []).map((c) => c.name.toLowerCase())))}</b>.
+          </p>
+        </Modal>
+      )}
       {deleteTarget && (
         <Modal
           title={`Delete ${canvasDisplayName(deleteTarget.name)}?`}
@@ -1173,9 +1669,10 @@ export default function Canvases() {
             <b>This is permanent and cannot be undone.</b>
           </p>
           {deleteCanvasErr && (
-            <p className="deploy-error" role="alert">
-              {deleteCanvasErr}
-            </p>
+            <div role="alert">
+              <p className="deploy-error">{deleteCanvasErr}</p>
+              <FixButton fix={deleteCanvasFix} />
+            </div>
           )}
         </Modal>
       )}
@@ -1186,6 +1683,16 @@ export default function Canvases() {
           existingNames={existingNames}
           onCreate={onCreate}
           onClose={() => setCreating(false)}
+        />
+      )}
+      {uploadFile && env && (
+        <NewCanvasDialog
+          envLabel={ENV_NAMES[env].tag}
+          canvasesDir={canvasesDir ? contractHome(canvasesDir, home) : null}
+          existingNames={existingNames}
+          upload={uploadFile}
+          onCreate={onImport}
+          onClose={() => setUploadFile(null)}
         />
       )}
       {settingsOpen && (

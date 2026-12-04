@@ -1,54 +1,56 @@
-import type { ReactNode } from "react";
-// Step 6 — local models, and a head start on downloading them.
+// Models, local track — and a head start on downloading them.
 //
 // The step exists because of a timing problem, not a capability one: a model
 // this machine does not have is fetched on FIRST USE — the route answers
 // `model_loading` and starts the download rather than refusing (ai_runtime.py
 // `api_ai_download`/`_resolve_capability`) — so nothing here is required for
 // anything to work. What it buys is that the multi-GB wait happens while the
-// user is reading the next step and building their first app, instead of the
+// user is reading the next steps and picking a Home, instead of the
 // first time they ask an app for a sentence.
 //
-// So: NOTHING BLOCKS. Start is fire-and-forget (`supervisor.load(...,
-// weights_only=True)` returns the instant its thread is up), Next stays live
-// the whole time, and leaving the wizard leaves the fetch running — it is a
-// server-owned job, reported in the download manager like every other one.
-// Skipping costs the user nothing but the wait, later, and the copy says so
-// rather than implying a penalty.
+// So: NOTHING BLOCKS. Download is fire-and-forget (`supervisor.load(...,
+// weights_only=True)` returns the instant its thread is up), the screen turns
+// into one overall bar with Continue as its primary, and leaving the wizard
+// leaves the fetch running — it is a server-owned job, reported in the
+// download manager like every other one. Skipping costs the user nothing but
+// the wait, later, and the link says so ("Later, on first use") rather
+// than implying a penalty.
 //
 // What it offers is ONE model per capability and WHETHER EACH ONE FITS: the
 // `fit` verdict already on every catalog row (fit.py — measured footprint,
 // curator's envelope, or the download's own bytes, in that order), drawn with
 // `fitNote`'s own words so this step and the Playground's badge cannot come
 // to different conclusions about the same machine. Comfortable ones start
-// checked; a tight or too-big one is shown, unchecked, with the reason — the
-// selection rule lives in `modelPicks.ts`.
+// checked; a tight or too-big one is shown, unchecked, with the reason as its
+// caption — the selection rule lives in `modelPicks.ts`. Each row is named by
+// what the model DOES, with its size at the right edge.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Check, HardDrive } from "lucide-react";
 
-import { AI_MODELS_PREFIX } from "@apps/ai_models/routes";
 import { fitNote } from "@apps/ai_models/shared/fitNote";
 import { modelSizeLabel } from "@apps/ai_models/shared/modelSize";
 import { downloadAiModel, getAiCatalog } from "@platform/lib/api";
-import { formatSize } from "@platform/lib/format";
-import { navigateUrl } from "@platform/lib/router";
-import {
-  fetchJobs,
-  isRunning,
-  isTerminal,
-  jobAmount,
-  jobFraction,
-  jobStatusLine,
-  pollInterval,
-  type Job,
-} from "@platform/lib/jobs";
-import { Button } from "@platform/shadcn/ui/button";
-import { Checkbox } from "@platform/shadcn/ui/checkbox";
-import { Skeleton } from "@platform/shadcn/ui/skeleton";
+import { fetchJobs, isRunning, isTerminal, jobFraction, pollInterval, type Job } from "@platform/lib/jobs";
+import { isMac } from "@platform/lib/platform";
 
-import { comfortableIds, modelPicks, selectedTotal, type ModelPick } from "./modelPicks";
+import { comfortableIds, modelPicks, type ModelPick } from "./modelPicks";
+import {
+  Actions,
+  Checkbox,
+  ContinueButton,
+  KEYS,
+  PrimaryButton,
+  ProgressBar,
+  Row,
+  Rows,
+  RowSkeleton,
+  useLoadedFade,
+  Spinner,
+  StepFrame,
+  TextLink,
+  Tick,
+  useWizard,
+} from "./frame";
 import { reportStage } from "./progress";
-import { StepHeader } from "./StepHeader";
 
 /** `null` while the catalog is still answering — the wizard reads that as
  *  "unknown", not "none", and keeps the step in the list meanwhile. */
@@ -98,8 +100,14 @@ export function forgetModelsStep(): void {
 /** How long a sent Download reads as busy before its job row has appeared —
  *  the gap between the POST returning and the next poll seeing the row. A
  *  bound, not a timeout: nothing is cancelled when it lapses, the row simply
- *  becomes one the user can Start again. */
+ *  becomes one the user can Download again. */
 const STARTING_GRACE_MS = 30_000;
+
+/** Placeholder rows while the catalog answers. The real count is per machine
+ *  (one per capability it can run); four is an Apple Silicon Mac's (chat,
+ *  images, speech to text, search), and the wizard has usually fetched the
+ *  answer long before this step mounts. */
+const SKELETON_ROWS = 4;
 
 /** The job that is telling the truth about `id` right now, or none.
  *
@@ -118,7 +126,7 @@ const STARTING_GRACE_MS = 30_000;
  *
  *  "After it asked" is exact, with no tolerance — see the note above the
  *  constants: a retry re-stamps the ask, so the row it is retrying stops
- *  counting the instant Start is pressed, which is what lets `awaiting` take
+ *  counting the instant Download is pressed, which is what lets `awaiting` take
  *  over from a failure the user has just acted on. */
 function jobFor(
   id: string,
@@ -134,8 +142,8 @@ function jobFor(
   return job.finished_at * 1000 >= askedAt ? job : undefined;
 }
 
-/** The catalog, once, as picks. Lives at the WIZARD level (like
- *  `useClaudeSetup`) because the step list itself depends on the answer: a
+/** The catalog, once, as picks. Lives at the WIZARD level because the step
+ *  list itself depends on the answer: a
  *  machine no engine serves has no Models step at all, and a hook per step
  *  would fetch twice to tell the same thing to two places. */
 export function useModelPicks(): ModelPicks {
@@ -207,15 +215,8 @@ function useJobs(): { jobs: Job[]; refresh: () => void } {
   return { jobs, refresh: () => refresh.current() };
 }
 
-export function ModelsStep({
-  picks,
-  eyebrow,
-  onWork,
-}: {
-  picks: ModelPicks;
-  eyebrow: ReactNode;
-  onWork: (busy: boolean) => void;
-}) {
+export function ModelsStep({ picks }: { picks: ModelPicks }) {
+  const wizard = useWizard();
   // Each of the three is React state for THIS mount and module memory across
   // mounts — the setters below write both, so a remount seeds from what the
   // last one left rather than from scratch.
@@ -245,6 +246,8 @@ export function ModelsStep({
   }, [picks, checked]);
 
   const { jobs, refresh } = useJobs();
+  // The rows fade in over their placeholders, when there were any.
+  const loadedFade = useLoadedFade(picks === null);
   // Deliberately NOT `activeJobByModel`: that map drops a terminal row (the
   // stale-busy fix for pages that gate on mere presence), and this step reads
   // the STATE — a `done` row is how a finished download turns into a tick, an
@@ -258,12 +261,11 @@ export function ModelsStep({
   );
 
   const selection = checked ?? new Set<string>();
-  const total = useMemo(() => selectedTotal(picks ?? [], selection), [picks, selection]);
 
   // Every row's state, read off its job rather than off what was clicked — so
   // a download that finishes turns into a tick, one that fails gives its
   // checkbox back with the reason beside it, and neither needs the step to
-  // still be mounted at the moment it happened. `pending` is what Start would
+  // still be mounted at the moment it happened. `pending` is what Download would
   // act on: selected, not here already, and nothing in flight for it.
   const rows = (picks ?? []).map((pick) => {
     const job = jobFor(pick.model.id, jobByModel, started);
@@ -274,7 +276,7 @@ export function ModelsStep({
     // the checkbox stayed put for that gap — long enough to send the same
     // downloads twice. Bounded, so a request that somehow never produces a
     // row does not leave the model unfetchable: after the grace it reads as
-    // pending again and Start can be pressed.
+    // pending again and Download can be pressed.
     const askedAt = started.get(pick.model.id);
     const awaiting =
       askedAt !== undefined && job === undefined && !here && Date.now() - askedAt < STARTING_GRACE_MS;
@@ -289,9 +291,6 @@ export function ModelsStep({
   });
   const pending = rows.filter((r) => r.pending);
   const busyCount = rows.filter((r) => r.busy).length;
-  // Download is the yellow button while something is selected and not yet
-  // fetched; once started (or nothing to do) Next takes the colour.
-  useEffect(() => onWork(pending.length > 0), [onWork, pending.length]);
   // THE STAGE (progress.ts): ANY offered model here = complete (one local
   // model is a working machine; the rest are a choice, not a chore); none here
   // but a download in flight = partial; nothing = pending. Nothing until the
@@ -310,8 +309,7 @@ export function ModelsStep({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `rows` is a per-render array; the counts are its signal
   }, [picks, rowCount, hereCount, busyCount]);
 
-  // Driven by the checkbox's own reported value, not by flipping what this
-  // render happened to see: the primitive owns the state transition.
+  // The row reports the value it is turning to; the set is written from that.
   const setRow = (id: string, on: boolean) => {
     const next = new Set(checked ?? []);
     if (on) next.add(id);
@@ -351,7 +349,7 @@ export function ModelsStep({
         memory.errors = { ...memory.errors, [p.model.id]: message };
         setErrorsState(memory.errors);
         // The ask is withdrawn as well as reported: no job was opened, so the
-        // row goes back to being one the user can check and Start again.
+        // row goes back to being one the user can check and Download again.
         const remaining = new Map(memory.started);
         remaining.delete(p.model.id);
         memory.started = remaining;
@@ -360,34 +358,79 @@ export function ModelsStep({
     }
   };
 
-  const pendingTotal = selectedTotal(
-    picks ?? [],
-    pending.map((r) => r.pick.model.id),
-  );
-  const models = `${pending.length} model${pending.length === 1 ? "" : "s"}`;
-  // The figure only when there IS one: every selected model lacking a
-  // published size would otherwise put "~0 B" on the button, which is a claim.
-  const startLabel =
-    pendingTotal.bytes > 0
-      ? `Download ${models} · ~${formatSize(pendingTotal.bytes)}`
-      : `Download ${models}`;
+  // THE DOWNLOADING FACE: everything selected has been sent and something is
+  // still moving. Its count and bar cover the rows in flight AND the ones this
+  // visit asked for that have since landed (at 100%), so the bar only ever
+  // moves forward as downloads finish, instead of jumping back when a fast
+  // one drops out of the "busy" set.
+  const downloading = busyCount > 0 && pending.length === 0;
+  const tracked = rows.filter((r) => r.busy || (r.here && started.has(r.pick.model.id)));
+  // Weighted by size where the catalog publishes one (a 4 GB model at 50% is
+  // more of the wait than a 0.2 GB one at 50%); a model without a size counts
+  // as one unit so it is not dropped from the figure.
+  let weight = 0;
+  let moved = 0;
+  for (const r of tracked) {
+    const w = r.pick.model.size_gb ?? 1;
+    const f = r.here ? 1 : r.job ? (jobFraction(r.job) ?? 0) : 0;
+    weight += w;
+    moved += w * f;
+  }
+  const overall = weight > 0 ? (moved / weight) * 100 : 0;
+  const plural = (n: number) => `${n} model${n === 1 ? "" : "s"}`;
+
+  if (downloading) {
+    return (
+      <StepFrame title={`Downloading ${plural(tracked.length)}`} video="play">
+        <ProgressBar value={overall} label="Model downloads" />
+        <p className="m-0 text-[var(--ob-muted)]">Keeps going while you continue</p>
+        <Actions>
+          <ContinueButton />
+        </Actions>
+      </StepFrame>
+    );
+  }
+
+  // Once something is here and nothing new is selected, the step's work is
+  // done: Continue holds the lime, not a dead "Download 0".
+  const finished = pending.length === 0 && hereCount > 0;
 
   return (
-    <div className="flex flex-col gap-6">
-      <StepHeader
-        eyebrow={eyebrow}
-        title="AI models run on this machine"
-        lead="No account, no API key, no cloud: an app that generates text or images loads a model into this machine's own memory. Download the ones that fit now and they are ready when you need them — skip, and an app fetches what it needs the first time it asks."
-      />
-
+    <StepFrame
+      // What it is FOR and why here, before the sizes ask for anything: these
+      // serve the apps the user builds, at no cost, with nothing leaving the
+      // machine (owner, 2026-12-02: the old "AI models on this Mac" said
+      // neither).
+      title="Local AI for your apps"
+      lead="Free, private, works offline."
+      video="play"
+      // Enter presses the screen's primary: Download while there is something
+      // to download, Continue once the work is done, and nothing while
+      // Download is disabled (the catalog still answering, every box cleared).
+      onEnter={finished ? undefined : pending.length > 0 ? start : null}
+      keys={
+        finished
+          ? undefined
+          : pending.length > 0
+            ? [
+                { key: "⏎", label: "download" },
+                KEYS.go[1],
+              ]
+            : [KEYS.go[1]]
+      }
+    >
       {picks === null ? (
-        <div className="flex flex-col gap-3">
-          {[0, 1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-16 w-full rounded-xl" />
+        // The catalog still answering: rows of the real rows' height (a
+        // checkbox lead, a name and the model's line under it), so the list
+        // and the Actions row under it do not move when it lands. The second
+        // line in the real line's mono face, which sets its height.
+        <Rows>
+          {Array.from({ length: SKELETON_ROWS }, (_, i) => (
+            <RowSkeleton key={i} sub={<span className="font-mono text-[12px]">{" "}</span>} lead={<Checkbox on={false} />} />
           ))}
-        </div>
+        </Rows>
       ) : (
-        <ul className="m-0 flex list-none flex-col gap-3 p-0">
+        <Rows role="group" label="Models" scroll className={loadedFade}>
           {rows.map((r) => (
             <ModelRow
               key={r.pick.model.id}
@@ -400,38 +443,23 @@ export function ModelsStep({
               onToggle={(on) => setRow(r.pick.model.id, on)}
             />
           ))}
-        </ul>
+        </Rows>
       )}
-
-      <div className="flex flex-wrap items-center gap-3">
-        <Button variant={pending.length > 0 ? "accent" : "outline"} onClick={start} disabled={pending.length === 0}>
-          {pending.length > 0
-            ? startLabel
-            : busyCount > 0
-              ? "Downloading in the background"
-              : rows.length > 0 && rows.every((r) => r.here)
-                ? "Every model is already here"
-                : "Nothing selected"}
-        </Button>
-        <span className="text-xs text-muted-foreground">
-          {busyCount > 0
-            ? "Carry on — the download keeps running while you finish setup, and appears in the download manager."
-            : "Downloads run in the background. You can go to the next step straight away."}
-        </span>
-      </div>
-
-      {total.unknown > 0 && (
-        <p className="text-xs text-muted-foreground">
-          {total.unknown === 1 ? "One model does" : `${total.unknown} models do`} not publish a
-          file size, so {total.unknown === 1 ? "it is" : "they are"} not in the figure above.
-        </p>
-      )}
-
-      <p className="text-xs text-muted-foreground">
-        You can add, swap or delete models any time under AI Models — including a video model,
-        which is left out here because it is a far larger download than the rest put together.
-      </p>
-    </div>
+      <Actions>
+        {finished ? (
+          <ContinueButton />
+        ) : (
+          <>
+            {/* One word: each row already carries its own size, and a count
+                ("Download 1") read as noise (owner, 2026-12-02). */}
+            <PrimaryButton onClick={start} disabled={pending.length === 0}>
+              Download
+            </PrimaryButton>
+            <TextLink onClick={wizard.next}>Later, on first use</TextLink>
+          </>
+        )}
+      </Actions>
+    </StepFrame>
   );
 }
 
@@ -446,7 +474,7 @@ function ModelRow({
 }: {
   pick: ModelPick;
   checked: boolean;
-  /** A job of this model's is in flight — no checkbox, draw the bar. */
+  /** A job of this model's is in flight — a ring, not a checkbox. */
   busy: boolean;
   /** It is on this disk: the catalog said so, or this visit's download said
       `done`. A tick either way. */
@@ -456,125 +484,58 @@ function ModelRow({
   onToggle: (on: boolean) => void;
 }) {
   const { model } = pick;
-  const fit = fitNote(model.fit);
   // `modelSizeLabel`, not a local formatting of `size_gb`: it is the same
   // never-understate reading /ai-models prints (a live download's own total
   // may raise the catalog's constant, a `phase` total may not lower it), and
   // the same em-dash for a model that publishes no size.
   const size = modelSizeLabel(model.size_gb, job);
-  // The NICKNAME is the whole name here (`catalog.py`: "Qwen 3.5", not
-  // "Qwen3.5 4B (OptiQ 4-bit)"), and the parameter count that /ai-models
-  // prints beside it as a chip is left out on purpose — this reader is
-  // deciding whether to spend the download, and "4B" is not an input to that
-  // (owner, 2026-09-04). Same for the engine: "MLX LM" answers a question
-  // only somebody comparing backends is asking.
-  const name = model.nickname || model.label;
-  const playgroundHref = `${AI_MODELS_PREFIX}/playground?${new URLSearchParams({
-    model: model.id,
-    cap: pick.capability,
-  })}`;
-  // A fresh install builds the runner's environment before any bytes move
-  // (`supervisor._env_install_worker`, states `venv` -> `downloading`), so the
-  // job's own caption is what makes a row at 0 bytes read as working rather
-  // than stuck. `jobAmount` is the byte count beside it, once there is one.
-  const caption = job ? [jobStatusLine(job), jobAmount(job)].filter(Boolean).join(" · ") : "";
-  const fraction = job ? jobFraction(job) : null;
   // A row shows its failure whether the REQUEST failed (no job was ever
   // opened) or the JOB did — and only for a job this visit is entitled to
-  // read, which is `jobFor`'s filter upstream, not a state check here.
+  // read, which is `jobFor`'s filter upstream, not a state check here. Its
+  // own wrapping line under the row: a row's caption truncates, and a
+  // failure cut mid-sentence says nothing.
   const failure = error || (job?.state === "error" ? job.message || "The download failed." : null);
-
+  // The fit verdict speaks only when it is a reason: a comfortable model
+  // starts checked and needs no caption, a tight or too-big one starts
+  // unchecked and the row says why (`fitNote`'s words, the Playground's own).
+  const fit = !here && model.fit && model.fit.verdict !== "easy" ? fitNote(model.fit) : null;
+  const selectable = !busy && !here;
+  // The NAME is what the model DOES ("Chat and writing", modelPicks'
+  // capability label). WHICH model it is sits under it, small: the download
+  // is several GB of something, and naming it is what makes that accountable
+  // (owner, 2026-12-02, reversing 2026-09-04's tooltip-only). The full
+  // catalog label stays the tooltip.
+  const which = model.nickname || model.label;
   return (
-    <li className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4">
-      <div className="flex items-start gap-3">
-        {here ? (
-          <span className="mt-0.5 grid size-4 place-items-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-            <Check className="size-3" strokeWidth={3} />
-          </span>
-        ) : busy ? (
-          <span className="mt-0.5 grid size-4 place-items-center text-muted-foreground">
-            <HardDrive className="size-3.5" />
-          </span>
-        ) : (
-          <Checkbox
-            id={`model-${model.id}`}
-            className="mt-0.5"
-            checked={checked}
-            onCheckedChange={(next) => onToggle(!!next)}
-          />
-        )}
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm font-medium">
-            {/* The NAME opens this model in the Playground (`?model=` +
-                `?cap=` seed its picker, ai_models/routes.ts) — for a reader
-                who wants to see what it does before spending the download,
-                or to try one that is already here. Leaving the wizard this
-                way is a close (OnboardingWizard's unmount dismisses). The
-                checkbox keeps the rest of the row, via the caption's label. */}
-            <a
-              href={playgroundHref}
-              onClick={(e) => {
-                e.preventDefault();
-                navigateUrl(playgroundHref);
-              }}
-              title="Open in Playground"
-              className="text-foreground no-underline hover:text-[var(--accent-soft)] hover:underline"
-            >
-              {name}
-            </a>
-            <label
-              htmlFor={busy || here ? undefined : `model-${model.id}`}
-              className="text-xs font-normal text-muted-foreground"
-            >
-              {pick.capabilityLabel}
-            </label>
-          </div>
-          {fit && (
-            <div
-              className="mt-1 inline-flex items-center gap-1.5 text-xs text-muted-foreground"
-              title={fit.title}
-            >
-              <span className={`size-1.5 rounded-full ${fit.dot}`} />
-              {fit.text}
-            </div>
-          )}
-          {model.note && !job && (
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{model.note}</p>
-          )}
-        </div>
-
-        {/* The size is the number this step is ASKING FOR — disk space and a
-            wait — so it gets the right edge and its own weight rather than
-            third place in a row of captions. Tabular figures so a column of
-            them lines up. */}
-        <div className="shrink-0 text-right">
-          <div className="text-sm font-semibold tabular-nums">{size}</div>
-          <div className="text-xs text-muted-foreground">
-            {here ? "already here" : "download"}
-          </div>
-        </div>
-      </div>
-
-      {busy && (
-        <div className="flex flex-col gap-1.5">
-          <div className="h-1 overflow-hidden rounded-full bg-muted">
-            <div
-              className="h-full rounded-full bg-primary transition-[width] duration-500"
-              style={{ width: fraction === null ? "15%" : `${Math.round(fraction * 100)}%` }}
-            />
-          </div>
-          <span className="text-xs text-muted-foreground" role="status">
-            {caption || "Starting…"}
-          </span>
-        </div>
-      )}
-
+    <div title={model.label}>
+      <Row
+        role={selectable ? "checkbox" : undefined}
+        selected={selectable && checked}
+        onClick={selectable ? () => onToggle(!checked) : undefined}
+        lead={here ? <Tick label="Downloaded" /> : busy ? <Spinner size="sm" label="Downloading" /> : <Checkbox on={checked} />}
+        name={pick.capabilityLabel}
+        sub={
+          <>
+            <span className="font-mono text-[12px]">{which}</span>
+            {fit && <> · {fit.text}</>}
+          </>
+        }
+        // The size is the number this step is ASKING FOR — disk space and a
+        // wait — so it gets the right edge. Tabular figures so a column of
+        // them lines up.
+        end={
+          here ? (
+            <span className="shrink-0 text-[13px] text-[var(--ob-ok,#5fd38d)]">On this {isMac ? "Mac" : "machine"}</span>
+          ) : (
+            <span className="shrink-0 text-[13px] tabular-nums">{size}</span>
+          )
+        }
+      />
       {failure && (
-        <p className="flex items-start gap-2 text-xs text-destructive">
-          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+        <p className="m-0 px-3.5 pb-1 text-[13px] text-[var(--destructive)]" role="alert">
           {failure}
         </p>
       )}
-    </li>
+    </div>
   );
 }

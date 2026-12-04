@@ -57,10 +57,13 @@ import { pokeTasks, useTasksPulseRows } from "@shell/tasksPulse";
 import { announceCurrentAppsChanged, CURRENT_APPS_CHANGED_EVENT } from "@platform/lib/tasksChanged";
 import { isRasterIconUrl, useThemedIconSrc } from "@platform/lib/app-icon-src";
 import {
+  DESK_MEMO_KEY,
   appPageTabFromSearch,
   appPageUrl,
   appPathFromPath,
   currentApps,
+  deskMemoText,
+  parseDeskMemo,
   type CurrentApp,
 } from "@shell/current-apps-lib";
 import {
@@ -70,7 +73,7 @@ import {
   isWorkbenchEnv,
   type WorkbenchEnv,
 } from "@apps/canvases/api";
-import { CanvasGlyph } from "@apps/canvases/glyph";
+import { CanvasTile } from "@apps/canvases/tile";
 import { RenameCanvasDialog } from "@apps/canvases/RenameCanvasDialog";
 
 /** Which half of the desk a section draws (owner, 2026-10-20: "add all
@@ -92,8 +95,38 @@ export const DESK_CHANGED_KEY = "fused-render:current-apps-changed";
 
 // The last table this document fetched, kept at module level so the rows do not
 // blink empty on every per-navigation remount of the sidebar while the fetch
-// round-trips.
-let knownApps: CurrentAppEntry[] = [];
+// round-trips. Before the first answer of this document it is the last table
+// this ORIGIN was answered (current-apps-lib "the first paint's memo"), so a
+// reload paints the desk in its place at once instead of inserting it ~600 ms
+// later under rows it then pushes down.
+function readDeskMemo(): CurrentAppEntry[] {
+  try {
+    return parseDeskMemo(localStorage.getItem(DESK_MEMO_KEY));
+  } catch {
+    return []; // no storage (a blocked origin, a test runtime): no first guess
+  }
+}
+let knownApps: CurrentAppEntry[] = readDeskMemo();
+/** Has a SERVER answer landed in this document? Until then `knownApps` is
+ *  only the memo's guess — see `provisional` below. */
+let knownLive = false;
+/** The memo text last written from here: an unchanged table (the common
+ *  refetch) writes nothing, so no other document gets a `storage` event for it. */
+let memoWritten: string | null = null;
+
+/** A server answer: the rows from now on, and the next load's first guess. */
+function rememberDesk(apps: CurrentAppEntry[]): void {
+  knownApps = apps;
+  knownLive = true;
+  const text = deskMemoText(apps);
+  if (text === memoWritten) return;
+  memoWritten = text;
+  try {
+    localStorage.setItem(DESK_MEMO_KEY, text);
+  } catch {
+    /* no store: the next load paints as a first visit does */
+  }
+}
 
 /** Tell the OTHER windows the desk changed — `storage` fires only in other
  *  documents, and their sections refetch on it. The value is a stamp so two
@@ -115,8 +148,10 @@ function useCurrentApps(
   signal: string,
   refreshEpoch: number,
   enabled = true,
-): { entries: CurrentAppEntry[]; adopt: (apps: CurrentAppEntry[]) => void } {
+): { entries: CurrentAppEntry[]; adopt: (apps: CurrentAppEntry[]) => void; provisional: boolean } {
   const [apps, setApps] = useState<CurrentAppEntry[]>(knownApps);
+  // The rows are the memo's guess until this document's first answer (above).
+  const [live, setLive] = useState(knownLive);
   // Every table this hook shows is SEQUENCED: a read applies only if nothing
   // newer was issued while it was in flight. Without this a slow fetch started
   // before an open could land after the open's answer and put the pre-stamp
@@ -129,8 +164,9 @@ function useCurrentApps(
     getCurrentApps().then(
       (r) => {
         if (mine !== seq.current) return;
-        knownApps = r.apps ?? [];
+        rememberDesk(r.apps ?? []);
         setApps(knownApps);
+        setLive(true);
       },
       () => {},
     );
@@ -139,10 +175,11 @@ function useCurrentApps(
   // the newest sequence, so any read still in flight is stale by definition.
   const adopt = useCallback((next: CurrentAppEntry[]) => {
     seq.current++;
-    knownApps = next;
+    rememberDesk(next);
     setApps(next);
+    setLive(true);
   }, []);
-  return { entries: apps, adopt };
+  return { entries: apps, adopt, provisional: !live };
 }
 
 /** The desk in the order the sections show it — for the collapsed rail's app
@@ -326,6 +363,7 @@ function CurrentAppRow({
   onGlyphClick,
   onMenu,
   onSeen,
+  provisional,
 }: {
   app: CurrentApp;
   active: boolean;
@@ -336,6 +374,9 @@ function CurrentAppRow({
   onMenu: (e: React.MouseEvent, app: CurrentApp) => void;
   /** The user opened this app — stamp its completions seen (clears the dot). */
   onSeen: (path: string) => void;
+  /** The row is the reload memo's guess, not yet the server's (the section's
+   *  `provisional`): its door works, its folder and desk verbs wait. */
+  provisional: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const iconSrc = useThemedIconSrc(app.iconUrl);
@@ -353,14 +394,15 @@ function CurrentAppRow({
   // landing while the user is on the app's page is one they are looking at.
   // Safe to key on `app.unread`: onSeen hides the dot at once and a failed
   // POST leaves it hidden (see onSeen), so this cannot re-fire into a retry loop.
+  // Not on the memo's guess: the answer re-runs this with the server's flag.
   useEffect(() => {
-    if (active && app.unread) onSeen(app.path);
-  }, [active, app.unread, app.path, onSeen]);
+    if (active && app.unread && !provisional) onSeen(app.path);
+  }, [active, app.unread, app.path, onSeen, provisional]);
   const onOpen = (e: React.MouseEvent<HTMLAnchorElement>) => {
     // Middle/modified clicks keep the browser's own new-tab gesture on the href.
     if (opensElsewhere(e)) return;
     e.preventDefault();
-    onSeen(app.path);
+    if (!provisional) onSeen(app.path);
     // The row for the page already on screen, on the tab it already shows, is
     // a no-op; the tab's own params would be the only thing the click cleared.
     if (!active) navigateUrl(href);
@@ -406,6 +448,12 @@ function CurrentAppRow({
       {...sidebarDoorProps(door)}
       onContextMenu={(e) => {
         door?.onContextMenu?.(e);
+        // The memo's guess has no verbs yet (section `provisional`) — and no
+        // native menu over it either.
+        if (provisional) {
+          e.preventDefault();
+          return;
+        }
         onMenu(e, app);
       }}
     >
@@ -417,16 +465,17 @@ function CurrentAppRow({
           The "+ New app" glyph deliberately lacks it, so a click there
           closes an open picker instead of leaving it under the modal. */}
       {app.canvas ? (
-        // A canvas wears the canvas glyph, fixed: its identity is the
-        // workbench's, not a file in the clone to pick an icon for.
+        // A canvas wears its initials tile (CanvasTile — the Home widget's
+        // and the tab strip's), fixed: its identity is the workbench's, not a
+        // file in the clone to pick an icon for.
         <span className="bookmark-glyph current-app-glyph canvas-row-glyph" aria-hidden="true">
-          <CanvasGlyph size={16} />
+          <CanvasTile name={app.canvas.name} size={24} />
         </span>
       ) : (
       <span
         className="bookmark-glyph current-app-glyph current-app-icon-toggle"
         title="Change icon"
-        onClick={(e) => onGlyphClick(e, app.path)}
+        onClick={(e) => (provisional ? e.preventDefault() : onGlyphClick(e, app.path))}
       >
         {iconSrc ? (
           // The app's own icon.svg in the generic mark's slot, drawn as is —
@@ -514,7 +563,7 @@ function CurrentAppRow({
           className="icon-btn delete-btn current-app-archive"
           title={`Hide from ${app.canvas ? "canvases" : "projects"} (archives its tasks)`}
           aria-label={`Hide ${app.name} from ${app.canvas ? "canvases" : "projects"} and archive its tasks`}
-          disabled={busy}
+          disabled={busy || provisional}
           onClick={onRemove}
         >
           ✕
@@ -571,7 +620,13 @@ export default function CurrentAppsSection({ section = "projects" }: { section?:
     [rows],
   );
   const [refreshEpoch, setRefreshEpoch] = useState(0);
-  const { entries, adopt } = useCurrentApps(pulseSignal, refreshEpoch);
+  // `provisional`: the rows are still the memo's guess (a reload, before the
+  // first answer). A row in it may be one the desk no longer has — removed in
+  // another window, or its folder deleted — so until the answer lands the
+  // rows keep their door (an app page copes with a missing folder, as for any
+  // `exists: false` row) but not the verbs that act on the folder or the
+  // desk: the ✕, the menu, the icon picker, the open stamp (`CurrentAppRow`).
+  const { entries, adopt, provisional } = useCurrentApps(pulseSignal, refreshEpoch);
   // The rows the user opened in THIS window whose open the server has not yet
   // answered — so the dot dies on the click rather than on the refetch. A path
   // leaves the set the moment the POST's answer (which carries the stamped
@@ -612,6 +667,14 @@ export default function CurrentAppsSection({ section = "projects" }: { section?:
   const refetch = useCallback(() => setRefreshEpoch((n) => n + 1), []);
   const onSeen = useCallback(
     (path: string) => {
+      // NOT IN A WORKSPACE HOST (owner, 2026-12-03): there the host stamps
+      // the open itself (WorkspaceHost → newtab-rows `stampDeskOpen`) when a
+      // tab opens on an app or canvas, and never on a switch — a second stamp
+      // here, or one on switching to an unread app's tab, would reorder the
+      // rail's Recent (sidebar-rail-lib `recentAt`). A host draws only the
+      // rail, so this section is not on screen there anyway; this is the
+      // guarantee, not the mechanism.
+      if (isWorkspaceHost()) return;
       setClearedHere((s) => new Set(s).add(path));
       openCurrentApp(path).then(
         async (r) => {
@@ -642,7 +705,9 @@ export default function CurrentAppsSection({ section = "projects" }: { section?:
   // recency sort. A persist effect keyed on the app list looks harmless and is
   // not: two windows then take turns saving their own view of a world they
   // briefly disagree about (Bugbot twice, 2026-08-26 — a second tab clobbering
-  // a change, then an outright write loop).
+  // a change, then an outright write loop). (The first-paint memo is not such
+  // a save: `rememberDesk` copies a server answer into a cache nothing reads
+  // back until the next load — current-apps-lib "the first paint's memo".)
 
   // Which row is the page on screen. Read at render: the sidebar remounts on
   // every navigation (App.tsx), so a stale read cannot outlive a route change.
@@ -786,6 +851,19 @@ export default function CurrentAppsSection({ section = "projects" }: { section?:
       onHidden: refetch,
     });
   const menuItems = (app: CurrentApp): MenuEntry[] => canvases ? canvasMenuItems(app) : [
+    // In a workspace host, OPEN IN NEW TAB first: the project's page — what
+    // the row's click opens — in a new tab, as a canvas row's menu has it
+    // (§56 WS-42, WS-51).
+    ...(isWorkspaceHost()
+      ? [
+          {
+            label: "Open in new tab",
+            icon: MenuIcons.newTab,
+            disabled: !app.exists,
+            onClick: () => workspaceHost()?.openPage(appPageUrl(app.path), { newTab: true }),
+          },
+        ]
+      : []),
     {
       // The app's ENTRY PAGE in the explorer — the file view, crumb bar and
       // all — not the bare folder listing (owner, 2026-09-21: "open in
@@ -871,10 +949,11 @@ export default function CurrentAppsSection({ section = "projects" }: { section?:
         onGlyphClick={onGlyphClick}
         onMenu={onRowMenu}
         onSeen={onSeen}
+        provisional={provisional}
       />
     ),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- isActive closes over the location
-    [onPath, onCanvas, showEnv, refetch, onGlyphClick, onRowMenu, onSeen],
+    [onPath, onCanvas, showEnv, refetch, onGlyphClick, onRowMenu, onSeen, provisional],
   );
   // The "+ New app" row at the foot of the list opens the /apps composer in a
   // modal (D489). The section ALWAYS renders: a door to "make one" is exactly

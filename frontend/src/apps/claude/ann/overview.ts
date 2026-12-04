@@ -70,6 +70,19 @@ function targetOf(
   };
 }
 
+/** Where one note's badge goes, WITHOUT its letter: the spot in pane-bitmap
+ *  space and the box its crop is cut from. The letter is the send's to stamp
+ *  (`store.stampLabels`), and a picture of a page kept for a later send
+ *  (`ann/page-shots`) is taken before any letter is final. */
+export interface AnnPoint {
+  x: number;
+  y: number;
+  target?: ShotBadge["target"];
+}
+
+/** A note's point, or the sentence saying why it has none. */
+export type AnnSpot = AnnPoint | string;
+
 /**
  * T:10145's loop, on its own so the reasons are testable without a canvas.
  *
@@ -78,12 +91,11 @@ function targetOf(
  * still win — an image click stored the exact pixel and the badge must name that
  * pixel, not the box centre.
  */
-export function badgesFor(
+export function spotsFor(
   pending: readonly Annotation[],
   ctx: OverviewContext,
-): { badges: ShotBadge[]; marks: Record<string, AnnMark> } {
-  const badges: ShotBadge[] = [];
-  const marks: Record<string, AnnMark> = {};
+): Record<string, AnnSpot> {
+  const spots: Record<string, AnnSpot> = {};
   // The cross-origin overlay's zero-scroll stand-in, exactly as the pin painter
   // uses it: point coords are overlay-relative there and the capture comes off
   // the tab, which shares that coordinate space.
@@ -97,7 +109,7 @@ export function badgesFor(
     } else {
       const el = ctx.doc ? ctx.resolve(c, ctx.doc) : null;
       if (!el) {
-        marks[c.id] = ANN_OFFSCREEN_DETACHED;
+        spots[c.id] = ANN_OFFSCREEN_DETACHED;
         continue;
       }
       const r = rectOf(el);
@@ -115,13 +127,48 @@ export function badgesFor(
     const w = ctx.stage ? ctx.stage.clientWidth : 0;
     const h = ctx.stage ? ctx.stage.clientHeight : 0;
     if (!pt || pt.x < 0 || pt.y < 0 || pt.x > w || pt.y > h) {
-      marks[c.id] = ANN_OFFSCREEN_SCROLLED;
+      spots[c.id] = ANN_OFFSCREEN_SCROLLED;
       continue;
     }
-    badges.push({ x: pt.x, y: pt.y, label: c.label || "?", ...(target ? { target } : {}) });
+    spots[c.id] = { x: pt.x, y: pt.y, ...(target ? { target } : {}) };
+  }
+  return spots;
+}
+
+/**
+ * The spots, lettered: one badge per note that has a point, and for every note
+ * `true` or the sentence saying why it got none. `missing` is the sentence for
+ * a note the spots do not know at all (a note made after a kept picture was
+ * taken); with none given such a note is left out of `marks`.
+ */
+export function badgesFromSpots(
+  pending: readonly Annotation[],
+  spots: Record<string, AnnSpot>,
+  missing?: string,
+): { badges: ShotBadge[]; marks: Record<string, AnnMark> } {
+  const badges: ShotBadge[] = [];
+  const marks: Record<string, AnnMark> = {};
+  for (const c of pending) {
+    const s = spots[c.id];
+    if (s === undefined) {
+      if (missing) marks[c.id] = missing;
+      continue;
+    }
+    if (typeof s === "string") {
+      marks[c.id] = s;
+      continue;
+    }
+    badges.push({ x: s.x, y: s.y, label: c.label || "?", ...(s.target ? { target: s.target } : {}) });
     marks[c.id] = true;
   }
   return { badges, marks };
+}
+
+export function badgesFor(
+  pending: readonly Annotation[],
+  ctx: OverviewContext,
+): { badges: ShotBadge[]; marks: Record<string, AnnMark> } {
+  return badgesFromSpots(pending, spotsFor(pending, ctx));
 }
 
 export interface OverviewResult {

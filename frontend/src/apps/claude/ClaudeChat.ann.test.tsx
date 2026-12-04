@@ -32,7 +32,7 @@ import { dropSharedPrefsRead } from "@platform/lib/api";
 import { sharedHistoryCache } from "./protocol/history";
 import * as runControllerModule from "./protocol/run-controller";
 
-const { ClaudeChat, annotationsForTests } = await import("./ClaudeChat");
+const { ClaudeChat, annotationsForTests, hostBarMode, HOST_PANE_POLL_MS } = await import("./ClaudeChat");
 const { NAV_LOCKED_REASON } = await import("./ann");
 const { isNativeOff, resetNativeOffForTests } = await import("./shots");
 const { ATTACH_API } = await import("./ui/attachApi");
@@ -40,6 +40,11 @@ const { createMemoryParamsStore } = await import("./params/store");
 const { ANN_TAG, PANE_SHOT_TAG } = await import("./protocol/wire");
 const { publishProjectQueueEnabled } = await import("./feature-flag");
 const { isMac } = await import("@platform/lib/platform");
+// ONE CONTROLLER PER SESSION is module state (`protocol/chat-store`): a
+// session id one test left in its 30 s grace must not hand the next test its
+// controller.
+const { _registry: chatRegistry } = await import("./protocol/chat-store");
+afterEach(() => chatRegistry().disposeAll());
 type Attachment = import("./shots/types").Attachment;
 type AttachApi = import("./ui/attachApi").AttachApi;
 
@@ -1988,6 +1993,129 @@ test("a REFUSED admission leaves the round exactly where the reader left it", as
   expect(revoked).toHaveLength(1);
 });
 
+// ---- a send still out when its chat is left IN PLACE (foreign posture) -------
+//
+// The panel's chat marks the active tab's page and keeps each chat's notes as
+// its own (`ann/chat-notes`, D1568). A send's answer can land after the reader
+// has moved this mount to another chat: whatever it settles goes to the chat
+// that made the notes, never into the one now shown (review round 3, PR #2616).
+
+const PAGE_A = { key: "/explorer/view/w/p/index.html", label: "index.html", path: "/w/p/index.html", kind: "file" as const };
+
+/** A foreign-posture chat on session `s-a` holding one unsent note on the page
+ *  on screen, with the queue's admission held until the test answers it. */
+async function foreignChatWithANote(extra: Record<string, unknown> = {}) {
+  const note = { id: "n-a", content: "a's note", createdAt: 1, page: PAGE_A.key, pageLabel: PAGE_A.label };
+  const params = createMemoryParamsStore({ session_id: "s-a", annotations: JSON.stringify([note]) });
+  const held: { admit?: (body: Record<string, unknown>) => void } = {};
+  const inner = globalThis.fetch;
+  (globalThis as { fetch: unknown }).fetch = async (input: unknown, init?: { body?: unknown }) => {
+    const url = String(typeof input === "string" ? input : (input as { url: string }).url);
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    if (url === "/api/tasks/queue/admit") {
+      admits.push(body);
+      return new Promise<Response>((res) => (held.admit = (answer) => res(jsonRes(answer))));
+    }
+    return (inner as (i: unknown, o?: unknown) => Promise<Response>)(input, init);
+  };
+  let r!: Chat;
+  await act(async () => {
+    r = create(
+      <ClaudeChat
+        {...baseProps}
+        params={params}
+        initialSessionId="s-a"
+        annotateTarget={() => TARGET.frame}
+        annotatePage={() => PAGE_A}
+        {...extra}
+      />,
+    );
+  });
+  mounted.push(r);
+  await settle();
+  await settle();
+  const swap = async (sid: string) => {
+    await act(async () => {
+      params.set({ session_id: sid });
+    });
+    await settle(20);
+  };
+  return { r, params, held, swap };
+}
+
+test("a queued admission ACCEPTED after its chat was left spends the notes there: never back unsent", async () => {
+  prefsBody = { queue: { enabled: true } };
+  const { r, held, swap } = await foreignChatWithANote();
+  await act(async () => publishProjectQueueEnabled(true));
+  await typeInBox(r, "please fix this");
+  await pressEnterInBox(r);
+  await settle(30);
+  expect(admits).toHaveLength(1);
+  expect(String(admits[0]!.message)).toContain("a's note");
+  await swap("s-b");
+  await act(async () => held.admit!({ run: false, entry: { id: "q1" }, position: 1 }));
+  await settle(30);
+  expect(annotationsForTests()!.annotations).toEqual([]);
+  // The entry carries A's note: coming back to A does not offer it again.
+  await swap("s-a");
+  expect(annotationsForTests()!.annotations).toEqual([]);
+});
+
+test("a chat left while its send's notes are being taken: the send goes without them, and they stay that chat's", async () => {
+  // Another window holds chat A, so its controller outlives this mount's
+  // leave and the send really goes out.
+  const other = createMemoryParamsStore({ session_id: "s-a" });
+  await act(async () => {
+    mounted.push(create(<ClaudeChat {...baseProps} params={other} initialSessionId="s-a" />));
+  });
+  await settle();
+  let open!: () => void;
+  const gate = new Promise<void>((res) => (open = res));
+  patchApi({
+    attachOverview: async () => {
+      await gate;
+      overviews += 1;
+      return { id: "ov1", kind: "overview", view: "/shots/overview.png" } satisfies Attachment;
+    },
+  });
+  const counts: Array<Record<string, number>> = [];
+  const { r, swap } = await foreignChatWithANote({ onPageNotes: (c: Record<string, number>) => counts.push(c) });
+  await typeInBox(r, "please fix this");
+  await pressEnterInBox(r);
+  await settle(30);
+  await swap("s-b");
+  await act(async () => open());
+  await settle(30);
+  expect(started()).toHaveLength(1);
+  expect(started()[0]!.params.message).toContain("please fix this");
+  expect(started()[0]!.params.message).not.toContain("a's note");
+  expect(revoked.map((a) => a.kind)).toContain("overview");
+  await swap("s-a");
+  expect(counts[counts.length - 1]).toEqual({ [PAGE_A.key]: 1 });
+});
+
+test("an admission that says RUN after its chat was left takes none of the shown chat's notes", async () => {
+  prefsBody = { queue: { enabled: true } };
+  const { r, held, swap } = await foreignChatWithANote();
+  await act(async () => publishProjectQueueEnabled(true));
+  await typeInBox(r, "please fix this");
+  await pressEnterInBox(r);
+  await settle(30);
+  await swap("s-b");
+  await act(async () => {
+    annotationsForTests()!.store.add({ content: "b's note" });
+  });
+  const mine = annotationsForTests()!.annotations;
+  await act(async () => held.admit!({ run: true }));
+  await settle(30);
+  // A's send went on without them: B's note is B's as it was — never lettered,
+  // stamped or marked by a send it was not part of…
+  expect(annotationsForTests()!.annotations).toEqual(mine);
+  // …and A's, which that send did not carry, is still A's to send.
+  await swap("s-a");
+  expect(annotationsForTests()!.annotations.map((n) => [n.content, n.sent ?? 0])).toEqual([["a's note", 0]]);
+});
+
 
 // ---- CLI PARITY: a mid-turn line goes to the live run, flag on OR off -------
 //
@@ -2542,4 +2670,93 @@ test("flag ON: a line typed while ANOTHER chat holds the folder is admitted, nev
   expect(admits).toHaveLength(1);
   expect(started()).toHaveLength(0);
   expect(runs.filter((c) => c.action === "send")).toHaveLength(0);
+});
+
+// ---- the panel's head seats and the host's bar (SPEC §56 WS-55, D1570) ------
+
+const SYSTEM_PAGE = { key: "/settings", label: "Settings", path: null, kind: "page" as const };
+
+/** The three seats in the chat head's `tools` seat (not the strip's). */
+function toolSeats(r: Chat) {
+  const tools = byClass(r, "task-head-tools")[0];
+  if (!tools) return null;
+  const pick = (cls: string) =>
+    tools.findAll(
+      (n) => typeof n.type === "string" && String((n.props as { className?: string }).className ?? "").split(" ").includes(cls),
+    )[0];
+  return { camera: pick("c-viewshot"), comment: pick("c-annbtn"), mic: pick("c-annrec"), chev: pick("c-annchev") };
+}
+
+test("the panel's chat draws its three seats on every page — DISABLED on a system page, never hidden — and a switch mid-round asks nothing", async () => {
+  let page: typeof PAGE_A | typeof SYSTEM_PAGE = PAGE_A;
+  let frame: HTMLIFrameElement | null = TARGET.frame;
+  const params = createMemoryParamsStore({});
+  let r!: Chat;
+  await act(async () => {
+    r = create(
+      <ClaudeChat {...baseProps} params={params} annotateTarget={() => frame} annotatePage={() => page} />,
+    );
+  });
+  mounted.push(r);
+  await settle();
+  await settle(HOST_PANE_POLL_MS + 50);
+  const live = toolSeats(r)!;
+  expect(live.comment!.props.disabled).toBe(false);
+  expect(live.camera!.props.disabled).toBe(false);
+  await act(async () => live.comment!.props.onClick());
+  await settle();
+  expect(params.get("annmode")).toBe("1");
+
+  // The tab switches to Settings mid-round.
+  page = SYSTEM_PAGE;
+  frame = null;
+  await settle(HOST_PANE_POLL_MS + 50);
+  await settle(800);
+  const off = toolSeats(r)!;
+  // The head's Comment / Annotate are ONE seat with a chevron (AnnStrip
+  // `combined`, Akshil 2026-12-03): the armed Comment seat, then the chevron.
+  for (const seat of [off.camera, off.comment, off.chev]) {
+    expect(seat).toBeDefined();
+    expect(seat!.props.disabled).toBe(true);
+  }
+  expect(off.mic).toBeUndefined();
+  expect(off.comment!.props.title).toBe("This page can't be commented on or captured");
+  expect(off.camera!.props.title).toBe("This page can't be commented on or captured");
+  // The paused round keeps the armed face on its disabled seat.
+  expect(String(off.comment!.props.className).split(" ")).toContain("on");
+  // No question: the round simply follows, paused.
+  expect(r.root.findAll((n) => (n.props as { role?: string }).role === "dialog")).toHaveLength(0);
+  expect(params.get("annmode")).toBe("1");
+});
+
+test("a paused round with NO notes ended from the host's bar (✓ Done / trash write only annmode=0) drops the armed face at once", async () => {
+  // A round paused on a page with nothing to mark: `annmode=1`, the panel's
+  // chat (hosted), no frame — disarmed, its armed face kept on the seat.
+  const params = createMemoryParamsStore({ annmode: "1" });
+  let r!: Chat;
+  await act(async () => {
+    r = create(
+      <ClaudeChat {...baseProps} chatOnly params={params} annotateTarget={() => null} annotatePage={() => SYSTEM_PAGE} />,
+    );
+  });
+  mounted.push(r);
+  await settle();
+  await settle(HOST_PANE_POLL_MS + 50);
+  expect(String(toolSeats(r)!.comment!.props.className).split(" ")).toContain("on");
+  // The bar's paused ✓ Done and trash (`ann/mode` done / notesDiscard) write
+  // `annmode=0` and nothing else — no mode transition, no other render.
+  act(() => params.set({ annmode: "0" }));
+  expect(String(toolSeats(r)!.comment!.props.className).split(" ")).not.toContain("on");
+});
+
+test("the host's bar: a paused round or a live walkthrough on a page with nothing to mark — never over a markable page", () => {
+  const base = { recLive: false, paused: false, markable: false, page: SYSTEM_PAGE, waitedOut: false };
+  expect(hostBarMode({ ...base, paused: true })).toBe("comment");
+  expect(hostBarMode({ ...base, recLive: true })).toBe("recording");
+  expect(hostBarMode(base)).toBeNull();
+  // A markable page wears the injected bar instead.
+  expect(hostBarMode({ ...base, paused: true, markable: true, page: PAGE_A })).toBeNull();
+  // A file still loading: no bar yet; a view that gave up: the bar.
+  expect(hostBarMode({ ...base, paused: true, page: PAGE_A })).toBeNull();
+  expect(hostBarMode({ ...base, paused: true, page: PAGE_A, waitedOut: true })).toBe("comment");
 });

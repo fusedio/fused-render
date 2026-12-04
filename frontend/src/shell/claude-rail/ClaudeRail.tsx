@@ -15,12 +15,14 @@
 // The same 48px column the global sidebar collapses to, in the same vocabulary
 // (sidebar.css: .sidebar-rail-btn, .sidebar-rail-items, .sidebar-rail-scroll),
 // so the two edges of the window read as one idea. Top to bottom:
-//   - the panel glyph (platform/ui/PanelIcon) — the way back IN. Its other
-//     half, the Hide, is the first seat of the chat's own top row while the
-//     pane is up (ClaudeChat `onHidePane`): exactly one of the two is on
-//     screen at any moment, the explorer sidebar's own rule (SideChrome.tsx)
-//     — so beside the open pane the rail draws no glyph (and no pull seam:
-//     the pane's own seam resizes it).
+//   - THE NAV DOORS: Bots, Tasks and the + (below), where a panel glyph
+//     once stood. On a page there is no glyph: the way back into the shut
+//     pane is the pull seam, and the + (the Show button went with the nav
+//     doors). Beside a workspace's panel (rail-panel.ts) there is no Bots or
+//     Tasks door; while that panel is CLOSED the Tasks door's seat is the
+//     panel glyph (platform/ui/PanelIcon, right half), "Show the panel" — the
+//     other half of the panel's own "Hide the panel": exactly one of the two
+//     is on screen (rail-panel `drawsShowPanel`).
 //   - NEW TASK, at the head of the list (owner, 2026-10-28: "the + icon
 //     should be at the top of the list and it should show a new task modal
 //     when we click it, instead of opening the sidebar"). It opens the Tasks
@@ -366,6 +368,7 @@ import {
   publishWindowBox,
 } from "./rail-move-store";
 import { railExtrasNow, useRailExtras, useRailExtrasAnswer } from "./rail-extras-flag";
+import { useTaskSpriteSettled } from "@shell/task-sprite";
 import { aPinTask, aPinTasks, pinOf, placeColumn } from "./rail-slots-lib";
 import { focusPin, freeSlot, pinSlot, registerPinFocus, syncSlots, useSlots, type Slot } from "./rail-slots-store";
 import { PIN_A_ID, pinDomId, usePinHasBox } from "./use-pin-box";
@@ -485,7 +488,8 @@ import {
   useModeCards,
   type RailModeDoor,
 } from "./mode-peek-store";
-import { doorLook, panelPeeksTask, panelShowsTask, panelShowsTasks, railDrives, type RailPanel } from "./rail-panel";
+import { doorLook, drawsBotsDoor, drawsShowPanel, drawsTasksDoor, panelShowsTask, railDrives, type RailPanel } from "./rail-panel";
+import PanelIcon from "@platform/ui/PanelIcon";
 import type { DoorCardState } from "./door-card-store";
 
 /** No mode doors (a stable empty list). */
@@ -976,11 +980,11 @@ export function ClaudeRail({
   driveRef.current = drive;
   const driven = !!drive;
   // What the panel SHOWS (the look) …
-  const panelDoor = (kind: "tasks" | "bots" | "home") => panel?.shows.kind === kind;
+  const panelDoor = (kind: "home") => panel?.shows.kind === kind;
   const panelMode = (mode: string) => panel?.shows.kind === "mode" && panel.shows.mode === mode;
   // … and what a DRIVEN rail leaves alone: no hover card on that item, and
   // a click on it does nothing.
-  const driveDoor = (kind: "tasks" | "bots" | "home") => driven && panelDoor(kind);
+  const driveDoor = (kind: "home") => driven && panelDoor(kind);
   const driveMode = (mode: string) => driven && panelMode(mode);
   // THE GIT SECTION'S FACTS (header; rail-git.ts). Read for no path on a
   // rail with no git — the hook is inert then.
@@ -1101,7 +1105,7 @@ export function ClaudeRail({
   const [card, setCard] = usePlusCard<Card>();
   const cardRef = useRef(card);
   cardRef.current = card;
-  // THE PANEL GLYPH AND THE PULL SEAM: only while the pane is shut, and
+  // THE PULL SEAM: only while the pane is shut, and
   // never on the shell's fallback (no pane to show).
   // …nor beside a workspace's panel: it has its own seam and hide (WS-21).
   const chrome = !paneOpen && !favouritesOnly && !panel;
@@ -1131,7 +1135,18 @@ export function ClaudeRail({
   // the column, its scrollbar hidden like the favourites' (claude-rail.css
   // `.is-scroll`); the favourites keep their floor.
   const listRef = useRef<HTMLDivElement | null>(null);
-  const anyRing = allSeats.length > 0;
+  // THE RINGS PAINT ONCE, AS FACES (owner, 2026-12-03: "when I turn the flag
+  // on/off it flickers"): a face is a symbol of the task icon sprite, and on a
+  // reload the rings stood as bare unread dots until that file arrived, then
+  // turned into faces. So the list and the favourites are DRAWN only once the
+  // boot's sprite is in this document (shell/task-sprite.ts; bounded, so a
+  // slow read costs the old two steps, never the rings). Drawing only: every
+  // seat, mark and pin rule below reads the rows as ever — a hold that
+  // emptied the seats would read to them as every chat gone. Once settled it
+  // stays settled for the document. The bots' faces are not held: they are
+  // drawn here, not from the sprite.
+  const facesReady = useTaskSpriteSettled();
+  const anyRing = allSeats.length > 0 && facesReady;
   const baseSeats = allSeats;
   // THE LIST'S EDGES (owner, 2026-11-05: "subtle indicators showing this is
   // not the top and this is not the bottom"): whether there is more above
@@ -1145,6 +1160,7 @@ export function ClaudeRail({
     const down = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
     setListEdges((e) => (e.up === up && e.down === down ? e : { up, down }));
   }, []);
+  // On `anyRing` too: the list's box mounts with it (held for the faces).
   useLayoutEffect(() => {
     measureEdges();
     const el = listRef.current;
@@ -1152,7 +1168,7 @@ export function ClaudeRail({
     const ro = new ResizeObserver(measureEdges);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [measureEdges, baseSeats]);
+  }, [measureEdges, baseSeats, anyRing]);
 
   // THE DOTS A PRESS CLEARED (header; claude-rail-lib `ReadMark`): held
   // while the pulse still reports what the press saw, spent the moment it
@@ -2527,6 +2543,16 @@ export function ClaudeRail({
       return;
     }
     const pin = readAPin(aPinned());
+    // A BOTS CARD PINNED BEFORE THE DOOR LEFT A WORKSPACE'S RAIL
+    // (`drawsBotsDoor`, WS-50): no door, no card — the mark goes, whatever
+    // else is up, as the free pins' orphan rule lets it go (`pinDoorGone`).
+    // Left standing it would read as a pinned window A (the + card's
+    // `aPinned() !== null`).
+    if (pin?.kind === "bots" && !drawsBotsDoor(panel)) {
+      aRestored.current = true;
+      setAPinned(null);
+      return;
+    }
     if (!pin || intent.current !== null || cardRef.current || tasksCard.up || botsCard.up || gitCard.up || modeUpAny) {
       aRestored.current = true;
       return;
@@ -2538,6 +2564,10 @@ export function ClaudeRail({
         return;
       }
       if (!tasksPulseLoaded() && rows.length === 0) return;
+      // The list's rings mount with the faces (`facesReady`), and a card
+      // pressed open with no ring to stand on is closed for good (RailPeek
+      // `onNoRoom`): wait for them (CodeRabbit, #2650).
+      if (!facesReady) return;
       aRestored.current = true;
       if (pinnedTaskLands({ inList: baseSeats.some((x) => x.pulse.key === pin.key) }) === "ring") {
         intent.press(pin.key);
@@ -2569,7 +2599,7 @@ export function ClaudeRail({
       door.intent().press(door.key);
       door.store.setHeld(true);
     }
-  }, [rows, baseSeats, intent, tasksCard, botsCard, gitCard, modeCardsNow, modeDoors, bootFallback]);
+  }, [rows, baseSeats, intent, tasksCard, botsCard, gitCard, modeCardsNow, modeDoors, bootFallback, facesReady]);
   /** FREE PINS: one pinned door's card (or the + card) back on its door —
    *  held, at its own pin's box. True once done (or nothing to do), false
    *  while its card is not ready. */
@@ -2592,6 +2622,9 @@ export function ClaudeRail({
       store.setHeld(true);
       return true;
     }
+    // No Bots door beside a workspace's panel (WS-50): nothing to bring back;
+    // the orphan rule below lets the mark go (`pinDoorGone`).
+    if (pin.kind === "bots" && !drawsBotsDoor(panel)) return true;
     const door =
       pin.kind === "tasks"
         ? { card: tasksCard, intent: tasksCardIntent, store: tasksCardStore, key: TASKS_CARD_KEY }
@@ -2643,7 +2676,10 @@ export function ClaudeRail({
           // for that; CodeRabbit on #2396).
           modeDoorsAnswer !== null && !modeDoors.some((d) => d.mode === mode)
         : door === "bots"
-          ? !botsOffered
+          ? // …and beside a workspace's panel there is no Bots door at all
+            // (WS-50): a Bots card pinned before goes at once, as the Git
+            // card did when its door left (D1550).
+            !botsOffered || !drawsBotsDoor(panel)
           : false;
   };
   const pinOrphansA =
@@ -3536,6 +3572,11 @@ export function ClaudeRail({
   // reads `/api/bots*`, so it follows the bots themselves.
   const expertsOn = useExpertsEnabled();
   const botsDoor = botsOffered || expertsOn;
+  // …NEVER BESIDE A WORKSPACE'S PANEL (rail-panel `drawsBotsDoor`; owner,
+  // 2026-12-01: "on the right rail remove the bots icon"): the Bots page is a
+  // tab on the left there, and the door's card goes with the door (App mounts
+  // no BotsPeek in a host). The pinned bots at the foot stay.
+  const botsDoorDrawn = botsDoor && drawsBotsDoor(panel);
   const botsPulse = useBotsPulse(botsOffered);
   // THE DOORS WEAR THEIR WINDOW'S OPEN STATE (owner, 2026-11-09: "show
   // highlight only when the window is open, so we know this one made it
@@ -3546,7 +3587,7 @@ export function ClaudeRail({
   // moved to the left sidebar under Home — owner, 2026-11-26.)
   const doorOpen = (up: boolean, pinnedUp: boolean) => (up ? " is-open" + (pinnedUp ? " is-pinned" : "") : "");
   // …AND, BESIDE THE WORKSPACE'S PANEL, THE VIEW IT SHOWS (rail-panel.ts
-  // `doorLook`): the Tasks, Bots, Git and mode doors.
+  // `doorLook`): the Tasks and mode doors (no Bots or Git door stands there).
   const panelLook = (shown: boolean, up: boolean, pinnedUp: boolean) =>
     doorLook({ driven, shown, card: doorOpen(up, pinnedUp) });
   const here = typeof location === "undefined" ? "" : location.pathname;
@@ -3614,12 +3655,32 @@ export function ClaudeRail({
   // door is the plain link to /tasks it was (tasks-peek-store
   // `tasksDoorAction`). The rail registers the door so the card stands level
   // with it.
+  // BESIDE A WORKSPACE'S PANEL THERE IS NO TASKS DOOR, open or closed
+  // (rail-panel `drawsTasksDoor`; owner, 2026-12-03: "remove the tasks from
+  // right side"): the Tasks page is a tab on the left, and the door's seat is
+  // the show-panel button's (`showPanelDrawn`). A card pinned on a count item
+  // stays where it stood (DoorCard keeps a held card's box while its door is
+  // gone).
+  const tasksDoorDrawn = drawsTasksDoor(panel);
+  const showPanelDrawn = drawsShowPanel(panel);
   const tasksDoorRef = useRef<HTMLAnchorElement | null>(null);
+  // …and while it is not drawn, the count item last pressed stands in for it
+  // (`pressMore`), until the door is back or this rail goes.
+  const moreDoorOff = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
+    moreDoorOff.current?.();
+    moreDoorOff.current = null;
     const el = railRef.current;
     const door = tasksDoorRef.current;
     return el && door ? registerTasksDoor(el, door) : undefined;
-  }, []);
+  }, [tasksDoorDrawn]);
+  useEffect(
+    () => () => {
+      moreDoorOff.current?.();
+      moreDoorOff.current = null;
+    },
+    [],
+  );
   const tasksUp = tasksCard.up;
   /** FREE PINS: a pinned door card's own door raises it (`raisePinOf`'s rule
    *  for a ring) — on top of the pins, the keyboard in it. */
@@ -3628,25 +3689,16 @@ export function ClaudeRail({
     focus();
   };
   // THE TASKS DOOR'S OWN VIEW IS THE UNSEEDED ONE (tasks-peek-store
-  // `TasksSeed`; owner, 2026-11-30): a count item opens the same card and
-  // the same panel view SEEDED, and that is the count item's — its look, and
-  // a press on this door swaps the seed away instead of closing the card.
+  // `TasksSeed`; owner, 2026-11-30): a count item opens the same card SEEDED,
+  // and that is the count item's — its look, and a press on this door swaps
+  // the seed away instead of closing the card. The door is drawn only where
+  // the rail drives no panel (`tasksDoorDrawn`), so its clicks are a page
+  // rail's: its card, and the card's Open to the Tasks page — in a
+  // workspace, the Tasks tab (WS-49).
   const tasksSeed = useTasksCardSeed();
-  const tasksPanelShown = !!panel && panelShowsTasks(panel.shows);
   const tasksDoorUp = tasksUp && tasksSeed === null;
   const pressTasksDoor = (e: ReactMouseEvent<HTMLAnchorElement>) => {
     const plain = !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0);
-    if (drive && plain) {
-      e.preventDefault();
-      hideHint();
-      // Closed whether up or still on its way (a hover a beat before).
-      closeTasksCard();
-      setTasksCardSeed(null);
-      // Lit already: nothing, unless a task's chat is open in it — then
-      // back to the list (`panelPeeksTask`).
-      if (!tasksPanelShown || panelPeeksTask(drive.shows)) drive.openTasks();
-      return;
-    }
     if (plain && tasksCardSeed() !== null) {
       // The card shows a count item's view: this door's press makes it the
       // Tasks page's own, standing as it stood (a preview is pinned by it).
@@ -3726,11 +3778,14 @@ export function ClaudeRail({
     return capSections(baseSeats, sectionSlots(baseSeats.length - others, others, room));
   }, [capped, baseSeats, listRoomPx]);
   // …AND THE COUNT ITEM IS A DOOR TO THE TASKS PAGE, the Tasks door's rules
-  // to the letter (hover previews the card, a press pins it, beside the open
-  // panel a press opens it there) — on the Project view, filtered to the
-  // section's folders: the active tab's one, or every other tab's ("for
-  // active it is only one project … for inactive tabs it is filtered on
-  // folders/canvases of all inactive tabs open").
+  // to the letter (hover previews the card, a press pins it) — on the
+  // Project view, filtered to the section's folders: the active tab's one, or
+  // every other tab's ("for active it is only one project … for inactive tabs
+  // it is filtered on folders/canvases of all inactive tabs open"). It never
+  // drives the panel (owner, 2026-12-01: "they show the popup window A, but
+  // when clicked Open they open in a tab on the left side"): beside the open
+  // panel its hover says its name only (WS-41) and its press still shows the
+  // card, whose Open opens the Tasks tab seeded (WS-49).
   // A section with no folder to name (its tasks carry no project): no seed —
   // its count item opens the Tasks page as the Tasks door does.
   const sectionSeeds = useMemo((): Record<RailSection, TasksSeed | null> => {
@@ -3740,21 +3795,23 @@ export function ClaudeRail({
     };
     return { active: of("active", [seatPlace]), others: of("others", seatOthers) };
   }, [baseSeats, seatPlace, seatOthers]);
-  const enterMore = (e: ReactPointerEvent<HTMLButtonElement>, seed: TasksSeed | null, shown: boolean) => {
-    if (e.pointerType === "touch" || dragging(e) || !tasksCard.ready || !aHovers() || (driven && shown)) return;
+  const enterMore = (e: ReactPointerEvent<HTMLButtonElement>, seed: TasksSeed | null) => {
+    if (e.pointerType === "touch" || dragging(e) || !tasksCard.ready || !aHovers()) return;
     // A card a press holds keeps what it shows: only a press swaps it.
     const st = tasksCardStore.state();
     if (st.up && st.pinned) return;
     setTasksCardSeed(seed);
     tasksCardIntent().enterRing(TASKS_CARD_KEY, "pointer");
   };
-  const pressMore = (e: ReactMouseEvent<HTMLButtonElement>, seed: TasksSeed | null, shown: boolean) => {
+  const pressMore = (e: ReactMouseEvent<HTMLButtonElement>, seed: TasksSeed | null) => {
     hideHint();
-    if (drive) {
-      closeTasksCard();
-      setTasksCardSeed(null);
-      if (!shown || panelPeeksTask(drive.shows)) drive.openTasks(seed?.projects);
-      return;
+    // NO TASKS DOOR BESIDE THE PANEL (`tasksDoorDrawn`): the card stands
+    // level with the count item pressed instead — the item is its door. A
+    // HELD card keeps where it stands (only its content swaps, below).
+    if (!tasksDoorDrawn && !(tasksCardStore.state().up && tasksCardStore.state().held)) {
+      const el = railRef.current;
+      moreDoorOff.current?.();
+      moreDoorOff.current = el ? registerTasksDoor(el, e.currentTarget) : null;
     }
     if (!tasksCard.ready) {
       void navigateUrl(seed ? tasksSeedUrl(seed.projects) : "/tasks");
@@ -3781,9 +3838,6 @@ export function ClaudeRail({
   /** ONE COUNT ITEM, in its section's last slot. */
   const moreOf = (section: RailSection, hidden: number) => {
     const seed = sectionSeeds[section];
-    // Its own view: the seeded one. With no seed it opens the Tasks door's
-    // view, and the open look is that door's.
-    const shown = !!panel && !!seed && panelShowsTasks(panel.shows, seed.projects);
     // The WHOLE seed, not its section alone: a card held on one tab's folder
     // is not the count item's of the tab switched to.
     const up = tasksUp && !!seed && sameTasksSeed(tasksSeed, seed);
@@ -3793,12 +3847,12 @@ export function ClaudeRail({
         <button
           type="button"
           data-rail-more={section}
-          className={"sidebar-rail-btn claude-rail-item claude-rail-chat claude-rail-more" + panelLook(shown, up, tasksCard.pinned)}
+          className={"sidebar-rail-btn claude-rail-item claude-rail-chat claude-rail-more" + panelLook(false, up, tasksCard.pinned)}
           {...doorHint(words, tasksCard.ready && (up || aHovers()))}
           aria-label={`${words} — open them in Tasks`}
           {...(tasksCard.ready ? { "aria-haspopup": "dialog" as const, "aria-expanded": up, "aria-controls": TASKS_PEEK_ID } : {})}
-          onClick={(e) => pressMore(e, seed, shown)}
-          onPointerEnter={(e) => enterMore(e, seed, shown)}
+          onClick={(e) => pressMore(e, seed)}
+          onPointerEnter={(e) => enterMore(e, seed)}
           onPointerLeave={() => {
             tasksCardIntent().leaveRing("pointer");
             // A hover that left before the card came up leaves no seed behind.
@@ -3833,16 +3887,10 @@ export function ClaudeRail({
     const el = railRef.current;
     const door = botsDoorRef.current;
     return el && door ? registerBotsDoor(el, door) : undefined;
-  }, [botsDoor]);
+  }, [botsDoorDrawn]);
   const botsUp = botsCard.up;
+  // Never beside a workspace's panel (`botsDoorDrawn`): a page rail's door.
   const pressBotsDoor = (e: ReactMouseEvent<HTMLAnchorElement>) => {
-    if (drive && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) {
-      e.preventDefault();
-      hideHint();
-      closeBotsCard();
-      if (!panelDoor("bots")) drive.openBots();
-      return;
-    }
     const act = botsDoorAction({
       modified: e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0,
       ready: botsCard.ready,
@@ -3994,7 +4042,9 @@ export function ClaudeRail({
       else if (r.top < b.top) el.scrollTop -= b.top - r.top + 2;
     }
     measureEdges();
-  }, [place, activeList, measureEdges]);
+    // `anyRing`: a list that mounts after `activeList` was known (held for
+    // the faces) still scrolls its active ring in.
+  }, [place, activeList, measureEdges, anyRing]);
 
   // THE PIN ON THE DOOR OF A PINNED WINDOW (owner, 2026-11-18: "when we pin
   // we should show a pin icon topleft of the task ring in rail, smaller
@@ -4792,18 +4842,21 @@ export function ClaudeRail({
         />
       )}
       {/* THE NAV DOORS' TOP: Bots, Tasks and the +, in
-          that order, where the panel glyph stood — on every rail, always; no
-          hairline between them (owner, 2026-11-08). */}
+          that order, where the panel glyph stood — on every page rail,
+          always; no hairline between them (owner, 2026-11-08). Beside a
+          workspace's panel: the show-panel button (closed panel only) and
+          the + (rail-panel.ts). */}
       <div className="claude-rail-nav">
         {/* THE BOTS DOOR (owner, 2026-11-08: "search, bots, tasks, +"): the
             Bots page, the left sidebar's row moved here; its pinned bots
-            stay at the rail's foot (window B's). */}
-        {botsDoor && (
+            stay at the rail's foot (window B's). None beside a workspace's
+            panel (`botsDoorDrawn`). */}
+        {botsDoorDrawn && (
           <a
             ref={botsDoorRef}
             data-rail-door="bots"
             href="/bots"
-            className={"sidebar-rail-btn claude-rail-item" + panelLook(panelDoor("bots"), botsUp, botsCard.pinned)}
+            className={"sidebar-rail-btn claude-rail-item" + panelLook(false, botsUp, botsCard.pinned)}
             {...doorHint(botsTip ? `Bots — ${botsTip}` : "Bots", botsCard.ready && (botsUp || aHovers()))}
             aria-label="Bots"
             {...(botsHere ? { "aria-current": "page" as const } : {})}
@@ -4812,7 +4865,7 @@ export function ClaudeRail({
               : {})}
             onClick={pressBotsDoor}
             onPointerEnter={(e) => {
-              if (e.pointerType !== "touch" && !dragging(e) && botsCard.ready && aHovers() && !driveDoor("bots")) botsCardIntent().enterRing(BOTS_CARD_KEY, "pointer");
+              if (e.pointerType !== "touch" && !dragging(e) && botsCard.ready && aHovers()) botsCardIntent().enterRing(BOTS_CARD_KEY, "pointer");
             }}
             onPointerLeave={() => botsCardIntent().leaveRing("pointer")}
             onKeyDown={(e) => {
@@ -4831,11 +4884,34 @@ export function ClaudeRail({
             </>
           </a>
         )}
-        <a
+        {/* THE SHOW-PANEL BUTTON (rail-panel `drawsShowPanel`; owner,
+            2026-12-03: "instead show the expand sidebar icon, to expand the
+            sidebar"): the Tasks door's seat, beside the workspace's CLOSED
+            panel. A plain button — no card, no preview: its press opens the
+            panel on its home (`openHome`, the active tab's Claude home). */}
+        {showPanelDrawn && panel && (
+          <button
+            type="button"
+            data-rail-door="show-panel"
+            className={"sidebar-rail-btn claude-rail-item" + (panel.open ? " is-open" : "")}
+            {...doorHint(panel.open ? "Hide the panel" : "Show the panel", false, "none")}
+            aria-label={panel.open ? "Hide the panel" : "Show the panel"}
+            aria-pressed={panel.open}
+            onClick={() => {
+              hideHint();
+              // A TOGGLE that keeps its seat (owner, 2026-12-03).
+              if (panel.open) panel.hide();
+              else panel.openHome();
+            }}
+          >
+            <PanelIcon side="right" />
+          </button>
+        )}
+        {tasksDoorDrawn && <a
           ref={tasksDoorRef}
           data-rail-door="tasks"
           href="/tasks"
-          className={"sidebar-rail-btn claude-rail-item" + panelLook(tasksPanelShown, tasksDoorUp, tasksCard.pinned)}
+          className={"sidebar-rail-btn claude-rail-item" + panelLook(false, tasksDoorUp, tasksCard.pinned)}
           {...doorHint(tasksTip ? `Tasks — ${tasksTip}` : "Tasks", tasksCard.ready && (tasksDoorUp || aHovers()))}
           aria-label="Tasks"
           {...(tasksHere ? { "aria-current": "page" as const } : {})}
@@ -4844,7 +4920,7 @@ export function ClaudeRail({
             : {})}
           onClick={pressTasksDoor}
           onPointerEnter={(e) => {
-            if (e.pointerType !== "touch" && !dragging(e) && tasksCard.ready && aHovers() && !(driven && tasksPanelShown)) {
+            if (e.pointerType !== "touch" && !dragging(e) && tasksCard.ready && aHovers()) {
               // The door's own view: a count item's seed goes, unless a press
               // holds the card on it (only a press swaps a held card).
               const st = tasksCardStore.state();
@@ -4867,7 +4943,7 @@ export function ClaudeRail({
             {tasksDot && <span className={`sidebar-rail-dot ${tasksDot}`} aria-hidden="true" />}
             {pinMark(tasksDoorUp && tasksCard.held)}
           </>
-        </a>
+        </a>}
         <button
           ref={plusRef}
           type="button"
@@ -5051,7 +5127,7 @@ export function ClaudeRail({
             the foot, and the favourites to the rail's foot — where their
             card anchors. */}
         <div ref={roomRef} className="claude-rail-room" aria-hidden="true" />
-        {favs.length > 0 && (
+        {favs.length > 0 && facesReady && (
           // THE FAVOURITES, LAST (owner, 2026-11-03: "favourite should be
           // below git"): past their own hairline, one ring per starred chat
           // from anywhere — the chat the shell's favourite card stands
@@ -5082,7 +5158,7 @@ export function ClaudeRail({
           // its door. The red dot is the Bots row's (GlobalSidebar): the bot
           // waits on the reader; the green one, news past their mark.
           <>
-            {(favs.length > 0 || !favouritesOnly) && (
+            {((favs.length > 0 && facesReady) || !favouritesOnly) && (
               <span className="sidebar-rail-sep is-tight is-over-faces" aria-hidden="true" />
             )}
             <div className="claude-rail-bots" role="list" aria-label="Pinned bots">

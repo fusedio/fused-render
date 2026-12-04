@@ -50,6 +50,7 @@ import {
   type CatalogSnapshot,
 } from "@platform/lib/marketplace";
 import { notify } from "@platform/lib/notifications";
+import { FixButton } from "@platform/ui/FixButton";
 import { AppActionPill, EmptyState, MarketCard, openDetail } from "./shared";
 import { CatalogNotices } from "./Discover";
 import { checkRelease, runUpdateAll } from "./install-flow";
@@ -316,6 +317,12 @@ function InstalledRow({ app, snap }: { app: AppEntry; snap: CatalogSnapshot }) {
         {status && (
           <span className={"mp-row-status" + statusTone} title={block?.reason}>
             {status}
+            {action.kind === "retry" && job?.fix && (
+              <>
+                {" "}
+                <FixButton fix={job.fix} />
+              </>
+            )}
           </span>
         )}
       </span>

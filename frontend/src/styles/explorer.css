@@ -720,35 +720,51 @@
 }
 
 /* TABS MODE's segmented form of the same control (BarMenu.tsx, ModeTabs):
-   the trigger's own bordered plate and 28px height, holding the segments as
-   plain .bar-ctl buttons scaled to fit inside it. The active segment wears the
-   dropdown's active-row wash (.bar-menu-item.active below) — the accent's one
-   meaning in this chrome — so the strip and the menu mark the mode alike. */
+   the trigger's own bordered plate and 28px height, cut into segments the way
+   the Tasks page's view switcher is (schedule.css, .schedule-form-seg): each
+   segment fills the plate edge to edge, a hairline divides neighbours, and the
+   active one wears a neutral grey fill — no accent (Akshil, 2026-12-01). The
+   fill is a tint rather than --bg-alt because the bar under a transparent dark
+   plate already IS --bg-alt. */
 .mode-tabs {
   flex: 0 0 auto;
   display: inline-flex;
-  align-items: center;
-  gap: 2px;
+  align-items: stretch;
   height: 28px;
-  padding: 2px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--ctl-plate-bg);
+  overflow: hidden;
 }
 
 .mode-tabs-group {
   display: inline-flex;
-  align-items: center;
-  gap: 2px;
+  align-items: stretch;
 }
 
 .mode-tabs .bar-ctl {
-  height: 22px;
-  border-radius: 4px;
+  height: auto;
+  border-radius: 0;
 }
 
-.mode-tabs .bar-ctl-icon {
-  width: 22px;
+/* The hairline is painted, not laid out: a real border would widen a worded
+   segment by 1px but eat into an icon-only one (fixed width), so the strip's
+   width would change with WHICH seat holds the word — and the bar would shift
+   by a pixel on a mode switch (WS-48). */
+.mode-tabs-group > .bar-ctl + .bar-ctl,
+.mode-tabs-group + .mode-tab-more {
+  box-shadow: inset 1px 0 0 var(--border);
+}
+
+/* A segment that fills a clipped plate cannot take the shared 1px press nudge
+   (base.css): its divider would move with it and its bottom edge would clip. */
+.mode-tabs .bar-ctl:active:not(:disabled) {
+  transform: none;
+}
+
+/* overflow:hidden clips an outside focus ring; draw it inside. */
+.mode-tabs .bar-ctl:focus-visible {
+  outline-offset: -2px;
 }
 
 .mode-tab-label {
@@ -756,12 +772,12 @@
 }
 
 .mode-tab.active {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  background: rgba(var(--tint), 0.12);
   color: var(--fg);
 }
 
 .mode-tab.active:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  background: rgba(var(--tint), 0.16);
 }
 
 /* More's caret and its busy spinner share one fixed slot, in the button and

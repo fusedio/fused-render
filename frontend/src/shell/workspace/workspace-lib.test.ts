@@ -2,13 +2,16 @@ import { describe, expect, test } from "bun:test";
 import { chatUrl } from "@platform/lib/queue";
 import { owedNow } from "@platform/lib/workspace-bridge";
 import {
+  adoptLegacyRight,
   adoptedRun,
+  botsOpenListener,
   asRailPlace,
   buildHostUrl,
   chatHoldKey,
   classifyNav,
   encodeRight,
   encodeTabsParam,
+  isBotsUrl,
   isNewTabUrl,
   isPlainPath,
   isSpaUrl,
@@ -16,22 +19,32 @@ import {
   NEW_TAB_URL,
   landPendingArms,
   landingReturn,
-  liftRightTabs,
+  legacyBotsDestination,
+  legacyRightUrl,
+  oneOwnTabEach,
   liveTabArm,
   neighborAfterClose,
+  ownTabKind,
   nextTabArm,
+  panelChatOf,
   panelLayout,
   normalizeOpenUrl,
   pageUrlOf,
   parseHostUrl,
+  hostOnHome,
+  deskOpenStamp,
+  bootOpenStamp,
+  closeAsk,
+  navReplay,
   parseRight,
   placeOfUrl,
+  openMovesTab,
   planOpen,
   reloadPendingArms,
-  rightOnlyView,
   rightSession,
   sameRight,
   samePage,
+  sameTab,
   settledWithin,
   settlePendingArm,
   splitArrival,
@@ -39,12 +52,19 @@ import {
   stripOverflow,
   stripPage,
   tabAlreadyOn,
+  planModeSwitch,
+  modeOnlyHop,
+  tabIconOf,
   tabKind,
   tabKindOf,
   tabLabel,
   wheelScroll,
   type RightView,
   pageIsKept,
+  frameHeldAt,
+  framesToSync,
+  holdFrameSize,
+  releaseFrameSize,
 } from "./workspace-lib";
 
 const FILE = "/explorer/view/Users/me/a.html";
@@ -74,6 +94,33 @@ describe("samePage", () => {
     expect(samePage("/render?path=/a.html", "/render?path=/b.html")).toBe(false);
     expect(samePage("/render?path=/a.html", "/render?path=/a.html")).toBe(true);
     expect(samePage("/explorer/view/_panel?_layout=(a)", "/explorer/view/_panel?_layout=(b)")).toBe(false);
+  });
+});
+
+describe("openMovesTab (the host's Tasks form and a page hop, WS-49)", () => {
+  const COMMUNITY = "/community";
+  const tabs = ["/home", "/tasks", COMMUNITY];
+  test("a hop that only shows another open tab leaves the asking Tasks tab on its page", () => {
+    expect(openMovesTab(tabs, 1, COMMUNITY, 1)).toBe(false);
+    expect(openMovesTab(tabs, 1, "/home", 1)).toBe(false);
+  });
+  test("…nor does one that appends a new tab", () => {
+    expect(openMovesTab(tabs, 1, FILE, 1, true)).toBe(false);
+    expect(openMovesTab(["/home", FOLDER], 1, "/tasks", 1)).toBe(false);
+  });
+  test("a hop that navigates the asking tab moves it", () => {
+    // The Tasks tab shown, a page no tab holds: it goes there.
+    expect(openMovesTab(tabs, 1, FILE, 1)).toBe(true);
+    // Open in Tasks: the Tasks tab navigated to its `?peek=`.
+    expect(openMovesTab(tabs, 2, "/tasks?peek=k1", 1)).toBe(true);
+    // An app page's scoped Tasks asked: Open in Tasks shows the Tasks tab, the app page stays.
+    expect(openMovesTab(["/home", FOLDER, "/tasks"], 1, "/tasks?peek=k1", 1)).toBe(false);
+  });
+  test("the active tab navigated is not the asking one when another asked", () => {
+    expect(openMovesTab(tabs, 2, FILE, 1)).toBe(false);
+  });
+  test("an asking tab no longer in the strip: the form goes, as before", () => {
+    expect(openMovesTab(tabs, 2, COMMUNITY, -1)).toBe(true);
   });
 });
 
@@ -115,6 +162,62 @@ describe("planOpen", () => {
     // With both: the listing tab is shown.
     expect(planOpen(["/home", git, FOLDER], 1, FOLDER)).toEqual({ kind: "activate", index: 2, navigate: false });
     expect(planOpen(["/home", git, FOLDER], 1, FOLDER + "?sort=name")).toEqual({ kind: "activate", index: 2, navigate: true });
+  });
+  test("the Tasks page is a tab of its own: the Tasks tab, else a new one, never the tab on screen (WS-49)", () => {
+    expect(planOpen(["/home", FOLDER], 1, "/tasks")).toEqual({ kind: "append" });
+    expect(planOpen(["/home", FOLDER], 1, "/tasks?peek=k1")).toEqual({ kind: "append" });
+    expect(planOpen(["/home", FOLDER, "/tasks?view=board"], 1, "/tasks")).toEqual({ kind: "activate", index: 2, navigate: false });
+    // Its own query is delivered to it (Open in Tasks, a deep link).
+    expect(planOpen(["/home", FOLDER, "/tasks"], 1, "/tasks?peek=k1")).toEqual({ kind: "activate", index: 2, navigate: true });
+    expect(planOpen(["/home", "/tasks"], 1, "/tasks?new=1")).toEqual({ kind: "activate", index: 1, navigate: true });
+  });
+  test("a seed is the Tasks tab's address: another seed, or none, navigates it", () => {
+    const seeded = "/tasks?seed=%2Fa";
+    expect(planOpen(["/home", seeded], 0, "/tasks")).toEqual({ kind: "activate", index: 1, navigate: true });
+    expect(planOpen(["/home", seeded], 0, "/tasks?seed=%2Fb")).toEqual({ kind: "activate", index: 1, navigate: true });
+    expect(planOpen(["/home", seeded], 0, seeded)).toEqual({ kind: "activate", index: 1, navigate: false });
+    expect(planOpen(["/home", "/tasks?view=board"], 0, "/tasks")).toEqual({ kind: "activate", index: 1, navigate: false });
+  });
+  test("the Bots page is ONE tab of its own: never the tab on screen, any of its pages shows it (WS-50)", () => {
+    expect(planOpen(["/home", FOLDER], 1, "/bots")).toEqual({ kind: "append" });
+    expect(planOpen(["/home", FOLDER], 1, "/bots/b1")).toEqual({ kind: "append" });
+    expect(planOpen(["/home", FOLDER], 0, "/bots/apps")).toEqual({ kind: "append" });
+    // A Bots tab on any of its pages is the one shown.
+    expect(planOpen(["/home", "/bots/b1", FOLDER], 2, "/bots/b1")).toEqual({ kind: "activate", index: 1, navigate: false });
+    expect(planOpen(["/home", FOLDER, "/bots/apps"], 1, "/bots/b2")).toEqual({ kind: "activate", index: 2, navigate: true });
+  });
+  test("a bot's card Open: the same bot only switches, another bot navigates (owner, 2026-12-01)", () => {
+    const tabs = ["/home", FOLDER, "/bots/b1"];
+    expect(planOpen(tabs, 1, "/bots/b1")).toEqual({ kind: "activate", index: 2, navigate: false });
+    expect(planOpen(["/home", "/bots/b1?x=1"], 0, "/bots/b1")).toEqual({ kind: "activate", index: 1, navigate: false });
+    expect(planOpen(tabs, 1, "/bots/b2")).toEqual({ kind: "activate", index: 2, navigate: true });
+    expect(planOpen(tabs, 1, "/bots/b%202")).toEqual({ kind: "activate", index: 2, navigate: true });
+  });
+  test("a trailing slash names the same page of Bots", () => {
+    expect(planOpen(["/home", "/bots/b1"], 0, "/bots/b1/")).toEqual({ kind: "activate", index: 1, navigate: false });
+    expect(planOpen(["/home", "/bots/b1/"], 0, "/bots/b1")).toEqual({ kind: "activate", index: 1, navigate: false });
+    expect(planOpen(["/home", "/bots/b1"], 0, "/bots/")).toEqual({ kind: "activate", index: 1, navigate: false });
+  });
+  test("a bare /bots (the + menu's row) only switches; its own query is delivered", () => {
+    expect(planOpen(["/home", "/bots/b1"], 0, "/bots")).toEqual({ kind: "activate", index: 1, navigate: false });
+    expect(planOpen(["/home", "/bots/b1"], 0, "/bots?new=1")).toEqual({ kind: "activate", index: 1, navigate: true });
+  });
+});
+
+describe("the pages that are a tab of their own (WS-49, WS-50)", () => {
+  test("ownTabKind: Tasks and every page of Bots, nothing else", () => {
+    expect(ownTabKind("/tasks?peek=k")).toBe("tasks");
+    for (const u of ["/bots", "/bots/b1", "/bots/apps/x", "/bots/tasks?task=k"]) expect(ownTabKind(u)).toBe("bots");
+    for (const u of ["/botsy", "/home", FOLDER, "/tasks/x", "/apps/bots"]) expect(ownTabKind(u)).toBeNull();
+    expect(isBotsUrl("/bots/b1?x=1")).toBe(true);
+    expect(isBotsUrl("/botsy")).toBe(false);
+  });
+  test("sameTab: one Bots tab whatever it shows; any other page by samePage", () => {
+    expect(sameTab("/bots", "/bots/b1")).toBe(true);
+    expect(sameTab("/bots/apps", "/bots/b2?x=1")).toBe(true);
+    expect(sameTab("/tasks", "/tasks?seed=%2Fa")).toBe(true);
+    expect(sameTab(FOLDER, FOLDER + "?_mode=git")).toBe(false);
+    expect(sameTab("/bots", "/botsy")).toBe(false);
   });
 });
 
@@ -167,7 +270,10 @@ describe("neighborAfterClose", () => {
     expect(neighborAfterClose(1, 4)).toBe(1);
     // close c (3), the last → b (2).
     expect(neighborAfterClose(3, 4)).toBe(2);
-    // [Home, a] close a → Home.
+    // [Home, a] close a — the last tab of the strip → Home.
+    expect(neighborAfterClose(1, 2)).toBe(0);
+    // [Home, a, b] close b → a; then a → Home.
+    expect(neighborAfterClose(2, 3)).toBe(1);
     expect(neighborAfterClose(1, 2)).toBe(0);
   });
 });
@@ -214,12 +320,95 @@ describe("a tab moving by itself (WS-46)", () => {
     // A listing tab beside the Git tab is on the folder; Git is not.
     expect(tabAlreadyOn(["/home", git, FOLDER, FILE], 3, FOLDER)).toBe(2);
   });
-  test("Git: a tab switching its own mode is never a move, even with a twin", () => {
+  test("Git: a tab landing across its own Git view on another tab's page is a move (D1551)", () => {
     const git = FOLDER + "?_mode=git";
-    // The listing tab's menu goes to Git while another tab shows Git: in place.
-    expect(tabAlreadyOn(["/home", git, FOLDER], 2, git)).toBe(-1);
-    // …and back (Back inside the tab included).
-    expect(tabAlreadyOn(["/home", FOLDER, git], 2, FOLDER)).toBe(-1);
+    // Back inside the listing tab onto Git while another tab shows Git.
+    expect(tabAlreadyOn(["/home", git, FOLDER], 2, git)).toBe(1);
+    // …and back onto the listing another tab shows.
+    expect(tabAlreadyOn(["/home", FOLDER, git], 2, FOLDER)).toBe(1);
+    // A mode that is not Git is the same page: never a move.
+    expect(tabAlreadyOn(["/home", FOLDER + "?_mode=graph", FOLDER], 2, FOLDER + "?_mode=graph")).toBe(-1);
+    // Nobody else on it: the tab's own.
+    expect(tabAlreadyOn(["/home", FILE, FOLDER], 2, git)).toBe(-1);
+  });
+  describe("a mode switch asked before it is made (planModeSwitch)", () => {
+    const git = FOLDER + "?_mode=git";
+    const F = "/explorer/view/Users/me/notes.md";
+    const FGIT = F + "?_mode=git";
+    test("Listing → Git beside a Git tab: that tab is shown, nothing navigated", () => {
+      expect(planModeSwitch(["/home", git, FOLDER], 2, git, "_listing")).toEqual({ index: 1, mode: null, navigate: null });
+    });
+    test("Git → Listing beside a listing tab", () => {
+      expect(planModeSwitch(["/home", FOLDER + "?sort=name", git], 2, FOLDER, "_listing")).toEqual({ index: 1, mode: null, navigate: null });
+    });
+    test("Git → a mode the other tab does not show: shown AND asked to switch to it (an unloaded one: its URL, `view` dropped)", () => {
+      const other = F + "?_mode=reader&view=markdown&x=%20y";
+      expect(planModeSwitch(["/home", other, FGIT], 2, F + "?_mode=code", "markdown")).toEqual({ index: 1, mode: "code", navigate: F + "?x=%20y&_mode=code" });
+      // Picked the default while the other shows another: named, its `_mode` goes.
+      expect(planModeSwitch(["/home", F + "?_mode=code", FGIT], 2, F, "markdown")).toEqual({ index: 1, mode: "markdown", navigate: F });
+    });
+    test("a `view` stays when the mode switched to reads one", () => {
+      expect(planModeSwitch(["/home", F + "?_mode=reader&view=layout", FGIT], 2, F + "?_mode=structure", "markdown")).toEqual({
+        index: 1,
+        mode: "structure",
+        navigate: F + "?view=layout&_mode=structure",
+      });
+    });
+    test("an app's page: its own `view` stays across app ⇄ Code ⇄ Git, never into Reader (D1579)", () => {
+      // A canvas widget node (default `canvas_widget`) is an app's page too.
+      const W = "/explorer/view/Users/me/canvas/widget.html";
+      expect(planModeSwitch(["/home", W + "?view=x", W + "?_mode=git"], 2, W + "?_mode=code", "canvas_widget")).toEqual({
+        index: 1,
+        mode: "code",
+        navigate: W + "?view=x&_mode=code",
+      });
+      const A = "/explorer/view/Users/me/app/index.html";
+      expect(planModeSwitch(["/home", A + "?view=calendar", A + "?_mode=git"], 2, A + "?_mode=code", "_render")).toEqual({
+        index: 1,
+        mode: "code",
+        navigate: A + "?view=calendar&_mode=code",
+      });
+      expect(planModeSwitch(["/home", A + "?view=calendar", A + "?_mode=git"], 2, A + "?_mode=reader", "_render")).toEqual({
+        index: 1,
+        mode: "reader",
+        navigate: A + "?_mode=reader",
+      });
+    });
+    test("the default spelled or not is one mode", () => {
+      expect(planModeSwitch(["/home", F + "?_mode=markdown", FGIT], 2, F, "markdown")).toEqual({ index: 1, mode: null, navigate: null });
+      expect(planModeSwitch(["/home", F, FGIT], 2, F + "?_mode=markdown", "markdown")).toEqual({ index: 1, mode: null, navigate: null });
+    });
+    test("no other tab on the target page, or no Git crossed: in place", () => {
+      expect(planModeSwitch(["/home", FILE, FOLDER], 2, git, "_listing")).toBeNull();
+      expect(planModeSwitch(["/home", F + "?_mode=code", F], 2, F + "?_mode=reader", "markdown")).toBeNull();
+      // Another path is a hop, not a mode switch (takeHop's).
+      expect(planModeSwitch(["/home", git, FILE], 2, git, "_listing")).toBeNull();
+      expect(planModeSwitch(["/home", git, FOLDER], 9, git, "_listing")).toBeNull();
+    });
+  });
+  describe("a hop that only asks another tab for another mode (modeOnlyHop)", () => {
+    const F = "/explorer/view/Users/me/notes.md";
+    test("names the mode asked ('' — the default)", () => {
+      expect(modeOnlyHop(F, F + "?_mode=code")).toBe("code");
+      expect(modeOnlyHop(F + "?_mode=code&sort=a", F + "?sort=a")).toBe("");
+      // `view` follows the mode; the order of params is no difference.
+      expect(modeOnlyHop(F + "?a=1&_mode=reader&view=x&b=2", F + "?b=2&a=1&_mode=code")).toBe("code");
+    });
+    test("anything else differing, the same mode, or another page: an ordinary open", () => {
+      expect(modeOnlyHop(F, F + "?_mode=code&sort=a")).toBeNull();
+      expect(modeOnlyHop(F + "?_mode=code", F + "?_mode=code#x")).toBeNull();
+      expect(modeOnlyHop(F, F + "?_mode=git")).toBeNull();
+      expect(modeOnlyHop(F, "/explorer/view/Users/me/other.md?_mode=code")).toBeNull();
+    });
+    test("a hop naming a `view` of its own (an app's state) is an ordinary open, so it lands", () => {
+      const A = "/explorer/view/Users/me/app/index.html";
+      expect(modeOnlyHop(A + "?_mode=code&view=calendar", A + "?view=open")).toBeNull();
+      expect(modeOnlyHop(A + "?_mode=code&view=open", A + "?view=open")).toBe("");
+      // Same `view` value, but the switch crosses Reader: it would drop it, so an ordinary open (CodeRabbit on #2654).
+      expect(modeOnlyHop(A + "?_mode=reader&view=code", A + "?view=code")).toBeNull();
+      // A built-in template's page keeps the in-place switch (D1551): `view` follows the mode.
+      expect(modeOnlyHop(F + "?_mode=reader&view=markdown", F + "?_mode=code&view=foo")).toBe("code");
+    });
   });
   test("Git: a landing goes back to the listing it left beside a Git tab", () => {
     const git = FOLDER + "?_mode=git";
@@ -285,7 +474,7 @@ describe("host URL codec", () => {
   test("the active tab's own url, then every tab with the active slot a dot", () => {
     const url = buildHostUrl(["/home", FOLDER + "?sort=name", "/tasks"], 1);
     expect(url).toBe(FOLDER + "?sort=name&_tabs=%2Fhome,.,%2Ftasks");
-    expect(parseHostUrl(url)).toEqual({ tabs: ["/home", FOLDER + "?sort=name", "/tasks"], active: 1, right: null });
+    expect(parseHostUrl(url)).toEqual({ tabs: ["/home", FOLDER + "?sort=name", "/tasks"], active: 1, right: null, pinned: 1 });
   });
   test("a layout query with literal & survives byte for byte", () => {
     const panel = "/explorer/view/_panel?_layout=(a&b)";
@@ -297,7 +486,7 @@ describe("host URL codec", () => {
     const render = "/render?path=/a/b.html";
     const url = buildHostUrl(["/home", render], 1);
     expect(url).toBe("/home?_tabs=%2Fhome,!" + encodeURIComponent(render));
-    expect(parseHostUrl(url)).toEqual({ tabs: ["/home", render], active: 1, right: null });
+    expect(parseHostUrl(url)).toEqual({ tabs: ["/home", render], active: 1, right: null, pinned: 1 });
     expect(pageUrlOf(url)).toBe(render);
     const embed = "/explorer/embed/a";
     expect(buildHostUrl(["/home", embed], 1).startsWith("/home?")).toBe(true);
@@ -309,18 +498,24 @@ describe("host URL codec", () => {
     expect(buildHostUrl(["/home"], 0, "x")).toBe("/home?_right=x");
     expect(pageUrlOf(url)).toBe("/tasks");
   });
-  test("a list without Home gets it at 0", () => {
-    expect(parseHostUrl(FILE)).toEqual({ tabs: ["/home", FILE], active: 1, right: null });
-    expect(parseHostUrl("/")).toEqual({ tabs: ["/home"], active: 0, right: null });
+  test("a list without Home gets it at 0 (its entry's per-tab arrays then do not line up)", () => {
+    expect(parseHostUrl(FILE)).toEqual({ tabs: ["/home", FILE], active: 1, right: null, pinned: 1, reordered: true });
+    expect(parseHostUrl("/")).toEqual({ tabs: ["/home"], active: 0, right: null, pinned: 1 });
     expect(parseHostUrl(FILE + "?_tabs=" + encodeURIComponent("/tasks") + ",.,%2Fhome")).toEqual({
       tabs: ["/home", "/tasks", FILE],
       active: 2,
       right: null,
+      pinned: 1,
+      reordered: true,
     });
   });
   test("junk degrades: foreign items dropped, a missing active slot is the location", () => {
     const url = "/tasks?_tabs=" + encodeURIComponent("https://evil.example/") + ",%E0%A4%A,%2Fhome";
-    expect(parseHostUrl(url)).toEqual({ tabs: ["/home", "/tasks"], active: 1, right: null });
+    expect(parseHostUrl(url)).toEqual({ tabs: ["/home", "/tasks"], active: 1, right: null, pinned: 1, reordered: true });
+  });
+  test("one Home: a second is dropped, the active one kept, `/` spelled `/home`", () => {
+    const url = "/?_tabs=%2Fhome%3Fa%3D1," + encodeURIComponent(FILE) + ",.";
+    expect(parseHostUrl(url)).toEqual({ tabs: ["/home", FILE], active: 0, right: null, pinned: 1, reordered: true });
   });
 });
 
@@ -340,6 +535,14 @@ describe("tabLabel", () => {
     expect(tabLabel(FILE, "", "Fused")).toBe("a.html");
     expect(tabLabel("/home?x=1", "Something", "Fused")).toBe("Home");
     expect(tabLabel("/render?path=/a/app.html", null, "Fused")).toBe("app.html");
+  });
+  test("the Bots tab is \"Bots\": the page's title marks stay in the window's title (WS-50)", () => {
+    expect(tabLabel("/bots/b1", "(2) Bots – Fused", "Fused")).toBe("Bots");
+    expect(tabLabel("/bots", "? Bots – Fused", "Fused")).toBe("Bots");
+    expect(tabLabel("/bots/apps", "● Bots – Fused", "Fused")).toBe("Bots");
+    expect(tabLabel("/bots/b1", "", "Fused")).toBe("Bots");
+    // Another page's title is its own, marks and all.
+    expect(tabLabel(FILE, "(2) a.html – Fused", "Fused")).toBe("(2) a.html");
   });
 });
 
@@ -376,13 +579,6 @@ describe("a tab that has not loaded yet", () => {
 
 describe("parseRight / encodeRight", () => {
   const views: RightView[] = [
-    { kind: "tasks", peek: null },
-    { kind: "tasks", peek: "pending:abc" },
-    // Seeded by a rail count item: the Project view on these folders.
-    { kind: "tasks", peek: null, projects: ["/Users/me/a b", "/Users/me/c:d"] },
-    { kind: "tasks", peek: "s1", projects: ["/Users/me/a"] },
-    { kind: "bots", url: "/bots" },
-    { kind: "bots", url: "/bots/b1?tab=log&x=a:b" },
     { kind: "chat", file: "/Users/me/a b:c.html", query: "" },
     { kind: "chat", file: "/Users/me/dir", query: "session_id=s1&msg=m%3A1" },
     { kind: "mode", mode: "code", file: "/Users/me/a.html" },
@@ -396,31 +592,18 @@ describe("parseRight / encodeRight", () => {
     }
   });
   test("short spellings", () => {
-    expect(encodeRight({ kind: "tasks", peek: null })).toBe("tasks");
-    expect(encodeRight({ kind: "bots", url: "/bots" })).toBe("bots");
     expect(encodeRight({ kind: "chat", file: "/a", query: "" })).toBe("chat:%2Fa:");
   });
   test("junk is closed", () => {
-    for (const raw of [null, "", "nope", "chat", "chat:%2Fa", "chat::x", "git:", "git:%2FUsers%2Fme%2Fdir", "mode:code", "bots:%2Fhome", "tasks:%E0", "tasks:a:b", "tasks::", "tasks::%2Fa:"]) {
+    for (const raw of [null, "", "nope", "chat", "chat:%2Fa", "chat::x", "git:", "git:%2FUsers%2Fme%2Fdir", "mode:code", "bots", "bots:%2Fbots%2Fb1", "bots:%2Fhome", "tasks", "tasks:k1", "tasks::%2Fa", "tasks:%E0"]) {
       expect(parseRight(raw)).toBeNull();
     }
-  });
-  test("a seeded Tasks address is the panel's seeded Tasks", () => {
-    expect(classifyNav("/tasks?view=project&project=%2FUsers%2Fme%2Fa&project=%2FUsers%2Fme%2Fb")).toEqual({
-      side: "right",
-      view: { kind: "tasks", peek: null, projects: ["/Users/me/a", "/Users/me/b"] },
-    });
-    expect(classifyNav("/tasks")).toEqual({ side: "right", view: { kind: "tasks", peek: null } });
-    // Not a folder: dropped, so the `_right` it writes always reads back.
-    expect(classifyNav("/tasks?project=foo")).toEqual({ side: "right", view: { kind: "tasks", peek: null } });
-    expect(encodeRight({ kind: "tasks", peek: null, projects: ["/Users/me/a"] })).toBe("tasks::%2FUsers%2Fme%2Fa");
   });
   test("a leading ? on a chat query is dropped", () => {
     expect(parseRight("chat:%2Fa:%3Fsession_id%3Ds")).toEqual({ kind: "chat", file: "/a", query: "session_id=s" });
   });
   test("sameRight and rightSession", () => {
-    expect(sameRight({ kind: "tasks", peek: null }, { kind: "tasks", peek: null })).toBe(true);
-    expect(sameRight({ kind: "tasks", peek: null }, null)).toBe(false);
+    expect(sameRight({ kind: "chat", file: "/a", query: "" }, null)).toBe(false);
     expect(sameRight(null, null)).toBe(true);
     // A chat is its file and conversation; its own params are not another chat.
     expect(sameRight({ kind: "chat", file: "/a", query: "session_id=s&split=1" }, { kind: "chat", file: "/a", query: "session_id=s" })).toBe(true);
@@ -463,11 +646,15 @@ describe("classifyNav", () => {
     expect(classifyNav("/explorer/view/Users/me/dir?_side=git")).toEqual({ side: "left" });
     expect(classifyNav("/explorer/view/Users/me/a.py?_mode=git")).toEqual({ side: "left" });
   });
-  test("tasks and bots go right", () => {
-    expect(classifyNav("/tasks")).toEqual({ side: "right", view: { kind: "tasks", peek: null } });
-    expect(classifyNav("/tasks?peek=k1")).toEqual({ side: "right", view: { kind: "tasks", peek: "k1" } });
-    expect(classifyNav("/bots")).toEqual({ side: "right", view: { kind: "bots", url: "/bots" } });
-    expect(classifyNav("/bots/b1?tab=x")).toEqual({ side: "right", view: { kind: "bots", url: "/bots/b1?tab=x" } });
+  test("the Tasks page is a page on the left, whatever it asks for (WS-49)", () => {
+    for (const u of ["/tasks", "/tasks?peek=k1", "/tasks?seed=%2FUsers%2Fme%2Fa", "/tasks?new=1", "/tasks?project=%2Fa"]) {
+      expect(classifyNav(u)).toEqual({ side: "left" });
+    }
+  });
+  test("the Bots page is a page on the left, whatever it shows (WS-50)", () => {
+    for (const u of ["/bots", "/bots/b1?tab=x", "/bots/apps/x", "/bots/tasks?task=k"]) {
+      expect(classifyNav(u)).toEqual({ side: "left" });
+    }
   });
   test("a canvas task door asks the host by session", () => {
     expect(classifyNav("/canvases/prod/my_canvas?session_id=s9")).toEqual({ side: "session", sessionId: "s9" });
@@ -530,53 +717,85 @@ describe("placeOfUrl (an unloaded tab's rail place, WS-27)", () => {
   });
 });
 
-describe("rightOnlyView (WS-34)", () => {
-  test("Tasks and Bots are panel views, never tabs", () => {
-    expect(rightOnlyView("/tasks")).toEqual({ kind: "tasks", peek: null });
-    expect(rightOnlyView("/tasks?peek=abc")).toEqual({ kind: "tasks", peek: "abc" });
-    expect(rightOnlyView("/bots")).toEqual({ kind: "bots", url: "/bots" });
-    expect(rightOnlyView("/bots/x?tab=1")).toEqual({ kind: "bots", url: "/bots/x?tab=1" });
-  });
-  test("a chat door, a canvas with a session and any other page keep their tab", () => {
-    expect(rightOnlyView(FOLDER + "?_side=claude&session_id=s1")).toBeNull();
-    expect(rightOnlyView("/canvases/prod/c1?session_id=s1")).toBeNull();
-    expect(rightOnlyView("/home")).toBeNull();
-    expect(rightOnlyView("/botsy")).toBeNull();
+describe("a host booting on Tasks or Bots keeps the tab (WS-49, WS-50)", () => {
+  test("a deep link is its own tab, shown; nothing goes to the panel", () => {
+    for (const u of ["/tasks?peek=k1", "/bots/x"]) {
+      const parsed = parseHostUrl(u);
+      expect(parsed).toEqual({ tabs: ["/home", u], active: 1, right: null, pinned: 1, reordered: true });
+      expect(adoptLegacyRight(parsed)).toBe(parsed);
+    }
   });
 });
 
-describe("liftRightTabs (WS-34)", () => {
-  test("a host booting on /tasks?peek= is Home plus the Tasks view", () => {
-    const out = liftRightTabs(parseHostUrl("/tasks?peek=k1"));
-    expect(out.tabs).toEqual(["/home"]);
-    expect(out.active).toBe(0);
-    expect(parseRight(out.right)).toEqual({ kind: "tasks", peek: "k1" });
+describe("an old host URL's `_right` naming the panel's Tasks or Bots (WS-49, WS-50)", () => {
+  test("its Tasks page, as a tab's address", () => {
+    expect(legacyRightUrl("tasks")).toBe("/tasks");
+    expect(legacyRightUrl("tasks:pending%3Aabc")).toBe("/tasks?peek=pending%3Aabc");
+    expect(legacyRightUrl("tasks::%2FUsers%2Fme%2Fa:%2FUsers%2Fme%2Fb")).toBe("/tasks?seed=%2FUsers%2Fme%2Fa&seed=%2FUsers%2Fme%2Fb");
+    expect(legacyRightUrl("tasks:k1:%2Fa")).toBe("/tasks?seed=%2Fa&peek=k1");
   });
-  test("a deep link into Bots", () => {
-    const out = liftRightTabs(parseHostUrl("/bots/x"));
-    expect(out.tabs).toEqual(["/home"]);
-    expect(parseRight(out.right)).toEqual({ kind: "bots", url: "/bots/x" });
+  test("its Bots page, as a tab's address", () => {
+    expect(legacyRightUrl("bots")).toBe("/bots");
+    expect(legacyRightUrl("bots:")).toBe("/bots");
+    expect(legacyRightUrl("bots:%2Fbots%2Fb1%3Ftab%3Dlog%26x%3Da%3Ab")).toBe("/bots/b1?tab=log&x=a:b");
+    expect(legacyRightUrl("bots:%2Fbots%2Fapps")).toBe("/bots/apps");
   });
-  test("a _tabs item naming one is dropped; the active tab keeps its place", () => {
-    const host = buildHostUrl(["/home", "/tasks", FOLDER], 2);
-    const out = liftRightTabs(parseHostUrl(host));
-    expect(out.tabs).toEqual(["/home", FOLDER]);
-    expect(out.active).toBe(1);
-    expect(out.kept).toEqual([0, 2]);
-    expect(parseRight(out.right)).toEqual({ kind: "tasks", peek: null });
+  test("anything else, a malformed one included, is none", () => {
+    for (const raw of [null, "", "chat:%2Fa:", "tasks:%E0", "tasks::rel", "taskss", "botsy", "bots:%2Fhome", "bots:%2Fbots:x", "bots:%E0", "bots:%2F%2Fevil.example%2Fbots"]) {
+      expect(legacyRightUrl(raw)).toBeNull();
+    }
   });
-  test("an explicit _right wins; the active lifted one beats an earlier one", () => {
-    const named = liftRightTabs(parseHostUrl(buildHostUrl(["/home", "/tasks"], 1, "git:%2Fa")));
-    expect(named.right).toBe("git:%2Fa");
-    expect(named.active).toBe(0);
-    const both = liftRightTabs(parseHostUrl(buildHostUrl(["/home", "/tasks", "/bots"], 2)));
-    expect(both.tabs).toEqual(["/home"]);
-    expect(parseRight(both.right)).toEqual({ kind: "bots", url: "/bots" });
+  test("a host on one comes up with a Tasks tab at the end, shown, the panel closed", () => {
+    const parsed = parseHostUrl(buildHostUrl(["/home", FOLDER], 1, "tasks:k1"));
+    expect(adoptLegacyRight(parsed)).toEqual({ tabs: ["/home", FOLDER, "/tasks?peek=k1"], active: 2, right: null, pinned: 1 });
   });
-  test("a strip with none is untouched", () => {
-    const parsed = parseHostUrl(buildHostUrl(["/home", FILE], 1, "tasks"));
-    expect(liftRightTabs(parsed)).toEqual({ ...parsed, kept: [0, 1] });
+  test("…or on the Tasks tab it already has, which takes that address", () => {
+    const parsed = parseHostUrl(buildHostUrl(["/home", "/tasks?view=board", FOLDER], 2, "tasks::%2Fa"));
+    expect(adoptLegacyRight(parsed)).toEqual({ tabs: ["/home", "/tasks?seed=%2Fa", FOLDER], active: 1, right: null, pinned: 1 });
   });
+  test("a bare `bots` shows the Bots tab standing and keeps the bot it is on", () => {
+    const standing = parseHostUrl(buildHostUrl(["/home", "/bots/b1", FOLDER], 2, "bots"));
+    expect(adoptLegacyRight(standing)).toEqual({ tabs: ["/home", "/bots/b1", FOLDER], active: 1, right: null, pinned: 1 });
+  });
+  test("a Bots view comes up as the Bots tab: a new one at the end, or the one standing, on its address", () => {
+    const fresh = parseHostUrl(buildHostUrl(["/home", FOLDER], 1, "bots:%2Fbots%2Fb1"));
+    expect(adoptLegacyRight(fresh)).toEqual({ tabs: ["/home", FOLDER, "/bots/b1"], active: 2, right: null, pinned: 1 });
+    const standing = parseHostUrl(buildHostUrl(["/home", "/bots/apps", FOLDER], 2, "bots:%2Fbots%2Fb2"));
+    expect(adoptLegacyRight(standing)).toEqual({ tabs: ["/home", "/bots/b2", FOLDER], active: 1, right: null, pinned: 1 });
+  });
+  test("any other URL is left as it is (the same object)", () => {
+    const parsed = parseHostUrl(buildHostUrl(["/home", FOLDER], 1, "chat:%2Fa:"));
+    expect(adoptLegacyRight(parsed)).toBe(parsed);
+  });
+});
+
+describe("the native bot tile in a host (WS-50)", () => {
+  const fire = (detail: unknown) => {
+    const opened: string[] = [];
+    const target = new EventTarget();
+    target.addEventListener("fused:bots-open", botsOpenListener((u) => opened.push(u)));
+    // `dispatchEvent` is false once a listener took it: the native side then
+    // never rewrites the window's address (mac_window.py `show_bot`).
+    const notTaken = target.dispatchEvent(new CustomEvent("fused:bots-open", { detail, cancelable: true }));
+    return { opened, notTaken };
+  };
+  test("taken, and the Bots tab opened on that bot", () => {
+    expect(fire({ id: "ab12cd34" })).toEqual({ opened: ["/bots/ab12cd34"], notTaken: false });
+    expect(fire({ id: "my bot" })).toEqual({ opened: ["/bots/my%20bot"], notTaken: false });
+  });
+  test("an id that names no bot is still taken: the Bots page itself, never the host's address rewritten", () => {
+    for (const detail of [null, {}, { id: "" }, { id: 7 }, { id: "apps" }, { id: "a/b" }]) {
+      expect(fire(detail)).toEqual({ opened: ["/bots"], notTaken: false });
+    }
+  });
+});
+
+test("the panel's task chat, as the tabs hear it (WS-49)", () => {
+  expect(panelChatOf(null)).toBeNull();
+  expect(panelChatOf({ kind: "mode", mode: "code", file: "/a" })).toBeNull();
+  expect(panelChatOf({ kind: "chat", file: "/a", query: "" })).toBeNull();
+  expect(panelChatOf({ kind: "chat", file: "/a", query: "session_id=s1&msg=m" })).toEqual({ sessionId: "s1", queued: null });
+  expect(panelChatOf({ kind: "chat", file: "/a", query: "queued=e1" })).toEqual({ sessionId: null, queued: "e1" });
 });
 
 test("a canvas fix's door opens the clone's chat on its run (WS-35)", () => {
@@ -834,6 +1053,23 @@ describe("a tab's kind once its page has said where it stands", () => {
     expect(tabKindOf("/apps/Users/me/app", { kind: "folder", dir: "/Users/me/app" })).toBe("app");
     expect(tabKindOf("/ai-models", { kind: "folder", dir: "/x" })).toBe("models");
   });
+  test("a Git view wears Git, read off its live URL (D1551)", () => {
+    const place = { kind: "folder" as const, dir: "/Users/me/repo" };
+    expect(tabKindOf("/explorer/view/Users/me/repo?_mode=git", place)).toBe("git");
+    expect(tabKindOf("/explorer/view/Users/me/repo?sort=a&_mode=%67it", place)).toBe("git");
+    expect(tabKindOf("/explorer/view/Users/me/repo/a.py?_mode=git", null)).toBe("git");
+    // Switched back in place: its folder again; another mode is not Git.
+    expect(tabKindOf("/explorer/view/Users/me/repo", place)).toBe("folder");
+    expect(tabKindOf("/explorer/view/Users/me/a.md?_mode=graph", null)).toBe("file");
+    // Only an explorer view's `_mode` says so.
+    expect(tabKindOf("/apps/Users/me/app?_mode=git", null)).toBe("app");
+    // The title is the page's, unchanged.
+    expect(tabLabel("/explorer/view/Users/me/repo?_mode=git", "repo – Fused", "Fused")).toBe("repo");
+  });
+  test("a Git view's glyph wins over its folder's app icon", () => {
+    expect(tabIconOf("git", "/icon.svg")).toBeNull();
+    expect(tabIconOf("folder", "/icon.svg")).toBe("/icon.svg");
+  });
 });
 
 describe("a new tab (WS-44)", () => {
@@ -851,7 +1087,7 @@ describe("a new tab (WS-44)", () => {
     const urls = ["/home", FILE, NEW_TAB_URL, NEW_TAB_URL];
     const url = buildHostUrl(urls, 3);
     expect(url.startsWith("/new-tab?_tabs=")).toBe(true);
-    expect(parseHostUrl(url)).toEqual({ tabs: urls, active: 3, right: null });
+    expect(parseHostUrl(url)).toEqual({ tabs: urls, active: 3, right: null, pinned: 1 });
   });
   test("an open of the page itself would switch to one, so the + does not go through the open rules", () => {
     expect(planOpen(["/home", NEW_TAB_URL], 1, NEW_TAB_URL, true)).toEqual({ kind: "activate", index: 1, navigate: false });
@@ -885,5 +1121,270 @@ describe("a tab opened on a page a closed tab's kept frame still shows (WS-46)",
   test("does not wait for another page's kept frame, or with none kept", () => {
     expect(pageIsKept("/canvases/prod/a", ["/canvases/prod/b"])).toBe(false);
     expect(pageIsKept("/canvases/prod/a", [])).toBe(false);
+  });
+});
+
+describe("one Bots tab, whatever page each is on (WS-46 with WS-50)", () => {
+  test("a tab landing on a Bots page while the Bots tab stands on another bot yields to it", () => {
+    // The old Bots tab followed a file link; Back in it lands on /bots/b1
+    // while a second Bots tab (opened meanwhile) is on b2.
+    expect(tabAlreadyOn(["/home", FILE, "/bots/b2"], 1, "/bots/b1")).toBe(2);
+    expect(landingReturn(["/home", "/bots/b1", "/bots/b2"], 2)).toBeNull();
+    expect(pageIsKept("/bots/b2", ["/bots/b1"])).toBe(true);
+  });
+  test("the Bots tab moving among its own pages is not moving", () => {
+    expect(tabAlreadyOn(["/home", "/bots/b1", FOLDER], 1, "/bots/b2")).toBe(-1);
+    expect(tabAlreadyOn(["/home", "/bots/b1", FOLDER], 1, "/bots/apps")).toBe(-1);
+  });
+});
+
+describe("a restored strip holds one Tasks and one Bots tab (WS-49, WS-50)", () => {
+  test("two Bots tabs: the first stays when neither is active, each array index following", () => {
+    const parsed = parseHostUrl("/home?_tabs=.,%2Fbots%2Fa," + encodeURIComponent(FOLDER) + ",%2Fbots%2Fb");
+    expect(oneOwnTabEach(parsed)).toEqual({ tabs: ["/home", "/bots/a", FOLDER], active: 0, right: null, pinned: 1, kept: [0, 1, 2] });
+  });
+  test("…the active one when it is one of them", () => {
+    const parsed = parseHostUrl(buildHostUrl(["/home", "/bots/a", "/tasks", "/bots/b", "/tasks?seed=%2Fx"], 3));
+    expect(oneOwnTabEach(parsed)).toEqual({ tabs: ["/home", "/tasks", "/bots/b"], active: 2, right: null, pinned: 1, kept: [0, 2, 3] });
+  });
+  test("the active tab dropped is never one: a later active tab keeps its place", () => {
+    const parsed = parseHostUrl(buildHostUrl(["/home", "/bots/a", "/bots/b", FOLDER], 3));
+    expect(oneOwnTabEach(parsed)).toEqual({ tabs: ["/home", "/bots/a", FOLDER], active: 2, right: null, pinned: 1, kept: [0, 1, 3] });
+  });
+  test("a strip with one of each comes through untouched", () => {
+    const parsed = parseHostUrl(buildHostUrl(["/home", "/bots/a", "/tasks", FOLDER], 1, "chat:%2Fa:"));
+    expect(oneOwnTabEach(parsed)).toEqual({ ...parsed, kept: [0, 1, 2, 3] });
+  });
+});
+
+describe("Back into an old entry naming the panel's Bots, on a live Bots tab (WS-50)", () => {
+  test("another bot or sub-page: the tab goes there", () => {
+    expect(legacyBotsDestination("/bots/a", "/bots/b")).toBe("/bots/b");
+    expect(legacyBotsDestination("/bots/a", "/bots/apps")).toBe("/bots/apps");
+  });
+  test("a bare `bots`, the same bot, or a tab just made on it: it stays", () => {
+    expect(legacyBotsDestination("/bots/a", "/bots")).toBeNull();
+    expect(legacyBotsDestination("/bots/a", "/bots/a")).toBeNull();
+    expect(legacyBotsDestination("/bots/a/", "/bots/a")).toBeNull();
+  });
+  test("Tasks keeps the live Tasks tab as it stands (D1554)", () => {
+    expect(legacyBotsDestination("/tasks", "/tasks?peek=k1")).toBeNull();
+  });
+});
+
+describe("pinned tabs in the host URL (`_pinned`, owner 2026-12-02)", () => {
+  const F = "/explorer/view/a";
+  test("the default strip — Home at 0, it alone pinned — writes nothing new", () => {
+    const url = buildHostUrl(["/home", F], 1, null, 1);
+    expect(url).not.toContain("_pinned");
+    expect(parseHostUrl(url).pinned).toBe(1);
+  });
+  test("more pins are written, and read back as they were", () => {
+    const two = buildHostUrl(["/home", F, "/tasks"], 2, null, 2);
+    expect(two).toContain("_pinned=2");
+    expect(parseHostUrl(two)).toEqual({ tabs: ["/home", F, "/tasks"], active: 2, right: null, pinned: 2 });
+    // …and round trip: what it reads back builds the same URL.
+    const p = parseHostUrl(two);
+    expect(buildHostUrl(p.tabs, p.active, p.right, p.pinned)).toBe(two);
+  });
+});
+
+// HOME LEFT THE STRIP (owner, 2026-12-03): the left sidebar's Fused icon is
+// Home; the host keeps it as tab 0, pinned, never closed, moved or unpinned.
+describe("Home is tab 0, pinned, always", () => {
+  const F = "/explorer/view/a";
+  test("an old URL with Home unpinned (`_pinned=0`) reads back with Home pinned", () => {
+    expect(parseHostUrl(F + "?_tabs=%2Fhome,.&_pinned=0")).toEqual({ tabs: ["/home", F], active: 1, right: null, pinned: 1 });
+  });
+  test("an old URL with Home closed gets Home back at 0; no tab is lost", () => {
+    expect(parseHostUrl(F + "?_pinned=0")).toEqual({ tabs: ["/home", F], active: 1, right: null, pinned: 1, reordered: true });
+    expect(parseHostUrl(F + "?_tabs=.,%2Ftasks&_pinned=1")).toEqual({
+      tabs: ["/home", F, "/tasks"],
+      active: 1,
+      right: null,
+      // F was pinned: it still is, after Home.
+      pinned: 2,
+      reordered: true,
+    });
+  });
+  test("an old URL with Home moved behind a pinned tab: Home first, that tab still pinned", () => {
+    const url = F + "?_tabs=.,%2Fhome,%2Ftasks&_pinned=2";
+    expect(parseHostUrl(url)).toEqual({ tabs: ["/home", F, "/tasks"], active: 1, right: null, pinned: 2, reordered: true });
+    // Home unpinned and moved last: nothing else pinned.
+    expect(parseHostUrl(F + "?_tabs=.,%2Ftasks,%2Fhome&_pinned=0")).toEqual({
+      tabs: ["/home", F, "/tasks"],
+      active: 1,
+      right: null,
+      pinned: 1,
+      reordered: true,
+    });
+  });
+  test("a normalised old URL round-trips from then on", () => {
+    const p = parseHostUrl(F + "?_tabs=.,%2Fhome,%2Ftasks&_pinned=2");
+    const url = buildHostUrl(p.tabs, p.active, p.right, p.pinned);
+    expect(url).toBe(F + "?_tabs=%2Fhome,.,%2Ftasks&_pinned=2");
+    expect(parseHostUrl(url)).toEqual({ ...p, reordered: undefined });
+  });
+  test("a `_pinned` past the list's end pins every tab, Home among them", () => {
+    expect(parseHostUrl(F + "?_tabs=%2Fhome,.&_pinned=9").pinned).toBe(2);
+  });
+  test("the host shows Home (the sidebar's Fused icon lit) only when Home is the page", () => {
+    expect(hostOnHome("/home")).toBe(true);
+    expect(hostOnHome("/")).toBe(true);
+    expect(hostOnHome("/home?_tabs=.,%2Ftasks")).toBe(true);
+    expect(hostOnHome("/tasks?_tabs=%2Fhome,.")).toBe(false);
+    // A non-SPA page sits the host on Home's path; it is not Home.
+    expect(hostOnHome("/home?_tabs=%2Fhome,!" + encodeURIComponent("/render?path=/a.html"))).toBe(false);
+  });
+  test("an open of Home shows tab 0; from Home any other page is a new tab", () => {
+    expect(planOpen(["/home", F], 1, "/home")).toEqual({ kind: "activate", index: 0, navigate: false });
+    expect(planOpen(["/home", F], 0, "/tasks2", false, true).kind).toBe("append");
+  });
+});
+
+describe("pinned tabs, the open rules", () => {
+  const F = "/explorer/view/a";
+  test("a page's own URL never carries `_pinned`", () => {
+    expect(pageUrlOf(buildHostUrl(["/home", F], 1, null, 2))).toBe(F);
+  });
+  test("an open from a pinned tab appends; from an unpinned one it navigates in place", () => {
+    expect(planOpen(["/home", F], 1, "/tasks2", false, true).kind).toBe("append");
+    expect(planOpen(["/home", F], 1, "/explorer/view/b", false, false).kind).toBe("navigateActive");
+  });
+});
+
+// A hidden tab holds its size (2026-12-03): the helpers WorkspaceHost pins
+// and releases frames with, and which frames a settled box brings along.
+describe("hidden frames hold their size", () => {
+  const frame = () => ({ style: { width: "", height: "" } });
+  const heldAt = (w: number, h: number) => {
+    const f = frame();
+    holdFrameSize(f, { w, h });
+    return f;
+  };
+
+  test("a held frame is pinned to the pixel size, a released one follows its box", () => {
+    const f = frame();
+    holdFrameSize(f, { w: 740, h: 512.5 });
+    expect(f.style).toEqual({ width: "740px", height: "512.5px" });
+    expect(frameHeldAt(f, { w: 740, h: 512.5 })).toBe(true);
+    expect(frameHeldAt(f, { w: 741, h: 512.5 })).toBe(false);
+    releaseFrameSize(f);
+    expect(f.style).toEqual({ width: "", height: "" });
+    expect(frameHeldAt(f, { w: 740, h: 512.5 })).toBe(false);
+  });
+
+  test("a fractional size is held whatever the browser makes of the string", () => {
+    const f = frame();
+    holdFrameSize(f, { w: 739.515625, h: 842 });
+    // The style reads back as the browser serialised it, not as written.
+    f.style.width = "739.516px";
+    expect(frameHeldAt(f, { w: 739.515625, h: 842 })).toBe(true);
+    expect(framesToSync(["a"], "z", new Map([["a", f]]), { w: 739.515625, h: 842 })).toEqual([]);
+  });
+
+  test("only hidden frames not already at the box's size follow it, in strip order", () => {
+    const size = { w: 800, h: 600 };
+    const frames = new Map([
+      ["a", heldAt(800, 600)], // already there
+      ["b", heldAt(700, 600)], // stale width
+      ["c", frame()], // the shown tab: follows the box by itself
+      ["d", heldAt(800, 500)], // stale height
+    ]);
+    // "e" has no frame yet (never shown): nothing to bring along.
+    expect(framesToSync(["a", "b", "c", "d", "e"], "c", frames, size)).toEqual(["b", "d"]);
+    // The strip's order, not the map's.
+    expect(framesToSync(["d", "b"], "c", frames, size)).toEqual(["d", "b"]);
+  });
+
+  test("nothing to do once every hidden frame is at the size", () => {
+    const size = { w: 800, h: 600 };
+    const frames = new Map([
+      ["a", heldAt(800, 600)],
+      ["b", frame()],
+    ]);
+    expect(framesToSync(["a", "b"], "b", frames, size)).toEqual([]);
+  });
+});
+
+// "RECENTLY OPENED" IS THE LAST OPEN (owner, 2026-12-03): what a tab's move
+// stamps on the desk — never a switch, a close or a move inside one app.
+describe("deskOpenStamp", () => {
+  const desk = () => [
+    { path: "/Users/me/Fused/canvas/prod/user/demo", canvas: { env: "prod", name: "demo" } },
+    { path: "/Users/me/app", canvas: null },
+  ];
+  const never = () => {
+    throw new Error("the desk is read only for a canvas");
+  };
+  test("a new tab on an app or a canvas stamps its row", () => {
+    expect(deskOpenStamp(null, "/apps/Users/me/app", never)).toBe("/Users/me/app");
+    expect(deskOpenStamp(null, "/canvases/prod/demo?node=x", desk)).toBe("/Users/me/Fused/canvas/prod/user/demo");
+  });
+  test("a tab moving onto another app or canvas stamps it", () => {
+    expect(deskOpenStamp(FOLDER, "/apps/Users/me/app?_tab=files", never)).toBe("/Users/me/app");
+    expect(deskOpenStamp("/apps/Users/me/other", "/apps/Users/me/app", never)).toBe("/Users/me/app");
+    expect(deskOpenStamp("/apps/Users/me/app", "/canvases/prod/demo", desk)).toBe("/Users/me/Fused/canvas/prod/user/demo");
+  });
+  test("a move inside the same app or canvas stamps nothing", () => {
+    expect(deskOpenStamp("/apps/Users/me/app", "/apps/Users/me/app?_tab=tasks", never)).toBeNull();
+    expect(deskOpenStamp("/canvases/prod/demo", "/canvases/prod/demo?node=y", never)).toBeNull();
+  });
+  test("no app or canvas, or a canvas with no row: nothing", () => {
+    expect(deskOpenStamp(null, FOLDER, never)).toBeNull();
+    expect(deskOpenStamp(null, "/home", never)).toBeNull();
+    expect(deskOpenStamp(null, "/canvases", never)).toBeNull();
+    expect(deskOpenStamp(null, "/canvases/staging/other", desk)).toBeNull();
+  });
+});
+
+describe("a close asked for (⌘W, Delete on the strip)", () => {
+  test("any tab of the strip closes, the last one too", () => {
+    expect(closeAsk(1, 2)).toBe("close");
+    expect(closeAsk(3, 4)).toBe("close");
+  });
+  test("on Home with tabs standing it is answered and does nothing — the window stays", () => {
+    expect(closeAsk(0, 2)).toBe("hold");
+    expect(closeAsk(0, 6)).toBe("hold");
+  });
+  test("only on Home alone is it the window's own Close", () => {
+    expect(closeAsk(0, 1)).toBe("window");
+    expect(closeAsk(-1, 3)).toBe("window");
+  });
+});
+
+describe("a load that only replays a page is never an open", () => {
+  test("Back / Forward and a reload replay; a navigation, or nothing readable, does not", () => {
+    expect(navReplay("back_forward")).toBe(true);
+    expect(navReplay("reload")).toBe(true);
+    expect(navReplay("navigate")).toBe(false);
+    expect(navReplay("prerender")).toBe(false);
+    expect(navReplay(undefined)).toBe(false);
+  });
+});
+
+describe("a window opened on an app or a canvas stamps it once (bootOpenStamp)", () => {
+  const APP = "/apps/Users/me/app";
+  const desk = () => [{ path: "/Users/me/Fused/canvas/prod/user/demo", canvas: { env: "prod", name: "demo" } }];
+  test("a bare deep link, freshly navigated, stamps its app or canvas", () => {
+    expect(bootOpenStamp(APP, "navigate", desk)).toBe("/Users/me/app");
+    expect(bootOpenStamp(APP + "?_tab=files", "navigate", desk)).toBe("/Users/me/app");
+    expect(bootOpenStamp("/canvases/prod/demo", "navigate", desk)).toBe("/Users/me/Fused/canvas/prod/user/demo");
+  });
+  test("a reload, Back / Forward or an unreadable navigation does not", () => {
+    expect(bootOpenStamp(APP, "reload", desk)).toBeNull();
+    expect(bootOpenStamp(APP, "back_forward", desk)).toBeNull();
+    expect(bootOpenStamp(APP, undefined, desk)).toBeNull();
+  });
+  test("a restored strip (`_tabs`) does not — and a window on Home and the app always writes it", () => {
+    const url = buildHostUrl(["/home", APP], 1);
+    expect(url).toContain("_tabs=");
+    expect(bootOpenStamp(url, "navigate", desk)).toBeNull();
+  });
+  test("Home, Tasks or a folder is no app", () => {
+    expect(bootOpenStamp("/home", "navigate", desk)).toBeNull();
+    expect(bootOpenStamp("/", "navigate", desk)).toBeNull();
+    expect(bootOpenStamp("/tasks", "navigate", desk)).toBeNull();
+    expect(bootOpenStamp(FOLDER, "navigate", desk)).toBeNull();
   });
 });

@@ -337,6 +337,10 @@ export interface SegmentClock {
 export interface TextSegment extends SegmentClock {
   kind: "text" | "update";
   text: string;
+  /** Set by the server on a text that ended a run (a main-turn `result` came
+   *  right after it). The fold keeps it visible even when the run is woken
+   *  again with no notice at the seam. */
+  final?: boolean;
 }
 export interface ThinkingSegment extends SegmentClock {
   kind: "thinking";
@@ -390,7 +394,12 @@ export interface NoticeSegment extends SegmentClock {
   /** The background task this notice reports (absent on old transcripts). */
   task_id?: string;
   tool_use_id?: string;
-  source?: "task" | "compact";
+  source?: "task" | "compact" | "peer" | "wake";
+  /** The server's verdict that this notice re-entered a FINISHED run (a run
+   *  ended, then this woke it with no user turn). `false` is a mid-run
+   *  completion report. Absent on older servers: a `source: "task"` notice
+   *  then counts as a wake (exchanges.ts `isRunWake`). */
+  wake?: boolean;
 }
 /** Unknown kinds render as text (T:15630-15635). */
 export type Segment = TextSegment | ThinkingSegment | ToolSegment | NoticeSegment;

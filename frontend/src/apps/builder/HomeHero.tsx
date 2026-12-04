@@ -40,6 +40,7 @@ import { navigate, navigateUrl, replaceSearch } from "@platform/lib/router";
 import { appLandingUrl } from "@platform/lib/appLanding";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { TroubleCard } from "@platform/ui/TroubleCard";
+import { FixButton } from "@platform/ui/FixButton";
 import { useAutoGrow } from "@platform/lib/autoGrow";
 import { effortLabel, modelDescription } from "@platform/lib/model-vocab";
 import { Popover, PopoverContent, PopoverTrigger } from "@platform/shadcn/ui/popover";
@@ -83,6 +84,11 @@ const NAME_WHY: Record<ClaudeGap | "none", string> = {
 const nameAboveMsg = (why: ClaudeGap | "none") =>
   why === "none" ? NAME_ABOVE_MSG : `${NAME_WHY[why]} — type a name above.`;
 const NAME_ABOVE_MSGS = new Set((["none", "install", "login"] as const).map(nameAboveMsg));
+// Our own two sentences above, by identity — never a match on server text: the
+// install / sign-in gap names the screen that closes it (platform/lib/fixes).
+const nameGapFix = (msg: string): string | null =>
+  msg === nameAboveMsg("install") ? "agent-install:claude"
+    : msg === nameAboveMsg("login") ? "agent-login:claude" : null;
 
 // The prefill offered when naming failed: "my-app-<n>", n one past the highest
 // my-app-N already on the home row. Cosmetic only — createAppUnderFreeName
@@ -895,6 +901,9 @@ export function HeroComposer({
               <span className="home-composer-name-why">
                 {NAME_WHY[nameWhy]} — pick a name:
               </span>
+              {nameWhy !== "none" && (
+                <FixButton fix={nameWhy === "install" ? "agent-install:claude" : "agent-login:claude"} />
+              )}
               <TextInput
                 ref={nameRef}
                 className="home-composer-name-input"
@@ -1044,7 +1053,7 @@ export function HeroComposer({
           </svg>
         </button>
       </div>
-      {error && <ErrorBanner>{error}</ErrorBanner>}
+      {error && <ErrorBanner fix={nameGapFix(error)}>{error}</ErrorBanner>}
       {/* THE OTHER PLACE A USER REACHES FOR AN AGENT, and the one where being
           told to install it matters most: they typed what to build. The app
           folder is already there, so the card says so rather than reading as a
@@ -1054,6 +1063,7 @@ export function HeroComposer({
         <TroubleCard
           what="creating the task that builds a new app"
           error={sessionError}
+          backend={agent}
           facts={{ page: location.pathname + location.search }}
           onRetry={() => setSessionError(null)}
         >

@@ -249,6 +249,10 @@ export interface SyncFailure {
   prompt?: string;
   /** "owner/repo" the copy follows, on those rows. */
   follows?: string;
+  /** The screen that fixes the cause (platform/lib/fixes): `git` on a
+   *  `no-git` row, `github` on an `auth` row whose GitHub origin has gh
+   *  missing or signed out. The row's first action when present. */
+  fix?: string;
 }
 
 /** A recent auto-pull that brought commits in (the transient popup). */
@@ -311,7 +315,10 @@ export function syncFailureActions(reason: string): SyncFailureAction[] {
         ? ["fix"]
         : reason === "auth"
           ? ["sign-in", "retry"]
-          : ["retry", "fix"];
+          : reason === "no-git"
+            ? // Claude cannot install git; the row's `fix` (Install git) leads.
+              ["retry"]
+            : ["retry", "fix"];
   return ids.map((id) => ({ id, label: ACTION_LABELS[id] }));
 }
 

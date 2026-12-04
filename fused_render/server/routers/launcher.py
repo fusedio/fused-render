@@ -48,17 +48,22 @@ def api_launcher_suspend(body: dict = Body(default={}),
                          x_fused: str | None = Header(default=None)):
     """Preferences is recording a shortcut (``{"on": true}``): the app
     unbinds the live launcher and row shortcuts until ``{"on": false}``, so
-    the keys being pressed reach the recorder. A no-op with no panel."""
+    the keys being pressed reach the recorder. An in-app search (SPEC §57)
+    holds them the same way while it is up, naming itself (``"holder"``) and
+    re-asserting: the shortcuts come back only when the last hold goes
+    (`launcher.suspend_hold`). A no-op with no panel."""
     guard = _require_fused(x_fused)
     if guard is not None:
         return guard
     on = body.get("on")
     if not isinstance(on, bool):
         return _error("'on' must be a boolean")
+    holder = body.get("holder")
+    if holder is not None and (not isinstance(holder, str) or not holder or len(holder) > 128):
+        return _error("'holder' must be a non-empty string")
+    suspended = launcher.suspend_hold(holder, on)
     hook = launcher.native_hooks.get("suspend")
-    if hook is not None:
-        hook(on)
-    return {"ok": True, "suspended": on if hook is not None else False}
+    return {"ok": True, "suspended": suspended if hook is not None else False}
 
 
 def _anchor(body: dict) -> dict | None:

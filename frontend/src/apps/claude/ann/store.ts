@@ -13,12 +13,32 @@
 // costume. `mode.ts` consumes `narrowView.view` through a callback instead.
 import type { ParamsStore } from "../params/store";
 import { labelFor, resolveIn } from "./geometry";
-import type { Annotation } from "./types";
+import type { AnnPage, Annotation } from "./types";
 
 /** T:6600 — the param's key. */
 export const ANN_PARAM = "annotations";
 /** T:7731 — "1" comment, "2" recording, anything else off. */
 export const ANN_MODE_PARAM = "annmode";
+
+/**
+ * THE PAGE FIELDS A NOTE IS STAMPED WITH (SPEC §56 WS-55), from the page it was
+ * made on: `{}` for none. The store's `add` stamps the page on screen; a note
+ * card stamps its DRAFT when it opens, so a note finished after the page on
+ * screen changed (a chip of another page pressed with the card open) keeps
+ * the page its anchor is on (review, PR #2616). The host's `tab` is never
+ * stamped.
+ */
+export function pageStamp(p: AnnPage | null | undefined): Partial<Annotation> {
+  if (!p) return {};
+  const out: Partial<Annotation> = { page: p.key };
+  if (p.label) out.pageLabel = p.label;
+  if (p.path) out.pagePath = p.path;
+  if (p.url) out.pageUrl = p.url;
+  out.pageKind = p.kind;
+  if (p.mode) out.pageMode = p.mode;
+  if (p.node) out.pageNode = p.node;
+  return out;
+}
 
 /** T:6600 `annLoad`. Forgiving on purpose: the param is user-editable text in a
  *  URL, and a malformed one means "no notes", never a broken chat. */
@@ -126,6 +146,14 @@ export interface AnnStoreOptions {
   /** `crypto.randomUUID` in the browser (T:7419); injected in tests so ids are
    *  assertable. */
   newId?: () => string;
+  /**
+   * THE PAGE ON SCREEN, for a chat that marks pages it does not own (the
+   * workspace panel's, SPEC §56 WS-55). Every new note is stamped with it at
+   * `add` — the ONE writer every note goes through (the comment commit, the
+   * store's own marks, the recorder's marks, the XO point) — so no caller can
+   * forget. Absent, or answering null: no stamp, today's notes.
+   */
+  page?: () => AnnPage | null;
 }
 
 export interface AnnStore {
@@ -155,6 +183,10 @@ export interface AnnStore {
   /** T:5867 step 1a of `enterNoPane`: the notes point at a document this target
    *  does not have. */
   clear(): void;
+  /** The list, read again from the param — which now belongs to another chat
+   *  this mount has moved to (`useAnnotations().reload`). Notifies, never
+   *  writes. */
+  reload(): void;
 
   /**
    * T:8401 `annNotesDiscard`'s list half — THIS round's unsent notes go, and
@@ -241,6 +273,17 @@ export function createAnnStore(opts: AnnStoreOptions): AnnStore {
         id: note.id ?? newId(),
         createdAt: note.createdAt ?? now(),
       };
+      // A note that already names its page keeps it (a re-add, a test, and a
+      // card's draft, stamped when the card opened — `pageStamp`).
+      if (saved.page === undefined && opts.page) {
+        let p: AnnPage | null = null;
+        try {
+          p = opts.page();
+        } catch {
+          p = null; // a host lookup that threw is "no page", never a lost note
+        }
+        Object.assign(saved, pageStamp(p));
+      }
       replace(list.concat([saved]));
       return saved;
     },
@@ -268,6 +311,12 @@ export function createAnnStore(opts: AnnStoreOptions): AnnStore {
       // its pane back. So this is the one write that notifies WITHOUT saving.
       if (!list.length) return;
       list = [];
+      for (const cb of subs) cb(list);
+    },
+    reload() {
+      const next = parseAnnotations(params.get(ANN_PARAM));
+      if (!next.length && !list.length) return;
+      list = next;
       for (const cb of subs) cb(list);
     },
 

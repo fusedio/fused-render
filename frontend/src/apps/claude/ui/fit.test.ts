@@ -2,11 +2,16 @@ import { expect, test } from "bun:test";
 import {
   fitFlags,
   HOME_TITLE_STEPS,
+  pickFromNeeds,
   pickHomeTitleStep,
   pickRowFit,
+  pickRowFitCached,
   readRow,
+  ROW_FITS,
   rowNeed,
+  settledFit,
   type RowFit,
+  type RowNeeds,
   type Seat,
 } from "./fit";
 
@@ -46,7 +51,7 @@ test("rowNeed charges no gap for a single seat", () => {
   expect(rowNeed(box, [pill(40)])).toBe(40);
 });
 
-test("the ladder is full -> compact -> tight -> slim -> lean -> bare -> stack and stops at the first fit", () => {
+test("the ladder is full -> compact -> tight -> slim -> lean -> bare -> noagent -> noeffort and stops at the first fit", () => {
   const needs: Record<RowFit, number> = {
     full: 420,
     compact: 400,
@@ -54,7 +59,8 @@ test("the ladder is full -> compact -> tight -> slim -> lean -> bare -> stack an
     slim: 330,
     lean: 315,
     bare: 300,
-    stack: 200,
+    noagent: 280,
+    noeffort: 260,
   };
   const asked: RowFit[] = [];
   const probe = (fit: RowFit) => {
@@ -88,9 +94,15 @@ test("the ladder is full -> compact -> tight -> slim -> lean -> bare -> stack an
   expect(asked).toEqual(["full", "compact", "tight", "slim", "lean", "bare"]);
 
   asked.length = 0;
-  // Below even the bare line: stack is the last resort and is NOT re-measured.
-  expect(pickRowFit(290, probe)).toBe("stack");
-  expect(asked).toEqual(["full", "compact", "tight", "slim", "lean", "bare"]);
+  // The agent pill goes before the Effort pill does.
+  expect(pickRowFit(285, probe)).toBe("noagent");
+  expect(asked).toEqual(["full", "compact", "tight", "slim", "lean", "bare", "noagent"]);
+
+  asked.length = 0;
+  // Below even that the row keeps ONE line: the last rung is the verdict, is
+  // not re-measured, and the pills clip (stylesheet).
+  expect(pickRowFit(200, probe)).toBe("noeffort");
+  expect(asked).toEqual(["full", "compact", "tight", "slim", "lean", "bare", "noagent"]);
 });
 
 test("a need exactly equal to the box fits — the browser wraps only past it", () => {
@@ -98,8 +110,8 @@ test("a need exactly equal to the box fits — the browser wraps only past it", 
   expect(pickRowFit(399, () => 400)).not.toBe("full");
 });
 
-test("fitFlags is cumulative: stack is a bare lean slim tight compact row that folded", () => {
-  const off = { compact: false, tight: false, slim: false, lean: false, bare: false, stack: false };
+test("fitFlags is cumulative: noeffort is a noagent bare lean slim tight compact row", () => {
+  const off = { compact: false, tight: false, slim: false, lean: false, bare: false, noagent: false, noeffort: false };
   expect(fitFlags("full")).toEqual(off);
   expect(fitFlags("compact")).toEqual({ ...off, compact: true });
   expect(fitFlags("tight")).toEqual({ ...off, compact: true, tight: true });
@@ -113,13 +125,23 @@ test("fitFlags is cumulative: stack is a bare lean slim tight compact row that f
     lean: true,
     bare: true,
   });
-  expect(fitFlags("stack")).toEqual({
+  expect(fitFlags("noagent")).toEqual({
+    ...off,
     compact: true,
     tight: true,
     slim: true,
     lean: true,
     bare: true,
-    stack: true,
+    noagent: true,
+  });
+  expect(fitFlags("noeffort")).toEqual({
+    compact: true,
+    tight: true,
+    slim: true,
+    lean: true,
+    bare: true,
+    noagent: true,
+    noeffort: true,
   });
 });
 
@@ -232,4 +254,104 @@ test("the spacer is still recognised by its class", () => {
   // way — a spacer charges a seat but no width, and a hidden child charges
   // neither. The row it is in has other seats to space.
   expect(seats[0]!.hidden).toBe(true);
+});
+
+
+// ---- the cached ladder (Composer `useRowFit`) -------------------------------
+// A rung's need is a fact about the row's seats, so a width change answers
+// from the needs already measured. Every assertion below is the same one: the
+// cached answer is the answer `pickRowFit` gives with a fresh measurement.
+
+const LADDER: Record<RowFit, number> = {
+  full: 420,
+  compact: 400,
+  tight: 370,
+  slim: 330,
+  lean: 315,
+  bare: 300,
+  noagent: 280,
+  noeffort: 260,
+};
+
+test("ROW_FITS is the order pickRowFit asks the rungs in", () => {
+  const asked: RowFit[] = [];
+  pickRowFit(0, (fit) => {
+    asked.push(fit);
+    return Infinity;
+  });
+  expect([...asked, "noeffort"]).toEqual([...ROW_FITS]);
+});
+
+test("pickFromNeeds answers like pickRowFit from measured needs, and says null where a rung is missing", () => {
+  for (let box = 200; box <= 460; box += 0.5) {
+    expect(pickFromNeeds(box, LADDER)).toBe(pickRowFit(box, (fit) => LADDER[fit]));
+  }
+  // Only the first three rungs measured: a box they decide is decided, a box
+  // that walks past them is not.
+  const some: RowNeeds = { full: 420, compact: 400, tight: 370 };
+  expect(pickFromNeeds(410, some)).toBe("compact");
+  expect(pickFromNeeds(370, some)).toBe("tight");
+  expect(pickFromNeeds(369, some)).toBeNull();
+  expect(pickFromNeeds(500, {})).toBeNull();
+  // The last rung is never measured, so a walk to it needs nothing past noagent.
+  const allButLast: RowNeeds = { ...LADDER };
+  delete allButLast.noeffort;
+  expect(pickFromNeeds(10, allButLast)).toBe("noeffort");
+});
+
+test("pickRowFitCached measures a rung once per content state; a width change re-asks nothing", () => {
+  const asked: RowFit[] = [];
+  const measure = (fit: RowFit) => {
+    asked.push(fit);
+    return LADDER[fit];
+  };
+  const needs: RowNeeds = {};
+  expect(pickRowFitCached(410, needs, measure)).toBe("compact");
+  expect(asked).toEqual(["full", "compact"]);
+  // Wider, and back: nothing new to ask.
+  asked.length = 0;
+  expect(pickRowFitCached(440, needs, measure)).toBe("full");
+  expect(pickRowFitCached(405, needs, measure)).toBe("compact");
+  expect(asked).toEqual([]);
+  // Narrower than anything asked so far: only the rungs not yet measured.
+  expect(pickRowFitCached(320, needs, measure)).toBe("lean");
+  expect(asked).toEqual(["tight", "slim", "lean"]);
+  // And every box from here on is the fresh walk's answer, with no asking.
+  asked.length = 0;
+  for (let box = 300; box <= 460; box += 1) {
+    expect(pickRowFitCached(box, needs, measure)).toBe(pickRowFit(box, (fit) => LADDER[fit]));
+  }
+  expect(asked).toEqual(["bare"]);
+});
+
+test("pickRowFitCached matches pickRowFit for a ladder whose needs do not shrink in order", () => {
+  // A rung CAN need more than the one above it (a seat that only shows once
+  // another is gone); the cache must not assume the ladder is sorted.
+  const odd: Record<RowFit, number> = { ...LADDER, compact: 430, slim: 380 };
+  const needs: RowNeeds = {};
+  for (const box of [460, 425, 415, 375, 350, 310, 290, 250, 420, 390]) {
+    expect(pickRowFitCached(box, needs, (fit) => odd[fit])).toBe(
+      pickRowFit(box, (fit) => odd[fit]),
+    );
+  }
+});
+
+test("settledFit holds a verdict only when it is the same across the whole ±slack band", () => {
+  // Well inside a rung: settled, and it is that rung.
+  expect(settledFit(410, 1, LADDER)).toBe("compact");
+  // Within a pixel of a threshold either way: not settled — the snapped
+  // clientWidth could land on either side.
+  expect(settledFit(400.5, 1, LADDER)).toBeNull();
+  expect(settledFit(399.5, 1, LADDER)).toBeNull();
+  expect(settledFit(420, 1, LADDER)).toBeNull();
+  // A rung missing anywhere the band would walk: not settled.
+  expect(settledFit(410, 1, { full: 420 })).toBeNull();
+  // Wherever it does answer, every box in the band agrees with a fresh walk.
+  for (let box = 250; box <= 460; box += 0.25) {
+    const v = settledFit(box, 1, LADDER);
+    if (v === null) continue;
+    for (const at of [box - 1, box - 0.5, box, box + 0.5, box + 1]) {
+      expect(pickRowFit(at, (fit) => LADDER[fit])).toBe(v);
+    }
+  }
 });

@@ -428,6 +428,24 @@
   --nt-send-bg: #d97757;
   --nt-send-fg: #1a1a1a;
   --nt-card-border-strong: #4a4d57;
+  /* THE IN-APP SEARCH (styles/inapp-search.css, SPEC §57): the native
+     launcher page's own palette (frontend/launcher.html), value for value —
+     the owner asked for a copy of that panel — its glass, its inks and its
+     washes, so the two read alike in each theme. */
+  --search-panel: rgba(40, 40, 44, 0.9);
+  --search-shadow: rgba(0, 0, 0, 0.25);
+  --search-fg: #f2f2f5;
+  --search-fg-dim: rgba(242, 242, 245, 0.6);
+  --search-fg-faint: rgba(242, 242, 245, 0.4);
+  --search-sel-bg: rgba(255, 255, 255, 0.14);
+  --search-sel-fg: #fff;
+  --search-line: rgba(255, 255, 255, 0.12);
+  --search-kbd-bg: rgba(255, 255, 255, 0.12);
+  --search-dot: #34c759;
+  --search-dot-ring: rgba(28, 28, 30, 0.95);
+  --search-dot-shine: rgba(255, 255, 255, 0.55);
+  --search-dot-shine-0: rgba(255, 255, 255, 0);
+  --search-dot-shadow: rgba(0, 0, 0, 0.4);
 }
 
 :root[data-theme="light"] {
@@ -649,6 +667,20 @@
   --nt-send-bg: #b8542f;
   --nt-send-fg: #ffffff;
   --nt-card-border-strong: #c9cbd2;
+  --search-panel: rgba(246, 246, 248, 0.86);
+  --search-shadow: rgba(0, 0, 0, 0.25);
+  --search-fg: #1c1c1e;
+  --search-fg-dim: rgba(28, 28, 30, 0.55);
+  --search-fg-faint: rgba(28, 28, 30, 0.38);
+  --search-sel-bg: rgba(0, 0, 0, 0.08);
+  --search-sel-fg: #1c1c1e;
+  --search-line: rgba(0, 0, 0, 0.1);
+  --search-kbd-bg: rgba(0, 0, 0, 0.07);
+  --search-dot: #34c759;
+  --search-dot-ring: rgba(255, 255, 255, 0.95);
+  --search-dot-shine: rgba(255, 255, 255, 0.55);
+  --search-dot-shine-0: rgba(255, 255, 255, 0);
+  --search-dot-shadow: rgba(0, 0, 0, 0.4);
 }
 
 /* -- METRICS, NOT COLOURS ----------------------------------------------------

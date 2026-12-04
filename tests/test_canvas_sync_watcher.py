@@ -642,7 +642,7 @@ def test_the_events_socket_refuses_a_foreign_origin(harness, tmp_path, monkeypat
     assert exc.value.code == 1008
 
 
-@pytest.mark.parametrize("query", ["name=alpha", "name=alpha&env=staging"])
+@pytest.mark.parametrize("query", ["name=alpha", "name=alpha&env=nope"])
 def test_the_events_socket_refuses_a_missing_or_unknown_env(harness, query):
     """A canvas is (env, name): no env, no channel. The socket has no body for
     the 400's reason, so it closes 1008 (sync/state carries the reason)."""

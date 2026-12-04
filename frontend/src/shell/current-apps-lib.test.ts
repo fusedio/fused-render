@@ -7,8 +7,11 @@ import {
   appPageUrl,
   appPathFromPath,
   currentApps,
+  DESK_MEMO_MAX,
+  deskMemoText,
   isUnderDir,
   lastUsed,
+  parseDeskMemo,
 } from "./current-apps-lib";
 
 function entry(path: string, kind: CurrentAppEntry["kind"] = "workspace"): CurrentAppEntry {
@@ -201,5 +204,80 @@ describe("lastUsed", () => {
   it("neither known: when it was added, else nothing", () => {
     expect(lastUsed({ opened_at: 0, active_at: 0, added_at: 5 })).toBe(5);
     expect(lastUsed({ opened_at: null, added_at: null })).toBe(null);
+  });
+});
+
+describe("the desk memo (first paint after a reload)", () => {
+  it("round-trips the rows a section draws, in the server's order", () => {
+    const canvas: CurrentAppEntry = {
+      ...entry("/Users/me/Fused/canvas/prod/c"),
+      canvas: { env: "prod", name: "c" },
+      icon: null,
+      unread: true,
+      opened_at: 7,
+      active_at: 9,
+    };
+    const icon: CurrentAppEntry = { ...entry(B), icon: B + "/icon.svg", icon_mtime: 12.5 };
+    const rows = [entry(L, "linked"), icon, canvas];
+    expect(parseDeskMemo(deskMemoText(rows))).toEqual(rows);
+  });
+
+  it("keeps only the fields a row draws", () => {
+    const extra = { ...entry(A), secret: "x", token: "y" } as CurrentAppEntry;
+    const [back] = parseDeskMemo(deskMemoText([extra]));
+    expect(Object.keys(back).sort()).toEqual(["added_at", "entry", "exists", "kind", "name", "path"]);
+  });
+
+  it("no memo, junk or the wrong shape is an empty desk, never a throw", () => {
+    expect(parseDeskMemo(null)).toEqual([]);
+    expect(parseDeskMemo("")).toEqual([]);
+    expect(parseDeskMemo("{not json")).toEqual([]);
+    expect(parseDeskMemo('{"path":"/a"}')).toEqual([]);
+    expect(parseDeskMemo("null")).toEqual([]);
+  });
+
+  it("drops a bad row alone, and a repeated path after its first", () => {
+    const good = entry(A);
+    const raw = JSON.stringify([
+      { path: "", name: "x", kind: "workspace", entry: null, exists: true },
+      { ...good, kind: "other" },
+      { ...entry(B), canvas: { env: 3, name: "c" } },
+      good,
+      { ...good, name: "dup" },
+      entry(L, "linked"),
+    ]);
+    expect(parseDeskMemo(raw).map((e) => e.path)).toEqual([A, L]);
+    expect(parseDeskMemo(raw)[0].name).toBe("a");
+  });
+
+  it("keeps nothing a URL cannot carry (a lone surrogate would throw in the first render)", () => {
+    const raw = JSON.stringify([
+      { ...entry(A), icon: "\ud800" },
+      { ...entry("/bad/\ud800"), icon: "icon.png" },
+      { ...entry(B), icon: "\ud83d\ude00.png" },
+    ]);
+    const back = parseDeskMemo(raw);
+    // The first row stands without its icon, the second goes whole, and a
+    // real pair (an emoji) is an ordinary name.
+    expect(back.map((e) => e.path)).toEqual([A, B]);
+    expect(back[0].icon).toBeUndefined();
+    expect(back[1].icon).toBe("\ud83d\ude00.png");
+    for (const e of back) expect(() => encodeURIComponent(e.path + (e.icon ?? ""))).not.toThrow();
+    // …and through the road the first render takes (CodeRabbit, #2650): the
+    // restored rows become the sidebar's rows — icon addresses built — with
+    // nothing thrown, and the row that lost its icon has none to draw.
+    let rows: ReturnType<typeof currentApps> = [];
+    expect(() => {
+      rows = currentApps(back, []);
+    }).not.toThrow();
+    expect(rows.map((r) => r.path)).toEqual([A, B]);
+    expect(rows[0].iconUrl ?? null).toBeNull();
+    expect(typeof rows[1].iconUrl).toBe("string");
+  });
+
+  it("is bounded", () => {
+    const many = Array.from({ length: DESK_MEMO_MAX + 5 }, (_, i) => entry(`/x/${i}`));
+    expect(parseDeskMemo(deskMemoText(many))).toHaveLength(DESK_MEMO_MAX);
+    expect(parseDeskMemo(JSON.stringify(many))).toHaveLength(DESK_MEMO_MAX);
   });
 });

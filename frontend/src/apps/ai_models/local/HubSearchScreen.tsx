@@ -628,6 +628,8 @@ export function HubSearchScreen({
   const [limit, setLimit] = useState(INITIAL_LIMIT);
   const [models, setModels] = useState<HubModel[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The fix the Hub refusal named (hf-login); set only beside `error`.
+  const [errorFix, setErrorFix] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [endpoint, setEndpoint] = useState<string | null>(null);
   const [authenticated, setAuthenticated] = useState(false);
@@ -762,6 +764,7 @@ export function HubSearchScreen({
         if (!alive) return;
         setLoading(false);
         setError(data.error ?? null);
+        setErrorFix(data.error ? (data.fix ?? null) : null);
         setModels(data.models);
         setEndpoint(data.endpoint ?? null);
         setAuthenticated(!!data.authenticated);
@@ -804,6 +807,7 @@ export function HubSearchScreen({
           return;
         }
         setError(e.message);
+        setErrorFix(null);
         if (isFirstSearch) setWaitPhase("hidden");
       },
     );
@@ -997,7 +1001,7 @@ export function HubSearchScreen({
           not fit ? not measured yet.
         </p>
       )}
-      {error && <ErrorBanner>{error}</ErrorBanner>}
+      {error && <ErrorBanner fix={errorFix}>{error}</ErrorBanner>}
       {!error && poolState === "blocked" && (
         <p className="pool-build-banner pool-build-banner-blocked">
           {poolBuildBanner(poolState, poolPagesDone, null, Date.now())}

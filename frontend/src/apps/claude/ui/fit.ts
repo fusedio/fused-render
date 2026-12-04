@@ -7,17 +7,23 @@
 // Everything that can be arithmetic is arithmetic and lives above the DOM
 // helpers, so `fit.test.ts` can prove the ladder without a browser.
 
-/** The row's four states, in the order the width is spent (T:12203-12228). */
-/** The ladder's rungs, top to bottom. `slim`, `lean` and `bare` drop
- *  low-priority seats (the context ring and the screenshot group, then the
- *  mic, then the paperclip) so the row stays ONE LINE as long as the pills and
- *  Send fit. The When pill never goes — it decides what Send does — it only
- *  shortens (`compact`). `lean` exists so the mic's arrival never costs the
- *  paperclip a seat it had before it. `stack` — the send
- *  group wrapping under the pills — is the last resort and nothing else
- *  (Akshil, 2026-09-21: "in min width it should be one line, we can hide low
- *  priority icons"). */
-export type RowFit = "full" | "compact" | "tight" | "slim" | "lean" | "bare" | "stack";
+/** The ladder's rungs, top to bottom. The row NEVER wraps: every rung below
+ *  `tight` drops seats instead. `slim`, `lean` and `bare` drop the low-priority
+ *  ones (the context ring and the screenshot group, then the mic, then the
+ *  paperclip); `noagent` drops the agent pill (the placeholder already names
+ *  the agent) and `noeffort` the Effort pill. The When pill never goes — it
+ *  decides what Send does — it only shortens (`compact`). `lean` exists so the
+ *  mic's arrival never costs the paperclip a seat it had before it. Past the
+ *  last rung the pills themselves clip (stylesheet), so Send keeps its seat. */
+export type RowFit =
+  | "full"
+  | "compact"
+  | "tight"
+  | "slim"
+  | "lean"
+  | "bare"
+  | "noagent"
+  | "noeffort";
 
 /** One laid-out child of the control row, as the sum needs it (T:12262). */
 export interface Seat {
@@ -66,28 +72,103 @@ export function pickRowFit(box: number, need: (fit: RowFit) => number): RowFit {
   if (need("slim") <= box) return "slim";
   if (need("lean") <= box) return "lean";
   if (need("bare") <= box) return "bare";
-  return "stack";
+  if (need("noagent") <= box) return "noagent";
+  return "noeffort";
 }
 
-/** Which classes a verdict carries. The ladder is cumulative: `.stack` is a
- *  tight compact row that has also folded (T:12345-12351). */
+/** The rungs in the order `pickRowFit` asks them. `noeffort` is never asked:
+ *  it is what is left when nothing above it fits. */
+export const ROW_FITS: readonly RowFit[] = [
+  "full",
+  "compact",
+  "tight",
+  "slim",
+  "lean",
+  "bare",
+  "noagent",
+  "noeffort",
+];
+
+/** The need of each rung that has been MEASURED for one content state of the
+ *  row. A rung's need is what the row asks for on one line with that rung's
+ *  classes and option text applied — a fact about the seats, not about the
+ *  box — so a width change re-asks nothing; only the content moving does. */
+export type RowNeeds = Partial<Record<RowFit, number>>;
+
+/** `pickRowFit`, answered from needs already measured: the same walk, the same
+ *  `need <= box` test, and `null` the moment the walk would have to ask a rung
+ *  nobody has measured yet (the caller measures then — see
+ *  `pickRowFitCached`). */
+export function pickFromNeeds(box: number, needs: RowNeeds): RowFit | null {
+  for (const fit of ROW_FITS) {
+    if (fit === "noeffort") return fit;
+    const need = needs[fit];
+    if (need === undefined) return null;
+    if (need <= box) return fit;
+  }
+  return "noeffort";
+}
+
+/** `pickRowFit` with a memo: a rung already in `needs` is answered from it, a
+ *  rung that is not is measured (`measure` applies the candidate and reads the
+ *  row, exactly as `pickRowFit`'s own `need` does) and REMEMBERED in `needs`,
+ *  which this mutates. The walk and the verdict are `pickRowFit`'s, so for the
+ *  same needs the answer is the one a fresh measurement would give. */
+export function pickRowFitCached(
+  box: number,
+  needs: RowNeeds,
+  measure: (fit: RowFit) => number,
+): RowFit {
+  return pickRowFit(box, (fit) => {
+    const known = needs[fit];
+    if (known !== undefined) return known;
+    const need = measure(fit);
+    needs[fit] = need;
+    return need;
+  });
+}
+
+/** The verdict for EVERY box within `slack` of `box`, or `null` when the
+ *  needs cannot say (a rung not measured) or the verdict changes inside that
+ *  band. The walk is monotone — a wider box stops at the same rung or an
+ *  earlier one — so agreeing at both ends is agreeing across the band.
+ *
+ *  The band is what lets a caller decide from a width it did not measure the
+ *  way the ladder does: a ResizeObserver entry is the layout's own fractional
+ *  width, the ladder's `box` is `clientWidth`, which is that width SNAPPED to
+ *  a whole pixel (less than 1px away). A verdict that holds across ±1px is the
+ *  verdict `clientWidth` would have produced; one that does not is left to the
+ *  measured road. */
+export function settledFit(box: number, slack: number, needs: RowNeeds): RowFit | null {
+  const narrow = pickFromNeeds(box - slack, needs);
+  if (narrow === null) return null;
+  return pickFromNeeds(box + slack, needs) === narrow ? narrow : null;
+}
+
+/** Which classes a verdict carries. The ladder is cumulative: `.noeffort` is a
+ *  tight compact row that has dropped every seat it can (T:12345-12351). */
 export function fitFlags(fit: RowFit): {
   compact: boolean;
   tight: boolean;
   slim: boolean;
   lean: boolean;
   bare: boolean;
-  stack: boolean;
+  noagent: boolean;
+  noeffort: boolean;
 } {
-  const lean = fit === "lean" || fit === "bare" || fit === "stack";
+  const noeffort = fit === "noeffort";
+  const noagent = fit === "noagent" || noeffort;
+  const bare = fit === "bare" || noagent;
+  const lean = fit === "lean" || bare;
   const slim = fit === "slim" || lean;
   return {
     compact: fit !== "full",
     tight: fit !== "full" && fit !== "compact",
     slim,
     lean,
-    bare: fit === "bare" || fit === "stack",
-    stack: fit === "stack",
+    bare,
+    noagent,
+    noeffort,
   };
 }
 
@@ -205,26 +286,4 @@ export function fitSelect(el: HTMLSelectElement): void {
     (parseFloat(s.borderLeftWidth) || 0) +
     (parseFloat(s.borderRightWidth) || 0);
   el.style.width = `${Math.ceil(measureTextIn(el, opt.textContent || "") + chrome)}px`;
-}
-
-/** Line two's right-hand anchor, decided here because the stylesheet cannot
- *  name it: the first control after the spacer (T:12354-12362). Cleared on
- *  every pass — an anchor left on a control since hidden pins the wrong thing. */
-export function applyLead2(row: HTMLElement, stacked: boolean): void {
-  let lead: Element | null = null;
-  if (stacked) {
-    let past = false;
-    for (const child of Array.from(row.children)) {
-      if (child.classList.contains("c-spacer")) {
-        past = true;
-        continue;
-      }
-      if (past && (child as HTMLElement).offsetWidth) {
-        lead = child;
-        break;
-      }
-    }
-  }
-  for (const child of Array.from(row.children))
-    child.classList.toggle("c-lead2", child === lead);
 }

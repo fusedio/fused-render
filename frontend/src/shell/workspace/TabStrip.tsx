@@ -1,20 +1,33 @@
-// The workspace's tab strip (WorkspaceHost): Home first — its icon and name,
-// no close, never moved — then one tab per page, each its page's icon, its
-// label and a ×. Presentational: what activating or closing means for history,
+// The workspace's tab strip (WorkspaceHost): one tab per page, each its page's
+// icon, its label and a ×. HOME IS NOT HERE (owner, 2026-12-03): it is the
+// left sidebar's Fused icon, so every tab drawn closes, the last one too, and
+// while Home is the page none is active (the strip may be empty — just the
+// +). Presentational: what activating or closing means for history,
 // the URL and the frames is the host's; this only reports gestures.
 //
 // MORE TABS THAN FIT (owner, 2026-11-29, "scroll + arrows"): the tabs keep
-// their width and the strip scrolls sideways — by a ‹ and a › that stand at
-// its ends while it overflows, by the mouse wheel (turned up-down, it has only
-// sideways to go), by a trackpad's own swipe, and by the keyboard's arrows.
+// their width and the strip scrolls sideways — by a ‹ and a › that float over
+// its ends while the pointer is on the bar, each gone once the strip is at
+// that end (owner, 2026-12-02: they take no room), by the mouse wheel (turned
+// up-down, it has only sideways to go), by a trackpad's own swipe, and by the
+// keyboard's arrows.
+//
+// PINNED TABS (owner, 2026-12-02; Chrome's): the strip's first ones, each its
+// icon alone, no ×. RIGHT-CLICK A TAB for the app's own context menu (the
+// left sidebar's): Pin / Unpin and Close. What they mean is the host's.
 //
 // THE + (SPEC §56 WS-44): right after the last tab — and while the strip
 // overflows, pinned beside the › at the bar's right end, never scrolled
 // away. What it opens is the host's (`plus`: NewTabMenu, the menu of kinds;
 // owner, 2026-12-01); the strip only seats it.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { cloneElement, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { AppWindow, Bot, ChevronLeft, ChevronRight, FileText, Folder, ListTodo, Search, Settings, Store, X } from "lucide-react";
+import ContextMenu from "@platform/ui/ContextMenu";
+import { MenuIcons } from "@platform/ui/MenuIcons";
+import { PinAngle } from "@shell/claude-rail/RailPin";
 import { CanvasGlyph } from "@apps/canvases/glyph";
+import { CanvasTile } from "@apps/canvases/tile";
+import { GIT_ICON } from "@shell/nav-icons";
 import { stripOverflow, stripPage, wheelScroll, type TabKind } from "./workspace-lib";
 
 const SVG = {
@@ -62,12 +75,11 @@ const KIND_ICON: Record<TabKind, ReactNode> = {
   bots: <Bot {...LUCIDE} />,
   settings: <Settings {...LUCIDE} />,
   newtab: <Search {...LUCIDE} />,
+  // A Git view (`_mode=git`, WS-25): the rail and the head's Git glyph, at
+  // the strip's size.
+  git: cloneElement(GIT_ICON, { width: 14, height: 14, className: "ws-tab-icon" }),
   page: <FileText {...LUCIDE} />,
 };
-
-// The strip's own side padding (workspace.css `.ws-strip`, 8px a side), which
-// it drops beside the arrows and wears again once they go.
-const STRIP_GUTTERS = 16;
 
 export interface StripTab {
   id: string;
@@ -75,41 +87,82 @@ export interface StripTab {
   kind: TabKind;
   // The page's OWN icon (an app's), or null: the kind's glyph then.
   icon: string | null;
+  // The canvas a canvas tab shows, by name: it wears that canvas's initials
+  // tile (the sidebar's and the Home widget's), not the kind's glyph.
+  canvas?: string | null;
   active: boolean;
+  /** The page is Home (its house icon). */
   home: boolean;
+  /** Unsent annotation notes the panel chat holds for this tab's page (SPEC
+   *  §56 WS-55): drawn as a small count on the icon's corner. */
+  notes?: number;
+  /** Pinned: the left group, its icon alone, no ×. */
+  pinned: boolean;
+  /** A × is drawn: unpinned. */
+  closable: boolean;
+}
+
+/** "1 unsent note" / "3 unsent notes", for the tab's accessible name. */
+export function notesPhrase(n: number): string {
+  return n + " unsent note" + (n === 1 ? "" : "s");
 }
 
 // A page icon that fails to load falls back to the kind's glyph rather than a
 // broken image; remembered per href so a re-render does not retry it. A new
 // tab's page draws its "Switch to tab" rows with it too.
-export function TabIcon({ tab }: { tab: Pick<StripTab, "kind" | "icon" | "home"> }) {
+export function TabIcon({ tab }: { tab: Pick<StripTab, "kind" | "icon" | "home" | "canvas"> }) {
   const [broken, setBroken] = useState<string | null>(null);
+  if (!tab.home && tab.kind === "canvas" && tab.canvas)
+    return (
+      <span className="ws-tab-icon">
+        <CanvasTile name={tab.canvas} size={14} />
+      </span>
+    );
   if (tab.home || !tab.icon || broken === tab.icon) return <>{KIND_ICON[tab.home ? "home" : tab.kind]}</>;
   const src = tab.icon;
   return <img src={src} alt="" aria-hidden="true" className="ws-tab-icon" onError={() => setBroken(src)} />;
 }
 
-export default function TabStrip({
+// MEMO (2026-12-03): the host re-renders for much that is not the strip's,
+// and hands this the same `tabs`, callbacks and `plus` while the strip says
+// the same (WorkspaceHost `stripTabs`, `doors`, `plus`).
+export default memo(TabStrip);
+
+function TabStrip({
   tabs,
   onSelect,
   onClose,
+  onMenuClose,
+  onPin,
   plus,
 }: {
   tabs: StripTab[];
   onSelect: (id: string) => void;
+  /** A × press, or Delete on the focused tab: the host decides (a pinned tab
+   *  asks twice). */
   onClose: (id: string) => void;
+  /** The menu's Close: the tab goes, pinned or not. */
+  onMenuClose: (id: string) => void;
+  /** The menu's Pin (true) / Unpin (false). */
+  onPin: (id: string, pinned: boolean) => void;
   /** The + and what it opens (`.ws-strip-new`), seated after the tabs. */
   plus: ReactNode;
 }) {
   const strip = useRef<HTMLDivElement | null>(null);
   const tabEls = useRef(new Map<string, HTMLDivElement>()).current;
+  // THE TAB'S MENU (right-click, or the keyboard's menu key), the sidebar's
+  // own ContextMenu. `kbd`: opened from the keyboard, which gets the tab back.
+  const [menu, setMenu] = useState<{ tab: StripTab; x: number; y: number; kbd?: boolean } | null>(null);
   const activeId = tabs.find((t) => t.active)?.id ?? null;
+  // The strip's one tab stop: the shown tab — or, while Home is the page
+  // (no tab here is), the first one.
+  const stopId = activeId ?? tabs[0]?.id ?? null;
 
   // MORE TABS THAN FIT: the strip scrolls sideways with no bar. Its edges
   // fade where tabs lie beyond them (workspace.css reads the two attributes),
-  // and while it overflows at all the two arrows stand at its ends — both,
-  // the one with nothing left to show dimmed, so they never jump in and out
-  // under the pointer as the strip is walked.
+  // and while it overflows the two arrows float over its ends, on the fade —
+  // shown while the pointer is on the bar, the one with nothing left to show
+  // gone. They take no room, so nothing moves when they come or go.
   const [over, setOver] = useState<{ left: boolean; right: boolean } | null>(null);
   const markEdges = useCallback(() => {
     const el = strip.current;
@@ -118,17 +171,7 @@ export default function TabStrip({
     const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
     el.toggleAttribute("data-more-left", left);
     el.toggleAttribute("data-more-right", right);
-    // With the arrows up the strip is narrower than it will be without them.
-    let regained = 0;
-    const arrows = el.parentElement?.querySelectorAll<HTMLElement>(":scope > .ws-strip-arrow");
-    if (arrows && arrows.length > 0) {
-      for (const a of arrows) {
-        const cs = getComputedStyle(a);
-        regained += a.offsetWidth + (parseFloat(cs.marginLeft) || 0) + (parseFloat(cs.marginRight) || 0);
-      }
-      regained -= STRIP_GUTTERS;
-    }
-    const next = stripOverflow(el.scrollWidth, el.clientWidth, left, right, regained);
+    const next = stripOverflow(el.scrollWidth, el.clientWidth, left, right);
     setOver((was) => (was?.left === next?.left && was?.right === next?.right && (was === null) === (next === null) ? was : next));
   }, []);
   // An arrow walks most of a stripful, so the tab at the edge stays in view
@@ -197,12 +240,20 @@ export default function TabStrip({
   // and each ×). Delete closes the focused tab; the × stays a pointer target.
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>, t: StripTab) => {
     if (e.target !== e.currentTarget) return;
+    // THE TAB'S MENU FROM THE KEYBOARD: the ContextMenu key or Shift+F10, at
+    // the tab, its first row focused.
+    if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+      e.preventDefault();
+      const r = e.currentTarget.getBoundingClientRect();
+      setMenu({ tab: t, x: r.left, y: r.bottom + 4, kbd: true });
+      return;
+    }
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       onSelect(t.id);
       return;
     }
-    if ((e.key === "Delete" || e.key === "Backspace") && !t.home) {
+    if (e.key === "Delete" || e.key === "Backspace") {
       e.preventDefault();
       onClose(t.id);
       return;
@@ -233,9 +284,10 @@ export default function TabStrip({
     </button>
   );
 
+
   return (
     <div className={"ws-strip-bar" + (over ? " is-over" : "")}>
-      {over && arrow(-1, over.left)}
+      <div className="ws-strip-wrap">
       <div ref={strip} className="ws-strip" role="tablist" aria-label="Pages" onScroll={markEdges}>
       {tabs.map((t) => (
         <div
@@ -246,15 +298,31 @@ export default function TabStrip({
           }}
           role="tab"
           aria-selected={t.active}
-          tabIndex={t.active ? 0 : -1}
-          title={t.label}
-          className={"ws-tab" + (t.active ? " is-active" : "") + (t.home ? " is-home" : "")}
+          tabIndex={t.id === stopId ? 0 : -1}
+          title={t.notes ? t.label + " — " + notesPhrase(t.notes) : t.label}
+          aria-label={t.notes ? t.label + ", " + notesPhrase(t.notes) : undefined}
+          className={
+            "ws-tab" + (t.active ? " is-active" : "") + (t.home ? " is-home" : "") + (t.pinned ? " is-pinned" : "") + (t.closable ? " is-closable" : "")
+          }
           onClick={() => onSelect(t.id)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setMenu({ tab: t, x: e.clientX, y: e.clientY });
+          }}
           onKeyDown={(e) => onKeyDown(e, t)}
         >
           <TabIcon tab={t} />
+          {/* ON THE ICON'S CORNER, out of flow (`.ws-tab-notes`): the tab
+              keeps its width, the × its seat over the label's end, and a
+              pinned tab its icon. */}
+          {t.notes ? (
+            <span className="ws-tab-notes" aria-hidden="true">
+              {t.notes > 9 ? "9+" : t.notes}
+            </span>
+          ) : null}
           <span className="ws-tab-label">{t.label}</span>
-          {!t.home && (
+          {t.closable && (
             <button
               type="button"
               className="ws-tab-close"
@@ -272,9 +340,38 @@ export default function TabStrip({
         </div>
       ))}
       </div>
+      {/* Over the strip's ends, never beside them: they take no room. */}
+      {over && arrow(-1, over.left)}
+      {over && arrow(1, over.right)}
+      </div>
       {/* Outside the scroller, so it never scrolls away. */}
       {plus}
-      {over && arrow(1, over.right)}
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          autoFocus={menu.kbd === true}
+          onClose={() => {
+            const m = menu;
+            setMenu(null);
+            if (m.kbd) tabEls.get(m.tab.id)?.focus({ preventScroll: true });
+          }}
+          items={[
+            {
+              label: menu.tab.pinned ? "Unpin" : "Pin",
+              // The rail windows' pin (window A / B, RailPin): outlined to
+              // pin, filled — the pinned state — to unpin.
+              icon: <PinAngle size={16} filled={menu.tab.pinned} />,
+              onClick: () => onPin(menu.tab.id, !menu.tab.pinned),
+            },
+            {
+              label: "Close",
+              icon: MenuIcons.close,
+              onClick: () => onMenuClose(menu.tab.id),
+            },
+          ]}
+        />
+      )}
     </div>
   );
 }

@@ -6904,14 +6904,36 @@ def _changes_answer(since: int, gen: int, keys, scope_dir: str) -> dict:
     # Off the snapshot, once it has caught up with `gen` (`_task_rows`). If it
     # cannot within the catch-up bound — a build stuck on a slow disk — the
     # rows held would predate the change this answer is about, and stamping
-    # them `gen` would make the client skip it for good. So the answer is
-    # "nothing yet" at the client's OWN generation: it polls again, the watcher
-    # answers at once, and it waits out another bound for the build.
+    # them `gen` would make the client skip it for good.
     wanted = set(keys) | set(rekeyed.values())
     rows, have = _narrowed(wanted, at_least=gen)
-    if have < gen:
-        return {"generation": since, "rows": [], "gone": [],
-                "drafts": {"changed": [], "gone": []}}
+    lagging = have < gen
+    if lagging:
+        # …BUT A SNAPSHOT PAST THE CLIENT IS NEWS, even one behind the watcher
+        # (Akshil, 2026-12-04: a task continued after the usage limit kept its
+        # red ring and "Retry now" on the Tasks tab for most of a minute while
+        # it ran). With a few sessions writing, the watcher bumps about once a
+        # second and a full build on a big machine takes 3–45 s, so the
+        # snapshot is ALWAYS a build behind the newest generation: "nothing
+        # yet" every time, the fast lane never delivered a row, and every
+        # status change waited for the page's 20 s floor read. So answer the
+        # window the snapshot CAN speak for — the keys that moved up to its
+        # own generation, stamped with it — and the client asks again from
+        # there for the rest. Only a snapshot no newer than the client (or a
+        # window the ring cannot name) is still "nothing yet".
+        part = tasks_watch.keys_between(since, have) if have > since else None
+        if part is None:
+            return {"generation": since, "rows": [], "gone": [],
+                    "drafts": {"changed": [], "gone": []}}
+        # The SAME translation the rows were narrowed with, cut to the
+        # window — never a second `_rekeyed_pendings`: a session stamped on a
+        # pending entry since the first one would name a row the narrowed
+        # list does not hold, and the pending key would go out `gone` with
+        # nothing to replace it (Bugbot, PR #2679).
+        gen, keys = have, part
+        rekeyed = {key: to for key, to in rekeyed.items() if key in keys}
+        wanted = set(keys) | set(rekeyed.values())
+        rows = [row for row in rows if row.get("key") in wanted]
     listed = {row["key"] for row in rows}
     # A rung key whose translation IS listed still answers `gone` — and that is
     # a SWAP, not the deletion this endpoint used to do: the row it re-keys to
@@ -6920,6 +6942,11 @@ def _changes_answer(since: int, gen: int, keys, scope_dir: str) -> dict:
     # pending row leaves exactly as the session row arrives. What was broken
     # was the naked `gone` with no row behind it.
     gone = {key for key in keys if key not in listed}
+    # A rung pending key whose re-keyed row this snapshot does not hold yet
+    # is not gone — it is a swap a later answer completes (Bugbot, PR #2679).
+    # Lagging answers only: a caught-up snapshot keeps the old rule exactly.
+    if lagging:
+        gone -= {key for key, to in rekeyed.items() if to not in listed}
     # A pending message that has just RUN is now filed under its session id
     # (§5): the watcher names the session, the session is listed, and the
     # `pending:<entry>` row the client still shows is nobody's key. Name it
@@ -7258,7 +7285,10 @@ async def api_tasks_pr_status(body: PrStatusBody,
     # any; a ref can never be spelled `_heads` (it needs `/` and `#`), so the
     # flat `{ref: state}` readers are unaffected.
     heads = pr_status.head_refs(list(out))
-    return {**out, "_heads": heads} if heads else out
+    # Same shape for `_titles` (`{ref: PR title}`), for the popover rows.
+    titles = pr_status.titles(list(out))
+    extra = {**({"_heads": heads} if heads else {}), **({"_titles": titles} if titles else {})}
+    return {**out, **extra} if extra else out
 
 
 class PortsBody(BaseModel):

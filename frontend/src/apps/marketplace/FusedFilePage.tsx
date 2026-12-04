@@ -43,6 +43,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   ArrowUpRight,
+  CopyPlus,
   FileArchive,
   FolderOpen,
   LayoutPanelTop,
@@ -81,6 +82,7 @@ import {
   appfilePreviewUrl,
   getAppFileProbe,
   installAppFile,
+  installAppFileCopy,
   type AppFileProbe,
   type HttpError,
 } from "@platform/lib/api";
@@ -100,7 +102,10 @@ import {
 import { CURRENT_APPS_CHANGED_EVENT, announceCurrentAppsChanged } from "@platform/lib/tasksChanged";
 import { openUninstallApp } from "@platform/lib/uninstall-app";
 import { appPageHref } from "@platform/lib/marketplace";
+import { FixButton } from "@platform/ui/FixButton";
+import { fixOf } from "@platform/lib/fixes";
 import { EmptyState } from "./shared";
+import { InstallCopyDialog } from "./InstallCopyDialog";
 import { trustItemsForFile } from "./trust";
 
 // -- Data ------------------------------------------------------------------------
@@ -112,6 +117,9 @@ const probeCache = new Map<string, AppFileProbe>();
 function useProbe(path: string) {
   const [probe, setProbe] = useState<AppFileProbe | null>(() => probeCache.get(path) ?? null);
   const [error, setError] = useState<string | null>(null);
+  // The fix the read's refusal named (platform/lib/fixes) — `update` for a
+  // file a newer fused-render made. Cleared with the error.
+  const [errorFix, setErrorFix] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     const ctl = new AbortController();
@@ -120,18 +128,24 @@ function useProbe(path: string) {
         probeCache.set(path, p);
         setProbe(p);
         setError(null);
+        setErrorFix(null);
       })
       .catch((e: HttpError) => {
         if (ctl.signal.aborted) return;
         setError(e.message || "Couldn't read this app file");
+        setErrorFix(fixOf(e));
       });
     return () => ctl.abort();
   }, [path, tick]);
   const reload = useCallback(() => setTick((t) => t + 1), []);
   const replace = useCallback(
     (p: AppFileProbe) => {
-      probeCache.set(path, p);
-      setProbe(p);
+      // Only the GET probe reads the app's packed experts (`experts`); an install's answer or its 409's fresh
+      // probe does not, so the rows the reader saw stay until the next read.
+      const prev = probeCache.get(path);
+      const next = p.experts === undefined && prev?.experts ? { ...p, experts: prev.experts } : p;
+      probeCache.set(path, next);
+      setProbe(next);
     },
     [path],
   );
@@ -142,7 +156,7 @@ function useProbe(path: string) {
     return () => window.removeEventListener(CURRENT_APPS_CHANGED_EVENT, reload);
   }, [reload]);
   useRefreshOnReturn(reload);
-  return { probe, error, reload, replace };
+  return { probe, error, errorFix, reload, replace };
 }
 
 // -- Formatting -------------------------------------------------------------------
@@ -225,7 +239,7 @@ type Phase =
   | { kind: "armed" }
   | { kind: "installing"; force: boolean }
   | { kind: "done"; entry: string; updated: boolean }
-  | { kind: "error"; message: string };
+  | { kind: "error"; message: string; fix?: string | null };
 
 interface StateView {
   /** Whether the page shows the callout at all: a plain `new` file needs no
@@ -551,8 +565,9 @@ function primaryLabel(t: AppFileProbe): string {
 // -- The page ----------------------------------------------------------------------------
 
 export function FusedFilePage({ path }: { path: string }) {
-  const { probe, error, reload, replace } = useProbe(path);
+  const { probe, error, errorFix, reload, replace } = useProbe(path);
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
+  const [copyOpen, setCopyOpen] = useState(false);
   const fileName = basename(path);
   const folder = dirname(path);
   const meta = probe?.metadata ?? null;
@@ -616,9 +631,12 @@ export function FusedFilePage({ path }: { path: string }) {
             title={/no such file/i.test(error) ? "App file not found" : "Couldn't read this app file"}
             body={error}
             action={
-              <button type="button" className="mp-btn" onClick={reload}>
-                Try again
-              </button>
+              <>
+                <FixButton fix={errorFix} size="sm" />
+                <button type="button" className="mp-btn" onClick={reload}>
+                  Try again
+                </button>
+              </>
             }
           />
         ) : (
@@ -660,8 +678,17 @@ export function FusedFilePage({ path }: { path: string }) {
       // A beat for the pill's check, then the app — the template's go().
       setTimeout(() => openEntry(res.entry), 700);
     } catch (e) {
-      setPhase({ kind: "error", message: (e as Error).message || "Install failed" });
+      // `fix`: no real git for a git-backed file, or a file too new for this app.
+      setPhase({ kind: "error", message: (e as Error).message || "Install failed", fix: fixOf(e) });
     }
+  };
+
+  const installCopy = async (copyName: string) => {
+    const res = await installAppFileCopy(path, copyName);
+    announceCurrentAppsChanged();
+    notify({ title: `${res.name} installed as a copy`, tone: "info" });
+    setCopyOpen(false);
+    openEntry(res.entry);
   };
 
   // ---- primary action ----
@@ -681,7 +708,11 @@ export function FusedFilePage({ path }: { path: string }) {
     note = <b>{phase.updated ? "Updated" : "Installed"} · opening…</b>;
   } else if (phase.kind === "error") {
     pill = { state: "retry", title: phase.message, onClick: () => install(t.needs_force) };
-    note = <span className="is-error">{phase.message}</span>;
+    note = (
+      <span className="is-error">
+        {phase.message} <FixButton fix={phase.fix} className="as-note-cta" />
+      </span>
+    );
   } else if (phase.kind === "armed") {
     pill = {
       state: "caution",
@@ -779,6 +810,17 @@ export function FusedFilePage({ path }: { path: string }) {
       label: "Reinstall from this file…",
       icon: <RotateCcw size={14} strokeWidth={2} />,
       onClick: () => setPhase({ kind: "armed" }),
+    });
+  }
+  // A second, independent app from this file (InstallCopyDialog): for a file
+  // whose app is already here or whose name is taken. Not for a GitHub-link
+  // file — it installs as a clone, found by its remote, and a second clone of
+  // one repo would confuse that.
+  if ((t.installed || t.state === "clash") && !t.git && (phase.kind === "idle" || phase.kind === "error")) {
+    menu.push({
+      label: "Install as a copy…",
+      icon: <CopyPlus size={14} strokeWidth={2} />,
+      onClick: () => setCopyOpen(true),
     });
   }
   if (t.installed && t.state !== "clash" && !IS_EMBED) {
@@ -960,6 +1002,14 @@ export function FusedFilePage({ path }: { path: string }) {
           </>
         }
       />
+      {copyOpen && (
+        <InstallCopyDialog
+          appName={name}
+          takenSlug={basename(t.path)}
+          onInstall={installCopy}
+          onClose={() => setCopyOpen(false)}
+        />
+      )}
     </DetailLayout>
   );
 }

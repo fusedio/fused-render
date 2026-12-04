@@ -12,7 +12,7 @@
 // unstable share one `fused login` store, but custom has its own `[auth]`
 // (its deployment's tenant), so a caller about one canvas names its env and
 // one that means "this machine's login" (Settings, Share, sidebar) omits it.
-import { getJson, postJson } from "@platform/lib/api";
+import { getJson, httpError, postJson } from "@platform/lib/api";
 import { ownerFromError, type SyncLogEvent, type SyncOwner, type SyncState } from "./sync-state";
 
 export type { SyncLeg, SyncLogEvent, SyncOwner, SyncState } from "./sync-state";
@@ -122,6 +122,9 @@ export interface MirrorSummary {
   /** Whether a scheduled run would start, and why not. */
   eligible: boolean;
   skip_reason: MirrorSkipReason | null;
+  /** `fused-login` while `state` is `auth` (platform/lib/fixes); older
+   *  servers omit it. */
+  fix?: string | null;
 }
 
 /** canvas_layout.pending: clones the move to `<env>/user/<name>` could not
@@ -259,7 +262,17 @@ export function canvasNameFromPath(
 /** The catalog listing `env`. The dropdown's state lives in the URL query —
  *  browser storage holds no facts (D1386) — so a back link lands on the
  *  environment the canvas came from. */
-export const catalogPath = (env: WorkbenchEnv) => `/canvases?env=${env}`;
+export const catalogPath = (env: WorkbenchEnv, tab: CanvasScope = "self") =>
+  `/canvases?env=${env}${tab === "self" ? "" : `&tab=${tab}`}`;
+
+/** Whose canvases a listing holds: the account's own, its team's, or the
+ *  public catalog — the hosted workbench home's three sections. Team and
+ *  public ones are read-only on the page; a click copies one in
+ *  (copyCanvas). */
+export type CanvasScope = "self" | "team" | "public";
+
+export const isCanvasScope = (value: unknown): value is CanvasScope =>
+  value === "self" || value === "team" || value === "public";
 
 /** The canvas EDITOR page (`/canvases/<env>/<name>`: the workbench beside
  *  the Claude chat, sync, the edit workflow), optionally on one NODE with
@@ -346,6 +359,22 @@ export interface CanvasEntry {
    *  button opens `<workbench origin>/canvas/<token>`. Optional: a disk
    *  baseline written before the field existed lacks it. */
   share_token?: string | null;
+  /** The canvas layout for the card's minimap (server canvas_sketch), from a
+   *  live clone or the mirror's reference copy; null when neither is on disk
+   *  (the lite listing carries no layout). Optional: older servers omit it. */
+  sketch?: CanvasSketch | null;
+}
+
+/** u UDF · m map · c chart · i input · w other visual (app, media, widget) · n note. */
+export type SketchKind = "u" | "m" | "c" | "i" | "w" | "n";
+
+/** Canvas coordinates as canvas.toml has them, folder children already made
+ *  absolute. A node's last field is its folder's index in `folders`, or -1. */
+export interface CanvasSketch {
+  nodes: [number, number, number, number, SketchKind, number][];
+  edges: [number, number][];
+  /** x, y, width, height, #rrggbb */
+  folders: [number, number, number, number, string][];
 }
 
 /** The watcher's status as sync/start and sync/pull answer it, cut to what
@@ -405,9 +434,11 @@ export function loginOutcome(startedAt: number | null, now = Date.now()): string
  *  on-disk baseline of the last listing (when there is one) in milliseconds, flagged
  *  `stale: true` — the caller then asks again with `fresh` for the real one
  *  (a ~3s control-plane round trip on a large account). */
-export const listCanvases = (env: WorkbenchEnv, fresh = false) =>
+export const listCanvases = (env: WorkbenchEnv, fresh = false, scope: CanvasScope = "self") =>
   getJson<{ canvases: CanvasEntry[]; stale: boolean }>(
-    `/api/canvases/list?env=${env}${fresh ? "&fresh=1" : ""}`,
+    `/api/canvases/list?env=${env}${fresh ? "&fresh=1" : ""}${
+      scope === "self" ? "" : `&scope=${scope}`
+    }`,
     GUARD,
   );
 
@@ -435,6 +466,32 @@ export const setCanvasFavourite = (env: WorkbenchEnv, id: string, on: boolean) =
 
 export const createCanvas = (env: WorkbenchEnv, name: string) =>
   postJson<{ ok: boolean; name: string }>("/api/canvases/create", { name, env });
+
+/** Create canvas `name` from a canvas zip (POST /api/canvases/import,
+ *  multipart): unpacked, renamed to `name` and pushed, which validates it.
+ *  409 when the name is taken. The caller clones and opens it, as after
+ *  createCanvas. */
+export async function importCanvas(env: WorkbenchEnv, name: string, file: File) {
+  const form = new FormData();
+  form.append("file", file, file.name || "canvas.zip");
+  form.append("name", name);
+  form.append("env", env);
+  const res = await fetch("/api/canvases/import", {
+    method: "POST",
+    headers: { "X-Fused": "1" },
+    body: form,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw httpError(data, res.status);
+  return data as { ok: boolean; name: string };
+}
+
+/** Copy a team or public canvas (collection `id`) into the account as
+ *  canvas `name` (POST /api/canvases/copy): exported fresh by id, then
+ *  pushed like an upload. 409 when the name is taken. The caller clones and
+ *  opens it, as after createCanvas. */
+export const copyCanvas = (env: WorkbenchEnv, id: string, name: string) =>
+  postJson<{ ok: boolean; name: string }>("/api/canvases/copy", { env, id, name });
 
 /** Delete the canvas on the server AND this machine (the embed's "Delete
  *  canvas" hands the confirmed delete to the host): sync stopped, CLI

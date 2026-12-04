@@ -21,7 +21,6 @@
 //     output arrives, a code block growing as the highlighter runs, a picture
 //     that only takes up room once it loads — so a ResizeObserver answers all
 //     of them with the one flag.
-import { useChatAutofoldEnabled } from "../feature-flag";
 import {
   Fragment,
   memo,
@@ -62,6 +61,7 @@ import {
   getChatSeen,
   isNews,
   newRuleIndex,
+  shownRuleIndex,
   newsBefore,
   newsIndex,
   seenMarkOf,
@@ -911,57 +911,8 @@ export const Transcript = memo(function Transcript({
     ur.base = first >= 0 ? newsBefore(state.turns, first) : newsBefore(state.turns);
   }
   const newAt = ur.mark ? firstNewIndex(state.turns, ur.mark) : -1;
-  // The rule itself sits above the message of yours that reply answers.
-  const ruleAt = newRuleIndex(state.turns, newAt);
-  // ── THE OPENING FOLD SEED ─────────────────────────────────
-  // Once per conversation, on the first render the transcript has landed (the
-  // NEW rule's own gate), every collapsible exchange folds EXCEPT the newest
-  // response, anything at/after the NEW rule, and any exchange holding an open
-  // card. Done in render, before the plan memo, so the first painted frame is
-  // already folded. Later arrivals and manual toggles are untouched.
-  const seeded = useRef(-1);
-  const seedGen = useRef(0);
-  // Preferences "Fold older replies" (`chat_autofold`, default on). Off: the
-  // conversation is marked seeded without folding anything.
-  const autofoldOn = useChatAutofoldEnabled();
-  if (!autofoldOn && seeded.current !== state.transcriptGen) seeded.current = state.transcriptGen;
-  if (seeded.current !== state.transcriptGen && !state.historyLoading && state.turns.length > 0) {
-    seeded.current = state.transcriptGen;
-    const turns = state.turns;
-    const probe = planExchanges(turns, {
-      open: openFolds.current,
-      collapsed: collapsedEx.current,
-      running: state.status !== "idle",
-      worked: workedForPlan(turns, state.status !== "idle"),
-      prev: null,
-    });
-    const groups: { key: string; first: number; last: number; keys: string[] }[] = [];
-    let cur: (typeof groups)[number] | null = null;
-    turns.forEach((t, i) => {
-      if (t.role === "user") cur = null;
-      else if (t.role === "assistant") {
-        if (!cur) groups.push((cur = { key: t.key, first: i, last: i, keys: [] }));
-        cur.last = i;
-        cur.keys.push(t.key);
-      }
-    });
-    const openIds = new Set(openCards ? openCards.split(",") : []);
-    const blocked = (keys: string[]) =>
-      keys.some((k) => {
-        const plan = parked.get(k);
-        if (!plan) return false;
-        for (const ids of plan.after.values()) if (ids.some((id) => openIds.has(id))) return true;
-        return plan.tail.some((id) => openIds.has(id));
-      });
-    groups.slice(0, Math.max(0, groups.length - 1)).forEach((g) => {
-      if (!probe.get(g.key)?.collapsible) return;
-      if (newAt >= 0 && g.last >= newAt) return;
-      if (blocked(g.keys)) return;
-      collapsedEx.current.add(g.key);
-    });
-    seedGen.current++;
-  }
-
+  // The rule itself sits above the message of yours that reply answers, and not at all when nothing sits above it.
+  const ruleAt = shownRuleIndex(state.turns, newRuleIndex(state.turns, newAt));
   // THE "WORKED FOR" LABEL, per exchange host. Recomputed only when the turns
   // change; the strings it hands the plan are stable, so a settled row's memo holds.
   const worked = useMemo(
@@ -981,7 +932,7 @@ export const Transcript = memo(function Transcript({
     return next;
     // `foldGen` is the click: the Set is mutated in place.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.turns, state.status, worked, foldGen, state.transcriptGen, seedGen.current]);
+  }, [state.turns, state.status, worked, foldGen, state.transcriptGen]);
   const onToggleCollapse = useCallback((exchange: string) => {
     const set = collapsedEx.current;
     if (!set.delete(exchange)) set.add(exchange);
@@ -1288,6 +1239,7 @@ export const Transcript = memo(function Transcript({
                   turn={turn}
                   anchored={turn.role === "user" && !!flare && turn.uuid === flare}
                   {...(ti === state.turns.length - 1 && isLiveLastTurn(state.turns, state.status) ? { liveTail: true } : {})}
+                  {...(turn.role === "error" && ti === state.turns.length - 1 && !state.trouble ? { offerFix: true } : {})}
                   {...(tail && tail.turnKey === turn.key ? { tail } : {})}
                   {...(onShowSent ? { onShowSent } : {})}
                   {...(onPullPending ? { onPullPending } : {})}

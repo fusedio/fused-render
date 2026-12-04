@@ -5,8 +5,10 @@
 //
 //   - a 10px-padded plate with a hairline border that brightens on hover, lifts
 //     2px and casts a shadow;
-//   - a 16:9 thumb: the uploaded preview, else one dark map tile per UDF in the
-//     grid shape the count rounds up into, else "No UDFs present in the canvas";
+//   - a 16:9 thumb: the uploaded preview, else a minimap of the canvas
+//     drawn from its local canvas.toml (clone or mirror copy) (CanvasSketch), else one dark map tile
+//     per UDF in the grid shape the count rounds up into, else "No UDFs
+//     present in the canvas";
 //   - overlay actions, each fading in on hover: share link + favourite star top
 //     right (the star stays up while starred), delete + open-in-new-tab bottom
 //     right;
@@ -14,6 +16,12 @@
 //     truncates at rest and marquees back and forth on hover, with the UDF
 //     count beside it on hover only;
 //   - a spinner scrim while the canvas is being cloned to open.
+//
+// `readOnly` draws a team or public canvas (the page's Team and Public tabs):
+// the same card without delete, star or open-in-new-tab, one "Make a copy"
+// hover action in their place, and every open path (click, modified click,
+// Enter, the action) is `onOpen` — which copies the canvas into the account
+// and opens the copy, as the hosted home's click on such a card does.
 //
 // The whole card is a link (an anchor under the actions): a plain click opens
 // in place, a modified click opens a new window — for a canvas not cloned yet
@@ -24,6 +32,7 @@ import previewTile from "@assets/canvas-preview-tile.png";
 import { Loader2 } from "lucide-react";
 import { isNewTabShift } from "@platform/lib/workspace-bridge";
 import type { CanvasEntry } from "./api";
+import { CanvasSketch } from "./CanvasSketch";
 
 const TILE_CAP = 16;
 
@@ -75,6 +84,23 @@ const IconStarBorder = () => (
 const IconDelete = () => (
   <svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden>
     <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
+  </svg>
+);
+// lucide's Copy, sized like the glyphs above.
+const IconCopy = () => (
+  <svg
+    viewBox="0 0 24 24"
+    width="12"
+    height="12"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden
+  >
+    <rect x="9" y="9" width="12" height="12" rx="2" />
+    <path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" />
   </svg>
 );
 const IconNewTab = () => (
@@ -207,13 +233,18 @@ export interface CanvasCardProps {
   /** `<workbench origin>/canvas/<token>`, or null when there is no share token. */
   shareUrl: string | null;
   onOpen: () => void;
-  onOpenInNewTab: () => void;
+  /** A team or public canvas: no delete, star or new tab; "Make a copy"
+   *  instead, and every open path is `onOpen` (copy, then open the copy). */
+  readOnly?: boolean;
+  /** What the loading scrim says under its spinner ("Copying…"). */
+  loadingLabel?: string | null;
+  onOpenInNewTab?: () => void;
   /** In a workspace host (SPEC §56 WS-45): open in a new TAB of the host —
    *  Shift+click, Shift+Enter and the "Open canvas in new tab" button. Left
    *  out (no host), those take `onOpenInNewTab` as before. */
   onOpenInWorkspaceTab?: () => void;
-  onDelete: () => void;
-  onToggleFavourite: () => void;
+  onDelete?: () => void;
+  onToggleFavourite?: () => void;
 }
 
 export function CanvasCard({
@@ -226,6 +257,8 @@ export function CanvasCard({
   isFavourite,
   shareUrl,
   onOpen,
+  readOnly = false,
+  loadingLabel = null,
   onOpenInNewTab,
   onOpenInWorkspaceTab,
   onDelete,
@@ -241,11 +274,16 @@ export function CanvasCard({
   const udfCount = nUdfs ?? 0;
   const tiles = nUdfs === null ? 1 : Math.min(nUdfs, TILE_CAP);
   const inert = loading || disabled;
+  // Only a cloned canvas of the account's own gets a real href (see the
+  // anchor); everything else opens through this page's JS.
+  const linked = canvas.cloned && !readOnly;
+  // A read-only card has one open path: every modified open is a plain one.
+  const openNewTab = readOnly ? onOpen : (onOpenInNewTab ?? onOpen);
 
-  const stop = (fn: () => void) => (e: React.MouseEvent) => {
+  const stop = (fn?: () => void) => (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!inert) fn();
+    if (!inert) fn?.();
   };
 
   return (
@@ -268,17 +306,18 @@ export function CanvasCard({
         // uncloned canvas's workspace cannot open — it has no folder yet.
         // The uncloned card stays a keyboard-reachable link (role + tabIndex
         // + Enter) whose every open path clones first.
-        href={canvas.cloned ? href : undefined}
-        role={canvas.cloned ? undefined : "link"}
-        tabIndex={canvas.cloned ? undefined : 0}
+        href={linked ? href : undefined}
+        role={linked ? undefined : "link"}
+        tabIndex={linked ? undefined : 0}
         onKeyDown={(e) => {
-          if (canvas.cloned || e.key !== "Enter" || inert) return;
+          if (linked || e.key !== "Enter" || inert) return;
           e.preventDefault();
-          if (onOpenInWorkspaceTab && isNewTabShift(e)) onOpenInWorkspaceTab();
-          else if (e.metaKey || e.ctrlKey || e.shiftKey) onOpenInNewTab();
+          if (readOnly) onOpen();
+          else if (onOpenInWorkspaceTab && isNewTabShift(e)) onOpenInWorkspaceTab();
+          else if (e.metaKey || e.ctrlKey || e.shiftKey) openNewTab();
           else onOpen();
         }}
-        aria-label={`Open ${title}`}
+        aria-label={readOnly ? `Make a copy of ${title}` : `Open ${title}`}
         onClick={(e) => {
           if (inert) {
             e.preventDefault();
@@ -287,6 +326,11 @@ export function CanvasCard({
           const modified = e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0;
           // Shift alone in a workspace host: a new tab of the host (WS-45),
           // not a browser window. Cmd/Ctrl/middle stay the browser's.
+          if (readOnly) {
+            e.preventDefault();
+            onOpen();
+            return;
+          }
           if (onOpenInWorkspaceTab && isNewTabShift(e)) {
             e.preventDefault();
             onOpenInWorkspaceTab();
@@ -294,11 +338,12 @@ export function CanvasCard({
           }
           if (modified) {
             // A cloned canvas's workspace opens as-is: let the browser (or
-            // the native shell's new-window policy) take the link. An
-            // uncloned one (no href) is cloned first.
-            if (!canvas.cloned) {
+            // the native shell's new-window policy; in a workspace the host's
+            // link rule, a tab — §56 WS-51) take the link. An uncloned one
+            // (no href) is cloned first.
+            if (!linked) {
               e.preventDefault();
-              onOpenInNewTab();
+              openNewTab();
             }
             return;
           }
@@ -308,8 +353,8 @@ export function CanvasCard({
         // Middle click never reaches onClick; same rule as a modified click.
         onAuxClick={(e) => {
           if (e.button !== 1) return;
-          if (inert || !canvas.cloned) e.preventDefault();
-          if (!inert && !canvas.cloned) onOpenInNewTab();
+          if (inert || !linked) e.preventDefault();
+          if (!inert && !linked) openNewTab();
         }}
       />
       <div className="canvas-card-thumb">
@@ -321,6 +366,8 @@ export function CanvasCard({
             loading="lazy"
             onError={() => setBrokenThumb(thumb)}
           />
+        ) : canvas.sketch ? (
+          <CanvasSketch sketch={canvas.sketch} />
         ) : tiles > 0 ? (
           <span className="canvas-card-tiles" style={tileLayout(tiles)}>
             {Array.from({ length: tiles }, (_, i) => (
@@ -330,7 +377,7 @@ export function CanvasCard({
         ) : (
           <span className="canvas-card-noshot">No UDFs present in the canvas</span>
         )}
-        {(isFavourite !== undefined || shareUrl) && (
+        {((isFavourite !== undefined && !readOnly) || shareUrl) && (
           <span className="canvas-card-actions is-top">
             {shareUrl && (
               <button
@@ -343,7 +390,7 @@ export function CanvasCard({
                 <IconLink />
               </button>
             )}
-            {isFavourite !== undefined && (
+            {isFavourite !== undefined && !readOnly && (
               <button
                 type="button"
                 className={
@@ -361,24 +408,38 @@ export function CanvasCard({
           </span>
         )}
         <span className="canvas-card-actions is-bottom">
-          <button
-            type="button"
-            className="canvas-card-action is-hover-only"
-            title="Delete canvas"
-            aria-label="Delete canvas"
-            onClick={stop(onDelete)}
-          >
-            <IconDelete />
-          </button>
-          <button
-            type="button"
-            className="canvas-card-action is-hover-only"
-            title="Open canvas in new tab"
-            aria-label="Open canvas in new tab"
-            onClick={stop(onOpenInWorkspaceTab ?? onOpenInNewTab)}
-          >
-            <IconNewTab />
-          </button>
+          {readOnly ? (
+            <button
+              type="button"
+              className="canvas-card-action is-hover-only is-labelled"
+              title="Copy this canvas into your account and open it"
+              onClick={stop(onOpen)}
+            >
+              <IconCopy />
+              Make a copy
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="canvas-card-action is-hover-only"
+                title="Delete canvas"
+                aria-label="Delete canvas"
+                onClick={stop(onDelete)}
+              >
+                <IconDelete />
+              </button>
+              <button
+                type="button"
+                className="canvas-card-action is-hover-only"
+                title="Open canvas in new tab"
+                aria-label="Open canvas in new tab"
+                onClick={stop(onOpenInWorkspaceTab ?? openNewTab)}
+              >
+                <IconNewTab />
+              </button>
+            </>
+          )}
         </span>
       </div>
       <div className="canvas-card-body">
@@ -390,8 +451,13 @@ export function CanvasCard({
         )}
       </div>
       {loading && (
-        <div className="canvas-card-scrim" aria-busy="true" aria-label="Opening canvas">
+        <div
+          className="canvas-card-scrim"
+          aria-busy="true"
+          aria-label={loadingLabel ?? "Opening canvas"}
+        >
           <Loader2 className="canvas-card-spinner" aria-hidden />
+          {loadingLabel && <span className="canvas-card-scrim-label">{loadingLabel}</span>}
         </div>
       )}
     </div>

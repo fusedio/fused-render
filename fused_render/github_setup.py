@@ -367,6 +367,25 @@ def cached_summary() -> Optional[dict]:
     return {**_public(cached), "stale": stale}
 
 
+def access_fix() -> Optional[str]:
+    """`fixes.GITHUB` when gh is KNOWN missing or signed out, else None — the
+    `fix` a "could not reach this repo" error carries (fused_render/fixes.py).
+    Never measures: the last snapshot at any age (`cached_summary`), and with
+    none, `resolve()`'s stat walk for "is gh there at all". gh present with
+    no snapshot is "could not tell", not "signed out": an auth failure there
+    is as likely an ssh key or a private repo as a sign-in, and a "Sign in to
+    GitHub" button for a user already signed in fixes nothing."""
+    from fused_render import fixes
+
+    snap = cached_summary()
+    if snap is None:
+        path, _source = resolve()
+        return fixes.GITHUB if not path or not executable(path) else None
+    if not snap.get("found") or not snap.get("signed_in"):
+        return fixes.GITHUB
+    return None
+
+
 def summary_refreshed() -> dict:
     """`summary()` after a forced re-measure. Returns the measurement it just
     took rather than re-reading through `summary()` — the same fix
@@ -765,7 +784,14 @@ def install_reset() -> None:
 
 
 class PublishError(RuntimeError):
-    """A refusal with a sentence the modal can show as-is."""
+    """A refusal with a sentence the modal can show as-is. `fix`: the screen
+    that fixes its cause (fused_render/fixes.py), when the cause is one."""
+
+    fix: Optional[str] = None
+
+    def __init__(self, message: str = "", *, fix: Optional[str] = None):
+        super().__init__(message)
+        self.fix = fix
 
 
 #: The job id in the shared registry — a `sys:` id, same convention as
@@ -953,12 +979,16 @@ def _spawn_gh_repo_create(cmd: list):
     )
 
 
-def _run_publish(path: str, root: str, name: str, visibility: str) -> None:
+def _run_publish(path: str, root: str, name: str, visibility: str,
+                 app_dir: str | None = None) -> None:
     """The worker body: one `gh repo create --source --push`, its stderr
     kept verbatim on failure. Never raises out of the thread — every exit
-    is a `_set_publish` call, same discipline as `_run_install`."""
+    is a `_set_publish` call, same discipline as `_run_install`. `app_dir`
+    is the folder the page has open (the app, which may be a subfolder of
+    the repository `root`); its experts are packed before the push."""
     cmd = [path, "repo", "create", name, "--source", root, "--remote", "origin",
           "--push", _VISIBILITY_FLAGS[visibility]]
+    _pack_experts(root, app_dir or root)
     try:
         res = _spawn_gh_repo_create(cmd)
     except subprocess.TimeoutExpired:
@@ -975,7 +1005,10 @@ def _run_publish(path: str, root: str, name: str, visibility: str) -> None:
         # that tells the user what to try next.
         message = (res.stderr or res.stdout or "").strip() or (
             f"gh repo create exited with status {res.returncode}")
-        _set_publish(state="error", finished_at=time.time(), error=message)
+        # The Share sheet's button: only when gh is KNOWN signed out
+        # (`access_fix` never guesses from this stderr).
+        _set_publish(state="error", finished_at=time.time(), error=message,
+                     fix=access_fix())
         return
     url = ""
     for line in (res.stdout or "").splitlines():
@@ -984,6 +1017,20 @@ def _run_publish(path: str, root: str, name: str, visibility: str) -> None:
             url = line  # the repo URL is the command's last line of output
     _after_publish(root)
     _set_publish(state="done", finished_at=time.time(), detail=url, error=None)
+
+
+def _pack_experts(root: str, app_dir: str) -> None:
+    """The app's own experts (experts/owned.py) packed into the APP folder
+    `app_dir` and committed in the repository `root` before the first push
+    (`ownsync.pack_experts`): the repository is what a GitHub link installs,
+    so the packed files must be in its commits, not beside them. Never
+    raises into the publish."""
+    try:
+        from fused_render.contrib import ownsync
+
+        ownsync.pack_experts(root, app_dir=app_dir)
+    except Exception:  # noqa: BLE001 - an expert must never fail a publish
+        logger.exception("could not pack the experts of %s before publishing", root)
 
 
 def _after_publish(root: str) -> None:
@@ -1017,11 +1064,26 @@ def publish_start(root: str, name: str, visibility: str) -> dict:
     the honest answer to "publish again while a publish is running" is that
     one already is.
     """
+    from fused_render import fixes
+    from fused_render.shell import git_tools
+
     path, _source = resolve()
     if not path or not executable(path):
-        raise PublishError("there is no GitHub CLI on this machine to publish with")
+        raise PublishError("there is no GitHub CLI on this machine to publish with",
+                           fix=fixes.GITHUB)
+    # Before `_resolve_repo_root`: on a Mac without the Command Line Tools its
+    # `rev-parse` runs the xcode-select shim, fails, and the refusal read
+    # "<root> is not inside a git repository" — true of no repository, and
+    # the real cause (no git) was nowhere on screen.
+    try:
+        git_tools.require()
+    except git_tools.GitMissing as exc:
+        raise PublishError(str(exc), fix=fixes.GIT) from None
 
     real_root = _resolve_repo_root(root)
+    # The folder the page has open is the app; the repository may be an
+    # ancestor of it. Its experts are packed there (`_pack_experts`).
+    app_dir = os.path.realpath(root)
     if visibility not in _VISIBILITY_FLAGS:
         raise PublishError("a repository visibility (private or public) is required")
     repo_name = _validate_repo_name(name)
@@ -1041,7 +1103,7 @@ def publish_start(root: str, name: str, visibility: str) -> dict:
             raise PublishError("a GitHub publish is already running")
         _publish_state.update(
             state="running", detail=f"Creating {repo_name}…", error=None,
-            started_at=time.time(), finished_at=None, root=real_root)
+            fix=None, started_at=time.time(), finished_at=None, root=real_root)
         claimed = dict(_publish_state)
     _report_publish(claimed)  # mirrored to the job registry outside the lock
 
@@ -1050,7 +1112,7 @@ def publish_start(root: str, name: str, visibility: str) -> dict:
     # leave the record `running` forever and refuse every later publish.
     def _guarded() -> None:
         try:
-            _run_publish(path, real_root, repo_name, visibility)
+            _run_publish(path, real_root, repo_name, visibility, app_dir=app_dir)
         except BaseException as exc:  # noqa: BLE001 - a stuck record is worse
             logger.exception("the gh publish worker died")
             _set_publish(state="error", finished_at=time.time(),
@@ -1063,6 +1125,6 @@ def publish_start(root: str, name: str, visibility: str) -> dict:
 def publish_reset() -> None:
     """Test seam — the record is module state and suites share a module."""
     with _publish_lock:
-        _publish_state.update({"state": "idle", "detail": "", "error": None,
+        _publish_state.update({"state": "idle", "detail": "", "error": None, "fix": None,
                                "started_at": None, "finished_at": None,
                                "root": ""})

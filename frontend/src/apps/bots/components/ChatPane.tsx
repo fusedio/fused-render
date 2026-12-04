@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isLanHost } from "@platform/lib/host";
 import { navigateUrl } from "@platform/lib/router";
+import { takeNewTabClick } from "@platform/lib/workspace-bridge";
 import { statusLabel } from "../lib/derive";
 import { toggleRight } from "../lib/layout";
 import { canClear } from "../lib/commands";
@@ -38,7 +39,9 @@ export function ChatPane() {
   const spec = b?.expert, specClear = useRef<(() => void) | null>(null);
 
   // Subtitle only while something is happening; an idle bot is just its name. An expert's chat shows its own.
-  const sub = !b || b.status === "idle" || spec ? "" : (b.status === "running" && b.note ? b.note : statusLabel(b)) + (b.title ? " · " + b.title : "");
+  // An expert an app owns says which (its own experts say nothing).
+  const sub = spec ? (spec.app_name ? `from ${spec.app_name}` : "")
+    : !b || b.status === "idle" ? "" : (b.status === "running" && b.note ? b.note : statusLabel(b)) + (b.title ? " · " + b.title : "");
   // Something to clear (lib/commands canClear, shared with the composer's /clear): an idle bot whose newest shown
   // message is not already a Clear context marker.
   const clear = canClear(b, b ? eventsOf(b.id) : []), clearable = clear.ok;
@@ -48,7 +51,7 @@ export function ChatPane() {
         {/* The phone (isLanHost): the chat is a page one level in from the list, so the header carries its Back —
             left of the face, where iOS puts it; the list is `/bots` (frontend/src/lan/nav.tsx). */}
         {isLanHost() ? (
-          <a id="cback" href="/bots" aria-label="Back to bots" onClick={(e) => { e.preventDefault(); void navigateUrl("/bots"); }}>
+          <a id="cback" href="/bots" aria-label="Back to bots" onClick={(e) => { if (takeNewTabClick(e, "/bots")) return; e.preventDefault(); void navigateUrl("/bots"); }}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
           </a>
         ) : null}

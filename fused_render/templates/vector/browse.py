@@ -48,10 +48,12 @@ def main(dir: str = "~", exts: str = ".nc", show_all: bool = False):
     files.sort(key=lambda e: e["name"].lower())
 
     # breadcrumb segments: [(label, path), ...] from root to here
-    parts, acc = [], ""
-    for seg in dir.strip("/").split("/"):
-        acc += "/" + seg
-        parts.append({"label": seg, "path": acc})
+    parts, acc = [], dir
+    while os.path.basename(acc):
+        parts.insert(0, {"label": os.path.basename(acc), "path": acc})
+        acc = os.path.dirname(acc)
+    if acc != "/" or not parts:
+        parts.insert(0, {"label": acc, "path": acc})
 
     return {
         "dir": dir,

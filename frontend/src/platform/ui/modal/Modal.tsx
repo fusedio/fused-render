@@ -1059,6 +1059,16 @@ export function Modal({
             <div
               key={edge}
               className={"modal-popover-grip is-" + edge + (gripHeld === edge ? " is-active" : "")}
+              // A GRIP IS THE CARD'S EDGE (owner, 2026-12-03: "the + window's
+              // hover popup, when I go to resize, without a click, when I
+              // hover over the boundary it closes"). The grips stand outside
+              // the dialog (above), so the pointer reaching one was the
+              // pointer LEAVING the card to a hover's preview, whose close
+              // timer then ran under the hand about to resize it. A grip
+              // says enter and leave as the dialog does; the rail's own
+              // cards keep their grips inside and never had the gap.
+              onPointerEnter={() => popover.onPointerEnter?.()}
+              onPointerLeave={() => popover.onPointerLeave?.()}
               onPointerDown={onGripDown(edge)}
               onPointerMove={onGripMove}
               onPointerUp={onGripUp}

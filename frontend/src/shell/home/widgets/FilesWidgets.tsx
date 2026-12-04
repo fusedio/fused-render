@@ -7,6 +7,7 @@ import { spaLinkProps } from "@platform/lib/router";
 import { iconForEntry } from "@platform/ui/FileIcons";
 import type { FsEntry } from "@platform/lib/api";
 import { REMOTE_HOME, type RemoteBucket } from "@platform/lib/remote";
+import { remoteSync } from "@platform/lib/remote-sync";
 import { useCanvasesFeature } from "@apps/canvases/feature-flag";
 import { useHomeDirListing, useS3Buckets } from "../data";
 import { useHome } from "@platform/lib/home-path";
@@ -41,8 +42,16 @@ function localItem(dir: string, e: FsEntry): WidgetItem {
 function bucketItem(b: RemoteBucket): WidgetItem {
   const name = b.prefix ? `${b.bucket}/${b.prefix.replace(/\/+$/, "")}` : b.bucket;
   const files = `${b.rows.toLocaleString()} ${b.rows === 1 ? "file" : "files"}`;
+  // Left out of the selection (or held until setup picks): the s3:// page's
+  // own words, not "Not synced yet", which promises a download that will not
+  // come by itself.
+  const sync = remoteSync(b);
   const sub =
-    b.state === "ready"
+    sync.kind === "unselected"
+      ? b.state === "ready"
+        ? `${files} · ${sync.label}`
+        : sync.label
+      : b.state === "ready"
       ? b.syncing ? `${files} · syncing…` : files
       : b.state === "fetching"
         ? "Syncing…"

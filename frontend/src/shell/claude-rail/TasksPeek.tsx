@@ -58,7 +58,6 @@ import { cardTitleLine, pageDoorLabel, taskChatTarget, taskColumn, taskHref } fr
 // this card's heads — the list's and the chat's — on one chassis at one
 // height, so the list↔chat swap does not jump.
 import { TaskHead } from "@shell/TaskHead";
-import { TaskPrChip } from "@shell/TaskPrChip";
 import { useUrlVersion } from "@platform/lib/hooks";
 import { openInTasksItem, openInTasksProps } from "@platform/ui/openInTasks";
 import {
@@ -98,8 +97,8 @@ export function TasksPeek() {
   const up = card.up;
   // OPENED BY A COUNT ITEM (tasks-peek-store `TasksSeed`; owner, 2026-11-30):
   // the Project view on that section's folders, for as long as the seed
-  // stands — and the card's Open carries it to the page (the workspace's
-  // panel), "if I click open it shows that to me in sidebar".
+  // stands — and the card's Open carries it to the page (in a workspace,
+  // the Tasks tab on the left; owner, 2026-12-01, WS-49).
   const liveSeed = useTasksCardSeed();
   // THE SEED GOES WITH THE CARD: once the card is down the next opening is
   // the opener's to seed (the Tasks door: none) — never a seed left behind
@@ -132,9 +131,9 @@ export function TasksPeek() {
   const [breakoutCtl, setBreakoutCtl] = useState<BreakoutControl | null>(null);
   // "Open in Tasks" reads the page's path: a card kept across a hop re-reads it.
   useUrlVersion();
-  /** The shared head's chip seat (ChatMount `headChipsHost`): the card's chat
-   *  shows its worktree pill there — it showed none before. */
-  const [chipsHost, setChipsHost] = useState<HTMLElement | null>(null);
+  /** The shared head's git seat (ChatMount `headGitHost`): the card's chat
+   *  shows its git menu there. */
+  const [gitHost, setGitHost] = useState<HTMLElement | null>(null);
   /** …and its status seat, for the chat's pause word (ChatMount
    *  `headStatusHost`) — on no rung of the head's ladder. */
   const [statusHost, setStatusHost] = useState<HTMLElement | null>(null);
@@ -235,6 +234,8 @@ export function TasksPeek() {
       store={tasksCardStore}
       href="/tasks"
       className="claude-rail-tasks-peek"
+      // Pinned, it stands while the open panel takes its door away (WS-49).
+      standsWithoutDoor={isWorkspaceHost()}
       ariaLabel={chat ? `${title} — chat` : "Tasks"}
       subOpen={!!chat}
       onClaim={claim}
@@ -254,10 +255,9 @@ export function TasksPeek() {
               lead={{ kind: "back", label: "Back to tasks", onPress: () => setChat(null), ref: api.backRef }}
               pinNode={<RailPinButton pinned={api.pin.pinned} onToggle={api.pin.onToggle} />}
               task={task}
-              // The task's pull request, after the chat's branch tag
-              // (Akshil, 2026-11-19: "a PR thing on this tab").
-              chips={task ? <TaskPrChip task={task} /> : null}
-              chipsRef={setChipsHost}
+              // The chat's git menu: the branch, the task's PRs, Open Git
+              // (Akshil, 2026-12-02; 2026-11-19's "a PR thing on this tab").
+              gitRef={setGitHost}
               statusRef={setStatusHost}
               // The ring's Archive leaves the chat for the list, as the ⋮'s.
               onFiled={(kind) => {
@@ -360,7 +360,7 @@ export function TasksPeek() {
                     onNavigate={(href) => void navigateUrl(href)}
                     smallCard
                     smallCardShown={api.visible}
-                    headChipsHost={chipsHost}
+                    headGitHost={gitHost}
                     headStatusHost={statusHost}
                   />
                 ) : task && queueCaption(task) ? (

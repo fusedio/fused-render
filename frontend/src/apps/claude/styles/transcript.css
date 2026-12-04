@@ -80,6 +80,16 @@
 .chat-root:not(.chat-compact) .chat-log > .chat-newrule + .turn.user {
   margin-top: 0;
 }
+/* Back-to-back user messages (sent before a reply arrived) are one ask in
+   several lines: the 40px air belongs between the ask and its answer, not
+   inside the ask. Both sides drop to 8px, since adjoining margins collapse to
+   the larger one. */
+.chat-root:not(.chat-compact) .chat-log > .turn.user:has(+ .turn.user) {
+  margin-bottom: 8px;
+}
+.chat-root:not(.chat-compact) .chat-log > .turn.user + .turn.user {
+  margin-top: 8px;
+}
 @keyframes chat-rise {
   from {
     opacity: 0;
@@ -2309,19 +2319,21 @@
 .chat-root .seg-notice.is-agent > button.seg-notice-row:hover {
   background: color-mix(in srgb, var(--c-accent) 20%, transparent);
 }
-.chat-root .seg-notice-word {
+/* The status word and clock match the tool row's .row-meta / .row-stamp, so a
+   subagent notice and a "Ran …" row stacked together read at one size. */
+.chat-root .seg-notice-word,
+.chat-root .seg-notice-time {
   flex: none;
   white-space: nowrap;
+  font-size: calc(12px * var(--c-zoom, 1));
+  font-variant-numeric: tabular-nums;
+  color: var(--c-faint);
 }
 .chat-root .seg-notice-word.is-error {
   color: var(--c-error, currentColor);
 }
 .chat-root .seg-notice-time {
-  margin-left: auto;
-  flex: none;
-  white-space: nowrap;
-  font-size: 0.85em;
-  color: var(--c-faint);
+  margin-left: 4px;
 }
 .chat-root .seg-notice.is-open > .seg-notice-row > .row-chev {
   transform: rotate(90deg);

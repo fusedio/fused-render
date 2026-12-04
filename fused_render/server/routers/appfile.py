@@ -57,16 +57,21 @@ def api_appfile_export(path: str = ""):
 
     A GET, deliberately: the trigger is browser navigation from the card menu,
     which cannot set headers. The file lands in a temp dir removed once the
-    response is sent. The one write to the folder itself is the app's FIRST
+    response is sent. Two writes reach the folder itself: the app's FIRST
     export stamping ``<meta name="fused-app-id">`` into its entry page
-    (`app_id.py`) — an identity the app then keeps for life, so the same
-    folder exported again produces a file with the same ``app_id``.
+    (`app_id.py`), an identity the app then keeps for life, so the same
+    folder exported again produces a file with the same ``app_id``; and the
+    packed files of the app's own experts (`appfile.pack_experts`), rewritten
+    only when their content changed.
     """
     if not path or not os.path.isabs(path):
         return _error("path must be an absolute app folder path")
     tmp_dir = tempfile.mkdtemp(prefix="fused-appfile-export-")
     file_name = appfile.default_file_name(path)
     out_path = os.path.join(tmp_dir, file_name)
+    # The app's own experts are packed into the folder first, so the walk
+    # below carries their files (experts/owned.py).
+    appfile.pack_experts(path)
     try:
         appfile.export_app_file(path, out_path)
     except appfile.AppFileError as exc:
@@ -119,7 +124,9 @@ async def api_appfile_export_with_preview(
 
     def _build() -> tuple[str, str]:
         # mkdtemp + the zip of the whole app folder + the error-path rmtree are
-        # all blocking disk work: off the event loop.
+        # all blocking disk work: off the event loop. The app's own experts
+        # are packed into the folder before the walk (experts/owned.py).
+        appfile.pack_experts(path)
         tmp_dir = tempfile.mkdtemp(prefix="fused-appfile-export-")
         out_path = os.path.join(tmp_dir, file_name)
         try:
@@ -132,7 +139,7 @@ async def api_appfile_export_with_preview(
     try:
         tmp_dir, out_path = await asyncio.to_thread(_build)
     except appfile.AppFileError as exc:
-        return _error(str(exc))
+        return _fixable_error(exc)
     return FileResponse(
         out_path,
         media_type="application/octet-stream",
@@ -231,10 +238,11 @@ async def api_appfile_export_to_disk(
     dest_dir = _export_destination_dir()
     file_name = _export_file_name(path, name)
     out_path = _unique_export_path(dest_dir, file_name)
+    experts = await asyncio.to_thread(appfile.pack_experts, path)
     try:
         appfile.export_app_file(path, out_path, preview_bytes=preview_bytes)
     except appfile.AppFileError as exc:
-        return _error(str(exc))
+        return _fixable_error(exc)
     real_path = canonical_fs_path(out_path)
     note_index_mutation(real_path)
     jobs.upsert(
@@ -253,7 +261,7 @@ async def api_appfile_export_to_disk(
         origin="Export",
         server=True,
     )
-    return JSONResponse({"path": real_path})
+    return JSONResponse({"path": real_path, "experts": experts})
 
 
 @router.get("/api/appfile/preview")
@@ -268,7 +276,7 @@ def api_appfile_preview(path: str = ""):
     try:
         raw = appfile.read_preview(path)
     except appfile.AppFileError as exc:
-        return _error(str(exc))
+        return _fixable_error(exc)
     if raw is None:
         return _error("this app file has no preview image", status=404)
     return Response(raw, media_type="image/png",
@@ -284,7 +292,7 @@ def api_appfile_icon(path: str = ""):
     try:
         icon = appfile.read_icon(path)
     except appfile.AppFileError as exc:
-        return _error(str(exc))
+        return _fixable_error(exc)
     if icon is None:
         return _error("this app file has no icon", status=404)
     mime, raw = icon
@@ -299,13 +307,21 @@ def api_appfile_install_state(path: str = "", light: str = ""):
     README and member list. Read-only: one bounded manifest read, the
     workspace walk for the app id, and the hash of the installed copy's
     stamped files — skipped under ``light=1`` (a card thumbnail, D396).
-    Unguarded like the preview GET; it reports and touches nothing."""
+    Unguarded like the preview GET; it reports and touches nothing.
+
+    Not under ``light``: ``experts``, the app's own experts the file carries
+    and what installing would do with each (`appfile.packed_experts`; a bad
+    packed file is an ``{id, error}`` row). Read here and not in
+    `install_target`, which every install runs again."""
     if not path or not os.path.isabs(path):
         return _error("path must be an absolute .fused file path")
     try:
-        return appfile.install_target(path, light=light == "1")
+        target = appfile.install_target(path, light=light == "1")
     except appfile.AppFileError as exc:
-        return _error(str(exc))
+        return _fixable_error(exc)
+    if light != "1":
+        target["experts"] = appfile.packed_experts(path, target_dir=target.get("path"))
+    return target
 
 
 @router.post("/api/appfile/install")
@@ -330,7 +346,7 @@ def api_appfile_install(body: dict = Body(...), x_fused: str | None = Header(def
     try:
         target = appfile.install_target(file)
     except appfile.AppFileError as exc:
-        return _error(str(exc))
+        return _fixable_error(exc)
     if target["needs_force"] and not force:
         return JSONResponse({"error": f"install state {target['state']!r} needs confirmation",
                              "target": target}, status_code=409)
@@ -341,10 +357,43 @@ def api_appfile_install(body: dict = Body(...), x_fused: str | None = Header(def
         # (a copy claimed the folder meanwhile): the same 409 as the probe's.
         return JSONResponse({"error": str(exc), "target": exc.target}, status_code=409)
     except appfile.AppFileError as exc:
-        return _error(str(exc))
+        return _fixable_error(exc)
     # The paged hub's snapshot is at most 20 s behind the disk; the one folder
     # it must never be behind on is the one just installed (the create path
     # and #1576's uninstall reset it the same way).
+    from fused_render.server.routers import apps as apps_router
+
+    apps_router._reset_snapshot()
+    entry = result["entry"]
+    return {**result, "entry_view": view_url_path(entry), "entry_embed": embed_url_path(entry)}
+
+
+@router.post("/api/appfile/install/copy")
+def api_appfile_install_copy(body: dict = Body(...), x_fused: str | None = Header(default=None)):
+    """Install the ``.fused`` at ``file`` as a NEW app called ``name`` at
+    ``app/<slug(name)>``, beside the copy already installed
+    (``appfile.install_app_file_copy``): its own app id, ``name`` as its
+    title, no install stamp — an independent fork that never receives this
+    file's updates. 409 when the name's folder exists; 400 for a bad name or
+    a GitHub-link file. Answers ``action: "copied"``, ``path``, ``entry`` and
+    the entry's view/embed URLs. X-Fused-guarded: it writes."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    file = str(body.get("file") or "")
+    if not file or not os.path.isabs(file):
+        return _error("file must be an absolute .fused file path")
+    name = body.get("name")
+    err = appfile.copy_name_error(name)
+    if err:
+        return _error(err)
+    if os.path.lexists(appfile.copy_dest(name)):
+        return _error(f"{os.path.basename(appfile.copy_dest(name))!r} already exists in app/; "
+                      "pick another name", status=409)
+    try:
+        result = appfile.install_app_file_copy(file, name)
+    except appfile.AppFileError as exc:
+        return _fixable_error(exc)
     from fused_render.server.routers import apps as apps_router
 
     apps_router._reset_snapshot()
@@ -380,5 +429,13 @@ def api_appfile_fetch(body: dict = Body(...), x_fused: str | None = Header(defau
         else:
             return _error("url must be an http:// or https:// link to a .fused file")
     except appfetch.FetchError as exc:
-        return _error(str(exc))
+        return _fixable_error(exc)
     return JSONResponse({"file": file.replace(os.sep, "/")})
+
+
+def _fixable_error(exc: Exception) -> JSONResponse:
+    """`_error`'s 400, plus the `fix` the error names (fused_render/fixes.py)
+    — a GitHub link on a Mac with no real git, a private repo with gh signed
+    out — for the install page's button."""
+    fix = getattr(exc, "fix", None)
+    return JSONResponse({"error": str(exc), **({"fix": fix} if fix else {})}, status_code=400)

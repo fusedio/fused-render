@@ -27,7 +27,10 @@ What the browser used to do for a page, the delegates here do instead
 (`window_policy.py` holds the decisions; this module enacts them):
 
 - `target=_blank`, `window.open`, ⌘-click / middle-click on an app link →
-  a NEW WINDOW.
+  a NEW WINDOW — or, from a workspace host (tabs mode, SPEC §56 WS-52), a
+  TAB of that window for an in-app page (`window_policy.new_window_route` /
+  `popup_route`); the menu-bar Dock, Finder and the File menu
+  open theirs as a tab of the front host window too (`open_page`).
 - an external http(s) link → the DEFAULT BROWSER, never a window of ours.
 - `<a download>`, `Content-Disposition: attachment`, un-showable MIME types →
   saved into ~/Downloads under a unique name, numbered the way Chrome
@@ -201,15 +204,20 @@ class _ThemeBridge(NSObject):
         try:
             if not message.frameInfo().isMainFrame():
                 return  # embeds/iframes never drive the window chrome
-            pref = str(message.body())
             manager = self._manager
-            if pref not in THEME_PREFS or manager is None:
+            if manager is None:
                 return
             webview = message.webView()
-            for win in manager._windows:
-                if win.webview is webview:
-                    win.set_theme_pref(pref)
-                    break
+            win = next((w for w in manager._windows if w.webview is webview), None)
+            # The same bridge object also hears the page's workspace role
+            # (tabs mode, `window_policy.workspace_message`).
+            if str(message.name()) == window_policy.WORKSPACE_HANDLER_NAME:
+                if win is not None:
+                    manager.workspace_message(win, message.body())
+                return
+            pref = str(message.body())
+            if pref in THEME_PREFS and win is not None:
+                win.set_theme_pref(pref)
         except Exception:  # noqa: BLE001 — a bad message must not hurt the app
             logger.debug("theme message failed", exc_info=True)
 
@@ -227,6 +235,24 @@ def _is_bots_path(path: str) -> bool:
     """``path`` (no trailing slash) is anywhere on the Bots page: ``/bots`` or a
     sub-path (frontend apps/bots/routes.ts ``isBotsPath``)."""
     return path == "/bots" or path.startswith("/bots/")
+
+
+def _host_has_bots_tab(url: str) -> bool:
+    """``url`` is a workspace host's (tabs mode, frontend shell/workspace) and
+    its strip holds a Bots tab: a ``_tabs`` item on the Bots page. Each item is
+    ``encodeURIComponent(path+query)``, the comma-separated list's separators
+    raw — so the list is split before anything is decoded. ``.`` is the active
+    tab, the host's own path; ``!`` marks an active item named outright."""
+    query = urllib.parse.urlsplit(url).query
+    for seg in query.split("&"):
+        if not seg.startswith("_tabs="):
+            continue
+        for item in seg[len("_tabs="):].split(","):
+            item = urllib.parse.unquote(item[1:] if item.startswith("!") else item)
+            path = urllib.parse.urlsplit(item).path.rstrip("/")
+            if path and _is_bots_path(path):
+                return True
+    return False
 
 
 def _open_external(url: str) -> None:
@@ -415,7 +441,7 @@ class _WebDelegate(NSObject):
         elif verdict == "download":
             decision(WKNavigationActionPolicyDownload)
         elif verdict == "new_window":
-            self._manager.open(url)
+            self._manager.open_from(url, self._window)
             decision(WKNavigationActionPolicyCancel)
         else:  # open_external
             _open_external(url)
@@ -539,14 +565,28 @@ class _WebDelegate(NSObject):
         # `window.open(url)`: the policy delegate has not seen this URL yet.
         request = action.request()
         url = str(request.URL().absoluteString()) if request and request.URL() else None
-        kind = window_policy.classify(url, self._manager.port)
-        if kind == "app":
+        window = self._window
+        sized = False
+        try:
+            sized = features is not None and (features.width() is not None
+                                              or features.height() is not None)
+        except Exception:  # noqa: BLE001 — no features read as a page-style open
+            sized = False
+        route = window_policy.popup_route(
+            url, self._manager.port,
+            in_host=window is not None and window.workspace_host, sized=sized)
+        if route == "tab" and self._manager.send_to_host(window, url):
+            # Tabs mode: a page-style open (`target=_blank`, "Open Link in
+            # New Tab", an unsized `window.open`) is a tab of this window;
+            # the opener's `window.open` gets null, as with `noopener`.
+            return None
+        if route in ("tab", "popup"):
             # A real popup, like a browser's: built on the configuration
             # WebKit handed us (same process as the opener), so the opener
             # gets a live handle back — `popup.postMessage`, `popup.close()`,
             # `window.opener` all work, instead of `window.open` → null.
             return self._manager.open_popup(url, configuration).webview
-        if kind == "external":
+        if route == "external":
             _open_external(url)
         # None: we made no view for it; the opener's `window.open` gets null.
         return None
@@ -667,10 +707,11 @@ class _WebDelegate(NSObject):
         # miss is a one-line fix read off Show Logs, not a guess.
         logger.debug("context menu %s: %s", urls,
                      [(str(i.identifier() or ""), str(i.title())) for i in items])
+        in_host = self._window is not None and self._window.workspace_host
         for item in items:
             ident = item.identifier()
             verdict, title = window_policy.context_menu_item(
-                str(ident) if ident else None, self._manager.port, **urls)
+                str(ident) if ident else None, self._manager.port, in_host=in_host, **urls)
             if verdict == "drop":
                 menu.removeItem_(item)
             elif verdict == "retitle":
@@ -781,6 +822,11 @@ class _Window:
         # one window per name gets ``frame_name``), so siblings can find it.
         self.place_name: str | None = None
         self._popup = not load
+        # Is this window's top document a workspace host (tabs mode)? What
+        # its page last said (`WindowManager.workspace_message`); False until
+        # it says so, so a window still booting gets the old new-window
+        # behaviour. Plain attribute: the server thread may read it.
+        self.workspace_host = False
         style = (NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
                  | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable)
         w, h = DEFAULT_SIZE
@@ -1163,7 +1209,9 @@ class _MenuTarget(NSObject):
         return self
 
     def newWindow_(self, _s):
-        # Also the Dock menu's item, where the app may be inactive.
+        # Also the Dock menu's item, where the app may be inactive. Always a
+        # new window, tabs mode or not (D1580): a new tab is ⌘T, the host's
+        # + menu (WS-44).
         NSApp.activateIgnoringOtherApps_(True)
         self._m.open(self._m.home_url)
 
@@ -1175,7 +1223,8 @@ class _MenuTarget(NSObject):
         panel.setTitle_(f"Open in {APP_NAME}")
         if panel.runModal() == NSModalResponseOK:
             for u in panel.URLs():
-                self._m.open_path(str(u.path()))
+                # A tab of the front host window in tabs mode (`open_page`).
+                self._m.open_page(self._m.url_for_path(str(u.path())))
 
     def reload_(self, _s):
         if (w := self._m.key()) is not None:
@@ -1300,6 +1349,9 @@ class WindowManager:
         self._theme_bridge = _ThemeBridge.alloc().initWithManager_(self)
         config.userContentController().addScriptMessageHandler_name_(
             self._theme_bridge, THEME_HANDLER_NAME)
+        # …and whether it is a workspace host (tabs mode, SPEC §56 WS-52).
+        config.userContentController().addScriptMessageHandler_name_(
+            self._theme_bridge, window_policy.WORKSPACE_HANDLER_NAME)
         return config
 
     # ---- what app.py calls --------------------------------------------------
@@ -1387,6 +1439,74 @@ class WindowManager:
         win.show()
         return win
 
+    # ---- tabs mode: a new-window open as a tab of a host (SPEC §56 WS-52) ----
+
+    def workspace_message(self, win: "_Window", body) -> None:
+        """A message from ``win``'s top document on the workspace channel
+        (`window_policy.workspace_message`): it is a host, or not — or a tab
+        it was sent was not taken, and a window opens instead. Main thread."""
+        verdict, url = window_policy.workspace_message(
+            str(body) if body is not None else None, self.port)
+        if verdict == "host":
+            win.workspace_host = True
+        elif verdict == "page":
+            win.workspace_host = False
+        elif verdict == "open":
+            win.workspace_host = False
+            from PyObjCTools import AppHelper
+
+            AppHelper.callAfter(self.open, url or self.home_url)
+
+    def host_window(self, prefer: "_Window | None" = None) -> "_Window | None":
+        """The window a tab goes to: ``prefer`` when it is a live host, else
+        the key/front host window, else the most recently used one; None with
+        no host window open (or the windows switched off)."""
+        if not self.enabled:
+            return None
+        if prefer is not None:
+            return prefer if prefer.ns is not None and prefer.workspace_host else None
+        return self._pick([w for w in self._windows if w.ns is not None and w.workspace_host])
+
+    def send_to_host(self, prefer: "_Window | None", url: str | None) -> bool:
+        """Open ``url`` as a new tab of a host window — ``prefer``'s own
+        when given (a window's own new-window open stays in that window),
+        else the front host's — or, with None, that window's new tab menu
+        (no native caller since D1580: ⌘N opens a window). Brings the
+        window forward. False when there is no such host, or ``url`` is no
+        in-app page (`window_policy.is_tab_page`): the caller
+        does what it did before. Main thread."""
+        if url is not None and not window_policy.is_tab_page(url, self.port):
+            return False
+        win = self.host_window(prefer)
+        if win is None or win.webview is None:
+            return False
+        try:
+            win.webview.evaluateJavaScript_completionHandler_(
+                window_policy.host_open_script(url), None)
+        except Exception:  # noqa: BLE001 — a window is never lost to the tab
+            logger.exception("could not hand %s to the workspace host", url)
+            return False
+        win.show()
+        return True
+
+    def open_from(self, url: str, origin: "_Window | None") -> None:
+        """A ``"new_window"`` verdict of ``origin``'s page: a tab of that
+        window when it is a host (`window_policy.new_window_route`), else a
+        new window. Main thread."""
+        in_host = origin is not None and origin.workspace_host
+        if window_policy.new_window_route(url, self.port, in_host=in_host) == "tab" \
+                and self.send_to_host(origin, url):
+            return
+        self.open(url)
+
+    def open_page(self, url: str) -> None:
+        """A native door's page (Finder, File → Open…, a deep link, the
+        menu-bar surfaces): a tab of the front host window in tabs mode,
+        else a new window as before. Main thread."""
+        if self.send_to_host(None, url):
+            return
+        self.open(url)
+
     def url_for_path(self, fs_path: str) -> str:
         """The shell URL a filesystem path opens at (`window_policy.shell_path_for`)."""
         from fused_render.window_policy import shell_path_for
@@ -1420,10 +1540,15 @@ class WindowManager:
         the front, else one opens. Main thread."""
         self.show_page("/tasks")
 
-    def show_page(self, path: str) -> None:
+    def show_page(self, path: str, as_tab: bool = True) -> None:
         """A window already on this shell page comes to the front, else one
-        opens on it. Main thread."""
+        opens on it. ``as_tab`` False (the launcher) skips the host tab.
+        Main thread."""
         url = f"http://127.0.0.1:{self.port}{path}"
+        # Tabs mode: the page by the host's open rules (its tab, else a new
+        # one) in the front host window (SPEC §56 WS-52).
+        if as_tab and self.send_to_host(None, url):
+            return
         for w in reversed(self._windows):
             current = w.current_url() or ""
             if urllib.parse.urlsplit(current).path == path:
@@ -1457,7 +1582,7 @@ class WindowManager:
         else:
             win.show()
 
-    def show_bot(self, bid: str) -> None:
+    def show_bot(self, bid: str, as_tab: bool = True) -> None:
         """The menu-bar Dock's bot tiles: select bot ``bid`` in a Bots-page
         window. An open one (the key/front one if several) is told in place
         through the page's ``fused:bots-open`` event (apps/bots/state/store.ts
@@ -1472,7 +1597,15 @@ class WindowManager:
         carries the bot: the path is rewritten (keeping `history.state`,
         which holds the shell's nav hints) and ``fused:urlchange`` fired, so
         the store reads it on mount or follows it (`syncFromUrl`) — never a
-        raised window on the wrong chat. Main thread."""
+        raised window on the wrong chat.
+
+        In tabs mode the window's top document is the workspace host, whose
+        address is its shown tab's: it hears the event at boot (main.tsx)
+        and opens its Bots tab on the bot, so the rewrite never runs there.
+        A host holding a Bots tab it is not showing is picked too, when no
+        window shows the Bots page. ``as_tab`` False (the launcher) skips
+        both tab doors: a window showing the Bots page, else a new window.
+        Main thread."""
         import json
 
         from fused_render import dock
@@ -1480,9 +1613,18 @@ class WindowManager:
         view = dock.bot_view_path(bid)
         bots = [w for w in self._windows if w.ns is not None
                 and _is_bots_path(urllib.parse.urlsplit(w.current_url() or "").path.rstrip("/"))]
+        # …else a tabs-mode window holding a Bots tab it is not showing
+        # (`_host_has_bots_tab`): its top document is the workspace host,
+        # which takes the event itself and shows that tab on the bot.
+        if not bots and as_tab:
+            bots = [w for w in self._windows if w.ns is not None
+                    and _host_has_bots_tab(w.current_url() or "")]
         win = self._pick(bots)
         if win is None:
-            self.open(f"http://127.0.0.1:{self.port}{view}")
+            # …else, in tabs mode, a host window opens its Bots tab on the
+            # bot (SPEC §56 WS-52); else a window.
+            if not (as_tab and self.send_to_host(None, f"http://127.0.0.1:{self.port}{view}")):
+                self.open(f"http://127.0.0.1:{self.port}{view}")
             return
         win.webview.evaluateJavaScript_completionHandler_(
             "(function(){"
@@ -1503,6 +1645,23 @@ class WindowManager:
         frames come back by themselves, each window's autosave name is its key."""
         urls = []
         for w in list(self._windows):
+            try:
+                u = w.current_url()
+            except Exception:  # noqa: BLE001 — one dead window must not lose the rest
+                continue
+            if u:
+                urls.append(u)
+        return urls
+
+    def host_snapshot_urls(self) -> list[str]:
+        """`snapshot_urls`, workspace host windows only (tabs mode): what an
+        ordinary quit records for the next launch (app.py `_save_session`).
+        An app's run window or a popup is not a tab strip to bring back.
+        Main thread only."""
+        urls = []
+        for w in list(self._windows):
+            if w.ns is None or not w.workspace_host:
+                continue
             try:
                 u = w.current_url()
             except Exception:  # noqa: BLE001 — one dead window must not lose the rest

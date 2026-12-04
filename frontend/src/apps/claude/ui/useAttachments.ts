@@ -36,7 +36,13 @@ export interface UseAttachmentsOptions {
   /** The pane's picture comes from HERE instead of a capture of `frame()`:
    *  the canvas page's shot of its cross-origin workbench (`shots/canvas-shot`).
    *  Read at gesture time. */
-  paneShot?: (what?: string) => Promise<{ blob: Blob | null; why?: string; note?: string }>;
+  paneShot?: (what?: string) => Promise<{ blob: Blob | null; why?: string; note?: string; fix?: string }>;
+  /** THE PAGE THE CAMERA PHOTOGRAPHS, for a chat whose pictures are of pages
+   *  beside it and not of its own pane (SPEC §56 WS-55): read at gesture time.
+   *  Its presence makes the pane seat ONE PER PAGE — a retake replaces that
+   *  page's picture and leaves another page's alone — and puts the page's
+   *  name on the picture. */
+  page?: () => { key: string; label: string; name: string } | null;
   /** The shots dir, when a caller knows it. Left out, the pipeline's own
    *  resolved answer is used — either way it is FILTERED OUT of
    *  the Read rules, because the spawn line pre-approves it unconditionally and
@@ -130,6 +136,9 @@ export const REFUSAL_SHOWN_MS = 8000;
 
 export function useAttachments(opts: UseAttachmentsOptions): Attachments {
   const { api = ATTACH_API, frame, flashHost, paneNoun, shotsDir, paneShot } = opts;
+  const pageRef = useRef(opts.page);
+  pageRef.current = opts.page;
+  const paged = !!opts.page;
   const paneShotRef = useRef(paneShot);
   paneShotRef.current = paneShot;
   const [items, setItems] = useState<Attachment[]>([]);
@@ -244,6 +253,9 @@ export function useAttachments(opts: UseAttachmentsOptions): Attachments {
       // cross-origin pane the native path could not shoot went to a DOM clone of
       // a document this page cannot open (Bugbot, PR #1064).
       const target = frame();
+      // …and WHICH PAGE that frame is, at the same moment: a tab switched
+      // while the picture is saved must not rename it.
+      const pg = pageRef.current?.() ?? null;
       const began = epoch.current;
       const hostShot = paneShotRef.current;
       // A HOST SHOT TAKES SECONDS (a workbench graph through html-to-image,
@@ -282,14 +294,36 @@ export function useAttachments(opts: UseAttachmentsOptions): Attachments {
           xo: frameIsCrossOrigin(target),
         });
       }
+      if (pg) {
+        shot.page = pg.key;
+        shot.pageLabel = pg.label;
+        shot.name = pg.name;
+      }
       if (!alive.current || epoch.current !== began) {
         // No chip will ever show it — the tray is gone, or was emptied for a
         // message already sent — so this is the last handle to its Blob.
         api.revoke(shot);
         return;
       }
+      // THE TAB SWITCHED WHILE THE PICTURE WAS TAKEN (review, PR #2616): its
+      // pixels may be the new page's, and it would be named for the old one.
+      // Never attached; the reader is told, and the next press retakes it.
+      if (pg && pageRef.current?.()?.key !== pg.key) {
+        api.revoke(shot);
+        if (hostShot) {
+          commit((prev) =>
+            prev
+              .filter((s) => s.id !== PENDING_PANE_ID)
+              .map((s) => (s.kind === "pane" && s.pending ? { ...s, pending: false } : s)),
+          );
+        }
+        showRefusal("Couldn't take the screenshot — the page changed while it was taken.");
+        return;
+      }
       commit((prev) => {
-        const seat = prev.findIndex((s) => s.kind === "pane");
+        // ONE SEAT PER PAGE where the pictures are of pages (WS-55): a second
+        // click on the same page retakes it, a click on another page adds one.
+        const seat = prev.findIndex((s) => s.kind === "pane" && (!pg || s.page === pg.key));
         if (seat === -1) return [...prev, shot];
         const held = prev[seat]!;
         // The placeholder above is "nothing held": whatever came back — a
@@ -487,7 +521,7 @@ export function useAttachments(opts: UseAttachmentsOptions): Attachments {
       // tells the model to read (T:16549).
       const sending = [...lead, ...mine];
       if (!sending.length) return { blocks: [], readDirs: [], receipts: [], items: [] };
-      const block = paneShotBlock(api.toWire(sending), paneNoun);
+      const block = paneShotBlock(api.toWire(sending), paneNoun, paged);
       return {
         blocks: block ? [block] : [],
         readDirs: shotsDir
@@ -498,7 +532,7 @@ export function useAttachments(opts: UseAttachmentsOptions): Attachments {
         items: mine,
       };
     },
-    [api, paneNoun, shotsDir, commit],
+    [api, paneNoun, shotsDir, commit, paged],
   );
 
   const giveBack = useCallback(

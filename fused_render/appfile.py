@@ -47,6 +47,7 @@ nothing a ``.fused`` carries runs until the user installs it.
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import logging
 import os
@@ -116,7 +117,15 @@ _SKIP_FILES = frozenset({"CLAUDE.md"})
 
 class AppFileError(Exception):
     """User-correctable failure exporting or opening a ``.fused`` file; the
-    message goes verbatim into the route's 400 body."""
+    message goes verbatim into the route's 400 body. `fix`
+    (fused_render/fixes.py): the screen that fixes its cause when it is one
+    the app knows — a GitHub-link install with no real git."""
+
+    fix: str | None = None
+
+    def __init__(self, message: str = "", *, fix: str | None = None):
+        super().__init__(message)
+        self.fix = fix
 
 
 class InstallNeedsConfirm(AppFileError):
@@ -402,12 +411,150 @@ def export_app_file(app_dir: str, out_path: str,
                 index.update(extra)
             manifest = container.write(tmp, index, payload)
         except container.ContainerError as exc:
-            raise AppFileError(str(exc))
+            raise AppFileError(str(exc), fix=exc.fix)
         os.replace(tmp, out_path)
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
     return manifest
+
+
+# ------------------------------------------------------------- owned experts
+#
+# An app may name experts of its own (experts/owned.py): its entry page carries
+# `<meta name="fused-app-expert">` lines and the app folder carries each one as
+# a packed `expert-<id>.fusedexpert` file, an ordinary top-level app file every
+# door carries (the walk above drops no such name). The author's doors PACK
+# before the app leaves (export, share, publish); every door that lands an app
+# here APPLIES after it (install, update, open). Neither may ever cost the app
+# its export, install or open, so each is wrapped here: the lazy import as well
+# as the call, since a failure in the experts layer is not the app's.
+
+#: A packed file's name, matched without importing the experts layer (an app
+#: open checks it on the request thread).
+_PACKED_RE = re.compile(r"\Aexpert-[A-Za-z0-9_-]{1,64}\.fusedexpert\Z")
+
+
+def pack_experts(app_dir: str) -> dict | None:
+    """Write the app's own experts into it as packed files before an author's
+    door sends it out (`owned.pack`). Answers pack's ``{written, included,
+    refused}`` for the response to carry as ``experts``, None when the
+    experts layer failed (logged). Never raises.
+
+    Only the AUTHOR's doors call this, never `export_app_file` itself: that
+    also builds the `.fused` of a staged clone about to be installed
+    (appfetch, marketplace), where a written file would land as an edit."""
+    try:
+        from fused_render.experts import owned
+
+        return owned.pack(app_dir)
+    except Exception:  # noqa: BLE001 — an expert never blocks the app's export
+        logger.warning("owned experts: pack before export failed for %s", app_dir, exc_info=True)
+        return None
+
+
+def has_packed_experts(app_dir: str) -> bool:
+    """Whether the app folder carries any packed expert file: one directory
+    listing, so an app open that has none never reaches the experts layer."""
+    try:
+        with os.scandir(app_dir) as it:
+            return any(_PACKED_RE.match(e.name) for e in it)
+    except OSError:
+        return False
+
+
+def apply_experts_later(app_dir: str) -> None:
+    """Install or update the experts the app at ``app_dir`` carries, off the
+    caller's thread (`owned.apply_later`, coalesced per folder). Skipped at
+    once when the folder holds no packed file. Never raises."""
+    try:
+        if not app_dir or not has_packed_experts(app_dir):
+            return
+        from fused_render.experts import owned
+
+        owned.apply_later(app_dir)
+    except Exception:  # noqa: BLE001 — an expert never fails the app's install or open
+        logger.warning("owned experts: apply after install failed for %s", app_dir, exc_info=True)
+
+
+def packed_experts(fused_path: str, manifest: dict | None = None, target_dir: str | None = None) -> list[dict]:
+    """The install page's ``experts`` block: one row per expert the file's
+    entry page names AND carries as its packed file (the first
+    `owned.MAX_APPLIED` of those, as apply takes), read straight out of the
+    container (bounded member reads, one temp copy probed by
+    `expertfile.probe`). ``{id, name, about, skills, state}``; a packed file
+    that cannot be read, or that is not the expert the page names, is an
+    ``{id, error}`` row. Never raises: the app installs whatever this says.
+
+    ``state`` is what installing the app would do with it here: ``new`` (no
+    expert of this app's yet), ``update`` (this app's expert is here and the
+    file differs from what it last applied), ``same`` (it was applied
+    already), ``source`` (this Mac is where the expert lives; the file is not
+    applied over it), ``removed`` (the user deleted the app's expert, or its
+    source here; the file does not bring it back), ``elsewhere`` (this app's
+    expert is here at home in another folder of the app, ``target_dir`` being
+    where the install lands: apply there leaves it alone; ``provider`` names
+    that folder), ``off`` (Experts are switched off). Taken from this app's
+    OWN expert (`owned.local`), never from lineage alone, and from its home
+    as apply reads it (`owned.home_of`)."""
+    try:
+        manifest = manifest or read_manifest(fused_path)
+        if manifest.get("fused_app_file") != container.VERSION:
+            return []
+        from fused_render.experts import owned
+
+        head = container.read_member(fused_path, manifest, manifest["entry"],
+                                     app_identity._META_SCAN_BYTES)
+        members = {f.get("path") for f in manifest.get("files") or [] if isinstance(f, dict)}
+        # The set apply installs (`owned.applied_ids`): ids with a packed
+        # member first, then the cap, so the page discloses exactly that.
+        ids = owned.applied_ids(owned._ids_in(head or b""), lambda d: owned.packed_name(d) in members)
+        if not ids:
+            return []
+        app_id = app_id_of(manifest)
+        return [_probe_packed(fused_path, manifest, owned, app_id, d, target_dir) for d in ids]
+    except Exception:  # noqa: BLE001 — a display block never fails the install page
+        logger.warning("owned experts: could not read the experts in %s", fused_path, exc_info=True)
+        return []
+
+
+def _probe_packed(fused_path: str, manifest: dict, owned, app_id: str | None, d: str,
+                  target_dir: str | None = None) -> dict:
+    from fused_render.experts import expertfile
+
+    scratch = tempfile.mkdtemp(prefix="fused-appfile-expert-")
+    try:
+        raw = container.read_member(fused_path, manifest, owned.packed_name(d), owned.PACKED_MAX_BYTES)
+        if raw is None or len(raw) > owned.PACKED_MAX_BYTES:
+            return {"id": d, "error": "the packed expert is missing or too large"}
+        copy = os.path.join(scratch, owned.packed_name(d))
+        with open(copy, "wb") as fh:
+            fh.write(raw)
+        if expertfile._package_id(expertfile._index(copy)) != d:
+            return {"id": d, "error": "the packed expert is not the expert the app names"}
+        p = expertfile.probe(copy)
+        row = {"id": d, "name": p.get("name") or d, "about": p.get("about") or "",
+               "skills": len(p.get("skills") or [])}
+        if not owned._on():
+            return {**row, "state": "off"}
+        s = owned.local(app_id, d) if app_id else None
+        if s is None:
+            gone = app_id and (owned._tombstoned_for(d, app_id) or owned._source_was_here(d, app_id))
+            return {**row, "state": "removed" if gone else "new"}
+        if s.id == d:
+            return {**row, "state": "source"}
+        # Apply's own rule (`owned._claim`): it touches the expert only from its home, or adopts the folder the
+        # install lands in when it has none (that folder names it once installed).
+        home = owned.home_of(s)
+        if home is not None and not owned._same_folder(home, target_dir):
+            return {**row, "state": "elsewhere", "provider": os.path.basename(home.rstrip("/\\"))}
+        applied = expertfile._origin(s.home).get("applied_sha")
+        return {**row, "state": "same" if applied == hashlib.sha256(raw).hexdigest() else "update"}
+    except Exception as exc:  # noqa: BLE001 — one bad packed file is its own row, never the page's error
+        logger.info("owned experts: packed %s in %s unreadable: %s", d, fused_path, exc)
+        return {"id": d, "error": str(exc) or type(exc).__name__}
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
 
 
 def _has_remote(app_dir: str) -> bool:
@@ -483,7 +630,7 @@ def read_manifest(fused_path: str) -> dict:
                 max_total_bytes=MAX_OPEN_TOTAL_BYTES,
             )
         except container.ContainerError as exc:
-            raise AppFileError(str(exc))
+            raise AppFileError(str(exc), fix=exc.fix)
         entry = index.get("entry")
         if _entry_problem(entry):
             raise AppFileError(f"invalid entry path in manifest: {entry!r}")
@@ -532,7 +679,7 @@ def read_preview(fused_path: str) -> bytes | None:
             raw = container.read_member(
                 fused_path, manifest, app_listing.PREVIEW_IMAGE_NAME, MAX_PREVIEW_BYTES)
         except container.ContainerError as exc:
-            raise AppFileError(str(exc))
+            raise AppFileError(str(exc), fix=exc.fix)
         if raw is None or len(raw) > MAX_PREVIEW_BYTES or not raw.startswith(_PNG_MAGIC):
             return None
         return raw
@@ -920,7 +1067,7 @@ def read_readme(fused_path: str, manifest: dict | None = None) -> str | None:
     try:
         raw = container.read_member(fused_path, manifest, rel, MAX_README_BYTES)
     except container.ContainerError as exc:
-        raise AppFileError(str(exc))
+        raise AppFileError(str(exc), fix=exc.fix)
     if raw is None:
         return None
     return raw[:MAX_README_BYTES].decode("utf-8", "replace")
@@ -938,7 +1085,7 @@ def read_icon(fused_path: str, manifest: dict | None = None) -> tuple[str, bytes
     try:
         raw = container.read_member(fused_path, manifest, rel, MAX_ICON_BYTES)
     except container.ContainerError as exc:
-        raise AppFileError(str(exc))
+        raise AppFileError(str(exc), fix=exc.fix)
     if raw is None or len(raw) > MAX_ICON_BYTES:
         return None
     mime = "image/svg+xml" if rel.lower().endswith(".svg") else "image/png"
@@ -1217,7 +1364,7 @@ def _extract_payload(fused_path: str, manifest: dict, staging: str) -> str:
         try:
             container.extract(fused_path, manifest, payload)
         except container.ContainerError as exc:
-            raise AppFileError(str(exc))
+            raise AppFileError(str(exc), fix=exc.fix)
     else:
         try:
             with zipfile.ZipFile(fused_path) as zf:
@@ -1301,7 +1448,7 @@ def install_app_file(fused_path: str, *, force: bool = False) -> dict:
         try:
             done = appfile_git.install(fused_path, target, read_manifest(fused_path), force=force)
         except appfile_git.GitInstallError as exc:
-            raise AppFileError(str(exc))
+            raise AppFileError(str(exc), fix=exc.fix)
         return {**install_target(fused_path, light=True), **done}
     if state == STATE_CLASH:
         raise AppFileError(
@@ -1371,10 +1518,121 @@ def install_app_file(fused_path: str, *, force: bool = False) -> dict:
     write_stamp(dest, manifest, fused_path)
     _git_trail(dest, action, fused_path, exported_at(manifest))
     _retire_legacy_extracts(app_id, fused_path, manifest)
+    # The app's own experts come with it (experts/owned.py), after the files
+    # are in place and off this thread: an install never waits on, or fails
+    # for, one.
+    apply_experts_later(dest)
     entry = os.path.join(dest, *manifest["entry"].split("/"))
     after = install_target(fused_path, light=True)
     return {**after, "action": action, "entry": entry.replace(os.sep, "/"),
             "pruned": pruned, "adopted_state": adopted}
+
+
+#: A copy's name is a display name and a folder name; past this it is neither.
+MAX_COPY_NAME = 80
+
+_TITLE_TEXT_RE = re.compile(r"(<title[^>]*>)(.*?)(</title>)", re.IGNORECASE | re.DOTALL)
+
+
+def copy_name_error(name: object) -> str | None:
+    """Why ``name`` cannot name a copy installed from a file, or None. The
+    folder is ``app/<slug>``, so the name must leave a slug behind."""
+    if not isinstance(name, str) or not name.strip():
+        return "Enter a name."
+    if len(name.strip()) > MAX_COPY_NAME:
+        return f"Keep the name under {MAX_COPY_NAME} characters."
+    if not _slug(name, fallback=""):
+        return "Use at least one letter or digit."
+    return None
+
+
+def copy_dest(name: str) -> str:
+    """Where a copy called ``name`` lands: ``app/<slug>``."""
+    return os.path.join(install_dir(), _slug(name, fallback="app"))
+
+
+def _retitle(entry_html: str, name: str) -> None:
+    """Put ``name`` in the entry page's ``<title>`` (head only), which every
+    listing shows before the folder name — else the copy and the original
+    look alike everywhere. A page with no title keeps none: the folder name
+    is then what shows. Best-effort."""
+    try:
+        with open(entry_html, encoding="utf-8") as fh:
+            text = fh.read()
+        head = text[:app_identity._META_SCAN_BYTES]
+        escaped = html.escape(name, quote=False)
+        replaced, n = _TITLE_TEXT_RE.subn(lambda m: m.group(1) + escaped + m.group(3), head, count=1)
+        if n:
+            with open(entry_html, "w", encoding="utf-8") as fh:
+                fh.write(replaced + text[app_identity._META_SCAN_BYTES:])
+    except (OSError, UnicodeError):
+        logger.debug("could not retitle the copy at %s", entry_html, exc_info=True)
+
+
+def install_app_file_copy(fused_path: str, name: str) -> dict:
+    """Install the ``.fused`` at ``fused_path`` as a NEW, independent app
+    called ``name`` at ``app/<slug(name)>``, beside whatever copy of the app
+    is already there (the install page's "Install as a copy…").
+
+    A copy is a FORK, like an explorer Duplicate (`fs_mutate._remint_copied_app`):
+    its entry page gets a fresh ``fused-app-id`` (else `install_target`'s id
+    walk would find two "installed copies" of one app) and ``name`` as its
+    ``<title>``. It carries NO install stamp and adopts no state: opening the
+    same file later still finds the original, so the copy never receives
+    that file's updates — the dialog says so. Its `.fused/` starts empty.
+
+    Refused: a GitHub-link file (it installs as a git clone, found by its
+    remote, and a second clone of one repo would confuse that), a bad name,
+    and a name whose folder already exists (no ``-2``: AF-14's clash rule —
+    the user picks another name)."""
+    err = copy_name_error(name)
+    if err:
+        raise AppFileError(err)
+    name = name.strip()
+    fused_path = os.path.abspath(fused_path)
+    if not os.path.isfile(fused_path):
+        raise AppFileError(f"no such file: {fused_path}")
+    manifest = read_manifest(fused_path)
+    if _git_target(manifest) is not None:
+        raise AppFileError("an app from a GitHub link can't be installed as a copy")
+    root = install_dir()
+    dest = copy_dest(name)
+    if os.path.lexists(dest):
+        raise AppFileError(f"{os.path.basename(dest)!r} already exists in app/; pick another name")
+    os.makedirs(root, exist_ok=True)
+    _sweep_install_staging(root)
+    staging = tempfile.mkdtemp(dir=root, prefix=f".install-{os.path.basename(dest)}-")
+    try:
+        payload = _extract_payload(fused_path, manifest, staging)
+        staged_entry = os.path.join(payload, *manifest["entry"].split("/"))
+        # Identity and title BEFORE the rename: the copy is never on disk
+        # (or in a listing) as a second holder of the original's id.
+        if not app_identity.reassign(staged_entry, app_identity.mint(name)):
+            raise AppFileError("could not give the copy its own app id")
+        _retitle(staged_entry, name)
+        try:
+            os.rename(payload, dest)
+        except OSError:
+            raise AppFileError(f"{os.path.basename(dest)!r} already exists in app/; pick another name")
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+
+    from fused_render import app_fused_dir, app_git
+
+    app_fused_dir.ensure(dest)
+    # Best-effort inside (never raises): no git still gets a working app.
+    app_git.init_repo(dest, message=f"Installed as a copy from {os.path.basename(fused_path)}")
+    # A copy is its own app (its own id), so the experts it carries install
+    # as ITS experts, beside the original's, never onto them (owned.local).
+    apply_experts_later(dest)
+    entry = os.path.join(dest, *manifest["entry"].split("/"))
+    return {
+        "action": "copied",
+        "name": name,
+        "path": dest.replace(os.sep, "/"),
+        "app_id": app_identity.app_id(entry),
+        "entry": entry.replace(os.sep, "/"),
+    }
 
 
 def _prune_author_deleted(dest: str, old_stamp: dict | None, manifest: dict) -> list[str]:

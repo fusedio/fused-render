@@ -197,6 +197,9 @@ async function mountRail(o: {
   otherPlaces?: readonly RailPlace[];
   /** The three-slot flag (ClaudeRail `sectionCap`); OFF unless said. */
   sectionCap?: boolean;
+  /** Beside a workspace's right panel (ClaudeRail `panel`): open or closed,
+   *  and what its `openHome` / `hide` do (nothing unless said). */
+  panel?: { open: boolean; openHome?: () => void; hide?: () => void };
 }) {
   publishRailExtras({ enabled: o.extras ?? false });
   const rows = o.chats ?? [];
@@ -212,6 +215,18 @@ async function mountRail(o: {
           {...(o.onSelectNode ? { onSelectNode: o.onSelectNode } : {})}
           {...(o.otherPlaces ? { otherPlaces: o.otherPlaces } : {})}
           {...(o.sectionCap ? { sectionCap: true } : {})}
+          {...(o.panel
+            ? {
+                panel: {
+                  open: o.panel.open,
+                  shows: { kind: "none" as const },
+                  openChat: () => false,
+                  openMode: () => {},
+                  openHome: o.panel.openHome ?? (() => {}),
+                  hide: o.panel.hide ?? (() => {}),
+                },
+              }
+            : {})}
           newTask={{ target: DIR, waiting: null, on: null }}
           activeSessionId={o.activeSessionId ?? null}
           onOpen={() => {}}
@@ -291,6 +306,43 @@ describe("ClaudeRail beside the pane", () => {
     expect(byLabel(r, "Bots").length).toBe(1);
     expect(r.root.findAll((n) => n.props?.className === "sidebar-rail-items")[0]!.findAll((n) => n.props?.["aria-label"] === "Bots").length).toBe(0);
     setLauncherAvailableForTests(null);
+  });
+
+  test("beside a workspace's panel no Tasks or Bots door, open or closed; the panel button keeps the Tasks seat either way (owner, 2026-12-03)", async () => {
+    setBotsAvailableForTests(true);
+    const closed = await mountRail({ paneOpen: false, panel: { open: false } });
+    expect(navOrder(closed)).toEqual(["Show the panel", "New task"]);
+    const open = await mountRail({ paneOpen: false, panel: { open: true } });
+    // A toggle that never leaves its seat: open, it reads "Hide the panel".
+    expect(navOrder(open)).toEqual(["Hide the panel", "New task"]);
+    expect(byLabel(open, "Hide the panel")[0]!.props["aria-pressed"]).toBe(true);
+    expect(byLabel(closed, "Show the panel")[0]!.props["aria-pressed"]).toBe(false);
+    let hides = 0;
+    let homes = 0;
+    const toggled = await mountRail({ paneOpen: false, panel: { open: true, hide: () => (hides += 1), openHome: () => (homes += 1) } });
+    await act(async () => {
+      byLabel(toggled, "Hide the panel")[0]!.props.onClick();
+    });
+    expect([hides, homes]).toEqual([1, 0]);
+    expect(byLabel(closed, "Tasks").length + byLabel(open, "Tasks").length).toBe(0);
+    expect(byLabel(closed, "Bots").length + byLabel(open, "Bots").length).toBe(0);
+  });
+
+  test("the show-panel button: a plain button whose press opens the panel on its home; never on a page rail", async () => {
+    let homes = 0;
+    const r = await mountRail({ paneOpen: false, panel: { open: false, openHome: () => (homes += 1) } });
+    const btn = byLabel(r, "Show the panel");
+    expect(btn.length).toBe(1);
+    expect(btn[0]!.type).toBe("button");
+    expect(btn[0]!.props["aria-haspopup"]).toBeUndefined();
+    expect(btn[0]!.props.onPointerEnter).toBeUndefined();
+    expect(btn[0]!.props.tabIndex === undefined || btn[0]!.props.tabIndex >= 0).toBe(true);
+    await act(async () => {
+      btn[0]!.props.onClick();
+    });
+    expect(homes).toBe(1);
+    const page = await mountRail({ paneOpen: false });
+    expect(byLabel(page, "Show the panel").length).toBe(0);
   });
 
   test("pane open, favourites off: no glyph, no seam, the nav doors keep it standing, registered", async () => {
@@ -410,13 +462,15 @@ describe("ClaudeRail's card beside the pane", () => {
     expect(peek.findAll((n) => typeof n.type === "string" && n.props["aria-label"] === "Close the preview")).toHaveLength(0);
     expect(peek.findAll((n) => typeof n.type === "string" && cls(n).includes("rail-pin-btn"))).toHaveLength(1);
     // The card's OWN star (toggleStar: tells the rail, dismisses on unstar),
-    // not the head's plain TaskStar, as the count slot's other occupant —
-    // and its archive as the id slot's (the a/b slots, 2026-11-15).
+    // not the head's plain TaskStar — and its archive as the id slot's (the
+    // a/b slots, 2026-11-15).
     expect(peek.findAll((n) => typeof n.type === "string" && cls(n).includes("task-star"))).toHaveLength(0);
-    // A rail window seats it in the acts' layer of its facts box (the count
-    // and the time are the other layer; 2026-11-16).
-    const acts = peek.find((n) => typeof n.type === "string" && cls(n).includes("task-head-facts-layer") && cls(n).includes("is-b"));
-    expect(acts.findAll((n) => typeof n.type === "string" && cls(n).includes("claude-rail-peek-star"))).toHaveLength(1);
+    // THE STAR SITS ON THE TIME (Akshil, 2026-12-02): the time slot's other
+    // occupant on row 2, not on row 1 with Open and the ⋮.
+    const star = peek.find((n) => typeof n.type === "string" && cls(n).includes("task-head-starslot"));
+    expect(star.findAll((n) => typeof n.type === "string" && cls(n).includes("claude-rail-peek-star"))).toHaveLength(1);
+    const row1 = peek.find((n) => typeof n.type === "string" && cls(n).includes("task-head-row"));
+    expect(row1.findAll((n) => typeof n.type === "string" && cls(n).includes("claude-rail-peek-star"))).toHaveLength(0);
     const idSlot = peek.find((n) => typeof n.type === "string" && cls(n).includes("task-head-idslot"));
     expect(idSlot.findAll((n) => typeof n.type === "string" && cls(n).includes("claude-rail-peek-archive")).length).toBe(1);
     // The status icon trades with nothing.
@@ -564,6 +618,18 @@ describe("ClaudeRail's bot card (BotPeek; owner, 2026-11-05)", () => {
     expect(ring(r).props["aria-haspopup"]).toBe("dialog");
     expect(ring(r).props["data-hint"]).toBe("");
     expect(ring(r).props.href).toBe("/bots/b1");
+  });
+
+  test("beside a workspace's panel, open or closed, the pinned bot's ring is as on a page: its card's, Open the door (WS-50)", async () => {
+    for (const open of [false, true]) {
+      const r = await mountRail({ paneOpen: false, panel: { open } });
+      await act(async () => {
+        publishBots([BOT]);
+      });
+      expect(ring(r).props["aria-haspopup"]).toBe("dialog");
+      expect(ring(r).props.href).toBe("/bots/b1");
+      expect(byLabel(r, "Bots").length).toBe(0);
+    }
   });
 });
 

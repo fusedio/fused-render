@@ -21,7 +21,7 @@ import {
   ANN_TOKEN_ROOT,
   type AnnMode,
 } from "./types";
-import { barFolds, type BarMetrics } from "./geometry";
+import { barFolds, destFolds, type BarMetrics } from "./geometry";
 
 export interface AnnBarHandlers {
   /** ✓ Done — commit the open draft, send every pending note, disarm (T:6225). */
@@ -44,6 +44,8 @@ const IC_DONE =
   '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8.5l3.5 3.5 7-8"/></svg>';
 const IC_STOP =
   '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1.5"/></svg>';
+const IC_WARN =
+  '<svg class="ic-warn" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 14.2 13H1.8Z" stroke-linejoin="round"/><line x1="8" y1="6.4" x2="8" y2="9.2"/><line x1="8" y1="11.2" x2="8" y2="11.3"/></svg>';
 const IC_TRASH =
   '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h11"/><path d="M5.5 4V2.75a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1V4"/><path d="M3.75 4l.6 9a1 1 0 0 0 1 .95h5.3a1 1 0 0 0 1-.95l.6-9"/><line x1="6.5" y1="7" x2="6.5" y2="10.5"/><line x1="9.5" y1="7" x2="9.5" y2="10.5"/></svg>';
 
@@ -220,7 +222,7 @@ export function barClock(bar: HTMLElement, text: string): void {
  *  which fire before paint, so the probe never flashes on screen. */
 export function barFit(bar: HTMLElement | null): void {
   if (!bar || !bar.classList.contains("show")) return;
-  bar.classList.remove("t1", "t2", "t3");
+  bar.classList.remove("t0", "t1", "t2", "t3");
   const view = bar.ownerDocument.defaultView;
   if (!view) return;
   const cs = view.getComputedStyle(bar);
@@ -235,6 +237,12 @@ export function barFit(bar: HTMLElement | null): void {
   });
   const txt = bar.querySelector(".txt");
   const wide = read();
+  // The destination, first to go (foreign posture only: no node, no fold). It
+  // was measured displayed — the classes were all cleared above.
+  const dest = bar.querySelector(".dest") as HTMLElement | null;
+  if (dest && destFolds(box, gap, txt ? txt.scrollWidth : 0, dest.offsetWidth, wide)) {
+    bar.classList.add("t0");
+  }
   const first = barFolds(box, gap, txt ? txt.scrollWidth : 0, wide);
   if (first.t1) bar.classList.add("t1");
   if (!first.t2) return;
@@ -261,19 +269,33 @@ function widthOf(bar: HTMLElement, sel: string): number {
  * a frame the shell keeps mounted must not keep a 43px gap with no bar on it.
  *
  * Stateful, so the caller holds the returned pusher for the life of the session.
+ *
+ * `owner` — for SEVERAL pushers over one document (the workspace panel's kept
+ * chats share the tab's frame, SPEC §56 WS-55): each push records its owner on
+ * the document, and a hand-back takes the margin off only while the record is
+ * still its own. A kept-hidden chat giving the margin "back" must not strip
+ * the one the shown chat just put on. Omitted: the old unconditional pusher.
  */
-export function createBarPush(): (doc: Document | null) => void {
+export function createBarPush(owner?: object): (doc: Document | null) => void {
   let pushed: Document | null = null;
+  type Pushed = Document & { __fusedAnnPushBy?: object };
   return (doc) => {
     if (pushed && pushed !== doc) {
-      try {
-        pushed.documentElement.style.removeProperty("margin-top");
-      } catch {
-        /* torn down */
+      const p = pushed as Pushed;
+      if (!owner || !p.__fusedAnnPushBy || p.__fusedAnnPushBy === owner) {
+        try {
+          pushed.documentElement.style.removeProperty("margin-top");
+        } catch {
+          /* torn down */
+        }
+        if (owner) delete p.__fusedAnnPushBy;
       }
     }
     pushed = doc;
-    if (doc) doc.documentElement.style.setProperty("margin-top", "43px", "important");
+    if (doc) {
+      if (owner) (doc as Pushed).__fusedAnnPushBy = owner;
+      doc.documentElement.style.setProperty("margin-top", "43px", "important");
+    }
   };
 }
 
@@ -288,6 +310,35 @@ export interface BarPaintState {
   onPickerClick?: (e: Event) => void;
   /** This component's own document, for the theme read. */
   ownDoc: Document;
+  /** The chat the notes go to (foreign posture, SPEC §56 WS-55): drawn dim
+   *  after the sentence as "→ <title>". Absent or empty: the bar has no such
+   *  node at all, exactly as before. */
+  destination?: string | null;
+  /** THE PAGE ON SCREEN HAS NOTHING TO MARK (the host's bar, foreign posture,
+   *  SPEC §56 WS-55): the instruction gives way to this warning, drawn with a
+   *  warning glyph in the warning colour (`.annbar.warn`). */
+  warning?: string | null;
+}
+
+/** The bar's `.dest` node, made on demand inside `.lead` after the sentence and
+ *  removed again when there is nothing to say — so a bar that never has a
+ *  destination never has the node. */
+function paintDest(bar: HTMLElement, destination: string | null | undefined): void {
+  const lead = bar.querySelector(".lead");
+  let node = bar.querySelector(".dest") as HTMLElement | null;
+  if (!destination || !lead) {
+    if (node) node.remove();
+    bar.classList.remove("t0");
+    return;
+  }
+  if (!node) {
+    node = bar.ownerDocument.createElement("span");
+    node.className = "dest";
+    lead.append(node);
+  }
+  const text = "→ " + destination;
+  if (node.textContent !== text) node.textContent = text;
+  node.title = "These notes go to this chat: " + destination;
 }
 
 /** T:6820 `annBarPaint`. Derived, never toggled: every path that changes the
@@ -312,12 +363,41 @@ export function paintBar(bar: HTMLElement, s: BarPaintState): void {
       ? "Discard the recording — nothing is transcribed or sent"
       : "Discard the notes — nothing is sent";
   }
-  const txt = bar.querySelector(".txt");
-  if (txt) txt.textContent = words[1];
+  const txt = bar.querySelector(".txt") as HTMLElement | null;
+  bar.classList.toggle("warn", !!s.warning);
+  if (txt && s.warning) {
+    if (txt.dataset.warn !== s.warning) {
+      txt.innerHTML = IC_WARN;
+      const w = bar.ownerDocument.createElement("span");
+      w.textContent = s.warning;
+      w.setAttribute("role", "status");
+      txt.append(w);
+      txt.dataset.warn = s.warning;
+    }
+  } else if (txt) {
+    if (txt.dataset.warn !== undefined) delete txt.dataset.warn;
+    txt.textContent = words[1];
+  }
   bar.classList.toggle("show", show);
-  if (!show) bar.classList.remove("t1", "t2", "t3"); // a fresh fit on the next show
+  if (!show) bar.classList.remove("t0", "t1", "t2", "t3"); // a fresh fit on the next show
+  paintDest(bar, s.destination);
   if (show && s.picker) {
     const slot = bar.querySelector(".slot");
+    // THE SLOT HOLDS ONE PICKER: this paint's. A bar several instances take
+    // turns painting (the panel's kept chats over one tab's frame) can still
+    // hold the previous painter's — two Element/Point toggles, one of them
+    // writing into a chat that is not on screen. With one painter the slot
+    // holds nothing else and this removes nothing.
+    if (slot) {
+      for (const kid of Array.from(slot.children)) {
+        if (kid === s.picker) continue;
+        try {
+          kid.remove();
+        } catch {
+          /* torn down: the next paint retries */
+        }
+      }
+    }
     if (slot && s.picker.parentNode !== slot) {
       try {
         slot.ownerDocument.adoptNode(s.picker);

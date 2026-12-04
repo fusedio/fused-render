@@ -4,6 +4,7 @@ import { timeAgo } from "@platform/lib/format";
 import { useCanvasesFeature } from "@apps/canvases/feature-flag";
 import { canvasWorkspacePath, catalogPath, type CanvasEntry, type WorkbenchEnv } from "@apps/canvases/api";
 import { CanvasGlyph } from "@apps/canvases/glyph";
+import { CanvasTile } from "@apps/canvases/tile";
 import { useHomeCanvases } from "../data";
 import { softNavigate } from "../strip";
 import { itemCapacity, type Widget } from "../layout";
@@ -11,7 +12,20 @@ import { EmptyLine, ErrorLine, ItemIcons, ItemList, ListSkeleton, type WidgetIte
 
 export const CANVASES_SEE_ALL = "/canvases";
 
-export function canvasItem(env: WorkbenchEnv, c: CanvasEntry): WidgetItem {
+/** The canvas's mark: its preview image when it has one; otherwise, in the
+ *  icons grid, its initials tile (CanvasTile — the sidebar's and the tab
+ *  strip's too, hue hashed from the name) so a grid of canvases is not a grid
+ *  of one glyph. A list row keeps the glyph — the name sits right beside it. */
+function canvasIcon(c: CanvasEntry, tiles: boolean) {
+  if (c.preview_url) return <img src={c.preview_url} alt="" className="hw-canvas-thumb" />;
+  return tiles ? (
+    <CanvasTile name={c.name} size={48} />
+  ) : (
+    <CanvasGlyph size={18} />
+  );
+}
+
+export function canvasItem(env: WorkbenchEnv, c: CanvasEntry, tiles = false): WidgetItem {
   const udfs = c.n_code_udfs ?? c.n_udfs;
   const when = timeAgo(c.updated_at ?? c.mtime);
   const sub = [udfs != null ? `${udfs} UDF${udfs === 1 ? "" : "s"}` : "", when ? `updated ${when}` : ""].filter(Boolean).join(" · ");
@@ -19,7 +33,7 @@ export function canvasItem(env: WorkbenchEnv, c: CanvasEntry): WidgetItem {
     key: c.id ?? c.name,
     name: c.name.replace(/_/g, " "),
     sub: sub || undefined,
-    icon: c.preview_url ? <img src={c.preview_url} alt="" className="hw-canvas-thumb" /> : <CanvasGlyph size={18} />,
+    icon: canvasIcon(c, tiles),
     href: canvasWorkspacePath(env, c.name),
   };
 }
@@ -50,10 +64,11 @@ function CanvasesBody({ widget }: { widget: Widget }) {
     );
   }
   if (!data.canvases.length) return <EmptyLine>No canvases yet.</EmptyLine>;
-  const items = data.canvases.map((c) => canvasItem(data.env, c));
+  const tiles = widget.format === "icons";
+  const items = data.canvases.map((c) => canvasItem(data.env, c, tiles));
   const cap = itemCapacity(widget.size, widget.format);
   const more = catalogPath(data.env);
-  return widget.format === "icons" ? (
+  return tiles ? (
     <ItemIcons items={items} cap={cap} moreHref={more} />
   ) : (
     <ItemList items={items} cap={cap} moreHref={more} />

@@ -18,6 +18,7 @@
 // which is the React equivalent of the vanilla shell rebuilding the view DOM
 // on each route() call (fresh iframes, fresh fetches, dropped local state).
 import { canonFsPath } from "@platform/lib/path-url";
+import { tasksSeedOf } from "@shell/tasks-tab-lib";
 import { lazy, Suspense, useEffect, useReducer, useRef, useState } from "react";
 import { subscribeJobDismissed, type Job } from "@platform/lib/jobs";
 import { useThemedIconSrc } from "@platform/lib/app-icon-src";
@@ -86,6 +87,7 @@ import { ShareBotHost } from "@shell/ShareBotHost";
 import OnboardingWizard from "@shell/onboarding/OnboardingWizard";
 import { ONBOARDING_PATH, shouldAutoShow } from "@shell/onboarding/state";
 import { onboardingUrl } from "@shell/onboarding/progress";
+import { STEP_PARAM as ONBOARDING_STEP_PARAM } from "@shell/onboarding/nav";
 import StatusBar from "@platform/ui/StatusBar";
 import ModelsDock from "@shell/ModelsDock";
 import SystemDock from "@shell/SystemDock";
@@ -105,9 +107,10 @@ import { TASKS_CHANGED_EVENT } from "@platform/lib/tasksChanged";
 import { TaskStatusNotifier } from "@shell/useTaskStatusNotify";
 import { TeardownNotifier } from "@shell/teardown-notice";
 import { ModelConflictNotifier } from "@shell/useModelConflictNotify";
-import ShortcutsOverlay from "@platform/ui/ShortcutsOverlay";
-import { isMod } from "@platform/lib/platform";
-import { isOverlayOpen } from "@platform/lib/ui-overlay";
+import ShortcutsOverlay, { SHORTCUTS_OPEN_EVENT } from "@platform/ui/ShortcutsOverlay";
+import { chordMatches, followSearchHotkey, installSearchKey, searchHotkey } from "@platform/lib/search-key";
+import InAppSearch from "@shell/search/InAppSearch";
+import { closeSearch, isSearchOpen, openSearch } from "@shell/search/search-store";
 import { handleSlashKey } from "@platform/lib/chat-focus";
 import { reconcileOsClipboard } from "@apps/explorer/lib/os-clipboard";
 import { BreadcrumbBar, StaticBreadcrumb } from "@apps/explorer/Breadcrumb";
@@ -124,7 +127,7 @@ import FilesHome from "@apps/explorer/FilesHome";
 import Home from "@shell/Home";
 import WorkspaceHost from "@shell/workspace/WorkspaceHost";
 import NewTab from "@shell/workspace/NewTab";
-import { isWorkspaceHost } from "@platform/lib/workspace-bridge";
+import { isWorkspaceHost, takeNewTabClick } from "@platform/lib/workspace-bridge";
 import {
   AI_MODELS_PREFIX,
   DEFAULT_TAB,
@@ -170,6 +173,11 @@ const PAGE_PARAMS: readonly string[] = [PEEK_PARAM];
  *  pushes a same-path entry today, so the two lists behave identically in
  *  practice — but "in practice" is not the flag's contract. */
 const NO_PAGE_PARAMS: readonly string[] = [];
+/** On the setup wizard's route, its `?step=`: each step the wizard moves to
+ *  is a pushed entry so browser Back walks the steps, and the wizard follows
+ *  a Back/Forward between them itself (OnboardingWizard). Judged on the whole
+ *  URL, such a Back remounted the wizard (and recorded a dismiss). */
+const ONBOARDING_PAGE_PARAMS: readonly string[] = [ONBOARDING_STEP_PARAM];
 /** `/tasks?project=<abs app dir>` — the framed Tasks view an app page builds
  *  (`/tasks?embed=1&project=…`) narrowed to that folder, exactly as AppPage's
  *  own Tasks tab scopes it. Read per render: every URL write on the page
@@ -184,6 +192,18 @@ function tasksScopeFromUrl(): TasksScope | undefined {
   if (!project) return undefined;
   if (urlScope?.project !== project) urlScope = { project, ownFrame: true };
   return urlScope;
+}
+/** `/tasks?seed=<folder>…` — the SEEDED page (a workspace rail's count item's
+ *  card Open, SPEC §56 WS-27): the Project view filtered to those folders, for
+ *  as long as the address names them, never saved (Scheduled `seed`). Its own
+ *  param, so it is never read as the scope above. Cached on the folders so
+ *  its identity is stable across App re-renders. */
+let urlSeed: { projects: readonly string[] } | null = null;
+function tasksSeedFromUrl(): { projects: readonly string[] } | null {
+  const projects = tasksSeedOf(location.search);
+  if (!projects.length) return null;
+  if (urlSeed?.projects.join("\n") !== projects.join("\n")) urlSeed = { projects };
+  return urlSeed;
 }
 const AppPage = lazy(() => import("@shell/AppPage"));
 const Apps = lazy(() => import("@apps/builder/Apps"));
@@ -574,6 +594,14 @@ function ExpertFileView({ fsPath }: { fsPath: string }) {
   );
 }
 
+function isTopWindow(): boolean {
+  try {
+    return window === window.top;
+  } catch {
+    return false;
+  }
+}
+
 export default function App({ config }: { config: Config }) {
   // A WORKSPACE HOST (D1514, shell/workspace): the page column is a strip of
   // tab frames, not this route. Fixed for the document's life (main.tsx marks
@@ -594,7 +622,8 @@ export default function App({ config }: { config: Config }) {
   // out of an open peek remounted the whole Tasks page to close a panel, which
   // is how a reader lost their search text, their filters, their expanded rows
   // and their scroll position by pressing Back once.
-  const epoch = useNavEpoch(taskPeekOn ? PAGE_PARAMS : NO_PAGE_PARAMS);
+  const onWizard = location.pathname === ONBOARDING_PATH;
+  const epoch = useNavEpoch(onWizard ? ONBOARDING_PAGE_PARAMS : taskPeekOn ? PAGE_PARAMS : NO_PAGE_PARAMS);
 
   // TERMINAL JOBS, ON THEIR WAY FROM Activity TO Notifications (D586,
   // broadened by D662 to every terminal state — done/error/cancelled, not
@@ -727,35 +756,44 @@ export default function App({ config }: { config: Config }) {
     if (!IS_PREVIEW) void reconcileOsClipboard();
   }, []);
 
-  // Mod+K cheat sheet. Owned by App, not Listing: it documents the whole shell
-  // (breadcrumb, history, view chords), so it has to open from any route — a
-  // preview, panel/tab mode, Preferences, or an unrecognized URL where no
-  // Listing is mounted at all. Listing therefore has NO Mod+K binding of its
-  // own, which also means the chord can't be handled twice.
+  // The keyboard cheat sheet. Owned by App, not Listing: it documents the whole
+  // shell (breadcrumb, history, view chords), so it has to open from any route.
+  // It has no key of its own any more — ⌘K is the in-app search's (SPEC §57;
+  // owner, 2026-12-02: "shortcut cheatsheet will lose its cmd + k and will be
+  // mentioned in settings preferences"): the Settings menu's Help › Keyboard
+  // shortcuts opens it (`openShortcutsSheet`), in this document.
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  // Read inside the once-registered listener so it can't re-open an overlay
-  // that's already up (while open, ShortcutsOverlay's own handler owns Mod+K
-  // and closes it — a stale-closure `false` here would immediately reopen it).
-  const shortcutsOpenRef = useRef(false);
-  shortcutsOpenRef.current = shortcutsOpen;
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.isComposing) return;
-      if (!isMod(e) || e.key.toLowerCase() !== "k") return;
-      if (shortcutsOpenRef.current) return; // the overlay handles its own close
-      // Don't stack the cheat sheet on a dialog, context menu, or preview that
-      // already holds the overlay lock — Esc would then close them in the wrong
-      // order.
-      if (isOverlayOpen()) return;
-      e.preventDefault(); // don't let the browser's Ctrl/Cmd+K take it
-      setShortcutsOpen(true);
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    const onOpen = () => setShortcutsOpen(true);
+    window.addEventListener(SHORTCUTS_OPEN_EVENT, onOpen);
+    return () => window.removeEventListener(SHORTCUTS_OPEN_EVENT, onOpen);
   }, []);
 
+  // THE IN-APP SEARCH IN A PLAIN WINDOW (SPEC §57): the top shell document of a
+  // window that is no workspace host (a host draws its own, WorkspaceHost, and
+  // its frames hand the key to it) — not an embed or a pane inside a page,
+  // which could only cover itself. The stored shortcut (⌘K) toggles it; it
+  // does not open over a modal or an overlay.
+  const searchHere = !wsHost && !NO_SHELL_CHROME && isTopWindow();
+  useEffect(() => {
+    if (!searchHere) return;
+    followSearchHotkey();
+    return installSearchKey((chord, blocked, from) => {
+      // The setup wizard owns the window (its tree draws no search): the key is not ours, nor consumed.
+      if (location.pathname === ONBOARDING_PATH) return false;
+      if (!chordMatches(chord, searchHotkey())) return false;
+      if (isSearchOpen()) {
+        closeSearch();
+        return true;
+      }
+      if (blocked) return false;
+      openSearch(from);
+      return true;
+    });
+  }, [searchHere]);
+
   // Bare "/" focuses the Claude chat — the one on screen, or the side pane a
-  // file/folder view opens for it (lib/chat-focus). Any route, like Mod+K.
+  // file/folder view opens for it (lib/chat-focus). Any route.
   // CAPTURE phase: the explorer's type-to-search listens on the same document
   // and registers first (child effects run first), so it must see this one's
   // `preventDefault` to know the slash was taken (useListingSelection).
@@ -791,8 +829,12 @@ export default function App({ config }: { config: Config }) {
   const botsPageOn = botsOn || expertsKnown !== false;
   const terminalOn = terminalAvailable(config);
   // Not in a host: the frame showing the page rewrites itself, and the mirror
-  // follows (a rewrite here would drop `_tabs`).
-  if (!wsHost && !botsPageOn && isBotsPath(location.pathname)) {
+  // follows (a rewrite here would drop `_tabs`). Nor in a workspace TAB (SPEC
+  // §56 WS-50): the host puts a tab that lands on a page another tab shows
+  // back where it stood (WS-46) — Home is always one — so the rewrite would
+  // run again on every return, for ever. The tab keeps its `/bots` address
+  // and says it is unrecognized here; the reader closes it.
+  if (!wsHost && WS_ROLE !== "tab" && !botsPageOn && isBotsPath(location.pathname)) {
     history.replaceState(null, "", "/home");
   }
   // A fresh install's first load lands on the setup wizard instead (its own
@@ -801,14 +843,14 @@ export default function App({ config }: { config: Config }) {
   // leaving the wizard must not bounce back in. Same render-time rewrite as
   // "/" above; the flag the rule reads is the server's, so a completed or
   // dismissed wizard stays gone across ports and browsers. The URL names the
-  // server's stored step, so a restart mid-wizard resumes where it was.
+  // first step still to do (progress.ts onboardingUrl).
   if (
     !NO_SHELL_CHROME &&
     !autoShowDecided &&
     location.pathname === "/home" &&
     shouldAutoShow(config)
   ) {
-    history.replaceState(null, "", onboardingUrl(config.onboarding?.stages));
+    history.replaceState(null, "", onboardingUrl(config.onboarding));
   }
   autoShowDecided = true;
   // The AI Models page names each of its five tabs in the path now, and the
@@ -827,6 +869,10 @@ export default function App({ config }: { config: Config }) {
   // the default is its absence, so that page needs no rewrite here.)
 
   const pathname = location.pathname;
+  // The wizard taking the window closes a search left up, so it never surfaces unasked when the wizard ends.
+  useEffect(() => {
+    if (pathname === ONBOARDING_PATH) closeSearch();
+  }, [pathname]);
   // Via the router's predicate, not a second copy of the two spellings: a pane's
   // Listing asks the SAME question of its host document (IS_PANEL_PANE), and one
   // route must not be spelled in two places.
@@ -1103,7 +1149,7 @@ export default function App({ config }: { config: Config }) {
     main = (
       <div id="content" key={epoch}>
         <Suspense fallback={<RouteFallback />}>
-          <Scheduled key={epoch} scope={tasksScopeFromUrl()} />
+          <Scheduled key={epoch} scope={tasksScopeFromUrl()} seed={tasksSeedFromUrl()} />
         </Suspense>
       </div>
     );
@@ -1147,6 +1193,7 @@ export default function App({ config }: { config: Config }) {
             <a
               href="/preferences?s=monitor"
               onClick={(e) => {
+                if (takeNewTabClick(e, "/preferences?s=monitor")) return;
                 e.preventDefault();
                 navigateUrl("/preferences?s=monitor");
               }}
@@ -1345,8 +1392,8 @@ export default function App({ config }: { config: Config }) {
 
   // The setup wizard (shell/onboarding) is the whole window: no sidebar, no
   // status bar, no docks — a pre-app surface, which is why it is not one more
-  // `main` branch above. Keyed on the epoch like every route, so reopening it
-  // from Help starts at step 1.
+  // `main` branch above. Keyed on the epoch like every route, so every
+  // reopen mounts it fresh and works out its step again (nav.ts openingStep).
   if (pathname === ONBOARDING_PATH && !IS_EMBED) {
     return (
       <div id="app">
@@ -1363,9 +1410,10 @@ export default function App({ config }: { config: Config }) {
             this branch's own condition might change later. */}
         {!NO_SHELL_CHROME && <UpdateNotifier />}
         {!NO_SHELL_CHROME && <RestartOverlay />}
-        {/* Mod+K is App-wide (the listener above runs here too), so the sheet
-            must be renderable here — or the flag flips with nothing shown and
-            the sheet pops open on whatever page the wizard lets go to. */}
+        {/* The sheet's event is App-wide (the listener above runs here too),
+            so the sheet must be renderable here — or the flag flips with
+            nothing shown and the sheet pops open on whatever page the wizard
+            lets go to. */}
         {shortcutsOpen && (
           <ShortcutsOverlay onClose={() => setShortcutsOpen(false)} />
         )}
@@ -1502,8 +1550,10 @@ export default function App({ config }: { config: Config }) {
       {!NO_SHELL_CHROME && <PlusCardHost />}
       {/* The Bots card off the rail's Bots door (shell/claude-rail BotsPeek):
           window A's too, mounted once here for the same reason — its list's
-          search and scroll survive a hop (owner, 2026-11-09). */}
-      {!NO_SHELL_CHROME && <BotsPeek />}
+          search and scroll survive a hop (owner, 2026-11-09). Not in a
+          workspace host: its rail has no Bots door, and the card goes with
+          the door (SPEC §56 WS-50). */}
+      {!NO_SHELL_CHROME && !wsHost && <BotsPeek />}
       {/* The Git card off the rail's Git door (shell/claude-rail GitPeek):
           window A's too, mounted once here for the same reason (owner,
           2026-11-10: Git moved off the status bar onto the rail). */}
@@ -1540,6 +1590,11 @@ export default function App({ config }: { config: Config }) {
       {/* And for "Share with bot…" (the explorer's file menus):
           platform/lib/share-bot's openShareBot store. */}
       <ShareBotHost />
+      {searchHere && (
+        // A pick is this window's navigation: Home the front door, Bots and a
+        // bot their pages (`row.url`).
+        <InAppSearch home={config.home} onPick={(row) => void navigateUrl(row.url || "/")} />
+      )}
       {shortcutsOpen && (
         <ShortcutsOverlay onClose={() => setShortcutsOpen(false)} />
       )}

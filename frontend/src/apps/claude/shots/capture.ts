@@ -164,6 +164,22 @@ async function paneShot(
       why: APP_STATE_UNREADABLE,
     };
   }
+  // Never suppressed for a blank canvas, only annotated: suppressing the pane
+  // leaves nothing at all, so the caveat rides beside the real picture
+  // (T:10104).
+  return encodeShot(pane, via, caveatsOf(pane, opts.rectOf), badges);
+}
+
+/** A bitmap already in hand, ENCODED: the whole pane (with `badges`, a letter
+ *  burned in at each spot and one crop per badge), under the same limits as a
+ *  fresh capture. `caveats` are the picture's own (`caveatsOf`), read when the
+ *  bitmap was taken — a kept bitmap's page may no longer be on screen to ask. */
+export async function encodeShot(
+  pane: PaneBitmap,
+  via: CaptureResult["via"],
+  caveats: string[],
+  badges?: ShotBadge[],
+): Promise<CaptureResult> {
   const limits = { maxEdge: SHOT_VIEW_EDGE, maxBytes: SHOT_VIEW_BYTES };
   const blob = badges
     ? await encodeBadged(pane, badges, limits)
@@ -184,10 +200,7 @@ async function paneShot(
     blob,
     width: pane.width,
     height: pane.height,
-    // Never suppressed for a blank canvas, only annotated: suppressing the pane
-    // leaves nothing at all, so the caveat rides beside the real picture
-    // (T:10104).
-    notes: caveatsOf(pane, opts.rectOf),
+    notes: caveats,
     via,
     incomplete: pane.incomplete,
     thumb: URL.createObjectURL(blob),

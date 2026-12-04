@@ -62,14 +62,22 @@ const HOW: Record<WorktreeHint["via"], string> = {
   exit: "left the worktree",
 };
 
-export function WorktreeHintChip({ hint, currentPath }: { hint: WorktreeHint | null; currentPath?: string }) {
-  if (!hint) return null;
-  if (isSameFolder(hint.path, currentPath)) return null;
-  if (hint.via === "exit") return null;
+/** The hint's name (its branch, its folder's name, its label) and the lines
+ *  its caption says — the chip's and the task head's git menu's (shell
+ *  TaskGitMenu, which shows it as its first row and marks its icon). */
+export function worktreeHintWords(hint: WorktreeHint): { name: string; title: string } {
   const name = hint.branch || base(hint.path) || hint.label || (hint.via === "agent" ? "subagent" : "");
   const title = [hint.path && "Path: " + hint.path, hint.branch && "Branch: " + hint.branch, HOW[hint.via]]
     .filter(Boolean)
     .join("\n");
+  return { name, title };
+}
+
+export function WorktreeHintChip({ hint, currentPath }: { hint: WorktreeHint | null; currentPath?: string }) {
+  if (!hint) return null;
+  if (isSameFolder(hint.path, currentPath)) return null;
+  if (hint.via === "exit") return null;
+  const { name, title } = worktreeHintWords(hint);
   return (
     <span className="chat-worktree-btn chat-worktree-hint" title={title}>
       <GitBranch size={12} aria-hidden="true" />

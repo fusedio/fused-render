@@ -39,9 +39,14 @@ beforeEach(() => {
     g[name] = stub;
   }
   // Every read the panel and the ⋮ make (the chat's template, the listing)
-  // answers empty: this suite is about the head, not what is behind it.
-  (globalThis as { fetch: unknown }).fetch = async () =>
-    ({ ok: true, status: 200, json: async () => ({ tasks: [] }) }) as unknown as Response;
+  // answers empty: this suite is about the head, not what is behind it. The
+  // tasks feed (`/api/tasks/pulse`, `/changes`), which the head's PR-only git
+  // menu subscribes to, never answers: answered with this stub's `{ tasks }`
+  // shape it re-asks in a tight loop and the suite never ends.
+  (globalThis as { fetch: unknown }).fetch = async (url: string) =>
+    /\/api\/tasks\/(changes|pulse)/.test(String(url))
+      ? new Promise(() => {})
+      : ({ ok: true, status: 200, json: async () => ({ tasks: [] }) }) as unknown as Response;
   store.resetPeekStoreForTests();
 });
 const mounted: ReactTestRenderer[] = [];
@@ -130,8 +135,10 @@ test("the shared head — ×, chevrons, identity, ↗ Open and the chat's own �
   // and the panel's own "More actions" button is gone.
   expect(byLabel(r, "More options")).toBeDefined();
   expect(byLabel(r, "More actions")).toBeUndefined();
-  // The worktree seat is there for the chat to portal into.
-  expect(hostAll(r, (n) => hasClass(n, "task-head-chips-host"))).toHaveLength(1);
+  // The git seat is there for the chat to portal its git menu into (after
+  // the folder tag, 2026-12-02) — and no PR or worktree tag of the head's own.
+  expect(hostAll(r, (n) => hasClass(n, "task-head-git-host"))).toHaveLength(1);
+  expect(hostAll(r, (n) => hasClass(n, "task-head-chips"))).toHaveLength(0);
   // THE ROW'S LINE (the a/b slots, 2026-11-15): the folder chip before the
   // number, which trades with Archive; the count; and Open as the time slot's
   // other occupant rather than a seat of its own.
@@ -140,9 +147,9 @@ test("the shared head — ×, chevrons, identity, ↗ Open and the chat's own �
   const idSlot = hostAll(r, (n) => hasClass(n, "task-head-idslot"))[0]!;
   expect(idSlot.findAll((n) => typeof n.type === "string" && hasClass(n, "task-head-file"))).toHaveLength(1);
   // TWO LINES (2026-11-17), the rail window's layout, under the panel's own
-  // reveal (no `is-window`). The acts (the star, the door) stand on row 1
-  // (2026-11-22, the split), and the count and the time close row 2 —
-  // nothing trades.
+  // reveal (no `is-window`). The door stands on row 1 (2026-11-22, the
+  // split), and the count and the time close row 2 — the star the time's
+  // other occupant there (2026-12-02).
   const headEl = hostAll(r, (n) => hasClass(n, "task-head"))[0]!;
   expect(hasClass(headEl, "is-two-line")).toBe(true);
   expect(hasClass(headEl, "is-window")).toBe(false);
@@ -151,6 +158,8 @@ test("the shared head — ×, chevrons, identity, ↗ Open and the chat's own �
   expect(acts.findAll((n) => typeof n.type === "string" && hasClass(n, "task-head-open"))).toHaveLength(1);
   const rowFacts = hostAll(r, (n) => hasClass(n, "task-head-rowfacts"))[0]!;
   expect(rowFacts.findAll((n) => typeof n.type === "string" && hasClass(n, "task-head-time"))).toHaveLength(1);
+  expect(rowFacts.findAll((n) => typeof n.type === "string" && hasClass(n, "task-head-starslot"))).toHaveLength(1);
+  expect(acts.findAll((n) => typeof n.type === "string" && hasClass(n, "task-star"))).toHaveLength(0);
 });
 
 test("a task with no session yet keeps the panel's own menu (Delete of a never-run message)", async () => {

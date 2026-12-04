@@ -119,7 +119,7 @@ def _refresh(generation=None) -> dict:
         seen = {}
     res = lib.claude_cli("mcp", "list", timeout=_LIST_TIMEOUT)
     if not res["ok"]:
-        return {"ok": False, "error": res.get("stderr") or "failed to list MCP servers"}
+        return {"ok": False, "error": res.get("stderr") or "failed to list MCP servers", **lib.fix_of(res)}
     servers = _overlay_session(lib.parse_mcp_list(res["stdout"]), seen)
     checked = time.time()
     with _lock:
@@ -205,7 +205,8 @@ def main(action: str = "list", name: str = "", **kwargs) -> dict:
             return {"ok": False, "error": "invalid server name"}
         res = lib.claude_cli_detached("mcp", "login", name)
         if not res["ok"]:
-            return {"ok": False, "error": res.get("error") or "could not launch login"}
+            return {"ok": False, "error": res.get("error") or "could not launch login",
+                    **lib.fix_of(res)}
         return {"ok": True, "launched": True, "name": name}
 
     if action == "logout":
@@ -215,7 +216,8 @@ def main(action: str = "list", name: str = "", **kwargs) -> dict:
         if res["ok"]:
             _invalidate()
         return {"ok": res["ok"], "name": name,
-                "stdout": res.get("stdout", ""), "stderr": res.get("stderr", "")}
+                "stdout": res.get("stdout", ""), "stderr": res.get("stderr", ""),
+                **lib.fix_of(res)}
 
     if action == "remove":
         if _bad_name(name):
@@ -224,7 +226,8 @@ def main(action: str = "list", name: str = "", **kwargs) -> dict:
         if res["ok"]:
             _invalidate()
         return {"ok": res["ok"], "name": name,
-                "stdout": res.get("stdout", ""), "stderr": res.get("stderr", "")}
+                "stdout": res.get("stdout", ""), "stderr": res.get("stderr", ""),
+                **lib.fix_of(res)}
 
     if action == "spec":
         # Read-only peek at the user-scope definition, to prefill an edit. The
@@ -258,7 +261,8 @@ def main(action: str = "list", name: str = "", **kwargs) -> dict:
         res = lib.claude_cli("mcp", "add-json", name, spec, "--scope", "user")
         _invalidate()
         return {"ok": res["ok"], "name": name,
-                "stdout": res.get("stdout", ""), "stderr": res.get("stderr", "")}
+                "stdout": res.get("stdout", ""), "stderr": res.get("stderr", ""),
+                **lib.fix_of(res)}
 
     if action == "add":
         if _bad_name(name):
@@ -272,6 +276,7 @@ def main(action: str = "list", name: str = "", **kwargs) -> dict:
         if res["ok"]:
             _invalidate()
         return {"ok": res["ok"], "name": name,
-                "stdout": res.get("stdout", ""), "stderr": res.get("stderr", "")}
+                "stdout": res.get("stdout", ""), "stderr": res.get("stderr", ""),
+                **lib.fix_of(res)}
 
     return {"ok": False, "error": f"unknown action: {action}"}

@@ -24,12 +24,19 @@ export interface Attachment {
   viewNote?: string;
   /** Refusal reason when `view` is null (T: why "could not be saved"). */
   why?: string;
+  /** The fix the refusal names (platform/lib/fixes): the chip's button. */
+  fix?: string;
   /** Real-path drag: no upload happened, the path is the user's own (T:11644). */
   brought?: boolean;
   /** Pane seat is unique (T:11309) — the tray replaces the previous one. */
   seat?: "pane";
   /** True while capture/upload is in flight (chip shows spinner/disabled). */
   pending?: boolean;
+  /** A picture of a PAGE beside the chat rather than of the chat's own pane
+   *  (SPEC §56 WS-55): that page's key, and the name its tab wears. The pane
+   *  seat is then one per page, and `name` says which page on the wire. */
+  page?: string;
+  pageLabel?: string;
 }
 
 /** Wire entry inside `<pane-shot>` — mirrors protocol/wire.ts PaneShotEntry. */

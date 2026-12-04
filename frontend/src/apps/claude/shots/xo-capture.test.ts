@@ -440,6 +440,24 @@ describe("captureXO the crop arithmetic (T:9748, 9752)", () => {
     expect(drawn[0].slice(1)).toEqual([100, 50, 300, 200, 0, 0, 300, 200]);
   });
 
+  test("a frame in a NESTED window crops at its place in the TOP viewport (SPEC §56 WS-55)", async () => {
+    // A workspace tab: the share is the browser tab, i.e. the TOP window's
+    // viewport (1000x600 at 2x), while the workbench frame's rect is measured
+    // in the TAB's document, whose own frame sits at (240, 36) in the top.
+    const top = { innerWidth: 1000, innerHeight: 600 } as unknown as Window;
+    (top as unknown as { top: Window }).top = top;
+    const tab = {
+      innerWidth: 500,
+      innerHeight: 400,
+      top,
+      parent: top,
+      frameElement: { getBoundingClientRect: () => rect(240, 36, 500, 400), clientLeft: 0, clientTop: 0 },
+    } as unknown as Window;
+    await captureXO(makeFrame(rect(10, 20, 300, 200), tab));
+    // (240+10, 36+20) at the TOP window's 2x scale — not the tab's own 4x/3x.
+    expect(drawn[0].slice(1)).toEqual([500, 112, 600, 400, 0, 0, 300, 200]);
+  });
+
   test("a degenerate rect still yields a 1x1 canvas rather than a 0-sized one", async () => {
     // `getContext` on a 0-width canvas is a hard failure in real browsers, so the
     // floor is not cosmetic.

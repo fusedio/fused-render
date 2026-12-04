@@ -3,7 +3,7 @@ import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
-import { peekPrStatus, requestPrStatuses, resetPrStatusForTests } from "./prStatus";
+import { peekPrStatus, peekPrTitle, requestPrStatuses, resetPrStatusForTests } from "./prStatus";
 
 type Call = { url: string; refs: string[] };
 let calls: Call[];
@@ -34,6 +34,17 @@ afterEach(() => {
 });
 
 describe("prStatus", () => {
+  it("caches the titles the server sends under _titles", async () => {
+    globalThis.fetch = (async () =>
+      ({
+        ok: true,
+        status: 200,
+        json: async () => ({ "a/b#1": "open", "a/b#2": "open", _titles: { "a/b#1": "Fix it" } }),
+      }) as Response) as unknown as typeof fetch;
+    await requestPrStatuses(["a/b#1", "a/b#2"]);
+    expect(peekPrTitle("a/b#1")).toBe("Fix it");
+    expect(peekPrTitle("a/b#2")).toBeUndefined();
+  });
   it("asks once for a batch and caches the answers", async () => {
     answers = { "a/b#1": "open", "a/b#2": "merged" };
     await requestPrStatuses(["a/b#1", "a/b#2"]);

@@ -44,7 +44,7 @@ ALLOWED = {
     "platform/ui/ServerStatusBanner.tsx": "dev",
     "platform/ui/UpdateNotifier.tsx": "tab",
     # ---- shell ------------------------------------------------------------
-    "shell/CurrentAppsSection.tsx": "signal",       # desk-changed nudge
+    "shell/CurrentAppsSection.tsx": "signal",       # desk-changed nudge (+ the desk's last rows, a cache re-read on boot, D1572)
     "shell/ScheduleTaskViews.tsx": "tab",           # list memory, board lanes, group folds
     "shell/Scheduled.tsx": "import",
     "shell/TaskCards.tsx": "tab",
@@ -52,6 +52,7 @@ ALLOWED = {
     "shell/TerminalDrawer.tsx": "cache",            # pty ids re-checked against GET /api/terminal
     "shell/UpdateCard.tsx": "tab",
     "shell/claude-rail/rail-extras-flag.ts": "cache",  # flag's last prefs answer, re-read
+    "shell/workspace/WorkspaceHost.tsx": "cache",   # the desk's last rows (CurrentAppsSection's memo), read to name a canvas's row for the open stamp; GET /api/current-apps is the truth
     "shell/notifications-seen-store.ts": "import",
     "shell/task-peek-store.ts": "display",          # peek width + per-tab autocollapse marker
     "shell/tasks-lib.ts": "display",                # Tasks "Sort by" choice (per viewer)
@@ -61,9 +62,11 @@ ALLOWED = {
     "apps/bots/lib/layout.ts": "display",           # bots column layout (per viewer)
     "apps/bots/state/store.ts": "import",
     "apps/canvases/CanvasWorkspace.tsx": "cache",   # last fused whoami handle per env
+    "apps/canvases/feature-flag.ts": "cache",       # flag's last prefs answer, re-read (D1572)
     "apps/claude/ClaudeChat.tsx": "signal",
     "apps/claude/feature-flag.ts": "signal",
     "apps/claude/protocol/run-controller.ts": "tab",
+    "apps/claude/ui/AnnStrip.tsx": "display",       # the Comment/Annotate seat's last pick (per viewer; refused or empty reads as Comment)
     "apps/claude/ui/debug-sent.ts": "dev",
     "apps/claude/ui/outbox.ts": "tab",              # queued lines survive a reload of this tab
     "apps/claude/ui/useRecentTasks.ts": "tab",

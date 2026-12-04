@@ -13,7 +13,7 @@ const UNKNOWN_MS = 60_000;
 const BATCH = 100;
 
 // key -> state (null = asked, GitHub did not say) and when it was asked.
-const cache = new Map<string, { state: PrState | null; head?: string; at: number }>();
+const cache = new Map<string, { state: PrState | null; head?: string; title?: string; at: number }>();
 const inflight = new Set<string>();
 const listeners = new Set<() => void>();
 
@@ -32,6 +32,11 @@ export function peekPrStatus(key: string): PrState | null | undefined {
 /** The head branch GitHub named for one `owner/repo#n` key, if it has said. */
 export function peekPrHead(key: string): string | undefined {
   return cache.get(key)?.head;
+}
+
+/** The pull request title GitHub named for one `owner/repo#n` key, if it has said. */
+export function peekPrTitle(key: string): string | undefined {
+  return cache.get(key)?.title;
 }
 
 function stale(key: string): boolean {
@@ -57,8 +62,14 @@ export async function requestPrStatuses(keys: string[]): Promise<void> {
         .then((got) => {
           const at = Date.now();
           const heads = (got?._heads ?? {}) as Record<string, string>;
+          const titles = (got?._titles ?? {}) as Record<string, string>;
           for (const k of refs) {
-            cache.set(k, { state: (got?.[k] as PrState | null | undefined) ?? null, head: heads[k], at });
+            cache.set(k, {
+              state: (got?.[k] as PrState | null | undefined) ?? null,
+              head: heads[k],
+              title: titles[k],
+              at,
+            });
           }
         })
         .catch(() => {

@@ -11,6 +11,8 @@
 // The popover is the pills' own (`PillSelect`: shadcn's Popover over Base UI)
 // rather than the ⋮'s dropdown, because one of its states is a text field and a
 // menu's typeahead would eat the keystrokes.
+import { FixButton } from "@platform/ui/FixButton";
+import { fixOf } from "@platform/lib/fixes";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GitBranch } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@platform/shadcn/ui/popover";
@@ -58,6 +60,15 @@ export interface WorktreeMenuBodyProps {
   running?: boolean;
   busy?: boolean;
   error?: string;
+  /** The fix `error` names (platform/lib/fixes) — `git` when there is no
+   *  real git — drawn as a button under it. */
+  errorFix?: string | null;
+}
+
+/** The current checkout's row, scrolled into the capped list's view (its
+ *  own list only: `block: "nearest"` leaves the page where it is). */
+function scrollIntoReach(el: HTMLElement | null) {
+  el?.scrollIntoView?.({ block: "nearest" });
 }
 
 /**
@@ -76,16 +87,23 @@ export function WorktreeMenuBody({
   running,
   busy,
   error,
+  errorFix,
 }: WorktreeMenuBodyProps) {
   const current = rows.find((r) => r.current) ?? null;
   const fieldOk = creating !== null && validWorktreeName(creating.trim());
   const removable = !!current?.removable;
   return (
     <div className="chat-worktree-list" role="group" aria-label="Worktrees">
+      {/* MANY WORKTREES SCROLL (Akshil, 2026-12-03: "what would happen if we
+          have too many"): the checkouts sit in their own capped list, the
+          current one scrolled into view, and New worktree… / Remove stay
+          below it, always in reach. */}
+      <div className="chat-worktree-rows">
       {rows.map((row) => (
         <button
           key={row.path}
           type="button"
+          ref={row.current ? scrollIntoReach : undefined}
           className={"chat-worktree-row" + (row.current ? " is-current" : "")}
           aria-current={row.current ? "true" : undefined}
           title={row.path}
@@ -104,6 +122,7 @@ export function WorktreeMenuBody({
           ) : null}
         </button>
       ))}
+      </div>
       <div className="chat-worktree-sep" />
       {creating === null ? (
         <button
@@ -156,7 +175,12 @@ export function WorktreeMenuBody({
       {removable && running ? (
         <div className="chat-worktree-note">Stop the run before removing this worktree.</div>
       ) : null}
-      {error ? <div className="chat-worktree-note is-error">{error}</div> : null}
+      {error ? (
+        <div className="chat-worktree-note is-error">
+          {error}
+          <FixButton fix={errorFix} className="mt-1" />
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -173,10 +197,13 @@ export async function removeFlow(
     leave(): Promise<boolean>;
     remove(force: boolean): Promise<{ removed: string } | { error: string }>;
   },
-): Promise<{ stayed: true } | { removed: string } | { error: string; dirty: boolean }> {
+): Promise<{ stayed: true } | { removed: string } | { error: string; dirty: boolean; fix?: string }> {
   if (!(await deps.leave())) return { stayed: true };
   const out = await deps.remove(dirt !== "clean");
-  if (isWorktreeError(out)) return { error: out.error, dirty: isDirtyRefusal(out.error) };
+  if (isWorktreeError(out)) {
+    const fix = (out as { fix?: unknown }).fix;
+    return { error: out.error, dirty: isDirtyRefusal(out.error), ...(typeof fix === "string" ? { fix } : {}) };
+  }
   return out;
 }
 
@@ -248,22 +275,33 @@ export interface WorktreeMenuProps {
   onReady?(isRepo: boolean): void;
 }
 
-export function WorktreeMenu({
-  file,
-  onSwitch,
-  request,
-  running,
-  onReady,
-  onRemoved,
-}: WorktreeMenuProps) {
-  const { list, refresh } = useWorktreeList(file, listWorktrees, onReady);
-  const [open, setOpen] = useState(false);
+/**
+ * THE MENU'S STATE AND ACTIONS, apart from where it is drawn: the worktree
+ * chip's own popover (`WorktreeMenu`, the legacy top bar and the landing) and
+ * the task head's git menu (shell/TaskGitMenu, Akshil 2026-12-02: the branch
+ * and the worktrees are its first rows) run the same listing, the same
+ * switch / create / remove and the same `/worktree` request (a bare one opens
+ * whichever menu holds the hook, through the caller's `setOpen`). The open
+ * state is the caller's. `lister` defaults to the server's listing; a caller
+ * with nothing to list passes one that answers no repo.
+ */
+export function useWorktreeMenu(
+  { file, onSwitch, request, running, onReady, onRemoved }: WorktreeMenuProps,
+  open: boolean,
+  setOpen: (open: boolean) => void,
+  lister: (file: string) => Promise<WorktreeList | { error: string }> = listWorktrees,
+) {
+  const { list, refresh } = useWorktreeList(file, lister, onReady);
   const [creating, setCreating] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   /** A server refusal said "dirty": the next press forces. */
   const [refusedDirty, setRefusedDirty] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  // The error and the fix its refusal named, together: a later message can
+  // never inherit an earlier one's button.
+  const [errorState, setErrorState] = useState<{ text: string; fix: string | null }>({ text: "", fix: null });
+  const error = errorState.text;
+  const setError = useCallback((text: string, cause?: unknown) => setErrorState({ text, fix: fixOf(cause) }), []);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -276,8 +314,6 @@ export function WorktreeMenu({
   fileRef.current = file;
   const stale = (at: string) => !live.current || fileRef.current !== at;
 
-  const closeMenu = useCallback(() => setOpen(false), []);
-  useDismissOnWindow(open, closeMenu);
   const onOpenChange = useCallback(
     (next: boolean) => {
       setOpen(next);
@@ -290,7 +326,7 @@ export function WorktreeMenu({
         setError("");
       }
     },
-    [refresh],
+    [refresh, setOpen],
   );
 
   const go = useCallback(
@@ -300,7 +336,7 @@ export function WorktreeMenu({
       setConfirming(false);
       onSwitch(path);
     },
-    [onSwitch],
+    [onSwitch, setOpen],
   );
 
   const onCreate = useCallback(
@@ -311,7 +347,7 @@ export function WorktreeMenu({
       try {
         const out = await createAndTarget(at, name);
         if (stale(at)) return;
-        if (isWorktreeError(out)) setError(out.error);
+        if (isWorktreeError(out)) setError(out.error, out);
         else go(out.path);
       } catch (err) {
         if (!stale(at)) setError(err instanceof Error ? err.message : String(err));
@@ -346,7 +382,7 @@ export function WorktreeMenu({
       if (stale(at)) return;
       if ("stayed" in out) return;
       if ("error" in out) {
-        setError(out.error);
+        setError(out.error, out);
         // A dirty refusal keeps the confirm up, and the next press forces.
         if (out.dirty) setRefusedDirty(true);
         else setConfirming(false);
@@ -387,7 +423,7 @@ export function WorktreeMenu({
       .then((out) => {
         if (stale(at)) return;
         if (isWorktreeError(out)) {
-          setError(out.error);
+          setError(out.error, out);
           setOpen(true);
         } else if (out.current) onOpenChange(true);
         else go(out.path);
@@ -400,8 +436,37 @@ export function WorktreeMenu({
       .finally(() => {
         if (!stale(at)) setBusy(false);
       });
-  }, [request, file, go, onOpenChange]);
+  }, [request, file, go, onOpenChange, setOpen]);
 
+  return {
+    list,
+    open,
+    onOpenChange,
+    body: {
+      rows,
+      onSwitch: go,
+      creating,
+      onCreating: (v: string | null) => {
+        setCreating(v);
+        setError("");
+      },
+      onCreate: (name: string) => void onCreate(name),
+      confirming,
+      ...(dirt ? { dirt } : {}),
+      onRemove: () => void onRemove(),
+      running: !!running,
+      busy,
+      error,
+      errorFix: errorState.fix,
+    } satisfies WorktreeMenuBodyProps,
+  };
+}
+
+export function WorktreeMenu(props: WorktreeMenuProps) {
+  const [open, setOpen] = useState(false);
+  const { list, onOpenChange, body } = useWorktreeMenu(props, open, setOpen);
+  const closeMenu = useCallback(() => setOpen(false), []);
+  useDismissOnWindow(open, closeMenu);
   if (!list) return null;
   const label = triggerLabel(list);
   return (
@@ -427,22 +492,7 @@ export function WorktreeMenu({
           aria-label="Worktrees"
           className="c-overlay chat-worktree-pop w-auto gap-0 rounded-[10px] bg-[var(--c-panel)] p-1 text-[var(--c-fg)] shadow-none ring-0"
         >
-          <WorktreeMenuBody
-            rows={rows}
-            onSwitch={go}
-            creating={creating}
-            onCreating={(v) => {
-              setCreating(v);
-              setError("");
-            }}
-            onCreate={(name) => void onCreate(name)}
-            confirming={confirming}
-            {...(dirt ? { dirt } : {})}
-            onRemove={() => void onRemove()}
-            running={!!running}
-            busy={busy}
-            error={error}
-          />
+          <WorktreeMenuBody {...body} />
         </PopoverContent>
       </Popover>
     </div>

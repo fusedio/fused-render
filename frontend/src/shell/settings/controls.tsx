@@ -8,8 +8,10 @@ import {
   AutoUpdateControl,
   ChromiumWindowsControl,
   LauncherHotkeyControl,
+  SearchHotkeyControl,
   LauncherRowControl,
   NativeWindowsControl,
+  SpotlightAppsControl,
   ThemeControl,
 } from "./general";
 import {
@@ -36,7 +38,6 @@ import {
   ReaderControl,
   ShareSheetControl,
   ChatRecapControl,
-  ChatAutofoldControl,
   BreakoutControl,
   ExpertsControl,
   TaskSummaryTitlesControl,
@@ -55,6 +56,7 @@ import { LanControl, LanRemoteControl } from "./lan";
 import { ConnectionsPointer } from "../Connections";
 import { ClaudeCliMissing } from "./claude";
 import {
+  GitHubControl,
   HuggingFaceControl,
   WorkbenchCustomControl,
   WorkbenchDefaultControl,
@@ -77,6 +79,8 @@ export const CONTROLS: Record<SettingId, ComponentType<PrefControlProps>> = {
   appearance: AppearanceControl,
   theme: ThemeControl,
   "native-windows": NativeWindowsControl,
+  "spotlight-apps": SpotlightAppsControl,
+  "search-hotkey": SearchHotkeyControl,
   "launcher-hotkey": LauncherHotkeyControl,
   "launcher-row": LauncherRowControl,
   "auto-update": AutoUpdateControl,
@@ -90,7 +94,6 @@ export const CONTROLS: Record<SettingId, ComponentType<PrefControlProps>> = {
   "claude-cli-missing": ClaudeCliMissing,
   "project-queue": ProjectQueueControl,
   "chat-recap": ChatRecapControl,
-  "chat-autofold": ChatAutofoldControl,
   breakout: BreakoutControl,
   experts: ExpertsControl,
   "task-summary-titles": TaskSummaryTitlesControl,
@@ -126,6 +129,7 @@ export const CONTROLS: Record<SettingId, ComponentType<PrefControlProps>> = {
   "workbench-unstable": WorkbenchUnstableControl,
   "workbench-staging": WorkbenchStagingControl,
   "workbench-default": WorkbenchDefaultControl,
+  github: GitHubControl,
   huggingface: HuggingFaceControl,
   "call-log": CallLogControl,
   "call-params": CallParamsControl,

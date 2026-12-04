@@ -1,7 +1,9 @@
 // THE WORKSPACE'S RIGHT PANEL (SPEC §56 WS-16…WS-19): between the tabs and
-// the rail, ONE view at a time — a chat (or a folder's Claude home), Tasks,
-// Bots, a file in a mode — chosen by the rail and named by the host URL's
-// `_right` (WorkspaceHost owns that; this draws it).
+// the rail, ONE view at a time — a chat (or a folder's Claude home), a file
+// in a mode — chosen by the rail and named by the host URL's `_right`
+// (WorkspaceHost owns that; this draws it). It "will only open Claude chats"
+// (owner, 2026-12-01): the Tasks and the Bots page are tabs on the left
+// (WS-49, WS-50), and the chats the Tasks page opens are this panel's.
 //
 // ITS LEFT EDGE IS A SEAM, the explorer pane's own (`.preview-side-divider`):
 // a drag resizes it; let go more than CLOSE_UNDER past the floor, it closes
@@ -15,37 +17,43 @@
 // hops on main the same way. Hidden by `visibility`, never `display:none`, so
 // the list keeps its scroll; never re-parented, so the Bots frame never
 // reloads. A hidden Tasks view is handed no peek: leaving it drops its chat
-// (the Tasks card's "a window change resets the selection"). The chat view
-// still remounts by its key.
+// (the Tasks card's "a window change resets the selection").
+//
+// AND SO ARE ITS LAST CHATS (Akshil, 2026-11-30: "let's do the same kind of
+// caching for the expanded sidebar so it is fast when switching"): the host's
+// seats (panel-chats.ts, window A's PEEK_KEEP of them), each a ChatView in a
+// kept seat of its own — the one shown, the rest hidden and inert — drawn in
+// the order they were made, so the shown one changing moves nothing.
 //
 // NO OPEN/CLOSE SLIDE: a width animation reflows every tab frame on every
 // frame of it (stage 2's brief: never), and a transform slide would need the
 // tabs to stop at the panel's final edge from the first frame — not cheap.
-import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { memo, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { getPanelWidth, PANEL_MIN_W, setPanelWidth, usePanelWidth } from "./panel-width";
-import { chatMount, type PanelParamsHost } from "./panel-params";
-import { panelLayout, rightSession, type RightView } from "./workspace-lib";
+import type { PanelParamsHost } from "./panel-params";
+import { drawOrder, type ChatSeats } from "./panel-chats";
+import { panelLayout, type RightView } from "./workspace-lib";
 import { ChatView } from "./panel/ChatView";
-import { TasksView } from "./panel/TasksView";
-import { BotsView, ModeView } from "./panel/FrameViews";
+import { ModeView } from "./panel/FrameViews";
+import type { AnnPage } from "@apps/claude";
 
 /** How far under the floor a drag shuts the panel (the canvas page's number). */
 const CLOSE_UNDER = 60;
 /** The tabs' floor (apps/explorer side-width CONTENT_MIN_W). */
 const LEFT_MIN_W = 320;
 
-/** A staged ask for the chat mount made at `epoch` on `file` (WS-36). */
+/** A staged ask for the chat mount `mount`, made for it on `file` (WS-36). */
 export interface PanelAsk {
   file: string;
   prompt: string;
-  epoch: number;
+  mount: string;
 }
 
 export interface WorkspacePanelProps {
-  /** Null: closed (the kept views stay mounted, hidden). */
+  /** Null: closed (the kept chats stay mounted, hidden). */
   view: RightView | null;
-  /** Bumped by the host when the chat's query changed from outside. */
-  chatEpoch: number;
+  /** The chat mounts the host keeps, and the one it shows (panel-chats.ts). */
+  chats: ChatSeats;
   ask: PanelAsk | null;
   chatHost: PanelParamsHost;
   chatEvents: EventTarget;
@@ -56,13 +64,26 @@ export interface WorkspacePanelProps {
   onDragClose: () => Promise<boolean>;
   /** A link or door pressed in a view (classify, then left or right). */
   onNavigate: (url: string) => void;
-  /** The Tasks view's peek (`_right=tasks:<key>`). */
-  onTasksPeek: (key: string | null, how?: "push" | "replace") => void;
-  /** The Bots frame's own URL, mirrored (a guarded replace). */
-  onBotsSync: (url: string) => void;
+  /** The active tab's page, for the chat's Screenshot / Comment / Annotate
+   *  (SPEC §56 WS-55): its marked content frame and a description of it.
+   *  Stable getters reading the host's live tabs. */
+  annotateTarget: () => HTMLIFrameElement | null;
+  annotatePage: () => AnnPage | null;
+  /** A string that changes whenever the active tab or its page does, so the
+   *  chat looks at the page at once (WS-55; its own polls are the net). */
+  pageSignal: string;
+  /** The row above the active tab's frame, for the shown chat's mode bar on
+   *  a page with nothing to mark (WS-55). */
+  pageBarHost: HTMLElement | null;
+  /** A chip of another page's note was pressed: show that page (SPEC §56
+   *  WS-55). */
+  onShowPage: (page: { key: string; url: string | null }) => void;
+  /** A chat mount's unsent notes per page key, when they change, shown or
+   *  hidden; `{}` on unmount (workspace-lib `reportSeatNotes`). */
+  onPageNotes: (mount: string, counts: Record<string, number>) => void;
 }
 
-/** A kept view's seat: shown, or hidden in place and inert. */
+/** A kept chat's seat: shown, or hidden in place and inert. */
 function Keep({ shown, children }: { shown: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement | null>(null);
   // React 18 has no `inert` prop.
@@ -76,19 +97,17 @@ function Keep({ shown, children }: { shown: boolean; children: ReactNode }) {
   );
 }
 
-export function WorkspacePanel(p: WorkspacePanelProps) {
+// MEMO (2026-12-03): the host re-renders for many things that are not the
+// panel's (a tab's title, a place a page published, the + menu) and every
+// prop here is stable across those (WorkspaceHost `panelDoors`).
+export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProps) {
   const width = usePanelWidth();
   const boxRef = useRef<HTMLDivElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const v = p.view;
-  // Lazy, then kept (header): set during render, so the first showing mounts
-  // in the same pass.
-  const [keepTasks, setKeepTasks] = useState(false);
-  const [botsUrl, setBotsUrl] = useState<string | null>(null);
-  if (v?.kind === "tasks" && !keepTasks) setKeepTasks(true);
-  if (v?.kind === "bots" && botsUrl === null) setBotsUrl(v.url);
+  // Closed, it is in the DOM only while it holds a kept chat (header).
   const closed = v === null;
-  const drawn = !(closed && !keepTasks && botsUrl === null);
+  const drawn = !closed || p.chats.seats.length > 0;
   useLayoutEffect(() => {
     boxRef.current?.toggleAttribute("inert", closed);
   }, [closed, drawn]);
@@ -113,40 +132,93 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
   }, [drawn]);
   const overlay = layout.overlay;
 
+  // A DRAG WHOSE SEAM WENT AWAY (the panel closed or went over the tabs under
+  // the pointer, or this unmounted): ended here, so the row never keeps its
+  // frames inert (`is-seam-drag`).
+  const dragStop = useRef<(() => void) | null>(null);
+  const seamRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    if (dragStop.current && !seamRef.current) {
+      dragStop.current();
+      setDragging(false);
+    }
+  });
+  useLayoutEffect(() => () => dragStop.current?.(), []);
+
   const onSeamDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     e.preventDefault();
     const seam = e.currentTarget;
+    const box = boxRef.current;
+    const row = box?.parentElement;
+    if (!box || !row) return;
     try {
       seam.setPointerCapture(e.pointerId);
     } catch {
       /* no capture; the listeners still see the gesture */
     }
     setDragging(true);
+    // Every frame in the row is inert while the seam is dragged (a frame
+    // swallows a captured pointer stream). A class on the row, set here: as
+    // `.ws-row:has(.ws-panel.is-dragging)` it restyled the whole row — every
+    // chat row, the rail — at each end of every drag.
+    row.classList.add("is-seam-drag");
     // What a cancelled drag-close puts back.
     const startW = getPanelWidth();
+    // THE GEOMETRY IS READ ONCE (2026-12-03), NOT PER MOVE. The panel grows
+    // leftward: its right edge (the rail's left) and the row's left stand
+    // still while the seam is dragged. Read per move, each read came right
+    // after the last move's width write and so forced a layout of the whole
+    // document — the tabs' frames and the chat with it — before the frame's
+    // own. Read again only if the ROW itself changes under the drag (the
+    // window resized, the sidebar folded by a key): an observer's callback
+    // runs on a clean layout, so that read forces nothing (CodeRabbit, #2650).
+    let right = 0;
+    // The room the row leaves it: everything but the tabs' floor and what
+    // stands right of the panel (the rail).
+    let room = 0;
+    // Past the floor the panel can actually have: CSS holds it under
+    // PANEL_MIN_W when the row is short, and a widening drag there is not
+    // a close.
+    let floor = 0;
+    const measure = () => {
+      right = box.getBoundingClientRect().right;
+      room = right - row.getBoundingClientRect().left - LEFT_MIN_W;
+      floor = Math.min(PANEL_MIN_W, Math.max(0, room));
+    };
+    measure();
+    const rowWatch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    rowWatch?.observe(row);
     let last: number | null = null;
-    const onMove = (ev: PointerEvent) => {
-      if (ev.pointerId !== e.pointerId) return;
-      const box = boxRef.current;
-      const row = box?.parentElement;
-      if (!box || !row) return;
-      const right = box.getBoundingClientRect().right;
-      const implied = right - ev.clientX;
-      // The room the row leaves it: everything but the tabs' floor and what
-      // stands right of the panel (the rail).
-      const rowBox = row.getBoundingClientRect();
-      const room = right - rowBox.left - LEFT_MIN_W;
+    // ONE WIDTH A FRAME: a move only notes where the pointer is; the width is
+    // written once in the next frame, at the latest position. A width write
+    // is a layout of every tab's frame and of the chat, and moves that arrive
+    // faster than those finish used to queue one each.
+    let pointerX: number | null = null;
+    let frame = 0;
+    const apply = () => {
+      frame = 0;
+      if (pointerX === null) return;
+      const implied = right - pointerX;
+      pointerX = null;
       last = Math.max(PANEL_MIN_W, Math.min(implied, Math.max(PANEL_MIN_W, room)));
-      // Past the floor the panel can actually have: CSS holds it under
-      // PANEL_MIN_W when the row is short, and a widening drag there is not
-      // a close.
-      const floor = Math.min(PANEL_MIN_W, Math.max(0, room));
       if (implied < floor - CLOSE_UNDER) last = -1;
       else setPanelWidth(last);
     };
-    const end = () => {
-      setDragging(false);
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId) return;
+      pointerX = ev.clientX;
+      if (!frame) frame = requestAnimationFrame(apply);
+    };
+    // The gesture is over, however it ended: the row's frames take presses
+    // again. Also what a seam that left the page mid-drag runs (`dragStop`):
+    // no pointerup reaches an element that is gone.
+    const stop = () => {
+      dragStop.current = null;
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      rowWatch?.disconnect();
+      row.classList.remove("is-seam-drag");
       seam.removeEventListener("pointermove", onMove);
       seam.removeEventListener("pointerup", end);
       seam.removeEventListener("pointercancel", end);
@@ -155,6 +227,13 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
       } catch {
         /* never captured */
       }
+    };
+    const end = () => {
+      // The last position counts, frame or no frame.
+      const flush = frame !== 0;
+      stop();
+      if (flush) apply();
+      setDragging(false);
       if (last === -1) {
         // Dragged shut: the next opening is at the floor — once it shut. A
         // chat's leave guard saying no keeps the panel AND its width as they
@@ -165,6 +244,7 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
         });
       } else if (last !== null) setPanelWidth(last, true);
     };
+    dragStop.current = stop;
     seam.addEventListener("pointermove", onMove);
     seam.addEventListener("pointerup", end);
     seam.addEventListener("pointercancel", end);
@@ -174,27 +254,9 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
   let body: ReactNode = null;
   if (!v) {
     body = null;
-  } else if (v.kind === "chat") {
-    body = (
-      <ChatView
-        // A new mount for another file, or a query changed from outside.
-        key={chatMount(v.file, p.chatEpoch)}
-        mount={chatMount(v.file, p.chatEpoch)}
-        file={v.file}
-        sessionId={rightSession(v)}
-        queued={new URLSearchParams(v.query).get("queued") || null}
-        initialAsk={p.ask && p.ask.epoch === p.chatEpoch && p.ask.file === v.file ? p.ask.prompt : null}
-        host={p.chatHost}
-        events={p.chatEvents}
-        onHide={p.onHide}
-        onNavigate={p.onNavigate}
-      />
-    );
   } else if (v.kind === "mode") {
     body = <ModeView mode={v.mode} file={v.file} rev={v.rev ?? null} onHide={p.onHide} />;
   }
-  const tasksShown = v?.kind === "tasks";
-  const botsShown = v?.kind === "bots";
 
   return (
     <div
@@ -208,6 +270,7 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
     >
       {/* Over the tabs it does not resize (it stands at its floor). */}
       {!overlay && <div
+        ref={seamRef}
         className={"preview-side-divider" + (dragging ? " dragging" : "")}
         role="separator"
         aria-orientation="vertical"
@@ -216,26 +279,34 @@ export function WorkspacePanel(p: WorkspacePanelProps) {
         onPointerDown={onSeamDown}
       />}
       <div className="ws-panel-col">
-        {keepTasks && (
-          <Keep shown={tasksShown}>
-            <TasksView
-              // Hidden, no peek: the next showing is the list unless its URL names one.
-              peek={v?.kind === "tasks" ? v.peek : null}
-              // Seeded by a rail count item (WS-27): its folders, while shown.
-              projects={v?.kind === "tasks" ? (v.projects ?? null) : null}
-              onPeek={p.onTasksPeek}
-              onHide={p.onHide}
-              onNavigate={p.onNavigate}
-            />
-          </Keep>
-        )}
-        {botsUrl !== null && (
-          <Keep shown={botsShown}>
-            <BotsView url={v?.kind === "bots" ? v.url : null} initialUrl={botsUrl} onSync={p.onBotsSync} onHide={p.onHide} />
-          </Keep>
-        )}
+        {drawOrder(p.chats).map((seat) => {
+          const shown = v?.kind === "chat" && seat.id === p.chats.shown;
+          const q = new URLSearchParams(seat.query);
+          return (
+            <Keep key={seat.id} shown={shown}>
+              <ChatView
+                mount={seat.id}
+                shown={shown}
+                file={seat.file}
+                sessionId={q.get("session_id") || null}
+                queued={q.get("queued") || null}
+                initialAsk={p.ask && p.ask.mount === seat.id && p.ask.file === seat.file ? p.ask.prompt : null}
+                host={p.chatHost}
+                events={p.chatEvents}
+                onHide={p.onHide}
+                onNavigate={p.onNavigate}
+                annotateTarget={p.annotateTarget}
+                annotatePage={p.annotatePage}
+                pageSignal={p.pageSignal}
+                pageBarHost={p.pageBarHost}
+                onShowPage={p.onShowPage}
+                onPageNotes={p.onPageNotes}
+              />
+            </Keep>
+          );
+        })}
         {body}
       </div>
     </div>
   );
-}
+});

@@ -25,12 +25,16 @@ import {
   heldFormOf,
   joinDraft,
   peekDraftSyncer,
+  echoDraftText,
+  localDraftText,
+  onDraftText,
   rememberDraftVersion,
   useAutosave,
   type ChatDraft,
   type DraftAttachment,
   type TaskDraftForm,
 } from "@platform/lib/drafts";
+import { focusIsElsewhere } from "@platform/lib/chat-focus";
 import { enterIsNewline } from "@platform/lib/host";
 import { notify } from "@platform/lib/notifications";
 import { onDraftChange } from "@shell/tasksPulse";
@@ -46,13 +50,16 @@ import { CommandMenu, acceptText, menuKey, menuQuery } from "./CommandMenu";
 import type { RunStatus, SendOptions } from "../protocol/controller-api";
 import type { Attachment } from "../shots/types";
 import {
-  applyLead2,
   fitFlags,
   fitSelect,
-  measureRowNeed,
-  pickRowFit,
+  pickRowFitCached,
+  readRow,
+  rowNeed,
+  settledFit,
   type RowFit,
+  type RowNeeds,
 } from "./fit";
+import { CHAT_ZOOM_EVENT } from "@platform/lib/chat-zoom";
 import { MODEL_LABELS, PERMISSION_SHORT } from "./composer-defaults";
 import { ContextMeter } from "./ContextMeter";
 import { contextInput } from "./context-window";
@@ -144,8 +151,13 @@ const SIDE_PANE_MAX = 480;
 /** Stamp one candidate onto the row and refit its pills, so the next
  *  measurement prices THAT candidate (T:12327-12344). Stage 2 is a DOM write
  *  and not a class: what shortens is the selected option's text, which is the
- *  only thing an appearance:none select paints. */
-function applyFit(row: HTMLElement, fit: RowFit): void {
+ *  only thing an appearance:none select paints.
+ *
+ *  `side` is decided by the caller from the width it already holds, rather
+ *  than read here off `row.clientWidth`: this runs once per candidate, after
+ *  that candidate's class writes, so a read here was one more forced layout
+ *  per rung, for a number the class toggles do not move. */
+function applyFit(row: HTMLElement, fit: RowFit, side: boolean): void {
   const flags = fitFlags(fit);
   row.classList.toggle("is-compact", flags.compact);
   row.classList.toggle("is-tight", flags.tight);
@@ -155,11 +167,12 @@ function applyFit(row: HTMLElement, fit: RowFit): void {
   row.classList.toggle("is-slim", flags.slim);
   row.classList.toggle("is-lean", flags.lean);
   row.classList.toggle("is-bare", flags.bare);
-  row.classList.toggle("is-stack", flags.stack);
+  row.classList.toggle("is-noagent", flags.noagent);
+  row.classList.toggle("is-noeffort", flags.noeffort);
   // A genuinely narrow pane (the ~420px side pane): the background chip drops
   // its word and reads "● 4". Width-keyed, NOT a ladder rung — at normal
   // widths the word stays however full the pills make the row.
-  row.classList.toggle("is-side", row.clientWidth > 0 && row.clientWidth < SIDE_PANE_MAX);
+  row.classList.toggle("is-side", side);
   for (const select of Array.from(
     row.querySelectorAll<HTMLSelectElement>("select.c-perm-sel"),
   )) {
@@ -180,15 +193,59 @@ function applyFit(row: HTMLElement, fit: RowFit): void {
   }
 }
 
+/** How far a ResizeObserver width may sit from the `clientWidth` the ladder
+ *  decides on. `clientWidth` is the layout's width snapped to a whole pixel,
+ *  so the two are always less than this apart (see `settledFit`). */
+const FIT_SLACK_PX = 1;
+
+/** The attributes whose flips can move a seat's width without touching the
+ *  row's text: the stylesheet's own hooks (`.is-*` classes, `[hidden]`) and
+ *  the theme. Not `style` — the panel being dragged writes its width inline
+ *  on an ancestor on every move, and that is exactly the change the cache is
+ *  for. */
+const FIT_ATTRS = ["class", "hidden", "data-theme"];
+
+/** What the row's selects are showing. A select's value is a PROPERTY, so a
+ *  pick that is not in the caller's `revision` (the agent pill) leaves no
+ *  mutation record — but it re-hugs that pill (`fitSelect`), so it is part of
+ *  what the cached needs are a fact about. Property reads, no layout. */
+function selectValues(row: HTMLElement): string {
+  let out = "";
+  for (const select of Array.from(row.querySelectorAll("select"))) out += `${select.value}\u0000`;
+  return out;
+}
+
 /**
- * The verdict, recomputed from scratch on every pass — so widening undoes
- * itself with no state to get stale.
+ * The verdict, as the ladder has always decided it — and measured only when
+ * the row's CONTENT moved.
+ *
+ * A rung's need is what the row asks for on one line with that rung applied:
+ * a sum of seat widths, which is a fact about the seats and not about the box.
+ * So each content state measures each rung it is asked about once (the old
+ * apply-then-measure walk, one forced style + layout pass per rung) and keeps
+ * the answer; a width change is then a comparison against those numbers, with
+ * no DOM write and no read. Dragging a side panel's edge used to re-walk the
+ * ladder on every pointer move — a forced style + layout pass of the whole
+ * host document per rung asked, measured at ~75 ms a frame in the workspace
+ * window — for verdicts that came out the same.
+ *
+ * WHAT DROPS THE CACHE is everything that can move a seat without moving the
+ * box: `revision` (a new effect, a new cache), the row's own text and children
+ * (the MutationObserver below, as before), a stylesheet hook flipping on the
+ * row, inside it or on any ancestor (`FIT_ATTRS`), a select showing another
+ * value (`selectValues`), the chat text zoom, and a web font arriving. Those
+ * last few never re-ran the ladder before either — they were picked up by the
+ * next resize — so they only mark the cache stale and leave the re-measure to
+ * that same next resize.
  *
  * ONE ResizeObserver, and it watches the COLUMN rather than the row: what these
- * verdicts write changes the composer's HEIGHT, so an observer on the row would
- * be re-triggered by its own answer (T:12448-12454). `revision` stands in for
- * T's MutationObserver on the class/`hidden` flips a long way from this row —
- * in React those arrive as a re-render, so the caller bumps it instead.
+ * verdicts write changes the composer's HEIGHT, so an observer reacting to the
+ * row would be re-triggered by its own answer (T:12448-12454). The row is
+ * observed too, but only READ from — its entry is the row's width without a
+ * forced layout — and a row-only resize decides nothing, exactly as before,
+ * when nobody watched it. `revision` stands in for T's MutationObserver on the
+ * class/`hidden` flips a long way from this row — in React those arrive as a
+ * re-render, so the caller bumps it instead.
  */
 export function useRowFit(
   rowRef: React.RefObject<HTMLElement | null>,
@@ -201,19 +258,66 @@ export function useRowFit(
   useLayoutEffect(() => {
     const row = rowRef.current;
     if (!row) return;
+    // The needs, per `is-side`: the chip's word goes in a side pane, so a rung
+    // measured with the class on is a different number from the same rung
+    // without it.
+    let needs: { side: RowNeeds; wide: RowNeeds } = { side: {}, wide: {} };
+    let stale = false;
+    let selects = selectValues(row);
+    /** What is on the row right now, as the last run left it. */
+    let applied: { fit: RowFit; side: boolean } | null = null;
+    /** The row's horizontal padding, from the last measurement: the
+     *  ResizeObserver hands over the CONTENT box, and `clientWidth` — the
+     *  ladder's box — is content plus padding. */
+    let pad: number | null = null;
+    /** The row's content width, from its own ResizeObserver entries. */
+    let rowContent: number | null = null;
+
     const run = () => {
       const box = row.clientWidth;
       if (!box) return; // the other view's composer: no box, nothing to decide
-      const verdict = pickRowFit(box, (candidate) => {
-        applyFit(row, candidate);
-        return measureRowNeed(row);
+      const side = box < SIDE_PANE_MAX;
+      const shown = selectValues(row);
+      if (stale || shown !== selects) {
+        needs = { side: {}, wide: {} };
+        stale = false;
+        selects = shown;
+      }
+      let measured = false;
+      const verdict = pickRowFitCached(box, side ? needs.side : needs.wide, (candidate) => {
+        measured = true;
+        applyFit(row, candidate, side);
+        const read = readRow(row);
+        pad = read.box.paddingLeft + read.box.paddingRight;
+        return rowNeed(read.box, read.seats);
       });
-      applyFit(row, verdict);
-      applyLead2(row, verdict === "stack");
+      // A walk that measured left the row on its last candidate, and a new
+      // verdict (or side) is a new stamp; anything else is already on the row.
+      if (measured || applied?.fit !== verdict || applied.side !== side) {
+        applyFit(row, verdict, side);
+        applied = { fit: verdict, side };
+      }
       if (current.current !== verdict) {
         current.current = verdict;
         setFit(verdict);
       }
+    };
+    /** True when the column moved and the cached needs PROVE the row's verdict
+     *  and side are what is already applied — so the run would write nothing.
+     *  Anything it cannot prove (stale cache, an unmeasured rung, a width
+     *  within a pixel of a threshold) goes to the run, which reads the real
+     *  `clientWidth` as it always did. */
+    const unchanged = (): boolean => {
+      if (stale || applied === null || pad === null || rowContent === null) return false;
+      // NOT LAID OUT (display:none reports a zero box): the run would read a
+      // zero `clientWidth` and return without a decision.
+      if (rowContent === 0) return true;
+      if (selectValues(row) !== selects) return false;
+      const box = rowContent + pad;
+      if (Math.abs(box - SIDE_PANE_MAX) <= FIT_SLACK_PX) return false;
+      const side = box < SIDE_PANE_MAX;
+      if (side !== applied.side) return false;
+      return settledFit(box, FIT_SLACK_PX, side ? needs.side : needs.wide) === applied.fit;
     };
     run();
     if (typeof ResizeObserver === "undefined" && typeof MutationObserver === "undefined") return;
@@ -240,20 +344,66 @@ export function useRowFit(
               mutationObserver?.takeRecords();
             }, 0) as unknown as number);
     };
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
-    observer?.observe(columnRef?.current ?? row.parentElement ?? row);
+    const column = columnRef?.current ?? row.parentElement ?? row;
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver((entries?: ResizeObserverEntry[]) => {
+            // No entries (an engine or a test that calls back bare): nothing
+            // to decide from, so the run decides, as it always did.
+            if (!entries?.length) {
+              schedule();
+              return;
+            }
+            let columnMoved = false;
+            for (const entry of entries) {
+              if (entry.target === row) rowContent = entry.contentRect.width;
+              if (entry.target === column) columnMoved = true;
+            }
+            if (columnMoved && !unchanged()) schedule();
+          });
+    observer?.observe(column);
+    if (column !== row) observer?.observe(row);
     // SEATS WHOSE WIDTH CHANGES INSIDE THE ROW (the background chip arriving or
     // counting, the meter's "N% left" label) never resize the column nor touch
-    // `revision`, so the row's own content is watched too. `applyFit` rewrites
-    // option text in the row, so each run drops its own records (`takeRecords`)
-    // and cannot loop; class toggles are attributes, which are not observed.
+    // `revision`, so the row's own content is watched too, and re-runs the
+    // ladder as it always has. `applyFit` rewrites option text and toggles
+    // classes in the row, so each run drops its own records (`takeRecords`):
+    // our own writes neither loop nor invalidate what they just measured.
+    // An ATTRIBUTE flip (`FIT_ATTRS`, here or on an ancestor) only marks the
+    // cache stale: it never re-ran the ladder, and still does not.
     const mutationObserver =
-      typeof MutationObserver === "undefined" ? null : new MutationObserver(schedule);
-    mutationObserver?.observe(row, { childList: true, subtree: true, characterData: true });
+      typeof MutationObserver === "undefined"
+        ? null
+        : new MutationObserver((records) => {
+            stale = true;
+            if (records.some((record) => record.type !== "attributes")) schedule();
+          });
+    mutationObserver?.observe(row, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: FIT_ATTRS,
+    });
+    for (let el = row.parentElement; el; el = el.parentElement) {
+      mutationObserver?.observe(el, { attributes: true, attributeFilter: FIT_ATTRS });
+    }
+    // Two changes that move a seat with no record at all. The composer's chrome
+    // is pinned to `--c-zoom: 1` today, but the zoom is the one font change
+    // this app makes on purpose, and a dropped cache costs one re-measure.
+    const drop = () => {
+      stale = true;
+    };
+    if (typeof window !== "undefined") window.addEventListener(CHAT_ZOOM_EVENT, drop);
+    const fonts = row.ownerDocument?.fonts;
+    fonts?.addEventListener?.("loadingdone", drop);
     return () => {
       if (frame !== null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame);
       observer?.disconnect();
       mutationObserver?.disconnect();
+      if (typeof window !== "undefined") window.removeEventListener(CHAT_ZOOM_EVENT, drop);
+      fonts?.removeEventListener?.("loadingdone", drop);
     };
   }, [rowRef, columnRef, revision]);
 
@@ -407,6 +557,15 @@ export interface ComposerCardProps {
   smallCard?: boolean;
   /** With `smallCard`: the card is showing THIS chat. False folds it back. */
   smallCardShown?: boolean;
+  /**
+   * NEVER FOLDS (Akshil, 2026-12-02: "the composer should be open in expanded
+   * sidebar so it doesn't shift much when we switch between tasks"): the
+   * workspace's right panel (WorkspacePanel ChatView) is a chat with room for
+   * the whole card, and a card that folded each time the keyboard went to a
+   * tab — and opened again as a task switch gave it the caret — moved the
+   * transcript above it on every switch. Here the card is always open.
+   */
+  alwaysOpen?: boolean;
   // `focusRequest` IS GONE (Bugbot review of caef75eb1, LOW). It was the seat
   // for "a never-sent chat's row was pressed, put the caret in the box", and
   // that road went with the draft MOVE out of the Recent list — a press now
@@ -698,6 +857,7 @@ export function ComposerCard({
   onLocalCommand,
   smallCard: smallCardProp = false,
   smallCardShown = false,
+  alwaysOpen = false,
 }: ComposerCardProps) {
   // THE LABEL IS THE DOOR, so the mode needs one: a settled chat with no model
   // to name (no label drawn) falls back to the ordinary focus-opens card.
@@ -707,6 +867,8 @@ export function ComposerCard({
   // the one fork this file has, and every rule below hangs off it (see "THE
   // DRAFT, AND THE TWO BOXES THAT KEEP ONE DIFFERENTLY").
   const [text, setText] = useState("");
+  /** This box, on the draft echo channel (`echoDraftText`). */
+  const [echoToken] = useState(() => ({}));
   const restoreAttachments = useRef(onRestoreAttachments);
   restoreAttachments.current = onRestoreAttachments;
   const { ref: boxRef, grow } = useAutoGrow(text);
@@ -770,13 +932,13 @@ export function ComposerCard({
   useEffect(() => {
     if (smallCard && !smallCardShown) setOpened(false);
   }, [smallCard, smallCardShown]);
-  const active = variant === "chat" && (smallCard ? opened : within);
+  const active = variant === "chat" && (alwaysOpen || (smallCard ? opened : within));
   /** A pointer is down somewhere in the document / a fold was decided during
    *  that press and waits for its click — see the effect below. */
   const pressRef = useRef(false);
   const foldPendingRef = useRef(false);
   useEffect(() => {
-    if (!active || smallCard) return;
+    if (!active || smallCard || alwaysOpen) return;
     const form = formRef.current;
     if (!form) return;
     const doc = form.ownerDocument;
@@ -820,7 +982,7 @@ export function ComposerCard({
       doc.removeEventListener("pointerup", onDocPointerUp, true);
       doc.removeEventListener("pointercancel", onDocPointerUp, true);
     };
-  }, [active, smallCard]);
+  }, [active, smallCard, alwaysOpen]);
   const onFormBlur = useCallback((ev: React.FocusEvent<HTMLFormElement>) => {
     // Focus moving BETWEEN the form's own controls is a blur too; only one
     // that leaves the form is a leave.
@@ -1116,6 +1278,21 @@ export function ComposerCard({
     seededKeys.current.add(draftKey);
     // Words typed before the GET answered are the reader's and outrank it.
     if (textRef.current) return;
+    // …AND SO DO WORDS ANOTHER BOX ON THIS PAGE HOLDS FOR THE CHAT (the rail
+    // card's, opened here with Open): they are newer than any record a save
+    // moment has written yet. An emptied box says the same — nothing to seed.
+    const local = localDraftText(draftKey);
+    if (local !== undefined) {
+      if (local) {
+        spent.current = null;
+        textRef.current = local;
+        setText(local);
+        autosaveRef.current.reset({ text: local, attachments: trayDraftRef.current });
+        grow();
+        setSeededAt((n) => n + 1);
+      }
+      return;
+    }
     // WHAT THIS READ IS ABOUT, latched at dispatch: the key it names and the
     // set of words the box was on when it went out (Bugbot 4027549698).
     const key = draftKey;
@@ -1332,6 +1509,8 @@ export function ComposerCard({
         draftSyncer(draftKeyRef.current).setText(words, value.attachments, undefined, {
           defer: true,
         });
+        // …and the chat's other boxes on this page take the words (`onDraftText`).
+        echoDraftText(draftKeyRef.current, words, echoToken);
         return;
       }
       // THE HELD DRAFT: stated, not sent. `defer` leaves it for the next flush
@@ -1361,6 +1540,22 @@ export function ComposerCard({
   // in this file uses for the same reason.
   const autosaveRef = useRef(autosave);
   autosaveRef.current = autosave;
+  // ONE DRAFT PER CHAT ON THIS PAGE (platform/lib/drafts `onDraftText`): the
+  // words another box on this session states land here unless the reader is
+  // typing HERE. Baselined, so taking them is not a change this box states back.
+  useEffect(() => {
+    if (!hasSession || !draftKey) return;
+    return onDraftText(draftKey, (words, from) => {
+      // The reader is typing HERE: a box with the caret, not one put away
+      // behind another view (an inert ancestor keeps a stale focus flag).
+      const typingHere = focusedRef.current && !boxRef.current?.closest("[inert]");
+      if (from === echoToken || typingHere) return;
+      if (words === textRef.current) return;
+      textRef.current = words;
+      autosaveRef.current.reset({ text: words, attachments: trayDraftRef.current });
+      setText(words);
+    });
+  }, [hasSession, draftKey, echoToken]);
 
   /**
    * THE MOMENT THE CHAT GETS A SESSION, AND WHAT IS IN THE BOX WHEN IT DOES
@@ -2057,8 +2252,17 @@ export function ComposerCard({
   // runs when the composer itself mounts, whenever that is, which is the only
   // moment at which "focus the composer" is a thing that can be done.
   // `preventScroll`: focus inside a scrolled log must not jump it (D348).
+  // A LATER flip to true (a queued or scheduled chat entering its
+  // conversation in the background) is not a press here: it leaves the
+  // keyboard where the reader is typing. The mount itself always takes it.
+  const autoFocusRan = useRef(false);
   useEffect(() => {
-    if (autoFocus) boxRef.current?.focus({ preventScroll: true });
+    const later = autoFocusRan.current;
+    autoFocusRan.current = true;
+    if (!autoFocus) return;
+    const box = boxRef.current;
+    if (later && focusIsElsewhere(box?.form ?? box)) return;
+    box?.focus({ preventScroll: true });
   }, [autoFocus, boxRef]);
 
   /**
@@ -2083,6 +2287,8 @@ export function ComposerCard({
       if (!live) return;
       const box = boxRef.current;
       if (!box) return;
+      // A draft landing late must not take the keyboard from another box.
+      if (focusIsElsewhere(box.form ?? box)) return;
       const doc = (box as { ownerDocument?: Document }).ownerDocument
         ?? (typeof document === "undefined" ? undefined : document);
       if (doc?.activeElement !== box) box.focus({ preventScroll: true });
@@ -2147,7 +2353,9 @@ export function ComposerCard({
     // A single newline, and only when there is something to join to: a press
     // must never eat words the reader is still typing.
     setText((prev) => (prev.trim() ? prev.replace(/\s*$/, "\n") + back : back));
-    boxRef.current?.focus({ preventScroll: true });
+    // The words always come back; the caret only when nobody is typing elsewhere.
+    const box = boxRef.current;
+    if (!focusIsElsewhere(box?.form ?? box)) box?.focus({ preventScroll: true });
     grow();
   }, [restore, boxRef, grow]);
 
@@ -2385,6 +2593,11 @@ export function ComposerCard({
       // instead of racing it: the record ends up holding the follow-up, and the
       // sent sentence is never resurrected on the way there.
       autosaveRef.current.reset({ text: "", attachments: [] });
+      // Other boxes on this page holding the chat (a kept seat, the card) empty
+      // now too, instead of keeping the sent words to file again later. Before
+      // `markDeleted`, which drops the page's cached words: a box mounting later
+      // reads the record (a draft another window types after this send).
+      if (hasSessionRef.current) echoDraftText(draftKeyRef.current, "", echoToken);
       draftSyncer(draftKeyRef.current).markDeleted();
       // …and the held key's unmount/swap save has nothing left to say about it.
       settledKey.current = draftKeyRef.current;

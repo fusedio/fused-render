@@ -1,0 +1,393 @@
+// THE LAUNCHER'S VIEW — one implementation for its two hosts (SPEC §57): the native ⌥Space panel's page
+// (launcher.ts, hosted in a WKWebView by launcher_panel.py) and the app window's in-app search
+// (shell/search/InAppSearch.tsx). It builds the panel (the field, the list with its Files / S3 heads, the rows, the
+// empty state, the foot), asks GET /api/launcher (newest query wins), draws the replies, and owns selection, the
+// pointer and the keys: ↑/↓, ↩, Esc (clears a query, then closes), `<row modifier>+1…9` (the Nth row) and `+0`
+// (Home), Tab held in the field. A host only says what a pick, Home and a close DO, fills the foot's shortcut
+// slot, and reports sizes or draws a scrim around it. Its pure parts are launcher-lib; its look is
+// styles/launcher-view.css, its colours each host's `--lv-*` variables.
+//
+// THREE RULES BOTH HOSTS GET:
+//   - A row opens only while it was answered for the text in the field: typed ahead of its reply, ↩, a digit or a
+//     click would open the OLD query's row, so they do nothing until the reply lands (+0, Home, always opens).
+//   - The last empty-query list is kept (per document): an opening shows it at once — the field's own requests can
+//     wait behind a window's other connections — and the fresh reply replaces it. No empty-state copy is drawn
+//     before a reply has said there is nothing.
+//   - The field is a combobox over the list (`aria-controls`, `aria-activedescendant` on the selected option).
+import { faceSvg } from "../dock/lib";
+import {
+  emptyCopy,
+  homeIconScale,
+  listIsEmpty,
+  monogramHue,
+  monogramLetter,
+  orderRows,
+  rowGlyph,
+  rowHint,
+  rowModifierSymbol,
+  rowModsHeld,
+  rowSection,
+  rowSubtitle,
+  type LauncherReply,
+  type LauncherRow,
+} from "./launcher-lib";
+
+export interface LauncherViewHost {
+  /** A row was picked: an app, a bot, a file, a canvas, an S3 row — or a bottom row (`home: true`, kind "home" or
+   *  "bots"; `+0` hands the Home row, the reply's or a stand-in). */
+  onPick(row: LauncherRow): void;
+  /** Esc on an empty field. */
+  onClose(): void;
+  /** After every draw (the native page reports its height to the panel). */
+  onRender?(): void;
+  /** The artwork the bottom rows wear (an entry's asset URLs: the view imports no images). */
+  images: { home: string; bots: string };
+  /** The foot's right end: the native page's click-to-record button, the app's shortcut label. Gets `lv-shortcut`. */
+  shortcut: HTMLElement;
+  /** Where the keys and the pointer are heard: the whole page (native) or the panel (the app's modal). */
+  keyTarget?: Document | HTMLElement;
+  /** Is this a Mac (row-modifier symbols vs words; ⌘ reads as Ctrl off one)? */
+  mac: boolean;
+  /** The home folder, for a subtitle's `~` (none: the known home spellings). */
+  home?: string | null;
+  /** Whether the Bots row is offered (none: always). */
+  showBots?: () => boolean;
+  /** The fetch (a test seam). */
+  fetch?: typeof fetch;
+}
+
+export interface LauncherView {
+  readonly panel: HTMLElement;
+  readonly input: HTMLInputElement;
+  /** An opening: the field emptied and focused, the kept list shown, the recents asked for. */
+  shown(): void;
+  /** The row modifier as Preferences has it (`alt`, `alt+cmd`) and its display (`⌥`). */
+  setRowModifier(mods: string[], display?: string): void;
+  /** Draw again (the Bots gate changed). */
+  refresh(): void;
+  focus(): void;
+  destroy(): void;
+}
+
+const HOME_ROW: LauncherRow = { home: true, kind: "home", path: "", url: "/" };
+
+// The last empty-query reply, per document (see the header).
+let lastEmpty: { rows: LauncherRow[]; filesReason: string } | null = null;
+
+type Got = { rows: LauncherRow[]; filesReason: string };
+
+function fetchRows(text: string, f: typeof fetch = fetch): Promise<Got | null> {
+  return f("/api/launcher?q=" + encodeURIComponent(text), { cache: "no-store" }).then(async (r) => {
+    if (!r.ok) return null;
+    const o = orderRows((await r.json()) as LauncherReply, text);
+    const got = { rows: o.rows, filesReason: o.filesReason };
+    if (!text.trim()) lastEmpty = got;
+    return got;
+  });
+}
+
+/** Read the empty-query list ahead of the first opening (the app reads it once its window has drawn). */
+export function prefetchLauncherRows(f?: typeof fetch): void {
+  if (!lastEmpty) fetchRows("", f).catch(() => undefined);
+}
+
+/** Tests only. */
+export function resetLauncherViewForTests(): void {
+  lastEmpty = null;
+}
+
+let mounts = 0;
+
+const MARK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+  + '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>';
+
+export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): LauncherView {
+  const doc = root.ownerDocument;
+  const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string): HTMLElementTagNameMap[K] => {
+    const n = doc.createElement(tag);
+    if (cls) n.className = cls;
+    return n;
+  };
+  const listId = "lv" + ++mounts + "-list";
+  const optId = (i: number) => listId + "-opt-" + i;
+
+  const panel = el("div", "lv-panel");
+  const field = el("div", "lv-field");
+  const q = el("input", "lv-q");
+  q.type = "text";
+  q.autocomplete = "off";
+  q.setAttribute("autocorrect", "off");
+  q.setAttribute("autocapitalize", "off");
+  q.spellcheck = false;
+  q.placeholder = "Search apps, bots and files…";
+  q.setAttribute("aria-label", "Search apps, bots and files");
+  q.setAttribute("role", "combobox");
+  q.setAttribute("aria-controls", listId);
+  q.setAttribute("aria-autocomplete", "list");
+  q.setAttribute("aria-expanded", "false");
+  const mark = el("div", "lv-mark");
+  mark.setAttribute("aria-hidden", "true");
+  mark.innerHTML = MARK_SVG;
+  field.append(q, mark);
+  const empty = el("div", "lv-empty");
+  const list = el("ul", "lv-list");
+  list.id = listId;
+  list.setAttribute("role", "listbox");
+  list.setAttribute("aria-label", "Results");
+  const foot = el("div", "lv-foot");
+  const keys = el("div", "lv-keys");
+  keys.innerHTML = "<span><kbd>↑↓</kbd>select</span><span><kbd>↩</kbd>open</span>";
+  host.shortcut.classList.add("lv-shortcut");
+  foot.append(keys, host.shortcut);
+  panel.append(field, empty, list, foot);
+  root.appendChild(panel);
+
+  const state = {
+    rows: [] as LauncherRow[], // the reply, as ordered
+    shown: [] as LauncherRow[], // what is drawn (the Bots gate applied)
+    els: [] as HTMLElement[],
+    sel: 0,
+    seq: 0,
+    filesReason: "",
+    answered: false, // has a reply landed for this opening's list (the kept one counts)?
+    rowsFor: null as string | null, // the text the rows were answered for
+    rowMods: ["alt"] as string[],
+    rowSym: rowModifierSymbol(["alt"], undefined, host.mac),
+    live: true,
+  };
+  const current = () => state.rowsFor === q.value;
+  const hintText = (i: number) => (i === state.sel ? "↩" : rowHint(state.shown, i, q.value, state.rowSym));
+  const hintOf = (li: HTMLElement) => li.querySelector(".lv-hint") as HTMLElement;
+
+  function monogram(name: string) {
+    const d = el("div", "lv-mono");
+    d.style.background = `hsl(${monogramHue(name)} 45% 48%)`;
+    d.textContent = monogramLetter(name);
+    return d;
+  }
+
+  function iconFor(row: LauncherRow): HTMLElement {
+    const icon = el("div", "lv-icon");
+    if (row.home) {
+      icon.classList.add("lv-home");
+      icon.style.setProperty("--home-scale", homeIconScale(row));
+      const img = el("img");
+      img.alt = "";
+      img.draggable = false;
+      img.src = row.kind === "bots" ? host.images.bots : host.images.home;
+      icon.appendChild(img);
+    } else if (row.kind === "bot") {
+      icon.innerHTML = faceSvg({ id: row.id || row.path, name: row.name, face: row.face });
+    } else if (rowGlyph(row)) {
+      const g = el("div", "lv-glyph");
+      g.innerHTML = rowGlyph(row)!;
+      icon.appendChild(g);
+    } else if (row.icon) {
+      const img = el("img");
+      img.alt = "";
+      img.src = row.icon;
+      img.onerror = () => {
+        icon.textContent = "";
+        icon.appendChild(monogram(row.name || "?"));
+      };
+      icon.appendChild(img);
+    } else icon.appendChild(monogram(row.name || "?"));
+    if (row.running) {
+      const dot = el("span", "lv-dot");
+      dot.title = "open";
+      icon.appendChild(dot);
+    }
+    return icon;
+  }
+
+  function render() {
+    const offersBots = host.showBots ? host.showBots() : true;
+    state.shown = offersBots ? state.rows : state.rows.filter((r) => r.kind !== "bots");
+    if (state.sel >= state.shown.length) state.sel = 0;
+    list.textContent = "";
+    empty.textContent = "";
+    state.els = [];
+    const rows = state.shown;
+    const text = q.value.trim();
+    if (state.answered && listIsEmpty(rows, text)) {
+      const { line, tip } = emptyCopy(text, state.filesReason);
+      empty.textContent = line;
+      if (tip) {
+        const span = el("span", "lv-tip");
+        span.textContent = tip;
+        empty.appendChild(span);
+      }
+    }
+    let sect = "";
+    rows.forEach((row, i) => {
+      const kind = rowSection(row);
+      if (kind && kind !== sect && (kind === "files" || kind === "remote")) {
+        const h = el("li", "lv-sect");
+        h.setAttribute("aria-hidden", "true");
+        h.textContent = kind === "remote" ? "S3" : "Files";
+        list.appendChild(h);
+      }
+      if (kind) sect = kind;
+      const li = el(
+        "li",
+        "lv-row" + (i === state.sel ? " lv-sel" : "") + (kind === "files" || kind === "remote" ? " lv-file" : "")
+          + (row.kind === "bot" ? " lv-bot" : ""),
+      );
+      li.id = optId(i);
+      li.setAttribute("role", "option");
+      li.setAttribute("aria-selected", String(i === state.sel));
+      li.dataset.i = String(i);
+      const textEl = el("div", "lv-text");
+      const name = el("div", "lv-name");
+      name.textContent = row.title || row.name || "";
+      const sub = el("div", "lv-sub");
+      sub.textContent = rowSubtitle(row, host.home);
+      textEl.append(name, sub);
+      const hint = el("div", "lv-hint");
+      hint.textContent = hintText(i);
+      li.append(iconFor(row), textEl, hint);
+      li.addEventListener("pointermove", () => select(i));
+      li.addEventListener("click", () => {
+        if (current()) pick(row);
+      });
+      list.appendChild(li);
+      state.els.push(li);
+    });
+    q.setAttribute("aria-expanded", String(rows.length > 0));
+    if (rows[state.sel]) q.setAttribute("aria-activedescendant", optId(state.sel));
+    else q.removeAttribute("aria-activedescendant");
+    host.onRender?.();
+  }
+
+  function select(i: number) {
+    if (i === state.sel || i < 0 || i >= state.shown.length) return;
+    const els = state.els;
+    const was = els[state.sel];
+    const prev = state.sel;
+    state.sel = i;
+    if (was) {
+      was.classList.remove("lv-sel");
+      was.setAttribute("aria-selected", "false");
+      hintOf(was).textContent = hintText(prev);
+    }
+    els[i].classList.add("lv-sel");
+    els[i].setAttribute("aria-selected", "true");
+    hintOf(els[i]).textContent = "↩";
+    q.setAttribute("aria-activedescendant", optId(i));
+    // The list scrolls only where a host lets it (the app's short window): keep the row in view there.
+    if (list.scrollHeight > list.clientHeight) els[i].scrollIntoView({ block: "nearest" });
+  }
+
+  function pick(row: LauncherRow | undefined) {
+    if (!row || (!row.home && !row.url && !row.path)) return;
+    host.onPick(row);
+  }
+
+  function land(got: Got, text: string) {
+    state.rows = got.rows;
+    state.filesReason = got.filesReason;
+    state.rowsFor = text;
+    state.answered = true;
+    state.sel = 0;
+    render();
+  }
+
+  // Newest query wins: a slow reply for an older query is dropped.
+  function query(text: string) {
+    const mine = ++state.seq;
+    fetchRows(text, host.fetch)
+      .then((got) => {
+        if (!got || !state.live || mine !== state.seq) return;
+        land(got, text);
+      })
+      .catch((e) => console.warn("launcher query failed", e));
+  }
+
+  // Back to an empty field: the kept list at once (the fresh reply still replaces it).
+  function queryChanged() {
+    const text = q.value;
+    if (text === "" && lastEmpty) land(lastEmpty, "");
+    query(text);
+  }
+
+  const onKey = (ev: Event) => {
+    const e = ev as KeyboardEvent;
+    const n = state.shown.length;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (n) select(Math.min(state.sel + 1, n - 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (n) select(Math.max(state.sel - 1, 0));
+    } else if (e.key === "Enter") {
+      if (e.isComposing) return;
+      e.preventDefault();
+      // Typed ahead of the reply: ignored (the reply selects its first row for the next ↩).
+      if (current()) pick(state.shown[state.sel]);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (q.value) {
+        q.value = "";
+        queryChanged();
+      } else host.onClose();
+    } else if (rowModsHeld(e, state.rowMods, host.mac) && e.code === "Digit0") {
+      e.preventDefault();
+      pick(state.shown.find((r) => r.home && r.kind === "home") ?? HOME_ROW);
+    } else if (rowModsHeld(e, state.rowMods, host.mac) && /^Digit[1-9]$/.test(e.code)) {
+      // ⌥1 arrives as e.key "¡": match the physical key, not the character.
+      e.preventDefault();
+      if (current()) pick(state.shown[Number(e.code.slice(5)) - 1]);
+    } else if (e.key === "Tab") e.preventDefault();
+  };
+  // Anything typed while a row has the pointer still lands in the field.
+  const onPointer = (ev: Event) => {
+    if (!(ev.target as Element | null)?.closest?.(".lv-shortcut")) setTimeout(() => q.focus(), 0);
+  };
+  const target = host.keyTarget ?? root;
+  target.addEventListener("keydown", onKey);
+  target.addEventListener("pointerdown", onPointer);
+  q.addEventListener("input", queryChanged);
+
+  return {
+    panel,
+    input: q,
+    shown() {
+      q.value = "";
+      state.sel = 0;
+      state.seq++; // a reply for the previous opening's text is no answer now
+      if (lastEmpty) {
+        state.rows = lastEmpty.rows;
+        state.filesReason = lastEmpty.filesReason;
+        state.rowsFor = "";
+        state.answered = true;
+      } else {
+        // Nothing to show yet: until the recents arrive, nothing to open and no empty-state copy.
+        state.rows = [];
+        state.rowsFor = null;
+        state.answered = false;
+      }
+      render();
+      query("");
+      q.focus();
+    },
+    setRowModifier(mods: string[], display?: string) {
+      state.rowMods = mods;
+      state.rowSym = rowModifierSymbol(mods, display, host.mac);
+      state.els.forEach((li, i) => {
+        if (i !== state.sel) hintOf(li).textContent = hintText(i);
+      });
+    },
+    refresh: render,
+    focus() {
+      q.focus();
+    },
+    destroy() {
+      state.live = false;
+      target.removeEventListener("keydown", onKey);
+      target.removeEventListener("pointerdown", onPointer);
+      q.removeEventListener("input", queryChanged);
+      panel.remove();
+    },
+  };
+}

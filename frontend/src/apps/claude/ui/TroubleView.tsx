@@ -14,6 +14,8 @@ import { TroubleCard } from "@platform/ui/TroubleCard";
 import { navigateUrl } from "@platform/lib/router";
 import { AGENT_PREFS_URL } from "@platform/lib/agent-backends";
 import { openTerminal, useCanRunInTerminal } from "@platform/lib/terminalDockStore";
+import { fixTarget } from "@platform/lib/fixes";
+import { FixButton } from "@platform/ui/FixButton";
 
 import { limitExplain } from "../protocol/quota";
 import { useAgent } from "./agent-context";
@@ -147,6 +149,14 @@ const AGENT_WORDS: Record<string, { cli: string; agent: string }> = {
  *  loopback callback), so the drawer shows it working and nothing has to be
  *  typed. Gemini has no such subcommand: its card keeps the Preferences
  *  route. */
+/** The fix (platform/lib/fixes) a trouble kind names for this agent: its
+ *  Preferences row installs a missing CLI and signs a signed-out one in. */
+export function agentFixFor(kind: TroubleKind | undefined, backend: string): string | null {
+  if (kind === "cli-missing") return `agent-install:${backend || "claude"}`;
+  if (kind === "login") return `agent-login:${backend || "claude"}`;
+  return null;
+}
+
 export const SIGN_IN_COMMAND: Record<string, string> = {
   claude: "claude auth login",
   copilot: "copilot login",
@@ -218,6 +228,9 @@ export function TroubleView({
         kind={platformKindOf(trouble.kind)}
         backend={backend}
         quoteError={!messageShownAbove}
+        /* A login card draws its own Sign in below (terminal first); the
+           card's derived install button stands for a missing CLI. */
+        {...(trouble.kind === "login" ? { fix: null } : {})}
         {...(said ? { title: said.title } : {})}
         {...(explain ? { explain } : {})}
         {...(onRetry ? { onRetry } : {})}
@@ -243,7 +256,7 @@ export function TroubleView({
             onClick={() => {
               const command = SIGN_IN_COMMAND[backend];
               if (canRun && command) openTerminal({ command, execute: true });
-              else navigateUrl(AGENT_PREFS_URL);
+              else (fixTarget(agentFixFor("login", backend))?.open ?? (() => navigateUrl(AGENT_PREFS_URL)))();
             }}
           >
             Sign in
@@ -301,12 +314,25 @@ function CopyDetail({ text, label = "Copy the full output" }: { text: string; la
  *  Used by the red error ROW as well as here (`ui/Turn`), because the row is the
  *  surface the complaint was actually about — the card below it was already
  *  saying most of this in the right shape. */
-export function TroubleMessage({ text }: { text: string }) {
+export function TroubleMessage({ text, kind }: { text: string; kind?: TroubleKind }) {
   const lines = splitTroubleMessage(text);
   const agent = useAgent();
   const canRun = useCanRunInTerminal();
+  // The row's own classification (ErrorTurn.kind): a missing or signed-out CLI
+  // gets the button to the agent's Preferences row, which fixes either — the
+  // terminal Sign in below stays the faster route where it exists.
+  const fix = agentFixFor(kind, agent.backend);
   if (!lines.action && !lines.help && !lines.raw) {
-    return <>{linkifyTrouble(lines.lead)}</>;
+    return (
+      <>
+        {linkifyTrouble(lines.lead)}
+        {fix ? (
+          <div className="err-line">
+            <FixButton fix={fix} />
+          </div>
+        ) : null}
+      </>
+    );
   }
   // SIGNED OUT, AND THE FIX IS ONE COMMAND: say what happened and offer the
   // button that runs it in the terminal drawer, instead of a sentence telling
@@ -342,6 +368,11 @@ export function TroubleMessage({ text }: { text: string }) {
       <div className="err-line">{linkifyTrouble(lines.lead)}</div>
       {lines.action ? (
         <div className="err-line err-action">{linkifyTrouble(lines.action)}</div>
+      ) : null}
+      {fix ? (
+        <div className="err-line">
+          <FixButton fix={fix} />
+        </div>
       ) : null}
       {lines.help ? (
         <div className="err-line err-help">

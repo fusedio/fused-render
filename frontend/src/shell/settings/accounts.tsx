@@ -36,6 +36,8 @@ import {
   type HfAuth,
 } from "@platform/lib/api";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
+import { GitHubSignIn } from "@platform/ui/GitHubSignIn";
+import { getGithubStatus, type GithubStatus } from "@platform/lib/github-setup";
 import { Button } from "@platform/shadcn/ui/button";
 import { RowSwitch, SettingRow, SettingSelect, usePrefWrite, type PrefControlProps } from "./SettingRow";
 
@@ -83,7 +85,7 @@ let workbenchGen = 0;
 /** Read the shared status. `afterWrite` is the read that follows a change (a
  *  switch, a config save): it never rides a read already on the wire, which
  *  may have left before the change and would put the old list back. */
-function reloadWorkbenchShared(afterWrite = false): Promise<void> {
+export function reloadWorkbenchShared(afterWrite = false): Promise<void> {
   if (workbenchLoading && !afterWrite) return workbenchLoading;
   const gen = afterWrite ? ++workbenchGen : workbenchGen;
   const p = getCanvasesStatus()
@@ -107,7 +109,7 @@ const subscribeWorkbench = (fn: () => void) => {
   };
 };
 
-function useWorkbenchShared(): WorkbenchShared {
+export function useWorkbenchShared(): WorkbenchShared {
   const shared = useSyncExternalStore(subscribeWorkbench, () => workbenchShared);
   useEffect(() => {
     // Every mount re-reads: the page may have been away while a pin, the
@@ -118,21 +120,27 @@ function useWorkbenchShared(): WorkbenchShared {
 }
 
 /** Every environment with a switch, in the order a write lists them. */
-const SWITCH_ENVS: readonly WorkbenchEnv[] = [...USER_WORKBENCH_ENVS, ...STAFF_WORKBENCH_ENVS];
+export const SWITCH_ENVS: readonly WorkbenchEnv[] = [...USER_WORKBENCH_ENVS, ...STAFF_WORKBENCH_ENVS];
 
 /** The environments turned on, as the server resolved them (the internal
  *  ones are in the list only for a Fused employee). An older server answers
  *  without the list: the two everyone has count as on then. */
-const enabledEnvsOf = (s: CanvasesStatus): WorkbenchEnv[] =>
+export const enabledEnvsOf = (s: CanvasesStatus): WorkbenchEnv[] =>
   s.enabled_envs ? s.enabled_envs.filter(isWorkbenchEnv) : [...USER_WORKBENCH_ENVS];
 
-const hostOf = (url: string): string => {
+export const hostOf = (url: string): string => {
   try {
     return new URL(url).host || url;
   } catch {
     return url;
   }
 };
+
+/** A sign-in changed outside a sign-in line (a config save that points the
+ *  custom env at another credentials file): every line re-reads. */
+export function noteWorkbenchAuthChanged(): void {
+  setWorkbenchShared({ authGen: workbenchShared.authGen + 1 });
+}
 
 function WorkbenchEnvRow({ env, prefs, onChange }: { env: WorkbenchEnv } & PrefControlProps) {
   const { status, error: loadError, toggling: busy } = useWorkbenchShared();
@@ -291,7 +299,11 @@ function WorkbenchEnvRow({ env, prefs, onChange }: { env: WorkbenchEnv } & PrefC
 // reader would not expect. `locked` is custom with no config: a sign-in then
 // would be a hosted-prod sign-in under another name, so the button waits.
 // `env` null is the env-less login: the server answers in its auth env.
-function WorkbenchEnvSignIn({ env, locked }: { env: WorkbenchEnv | null; locked: boolean }) {
+//
+// THE MACHINE IS A HOOK, the row below is one drawing of it: the first-run
+// wizard's Sign in step (shell/onboarding/SignInStep) draws the same machine
+// as a first-run screen, so there is one sign-in flow and two looks.
+export function useWorkbenchSignIn(env: WorkbenchEnv | null, locked: boolean) {
   const { authGen } = useSyncExternalStore(subscribeWorkbench, () => workbenchShared);
   const [status, setStatus] = useState<CanvasesStatus | null>(null);
   const [handle, setHandle] = useState<string | null>(null);
@@ -443,6 +455,12 @@ function WorkbenchEnvSignIn({ env, locked }: { env: WorkbenchEnv | null; locked:
     });
 
   const signedIn = !!status?.logged_in && !locked;
+  return { status, handle, signedIn, loggingIn, loginUrl, busy, error, onLogin, onCancel, onLogout };
+}
+
+function WorkbenchEnvSignIn({ env, locked }: { env: WorkbenchEnv | null; locked: boolean }) {
+  const { status, handle, signedIn, loggingIn, loginUrl, busy, error, onLogin, onCancel, onLogout } =
+    useWorkbenchSignIn(env, locked);
   return (
     <>
       <div className="settings-subrow">
@@ -537,6 +555,54 @@ export function WorkbenchDefaultControl({ prefs, onChange }: PrefControlProps) {
       }
     >
       {error && <ErrorBanner>{error}</ErrorBanner>}
+    </SettingRow>
+  );
+}
+
+// GitHub (server/routers/github.py): where the `github` fix lands
+// (platform/lib/fixes). Signed in → the account; otherwise the Community
+// dialogs' own GitHubSignIn step — install gh, then the device-code sign-in —
+// so this row adds no second implementation of either. Signing OUT is gh's
+// (`gh auth logout`); nothing in the app signs out of GitHub.
+export function GitHubControl() {
+  const [status, setStatus] = useState<GithubStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const read = useCallback(() => {
+    getGithubStatus()
+      .then((s) => {
+        setStatus(s);
+        setError(null);
+      })
+      .catch((e) => setError((e as Error).message));
+  }, []);
+  useEffect(read, [read]);
+
+  const signedIn = status?.found && status.signed_in;
+  return (
+    <SettingRow
+      id="github"
+      status={
+        !status ? (
+          error ? undefined : "Checking…"
+        ) : signedIn ? (
+          <span className="settings-dot settings-dot-ok">
+            Signed in{status.account ? <> as <b>{status.account}</b></> : null}
+          </span>
+        ) : status.found ? (
+          "The GitHub CLI is installed but not signed in."
+        ) : (
+          "The GitHub CLI isn't installed."
+        )
+      }
+    >
+      {error && <ErrorBanner>{error}</ErrorBanner>}
+      {status && !signedIn && (
+        <GitHubSignIn
+          recheck
+          prompt="Sign in to GitHub so installs of private apps, publishing and pushes can reach it."
+          onSignedIn={() => read()}
+        />
+      )}
     </SettingRow>
   );
 }

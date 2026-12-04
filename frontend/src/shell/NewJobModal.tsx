@@ -10,6 +10,8 @@
 // Google's: the REPEAT choices are derived from the picked date-time ("Weekly
 // on Monday" because the date IS a Monday), so recurrence needs no fields of
 // its own — only "Custom (cron)…" reveals one extra input.
+import { FixButton } from "@platform/ui/FixButton";
+import { fixOf } from "@platform/lib/fixes";
 import { canonFsPath } from "@platform/lib/path-url";
 import {
   Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
@@ -34,7 +36,6 @@ import { GitBranch } from "lucide-react";
 // THE SHARED TASK HEAD on the open chat and the form (design.md, "One task
 // head, everywhere").
 import { TaskHead } from "./TaskHead";
-import { TaskPrChip } from "./TaskPrChip";
 import { useUrlVersion } from "@platform/lib/hooks";
 import { openInTasksItem, openInTasksProps } from "@platform/ui/openInTasks";
 import { usePlusCardHidden } from "./claude-rail/plus-card-store";
@@ -2983,6 +2984,10 @@ export default function NewJobModal({
   }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The fix the save's refusal named (platform/lib/fixes) — `git` when the
+  // worktree could not be made for want of a real git. Shown only while
+  // `error` is the sentence it came with.
+  const [errorFix, setErrorFix] = useState<{ text: string; fix: string | null } | null>(null);
   const [picking, setPicking] = useState(false);
   // Leaving states: the panel stays mounted for its 180ms exit animation —
   // popping off while the card glided back read as a glitch (Akshil,
@@ -3533,8 +3538,16 @@ export default function NewJobModal({
   // a model, a folder — into the Untitled draft it refuses to mint everywhere
   // else. A seed says "no draft yet" by saying nothing, however it spells it.
   const [draftId, setDraftId] = useState<string | null>(initialDraft?.id || null);
+  // THE REF IS THE ID, the state its echo for rendering (`syncKey`, Discard).
+  // Written only where the id changes (the mint in the autosave's push,
+  // `onTaskId`), each of which sets the state too — NEVER re-read from the
+  // state during render (QA, 2026-12-02): the mint's `setDraftId` runs in a
+  // passive effect at a lower priority than a keystroke, so the next
+  // keystroke's sync render still saw `draftId` null, put the ref back to
+  // null, and its push minted a second id. The first kept the first letter
+  // ("Q") and was written on the next window blur; Schedule spent only the
+  // last one, so the "Q" stood as a stray draft (new-task-draft-mint test).
   const draftIdRef = useRef(draftId);
-  draftIdRef.current = draftId;
   // The form as the store holds it. `when` / `repeat` / `new_task_each_run` are
   // stored as null until the reader actually says something about them, which is
   // the same distinction `timePicked` draws on the card: "never opened the
@@ -4308,7 +4321,8 @@ export default function NewJobModal({
           throw new Error("A worktree name is 1-64 letters, digits, dots, dashes or underscores");
         }
         const made = await resolveWorktree(wtBase, name);
-        if (isWorktreeError(made)) throw new Error(made.error);
+        // The refusal's `fix` rides the thrown error to the banner.
+        if (isWorktreeError(made)) throw Object.assign(new Error(made.error), { fix: (made as { fix?: unknown }).fix });
         runTarget = made.path;
       }
       // A drop the instant before Save must still make the task: wait out the
@@ -4437,6 +4451,7 @@ export default function NewJobModal({
       // The server's 400s are written for a human (bad path, bad cron, past
       // due time) — show them verbatim rather than translating.
       setError((e as Error).message);
+      setErrorFix({ text: (e as Error).message, fix: fixOf(e) });
       setBusy(false);
     }
   };
@@ -4715,6 +4730,10 @@ export default function NewJobModal({
   const [pendingSession, setPendingSession] = useState("");
   const [pendingDue, setPendingDue] = useState("");
   const [pendingError, setPendingError] = useState("");
+  // The fix the failed start named: the entry's own `fix` (schedule.py
+  // `_fail`, from the spawn — an agent CLI not installed). Never read off the
+  // error's words: a task error naming a missing folder is not a missing CLI.
+  const [pendingFix, setPendingFix] = useState<string | null>(null);
   // Bumped by a Force start press: the poll below starts over at its quick pace.
   const [pendingKick, setPendingKick] = useState(0);
   useEffect(() => {
@@ -4739,6 +4758,7 @@ export default function NewJobModal({
         // for ever. Back is the way out.
         if (e && (e.state === "error" || e.state === "cancelled" || e.state === "missed")) {
           setPendingError(e.error || (e.state === "cancelled" ? "The task was cancelled before it started." : "The task didn't start."));
+          setPendingFix(fixOf(e));
           return;
         }
         if (e?.due) setPendingDue(e.due);
@@ -4785,9 +4805,9 @@ export default function NewJobModal({
   const chatHref = liveChat ? taskHref(liveChat) : null;
   // "Open in Tasks" reads the page's path: a card kept across a hop re-reads it.
   useUrlVersion();
-  /** The shared head's chip seat (ChatMount `headChipsHost`): the chat's
-   *  worktree pill shows there, as in every other task view. */
-  const [chipsHost, setChipsHost] = useState<HTMLElement | null>(null);
+  /** The shared head's git seat (ChatMount `headGitHost`): the chat's git
+   *  menu shows there, as in every other task view. */
+  const [gitHost, setGitHost] = useState<HTMLElement | null>(null);
   /** …and its status seat, for the chat's pause word (ChatMount
    *  `headStatusHost`) — on no rung of the head's ladder. */
   const [statusHost, setStatusHost] = useState<HTMLElement | null>(null);
@@ -5507,9 +5527,8 @@ export default function NewJobModal({
             title={liveChat ? undefined : (name || fields.title || "New task")}
             titleId={titleId}
             open={chatHref ? { href: chatHref, label: "Open this chat", onOpen: (h) => openFromLanding(h) } : null}
-            // The task's pull request, after the chat's branch tag.
-            chips={liveChat ? <TaskPrChip task={liveChat} /> : null}
-            chipsRef={setChipsHost}
+            // The chat's git menu (branch, worktrees, PRs, Open Git).
+            gitRef={setGitHost}
             statusRef={setStatusHost}
             kebab={chatKebab}
             // The ring's Archive goes back to the form, as the ⋮'s.
@@ -5532,6 +5551,7 @@ export default function NewJobModal({
                 // it is the way to stop waiting.
                 : queuedLine(waitFacts) || "Starting the task…"}
           </p>
+          {pendingError && <FixButton fix={pendingFix} size="sm" />}
           {!pendingError && waitFacts && (pendingEntry || liveChat) ? (
             <ForceStartButton
               facts={waitFacts}
@@ -5561,7 +5581,7 @@ export default function NewJobModal({
             onNavigate={(href) => openFromLanding(href)}
             smallCard
             smallCardShown
-            headChipsHost={chipsHost}
+            headGitHost={gitHost}
             headStatusHost={statusHost}
           />
         </div>
@@ -6140,7 +6160,7 @@ export default function NewJobModal({
                   : "Every run adds to the same chat."}
             </span>
           )}
-          {error && <ErrorBanner>{error}</ErrorBanner>}
+          {error && <ErrorBanner fix={errorFix?.text === error ? errorFix.fix : null}>{error}</ErrorBanner>}
         </div>
         {picking && (
           // Slides in BESIDE the card (position:fixed; the card shifts left

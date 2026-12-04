@@ -10,6 +10,8 @@
 
 import { useState } from "react";
 import { Modal } from "@platform/ui/modal/Modal";
+import { FixButton } from "@platform/ui/FixButton";
+import { fixOf, type FixId } from "@platform/lib/fixes";
 import { confirmLeave, navigateUrl } from "@platform/lib/router";
 import { announceCurrentAppsChanged } from "@platform/lib/tasksChanged";
 import { canvasWorkspacePath, renameCanvas, type WorkbenchEnv } from "./api";
@@ -30,6 +32,10 @@ export function RenameCanvasDialog({
   const [draft, setDraft] = useState(name);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The fix the server's refusal named (platform/lib/fixes): `fused-login`,
+  // or `canvas-owned:<env>/<name>` when another Fused Render syncs it. Set
+  // with `error` and shown only beside it, so a cleared error drops it too.
+  const [errorFix, setErrorFix] = useState<FixId | null>(null);
   const trimmed = draft.trim();
   const ruleError = trimmed === name ? null : validateCanvasName(trimmed, []);
   const canSubmit = !busy && !!trimmed && trimmed !== name && !ruleError;
@@ -57,6 +63,7 @@ export function RenameCanvasDialog({
       onClose();
     } catch (e) {
       setError((e as Error).message);
+      setErrorFix(fixOf(e));
     } finally {
       setBusy(false);
     }
@@ -116,6 +123,7 @@ export function RenameCanvasDialog({
           {shown}
         </p>
       )}
+      {error && <FixButton fix={errorFix} />}
       <p className="canvas-rename-note">
         Links and code that call this canvas by its name stop working. Other computers that
         have it cloned need to clone it again.

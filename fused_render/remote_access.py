@@ -37,10 +37,13 @@ class RemoteError(Exception):
     """A failure with a contract code (the router maps code -> status).
     `message` is the plain sentence shown to the user."""
 
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str, fix: str | None = None):
         super().__init__(message)
         self.code = code
         self.message = message
+        #: The screen that fixes the cause (fused_render/fixes.py), when the
+        #: raise site knows it; the routers put it on the body as `fix`.
+        self.fix = fix
 
 
 @dataclass(frozen=True)
@@ -90,12 +93,18 @@ def canonical_url(bucket: str, key: str) -> str:
 
 def require_supported(bucket: str) -> str:
     """`bucket`, or `RemoteError("unsupported_bucket")` unless the signed-in
-    account has an index in it. Callers run this before any network call."""
-    from fused_render import remote_buckets
+    account has an index in it — `signed_out` when there is no account to
+    ask. Callers run this before any network call.
+
+    Two codes, not one: "signed out" has a fix (the sign-in screen) and "no
+    index here" has none, and a client can only offer the button when the
+    code tells them apart (fixes.ts reads `signed_out`)."""
+    from fused_render import fixes, remote_buckets
 
     if remote_buckets.resolve(bucket, "") is None:
         if not remote_buckets.signed_in():
-            raise RemoteError("unsupported_bucket", "Sign in to Fused to open S3 locations.")
+            raise RemoteError("signed_out", "Sign in to Fused to open S3 locations.",
+                              fix=fixes.FUSED_LOGIN)
         raise RemoteError("unsupported_bucket",
                           f"The {bucket} bucket is not indexed for your account.")
     return bucket

@@ -217,3 +217,87 @@ test("A PENDING SCHEDULED MESSAGE TAKES ALL THREE SEATS, disabled and not hidden
   expect(open.camera!.disabled).toBe(false);
   expect(open.comment!.disabled).toBe(false);
 });
+
+test("a page it cannot act on (the panel's chat, `disabledWhy`): all three DISABLED, titled why — never hidden", () => {
+  const why = "This page can't be commented on or captured";
+  const off = draw({ disabledWhy: why });
+  expect(off.buttons.length).toBe(draw({}).buttons.length);
+  for (const seat of [off.camera!, off.comment!]) {
+    expect(seat.disabled).toBe(true);
+    expect(seat["aria-disabled"]).toBe("true");
+    expect(seat.title).toBe(why);
+  }
+  // Without it, nothing changed.
+  expect(draw({}).comment!.title).toBe(annIdleTitleFor("preview"));
+});
+
+test("a capture under way is drawn on the camera only when asked (`shotFace`): the glyph pulses through Saving… too", () => {
+  const busy = draw({ capturing: false, shotFace: { capturing: false, saving: true } });
+  expect(String(busy.camera!.className)).toContain("is-capturing");
+  expect(visibleText(busy.json)).toContain("Saving…");
+  // A host that does not ask keeps the seat as it was: inert, its word unchanged.
+  const plain = draw({ capturing: true });
+  expect(String(plain.camera!.className)).not.toContain("is-capturing");
+  expect(plain.camera!.disabled).toBe(true);
+});
+
+// ---- THE COMBINED SEAT (the task head's tools; Akshil, 2026-12-03) ----------
+
+const { annSeatShown, readAnnPick } = await import("./AnnStrip");
+
+test("the combined seat shows the reader's mode's own seat, else the pick", () => {
+  expect(annSeatShown("off", false, "comment")).toBe("comment");
+  expect(annSeatShown("off", false, "annotate")).toBe("annotate");
+  // A comment round on — or paused (armed while mode reads "off"): Comment.
+  expect(annSeatShown("comment", true, "annotate")).toBe("comment");
+  expect(annSeatShown("off", true, "annotate")).toBe("comment");
+  // A walkthrough the reader is in: its stop / status seat.
+  for (const m of ["recording", "settling", "transcribing"] as AnnMode[]) {
+    expect(annSeatShown(m, true, "comment")).toBe("annotate");
+  }
+  // An Esc'd settle (out of the mode): the pick, so a comment round can start.
+  expect(annSeatShown("transcribing", false, "comment")).toBe("comment");
+  // No mic: never the (empty) Annotate seat.
+  expect(annSeatShown("off", false, "annotate", false)).toBe("comment");
+});
+
+test("the pick reads Comment when nothing (or something else) is stored", () => {
+  try {
+    localStorage.removeItem("fused-render.ann-pick");
+  } catch {
+    /* no storage in this shim: the fallback is the point */
+  }
+  expect(readAnnPick()).toBe("comment");
+});
+
+test("combined: ONE of Comment / Annotate is drawn, with a chevron beside it; apart otherwise", () => {
+  const rec = <button type="button" className="c-annrec" aria-label="Annotate" />;
+  const base = { paneNoun: "preview" as const, shown: true, capturing: false, onScreenshot: () => {}, onComment: () => {}, recSeat: rec };
+  const apart = mount(<AnnStrip {...base} />);
+  const apartBtns = nodes(apart.toJSON(), "button").map((p) => String(p.className ?? ""));
+  expect(apartBtns.some((c) => c.includes("c-annbtn"))).toBe(true);
+  expect(apartBtns.some((c) => c.includes("c-annrec"))).toBe(true);
+  expect(apartBtns.some((c) => c.includes("c-annchev"))).toBe(false);
+
+  const one = mount(<AnnStrip {...base} combined onAnnotate={() => {}} />);
+  const btns = nodes(one.toJSON(), "button").map((p) => String(p.className ?? ""));
+  expect(btns.filter((c) => c.includes("c-annbtn") || c.includes("c-annrec"))).toHaveLength(1);
+  expect(btns.some((c) => c.includes("c-annchev"))).toBe(true);
+  // A comment round on: the chevron rests (the seat is the way out).
+  const armed = mount(<AnnStrip {...base} combined onAnnotate={() => {}} mode="comment" armed />);
+  const chev = nodes(armed.toJSON(), "button").find((p) => String(p.className ?? "").includes("c-annchev"))!;
+  expect(chev.disabled).toBe(true);
+});
+
+test("combined: the Annotate row waits for the recorder (annotateReady) and for a mic", () => {
+  const rec = <button type="button" className="c-annrec" aria-label="Annotate" />;
+  const base = { paneNoun: "preview" as const, shown: true, capturing: false, onScreenshot: () => {}, onComment: () => {}, recSeat: rec, combined: true, onAnnotate: () => {} };
+  // The rows live in the closed popover, so read the menu's props instead.
+  const menuOk = (el: ReturnType<typeof mount>) => {
+    const menu = el.root.findAll((n) => typeof n.type === "function" && n.type.name === "AnnPickMenu")[0]!;
+    return menu.props.annotateOk as boolean;
+  };
+  expect(menuOk(mount(<AnnStrip {...base} />))).toBe(true);
+  expect(menuOk(mount(<AnnStrip {...base} annotateReady={false} />))).toBe(false);
+  expect(menuOk(mount(<AnnStrip {...base} annotateAvailable={false} />))).toBe(false);
+});

@@ -24,6 +24,7 @@
 // instance of the tray.
 import type { Annotation } from "./types";
 import { labelFor } from "./geometry";
+import { chipPageLabel } from "./pages";
 
 export interface AnnChipItem {
   note: Annotation;
@@ -33,15 +34,36 @@ export interface AnnChipItem {
   /** A point note's chip leads with the crosshair glyph, so the two kinds read
    *  apart in the pending row without opening either. */
   point: boolean;
+  /** The page the note is on, while that page is NOT the one on screen (SPEC
+   *  §56 WS-55) — its pin is not drawn here, so the chip says where it is. */
+  pageLabel?: string;
+}
+
+/** What a chip of another page asks the host to show (SPEC §56 WS-55). */
+export interface AnnShowPage {
+  key: string;
+  /** The note's own `pageUrl`, for the host to open when no tab shows the
+   *  page any more; null for a note written without one. */
+  url: string | null;
 }
 
 /** T:6993 — the chips are the PENDING notes, labelled by their position in the
- *  whole list so a letter never changes when a sent note is dropped. */
-export function chipsOf(list: readonly Annotation[]): AnnChipItem[] {
+ *  whole list so a letter never changes when a sent note is dropped.
+ *
+ *  `page` is the page on screen, for a chat with pages (`ann/pages`): a chip
+ *  of another page's note carries that page's label. Omitted: no page labels,
+ *  exactly as before pages. */
+export function chipsOf(
+  list: readonly Annotation[],
+  page?: { current: string | null },
+): AnnChipItem[] {
   const out: AnnChipItem[] = [];
   list.forEach((note, i) => {
     if (note.sent) return;
-    out.push({ note, label: labelFor(i), point: note.kind === "point" });
+    const item: AnnChipItem = { note, label: labelFor(i), point: note.kind === "point" };
+    const where = page ? chipPageLabel(note, page.current, true) : null;
+    if (where) item.pageLabel = where;
+    out.push(item);
   });
   return out;
 }
@@ -55,42 +77,72 @@ export interface AnnChipsProps {
   /** T:7003 — and if this note's editor is open, close it first, or the popover
    *  lingers with the editor pointing at a deleted id. */
   onRemove(note: Annotation): void;
+  /**
+   * A CHIP OF ANOTHER PAGE IS A DOOR TO THAT PAGE (SPEC §56 WS-55): its anchors
+   * name a document that is not on screen, so there is nothing to edit in
+   * place — pressing it asks the host to show the page. Once the page is the
+   * one on screen the chip has no `pageLabel` and edits as before. Omitted:
+   * the chip edits as it always did.
+   */
+  onShowPage?(page: AnnShowPage): void;
 }
 
-export function AnnChips({ items, onEdit, onRemove }: AnnChipsProps) {
+export function AnnChips({ items, onEdit, onRemove, onShowPage }: AnnChipsProps) {
   return (
     <>
-      {items.map((c) => (
-        <div className="c-annchip" key={c.note.id}>
-          {/* THE WHOLE PILL IS THE DOOR, as it is for an attachment: the badge
-              and the words are one `<button>` filling the chip, so the part a
-              pointer actually lands on is the part that opens the editor. */}
-          <button
-            type="button"
-            className="c-chip-door"
-            title={c.note.content + " — click to edit"}
-            // THE NOTE'S WORDS ARE IN THE NAME (Bugbot, PR #1074): an
-            // `aria-label` REPLACES the accessible name, so the letter alone
-            // left a reader hearing "Note A — click to edit" for every chip in
-            // the row with no way to tell them apart. The attachment chip puts
-            // its identifying `alt` in the same string for the same reason; the
-            // badge letter is the label, not the content.
-            aria-label={"Note " + c.label + ": " + c.note.content + " — click to edit"}
-            onClick={() => onEdit(c.note)}
-          >
-            <span className="c-pinlbl">{(c.point ? "⌖" : "") + c.label}</span>
-            <span className="c-txt">{c.note.content}</span>
-          </button>
-          <button
-            type="button"
-            className="c-chip-x"
-            aria-label={"Remove note " + c.label}
-            onClick={() => onRemove(c.note)}
-          >
-            ✕
-          </button>
-        </div>
-      ))}
+      {items.map((c) => {
+        const door = !!(c.pageLabel && onShowPage);
+        return (
+          <div className="c-annchip" key={c.note.id}>
+            {/* THE WHOLE PILL IS THE DOOR, as it is for an attachment: the badge
+                and the words are one `<button>` filling the chip, so the part a
+                pointer actually lands on is the part that opens the editor. */}
+            <button
+              type="button"
+              className="c-chip-door"
+              title={
+                door
+                  ? c.note.content + " — on " + c.pageLabel + ", click to show it"
+                  : (c.pageLabel ? "On " + c.pageLabel + ": " : "") + c.note.content + " — click to edit"
+              }
+              // THE NOTE'S WORDS ARE IN THE NAME (Bugbot, PR #1074): an
+              // `aria-label` REPLACES the accessible name, so the letter alone
+              // left a reader hearing "Note A — click to edit" for every chip in
+              // the row with no way to tell them apart. The attachment chip puts
+              // its identifying `alt` in the same string for the same reason; the
+              // badge letter is the label, not the content.
+              aria-label={
+                "Note " +
+                c.label +
+                (c.pageLabel ? " on " + c.pageLabel : "") +
+                ": " +
+                c.note.content +
+                (door ? " — click to show that page" : " — click to edit")
+              }
+              onClick={() =>
+                door && onShowPage
+                  ? onShowPage({ key: c.note.page ?? "", url: c.note.pageUrl ?? null })
+                  : onEdit(c.note)
+              }
+            >
+              <span className="c-pinlbl">{(c.point ? "⌖" : "") + c.label}</span>
+              {/* ANOTHER PAGE'S NOTE says which page, as small leading text
+                  inside the same door — the pill keeps its exact three-part
+                  markup (header above). */}
+              {c.pageLabel ? <span className="c-annchip-page">{c.pageLabel}</span> : null}
+              <span className="c-txt">{c.note.content}</span>
+            </button>
+            <button
+              type="button"
+              className="c-chip-x"
+              aria-label={"Remove note " + c.label}
+              onClick={() => onRemove(c.note)}
+            >
+              ✕
+            </button>
+          </div>
+        );
+      })}
     </>
   );
 }

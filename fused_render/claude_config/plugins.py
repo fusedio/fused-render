@@ -567,7 +567,7 @@ def main(action: str = "list", id: str = "", enabled: bool = False) -> dict:
         # rather than that consent was wanted.
         res = lib.claude_cli("plugin", "update", id, "--scope", "user", "-y")
         if not res["ok"]:
-            return {"ok": False, "error": res["stderr"] or "update failed"}
+            return {"ok": False, "error": res["stderr"] or "update failed", **lib.fix_of(res)}
         return {"ok": True, "id": id, "stdout": res["stdout"]}
 
     if action == "install":
@@ -593,7 +593,7 @@ def main(action: str = "list", id: str = "", enabled: bool = False) -> dict:
         # settings.json's enabledPlugins, so the caller still signals onChanged.
         res = lib.claude_cli("plugin", "install", id, "--scope", "user", "-y", timeout=120)
         if not res["ok"]:
-            return {"ok": False, "error": res["stderr"] or "install failed"}
+            return {"ok": False, "error": res["stderr"] or "install failed", **lib.fix_of(res)}
         return {"ok": True, "id": id, "stdout": res["stdout"]}
 
     if action == "uninstall":
@@ -602,7 +602,7 @@ def main(action: str = "list", id: str = "", enabled: bool = False) -> dict:
             return {"ok": False, "error": "unknown plugin"}
         res = lib.claude_cli("plugin", "uninstall", id, "--scope", "user")
         if not res["ok"]:
-            return {"ok": False, "error": res["stderr"] or "uninstall failed"}
+            return {"ok": False, "error": res["stderr"] or "uninstall failed", **lib.fix_of(res)}
         return {"ok": True, "id": id, "stdout": res["stdout"]}
 
     return {"ok": False, "error": f"unknown action: {action}"}

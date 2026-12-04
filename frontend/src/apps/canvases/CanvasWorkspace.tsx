@@ -230,8 +230,10 @@ import { statPath } from "@platform/lib/api";
 import { WS_SELECT_NODE_EVENT, holdTabClose, openInWorkspace, useWorkspacePlace, workspaceHost } from "@platform/lib/workspace-bridge";
 import { TAB_VISIBILITY_EVENT, isTabHidden, pauseWhileHidden, type HiddenGated } from "@platform/lib/pause-while-hidden";
 import { chatUrl } from "@platform/lib/queue";
-import { IS_WS_FRAME, NAV_EVENT, confirmLeave, embedUrlForFsPath, navigateUrl, spaLinkProps, viewUrlForFsPath } from "@platform/lib/router";
+import { IS_WS_FRAME, WS_ROLE, NAV_EVENT, confirmLeave, embedUrlForFsPath, navigateUrl, spaLinkProps, viewUrlForFsPath } from "@platform/lib/router";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
+import { fixOf, type FixId } from "@platform/lib/fixes";
+import { FixButton } from "@platform/ui/FixButton";
 import { CanvasGhost } from "./CanvasGhost";
 import { ghostFile, ghostSrc } from "./canvas-ghost";
 import {
@@ -784,6 +786,10 @@ export default function CanvasWorkspace({
   const [dragging, setDragging] = useState(false);
   const rowRef = useRef<HTMLDivElement | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The fix the banner's error named (platform/lib/fixes), keyed by its text:
+  // only the token read sets one (409 "not signed in" → `fused-login`), and
+  // any other setError replaces the text, so the button cannot outlive it.
+  const [errorFix, setErrorFix] = useState<{ text: string; fix: FixId | null } | null>(null);
   // The frame's canvas title asked for a rename (`fused-embed-canvas-rename`).
   const [renameOpen, setRenameOpen] = useState(false);
   // A "Fix with Claude" run in flight: the editor iframe attaches to it via
@@ -810,6 +816,9 @@ export default function CanvasWorkspace({
   );
   const [fixBusy, setFixBusy] = useState(false);
   const [fixError, setFixError] = useState<string | null>(null);
+  // The fix the spawn refusal named (Claude missing / signed out) — set with
+  // `fixError`, so it never outlives its message.
+  const [fixErrorFix, setFixErrorFix] = useState<FixId | null>(null);
   // The failed-push detail panel under the strip: shut by default (the strip
   // already says why in one line and wears an "N errors" pill; the pill folds
   // it open and shut).
@@ -1056,7 +1065,13 @@ export default function CanvasWorkspace({
           const blob = await nativeCanvasShot(frameRef.current, by, { crop: whole });
           if (blob) return { ok: true, blob, framing: "whole-frame" };
         }
-        return { ok: false, error: nativeShotRefusal({ permissionMissing: await screenRecordingMissing(), app: bundleName() }) };
+        // Both sentences end on the Settings switch, and the grant is one row
+        // over from it: the chip's button opens that section.
+        return {
+          ok: false,
+          error: nativeShotRefusal({ permissionMissing: await screenRecordingMissing(), app: bundleName() }),
+          fix: "screen-recording",
+        };
       }
       // A HIDDEN page, for the agent: the stale still BEFORE the embed road,
       // whose draw in a hidden document mostly runs out its 45 s first.
@@ -1712,6 +1727,7 @@ export default function CanvasWorkspace({
       sendAiModels();
     } catch (e) {
       setError((e as Error).message);
+      setErrorFix({ text: (e as Error).message, fix: fixOf(e) });
     }
   }, [env, workbenchBase, sendAiModels]);
 
@@ -3456,6 +3472,7 @@ export default function CanvasWorkspace({
   const onFix = async () => {
     setFixBusy(true);
     setFixError(null);
+    setFixErrorFix(null);
     try {
       const { run_id } = await fixWithClaude(env, name);
       // THE READER LEFT WHILE THE REQUEST WAS OUT (CodeRabbit, PR #2242): the
@@ -3508,6 +3525,7 @@ export default function CanvasWorkspace({
       }
     } catch (e) {
       setFixError((e as Error).message);
+      setFixErrorFix(fixOf(e));
     } finally {
       setFixBusy(false);
     }
@@ -3548,7 +3566,7 @@ export default function CanvasWorkspace({
   // banner.
   const chrome = (
     <>
-      {error && <ErrorBanner>{error}</ErrorBanner>}
+      {error && <ErrorBanner fix={errorFix?.text === error ? errorFix.fix : null}>{error}</ErrorBanner>}
       {startError && !error && (
         <ErrorBanner>{`Could not start syncing this canvas (retrying): ${startError}`}</ErrorBanner>
       )}
@@ -3651,6 +3669,7 @@ export default function CanvasWorkspace({
                   : "Fix with Claude"}
             </button>}
             {fixError && <span style={{ color: "rgb(200,60,60)" }}>{fixError}</span>}
+            {fixError && <FixButton fix={fixErrorFix} />}
             <span style={{ flex: 1 }} />
             <button
               className="btn"
@@ -3765,12 +3784,21 @@ export default function CanvasWorkspace({
               // with the app's origin as its Referer (canvas_embed_proxy.py),
               // so the policy is spelled out here rather than inherited.
               referrerPolicy="origin"
-              /* NO `data-fused-annotate-target` here, deliberately: the canvas
-                 chat gets this frame as a getter (`annotateTarget` below), and
-                 the explorer engine in the right pane finds its own content
-                 frame by that attribute — a marked workbench frame earlier in
-                 the DOM would win the query, a cross-origin frame the file
-                 chat can neither read nor pin into. */
+              /* NO `data-fused-annotate-target` here on the canvas page itself,
+                 deliberately: the canvas chat gets this frame as a getter
+                 (`annotateTarget` below), and the explorer engine in the right
+                 pane finds its own content frame by that attribute — a marked
+                 workbench frame earlier in the DOM would win the query, a
+                 cross-origin frame the file chat can neither read nor pin into.
+
+                 IN A WORKSPACE TAB it IS marked (SPEC §56 WS-55): the tab draws
+                 no right pane (`paneShown` is false in a workspace frame), so
+                 there is no second query in this document for the mark to
+                 win, and the window's panel chat reads it down through the
+                 tab. The frame is cross-origin, so the chat takes the
+                 subsystem's "xo" layout over it: point notes only, the overlay
+                 in this tab's document over the frame's box. */
+              data-fused-annotate-target={WS_ROLE === "tab" ? "" : undefined}
               style={{ width: "100%", height: "100%", border: 0 }}
             />
           ) : (

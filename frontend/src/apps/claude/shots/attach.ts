@@ -116,12 +116,17 @@ export function formatLabel(name: string | null | undefined): string {
 /** What one attachment IS, in the words the chip, the viewer and the alt text all
  *  use. ONE place, because a pasted image called "preview screenshot" in the
  *  receipt is a receipt that describes the wrong thing (T:7067). */
-export function shotNoun(att: Pick<Attachment, "kind" | "name"> | null, paneNoun = "preview"): string {
+export function shotNoun(
+  att: Pick<Attachment, "kind" | "name" | "pageLabel"> | null,
+  paneNoun = "preview",
+): string {
   if (!att) return "picture";
   if (att.kind === "image") return att.name || "pasted image";
   if (att.kind === "file") return att.name || "attached file";
   if (att.kind === "overview") return "annotated overview";
   if (att.kind === "crop") return att.name || "crop around a note";
+  // A picture of a page beside the chat is named for that page (WS-55).
+  if (att.pageLabel) return att.pageLabel + " screenshot";
   return paneNoun + " screenshot";
 }
 
@@ -198,7 +203,7 @@ export async function attachPane(
  *  `note` as its caveat. A refusal (`blob: null`) is a chip too, with `why` as
  *  the sentence, so a canvas that would not answer is still on the record. */
 export async function attachPaneFromBlob(
-  shot: { blob: Blob | null; why?: string; note?: string },
+  shot: { blob: Blob | null; why?: string; note?: string; fix?: string },
 ): Promise<Attachment> {
   const dir = beginShotsDir();
   if (!shot.blob) {
@@ -213,6 +218,7 @@ export async function attachPaneFromBlob(
     // workbench that was still loading, or a node that was not there, is
     // named on the chip and not only in the hover.
     att.why = why;
+    if (shot.fix) att.fix = shot.fix;
     return att;
   }
   let width = 0;
@@ -696,6 +702,7 @@ export function settleReceipts(
  *  its note. */
 export function toWire(attachments: Attachment[] | null | undefined): PaneShotEntry[] {
   const out: PaneShotEntry[] = [];
+  let overviews = 0;
   for (const s of attachments || []) {
     if (!s) continue;
     const wire: PaneShotEntry = { kind: s.kind || "pane", view: s.view || null };
@@ -705,8 +712,13 @@ export function toWire(attachments: Attachment[] | null | undefined): PaneShotEn
     // the user gave it, no size worth quoting, and its refusal is already the
     // whole of `viewNote`. `why` is the receipt's short clause for an attachment
     // the USER brought (see below), and an overview has no receipt of its own.
+    // …EXCEPT WHICH PAGE IT IS OF, where a message carries pictures of pages
+    // beside the chat (SPEC §56 WS-55/52): there may be several, and `name` is
+    // what ties each to its page. Several overviews keep the order given.
     if (s.kind === "overview") {
-      out.unshift(wire);
+      if (s.page !== undefined && s.name) wire.name = s.name;
+      out.splice(overviews, 0, wire);
+      overviews += 1;
       continue;
     }
     // The short clause too, and for the SCREEN rather than for the model: a
@@ -720,6 +732,8 @@ export function toWire(attachments: Attachment[] | null | undefined): PaneShotEn
     if (s.name && (s.kind === "image" || s.kind === "file" || s.kind === "crop")) {
       wire.name = s.name;
     }
+    // …and a camera picture of a page beside the chat says which page.
+    if (s.name && s.kind === "pane" && s.page !== undefined) wire.name = s.name;
     // And how big, for a file only — plus an image the browser could not decode,
     // for the same reason: there is no small picture of it to look at, so this is
     // the only measurement of it there is. Absent when unknown (a real-path

@@ -118,6 +118,60 @@
   min-height: 28px;
   margin: 28px 0 12px;
 }
+
+/* Your canvases / Team / Public (apps/canvases/Canvases.tsx): the App page's
+   line tabs — muted labels, the open one in the foreground over a 2px
+   underline sitting on the row's hairline. Drawn
+   only when Team or Public holds a canvas; the caption then sits closer. */
+.canvases-tabs {
+  display: flex;
+  gap: 18px;
+  margin-top: 22px;
+  border-bottom: 1px solid var(--border);
+}
+
+.canvases-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 1px 10px;
+  border: none;
+  background: none;
+  color: color-mix(in srgb, var(--fg) 60%, transparent);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  cursor: pointer;
+  transition: color 0.15s;
+}
+
+.canvases-tab:hover,
+.canvases-tab[aria-selected="true"] {
+  color: var(--fg);
+}
+
+.canvases-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--fg);
+}
+
+.canvases-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.canvases-tabs ~ .canvases-caption {
+  margin-top: 16px;
+}
 .canvases-status {
   display: flex;
   align-items: center;
@@ -152,6 +206,8 @@
    who is not using them. Sits at the foot of the page, under the grid. */
 .canvases-foot {
   display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 20px 0 0;
 }
 /* The chip's own padding, taken back so its text starts on the grid's edge. */
@@ -532,6 +588,27 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   border-radius: 4px;
 }
 
+/* A cloned canvas's minimap (CanvasSketch): the canvas's own dark ground and
+   dot grid in both themes, five node colours, edges in a light neutral. */
+.canvas-card-sketch {
+  --canvas-sketch-bg: #141414;
+  --canvas-sketch-dot: #2a2c31;
+  --canvas-sketch-edge: #a3a9b5;
+  --canvas-sketch-udf: #3b82f6;
+  --canvas-sketch-map: #16a34a;
+  --canvas-sketch-chart: #f59e0b;
+  --canvas-sketch-input: #8b5cf6;
+  --canvas-sketch-other: #94a3b8;
+  --canvas-sketch-note: #eab308;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: 4px;
+  background: var(--canvas-sketch-bg);
+}
+
 /* Only a canvas with zero UDFs lands here — there is nothing to tile. */
 .canvas-card-noshot {
   position: absolute;
@@ -592,6 +669,11 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
 
 .canvas-card-action.is-secondary {
   color: var(--fg-muted);
+}
+
+/* "Make a copy" on a team or public card: glyph and words. */
+.canvas-card-action.is-labelled {
+  gap: 5px;
 }
 
 .canvas-card-action.is-starred {
@@ -756,9 +838,21 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-direction: column;
+  gap: 8px;
   border-radius: 8px;
   background: color-mix(in srgb, var(--bg) 55%, transparent);
   cursor: wait;
+}
+
+/* What the scrim is doing, under the spinner ("Copying…", "Opening …"). */
+.canvas-card-scrim-label {
+  max-width: calc(100% - 24px);
+  overflow: hidden;
+  color: var(--fg);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .canvas-card-spinner {
@@ -821,6 +915,58 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
 
 /* Custom environment with no settings.toml: the prompt that stands where the
    sign-in button would, and the editor modal it opens. */
+/* Signed out: the page's one job is the sign-in, so it gets an empty state
+   of its own (a dashed panel, centred) instead of a bare button under the
+   title. */
+.canvases-signin {
+  margin-top: 24px;
+  padding: 56px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+}
+
+.canvases-signin-icon {
+  width: 28px;
+  height: 28px;
+  color: var(--fg-muted);
+}
+
+.canvases-signin-icon.is-spinning {
+  animation: canvases-refreshing-spin 0.9s linear infinite;
+}
+
+.canvases-signin-title {
+  margin: 14px 0 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.canvases-signin-text {
+  margin: 6px 0 0;
+  max-width: 420px;
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.canvases-signin-actions {
+  margin-top: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.canvases-signin-actions .canvases-sub {
+  margin: 0;
+  flex-basis: 100%;
+}
+
 .canvases-settings-prompt {
   display: flex;
   align-items: center;
@@ -941,7 +1087,7 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
 }
 
 /* Rename canvas dialog (apps/canvases/RenameCanvasDialog.tsx); the New canvas
-   dialog (NewCanvasDialog.tsx) shares its error and note lines. */
+   dialog (NewCanvasDialog.tsx) shares its error line. */
 .canvas-rename-error {
   margin: 6px 0 0;
   font-size: 12px;
@@ -956,35 +1102,77 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   color: var(--fg-muted);
 }
 
-/* New canvas dialog (apps/canvases/NewCanvasDialog.tsx). */
-.canvas-new-label {
+/* New canvas dialog (apps/canvases/NewCanvasDialog.tsx): a title that is
+   the field's label, one large field, and a footer of env tag + buttons. No
+   head bar, no rules — the chassis' dividers would frame one input. */
+.canvas-new-dialog {
+  border-radius: 12px;
+}
+
+.canvas-new-title {
   display: block;
-  margin: 0 0 6px;
-  font-size: 13px;
+  margin: 0;
+  padding: 20px 20px 14px;
+  font-size: 15px;
   font-weight: 600;
 }
 
-.canvas-new-input {
+.canvas-new-dialog .modal-body {
+  padding: 0 20px 16px;
+  gap: 0;
+}
+
+.canvas-new-dialog .canvas-new-input {
   width: 100%;
+  box-sizing: border-box;
+  font-size: 15px;
+  padding: 10px 12px;
+  border-radius: 8px;
 }
 
-.canvas-new-input[aria-invalid="true"],
-.canvas-new-input[aria-invalid="true"]:focus {
+.canvas-new-dialog .canvas-new-input:focus {
+  border-color: var(--fg-muted);
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.18);
+}
+
+.canvas-new-dialog .canvas-new-input[aria-invalid="true"],
+.canvas-new-dialog .canvas-new-input[aria-invalid="true"]:focus {
   border-color: var(--error);
+  box-shadow: none;
 }
 
-/* Where the canvas goes: the env and the clone folder, as a quiet aside. */
-.canvas-new-where {
-  margin: 12px 0 0;
-  font-size: 12px;
-  line-height: 1.45;
+.canvas-new-dialog .modal-footer {
+  border-top: 0;
+  padding: 0 20px 20px;
+}
+
+/* Cancel reads as text beside the one real button. */
+.canvas-new-dialog .modal-footer .btn-secondary {
+  border-color: transparent;
   color: var(--fg-muted);
-  overflow-wrap: anywhere;
 }
 
-.canvas-new-where b,
-.canvas-new-where code {
+.canvas-new-dialog .modal-footer .btn-secondary:hover:not(:disabled) {
   color: var(--fg);
+}
+
+/* Where it goes, as a tag; the clone folder is its tooltip. */
+.canvas-new-env {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+  font-size: 12px;
+  color: var(--fg-muted);
+  cursor: default;
+}
+
+.canvas-new-env::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
 }
 
 /* A NARROW CATALOG (the sidebar's "+ Canvas" card, shell/left-rail: this page
@@ -1010,10 +1198,155 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   .canvases-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+  .canvases-tabs {
+    gap: 14px;
+    margin-top: 16px;
+  }
   /* The reference-canvases chip on a line of its own: floated, it squeezed
      the subtitle into a two-word column beside it. */
   .canvases-mirror {
     float: none;
     margin: 0 0 6px -6px;
+  }
+}
+
+/* A canvas's initials tile (apps/canvases/tile.tsx CanvasTile): AppIcon drawn
+   soft — a pale wash of its hue with the letters in that hue — so a list of
+   canvases reads as canvases, not as loud app icons. The Home widget's icons
+   grid, the sidebar's Canvases rows and rail, and the tab strip all draw it. */
+.as-icon.canvas-tile {
+  background: color-mix(in srgb, var(--tint-hue) 16%, var(--bg));
+  color: color-mix(in srgb, var(--tint-hue) 80%, var(--fg));
+  box-shadow: none;
+  font-weight: 650;
+}
+.as-icon.canvas-tile::after {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint-hue) 28%, transparent);
+}
+.as-icon.canvas-tile .as-icon-initials {
+  text-shadow: none;
+}
+
+/* Upload mode: the picked zip as a chip above the name field. */
+.canvas-new-dialog .canvas-new-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 12%, transparent);
+  font-size: 13px;
+  color: var(--fg);
+}
+.canvas-new-file-icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--fg-muted);
+}
+.canvas-new-file-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.canvas-new-file-size {
+  flex: none;
+  font-size: 12px;
+  color: var(--fg-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Upload a canvas zip: an icon beside New canvas, quiet like the search
+   (filled on hover, no box at rest), so the head keeps one real button. */
+.canvases-upload {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.canvases-upload:hover:not(:disabled) {
+  background: var(--bg-alt);
+  color: var(--fg);
+}
+.canvases-upload:focus-visible {
+  outline: 0;
+  box-shadow: 0 0 0 2px var(--fg-faint);
+}
+.canvases-upload:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.canvases-upload svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* A file dragged over the page: the page's box frosted over, one dashed
+   drop target inset from its edges. Neutral in both themes; fixed to the
+   box measured at drag start, pointer-events off so the page underneath
+   keeps receiving the drag events. */
+.canvases-drop {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  padding: 16px;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+  animation: canvases-drop-in 120ms ease-out;
+}
+.canvases-drop-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1.5px dashed var(--fg-faint);
+  border-radius: 14px;
+  text-align: center;
+}
+.canvases-drop-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 6px;
+  border-radius: 50%;
+  background: var(--bg-alt);
+  box-shadow: 0 0 0 1px var(--border);
+  color: var(--fg);
+}
+.canvases-drop-icon svg {
+  width: 20px;
+  height: 20px;
+}
+.canvases-drop-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.canvases-drop-hint {
+  font-size: 13px;
+  color: var(--fg-muted);
+}
+@keyframes canvases-drop-in {
+  from {
+    opacity: 0;
   }
 }

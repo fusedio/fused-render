@@ -1,7 +1,9 @@
 // The "Before you install" rows for a catalog entry — the detail sidebar's
 // trust card and the install confirmation sheet say the same thing.
-import { BadgeCheck, Cpu, FileArchive, Globe2, ShieldCheck, Terminal } from "lucide-react";
+import { BadgeCheck, Cpu, FileArchive, Globe2, GraduationCap, ShieldCheck, Terminal } from "lucide-react";
 import type { TrustItem } from "@platform/ui/appstore";
+import type { AppFileExpert } from "@platform/lib/api";
+import { plainSentence } from "@platform/lib/experts";
 import type { AppEntry } from "@platform/lib/marketplace";
 
 export function trustItemsFor(app: AppEntry): TrustItem[] {
@@ -56,6 +58,7 @@ export function trustItemsForFile(file: {
   files: { path: string }[];
   metadata?: { requires_python: boolean | null } | null;
   git?: { url: string } | null;
+  experts?: AppFileExpert[];
 }): TrustItem[] {
   const python =
     file.metadata?.requires_python ??
@@ -101,5 +104,49 @@ export function trustItemsForFile(file: {
           detail: "Nobody reviewed it. Install app files only from people you trust.",
         },
   );
+  // The app's own expert(s): its skills become instructions an agent follows, so each is named before Install, with
+  // what installing does with it here (appfile.packed_experts `state`). None while Experts is off: nothing is added.
+  (file.experts ?? []).forEach((e, i) => {
+    if (e.state === "off") return;
+    const key = `expert-${e.id ?? i}`;
+    const icon = <GraduationCap size={15} strokeWidth={2} />;
+    if (e.error || !e.name) {
+      // The server's reason as a whole sentence of its own, never a raw exception (plainSentence drops one).
+      const why = plainSentence(e.error);
+      items.push({
+        key,
+        icon,
+        title: "Brings an expert that could not be read",
+        detail: why
+          ? `It is left out, and the app installs without it. ${why}.`
+          : "It is left out, and the app installs without it.",
+        tone: "caution",
+      });
+      return;
+    }
+    const skills = e.skills ?? 0;
+    const what = [e.about?.trim(), `${skills} ${skills === 1 ? "skill" : "skills"}`].filter(Boolean).join(" · ");
+    const title =
+      e.state === "update"
+        ? `Updates its expert: ${e.name}`
+        : e.state === "same"
+          ? `Its expert is already here: ${e.name}`
+          : e.state === "source"
+            ? `Its expert lives on this Mac: ${e.name}`
+            : e.state === "removed"
+              ? `Its expert stays deleted: ${e.name}`
+              : e.state === "elsewhere"
+                ? `Its expert is provided by another copy of this app: ${e.provider || e.name}`
+                : `Adds an expert: ${e.name}`;
+    const detail =
+      e.state === "update"
+        ? `${what}. The skills it came with are replaced; skills written on this Mac stay.`
+        : e.state === "removed"
+          ? `${what}. You deleted it here; restore it from the app page if you want it back.`
+          : e.state === "elsewhere"
+            ? `${e.name}: ${what}. Installing this copy leaves it as that copy has it.`
+            : what;
+    items.push({ key, icon, title, detail });
+  });
   return items;
 }

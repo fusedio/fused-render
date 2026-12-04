@@ -175,7 +175,9 @@ describe("the markup adds nothing when the feature is off", () => {
     // whole gate on the Tasks page, and the app page adds its own tab test.
     // …except in the rail's Tasks card (TasksPeek, `inCard`; owner,
     // 2026-11-07), which hosts no side peek of its own.
-    expect(PAGE).toContain("const peekable = peekFlag && !inCard;");
+    // …nor the Tasks tab of a workspace or the host's dialog copy of the
+    // page (SPEC §56 WS-49): the window's right panel is their peek.
+    expect(PAGE).toContain("const peekable = peekFlag && !inCard && !wsTab && !dialog;");
     expect(PAGE).toContain("if (!peekable) return page;");
     expect(FRAME).toContain('<div className="peek-shell">');
     // …and the OFF shells share no name with the peek's host, so no rule reaches them.
@@ -186,7 +188,8 @@ describe("the markup adds nothing when the feature is off", () => {
   it("keeps the nav epoch's ignore list empty", () => {
     // On main a traversal is judged on the whole URL; off, it still is.
     expect(APP).toContain("const NO_PAGE_PARAMS: readonly string[] = [];");
-    expect(APP).toContain("useNavEpoch(taskPeekOn ? PAGE_PARAMS : NO_PAGE_PARAMS)");
+    // (The setup wizard's route ignores its own `?step=` first, peek or no peek.)
+    expect(APP).toContain("useNavEpoch(onWizard ? ONBOARDING_PAGE_PARAMS : taskPeekOn ? PAGE_PARAMS : NO_PAGE_PARAMS)");
   });
 
   it("leaves the sidebar's collapse exactly as it was", () => {

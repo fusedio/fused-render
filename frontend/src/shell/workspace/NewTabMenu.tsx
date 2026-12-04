@@ -1,24 +1,45 @@
 // THE STRIP'S + (SPEC §56 WS-44; owner, 2026-12-01: "in new tab we open a
-// page — instead of that, on click have a dropdown menu open, which has
-// canvases, projects, favourites, and recent files"): a menu under the +, not
-// a page in a tab. Four kinds, in the order he named them, each a row with a
-// submenu behind it — the kind's "+" row where it has one (New canvas, New
-// app), then every row it has (newtab-lib `newTabMenu`). Around them, the
-// pages the sidebar names (same day: "add home page, AI models page,
-// community page, settings page"): Home, AI Models and Community above as
-// plain rows, and Settings at the foot — the sidebar's own Settings menu
-// (shell/settings-menu: its pages, and Help with the tours), not one page
-// ("settings only opens preferences? check settings in the left side
-// menu"). A pick opens in a NEW TAB by the host's open rules (a page already
-// in a tab — Home always — is switched to).
+// page — instead of that, on click have a dropdown menu open"): a menu under
+// the +, not a page in a tab. WHAT IT HOLDS (owner, 2026-12-03: "we keep
+// search, projects nested menu, canvas nested menu and recent files nested
+// menu and favourites nested menu, remove all other options"), in order:
+//   - Search, heading it (below);
+//   - the "+" rows, right under it ("shifted right below search"; they were
+//     the first rows of their kinds' submenus): + New app (the sidebar's
+//     composer, in the window's modal), + Canvas (the catalog; only with the
+//     canvases feature);
+//   - the kinds, each a row with its list behind it — Apps (the word
+//     "Projects" is gone), Canvases, Recent files, Favourites (newtab-lib
+//     `newTabMenu`). Each list's FIRST row is a search field over it (below).
+// The pages (Home, Tasks, Bots, AI Models, Community) and the Settings menu
+// left it: they live on the left rail. A pick opens in a NEW TAB by the
+// host's open rules (a page already in a tab is switched to).
 //
 // SEARCH HEADS IT (owner, 2026-12-01: "add the search icon top of the menu,
-// and on the same row, on the right side, the shortcut for it … on click we
-// show the native search spotlight thing we have"): the sidebar's Search row
-// — the launcher panel, its shortcut (⌥Space, as Preferences has it bound)
-// at the row's right end. It is that panel or nothing: where this process
-// has no launcher (a browser) there is no row, as the sidebar has none. The
-// `/new-tab` page is not a stand-in for it ("the new tab thing is gone").
+// and on the same row, on the right side, the shortcut for it"): the
+// sidebar's Search row — the window's in-app search (SPEC §57), its shortcut
+// (⌘K, as Settings › Keyboard has it) at the row's right end.
+//
+// A LIST'S SEARCH FIELD (owner, 2026-12-03: "in nested menus the first item
+// will be search … which will search inside the dropdown"): typing narrows
+// that list (newtab-lib `filterNewTabRows`); it stays at the top while the
+// list scrolls; "No matches" when nothing is left. It lives inside a Base UI
+// menu, whose keys are built for rows, so (`KindMenu`):
+//   - the field IS the list's first menu item (an <input> rendered as one),
+//     so the menu's own arrows reach it: ↓ from it is the first match, ↑
+//     from the first match is the field, and opening the list by keyboard
+//     lands on it;
+//   - its other keys are its own: they stop at the field (the menu's
+//     typeahead and Home/End never see them) and skip the item's own
+//     handlers (Enter and Space do not "click" it, Space is typed);
+//     Enter opens the first match; Esc clears a query first, then closes as
+//     before; ← on an empty field closes the list, as on a row;
+//   - a letter typed while a row (or the list itself) has the keys — the
+//     pointer moves them there — goes to the field, not to the typeahead;
+//   - opened by a click on its row (or by keyboard) the field takes the
+//     keys; opened by hover it does not, so the pointer's path out of it and
+//     the parent's keys are as before.
+// Each opening of a list starts it unfiltered.
 //
 // The host's document draws it, over the tabs' frames, and it OUTLIVES ITS
 // LISTS: the frames record the files they open and the sidebar's rows stamp
@@ -29,18 +50,17 @@
 // CLOSES: after a pick of a page, to the tab that pick shows (a new one, or
 // the one it switched to — so a pick of the page already on screen does not
 // leave the keys nowhere); after one that opens something of its own (the
-// New app modal, a tour, the launcher), nowhere; closed by the window losing
+// New app modal, the search), nowhere; closed by the window losing
 // focus, nowhere — the reader put the keys where they are; by a press
 // outside it (the menu's own backdrop takes a press on the page, so the
 // page never hears it), to the tab on screen, which is what was pressed;
 // with nothing picked otherwise (Esc, the +'s second click), back to the
 // frame ⌘T was pressed in, else the +.
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Clock, Plus, Search, Settings, Star } from "lucide-react";
-import { getPrefsShared, showLauncher } from "@platform/lib/api";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Clock, Plus, Search, Star } from "lucide-react";
 import { armBookmark } from "@platform/lib/bookmarks";
-import { useLauncherAvailable } from "@platform/lib/bots-available";
 import { chordLabel, MOD_LABEL } from "@platform/lib/platform";
+import { useSearchKeyLabel } from "@platform/lib/search-key";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -51,19 +71,11 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@platform/shadcn/ui/dropdown-menu";
-import { tabHref } from "@apps/ai_models/routes";
+import type { MenuRootActions } from "@base-ui/react/menu";
 import { hydrateRecents } from "@apps/explorer/lib/recents";
-import { settingsMenuEntries, type PrefsMenuEntry } from "@shell/settings-menu";
 import { TabIcon } from "./TabStrip";
-import {
-  newTabMenu,
-  newTabMenuPages,
-  type NewTabMenuKind,
-  type NewTabMenuPage,
-  type NewTabRow,
-  type NewTabSectionId,
-} from "./newtab-lib";
-import { RowIcon, stampDeskOpen, useNewTabInput } from "./newtab-rows";
+import { filterNewTabRows, newTabMenu, type NewTabMenuKind, type NewTabRow, type NewTabSectionId } from "./newtab-lib";
+import { RowIcon, useNewTabInput } from "./newtab-rows";
 
 const LUCIDE = { size: 14, strokeWidth: 2, "aria-hidden": true, className: "ws-tab-icon" } as const;
 
@@ -74,9 +86,6 @@ const KIND_GLYPH: Record<NewTabSectionId, ReactNode> = {
   favourites: <Star {...LUCIDE} />,
   recent: <Clock {...LUCIDE} />,
 };
-
-// The sidebar's own AI Models door (GlobalSidebar `AI_MODELS_HOME`).
-const PAGES = newTabMenuPages(tabHref("playground", ""));
 
 const POPUP = "ws-newmenu w-auto";
 // ONE LIST BESIDE THE MENU, NOT A SUBMENU PER ROW (owner, 2026-12-01: moving
@@ -90,12 +99,244 @@ const POPUP = "ws-newmenu w-auto";
 // the next came, which is the blink. `subClass` says which one that is.
 const ITEM = "ws-newmenu-item";
 
+function kindLabel(k: NewTabMenuKind) {
+  return (
+    <>
+      <span className="ws-newtab-ico" aria-hidden="true">
+        {KIND_GLYPH[k.id]}
+      </span>
+      <span className="ws-newmenu-name">{k.title}</span>
+    </>
+  );
+}
+
+/** One kind's row and its list, the search field heading the list (header:
+ *  A LIST'S SEARCH FIELD). */
+function KindMenu({
+  kind,
+  menuOpen,
+  className,
+  onLive,
+  finalFocus,
+  onPick,
+}: {
+  kind: NewTabMenuKind;
+  /** The whole menu is up. */
+  menuOpen: boolean;
+  className: string;
+  /** This list opened (true) or closed (false). */
+  onLive: (open: boolean) => void;
+  finalFocus: () => boolean | HTMLElement;
+  onPick: (r: NewTabRow) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const rows = filterNewTabRows(kind.rows, query);
+  // The list's width while it is up: held at what it opened with once a
+  // query narrows it, so the list never jumps sideways as rows come and go
+  // (at "No matches" it would shrink to its minimum).
+  const [heldWidth, setHeldWidth] = useState<number | null>(null);
+  const actions = useRef<MenuRootActions | null>(null);
+  // On the rendered <input> and a plain <div>: the shadcn item wrapper is
+  // not a forwardRef, so a `ref` on it would never attach (React 18).
+  const field = useRef<HTMLInputElement | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  // Whether this list is up, and whether the field is owed the keys (an
+  // opening by click or keyboard, not by hover).
+  const subOpen = useRef(false);
+  const wantFocus = useRef(false);
+  // The whole menu opening or closing closes every list, whether or not the
+  // list hears of it.
+  useEffect(() => {
+    subOpen.current = false;
+    wantFocus.current = false;
+  }, [menuOpen]);
+
+  // After the frame: the menu's own handlers for the press that asked
+  // (its row's focus on click) run first.
+  const focusField = () => {
+    requestAnimationFrame(() => {
+      const f = field.current;
+      if (!wantFocus.current || !subOpen.current || !f || !f.isConnected) return;
+      wantFocus.current = false;
+      f.focus({ preventScroll: true });
+    });
+  };
+
+  // The field mounting (its list opened by click, before it stood) takes
+  // the keys it is owed. Stable, so it is not re-run on every draw.
+  const focusFieldRef = useRef(focusField);
+  focusFieldRef.current = focusField;
+  const attachField = useCallback((el: HTMLInputElement | null) => {
+    field.current = el;
+    if (el) focusFieldRef.current();
+  }, []);
+
+  return (
+    <DropdownMenuSub
+      actionsRef={actions}
+      onOpenChange={(next, details) => {
+        subOpen.current = next;
+        if (next) {
+          // Each opening starts unfiltered, at its own width.
+          setQuery("");
+          setHeldWidth(null);
+          // By keyboard (→, Enter) the menu lands on the field itself, its
+          // first item; asking too is harmless. Never on hover.
+          if (details.reason === "list-navigation" || details.reason === "trigger-press") {
+            wantFocus.current = true;
+            focusField();
+          }
+        } else {
+          wantFocus.current = false;
+        }
+        onLive(next);
+      }}
+    >
+      <DropdownMenuSubTrigger
+        className={ITEM}
+        // A click on the row: the list (already up by hover, or coming) hands
+        // the keys to its field.
+        onClick={() => {
+          wantFocus.current = true;
+          focusField();
+        }}
+      >
+        {kindLabel(kind)}
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent
+        finalFocus={finalFocus}
+        sideOffset={6}
+        aria-label={kind.title}
+        className={className + " ws-newmenu-searchable"}
+        style={heldWidth === null ? undefined : { width: heldWidth }}
+        onKeyDown={(e) => {
+          // ESC CLOSES THIS LIST ONLY (owner's tester, 2026-12-03: one Esc
+          // took the whole menu): the menu's own Esc is a document listener
+          // per menu, and which of the two runs first is not ours to rely
+          // on, so neither hears it — this list closes, its row takes the
+          // keys (finalFocus), and the next Esc, on that row, is the menu's.
+          // (An Esc that clears a query never gets here: the field keeps it.)
+          if (e.key === "Escape" && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            e.stopPropagation();
+            e.preventBaseUIHandler();
+            actions.current?.close();
+            return;
+          }
+          // A letter typed on a row (or on the list, where the pointer
+          // leaving a row puts the keys) goes to the field, not to the
+          // typeahead: the keys move before the character lands, so it
+          // lands in the field.
+          const f = field.current;
+          if (!f || e.target === f || e.metaKey || e.ctrlKey || e.altKey) return;
+          if ((e.key.length === 1 && e.key !== " ") || e.key === "Backspace") {
+            e.preventBaseUIHandler();
+            e.stopPropagation();
+            f.focus({ preventScroll: true });
+          }
+        }}
+      >
+        <div className="ws-newmenu-search">
+          <span className="ws-newtab-ico" aria-hidden="true">
+            <Search {...LUCIDE} />
+          </span>
+          <DropdownMenuItem
+            className="ws-newmenu-field"
+            closeOnClick={false}
+            // Nothing for the typeahead to match.
+            label=""
+            role="searchbox"
+            aria-label={kind.search}
+            onKeyDown={(e) => {
+              // A key the MENU handles is passed on untouched. NOT
+              // `preventBaseUIHandler` for these: React hands the same event
+              // object up to the list, so the flag would also switch off the
+              // list's own handler (↓ did nothing).
+              const k = e.key;
+              const composing = e.nativeEvent.isComposing;
+              if (!composing) {
+                // The menu walks on: ↓ the first match, ↑ the last row, Tab out.
+                if (k === "ArrowDown" || k === "ArrowUp" || k === "Tab") return;
+                // An empty field's Esc closes the list only, as on a row (below).
+                if (k === "Escape" && !query) return;
+                // ← on an empty field closes the list, as on a row; else the caret.
+                if (k === "ArrowLeft" && !query) return;
+                // The app's shortcuts (⌘W, ⌘K…) are still heard.
+                if ((e.metaKey || e.ctrlKey) && k.length === 1) return;
+              }
+              // Everything else is the field's, and goes no further: no
+              // typeahead, no Home/End jump, and the item's own keys never
+              // run (Enter and Space do not press the field; Space is typed).
+              e.preventBaseUIHandler();
+              e.stopPropagation();
+              // A key mid-composition (an IME) is the composer's, Enter too.
+              if (composing) return;
+              if (k === "Escape") {
+                // A query is cleared first; the list stays.
+                e.preventDefault();
+                setQuery("");
+                return;
+              }
+              if (k === "Enter") {
+                e.preventDefault();
+                // The first match, opened as its own click opens it.
+                list.current?.querySelector<HTMLElement>('[role="menuitem"]')?.click();
+              }
+            }}
+            render={
+              <input
+                // Base UI merges the rendered element's ref with its own.
+                ref={attachField}
+                type="text"
+                value={query}
+                onChange={(e) => {
+                  // The first narrowing holds the width the list opened with.
+                  if (heldWidth === null) {
+                    const popup = e.currentTarget.closest<HTMLElement>('[role="menu"]');
+                    const w = popup?.getBoundingClientRect().width ?? 0;
+                    if (w > 0) setHeldWidth(w);
+                  }
+                  setQuery(e.target.value);
+                }}
+                placeholder={kind.search}
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+              />
+            }
+          />
+        </div>
+        <DropdownMenuSeparator className="ws-newmenu-sep" />
+        <div className="ws-newmenu-list" ref={list}>
+          {rows.length === 0 ? (
+            <div className="ws-newmenu-empty">No matches</div>
+          ) : (
+            rows.map((r) => (
+              <DropdownMenuItem
+                key={r.key}
+                className={ITEM}
+                title={r.location ? `${r.name} — ${r.location}` : r.name}
+                onClick={() => onPick(r)}
+              >
+                <RowIcon icon={r.icon} />
+                <span className="ws-newmenu-name">{r.name}</span>
+                {r.location && <span className="ws-newtab-place">{r.location}</span>}
+              </DropdownMenuItem>
+            ))
+          )}
+        </div>
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+}
+
 export default function NewTabMenu({
   home,
   open,
   onOpenChange,
   onOpenPage,
   onNewApp,
+  onSearch,
   returnFocus,
 }: {
   home: string;
@@ -105,10 +346,13 @@ export default function NewTabMenu({
   onOpenPage: (href: string) => void;
   /** The sidebar's New app composer, in the window's modal. */
   onNewApp: () => void;
+  /** The window's in-app search (SPEC §57). */
+  onSearch: () => void;
   /** Where the keyboard goes when the menu closes (header): the shown tab's
    *  frame (`toShownTab`: a page was picked, or the page was pressed); else
-   *  the frame ⌘T was pressed in. Null: the menu's own default (the +). */
-  returnFocus?: (toShownTab: boolean) => HTMLElement | null;
+   *  the frame ⌘T was pressed in. Null: the menu's own default (the +).
+   *  False: nowhere — something else took it (the search's key). */
+  returnFocus?: (toShownTab: boolean) => HTMLElement | null | false;
 }) {
   // Each opening reads the lists again (header). The recents store says it
   // changed only when the sidebar's three slots did, so the read's own
@@ -121,7 +365,7 @@ export default function NewTabMenu({
   const picked = useRef<"page" | "own" | null>(null);
   // Where this opening's close sends the keyboard, asked of the host ONCE:
   // the menu and every submenu standing at the close each ask.
-  const closeTarget = useRef<HTMLElement | null | undefined>(undefined);
+  const closeTarget = useRef<HTMLElement | null | false | undefined>(undefined);
   const openNow = useRef(open);
   openNow.current = open;
   useEffect(() => {
@@ -131,34 +375,16 @@ export default function NewTabMenu({
     setOpens((n) => n + 1);
     void hydrateRecents().then(() => setRecentsRead((n) => n + 1));
   }, [open]);
-  // SEARCH (header): only where this process has the launcher, with the
-  // shortcut Preferences has it on — read on each opening, since it can be
-  // rebound there.
-  const launcherOn = useLauncherAvailable(true);
-  const [searchKeys, setSearchKeys] = useState("");
-  useEffect(() => {
-    if (!open || !launcherOn) return;
-    let live = true;
-    getPrefsShared().then(
-      (p) => {
-        if (live) setSearchKeys(p.launcher?.display || "");
-      },
-      () => undefined,
-    );
-    return () => {
-      live = false;
-    };
-  }, [open, launcherOn]);
-  // The panel takes the keyboard itself. A miss (the panel went with the
-  // preference) is nothing to show, as from the sidebar's row.
+  // SEARCH (header): its shortcut as Settings › Keyboard has it — it can be
+  // rebound there. The search takes the keyboard itself.
+  const searchKeys = useSearchKeyLabel();
   const search = () => {
     picked.current = "own";
-    showLauncher().catch(() => undefined);
+    onSearch();
   };
 
   const input = useNewTabInput(home, opens);
-  const kinds = newTabMenu(input);
-  const settings = settingsMenuEntries(input.canvasesOn);
+  const { adds, kinds } = newTabMenu(input);
 
   // The window lost focus: the menu closes — and hands the keyboard to
   // nobody (`finalFocus`). The focus has gone where the reader put it, a
@@ -181,117 +407,38 @@ export default function NewTabMenu({
 
   const pick = (r: NewTabRow) => {
     picked.current = "page";
-    if (r.deskPath) stampDeskOpen(r.deskPath);
+    // An app or canvas is stamped on the desk by the host as its tab opens
+    // (workspace-lib `deskOpenStamp`), not here.
     // A favourite is armed before it opens, as the sidebar's row arms it:
     // in the host the arm is the open's that follows (WS-38).
     if (r.bookmark) armBookmark(r.bookmark.id, r.bookmark.url);
     onOpenPage(r.href);
   };
 
-  const kindLabel = (k: NewTabMenuKind) => (
-    <>
-      <span className="ws-newtab-ico" aria-hidden="true">
-        {KIND_GLYPH[k.id]}
-      </span>
-      <span className="ws-newmenu-name">{k.title}</span>
-    </>
-  );
+  // Which kind's list is up. A list that is closing while ANOTHER is up has
+  // been replaced and goes at once; one closing with the whole menu does
+  // not linger either.
+  const [liveSub, setLiveSub] = useState<string | null>(null);
+  const onLive = (id: string) => (next: boolean) => setLiveSub((cur) => (next ? id : cur === id ? null : cur));
+  const subClass = (id: string) =>
+    POPUP + " ws-newmenu-sub" + (!open || (liveSub !== null && liveSub !== id) ? " is-replaced" : "");
 
   // Where the keyboard goes on close (header). A function here overrides
   // the menu's own "focus has moved on" check, so after a pick that takes
   // the keyboard itself this must answer false: the default would pull it
   // back to the + over the modal.
-  // Which kind's list is up (the Settings list is one of them). A list that
-  // is closing while ANOTHER is up has been replaced and goes at once; one
-  // closing with the whole menu does not linger either.
-  const [liveSub, setLiveSub] = useState<string | null>(null);
-  const subProps = (id: string) => ({
-    onOpenChange: (next: boolean) => setLiveSub((cur) => (next ? id : cur === id ? null : cur)),
-  });
-  const subClass = (id: string) =>
-    POPUP + " ws-newmenu-sub" + (!open || (liveSub !== null && liveSub !== id) ? " is-replaced" : "");
-
   const finalFocus = () => {
     if (picked.current === "own" || blurred.current) return false;
     if (closeTarget.current === undefined) {
       closeTarget.current = returnFocus?.(picked.current === "page" || pressedOut.current) ?? null;
     }
+    if (closeTarget.current === false) return false;
     return closeTarget.current ?? true;
   };
   // A submenu closing by itself (←, the pointer moving on) hands the keys
   // back to its own row; closing WITH the menu it must give the menu's
   // answer, or its default — its row, gone, then the + — lands last.
   const subFinalFocus = () => (openNow.current ? true : finalFocus());
-
-  const pageRow = (p: NewTabMenuPage) => (
-    <DropdownMenuItem
-      key={p.key}
-      className={ITEM}
-      onClick={() => {
-        picked.current = "page";
-        onOpenPage(p.href);
-      }}
-    >
-      <span className="ws-newtab-ico" aria-hidden="true">
-        <TabIcon tab={{ kind: p.kind, icon: null, home: false }} />
-      </span>
-      <span className="ws-newmenu-name">{p.title}</span>
-    </DropdownMenuItem>
-  );
-
-  // THE SETTINGS MENU'S ENTRIES, as the sidebar's pop-up lists them: a page
-  // opens in a tab, an `onPick` entry (a tour) runs in place, and Help is a
-  // flyout of its own. `icons`: the group reserves the icon column only
-  // where one of its entries has an icon (the tours are plain titles).
-  const settingsRows = (entries: (PrefsMenuEntry | "separator")[], path: string): ReactNode => {
-    const icons = entries.some((e) => e !== "separator" && e.icon != null);
-    return entries.map((e, i) => {
-      const key = path + "/" + (e === "separator" ? "sep" + i : e.href);
-      if (e === "separator") return <DropdownMenuSeparator key={key} className="ws-newmenu-sep" />;
-      const label = (
-        <>
-          {icons && (
-            <span className="ws-newtab-ico" aria-hidden="true">
-              {e.icon}
-            </span>
-          )}
-          <span className="ws-newmenu-name">{e.label}</span>
-        </>
-      );
-      if (e.submenu) {
-        return (
-          <DropdownMenuSub key={key}>
-            <DropdownMenuSubTrigger className={ITEM}>{label}</DropdownMenuSubTrigger>
-            <DropdownMenuSubContent
-              finalFocus={subFinalFocus}
-              sideOffset={6}
-              aria-label={e.label}
-              // A flyout of the Settings list (Help): it has no neighbour to
-              // hand over to, so it never lingers — and it goes with its
-              // parent, which a portal would otherwise outlive on screen.
-              className={subClass("settings") + " no-linger"}
-            >
-              {settingsRows(e.submenu, key)}
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
-        );
-      }
-      return (
-        <DropdownMenuItem
-          key={key}
-          className={ITEM}
-          disabled={!!e.disabled}
-          onClick={() => {
-            picked.current = e.onPick ? "own" : "page";
-            if (e.onPick) e.onPick();
-            else onOpenPage(e.href);
-          }}
-        >
-          {label}
-        </DropdownMenuItem>
-      );
-    });
-  };
 
   return (
     <DropdownMenu
@@ -323,71 +470,48 @@ export default function NewTabMenu({
         className={POPUP}
         finalFocus={finalFocus}
       >
-        {launcherOn && (
-          <DropdownMenuItem className={ITEM} onClick={search}>
-            <span className="ws-newtab-ico" aria-hidden="true">
-              <Search {...LUCIDE} />
+        <DropdownMenuItem className={ITEM} onClick={search}>
+          <span className="ws-newtab-ico" aria-hidden="true">
+            <Search {...LUCIDE} />
+          </span>
+          <span className="ws-newmenu-name">Search</span>
+          {searchKeys && <kbd className="ws-newmenu-kbd">{searchKeys}</kbd>}
+        </DropdownMenuItem>
+        {adds.map((a) => (
+          <DropdownMenuItem
+            key={a.key}
+            className={ITEM + " ws-newmenu-add"}
+            onClick={() => {
+              picked.current = a.href === null ? "own" : "page";
+              if (a.href === null) onNewApp();
+              else onOpenPage(a.href);
+            }}
+          >
+            <span className="ws-newtab-ico ws-newtab-plus" aria-hidden="true">
+              +
             </span>
-            <span className="ws-newmenu-name">Search</span>
-            {searchKeys && <kbd className="ws-newmenu-kbd">{searchKeys}</kbd>}
+            <span className="ws-newmenu-name">{a.label}</span>
           </DropdownMenuItem>
-        )}
-        {PAGES.map(pageRow)}
+        ))}
         <DropdownMenuSeparator className="ws-newmenu-sep" />
         {kinds.map((k) =>
           // Nothing behind it: the row keeps its place, dimmed.
-          !k.add && k.rows.length === 0 ? (
+          k.rows.length === 0 ? (
             <DropdownMenuItem key={k.id} disabled className={ITEM}>
               {kindLabel(k)}
             </DropdownMenuItem>
           ) : (
-            <DropdownMenuSub key={k.id} {...subProps(k.id)}>
-              <DropdownMenuSubTrigger className={ITEM}>{kindLabel(k)}</DropdownMenuSubTrigger>
-              <DropdownMenuSubContent finalFocus={subFinalFocus} sideOffset={6} aria-label={k.title} className={subClass(k.id)}>
-                {k.add && (
-                  <DropdownMenuItem
-                    className={ITEM + " ws-newmenu-add"}
-                    onClick={() => {
-                      picked.current = k.add!.href === null ? "own" : "page";
-                      if (k.add!.href === null) onNewApp();
-                      else onOpenPage(k.add!.href);
-                    }}
-                  >
-                    <span className="ws-newtab-ico ws-newtab-plus" aria-hidden="true">
-                      +
-                    </span>
-                    <span className="ws-newmenu-name">{k.add.label}</span>
-                  </DropdownMenuItem>
-                )}
-                {k.add && k.rows.length > 0 && <DropdownMenuSeparator className="ws-newmenu-sep" />}
-                {k.rows.map((r) => (
-                  <DropdownMenuItem
-                    key={r.key}
-                    className={ITEM}
-                    title={r.location ? `${r.name} — ${r.location}` : r.name}
-                    onClick={() => pick(r)}
-                  >
-                    <RowIcon icon={r.icon} />
-                    <span className="ws-newmenu-name">{r.name}</span>
-                    {r.location && <span className="ws-newtab-place">{r.location}</span>}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
+            <KindMenu
+              key={k.id}
+              kind={k}
+              menuOpen={open}
+              className={subClass(k.id)}
+              onLive={onLive(k.id)}
+              finalFocus={subFinalFocus}
+              onPick={pick}
+            />
           ),
         )}
-        <DropdownMenuSeparator className="ws-newmenu-sep" />
-        <DropdownMenuSub {...subProps("settings")}>
-          <DropdownMenuSubTrigger className={ITEM}>
-            <span className="ws-newtab-ico" aria-hidden="true">
-              <Settings {...LUCIDE} />
-            </span>
-            <span className="ws-newmenu-name">Settings</span>
-          </DropdownMenuSubTrigger>
-          <DropdownMenuSubContent finalFocus={subFinalFocus} sideOffset={6} aria-label="Settings" className={subClass("settings") + " ws-newmenu-settings"}>
-            {settingsRows(settings, "settings")}
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
       </DropdownMenuContent>
     </DropdownMenu>
   );

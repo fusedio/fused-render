@@ -1,15 +1,14 @@
 // The rail beside a workspace's panel (rail-panel.ts; SPEC §56 WS-21, WS-41).
 import { describe, expect, test } from "bun:test";
-import { doorLook, panelPeeksTask, panelShowsTask, panelShowsTasks, railDrives, type RailPanel } from "./rail-panel";
+import { doorLook, panelShowsTask, railDrives, drawsBotsDoor, drawsShowPanel, drawsTasksDoor, type RailPanel } from "./rail-panel";
 
 const panel = (over: Partial<RailPanel> = {}): RailPanel => ({
   shows: { kind: "none" },
   open: true,
   openChat: () => true,
-  openTasks: () => {},
-  openBots: () => {},
   openMode: () => {},
   openHome: () => {},
+  hide: () => {},
   ...over,
 });
 
@@ -59,20 +58,37 @@ describe("panelShowsTask", () => {
     expect(panelShowsTask({ kind: "chat", sessionId: "s1", queued: null }, { key: "k", session_id: "s1" })).toBe(true);
     expect(panelShowsTask({ kind: "chat", sessionId: "s1", queued: null }, { key: "k", session_id: "s2" })).toBe(false);
     expect(panelShowsTask({ kind: "chat", sessionId: null, queued: "q9" }, { key: "pending:q9", session_id: "" })).toBe(true);
-    expect(panelShowsTask({ kind: "tasks" }, { key: "k", session_id: "s1" })).toBe(false);
+    expect(panelShowsTask({ kind: "mode", mode: "code" }, { key: "k", session_id: "s1" })).toBe(false);
   });
 });
 
-describe("panelPeeksTask — the lit Tasks door over an open task", () => {
-  test("only a Tasks view with a task's chat open", () => {
-    expect(panelPeeksTask({ kind: "tasks", peek: true })).toBe(true);
-    expect(panelPeeksTask({ kind: "tasks", projects: ["/a"], peek: true })).toBe(true);
-    expect(panelPeeksTask({ kind: "tasks" })).toBe(false);
-    expect(panelPeeksTask({ kind: "chat", sessionId: "s1", queued: null })).toBe(false);
-    expect(panelPeeksTask({ kind: "none" })).toBe(false);
+describe("drawsTasksDoor — no Tasks door beside a workspace's panel at all (owner, 2026-12-03)", () => {
+  test("a page's rail always has it", () => {
+    expect(drawsTasksDoor(undefined)).toBe(true);
   });
-  test("the peek does not change which Tasks view the door is lit for", () => {
-    expect(panelShowsTasks({ kind: "tasks", peek: true })).toBe(true);
-    expect(panelShowsTasks({ kind: "tasks", projects: ["/a"], peek: true }, ["/a"])).toBe(true);
+  test("beside the panel, open or closed, there is none: Tasks is an icon on the left", () => {
+    expect(drawsTasksDoor(panel({ open: false }))).toBe(false);
+    expect(drawsTasksDoor(panel())).toBe(false);
+    expect(drawsTasksDoor(panel({ shows: { kind: "chat", sessionId: "s1", queued: null } }))).toBe(false);
+  });
+});
+
+describe("drawsShowPanel — the panel button stands in the Tasks door's seat, a toggle that never leaves it", () => {
+  test("a page's rail has none: no panel to show", () => {
+    expect(drawsShowPanel(undefined)).toBe(false);
+  });
+  test("beside the panel it stands, closed AND open (owner, 2026-12-03: \"it shouldn't go away\")", () => {
+    expect(drawsShowPanel(panel({ open: false }))).toBe(true);
+    expect(drawsShowPanel(panel())).toBe(true);
+  });
+});
+
+describe("drawsBotsDoor — no Bots door beside a workspace's panel at all (WS-50)", () => {
+  test("a page's rail has it (where Bots are offered: the rail's own gate)", () => {
+    expect(drawsBotsDoor(undefined)).toBe(true);
+  });
+  test("beside the panel, open or closed, there is none: Bots is a tab on the left", () => {
+    expect(drawsBotsDoor(panel())).toBe(false);
+    expect(drawsBotsDoor(panel({ open: false }))).toBe(false);
   });
 });

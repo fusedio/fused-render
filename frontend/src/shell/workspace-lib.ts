@@ -180,7 +180,7 @@ export function nextNeedingYou(rows: readonly Task[], key: string | null): strin
 
 const norm = (s: string): string => s.toLowerCase().replace(/[\s-]+/g, "");
 
-/** ⌘K / `/`: every task, open or closed, by title or T-number. Open ones first
+/** `/`: every task, open or closed, by title or T-number. Open ones first
  *  and closed ones after, each group newest first. */
 export function searchTasks(tasks: readonly Task[], query: string): Task[] {
   const q = norm(query);
@@ -208,7 +208,6 @@ export function workspaceKeyAction(
   e: KeyLike,
   ctx: { typing: boolean; paletteOpen: boolean },
 ): WorkspaceAction | null {
-  if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "k") return "search";
   if (ctx.typing || ctx.paletteOpen) return null;
   if (e.metaKey || e.ctrlKey || e.altKey) return null;
   switch (e.key) {
@@ -241,8 +240,6 @@ export function workspaceKeyAction(
 export function capList<T>(items: readonly T[], max: number): { shown: T[]; more: number } {
   return { shown: items.slice(0, max), more: Math.max(0, items.length - max) };
 }
-
-export const MAX_PRS = 3;
 
 /** `refs` with the open pull requests first, then drafts, then those whose state
  *  is not known yet, then closed and merged; each band keeps its own order. */

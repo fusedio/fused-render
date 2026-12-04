@@ -35,7 +35,7 @@ test("neither share route captures a preview", () => {
   // The file route is the plain disk write — with the caller's own display
   // name, which AppPage.tsx and EntryActionsMenu.tsx version-suffix so a v7
   // export never collides with a live export in Downloads.
-  expect(MODAL).toContain("saveAppFileToDisk(file.path, file.name)");
+  expect(MODAL).toContain("exportAppFileToDisk(file.path, file.name)");
   // publishShare sends the path alone; the server reads the folder's still.
   const publish = SHARE.slice(SHARE.indexOf("export async function publishShare("));
   expect(publish.slice(0, publish.indexOf("\n}"))).not.toContain("preview");

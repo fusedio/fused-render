@@ -4,20 +4,25 @@
 // the host switches to a tab already on that page. The where-tag is untouched.
 import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
-import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, describe, expect, mock, test } from "bun:test";
 import { createElement } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { RailPlace, RailScope } from "./claude-rail-lib";
+import type { RailGitRepo } from "@platform/lib/api";
 
 type Open = { url: string; opts?: { newTab?: boolean } };
 let host: { openPage: (url: string, opts?: { newTab?: boolean }) => void } | null = null;
-const real = await import("@platform/lib/workspace-bridge");
+// The bridge's own exports, copied BEFORE the mock patches the module in
+// place, and put back after: a mocked module outlives this file in its
+// worker (workspace-bridge.test.ts ran against this stub).
+const real = { ...(await import("@platform/lib/workspace-bridge")) };
 mock.module("@platform/lib/workspace-bridge", () => ({ ...real, workspaceHost: () => host }));
 afterAll(() => {
   host = null;
+  mock.module("@platform/lib/workspace-bridge", () => real);
 });
 
-const { PlaceGitDoor, PlaceTags, bareHref, placeGitDir, withoutSession } = await import("./PlaceTags");
+const { PlaceTags, bareHref, placeGitFace, withoutSession } = await import("./PlaceTags");
 type Props = Parameters<typeof PlaceTags>[0];
 
 const canvas: RailPlace = { kind: "canvas", env: "prod", name: "HLS_Data", dir: "/c/HLS_Data" };
@@ -93,86 +98,33 @@ test("a modified press is left to the browser", () => {
   expect(out.prevented).toBe(false);
 });
 
-// THE PLACE'S GIT (owner, 2026-12-01): beside the place tag in the panel's
-// chat head, only where the folder is in a repository; a press opens the
-// folder's Git view in a tab — the one on it, else a new one, never a tab on
-// the folder's listing (the host's `samePage`: Git is a page of its own).
-describe("PlaceGitDoor", () => {
-  // dir-mode caches by folder for 30s: every test its own folder.
-  const realFetch = globalThis.fetch;
-  let gate: Record<string, boolean> = {};
-  // A folder whose gate answer is held until the test releases it.
-  let held: Partial<Record<string, Promise<void>>> = {};
-  beforeEach(() => {
-    gate = {};
-    held = {};
-    (globalThis as { fetch: unknown }).fetch = async (url: string) => {
-      const u = new URL(url, "http://x");
-      const path = u.searchParams.get("path")!;
-      const stat = u.pathname === "/api/fs/stat";
-      if (!stat && held[path]) await held[path];
-      const body = stat
-        ? { path, name: path, is_dir: true, size: null, mtime: null, templates: [{ mode: "git", path: "/t/git", icon: null, conditional: true }] }
-        : { path, conditions: { git: gate[path] ?? false } };
-      return { ok: true, json: async () => body };
-    };
-  });
-  afterEach(() => {
-    (globalThis as { fetch: unknown }).fetch = realFetch;
-  });
-  const mount = async (at: RailPlace) => {
-    let r!: ReactTestRenderer;
-    await act(async () => {
-      r = create(createElement(PlaceGitDoor, { at }));
-    });
-    // The stat, then the gate.
-    await act(async () => {
-      for (let i = 0; i < 6; i++) await Promise.resolve();
-    });
-    return r;
-  };
-
-  test("the folder it is about: a folder's own, a file's parent, none for a canvas", () => {
-    expect(placeGitDir({ kind: "folder", dir: "/a/app/" })).toBe("/a/app");
-    expect(placeGitDir({ kind: "file", file: "/a/app/x.py" })).toBe("/a/app");
-    expect(placeGitDir(canvas)).toBeNull();
+// THE PLACE'S GIT FACTS (D1551): the dot and words the head's git icon
+// wears (shell/TaskGitMenu since 2026-12-02 — its own tests carry the icon
+// and the menu).
+describe("placeGitFace", () => {
+  const repo = (over: Partial<RailGitRepo> = {}): RailGitRepo => ({
+    root: "/g/repo",
+    branch: "main",
+    has_remote: true,
+    default_branch: "main",
+    ahead: 0,
+    behind: 0,
+    upstream: { ahead: 0, behind: 0 },
+    commits: [],
+    ...over,
   });
 
-  test("in a repository: an Open Git button that opens the folder's Git view in a tab", async () => {
-    gate["/g/repo"] = true;
-    const r = await mount({ kind: "folder", dir: "/g/repo/" });
-    const btn = r.root.findByType("button");
-    expect(btn.props["aria-label"]).toBe("Open Git");
-    expect(btn.props["data-hint"]).toBe("Open Git");
-    const opened: Open[] = [];
-    host = { openPage: (url, opts) => opened.push({ url, ...(opts ? { opts } : {}) }) };
-    btn.props.onClick();
-    host = null;
-    expect(opened).toEqual([{ url: "/explorer/view/g/repo?_mode=git", opts: { newTab: true } }]);
-    act(() => r.unmount());
+  test("no repository read yet: \"Open Git\" and no dot", () => {
+    expect(placeGitFace(undefined)).toEqual({ dot: null, title: "Open Git" });
+    expect(placeGitFace(null)).toEqual({ dot: null, title: "Open Git" });
   });
 
-  test("outside a repository, and on a canvas: nothing", async () => {
-    const r = await mount({ kind: "folder", dir: "/g/plain" });
-    expect(r.toJSON()).toBeNull();
-    act(() => r.unmount());
-    const c = await mount(canvas);
-    expect(c.toJSON()).toBeNull();
-    act(() => c.unmount());
-  });
-
-  test("while the gate is asked: nothing, then the button once it says yes", async () => {
-    gate["/g/slow"] = true;
-    let release!: () => void;
-    held["/g/slow"] = new Promise<void>((res) => (release = res));
-    // The stat has answered; the gate is still out.
-    const r = await mount({ kind: "folder", dir: "/g/slow" });
-    expect(r.toJSON()).toBeNull();
-    await act(async () => {
-      release();
-      for (let i = 0; i < 6; i++) await Promise.resolve();
-    });
-    expect(r.root.findByType("button").props["aria-label"]).toBe("Open Git");
-    act(() => r.unmount());
+  test("read only: a push dot, else a pull dot, else none — never checking or failed", () => {
+    expect(placeGitFace(repo({ upstream: { ahead: 1, behind: 3 } })).dot).toBe("push");
+    expect(placeGitFace(repo({ upstream: { ahead: 0, behind: 3 } })).dot).toBe("unread");
+    expect(placeGitFace(repo()).dot).toBeNull();
+    // An unpublished branch's commits ahead of the default branch are to push.
+    expect(placeGitFace(repo({ branch: "feat", upstream: null, ahead: 2 })).dot).toBe("push");
+    expect(placeGitFace(repo({ upstream: { ahead: 2, behind: 0 } })).title).toBe("Git — on main · 0 ahead · 0 behind main · 2 to push");
   });
 });

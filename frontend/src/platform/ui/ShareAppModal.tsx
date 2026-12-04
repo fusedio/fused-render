@@ -36,7 +36,7 @@
 //     `public_refused`); the badge then says the link expires and the
 //     note under it says why — same Clock badge as ShareFileModal.
 //
-//   • App file: the same `.fused` saved to Downloads (api.saveAppFileToDisk).
+//   • App file: the same `.fused` saved to Downloads (api.exportAppFileToDisk).
 //     The result lands INLINE in the card — the path, Reveal folder, Open
 //     file — rather than as a toast, because the reader is looking at the
 //     card that did it.
@@ -87,7 +87,8 @@ import {
   Package,
   XIcon,
 } from "lucide-react";
-import { getJson, postJson, revealPath, saveAppFileToDisk } from "@platform/lib/api";
+import { exportAppFileToDisk, getJson, postJson, revealPath } from "@platform/lib/api";
+import { packedExpertLines, type PackedExperts } from "@platform/lib/experts";
 import { copyToClipboard } from "@platform/lib/clipboard";
 import { releaseDate, timeAgo } from "@platform/lib/format";
 import { notify } from "@platform/lib/notifications";
@@ -167,6 +168,8 @@ import { Label } from "@platform/shadcn/ui/label";
 import { RadioGroup, RadioGroupItem } from "@platform/shadcn/ui/radio-group";
 import { Skeleton } from "@platform/shadcn/ui/skeleton";
 import { Switch } from "@platform/shadcn/ui/switch";
+import { FixButton } from "@platform/ui/FixButton";
+import { fixOf } from "@platform/lib/fixes";
 
 const LOGIN_POLL_MS = 1500;
 // The guarded GETs (whoami runs a CLI child) carry the X-Fused header too —
@@ -231,6 +234,20 @@ function githubLinkSentence(code: GithubLinkState["code"]): { text: string; next
 // the row's action at the right, and whatever the route has to show once it
 // has acted underneath. `muted` is the standing-down state (a snapshot's link
 // card): the row stays so the sheet keeps its shape, but reads as inert.
+/** The quiet sentences under a card about the app's own experts: what went with it, and what did not. */
+function ExpertLines({ lines }: { lines: string[] }) {
+  if (!lines.length) return null;
+  return (
+    <div className="flex flex-col gap-0.5">
+      {lines.map((l) => (
+        <p key={l} className="m-0 text-xs leading-5 text-muted-foreground">
+          {l}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 function OptionCard({
   icon,
   title,
@@ -461,6 +478,10 @@ export function SimpleShareCard({
   const [login, setLogin] = useState<LoginRecord | null>(null);
   const [publish, setPublish] = useState<SetupRecord | null>(null);
   const [err, setErr] = useState("");
+  // The fix a refusal named (platform/lib/fixes — no real git, gh missing or
+  // signed out), keyed by its sentence: any later setErr replaces the text,
+  // so the button never outlives the error it was for.
+  const [errFix, setErrFix] = useState<{ text: string; fix: string | null } | null>(null);
   const [doctorErr, setDoctorErr] = useState<string | null>(null);
   const [doctorOpen, setDoctorOpen] = useState(false);
   // The index refused the listing for its details (no description): the
@@ -560,6 +581,11 @@ export function SimpleShareCard({
         const r = await runJob(Promise.resolve(started), { signal: unmountSignal() });
         if (goneRef.current || (!r.ok && r.reason === "aborted")) return;
         if (!r.ok) setErr(r.message);
+        else {
+          // The app's own experts went with the listing (or one did not, and why).
+          const said = packedExpertLines((r.result as { experts?: PackedExperts | null } | null)?.experts);
+          if (said.length) notify({ title: said.join(" "), tone: "info" });
+        }
       }
       setNeedDetails(null);
       await reload();
@@ -624,7 +650,9 @@ export function SimpleShareCard({
         // not done, not failed — say so rather than start over on a repo
         // that may already exist.
         if (!d || recordRunning(d)) throw new Error("Still putting it online. Close Share and open it again in a moment.");
-        if (d.state === "error") throw new Error(publishErrorSentence(d.error, slugRepoName(name)));
+        if (d.state === "error") {
+          throw Object.assign(new Error(publishErrorSentence(d.error, slugRepoName(name))), { fix: d.fix ?? null });
+        }
         l = await settle();
         if (goneRef.current) return;
         if (!l || (l.rung ?? 1) < 2) {
@@ -636,6 +664,7 @@ export function SimpleShareCard({
       if (goneRef.current) return;
       const said = (e as Error).message;
       setErr(said);
+      setErrFix({ text: said, fix: fixOf(e) });
       const reason = (e as { body?: { reason?: unknown } }).body?.reason;
       setDoctorErr(typeof reason === "string" && opensDoctor(reason) ? said : null);
     } finally {
@@ -768,11 +797,16 @@ export function SimpleShareCard({
           setErr(plainMessage(started));
           return;
         }
+        // Publish now packs the app's own experts first: an expert it wrote, or one it refused (and why).
+        let packed = (started as { experts?: PackedExperts | null }).experts ?? null;
         if (started.job) {
           const r = await runJob(Promise.resolve(started), { signal: unmountSignal() });
           if (goneRef.current || (!r.ok && r.reason === "aborted")) return;
           if (!r.ok) setErr(r.message);
+          else packed = (r.result as { experts?: PackedExperts | null } | null)?.experts ?? packed;
         }
+        const said = packedExpertLines(packed);
+        if (said.length && !goneRef.current) notify({ title: said.join(" "), tone: "info" });
         await reload();
       } catch {
         if (!goneRef.current) setErr("The edits didn't publish. Try again.");
@@ -906,6 +940,11 @@ export function SimpleShareCard({
       <p className="m-0 text-[13px] leading-5 text-destructive" role="alert">
         {err}
       </p>
+      {errFix?.text === err && errFix.fix && (
+        <div>
+          <FixButton fix={errFix.fix} size="sm" />
+        </div>
+      )}
       {doctorErr !== null && err === doctorErr && (
         <div>
           <Button size="sm" variant="outline" onClick={() => setDoctorOpen(true)}>
@@ -1088,6 +1127,10 @@ export function GithubLadderCard({
   const [publish, setPublish] = useState<SetupRecord | null>(null);
   const [step, setStep] = useState<LadderStep>(null);
   const [err, setErr] = useState("");
+  // The fix a refusal named (platform/lib/fixes — no real git, gh missing or
+  // signed out), keyed by its sentence: any later setErr replaces the text,
+  // so the button never outlives the error it was for.
+  const [errFix, setErrFix] = useState<{ text: string; fix: string | null } | null>(null);
   // Put it on GitHub refused for something App Doctor fixes (409 reason
   // "doctor": sharing checks left, which a public repo needs clear; or
   // "app-id": the app has no fused-app-id yet — contrib.ts `opensDoctor`):
@@ -1299,7 +1342,9 @@ export function GithubLadderCard({
       const done = recordRunning(rec) ? await watchPublish() : rec;
       if (!done || goneRef.current) return;
       if (done.state === "error") {
-        setErr(done.error || "Couldn't put it on GitHub.");
+        const said = done.error || "Couldn't put it on GitHub.";
+        setErr(said);
+        setErrFix({ text: said, fix: done.fix ?? null });
         return;
       }
       await settlePublish();
@@ -1308,6 +1353,7 @@ export function GithubLadderCard({
       if (goneRef.current) return;
       const said = (e as Error).message;
       setErr(said);
+      setErrFix({ text: said, fix: fixOf(e) });
       const reason = (e as { body?: { reason?: unknown } }).body?.reason;
       setDoctorErr(typeof reason === "string" && opensDoctor(reason) ? said : null);
     } finally {
@@ -1374,6 +1420,11 @@ export function GithubLadderCard({
       <p className="m-0 text-[13px] leading-5 text-destructive" role="alert">
         {err}
       </p>
+      {errFix?.text === err && errFix.fix && (
+        <div>
+          <FixButton fix={errFix.fix} size="sm" />
+        </div>
+      )}
       {doctorErr !== null && err === doctorErr && (
         <div>
           <Button size="sm" variant="outline" onClick={() => setDoctorOpen(true)}>
@@ -1669,6 +1720,10 @@ export function ShareAppModal({
   const [confirmRevoke, setConfirmRevoke] = useState(false);
   const [looking, setLooking] = useState(false);
   const [saved, setSaved] = useState<{ name: string; path: string } | null>(null);
+  // What the last publish and the last export said about the app's own experts (experts/owned.py `pack`):
+  // "Includes the expert X" / "X was not packed: why". A refusal never stops the app going.
+  const [linkExperts, setLinkExperts] = useState<string[]>([]);
+  const [fileExperts, setFileExperts] = useState<string[]>([]);
   const loginStampRef = useRef<number | null>(null);
   const pollRef = useRef<number | null>(null);
   // Community → Where apps come from (contrib-flags.ts) makes the GitHub link
@@ -1910,9 +1965,11 @@ export function ShareAppModal({
     if (busy) return;
     setLinkErr("");
     setBusy(kind);
+    setLinkExperts([]);
     try {
-      const rec = await publishShare(app);
+      const { shared: rec, experts } = await publishShare(app);
       setShared(rec);
+      setLinkExperts(packedExpertLines(experts));
       notify({ title: kind === "update" ? "Link updated" : "Link ready", tone: "info" });
     } catch (e) {
       const error = e as Error & { code?: string };
@@ -1933,6 +1990,7 @@ export function ShareAppModal({
     try {
       await removeShare(app.path);
       setShared(null);
+      setLinkExperts([]);
       notify({ title: "Link revoked", tone: "info" });
     } catch (e) {
       const error = e as Error & { code?: string };
@@ -1950,10 +2008,12 @@ export function ShareAppModal({
     // lands on a button that then does nothing (Bugbot, #1207).
     if (busy !== null) return;
     setFileErr("");
+    setFileExperts([]);
     setBusy("export");
     try {
-      const realPath = await saveAppFileToDisk(file.path, file.name);
+      const { path: realPath, experts } = await exportAppFileToDisk(file.path, file.name);
       setSaved({ name: file.name, path: realPath });
+      setFileExperts(packedExpertLines(experts));
     } catch (e) {
       setFileErr((e as Error).message);
     } finally {
@@ -2415,6 +2475,7 @@ export function ShareAppModal({
                 muted={!linkEligible}
               >
                 {linkBody}
+                <ExpertLines lines={linkExperts} />
                 {linkErr && (
                   <p className="m-0 text-[13px] leading-5 text-destructive" role="alert">
                     {linkErr}
@@ -2434,6 +2495,7 @@ export function ShareAppModal({
               action={fileAction}
             >
               {fileBody}
+              <ExpertLines lines={fileExperts} />
               {fileErr && (
                 <p className="m-0 text-[13px] leading-5 text-destructive" role="alert">
                   {fileErr}

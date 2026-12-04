@@ -185,6 +185,16 @@ const ENTRIES = [
     keywords: "browser tabs window desktop safari chrome",
   },
   {
+    // THE IN-APP SEARCH'S KEY (SPEC §57): every platform, unlike the launcher
+    // rows below (the native panel is the Mac app's alone).
+    id: "search-hotkey",
+    group: "general",
+    section: "Keyboard",
+    label: "Open search",
+    description: "Search apps, bots and files from anywhere in the app window. To change it, click the key and press the new combination; Esc cancels.",
+    keywords: "hotkey shortcut keyboard search apps bots files command k palette",
+  },
+  {
     id: "launcher-hotkey",
     group: "general",
     section: "Keyboard",
@@ -311,14 +321,6 @@ const ENTRIES = [
     label: "Chat recap",
     description: "When you come back to a chat, a one-line recap of what happened while you were away. One Haiku call per recap.",
     keywords: "recap summary away return fold haiku chat",
-  },
-  {
-    id: "chat-autofold",
-    group: "tasks",
-    section: "Summaries & notifications",
-    label: "Fold older replies",
-    description: "When a chat opens, fold every reply except the newest one. Turn off to show the whole history.",
-    keywords: "fold collapse older replies history open chat worked",
   },
   {
     id: "task-summary-titles",
@@ -514,7 +516,7 @@ const ENTRIES = [
     group: "features",
     section: "Other",
     label: "Tabs and side panel",
-    description: "Pages open as tabs on the left, with Home as the first tab. Claude, Tasks and Bots open in one panel on the right. The window reloads when you switch it.",
+    description: "Pages open as tabs on the left, Home is the Fused icon on the left, and Tasks and Bots are tabs too. Claude's chats open in one panel on the right. The window reloads when you switch it.",
     keywords: "tabs tab strip workspace panel side right left pages split window",
   },
   // THREE SLOTS A SECTION (owner, 2026-11-30; SPEC §56 WS-27): the tabs
@@ -566,6 +568,16 @@ const ENTRIES = [
     keywords: "chromium cef webkit engine rendering performance blink",
     macOnly: true,
     available: ({ prefs }) => !!prefs.chromium_windows?.available,
+  },
+  {
+    id: "spotlight-apps",
+    group: "features",
+    section: "Other",
+    label: "Show apps in Spotlight",
+    description: "Open apps in ~/Fused/app from Spotlight (⌘Space), Launchpad and the Dock. A launcher for each app lives in ~/Applications/Fused Apps. Off removes them.",
+    keywords: "spotlight command space launchpad dock applications raycast alfred search",
+    macOnly: true,
+    available: ({ prefs }) => !!prefs.spotlight_apps?.available,
   },
 
   // ── Phone access ─────────────────────────────────────────────────────────
@@ -694,6 +706,21 @@ const ENTRIES = [
     label: "Connectors",
     description: "Notion, GitHub, Slack and other services whose tools your apps, bots and tasks can use.",
     keywords: "connector connectors connect connection oauth mcp sign in login api key notion github slack service tools",
+  },
+  // The `github` fix's destination (platform/lib/fixes): a Community install
+  // of a private repo, a push, a publish that GitHub refused all link here.
+  // The same install + device-code sign-in the Community dialogs run
+  // (GitHubSignIn), given a home that is not in the middle of another task.
+  {
+    id: "github",
+    group: "integrations",
+    // A card in the Connectors grid beside Hugging Face (Preferences.tsx
+    // draws each of the section's own rows as one): the other account the
+    // app signs in to on the user's behalf.
+    section: CONNECTORS_SECTION,
+    label: "GitHub",
+    description: "The GitHub CLI and its sign-in, which installing private apps, publishing and sharing use. Signing in also lets git push over https.",
+    keywords: "github gh git cli sign in login account private repo push publish",
   },
   {
     id: "huggingface",

@@ -73,6 +73,10 @@ interface ContextMenuProps {
   y: number;
   items: MenuEntry[];
   onClose: () => void;
+  /** Opened from the keyboard (the ContextMenu key, Shift+F10): the first
+   *  row takes the focus, and ↑ / ↓ / Home / End / Enter / Space walk it. A
+   *  menu opened by the pointer leaves the focus where it was. */
+  autoFocus?: boolean;
 }
 
 // One flat row (used for both the top menu and a submenu). Submenu items never
@@ -107,11 +111,20 @@ function Row({
       /* Radio semantics are announced as well as drawn, and only where the
          caller asked for them — an ordinary action row is not an unchecked
          anything, so a role it never opted into would mis-describe it. */
-      role={item.active === undefined ? undefined : "menuitemradio"}
+      role={item.active === undefined ? "menuitem" : "menuitemradio"}
       aria-checked={item.active === undefined ? undefined : item.active}
+      aria-disabled={item.disabled ? true : undefined}
+      // Focusable, never a tab stop: the menu's own arrows walk the rows.
+      tabIndex={-1}
       title={item.title}
       onMouseEnter={onEnter}
       onClick={(e) => {
+        e.stopPropagation();
+        onActivate();
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
         e.stopPropagation();
         onActivate();
       }}
@@ -140,7 +153,7 @@ function groupHasIcon(entries: MenuEntry[]): boolean {
 // those flickered a submenu open/shut on the way past.
 const HOVER_INTENT_MS = 120;
 
-export default function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
+export default function ContextMenu({ x, y, items, onClose, autoFocus = false }: ContextMenuProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   // null until the clamp below has run: the menu is rendered hidden for that
   // first (pre-paint) pass, because its final position isn't known until its own
@@ -177,7 +190,11 @@ export default function ContextMenu({ x, y, items, onClose }: ContextMenuProps) 
       if (e.key === "Escape") {
         e.stopPropagation();
         onClose();
+        return;
       }
+      // A SHORTCUT (⌘K, ⌘T, ⌘W…) acts somewhere else: the menu goes, as a
+      // native one does, and the chord carries on to whoever owns it.
+      if ((e.metaKey || e.ctrlKey) && !["Meta", "Control", "Shift", "Alt"].includes(e.key)) onClose();
     };
     // Captured so a scroll of the .listing-scroll pane (which doesn't bubble to
     // window) still dismisses. But ignore scrolls originating inside the menu
@@ -199,6 +216,29 @@ export default function ContextMenu({ x, y, items, onClose }: ContextMenuProps) 
       window.removeEventListener("blur", onClose);
     };
   }, [onClose]);
+
+  // THE KEYBOARD (`autoFocus`): the first enabled top-level row takes the
+  // focus once the menu is placed; the arrows move it among the enabled rows.
+  const rows = () =>
+    Array.from(rootRef.current?.querySelectorAll<HTMLElement>(":scope > .context-menu-row > .context-menu-item:not(.disabled)") ?? []);
+  const placed = pos !== null;
+  useEffect(() => {
+    if (autoFocus && placed) rows()[0]?.focus({ preventScroll: true });
+  }, [autoFocus, placed]);
+  const onMenuKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const list = rows();
+    if (list.length === 0) return;
+    const at = list.indexOf(document.activeElement as HTMLElement);
+    const to =
+      e.key === "ArrowDown" ? (at + 1) % list.length
+      : e.key === "ArrowUp" ? (at <= 0 ? list.length - 1 : at - 1)
+      : e.key === "Home" ? 0
+      : e.key === "End" ? list.length - 1
+      : -1;
+    if (to < 0) return;
+    e.preventDefault();
+    list[to]?.focus({ preventScroll: true });
+  };
 
   // Pending hover-intent open/close (see HOVER_INTENT_MS).
   const hoverTimer = useRef<number | null>(null);
@@ -278,6 +318,8 @@ export default function ContextMenu({ x, y, items, onClose }: ContextMenuProps) 
       ref={rootRef}
       className={"context-menu" + (pos ? " placed" : " measuring")}
       style={{ left, top, transformOrigin: origin }}
+      role="menu"
+      onKeyDown={onMenuKey}
     >
       {items.map((it, i) =>
         it === "separator" ? (

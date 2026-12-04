@@ -3,7 +3,7 @@
 // the checks — which is the whole of the logic — is pinned by a test.
 import type { RemoteBucket } from "./remote";
 
-export type RemoteSyncKind = "indexing" | "syncing" | "absent" | "behind" | "current";
+export type RemoteSyncKind = "unselected" | "indexing" | "syncing" | "absent" | "behind" | "current";
 
 export interface RemoteSync {
   kind: RemoteSyncKind;
@@ -16,10 +16,30 @@ export interface RemoteSync {
   open: boolean;
   /** A sync failed or fell behind: offer to sync again. */
   retry: boolean;
+  /** Not in the selection: offer Sync, which adds it and downloads it. */
+  sync?: boolean;
 }
 
 export function remoteSync(b: RemoteBucket): RemoteSync {
   const ready = b.state === "ready";
+  // First: an index left out of the selection (setup's index picker) is
+  // never downloaded or updated, so no other state of its says anything the
+  // row can act on, and Retry (which syncs the selection) would not touch it.
+  // Its one action is Sync. Ahead of "being indexed" so that action is
+  // offered even before Fused has finished listing it. Not while a sync is
+  // running: the Sync just pressed has selected it. A copy from before it
+  // was left out stays on disk (and opens); it is no longer kept up to date.
+  if (b.selected === false && !b.syncing && b.state !== "fetching") {
+    return {
+      kind: "unselected",
+      label: ready ? "Not kept up to date" : "Not on this computer",
+      detail: ready && b.version !== null ? `Version ${b.version}` : "",
+      counts: ready,
+      open: ready,
+      retry: false,
+      sync: true,
+    };
+  }
   // First: a bucket the server has never finished listing holds nothing yet,
   // even when its (empty) local copy is at the server's version.
   if (b.crawled === false) {

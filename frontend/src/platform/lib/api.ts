@@ -4,6 +4,7 @@ import { noteFsMutation, noteIndexLifecycle } from "@platform/lib/index-freshnes
 import { outcomeFrom } from "@platform/lib/index-query";
 import type { IndexQueryOutcome } from "@platform/lib/index-query";
 import { currentPresencePage } from "@platform/lib/presence";
+import type { PackedExperts } from "@platform/lib/experts";
 
 export interface FdaState {
   // What THIS server process can read. Final for the process's lifetime.
@@ -423,6 +424,10 @@ export interface OnboardingState {
   // Third leg of the auto-show rule (shell/onboarding/state): a wizard that
   // has been opened is never auto-shown again. Optional: older server.
   opened_at?: number | null;
+  // Which first run this is — the answer to "Do you already use Fused Workbench?" (server TRACKS).
+  // Null until it is answered; a state from before the question reads
+  // `local`. Optional: an older server does not send it (treated as local).
+  track?: OnboardingTrack | null;
   // Per-step progress (the meter): what each step last reported about itself,
   // overruled server-side where the truth is cheap to see. Optional: an older
   // server does not send it. Rules live in shell/onboarding/progress.ts.
@@ -432,6 +437,10 @@ export interface OnboardingState {
   newsletter?: OnboardingNewsletter;
   version: number;
 }
+
+/** `local`: apps and AI on this machine. `workbench`: the desktop editor
+ *  for Fused Workbench. Both end on the Home step. */
+export type OnboardingTrack = "local" | "workbench";
 
 export interface OnboardingNewsletter {
   email: string | null;
@@ -492,6 +501,11 @@ export function getNewsletter(): Promise<OnboardingNewsletter & { suggested: str
     (400) or an unreachable provider (502); replies with the full snapshot. */
 export function subscribeNewsletter(email: string): Promise<OnboardingState> {
   return postJson<OnboardingState>("/api/onboarding/newsletter", { email });
+}
+
+/** The onboarding question's answer. Replies with the whole snapshot. */
+export function setOnboardingTrack(track: OnboardingTrack): Promise<OnboardingState> {
+  return postJson<OnboardingState>("/api/onboarding/track", { track });
 }
 
 export function setOnboardingStage(
@@ -744,15 +758,26 @@ export function getAgentHealth(backend: string): Promise<ClaudeHealth> {
   return getJson<ClaudeHealth>(agentRoute(backend, "health"));
 }
 
-export function refreshAgentHealth(backend: string): Promise<ClaudeHealth> {
-  return postJson<ClaudeHealth>(agentRoute(backend, "health/refresh"), {});
+/** `evenIfOff`: the first-run Agent step's opt-in past the D17 switch
+ *  (`{"even_if_off": true}`), accepted by refresh, install and login on the
+ *  non-Claude agents' routes; Claude's routes have no switch to skip and
+ *  ignore it. Every other caller leaves it off and gets today's 400. */
+export interface AgentSetupOpts {
+  evenIfOff?: boolean;
+}
+
+const offFlag = (opts?: AgentSetupOpts) => (opts?.evenIfOff ? { even_if_off: true } : {});
+
+export function refreshAgentHealth(backend: string, opts?: AgentSetupOpts): Promise<ClaudeHealth> {
+  return postJson<ClaudeHealth>(agentRoute(backend, "health/refresh"), offFlag(opts));
 }
 
 export function startAgentInstall(
   backend: string,
   action: "install" | "update" = "install",
+  opts?: AgentSetupOpts,
 ): Promise<ClaudeInstallStatus> {
-  return postJson<ClaudeInstallStatus>(agentRoute(backend, "install"), { action });
+  return postJson<ClaudeInstallStatus>(agentRoute(backend, "install"), { action, ...offFlag(opts) });
 }
 
 export function getAgentInstall(backend: string): Promise<ClaudeInstallStatus> {
@@ -761,10 +786,10 @@ export function getAgentInstall(backend: string): Promise<ClaudeInstallStatus> {
 
 export function startAgentLogin(
   backend: string,
-  opts?: { plaintext?: boolean },
+  opts?: { plaintext?: boolean } & AgentSetupOpts,
 ): Promise<ClaudeLoginStatus> {
   return postJson<ClaudeLoginStatus>(
-    agentRoute(backend, "login"), opts?.plaintext ? { plaintext: true } : {});
+    agentRoute(backend, "login"), { ...(opts?.plaintext ? { plaintext: true } : {}), ...offFlag(opts) });
 }
 
 export function getAgentLogin(backend: string): Promise<ClaudeLoginStatus> {
@@ -1632,8 +1657,6 @@ export interface Prefs {
   // The in-chat recap fold (`chat_recap_enabled`, shell/prefs.py; DEFAULT ON).
   // Optional: absent (an older server) reads as on, like the server's default.
   chat_recap?: { enabled: boolean };
-  // Fold all but the newest 3 replies on open (`chat_autofold_enabled`; DEFAULT ON).
-  chat_autofold?: { enabled: boolean };
   // Breakout side chats (`breakout_enabled`, shell/prefs.py; opt-in, off by
   // default). Optional like `queue`: absent reads as off.
   breakout?: { enabled: boolean };
@@ -1765,11 +1788,18 @@ export interface Prefs {
   // could register them (null until something tried). OPTIONAL like `chat`:
   // an older server answers without it.
   launcher?: LauncherPrefs;
+  // The in-app search's shortcut (SPEC §57; shell/prefs.py `search_hotkey`):
+  // a `hotkey.py` spec, `cmd+k` by default, where `cmd` is Ctrl off a Mac.
+  // Every platform, unlike `launcher`. OPTIONAL: an older server omits it.
+  search?: { hotkey: string };
   // macOS native windows (fused_render/mac_window.py): the shell in the
   // app's own windows instead of browser tabs. On by default, opt-out.
   // `available` is false off macOS and under `fused-render serve`, where the
   // section is not rendered. OPTIONAL like `launcher`.
   native_windows?: { enabled: boolean; available: boolean };
+  /** Launcher bundles for macOS Spotlight (spotlight_apps.py); `available`
+   *  only in the packaged release Mac app. */
+  spotlight_apps?: { enabled: boolean; available: boolean };
   // Device features this machine lacks, each with the one-line reason
   // (fused_render/shell/prefs.py `_unavailable_features`). Absent key =
   // available. The Preferences rows tagged `needs` stay visible but disabled.
@@ -2104,6 +2134,14 @@ export function onPrefsWrittenElsewhere(handler: (p: Prefs) => void): () => void
   };
 }
 
+/** Is `p` older than a prefs answer this page has already seen (its own PUT
+ *  answers, the channel's)? A PUT answered late, after another tab or window's
+ *  newer write was heard, must not be published over it. A payload without a
+ *  revision (an old server) is never superseded. */
+export function prefsSuperseded(p: Prefs): boolean {
+  return typeof p.revision === "number" && p.revision < prefsRevision;
+}
+
 /** Tests only: drop every prefs-channel handler and close the listening
  *  channel, so one suite's posts never land in another's module state (a
  *  flag module's import-time handler). A module that follows the channel
@@ -2150,11 +2188,20 @@ export function putLauncherHotkey(spec: string): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { launcher_hotkey: spec });
 }
 
+/** The in-app search's shortcut (SPEC §57), as a `hotkey.py` spec. The
+ *  server canonicalises it; a spec with no modifier but ⇧ is a 400. */
+export function putSearchHotkey(spec: string): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { search_hotkey: spec });
+}
+
 /** While Preferences records a new shortcut the app unbinds the live launcher
  *  and row shortcuts (`on`), so the keys pressed reach the recorder instead of
- *  opening the panel; `off` binds them back. A no-op where no panel exists. */
-export function postLauncherSuspend(on: boolean): Promise<{ ok: boolean }> {
-  return postJson<{ ok: boolean }>("/api/launcher/suspend", { on });
+ *  opening the panel; `off` binds them back. A no-op where no panel exists.
+ *  `holder` names a hold of its own (an in-app search, SPEC §57): the
+ *  shortcuts come back only when the last hold goes, and a named hold expires
+ *  unless re-asserted (launcher.py `suspend_hold`). */
+export function postLauncherSuspend(on: boolean, holder?: string): Promise<{ ok: boolean }> {
+  return postJson<{ ok: boolean }>("/api/launcher/suspend", holder ? { on, holder } : { on });
 }
 
 /** Show the launcher panel — the Claude rail's Search door, the ⌥Space
@@ -2179,6 +2226,10 @@ export function putLauncherRowModifier(modifier: string): Promise<Prefs> {
 
 export function putNativeWindowsEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { native_windows_enabled: enabled });
+}
+
+export function putSpotlightAppsEnabled(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { spotlight_apps_enabled: enabled });
 }
 
 export function putChromiumWindowsEnabled(enabled: boolean): Promise<Prefs> {
@@ -2232,10 +2283,6 @@ export function putClaudeStrictMcpEnabled(enabled: boolean): Promise<Prefs> {
 
 export function putClaudeMaxConcurrentSessions(max: number): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { claude_max_concurrent_sessions: max });
-}
-
-export function putChatAutofoldEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { chat_autofold_enabled: enabled });
 }
 
 export function putChatRecapEnabled(enabled: boolean): Promise<Prefs> {
@@ -2824,6 +2871,10 @@ export interface RegistryResult {
   builtin_registry: string; // path (back-compat)
   user_registry: string; // path (back-compat)
   error?: string | null;
+  // `error` split by file: only the user's registry.json has an in-app fix
+  // (repairTemplateRegistry); the packaged one heals on restart.
+  user_error?: string | null;
+  core_error?: string | null;
 }
 
 export function getTemplateRegistry(): Promise<RegistryResult> {
@@ -3020,6 +3071,23 @@ export interface AppFileProbe {
   has_preview: boolean;
   readme?: string | null;
   metadata?: AppFileMetadata | null;
+  /** The experts the app brings (its packed `expert-*.fusedexpert` files, probed): a row that could not be read
+   *  carries only `error`, and never blocks the install. */
+  experts?: AppFileExpert[];
+}
+
+export interface AppFileExpert {
+  /** The id the app's page declares. */
+  id?: string;
+  name?: string;
+  about?: string;
+  skills?: number;
+  /** What installing does with it here (appfile.packed_experts): new | update | same | source | removed |
+   *  elsewhere (another copy of this app on this Mac is its home) | off. */
+  state?: string;
+  /** For `elsewhere`: the name of the app folder that provides it. */
+  provider?: string;
+  error?: string;
 }
 
 export interface AppFileInstallResult extends AppFileProbe {
@@ -3035,6 +3103,25 @@ export interface AppFileInstallResult extends AppFileProbe {
 
 export function getAppFileProbe(path: string, opts?: { signal?: AbortSignal }): Promise<AppFileProbe> {
   return getJson<AppFileProbe>("/api/appfile/install?path=" + encodeURIComponent(path), opts);
+}
+
+export interface AppFileCopyResult {
+  action: "copied";
+  name: string;
+  /** The new app's folder, `app/<slug(name)>` (absolute). */
+  path: string;
+  app_id: string | null;
+  entry: string;
+  entry_view: string;
+  entry_embed: string;
+}
+
+/** Install the `.fused` at `file` as a NEW, independent app called `name`
+ *  beside the installed copy: its own app id and title, no install record,
+ *  so it never takes this file's updates. Throws (409) when the name's
+ *  folder exists. */
+export function installAppFileCopy(file: string, name: string): Promise<AppFileCopyResult> {
+  return postJson<AppFileCopyResult>("/api/appfile/install/copy", { file, name });
 }
 
 /** Install (or update) the `.fused` at `file`. A warn state answers 409 with
@@ -3077,6 +3164,15 @@ export async function saveAppFileToDisk(
   // app folder's own name server-side when omitted or blank.
   name?: string,
 ): Promise<string> {
+  return (await exportAppFileToDisk(path, name)).path;
+}
+
+/** `saveAppFileToDisk`, plus what the export packed of the app's own experts
+ *  (`experts`, experts/owned.py `pack`; absent from a server without them). */
+export async function exportAppFileToDisk(
+  path: string,
+  name?: string,
+): Promise<{ path: string; experts: PackedExperts | null }> {
   const form = new FormData();
   form.set("path", path);
   if (name) form.set("name", name);
@@ -3096,7 +3192,7 @@ export async function saveAppFileToDisk(
     throw new Error(message);
   }
   const data = await res.json();
-  return data.path as string;
+  return { path: data.path as string, experts: (data.experts as PackedExperts | undefined) ?? null };
 }
 
 // Download the `.fused` at an http(s) `url` into ~/.fused-render/downloads
@@ -3318,6 +3414,8 @@ export interface UninstallPreflight {
   tasks: number;
   // Bot builds whose folder this is.
   bots: string[];
+  // Experts this app owns (experts/owned.py `owned_by`): kept as the user's own by default, or removed too.
+  experts?: { id: string; name: string; memory_lines: number; skills: number }[];
 }
 
 export function getUninstallPreflight(path: string): Promise<UninstallPreflight> {
@@ -3335,15 +3433,18 @@ export interface UninstallResult {
   data_kept_at: string | null;
   trashed_to?: string;
   archived?: number;
+  // The app's own experts after the uninstall: removed (`remove_experts`) or kept; `error` one that could not be.
+  experts?: { id: string; name: string; removed: boolean; error?: string }[];
 }
 
 /** Remove the app from every list and, for a workspace folder, from disk:
  *  the whole folder (`keep_data: false`, Trash — 501 means the OS has no bin
  *  for this path and nothing was removed: offer `mode: "delete"`), or its
- *  files and git only, leaving `.fused/` (`keep_data: true`). */
+ *  files and git only, leaving `.fused/` (`keep_data: true`). The experts the
+ *  app owns stay as the user's own unless `remove_experts`. */
 export function uninstallApp(
   path: string,
-  opts: { keep_data?: boolean; mode?: "trash" | "delete" } = {},
+  opts: { keep_data?: boolean; mode?: "trash" | "delete"; remove_experts?: boolean } = {},
 ): Promise<UninstallResult> {
   return postJson<UninstallResult>("/api/apps/uninstall", { path, ...opts });
 }
@@ -5769,6 +5870,8 @@ export interface HubSearchResult {
   query: { q: string; task: string; capability?: string; sort: string; limit: number };
   /** Present INSTEAD of results when the Hub could not be reached or refused. */
   error?: string;
+  /** `hf-login` when the Hub refused for want of a token (platform/lib/fixes). */
+  fix?: string;
   endpoint?: string;
   authenticated?: boolean;
   facets?: HubSearchFacets;

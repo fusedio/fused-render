@@ -25,7 +25,7 @@ import {
 } from "@platform/lib/api";
 import type { StatResult, TemplateEntry, RegistryEntryForPath } from "@platform/lib/api";
 import { captureAppPreview, cropRect } from "@platform/lib/appShot";
-import { confirmLeave, navigate, navigateUrl, urlForFsPath, viewUrlForFsPath, embedUrlForFsPath, replaceSearch, IS_EMBED, IS_FOREIGN_EMBED, IS_PREVIEW, IS_WS_FRAME, NO_SIDE_PANE } from "@platform/lib/router";
+import { confirmLeave, navigate, navigateUrl, urlForFsPath, viewUrlForFsPath, embedUrlForFsPath, replaceSearch, IS_EMBED, IS_FOREIGN_EMBED, IS_PREVIEW, IS_WS_FRAME, NO_SIDE_PANE, WS_ROLE } from "@platform/lib/router";
 import { explainErrorPrompt, explainWithAi } from "@platform/lib/explain-with-ai";
 import { useUrlVersion } from "@platform/lib/hooks";
 import { formatSize, formatMtimeFull, basename } from "@platform/lib/format";
@@ -57,7 +57,9 @@ import { dismissNotification, dismissPopup, notify } from "@platform/lib/notific
 import { syncRegistryToast, troubleReport } from "@platform/lib/trouble";
 import { templateModeIcon, modeTitle, KNOWN_SENTINEL_MODES } from "@apps/explorer/ModeSwitcher";
 import { embedSrc } from "@platform/lib/layout-codec";
-import { askInWorkspace, openInWorkspace, useWorkspacePlace } from "@platform/lib/workspace-bridge";
+import { askInWorkspace, openInNewTab, openInWorkspace, takeWorkspaceModeSwitch, useWorkspacePlace } from "@platform/lib/workspace-bridge";
+import { flushedBeforeSwitch, isAppPath, modeSwitchQuery } from "@apps/explorer/lib/frame-mode-url";
+import { TabModeUrl, type ModeAskAnswer } from "@apps/explorer/TabModeUrl";
 import { nodeOfFile, nodePageShot, type NodeOfFile } from "@apps/explorer/lib/node-shot";
 import { useCanvasPageShotResponder } from "@apps/claude/shots/canvas-page-shot-responder";
 import {
@@ -285,6 +287,12 @@ export function shareRow(args: {
   ];
 }
 
+// "Open in New Tab": a tab of the host in a workspace (§56 WS-51), else a
+// browser tab (a native window in the desktop app).
+function openNewTab(url: string): void {
+  if (!openInNewTab(url)) window.open(url, "_blank", "noopener");
+}
+
 // THE FILE MENU FOR A REMOTE LOCATION (`remoteUrl`, RemoteView.tsx): the file
 // on screen is the cache's local copy of an `s3://` object, and every verb of
 // the ordinary menu — rename, delete, duplicate, cut, reveal, share, open in
@@ -296,7 +304,7 @@ function remoteFileMenu(remoteUrl: string): MenuEntry[] {
       {
         label: "Open in New Tab",
         icon: MenuIcons.newTab,
-        onClick: () => window.open(urlForFsPath(remoteUrl), "_blank", "noopener"),
+        onClick: () => openNewTab(urlForFsPath(remoteUrl)),
       },
     ],
     copy: [
@@ -667,7 +675,7 @@ function usePreviewFileMenu(
       {
         label: "Open in New Tab",
         icon: MenuIcons.newTab,
-        onClick: () => window.open(urlForFsPath(fsPath), "_blank", "noopener"),
+        onClick: () => openNewTab(urlForFsPath(fsPath)),
       },
       // Absent where no TerminalDrawer is mounted to open (an embedded pane,
       // App.tsx) or on Windows, where the drawer's shell isn't offered.
@@ -763,7 +771,7 @@ function usePreviewFileMenu(
                   tone: "error",
                 })
               ),
-            onOpenInNewTab: () => window.open(urlForFsPath(crumb), "_blank", "noopener"),
+            onOpenInNewTab: () => openNewTab(urlForFsPath(crumb)),
           })
         : barMenuItems(),
     });
@@ -820,6 +828,10 @@ function usePreviewFileMenu(
 // Both rules live in lib/mode-visibility so every mode surface resolves the
 // same way; `templates` here is already the visible list, so a gate-denied
 // `_mode` lands on the default exactly like an unknown one.
+// A page in a workspace TAB (not the panel's frames): its `_mode` and `view`
+// are the tab's (§56 WS-25, WS-46; lib/frame-mode-url).
+const IN_TAB = WS_ROLE === "tab";
+
 function defaultTemplate(templates: TemplateEntry[]): TemplateEntry {
   return defaultMode(templates) as TemplateEntry;
 }
@@ -1008,6 +1020,13 @@ function TemplatePreview({
   // content modes, as in a pane. Stage 2's "open this chat on the right"
   // hooks in here.
   const splitCapable = !!actionsInTopbar && !stat.is_dir && !IS_EMBED && !IS_WS_FRAME && !NO_SIDE_PANE && !remoteUrl;
+  // …AND IN A WORKSPACE TAB the shown content frame is what the window's
+  // panel chat marks (SPEC §56 WS-55): the same single-file preview
+  // `splitCapable` describes, minus only the workspace-frame exclusion — there
+  // is no sidebar here, the HOST's panel reads the mark down through the tab.
+  // Never a Git view: that is a page of its own whose "content" is the Git
+  // UI, which the panel photographs like any other page but does not mark.
+  const tabAnnotatable = IN_TAB && !!actionsInTopbar && !stat.is_dir && !IS_EMBED && !NO_SIDE_PANE && !remoteUrl;
   const parts = partitionModes(offered);
 
   // --- the BORROWED companion `git`, and the parent's `mcp`, from this file's parent folder -
@@ -1152,6 +1171,19 @@ function TemplatePreview({
   useEffect(() => {
     if (mode !== activeMode) setModeState(activeMode);
   }, [mode, activeMode]);
+
+  // What a tab's URL is kept to (`TabModeUrl`, below): in a tab frame only.
+  // A failed parent probe is no answer (lib/dir-mode `failed`): a `_mode=git`
+  // is never dropped on one.
+  const tabModeUrl = IN_TAB ? (
+    <TabModeUrl
+      settled={conditions !== null && !(wsFileGit && !ownGit && (parentGit.pending || parentGit.failed)) && !isPending(entry)}
+      known={Array.from(new Set([...contentModes, ...partitionModes(templates).content].map((t) => t.mode))).join(",")}
+      active={entry.mode}
+      defaultMode={defaultEntry.mode}
+      onSwitch={(m) => askedSwitch(m)}
+    />
+  ) : null;
 
   // --- `_side`: which companion the sidebar shows, ABSENT = OPEN (D326) ------
   // Read from the URL at mount as a REQUEST — open/shut plus the companion named,
@@ -1373,6 +1405,7 @@ function TemplatePreview({
           newTask: { target: fsPath, waiting: null, on: null },
           fileModes: {
             path: fsPath,
+            mode: entry.mode,
             rev: snapshotSha ?? "",
             // Git is a mode of the tab's menu only — no rail door (WS-21).
             doors: contentModes
@@ -1820,6 +1853,14 @@ function TemplatePreview({
     // Unresolved gate: not selectable (the switcher disables it too).
     const target = contentModes.find((t) => t.mode === next);
     if (target && isPending(target)) return;
+    // IN A TAB, A SWITCH ONTO A PAGE ANOTHER TAB SHOWS (Listing or a file's
+    // mode ⇄ Git beside a tab on the other, §56 WS-46) is the host's: it shows
+    // that tab, and this one stays exactly as it is — asked before anything
+    // here moves (no spinner, no flash of the other mode).
+    if (IN_TAB) {
+      const search = modeSwitchQuery(location.search, next, defaultEntry.mode, true, isAppPath(location.pathname));
+      if (takeWorkspaceModeSwitch(location.pathname + (search ? "?" + search : ""), defaultEntry.mode)) return;
+    }
     switching.current = true;
     setSwitchingTo(next);
     try {
@@ -1828,6 +1869,17 @@ function TemplatePreview({
       switching.current = false;
       setSwitchingTo(null);
     }
+  };
+
+  // THE HOST'S ASK (TabModeUrl, in a tab): another tab picked `m` onto this
+  // page. Run by the ordinary switch — flush first — once nothing else is.
+  const askedSwitch = (m: string): ModeAskAnswer => {
+    const t = contentModes.find((x) => x.mode === m);
+    if (!t) return "drop";
+    if (switching.current || isPending(t)) return "wait";
+    if (m === activeMode) return "drop";
+    void setMode(m);
+    return "now";
   };
 
   const doSetMode = async (next: string) => {
@@ -1849,23 +1901,20 @@ function TemplatePreview({
     // detached) editor buffer would be a no-op that silently loses edits.
     const frame = document.querySelector<HTMLIFrameElement>(".preview-body iframe.is-shown");
     const flush = frame?.contentWindow && (frame.contentWindow as any).__fusedFlushEdits;
-    if (typeof flush === "function") {
-      try {
-        const res = await Promise.race([
-          flush(),
-          new Promise((r) => setTimeout(() => r({ ok: false }), 10000)),
-        ]);
-        if (res && (res as { ok: boolean }).ok === false) return;
-      } catch {
-        return;
-      }
-    }
+    // Awaited only when there is something to flush, as before: a page with no
+    // editor switches in the same tick.
+    if (typeof flush === "function" && !(await flushedBeforeSwitch(flush))) return;
     if (location.pathname !== startedAt) return; // navigated away mid-flush
-    const params = new URLSearchParams(location.search);
-    // Selecting the default mode DELETES _mode (clean URLs); any other mode sets it.
-    if (next === defaultEntry.mode) params.delete("_mode");
-    else params.set("_mode", next);
-    const search = params.toString();
+    // …and, in a tab, asked again: another tab may have come onto that page
+    // while the flush ran (WS-46).
+    if (IN_TAB) {
+      const after = modeSwitchQuery(location.search, next, defaultEntry.mode, true, isAppPath(location.pathname));
+      if (takeWorkspaceModeSwitch(location.pathname + (after ? "?" + after : ""), defaultEntry.mode)) return;
+    }
+    // Selecting the default mode DELETES _mode (clean URLs); any other mode
+    // sets it. In a tab frame the mode left's `view` goes too (Reader's,
+    // lib/frame-mode-url).
+    const search = modeSwitchQuery(location.search, next, defaultEntry.mode, IN_TAB, isAppPath(location.pathname));
     replaceSearch(location.pathname + (search ? "?" + search : ""));
     setModeState(next);
   };
@@ -2460,6 +2509,7 @@ function TemplatePreview({
 
   return (
     <>
+      {tabModeUrl}
       {folderBox && <FileSearchField active folder fsPath={fsPath} />}
       {actionsInTopbar ? (
         <TopbarActions>{headerActions}</TopbarActions>
@@ -2678,8 +2728,22 @@ function TemplatePreview({
                      gate, the fallback card — no frame renders and the mark is
                      simply absent, which is exactly how the template is told
                      there is nothing to annotate. */
+                  /* In a workspace TAB (`tabAnnotatable`) the same mark, for the
+                     same contract, answers the window's panel chat instead
+                     (SPEC §56 WS-55) — nothing inside a tab reads it: no chat
+                     mounts in a tab (WS-25), `annotateTargetFrame` is read only
+                     by the sidebar and the node-shot responder, both gated on
+                     `splitCapable`, and the revision mark below keeps its own
+                     condition. In a tab the mark also waits out a view
+                     switch (`m === activeMode`): the chat names the page by
+                     the tab's url, whose `_mode` is the NEW view from the
+                     click on, while the held swap still shows the OLD view's
+                     frame — a note made in that window took the new view's
+                     identity with the old view's anchor (review, PR #2616).
+                     The panel's tools stay drawn, disabled, until the new
+                     frame is shown. */
                   data-fused-annotate-target={
-                    splitCapable && m === shown ? "" : undefined
+                    (splitCapable || (tabAnnotatable && m !== "git" && m === activeMode)) && m === shown ? "" : undefined
                   }
                   /* The REVISION capability, and a second mark rather than a
                      second reading of the one above: they are stamped under the

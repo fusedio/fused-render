@@ -15,6 +15,7 @@ const char kScriptMessage[] = "fused.scriptMessage";
 const char kPointerLockRequest[] = "fused.pointerLock.request";
 const char kPointerLockState[] = "fused.pointerLock.state";
 const char kPointerLockMove[] = "fused.pointerLock.move";
+const char kResizeAck[] = "fused.resize.ack";
 
 namespace {
 
@@ -225,6 +226,61 @@ class PointerLockHandler : public CefV8Handler {
   IMPLEMENT_REFCOUNTING(PointerLockHandler);
 };
 
+// ---- resize acknowledgement ---------------------------------------------------
+//
+// During a live resize the view holds the window's frame until the page has
+// drawn at the new size (FRChromiumView.mm). Nothing in CEF reports that for
+// a windowed browser, so the main frame does: two animation frames after each
+// `resize` — the first runs before the new-size frame is drawn, the second
+// once it has gone to the compositor — it sends its size in device pixels.
+// Once at start too, so the view knows this document answers. Only the
+// latest resize's report is sent: an older one still in flight would read
+// the NEWER size before that size has drawn and end the view's wait early.
+const char kResizeAckShim[] = R"JS((function (send) {
+  'use strict';
+  var generation = 0;
+  function report() {
+    var current = ++generation;
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () {
+        if (current !== generation) return;
+        send(window.innerWidth, window.innerHeight, window.devicePixelRatio || 1);
+      });
+    });
+  }
+  window.addEventListener('resize', report, { passive: true });
+  report();
+}))JS";
+
+// `send(w, h, dpr)` of the resize shim.
+class ResizeAckHandler : public CefV8Handler {
+ public:
+  ResizeAckHandler() = default;
+
+  bool Execute(const CefString& function,
+               CefRefPtr<CefV8Value> object,
+               const CefV8ValueList& arguments,
+               CefRefPtr<CefV8Value>& retval,
+               CefString& exception) override {
+    CefRefPtr<CefV8Context> context = CefV8Context::GetCurrentContext();
+    CefRefPtr<CefFrame> frame = context ? context->GetFrame() : nullptr;
+    if (!frame || arguments.size() < 3) return false;
+    CefRefPtr<CefProcessMessage> msg = CefProcessMessage::Create(kResizeAck);
+    CefRefPtr<CefListValue> list = msg->GetArgumentList();
+    for (size_t i = 0; i < 3; ++i) {
+      list->SetDouble(i, arguments[i]->IsDouble() || arguments[i]->IsInt()
+                             ? arguments[i]->GetDoubleValue()
+                             : 0);
+    }
+    frame->SendProcessMessage(PID_BROWSER, msg);
+    retval = CefV8Value::CreateUndefined();
+    return true;
+  }
+
+ private:
+  IMPLEMENT_REFCOUNTING(ResizeAckHandler);
+};
+
 }  // namespace
 
 void FRCefApp::OnBeforeCommandLineProcessing(const CefString& process_type,
@@ -309,6 +365,18 @@ void FRCefApp::OnContextCreated(CefRefPtr<CefBrowser> browser,
     CefRefPtr<CefV8Value> deliver = install->ExecuteFunction(nullptr, args);
     if (deliver && deliver->IsFunction()) {
       pointer_lock_[frame->GetIdentifier().ToString()] = {context, deliver};
+    }
+  }
+
+  // The resize acknowledgement, main frame only (see kResizeAckShim).
+  if (frame->IsMain()) {
+    CefRefPtr<CefV8Value> installAck;
+    CefRefPtr<CefV8Exception> ackError;
+    if (context->Eval(kResizeAckShim, CefString(), 0, installAck, ackError) && installAck &&
+        installAck->IsFunction()) {
+      CefV8ValueList args;
+      args.push_back(CefV8Value::CreateFunction("send", new ResizeAckHandler()));
+      installAck->ExecuteFunction(nullptr, args);
     }
   }
 
