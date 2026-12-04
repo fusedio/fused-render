@@ -599,7 +599,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // Everything that is not primary nav lives in the bottom menu: the settings
   // pages and the Help flyout (shell/settings-menu, shared with the tab
   // strip's + menu so the two lists are one).
-  const menuEntries = settingsMenuEntries(canvasesEnabled);
+  const menuEntries = settingsMenuEntries();
 
   // The trigger (and its rail icon) is the only sidebar chrome that can show
   // "you are on one of the menu's pages" — highlight it on any of them.

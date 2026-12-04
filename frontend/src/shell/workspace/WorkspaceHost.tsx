@@ -121,6 +121,9 @@ import {
   parseRight,
   openMovesTab,
   planOpen,
+  hopStaysInTab,
+  showNavigates,
+  type HopHint,
   readFrameLoc,
   annotatePageOf,
   findTabByPageKey,
@@ -505,7 +508,7 @@ export default function WorkspaceHost({
     const same = findTabByPlace(tabPages(), p.key, st.active);
     if (same && p.url) {
       if (same !== st.active) activate(same, "push");
-      return void open(p.url);
+      return void navigateTab(same, p.url);
     }
     if (p.url) open(p.url, { newTab: true });
   };
@@ -982,9 +985,12 @@ export default function WorkspaceHost({
       void navigateUrl(url);
       return;
     }
+    // EVERY OPEN IS A NEW TAB OR THE TAB ALREADY THERE (D1585): never the tab
+    // on screen taken over, so its leave guard is never asked (nothing there
+    // is left). A page's own hops stay in its tab before they get here
+    // (`takeHop`, `hopStaysInTab`); Shift (`newTab`) asks for what this does.
     const urls = st.order.map((id) => st.tabs.get(id)?.url ?? HOME_URL);
-    const activeIdx = Math.max(0, st.order.indexOf(st.active));
-    const plan = planOpen(urls, activeIdx, url, opts?.newTab === true, st.tabs.get(st.active)?.pinned === true);
+    const plan = planOpen(urls, url);
     if (plan.kind === "activate") {
       const id = st.order[plan.index];
       activate(id, "push");
@@ -994,14 +1000,10 @@ export default function WorkspaceHost({
       else if (riding) pend(id, riding, null);
       return;
     }
-    if (plan.kind === "append") {
-      const t = addTab(url);
-      const riding = armFor(t.id, url, false, armed);
-      if (riding) pend(t.id, riding, null);
-      activate(t.id, "push");
-      return;
-    }
-    navigateTab(st.active, url, opts?.call, armFor(st.active, url, false, armed));
+    const t = addTab(url);
+    const riding = armFor(t.id, url, false, armed);
+    if (riding) pend(t.id, riding, null);
+    activate(t.id, "push");
   };
 
   // A NEW TAB (WS-44, the strip's + and ⌘T): the + menu of kinds (owner,
@@ -1272,7 +1274,9 @@ export default function WorkspaceHost({
   // A hop the PANEL takes answers whether it went (`openRightView`: a chat
   // there may refuse the leave) — what a rail card's Open waits for before it
   // lets its pin go (ClaudeRail `onOpenChat`); a page's hop answers nothing.
-  const openHref = (raw: string, opts?: { newTab?: boolean; call?: NavCall }): Promise<boolean> | void => {
+  // `from`: the window of the page that asked (workspace-bridge
+  // `openInWorkspace`) — a hop on that tab's own page stays in it (D1585).
+  const openHref = (raw: string, opts?: { newTab?: boolean; call?: NavCall; from?: Window }): Promise<boolean> | void => {
     // A HOP WHILE THE TASKS FORM IS UP is the form's own (it covers the
     // window): its task's chat, "Back to chat", Open in Tasks. The form goes
     // and the keyboard follows the hop, not back to its tab (WS-49) — ONCE
@@ -1282,12 +1286,12 @@ export default function WorkspaceHost({
     const leaveForm = () => tellLater(R.desk.leave(), false);
     // Asked BEFORE the open (which moves the strip): would it navigate the
     // tab whose page asked for the form up?
-    const formAskerMovedBy = (url: string, newTab: boolean): boolean => {
+    const formAskerMovedBy = (url: string): boolean => {
       const d = R.desk.current;
       if (!d || d.req.kind !== "form") return false;
       const urls = st.order.map((id) => st.tabs.get(id)?.url ?? HOME_URL);
       const self = st.order.findIndex((x) => frames.get(x)?.contentWindow === d.win);
-      return openMovesTab(urls, Math.max(0, st.order.indexOf(st.active)), url, self, newTab, st.tabs.get(st.active)?.pinned === true);
+      return openMovesTab(urls, url, self);
     };
     const thenLeave = (went: Promise<boolean>) =>
       went.then((ok) => {
@@ -1319,7 +1323,13 @@ export default function WorkspaceHost({
     // only shows or appends ANOTHER tab (a sidebar link to an open tab), or a
     // foreign address (a browser window), leaves that tab on its page: the
     // form stays.
-    if (n && n.kind === "same" && (isWizard(n.url) || formAskerMovedBy(gitSideAsMode(n.url), opts?.newTab === true))) leaveForm();
+    if (n && n.kind === "same" && (isWizard(n.url) || formAskerMovedBy(gitSideAsMode(n.url)))) leaveForm();
+    // A HOP ON THE ASKING TAB'S OWN PAGE stays in that tab (D1585): App
+    // Doctor's "Open in git" on a folder's listing is its Git mode.
+    if (n && n.kind === "same" && opts?.from && !isWizard(n.url) && !ownTabKind(n.url)) {
+      const self = st.order.findIndex((x) => frames.get(x)?.contentWindow === opts.from);
+      if (self >= 0 && hopInTab(self, gitSideAsMode(n.url), undefined, true) !== null) return;
+    }
     // `_side=git` opens the page in its Git mode (`open`, WS-25).
     open(raw, opts);
   };
@@ -1338,16 +1348,49 @@ export default function WorkspaceHost({
     return true;
   };
 
-  // A FRAME'S HOP (workspace-bridge `takeHop`): true when the host took it.
-  const takeHop = (raw: string, role: WsRole, win?: Window): boolean => {
-    const n = normalizeOpenUrl(raw, location.href);
-    if (!n || n.kind !== "same" || isWizard(n.url)) return false;
-    // `_side=git` is the page's Git mode here (WS-25): the host opens it as
-    // that (`open`), or the frame would push the `_side` it never draws.
-    if (gitSideAsMode(n.url) !== n.url) {
-      open(n.url);
+  // A HOP TAB `self`'s OWN PAGE MAKES TO `url` (D1585): null when it leaves
+  // the page (cross-page: the caller opens it by the open rules — a new tab,
+  // or the tab already on that address); else it stays in this tab, and the
+  // answer is whether the host took it — true when another tab already
+  // showed that page and was shown instead (WS-46: a crumb or a Git switch
+  // onto a page another tab holds; the asking tab stays where it is), or the
+  // host moved the tab itself (`navigate`: the page did not push it, or a
+  // `_side=git` the page would push as it is); false: the page goes there
+  // itself, its leave guard asking first.
+  const hopInTab = (self: number, url: string, hint: HopHint | undefined, navigate: boolean): boolean | null => {
+    const id = st.order[self];
+    const asker = id === undefined ? undefined : st.tabs.get(id);
+    if (!asker || !hopStaysInTab(asker.url, url, hint, asker.pinned)) return null;
+    const urls = st.order.map((x) => st.tabs.get(x)?.url ?? HOME_URL);
+    const hit = tabAlreadyOn(urls, self, url);
+    if (hit !== -1) {
+      // …and a hop that only asks that tab for another mode switches it by
+      // its page's own switch (its edits flushed first), not by a load.
+      const mode = modeOnlyHop(urls[hit], url);
+      const other = st.order[hit];
+      if (mode !== null) showOnMode(modeHost, other, mode, stripHash(url));
+      else {
+        activate(other, "push");
+        if (showNavigates(urls[hit], url)) navigateTab(other, url);
+      }
       return true;
     }
+    if (!navigate) return false;
+    navigateTab(id, url);
+    return true;
+  };
+
+  // A FRAME'S HOP (workspace-bridge `takeHop`): true when the host took it.
+  // `hint`: what the hop's call says of it (a folder, a replace) — the tab's
+  // own page decides whether it stays in its tab (`hopStaysInTab`, D1585).
+  const takeHop = (raw: string, role: WsRole, win?: Window, hint?: HopHint): boolean => {
+    const n = normalizeOpenUrl(raw, location.href);
+    if (!n || n.kind !== "same" || isWizard(n.url)) return false;
+    // `_side=git` is the page's Git mode here (WS-25): opened as that, or the
+    // frame would push the `_side` it never draws.
+    const url = gitSideAsMode(n.url);
+    const gitSide = url !== n.url;
+    const self = win ? st.order.findIndex((x) => frames.get(x)?.contentWindow === win) : -1;
     // THE TASKS AND THE BOTS PAGE ARE EACH A TAB OF ITS OWN (WS-49, WS-50): a
     // hop to one from any other page opens it by the open rules — that tab,
     // or a new one — and the page that asked stays where it is. Only that
@@ -1355,15 +1398,14 @@ export default function WorkspaceHost({
     // it, its own `?peek=` spent), the Bots tab (another bot, its Apps, its
     // own landing on the selected bot) — and its address follows, as any
     // tab's.
-    const own = ownTabKind(n.url);
+    const own = ownTabKind(url);
     if (own) {
-      const self = st.order.find((x) => !!win && frames.get(x)?.contentWindow === win);
-      const at = self ? st.tabs.get(self)?.url : undefined;
+      const at = self >= 0 ? st.tabs.get(st.order[self])?.url : undefined;
       if (role === "tab" && at !== undefined && ownTabKind(at) === own) return false;
-      open(n.url);
+      open(url);
       return true;
     }
-    const place = classifyNav(n.url);
+    const place = classifyNav(url);
     if (place.side === "right") {
       void openRightView(place.view);
       return true;
@@ -1375,36 +1417,26 @@ export default function WorkspaceHost({
         return true;
       }
     }
-    // From the panel, every page opens on the left (never inside the panel).
+    // From the panel, every page opens on the left (never inside the panel):
+    // a new tab, or the tab already on it.
     if (role === "panel") {
-      open(n.url);
+      open(url);
       return true;
     }
-    // A TAB'S OWN HOP TO A PAGE ANOTHER TAB SHOWS (WS-46) is an open of that
-    // page (WS-5): the tab on it is shown and this one stays where it is —
-    // one history step, and never two tabs on one page.
-    if (win) {
-      const urls = st.order.map((x) => st.tabs.get(x)?.url ?? HOME_URL);
-      const self = st.order.findIndex((x) => frames.get(x)?.contentWindow === win);
-      const hit = tabAlreadyOn(urls, self, n.url);
-      if (hit !== -1) {
-        // …and a hop that only asks that tab for another mode switches it by
-        // its page's own switch (its edits flushed first), not by a load.
-        const mode = modeOnlyHop(urls[hit], n.url);
-        if (mode !== null) showOnMode(modeHost, st.order[hit], mode, stripHash(n.url));
-        else open(n.url);
-        return true;
-      }
-      // A PINNED TAB'S HOP TO ANOTHER PAGE opens it in a new tab (owner,
-      // 2026-12-02: "like Home"); the pinned tab stays where it is. Its own
-      // modes and params stay in it (`samePath`).
-      const asker = self >= 0 ? st.tabs.get(st.order[self]) : undefined;
-      if (asker?.pinned && !samePinnedPage(asker.url, n.url)) {
-        open(n.url, { newTab: true });
-        return true;
-      }
+    // A frame the host cannot place (gone mid-hop): its own push, unless it
+    // would push the `_side`.
+    if (self < 0) {
+      if (!gitSide) return false;
+      open(url);
+      return true;
     }
-    return false;
+    // A HOP ON THE TAB'S OWN PAGE stays in it (a pinned tab's — Home's — only
+    // on its very page, WS-7); one to ANOTHER PAGE opens by the open rules,
+    // and this tab stays where it is (D1585).
+    const inTab = hopInTab(self, url, hint, gitSide);
+    if (inTab !== null) return inTab;
+    open(url, { newTab: true });
+    return true;
   };
 
   // A TAB SWITCHING ITS OWN MODE ONTO A PAGE ANOTHER TAB SHOWS (WS-46,
@@ -1874,10 +1906,10 @@ export default function WorkspaceHost({
   useLayoutEffect(() => {
     registerWorkspaceImpl({
       openPage: (url, opts) => live.current.open(String(url), { newTab: opts?.newTab }),
-      openHref: (url, opts) => live.current.openHref(String(url), { newTab: opts?.newTab }),
+      openHref: (url, opts) => live.current.openHref(String(url), { newTab: opts?.newTab, from: opts?.from }),
       openInNewTab: (url) => live.current.openInNewTab(String(url)),
       openRight: (view, opts) => void live.current.openRightView(parseRight(view), opts?.replace ? "replace" : "push"),
-      takeHop: (url, role, win) => live.current.takeHop(String(url), role, win),
+      takeHop: (url, role, win, hint) => live.current.takeHop(String(url), role, win, hint),
       takeModeSwitch: (win, url, defaultMode, how) =>
         live.current.takeModeSwitch(win, String(url), String(defaultMode), how === "dry" || how === "settle" ? how : undefined),
       adoptArrival: (win, url) => live.current.adoptArrival(win, String(url)),

@@ -51,6 +51,8 @@
      it where the tab joins the page — a border would show through. */
   box-shadow: inset 0 -1px 0 var(--chrome-rule);
 }
+/* The macOS titlebar over a host paints the same mix (mac_window.py
+   TITLEBAR_STRIP_BLACK) so window chrome and strip read as one band. */
 :root {
   --ws-strip-bg: color-mix(in srgb, #000 55%, var(--bg));
 }

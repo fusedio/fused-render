@@ -13488,20 +13488,45 @@ nothing here exists and nothing changes.
   hidden to its polls (`_fusedTabHidden`, `fused:tab-visibility`). After a switch the shown
   frame takes focus. A tab not loaded yet (a reload mounts only the shown one)
   is labelled from the entry's remembered title, else its page's own name.
-- **WS-4 Same page, one tab.** Two urls name the same page when their decoded
-  pathnames match (`/` is `/home`); for a non-SPA page (`/render`) and the
-  explorer's `_panel`/`_tab` routes the query counts too.
-- **WS-5 Opening.** A same-origin page (a sidebar row, a notification, the
-  brand row, a frame's hop forwarded up) opens by these rules, in order: a tab
-  already on that page is activated, and navigated too when the request
-  carries its own query or hash that differs from where the tab is; Shift+click
-  on a sidebar or Settings-menu link opens a new tab at the end; from Home, a
-  new tab at the end; otherwise the active tab goes there, by re-running the
-  navigation call inside its frame (its leave guard asks there). A foreign
-  origin opens outside the app. Cmd/Ctrl-click, a middle click and every
-  "Open in new tab" on an in-app page open a new tab too (WS-51, D1557). "That
-  page": the same path, its query and hash aside — but an explorer view's
-  Git mode is a page of its own (WS-25).
+- **WS-4 Same page, same address.** Two urls name the same page when their
+  decoded pathnames match (`/` is `/home`); for a non-SPA page (`/render`) and
+  the explorer's `_panel`/`_tab` routes the query counts too; an explorer
+  view's Git mode is a page of its own (WS-25). Two urls are the same ADDRESS
+  (D1585) when their decoded paths match and their queries are byte for byte
+  the same, the hash aside: `/x` and `/x?sort=name` are one page, two
+  addresses.
+- **WS-5 Opening** (D1585; owner: "anything that will be opened in left side
+  in tab view should be new tab, unless it is already open in which case we
+  show that as active tab"). Every open of a page on the left — a sidebar or
+  rail row, a favourite, a Settings-menu entry, the + menu's and ⌘K's picks,
+  a notification, a card's Open, a place tag, a page link in the panel, and a
+  tab's hop to ANOTHER page (below) — shows the tab already on EXACTLY that
+  address (navigated only to apply a hash the request carries), else opens a
+  new tab at the end. The tab on screen is never taken over, so nothing is
+  left and its leave guard is never asked; Back over the open closes the new
+  tab (WS-9). Four pages are one tab whatever their query: Home (tab 0,
+  WS-7), the Tasks page and the Bots page (WS-49, WS-50) and a canvas editor
+  (one canvas, one frame, WS-46) — the tab on that page is shown, and
+  navigated when the request carries its own query or hash that differs (the
+  Tasks seed and another bot as WS-49 / WS-50 say). Shift+click on a sidebar
+  or Settings-menu link asks for a new tab and gets the same. A foreign origin
+  opens outside the app. Cmd/Ctrl-click, a middle click and every "Open in new
+  tab" on an in-app page are WS-51's (D1557).
+  *In-page hops stay in their tab* (Chrome's in-site navigation). A hop a
+  tab's own page makes stays in that tab when it is on that page: its own
+  page (a param, a hash, a mode — Listing ⇄ Git too —, an app's `view`, a
+  Preferences section, a Claude Code tab, the Bots page's pages, a `/render`
+  app's own params); a section's own sub-pages (AI Models' tabs, the
+  Community's pages); in the explorer a FOLDER — a subfolder, a crumb, the
+  parent, a folder search's landing, from a folder or a file view — or a path
+  whose kind the caller does not know (typed into the path box); a hop that
+  replaces its own entry (a deleted canvas going to its catalog, a rename, a
+  redirect); and any pick in an old `/new-tab` page. Anything else is another
+  page and opens by the rule above — an app, a canvas (from the Canvases page
+  too), another settings page, a FILE opened from a listing or a search, a
+  link to another page — and the asking tab stays where it is. A pinned tab
+  keeps only its very page (WS-7). An in-page hop onto a page another tab
+  already shows shows that tab instead (WS-46).
 - **WS-6 Closing** (D1575). Every tab of the strip closes, the last one too
   — by its ×, Delete on the focused strip, its menu's Close, or ⌘W (Ctrl+W)
   wherever the keyboard is in the window; a pinned tab only on a second ask
@@ -13511,8 +13536,9 @@ nothing here exists and nothing changes.
   must not close the window and every tab with it); with Home the only tab,
   ⌘W is the window's own Close.
 - **WS-7 A pinned tab stays on its page.** A pinned tab's frame (Home's
-  always) never leaves its page: a hop from it to any other page opens that
-  page as a new tab, as does an open while it is the shown tab; a query or
+  always) never leaves its page: a hop from it to any other page — a
+  subfolder and a section's other tab too, which an unpinned tab keeps
+  (WS-5) — opens that page as a new tab; a query or
   mode change on its own page stays in it, as do the Bots page's other bots
   and a `/render` app's own params. A pinned frame found on another page
   anyway (not by Back / Forward) is opened as a tab and put back.
@@ -13741,15 +13767,15 @@ nothing here exists and nothing changes.
   one press outside. Only a favourite's card has a pin, the left cards' rule
   everywhere; in a host, only while the sidebar is collapsed (a pinned
   favourite's icon) or while that card is already held. Every other card has
-  none, and a head drag pins nothing. A click on any other entry loads its
-  page in the tab (WS-5) and puts its card down; its card's Open does the
-  same.
+  none, and a head drag pins nothing. A click on any other entry opens its
+  page by WS-5 (a new tab, or the tab already on it, D1585) and puts its card
+  down; its card's Open does the same.
 - **WS-29 A favourite's click.** A plain click on a favourite — its icon on
-  the COLLAPSED sidebar and its row in the EXPANDED one alike — loads it in
-  the tab by WS-5 and arms it (Update-bookmark); it shows no card. Shift+click
-  opens a new tab, armed too. Its hover card stays; on the collapsed sidebar
+  the COLLAPSED sidebar and its row in the EXPANDED one alike — opens it by
+  WS-5 (a new tab, or the tab on exactly its address, D1585) and arms it
+  (Update-bookmark); it shows no card. Shift+click the same, armed too. Its hover card stays; on the collapsed sidebar
   that card has a pin (a press inside holds it), in the expanded one none.
-  The card's Open loads it in the tab, Shift+Open in a new tab. A favourite with no card (another site, `/api`)
+  The card's Open opens it by WS-5, Shift+Open too. A favourite with no card (another site, `/api`)
   and every favourite with the preview off open on click as before; folder
   rows are unchanged.
 - **WS-30 The shown entry.** The entry whose page the active tab shows (a
@@ -13797,8 +13823,8 @@ nothing here exists and nothing changes.
 - **WS-39 Left cards keep their clicks.** In a host every left card that
   shows a page keeps what is opened in it: a folder, a file or a link opens
   in the card, and Back (in its head once it has gone somewhere) walks it.
-  Open loads the view the card is on in the tab by WS-5, Shift+Open in a new
-  tab; a card still on the page it came up on uses the entry's own Open (a
+  Open opens the view the card is on by WS-5 (a new tab, or the tab on that
+  address, D1585), Shift+Open too; a card still on the page it came up on uses the entry's own Open (a
   favourite's arms it). The Search row's card takes the keyboard in its
   search box when the row's click brings it up.
 - **WS-40 No Back in the panel.** A chat in the panel has no back arrow: its
@@ -13982,10 +14008,13 @@ nothing here exists and nothing changes.
   changes.
 - **WS-46 One canvas, one frame, nothing lost** (D1517; Akshil, 2026-11-29:
   no canvas tab may affect another). Three guards.
-  *A tab moving by itself.* A hop a tab's own page makes to a page ANOTHER
-  tab already shows (WS-4; a click on the Canvases page, a link) is an open
-  of that page (WS-5): that tab is shown, the asking tab stays where it is,
-  one history entry. A change on the tab's own page is never such a hop.
+  *A tab moving by itself.* A hop a tab's own page makes to another page is
+  an open of it (WS-5, D1585: the tab on that exact address, else a new tab;
+  a canvas: the tab on that canvas): the asking tab stays where it is, one
+  history entry. An in-page hop (WS-5) onto a page ANOTHER tab already shows
+  (WS-4; a crumb to a folder another tab holds) shows that tab, the asking
+  tab staying where it is. A change on the tab's own page is never such a
+  hop.
   *A tab switching its own mode* (its mode control, Open With, App Doctor's
   "Open in git") onto a page another tab shows — only a switch across the
   Git view can be one (WS-25: Listing or a file's mode ⇄ Git) — asks the
@@ -14000,7 +14029,8 @@ nothing here exists and nothing changes.
   that one ends). Only a tab with no page to ask (not loaded, or no view
   there to answer) is loaded on that mode instead. A hop that only asks a
   tab for another mode (a link to `<p>?_mode=code` while a tab shows `<p>`)
-  switches that tab the same way. No other tab on that page: the switch
+  switches that tab the same way (D1585: only an in-page hop; from another
+  page it is an open of that address, WS-5). No other tab on that page: the switch
   happens in place, asked again after its flush. A
   tab found on such a page anyway (Back / Forward inside it, a plain anchor)
   is put back where it stood — its landing entry rewritten, in place between
