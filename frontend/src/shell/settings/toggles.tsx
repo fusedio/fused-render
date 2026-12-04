@@ -34,6 +34,7 @@ import { publishLeftRailPeek } from "../left-rail/left-rail-peek-flag";
 import { publishAppSharingEnabled } from "@platform/lib/share-app-flag";
 import { publishLivePreviewsEnabled } from "@platform/lib/live-previews-flag";
 import { publishMonitorEnabled } from "@platform/lib/monitor-flag";
+import { withoutEmbed } from "@platform/lib/settings-modal";
 import { publishExpertsEnabled } from "@platform/lib/experts-flag";
 import {
   publishDefaultPermission,
@@ -334,8 +335,10 @@ export function WorkspaceTabsControl({ prefs, onChange }: PrefControlProps) {
           // SWITCHED OFF FROM INSIDE A TAB: the window comes back as the plain
           // shell on THIS page, not on the host's address — that one still
           // carries `_tabs` / `_right`, which mean nothing there.
+          // From the settings modal (D1582) that is the page itself, not its
+          // chrome-free frame.
           if (next.workspace_tabs?.enabled !== true && top !== window) {
-            top.location.replace(location.pathname + location.search);
+            top.location.replace(withoutEmbed(location.pathname + location.search));
           } else top.location.reload();
         } catch {
           // A cross-origin top (an external page framing this one): reload

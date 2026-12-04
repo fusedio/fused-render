@@ -200,6 +200,11 @@ export interface ModalProps {
   // container is a different (top) document than the one this script's own
   // `document` global points at.
   getContainer?: () => Element | null;
+  /** Bumped by the caller to close the dialog the chassis' own way (the exit
+   *  animation, the busy and dirty guards), as the ✕ would — for a close asked
+   *  from somewhere the chassis cannot hear: the settings modal's framed page
+   *  hearing Escape (D1582). A popover's opener has `popover.closeSignal`. */
+  closeSignal?: number;
   /**
    * POPOVER PRESENTATION (owner, 2026-11-07: the rail's + opens the New task
    * card "like the popover for task chats" — the same card, floating beside
@@ -370,6 +375,7 @@ export function Modal({
   hideClose = false,
   headActions,
   getContainer,
+  closeSignal: closeSignalProp,
   popover,
 }: ModalProps) {
   const titleId = useId();
@@ -585,9 +591,9 @@ export function Modal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attemptClose]);
 
-  // POPOVER: the opener closes it the chassis' own way (the exit animation,
-  // the busy and dirty guards) — `closeSignal` bumped by the opener.
-  const closeSignal = popover?.closeSignal ?? 0;
+  // The caller (or a popover's opener) closes it the chassis' own way (the
+  // exit animation, the busy and dirty guards) — `closeSignal` bumped.
+  const closeSignal = closeSignalProp ?? popover?.closeSignal ?? 0;
   const seenSignal = useRef(closeSignal);
   useEffect(() => {
     if (closeSignal === seenSignal.current) return;

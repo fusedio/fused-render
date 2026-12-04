@@ -28,6 +28,7 @@ import { useExpertsEnabled } from "@platform/lib/experts-flag";
 import { FusedMark } from "@platform/ui/FusedMark";
 import { openSearch, useSearchOpen } from "@shell/search/search-store";
 import { embedUrlForFsPath, navigateUrl, viewUrlForFsPath } from "@platform/lib/router";
+import { openSettingsModal } from "@platform/lib/settings-modal";
 import { currentPageUrl, isWorkspaceHost, workspaceHost } from "@platform/lib/workspace-bridge";
 import { isBrowserHandledClick } from "@platform/lib/appEntry";
 import { ONBOARDING_PATH } from "@shell/onboarding/state";
@@ -348,10 +349,14 @@ function PreferencesPopover({
   const [openSub, setOpenSub] = useState<string | null>(null);
 
   // Picking anything — top level or inside the flyout — closes the WHOLE menu.
+  // A settings page (Skills, Claude Code, Integrations, Preferences) opens as
+  // the window's modal (D1582), the focus going back to the trigger when it
+  // closes; Templates and Canvases are pages. Shift+click never gets here
+  // (PrefsRow leaves it to the browser, a workspace makes it a tab).
   const pick = (entry: PrefsMenuEntry) => {
     onClose();
     if (entry.onPick) entry.onPick();
-    else navigateUrl(entry.href);
+    else if (!openSettingsModal(entry.href, { from: triggerRef.current })) navigateUrl(entry.href);
   };
 
   const showIcon = groupHasIcon(entries);

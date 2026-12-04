@@ -1494,6 +1494,21 @@ in-app affordance to gate.
   endpoint stays** (unchanged contract, TV-4); it is now consumed by the
   Templates view instead of Preferences.
 
+### 20.7 The settings modal (D1582)
+
+- **PF-10** The Settings menu's settings entries — Skills, Claude Code,
+  Integrations, Preferences — open as ONE modal over the window (plain and
+  tabs mode alike), not as a page or a tab; Templates and Canvases stay pages,
+  Help › is unchanged, Shift+click on a row is a tab, and every other link or
+  a typed URL is still the page. The page runs in a frame at `<path>?embed=1`
+  whose element carries `data-settings-modal="1"`; its hops to another of the
+  three pages stay in the frame and replace, any other hop closes the modal and
+  is made by the window. Escape closes it unless the frame spent it, holds it
+  (an open menu, list, popover or dialog) or is typing in a text area (first
+  press leaves it); the ✕ and the scrim close it too, and the focus goes back
+  to the trigger. Size: at most 1100 × 800 with 32px of window round it,
+  the window less 8px below 720px wide or 560px tall; the page scrolls inside.
+
 ---
 
 ## 21. Session Restore — Per-File Last Params (D84) — **REMOVED (D329)**
