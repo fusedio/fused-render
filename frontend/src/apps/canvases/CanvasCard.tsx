@@ -5,8 +5,8 @@
 //
 //   - a 10px-padded plate with a hairline border that brightens on hover, lifts
 //     2px and casts a shadow;
-//   - a 16:9 thumb: the uploaded preview, else (cloned) a minimap of the
-//     canvas drawn from its canvas.toml (CanvasSketch), else one dark map tile
+//   - a 16:9 thumb: the uploaded preview, else a minimap of the canvas
+//     drawn from its local canvas.toml (clone or mirror copy) (CanvasSketch), else one dark map tile
 //     per UDF in the grid shape the count rounds up into, else "No UDFs
 //     present in the canvas";
 //   - overlay actions, each fading in on hover: share link + favourite star top

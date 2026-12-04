@@ -349,9 +349,9 @@ export interface CanvasEntry {
    *  button opens `<workbench origin>/canvas/<token>`. Optional: a disk
    *  baseline written before the field existed lacks it. */
   share_token?: string | null;
-  /** A cloned canvas's layout for the card's minimap (server canvas_sketch);
-   *  null when not cloned or the clone has no readable canvas.toml. Optional:
-   *  older servers omit it. */
+  /** The canvas layout for the card's minimap (server canvas_sketch), from a
+   *  live clone or the mirror's reference copy; null when neither is on disk
+   *  (the lite listing carries no layout). Optional: older servers omit it. */
   sketch?: CanvasSketch | null;
 }
 

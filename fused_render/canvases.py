@@ -2996,11 +2996,11 @@ def api_canvases_list(
                         mtime = st.st_mtime
         canvas["n_udfs"] = n_udfs
         canvas["mtime"] = mtime
-        # The card's minimap, from the clone's canvas.toml (canvas_sketch).
-        # Null when not cloned: the lite listing carries no layout.
-        canvas["sketch"] = (
-            canvas_sketch.sketch(_canvas_dir(env, canvas["name"])) if is_cloned else None
-        )
+        # The card's minimap, from the local canvas.toml (canvas_sketch): a
+        # live clone's, or the reference copy `fused canvas mirror` keeps
+        # fresh at the same path for a canvas not cloned. Null when neither
+        # is on disk: the lite listing carries no layout.
+        canvas["sketch"] = canvas_sketch.sketch(_canvas_dir(env, canvas["name"]))
     return {"canvases": canvases, "stale": stale}
 
 
