@@ -82,6 +82,7 @@ import {
   type WorkbenchEnv,
 } from "./api";
 import { CanvasCard, CanvasCardSkeleton, canvasDisplayName } from "./CanvasCard";
+import { cancelCanvasHero } from "./canvas-hero";
 import { FusedSettingsModal } from "./FusedSettingsModal";
 import { LayoutNotice, MirrorChip, useReferenceMirror } from "./MirrorStatus";
 
@@ -806,6 +807,7 @@ export default function Canvases() {
         );
       }
     } catch (e) {
+      cancelCanvasHero();
       setError((e as Error).message, e);
     }
     setBusy(null);

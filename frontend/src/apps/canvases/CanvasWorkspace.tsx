@@ -236,6 +236,7 @@ import { fixOf, type FixId } from "@platform/lib/fixes";
 import { FixButton } from "@platform/ui/FixButton";
 import { CanvasGhost } from "./CanvasGhost";
 import { ghostFile, ghostSrc } from "./canvas-ghost";
+import { FRAME_BOX_ATTR, HERO_RELEASE_EVENT } from "./canvas-hero";
 import {
   CanvasOwnedError,
   ackDelta,
@@ -790,6 +791,12 @@ export default function CanvasWorkspace({
   // only the token read sets one (409 "not signed in" → `fused-login`), and
   // any other setError replaces the text, so the button cannot outlive it.
   const [errorFix, setErrorFix] = useState<{ text: string; fix: FixId | null } | null>(null);
+  // An error or the takeover notice is what this page shows instead of the
+  // workbench: the card's open transition, still standing in for the ghost,
+  // gives way to it (canvas-hero.tsx).
+  useEffect(() => {
+    if (error || owned) window.dispatchEvent(new Event(HERO_RELEASE_EVENT));
+  }, [error, owned]);
   // The frame's canvas title asked for a rename (`fused-embed-canvas-rename`).
   const [renameOpen, setRenameOpen] = useState(false);
   // A "Fix with Claude" run in flight: the editor iframe attaches to it via
@@ -2714,6 +2721,7 @@ export default function CanvasWorkspace({
         if (event.source !== frameRef.current?.contentWindow) return;
         frameUpRef.current = true;
         setFrameUp(true);
+        window.dispatchEvent(new Event(HERO_RELEASE_EVENT));
         // What this build can capture (`capture: ["canvas","udf","rects"]`
         // from the workbench's `postEmbedHello`); a hello without the list is
         // a build from before the question existed.
@@ -3771,6 +3779,8 @@ export default function CanvasWorkspace({
             position: "relative",
             pointerEvents: dragging ? "none" : "auto",
           }}
+          // Where the card's open transition grows to (canvas-hero.tsx).
+          {...{ [FRAME_BOX_ATTR]: "" }}
         >
           {frameSrc ? (
             <iframe
