@@ -588,22 +588,27 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   border-radius: 4px;
 }
 
-/* A cloned canvas's minimap (CanvasSketch): the canvas's own dark ground and
-   dot grid in both themes, every node one grey (colour is left to folders;
-   #1f1f1f = the workbench hidden-node fill, baseui dark gray800),
-   edges in a light neutral. */
+/* The workbench's typeface, as the canvas page ships it (no network): the
+   card's canvas drawing (CanvasSketch) sets its titles and folder names in it. */
+@font-face {
+  font-family: "Canvas Work Sans";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/template-assets/work-sans-latin-var.woff2") format("woff2");
+}
+
+/* A cloned canvas drawn as the canvas page draws it (CanvasSketch): the
+   page's dark ground in both themes; every colour inside comes from the
+   page's own rules. */
 .canvas-card-sketch {
-  --canvas-sketch-bg: #141414;
-  --canvas-sketch-dot: #2a2c31;
-  --canvas-sketch-edge: #a3a9b5;
-  --canvas-sketch-node: #1f1f1f;
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   display: block;
   border-radius: 4px;
-  background: var(--canvas-sketch-bg);
+  background: #141414;
 }
 
 /* Only a canvas with zero UDFs lands here — there is nothing to tile. */

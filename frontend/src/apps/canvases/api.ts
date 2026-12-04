@@ -365,16 +365,22 @@ export interface CanvasEntry {
   sketch?: CanvasSketch | null;
 }
 
-/** u UDF · m map · c chart · i input · w other visual (app, media, widget) · n note. */
-export type SketchKind = "u" | "m" | "c" | "i" | "w" | "n";
+/** u UDF · w widget · h HTML app · n note (the canvas page's node kinds). */
+export type SketchKind = "u" | "w" | "h" | "n";
 
-/** Canvas coordinates as canvas.toml has them, folder children already made
- *  absolute. A node's last field is its folder's index in `folders`, or -1. */
+/** A cloned canvas's layout as the canvas page (templates/canvas) reads it
+ *  (server canvas_sketch, `v` 2): canvas units, folder children already
+ *  absolute, `z` the page's stacking level.
+ *  node: ax, ay, w, h, kind, z, colour (a note's textBoxColor, else a
+ *  widget's widgetBackgroundColor; "" = default), flags (1 hidden, 2 note
+ *  gradient off), title.
+ *  folder: ax, ay, w, h, folderColor ("" = default), z, folderName.
+ *  edge: two ends, each a node index or -(folder index + 1). */
 export interface CanvasSketch {
-  nodes: [number, number, number, number, SketchKind, number][];
+  v: 2;
+  nodes: [number, number, number, number, SketchKind, number, string, number, string][];
+  folders: [number, number, number, number, string, number, string][];
   edges: [number, number][];
-  /** x, y, width, height, #rrggbb */
-  folders: [number, number, number, number, string][];
 }
 
 /** The watcher's status as sync/start and sync/pull answer it, cut to what
