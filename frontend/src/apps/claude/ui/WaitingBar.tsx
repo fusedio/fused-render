@@ -1,9 +1,11 @@
-// THE WAITING BAR: while a blocking card (question, approval, plan) is open the
-// composer steps aside for one slim line that says what the run is waiting for.
-// The card itself is an ordinary block at the end of the log; when it is
-// scrolled out of view the bar offers a jump back to it.
-import type { ReactNode } from "react";
-
+// THE WAITING BAR: while a blocking card (question, approval, plan) is open AND
+// scrolled out of view, one slim line above the composer says what the run is
+// waiting for and offers a jump back to it. The card itself is an ordinary
+// block at the end of the log.
+//
+// It never stands in for the composer (D1583, Akshil 2026-12-04): the composer
+// and its Stop stay put while a card is open, and a line typed there answers or
+// declines the card (`composerCard.ts`).
 import type { PermissionRow } from "../protocol/types";
 import { ANSWERABLE_TOOL, PLAN_TOOL } from "../protocol/summaries";
 
@@ -52,27 +54,6 @@ export function WaitingBar({ kind, agentName, showJump, onJump }: WaitingBarProp
         </button>
       ) : null}
     </div>
-  );
-}
-
-/** Swaps the composer for the bar while `kind` is set. The composer stays
- *  MOUNTED (hidden) so its draft, attachments and queued lines survive. */
-export function ComposerGate({
-  kind,
-  agentName,
-  showJump,
-  onJump,
-  children,
-}: Partial<Omit<WaitingBarProps, "kind">> & { kind: WaitingKind | null; children: ReactNode }) {
-  return (
-    <>
-      {kind ? (
-        <WaitingBar kind={kind} agentName={agentName ?? "Claude"} showJump={!!showJump} onJump={onJump ?? (() => {})} />
-      ) : null}
-      <div className="composer-gate" hidden={!!kind}>
-        {children}
-      </div>
-    </>
   );
 }
 
