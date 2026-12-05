@@ -59,6 +59,11 @@ export interface PlaceTagsProps {
   /** Draw nothing when no tag is a door (the explorer's folder sidebar,
    *  whose merged head leaves the folder's own name off). */
   onlyDoor?: boolean;
+  /** IN A WORKSPACE, just before a tag opens (or switches to) a tab: the
+   *  rail's card is held through the place change that tab makes (Akshil,
+   *  2026-12-05: "click on top left project folder tag shouldn't close the
+   *  click/hover preview"; claude-rail-lib `holdThroughTab`). */
+  onTabDoor?: () => void;
   /** The LAST tag alone — where in the place (Canvas, the node, the file),
    *  or the place itself when that is all there is (the expanded pane's
    *  head; owner, 2026-11-06: "only the secondary tag there; the two tags
@@ -103,7 +108,7 @@ export function withoutSession(href: string): string {
   return href.slice(0, q) + (rest ? "?" + rest : "") + (hashAt === -1 ? "" : href.slice(hashAt));
 }
 
-export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavigate, onSelected, onlyDoor, secondaryOnly, part }: PlaceTagsProps) {
+export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavigate, onSelected, onlyDoor, onTabDoor, secondaryOnly, part }: PlaceTagsProps) {
   const here = at.kind === "canvas" && !!onSelectNode && pageRoot === placeRoot(at);
   const all = placeTags(scope, at, { pageRoot, here, sessionId: sessionId ?? null });
   const tags = part
@@ -128,6 +133,7 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
     }
     const ws = workspaceHost();
     if (ws) {
+      onTabDoor?.();
       ws.openPage(tag.kind === "place" ? bareHref(door.href) : withoutSession(door.href), { newTab: true });
       return;
     }

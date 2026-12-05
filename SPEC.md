@@ -13907,6 +13907,10 @@ off side.
   own canvas tab: its view ask (`focus=`, the node) rides along and the
   chat's `session_id` is dropped (a canvas URL with one is a panel chat
   door), so the canvas tab fits, or selects and zooms to the node.
+  A tag pressed in a rail card (window A or B, hover or click) keeps that
+  card up across the tab it opens or switches to (D1592): the place change,
+  the host's new path and the new tab's frame taking the keyboard do not
+  close it; any later outside press still does.
   *One git menu in every task head* (D1569; universal — every surface that
   draws the shared task head, tabs on or off: the side panel's and the
   panes' chat head, the Tasks page's panel, the Cards popup, the New task

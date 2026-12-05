@@ -122,7 +122,7 @@ import {
   useFavPeekState,
   withdrawFavFocusOn,
 } from "./fav-peek-store";
-import { ownPlace, type RailPlace, type RailRow } from "./claude-rail-lib";
+import { heldThroughTab, ownPlace, type RailPlace, type RailRow } from "./claude-rail-lib";
 import { hopDropsOpen, reloadDropsOpen, viewPress } from "./rail-pin-lib";
 import {
   FAV_HEIGHT,
@@ -537,7 +537,9 @@ export function FavouritePeek({ slot = FREE_X }: { slot?: Slot } = {}) {
     const was = hopSeen.current;
     hopSeen.current = { path, key: openKey };
     if (!isFree) return;
-    if (openKey && hopDropsOpen({ was, now: { path, key: openKey }, pinnedKey: hasFavPin(openKey) ? openKey : null })) clearFavOpen(openKey);
+    // …but not the card whose place tag opened the tab that hop is
+    // (claude-rail-lib `heldThroughTab`).
+    if (openKey && hopDropsOpen({ was, now: { path, key: openKey }, pinnedKey: hasFavPin(openKey) ? openKey : null }) && !heldThroughTab(openKey, "hop")) clearFavOpen(openKey);
   }, [path, openKey, isFree]);
   // Only an OPEN card makes the rail's own card give way (`avoid`); a hover
   // overlaps it and publishes nothing.
