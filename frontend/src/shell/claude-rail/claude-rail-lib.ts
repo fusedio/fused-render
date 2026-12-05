@@ -1077,27 +1077,25 @@ export function dragging(e: { buttons: number }): boolean {
 // A TAB A CARD'S PLACE TAG OPENED (Akshil, 2026-12-05: "click on top left
 // project folder tag shouldn't close the click/hover preview"): in a workspace
 // the tag opens (or switches to) the place's tab, and the rail follows that
-// tab — a place change, a new page path and the new tab's frame taking the
-// keyboard, each of which closes a temp card. The card the tag was pressed in
-// is held through them: for that chat only, and only briefly.
+// tab — a hop (the rail's place change, window B's path) and the new tab's
+// frame taking the keyboard (the window's blur), each of which closes a temp
+// card. The card the tag was pressed in is spared ONE of each: for that chat
+// only, within a short while, and each spent once used — a later hop (Back)
+// or a later press into a frame closes it as ever (CodeRabbit on #2714).
 const TAB_HOLD_MS = 1500;
-const TAB_SETTLE_MS = 400;
-let tabHold: { key: string; until: number } | null = null;
+let tabHold: { key: string; until: number; hop: boolean; blur: boolean } | null = null;
 
 /** The place tag of chat `key`'s card is opening a tab (RailPeek). */
 export function holdThroughTab(key: string, now = Date.now()): void {
-  tabHold = { key, until: now + TAB_HOLD_MS };
+  tabHold = { key, until: now + TAB_HOLD_MS, hop: true, blur: true };
 }
 
-/** Whether chat `key`'s card is held through a tab its place tag opened
- *  (ClaudeRail's place change and frame blur, FavouritePeek's page hop). */
-export function heldThroughTab(key: string | null, now = Date.now()): boolean {
-  return !!tabHold && key !== null && tabHold.key === key && now < tabHold.until;
-}
-
-/** The hop the hold was for has landed (the rail's place changed, window B's
- *  path moved): the hold shrinks to the beat the frame's blur needs, so a
- *  real press outside right after still closes the card. */
-export function settleTabHold(now = Date.now()): void {
-  if (tabHold) tabHold = { key: tabHold.key, until: Math.min(tabHold.until, now + TAB_SETTLE_MS) };
+/** Whether chat `key`'s card is spared this `closer` — the hop or the blur the
+ *  tab its place tag opened makes (ClaudeRail's place change and frame blur,
+ *  FavouritePeek's page hop). A yes spends it. */
+export function heldThroughTab(key: string | null, closer: "hop" | "blur", now = Date.now()): boolean {
+  const h = tabHold;
+  if (!h || key === null || h.key !== key || now >= h.until || !h[closer]) return false;
+  tabHold = { ...h, [closer]: false };
+  return true;
 }

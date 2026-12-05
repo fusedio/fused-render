@@ -43,7 +43,6 @@ import {
   type RingMarkInput,
   heldThroughTab,
   holdThroughTab,
-  settleTabHold,
 } from "./claude-rail-lib";
 import { favLike, isBlockedChat } from "./rail-peek-lib";
 
@@ -1140,18 +1139,18 @@ describe("dragging", () => {
 
 // A place tag's tab door holds its card through the hop (Akshil, 2026-12-05).
 describe("holdThroughTab", () => {
-  it("holds that chat's card only, and only briefly", () => {
+  it("spares that chat's card one hop and one blur, briefly", () => {
     holdThroughTab("k1", 1000);
-    expect(heldThroughTab("k1", 1500)).toBe(true);
-    expect(heldThroughTab("k2", 1500)).toBe(false);
-    expect(heldThroughTab(null, 1500)).toBe(false);
-    expect(heldThroughTab("k1", 2600)).toBe(false);
+    expect(heldThroughTab("k2", "hop", 1100)).toBe(false);
+    expect(heldThroughTab(null, "hop", 1100)).toBe(false);
+    expect(heldThroughTab("k1", "hop", 1100)).toBe(true);
+    expect(heldThroughTab("k1", "hop", 1200)).toBe(false);
+    expect(heldThroughTab("k1", "blur", 1200)).toBe(true);
+    expect(heldThroughTab("k1", "blur", 1300)).toBe(false);
   });
 
-  it("shrinks to a beat once the hop lands", () => {
+  it("lets go after a short while", () => {
     holdThroughTab("k1", 1000);
-    settleTabHold(1100);
-    expect(heldThroughTab("k1", 1400)).toBe(true);
-    expect(heldThroughTab("k1", 1600)).toBe(false);
+    expect(heldThroughTab("k1", "blur", 2600)).toBe(false);
   });
 });

@@ -257,7 +257,6 @@ import {
   placeLabel,
   placeRoot,
   heldThroughTab,
-  settleTabHold,
   capSections,
   moreLabel,
   sectionSlots,
@@ -1061,8 +1060,7 @@ export function ClaudeRail({
     // pinned window is its slot's (`ListSlotCard`), not this card.
     const c = cardRef.current;
     if (c?.pop && !c.held) shutPopRef.current();
-    if (heldThroughTab(intent.current)) settleTabHold();
-    else intent.dismiss();
+    if (!heldThroughTab(intent.current, "hop")) intent.dismiss();
   }, [root, intent]);
   const baseSeatsRef = useRef(baseSeats);
   baseSeatsRef.current = baseSeats;
@@ -1790,14 +1788,22 @@ export function ClaudeRail({
         // and the preview with it on the first click inside the preview.
         if (inFullModal(a)) return;
         // …nor does the tab the card's place tag just opened taking the
-        // keyboard (claude-rail-lib `heldThroughTab`).
-        if (pinnedNow.current.task && !document.getElementById(PEEK_ID)?.contains(a) && !heldThroughTab(intent.current)) intent.dismiss();
+        // keyboard (claude-rail-lib `heldThroughTab`) — and that frame gives
+        // the keyboard back, so a real press into it later blurs the window
+        // again and closes the card (CodeRabbit on #2714).
+        if (pinnedNow.current.task && !document.getElementById(PEEK_ID)?.contains(a)) {
+          if (heldThroughTab(intent.current, "blur")) a.blur();
+          else intent.dismiss();
+        }
         if (pinnedNow.current.bot && !botHeldRef.current && !document.getElementById(BOT_PEEK_ID)?.contains(a)) botIntent.dismiss();
         // Only a TEMP card goes; a pinned one ignores the frame.
         if (pinnedNow.current.tasks && !tasksCardStore.state().held && !document.getElementById(TASKS_PEEK_ID)?.contains(a)) closeTasksCard();
         if (pinnedNow.current.pop && !cardRef.current?.held && !document.querySelector(".modal-popover")?.contains(a)) shutPopRef.current();
         const fav = pinnedNow.current.fav;
-        if (fav && favOpen() === fav && !hasFavPin(fav) && !document.getElementById(FAV_PEEK_ID)?.contains(a) && !heldThroughTab(fav)) clearFavOpen(fav);
+        if (fav && favOpen() === fav && !hasFavPin(fav) && !document.getElementById(FAV_PEEK_ID)?.contains(a)) {
+          if (heldThroughTab(fav, "blur")) a.blur();
+          else clearFavOpen(fav);
+        }
       }, 0);
     };
     window.addEventListener("blur", onBlur);
