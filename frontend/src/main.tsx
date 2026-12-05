@@ -20,6 +20,7 @@ import {
   WS_NATIVE_OPEN_EVENT,
 } from "@platform/lib/workspace-bridge";
 import { ONBOARDING_PATH } from "@shell/onboarding/state";
+import { installSettingsFrame } from "@platform/lib/settings-modal";
 import { installNetTiming, shellPageIdentity } from "@platform/lib/netTiming";
 import { clearListPrefetch, getConfig } from "@platform/lib/api";
 import { pauseWhileHidden } from "@platform/lib/pause-while-hidden";
@@ -135,6 +136,12 @@ if (IS_EMBED) document.body.classList.add("embed");
 if (IS_SNAPSHOT) document.body.classList.add("snapshot");
 
 const root = createRoot(document.getElementById("root")!);
+
+// THE PAGE INSIDE THE SETTINGS MODAL (D1582): its hops to another settings
+// page stay in the frame, every other hop closes the modal and runs in the
+// window, Escape closes it — and the modal unmounts this root before it drops
+// the frame, so a page's cleanups run as a hop away would run them.
+installSettingsFrame(() => root.unmount());
 
 // Bounded, because an unsettled /api/config is the one boot failure that
 // shows NOTHING: no render, no error card, a themed empty page at a valid

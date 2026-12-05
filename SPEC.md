@@ -1350,9 +1350,9 @@ never imports server).
   any non-`true` stored value reading as off, so an existing install — signed in
   to Fused or not — has to opt in. On, the shell offers Canvases in the two
   places it ever did: the sidebar's primary row and rail icon (which keep their
-  own additional sign-in gate — the row is `enabled && logged_in`) and the
-  Settings menu entry (gated on this pref **alone**, since that entry has always
-  been the affordance for a feature you have not set up yet). `/canvases` and
+  own additional sign-in gate — the row is `enabled && logged_in`) and — until
+  D1582 (2026-12-04) — the Settings menu entry, which is gone: Canvases is its
+  sidebar section and its route. `/canvases` and
   `/canvases/<name>` answer regardless, exactly as they do signed out: a
   bookmark, a deep link and an open workspace survive the switch, and the page
   explains its own state. The shell reads the flag through a standalone module
@@ -1495,6 +1495,33 @@ in-app affordance to gate.
   glance in one place and an editor in another. The **`GET /api/templates/registry`
   endpoint stays** (unchanged contract, TV-4); it is now consumed by the
   Templates view instead of Preferences.
+
+### 20.7 The settings modal (D1582)
+
+- **PF-10** The Settings menu's settings entries — Templates, Skills, Claude
+  Code, Integrations, Preferences — open as ONE modal over the window, not as a
+  page or a tab; the menu has no Canvases entry
+  (Canvases is its sidebar section and its route), Help › is unchanged,
+  Shift+click on a row is a tab, and every other link or a typed URL is still
+  the page. The page runs in a frame at the address a tab shows (`<path>`, not
+  `?embed=1`) whose element carries `data-settings-modal="1"`; its hops to
+  another of these pages stay in the
+  frame and replace, any other hop (a file, a template's "create") closes the
+  modal and is made by the window. Escape closes it unless the frame spent it,
+  holds it (an open menu, list, popover or dialog, a live Skills draft) or is
+  typing in a text field or area (first press leaves it); ⌘W closes it too, ⌘K
+  and ⌘T close it and then press in the window (from the frame or the modal's
+  head alike; a page recording a shortcut keeps the press); the ✕ and the scrim close it, and the focus goes back to the
+  trigger. Opening another entry while one is up asks the old page's leave
+  guard first. The spinner holds until the framed page has painted (a retry
+  card after 15 s). Size: at most 1100 × 960 with 32px of window round it, the
+  window less 8px below 720px wide or 560px tall; only the page's content
+  scrolls inside (its search and nav stay put; Templates' title, tabs and
+  toolbar too), its scrollbar room always kept (`scrollbar-gutter: stable`) and every page on the
+  same 24px column, so switching a section or an entry moves nothing. Prefs
+  written in the frame reach the window behind at once. A dialog of the page's
+  own opens inside the frame and the modal's head dims with the page under it;
+  the ✕ and the outer scrim wait for that dialog.
 
 ---
 

@@ -306,7 +306,13 @@ export function NewSkill({
   const taskLink = row ? taskHref(row as never) ?? "/tasks" : "/tasks";
 
   return (
-    <div className="cc-new">
+    <div
+      className="cc-new"
+      // In the settings modal (D1582) a stray Escape would close it and so stop
+      // the draft's task (the unmount cleanup above): while a draft is live,
+      // Escape does nothing there, as in a tab (SETTINGS_KEEP_OPEN_ATTR).
+      data-settings-keep-open={staging || starting ? "" : undefined}
+    >
       <div className="cc-new-form">
         <h2 className="cc-new-title m-0">New skill</h2>
 

@@ -245,8 +245,12 @@ function PreferencesPage({ claudeConfig }: { claudeConfig: boolean | null }) {
         else p.delete("tab");
       }),
     );
-    // A new group starts at its top; a jump scrolls to its row instead.
-    if (!highlight) pageRef.current?.scrollTo?.({ top: 0 });
+    // A new group starts at its top; a jump scrolls to its row instead. In the
+    // settings modal the rows' column is the scroller, not the page (D1582).
+    if (!highlight) {
+      pageRef.current?.scrollTo?.({ top: 0 });
+      pageRef.current?.querySelector<HTMLElement>(".settings-main")?.scrollTo?.({ top: 0 });
+    }
   };
 
   // `?s=` names a setting: its group wins over `?tab=`.

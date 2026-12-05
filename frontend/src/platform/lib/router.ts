@@ -745,7 +745,7 @@ export function navigate(
 
 // `navigate` itself, answering whether the hop went (false: the leave guard
 // refused it) — what `runHostNav` reports for a hop a host numbered.
-function navigateAsk(
+export function navigateAsk(
   fsPath: string,
   opts?: { isDir?: boolean; mode?: string; sel?: string | null; q?: string },
 ): Promise<boolean> {
