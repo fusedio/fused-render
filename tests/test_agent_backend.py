@@ -91,6 +91,7 @@ def agent(tmp_path, home, monkeypatch):
     runs = tmp_path / "runs"
     runs.mkdir()
     monkeypatch.setattr(mod, "RUNS", str(runs))
+    monkeypatch.setattr(mod, "MODEL_WINDOWS", str(tmp_path / "model-windows.json"))
     monkeypatch.setattr(mod, "SHOTS", str(tmp_path / "shots"))
     claude_dir = tmp_path / "claude"
     (claude_dir / "projects").mkdir(parents=True)
@@ -1349,6 +1350,7 @@ def test_background_tasks_answer_unsupported_for_copilot(agent, tmp_path):
 def test_the_terminal_command_uses_the_sessions_backend(agent, target, monkeypatch):
     file, workdir = target
     monkeypatch.setattr(agent, "_plugin_argv", lambda target=None: [])
+    monkeypatch.setattr(agent, "_which", lambda name: "/usr/bin/claude" if name == "claude" else None)
     _transcript(agent, "copilot", workdir, SID_COPILOT, [_said("b", workdir)])
     out = agent._terminal_command(file, SID_COPILOT, backend="claude")
     assert out["backend"] == "copilot"
@@ -1371,6 +1373,7 @@ def test_the_commit_subject_names_the_agent(agent, tmp_path, monkeypatch):
 
     class Done:
         returncode = 0
+        stdout = ""
 
     def run(argv, **kw):
         seen.append(argv)
@@ -2371,6 +2374,7 @@ def test_the_codex_commit_subject(agent, tmp_path, monkeypatch):
 
     class Done:
         returncode = 0
+        stdout = ""
 
     def run(argv, **kw):
         seen.append(argv)
@@ -2840,6 +2844,7 @@ def test_the_gemini_terminal_command_and_commit_subject(agent, target, tmp_path,
 
     class Done:
         returncode = 0
+        stdout = ""
 
     def run(argv, **kw):
         seen.append(argv)
@@ -2925,7 +2930,7 @@ def test_the_opencode_prompt_never_speaks_claude(agent, home, tmp_path, monkeypa
     page.write_text("<html></html>")
     claude_only = re.compile(r"claude|CLAUDE\.md|AskUserQuestion|EnterWorktree", re.I)
     body = agent._appended_prompt(str(page), True, "opencode")
-    assert not claude_only.search(body)
+    assert not claude_only.search(body.replace(str(tmp_path), ""))
     assert "pre-approved" not in body
     assert body.endswith(agent._blocked_note("opencode"))
     assert agent._blocked_note("opencode") == agent._blocked_note("gemini")
@@ -2940,7 +2945,7 @@ def test_the_opencode_prompt_never_speaks_claude(agent, home, tmp_path, monkeypa
     text = (run_dir / "opencode" / "AGENTS.md").read_text()
     assert "mcp__fused_render__" not in text
     assert "fused_render_app_state" in text
-    assert not claude_only.search(text)
+    assert not claude_only.search(text.replace(str(tmp_path), ""))
     assert str(extra) in text and str(tmp_path / "gone") not in text
 
 

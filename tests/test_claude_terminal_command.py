@@ -52,7 +52,7 @@ def test_the_wrapper_dir_is_prepended_to_path(agent, target, monkeypatch):
     assert command.index("fused-bin") < command.index("$PATH")
     # Still the same shape a user would type, and still cd's to the workdir.
     assert command.startswith("cd ")
-    assert " claude" in command
+    assert command.endswith("claude")
 
 
 def test_no_wrapper_means_the_command_is_unchanged(agent, target, monkeypatch):
@@ -80,6 +80,4 @@ def test_the_resume_flag_still_rides_along(agent, target, monkeypatch):
     command = agent._terminal_command(target, "sess-A")["command"]
     assert "--resume sess-A" in command
     assert "--plugin-dir /p" in command
-    assert "PATH=/bin/fused-bin:$PATH" in command
-    # Order: cd, then the env prefix, then the binary.
-    assert command.index("PATH=") < command.index("claude")
+    assert command.split(" && ", 1)[1].startswith("PATH=/bin/fused-bin:$PATH ")

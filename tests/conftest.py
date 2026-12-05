@@ -664,7 +664,8 @@ def _isolate_appenv_contract_vars():
     Unset is the honest default for a test: it is the state before any server
     has started, so a template under test either sets what it needs or exercises
     the documented no-server fallback."""
-    saved = {v: os.environ.pop(v, None) for v in _APPENV_VARS}
+    host = [k for k in os.environ if k.startswith(("CLAUDE", "FUSED_CLAUDE_")) and k != "CLAUDE_CONFIG_DIR"]
+    saved = {v: os.environ.pop(v, None) for v in (*_APPENV_VARS, *host)}
     try:
         yield
     finally:
